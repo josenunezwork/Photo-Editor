@@ -1,11 +1,14 @@
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
+import { execFile } from 'node:child_process';
 import { createServer } from 'node:net';
+import { promisify } from 'node:util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
 import { createGeneralImageProgramWorkerSources } from '@/automationRuntime/generalImage/generalImageProgramWorkerSources';
 import { createGeneralImageWorkerClient } from '@/lib/automation/generalImage/client';
 import type { GeneralImageLayerProgramPlanReply } from '@/lib/automation/generalImage/layerProgramContract';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { parseGeneralImageExperimentRequest } from '@/lib/automation/generalImage/protocol';
 import { buildTier0SceneModel } from '@/lib/automation/generalImage/sceneModel';
 import { SourceUnavailableError } from '@/lib/automation/generalImage/sources';
 import { CANDIDATE_CONTACT_SHEET_ID } from '@/lib/automation/generalImage/reviewContract';
@@ -14,6 +17,8 @@ import type {
   GeneralImageAsset,
   GeneralImageCanvasPort,
   GeneralImageDeliveryGateResult,
+  GeneralImageExperimentOutcome,
+  GeneralImageExperimentRequest,
   GeneralImageModelRequest,
   GeneralImageProposal,
 } from '@/lib/automation/generalImage/types';
@@ -28,12 +33,49 @@ import {
 } from '@/lib/segmentation/sam31Protocol';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { generalImageTestTurn } from '@/test/generalImageModelFixture';
+import { GeneralImageRuntimeUnavailableError } from './dockerRunner';
+import { prepareGeneralImageProgram } from './pythonPreludes';
 import { createGeneralImageWorkerService, type GeneralImageComputeRunner, type GeneralImageWorkerBackend } from './service';
 import { WorkerComputePool } from './computePool';
 import { GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, qualifiedGeneralImagePythonTools } from './pythonToolContext';
 
+const execFileAsync = promisify(execFile);
 const TEST_ORIGIN = 'http://127.0.0.1:6311';
 const TEST_TOKEN = 'f'.repeat(64);
+const WORKER_IMAGE_ID = `sha256:${'b'.repeat(64)}`;
+
+const PYTHON_BOOTSTRAP = `
+import base64, json, sys
+import numpy as np
+
+payload = json.loads(sys.stdin.read())
+images = {}
+source_id = None
+for asset in payload["assets"]:
+    raw = base64.b64decode(asset["rgbaBase64"])
+    arr = np.frombuffer(raw, dtype=np.uint8).reshape((asset["height"], asset["width"], 4)).copy()
+    images[asset["id"]] = arr
+    if asset["role"] == "source" and source_id is None:
+        source_id = asset["id"]
+
+ns = {}
+exec(compile(payload["program"], "<worker-layer-source>", "exec"), ns)
+res = ns["edit"](images, {"sourceAssetId": source_id})
+pixels = np.asarray(res["pixels"], dtype=np.uint8)
+out = {
+    "kind": "candidate",
+    "pixels": {
+        "width": int(pixels.shape[1]),
+        "height": int(pixels.shape[0]),
+        "rgbaBase64": base64.b64encode(pixels.tobytes()).decode("ascii"),
+    },
+    "report": {
+        "summary": str(res.get("summary", "ok")),
+        "measurements": {str(k): float(v) for k, v in dict(res.get("measurements", {})).items() if isinstance(v, (int, float))},
+    },
+}
+sys.stdout.write(json.dumps(out))
+`;
 
 const activeClosers: Array<() => Promise<void>> = [];
 const originalFetch = globalThis.fetch;
@@ -70,9 +112,11 @@ function makePhotoAsset(options: {
   readonly cornerBadge?: boolean;
   readonly captions?: 0 | 1 | 2;
   readonly periodicSubject?: boolean;
+  readonly grainAmplitude?: number;
   readonly markBox?: { readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number };
 }): GeneralImageAsset {
   const { width, height, backdropRgb, productRgb } = options;
+  const grainAmplitude = options.grainAmplitude ?? 0;
   const rgba = new Uint8Array(width * height * 4);
   const px0 = Math.round(width * 0.22);
   const py0 = Math.round(height * 0.22);
@@ -86,9 +130,12 @@ function makePhotoAsset(options: {
       if (inProduct) {
         if (options.periodicSubject) {
           const stripe = (y % 8) < 4 ? 18 : -18;
-          rgba[o] = Math.max(0, Math.min(255, productRgb[0] + stripe));
-          rgba[o + 1] = Math.max(0, Math.min(255, productRgb[1] + stripe));
-          rgba[o + 2] = Math.max(0, Math.min(255, productRgb[2] + stripe));
+          const grain = grainAmplitude > 0
+            ? (((x * 37 + y * 73 + (x ^ y) * 19) % (grainAmplitude * 2 + 1)) - grainAmplitude)
+            : 0;
+          rgba[o] = Math.max(0, Math.min(255, productRgb[0] + stripe + grain));
+          rgba[o + 1] = Math.max(0, Math.min(255, productRgb[1] + stripe + grain));
+          rgba[o + 2] = Math.max(0, Math.min(255, productRgb[2] + stripe + grain));
         } else {
           rgba[o] = productRgb[0];
           rgba[o + 1] = productRgb[1];
@@ -180,6 +227,34 @@ function makeCanvas(source: GeneralImageAsset): GeneralImageCanvasPort {
   };
 }
 
+function createRealPythonRunner(): GeneralImageComputeRunner {
+  const tools = qualifiedGeneralImagePythonTools({
+    imageId: WORKER_IMAGE_ID,
+    revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION,
+  });
+  return {
+    available: async () => true,
+    qualifiedPythonTools: () => tools,
+    async experiment(request: GeneralImageExperimentRequest, signal: AbortSignal): Promise<GeneralImageExperimentOutcome> {
+      if (!parseGeneralImageExperimentRequest(request)) {
+        throw new GeneralImageRuntimeUnavailableError();
+      }
+      const prepared = prepareGeneralImageProgram(request.program);
+      if (!prepared) {
+        return { kind: 'refused', diagnostic: { stage: 'compile', code: 'resource-limit', exceptionClass: null, programLine: null } };
+      }
+      const child = execFileAsync('python3', ['-I', '-c', PYTHON_BOOTSTRAP], {
+        maxBuffer: 32 * 1024 * 1024,
+        signal,
+      });
+      child.child.stdin?.end(JSON.stringify({ program: prepared.program, assets: request.assets }));
+      const { stdout } = await child;
+      return JSON.parse(stdout) as GeneralImageExperimentOutcome;
+    },
+    cancel: async () => {},
+  };
+}
+
 function stubRunner(): GeneralImageComputeRunner {
   return {
     available: async () => true,
@@ -250,15 +325,17 @@ async function startLoopbackWorker(
   await service.listen();
   activeClosers.push(() => service.close());
   vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+  const layerSourceRequests: string[] = [];
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const rawUrl = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    if (rawUrl.endsWith('/v1/layer-source')) layerSourceRequests.push(rawUrl);
     const rewritten = rawUrl.replace('http://127.0.0.1:48732', `http://127.0.0.1:${port}`);
     const headers = new Headers(init?.headers);
     if (!headers.has('Origin')) headers.set('Origin', TEST_ORIGIN);
     return originalFetch(rewritten, { ...init, headers });
   }) as typeof fetch;
   const client = createGeneralImageWorkerClient(`http://127.0.0.1:48732#${TEST_TOKEN}`);
-  return { client, requests };
+  return { client, requests, layerSourceRequests };
 }
 
 describe('real loopback worker path: program memory safety, slider steering safety, and competition gaps', () => {
@@ -701,7 +778,7 @@ describe('real loopback worker path: program memory safety, slider steering safe
     const planRequests: GeneralImageModelRequest[] = [];
     const crossesProtectedPanel = review === 'protected crossover';
 
-    const { client } = await startLoopbackWorker(req => {
+    const { client, layerSourceRequests } = await startLoopbackWorker(req => {
       if (req.layerProgram?.mode === 'review' && req.layerProgram.review?.candidateLabels) {
         rankRequests.push(req);
         return {
@@ -748,35 +825,23 @@ describe('real loopback worker path: program memory safety, slider steering safe
         summary: 'Remove mark.',
       };
       return plan;
-    });
+    }, createRealPythonRunner());
 
     // Keep the wide, thin mark within the striped panel so the donor can compete without touching protected product.
-    // Four native-grid tiles exceed the default 1024 px preview width.
+    // Four native-grid tiles exceed the default 1024 px preview width. Subtle surface grain keeps donor texture above
+    // flat match-ring's zero speckle so real /v1/layer-source finalists reach pairwise review without stubbing runSource.
     const largeStripedPhoto = makePhotoAsset({
       width: crossesProtectedPanel ? 460 : 680,
       height: 460,
       backdropRgb: [240, 240, 240],
       productRgb: [120, 125, 130],
       periodicSubject: true,
+      grainAmplitude: crossesProtectedPanel ? 0 : 4,
       markBox: crossesProtectedPanel ? { x0: 60, y0: 210, x1: 400, y1: 234 } : { x0: 170, y0: 210, x1: 510, y1: 234 },
     });
 
     const controller = createGeneralImageTaskController(client, makeCanvas(largeStripedPhoto), {
-      layerProgramHooks: {
-        ...(review === 'skipped' ? { deriveChecks: () => [] } : {}),
-        ...(!crossesProtectedPanel ? {
-          runSource: (source, crop) => {
-            const data = crop.data.slice();
-            for (let y = 0; y < crop.height; y++) for (let x = 0; x < crop.width; x++) {
-              const row = y + crop.roi.y;
-              const tone = 'inpaint' in source ? (row % 8 < 4 ? 142 : 106) + (x % 2 ? 12 : -12) : 124;
-              const offset = (y * crop.width + x) * 4;
-              data.set([tone, tone, tone, 255], offset);
-            }
-            return { ...crop, data };
-          },
-        } : {}),
-      },
+      ...(review === 'skipped' ? { layerProgramHooks: { deriveChecks: () => [] } } : {}),
     });
     await controller.start({
       goal: 'Remove the red mark from the striped surface.',
@@ -798,6 +863,7 @@ describe('real loopback worker path: program memory safety, slider steering safe
       controller.dispose();
       return;
     }
+    expect(layerSourceRequests.length).toBeGreaterThan(0);
     expect(rankRequests.length).toBe(1);
     expect(rankRequests[0]?.role).toBe('critic');
     expect(rankRequests[0]?.routing).toEqual({ route: 'critic', reason: 'critic' });

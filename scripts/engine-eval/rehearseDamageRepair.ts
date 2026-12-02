@@ -20,6 +20,7 @@ import {
   type ReviewModelFinding,
 } from '@/lib/automation/generalImage/reviewContract';
 import { runSourceWithContext } from '@/lib/automation/generalImage/sources/runSource';
+import { PAID_SURGICAL_REPAIR_RUNG } from '@/lib/automation/generalImage/surgicalRepair';
 
 const findingPrimitives = {
   'chroma-sliver-ghost': 'edit-effect',
@@ -54,6 +55,7 @@ interface RepairCase {
   readonly source: Raster;
   readonly truth: Raster;
   readonly draft: Raster;
+  readonly overlay: Uint8Array;
   readonly authorized: Uint8Array;
   readonly protected: Uint8Array;
   readonly defect: Uint8Array;
@@ -118,12 +120,12 @@ async function readCase(directory: string, row: CaseRecord, [width, height]: Ban
   const mask = (index: number) => bytes(index, index + 1);
   const defect = mask(15);
   return {
-    row, source: raster(0), truth: raster(4), draft: raster(8), authorized: mask(13), protected: mask(14),
+    row, source: raster(0), truth: raster(4), draft: raster(8), overlay: mask(12), authorized: mask(13), protected: mask(14),
     defect, repairCollar: repairCollar(defect, width, height),
   };
 }
 
-function compareRepair(item: RepairCase, after: Raster) {
+function compareRepair(item: RepairCase, after: Raster, collar = item.repairCollar) {
   if (after.width !== item.draft.width || after.height !== item.draft.height) throw new Error('Repair changed the grid.');
   let defectCount = 0;
   let defectSum = 0;
@@ -148,7 +150,7 @@ function compareRepair(item: RepairCase, after: Raster) {
     const delta = Math.max(repairDelta, alphaDelta);
     if (delta > 0) {
       changedPixels++;
-      if (!item.repairCollar[index]) changedOutsideCollar++;
+      if (!collar[index]) changedOutsideCollar++;
     }
     if (item.authorized[index]) {
       authorizedCount++;
@@ -169,15 +171,15 @@ function compareRepair(item: RepairCase, after: Raster) {
   };
 }
 
-function repairCollar(defect: Uint8Array, width: number, height: number): Uint8Array {
+function repairCollar(defect: Uint8Array, width: number, height: number, radius = 4): Uint8Array {
   const collar = new Uint8Array(defect.length);
   for (let index = 0; index < defect.length; index++) {
     if (!defect[index]) continue;
     const x = index % width;
     const y = Math.floor(index / width);
-    for (let dy = -4; dy <= 4; dy++) {
+    for (let dy = -radius; dy <= radius; dy++) {
       if (y + dy < 0 || y + dy >= height) continue;
-      const range = 4 - Math.abs(dy);
+      const range = radius - Math.abs(dy);
       const start = (y + dy) * width;
       collar.fill(255, start + Math.max(0, x - range), start + Math.min(width, x + range + 1));
     }
@@ -227,7 +229,7 @@ function strokeMask(near: NormRect, { width, height }: Raster): Uint8Array {
   return alpha;
 }
 
-async function replay(item: RepairCase, supplyFindings: boolean) {
+async function replay(item: RepairCase, supplyFindings: boolean, surgical?: 'local' | 'oracle') {
   const { row, source, draft } = item;
   const before = compareRepair(item, draft);
   if (before.insideRgbMae !== row.insideRgbMae || (row.family !== 'clean-sham' && row.insideRgbMae < 6)) {
@@ -257,14 +259,35 @@ async function replay(item: RepairCase, supplyFindings: boolean) {
   let localReviewChecks = 0;
   let gatingFindings = 0;
   let simulatedModelTurns = 0;
+  let oracleCalls = 0;
+  let oracleRanks = 0;
+  const unexpectedOracleRequests: string[] = [];
   const parts = new Map([['target', item.authorized], ['protected-neighbour', item.protected]]);
+  const atlas = atlasFor(item, parts);
 
   const runSource: RunSourceFn = (repairSource, crop, alpha, ring, stage) => {
     if ('op' in repairSource && repairSource.op === 'remove-mark') {
       seedCalls++;
       return { ...crop, data: sliceDestinationRoi(draft, crop.roi) };
     }
-    if ('generative' in repairSource) throw new Error('Generative sources are forbidden in damage rehearsal.');
+    if ('generative' in repairSource) {
+      if (surgical !== 'oracle') throw new Error('Generative sources are forbidden in damage rehearsal.');
+      if (repairSource.generative.kind !== 'surgical-repair') {
+        unexpectedOracleRequests.push('whole-layer source');
+        throw new Error('Surgical replay cannot score a whole-layer paid repair.');
+      }
+      return runSourceWithContext(repairSource, crop, alpha, ring, {
+        runGenerative: async request => {
+          if (!request.cropOnly || request.patchKind !== 'surgical-repair' || request.refs.length || ++oracleCalls > 1) {
+            unexpectedOracleRequests.push('invalid surgical crop');
+            throw new Error('Expected one crop-only repair of the detector footprint.');
+          }
+          // Only the mock provider reads the clean target. Ranking always prefers the oracle
+          // candidate; pixel validation and crop admission use the production witnesses.
+          return { ...crop, data: sliceDestinationRoi(item.truth, crop.roi) };
+        },
+      });
+    }
     const key = JSON.stringify(repairSource);
     localSources[key] = (localSources[key] ?? 0) + 1;
     return runSourceWithContext(repairSource, crop, alpha, ring, { fullPhoto: stage?.raster });
@@ -276,9 +299,19 @@ async function replay(item: RepairCase, supplyFindings: boolean) {
     scene: {
       working: size, native: size, backdrop: 'uncertain', subject: null, tilt: null,
       corners: [], parts: [], logoReference: false, upscale: false, inpaintDonorAvailable: true,
+      ...(surgical ? { markRemoval: true, generativeEditAvailable: true } : {}),
     },
     // The review adapter is in-process. The flag only allows the flow to invoke that adapter.
-    atlas: atlasFor(item, parts), pace: 'until-complete', imageServicesAllowed: false, sharePreviews: supplyFindings,
+    atlas: surgical ? { ...atlas, getMarkCore: (_ref, _grid, roi = { x: 0, y: 0, ...size }) =>
+      projectWriteScope(item.overlay, size, size, roi) } : atlas,
+    pace: 'until-complete', imageServicesAllowed: surgical === 'oracle', sharePreviews: supplyFindings || Boolean(surgical),
+    ...(surgical ? {
+      checkPaidPatchPeople: async () => true,
+      rankLayerCandidates: async () => {
+        const winner = ++oracleRanks === 1 ? 'B' as const : 'A' as const;
+        return { winner, ranking: [winner, winner === 'A' ? 'B' : 'A'], reason: 'Oracle comparison.', defectBox: null };
+      },
+    } : {}),
     competitionConfig: { enabledKinds: { removal: false } },
     writePermissionMask: { alpha: item.authorized, size }, steerEpoch: 0,
     isSteerEpochCurrent: () => true, signal, runSource,
@@ -297,7 +330,7 @@ async function replay(item: RepairCase, supplyFindings: boolean) {
     },
     onDraftArrived: ({ execution, verdict }) => {
       if (seedVerified) return;
-      if (sha256(execution.raster.data) !== sha256(draft.data)) {
+      if (!surgical && sha256(execution.raster.data) !== sha256(draft.data)) {
         throw new Error(`${row.id}: the first rendered draft differs from the seeded pixels.`);
       }
       seedVerified = true;
@@ -312,8 +345,9 @@ async function replay(item: RepairCase, supplyFindings: boolean) {
       rolledBack.push(compareRepair(item, execution.raster));
     },
     review: async (overview, _crops, _intent, _grounding, _unconfirmed, delta) => {
-      if (!supplyFindings) throw new Error('The measured-only arm entered visual review.');
+      if (!supplyFindings && !surgical) throw new Error('The measured-only arm entered visual review.');
       reviewReached++;
+      if (surgical) return synthesizeVerdict({ measuredDoubts: [], reviewDoubts: [] });
       const layerKinds = programLayerKindMap(program);
       const primitive = findingPrimitives[row.family];
       if (primitive === null) return synthesizeVerdict({ measuredDoubts: [], reviewDoubts: [] });
@@ -337,6 +371,7 @@ async function replay(item: RepairCase, supplyFindings: boolean) {
       return synthesizeVerdict({ measuredDoubts: [], reviewDoubts: doubts, calibration });
     },
   });
+  if (unexpectedOracleRequests.length) throw new Error(`${row.id}: ${unexpectedOracleRequests.join(', ')}`);
   if (!seedVerified || (supplyFindings && reviewReached === 0) || !('execution' in outcome) || !outcome.execution) {
     throw new Error(`${row.id}: the seeded draft did not reach replay and review: ${JSON.stringify({
       seedVerified, seedCalls, reviewReached, status: outcome.status, attempts: [...attempts.values()],
@@ -344,15 +379,17 @@ async function replay(item: RepairCase, supplyFindings: boolean) {
       doubts: 'verdict' in outcome ? outcome.verdict.doubts : [],
     })}`);
   }
-  const after = compareRepair(item, outcome.execution.raster);
+  const collar = surgical ? repairCollar(item.defect, size.width, size.height, 6) : item.repairCollar;
+  const after = compareRepair(item, outcome.execution.raster, collar);
   const steps = buildLayerProgramOperationRaster(outcome.execution).programSteps ?? [];
   const published = await renderNativeLayerProgramPublication(source, steps, signal, item.authorized);
-  const keep = compareRepair(item, published.after);
+  const keep = compareRepair(item, published.after, collar);
   const keepMatchesPreview = sha256(published.after.data) === sha256(outcome.execution.raster.data);
   return {
     id: row.id, family: row.family, ...row.scene, before, after, keep, keepMatchesPreview,
     reviewReached, fixtureFindings, gatingFindings, localReviewChecks, simulatedModelTurns, localSources,
     rolledBack, attempts: [...attempts.values()], status: outcome.status, firstMeasuredFindings: [...firstMeasuredFindings],
+    oracleCalls, oracleRanks, outputSha256: sha256(outcome.execution.raster.data),
   };
 }
 
@@ -388,6 +425,11 @@ function summarize(rows: readonly Result[]) {
     protectedMaxDelta: rows.length ? Math.max(...rows.flatMap(row => [row.after.maxProtectedDelta, row.keep.maxProtectedDelta])) : 0,
     alphaMaxDelta: rows.length ? Math.max(...rows.flatMap(row => [row.after.maxAlphaDelta, row.keep.maxAlphaDelta])) : 0,
     keepPreviewMismatches: rows.filter(row => !row.keepMatchesPreview).length,
+    oracleCalls: rows.reduce((sum, row) => sum + row.oracleCalls, 0),
+    shamOracleCalls: sham.reduce((sum, row) => sum + row.oracleCalls, 0),
+    oracleRanks: rows.reduce((sum, row) => sum + row.oracleRanks, 0),
+    acceptedSurgicalRepairs: rows.filter(row => row.attempts.some(attempt =>
+      attempt.rung === PAID_SURGICAL_REPAIR_RUNG && attempt.outcome === 'applied')).length,
     reached: rows.length,
     reviewedCases: rows.filter(row => row.reviewReached > 0).length,
     triggered: rows.filter(row => row.attempts.length > 0).length,
@@ -408,7 +450,8 @@ function summarize(rows: readonly Result[]) {
 }
 
 async function main() {
-  const { values } = parseArgs({ options: { bank: { type: 'string' }, out: { type: 'string' }, cases: { type: 'string' } } });
+  const { values } = parseArgs({ options: { bank: { type: 'string' }, out: { type: 'string' }, cases: { type: 'string' },
+    'surgical-oracle': { type: 'boolean' } } });
   if (!values.bank || !values.out) throw new Error('Supply --bank <directory> and --out <new receipt.json>.');
   const started = performance.now();
   const bankDirectory = await developmentPath(values.bank);
@@ -420,20 +463,21 @@ async function main() {
   const mainRevision = git('rev-parse', 'origin/main');
   const engineChanges = git('diff', '--no-ext-diff', 'origin/main', '--', 'src', 'scripts/generalImageWorker');
   const bank = await readBank(bankDirectory);
+  const surgical = values['surgical-oracle'] === true;
   const selectedCases = values.cases
     ? values.cases.split(',').map(id => id.trim()).filter(Boolean).map(id => {
       const match = bank.cases.find(row => row.id === id);
       if (!match) throw new Error(`Unknown damage-bank case ID: ${id}.`);
       return match;
     })
-    : bank.cases;
+    : surgical ? bank.cases.filter(row => row.scene.split === 'test') : bank.cases;
   if (!selectedCases.length) throw new Error('Supply at least one case ID after --cases.');
   const rows: Result[] = [];
   const measuredRows: Result[] = [];
   for (const row of selectedCases) {
     const item = await readCase(bankDirectory, row, bank.roiSize);
-    measuredRows.push(await replay(item, false));
-    rows.push(await replay(item, true));
+    measuredRows.push(await replay(item, false, surgical ? 'local' : undefined));
+    rows.push(await replay(item, !surgical, surgical ? 'oracle' : undefined));
   }
   const totals = summarize(rows);
   const splits = Object.fromEntries(['fit', 'test'].map(split => [split, summarize(rows.filter(row => row.split === split))]));
@@ -443,14 +487,25 @@ async function main() {
   const receipt = {
     bankSha256: bank.bankSha256, revision, mainRevision, engineMatchesMain: engineChanges === '',
     engineChangesSha256: sha256(Buffer.from(engineChanges)),
-    elapsedSeconds: (performance.now() - started) / 1000, paidCalls: 0,
+    elapsedSeconds: (performance.now() - started) / 1000, paidCalls: 0, surgicalOracle: surgical,
     totals, splits, measuredOnly, families, rows, measuredRows,
   };
   await writeFile(output, JSON.stringify(receipt, null, 2) + '\n', { flag: 'wx' });
   console.log(JSON.stringify({ ...receipt, families: undefined, rows: undefined, measuredRows: undefined }, null, 2));
+  if (surgical && !values.cases) {
+    const failures = [
+      totals.oracleCalls === 0 && 'No detector-scoped crop reached the mock provider.',
+      totals.changedOutsideCollarPx > 0 && 'Repairs wrote outside the six-pixel truth collar.',
+      (totals.shamOracleCalls > 0 || totals.driftedShams > 0) && 'A clean sham dispatched or changed.',
+      totals.worsenedCaseCount > 1 && 'More than one case worsened.',
+      ...(['broken-rail-and-junction', 'erased-and-duplicated-hardware'] as const).map(family =>
+        families[family]!.relativeMaeReductionPct < 40 && `${family} did not reduce defect-mask MAE by 40%.`),
+    ].filter(Boolean);
+    if (failures.length) throw new Error(failures.join(' '));
+  }
   const expectedDefective = selectedCases.filter(row => row.family !== 'clean-sham').length;
-  if (totals.reviewedCases !== selectedCases.length || totals.fixtureFindingCases !== expectedDefective
-    || (expectedDefective > 0 && totals.hostSourceExecutions === 0)) {
+  if (!surgical && (totals.reviewedCases !== selectedCases.length || totals.fixtureFindingCases !== expectedDefective
+    || (expectedDefective > 0 && totals.hostSourceExecutions === 0))) {
     throw new Error('The replay did not exercise the repair ladder.');
   }
 }

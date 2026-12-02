@@ -34,6 +34,25 @@ function rgbStep(a: Uint8Array, b: Uint8Array, from: number, to: number): number
   return (Math.abs(a[from]! - b[to]!) + Math.abs(a[from + 1]! - b[to + 1]!) + Math.abs(a[from + 2]! - b[to + 2]!)) / 3;
 }
 
+/**
+ * Whether a mark repair writes a document pixel: its core, or any pixel its rendered patch gives alpha. Above the
+ * initial strength the blend collar around the core is painted too, and the collar's outer edge is where the repair
+ * meets untouched photo, so a scope of the core alone never inspects that seam. Pixels that do not match the patch
+ * leave the core as the whole scope.
+ */
+export function askMarkRepairWritesAt(
+  patch: Readonly<{ x: number; y: number; width: number; height: number; core: Uint8Array }>,
+  pixels: Uint8Array,
+): (x: number, y: number) => boolean {
+  const { x: left, y: top, width, height, core } = patch;
+  const painted = pixels.length === width * height * 4;
+  return (x, y) => {
+    if (x < left || y < top || x >= left + width || y >= top + height) return false;
+    const i = (y - top) * width + x - left;
+    return Boolean(core[i]) || (painted && pixels[i * 4 + 3]! > 0);
+  };
+}
+
 /** Orders inspection windows from separate search tiles by their strongest introduced step or changed protected edge. */
 export function computePeakRiskWindows(input: Readonly<{
   before: Raster;

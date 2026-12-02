@@ -39,6 +39,12 @@ import { runSource as runLocalSource } from './runSource';
 import { missesWitnessedSeam } from './seamContinuation';
 import { missesWitnessedRail } from './railExtrusion';
 import { corroboratesBoundaryFlux, measureBoundaryFlux, traceBoundaryFlux } from './boundaryFlux';
+import {
+  measureOuterMarkInk,
+  RING_CONTAMINATION_FLUX_CEILING,
+  traceOuterMarkInk,
+  type OuterMarkInkMeasurement,
+} from './outerMarkInk';
 import { computePhotoPhysicsProfile } from '@/lib/automation/generalImage/photoPhysicsProfile';
 import {
   evaluateGeneratedVsLocalDraft,
@@ -625,19 +631,38 @@ interface PhysicalCandidate {
   readonly candidate: RenderedLayerCandidate;
   readonly penalty: number;
   readonly axes: readonly number[];
+  readonly outerInkResidualPixels: number;
 }
+
+const MAX_CHALLENGER_INK_FRACTION_EXCESS = 0.02;
 
 function rankPhysicalCandidates(input: RunLayerCompetitionInput, candidates: readonly RenderedLayerCandidate[],
   kind: CandidateCompetitionKind, noiseFloor: number,
 ) {
   const { baseRaster, matte } = input;
   const witnesses = traceBoundaryFlux(baseRaster, matte);
-  const byMeasured = [...candidates].sort((a, b) => b.score.compositeScore - a.score.compositeScore);
+  const outerInkTrace = kind === 'removal' ? traceOuterMarkInk(baseRaster, matte) : null;
+  const outerInkByCandidate = new Map<RenderedLayerCandidate, OuterMarkInkMeasurement>();
+  if (outerInkTrace) {
+    for (const candidate of candidates) {
+      outerInkByCandidate.set(candidate, measureOuterMarkInk(baseRaster, candidate.raster, matte, outerInkTrace));
+    }
+  }
+  const basePenalty = (candidate: RenderedLayerCandidate) =>
+    (candidate.score.compositeScore > 0 ? 1 / candidate.score.compositeScore - 1 : Number.POSITIVE_INFINITY)
+    + (outerInkByCandidate.get(candidate)?.penalty ?? 0);
+  const byMeasured = [...candidates].sort((a, b) => {
+    const diff = basePenalty(a) - basePenalty(b);
+    return diff !== 0 ? diff : b.score.compositeScore - a.score.compositeScore;
+  });
   const insertion = 'asset' in input.layer.source;
   const baseline = insertion ? candidates[0] : byMeasured[0];
+  const baselineOuterInk = baseline ? outerInkByCandidate.get(baseline) : undefined;
   const baselineFlux = baseline && measureBoundaryFlux(baseline.raster, witnesses, noiseFloor);
   const ranked = candidates.map(candidate => {
     const { score } = candidate;
+    const outerInk = outerInkByCandidate.get(candidate);
+    const outerInkPenalty = outerInk?.penalty ?? 0;
     const flux = candidate === baseline && baselineFlux ? baselineFlux
       : measureBoundaryFlux(candidate.raster, witnesses, noiseFloor);
     const seam = insertion
@@ -645,23 +670,34 @@ function rankPhysicalCandidates(input: RunLayerCompetitionInput, candidates: rea
       : score.seam;
     const ring = score.ringMatch;
     const seamExcess = Math.max(seam.boundaryExcess?.mean ?? seam.meanAddedStep, ring?.unchangedRingExcess ?? 0);
-    const corroborated = baselineFlux && flux.penalty < baselineFlux.penalty
+    // Do not let boundary flux override a clean draft with one that preserves mark ink, or when
+    // the immediate matte collar itself sits on unmasked mark ink.
+    const fluxBlockedByInk = outerInkTrace !== null && (
+      outerInkTrace.ringContamination >= RING_CONTAMINATION_FLUX_CEILING
+      || (outerInk?.fraction ?? 0) > (baselineOuterInk?.fraction ?? 0) + MAX_CHALLENGER_INK_FRACTION_EXCESS
+    );
+    const corroborated = !fluxBlockedByInk && baselineFlux && flux.penalty < baselineFlux.penalty
       && corroboratesBoundaryFlux(witnesses, baselineFlux, flux);
     // Only removal is expected to reconstruct interrupted structure. A graphic can legitimately introduce an edge.
+    // Uncorroborated challengers cannot undercut baseline flux, but still pay their own worse flux so broken edges stay visible.
     const useFlux = kind === 'removal' && baselineFlux && (candidate === baseline || corroborated);
-    const fluxPenalty = useFlux ? flux.penalty : kind === 'removal' ? baselineFlux?.penalty ?? 0 : 0;
+    const fluxPenalty = kind !== 'removal' || !baselineFlux ? 0
+      : useFlux ? flux.penalty : Math.max(baselineFlux.penalty, flux.penalty);
+    const fluxAxis = kind === 'removal' && baselineFlux ? flux.penalty : 0;
     const speckle = score.speckle.meanSpeckleExcess ?? Math.max(0, score.speckle.meanAddedSpeckle - noiseFloor);
     const ink = ring?.residualInkChroma;
     const axes = insertion ? [seamExcess] : [
-      fluxPenalty, seamExcess, Math.max(0, seam.p95AddedStep - noiseFloor), speckle,
+      fluxAxis, outerInkPenalty, seamExcess, Math.max(0, seam.p95AddedStep - noiseFloor), speckle,
       ...(ring ? [ring.colorOffset, ring.gradientRatioError, ring.chromaResidual,
         ink ? ink.residualPixels / ink.sourcePixels : 0] : []),
       ...(score.recolor ? [score.recolor.medianTargetDeltaE, score.recolor.targetChromaError,
         score.recolor.rimHaloFraction, 1 - score.recolor.coverageFraction] : []),
       ...(score.composite ? [score.composite.excessShiftFraction, 1 - score.composite.contactGradientScore] : []),
     ];
-    const penalty = insertion ? seamExcess / 14 : 1 / score.compositeScore - 1 + fluxPenalty;
-    return { candidate, penalty, axes } satisfies PhysicalCandidate;
+    const penalty = insertion ? seamExcess / 14 : basePenalty(candidate) + fluxPenalty;
+    return {
+      candidate, penalty, axes, outerInkResidualPixels: outerInk?.residualPixels ?? 0,
+    } satisfies PhysicalCandidate;
   }).sort((a, b) => a.penalty - b.penalty);
   return { ranked, witnesses: witnesses.length };
 }
@@ -669,7 +705,8 @@ function rankPhysicalCandidates(input: RunLayerCompetitionInput, candidates: rea
 function leadsOnEveryAxis(leader: PhysicalCandidate, challenger: PhysicalCandidate): boolean {
   const { score } = leader.candidate;
   if (score.targetCoverage?.some(target => target.changedPixels < target.admittedPixels)
-    || score.ringMatch?.residualInkChroma?.residualPixels || leader.penalty >= challenger.penalty
+    || score.ringMatch?.residualInkChroma?.residualPixels || leader.outerInkResidualPixels > 0
+    || leader.penalty >= challenger.penalty
     || leader.penalty > 0.75 * challenger.penalty || leader.axes.length !== challenger.axes.length) return false;
   return leader.axes.every((axis, i) => axis === 0 || axis <= 0.75 * challenger.axes[i]!);
 }

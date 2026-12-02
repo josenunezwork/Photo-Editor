@@ -6,6 +6,7 @@ import {
 } from '@/lib/automation/generalImage/sources/railExtrusion';
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import { maskCrop } from '../engine-eval/removalMaskAtlas';
+import type { RailContinuity } from './shopReadyRubric';
 
 const FLANK_OFFSET = 5;
 const FLANK_CLEARANCE = 9;
@@ -57,6 +58,41 @@ function weight(rail: RailGeometry, x: number, y: number): number {
 
 function cropAt(raster: Raster, roi: PixelRect) {
   return { ...roi, roi, data: sliceDestinationRoi(raster, roi) };
+}
+
+function luma(data: Uint8Array, pixel: number) {
+  return 0.299 * data[4 * pixel]! + 0.587 * data[4 * pixel + 1]! + 0.114 * data[4 * pixel + 2]!;
+}
+
+function hasInteriorEndpoint(source: Raster, draft: Raster, proposed: Raster, writable: Uint8Array, rail: RailExtrusion,
+  grid?: { toGridX: (x: number) => number; toGridY: (y: number) => number },
+) {
+  const { tx, ty, left, right, first, last } = rail;
+  const pixel = (u: number, v: number) => {
+    const px = tx * u - ty * v, py = ty * u + tx * v;
+    const x = Math.round(grid ? grid.toGridX(px) : px), y = Math.round(grid ? grid.toGridY(py) : py);
+    return x >= 0 && x < draft.width && y >= 0 && y < draft.height ? y * draft.width + x : -1;
+  };
+  for (let u = Math.ceil(left + 8); u <= right - 8; u++) {
+    let supporting = 0;
+    let crossMin = Infinity, crossMax = -Infinity;
+    for (let v = Math.ceil(first + SEAM); v <= last - SEAM; v++) {
+      const a = pixel(u - 2, v), b = pixel(u + 2, v);
+      if (writable[a] !== 255 || writable[b] !== 255) continue;
+      const before = luma(draft.data, a), after = luma(draft.data, b);
+      const jump = before - after;
+      if (Math.abs(jump) < 18) continue;
+      const sourceJump = luma(source.data, a) - luma(source.data, b);
+      const expectedJump = luma(proposed.data, a) - luma(proposed.data, b);
+      if (sourceJump * Math.sign(jump) < 9 || Math.abs(jump - expectedJump) < 18) continue;
+      supporting++;
+      crossMin = Math.min(crossMin, before, after);
+      crossMax = Math.max(crossMax, before, after);
+    }
+    // A source-backed transverse termination is evidence against a continuous profile.
+    if (supporting >= 3 && crossMax - crossMin >= 28) return true;
+  }
+  return false;
 }
 
 /** Drop flat flanks before allocating a fitter crop. The profile witness makes the actual decision. */
@@ -119,7 +155,7 @@ export function findCatalogueRailCrossings(source: Raster, matte: ResolvedMatte,
         if (mx < 0 || my < 0 || mx >= width || my >= height) continue;
         const m = my * width + mx;
         blocked[i] = Math.max(blocked[i]!, alpha[m]!);
-        if (alpha[m] !== 255 || permission[pixel] !== 255 || source.data[4 * pixel + 3] !== 255
+        if (alpha[m] !== 255 || permission[pixel] !== 255 || protectedPixels?.[pixel] || source.data[4 * pixel + 3] !== 255
           || !weight(local, x, y)) continue;
         writable[i] = 255;
         if (claimed[m]) covered++;
@@ -203,6 +239,19 @@ export function findCatalogueRailCrossings(source: Raster, matte: ResolvedMatte,
   return { strips, counts: { ...counts, crossingsFound: strips.length, maxWindowPixels } };
 }
 
+function projectWindow(roi: PixelRect, scaleX: number, scaleY: number) {
+  const x = Math.floor(roi.x * scaleX), y = Math.floor(roi.y * scaleY);
+  const window = { x, y, width: Math.ceil((roi.x + roi.width) * scaleX) - x,
+    height: Math.ceil((roi.y + roi.height) * scaleY) - y };
+  return {
+    x, y, window,
+    mapX: (col: number) => (col + x + 0.5) / scaleX - 0.5 - roi.x,
+    mapY: (row: number) => (row + y + 0.5) / scaleY - 0.5 - roi.y,
+    toGridX: (col: number) => (col + roi.x + 0.5) * scaleX - 0.5 - x,
+    toGridY: (row: number) => (row + roi.y + 0.5) * scaleY - 0.5 - y,
+  };
+}
+
 function composite(
   source: Raster, draft: Raster, matte: ResolvedMatte, working: Raster, strips: readonly Strip[],
   permission: Uint8Array, protectedPixels?: Uint8Array,
@@ -212,12 +261,10 @@ function composite(
   let data: Uint8Array | undefined;
   const coverage = new Map<number, number>();
   let crossingsExtruded = 0;
+  let interiorEndpoints = 0;
   for (const { roi, rail } of strips) {
-    const x = Math.floor(roi.x * scaleX), y = Math.floor(roi.y * scaleY);
-    const window = { x, y, width: Math.ceil((roi.x + roi.width) * scaleX) - x,
-      height: Math.ceil((roi.y + roi.height) * scaleY) - y };
-    const mapX = (col: number) => (col + x + 0.5) / scaleX - 0.5 - roi.x;
-    const mapY = (row: number) => (row + y + 0.5) / scaleY - 0.5 - roi.y;
+    const grid = projectWindow(roi, scaleX, scaleY);
+    const { x, y, window, mapX, mapY } = grid;
     const crop = cropAt(source, window);
     const blocked = maskCrop(permission, source.width, window);
     const alpha = new Uint8Array(blocked.length);
@@ -238,6 +285,10 @@ function composite(
     }
     const rendered = native ? replayRailExtrusion(crop, alpha, blocked, rail, mapX, mapY, true)
       : renderRailExtrusion(crop, alpha, rail);
+    if (native && hasInteriorEndpoint(crop, cropAt(draft, window), rendered, alpha, rail, grid)) {
+      interiorEndpoints++;
+      continue;
+    }
     let wrote = false;
     for (let row = 0; row < window.height; row++) {
       for (let col = 0; col < window.width; col++) {
@@ -266,24 +317,130 @@ function composite(
     const i = p * 4;
     changed += Number(data[i] !== draft.data[i] || data[i + 1] !== draft.data[i + 1] || data[i + 2] !== draft.data[i + 2]);
   }
-  return { raster, changed, crossingsExtruded };
+  return { raster, changed, crossingsExtruded, interiorEndpoints };
 }
 
-export function extrudeCatalogueCrossings(input: {
+function railContinuity(strips: readonly Strip[], working: Raster, source: Raster, draft: Raster,
+  permission: Uint8Array, protectedPixels?: Uint8Array): RailContinuity {
+  const sx = source.width / working.width, sy = source.height / working.height;
+  let witnessed = 0, minEnergyRetention = 1;
+  for (const { roi, rail } of strips) {
+    if (rail.junction) continue;
+    const grid = projectWindow(roi, sx, sy);
+    const { x, y, window, mapX, mapY } = grid;
+    const crop = cropAt(source, window);
+    const excluded = maskCrop(permission, source.width, window);
+    const valid = new Uint8Array(window.width * window.height);
+    for (let row = 0; row < window.height; row++) for (let col = 0; col < window.width; col++) {
+      const p = (row + y) * source.width + col + x;
+      if (protectedPixels?.[p]) excluded[row * window.width + col] = 255;
+      if (permission[p] === 255 && !protectedPixels?.[p] && source.data[4 * p + 3] === 255
+        && weight(rail, mapX(col), mapY(row)) >= 0.75) valid[row * window.width + col] = 255;
+    }
+    const proposed = sx === 1 && sy === 1 ? renderRailExtrusion(crop, valid, rail)
+      : replayRailExtrusion(crop, valid, excluded, rail, mapX, mapY, true);
+    if ((sx !== 1 || sy !== 1) && hasInteriorEndpoint(crop, cropAt(draft, window), proposed, valid, rail, grid)) continue;
+    const normalX = Number(Math.abs(rail.ty) > Math.abs(rail.tx));
+    const normalY = 1 - normalX;
+    const stride = normalX + normalY * window.width;
+    const step = normalX + normalY * source.width;
+    const sliceScore = (expE: number, actE: number, dotProduct: number) => {
+      const alignment = actE > 0 ? Math.max(0, dotProduct) / Math.sqrt(expE * actE) : 0;
+      const contrast = Math.sqrt(actE / expE);
+      return contrast >= 0.65 ? alignment : alignment * (contrast / 0.65);
+    };
+    let expectedEnergy = 0, actualEnergy = 0, dot = 0, samples = 0;
+    const major = normalX ? window.height : window.width;
+    const minor = normalX ? window.width : window.height;
+    const sliceRetentions: number[] = [];
+    for (let u = 0; u < major; u++) {
+      let sExp = 0, sAct = 0, sDot = 0, sCount = 0;
+      for (let v = 1; v < minor - 1; v++) {
+        const row = normalX ? u : v;
+        const col = normalX ? v : u;
+        const i = row * window.width + col;
+        if (!valid[i] || !valid[i - stride] || !valid[i + stride]) continue;
+        const expected = luma(proposed.data, i + stride) - luma(proposed.data, i - stride);
+        if (Math.abs(expected) < 10) continue;
+        const p = (row + y) * draft.width + col + x;
+        const actual = luma(draft.data, p + step) - luma(draft.data, p - step);
+        expectedEnergy += expected ** 2;
+        actualEnergy += actual ** 2;
+        dot += expected * actual;
+        samples++;
+        sExp += expected ** 2;
+        sAct += actual ** 2;
+        sDot += expected * actual;
+        sCount++;
+      }
+      if (sCount >= 2 && sExp > 0) sliceRetentions.push(sliceScore(sExp, sAct, sDot));
+    }
+    if (samples < 24) continue;
+    witnessed++;
+    // Directional profile continuity gated by minimum rail contrast avoids penalizing natural
+    // lighting falloff or resampling softness. Using the 25th-percentile longitudinal slice score
+    // also tolerates a narrow perpendicular door seam crossing an intact upright while still
+    // rejecting any real break across the span.
+    const pooled = sliceScore(expectedEnergy, actualEnergy, dot);
+    let retention = pooled;
+    if (sliceRetentions.length >= 8) {
+      sliceRetentions.sort((a, b) => a - b);
+      retention = Math.max(pooled, sliceRetentions[Math.floor(sliceRetentions.length * 0.25)]!);
+    }
+    minEnergyRetention = Math.min(minEnergyRetention, retention);
+  }
+  return { witnessed, minEnergyRetention };
+}
+
+interface CatalogueRailInput {
   working: Raster; draft: Raster; matte: ResolvedMatte; permission: Uint8Array; protectedPixels?: Uint8Array;
   native?: { source: Raster; draft: Raster; permission: Uint8Array; protectedPixels?: Uint8Array };
-}) {
+}
+
+function railMeasurements({ working, permission, protectedPixels, native }: CatalogueRailInput, accepted: readonly Strip[]) {
+  const measurePreview = (candidate: Raster) => railContinuity(accepted, working, working, candidate, permission, protectedPixels);
+  return {
+    measurePreview,
+    measureNative: native
+      ? (candidate: Raster) => railContinuity(accepted, working, native.source, candidate, native.permission, native.protectedPixels)
+      : measurePreview,
+  };
+}
+
+export function extrudeCatalogueCrossings(input: CatalogueRailInput) {
   const { working, draft, matte, permission, protectedPixels, native } = input;
   const start = performance.now();
   const { strips, counts } = findCatalogueRailCrossings(working, matte, permission, protectedPixels);
-  const missing = strips.filter(({ roi, rail, writable }) => {
-    const proposed = renderRailExtrusion(cropAt(working, roi), writable, rail);
-    return missesWitnessedRail(cropAt(draft, roi), proposed, { ...roi, x: 0, y: 0 }, writable, rail);
-  });
+  let interiorEndpoints = 0;
+  const accepted: Strip[] = [], missing: Strip[] = [];
+  for (const strip of strips) {
+    const { roi, rail, writable } = strip;
+    const source = cropAt(working, roi);
+    const existing = cropAt(draft, roi);
+    const proposed = renderRailExtrusion(source, writable, rail);
+    if (hasInteriorEndpoint(source, existing, proposed, writable, rail)) {
+      interiorEndpoints++;
+      continue;
+    }
+    accepted.push(strip);
+    if (missesWitnessedRail(existing, proposed, { ...roi, x: 0, y: 0 }, writable, rail)) missing.push(strip);
+  }
   const preview = composite(working, draft, matte, working, missing, permission, protectedPixels);
   const full = native
     ? composite(native.source, native.draft, matte, working, missing, native.permission, native.protectedPixels) : preview;
-  return { preview: preview.raster, result: full.raster, metrics: { ...counts, existingFill: strips.length - missing.length,
+  return { preview: preview.raster, result: full.raster, ...railMeasurements(input, accepted),
+    metrics: { ...counts, interiorEndpoints, nativeInteriorEndpoints: full.interiorEndpoints, existingFill: accepted.length - missing.length,
     crossingsExtruded: full.crossingsExtruded, previewChanged: preview.changed, nativeChanged: full.changed,
     milliseconds: performance.now() - start } };
+}
+
+export function measureCatalogueRails(input: CatalogueRailInput) {
+  const { working, draft, matte, permission, protectedPixels } = input;
+  const { strips } = findCatalogueRailCrossings(working, matte, permission, protectedPixels);
+  const accepted = strips.filter(({ roi, rail, writable }) => {
+    const source = cropAt(working, roi);
+    const proposed = renderRailExtrusion(source, writable, rail);
+    return !hasInteriorEndpoint(source, cropAt(draft, roi), proposed, writable, rail);
+  });
+  return railMeasurements(input, accepted);
 }

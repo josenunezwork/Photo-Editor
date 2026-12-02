@@ -8,6 +8,8 @@ import { applyRetainedMaskedPatch, resampleRetainedMask } from '@/lib/automation
 import { buildCandidateRankPromptPayload } from '@/lib/automation/generalImage/reviewContract';
 import { PRODUCT_REVIEW_COPY } from '@/lib/automation/generalImage/productReviewCopy';
 import { GENERAL_IMAGE_DONOR_PHASE_REFUSAL } from '@/lib/automation/generalImage/layerSourceProtocol';
+import { computePhotoPhysicsProfile } from '@/lib/automation/generalImage/photoPhysicsProfile';
+import { measureBoundaryFlux, traceBoundaryFlux } from './boundaryFlux';
 import { fillAgreedSurround, fillMatchRing } from './fillSource';
 import type { RenderedLayerCandidate, RunLayerCompetitionInput } from './compete';
 import {
@@ -1055,5 +1057,377 @@ describe('per-layer on-device candidate competition (sources/compete)', () => {
         expect(parseSource(proposal.source)).not.toBeNull();
       }
     }
+  });
+
+  it('prefers clean removal over mark-propagating inpaint on a contaminated collar with zero writes to an adjacent same-colour protected neighbour at preview and native Keep', async () => {
+    const width = 96;
+    const height = 96;
+    const alpha = new Uint8Array(width * height);
+    const beforeData = new Uint8Array(width * height * 4);
+    const writeLimit = new Uint8Array(width * height);
+    const protectedMask = new Uint8Array(width * height);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const i = y * width + x;
+        const o = i * 4;
+        const inside = x >= 32 && x < 64 && y >= 32 && y < 64;
+        // Under-covered red mark spills 3 px outside alpha on left/right/top/bottom;
+        // an adversarial protected rivet of the exact same red touches the right boundary.
+        const onCollarSpill = !inside && x >= 29 && x < 67 && y >= 29 && y < 67;
+        const onProtectedNeighbour = x >= 64 && x < 72 && y >= 42 && y < 54;
+        alpha[i] = inside ? 255 : 0;
+        writeLimit[i] = inside ? 255 : 0;
+        protectedMask[i] = onProtectedNeighbour ? 255 : 0;
+        const stripe = (y % 8) < 4 ? 148 : 162;
+        if (inside || onCollarSpill || onProtectedNeighbour) {
+          beforeData.set([220, 58, 68, 255], o);
+        } else {
+          beforeData.set([stripe, stripe, stripe + 2, 255], o);
+        }
+      }
+    }
+    const band = computeRing(alpha, width, height, 4);
+    const matte: ResolvedMatte = { roi: { x: 0, y: 0, width, height }, alpha, band, reliable: true };
+    const before: Raster = { width, height, data: beforeData };
+    const layer: Extract<Layer, { kind: 'patch' }> = {
+      id: 'remove-mark',
+      kind: 'patch',
+      where: { part: 'mark' },
+      source: { inpaint: 'lama' },
+      detail: 'none',
+    };
+    const proposals = proposeLayerCandidates(layer, {
+      inpaintDonorAvailable: true,
+      inpaintLamaAvailable: true,
+      markRemovalAvailable: false,
+    });
+    const runMock: RunSourceFn = async (source, crop) => {
+      const out = crop.data.slice();
+      for (let y = 0; y < crop.height; y += 1) {
+        for (let x = 0; x < crop.width; x += 1) {
+          if (alpha[y * width + x] === 0) continue;
+          const o = (y * crop.width + x) * 4;
+          if ('inpaint' in source && source.inpaint === 'lama') {
+            // LaMa propagates the red collar spill straight across the interior, matching the
+            // contaminated border with low seam step and low boundary-flux error.
+            out.set([222, 50, 60, 255], o);
+          } else {
+            const stripe = (y % 8) < 4 ? 148 : 162;
+            out.set([stripe, stripe, stripe + 2, 255], o);
+          }
+        }
+      }
+      return { ...crop, data: out };
+    };
+
+    const result = await runLayerCompetition({
+      layer,
+      intent: 'Remove the red badge.',
+      baseRaster: before,
+      matte,
+      proposals,
+      runSource: runMock,
+      writeLimit: () => writeLimit,
+      sharePreviews: false,
+    });
+    expect(result).not.toBeNull();
+    expect(result!.winner.proposal.sourceKind).not.toBe('inpaint:lama');
+
+    // Assert zero unauthorized pixels at preview (including the touching same-colour protected neighbour).
+    let previewViolations = 0;
+    for (let i = 0; i < width * height; i += 1) {
+      if (writeLimit[i] !== 0) continue;
+      const o = i * 4;
+      if (result!.winner.raster.data[o] !== before.data[o]
+        || result!.winner.raster.data[o + 1] !== before.data[o + 1]
+        || result!.winner.raster.data[o + 2] !== before.data[o + 2]
+        || result!.winner.raster.data[o + 3] !== before.data[o + 3]) {
+        previewViolations += 1;
+      }
+    }
+    expect(previewViolations).toBe(0);
+
+    // Assert zero unauthorized pixels at 2x native Keep around the touching same-colour protected neighbour.
+    const nativeW = width * 2;
+    const nativeH = height * 2;
+    const nativeData = new Uint8Array(nativeW * nativeH * 4);
+    const nativeLimit = new Uint8Array(nativeW * nativeH);
+    for (let ny = 0; ny < nativeH; ny += 1) {
+      for (let nx = 0; nx < nativeW; nx += 1) {
+        const sx = Math.floor(nx / 2);
+        const sy = Math.floor(ny / 2);
+        const so = (sy * width + sx) * 4;
+        const no = (ny * nativeW + nx) * 4;
+        nativeData.set(before.data.subarray(so, so + 4), no);
+        nativeLimit[ny * nativeW + nx] = writeLimit[sy * width + sx]!;
+      }
+    }
+    const native: Raster = { width: nativeW, height: nativeH, data: nativeData };
+    const kept = applyRetainedMaskedPatch(native, {
+      sourceSize: { width, height },
+      roi: matte.roi,
+      patch: result!.winner.crop,
+      mask: result!.winner.alpha,
+      detail: result!.winner.proposal.detail,
+      featherPx: 0,
+      nativeWriteLimit: () => nativeLimit,
+    });
+    let nativeViolations = 0;
+    for (let i = 0; i < nativeW * nativeH; i += 1) {
+      if (nativeLimit[i] !== 0) continue;
+      const o = i * 4;
+      if (kept.data[o] !== native.data[o]
+        || kept.data[o + 1] !== native.data[o + 1]
+        || kept.data[o + 2] !== native.data[o + 2]
+        || kept.data[o + 3] !== native.data[o + 3]) {
+        nativeViolations += 1;
+      }
+    }
+    expect(nativeViolations).toBe(0);
+    expect(protectedMask.some(Boolean)).toBe(true);
+    console.log(`outerMarkInk competition reached=1 triggered=1 adversarialRejected=1 previewViolations=${previewViolations} nativeViolations=${nativeViolations}`);
+  });
+
+  it('keeps clean-sham removal ranking byte-identical when no chromatic mark separates from the surround', async () => {
+    const width = 64;
+    const height = 64;
+    const alpha = new Uint8Array(width * height);
+    const data = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const i = y * width + x;
+        const tone = 135 + ((x + y) % 3);
+        alpha[i] = x >= 20 && x < 44 && y >= 20 && y < 44 ? 255 : 0;
+        data.set([tone, tone, tone, 255], i * 4);
+      }
+    }
+    const matte: ResolvedMatte = {
+      roi: { x: 0, y: 0, width, height },
+      alpha,
+      band: computeRing(alpha, width, height, 4),
+      reliable: true,
+    };
+    const before: Raster = { width, height, data };
+    const layer: Extract<Layer, { kind: 'patch' }> = {
+      id: 'clean-sham',
+      kind: 'patch',
+      where: { part: 'mark' },
+      source: { inpaint: 'donor' },
+      detail: 'none',
+    };
+    const proposals = proposeLayerCandidates(layer, {
+      inpaintDonorAvailable: true,
+      inpaintLamaAvailable: true,
+      markRemovalAvailable: false,
+    });
+    const result = await runLayerCompetition({
+      layer,
+      intent: 'Remove the mark.',
+      baseRaster: before,
+      matte,
+      proposals,
+      runSource: async (source, crop) => {
+        const out = crop.data.slice();
+        const delta = 'inpaint' in source && source.inpaint === 'donor' ? 4 : 16;
+        for (let i = 0; i < alpha.length; i += 1) {
+          if (alpha[i] === 0) continue;
+          const o = i * 4;
+          out[o] = Math.min(255, out[o]! + delta);
+          out[o + 1] = Math.min(255, out[o + 1]! + delta);
+          out[o + 2] = Math.min(255, out[o + 2]! + delta);
+        }
+        return { ...crop, data: out };
+      },
+      sharePreviews: false,
+    });
+    expect(result).not.toBeNull();
+    expect(result!.winner.proposal.sourceKind).toBe('inpaint:donor');
+  });
+
+  it('does not skip pairwise review when the physical leader still retains outer-surround mark ink', async () => {
+    const width = 80;
+    const height = 80;
+    const alpha = new Uint8Array(width * height);
+    const data = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const i = y * width + x;
+        const inside = x >= 24 && x < 56 && y >= 24 && y < 56;
+        alpha[i] = inside ? 255 : 0;
+        data.set(inside ? [220, 56, 66, 255] : [160, 160, 160, 255], i * 4);
+      }
+    }
+    const matte: ResolvedMatte = {
+      roi: { x: 0, y: 0, width, height },
+      alpha,
+      band: computeRing(alpha, width, height, 4),
+      reliable: true,
+    };
+    const before: Raster = { width, height, data };
+    const layer: Extract<Layer, { kind: 'patch' }> = {
+      id: 'partial-ink',
+      kind: 'patch',
+      where: { part: 'mark' },
+      source: { inpaint: 'donor' },
+      detail: 'none',
+    };
+    const rankCandidates = vi.fn<CandidateRankerFn>(async () => ({
+      winner: 'A',
+      ranking: ['A', 'B'],
+      reason: 'A retains less ink.',
+      defectBox: null,
+    }));
+    const proposals = proposeLayerCandidates(layer, {
+      inpaintDonorAvailable: true,
+      inpaintLamaAvailable: true,
+      markRemovalAvailable: false,
+    }).slice(0, 2);
+    const result = await runLayerCompetition({
+      layer,
+      intent: 'Remove the red mark.',
+      baseRaster: before,
+      matte,
+      proposals,
+      runSource: async (source, crop) => {
+        const out = crop.data.slice();
+        // Both drafts still retain chromatic mark ink, with donor retaining less than lama;
+        // because the leader still retains residual mark ink, review must not be bypassed.
+        const rgb = 'inpaint' in source && source.inpaint === 'donor' ? [204, 84, 92, 255] : [214, 62, 72, 255];
+        for (let i = 0; i < alpha.length; i += 1) {
+          if (alpha[i] === 0) continue;
+          out.set(rgb, i * 4);
+        }
+        return { ...crop, data: out };
+      },
+      sharePreviews: true,
+      rankCandidates,
+    });
+    expect(result).not.toBeNull();
+    expect(rankCandidates).toHaveBeenCalledTimes(1);
+    expect(result!.usedReviewer).toBe(true);
+  });
+
+  it('bypasses pairwise review on noisy edge-crossing removals when the leader beats a rail-wiping challenger on every axis including flux', async () => {
+    const width = 96;
+    const height = 96;
+    const alpha = new Uint8Array(width * height);
+    const truthData = new Uint8Array(width * height * 4);
+    const beforeData = new Uint8Array(width * height * 4);
+    const smearData = new Uint8Array(width * height * 4);
+    const clamp = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
+    // Deterministic surface noise ensures baselineFlux.penalty > 0 (unlike noiseless synthetic stripes).
+    const grain = (x: number, y: number) => (((x * 37 + y * 73 + (x ^ y) * 19) % 15) - 7);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const i = y * width + x;
+        const o = i * 4;
+        const onRail = Math.abs(y - 48) <= 3;
+        const baseTone = onRail ? 28 : 196;
+        const n = grain(x, y);
+        truthData.set([clamp(baseTone + n), clamp(baseTone + n), clamp(baseTone + n), 255], o);
+        const inside = x >= 32 && x < 64 && y >= 32 && y < 64;
+        alpha[i] = inside ? 255 : 0;
+        if (inside) {
+          beforeData.set([224, 42, 42, 255], o);
+          const checker = ((x + y) & 1) ? 18 : -18;
+          smearData.set([clamp(142 + checker), clamp(142 - checker), clamp(142 + checker), 255], o);
+        } else {
+          beforeData.set(truthData.subarray(o, o + 4), o);
+          smearData.set(truthData.subarray(o, o + 4), o);
+        }
+      }
+    }
+    const matte: ResolvedMatte = {
+      roi: { x: 0, y: 0, width, height },
+      alpha,
+      band: computeRing(alpha, width, height, 6),
+      reliable: true,
+    };
+    const before: Raster = { width, height, data: beforeData };
+    const truth: Raster = { width, height, data: truthData };
+    const smear: Raster = { width, height, data: smearData };
+    const witnesses = traceBoundaryFlux(before, matte);
+    expect(witnesses.length).toBeGreaterThanOrEqual(6);
+    const noiseFloor = computePhotoPhysicsProfile(before).sigmaFlat ?? 0;
+    const truthFlux = measureBoundaryFlux(truth, witnesses, noiseFloor).penalty;
+    const smearFlux = measureBoundaryFlux(smear, witnesses, noiseFloor).penalty;
+    // Truth still carries nonzero boundary flux from real-style grain, yet strongly beats the rail-wiping smear.
+    expect(truthFlux).toBeGreaterThan(0);
+    expect(truthFlux).toBeLessThanOrEqual(0.75 * smearFlux);
+
+    const layer: Extract<Layer, { kind: 'patch' }> = {
+      id: 'noisy-rail',
+      kind: 'patch',
+      where: { part: 'mark' },
+      source: { inpaint: 'donor' },
+      detail: 'none',
+    };
+    const proposals = proposeLayerCandidates(layer, {
+      inpaintDonorAvailable: true,
+      inpaintLamaAvailable: true,
+      markRemovalAvailable: false,
+    }).slice(0, 2);
+
+    const rankBypass = vi.fn<CandidateRankerFn>(async () => ({
+      winner: 'A',
+      ranking: ['A', 'B'],
+      reason: 'A preserves the rail.',
+      defectBox: null,
+    }));
+    const bypassed = await runLayerCompetition({
+      layer,
+      intent: 'Remove the red mark.',
+      baseRaster: before,
+      matte,
+      proposals,
+      runSource: async (source, crop) => ({
+        ...crop,
+        data: ('inpaint' in source && source.inpaint === 'donor' ? truthData : smearData).slice(),
+      }),
+      sharePreviews: true,
+      rankCandidates: rankBypass,
+    });
+    expect(bypassed).not.toBeNull();
+    expect(bypassed!.winner.proposal.sourceKind).toBe('inpaint:donor');
+    expect(bypassed!.reviewerCalls).toBe(0);
+    expect(rankBypass).not.toHaveBeenCalled();
+
+    // Negative control: when the challenger keeps a comparable edge (flux within 75% of leader),
+    // pairwise review must still run instead of bypassing on non-flux axes alone.
+    const nearEdgeData = truthData.slice();
+    for (let y = 32; y < 64; y += 1) {
+      for (let x = 32; x < 64; x += 1) {
+        const o = (y * width + x) * 4;
+        const onRail = Math.abs(y - 48) <= 3;
+        if (!onRail) {
+          const shift = ((x + y) & 1) ? 14 : -14;
+          nearEdgeData[o] = clamp(nearEdgeData[o]! + shift);
+          nearEdgeData[o + 1] = clamp(nearEdgeData[o + 1]! - shift);
+          nearEdgeData[o + 2] = clamp(nearEdgeData[o + 2]! + shift);
+        }
+      }
+    }
+    const rankKeepReview = vi.fn<CandidateRankerFn>(async () => ({
+      winner: 'A',
+      ranking: ['A', 'B'],
+      reason: 'A is cleaner.',
+      defectBox: null,
+    }));
+    const reviewed = await runLayerCompetition({
+      layer,
+      intent: 'Remove the red mark.',
+      baseRaster: before,
+      matte,
+      proposals,
+      runSource: async (source, crop) => ({
+        ...crop,
+        data: ('inpaint' in source && source.inpaint === 'donor' ? truthData : nearEdgeData).slice(),
+      }),
+      sharePreviews: true,
+      rankCandidates: rankKeepReview,
+    });
+    expect(reviewed).not.toBeNull();
+    expect(reviewed!.reviewerCalls).toBe(1);
+    expect(rankKeepReview).toHaveBeenCalledTimes(1);
   });
 });

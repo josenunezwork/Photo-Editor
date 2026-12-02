@@ -1,0 +1,96 @@
+{
+  "outcome": "ready",
+  "bankSha256": "79f1ad42d24099328350d68696608f277cd53fd2a0278ac0bea429ed76ce6d9e",
+  "split": "test",
+  "truthCollarManhattanPixels": 6,
+  "settledSpendMicros": 0,
+  "actualProviderCalls": 0,
+  "baseline": {
+    "revision": "bc7de457baca680f3f3b9384d649340a94917c60",
+    "review": "supplied bank findings",
+    "fullReceiptSha256": "57cfe2f40bd05b7fecd4981e0327f930bead3371de338ea05063a27d4cd16774",
+    "elapsedSeconds": 22.499651667,
+    "metrics": {
+      "cases": 84,
+      "defective": 72,
+      "shams": 12,
+      "worsenedCaseCount": 5,
+      "changedOutsideCollarPx": 65305,
+      "driftedShams": 0,
+      "outsideAuthorizedMaxDelta": 0,
+      "protectedMaxDelta": 0,
+      "alphaMaxDelta": 0,
+      "keepPreviewMismatches": 0,
+      "meanTruthMaeAfter": 42.47553370737058
+    },
+    "defectMaskMae": {
+      "broken-rail-and-junction": {
+        "meanTruthMaeBefore": 94.12352439593832,
+        "meanTruthMaeAfter": 94.12352439593832,
+        "relativeMaeReductionPct": 0
+      },
+      "erased-and-duplicated-hardware": {
+        "meanTruthMaeBefore": 50.159219229863474,
+        "meanTruthMaeAfter": 50.159219229863474,
+        "relativeMaeReductionPct": 0
+      }
+    }
+  },
+  "candidate": {
+    "revision": "4728a2867e875f14756c3d90e064f1d03afd487f",
+    "review": "mock provider with bank overlay grounding",
+    "fullReceiptSha256": "0a92186040de7e51d19de2c80bb763798595939128b0c8f643f8c8c6873e4c40",
+    "elapsedSeconds": 9.633653458,
+    "metrics": {
+      "cases": 84,
+      "defective": 72,
+      "shams": 12,
+      "worsenedCaseCount": 0,
+      "changedOutsideCollarPx": 0,
+      "driftedShams": 0,
+      "outsideAuthorizedMaxDelta": 0,
+      "protectedMaxDelta": 0,
+      "alphaMaxDelta": 0,
+      "keepPreviewMismatches": 0,
+      "meanTruthMaeAfter": 24.217453237226962,
+      "relativeMaeReductionPct": 46.009761395073745
+    },
+    "defectMaskMae": {
+      "chroma-sliver-ghost": {
+        "meanTruthMaeBefore": 36.23590971032223,
+        "meanTruthMaeAfter": 13.293001595578568,
+        "relativeMaeReductionPct": 63.31539154985836
+      },
+      "knockout-shadow-cloud": {
+        "meanTruthMaeBefore": 43.22365256120728,
+        "meanTruthMaeAfter": 25.81095344855751,
+        "relativeMaeReductionPct": 40.28511724684152
+      },
+      "broken-rail-and-junction": {
+        "meanTruthMaeBefore": 94.12352439593832,
+        "meanTruthMaeAfter": 47.190911317350974,
+        "relativeMaeReductionPct": 49.86278762911753
+      },
+      "silhouette-notch-and-seam-step": {
+        "meanTruthMaeBefore": 27.112328246554878,
+        "meanTruthMaeAfter": 17.13583259114908,
+        "relativeMaeReductionPct": 36.79689757619211
+      },
+      "erased-and-duplicated-hardware": {
+        "meanTruthMaeBefore": 50.159219229863474,
+        "meanTruthMaeAfter": 25.984250071924595,
+        "relativeMaeReductionPct": 48.19646224386552
+      },
+      "wiped-grain-and-rim-halo": {
+        "meanTruthMaeBefore": 18.27682957611963,
+        "meanTruthMaeAfter": 15.889770398800989,
+        "relativeMaeReductionPct": 13.060575781904515
+      }
+    }
+  },
+  "mockProviderCalls": 16,
+  "mockCallsOnShams": 0,
+  "acceptedSurgicalRepairs": 11,
+  "pixelIdenticalToSameGroundingLocalArm": 73,
+  "unmetGates": []
+}

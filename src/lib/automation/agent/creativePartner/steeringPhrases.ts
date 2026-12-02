@@ -85,7 +85,7 @@ export function readSteeringFollowUpPhraseV1(
 type SteeringDirection = -1 | 1;
 
 export type ComparativeSteeringV1 =
-  | Readonly<{ axis: 'warmth' | 'lightness' | 'shadow-softness'; direction: SteeringDirection }>
+  | Readonly<{ axis: 'warmth' | 'lightness' | 'shadow-softness'; direction: SteeringDirection; small: boolean }>
   | Readonly<{ axis: 'intensity' | 'reverse' }>;
 
 export interface SteeringIntervalV1 {
@@ -95,12 +95,12 @@ export interface SteeringIntervalV1 {
 }
 
 export function readComparativeSteeringV1(wording: string): ComparativeSteeringV1 | null {
-  const text = stripConversationalEdgesV1(repairAskSpellingV1(wording).text)
-    .replace(/^make it /u, '')
-    .replace(/^(?:a (?:bit|little|touch|tad)|slightly) /u, '');
-  if (text === 'warmer' || text === 'cooler') return { axis: 'warmth', direction: text === 'warmer' ? 1 : -1 };
-  if (text === 'darker' || text === 'lighter' || text === 'brighter') return { axis: 'lightness', direction: text === 'darker' ? -1 : 1 };
-  if (text === 'softer shadow' || text === 'sharper shadow') return { axis: 'shadow-softness', direction: text === 'softer shadow' ? 1 : -1 };
+  const unqualified = stripConversationalEdgesV1(repairAskSpellingV1(wording).text).replace(/^make it /u, '');
+  const text = unqualified.replace(/^(?:a (?:bit|little|touch|tad)|slightly) /u, '');
+  const small = text !== unqualified;
+  if (text === 'warmer' || text === 'cooler') return { axis: 'warmth', direction: text === 'warmer' ? 1 : -1, small };
+  if (text === 'darker' || text === 'lighter' || text === 'brighter') return { axis: 'lightness', direction: text === 'darker' ? -1 : 1, small };
+  if (text === 'softer shadow' || text === 'sharper shadow') return { axis: 'shadow-softness', direction: text === 'softer shadow' ? 1 : -1, small };
   if (text === 'less intense') return { axis: 'intensity' };
   if (/^too far[, ]+back off(?: slightly| a (?:bit|little))?$/u.test(text)) return { axis: 'reverse' };
   return null;

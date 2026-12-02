@@ -1431,6 +1431,16 @@ export function creativeAssignmentAlreadySatisfiedKindV1(text: string): Creative
   return null;
 }
 
+/**
+ * "Slightly cooler" goes half as far as "cooler" and stops at the photo's own value rather than pass
+ * it: a small correction to a warm draft never turns the photo cool.
+ */
+function smallSteeringStep(current: number, halved: number, baseline: number | undefined): number {
+  const half = Math.round(current + (halved - current) / 2);
+  const step = half === current ? halved : half;
+  return baseline !== undefined && (current - baseline) * (step - baseline) < 0 ? baseline : step;
+}
+
 function steerComparativeDraft(wording: string, request: ProgramInput): ParsedItem | null {
   const phrase = readComparativeSteeringV1(wording);
   const conversation = request.conversation;
@@ -1466,30 +1476,38 @@ function steerComparativeDraft(wording: string, request: ProgramInput): ParsedIt
   if (!allowed || !values || current === undefined || current < allowed[1] || current > allowed[2]) return null;
   const fallback = (phrase.axis === 'reverse' || phrase.axis === 'intensity')
     ? { operation: null, scope, support: 'needs-clarification' as const } : null;
+  // The value before the change being steered: what the photo had on this scalar.
+  const baseline = basis.find(sameAxis)?.from;
   // Replay only consecutive, settled steps on the same scalar. A scope change, undo, or manual
   // strength change breaks the chain without storing any new fields in projects or recipes.
+  // A step taken from the photo's own value is a request, not a comparison of two drafts: it rules
+  // nothing out and gives "too far" no direction. Otherwise "Make it warmer" would forbid every value
+  // at or below the photo's, and repeated "cooler" would halve towards the photo without reaching it.
   let lo = allowed[1], hi = allowed[2], lastDirection: -1 | 1 | null = null, expected = current;
   for (const step of [...trail].reverse()) {
     const moves = creativeAssignmentFieldChangesV1(step.before, step.after);
     const move = moves.length === 1 && sameAxis(moves[0]!) ? moves[0] : undefined;
     if (!move || move.to !== expected) break;
+    expected = move.from;
+    if (move.from === baseline) continue;
     const direction = move.to > move.from ? 1 : -1;
     lastDirection ??= direction;
     if (direction > 0) lo = Math.max(lo, move.from + 1);
     else hi = Math.min(hi, move.from - 1);
-    expected = move.from;
   }
   if (lo > current || hi < current) return fallback;
-  const baseline = basis.find(sameAxis)?.from;
+  // With no comparison behind it (the draft came from a request or a taste pick), "too far" can only
+  // mean the change itself went too far, so it steps back towards the photo, as "less intense" does.
+  const towardPhoto = baseline === undefined || baseline === current ? null : baseline < current ? -1 : 1;
   const direction = 'direction' in phrase ? phrase.direction
-    : phrase.axis === 'reverse' ? lastDirection === null ? null : lastDirection === 1 ? -1 : 1
-      : baseline === undefined || baseline === current ? null : baseline < current ? -1 : 1;
+    : phrase.axis === 'reverse' && lastDirection !== null ? lastDirection === 1 ? -1 : 1 : towardPhoto;
   if (direction === null) return fallback;
-  if (phrase.axis === 'intensity' && baseline !== undefined) {
+  if ((phrase.axis === 'intensity' || phrase.axis === 'reverse' && lastDirection === null) && baseline !== undefined) {
     if (direction < 0) lo = Math.max(lo, baseline);
     else hi = Math.min(hi, baseline);
   }
-  const amount = bisectSteeringIntervalV1({ lo, hi, cur: current }, direction, true).cur;
+  const halved = bisectSteeringIntervalV1({ lo, hi, cur: current }, direction, true).cur;
+  const amount = 'small' in phrase && phrase.small ? smallSteeringStep(current, halved, baseline) : halved;
   const operation = operationOf('local', kind, { ...values, [field]: amount });
   return operation ? { operation, scope, support: supportAt(request, operation, scope) } : fallback;
 }
