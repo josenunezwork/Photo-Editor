@@ -206,6 +206,39 @@ describe('detectImageSurfacePanel', () => {
     const detectedDark = detectImageSurfacePanel(darkPanel.image, darkPanel.mask, darkPanel.box);
     expect(detectedDark).not.toBeNull();
     expect(maxCornerError(darkPanel.corners, detectedDark!)).toBeLessThan(1.0);
+
+    // 3. Light panel on an equally bright studio backdrop separated by a narrow contact shadow
+    // (opposite-polarity shadow falloff 4 px outside must not suppress the true panel edges in Hough).
+    const swW = 220, swH = 176;
+    const swCorners: QuadCorners = [{ x: 42, y: 40 }, { x: 182, y: 54 }, { x: 170, y: 136 }, { x: 52, y: 146 }];
+    const swInv = invertHomography(homographyFromUnitSquare(swCorners)!)!;
+    const swD = new Uint8Array(swW * swH * 4);
+    for (let y = 0; y < swH; y++) {
+      for (let x = 0; x < swW; x++) {
+        let cov = 0;
+        for (let sy = 0; sy < 4; sy++) for (let sx = 0; sx < 4; sx++) {
+          const sp = applyHomography(swInv, { x: x + (sx + 0.5) / 4, y: y + (sy + 0.5) / 4 });
+          if (sp && sp.x >= 0 && sp.x <= 1 && sp.y >= 0 && sp.y <= 1) cov += 1 / 16;
+        }
+        const p = applyHomography(swInv, { x: x + 0.5, y: y + 0.5 })!;
+        const inside = p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1;
+        const dist = inside ? 0 : Math.hypot(Math.max(0, -p.x, p.x - 1) * 140, Math.max(0, -p.y, p.y - 1) * 100);
+        const ao = inside ? 1 : 1 - 0.65 * Math.exp(-((dist / 5.5) ** 2));
+        const grad = ((x / swW) - 0.5) * 12;
+        const bg = 224 * ao;
+        const fg = 216 + grad;
+        const v = Math.max(0, Math.min(255, Math.round(bg * (1 - cov) + fg * cov)));
+        swD.set([v, v, v, 255], (y * swW + x) * 4);
+      }
+    }
+    const swBox = { x: 16, y: 16, width: swW - 32, height: swH - 32 };
+    const swMask = new Uint8Array(swW * swH);
+    for (let y = swBox.y; y < swBox.y + swBox.height; y++) {
+      swMask.fill(255, y * swW + swBox.x, y * swW + swBox.x + swBox.width);
+    }
+    const detectedStudio = detectImageSurfacePanel({ width: swW, height: swH, data: swD }, swMask, swBox);
+    expect(detectedStudio).not.toBeNull();
+    expect(maxCornerError(swCorners, detectedStudio!)).toBeLessThan(1.0);
   });
 
   it('rejects a false background frame-line lock and thin wireframe lines fail-closed', () => {
