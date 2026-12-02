@@ -999,3 +999,159 @@ it('fits asset artwork into the writeScope-clamped region in preview, competitio
   expect(competed).not.toBeNull();
   assertWhiteLabelInsideNear(competed!.winner.raster, working);
 });
+
+it('preserves textured printed surfaces under transparent artwork without matte blobs or print bleed-through', async () => {
+  const width = 120, height = 120;
+  const data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 4;
+      // Multi-color printed tin lid: yellow corner, magenta field, white ribbon with black stripe.
+      const rgb = y < 40 && x >= 70
+        ? [238, 212, 72]
+        : y >= 82
+          ? (x % 12 < 4 ? [30, 28, 28] : [235, 233, 228])
+          : [145, 56, 108];
+      data.set([rgb[0]!, rgb[1]!, rgb[2]!, 255], i);
+    }
+  }
+  const crop: RgbCrop = { width, height, roi: { x: 0, y: 0, width, height }, data };
+  const alpha = new Uint8Array(width * height);
+  // Larger irregular matte covering both magenta field and white/black ribbon below.
+  for (let y = 20; y < 100; y++) {
+    for (let x = 20; x < 100; x++) {
+      alpha[y * width + x] = 255;
+    }
+  }
+  // Adversarial same-color protected pixel right outside the matte edge.
+  alpha[20 * width + 20] = 0;
+  const ring = computeRing(alpha, width, height, 8);
+  // Circular red badge with transparent corners (like badge-new.png).
+  const artSize = 80;
+  const artData = new Uint8Array(artSize * artSize * 4);
+  for (let y = 0; y < artSize; y++) {
+    for (let x = 0; x < artSize; x++) {
+      const dist = Math.hypot(x + 0.5 - artSize / 2, y + 0.5 - artSize / 2);
+      if (dist <= 32) {
+        artData.set([210, 28, 32, 255], (y * artSize + x) * 4);
+      }
+    }
+  }
+  const result = await runSourceWithContext(
+    { asset: 'badge', fit: 'contain' },
+    crop,
+    alpha,
+    ring,
+    { resolveAsset: () => ({ width: artSize, height: artSize, data: artData }) },
+  );
+  // Transparent corner inside alpha (on the printed ribbon at y=95, x=25) must remain byte-exact to the photo.
+  let transparentChanged = 0;
+  let badgeRedMin = 255;
+  let badgeRedMax = 0;
+  for (let y = 20; y < 100; y++) {
+    for (let x = 20; x < 100; x++) {
+      const dist = Math.hypot(x - 20 + 0.5 - artSize / 2, y - 20 + 0.5 - artSize / 2);
+      const p = (y * width + x) * 4;
+      if (dist > 34) {
+        if (result.data[p] !== data[p] || result.data[p + 1] !== data[p + 1] || result.data[p + 2] !== data[p + 2]) {
+          transparentChanged++;
+        }
+      } else if (dist < 28) {
+        badgeRedMin = Math.min(badgeRedMin, result.data[p]!);
+        badgeRedMax = Math.max(badgeRedMax, result.data[p]!);
+      }
+    }
+  }
+  expect(transparentChanged).toBe(0);
+  // Underlying yellow/magenta/black printed artwork must not bleed strongly through the opaque red badge.
+  expect(badgeRedMax - badgeRedMin).toBeLessThanOrEqual(8);
+  // Outside matte stays byte-exact.
+  expect(result.data.subarray((20 * width + 20) * 4, (20 * width + 20) * 4 + 4))
+    .toEqual(data.subarray((20 * width + 20) * 4, (20 * width + 20) * 4 + 4));
+});
+
+it('matches ribbed metal shading and keeps white labels bright on dark wood while leaving flat studio backdrops byte-identical', async () => {
+  const width = 140, height = 100;
+  const alpha = new Uint8Array(width * height);
+  for (let y = 20; y < 80; y++) for (let x = 10; x < 130; x++) alpha[y * width + x] = 255;
+  const ring = computeRing(alpha, width, height, 8);
+  const labelW = 120, labelH = 60;
+  const labelData = new Uint8Array(labelW * labelH * 4);
+  for (let y = 0; y < labelH; y++) {
+    for (let x = 0; x < labelW; x++) {
+      const i = (y * labelW + x) * 4;
+      const isText = y >= 22 && y < 38 && x >= 45 && x < 75;
+      const v = isText ? 20 : 248;
+      labelData.set([v, v, v, 255], i);
+    }
+  }
+  const label = { width: labelW, height: labelH, data: labelData };
+
+  // 1. Ribbed metal door (4 px flutes + horizontal lighting gradient).
+  const ribbedData = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const grad = Math.round(((x / width) - 0.5) * 32);
+      const flute = [28, 12, -32, -8][x % 4]!;
+      const v = Math.max(40, Math.min(240, 170 + grad + flute));
+      ribbedData.set([v, v, v, 255], (y * width + x) * 4);
+    }
+  }
+  const ribbedRes = await runSourceWithContext(
+    { asset: 'label', fit: 'contain' },
+    { width, height, roi: { x: 0, y: 0, width, height }, data: ribbedData },
+    alpha,
+    ring,
+    { resolveAsset: () => label },
+  );
+  // White area on flute crests (x % 4 === 0) must be measurably brighter than flute troughs (x % 4 === 2),
+  // and right side (brighter light) brighter than left side, while staying white.
+  let crestSum = 0, crestN = 0, troughSum = 0, troughN = 0;
+  let leftSum = 0, leftN = 0, rightSum = 0, rightN = 0;
+  for (let y = 26; y < 38; y++) {
+    for (let x = 18; x < 122; x++) {
+      if (x >= 50 && x < 90) continue; // skip black text
+      const v = ribbedRes.data[(y * width + x) * 4]!;
+      if (x % 4 === 0) { crestSum += v; crestN++; }
+      if (x % 4 === 2) { troughSum += v; troughN++; }
+      if (x < 45) { leftSum += v; leftN++; }
+      if (x > 95) { rightSum += v; rightN++; }
+    }
+  }
+  expect(crestSum / crestN).toBeGreaterThan(troughSum / troughN + 5);
+  expect(rightSum / rightN).toBeGreaterThan(leftSum / leftN + 3);
+  expect(troughSum / troughN).toBeGreaterThan(220);
+
+  // 2. Dark wood locker door: white label must stay white (not darkened to wood albedo) and keep dark ink crisp.
+  const woodData = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const grad = Math.round(((x / width) - 0.5) * 16);
+      const grain = ((x * 5 + y) % 9) - 4;
+      woodData.set([96 + grad + grain, 89 + grad + grain, 85 + grad + grain, 255], (y * width + x) * 4);
+    }
+  }
+  const woodRes = await runSourceWithContext(
+    { asset: 'label', fit: 'contain' },
+    { width, height, roi: { x: 0, y: 0, width, height }, data: woodData },
+    alpha,
+    ring,
+    { resolveAsset: () => label },
+  );
+  const whiteSample = woodRes.data[(28 * width + 25) * 4]!;
+  const inkSample = woodRes.data[(50 * width + 70) * 4]!;
+  expect(whiteSample).toBeGreaterThan(230);
+  expect(inkSample).toBeLessThan(35);
+
+  // 3. Flat white studio backdrop (r4 control): zero shading modulation, exact digital ink.
+  const flatData = new Uint8Array(width * height * 4).fill(255);
+  const flatRes = await runSourceWithContext(
+    { asset: 'label', fit: 'contain' },
+    { width, height, roi: { x: 0, y: 0, width, height }, data: flatData },
+    alpha,
+    ring,
+    { resolveAsset: () => label },
+  );
+  expect(flatRes.data[(28 * width + 25) * 4]).toBe(248);
+  expect(flatRes.data[(50 * width + 70) * 4]).toBe(20);
+});

@@ -9,6 +9,7 @@ import {
   detectImageSurfacePanel,
   fitBrandMarkToSlot,
   fitSurfaceArtwork,
+  measureFlatSurfaceShading,
   measurePlacedArtworkGradientCorrelation,
   measureSurfacePanel,
   paintBrandMark,
@@ -575,20 +576,19 @@ export function replayLocalMarkReplaceCrop(input: {
 }
 
 /**
- * Renders an asset into `rgbCrop` using `fillMatchRing` backdrop matching and flat
- * aspect-preserving framing (`contain` fallback or `corner-inset`).
+ * Renders an asset into `rgbCrop` with aspect-preserving framing (`contain` fallback or
+ * `corner-inset`), preserving the underlying surface under transparent pixels and applying
+ * relative illumination, conformant relief, and micro-grain on real textured surfaces.
  */
 export function renderFlatAssetCrop(
   rgbCrop: RgbCrop,
   alpha: Uint8Array,
-  ring: Uint8Array,
+  _ring: Uint8Array,
   asset: RgbaImage,
   fit: 'contain' | 'corner-inset',
 ): RgbCrop {
   const box = maskBoundingBox(alpha, rgbCrop.width, rgbCrop.height, 1);
   if (!box) return { ...rgbCrop, data: rgbCrop.data.slice() };
-  // Match the clean backdrop inside the matte before placing the transparent asset in linear light.
-  const base = fillMatchRing(rgbCrop, alpha, ring);
   const insetFrac = fit === 'corner-inset' ? 0.06 : 0;
   const padX = Math.floor(box.width * insetFrac);
   const padY = Math.floor(box.height * insetFrac);
@@ -603,11 +603,12 @@ export function renderFlatAssetCrop(
     { kind: 'crop', centerX: 0.5, centerY: 0.5, zoom: 1, rotation: 0 },
     null,
   );
-  if (!transform) return base;
+  if (!transform) return { width: rgbCrop.width, height: rgbCrop.height, roi: { ...rgbCrop.roi }, data: rgbCrop.data.slice() };
   const rendered = renderGeneralImageFrame(asset, { width: dstW, height: dstH }, transform, null);
   const dstX = box.x + Math.floor((box.width - dstW) / 2);
   const dstY = box.y + Math.floor((box.height - dstH) / 2);
-  const out = base.data.slice();
+  const shading = measureFlatSurfaceShading(rgbCrop, { x: dstX, y: dstY, width: dstW, height: dstH }, alpha);
+  const out = rgbCrop.data.slice();
 
   for (let y = 0; y < dstH; y++) {
     const cy = dstY + y;
@@ -615,17 +616,24 @@ export function renderFlatAssetCrop(
     for (let x = 0; x < dstW; x++) {
       const cx = dstX + x;
       if (cx < 0 || cx >= rgbCrop.width) continue;
-      if (alpha[cy * rgbCrop.width + cx]! === 0) continue;
+      const maskAlpha = alpha[cy * rgbCrop.width + cx]! / 255;
+      if (maskAlpha <= 0) continue;
       const srcOff = (y * dstW + x) * 4;
-      const a = rendered[srcOff + 3]! / 255;
+      const a = (rendered[srcOff + 3]! / 255) * maskAlpha;
       if (a <= 0) continue;
       const dstOff = (cy * rgbCrop.width + cx) * 4;
+      const sIdx = y * dstW + x;
+      const mul = shading ? shading.broadShade[sIdx]! * shading.reliefMod[sIdx]! : 1;
+      const grain = shading ? shading.microGrain[sIdx]! : 0;
       for (let ch = 0; ch < 3; ch++) {
+        const inkLin = SRGB8_TO_LINEAR[rendered[srcOff + ch]!]!;
+        const grainWeight = grain === 0 ? 0 : 0.2 + 0.8 * Math.min(1, inkLin / 0.15);
+        const litInk = Math.max(0, Math.min(1, inkLin * mul + grain * grainWeight));
         out[dstOff + ch] = encodeLinear(
-          SRGB8_TO_LINEAR[rendered[srcOff + ch]!]! * a + SRGB8_TO_LINEAR[out[dstOff + ch]!]! * (1 - a),
+          litInk * a + SRGB8_TO_LINEAR[out[dstOff + ch]!]! * (1 - a),
         );
       }
-      out[dstOff + 3] = 255;
+      out[dstOff + 3] = rgbCrop.data[dstOff + 3] === 255 ? 255 : rgbCrop.data[dstOff + 3]!;
     }
   }
   return { width: rgbCrop.width, height: rgbCrop.height, roi: { ...rgbCrop.roi }, data: out };
