@@ -8,6 +8,7 @@ import { promisify } from 'node:util';
 import jpeg from 'jpeg-js';
 import { runLayerProgramFlow } from '@/automationRuntime/generalImage/layerProgramFlow';
 import type { PartAtlas, Raster } from '@/lib/automation/generalImage/layerProgramTypes';
+import { decontaminateMatteRim } from '@/lib/automation/generalImage/matteEdge';
 import {
   alignCandidateToSourceOutsideMask,
   createCanonicalApprovedRegion,
@@ -19,6 +20,7 @@ import {
 import { bytesToBase64, decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { parseGeneralImageExperimentRequest } from '@/lib/automation/generalImage/protocol';
 import { synthesizeVerdict } from '@/lib/automation/generalImage/reviewContract';
+import { screenedPoissonBlend } from '@/lib/automation/generalImage/screenedPoissonBlend';
 import { runSourceWithContext, SourceUnavailableError } from '@/lib/automation/generalImage/sources';
 import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageExperimentOutcome } from '@/lib/automation/generalImage/types';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
@@ -647,7 +649,7 @@ async function runTurn1LocalFirstAndCropHoldCheck(): Promise<RuntimeGateCheckRes
       await geminiService.imageEdit({
         version: GENERAL_IMAGE_PROTOCOL, taskId: 'rtgate-gemini-overcap', intentEpoch: 0,
         source: encodeAsset('source', cropSource), mask: encodeAsset('mask', cropMask),
-        prompt: geminiPrompt, imageService: geminiStatus, cropOnly: true, quality: 'high', maxCostMicros: 250_000,
+        prompt: geminiPrompt, imageService: geminiStatus, cropOnly: true, quality: 'low', maxCostMicros: 90_000,
       }, new AbortController().signal);
     } catch (error) {
       geminiOverCapRefused = typeof error === 'object' && error !== null
@@ -656,7 +658,7 @@ async function runTurn1LocalFirstAndCropHoldCheck(): Promise<RuntimeGateCheckRes
         && geminiPosts === 0;
     }
     if (!geminiOverCapRefused) {
-      return { reason: `Gemini cropOnly high-quality over-cap request was not refused pre-send (posts=${geminiPosts}).`, executed: { geminiPosts }, metrics: {} };
+      return { reason: `Gemini cropOnly over-cap request ($0.09 ceiling) was not refused pre-send (posts=${geminiPosts}).`, executed: { geminiPosts }, metrics: {} };
     }
     const geminiOk = await geminiService.imageEdit({
       version: GENERAL_IMAGE_PROTOCOL, taskId: 'rtgate-gemini-crop', intentEpoch: 0,
@@ -667,23 +669,40 @@ async function runTurn1LocalFirstAndCropHoldCheck(): Promise<RuntimeGateCheckRes
       return { reason: `Gemini cropOnly low-quality return failed lock checks (posts=${geminiPosts}, outside=${geminiOk.measurements.outsideFeatherMaxDelta}).`, executed: { geminiPosts }, metrics: {} };
     }
 
-    // Provider fallback consent check: mismatched consent descriptor must refuse before dispatch.
+    // Provider fallback consent & regional crop-hold check:
+    // 1) Mismatched consent descriptor must refuse pre-send;
+    // 2) Full-frame request below configured ceiling must refuse pre-send;
+    // 3) cropOnly:true request with a bounded $0.15 hold under a $1.50 descriptor must be admitted.
     let fallbackCalls = 0;
-    const fallback = createImageProviderFallback(['openai'], () => ({
-      status: async () => ({
-        provider: 'openai', model: 'gpt-image-1.5', maxCostMicrosPerCall: 500_000,
-        executionRevision: 'rtgate-mock-v1',
-      }),
-      imageEdit: async () => { fallbackCalls++; throw new Error('Should not dispatch mismatched consent.'); },
+    let fallbackAdmittedMaxCost = 0;
+    const geminiDescriptor = {
+      provider: 'gemini',
+      model: 'gemini-nano-banana-2.1',
+      maxCostMicrosPerCall: 1_500_000,
+      executionRevision: 'rtgate-mock-v1',
+    } as const;
+    const fallback = createImageProviderFallback(['gemini'], () => ({
+      status: async () => geminiDescriptor,
+      imageEdit: async req => {
+        fallbackCalls++;
+        fallbackAdmittedMaxCost = req.maxCostMicros;
+        return {
+          pixels: req.source,
+          summary: 'Mock regional crop edit.',
+          measurements: { outsideFeatherMaxDelta: 0 },
+          chargedMicros: 48_000,
+          costStatus: 'measured' as const,
+        };
+      },
     }));
     let consentMismatchRefused = false;
     try {
       await fallback.service.imageEdit({
         version: GENERAL_IMAGE_PROTOCOL, taskId: 'rtgate-consent-mismatch', intentEpoch: 0,
         source: encodeAsset('source', cropSource), mask: encodeAsset('mask', cropMask),
-        prompt: 'Remove mark.', maxCostMicros: 500_000,
+        prompt: 'Remove mark.', maxCostMicros: 1_500_000,
         imageService: {
-          provider: 'gemini', model: 'gemini-3.1-flash-image-preview', maxCostMicrosPerCall: 1_500_000,
+          provider: 'openai', model: 'gpt-image-1.5', maxCostMicrosPerCall: 500_000,
           executionRevision: 'rtgate-mock-v1',
         },
       }, new AbortController().signal);
@@ -693,6 +712,30 @@ async function runTurn1LocalFirstAndCropHoldCheck(): Promise<RuntimeGateCheckRes
     }
     if (!consentMismatchRefused) {
       return { reason: 'Provider fallback failed to refuse mismatched consent descriptor pre-send.', executed: { fallbackCalls }, metrics: {} };
+    }
+    let fullFrameUnderCapRefused = false;
+    try {
+      await fallback.service.imageEdit({
+        version: GENERAL_IMAGE_PROTOCOL, taskId: 'rtgate-fullframe-undercap', intentEpoch: 0,
+        source: encodeAsset('source', cropSource), mask: encodeAsset('mask', cropMask),
+        prompt: 'Remove mark.', maxCostMicros: 150_000,
+        imageService: geminiDescriptor,
+      }, new AbortController().signal);
+    } catch (error) {
+      fullFrameUnderCapRefused = typeof error === 'object' && error !== null
+        && (error as { dispatch?: string }).dispatch === 'notSent' && fallbackCalls === 0;
+    }
+    if (!fullFrameUnderCapRefused) {
+      return { reason: 'Provider fallback failed to enforce full-frame ceiling pre-send.', executed: { fallbackCalls }, metrics: {} };
+    }
+    await fallback.service.imageEdit({
+      version: GENERAL_IMAGE_PROTOCOL, taskId: 'rtgate-regional-hold', intentEpoch: 0,
+      source: encodeAsset('source', cropSource), mask: encodeAsset('mask', cropMask),
+      prompt: 'Remove mark.', cropOnly: true, quality: 'low', maxCostMicros: 150_000,
+      imageService: geminiDescriptor,
+    }, new AbortController().signal);
+    if (fallbackCalls !== 1 || fallbackAdmittedMaxCost !== 150_000) {
+      return { reason: `Regional $0.15 crop hold was not admitted under $1.50 descriptor (calls=${fallbackCalls}, maxCost=${fallbackAdmittedMaxCost}).`, executed: { fallbackCalls }, metrics: {} };
     }
 
     return {
@@ -705,13 +748,15 @@ async function runTurn1LocalFirstAndCropHoldCheck(): Promise<RuntimeGateCheckRes
         roguePaidDispatches,
         openAiCropSends: openAiSends,
         geminiCropPosts: geminiPosts,
-        adversarialRefusals: Number(rogueBlocked) + Number(wholePhotoRefused) + Number(geminiOverCapRefused) + Number(consentMismatchRefused),
+        regionalHoldAdmitted: fallbackCalls,
+        adversarialRefusals: Number(rogueBlocked) + Number(wholePhotoRefused) + Number(geminiOverCapRefused) + Number(consentMismatchRefused) + Number(fullFrameUnderCapRefused),
       },
       metrics: {
         turn1RefusedGenerative: refusedHadGenerative,
         openAiOutsideDelta: openAiResult.measurements.outsideFeatherMaxDelta ?? null,
         geminiOutsideDelta: geminiOk.measurements.outsideFeatherMaxDelta ?? null,
         geminiCropWidth: geminiOk.measurements.cropWidth ?? null,
+        regionalHoldMicros: fallbackAdmittedMaxCost,
       },
     };
   });
@@ -1064,12 +1109,91 @@ async function runWorkerAndPaidCarrierCheck(python: string): Promise<RuntimeGate
       return { reason: `Pixel-lock adversarial rejection failed (spillRejected=${spillRejected}, mutationCaught=${mutationCaught}).`, executed: { workerProgramsRun }, metrics: {} };
     }
 
+    // 4d. Zero-permission matteEdge alpha lock (catches matte rim alpha writes outside permission).
+    const ms = 48;
+    const mData = new Uint8Array(ms * ms * 4);
+    const mHard = new Uint8Array(ms * ms);
+    const zeroPerm = new Uint8Array(ms * ms);
+    for (let y = 0; y < ms; y++) {
+      for (let x = 0; x < ms; x++) {
+        const i = y * ms + x;
+        const d = 14 - Math.hypot(x - 24, y - 24);
+        const inside = d >= 0;
+        mHard[i] = inside ? 255 : 0;
+        const mix = d >= -1.5 && d <= 1.5 ? 0.5 : inside ? 1 : 0;
+        const r = Math.round(244 * (1 - mix) + 42 * mix);
+        const g = Math.round(244 * (1 - mix) + 64 * mix);
+        const b = Math.round(244 * (1 - mix) + 102 * mix);
+        mData.set([r, g, b, 255], i * 4);
+      }
+    }
+    const matteRes = decontaminateMatteRim(
+      { width: ms, height: ms, roi: { x: 0, y: 0, width: ms, height: ms }, data: mData.slice() },
+      mHard,
+      { permission: zeroPerm, rimRadiusPx: 3 },
+    );
+    let matteAlphaLeaked = 0;
+    let matteRgbLeaked = 0;
+    for (let i = 0; i < ms * ms; i++) {
+      if (matteRes.alpha[i] !== mHard[i]) matteAlphaLeaked++;
+      const p = i * 4;
+      if (matteRes.raster.data[p] !== mData[p] || matteRes.raster.data[p + 1] !== mData[p + 1]
+        || matteRes.raster.data[p + 2] !== mData[p + 2] || matteRes.raster.data[p + 3] !== mData[p + 3]) matteRgbLeaked++;
+    }
+    if (matteAlphaLeaked > 0 || matteRgbLeaked > 0) {
+      return {
+        reason: `decontaminateMatteRim leaked outside zero permission (alphaLeaked=${matteAlphaLeaked}, rgbLeaked=${matteRgbLeaked}).`,
+        executed: { workerProgramsRun, matteReached: matteRes.counters.reached },
+        metrics: { matteAlphaLeaked, matteRgbLeaked },
+      };
+    }
+
+    // 4e. Screened-Poisson 4x preview-vs-native scale invariance (catches cold native Keep drift).
+    const solveSeamAtScale = (scale: number) => {
+      const w = 128 * scale;
+      const h = 128 * scale;
+      const edge = 12 * scale;
+      const d = new Uint8Array(w * h * 4);
+      const m = new Uint8Array(w * h);
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const i = y * w + x;
+          const v = x < edge ? 180 : 120;
+          d.set([v, v, v, 255], i * 4);
+          m[i] = x >= edge ? 255 : 0;
+        }
+      }
+      return screenedPoissonBlend({ width: w, height: h, data: d }, m, undefined, undefined, scale);
+    };
+    const seamPreview = solveSeamAtScale(1);
+    const seamNative4x = solveSeamAtScale(4);
+    let maxKeepScaleDrift = 0;
+    for (let x = 12; x < 128; x++) {
+      const pVal = seamPreview.raster.data[(64 * 128 + x) * 4]!;
+      const nAvg = (
+        seamNative4x.raster.data[(258 * 512 + 4 * x) * 4]!
+        + seamNative4x.raster.data[(258 * 512 + 4 * x + 1) * 4]!
+        + seamNative4x.raster.data[(258 * 512 + 4 * x + 2) * 4]!
+        + seamNative4x.raster.data[(258 * 512 + 4 * x + 3) * 4]!
+      ) / 4;
+      maxKeepScaleDrift = Math.max(maxKeepScaleDrift, Math.abs(pVal - nAvg));
+    }
+    if (maxKeepScaleDrift > 1.5) {
+      return {
+        reason: `screenedPoissonBlend 4x native Keep drifted from preview (maxDrift=${maxKeepScaleDrift.toFixed(2)} > 1.5 sRGB).`,
+        executed: { workerProgramsRun, seamPreviewDriven: seamPreview.drivenSamples, seamNativeDriven: seamNative4x.drivenSamples },
+        metrics: { maxKeepScaleDrift: round3(maxKeepScaleDrift) },
+      };
+    }
+
     return {
       reason: null,
       executed: {
         workerProgramsRun,
         groundApplied: groundResult.measurements.groundApplied ?? 0,
         composeCalls: 4,
+        matteReached: matteRes.counters.reached,
+        seamNativeDriven: seamNative4x.drivenSamples,
         adversarialRejected: Number(spillRejected) + Number(mutationCaught) + 1,
       },
       metrics: {
@@ -1078,6 +1202,8 @@ async function runWorkerAndPaidCarrierCheck(python: string): Promise<RuntimeGate
         grainRatioErr: round3(afterGrainErr),
         regionalScaleX: round3(fit.scaleX),
         regionalScaleY: round3(fit.scaleY),
+        matteAlphaLeaked,
+        maxKeepScaleDrift: round3(maxKeepScaleDrift),
         outsideFeatherMaxDelta: regComposed.measurements.outsideFeatherMaxDelta ?? null,
       },
     };

@@ -164,7 +164,8 @@ describe('runtime gate live offline checks', () => {
     expect(summary.checks).toHaveLength(1);
     expect(summary.checks[0]!.executed.paidDispatches).toBe(0);
     expect(summary.checks[0]!.executed.roguePaidDispatches).toBe(0);
-    expect(summary.checks[0]!.executed.adversarialRefusals).toBe(4);
+    expect(summary.checks[0]!.executed.regionalHoldAdmitted).toBe(1);
+    expect(summary.checks[0]!.executed.adversarialRefusals).toBe(5);
   }, 30_000);
 
   it('passes real worker layer-source and paid-carrier entrypoints with pixel lock and grain restoration', async () => {
@@ -181,6 +182,8 @@ describe('runtime gate live offline checks', () => {
     expect(check.executed.groundApplied).toBe(1);
     expect(check.executed.adversarialRejected).toBe(3);
     expect(check.metrics.outsideFeatherMaxDelta).toBe(0);
+    expect(check.metrics.matteAlphaLeaked).toBe(0);
+    expect(Number(check.metrics.maxKeepScaleDrift)).toBeLessThanOrEqual(1.5);
     expect(Number(check.metrics.grainAppliedSigma)).toBeGreaterThan(0);
   }, 30_000);
 
