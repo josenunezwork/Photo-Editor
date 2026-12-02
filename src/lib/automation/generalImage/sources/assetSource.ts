@@ -13,7 +13,6 @@ import {
   measureSurfacePanel,
   paintBrandMark,
   projectReplacementMarkOntoCleanPlate,
-  resolveSurfacePanel,
   type PlacedArtworkGradientCorrelation,
 } from '@/lib/automation/generalImage/logoPlacement';
 import { BRAND_MARK_ASPECT_MISMATCH_COPY } from '@/lib/automation/generalImage/logoPlacementCopy';
@@ -393,16 +392,20 @@ export async function executeMarkReplaceSandwich(input: MarkReplaceSandwichInput
 
   let corners: QuadCorners | null = null;
   let usedMeasuredPanel = false;
+  let detectedPanelCorners: QuadCorners | undefined;
   if (markReplace.placementCorners) {
     if (!homographyFromUnitSquare(markReplace.placementCorners)) {
       throw new SourceUnavailableError('asset', 'The replacement placement corners do not form a valid plane.');
     }
     corners = markReplace.placementCorners;
   } else {
-    const panel = resolveSurfacePanel(cleanPlate, effectiveAllowed, panelBox);
+    const mattePanel = measureSurfacePanel(cleanPlate, effectiveAllowed, panelBox);
+    const imagePanel = mattePanel ? null : detectImageSurfacePanel(cleanPlate, effectiveAllowed, panelBox);
+    const panel = mattePanel ?? imagePanel;
     if (panel) {
       corners = fitSurfaceArtwork(asset, panel, markReplace.insetPx ?? 2);
       usedMeasuredPanel = true;
+      detectedPanelCorners = imagePanel ?? undefined;
     } else {
       const oldBox = oldMarkInfo.activePixels > 0 ? maskBoundingBox(oldMarkInfo.mask, width, height, 1) : null;
       const oldQuad = oldBox ? measureSurfacePanel(cleanPlate, oldMarkInfo.mask, oldBox) : null;
@@ -428,6 +431,7 @@ export async function executeMarkReplaceSandwich(input: MarkReplaceSandwichInput
     allowed: effectiveAllowed,
     ring: projectionRing,
     panelBox,
+    ...(detectedPanelCorners ? { panelCorners: detectedPanelCorners } : {}),
     finish,
     gamma,
     shadeRange,
@@ -449,6 +453,7 @@ export async function executeMarkReplaceSandwich(input: MarkReplaceSandwichInput
     asset,
     corners,
     allowed: effectiveAllowed,
+    ...(detectedPanelCorners ? { panelCorners: detectedPanelCorners } : {}),
     finish,
     gamma,
     shadeRange,
@@ -529,7 +534,9 @@ export function replayLocalMarkReplaceCrop(input: {
 
   let corners: QuadCorners | null = null;
   let usedMeasuredPanel = false;
-  const panel = resolveSurfacePanel(cleanPlate, effectiveAllowed, panelBox);
+  const mattePanel = measureSurfacePanel(cleanPlate, effectiveAllowed, panelBox);
+  const imagePanel = mattePanel ? null : detectImageSurfacePanel(cleanPlate, effectiveAllowed, panelBox);
+  const panel = mattePanel ?? imagePanel;
   if (panel) {
     corners = fitSurfaceArtwork(asset, panel, input.insetPx ?? 2);
     usedMeasuredPanel = true;
@@ -553,6 +560,7 @@ export function replayLocalMarkReplaceCrop(input: {
     allowed: effectiveAllowed,
     ring: projectionRing,
     panelBox,
+    ...(imagePanel ? { panelCorners: imagePanel } : {}),
     finish,
     gamma,
     shadeRange,
@@ -704,7 +712,8 @@ export const assetSourcePlugin: SourcePlugin = Object.freeze({
 
     if (source.fit === 'contain') {
       const mattePanel = measureSurfacePanel(rgbCrop, alpha, box);
-      const panel = mattePanel ?? detectImageSurfacePanel(rgbCrop, alpha, box);
+      const imagePanel = mattePanel ? null : detectImageSurfacePanel(rgbCrop, alpha, box);
+      const panel = mattePanel ?? imagePanel;
       if (panel) {
         // The rasterized panel edge can be half a pixel from the fitted line.
         const corners = fitSurfaceArtwork(asset, panel, 2);
@@ -713,7 +722,8 @@ export const assetSourcePlugin: SourcePlugin = Object.freeze({
         } else {
           const finish = source.finish ?? 'print';
           const surface = paintBrandMark(rgbCrop, asset, { kind: 'surface-quad', corners }, {
-            allowed: alpha, surface: { finish, panel: box },
+            allowed: alpha,
+            surface: { finish, panel: box, ...(imagePanel ? { panelCorners: imagePanel } : {}) },
           });
           if (surface) {
             return {

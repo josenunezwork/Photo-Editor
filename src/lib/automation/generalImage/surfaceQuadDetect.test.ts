@@ -267,11 +267,11 @@ describe('detectImageSurfacePanel', () => {
     }
 
     // Verify rendered output matches the true surface-quad homography projection to < 0.5 MAE
-    // (confirming it took the surface-quad path rather than fillMatchRing fallback).
+    // (confirming it took the surface-quad path with panel-only illumination rather than box-averaged shading).
     const oracleCorners = fitSurfaceArtwork(asset, native.corners, 2)!;
     const oracle = paintBrandMark(native.image, asset, { kind: 'surface-quad', corners: oracleCorners }, {
       allowed: native.mask,
-      surface: { finish: 'print', panel: native.box },
+      surface: { finish: 'print', panel: native.box, panelCorners: native.corners },
     })!;
     let absErr = 0, changedCount = 0;
     for (let i = 0; i < native.mask.length; i++) {

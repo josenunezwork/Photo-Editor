@@ -465,7 +465,11 @@ describe('rehearseInsertionBlend v2 default-route production callers', () => {
       : fitSurfaceArtwork(asset, panelCorners, 2)!;
     const painted = paintBrandMark(clean, asset, { kind: 'surface-quad', corners: fitted }, {
       allowed,
-      surface: { finish: 'print', panel: { x: 20, y: 20, width: 280, height: 216 } },
+      surface: {
+        finish: 'print',
+        panel: { x: 20, y: 20, width: 280, height: 216 },
+        ...(kind === 'flat-control' ? {} : { panelCorners }),
+      },
     })!;
     const subject = new Uint8Array(width * height);
     const grain = new Uint8Array(width * height);
