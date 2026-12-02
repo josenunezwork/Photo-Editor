@@ -9,6 +9,7 @@ import {
 import { createLayerRenderCache, executeLayerProgram } from '@/lib/automation/generalImage/layerProgramRunner';
 import type { LayerProgram, PartAtlas, RgbCrop } from '@/lib/automation/generalImage/layerProgramTypes';
 import { compositeBrandMarkChannel, measurePlacedArtworkGradientCorrelation } from '@/lib/automation/generalImage/logoPlacement';
+import { ASSET_BOX_OUTSIDE_PART_COPY } from '@/lib/automation/generalImage/logoPlacementCopy';
 import { computeRing } from '@/lib/automation/generalImage/matteExpr';
 import { renderNativeAssetInspectionRect } from '@/lib/automation/generalImage/operationPlanRunner';
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
@@ -42,6 +43,50 @@ function graphic(alpha = 255) {
   for (let i = 0; i < data.length; i += 4) data.set([144, 65, 28, alpha], i);
   return { width, height, data };
 }
+
+it.each([
+  { left: 1500, top: 1500, right: 3500, bottom: 3500 },
+  { left: 5100, top: 5100, right: 6100, bottom: 6100 },
+])('refuses an explicit off-part mark on a 16 MP photo before touching pixels (%o)', async box => {
+  const photoSize = { width: 4000, height: 4000 };
+  const roi = { x: 1800, y: 1800, width: 400, height: 400 };
+  const rgbCrop = { ...roi, roi, data: new Uint8Array(roi.width * roi.height * 4).fill(180) };
+  for (let i = 3; i < rgbCrop.data.length; i += 4) rgbCrop.data[i] = 255;
+  const original = rgbCrop.data.slice();
+  const alpha = new Uint8Array(roi.width * roi.height).fill(255);
+  const ring = new Uint8Array(alpha.length);
+  const asset = graphic();
+  const resolveAsset = vi.fn(() => asset);
+  await expect(runSourceWithContext({ asset: 'seal', fit: 'mark', box }, rgbCrop, alpha, ring, {
+    fullPhoto: { ...photoSize, data: new Uint8Array(0) }, resolveAsset,
+  })).rejects.toMatchObject({ sourceKind: 'asset:box', message: ASSET_BOX_OUTSIDE_PART_COPY });
+  expect(resolveAsset).not.toHaveBeenCalled();
+  expect(() => replayContainAssetCrop({ rgbCrop, alpha, ring, asset, fit: 'mark', finish: 'print', insetPx: 2, box, photoSize }))
+    .toThrow(SourceUnavailableError);
+  expect(rgbCrop.data).toEqual(original);
+});
+
+it('places a box with 80% inside the actual target extent, retaining native replay parity', async () => {
+  const width = 100, height = 100;
+  const roi = { x: 0, y: 0, width, height };
+  const rgbCrop = { width, height, roi, data: new Uint8Array(width * height * 4).fill(255) };
+  const alpha = new Uint8Array(width * height);
+  for (let y = 20; y < 80; y++) alpha.fill(255, y * width + 20, y * width + 80);
+  const ring = new Uint8Array(alpha.length);
+  const asset = graphic();
+  const accepted = { left: 1500, top: 3000, right: 4000, bottom: 4800 };
+  const outside = { left: 100, top: 3000, right: 3000, bottom: 4800 };
+  const run = (box: typeof accepted) =>
+    runSourceWithContext({ asset: 'seal', fit: 'mark', box }, rgbCrop, alpha, ring, { resolveAsset: () => asset });
+  await expect(run(outside)).rejects.toMatchObject({ sourceKind: 'asset:box' });
+  const placed = await run(accepted);
+  expect(placed.data[(38 * width + 28) * 4]).toBeLessThan(255);
+  expect(placed.data[(38 * width + 60) * 4]).toBe(255);
+  const replayed = replayContainAssetCrop({
+    rgbCrop, alpha, ring, asset, fit: 'mark', finish: 'print', insetPx: 2, box: accepted, photoSize: roi,
+  });
+  expect(replayed?.data).toEqual(placed.data);
+});
 
 it('preserves the rectangular contain path byte for byte', async () => {
   const width = 44, height = 30;

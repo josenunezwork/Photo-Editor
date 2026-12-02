@@ -952,6 +952,17 @@ describe('per-layer on-device candidate competition (sources/compete)', () => {
     console.log('reviewFinalists protected writes reached=3 triggered=3 adversarialRejected=3');
   });
 
+  it('keeps an explicit asset box across competing finishes', () => {
+    const box = { left: 7000, top: 7000, right: 8000, bottom: 8000 };
+    const source = { asset: 'seal', fit: 'mark', box } as const;
+    const layer = { kind: 'patch', id: 'seal', where: { part: 'door' }, source, detail: 'none' } as const;
+    const candidates = proposeLayerCandidates(layer, { planCandidates: [
+      { asset: 'seal', fit: 'mark' },
+      { ...source, box: { ...box, left: 1000 } },
+    ] });
+    expect(candidates.map(candidate => candidate.source)).toEqual([source, { ...source, finish: 'decal' }]);
+  });
+
   it('offers both measured surface finishes without switching the asset or widening its matte', async () => {
     const surface = smoothSurfaceFixture('steep');
     const { width, height } = surface.marked;

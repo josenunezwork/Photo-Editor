@@ -3,6 +3,7 @@ import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import {
   computeDefaultMarkTargetRect,
+  explicitBoxCoverage,
   findClearRectInMask,
   fitSurfaceArtworkInPanel,
   hasClippedAssetInk,
@@ -24,7 +25,7 @@ import {
   projectReplacementMarkOntoCleanPlate,
   type PlacedArtworkGradientCorrelation,
 } from '@/lib/automation/generalImage/logoPlacement';
-import { BRAND_MARK_ASPECT_MISMATCH_COPY } from '@/lib/automation/generalImage/logoPlacementCopy';
+import { ASSET_BOX_OUTSIDE_PART_COPY, BRAND_MARK_ASPECT_MISMATCH_COPY } from '@/lib/automation/generalImage/logoPlacementCopy';
 import { computeRing, DEFAULT_MATTE_BAND_PX } from '@/lib/automation/generalImage/matteExpr';
 import { replaceCornerInCrop } from '@/lib/automation/generalImage/operationRaster';
 import { completePaidMarkFootprint } from '@/lib/automation/generalImage/paidMarkFootprint';
@@ -849,6 +850,16 @@ function renderMarkOnFlatSurface(
   );
 }
 
+function resolveExplicitTargetRect(box: NormRect, photoSize: Size, crop: PixelRect, part: PixelRect | null): PixelRect {
+  // The runner pads the crop for ring samples. That padding is outside the placement target.
+  const extent = part && { ...part, x: crop.x + part.x, y: crop.y + part.y };
+  const target = extent && normRectToCropRect(box, photoSize, extent);
+  if (!part || !extent || !target || explicitBoxCoverage(box, photoSize, extent) < 0.5) {
+    throw new SourceUnavailableError('asset:box', ASSET_BOX_OUTSIDE_PART_COPY);
+  }
+  return { ...target, x: target.x + part.x, y: target.y + part.y };
+}
+
 /**
  * Synchronous native-grid replay for `contain`, `mark` (surface-quad with obstacle-free flat
  * fallback), and `corner-inset` asset placements so retained Keep matches cold native execution
@@ -867,9 +878,9 @@ export function replayContainAssetCrop(input: {
 }): RgbCrop | null {
   const { rgbCrop, alpha, ring, asset, fit, finish, insetPx } = input;
   const box = maskBoundingBox(alpha, rgbCrop.width, rgbCrop.height, 1);
-  if (!box) return null;
   const photoSize = input.photoSize ?? { width: rgbCrop.roi.x + rgbCrop.width, height: rgbCrop.roi.y + rgbCrop.height };
-  const targetRect = input.box ? normRectToCropRect(input.box, photoSize, rgbCrop.roi) : null;
+  const targetRect = input.box ? resolveExplicitTargetRect(input.box, photoSize, rgbCrop.roi, box) : null;
+  if (!box) return null;
   if (fit === 'contain' || fit === 'mark') {
     const mattePanel = measureSurfacePanel(rgbCrop, alpha, box);
     const imagePanel = mattePanel ? null : detectImageSurfacePanel(rgbCrop, alpha, box);
@@ -967,11 +978,15 @@ export const assetSourcePlugin: SourcePlugin = Object.freeze({
   },
   async execute(source: Source, rgbCrop: RgbCrop, alpha: Uint8Array, ring: Uint8Array, ctx: SourceExecutionContext) {
     if (!('asset' in source)) throw new TypeError('assetSourcePlugin received a non-asset Source.');
+    const photoSize = ctx.fullPhoto ?? { width: rgbCrop.roi.x + rgbCrop.width, height: rgbCrop.roi.y + rgbCrop.height };
+    const explicitBox = 'box' in source ? source.box : undefined;
+    const explicitPart = explicitBox ? maskBoundingBox(alpha, rgbCrop.width, rgbCrop.height, 1) : null;
+    const targetRect = explicitBox ? resolveExplicitTargetRect(explicitBox, photoSize, rgbCrop.roi, explicitPart) : null;
     const asset = await resolveAssetRgba(source.asset, ctx);
     if (!asset) {
       throw new SourceUnavailableError('asset', `Asset "${source.asset}" could not be resolved.`);
     }
-    const box = maskBoundingBox(alpha, rgbCrop.width, rgbCrop.height, 1);
+    const box = explicitPart ?? maskBoundingBox(alpha, rgbCrop.width, rgbCrop.height, 1);
     if (!box) return { ...rgbCrop, data: rgbCrop.data.slice() };
 
     if (source.fit === 'native') {
@@ -1049,10 +1064,6 @@ export const assetSourcePlugin: SourcePlugin = Object.freeze({
     }
 
     if (source.fit === 'contain' || source.fit === 'mark') {
-      const photoSize = ctx.fullPhoto
-        ? { width: ctx.fullPhoto.width, height: ctx.fullPhoto.height }
-        : { width: rgbCrop.roi.x + rgbCrop.width, height: rgbCrop.roi.y + rgbCrop.height };
-      const targetRect = source.box ? normRectToCropRect(source.box, photoSize, rgbCrop.roi) : null;
       const finish = source.finish ?? 'print';
       const mattePanel = measureSurfacePanel(rgbCrop, alpha, box);
       const imagePanel = mattePanel ? null : detectImageSurfacePanel(rgbCrop, alpha, box);

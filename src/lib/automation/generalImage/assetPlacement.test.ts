@@ -3,6 +3,7 @@ import { applyHomography, homographyFromUnitSquare, invertHomography, type QuadC
 import type { RgbaImage } from '@/lib/marketplace/types';
 import {
   computeDefaultMarkTargetRect,
+  explicitBoxCoverage,
   findClearRectInMask,
   fitSurfaceArtworkInPanel,
   hasClippedAssetInk,
@@ -10,6 +11,16 @@ import {
 } from './assetPlacement';
 import { fitSurfaceArtwork, measureSurfacePanel, paintBrandMark } from './logoPlacement';
 import { maskBoundingBox } from './sceneModelAnalysis';
+
+it('measures the intersection against the original box area before pixel rounding', () => {
+  const size = { width: 4000, height: 4000 };
+  const roi = { x: 1000, y: 1000, width: 2000, height: 2000 };
+  const box = { left: 2000, top: 3500, right: 4500, bottom: 6000 };
+  expect(explicitBoxCoverage(box, size, roi)).toBe(0.8);
+  expect(explicitBoxCoverage({ ...box, left: 500, right: 4500 }, size, roi)).toBe(0.5);
+  expect(explicitBoxCoverage({ ...box, left: 499, right: 4500 }, size, roi)).toBeLessThan(0.5);
+  expect(explicitBoxCoverage({ ...box, left: 7500, right: 9000 }, size, roi)).toBe(0);
+});
 
 function makeSolidAsset(width: number, height: number, rgb: readonly [number, number, number] = [20, 95, 70]): RgbaImage {
   const data = new Uint8Array(width * height * 4);
