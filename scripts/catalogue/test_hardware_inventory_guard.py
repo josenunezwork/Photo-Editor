@@ -17,6 +17,8 @@ for _path in (str(CATALOGUE_DIR), str(ENGINE_EVAL_DIR)):
 
 from damageRepairTruthBank import DEFAULT_PHOTO_ROOT, cases as damage_cases
 from hardwareInventoryGuard import (
+    _fft_masked_zncc_best_match,
+    _fft_zncc_best_match,
     audit_hardware_inventory,
     fit_periodic_hardware_lattice,
     repair_hardware_inventory,
@@ -26,6 +28,21 @@ PHOTO_ROOT = Path(os.environ.get("DAMAGE_REPAIR_PHOTO_ROOT", DEFAULT_PHOTO_ROOT)
 
 
 class TestHardwareInventoryGuard(unittest.TestCase):
+    def test_clone_search_does_not_amplify_a_faint_donor_pattern(self):
+        template = np.random.default_rng(42).integers(-30, 31, size=(8, 12)).astype(np.float64)
+        image = np.full((48, 64), 130.0)
+        image[1:9, 1:13] += template * 0.03
+        excluded = (26, 14, 38, 22)
+        for score, _ in (
+            _fft_zncc_best_match(image, template, excluded),
+            _fft_masked_zncc_best_match(image, template, np.ones_like(template), excluded),
+        ):
+            self.assertLess(score, 0.78)
+        image[29:37, 47:59] += template
+        score, donor = _fft_masked_zncc_best_match(image, template, np.ones_like(template), excluded)
+        self.assertAlmostEqual(score, 1.0)
+        self.assertEqual(donor, (47, 29, 59, 37))
+
     def test_periodic_lattice_detects_missing_and_extra_sites_and_abstains_on_non_grid_scenes(self):
         # 3x4 regular mailbox door grid (dx=60, dy=48), missing site (140, 126) inside authorized_mask.
         clean_sites = [
