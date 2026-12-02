@@ -3415,7 +3415,7 @@ it('retains a safe draft with an unresolved surgical finding and skips unscoped 
     expect(inspect).toHaveBeenCalledOnce();
     expect(arrived).toHaveBeenCalledWith(expect.objectContaining({ measuredChecksPassed: true }));
     expect(outcome).toMatchObject({ status: 'cannot-meet', deliverBestDraft: true,
-      verdict: { state: 'partial', doubts: expect.arrayContaining([expect.objectContaining({ note: COPY.markRemovalRepairRegressed })]) } });
+      verdict: { state: 'partial', doubts: expect.arrayContaining([expect.objectContaining({ note: COPY.unresolvedRemovalDefect })]) } });
     expect(propose).not.toHaveBeenCalled();
   } finally {
     inspect.mockRestore();

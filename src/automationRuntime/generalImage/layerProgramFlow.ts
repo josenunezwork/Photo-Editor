@@ -2323,7 +2323,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         const unresolvedSurgery = surgery?.receipt.remaining ? surgery : null;
         const surgeryDoubt: Doubt | null = unresolvedSurgery ? {
           layerId: unresolvedSurgery.layerId, primitive: 'seam', about: 'what', from: 'measured',
-          gating: true, box: unresolvedSurgery.remaining?.box ?? null, note: COPY.markRemovalRepairRegressed,
+          gating: true, box: unresolvedSurgery.remaining?.box ?? null, note: COPY.unresolvedRemovalDefect,
         } : null;
         const initialMeasuredDoubts: readonly Doubt[] = Object.freeze([
           ...omittedSourceDoubts, ...grounding.doubts, ...measured.doubts, ...(surgeryDoubt ? [surgeryDoubt] : []),
@@ -2779,7 +2779,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       ? { kind: 'model-prompt' as const, layerId: repairDoubt.layerId, mode: 'repair-layer' as const,
           doubt: { ...repairDoubt, box: surgicalScope.box }, rung: 'model:repair-layer' }
       : surgicalScope || unresolvedNativeSurgery
-      ? { kind: 'cannot-meet' as const, layerId: repairDoubt.layerId, reason: COPY.markRemovalRepairRegressed }
+      ? { kind: 'cannot-meet' as const, layerId: repairDoubt.layerId, reason: COPY.unresolvedRemovalDefect }
       : namedRepair
       ? { kind: 'model-prompt' as const, layerId: namedRepair.targetLayerId, mode: 'repair-layer' as const,
           doubt: repairDoubt, rung: 'model:repair-layer' }

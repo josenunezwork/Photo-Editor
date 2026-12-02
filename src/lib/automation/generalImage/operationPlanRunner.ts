@@ -323,7 +323,11 @@ export function applyRetainedMaskedPatch(
       refineSilhouette(current, nativeRoi, project(replay.alpha), baseline, replay.backdrop, replay.softness, protection,
         { coverage: replay.coverage, roi: workingRoi, size: step.sourceSize }, permission);
     }
-    return constrain(baseline);
+    const alpha = step.blend && step.mask ? project(step.mask).map((weight, i) => {
+      const x = nativeRoi.x + i % nativeRoi.width, y = nativeRoi.y + Math.floor(i / nativeRoi.width);
+      return protection?.[i] ? 0 : Math.min(weight, permission?.[y * current.width + x] ?? 255);
+    }) : null;
+    return blend(constrain(baseline), nativeRoi, alpha, limit);
   }
   const workingAlpha = replay?.kind === 'edge' ? replay.matte.alpha : step.mask;
   const workingBand = replay?.kind === 'edge' ? replay.matte.band : step.band;
@@ -357,9 +361,9 @@ export function applyRetainedMaskedPatch(
       return protection?.[i] ? 0 : Math.min(value, permission?.[y * current.width + x] ?? 255);
     });
     const fill = renderSmoothSurface(crop, fitAlpha, allowed, witness, mapX, mapY);
-    return fill ? compositeDetailTransferPatch({
+    return fill ? blend(compositeDetailTransferPatch({
       destination: current, roi: nativeRoi, alpha: fill.alpha, patch: fill.crop, detail: 'none',
-    }).raster : current;
+    }).raster, nativeRoi, fill.alpha, allowed) : current;
   }
   const openEdge = replay?.kind === 'edge' && replay.matte.edge === 'open' && !permission;
   // Removal patches already carry the intended coverage. Softening it brings the removed pigment back.

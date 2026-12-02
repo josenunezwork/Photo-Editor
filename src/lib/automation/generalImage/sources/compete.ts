@@ -494,13 +494,8 @@ async function renderCompetingSources(input: RunLayerCompetitionInput, rgbCrop: 
         }
         const native = input.renderNative ? await input.renderNative(proposal, matte, runSource, limit) : null;
         const layer = { ...input.layer, source: proposal.source, detail: proposal.detail };
-        let composited = native ?? await renderLayerSource(proposal.source, rgbCrop, matte, stage, runSource, input.baseRaster, patchBlendDetail(layer),
+        const composited = native ?? await renderLayerSource(proposal.source, rgbCrop, matte, stage, runSource, input.baseRaster, patchBlendDetail(layer),
           undefined, input.structuralExclusion ?? input.matte.alpha);
-        if (layer.blend && !native) {
-          const raster = applyLayerBlend(input.baseRaster, composited.raster, matte.roi,
-            limitWriteAlpha(matte.alpha, composited.alpha), layer.blend, limit);
-          composited = { ...composited, raster };
-        }
         results[index] = { proposal, composited, matte, limit, localRemoval: Boolean(removal),
           targetLab: settings ? swatch?.lab : undefined };
       } catch (error) {
@@ -551,7 +546,8 @@ async function competeStructuralFill(
   if (signal?.aborted || (nativeReplay?.kind !== 'seam' && nativeReplay?.kind !== 'rail')) return;
   // Protected pixels can be useful context. Their colour never enters the retained write footprint.
   const alpha = limit ? composited.alpha.map((a, i) => limit[i] === 255 ? a : 0) : composited.alpha;
-  const raster = limit ? constrainMatteWrites(baseRaster, composited.raster, matte.roi, alpha) : composited.raster;
+  const constrained = limit ? constrainMatteWrites(baseRaster, composited.raster, matte.roi, alpha) : composited.raster;
+  const raster = layer.blend ? applyLayerBlend(baseRaster, constrained, matte.roi, alpha, layer.blend, limit) : constrained;
   if (nativeReplay.kind === 'rail' && !missesWitnessedRail(baseRaster, raster, matte.roi, alpha, nativeReplay.extrusion)) return;
   if (winner?.score.passedHardChecks) {
     const missed = nativeReplay.kind === 'rail'
@@ -598,8 +594,10 @@ async function recoverSmoothSurface(
   const fillMatte = { ...matte, alpha: fill.alpha, edge: undefined };
   const composited = await renderLayerSource(source, crop, fillMatte, undefined, () => fill.crop, baseRaster, 'none');
   if (signal?.aborted) return;
+  const raster = input.layer.blend ? applyLayerBlend(baseRaster, composited.raster, fillMatte.roi, fill.alpha,
+    input.layer.blend, limit) : composited.raster;
   const score = scoreLayerCandidate({
-    kind: 'removal', before: baseRaster, after: composited.raster, matte, writeLimit: limit,
+    kind: 'removal', before: baseRaster, after: raster, matte, writeLimit: limit,
     groundedMarkTargets: input.groundedMarkTargets, personMask: input.personMask,
     targetsPerson: input.targetsPerson, userPermissionMask: input.userPermissionMask,
   });
@@ -611,7 +609,7 @@ async function recoverSmoothSurface(
       source, sourceKind: describeSourceKind(source), detail: 'none',
       rationale: 'Recover uninterrupted shading supported by the surrounding surface.',
     }),
-    raster: composited.raster, crop: composited.patch, alpha: composited.alpha,
+    raster, crop: composited.patch, alpha: composited.alpha,
     nativeReplay: { kind: 'smooth-surface' as const, witness }, preserveCoverage: true,
     writeScope: { matte, limit },
     score,
@@ -803,9 +801,12 @@ export async function runLayerCompetition(
       composited = await renderLayerSource(proposal.source, crop, fillMatte, undefined, () => fill.crop, input.baseRaster, 'none');
       if (input.signal?.aborted) return null;
     }
-    const raster = !boundedFill && (limit || localRemoval)
+    const constrained = !boundedFill && (limit || localRemoval)
       ? constrainMatteWrites(input.baseRaster, composited.raster, input.matte.roi, limit, localRemoval)
       : composited.raster;
+    const raster = input.layer.blend && !composited.nativeRoi
+      ? applyLayerBlend(input.baseRaster, constrained, matte.roi, limitWriteAlpha(matte.alpha, composited.alpha), input.layer.blend, limit)
+      : constrained;
     const score = scoreLayerCandidate({
       kind: 'asset' in proposal.source ? 'cutout' : kind,
       before: input.baseRaster,

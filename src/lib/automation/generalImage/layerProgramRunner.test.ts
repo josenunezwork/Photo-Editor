@@ -17,7 +17,7 @@ import {
   reframeLayerProgramAtlas,
   reframeLayerProgramPermission,
 } from './layerProgramRunner';
-import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from './layerProgramKeep';
+import { buildLayerProgramOperationRaster, issueLayerProgramFrameKeep, renderLayerProgramPublication } from './layerProgramKeep';
 import { renderRetainedOperationRaster } from './operationPlanRunner';
 import { evaluateProgramMeasuredChecks, measureFrameMarginsCheck, REFRAME_LAYER_ID } from './measuredVerification';
 import {
@@ -37,7 +37,9 @@ import type {
   ResolveMatteFn,
   RunSourceFn,
 } from './layerProgramTypes';
-import { encodeGeneralImagePixels } from './pixels';
+import { decodeGeneralImagePixels, encodeGeneralImagePixels } from './pixels';
+import { createLargeDocumentHost } from '@/test/generalImageNativeCanvasFixture';
+import { useEditorStore } from '@/state/editorStore';
 import { extractMatteCrop, projectWriteScope, resolveMatte } from './matteExpr';
 import { groundedMarkWriteScope } from './matteWriteScope';
 import { runSource } from './sources';
@@ -1462,10 +1464,51 @@ it.each([1000, 4000])('keeps the measured blend at %i px with zero writes across
     }
   }
   const reduced = n === 1 ? kept.data : downsampleWholePhotoRgba(kept.data, nativeWidth, nativeWidth, size.width, size.height);
-  const previewDrift = Math.abs(reduced[boundary]! - preview.raster.data[boundary]!);
+  let previewDrift = 0;
+  for (let y = 63; y < 105; y++) for (let x = 67; x < 117; x++) {
+    const i = (y * size.width + x) * 4;
+    for (let channel = 0; channel < 4; channel++) {
+      previewDrift = Math.max(previewDrift, Math.abs(reduced[i + channel]! - preview.raster.data[i + channel]!));
+    }
+  }
   expect(changed).toBeGreaterThan(0);
   expect(rejected).toBeGreaterThan(0);
   expect(maxDrift).toBeLessThanOrEqual(1);
   expect(previewDrift).toBeLessThanOrEqual(1);
-  console.info('LayerProgram BlendSpec', { nativeWidth, reached: 1, triggered: changed, adversarialRejected: rejected, maxDrift, previewDrift });
+  const host = createLargeDocumentHost(nativeWidth, nativeWidth, native.data);
+  const signal = new AbortController().signal;
+  try {
+    const capture = (await host.port.capture(signal))!;
+    const grid = { width: capture.asset.width, height: capture.asset.height };
+    const boundAtlas: PartAtlas = {
+      ...atlas, workingSize: grid,
+      getMask: (ref, gridName, roi) => {
+        const output = gridName === 'native-roi' ? nativeSize : grid;
+        const mask = 'part' in ref && ref.part === 'hardware' ? hardware : mark;
+        return projectWriteScope(mask, size, output, roi ?? { x: 0, y: 0, ...output });
+      },
+      getWriteScope: () => (gridName, roi) => boundAtlas.getMask({ part: 'mark' }, gridName, roi)!,
+    };
+    const hostPreview = await executeLayerProgram({ ...input, program: blend, atlas: boundAtlas,
+      workingSource: { ...grid, data: decodeGeneralImagePixels(capture.asset)! }, cache: createLayerRenderCache() });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    const issued = issueLayerProgramFrameKeep({ binding: capture.binding, sourcePixels: capture.asset,
+      execution: hostPreview, nativeSize })!;
+    const publish = (frameKeep: typeof issued.frameKeep) => host.port.publish({
+      binding: capture.binding, pixels: issued.pixels, frameKeep, signal, name: 'Blend patch', form: 'replacement',
+    });
+    await expect(publish({ ...issued.frameKeep })).resolves.toMatchObject({ status: 'invalid' });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    await expect(publish(issued.frameKeep)).resolves.toMatchObject({ status: 'published' });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toEqual(host.originalDoc);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    expect(host.installedRasters.size).toBe(0);
+  } finally {
+    useEditorStore.getState().setDocument(null);
+    useEditorStore.setState({ resourceBridge: null });
+  }
+  console.info('LayerProgram BlendSpec', { nativeWidth, reached: 1, triggered: changed, adversarialRejected: rejected, maxDrift, previewDrift,
+    keepHistory: 1, undoHistory: 0 });
 }, 45_000);
