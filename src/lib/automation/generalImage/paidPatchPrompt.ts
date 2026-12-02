@@ -1,4 +1,4 @@
-export const PAID_PATCH_PROMPT_LIMIT = 400;
+export const PAID_PATCH_PROMPT_LIMIT = 480;
 
 export const PAID_PATCH_KINDS = [
   'remove',
@@ -7,6 +7,7 @@ export const PAID_PATCH_KINDS = [
   'surgical-repair',
   'add-integrate',
   'outpaint-frame',
+  'paste-harmonize',
 ] as const;
 
 export type PaidPatchKind = (typeof PAID_PATCH_KINDS)[number];
@@ -19,244 +20,260 @@ export interface PaidPatchPromptOptions {
   readonly defectKind?: string;
 }
 
+export class PaidPatchSubjectError extends Error {
+  constructor() {
+    super('An addition needs a concrete subject description.');
+  }
+}
+
 const PAID_PATCH_KIND_SET: ReadonlySet<string> = new Set(PAID_PATCH_KINDS);
 
 const NEGATIVE_CLAUSE_RE =
-  /^(?:remove|erase|delete|strip|clear|eliminate|wipe\s+out|take\s+out|get\s+rid\s+of|do\s+not\s+(?:leave|keep|show|include|render|draw|add)|don't\s+(?:leave|keep|show|include|render|draw|add)|no\s+(?:mark|marks|text|logo|logos|badge|badges|sticker|stickers|watermark|watermarks|label|labels|caption|captions|stamp|stamps))\b/iu;
-
+  /^(?:please\s+)?(?:remove|erase|delete|strip|clear|eliminate|wipe\s+out|take\s+out|get\s+rid\s+of|do\s+not\s+(?:leave|keep|show|include|render|draw|add)|don['’]t\s+(?:leave|keep|show|include|render|draw|add)|no\s+(?:mark|marks|text|logo|logos|badge|badges|sticker|stickers|watermark|watermarks|label|labels|caption|captions|stamp|stamps))\b/iu;
 const POSITIVE_CONTINUATION_RE =
   /\b(?:and|then)\s+((?:continue|reconstruct|match|preserve|keep|blend|restore|fill|extend|ground|integrate|recreate|rebuild)\b.+)$/iu;
-
-const LEADING_ADD_VERB_RE = /^(?:please\s+)?(?:add|integrate|insert|place|put)\s+(?=\S)/iu;
-
-const DEFAULT_DEFECT_KIND = 'surface';
-const DEFAULT_ADD_SUBJECT = 'the requested subject';
-
-const REMOVE_BODY =
-  'Inside the mask, seamlessly continue the surrounding surface material, lighting gradient, micro-grain, and crossing rails or seams. Preserve all unmarked locks, labels, and hardware in place. Add no new text, numbers, or objects.';
-const CLEAN_PLATE_BODY =
-  'Inside the mask, reconstruct the clean, unmarked underlying panel surface with continuous shading, bevels, seams, and grain so a new label can be placed later. Leave the masked area completely blank of text or logos.';
-const COMPOSITE_RELIGHT_BODY =
-  'Inside the mask, ground the subject onto the surface with physically accurate contact occlusion, directional cast shadow, and ambient colour wrap matching the scene light. Do not move or reshape the subject.';
-const SURGICAL_REPAIR_PREFIX = 'Inside the small white repair mask, reconstruct the damaged ';
-const SURGICAL_REPAIR_SUFFIX =
-  ' so crossing rails, panel edges, tone, and fine grain align continuously with the intact surround. Duplicate no adjacent numbers or stamps.';
-const ADD_INTEGRATE_PREFIX = 'Inside the mask, integrate ';
-const ADD_INTEGRATE_SUFFIX =
-  ' onto the surface matching perspective, directional light, contact shadow, colour temperature, and camera grain. Keep all unmarked edges and hardware untouched.';
-const OUTPAINT_FRAME_BODY =
-  'In the white border area, naturally continue the surrounding background surface, lighting falloff, and perspective without borders, frames, text, or new foreground objects.';
-
-const REAL_CROP_HEADER_RE =
-  /^Magnified crop(?: \((\d+)x(\d+) px\))? of a real photograph; keep exact framing, scale, and every pixel outside the white mask unchanged\. /u;
-const PHOTO_CROP_HEADER_RE =
-  /^Magnified crop(?: \((\d+)x(\d+) px\))? of a photograph; keep exact framing, scale, and every pixel outside the white mask unchanged\. /u;
-const OUTPAINT_HEADER_RE =
+const LEADING_ADD_VERB_RE = /^(?:please\s+)?(?:(?:add|integrate|insert|place|put)\s+|replace\s+.+?\s+with\s+)/iu;
+const PLACEHOLDER_SUBJECT_RE = /\b(?:(?:requested|added|desired|specified|new|replacement)\s+(?:surface\s+)?(?:subject|graphic|object|logo|mark)|(?:some|any|no)thing\b|whatever\b|some\s+(?:subject|graphic|object)\b)/iu;
+const SUBJECT_FILLER_WORDS = new Set(['a', 'an', 'the', 'as', 'of', 'or', 'and', 'for', 'to', 'on', 'at', 'in', 'it', 'with', 'please', 'here', 'there', 'replace', 'instead']);
+const OUTPUT_LEAD_RE = /^Generate the edited (?:([1-9]\d*)x([1-9]\d*) px )?photograph from Image 1\. /u;
+const DIMENSIONS_RE = /\b\d+\s*(?:x|×|by)\s*\d+\s*(?:px\b|pixels\b)?/giu;
+const LEGACY_CROP_LEAD_RE =
+  /^Magnified crop(?: \((\d+)x(\d+) px\))? of a (?:real )?photograph; keep exact framing, scale, and every pixel outside the white mask unchanged\. /u;
+const LEGACY_OUTPAINT_LEAD_RE =
   /^Full-bleed canvas(?: \((\d+)x(\d+) px\))? extending an existing photograph; keep every pixel in the black protected interior unchanged at exact scale and position\. /u;
+
+const DEFECT_PHRASES: ReadonlyMap<string, string> = new Map([
+  ['broken-rail-or-silhouette', 'the broken crossing rail, divider, or silhouette edge'],
+  ['broken-rail-and-junction', 'the broken crossing rail, divider, or silhouette edge'],
+  ['knockout-shadow-cloud', 'a clean, even surface across the dark shadow smudge'],
+  ['erased-or-duplicated-hardware', 'damaged hardware, fasteners, or printing to match intact neighbouring units'],
+  ['erased-and-duplicated-hardware', 'damaged hardware, fasteners, or printing to match intact neighbouring units'],
+  ['smooth-seam-step', 'the visible seam step and surface discontinuity'],
+  ['silhouette-notch-and-seam-step', 'the notched silhouette and visible seam step'],
+  ['wiped-grain', 'the missing surface texture and fine grain'],
+]);
+const INTERNAL_SLUG_RE = new RegExp(
+  `\\b(?:${[...PAID_PATCH_KINDS.filter(kind => kind.includes('-')), ...DEFECT_PHRASES.keys(), 'layer-paste-harmonize', 'mark-replace', 'surface-graphic-add'].join('|')})\\b`,
+  'giu',
+);
+const DEFAULT_DEFECT = 'the damaged surface, crossing edges, and seams';
+
+const TONE_ANCHOR = 'Match the unmasked surround’s brightness, contrast, and white balance.';
+const FRAME_LOCK = 'Keep framing, scale, perspective, and all unmasked pixels identical.';
+
+interface PatchTemplate {
+  readonly target: string;
+  readonly match: string;
+  readonly preserve: string;
+  readonly slot?: Readonly<{ before: string; after: string }>;
+}
+
+const TEMPLATES: Readonly<Record<PaidPatchKind, PatchTemplate>> = {
+  remove: {
+    target: 'Inside the white mask of Image 2, reconstruct the clean underlying surface, rails, seams, bevels, and camera grain',
+    slot: { before: ', with ', after: '' },
+    match: TONE_ANCHOR,
+    preserve: 'Keep framing, scale, perspective, and all unmasked pixels, including locks, labels, and hardware, identical.',
+  },
+  'clean-plate': {
+    target: 'Inside the white mask of Image 2, rebuild a blank, unmarked substrate with continuous finish, seams, bevels, shading, and fine grain',
+    match: TONE_ANCHOR,
+    preserve: 'Keep framing, scale, perspective, and all unmasked pixels identical, leaving the reconstructed surface blank.',
+  },
+  'composite-relight': {
+    target: 'Inside the white floor and rim mask of Image 2, ground the subject with contact occlusion, a soft directional cast shadow, and subtle ambient colour wrap',
+    match: 'Match the scene light, floor texture, reflections, and grain.',
+    preserve: 'Keep framing, scale, subject position, shape, and all unmasked pixels identical.',
+  },
+  'surgical-repair': {
+    target: 'Inside the white repair mask of Image 2, reconstruct',
+    slot: { before: ' ', after: ', joining edges and grain to the intact surround' },
+    match: TONE_ANCHOR,
+    preserve: FRAME_LOCK,
+  },
+  'add-integrate': {
+    target: 'Inside the white mask of Image 2, integrate',
+    slot: { before: ' ', after: ' naturally onto the surface' },
+    match: 'Match perspective, curvature, directional light, contact shadow, colour temperature, and grain.',
+    preserve: 'Keep framing, adjacent seams, hardware, labels, and all unmasked pixels identical.',
+  },
+  'outpaint-frame': {
+    target: 'Inside the white border mask of Image 2, extend the existing background, architecture, lighting falloff, perspective, and grain',
+    slot: { before: ', with ', after: '' },
+    match: TONE_ANCHOR,
+    preserve: 'Keep the protected interior identical at its original scale and position, extending the scene to the canvas edge.',
+  },
+  'paste-harmonize': {
+    target: 'Inside the white patch mask of Image 2, harmonise exposure, white balance, shading, and micro-grain with the surrounding surface',
+    match: 'Preserve the patch’s existing grain, lines, and structural detail.',
+    preserve: FRAME_LOCK,
+  },
+};
 
 export function isPaidPatchKind(value: unknown): value is PaidPatchKind {
   return typeof value === 'string' && PAID_PATCH_KIND_SET.has(value);
 }
 
 function normalizeText(value: string | undefined): string {
-  return typeof value === 'string' ? value.replace(/\s+/gu, ' ').trim() : '';
-}
-
-function boundText(value: string, maxLength: number): string {
-  if (maxLength <= 0) return '';
-  if (value.length <= maxLength) return value;
-  return value.slice(0, maxLength).replace(/[\uD800-\uDBFF]$/u, '').trimEnd();
+  return typeof value === 'string' ? value.replace(/[\uD800-\uDFFF]/gu, ' ').replace(/\s+/gu, ' ').trim() : '';
 }
 
 function validDimension(value: number | undefined): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 1;
 }
 
-function dimensionTag(width: number | undefined, height: number | undefined): string {
-  return validDimension(width) && validDimension(height) ? ` (${width}x${height} px)` : '';
-}
-
-function capitalizeLeading(text: string): string {
-  return text.length > 0 ? text[0]!.toUpperCase() + text.slice(1) : text;
-}
-
-/**
- * Strips negative-only removal directives while keeping any positive finished-surface clause
- * (such as "and continue the adjacent surface" or a subsequent sentence).
- */
 function sanitizePositiveDetail(raw: string): string {
-  const normalized = normalizeText(raw);
-  if (!normalized) return '';
-  const sentences = normalized.split(/(?<=[.!?])\s+/u);
   const kept: string[] = [];
-  for (const sentence of sentences) {
-    const trimmed = sentence.trim();
-    if (!trimmed) continue;
-    if (NEGATIVE_CLAUSE_RE.test(trimmed)) {
-      const continuation = POSITIVE_CONTINUATION_RE.exec(trimmed);
-      if (continuation?.[1]) kept.push(capitalizeLeading(continuation[1].trim()));
-      continue;
+  for (const sentence of normalizeText(raw).split(/(?<=[.!?])\s+(?=[^”"])/u)) {
+    if (!NEGATIVE_CLAUSE_RE.test(sentence)) {
+      kept.push(sentence);
+    } else {
+      const continuation = POSITIVE_CONTINUATION_RE.exec(sentence);
+      if (continuation?.[1]) kept.push(continuation[1]);
     }
-    kept.push(trimmed);
   }
   return kept.join(' ').trim();
 }
 
-/** True when a prompt string contains no positive finished-surface instruction (empty or removal-only). */
 export function isNegativeOnlyPaidInstruction(text: string): boolean {
   return sanitizePositiveDetail(text).length === 0;
 }
 
-interface ParsedPaidPatchPrompt {
+interface ParsedPaidPatchPrompt extends PaidPatchPromptOptions {
   readonly kind: PaidPatchKind;
-  readonly width?: number;
-  readonly height?: number;
-  readonly detail?: string;
-  readonly defectKind?: string;
 }
 
-function parseDimensions(match: RegExpExecArray): { width?: number; height?: number } {
-  if (!match[1] || !match[2]) return {};
-  const width = Number(match[1]);
-  const height = Number(match[2]);
-  return validDimension(width) && validDimension(height) ? { width, height } : {};
+function promptDimensions(lead: RegExpExecArray): { width?: number; height?: number } {
+  return lead[1] && lead[2] ? { width: Number(lead[1]), height: Number(lead[2]) } : {};
 }
 
-function parsePaidPatchPrompt(text: string): ParsedPaidPatchPrompt | null {
-  const normalized = normalizeText(text);
-  if (!normalized) return null;
-
-  const realMatch = REAL_CROP_HEADER_RE.exec(normalized);
-  if (realMatch) {
-    const rest = normalized.slice(realMatch[0].length);
-    const dims = parseDimensions(realMatch);
-    if (rest === REMOVE_BODY || rest.startsWith(`${REMOVE_BODY} `)) {
-      const detail = rest.slice(REMOVE_BODY.length).trim();
-      return { kind: 'remove', ...dims, ...(detail ? { detail } : {}) };
-    }
-    if (rest === CLEAN_PLATE_BODY) {
-      return { kind: 'clean-plate', ...dims };
-    }
-    if (rest === COMPOSITE_RELIGHT_BODY) {
-      return { kind: 'composite-relight', ...dims };
-    }
-    if (rest.startsWith(ADD_INTEGRATE_PREFIX) && rest.endsWith(ADD_INTEGRATE_SUFFIX)) {
-      const subject = rest.slice(ADD_INTEGRATE_PREFIX.length, rest.length - ADD_INTEGRATE_SUFFIX.length).trim();
-      if (subject.length > 0) {
-        return { kind: 'add-integrate', ...dims, detail: subject };
-      }
-    }
-    return null;
+function parseLegacyPaidPatchPrompt(text: string): ParsedPaidPatchPrompt | undefined {
+  const outpaint = LEGACY_OUTPAINT_LEAD_RE.exec(text);
+  if (outpaint) {
+    const detail = text.split('without borders, frames, text, or new foreground objects. ')[1];
+    return { kind: 'outpaint-frame', ...promptDimensions(outpaint), detail };
   }
-
-  const photoMatch = PHOTO_CROP_HEADER_RE.exec(normalized);
-  if (photoMatch) {
-    const rest = normalized.slice(photoMatch[0].length);
-    const dims = parseDimensions(photoMatch);
-    if (rest.startsWith(SURGICAL_REPAIR_PREFIX) && rest.endsWith(SURGICAL_REPAIR_SUFFIX)) {
-      const defect = rest.slice(SURGICAL_REPAIR_PREFIX.length, rest.length - SURGICAL_REPAIR_SUFFIX.length).trim();
-      if (defect.length > 0) {
-        return { kind: 'surgical-repair', ...dims, defectKind: defect };
-      }
-    }
-    return null;
+  const lead = LEGACY_CROP_LEAD_RE.exec(text);
+  if (!lead) return undefined;
+  const dims = promptDimensions(lead);
+  const body = text.slice(lead[0].length);
+  if (body.startsWith('Inside the mask, reconstruct the clean, unmarked underlying panel surface')) return { kind: 'clean-plate', ...dims };
+  if (body.startsWith('Inside the mask, ground the subject onto the surface')) return { kind: 'composite-relight', ...dims };
+  if (body.startsWith('Inside the mask, seamlessly continue the surrounding surface material')) {
+    const detail = body.split('Add no new text, numbers, or objects. ')[1];
+    return { kind: 'remove', ...dims, detail };
   }
-
-  const outpaintMatch = OUTPAINT_HEADER_RE.exec(normalized);
-  if (outpaintMatch) {
-    const rest = normalized.slice(outpaintMatch[0].length);
-    const dims = parseDimensions(outpaintMatch);
-    if (rest === OUTPAINT_FRAME_BODY || rest.startsWith(`${OUTPAINT_FRAME_BODY} `)) {
-      const detail = rest.slice(OUTPAINT_FRAME_BODY.length).trim();
-      return { kind: 'outpaint-frame', ...dims, ...(detail ? { detail } : {}) };
-    }
-  }
-
-  return null;
+  const defect = /^Inside the small white repair mask, reconstruct the damaged (.+?) so crossing rails/u.exec(body)?.[1];
+  if (defect) return { kind: 'surgical-repair', ...dims, defectKind: defect };
+  const subject = /^Inside the mask, integrate (.+?) onto the surface matching perspective/u.exec(body)?.[1];
+  return subject ? { kind: 'add-integrate', ...dims, detail: subject } : undefined;
 }
 
-/** Detects the template kind when a prompt was already formatted by `paidPatchPrompt`. */
+function parsePaidPatchPrompt(text: string): ParsedPaidPatchPrompt | undefined {
+  const lead = OUTPUT_LEAD_RE.exec(text);
+  if (!lead) return parseLegacyPaidPatchPrompt(text);
+
+  const body = text.slice(lead[0].length);
+  for (const kind of PAID_PATCH_KINDS) {
+    const { target, slot, match, preserve } = TEMPLATES[kind];
+    const ending = `. ${match} ${preserve}`;
+    if (!body.endsWith(ending)) continue;
+    const clause = body.slice(0, -ending.length);
+    const dims = promptDimensions(lead);
+    if (clause === target && (kind === 'remove' || kind === 'outpaint-frame' || !slot)) return { kind, ...dims };
+    if (slot && clause.startsWith(target + slot.before) && clause.endsWith(slot.after)) {
+      const detail = clause.slice(target.length + slot.before.length, clause.length - slot.after.length);
+      return { kind, ...dims, detail };
+    }
+  }
+  return undefined;
+}
+
 export function detectPaidPatchKind(prompt: string): PaidPatchKind | undefined {
-  return parsePaidPatchPrompt(prompt)?.kind;
+  return parsePaidPatchPrompt(normalizeText(prompt))?.kind;
 }
 
-function appendBoundedDetail(base: string, rawDetail: string): string {
-  const detail = sanitizePositiveDetail(rawDetail);
-  if (!detail) return boundText(base, PAID_PATCH_PROMPT_LIMIT);
-  const available = PAID_PATCH_PROMPT_LIMIT - base.length - 1;
-  if (available <= 0) return boundText(base, PAID_PATCH_PROMPT_LIMIT);
-  const bounded = boundText(detail, available);
-  return bounded ? `${base} ${bounded}` : boundText(base, PAID_PATCH_PROMPT_LIMIT);
+function cleanSlot(text: string): string {
+  return normalizeText(text.split(/\bGenerate the edited\b/iu, 1)[0]!.replace(DIMENSIONS_RE, ' ').replace(INTERNAL_SLUG_RE, ' '))
+    .replace(/^[\s,;:.!?]+|[\s,;:.!?]+$/gu, '');
 }
 
-function formatInlineSlot(prefix: string, rawSlot: string, fallback: string, suffix: string): string {
-  const available = PAID_PATCH_PROMPT_LIMIT - prefix.length - suffix.length;
-  if (available <= 0) return boundText(`${prefix}${fallback}${suffix}`, PAID_PATCH_PROMPT_LIMIT);
-  const cleaned = rawSlot.replace(/[.!?;:,]+$/u, '').trim();
-  const slot = boundText(cleaned || fallback, available) || boundText(fallback, available);
-  return `${prefix}${slot}${suffix}`;
+function firstClause(text: string): string {
+  // Quoted lettering can contain punctuation that belongs to the design.
+  const tokens = text.match(/"[^"]*"|“[^”]*”|[^"“”\s]+/gu) ?? [];
+  const end = tokens.findIndex(token => !/^["“]/u.test(token) && /[.!?;]$/u.test(token));
+  return (end === -1 ? tokens : tokens.slice(0, end + 1)).join(' ');
 }
 
-/**
- * Formats one of the six positive finished-region templates (bounded to 400 characters) with an
- * explicit `{W}x{H}` framing lock. Idempotent when re-invoked at provider carrier dimensions so
- * downstream adapters never double-wrap or downgrade a task-typed template back to `remove`.
- */
+function surfaceHint(text: string): string {
+  return cleanSlot(firstClause(sanitizePositiveDetail(text)).replace(
+    /^(?:continue|match|preserve|extend)\s+/iu, '',
+  ));
+}
+
+function boundSlot(text: string, available: number): string {
+  const tokens = text.match(/"[^"]*"|“[^”]*”|\S+/gu) ?? [];
+  const kept: string[] = [];
+  let length = 0;
+  for (const token of tokens) {
+    const nextLength = length + token.length + (kept.length ? 1 : 0);
+    if (nextLength > available) break;
+    kept.push(token);
+    length = nextLength;
+  }
+  return kept.join(' ').replace(/[.,;:!?-]+$/u, '');
+}
+
+function concreteSubject(subject: string): boolean {
+  if (PLACEHOLDER_SUBJECT_RE.test(subject)) return false;
+  const words = subject.toLowerCase().match(/\p{L}[\p{L}\p{M}\p{N}]*/gu) ?? [];
+  return words.filter(word => !SUBJECT_FILLER_WORDS.has(word)).length >= 3;
+}
+
+/** Re-frames an already compiled brief at carrier size without stacking a second prompt. */
 export function paidPatchPrompt(
   promptOrOptions: string | PaidPatchPromptOptions,
   options?: PaidPatchPromptOptions,
 ): string {
   const merged: PaidPatchPromptOptions = typeof promptOrOptions === 'string'
-    ? { ...(options ?? {}), detail: options?.detail ?? promptOrOptions }
+    ? { ...options, detail: options?.detail ?? promptOrOptions }
     : promptOrOptions;
-
   if (merged.kind !== undefined && !isPaidPatchKind(merged.kind)) {
     throw new TypeError(`Unsupported paid patch prompt kind: ${String(merged.kind)}`);
   }
 
-  const parsed = typeof merged.detail === 'string' ? parsePaidPatchPrompt(merged.detail) : null;
-  const kind: PaidPatchKind = merged.kind ?? parsed?.kind ?? 'remove';
-  const width = validDimension(merged.width) ? merged.width : parsed?.width;
-  const height = validDimension(merged.height) ? merged.height : parsed?.height;
-  const detail = parsed ? (parsed.detail ?? '') : normalizeText(merged.detail);
-  const defectKind = normalizeText(merged.defectKind) || (parsed?.defectKind ?? '');
-  const dims = dimensionTag(width, height);
+  const raw = normalizeText(merged.detail);
+  const parsed = parsePaidPatchPrompt(raw);
+  const kind = merged.kind ?? parsed?.kind ?? 'remove';
+  const width = merged.width ?? parsed?.width;
+  const height = merged.height ?? parsed?.height;
+  const dims = validDimension(width) && validDimension(height) ? `${width}x${height} px ` : '';
+  const lead = `Generate the edited ${dims}photograph from Image 1.`;
+  const { target, slot, match, preserve } = TEMPLATES[kind];
+  const prefix = `${lead} ${target}`;
+  const suffix = `. ${match} ${preserve}`;
+  if (!slot) return prefix + suffix;
 
-  const realCropHeader =
-    `Magnified crop${dims} of a real photograph; keep exact framing, scale, and every pixel outside the white mask unchanged.`;
-  const photoCropHeader =
-    `Magnified crop${dims} of a photograph; keep exact framing, scale, and every pixel outside the white mask unchanged.`;
-  const outpaintHeader =
-    `Full-bleed canvas${dims} extending an existing photograph; keep every pixel in the black protected interior unchanged at exact scale and position.`;
-
-  switch (kind) {
-    case 'remove':
-      return appendBoundedDetail(`${realCropHeader} ${REMOVE_BODY}`, detail);
-    case 'clean-plate':
-      // Never append caller detail to clean-plate: replacement logo/brand wording must not leak into the blank plate.
-      return boundText(`${realCropHeader} ${CLEAN_PLATE_BODY}`, PAID_PATCH_PROMPT_LIMIT);
-    case 'composite-relight':
-      return boundText(`${realCropHeader} ${COMPOSITE_RELIGHT_BODY}`, PAID_PATCH_PROMPT_LIMIT);
-    case 'surgical-repair': {
-      const defect = defectKind || sanitizePositiveDetail(detail);
-      return formatInlineSlot(
-        `${photoCropHeader} ${SURGICAL_REPAIR_PREFIX}`,
-        defect,
-        DEFAULT_DEFECT_KIND,
-        SURGICAL_REPAIR_SUFFIX,
-      );
-    }
-    case 'add-integrate': {
-      const positive = sanitizePositiveDetail(detail);
-      const subject = positive.replace(LEADING_ADD_VERB_RE, '').trim();
-      return formatInlineSlot(
-        `${realCropHeader} ${ADD_INTEGRATE_PREFIX}`,
-        subject,
-        DEFAULT_ADD_SUBJECT,
-        ADD_INTEGRATE_SUFFIX,
-      );
-    }
-    case 'outpaint-frame':
-      return appendBoundedDetail(`${outpaintHeader} ${OUTPAINT_FRAME_BODY}`, detail);
+  const parsedDetail = parsed?.kind === kind && parsed.detail ? cleanSlot(parsed.detail) : undefined;
+  const detail = parsed ? '' : raw;
+  let text: string;
+  if (kind === 'surgical-repair') {
+    text = DEFECT_PHRASES.get(merged.defectKind ?? parsed?.defectKind ?? detail)
+      ?? (parsedDetail && [...DEFECT_PHRASES.values(), DEFAULT_DEFECT].includes(parsedDetail) ? parsedDetail : DEFAULT_DEFECT);
+  } else if (kind === 'add-integrate') {
+    text = parsedDetail ?? cleanSlot(firstClause(sanitizePositiveDetail(detail).replace(LEADING_ADD_VERB_RE, '')));
+  } else {
+    text = parsedDetail ?? surfaceHint(detail);
   }
+  const bounded = boundSlot(text, PAID_PATCH_PROMPT_LIMIT - prefix.length - suffix.length - slot.before.length - slot.after.length);
+  if (kind === 'add-integrate' && (!concreteSubject(text) || !concreteSubject(bounded))) {
+    throw new PaidPatchSubjectError();
+  }
+  return bounded ? prefix + slot.before + bounded + slot.after + suffix : prefix + suffix;
+}
+
+/** The Images API uses a transparent edit mask instead of a numbered white-on-black reference. */
+export function openAIPaidPatchPrompt(prompt: string): string {
+  return prompt.replace('photograph from Image 1.', 'photograph.')
+    .replace(/white (.*?)mask of Image 2/u, 'transparent $1mask area');
 }

@@ -1,3 +1,4 @@
+import { paidPatchPrompt } from '@/lib/automation/generalImage/paidPatchPrompt';
 import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Bytes } from '@/lib/automation/core/digest';
@@ -20,7 +21,6 @@ import { sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfe
 import {
   assessCompositeGroundingDeficit,
   buildCompositeRegistrationMask,
-  buildCompositeRelightPrompt,
   fuseCompositeGenerativeGrounding,
   registerCompositeCandidate,
   type CompositeGenerativeGroundingDiagnostics,
@@ -613,7 +613,8 @@ function workerSourcesForStage(
         try {
           generatedCrop = await dispatchGenerativeSource({
             cropOnly: true,
-            prompt: buildCompositeRelightPrompt(ctxWin.win.width, ctxWin.win.height),
+            patchKind: 'composite-relight',
+            prompt: paidPatchPrompt({ kind: 'composite-relight', width: ctxWin.win.width, height: ctxWin.win.height }),
             refs: [],
             rgbCrop: Object.freeze({ width: ctxWin.win.width, height: ctxWin.win.height, roi: ctxWin.win, data: ctxWin.rgba }),
             alpha: sendMask,

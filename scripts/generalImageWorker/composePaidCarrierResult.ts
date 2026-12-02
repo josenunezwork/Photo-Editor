@@ -259,15 +259,16 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
     // Integrate seams in linear light and restore detail/grain before the single inward lock.
     const pasted = pasteGeminiFullFrame(registration.pixels, target.source, target.mask, target.width, target.height, 0);
     const prompt = input.prompt ?? '';
+    const isRelight = input.patchKind === 'composite-relight' || input.patchKind === 'paste-harmonize';
     const intent = input.patchKind === 'remove' || input.patchKind === 'clean-plate'
       ? 'removal'
-      : input.patchKind === 'composite-relight'
+      : isRelight
         ? 'relight'
         : input.patchKind === 'surgical-repair' || input.patchKind === 'add-integrate' || input.patchKind === 'outpaint-frame'
           ? 'structural'
           : classifyDetailRestorationIntent(prompt);
     const useContourSeam = input.patchKind !== undefined
-      ? input.patchKind === 'composite-relight' || input.patchKind === 'surgical-repair'
+      ? isRelight || input.patchKind === 'surgical-repair'
       : isContourColourSeamIntent(prompt, intent);
     const preservationMode = input.patchKind !== undefined
       ? (input.patchKind === 'remove' || input.patchKind === 'clean-plate' || input.patchKind === 'surgical-repair' ? 'local' : 'structural')

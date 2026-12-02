@@ -248,7 +248,7 @@ describe('general image protocol', () => {
     const mask = { ...pixels, id: 'mask', role: 'mask', name: 'Mask' };
     const request = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 0, prompt: 'Edit', source, mask, maxCostMicros: 60_000 };
     expect(parseGeneralImageServiceRequest({ ...request, cropOnly: true, quality: 'low' })).toMatchObject({ cropOnly: true, quality: 'low' });
-    for (const patchKind of ['remove', 'clean-plate', 'composite-relight', 'surgical-repair', 'add-integrate', 'outpaint-frame'] as const) {
+    for (const patchKind of ['remove', 'clean-plate', 'composite-relight', 'surgical-repair', 'add-integrate', 'outpaint-frame', 'paste-harmonize'] as const) {
       expect(parseGeneralImageServiceRequest({ ...request, cropOnly: true, quality: 'low', patchKind })).toMatchObject({ cropOnly: true, quality: 'low', patchKind });
     }
     for (const invalid of [{ quality: 'auto' }, { quality: 'medium' }, { cropOnly: false }, { quality: 'high', mask: null },
