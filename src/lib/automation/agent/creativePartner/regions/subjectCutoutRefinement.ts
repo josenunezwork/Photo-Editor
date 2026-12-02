@@ -1,6 +1,7 @@
 import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
 import { srgbToLinearChannel } from '@/lib/color/color';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
+import { bracketDiamond } from '@/lib/automation/generalImage/perceptualBracket';
 import { measureSubjectCutoutQuality, subjectCutoutNeedsEdgeCheck } from './subjectCutoutQuality';
 import { subjectCutoutGrid, type SubjectCutoutGrid } from './subjectCutoutGrid';
 
@@ -33,8 +34,13 @@ export interface SubjectCutoutImage {
   readonly rgba: Uint8Array;
 }
 
-/** The model exposes a thresholded full-size mask; recover its cell centers before interpolation. */
-export function refineSubjectCutout(source: SubjectCutoutImage, alpha: Uint8Array, grid = subjectCutoutGrid(source.width, source.height)): Uint8Array {
+/**
+ * The model exposes a thresholded full-size mask; recover its cell centers before interpolation.
+ * Native CPU exports can compare edge treatments because they retain this exact matte.
+ */
+export function refineSubjectCutout(
+  source: SubjectCutoutImage, alpha: Uint8Array, grid = subjectCutoutGrid(source.width, source.height), edgeBracket = false,
+): Uint8Array {
   const { width, height, rgba } = source;
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1
     || rgba.length !== width * height * 4 || !Number.isSafeInteger(grid.width) || !Number.isSafeInteger(grid.height)
@@ -105,6 +111,7 @@ export function refineSubjectCutout(source: SubjectCutoutImage, alpha: Uint8Arra
   const spanCount = spanStarts.length;
 
   const output = new Uint8Array(width * height);
+  let edgeReference: Uint8Array | null = null;
   const minContrast = (20 / 255) ** 2;
   for (let y = 0; y < height; y += 1) {
     const gy = Math.max(0, Math.min(gh - 1, (y + 0.5) * scaleY - 0.5));
@@ -222,6 +229,11 @@ export function refineSubjectCutout(source: SubjectCutoutImage, alpha: Uint8Arra
             const dFg = Math.hypot(fMeanR - pr, fMeanG - pg, fMeanB - pb);
             const affinity = Math.max(0, Math.min(1, ((dBg - dFg) / Math.max(0.04, dBg + dFg)) * 0.5 + 0.5));
             const lineAlpha = 255 * proj;
+            if (edgeBracket && smooth >= 72 && smooth <= 235 && lineAlpha > 32 && lineAlpha < 223 && contrast > minContrast * 4
+              && (pr - bMeanR - proj * rr) ** 2 + (pg - bMeanG - proj * gg) ** 2 + (pb - bMeanB - proj * bl) ** 2 < contrast * 0.0025) {
+              edgeReference ??= new Uint8Array(output.length);
+              edgeReference[index] = Math.round(lineAlpha);
+            }
             if (smooth <= 0.5) {
               const recover = Math.max(0, Math.min(1, (affinity - 0.74) / 0.18))
                 * Math.max(0, Math.min(1, (dBg - 0.085) / 0.08));
@@ -248,7 +260,61 @@ export function refineSubjectCutout(source: SubjectCutoutImage, alpha: Uint8Arra
       }
     }
   }
-  return featherSubjectCutout(output, width, height);
+  const feathered = featherSubjectCutout(output, width, height);
+  return edgeReference ? selectSubjectCutoutEdge(output, feathered, width, height, edgeReference) : feathered;
+}
+
+type CutoutEdgePoint = readonly [chokePx: number, extraFeatherPx: number];
+
+function edgeAlphaAt(raw: Uint8Array, feathered: Uint8Array, width: number, index: number, [choke, feather]: CutoutEdgePoint): number {
+  const center = feathered[index]!;
+  const unfeathered = raw[index]!;
+  if (!center || center === 255 || !unfeathered || unfeathered === 255 || (!choke && !feather)) return center;
+  const x = index % width;
+  if (x === 0 || x === width - 1 || index < width || index >= raw.length - width) return center;
+  const left = feathered[index - 1]!, right = feathered[index + 1]!;
+  const top = feathered[index - width]!, bottom = feathered[index + width]!;
+  const slope = Math.hypot((right - left) / 2, (bottom - top) / 2);
+  const blur = feather < 0 ? center - unfeathered : (left + right + top + bottom - 4 * center) / 8;
+  const delta = Math.max(-32, Math.min(32, -choke * slope + feather * blur));
+  // Keep the accepted silhouette and opaque core fixed for every candidate.
+  return Math.max(1, Math.min(254, Math.round(center + delta)));
+}
+
+/** A single edge treatment is shared by preview and the retained native matte. */
+export function selectSubjectCutoutEdge(
+  raw: Uint8Array, feathered: Uint8Array, width: number, height: number, edgeReference: Uint8Array,
+): Uint8Array {
+  if (raw.length !== feathered.length || raw.length !== width * height || raw.length !== edgeReference.length) return feathered;
+  const samples: number[] = [];
+  const stride = Math.max(1, Math.floor(raw.length / 65_536));
+  for (let index = 0; index < edgeReference.length && samples.length < 4096; index += stride) {
+    if (edgeReference[index]) samples.push(index);
+  }
+  if (samples.length < 12) return feathered;
+  const points = bracketDiamond(0.5, 1);
+  const errors = points.map(point => {
+    let even = 0, odd = 0;
+    for (let i = 0; i < samples.length; i++) {
+      const index = samples[i]!;
+      const error = Math.abs(edgeAlphaAt(raw, feathered, width, index, point) - edgeReference[index]!);
+      if (i % 2 === 0) even += error; else odd += error;
+    }
+    return { point, even, odd };
+  });
+  const baseline = errors[0]!;
+  const ranked = errors.slice(1).filter(result => result.even < baseline.even * 0.8 && result.odd < baseline.odd * 0.8)
+    .sort((a, b) => a.even + a.odd - b.even - b.odd);
+  const best = ranked[0];
+  if (!best) return feathered;
+  const result = feathered.slice();
+  for (let index = 0; index < result.length; index++) {
+    const alpha = edgeReference[index]!;
+    if (!alpha) continue;
+    const candidate = edgeAlphaAt(raw, feathered, width, index, best.point);
+    if (Math.abs(candidate - alpha) < Math.abs(feathered[index]! - alpha)) result[index] = candidate;
+  }
+  return result;
 }
 
 const FEATHER_BLOCK = 32;

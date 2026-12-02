@@ -6,6 +6,7 @@ import { SRGB8_TO_LINEAR, encodeLinear } from '@/lib/marketplace/color';
 import type { CurveControlPoint, CurveMap, LevelsChannelState, LevelsMap } from '@/model/AdjustmentNode';
 import type { AdjustmentNodeValue, PixelRect, Raster } from './layerProgramTypes';
 import { ROLE_PROGRAM_SCHEMA } from './roleProgramTypes';
+import { padPixelRect } from './nativeRoiExecution';
 
 const LINEAR_BUCKETS = 4096;
 const LINEAR_TO_SRGB8 = Uint8Array.from({ length: LINEAR_BUCKETS + 1 }, (_, i) => encodeLinear(i / LINEAR_BUCKETS));
@@ -92,6 +93,10 @@ function evaluateLevelsChannel(ch: LevelsChannelState | undefined, v: number): n
   return clamp01(out);
 }
 
+function gaussianSupport(sigma: number): number {
+  return Math.ceil(Math.max(0, Math.min(24, sigma)) * 3);
+}
+
 function gaussianBlurRoi(
   source: Raster,
   roi: PixelRect,
@@ -100,7 +105,7 @@ function gaussianBlurRoi(
 ): Float32Array {
   const makeKernel = (sigma: number): Float32Array => {
     const clamped = Math.max(0, Math.min(24, sigma));
-    const radius = Math.ceil(clamped * 2.5);
+    const radius = gaussianSupport(clamped);
     if (radius < 1) return Float32Array.of(1);
     const kernel = new Float32Array(radius * 2 + 1);
     let sum = 0;
@@ -120,10 +125,7 @@ function gaussianBlurRoi(
   const radY = (ky.length - 1) >> 1;
   const { width: w, height: h } = roi;
   // The write rectangle can split a continuous surface. Only the document edge extends samples.
-  const readX = Math.max(0, roi.x - radX);
-  const readY = Math.max(0, roi.y - radY);
-  const readWidth = Math.min(source.width, roi.x + w + radX) - readX;
-  const readHeight = Math.min(source.height, roi.y + h + radY) - readY;
+  const { x: readX, y: readY, width: readWidth, height: readHeight } = padPixelRect(roi, source, radX, radY);
   const offsetX = roi.x - readX;
   const offsetY = roi.y - readY;
   const srcR = new Float32Array(readWidth);

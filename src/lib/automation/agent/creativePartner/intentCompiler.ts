@@ -485,7 +485,7 @@ export function creativeAssignmentFieldChangesV1(before: PlanSnapshot, after: Pl
       }
     }
     if (operation.kind === 'recolor' && (from.amountPermille ?? 0) > 0 && (to.amountPermille ?? 0) > 0 && from.amountPermille === to.amountPermille) {
-      for (const field of ['redByte', 'greenByte', 'blueByte', 'referenceLumaPermille'] as const) {
+      for (const field of ['redByte', 'greenByte', 'blueByte', 'referenceLumaPermille', 'sourceFinishRgb24'] as const) {
         if ((from[field] ?? 0) !== (to[field] ?? 0)) {
           changes.push(Object.freeze({ scope: operation.scope, kind: 'recolor', field, from: from[field] ?? 0, to: to[field] ?? 0 }));
         }
@@ -807,6 +807,12 @@ function followUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean, reques
     const current = valuesOf(findOperation(request.program, change.kind, change.scope)) ?? valuesOf(findOperation(after, change.kind, change.scope)) ?? { ...NEUTRAL[change.kind] };
     const prior = kind === 'undo' ? valuesOf(findOperation(before, change.kind, change.scope)) : null;
     const entry = byOperation.get(key) ?? { kind: change.kind, scope: change.scope, values: { ...(prior ?? current) } };
+    if (change.field === 'sourceFinishRgb24') {
+      if (change.from === 0) delete entry.values.sourceFinishRgb24;
+      else entry.values.sourceFinishRgb24 = change.from;
+      byOperation.set(key, entry);
+      continue;
+    }
     const delta = change.to - change.from;
     if (change.kind === 'straighten') {
       entry.values[change.field] = clampField(request.attempt.origin, 'straighten', change.field, stepStraightenFollowUpV1(kind, change.from, delta, current[change.field] ?? 0));

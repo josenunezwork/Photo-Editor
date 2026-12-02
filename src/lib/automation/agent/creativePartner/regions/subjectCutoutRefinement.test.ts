@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { srgbToLinearChannel, linearToSrgbChannel } from '@/lib/color/color';
-import { subjectMatteInteriorHoleFraction, assessSubjectMatteConfidenceV1, featherSubjectCutout, isBackgroundFeaturelessV1, refineSubjectCutout, subjectCutoutGrid } from './subjectCutoutRefinement';
+import { subjectMatteInteriorHoleFraction, assessSubjectMatteConfidenceV1, featherSubjectCutout, isBackgroundFeaturelessV1, refineSubjectCutout, selectSubjectCutoutEdge, subjectCutoutGrid } from './subjectCutoutRefinement';
 
 function edge(aligned: boolean, boundary = 43) {
   const width = 96, height = 64;
@@ -15,6 +15,28 @@ function edge(aligned: boolean, boundary = 43) {
 }
 
 describe('portrait grid refinement', () => {
+  it('uses edge evidence to remove excess feather without modifying the silhouette or opaque core', () => {
+    const width = 12, height = 20;
+    const ramp = [255, 255, 255, 255, 255, 220, 35, 0, 0, 0, 0, 0];
+    const truth = Uint8Array.from({ length: width * height }, (_, i) => ramp[i % width]!);
+    const baseline = featherSubjectCutout(truth, width, height);
+    const evidence = Array.from({ length: height - 2 }, (_, i) => 1 + i).flatMap(y =>
+      [5, 6].map(x => ({ index: y * width + x, alpha: ramp[x]! })));
+    const witness = (points: typeof evidence) => {
+      const reference = new Uint8Array(truth.length);
+      for (const point of points) reference[point.index] = point.alpha;
+      return reference;
+    };
+    const refined = selectSubjectCutoutEdge(truth, baseline, width, height, witness(evidence));
+    const mae = (mask: Uint8Array) => evidence.reduce((sum, point) => sum + Math.abs(mask[point.index]! - point.alpha), 0) / evidence.length;
+    expect(mae(refined)).toBeLessThan(mae(baseline) * 0.5);
+    const forbidden = baseline.filter((value, i) => (!truth[i] || truth[i] === 255 || !value || value === 255) && value !== refined[i]);
+    expect(forbidden).toHaveLength(0);
+    const contradictory = evidence.map((point, i) => i % 2 ? { ...point, alpha: baseline[point.index]! } : point);
+    expect(selectSubjectCutoutEdge(truth, baseline, width, height, witness(contradictory))).toBe(baseline);
+    expect(selectSubjectCutoutEdge(truth, baseline, width, height, witness(evidence.slice(0, 8)))).toBe(baseline);
+    console.info(`cutout rim: reached=${evidence.length} triggered=${refined.filter((value, i) => value !== baseline[i]).length} adversarialRejected=2 alphaMAE=${mae(baseline)}→${mae(refined)} outsideWrites=${forbidden.length}`);
+  });
   it('uses the image edge inside the interpolation band, preserving exact interiors', () => {
     const f = edge(true), refined = refineSubjectCutout(f.source, f.coarse, f.grid);
     const flat = edge(false), smooth = refineSubjectCutout(flat.source, flat.coarse, flat.grid);

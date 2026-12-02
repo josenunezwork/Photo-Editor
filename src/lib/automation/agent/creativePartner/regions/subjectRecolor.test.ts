@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { mapCreativeAssignmentTreatmentV1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
+import { deltaE2000Srgb8 } from '@/lib/marketplace/color';
+import { parseEffects } from '@/lib/project/gimpshop';
+import { parseCreativeAssignmentCp2OperationValueV1, parseCreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import { prepareSubjectRecolor, readSubjectRecolor, readSubjectRecolorFollowUp } from './subjectRecolor';
 
 it('reads a follow-up palette without asserting what on the photo it applies to', () => {
@@ -88,6 +91,17 @@ function hueSaturation(params: AdjustmentNode['params'], [r, g, b]: Rgb): Rgb {
 function tritone(params: AdjustmentNode['params'], rgb: Rgb): Rgb {
   const y = luma709(rgb), shadow = hex(params.shadow), mid = hex(params.midtone), high = hex(params.highlight);
   const amount = params.amount as number;
+  if (params.sourceFinish) {
+    const finish = hex(params.sourceFinish), ref = luma709(finish.map(toLinear) as Rgb);
+    const diffuse = finish.map(channel => toLinear(Math.min(1, Math.max(0, channel + y - luma709(finish))))) as Rgb;
+    const light = luma709(diffuse);
+    return rgb.map((v, c) => {
+      const m = toLinear(mid[c]!);
+      const mapped = light <= ref ? toLinear(shadow[c]!) + (m - toLinear(shadow[c]!)) * light / ref
+        : m + (toLinear(high[c]!) - m) * (light - ref) / (1 - ref);
+      return toSrgb(toLinear(v) * (1 - amount) + mapped * amount);
+    }) as Rgb;
+  }
   return rgb.map((v, c) => {
     const mapped = y < 0.5 ? shadow[c]! + (mid[c]! - shadow[c]!) * Math.min(1, y * 2) : mid[c]! + (high[c]! - mid[c]!) * Math.min(1, (y - 0.5) * 2);
     return v + (mapped - v) * amount;
@@ -104,7 +118,7 @@ function renderDraft(image: Uint8Array, alpha8: Uint8Array, node: AdjustmentNode
       const v = toLinear(src[c]!) * (1 - a) + toLinear(Math.min(1, Math.max(0, fx[c]!))) * a;
       out[i * 4 + c] = Math.round(toSrgb(v) * 255);
     }
-    out[i * 4 + 3] = 255;
+    out[i * 4 + 3] = image[i * 4 + 3]!;
   }
   return out;
 }
@@ -162,6 +176,94 @@ describe('subject recolour reaches the named finish and keeps its detail', () =>
     [24, 44, 97].forEach((target, c) => expect(Math.abs(mean[c]! - target), `channel ${c} of ${mean.map(Math.round)}`).toBeLessThanOrEqual(8));
     const blueByBlock = [...blockMeans.values()].map(values => values.filter((_, k) => k % 2 === 1).reduce((a, b) => a + b, 0) / (values.length / 2));
     expect(Math.max(...blueByBlock) - Math.min(...blueByBlock)).toBeLessThanOrEqual(3);
+  });
+
+  it('uses ratio recolour on a blocked finish while retaining stitches, alpha and the exact marked support', () => {
+    const stitch = (x: number, y: number) => x % 13 === 5 && y % 13 >= 3 && y % 13 <= 10;
+    const tan: Rgb = [160, 157, 118];
+    const shifted: Rgb = [212, 139, 139];
+    const paint = tan.map((v, c) => (v + shifted[c]!) / 2) as Rgb;
+    const clean = build((x, y) => paint.map(v => Math.round(v + (stitch(x, y) ? 9 : 0))) as Rgb);
+    const blocked = build((x, y) => {
+      const finish = (Math.floor(x / 8) + Math.floor(y / 8)) % 2 ? tan : shifted;
+      return finish.map(v => v + (stitch(x, y) ? 9 : 0)) as Rgb;
+    });
+    const request = readSubjectRecolor('recolour the tan cap navy')!;
+    for (let y = inset; y < size - inset; y++) {
+      for (let x = size / 2; x < size; x++) blocked.subject[y * size + x] = 0;
+    }
+    const alpha = blocked.subject;
+    blocked.sample.data[(inset * size + inset) * 4 + 3] = 0;
+    const prepared = prepareSubjectRecolor(request, blocked.sample, alpha, signal, true)!;
+    const cleanControl = prepareSubjectRecolor(request, clean.sample, alpha, signal, true)!;
+    expect(prepared.operation.kind).toBe('recolor');
+    expect(cleanControl.operation).not.toHaveProperty('sourceFinishRgb24');
+    if (prepared.operation.kind !== 'recolor') throw new Error('Expected measured recolour');
+    expect(prepared.operation.sourceFinishRgb24).toBeGreaterThan(0);
+    const nativeWidth = 3525, nativeHeight = 3525, nativeLeft = 723, nativeTop = 961;
+    const nativePixels = new Uint8Array(nativeWidth * nativeHeight * 4);
+    const nativeScope = new Uint8Array(nativeWidth * nativeHeight);
+    for (let y = 0; y < size; y++) {
+      const start = (nativeTop + y) * nativeWidth + nativeLeft;
+      nativePixels.set(blocked.sample.data.subarray(y * size * 4, (y + 1) * size * 4), start * 4);
+      nativeScope.set(alpha.subarray(y * size, (y + 1) * size), start);
+    }
+    const native = prepareSubjectRecolor(request, { width: nativeWidth, height: nativeHeight, data: nativePixels }, nativeScope, signal, true)!;
+    expect(native.operation).toEqual(prepared.operation);
+    expect(native.alpha8.some((value, i) => value > nativeScope[i]!)).toBe(false);
+    for (let y = 0; y < size; y++) {
+      const start = (nativeTop + y) * nativeWidth + nativeLeft;
+      expect(native.alpha8.slice(start, start + size)).toEqual(prepared.alpha8.slice(y * size, (y + 1) * size));
+    }
+    const { sourceFinishRgb24: _ratio, ...legacy } = prepared.operation;
+    const currentNode = mapCreativeAssignmentTreatmentV1(prepared.operation, 'recolour')!;
+    expect(parseEffects(JSON.parse(JSON.stringify([currentNode])))).toEqual([currentNode]);
+    expect(parseCreativeAssignmentOperationValueV1({ ...prepared.operation, sourceFinishRgb24: -1 })).toBeNull();
+    expect(parseCreativeAssignmentCp2OperationValueV1(prepared.operation)).toBeNull();
+    const [redByte, greenByte, blueByte] = request.destinationRgb;
+    const legacyNode = mapCreativeAssignmentTreatmentV1({ ...legacy, redByte, greenByte, blueByte }, 'recolour')!;
+    // Both patches have red as their maximum channel, so their legacy hue has one sector formula.
+    const legacyMask = Uint8Array.from(alpha, (coverage, i) => {
+      if (!coverage || !blocked.sample.data[i * 4 + 3]) return 0;
+      const [r, g, b] = pixel(blocked.sample.data, i);
+      const offset = Math.abs(60 * (g - b) / (r - b) - request.source![0]);
+      return Math.round(coverage * Math.max(0, Math.min(1, (45 - offset) / 13)));
+    });
+    const before = renderDraft(blocked.sample.data, legacyMask, legacyNode);
+    const after = renderDraft(blocked.sample.data, prepared.alpha8, currentNode);
+    let deltaBefore = 0, deltaAfter = 0, measured = 0, blockBefore = 0, blockAfter = 0, blockCount = 0;
+    let outsideWrites = 0, alphaWrites = 0, detail = 0, sourceDetail = 0;
+    for (let i = 0; i < alpha.length; i++) {
+      if (!prepared.alpha8[i] && pixel(blocked.sample.data, i).some((v, c) => v !== after[i * 4 + c])) outsideWrites += 1;
+      if (blocked.sample.data[i * 4 + 3] !== after[i * 4 + 3]) alphaWrites += 1;
+      if (!prepared.alpha8[i]) continue;
+      const x = i % size - inset, y = Math.floor(i / size) - inset;
+      const target = request.destinationRgb;
+      if (!stitch(x, y)) {
+        deltaBefore += deltaE2000Srgb8(...pixel(before, i), ...target);
+        deltaAfter += deltaE2000Srgb8(...pixel(after, i), ...target);
+        measured += 1;
+      }
+      const yAt = (data: Uint8Array, p: number) => luma709(pixel(data, p).map(v => toLinear(v / 255)) as Rgb);
+      if (x > 0 && x % 8 === 0 && !stitch(x, y) && !stitch(x - 1, y) && prepared.alpha8[i - 1]) {
+        blockBefore += Math.abs(yAt(before, i) - yAt(before, i - 1));
+        blockAfter += Math.abs(yAt(after, i) - yAt(after, i - 1));
+        blockCount += 1;
+      }
+      if (stitch(x, y) && prepared.alpha8[i - 1]) {
+        detail += yAt(after, i) / yAt(after, i - 1) - 1;
+        sourceDetail += yAt(clean.sample.data, i) / yAt(clean.sample.data, i - 1) - 1;
+      }
+    }
+    expect(outsideWrites + alphaWrites).toBe(0);
+    expect(measured).toBeGreaterThan(0);
+    expect(blockCount).toBeGreaterThan(0);
+    expect(pixel(after, 36 * size + size / 2 - 1)).toEqual(request.destinationRgb);
+    expect(detail / sourceDetail).toBeGreaterThanOrEqual(0.92);
+    expect(detail / sourceDetail).toBeLessThanOrEqual(1.08);
+    console.info(`recolour: reached=3 triggered=2 adversarialRejected=3 deltaE00=${(deltaBefore / measured).toFixed(4)}→${(deltaAfter / measured).toFixed(4)} blockGradient=${(blockBefore / blockCount).toExponential(3)}→${(blockAfter / blockCount).toExponential(3)} stitchRatio=${(detail / sourceDetail).toFixed(4)} outsideWrites=${outsideWrites} alphaWrites=${alphaWrites}`);
+    expect(deltaAfter).toBeLessThan(deltaBefore * 0.65);
+    expect(blockAfter).toBeLessThan(blockBefore * 0.2);
   });
 
   it('keeps shading and recolours near-white detail surrounded by the finish', () => {

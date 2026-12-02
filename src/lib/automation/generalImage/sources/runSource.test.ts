@@ -311,4 +311,164 @@ describe('sources plug-in seam and runSource', () => {
     expect(placed.data[mid]).toBeLessThan(50);
     expect(placed.data[(10 * 80 + 10) * 4]).toBe(244);
   });
+
+  it('transfers shading gradients across vertical grooves and rejects distant shadow donors', async () => {
+    const w = 140;
+    const h = 140;
+    // 1. Vertical grooves with a smooth vertical illumination gradient and micro-grain.
+    const grooved = new Uint8Array(w * h * 4);
+    for (let y = 0; y < h; y++) {
+      const grad = Math.round((y - h / 2) * 0.35);
+      for (let x = 0; x < w; x++) {
+        const groove = (x % 11) < 4 ? 115 : 185;
+        const grain = ((Math.imul(x, 73856093) ^ Math.imul(y, 19349663)) & 7) - 3;
+        const v = Math.max(0, Math.min(255, groove + grad + grain));
+        const o = (y * w + x) * 4;
+        grooved[o] = v; grooved[o + 1] = v; grooved[o + 2] = v; grooved[o + 3] = 255;
+      }
+    }
+    const alpha = makeMaskBox(w, h, 42, 46, 98, 86);
+    const ring = computeRing(alpha, w, h, 6);
+    const markedGrooved = grooved.slice();
+    for (let i = 0; i < alpha.length; i++) {
+      if (!alpha[i]) continue;
+      markedGrooved[i * 4] = 210; markedGrooved[i * 4 + 1] = 40; markedGrooved[i * 4 + 2] = 40;
+    }
+    const repGrooved = await runSource(
+      { inpaint: 'donor' },
+      { width: w, height: h, roi: { x: 0, y: 0, width: w, height: h }, data: markedGrooved },
+      alpha,
+      ring,
+    );
+    let grooveErr = 0, grooveCnt = 0, grooveOutMax = 0;
+    for (let i = 0; i < alpha.length; i++) {
+      const o = i * 4;
+      if (!alpha[i]) {
+        for (let c = 0; c < 4; c++) grooveOutMax = Math.max(grooveOutMax, Math.abs(repGrooved.data[o + c]! - markedGrooved[o + c]!));
+      } else {
+        grooveErr += Math.abs(repGrooved.data[o]! - grooved[o]!)
+          + Math.abs(repGrooved.data[o + 1]! - grooved[o + 1]!)
+          + Math.abs(repGrooved.data[o + 2]! - grooved[o + 2]!);
+        grooveCnt += 3;
+      }
+    }
+    expect(grooveOutMax).toBe(0);
+    expect(grooveErr / grooveCnt).toBeLessThan(3.5);
+
+    // 2. Low-contrast surface with an unrelated dark shadow inside a distant shift's interior.
+    const flat = new Uint8Array(w * h * 4);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const o = (y * w + x) * 4;
+        const base = 182 + ((x + y) % 3) - 1;
+        const inShadow = x >= 10 && x < 28 && y >= 54 && y < 78;
+        const v = inShadow ? 70 : base;
+        flat[o] = v; flat[o + 1] = v; flat[o + 2] = v; flat[o + 3] = 255;
+      }
+    }
+    const markedFlat = flat.slice();
+    for (let i = 0; i < alpha.length; i++) {
+      if (!alpha[i]) continue;
+      markedFlat[i * 4] = 30; markedFlat[i * 4 + 1] = 190; markedFlat[i * 4 + 2] = 60;
+    }
+    const repFlat = await runSource(
+      { inpaint: 'donor' },
+      { width: w, height: h, roi: { x: 0, y: 0, width: w, height: h }, data: markedFlat },
+      alpha,
+      ring,
+    );
+    let flatMaxErr = 0, flatOutMax = 0;
+    for (let i = 0; i < alpha.length; i++) {
+      const o = i * 4;
+      if (!alpha[i]) {
+        for (let c = 0; c < 4; c++) flatOutMax = Math.max(flatOutMax, Math.abs(repFlat.data[o + c]! - markedFlat[o + c]!));
+      } else {
+        flatMaxErr = Math.max(flatMaxErr, Math.abs(repFlat.data[o]! - flat[o]!));
+      }
+    }
+    expect(flatOutMax).toBe(0);
+    expect(flatMaxErr).toBeLessThan(6);
+  });
+
+  it('unmixes baked gamma-sRGB translucent overlays and stays fail-closed on opaque marks', async () => {
+    const w = 130;
+    const h = 110;
+    // Non-repeating broad colour regions crossing the boundary plus a hidden interior medallion
+    // that only translucent unmixing can recover (harmonic/opaque fallback cannot see it).
+    const clean = new Uint8Array(w * h * 4);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const o = (y * w + x) * 4;
+        const diag = Math.sin(x * 0.045 + y * 0.03);
+        const cross = Math.cos(x * 0.035 - y * 0.05);
+        const inMedallion = Math.hypot(x - 65, y - 54) < 12;
+        const r = inMedallion ? 45 : Math.max(25, Math.min(235, Math.round(125 + 65 * diag)));
+        const g = inMedallion ? 185 : Math.max(25, Math.min(235, Math.round(115 + 60 * cross)));
+        const b = inMedallion ? 65 : Math.max(25, Math.min(235, Math.round(130 - 55 * diag)));
+        clean[o] = r; clean[o + 1] = g; clean[o + 2] = b; clean[o + 3] = 255;
+      }
+    }
+    const x0 = 28, y0 = 28, x1 = 102, y1 = 80;
+    const alpha = makeMaskBox(w, h, x0, y0, x1, y1);
+    const ring = computeRing(alpha, w, h, 6);
+
+    // Baked gamma-sRGB translucent badge (alpha = 231/255) with a 2-px opaque border.
+    const aBadge = 231 / 255;
+    const ink = [232, 224, 212] as const;
+    const translucent = clean.slice();
+    const opaque = clean.slice();
+    for (let y = y0; y < y1; y++) {
+      for (let x = x0; x < x1; x++) {
+        const o = (y * w + x) * 4;
+        const isBorder = x < x0 + 2 || x >= x1 - 2 || y < y0 + 2 || y >= y1 - 2;
+        for (let c = 0; c < 3; c++) {
+          translucent[o + c] = isBorder
+            ? 245
+            : Math.round(clean[o + c]! * (1 - aBadge) + ink[c]! * aBadge);
+          opaque[o + c] = isBorder ? 245 : ink[c]!;
+        }
+      }
+    }
+
+    const repTrans = await runSource(
+      { inpaint: 'donor' },
+      { width: w, height: h, roi: { x: 0, y: 0, width: w, height: h }, data: translucent },
+      alpha,
+      ring,
+    );
+    const repOpaque = await runSource(
+      { inpaint: 'donor' },
+      { width: w, height: h, roi: { x: 0, y: 0, width: w, height: h }, data: opaque },
+      alpha,
+      ring,
+    );
+
+    let transErr = 0, opqErr = 0, cnt = 0, transOutMax = 0, opqOutMax = 0;
+    let opqGamutSpikes = 0;
+    for (let i = 0; i < alpha.length; i++) {
+      const o = i * 4;
+      if (!alpha[i]) {
+        for (let c = 0; c < 4; c++) {
+          transOutMax = Math.max(transOutMax, Math.abs(repTrans.data[o + c]! - translucent[o + c]!));
+          opqOutMax = Math.max(opqOutMax, Math.abs(repOpaque.data[o + c]! - opaque[o + c]!));
+        }
+      } else {
+        for (let c = 0; c < 3; c++) {
+          transErr += Math.abs(repTrans.data[o + c]! - clean[o + c]!);
+          opqErr += Math.abs(repOpaque.data[o + c]! - clean[o + c]!);
+          if (repOpaque.data[o + c]! === 0 || repOpaque.data[o + c]! === 255) opqGamutSpikes++;
+        }
+        cnt += 3;
+      }
+    }
+    const transMae = transErr / cnt;
+    const opqMae = opqErr / cnt;
+    console.log(`runDeviceDonorInpaint unmix reached=2 triggered=1 adversarialRejected=1 transMae=${transMae.toFixed(2)} opqMae=${opqMae.toFixed(2)}`);
+    expect(transOutMax).toBe(0);
+    expect(opqOutMax).toBe(0);
+    // Translucent unmixing recovers the hidden non-periodic pattern far below the opaque-mark fallback.
+    expect(transMae).toBeLessThan(10);
+    expect(opqMae).toBeGreaterThan(18);
+    expect(opqGamutSpikes).toBe(0);
+  });
 });

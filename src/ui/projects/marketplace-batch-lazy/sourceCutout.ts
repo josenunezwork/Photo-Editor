@@ -87,7 +87,7 @@ export async function cutoutMarketplaceInput(item: MarketplaceInputItem, signal:
       { ...pixels, documentId: item.id },
       signal,
       () => progress(COPY.cutoutWorking(item.name)),
-      { onRefusalReason: reason => { refusalReason = reason; } },
+      { refineNativeEdge: true, onRefusalReason: reason => { refusalReason = reason; } },
     );
   }
   catch { checkCancelled(signal); }

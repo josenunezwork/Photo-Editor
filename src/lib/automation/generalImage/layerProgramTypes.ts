@@ -1,3 +1,4 @@
+import type { NativeRoiPatch } from './nativeRoiExecution';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import type { AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
 import type { GENERAL_IMAGE_LAYER_OPERATIONS } from './operationRegistry';
@@ -440,6 +441,7 @@ export interface LayerRenderCacheEntry {
   readonly patch?: Raster;
   readonly patchAlpha?: Uint8Array;
   readonly nativeReplay?: LayerEdgeReplay;
+  readonly nativeRoi?: NativeRoiPatch;
   readonly preserveCoverage?: true;
 }
 
