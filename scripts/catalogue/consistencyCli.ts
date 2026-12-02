@@ -12,7 +12,8 @@ Report: measured JSON, HTML contact sheet, per-image time and peak RSS.
 Fix: bounded local corrections, new PNG files, exact manifest, before/after sheet.
 Shared overlay removal takes PNG/JPEG files directly in DIR. It uses repeated bottom-right artwork,
 writes native-size PNGs for removals and copies abstentions byte-for-byte into images/.
-For cohort-mask removal, --ghost-suppression requires --rail-extrusion and removes residual registered ink.
+For cohort-mask removal, --ghost-suppression requires --rail-extrusion and six distinct aligned scenes.
+It removes residual registered ink, blends seams, and checks the hardware before writing a result.
 Registered cohort removal supports --tone-harmonisation with --cohort-mask-engine IMAGE.
 Hardware mode corrects tone on the source grid and preserves source framing and dimensions.
 Destinations must be separate from originals. Use --resume to verify and continue a run.

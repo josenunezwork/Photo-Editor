@@ -1,3 +1,4 @@
+import { MIN_SHARED_OVERLAY_PHOTOS } from '@/lib/marketplace/sharedOverlay';
 import { execFile } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -106,7 +107,8 @@ export async function removeCatalogueCohortMask(input: string, output: string, c
   const labels = await developmentPath(census);
   const imageId = await resolveLocalRemovalWorker(image);
   const args = ['--input', root, '--out', out];
-  await cohortMaskPython(['prepare', ...args, '--census', labels, '--artworks', artwork]);
+  await cohortMaskPython(['prepare', ...args, '--census', labels, '--artworks', artwork,
+    ...(options.verifyCohortFill ? ['--minimum-scenes', String(MIN_SHARED_OVERLAY_PHOTOS)] : [])]);
   const { rows, cohorts } = await json<{ rows: CatalogueMaskCase[]; cohorts: CatalogueReplayOptions['ghostInkByCohort'] }>(
     join(out, 'mask-plan.json'),
   );

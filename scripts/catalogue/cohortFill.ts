@@ -53,15 +53,16 @@ async function auditInventory(source: Raster, draft: Raster, mask: Uint8Array, i
     });
     const chunks: Buffer[] = [];
     let stored = 0;
+    let failure: Error | undefined;
     child.stdout.on('data', (chunk: Buffer) => {
       stored += chunk.length;
       if (stored <= draft.data.length + 512) chunks.push(chunk);
       else child.kill();
     });
-    child.stdin.on('error', reject);
-    child.on('error', reject);
+    child.stdin.on('error', error => { failure ??= error; child.kill(); });
+    child.on('error', error => { failure ??= error; });
     child.on('close', code => {
-      if (code !== 0) { reject(new Error('The local hardware check did not complete.')); return; }
+      if (failure || code !== 0) { reject(new Error('The local hardware check did not complete.', { cause: failure })); return; }
       const output = Buffer.concat(chunks);
       const newline = output.indexOf(10);
       try {

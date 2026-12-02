@@ -6,6 +6,7 @@ import { generalImageFrameMarginPixels, generalImageFramePreviewSize } from './f
 import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import { parseLayerProgram } from './layerProgramContract';
 import {
+  applyLayerBlend,
   applyLayerPhotoResize,
   applyLayerReframe,
   createLayerProgramRenderer,
@@ -1512,3 +1513,31 @@ it.each([1000, 4000])('keeps the measured blend at %i px with zero writes across
   console.info('LayerProgram BlendSpec', { nativeWidth, reached: 1, triggered: changed, adversarialRejected: rejected, maxDrift, previewDrift,
     keepHistory: 1, undoHistory: 0 });
 }, 45_000);
+
+it('refines a witnessed seam while preserving the adjacent denied cells byte for byte', () => {
+  const source = { width: 96, height: 48, data: new Uint8Array(96 * 48 * 4) };
+  const roi = { x: 8, y: 0, width: 88, height: source.height };
+  const alpha = new Uint8Array(roi.width * roi.height).fill(255);
+  const limit = alpha.slice();
+  const draft = { ...source, data: source.data.slice() };
+  for (let y = 0; y < source.height; y++) {
+    for (let x = 0; x < source.width; x++) {
+      const i = (y * source.width + x) * 4;
+      source.data.set([170, 170, 170, 255], i);
+      draft.data.set(x < roi.x ? [170, 170, 170, 255] : [145, 145, 145, 255], i);
+    }
+    if (y >= 18 && y < 30) limit[y * roi.width] = 0;
+  }
+  const blended = applyLayerBlend(source, draft, roi, alpha, { poissonSeam: true }, limit);
+  let denied = 0, corrected = 0;
+  for (let y = 0; y < source.height; y++) {
+    const i = (y * source.width + roi.x) * 4;
+    if (limit[y * roi.width] === 0) {
+      denied++;
+      expect(blended.data.subarray(i, i + 4)).toEqual(draft.data.subarray(i, i + 4));
+    } else if (blended.data[i]! > draft.data[i]!) corrected++;
+  }
+  expect(corrected).toBeGreaterThan(0);
+  expect(applyLayerBlend(source, source, roi, alpha, { poissonSeam: true }, limit)).toBe(source);
+  console.info('Measured blend scope', { reached: 1, triggered: corrected, adversarialRejected: denied });
+});
