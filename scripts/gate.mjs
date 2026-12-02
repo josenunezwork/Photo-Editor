@@ -1,8 +1,9 @@
 // @ts-check
 import { spawn, spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
-import { availableParallelism, totalmem, cpus } from 'node:os';
+import { availableParallelism, homedir, totalmem, cpus } from 'node:os';
 import { shardCapacity, planUnitShards, validateUnitReport, loadUnitDurations, retainUnitDurations } from './gate-unit-shards.mjs';
+import { resolveIsolatedPython } from './gate/pythonRuntime.mjs';
 import { dirname, resolve, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -648,9 +649,96 @@ export async function runSteps(steps, failFast, execute = executeStep, narrow = 
   return { results, skipped };
 }
 
+/** Read the exact qualified Node version pinned by the working-set runtime contract.
+ * @param {string} [root]
+ */
+export function qualifiedNodeVersion(root = ROOT) {
+  const runtimePath = resolve(root, 'scripts/featureProjects/workingSet/entry-runtime.json');
+  const runtime = JSON.parse(readFileSync(runtimePath, 'utf8'));
+  if (typeof runtime?.node !== 'string' || !/^v\d+\.\d+\.\d+$/.test(runtime.node)) {
+    throw new Error(`Invalid qualified Node version in ${runtimePath}`);
+  }
+  return runtime.node;
+}
+
+/** Locate an installed Node binary matching `version` in the local npx or nvm caches.
+ * @param {string} version
+ * @param {{ home?: string; probe?: (binary: string) => string | null }} [options]
+ */
+export function findInstalledNode(version, options = {}) {
+  const home = options.home ?? process.env.HOME ?? homedir();
+  const probe = options.probe ?? (binary => {
+    const result = spawnSync(binary, ['-v'], { encoding: 'utf8', timeout: 5_000, stdio: ['ignore', 'pipe', 'ignore'] });
+    return result.error || result.status !== 0 ? null : result.stdout.trim();
+  });
+  /** @type {string[]} */
+  const candidates = [];
+  const npxRoot = resolve(home, '.npm/_npx');
+  if (existsSync(npxRoot)) {
+    for (const entry of readdirSync(npxRoot, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      if (!entry.isDirectory()) continue;
+      const binary = resolve(npxRoot, entry.name, 'node_modules/node/bin/node');
+      if (existsSync(binary)) candidates.push(binary);
+    }
+  }
+  const nvmBinary = resolve(home, '.nvm/versions/node', version, 'bin/node');
+  if (existsSync(nvmBinary)) candidates.push(nvmBinary);
+  for (const candidate of candidates) {
+    if (probe(candidate) === version) return candidate;
+  }
+  return null;
+}
+
+/** Decide whether the current Node satisfies the gate, can re-exec under a cached pinned Node, or must fail.
+ * @param {{ currentVersion: string; requiredVersion: string; env?: NodeJS.ProcessEnv; findNode?: (version: string) => string | null }} options
+ */
+export function resolveQualifiedNodeAction({
+  currentVersion,
+  requiredVersion,
+  env = process.env,
+  findNode = version => findInstalledNode(version, { home: env.HOME }),
+}) {
+  if (currentVersion === requiredVersion) return { kind: /** @type {const} */ ('ok') };
+  if (env.GATE_NODE_REEXECED !== '1') {
+    const nodePath = findNode(requiredVersion);
+    if (nodePath) {
+      return { kind: /** @type {const} */ ('reexec'), nodePath, pathPrefix: dirname(nodePath) };
+    }
+  }
+  const bareVersion = requiredVersion.replace(/^v/, '');
+  return {
+    kind: /** @type {const} */ ('error'),
+    message: `The gate requires Node ${requiredVersion} (running ${currentVersion}). Populate the npx cache with \`npx -y node@${bareVersion} -v\` or put Node ${requiredVersion} first on PATH.`,
+  };
+}
+
 export async function main(argv = process.argv.slice(2)) {
   const options = parseOptions(argv);
   if (['UPDATE_MENU_TREE_PIN', 'UPDATE_RECIPE_SURFACE_PIN', 'UPDATE_EDITOR_COMMAND_PIN', 'UPDATE_EDITOR_STORE_SURFACE'].some(key => process.env[key] === '1') || process.env.VITE_NODE_DEBUG_DUMP) throw new Error('The gate requires read-only unit execution without pin updates or Vite debug dumps.');
+  if (!options.plan && !options.checkJobs) {
+    const requiredNode = qualifiedNodeVersion(ROOT);
+    const nodeAction = resolveQualifiedNodeAction({
+      currentVersion: process.version,
+      requiredVersion: requiredNode,
+      env: process.env,
+    });
+    if (nodeAction.kind === 'reexec') {
+      console.log(`Gate requires Node ${requiredNode} (running ${process.version}); re-executing under ${nodeAction.nodePath}.`);
+      const child = spawnSync(nodeAction.nodePath, [fileURLToPath(import.meta.url), ...argv], {
+        cwd: ROOT,
+        stdio: 'inherit',
+        env: {
+          ...process.env,
+          PATH: `${nodeAction.pathPrefix}:${process.env.PATH ?? ''}`,
+          GATE_NODE_REEXECED: '1',
+        },
+      });
+      if (child.error) throw child.error;
+      process.exitCode = child.status ?? 1;
+      return;
+    }
+    if (nodeAction.kind === 'error') throw new Error(nodeAction.message);
+  }
   if (!options.plan) {
     const processes = spawnSync('ps', ['-eo', 'pid=,ppid=,command='], { encoding: 'utf8' });
     if (processes.status !== 0 && options.checkJobs) throw new Error('Cannot inspect active jobs.');
@@ -660,6 +748,8 @@ export async function main(argv = process.argv.slice(2)) {
     else if (conflicts.length) console.warn(`Warning: ${conflicts.length} competing gate/test job(s); timings may include contention (use --check-jobs for strict admission).`);
     if (options.checkJobs) { console.log('No competing gate/test jobs.'); return; }
   }
+  const pythonExecutable = options.plan ? null : resolveIsolatedPython();
+  if (pythonExecutable) console.log(`PYTHON_RUNTIME=${pythonExecutable}`);
   const files = listFiles();
   assertClassified(files);
   const dependencies = new Map(TEST_GROUPS.filter(group => !group.always).map(group => {
@@ -740,7 +830,11 @@ export async function main(argv = process.argv.slice(2)) {
   console.log(`UNIT_SHARDS source=${capacity.source} process=${capacity.process} reports=${reportRoot}`);
   const hosted = Boolean(fallback || needsHostedCheck(changed));
   const checks = options.only ? [] : staticSteps({ full: options.full, hosted, parallel: parallelUnits });
-  const unitEnvironment = { GATE_UNIT_GROUPS: unitGroupsSelected.join(','), GATE_SCOPE: options.full ? 'full' : 'scoped' };
+  const unitEnvironment = {
+    GATE_UNIT_GROUPS: unitGroupsSelected.join(','),
+    GATE_SCOPE: options.full ? 'full' : 'scoped',
+    ...(pythonExecutable ? { ENGINE_GUARD_PYTHON: pythonExecutable } : {}),
+  };
   const unitReportArgs = (/** @type {string} */ report) => ['--no-cache', '--reporter=default', '--reporter=json', `--outputFile=${report}`];
   const unitSteps = shards.map(shard => ({
     name: `unit:${shard.id}`, command: NPM,
