@@ -87,6 +87,28 @@ describe('generalImageFailureHelp', () => {
     expect(tooLarge?.sentence).not.toContain('RAW_');
   });
 
+  it('explains a planner refusal made without an image service with closed copy, never the planner text', () => {
+    const view = makeView({ phase: 'unsupported', terminalReason: 'planner-unsupported', summary: 'RAW_PLANNER_REASON needs generative synthesis' });
+    const base = { selected: null, canRetry: false, canRetryExpired: false, canTryOnDevice: true } as const;
+    const off = generalImageFailureHelp(view, { ...base, withoutImageService: true });
+    expect(off).toEqual({
+      sentence: RESULT_COPY.unsupportedWithoutImageService,
+      action: 'change-request',
+      actionLabel: GENERAL_IMAGE_FAILURE_HELP_COPY.actions['change-request'],
+    });
+    expect(off?.sentence).not.toContain('RAW_');
+    // With an image service in the run, the refusal is not explained by its absence.
+    expect(generalImageFailureHelp(view, { ...base, withoutImageService: false })?.sentence).toBe(RESULT_COPY.unsupported);
+    expect(generalImageFailureHelp(view, base)?.sentence).toBe(RESULT_COPY.unsupported);
+    // Other refusals keep their own closed sentences.
+    expect(generalImageFailureHelp(makeView({ phase: 'unsupported', terminalReason: 'glass-pane-limit' }), { ...base, withoutImageService: true })?.sentence)
+      .toBe(GENERAL_IMAGE_OPERATION_COPY.multipleGlassPanes);
+    expect(generalImageFailureHelp(makeView({ phase: 'unsupported', terminalReason: 'planner-unsupported', summary: PERSPECTIVE_STRAIGHTEN_COPY.scope }), { ...base, withoutImageService: true })?.sentence)
+      .toBe(PERSPECTIVE_STRAIGHTEN_COPY.scope);
+    expect(generalImageFailureHelp(makeView({ phase: 'unsupported', terminalReason: 'internal' }), { ...base, withoutImageService: true })?.sentence)
+      .toBe(RESULT_COPY.unsupported);
+  });
+
   it('maps timed-out and transient failed requests to one plain sentence and Try Again when repeatable', () => {
     const timedOut = generalImageFailureHelp(
       makeView({ phase: 'expired', error: 'Deadline exceeded 180000ms' }),

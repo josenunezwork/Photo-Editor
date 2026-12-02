@@ -73,7 +73,8 @@ export function GeneralImageConnectionStatus({
 
   const checkConnection = <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => void check()}>{COPY.checkAgain}</button>;
   const dismissButton = onDismiss ? <button type="button" className={`${ASK_CONTROL_CLASS} shrink-0`} aria-label={COPY.dismissAriaLabel} onClick={onDismiss}>{COPY.dismiss}</button> : null;
-  const dot = <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${info.live && !unavailable ? 'bg-ask' : 'bg-muted'}`} />;
+  // A ready or working engine is good news: the success hue, never Ask's orange, which reads as an error at dot size.
+  const dot = <span aria-hidden="true" data-engine-connection-dot={info.live && !unavailable ? 'live' : 'idle'} className={`h-1.5 w-1.5 shrink-0 rounded-full ${info.live && !unavailable ? 'bg-success' : 'bg-muted'}`} />;
   const details = <div data-engine-connection={phase} className="grid gap-2 text-[11px] leading-4 text-secondary">
     <div className="flex min-w-0 items-center justify-between gap-2">
       <p ref={statusRef} tabIndex={-1} role="status" className="flex min-w-0 items-center gap-1.5"

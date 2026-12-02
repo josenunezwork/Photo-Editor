@@ -10,12 +10,14 @@ from __future__ import annotations
 
 import math
 import numpy as np
-from scipy import ndimage, signal, sparse
-from scipy.sparse.linalg import spsolve
+from scipy import fft, ndimage, sparse
+from scipy.sparse.linalg import splu
 
 DONOR_INPAINT_REVISION = "donor-inpaint-v1"
 
 _MAX_SEARCH_PIXELS = 4_194_304
+_MAX_FULLRES_FFT_PIXELS = 1_200_000
+_MAX_RECT_SEARCH_PIXELS = 1_200_000
 _MIN_RING_PIXELS = 24
 _TOP_CANDIDATES = 20
 _MIN_CANDIDATE_SEPARATION = 10
@@ -26,9 +28,73 @@ _MAX_ACCEPT_RING_MAE = 18.0
 _MAX_ACCEPT_RING_GRAD = 12.0
 
 
-def _fft_correlate(image: np.ndarray, kernel: np.ndarray) -> np.ndarray:
-    """Computes valid-mode 2D cross-correlation sum_{u,v} image[y+u, x+v] * kernel[u, v]."""
-    return signal.fftconvolve(image, kernel[::-1, ::-1], mode="valid")
+def _fft_correlate_f32(
+    image: np.ndarray | None,
+    kernel: np.ndarray | None,
+    fshape: tuple[int, int],
+    out_shape: tuple[int, int],
+    kh: int,
+    kw: int,
+    *,
+    img_fft: np.ndarray | None = None,
+    ker_fft: np.ndarray | None = None,
+) -> np.ndarray:
+    """Computes valid-mode 2D cross-correlation in float32/complex64 to bound peak worker memory."""
+    a_fft = img_fft if img_fft is not None else fft.rfftn(image, s=fshape)
+    b_fft = ker_fft if ker_fft is not None else fft.rfftn(kernel[::-1, ::-1], s=fshape)
+    if img_fft is None:
+        a_fft *= b_fft
+        prod = a_fft
+        if ker_fft is None:
+            del b_fft
+    elif ker_fft is None:
+        b_fft *= a_fft
+        prod = b_fft
+    else:
+        prod = a_fft * b_fft
+    full = fft.irfftn(prod, s=fshape, overwrite_x=True)
+    del prod
+    # Copy the valid slice so the padded FFT output buffer is released immediately.
+    return full[kh - 1 : kh - 1 + out_shape[0], kw - 1 : kw - 1 + out_shape[1]].copy()
+
+
+def _accumulate_channel_ssd(
+    raw_c: np.ndarray,
+    ty0: int,
+    ty1: int,
+    tx0: int,
+    tx1: int,
+    pad_s: int,
+    valid_img: np.ndarray,
+    valid_fft: np.ndarray,
+    w_ring: np.ndarray,
+    w_ring_fft: np.ndarray,
+    fshape: tuple[int, int],
+    out_shape: tuple[int, int],
+    weight: float,
+    ssd: np.ndarray,
+) -> None:
+    """Accumulates one channel's weighted masked SSD into `ssd` without holding simultaneous term maps."""
+    tpl_c = raw_c[ty0:ty1, tx0:tx1]
+    # Mean-centering preserves exact SSD while preventing float32 cancellation on bright channels.
+    mu = np.float32(np.mean(tpl_c))
+    t0 = tpl_c - mu
+    h, w = raw_c.shape
+    img_c = np.zeros_like(valid_img)
+    img_c[pad_s : pad_s + h, pad_s : pad_s + w] = raw_c - mu
+    img_c *= valid_img
+    th, tw = w_ring.shape
+    # Evaluate the linear cross-term before squaring `img_c` in-place to avoid an extra full-frame buffer.
+    chan = _fft_correlate_f32(img_c, w_ring * t0, fshape, out_shape, th, tw)
+    chan *= np.float32(-2.0)
+    np.square(img_c, out=img_c)
+    chan += _fft_correlate_f32(img_c, None, fshape, out_shape, th, tw, ker_fft=w_ring_fft)
+    del img_c
+    chan += _fft_correlate_f32(None, w_ring * (t0 * t0), fshape, out_shape, th, tw, img_fft=valid_fft)
+    np.maximum(chan, np.float32(0.0), out=chan)
+    if weight != 1.0:
+        chan *= np.float32(weight)
+    ssd += chan
 
 
 def _sample_shifted_rgb(rgb_f: np.ndarray, ys: np.ndarray, xs: np.ndarray, dy: float, dx: float,
@@ -189,10 +255,13 @@ def _harmonic_illumination_transfer(
     all_cols = np.concatenate([np.arange(n_mask, dtype=np.int32), *cols])
     all_vals = np.concatenate([diag, *vals])
     mat = sparse.csc_matrix((all_vals, (all_rows, all_cols)), shape=(n_mask, n_mask))
+    del all_rows, all_cols, all_vals, rows, cols, vals, idx_map, diag
+    lu = splu(mat)
+    del mat
 
     out = target_crop.copy()
     for c in range(3):
-        delta_c = spsolve(mat, rhs[:, c])
+        delta_c = lu.solve(rhs[:, c])
         out[my, mx, c] = np.clip(donor_crop[my, mx, c] + delta_c, 0.0, 255.0)
     return out
 
@@ -273,10 +342,10 @@ def _crossing_edge_strength(gradient, across, along, mask_across, mask_along, ne
     return np.where((leading * trailing > 0) & (before | after), strength, 0.0)
 
 
-def _seam_weights(gx, gy, dist_out, ys, xs, mask_ys, mask_xs):
+def _seam_weights(gx, gy, ring_dist, ys, xs, mask_ys, mask_xs):
     """Weight the edges entering and leaving the hole at the same phase and polarity."""
-    near = (dist_out[ys, xs] >= 3) & (dist_out[ys, xs] <= 14)
-    h, w = dist_out.shape
+    near = (ring_dist >= 3) & (ring_dist <= 14)
+    h, w = gx.shape
     vertical = _crossing_edge_strength(gx[ys, xs], xs, ys, mask_xs, mask_ys, near, w)
     horizontal = _crossing_edge_strength(gy[ys, xs], ys, xs, mask_ys, mask_xs, near, h)
     strength = np.maximum(vertical, horizontal)
@@ -439,7 +508,9 @@ def _connected_plane_context(rgb_f: np.ndarray, valid: np.ndarray, mask: np.ndar
     """Restrict line detection to the foreground plane connected to `mask` on uniform studio backdrops."""
     border = np.concatenate([rgb_f[0, :], rgb_f[-1, :], rgb_f[:, 0], rgb_f[:, -1]], axis=0)
     bg_med = np.median(border, axis=0)
-    is_bg = np.max(np.abs(rgb_f - bg_med[None, None, :]), axis=2) <= 12.0
+    is_bg = np.abs(rgb_f[..., 0] - bg_med[0]) <= 12.0
+    is_bg &= np.abs(rgb_f[..., 1] - bg_med[1]) <= 12.0
+    is_bg &= np.abs(rgb_f[..., 2] - bg_med[2]) <= 12.0
     if float(is_bg.mean()) < 0.18:
         return valid
     fg = ~is_bg | mask
@@ -464,8 +535,10 @@ def _detect_context_line_segments(
     else:
         luma_s = luma
         ctx_s = ctx_full
+    del luma, ctx_full
     sh, sw = luma_s.shape
     ctx = ndimage.binary_erosion(ctx_s, iterations=2)
+    del ctx_s
     ctx[:2, :] = False
     ctx[-2:, :] = False
     ctx[:, :2] = False
@@ -476,7 +549,9 @@ def _detect_context_line_segments(
     sm = ndimage.gaussian_filter(luma_s.astype(np.float32), sigma=1.1)
     gx = ndimage.sobel(sm, axis=1) / 8.0
     gy = ndimage.sobel(sm, axis=0) / 8.0
+    del sm
     mag = np.hypot(gx, gy)
+    del gx, gy
     nz = mag[ctx & (mag >= 4.0)]
     if nz.size < 50:
         return []
@@ -485,7 +560,9 @@ def _detect_context_line_segments(
     # Smooth the structure-tensor orientation slightly so 1-px raster staircasing on shallow
     # perspective slopes does not split long straight rails into 0-degree horizontal stubs.
     sm_ang = ndimage.gaussian_filter(luma_s.astype(np.float32), sigma=1.8)
+    del luma_s
     ang = np.arctan2(ndimage.sobel(sm_ang, axis=0), ndimage.sobel(sm_ang, axis=1)) % np.pi
+    del sm_ang
     strong = ctx & (mag >= thr)
     q = (np.rint(ang * (4.0 / np.pi)).astype(np.int32)) % 4
     nms = np.zeros_like(strong)
@@ -866,6 +943,56 @@ def _rectified_periodic_sample(
     return np.where(use_fwd[:, None], fwd_rgb, bwd_rgb), True
 
 
+def _warp_rectified_context(
+    feature_rgb: np.ndarray,
+    opaque: np.ndarray,
+    mask_bool: np.ndarray,
+    excluded: np.ndarray | None,
+    h_inv: np.ndarray,
+    umin: float,
+    vmin: float,
+    rw_c: int,
+    rh_c: int,
+    inv_scale: float = 1.0,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray | None]:
+    """Warp planar context into fronto-parallel coordinates in bounded row strips to keep peak memory small."""
+    h, w = mask_bool.shape
+    rect_rgba = np.zeros((rh_c, rw_c, 4), dtype=np.uint8)
+    rect_mask = np.zeros((rh_c, rw_c), dtype=bool)
+    rect_excl = np.zeros((rh_c, rw_c), dtype=bool) if excluded is not None else None
+    xs_row = np.arange(rw_c, dtype=np.float64) * inv_scale + umin
+    strip = 128
+    for r0 in range(0, rh_c, strip):
+        r1 = min(rh_c, r0 + strip)
+        ys_col = np.arange(r0, r1, dtype=np.float64)[:, None] * inv_scale + vmin
+        rx_b = np.broadcast_to(xs_row[None, :], (r1 - r0, rw_c))
+        ry_b = np.broadcast_to(ys_col, (r1 - r0, rw_c))
+        x_src, y_src, w_src = _project_pts(h_inv, rx_b, ry_b)
+        in_b = w_src > 0.25
+        xs_f = np.where(in_b, x_src / np.where(in_b, w_src, 1.0), -10.0)
+        ys_f = np.where(in_b, y_src / np.where(in_b, w_src, 1.0), -10.0)
+        in_b &= (ys_f >= 0.0) & (ys_f <= h - 1.0) & (xs_f >= 0.0) & (xs_f <= w - 1.0)
+        ys_clip = np.clip(ys_f, 0.0, h - 1.0)
+        xs_clip = np.clip(xs_f, 0.0, w - 1.0)
+        for c in range(3):
+            ch = ndimage.map_coordinates(feature_rgb[..., c], [ys_clip, xs_clip], order=1, mode="nearest")
+            rect_rgba[r0:r1, :, c] = np.where(in_b, np.clip(np.rint(ch), 0, 255), 0).astype(np.uint8)
+        y0i = np.floor(ys_clip).astype(np.int32)
+        x0i = np.floor(xs_clip).astype(np.int32)
+        y1i = np.minimum(h - 1, y0i + 1)
+        x1i = np.minimum(w - 1, x0i + 1)
+        all_op = in_b & opaque[y0i, x0i] & opaque[y0i, x1i] & opaque[y1i, x0i] & opaque[y1i, x1i]
+        rect_rgba[r0:r1, :, 3] = np.where(all_op, 255, 0).astype(np.uint8)
+        rect_mask[r0:r1] = in_b & (
+            mask_bool[y0i, x0i] | mask_bool[y0i, x1i] | mask_bool[y1i, x0i] | mask_bool[y1i, x1i]
+        )
+        if rect_excl is not None and excluded is not None:
+            rect_excl[r0:r1] = in_b & (
+                excluded[y0i, x0i] | excluded[y0i, x1i] | excluded[y1i, x0i] | excluded[y1i, x1i]
+            )
+    return rect_rgba, rect_mask, rect_excl
+
+
 def _try_rectified_donor(
     rgba: np.ndarray,
     rgb_f: np.ndarray,
@@ -916,38 +1043,27 @@ def _try_rectified_donor(
     rh_c = int(math.ceil(vmax - vmin)) + 1
     if rw_c < mw + 24 or rh_c < mh + 24 or rw_c * rh_c > 1_800_000:
         return None
+    # Bound rectified search canvas so large perspective projections stay well inside the 512 MiB worker cap;
+    # full-resolution shift polish on the original image recovers sub-pixel accuracy afterward.
+    rect_scale = 1.0
+    sw_c, sh_c = rw_c, rh_c
+    if rw_c * rh_c > _MAX_RECT_SEARCH_PIXELS:
+        rect_scale = math.sqrt(_MAX_RECT_SEARCH_PIXELS / float(rw_c * rh_c))
+        sw_c = max(24, int(round(rw_c * rect_scale)))
+        sh_c = max(24, int(round(rh_c * rect_scale)))
 
-    ry_grid, rx_grid = np.mgrid[0:rh_c, 0:rw_c]
-    x_src, y_src, w_src = _project_pts(h_inv, rx_grid.astype(np.float64) + umin, ry_grid.astype(np.float64) + vmin)
-    in_b = w_src > 0.25
-    xs_f = np.where(in_b, x_src / np.where(in_b, w_src, 1.0), -10.0)
-    ys_f = np.where(in_b, y_src / np.where(in_b, w_src, 1.0), -10.0)
-    in_b &= (ys_f >= 0.0) & (ys_f <= h - 1.0) & (xs_f >= 0.0) & (xs_f <= w - 1.0)
-
-    rect_rgba = np.zeros((rh_c, rw_c, 4), dtype=np.uint8)
-    ys_clip = np.clip(ys_f, 0.0, h - 1.0)
-    xs_clip = np.clip(xs_f, 0.0, w - 1.0)
-    for c in range(3):
-        ch = ndimage.map_coordinates(feature_rgb[..., c], [ys_clip, xs_clip], order=1, mode="nearest")
-        rect_rgba[..., c] = np.where(in_b, np.clip(np.rint(ch), 0, 255), 0).astype(np.uint8)
-    y0i = np.floor(ys_clip).astype(np.int32)
-    x0i = np.floor(xs_clip).astype(np.int32)
-    y1i = np.minimum(h - 1, y0i + 1)
-    x1i = np.minimum(w - 1, x0i + 1)
-    all_op = in_b & opaque[y0i, x0i] & opaque[y0i, x1i] & opaque[y1i, x0i] & opaque[y1i, x1i]
-    rect_rgba[..., 3] = np.where(all_op, 255, 0).astype(np.uint8)
-    rect_mask = in_b & (mask_bool[y0i, x0i] | mask_bool[y0i, x1i] | mask_bool[y1i, x0i] | mask_bool[y1i, x1i])
-    rect_excl = None
-    if excluded is not None:
-        rect_excl = in_b & (excluded[y0i, x0i] | excluded[y0i, x1i] | excluded[y1i, x0i] | excluded[y1i, x1i])
-
-    rect_res = donor_inpaint(
-        rect_rgba, rect_mask, require_verified=False, donor_exclusion=rect_excl, enable_rectification=False
+    rect_rgba, rect_mask, rect_excl = _warp_rectified_context(
+        feature_rgb, opaque, mask_bool, excluded, h_inv, umin, vmin, sw_c, sh_c, inv_scale=1.0 / rect_scale
     )
+    rect_res = donor_inpaint(
+        rect_rgba, rect_mask, require_verified=False, donor_exclusion=rect_excl,
+        enable_rectification=False, _shift_only=True,
+    )
+    del rect_rgba, rect_mask, rect_excl
     rm = rect_res["measurements"]
     if rm["donorApplied"] != 1:
         return None
-    dv0, du0 = float(rm["donorShiftY"]), float(rm["donorShiftX"])
+    dv0, du0 = float(rm["donorShiftY"]) / rect_scale, float(rm["donorShiftX"]) / rect_scale
     if abs(dv0) < 2.0 and abs(du0) < 2.0:
         return None
     is_periodic = int(rm.get("donorPeriodic", 0)) == 1
@@ -983,7 +1099,12 @@ def _try_rectified_donor(
         return None
 
     # Jointly polish rectified shift and vanishing-line slope directly on original exterior-ring pixels.
-    for da_step, d_step in ((8e-5, 1.0), (3e-5, 0.5), (1.2e-5, 0.25)):
+    polish_steps = (
+        ((8e-5, 2.0), (8e-5, 1.0), (3e-5, 0.5), (1.2e-5, 0.25))
+        if rect_scale < 1.0
+        else ((8e-5, 1.0), (3e-5, 0.5), (1.2e-5, 0.25))
+    )
+    for da_step, d_step in polish_steps:
         for _ in range(2):
             improved = False
             for sdv in (-d_step, 0.0, d_step):
@@ -1105,32 +1226,27 @@ def _try_rectified_donor(
 
 
 def _donor_interior_penalty(
-    s_gx: np.ndarray,
-    s_gy: np.ndarray,
-    surr_stats: tuple[float, float, float, float],
+    gx_f: np.ndarray,
+    gy_f: np.ndarray,
+    quiet_axis: tuple[bool, float] | None,
     ys_m: np.ndarray,
     xs_m: np.ndarray,
     dy: float,
     dx: float,
     rgb_mae: float,
-    compact_mark: bool,
 ) -> float:
     """Penalizes copying a foreign cross-axis fixture (slot, lock, bar) onto a quiet-axis ribbed surface."""
-    if not compact_mark or rgb_mae <= 6.0 or ys_m.size < 32:
+    if quiet_axis is None or rgb_mae <= 6.0 or ys_m.size < 32:
         return 0.0
-    p75_gx, mean_gx, p75_gy, mean_gy = surr_stats
-    # Only flag foreign edges along an axis that is demonstrably quiet in the clean surround
-    # of a strongly directional panel; 2D grilles/vents/seams legitimately have edges in both axes.
-    if mean_gx >= 6.0 and mean_gx >= 3.5 * max(mean_gy, 0.5) and p75_gy <= 5.0:
-        quiet_field, q_p75 = s_gy, p75_gy
-    elif mean_gy >= 6.0 and mean_gy >= 3.5 * max(mean_gx, 0.5) and p75_gx <= 5.0:
-        quiet_field, q_p75 = s_gx, p75_gx
-    else:
-        return 0.0
-    h, w = quiet_field.shape
+    transposed, q_p75 = quiet_axis
+    raw_q = gx_f if transposed else gy_f
+    h, w = raw_q.shape
     sy = np.clip(np.rint(ys_m + dy).astype(np.int32), 0, h - 1)
     sx = np.clip(np.rint(xs_m + dx).astype(np.int32), 0, w - 1)
-    iq = quiet_field[sy, sx]
+    y0, y1 = max(0, int(sy.min()) - 2), min(h, int(sy.max()) + 3)
+    x0, x1 = max(0, int(sx.min()) - 2), min(w, int(sx.max()) + 3)
+    sq = ndimage.uniform_filter(np.abs(raw_q[y0:y1, x0:x1]), size=3)
+    iq = sq[sy - y0, sx - x0]
     ex_q = max(0.0, float(np.percentile(iq, 95)) - max(q_p75 * 3.0, q_p75 + 6.0))
     tail_q = max(0.0, float(np.percentile(iq, 99)) - max(q_p75 * 4.0, q_p75 + 10.0))
     return 2.5 * ex_q + 0.7 * tail_q
@@ -1139,10 +1255,10 @@ def _donor_interior_penalty(
 def _try_anisotropic_continuation(
     rgba: np.ndarray,
     rgb_f: np.ndarray,
-    luma: np.ndarray,
-    s_gx: np.ndarray,
-    s_gy: np.ndarray,
-    surr_stats: tuple[float, float, float, float],
+    feature_rgb: np.ndarray,
+    gx_f: np.ndarray,
+    gy_f: np.ndarray,
+    quiet_axis: tuple[bool, float] | None,
     mask_bool: np.ndarray,
     invalid_bool: np.ndarray,
     excluded: np.ndarray | None,
@@ -1152,29 +1268,30 @@ def _try_anisotropic_continuation(
     mx0: int,
     mx1: int,
     inner_rw: int,
-    compact_mark: bool,
 ) -> dict | None:
     """Continues phase-locked 1D ribbed/fluted/slatted surfaces directly from both clean flanks."""
-    if not compact_mark:
+    if quiet_axis is None:
         return None
-    p75_gx, mean_gx, p75_gy, mean_gy = surr_stats
-    if mean_gx >= 6.0 and mean_gx >= 3.5 * max(mean_gy, 0.5) and p75_gy <= 5.0:
-        transposed = False
-        along_p75 = p75_gy
-    elif mean_gy >= 6.0 and mean_gy >= 3.5 * max(mean_gx, 0.5) and p75_gx <= 5.0:
-        transposed = True
-        along_p75 = p75_gx
-    else:
-        return None
+    transposed, along_p75 = quiet_axis
+    h, w = mask_bool.shape
+    pad_crop = max(12, min(14, inner_rw))
+    cy0, cy1 = max(0, my0 - pad_crop), min(h, my1 + pad_crop)
+    cx0, cx1 = max(0, mx0 - pad_crop), min(w, mx1 + pad_crop)
+    mask_crop = mask_bool[cy0:cy1, cx0:cx1]
+    inv_crop = invalid_bool[cy0:cy1, cx0:cx1]
+    rgb_crop = rgb_f[cy0:cy1, cx0:cx1]
+    f_crop = feature_rgb[cy0:cy1, cx0:cx1]
+    luma_crop = 0.2126 * f_crop[..., 0] + 0.7152 * f_crop[..., 1] + 0.0722 * f_crop[..., 2]
+    salong_crop = ndimage.uniform_filter(np.abs((gx_f if transposed else gy_f)[cy0:cy1, cx0:cx1]), size=3)
 
-    m_v = mask_bool.T if transposed else mask_bool
-    inv_v = invalid_bool.T if transposed else invalid_bool
-    rgb_v = np.transpose(rgb_f, (1, 0, 2)) if transposed else rgb_f
-    luma_v = luma.T if transposed else luma
-    salong_v = (s_gx.T if transposed else s_gy)
+    m_v = mask_crop.T if transposed else mask_crop
+    inv_v = inv_crop.T if transposed else inv_crop
+    rgb_v = np.transpose(rgb_crop, (1, 0, 2)) if transposed else rgb_crop
+    luma_v = luma_crop.T if transposed else luma_crop
+    salong_v = salong_crop.T if transposed else salong_crop
     vh, vw = m_v.shape
-    vy0, vy1 = (mx0, mx1) if transposed else (my0, my1)
-    vx0, vx1 = (my0, my1) if transposed else (mx0, mx1)
+    vy0, vy1 = (mx0 - cx0, mx1 - cx0) if transposed else (my0 - cy0, my1 - cy0)
+    vx0, vx1 = (my0 - cy0, my1 - cy0) if transposed else (mx0 - cx0, mx1 - cx0)
     span_w = vx1 - vx0
     if span_w < 12 or vy1 - vy0 < 8:
         return None
@@ -1242,15 +1359,10 @@ def _try_anisotropic_continuation(
     if c0_ncc < 0.72 or c0_ncc < best_other - 0.04:
         return None
 
-    h, w = mask_bool.shape
-    pad_crop = max(4, min(14, inner_rw))
-    cy0, cy1 = max(0, my0 - pad_crop), min(h, my1 + pad_crop)
-    cx0, cx1 = max(0, mx0 - pad_crop), min(w, mx1 + pad_crop)
-    mask_crop = mask_bool[cy0:cy1, cx0:cx1]
     ring_crop = inner_ring[cy0:cy1, cx0:cx1]
-    target_crop = rgb_f[cy0:cy1, cx0:cx1].astype(np.float64)
+    target_crop = rgb_crop.astype(np.float64)
     excluded_crop = None if excluded is None else excluded[cy0:cy1, cx0:cx1]
-    donor_full = rgb_v.astype(np.float64).copy()
+    donor_v = rgb_v.astype(np.float64).copy()
 
     def _mirror(seq: list[int], idx: int) -> int:
         n_s = len(seq)
@@ -1272,17 +1384,15 @@ def _try_anisotropic_continuation(
             if ts and bs:
                 sv_t = rgb_v[_mirror(ts, y - c0), x].astype(np.float64)
                 sv_b = rgb_v[_mirror(bs, c1 - y), x].astype(np.float64)
-                donor_full[y, x] = (1.0 - t) * sv_t + t * sv_b
+                donor_v[y, x] = (1.0 - t) * sv_t + t * sv_b
             elif ts:
-                donor_full[y, x] = rgb_v[_mirror(ts, y - c0), x].astype(np.float64)
+                donor_v[y, x] = rgb_v[_mirror(ts, y - c0), x].astype(np.float64)
             else:
-                donor_full[y, x] = rgb_v[_mirror(bs, c1 - y), x].astype(np.float64)
+                donor_v[y, x] = rgb_v[_mirror(bs, c1 - y), x].astype(np.float64)
 
-    donor_oriented = np.transpose(donor_full, (1, 0, 2)) if transposed else donor_full
-    donor_crop = donor_oriented[cy0:cy1, cx0:cx1]
+    donor_crop = np.transpose(donor_v, (1, 0, 2)) if transposed else donor_v
     boundary_valid = (~excluded_crop | mask_crop) if excluded_crop is not None else None
-    along_crop = (s_gx if transposed else s_gy)[cy0:cy1, cx0:cx1]
-    clean_illum_ring = ring_crop & (along_crop <= along_cap)
+    clean_illum_ring = ring_crop & (salong_crop <= along_cap)
     if int((clean_illum_ring & ~mask_crop).sum()) >= 16:
         ring_crop = clean_illum_ring
     ring_crop_c = ring_crop & boundary_valid if boundary_valid is not None else ring_crop
@@ -1341,6 +1451,7 @@ def donor_inpaint(
     require_verified: bool = True,
     donor_exclusion: np.ndarray | None = None,
     enable_rectification: bool = True,
+    _shift_only: bool = False,
 ) -> dict:
     """Reconstructs `mask` inside `source` (HxWx4 uint8 RGBA) using an intact same-photo donor patch.
 
@@ -1368,10 +1479,12 @@ def donor_inpaint(
     visible = opaque if excluded is None else opaque & ~excluded
     invalid_bool = mask_bool | ~visible
 
-    output = rgba.copy()
+    def _unchanged_pixels() -> np.ndarray | None:
+        return None if _shift_only else rgba.copy()
+
     if not np.any(mask_bool):
         return {
-            "pixels": output,
+            "pixels": _unchanged_pixels(),
             "measurements": {
                 "donorApplied": 0,
                 "donorShiftX": 0.0,
@@ -1396,20 +1509,32 @@ def donor_inpaint(
     tx0, tx1 = max(0, mx0 - rw), min(w, mx1 + rw)
     th, tw = ty1 - ty0, tx1 - tx0
 
-    dist_out = ndimage.distance_transform_edt(~mask_bool)
+    dt_roi = ndimage.distance_transform_edt(~mask_bool[ty0:ty1, tx0:tx1]).astype(np.float32)
+    vis_roi = visible[ty0:ty1, tx0:tx1]
     # Exclude a 1-px guard immediately touching the mark so antialias/halo never biases donor matching.
-    ring_full = (dist_out > 1.0) & (dist_out <= float(rw)) & visible
-    if int(ring_full.sum()) < _MIN_RING_PIXELS:
-        ring_full = (dist_out > 0.0) & (dist_out <= float(max(rw, 16))) & visible
-    ring_ys, ring_xs = np.nonzero(ring_full)
+    ring_roi = (dt_roi > 1.0) & (dt_roi <= float(rw)) & vis_roi
+    if int(ring_roi.sum()) < _MIN_RING_PIXELS:
+        # Fallback widen up to 16 px stays within [ty0:ty1, tx0:tx1] when rw >= 16, else recompute on widened ROI.
+        rw_fb = max(rw, 16)
+        if rw_fb > rw:
+            ty0, ty1 = max(0, my0 - rw_fb), min(h, my1 + rw_fb)
+            tx0, tx1 = max(0, mx0 - rw_fb), min(w, mx1 + rw_fb)
+            th, tw = ty1 - ty0, tx1 - tx0
+            dt_roi = ndimage.distance_transform_edt(~mask_bool[ty0:ty1, tx0:tx1]).astype(np.float32)
+            vis_roi = visible[ty0:ty1, tx0:tx1]
+        ring_roi = (dt_roi > 0.0) & (dt_roi <= float(rw_fb)) & vis_roi
+    ry_loc, rx_loc = np.nonzero(ring_roi)
+    ring_ys, ring_xs = ry_loc + ty0, rx_loc + tx0
     # Inner boundary ring (1..16 px) for tight phase verification and illumination plane fitting.
     inner_rw = min(rw, 16)
-    inner_ring = (dist_out > 1.0) & (dist_out <= float(inner_rw)) & visible
-    if int(inner_ring.sum()) < _MIN_RING_PIXELS:
-        inner_ring = ring_full
+    inner_roi = (dt_roi > 1.0) & (dt_roi <= float(inner_rw)) & vis_roi
+    if int(inner_roi.sum()) < _MIN_RING_PIXELS:
+        inner_roi = ring_roi
+    inner_ring = np.zeros((h, w), dtype=bool)
+    inner_ring[ty0:ty1, tx0:tx1] = inner_roi
     if ring_ys.size < 8:
         return {
-            "pixels": output,
+            "pixels": _unchanged_pixels(),
             "measurements": {
                 "donorApplied": 0,
                 "donorShiftX": 0.0,
@@ -1427,24 +1552,22 @@ def donor_inpaint(
         nearest = ndimage.distance_transform_edt(invalid_bool, return_distances=False, return_indices=True)
         feature_rgb = rgb_f.copy()
         feature_rgb[excluded] = rgb_f[nearest[0][excluded], nearest[1][excluded]]
+        del nearest
     # High-pass structure captures sharp vents/louvers/grain invariant to slow lighting gradients.
     sigma_hp = float(max(3.5, min(8.0, min(mh, mw) * 0.18)))
-    low_f = np.stack([ndimage.gaussian_filter(feature_rgb[..., c], sigma=sigma_hp) for c in range(3)], axis=-1)
-    high_f = feature_rgb - low_f
 
     luma = 0.2126 * feature_rgb[..., 0] + 0.7152 * feature_rgb[..., 1] + 0.0722 * feature_rgb[..., 2]
     gx_f = (ndimage.sobel(luma, axis=1) / 8.0).astype(np.float32)
     gy_f = (ndimage.sobel(luma, axis=0) / 8.0).astype(np.float32)
+    del luma
 
     # Build template masks on the padded bounding box [ty0:ty1, tx0:tx1].
-    w_ring = ring_full[ty0:ty1, tx0:tx1].astype(np.float32)
     # Emphasize pixels closer to the mask boundary (inverse distance weighting) so adjacent pattern phase dominates.
-    ring_dist_t = dist_out[ty0:ty1, tx0:tx1].astype(np.float32)
-    w_ring = np.where(w_ring > 0.0, 1.0 / (1.0 + 0.12 * ring_dist_t), 0.0).astype(np.float32)
+    w_ring = np.where(ring_roi, 1.0 / (1.0 + 0.12 * dt_roi), 0.0).astype(np.float32)
     w_sum = float(w_ring.sum())
     if w_sum <= 1e-6:
         return {
-            "pixels": output,
+            "pixels": _unchanged_pixels(),
             "measurements": {
                 "donorApplied": 0,
                 "donorShiftX": 0.0,
@@ -1455,58 +1578,108 @@ def donor_inpaint(
             },
         }
 
+    ring_dist = dt_roi[ry_loc, rx_loc]
+    seam = _seam_weights(gx_f, gy_f, ring_dist, ring_ys, ring_xs, ys_m, xs_m) if subpixel else None
+    quiet_axis: tuple[bool, float] | None = None
+    if ys_m.size >= 400 and float(ys_m.size) >= 0.55 * float(mh * mw):
+        clean_roi = (dt_roi > 2.5) & (dt_roi <= float(rw)) & vis_roi
+        if int(clean_roi.sum()) < _MIN_RING_PIXELS:
+            clean_roi = ring_roi
+        sgx_roi = ndimage.uniform_filter(np.abs(gx_f[ty0:ty1, tx0:tx1]), size=3)
+        sgy_roi = ndimage.uniform_filter(np.abs(gy_f[ty0:ty1, tx0:tx1]), size=3)
+        mean_gx, mean_gy = float(sgx_roi[clean_roi].mean()), float(sgy_roi[clean_roi].mean())
+        p75_gx, p75_gy = float(np.percentile(sgx_roi[clean_roi], 75)), float(np.percentile(sgy_roi[clean_roi], 75))
+        if mean_gx >= 6.0 and mean_gx >= 3.5 * max(mean_gy, 0.5) and p75_gy <= 5.0:
+            quiet_axis = (False, p75_gy)
+        elif mean_gy >= 6.0 and mean_gy >= 3.5 * max(mean_gx, 0.5) and p75_gx <= 5.0:
+            quiet_axis = (True, p75_gx)
+        del clean_roi, sgx_roi, sgy_roi
+    del dt_roi, ring_roi, inner_roi, ry_loc, rx_loc, ring_dist
+
+    # For large (>1 MP) frames, run the coarse FFT shift proposal at 2x downsample (4x less FFT memory)
+    # and refine each candidate's full-resolution 3x3 integer neighborhood directly on full-res pixels.
+    fft_stride = 2 if (h * w > _MAX_FULLRES_FFT_PIXELS and min(h, w) >= 128 and min(th, tw) >= 8) else 1
+    if fft_stride == 2:
+        hs, ws = h // 2, w // 2
+        s_rgb = feature_rgb[: 2 * hs, : 2 * ws].reshape(hs, 2, ws, 2, 3).mean(axis=(1, 3))
+        s_luma = 0.2126 * s_rgb[..., 0] + 0.7152 * s_rgb[..., 1] + 0.0722 * s_rgb[..., 2]
+        s_gx = (ndimage.sobel(s_luma, axis=1) / 8.0).astype(np.float32)
+        s_gy = (ndimage.sobel(s_luma, axis=0) / 8.0).astype(np.float32)
+        del s_luma
+        s_inv = invalid_bool[: 2 * hs, : 2 * ws].reshape(hs, 2, ws, 2).any(axis=(1, 3))
+        s_mask = mask_bool[: 2 * hs, : 2 * ws].reshape(hs, 2, ws, 2).any(axis=(1, 3))
+        s_ty0, s_tx0 = ty0 // 2, tx0 // 2
+        s_ty1 = min(hs, (ty1 + 1) // 2)
+        s_tx1 = min(ws, (tx1 + 1) // 2)
+        s_th, s_tw = s_ty1 - s_ty0, s_tx1 - s_tx0
+        w_full = np.zeros((2 * hs, 2 * ws), dtype=np.float32)
+        wy1, wx1 = min(ty1, 2 * hs), min(tx1, 2 * ws)
+        w_full[ty0:wy1, tx0:wx1] = w_ring[: wy1 - ty0, : wx1 - tx0]
+        s_w_ring = w_full[2 * s_ty0 : 2 * s_ty1, 2 * s_tx0 : 2 * s_tx1].reshape(s_th, 2, s_tw, 2).mean(axis=(1, 3))
+        del w_full
+        s_w_sum = float(s_w_ring.sum())
+        s_sigma = max(1.75, sigma_hp * 0.5)
+    else:
+        hs, ws = h, w
+        s_rgb, s_gx, s_gy = feature_rgb, gx_f, gy_f
+        s_inv, s_mask = invalid_bool, mask_bool
+        s_ty0, s_ty1, s_tx0, s_tx1 = ty0, ty1, tx0, tx1
+        s_th, s_tw = th, tw
+        s_w_ring, s_w_sum, s_sigma = w_ring, w_sum, sigma_hp
+    del w_ring
+
     # Pad image by `pad_s` on each side so masks close to crop edges still search shifts up to +-pad_s
     # (essential for periodic causal propagation when a mark spans most of a tight crop).
-    pad_s = max(12, min(28, min(h, w) // 3))
-    valid_img = np.pad(
-        (~invalid_bool).astype(np.float64),
-        ((pad_s, pad_s), (pad_s, pad_s)),
-        mode="constant",
-        constant_values=0.0,
-    )
+    pad_s = max(12 // fft_stride, min(28 // fft_stride, min(hs, ws) // 3))
+    ph, pw = hs + 2 * pad_s, ws + 2 * pad_s
+    out_shape = (ph - s_th + 1, pw - s_tw + 1)
+    fshape = (fft.next_fast_len(ph + s_th - 1, True), fft.next_fast_len(pw + s_tw - 1, True))
+    valid_img = np.zeros((ph, pw), dtype=np.float32)
+    valid_img[pad_s : pad_s + hs, pad_s : pad_s + ws] = (~s_inv).astype(np.float32)
+    valid_fft = fft.rfftn(valid_img, s=fshape)
+    w_ring_fft = fft.rfftn(s_w_ring[::-1, ::-1], s=fshape)
     # Valid weight sum at each shift placement (py, px) where shift is dy = py - (ty0 + pad_s), dx = px - (tx0 + pad_s).
-    valid_w = _fft_correlate(valid_img, w_ring.astype(np.float64))
-    min_valid_w = 0.25 * w_sum
+    valid_w = _fft_correlate_f32(None, None, fshape, out_shape, s_th, s_tw, img_fft=valid_fft, ker_fft=w_ring_fft)
+    min_valid_w = np.float32(0.25 * s_w_sum)
 
-    ssd = np.zeros_like(valid_w, dtype=np.float64)
-    for feat, weight in ((high_f, 1.0), (low_f, 0.18)):
-        for c in range(3):
-            raw_c = feat[..., c].astype(np.float64)
-            tpl_c = raw_c[ty0:ty1, tx0:tx1]
-            img_c = np.pad(raw_c, ((pad_s, pad_s), (pad_s, pad_s)), mode="constant", constant_values=0.0) * valid_img
-            wt = w_ring * tpl_c
-            wt2 = w_ring * (tpl_c * tpl_c)
-            term1 = _fft_correlate(img_c * img_c, w_ring)
-            term2 = -2.0 * _fft_correlate(img_c, wt)
-            term3 = _fft_correlate(valid_img, wt2)
-            ssd += weight * np.maximum(0.0, term1 + term2 + term3)
-
-    for raw_g in (gx_f, gy_f):
-        g64 = raw_g.astype(np.float64)
-        tpl_g = g64[ty0:ty1, tx0:tx1]
-        img_g = np.pad(g64, ((pad_s, pad_s), (pad_s, pad_s)), mode="constant", constant_values=0.0) * valid_img
-        ssd += 0.45 * np.maximum(
-            0.0,
-            _fft_correlate(img_g * img_g, w_ring)
-            - 2.0 * _fft_correlate(img_g, w_ring * tpl_g)
-            + _fft_correlate(valid_img, w_ring * (tpl_g * tpl_g)),
+    ssd = np.zeros(out_shape, dtype=np.float32)
+    for c in range(3):
+        buf_c = ndimage.gaussian_filter(s_rgb[..., c], sigma=s_sigma)
+        _accumulate_channel_ssd(
+            buf_c, s_ty0, s_ty1, s_tx0, s_tx1, pad_s, valid_img, valid_fft, s_w_ring, w_ring_fft, fshape, out_shape, 0.18, ssd
         )
-    score_map = np.sqrt(np.maximum(0.0, ssd / np.maximum(1e-6, 3.0 * valid_w)))
+        np.subtract(s_rgb[..., c], buf_c, out=buf_c)
+        _accumulate_channel_ssd(
+            buf_c, s_ty0, s_ty1, s_tx0, s_tx1, pad_s, valid_img, valid_fft, s_w_ring, w_ring_fft, fshape, out_shape, 1.0, ssd
+        )
+        del buf_c
+    for raw_g in (s_gx, s_gy):
+        _accumulate_channel_ssd(
+            raw_g, s_ty0, s_ty1, s_tx0, s_tx1, pad_s, valid_img, valid_fft, s_w_ring, w_ring_fft, fshape, out_shape, 0.45, ssd
+        )
+    del valid_img, valid_fft, w_ring_fft, s_w_ring
+    if fft_stride == 2:
+        del s_rgb, s_gx, s_gy
+
+    score_map = ssd
+    score_map /= np.maximum(np.float32(1e-6), np.float32(3.0) * valid_w)
+    np.maximum(score_map, np.float32(0.0), out=score_map)
+    np.sqrt(score_map, out=score_map)
 
     # Strict clean-donor validity: shifted mask footprint must sit entirely in-bounds and have ZERO overlap
     # with the target, transparency, or independently grounded marks.
-    invalid_padded = np.pad(
-        invalid_bool.astype(np.float32),
-        ((pad_s, pad_s), (pad_s, pad_s)),
-        mode="constant",
-        constant_values=1.0,
-    )
-    mask_tpl = mask_bool[ty0:ty1, tx0:tx1].astype(np.float32)
-    mask_overlap = _fft_correlate(invalid_padded, mask_tpl)
+    invalid_padded = np.ones((ph, pw), dtype=np.float32)
+    invalid_padded[pad_s : pad_s + hs, pad_s : pad_s + ws] = s_inv.astype(np.float32)
+    mask_tpl = s_mask[s_ty0:s_ty1, s_tx0:s_tx1].astype(np.float32)
+    mask_overlap = _fft_correlate_f32(invalid_padded, mask_tpl, fshape, out_shape, s_th, s_tw)
+    del invalid_padded, mask_tpl
+    if fft_stride == 2:
+        del s_inv, s_mask
 
-    origin_y = ty0 + pad_s
-    origin_x = tx0 + pad_s
+    origin_y = s_ty0 + pad_s
+    origin_x = s_tx0 + pad_s
     valid_single = (mask_overlap < 0.25) & (valid_w >= min_valid_w)
+    del mask_overlap
     if 0 <= origin_y < valid_single.shape[0] and 0 <= origin_x < valid_single.shape[1]:
         valid_single[origin_y, origin_x] = False
 
@@ -1517,33 +1690,37 @@ def donor_inpaint(
         return _evaluate_shift_ring(rgb_f, gx_f, gy_f, ring_ys, ring_xs, ring_rgb, ring_gx, ring_gy,
                                     dy, dx, invalid_bool, weights, clean_taps=clean_taps)
 
-    seam = _seam_weights(gx_f, gy_f, dist_out, ring_ys, ring_xs, ys_m, xs_m) if subpixel else None
-    min_sep = max(_MIN_CANDIDATE_SEPARATION, min(mh, mw) // 4)
-
-    s_gx = ndimage.uniform_filter(np.abs(gx_f), size=3)
-    s_gy = ndimage.uniform_filter(np.abs(gy_f), size=3)
-    clean_ring = (dist_out > 2.5) & (dist_out <= float(rw)) & visible
-    if int(clean_ring.sum()) < _MIN_RING_PIXELS:
-        clean_ring = ring_full
-    surr_stats = (
-        float(np.percentile(s_gx[clean_ring], 75)),
-        float(s_gx[clean_ring].mean()),
-        float(np.percentile(s_gy[clean_ring], 75)),
-        float(s_gy[clean_ring].mean()),
-    )
-    compact_mark = ys_m.size >= 400 and float(ys_m.size) >= 0.55 * float(mh * mw)
+    min_sep = max(_MIN_CANDIDATE_SEPARATION, min(mh, mw) // 4) // fft_stride
 
     # Step 1: Try exact single-shift clean donor candidates across distinct spatial basins.
-    candidates = _find_top_shifts(score_map, valid_single, _TOP_CANDIDATES, min_sep)
+    candidates = _find_top_shifts(score_map, valid_single, _TOP_CANDIDATES, max(1, min_sep))
+    del valid_single
     evaluated_cands: list[tuple[float, float, float, float, float, float, float]] = []
 
     for iy, ix, _ in candidates:
-        dy0 = float(iy - origin_y)
-        dx0 = float(ix - origin_x)
-        m0 = evaluate(dy0, dx0)
-        if m0[0] < 1e8:
-            f_pen = _donor_interior_penalty(s_gx, s_gy, surr_stats, ys_m, xs_m, dy0, dx0, m0[1], compact_mark)
-            evaluated_cands.append((m0[0] + f_pen, m0[0], m0[1], m0[2], dy0, dx0, f_pen))
+        dy0 = float((iy - origin_y) * fft_stride)
+        dx0 = float((ix - origin_x) * fft_stride)
+        if fft_stride == 1:
+            m0 = evaluate(dy0, dx0)
+            if m0[0] < 1e8:
+                f_pen = _donor_interior_penalty(gx_f, gy_f, quiet_axis, ys_m, xs_m, dy0, dx0, m0[1])
+                evaluated_cands.append((m0[0] + f_pen, m0[0], m0[1], m0[2], dy0, dx0, f_pen))
+        else:
+            best_loc = (1e9, 1e9, 1e9, 1e9, dy0, dx0, 0.0)
+            for oy in (-1.0, 0.0, 1.0):
+                for ox in (-1.0, 0.0, 1.0):
+                    cdy, cdx = dy0 + oy, dx0 + ox
+                    if cdy == 0.0 and cdx == 0.0:
+                        continue
+                    if not _clean_donor_taps(invalid_bool, ys_m, xs_m, cdy, cdx).all():
+                        continue
+                    mc = evaluate(cdy, cdx)
+                    if mc[0] < 1e8:
+                        f_pen = _donor_interior_penalty(gx_f, gy_f, quiet_axis, ys_m, xs_m, cdy, cdx, mc[1])
+                        if mc[0] + f_pen < best_loc[0]:
+                            best_loc = (mc[0] + f_pen, mc[0], mc[1], mc[2], cdy, cdx, f_pen)
+            if best_loc[0] < 1e8:
+                evaluated_cands.append(best_loc)
 
     evaluated_cands.sort(key=lambda item: item[0])
 
@@ -1577,27 +1754,28 @@ def donor_inpaint(
             if rank_sc > top_score * _CONSENSUS_SCORE_RATIO and len(refined_donors) >= 1:
                 break
             r_dy, r_dx, r_m = _refine_one(dy0, dx0, (sc, rm, gm))
-            f_pen = _donor_interior_penalty(s_gx, s_gy, surr_stats, ys_m, xs_m, r_dy, r_dx, r_m[1], compact_mark)
+            f_pen = _donor_interior_penalty(gx_f, gy_f, quiet_axis, ys_m, xs_m, r_dy, r_dx, r_m[1])
             refined_donors.append((r_m[0] + f_pen, r_m[0], r_m[1], r_m[2], r_dy, r_dx, f_pen))
         refined_donors.sort(key=lambda item: item[0])
 
-    # Step 2: Build padded crop around mask for harmonic illumination transfer.
+    # Step 2: Build padded crop bounds around mask for harmonic illumination transfer.
     pad_crop = max(4, min(14, inner_rw))
     cy0, cy1 = max(0, my0 - pad_crop), min(h, my1 + pad_crop)
     cx0, cx1 = max(0, mx0 - pad_crop), min(w, mx1 + pad_crop)
     mask_crop = mask_bool[cy0:cy1, cx0:cx1]
     ring_crop = inner_ring[cy0:cy1, cx0:cx1]
-    target_crop = rgb_f[cy0:cy1, cx0:cx1].astype(np.float64)
     excluded_crop = None if excluded is None else excluded[cy0:cy1, cx0:cx1]
 
     if refined_donors:
+        # Release search maps before any recursive rectification or crop synthesis.
+        del score_map, valid_w, ssd
         best_rank_sc, best_sc, rgb_mae, grad_mae, dy_star, dx_star, best_foreign = refined_donors[0]
         # On strongly 1D-ribbed/slatted surfaces without a tight single-shift copy, direct
         # phase-locked continuation avoids perspective drift, softening, and copying nearby fixtures.
-        if require_verified and (rgb_mae > 6.0 or best_foreign > 1.0):
+        if not _shift_only and require_verified and (rgb_mae > 6.0 or best_foreign > 1.0):
             aniso_res = _try_anisotropic_continuation(
-                rgba, rgb_f, luma, s_gx, s_gy, surr_stats, mask_bool, invalid_bool, excluded,
-                inner_ring, my0, my1, mx0, mx1, inner_rw, compact_mark,
+                rgba, rgb_f, feature_rgb, gx_f, gy_f, quiet_axis, mask_bool, invalid_bool, excluded,
+                inner_ring, my0, my1, mx0, mx1, inner_rw,
             )
             if aniso_res is not None:
                 return aniso_res
@@ -1620,37 +1798,8 @@ def donor_inpaint(
                     dy_star, dx_star, rgb_mae, grad_mae = dy_seam, dx_seam, seam_mae, seam_grad
                     align_seam = True
         confidence = float(np.clip(1.0 - (rgb_mae / 28.0 + grad_mae / 22.0) * 0.5, 0.0, 1.0))
-        crop_ys, crop_xs = np.mgrid[cy0:cy1, cx0:cx1]
-        shifts = [(dy, dx) for _, _, _, _, dy, dx, _ in peers] if len(peers) >= 3 else [(dy_star, dx_star)]
-        clean_crop = None
-        if excluded_crop is not None:
-            clean_crop = ~excluded_crop | mask_crop
-            for dy, dx in shifts:
-                clean_crop &= _clean_donor_taps(invalid_bool, crop_ys.ravel(), crop_xs.ravel(), dy, dx).reshape(mask_crop.shape)
-            ring_crop = ring_crop & clean_crop
-        ring_crop_bool = ring_crop & ~mask_crop
-
-        def sample_crop(dy, dx):
-            if clean_crop is None:
-                return _sample_shifted_rgb(rgb_f, crop_ys.ravel(), crop_xs.ravel(), dy, dx).reshape(target_crop.shape)
-            result = target_crop.copy()
-            result[clean_crop] = _sample_shifted_rgb(rgb_f, crop_ys[clean_crop], crop_xs[clean_crop], dy, dx, exact_bounds=True)
-            return result
-
-        if len(peers) >= 3:
-            aligned_stack = []
-            for d_dy, d_dx in shifts:
-                d_crop = sample_crop(d_dy, d_dx)
-                if np.any(ring_crop_bool):
-                    off = np.clip(np.median(target_crop[ring_crop_bool] - d_crop[ring_crop_bool], axis=0), -42.0, 42.0)
-                    d_crop = np.clip(d_crop + off[None, None, :], 0.0, 255.0)
-                aligned_stack.append(d_crop)
-            donor_crop = np.median(np.stack(aligned_stack, axis=0), axis=0)
-        else:
-            donor_crop = sample_crop(dy_star, dx_star)
-
         accepted = rgb_mae <= _MAX_ACCEPT_RING_MAE and grad_mae <= _MAX_ACCEPT_RING_GRAD and best_foreign < 6.0
-        if enable_rectification and require_verified and (not accepted or rgb_mae > 4.5 or grad_mae > 4.0):
+        if not _shift_only and enable_rectification and require_verified and (not accepted or rgb_mae > 4.5 or grad_mae > 4.0):
             base_score = (rgb_mae + 0.70 * grad_mae) if accepted else 1e9
             base_inner = _inner_ring_mae(rgb_f, invalid_bool, inner_ring, dy_star, dx_star, clean_taps) if accepted else 1e9
             if not accepted or base_inner > 3.5:
@@ -1661,7 +1810,38 @@ def donor_inpaint(
                 )
                 if rect is not None:
                     return rect
-        if accepted or not require_verified:
+        applied = 1 if (accepted or not require_verified) else 0
+        shifts = [(dy, dx) for _, _, _, _, dy, dx, _ in peers] if len(peers) >= 3 else [(dy_star, dx_star)]
+        output = _unchanged_pixels()
+        if not _shift_only and applied:
+            target_crop = rgb_f[cy0:cy1, cx0:cx1].astype(np.float64)
+            crop_ys, crop_xs = np.mgrid[cy0:cy1, cx0:cx1]
+            clean_crop = None
+            if excluded_crop is not None:
+                clean_crop = ~excluded_crop | mask_crop
+                for dy, dx in shifts:
+                    clean_crop &= _clean_donor_taps(invalid_bool, crop_ys.ravel(), crop_xs.ravel(), dy, dx).reshape(mask_crop.shape)
+                ring_crop = ring_crop & clean_crop
+            ring_crop_bool = ring_crop & ~mask_crop
+
+            def sample_crop(dy, dx):
+                if clean_crop is None:
+                    return _sample_shifted_rgb(rgb_f, crop_ys.ravel(), crop_xs.ravel(), dy, dx).reshape(target_crop.shape)
+                result = target_crop.copy()
+                result[clean_crop] = _sample_shifted_rgb(rgb_f, crop_ys[clean_crop], crop_xs[clean_crop], dy, dx, exact_bounds=True)
+                return result
+
+            if len(peers) >= 3:
+                aligned_stack = []
+                for d_dy, d_dx in shifts:
+                    d_crop = sample_crop(d_dy, d_dx)
+                    if np.any(ring_crop_bool):
+                        off = np.clip(np.median(target_crop[ring_crop_bool] - d_crop[ring_crop_bool], axis=0), -42.0, 42.0)
+                        d_crop = np.clip(d_crop + off[None, None, :], 0.0, 255.0)
+                    aligned_stack.append(d_crop)
+                donor_crop = np.median(np.stack(aligned_stack, axis=0), axis=0)
+            else:
+                donor_crop = sample_crop(dy_star, dx_star)
             blended_crop = _harmonic_illumination_transfer(
                 target_crop, donor_crop, mask_crop, ring_crop, preserve_edges=align_seam,
                 boundary_valid=clean_crop,
@@ -1669,7 +1849,6 @@ def donor_inpaint(
             patched_u8 = np.clip(np.rint(blended_crop), 0, 255).astype(np.uint8)
             output[cy0:cy1, cx0:cx1, :3][mask_crop] = patched_u8[mask_crop]
             _donor_exposed_surface(rgba[cy0:cy1, cx0:cx1], mask_crop, output[cy0:cy1, cx0:cx1], excluded_crop)
-        applied = 1 if (accepted or not require_verified) else 0
         return {
             "pixels": output,
             "measurements": {
@@ -1688,17 +1867,26 @@ def donor_inpaint(
     sh, sw = score_map.shape
     py_grid, px_grid = np.mgrid[0:sh, 0:sw]
     dist_shift = np.hypot(py_grid - origin_y, px_grid - origin_x)
-    valid_periodic = (dist_shift >= 4.0) & (valid_w >= min_valid_w)
-    p_cands = _find_top_shifts(score_map, valid_periodic, _TOP_CANDIDATES, _MIN_CANDIDATE_SEPARATION)
+    del py_grid, px_grid
+    valid_periodic = (dist_shift >= 4.0 / fft_stride) & (valid_w >= min_valid_w)
+    del dist_shift, valid_w
+    p_cands = _find_top_shifts(score_map, valid_periodic, _TOP_CANDIDATES, max(1, _MIN_CANDIDATE_SEPARATION // fft_stride))
+    del score_map, valid_periodic, ssd
     best_p_shift: tuple[int, int] | None = None
     best_p_metrics = (1e9, 1e9, 1e9)
     for iy, ix, _ in p_cands:
-        dy_p = iy - origin_y
-        dx_p = ix - origin_x
-        mp = evaluate(float(dy_p), float(dx_p))
-        if mp[0] < best_p_metrics[0]:
-            best_p_metrics = mp
-            best_p_shift = (dy_p, dx_p)
+        dy_b = (iy - origin_y) * fft_stride
+        dx_b = (ix - origin_x) * fft_stride
+        offsets_p = (0,) if fft_stride == 1 else (-1, 0, 1)
+        for oy in offsets_p:
+            for ox in offsets_p:
+                dy_p, dx_p = dy_b + oy, dx_b + ox
+                if math.hypot(dy_p, dx_p) < 4.0:
+                    continue
+                mp = evaluate(float(dy_p), float(dx_p))
+                if mp[0] < best_p_metrics[0]:
+                    best_p_metrics = mp
+                    best_p_shift = (dy_p, dx_p)
 
     if best_p_shift is not None:
         dy_p, dx_p = best_p_shift
@@ -1706,18 +1894,20 @@ def donor_inpaint(
         ring_verified = rgb_mae <= _MAX_ACCEPT_RING_MAE and grad_mae <= _MAX_ACCEPT_RING_GRAD
         verified = False
         applied = False
+        origins = None
         if ring_verified or not require_verified:
             mask_indices = ys_m * w + xs_m
             forward = _periodic_origins(invalid_bool, mask_indices, ys_m, xs_m, dy_p, dx_p, excluded)
             backward = _periodic_origins(invalid_bool, mask_indices, ys_m, xs_m, -dy_p, -dx_p, excluded)
             verified = ring_verified and _periodic_phase_agrees(rgb_f, invalid_bool, forward, backward, dy_p, dx_p)
             if verified or (not require_verified and np.all((forward >= 0) | (backward >= 0))):
-                # Keep the nearest original seed, preferring the forward ray on equal distances.
-                use_forward = (forward >= 0) & ((backward < 0) | (
-                    np.abs(forward - mask_indices) <= np.abs(backward - mask_indices)))
-                origins = np.where(use_forward, forward, backward)
+                if not _shift_only:
+                    # Keep the nearest original seed, preferring the forward ray on equal distances.
+                    use_forward = (forward >= 0) & ((backward < 0) | (
+                        np.abs(forward - mask_indices) <= np.abs(backward - mask_indices)))
+                    origins = np.where(use_forward, forward, backward)
                 applied = True
-        if enable_rectification and require_verified and (not verified or rgb_mae > 4.5 or grad_mae > 4.0):
+        if not _shift_only and enable_rectification and require_verified and (not verified or rgb_mae > 4.5 or grad_mae > 4.0):
             base_score = (rgb_mae + 0.70 * grad_mae) if verified else 1e9
             base_inner = _inner_ring_mae(rgb_f, invalid_bool, inner_ring, float(dy_p), float(dx_p), clean_taps) if verified else 1e9
             rect = _try_rectified_donor(
@@ -1727,7 +1917,9 @@ def donor_inpaint(
             )
             if rect is not None:
                 return rect
-        if applied:
+        output = _unchanged_pixels()
+        if not _shift_only and applied and origins is not None:
+            target_crop = rgb_f[cy0:cy1, cx0:cx1].astype(np.float64)
             donor_crop = target_crop.copy()
             donor_crop[mask_crop] = rgb_f.reshape(-1, 3)[origins]
             blended_crop = _harmonic_illumination_transfer(
@@ -1754,7 +1946,7 @@ def donor_inpaint(
         }
 
     return {
-        "pixels": output,
+        "pixels": _unchanged_pixels(),
         "measurements": {
             "donorApplied": 0,
             "donorVerified": 0,

@@ -4,6 +4,7 @@ import {
   PAID_PATCH_KINDS,
   PAID_PATCH_PROMPT_LIMIT,
   paidPatchPrompt,
+  PaidPatchSubjectError,
   type PaidPatchKind,
   type PaidPatchPromptOptions,
 } from '@/lib/automation/generalImage/paidPatchPrompt';
@@ -36,14 +37,20 @@ export const generativeSourcePlugin: SourcePlugin = Object.freeze({
       throw new TypeError(`Unsupported paid patch prompt kind: ${String(explicitKind)}`);
     }
     const patchKind: PaidPatchKind | undefined = explicitKind ?? (paidMark ? 'remove' : undefined);
-    const prompt = patchKind
-      ? paidPatchPrompt(source.generative.prompt, {
+    let prompt = source.generative.prompt;
+    if (patchKind) {
+      try {
+        prompt = paidPatchPrompt(prompt, {
           kind: patchKind,
           width: rgbCrop.width,
           height: rgbCrop.height,
-          ...(source.generative.defectKind ? { defectKind: source.generative.defectKind } : {}),
-        })
-      : source.generative.prompt;
+          defectKind: source.generative.defectKind,
+        });
+      } catch (error) {
+        if (error instanceof PaidPatchSubjectError) throw new SourceUnavailableError('generative', error.message);
+        throw error;
+      }
+    }
     return ctx.runGenerative({
       ...(paidMark ? { cropOnly: true as const } : {}),
       ...(patchKind ? { patchKind } : {}),

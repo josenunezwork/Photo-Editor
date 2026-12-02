@@ -4,10 +4,8 @@ import type { Raster } from './layerProgramTypes';
 import {
   assessCompositeGroundingDeficit,
   buildCompositeRegistrationMask,
-  buildCompositeRelightPrompt,
   COMPOSITE_IRRADIANCE_RATIO_MAX,
   COMPOSITE_IRRADIANCE_RATIO_MIN,
-  COMPOSITE_RELIGHT_PROMPT_MAX_CHARS,
   computeHighFrequencyInteriorNcc,
   countCompositeRegistrationAnchors,
   fuseCompositeGenerativeGrounding,
@@ -202,14 +200,6 @@ function warpFixture(src: Raster, dx: number, dy: number, scaleX: number, scaleY
 }
 
 describe('compositeGenerativeGrounding (Sandwich Mode B)', () => {
-  it('builds a positive Role-2 composite-relight prompt within the 400-char limit', () => {
-    const prompt = buildCompositeRelightPrompt(320, 256);
-    expect(prompt.length).toBeLessThanOrEqual(COMPOSITE_RELIGHT_PROMPT_MAX_CHARS);
-    expect(prompt).toContain('320x256 px');
-    expect(prompt).toContain('contact occlusion');
-    expect(prompt).toContain('Do not move or reshape the subject');
-  });
-
   it('locks the eroded subject interior as unmasked registration anchors so studio composites never reach anchorCount 0', () => {
     const fixture = buildStudioCompositeFixture();
     const oldAnchors = countCompositeRegistrationAnchors(fixture.source.data, fixture.authorized, fixture.width, fixture.height);

@@ -3,13 +3,13 @@ import { mkdtemp, readFile, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import jpeg from 'jpeg-js';
+import { detectPaidPatchKind, paidPatchPrompt } from '@/lib/automation/generalImage/paidPatchPrompt';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   applyCoreFlowReturnPipeline,
   buildAiKeysCommand,
   buildGeminiInteractionsRequestBody,
   buildOfflineSmokeCases,
-  buildPilotPrompt,
   classifyProviderFailure,
   createPathGuard,
   hasExplicitSurfaceAsset,
@@ -20,7 +20,6 @@ import {
   PILOT_RECEIPT_FILENAME,
   PilotSpendLedger,
   preparePilotCarrier,
-  PROMPT_MAX_CHARS,
   RAW_RESPONSES_DIRNAME,
   resolvePilotRegistrationTaskClass,
   runPilot,
@@ -151,13 +150,40 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
     expect(isolationLedger.reserve(50_000).ok).toBe(true);
   });
 
-  it('builds positive finished-region prompts within the 400-character limit for every task kind', () => {
-    for (const kind of ['remove', 'replace', 'add', 'repair'] as const) {
-      const prompt = buildPilotPrompt(kind, 'Preserve brushed aluminum panel seam and lock bezel. '.repeat(20));
-      expect(prompt.length).toBeLessThanOrEqual(PROMPT_MAX_CHARS);
-      expect(prompt).toContain('Magnified crop');
-      expect(prompt).toContain('white mask');
+  it('routes saved failure shapes to the appropriate brief at carrier dimensions', () => {
+    const smoke = buildOfflineSmokeCases()[0]!;
+    for (const [family, taskKind, expected] of [
+      ['knockout-shadow-cloud', 'repair', 'surgical-repair'],
+      ['layer-paste-harmonize', 'repair', 'paste-harmonize'],
+      ['surface-graphic-add', 'add', 'add-integrate'],
+      ['mark-replace', 'replace', 'add-integrate'],
+    ] as const) {
+      const item = { ...smoke, family, taskKind, promptDetail: 'a brushed brass nameplate' };
+      const plan = preparePilotCarrier(item, item.authorized, 'gemini', 'gemini-nano-banana-2.1')!;
+      expect(plan.prompt.startsWith(`Generate the edited ${plan.carrierWidth}x${plan.carrierHeight} px`)).toBe(true);
+      expect(detectPaidPatchKind(plan.prompt)).toBe(expected);
+      expect(plan.prompt).not.toContain(family);
+      expect(plan.prompt).not.toContain(`${item.source.width}x${item.source.height}`);
     }
+  });
+
+  it('isolates vague additions and unplaced assets before any reservation', async () => {
+    const smoke = buildOfflineSmokeCases()[0]!;
+    const cases = ['the requested surface graphic', 'the added subject or graphic', 'the requested subject'].map(
+      (promptDetail, i) => ({ ...smoke, id: `vague-add-${i}`, family: 'surface-graphic-add', taskKind: 'add' as const, promptDetail }),
+    );
+    const options = parsePilotCliArgs(['--dry-run', '--smoke-offline', '--spend-cap', '1']);
+    const withoutPlacement = {
+      ...smoke, id: 'asset-without-placement', family: 'surface-graphic-add', taskKind: 'add' as const,
+      promptDetail: 'Add a brushed brass plaque.', asset: { width: 1, height: 1, data: Uint8Array.of(8, 16, 32, 255) },
+    };
+    const receipt = await runPilot(options, [...cases, withoutPlacement]);
+    expect(receipt.cases).toHaveLength(4);
+    for (const entry of receipt.cases.slice(0, 3)) {
+      expect(entry).toMatchObject({ status: 'guard-rejected', failureReason: 'missing-concrete-subject', callsMade: 0, quotedMicros: 0 });
+    }
+    expect(receipt.cases[3]).toMatchObject({ status: 'skipped-local', failureReason: 'g06-missing-asset-placement', callsMade: 0, quotedMicros: 0 });
+    expect(receipt.spend.reservedCount).toBe(0);
   });
 
   it('runs the offline dry-run end-to-end with zero exterior writes, zero spend, and clean-sham skip', async () => {
@@ -247,8 +273,7 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
       nativeSourceSize: [width, height],
       landmarks: [],
     };
-    const prompt = buildPilotPrompt('remove', largeCase.promptDetail);
-    const plan = preparePilotCarrier(largeCase, authorized, 'gemini', 'gemini-nano-banana-2.1', prompt);
+    const plan = preparePilotCarrier(largeCase, authorized, 'gemini', 'gemini-nano-banana-2.1');
     expect(plan).not.toBeNull();
     expect(plan!.focus).not.toBeNull();
     expect(plan!.cropWidth).toBeLessThan(width);
@@ -256,7 +281,7 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
 
     // Build a clean carrier matching the truth crop and verify zero exterior changes.
     const smokeCases = buildOfflineSmokeCases();
-    const smokePlan = preparePilotCarrier(smokeCases[0]!, smokeCases[0]!.defectMask, 'gemini', 'gemini-nano-banana-2.1', prompt)!;
+    const smokePlan = preparePilotCarrier(smokeCases[0]!, smokeCases[0]!.defectMask, 'gemini', 'gemini-nano-banana-2.1')!;
     const carrier = new Uint8Array(smokePlan.carrierWidth * smokePlan.carrierHeight * 4);
     for (let y = 0; y < smokePlan.carrierHeight; y += 1) {
       const sy = Math.min(255, Math.floor((y + 0.5) * 256 / smokePlan.carrierHeight));
@@ -275,18 +300,18 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
       completedAlpha: smokeCases[0]!.defectMask,
       plan: smokePlan,
       carrierCandidateRgba: carrier,
-      prompt,
+      prompt: smokePlan.prompt,
     });
     expect(result.outsideAuthorizedMaxDelta).toBe(0);
     expect(result.alphaDeltaMax).toBe(0);
     expect(result.paidFinalMae!).toBeLessThan(result.localMae!);
   });
 
-  it('requests exact carrier pixel dimensions and aspect ratio in the Gemini Interactions wire payload', () => {
+  it('requests exact carrier pixel dimensions, aspect ratio, token headroom and task-aware thinking_level in the Gemini Interactions wire payload', () => {
     const raw = buildGeminiInteractionsRequestBody({
       provider: 'gemini',
       model: 'gemini-nano-banana-2.1',
-      prompt: buildPilotPrompt('remove', 'Keep brushed steel seam.'),
+      prompt: paidPatchPrompt('Continue the brushed steel seam.', { width: 1200, height: 896 }),
       sourcePngBase64: 'AAAA',
       maskPngBase64: 'BBBB',
       carrierWidth: 1200,
@@ -300,18 +325,89 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
       store: boolean;
       tools: unknown[];
       input: Array<{ type: string; text?: string }>;
+      generation_config: { max_output_tokens: number; thinking_level: string; tool_choice: string };
       response_format: { aspect_ratio: string; image_size: string; mime_type: string };
     };
     expect(parsed.model).toBe('gemini-nano-banana-2.1');
     expect(parsed.store).toBe(false);
     expect(parsed.tools).toEqual([]);
+    expect(parsed.generation_config).toEqual({
+      max_output_tokens: 3072,
+      thinking_level: 'medium',
+      tool_choice: 'none',
+    });
     expect(parsed.response_format).toEqual({
       type: 'image',
       mime_type: 'image/jpeg',
       aspect_ratio: '4:3',
       image_size: '1K',
     });
-    expect(parsed.input[0]?.text).toContain('Return exactly 1200 by 896 pixels');
+    expect(parsed.input.map(part => part.type)).toEqual(['text', 'image', 'text', 'image', 'text']);
+    expect(parsed.input[0]?.text).toBe('Image 1: source photograph crop (1200x896 px).');
+    expect(parsed.input[2]?.text).toMatch(/^Image 2: edit mask/u);
+    expect(parsed.input.at(-1)?.text).toMatch(/^Generate the edited 1200x896 px photograph/u);
+    expect(raw.match(/Generate the edited/gu)).toHaveLength(1);
+    expect(raw.match(/\d+x\d+/gu)).toEqual(['1200x896', '1200x896']);
+
+    const expectedThinkingByKind = [
+      ['remove', 'medium'],
+      ['clean-plate', 'medium'],
+      ['surgical-repair', 'medium'],
+      ['add-integrate', 'medium'],
+      ['outpaint-frame', 'medium'],
+      ['composite-relight', 'minimal'],
+      ['paste-harmonize', 'minimal'],
+    ] as const;
+    for (const [kind, expectedThinking] of expectedThinkingByKind) {
+      const prompt = kind === 'add-integrate'
+        ? paidPatchPrompt({ kind, width: 1024, height: 1024, detail: 'a matte black recessed door handle' })
+        : paidPatchPrompt({ kind, width: 1024, height: 1024 });
+      const body = JSON.parse(buildGeminiInteractionsRequestBody({
+        provider: 'gemini',
+        model: 'gemini-nano-banana-2.1',
+        prompt,
+        patchKind: kind,
+        sourcePngBase64: 'AAAA',
+        maskPngBase64: 'BBBB',
+        carrierWidth: 1024,
+        carrierHeight: 1024,
+        ratio: '1:1',
+        imageSize: '1K',
+        quality: 'low',
+      })) as { generation_config: { max_output_tokens: number; thinking_level: string; tool_choice: string } };
+      expect(body.generation_config).toEqual({
+        max_output_tokens: 3072,
+        thinking_level: expectedThinking,
+        tool_choice: 'none',
+      });
+    }
+
+    const nonImageReply = parseGeminiPilotResponse({
+      provider: 'gemini',
+      model: 'gemini-nano-banana-2.1',
+      prompt: paidPatchPrompt({ kind: 'remove', width: 1024, height: 1024 }),
+      patchKind: 'remove',
+      sourcePngBase64: 'AAAA',
+      maskPngBase64: 'BBBB',
+      carrierWidth: 1024,
+      carrierHeight: 1024,
+      ratio: '1:1',
+      imageSize: '1K',
+      quality: 'low',
+    }, {
+      status: 'completed',
+      model: 'gemini-nano-banana-2.1',
+      finish_reason: 'NO_IMAGE',
+      steps: [{ type: 'thought' }, { type: 'model_output', content: [{ type: 'text', text: 'Private text reply' }] }],
+      usage: { total_output_tokens: 583, total_thought_tokens: 120 },
+    });
+    expect(nonImageReply).toMatchObject({
+      ok: false,
+      errorReason: 'gemini-missing-image',
+      finishReason: 'NO_IMAGE',
+      stepSummary: 'status=completed;model=match;steps=2(thought:1,model_output:1[text:1]);out=583;thought_tok=120',
+    });
+    expect(JSON.stringify(nonImageReply)).not.toContain('Private text reply');
   });
 
   it('isolates misaligned/failed cases, flushes spend-ledger.jsonl before & after every call, and registers shifted/rescaled/cropped JPEG responses', async () => {
@@ -639,11 +735,11 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
       .map(l => JSON.parse(l) as PilotSpendLedgerEntry);
     expect(overageLedger.some(e => e.event === 'call-settled' && e.settledMicros === SINGLE_CALL_ABORT_MICROS + 10)).toBe(true);
 
-    // Spend cap stop: cap $0.12 allows only 1 Gemini 1K regional-low reservation (~$0.097), then refuses remaining.
+    // Spend cap stop: cap $0.16 allows only 1 Gemini 1K regional reservation (~$0.146), then refuses remaining.
     const capOut = join(dir, 'cap');
     let capCalls = 0;
     const capReceipt = await runPilot(
-      parsePilotCliArgs(['--live', '--spend-cap', '0.12', '--provider', 'gemini', '--insertion-bank', dir, '--out', capOut]),
+      parsePilotCliArgs(['--live', '--spend-cap', '0.16', '--provider', 'gemini', '--insertion-bank', dir, '--out', capOut]),
       smokeCases,
       {
         invokeProvider: async () => {
@@ -791,7 +887,7 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
       family: 'surface-graphic-add',
       taskKind: 'add',
       isCleanSham: false,
-      promptDetail: 'Add surface graphic.',
+      promptDetail: 'Add a thin dark enamel plate.',
       source: { width: w, height: h, data: sgaSource },
       incumbent: { width: w, height: h, data: sgaSource.slice() },
       truth: { width: w, height: h, data: sgaTruth },
@@ -877,7 +973,7 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
     expect(receipt.executionCounters.g07Grounded).toBe(2);
     expect(receipt.executionCounters.rawResponsesSaved).toBe(2);
     expect(receipt.executionCounters.registrationRejected).toBe(0);
-    expect(providerPrompts[0]).toContain('Do not move or reshape the subject');
+    expect(providerPrompts[0]).toContain('subject position, shape, and all unmasked pixels identical');
 
     const compRec = receipt.cases[0]!;
     expect(compRec.status).toBe('live-ok');
@@ -1054,7 +1150,7 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
 
     // Explicit surface-graphic-add made 0 paid calls; mark-replace requested clean-plate only.
     expect(promptsSeen).toHaveLength(2);
-    expect(promptsSeen[0]).toContain('blank of text or logos');
+    expect(promptsSeen[0]).toContain('leaving the reconstructed surface blank');
     expect(receipt.executionCounters.g06LocalProjected).toBe(2);
     expect(receipt.executionCounters.selectionChecked).toBe(2);
     expect(receipt.executionCounters.selectionKeptLocal).toBe(1);
@@ -1172,10 +1268,10 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
     expect(receipt.cases[1]!.retriesAttempted).toBe(0);
     expect(receipt.cases[1]!.errorClass).toBe('auth');
 
-    // Tight spend cap ($0.12 -> fits 1 quote of ~$0.104, NOT 2 quotes): retry MUST be blocked inside cap!
+    // Tight spend cap ($0.16 -> fits 1 quote of ~$0.146, NOT a retry after $0.045 settled): retry MUST be blocked inside cap!
     let tightCalls = 0;
     const tightReceipt = await runPilot(
-      parsePilotCliArgs(['--live', '--spend-cap', '0.12', '--provider', 'gemini', '--insertion-bank', dir, '--out', join(dir, 'out2')]),
+      parsePilotCliArgs(['--live', '--spend-cap', '0.16', '--provider', 'gemini', '--insertion-bank', dir, '--out', join(dir, 'out2')]),
       [smoke[0]!],
       {
         retryBackoffMs: 250,

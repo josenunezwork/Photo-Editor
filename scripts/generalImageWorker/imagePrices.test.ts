@@ -1,5 +1,18 @@
 import { expect, it } from 'vitest';
-import { openAIImageUsage, openAIImageActualCost, geminiImageActualCost, geminiImageCostBound, geminiRegional2KCostBound, geminiRegionalLowCostBound, openAIImageCostBound, openAIImageInputTokenBound, IMAGE_PRICES } from './imagePrices';
+import {
+  GEMINI_REGIONAL_LOW_MAX_OUTPUT_TOKENS,
+  GEMINI_REGIONAL_MEDIUM_THOUGHT_TOKEN_ALLOWANCE,
+  openAIImageUsage,
+  openAIImageActualCost,
+  geminiImageActualCost,
+  geminiImageCostBound,
+  geminiRegional2KCostBound,
+  geminiRegionalLowCostBound,
+  openAIImageCostBound,
+  openAIImageInputTokenBound,
+  IMAGE_PRICES,
+} from './imagePrices';
+import { GEMINI_REGIONAL_MIN_SERVICE_CEILING_MICROS } from './geminiImageService';
 
 const square = { model: 'gpt-image-2.5-sunburst', width: 1024, height: 1024, quality: 'auto' as const, count: 1, inputTokens: 1000, partialImages: 0 };
 it('uses a documented 100 percent margin for the image-input pre-check, never as an exact formula', () => {
@@ -29,13 +42,102 @@ it('reserves computed Gemini input, output, thinking and per-image bounds', () =
 
 const geminiModel = 'gemini-nano-banana-2.1';
 
-it('prices both crop tiers at the bounded output limit, including the selected carrier size', () => {
-  // Two admitted carriers and the byte size implied by the saved pilot’s 103,968 µ$ quote.
-  expect(geminiRegionalLowCostBound(geminiModel, 1152, 928, 400)).toBe(103_968);
-  expect(geminiRegional2KCostBound(geminiModel, 2528, 1696, 400)).toBe(133_152);
+it('prices both crop tiers at the bounded output limit, including carrier size and medium-thinking thought allowance', () => {
+  expect(GEMINI_REGIONAL_LOW_MAX_OUTPUT_TOKENS).toBe(3072);
+  expect(GEMINI_REGIONAL_MEDIUM_THOUGHT_TOKEN_ALLOWANCE).toBe(1536);
+  // Two admitted carriers at 400 prompt bytes, for both minimal and medium thinking (default is conservative medium).
+  expect(geminiRegionalLowCostBound(geminiModel, 1152, 928, 400, 'minimal')).toBe(134_688);
+  expect(geminiRegionalLowCostBound(geminiModel, 1152, 928, 400, 'medium')).toBe(146_208);
+  expect(geminiRegionalLowCostBound(geminiModel, 1152, 928, 400)).toBe(146_208);
+  expect(geminiRegional2KCostBound(geminiModel, 2528, 1696, 400, 'minimal')).toBe(163_872);
+  expect(geminiRegional2KCostBound(geminiModel, 2528, 1696, 400, 'medium')).toBe(175_392);
+  expect(geminiRegional2KCostBound(geminiModel, 2528, 1696, 400)).toBe(175_392);
+  expect(geminiRegionalLowCostBound('gemini-3.1-flash-lite-image', 1152, 928, 400, 'minimal')).toBe(127_248);
+  expect(geminiRegionalLowCostBound('gemini-3.1-flash-lite-image', 1152, 928, 400, 'medium')).toBe(129_552);
   expect(geminiRegional2KCostBound('gemini-3.1-flash-lite-image', 2528, 1696, 400)).toBeNull();
   expect(geminiRegional2KCostBound('unreviewed', 2528, 1696, 400)).toBeNull();
   expect(geminiRegionalLowCostBound(geminiModel, 0, 928, 400)).toBeNull();
+  expect(geminiRegionalLowCostBound(geminiModel, 1152, 928, 400, 'high' as 'medium')).toBeNull();
+});
+
+it('enforces regional price-bound monotonicity, ceiling fit, and zero under-reservation against worst-case actual cost', () => {
+  const focus1KCarriers = [
+    [1024, 1024], [848, 1264], [1264, 848], [896, 1200], [1200, 896],
+    [928, 1152], [1152, 928], [768, 1376], [1376, 768],
+  ] as const;
+  const maxRegionalPromptBytes = 650;
+  const price = IMAGE_PRICES[geminiModel];
+
+  // Monotonicity across carrier tiles, prompt length, output tier, and thinking level.
+  expect(geminiRegionalLowCostBound(geminiModel, 1152, 928, 400, 'minimal')!)
+    .toBeGreaterThan(geminiRegionalLowCostBound(geminiModel, 1376, 768, 400, 'minimal')!);
+  expect(geminiRegionalLowCostBound(geminiModel, 1152, 928, maxRegionalPromptBytes, 'medium')!)
+    .toBeGreaterThan(geminiRegionalLowCostBound(geminiModel, 1152, 928, 400, 'medium')!);
+  expect(geminiRegional2KCostBound(geminiModel, 2528, 1696, maxRegionalPromptBytes, 'medium')!)
+    .toBeGreaterThan(geminiRegionalLowCostBound(geminiModel, 1152, 928, maxRegionalPromptBytes, 'medium')!);
+
+  // Every admitted 1K focus carrier stays inside the $0.15 regional service ceiling even at medium thinking.
+  for (const [w, h] of focus1KCarriers) {
+    const minimal = geminiRegionalLowCostBound(geminiModel, w, h, maxRegionalPromptBytes, 'minimal')!;
+    const medium = geminiRegionalLowCostBound(geminiModel, w, h, maxRegionalPromptBytes, 'medium')!;
+    expect(medium - minimal).toBe(Math.ceil(GEMINI_REGIONAL_MEDIUM_THOUGHT_TOKEN_ALLOWANCE * price.textOutput));
+    expect(medium).toBeLessThanOrEqual(GEMINI_REGIONAL_MIN_SERVICE_CEILING_MICROS);
+
+    // Worst-case actual settled cost at max output tokens + medium thought allowance never exceeds the bound.
+    const imageTokens = 2 * Math.ceil(w / 768) * Math.ceil(h / 768) * 258;
+    const inputTokens = 2 * (imageTokens + maxRegionalPromptBytes + 512);
+    const worstActual = geminiImageActualCost(geminiModel, {
+      total_input_tokens: inputTokens,
+      initial_input_tokens: inputTokens,
+      total_output_tokens: GEMINI_REGIONAL_LOW_MAX_OUTPUT_TOKENS,
+      total_thought_tokens: GEMINI_REGIONAL_MEDIUM_THOUGHT_TOKEN_ALLOWANCE,
+      total_tokens: inputTokens + GEMINI_REGIONAL_LOW_MAX_OUTPUT_TOKENS + GEMINI_REGIONAL_MEDIUM_THOUGHT_TOKEN_ALLOWANCE,
+      total_cached_tokens: 0,
+      total_tool_use_tokens: 0,
+      input_tokens_by_modality: [{ modality: 'image', tokens: imageTokens }, { modality: 'text', tokens: inputTokens - imageTokens }],
+      output_tokens_by_modality: [{ modality: 'image', tokens: 1120 }],
+    }, '1K')!;
+    expect(medium).toBeGreaterThanOrEqual(worstActual.chargedMicros);
+    // Guard against dropping the explicit thought-token allowance or output headroom from the regional bound.
+    expect(medium).toBeGreaterThanOrEqual(Math.ceil(
+      inputTokens * price.input
+      + GEMINI_REGIONAL_LOW_MAX_OUTPUT_TOKENS * price.imageOutput
+      + GEMINI_REGIONAL_MEDIUM_THOUGHT_TOKEN_ALLOWANCE * price.textOutput
+      + price.image1K,
+    ));
+  }
+
+  // Heavy realistic medium thinking (4,096 thought tokens + 1K image + 512 text) also stays well under the 1K bound.
+  const heavyThought = geminiImageActualCost(geminiModel, {
+    total_input_tokens: 2715,
+    initial_input_tokens: 2715,
+    total_output_tokens: 1632,
+    total_thought_tokens: 4096,
+    total_tokens: 2715 + 1632 + 4096,
+    total_cached_tokens: 0,
+    total_tool_use_tokens: 0,
+    input_tokens_by_modality: [{ modality: 'image', tokens: 2300 }, { modality: 'text', tokens: 415 }],
+    output_tokens_by_modality: [{ modality: 'image', tokens: 1120 }, { modality: 'text', tokens: 512 }],
+  }, '1K')!;
+  expect(geminiRegionalLowCostBound(geminiModel, 1152, 928, maxRegionalPromptBytes, 'medium')!)
+    .toBeGreaterThanOrEqual(heavyThought.chargedMicros);
+
+  // 2K regional medium bound covers worst-case 2K actual cost and stays well under the $0.20 2K regional budget.
+  const bound2K = geminiRegional2KCostBound(geminiModel, 2528, 1696, maxRegionalPromptBytes, 'medium')!;
+  expect(bound2K).toBeLessThanOrEqual(200_000);
+  const input2K = 2 * (2 * Math.ceil(2528 / 768) * Math.ceil(1696 / 768) * 258 + maxRegionalPromptBytes + 512);
+  const worst2KActual = geminiImageActualCost(geminiModel, {
+    total_input_tokens: input2K,
+    initial_input_tokens: input2K,
+    total_output_tokens: GEMINI_REGIONAL_LOW_MAX_OUTPUT_TOKENS,
+    total_thought_tokens: GEMINI_REGIONAL_MEDIUM_THOUGHT_TOKEN_ALLOWANCE,
+    total_tokens: input2K + GEMINI_REGIONAL_LOW_MAX_OUTPUT_TOKENS + GEMINI_REGIONAL_MEDIUM_THOUGHT_TOKEN_ALLOWANCE,
+    total_cached_tokens: 0,
+    total_tool_use_tokens: 0,
+    input_tokens_by_modality: [{ modality: 'image', tokens: 6192 }, { modality: 'text', tokens: input2K - 6192 }],
+    output_tokens_by_modality: [{ modality: 'image', tokens: 1680 }],
+  }, '2K')!;
+  expect(bound2K).toBeGreaterThanOrEqual(worst2KActual.chargedMicros);
 });
 const interactionsUsage = {
   total_input_tokens: 2577, initial_input_tokens: 2715, total_output_tokens: 1393, total_thought_tokens: 10,

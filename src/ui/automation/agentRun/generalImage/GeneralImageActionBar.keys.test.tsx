@@ -162,4 +162,36 @@ describe('engine result review keys', () => {
     expect(keep.getAttribute('title')).toBe(`${COPY.keep} (K)`);
     expect(screen.getByRole('button', { name: COPY.discardResult }).getAttribute('aria-keyshortcuts')).toBe('Escape');
   });
+
+  it('Escape closes an open 1:1 loupe first from anywhere in Ask, and the next Escape discards as before', () => {
+    const onDiscard = vi.fn();
+    const input = props({ direction: 'warmer' });
+    const { layer, canvasReviewRef, holdBefore, panelControl } = mount(input, { onDiscard });
+    let open = false;
+    const closeLoupe = vi.fn(() => { const was = open; open = false; return was; });
+    canvasReviewRef.current = { element: layer, before: false, holdBefore, closeLoupe };
+    const editor = vi.fn();
+    window.addEventListener('keydown', editor);
+    try {
+      // The result's own buttons, a panel control, the Ask box with words in it, and nothing focused at all.
+      for (const target of [layer.querySelector('#o2')!, panelControl, screen.getByRole('textbox'), document.body]) {
+        open = true;
+        expect(fireEvent.keyDown(target, { key: 'Escape' })).toBe(false);
+        expect(open).toBe(false);
+        expect(onDiscard).not.toHaveBeenCalled();
+      }
+      expect(editor).not.toHaveBeenCalled();
+    } finally { window.removeEventListener('keydown', editor); }
+    // A chord or an input-method composition is not the loupe's Escape.
+    open = true;
+    fireEvent.keyDown(panelControl, { key: 'Escape', metaKey: true });
+    fireEvent.keyDown(panelControl, { key: 'Escape', isComposing: true });
+    expect(open).toBe(true);
+    open = false;
+    fireEvent.keyDown(panelControl, { key: 'Escape' });
+    expect(onDiscard).toHaveBeenCalledOnce();
+    // With the loupe closed, Escape from nowhere is not Ask's to take.
+    expect(fireEvent.keyDown(document.body, { key: 'Escape' })).toBe(true);
+    expect(onDiscard).toHaveBeenCalledOnce();
+  });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { dilate, erode, labelComponents, nearestSiteIndex, squaredDistanceTransform } from './morphology';
+import { dilate, erode, labelComponents, nearestSiteIndex, siteBounds, squaredDistanceTransform } from './morphology';
 
 /** Deterministic pseudo-random mask (LCG), so the parity sweep is reproducible. */
 function randomMask(width: number, height: number, density: number, seed: number): Uint8Array {
@@ -101,5 +101,38 @@ describe('marketplace morphology', () => {
     sites[0] = 1; sites[8] = 1;
     const nearest = nearestSiteIndex(sites, 9, 1, 3);
     expect(Array.from(nearest)).toEqual([0, 0, 0, 0, -1, 8, 8, 8, 8]);
+  });
+
+  it('dilates a sparse mask inside its own neighbourhood with the same bits as a whole-frame transform', () => {
+    /** The whole-frame dilation this module used before it cropped to the sites. */
+    const frameDilate = (mask: Uint8Array, width: number, height: number, radius: number) => {
+      const distance = squaredDistanceTransform(mask, width, height);
+      return Uint8Array.from(distance, value => (value <= radius * radius ? 1 : 0));
+    };
+    const w = 41, h = 29;
+    const at = (points: readonly (readonly [number, number])[], value = 1) => {
+      const mask = new Uint8Array(w * h);
+      for (const [x, y] of points) mask[y * w + x] = value;
+      return mask;
+    };
+    const masks = [
+      at([[20, 14]]), at([[0, 0]]), at([[40, 28]]), at([[3, 27], [5, 26]]), at([[18, 10], [22, 11], [19, 13]], 255),
+      randomMask(w, h, 0.01, 11), randomMask(w, h, 0.002, 12),
+    ];
+    let cropped = 0;
+    for (const mask of masks) {
+      for (const radius of [1, 2, 2.5, 4, 7]) {
+        const crop = siteBounds(mask, w, h, Math.ceil(radius));
+        if (crop && crop.width * crop.height < w * h) cropped += 1;
+        const fast = Array.from(dilate(mask, w, h, radius));
+        expect(fast).toEqual(Array.from(frameDilate(mask, w, h, radius)));
+        expect(fast).toEqual(Array.from(bruteDilate(mask, w, h, radius)));
+      }
+    }
+    // The parity above covers the cropped path, not only whole-frame crops.
+    expect(cropped).toBeGreaterThan(20);
+    expect(Array.from(dilate(new Uint8Array(w * h), w, h, 3))).toEqual(new Array(w * h).fill(0));
+    expect(siteBounds(new Uint8Array(w * h), w, h, 3)).toBeNull();
+    expect(siteBounds(at([[1, 2], [6, 4]]), w, h, 2)).toEqual({ x: 0, y: 0, width: 9, height: 7 });
   });
 });

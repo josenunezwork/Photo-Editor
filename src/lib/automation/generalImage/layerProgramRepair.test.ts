@@ -413,7 +413,11 @@ describe('layerProgramRepair', () => {
       expect((altAction.step.patch as { source?: { params?: { unmixEdges?: boolean } } }).source?.params?.unmixEdges).toBe(true);
     }
     expect(altAction.suggestedFix.onDevice).toBe(true);
-    expect(altAction.suggestedFix.label).toContain('competing');
+    // The person sees what differs in plain words, never the competition's internal vocabulary.
+    expect(altAction.suggestedFix.label).toBe(COPY.alternativeFix.colourEdges);
+    expect(altAction.suggestedFix.description).toBe(COPY.alternativeFix.description);
+    const jargon = /compet|runner-up|candidate|pass\b|on-device|inpaint|grounding/i;
+    for (const words of Object.values(COPY.alternativeFix)) expect(words).not.toMatch(jargon);
 
     // 2. `protected-detail` with `about: 'what'` expands protection ring first before switching source.
     const hwDoubt: Doubt = {

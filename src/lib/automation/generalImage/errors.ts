@@ -109,14 +109,72 @@ export type GeneralImageImageServiceFailureKind = 'billing' | 'auth' | 'model-un
 export type GeneralImageDispatchState = 'sent' | 'notSent' | 'unknown';
 
 export const GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION = 'general-image-response-diagnostic-v1' as const;
+export const GENERAL_IMAGE_RESPONSE_FINISH_REASONS = Object.freeze([
+  'STOP',
+  'MAX_TOKENS',
+  'SAFETY',
+  'RECITATION',
+  'LANGUAGE',
+  'OTHER',
+  'BLOCKLIST',
+  'PROHIBITED_CONTENT',
+  'SPII',
+  'MALFORMED_FUNCTION_CALL',
+  'IMAGE_SAFETY',
+  'IMAGE_PROHIBITED_CONTENT',
+  'IMAGE_RECITATION',
+  'IMAGE_OTHER',
+  'NO_IMAGE',
+  'UNEXPECTED_TOOL_CALL',
+  'TOO_MANY_TOOL_CALLS',
+  'CONTENT_FILTER',
+  'CONTENT_BLOCKED',
+  'CUSTOM',
+  'COMPLETED',
+  'INCOMPLETE',
+  'FAILED',
+  'CANCELLED',
+  'IN_PROGRESS',
+  'REQUIRES_ACTION',
+  'UNKNOWN',
+] as const);
+export type GeneralImageResponseFinishReason = (typeof GENERAL_IMAGE_RESPONSE_FINISH_REASONS)[number];
+
+const PLAIN_RESPONSE_DIAGNOSTIC_REASONS: ReadonlySet<string> = new Set([
+  'response-json',
+  'image-mime',
+  'image-encoding',
+  'jpeg-profile',
+  'image-decode',
+]);
+const ENVELOPE_RESPONSE_DIAGNOSTIC_REASONS: ReadonlySet<string> = new Set(['response-envelope', 'image-count']);
+const RESPONSE_FINISH_REASON_SET: ReadonlySet<string> = new Set(GENERAL_IMAGE_RESPONSE_FINISH_REASONS);
+const RESPONSE_STEP_SUMMARY_RE = /^[a-z0-9_:,;()=[\]-]{1,160}$/;
+
 export type GeneralImageImageResponseDiagnostic =
-  | Readonly<{ revision: typeof GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION; reason: 'response-json' | 'response-envelope' | 'image-count' | 'image-mime' | 'image-encoding' | 'jpeg-profile' | 'image-decode' }>
+  | Readonly<{ revision: typeof GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION; reason: 'response-json' | 'image-mime' | 'image-encoding' | 'jpeg-profile' | 'image-decode' }>
+  | Readonly<{ revision: typeof GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION; reason: 'response-envelope' | 'image-count'; finishReason?: GeneralImageResponseFinishReason; stepSummary?: string }>
   | Readonly<{ revision: typeof GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION; reason: 'image-geometry'; expectedWidth: number; expectedHeight: number; observedWidth: number; observedHeight: number }>;
 
-/** Diagnostics retain only closed decode stages and bounded dimensions, never provider text or image content. */
+/** Diagnostics retain only closed decode stages, closed finish reasons, bounded step summaries and dimensions, never provider text or image content. */
 export function parseGeneralImageImageResponseDiagnostic(value: unknown): GeneralImageImageResponseDiagnostic | null {
   const plain = readExactDataRecord(value, { required: ['revision', 'reason'] });
-  if (plain?.revision === GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION && typeof plain.reason === 'string' && ['response-json', 'response-envelope', 'image-count', 'image-mime', 'image-encoding', 'jpeg-profile', 'image-decode'].includes(plain.reason)) return Object.freeze({ revision: GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, reason: plain.reason }) as GeneralImageImageResponseDiagnostic;
+  if (plain?.revision === GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION && typeof plain.reason === 'string' && (PLAIN_RESPONSE_DIAGNOSTIC_REASONS.has(plain.reason) || ENVELOPE_RESPONSE_DIAGNOSTIC_REASONS.has(plain.reason))) {
+    return Object.freeze({ revision: GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, reason: plain.reason }) as GeneralImageImageResponseDiagnostic;
+  }
+  const envelope = readExactDataRecord(value, { required: ['revision', 'reason'], optional: ['finishReason', 'stepSummary'] });
+  if (envelope?.revision === GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION && typeof envelope.reason === 'string' && ENVELOPE_RESPONSE_DIAGNOSTIC_REASONS.has(envelope.reason)) {
+    const hasFinish = Object.hasOwn(envelope, 'finishReason');
+    const hasSummary = Object.hasOwn(envelope, 'stepSummary');
+    if (hasFinish && (typeof envelope.finishReason !== 'string' || !RESPONSE_FINISH_REASON_SET.has(envelope.finishReason))) return null;
+    if (hasSummary && (typeof envelope.stepSummary !== 'string' || !RESPONSE_STEP_SUMMARY_RE.test(envelope.stepSummary))) return null;
+    return Object.freeze({
+      revision: GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION,
+      reason: envelope.reason as 'response-envelope' | 'image-count',
+      ...(hasFinish ? { finishReason: envelope.finishReason as GeneralImageResponseFinishReason } : {}),
+      ...(hasSummary ? { stepSummary: envelope.stepSummary as string } : {}),
+    });
+  }
   const geometry = readExactDataRecord(value, { required: ['revision', 'reason', 'expectedWidth', 'expectedHeight', 'observedWidth', 'observedHeight'] });
   if (!geometry || geometry.revision !== GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION || geometry.reason !== 'image-geometry' || ![geometry.expectedWidth, geometry.expectedHeight, geometry.observedWidth, geometry.observedHeight].every(dimension => typeof dimension === 'number' && Number.isSafeInteger(dimension) && dimension >= 1 && dimension <= 65535)) return null;
   return Object.freeze({ revision: GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, reason: 'image-geometry', expectedWidth: geometry.expectedWidth as number, expectedHeight: geometry.expectedHeight as number, observedWidth: geometry.observedWidth as number, observedHeight: geometry.observedHeight as number });

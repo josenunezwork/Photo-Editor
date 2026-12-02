@@ -613,3 +613,51 @@ it('renders the Local/Enhanced pill, settled spend counter, post-verifier zero-o
   view.rerender(<GeneralImageCanvasResult {...props} outsidePreservedVerified={false} />);
   expect(workspace.querySelector('[data-general-image-zero-outside-badge="true"]')).toBeNull();
 });
+
+it('keeps the result bar in one place while status lines under its buttons come and go', () => {
+  Object.defineProperty(workspace, 'clientWidth', { configurable: true, value: 900 });
+  Object.defineProperty(workspace, 'clientHeight', { configurable: true, value: 700 });
+  // jsdom has no layout: the button row is 32 px and each status line under it adds 20 px to the whole bar.
+  const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+    return this.matches('[data-general-image-canvas-result-bar]') ? 32 + this.querySelectorAll(':scope > p').length * 20 : 32;
+  });
+  try {
+    // The photo starts 50 px down: room above it for the 32 px row, not for the row with a status line under it.
+    const doc = createBlankDocument(200, 100, 'Product');
+    act(() => useEditorStore.setState({ document: doc, viewport: { zoom: 2, panX: 30, panY: 50 } }));
+    const props: GeneralImageCanvasResultProps = { candidateId: 'candidate-1', pixels, documentId: doc.id, keepLabel: 'Keep This Result', busy: false,
+      keepBlockedReason: 'Checking whether this draft can be kept…', onKeep: vi.fn(), onTryAgain: vi.fn(), onDiscard: vi.fn() };
+    const view = render(<GeneralImageCanvasResult {...props} />);
+    const bar = () => workspace.querySelector<HTMLElement>('[data-general-image-canvas-result-bar="true"]')!;
+    const seat = () => [bar().style.top, bar().style.bottom, bar().dataset.generalImageResultGrow];
+    expect(seat()).toEqual(['12px', '', 'down']);
+    view.rerender(<GeneralImageCanvasResult {...props} keepBlockedReason={undefined} />);
+    expect(seat()).toEqual(['12px', '', 'down']);
+    // At the bottom the bar is anchored by its lower edge and its lines stack upward, so the row stays put there too.
+    act(() => useEditorStore.setState({ viewport: { zoom: 2, panX: 30, panY: 0 } }));
+    view.rerender(<GeneralImageCanvasResult {...props} />);
+    expect(seat()).toEqual(['', `${700 - 206 - 32}px`, 'up']);
+    expect(bar().className).toContain('flex-col-reverse');
+  } finally {
+    height.mockRestore();
+    Reflect.deleteProperty(workspace, 'clientWidth');
+    Reflect.deleteProperty(workspace, 'clientHeight');
+  }
+});
+
+it('lets the review keys close the open 1:1 loupe without discarding the result', () => {
+  const reviewRef = createRef<GeneralImageCanvasReview | null>();
+  const onDiscard = vi.fn();
+  show({ reviewRef, onDiscard, loupeSource: { width: 2, height: 1, rgbaBase64: 'AQID/wECAw8=' } });
+  const loupeBtn = screen.getByRole('button', { name: COPY.loupeOpen });
+  expect(reviewRef.current?.closeLoupe?.()).toBe(false);
+  fireEvent.click(loupeBtn);
+  expect(workspace.querySelector('[data-general-image-loupe="true"]')).not.toBeNull();
+  act(() => { expect(reviewRef.current?.closeLoupe?.()).toBe(true); });
+  expect(workspace.querySelector('[data-general-image-loupe="true"]')).toBeNull();
+  // Escape on the 1:1 button itself, where a click leaves focus, closes the loupe and never reaches Discard.
+  fireEvent.click(loupeBtn);
+  expect(fireEvent.keyDown(loupeBtn, { key: 'Escape' })).toBe(false);
+  expect(workspace.querySelector('[data-general-image-loupe="true"]')).toBeNull();
+  expect(onDiscard).not.toHaveBeenCalled();
+});

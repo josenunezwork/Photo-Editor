@@ -1,6 +1,6 @@
+import { PAID_PATCH_PROMPT_LIMIT } from '@/lib/automation/generalImage/paidPatchPrompt';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  COMPOSITE_RELIGHT_PROMPT_MAX_CHARS,
   countCompositeRegistrationAnchors,
   partitionCompositeGroundingZones,
   type CompositeGenerativeGroundingDiagnostics,
@@ -210,7 +210,8 @@ describe('generalImageProgramWorkerSources Sandwich Mode B composite-relight int
 
     const dispatchGen = vi.fn(async (req: Parameters<NonNullable<import('@/lib/automation/generalImage/sources/types').SourceExecutionContext['runGenerative']>>[0]) => {
       expect(req.cropOnly).toBe(true);
-      expect(req.prompt.length).toBeLessThanOrEqual(COMPOSITE_RELIGHT_PROMPT_MAX_CHARS);
+      expect(req.prompt.length).toBeLessThanOrEqual(PAID_PATCH_PROMPT_LIMIT);
+      expect(req.patchKind).toBe('composite-relight');
       expect(req.prompt).toContain('contact occlusion');
       // Verify eroded subject interior is locked as unmasked (0) registration anchor so anchorCount > 0.
       const sentAnchors = countCompositeRegistrationAnchors(req.rgbCrop.data, req.alpha, req.rgbCrop.width, req.rgbCrop.height);

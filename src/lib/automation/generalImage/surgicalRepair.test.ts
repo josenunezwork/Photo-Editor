@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { detectDamage, type DamageInput } from './damageDetectors';
+import { DAMAGE_KINDS, detectDamage, type DamageInput } from './damageDetectors';
+import { describeSurgicalDefect, paidPatchPrompt } from './paidPatchPrompt';
 import { boundedRepairDelta, repairSurgicalDamage, surgicalWriteMask, validatePaidSurgicalRepair, validateScopedFallbackRepair } from './surgicalRepair';
 
 const width = 32, height = 24;
@@ -283,6 +284,135 @@ describe('surgical repair', () => {
 
     console.info('validatePaidSurgicalRepair:occluded', {
       reached: 5, accepted: Number(accepted !== null), adversarialRejected: 4,
+    });
+  });
+
+  it('maps every surgical DamageKind to a plain-English phrase without kebab slugs', () => {
+    for (const kind of DAMAGE_KINDS) {
+      const phrase = describeSurgicalDefect(kind);
+      expect(phrase.length).toBeGreaterThan(0);
+      expect(phrase).not.toContain('-');
+      const prompt = paidPatchPrompt('', { kind: 'surgical-repair', defectKind: kind, width: 1024, height: 1024 });
+      expect(prompt).not.toContain(kind);
+      expect(prompt).toContain(phrase);
+    }
+  });
+
+  it('recovers hardware hidden entirely under removed translucent ink and rejects paid candidates that duplicate hardware', () => {
+    const w = 144, h = 112;
+    const pAt = (x: number, y: number) => y * w + x;
+    const baseData = new Uint8Array(w * h * 4);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const tone = 162 + Math.round((x / w) * 40) - Math.round((y / h) * 14);
+      baseData.set([tone, tone - 2, tone - 4, 255], pAt(x, y) * 4);
+    }
+    const drawStamp = (data: Uint8Array, x0: number, y0: number, mask?: Uint8Array) => {
+      const glyph = [
+        '1111001111',
+        '1001001001',
+        '0010001111',
+        '0100001000',
+        '1111001000',
+      ];
+      for (let dy = 0; dy < glyph.length; dy++) {
+        for (let dx = 0; dx < glyph[dy]!.length; dx++) {
+          if (glyph[dy]![dx] !== '1') continue;
+          for (let sy = 0; sy < 2; sy++) for (let sx = 0; sx < 2; sx++) {
+            const p = pAt(x0 + dx * 2 + sx, y0 + dy * 2 + sy);
+            data.set([20, 22, 24, 255], p * 4);
+            if (mask) mask[p] = 255;
+          }
+        }
+      }
+    };
+    // Plant a dark stamp hidden completely inside the translucent red ink block (x=28..88, y=28..84),
+    // plus an intact donor stamp outside the ink at (104, 22).
+    const truthData = baseData.slice();
+    const hiddenMask = new Uint8Array(w * h);
+    drawStamp(truthData, 48, 50, hiddenMask);
+    drawStamp(truthData, 104, 22);
+
+    const markCore = new Uint8Array(w * h);
+    const sourceData = truthData.slice();
+    const ink = [224, 36, 23] as const;
+    for (let y = 28; y < 84; y++) for (let x = 28; x < 88; x++) {
+      const p = pAt(x, y);
+      markCore[p] = 255;
+      const o = p * 4;
+      for (let c = 0; c < 3; c++) sourceData[o + c] = Math.round(truthData[o + c]! * 0.38 + ink[c]! * 0.62);
+    }
+    // Draft cleanly removed the red ink but erased the hidden stamp underneath; nothing outside markCore was damaged.
+    const draftData = baseData.slice();
+    drawStamp(draftData, 104, 22);
+    const authorizedWriteMask = new Uint8Array(w * h).fill(255);
+    // Protect a strip right outside the stamp to assert zero collateral writes.
+    for (let y = 48; y < 64; y++) for (let x = 70; x < 74; x++) authorizedWriteMask[pAt(x, y)] = 0;
+
+    const input: DamageInput = {
+      source: { width: w, height: h, data: sourceData },
+      draft: { width: w, height: h, data: draftData },
+      authorizedWriteMask,
+      markCore,
+      sourceExclusion: markCore.slice(),
+      sigmaFlat: 1,
+    };
+    // Baseline detectDamage sees 0 defects outside sourceExclusion, while repairSurgicalDamage recovers via B12 through-ink.
+    expect(detectDamage(input).findings).toHaveLength(0);
+    const repaired = repairSurgicalDamage(input);
+    expect(repaired.triggered).toBeGreaterThan(0);
+    expect(repaired.throughInkRecoveredPixels ?? 0).toBeGreaterThan(40);
+    expect(repaired.hardwareInventory?.admitted).toBe(true);
+    let hiddenErrBefore = 0, hiddenErrAfter = 0, hiddenPx = 0;
+    for (let p = 0; p < w * h; p++) {
+      if (!hiddenMask[p]) continue;
+      hiddenPx++;
+      const o = p * 4;
+      hiddenErrBefore += Math.abs(draftData[o]! - truthData[o]!);
+      hiddenErrAfter += Math.abs(repaired.raster.data[o]! - truthData[o]!);
+    }
+    expect(hiddenErrAfter / hiddenPx).toBeLessThan((hiddenErrBefore / hiddenPx) * 0.25);
+    expect(boundedRepairDelta(input.draft, repaired.raster, authorizedWriteMask)).not.toBeNull();
+
+    // Clean sham (draft === truth) stays byte-identical with zero recovered pixels.
+    const sham = repairSurgicalDamage({ ...input, draft: { width: w, height: h, data: truthData.slice() } });
+    expect(sham.raster.data).toEqual(truthData);
+    expect(sham.throughInkRecoveredPixels).toBeUndefined();
+
+    // Paid surgical validation must reject an adversarial candidate that introduces a duplicated donor stamp.
+    const dupScope = new Uint8Array(w * h);
+    const dupDefect = new Uint8Array(w * h);
+    for (let y = 58; y < 86; y++) for (let x = 98; x < 130; x++) {
+      dupScope[pAt(x, y)] = 255;
+      dupDefect[pAt(x, y)] = 255;
+    }
+    const checkpointData = truthData.slice();
+    // Make checkpoint slightly off on dupDefect so witness allows moving toward reference, while adversarial candidate stamps a duplicate '2P'.
+    for (let p = 0; p < w * h; p++) {
+      if (dupDefect[p]) checkpointData[p * 4] = Math.min(255, checkpointData[p * 4]! + 18);
+    }
+    const adversarialData = truthData.slice();
+    drawStamp(adversarialData, 104, 64);
+    const fakeRef = { width: w, height: h, data: adversarialData.slice() };
+    const evidence = {
+      finding: { kind: 'erased-or-duplicated-hardware' as const, defectSubMask: dupDefect, pixels: 32 * 28 },
+      inspection: {
+        findings: [],
+        reference: fakeRef,
+        referenceMask: dupScope.slice(),
+        observedReferenceMask: dupScope.slice(),
+        reached: 1,
+        adversarialRejected: 0,
+      },
+      markCore,
+      scope: dupScope,
+      source: { width: w, height: h, data: sourceData },
+      authorizedWriteMask,
+      sourceExclusion: markCore.slice(),
+    };
+    expect(validatePaidSurgicalRepair({ width: w, height: h, data: checkpointData }, { width: w, height: h, data: adversarialData }, evidence, [])).toBeNull();
+
+    console.info('repairSurgicalDamage:throughInk', {
+      reached: 3, triggered: repaired.triggered, recovered: repaired.throughInkRecoveredPixels, adversarialRejected: 1,
     });
   });
 });

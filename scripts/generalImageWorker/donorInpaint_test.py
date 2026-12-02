@@ -1,8 +1,11 @@
 """Unit tests for same-photo periodic donor patching (donorInpaint.py)."""
+import tracemalloc
 import unittest
+from unittest import mock
 import numpy as np
 from scipy import ndimage
 
+import donorInpaint as donor_mod
 from donorInpaint import (
     _clean_donor_taps,
     _estimate_local_rectification,
@@ -567,6 +570,84 @@ class DonorInpaintTest(unittest.TestCase):
             self.assertEqual(int(np.count_nonzero(res["pixels"][mask, 2] > 230)), 0)
             fills.append(res["pixels"][mask])
         np.testing.assert_array_equal(*fills)
+
+    def test_rectified_donor_stays_within_peak_memory_bound_on_large_perspective_scene(self):
+        # 1 MP perspective multi-bay wall with a large mask (~30k px) that exercises outer FFT,
+        # rectification warp, recursive shift search, and sparse harmonic solve.
+        h, w = 1000, 1000
+        cy, cx = h * 0.5, w * 0.5
+        yy, xx = np.mgrid[0:h, 0:w].astype(np.float64)
+        xc, yc = xx - cx, yy - cy
+        denom = np.maximum(0.25, 1.0 - 0.00032 * xc)
+        u, v = xc / denom, yc / denom
+        bay_w = 150.0
+        bay_u = np.mod(u + 750.0, bay_w)
+        base = 166.0 + 0.015 * xc + 0.01 * yc
+        v_seam = (bay_u < 3.0) | (bay_u > bay_w - 3.0)
+        h_rail = (np.abs(v + 360.0) < 3.0) | (np.abs(v - 360.0) < 3.0) | (np.abs(v) < 3.0)
+        in_lv = (bay_u >= 18.0) & (bay_u <= bay_w - 18.0) & (np.abs(v) >= 24.0) & (np.abs(v) <= 330.0)
+        lv = np.mod(v + 480.0, 18.0)
+        luma = np.where(in_lv & (lv < 4.5), base + 34.0, np.where(in_lv & (lv < 9.0), base - 54.0, base))
+        luma = np.where(v_seam | h_rail, 48.0, luma)
+        on_wall = (np.abs(v) <= 363.0) & (np.abs(u) <= 600.0)
+        luma = np.where(on_wall, luma, 242.0)
+        truth = np.full((h, w, 4), 255, dtype=np.uint8)
+        truth[..., 0] = np.clip(np.rint(luma - 4.0), 0, 255).astype(np.uint8)
+        truth[..., 1] = np.clip(np.rint(luma), 0, 255).astype(np.uint8)
+        truth[..., 2] = np.clip(np.rint(luma + 6.0), 0, 255).astype(np.uint8)
+        mask = np.zeros((h, w), dtype=bool)
+        mask[560:720, 390:580] = True
+        marked = truth.copy()
+        marked[mask, :3] = (232, 46, 52)
+
+        tracemalloc.start()
+        try:
+            tracemalloc.reset_peak()
+            res = donor_inpaint(marked, mask, enable_rectification=True)
+            _, peak_bytes = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+
+        peak_mb = peak_bytes / (1024 * 1024)
+        self.assertEqual(res["measurements"]["donorApplied"], 1, res["measurements"])
+        self.assertEqual(res["measurements"]["donorVerified"], 1, res["measurements"])
+        self.assertEqual(res["measurements"].get("donorRectified"), 1, res["measurements"])
+        np.testing.assert_array_equal(res["pixels"][~mask], marked[~mask])
+        np.testing.assert_array_equal(res["pixels"][..., 3], marked[..., 3])
+        mae = float(np.abs(res["pixels"][mask, :3].astype(np.float32) - truth[mask, :3]).mean())
+        self.assertLess(mae, 6.0, f"Expected accurate rectified fill on 1 MP scene, got MAE={mae:.2f}")
+        self.assertLess(peak_mb, 220.0, f"Peak traced memory {peak_mb:.1f} MiB exceeds 220 MiB worker budget")
+
+    def test_rectified_donor_downsamples_oversized_rectified_canvas_and_keeps_accuracy(self):
+        truth = self._build_perspective_louver_wall(a=-0.00058)
+        mask = np.zeros(truth.shape[:2], dtype=bool)
+        mask[192:250, 212:278] = True
+        marked = truth.copy()
+        marked[mask, :3] = (232, 46, 52)
+
+        inv_scales: list[float] = []
+        orig_warp = donor_mod._warp_rectified_context
+
+        def spy_warp(*args, **kwargs):
+            inv_scales.append(float(kwargs.get("inv_scale", 1.0)))
+            return orig_warp(*args, **kwargs)
+
+        with (
+            mock.patch.object(donor_mod, "_MAX_RECT_SEARCH_PIXELS", 150_000),
+            mock.patch.object(donor_mod, "_warp_rectified_context", side_effect=spy_warp),
+        ):
+            res = donor_inpaint(marked, mask, enable_rectification=True)
+
+        self.assertTrue(any(s > 1.05 for s in inv_scales), f"Expected bounded downscale path, saw inv_scales={inv_scales}")
+        self.assertEqual(res["measurements"]["donorApplied"], 1, res["measurements"])
+        self.assertEqual(res["measurements"]["donorVerified"], 1, res["measurements"])
+        self.assertEqual(res["measurements"].get("donorRectified"), 1, res["measurements"])
+        np.testing.assert_array_equal(res["pixels"][~mask], marked[~mask])
+        baseline = donor_inpaint(marked, mask, enable_rectification=False)
+        base_mae = float(np.abs(baseline["pixels"][mask, :3].astype(np.float32) - truth[mask, :3]).mean())
+        mae = float(np.abs(res["pixels"][mask, :3].astype(np.float32) - truth[mask, :3]).mean())
+        self.assertLess(mae, 7.5, f"Expected accurate fill from downsampled rectified search, got MAE={mae:.2f}")
+        self.assertLess(mae, base_mae * 0.45, f"Expected >=55% MAE drop: {base_mae:.2f} -> {mae:.2f}")
 
 
 if __name__ == "__main__":

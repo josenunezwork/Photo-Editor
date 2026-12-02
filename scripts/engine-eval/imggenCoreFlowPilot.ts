@@ -16,7 +16,6 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { inflateSync } from 'node:zlib';
 import {
-  buildCompositeRelightPrompt,
   fuseCompositeGenerativeGrounding,
   partitionCompositeGroundingZones,
   type CompositeGenerativeGroundingDiagnostics,
@@ -26,7 +25,7 @@ import type { PixelRect, Raster, ResolvedMatte, RgbCrop } from '@/lib/automation
 import { projectReplacementMarkOntoCleanPlate } from '@/lib/automation/generalImage/logoPlacement';
 import { computeRing, DEFAULT_MATTE_BAND_PX } from '@/lib/automation/generalImage/matteExpr';
 import { completePaidMarkFootprint } from '@/lib/automation/generalImage/paidMarkFootprint';
-import { paidPatchPrompt } from '@/lib/automation/generalImage/paidPatchPrompt';
+import { detectPaidPatchKind, openAIPaidPatchPrompt, paidPatchPrompt, PaidPatchSubjectError, type PaidPatchKind } from '@/lib/automation/generalImage/paidPatchPrompt';
 import {
   compositeWithInwardMaskLock,
   detectBoundarySpillDiscontinuity,
@@ -59,6 +58,8 @@ import {
   type GeminiFocusWindow,
   type GeminiFrameMapping,
 } from '../generalImageWorker/geminiFrameMapping';
+import { geminiEditInput, geminiRegionalPromptBytes, geminiThinkingLevelForPatchKind } from '../generalImageWorker/geminiEditInput';
+import { summarizeGeminiResponseEnvelope } from '../generalImageWorker/geminiImageService';
 import { generativePreservationMode, restoreGenerativeDetail } from '../generalImageWorker/generativeDetailRestoration';
 import { correctGenerativeDrift, GENERATIVE_DRIFT_RING_LIMITS } from '../generalImageWorker/generativeDriftCorrection';
 import {
@@ -91,7 +92,6 @@ export const PILOT_HARD_MAX_CAP_USD = 25;
 export const SINGLE_CALL_ABORT_MICROS = 500_000;
 export const MAX_CALLS_PER_CASE = 2;
 export const DEFAULT_PROVIDER_RETRY_BACKOFF_MS = 1_500;
-export const PROMPT_MAX_CHARS = 400;
 export const SPEND_LEDGER_FILENAME = 'spend-ledger.jsonl';
 export const PILOT_RECEIPT_FILENAME = 'pilot-receipt.json';
 export const RAW_RESPONSES_DIRNAME = 'raw-responses';
@@ -408,22 +408,6 @@ export function parsePilotCliArgs(argv: readonly string[]): PilotCliOptions {
   });
 }
 
-/** Positive finished-region prompt templates per core-flow task, strictly bounded to 400 chars. */
-export function buildPilotPrompt(kind: PilotTaskKind, detail: string): string {
-  const cleanDetail = detail.replace(/\s+/gu, ' ').trim();
-  const base: Record<PilotTaskKind, string> = {
-    remove: 'Magnified crop of an existing photograph; keep exact framing, scale, perspective, and every pixel outside the white mask unchanged. Inside the mask, seamlessly continue the surrounding surface material, lighting gradient, fine grain, and crossing seams or rails. Preserve all unmarked labels, locks, and hardware in place. Add no new text, numbers, logos, or objects.',
-    replace: 'Magnified crop of an existing photograph; keep exact framing, scale, and every pixel outside the white mask unchanged. Inside the mask, replace the marked area with the requested surface graphic matching surrounding perspective, directional lighting, shadow falloff, and micro-grain. Preserve adjacent seams, hardware, and labels. Add no extra text or artifacts.',
-    add: 'Magnified crop of an existing photograph; keep exact framing, scale, and every pixel outside the white mask unchanged. Inside the mask, integrate the added subject or graphic naturally onto the photographed surface with consistent perspective, contact shadow, ambient occlusion, colour temperature, and camera grain. Do not alter unmarked product edges, hardware, or background.',
-    repair: 'Magnified crop of a photograph after an edit; keep exact framing, scale, and every pixel outside the white mask unchanged. Inside the mask, cleanly reconstruct the damaged area so crossing rails, panel boundaries, tone, and fine surface grain match the intact surround continuously. Do not duplicate adjacent labels or invent new locks, text, or seams.',
-  };
-  const prefix = base[kind];
-  if (!cleanDetail) return prefix.slice(0, PROMPT_MAX_CHARS);
-  const room = PROMPT_MAX_CHARS - prefix.length - 1;
-  if (room <= 0) return prefix.slice(0, PROMPT_MAX_CHARS);
-  return `${prefix} ${cleanDetail.slice(0, room).replace(/[\uD800-\uDBFF]$/u, '')}`;
-}
-
 export interface SpendLedgerSnapshot {
   readonly spendCapMicros: number;
   readonly settledMicros: number;
@@ -683,6 +667,7 @@ export interface SingleCallPayload {
   readonly provider: PilotProvider;
   readonly model: string;
   readonly prompt: string;
+  readonly patchKind?: PaidPatchKind;
   readonly sourcePngBase64: string;
   readonly maskPngBase64: string;
   readonly carrierWidth: number;
@@ -702,6 +687,8 @@ export interface SingleCallReply {
   readonly fatalBillingOrAuth?: boolean;
   readonly errorReason?: string;
   readonly errorClass?: PilotProviderErrorClass;
+  readonly finishReason?: string;
+  readonly stepSummary?: string;
 }
 
 function sha256Hex(bytes: Uint8Array): string {
@@ -754,6 +741,15 @@ function selectPreCroppedCarrier(width: number, height: number, provider: PilotP
   return { ...chosen.canvas, mapping: chosen.mapping };
 }
 
+function pilotPatchKind(pilotCase: PilotCase): PaidPatchKind {
+  if (pilotCase.family === 'mark-replace' && hasExplicitSurfaceAsset(pilotCase)) return 'clean-plate';
+  if (pilotCase.family === 'cutout-composite-blend' && isG07CompositeFamily(pilotCase)) return 'composite-relight';
+  if (pilotCase.family === 'layer-paste-harmonize') return 'paste-harmonize';
+  if (pilotCase.taskKind === 'remove') return 'remove';
+  if (pilotCase.taskKind === 'repair') return 'surgical-repair';
+  return 'add-integrate';
+}
+
 export interface PreparedCarrierPlan {
   readonly focus: GeminiFocusWindow | null;
   readonly mapping: GeminiFrameMapping;
@@ -765,6 +761,8 @@ export interface PreparedCarrierPlan {
   readonly cropWidth: number;
   readonly cropHeight: number;
   readonly quoteMicros: number;
+  readonly prompt: string;
+  readonly patchKind: PaidPatchKind;
 }
 
 export function preparePilotCarrier(
@@ -772,7 +770,6 @@ export function preparePilotCarrier(
   completedAlpha: Uint8Array,
   provider: PilotProvider,
   model: string,
-  prompt: string,
 ): PreparedCarrierPlan | null {
   const { width, height, data: sourceData } = pilotCase.source;
   const maskRgba = alphaToRgbaMask(completedAlpha, width, height);
@@ -814,13 +811,20 @@ export function preparePilotCarrier(
     carrierHeight = mapping.carrierHeight;
   }
 
+  const kind = pilotPatchKind(pilotCase);
+  const thinkingLevel = geminiThinkingLevelForPatchKind(kind, true);
+  const brief = paidPatchPrompt({
+    kind, width: carrierWidth, height: carrierHeight, detail: pilotCase.promptDetail,
+    defectKind: kind === 'surgical-repair' ? pilotCase.family : undefined,
+  });
+  const prompt = provider === 'openai' ? openAIPaidPatchPrompt(brief) : brief;
   const cropSource = focus ? cropGeminiFocusWindow(sourceData, focus) : sourceData.slice();
   const cropMaskRgba = focus ? cropGeminiFocusWindow(maskRgba, focus) : maskRgba.slice();
   const cropWidth = focus ? focus.width : width;
   const cropHeight = focus ? focus.height : height;
 
   const quoteMicros = provider === 'gemini'
-    ? geminiRegionalLowCostBound(model, carrierWidth, carrierHeight, Buffer.byteLength(prompt, 'utf8'))
+    ? geminiRegionalLowCostBound(model, carrierWidth, carrierHeight, geminiRegionalPromptBytes(carrierWidth, carrierHeight, prompt), thinkingLevel)
     : (() => {
         const inputTokens = openAIImageInputTokenBound({
           model,
@@ -858,6 +862,8 @@ export function preparePilotCarrier(
     cropWidth,
     cropHeight,
     quoteMicros,
+    prompt,
+    patchKind: kind,
   };
 }
 
@@ -1474,7 +1480,7 @@ export async function loadInsertionBankPilotCases(
       family: row.family,
       taskKind,
       isCleanSham: false,
-      promptDetail: `Match the photographed substrate for ${row.family}.`,
+      promptDetail: '',
       source,
       incumbent: { width: source.width, height: source.height, data: source.data.slice() },
       truth,
@@ -1589,7 +1595,7 @@ export async function loadRedArtworkPilotCases(
       family: row.artwork ?? 'red-artwork',
       taskKind: 'remove',
       isCleanSham: false,
-      promptDetail: 'Remove the baked red promotional artwork and shadow cleanly across seams and metal doors.',
+      promptDetail: 'Continue the factory finish across seams and recover underlying printed lettering.',
       source,
       incumbent: { width: source.width, height: source.height, data: source.data.slice() },
       truth: null,
@@ -1667,7 +1673,7 @@ export function buildOfflineSmokeCases(): PilotCase[] {
       family: isCleanSham ? 'clean-sham' : `smoke-${taskKind}`,
       taskKind,
       isCleanSham,
-      promptDetail: `Offline smoke ${taskKind} verification.`,
+      promptDetail: taskKind === 'add' || taskKind === 'replace' ? 'a brushed brass nameplate' : '',
       source,
       incumbent: { width, height, data: sourceData.slice() },
       truth: { width, height, data: truthData },
@@ -1728,26 +1734,24 @@ async function runInternalSingleCall(): Promise<void> {
   process.stdout.write(`${JSON.stringify(reply)}\n`);
 }
 
-/** Builds the Gemini Interactions API JSON body, requesting the exact carrier aspect/size and pixel dimensions. */
-export function geminiPilotEditInstruction(payload: Pick<SingleCallPayload, 'carrierWidth' | 'carrierHeight' | 'prompt'>): string {
-  const dimensionInstruction = `Return exactly ${payload.carrierWidth} by ${payload.carrierHeight} pixels without reframing, cropping, zooming, or adding borders.`;
-  return `${dimensionInstruction} ${payload.prompt}`;
-}
-
 export function buildGeminiInteractionsRequestBody(payload: SingleCallPayload): string {
+  const patchKind = payload.patchKind ?? detectPaidPatchKind(payload.prompt);
+  const thinkingLevel = geminiThinkingLevelForPatchKind(patchKind, true);
   return JSON.stringify({
     model: payload.model,
-    input: [
-      { type: 'text', text: geminiPilotEditInstruction(payload) },
-      { type: 'image', mime_type: 'image/png', data: payload.sourcePngBase64 },
-      { type: 'text', text: 'The following image is an edit mask: white marks editable areas and black marks protected areas. It is not an image to add to the result.' },
-      { type: 'image', mime_type: 'image/png', data: payload.maskPngBase64 },
-    ],
+    input: geminiEditInput({
+      width: payload.carrierWidth,
+      height: payload.carrierHeight,
+      focused: true,
+      sourcePngBase64: payload.sourcePngBase64,
+      maskPngBase64: payload.maskPngBase64,
+      prompt: payload.prompt,
+    }),
     store: false,
     tools: [],
     generation_config: {
       max_output_tokens: GEMINI_REGIONAL_LOW_MAX_OUTPUT_TOKENS,
-      thinking_level: 'minimal',
+      thinking_level: thinkingLevel,
       tool_choice: 'none',
     },
     response_format: {
@@ -1774,10 +1778,13 @@ export function parseGeminiPilotResponse(payload: SingleCallPayload, parsed: unk
   const usage = isRecord(parsed) ? parsed.usage : undefined;
   const reportedUsage = extractReportedUsageNumbers(usage);
   const actual = geminiImageActualCost(payload.model, usage, payload.imageSize);
-  const quote = geminiRegionalLowCostBound(payload.model, payload.carrierWidth, payload.carrierHeight, Buffer.byteLength(payload.prompt, 'utf8')) ?? 150_000;
+  const patchKind = payload.patchKind ?? detectPaidPatchKind(payload.prompt);
+  const thinkingLevel = geminiThinkingLevelForPatchKind(patchKind, true);
+  const quote = geminiRegionalLowCostBound(payload.model, payload.carrierWidth, payload.carrierHeight, geminiRegionalPromptBytes(payload.carrierWidth, payload.carrierHeight, payload.prompt), thinkingLevel) ?? 150_000;
   const chargedMicros = actual ? actual.chargedMicros : quote;
   const costStatus = actual ? 'actual' : 'upper-bound';
   if (!isRecord(parsed) || !Array.isArray(parsed.steps)) {
+    const envelope = summarizeGeminiResponseEnvelope(parsed, payload.model);
     const promptFeedback = isRecord(parsed) && isRecord(parsed.promptFeedback) ? parsed.promptFeedback : null;
     const blockReason = promptFeedback && typeof promptFeedback.blockReason === 'string'
       ? promptFeedback.blockReason
@@ -1792,6 +1799,7 @@ export function parseGeminiPilotResponse(payload: SingleCallPayload, parsed: unk
         reportedUsage,
         errorReason: `gemini-safety-blocked:${blockReason.slice(0, 60)}`,
         errorClass: 'content-policy',
+        ...envelope,
       };
     }
     return {
@@ -1801,6 +1809,7 @@ export function parseGeminiPilotResponse(payload: SingleCallPayload, parsed: unk
       reportedUsage,
       errorReason: 'gemini-invalid-envelope',
       errorClass: 'invalid-envelope',
+      ...envelope,
     };
   }
   for (const step of parsed.steps) {
@@ -1823,6 +1832,7 @@ export function parseGeminiPilotResponse(payload: SingleCallPayload, parsed: unk
     reportedUsage,
     errorReason: 'gemini-missing-image',
     errorClass: 'missing-image',
+    ...summarizeGeminiResponseEnvelope(parsed, payload.model),
   };
 }
 
@@ -2147,15 +2157,11 @@ export async function runPilot(
       ));
       const explicitAsset = hasExplicitSurfaceAsset(pilotCase);
       const isG06SurfaceGraphicAdd = explicitAsset && pilotCase.family === 'surface-graphic-add';
+      const missingAssetPlacement = pilotCase.asset !== undefined && !explicitAsset
+        && (pilotCase.family === 'surface-graphic-add' || pilotCase.family === 'mark-replace');
       const isG06MarkReplace = explicitAsset && pilotCase.family === 'mark-replace';
       const useG07Composite = !isG06SurfaceGraphicAdd && !isG06MarkReplace && isG07CompositeFamily(pilotCase);
       const isCutoutComposite = useG07Composite && pilotCase.family === 'cutout-composite-blend';
-      const prompt = isCutoutComposite
-        ? buildCompositeRelightPrompt(pilotCase.source.width, pilotCase.source.height)
-        : isG06MarkReplace
-          ? paidPatchPrompt('', { kind: 'clean-plate', width: pilotCase.source.width, height: pilotCase.source.height })
-          : buildPilotPrompt(pilotCase.taskKind, pilotCase.promptDetail);
-
       if (!shouldEscalateCase(pilotCase)) {
         counters.cleanShamSkipped += 1;
         receipts.push({
@@ -2168,7 +2174,7 @@ export async function runPilot(
           failureReason: null,
           errorClass: null,
           retriesAttempted: 0,
-          prompt,
+          prompt: '',
           callsMade: 0,
           quotedMicros: 0,
           settledMicros: 0,
@@ -2196,7 +2202,7 @@ export async function runPilot(
           failureReason: 'local-preferred-family',
           errorClass: null,
           retriesAttempted: 0,
-          prompt,
+          prompt: '',
           callsMade: 0,
           quotedMicros: 0,
           settledMicros: 0,
@@ -2214,13 +2220,13 @@ export async function runPilot(
 
       // Surface-graphic-add with an explicit RGBA asset and planar corners has no hidden substrate to synthesise:
       // project deterministically on device at $0 rather than asking an image model to invent content.
-      if (isG06SurfaceGraphicAdd) {
-        const localProjected = projectExplicitAssetLocally(
+      if (isG06SurfaceGraphicAdd || missingAssetPlacement) {
+        const localProjected = isG06SurfaceGraphicAdd ? projectExplicitAssetLocally(
           pilotCase.source,
           pilotCase.asset,
           pilotCase.placementCorners,
           permission,
-        );
+        ) : null;
         const outRaster = localProjected ?? pilotCase.incumbent;
         counters.localPreferredSkipped += 1;
         if (localProjected) counters.g06LocalProjected += 1;
@@ -2231,10 +2237,10 @@ export async function runPilot(
           taskKind: pilotCase.taskKind,
           isCleanSham: pilotCase.isCleanSham,
           status: 'skipped-local',
-          failureReason: 'g06-local-surface-graphic-add',
+          failureReason: missingAssetPlacement ? 'g06-missing-asset-placement' : 'g06-local-surface-graphic-add',
           errorClass: null,
           retriesAttempted: 0,
-          prompt,
+          prompt: '',
           callsMade: 0,
           quotedMicros: 0,
           settledMicros: 0,
@@ -2294,7 +2300,7 @@ export async function runPilot(
             failureReason: 'g06-local-clean-plate-wins',
             errorClass: null,
             retriesAttempted: 0,
-            prompt,
+            prompt: '',
             callsMade: 0,
             quotedMicros: 0,
             settledMicros: 0,
@@ -2318,7 +2324,7 @@ export async function runPilot(
       if (isCutoutComposite) {
         const masks = buildCompositeMasksForPilot(pilotCase);
         completedAlpha = masks.permission;
-        sendAlpha = masks.registrationEditableMask.some(Boolean) ? masks.registrationEditableMask : masks.permission;
+        sendAlpha = masks.registrationEditableMask;
         anchorExcludeAlpha = sendAlpha;
       } else {
         const fittedMark = pilotCase.defectMask.some(Boolean) ? pilotCase.defectMask : permission;
@@ -2335,7 +2341,14 @@ export async function runPilot(
       }
       counters.footprintCompleted += 1;
 
-      const plan = preparePilotCarrier(pilotCase, sendAlpha, options.provider, options.model, prompt);
+      let plan: PreparedCarrierPlan | null = null;
+      let failureReason = 'no-admitted-carrier';
+      try {
+        if (sendAlpha.some(Boolean)) plan = preparePilotCarrier(pilotCase, sendAlpha, options.provider, options.model);
+      } catch (error) {
+        if (!(error instanceof PaidPatchSubjectError)) throw error;
+        failureReason = 'missing-concrete-subject';
+      }
       if (!plan) {
         counters.isolatedCaseFailures += 1;
         receipts.push({
@@ -2345,10 +2358,10 @@ export async function runPilot(
           taskKind: pilotCase.taskKind,
           isCleanSham: pilotCase.isCleanSham,
           status: 'guard-rejected',
-          failureReason: 'no-admitted-carrier',
+          failureReason,
           errorClass: null,
           retriesAttempted: 0,
-          prompt,
+          prompt: '',
           callsMade: 0,
           quotedMicros: 0,
           settledMicros: 0,
@@ -2364,6 +2377,7 @@ export async function runPilot(
         continue;
       }
 
+      const { prompt } = plan;
       const cropRect: PixelRect = plan.focus
         ? { x: plan.focus.x, y: plan.focus.y, width: plan.focus.width, height: plan.focus.height }
         : { x: 0, y: 0, width: pilotCase.source.width, height: pilotCase.source.height };
@@ -2457,6 +2471,7 @@ export async function runPilot(
           provider: options.provider,
           model: options.model,
           prompt,
+          patchKind: plan.patchKind,
           sourcePngBase64: Buffer.from(encodeRgba8Png({ width: plan.carrierWidth, height: plan.carrierHeight, data: preparedSource })).toString('base64'),
           maskPngBase64: Buffer.from(encodeRgba8Png({ width: plan.carrierWidth, height: plan.carrierHeight, data: preparedMask })).toString('base64'),
           carrierWidth: plan.carrierWidth,
