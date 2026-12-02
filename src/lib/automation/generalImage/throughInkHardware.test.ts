@@ -298,4 +298,117 @@ describe('through-ink hardware recovery and inventory audit', () => {
     expect(irregular.fitted).toBe(false);
     expect(fitPeriodicHardwareLattice([[20, 30], [80, 30]], { authorizedMask: auth, width: w, height: h }).fitted).toBe(false);
   });
+
+  it('abstains on embossed, engraved, and beveled opaque marks on stone, metal, and wood while preserving low-variance chromatic recovery', () => {
+    const w = 180, h = 100;
+    const makeEmbossed = (
+      bgFn: (x: number, y: number) => readonly [number, number, number],
+      faceRgb: readonly [number, number, number],
+      hiRgb: readonly [number, number, number],
+      loRgb: readonly [number, number, number],
+    ) => {
+      const draft = makePanel(w, h, bgFn);
+      const source: Raster = { width: w, height: h, data: draft.data.slice() };
+      const rawMask = new Uint8Array(w * h);
+      const rects = [
+        { x0: 25, y0: 25, x1: 75, y1: 42 },
+        { x0: 25, y0: 55, x1: 75, y1: 72 },
+        { x0: 100, y0: 25, x1: 150, y1: 72 },
+      ];
+      for (const r of rects) {
+        for (let y = r.y0; y < r.y1; y++) {
+          for (let x = r.x0; x < r.x1; x++) {
+            const p = y * w + x;
+            rawMask[p] = 255;
+            const col = (y - r.y0 < 3 || x - r.x0 < 3) ? hiRgb : (r.y1 - 1 - y < 3 || r.x1 - 1 - x < 3) ? loRgb : faceRgb;
+            const jitter = ((x * 13 + y * 29) % 5) - 2;
+            source.data.set([
+              Math.max(0, Math.min(255, col[0] + jitter)),
+              Math.max(0, Math.min(255, col[1] + jitter)),
+              Math.max(0, Math.min(255, col[2] + jitter)),
+              255,
+            ], p * 4);
+          }
+        }
+      }
+      const mask = rawMask.slice();
+      for (let y = 2; y < h - 2; y++) {
+        for (let x = 2; x < w - 2; x++) {
+          if (!rawMask[y * w + x]) continue;
+          for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) mask[(y + dy) * w + (x + dx)] = 255;
+        }
+      }
+      return { source, draft, mask };
+    };
+
+    // 1. White embossed engraving on textured sandstone (bright face + dark bevel).
+    const sandstone = makeEmbossed(
+      (x, y) => { const n = ((x * 37 + y * 53) % 7) - 3; return [218 + n, 210 + n, 198 + n]; },
+      [244, 243, 241], [253, 253, 252], [150, 142, 132],
+    );
+    const sandstoneAudit = auditHardwareInventory({
+      source: sandstone.source, draft: sandstone.draft, authorizedWriteMask: sandstone.mask, overlayMask: sandstone.mask,
+    });
+    expect(sandstoneAudit.opacityFit.valid).toBe(false);
+    expect(sandstoneAudit.erasedIslands).toHaveLength(0);
+    expect(sandstoneAudit.admitted).toBe(true);
+    expect(proposeThroughInkHardwareRepair(sandstone.draft, sandstone.mask, sandstoneAudit)).toBeNull();
+
+    // 2. Dark carved mark on wood grain and dark stamped mark on brushed metal.
+    for (const [bgFn, face, hi, lo] of [
+      [(x: number, y: number) => { const g = Math.round(Math.sin(y * 0.4) * 8 + ((x * 17 + y * 31) % 5)); return [165 + g, 125 + g, 88 + g] as const; }, [82, 58, 38] as const, [202, 168, 128] as const, [45, 30, 18] as const],
+      [(x: number, y: number) => { const g = Math.round(Math.sin(y * 0.8) * 3 + (x / w) * 6); return [178 + g, 180 + g, 184 + g] as const; }, [110, 112, 115] as const, [225, 227, 230] as const, [58, 60, 64] as const],
+    ] as const) {
+      const sample = makeEmbossed(bgFn, face, hi, lo);
+      const audit = auditHardwareInventory({
+        source: sample.source, draft: sample.draft, authorizedWriteMask: sample.mask, overlayMask: sample.mask,
+      });
+      expect(audit.opacityFit.valid).toBe(false);
+      expect(audit.erasedIslands).toHaveLength(0);
+      expect(audit.admitted).toBe(true);
+    }
+
+    // 3. Opaque saturated red beveled badge (high aMin) and metallic gold embossed mark on dark stone (out-of-gamut bevels).
+    const redBadge = makeEmbossed(
+      (x, y) => { const n = ((x * 31 + y * 19) % 7) - 3; return [210 + n, 206 + n, 198 + n]; },
+      [208, 45, 36], [248, 185, 180], [95, 22, 18],
+    );
+    const redAudit = auditHardwareInventory({
+      source: redBadge.source, draft: redBadge.draft, authorizedWriteMask: redBadge.mask, overlayMask: redBadge.mask,
+    });
+    expect(redAudit.opacityFit.valid).toBe(false);
+    expect(redAudit.erasedIslands).toHaveLength(0);
+    expect(redAudit.admitted).toBe(true);
+
+    const goldEmboss = makeEmbossed(
+      (x, y) => { const n = ((x * 23 + y * 41) % 7) - 3; return [95 + n, 92 + n, 88 + n]; },
+      [198, 162, 85], [242, 220, 150], [105, 80, 35],
+    );
+    const goldAudit = auditHardwareInventory({
+      source: goldEmboss.source, draft: goldEmboss.draft, authorizedWriteMask: goldEmboss.mask, overlayMask: goldEmboss.mask,
+    });
+    expect(goldAudit.erasedIslands).toHaveLength(0);
+    expect(goldAudit.admitted).toBe(true);
+
+    // 4. Genuine chromatic translucent overlay over hidden hardware on a flat low-variance panel must still recover via fallback.
+    const flatBase = makePanel(140, 100, (x, y) => {
+      const n = ((x * 11 + y * 7) % 3) - 1;
+      return [138 + n, 138 + n, 138 + n];
+    });
+    const flatTruth: Raster = { width: 140, height: 100, data: flatBase.data.slice() };
+    drawLockStamp(flatTruth, 70, 50);
+    const flatOverlay = new Uint8Array(140 * 100);
+    for (let y = 26; y < 74; y++) for (let x = 36; x < 104; x++) flatOverlay[y * 140 + x] = 255;
+    const flatAuth = flatOverlay.slice();
+    const flatSource = compositeTranslucentInk(flatTruth, flatOverlay, [246, 151, 19], 0.64);
+    const flatAudit = auditHardwareInventory({
+      source: flatSource, draft: flatBase, authorizedWriteMask: flatAuth, overlayMask: flatOverlay,
+    });
+    expect(flatAudit.opacityFit.valid).toBe(true);
+    expect(flatAudit.opacityFit.usedFallback).toBe(true);
+    expect(flatAudit.erasedIslands.length).toBeGreaterThanOrEqual(1);
+    const flatRepair = proposeThroughInkHardwareRepair(flatBase, flatAuth, flatAudit);
+    expect(flatRepair).not.toBeNull();
+    expect(flatRepair!.pixelsRestored).toBeGreaterThan(20);
+  });
 });

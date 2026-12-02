@@ -509,6 +509,17 @@ function labelComponents4(mask: Uint8Array, width: number, height: number): { la
   return { labels, count, boxes, sizes };
 }
 
+function rgbChromaNorm(rgb: readonly [number, number, number]): number {
+  const mean = (rgb[0] + rgb[1] + rgb[2]) / 3;
+  return Math.hypot(rgb[0] - mean, rgb[1] - mean, rgb[2] - mean);
+}
+
+function rgbChromaDelta(a: readonly [number, number, number], b: readonly [number, number, number]): number {
+  const ma = (a[0] + a[1] + a[2]) / 3;
+  const mb = (b[0] + b[1] + b[2]) / 3;
+  return Math.hypot((a[0] - ma) - (b[0] - mb), (a[1] - ma) - (b[1] - mb), (a[2] - ma) - (b[2] - mb));
+}
+
 function inkChromaUnit(inkRgb: readonly [number, number, number]): readonly [number, number, number] | null {
   const mean = (inkRgb[0] + inkRgb[1] + inkRgb[2]) / 3;
   const c0 = inkRgb[0] - mean;
@@ -940,6 +951,11 @@ function estimateBlindInkAndAlpha(
     clamp(bm0[1] + (im0[1] - bm0[1]) / alpha, 0, 255),
     clamp(bm0[2] + (im0[2] - bm0[2]) / alpha, 0, 255),
   ];
+  // Without a measured transmission slope from substrate variance, blind inversion cannot separate
+  // achromatic embossed/engraved shading or near-opaque marks from real hardware under translucent ink.
+  if (aMin > 0.78 || rgbChromaNorm(ink) < 24 || rgbChromaNorm(im0) < 16 || rgbChromaDelta(im0, bm0) < 18) {
+    return { valid: false, alphaScalar: alpha, inkRgb: ink, medianResidual: 99, usedFallback: true, samples: coreIdx.length };
+  }
   const fbCheck = medianInkRegionResidual(alpha, ink);
   if (fbCheck.medRes > 4.5) {
     return { valid: false, alphaScalar: alpha, inkRgb: ink, medianResidual: fbCheck.medRes, usedFallback: true, samples: coreIdx.length };
@@ -1968,11 +1984,13 @@ export function auditHardwareInventory(input: ThroughInkHardwareInput): Hardware
           tight = comp;
         }
 
-        let area = 0, srcESum = 0, drfESum = 0, diffSum = 0;
+        let area = 0, srcESum = 0, drfESum = 0, diffSum = 0, oobScalarCount = 0;
         let dotG = 0, normInv = 0, sumX = 0, sumY = 0;
         let x0 = width, y0 = height, x1 = 0, y1 = 0;
         const snrVals: number[] = [];
         const nonRimSnrVals: number[] = [];
+        const fallbackAlpha = opacityFit.alphaScalar;
+        const fallbackInvAlpha = Math.max(1 - fallbackAlpha, 0.12);
         for (let p = 0; p < size; p++) {
           if (!tight[p]) continue;
           area++;
@@ -1982,6 +2000,15 @@ export function auditHardwareInventory(input: ThroughInkHardwareInput): Hardware
           snrVals.push(nullGrad[p]! / sigmaGrad);
           if (!overlayRim[p]) nonRimSnrVals.push(nullGrad[p]! / sigmaNonRim);
           const o = p * 3;
+          if (requireErased && opacityFit.usedFallback) {
+            let maxExc = 0;
+            for (let c = 0; c < 3; c++) {
+              const clean = (srcRgb[o + c]! - fallbackAlpha * opacityFit.inkRgb[c]!) / fallbackInvAlpha;
+              const exc = clean < 0 ? -clean : clean > 255 ? clean - 255 : 0;
+              if (exc > maxExc) maxExc = exc;
+            }
+            if (maxExc > 16) oobScalarCount++;
+          }
           for (let c = 0; c < 3; c++) {
             const ix = invGrad.gx[o + c]!, iy = invGrad.gy[o + c]!;
             const dx = drfGrad.gx[o + c]!, dy = drfGrad.gy[o + c]!;
@@ -2003,7 +2030,10 @@ export function auditHardwareInventory(input: ThroughInkHardwareInput): Hardware
         const peakSnr = quantile(snrVals, area, 0.9);
         const nonRimPeakSnr = nonRimSnrVals.length >= 6 ? quantile(nonRimSnrVals, nonRimSnrVals.length, 0.9) : 0;
         if (peakSnr < snrThreshold && !requireErased) continue;
+        // Under a prior-guessed opacity, opaque bevels and highlights invert far outside [0, 255]^3.
+        const fallbackGamutOk = !opacityFit.usedFallback || oobScalarCount / area <= 0.65;
         const isErased = requireErased
+          && fallbackGamutOk
           && (ratio < erasureRatio || (dirAlign < 0.35 && ratio < 0.52))
           && meanDiff >= 9
           && peakSnr >= 2.8

@@ -415,4 +415,43 @@ describe('surgical repair', () => {
       reached: 3, triggered: repaired.triggered, recovered: repaired.throughInkRecoveredPixels, adversarialRejected: 1,
     });
   });
+
+  it('leaves a clean removal of an embossed achromatic engraving on sandstone byte-identical with zero surgical writes', () => {
+    const w = 160, h = 96;
+    const draftData = new Uint8Array(w * h * 4);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const n = ((x * 37 + y * 53) % 7) - 3;
+        draftData.set([222 + n, 210 + n, 190 + n, 255], (y * w + x) * 4);
+      }
+    }
+    const sourceData = draftData.slice();
+    const markCore = new Uint8Array(w * h);
+    for (let y = 26; y < 70; y++) {
+      for (let x = 32; x < 128; x++) {
+        const p = y * w + x;
+        const inStroke = (y < 38 || (y >= 44 && y < 56) || x < 46 || x >= 114);
+        if (!inStroke) continue;
+        markCore[p] = 255;
+        const darkBevel = (y === 37 || y === 55 || y === 69 || x === 45 || x === 127 || y === 36 || y === 54 || y === 68);
+        const rgb = darkBevel ? [146, 138, 128] : [244, 243, 241];
+        sourceData.set([rgb[0]!, rgb[1]!, rgb[2]!, 255], p * 4);
+      }
+    }
+    const authorized = markCore.slice();
+    const input: DamageInput = {
+      source: { width: w, height: h, data: sourceData },
+      draft: { width: w, height: h, data: draftData.slice() },
+      authorizedWriteMask: authorized,
+      markCore,
+      sourceExclusion: markCore.slice(),
+      sigmaFlat: 1,
+    };
+    const repaired = repairSurgicalDamage(input);
+    expect(repaired.triggered).toBe(0);
+    expect(repaired.throughInkRecoveredPixels).toBeUndefined();
+    expect(repaired.hardwareInventory?.opacityFit.valid).toBe(false);
+    expect(repaired.hardwareInventory?.erasedIslands).toHaveLength(0);
+    expect(repaired.raster.data).toEqual(draftData);
+  });
 });
