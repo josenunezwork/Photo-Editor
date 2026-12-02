@@ -36,8 +36,10 @@ import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import {
   createGeminiFullFrameImageService,
   GEMINI_IMAGE_MIN_RESERVATION_MICROS,
+  selectGeminiFullFramePlan,
   type GeminiImageService,
 } from '../generalImageWorker/geminiImageService';
+import { GEMINI_SURGICAL_FOCUS_LIMITS, measureGeminiFocusWindowAnchors } from '../generalImageWorker/geminiFrameMapping';
 import { ImageServiceFailure } from '../generalImageWorker/imageServiceFailure';
 
 const findingPrimitives = {
@@ -269,6 +271,22 @@ export const DEFAULT_LIVE_SPEND_CAP_MICROS = 1_000_000;
 export const LIVE_CALL_RESERVATION_MICROS = 120_000;
 export const LIVE_SINGLE_CALL_ABORT_MICROS = 500_000;
 
+export interface SurgicalCropReceipt {
+  readonly cropX: number;
+  readonly cropY: number;
+  readonly cropWidth: number;
+  readonly cropHeight: number;
+  readonly carrierWidth: number;
+  readonly carrierHeight: number;
+  readonly upscaleX: number;
+  readonly upscaleY: number;
+  readonly maxUpscale: number;
+  readonly maskPixels: number;
+  readonly maskAreaFraction: number;
+  readonly exteriorAnchorCount: number;
+  readonly focusExteriorShare: number;
+}
+
 export interface LiveSpendLedgerEntry {
   readonly caseId: string;
   readonly family: Family;
@@ -280,6 +298,7 @@ export interface LiveSpendLedgerEntry {
   readonly elapsedMs: number;
   readonly usage?: GeneralImageServiceResult['usage'] | null;
   readonly measurements?: Readonly<Record<string, number>> | null;
+  readonly surgicalCrop?: SurgicalCropReceipt | null;
   readonly error?: Readonly<{
     kind: string;
     reason?: string;
@@ -562,6 +581,39 @@ export async function dispatchLiveGeminiSurgicalCrop(
   }
   const maskRgba = new Uint8Array(frameW * frameH * 4);
   for (let i = 0; i < stageAlpha.length; i++) maskRgba.fill(stageAlpha[i]!, i * 4, i * 4 + 4);
+  const planned = selectGeminiFullFramePlan(
+    frameW,
+    frameH,
+    maskRgba,
+    request.prompt,
+    useContext ? '1K' : 'auto',
+    'auto',
+    false,
+    frameData,
+    useContext,
+    request.patchKind,
+  );
+  const plannedWindow = planned?.focus ?? (planned ? { x: 0, y: 0, width: frameW, height: frameH } : null);
+  const anchorStats = plannedWindow
+    ? measureGeminiFocusWindowAnchors(frameData, maskRgba, frameW, frameH, plannedWindow)
+    : null;
+  const surgicalCrop: SurgicalCropReceipt | null = planned && plannedWindow && anchorStats
+    ? {
+        cropX: plannedWindow.x,
+        cropY: plannedWindow.y,
+        cropWidth: plannedWindow.width,
+        cropHeight: plannedWindow.height,
+        carrierWidth: planned.canvas.width,
+        carrierHeight: planned.canvas.height,
+        upscaleX: Math.round(planned.mapping.scaleX * 1000) / 1000,
+        upscaleY: Math.round(planned.mapping.scaleY * 1000) / 1000,
+        maxUpscale: Math.round(Math.max(planned.mapping.scaleX, planned.mapping.scaleY) * 1000) / 1000,
+        maskPixels: anchorStats.maskedPixels,
+        maskAreaFraction: Math.round(anchorStats.maskAreaFraction * 100000) / 100000,
+        exteriorAnchorCount: anchorStats.exteriorAnchorCount,
+        focusExteriorShare: Math.round(anchorStats.focusExteriorShare * 100000) / 100000,
+      }
+    : null;
   const sourcePixels = encodeGeneralImagePixels(frameW, frameH, frameData);
   const maskPixels = encodeGeneralImagePixels(frameW, frameH, maskRgba);
   if (!sourcePixels || !maskPixels) throw new Error(`${item.row.id}: could not encode live Gemini pixels.`);
@@ -601,6 +653,7 @@ export async function dispatchLiveGeminiSurgicalCrop(
       elapsedMs: Math.round(performance.now() - started),
       usage: result.usage ?? null,
       measurements: result.measurements,
+      surgicalCrop,
       error: null,
     };
     ledger.entries.push(entry);
@@ -640,6 +693,7 @@ export async function dispatchLiveGeminiSurgicalCrop(
         elapsedMs,
         usage: error.receipt?.usage ?? null,
         measurements: null,
+        surgicalCrop,
         error: {
           kind: error.kind,
           ...(error.reason ? { reason: error.reason } : {}),
@@ -660,6 +714,7 @@ export async function dispatchLiveGeminiSurgicalCrop(
         elapsedMs,
         usage: null,
         measurements: null,
+        surgicalCrop,
         error: { kind: 'unknown' },
       });
     }
@@ -1142,6 +1197,7 @@ async function replay(
       ...((surgical === 'live' || surgical === 'mock') && oracleCalls > 0 ? {
         liveDispatch: {
           accepted: surgicalAccepted,
+          surgicalCrop: lastLiveEntry?.surgicalCrop ?? null,
           ledgerEntry: lastLiveEntry,
           rejection: rejectedDiagnosis?.diagnosis ?? null,
         },
@@ -1172,6 +1228,22 @@ function summarize(rows: readonly Result[]) {
   const rollbackCount = rows.reduce((sum, row) => sum + row.rolledBack.length, 0);
   const truthWorsenedRollbacks = rows.reduce(
     (sum, row) => sum + row.rolledBack.filter(candidate => truthWorsened(candidate, row.before)).length, 0);
+  const surgicalCrops = rows
+    .map(row => row.liveDispatch?.surgicalCrop ?? null)
+    .filter((crop): crop is SurgicalCropReceipt => crop !== null);
+  const surgicalCropSummary = surgicalCrops.length > 0
+    ? {
+        count: surgicalCrops.length,
+        maxUpscale: Math.max(...surgicalCrops.map(crop => crop.maxUpscale)),
+        minExteriorAnchors: Math.min(...surgicalCrops.map(crop => crop.exteriorAnchorCount)),
+        minFocusExteriorShare: Math.min(...surgicalCrops.map(crop => crop.focusExteriorShare)),
+        minMaskAreaFraction: Math.min(...surgicalCrops.map(crop => crop.maskAreaFraction)),
+        maxMaskAreaFraction: Math.max(...surgicalCrops.map(crop => crop.maskAreaFraction)),
+        casesExceeding4xScale: surgicalCrops.filter(crop => crop.maxUpscale > GEMINI_SURGICAL_FOCUS_LIMITS.defaultTargetScaleCap).length,
+        casesBelow256Anchors: surgicalCrops.filter(crop => crop.exteriorAnchorCount < GEMINI_SURGICAL_FOCUS_LIMITS.minExteriorAnchors).length,
+        casesBelow22PctAnchorShare: surgicalCrops.filter(crop => crop.focusExteriorShare < GEMINI_SURGICAL_FOCUS_LIMITS.minExteriorAnchorShare).length,
+      }
+    : null;
   return {
     cases: rows.length, defective: defective.length, shams: sham.length,
     meanTruthMaeBefore: before, meanTruthMaeAfter: after, relativeMaeReductionPct: before > 0 ? 100 * (before - after) / before : 0,
@@ -1207,6 +1279,7 @@ function summarize(rows: readonly Result[]) {
     measuredFalsePositiveShams: sham.filter(row => row.firstMeasuredFindings.length > 0).length,
     measuredDetectionPrecision: measuredFlagged ? measuredTruePositives / measuredFlagged : null,
     measuredDetectionRecall: defective.length ? measuredTruePositives / defective.length : 0,
+    ...(surgicalCropSummary ? { surgicalCropSummary } : {}),
   };
 }
 
