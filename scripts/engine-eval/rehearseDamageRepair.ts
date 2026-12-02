@@ -357,7 +357,7 @@ async function replay(item: RepairCase, supplyFindings: boolean) {
 }
 
 type Result = Awaited<ReturnType<typeof replay>>;
-const mean = (values: readonly number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
+const mean = (values: readonly number[]) => values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : 0;
 
 function summarize(rows: readonly Result[]) {
   const defective = rows.filter(row => row.family !== 'clean-sham');
@@ -376,7 +376,7 @@ function summarize(rows: readonly Result[]) {
     (sum, row) => sum + row.rolledBack.filter(candidate => truthWorsened(candidate, row.before)).length, 0);
   return {
     cases: rows.length, defective: defective.length, shams: sham.length,
-    meanTruthMaeBefore: before, meanTruthMaeAfter: after, relativeMaeReductionPct: 100 * (before - after) / before,
+    meanTruthMaeBefore: before, meanTruthMaeAfter: after, relativeMaeReductionPct: before > 0 ? 100 * (before - after) / before : 0,
     meanAuthorizedMaeBefore: mean(defective.map(row => row.before.authorizedRgbMae)),
     meanAuthorizedMaeAfter: mean(defective.map(row => row.after.authorizedRgbMae)),
     improvedCaseCount: defective.filter(row => row.after.insideRgbMae < row.before.insideRgbMae).length,
@@ -384,9 +384,9 @@ function summarize(rows: readonly Result[]) {
     changedOutsideCollarPx: rows.reduce((sum, row) => sum + row.after.changedOutsideCollar, 0),
     driftedShams: sham.filter(row => row.after.changedPixels > 0 || row.keep.changedPixels > 0).length,
     shamChangedPixels: sham.reduce((sum, row) => sum + row.after.changedPixels, 0),
-    outsideAuthorizedMaxDelta: Math.max(...rows.flatMap(row => [row.after.maxOutsideDelta, row.keep.maxOutsideDelta])),
-    protectedMaxDelta: Math.max(...rows.flatMap(row => [row.after.maxProtectedDelta, row.keep.maxProtectedDelta])),
-    alphaMaxDelta: Math.max(...rows.flatMap(row => [row.after.maxAlphaDelta, row.keep.maxAlphaDelta])),
+    outsideAuthorizedMaxDelta: rows.length ? Math.max(...rows.flatMap(row => [row.after.maxOutsideDelta, row.keep.maxOutsideDelta])) : 0,
+    protectedMaxDelta: rows.length ? Math.max(...rows.flatMap(row => [row.after.maxProtectedDelta, row.keep.maxProtectedDelta])) : 0,
+    alphaMaxDelta: rows.length ? Math.max(...rows.flatMap(row => [row.after.maxAlphaDelta, row.keep.maxAlphaDelta])) : 0,
     keepPreviewMismatches: rows.filter(row => !row.keepMatchesPreview).length,
     reached: rows.length,
     reviewedCases: rows.filter(row => row.reviewReached > 0).length,
@@ -403,12 +403,12 @@ function summarize(rows: readonly Result[]) {
     measuredTruePositives,
     measuredFalsePositiveShams: sham.filter(row => row.firstMeasuredFindings.length > 0).length,
     measuredDetectionPrecision: measuredFlagged ? measuredTruePositives / measuredFlagged : null,
-    measuredDetectionRecall: measuredTruePositives / defective.length,
+    measuredDetectionRecall: defective.length ? measuredTruePositives / defective.length : 0,
   };
 }
 
 async function main() {
-  const { values } = parseArgs({ options: { bank: { type: 'string' }, out: { type: 'string' } } });
+  const { values } = parseArgs({ options: { bank: { type: 'string' }, out: { type: 'string' }, cases: { type: 'string' } } });
   if (!values.bank || !values.out) throw new Error('Supply --bank <directory> and --out <new receipt.json>.');
   const started = performance.now();
   const bankDirectory = await developmentPath(values.bank);
@@ -420,9 +420,17 @@ async function main() {
   const mainRevision = git('rev-parse', 'origin/main');
   const engineChanges = git('diff', '--no-ext-diff', 'origin/main', '--', 'src', 'scripts/generalImageWorker');
   const bank = await readBank(bankDirectory);
+  const selectedCases = values.cases
+    ? values.cases.split(',').map(id => id.trim()).filter(Boolean).map(id => {
+      const match = bank.cases.find(row => row.id === id);
+      if (!match) throw new Error(`Unknown damage-bank case ID: ${id}.`);
+      return match;
+    })
+    : bank.cases;
+  if (!selectedCases.length) throw new Error('Supply at least one case ID after --cases.');
   const rows: Result[] = [];
   const measuredRows: Result[] = [];
-  for (const row of bank.cases) {
+  for (const row of selectedCases) {
     const item = await readCase(bankDirectory, row, bank.roiSize);
     measuredRows.push(await replay(item, false));
     rows.push(await replay(item, true));
@@ -440,7 +448,9 @@ async function main() {
   };
   await writeFile(output, JSON.stringify(receipt, null, 2) + '\n', { flag: 'wx' });
   console.log(JSON.stringify({ ...receipt, families: undefined, rows: undefined, measuredRows: undefined }, null, 2));
-  if (totals.reviewedCases !== expectedCounts.cases || totals.fixtureFindingCases !== 144 || totals.hostSourceExecutions === 0) {
+  const expectedDefective = selectedCases.filter(row => row.family !== 'clean-sham').length;
+  if (totals.reviewedCases !== selectedCases.length || totals.fixtureFindingCases !== expectedDefective
+    || (expectedDefective > 0 && totals.hostSourceExecutions === 0)) {
     throw new Error('The replay did not exercise the repair ladder.');
   }
 }
