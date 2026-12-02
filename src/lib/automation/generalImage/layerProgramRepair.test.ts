@@ -813,4 +813,107 @@ describe('detector-scoped image service fallback', () => {
       }
     },
   );
+
+  it('reaches unforced paid repair on an occluded broken rail and repairs a corroborated D2 shadow via shared geometry', async () => {
+    const size = { width: 64, height: 48 };
+    const roi = { x: 0, y: 0, ...size };
+    const pixel = (x: number, y: number) => y * size.width + x;
+    const baseData = () => Uint8Array.from({ length: size.width * size.height * 4 }, (_, i) => i % 4 === 3 ? 255 : 150);
+    const mask = new Uint8Array(size.width * size.height);
+    const protectedPixel = pixel(30, 10);
+    for (let y = 2; y < size.height - 2; y++) for (let x = 2; x < size.width - 2; x++) {
+      if (pixel(x, y) !== protectedPixel) mask[pixel(x, y)] = 255;
+    }
+
+    // Part A: corroborated D2 knockout shadow inside markCore with observed rim outside markCore.
+    const shadowSource = { ...size, data: baseData() };
+    const shadowDraft = { ...size, data: baseData() };
+    const shadowCore = new Uint8Array(mask.length);
+    for (let y = 14; y <= 32; y++) for (let x = 20; x <= 22; x++) {
+      shadowCore[pixel(x, y)] = 255;
+      shadowSource.data.set([220, 36, 28, 255], pixel(x, y) * 4);
+    }
+    for (let y = 16; y <= 30; y++) for (let x = 26; x <= 33; x++) {
+      shadowCore[pixel(x, y)] = 255;
+      shadowSource.data.set([108, 108, 108, 255], pixel(x, y) * 4);
+      shadowDraft.data.set([108, 108, 108, 255], pixel(x, y) * 4);
+    }
+    for (let y = 16; y <= 30; y++) for (let x = 17; x <= 19; x++) {
+      shadowDraft.data.set([186, 186, 186, 255], pixel(x, y) * 4);
+    }
+    const shadowAtlas: PartAtlas = {
+      workingSize: size, nativeSize: size,
+      getMask: (_part, _grid, box = roi) => projectWriteScope(mask, size, size, box),
+      getMarkCore: (_part, _grid, box = roi) => projectWriteScope(shadowCore, size, size, box),
+      isReliable: () => true, listParts: () => ['mark'], listPicks: () => [],
+    };
+    const program: LayerProgram = { ...baseProgram, reframe: null, post: [], queries: [],
+      intent: [{ id: 'remove-intent', say: 'Remove the printed mark.', layerId: 'mark' }],
+      pre: [{ id: 'mark', kind: 'patch', where: { part: 'mark' }, source: { op: 'remove-mark', params: {} }, detail: 'none' }] };
+    const shadowFlow = await runLayerProgramFlow({
+      programId: 'shadow-overlap', sourceSha256: 'shadow-overlap', goal: 'Remove the printed mark.',
+      existingProgram: program, workingSource: shadowSource, atlas: shadowAtlas, pace: 'until-complete',
+      imageServicesAllowed: false, sharePreviews: false, steerEpoch: 0, signal: new AbortController().signal,
+      isSteerEpochCurrent: () => true, review: async () => ({ state: 'clean', doubts: [] }), propose: async () => null,
+      scene: { working: size, native: size, backdrop: 'uncertain', subject: null, tilt: null,
+        corners: [], parts: [], logoReference: false, upscale: false },
+      writePermissionMask: { alpha: mask, size }, competitionConfig: { enabledKinds: { removal: false } },
+      groundQuery: () => { throw new Error('The mark is already grounded.'); },
+      runSource: (_step, crop) => ({ ...crop, data: sliceDestinationRoi(shadowDraft, crop.roi) }),
+    });
+    expect(shadowFlow.status).toBe('completed');
+    if (shadowFlow.status === 'completed') {
+      expect(shadowFlow.execution.raster.data[pixel(29, 22) * 4]).toBe(150);
+    }
+
+    // Part B: unforced paid surgical dispatch on an occluded broken rail crossing markCore (no propose stub).
+    const railTruth = { ...size, data: baseData() };
+    for (let y = 20; y <= 24; y++) for (let x = 6; x < 58; x++) railTruth.data.set([28, 30, 32, 255], pixel(x, y) * 4);
+    const railSource = { ...size, data: railTruth.data.slice() };
+    const railDraft = { ...size, data: railTruth.data.slice() };
+    const railCore = new Uint8Array(mask.length);
+    for (let y = 14; y <= 30; y++) for (let x = 24; x <= 40; x++) {
+      railCore[pixel(x, y)] = 255;
+      railSource.data.set([210, 42, 34, 255], pixel(x, y) * 4);
+    }
+    for (let y = 20; y <= 24; y++) for (let x = 18; x <= 46; x++) railDraft.data.set([150, 150, 150, 255], pixel(x, y) * 4);
+    const railAtlas: PartAtlas = {
+      workingSize: size, nativeSize: size,
+      getMask: (_part, _grid, box = roi) => projectWriteScope(mask, size, size, box),
+      getMarkCore: (_part, _grid, box = roi) => projectWriteScope(railCore, size, size, box),
+      isReliable: () => true, listParts: () => ['mark'], listPicks: () => [],
+    };
+    let rankCalls = 0;
+    const rank = vi.fn<CandidateRankerFn>(async () => {
+      const winner = ++rankCalls === 1 ? 'B' : 'A';
+      return { winner, ranking: [winner, winner === 'A' ? 'B' : 'A'], reason: 'Relative pick.', defectBox: null };
+    });
+    type GenerativePort = NonNullable<NonNullable<Parameters<typeof runSourceWithContext>[4]>['runGenerative']>;
+    const service = vi.fn<GenerativePort>(async request => ({ ...request.rgbCrop, data: sliceDestinationRoi(railTruth, request.rgbCrop.roi) }));
+    const signal = new AbortController().signal;
+    const railFlow = await runLayerProgramFlow({
+      programId: 'rail-unforced', sourceSha256: 'rail-unforced', goal: 'Remove the printed mark.',
+      existingProgram: program, workingSource: railSource, atlas: railAtlas, pace: 'until-complete',
+      imageServicesAllowed: true, sharePreviews: true, steerEpoch: 0, signal, isSteerEpochCurrent: () => true,
+      checkPaidPatchPeople: async () => true, rankLayerCandidates: rank,
+      review: async () => ({ state: 'clean', doubts: [] }), propose: async () => null,
+      scene: { working: size, native: size, backdrop: 'uncertain', subject: null, tilt: null, markRemoval: true,
+        corners: [], parts: [], logoReference: false, upscale: false, generativeEditAvailable: true },
+      writePermissionMask: { alpha: mask, size }, competitionConfig: { enabledKinds: { removal: false } },
+      groundQuery: () => { throw new Error('The mark is already grounded.'); },
+      runSource: (step, crop, alpha, ring) => 'generative' in step
+        ? runSourceWithContext(step, crop, alpha, ring, { runGenerative: service })
+        : { ...crop, data: sliceDestinationRoi(railDraft, crop.roi) },
+    });
+    expect(railFlow.status).toBe('completed');
+    expect(service).toHaveBeenCalledTimes(1);
+    expect(rank).toHaveBeenCalledTimes(2);
+    if (railFlow.status === 'completed') {
+      expect(railFlow.execution.raster.data[pixel(32, 22) * 4]).toBe(28);
+      expect(railFlow.execution.raster.data[protectedPixel * 4]).toBe(150);
+      const steps = buildLayerProgramOperationRaster(railFlow.execution).programSteps!;
+      const kept = await renderNativeLayerProgramPublication(railSource, steps, signal, mask);
+      expect(kept.after.data).toEqual(railFlow.execution.raster.data);
+    }
+  });
 });

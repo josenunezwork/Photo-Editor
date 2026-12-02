@@ -28,6 +28,8 @@ export interface DamageFinding {
   readonly kind: DamageKind;
   readonly defectSubMask: Uint8Array;
   readonly pixels: number;
+  /** True when the finding covers pixels inside sourceExclusion that cannot be copied from source. */
+  readonly occluded?: boolean;
 }
 
 export interface DamageInspection {
@@ -42,11 +44,23 @@ export interface DamageInspection {
 const AXES = [[1, 0], [0, 1], [1, 1], [1, -1]] as const;
 const SIDES = [-1, 1] as const;
 const CONE_COSINE = Math.cos(Math.PI / 10);
-const MAX_DONOR_DISTANCE = 18;
+/** Shared Manhattan reach for drop-shadow search, corroboration overlap, and donor bridging. */
+export const DAMAGE_SHADOW_SEARCH_RADIUS = 18;
+export const DAMAGE_CORROBORATION_RADIUS = DAMAGE_SHADOW_SEARCH_RADIUS;
+export const DAMAGE_DONOR_SEARCH_RADIUS = DAMAGE_SHADOW_SEARCH_RADIUS * 2;
 const MIN_COMPONENT_SUPPORT = 3;
+const MIN_SHADOW_CLOUD_SUPPORT = 16;
 
 export function rgbDistance(a: Uint8Array, p: number, b: Uint8Array, q: number): number {
   return (Math.abs(a[p]! - b[q]!) + Math.abs(a[p + 1]! - b[q + 1]!) + Math.abs(a[p + 2]! - b[q + 2]!)) / 3;
+}
+
+function chromaticityDistance(a: Uint8Array, p: number, b: Uint8Array, q: number): number {
+  const sa = a[p]! + a[p + 1]! + a[p + 2]! + 1;
+  const sb = b[q]! + b[q + 1]! + b[q + 2]! + 1;
+  return Math.abs(a[p]! / sa - b[q]! / sb)
+    + Math.abs(a[p + 1]! / sa - b[q + 1]! / sb)
+    + Math.abs(a[p + 2]! / sa - b[q + 2]! / sb);
 }
 
 function labAt(data: Uint8Array, p: number, output: Float64Array) {
@@ -69,6 +83,84 @@ export function dilateDamageMask(mask: Uint8Array, width: number, height: number
   return distances.map(value => value <= radius ? 255 : 0);
 }
 
+/**
+ * Exclude the grounded mark and any soft, cleanly lifted drop shadow within the shared shadow search
+ * radius so source-backed checks never repaint a removed shadow while keeping corroboration overlapping.
+ */
+export function buildDamageSourceExclusion(
+  source: Raster,
+  draft: Raster,
+  markCore: Uint8Array,
+  authorizedWriteMask: Uint8Array,
+  sigmaFlat: number,
+): Uint8Array {
+  const { width, height } = source;
+  const size = width * height;
+  const exclusion = markCore.slice();
+  if (draft.width !== width || draft.height !== height || markCore.length !== size || authorizedWriteMask.length !== size) {
+    return exclusion;
+  }
+  const noise = Math.max(4, sigmaFlat * 2.5);
+  const nearInk = dilateDamageMask(markCore, width, height, DAMAGE_SHADOW_SEARCH_RADIUS);
+  const sourceLuma = new Float32Array(size);
+  const draftLuma = new Float32Array(size);
+  for (let p = 0; p < size; p++) {
+    sourceLuma[p] = encodedLuma(source.data, p * 4);
+    draftLuma[p] = encodedLuma(draft.data, p * 4);
+  }
+  const lifted = new Uint8Array(size);
+  for (let p = 0; p < size; p++) {
+    if (exclusion[p] || !nearInk[p] || authorizedWriteMask[p] !== 255) continue;
+    const i = p * 4;
+    if (source.data[i + 3] !== 255 || draft.data[i + 3] !== 255) continue;
+    const delta = draftLuma[p]! - sourceLuma[p]!;
+    if (delta < noise) continue;
+    if (rgbDistance(source.data, i, draft.data, i) - delta >= noise) continue;
+    const x = p % width, y = Math.floor(p / width);
+    let maxSourceEdge = 0;
+    for (const [dx, dy] of AXES) {
+      if (x < Math.abs(dx) || y < Math.abs(dy) || x + Math.abs(dx) >= width || y + Math.abs(dy) >= height) continue;
+      for (const sign of SIDES) {
+        maxSourceEdge = Math.max(maxSourceEdge, Math.abs(sourceLuma[p]! - sourceLuma[p + sign * (dy * width + dx)]!));
+      }
+    }
+    if (maxSourceEdge < 20) lifted[p] = 255;
+  }
+  const visited = new Uint8Array(size);
+  for (let start = 0; start < size; start++) {
+    if (!lifted[start] || visited[start]) continue;
+    const component = [start];
+    visited[start] = 1;
+    let boundaryCount = 0;
+    let draftJump = 0;
+    let sourceJump = 0;
+    for (let idx = 0; idx < component.length; idx++) {
+      const at = component[idx]!, x = at % width, y = Math.floor(at / width);
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        if (!dx && !dy) continue;
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || nx >= width || ny < 0 || ny >= height) continue;
+        const q = ny * width + nx;
+        if (lifted[q] && !visited[q]) {
+          visited[q] = 1;
+          component.push(q);
+          continue;
+        }
+        if (!lifted[q] && !exclusion[q] && rgbDistance(source.data, q * 4, draft.data, q * 4) < noise) {
+          boundaryCount++;
+          draftJump += Math.abs(draftLuma[at]! - draftLuma[q]!);
+          sourceJump += Math.abs(sourceLuma[at]! - sourceLuma[q]!);
+        }
+      }
+    }
+    // A cleanly lifted drop shadow makes the draft smoother across the untouched boundary than the shadowed source.
+    if (boundaryCount > 0 && draftJump < sourceJump * 0.75 && draftJump < noise * boundaryCount) {
+      for (const at of component) exclusion[at] = 255;
+    }
+  }
+  return exclusion;
+}
+
 function valid(input: DamageInput): boolean {
   const { source, draft, markCore, sourceExclusion, authorizedWriteMask, sigmaFlat } = input;
   const { width, height } = source;
@@ -87,23 +179,23 @@ function estimateSubstrate(input: DamageInput, p: number, output: Uint8Array): b
   let bestCost = Infinity, left = -1, right = -1, fraction = 0;
   for (const [dx, dy] of AXES) {
     let forward = 1, back = 1;
-    for (; forward <= MAX_DONOR_DISTANCE; forward++) {
+    for (; forward <= DAMAGE_DONOR_SEARCH_RADIUS; forward++) {
       const px = x + dx * forward, py = y + dy * forward;
       if (px < 0 || px >= width || py < 0 || py >= height || authorizedWriteMask[py * width + px] !== 255) {
-        forward = MAX_DONOR_DISTANCE + 1;
+        forward = DAMAGE_DONOR_SEARCH_RADIUS + 1;
         break;
       }
       if (!sourceExclusion[py * width + px]) break;
     }
-    for (; back <= MAX_DONOR_DISTANCE; back++) {
+    for (; back <= DAMAGE_DONOR_SEARCH_RADIUS; back++) {
       const px = x - dx * back, py = y - dy * back;
       if (px < 0 || px >= width || py < 0 || py >= height || authorizedWriteMask[py * width + px] !== 255) {
-        back = MAX_DONOR_DISTANCE + 1;
+        back = DAMAGE_DONOR_SEARCH_RADIUS + 1;
         break;
       }
       if (!sourceExclusion[py * width + px]) break;
     }
-    if (forward > MAX_DONOR_DISTANCE || back > MAX_DONOR_DISTANCE) continue;
+    if (forward > DAMAGE_DONOR_SEARCH_RADIUS || back > DAMAGE_DONOR_SEARCH_RADIUS) continue;
     const step = dy * width + dx, a = (p - step * back) * 4, b = (p + step * forward) * 4;
     if (data[a + 3] !== 255 || data[b + 3] !== 255) continue;
     const agreement = rgbDistance(data, a, data, b);
@@ -145,7 +237,7 @@ function witnessesInkSliver(input: DamageInput, p: number, candidates: Uint8Arra
   return false;
 }
 
-function stableFamily(mask: Uint8Array, width: number, height: number): number {
+function stableFamily(mask: Uint8Array, width: number, height: number, minSupport = MIN_COMPONENT_SUPPORT): number {
   const visited = new Uint8Array(mask.length);
   let retained = 0;
   for (let p = 0; p < mask.length; p++) {
@@ -162,10 +254,160 @@ function stableFamily(mask: Uint8Array, width: number, height: number): number {
         visited[next] = 1;
       }
     }
-    if (component.length >= MIN_COMPONENT_SUPPORT) retained += component.length;
+    if (component.length >= minSupport) retained += component.length;
     else for (const at of component) mask[at] = 0;
   }
   return retained;
+}
+
+/**
+ * Trace horizontal/vertical rails and T-junction stems across sourceExclusion when observed
+ * rail damage corroborates their clean endpoints, writing a linear-light witness into reference.
+ */
+function detectOccludedRailContinuation(
+  input: DamageInput,
+  sourceLuma: Float32Array,
+  clean: Uint8Array,
+  observedRailMask: Uint8Array,
+  reference: Raster,
+  referenceMask: Uint8Array,
+  noise: number,
+): Uint8Array {
+  const { source, draft, authorizedWriteMask, sourceExclusion } = input;
+  const { width, height } = draft;
+  const occluded = new Uint8Array(width * height);
+  if (!observedRailMask.some(Boolean)) return occluded;
+  const nearObservedRail = dilateDamageMask(observedRailMask, width, height, 4);
+  const minBreakDelta = Math.max(12, noise * 2.5);
+  const hasCrossContrast = (x: number, y: number, dx: number, dy: number): boolean => {
+    const l0 = sourceLuma[y * width + x]!;
+    let pos = false, neg = false;
+    for (let k = 1; k <= 12; k++) {
+      const nx = x + dx * k, ny = y + dy * k;
+      if (nx < 0 || nx >= width || ny < 0 || ny >= height || !clean[ny * width + nx]) continue;
+      if (Math.abs(sourceLuma[ny * width + nx]! - l0) >= 20) {
+        pos = true;
+        if (k >= 3) break;
+      }
+    }
+    for (let k = 1; k <= 12; k++) {
+      const nx = x - dx * k, ny = y - dy * k;
+      if (nx < 0 || nx >= width || ny < 0 || ny >= height || !clean[ny * width + nx]) continue;
+      if (Math.abs(sourceLuma[ny * width + nx]! - l0) >= 20) {
+        neg = true;
+        if (k >= 3) break;
+      }
+    }
+    return pos && neg;
+  };
+  const horizRailSpan = new Uint8Array(width * height);
+  for (let y = 0; y < height; y++) {
+    const anchors: number[] = [];
+    for (let x = 0; x < width; x++) {
+      if (clean[y * width + x] && hasCrossContrast(x, y, 0, 1)) anchors.push(x);
+    }
+    for (let idx = 0; idx + 1 < anchors.length; idx++) {
+      const xL = anchors[idx]!, xR = anchors[idx + 1]!;
+      if (xR - xL < 2) continue;
+      let hasExcluded = false;
+      for (let xx = xL + 1; xx < xR; xx++) if (sourceExclusion[y * width + xx]) { hasExcluded = true; break; }
+      if (!hasExcluded) continue;
+      const pL = y * width + xL, pR = y * width + xR;
+      if (!nearObservedRail[pL] && !nearObservedRail[pR]) continue;
+      if (rgbDistance(source.data, pL * 4, source.data, pR * 4) > 25) continue;
+      for (let xx = xL + 1; xx < xR; xx++) {
+        const p = y * width + xx;
+        if (!sourceExclusion[p] || authorizedWriteMask[p] !== 255) continue;
+        horizRailSpan[p] = 255;
+        const frac = (xx - xL) / (xR - xL);
+        const i = p * 4;
+        const r = encodeLinear(SRGB8_TO_LINEAR[source.data[pL * 4]!]! * (1 - frac) + SRGB8_TO_LINEAR[source.data[pR * 4]!]! * frac);
+        const g = encodeLinear(SRGB8_TO_LINEAR[source.data[pL * 4 + 1]!]! * (1 - frac) + SRGB8_TO_LINEAR[source.data[pR * 4 + 1]!]! * frac);
+        const b = encodeLinear(SRGB8_TO_LINEAR[source.data[pL * 4 + 2]!]! * (1 - frac) + SRGB8_TO_LINEAR[source.data[pR * 4 + 2]!]! * frac);
+        const err = (Math.abs(draft.data[i]! - r) + Math.abs(draft.data[i + 1]! - g) + Math.abs(draft.data[i + 2]! - b)) / 3;
+        if (err >= minBreakDelta) {
+          occluded[p] = 255;
+          reference.data[i] = r;
+          reference.data[i + 1] = g;
+          reference.data[i + 2] = b;
+          referenceMask[p] = 255;
+        }
+      }
+    }
+  }
+  for (let x = 0; x < width; x++) {
+    let y = 0;
+    while (y < height) {
+      if (!sourceExclusion[y * width + x]) { y++; continue; }
+      const y0 = y;
+      while (y < height && sourceExclusion[y * width + x]) y++;
+      const y1 = y - 1;
+      let yT = -1, yB = -1;
+      for (let d = 1; d <= 6 && y0 - d >= 0; d++) {
+        if (clean[(y0 - d) * width + x] && hasCrossContrast(x, y0 - d, 1, 0)) { yT = y0 - d; break; }
+      }
+      for (let d = 1; d <= 6 && y1 + d < height; d++) {
+        if (clean[(y1 + d) * width + x] && hasCrossContrast(x, y1 + d, 1, 0)) { yB = y1 + d; break; }
+      }
+      if (yT >= 0 && yB >= 0 && (nearObservedRail[yT * width + x] || nearObservedRail[yB * width + x])
+        && rgbDistance(source.data, (yT * width + x) * 4, source.data, (yB * width + x) * 4) <= 25) {
+        const pT = yT * width + x, pB = yB * width + x;
+        for (let yy = y0; yy <= y1; yy++) {
+          const p = yy * width + x;
+          if (authorizedWriteMask[p] !== 255) continue;
+          const frac = (yy - yT) / (yB - yT);
+          const i = p * 4;
+          const r = encodeLinear(SRGB8_TO_LINEAR[source.data[pT * 4]!]! * (1 - frac) + SRGB8_TO_LINEAR[source.data[pB * 4]!]! * frac);
+          const g = encodeLinear(SRGB8_TO_LINEAR[source.data[pT * 4 + 1]!]! * (1 - frac) + SRGB8_TO_LINEAR[source.data[pB * 4 + 1]!]! * frac);
+          const b = encodeLinear(SRGB8_TO_LINEAR[source.data[pT * 4 + 2]!]! * (1 - frac) + SRGB8_TO_LINEAR[source.data[pB * 4 + 2]!]! * frac);
+          const err = (Math.abs(draft.data[i]! - r) + Math.abs(draft.data[i + 1]! - g) + Math.abs(draft.data[i + 2]! - b)) / 3;
+          if (err >= minBreakDelta) {
+            occluded[p] = 255;
+            reference.data[i] = r;
+            reference.data[i + 1] = g;
+            reference.data[i + 2] = b;
+            referenceMask[p] = 255;
+          }
+        }
+      } else {
+        if (yB >= 0 && nearObservedRail[yB * width + x]) {
+          let yCross = -1;
+          for (let yy = y1; yy >= y0; yy--) if (horizRailSpan[yy * width + x]) { yCross = yy; break; }
+          if (yCross >= 0) {
+            const pB = yB * width + x;
+            for (let yy = yCross; yy <= y1; yy++) {
+              const p = yy * width + x;
+              if (authorizedWriteMask[p] !== 255) continue;
+              const i = p * 4;
+              if (rgbDistance(draft.data, i, source.data, pB * 4) >= minBreakDelta) {
+                occluded[p] = 255;
+                reference.data.set(source.data.subarray(pB * 4, pB * 4 + 3), i);
+                referenceMask[p] = 255;
+              }
+            }
+          }
+        }
+        if (yT >= 0 && nearObservedRail[yT * width + x]) {
+          let yCross = -1;
+          for (let yy = y0; yy <= y1; yy++) if (horizRailSpan[yy * width + x]) { yCross = yy; break; }
+          if (yCross >= 0) {
+            const pT = yT * width + x;
+            for (let yy = y0; yy <= yCross; yy++) {
+              const p = yy * width + x;
+              if (authorizedWriteMask[p] !== 255) continue;
+              const i = p * 4;
+              if (rgbDistance(draft.data, i, source.data, pT * 4) >= minBreakDelta) {
+                occluded[p] = 255;
+                reference.data.set(source.data.subarray(pT * 4, pT * 4 + 3), i);
+                referenceMask[p] = 255;
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  return occluded;
 }
 
 function sourceDifferenceKind(
@@ -227,7 +469,7 @@ export function detectDamage(input: DamageInput): DamageInspection {
   const referenceMask = new Uint8Array(size);
   const masks = DAMAGE_KINDS.map(() => new Uint8Array(size));
   const sourceLuma = new Float32Array(size), draftLuma = new Float32Array(size);
-  const nearInk = dilateDamageMask(markCore, width, height, 18);
+  const nearInk = dilateDamageMask(markCore, width, height, DAMAGE_SHADOW_SEARCH_RADIUS);
   const clean = sourceExclusion.map((value, i) => value || authorizedWriteMask[i] !== 255 ? 0 : 255);
   const noise = Math.max(4, input.sigmaFlat * 2.5);
   const inferred = [new Uint8Array(size), new Uint8Array(size)];
@@ -263,13 +505,18 @@ export function detectDamage(input: DamageInput): DamageInspection {
     const inkA = inkLab[1]! - substrateLab[1]!, inkB = inkLab[2]! - substrateLab[2]!;
     const draftA = currentLab[1]! - substrateLab[1]!, draftB = currentLab[2]! - substrateLab[2]!;
     const inkChroma = Math.hypot(inkA, inkB), residualChroma = Math.hypot(draftA, draftB);
+    const removedA = inkA - draftA, removedB = inkB - draftB;
+    const removedChroma = Math.hypot(removedA, removedB);
     const substrateLuma = encodedLuma(reference.data, i);
     const lumaDrop = substrateLuma - draftLuma[p]!;
     if (markCore[p] && inkChroma >= 18 && residualChroma >= 15
+      && removedChroma >= 10 && removedA * draftA + removedB * draftB > 0 && draftStep < sourceStep - noise
+      && chromaticityDistance(source.data, i, draft.data, i) >= 0.04
       && inkA * draftA + inkB * draftB >= CONE_COSINE * inkChroma * residualChroma) {
       inferred[0]![p] = 255;
     } else if (nearInk[p] && sourceLuma[p]! < substrateLuma - noise * 2
-      && lumaDrop > noise * 2.5 && residualChroma < 6 && inkChroma < 8) {
+      && lumaDrop > noise * 2.5 && draftLuma[p]! <= sourceLuma[p]! + noise
+      && residualChroma < 6 && inkChroma < 8) {
       inferred[1]![p] = 255;
     } else {
       continue;
@@ -277,9 +524,9 @@ export function detectDamage(input: DamageInput): DamageInspection {
     referenceMask[p] = 255;
   }
   // Donor estimates alone cannot distinguish removal residue from photograph texture.
-  // Require corroborating damage on a visible part of the same local edit.
+  // Require corroborating damage on a visible part of the same local edit within the shared shadow reach.
   const observedDamage = clean.map((value, p) => value && masks.some(mask => mask[p]) ? 255 : 0);
-  const damagedNeighbourhood = dilateDamageMask(observedDamage, width, height, 4);
+  const damagedNeighbourhood = dilateDamageMask(observedDamage, width, height, DAMAGE_CORROBORATION_RADIUS);
   for (let family = 0; family < inferred.length; family++) {
     for (let p = 0; p < size; p++) {
       if (inferred[family]![p] && (family === 0
@@ -287,9 +534,14 @@ export function detectDamage(input: DamageInput): DamageInspection {
       else if (inferred[family]![p]) referenceMask[p] = 0;
     }
   }
-  const findings = masks.flatMap((mask, index) => {
-    const pixels = stableFamily(mask, width, height);
+  const findings: DamageFinding[] = masks.flatMap((mask, index) => {
+    const pixels = stableFamily(mask, width, height, index === 1 ? MIN_SHADOW_CLOUD_SUPPORT : MIN_COMPONENT_SUPPORT);
     return pixels ? [{ kind: DAMAGE_KINDS[index]!, defectSubMask: mask, pixels }] : [];
   });
+  const occludedRail = detectOccludedRailContinuation(input, sourceLuma, clean, masks[2]!, reference, referenceMask, noise);
+  const occludedRailPixels = stableFamily(occludedRail, width, height, MIN_COMPONENT_SUPPORT);
+  if (occludedRailPixels > 0) {
+    findings.push({ kind: 'broken-rail-or-silhouette', defectSubMask: occludedRail, pixels: occludedRailPixels, occluded: true });
+  }
   return { findings, reference, referenceMask, observedReferenceMask: clean, reached, adversarialRejected };
 }

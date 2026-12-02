@@ -165,6 +165,11 @@ export function repairSurgicalDamage(input: DamageInput, options: SurgicalRepair
   const remaining: DamageFinding[] = [];
   for (const finding of baseline.findings) {
     if (!finding.defectSubMask.some((value, i) => value && rgbDistance(raster.data, i * 4, baseline.reference.data, i * 4) > 0)) continue;
+    // Occluded structural geometry cannot be copied from source; route it through scoped paid synthesis.
+    if (!options.propose && finding.occluded && PAID_DAMAGE_KINDS.has(finding.kind)) {
+      remaining.push(finding);
+      continue;
+    }
     const scope = surgicalWriteMask(finding.defectSubMask, authorizedWriteMask, draft.width, draft.height);
     const checkpoint = { ...raster, data: raster.data.slice() };
     const candidate = options.propose

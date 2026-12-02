@@ -1,6 +1,6 @@
 import { encodeLinear } from '@/lib/marketplace/color';
 import { sliceDestinationRoi } from './detailTransfer';
-import { dilateDamageMask } from './damageDetectors';
+import { buildDamageSourceExclusion } from './damageDetectors';
 import { computeRasterDigest, type LayerProgramExecutionResult } from './layerProgramRunner';
 import { padPixelRect, previewNativeRoi, retainNativeRoi } from './nativeRoiExecution';
 import { computePhotoPhysicsProfile } from './photoPhysicsProfile';
@@ -1336,11 +1336,9 @@ export async function repairLayerProgramDraft(
   }
   if (!allowed.some(Boolean)) return null;
 
-  // Keep possible drop shadows out of the source donor pool. A Manhattan
-  // radius of 26 covers an 18-pixel shadow in any direction.
-  const sourceExclusion = dilateDamageMask(markCore, roi.width, roi.height, 26);
-  const input = { source, draft: crop, authorizedWriteMask: allowed, markCore, sourceExclusion,
-    sigmaFlat: computePhotoPhysicsProfile(source).sigmaFlat ?? 0 };
+  const sigmaFlat = computePhotoPhysicsProfile(source).sigmaFlat ?? 0;
+  const sourceExclusion = buildDamageSourceExclusion(source, crop, markCore, allowed, sigmaFlat);
+  const input = { source, draft: crop, authorizedWriteMask: allowed, markCore, sourceExclusion, sigmaFlat };
   const repaired = repairSurgicalDamage(input);
   if (!repaired.triggered) return null;
   const nativeRollback = native && repaired.remaining.length > 0;
