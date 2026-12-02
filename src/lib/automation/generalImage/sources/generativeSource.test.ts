@@ -62,7 +62,7 @@ describe('generativeSourcePlugin task-typed positive prompts', () => {
         expect(req.prompt).toContain('integrate a stainless steel clasp naturally onto the surface');
       }
       if (kind === 'outpaint-frame') {
-        expect(req.prompt).toMatch(/^Generate the edited 384x256 px photograph/u);
+        expect(req.prompt).toMatch(/^Edit Image 1 in place to return the 384x256 px photograph/u);
       }
       triggered += 1;
     }
@@ -83,7 +83,7 @@ describe('generativeSourcePlugin task-typed positive prompts', () => {
     const removalSpy = vi.fn(async (req: GenerativeSourceRequest) => {
       expect(req.cropOnly).toBe(true);
       expect(req.patchKind).toBe('remove');
-      expect(req.prompt).toContain('Generate the edited 280x192 px photograph');
+      expect(req.prompt).toContain('Edit Image 1 in place to return the 280x192 px photograph');
       expect(req.prompt).toContain('with the painted locker door.');
       expect(req.prompt).not.toContain('Remove the mark inside the edit mask.');
       expect(req.prompt).not.toContain('Remove the printed sticker.');
@@ -101,7 +101,7 @@ describe('generativeSourcePlugin task-typed positive prompts', () => {
     const cleanPlateSpy = vi.fn(async (req: GenerativeSourceRequest) => {
       expect(req.cropOnly).toBe(true);
       expect(req.patchKind).toBe('clean-plate');
-      expect(req.prompt).toContain('Generate the edited 280x192 px photograph');
+      expect(req.prompt).toContain('Edit Image 1 in place to return the 280x192 px photograph');
       expect(req.prompt).toContain('leaving the reconstructed surface blank.');
       expect(req.prompt).not.toContain('NewBrand');
       expect(req.prompt.length).toBeLessThanOrEqual(PAID_PATCH_PROMPT_LIMIT);

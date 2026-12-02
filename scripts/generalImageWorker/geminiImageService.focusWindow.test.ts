@@ -107,7 +107,7 @@ describe('Gemini focus window edits', () => {
     expect(sent).toHaveLength(1);
     expect(JSON.parse(sent[0]!)).toMatchObject({
       response_format: { image_size: '1K' },
-      generation_config: { max_output_tokens: 3072, thinking_level: 'medium', tool_choice: 'none' },
+      generation_config: { max_output_tokens: 3072, thinking_level: 'minimal', tool_choice: 'none' },
     });
   });
 
@@ -153,7 +153,7 @@ describe('Gemini focus window edits', () => {
         prompt, imageService, cropOnly: true as const, quality: 'low' as const, maxCostMicros: 250_000 };
       const result = await adapter.imageEdit(request, signal());
       expect(decode).toHaveBeenCalledExactlyOnceWith(expect.any(Uint8Array), w, h, expect.any(AbortSignal), '1K');
-      expect(String(fetcher.mock.calls.find(([, init]) => init?.method === 'POST')?.[1]?.body)).toContain('Generate the edited 1152x928 px photograph');
+      expect(String(fetcher.mock.calls.find(([, init]) => init?.method === 'POST')?.[1]?.body)).toContain('Edit Image 1 in place to return the 1152x928 px photograph');
       expect(result.measurements).toMatchObject({ providerOutputWidth: w, providerOutputHeight: h, carrierWidth: 1152,
         carrierHeight: 928, carrierRegistrationChecked: 1, outsideFeatherMaxDelta: 0 });
       const pixels = decodeGeneralImagePixels(result.pixels)!;
@@ -357,7 +357,7 @@ describe('Gemini dynamic 2K full-frame service and approved reference gate', () 
     const bodyWithRef = JSON.parse(sent[0]!) as { input: Array<{ type: string; text?: string; data?: string }> };
     expect(bodyWithRef.input.filter(item => item.type === 'image')).toHaveLength(3);
     expect(bodyWithRef.input[4]?.text).toMatch(/^Image 3: .*read-only selected-reference evidence/u);
-    expect(bodyWithRef.input.at(-1)?.text).toMatch(/^Generate the edited/u);
+    expect(bodyWithRef.input.at(-1)?.text).toMatch(/^Edit Image 1 in place to return the/u);
     const sentRef = await decodePngPixels(Buffer.from(bodyWithRef.input.filter(item => item.type === 'image')[2]!.data!, 'base64'));
     expect(Array.from(sentRef.data)).toEqual(Array.from(refBytes));
 
@@ -452,12 +452,12 @@ describe('Gemini dynamic 2K full-frame service and approved reference gate', () 
     expect(body.input.map(item => item.type)).toEqual(['text', 'image', 'text', 'image', 'text']);
     expect(body.input[0]!.text).toBe(`Image 1: source photograph crop (${w}x${h} px).`);
     const brief = body.input.at(-1)!.text!;
-    expect(brief).toMatch(new RegExp(`^Generate the edited ${w}x${h} px photograph`, 'u'));
+    expect(brief).toMatch(new RegExp(`^Edit Image 1 in place to return the ${w}x${h} px photograph`, 'u'));
     expect(brief).toContain('leaving the reconstructed surface blank');
     expect(brief).not.toContain('BrandX');
     const text = body.input.flatMap(part => part.text ?? []).join(' ');
     expect(text.match(/\d+x\d+/gu)).toEqual([`${w}x${h}`, `${w}x${h}`]);
-    expect(text.match(/Generate the edited/gu)).toHaveLength(1);
+    expect(text.match(/Edit Image 1 in place to return the/gu)).toHaveLength(1);
   });
 
   it('uses an adaptive Goldilocks window for surgical-repair while keeping non-surgical regional crops byte-identical', async () => {

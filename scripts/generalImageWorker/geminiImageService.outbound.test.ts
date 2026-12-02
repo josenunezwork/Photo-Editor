@@ -182,7 +182,7 @@ describe('Gemini outbound request bytes', () => {
       generation_config: { thinking_level: string; max_output_tokens: number };
     };
     expect(body.input.map(part => part.type)).toEqual(['text', 'image', 'text', 'image', 'text', 'image', 'text']);
-    expect(body.generation_config).toMatchObject({ thinking_level: 'medium', max_output_tokens: 3072 });
+    expect(body.generation_config).toMatchObject({ thinking_level: 'minimal', max_output_tokens: 3072 });
     const refLabel = body.input[4]?.text ?? '';
     expect(refLabel).toBe(`Image 3: ${GEMINI_SAME_PHOTO_REFERENCE_LABEL}`);
     expect(refLabel).not.toContain('\n');
@@ -195,9 +195,9 @@ describe('Gemini outbound request bytes', () => {
 
     // 3. Regional spend bound accounts for Image 3's 258 image tokens + compact label bytes and fails closed below it.
     const editBrief = paidPatchPrompt(baseRequest.prompt, { kind: 'remove', width: 1024, height: 1024 });
-    const withoutRefBound = geminiRegionalLowCostBound(model, 1024, 1024, geminiRegionalPromptBytes(1024, 1024, editBrief), 'medium')!;
+    const withoutRefBound = geminiRegionalLowCostBound(model, 1024, 1024, geminiRegionalPromptBytes(1024, 1024, editBrief), 'minimal')!;
     const withRefBound = geminiRegionalLowCostBound(
-      model, 1024, 1024, geminiRegionalPromptBytes(1024, 1024, editBrief, [GEMINI_SAME_PHOTO_REFERENCE_LABEL]), 'medium', 1,
+      model, 1024, 1024, geminiRegionalPromptBytes(1024, 1024, editBrief, [GEMINI_SAME_PHOTO_REFERENCE_LABEL]), 'minimal', 1,
     )!;
     expect(withRefBound).toBeGreaterThan(withoutRefBound);
     expect(withRefBound).toBeLessThanOrEqual(GEMINI_REGIONAL_MIN_SERVICE_CEILING_MICROS);

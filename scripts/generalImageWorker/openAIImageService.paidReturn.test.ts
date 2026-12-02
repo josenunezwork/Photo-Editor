@@ -158,9 +158,9 @@ it('sends carrier-sized clean-plate positive prompts on OpenAI cropOnly without 
   });
   expect(prompts).toHaveLength(1);
   expect(prompts[0]!.length).toBeLessThanOrEqual(400);
-  expect(prompts[0]).toContain('Generate the edited 1024x1024 px photograph.');
+  expect(prompts[0]).toContain('Edit this photograph in place to return the 1024x1024 px photograph.');
   expect(prompts[0]).toContain('leaving the reconstructed surface blank.');
   expect(prompts[0]).not.toContain('(256x256 px)');
   expect(prompts[0]).not.toContain('BrandY');
-  expect((prompts[0]!.match(/Generate the edited/gu) ?? []).length).toBe(1);
+  expect((prompts[0]!.match(/Edit this photograph in place to return the/gu) ?? []).length).toBe(1);
 });

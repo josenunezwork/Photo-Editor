@@ -9,7 +9,6 @@ export interface GeminiEditInputPart {
 }
 
 const MEDIUM_THINKING_PATCH_KINDS: ReadonlySet<PaidPatchKind> = new Set([
-  'remove',
   'clean-plate',
   'surgical-repair',
   'add-integrate',
@@ -17,9 +16,11 @@ const MEDIUM_THINKING_PATCH_KINDS: ReadonlySet<PaidPatchKind> = new Set([
 ]);
 
 /**
- * Selects Gemini Interactions thinking_level by patch kind: medium for structural edits
- * (remove, clean-plate, surgical-repair, add-integrate, outpaint-frame) and minimal for
- * photometric harmonisation/relighting or untyped full-frame requests.
+ * Selects Gemini Interactions thinking_level by patch kind: medium for multi-step structural
+ * synthesis (clean-plate, surgical-repair, add-integrate, outpaint-frame) and minimal for
+ * regional removal, photometric harmonisation/relighting, or untyped full-frame requests.
+ * Keeping regional removal at minimal avoids thought-triggered image_safety refusals on
+ * product catalogue overlays while retaining 3072-token output headroom.
  */
 export function geminiThinkingLevelForPatchKind(
   kind: PaidPatchKind | undefined,
