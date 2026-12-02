@@ -34,7 +34,7 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 | *(build compositions)* | `hosted:build`, `agentic:build` | Creates the hosted or agentic artifact with its required boundary checks. |
 | *(external tools)* | `hosted:functions:verify`, `hosted:test:db`, `hosted:test:capacity` | Verifies Edge Functions or runs the Supabase database and admission-capacity checks. |
 | *(Windows wrappers)* | `automation:planning-contracts:win`, `automation:ai-companion:win`, `automation:agent-companion:win`, `automation:mcp-companion:win` | Supplies the Windows environment-variable spelling for the matching base alias. |
-| *(credential wrappers)* | `automation:agent-gemini-eval:live`, `automation:gemini-edit:live`, `automation:ai-companion:live`, `automation:agent-companion:live` | Loads the operator’s local key wrapper before invoking the matching opt-in live alias. |
+| *(credential wrappers)* | `automation:agent-gemini-eval:live`, `automation:gemini-edit:live`, `automation:ai-companion:live`, `automation:agent-companion:live` | Runs the matching opt-in live alias with the photo-editor key profile (`~/.config/ai-keys/session-node ~/.config/ai-keys/session/cli.mjs run --profile photo-editor`), which replaces any inherited provider keys. |
 
 ## Build, verify, and release gates
 
@@ -105,7 +105,7 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 | `evaluate-planning-contracts.ts` | `automation:planning-contracts` (+`:win`) | Evaluates the planning-contract corpus. |
 | `local-planning-harness-contract.ts` | *(imported)* | Closed, provider-neutral planner policy shared by the loopback route and the tests. |
 
-## Automation: provider CLIs (mock by default; `--live` needs the Keychain wrapper)
+## Automation: provider CLIs (mock by default; `--live` needs the photo-editor key wrapper)
 
 | Script | Alias | Purpose |
 |---|---|---|

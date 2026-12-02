@@ -57,7 +57,7 @@ function usage(): string {
     'Usage:',
     '  npm run automation:openai-smoke -- --mock',
     '  npm run automation:openai-smoke -- --mock --image ./sample.png',
-    '  ~/.config/ai-keys/run.zsh npm run automation:ai-smoke -- --live --allow-remote-content',
+    '  ~/.config/ai-keys/session-node ~/.config/ai-keys/session/cli.mjs run --profile photo-editor --aliases gemini -- npm run automation:ai-smoke -- --live --allow-remote-content',
     '  OPENAI_API_KEY=... npm run automation:ai-smoke -- --live --provider openai --allow-remote-content --image ./sample.png --action denoise --instruction "Denoise the active image"',
     '',
     'Runs the provider-neutral AI Edit smoke path and prints a JSON report.',

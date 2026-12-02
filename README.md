@@ -522,11 +522,11 @@ selected PNG delivery. [Prepare Image Sizes](docs/IMAGE_SIZE_PACK.md).
 | `npm run automation:check` | Validate the generated automation manifest contract |
 | `npm run photos:judge` | Run the private local Chromium Ask diagnostic across real photographs (contact sheets, timings, cast/clipping flags; never keeps or uploads; [ADR 0113](docs/adr/0113-local-ask-photo-diagnostics.md), [ADR 0125](docs/adr/0125-on-device-already-satisfied-and-cast-diagnostics.md), [ADR 0128](docs/adr/0128-perceptual-clipping-diagnostics-and-mood-rolloff.md)) |
 | `npx vite-node scripts/check-chunk-evaluation.ts` | Import every emitted production JS chunk in a fresh Chromium page (both cold and after entry) to catch module-evaluation failures ([scripts/check-chunk-evaluation.ts](scripts/check-chunk-evaluation.ts)) |
-| `npm run automation:agent-companion` | Start the separately enabled local-development companion using the Keychain wrapper |
+| `npm run automation:agent-companion` | Start the separately enabled local-development companion (`automation:agent-companion:live` runs it with the photo-editor keys) |
 | `npm run automation:agent-eval-ladder` | Produce deterministic, provider-free R1–R5 local evidence; it does not run provider, browser, file, or native/visual-mutation work |
 | `npx vite-node scripts/run-agent-ladder-mounted-evidence.ts` | Validate the separate provider-free transient unique-temp source/spec-bound artifact for its exact local browser scenario; output is only `{ "status", "digest" }`, never an artifact path |
-| `~/.config/ai-keys/run.zsh npm run automation:agent-invariant-gemini-canary -- --live --allow-remote-content --max-provider-dispatches=1 --scenario=layer-opacity` | Run the one-dispatch, proposal-only layer-opacity transport canary |
-| `~/.config/ai-keys/run.zsh npm run automation:agent-invariant-gemini-canary -- --live --allow-remote-content --max-provider-dispatches=1 --scenario=effect-disable` | Run the one-dispatch, proposal-only effect-disable transport canary |
+| `~/.config/ai-keys/session-node ~/.config/ai-keys/session/cli.mjs run --profile photo-editor --aliases gemini -- npm run automation:agent-invariant-gemini-canary -- --live --allow-remote-content --max-provider-dispatches=1 --scenario=layer-opacity` | Run the one-dispatch, proposal-only layer-opacity transport canary |
+| `~/.config/ai-keys/session-node ~/.config/ai-keys/session/cli.mjs run --profile photo-editor --aliases gemini -- npm run automation:agent-invariant-gemini-canary -- --live --allow-remote-content --max-provider-dispatches=1 --scenario=effect-disable` | Run the one-dispatch, proposal-only effect-disable transport canary |
 
 Every script file is indexed with its alias in [scripts/README.md](./scripts/README.md). Two
 aliases are exact duplicates kept on purpose (`AGENTS.md` makes npm scripts additive-only):
