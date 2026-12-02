@@ -1,20 +1,22 @@
+import { paidPatchPrompt } from '@/lib/automation/generalImage/paidPatchPrompt';
 import type { PixelRect, Raster, ResolvedMatte } from '@/lib/automation/generalImage/layerProgramTypes';
 import { screenedPoissonBlend } from '@/lib/automation/generalImage/screenedPoissonBlend';
 import { downsampleWholePhotoRgba } from '@/lib/automation/generalImage/wholePhotoScale';
 import { encodePngBytes, resizeRgbaBilinear } from '../engine-eval/imageIo';
-import { DEFAULT_MODELS, geminiPilotEditInstruction, type SingleCallPayload } from '../engine-eval/imggenCoreFlowPilot';
+import { DEFAULT_MODELS, type SingleCallPayload } from '../engine-eval/imggenCoreFlowPilot';
 import { maskCrop, outsideWrites } from '../engine-eval/removalMaskAtlas';
 import {
   createGeminiFrameMapping, mapGeminiFullFrame, prepareGeminiFullFrame, prepareGeminiFullFrameMask,
   registerGeminiCarrierFrame,
 } from '../generalImageWorker/geminiFrameMapping';
+import { geminiRegionalPromptBytes } from '../generalImageWorker/geminiEditInput';
 import { geminiRegionalLowCostBound } from '../generalImageWorker/imagePrices';
 import { extrudeCatalogueCrossings } from './catalogueRailCrossings';
 import { suppressCatalogueInkGhosts, type CohortInk } from './cohortGhostSuppression';
 import { harmoniseCatalogueTone } from './cohortToneHarmonise';
 import { projectCatalogueFootprint, reconcileCatalogueReviews, reviewCatalogueDraft } from './shopReadyRubric';
 
-const PROMPT = 'Remove the printed red promotional artwork and its shadow inside the white edit mask. Reconstruct the original panel surface and continue visible straight rails and moulding through the gaps. Preserve the product geometry, locks, slots, labels, finish and lighting. Add no lettering or hardware. Return the clean photograph.';
+const SURFACE_HINT = 'Continue the factory finish and recessed moulding, restoring printed labels to their original untinted colours.';
 const CARRIERS = [
   ['1:1', 1024, 1024], ['5:4', 1152, 928], ['4:5', 928, 1152],
   ['4:3', 1200, 896], ['3:4', 896, 1200], ['3:2', 1264, 848], ['2:3', 848, 1264],
@@ -113,10 +115,11 @@ export function prepareCleanPlate(source: Raster, permission: Uint8Array) {
   const maskCarrier = prepareGeminiFullFrameMask(guide, mapping);
   if (!maskCarrier.some((value, i) => i % 4 === 0 && value)) return;
   const pngBase64 = (data: Uint8Array) => Buffer.from(encodePngBytes({ width: carrierWidth, height: carrierHeight, data })).toString('base64');
-  const payload: SingleCallPayload = { provider: 'gemini', model: DEFAULT_MODELS.gemini, prompt: PROMPT,
+  const prompt = paidPatchPrompt({ kind: 'remove', width: carrierWidth, height: carrierHeight, detail: SURFACE_HINT });
+  const payload: SingleCallPayload = { provider: 'gemini', model: DEFAULT_MODELS.gemini, prompt,
     carrierWidth, carrierHeight, ratio, imageSize: '1K', quality: 'low',
     sourcePngBase64: pngBase64(carrier), maskPngBase64: pngBase64(maskCarrier) };
-  const quote = geminiRegionalLowCostBound(payload.model, carrierWidth, carrierHeight, Buffer.byteLength(geminiPilotEditInstruction(payload)));
+  const quote = geminiRegionalLowCostBound(payload.model, carrierWidth, carrierHeight, geminiRegionalPromptBytes(carrierWidth, carrierHeight, prompt));
   if (quote === null) throw new Error('No price bound for the clean-plate request.');
   const transportedSource = mapGeminiFullFrame(carrier, mapping);
   return { mask, roi, reference, transportedSource, guide, payload, quote };

@@ -153,7 +153,7 @@ describe('Gemini focus window edits', () => {
         prompt, imageService, cropOnly: true as const, quality: 'low' as const, maxCostMicros: 250_000 };
       const result = await adapter.imageEdit(request, signal());
       expect(decode).toHaveBeenCalledExactlyOnceWith(expect.any(Uint8Array), w, h, expect.any(AbortSignal), '1K');
-      expect(String(fetcher.mock.calls.find(([, init]) => init?.method === 'POST')?.[1]?.body)).toContain('Return exactly 1152 by 928 pixels.');
+      expect(String(fetcher.mock.calls.find(([, init]) => init?.method === 'POST')?.[1]?.body)).toContain('Generate the edited 1152x928 px photograph');
       expect(result.measurements).toMatchObject({ providerOutputWidth: w, providerOutputHeight: h, carrierWidth: 1152,
         carrierHeight: 928, carrierRegistrationChecked: 1, outsideFeatherMaxDelta: 0 });
       const pixels = decodeGeneralImagePixels(result.pixels)!;
@@ -340,6 +340,7 @@ describe('Gemini dynamic 2K full-frame service and approved reference gate', () 
     sent.length = 0;
     await expect(adapter.imageEdit({
       ...base,
+      patchKind: 'remove',
       imageService: identity,
       approvedReference: { asset: refAsset, purpose: 'Match brushed steel swatch.', disclosed: false as unknown as true },
     }, signal())).rejects.toMatchObject({ kind: 'input', dispatch: 'notSent' });
@@ -348,13 +349,15 @@ describe('Gemini dynamic 2K full-frame service and approved reference gate', () 
     // 3. Disclosed approvedReference with role 'reference': attached as read-only reference PNG.
     await adapter.imageEdit({
       ...base,
+      patchKind: 'remove',
       imageService: identity,
       approvedReference: { asset: refAsset, purpose: 'Match brushed steel swatch.', disclosed: true },
     }, signal());
     expect(sent).toHaveLength(1);
     const bodyWithRef = JSON.parse(sent[0]!) as { input: Array<{ type: string; text?: string; data?: string }> };
     expect(bodyWithRef.input.filter(item => item.type === 'image')).toHaveLength(3);
-    expect(bodyWithRef.input.some(item => item.text?.includes('read-only selected-reference evidence'))).toBe(true);
+    expect(bodyWithRef.input[4]?.text).toMatch(/^Image 3: .*read-only selected-reference evidence/u);
+    expect(bodyWithRef.input.at(-1)?.text).toMatch(/^Generate the edited/u);
     const sentRef = await decodePngPixels(Buffer.from(bodyWithRef.input.filter(item => item.type === 'image')[2]!.data!, 'base64'));
     expect(Array.from(sentRef.data)).toEqual(Array.from(refBytes));
 
@@ -364,6 +367,7 @@ describe('Gemini dynamic 2K full-frame service and approved reference gate', () 
     sent.length = 0;
     await expect(adapter.imageEdit({
       ...base,
+      patchKind: 'remove',
       imageService: identity,
       approvedReferences: [
         { asset: refAsset, purpose: 'Match brushed steel swatch.', disclosed: true },
@@ -375,6 +379,7 @@ describe('Gemini dynamic 2K full-frame service and approved reference gate', () 
 
     await adapter.imageEdit({
       ...base,
+      patchKind: 'remove',
       imageService: identity,
       approvedReferences: [
         { asset: refAsset, purpose: 'Match brushed steel swatch.', disclosed: true },
@@ -384,6 +389,7 @@ describe('Gemini dynamic 2K full-frame service and approved reference gate', () 
     expect(sent).toHaveLength(1);
     const bodyWithTwoRefs = JSON.parse(sent[0]!) as { input: Array<{ type: string; text?: string; data?: string }> };
     expect(bodyWithTwoRefs.input.filter(item => item.type === 'image')).toHaveLength(4);
+    expect(bodyWithTwoRefs.input[6]?.text).toMatch(/^Image 4: .*read-only selected-reference evidence/u);
     const sentRef2 = await decodePngPixels(Buffer.from(bodyWithTwoRefs.input.filter(item => item.type === 'image')[3]!.data!, 'base64'));
     expect(Array.from(sentRef2.data)).toEqual(Array.from(refBytes2));
   }, 20000);
@@ -432,16 +438,25 @@ describe('Gemini dynamic 2K full-frame service and approved reference gate', () 
     });
     expect(sent).toHaveLength(0);
 
-    const result = await adapter.imageEdit({ ...baseReq, patchKind: 'clean-plate' }, signal());
+    for (const prompt of ['the requested surface graphic', 'the added subject or graphic', 'the requested subject']) {
+      await expect(adapter.imageEdit({ ...baseReq, prompt, patchKind: 'add-integrate' }, signal())).rejects.toMatchObject({
+        kind: 'input', dispatch: 'notSent', reason: 'invalid-input', message: 'An addition needs a concrete subject description.',
+      });
+    }
+    expect(sent).toHaveLength(0);
+
+    const result = await adapter.imageEdit(baseReq, signal());
     expect(result.measurements.outsideFeatherMaxDelta).toBe(0);
     expect(sent).toHaveLength(1);
     const body = JSON.parse(sent[0]!) as { input: Array<{ type: string; text?: string }> };
-    const text = body.input[0]!.text!;
-    expect(text).toContain(`Return exactly ${w} by ${h} pixels.`);
-    expect(text).toContain(`Magnified crop (${w}x${h} px) of a real photograph;`);
-    expect(text).toContain('Leave the masked area completely blank of text or logos.');
-    expect(text).not.toContain('(280x220 px)');
-    expect(text).not.toContain('BrandX');
-    expect((text.match(/Magnified crop \(/gu) ?? []).length).toBe(1);
+    expect(body.input.map(item => item.type)).toEqual(['text', 'image', 'text', 'image', 'text']);
+    expect(body.input[0]!.text).toBe(`Image 1: source photograph crop (${w}x${h} px).`);
+    const brief = body.input.at(-1)!.text!;
+    expect(brief).toMatch(new RegExp(`^Generate the edited ${w}x${h} px photograph`, 'u'));
+    expect(brief).toContain('leaving the reconstructed surface blank');
+    expect(brief).not.toContain('BrandX');
+    const text = body.input.flatMap(part => part.text ?? []).join(' ');
+    expect(text.match(/\d+x\d+/gu)).toEqual([`${w}x${h}`, `${w}x${h}`]);
+    expect(text.match(/Generate the edited/gu)).toHaveLength(1);
   });
 });

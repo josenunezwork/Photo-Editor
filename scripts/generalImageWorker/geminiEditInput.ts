@@ -1,0 +1,46 @@
+export interface GeminiEditInputPart {
+  readonly type: string;
+  readonly text?: string;
+  readonly mime_type?: string;
+  readonly data?: string;
+}
+
+const MASK_LABEL = 'Image 2: edit mask for Image 1 (white = editable region, black = locked unchanged).';
+
+function sourceLabel(width: number, height: number, focused: boolean): string {
+  return `Image 1: source photograph${focused ? ' crop' : ''} (${width}x${height} px).`;
+}
+
+export function geminiRegionalPromptBytes(width: number, height: number, prompt: string): number {
+  return Buffer.byteLength(sourceLabel(width, height, true) + MASK_LABEL + prompt, 'utf8');
+}
+
+/** Context parts have already passed the caller's disclosure and target-binding checks. */
+export function geminiEditInput(options: {
+  readonly width: number;
+  readonly height: number;
+  readonly focused: boolean;
+  readonly sourcePngBase64: string;
+  readonly maskPngBase64: string | null;
+  readonly context?: readonly GeminiEditInputPart[];
+  readonly prompt: string;
+}): GeminiEditInputPart[] {
+  const input: GeminiEditInputPart[] = [
+    { type: 'text', text: sourceLabel(options.width, options.height, options.focused) },
+    { type: 'image', mime_type: 'image/png', data: options.sourcePngBase64 },
+  ];
+  let nextImage = 2;
+  if (options.maskPngBase64 !== null) {
+    input.push(
+      { type: 'text', text: MASK_LABEL },
+      { type: 'image', mime_type: 'image/png', data: options.maskPngBase64 },
+    );
+    nextImage += 1;
+  }
+  for (const part of options.context ?? []) {
+    input.push(part.type === 'text' ? { ...part, text: `Image ${nextImage}: ${part.text}` } : part);
+    if (part.type === 'image') nextImage += 1;
+  }
+  input.push({ type: 'text', text: options.prompt });
+  return input;
+}
