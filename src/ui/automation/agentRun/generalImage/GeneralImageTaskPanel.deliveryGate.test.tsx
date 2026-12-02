@@ -119,7 +119,7 @@ it('carries a regional-edit identity-gate note from a mocked worker through the 
   render(
     <TooltipProvider>
       <GeneralImageTaskPanel
-        initialGoal="Make the right half black and white"
+        initialGoal="Use the image model to make the right half black and white"
         initialPairingAddress="http://127.0.0.1:48732/#token"
         onClose={vi.fn()}
         pairWorker={pairWorker}
@@ -134,8 +134,8 @@ it('carries a regional-edit identity-gate note from a mocked worker through the 
   fireEvent.click(screen.getByRole('button', { name: GENERAL_IMAGE_SETUP_COPY.checkWorker }));
   const shareBox = await screen.findByLabelText(GENERAL_IMAGE_SETUP_COPY.previews);
   fireEvent.click(shareBox);
-  const imageServicesBox = screen.getByLabelText(GENERAL_IMAGE_SETUP_COPY.imageServiceConsent);
-  fireEvent.click(imageServicesBox);
+  // The image service is on by default (ADR 0181); clicking the box here would turn it off.
+  expect(screen.getByLabelText(GENERAL_IMAGE_SETUP_COPY.imageServiceConsent)).toHaveProperty('checked', true);
   const startBtn = await screen.findByRole('button', { name: GENERAL_IMAGE_COPY.start });
   fireEvent.click(startBtn);
   const wholePhotoBtn = await screen.findByRole('button', { name: PIXEL_LOCK_COPY.showAreaWholePhotoOption });
