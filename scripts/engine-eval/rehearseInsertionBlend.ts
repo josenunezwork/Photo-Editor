@@ -1,7 +1,9 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { realpathSync } from 'node:fs';
 import { lstat, readFile, readlink, realpath, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import jpeg from 'jpeg-js';
 import { adaptResolveMatteForRunner } from '@/automationRuntime/generalImage/layerProgramFlow';
@@ -18,7 +20,7 @@ import { maskBoundingBox } from '@/lib/automation/generalImage/sceneModelAnalysi
 import { runSource, runSourceWithContext, SourceUnavailableError } from '@/lib/automation/generalImage/sources';
 import type { GeneralImageExperimentOutcome, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
-import { deltaE2000Srgb8, srgbLuma709 } from '@/lib/marketplace/color';
+import { deltaE2000Srgb8, median, srgb8ToLab, srgbLuma709 } from '@/lib/marketplace/color';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import { executeWorkerLayerSource } from '../generalImageWorker/layerSourceExecutor';
 import { GENERAL_IMAGE_HOST_PYTHON_SHA256, prepareGeneralImageProgram } from '../generalImageWorker/pythonPreludes';
@@ -68,7 +70,7 @@ function rejectForbidden(path: string) {
   throw new Error('Insertion replay accepts development paths only.');
 }
 
-async function developmentPath(raw: string, newFile = false): Promise<string> {
+export async function developmentPath(raw: string, newFile = false): Promise<string> {
   pathCounts.reached++;
   rejectForbidden(raw);
   let path = resolve(raw);
@@ -218,6 +220,19 @@ const routeCalls = {
 };
 const perspectiveCalls = { preview: 0, coldNative: 0, surfacePreview: 0, surfaceColdNative: 0,
   retainedNative: 0, removeOldPreview: 0, removeOldNative: 0 };
+const markReplaceGateCalls = {
+  reached: 0, subjectPassed: 0, subjectUnoccludedPassed: 0,
+  oldOnlyPassed: 0, combinedPassed: 0, unoccludedCombinedPassed: 0, rejected: 0,
+};
+
+export function getExecutionCounters() {
+  return {
+    routeCalls: { ...routeCalls },
+    perspectiveCalls: { ...perspectiveCalls },
+    markReplaceGateCalls: { ...markReplaceGateCalls },
+    paths: { ...pathCounts },
+  };
+}
 const compute: GeneralImageComputeRunner = {
   available: async () => true,
   cancel: async () => {},
@@ -307,24 +322,220 @@ function encodedSpill(source: RgbaImage, image: RgbaImage, protect: Uint8Array) 
   return pixels;
 }
 
-function score(
+// Orthogonal mark-replace gate thresholds defined in docs/engine-loop/feasibility-classes.md.
+export const MARK_REPLACE_GATE_THRESHOLDS = {
+  subjectDeltaE00P95Max: 2.0,
+  placementCornerPxErrorMax: 1.5,
+  boundaryStepP95Max: 6.5,
+  oldOnlyGrainRatioErrorMax: 0.50,
+  oldOnlyGrainExpectedRmsMin: 1.0,
+  oldOnlyResidualInkChromaP95Max: 6.0,
+  oldOnlyMaeFlatFloor: 4.5,
+  oldOnlyMaeOracleScale: 3.0,
+  oldOnlyMaeOracleOffset: 2.5,
+} as const;
+
+export interface MarkReplaceGateVerdict {
+  readonly subjectPass: boolean;
+  readonly subjectUnoccludedPass: boolean;
+  readonly oldOnlyPass: boolean;
+  readonly passed: boolean;
+  readonly passedUnoccludedSubjectAndOldOnly: boolean;
+  readonly oldOnlyMaeLimit: number | null;
+  readonly reasons: readonly string[];
+}
+
+export interface ScoreMasks {
+  readonly allowed: Uint8Array;
+  readonly inside: Uint8Array;
+  readonly protect: Uint8Array | null;
+  readonly halo: Uint8Array | null;
+  readonly shadow: Uint8Array | null;
+  readonly grain: Uint8Array | null;
+  readonly subject?: Uint8Array;
+  readonly oldMark?: Uint8Array;
+  readonly oldOnly?: Uint8Array;
+}
+
+// Estimates the information-theoretic 8-bit quantization-midpoint MAE floor on
+// oldOnly directly from (source, truth) without hardcoding overlay opacity.
+export function estimateOracleQuantMidMae(
+  source: RgbaImage,
+  truth: RgbaImage,
+  oldOnly: Uint8Array,
+  oldMark?: Uint8Array,
+): number | null {
+  const { width, height } = truth;
+  const src = source.data;
+  const tr = truth.data;
+  const support = oldMark ?? oldOnly;
+  const indices: number[] = [];
+  const interior: number[] = [];
+  for (let i = 0; i < oldOnly.length; i++) {
+    if (!oldOnly[i]) continue;
+    indices.push(i);
+    const x = i % width;
+    const y = Math.floor(i / width);
+    if (x >= 2 && x < width - 2 && y >= 2 && y < height - 2
+      && support[i - 2] && support[i + 2] && support[i - 2 * width] && support[i + 2 * width]) {
+      interior.push(i);
+    }
+  }
+  if (indices.length < 8) return null;
+  const fitSet = interior.length >= 24 ? interior : indices;
+  const step = Math.max(1, Math.floor(fitSet.length / 100));
+  const sample = fitSet.filter((_, k) => k % step === 0);
+  let slopes: number[] = [];
+  for (const minDx of [16, 8, 4]) {
+    slopes = [];
+    for (let c = 0; c < 3; c++) {
+      for (let a = 0; a < sample.length; a++) {
+        const ia = sample[a]! * 4 + c;
+        for (let b = a + 1; b < sample.length; b++) {
+          const ib = sample[b]! * 4 + c;
+          const dx = tr[ib]! - tr[ia]!;
+          if (Math.abs(dx) < minDx) continue;
+          const sl = (src[ib]! - src[ia]!) / dx;
+          if (sl >= 0 && sl <= 1.05) slopes.push(sl);
+        }
+      }
+    }
+    if (slopes.length >= 20) break;
+  }
+  const tEst = slopes.length ? Math.max(0, Math.min(1, median(slopes))) : 0;
+  const bEst = [0, 1, 2].map(c => median(fitSet.map(i => src[i * 4 + c]! - tEst * tr[i * 4 + c]!)));
+  const inliers = fitSet.filter(i =>
+    [0, 1, 2].every(c => Math.abs(src[i * 4 + c]! - (tEst * tr[i * 4 + c]! + bEst[c]!)) <= 2.5));
+  if (inliers.length < 10 || tEst < 0.01) return 0;
+
+  let num = 0;
+  let den = 0;
+  const meanX = [0, 1, 2].map(c => inliers.reduce((acc, i) => acc + tr[i * 4 + c]!, 0) / inliers.length);
+  const meanY = [0, 1, 2].map(c => inliers.reduce((acc, i) => acc + src[i * 4 + c]!, 0) / inliers.length);
+  for (let c = 0; c < 3; c++) {
+    for (const i of inliers) {
+      const dx = tr[i * 4 + c]! - meanX[c]!;
+      const dy = src[i * 4 + c]! - meanY[c]!;
+      num += dx * dy;
+      den += dx * dx;
+    }
+  }
+  const t = den > 1 ? Math.max(0.01, Math.min(1, num / den)) : tEst;
+  const b = [0, 1, 2].map(c => meanY[c]! - t * meanX[c]!);
+
+  let errorSum = 0;
+  for (const i of indices) {
+    const isTranslucent = [0, 1, 2].every(c => Math.abs(src[i * 4 + c]! - Math.round(t * tr[i * 4 + c]! + b[c]!)) <= 1);
+    if (!isTranslucent) continue;
+    for (let c = 0; c < 3; c++) {
+      const y = src[i * 4 + c]!;
+      const low = Math.max(0, (y - 0.5 - b[c]!) / t);
+      const high = Math.min(255, (y + 0.5 - b[c]!) / t);
+      const mid = Math.round(0.5 * (low + high));
+      errorSum += Math.abs(mid - tr[i * 4 + c]!);
+    }
+  }
+  return errorSum / (indices.length * 3);
+}
+
+// Measures residual old-badge chromaticity in oldOnly along the observed ink
+// vector above a tight clean surround ring so textured substrates are not
+// mistaken for leftover ink.
+export function computeResidualInkChromaP95(
+  source: RgbaImage,
+  image: RgbaImage,
+  truth: RgbaImage,
+  masks: { readonly allowed: Uint8Array; readonly oldMark: Uint8Array; readonly subject: Uint8Array; readonly oldOnly: Uint8Array },
+): number | null {
+  const { width, height } = truth;
+  const { allowed, oldMark, subject, oldOnly } = masks;
+  const oldIndices: number[] = [];
+  for (let i = 0; i < oldOnly.length; i++) if (oldOnly[i]) oldIndices.push(i);
+  if (!oldIndices.length) return null;
+
+  const ringA: number[] = [];
+  const ringB: number[] = [];
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = y * width + x;
+      if (!allowed[i] || oldMark[i] || subject[i]) continue;
+      let near = false;
+      for (let dy = -4; dy <= 4 && !near; dy++) {
+        const yy = y + dy;
+        if (yy < 0 || yy >= height) continue;
+        for (let dx = -4; dx <= 4; dx++) {
+          const xx = x + dx;
+          if (xx >= 0 && xx < width && oldMark[yy * width + xx]) {
+            near = true;
+            break;
+          }
+        }
+      }
+      if (!near) continue;
+      const p = 4 * i;
+      const lab = srgb8ToLab(source.data[p]!, source.data[p + 1]!, source.data[p + 2]!);
+      ringA.push(lab.a);
+      ringB.push(lab.b);
+    }
+  }
+
+  let daSum = 0;
+  let dbSum = 0;
+  for (const i of oldIndices) {
+    const p = 4 * i;
+    const ls = srgb8ToLab(source.data[p]!, source.data[p + 1]!, source.data[p + 2]!);
+    const lt = srgb8ToLab(truth.data[p]!, truth.data[p + 1]!, truth.data[p + 2]!);
+    daSum += ls.a - lt.a;
+    dbSum += ls.b - lt.b;
+  }
+  const inkA = daSum / oldIndices.length;
+  const inkB = dbSum / oldIndices.length;
+  const inkMag = Math.hypot(inkA, inkB);
+  const ux = inkMag > 1e-3 ? inkA / inkMag : 0;
+  const uy = inkMag > 1e-3 ? inkB / inkMag : 0;
+
+  const ringMedA = ringA.length ? median(ringA) : 0;
+  const ringMedB = ringB.length ? median(ringB) : 0;
+  const ringProj = ringA.map((a, k) => (a - ringMedA) * ux + (ringB[k]! - ringMedB) * uy);
+  const ringP95 = percentile95(ringProj) ?? 0;
+
+  const excess: number[] = [];
+  for (const i of oldIndices) {
+    const p = 4 * i;
+    const lc = srgb8ToLab(image.data[p]!, image.data[p + 1]!, image.data[p + 2]!);
+    if (inkMag >= 3.0) {
+      const proj = (lc.a - ringMedA) * ux + (lc.b - ringMedB) * uy;
+      excess.push(Math.max(0, proj - ringP95));
+    } else {
+      const lt = srgb8ToLab(truth.data[p]!, truth.data[p + 1]!, truth.data[p + 2]!);
+      excess.push(Math.hypot(lc.a - lt.a, lc.b - lt.b));
+    }
+  }
+  return percentile95(excess);
+}
+
+export function score(
   source: RgbaImage, image: RgbaImage, truth: RgbaImage,
-  masks: { allowed: Uint8Array; inside: Uint8Array; protect: Uint8Array | null; halo: Uint8Array | null;
-    shadow: Uint8Array | null; grain: Uint8Array | null; oldOnly?: Uint8Array },
+  masks: ScoreMasks,
   checkEncoded = true,
 ) {
   if (image.data.length !== truth.data.length || image.width !== truth.width || image.height !== truth.height) {
     throw new Error('Candidate changed the truth grid.');
   }
   const { width, height } = truth;
-  const { allowed, inside, protect, halo, shadow, grain } = masks;
+  const { allowed, inside, protect, halo, shadow, grain, subject, oldMark, oldOnly } = masks;
   const base = source.data;
   const expected = truth.data;
   const actual = image.data;
   const deltaE: number[] = [];
+  const subjectDeltaE: number[] = [];
+  const subjectUnoccludedDeltaE: number[] = [];
+  const subjectOverlapDeltaE: number[] = [];
   const steps: number[] = [];
+  const oldOnlySteps: number[] = [];
   let insideError = 0, inputError = 0, insideCount = 0, haloError = 0, haloCount = 0, shadowError = 0, shadowCount = 0;
   let outsideMax = 0, protectedMax = 0, alphaMax = 0, observedBand = 0, expectedBand = 0;
+  let oldOnlyObservedBand = 0, oldOnlyExpectedBand = 0, oldOnlyGrainCount = 0;
   let outsideChangedPixels = 0, protectedChangedPixels = 0;
   let blankPanelChangedPixels = 0, oldOnlyError = 0, oldOnlyCount = 0;
   const luma = (data: Uint8Array, i: number) => srgbLuma709(data[4 * i]!, data[4 * i + 1]!, data[4 * i + 2]!);
@@ -345,15 +556,25 @@ function score(
       protectedMax = Math.max(protectedMax, sourceMax, alpha);
       protectedChangedPixels += Number(sourceMax > 0 || alpha > 0);
     }
+    let pixelDeltaE: number | null = null;
     if (inside[i]) {
       insideError += abs;
       inputError += Math.abs(base[p]! - tr) + Math.abs(base[p + 1]! - tg) + Math.abs(base[p + 2]! - tb);
       insideCount++;
-      deltaE.push(abs ? deltaE2000Srgb8(tr, tg, tb, r, g, b) : 0);
+      pixelDeltaE = abs ? deltaE2000Srgb8(tr, tg, tb, r, g, b) : 0;
+      deltaE.push(pixelDeltaE);
     } else if (allowed[i] && (sourceMax > 0 || alpha > 0)) {
       blankPanelChangedPixels++;
     }
-    if (masks.oldOnly?.[i]) {
+    if (subject?.[i]) {
+      const de = pixelDeltaE ?? (abs ? deltaE2000Srgb8(tr, tg, tb, r, g, b) : 0);
+      subjectDeltaE.push(de);
+      if (oldMark) {
+        if (oldMark[i]) subjectOverlapDeltaE.push(de);
+        else subjectUnoccludedDeltaE.push(de);
+      }
+    }
+    if (oldOnly?.[i]) {
       oldOnlyError += abs;
       oldOnlyCount++;
     }
@@ -367,11 +588,25 @@ function score(
     }
     const x = i % width;
     const y = Math.floor(i / width);
-    if (x < width - 1 && Boolean(inside[i]) !== Boolean(inside[i + 1])) {
-      steps.push(Math.abs(luma(actual, i + 1) - luma(actual, i) - (luma(expected, i + 1) - luma(expected, i))));
+    if (x < width - 1) {
+      const right = i + 1;
+      if (Boolean(inside[i]) !== Boolean(inside[right])) {
+        const step = Math.abs(luma(actual, right) - luma(actual, i) - (luma(expected, right) - luma(expected, i)));
+        steps.push(step);
+        if (oldOnly && ((Boolean(oldOnly[i]) && !inside[right]) || (Boolean(oldOnly[right]) && !inside[i]))) {
+          oldOnlySteps.push(step);
+        }
+      }
     }
-    if (y < height - 1 && Boolean(inside[i]) !== Boolean(inside[i + width])) {
-      steps.push(Math.abs(luma(actual, i + width) - luma(actual, i) - (luma(expected, i + width) - luma(expected, i))));
+    if (y < height - 1) {
+      const down = i + width;
+      if (Boolean(inside[i]) !== Boolean(inside[down])) {
+        const step = Math.abs(luma(actual, down) - luma(actual, i) - (luma(expected, down) - luma(expected, i)));
+        steps.push(step);
+        if (oldOnly && ((Boolean(oldOnly[i]) && !inside[down]) || (Boolean(oldOnly[down]) && !inside[i]))) {
+          oldOnlySteps.push(step);
+        }
+      }
     }
     if (grain?.[i] && x > 0 && x < width - 1 && y > 0 && y < height - 1) {
       const residual = (data: Uint8Array) => luma(data, i)
@@ -379,7 +614,26 @@ function score(
       observedBand += residual(actual) ** 2;
       expectedBand += residual(expected) ** 2;
     }
+    if (oldOnly?.[i] && x > 0 && x < width - 1 && y > 0 && y < height - 1
+      && !subject?.[i - 1] && !subject?.[i + 1] && !subject?.[i - width] && !subject?.[i + width]) {
+      const residual = (data: Uint8Array) => luma(data, i)
+        - (luma(data, i - 1) + luma(data, i + 1) + luma(data, i - width) + luma(data, i + width)) / 4;
+      oldOnlyObservedBand += residual(actual) ** 2;
+      oldOnlyExpectedBand += residual(expected) ** 2;
+      oldOnlyGrainCount++;
+    }
   }
+  const oldOnlyRgbMae = oldOnlyCount ? oldOnlyError / (3 * oldOnlyCount) : null;
+  const oldOnlyOracleQuantMidMae = oldOnly ? estimateOracleQuantMidMae(source, truth, oldOnly, oldMark) : null;
+  const oldOnlyExpectedRms = oldOnlyGrainCount ? Math.sqrt(oldOnlyExpectedBand / oldOnlyGrainCount) : 0;
+  const oldOnlyObservedRms = oldOnlyGrainCount ? Math.sqrt(oldOnlyObservedBand / oldOnlyGrainCount) : 0;
+  const oldOnlyGrainRatioError = oldOnlyExpectedRms >= MARK_REPLACE_GATE_THRESHOLDS.oldOnlyGrainExpectedRmsMin
+    ? Math.abs(oldOnlyObservedRms / oldOnlyExpectedRms - 1)
+    : null;
+  const oldOnlyResidualInkChromaP95 = oldOnly && oldMark && subject
+    ? computeResidualInkChromaP95(source, image, truth, { allowed, oldMark, subject, oldOnly })
+    : null;
+
   return {
     insideRgbMae: insideCount ? insideError / (insideCount * 3) : null,
     inputRgbMae: insideCount ? inputError / (insideCount * 3) : null,
@@ -390,7 +644,99 @@ function score(
     encodedBlockProductSpillPx: protect && checkEncoded ? encodedSpill(source, image, protect) : null,
     outsideAuthorizedMaxDelta: outsideMax, protectedMaxDelta: protect ? protectedMax : null, alphaMaxDelta: alphaMax,
     outsideChangedPixels, protectedChangedPixels, blankPanelChangedPixels,
-    oldOnlyRgbMae: oldOnlyCount ? oldOnlyError / (3 * oldOnlyCount) : null,
+    oldOnlyRgbMae,
+    subjectDeltaE00P95: percentile95(subjectDeltaE),
+    subjectUnoccludedDeltaE00P95: percentile95(subjectUnoccludedDeltaE),
+    subjectOverlapDeltaE00P95: percentile95(subjectOverlapDeltaE),
+    oldOnlyOracleQuantMidMae,
+    oldOnlyMaeExcess: oldOnlyRgbMae !== null && oldOnlyOracleQuantMidMae !== null
+      ? oldOnlyRgbMae - oldOnlyOracleQuantMidMae
+      : null,
+    oldOnlyBoundaryStepP95: percentile95(oldOnlySteps),
+    oldOnlyGrainRatioError,
+    oldOnlyResidualInkChromaP95,
+  };
+}
+
+export type ScoreMetrics = ReturnType<typeof score>;
+
+export function evaluateMarkReplaceGate(
+  metrics: Pick<
+    ScoreMetrics,
+    | 'subjectDeltaE00P95'
+    | 'subjectUnoccludedDeltaE00P95'
+    | 'boundaryStepP95'
+    | 'oldOnlyGrainRatioError'
+    | 'oldOnlyResidualInkChromaP95'
+    | 'oldOnlyRgbMae'
+    | 'oldOnlyOracleQuantMidMae'
+    | 'outsideAuthorizedMaxDelta'
+    | 'protectedMaxDelta'
+    | 'alphaMaxDelta'
+  >,
+  placementCornerPxError: number | null,
+): MarkReplaceGateVerdict {
+  markReplaceGateCalls.reached++;
+  const t = MARK_REPLACE_GATE_THRESHOLDS;
+  const reasons: string[] = [];
+
+  const cornerPass = placementCornerPxError !== null && placementCornerPxError <= t.placementCornerPxErrorMax;
+  if (!cornerPass) reasons.push('placementCornerPxError');
+
+  const subjectColorPass = metrics.subjectDeltaE00P95 !== null && metrics.subjectDeltaE00P95 <= t.subjectDeltaE00P95Max;
+  if (!subjectColorPass) reasons.push('subjectDeltaE00P95');
+  const subjectPass = subjectColorPass && cornerPass;
+
+  const subjectUnoccludedPass = cornerPass
+    && metrics.subjectUnoccludedDeltaE00P95 !== null
+    && metrics.subjectUnoccludedDeltaE00P95 <= t.subjectDeltaE00P95Max;
+
+  if (metrics.outsideAuthorizedMaxDelta > 0) reasons.push('outsideAuthorizedMaxDelta');
+  if ((metrics.protectedMaxDelta ?? 0) > 0) reasons.push('protectedMaxDelta');
+  if (metrics.alphaMaxDelta > 0) reasons.push('alphaMaxDelta');
+  const scopePass = metrics.outsideAuthorizedMaxDelta === 0
+    && (metrics.protectedMaxDelta ?? 0) === 0
+    && metrics.alphaMaxDelta === 0;
+
+  const stepPass = metrics.boundaryStepP95 !== null && metrics.boundaryStepP95 <= t.boundaryStepP95Max;
+  if (!stepPass) reasons.push('boundaryStepP95');
+
+  const grainPass = metrics.oldOnlyGrainRatioError === null
+    || metrics.oldOnlyGrainRatioError <= t.oldOnlyGrainRatioErrorMax;
+  if (!grainPass) reasons.push('oldOnlyGrainRatioError');
+
+  const chromaPass = metrics.oldOnlyResidualInkChromaP95 !== null
+    && metrics.oldOnlyResidualInkChromaP95 <= t.oldOnlyResidualInkChromaP95Max;
+  if (!chromaPass) reasons.push('oldOnlyResidualInkChromaP95');
+
+  const oldOnlyMaeLimit = metrics.oldOnlyRgbMae !== null
+    ? Math.max(
+      t.oldOnlyMaeFlatFloor,
+      (metrics.oldOnlyOracleQuantMidMae ?? 0) * t.oldOnlyMaeOracleScale + t.oldOnlyMaeOracleOffset,
+    )
+    : null;
+  const maePass = metrics.oldOnlyRgbMae !== null && oldOnlyMaeLimit !== null && metrics.oldOnlyRgbMae <= oldOnlyMaeLimit;
+  if (!maePass) reasons.push('oldOnlyMaeRelativeToOracle');
+
+  const oldOnlyPass = scopePass && stepPass && grainPass && chromaPass && maePass;
+  const passed = subjectPass && oldOnlyPass;
+  const passedUnoccludedSubjectAndOldOnly = subjectUnoccludedPass && oldOnlyPass;
+
+  if (subjectPass) markReplaceGateCalls.subjectPassed++;
+  if (subjectUnoccludedPass) markReplaceGateCalls.subjectUnoccludedPassed++;
+  if (oldOnlyPass) markReplaceGateCalls.oldOnlyPassed++;
+  if (passed) markReplaceGateCalls.combinedPassed++;
+  else markReplaceGateCalls.rejected++;
+  if (passedUnoccludedSubjectAndOldOnly) markReplaceGateCalls.unoccludedCombinedPassed++;
+
+  return {
+    subjectPass,
+    subjectUnoccludedPass,
+    oldOnlyPass,
+    passed,
+    passedUnoccludedSubjectAndOldOnly,
+    oldOnlyMaeLimit,
+    reasons,
   };
 }
 
@@ -403,8 +749,13 @@ async function replayPerspective(item: Item, packet: Packet, size: Size, assetSi
   const old = packet.optionalMask('oldMark');
   const subject = packet.mask('subject');
   const oldOnly = old?.map((value, i) => subject[i] ? 0 : value);
-  const nativeMasks = { allowed, inside: packet.mask('inside'), protect: packet.mask('protected'),
-    grain: packet.mask('grain'), halo: null, shadow: null, oldOnly };
+  const inside = packet.mask('inside');
+  const protect = packet.mask('protected');
+  const grain = packet.mask('grain');
+  const nativeMasks: ScoreMasks = {
+    allowed, inside, protect, grain, halo: null, shadow: null,
+    subject, oldMark: old ?? undefined, oldOnly,
+  };
   const workingSize = { width: 213, height: 171 };
   const resize = (image: RgbaImage) => resampleRgbaCatmullRom(image, workingSize.width, workingSize.height);
   const downMask = (mask: Uint8Array) => Uint8Array.from({ length: workingSize.width * workingSize.height }, (_, i) => {
@@ -413,9 +764,12 @@ async function replayPerspective(item: Item, packet: Packet, size: Size, assetSi
     return mask[y * size.width + x]!;
   });
   const working = resize(source);
-  const workingMasks = { allowed: downMask(allowed), inside: downMask(nativeMasks.inside),
-    protect: downMask(nativeMasks.protect), grain: downMask(nativeMasks.grain), halo: null, shadow: null,
-    oldOnly: oldOnly && downMask(oldOnly) };
+  const workingOld = old ? downMask(old) : undefined;
+  const workingMasks: ScoreMasks = {
+    allowed: downMask(allowed), inside: downMask(inside),
+    protect: downMask(protect), grain: downMask(grain), halo: null, shadow: null,
+    subject: downMask(subject), oldMark: workingOld, oldOnly: oldOnly && downMask(oldOnly),
+  };
   const nativeParts: Record<string, Uint8Array> = { panel: allowed };
   const workingParts: Record<string, Uint8Array> = { panel: workingMasks.allowed };
   if (old) {
@@ -493,11 +847,18 @@ async function replayPerspective(item: Item, packet: Packet, size: Size, assetSi
         await writeFile(file, encodeRgba8Png(raster), { flag: 'wx' });
       }
     }
+    const previewScore = score(working, draft.raster, resize(truth), workingMasks, false);
+    const nativeScore = score(source, publication.after, truth, nativeMasks, false);
+    const coldNativeScore = score(source, cold.raster, truth, nativeMasks, false);
+    const markReplaceGate = old
+      ? evaluateMarkReplaceGate(nativeScore, observations.coldNative.cornerError)
+      : undefined;
     return {
       status: 'rendered' as const, inputSha256, observations,
-      preview: score(working, draft.raster, resize(truth), workingMasks, false),
-      native: score(source, publication.after, truth, nativeMasks, false),
-      coldNative: score(source, cold.raster, truth, nativeMasks, false),
+      preview: previewScore,
+      native: nativeScore,
+      coldNative: coldNativeScore,
+      ...(markReplaceGate ? { markReplaceGate } : {}),
       previewSha256: digest(draft.raster.data), nativeSha256: digest(publication.after.data),
       coldNativeSha256: digest(cold.raster.data),
       previewChangedPixels: draft.traces.reduce((sum, trace) => sum + trace.changedPixels, 0),
@@ -643,6 +1004,17 @@ function summary(rows: readonly Row[]) {
         coldNativeMae: mean(rendered.map(row => 'coldNative' in row ? row.coldNative.insideRgbMae : null)),
         maxPlacementCornerPx: rendered.length ? Math.max(...rendered.map(row => row.placementCornerPxError ?? 0)) : null,
       } : {}),
+      ...(first.edit === 'mark-replace' ? {
+        subjectDeltaE00P95Mean: mean(rendered.map(row => row.native.subjectDeltaE00P95)),
+        subjectUnoccludedDeltaE00P95Mean: mean(rendered.map(row => row.native.subjectUnoccludedDeltaE00P95)),
+        oldOnlyRgbMaeMean: mean(rendered.map(row => row.native.oldOnlyRgbMae)),
+        oldOnlyOracleQuantMidMaeMean: mean(rendered.map(row => row.native.oldOnlyOracleQuantMidMae)),
+        subjectPassCount: rendered.filter(row => 'markReplaceGate' in row && row.markReplaceGate?.subjectPass).length,
+        subjectUnoccludedPassCount: rendered.filter(row => 'markReplaceGate' in row && row.markReplaceGate?.subjectUnoccludedPass).length,
+        oldOnlyPassCount: rendered.filter(row => 'markReplaceGate' in row && row.markReplaceGate?.oldOnlyPass).length,
+        markReplacePassCount: rendered.filter(row => 'markReplaceGate' in row && row.markReplaceGate?.passed).length,
+        markReplaceUnoccludedPassCount: rendered.filter(row => 'markReplaceGate' in row && row.markReplaceGate?.passedUnoccludedSubjectAndOldOnly).length,
+      } : {}),
       maxOutside: rendered.length ? Math.max(...rendered.flatMap(row => [
         row.preview.outsideAuthorizedMaxDelta, row.native.outsideAuthorizedMaxDelta,
       ])) : null,
@@ -732,19 +1104,32 @@ async function main() {
   const label = engineDiff ? 'candidate' : 'main';
   console.log(`${label} ${label === 'main' ? mainRevision : head}, bank ${digest(manifestBytes)}`);
   console.table(table);
-  console.log(JSON.stringify({ routeCalls, perspectiveCalls, paths: pathCounts }));
+  console.log(JSON.stringify({ routeCalls, perspectiveCalls, markReplaceGateCalls, paths: pathCounts }));
   await writeFile(receipt, JSON.stringify({
     schema: 1, label, head, mainRevision, engineDiff: engineDiff ? engineDiff.split('\n') : [],
     bankSha256: digest(manifestBytes), workerHelperSha256: GENERAL_IMAGE_HOST_PYTHON_SHA256,
-    routeCalls, perspectiveCalls, paths: pathCounts, table, rows,
+    routeCalls, perspectiveCalls, markReplaceGateCalls, paths: pathCounts, table, rows,
   }, null, 2) + '\n', { flag: 'wx' });
 }
 
-try {
-  await main();
-} catch (error) {
-  if (pathCounts.rejected) console.error(JSON.stringify({
-    reached: pathCounts.reached, triggered: pathCounts.rejected, adversarialRejected: pathCounts.rejected,
-  }));
-  throw error;
+function isCliEntrypoint(): boolean {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  try {
+    return import.meta.url === pathToFileURL(realpathSync(resolve(entry))).href
+      || import.meta.url === pathToFileURL(resolve(entry)).href;
+  } catch {
+    return import.meta.url === pathToFileURL(resolve(entry)).href;
+  }
+}
+
+if (isCliEntrypoint()) {
+  try {
+    await main();
+  } catch (error) {
+    if (pathCounts.rejected) console.error(JSON.stringify({
+      reached: pathCounts.reached, triggered: pathCounts.rejected, adversarialRejected: pathCounts.rejected,
+    }));
+    throw error;
+  }
 }
