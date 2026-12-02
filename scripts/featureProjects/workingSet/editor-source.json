@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "fb9afeb5375354b345549533a4fa1560f5f55b7f",
-  "editorRevision": "fb9afeb5375354b345549533a4fa1560f5f55b7f",
+  "qualifiedBase": "c1944fc9676121ad4ed1aa7a7138cb3b16d0d10c",
+  "editorRevision": "c1944fc9676121ad4ed1aa7a7138cb3b16d0d10c",
   "files": [
     {
       "path": "index.html",
@@ -2926,8 +2926,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.ts",
-      "sha256": "acdad13e7b18434595b9346d89108a75e0162deeb7f7dfd590187e38b7ea3411",
-      "bytes": 164913
+      "sha256": "1f8f8aac7b7fa3da8e80aaa388751769da52aae6306f579c271d3933dd44fb8d",
+      "bytes": 168096
     },
     {
       "path": "src/automationRuntime/generalImage/paidPatchCache.ts",
@@ -5315,6 +5315,11 @@
       "bytes": 813
     },
     {
+      "path": "src/lib/automation/generalImage/damageDetectors.ts",
+      "sha256": "a4bc68ecc303ff68d29543d1684353b51a60103bf302682441c810fcab9f37d6",
+      "bytes": 14079
+    },
+    {
       "path": "src/lib/automation/generalImage/deliveryGateClient.ts",
       "sha256": "a143d670c2040554480e3e23ead897f8eea0a380297fd0a974dbdce4017ba1ab",
       "bytes": 3438
@@ -5526,8 +5531,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramRepair.ts",
-      "sha256": "fd7f32166976e9391e5815089dd53d80c2d5a85ecb8475cbf041254a52116ca2",
-      "bytes": 52356
+      "sha256": "5988dc0d0de0271deca2cd9bc62f97edb4fedc3dc2d11541bf29a79f285e2ddc",
+      "bytes": 62389
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramRunner.ts",
@@ -6393,6 +6398,11 @@
       "path": "src/lib/automation/generalImage/studioShadowRaster.ts",
       "sha256": "b47db84db90133c90adace7b0e5255bcd4c3cef8c5859b9656236fc6a48ea5a8",
       "bytes": 14942
+    },
+    {
+      "path": "src/lib/automation/generalImage/surgicalRepair.ts",
+      "sha256": "60ce78e054ae4148c3cc9af7d9b838be6476412f60a23b2a1ef77a578581162c",
+      "bytes": 6461
     },
     {
       "path": "src/lib/automation/generalImage/targetColorResolver.ts",
