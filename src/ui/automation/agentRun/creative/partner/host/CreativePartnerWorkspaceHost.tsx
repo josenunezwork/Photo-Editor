@@ -1943,10 +1943,21 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       return;
     }
     // Retouch, glass reconstruction and explicit engine requests open sharing review even with remembered settings.
-    if (generalImageSessionSetup.get() !== null && !readRetouchRemoveTarget(text) && !isExplicitImageEngineRequest(text) && !isGlassRealismEdit(text)) {
+    // A removal with a keep sentence is still a retouch, though its words no longer read as a single removal target.
+    if (generalImageSessionSetup.get() !== null && !readRetouchRemoveTarget(text) && !readMarkRemovalRequest(text)
+      && !isExplicitImageEngineRequest(text) && !isGlassRealismEdit(text)) {
       setEngineRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text }));
       return;
     }
+    setEngineOpenRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text }));
+  };
+  /**
+   * A removal the device declined, handed to the engine's review with the person's words. Only a paired or offered
+   * engine qualifies, so this never starts the connect flow, and it only opens the review: the person chooses Send.
+   */
+  const reviewDeclinedRemoval = (text: string) => {
+    if (!generalImageSessionSetup.get() && !generalImageSessionSetup.getOffer()) return;
+    void generalImageConnection.discover();
     setEngineOpenRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text }));
   };
   const changeGeneralImageOpen = (open: boolean, localUpscale = false) => {
@@ -2203,7 +2214,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         onOpenCompoundUpscale={generalImageTasksAvailable && !generalImageOpen ? text => {
           setEngineOpenRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text, localUpscale: true }));
         } : undefined}
-        onOpenEngine={engineOffered && (!subjectFailure || engineSetup !== null) ? text => openEngine(readRetouchRemoveTarget(text) ? text : connectionGoal ?? text) : undefined}
+        onOpenEngine={engineOffered && (!subjectFailure || engineSetup !== null) ? text => openEngine(readRetouchRemoveTarget(text) || readMarkRemovalRequest(text) ? text : connectionGoal ?? text) : undefined}
+        onReviewDeclinedRemoval={engineOffered ? reviewDeclinedRemoval : undefined}
         onSendToEngine={generalImageTasksAvailable && engineSetup !== null && !generalImageOpen && !engineNeedsReconnect ? text => { setEngineRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text })); changeDraft({ text: '', context: null }); } : undefined}
         // The sample is a layered design; Ask's quick edits serve one layer, so the sample opened from here is flattened.
         onTrySample={actions?.createSample ? () => { void actionsRef.current?.createSample({ awaitFullHydration: true }).then(created => { if (created) actionsRef.current?.flattenImage(); }); } : undefined}

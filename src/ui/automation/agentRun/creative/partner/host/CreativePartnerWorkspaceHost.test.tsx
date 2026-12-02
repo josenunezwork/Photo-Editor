@@ -65,6 +65,17 @@ vi.mock('@/ui/automation/agentRun/generalImage/GeneralImageTaskHost', () => ({
     <div data-testid="engine-task" data-express={String(!!express)} data-reveal-address={String(!!revealAddress)} data-review-before-send={String(!!reviewBeforeSend)}>{initialGoal}</div>,
 }));
 
+// The real entry, with every express and open request the host hands it recorded.
+const engineEntry = vi.hoisted(() => ({ express: new Set<number>(), open: new Set<number>() }));
+vi.mock('@/ui/automation/agentRun/generalImage/GeneralImageTaskEntry', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/ui/automation/agentRun/generalImage/GeneralImageTaskEntry')>();
+  return { GeneralImageTaskEntry: (props: Parameters<typeof actual.GeneralImageTaskEntry>[0]) => {
+    if (props.expressRequest) engineEntry.express.add(props.expressRequest.id);
+    if (props.openRequest) engineEntry.open.add(props.openRequest.id);
+    return <actual.GeneralImageTaskEntry {...props} />;
+  } };
+});
+
 // The sheet's own behaviour has its own tests; here only where the host mounts it matters.
 vi.mock('@/ui/automation/agentRun/creative/partner/AskSetSheet', () => ({
   AskSetSheet: ({ look, onClose }: { look: { name: string }; onClose: () => void }) => <div role="dialog" aria-label="Apply to Other Photos" data-look={look.name}>
@@ -106,6 +117,7 @@ afterEach(() => {
   useProjectContextHandoffStore.setState({ pending: null, assignmentOccupied: false });
   useAskWorkspaceDraftStore.setState({ pending: null, composerOccupied: false });
   vi.clearAllMocks();
+  engineEntry.express.clear(); engineEntry.open.clear();
   engineConnection.state = { phase: 'found', worker: null };
   useEditorStore.setState({ document: null, hubOpen: false });
   // Each test's photo starts at its own History baseline; Keeps from another test are not beneath it.
@@ -740,11 +752,11 @@ describe('Ask production workspace host', () => {
     } finally { generalImageSessionSetup.clear(); }
   });
 
-  it('keeps a typed retouch local and requires a send review even with a remembered engine', async () => {
+  it('keeps a typed retouch local and opens its send review after the device declines, even with a remembered engine', async () => {
     const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
     const words = 'Remove the red promotional text';
     const view = creativeAssignmentViewFixtureV1({ brief: null, refusal: 'unsupported' });
-    sessionFixture(null, { ...view, actions: { ...view.actions, steer: { enabled: false, reason: 'invalid-input' } } });
+    const { dispatch } = sessionFixture(null, { ...view, actions: { ...view.actions, steer: { enabled: false, reason: 'invalid-input' } } });
     useEditorStore.setState({ document: createBlankDocument(9, 5, 'Product') });
     generalImageSessionSetup.set({ pairingAddress: 'pair', sharePreviews: true, maxModelCostMicros: 900_000,
       pace: 'until-accepted', allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null });
@@ -754,12 +766,45 @@ describe('Ask production workspace host', () => {
       fireEvent.change(composer, { target: { value: words } });
       fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
       await waitFor(() => expect(document.querySelector('li[aria-label="Request 1"]')?.textContent ?? '').toContain(words));
-      expect(screen.queryByTestId('engine-task')).toBeNull();
-      fireEvent.click(screen.getByRole('button', { name: ASK_COPY.openInEngine }));
+      expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'submit', text: words }));
+      // The device declined, so the engine's send review opens with the words; nothing is sent until the person chooses.
       const task = await screen.findByTestId('engine-task');
       expect(task.textContent).toBe(words);
       expect(task.dataset.express).toBe('false');
       expect(task.dataset.reviewBeforeSend).toBe('true');
+      expect([...engineEntry.express]).toHaveLength(0);
+    } finally { generalImageSessionSetup.clear(); }
+  });
+
+  it.each(['kept', 'offered', 'none'] as const)('hands a declined corner-logo removal to the engine review once (%s engine)', async engine => {
+    const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
+    const words = 'Remove the lower-right Mailboxes logo. Preserve the lock and its reflections.';
+    const view = creativeAssignmentViewFixtureV1({ brief: null, refusal: 'mark-removal-not-isolated' });
+    const { dispatch } = sessionFixture(null, { ...view, actions: { ...view.actions, steer: { enabled: false, reason: 'invalid-input' } } });
+    useEditorStore.setState({ document: createBlankDocument(9, 5, 'Mailbox') });
+    if (engine === 'offered') generalImageSessionSetup.offer('a'.repeat(64));
+    if (engine === 'kept') generalImageSessionSetup.set({ pairingAddress: 'pair', sharePreviews: true, maxModelCostMicros: 900_000,
+      pace: 'until-accepted', allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null });
+    try {
+      render(<CreativePartnerWorkspaceHost active presentation="column" />);
+      const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+      fireEvent.change(composer, { target: { value: words } });
+      fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+      // The device answers first: nothing reaches the engine before its decline.
+      await waitFor(() => expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'submit', text: words })));
+      if (engine === 'none') {
+        await waitFor(() => expect(document.querySelector('[data-ask-reply]')?.textContent).toContain(ASK_COPY.markRemovalDeclined('logo')));
+        expect(screen.queryByTestId('engine-task')).toBeNull();
+        expect(engineConnection.discover).not.toHaveBeenCalled();
+        expect(screen.queryByText(ENGINE_CONNECTION_COPY.setup)).toBeNull();
+      } else {
+        const task = await screen.findByTestId('engine-task');
+        expect(task.textContent).toBe(words);
+        expect(task.dataset.express).toBe('false');
+        expect(task.dataset.reviewBeforeSend).toBe('true');
+      }
+      expect([...engineEntry.open]).toHaveLength(engine === 'none' ? 0 : 1);
+      expect([...engineEntry.express]).toHaveLength(0);
     } finally { generalImageSessionSetup.clear(); }
   });
 

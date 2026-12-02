@@ -58,6 +58,11 @@ const AskBeforePreview = retryableSurface(async () => ({ default: (await import(
 type AskSubstitute = { sessionId: string; requestId: string; request: string; plan: ImageEngineFallbackPlan; index: number; sent: string; step: 'words' | 'then' | 'done'; revision: number };
 
 export type AskExperienceProps = BaseAskExperienceProps & Readonly<{
+  /**
+   * Given only while an engine is paired or offered and its panel is closed: opens the engine's review with the words of
+   * a removal the device declined. It never sends; the person still chooses Send there.
+   */
+  onReviewDeclinedRemoval?: (words: string) => void;
   onReviewCompoundEngine?: (words: string) => void;
   onOpenCompoundUpscale?: (words: string) => void;
   engineNeedsReconnect?: boolean;
@@ -657,6 +662,25 @@ export function AskExperience(props: AskExperienceProps) {
       : refusedUnsupported ? (markRemovalRequest.supported ? ASK_COPY.markRemovalUnavailable : ASK_COPY.markRemovalScope)(retouchTarget.target)
         : currentFailure
     : null;
+  // A removal the device declined goes to the engine's review once per request, with the person's own words, when an
+  // engine is paired or offered. Requests already in the thread when Ask mounted, a decline that answers older words,
+  // and a marked-area removal (whose words name the area, not the mark) stay on the decline card.
+  const requestsAtMount = useRef<ReadonlySet<string> | null>(null);
+  requestsAtMount.current ??= new Set(messages.filter(message => message.role === 'user').map(message => message.id));
+  const reviewedDeclines = useRef(new Set<string>());
+  const declinedRemoval = replySettled && markRemovalReply !== null && !markedAskArea && !currentRequestDrafted && !markRemovalWorking
+    && (view.refusal === 'mark-removal-not-isolated' || refusedUnsupported)
+    && latestMessage !== undefined && !requestsAtMount.current.has(latestMessage.id)
+    && (view.brief === null || view.brief.originalText.trim() === latestMessage.text.trim());
+  const onReviewDeclinedRemoval = props.onReviewDeclinedRemoval;
+  useEffect(() => {
+    if (!declinedRemoval || !latestMessage) return;
+    const key = `${view.sessionId}:${latestMessage.id}`;
+    // Settled once, with or without an engine: pairing one later never reopens an old decline.
+    if (reviewedDeclines.current.has(key)) return;
+    reviewedDeclines.current.add(key);
+    onReviewDeclinedRemoval?.(latestMessage.text);
+  }, [declinedRemoval, latestMessage, onReviewDeclinedRemoval, view.sessionId]);
   const retouchReply = replySettled && retouchTarget && (hasRetouchTools || markRemovalReply) && !currentRequestDrafted && !markRemovalWorking
     ? [markRemovalReply,
       hasRetouchTools ? ASK_COPY.retouchTools(retouchTarget.target,
