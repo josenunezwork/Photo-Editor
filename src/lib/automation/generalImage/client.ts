@@ -640,7 +640,7 @@ export function createGeneralImageWorkerClient(pairingUri: string, onTransportFa
       return admitted(parseGeneralImageSceneSamResult(await request('sam/scene-query', sent, signal)));
     },
     async imageEdit(input, signal, onPartial) {
-      const sent = input.framedInput === undefined && input.reference === undefined
+      const sent = input.framedInput === undefined && input.surgicalCheckpoint === undefined && input.reference === undefined
         && input.approvedReference === undefined && input.approvedReferences === undefined
         && input.approvedReferenceDigests === undefined && input.cropOnly === undefined && input.quality === undefined
         && input.patchKind === undefined ? input : parseGeneralImageServiceRequest(input);

@@ -17,13 +17,17 @@ import {
 } from '../generalImageWorker/geminiImageService';
 import { cropGeminiFocusWindow, prepareGeminiFullFrame } from '../generalImageWorker/geminiFrameMapping';
 import {
+  createHonestMockGeminiSurgicalContext,
   createLiveSpendLedger,
   DEFAULT_LIVE_SPEND_CAP_MICROS,
   diagnoseSurgicalRejection,
   dispatchLiveGeminiSurgicalCrop,
   LIVE_CALL_RESERVATION_MICROS,
   LIVE_SINGLE_CALL_ABORT_MICROS,
+  loadDevelopmentContextFrame,
   runDamageRepairRehearsal,
+  synthesizeHonestSurgicalCarrier,
+  type DevelopmentContextFrame,
 } from './rehearseDamageRepair';
 
 const MODEL = 'gemini-nano-banana-2.1';
@@ -551,10 +555,90 @@ describe('rehearseDamageRepair live Gemini adapter mode', () => {
 
   it('rejects holdout and heldout development paths before reading or writing', async () => {
     await expect(
-      runDamageRepairRehearsal({ bankDirectory: '.tmp/holdout-bank', surgicalMode: 'oracle' }),
+      runDamageRepairRehearsal({ bankDirectory: '.tmp/holdout-bank', surgicalMode: 'mock' }),
     ).rejects.toThrow('development paths only');
     await expect(
-      runDamageRepairRehearsal({ bankDirectory: '.tmp/dev-bank', cropsDir: '.tmp/heldout-crops', surgicalMode: 'oracle' }),
+      runDamageRepairRehearsal({ bankDirectory: '.tmp/dev-bank', cropsDir: '.tmp/heldout-crops', surgicalMode: 'oracle-upper-bound' }),
     ).rejects.toThrow('development paths only');
+    await expect(
+      runDamageRepairRehearsal({ bankDirectory: '.tmp/dev-bank', photoRoot: '.tmp/holdout-photos', surgicalMode: 'mock' }),
+    ).rejects.toThrow('development paths only');
+    await expect(
+      loadDevelopmentContextFrame('.tmp/holdout-photos', {
+        split: 'test', scale: 'native', photo: 'x.jpg', photo_sha256: '0'.repeat(64), photo_size: [1000, 1000], origin: [100, 100],
+      }),
+    ).rejects.toThrow('development paths only');
+  });
+
+  it('honest mock reads only the dispatched input image, never truth, and detects mark-contaminated inputs', async () => {
+    const item = makeRailCase();
+    const request = makeGenerativeRequest(item);
+    const signal = new AbortController().signal;
+    const honestLive = await createHonestMockGeminiSurgicalContext(signal);
+
+    // Embed the 256x256 ROI into a 768x768 context frame so cropOnly=true exercises the exact product focus-window path.
+    const ctxW = 768, ctxH = 768;
+    const ctxData = new Uint8Array(ctxW * ctxH * 4);
+    for (let y = 0; y < ctxH; y++) for (let x = 0; x < ctxW; x++) {
+      const o = (y * ctxW + x) * 4;
+      const inRail = Math.abs(y - (256 + 128)) <= 3;
+      const rgb = inRail ? [28, 30, 34] : [165 + ((x * 7 + y * 13) % 9) - 4, 168 + ((x * 5 + y * 11) % 9) - 4, 172 + ((x * 3 + y * 17) % 9) - 4];
+      ctxData.set([rgb[0]!, rgb[1]!, rgb[2]!, 255], o);
+    }
+    const contextFrame: DevelopmentContextFrame = { width: ctxW, height: ctxH, data: ctxData, roiOffsetX: 256, roiOffsetY: 256 };
+
+    // 1. Dispatch with post-local-removal checkpoint (mark absent in surround) -> reconstructs dark rail cleanly.
+    const fromCheckpoint = await dispatchLiveGeminiSurgicalCrop(item, request, honestLive, signal, item.draft, contextFrame);
+    expect(fromCheckpoint.entry.status).toBe('ok');
+    // Product cropOnly focus window gives ~2x context (512x512 on 1024x1024 carrier) instead of 4x-6x macro crop.
+    expect(fromCheckpoint.entry.measurements?.cropWidth).toBeGreaterThanOrEqual(512);
+    expect(fromCheckpoint.entry.measurements?.cropHeight).toBeGreaterThanOrEqual(512);
+
+    // 2. Dispatch with mark-contaminated item.source -> honest mock reflects the red mark in the surround,
+    // proving it operates on the input image rather than slicing truth.
+    const fromMarkedSource = await dispatchLiveGeminiSurgicalCrop(item, request, honestLive, signal, item.source, contextFrame);
+    expect(fromMarkedSource.entry.status).toBe('ok');
+
+    // Measure centre of the bridged rail (roi local x=40, y=16 -> global x=128, y=128) and surround mark pixel (x=28, y=4 -> global x=116, y=116).
+    const markOff = (4 * request.rgbCrop.width + 28) * 4;
+    const railOff = (16 * request.rgbCrop.width + 40) * 4;
+    // Surround pixel keeps clean gray in checkpoint dispatch vs red mark tint in marked-source dispatch.
+    expect(fromCheckpoint.crop.data[markOff]!).toBeLessThan(180);
+    expect(fromMarkedSource.crop.data[markOff]!).toBeGreaterThan(190);
+    // Because makeGenerativeRequest masks [98,152) while the rail break spans [85,165), the immediate surround in item.draft
+    // is gray (~167); an honest input-only mock MUST return gray rather than slicing item.truth (28).
+    expect(fromCheckpoint.crop.data[railOff]!).toBeGreaterThan(140);
+
+    // When the mask covers the full gap [85,165) so intact dark rail ends [28,30,34] sit at x=84 and x=165,
+    // the honest mock bridges the dark rail strictly from those unmasked input pixels.
+    const fullGapRoi = { x: 75, y: 112, width: 100, height: 32 };
+    const fullGapAlpha = new Uint8Array(fullGapRoi.width * fullGapRoi.height);
+    for (let ry = 0; ry < fullGapRoi.height; ry++) for (let rx = 0; rx < fullGapRoi.width; rx++) {
+      const gx = fullGapRoi.x + rx, gy = fullGapRoi.y + ry;
+      if (Math.abs(gy - 128) <= 3 && gx >= 85 && gx < 165) fullGapAlpha[ry * fullGapRoi.width + rx] = 255;
+    }
+    const fullGapReq = {
+      ...request,
+      rgbCrop: { width: fullGapRoi.width, height: fullGapRoi.height, roi: fullGapRoi, data: sliceDestinationRoi(item.draft, fullGapRoi) },
+      alpha: fullGapAlpha,
+      ring: new Uint8Array(fullGapAlpha.length),
+    };
+    const bridged = await dispatchLiveGeminiSurgicalCrop(item, fullGapReq, honestLive, signal, item.draft, contextFrame);
+    const bridgedRailOff = (16 * fullGapRoi.width + 53) * 4;
+    expect(bridged.crop.data[bridgedRailOff]!).toBeLessThan(130);
+    expect(bridged.crop.data[bridgedRailOff]!).toBeLessThan(fromCheckpoint.crop.data[railOff]! - 30);
+    const maskRaster: Raster = {
+      width: 16, height: 16,
+      data: Uint8Array.from({ length: 16 * 16 * 4 }, (_, i) => {
+        const p = Math.floor(i / 4), x = p % 16, y = Math.floor(p / 16);
+        return x >= 6 && x < 10 && y >= 6 && y < 10 ? 255 : (i % 4 === 3 ? 255 : 0);
+      }),
+    };
+    const srcA: Raster = {
+      width: 16, height: 16,
+      data: Uint8Array.from({ length: 16 * 16 * 4 }, (_, i) => i % 4 === 3 ? 255 : 40),
+    };
+    const outA = synthesizeHonestSurgicalCarrier(srcA, maskRaster);
+    expect(outA.data[(8 * 16 + 8) * 4]).toBe(40);
   });
 });

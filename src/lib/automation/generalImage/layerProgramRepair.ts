@@ -1544,9 +1544,10 @@ async function appendSurgicalPatch(
 
 type RasterSize = Pick<Raster, 'width' | 'height'>;
 
-/** Extract one source-bound crop with read-only context around the writable detector footprint. */
-export function prepareSurgicalDispatch(paid: PaidSurgicalLayerScope, source: Raster) {
+/** Extract one post-removal checkpoint crop with read-only context around the writable detector footprint. */
+export function prepareSurgicalDispatch(paid: PaidSurgicalLayerScope, source: Raster, checkpoint: Raster = source) {
   const { roi, evidence, sourceSize, workingRoi, workingSource } = paid;
+  if (checkpoint.width !== source.width || checkpoint.height !== source.height || checkpoint.data.length !== source.data.length) return null;
   if (!sliceDestinationRoi(source, workingRoi).every((byte, i) => byte === workingSource.data[i])) return null;
   const native = sourceSize.width !== source.width || sourceSize.height !== source.height;
   const projected = (alpha: Uint8Array) => native
@@ -1558,7 +1559,7 @@ export function prepareSurgicalDispatch(paid: PaidSurgicalLayerScope, source: Ra
   const rect = { ...local, x: local.x + workingRoi.x, y: local.y + workingRoi.y };
   const alpha = projectWriteScope(workingScope, workingRoi, workingRoi, local);
   const core = projectWriteScope(projected(evidence.markCore), workingRoi, workingRoi, local);
-  const crop = { ...rect, roi: rect, data: sliceDestinationRoi(source, rect) };
+  const crop = { ...rect, roi: rect, data: sliceDestinationRoi(checkpoint, rect) };
   return { crop, alpha, core, native };
 }
 

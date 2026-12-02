@@ -1280,7 +1280,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   const runPaidSurgery = async (local: SurgicalLayerResult, layer: Extract<Layer, { kind: 'patch' }>, rank: CandidateRankerFn) => {
     const paid = local.paid!;
     if (!(await input.checkPaidPatchPeople?.()) || !isLive()) return null;
-    const dispatch = prepareSurgicalDispatch(paid, workingSource);
+    // Send the post-local-removal checkpoint so the paid provider sees the cleaned surround instead of painted mark strokes,
+    // while keeping workingSource as the frozen witness reference.
+    const checkpointRaster = local.execution.raster;
+    const dispatch = prepareSurgicalDispatch(paid, workingSource, checkpointRaster);
     if (!dispatch) return null;
     const { crop, alpha, core } = dispatch;
     const peopleStillExcluded = () => {
@@ -1308,7 +1311,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     });
     try {
       const candidate = await runSource(source, crop, alpha.slice(), new Uint8Array(alpha.length),
-        { raster: workingSource, atlas, grid: 'working', frame: null, where: layer.where }, signal);
+        { raster: checkpointRaster, atlas, grid: 'working', frame: null, where: layer.where }, signal);
       if (!isLive() || !peopleStillExcluded()) return { execution: null, calls: 0 };
       const checked = await stageSurgicalServiceResult(local, dispatch, candidate, landmarks);
       if (!checked || checked === local.execution || !isLive()) return { execution: null, calls: 0 };

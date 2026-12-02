@@ -2813,12 +2813,12 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           return;
         }
       }
-      const { method, framedInput: _framedInput, workingInput: _workingInput, repairInput:_repairInput, editScope:_editScope, maskOrigin:_maskOrigin, ...imageRequest } = parsed;
+      const { method, framedInput: _framedInput, surgicalCheckpoint: _surgicalCheckpoint, workingInput: _workingInput, repairInput:_repairInput, editScope:_editScope, maskOrigin:_maskOrigin, ...imageRequest } = parsed;
       const activePersonMasks = repairPersonMasks ?? (postDispatchOrigin !== 'person' ? (grant.personMasksBySource?.get(sourceDigest(registry.sourceAsset()) ?? '') ?? null) : null);
       const safeTargetRects = imageRequest.targetRects && activePersonMasks && activePersonMasks.length > 0 && postDispatchOrigin !== 'person'
         ? trimRectsOutsidePersonMasks(imageRequest.targetRects, activePersonMasks, parsed.source.width, parsed.source.height, GENERAL_IMAGE_REPAIR_PERSON_MARGIN_PX)
         : imageRequest.targetRects;
-      const outbound:GeneralImageServiceRequest={...imageRequest,...(safeTargetRects !== undefined ? (safeTargetRects.length > 0 ? { targetRects: safeTargetRects } : { targetRects: undefined }) : {}),...(framed ? { source: editSource } : currentPixels ? { source: { ...parsed.source, ...currentPixels } } : {}),mask:writeMask?{id:parsed.mask?.id??'mask',name:parsed.mask?.name??'Mask',role:'mask',...writeMask}:null};
+      const outbound:GeneralImageServiceRequest={...imageRequest,...(safeTargetRects !== undefined ? (safeTargetRects.length > 0 ? { targetRects: safeTargetRects } : { targetRects: undefined }) : {}),...(framed ? { source: editSource } : parsed.surgicalCheckpoint ? { source: { ...parsed.source, ...parsed.surgicalCheckpoint } } : currentPixels ? { source: { ...parsed.source, ...currentPixels } } : {}),mask:writeMask?{id:parsed.mask?.id??'mask',name:parsed.mask?.name??'Mask',role:'mask',...writeMask}:null};
       let referenceHost:OriginalReferenceHost|null=null,referenceCall:OriginalReferenceCall|null=null;
       if(parsed.reference){
         const capability=originalReferenceCapability(status),coverage=grant.originalReferenceAdmission,execution=consumedInput&&inputRegistry?inputRegistry.referenceImageExecution(consumedInput.token):null;
@@ -2841,8 +2841,8 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       }
       syncGrantCost(grant, parsed.taskId);
       grant.imageCalls += 1; operation!.taskId = parsed.taskId; armTaskDeadline(grant);
-      const restoreMask = framed || protectedProduct ? writeMask : repairInput ? effectiveMask : (targetMask ?? (finalizedMask !== parsed.mask ? finalizedMask : null));
-      const restoreSource = framed || protectedProduct ? outbound.source : repairInput ? {...parsed.source,...repairInput.pixels} : registry.sourceAsset();
+      const restoreMask = framed || protectedProduct || parsed.surgicalCheckpoint ? writeMask : repairInput ? effectiveMask : (targetMask ?? (finalizedMask !== parsed.mask ? finalizedMask : null));
+      const restoreSource = framed || protectedProduct || parsed.surgicalCheckpoint ? outbound.source : repairInput ? {...parsed.source,...repairInput.pixels} : registry.sourceAsset();
       const overlayEdit = false;
       const compositeGrounding = false;
       const compositeContext = null as GeneralImageModelRequest | null;

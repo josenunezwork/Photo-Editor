@@ -252,5 +252,49 @@ describe('Gemini full-frame mapping', () => {
       });
       expect(alignCandidateToSourceOutsideMask(roundTrippedRef, regRot.pixels, regMask, rw, rh).ok).toBe(false);
     });
+
+    it('recovers a sub-coarse-step regional shift and scale on a patterned 256x256 crop', () => {
+      const size = 256;
+      const patterned = new Uint8Array(size * size * 4);
+      const smallMask = new Uint8Array(size * size * 4);
+      for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+        const stripe = ((x + Math.floor(y / 2)) % 6) < 3 ? 210 : 75;
+        const landmark = (Math.abs(x - 44) <= 6 && Math.abs(y - 48) <= 6)
+          || (Math.abs(x - 210) <= 6 && Math.abs(y - 208) <= 6) ? 20 : 0;
+        const v = Math.max(0, stripe - landmark);
+        patterned.set([v, v, Math.min(255, v + 12), 255], (y * size + x) * 4);
+        if (x >= 116 && x < 140 && y >= 122 && y < 134) smallMask[(y * size + x) * 4 + 3] = 255;
+      }
+      const mapping = createGeminiFrameMapping(size, size, 1024, 1024)!;
+      const ref = mapGeminiFullFrame(prepareGeminiFullFrame(patterned, mapping), mapping);
+      // Shift by (-1.0, +0.75) target px and scale 0.985 (below coarseStep=3 on a periodic 6-px striped crop).
+      const carrier = new Uint8Array(1024 * 1024 * 4);
+      const prep = prepareGeminiFullFrame(patterned, mapping);
+      const cx = 511.5, cy = 511.5;
+      for (let y = 0; y < 1024; y++) for (let x = 0; x < 1024; x++) {
+        const sx = Math.max(0, Math.min(1023, cx + (x - cx) / 0.985 + 4));
+        const sy = Math.max(0, Math.min(1023, cy + (y - cy) / 0.985 - 3));
+        const x0 = Math.floor(sx), x1 = Math.min(1023, x0 + 1), fx = sx - x0;
+        const y0 = Math.floor(sy), y1 = Math.min(1023, y0 + 1), fy = sy - y0;
+        const a = (y0 * 1024 + x0) * 4, b = (y0 * 1024 + x1) * 4, c = (y1 * 1024 + x0) * 4, d = (y1 * 1024 + x1) * 4;
+        const dst = (y * 1024 + x) * 4;
+        for (let chn = 0; chn < 3; chn++) {
+          carrier[dst + chn] = Math.round(
+            prep[a + chn]! * (1 - fx) * (1 - fy) + prep[b + chn]! * fx * (1 - fy)
+            + prep[c + chn]! * (1 - fx) * fy + prep[d + chn]! * fx * fy,
+          );
+        }
+        carrier[dst + 3] = 255;
+      }
+      const reg = registerGeminiCarrierFrame({
+        candidate: carrier, candidateWidth: 1024, candidateHeight: 1024,
+        reference: ref, mask: smallMask, targetWidth: size, targetHeight: size, mapping, requireFarAgreement: true,
+      });
+      expect(reg.reRegistered).toBe(true);
+      expect(reg.lossAfter).toBeLessThan(4);
+      expect(Math.abs(reg.shiftX - (-1))).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(reg.shiftY - 0.75)).toBeLessThanOrEqual(0.5);
+      expect(alignCandidateToSourceOutsideMask(ref, reg.pixels, smallMask, size, size, 0).ok).toBe(true);
+    });
   });
 });

@@ -36,11 +36,13 @@ export function assertSourceFrame(candidate: Uint8Array, source: Uint8Array, wid
     };
     if (uniformPair(true) || uniformPair(false)) throw new ImageServiceFailure('invalid', 'sent', 'The image result contains letterboxing inside the photograph.');
   }
-  const checkerLine = (length: number, read: (i: number) => number): boolean => {
-    let neutral = 0, transitions = 0, previous = -1;
+  const checkerLine = (length: number, readCandidate: (i: number) => number, readSource: (i: number) => number): boolean => {
+    let neutral = 0, transitions = 0, previous = -1, sourceDifference = 0;
     const levels = new Map<number, number>();
     for (let i = 0; i < length; i++) {
-      const at = read(i), r = candidate[at]!, g = candidate[at + 1]!, b = candidate[at + 2]!;
+      const at = readCandidate(i), orig = readSource(i);
+      const r = candidate[at]!, g = candidate[at + 1]!, b = candidate[at + 2]!;
+      sourceDifference += Math.abs(source[orig]! - r) + Math.abs(source[orig + 1]! - g) + Math.abs(source[orig + 2]! - b);
       if (Math.max(r, g, b) - Math.min(r, g, b) > 3 || r < 100) { previous = -1; continue; }
       neutral++;
       const level = Math.round((r + g + b) / 3 / 4);
@@ -48,6 +50,8 @@ export function assertSourceFrame(candidate: Uint8Array, source: Uint8Array, wid
       if (previous >= 0 && Math.abs(previous - level) >= 2) transitions++;
       previous = level;
     }
+    // Never reject genuine two-tone neutral source texture (e.g. metal locker vents/seams) that matches the input frame.
+    if (sourceDifference / (length * 3) <= 8) return false;
     const peaks = [...levels.entries()].sort((a, b) => b[1] - a[1]);
     return neutral > length * 0.85 && transitions >= 4 && transitions < length / 2
       && peaks.length >= 2 && peaks[0]![1] + peaks[1]![1] > length * 0.8 && Math.abs(peaks[0]![0] - peaks[1]![0]) >= 2;
@@ -55,8 +59,10 @@ export function assertSourceFrame(candidate: Uint8Array, source: Uint8Array, wid
   // Check several inset lines too: a provider can bake an opaque checker inside its own white outer frame.
   const depth = Math.min(32, Math.max(1, Math.floor(Math.min(width, height) * 0.03)));
   for (let inset = 0; inset < depth; inset++) {
-    if (checkerLine(width, x => pixel(x, inset)) || checkerLine(width, x => pixel(x, height - 1 - inset))
-      || checkerLine(height, y => pixel(inset, y)) || checkerLine(height, y => pixel(width - 1 - inset, y))) {
+    if (checkerLine(width, x => pixel(x, inset), x => (inset * width + x) * 4)
+      || checkerLine(width, x => pixel(x, height - 1 - inset), x => ((height - 1 - inset) * width + x) * 4)
+      || checkerLine(height, y => pixel(inset, y), y => (y * width + inset) * 4)
+      || checkerLine(height, y => pixel(width - 1 - inset, y), y => (y * width + width - 1 - inset) * 4)) {
       throw new ImageServiceFailure('invalid', 'sent', 'The image result contains a checkerboard border inside the photograph.');
     }
   }

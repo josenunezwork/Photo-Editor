@@ -115,12 +115,21 @@ describe('surgical repair', () => {
     const checked = validatePaidSurgicalRepair(draft, candidate, evidence, []);
     expect(checked).not.toBeNull();
     expect(checked?.raster.data[at(25, 12) * 4]).toBe(source.data[at(25, 12) * 4]);
+    // paidWriteMask must stay strictly inside the detector's own 4-px Manhattan collar (surgicalWriteMask).
+    const detectorCollar = surgicalWriteMask(evidence.finding.defectSubMask, authorizedWriteMask, width, height);
+    expect(evidence.scope.some((value, p) => value > detectorCollar[p]!)).toBe(false);
+    // Pixel (13, 10) is 5 px left of the shadow block [18..22] x [8..12]: outside the 4-px collar, inside 6 px.
+    expect(detectorCollar[at(13, 10)]).toBe(0);
+    expect(evidence.scope[at(13, 10)]).toBe(0);
+    const collarOvershoot = makeCandidate(130);
+    collarOvershoot.data.set([129, 129, 129], at(13, 10) * 4);
+    expect(validatePaidSurgicalRepair(draft, collarOvershoot, evidence, [])).toBeNull();
     const attack = makeCandidate(130);
     attack.data[at(15, 11) * 4] = 231;
     expect(authorizedWriteMask[at(15, 11)]).toBe(0);
     expect(validatePaidSurgicalRepair(draft, attack, evidence, [])).toBeNull();
     console.info('validatePaidSurgicalRepair', {
-      reached: 3, triggered: Number(checked !== null), adversarialRejected: 2,
+      reached: 4, triggered: Number(checked !== null), adversarialRejected: 3,
     });
   });
 
