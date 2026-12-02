@@ -68,20 +68,31 @@ it('refines the same cohort-mask winner without a second worker pass', async () 
     expect(combined.stats).toMatchObject({ workerCalls: withGhost.stats.workerCalls,
       ghostSuppression: { preview: { entered: 1 }, native: { entered: 1 } },
       toneHarmonisation: { preview: { status: expect.any(String) }, native: { status: expect.any(String) } } });
-    expect(combined.reference?.data).toEqual(withGhost.result!.data);
+    expect(combined.reference?.data).toEqual(control.result!.data);
     expect(outsideWrites(withGhost.result!, combined.result!, limit)).toBe(0);
+    const reviewed = await runCatalogueRemoval(item, directory, worker, ground, support, undefined, {
+      ...ghostOptions, toneHarmonisation: true, shopReadyReview: support,
+    });
+    expect(reviewed.stats.shopReady).toMatchObject({
+      preview: { reached: 1, final: { outsideWrites: 0, alphaChanges: 0 } },
+      native: { reached: 1, final: { outsideWrites: 0, alphaChanges: 0 } },
+    });
+    expect(reviewed.reference?.data).toEqual(control.result!.data);
 
     const verified = await runCatalogueRemoval(item, directory, worker, ground, support, undefined,
-      { ...ghostOptions, verifyCohortFill: true });
+      { ...ghostOptions, verifyCohortFill: true, shopReadyReview: support });
     expect(verified.stats.workerCalls).toEqual(control.stats.workerCalls);
-    expect(verified.stats.hardwareInventory?.reached).toBe(1);
-    if (verified.stats.hardwareInventory?.admitted) {
+    expect(verified.stats.cohortFinish?.native.entered).toBe(1);
+    expect(verified.stats.shopReady?.native.reached).toBe(1);
+    const hardware = verified.stats.shopReady?.native.final.evidence?.hardware;
+    expect(hardware).toBeDefined();
+    if (hardware?.admitted && verified.stats.shopReady?.preview.final.gates.hardwareAndLabels) {
       expect(outsideWrites(source, verified.result!, limit)).toBe(0);
     } else {
       expect(verified.result).toBeUndefined();
       expect(verified.stats.hardChecks).toBe(false);
     }
-    console.info('Cohort hardware check', verified.stats.hardwareInventory);
+    console.info('Cohort hardware check', { reached: verified.stats.shopReady?.native.reached, ...hardware });
 
     const toneOptions = { railExtrusion: false, toneHarmonisation: true };
     const cleanFill = await runCatalogueRemoval(item, directory, worker, ground, support, undefined, toneOptions);

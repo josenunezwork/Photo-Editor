@@ -149,11 +149,19 @@ def validate(out, arm):
             mask = np.asarray(img)
         if candidate.shape != source.shape or mask.shape != source.shape:
             raise ValueError("Candidate or mask used a different native grid")
+        rubric = stats.get("shopReady")
         exterior = ~np.any(mask[..., :2], axis=-1)
+        if rubric is not None:
+            exterior |= (mask[..., 3] != 255) | (source[..., 3] != 255)
         changed = np.any(source != candidate, axis=-1)
         outside = int(np.count_nonzero(changed & exterior))
         if outside or np.any(source[..., 3] != candidate[..., 3]):
             results[case] = {"accepted": False, "reason": "native-exterior-changed", "outsideWrites": outside}
+            continue
+        if rubric is not None:
+            approved = all(rubric[grid]["final"]["shopReady"] is True for grid in ("preview", "native"))
+            results[case] = {"accepted": approved, "reason": None if approved else "shop-ready-review",
+                             "outsideWrites": outside}
             continue
         accepted, review = accept_raster(source, candidate, priors[key], Placement(**row["registration"]))
         if accepted and stats.get("route") == "fill:match-ring":

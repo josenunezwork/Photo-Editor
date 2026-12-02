@@ -7,15 +7,17 @@ import {
   groundCase, rehearseCase, replayRehearsalCandidate, type RehearsalCase, type RemovalGroundingMode,
 } from '../engine-eval/rehearseStructuredRemoval';
 import { continueCatalogueEdges } from './catalogueEdgeContinuation';
-import { extrudeCatalogueCrossings } from './catalogueRailCrossings';
+import { extrudeCatalogueCrossings, measureCatalogueRails } from './catalogueRailCrossings';
 import { suppressCatalogueInkGhosts, type CohortInk } from './cohortGhostSuppression';
 import { harmoniseCatalogueTone } from './cohortToneHarmonise';
 import { GENERAL_IMAGE_DONOR_PHASE_REFUSAL } from '@/lib/automation/generalImage/layerSourceProtocol';
+import { projectCatalogueFootprint, reconcileCatalogueReviews, reviewCatalogueDraft } from './shopReadyRubric';
 
 export interface CohortSupport {
   readonly mask: Uint8Array;
   readonly protectedPixels?: Uint8Array;
   readonly ink?: CohortInk;
+  readonly footprint?: Uint8Array;
 }
 
 type ContinuationMetrics = Omit<ReturnType<typeof continueCatalogueEdges>, 'raster'>;
@@ -30,6 +32,7 @@ interface CatalogueRemovalOptions {
   readonly ghostSuppression?: boolean;
   readonly toneHarmonisation?: boolean;
   readonly verifyCohortFill?: boolean;
+  readonly shopReadyReview?: CohortSupport & { readonly ink: CohortInk };
 }
 
 type GhostMetrics = ReturnType<typeof suppressCatalogueInkGhosts>['stats'];
@@ -48,12 +51,15 @@ export async function runCatalogueRemoval(
   const { native, working } = ground;
   let result: Raster | undefined;
   let reference: Raster | undefined;
+  let pendingReview: ((draft: Raster) => Promise<{
+    preview: Awaited<ReturnType<typeof reviewCatalogueDraft>>;
+    native: Awaited<ReturnType<typeof reviewCatalogueDraft>>;
+  }>) | undefined;
   let railExtrusion: RailMetrics | undefined;
   let ghostSuppression: { preview: GhostMetrics; native: GhostMetrics } | undefined;
   let edgeContinuation: { preview: ContinuationMetrics; native: ContinuationMetrics; seconds: number } | undefined;
   let toneHarmonisation: { preview: ToneMetrics; native: ToneMetrics; seconds: number } | undefined;
-  let cohortFinish: GhostMetrics | null = null;
-  let hardwareInventory: Awaited<ReturnType<typeof finishCohortFill>>['hardware'];
+  let cohortFinish: { preview: GhostMetrics; native: GhostMetrics } | undefined;
   let cohortRefusal: string | undefined;
   let substitutions = 0;
   let previewOutsideWrites = 0, nativeOutsideWrites = 0;
@@ -81,6 +87,9 @@ export async function runCatalogueRemoval(
   };
   const atlases = support && removalMaskAtlas(ground.scene.toPartAtlas(), 'planted-mark', native, working,
     support.mask, support.protectedPixels);
+  const reviewSupport = options.shopReadyReview;
+  const reviewAtlases = reviewSupport && (reviewSupport === support ? atlases
+    : removalMaskAtlas(ground.scene.toPartAtlas(), 'planted-mark', native, working, reviewSupport.mask, reviewSupport.protectedPixels));
   const started = performance.now();
   let hardChecks = false;
   let route: string | undefined;
@@ -100,8 +109,9 @@ export async function runCatalogueRemoval(
         return replayRehearsalCandidate(candidate, matte, working, native, scope).result;
       };
       result = replay(winner);
+      let previewResult = winner.raster;
+      let railMeasurements: ReturnType<typeof measureCatalogueRails> | undefined;
       if (atlases) {
-        let previewResult = winner.raster;
         for (const candidate of competition.candidates) {
           const full = candidate === winner ? result : replay(candidate);
           previewOutsideWrites += outsideWrites(working, candidate.raster, atlases.work);
@@ -117,17 +127,18 @@ export async function runCatalogueRemoval(
           if (outsideWrites(winner.raster, repair.preview, atlases.work) || outsideWrites(result, repair.result, atlases.limit)) {
             throw new Error('Rail crossings wrote outside the supplied mask.');
           }
-          reference = result;
+          reference ??= result;
           previewResult = repair.preview;
           result = repair.result;
+          railMeasurements = repair;
           railExtrusion = { ...repair.metrics, controlRoute: route, controlPassed: hardChecks };
         }
         if (previewOutsideWrites || nativeOutsideWrites) throw new Error('Engine candidate wrote outside the supplied mask.');
         if (options.continueEdges && hardChecks && route === 'op:remove-mark') {
           const edgeStart = performance.now();
-          reference = result;
+          reference ??= result;
           const { raster: preview, ...previewMetrics } = continueCatalogueEdges(
-            working, winner.raster, atlases.work, atlases.workProtected,
+            working, previewResult, atlases.work, atlases.workProtected,
           );
           const { raster: repaired, ...nativeMetrics } = fullSize
             ? { raster: preview, ...previewMetrics }
@@ -162,9 +173,44 @@ export async function runCatalogueRemoval(
             throw new Error('Tone harmonisation wrote outside the supplied mask.');
           }
           toneHarmonisation = { preview: preview.metrics, native: nativeTone.metrics, seconds: (performance.now() - toneStart) / 1000 };
-          reference = result;
+          reference ??= result;
+          previewResult = preview.raster;
           result = nativeTone.raster;
         }
+        if (options.verifyCohortFill && support?.ink && hardChecks) {
+          const preview = finishCohortFill(working, previewResult, atlases.work, support.ink, atlases.workProtected);
+          const full = fullSize && previewResult === result ? preview
+            : finishCohortFill(native, result, atlases.limit, support.ink, support.protectedPixels);
+          if (outsideWrites(previewResult, preview.raster, atlases.work) || outsideWrites(result, full.raster, atlases.limit)) {
+            throw new Error('Cohort blend exceeded the authorized write scope.');
+          }
+          reference ??= result;
+          previewResult = preview.raster;
+          result = full.raster;
+          cohortFinish = { preview: preview.stats, native: full.stats };
+        }
+      }
+      if (reviewSupport && reviewAtlases) {
+        const nativePermission = reviewAtlases.limit;
+        const workingPermission = reviewAtlases.work;
+        const rails = railMeasurements ?? measureCatalogueRails({
+          working, draft: previewResult, matte, permission: workingPermission, protectedPixels: reviewAtlases.workProtected,
+          ...(fullSize ? {} : { native: { source: native, draft: result, permission: nativePermission,
+            protectedPixels: reviewSupport.protectedPixels } }),
+        });
+        pendingReview = async nativeDraft => {
+          const preview = await reviewCatalogueDraft({
+            source: working, draft: previewResult, permission: workingPermission, protectedPixels: reviewAtlases.workProtected,
+            ink: reviewSupport.ink, footprint: projectCatalogueFootprint(reviewSupport.footprint, native, working),
+            rails: rails.measurePreview, recover: !!support, signal,
+          });
+          const full = fullSize && previewResult === nativeDraft ? preview : await reviewCatalogueDraft({
+            source: native, draft: nativeDraft, permission: nativePermission, protectedPixels: reviewSupport.protectedPixels,
+            ink: reviewSupport.ink, footprint: reviewSupport.footprint,
+            rails: rails.measureNative, recover: !!support, signal,
+          });
+          return reconcileCatalogueReviews(preview, full, previewResult, nativeDraft);
+        };
       }
     },
   }).catch((error: unknown) => {
@@ -173,30 +219,28 @@ export async function runCatalogueRemoval(
     }
     throw error;
   });
-  if (options.verifyCohortFill && hardChecks && result && support?.ink && atlases) {
-    try {
-      const finished = await finishCohortFill(native, result, atlases.limit, support.ink, support.protectedPixels, signal);
-      hardwareInventory = finished.hardware;
-      cohortFinish = finished.ghost;
-      if (finished.raster && !outsideWrites(native, finished.raster, atlases.limit)) {
-        result = finished.raster;
-      } else {
-        cohortRefusal = 'The finished fill did not pass the hardware and write-scope checks.';
-      }
-    } catch (error) {
-      signal?.throwIfAborted();
-      cohortRefusal = error instanceof Error ? error.message : 'The local cohort fill check failed.';
-    }
-    if (cohortRefusal) {
-      hardChecks = false;
-      result = undefined;
-    }
+  let shopReady: { preview: Omit<Awaited<ReturnType<typeof reviewCatalogueDraft>>, 'raster'>;
+    native: Omit<Awaited<ReturnType<typeof reviewCatalogueDraft>>, 'raster'> } | undefined;
+  if (pendingReview && result) {
+    const reviewed = await pendingReview(result);
+    const { raster: nativeRaster, ...nativeReview } = reviewed.native;
+    const { raster: _previewRaster, ...previewReview } = reviewed.preview;
+    if (nativeRaster !== result) reference ??= result;
+    result = nativeRaster;
+    shopReady = { preview: previewReview, native: nativeReview };
+  }
+  if (options.verifyCohortFill && hardChecks && result
+    && (!cohortFinish || !shopReady?.preview.reached || !shopReady.native.reached
+      || !shopReady.preview.final.gates.hardwareAndLabels || !shopReady.native.final.gates.hardwareAndLabels)) {
+    cohortRefusal = 'The finished fill did not pass the hardware inventory check.';
+    hardChecks = false;
+    result = undefined;
   }
   const stats = { wallSeconds: (performance.now() - started) / 1000, substitutions, candidates, workerCalls, hardChecks,
     route, previewAudits, nativeAudits, nativeReplays, previewOutsideWrites, nativeOutsideWrites,
     excludedDonorRequests, donorPhaseRefusals, removalMethods, edgeContinuation, railExtrusion, ghostSuppression,
-    ...(toneHarmonisation ? { toneHarmonisation } : {}),
-    ...(hardwareInventory ? { hardwareInventory } : {}), ...(cohortFinish ? { cohortFinish } : {}), refusal: cohortRefusal ?? attempts.routed?.reason };
+    ...(toneHarmonisation ? { toneHarmonisation } : {}), ...(shopReady ? { shopReady } : {}),
+    ...(cohortFinish ? { cohortFinish } : {}), refusal: cohortRefusal ?? attempts.routed?.reason };
   return { result, reference, stats };
 }
 
@@ -209,5 +253,6 @@ export function unpackCohortSupport(raster: Raster): CohortSupport {
   return {
     mask: Uint8Array.from({ length: pixels }, (_, i) => raster.data[4 * i] || raster.data[4 * i + 1] ? 255 : 0),
     protectedPixels: Uint8Array.from({ length: pixels }, (_, i) => raster.data[4 * i + 3] === 255 ? 0 : 255),
+    footprint: Uint8Array.from({ length: pixels }, (_, i) => raster.data[4 * i] ? 255 : raster.data[4 * i + 1] ? 128 : 0),
   };
 }
