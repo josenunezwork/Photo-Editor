@@ -853,3 +853,149 @@ it('matches cold native byte for byte on Ask Keep for flat contain, corner-inset
     expect(replayed).toBeNull();
   }
 });
+
+it('fits asset artwork into the writeScope-clamped region in preview, competition, and native Keep', async () => {
+  const makeDoorScene = (scale: number) => {
+    const width = Math.round(120 * scale);
+    const height = Math.round(200 * scale);
+    const data = new Uint8Array(width * height * 4);
+    const door = new Uint8Array(width * height);
+    const nearBox = new Uint8Array(width * height);
+    const dX0 = Math.round(20 * scale), dX1 = Math.round(100 * scale);
+    const dY0 = Math.round(10 * scale), dY1 = Math.round(190 * scale);
+    const nX0 = Math.round(36 * scale), nX1 = Math.round(84 * scale);
+    const nY0 = Math.round(132 * scale), nY1 = Math.round(156 * scale);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const i = y * width + x;
+        const inDoor = x >= dX0 && x < dX1 && y >= dY0 && y < dY1;
+        const inNear = x >= nX0 && x < nX1 && y >= nY0 && y < nY1;
+        const grain = ((x * 7 + y) % 11) - 5;
+        // Dark outer frame around the door mimics cabinet seams and kickplate.
+        const rgb = inDoor ? [112 + grain, 105 + grain, 102 + grain] : [45, 42, 40];
+        data.set([rgb[0]!, rgb[1]!, rgb[2]!, 255], i * 4);
+        if (inDoor) door[i] = 255;
+        if (inNear) nearBox[i] = 255;
+      }
+    }
+    return { raster: { width, height, data }, door, nearBox, nearRect: { x: nX0, y: nY0, width: nX1 - nX0, height: nY1 - nY0 } };
+  };
+  const makeWhiteLabel = () => {
+    const width = 60, height = 30;
+    const data = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const i = (y * width + x) * 4;
+        const border = x < 2 || x >= width - 2 || y < 2 || y >= height - 2;
+        const letter = y >= 10 && y < 20 && ((x >= 14 && x < 22) || (x >= 28 && x < 36) || (x >= 40 && x < 46));
+        const v = border || letter ? 20 : 250;
+        data.set([v, v, v, 255], i);
+      }
+    }
+    return { width, height, data };
+  };
+  const cropMask = (mask: Uint8Array, width: number, roi?: { x: number; y: number; width: number; height: number }) => {
+    if (!roi) return mask;
+    const out = new Uint8Array(roi.width * roi.height);
+    for (let y = 0; y < roi.height; y++) {
+      const offset = (roi.y + y) * width + roi.x;
+      out.set(mask.subarray(offset, offset + roi.width), y * roi.width);
+    }
+    return out;
+  };
+  const working = makeDoorScene(1);
+  const native = makeDoorScene(2);
+  const label = makeWhiteLabel();
+  const atlas: PartAtlas = {
+    workingSize: working.raster,
+    nativeSize: native.raster,
+    listParts: () => ['door'],
+    listPicks: () => [],
+    isReliable: () => true,
+    getMask: (_ref, grid, roi) => {
+      const scene = grid === 'working' ? working : native;
+      // Mirrors sceneModelBuilder: working returns the unclamped part mask while native-roi clamps by writeScope.
+      const base = grid === 'working' ? scene.door : scene.nearBox;
+      return cropMask(base, scene.raster.width, roi);
+    },
+    getWriteScope: () => (grid, roi) => {
+      const scene = grid === 'working' ? working : native;
+      return cropMask(scene.nearBox, scene.raster.width, roi);
+    },
+  };
+  const program: LayerProgram = {
+    programId: 'near-scoped-white-label',
+    sourceSha256: 'c'.repeat(64),
+    steerEpoch: 0,
+    intent: [],
+    queries: [],
+    attempts: [],
+    post: [],
+    reframe: null,
+    pre: [{
+      id: 'place-label',
+      kind: 'patch',
+      where: { part: 'door' },
+      source: { asset: 'logo', fit: 'contain' },
+      detail: 'none',
+    }],
+  };
+  const run = (src: Parameters<typeof runSource>[0], crop: RgbCrop, alpha: Uint8Array, ring: Uint8Array) =>
+    runSourceWithContext(src, crop, alpha, ring, { resolveAsset: () => label });
+
+  const assertWhiteLabelInsideNear = (raster: { width: number; height: number; data: Uint8Array }, scene: ReturnType<typeof makeDoorScene>) => {
+    let bright = 0;
+    let darkInk = 0;
+    for (let y = 0; y < scene.raster.height; y++) {
+      for (let x = 0; x < scene.raster.width; x++) {
+        const i = y * scene.raster.width + x;
+        const p = i * 4;
+        if (!scene.nearBox[i]) {
+          expect(raster.data.subarray(p, p + 4)).toEqual(scene.raster.data.subarray(p, p + 4));
+          continue;
+        }
+        const lum = raster.data[p]!;
+        if (lum >= 210) bright++;
+        if (lum <= 60) darkInk++;
+      }
+    }
+    expect(bright).toBeGreaterThan(scene.nearRect.width * scene.nearRect.height * 0.45);
+    expect(darkInk).toBeGreaterThan(scene.nearRect.width * scene.nearRect.height * 0.08);
+  };
+
+  const draft = await executeLayerProgram({
+    program, atlas, target: 'preview',
+    workingSource: working.raster, nativeSource: native.raster,
+    cache: createLayerRenderCache(), resolveMatte: adaptResolveMatteForRunner(), runSource: run,
+  });
+  assertWhiteLabelInsideNear(draft.raster, working);
+
+  const retained = buildLayerProgramOperationRaster(draft);
+  const publication = await renderNativeLayerProgramPublication(
+    native.raster, retained.programSteps!, AbortSignal.timeout(10_000),
+  );
+  assertWhiteLabelInsideNear(publication.after, native);
+
+  const cold = await executeLayerProgram({
+    program, atlas, target: 'native-keep',
+    workingSource: working.raster, nativeSource: native.raster,
+    cache: createLayerRenderCache(), resolveMatte: adaptResolveMatteForRunner(), runSource: run,
+  });
+  expect(publication.after.data).toEqual(cold.raster.data);
+
+  // Also verify runLayerCompetition clamps asset matte by writeLimit before rendering.
+  const layer = program.pre[0] as Extract<LayerProgram['pre'][number], { kind: 'patch' }>;
+  const rawMatte = adaptResolveMatteForRunner()(layer.where, undefined, atlas, 'working');
+  const competed = await runLayerCompetition({
+    layer,
+    intent: 'Place the attached white label below the handle.',
+    baseRaster: working.raster,
+    matte: rawMatte,
+    proposals: proposeLayerCandidates(layer),
+    sharePreviews: false,
+    writeLimit: () => cropMask(working.nearBox, working.raster.width, rawMatte.roi),
+    runSource: run,
+  });
+  expect(competed).not.toBeNull();
+  assertWhiteLabelInsideNear(competed!.winner.raster, working);
+});

@@ -35,7 +35,7 @@ import { SourceUnavailableError } from './sources/types';
 import { copyLayerEdgeReplay, decontaminateMatteRim } from './matteEdge';
 import { physicalRecolorSettings, physicalRecolorWriteScope, resolveProgramRecolorTargets } from './recolorLayer';
 import type { RecolorTarget } from './targetColorResolver';
-import { collectMatteRefs, computeRing, extractMatteCrop, matteWriteScope, projectWriteScope, resolveGroundedMark } from './matteExpr';
+import { collectMatteRefs, computeRing, DEFAULT_MATTE_BAND_PX, extractMatteCrop, matteWriteScope, projectWriteScope, resolveGroundedMark } from './matteExpr';
 import { admitsSoftWithin, conservativeWritePermission, constrainMatteWrites, exactMatteScope, layerWriteScope, limitWriteAlpha, paidMarkWriteScope } from './matteWriteScope';
 import { isRemovalRequest } from './removalRequest';
 import { hasMeasuredMarkCollar, limitMarkCollar, resolveLayerMatte } from './markCollarRepair';
@@ -1436,8 +1436,27 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
           structuralConstraint,
         )
         : baseWriteLimit;
-      const effectiveMatte = (studioShadow || referenceTone || generative || measuredCollar || markTarget || recolor || structuralConstraint || layer.kind === 'adjust') && writeLimit
-        ? { ...permittedMatte, alpha: limitWriteAlpha(permittedMatte.alpha, writeLimit) } : permittedMatte;
+      const assetPatch = layer.kind === 'patch' && 'asset' in layer.source;
+      const assetPartScope = assetPatch && matte.writeScope
+        ? matte.writeScope(matteGrid, permittedMatte.roi, undefined, softEdges)
+        : undefined;
+      const effectiveLimit = assetPatch
+        ? assetPartScope
+        : (studioShadow || referenceTone || generative || measuredCollar || markTarget || recolor || structuralConstraint || layer.kind === 'adjust')
+          ? writeLimit
+          : undefined;
+      const clampedEffectiveAlpha = effectiveLimit ? limitWriteAlpha(permittedMatte.alpha, effectiveLimit) : null;
+      const assetScopeNarrowed = Boolean(assetPatch && clampedEffectiveAlpha
+        && clampedEffectiveAlpha.some((value, i) => value !== permittedMatte.alpha[i]));
+      const effectiveMatte = clampedEffectiveAlpha
+        ? {
+            ...permittedMatte,
+            alpha: clampedEffectiveAlpha,
+            ...(assetScopeNarrowed
+              ? { band: computeRing(clampedEffectiveAlpha, permittedMatte.roi.width, permittedMatte.roi.height, DEFAULT_MATTE_BAND_PX) }
+              : {}),
+          }
+        : permittedMatte;
       const groupedTargets = target === 'preview' && layer.kind === 'patch'
         && (removalSource || ('fill' in layer.source && layer.source.fill === 'match-ring'))
         ? resolveGroundedMarkTargets(markTarget ?? layer.where, sectionAtlas) : [];

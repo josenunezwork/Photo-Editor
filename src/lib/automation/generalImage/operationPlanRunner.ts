@@ -255,19 +255,34 @@ export function applyRetainedMaskedPatch(
     if (fillReplay && replay.limitAlphaByWriteLimit && stepLimit) {
       for (let i = 0; i < fillAlpha.length; i += 1) fillAlpha[i] = Math.min(fillAlpha[i]!, stepLimit[i]!);
     }
+    let assetAlphaNarrowed = false;
+    if (isAssetReplay && stepLimit) {
+      for (let i = 0; i < alpha.length; i += 1) {
+        const next = Math.min(alpha[i]!, stepLimit[i]!);
+        if (next !== alpha[i]) assetAlphaNarrowed = true;
+        alpha[i] = next;
+      }
+    }
     if (permission) {
       for (let y = 0; y < roi.height; y += 1) {
         const row = (roi.y + y) * current.width + roi.x;
         for (let x = 0; x < roi.width; x += 1) {
           const index = y * roi.width + x;
-          alpha[index] = Math.min(alpha[index]!, permission[row + x]!);
+          const next = Math.min(alpha[index]!, permission[row + x]!);
+          if (isAssetReplay && next !== alpha[index]) assetAlphaNarrowed = true;
+          alpha[index] = next;
         }
       }
     }
     if (step.nativeProtection) {
       const cover = step.nativeProtection(roi, current);
       if (!cover || cover.length !== alpha.length) return current;
-      for (let i = 0; i < alpha.length; i += 1) if (cover[i]) alpha[i] = 0;
+      for (let i = 0; i < alpha.length; i += 1) {
+        if (cover[i]) {
+          if (isAssetReplay && alpha[i]) assetAlphaNarrowed = true;
+          alpha[i] = 0;
+        }
+      }
     }
     if (!alpha.some(Boolean)) return current;
     const crop = { ...roi, roi, data: sliceDestinationRoi(current, roi) };
@@ -276,7 +291,9 @@ export function applyRetainedMaskedPatch(
         const oldMarkAlpha = replay.markReplace.resolveNativeOldMark(current, roi);
         if (!oldMarkAlpha || oldMarkAlpha.length !== alpha.length) return current;
         const personMask = replay.markReplace.resolveNativePersonMask?.(current, roi) ?? null;
-        const ring = resolvedNative?.band ?? new Uint8Array(alpha.length);
+        const ring = !assetAlphaNarrowed && resolvedNative?.band
+          ? resolvedNative.band
+          : computeRing(alpha, crop.width, crop.height, DEFAULT_MATTE_BAND_PX);
         const replaced = replayLocalMarkReplaceCrop({
           rgbCrop: crop,
           fullPhoto: current,
@@ -298,8 +315,11 @@ export function applyRetainedMaskedPatch(
         }).raster;
         return blend(constrainMatteWrites(current, composited, roi, stepLimit, step.preserveAlpha), roi, alpha, stepLimit);
       }
-      const ring = resolvedNative?.band
-        ?? (step.band ? project(step.band) : computeRing(alpha, crop.width, crop.height, DEFAULT_MATTE_BAND_PX));
+      const ring = !assetAlphaNarrowed && resolvedNative?.band
+        ? resolvedNative.band
+        : !assetAlphaNarrowed && step.band
+          ? project(step.band)
+          : computeRing(alpha, crop.width, crop.height, DEFAULT_MATTE_BAND_PX);
       const replayed = replayContainAssetCrop({
         rgbCrop: crop,
         alpha,
