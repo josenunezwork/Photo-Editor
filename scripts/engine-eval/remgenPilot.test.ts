@@ -6,12 +6,14 @@ import type { PixelRect, Raster, ResolvedMatte } from '@/lib/automation/generalI
 import { computeRing, DEFAULT_MATTE_BAND_PX } from '@/lib/automation/generalImage/matteExpr';
 import { paidPatchPrompt } from '@/lib/automation/generalImage/paidPatchPrompt';
 import { prepareGeminiFullFrame } from '../generalImageWorker/geminiFrameMapping';
+import { geminiRegionalLowCostBound } from '../generalImageWorker/imagePrices';
 import { writePngRgba } from './imageIo';
-import { DEFAULT_MODELS, PilotSpendLedger, preparePilotCarrier, type PilotCase } from './imggenCoreFlowPilot';
+import { buildGeminiInteractionsRequestBody, DEFAULT_MODELS, PilotSpendLedger, type PilotCase } from './imggenCoreFlowPilot';
 import {
   applyRemgenG06ReturnPipeline,
   computeSplitMetrics,
   parseAndSplitOracleCsv,
+  prepareRemgenCarrier,
   REMGEN_HARD_MAX_CAP_USD,
   runAuditFitStage,
   runRemgenPilot,
@@ -142,6 +144,57 @@ describe('remgenPilot', () => {
     })).rejects.toThrow('held-out');
   });
 
+  it.each([
+    { name: 'standard', width: 256, height: 256, maskWidth: 56, maskHeight: 48, ratio: '1:1', focused: false },
+    { name: 'wide focus', width: 1800, height: 760, maskWidth: 1300, maskHeight: 50, ratio: '21:9', focused: true },
+    { name: 'wide full frame', width: 1280, height: 720, maskWidth: 1280, maskHeight: 720, ratio: '16:9', focused: false },
+  ])('quotes the $name clean plate on the exact Gemini request text', ({ width, height, maskWidth, maskHeight, ratio, focused }) => {
+    const source = { width, height, data: new Uint8Array(width * height * 4) };
+    const alpha = new Uint8Array(width * height);
+    const left = Math.floor((width - maskWidth) / 2);
+    const top = Math.floor((height - maskHeight) / 2);
+    for (let y = top; y < top + maskHeight; y += 1) {
+      alpha.fill(255, y * width + left, y * width + left + maskWidth);
+    }
+    const pilotCase: PilotCase = {
+      id: 'unit-carrier-quote',
+      bank: 'red-artwork',
+      family: 'opaque',
+      taskKind: 'remove',
+      isCleanSham: false,
+      promptDetail: '',
+      source,
+      incumbent: source,
+      truth: null,
+      authorized: alpha,
+      protectedMask: new Uint8Array(alpha.length),
+      defectMask: alpha,
+      nativeSourceSize: [width, height],
+      landmarks: [],
+    };
+    const model = DEFAULT_MODELS.gemini;
+    const plan = prepareRemgenCarrier(pilotCase, alpha, model);
+    expect(plan).not.toBeNull();
+    const { carrierWidth, carrierHeight, patchKind, prompt, quoteMicros } = plan!;
+    expect(plan!.ratio).toBe(ratio);
+    expect(Boolean(plan!.focus)).toBe(focused);
+    expect(patchKind).toBe('clean-plate');
+    expect(prompt).toBe(paidPatchPrompt({ kind: 'clean-plate', width: carrierWidth, height: carrierHeight }));
+
+    const request = JSON.parse(buildGeminiInteractionsRequestBody({
+      provider: 'gemini', model, prompt, patchKind, carrierWidth, carrierHeight, ratio,
+      sourcePngBase64: '', maskPngBase64: '', imageSize: '1K', quality: 'low',
+    })) as {
+      input: { type: string; text?: string }[];
+      generation_config: { thinking_level: 'medium' };
+    };
+    const requestText = request.input.filter(part => part.type === 'text').map(part => part.text).join('');
+    expect(request.generation_config.thinking_level).toBe('medium');
+    expect(quoteMicros).toBe(geminiRegionalLowCostBound(
+      model, carrierWidth, carrierHeight, Buffer.byteLength(requestText, 'utf8'), request.generation_config.thinking_level,
+    ));
+  });
+
   it('runs G06 return pipeline with zero exterior writes and lets ig-sel accept a clean draft over a broken local fill', () => {
     const width = 256;
     const height = 256;
@@ -178,7 +231,6 @@ describe('remgenPilot', () => {
       reliable: true,
     };
 
-    const prompt = paidPatchPrompt('', { kind: 'clean-plate', width, height });
     const pilotCase: PilotCase = {
       id: 'unit-clean-plate',
       bank: 'red-artwork',
@@ -195,7 +247,7 @@ describe('remgenPilot', () => {
       nativeSourceSize: [width, height],
       landmarks: [],
     };
-    const plan = preparePilotCarrier(pilotCase, alphaFull, 'gemini', DEFAULT_MODELS.gemini, prompt);
+    const plan = prepareRemgenCarrier(pilotCase, alphaFull, DEFAULT_MODELS.gemini);
     expect(plan).not.toBeNull();
 
     // Synthesize a clean returned carrier matching the true scene.
@@ -208,7 +260,6 @@ describe('remgenPilot', () => {
       completedAlpha: alphaFull,
       candidateCarrier: { width: plan!.carrierWidth, height: plan!.carrierHeight, data: carrierPixels },
       plan: plan!,
-      prompt,
     });
 
     expect(result.ok).toBe(true);
@@ -227,7 +278,6 @@ describe('remgenPilot', () => {
       completedAlpha: alphaFull,
       candidateCarrier: { width: plan!.carrierWidth, height: plan!.carrierHeight, data: badCarrierPixels },
       plan: plan!,
-      prompt,
     });
     expect(rejected.ok).toBe(true);
     expect(rejected.selection?.winner).toBe('local');

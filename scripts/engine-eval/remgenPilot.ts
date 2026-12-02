@@ -44,6 +44,7 @@ import {
 } from '@/lib/automation/generalImage/sources/removalFloorTrigger';
 import { downsampleWholePhotoRgba } from '@/lib/automation/generalImage/wholePhotoScale';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { geminiRegionalPromptBytes, geminiThinkingLevelForPatchKind } from '../generalImageWorker/geminiEditInput';
 import {
   createGeminiFrameMapping,
   cropGeminiFocusWindow,
@@ -70,6 +71,7 @@ import {
   preparePilotCarrier,
   type PilotCase,
   type PilotSpendLedgerEntry,
+  type PreparedCarrierPlan,
   type SingleCallPayload,
   type SingleCallReply,
 } from './imggenCoreFlowPilot';
@@ -868,8 +870,7 @@ export interface RemgenG06PipelineInput {
   readonly core: Uint8Array;
   readonly completedAlpha: Uint8Array;
   readonly candidateCarrier: Raster;
-  readonly plan: NonNullable<ReturnType<typeof preparePilotCarrier>>;
-  readonly prompt: string;
+  readonly plan: PreparedCarrierPlan;
 }
 
 export interface RemgenG06PipelineResult {
@@ -887,7 +888,8 @@ export interface RemgenG06PipelineResult {
  * B13 screened-Poisson blend -> match-grain -> hard pixel-lock check -> ig-sel comparison.
  */
 export function applyRemgenG06ReturnPipeline(input: RemgenG06PipelineInput): RemgenG06PipelineResult {
-  const { before, local, matte, core, completedAlpha, candidateCarrier, plan, prompt } = input;
+  const { before, local, matte, core, completedAlpha, candidateCarrier, plan } = input;
+  const { prompt } = plan;
   const { width, height, data: sourceData } = before;
   const fullMaskRgba = new Uint8Array(width * height * 4);
   for (let i = 0; i < completedAlpha.length; i += 1) {
@@ -1155,14 +1157,30 @@ const WIDE_GEMINI_1K_CARRIERS = [
   { ratio: '21:9', width: 1584, height: 672 },
 ] as const;
 
-function prepareRemgenCarrier(
+function quoteRemgenCarrier(
+  carrier: Omit<PreparedCarrierPlan, 'prompt' | 'patchKind' | 'quoteMicros'>,
+  model: string,
+): PreparedCarrierPlan | null {
+  const { carrierWidth, carrierHeight } = carrier;
+  const patchKind = 'clean-plate';
+  const prompt = paidPatchPrompt({ kind: patchKind, width: carrierWidth, height: carrierHeight });
+  const quoteMicros = geminiRegionalLowCostBound(
+    model,
+    carrierWidth,
+    carrierHeight,
+    geminiRegionalPromptBytes(carrierWidth, carrierHeight, prompt),
+    geminiThinkingLevelForPatchKind(patchKind, true),
+  );
+  return quoteMicros === null ? null : { ...carrier, prompt, patchKind, quoteMicros };
+}
+
+export function prepareRemgenCarrier(
   pilotCase: PilotCase,
   completedAlpha: Uint8Array,
   model: string,
-  prompt: string,
-): ReturnType<typeof preparePilotCarrier> {
-  const standard = preparePilotCarrier(pilotCase, completedAlpha, 'gemini', model, prompt);
-  if (standard) return standard;
+): PreparedCarrierPlan | null {
+  const standard = preparePilotCarrier(pilotCase, completedAlpha, 'gemini', model);
+  if (standard) return quoteRemgenCarrier(standard, model);
 
   const { width, height, data: sourceData } = pilotCase.source;
   const maskRgba = new Uint8Array(width * height * 4);
@@ -1174,9 +1192,7 @@ function prepareRemgenCarrier(
     if (!focus) continue;
     const cropSource = cropGeminiFocusWindow(sourceData, focus);
     const cropMaskRgba = cropGeminiFocusWindow(maskRgba, focus);
-    const quoteMicros = geminiRegionalLowCostBound(model, focus.mapping.carrierWidth, focus.mapping.carrierHeight, Buffer.byteLength(prompt, 'utf8'));
-    if (quoteMicros === null) return null;
-    return {
+    return quoteRemgenCarrier({
       focus,
       mapping: focus.mapping,
       ratio: canvas.ratio,
@@ -1186,16 +1202,13 @@ function prepareRemgenCarrier(
       cropMaskRgba,
       cropWidth: focus.width,
       cropHeight: focus.height,
-      quoteMicros,
-    };
+    }, model);
   }
   // Last-resort wide crop when a diagonal mark spans most of the frame width.
   const bestWide = WIDE_GEMINI_1K_CARRIERS[0];
   const mapping = createGeminiFrameMapping(width, height, bestWide.width, bestWide.height);
   if (!mapping) return null;
-  const quoteMicros = geminiRegionalLowCostBound(model, bestWide.width, bestWide.height, Buffer.byteLength(prompt, 'utf8'));
-  if (quoteMicros === null) return null;
-  return {
+  return quoteRemgenCarrier({
     focus: null,
     mapping,
     ratio: bestWide.ratio,
@@ -1205,8 +1218,7 @@ function prepareRemgenCarrier(
     cropMaskRgba: maskRgba,
     cropWidth: width,
     cropHeight: height,
-    quoteMicros,
-  };
+  }, model);
 }
 
 export async function runRemgenPilot(options: RunRemgenPilotOptions): Promise<RemgenPilotReport> {
@@ -1345,7 +1357,6 @@ export async function runRemgenPilot(options: RunRemgenPilotOptions): Promise<Re
       perm > 0 || completed.alpha[i]! > 0 ? 255 : 0
     ));
 
-    const basePrompt = paidPatchPrompt('', { kind: 'clean-plate', width: working.width, height: working.height });
     const dummyPilotCase: PilotCase = {
       id: record.id,
       bank: 'red-artwork',
@@ -1362,10 +1373,7 @@ export async function runRemgenPilot(options: RunRemgenPilotOptions): Promise<Re
       nativeSourceSize: [record.nativeWidth, record.nativeHeight],
       landmarks: [],
     };
-    const plan = prepareRemgenCarrier(dummyPilotCase, completedAlpha, model, basePrompt);
-    const prompt = plan
-      ? paidPatchPrompt('', { kind: 'clean-plate', width: plan.cropWidth, height: plan.cropHeight })
-      : basePrompt;
+    const plan = prepareRemgenCarrier(dummyPilotCase, completedAlpha, model);
     if (!plan) {
       caseResults.push({
         id: record.id,
@@ -1542,7 +1550,8 @@ export async function runRemgenPilot(options: RunRemgenPilotOptions): Promise<Re
       const callPayload: SingleCallPayload = {
         provider: 'gemini',
         model,
-        prompt,
+        prompt: plan.prompt,
+        patchKind: plan.patchKind,
         sourcePngBase64: Buffer.from(encodeRgba8Png({ width: plan.carrierWidth, height: plan.carrierHeight, data: preparedSource })).toString('base64'),
         maskPngBase64: Buffer.from(encodeRgba8Png({ width: plan.carrierWidth, height: plan.carrierHeight, data: preparedMask })).toString('base64'),
         carrierWidth: plan.carrierWidth,
@@ -1676,7 +1685,6 @@ export async function runRemgenPilot(options: RunRemgenPilotOptions): Promise<Re
       completedAlpha,
       candidateCarrier,
       plan,
-      prompt,
     });
 
     if (!pipeline.ok || !pipeline.generatedWorking || !pipeline.selection) {
@@ -2149,7 +2157,6 @@ export async function runReplaySavedStage(options: {
     const completedAlpha = Uint8Array.from(permissionFull, (perm, i) => (
       perm > 0 || completed.alpha[i]! > 0 ? 255 : 0
     ));
-    const basePrompt = paidPatchPrompt('', { kind: 'clean-plate', width: working.width, height: working.height });
     const dummyPilotCase: PilotCase = {
       id: record.id,
       bank: 'red-artwork',
@@ -2166,7 +2173,7 @@ export async function runReplaySavedStage(options: {
       nativeSourceSize: [record.nativeWidth, record.nativeHeight],
       landmarks: [],
     };
-    const plan = prepareRemgenCarrier(dummyPilotCase, completedAlpha, model, basePrompt);
+    const plan = prepareRemgenCarrier(dummyPilotCase, completedAlpha, model);
     if (!plan) {
       guardRejectedCount += 1;
       oracleLossSum += record.localScore.loss;
@@ -2205,7 +2212,6 @@ export async function runReplaySavedStage(options: {
       continue;
     }
 
-    const prompt = paidPatchPrompt('', { kind: 'clean-plate', width: plan.cropWidth, height: plan.cropHeight });
     const rawImgPath = await pathGuard.resolveDevPath(join(savedDir, savedRow.rawImageFile));
     const mimeType = rawImgPath.endsWith('.png') ? 'image/png' : 'image/jpeg';
     const candidateCarrier = await decodePilotCandidateImage(await readFile(rawImgPath), mimeType);
@@ -2217,7 +2223,6 @@ export async function runReplaySavedStage(options: {
       completedAlpha,
       candidateCarrier,
       plan,
-      prompt,
     });
 
     if (!pipeline.ok || !pipeline.generatedWorking || !pipeline.selection) {
@@ -2448,7 +2453,6 @@ async function runReplayCropsStage(options: {
     const completedAlpha = Uint8Array.from(permissionFull, (perm, i) => (
       perm > 0 || completed.alpha[i]! > 0 ? 255 : 0
     ));
-    const basePrompt = paidPatchPrompt('', { kind: 'clean-plate', width: working.width, height: working.height });
     const dummyPilotCase: PilotCase = {
       id: record.id,
       bank: 'red-artwork',
@@ -2465,9 +2469,8 @@ async function runReplayCropsStage(options: {
       nativeSourceSize: [record.nativeWidth, record.nativeHeight],
       landmarks: [],
     };
-    const plan = prepareRemgenCarrier(dummyPilotCase, completedAlpha, model, basePrompt);
+    const plan = prepareRemgenCarrier(dummyPilotCase, completedAlpha, model);
     if (!plan) continue;
-    const prompt = paidPatchPrompt('', { kind: 'clean-plate', width: plan.cropWidth, height: plan.cropHeight });
     const rawImgPath = await pathGuard.resolveDevPath(join(outDir, row.rawImageFile));
     const mimeType = rawImgPath.endsWith('.png') ? 'image/png' : 'image/jpeg';
     const candidateCarrier = await decodePilotCandidateImage(await readFile(rawImgPath), mimeType);
@@ -2479,7 +2482,6 @@ async function runReplayCropsStage(options: {
       completedAlpha,
       candidateCarrier,
       plan,
-      prompt,
     });
     if (!pipeline.ok || !pipeline.generatedWorking) continue;
     const bankDir = await pathGuard.resolveDevPath(record.bankCaseDir);
