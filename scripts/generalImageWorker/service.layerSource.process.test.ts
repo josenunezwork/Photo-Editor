@@ -5,7 +5,7 @@ import { createServer } from 'node:net';
 import { promisify } from 'node:util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildTier0SceneModel, createScenePartMaskHandle, pixelBoxToNormalizedBox } from '@/lib/automation/generalImage/sceneModel';
-import type { NormRect, PixelRect } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { NormRect, PixelRect, Raster } from '@/lib/automation/generalImage/layerProgramTypes';
 import type { ScenePartKind } from '@/lib/automation/generalImage/sceneModelTypes';
 import { createLayerRenderCache, executeLayerProgram } from '@/lib/automation/generalImage/layerProgramRunner';
 import { issueLayerProgramFrameKeep } from '@/lib/automation/generalImage/layerProgramKeep';
@@ -816,7 +816,7 @@ describe('worker /v1/layer-source real loopback execution & refusal routing', ()
       execution, sourcePixels: source, nativeSize,
     })!;
     const kept = renderRetainedOperationRaster(native, keep.frameKeep.operationRaster!);
-    const verify = (before: typeof working, after: typeof working, scale: number) => {
+    const verify = (before: Raster, after: Raster, scale: number) => {
       let outsideChanges = 0;
       let cloned = 0;
       for (let i = 0; i < before.width * before.height; i++) {
