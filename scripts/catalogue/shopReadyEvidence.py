@@ -91,10 +91,17 @@ def surface_evidence(src, draft, writable, protected, footprint, pigment, hardwa
         np.maximum(exterior_max[b], exterior, out=exterior_max[b])
         edges.extend(((a, b), (b, a)))
     steps = []
+    fp_roi = footprint > 0
     for a, b in edges:
         smooth = writable[a] & clean[b] & (exterior_max[b] < 6)
-        steps.append(np.mean(np.abs(draft_rgb[a][smooth] - src_rgb[b][smooth]), axis=-1))
-    steps = np.concatenate(steps)
+        if not np.any(smooth):
+            continue
+        d_border = np.mean(np.abs(draft_rgb[a][smooth] - src_rgb[b][smooth]), axis=-1)
+        # Outside the ink footprint, source[a] is untouched photograph; only a step away from both
+        # the exterior anchor and the untouched source is an edit seam rather than native photo grain.
+        d_self = np.mean(np.abs(draft_rgb[a][smooth] - src_rgb[a][smooth]), axis=-1)
+        steps.append(np.where(fp_roi[a][smooth], d_border, np.minimum(d_border, d_self)))
+    steps = np.concatenate(steps) if steps else np.empty(0, dtype=np.float32)
     if steps.size:
         evidence["boundarySamples"] = int(steps.size)
         evidence["boundaryP90"] = float(np.percentile(steps, 90))
@@ -259,10 +266,13 @@ def measure_native_tiles(stream, tiled_spec, pigment):
             np.maximum(exterior_max[a], ext, out=exterior_max[a])
             np.maximum(exterior_max[b], ext, out=exterior_max[b])
             edges.extend(((a, b), (b, a)))
+        t_fp = t_foot > 0
         for a, b in edges:
             smooth = writable[a] & inner[a] & exterior_clean[b] & (exterior_max[b] < 6)
             if np.any(smooth):
-                step_parts.append(np.mean(np.abs(drf_rgb[a][smooth] - src_rgb[b][smooth]), axis=-1))
+                d_border = np.mean(np.abs(drf_rgb[a][smooth] - src_rgb[b][smooth]), axis=-1)
+                d_self = np.mean(np.abs(drf_rgb[a][smooth] - src_rgb[a][smooth]), axis=-1)
+                step_parts.append(np.where(t_fp[a][smooth], d_border, np.minimum(d_border, d_self)))
 
     result = dict(ringSamples=0, cleanRingP99=0.0, inkExcess=0, glyphClusters=0, boundarySamples=0, boundaryP90=0.0)
     if step_parts:

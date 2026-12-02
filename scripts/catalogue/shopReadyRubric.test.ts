@@ -258,4 +258,45 @@ describe('shop-ready catalogue review', () => {
       final: { shopReady: false, gates: { residualInk: false }, evidence: { inkExcess: 16, glyphClusters: 1 } },
     });
   }, 45_000);
+
+  it('ignores native photo steps at an untouched permission border while catching an edit seam there', async () => {
+    const w = 220, h = 180;
+    const clean: Raster = { width: w, height: h, data: new Uint8Array(w * h * 4) };
+    // Put a real native step of 5 right across the permission border (x=49/50, x=169/170).
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const insideBand = x >= 50 && x < 170 && y >= 40 && y < 140;
+      const v = insideBand ? 157 : 152;
+      clean.data.set([v, v, v, 255], (y * w + x) * 4);
+    }
+    const source: Raster = { width: w, height: h, data: clean.data.slice() };
+    const draft: Raster = { width: w, height: h, data: clean.data.slice() };
+    const permission = new Uint8Array(w * h);
+    const footprint = new Uint8Array(w * h);
+    for (let y = 40; y < 140; y++) for (let x = 50; x < 170; x++) {
+      const p = y * w + x;
+      permission[p] = 255;
+      if (x >= 70 && x < 150 && y >= 60 && y < 120) {
+        footprint[p] = 255;
+        const srcRgb = ink.rgb.map(c => Math.round(c * ink.opacity + 157 * (1 - ink.opacity)));
+        source.data.set([...srcRgb, 255], p * 4);
+      }
+    }
+    const nativePass = await reviewCatalogueDraft({ source, draft, permission, footprint, ink, rails: railAbsent, recover: false });
+    expect(nativePass.final).toMatchObject({
+      shopReady: true,
+      gates: { seamAndRails: true },
+      evidence: { boundaryP90: 0 },
+    });
+
+    // Shifting the draft at the border away from both the exterior and the untouched source must fail seamAndRails.
+    const seamed: Raster = { width: w, height: h, data: clean.data.slice() };
+    for (let y = 40; y < 140; y++) for (let x = 50; x < 170; x++) {
+      seamed.data.set([166, 166, 166, 255], (y * w + x) * 4);
+    }
+    const seamCatch = await reviewCatalogueDraft({ source, draft: seamed, permission, footprint, ink, rails: railAbsent, recover: false });
+    expect(seamCatch.final).toMatchObject({
+      shopReady: false,
+      gates: { seamAndRails: false },
+    });
+  });
 });
