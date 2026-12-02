@@ -1,0 +1,402 @@
+{
+  "schema": 1,
+  "verdict": "ready",
+  "scope": "FC-4 unattended catalogue release",
+  "blocker": null,
+  "testedProductRevision": "74c29ec9c61a7f89595250aaca29ff466a65046f",
+  "finalTestRevision": "74c29ec9c61a7f89595250aaca29ff466a65046f",
+  "baseRevision": "bc7de457baca680f3f3b9384d649340a94917c60",
+  "shopReadyDependency": "494b16dc4399372d86b7ab83e81d4adbee9003bb",
+  "historicalReceipt": "scripts/catalogue/proof/classCascadeVerification.json",
+  "nodeVersion": "24.20.0",
+  "pythonVersion": "3.11.12",
+  "workerImage": "sha256:fddb1fa12abc247a4cb2399804c105ca2f49e6f5052d5769a04ba9333c0efe87",
+  "productionCliPlantedRun": {
+    "exitCode": 2,
+    "counts": {
+      "cohort": 2,
+      "abstained": 5,
+      "held": 4,
+      "needsCleanSource": 0
+    },
+    "feasibility": {
+      "reached": 6,
+      "classP": 0,
+      "classE": 6,
+      "classH": 0
+    },
+    "siblingAttempts": 6,
+    "localExecutions": 6,
+    "localMedianSeconds": 2.902,
+    "previewAudits": 16,
+    "nativeAudits": 16,
+    "previewOutsideWrites": 0,
+    "nativeOutsideWrites": 0,
+    "shopReadyAudits": 12,
+    "shopReadyAlphaChanges": 0,
+    "untouchedOriginals": 5,
+    "maxPackedCharacters": 8509,
+    "packedCharactersRemaining": 24259,
+    "providerRequests": 0,
+    "settledMicros": 0,
+    "censusSha256": "d532be5ab5284af803af4fbf76e0de59abbe9806ea989dc3c77286de8e0df89b"
+  },
+  "savedDraftReplay": {
+    "receiptSha256": "88c9186dc0101cf28a0fefe4b05a6d1e26b18edcc3d5df8ee26d160240c7a79a",
+    "qualification": {
+      "verdict": "ready",
+      "passed": true,
+      "checks": {
+        "pilotLabels": {
+          "passed": true,
+          "cases": 8,
+          "agreements": 8,
+          "positive0291Passed": true,
+          "hardware0131Caught": true,
+          "cloud0239Caught": true,
+          "cloud0534Caught": true
+        },
+        "wholeSiblingPositives": {
+          "passed": true,
+          "cases": 3,
+          "passes": 3
+        },
+        "cloneControls": {
+          "passed": true,
+          "measured": 2,
+          "flagged": 2
+        },
+        "interiorDefectControls": {
+          "passed": true,
+          "measured": 3,
+          "caught": 3
+        },
+        "writeScope": {
+          "passed": true,
+          "audits": 72,
+          "outsideWrites": 0,
+          "alphaChanges": 0
+        },
+        "nativeHighRes": {
+          "passed": true,
+          "cases": 4,
+          "passedCases": 4
+        }
+      }
+    },
+    "pathChecks": {
+      "reached": 277,
+      "admitted": 277,
+      "rejected": 0
+    },
+    "fixedCases": 48,
+    "fixedDrafts": 43,
+    "fixedRubricPasses": 0,
+    "pilotDisagreements": [],
+    "nativeControlPixels": [
+      16000000,
+      16000000,
+      16000000,
+      16000000
+    ],
+    "nativeModes": [
+      "roi-native",
+      "roi-native",
+      "roi-tiled",
+      "roi-tiled"
+    ],
+    "providerRequests": 0
+  },
+  "localReleaseControl": {
+    "productionPath": "groundCatalogueRemoval -> runCatalogueRemoval with rail, ghost, tone and shopReadyReview -> cascade local acceptance predicate",
+    "archivedQualityLabels": "cx/n7redmeasure:scripts/catalogue/proof/cohortCombinedResults.json",
+    "receiptSha256": "6693658d8ca100c56fb77987914245676f7d6f9f21a68865541d40e3e3b3cf49",
+    "selection": "All three previously accepted current local drafts (0083, 0215, 0731) re-audited with interior colour, edge continuity and perceptual shading checks.",
+    "cases": [
+      {
+        "id": "v2-catalogue-mask-0083",
+        "route": "op:remove-mark",
+        "acceptedByLocalStage": false,
+        "gates": {
+          "scopeAndAlpha": true,
+          "residualInk": true,
+          "interiorCloud": false,
+          "seamAndRails": true,
+          "hardwareAndLabels": true,
+          "hardwareColour": false,
+          "edgeContinuity": false
+        },
+        "interiorEvidence": {
+          "colourShiftMax": 8.4853,
+          "colourShiftCluster": 505,
+          "exteriorChromaNoise": 0.494,
+          "brokenEdgeCluster": 21,
+          "brokenEdgeSpan": 10.198,
+          "warpedEdgeCluster": 2,
+          "shadeP90": 2.4069,
+          "shadeP98": 3.4554,
+          "exteriorShadeNoise": 0.5493
+        },
+        "draftSha256": "113381049a49839c55ad20074168df09e8e1cbad62f5990b326dab73c739ea9c",
+        "archivedDraftSha256": "83d1054a7cc6d95b9cd07c118101e4a93de740ef709d9f3a9b64dd6c3998a6c5",
+        "sameBytesAfterReview": true,
+        "previewOutsideWrites": 0,
+        "nativeOutsideWrites": 0,
+        "previewAlphaChanges": 0,
+        "nativeAlphaChanges": 0,
+        "nativeCropFinding": "Purple and green discoloration under the mail slot and irregular trim around the adjacent label.",
+        "cropSheetSha256": "837ff5c777a6eb0e91ed3977fa577d095cb286d671bf8467e7ed3449b62f84d4"
+      },
+      {
+        "id": "v2-catalogue-mask-0215",
+        "route": "op:remove-mark",
+        "acceptedByLocalStage": false,
+        "gates": {
+          "scopeAndAlpha": true,
+          "residualInk": true,
+          "interiorCloud": false,
+          "seamAndRails": true,
+          "hardwareAndLabels": true,
+          "hardwareColour": false,
+          "edgeContinuity": false
+        },
+        "interiorEvidence": {
+          "colourShiftMax": 5.9372,
+          "colourShiftCluster": 86,
+          "exteriorChromaNoise": 0.2173,
+          "brokenEdgeCluster": 31,
+          "brokenEdgeSpan": 10,
+          "warpedEdgeCluster": 5,
+          "shadeP90": 2.0195,
+          "shadeP98": 4.0782,
+          "exteriorShadeNoise": 0.4895
+        },
+        "draftSha256": "12263a22a75051bb8e22b242d2ae090d3ec4686a6963e6f912fdbab2ff59680c",
+        "archivedDraftSha256": "12263a22a75051bb8e22b242d2ae090d3ec4686a6963e6f912fdbab2ff59680c",
+        "sameBytesAfterReview": true,
+        "previewOutsideWrites": 0,
+        "nativeOutsideWrites": 0,
+        "previewAlphaChanges": 0,
+        "nativeAlphaChanges": 0,
+        "nativeCropFinding": "Broken dark trim along the left side of the 1P door and residual letter-shaped shading on the panel.",
+        "cropSheetSha256": "14735ce21175aaa415e1f31b95907a8b122ea37f7ca264282fd38e5b2fcd7c23"
+      },
+      {
+        "id": "v2-catalogue-mask-0731",
+        "route": "op:remove-mark",
+        "acceptedByLocalStage": false,
+        "gates": {
+          "scopeAndAlpha": true,
+          "residualInk": true,
+          "interiorCloud": false,
+          "seamAndRails": true,
+          "hardwareAndLabels": true,
+          "hardwareColour": true,
+          "edgeContinuity": false
+        },
+        "interiorEvidence": {
+          "colourShiftMax": 3.6056,
+          "colourShiftCluster": 0,
+          "exteriorChromaNoise": 0.3878,
+          "brokenEdgeCluster": 18,
+          "brokenEdgeSpan": 16.0312,
+          "warpedEdgeCluster": 6,
+          "shadeP90": 2.0966,
+          "shadeP98": 3.5168,
+          "exteriorShadeNoise": 0.7801
+        },
+        "draftSha256": "6e25e62ae0d32e6da826d6c5780a32850890a2c5aa1c0d460f38668d8c7f5b9d",
+        "archivedDraftSha256": "aac84d9cfcaf4915b85834fd14384ca95774d0fb8632e84a78fce320b551899c",
+        "sameBytesAfterReview": true,
+        "previewOutsideWrites": 0,
+        "nativeOutsideWrites": 0,
+        "previewAlphaChanges": 0,
+        "nativeAlphaChanges": 0,
+        "nativeCropFinding": "Distorted lower mail-slot edge and broken continuity where the repair meets the door trim.",
+        "cropSheetSha256": "b0e9ea440efebe120ba929442eba9da651c6f99aef637e9dfd4974fc2079e474"
+      }
+    ]
+  },
+  "catalogueDefaults": {
+    "receiptSha256": "8bb23d2193944599ccbbe09c5608897114ac4b414a6dbcead0defd299ddf2f2b",
+    "savedLookIdentical": 30,
+    "roleProgramIdentical": 30,
+    "unexpectedDifferences": 0,
+    "wallSeconds": 381.878
+  },
+  "landingIdentity": {
+    "receiptSha256": "53d07ae39267dd6d9ef7145604552d195a0c933bab68e6a70c00ef8812087e0b",
+    "cases": 94,
+    "registeredV1": 52,
+    "physicsV2": 28,
+    "retained": 14,
+    "nativeKeepSha256": "a6a668d9522851ed66ae49b2c9e297a64b3bf487120542ee1828eab9066f9b56",
+    "unexpectedDifferences": 0,
+    "allowList": [],
+    "wallSeconds": 193.455,
+    "nativeKeepPixels": 16000000
+  },
+  "tests": {
+    "applicationTypecheck": "passed",
+    "touchedVitest": {
+      "files": 5,
+      "tests": 43
+    },
+    "competitionVitest": {
+      "files": 1,
+      "tests": 40,
+      "reversedOrderFalseOverrides": 0
+    },
+    "runtimeVitest": {
+      "files": 48,
+      "tests": 694
+    },
+    "workerVitest": {
+      "files": 152,
+      "tests": 1987
+    },
+    "python": {
+      "tests": 24
+    },
+    "bashPacking": {
+      "files": 2,
+      "passed": 11,
+      "deselected": 14
+    },
+    "fullSizeCascadeControl": {
+      "nativePixels": 2048000,
+      "finishedGrids": 2,
+      "classHHolds": 1,
+      "siblingPublications": 1,
+      "localFailuresToCarrierStub": 1,
+      "protectedNativePublicationRejections": 1,
+      "oldCapMutation": "Expected failure, the stale cap held the feasible row before the stub could be called."
+    },
+    "finalCascade": {
+      "files": 1,
+      "tests": 13
+    },
+    "catalogueParityVitest": {
+      "files": 1,
+      "tests": 4,
+      "e15DeterministicParity": "30/30"
+    },
+    "pythonHardwareUnittest": {
+      "files": 2,
+      "tests": 8
+    },
+    "commentsCheck": "clean",
+    "deliberateGuardBreakAndRestore": {
+      "hardwareColour": "failed as expected when disabled, passed after restore",
+      "edgeContinuity": "failed as expected when disabled, passed after restore",
+      "perceptualShading": "failed as expected when disabled, passed after restore"
+    }
+  },
+  "runtimeGate": {
+    "receiptSha256": "c46ec75317fc9135b2bf2455363f1c0936e11703bc36a8086a5c2d4b5789a147",
+    "verdict": "ready",
+    "seconds": 8.808,
+    "budgetSeconds": 90,
+    "checks": [
+      {
+        "id": "insertion-blend-subset",
+        "passed": true,
+        "executed": {
+          "standardCases": 8,
+          "perspectiveCases": 2,
+          "workerGroundApplied": 2,
+          "assetSource": 4,
+          "studioShadow": 2,
+          "maskedTone": 4,
+          "surfaceColdNative": 2
+        }
+      },
+      {
+        "id": "damage-repair-subset",
+        "passed": true,
+        "executed": {
+          "cases": 7,
+          "reviewedCases": 7,
+          "fixtureFindingCases": 6,
+          "hostSourceExecutions": 5,
+          "rollbacks": 4
+        }
+      },
+      {
+        "id": "turn1-local-first-and-crop-hold",
+        "passed": true,
+        "executed": {
+          "planCalls": 1,
+          "reviewCalls": 1,
+          "localDispatches": 2,
+          "paidDispatches": 0,
+          "roguePaidDispatches": 0,
+          "openAiCropSends": 1,
+          "geminiCropPosts": 1,
+          "regionalHoldAdmitted": 1,
+          "adversarialRefusals": 5
+        }
+      },
+      {
+        "id": "worker-and-paid-carrier-entrypoints",
+        "passed": true,
+        "executed": {
+          "workerProgramsRun": 2,
+          "groundApplied": 1,
+          "composeCalls": 4,
+          "matteReached": 312,
+          "seamNativeDriven": 512,
+          "adversarialRejected": 3
+        }
+      },
+      {
+        "id": "typecheck-scripts",
+        "passed": true,
+        "executed": {
+          "tscRuns": 1
+        }
+      },
+      {
+        "id": "guard-ratchet",
+        "passed": true,
+        "executed": {
+          "liveNeighbourCells": 21,
+          "paidNeighbourCells": 12,
+          "packedPrograms": 2,
+          "scannedReceipts": 0
+        }
+      }
+    ],
+    "paidCalls": 0,
+    "networkCalls": 0,
+    "revision": "74c29ec9c61a7f89595250aaca29ff466a65046f"
+  },
+  "triageBrowser": [
+    {
+      "width": 1440,
+      "height": 900,
+      "offOrigin": 0,
+      "horizontalOverflow": false,
+      "keyboardAndMouse": true,
+      "openedImage": [
+        260,
+        230
+      ],
+      "screenshotSha256": "0b41ad8b7c600e38722bdee1e8b3cd9ee456fe97de2efa7cb592d76a18325c40"
+    },
+    {
+      "width": 1280,
+      "height": 720,
+      "offOrigin": 0,
+      "horizontalOverflow": false,
+      "keyboardAndMouse": true,
+      "openedImage": [
+        260,
+        230
+      ],
+      "screenshotSha256": "1ab9174d5577efaacaabe6eb5ae29689626ff8592ff6425b4a5b31e61e517930"
+    }
+  ],
+  "paidCalls": 0,
+  "priorBlockedRevision": "e36931f4a8f48049ef927d2471c6638c7a96b958"
+}

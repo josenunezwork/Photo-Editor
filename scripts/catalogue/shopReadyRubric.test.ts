@@ -45,7 +45,10 @@ describe('shop-ready catalogue review', () => {
   it('passes a clean draft, preserves its identity and does not start recovery', async () => {
     const input = scene();
     const reviewed = await reviewCatalogueDraft(input);
-    expect(reviewed.final.gates, JSON.stringify(reviewed.final.evidence)).toEqual({ scopeAndAlpha: true, residualInk: true, interiorCloud: true, seamAndRails: true, hardwareAndLabels: true });
+    expect(reviewed.final.gates, JSON.stringify(reviewed.final.evidence)).toEqual({
+      scopeAndAlpha: true, residualInk: true, interiorCloud: true, seamAndRails: true,
+      hardwareAndLabels: true, hardwareColour: true, edgeContinuity: true,
+    });
     expect(reviewed).toMatchObject({ reached: 1, recoveryAttempts: 0, pixelsRecovered: 0,
       final: { shopReady: true, outsideWrites: 0, alphaChanges: 0,
         evidence: { hardware: { admitted: true, reached: 1 } } } });
@@ -184,7 +187,10 @@ describe('shop-ready catalogue review', () => {
     expect(clean).toMatchObject({
       reached: 1, unavailable: undefined, auditMode: 'roi-native', recoveryAttempts: 0,
       final: { shopReady: true, outsideWrites: 0, alphaChanges: 0,
-        gates: { scopeAndAlpha: true, residualInk: true, interiorCloud: true, seamAndRails: true, hardwareAndLabels: true } },
+        gates: {
+          scopeAndAlpha: true, residualInk: true, interiorCloud: true, seamAndRails: true,
+          hardwareAndLabels: true, hardwareColour: true, edgeContinuity: true,
+        } },
     });
 
     // Plant a remote donor clone inside the 12 MP ROI copied from (400, 400).
@@ -244,7 +250,10 @@ describe('shop-ready catalogue review', () => {
     expect(clean).toMatchObject({
       reached: 1, unavailable: undefined, auditMode: 'roi-tiled',
       final: { shopReady: true, outsideWrites: 0, alphaChanges: 0,
-        gates: { scopeAndAlpha: true, residualInk: true, interiorCloud: true, seamAndRails: true, hardwareAndLabels: true } },
+        gates: {
+          scopeAndAlpha: true, residualInk: true, interiorCloud: true, seamAndRails: true,
+          hardwareAndLabels: true, hardwareColour: true, edgeContinuity: true,
+        } },
     });
 
     // Plant a small native 4x4 residual ink cluster straddling a tile boundary at x=1823..1826 (800+1024-1).
@@ -298,5 +307,133 @@ describe('shop-ready catalogue review', () => {
       shopReady: false,
       gates: { seamAndRails: false },
     });
+  });
+
+  it('catches interior hardware discoloration while passing matching exterior chromatic hardware', async () => {
+    const input = scene();
+    // Place an exterior brass lock outside the 14 px ROI margin and an identical interior brass lock.
+    for (let y = 55; y < 67; y++) for (let x = 12; x < 24; x++) {
+      rgb(input.source, x, y, [170, 145, 110]);
+      rgb(input.draft, x, y, [170, 145, 110]);
+    }
+    for (let y = 55; y < 67; y++) for (let x = 76; x < 88; x++) {
+      const tinted = ink.rgb.map((v, c) => Math.round(v * ink.opacity + [170, 145, 110][c]! * (1 - ink.opacity)));
+      rgb(input.source, x, y, tinted);
+      rgb(input.draft, x, y, [170, 145, 110]);
+    }
+    const matched = await reviewCatalogueDraft({ ...input, recover: false });
+    expect(matched.final).toMatchObject({
+      shopReady: true,
+      gates: { hardwareColour: true, edgeContinuity: true, interiorCloud: true },
+    });
+
+    // Inject a purple discoloration patch absent from the clean exterior hardware gamut.
+    const discoloured: Raster = { ...input.draft, data: input.draft.data.slice() };
+    for (let y = 52; y < 74; y++) for (let x = 68; x < 98; x++) {
+      rgb(discoloured, x, y, [166, 144, 174]);
+    }
+    const caught = await reviewCatalogueDraft({ ...input, draft: discoloured, recover: false });
+    expect(caught.final).toMatchObject({
+      shopReady: false,
+      gates: { hardwareColour: false },
+    });
+    expect(caught.final.evidence!.colourShiftCluster).toBeGreaterThanOrEqual(16);
+  });
+
+  it('catches broken dark-on-dark trim and bent hardware edges while allowing 1 px subpixel jitter', async () => {
+    // 1. Dark-on-dark cabinet door trim erased inside the edit area.
+    const w = 180, h = 140;
+    const base = new Uint8Array(w * h * 4);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const v = x >= 88 && x < 92 ? 12 : 32;
+      base.set([v, v, v, 255], (y * w + x) * 4);
+    }
+    const permission = new Uint8Array(w * h);
+    const footprint = new Uint8Array(w * h);
+    const source: Raster = { width: w, height: h, data: base.slice() };
+    const cleanDraft: Raster = { width: w, height: h, data: base.slice() };
+    const brokenDraft: Raster = { width: w, height: h, data: base.slice() };
+    for (let y = 24; y < 116; y++) for (let x = 44; x < 136; x++) {
+      const p = y * w + x;
+      permission[p] = 255;
+      if (x >= 54 && x < 126 && y >= 34 && y < 106) {
+        footprint[p] = 255;
+        const v = base[p * 4]!;
+        const tinted = ink.rgb.map(c => Math.round(c * ink.opacity + v * (1 - ink.opacity)));
+        source.data.set([...tinted, 255], p * 4);
+      }
+      if (x >= 88 && x < 92 && y >= 42 && y < 98) {
+        brokenDraft.data.set([32, 32, 32, 255], p * 4);
+      }
+    }
+    const cleanReview = await reviewCatalogueDraft({ source, draft: cleanDraft, permission, footprint, ink, rails: railAbsent, recover: false });
+    expect(cleanReview.final).toMatchObject({ shopReady: true, gates: { edgeContinuity: true } });
+
+    const brokenReview = await reviewCatalogueDraft({ source, draft: brokenDraft, permission, footprint, ink, rails: railAbsent, recover: false });
+    expect(brokenReview.final).toMatchObject({ shopReady: false, gates: { edgeContinuity: false } });
+    expect(brokenReview.final.evidence!.brokenEdgeCluster).toBeGreaterThanOrEqual(8);
+
+    // 2. Horizontal mail-slot bar: 1 px registration shift passes, 3 px bend fails edgeContinuity.
+    const slotBase = new Uint8Array(w * h * 4);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const v = y >= 66 && y < 74 && x >= 30 && x < 150 ? 20 : 153;
+      slotBase.set([v, v, v, 255], (y * w + x) * 4);
+    }
+    const slotSource: Raster = { width: w, height: h, data: slotBase.slice() };
+    const jitterDraft: Raster = { width: w, height: h, data: slotBase.slice() };
+    const bentDraft: Raster = { width: w, height: h, data: slotBase.slice() };
+    for (let y = 24; y < 116; y++) for (let x = 44; x < 136; x++) {
+      const p = y * w + x;
+      if (footprint[p]) {
+        const v = slotBase[p * 4]!;
+        const tinted = ink.rgb.map(c => Math.round(c * ink.opacity + v * (1 - ink.opacity)));
+        slotSource.data.set([...tinted, 255], p * 4);
+      }
+    }
+    for (let x = 60; x < 120; x++) {
+      for (let y = 66; y < 74; y++) {
+        jitterDraft.data.set([153, 153, 153, 255], (y * w + x) * 4);
+        bentDraft.data.set([153, 153, 153, 255], (y * w + x) * 4);
+      }
+      for (let y = 65; y < 73; y++) jitterDraft.data.set([20, 20, 20, 255], (y * w + x) * 4);
+      for (let y = 63; y < 71; y++) bentDraft.data.set([20, 20, 20, 255], (y * w + x) * 4);
+    }
+    const jitterReview = await reviewCatalogueDraft({ source: slotSource, draft: jitterDraft, permission, footprint, ink, rails: railAbsent, recover: false });
+    expect(jitterReview.final.gates.edgeContinuity).toBe(true);
+    expect(jitterReview.final.evidence!.brokenEdgeCluster).toBe(0);
+
+    const bentReview = await reviewCatalogueDraft({ source: slotSource, draft: bentDraft, permission, footprint, ink, rails: railAbsent, recover: false });
+    expect(bentReview.final).toMatchObject({ shopReady: false, gates: { edgeContinuity: false } });
+    expect(bentReview.final.evidence!.brokenEdgeCluster).toBeGreaterThanOrEqual(8);
+  });
+
+  it('catches a perceptual low-frequency shading step on a dark matte panel below the raw sRGB band limit', async () => {
+    const w = 180, h = 140;
+    const source: Raster = { width: w, height: h, data: new Uint8Array(w * h * 4) };
+    const draft: Raster = { width: w, height: h, data: new Uint8Array(w * h * 4) };
+    const permission = new Uint8Array(w * h);
+    const footprint = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const p = y * w + x;
+      const editable = x >= 20 && x < 160 && y >= 20 && y < 120;
+      const printed = x >= 30 && x < 150 && y >= 30 && y < 110;
+      permission[p] = editable ? 255 : 0;
+      footprint[p] = printed ? 255 : 0;
+      const base = 32;
+      const srcRgb = printed ? ink.rgb.map(c => Math.round(c * ink.opacity + base * (1 - ink.opacity))) : [base, base, base];
+      source.data.set([...srcRgb, 255], p * 4);
+      // Plant a localized 7-level shading ghost on ~8% of the dark panel (huge in CIE L* p98,
+      // but below raw sRGB p90 bandJump < 4.5 and low global footprint correlation).
+      const shade = x >= 36 && x < 72 && y >= 36 && y < 66 ? 39 : base;
+      draft.data.set(editable ? [shade, shade, shade, 255] : [...srcRgb, 255], p * 4);
+    }
+    const reviewed = await reviewCatalogueDraft({ source, draft, permission, footprint, ink, rails: railAbsent, recover: false });
+    expect(reviewed.final.evidence!.bandJump).toBeLessThan(4.5);
+    expect(Math.abs(reviewed.final.evidence!.footprintCorrelation)).toBeLessThan(0.25);
+    expect(reviewed.final).toMatchObject({
+      shopReady: false,
+      gates: { interiorCloud: false, scopeAndAlpha: true, residualInk: true },
+    });
+    expect(reviewed.final.evidence!.shadeP98).toBeGreaterThanOrEqual(2.8);
   });
 });
