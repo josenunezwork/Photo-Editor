@@ -1,0 +1,291 @@
+{
+  "base": "285d14489",
+  "verifiedCode": "86b7afc64236fbbbf91ec33c2def1543d5775bd9",
+  "verdict": "The default paired Ask route delivered both drafts for review. E14 retained some tilt and a hallway sliver.",
+  "tests": {
+    "failingFirst": {
+      "failures": 24,
+      "initialFiles": 4,
+      "initialFailures": 22,
+      "additionalRefusalUiFailures": 1,
+      "additionalProtectionFailures": 1
+    },
+    "finalFocused": {
+      "files": 8,
+      "passed": 292
+    },
+    "generalImageRuntime": {
+      "files": 52,
+      "passed": 720
+    },
+    "generalImageWorker": {
+      "files": 153,
+      "passed": 2030
+    },
+    "packing": {
+      "files": 2,
+      "passed": 11,
+      "filteredOut": 14,
+      "minimumHeadroomCharacters": 1500
+    },
+    "typecheck": "pass",
+    "typecheck:scripts": "pass",
+    "verify:quick": "Ran both typechecks and the requested focused tests separately. The lane instructions reserve lint for the integrator."
+  },
+  "browser": {
+    "viewport": [
+      1440,
+      900
+    ],
+    "planner": "codex-cli",
+    "model": "gpt-6.2-sol",
+    "imageProvider": "none",
+    "sandboxImage": "gimpshop/general-image-worker:1",
+    "revision": "86b7afc64236fbbbf91ec33c2def1543d5775bd9",
+    "trials": [
+      {
+        "id": "FT09",
+        "turns": [
+          {
+            "goal": "Make this Amazon-ready: remove both gray captions on the left and the corner logo, lift the locker brightness slightly, and center the locker bank on a pure white 1000 \u00d7 1000 square with 8% margin.",
+            "role": "planner",
+            "shareEvidence": true,
+            "imageServicesAllowed": false,
+            "maxImageCostMicros": 0,
+            "maxModelCostMicros": 1500000,
+            "status": 200
+          },
+          {
+            "goal": "Make this Amazon-ready: remove both gray captions on the left and the corner logo, lift the locker brightness slightly, and center the locker bank on a pure white 1000 \u00d7 1000 square with 8% margin.",
+            "role": "critic",
+            "shareEvidence": true,
+            "imageServicesAllowed": false,
+            "maxImageCostMicros": 0,
+            "maxModelCostMicros": 1500000,
+            "status": 200
+          }
+        ],
+        "settledModelMicros": 0,
+        "imageRequests": 0,
+        "stage": "draft",
+        "fullGoalShown": true,
+        "elapsedMs": 13882,
+        "phase": "partial",
+        "modelSpendDisplay": [
+          "Reserved or spent so far: $0.002 of $1.50 on the model. The provider calculates the final charge afterward."
+        ],
+        "draftSpendDisplay": [],
+        "draftDimensions": [
+          1000,
+          1000
+        ]
+      },
+      {
+        "id": "E14",
+        "turns": [
+          {
+            "goal": "Straighten the leaning verticals around the blue lockers and crop to 1200 \u00d7 900 for the catalogue. Keep the two people and a good run of lockers in frame, and take out the excess hallway at the edges.",
+            "role": "planner",
+            "shareEvidence": true,
+            "imageServicesAllowed": false,
+            "maxImageCostMicros": 0,
+            "maxModelCostMicros": 1500000,
+            "status": 200
+          },
+          {
+            "goal": "Straighten the leaning verticals around the blue lockers and crop to 1200 \u00d7 900 for the catalogue. Keep the two people and a good run of lockers in frame, and take out the excess hallway at the edges.",
+            "role": "critic",
+            "shareEvidence": true,
+            "imageServicesAllowed": false,
+            "maxImageCostMicros": 0,
+            "maxModelCostMicros": 1500000,
+            "status": 200
+          },
+          {
+            "goal": "Straighten the leaning verticals around the blue lockers and crop to 1200 \u00d7 900 for the catalogue. Keep the two people and a good run of lockers in frame, and take out the excess hallway at the edges.",
+            "role": "planner",
+            "shareEvidence": true,
+            "imageServicesAllowed": false,
+            "maxImageCostMicros": 0,
+            "maxModelCostMicros": 1500000,
+            "status": 200
+          }
+        ],
+        "settledModelMicros": 0,
+        "imageRequests": 0,
+        "stage": "draft",
+        "fullGoalShown": true,
+        "elapsedMs": 17283,
+        "phase": "partial",
+        "modelSpendDisplay": [
+          "Reserved or spent so far: $0.003 of $1.50 on the model. The provider calculates the final charge afterward."
+        ],
+        "draftSpendDisplay": [],
+        "draftDimensions": [
+          1200,
+          900
+        ]
+      }
+    ],
+    "chromium": "149.0.7827.55"
+  },
+  "geometry": {
+    "source": [
+      1775,
+      1087
+    ],
+    "beforeDegrees": 0.5733351865026983,
+    "afterDegrees": 0.4125584034034687,
+    "results": [
+      {
+        "mode": "preview",
+        "output": {
+          "width": 1200,
+          "height": 900
+        },
+        "nonOpaque": 0,
+        "projectedSubjectBox": [
+          [
+            401.8,
+            276.8
+          ],
+          [
+            837.6,
+            279
+          ],
+          [
+            835.6,
+            803.7
+          ],
+          [
+            398.7,
+            801.5
+          ]
+        ],
+        "rgbaSha256": "abeaec6ac7b2700e9d9b53483bc3be3e1a9e4ad45164ab7a3e4f6561fd4247b5"
+      },
+      {
+        "mode": "native",
+        "output": {
+          "width": 1200,
+          "height": 900
+        },
+        "nonOpaque": 0,
+        "projectedSubjectBox": [
+          [
+            401.8,
+            276.8
+          ],
+          [
+            837.6,
+            279
+          ],
+          [
+            835.6,
+            803.7
+          ],
+          [
+            398.7,
+            801.5
+          ]
+        ],
+        "rgbaSha256": "abeaec6ac7b2700e9d9b53483bc3be3e1a9e4ad45164ab7a3e4f6561fd4247b5"
+      }
+    ]
+  },
+  "ft09SampledLeftMargin": {
+    "x": 0,
+    "y": 0,
+    "width": 230,
+    "height": 1000,
+    "mostFrequentRgb": [
+      [
+        "255,255,255",
+        230000
+      ]
+    ],
+    "pureWhitePixels": 230000
+  },
+  "review": {
+    "FT09": "Neither caption nor the corner badge was visible in the 1:1 crops. The critic could not confirm pure white. All 230,000 pixels in the sampled left strip were RGB 255,255,255.",
+    "E14": "Both people remained in frame. The critic flagged the remaining lean at the left edge, a clipped hallway door sliver, and softer detail.",
+    "qualityScore": "No scored rubric or held-out run. Timings are from Send to reviewable draft in the browser, with assets already opened.",
+    "settledUsd": 0,
+    "tabModelCapUsd": 1.5,
+    "tabImageCapUsd": 0
+  },
+  "localEvidence": {
+    "browser.json": {
+      "path": ".tmp/oqcompound/browser.json",
+      "sha256": "29574bc8bab7db1f934c829149578a3d481c06084c787138006435f7096b6456"
+    },
+    "e14-geometry.json": {
+      "path": ".tmp/oqcompound/e14-geometry.json",
+      "sha256": "0d7ad90f688e225b2d5e101fd2416615388d0876813cca36fcbb360170fcbf52"
+    },
+    "FT09-draft-white.json": {
+      "path": ".tmp/oqcompound/FT09-draft-white.json",
+      "sha256": "fe337aa47868a17301149e9015d4579ca37336380457d81bf2826c73ef7cefcf"
+    },
+    "FT09-turn-1.json": {
+      "path": ".tmp/oqcompound/FT09-turn-1.json",
+      "sha256": "96fde61d1a253de1a8a7e800a7b8f0f8fd01272eb0a83f4505dc9334df47d0b6"
+    },
+    "FT09-turn-2.json": {
+      "path": ".tmp/oqcompound/FT09-turn-2.json",
+      "sha256": "1f10137468ef269c9b16c23f5e3415d610a7d8188c2064dd5f71d2e7f238b77e"
+    },
+    "E14-turn-1.json": {
+      "path": ".tmp/oqcompound/E14-turn-1.json",
+      "sha256": "92b2df51b399996f84c0aa29dd7f99d4cd588186f6f8ffbb619bce1bc4fdb143"
+    },
+    "E14-turn-2.json": {
+      "path": ".tmp/oqcompound/E14-turn-2.json",
+      "sha256": "21f1ca50b2369b9bedbfa2db4eaa2b3bd6e5c1318f910810682a04c7eb34b301"
+    },
+    "E14-turn-3.json": {
+      "path": ".tmp/oqcompound/E14-turn-3.json",
+      "sha256": "f482c87282a25b2a34f3a24a3f50cefe116ba69818f59e2dfdaf9cc9794e7cab"
+    },
+    "FT09-handoff.png": {
+      "path": ".tmp/oqcompound/FT09-handoff.png",
+      "sha256": "c96925708926f6198b47ac6c432efa169646f62272bd2b53b5110f2758f29637"
+    },
+    "FT09-browser.png": {
+      "path": ".tmp/oqcompound/FT09-browser.png",
+      "sha256": "454b21dafdfd3b7445c8cdeed2fff3380f109aea9975fab63d84a35f3df89625"
+    },
+    "FT09-left-margin-1to1.png": {
+      "path": ".tmp/oqcompound/FT09-left-margin-1to1.png",
+      "sha256": "b1ca701dbd2e0e3426fefcc55ad8b7a796325784ef435729ef0b2f795e1bee1f"
+    },
+    "FT09-bottom-badge-1to1.png": {
+      "path": ".tmp/oqcompound/FT09-bottom-badge-1to1.png",
+      "sha256": "9c65960292d5b6e608df0676078de322695f32edc07bd1b820c4d77148b8bb3e"
+    },
+    "FT09-source-left-margin-1to1.png": {
+      "path": ".tmp/oqcompound/FT09-source-left-margin-1to1.png",
+      "sha256": "76e99b5be88b615d6a58fcf011f99cda5c5a40241957736842acc70f5583fc8c"
+    },
+    "FT09-source-bottom-badge-1to1.png": {
+      "path": ".tmp/oqcompound/FT09-source-bottom-badge-1to1.png",
+      "sha256": "cee8c7cf91dcbf670f32663f36e96a890f5663779ff78439611f3ac66a2367e5"
+    },
+    "E14-handoff.png": {
+      "path": ".tmp/oqcompound/E14-handoff.png",
+      "sha256": "35721afabb7ec7ce01df44d158d5ca37a2c1aefaf6b04cdc4a47030a48048f9d"
+    },
+    "E14-browser.png": {
+      "path": ".tmp/oqcompound/E14-browser.png",
+      "sha256": "99c2a6ecf8211097d8f79161562622f3f3fd537ca897138de1e8dac74eaada7c"
+    },
+    "E14-draft.png": {
+      "path": ".tmp/oqcompound/E14-draft.png",
+      "sha256": "71513e993ba8110a68aeb99553ab519df3f638776565d2293e5d5ebe2b1b9302"
+    },
+    "e14-native.png": {
+      "path": ".tmp/oqcompound/e14-native.png",
+      "sha256": "cf17eb50bff4d9e3d4c910db5ed0d61f4cf960cacb149de48623b66c0a36eec9"
+    }
+  }
+}

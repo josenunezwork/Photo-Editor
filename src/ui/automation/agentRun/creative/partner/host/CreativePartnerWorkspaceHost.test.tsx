@@ -733,6 +733,34 @@ describe('Ask production workspace host', () => {
     } finally { generalImageSessionSetup.clear(); }
   });
 
+  it.each([false, true])('routes the whole FT09 request from Ask (engine offered: %s)', async offered => {
+    const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
+    const { dispatch, admitSource } = sessionFixture();
+    const request = 'Make this Amazon-ready: remove both gray captions on the left and the corner logo, lift the locker brightness slightly, and center the locker bank on a pure white 1000 × 1000 square with 8% margin.';
+    const photo = createBlankDocument(1000, 1000, 'Locker bank');
+    useEditorStore.setState({ document: photo });
+    try {
+      if (offered) generalImageSessionSetup.offer('a'.repeat(64));
+      render(<CreativePartnerWorkspaceHost active presentation="column" />);
+      const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+      fireEvent.change(composer, { target: { value: request } });
+      fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+      if (offered) {
+        const task = await screen.findByTestId('engine-task');
+        expect(task.textContent).toBe(request);
+        expect(task.dataset.express).toBe('false');
+        expect(dispatch).not.toHaveBeenCalled();
+        expect(admitSource).not.toHaveBeenCalled();
+      } else {
+        await waitFor(() => expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'submit', text: request })));
+        expect(screen.queryByTestId('engine-task')).toBeNull();
+      }
+      expect(actions.generalImage.capture).not.toHaveBeenCalled();
+      expect(useEditorStore.getState().document).toBe(photo);
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    } finally { generalImageSessionSetup.clear(); }
+  });
+
   it('answers a spreadsheet export in Ask even with a remembered engine', async () => {
     const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
     const { dispatch, admitSource } = sessionFixture();

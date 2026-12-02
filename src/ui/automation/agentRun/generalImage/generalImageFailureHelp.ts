@@ -58,7 +58,8 @@ function unsupportedSentence(view: GeneralImageTaskView, withoutImageService: bo
   if (view.terminalReason === 'planner-unsupported'
     && (view.summary === PERSPECTIVE_STRAIGHTEN_COPY.scope || view.summary === PERSPECTIVE_STRAIGHTEN_COPY.unavailable
       || view.summary === PERSPECTIVE_STRAIGHTEN_COPY.fullViewScope || view.summary === PERSPECTIVE_STRAIGHTEN_COPY.fullViewChoice
-      || view.summary === PERSPECTIVE_STRAIGHTEN_COPY.fullViewTooLarge)) return view.summary;
+      || view.summary === PERSPECTIVE_STRAIGHTEN_COPY.fullViewTooLarge
+      || view.summary === PERSPECTIVE_STRAIGHTEN_COPY.unsupportedCombination)) return view.summary;
   if (view.terminalReason === 'glass-pane-limit') return GENERAL_IMAGE_OPERATION_COPY.multipleGlassPanes;
   // The planner's own reason is model text and stays in Details; the closed fact that no image service ran
   // explains the most common refusal (new lettering, a logo, a new object) and what the person can do next.

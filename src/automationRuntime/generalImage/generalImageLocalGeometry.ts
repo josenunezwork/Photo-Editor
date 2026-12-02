@@ -79,8 +79,12 @@ export async function planLocalGeometry(
 ): Promise<LocalGeometryPlan | null> {
   const perspective = readPerspectiveStraightenRequest(input.goal);
   if (perspective) {
-    if (perspective === 'unsupported-scope' || input.assets.length !== 1 || input.areaEdit || input.canonicalRegionKey
-      || input.canonicalRegion || input.selectedMethods?.length || input.originalReferenceSharing) {
+    const hasArea = input.areaEdit || input.canonicalRegionKey || input.canonicalRegion;
+    if (perspective === 'unsupported-scope' && !hasArea && !input.assets.some(asset => asset.role === 'mask')) {
+      return { kind: 'perspective-refused', summary: PERSPECTIVE_STRAIGHTEN_COPY.unsupportedCombination };
+    }
+    if (perspective === 'unsupported-scope' || input.assets.length !== 1 || hasArea
+      || input.selectedMethods?.length || input.originalReferenceSharing) {
       return { kind: 'perspective-refused', summary: perspective === 'full-view' || perspective === 'full-view-choice'
         ? PERSPECTIVE_STRAIGHTEN_COPY.fullViewScope : PERSPECTIVE_STRAIGHTEN_COPY.scope };
     }

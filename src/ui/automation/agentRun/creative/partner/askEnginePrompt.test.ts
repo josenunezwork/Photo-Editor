@@ -1,7 +1,9 @@
 import { describeImageEngineFallback } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
 import { describe, expect, it } from 'vitest';
+import { creativeAssignmentBriefFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import type { CreativeAssignmentClauseV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { ASK_COPY } from './askCopy';
-import { decideAskEnginePrompt, isGenerationOnlyRequest, isNonPhotoRequest, type AskEnginePromptDecision, type AskEnginePromptInput } from './askEnginePrompt';
+import { askCompoundHandoffs, decideAskEnginePrompt, isGenerationOnlyRequest, isNonPhotoRequest, type AskEnginePromptDecision, type AskEnginePromptInput } from './askEnginePrompt';
 
 describe('decideAskEnginePrompt', () => {
   const cases: ReadonlyArray<{
@@ -164,6 +166,20 @@ it('never offers the engine for an extension, which the engine cannot make at th
   expect(decideAskEnginePrompt({ canConnect: true, requestText, hasDraft: false, hasTools: false, onDeviceCannot: true, alreadyPrompted: false })).toEqual({ kind: 'none' });
   expect(decideAskEnginePrompt({ canConnect: true, requestText: 'warmer', hasDraft: true, hasTools: false, onDeviceCannot: false, alreadyPrompted: false,
     skippedParts: [requestText] })).toEqual({ kind: 'none' });
+});
+
+it('keeps extensions out of the remainder and offers the upscale separately', () => {
+  const words = ['Warm it', 'extend the canvas to the left', 'center the chair on a white square', 'remove the small label', 'upscale'];
+  const clause = creativeAssignmentBriefFixtureV1().clauses[0]!;
+  const clauses = words.map((wording, index): CreativeAssignmentClauseV1 => ({
+    ...clause,
+    clauseId: `intent-${index}`,
+    wording,
+    support: index === 0 ? 'executable' : 'guided',
+  }));
+  expect(askCompoundHandoffs(words.join(', '), clauses)).toEqual({
+    engineWords: words[2], upscaleWords: words[4], clauseIds: ['intent-2', 'intent-4'],
+  });
 });
 
 it.each([
