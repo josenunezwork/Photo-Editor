@@ -1385,6 +1385,8 @@ export interface ScoreLayerCandidateInput {
   readonly before: Raster;
   readonly after: Raster;
   readonly matte: ResolvedMatte;
+  /** Optional clean-surround matte for seam/speckle/ring quality metrics; hard safety checks still use `matte`. */
+  readonly qualityMatte?: ResolvedMatte;
   readonly groundedMarkTargets?: readonly GroundedMarkTarget[];
   readonly writeLimit?: Uint8Array;
   readonly targetRgb?: Rgb | null;
@@ -1994,8 +1996,9 @@ export function scoreLayerCandidate(input: ScoreLayerCandidateInput): CandidateM
     && !personProtection?.violatedPixels && effect.changedPixels > 0
     ? computePhotoPhysicsProfile(input.before).sigmaFlat
     : null;
-  const seam = measureSeamDiscontinuity(input.before, input.after, input.matte, sigmaFlat);
-  const speckle = measureAddedSpeckleEnergy(input.before, input.after, input.matte, sigmaFlat);
+  const qualityMatte = input.qualityMatte ?? input.matte;
+  const seam = measureSeamDiscontinuity(input.before, input.after, qualityMatte, sigmaFlat);
+  const speckle = measureAddedSpeckleEnergy(input.before, input.after, qualityMatte, sigmaFlat);
 
   let hardFailureReason: string | null = null;
   if (outsideMatte.violatedPixels > 0) {
@@ -2007,7 +2010,7 @@ export function scoreLayerCandidate(input: ScoreLayerCandidateInput): CandidateM
   }
 
   const ringMatch = input.kind === 'removal'
-    ? measureRingContrastMatch(input.before, input.after, input.matte, sigmaFlat, input.groundedMarkTargets)
+    ? measureRingContrastMatch(input.before, input.after, qualityMatte, sigmaFlat, input.groundedMarkTargets)
     : null;
   const recolor = input.kind === 'recolor' && input.targetRgb
     ? measureRecolorFidelity(input.before, input.after, input.matte, input.targetRgb, input.targetLab)

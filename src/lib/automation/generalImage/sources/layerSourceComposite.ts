@@ -8,6 +8,7 @@ import { computeRing, DEFAULT_MATTE_BAND_PX } from '@/lib/automation/generalImag
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
 import { renderStudioShadowPatch } from '@/lib/automation/generalImage/studioShadowRaster';
 import { clampCropToMatte, SourceUnavailableError } from './types';
+import { detectOpenBevelRim } from './bevelRimCleanup';
 import { fillMatchRing } from './fillSource';
 import { runDeviceDonorInpaint } from './inpaintSource';
 import { fillNativeRailExtrusion } from './railExtrusion';
@@ -119,84 +120,101 @@ export async function renderLayerSource(
   if (treatment && matte.edge && !nativeRepair) {
     const open = matte.edge === 'open';
     const { band } = matte;
-    const edge = estimateMatteEdge(crop, matte.alpha, band, open, !open);
     const repairing = treatment === 'repair';
     const recoloring = 'op' in source && source.op === 'recolor-surface';
-    if (!edge.fitted.some(Boolean)) {
-      patch = await runSource(source, crop, alpha, matte.band, stage);
-      nativeReplay = matchRing && patch.matchRingReplay
-        ? { kind: 'match-ring' }
-        : deviceDonor && patch.deviceDonorReplay
-          ? { kind: 'device-donor' }
-          : { kind: 'edge', treatment, matte: { alpha, band, edge: matte.edge }, patch };
-    } else {
-      const solverAlpha = new Uint8Array(alpha.length);
-      const outer = repairing && open ? new Uint8Array(alpha.length) : null;
-      for (let i = 0; i < alpha.length; i++) {
-        const prior = alpha[i]!;
-        const fraction = edge.fraction[i]!;
-        if (outer && !prior && fraction) outer[i] = 255;
-        solverAlpha[i] = repairing ? prior : (prior || fraction) ? 255 : 0;
-      }
-      const grewHole = outer?.some(Boolean);
-      if (grewHole) {
-        // The solver samples beyond the contaminated rim. Only fitted pixels can publish.
-        const tail = computeRing(outer!, width, height, 1);
-        for (let i = 0; i < alpha.length; i++) {
-          if (band[i] && (outer![i] || tail[i])) solverAlpha[i] = 255;
-        }
-      }
-      const ring = grewHole ? computeRing(solverAlpha, width, height, DEFAULT_MATTE_BAND_PX) : matte.band;
-      const producer = recoloring
-        ? { ...source, params: { ...(source.params as object), featherPx: 0, unmixEdges: false } }
-        : source;
-      const needsFallback = grewHole || (!repairing && !('fill' in source));
-      let raw: RgbCrop;
+    const bevelAlpha = repairing && open ? detectOpenBevelRim(crop, matte.alpha, band) : null;
+    if (bevelAlpha) {
+      const bevelRing = computeRing(bevelAlpha, width, height, DEFAULT_MATTE_BAND_PX);
       try {
-        raw = await runSource(producer, repairing ? crop : edge.foreground, solverAlpha, ring, stage);
+        patch = await runSource(source, crop, bevelAlpha, bevelRing, stage);
+        alpha = bevelAlpha;
+        nativeReplay = matchRing && patch.matchRingReplay
+          ? { kind: 'match-ring' }
+          : deviceDonor && patch.deviceDonorReplay
+            ? { kind: 'device-donor' }
+            : undefined;
       } catch (error) {
-        if (!(error instanceof SourceUnavailableError) || !needsFallback) throw error;
+        if (!(error instanceof SourceUnavailableError)) throw error;
         return renderLayerSource(source, crop, { ...matte, edge: undefined }, stage, runSource, destination, detail, excludeDetailMask);
       }
-      let fallback = raw;
-      if (needsFallback) {
-        // Growing a removal mask changes the solver's context. The original-mask patch
-        // supplies the interior in the preview and in native Keep.
+    } else {
+      const edge = estimateMatteEdge(crop, matte.alpha, band, open, !open);
+      if (!edge.fitted.some(Boolean)) {
+        patch = await runSource(source, crop, alpha, matte.band, stage);
+        nativeReplay = matchRing && patch.matchRingReplay
+          ? { kind: 'match-ring' }
+          : deviceDonor && patch.deviceDonorReplay
+            ? { kind: 'device-donor' }
+            : { kind: 'edge', treatment, matte: { alpha, band, edge: matte.edge }, patch };
+      } else {
+        const solverAlpha = new Uint8Array(alpha.length);
+        const outer = repairing && open ? new Uint8Array(alpha.length) : null;
+        for (let i = 0; i < alpha.length; i++) {
+          const prior = alpha[i]!;
+          const fraction = edge.fraction[i]!;
+          if (outer && !prior && fraction) outer[i] = 255;
+          solverAlpha[i] = repairing ? prior : (prior || fraction) ? 255 : 0;
+        }
+        const grewHole = outer?.some(Boolean);
+        if (grewHole) {
+          // The solver samples beyond the contaminated rim. Only fitted pixels can publish.
+          const tail = computeRing(outer!, width, height, 1);
+          for (let i = 0; i < alpha.length; i++) {
+            if (band[i] && (outer![i] || tail[i])) solverAlpha[i] = 255;
+          }
+        }
+        const ring = grewHole ? computeRing(solverAlpha, width, height, DEFAULT_MATTE_BAND_PX) : matte.band;
+        const producer = recoloring
+          ? { ...source, params: { ...(source.params as object), featherPx: 0, unmixEdges: false } }
+          : source;
+        const needsFallback = grewHole || (!repairing && !('fill' in source));
+        let raw: RgbCrop;
         try {
-          fallback = await runSource(source, crop, alpha, matte.band, stage);
+          raw = await runSource(producer, repairing ? crop : edge.foreground, solverAlpha, ring, stage);
         } catch (error) {
-          if (!(error instanceof SourceUnavailableError) || !repairing) throw error;
+          if (!(error instanceof SourceUnavailableError) || !needsFallback) throw error;
+          return renderLayerSource(source, crop, { ...matte, edge: undefined }, stage, runSource, destination, detail, excludeDetailMask);
         }
-      }
-      if ([raw, fallback].some(p => p.width !== width || p.height !== height || p.data.length !== crop.data.length)) {
-        throw new RangeError('Edge Source returned a patch on a different grid.');
-      }
-      nativeReplay = matchRing && raw.matchRingReplay && fallback.matchRingReplay
-        ? { kind: 'match-ring' }
-        : deviceDonor && raw.deviceDonorReplay && fallback.deviceDonorReplay
-          ? { kind: 'device-donor' }
-          : { kind: 'edge', treatment, matte: { alpha, band, edge: matte.edge }, patch: raw,
-              ...(fallback !== raw ? { fallback } : {}), ...(repairing ? { solverAlpha } : {}) };
-      const output = fallback.data.slice();
-      const previewAlpha = alpha.slice();
-      for (let i = 0; i < alpha.length; i++) {
-        const prior = alpha[i]!;
-        const fraction = edge.fraction[i]!;
-        if (!edge.fitted[i] || (repairing && prior)) continue;
-        if (!fraction) {
-          previewAlpha[i] = 0;
-          continue;
+        let fallback = raw;
+        if (needsFallback) {
+          // Growing a removal mask changes the solver's context. The original-mask patch
+          // supplies the interior in the preview and in native Keep.
+          try {
+            fallback = await runSource(source, crop, alpha, matte.band, stage);
+          } catch (error) {
+            if (!(error instanceof SourceUnavailableError) || !repairing) throw error;
+          }
         }
-        const offset = i * 4;
-        if (edge.separated[i]) {
-          compositeMatteEdge(crop.data, edge.foreground.data, raw.data, output, offset, fraction / 255);
-        } else {
-          output.set(raw.data.subarray(offset, offset + 4), offset);
+        if ([raw, fallback].some(p => p.width !== width || p.height !== height || p.data.length !== crop.data.length)) {
+          throw new RangeError('Edge Source returned a patch on a different grid.');
         }
-        previewAlpha[i] = 255;
+        nativeReplay = matchRing && raw.matchRingReplay && fallback.matchRingReplay
+          ? { kind: 'match-ring' }
+          : deviceDonor && raw.deviceDonorReplay && fallback.deviceDonorReplay
+            ? { kind: 'device-donor' }
+            : { kind: 'edge', treatment, matte: { alpha, band, edge: matte.edge }, patch: raw,
+                ...(fallback !== raw ? { fallback } : {}), ...(repairing ? { solverAlpha } : {}) };
+        const output = fallback.data.slice();
+        const previewAlpha = alpha.slice();
+        for (let i = 0; i < alpha.length; i++) {
+          const prior = alpha[i]!;
+          const fraction = edge.fraction[i]!;
+          if (!edge.fitted[i] || (repairing && prior)) continue;
+          if (!fraction) {
+            previewAlpha[i] = 0;
+            continue;
+          }
+          const offset = i * 4;
+          if (edge.separated[i]) {
+            compositeMatteEdge(crop.data, edge.foreground.data, raw.data, output, offset, fraction / 255);
+          } else {
+            output.set(raw.data.subarray(offset, offset + 4), offset);
+          }
+          previewAlpha[i] = 255;
+        }
+        alpha = previewAlpha;
+        patch = { ...raw, data: output };
       }
-      alpha = previewAlpha;
-      patch = { ...raw, data: output };
     }
   } else {
     if (structural) {
@@ -291,63 +309,75 @@ export function renderNativeMatchRing(
   if (matte.edge) {
     const open = matte.edge === 'open';
     const { band } = matte;
-    const edge = estimateMatteEdge(crop, matte.alpha, band, open, !open);
-    if (!edge.fitted.some(Boolean)) {
-      patch = runFill(alpha, band);
-    } else {
-      const solverAlpha = new Uint8Array(alpha.length);
-      const outer = open ? new Uint8Array(alpha.length) : null;
-      for (let i = 0; i < alpha.length; i++) {
-        const prior = alpha[i]!;
-        const fraction = edge.fraction[i]!;
-        if (outer && !prior && fraction) outer[i] = 255;
-        solverAlpha[i] = prior;
-      }
-      const grewHole = Boolean(outer?.some(Boolean));
-      if (grewHole) {
-        const tail = computeRing(outer!, width, height, 1);
-        for (let i = 0; i < alpha.length; i++) {
-          if (band[i] && (outer![i] || tail[i])) solverAlpha[i] = 255;
-        }
-      }
-      const ring = grewHole ? computeRing(solverAlpha, width, height, DEFAULT_MATTE_BAND_PX) : band;
-      let raw: RgbCrop | null = null;
+    const bevelAlpha = open ? detectOpenBevelRim(crop, matte.alpha, band) : null;
+    if (bevelAlpha) {
+      const bevelRing = computeRing(bevelAlpha, width, height, DEFAULT_MATTE_BAND_PX);
       try {
-        raw = runFill(solverAlpha, ring);
+        patch = runFill(bevelAlpha, bevelRing);
+        alpha = bevelAlpha;
       } catch (error) {
-        if (!(error instanceof SourceUnavailableError) || !grewHole) throw error;
+        if (!(error instanceof SourceUnavailableError)) throw error;
+        patch = runFill(alpha, band);
       }
-      if (!raw) {
+    } else {
+      const edge = estimateMatteEdge(crop, matte.alpha, band, open, !open);
+      if (!edge.fitted.some(Boolean)) {
         patch = runFill(alpha, band);
       } else {
-        let fallback = raw;
-        if (grewHole) {
-          try {
-            fallback = runFill(alpha, band);
-          } catch (error) {
-            if (!(error instanceof SourceUnavailableError)) throw error;
-          }
-        }
-        const output = fallback.data.slice();
-        const previewAlpha = alpha.slice();
+        const solverAlpha = new Uint8Array(alpha.length);
+        const outer = open ? new Uint8Array(alpha.length) : null;
         for (let i = 0; i < alpha.length; i++) {
           const prior = alpha[i]!;
           const fraction = edge.fraction[i]!;
-          if (!edge.fitted[i] || prior) continue;
-          if (!fraction) {
-            previewAlpha[i] = 0;
-            continue;
-          }
-          const offset = i * 4;
-          if (edge.separated[i]) {
-            compositeMatteEdge(crop.data, edge.foreground.data, raw.data, output, offset, fraction / 255);
-          } else {
-            output.set(raw.data.subarray(offset, offset + 4), offset);
-          }
-          previewAlpha[i] = 255;
+          if (outer && !prior && fraction) outer[i] = 255;
+          solverAlpha[i] = prior;
         }
-        alpha = previewAlpha;
-        patch = { ...raw, data: output };
+        const grewHole = Boolean(outer?.some(Boolean));
+        if (grewHole) {
+          const tail = computeRing(outer!, width, height, 1);
+          for (let i = 0; i < alpha.length; i++) {
+            if (band[i] && (outer![i] || tail[i])) solverAlpha[i] = 255;
+          }
+        }
+        const ring = grewHole ? computeRing(solverAlpha, width, height, DEFAULT_MATTE_BAND_PX) : band;
+        let raw: RgbCrop | null = null;
+        try {
+          raw = runFill(solverAlpha, ring);
+        } catch (error) {
+          if (!(error instanceof SourceUnavailableError) || !grewHole) throw error;
+        }
+        if (!raw) {
+          patch = runFill(alpha, band);
+        } else {
+          let fallback = raw;
+          if (grewHole) {
+            try {
+              fallback = runFill(alpha, band);
+            } catch (error) {
+              if (!(error instanceof SourceUnavailableError)) throw error;
+            }
+          }
+          const output = fallback.data.slice();
+          const previewAlpha = alpha.slice();
+          for (let i = 0; i < alpha.length; i++) {
+            const prior = alpha[i]!;
+            const fraction = edge.fraction[i]!;
+            if (!edge.fitted[i] || prior) continue;
+            if (!fraction) {
+              previewAlpha[i] = 0;
+              continue;
+            }
+            const offset = i * 4;
+            if (edge.separated[i]) {
+              compositeMatteEdge(crop.data, edge.foreground.data, raw.data, output, offset, fraction / 255);
+            } else {
+              output.set(raw.data.subarray(offset, offset + 4), offset);
+            }
+            previewAlpha[i] = 255;
+          }
+          alpha = previewAlpha;
+          patch = { ...raw, data: output };
+        }
       }
     }
   } else {
