@@ -17,9 +17,9 @@ interface FittedLine {
   readonly offset: number;
 }
 
-const ANGLE_BINS = 360;
-const COS_TABLE = Float64Array.from({ length: ANGLE_BINS }, (_, i) => Math.cos(i * Math.PI / 180));
-const SIN_TABLE = Float64Array.from({ length: ANGLE_BINS }, (_, i) => Math.sin(i * Math.PI / 180));
+const ANGLE_BINS = 180;
+const COS_TABLE = Float64Array.from({ length: ANGLE_BINS }, (_, i) => Math.cos(i * Math.PI / ANGLE_BINS));
+const SIN_TABLE = Float64Array.from({ length: ANGLE_BINS }, (_, i) => Math.sin(i * Math.PI / ANGLE_BINS));
 
 function srgbLuma(data: Uint8Array, offset: number): number {
   return 0.2126 * data[offset]! + 0.7152 * data[offset + 1]! + 0.0722 * data[offset + 2]!;
@@ -288,9 +288,10 @@ function extractOrientedHoughLines(
       if (mag < n1 || mag < n2) continue;
 
       let theta = Math.atan2(gy, gx);
-      if (theta < 0) theta += 2 * Math.PI;
-      const baseBin = Math.round(theta * 180 / Math.PI) % ANGLE_BINS;
-      const w = Math.min(mag, 80);
+      if (theta < 0) theta += Math.PI;
+      if (theta >= Math.PI) theta -= Math.PI;
+      const baseBin = Math.round(theta * ANGLE_BINS / Math.PI) % ANGLE_BINS;
+      const w = Math.min(mag, 160);
       const px = x + 0.5 - cx;
       const py = y + 0.5 - cy;
       for (let da = -1; da <= 1; da++) {
@@ -313,8 +314,9 @@ function extractOrientedHoughLines(
     }
   }
 
-  // Collect local maxima with full 360-deg wrap so opposite-polarity edges (such as a
-  // contact shadow falloff a few pixels outside a panel edge) never suppress each other.
+  // Collect local maxima with circular wrap in angle (theta + pi flips rho sign).
+  // Keeping 180-deg orientation preserves mixed-polarity edges across variegated surrounds,
+  // while a 4 px minimum rho separation lets sharp panel edges survive beside outer contact shadows.
   const minPeakVal = Math.min(magThresh, 80) * 4;
   const peaks: NormalLine[] = [];
   for (let a = 0; a < ANGLE_BINS; a++) {
@@ -324,11 +326,18 @@ function extractOrientedHoughLines(
       let isMax = true;
       for (let da = -1; da <= 1 && isMax; da++) {
         let aa = a + da;
-        if (aa < 0) aa += ANGLE_BINS;
-        else if (aa >= ANGLE_BINS) aa -= ANGLE_BINS;
+        let flip = false;
+        if (aa < 0) {
+          aa += ANGLE_BINS;
+          flip = true;
+        } else if (aa >= ANGLE_BINS) {
+          aa -= ANGLE_BINS;
+          flip = true;
+        }
+        const centerR = flip ? rhoBins - 1 - r : r;
         for (let dr = -1; dr <= 1; dr++) {
           if (da === 0 && dr === 0) continue;
-          const rr = r + dr;
+          const rr = centerR + dr;
           if (rr < 0 || rr >= rhoBins) continue;
           if (acc[aa * rhoBins + rr]! > val) {
             isMax = false;
@@ -348,7 +357,7 @@ function extractOrientedHoughLines(
   }
   peaks.sort((u, v) => v.weight - u.weight);
 
-  const minRhoSep = Math.max(8, Math.min(gw, gh) * 0.08);
+  const minRhoSep = Math.max(4, Math.min(gw, gh) * 0.03);
   const maxPerBucket = 10;
   const top: NormalLine[] = [];
   const bottom: NormalLine[] = [];
@@ -361,11 +370,11 @@ function extractOrientedHoughLines(
     let sameOrientCount = 0;
     for (const existing of bucket) {
       const rawDiff = Math.abs(existing.angleDeg - candidate.angleDeg);
-      const angleDiff = Math.min(rawDiff, ANGLE_BINS - rawDiff);
-      const rhoDiff = Math.abs(existing.rho - candidate.rho);
+      const wrapped = rawDiff > 90;
+      const angleDiff = wrapped ? ANGLE_BINS - rawDiff : rawDiff;
+      const rhoDiff = Math.abs(existing.rho - (wrapped ? -candidate.rho : candidate.rho));
       if (angleDiff < 7 && rhoDiff < minRhoSep) return;
-      const mod180 = Math.min(angleDiff, Math.abs(180 - angleDiff));
-      if (mod180 < 4) sameOrientCount++;
+      if (angleDiff < 4) sameOrientCount++;
     }
     if (sameOrientCount >= 4) return;
     bucket.push(candidate);
