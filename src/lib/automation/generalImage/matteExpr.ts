@@ -3,7 +3,11 @@ import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import { dilate, erode } from '@/lib/marketplace/morphology';
 import type { Size } from '@/lib/marketplace/types';
 import { confirmResolvedMatte, replaceGroundingRef } from './groundingConfirmation';
+import { bridgeCloseAcross, computeHolesOf } from './overlayBridgeClosure';
+import { isStructuralRemovalFill } from './structuralRemovalFill';
 import type {
+  Layer,
+  LayerProgram,
   MatteExpr,
   MatteGrid,
   MatteWriteScope,
@@ -15,6 +19,8 @@ import type {
   ResolveMatteFn,
   RgbCrop,
 } from './layerProgramTypes';
+
+export { computeHolesOf } from './overlayBridgeClosure';
 
 /** Default outer boundary band width (pixels) returned in `ResolvedMatte.band`. */
 export const DEFAULT_MATTE_BAND_PX = 4;
@@ -73,48 +79,9 @@ interface EvaluatedMask {
   readonly reliable: boolean;
 }
 
-/**
- * Finds interior holes enclosed by a matte via 4-connected flood fill from the grid borders.
- * Any pixel with `mask < 128` that cannot reach the grid boundary is returned as 255.
- */
-export function computeHolesOf(mask: Uint8Array, width: number, height: number): Uint8Array {
-  const n = width * height;
-  if (n === 0 || mask.length !== n) return new Uint8Array(n);
-  const visited = new Uint8Array(n);
-  const queue = new Int32Array(n);
-  let head = 0;
-  let tail = 0;
-
-  const pushIfEmpty = (idx: number) => {
-    if (visited[idx] || mask[idx]! >= 128) return;
-    visited[idx] = 1;
-    queue[tail++] = idx;
-  };
-
-  for (let x = 0; x < width; x++) {
-    pushIfEmpty(x);
-    pushIfEmpty((height - 1) * width + x);
-  }
-  for (let y = 1; y < height - 1; y++) {
-    pushIfEmpty(y * width);
-    pushIfEmpty(y * width + (width - 1));
-  }
-
-  while (head < tail) {
-    const idx = queue[head++]!;
-    const x = idx % width;
-    const y = (idx - x) / width;
-    if (x > 0) pushIfEmpty(idx - 1);
-    if (x + 1 < width) pushIfEmpty(idx + 1);
-    if (y > 0) pushIfEmpty(idx - width);
-    if (y + 1 < height) pushIfEmpty(idx + width);
-  }
-
-  const holes = new Uint8Array(n);
-  for (let i = 0; i < n; i++) {
-    if (mask[i]! < 128 && !visited[i]) holes[i] = 255;
-  }
-  return holes;
+interface MatteBridge {
+  readonly getProduct: (ref: PartRef) => Uint8Array | undefined;
+  readonly protect: boolean;
 }
 
 /**
@@ -212,27 +179,29 @@ function evaluateExpr(
   width: number,
   height: number,
   roi?: PixelRect,
+  bridge?: MatteBridge,
 ): EvaluatedMask {
   const n = width * height;
   if ('pick' in expr || 'part' in expr) {
-    const mask = atlas.getMask(expr, grid, roi);
+    const mask = (bridge?.protect ? bridge.getProduct(expr) : undefined) ?? atlas.getMask(expr, grid, roi);
     if (!mask || mask.length !== n) {
       return { alpha: new Uint8Array(n), reliable: false };
     }
     return { alpha: mask, reliable: atlas.isReliable(expr) };
   }
   if ('not' in expr) {
-    const inner = evaluateExpr(expr.not, atlas, grid, width, height, roi);
+    const closed = bridge && ('part' in expr.not || 'pick' in expr.not) && bridge.getProduct(expr.not);
+    const inner = closed ? { alpha: closed, reliable: true } : evaluateExpr(expr.not, atlas, grid, width, height, roi, bridge);
     const out = new Uint8Array(n);
     for (let i = 0; i < n; i++) out[i] = 255 - inner.alpha[i]!;
     return { alpha: out, reliable: inner.reliable };
   }
   if ('holesOf' in expr) {
-    const inner = evaluateExpr(expr.holesOf, atlas, grid, width, height, roi);
+    const inner = evaluateExpr(expr.holesOf, atlas, grid, width, height, roi, bridge);
     return { alpha: computeHolesOf(inner.alpha, width, height), reliable: inner.reliable };
   }
   if ('ring' in expr) {
-    const inner = evaluateExpr(expr.ring, atlas, grid, width, height, roi);
+    const inner = evaluateExpr(expr.ring, atlas, grid, width, height, roi, bridge);
     const scale = grid === 'native-roi'
       ? Math.max(
           atlas.nativeSize.width / Math.max(1, atlas.workingSize.width),
@@ -247,7 +216,7 @@ function evaluateExpr(
     const out = new Uint8Array(n);
     let reliable = true;
     for (const child of expr.union) {
-      const res = evaluateExpr(child, atlas, grid, width, height, roi);
+      const res = evaluateExpr(child, atlas, grid, width, height, roi, bridge);
       reliable = reliable && res.reliable;
       for (let i = 0; i < n; i++) {
         if (res.alpha[i]! > out[i]!) out[i] = res.alpha[i]!;
@@ -257,11 +226,11 @@ function evaluateExpr(
   }
   if ('intersect' in expr) {
     if (expr.intersect.length === 0) return { alpha: new Uint8Array(n), reliable: false };
-    const first = evaluateExpr(expr.intersect[0]!, atlas, grid, width, height, roi);
+    const first = evaluateExpr(expr.intersect[0]!, atlas, grid, width, height, roi, bridge);
     const out = first.alpha.slice();
     let reliable = first.reliable;
     for (let k = 1; k < expr.intersect.length; k++) {
-      const res = evaluateExpr(expr.intersect[k]!, atlas, grid, width, height, roi);
+      const res = evaluateExpr(expr.intersect[k]!, atlas, grid, width, height, roi, bridge);
       reliable = reliable && res.reliable;
       for (let i = 0; i < n; i++) {
         if (res.alpha[i]! < out[i]!) out[i] = res.alpha[i]!;
@@ -269,8 +238,8 @@ function evaluateExpr(
     }
     return { alpha: out, reliable };
   }
-  const left = evaluateExpr(expr.minus[0], atlas, grid, width, height, roi);
-  const right = evaluateExpr(expr.minus[1], atlas, grid, width, height, roi);
+  const left = evaluateExpr(expr.minus[0], atlas, grid, width, height, roi, bridge);
+  const right = evaluateExpr(expr.minus[1], atlas, grid, width, height, roi, bridge);
   const out = new Uint8Array(n);
   for (let i = 0; i < n; i++) {
     out[i] = Math.max(0, left.alpha[i]! - right.alpha[i]!);
@@ -392,6 +361,116 @@ function combineWhereProtect(
     alpha.set(whereEval.alpha);
   }
   return { alpha, reliable: whereEval.reliable && (protectEval ? protectEval.reliable : true) };
+}
+
+const OVERLAY_KINDS = new Set(['mark', 'label', 'logo', 'text']);
+const BRIDGE_EXCLUDED_KINDS = new Set(['person', 'hardware']);
+
+function partKey(ref: PartRef): string {
+  return 'part' in ref ? `part:${ref.part}` : `pick:${ref.pick}`;
+}
+
+function productRef(ref: PartRef, atlas: PartAtlas): boolean {
+  const kind = atlas.getPartMeta?.(ref)?.kind;
+  return (kind === 'product' || (!kind && 'part' in ref && ref.part === 'product')) && atlas.isReliable(ref);
+}
+
+function collectNegatedRefs(expr: MatteExpr): readonly PartRef[] {
+  if ('part' in expr || 'pick' in expr) return [];
+  if ('not' in expr) return 'part' in expr.not || 'pick' in expr.not ? [expr.not] : collectNegatedRefs(expr.not);
+  if ('ring' in expr) return collectNegatedRefs(expr.ring);
+  if ('holesOf' in expr) return collectNegatedRefs(expr.holesOf);
+  return ('union' in expr ? expr.union : 'intersect' in expr ? expr.intersect : expr.minus).flatMap(collectNegatedRefs);
+}
+
+function removalTarget(layer: Layer): MatteExpr | undefined {
+  if (layer.kind !== 'patch') return undefined;
+  const { source } = layer;
+  if ('inpaint' in source || ('op' in source && (source.op === 'remove-mark' || source.op === 'remove-corner-mark'))
+    || ('fill' in source && (source.fill === 'match-ring' || isStructuralRemovalFill(source.fill)))
+    || ('generative' in source && source.generative.kind === 'remove')) return layer.where;
+  return undefined;
+}
+
+/**
+ * Full part context is necessary even when publishing a small native crop: the bridge endpoints
+ * and the path from a hole to the exterior can both lie beyond the requested crop.
+ */
+export function backdropBridgeWriteScope(program: LayerProgram, layer: Layer, atlas: PartAtlas): MatteWriteScope | undefined {
+  if (layer.kind !== 'patch') return undefined;
+  const { source, where, protect } = layer;
+  if (!('fill' in source && typeof source.fill !== 'string')
+    && !('op' in source && (source.op === 'replace-background' || source.op === 'cutout-background'))) return undefined;
+  const products = new Map([...collectNegatedRefs(where), ...(protect ? collectMatteRefs(protect) : [])]
+    .filter(ref => productRef(ref, atlas)).map(ref => [partKey(ref), ref]));
+  if (!products.size) return undefined;
+  const parts = atlas.listPartMeta?.() ?? atlas.listParts().flatMap(id => atlas.getPartMeta?.({ part: id }) ?? []);
+  const overlays: MatteExpr[] = parts.filter(part => part.reliable && OVERLAY_KINDS.has(part.kind)).map(part => ({ part: part.id }));
+  for (const candidate of [...program.pre, ...program.post]) {
+    const target = removalTarget(candidate);
+    if (!target) continue;
+    // Inversion alone can name an entire background, which is not overlay evidence.
+    const refs = collectMatteRefs(target);
+    if (!refs.length || exprUsesGlobalInversion(target)) continue;
+    if (refs.every(ref => {
+      const kind = atlas.getPartMeta?.(ref)?.kind;
+      return kind && BRIDGE_EXCLUDED_KINDS.has(kind);
+    })) continue;
+    overlays.push(target);
+  }
+  if (!overlays.length) return undefined;
+  const excluded = parts.filter(part => BRIDGE_EXCLUDED_KINDS.has(part.kind));
+
+  const calculate = (grid: MatteGrid, size: Size): Uint8Array | null => {
+    const { width, height } = size;
+    const length = width * height;
+    const roi = grid === 'native-roi' ? { x: 0, y: 0, width, height } : undefined;
+    let overlay: Uint8Array | undefined;
+    for (const expr of overlays) {
+      const candidate = evaluateExpr(expr, atlas, grid, width, height, roi);
+      if (!candidate.reliable) continue;
+      overlay ??= new Uint8Array(length);
+      for (let i = 0; i < length; i++) overlay[i] = Math.max(overlay[i]!, candidate.alpha[i]!);
+    }
+    if (!overlay?.some(Boolean)) return null;
+    let blocked: Uint8Array | undefined;
+    for (const part of excluded) {
+      const mask = atlas.getMask({ part: part.id }, grid, roi);
+      if (!mask || mask.length !== length) continue;
+      blocked ??= new Uint8Array(length);
+      for (let i = 0; i < length; i++) if (mask[i]) blocked[i] = 255;
+    }
+    const closedMasks = new Map<string, Uint8Array>();
+    for (const [key, ref] of products) {
+      const original = atlas.getMask(ref, grid, roi);
+      if (!original || original.length !== length) continue;
+      const closed = bridgeCloseAcross(original, overlay, width, height, blocked);
+      if (closed !== original) closedMasks.set(key, closed);
+    }
+    if (!closedMasks.size) return null;
+    const bridge = { getProduct: (ref: PartRef) => closedMasks.get(partKey(ref)), protect: false };
+    const originalWhere = evaluateExpr(where, atlas, grid, width, height, roi);
+    const closedWhere = evaluateExpr(where, atlas, grid, width, height, roi, bridge);
+    const originalProtect = protect && evaluateExpr(protect, atlas, grid, width, height, roi);
+    const closedProtect = protect && evaluateExpr(protect, atlas, grid, width, height, roi, { ...bridge, protect: true });
+    const allowed = new Uint8Array(length);
+    // The publication ceiling only excludes pixels. Keep all ordinary writes, including soft
+    // edge fits, at pixels where substituting the closed product did not reduce the matte.
+    for (let i = 0; i < length; i++) {
+      const before = originalWhere.alpha[i]! - (originalProtect?.alpha[i] ?? 0);
+      const after = closedWhere.alpha[i]! - (closedProtect?.alpha[i] ?? 0);
+      allowed[i] = before > 0 && after < before ? 0 : 255;
+    }
+    return allowed;
+  };
+
+  const cache = new Map<MatteGrid, Uint8Array | null>();
+  return (grid, roi, output) => {
+    const size = grid === 'working' ? atlas.workingSize : atlas.nativeSize;
+    if (!cache.has(grid)) cache.set(grid, calculate(grid, size));
+    const allowed = cache.get(grid);
+    return allowed ? projectWriteScope(allowed, size, output ?? size, roi) : new Uint8Array(roi.width * roi.height).fill(255);
+  };
 }
 
 /** Subtracted regions are explicit exclusions, including those inside a compound expression. */

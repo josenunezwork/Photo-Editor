@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { MatteExpr, PartAtlas, PartRef, PixelRect, Raster, RgbCrop } from './layerProgramTypes';
+import { adaptResolveMatteForRunner } from '@/automationRuntime/generalImage/layerProgramFlow';
+import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from './layerProgramKeep';
+import { createLayerRenderCache, executeLayerProgram } from './layerProgramRunner';
+import type { Layer, LayerProgram, MatteExpr, PartAtlas, PartRef, PixelRect, Raster, RgbCrop } from './layerProgramTypes';
 import {
   collectMatteRefs,
   compositeThroughMatte,
@@ -13,6 +16,7 @@ import {
 } from './matteExpr';
 import { encodeGeneralImagePixels } from './pixels';
 import { buildTier0SceneModel } from './sceneModel';
+import { runSource } from './sources/runSource';
 
 function makeRectMask(w: number, h: number, x0: number, y0: number, x1: number, y1: number, val = 255): Uint8Array {
   const m = new Uint8Array(w * h);
@@ -21,6 +25,129 @@ function makeRectMask(w: number, h: number, x0: number, y0: number, x1: number, 
   }
   return m;
 }
+
+describe('backdrop protection during program execution', () => {
+  const width = 100;
+  const height = width;
+  const product = { part: 'product' };
+  const whole = { part: 'whole-photo' };
+  const white = [255, 255, 255] as const;
+  const truth = makeRectMask(width, height, 15, 20, 85, 80);
+  const stamp = new Uint8Array(width * height);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) if (Math.abs(y - x) <= 2) stamp[y * width + x] = 255;
+  }
+  const carved = truth.map((value, i) => stamp[i] ? 0 : value);
+  const photos = (scale: number, mark = stamp): Raster => {
+    const edge = width * scale;
+    const data = new Uint8Array(edge * edge * 4);
+    for (let y = 0; y < edge; y++) for (let x = 0; x < edge; x++) {
+      const sample = Math.floor(y / scale) * width + Math.floor(x / scale);
+      data.set(mark[sample] ? [211, 22, 38, 255] : truth[sample] ? [88, 75, 63, 255] : [197, 199, 201, 255],
+        (y * edge + x) * 4);
+    }
+    return { width: edge, height: edge, data };
+  };
+  const atlasWith = (productMask: Uint8Array, scale: number, kind?: string, blocker?: string): PartAtlas => {
+    const masks = { product: productMask, 'whole-photo': new Uint8Array(width * height).fill(255), stamp,
+      ...(blocker ? { blocker: stamp } : {}) };
+    const atlas = makeTestAtlas(width, height, masks, scale);
+    const meta = (id: string, kind: string) => ({
+      id, kind, reliable: true, label: id,
+      box: { left: 0, top: 0, right: 10000, bottom: 10000 }, coverage: 0.5, dominantRgb: [200, 30, 30] as const,
+    });
+    const parts = [meta('product', 'product'), ...(kind ? [meta('stamp', kind)] : []), ...(blocker ? [meta('blocker', blocker)] : [])];
+    return { ...atlas, listPartMeta: () => parts,
+      getPartMeta: ref => parts.find(part => 'part' in ref && part.id === ref.part) ?? null };
+  };
+  const fill: Layer = { id: 'backdrop', kind: 'patch', source: { fill: white }, where: whole, protect: product, detail: 'none' };
+  const removal: Layer = { id: 'remove', kind: 'patch', source: { inpaint: 'donor' }, where: { part: 'stamp' }, detail: 'none' };
+  const execute = (atlas: PartAtlas, pre: readonly Layer[] = [fill], nativeSource?: Raster) => {
+    const program: LayerProgram = {
+      programId: 'backdrop-protection', sourceSha256: '0'.repeat(64), steerEpoch: 0, queries: [], pre, reframe: null, post: [],
+      intent: [], attempts: [],
+    };
+    return executeLayerProgram({
+      program, atlas, cache: createLayerRenderCache(), target: 'preview', workingSource: photos(1), nativeSource,
+      resolveMatte: adaptResolveMatteForRunner(), runSource: (source, crop, alpha, ring) =>
+        'inpaint' in source ? crop : runSource(source, crop, alpha, ring),
+    });
+  };
+  function counts(before: Raster, after: Raster, scale: number) {
+    let insideChanged = 0, outsideRed = 0;
+    for (let y = 0; y < before.height; y++) for (let x = 0; x < before.width; x++) {
+      const sample = Math.floor(y / scale) * width + Math.floor(x / scale);
+      const i = (y * before.width + x) * 4;
+      if (truth[sample] && (before.data[i] !== after.data[i] || before.data[i + 1] !== after.data[i + 1]
+        || before.data[i + 2] !== after.data[i + 2] || before.data[i + 3] !== after.data[i + 3])) insideChanged++;
+      if (!truth[sample] && stamp[sample] && after.data[i] === 211) outsideRed++;
+    }
+    return { insideChanged, outsideRed };
+  }
+
+  it('does not whiten a diagonal stamp carved out of product, and still whitens the stamp outside', async () => {
+    const baseline = await execute(atlasWith(carved, 1));
+    expect(counts(photos(1), baseline.raster, 1).insideChanged).toBeGreaterThan(0);
+    const execution = await execute(atlasWith(carved, 1, 'text'));
+    expect(counts(photos(1), execution.raster, 1)).toEqual({ insideChanged: 0, outsideRed: 0 });
+  });
+
+  it('uses another removal target as evidence inside a nested backdrop exclusion', async () => {
+    const where = { intersect: [whole, { not: product }] };
+    const execution = await execute(atlasWith(carved, 1, 'custom'), [removal, { ...fill, where, protect: undefined }]);
+    expect(counts(photos(1), execution.raster, 1)).toEqual({ insideChanged: 0, outsideRed: 0 });
+    const positive = await execute(atlasWith(carved, 1, 'text'), [{ ...fill, where: product, protect: undefined }]);
+    expect(positive.raster.data[(49 * width + 50) * 4]).toBe(211);
+  });
+
+  it.each([
+    { op: 'replace-background', params: { mode: 'solid', red: 255, green: 255, blue: 255 } },
+    { op: 'cutout-background', params: { mode: 'transparent' } },
+  ] as const)('protects product through the $op compositor', async source => {
+    const before = photos(1);
+    const layer: Layer = { ...fill, source, where: { not: product }, protect: undefined };
+    const execution = await execute(atlasWith(carved, 1, 'logo'), [layer]);
+    expect(counts(before, execution.raster, 1).insideChanged).toBe(0);
+    expect(execution.raster.data.slice(20 * width * 4, 20 * width * 4 + 4))
+      .not.toEqual(before.data.slice(20 * width * 4, 20 * width * 4 + 4));
+  });
+
+  it.each(['person', 'hardware'])('does not use %s as removal evidence or bridge across its pixels', async kind => {
+    const baseline = await execute(atlasWith(carved, 1));
+    const onlyExcluded = await execute(atlasWith(carved, 1, kind), [removal, fill]);
+    expect(onlyExcluded.raster.data).toEqual(baseline.raster.data);
+    const adjacent = await execute(atlasWith(carved, 1, 'text', kind));
+    expect(adjacent.raster.data).toEqual(baseline.raster.data);
+  });
+
+  it('keeps a two-leg gap byte-identical when the atlas has no overlays', async () => {
+    const twoLegs = truth.map((value, i) => {
+      const x = i % width;
+      return x >= 35 && x < 66 ? 0 : value;
+    });
+    const atlas = atlasWith(twoLegs, 1);
+    const baseline = await execute({ ...atlas, listPartMeta: undefined, getPartMeta: undefined });
+    const execution = await execute(atlas);
+    expect(execution.raster.data).toEqual(baseline.raster.data);
+    expect(execution.raster.data[(65 * width + 50) * 4]).toBe(255);
+  });
+
+  it('protects the same product at working size and on retained 4000 × 4000 Keep', async () => {
+    const scale = 40;
+    const native = photos(scale);
+    const baseline = await execute(atlasWith(carved, scale), [fill], native);
+    const baselineKept = renderLayerProgramPublication(native, buildLayerProgramOperationRaster(baseline).programSteps!).after;
+    const execution = await execute(atlasWith(carved, scale, 'label'), [fill], native);
+    const retained = buildLayerProgramOperationRaster(execution);
+    const kept = renderLayerProgramPublication(native, retained.programSteps!).after;
+    const nativeCounts = counts(native, kept, scale);
+    const baselineCounts = counts(native, baselineKept, scale);
+    expect(baselineCounts.insideChanged).toBeGreaterThan(0);
+    expect(nativeCounts.insideChanged).toBe(0);
+    expect(nativeCounts.outsideRed).toBeLessThanOrEqual(baselineCounts.outsideRed);
+    expect(counts(photos(1), execution.raster, 1)).toEqual({ insideChanged: 0, outsideRed: 0 });
+  }, 30_000);
+});
 
 function makeTestAtlas(w: number, h: number, masks: Record<string, Uint8Array>, scale = 1): PartAtlas {
   const names = Object.keys(masks);
