@@ -45,12 +45,14 @@ export const IMPLEMENTATION_SOURCES = [
   'scripts/productFeatures/render.ts',
   'scripts/productFeatures/workflow.ts',
   'scripts/studioProof/contract.ts',
+  'src/lib/color/color.ts',
   'src/lib/dimensions.ts',
   'src/lib/guards.ts',
   'src/lib/image/pngDecoder.ts',
   'src/lib/marketplace/color.ts',
   'src/lib/marketplace/resample.ts',
   'src/lib/marketplace/types.ts',
+  'src/lib/mathUtils.ts',
   'src/lib/shell/copyFormat.ts',
 ] as const;
 /** Saved plans never choose executable code. Bind the fixed renderer and read fences as well as this producer. */

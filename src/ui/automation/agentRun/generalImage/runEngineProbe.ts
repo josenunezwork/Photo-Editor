@@ -5,16 +5,21 @@ import type { GeneralImageWorkerStatus } from '@/lib/automation/generalImage/typ
 import { runEngineHandshakeProbe } from './runEngineHandshakeProbe';
 
 export type EngineProbeInput = Readonly<{ kind: 'discover' }> | Readonly<{ kind: 'connect'; challenge: string }> | Readonly<{ kind: 'status'; address: string }>;
-export type EngineProbeResult = Readonly<{ kind: 'status'; worker: GeneralImageWorkerStatus }> | Readonly<{ kind: 'response'; ok: boolean; status: number; value: unknown }> | null;
+export type EngineProbeResult = Readonly<{ kind: 'status'; worker: GeneralImageWorkerStatus }> | Readonly<{ kind: 'response'; ok: boolean; status: number; value: unknown }> | Readonly<{ kind: 'timeout' }> | null;
 
 /** The probe has only connection authority; it never sends a photo or a model request. */
 export async function runEngineProbe(input: EngineProbeInput): Promise<EngineProbeResult> {
   if (!(typeof __AGENTIC_PROVIDERS__ !== 'undefined' && __AGENTIC_PROVIDERS__)) return null;
   if (input.kind !== 'status') return runEngineHandshakeProbe(input);
+  const signal = AbortSignal.timeout(5000);
   try {
     const pairing = parseGeneralImagePairing(input.address);
     if (!pairing) return null;
-    const signal = AbortSignal.timeout(2500);
     return { kind: 'status', worker: await readGeneralImageWorkerStatus(createGeneralImageStatusRequest(pairing, signal), signal) };
-  } catch { return null; }
+  } catch (error) {
+    if (signal.aborted || (error instanceof DOMException && (error.name === 'TimeoutError' || error.name === 'AbortError'))) {
+      return { kind: 'timeout' };
+    }
+    return null;
+  }
 }

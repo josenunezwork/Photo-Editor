@@ -416,6 +416,22 @@ describe('Codex CLI planner/critic backend with injected process results', () =>
     expect(vi.mocked(projectCodexRequest).mock.calls.at(-1)![0]).toBe(request);
     expect(vi.mocked(admitCodexStream).mock.calls.at(-1)![2]).toBe(request);
   });
+  it('surfaces a strict-schema 400 with schema-rejected cause and its own diagnostic code', async () => {
+    vi.mocked(runCodexCliProcess).mockResolvedValueOnce({
+      stdout: new Uint8Array(),
+      lastMessage: new Uint8Array(),
+      receipt: { pid: 123, exitCode: 1, seconds: 0.2, stdoutBytes: 64, stderrBytes: 0, lastMessageBytes: 0, signalFailures: 0, groupAbsent: true, workspaceRemoved: true, retainedWorkspace: null, failure: null },
+      providerHttpStatus: 400,
+      schemaRejected: true,
+    });
+    const error = await backend().propose(request, signal()).catch((caught: unknown) => caught);
+    expect(error).toMatchObject({
+      reason: 'provider-refused',
+      refusalCause: 'schema-rejected',
+      detail: 'codex-cli:process:schema-rejected:400',
+    });
+  });
+
   it('refuses image edits like the Gemini text backend', async () => {
     await expect(backend().imageEdit({} as never, signal())).rejects.toThrow('unavailable');
   });

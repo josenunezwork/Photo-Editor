@@ -117,3 +117,35 @@ it('distinguishes a discovery refusal from an absent engine without acquiring co
   expect(fetcher).toHaveBeenCalledOnce();
   expect(fetcher.mock.calls[0]).toEqual([expect.stringContaining('/v1/discover'), expect.objectContaining({ method: 'GET' })]);
 });
+
+it('keeps a connected engine and session setup intact when a status poll times out during heavy work', async () => {
+  const fetcher = vi.fn(async () => { throw Error('offline'); });
+  vi.stubGlobal('fetch', fetcher);
+  const { generalImageConnection: connection } = await import('./generalImageConnection');
+  const { generalImageSessionSetup: setup } = await import('./generalImageSessionSetup');
+  const address = 'http://127.0.0.1:48732#' + 'c'.repeat(64);
+  setup.set({
+    pairingAddress: address, sharePreviews: true, maxModelCostMicros: 1_000_000,
+    pace: 'until-accepted', allowImageServices: true, maxImageCostMicros: 1_000_000, imageServiceName: 'fixture / image',
+  });
+  await connection.discover();
+  expect(connection.get().phase).toBe('connected');
+  status.mockRejectedValueOnce(new DOMException('The operation timed out.', 'TimeoutError'));
+  await connection.discover();
+  expect(connection.get().phase).toBe('connected');
+  expect(setup.get()?.pairingAddress).toBe(address);
+  expect(fetcher).not.toHaveBeenCalled();
+});
+
+it('probes the remembered paired address instead of flapping to absent before session setup is saved', async () => {
+  const fetcher = vi.fn(async () => { throw Error('offline'); });
+  vi.stubGlobal('fetch', fetcher);
+  const { generalImageConnection: connection, generalImageSessionAddress } = await import('./generalImageConnection');
+  const address = 'http://127.0.0.1:48732#' + 'e'.repeat(64);
+  connection.paired({ provider: 'fixture' } as never, address);
+  expect(generalImageSessionAddress()).toBe(address);
+  await connection.discover();
+  expect(connection.get().phase).toBe('connected');
+  expect(status).toHaveBeenCalledOnce();
+  expect(fetcher).not.toHaveBeenCalled();
+});

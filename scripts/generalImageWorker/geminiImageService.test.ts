@@ -271,13 +271,13 @@ describe('Gemini scope-specific pricing', () => {
     expect(posts).toHaveLength(1);
     const body = JSON.parse(String(posts[0]![1]?.body)) as { input: Array<{ type: string; text?: string }> };
     expect(body).toMatchObject({
-      input: [{ type: 'text', text: expect.stringMatching(/^Image 1:/u) }, { type: 'image' },
-        { type: 'text', text: expect.stringMatching(/^Image 2:/u) }, { type: 'image' },
-        { type: 'text', text: expect.stringMatching(/^Edit Image 1 in place to return the/u) }],
+      input: [{ type: 'text', text: expect.stringMatching(/^Edit Image 1 in place to return the/u) },
+        { type: 'text', text: expect.stringMatching(/^Image 1:/u) }, { type: 'image' },
+        { type: 'text', text: expect.stringMatching(/^Image 2:/u) }, { type: 'image' }],
       generation_config: { max_output_tokens: 3072, thinking_level: 'minimal', tool_choice: 'none' },
       response_format: { image_size: imageSize },
     });
-    const dimensions = /\((\d+)x(\d+) px\)/u.exec(body.input[0]!.text!)!;
+    const dimensions = /\((\d+)x(\d+) px\)/u.exec(body.input[1]!.text!)!;
     const textBytes = body.input.reduce((total, part) => total + Buffer.byteLength(part.text ?? ''), 0);
     const costBound = imageSize === '1K' ? geminiRegionalLowCostBound : geminiRegional2KCostBound;
     expect(quote).toBe(costBound(model, Number(dimensions[1]), Number(dimensions[2]), textBytes, 'minimal'));
@@ -309,17 +309,19 @@ describe('Gemini scope-specific pricing', () => {
     console.info('Gemini full-frame cap: reached=2 triggered=2 adversarialRejected=1');
   });
 
-  it('selects task-aware thinking_level and matching regional quote across all patch kinds', async () => {
+  it('selects task-aware thinking_level, input ordering, and matching regional quote across all patch kinds', async () => {
     const cases = [
-      { patchKind: 'remove' as const, prompt: 'Continue the brushed metal surface.', cropOnly: true as const, expectedThinking: 'minimal' as const, expectedMaxOut: 3072 },
-      { patchKind: 'clean-plate' as const, prompt: 'Restore blank metal.', cropOnly: true as const, expectedThinking: 'medium' as const, expectedMaxOut: 3072 },
-      { patchKind: 'surgical-repair' as const, prompt: 'broken-rail-or-silhouette', cropOnly: true as const, expectedThinking: 'medium' as const, expectedMaxOut: 3072 },
-      { patchKind: 'add-integrate' as const, prompt: 'a matte black recessed door handle', cropOnly: true as const, expectedThinking: 'medium' as const, expectedMaxOut: 3072 },
-      { patchKind: 'outpaint-frame' as const, prompt: 'Continue the studio floor.', cropOnly: false as const, expectedThinking: 'medium' as const, expectedMaxOut: 4096 },
-      { patchKind: 'composite-relight' as const, prompt: 'Ground the cabinet onto the concrete floor.', cropOnly: true as const, expectedThinking: 'minimal' as const, expectedMaxOut: 3072 },
-      { patchKind: 'paste-harmonize' as const, prompt: 'Blend the pasted patch lighting.', cropOnly: true as const, expectedThinking: 'minimal' as const, expectedMaxOut: 3072 },
+      { patchKind: 'remove' as const, prompt: 'Continue the brushed metal surface.', cropOnly: true as const, expectedThinking: 'minimal' as const, expectedMaxOut: 3072, expectedOrder: 'text-first' as const },
+      { patchKind: 'clean-plate' as const, prompt: 'Restore blank metal.', cropOnly: true as const, expectedThinking: 'minimal' as const, expectedMaxOut: 3072, expectedOrder: 'text-first' as const },
+      { patchKind: 'surgical-repair' as const, prompt: 'broken-rail-or-silhouette', cropOnly: true as const, expectedThinking: 'medium' as const, expectedMaxOut: 3072, expectedOrder: 'image-first' as const },
+      { patchKind: 'add-integrate' as const, prompt: 'a matte black recessed door handle', cropOnly: true as const, expectedThinking: 'medium' as const, expectedMaxOut: 3072, expectedOrder: 'image-first' as const },
+      { patchKind: 'outpaint-frame' as const, prompt: 'Continue the studio floor.', cropOnly: false as const, expectedThinking: 'medium' as const, expectedMaxOut: 4096, expectedOrder: 'image-first' as const },
+      { patchKind: 'composite-relight' as const, prompt: 'Ground the cabinet onto the concrete floor.', cropOnly: true as const, expectedThinking: 'minimal' as const, expectedMaxOut: 3072, expectedOrder: 'image-first' as const },
+      { patchKind: 'paste-harmonize' as const, prompt: 'Blend the pasted patch lighting.', cropOnly: true as const, expectedThinking: 'minimal' as const, expectedMaxOut: 3072, expectedOrder: 'image-first' as const },
     ];
     const quotes = new Map<string, number>();
+    let textFirstCount = 0;
+    let imageFirstCount = 0;
     for (const item of cases) {
       let sentBody = null as { input: Array<{ type: string; text?: string }>; generation_config: Record<string, unknown> } | null;
       const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
@@ -342,18 +344,31 @@ describe('Gemini scope-specific pricing', () => {
         thinking_level: item.expectedThinking,
         tool_choice: 'none',
       });
+      if (item.expectedOrder === 'text-first') {
+        expect(sentBody!.input.map(p => p.type)).toEqual(['text', 'text', 'image', 'text', 'image']);
+        expect(sentBody!.input[0]!.text).toMatch(/^Edit Image 1 in place to return the /u);
+        expect(sentBody!.input[1]!.text).toMatch(/^Image 1: source photograph/u);
+        textFirstCount += 1;
+      } else {
+        expect(sentBody!.input.map(p => p.type)).toEqual(['text', 'image', 'text', 'image', 'text']);
+        expect(sentBody!.input[0]!.text).toMatch(/^Image 1: source photograph/u);
+        expect(sentBody!.input.at(-1)!.text).toMatch(/^Edit Image 1 in place to return the /u);
+        imageFirstCount += 1;
+      }
       if (item.cropOnly) {
-        const dimensions = /\((\d+)x(\d+) px\)/u.exec(sentBody!.input[0]!.text!)!;
+        const sourceHeader = sentBody!.input.find(part => part.text?.startsWith('Image 1: '))!.text!;
+        const dimensions = /\((\d+)x(\d+) px\)/u.exec(sourceHeader)!;
         const textBytes = sentBody!.input.reduce((total, part) => total + Buffer.byteLength(part.text ?? ''), 0);
         expect(quote).toBe(geminiRegionalLowCostBound(model, Number(dimensions[1]), Number(dimensions[2]), textBytes, item.expectedThinking));
         expect(quote).toBeLessThanOrEqual(GEMINI_REGIONAL_MIN_SERVICE_CEILING_MICROS);
         quotes.set(item.patchKind, quote);
       }
     }
-    expect(quotes.get('paste-harmonize')!).toBeLessThan(quotes.get('clean-plate')!);
-    expect(quotes.get('remove')!).toBeLessThan(quotes.get('clean-plate')!);
+    expect(quotes.get('paste-harmonize')!).toBeLessThan(quotes.get('surgical-repair')!);
+    expect(quotes.get('remove')!).toBeLessThan(quotes.get('surgical-repair')!);
+    expect(quotes.get('clean-plate')!).toBeLessThan(quotes.get('surgical-repair')!);
     expect(quotes.get('composite-relight')!).toBeLessThan(quotes.get('surgical-repair')!);
-    console.info(`Gemini task-aware thinking_level: reached=${cases.length} medium=4 minimal=3`);
+    console.info(`Gemini task-aware thinking_level & order: reached=${cases.length} medium=3 minimal=4 textFirst=${textFirstCount} imageFirst=${imageFirstCount}`);
   });
 
   it('admits thirteen $0.15 holds under a $2.00 ledger ceiling and refuses the fourteenth', async () => {
@@ -1101,6 +1116,32 @@ it('records bounded, sanitized upstream reason (HTTP status, finishReason, block
         finishReason: 'CUSTOM',
         blockReason: 'HARM_CATEGORY_DANGEROUS_CONTENT',
         message: 'Generation blocked by custom safety filter.',
+      },
+    },
+  });
+
+  // Recorded HTTP 400 Interactions image_safety error surfaces error.code as blockReason and classifies as content.
+  const fetcher400ImageSafety = vi.fn<typeof fetch>(async (_url, init) => {
+    if (init?.method !== 'POST') return catalog();
+    return new Response(JSON.stringify({
+      error: {
+        code: 'image_safety',
+        message: 'Image generation blocked due to safety violations. Please modify your input and retry.',
+      },
+    }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+  });
+  const adapter400 = createGeminiImageService({ apiKey: secretKey, maxCostMicrosPerCall: cap, fetcher: fetcher400ImageSafety });
+  await expect(adapter400.imageEdit({ ...request, mask: null }, signal())).rejects.toMatchObject({
+    name: 'ImageServiceFailure',
+    kind: 'content',
+    receipt: {
+      chargedMicros: 0,
+      costStatus: 'reported',
+      usageStatus: 'not-billed-provider-docs',
+      upstreamFailure: {
+        httpStatus: 400,
+        blockReason: 'image_safety',
+        message: 'Image generation blocked due to safety violations. Please modify your input and retry.',
       },
     },
   });

@@ -342,23 +342,23 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
       aspect_ratio: '4:3',
       image_size: '1K',
     });
-    expect(parsed.input.map(part => part.type)).toEqual(['text', 'image', 'text', 'image', 'text']);
-    expect(parsed.input[0]?.text).toBe('Image 1: source photograph crop (1200x896 px).');
-    expect(parsed.input[2]?.text).toMatch(/^Image 2: edit mask/u);
-    expect(parsed.input.at(-1)?.text).toMatch(/^Edit Image 1 in place to return the 1200x896 px photograph/u);
+    expect(parsed.input.map(part => part.type)).toEqual(['text', 'text', 'image', 'text', 'image']);
+    expect(parsed.input[0]?.text).toMatch(/^Edit Image 1 in place to return the 1200x896 px photograph/u);
+    expect(parsed.input[1]?.text).toBe('Image 1: source photograph crop (1200x896 px).');
+    expect(parsed.input[3]?.text).toMatch(/^Image 2: edit mask/u);
     expect(raw.match(/Edit Image 1 in place to return the/gu)).toHaveLength(1);
     expect(raw.match(/\d+x\d+/gu)).toEqual(['1200x896', '1200x896']);
 
-    const expectedThinkingByKind = [
-      ['remove', 'minimal'],
-      ['clean-plate', 'medium'],
-      ['surgical-repair', 'medium'],
-      ['add-integrate', 'medium'],
-      ['outpaint-frame', 'medium'],
-      ['composite-relight', 'minimal'],
-      ['paste-harmonize', 'minimal'],
+    const expectedByKind = [
+      ['remove', 'minimal', 'text-first'],
+      ['clean-plate', 'minimal', 'text-first'],
+      ['surgical-repair', 'medium', 'image-first'],
+      ['add-integrate', 'medium', 'image-first'],
+      ['outpaint-frame', 'medium', 'image-first'],
+      ['composite-relight', 'minimal', 'image-first'],
+      ['paste-harmonize', 'minimal', 'image-first'],
     ] as const;
-    for (const [kind, expectedThinking] of expectedThinkingByKind) {
+    for (const [kind, expectedThinking, expectedOrder] of expectedByKind) {
       const prompt = kind === 'add-integrate'
         ? paidPatchPrompt({ kind, width: 1024, height: 1024, detail: 'a matte black recessed door handle' })
         : paidPatchPrompt({ kind, width: 1024, height: 1024 });
@@ -374,12 +374,18 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
         ratio: '1:1',
         imageSize: '1K',
         quality: 'low',
-      })) as { generation_config: { max_output_tokens: number; thinking_level: string; tool_choice: string } };
+      })) as {
+        input: Array<{ type: string; text?: string }>;
+        generation_config: { max_output_tokens: number; thinking_level: string; tool_choice: string };
+      };
       expect(body.generation_config).toEqual({
         max_output_tokens: 3072,
         thinking_level: expectedThinking,
         tool_choice: 'none',
       });
+      expect(body.input.map(part => part.type)).toEqual(expectedOrder === 'text-first'
+        ? ['text', 'text', 'image', 'text', 'image']
+        : ['text', 'image', 'text', 'image', 'text']);
     }
 
     const nonImageReply = parseGeminiPilotResponse({
@@ -1182,6 +1188,7 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
     expect(classifyProviderFailure('gemini-http-429-quota', true)).toEqual({ errorClass: 'billing', retryable: false });
     expect(classifyProviderFailure('gemini-http-401', true)).toEqual({ errorClass: 'auth', retryable: false });
     expect(classifyProviderFailure('gemini-safety-blocked:SAFETY', false)).toEqual({ errorClass: 'content-policy', retryable: false });
+    expect(classifyProviderFailure('gemini-http-400:image_safety', false)).toEqual({ errorClass: 'content-policy', retryable: false });
     const safetyReply = parseGeminiPilotResponse(
       {
         provider: 'gemini',

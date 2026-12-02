@@ -47,6 +47,7 @@ export const GENERAL_IMAGE_RECOVERY_COPY = {
       'request-too-large': 'Shorten the request or use a smaller photo, then choose New Request.',
       'call-over-limit': 'Shorten the request or use a smaller photo, then choose New Request.',
       'allowance-exhausted': 'Choose New Request and set a higher spending limit to continue.',
+      'schema-rejected': 'This looks like a compatibility issue in GIMPshop Web rather than your sign-in or setup. Download a diagnostic to share when reporting it.',
       'provider-rejected': 'Change the request before trying again. You can download a diagnostic to share when asking for help.',
       'provider-auth': 'Check the model key or sign-in, restart the engine, then choose New Request.',
       'provider-rate-limited': 'Wait a few minutes, then choose Try Again.',

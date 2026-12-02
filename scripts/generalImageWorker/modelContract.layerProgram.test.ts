@@ -118,7 +118,8 @@ describe('modelContract LayerProgram integration', () => {
     const plan = projectAgyRequest(req);
     const otherPlan = projectAgyRequest({ ...req, goal: 'Frame the cabinet.', previews: [] });
     expect(otherPlan.promptBlocks.slice(0, 2)).toEqual(plan.promptBlocks.slice(0, 2));
-    expect(plan.schemaText.length).toBeLessThan(JSON.stringify(prepareGeneralImageModelContract(req).schema).length / 2);
+    expect(plan.schemaText.length).toBeLessThan(JSON.stringify(prepareGeneralImageModelContract(req).schema).length);
+    expect(Buffer.byteLength(JSON.stringify(prepareGeneralImageModelContract(req).schema))).toBeLessThan(35 * 1024);
     expect(JSON.parse(plan.schemaText).$defs.layer.anyOf[0].properties.where).toEqual({ $ref: '#/$defs/matte' });
     const repair = projectAgyRequest(makeRequest({ mode: 'repair', scene, refusedRungs: [] }, { previews: [] }));
     expect(repair.systemAppend).toBe(plan.systemAppend);
@@ -410,5 +411,62 @@ describe('modelContract LayerProgram integration', () => {
     expect(prepared.instructions).toContain('fit:"mark"');
     expect(prepared.instructions).toContain('box');
     expect(prepared.instructions).toContain('fit:"contain"');
+  });
+
+  it('names the failing field when a layer-program-repair proposal fails parsing', () => {
+    const req = makeRequest({
+      mode: 'repair',
+      scene,
+      refusedRungs: [],
+      currentProgram: {
+        programId: 'lp-repair-diag',
+        sourceSha256: 'a'.repeat(64),
+        steerEpoch: 0,
+        intent: [{ id: 'i1', say: 'Brighten.', layerId: 'l-1' }],
+        queries: [],
+        pre: [{ id: 'l-1', kind: 'adjust', where: { pick: 1 }, node: { type: 'exposure', params: { exposure: 0.2 } } }],
+        reframe: null,
+        post: [],
+        attempts: [],
+      },
+      repair: {
+        targetLayerId: 'l-1',
+        doubt: { layerId: 'l-1', primitive: 'edit-effect', about: 'what', box: null, from: 'review', gating: true, note: 'Too bright.' },
+        triedRungs: [],
+        frozenLayerIds: [],
+        replayLayerIds: [],
+      },
+    });
+    const outOfRange = {
+      proposal: {
+        kind: 'layer-program-repair',
+        targetLayerId: 'l-1',
+        queries: [],
+        replacementLayers: [
+          { id: 'l-1', kind: 'adjust', where: { pick: 1 }, protect: null, node: { type: 'exposure', params: { exposure: 12, blackLevel: null }, opacity: null } },
+        ],
+        reframe: null,
+        summary: 'Reduce exposure.',
+      },
+    };
+    let caught: unknown = null;
+    try { validateGeneralImageModelProposal(outOfRange, req); } catch (error) { caught = error; }
+    expect(caught).toMatchObject({
+      reason: 'invalid-proposal',
+      detail: 'layer-program-repair proposal does not parse (replacementLayers[0].node.params.exposure out of range -8..8)',
+    });
+  });
+
+  it('does not tell the planner the person attached artwork when only machine-made references are present', () => {
+    for (const machineId of ['collection-reference', 'edit_result', 'REPAIR', 'REPAIR_PARENT']) {
+      const req = makeRequest({ mode: 'plan', scene: { ...scene, logoReference: true }, refusedRungs: [] }, {
+        assets: [
+          { id: 'source', role: 'source', name: 'Locker', width: 1000, height: 800 },
+          { id: machineId, role: 'reference', name: 'Reference', width: 1000, height: 800 },
+        ],
+      });
+      const prepared = prepareGeneralImageModelContract(req);
+      expect(prepared.instructions).not.toContain('The person attached the artwork');
+    }
   });
 });

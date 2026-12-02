@@ -1,8 +1,10 @@
 import { DEFECT_ONLY_REVIEW_INSTRUCTIONS } from '@/lib/automation/generalImage/reviewContract';
 import { generalImageSkillCards } from '@/lib/automation/generalImage/operationSkillCards';
 import {
+  describeLayerProgramReplyRejection,
   generalImageLayerProgramReplyAllowed,
   generalImageLayerProgramSchema,
+  isPersonSuppliedGeneralImageReference,
   LAYER_PROGRAM_ADJUST_OPS,
   LAYER_PROGRAM_ADJUST_PARAM_RULES,
   LAYER_PROGRAM_TONE_ADJUST_OPS,
@@ -133,7 +135,7 @@ function hasAttachedReferenceForImageEdit(request: GeneralImageModelRequest): bo
   return request.role === 'planner'
     && request.imageServicesAllowed
     && !request.collectionBinding
-    && request.assets.some(asset => asset.role === 'reference' && asset.id !== 'collection-reference' && asset.id !== GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID);
+    && request.assets.some(isPersonSuppliedGeneralImageReference);
 }
 
 function hasVisibleGlassReference(request: GeneralImageModelRequest): boolean {
@@ -1852,7 +1854,11 @@ function modelProposal(value: unknown, request: GeneralImageModelRequest): Gener
   const raw = value.proposal;
   // The strict model envelope requires every field. Null is the closed-envelope spelling of omitted optional fields.
   const normalized = normalizeModelProposalEnvelope(raw);
-  if (parseGeneralImageProposal(normalized, preparedReferenceCapability, supportSetCapability) === null || role === 'critic' && isRecord(normalized) && normalized.kind === 'inspect' && Array.isArray(normalized.views) && normalized.views.length > GENERAL_IMAGE_LIMITS.maxInspectionViews) throw new GeneralImageModelTurnError('invalid-proposal', null, `${typeof raw.kind === 'string' && /^[a-z-]{1,40}$/.test(raw.kind) ? raw.kind : 'unknown-kind'} proposal does not parse`);
+  if (parseGeneralImageProposal(normalized, preparedReferenceCapability, supportSetCapability) === null || role === 'critic' && isRecord(normalized) && normalized.kind === 'inspect' && Array.isArray(normalized.views) && normalized.views.length > GENERAL_IMAGE_LIMITS.maxInspectionViews) {
+    const kind = typeof raw.kind === 'string' && /^[a-z-]{1,40}$/.test(raw.kind) ? raw.kind : 'unknown-kind';
+    const fieldReason = kind.startsWith('layer-program-') ? describeLayerProgramReplyRejection(normalized) : null;
+    throw new GeneralImageModelTurnError('invalid-proposal', null, `${kind} proposal does not parse${fieldReason ? ` (${fieldReason})` : ''}`);
+  }
   const proposal = parseGeneralImageProposalForRole(normalized, role, preparedReferenceCapability, supportSetCapability, layerProgram);
   if (proposal === null) throw new GeneralImageModelTurnError('wrong-role');
   return proposal;
@@ -2109,7 +2115,9 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
       : ' Use deterministic on-device Sources such as fill, op, inpaint and asset.';
     const localRemovalHint = ' For remove-mark, inpaint and match-ring, ground where in a specific mark or patch with a numbered pick, find, or mark-stroke query. Never select the whole photo for a local removal. Use detail="none" so the removed mark is not reintroduced as texture.';
     // The attachment stays on this device and is not among the previews, so without this the planner asks for it again.
-    const referenceHint = lp.scene.logoReference && !lp.refusedRungs.includes('source:asset')
+    const hasPersonSuppliedReference = lp.scene.logoReference
+      && (!request.assets.some(asset => asset.role === 'reference') || request.assets.some(isPersonSuppliedGeneralImageReference));
+    const referenceHint = hasPersonSuppliedReference && !lp.refusedRungs.includes('source:asset')
       ? ' The person attached the artwork to place (scene.logoReference); it stays on this device and is not among the previews. Place it with a patch whose source is {asset:"logo"} on the grounded target surface, and do not ask for the artwork. Use fit:"contain" (or "corner-inset") with box:null when replacing an existing sticker, label or corner mark. When adding a logo, badge, sticker or mark onto a larger surface, keep where as the whole target surface panel (with protect excluding hardware, vents, borders or other features to keep clear), use fit:"mark", and set box (0..10000 normalized coordinates) whenever the person asks for a specific size or position on that surface (such as above vents or in a corner), or box:null for a centered mark.'
       : '';
     const selectionHint = lp.scene.hasUserMask

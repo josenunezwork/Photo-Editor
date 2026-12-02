@@ -57,6 +57,7 @@ import { decodeGeneralImageBytes } from '@/lib/automation/generalImage/pixels';
 import { decodeSceneSamMasks } from '@/lib/automation/generalImage/sceneSamProtocol';
 import {
   GENERAL_IMAGE_LAYER_PROGRAM_LIMITS,
+  isPersonSuppliedGeneralImageReference,
   LAYER_PROGRAM_TONE_ADJUST_OPS,
   type LayerProgramReviewContext,
   type LayerProgramStartingProgramInfo,
@@ -417,6 +418,11 @@ function generativeLayerIds(program: LayerProgram): Set<string> {
     .map(layer => layer.id));
 }
 
+/** A post-Keep follow-up goal (generalImageFollowupGoal) carries the person's latest words on its `Follow-up:` line. */
+function personInstruction(goal: string): string {
+  return /^Previous request: [^\n]*\nFollow-up: ([^\n]*)\n/u.exec(goal)?.[1] ?? goal;
+}
+
 function explicitlyRequestsImageSynthesis(goal: string): boolean {
   // Read only the person's instruction. A prompt or layer invented by the planner has no admission authority.
   return /^\s*(?:please\s+)?(?:generate|synthesize|outpaint)\b/iu.test(goal)
@@ -461,8 +467,9 @@ export function createGeneralImageProgramTask<RequestToken>(
       ports.fail(runEpoch, 'internal', 'No source photo is bound to this task.', 'failed');
       return;
     }
-    const reference = captured.assets.find(asset => asset.role === 'reference');
-    const toneReference = reference && captured.assets.filter(asset => asset.role === 'reference').length === 1 ? reference : null;
+    const personReferences = captured.assets.filter(isPersonSuppliedGeneralImageReference);
+    const reference = personReferences[0];
+    const toneReference = reference && personReferences.length === 1 ? reference : null;
     const readToneReference = toneReference ? () => {
       const data = decodeGeneralImagePixels(toneReference);
       return data ? { width: toneReference.width, height: toneReference.height, data } : null;
@@ -907,7 +914,7 @@ export function createGeneralImageProgramTask<RequestToken>(
     const canDispatchInitialGenerative = canUseConfiguredImageService && (
       ports.clickScope.currentWholePhotoScope() !== null
       || ports.approvedReferences().length > 0 && imageServiceSupportsApprovedReferences(status.imageService)
-      || explicitlyRequestsImageSynthesis(steerDirection ?? ports.view().goal)
+      || explicitlyRequestsImageSynthesis(steerDirection ?? personInstruction(ports.view().goal))
     );
     const generativeRegionRequiresGrant = (alpha: Uint8Array): boolean => {
       if (isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(alpha, source.width * source.height))) return true;

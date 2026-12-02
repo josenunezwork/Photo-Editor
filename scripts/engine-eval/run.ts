@@ -1,4 +1,5 @@
 import { GENERAL_IMAGE_HOST_PYTHON_HEADER, GENERAL_IMAGE_HOST_PYTHON_SHA256 } from '../generalImageWorker/pythonPreludes';
+import { runDefaultRouteLayerProgramSmoke } from './defaultRouteSmoke';
 import { assertEvalHostPythonIdentity } from './hostPythonIdentity';
 import {
   GENERAL_IMAGE_TYPED_COVERAGE_FAMILIES,
@@ -4284,6 +4285,11 @@ async function executeEval(
       };
       const shared = options.inFlight === null ? null : await startWorker(0, signals.dispatch);
       if (shared) closeSharedWorker = () => closeWorker(shared);
+      if (!options.dryRun && (options.score || options.screen || options.qualifyHeldout)) {
+        process.stdout.write('[eval] Running default-route strict-schema smoke turn (codex-cli)...\n');
+        const smoke = await runDefaultRouteLayerProgramSmoke({ signal: signals.dispatch });
+        process.stdout.write(`[eval] Default-route smoke passed (${smoke.provider}/${smoke.model}, ${smoke.proposalKind}, ${smoke.elapsedMs} ms).\n`);
+      }
       let retiring: Promise<void> = Promise.resolve();
       const retireTask = shared ? (taskId: string) => {
         const retirement = retiring.then(() => shared.baseWorker.cancel(taskId));
