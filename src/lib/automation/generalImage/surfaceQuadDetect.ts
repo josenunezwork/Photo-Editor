@@ -234,7 +234,7 @@ function buildAnalysisGrid(source: RgbaImage, mask: Uint8Array, box: BrandMarkBo
     }
   }
 
-  return { gw, gh, scale, valid, interior, gxArr, gyArr, magArr, strongMags };
+  return { gw, gh, scale, lum, valid, interior, gxArr, gyArr, magArr, strongMags };
 }
 
 function extractOrientedHoughLines(
@@ -249,7 +249,7 @@ function extractOrientedHoughLines(
   const cx = gw * 0.5;
   const cy = gh * 0.5;
   const maxRho = Math.ceil(Math.hypot(gw, gh) * 0.5) + 2;
-  const rhoStep = 2;
+  const rhoStep = 1;
   const rhoBins = Math.floor((2 * maxRho) / rhoStep) + 1;
   const acc = new Float32Array(ANGLE_BINS * rhoBins);
 
@@ -283,7 +283,7 @@ function extractOrientedHoughLines(
       let theta = Math.atan2(gy, gx);
       if (theta < 0) theta += Math.PI;
       if (theta >= Math.PI) theta -= Math.PI;
-      const baseBin = Math.min(ANGLE_BINS - 1, Math.floor(theta * ANGLE_BINS / Math.PI));
+      const baseBin = Math.round(theta * ANGLE_BINS / Math.PI) % ANGLE_BINS;
       const w = Math.min(mag, 80);
       const px = x + 0.5 - cx;
       const py = y + 0.5 - cy;
@@ -293,16 +293,22 @@ function extractOrientedHoughLines(
         if (aBin < 0) aBin += ANGLE_BINS;
         else if (aBin >= ANGLE_BINS) aBin -= ANGLE_BINS;
         const rho = px * COS_TABLE[aBin]! + py * SIN_TABLE[aBin]!;
-        const rBin = Math.round((rho + maxRho) / rhoStep);
-        if (rBin >= 0 && rBin < rhoBins) {
-          acc[aBin * rhoBins + rBin] += w * aw;
+        const rPos = (rho + maxRho) / rhoStep;
+        const rLow = Math.floor(rPos);
+        const frac = rPos - rLow;
+        const vote = w * aw;
+        if (rLow >= 0 && rLow < rhoBins) {
+          acc[aBin * rhoBins + rLow] += vote * (1 - frac);
+        }
+        if (rLow + 1 >= 0 && rLow + 1 < rhoBins) {
+          acc[aBin * rhoBins + rLow + 1] += vote * frac;
         }
       }
     }
   }
 
   // Collect local maxima with circular wrap in angle (theta + pi flips rho sign).
-  const minPeakVal = Math.min(magThresh, 80) * 6;
+  const minPeakVal = Math.min(magThresh, 80) * 4;
   const peaks: NormalLine[] = [];
   for (let a = 0; a < ANGLE_BINS; a++) {
     for (let r = 1; r < rhoBins - 1; r++) {
@@ -345,7 +351,7 @@ function extractOrientedHoughLines(
   const minRhoSep = Math.max(8, Math.min(gw, gh) * 0.08);
   const selected: NormalLine[] = [];
   for (const candidate of peaks) {
-    if (selected.length >= 24) break;
+    if (selected.length >= 32) break;
     const tooClose = selected.some(existing => {
       const rawDiff = Math.abs(existing.angleDeg - candidate.angleDeg);
       const wrapped = rawDiff > 90;
@@ -378,7 +384,12 @@ function scoreCoarseEdge(
   const samples = 28;
   let supported = 0;
   let sumContrast = 0;
-  let sumDistSq = 0;
+  let sumAbsD = 0;
+  let sumT = 0;
+  let sumD = 0;
+  let sumTT = 0;
+  let sumTD = 0;
+  let sumDD = 0;
   let signedVotes = 0;
 
   for (let s = 0; s < samples; s++) {
@@ -388,7 +399,7 @@ function scoreCoarseEdge(
     let bestAligned = 0;
     let bestSigned = 0;
     let bestD = 0;
-    for (let d = -2; d <= 2; d++) {
+    for (let d = -3; d <= 3; d++) {
       const px = Math.floor(sx + nx * d);
       const py = Math.floor(sy + ny * d);
       if (px < 1 || px >= gw - 1 || py < 1 || py >= gh - 1) continue;
@@ -408,14 +419,26 @@ function scoreCoarseEdge(
     if (bestAligned >= minSupportMag) {
       supported++;
       sumContrast += bestAligned;
-      sumDistSq += bestD * bestD;
+      sumAbsD += Math.abs(bestD);
+      sumT += t;
+      sumD += bestD;
+      sumTT += t * t;
+      sumTD += t * bestD;
+      sumDD += bestD * bestD;
       signedVotes += bestSigned >= 0 ? 1 : -1;
     }
   }
   const coverage = supported / samples;
   if (coverage < 0.75) return null;
-  const rms = Math.sqrt(sumDistSq / supported);
-  if (rms > 1.25) return null;
+  if (sumAbsD / supported > 2.2) return null;
+  // Measure linear straightness residual around d(t) = a + b*t so a 1-2 deg Hough angle
+  // quantization tilt on a genuinely straight edge passes while curved contours stay rejected.
+  const varT = sumTT - (sumT * sumT) / supported;
+  const covTD = sumTD - (sumT * sumD) / supported;
+  const slope = varT > 1e-6 ? covTD / varT : 0;
+  const mse = Math.max(0, (sumDD - (sumD * sumD) / supported - slope * covTD) / supported);
+  const rms = Math.sqrt(mse);
+  if (rms > 0.85) return null;
   const meanContrast = sumContrast / supported;
   if (meanContrast < 16) return null;
   const polarityCoherence = Math.abs(signedVotes) / supported;
@@ -586,28 +609,185 @@ function interiorHasPlanarCoherence(
 ): boolean {
   const project = homographyFromUnitSquare(corners);
   if (!project) return false;
-  // Measure high-contrast interior stroke density on the smoothed grid across the central band:
-  // a blank/coherent planar surface has smooth shading and micro-grain (very few strong interior
-  // edges), whereas a printed badge or text sticker carries dense high-contrast strokes that must
-  // not be overprinted blindly without prior mark removal.
+  // Measure high-contrast interior stroke density on the smoothed grid across the panel
+  // interior, staying at least 3.5 grid pixels inside the boundary to clear the panel's
+  // own Sobel halo while catching swallowed panel edges from frame-line jumps.
+  const [tl, tr, br, bl] = corners;
+  const edgeW = Math.min(Math.hypot(tr.x - tl.x, tr.y - tl.y), Math.hypot(br.x - bl.x, br.y - bl.y));
+  const edgeH = Math.min(Math.hypot(bl.x - tl.x, bl.y - tl.y), Math.hypot(br.x - tr.x, br.y - tr.y));
+  const padU = Math.min(0.15, Math.max(0.08, 3.5 / Math.max(1, edgeW)));
+  const padV = Math.min(0.15, Math.max(0.08, 3.5 / Math.max(1, edgeH)));
   const samplesU = 36;
   const samplesV = 24;
   let total = 0;
   let strong = 0;
+  const colStrong = new Uint16Array(samplesU);
+  const colTotal = new Uint16Array(samplesU);
   for (let iv = 0; iv < samplesV; iv++) {
-    const v = 0.20 + 0.60 * (iv / (samplesV - 1));
+    const v = padV + (1 - 2 * padV) * (iv / (samplesV - 1));
+    let rowStrong = 0;
+    let rowTotal = 0;
     for (let iu = 0; iu < samplesU; iu++) {
-      const u = 0.15 + 0.70 * (iu / (samplesU - 1));
+      const u = padU + (1 - 2 * padU) * (iu / (samplesU - 1));
       const p = applyHomography(project, { x: u, y: v });
       if (!p) return false;
       const x = Math.floor(p.x);
       const y = Math.floor(p.y);
       if (x < 1 || x >= gw - 1 || y < 1 || y >= gh - 1) continue;
       total++;
-      if (magArr[y * gw + x]! >= 16) strong++;
+      rowTotal++;
+      colTotal[iu] = colTotal[iu]! + 1;
+      if (magArr[y * gw + x]! >= 16) {
+        strong++;
+        rowStrong++;
+        colStrong[iu] = colStrong[iu]! + 1;
+      }
     }
+    if (rowTotal >= 12 && rowStrong / rowTotal >= 0.45) return false;
+  }
+  for (let iu = 0; iu < samplesU; iu++) {
+    if (colTotal[iu]! >= 10 && colStrong[iu]! / colTotal[iu]! >= 0.45) return false;
   }
   return total >= 100 && strong / total <= 0.06;
+}
+
+function fitLinearIlluminationPlane(
+  samples: readonly { readonly u: number; readonly v: number; readonly l: number }[],
+): ((u: number, v: number) => number) | null {
+  if (samples.length < 16) return null;
+  let s00 = 0, s01 = 0, s02 = 0, s11 = 0, s12 = 0, s22 = 0;
+  let r0 = 0, r1 = 0, r2 = 0;
+  for (const p of samples) {
+    s00 += 1;
+    s01 += p.u;
+    s02 += p.v;
+    s11 += p.u * p.u;
+    s12 += p.u * p.v;
+    s22 += p.v * p.v;
+    r0 += p.l;
+    r1 += p.u * p.l;
+    r2 += p.v * p.l;
+  }
+  const det = s00 * (s11 * s22 - s12 * s12)
+    - s01 * (s01 * s22 - s12 * s02)
+    + s02 * (s01 * s12 - s11 * s02);
+  if (!Number.isFinite(det) || Math.abs(det) < 1e-8) return null;
+  const c0 = (r0 * (s11 * s22 - s12 * s12) - s01 * (r1 * s22 - s12 * r2) + s02 * (r1 * s12 - s11 * r2)) / det;
+  const c1 = (s00 * (r1 * s22 - s12 * r2) - r0 * (s01 * s22 - s12 * s02) + s02 * (s01 * r2 - r1 * s02)) / det;
+  const c2 = (s00 * (s11 * r2 - r1 * s12) - s01 * (s01 * r2 - r1 * s02) + r0 * (s01 * s12 - s11 * s02)) / det;
+  if (!Number.isFinite(c0) || !Number.isFinite(c1) || !Number.isFinite(c2)) return null;
+  return (u: number, v: number) => c0 + c1 * (u - 0.5) + c2 * (v - 0.5);
+}
+
+/**
+ * Truth-free photometric coherence check that rejects background frame-line locks.
+ * A true planar panel follows a smooth linear illumination plane right up to all four
+ * edges and exhibits a sustained luminance step across each boundary; when an edge
+ * jumps onto a background frame line, its inner strip sits in the surround and deviates
+ * sharply from the panel core plane (or lacks a sustained region-boundary step).
+ */
+function quadHasCoherentPlanarSurface(
+  corners: QuadCorners,
+  width: number,
+  height: number,
+  sampleLuma: (x: number, y: number) => number,
+): boolean {
+  const project = homographyFromUnitSquare(corners);
+  if (!project) return false;
+  const core: { u: number; v: number; l: number }[] = [];
+  for (let iv = 0; iv < 16; iv++) {
+    const v = 0.22 + 0.56 * (iv / 15);
+    for (let iu = 0; iu < 16; iu++) {
+      const u = 0.22 + 0.56 * (iu / 15);
+      const p = applyHomography(project, { x: u, y: v });
+      if (!p) return false;
+      const x = Math.floor(p.x);
+      const y = Math.floor(p.y);
+      if (x < 0 || x >= width || y < 0 || y >= height) continue;
+      core.push({ u: u - 0.5, v: v - 0.5, l: sampleLuma(x, y) });
+    }
+  }
+  const initial = fitLinearIlluminationPlane(core);
+  if (!initial) return false;
+  // Trim the worst 20% residuals so a small residual donor smudge cannot skew the plane fit.
+  const ranked = core
+    .map(sample => ({ sample, err: Math.abs(sample.l - initial(sample.u + 0.5, sample.v + 0.5)) }))
+    .sort((a, b) => a.err - b.err);
+  const plane = fitLinearIlluminationPlane(ranked.slice(0, Math.floor(ranked.length * 0.8)).map(item => item.sample));
+  if (!plane) return false;
+
+  const [tl, tr, br, bl] = corners;
+  const edgeW = Math.min(Math.hypot(tr.x - tl.x, tr.y - tl.y), Math.hypot(br.x - bl.x, br.y - bl.y));
+  const edgeH = Math.min(Math.hypot(bl.x - tl.x, bl.y - tl.y), Math.hypot(br.x - tr.x, br.y - tr.y));
+  const edgeMedResiduals: number[] = [];
+  const edgeMedSteps: number[] = [];
+
+  for (let e = 0; e < 4; e++) {
+    const perpLen = e === 0 || e === 2 ? edgeH : edgeW;
+    const padIn = Math.min(0.10, Math.max(0.045, 3.0 / Math.max(1, perpLen)));
+    const padOut = Math.min(0.10, Math.max(0.045, 3.5 / Math.max(1, perpLen)));
+    const residuals: number[] = [];
+    const steps: number[] = [];
+    for (let s = 0; s < 20; s++) {
+      const t = 0.12 + 0.76 * (s / 19);
+      for (const depth of [padIn, Math.min(0.14, padIn + 0.04)]) {
+        const u = e === 0 ? t : e === 1 ? 1 - depth : e === 2 ? 1 - t : depth;
+        const v = e === 0 ? depth : e === 1 ? t : e === 2 ? 1 - depth : 1 - t;
+        const p = applyHomography(project, { x: u, y: v });
+        if (!p) return false;
+        const x = Math.floor(p.x);
+        const y = Math.floor(p.y);
+        if (x < 0 || x >= width || y < 0 || y >= height) continue;
+        residuals.push(Math.abs(sampleLuma(x, y) - plane(u, v)));
+      }
+      const uIn = e === 0 ? t : e === 1 ? 1 - padIn : e === 2 ? 1 - t : padIn;
+      const vIn = e === 0 ? padIn : e === 1 ? t : e === 2 ? 1 - padIn : 1 - t;
+      const uOut = e === 0 ? t : e === 1 ? 1 + padOut : e === 2 ? 1 - t : -padOut;
+      const vOut = e === 0 ? -padOut : e === 1 ? t : e === 2 ? 1 + padOut : 1 - t;
+      const pIn = applyHomography(project, { x: uIn, y: vIn });
+      const pOut = applyHomography(project, { x: uOut, y: vOut });
+      if (!pIn || !pOut) continue;
+      const ix = Math.floor(pIn.x);
+      const iy = Math.floor(pIn.y);
+      const ox = Math.floor(pOut.x);
+      const oy = Math.floor(pOut.y);
+      if (ix >= 0 && ix < width && iy >= 0 && iy < height && ox >= 0 && ox < width && oy >= 0 && oy < height) {
+        steps.push(sampleLuma(ix, iy) - sampleLuma(ox, oy));
+      }
+    }
+    if (residuals.length < 20 || steps.length < 12) return false;
+    residuals.sort((a, b) => a - b);
+    steps.sort((a, b) => a - b);
+    const medStep = Math.abs(steps[steps.length >> 1]!);
+    if (medStep < 12) return false;
+    edgeMedResiduals.push(residuals[residuals.length >> 1]!);
+    edgeMedSteps.push(medStep);
+  }
+
+  const meanStep = (edgeMedSteps[0]! + edgeMedSteps[1]! + edgeMedSteps[2]! + edgeMedSteps[3]!) * 0.25;
+  const edgeLimit = Math.min(34, Math.max(14, meanStep * 0.35));
+  if (edgeMedResiduals.some(med => med > edgeLimit)) return false;
+
+  const padU = Math.min(0.12, Math.max(0.06, 3.0 / Math.max(1, edgeW)));
+  const padV = Math.min(0.12, Math.max(0.06, 3.0 / Math.max(1, edgeH)));
+  const fullResiduals: number[] = [];
+  for (let iv = 0; iv < 24; iv++) {
+    const v = padV + (1 - 2 * padV) * (iv / 23);
+    for (let iu = 0; iu < 32; iu++) {
+      const u = padU + (1 - 2 * padU) * (iu / 31);
+      const p = applyHomography(project, { x: u, y: v });
+      if (!p) return false;
+      const x = Math.floor(p.x);
+      const y = Math.floor(p.y);
+      if (x < 0 || x >= width || y < 0 || y >= height) continue;
+      fullResiduals.push(Math.abs(sampleLuma(x, y) - plane(u, v)));
+    }
+  }
+  if (fullResiduals.length < 100) return false;
+  fullResiduals.sort((a, b) => a - b);
+  const p95 = fullResiduals[Math.floor(fullResiduals.length * 0.95)]!;
+  const fullLimit = Math.min(34, Math.max(16, meanStep * 0.38));
+  return p95 <= fullLimit;
 }
 
 function quadClearsMask(
@@ -703,17 +883,18 @@ export function detectImageSurfacePanel(
   for (const line of lines) {
     if (Math.abs(line.ny) >= Math.abs(line.nx)) {
       const yAtCenter = cy + line.rho / line.ny;
-      if (yAtCenter < cy && topLines.length < 6) topLines.push(line);
-      else if (yAtCenter >= cy && bottomLines.length < 6) bottomLines.push(line);
+      if (yAtCenter < cy && topLines.length < 8) topLines.push(line);
+      else if (yAtCenter >= cy && bottomLines.length < 8) bottomLines.push(line);
     } else {
       const xAtCenter = cx + line.rho / line.nx;
-      if (xAtCenter < cx && leftLines.length < 6) leftLines.push(line);
-      else if (xAtCenter >= cx && rightLines.length < 6) rightLines.push(line);
+      if (xAtCenter < cx && leftLines.length < 8) leftLines.push(line);
+      else if (xAtCenter >= cx && rightLines.length < 8) rightLines.push(line);
     }
   }
   if (!topLines.length || !bottomLines.length || !leftLines.length || !rightLines.length) return null;
 
   const minSupportMag = Math.max(12, Math.min(24, magThresh * 0.6));
+  const sampleGridLuma = (x: number, y: number) => grid.lum[y * grid.gw + x]!;
   let bestScore = -1;
   let bestCoarse: QuadCorners | null = null;
 
@@ -732,6 +913,7 @@ export function detectImageSurfacePanel(
           if (!geom) continue;
           if (!quadClearsMask(candidate, grid.valid, { width: grid.gw, height: grid.gh })) continue;
           if (!interiorHasPlanarCoherence(candidate, grid.gw, grid.gh, grid.magArr)) continue;
+          if (!quadHasCoherentPlanarSurface(candidate, grid.gw, grid.gh, sampleGridLuma)) continue;
 
           const eTop = scoreCoarseEdge(grid.gw, grid.gh, grid.interior, grid.gxArr, grid.gyArr, grid.magArr, tl, tr, minSupportMag);
           if (!eTop) continue;
@@ -744,7 +926,7 @@ export function detectImageSurfacePanel(
 
           const minCov = Math.min(eTop.coverage, eRight.coverage, eBottom.coverage, eLeft.coverage);
           const meanContrast = (eTop.meanContrast + eRight.meanContrast + eBottom.meanContrast + eLeft.meanContrast) * 0.25;
-          const score = minCov * meanContrast * Math.sqrt(geom.areaRatio);
+          const score = minCov * meanContrast * Math.pow(geom.areaRatio, 0.25);
           if (score > bestScore) {
             bestScore = score;
             bestCoarse = candidate;
@@ -786,5 +968,8 @@ export function detectImageSurfacePanel(
   }
   if (!validateQuadGeometry(refined, box.width, box.height, box.x, box.y)) return null;
   if (!quadClearsMask(refined, mask, source, true)) return null;
+  if (!quadHasCoherentPlanarSurface(refined, source.width, source.height, (x, y) => srgbLuma(source.data, (y * source.width + x) * 4))) {
+    return null;
+  }
   return refined;
 }
