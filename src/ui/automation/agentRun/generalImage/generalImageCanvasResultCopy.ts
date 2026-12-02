@@ -24,6 +24,7 @@ export const GENERAL_IMAGE_CANVAS_RESULT_COPY = Object.freeze({
   spendingStopped: 'The spending limit could not cover the next step.',
   timeExpired: 'The time limit has been reached.',
   unsupported: 'The engine could not make this change.',
+  unsupportedWithoutImageService: 'The engine couldn’t make this with the tools on this device. New lettering, logos and objects need the image service, which is off for this request. To add text yourself, use the Text tool.',
   uncertain: 'Check your photo and History before trying again; the last edit may already be there.',
   resultReady: 'Your edit is ready.',
   localFallback: 'Made locally after the image service failed. Inspect any drawn objects for a convincing photographic appearance.',
@@ -140,8 +141,13 @@ export function generalImagePhotoWorkStep(
   hasRequirements = false,
 ): GeneralImagePhotoWorkStep {
   if (activeKind === 'capture' || activeKind === 'worker-status' || activeKind === 'region') return 'reading';
-  if (phase === 'reviewing' || activeKind === 'image-variants-select') return 'checking';
-  if (phase === 'experimenting' || activeKind === 'image-edit' || activeKind === 'image-variants-finish' || activeKind === 'experiment' || activeKind === 'compose') return 'painting';
+  // The running request names the step before the phase does, as the panel's stage line reads it
+  // (generalImageStageTiming): a model check inside an editing phase is checking, not painting.
+  if (activeKind === 'critic' || activeKind === 'image-variants-select') return 'checking';
+  if (activeKind === 'planner') return hasRequirements ? 'planning' : 'reading';
+  if (activeKind === 'image-edit' || activeKind === 'image-variants-finish' || activeKind === 'experiment' || activeKind === 'compose') return 'painting';
+  if (phase === 'reviewing') return 'checking';
+  if (phase === 'experimenting') return 'painting';
   if (phase === 'planning') return hasRequirements ? 'planning' : 'reading';
   return 'painting';
 }

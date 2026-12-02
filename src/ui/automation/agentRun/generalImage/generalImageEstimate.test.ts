@@ -2,6 +2,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { ENGINE_CONNECTION_COPY as COPY } from './generalImageConnectionCopy';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY, generalImagePhotoWorkStep } from './generalImageCanvasResultCopy';
+import { generalImageLiveStage } from './generalImageStageTiming';
 afterEach(() => { vi.resetModules(); sessionStorage.clear(); });
 it('omits a made-up price and learns time and price only from completed worker usage reports', async () => {
   const { engineEstimate, expectedEngineDurationLabel, recordEngineEstimate } = await import('./generalImageEstimate');
@@ -56,4 +57,15 @@ it('maps live engine activity to plain on-photo step words', () => {
   expect(generalImagePhotoWorkStep('experimenting', 'image-edit', true)).toBe('painting');
   expect(generalImagePhotoWorkStep('experimenting', 'image-variants-select', true)).toBe('checking');
   expect(generalImagePhotoWorkStep('reviewing', 'propose', true)).toBe('checking');
+});
+it('names the running request on the photo the way the panel stage line does', () => {
+  // A model check during an editing phase is checking; a new plan during a review phase is planning.
+  expect(generalImagePhotoWorkStep('experimenting', 'critic', true)).toBe('checking');
+  expect(generalImageLiveStage({ phase: 'experimenting', activeRequest: { kind: 'critic' } as never, imageVariantsPending: false })).toBe('checking');
+  expect(generalImagePhotoWorkStep('reviewing', 'planner', true)).toBe('planning');
+  expect(generalImageLiveStage({ phase: 'reviewing', activeRequest: { kind: 'planner' } as never, imageVariantsPending: false })).toBe('planning');
+  expect(generalImagePhotoWorkStep('reviewing', 'experiment', true)).toBe('painting');
+  expect(generalImagePhotoWorkStep('experimenting', 'experiment', true)).toBe('painting');
+  expect(generalImagePhotoWorkStep('experimenting', null, true)).toBe('painting');
+  expect(generalImagePhotoWorkStep('reviewing', null, true)).toBe('checking');
 });
