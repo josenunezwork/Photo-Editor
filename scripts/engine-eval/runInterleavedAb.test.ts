@@ -7,7 +7,7 @@ import { type CalibrationJudge } from './calibrationJudge';
 import { cropRgba, writePngRgba, type RgbaImage } from './imageIo';
 import { armRevision, prepareArmScratch, verifyArmPacking } from './interleavedAbArms';
 import { overlayGradientStrip, registerOverlayCrop } from './interleavedAbEvidence';
-import { abTiming, scoreAbPair, type AbPairResult, type AbRun } from './interleavedAbScore';
+import { abTiming, scoreAbPair, type AbRun } from './interleavedAbScore';
 import { probeArmPrograms } from './interleavedAbWorkerEntry';
 import { preparePairwise } from './pairwiseJudge';
 import {
