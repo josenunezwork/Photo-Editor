@@ -3,11 +3,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CodexAppServerRunner, codexAppServerRefusalCause } from './codexAppServerProcess';
+import { CodexAppServerRunner, codexAppServerCanFallBack, codexAppServerRefusalCause } from './codexAppServerProcess';
 
 const runners: CodexAppServerRunner[] = [], roots: string[] = [];
 type Fault = 'wrong-account' | 'durable-fork' | 'tool-call' | 'wrong-turn' | 'tool-approval' | 'hang'
-  | 'rpc-error-once' | 'upstream-retry' | 'upstream-retry-exhausted' | 'usage-limit' | 'billing' | 'unauthorized-rpc' | 'unauthorized-stream';
+  | 'rpc-error-once' | 'upstream-retry' | 'upstream-retry-exhausted' | 'usage-limit' | 'billing' | 'unauthorized-rpc' | 'unauthorized-stream' | 'schema-rejected';
 async function fixture(fault?: Fault) {
   const root = await mkdtemp(join(await realpath(tmpdir()), 'gia-codex-app-test-'));
   roots.push(root);
@@ -63,6 +63,7 @@ async function fixture(fault?: Fault) {
       if (fault === 'tool-call') return notify('item/started', { item: { type: 'commandExecution', id: 'tool' } });
       if (fault === 'tool-approval') return send({ id: 999, method: 'item/commandExecution/requestApproval', params: identity });
       if (fault === 'usage-limit') return notify('error', { willRetry: true, error: { codexErrorInfo: 'usageLimitExceeded' } });
+      if (fault === 'schema-rejected') return notify('error', { willRetry: false, error: { codexErrorInfo: 'other', message: "HTTP 400 invalid_json_schema: Missing 'within'" } });
       if (fault === 'billing') return notify('error', { willRetry: true, error: { codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 402 } } } });
       if (fault === 'upstream-retry-exhausted') {
         const error = { codexErrorInfo: { responseStreamDisconnected: { httpStatusCode: 403 } } };
@@ -269,5 +270,13 @@ describe('Codex app-server lifecycle', () => {
     const { run } = await fixture('hang');
     const result = await run({ prompt: 'Hang', inactivityTimeoutMs: 800 });
     expect(result.receipt).toMatchObject({ dispatched: true, failure: 'inactivity', groupAbsent: true, workspaceRemoved: true });
+  });
+
+  it('classifies a strict-schema 400 as schema-rejected without falling back to codex exec', async () => {
+    const { run } = await fixture('schema-rejected');
+    const result = await run({});
+    expect(result.receipt.protocolFailure).toMatchObject({ category: 'error', httpStatus: 400, schemaRejected: true });
+    expect(codexAppServerRefusalCause(result)).toBe('schema-rejected');
+    expect(codexAppServerCanFallBack(result)).toBe(false);
   });
 });
