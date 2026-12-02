@@ -399,4 +399,16 @@ describe('modelContract LayerProgram integration', () => {
     expect(prepared.instructions).toContain('door frame lines');
     expect(prepared.instructions).toContain('protect');
   });
+
+  it('guides the planner to use fit:mark and box when placing an attached mark on a larger surface', () => {
+    const req = makeRequest({
+      mode: 'plan',
+      scene: { ...scene, logoReference: true },
+      refusedRungs: [],
+    });
+    const prepared = prepareGeneralImageModelContract(req);
+    expect(prepared.instructions).toContain('fit:"mark"');
+    expect(prepared.instructions).toContain('box');
+    expect(prepared.instructions).toContain('fit:"contain"');
+  });
 });

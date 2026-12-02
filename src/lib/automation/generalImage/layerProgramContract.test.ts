@@ -7,6 +7,7 @@ import {
   parseGeneralImageLayerProgramContext,
   parseGeneralImageLayerProgramReply,
   parseReframeSpec,
+  parseSource,
   type GeneralImageLayerProgramContext,
   type LayerProgramWireScene,
 } from './layerProgramContract';
@@ -982,5 +983,33 @@ describe('layerProgramContract', () => {
     expect(generalImageLayerProgramReplyAllowed(noOp!, repairCtx, false)).toBe(false);
     expect(generalImageLayerProgramReplyAllowed(emptyBlend!, repairCtx, false)).toBe(false);
     expect(generalImageLayerProgramReplyAllowed(withBlend!, repairCtx, false)).toBe(true);
+  });
+
+  it('exposes fit:mark and nullable box on asset sources in strict and compact schemas within size budgets', () => {
+    const logoScene = { ...baseScene, logoReference: true };
+    const logoCtx: GeneralImageLayerProgramContext = { mode: 'plan', scene: logoScene, refusedRungs: [] };
+    const strictSchema = generalImageLayerProgramSchema(logoCtx, true, false);
+    const compactSchema = generalImageLayerProgramSchema(logoCtx, true, true);
+    const strictSerialized = JSON.stringify(strictSchema);
+    const compactSerialized = JSON.stringify(compactSchema);
+    expect(strictSerialized).toContain('"mark"');
+    expect(compactSerialized).toContain('"mark"');
+    expect(Buffer.byteLength(strictSerialized)).toBeLessThan(60 * 1024);
+    expect(Buffer.byteLength(compactSerialized)).toBeLessThan(48_000);
+    console.log(`asset schema bytes strict=${Buffer.byteLength(strictSerialized)} compact=${Buffer.byteLength(compactSerialized)}`);
+
+    const parsedNullBox = parseSource({ asset: 'logo', fit: 'mark', box: null });
+    expect(parsedNullBox).toEqual({ asset: 'logo', fit: 'mark' });
+    const parsedWithBox = parseSource({
+      asset: 'logo',
+      fit: 'mark',
+      box: { left: 3800, top: 3800, right: 6800, bottom: 4850 },
+    });
+    expect(parsedWithBox).toEqual({
+      asset: 'logo',
+      fit: 'mark',
+      box: { left: 3800, top: 3800, right: 6800, bottom: 4850 },
+    });
+    expect(parseSource({ asset: 'logo', fit: 'mark', box: { left: 6000, top: 1000, right: 4000, bottom: 2000 } })).toBeNull();
   });
 });
