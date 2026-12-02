@@ -128,6 +128,7 @@ export interface FrozenCaseResult {
   }>;
   readonly wallMs: number;
   readonly forcedRankPicks: Readonly<Record<string, string>>;
+  readonly recolorWorkerCalls: number;
 }
 
 export interface FrozenReplayReport {
@@ -573,14 +574,23 @@ export async function replayFrozenCase(input: {
 
   const encodedWorking = encodeGeneralImagePixels(workingSource.width, workingSource.height, workingSource.data);
   if (!encodedWorking) throw new Error(`Could not encode working pixels for ${runKey}.`);
+  let recolorWorkerCalls = 0;
+  const dispatch = worker.runLayerSource?.bind(worker);
+  const observedWorker: GeneralImageWorkerPort = dispatch ? {
+    ...worker,
+    runLayerSource(request, renderSignal) {
+      if (request.kind === 'recolor-surface') recolorWorkerCalls += 1;
+      return dispatch(request, renderSignal);
+    },
+  } : worker;
   const runSource = hooks?.createRunSource
-    ? hooks.createRunSource({ worker, working: workingSource, native: nativeSource, runKey, signal })
-    : createGeneralImageProgramWorkerSources(worker, {
+    ? hooks.createRunSource({ worker: observedWorker, working: workingSource, native: nativeSource, runKey, signal })
+    : createGeneralImageProgramWorkerSources(observedWorker, {
         source: { ...encodedWorking, id: runKey, name: `${runKey}.png`, role: 'source' },
         workingBytes: workingSource.data,
         nativeSize: nativeSource,
         assets: [],
-        layerSources: worker.runLayerSource ? ['remove-mark', 'donor', 'lama'] : [],
+        layerSources: dispatch ? ['remove-mark', 'donor', 'lama', 'recolor-surface'] : [],
         sceneModel: null,
         taskId: runKey,
         signal,
@@ -653,6 +663,7 @@ export async function replayFrozenCase(input: {
 
   const execution = await executeLayerProgram({
     program: replayedProgram,
+    recolorGoal: () => record.prompt,
     atlas,
     target: 'preview',
     workingSource,
@@ -728,6 +739,7 @@ export async function replayFrozenCase(input: {
       metrics,
       wallMs: Math.round(performance.now() - start),
       forcedRankPicks,
+      recolorWorkerCalls,
     },
   };
 }
@@ -859,7 +871,7 @@ async function main() {
     );
     for (const item of report.cases) {
       process.stdout.write(
-        `  ${item.runKey} sha256=${item.sha256.slice(0, 16)} roiΔ=${item.metrics.roi.changedGt0} ringΔ=${item.metrics.ring.changedGt0} outΔ=${item.metrics.outsideBox.changedGt0} (${item.wallMs} ms)\n`,
+        `  ${item.runKey} sha256=${item.sha256.slice(0, 16)} roiΔ=${item.metrics.roi.changedGt0} ringΔ=${item.metrics.ring.changedGt0} outΔ=${item.metrics.outsideBox.changedGt0} recolor-worker=${item.recolorWorkerCalls} (${item.wallMs} ms)\n`,
       );
     }
   } finally {

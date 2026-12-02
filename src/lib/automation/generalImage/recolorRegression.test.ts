@@ -144,9 +144,26 @@ describe('named paint recolour regressions', () => {
 
     const scoped = { ...openMatte, alpha: openMatte.alpha.slice() };
     scoped.alpha[0] = 0;
-    const bounded = await renderLayerSource(source, image, scoped, stage, runSource, image, 'none');
+    const protectedPatch = { ...patch, data: patch.data.slice() };
+    protectedPatch.data.set(image.data.subarray(4, 8), 4);
+    const bounded = await renderLayerSource(source, image, scoped, stage, () => protectedPatch, image, 'none');
     expect(bounded.raster.data.slice(0, 4)).toEqual(image.data.slice(0, 4));
-    expect(bounded.raster.data.slice(4)).toEqual(patch.data.slice(4));
+    expect(bounded.raster.data.slice(4, 8)).toEqual(image.data.slice(4, 8));
+    expect(bounded.raster.data.slice(8)).toEqual(patch.data.slice(8));
+    expect([...bounded.alpha.slice(0, 3)]).toEqual([0, 0, 255]);
+
+    const { applyRetainedMaskedPatch } = await import('./operationPlanRunner');
+    const native = { width: width * 2, height: height * 2, data: new Uint8Array(width * height * 16) };
+    for (let i = 0; i < native.data.length; i += 4) native.data.set(image.data.subarray(0, 4), i);
+    const kept = applyRetainedMaskedPatch(native, {
+      sourceSize: image, roi, patch: protectedPatch, mask: bounded.alpha, band: matte.band,
+      featherPx: 0, detail: 'none', workingSource: image,
+    });
+    for (const row of [0, 1]) {
+      const offset = row * native.width * 4;
+      expect(kept.data.slice(offset, offset + 16)).toEqual(native.data.slice(offset, offset + 16));
+    }
+    expect(kept.data).not.toEqual(native.data);
   });
 
   it('uses the original host solver when the worker is unavailable and propagates other errors', async () => {
@@ -176,7 +193,7 @@ describe('named paint recolour regressions', () => {
   });
 
   it.each([
-    'Make the wood handle terracotta (#B85D3B).',
+    'Recolor the grey wood-grain locker doors to a warm golden oak stain (#B68246), keeping the natural wood grain texture, black base plinth, and dark locks unchanged.',
     'Make this locker (#B85D3B).',
   ])('passes through the original planner call for %s', async goal => {
     const image = crop();
