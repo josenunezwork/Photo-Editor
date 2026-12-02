@@ -575,6 +575,104 @@ export function replayLocalMarkReplaceCrop(input: {
   );
 }
 
+function isNearlyAxisAlignedPanel(panel: QuadCorners, box: PixelRect): boolean {
+  const bounds = brandMarkBoxCorners(box);
+  const tol = Math.max(5, Math.min(box.width, box.height) * 0.08);
+  return panel.every((corner, i) => Math.hypot(corner.x - bounds[i]!.x, corner.y - bounds[i]!.y) <= tol);
+}
+
+function quadPerimeterClippedByMatte(
+  corners: QuadCorners,
+  alpha: Uint8Array,
+  width: number,
+  height: number,
+): boolean {
+  for (let edge = 0; edge < 4; edge++) {
+    const a = corners[edge]!;
+    const b = corners[(edge + 1) % 4]!;
+    const steps = Math.max(8, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y)));
+    for (let s = 0; s <= steps; s++) {
+      const t = s / steps;
+      const ix = Math.round(a.x + (b.x - a.x) * t);
+      const iy = Math.round(a.y + (b.y - a.y) * t);
+      if (ix < 0 || ix >= width || iy < 0 || iy >= height) return true;
+      if (alpha[iy * width + ix]! < 250) return true;
+    }
+  }
+  return false;
+}
+
+function isOpaqueRectangularAsset(asset: RgbaImage): boolean {
+  const { width: w, height: h, data } = asset;
+  if (w < 2 || h < 2) return false;
+  return data[3]! >= 200
+    && data[(w - 1) * 4 + 3]! >= 200
+    && data[(h - 1) * w * 4 + 3]! >= 200
+    && data[((h - 1) * w + w - 1) * 4 + 3]! >= 200;
+}
+
+/**
+ * Finds the largest axis-aligned rectangle strictly inside `alpha >= 250` within `box`
+ * that maximizes the placed scale of `asset`. Avoids clipping corners and borders of
+ * opaque rectangular labels when placed into rounded or irregular segmented mattes,
+ * while leaving solid rectangular mattes and non-rectangular shapes untouched.
+ */
+function resolveFlatPlacementBox(
+  alpha: Uint8Array,
+  width: number,
+  box: PixelRect,
+  asset: RgbaImage,
+): PixelRect {
+  if (!isOpaqueRectangularAsset(asset) || box.width < 8 || box.height < 8) return box;
+  const total = box.width * box.height;
+  let solid = 0;
+  for (let y = 0; y < box.height; y++) {
+    const row = (box.y + y) * width + box.x;
+    for (let x = 0; x < box.width; x++) {
+      if (alpha[row + x]! >= 250) solid++;
+    }
+  }
+  if (solid === total) return box;
+
+  const bw = box.width;
+  const bh = box.height;
+  const heights = new Int32Array(bw + 1);
+  const stack = new Int32Array(bw + 1);
+  let bestScale = 0;
+  let bestArea = 0;
+  let bestRect: PixelRect | null = null;
+
+  for (let y = 0; y < bh; y++) {
+    const row = (box.y + y) * width + box.x;
+    for (let x = 0; x < bw; x++) {
+      heights[x] = alpha[row + x]! >= 250 ? heights[x]! + 1 : 0;
+    }
+    heights[bw] = 0;
+    let top = 0;
+    for (let x = 0; x <= bw; x++) {
+      const hCur = heights[x]!;
+      while (top > 0 && heights[stack[top - 1]!]! > hCur) {
+        const h = heights[stack[--top]!]!;
+        const left = top === 0 ? 0 : stack[top - 1]! + 1;
+        const w = x - left;
+        if (w >= 8 && h >= 8) {
+          const scale = Math.min(w / asset.width, h / asset.height);
+          const area = w * h;
+          if (scale > bestScale + 1e-6 || (Math.abs(scale - bestScale) <= 1e-6 && area > bestArea)) {
+            bestScale = scale;
+            bestArea = area;
+            bestRect = { x: box.x + left, y: box.y + y - h + 1, width: w, height: h };
+          }
+        }
+      }
+      stack[top++] = x;
+    }
+  }
+
+  if (!bestRect || bestRect.width < bw * 0.7 || bestRect.height < bh * 0.7) return box;
+  return bestRect;
+}
+
 /**
  * Renders an asset into `rgbCrop` with aspect-preserving framing (`contain` fallback or
  * `corner-inset`), preserving the underlying surface under transparent pixels and applying
@@ -587,8 +685,9 @@ export function renderFlatAssetCrop(
   asset: RgbaImage,
   fit: 'contain' | 'corner-inset',
 ): RgbCrop {
-  const box = maskBoundingBox(alpha, rgbCrop.width, rgbCrop.height, 1);
-  if (!box) return { ...rgbCrop, data: rgbCrop.data.slice() };
+  const rawBox = maskBoundingBox(alpha, rgbCrop.width, rgbCrop.height, 1);
+  if (!rawBox) return { ...rgbCrop, data: rgbCrop.data.slice() };
+  const box = fit === 'contain' ? resolveFlatPlacementBox(alpha, rgbCrop.width, rawBox, asset) : rawBox;
   const insetFrac = fit === 'corner-inset' ? 0.06 : 0;
   const padX = Math.floor(box.width * insetFrac);
   const padY = Math.floor(box.height * insetFrac);
@@ -662,9 +761,15 @@ export function replayContainAssetCrop(input: {
     const panel = mattePanel ?? imagePanel;
     if (panel) {
       const corners = fitSurfaceArtwork(asset, panel, insetPx);
+      const clippedFrontSticker = Boolean(
+        corners
+        && isOpaqueRectangularAsset(asset)
+        && isNearlyAxisAlignedPanel(panel, box)
+        && quadPerimeterClippedByMatte(corners, alpha, rgbCrop.width, rgbCrop.height),
+      );
       if (!corners) {
         if (mattePanel) return null;
-      } else {
+      } else if (!clippedFrontSticker) {
         const surface = paintBrandMark(rgbCrop, asset, { kind: 'surface-quad', corners }, {
           allowed: alpha,
           surface: { finish, panel: box, ...(imagePanel ? { panelCorners: imagePanel } : {}) },
@@ -828,9 +933,15 @@ export const assetSourcePlugin: SourcePlugin = Object.freeze({
       if (panel) {
         // The rasterized panel edge can be half a pixel from the fitted line.
         const corners = fitSurfaceArtwork(asset, panel, 2);
+        const clippedFrontSticker = Boolean(
+          corners
+          && isOpaqueRectangularAsset(asset)
+          && isNearlyAxisAlignedPanel(panel, box)
+          && quadPerimeterClippedByMatte(corners, alpha, rgbCrop.width, rgbCrop.height),
+        );
         if (!corners) {
           if (mattePanel) throw new SourceUnavailableError('asset', 'The graphic does not fit on the measured surface.');
-        } else {
+        } else if (!clippedFrontSticker) {
           const finish = source.finish ?? 'print';
           const surface = paintBrandMark(rgbCrop, asset, { kind: 'surface-quad', corners }, {
             allowed: alpha,

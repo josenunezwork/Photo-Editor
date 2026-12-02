@@ -1143,7 +1143,7 @@ it('matches ribbed metal shading and keeps white labels bright on dark wood whil
   expect(whiteSample).toBeGreaterThan(230);
   expect(inkSample).toBeLessThan(35);
 
-  // 3. Flat white studio backdrop (r4 control): zero shading modulation, exact digital ink.
+  // 3. Flat white studio backdrop control: zero shading modulation, exact digital ink.
   const flatData = new Uint8Array(width * height * 4).fill(255);
   const flatRes = await runSourceWithContext(
     { asset: 'label', fit: 'contain' },
@@ -1154,4 +1154,77 @@ it('matches ribbed metal shading and keeps white labels bright on dark wood whil
   );
   expect(flatRes.data[(28 * width + 25) * 4]).toBe(248);
   expect(flatRes.data[(50 * width + 70) * 4]).toBe(20);
+});
+
+it('fits opaque rectangular artwork into the inscribed interior of rounded or irregular mattes without chopping borders', async () => {
+  const width = 160, height = 100;
+  const bgData = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const rib = Math.round(14 * Math.sin((x / 6) * Math.PI * 2));
+      const v = 175 + rib;
+      bgData.set([v, v, v, 255], (y * width + x) * 4);
+    }
+  }
+  const crop: RgbCrop = { width, height, roi: { x: 0, y: 0, width, height }, data: bgData };
+  // Rounded-rectangle sticker matte (120x60 bbox) with 10px rounded corners and a 2px top-left edge notch.
+  const alpha = new Uint8Array(width * height);
+  const bx = 20, by = 20, bw = 120, bh = 60, cr = 10;
+  for (let y = by; y < by + bh; y++) {
+    for (let x = bx; x < bx + bw; x++) {
+      const dx = Math.max(0, bx + cr - x, x - (bx + bw - 1 - cr));
+      const dy = Math.max(0, by + cr - y, y - (by + bh - 1 - cr));
+      if (dx * dx + dy * dy <= cr * cr) {
+        if (y < by + 2 && x < bx + 40) continue;
+        alpha[y * width + x] = 255;
+      }
+    }
+  }
+  const ring = computeRing(alpha, width, height, 8);
+
+  // Opaque rectangular label with a 12px dark border on all four sides and white interior.
+  const lw = 240, lh = 120;
+  const labelData = new Uint8Array(lw * lh * 4);
+  for (let y = 0; y < lh; y++) {
+    for (let x = 0; x < lw; x++) {
+      const isBorder = x < 12 || x >= lw - 12 || y < 12 || y >= lh - 12;
+      labelData.set(isBorder ? [20, 20, 20, 255] : [250, 250, 245, 255], (y * lw + x) * 4);
+    }
+  }
+  const result = await runSourceWithContext(
+    { asset: 'label', fit: 'contain' },
+    crop,
+    alpha,
+    ring,
+    { resolveAsset: () => ({ width: lw, height: lh, data: labelData }) },
+  );
+  expect({ hasSurface: Boolean(result.surfaceAsset), hasFlat: Boolean(result.flatAsset) }).toEqual({ hasSurface: false, hasFlat: true });
+
+  // Find the actual changed bounding box of the placed label.
+  let minX = width, minY = height, maxX = -1, maxY = -1;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const p = (y * width + x) * 4;
+      if (result.data[p] !== bgData[p] || result.data[p + 1] !== bgData[p + 1] || result.data[p + 2] !== bgData[p + 2]) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  expect(maxX - minX + 1).toBeGreaterThanOrEqual(90);
+  expect(maxY - minY + 1).toBeGreaterThanOrEqual(45);
+  // Every corner and perimeter pixel of the placed label must be an intact dark border pixel, not chopped by the rounded matte.
+  for (const [cx, cy] of [[minX, minY], [maxX, minY], [minX, maxY], [maxX, maxY]] as const) {
+    expect(result.data[(cy * width + cx) * 4]!).toBeLessThan(85);
+  }
+  for (let x = minX; x <= maxX; x++) {
+    expect(result.data[(minY * width + x) * 4]!).toBeLessThan(85);
+    expect(result.data[(maxY * width + x) * 4]!).toBeLessThan(85);
+  }
+  for (let y = minY; y <= maxY; y++) {
+    expect(result.data[(y * width + minX) * 4]!).toBeLessThan(85);
+    expect(result.data[(y * width + maxX) * 4]!).toBeLessThan(85);
+  }
 });
