@@ -170,7 +170,8 @@ describe('hand-kept source-closure lists cover their real import graphs', () => 
   });
 
   it('scripts/campaignEditions/core/installation.mjs SOURCE_FILES covers run.mjs and cli.ts', async () => {
-    const manifest = await import('./campaignEditions/core/installation.mjs') as {
+    const installationPath = './campaignEditions/core/installation.mjs';
+    const manifest = await import(installationPath) as {
       SOURCE_DIRECTORIES: string[];
       SOURCE_FILES: string[];
     };
