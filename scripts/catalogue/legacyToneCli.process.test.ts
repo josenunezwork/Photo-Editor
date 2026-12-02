@@ -45,9 +45,15 @@ async function outputDigest(root: string, input: string, reportHash?: string, re
         text = text.replace(manifestHash, '<verified-manifest>');
       }
       const timedFields = new Set(['timingsMs', 'elapsedMs', 'createdAt', 'elapsedSeconds', 'secondsPerOutput']);
+      // Additive two-tier verdict metadata on catalogue manifest rows postdates the 9eeaea790 digest pin;
+      // stripping only those keys keeps every rendered image, tone plan, report and legacy manifest field byte-locked.
+      const additiveManifestFields = basename(path) === 'manifest.json' && relative === ''
+        ? new Set(['tierVerdicts', 'feasibilityStatus'])
+        : null;
       // Execution time and the caller's temporary paths vary across machines and runs.
       const normalized = input === fixtures
-        ? JSON.stringify(JSON.parse(text, (key, value: unknown) => timedFields.has(key) ? undefined : value))
+        ? JSON.stringify(JSON.parse(text, (key, value: unknown) =>
+          timedFields.has(key) || additiveManifestFields?.has(key) ? undefined : value))
         : text;
       files[path] = digest(normalized);
     }
