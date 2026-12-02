@@ -1,6 +1,7 @@
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import type { Raster, Rgb, RgbCrop } from '@/lib/automation/generalImage/layerProgramTypes';
 import type { Size } from '@/lib/marketplace/types';
+import { facetPosition, fitSilhouetteFacet, renderSilhouetteFacet, type FacetBoundary } from './silhouetteFacetPartition';
 import { SourceUnavailableError } from './types';
 
 export interface SeamContinuation {
@@ -11,6 +12,7 @@ export interface SeamContinuation {
   readonly end: number;
   readonly startTones: readonly [Rgb, Rgb];
   readonly endTones: readonly [Rgb, Rgb];
+  readonly facet?: FacetBoundary;
 }
 
 interface Bounds {
@@ -168,6 +170,7 @@ export function renderSeamContinuation(
   original: RgbCrop, alpha: Uint8Array, seam: SeamContinuation,
   mapX = identity, mapY = identity, pixelWidth = 1, pixelHeight = 1,
 ): RgbCrop {
+  if (seam.facet) return renderSilhouetteFacet(original, alpha, seam.facet, mapX, mapY, pixelWidth, pixelHeight);
   const { width, height, data } = original;
   const out = data.slice();
   const { slope, intercept, transposed, start, end, startTones, endTones } = seam;
@@ -226,7 +229,11 @@ export function fitSeamContinuation(crop: RgbCrop, alpha: Uint8Array, scale: Siz
   const vertical = fitOrientation(crop, alpha, bounds, true, scale);
   if (horizontal && vertical) return null;
   const seam = horizontal ?? vertical;
-  return seam && interruptsBothSides(crop, alpha, seam) ? seam : null;
+  if (seam && interruptsBothSides(crop, alpha, seam)) return seam;
+  const facet = fitSilhouetteFacet(crop, alpha, bounds, scale);
+  if (!facet) return null;
+  const slope = (facet.endEdge - facet.startEdge) / (facet.end - facet.start);
+  return { ...facet, slope, intercept: facet.startEdge - slope * facet.start, facet };
 }
 
 export function continueSeam(crop: RgbCrop, alpha: Uint8Array, scale?: Size): RgbCrop {
@@ -247,10 +254,12 @@ export function missesWitnessedSeam(
   const offset = (u: number, v: number) =>
     ((roi.y + (transposed ? u : v)) * existing.width + roi.x + (transposed ? v : u)) * 4;
   for (let u = start; u <= end; u++) {
-    const v = slope * u + intercept;
+    const v = seam.facet ? facetPosition(seam.facet, u) : slope * u + intercept;
     const low = Math.floor(v) - 1, high = Math.ceil(v) + 1;
-    if (alpha[pixel(u, low)] !== 255 || alpha[pixel(u, high)] !== 255) continue;
+    const admittedLow = alpha[pixel(u, low)] === 255, admittedHigh = alpha[pixel(u, high)] === 255;
+    if (seam.facet ? !admittedLow && !admittedHigh : !admittedLow || !admittedHigh) continue;
     const a = offset(u, low), b = offset(u, high);
+    if (seam.facet && (existing.data[a + 3] !== 255 || existing.data[b + 3] !== 255)) continue;
     for (let c = 0; c < 3; c++) {
       error += Math.abs((existing.data[b + c]! - existing.data[a + c]!)
         - (candidate.data[b + c]! - candidate.data[a + c]!));
