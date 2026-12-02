@@ -391,7 +391,7 @@ it('writes a same-size fallback with native scale, actual fill and the applied L
   const edge = 1000;
   const pixels = new Uint8Array(edge * edge * 4).fill(255);
   for (let y = 205; y < 795; y++) {
-    for (let x = 205; x < 795; x++) pixels.set([70, 90, 110, 255], 4 * (y * edge + x));
+    for (let x = 105; x < 695; x++) pixels.set([70, 90, 110, 255], 4 * (y * edge + x));
   }
   const bytes = encodeRgba8Png({ width: edge, height: edge, data: pixels });
   await writeFile(join(fixture.input, 'product.png'), bytes);
@@ -422,6 +422,9 @@ it('writes a same-size fallback with native scale, actual fill and the applied L
   const outputs = result.rows[0]!.outputs;
   const png = await decodeRgba8Png(await readFile(join(options.out, outputs[0]!.path)));
   expect(png).toMatchObject({ width: edge, height: edge });
+  const outputPixel = (x: number) => Array.from(png.data.subarray(4 * (500 * edge + x), 4 * (500 * edge + x + 1)));
+  expect(outputPixel(150)).toEqual([255, 255, 255, 255]);
+  expect(outputPixel(750)).toEqual([70, 90, 110, 255]);
   const native = unzipSync(await readFile(join(options.out, outputs[1]!.path)));
   const applied = JSON.parse(new TextDecoder().decode(native['method.json']));
   expect(applied.artifact).toEqual({ ...method.artifact, whenTooSmall: 'keep-size' });
