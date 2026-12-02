@@ -17,7 +17,7 @@ import { cohortMaskPython, resolveLocalRemovalWorker, startCatalogueWorker } fro
 import { finishCleanPlate, prepareCleanPlate, registerCleanPlate } from './generatedCleanPlate';
 import { cleanPlateDigest } from './generatedCleanPlateReview';
 import { cleanPlateSpendCap, openCleanPlateLedger } from './generatedCleanPlateSpend';
-import { projectCatalogueFootprint, reviewCatalogueDraft, supportsShopReadyGrid } from './shopReadyRubric';
+import { projectCatalogueFootprint, reviewCatalogueDraft } from './shopReadyRubric';
 
 type Stage = 'sibling' | 'cohort' | 'clean-plate';
 type Attempt = { readonly draft?: Raster; readonly accepted?: boolean; readonly reason?: string; readonly evidence?: unknown };
@@ -165,7 +165,6 @@ async function reviewSibling(out: string, row: MaskRow, sibling: SiblingRow | un
 async function tryCleanPlate(id: string, { ground, support, atlas, matte }: Removal,
   ledger: () => Promise<SpendLedger>): Promise<Attempt> {
   const { native, working } = ground;
-  if (!supportsShopReadyGrid(native)) return { reason: 'native-audit-size-limit' };
   const plan = prepareCleanPlate(native, atlas.limit);
   if (!plan) return { reason: 'no-admitted-clean-plate-crop' };
   const call = await (await ledger()).generate(id, plan.quote, plan.payload);

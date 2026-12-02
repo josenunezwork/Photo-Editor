@@ -13,6 +13,7 @@ from cohortHardwareRecovery import (
     PhotoOpacityFit,
     _ensure_bool_mask,
     _ensure_rgba,
+    _ink_chroma_unit,
     _nearest_clean_substrate,
     _linear_to_srgb,
     _rgb_gradients,
@@ -77,22 +78,15 @@ def _luma(rgba: np.ndarray) -> np.ndarray:
     return 0.299 * rgb[..., 0] + 0.587 * rgb[..., 1] + 0.114 * rgb[..., 2]
 
 
-def detect_clean_hardware_centroids(
-    image_rgba: np.ndarray,
-    excluded_mask: np.ndarray | None = None,
+def _detect_luma_centroids(
+    luma: np.ndarray,
+    allowed: np.ndarray,
     *,
     min_area: int = 16,
     max_area: int = 2400,
 ) -> tuple[tuple[float, float], ...]:
-    """Detect compact high-contrast hardware features (locks, rivets, number plates) outside excluded_mask."""
-    img = _ensure_rgba(image_rgba, "image_rgba")
-    shape = img.shape[:2]
-    excl = _ensure_bool_mask(excluded_mask, shape, False)
-    allowed = ~excl & (img[..., 3] == 255)
     if not np.any(allowed):
         return ()
-
-    luma = _luma(img)
     local_bg = ndi.gaussian_filter(luma, sigma=6.0)
     contrast = np.abs(luma - local_bg)
     sigma = max(3.0, float(np.percentile(contrast[allowed], 60)))
@@ -112,6 +106,21 @@ def detect_clean_hardware_centroids(
         centroids.append((float(xs.mean()) + box[1].start, float(ys.mean()) + box[0].start))
     centroids.sort(key=lambda pt: (round(pt[1], 1), round(pt[0], 1)))
     return tuple(centroids)
+
+
+def detect_clean_hardware_centroids(
+    image_rgba: np.ndarray,
+    excluded_mask: np.ndarray | None = None,
+    *,
+    min_area: int = 16,
+    max_area: int = 2400,
+) -> tuple[tuple[float, float], ...]:
+    """Detect compact high-contrast hardware features (locks, rivets, number plates) outside excluded_mask."""
+    img = _ensure_rgba(image_rgba, "image_rgba")
+    shape = img.shape[:2]
+    excl = _ensure_bool_mask(excluded_mask, shape, False)
+    allowed = ~excl & (img[..., 3] == 255)
+    return _detect_luma_centroids(_luma(img), allowed, min_area=min_area, max_area=max_area)
 
 
 def _fundamental_pitch(diffs: np.ndarray, min_pitch: float = 14.0, tol: float = 4.0) -> float:
@@ -386,6 +395,7 @@ def detect_duplicated_donor_hardware(
     inverted_rgb: np.ndarray | None = None,
     nullspace_snr: np.ndarray | None = None,
     unsupported_centroids: list[tuple[float, float]] | None = None,
+    whole_context: dict | None = None,
 ) -> tuple[DuplicateHardwareMatch, ...]:
     """
     Detect donor-cloned hardware stamps (e.g., duplicate 2P plate) introduced inside
@@ -442,6 +452,20 @@ def detect_duplicated_donor_hardware(
         image = image_planes[index].astype(np.float64)
         return np.fft.rfft2(image * image if square else image, s=grid)
 
+    ctx_planes = None
+    ctx_spectrum = None
+    if whole_context is not None:
+        ctx_luma = whole_context["drf_luma"].astype(np.float32)
+        ctx_hp = ctx_luma - ndi.gaussian_filter(ctx_luma, sigma=5.0)
+        ctx_planes = (ctx_luma, ctx_hp)
+
+        @lru_cache(maxsize=4)
+        def _ctx_spec(index, grid, square):
+            image = ctx_planes[index].astype(np.float64)
+            return np.fft.rfft2(image * image if square else image, s=grid)
+
+        ctx_spectrum = _ctx_spec
+
     h, w = shape
     matches: list[DuplicateHardwareMatch] = []
 
@@ -461,17 +485,18 @@ def detect_duplicated_donor_hardware(
         src_e = float(np.mean(g_inv[tight]))
         drf_e = float(np.mean(g_drf[tight]))
         del_e = float(np.mean(g_delta[tight]))
-        if del_e < 12.0 or drf_e <= src_e:
+        dot_g = float(np.sum(gx_inv[tight] * gx_drf[tight] + gy_inv[tight] * gy_drf[tight]))
+        dir_drf = dot_g / max(float(np.sum(gx_drf[tight] ** 2 + gy_drf[tight] ** 2)), 1e-6)
+        # Existing source rails and hardware edges can shift slightly or sharpen by a few percent;
+        # require genuinely introduced structure that is not already aligned with the unmixed source.
+        if del_e < 12.0 or drf_e <= 1.12 * src_e or dir_drf >= 0.65:
             continue
 
         height, width = y1 - y0, x1 - x0
-        if nullspace_snr is not None:
+        compact = max(height, width) <= 85 and max(height / width, width / height) <= 8
+        if nullspace_snr is not None and not compact:
             # Long connected rails and enclosure silhouettes are not hardware stamps.
-            if max(height, width) > 85 or max(height / width, width / height) > 8:
-                continue
-            snr_samples = nullspace_snr[tight & introduced]
-            if unsupported_centroids is not None and snr_samples.size and np.percentile(snr_samples, 90) < 2.0:
-                unsupported_centroids.append((float(xs.mean()), float(ys.mean())))
+            continue
 
         py0, py1 = max(0, y0 - 1), min(h, y1 + 1)
         px0, px1 = max(0, x0 - 1), min(w, x1 + 1)
@@ -508,6 +533,34 @@ def detect_duplicated_donor_hardware(
             key=lambda item: item[0],
         )
 
+        if best_ncc < ncc_threshold and whole_context is not None and ctx_planes is not None and ctx_spectrum is not None:
+            # Search the downsampled whole-image context so donor stamps copied from outside a
+            # high-resolution ROI are still caught within bounded FFT memory.
+            ctx_h, ctx_w = ctx_planes[0].shape
+            sx = ctx_w / float(whole_context["full_width"])
+            sy = ctx_h / float(whole_context["full_height"])
+            roi_sx = whole_context["roi_width"] / float(w)
+            roi_sy = whole_context["roi_height"] / float(h)
+            cx0 = max(0, int(np.floor((whole_context["roi_x"] + px0 * roi_sx) * sx)))
+            cy0 = max(0, int(np.floor((whole_context["roi_y"] + py0 * roi_sy) * sy)))
+            cx1 = min(ctx_w, int(np.ceil((whole_context["roi_x"] + px1 * roi_sx) * sx)))
+            cy1 = min(ctx_h, int(np.ceil((whole_context["roi_y"] + py1 * roi_sy) * sy)))
+            if (cy1 - cy0) >= 3 and (cx1 - cx0) >= 3:
+                cbox = (cx0, cy0, cx1, cy1)
+                def ctx_fft_for(index):
+                    return lambda grid, square: ctx_spectrum(index, grid, square)
+                cncc_luma, cdonor_luma = _fft_zncc_best_match(ctx_planes[0], ctx_planes[0][cy0:cy1, cx0:cx1], cbox, ctx_fft_for(0))
+                cncc_hp, cdonor_hp = _fft_zncc_best_match(ctx_planes[1], ctx_planes[1][cy0:cy1, cx0:cx1], cbox, ctx_fft_for(1))
+                ctx_best, ctx_donor = max(((cncc_luma, cdonor_luma), (cncc_hp, cdonor_hp)), key=lambda item: item[0])
+                if ctx_best > best_ncc:
+                    best_ncc = ctx_best
+                    donor_bbox = (
+                        int(round((ctx_donor[0] / sx - whole_context["roi_x"]) / roi_sx)),
+                        int(round((ctx_donor[1] / sy - whole_context["roi_y"]) / roi_sy)),
+                        int(round((ctx_donor[2] / sx - whole_context["roi_x"]) / roi_sx)),
+                        int(round((ctx_donor[3] / sy - whole_context["roi_y"]) / roi_sy)),
+                    )
+
         if best_ncc >= ncc_threshold:
             offset = (px0 - donor_bbox[0], py0 - donor_bbox[1])
             matches.append(DuplicateHardwareMatch(
@@ -520,6 +573,28 @@ def detect_duplicated_donor_hardware(
                 draft_energy=drf_e,
                 area=int(ys.size),
             ))
+        elif nullspace_snr is not None and unsupported_centroids is not None:
+            snr_samples = nullspace_snr[tight & introduced]
+            flat_source = snr_samples.size > 0 and float(np.percentile(snr_samples, 90)) < 2.0
+            # Detect compact 2D hardware invented in place of faint source features (e.g. a handle over rivets).
+            luma_crop = luma_drf[y0:y1, x0:x1]
+            lx = ndi.sobel(luma_crop, axis=1) / 4.0
+            ly = ndi.sobel(luma_crop, axis=0) / 4.0
+            local_mask = tight[y0:y1, x0:x1]
+            jxx = float(np.sum(lx[local_mask] ** 2))
+            jyy = float(np.sum(ly[local_mask] ** 2))
+            jxy = float(np.sum(lx[local_mask] * ly[local_mask]))
+            tr = jxx + jyy
+            disc = float(np.sqrt(max(0.0, (jxx - jyy) ** 2 + 4.0 * jxy * jxy)))
+            isotropy = 0.5 * (tr - disc) / max(0.5 * (tr + disc), 1e-6)
+            replaced_with_2d = (
+                drf_e >= 1.8 * src_e
+                and dir_drf < 0.25
+                and float(np.mean(diff_rgb[tight])) >= 20.0
+                and isotropy >= 0.20
+            )
+            if flat_source or replaced_with_2d:
+                unsupported_centroids.append((float(xs.mean()), float(ys.mean())))
 
     return tuple(matches)
 
@@ -540,6 +615,7 @@ def audit_hardware_inventory(
     ncc_threshold: float = 0.78,
     snr_threshold: float = 4.5,
     minimum_edge_retention: float | None = None,
+    whole_context: dict | None = None,
 ) -> HardwareInventoryReport:
     """Audit a candidate draft for erased hardware, duplicated donor plates, and lattice mismatches."""
     src = _ensure_rgba(source_rgba, "source_rgba")
@@ -554,34 +630,75 @@ def audit_hardware_inventory(
         shadow_cover=shadow_cover, shadow_rgb=shadow_rgb,
         protected_mask=prot, snr_threshold=snr_threshold,
     )
-    def loses_hardware(island):
-        if minimum_edge_retention is None:
-            return island.erased
-        return island.snr >= snr_threshold and island.energy_ratio < minimum_edge_retention
-
-    erased = tuple(island for island in islands if loses_hardware(island))
-    intact = tuple(island for island in islands if not loses_hardware(island))
     unsupported: list[tuple[float, float]] = []
     snr = None
+    overlay_rim = np.zeros(shape, dtype=bool)
+    sigma_non_rim = 2.2
+    null_grad = None
     writable = auth & ~prot & (src[..., 3] == 255) & (drf[..., 3] == 255)
     if minimum_edge_retention is not None and np.any(writable):
         alpha, cover = opacity_fit.alpha_map, opacity_fit.cover_map
         bg = _nearest_clean_substrate(src[..., :3], (alpha > 0.02) | (cover > 0.02) | prot | (src[..., 3] != 255))
         null_grad = compute_ink_nullspace_gradient(src, np.asarray(ink_rgb), alpha_map=alpha, cover_map=cover, local_bg_rgb=bg)
         snr = null_grad / max(2.2, float(np.percentile(null_grad[writable], 25)))
+        # Glyph-to-shadow rims carry steep ink/shadow transitions and 4:2:0 chroma ringing that do not
+        # represent underlying hardware. Tie erased-island SNR to the photo's non-rim noise floor.
+        u_ink = _ink_chroma_unit(np.asarray(ink_rgb, dtype=np.float32))
+        if u_ink is not None:
+            src_chroma = np.tensordot(src[..., :3].astype(np.float32), u_ink, axes=([-1], [0]))
+            g_chroma = np.hypot(ndi.sobel(src_chroma, axis=1) / 4.0, ndi.sobel(src_chroma, axis=0) / 4.0)
+        else:
+            g_chroma = np.zeros(shape, dtype=np.float32)
+        g_cover = np.hypot(ndi.sobel(cover, axis=1) / 4.0, ndi.sobel(cover, axis=0) / 4.0)
+        overlay_rim = ndi.binary_dilation((g_chroma > 10.0) | (g_cover > 0.06), iterations=2)
+        non_rim_w = writable & ~overlay_rim
+        if int(non_rim_w.sum()) >= 64:
+            sigma_non_rim = max(2.2, float(np.percentile(null_grad[non_rim_w], 50)))
+        else:
+            sigma_non_rim = max(2.2, float(np.percentile(null_grad[writable], 25)))
+
+    def loses_hardware(island):
+        if minimum_edge_retention is None:
+            return island.erased
+        if not island.erased:
+            return False
+        if island.energy_ratio >= minimum_edge_retention or island.directional_alignment >= 0.45:
+            return False
+        if null_grad is None:
+            return island.snr >= snr_threshold
+        non_rim = island.mask & ~overlay_rim
+        if int(non_rim.sum()) < 8:
+            return False
+        return float(np.percentile(null_grad[non_rim], 90)) / sigma_non_rim >= snr_threshold
+
+    erased = tuple(island for island in islands if loses_hardware(island))
+    intact = tuple(island for island in islands if not loses_hardware(island))
     duplicated = detect_duplicated_donor_hardware(
         src, drf, auth, ink_rgb=ink_rgb, glyph_cover=glyph_cover,
         overlay_mask=overlay_mask, cohort_opacity=cohort_opacity,
         shadow_cover=shadow_cover, shadow_rgb=shadow_rgb,
         protected_mask=prot, ncc_threshold=ncc_threshold,
         inverted_rgb=inverted, nullspace_snr=snr, unsupported_centroids=unsupported,
+        whole_context=whole_context,
     )
 
-    clean_pts = (
-        tuple(clean_centroids)
-        if clean_centroids is not None
-        else detect_clean_hardware_centroids(src, excluded_mask=auth | prot)
-    )
+    if clean_centroids is not None:
+        clean_pts = tuple(clean_centroids)
+    elif whole_context is not None:
+        ctx_src_luma = whole_context["src_luma"].astype(np.float32)
+        ctx_allowed = ~whole_context["excluded"]
+        ctx_pts = _detect_luma_centroids(ctx_src_luma, ctx_allowed)
+        ctx_h, ctx_w = ctx_src_luma.shape
+        sx = ctx_w / float(whole_context["full_width"])
+        sy = ctx_h / float(whole_context["full_height"])
+        roi_sx = whole_context["roi_width"] / float(shape[1])
+        roi_sy = whole_context["roi_height"] / float(shape[0])
+        clean_pts = tuple(
+            ((cx / sx - whole_context["roi_x"]) / roi_sx, (cy / sy - whole_context["roi_y"]) / roi_sy)
+            for cx, cy in ctx_pts
+        )
+    else:
+        clean_pts = detect_clean_hardware_centroids(src, excluded_mask=auth | prot)
     cand_pts = [island.centroid for island in intact] + [
         (0.5 * (m.bbox[0] + m.bbox[2]), 0.5 * (m.bbox[1] + m.bbox[3])) for m in duplicated
     ]

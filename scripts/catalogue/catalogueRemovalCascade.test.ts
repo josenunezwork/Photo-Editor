@@ -129,7 +129,7 @@ it('reaches the native catalogue runner with registered cases and preserves all 
   }
 }, 75_000);
 
-it('holds an opaque plate before sibling search, publishes a qualified sibling and sends only the remaining failure to the ledger', async () => {
+it('holds an opaque plate, publishes a native sibling and sends only the remaining full-size failure to the stubbed carrier', async () => {
   await mkdir('.tmp', { recursive: true });
   const base = await mkdtemp(join(process.cwd(), '.tmp', 'class-cascade-routes-'));
   const input = join(base, 'input'), out = join(base, 'out'), census = join(base, 'census.json');
@@ -140,7 +140,7 @@ it('holds an opaque plate before sibling search, publishes a qualified sibling a
   const ids = ['v2-catalogue-mask-0000', 'v2-catalogue-mask-0001', 'v2-catalogue-mask-0002'];
   const [opaque, sibling, localFailure] = ids;
   const inkRgb = [224, 36, 23] as const;
-  const width = 160, height = 120;
+  const width = 1600, height = 1280;
   const seedBox = [44, 24, 124, 96] as const;
   const cohorts = { opaque: { inkRgb, opacity: 1 }, translucent: { inkRgb, opacity: 0.64 } };
   const worker: GeneralImageWorkerPort = {
@@ -263,7 +263,8 @@ it('holds an opaque plate before sibling search, publishes a qualified sibling a
     expect(finish).toHaveBeenCalledOnce();
     const checked = await finish.mock.results[0]!.value;
     expect(checked.metrics.gridsFinished).toBe(1);
-    expect(checked.metrics.shopReady.native).toMatchObject({ reached: 1, final: { outsideWrites: 0, alphaChanges: 0 } });
+    expect(checked.metrics.shopReady.native).toMatchObject({ auditMode: 'roi-native', reached: 1,
+      final: { outsideWrites: 0, alphaChanges: 0 } });
     expect(checked.metrics.shopReady.preview).toMatchObject({ reached: 1, final: { outsideWrites: 0, alphaChanges: 0 } });
 
     const unsafe = { ...draft, data: draft.data.slice() };
@@ -282,9 +283,9 @@ cascade_candidate(out, row, dict(decision, candidateSha256=candidate_hash))
 `;
     await expect(execute('python3.11', ['-I', '-B', '-c', checkPublication, out, cleanPlateDigest(unsafeBytes)]))
       .rejects.toThrow('Cascade candidate changed locked native pixels');
-    console.info('Cascade reach: 1 Class H hold, 1 sibling publication, 1 local failure, 1 mocked plate on a shared preview/native grid, 1 protected-pixel publication rejection');
+    console.info(`Cascade reach: 1 Class H hold, 1 sibling publication, 1 local failure, 1 mocked plate audited at ${width * height} pixels, 1 protected-pixel publication rejection`);
   } finally {
     vi.restoreAllMocks();
     await rm(base, { recursive: true, force: true });
   }
-}, 45_000);
+}, 75_000);

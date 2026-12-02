@@ -5,7 +5,6 @@ const reason: Readonly<Record<string, string>> = {
   'occluded-complex-product': 'The artwork hides product details.',
   'source-too-small': 'The original image is too small.',
   'shop-ready-review': 'The removal did not pass the quality checks.',
-  'native-audit-size-limit': 'The quality checks could not verify this image at its original size.',
   'local-evidence-unavailable': 'The local quality checks were unavailable.',
   'clean-plate-reservation-denied': 'The image service could not start within the spending limit.',
   'no-registered-artwork': 'The artwork could not be matched to this photo.',

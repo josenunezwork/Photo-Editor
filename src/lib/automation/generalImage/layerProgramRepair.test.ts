@@ -1,6 +1,6 @@
 import { partitionProgramAroundLayer } from './layerProgramContract';
 import { describe, expect, it, vi } from 'vitest';
-import type { Doubt, LayerProgram } from './layerProgramTypes';
+import type { CandidateRankerFn, Doubt, LayerProgram, PartAtlas, Raster } from './layerProgramTypes';
 import { parseLayerProgram } from './layerProgramContract';
 import {
   COMPETITION_ALT_RUNG_PREFIX,
@@ -12,12 +12,20 @@ import {
   nextRepair,
   nextRepairWithContext,
   recordLayerProgramAttempt,
+  repairLayerProgramDraft,
+  surgicalCandidateWins,
   resolveRepairActionForDoubt,
   spliceLayerProgramRepair,
   tryParametricFollowupDiff,
   triedRungsForLayer,
   type CompetitionAlternative,
 } from './layerProgramRepair';
+import { runLayerProgramFlow } from '@/automationRuntime/generalImage/layerProgramFlow';
+import { buildLayerProgramOperationRaster, renderNativeLayerProgramPublication } from './layerProgramKeep';
+import { computeRasterDigest, type LayerProgramExecutionResult } from './layerProgramRunner';
+import { sliceDestinationRoi } from './detailTransfer';
+import { projectWriteScope } from './matteExpr';
+import { previewNativeRoi, retainNativeRoi } from './nativeRoiExecution';
 import { REVIEW_PRIMITIVES } from './reviewContract';
 
 const baseProgram: LayerProgram = {
@@ -465,5 +473,142 @@ describe('layerProgramRepair', () => {
         expect(res.suggestedFix.rung.length).toBeGreaterThan(3);
       }
     }
+  });
+});
+
+
+function removalDraft() {
+  const size = { width: 64, height: 48 };
+  const roi = { x: 0, y: 0, ...size };
+  const pixel = (x: number, y: number) => y * size.width + x;
+  const data = new Uint8Array(size.width * size.height * 4);
+  const core = new Uint8Array(data.length / 4);
+  const mask = new Uint8Array(data.length / 4);
+  const protectedPixel = pixel(39, 20);
+  for (let y = 0; y < size.height; y++) for (let x = 0; x < size.width; x++) {
+    const p = pixel(x, y);
+    data.set([130, 130, 130, 255], p * 4);
+    if (x >= 2 && x < 61 && y >= 2 && y < 45 && p !== protectedPixel) mask[p] = 255;
+    if (x === 8 && y >= 12 && y < 28) core[p] = 255;
+  }
+  const truth = { ...size, data: data.slice() };
+  const source = { ...size, data: data.slice() };
+  const draft = { ...size, data: data.slice() };
+  for (let p = 0; p < core.length; p++) if (core[p]) source.data.set([231, 31, 29, 255], p * 4);
+  for (let y = 18; y < 25; y++) for (let x = 38; x < 45; x++) {
+    if (mask[pixel(x, y)]) draft.data.set([140, 140, 140, 255], pixel(x, y) * 4);
+  }
+  const atlas: PartAtlas = {
+    workingSize: size, nativeSize: size,
+    getMask: (_part, _grid, box = roi) => projectWriteScope(mask, size, size, box),
+    getMarkCore: (_part, _grid, box = roi) => projectWriteScope(core, size, size, box),
+    isReliable: () => true, listParts: () => ['mark'], listPicks: () => [],
+  };
+  const program: LayerProgram = { ...baseProgram, reframe: null, post: [], queries: [],
+    intent: [{ id: 'remove-intent', say: 'Remove the printed mark.', layerId: 'mark' }],
+    pre: [{ id: 'mark', kind: 'patch', where: { part: 'mark' }, source: { op: 'remove-mark', params: {} }, detail: 'none' }] };
+  return { size, roi, truth, source, draft, core, mask, atlas, program, pixel };
+}
+
+describe('deterministic post-draft layer repair', () => {
+  it('runs before review and publishes the same clipped repair on the native grid', async () => {
+    const { size, roi, truth, source, draft, mask, atlas, program } = removalDraft();
+    let arrival: LayerProgramExecutionResult | undefined;
+    const review = vi.fn(async () => ({ state: 'clean' as const, doubts: [] }));
+    const propose = vi.fn(async () => null);
+    const signal = new AbortController().signal;
+    const flow = await runLayerProgramFlow({
+      programId: program.programId, sourceSha256: program.sourceSha256, goal: 'Remove the printed mark.',
+      existingProgram: program, workingSource: source, atlas, pace: 'until-complete', imageServicesAllowed: false,
+      sharePreviews: false, steerEpoch: 0, signal, isSteerEpochCurrent: () => true, review, propose,
+      scene: { working: size, native: size, backdrop: 'uncertain', subject: null, tilt: null,
+        corners: [], parts: [], logoReference: false, upscale: false },
+      writePermissionMask: { alpha: mask, size },
+      competitionConfig: { enabledKinds: { removal: false } },
+      groundQuery: () => { throw new Error('The mark is already grounded.'); },
+      runSource: (_source, crop) => ({ ...crop, data: sliceDestinationRoi(draft, crop.roi) }),
+      onDraftArrived: ({ execution }) => { arrival ??= execution; },
+    });
+    expect(flow.status).toBe('completed');
+    expect(arrival?.raster.data).toEqual(truth.data);
+    expect(arrival?.retainedPatches).toHaveLength(2);
+    expect(review).not.toHaveBeenCalled();
+    expect(propose).not.toHaveBeenCalled();
+    const steps = buildLayerProgramOperationRaster(arrival!).programSteps!;
+    const publication = await renderNativeLayerProgramPublication(source, steps, signal, mask);
+    expect(publication.after.data).toEqual(truth.data);
+    expect(steps).toHaveLength(2);
+    const surgery = arrival!.retainedPatches[1]!;
+    const untouched = repairLayerProgramDraft(program, { ...arrival!, retainedPatches: [arrival!.retainedPatches[0]!] },
+      atlas, [{ alpha: mask, size }]);
+    await expect(untouched).resolves.toBeNull();
+    expect(surgery.nativeRoi?.roi.width).toBeLessThanOrEqual(roi.width);
+  });
+
+  it('replays a retained native checkpoint without resampling a repair across the permission edge', async () => {
+    const { size, roi, truth, source, draft, core, mask, atlas, program, pixel } = removalDraft();
+    const working = { width: 32, height: 24 };
+    const workingRoi = { x: 0, y: 0, ...working };
+    const workingSource = { ...working, data: new Uint8Array(working.width * working.height * 4) };
+    for (let p = 0; p < workingSource.data.length; p += 4) workingSource.data.set([130, 130, 130, 255], p);
+    const initial = retainNativeRoi(size, roi, source.data, draft, mask);
+    const alpha = new Uint8Array(working.width * working.height).fill(255);
+    const baseline = previewNativeRoi({ ...workingSource, roi: workingRoi }, initial, working, alpha);
+    const nativeAtlas: PartAtlas = {
+      ...atlas,
+      workingSize: working,
+      getMarkCore: (_part, grid, area = roi) => grid === 'native-roi' ? projectWriteScope(core, size, size, area) : null,
+    };
+    const execution: LayerProgramExecutionResult = {
+      raster: baseline, outputDigest: await computeRasterDigest(baseline), steerEpoch: 0, target: 'preview',
+      cacheHits: 0, cacheMisses: 1, reframeFromCache: false, reframeFrame: null, retainedAdjustments: [], aborted: false,
+      traces: [{ section: 'pre', layerId: 'mark', kind: 'patch', parentDigest: '', layerHash: 'base', outputDigest: 'first',
+        fromCache: false, roi: workingRoi, matteReliable: true, changedPixels: 1, outsideMatteMaxDelta: 0 }],
+      retainedPatches: [{
+        section: 'pre', layerId: 'mark', roi: workingRoi, sourceSize: working, patch: baseline, workingSource,
+        alpha, band: new Uint8Array(alpha.length), detail: 'none', nativeRoi: initial, nativeWriteLimit: () => mask,
+      }],
+    };
+    const signal = new AbortController().signal;
+    const locked = mask.slice();
+    locked[pixel(40, 20)] = 0;
+    const result = await repairLayerProgramDraft(program, execution, nativeAtlas, [{ alpha: locked, size }]);
+    expect(result?.execution.outputDigest).not.toBe(execution.outputDigest);
+    const steps = buildLayerProgramOperationRaster(result!.execution).programSteps!;
+    const native = await renderNativeLayerProgramPublication(source, steps, signal, mask);
+    const expected = truth.data.slice();
+    expected.set(draft.data.subarray(pixel(40, 20) * 4, (pixel(40, 20) + 1) * 4), pixel(40, 20) * 4);
+    expect(native.after.data).toEqual(expected);
+  });
+});
+
+describe('scoped repair comparison', () => {
+  const resultFor = (winner: 'A' | 'B') => ({ winner, ranking: [winner, winner === 'A' ? 'B' : 'A'] as const,
+    reason: 'Local comparison.', defectBox: null });
+  it.each([
+    { first: 'B', swapped: 'A', accepted: true },
+    { first: 'A', swapped: 'A', accepted: false },
+    { first: 'B', swapped: 'B', accepted: false },
+    { first: 'B', swapped: null, accepted: false },
+  ] as const)('accepts a repair only when both orders choose it (%o)', async ({ first, swapped, accepted }) => {
+    const { source, draft, truth, mask } = removalDraft();
+    const rank = vi.fn<CandidateRankerFn>().mockResolvedValueOnce(resultFor(first))
+      .mockResolvedValueOnce(swapped && resultFor(swapped));
+    const result = await surgicalCandidateWins(source, draft, truth, mask, 'mark', 'Remove the mark.', rank, new AbortController().signal);
+    expect(result).toEqual({ accepted, calls: 2 });
+    expect(rank.mock.calls.map(([comparison]) => comparison.pairwise)).toEqual([true, true]);
+    expect(rank.mock.calls[0]![0].contactSheet.data).not.toEqual(rank.mock.calls[1]![0].contactSheet.data);
+  });
+
+  it('rejects a protected write and an identical candidate before any review call', async () => {
+    const { source, draft, truth, mask, pixel } = removalDraft();
+    const attack: Raster = { ...truth, data: truth.data.slice() };
+    attack.data[pixel(39, 20) * 4] = 128;
+    const rank = vi.fn<CandidateRankerFn>();
+    for (const candidate of [attack, draft]) {
+      const result = await surgicalCandidateWins(source, draft, candidate, mask, 'mark', 'Remove the mark.', rank, new AbortController().signal);
+      expect(result).toEqual({ accepted: false, calls: 0 });
+    }
+    expect(rank).not.toHaveBeenCalled();
   });
 });
