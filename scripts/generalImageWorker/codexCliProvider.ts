@@ -242,9 +242,11 @@ export function createCodexCliGeneralImageProviderBackend(options: CodexCliGener
             if (result.usageLimited && reported !== CODEX_CLI_USAGE_LIMIT) { reported = CODEX_CLI_USAGE_LIMIT; options.onUnavailable?.(CODEX_CLI_USAGE_LIMIT); }
             const cause = 'transport' in process ? codexAppServerRefusalCause({ ...result, receipt: process }) : codexProcessRefusalCause({ ...result, receipt: process });
             const detail = 'transport' in process ? process.protocolFailure : null;
-            const schemaRejected = Boolean(detail?.schemaRejected || (!('transport' in process) && result.schemaRejected));
+            const execSchemaRejected = !('transport' in process) && 'schemaRejected' in result && result.schemaRejected === true;
+            const execHttpStatus = !('transport' in process) && 'providerHttpStatus' in result ? result.providerHttpStatus : undefined;
+            const schemaRejected = Boolean(detail?.schemaRejected || execSchemaRejected);
             const tags = schemaRejected
-              ? ['schema-rejected', detail?.httpStatus ?? (!('transport' in process) ? result.providerHttpStatus : undefined)].filter(value => value !== undefined)
+              ? ['schema-rejected', detail?.httpStatus ?? execHttpStatus].filter(value => value !== undefined)
               : [process.failure ?? 'exit', detail?.serverError, detail?.httpStatus].filter(value => value !== undefined);
             // A refusal proven to happen before dispatch releases its hold instead of leaving it unconfirmed.
             const Refusal = dispatched ? GeneralImageModelTurnError : UnsentModelTurnError;

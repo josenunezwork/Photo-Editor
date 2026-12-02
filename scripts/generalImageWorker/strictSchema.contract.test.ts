@@ -195,7 +195,7 @@ describe('strict structured-output schema guard across all worker schemas', () =
         review: {
           instructions: 'Review repair.', allowedLayerIds: ['l-1'],
           deltaReview: { openFindings: [{ findingId: 'f-1', layerId: 'l-1', primitive: 'seam', about: 'what', box: null, note: 'Edge.' }], changedBox: { left: 0, top: 0, right: 2000, bottom: 2000 } },
-          groundingQuestions: [{ queryId: 'q-1', noun: 'badge', candidates: [{ pick: 3, label: 'Badge', box: { left: 7800, top: 8000, right: 9800, bottom: 9800 } }] }],
+          groundingQuestions: [{ queryId: 'q-1', layerId: 'l-1', noun: 'badge', candidates: [{ pick: 3, label: 'Badge', box: { left: 7800, top: 8000, right: 9800, bottom: 9800 } }] }],
         },
       }],
       ['review-rank', { mode: 'review', scene: fullScene, review: { instructions: 'Rank A/B.', allowedLayerIds: ['l-1'], candidateLabels: ['A', 'B'], candidateRejections: true }, refusedRungs: [] }],
@@ -254,6 +254,8 @@ describe('strict structured-output schema guard across all worker schemas', () =
     const sheetH = GENERAL_IMAGE_COLLECTION_SAMPLE_SHEET_LIMITS.cellHeight;
     const samplePng = renderGeneralImagePreviewFromBytes(sheetW, sheetH, new Uint8Array(sheetW * sheetH * 4).fill(200), 'sheet', 'source', Math.max(sheetW, sheetH));
     const tinyPng = renderGeneralImagePreviewFromBytes(4, 4, new Uint8Array(64).fill(180), 'src', 'source', 4);
+    const candA = renderGeneralImagePreviewFromBytes(4, 4, new Uint8Array(64).fill(180), 'cand-a', 'candidate', 4);
+    const candB = renderGeneralImagePreviewFromBytes(4, 4, new Uint8Array(64).fill(180), 'cand-b', 'candidate', 4);
 
     const collectionRepairContract = prepareGeneralImageCollectionRepairModelContract({
       taskId: 'repair-1',
@@ -267,8 +269,8 @@ describe('strict structured-output schema guard across all worker schemas', () =
       parameters: [{ name: 'exposure', min: -1, max: 1, current: 0 }],
       negative: { verdict: 'revise', summary: 'Too dark.', issues: ['Dark'] },
       previews: {
-        source: { width: 4, height: 4, dataUrl: tinyPng.dataUrl },
-        rejectedResult: { width: 4, height: 4, dataUrl: tinyPng.dataUrl },
+        source: tinyPng,
+        rejectedResult: candA,
       },
     });
 
@@ -290,8 +292,6 @@ describe('strict structured-output schema guard across all worker schemas', () =
       },
     });
 
-    const candA = renderGeneralImagePreviewFromBytes(4, 4, new Uint8Array(64).fill(180), 'cand-a', 'candidate', 4);
-    const candB = renderGeneralImagePreviewFromBytes(4, 4, new Uint8Array(64).fill(180), 'cand-b', 'candidate', 4);
     const makeCoverage = () => ({
       individualFullView: true, nativeDetail: false, wholeNativeView: false,
       nativeDetailRects: [], sheetTriage: false, detailUnavailable: true,

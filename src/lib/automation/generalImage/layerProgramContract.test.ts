@@ -622,7 +622,7 @@ describe('layerProgramContract', () => {
         review: {
           instructions: 'Check delta.', allowedLayerIds: ['l-1'],
           deltaReview: { openFindings: [{ findingId: 'f-1', layerId: 'l-1', primitive: 'seam', about: 'what', box: null, note: 'Edge.' }], changedBox: { left: 0, top: 0, right: 2000, bottom: 2000 } },
-          groundingQuestions: [{ queryId: 'q-1', noun: 'label', candidates: [{ pick: 3, label: 'Label', box: { left: 7000, top: 7000, right: 9000, bottom: 9000 } }] }],
+          groundingQuestions: [{ queryId: 'q-1', layerId: 'l-1', noun: 'label', candidates: [{ pick: 3, label: 'Label', box: { left: 7000, top: 7000, right: 9000, bottom: 9000 } }] }],
         },
       },
       {
