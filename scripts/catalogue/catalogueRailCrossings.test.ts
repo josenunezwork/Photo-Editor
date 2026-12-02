@@ -75,6 +75,10 @@ it('fits independent rail and slanted upright crossings in one oversized matte w
   expect(repaired.metrics.fitCalls).toBeGreaterThanOrEqual(2);
   expect(repaired.metrics.maxWindowPixels).toBeLessThanOrEqual(MAX_RAIL_CROP_AREA);
   expect(repaired.metrics.crossingsExtruded).toBeGreaterThanOrEqual(2);
+  const originalRails = repaired.measurePreview(work.draft);
+  expect(originalRails.witnessed).toBeGreaterThanOrEqual(2);
+  expect(originalRails.minEnergyRetention).toBeLessThan(0.9);
+  expect(repaired.measurePreview(repaired.preview).minEnergyRetention).toBeGreaterThanOrEqual(0.9);
   for (const [grid, raster] of [[work, repaired.preview], [native, repaired.result]] as const) {
     const limit = grid.permission.map((value, i) => value === 255 && grid.source.data[4 * i + 3] === 255 ? 255 : 0);
     expect(outsideWrites(grid.draft, raster, limit)).toBe(0);
@@ -92,4 +96,18 @@ it.each([true, false])('preserves the draft when the rail is one-sided (%s) or a
   if (!endsEarly) expect(outcome.metrics.existingFill).toBeGreaterThan(0);
   expect(outcome.metrics.crossingsExtruded).toBe(0);
   expect(outcome.result).toBe(work.draft);
+});
+
+it('stops a fitted rail strip at an intact interior shelf edge witnessed through the ink', () => {
+  const work = scene(1, 1, false, true);
+  for (let y = 90; y < 110; y++) for (let x = 92; x < 149; x++) {
+    const p = y * width + x;
+    if (work.permission[p] !== 255 || work.source.data[p * 4 + 3] !== 255) continue;
+    const luma = x < 119 && y >= 95 && y <= 104 ? 218 : 104;
+    work.draft.data.set([luma, luma, luma], p * 4);
+    work.source.data.set([215, 30, 80].map(channel => Math.round(channel * 0.6 + luma * 0.4)), p * 4);
+  }
+  const outcome = extrudeCatalogueCrossings({ ...work, working: work.source });
+  expect(outcome.metrics.interiorEndpoints).toBeGreaterThan(0);
+  expect(outcome.result.data).toEqual(work.draft.data);
 });

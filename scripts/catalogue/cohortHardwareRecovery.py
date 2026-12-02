@@ -539,15 +539,12 @@ def detect_through_ink_hardware_islands(
 
     for mask_source, require_erased in ((erased_clusters, True), (candidates, False)):
         labelled, count = ndi.label(mask_source & ~seen)
-        for label_id in range(1, count + 1):
+        for label_id, box in enumerate(ndi.find_objects(labelled, count), 1):
+            if np.count_nonzero(labelled[box] == label_id) < 12:
+                continue
+            if any(part.stop - part.start < 4 for part in box):
+                continue
             comp = labelled == label_id
-            ys, xs = np.where(comp)
-            if ys.size < 12:
-                continue
-            y0, y1 = int(ys.min()), int(ys.max()) + 1
-            x0, x1 = int(xs.min()), int(xs.max()) + 1
-            if (y1 - y0) < 4 or (x1 - x0) < 4:
-                continue
             if require_erased:
                 # Grow within a narrow 4 px halo to capture adjacent strokes of the same stamp (e.g. '1' beside 'P')
                 # whose interior pixels share the erased difference without crossing onto clean panel background.

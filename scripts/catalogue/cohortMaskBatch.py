@@ -152,6 +152,12 @@ def validate(out, arm):
         if outside or np.any(source[..., 3] != candidate[..., 3]):
             results[case] = {"accepted": False, "reason": "native-exterior-changed", "outsideWrites": outside}
             continue
+        rubric = stats.get("shopReady")
+        if rubric is not None:
+            approved = all(rubric[grid]["final"]["shopReady"] for grid in ("preview", "native"))
+            results[case] = {"accepted": approved, "reason": None if approved else "shop-ready-review",
+                             "outsideWrites": outside}
+            continue
         accepted, review = accept_raster(source, candidate, priors[key], Placement(**row["registration"]))
         if accepted and stats.get("route") == "fill:match-ring":
             accepted = ring_fill_has_uniform_surround(source, ~exterior)

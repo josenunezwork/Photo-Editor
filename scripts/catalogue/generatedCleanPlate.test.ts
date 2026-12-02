@@ -74,9 +74,13 @@ it('runs the production Gemini envelope through G01 and all finish stages, with 
   const matte: ResolvedMatte = { roi, alpha, band: new Uint8Array(alpha.length), reliable: true, edge: 'bounded' };
   const working = { ...work.source, data: downsampleWholePhotoRgba(native.source.data, native.source.width,
     native.source.height, work.source.width, work.source.height) };
-  const result = finishCleanPlate({ native: native.source, working, draft: registered.draft, matte, ink,
+  const result = await finishCleanPlate({ native: native.source, working, draft: registered.draft, matte, ink,
     nativePermission: native.permission, workingPermission: workPermission, nativeProtected: native.protect, workingProtected: work.protect });
   expect(result.metrics.gridsFinished).toBe(2);
+  expect(result.metrics.shopReady).toMatchObject({
+    preview: { reached: 1, final: { outsideWrites: 0, alphaChanges: 0 } },
+    native: { reached: 1, final: { outsideWrites: 0, alphaChanges: 0 } },
+  });
   expect(result.metrics.rail.fitCalls).toBeGreaterThan(0);
   expect(result.metrics.rail.crossingsExtruded).toBeGreaterThan(0);
   expect(result.metrics.ghost.entered).toBe(1);
