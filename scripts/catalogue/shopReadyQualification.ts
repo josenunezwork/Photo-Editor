@@ -22,12 +22,20 @@ export const REQUIRED_CLONE_CONTROL_IDS = [
   'v2-catalogue-mask-0086',
 ] as const;
 
+export const REQUIRED_INTERIOR_DEFECT_IDS = [
+  'v2-catalogue-mask-0083',
+  'v2-catalogue-mask-0215',
+  'v2-catalogue-mask-0731',
+] as const;
+
 export interface GateSummary {
   readonly scopeAndAlpha: boolean;
   readonly residualInk: boolean;
   readonly interiorCloud: boolean;
   readonly seamAndRails: boolean;
   readonly hardwareAndLabels: boolean;
+  readonly hardwareColour: boolean;
+  readonly edgeContinuity: boolean;
 }
 
 export interface AuditRecord {
@@ -122,6 +130,18 @@ export function evaluateShopReadyQualification(input: QualificationInput) {
     flagged: cloneFlagged,
   };
 
+  const interiorRows = REQUIRED_INTERIOR_DEFECT_IDS.map(id => localById.get(id)).filter((r): r is LocalQualificationRow => !!r);
+  const interiorCaught = interiorRows.filter(row =>
+    row.audit.reached >= 1 && !row.audit.unavailable && row.audit.shopReady === false
+    && (!row.audit.gates.hardwareColour || !row.audit.gates.edgeContinuity || !row.audit.gates.interiorCloud),
+  ).length;
+  const interiorDefectControls = {
+    passed: interiorRows.length === REQUIRED_INTERIOR_DEFECT_IDS.length
+      && interiorCaught === REQUIRED_INTERIOR_DEFECT_IDS.length,
+    measured: interiorRows.length,
+    caught: interiorCaught,
+  };
+
   const allAudits: AuditRecord[] = [
     ...input.pilot.flatMap(row => [row.audit, row.generatedFinish]),
     ...input.siblings.map(row => row.audit),
@@ -151,7 +171,7 @@ export function evaluateShopReadyQualification(input: QualificationInput) {
     passedCases: nativePassed,
   };
 
-  const checks = { pilotLabels, wholeSiblingPositives, cloneControls, writeScope, nativeHighRes };
+  const checks = { pilotLabels, wholeSiblingPositives, cloneControls, interiorDefectControls, writeScope, nativeHighRes };
   const passed = Object.values(checks).every(check => check.passed);
   return { verdict: passed ? 'ready' as const : 'blocked' as const, passed, checks };
 }

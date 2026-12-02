@@ -8,39 +8,168 @@ import numpy as np
 from scipy import ndimage as ndi
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from cohortHardwareRecovery import invert_through_ink_gamma_srgb, recover_through_ink_hardware
+from cohortHardwareRecovery import (
+    _ink_chroma_unit,
+    _nearest_clean_substrate,
+    compute_ink_nullspace_gradient,
+    invert_through_ink_gamma_srgb,
+    recover_through_ink_hardware,
+)
 from hardwareInventoryGuard import audit_hardware_inventory
 
-CROSS = np.array([[0, 1, 0], [1, 0, 1], [0, 1, 0]], dtype=np.float32) / 4
 LUMA = np.array([0.299, 0.587, 0.114], dtype=np.float32)
+GAMUT_L_BINS = 21
+GAMUT_AB_MIN = -64
+GAMUT_AB_COUNT = 129
+COLOUR_SHIFT_FLOOR = 4.0
+
+
+def srgb_to_lab(rgb255):
+    """Convert sRGB [0..255] array (..., 3) to perceptual CIE L*a*b* (D65)."""
+    c = np.clip(rgb255.astype(np.float32) / 255.0, 0.0, 1.0)
+    lin = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+    x = (0.4124564 * lin[..., 0] + 0.3575761 * lin[..., 1] + 0.1804375 * lin[..., 2]) / 0.95047
+    y = (0.2126729 * lin[..., 0] + 0.7151522 * lin[..., 1] + 0.0721750 * lin[..., 2])
+    z = (0.0193339 * lin[..., 0] + 0.1191920 * lin[..., 1] + 0.9503041 * lin[..., 2]) / 1.08883
+    eps = 216.0 / 24389.0
+    kap = 24389.0 / 27.0
+    fx = np.where(x > eps, np.cbrt(x), (kap * x + 16.0) / 116.0)
+    fy = np.where(y > eps, np.cbrt(y), (kap * y + 16.0) / 116.0)
+    fz = np.where(z > eps, np.cbrt(z), (kap * z + 16.0) / 116.0)
+    return np.stack([116.0 * fy - 16.0, 500.0 * (fx - fy), 200.0 * (fy - fz)], axis=-1).astype(np.float32)
 
 
 def harmonic_panel(source, anchors):
     # Initialize from the closest observed panel and then relax only the unobserved pixels.
     _, nearest = ndi.distance_transform_edt(~anchors, return_indices=True)
-    panel = source[tuple(nearest)]
+    panel = np.array(source[tuple(nearest)], dtype=np.float32, copy=True)
     unknown = ~anchors
+    if not np.any(unknown):
+        return panel
+    pad_spec = ((1, 1), (1, 1)) if panel.ndim == 2 else ((1, 1), (1, 1), (0, 0))
     for _ in range(96):
-        average = ndi.convolve(panel, CROSS, mode="nearest")
-        change = np.max(np.abs(average[unknown] - panel[unknown]), initial=0)
+        padded = np.pad(panel, pad_spec, mode="edge")
+        average = 0.25 * (padded[:-2, 1:-1] + padded[2:, 1:-1] + padded[1:-1, :-2] + padded[1:-1, 2:])
+        change = float(np.max(np.abs(average[unknown] - panel[unknown])))
         panel[unknown] = average[unknown]
         if change < 0.025:
             break
     return panel
 
 
+def _mark_gamut_occupancy(occ, rgb_pixels, ink_axis, ink_tangent, mid_along, mid_across):
+    if not rgb_pixels.size:
+        return
+    if ink_axis is not None:
+        along = rgb_pixels @ ink_axis
+        across = rgb_pixels @ ink_tangent
+        excess = along - mid_along
+        touching = (excess > 18) & (np.abs(across - mid_across) <= np.tan(np.deg2rad(18)) * excess)
+        rgb_pixels = rgb_pixels[~touching]
+        if not rgb_pixels.size:
+            return
+    lab = srgb_to_lab(rgb_pixels)
+    l_idx = np.clip(np.rint(lab[..., 0] / 5.0).astype(np.int32), 0, GAMUT_L_BINS - 1)
+    a_idx = np.clip(np.rint(lab[..., 1] - GAMUT_AB_MIN).astype(np.int32), 0, GAMUT_AB_COUNT - 1)
+    b_idx = np.clip(np.rint(lab[..., 2] - GAMUT_AB_MIN).astype(np.int32), 0, GAMUT_AB_COUNT - 1)
+    occ[l_idx, a_idx, b_idx] = True
+
+
+def _measure_edge_continuity(src_r, src_rgb, drf_rgb, inv_roi, w_r, p_r, clean, pigment, alpha_roi, cover_roi,
+                             src_L, drf_L, inv_L):
+    """Detect broken or bent hardware edges and trim lines visible through translucent ink."""
+    bg = _nearest_clean_substrate(
+        src_r[..., :3],
+        (alpha_roi > 0.02) | (cover_roi > 0.02) | p_r | (src_r[..., 3] != 255),
+    )
+    null_grad = compute_ink_nullspace_gradient(
+        src_r, pigment, alpha_map=alpha_roi, cover_map=cover_roi, local_bg_rgb=bg,
+    )
+    u_ink = _ink_chroma_unit(pigment)
+    if u_ink is not None:
+        src_chroma = np.tensordot(src_rgb, u_ink, axes=([-1], [0]))
+        g_chroma = np.hypot(ndi.sobel(src_chroma, axis=1) / 4.0, ndi.sobel(src_chroma, axis=0) / 4.0)
+    else:
+        g_chroma = np.zeros(w_r.shape, dtype=np.float32)
+    g_cover = np.hypot(ndi.sobel(cover_roi, axis=1) / 4.0, ndi.sobel(cover_roi, axis=0) / 4.0)
+    overlay_rim = ndi.binary_dilation((g_chroma > 10.0) | (g_cover > 0.06), iterations=2)
+    non_rim = w_r & ~overlay_rim
+    if not np.any(non_rim):
+        return 0, 0.0, 0
+
+    gx_i, gy_i = ndi.sobel(inv_L, axis=1) / 4.0, ndi.sobel(inv_L, axis=0) / 4.0
+    gx_d, gy_d = ndi.sobel(drf_L, axis=1) / 4.0, ndi.sobel(drf_L, axis=0) / 4.0
+    g_i, g_d = np.hypot(gx_i, gy_i), np.hypot(gx_d, gy_d)
+    g_s = np.hypot(ndi.sobel(src_L, axis=1) / 4.0, ndi.sobel(src_L, axis=0) / 4.0)
+
+    sig_nr = float(np.percentile(null_grad[non_rim], 50)) if int(non_rim.sum()) >= 64 else 2.2
+    sig_iL = float(np.percentile(g_i[non_rim], 50)) if int(non_rim.sum()) >= 64 else 1.0
+    sig_eL = float(np.percentile(g_s[clean], 60)) if np.any(clean) else 1.0
+    edge_floor = max(sig_iL, sig_eL)
+
+    # Allow +-1 px subpixel registration shift while catching real breaks or >= 2 px bends.
+    best_ret = np.full(w_r.shape, -1.0, dtype=np.float32)
+    best_sup = np.full(w_r.shape, -1.0, dtype=np.float32)
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            sdx = np.roll(np.roll(gx_d, dy, axis=0), dx, axis=1)
+            sdy = np.roll(np.roll(gy_d, dy, axis=0), dx, axis=1)
+            sg = np.hypot(sdx, sdy)
+            cos_ret = (gx_i * sdx + gy_i * sdy) / np.maximum(g_i * sg, 1e-4)
+            best_ret = np.maximum(best_ret, np.minimum(np.clip(cos_ret, -1.0, 1.0), sg / np.maximum(g_i, 1e-4)))
+
+            six = np.roll(np.roll(gx_i, dy, axis=0), dx, axis=1)
+            siy = np.roll(np.roll(gy_i, dy, axis=0), dx, axis=1)
+            si = np.hypot(six, siy)
+            cos_sup = (gx_d * six + gy_d * siy) / np.maximum(g_d * si, 1e-4)
+            best_sup = np.maximum(best_sup, np.minimum(np.clip(cos_sup, -1.0, 1.0), si / np.maximum(g_d, 1e-4)))
+
+    translucent = alpha_roi < 0.78
+    strong_src = non_rim & translucent & (g_i >= max(3.5, 4.0 * edge_floor)) & (null_grad >= max(3.0, 3.0 * sig_nr))
+    broken = strong_src & (best_ret < 0.35)
+    b_closed = ndi.binary_closing(broken, structure=np.ones((3, 3), dtype=bool)) & non_rim
+    lbl_b, cnt_b = ndi.label(b_closed)
+    broken_cluster = 0
+    broken_span = 0.0
+    for lid, sl in enumerate(ndi.find_objects(lbl_b, cnt_b), 1):
+        sub = (lbl_b[sl] == lid) & broken[sl]
+        pts = int(sub.sum())
+        if pts > broken_cluster:
+            ys, xs = np.where(sub)
+            broken_cluster = pts
+            broken_span = float(np.hypot(ys.max() - ys.min(), xs.max() - xs.min()))
+
+    strong_drf = non_rim & translucent & (g_d >= max(6.0, 5.0 * edge_floor))
+    warped = strong_drf & (best_sup < 0.25)
+    w_closed = ndi.binary_closing(warped, structure=np.ones((3, 3), dtype=bool)) & non_rim
+    lbl_w, cnt_w = ndi.label(w_closed)
+    warped_cluster = max(
+        (int(np.count_nonzero((lbl_w[sl] == i) & warped[sl])) for i, sl in enumerate(ndi.find_objects(lbl_w, cnt_w), 1)),
+        default=0,
+    )
+    return broken_cluster, broken_span, warped_cluster
+
+
 def surface_evidence(src, draft, writable, protected, footprint, pigment, hardware_strokes,
-                     inverted_rgb=None, alpha_map=None):
-    evidence = dict(ringSamples=0, cleanRingP99=0.0, inkExcess=0, glyphClusters=0, interiorSamples=0,
-                    footprintCorrelation=0.0, bandJump=0.0, exteriorBandNoise=0.0, boundarySamples=0, boundaryP90=0.0)
+                     inverted_rgb=None, alpha_map=None, cover_map=None, whole_context=None):
+    evidence = dict(
+        ringSamples=0, cleanRingP99=0.0, inkExcess=0, glyphClusters=0, interiorSamples=0,
+        footprintCorrelation=0.0, bandJump=0.0, exteriorBandNoise=0.0, boundarySamples=0, boundaryP90=0.0,
+        shadeP90=0.0, shadeP98=0.0, exteriorShadeNoise=0.0,
+        colourShiftMax=0.0, colourShiftCluster=0, exteriorChromaNoise=0.0,
+        brokenEdgeCluster=0, brokenEdgeSpan=0.0, warpedEdgeCluster=0,
+    )
     rows, cols = np.where(writable)
     if not rows.size:
         return evidence
+    full_src = src
+    full_clean_base = ~writable & ~protected & (footprint == 0) & (src[..., 3] == 255)
     roi = np.s_[max(0, rows.min()-14):rows.max()+15, max(0, cols.min()-14):cols.max()+15]
     src, draft = src[roi], draft[roi]
     writable, protected, footprint = writable[roi], protected[roi], footprint[roi]
     inv_roi = inverted_rgb[roi] if inverted_rgb is not None else None
     alpha_roi = alpha_map[roi] if alpha_map is not None else None
+    cover_roi = cover_map[roi] if cover_map is not None else None
     clean = ~writable & ~protected & (footprint == 0) & (src[..., 3] == 255)
     distance = ndi.distance_transform_edt(~writable)
     ring = clean & (distance > 2) & (distance <= 12)
@@ -51,9 +180,14 @@ def surface_evidence(src, draft, writable, protected, footprint, pigment, hardwa
 
     axis = pigment - pigment.mean()
     length = float(np.linalg.norm(axis))
+    ink_axis = None
+    ink_tangent = None
+    mid = 0.0
+    mid_across = 0.0
     if evidence["ringSamples"] and length >= 12:
         axis /= length
         tangent = np.cross(axis, np.full(3, 1 / np.sqrt(3), dtype=np.float32))
+        ink_axis, ink_tangent = axis, tangent
         along = src_rgb @ axis
         across = src_rgb @ tangent
         mid = float(np.median(along[ring]))
@@ -106,7 +240,65 @@ def surface_evidence(src, draft, writable, protected, footprint, pigment, hardwa
         evidence["boundarySamples"] = int(steps.size)
         evidence["boundaryP90"] = float(np.percentile(steps, 90))
 
+    # Perceptual Lab representation for interior hardware colour, edge continuity and shading checks.
+    src_lab_raw = srgb_to_lab(src_rgb)
+    drf_lab_raw = srgb_to_lab(draft_rgb)
+    inv_lab_raw = srgb_to_lab(inv_roi) if inv_roi is not None else None
+    src_rgb_smooth = ndi.gaussian_filter(src_rgb, (2.0, 2.0, 0.0))
+    drf_rgb_smooth = ndi.gaussian_filter(draft_rgb, (2.0, 2.0, 0.0))
+    src_lab_s = srgb_to_lab(src_rgb_smooth)
+    drf_lab_s = srgb_to_lab(drf_rgb_smooth)
+
+    if inv_roi is not None and alpha_roi is not None and cover_roi is not None and inv_lab_raw is not None:
+        broken_cl, broken_sp, warped_cl = _measure_edge_continuity(
+            src, src_rgb, draft_rgb, inv_roi, writable, protected, clean, pigment,
+            alpha_roi, cover_roi, src_lab_raw[..., 0], drf_lab_raw[..., 0], inv_lab_raw[..., 0],
+        )
+        evidence["brokenEdgeCluster"] = broken_cl
+        evidence["brokenEdgeSpan"] = broken_sp
+        evidence["warpedEdgeCluster"] = warped_cl
+
     anchors = clean & (exterior_max < 6)
+    harm_lab = harmonic_panel(np.stack([src_lab_raw[..., 0], src_lab_s[..., 1], src_lab_s[..., 2]], axis=-1), anchors) if np.any(anchors) else None
+
+    # Interior hardware colour fidelity: flag contiguous writable regions whose smoothed CIE L*a*b*
+    # colour matches neither their local harmonic surround nor any clean exterior surface of similar luminance.
+    if np.any(anchors):
+        evidence["exteriorChromaNoise"] = float(np.percentile(
+            np.hypot(src_lab_raw[anchors, 1] - src_lab_s[anchors, 1], src_lab_raw[anchors, 2] - src_lab_s[anchors, 2]),
+            90,
+        ))
+    if np.any(clean):
+        occ = np.zeros((GAMUT_L_BINS, GAMUT_AB_COUNT, GAMUT_AB_COUNT), dtype=bool)
+        # Use smoothed exterior RGB across the entire available image (and whole-photo context for >2 MP ROIs)
+        # so matching chromatic hardware outside the immediate 14 px ROI margin stays admitted.
+        full_src_smooth = ndi.gaussian_filter(full_src[..., :3].astype(np.float32), (2.0, 2.0, 0.0))
+        _mark_gamut_occupancy(occ, full_src_smooth[full_clean_base], ink_axis, ink_tangent, mid, mid_across)
+        if whole_context is not None and "src_rgb" in whole_context:
+            ctx_clean = ~whole_context["excluded"]
+            if np.any(ctx_clean):
+                ctx_smooth = ndi.gaussian_filter(whole_context["src_rgb"].astype(np.float32), (2.0, 2.0, 0.0))
+                _mark_gamut_occupancy(occ, ctx_smooth[ctx_clean], ink_axis, ink_tangent, mid, mid_across)
+        if np.any(occ):
+            gd3 = ndi.distance_transform_edt(~occ, sampling=(2.5, 1.0, 1.0))
+            w_l = np.clip(np.rint(drf_lab_s[writable, 0] / 5.0).astype(np.int32), 0, GAMUT_L_BINS - 1)
+            w_a = np.clip(np.rint(drf_lab_s[writable, 1] - GAMUT_AB_MIN).astype(np.int32), 0, GAMUT_AB_COUNT - 1)
+            w_b = np.clip(np.rint(drf_lab_s[writable, 2] - GAMUT_AB_MIN).astype(np.int32), 0, GAMUT_AB_COUNT - 1)
+            g3 = np.zeros(writable.shape, dtype=np.float32)
+            g3[writable] = gd3[w_l, w_a, w_b]
+            if harm_lab is not None:
+                d_harm = np.hypot(drf_lab_s[..., 1] - harm_lab[..., 1], drf_lab_s[..., 2] - harm_lab[..., 2])
+                joint_colour = np.minimum(g3, d_harm)
+            else:
+                joint_colour = g3
+            evidence["colourShiftMax"] = float(np.max(joint_colour[writable]))
+            colour_limit = max(COLOUR_SHIFT_FLOOR, 2.5 * evidence["exteriorChromaNoise"])
+            bad_colour = writable & (joint_colour >= colour_limit)
+            lbl_c, cnt_c = ndi.label(bad_colour)
+            if cnt_c:
+                sizes = ndi.sum(bad_colour, lbl_c, range(1, cnt_c + 1))
+                evidence["colourShiftCluster"] = int(np.max(sizes))
+
     if not np.any(anchors):
         return evidence
     residual = draft_luma - harmonic_panel(src_luma, anchors)
@@ -154,6 +346,39 @@ def surface_evidence(src, draft, writable, protected, footprint, pigment, hardwa
         evidence["footprintCorrelation"] = float(np.dot(centered, shape) / (np.linalg.norm(centered) * np.linalg.norm(shape)))
     # Band energy uses the smooth unexplained residual on coherent panel anchors; narrow texture is averaged out.
     evidence["bandJump"] = float(np.percentile(np.abs(measured), 90))
+
+    # Perceptual CIE L* shading step on coherent product panels (excluding studio-white overhang when product pixels exist)
+    # so residual letter shading on dark matte panels is not hidden by linear sRGB compression or white-background dilution.
+    src_L = src_lab_raw[..., 0]
+    drf_L = drf_lab_raw[..., 0]
+    ext_low_L = ndi.gaussian_filter(np.where(anchors, src_L, 0.0), sigma) / np.maximum(ext_cov, 1e-4)
+    evidence["exteriorShadeNoise"] = float(np.percentile(np.abs(src_L[anchors] - ext_low_L[anchors]), 90))
+    lmax_L = ndi.maximum_filter(np.where(anchors, src_L, -np.inf), size=21)
+    lmin_L = ndi.minimum_filter(np.where(anchors, src_L, np.inf), size=21)
+    ctx_L = np.isfinite(lmin_L)
+    if np.any(ctx_L) and harm_lab is not None:
+        harm_L = harm_lab[..., 0]
+        nctx_L = ndi.distance_transform_edt(~ctx_L, return_distances=False, return_indices=True)
+        coh_L = ctx_L & ((lmax_L - lmin_L) < 8.0)
+        panel_all_L = writable & coh_L[tuple(nctx_L)] & ~hardware_strokes[roi]
+        panel_prod_L = panel_all_L & (harm_L < 96.0)
+        panel_L = panel_prod_L if int(panel_prod_L.sum()) >= 64 else panel_all_L
+        if np.any(panel_L):
+            cov_L = ndi.gaussian_filter(panel_L.astype(np.float32), sigma)
+            low_hp_L = ndi.gaussian_filter(np.where(panel_L, drf_L - harm_L, 0.0), sigma) / np.maximum(cov_L, 1e-4)
+            if inv_lab_raw is not None and alpha_roi is not None:
+                low_inv_L = ndi.gaussian_filter(np.where(panel_L, drf_L - inv_lab_raw[..., 0], 0.0), sigma) / np.maximum(cov_L, 1e-4)
+                same_s_L = (low_hp_L * low_inv_L) > 0
+                unexp_L = np.where(same_s_L, np.sign(low_hp_L) * np.minimum(np.abs(low_hp_L), np.abs(low_inv_L)), 0.0)
+                low_L = np.where(alpha_roi >= 0.80, low_hp_L, unexp_L)
+            else:
+                low_L = low_hp_L
+            intr_L = panel_L & (cov_L >= 0.25)
+            if not np.any(intr_L):
+                intr_L = panel_L
+            abs_L = np.abs(low_L[intr_L])
+            evidence["shadeP90"] = float(np.percentile(abs_L, 90))
+            evidence["shadeP98"] = float(np.percentile(abs_L, 98))
     return evidence
 
 
@@ -172,6 +397,7 @@ def inspect(src, draft, writable, protected, footprint, pigment, options, whole_
     evidence = surface_evidence(
         src, draft, writable, protected, footprint, pigment, hardware_strokes,
         inverted_rgb=inverted_rgb, alpha_map=hardware.opacity_fit.alpha_map,
+        cover_map=hardware.opacity_fit.cover_map, whole_context=whole_context,
     )
     report = hardware.stats
     evidence["hardware"] = dict(
@@ -343,6 +569,8 @@ def main():
             roi_width=int(ctx_spec["roiWidth"]),
             roi_height=int(ctx_spec["roiHeight"]),
         )
+        if ctx_spec.get("hasRgb"):
+            whole_context["src_rgb"] = plane(3, ch, cw)
     tiled_spec = header.get("tiledSurface")
     native_surface = measure_native_tiles(stream, tiled_spec, np.array(header["ink"]["rgb"], dtype=np.float32)) if tiled_spec else None
 
