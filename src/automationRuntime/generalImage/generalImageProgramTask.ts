@@ -22,7 +22,18 @@ import {
   type LayerProgramExecutionResult,
 } from '@/lib/automation/generalImage/layerProgramRunner';
 import { resamplePermissionMaskAlpha8 } from '@/lib/automation/generalImage/wholePhotoScale';
-import { canSteerProgramStrength, steerProgramParam, steerProgramStrengthFromBase, type ProgramSteerEdit } from '@/lib/automation/generalImage/layerProgramSteering';
+import {
+  assetPlacementHonoursBox,
+  canSteerProgramStrength,
+  collectExecutedAssetPlacements,
+  isAssetGeometrySteerEdit,
+  isAssetSteerEdit,
+  steeredAssetBoxOf,
+  steerProgramParam,
+  steerProgramStrengthFromBase,
+  type AssetPlacementMap,
+  type ProgramSteerEdit,
+} from '@/lib/automation/generalImage/layerProgramSteering';
 import {
   CALIBRATED_PRIMITIVE_CALIBRATION,
   attachConcreteFixesToVerdict,
@@ -222,7 +233,7 @@ export interface GeneralImageProgramSession {
   recolorGoals?: ReadonlyMap<string, string>;
   localFrame?: GeneralImageFrameHandoff;
   pendingForcedRepairDoubt?: import('@/lib/automation/generalImage/layerProgramTypes').Doubt | null;
-  drafts?: WeakMap<GeneralImagePixels, { program: LayerProgram; verdict: Verdict | null; reviewed?: true; superseded?: true; groundedLayerIds: ReadonlySet<string>; recolorGoals?: ReadonlyMap<string, string> }>;
+  drafts?: WeakMap<GeneralImagePixels, { program: LayerProgram; verdict: Verdict | null; reviewed?: true; superseded?: true; groundedLayerIds: ReadonlySet<string>; recolorGoals?: ReadonlyMap<string, string>; assetPlacements?: AssetPlacementMap }>;
   steerProgram?: (edit: ProgramSteerEdit) => Promise<boolean>;
 }
 
@@ -1566,8 +1577,12 @@ export function createGeneralImageProgramTask<RequestToken>(
       const nativeResolutionKeep = Boolean(
         issuedFrameKeep && isNativeResolutionKeepExecution(execution, captured.nativeSourceSize ?? captured.canonicalRegion ?? null),
       );
+      // The placement each placed graphic used in this draft: the panel shows it and a steer of a box-less mark starts from it.
+      const executedAssetPlacements = collectExecutedAssetPlacements(execution.retainedPatches);
+      const assetPlacements = Object.keys(executedAssetPlacements).length > 0 ? executedAssetPlacements : undefined;
       const candidate: GeneralImageCandidate = Object.freeze({
         ...(localVariant ? { localVariant } : {}),
+        ...(assetPlacements ? { assetPlacements } : {}),
         ...(programStrength === undefined ? {} : { programStrength }),
         id: candidateId,
         layerProgram: true as const,
@@ -1681,7 +1696,7 @@ export function createGeneralImageProgramTask<RequestToken>(
       }
       const retainedRecolorGoals = recolorGoals.size ? recolorGoals : undefined;
       drafts.set(pixels, { program: prog, verdict, groundedLayerIds: new Set(execution.traces.map(trace => trace.layerId)),
-        recolorGoals: retainedRecolorGoals });
+        recolorGoals: retainedRecolorGoals, ...(assetPlacements ? { assetPlacements } : {}) });
       const previous = ports.view().candidates;
       if (localVariant) {
         const winner = previous.find(entry => entry.id === localVariant.winnerId);
@@ -1786,7 +1801,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         ? strengthBaseByPixels.get(selected.pixels) ?? previousProgram : null;
       const steered = edit.kind === 'program-strength'
         ? strengthBase ? steerProgramStrengthFromBase(strengthBase, activeSession.steerEpoch, edit.factor) : null
-        : steerProgramParam(previousProgram, edit);
+        : steerProgramParam(previousProgram, edit, { assetPlacements: selectedDraft?.assetPlacements });
       if (!steered) return false;
       if (selected) ports.rejectReplayedProgram(selected.id);
       // Preserve prior visual review doubts so a slider nudge never turns `'look'` into `'clean'` without fresh review.
@@ -1839,13 +1854,24 @@ export function createGeneralImageProgramTask<RequestToken>(
           isSteerEpochCurrent: ep => ep === steerEpochAtStart && steerIsCurrent(),
         });
       } catch (error) {
-        if (!(error instanceof LayerSourceRefusedError) || error.sourceKind !== 'source:generative') throw error;
+        // A placed graphic the fitter cannot place where the person moved it keeps the previous draft.
+        const assetRefused = error instanceof LayerSourceRefusedError && isAssetSteerEdit(edit) && error.layerId === edit.layerId;
+        if (!(error instanceof LayerSourceRefusedError) || (error.sourceKind !== 'source:generative' && !assetRefused)) throw error;
         if (steerIsCurrent()) activeSession.program = Object.freeze({ ...previousProgram, steerEpoch: steerEpochAtStart });
         return false;
       }
       if (ports.disposed() || execution.aborted || ports.lifecycle.epoch !== lifecycleEpochAtStart
         || activeSession.steerEpoch !== steerEpochAtStart || ports.input() !== captured || ports.view().selectedCandidateId !== selected?.id) {
         return false;
+      }
+      if (isAssetGeometrySteerEdit(edit)) {
+        // The obstacle fitter may nudge a graphic near its box; one it had to move elsewhere did not go where asked.
+        const requested = steeredAssetBoxOf(steered, edit.layerId);
+        const placed = collectExecutedAssetPlacements(execution.retainedPatches)[edit.layerId];
+        if (!requested || !assetPlacementHonoursBox(requested, placed)) {
+          activeSession.program = Object.freeze({ ...previousProgram, steerEpoch: steerEpochAtStart });
+          return false;
+        }
       }
       const { measured } = measureLayerProgramExecution({
         program: steered,
