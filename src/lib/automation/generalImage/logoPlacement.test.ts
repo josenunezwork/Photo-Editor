@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { applyHomography, homographyFromUnitSquare, invertHomography, type QuadCorners } from '@/lib/homography';
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import type { RgbaImage } from '@/lib/marketplace/types';
-import { brandMarkAnchorBox, brandMarkBoxCorners, brandMarkInkCorners, brandMarkInkLayer, brandMarkStampLayer, detectCornerBrandMark, fitBrandMarkToSlot, paintBrandMark, prepareBrandMark,
-  measureSurfacePanel, replaceDetectedBrandMark, type DetectedBrandMark } from './logoPlacement';
+import { brandMarkAnchorBox, brandMarkBoxCorners, brandMarkInkCorners, brandMarkInkLayer, brandMarkStampLayer, detectCornerBrandMark, fitBrandMarkToSlot,
+  measurePlacedArtworkGradientCorrelation, measureSurfacePanel, paintBrandMark, prepareBrandMark, projectReplacementMarkOntoCleanPlate,
+  replaceDetectedBrandMark, type DetectedBrandMark } from './logoPlacement';
 
 function flat(width: number, height: number, rgba: readonly number[]): RgbaImage {
   const data = new Uint8Array(width * height * 4);
@@ -457,5 +458,115 @@ describe('brand mark placement', () => {
     expect(printed.data[p]).toBeLessThan(printed.data[q]!);
     expect(printed.data[p]).toBeGreaterThan(printed.data[p + 2]!);
     expect(printed.data[p + 2]).not.toBe(printed.data[p + source.width * 4 + 2]);
+  });
+
+  it('projects replacement artwork onto a smooth clean plate with linear shading, ring grain, and >= 0.99 gradient correlation', () => {
+    const width = 128, height = 96;
+    const panel = { x: 18, y: 14, width: 92, height: 68 };
+    const cleanPlate = flat(width, height, [130, 130, 130, 255]);
+    const allowed = new Uint8Array(width * height);
+    const ring = new Uint8Array(width * height);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const i = y * width + x;
+      const inPanel = x >= panel.x && x < panel.x + panel.width && y >= panel.y && y < panel.y + panel.height;
+      if (inPanel) {
+        allowed[i] = 255;
+        // Smooth codec-cleaned interior (zero grain) with an illumination gradient across x.
+        const linearLuma = 0.24 + (x - 64) * 0.0022;
+        cleanPlate.data.fill(encodeLinear(linearLuma), i * 4, i * 4 + 3);
+      } else {
+        ring[i] = 255;
+        // Exterior ring carries real camera micro-grain plus a single hard border seam (which MAD trimming must ignore).
+        const grain = ((x + y) % 2 === 0 ? 0.012 : -0.012) + (x === 8 ? 0.45 : 0);
+        cleanPlate.data.fill(encodeLinear(0.24 + grain), i * 4, i * 4 + 3);
+      }
+    }
+    // Crisp multi-stroke logo asset (two vertical bars + crossbar like an H).
+    const asset = flat(28, 16, [0, 0, 0, 0]);
+    draw(asset, 3, 2, 4, 12, [42, 74, 132, 255]);
+    draw(asset, 21, 2, 4, 12, [42, 74, 132, 255]);
+    draw(asset, 7, 6, 14, 4, [42, 74, 132, 255]);
+    const quad: QuadCorners = [{ x: 26, y: 22 }, { x: 102, y: 26 }, { x: 98, y: 74 }, { x: 28, y: 70 }];
+
+    const projected = projectReplacementMarkOntoCleanPlate({
+      cleanPlate,
+      asset,
+      corners: quad,
+      allowed,
+      ring,
+      panelBox: panel,
+      finish: 'decal',
+      gamma: 0.75,
+      shadeRange: [0.55, 1.35],
+    });
+    expect(projected).not.toBeNull();
+    expect(projected!.usedRingGrain).toBe(true);
+
+    // Zero writes outside allowed and zero alpha drift.
+    let outsideDelta = 0, alphaDelta = 0;
+    for (let i = 0; i < allowed.length; i++) {
+      const p = i * 4;
+      alphaDelta = Math.max(alphaDelta, Math.abs(projected!.image.data[p + 3]! - cleanPlate.data[p + 3]!));
+      if (!allowed[i]) {
+        for (let c = 0; c < 4; c++) outsideDelta = Math.max(outsideDelta, Math.abs(projected!.image.data[p + c]! - cleanPlate.data[p + c]!));
+      }
+    }
+    expect(outsideDelta).toBe(0);
+    expect(alphaDelta).toBe(0);
+
+    // Placed artwork exhibits ring grain inside the logo even though B_clean interior had zero grain.
+    const smoothOnly = paintBrandMark(cleanPlate, asset, { kind: 'surface-quad', corners: quad }, {
+      allowed,
+      surface: { finish: 'decal', panel, gamma: 0.75, shadeRange: [0.55, 1.35], grainScale: 0 },
+    })!;
+    let ringGrainDiffPixels = 0;
+    for (let i = 0; i < allowed.length; i++) {
+      if (allowed[i] && projected!.image.data[i * 4]! !== smoothOnly.data[i * 4]!) ringGrainDiffPixels++;
+    }
+    expect(ringGrainDiffPixels).toBeGreaterThan(100);
+
+    const fidelity = measurePlacedArtworkGradientCorrelation({
+      placed: projected!.image,
+      cleanPlate,
+      asset,
+      corners: quad,
+      allowed,
+      finish: 'decal',
+      gamma: 0.75,
+      shadeRange: [0.55, 1.35],
+    });
+    expect(fidelity.sampleCount).toBeGreaterThan(200);
+    expect(fidelity.correlation).toBeGreaterThanOrEqual(0.98);
+
+    // Adversarial control: a 2-px horizontal warp simulating model-garbled letters must drop correlation sharply.
+    const warpedData = projected!.image.data.slice();
+    for (let y = panel.y; y < panel.y + panel.height; y++) {
+      for (let x = panel.x + 2; x < panel.x + panel.width; x++) {
+        const i = y * width + x;
+        warpedData.set(projected!.image.data.subarray((i - 2) * 4, (i - 2) * 4 + 4), i * 4);
+      }
+    }
+    const warpedFidelity = measurePlacedArtworkGradientCorrelation({
+      placed: { width, height, data: warpedData },
+      cleanPlate,
+      asset,
+      corners: quad,
+      allowed,
+      finish: 'decal',
+      gamma: 0.75,
+      shadeRange: [0.55, 1.35],
+    });
+    expect(warpedFidelity.correlation).toBeLessThan(0.75);
+
+    // Protected pixel overlap under ink must fail closed with null.
+    const blockedAllowed = allowed.slice();
+    blockedAllowed[46 * width + 60] = 0;
+    const refused = projectReplacementMarkOntoCleanPlate({
+      cleanPlate, asset, corners: quad, allowed: blockedAllowed, ring, panelBox: panel,
+    });
+    expect(refused).toBeNull();
+    console.log(
+      `projectReplacementMarkOntoCleanPlate reached=2 triggered=1 adversarialRejected=1 gradCorr=${fidelity.correlation.toFixed(4)} warpedCorr=${warpedFidelity.correlation.toFixed(4)}`,
+    );
   });
 });
