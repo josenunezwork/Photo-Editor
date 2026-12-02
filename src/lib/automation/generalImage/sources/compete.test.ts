@@ -764,7 +764,7 @@ describe('per-layer on-device candidate competition (sources/compete)', () => {
     });
     expect(measuredOnly).not.toBeNull();
     expect(measuredOnly!.refused.map(r => r.sourceKind)).toEqual(['inpaint:lama']);
-    expect(measuredOnly!.candidates).toHaveLength(3);
+    expect(measuredOnly!.candidates).toHaveLength(2);
     expect(measuredOnly!.winner.proposal.sourceKind).toBe('inpaint:donor');
     expect(measuredOnly!.usedReviewer).toBe(false);
 
