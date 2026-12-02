@@ -35,8 +35,17 @@ function sourceLabel(width: number, height: number, focused: boolean): string {
   return `Image 1: source photograph${focused ? ' crop' : ''} (${width}x${height} px).`;
 }
 
-export function geminiRegionalPromptBytes(width: number, height: number, prompt: string): number {
-  return Buffer.byteLength(sourceLabel(width, height, true) + MASK_LABEL + prompt, 'utf8');
+export function geminiRegionalPromptBytes(
+  width: number,
+  height: number,
+  prompt: string,
+  extraTextParts: readonly string[] = [],
+): number {
+  let extra = '';
+  for (let i = 0; i < extraTextParts.length; i += 1) {
+    extra += `Image ${i + 3}: ${extraTextParts[i]!}`;
+  }
+  return Buffer.byteLength(sourceLabel(width, height, true) + MASK_LABEL + extra + prompt, 'utf8');
 }
 
 /** Context parts have already passed the caller's disclosure and target-binding checks. */

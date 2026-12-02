@@ -60,6 +60,10 @@ import {
 } from '../generalImageWorker/geminiFrameMapping';
 import { geminiEditInput, geminiRegionalPromptBytes, geminiThinkingLevelForPatchKind } from '../generalImageWorker/geminiEditInput';
 import { summarizeGeminiResponseEnvelope } from '../generalImageWorker/geminiImageService';
+import {
+  GEMINI_SAME_PHOTO_REFERENCE_LABEL,
+  GEMINI_SAME_PHOTO_REFERENCE_LIMITS,
+} from '../generalImageWorker/geminiSelectedReferenceContext';
 import { generativePreservationMode, restoreGenerativeDetail } from '../generalImageWorker/generativeDetailRestoration';
 import { correctGenerativeDrift, GENERATIVE_DRIFT_RING_LIMITS } from '../generalImageWorker/generativeDriftCorrection';
 import {
@@ -663,6 +667,15 @@ export function shouldKeepCaseLocal(pilotCase: Pick<PilotCase, 'family' | 'asset
   return LOCAL_PREFERRED_PILOT_FAMILIES.has(pilotCase.family);
 }
 
+export interface SingleCallSamePhotoReference {
+  readonly pngBase64: string;
+  readonly width: number;
+  readonly height: number;
+  readonly rect: PixelRect;
+  readonly sourcePixelSha256: string;
+  readonly pixelSha256: string;
+}
+
 export interface SingleCallPayload {
   readonly provider: PilotProvider;
   readonly model: string;
@@ -670,6 +683,7 @@ export interface SingleCallPayload {
   readonly patchKind?: PaidPatchKind;
   readonly sourcePngBase64: string;
   readonly maskPngBase64: string;
+  readonly samePhotoReference?: SingleCallSamePhotoReference;
   readonly carrierWidth: number;
   readonly carrierHeight: number;
   readonly ratio: string;
@@ -1737,6 +1751,26 @@ async function runInternalSingleCall(): Promise<void> {
 export function buildGeminiInteractionsRequestBody(payload: SingleCallPayload): string {
   const patchKind = payload.patchKind ?? detectPaidPatchKind(payload.prompt);
   const thinkingLevel = geminiThinkingLevelForPatchKind(patchKind, true);
+  let context: { type: string; text?: string; mime_type?: string; data?: string }[] | undefined;
+  if (payload.samePhotoReference !== undefined) {
+    const ref = payload.samePhotoReference;
+    const hex = /^[a-f0-9]{64}$/;
+    if (
+      !Number.isSafeInteger(ref.width) || !Number.isSafeInteger(ref.height)
+      || ref.width < 1 || ref.height < 1
+      || ref.width > GEMINI_SAME_PHOTO_REFERENCE_LIMITS.maxEdge
+      || ref.height > GEMINI_SAME_PHOTO_REFERENCE_LIMITS.maxEdge
+      || ref.width * ref.height > GEMINI_SAME_PHOTO_REFERENCE_LIMITS.maxPixels
+      || !hex.test(ref.sourcePixelSha256) || !hex.test(ref.pixelSha256)
+      || typeof ref.pngBase64 !== 'string' || ref.pngBase64.length === 0
+    ) {
+      throw new Error('Gemini same-photo reference payload is not admitted.');
+    }
+    context = [
+      { type: 'text', text: GEMINI_SAME_PHOTO_REFERENCE_LABEL },
+      { type: 'image', mime_type: 'image/png', data: ref.pngBase64 },
+    ];
+  }
   return JSON.stringify({
     model: payload.model,
     input: geminiEditInput({
@@ -1745,6 +1779,7 @@ export function buildGeminiInteractionsRequestBody(payload: SingleCallPayload): 
       focused: true,
       sourcePngBase64: payload.sourcePngBase64,
       maskPngBase64: payload.maskPngBase64,
+      ...(context ? { context } : {}),
       prompt: payload.prompt,
     }),
     store: false,
@@ -1780,7 +1815,15 @@ export function parseGeminiPilotResponse(payload: SingleCallPayload, parsed: unk
   const actual = geminiImageActualCost(payload.model, usage, payload.imageSize);
   const patchKind = payload.patchKind ?? detectPaidPatchKind(payload.prompt);
   const thinkingLevel = geminiThinkingLevelForPatchKind(patchKind, true);
-  const quote = geminiRegionalLowCostBound(payload.model, payload.carrierWidth, payload.carrierHeight, geminiRegionalPromptBytes(payload.carrierWidth, payload.carrierHeight, payload.prompt), thinkingLevel) ?? 150_000;
+  const extraLabels = payload.samePhotoReference ? [GEMINI_SAME_PHOTO_REFERENCE_LABEL] : [];
+  const quote = geminiRegionalLowCostBound(
+    payload.model,
+    payload.carrierWidth,
+    payload.carrierHeight,
+    geminiRegionalPromptBytes(payload.carrierWidth, payload.carrierHeight, payload.prompt, extraLabels),
+    thinkingLevel,
+    payload.samePhotoReference ? 1 : 0,
+  ) ?? 150_000;
   const chargedMicros = actual ? actual.chargedMicros : quote;
   const costStatus = actual ? 'actual' : 'upper-bound';
   if (!isRecord(parsed) || !Array.isArray(parsed.steps)) {

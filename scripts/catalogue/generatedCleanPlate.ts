@@ -1,16 +1,19 @@
+import { createHash } from 'node:crypto';
+import { extractSamePhotoCropRgba, GENERAL_IMAGE_SAME_PHOTO_REFERENCE_LIMITS } from '@/lib/automation/generalImage/approvedReferences';
 import { paidPatchPrompt } from '@/lib/automation/generalImage/paidPatchPrompt';
 import type { PixelRect, Raster, ResolvedMatte } from '@/lib/automation/generalImage/layerProgramTypes';
 import { screenedPoissonBlend } from '@/lib/automation/generalImage/screenedPoissonBlend';
 import { downsampleWholePhotoRgba } from '@/lib/automation/generalImage/wholePhotoScale';
 import { encodePngBytes, resizeRgbaBilinear } from '../engine-eval/imageIo';
-import { DEFAULT_MODELS, type SingleCallPayload } from '../engine-eval/imggenCoreFlowPilot';
+import { DEFAULT_MODELS, type SingleCallPayload, type SingleCallSamePhotoReference } from '../engine-eval/imggenCoreFlowPilot';
 import { maskCrop, outsideWrites } from '../engine-eval/removalMaskAtlas';
 import {
   createGeminiFrameMapping, mapGeminiFullFrame, prepareGeminiFullFrame, prepareGeminiFullFrameMask,
   registerGeminiCarrierFrame,
 } from '../generalImageWorker/geminiFrameMapping';
 import { dilate } from '../generalImageWorker/collateralGate';
-import { geminiRegionalPromptBytes } from '../generalImageWorker/geminiEditInput';
+import { geminiRegionalPromptBytes, geminiThinkingLevelForPatchKind } from '../generalImageWorker/geminiEditInput';
+import { GEMINI_SAME_PHOTO_REFERENCE_LABEL } from '../generalImageWorker/geminiSelectedReferenceContext';
 import { correctGenerativeDrift, DRIFT_SKIP_CODE, GENERATIVE_DRIFT_RING_LIMITS } from '../generalImageWorker/generativeDriftCorrection';
 import { geminiRegionalLowCostBound } from '../generalImageWorker/imagePrices';
 import { extrudeCatalogueCrossings } from './catalogueRailCrossings';
@@ -19,6 +22,14 @@ import { harmoniseCatalogueTone } from './cohortToneHarmonise';
 import { projectCatalogueFootprint, reconcileCatalogueReviews, reviewCatalogueDraft } from './shopReadyRubric';
 
 const SURFACE_HINT = 'shadow-free untinted factory finish, recessed moulding, and crisp original black lettering on clean white labels';
+const SURFACE_HINT_WITH_REFERENCE = 'untinted factory finish, moulding, crisp black lettering on white labels, and hardware matching Image 3';
+const DONOR_MIN_EDGE = 64;
+const DONOR_MIN_ASPECT = 0.45;
+const DONOR_GRADIENT_THRESHOLD = 14;
+const DONOR_MIN_AXIS_TEXTURE_SHARE = 0.004;
+const DONOR_MIN_AXIS_TEXTURE_PIXELS = 40;
+const DONOR_MIN_PRODUCT_SHARE = 0.7;
+const DONOR_MAX_CHANNEL_DISTANCE = 36;
 const CARRIERS = [
   ['1:1', 1024, 1024], ['5:4', 1152, 928], ['4:5', 928, 1152],
   ['4:3', 1200, 896], ['3:4', 896, 1200], ['3:2', 1264, 848], ['2:3', 848, 1264],
@@ -154,6 +165,191 @@ export function prepareCleanPlateFrame(source: Raster, mask: Uint8Array, roi: Pi
   return { mask, roi, reference, transportedSource, guide, carrier, maskCarrier, ratio, carrierWidth, carrierHeight };
 }
 
+function isStudioBackdropPixel(r: number, g: number, b: number): boolean {
+  return (r >= 245 && g >= 245 && b >= 245) || (r <= 10 && g <= 10 && b <= 10);
+}
+
+/**
+ * Finds the nearest undamaged <=256px donor bay crop from the same photograph when compact stacked
+ * artwork occludes repeating product hardware. Returns undefined for flat/1D surfaces or when no
+ * clean, tone-matched 2D-textured bay exists outside the edit mask.
+ */
+export function selectCleanPlateSamePhotoReference(
+  source: Raster,
+  permission: Uint8Array,
+  mask: Uint8Array,
+  box: PixelRect,
+  footprint?: Uint8Array,
+): SingleCallSamePhotoReference | undefined {
+  const { width, height, data } = source;
+  if (
+    box.width < DONOR_MIN_EDGE || box.height < DONOR_MIN_EDGE
+    || Math.min(box.width, box.height) / Math.max(box.width, box.height) < DONOR_MIN_ASPECT
+  ) {
+    return undefined;
+  }
+  const cropW = Math.min(GENERAL_IMAGE_SAME_PHOTO_REFERENCE_LIMITS.maxEdge, Math.max(DONOR_MIN_EDGE, box.width));
+  const cropH = Math.min(GENERAL_IMAGE_SAME_PHOTO_REFERENCE_LIMITS.maxEdge, Math.max(DONOR_MIN_EDGE, box.height));
+  if (cropW > width || cropH > height) return undefined;
+
+  // Estimate the occluded product surface colour from unmasked opaque non-backdrop collar pixels.
+  const collar = withContext(box, 24, source);
+  let collarR = 0, collarG = 0, collarB = 0, collarCount = 0;
+  for (let y = collar.y; y < collar.y + collar.height; y += 1) {
+    for (let x = collar.x; x < collar.x + collar.width; x += 1) {
+      const p = y * width + x;
+      if (mask[p] || permission[p] || footprint?.[p]) continue;
+      const off = p * 4;
+      if (data[off + 3]! !== 255) continue;
+      const r = data[off]!, g = data[off + 1]!, b = data[off + 2]!;
+      if (isStudioBackdropPixel(r, g, b)) continue;
+      collarR += r; collarG += g; collarB += b; collarCount += 1;
+    }
+  }
+  if (collarCount < 160) return undefined;
+  const targetR = collarR / collarCount;
+  const targetG = collarG / collarCount;
+  const targetB = collarB / collarCount;
+
+  const stride = width + 1;
+  const integralLen = stride * (height + 1);
+  const blocked = new Uint32Array(integralLen);
+  const product = new Uint32Array(integralLen);
+  const gx = new Uint32Array(integralLen);
+  const gy = new Uint32Array(integralLen);
+  const sumR = new Float64Array(integralLen);
+  const sumG = new Float64Array(integralLen);
+  const sumB = new Float64Array(integralLen);
+
+  for (let y = 0; y < height; y += 1) {
+    let rowBlocked = 0, rowProduct = 0, rowGx = 0, rowGy = 0;
+    let rowR = 0, rowG = 0, rowB = 0;
+    const dstRow = (y + 1) * stride;
+    const prevRow = y * stride;
+    for (let x = 0; x < width; x += 1) {
+      const p = y * width + x;
+      const off = p * 4;
+      const a = data[off + 3]!;
+      const r = data[off]!, g = data[off + 1]!, b = data[off + 2]!;
+      if (mask[p] || permission[p] || footprint?.[p] || a !== 255) {
+        rowBlocked += 1;
+      } else if (!isStudioBackdropPixel(r, g, b)) {
+        rowProduct += 1;
+        rowR += r; rowG += g; rowB += b;
+        if (x > 0) {
+          const left = off - 4;
+          if (
+            Math.abs(r - data[left]!) >= DONOR_GRADIENT_THRESHOLD
+            || Math.abs(g - data[left + 1]!) >= DONOR_GRADIENT_THRESHOLD
+            || Math.abs(b - data[left + 2]!) >= DONOR_GRADIENT_THRESHOLD
+          ) {
+            rowGx += 1;
+          }
+        }
+        if (y > 0) {
+          const up = off - width * 4;
+          if (
+            Math.abs(r - data[up]!) >= DONOR_GRADIENT_THRESHOLD
+            || Math.abs(g - data[up + 1]!) >= DONOR_GRADIENT_THRESHOLD
+            || Math.abs(b - data[up + 2]!) >= DONOR_GRADIENT_THRESHOLD
+          ) {
+            rowGy += 1;
+          }
+        }
+      }
+      const idx = dstRow + x + 1;
+      const above = prevRow + x + 1;
+      blocked[idx] = blocked[above]! + rowBlocked;
+      product[idx] = product[above]! + rowProduct;
+      gx[idx] = gx[above]! + rowGx;
+      gy[idx] = gy[above]! + rowGy;
+      sumR[idx] = sumR[above]! + rowR;
+      sumG[idx] = sumG[above]! + rowG;
+      sumB[idx] = sumB[above]! + rowB;
+    }
+  }
+
+  const rectSum = (table: Uint32Array | Float64Array, x: number, y: number, w: number, h: number): number => {
+    const x1 = x + w, y1 = y + h;
+    return table[y1 * stride + x1]! - table[y * stride + x1]! - table[y1 * stride + x]! + table[y * stride + x]!;
+  };
+
+  const area = cropW * cropH;
+  const maxX = width - cropW;
+  const maxY = height - cropH;
+  const boxCx = box.x + box.width / 2;
+  const boxCy = box.y + box.height / 2;
+  const scaleNorm = Math.max(cropW, cropH);
+
+  let bestRect = null as PixelRect | null;
+  let bestScore = Infinity;
+
+  const evaluate = (x: number, y: number) => {
+    if (x < 0 || y < 0 || x > maxX || y > maxY) return;
+    if (rectSum(blocked, x, y, cropW, cropH) !== 0) return;
+    const prodCount = rectSum(product, x, y, cropW, cropH);
+    if (prodCount < area * DONOR_MIN_PRODUCT_SHARE) return;
+    const gxCount = rectSum(gx, x, y, cropW, cropH);
+    const gyCount = rectSum(gy, x, y, cropW, cropH);
+    if (
+      gxCount < DONOR_MIN_AXIS_TEXTURE_PIXELS
+      || gyCount < DONOR_MIN_AXIS_TEXTURE_PIXELS
+      || gxCount / prodCount < DONOR_MIN_AXIS_TEXTURE_SHARE
+      || gyCount / prodCount < DONOR_MIN_AXIS_TEXTURE_SHARE
+    ) return;
+    const mr = rectSum(sumR, x, y, cropW, cropH) / prodCount;
+    const mg = rectSum(sumG, x, y, cropW, cropH) / prodCount;
+    const mb = rectSum(sumB, x, y, cropW, cropH) / prodCount;
+    const colorDist = (Math.abs(mr - targetR) + Math.abs(mg - targetG) + Math.abs(mb - targetB)) / 3;
+    if (colorDist > DONOR_MAX_CHANNEL_DISTANCE) return;
+    const cx = x + cropW / 2;
+    const cy = y + cropH / 2;
+    const dist = Math.hypot(cx - boxCx, cy - boxCy) / scaleNorm;
+    const alignedBonus = Math.abs(cx - boxCx) <= cropW * 0.4 || Math.abs(cy - boxCy) <= cropH * 0.4 ? -0.35 : 0;
+    const score = dist + alignedBonus + (colorDist / DONOR_MAX_CHANNEL_DISTANCE) * 0.6;
+    if (
+      score < bestScore - 1e-9
+      || (Math.abs(score - bestScore) <= 1e-9 && (!bestRect || y < bestRect.y || (y === bestRect.y && x < bestRect.x)))
+    ) {
+      bestScore = score;
+      bestRect = { x, y, width: cropW, height: cropH };
+    }
+  };
+
+  // Probe axially aligned neighbours directly above, below, left, and right of the masked bay first.
+  const alignedX = Math.max(0, Math.min(maxX, Math.round(boxCx - cropW / 2)));
+  const alignedY = Math.max(0, Math.min(maxY, Math.round(boxCy - cropH / 2)));
+  for (const gap of [4, 12, 24, 40]) {
+    evaluate(alignedX, box.y - cropH - gap);
+    evaluate(alignedX, box.y + box.height + gap);
+    evaluate(box.x - cropW - gap, alignedY);
+    evaluate(box.x + box.width + gap, alignedY);
+  }
+  const stepX = Math.max(8, Math.floor(cropW / 6));
+  const stepY = Math.max(8, Math.floor(cropH / 6));
+  for (let y = 0; y <= maxY; y += stepY) {
+    for (let x = 0; x <= maxX; x += stepX) evaluate(x, y);
+    evaluate(maxX, y);
+  }
+  for (let x = 0; x <= maxX; x += stepX) evaluate(x, maxY);
+  evaluate(maxX, maxY);
+
+  if (!bestRect) return undefined;
+  const extracted = extractSamePhotoCropRgba(data, width, height, bestRect);
+  if (!extracted) return undefined;
+  const sourcePixelSha256 = createHash('sha256').update(data).digest('hex');
+  const pixelSha256 = createHash('sha256').update(extracted.data).digest('hex');
+  const pngBase64 = Buffer.from(encodePngBytes(extracted)).toString('base64');
+  return Object.freeze({
+    rect: Object.freeze({ ...bestRect }),
+    width: extracted.width,
+    height: extracted.height,
+    pngBase64,
+    sourcePixelSha256,
+    pixelSha256,
+  });
+}
+
 export function prepareCleanPlate(source: Raster, permission: Uint8Array, options: {
   readonly footprint?: Uint8Array;
   readonly protectedPixels?: Uint8Array;
@@ -173,15 +369,34 @@ export function prepareCleanPlate(source: Raster, permission: Uint8Array, option
   const margin = Math.min(200, Math.max(80, Math.ceil(Math.max(box.width, box.height) * 0.3)));
   const frame = prepareCleanPlateFrame(source, mask, withContext(box, margin, source));
   if (!frame) return;
+  const samePhotoReference = selectCleanPlateSamePhotoReference(source, permission, mask, box, footprint);
   const { carrierWidth, carrierHeight, ratio, carrier, maskCarrier, ...plan } = frame;
   const pngBase64 = (data: Uint8Array) => Buffer.from(encodePngBytes({ width: carrierWidth, height: carrierHeight, data })).toString('base64');
-  const prompt = paidPatchPrompt({ kind: 'remove', width: carrierWidth, height: carrierHeight, detail: SURFACE_HINT });
-  const payload: SingleCallPayload = { provider: 'gemini', model: DEFAULT_MODELS.gemini, prompt,
+  const prompt = paidPatchPrompt({
+    kind: 'remove',
+    width: carrierWidth,
+    height: carrierHeight,
+    detail: samePhotoReference ? SURFACE_HINT_WITH_REFERENCE : SURFACE_HINT,
+  });
+  const payload: SingleCallPayload = { provider: 'gemini', model: DEFAULT_MODELS.gemini, prompt, patchKind: 'remove',
     carrierWidth, carrierHeight, ratio, imageSize: '1K', quality: 'low',
-    sourcePngBase64: pngBase64(carrier), maskPngBase64: pngBase64(maskCarrier) };
-  const quote = geminiRegionalLowCostBound(payload.model, carrierWidth, carrierHeight, geminiRegionalPromptBytes(carrierWidth, carrierHeight, prompt));
+    sourcePngBase64: pngBase64(carrier), maskPngBase64: pngBase64(maskCarrier),
+    ...(samePhotoReference ? { samePhotoReference } : {}) };
+  const quote = geminiRegionalLowCostBound(
+    payload.model,
+    carrierWidth,
+    carrierHeight,
+    geminiRegionalPromptBytes(
+      carrierWidth,
+      carrierHeight,
+      prompt,
+      samePhotoReference ? [GEMINI_SAME_PHOTO_REFERENCE_LABEL] : [],
+    ),
+    geminiThinkingLevelForPatchKind(payload.patchKind, true),
+    samePhotoReference ? 1 : 0,
+  );
   if (quote === null) throw new Error('No price bound for the clean-plate request.');
-  return { ...plan, payload, quote };
+  return { ...plan, ...(samePhotoReference ? { samePhotoReference } : {}), payload, quote };
 }
 
 export function registerCleanPlate(source: Raster, plan: Pick<NonNullable<ReturnType<typeof prepareCleanPlateFrame>>,
