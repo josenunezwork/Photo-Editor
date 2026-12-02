@@ -62,6 +62,21 @@ describe('readMarkRemovalRequest', () => {
     'Remove the lower-right Mailboxes logo. Keep the lock, then crop it square.',
     'Remove the lower-right Mailboxes logo. Keep the lock. Leave the doors.',
     'Remove the lower-right Mailboxes logo. Keep the lock; sharpen the doors.',
+    // Only known product parts may be set aside: an unknown word can hide a second edit or protect a mark.
+    'Remove the bottom-right logo. Keep the image sharper and brighter.',
+    'Remove the bottom-right logo. Keep the doors whiter.',
+    'Remove the bottom-right logo, keep the colours more vivid.',
+    'Remove the bottom-right logo. Leave out the reflection.',
+    'Remove the text. Keep the brand name.',
+    'Remove the text. Keep the company name and phone number.',
+    'Remove the text. Keep the signage.',
+    'Remove the text. Keep the graphics.',
+    'Remove the watermark. Keep the decal.',
+    'Remove the bottom-right logo. Keep the print on the door.',
+    'Remove the lower-right Mailboxes logo. Keep the name and the lock.',
+    'Remove the lower-right Mailboxes logo. Keep the price tags.',
+    'Remove the lower-right Mailboxes logo. Keep its edges.',
+    'Remove the lower-right Mailboxes logo. Keep the constructor.',
   ])('refuses the keep strip for “%s”', words => {
     expect(readMarkRemovalRequest(words)?.supported ?? false).toBe(false);
   });
@@ -77,7 +92,8 @@ describe('readMarkRemovalRequest', () => {
     expect(readMarkRemovalRequest('Remove the little logo in the bottom right. Keep the rest of the locker photo exactly the same.'))
       .toMatchObject({ target: 'logo', corner: 'bottom-right', supported: true });
     expect(readMarkRemovalRequest('Remove this. Keep everything else unchanged', { markedArea: true })).toMatchObject({ supported: true });
-    expect(readMarkRemovalRequest('Remove this. Keep the lock', { markedArea: true })).toMatchObject({ supported: true });
+    // A product-part keep list is set aside only for a named mark; with a brushed area it still reads as before.
+    expect(readMarkRemovalRequest('Remove this. Keep the lock', { markedArea: true })).toBeNull();
     expect(readMarkRemovalRequest('Remove this. Keep the text', { markedArea: true })?.supported ?? false).toBe(false);
   });
 });
