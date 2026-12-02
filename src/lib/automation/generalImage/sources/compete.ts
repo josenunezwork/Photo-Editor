@@ -156,6 +156,13 @@ export interface RefusedLayerCandidate {
   readonly reason: string;
 }
 
+export interface LayerCompetitionFinalists {
+  readonly leader: RenderedLayerCandidate;
+  readonly challenger: RenderedLayerCandidate;
+  readonly matte: ResolvedMatte;
+  readonly rank: (rankCandidates: CandidateRankerFn, signal?: AbortSignal) => Promise<LayerCompetitionResult | null>;
+}
+
 export interface LayerCompetitionResult {
   readonly layerId: string;
   readonly kind: CandidateCompetitionKind;
@@ -167,6 +174,7 @@ export interface LayerCompetitionResult {
   readonly contactSheet: CandidateContactSheetResult | null;
   readonly rankDecision: CandidateRankDecision | null;
   readonly boundaryFluxWitnesses?: number;
+  readonly finalists?: LayerCompetitionFinalists;
 }
 
 /** True strictly for on-device Sources (never paid generative image-service Sources). */
@@ -445,6 +453,8 @@ export interface RunLayerCompetitionInput {
   readonly sandboxConcurrency?: number;
   readonly sharePreviews: boolean;
   readonly rankCandidates?: CandidateRankerFn;
+  /** When true, return the physical leader plus pending `finalists` without invoking `rankCandidates`. */
+  readonly deferRanking?: boolean;
   readonly personMask?: Uint8Array | null;
   readonly targetsPerson?: boolean;
   readonly userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Readonly<{ width: number; height: number }> }> | null;
@@ -758,10 +768,16 @@ function finalistDisagreement(before: Raster, left: Raster, right: Raster, roi: 
   return { x, y, nearIdentical: belowFour >= Math.ceil(0.95 * count) };
 }
 
-async function reviewFinalists(input: RunLayerCompetitionInput, leader: PhysicalCandidate, challenger: PhysicalCandidate) {
+async function reviewFinalists(
+  input: RunLayerCompetitionInput,
+  leader: PhysicalCandidate,
+  challenger: PhysicalCandidate,
+  precomputedDisagreement?: Readonly<{ x: number; y: number; nearIdentical: boolean }>,
+) {
   const rankCandidates = input.rankCandidates;
   if (!rankCandidates || !input.sharePreviews || leadsOnEveryAxis(leader, challenger)) return null;
-  const disagreement = finalistDisagreement(input.baseRaster, leader.candidate.raster, challenger.candidate.raster, input.matte.roi);
+  const disagreement = precomputedDisagreement
+    ?? finalistDisagreement(input.baseRaster, leader.candidate.raster, challenger.candidate.raster, input.matte.roi);
   if (disagreement.nearIdentical) return null;
   let calls = 0;
   const ask = async (left: PhysicalCandidate, right: PhysicalCandidate) => {
@@ -934,23 +950,84 @@ export async function runLayerCompetition(
       rendered.push(recovery);
     }
   }
-  const finalReview = !structuralWinner && leader?.candidate.score.passedHardChecks && challenger
-    ? await reviewFinalists(input, leader, challenger) : null;
-  if (input.signal?.aborted) return null;
-  if (finalReview) winner = finalReview.winner;
-  if (!winner) return null;
-  return Object.freeze({
+  const frozenCandidates = Object.freeze(rendered);
+  const frozenRefused = Object.freeze(refused);
+  const buildResult = (
+    chosenWinner: RenderedLayerCandidate,
+    finalReview: Awaited<ReturnType<typeof reviewFinalists>> | null,
+    pendingFinalists?: LayerCompetitionFinalists,
+  ): LayerCompetitionResult => Object.freeze({
     layerId: input.layer.id,
     kind,
-    winner,
-    candidates: Object.freeze(rendered),
-    refused: Object.freeze(refused),
+    winner: chosenWinner,
+    candidates: frozenCandidates,
+    refused: frozenRefused,
     usedReviewer: finalReview?.decision != null,
     reviewerCalls: finalReview?.calls ?? 0,
     contactSheet: finalReview?.sheet ?? null,
     rankDecision: finalReview?.decision ?? null,
     boundaryFluxWitnesses: physical.witnesses,
+    ...(pendingFinalists ? { finalists: pendingFinalists } : {}),
   });
+
+  const canRank = !structuralWinner && Boolean(leader?.candidate.score.passedHardChecks && challenger)
+    && input.sharePreviews && !leadsOnEveryAxis(leader!, challenger!);
+  const disagreement = canRank
+    ? finalistDisagreement(input.baseRaster, leader!.candidate.raster, challenger!.candidate.raster, input.matte.roi)
+    : null;
+  const contested = disagreement !== null && !disagreement.nearIdentical;
+
+  if (contested && leader && challenger) {
+    const rank = async (
+      rankCandidates: CandidateRankerFn,
+      signal?: AbortSignal,
+    ): Promise<LayerCompetitionResult | null> => {
+      const rankSignal = signal ?? input.signal;
+      if (rankSignal?.aborted) return null;
+      const finalReview = await reviewFinalists(
+        { ...input, rankCandidates, signal: rankSignal },
+        leader,
+        challenger,
+        disagreement,
+      );
+      if (rankSignal?.aborted) return null;
+      const rankedWinner = finalReview ? finalReview.winner : winner;
+      if (!rankedWinner) return null;
+      return buildResult(rankedWinner, finalReview);
+    };
+
+    if (input.deferRanking) {
+      if (!winner) return null;
+      return buildResult(winner, null, Object.freeze({
+        leader: leader.candidate,
+        challenger: challenger.candidate,
+        matte: input.matte,
+        rank,
+      }));
+    }
+
+    if (input.rankCandidates) {
+      return rank(input.rankCandidates, input.signal);
+    }
+  }
+
+  if (input.signal?.aborted) return null;
+  if (!winner) return null;
+  return buildResult(winner, null);
+}
+
+/**
+ * Runs deferred order-balanced pairwise ranking on contested finalists produced by `runLayerCompetition({ deferRanking: true })`.
+ * Returns the original result unchanged when no contested finalists are pending.
+ */
+export async function rankLayerCompetitionFinalists(
+  result: LayerCompetitionResult,
+  rankCandidates: CandidateRankerFn,
+  signal?: AbortSignal,
+): Promise<LayerCompetitionResult | null> {
+  if (signal?.aborted) return null;
+  if (!result.finalists) return result;
+  return result.finalists.rank(rankCandidates, signal);
 }
 
 export interface CompeteGeneratedWithLocalInput {
