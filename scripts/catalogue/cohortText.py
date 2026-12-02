@@ -69,20 +69,25 @@ def read_photo(root, row):
     return raw, rgba
 
 
-def catalog_rows(root, census, artworks, *, allow_missing=False):
+def catalog_rows(root, census, artworks, *, allow_missing=False, census_only=False):
     data = json.loads(safe(census).read_text())
     if not isinstance(data, list):
         raise ValueError("Text census must be an array of image records")
     names = set()
-    for file in root.iterdir():
-        if FORBIDDEN.search(file.name) or file.is_symlink():
-            raise ValueError("Text cohort processing refuses reserved paths and input symlinks")
-        if file.is_file() and file.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp"):
-            names.add(file.name)
+    extensions = (".jpg", ".jpeg", ".png", ".webp")
+    if not census_only:
+        for file in root.iterdir():
+            if FORBIDDEN.search(file.name) or file.is_symlink():
+                raise ValueError("Text cohort processing refuses reserved paths and input symlinks")
+            if file.is_file() and file.suffix.lower() in extensions:
+                names.add(file.name)
     rows = {}
     for item in data:
         name = item["sourceName"]
-        if name not in names:
+        if census_only:
+            if child(root, name).suffix.lower() not in extensions:
+                raise ValueError("Expected a census photo filename")
+        elif name not in names:
             continue
         sha = item["sha256"]
         width, height = item["pixelSize"]

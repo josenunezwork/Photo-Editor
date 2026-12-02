@@ -7,6 +7,10 @@ const helper = fileURLToPath(new URL('./shopReadyEvidence.py', import.meta.url))
 const MAX_AUDIT_PIXELS = 2_000_000;
 const TIMEOUT_MS = 45_000;
 
+export function supportsShopReadyGrid({ width, height }: Pick<Raster, 'width' | 'height'>) {
+  return width * height <= MAX_AUDIT_PIXELS;
+}
+
 interface HardwareEvidence {
   readonly admitted: boolean;
   readonly reached: number;
@@ -118,7 +122,7 @@ export async function reviewCatalogueDraft(input: ShopReadyInput) {
     recoveryAttempts: 0, pixelsRecovered: 0, unavailable: reason, milliseconds: performance.now() - started });
 
   if (!blank.gates.scopeAndAlpha) return unavailable('scope');
-  if (permission.length > MAX_AUDIT_PIXELS) return unavailable('native-audit-size-limit');
+  if (!supportsShopReadyGrid(source)) return unavailable('native-audit-size-limit');
   if (footprint && footprint.length !== permission.length) throw new Error('Artwork footprint must share the review grid.');
   if (input.repairProtection && input.repairProtection.length !== permission.length) {
     throw new Error('Hardware repair protection must share the review grid.');

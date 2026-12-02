@@ -1,0 +1,306 @@
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { classifyPatchFeasibility, countPatchFeasibility, type PatchFeasibility } from '@/lib/automation/generalImage/feasibilityClassifier';
+import type { Raster } from '@/lib/automation/generalImage/layerProgramTypes';
+import { downsampleWholePhotoRgba } from '@/lib/automation/generalImage/wholePhotoScale';
+import { encodePngBytes, readImageRgba } from '../engine-eval/imageIo';
+import { decodePilotCandidateImage } from '../engine-eval/imggenPilotRegistration';
+import { maskCrop, removalMaskAtlas } from '../engine-eval/removalMaskAtlas';
+import { developmentPath } from '../engine-eval/removalPhysicsBank';
+import { resolveRehearsalRemoval, type RehearsalCase } from '../engine-eval/rehearseStructuredRemoval';
+import { writeBatchTriage, type TriagePhoto } from './batchTriage';
+import { measureCatalogueRails } from './catalogueRailCrossings';
+import { CATALOGUE_REMOVAL_COPY } from './catalogueRemovalCopy';
+import type { CohortInk } from './cohortGhostSuppression';
+import { groundCatalogueRemoval, runCatalogueRemoval, unpackCohortSupport } from './cohortMaskEngine';
+import { cohortMaskPython, resolveLocalRemovalWorker, startCatalogueWorker } from './cohortMaskIO';
+import { finishCleanPlate, prepareCleanPlate, registerCleanPlate } from './generatedCleanPlate';
+import { cleanPlateDigest } from './generatedCleanPlateReview';
+import { cleanPlateSpendCap, openCleanPlateLedger } from './generatedCleanPlateSpend';
+import { projectCatalogueFootprint, reviewCatalogueDraft, supportsShopReadyGrid } from './shopReadyRubric';
+
+type Stage = 'sibling' | 'cohort' | 'clean-plate';
+type Attempt = { readonly draft?: Raster; readonly accepted?: boolean; readonly reason?: string; readonly evidence?: unknown };
+type ReviewStatus = 'completed' | 'review' | 'needs-clean-source';
+type Decision = {
+  readonly status: ReviewStatus;
+  readonly selected: Stage | null;
+  readonly reason?: string;
+  readonly feasibility?: PatchFeasibility;
+  readonly attempts: Partial<Record<Stage, Omit<Attempt, 'draft'>>>;
+  readonly candidateSha256?: string;
+};
+
+export async function routeCatalogueRemoval(feasibility: PatchFeasibility, stages: {
+  readonly sibling: () => Promise<Attempt>;
+  readonly local: () => Promise<Attempt>;
+  readonly paid?: () => Promise<Attempt>;
+}): Promise<{ decision: Decision; draft?: Raster }> {
+  const attempts: Decision['attempts'] = {};
+  if (feasibility.feasibilityClass === 'needs-clean-source') {
+    return { decision: { status: 'needs-clean-source', selected: null, reason: feasibility.reasonCode, feasibility, attempts } };
+  }
+  const order = [['sibling', stages.sibling], ['cohort', stages.local], ['clean-plate', stages.paid]] as const;
+  let reviewDraft: Raster | undefined;
+  let reason: string | undefined;
+  for (const [stage, run] of order) {
+    if (!run) continue;
+    const { draft, ...attempt } = await run();
+    attempts[stage] = attempt;
+    if (attempt.accepted && draft) {
+      return { decision: { status: 'completed', selected: stage, feasibility, attempts }, draft };
+    }
+    reviewDraft = draft ?? reviewDraft;
+    reason = attempt.reason ?? 'shop-ready-review';
+  }
+  return { decision: { status: 'review', selected: null, reason, feasibility, attempts }, draft: reviewDraft };
+}
+
+type MaskRow = {
+  readonly path: string;
+  readonly sha: string;
+  readonly labelled: boolean;
+  readonly productHandles?: readonly string[];
+  readonly cohort?: string;
+  readonly reason?: string;
+  readonly sourcePngSha256?: string;
+  readonly maskSha256?: string;
+  readonly inkEvidenceSha256?: string;
+  readonly case?: RehearsalCase;
+};
+type SiblingRow = {
+  readonly id: string;
+  readonly sourceSha256: string;
+  readonly maskSha256?: string;
+  readonly candidateSha256?: string;
+  readonly nativeRingP90?: number;
+  readonly noiseFloor?: number;
+  readonly reason?: string;
+};
+type Plan = { readonly rows: MaskRow[]; readonly cohorts: Record<string, { inkRgb: CohortInk['rgb']; opacity: number }> };
+type SpendLedger = Awaited<ReturnType<typeof openCleanPlateLedger>>;
+
+async function readJson<T>(path: string): Promise<T> {
+  return JSON.parse(await readFile(await developmentPath(path), 'utf8')) as T;
+}
+
+async function saveJson(path: string, value: unknown) {
+  await writeFile(await developmentPath(path, true), JSON.stringify(value) + '\n', { flag: 'wx' });
+}
+
+function caseId(row: MaskRow) {
+  const id = row.case?.id;
+  if (!id || !/^v2-catalogue-mask-\d{4}$/u.test(id)) throw new Error('Invalid catalogue case ID.');
+  return id;
+}
+
+async function loadRemoval(out: string, row: MaskRow, ink: CohortInk) {
+  const directory = await developmentPath(join(out, 'cases', caseId(row)));
+  const source = await developmentPath(join(directory, 'source.png'));
+  if (cleanPlateDigest(await readFile(source)) !== row.sourcePngSha256 || !row.maskSha256) {
+    throw new Error('Catalogue source or mask identity differs from preparation.');
+  }
+  const packed = await readImageRgba(await developmentPath(join(directory, 'cohort-mask.png')), row.maskSha256);
+  const ground = await groundCatalogueRemoval(row.case!, directory, source);
+  const { native, working, scene, near } = ground;
+  if (packed.width !== native.width || packed.height !== native.height) throw new Error('Catalogue mask grid differs from the source.');
+  const support = { ...unpackCohortSupport(packed), ink };
+  const atlas = removalMaskAtlas(scene.toPartAtlas(), 'planted-mark', native, working, support.mask, support.protectedPixels);
+  const { matte } = resolveRehearsalRemoval(atlas.atlas, near, native === working ? 'none' : 'preserve-hf', true);
+  return { directory, ground, support, atlas, matte };
+}
+type Removal = Awaited<ReturnType<typeof loadRemoval>>;
+
+async function classifyCatalogueRemoval({ directory, ground, support }: Removal, expectedInkSha256: string) {
+  const { native, working, scene } = ground;
+  const evidence = await readImageRgba(await developmentPath(join(directory, 'cohort-ink-evidence.png')), expectedInkSha256);
+  if (evidence.width !== native.width || evidence.height !== native.height) throw new Error('Catalogue ink evidence grid differs from the source.');
+  // An opaque occluder can cover the very landmark the write fence protects.
+  // This atlas supplies classification evidence and is never used to render.
+  const ink = Uint8Array.from({ length: native.width * native.height }, (_, i) => evidence.data[4 * i]!);
+  const observation = removalMaskAtlas(scene.toPartAtlas(), 'planted-mark', native, working, ink);
+  const { matte } = resolveRehearsalRemoval(observation.atlas, ground.near, native === working ? 'none' : 'preserve-hf', true);
+  const core = matte.reliable ? maskCrop(observation.work, working.width, matte.roi) : undefined;
+  return classifyPatchFeasibility({ sourceLongest: Math.max(native.width, native.height),
+    ...(core ? { patch: { source: working, roi: matte.roi, matte: core, sceneModel: scene, ink: support.ink } } : {}) });
+}
+
+async function reviewSibling(out: string, row: MaskRow, sibling: SiblingRow | undefined,
+  { ground, support, atlas, matte }: Removal): Promise<Attempt> {
+  if (!sibling?.candidateSha256) return { reason: sibling?.reason ?? 'no-registered-sibling' };
+  const { nativeRingP90, noiseFloor } = sibling;
+  if (sibling.sourceSha256 !== row.sha || sibling.maskSha256 !== row.maskSha256
+    || nativeRingP90 === undefined || noiseFloor === undefined
+    || !Number.isFinite(nativeRingP90) || !Number.isFinite(noiseFloor)
+    || nativeRingP90 < 0 || noiseFloor < 1 || nativeRingP90 > noiseFloor) {
+    return { reason: 'sibling-registration-not-witnessed', evidence: { nativeRingP90, noiseFloor } };
+  }
+  const draft = await readImageRgba(await developmentPath(join(out, 'siblings', caseId(row) + '.png')), sibling.candidateSha256);
+  const { native, working } = ground;
+  let preview = draft;
+  if (native !== working) {
+    const pixels = downsampleWholePhotoRgba(draft.data, draft.width, draft.height, working.width, working.height);
+    const data = working.data.slice();
+    for (let i = 0; i < atlas.work.length; i++) {
+      const p = i * 4;
+      if (atlas.work[i] === 255 && data[p + 3] === 255) data.set(pixels.subarray(p, p + 3), p);
+    }
+    preview = { ...working, data };
+  }
+  const sameGrid = native === working;
+  const rails = measureCatalogueRails({ working, draft: preview, matte, permission: atlas.work,
+    protectedPixels: atlas.workProtected, ...(sameGrid ? {} : {
+      native: { source: native, draft, permission: atlas.limit, protectedPixels: support.protectedPixels },
+    }) });
+  const nativeReview = await reviewCatalogueDraft({ source: native, draft, permission: atlas.limit,
+    protectedPixels: support.protectedPixels, footprint: support.footprint, ink: support.ink, rails: rails.measureNative });
+  const previewReview = sameGrid ? nativeReview : await reviewCatalogueDraft({ source: working, draft: preview, permission: atlas.work,
+    protectedPixels: atlas.workProtected, footprint: projectCatalogueFootprint(support.footprint, native, working),
+    ink: support.ink, rails: rails.measurePreview });
+  return { draft: nativeReview.final.gates.scopeAndAlpha && previewReview.final.gates.scopeAndAlpha ? draft : undefined,
+    accepted: nativeReview.final.shopReady && previewReview.final.shopReady,
+    evidence: { nativeRingP90, noiseFloor, native: nativeReview.final, preview: previewReview.final } };
+}
+
+async function tryCleanPlate(id: string, { ground, support, atlas, matte }: Removal,
+  ledger: () => Promise<SpendLedger>): Promise<Attempt> {
+  const { native, working } = ground;
+  if (!supportsShopReadyGrid(native)) return { reason: 'native-audit-size-limit' };
+  const plan = prepareCleanPlate(native, atlas.limit);
+  if (!plan) return { reason: 'no-admitted-clean-plate-crop' };
+  const call = await (await ledger()).generate(id, plan.quote, plan.payload);
+  if (!call) return { reason: 'clean-plate-reservation-denied' };
+  const { micros, status, durationMs, reply } = call;
+  const spend = { micros, status, durationMs };
+  if (!reply?.ok || !reply.mimeType || !reply.imageBase64) return { reason: 'clean-plate-provider-refused', evidence: spend };
+  try {
+    const returned = await decodePilotCandidateImage(Buffer.from(reply.imageBase64, 'base64'), reply.mimeType);
+    const registered = registerCleanPlate(native, plan, returned);
+    const result = await finishCleanPlate({ native, working, draft: registered.draft, matte, ink: support.ink,
+      nativePermission: atlas.limit, workingPermission: atlas.work, footprint: support.footprint,
+      nativeProtected: support.protectedPixels, workingProtected: atlas.workProtected });
+    return { draft: result.native,
+      accepted: result.metrics.shopReady.preview.final.shopReady && result.metrics.shopReady.native.final.shopReady,
+      evidence: { spend, registration: registered.registration, finish: result.metrics } };
+  } catch {
+    return { reason: 'clean-plate-render-refused', evidence: spend };
+  }
+}
+
+export async function removeCatalogueClassCascade(input: string, output: string, census: string, artwork: string,
+  image: string, spendCap?: string) {
+  const cap = spendCap === undefined ? undefined : cleanPlateSpendCap(spendCap);
+  const [root, out, labels] = await Promise.all([developmentPath(input), developmentPath(output, true), developmentPath(census)]);
+  const args = ['--input', root, '--out', out, '--class-cascade'];
+  await cohortMaskPython(['prepare', ...args, '--census', labels, '--artworks', artwork]);
+  const { rows, cohorts } = await readJson<Plan>(join(out, 'mask-plan.json'));
+  const cases: Record<string, Decision> = {};
+  const eligibility = new Map<string, { row: MaskRow; ink: CohortInk; feasibility: PatchFeasibility }>();
+  const feasibilityCounts = { reached: 0, classP: 0, classE: 0, classH: 0 };
+  // Finish classification before building the donor bank. Retain only receipts between passes
+  // so the number of native rasters held in memory does not grow with the catalogue.
+  for (const row of rows) {
+    if (!row.labelled) continue;
+    const id = caseId(row);
+    const model = row.cohort && cohorts[row.cohort];
+    if ((row.reason && row.reason !== 'empty-cohort-support') || !model || !row.maskSha256 || !row.inkEvidenceSha256) {
+      cases[id] = { status: 'review', selected: null, reason: row.reason ?? 'no-registered-artwork', attempts: {} };
+      continue;
+    }
+    const ink = { rgb: model.inkRgb, opacity: model.opacity };
+    const removal = await loadRemoval(out, row, ink);
+    const feasibility = await classifyCatalogueRemoval(removal, row.inkEvidenceSha256);
+    countPatchFeasibility(feasibilityCounts, feasibility);
+    if (feasibility.feasibilityClass === 'needs-clean-source') {
+      cases[id] = { status: 'needs-clean-source', selected: null, reason: feasibility.reasonCode, feasibility, attempts: {} };
+    } else if (!row.reason && removal.matte.reliable) {
+      eligibility.set(id, { row, ink, feasibility });
+    } else {
+      cases[id] = { status: 'review', selected: null, reason: row.reason ?? 'no-grounded-artwork', feasibility, attempts: {} };
+    }
+  }
+
+  const siblings = new Map<string, SiblingRow>();
+  if (eligibility.size && rows.some(row => !row.labelled)) {
+    await saveJson(join(out, 'cascade-eligible.json'), [...eligibility.keys()]);
+    await cohortMaskPython(['siblings', ...args]);
+    const receipt = await readJson<{ rows: SiblingRow[] }>(join(out, 'siblings', 'sibling-fill.json'));
+    for (const sibling of receipt.rows) siblings.set(sibling.id, sibling);
+  }
+
+  let sandbox: ReturnType<typeof startCatalogueWorker> | undefined;
+  let ledger: SpendLedger | undefined;
+  try {
+    for (const [id, { row, ink, feasibility }] of eligibility) {
+      const removal = await loadRemoval(out, row, ink);
+      const { directory, ground, support } = removal;
+      let localEvidenceUnavailable = false;
+      const { decision, draft } = await routeCatalogueRemoval(feasibility, {
+        sibling: () => reviewSibling(out, row, siblings.get(id), removal),
+        async local() {
+          sandbox ??= startCatalogueWorker(await resolveLocalRemovalWorker(image));
+          const { result, stats } = await runCatalogueRemoval(row.case!, directory, sandbox.worker, ground, support, undefined, {
+            railExtrusion: true, ghostSuppression: true, toneHarmonisation: true, shopReadyReview: support,
+          });
+          sandbox.assertHealthy();
+          localEvidenceUnavailable = [stats.shopReady?.preview.unavailable, stats.shopReady?.native.unavailable]
+            .includes('local-evidence-unavailable');
+          return { draft: stats.shopReady?.native.final.gates.scopeAndAlpha && stats.shopReady.preview.final.gates.scopeAndAlpha
+            ? result : undefined,
+            accepted: stats.hardChecks && stats.shopReady?.preview.final.shopReady && stats.shopReady.native.final.shopReady,
+            reason: stats.refusal, evidence: stats };
+        },
+        paid: cap === undefined ? undefined : async () => {
+          if (localEvidenceUnavailable) return { reason: 'local-evidence-unavailable' };
+          return tryCleanPlate(id, removal,
+            async () => ledger ??= await openCleanPlateLedger(await developmentPath(join(out, 'spend-ledger.jsonl'), true), cap));
+        },
+      });
+      let candidateSha256: string | undefined;
+      if (draft) {
+        const bytes = encodePngBytes(draft);
+        await writeFile(await developmentPath(join(directory, decision.selected ? 'accepted.png' : 'review.png'), true),
+          bytes, { flag: 'wx' });
+        candidateSha256 = cleanPlateDigest(bytes);
+      }
+      cases[id] = { ...decision, candidateSha256 };
+    }
+  } finally {
+    try {
+      await sandbox?.close();
+    } finally {
+      await ledger?.close();
+    }
+  }
+  const spend = ledger?.snapshot() ?? { capMicros: cap ?? 0, settledMicros: 0, openReservedMicros: 0, attempted: 0, stopped: false };
+  const maxPackedCharacters = sandbox?.maxPackedCharacters() ?? 0;
+  await saveJson(join(out, 'cascade-routing.json'), { cases, feasibilityCounts, maxPackedCharacters, spend, providerRequests: spend.attempted });
+  const totals = JSON.parse(await cohortMaskPython(['publish', ...args])) as { held: number; needsCleanSource: number };
+  await writeCascadeTriage(root, out, spend);
+  return { ...totals, feasibilityCounts, maxPackedCharacters, providerRequests: spend.attempted, spend };
+}
+
+async function writeCascadeTriage(root: string, out: string, spend: ReturnType<SpendLedger['snapshot']>) {
+  const { rows } = await readJson<{ rows: (MaskRow & { routing: Decision | null; output: string })[] }>(join(out, 'cohort-removal.json'));
+  const triage = rows.filter(row => row.routing).map((row): TriagePhoto => {
+    const decision = row.routing!;
+    const before = join(root, row.path);
+    const [left, top, right, bottom] = row.case!.seedBox;
+    const width = Math.min(192, right - left), height = Math.min(144, bottom - top);
+    const box = { x: Math.floor((left + right - width) / 2), y: Math.floor((top + bottom - height) / 2), width, height };
+    const after = decision.selected ? join(out, row.output) : decision.candidateSha256
+      ? join(out, 'cases', caseId(row), 'review.png') : undefined;
+    const copy = CATALOGUE_REMOVAL_COPY;
+    const reason = decision.reason && (Object.hasOwn(copy.reason, decision.reason) ? copy.reason[decision.reason]! : copy.review);
+    return {
+      photo: row.path, listingId: row.productHandles?.[0], before, after, status: decision.status,
+      stage: CATALOGUE_REMOVAL_COPY.stage,
+      action: CATALOGUE_REMOVAL_COPY.action[decision.status],
+      reasons: reason ? [reason] : [],
+      severity: [],
+      occlusionCrop: decision.status === 'needs-clean-source' ? { path: before, sha256: row.sha, box } : undefined,
+    };
+  });
+  await writeBatchTriage(out, CATALOGUE_REMOVAL_COPY.title, triage,
+    { providerRequests: spend.attempted, providerSpend: spend.settledMicros / 1_000_000 });
+}
