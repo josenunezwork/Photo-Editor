@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "0d145ebbde7c75eb67c406b7ce5a03ace1854e14",
-  "editorRevision": "0d145ebbde7c75eb67c406b7ce5a03ace1854e14",
+  "qualifiedBase": "7deb4866182aa93e23441ff0ad6aa7bb13383971",
+  "editorRevision": "7deb4866182aa93e23441ff0ad6aa7bb13383971",
   "files": [
     {
       "path": "index.html",
@@ -1666,8 +1666,8 @@
     },
     {
       "path": "scripts/generalImageWorker/modelContract.ts",
-      "sha256": "cac3ece51729b76427648b92416735c7808513a46415a740137837b38b0b7ba7",
-      "bytes": 297247
+      "sha256": "0bba8469522384cf0482a879cacb8f6c70efe9188eca252b44fc8ae3fb23dd37",
+      "bytes": 297821
     },
     {
       "path": "scripts/generalImageWorker/modelContractTestView.ts",
