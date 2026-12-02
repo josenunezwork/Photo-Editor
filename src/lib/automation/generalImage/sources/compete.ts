@@ -6,6 +6,8 @@ import { physicalRecolorSettings, physicalRecolorWriteScope } from '@/lib/automa
 import { requestedRecolorTarget, type RecolorTarget } from '@/lib/automation/generalImage/targetColorResolver';
 import { comparableProductFacts } from '@/lib/automation/generalImage/productReviewRanking';
 import { layerSourceVerificationMatte, renderLayerSource, type CompositedLayerSource } from './layerSourceComposite';
+import { detectOpenBevelRim } from './bevelRimCleanup';
+import { computeRing, DEFAULT_MATTE_BAND_PX } from '@/lib/automation/generalImage/matteExpr';
 import { constrainMatteWrites, limitWriteAlpha } from '@/lib/automation/generalImage/matteWriteScope';
 import type {
   CandidateLabel,
@@ -642,9 +644,10 @@ interface PhysicalCandidate {
 const MAX_CHALLENGER_INK_FRACTION_EXCESS = 0.02;
 
 function rankPhysicalCandidates(input: RunLayerCompetitionInput, candidates: readonly RenderedLayerCandidate[],
-  kind: CandidateCompetitionKind, noiseFloor: number,
+  kind: CandidateCompetitionKind, noiseFloor: number, qualityMatte?: ResolvedMatte,
 ) {
-  const { baseRaster, matte } = input;
+  const { baseRaster } = input;
+  const matte = qualityMatte ?? input.matte;
   const witnesses = traceBoundaryFlux(baseRaster, matte);
   const outerInkTrace = kind === 'removal' ? traceOuterMarkInk(baseRaster, matte) : null;
   const outerInkByCandidate = new Map<RenderedLayerCandidate, OuterMarkInkMeasurement>();
@@ -815,6 +818,16 @@ export async function runLayerCompetition(
   const refused: RefusedLayerCandidate[] = [];
   let flatDeclined = false;
   const rgbCrop = sliceCrop(input.baseRaster, input.matte.roi);
+  const bevelAlpha = kind === 'removal' && input.matte.edge === 'open'
+    ? detectOpenBevelRim(rgbCrop, input.matte.alpha, input.matte.band)
+    : null;
+  const bevelQualityMatte: ResolvedMatte | undefined = bevelAlpha
+    ? {
+        ...input.matte,
+        alpha: bevelAlpha,
+        band: computeRing(bevelAlpha, rgbCrop.width, rgbCrop.height, DEFAULT_MATTE_BAND_PX),
+      }
+    : undefined;
   const results = await renderCompetingSources(input, rgbCrop, swatch);
   if (input.signal?.aborted) return null;
   const phaseConflict = kind === 'removal' && results.some(result =>
@@ -855,6 +868,7 @@ export async function runLayerCompetition(
       before: input.baseRaster,
       after: raster,
       matte: layerSourceVerificationMatte(proposal.source, matte, swatch),
+      ...(bevelQualityMatte && !boundedFill ? { qualityMatte: bevelQualityMatte } : {}),
       groundedMarkTargets: input.groundedMarkTargets,
       writeLimit: limit,
       targetRgb: recolorReviewTarget(proposal.source, swatch),
@@ -880,7 +894,7 @@ export async function runLayerCompetition(
   const pool = passing.length > 0 ? passing : rendered;
 
   const noiseFloor = computePhotoPhysicsProfile(input.baseRaster).sigmaFlat ?? 0;
-  const physical = rankPhysicalCandidates(input, pool, kind, noiseFloor);
+  const physical = rankPhysicalCandidates(input, pool, kind, noiseFloor, bevelQualityMatte);
   const finalists: PhysicalCandidate[] = [];
   // Deduplicate after scoring, so every candidate is measured and a duplicate cannot crowd out a challenger.
   for (const entry of physical.ranked) {
