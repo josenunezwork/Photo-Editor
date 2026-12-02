@@ -19,6 +19,7 @@ import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promise
 import { request as httpRequest } from 'node:http';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import { MAX_WORKER_COMPUTE_SLOTS } from '../generalImageWorker/computePool';
@@ -79,6 +80,7 @@ import {
   buildBoxMaskRgba,
   computeOutsideChangeReport,
   readImageRgba,
+  resizeAlpha8Bilinear,
   writePngRgba,
   type RgbaImage,
 } from './imageIo';
@@ -498,36 +500,7 @@ function expandRoiMaskToFullFrame(
   return full;
 }
 
-/** Bilinearly resamples an 8-bit alpha mask when native Keep dimensions differ from a retained adjustment mask. */
-export function resizeAlpha8Bilinear(
-  alpha: Uint8Array,
-  srcW: number,
-  srcH: number,
-  dstW: number,
-  dstH: number,
-): Uint8Array {
-  const out = new Uint8Array(dstW * dstH);
-  if (srcW <= 0 || srcH <= 0 || dstW <= 0 || dstH <= 0) return out;
-  for (let dy = 0; dy < dstH; dy += 1) {
-    const sy = ((dy + 0.5) * srcH) / dstH - 0.5;
-    const y0 = Math.max(0, Math.min(srcH - 1, Math.floor(sy)));
-    const y1 = Math.max(0, Math.min(srcH - 1, y0 + 1));
-    const fy = Math.max(0, Math.min(1, sy - y0));
-    const row0 = y0 * srcW;
-    const row1 = y1 * srcW;
-    const dstRow = dy * dstW;
-    for (let dx = 0; dx < dstW; dx += 1) {
-      const sx = ((dx + 0.5) * srcW) / dstW - 0.5;
-      const x0 = Math.max(0, Math.min(srcW - 1, Math.floor(sx)));
-      const x1 = Math.max(0, Math.min(srcW - 1, x0 + 1));
-      const fx = Math.max(0, Math.min(1, sx - x0));
-      const top = alpha[row0 + x0]! * (1 - fx) + alpha[row0 + x1]! * fx;
-      const bottom = alpha[row1 + x0]! * (1 - fx) + alpha[row1 + x1]! * fx;
-      out[dstRow + dx] = Math.max(0, Math.min(255, Math.round(top * (1 - fy) + bottom * fy)));
-    }
-  }
-  return out;
-}
+export { resizeAlpha8Bilinear } from './imageIo';
 
 export interface CliOptions {
   readonly tasksPath: string;
@@ -5320,7 +5293,11 @@ async function main(): Promise<void> {
   }
 }
 
-if (!process.env.VITEST) {
+const evalEntryScript = process.argv[1] ? resolve(process.argv[1]) : '';
+const isEvalCliEntry = evalEntryScript === fileURLToPath(import.meta.url)
+  || evalEntryScript.endsWith('/run.ts')
+  || evalEntryScript.endsWith('/interleavedAbTrialRunner.entry.ts');
+if (!process.env.VITEST && isEvalCliEntry) {
   void main().catch(error => {
     process.stderr.write(`[eval] Fatal error: ${error instanceof Error ? error.message : String(error)}\n`);
     process.exitCode = 1;
