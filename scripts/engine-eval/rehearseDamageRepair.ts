@@ -1033,7 +1033,8 @@ async function replay(
   let simulatedModelTurns = 0;
   let oracleCalls = 0;
   let oracleRanks = 0;
-  let lastLiveEntry: LiveSpendLedgerEntry | null = null;
+  // Assigned inside the dispatch callback, so keep the declared type instead of the narrowed `null`.
+  let lastLiveEntry = null as LiveSpendLedgerEntry | null;
   let lastCandidateCrop: RgbCrop | null = null;
   const unexpectedOracleRequests: string[] = [];
   const parts = new Map([['target', item.authorized], ['protected-neighbour', item.protected]]);
