@@ -1,5 +1,6 @@
 import { isGeneralImageUpstreamSafetyOrPolicyBlock } from '@/lib/automation/generalImage/imageReceipt';
 import type { GeneralImageProvider, GeneralImageProviderRefusal } from '@/lib/automation/generalImage/imageProviderRefusal';
+import { parseGeneralImageImageServiceDescriptor } from '@/lib/automation/generalImage/protocol';
 import type { GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
 import { ImageServiceFailure, isImageQuotaRefusal } from './imageServiceFailure';
 import type { GeneralImageImageService } from './mixedBackend';
@@ -52,8 +53,8 @@ export function createImageProviderFallback(
       signal.throwIfAborted();
       if (cooldown(route.provider)) continue;
       try {
-        const descriptor = await route.service.status(signal);
-        if (!cooldown(route.provider) && descriptor.provider === route.provider) return { ...route, descriptor };
+        const descriptor = parseGeneralImageImageServiceDescriptor(await route.service.status(signal));
+        if (!cooldown(route.provider) && descriptor?.provider === route.provider) return { ...route, descriptor };
       } catch (error) {
         if (signal.aborted) throw error;
       }
@@ -65,8 +66,16 @@ export function createImageProviderFallback(
     const route = await resolve(signal).catch(() => { throw new ImageServiceFailure('unknown', 'notSent'); });
     if (signal.aborted) throw new ImageServiceFailure('unknown', 'notSent');
     // Status can change after the worker admitted this task and reserved its spend. Only the exact consent may dispatch.
-    if (!route || cooldown(route.provider) || JSON.stringify(request.imageService) !== JSON.stringify(route.descriptor)
-      || request.maxCostMicros !== route.descriptor.maxCostMicrosPerCall) {
+    const disclosed = parseGeneralImageImageServiceDescriptor(request.imageService);
+    if (!route || cooldown(route.provider) || JSON.stringify(disclosed) !== JSON.stringify(route.descriptor)) {
+      throw new ImageServiceFailure('model-unavailable', 'notSent');
+    }
+    const { maxCostMicros } = request;
+    const configuredCeiling = route.descriptor.maxCostMicrosPerCall;
+    const ceilingAllowed = request.cropOnly === true
+      ? Number.isSafeInteger(maxCostMicros) && maxCostMicros > 0 && maxCostMicros <= configuredCeiling
+      : maxCostMicros === configuredCeiling;
+    if (!ceilingAllowed) {
       throw new ImageServiceFailure('model-unavailable', 'notSent');
     }
     try { return await run(route.service); }

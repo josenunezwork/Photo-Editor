@@ -234,4 +234,28 @@ describe('composite inspection', () => {
     const findings = inspectCompositeQuality(frame, subject, [person], { expectAddedContactShadow: true });
     expect(findings).toEqual([]);
   });
+
+  it('uses weak, continuous attenuation on an unclipped sweep without accepting a flat or speckled floor', () => {
+    const { frame, subject, person } = scene();
+    for (let i = 0; i < subject.length; i++) {
+      const value = subject[i] ? 165 : 174;
+      frame.source.fill(value, i * 4, i * 4 + 3);
+    }
+    frame.candidate.set(frame.source);
+    const inspect = () => inspectCompositeQualityWithMetrics(frame, subject, [person], { expectAddedContactShadow: true });
+    const missing = () => inspect().findings.some(finding => finding.kind === 'base-seam');
+    expect(missing()).toBe(true);
+    for (let x = 20; x < 158; x += 12) {
+      const offset = ((base(x) + 1) * width + x) * 4;
+      frame.candidate.fill(173, offset, offset + 3);
+    }
+    expect(missing()).toBe(true);
+    frame.candidate.set(frame.source);
+    for (let x = 58; x < 70; x++) {
+      const offset = ((base(x) + 1) * width + x) * 4;
+      frame.candidate.fill(173, offset, offset + 3);
+    }
+    expect(missing()).toBe(false);
+    console.info('composite sweep checks', { reached: 3, triggered: 1, adversarialRejected: 2 });
+  });
 });

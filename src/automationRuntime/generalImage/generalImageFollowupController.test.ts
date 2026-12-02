@@ -490,7 +490,7 @@ it('shows the whole-photo question instead of "couldn’t make that change" whil
   const session = generalImageFollowups(controller)!;
 
   // First turn: authorize whole photo and complete Step 1.
-  await controller.start({ goal: 'Warm the scene', assets: [source], binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: 'k-1', sharePreviews: false, maxImageCostMicros: 4_000_000, maxModelCostMicros: 2_000_000 });
+  await controller.start({ goal: 'Use the image model to warm the scene', assets: [source], binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: 'k-1', sharePreviews: false, maxImageCostMicros: 4_000_000, maxModelCostMicros: 2_000_000 });
   expect(controller.getSnapshot().phase).toBe('needs-input');
   expect(controller.getSnapshot().question?.canAuthorizeWholePhoto).toBe(true);
   await controller.authorizeWholePhoto!();
@@ -498,7 +498,7 @@ it('shows the whole-photo question instead of "couldn’t make that change" whil
   expect(session.snapshot().count).toBe(1);
 
   // Follow-up pass: inner pass pauses on whole-photo question -> wrapper must show the question, NOT COPY.unsupported!
-  await session.send('make it warmer still');
+  await session.send('Use the image model to make it warmer still');
   const waiting = controller.getSnapshot();
   expect(waiting.phase).toBe('needs-input');
   expect(waiting.question?.canAuthorizeWholePhoto).toBe(true);
@@ -573,11 +573,11 @@ it('S5: preserves phase stopped, stopSettlement with combined spend, canContinue
   const session = generalImageFollowups(controller)!;
 
   try {
-    await controller.start({ goal: 'Warm the area', assets: [source, mask], areaEdit: true, areaOrigin: 'person', binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: 'k-1', sharePreviews: false, maxImageCostMicros: 4_000_000, maxModelCostMicros: 2_000_000 });
+    await controller.start({ goal: 'Use the image model to warm the area', assets: [source, mask], areaEdit: true, areaOrigin: 'person', binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: 'k-1', sharePreviews: false, maxImageCostMicros: 4_000_000, maxModelCostMicros: 2_000_000 });
     expect(controller.getSnapshot().phase).toBe('ready');
     expect(controller.getSnapshot().imageCostMicros).toBe(47_000);
 
-    const pass2 = session.send('make it warmer still');
+    const pass2 = session.send('Use the image model to make it warmer still');
     await vi.waitFor(() => expect(worker.imageEdit).toHaveBeenCalledTimes(2));
 
     controller.stop();
