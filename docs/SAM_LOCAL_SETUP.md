@@ -145,15 +145,18 @@ inherited environment keys: a shell that sourced `~/.config/ai-keys/load.zsh`, o
 command started through `~/.config/ai-keys/run.zsh`, holds the stale `shared`
 profile's keys. When no such client is installed, or a `NODE_DEBUG`,
 `NODE_DEBUG_NATIVE` or `NODE_OPTIONS` variable is set, the default is the
-environment, so start the engine with the photo-editor keys in it:
+environment. `npm run engine` (and `npm run engine:doctor`) therefore start the
+engine through the key session's wrapper whenever it is installed:
 
 ```bash
 ~/.config/ai-keys/session-node ~/.config/ai-keys/session/cli.mjs run \
-  --profile photo-editor --aliases openai,gemini -- npm run engine
+  --profile photo-editor --aliases openai,gemini -- vite-node scripts/generalImageWorker/engine.ts -- …
 ```
 
 That wrapper removes inherited `OPENAI_API_KEY`, `GEMINI_API_KEY` and
-`GOOGLE_API_KEY` before adding the photo-editor ones. `--credential-source
+`GOOGLE_API_KEY` before adding the photo-editor ones. Where no key session is
+installed the engine starts directly; `GIMPSHOP_ENGINE_KEYS=ambient npm run engine`
+keeps your own environment instead. `--credential-source
 environment` (or `"credential-source": "environment"` in the engine settings file)
 always uses the environment; `--credential-source photo-editor-session` always
 uses the cache and refuses to start a keyed provider when the cache cannot answer.

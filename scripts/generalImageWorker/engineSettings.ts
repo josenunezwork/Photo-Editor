@@ -217,8 +217,9 @@ const UNAVAILABLE_DETAIL = new RegExp(`^${launcherCredentialErrors.unavailable.r
 
 interface CredentialFailure { readonly detail: string; readonly fix: string }
 
-/** The command that starts the engine with this project's keys: the photo-editor profile, never the shared one. */
-const PHOTO_EDITOR_KEYS_COMMAND = '~/.config/ai-keys/session-node ~/.config/ai-keys/session/cli.mjs run --profile photo-editor --aliases openai,gemini -- npm run engine';
+/** The command that starts the engine with this project's keys: `npm run engine` wraps itself in the photo-editor
+ * profile whenever the local key session is installed (scripts/engine-launch.mjs), never the shared one. */
+const PHOTO_EDITOR_KEYS_COMMAND = 'npm run engine';
 const ENVIRONMENT_FROM_PHOTO_EDITOR_KEYS = `start the engine with the photo-editor keys in its environment: ${PHOTO_EDITOR_KEYS_COMMAND} -- --credential-source environment`;
 const REFRESH_SESSION_FIX = `Unlock or refresh the local login-session cache for the photo-editor profile, or ${ENVIRONMENT_FROM_PHOTO_EDITOR_KEYS}.`;
 
