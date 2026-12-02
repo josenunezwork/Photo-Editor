@@ -387,6 +387,8 @@ export const EVERYDAY_PHRASING_SURVEY: ReadonlyArray<readonly [string, ExpectedO
   ['remove the spot', { kind: 'tool', commandTitle: 'Healing Brush' }],
   ['can you remove this blemish please', { kind: 'tool', commandTitle: 'Healing Brush' }],
   ['now clean up the dust', { kind: 'tool', commandTitle: 'Healing Brush' }],
+  // 2dbe817ca: a small defect on a named surface is a marked-spot heal request.
+  ['remove blemishes on the face', { kind: 'tool', commandTitle: 'Healing Brush' }],
   ['select the subject', { kind: 'tool', commandTitle: 'Subject' }],
 
   // ── Generative / retouch requests routed to the image engine ──
@@ -401,7 +403,6 @@ export const EVERYDAY_PHRASING_SURVEY: ReadonlyArray<readonly [string, ExpectedO
   ['change the shirt to blue', { kind: 'engine' }],
   ['add snow falling', { kind: 'engine' }],
   ['turn this into an oil painting', { kind: 'engine' }],
-  ['remove blemishes on the face', { kind: 'engine' }],
   ['whiten the teeth', { kind: 'engine' }],
   ['add sunglasses', { kind: 'engine' }],
   ['open his eyes', { kind: 'engine' }],
