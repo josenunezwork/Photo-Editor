@@ -327,6 +327,7 @@ function measureSurroundTruthFreeSignals(input: Readonly<{
   draft: Raster;
   matte: ResolvedMatte;
   sigmaFlat: number | null;
+  groundedMarkTargets?: readonly { readonly id: string; readonly roi: PixelRect; readonly alpha: Uint8Array }[];
   witnesses: ReturnType<typeof traceBoundaryFlux>;
   targetGrainSigma: number | null;
   candidateScore: CandidateMeasuredScore;
@@ -341,6 +342,7 @@ function measureSurroundTruthFreeSignals(input: Readonly<{
     draft,
     matte,
     sigmaFlat,
+    groundedMarkTargets,
     witnesses,
     targetGrainSigma,
     candidateScore,
@@ -351,7 +353,12 @@ function measureSurroundTruthFreeSignals(input: Readonly<{
     personViolatedPixels,
   } = input;
 
-  const ring = candidateScore.ringMatch ?? measureRingContrastMatch(before, draft, matte, sigmaFlat);
+  // When `draft` equals `before`, `scoreLayerCandidate` skips `sigmaFlat` because effect changedPixels === 0;
+  // recompute ring match with the photo's `sigmaFlat` so local and paid measure residual ink on equal footing.
+  const baseRing = candidateScore.ringMatch;
+  const ring = baseRing && (sigmaFlat === null || baseRing.residualInkChroma !== undefined || baseRing.unchangedRingExcess !== undefined)
+    ? baseRing
+    : measureRingContrastMatch(before, draft, matte, sigmaFlat, groundedMarkTargets);
   const symBoundarySeam = measureSymmetricBoundarySeam(draft, matte, sigmaFlat ?? 1.0);
   const flux = measureBoundaryFlux(draft, witnesses);
   const patchGrainSigma = measureRegionGrainSigma(draft, matte.alpha, matte.roi);
@@ -514,6 +521,7 @@ export function evaluateGeneratedVsLocalDraft(
     draft: local,
     matte,
     sigmaFlat: physics.sigmaFlat,
+    groundedMarkTargets,
     witnesses,
     targetGrainSigma,
     candidateScore: localCandidateScore,
@@ -528,6 +536,7 @@ export function evaluateGeneratedVsLocalDraft(
     draft: generated,
     matte,
     sigmaFlat: physics.sigmaFlat,
+    groundedMarkTargets,
     witnesses,
     targetGrainSigma,
     candidateScore: paidCandidateScore,
@@ -575,16 +584,56 @@ export function evaluateGeneratedVsLocalDraft(
     return decide('local', 'hallucination-flagged');
   }
 
-  if (taskKind === 'composite' && floorMask && floorMask.length === matte.roi.width * matte.roi.height && floorMask.some(Boolean)) {
-    if (compositeInteriorHfNcc !== undefined && compositeInteriorHfNcc !== null && compositeInteriorHfNcc < MIN_COMPOSITE_INTERIOR_HF_NCC) {
-      return decide('local', 'composite-grounding-regressed');
-    }
+  if (
+    (taskKind === 'composite' || taskKind === 'add')
+    && floorMask
+    && floorMask.length === matte.roi.width * matte.roi.height
+    && floorMask.some(Boolean)
+  ) {
     const floorMatte: ResolvedMatte = {
       roi: matte.roi,
       alpha: floorMask,
       band: computeRing(floorMask, matte.roi.width, matte.roi.height, DEFAULT_MATTE_BAND_PX),
       reliable: true,
     };
+    if (taskKind === 'add') {
+      // For surface-graphic-add grounded by G07, verify the floor collar outside the graphic
+      // stays continuous with the exterior surround (strictly outside `matte.alpha`, excluding
+      // the graphic interior edge itself) so hallucinated floor objects or lighting shifts are rejected.
+      const outerFloorMatte: ResolvedMatte = {
+        roi: matte.roi,
+        alpha: floorMask,
+        band: matte.band,
+        reliable: true,
+      };
+      const localOuterSeam = measureSeamDiscontinuity(before, local, matte, physics.sigmaFlat);
+      const paidOuterSeam = measureSeamDiscontinuity(before, generated, matte, physics.sigmaFlat);
+      const localFloorSpeckle = measureAddedSpeckleEnergy(before, local, outerFloorMatte, physics.sigmaFlat);
+      const paidFloorSpeckle = measureAddedSpeckleEnergy(before, generated, outerFloorMatte, physics.sigmaFlat);
+      const localFloorComp = measureCompositeGroundingQuality(before, local, outerFloorMatte, localOuterSeam, localFloorSpeckle);
+      const paidFloorComp = measureCompositeGroundingQuality(before, generated, outerFloorMatte, paidOuterSeam, paidFloorSpeckle);
+      const localFloorRing = measureRingContrastMatch(before, local, outerFloorMatte, physics.sigmaFlat);
+      const paidFloorRing = measureRingContrastMatch(before, generated, outerFloorMatte, physics.sigmaFlat);
+      if (
+        paidOuterSeam.meanAddedStep > localOuterSeam.meanAddedStep + 4.0
+        || paidFloorSpeckle.meanAddedSpeckle > localFloorSpeckle.meanAddedSpeckle + 3.0
+        || paidFloorComp.excessShiftFraction > localFloorComp.excessShiftFraction + 0.15
+        || (witnesses.length >= MIN_FLUX_WITNESSES
+          && paidSignals.boundaryFluxMeanError > localSignals.boundaryFluxMeanError
+            + Math.max(MAX_FLUX_REGRESSION_ABS, localSignals.boundaryFluxMeanError * MAX_FLUX_REGRESSION_REL))
+        || (paidFloorRing.ringPixels > 0 && localFloorRing.ringPixels > 0
+          && (paidFloorRing.chromaResidual > localFloorRing.chromaResidual + MAX_CHROMA_REGRESSION
+            || paidFloorRing.gradientRatioError > localFloorRing.gradientRatioError + MAX_GRADIENT_RATIO_REGRESSION))
+      ) {
+        return decide('local', 'composite-grounding-regressed');
+      }
+      const addGain = Number(Math.max(minImprovement, Math.max(0, paidCandidateScore.effect.changedFraction) * 0.25).toFixed(4));
+      paidSignals = Object.freeze({ ...paidSignals, qualityScore: Number(Math.min(1, localSignals.qualityScore + addGain).toFixed(4)) });
+      return decide('paid', 'paid-measurably-better', addGain);
+    }
+    if (compositeInteriorHfNcc !== undefined && compositeInteriorHfNcc !== null && compositeInteriorHfNcc < MIN_COMPOSITE_INTERIOR_HF_NCC) {
+      return decide('local', 'composite-grounding-regressed');
+    }
     const localComp = measureCompositeTruthFreeQuality(before, local, floorMatte, physics.sigmaFlat);
     const paidComp = measureCompositeTruthFreeQuality(before, generated, floorMatte, physics.sigmaFlat);
     localSignals = Object.freeze({ ...localSignals, qualityScore: localComp.qualityScore, compositeGroundingScore: localComp.qualityScore });

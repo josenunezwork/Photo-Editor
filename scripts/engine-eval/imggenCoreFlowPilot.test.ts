@@ -468,11 +468,11 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
           reportedUsage: { input_tokens: 1200, output_tokens: 1120 },
         };
       }
-      if (callNum === 2) {
-        // Case 2: subprocess/transport exception -> must settle at quote and continue!
+      if (callNum === 2 || callNum === 3) {
+        // Case 2: subprocess/transport exception on initial call and its single bounded retry -> settle both and continue.
         throw new Error('simulated-subprocess-crash');
       }
-      if (callNum === 3) {
+      if (callNum === 4) {
         // Case 3: corrupt JPEG bytes -> decode failure isolated to this case!
         return {
           ok: true,
@@ -483,7 +483,7 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
           reportedUsage: { input_tokens: 1100, output_tokens: 1120 },
         };
       }
-      if (callNum === 4) {
+      if (callNum === 5) {
         // Case 4: shifted (+18, -14 px) real JPEG at carrier size 1024x1024.
         return {
           ok: true,
@@ -494,7 +494,7 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
           reportedUsage: { input_tokens: 1250, output_tokens: 1120 },
         };
       }
-      if (callNum === 5) {
+      if (callNum === 6) {
         // Case 5: rescaled to unexpected 640x640 size (different from 1024x1024 carrier).
         return {
           ok: true,
@@ -530,11 +530,12 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
       '--out',
       outDir,
     ]);
-    const receipt = await runPilot(options, simCases, { invokeProvider });
+    const receipt = await runPilot(options, simCases, { invokeProvider, retryBackoffMs: 0 });
 
-    // All 6 escalated cases executed despite 3 consecutive failures on cases 1-3!
+    // All 6 escalated cases executed despite 3 consecutive failures on cases 1-3 (with 1 bounded retry on case-2 transport error).
     expect(reservedSeenOnDiskBeforeCall).toEqual([
       'case-1-misaligned',
+      'case-2-provider-throw',
       'case-2-provider-throw',
       'case-3-corrupt-jpeg',
       'case-4-shifted',
@@ -543,7 +544,8 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
     ]);
     expect(receipt.spend.earlyStopReason).toBeNull();
     expect(receipt.spend.openReservedMicros).toBe(0);
-    expect(receipt.spend.settledCount).toBe(6);
+    expect(receipt.spend.settledCount).toBe(7);
+    expect(receipt.executionCounters.providerRetries).toBe(1);
     expect(receipt.cases.map(c => ({ id: c.id, status: c.status, reason: c.failureReason }))).toEqual([
       { id: 'case-1-misaligned', status: 'guard-rejected', reason: 'misaligned-candidate' },
       { id: 'case-2-provider-throw', status: 'provider-failed', reason: 'provider-exception:simulated-subprocess-crash' },
@@ -553,6 +555,9 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
       { id: 'case-6-cropped', status: 'live-ok', reason: null },
       { id: 'case-7-clean-sham', status: 'skipped-clean', reason: null },
     ]);
+    expect(receipt.cases[1]!.errorClass).toBe('transport');
+    expect(receipt.cases[1]!.callsMade).toBe(2);
+    expect(receipt.cases[1]!.retriesAttempted).toBe(1);
     expect(receipt.executionCounters.isolatedCaseFailures).toBe(3);
     expect(receipt.executionCounters.registrationChecked).toBe(4);
     expect(receipt.executionCounters.registrationReRegistered).toBeGreaterThanOrEqual(3);
@@ -583,11 +588,11 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
     expect(receipt.cases[6]!.status).toBe('skipped-clean');
     expect(receipt.cases[6]!.callsMade).toBe(0);
 
-    // Verify flushed spend-ledger.jsonl on disk has 3 lines per escalated call (reserved, settled, outcome).
+    // Verify flushed spend-ledger.jsonl on disk has reserved + settled per attempt (7 attempts with 1 retry) + 6 case outcomes = 20 lines.
     const diskLedger = (await readFile(ledgerPath, 'utf8')).trim().split('\n').map(l => JSON.parse(l) as PilotSpendLedgerEntry);
-    expect(diskLedger).toHaveLength(18);
-    expect(diskLedger.filter(e => e.event === 'call-reserved')).toHaveLength(6);
-    expect(diskLedger.filter(e => e.event === 'call-settled')).toHaveLength(6);
+    expect(diskLedger).toHaveLength(20);
+    expect(diskLedger.filter(e => e.event === 'call-reserved')).toHaveLength(7);
+    expect(diskLedger.filter(e => e.event === 'call-settled')).toHaveLength(7);
     expect(diskLedger.filter(e => e.event === 'case-outcome')).toHaveLength(6);
     expect(diskLedger.at(-1)!.cumulativeSettledMicros).toBe(receipt.spend.settledMicros);
 
