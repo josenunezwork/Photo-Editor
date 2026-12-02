@@ -277,6 +277,7 @@ export async function runInterleavedAb(args: readonly string[], signal: AbortSig
           '--out', run.path, '--split', 'dev', '--set', values.tasks ? 'hard' : 'all', '--only', [...tasks.keys()].join(','),
           '--concurrency', '1', '--skip-judge', '--stop-on-provider-refusal', '--record-removal-masks', '--record-round-drafts',
           '--budget-micros', String(budget), '--budget-ledger', join(out, 'budget-ledger.json'), '--budget-scope', step.id,
+          ...(budget === 0 ? ['--image-provider', 'none'] : []),
           '--image-cost-micros', String(AB_IMAGE_HOLD),
           ...(values.tasks ? ['--tasks', taskFile] : []), ...(removal ? ['--removal-dev', removal] : []),
           ...(nearMiss ? ['--near-miss-root', nearMiss] : []),

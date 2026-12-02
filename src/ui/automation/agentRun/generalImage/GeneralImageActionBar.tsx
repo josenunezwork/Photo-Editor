@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { ASK_ARIA_KEYS, askKeyAction, askKeyEndsBefore, askKeyTitle } from '@/lib/shell/askKeys';
+import { ASK_ARIA_KEYS, askEscapeClosesOverlay, askKeyAction, askKeyEndsBefore, askKeyTitle } from '@/lib/shell/askKeys';
 import type { KeyboardEvent } from 'react';
 import type { GeneralImageTaskPhase } from '@/lib/automation/generalImage/types';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
@@ -88,6 +88,14 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
       const current = review.current;
       const canvas = current.props.canvasReviewRef?.current;
       const surface = panel.contains(event.target) ? panel : canvas?.element.contains(event.target) ? canvas.element : null;
+      // Escape closes the open 1:1 loupe first and leaves the result in place, wherever focus sits in Ask: the Ask box,
+      // the result's own buttons, or nowhere after a click on the photo. The next Escape keeps its usual meaning.
+      const unfocused = event.target === document.body || (canvas !== null && canvas !== undefined && event.target.contains(canvas.element));
+      if ((surface || unfocused) && askEscapeClosesOverlay(event, surface) && canvas?.closeLoupe?.()) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
       const action = surface ? askKeyAction(event, surface) : null;
       if (!action || action === 'leave-field' || !current.props.selected) return;
       if (action === 'keep') {

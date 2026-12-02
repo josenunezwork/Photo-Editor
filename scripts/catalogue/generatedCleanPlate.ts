@@ -1,22 +1,24 @@
+import { paidPatchPrompt } from '@/lib/automation/generalImage/paidPatchPrompt';
 import type { PixelRect, Raster, ResolvedMatte } from '@/lib/automation/generalImage/layerProgramTypes';
 import { screenedPoissonBlend } from '@/lib/automation/generalImage/screenedPoissonBlend';
 import { downsampleWholePhotoRgba } from '@/lib/automation/generalImage/wholePhotoScale';
 import { encodePngBytes, resizeRgbaBilinear } from '../engine-eval/imageIo';
-import { DEFAULT_MODELS, geminiPilotEditInstruction, type SingleCallPayload } from '../engine-eval/imggenCoreFlowPilot';
+import { DEFAULT_MODELS, type SingleCallPayload } from '../engine-eval/imggenCoreFlowPilot';
 import { maskCrop, outsideWrites } from '../engine-eval/removalMaskAtlas';
 import {
   createGeminiFrameMapping, mapGeminiFullFrame, prepareGeminiFullFrame, prepareGeminiFullFrameMask,
   registerGeminiCarrierFrame,
 } from '../generalImageWorker/geminiFrameMapping';
-import { correctGenerativeDrift, DRIFT_SKIP_CODE, GENERATIVE_DRIFT_RING_LIMITS } from '../generalImageWorker/generativeDriftCorrection';
 import { dilate } from '../generalImageWorker/collateralGate';
+import { geminiRegionalPromptBytes } from '../generalImageWorker/geminiEditInput';
+import { correctGenerativeDrift, DRIFT_SKIP_CODE, GENERATIVE_DRIFT_RING_LIMITS } from '../generalImageWorker/generativeDriftCorrection';
 import { geminiRegionalLowCostBound } from '../generalImageWorker/imagePrices';
 import { extrudeCatalogueCrossings } from './catalogueRailCrossings';
 import { suppressCatalogueInkGhosts, type CohortInk } from './cohortGhostSuppression';
 import { harmoniseCatalogueTone } from './cohortToneHarmonise';
 import { projectCatalogueFootprint, reconcileCatalogueReviews, reviewCatalogueDraft } from './shopReadyRubric';
 
-const PROMPT = 'Generate the edited product photograph. Restore untinted factory finish, rails, seams, and moulding inside the white mask. Clear overlapping red tint and shadow, keeping original black lettering crisp on clean white labels. Match brightness, contrast, and neutral white balance to the unmasked surround. Match intact hardware and preserve geometry and all unmasked pixels.';
+const SURFACE_HINT = 'shadow-free untinted factory finish, recessed moulding, and crisp original black lettering on clean white labels';
 const CARRIERS = [
   ['1:1', 1024, 1024], ['5:4', 1152, 928], ['4:5', 928, 1152],
   ['4:3', 1200, 896], ['3:4', 896, 1200], ['3:2', 1264, 848], ['2:3', 848, 1264],
@@ -173,10 +175,11 @@ export function prepareCleanPlate(source: Raster, permission: Uint8Array, option
   if (!frame) return;
   const { carrierWidth, carrierHeight, ratio, carrier, maskCarrier, ...plan } = frame;
   const pngBase64 = (data: Uint8Array) => Buffer.from(encodePngBytes({ width: carrierWidth, height: carrierHeight, data })).toString('base64');
-  const payload: SingleCallPayload = { provider: 'gemini', model: DEFAULT_MODELS.gemini, prompt: PROMPT,
+  const prompt = paidPatchPrompt({ kind: 'remove', width: carrierWidth, height: carrierHeight, detail: SURFACE_HINT });
+  const payload: SingleCallPayload = { provider: 'gemini', model: DEFAULT_MODELS.gemini, prompt,
     carrierWidth, carrierHeight, ratio, imageSize: '1K', quality: 'low',
     sourcePngBase64: pngBase64(carrier), maskPngBase64: pngBase64(maskCarrier) };
-  const quote = geminiRegionalLowCostBound(payload.model, carrierWidth, carrierHeight, Buffer.byteLength(geminiPilotEditInstruction(payload)));
+  const quote = geminiRegionalLowCostBound(payload.model, carrierWidth, carrierHeight, geminiRegionalPromptBytes(carrierWidth, carrierHeight, prompt));
   if (quote === null) throw new Error('No price bound for the clean-plate request.');
   return { ...plan, payload, quote };
 }

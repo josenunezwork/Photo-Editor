@@ -4,6 +4,7 @@ import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import jpeg from 'jpeg-js';
 import { PNG } from 'pngjs';
 import type { Raster, ResolvedMatte } from '@/lib/automation/generalImage/layerProgramTypes';
+import { PAID_PATCH_PROMPT_LIMIT } from '@/lib/automation/generalImage/paidPatchPrompt';
 import { extractColorProfileFromBytes } from '@/lib/image/colorProfile';
 import { srgbIccProfile } from '@/lib/export/srgbProfile';
 import { downsampleWholePhotoRgba } from '@/lib/automation/generalImage/wholePhotoScale';
@@ -61,10 +62,13 @@ it('runs the production Gemini envelope through G01 and all finish stages, with 
   expect(plan.roi.x).toBeGreaterThan(0);
   const body = JSON.parse(buildGeminiInteractionsRequestBody(plan.payload));
   expect(body).toMatchObject({ store: false, tools: [], response_format: { type: 'image', image_size: '1K' } });
-  expect(body.input.filter((part: { type: string }) => part.type === 'image')).toHaveLength(2);
-  expect(body.input[0].text).toContain('original black lettering crisp on clean white labels.');
-  expect(body.input[0].text).toContain('brightness, contrast, and neutral white balance');
-  expect(body.input[0].text.length).toBeLessThanOrEqual(480);
+  expect(body.input.map((part: { type: string }) => part.type)).toEqual(['text', 'image', 'text', 'image', 'text']);
+  expect(body.input.at(-1).text).toBe(plan.payload.prompt);
+  expect(plan.payload.prompt).toMatch(new RegExp(`^Generate the edited ${plan.payload.carrierWidth}x${plan.payload.carrierHeight} px`, 'u'));
+  expect(plan.payload.prompt).toContain('shadow-free untinted factory finish, recessed moulding');
+  expect(plan.payload.prompt).toContain('crisp original black lettering on clean white labels');
+  expect(plan.payload.prompt).toContain('brightness, contrast, and white balance');
+  expect(plan.payload.prompt.length).toBeLessThanOrEqual(PAID_PATCH_PROMPT_LIMIT);
   const returned: Raster = { width: plan.payload.carrierWidth, height: plan.payload.carrierHeight,
     data: new Uint8Array(plan.payload.carrierWidth * plan.payload.carrierHeight * 4) };
   for (let offset = 0; offset < returned.data.length; offset += 4) returned.data.set([123, 108, 111, 255], offset);

@@ -17,8 +17,8 @@ function makeCrop(width: number, height: number): RgbCrop {
   return { width, height, roi: { x: 10, y: 20, width, height }, data };
 }
 
-describe('generativeSourcePlugin six task-typed positive prompts', () => {
-  it('formats all six PaidPatchKinds with {W}x{H} framing, <= 400 chars, and 0 negative-only instructions', async () => {
+describe('generativeSourcePlugin task-typed positive prompts', () => {
+  it('formats all PaidPatchKinds with {W}x{H} framing, <= 480 chars, and 0 negative-only instructions', async () => {
     const crop = makeCrop(384, 256);
     const alpha = new Uint8Array(crop.width * crop.height).fill(255);
     const ring = new Uint8Array(crop.width * crop.height);
@@ -33,7 +33,7 @@ describe('generativeSourcePlugin six task-typed positive prompts', () => {
           prompt: kind === 'add-integrate' ? 'Add a stainless steel clasp.' : 'Remove the red mark. Match brushed steel.',
           refs: [],
           kind,
-          ...(kind === 'surgical-repair' ? { defectKind: 'broken horizontal seam' } : {}),
+          ...(kind === 'surgical-repair' ? { defectKind: 'broken-rail-or-silhouette' } : {}),
         },
       };
       await generativeSourcePlugin.execute(source, crop, alpha, ring, {
@@ -47,22 +47,22 @@ describe('generativeSourcePlugin six task-typed positive prompts', () => {
       expect(req.patchKind).toBe(kind);
       expect(req.cropOnly).toBeUndefined();
       expect(req.prompt.length).toBeLessThanOrEqual(PAID_PATCH_PROMPT_LIMIT);
-      expect(req.prompt).toContain('(384x256 px)');
+      expect(req.prompt).toContain('384x256 px');
       expect(req.prompt).not.toContain('Remove the mark inside the edit mask.');
       expect(isNegativeOnlyPaidInstruction(req.prompt)).toBe(false);
       expect(detectPaidPatchKind(req.prompt)).toBe(kind);
       if (kind === 'clean-plate') {
-        expect(req.prompt).toContain('Leave the masked area completely blank of text or logos.');
+        expect(req.prompt).toContain('leaving the reconstructed surface blank.');
         expect(req.prompt).not.toContain('red mark');
       }
       if (kind === 'surgical-repair') {
-        expect(req.prompt).toContain('reconstruct the damaged broken horizontal seam');
+        expect(req.prompt).toContain('reconstruct the broken crossing rail');
       }
       if (kind === 'add-integrate') {
-        expect(req.prompt).toContain('integrate a stainless steel clasp onto the surface');
+        expect(req.prompt).toContain('integrate a stainless steel clasp naturally onto the surface');
       }
       if (kind === 'outpaint-frame') {
-        expect(req.prompt).toMatch(/^Full-bleed canvas \(384x256 px\) extending an existing photograph;/u);
+        expect(req.prompt).toMatch(/^Generate the edited 384x256 px photograph/u);
       }
       triggered += 1;
     }
@@ -76,15 +76,15 @@ describe('generativeSourcePlugin six task-typed positive prompts', () => {
     const ring = new Uint8Array(crop.width * crop.height);
 
     const defaultRemoval: Source = {
-      generative: { prompt: 'Remove the printed sticker. Continue the painted locker door.', refs: [] },
+      generative: { prompt: 'Remove the printed sticker. continue the painted locker door.', refs: [] },
     };
     registerPaidMarkSource(defaultRemoval, { roi: crop.roi, alpha });
 
     const removalSpy = vi.fn(async (req: GenerativeSourceRequest) => {
       expect(req.cropOnly).toBe(true);
       expect(req.patchKind).toBe('remove');
-      expect(req.prompt).toContain('Magnified crop (280x192 px) of a real photograph;');
-      expect(req.prompt).toContain('Continue the painted locker door.');
+      expect(req.prompt).toContain('Generate the edited 280x192 px photograph');
+      expect(req.prompt).toContain('with the painted locker door.');
       expect(req.prompt).not.toContain('Remove the mark inside the edit mask.');
       expect(req.prompt).not.toContain('Remove the printed sticker.');
       expect(req.prompt.length).toBeLessThanOrEqual(PAID_PATCH_PROMPT_LIMIT);
@@ -101,14 +101,23 @@ describe('generativeSourcePlugin six task-typed positive prompts', () => {
     const cleanPlateSpy = vi.fn(async (req: GenerativeSourceRequest) => {
       expect(req.cropOnly).toBe(true);
       expect(req.patchKind).toBe('clean-plate');
-      expect(req.prompt).toContain('Magnified crop (280x192 px) of a real photograph;');
-      expect(req.prompt).toContain('Leave the masked area completely blank of text or logos.');
+      expect(req.prompt).toContain('Generate the edited 280x192 px photograph');
+      expect(req.prompt).toContain('leaving the reconstructed surface blank.');
       expect(req.prompt).not.toContain('NewBrand');
       expect(req.prompt.length).toBeLessThanOrEqual(PAID_PATCH_PROMPT_LIMIT);
       return crop;
     });
     await generativeSourcePlugin.execute(cleanPlateMark, crop, alpha, ring, { runGenerative: cleanPlateSpy });
     expect(cleanPlateSpy).toHaveBeenCalledOnce();
+  });
+
+  it('refuses a placeholder addition before calling the generative port', async () => {
+    const crop = makeCrop(384, 256);
+    const alpha = new Uint8Array(crop.width * crop.height).fill(255);
+    const runGenerative = vi.fn(async () => crop);
+    const source = { generative: { prompt: 'Add the requested subject.', refs: [], kind: 'add-integrate' as const } };
+    await expect(generativeSourcePlugin.execute(source, crop, alpha, alpha, { runGenerative })).rejects.toThrow(SourceUnavailableError);
+    expect(runGenerative).not.toHaveBeenCalled();
   });
 
   it('keeps untyped non-paidMark generative sources byte-identical and fails closed on adversarial inputs', async () => {

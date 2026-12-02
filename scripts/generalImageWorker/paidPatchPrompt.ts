@@ -5,6 +5,8 @@ export {
   isNegativeOnlyPaidInstruction,
   isPaidPatchKind,
   paidPatchPrompt,
+  PaidPatchSubjectError,
+  openAIPaidPatchPrompt,
   type PaidPatchKind,
   type PaidPatchPromptOptions,
 } from '@/lib/automation/generalImage/paidPatchPrompt';
