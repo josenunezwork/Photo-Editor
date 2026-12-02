@@ -8,7 +8,7 @@ import { encodePngBytes, resizeRgbaBilinear } from '../engine-eval/imageIo';
 import { DEFAULT_MODELS, type SingleCallPayload, type SingleCallSamePhotoReference } from '../engine-eval/imggenCoreFlowPilot';
 import { maskCrop, outsideWrites } from '../engine-eval/removalMaskAtlas';
 import {
-  createGeminiFrameMapping, mapGeminiFullFrame, prepareGeminiFullFrame, prepareGeminiFullFrameMask,
+  createGeminiFrameMapping, GEMINI_REGISTRATION_LIMITS, mapGeminiFullFrame, prepareGeminiFullFrame, prepareGeminiFullFrameMask,
   registerGeminiCarrierFrame,
 } from '../generalImageWorker/geminiFrameMapping';
 import { dilate } from '../generalImageWorker/collateralGate';
@@ -399,6 +399,42 @@ export function prepareCleanPlate(source: Raster, permission: Uint8Array, option
   return { ...plan, ...(samePhotoReference ? { samePhotoReference } : {}), payload, quote };
 }
 
+/**
+ * Maximum exterior registration loss admitted for a clean-plate return. Sits above aligned returns
+ * (observed up to 8.91 on saved receipts) and above `GEMINI_REGISTRATION_LIMITS.maxAcceptedLoss` (10)
+ * so any successful re-registration passes, while zoomed or misregistered returns (e.g. 23.74) refuse cleanly.
+ */
+export const CLEAN_PLATE_MAX_REGISTRATION_LOSS = 12;
+
+export class CleanPlateMisalignedError extends Error {
+  readonly code = 'clean-plate-misaligned' as const;
+  readonly lossBefore: number;
+  readonly lossAfter: number;
+  readonly threshold: number;
+  readonly anchorCount: number;
+  readonly reRegistered: boolean;
+
+  constructor(
+    registration: Readonly<{
+      lossBefore: number;
+      lossAfter: number;
+      anchorCount: number;
+      reRegistered: boolean;
+    }>,
+    threshold = CLEAN_PLATE_MAX_REGISTRATION_LOSS,
+  ) {
+    super(
+      `Gemini returned a misaligned clean-plate candidate (lossBefore=${registration.lossBefore.toFixed(2)}, lossAfter=${registration.lossAfter.toFixed(2)}, threshold=${threshold}).`,
+    );
+    this.name = 'CleanPlateMisalignedError';
+    this.lossBefore = registration.lossBefore;
+    this.lossAfter = registration.lossAfter;
+    this.threshold = threshold;
+    this.anchorCount = registration.anchorCount;
+    this.reRegistered = registration.reRegistered;
+  }
+}
+
 export function registerCleanPlate(source: Raster, plan: Pick<NonNullable<ReturnType<typeof prepareCleanPlateFrame>>,
   'reference' | 'transportedSource' | 'roi' | 'guide' | 'mask'>, candidate: Raster) {
   const { reference, transportedSource, roi, guide, mask } = plan;
@@ -409,6 +445,14 @@ export function registerCleanPlate(source: Raster, plan: Pick<NonNullable<Return
     reference: transportedSource, targetWidth: reference.width, targetHeight: reference.height,
     mask: guide, mapping, requireFarAgreement: true,
   });
+  if (
+    registration.anchorCount >= GEMINI_REGISTRATION_LIMITS.minAnchors
+    && registration.lossBefore > CLEAN_PLATE_MAX_REGISTRATION_LOSS
+    && registration.lossAfter >= CLEAN_PLATE_MAX_REGISTRATION_LOSS
+  ) {
+    pixels.fill(0);
+    throw new CleanPlateMisalignedError(registration, CLEAN_PLATE_MAX_REGISTRATION_LOSS);
+  }
   // The transported surround is what Gemini saw. Fit it before native paste replaces the exterior with source pixels.
   const drift = correctGenerativeDrift(transportedSource, pixels, guide, reference.width, reference.height, {
     apply: true, ringOnly: true, ...GENERATIVE_DRIFT_RING_LIMITS,

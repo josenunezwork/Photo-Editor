@@ -12,7 +12,7 @@ import { buildAiKeysCommand, buildGeminiInteractionsRequestBody, parseGeminiPilo
 import { encodePngBytes } from '../engine-eval/imageIo';
 import { decodePilotCandidateImage } from '../engine-eval/imggenPilotRegistration';
 import { maskCrop, outsideWrites } from '../engine-eval/removalMaskAtlas';
-import { finishCleanPlate, opaqueCleanPlatePermission, prepareCleanPlate, registerCleanPlate, selectCleanPlateSamePhotoReference } from './generatedCleanPlate';
+import { CLEAN_PLATE_MAX_REGISTRATION_LOSS, CleanPlateMisalignedError, finishCleanPlate, opaqueCleanPlatePermission, prepareCleanPlate, registerCleanPlate, selectCleanPlateSamePhotoReference } from './generatedCleanPlate';
 import { GEMINI_SAME_PHOTO_REFERENCE_LABEL, verifySamePhotoReferenceAgainstSource } from '../generalImageWorker/geminiSelectedReferenceContext';
 import { geminiRegionalPromptBytes } from '../generalImageWorker/geminiEditInput';
 import { geminiRegionalLowCostBound } from '../generalImageWorker/imagePrices';
@@ -73,9 +73,13 @@ it('runs the production Gemini envelope through G01 and all finish stages, with 
   expect(plan.payload.prompt).toContain('crisp original black lettering on clean white labels');
   expect(plan.payload.prompt).toContain('brightness, contrast, and white balance');
   expect(plan.payload.prompt.length).toBeLessThanOrEqual(PAID_PATCH_PROMPT_LIMIT);
+  const sourceCarrier = PNG.sync.read(Buffer.from(plan.payload.sourcePngBase64, 'base64'));
+  const maskCarrier = PNG.sync.read(Buffer.from(plan.payload.maskPngBase64, 'base64'));
   const returned: Raster = { width: plan.payload.carrierWidth, height: plan.payload.carrierHeight,
-    data: new Uint8Array(plan.payload.carrierWidth * plan.payload.carrierHeight * 4) };
-  for (let offset = 0; offset < returned.data.length; offset += 4) returned.data.set([123, 108, 111, 255], offset);
+    data: new Uint8Array(sourceCarrier.data) };
+  for (let offset = 0; offset < returned.data.length; offset += 4) {
+    if (maskCarrier.data[offset]!) returned.data.set([123, 108, 111, 255], offset);
+  }
   const response = parseGeminiPilotResponse(plan.payload, { steps: [{ type: 'model_output',
     content: [{ type: 'image', mime_type: 'image/png', data: Buffer.from(encodePngBytes(returned)).toString('base64') }] }],
   usage: { total_input_tokens: 700, total_output_tokens: 1120,
@@ -420,4 +424,150 @@ it('selects the nearest undamaged donor bay crop as Image 3 for stacked red artw
   // When no undamaged bay exists outside the edit mask, selector cleanly returns undefined.
   const allBlocked = new Uint8Array(width * height).fill(255);
   expect(selectCleanPlateSamePhotoReference(source, allBlocked, allBlocked, { x: 100, y: 110, width: 160, height: 140 })).toBeUndefined();
+});
+
+it('replays the ab3 cap-402892 ledger sequence so 0534 no-image actual settlement admits 0291 without cap-stop, while malformed usage keeps the quote', async () => {
+  const { source, permission } = scene(421, 329);
+  const payload = prepareCleanPlate(source, permission)!.payload;
+  const quote = 136_779;
+  const cap = 402_892;
+
+  const path = join(scratch, 'ab3-settled-actual.jsonl');
+  const ledger = await openCleanPlateLedger(path, cap);
+  try {
+    for (const [caseNum, settled] of [[83, 54_267], [180, 51_357], [131, 54_867], [486, 53_757]] as const) {
+      const res = await ledger.generate(id(caseNum), quote, payload, async () => ({
+        ok: true, mimeType: 'image/png', imageBase64: payload.sourcePngBase64, chargedMicros: settled, costStatus: 'actual',
+      }));
+      expect(res).toMatchObject({ micros: settled, status: 'actual' });
+    }
+    // 0534 returned HTTP 200 without steps and with usage {in: 3558, out: 907} -> settles at 32,547 (not 136,779).
+    const reply0534 = parseGeminiPilotResponse(payload, {
+      status: 'completed',
+      model: payload.model,
+      usage: {
+        total_tokens: 4465,
+        total_input_tokens: 3558,
+        initial_input_tokens: 3558,
+        total_output_tokens: 907,
+        total_thought_tokens: 0,
+        total_cached_tokens: 0,
+        total_tool_use_tokens: 0,
+      },
+    });
+    expect(reply0534).toMatchObject({ ok: false, costStatus: 'actual', chargedMicros: 32_547, errorReason: 'gemini-invalid-envelope' });
+    const res0534 = await ledger.generate(id(534), quote, payload, async () => reply0534);
+    expect(res0534).toMatchObject({ micros: 32_547, status: 'actual' });
+    expect(ledger.snapshot().settledMicros).toBe(54_267 + 51_357 + 54_867 + 53_757 + 32_547);
+
+    // 0291 now fits inside cap 402,892 (246,795 + 136,779 = 383,574 <= 402,892) instead of cap-stopping.
+    const res0291 = await ledger.generate(id(291), quote, payload, async () => ({
+      ok: true, mimeType: 'image/png', imageBase64: payload.sourcePngBase64, chargedMicros: 52_000, costStatus: 'actual',
+    }));
+    expect(res0291).not.toBeNull();
+    expect(res0291).toMatchObject({ micros: 52_000, status: 'actual' });
+    expect(ledger.snapshot()).toMatchObject({ attempted: 6, stopped: false, settledMicros: 298_795 });
+  } finally {
+    await ledger.close();
+  }
+
+  // Fail-closed: malformed usage on 0534 keeps the full quote (136,779) and cap-stops 0291; zero actual charge also fails closed.
+  const failClosedPath = join(scratch, 'ab3-malformed-failclosed.jsonl');
+  const failClosedLedger = await openCleanPlateLedger(failClosedPath, cap);
+  try {
+    for (const [caseNum, settled] of [[83, 54_267], [180, 51_357], [131, 54_867], [486, 53_757]] as const) {
+      await failClosedLedger.generate(id(caseNum), quote, payload, async () => ({
+        ok: true, mimeType: 'image/png', imageBase64: payload.sourcePngBase64, chargedMicros: settled, costStatus: 'actual',
+      }));
+    }
+    const badReply = parseGeminiPilotResponse(payload, { status: 'completed', model: payload.model, usage: { total_output_tokens: 907 } });
+    expect(badReply.costStatus).toBe('upper-bound');
+    const res0534 = await failClosedLedger.generate(id(534), quote, payload, async () => badReply);
+    expect(res0534).toMatchObject({ micros: quote, status: 'upper-bound' });
+    expect(await failClosedLedger.generate(id(291), quote, payload, async () => badReply)).toBeNull();
+  } finally {
+    await failClosedLedger.close();
+  }
+
+  const zeroActualPath = join(scratch, 'zero-actual-failclosed.jsonl');
+  const zeroLedger = await openCleanPlateLedger(zeroActualPath, 200_000);
+  try {
+    const res = await zeroLedger.generate(id(1), quote, payload, async () => ({
+      ok: false, chargedMicros: 0, costStatus: 'actual', errorReason: 'gemini-missing-image',
+    }));
+    expect(res).toMatchObject({ micros: quote, status: 'upper-bound' });
+  } finally {
+    await zeroLedger.close();
+  }
+});
+
+it('refuses a 1.25x-zoomed clean-plate candidate with a typed error while accepting identity, a 1 px shift, and saved receipt bounds', () => {
+  const width = 420, height = 340;
+  const source: Raster = { width, height, data: new Uint8Array(width * height * 4) };
+  const permission = new Uint8Array(width * height);
+  // Crisp high-contrast 2D cabinet grid + rivets outside the central edit box so registration anchors are unambiguous.
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const p = y * width + x;
+      const vBar = Math.abs((x % 48) - 24) <= 2;
+      const hBar = Math.abs((y % 44) - 22) <= 2;
+      const checker = (((x >> 4) + (y >> 4)) & 1) === 0 ? 18 : -18;
+      const tone = vBar || hBar ? 44 : 156 + checker;
+      const inMark = x >= 170 && x < 250 && y >= 140 && y < 200;
+      permission[p] = inMark ? 255 : 0;
+      source.data.set(inMark ? [...ink.rgb, 255] : [tone, tone - 4, tone + 6, 255], p * 4);
+    }
+  }
+  const plan = prepareCleanPlate(source, permission)!;
+  const cw = plan.payload.carrierWidth, ch = plan.payload.carrierHeight;
+  const baseCarrier = PNG.sync.read(Buffer.from(plan.payload.sourcePngBase64, 'base64')).data;
+
+  const transformCarrier = (zoom: number, shiftX: number, shiftY: number): Raster => {
+    const out = new Uint8Array(cw * ch * 4);
+    const cx = (cw - 1) / 2, cy = (ch - 1) / 2;
+    for (let y = 0; y < ch; y += 1) {
+      const sy = Math.max(0, Math.min(ch - 1, Math.round(cy + (y - cy) / zoom - shiftY)));
+      for (let x = 0; x < cw; x += 1) {
+        const sx = Math.max(0, Math.min(cw - 1, Math.round(cx + (x - cx) / zoom - shiftX)));
+        const src = (sy * cw + sx) * 4;
+        const dst = (y * cw + x) * 4;
+        out[dst] = baseCarrier[src]!;
+        out[dst + 1] = baseCarrier[src + 1]!;
+        out[dst + 2] = baseCarrier[src + 2]!;
+        out[dst + 3] = 255;
+      }
+    }
+    return { width: cw, height: ch, data: out };
+  };
+
+  // Identity candidate passes with near-zero registration loss.
+  const identity = registerCleanPlate(source, plan, transformCarrier(1, 0, 0));
+  expect(identity.registration.lossAfter).toBeLessThan(CLEAN_PLATE_MAX_REGISTRATION_LOSS);
+
+  // 1 px shifted candidate is accepted (re-registered cleanly within threshold).
+  const shifted = registerCleanPlate(source, plan, transformCarrier(1, 1, 0));
+  expect(shifted.registration.lossAfter).toBeLessThan(CLEAN_PLATE_MAX_REGISTRATION_LOSS);
+
+  // 1.25x-zoomed candidate exceeds registration bounds and throws CleanPlateMisalignedError.
+  let caught: unknown = null;
+  try {
+    registerCleanPlate(source, plan, transformCarrier(1.25, 0, 0));
+  } catch (error) {
+    caught = error;
+  }
+  expect(caught).toBeInstanceOf(CleanPlateMisalignedError);
+  expect(caught).toMatchObject({
+    name: 'CleanPlateMisalignedError',
+    code: 'clean-plate-misaligned',
+    threshold: CLEAN_PLATE_MAX_REGISTRATION_LOSS,
+  });
+  expect((caught as CleanPlateMisalignedError).lossBefore).toBeGreaterThan(CLEAN_PLATE_MAX_REGISTRATION_LOSS);
+  expect((caught as CleanPlateMisalignedError).lossAfter).toBeGreaterThanOrEqual(CLEAN_PLATE_MAX_REGISTRATION_LOSS);
+
+  // Saved receipt calibration: 0083 probe (4.38), 0486 verify (4.76), 0486 probe (6.20),
+  // 0180 verify (7.58), and 0131 verify (8.91) stay below threshold; 0083 verify (23.74) is above it.
+  for (const passLoss of [4.38, 4.76, 6.20, 7.58, 8.91]) {
+    expect(passLoss).toBeLessThan(CLEAN_PLATE_MAX_REGISTRATION_LOSS);
+  }
+  expect(23.74).toBeGreaterThan(CLEAN_PLATE_MAX_REGISTRATION_LOSS);
 });
