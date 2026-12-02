@@ -1,7 +1,18 @@
+import { encodeLinear } from '@/lib/marketplace/color';
+import { sliceDestinationRoi } from './detailTransfer';
+import { dilateDamageMask } from './damageDetectors';
+import { computeRasterDigest, type LayerProgramExecutionResult } from './layerProgramRunner';
+import { previewNativeRoi, retainNativeRoi } from './nativeRoiExecution';
+import { computePhotoPhysicsProfile } from './photoPhysicsProfile';
+import { isRemovalRequest } from './removalRequest';
+import { classifyCompetitionKind } from './sources/compete';
+import { buildCandidateContactSheet } from './reviewContract';
+import { boundedRepairDelta, repairSurgicalDamage, surgicalWriteMask } from './surgicalRepair';
 import { isFrameExtensionMatte } from './frameExtensionMatte';
 import type {
   Attempt,
   CandidateLabel,
+  CandidateRankerFn,
   CannotMeet,
   DetailTransferMode,
   Doubt,
@@ -14,15 +25,18 @@ import type {
   NamedPartQuery,
   NextRepairFn,
   NormRect,
+  PartAtlas,
+  PixelRect,
+  Raster,
   ReframeSpec,
   RepairStep,
   Source,
 } from './layerProgramTypes';
 import { GENERAL_IMAGE_LAYER_PROGRAM_LIMITS, parseMatteExpr, type GeneralImageLayerProgramDiffReply } from './layerProgramContract';
-import { normalizeMatteExpr } from './matteExpr';
+import { normalizeMatteExpr, projectWriteScope, resolveGroundedMark } from './matteExpr';
 import { MARK_COLLAR_RUNG } from './markCollarRepair';
 
-import { NORM_RECT_GRID, REFRAME_LAYER_ID } from './measuredVerification';
+import { NORM_RECT_GRID, pixelRectToNormRect, REFRAME_LAYER_ID } from './measuredVerification';
 
 /** Passing, distinct non-winning candidate retained from per-layer competition for $0 repair escalation. */
 export interface CompetitionAlternative {
@@ -1231,4 +1245,180 @@ export function resolveRepairActionForDoubt(
     step,
     suggestedFix,
   });
+}
+
+
+export interface SurgicalLayerScope {
+  readonly roi: PixelRect;
+  readonly alpha: Uint8Array;
+  readonly box: NormRect;
+}
+
+export interface SurgicalLayerResult {
+  readonly execution: LayerProgramExecutionResult;
+  readonly layerId: string;
+  readonly remaining: SurgicalLayerScope | null;
+}
+
+function damageBounds(mask: Uint8Array, roi: PixelRect): PixelRect | null {
+  let left = roi.width, top = roi.height, right = -1, bottom = -1;
+  for (let i = 0; i < mask.length; i++) {
+    if (!mask[i]) continue;
+    const x = i % roi.width, y = Math.floor(i / roi.width);
+    left = Math.min(left, x);
+    top = Math.min(top, y);
+    right = Math.max(right, x);
+    bottom = Math.max(bottom, y);
+  }
+  return right < 0 ? null : { x: roi.x + left, y: roi.y + top, width: right - left + 1, height: bottom - top + 1 };
+}
+
+/** A terminal removal can carry a source-bound repair as one more retained patch in the same Keep. */
+export async function repairLayerProgramDraft(
+  program: LayerProgram,
+  execution: LayerProgramExecutionResult,
+  atlas: PartAtlas,
+  permission: readonly Readonly<{ alpha: Uint8Array; size: RasterSize }>[],
+  readPersonMask?: () => Uint8Array | null | undefined,
+): Promise<SurgicalLayerResult | null> {
+  if (program.reframe || execution.aborted) return null;
+  const layer = program.post.at(-1) ?? program.pre.at(-1);
+  if (layer?.kind !== 'patch' || layer.over || isFrameExtensionMatte(layer.where)
+    || classifyCompetitionKind(layer.source) !== 'removal') return null;
+  const explicitMarkRemoval = 'op' in layer.source && (layer.source.op === 'remove-mark' || layer.source.op === 'remove-corner-mark');
+  const intent = program.intent.find(item => item.layerId === layer.id)?.say;
+  if (!explicitMarkRemoval && (!intent || !isRemovalRequest(intent))) return null;
+  const patch = execution.retainedPatches.find(item => item.layerId === layer.id);
+  if (!patch?.workingSource || !patch.nativeWriteLimit) return null;
+  const { raster } = execution;
+  const native = raster.width !== atlas.nativeSize.width || raster.height !== atlas.nativeSize.height;
+  const retained = native ? patch.nativeRoi : undefined;
+  if (native && !retained) return null;
+  const roi = retained?.roi ?? patch.roi;
+  const size = retained?.sourceSize ?? { width: raster.width, height: raster.height };
+  if (roi.width * roi.height > 262_144) return null;
+  const markCore = resolveGroundedMark(layer.where, atlas, native ? 'native-roi' : 'working', roi);
+  if (!markCore?.some(Boolean)) return null;
+  const shape = { width: roi.width, height: roi.height };
+  const source = { ...shape, data: retained?.before ?? patch.workingSource.data };
+  const crop = { ...shape, data: retained ? retained.before.slice() : sliceDestinationRoi(raster, roi) };
+  if (retained) {
+    for (let p = 0; p < retained.writes.length; p++) {
+      if (!retained.writes[p]) continue;
+      for (let c = 0; c < 3; c++) crop.data[p * 4 + c] = encodeLinear(retained.linear[p * 3 + c]!);
+    }
+  }
+  // A native checkpoint already records exact permitted writes. On the working grid
+  // require full alpha and a second check against the same hard scope Keep will use.
+  const limit = retained?.writes ?? patch.nativeWriteLimit(roi, raster);
+  const protection = !retained && patch.nativeProtection ? patch.nativeProtection(roi, raster) : undefined;
+  if (!retained && patch.nativeProtection && !protection) return null;
+  const allowed = limit.map((value, p) => value === 255 && (retained || patch.alpha[p] === 255) && !protection?.[p] ? 255 : 0);
+  const person = readPersonMask?.();
+  const personPermission = person && { alpha: person.map(value => value ? 0 : 255), size: atlas.workingSize };
+  for (const fence of personPermission ? [...permission, personPermission] : permission) {
+    const projected = projectWriteScope(fence.alpha, fence.size, size, roi);
+    for (let p = 0; p < allowed.length; p++) if (projected[p] !== 255) allowed[p] = 0;
+  }
+  if (!allowed.some(Boolean)) return null;
+
+  // Keep possible drop shadows out of the source donor pool. A Manhattan
+  // radius of 26 covers an 18-pixel shadow in any direction.
+  const sourceExclusion = dilateDamageMask(markCore, roi.width, roi.height, 26);
+  const input = { source, draft: crop, authorizedWriteMask: allowed, markCore, sourceExclusion,
+    sigmaFlat: computePhotoPhysicsProfile(source).sigmaFlat ?? 0 };
+  const repaired = repairSurgicalDamage(input);
+  if (!repaired.triggered || (native && repaired.remaining.length)) return null;
+  const finding = repaired.remaining[0];
+  const remainingMask = !native && finding
+    ? surgicalWriteMask(finding.defectSubMask, allowed, roi.width, roi.height) : null;
+  const bounds = remainingMask && damageBounds(remainingMask, roi);
+  const remaining = remainingMask && bounds ? { roi, alpha: remainingMask, box: pixelRectToNormRect(bounds, raster.width, raster.height) } : null;
+  if (repaired.raster === crop) return { layerId: layer.id, execution, remaining };
+
+  const nativeRoi = retainNativeRoi(size, roi, crop.data, repaired.raster, repaired.repairedMask);
+  const preview = native
+    ? previewNativeRoi({ ...patch.roi, roi: patch.roi, data: sliceDestinationRoi(raster, patch.roi) }, nativeRoi, raster, patch.alpha)
+    : repaired.raster;
+  const previewRoi = patch.roi;
+  const data = raster.data.slice();
+  for (let y = 0; y < previewRoi.height; y++) {
+    const rowStart = y * preview.width * 4;
+    data.set(preview.data.subarray(rowStart, rowStart + preview.width * 4), ((previewRoi.y + y) * raster.width + previewRoi.x) * 4);
+  }
+  const next = { ...raster, data };
+  const outputDigest = await computeRasterDigest(next);
+  if (outputDigest === execution.outputDigest) return { layerId: layer.id, execution, remaining };
+  // Synthetic trace IDs never go on the wire or replace the planned layer.
+  const layerId = `$surgical:${layer.id}`;
+  return {
+    layerId: layer.id,
+    remaining,
+    execution: {
+      ...execution, raster: next, outputDigest,
+      traces: [...execution.traces, {
+        layerId, section: patch.section, kind: 'patch', parentDigest: execution.outputDigest, outputDigest,
+        layerHash: outputDigest, roi: previewRoi, fromCache: false, matteReliable: true,
+        changedPixels: repaired.repairedMask.reduce((count, value) => count + Number(Boolean(value)), 0), outsideMatteMaxDelta: 0,
+      }],
+      retainedPatches: [...execution.retainedPatches, {
+        layerId, section: patch.section, roi: previewRoi, sourceSize: { width: raster.width, height: raster.height }, patch: preview, workingSource: null,
+        alpha: native ? new Uint8Array(patch.alpha.length) : repaired.repairedMask, band: new Uint8Array(patch.alpha.length),
+        nativeRoi, detail: 'none', preserveAlpha: true,
+      }],
+    },
+  };
+}
+
+type RasterSize = Pick<Raster, 'width' | 'height'>;
+
+export function surgicalScopeAt(scope: SurgicalLayerScope, raster: RasterSize): Uint8Array {
+  const alpha = new Uint8Array(raster.width * raster.height);
+  for (let y = 0; y < scope.roi.height; y++) {
+    const start = y * scope.roi.width;
+    alpha.set(scope.alpha.subarray(start, start + scope.roi.width), (scope.roi.y + y) * raster.width + scope.roi.x);
+  }
+  return alpha;
+}
+
+/** A model replacement needs two consistent relative picks on the strongest pixel disagreement. */
+export async function surgicalCandidateWins(
+  before: Raster, incumbent: Raster, candidate: Raster, scope: Uint8Array,
+  layerId: string, intent: string, rank: CandidateRankerFn, signal: AbortSignal,
+): Promise<{ accepted: boolean; calls: number }> {
+  const delta = boundedRepairDelta(incumbent, candidate, scope);
+  if (!delta || delta.peak < 4 || signal.aborted || before.width !== incumbent.width || before.height !== incumbent.height) {
+    return { accepted: false, calls: 0 };
+  }
+  const { width, height } = incumbent;
+  const roi = { x: 0, y: 0, width, height };
+  const disagreementAt = { x: delta.at % width, y: Math.floor(delta.at / width) };
+  let wins = 0, calls = 0;
+  for (const first of [incumbent, candidate]) {
+    if (signal.aborted) break;
+    const second = first === incumbent ? candidate : incumbent;
+    const candidates = [
+      { id: 'A', label: 'A' as const, raster: first },
+      { id: 'B', label: 'B' as const, raster: second },
+    ];
+    const sheet = buildCandidateContactSheet({
+      before, matte: { roi, alpha: scope, band: new Uint8Array(0), reliable: true }, candidates, disagreementAt,
+    });
+    const expected = first === candidate ? 'A' : 'B';
+    const other = expected === 'A' ? 'B' : 'A';
+    calls++;
+    try {
+      const decision = await rank({
+        layerId, intent, contactSheet: sheet.sheet, cropNormRect: sheet.cropNormRect, pairwise: true,
+        candidates: candidates.map(({ id, label }) => ({
+          candidateId: id, label, sourceKind: 'patch', measuredScore: 0, summary: 'Compare the localized repair.',
+        })),
+      });
+      if (decision?.winner === expected && decision.ranking.length === 2
+        && decision.ranking[0] === expected && decision.ranking[1] === other && !decision.rejected?.includes(expected)) wins++;
+    } catch {
+      // An unavailable comparison leaves the checkpoint available.
+    }
+  }
+  return { accepted: wins === 2 && !signal.aborted, calls };
 }
