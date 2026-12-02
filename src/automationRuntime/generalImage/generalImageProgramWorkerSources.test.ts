@@ -62,3 +62,24 @@ it('shares local worker promises across plain and competition renders, without c
   expect(dispatch).toHaveBeenCalledTimes(6);
   console.log('memoizeWorkerSources isolation reached=6 triggered=5 adversarialRejected=1');
 });
+
+it('leaves the paid source port unavailable to competition even when there is no local worker', async () => {
+  const size = { width: 8, height: 8 };
+  const crop = { ...size, roi: { x: 0, y: 0, ...size }, data: new Uint8Array(8 * 8 * 4).fill(255) };
+  const alpha = new Uint8Array(8 * 8).fill(255);
+  const ring = new Uint8Array(alpha.length);
+  const dispatchGenerativeSource = vi.fn(async () => crop);
+  const run = createGeneralImageProgramWorkerSources({
+    status: vi.fn(), propose: vi.fn(), experiment: vi.fn(), imageEdit: vi.fn(), cancel: vi.fn(),
+  }, {
+    source: { id: 'photo', name: 'Photo', role: 'source', ...encodeGeneralImagePixels(8, 8, crop.data)! },
+    workingBytes: crop.data, nativeSize: size, assets: [], layerSources: [], sceneModel: null,
+    taskId: 'local-only-contest', signal: new AbortController().signal, dispatchGenerativeSource,
+  });
+  const source = { generative: { prompt: 'Restore the surface.', refs: [] } } as const;
+  await expect(run.forCompetition!()(source, crop, alpha, ring)).rejects.toMatchObject({ sourceKind: 'generative' });
+  expect(dispatchGenerativeSource).not.toHaveBeenCalled();
+  await run(source, crop, alpha, ring);
+  expect(dispatchGenerativeSource).toHaveBeenCalledOnce();
+  console.log('worker competition paid port reached=2 triggered=1 adversarialRejected=1');
+});

@@ -136,12 +136,12 @@ export function createGeneralImageProgramWorkerSources(worker: GeneralImageWorke
   const dispatch = worker.runLayerSource && memoizeWorkerSources(worker.runLayerSource.bind(worker));
   const run: RunSourceFn = (src, crop, matte, ring, stage, renderSignal = input.signal) =>
     workerSourcesForStage(dispatch, input, stage, renderSignal)(src, crop, matte, ring);
-  if (!dispatch) return run;
   return Object.assign(run, {
     forCompetition(signal = input.signal): RunSourceFn {
-      return (src, crop, matte, ring, stage) => run(src, crop, matte, ring, stage, signal);
+      return (src, crop, matte, ring, stage) =>
+        workerSourcesForStage(dispatch, input, stage, signal, false)(src, crop, matte, ring);
     },
-    ...(sceneModel && input.layerSources.includes('donor') ? {
+    ...(dispatch && sceneModel && input.layerSources.includes('donor') ? {
       cacheKey: (src: Parameters<RunSourceFn>[0]) => 'inpaint' in src && src.inpaint === 'donor' ? donorReadCacheKey(sceneModel) : undefined,
     } : {}),
   });
@@ -221,6 +221,7 @@ function workerSourcesForStage(
   input: ProgramWorkerSources,
   stage: Parameters<RunSourceFn>[4],
   signal: AbortSignal,
+  allowGenerative = true,
 ): RunSourceFn {
   const {
     source, workingBytes, nativeSize, assets, layerSources, sceneModel, taskId, upscale,
@@ -561,9 +562,9 @@ function workerSourcesForStage(
         const encodedCrop = encodeGeneralImagePixels(ctxWin.win.width, ctxWin.win.height, ctxWin.rgba);
         if (!encodedCrop) throw new SourceUnavailableError('op:ground-composite', 'Could not encode ground-composite crop.');
         const res = await runLayerSource!(buildRequest(encodedCrop, subjectAlpha, floorAlpha), signal);
-        const canEscalateComposite = typeof allowCompositeRelight === 'function'
+        const canEscalateComposite = allowGenerative && (typeof allowCompositeRelight === 'function'
           ? allowCompositeRelight()
-          : allowCompositeRelight === true;
+          : allowCompositeRelight === true);
         if (!canEscalateComposite) {
           return decodeWorkerCrop(res, roi, { width: ctxWin.win.width, height: ctxWin.win.height, offX: ctxWin.offX, offY: ctxWin.offY });
         }
@@ -683,6 +684,7 @@ function workerSourcesForStage(
         ...(dispatchWorkerLamaInpaint ? { runWorkerLamaInpaint: dispatchWorkerLamaInpaint } : {}),
         ...(dispatchWorkerGroundComposite ? { runWorkerGroundComposite: dispatchWorkerGroundComposite } : {}),
         ...(dispatchUpscale ? { runUpscale: dispatchUpscale } : {}),
-        runGenerative: request => dispatchGenerativeSource(request, stage?.frame ?? null),
+        // A source that can finish locally can also have a paid fallback. Competition has no authority to trigger it.
+        ...(allowGenerative ? { runGenerative: request => dispatchGenerativeSource(request, stage?.frame ?? null) } : {}),
       });
 }

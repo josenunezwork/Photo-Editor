@@ -236,6 +236,18 @@ describe('generalImageProgramWorkerSources Sandwich Mode B composite-relight int
       dispatchGenerativeSource: dispatchGen,
     });
 
+    const localContender = await run.forCompetition!()(
+      { op: 'ground-composite', params: {} },
+      { ...fixture.photo, roi: fixture.roi },
+      fixture.alpha,
+      new Uint8Array(fixture.alpha.length),
+      fixture.stage,
+    );
+    expect(dispatchGen).not.toHaveBeenCalled();
+    expect(diagnostics).toHaveLength(0);
+    expect(localContender.data).toEqual(fixture.photo.data);
+    console.log('composite worker competition reached=1 triggered=1 adversarialRejected=1');
+
     const result = await run(
       { op: 'ground-composite', params: {} },
       { ...fixture.photo, roi: fixture.roi },
