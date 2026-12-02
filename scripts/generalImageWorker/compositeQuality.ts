@@ -75,6 +75,8 @@ interface FloorSample {
   readonly attenuation: number;
   readonly peakAttenuation: number;
   readonly clipped: boolean;
+  readonly localRange: number;
+  readonly relativePeak: number;
 }
 
 /** Follow the source transition below the mask, allowing a few pixels of mask error at the plinth. */
@@ -92,18 +94,29 @@ function floorSamples(frame: CompositeFrame, mask: Uint8Array, box: GeneralImage
       if (luma(source, start) > cabinet + 32 && luma(source, start + width) > cabinet + 32) break;
       floor++;
     }
+    if (luma(source, floor * width + x) <= cabinet + 32) {
+      // A smooth low-contrast floor can share the subject's tone. Confirm a
+      // sustained transition immediately outside the mask before using it.
+      floor = y + 1;
+      const near = luma(source, floor * width + x);
+      const next = luma(source, (floor + 1) * width + x);
+      const sweep = luma(source, (floor + 4) * width + x);
+      const transition = Math.min(Math.abs(near - cabinet), Math.abs(next - cabinet));
+      if (transition < Math.max(3, 2 * Math.abs(sweep - next)) || (near - cabinet) * (next - cabinet) <= 0) continue;
+    }
     const pi = floor * width + x;
-    if (luma(source, pi) <= cabinet + 32 || people.some(person => person[pi] || person[pi + 6 * width])) continue;
+    if (people.some(person => person[pi] || person[pi + 6 * width])) continue;
     let attenuation = 0;
     let peakAttenuation = 0;
     for (let i = 1; i <= 4; i++) {
-      attenuation -= delta(frame, pi + i * width) / 4;
+      const pos = pi + i * width;
+      if (!mask[pos] && source[pos * 4 + 3] && !people.some(person => person[pos])) attenuation -= delta(frame, pos) / 4;
     }
     // Check 0..6 px below the floor start (strictly outside subject mask) so tight 1 px creases
     // on clipped sweeps and slightly offset cast shadows are both observed.
     for (let i = 0; i <= 6 && floor + i < height; i++) {
       const pos = pi + i * width;
-      if (mask[pos]) continue;
+      if (mask[pos] || !source[pos * 4 + 3] || people.some(person => person[pos])) continue;
       const drop = -delta(frame, pos);
       if (drop > peakAttenuation) peakAttenuation = drop;
     }
@@ -113,7 +126,25 @@ function floorSamples(frame: CompositeFrame, mask: Uint8Array, box: GeneralImage
       const off = (pi + i * width) * 4;
       if (Math.min(source[off]!, source[off + 1]!, source[off + 2]!) >= 250) clippedCount++;
     }
-    samples.push({ x, y: floor, attenuation, peakAttenuation, clipped: clippedCount >= 2 });
+    let localRange = Infinity;
+    let relativePeak = 0;
+    if (floor + 14 < height) {
+      let low = 255, high = 0, baselineDrop = 0, count = 0;
+      for (let i = 8; i <= 14; i++) {
+        const pos = pi + i * width;
+        if (mask[pos] || !source[pos * 4 + 3] || people.some(person => person[pos])) continue;
+        const value = luma(source, pos);
+        low = Math.min(low, value);
+        high = Math.max(high, value);
+        baselineDrop -= delta(frame, pos);
+        count++;
+      }
+      if (count >= 5) {
+        localRange = high - low;
+        relativePeak = peakAttenuation - Math.max(0, baselineDrop / count);
+      }
+    }
+    samples.push({ x, y: floor, attenuation, peakAttenuation, clipped: clippedCount >= 2, localRange, relativePeak });
   }
   return samples;
 }
@@ -150,11 +181,27 @@ function seamFinding(frame: CompositeFrame, mask: Uint8Array, box: GeneralImageI
   const p95 = sorted[Math.floor(sorted.length * 0.95)]!;
   const clippedFraction = samples.filter(sample => sample.clipped).length / samples.length;
   const peakDarkCount = samples.filter(sample => sample.peakAttenuation >= 0.75).length;
+  let weakRun = 0, longestWeakRun = 0, peakRun = 0, longestPeakRun = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const sample = samples[i]!, previous = samples[i - 1];
+    // On a smooth unclipped sweep, a small but spatially coherent dip can
+    // carry the same physical evidence as a deeper shadow on a textured floor.
+    const floor = Math.max(0.5, 0.2 * sample.localRange);
+    if (previous && (sample.x - previous.x !== 2 || Math.abs(sample.y - previous.y) > 2)) {
+      weakRun = 0;
+      peakRun = 0;
+    }
+    weakRun = !sample.clipped && sample.relativePeak >= floor ? weakRun + 1 : 0;
+    longestWeakRun = Math.max(longestWeakRun, weakRun);
+    peakRun = sample.peakAttenuation >= 0.75 ? peakRun + 1 : 0;
+    longestPeakRun = Math.max(longestPeakRun, peakRun);
+  }
   // On bright high-key sweeps (>= 250), a tight 1-2 px photographed contact crease dips softly below the sweep
   // without filling all 4 rows, whereas unshadowed pastes leave 0 darkened floor columns.
   const hasVisibleShadow = clippedFraction >= 0.55
     ? peakDarkCount >= 3 || p95 >= 0.5
-    : p85 >= 1.5 || reference >= 1.0 || peakDarkCount >= Math.max(6, Math.ceil(samples.length * 0.15));
+    : p85 >= 1.5 || reference >= 1.0 || (longestPeakRun >= 3 && peakDarkCount >= Math.max(6, Math.ceil(samples.length * 0.15)))
+      || longestWeakRun >= 6;
   const missingShadow = expectAddedContactShadow && !hasVisibleShadow;
   // Work in short spans so a single grout line or pixel does not set the base verdict.
   let found: CompositeQualityFinding | null = null;

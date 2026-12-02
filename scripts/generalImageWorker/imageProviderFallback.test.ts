@@ -5,7 +5,9 @@ import { createImageProviderFallback, imageProviderDispatchRefusal, IMAGE_PROVID
 import { ImageServiceFailure, markImageQuotaRefusal } from './imageServiceFailure';
 
 const signal = new AbortController().signal;
-const descriptor = (provider: GeneralImageProvider) => ({ provider, model: provider + '-image', maxCostMicrosPerCall: 100, executionRevision: provider + '-v1' });
+const descriptor = (provider: GeneralImageProvider, maxCostMicrosPerCall = 100) => ({
+  provider, model: provider + '-image', maxCostMicrosPerCall, executionRevision: provider + '-v1',
+});
 const source = { id: 'source', name: 'Photo', role: 'source' as const, width: 1, height: 1, rgbaBase64: 'AAAA/w==' };
 const request: GeneralImageServiceRequest = {
   version: GENERAL_IMAGE_PROTOCOL, taskId: 'image-1', intentEpoch: 0, source, mask: null, prompt: 'Adjust color', maxCostMicros: 100,
@@ -13,17 +15,49 @@ const request: GeneralImageServiceRequest = {
 };
 const result: GeneralImageServiceResult = { pixels: source, summary: 'Done', measurements: {}, chargedMicros: 100, costStatus: 'upper-bound' };
 
-function setup() {
+function setup(ceiling = 100) {
   let time = 0;
   const adapters = {
-    gemini: { status: vi.fn(async () => descriptor('gemini')), imageEdit: vi.fn(async () => result) },
-    openai: { status: vi.fn(async () => descriptor('openai')), imageEdit: vi.fn(async () => result) },
+    gemini: { status: vi.fn(async () => descriptor('gemini', ceiling)), imageEdit: vi.fn(async () => result) },
+    openai: { status: vi.fn(async () => descriptor('openai', ceiling)), imageEdit: vi.fn(async () => result) },
   };
   const fallback = createImageProviderFallback(['gemini', 'openai'], provider => adapters[provider], () => time);
   return { ...fallback, ...adapters, advance: (ms: number) => { time += ms; } };
 }
 
 describe('ordered image provider dispatch', () => {
+  it('admits lower crop holds only for the exact approved recipient, including after fallback', async () => {
+    const { service, gemini, openai } = setup(1_500_000);
+    const original = await service.status(signal);
+    const crop = { ...request, cropOnly: true as const, mask: { ...source, role: 'mask' as const },
+      maxCostMicros: 150_000, imageService: original };
+    const declined = new ImageServiceFailure('billing', 'sent');
+    gemini.imageEdit.mockRejectedValueOnce(declined);
+    await expect(service.imageEdit(crop, signal)).rejects.toBe(declined);
+    const alternate = await service.status(signal);
+    expect(alternate.provider).toBe('openai');
+    const approvedCrop = { ...crop, imageService: alternate };
+    const { cropOnly: _cropOnly, ...fullFrame } = approvedCrop;
+    const refusals = [
+      crop,
+      { ...approvedCrop, imageService: undefined },
+      { ...approvedCrop, imageService: { ...alternate, executionRevision: 'different' } },
+      { ...approvedCrop, imageService: { ...alternate, maxCostMicrosPerCall: 200_000 } },
+      { ...approvedCrop, maxCostMicros: 0 },
+      { ...approvedCrop, maxCostMicros: 1_500_001 },
+      { ...fullFrame, maxCostMicros: 1_499_999 },
+    ];
+    for (const refused of refusals) {
+      await expect(service.imageEdit(refused, signal)).rejects.toMatchObject({ dispatch: 'notSent' });
+    }
+    expect(openai.imageEdit).not.toHaveBeenCalled();
+    await expect(service.imageEdit(approvedCrop, signal)).resolves.toBe(result);
+    await expect(service.imageEdit({ ...fullFrame, maxCostMicros: 1_500_000 }, signal)).resolves.toBe(result);
+    expect(gemini.imageEdit).toHaveBeenCalledExactlyOnceWith(crop, signal, undefined);
+    expect(openai.imageEdit).toHaveBeenCalledTimes(2);
+    console.info('provider fallback reached=10 triggered=3 adversarialRejected=7');
+  });
+
   it('requires consent for the new recipient and ceiling before dispatch', async () => {
     const { service, refusal, gemini, openai, advance } = setup();
     const declined = new ImageServiceFailure('billing', 'sent');

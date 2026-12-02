@@ -252,6 +252,8 @@ export interface GeneralImageFrameHandoff {
 }
 
 const REGIONAL_PAID_HEADROOM_MS = 90_000 + 250_000;
+const REGIONAL_1K_RESERVATION_MICROS = 150_000;
+const REGIONAL_2K_RESERVATION_MICROS = 200_000;
 
 interface ProgramTaskPorts<RequestToken> {
   readonly lifecycle: GeneralImageTaskLifecycle;
@@ -406,7 +408,16 @@ function explicitlyRequestsImageSynthesis(goal: string): boolean {
   // Read only the person's instruction. A prompt or layer invented by the planner has no admission authority.
   return /^\s*(?:please\s+)?(?:generate|synthesize|outpaint)\b/iu.test(goal)
     || /^\s*(?:please\s+)?extend\b[^.!?]{0,48}\b(?:canvas|frame|edges?|borders?)\b/iu.test(goal)
-    || /^\s*(?:please\s+)?use\s+(?:the\s+)?(?:image (?:service|model)|generative (?:AI|fill))\b/iu.test(goal);
+    || /^\s*(?:please\s+)?use\s+(?:the\s+)?(?:image (?:service|model)|generative (?:AI|fill))\b/iu.test(goal)
+    || explicitlyAddsImageContent(goal);
+}
+
+function explicitlyAddsImageContent(goal: string): boolean {
+  const addition = /^\s*(?:please\s+)?(?:add|insert)\s+(.+?)(?=\s+(?:to|on|onto|in|inside|beside|behind|next to|at)\b|[.!?](?:\s|$)|$)/iu.exec(goal)?.[1];
+  if (!addition) return false;
+  // Additive wording also describes local adjustments and reusing existing content.
+  return !/^(?:(?:back|the|this|that|my|our|more|less|some more|a (?:bit|little|touch))\b|\d+(?:\.\d+)?\s*%)/iu.test(addition)
+    && !/\b(?:from|exposure|contrast|brightness|saturation|vibrance|warmth|sharpness|clarity|grain|noise|blur|vignette|tint|glow|highlights?|shadows?|lighting|colou?r|padding|borders?|filters?|effects?)\b/iu.test(addition);
 }
 
 function namesSelectedMethod(goal: string, name: string): boolean {
@@ -870,7 +881,6 @@ export function createGeneralImageProgramTask<RequestToken>(
     const canDispatchInitialGenerative = canUseConfiguredImageService && (
       ports.clickScope.currentWholePhotoScope() !== null
       || ports.approvedReferences().length > 0 && imageServiceSupportsApprovedReferences(status.imageService)
-      || userMask !== null || Boolean(captured.canonicalRegionKey)
       || explicitlyRequestsImageSynthesis(steerDirection ?? ports.view().goal)
     );
     const generativeRegionRequiresGrant = (alpha: Uint8Array): boolean => {
@@ -905,8 +915,12 @@ export function createGeneralImageProgramTask<RequestToken>(
       }
       const activeImageService = status?.imageService;
       const configuredCeiling = activeImageService?.maxCostMicrosPerCall ?? 0;
+      // Low quality pins Gemini's automatic carrier to 1K. A fixed 2K recipient keeps its configured carrier.
+      const regional2K = cropOnly && activeImageService?.provider === 'gemini'
+        && /-2k-/u.test(activeImageService.executionRevision);
       const serviceCeiling = cropOnly ? Math.min(
         configuredCeiling,
+        regional2K ? REGIONAL_2K_RESERVATION_MICROS : REGIONAL_1K_RESERVATION_MICROS,
         ports.spend.state.assignmentAllowance - ports.spend.state.assignmentReserved,
         captured.maxImageCostMicros - ports.spend.state.taskImageCeilings,
       ) : configuredCeiling;
@@ -968,7 +982,7 @@ export function createGeneralImageProgramTask<RequestToken>(
           prompt,
           source,
           mask: serviceMask,
-          ...(cropOnly ? { cropOnly, quality: 'low' as const } : {}),
+          ...(cropOnly ? { cropOnly, ...(!regional2K ? { quality: 'low' as const } : {}) } : {}),
           ...(framedInput ? { framedInput } : {}),
           maskOrigin: effectiveAreaOrigin,
           maxCostMicros: serviceCeiling,
@@ -1929,8 +1943,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         allowSharedGroundingQuestion: options.allowSharedGroundingQuestion,
         prewarm: activeSession.prewarm,
         imageServicesAllowed: canUseImageService(),
-        initialGenerativeAdmission: canDispatchInitialGenerative ? 'dispatch'
-          : canUseConfiguredImageService && inferGenerativeRegion ? 'scope-check' : undefined,
+        initialGenerativeAdmission: canDispatchInitialGenerative,
         userPermissionMask,
         writePermissionMask,
         retainedReframe,
@@ -2068,7 +2081,9 @@ export function createGeneralImageProgramTask<RequestToken>(
             },
             maxModelCostMicros: captured.maxModelCostMicros,
             maxImageCostMicros: captured.maxImageCostMicros,
-            imageServicesAllowed: canUseImageService() && !lpContext.refusedRungs.includes('source:generative'),
+            // Plan opens the worker's task grant. Refused rungs govern proposals while the grant retains consent for a later measured crop.
+            imageServicesAllowed: canUseImageService()
+              && (lpContext.mode === 'plan' || !lpContext.refusedRungs.includes('source:generative')),
             ...(status!.imageService ? { imageService: status!.imageService } : {}),
             shareEvidence: captured.sharePreviews,
             planAllowed: false,

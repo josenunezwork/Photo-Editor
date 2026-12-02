@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "242153cb33143fa195e2185658aaac7b71b4cba0",
-  "editorRevision": "242153cb33143fa195e2185658aaac7b71b4cba0",
+  "qualifiedBase": "8889c638c21d160b0478887a30dabecf4a71db12",
+  "editorRevision": "8889c638c21d160b0478887a30dabecf4a71db12",
   "files": [
     {
       "path": "index.html",
@@ -1486,8 +1486,8 @@
     },
     {
       "path": "scripts/generalImageWorker/engineSettings.ts",
-      "sha256": "03678e2bd7171c18996f507d1d046fe3f58c02ff7b4cadcb993c92964ef61d4c",
-      "bytes": 43619
+      "sha256": "83971e00ca98c21297a38fd6c69657c9cb56cdf6051111ffaa4aadd0a9e83017",
+      "bytes": 45593
     },
     {
       "path": "scripts/generalImageWorker/finiteChildContext.ts",
@@ -1506,8 +1506,8 @@
     },
     {
       "path": "scripts/generalImageWorker/geminiImageService.ts",
-      "sha256": "59719d7e420a654fee131404bd12472c9bd33f90b07bc113d47397bd8be12a1c",
-      "bytes": 77181
+      "sha256": "6adb3c52ad60bb09b3b72d27ed66e4b9480b4a3b0ac84aecc398c562ac904ea6",
+      "bytes": 77779
     },
     {
       "path": "scripts/generalImageWorker/geminiJpegDecode.ts",
@@ -1551,8 +1551,8 @@
     },
     {
       "path": "scripts/generalImageWorker/harmonizeSubject.py",
-      "sha256": "63950c90febfaeee448f1d5150d8f542082a161b7f4e6665b310c66eacfa6fec",
-      "bytes": 37077
+      "sha256": "b9dddefb9842e6f61023b47eec7a1b33dc58ae8ab3234e4a1f56bd0d1e0ffc25",
+      "bytes": 36536
     },
     {
       "path": "scripts/generalImageWorker/harmonizeSubject_test.py",
@@ -1586,8 +1586,8 @@
     },
     {
       "path": "scripts/generalImageWorker/launcherBackend.ts",
-      "sha256": "3983fc0ca10f625847fb55a892832657ced88644d83056f90e15cf4258a4d8f6",
-      "bytes": 28202
+      "sha256": "768a15b3f3722600b6780c2a8f6e4258a7b1e69891987e2746b71b54a7be6d09",
+      "bytes": 28304
     },
     {
       "path": "scripts/generalImageWorker/launcherCredentials.ts",
@@ -2826,8 +2826,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramTask.ts",
-      "sha256": "807f74bae0096535f01016329bcb5aca4859ca8d23ed8b4a2251e1982f35975a",
-      "bytes": 126125
+      "sha256": "11ebef556f1c9c0225493d37316537439bfa9791a9e9da3d6f198029d8e51989",
+      "bytes": 127326
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramWorkerSources.ts",
@@ -2926,8 +2926,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.ts",
-      "sha256": "95de10c0337d862a5a977976d5947419a53df7b3cc98e094ec51fae31f2ec3ec",
-      "bytes": 158022
+      "sha256": "ee33dfab05c596aa69952559de9fc8cf82768ef86c5df438d7053664c99e8428",
+      "bytes": 157866
     },
     {
       "path": "src/automationRuntime/index.ts",
@@ -5606,8 +5606,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/matteEdge.ts",
-      "sha256": "395eaeebf413514e6990ac0b53182b631524e166239c0368718d7cc96c1b56a1",
-      "bytes": 49261
+      "sha256": "60055959ab0385f3950c935b7bc3345566395f5c5d9596eafd65454695f6cda0",
+      "bytes": 50151
     },
     {
       "path": "src/lib/automation/generalImage/matteExpr.ts",
@@ -6251,8 +6251,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/screenedPoissonBlend.ts",
-      "sha256": "3c16aa8209e8f33c4844d35852348bc29c8b7501d5a0e547a2787ddf898b3a8a",
-      "bytes": 16551
+      "sha256": "abe8671e05d654e129f8d2b91b15fbd4d8e1d0591b4f119ba12dea059ff9f7a2",
+      "bytes": 19265
     },
     {
       "path": "src/lib/automation/generalImage/seamContourColour.ts",

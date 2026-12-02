@@ -94,12 +94,20 @@ interface Boundary {
   readonly draft: Raster;
   readonly mask: Uint8Array;
   readonly noise: number;
+  readonly pixelScale: number;
   readonly refinement?: SeamRefinement;
   readonly contour: ContourSample[];
   boundarySamples: number;
   corroboratedSamples: number;
   stoppedBoundarySamples: number;
   stoppedInteriorEdges: number;
+  drivenDirections: number;
+}
+
+function referenceStep(step: number, pixelScale: number): number {
+  // Scale measured slopes to the reference grid without magnifying byte noise
+  // or making an observed hard edge more permeable.
+  return Math.min(255, Math.round(Math.max(step, pixelScale * (step - 1))));
 }
 
 function exteriorOffset({ draft, mask }: Boundary, x: number, y: number): number {
@@ -142,21 +150,25 @@ function addBoundary(boundary: Boundary, grid: Grid, site: number, x: number, y:
   const after = exteriorOffset(boundary, x + dx + dy, y + dy + dx);
   if (before >= 0) gradient = Math.max(gradient, rgbStep(data, q, before));
   if (after >= 0) gradient = Math.max(gradient, rgbStep(data, q, after));
-  const weight = EXTERIOR[gradient]!;
+  const edgeWeight = EXTERIOR[referenceStep(gradient, boundary.pixelScale)]!;
+  // The exterior anchor is half a reference pixel across the seam. Account
+  // for the distance from there to the centre of the first solve-grid pixel.
+  const weight = 2 * edgeWeight / (boundary.pixelScale + 1);
   boundary.boundarySamples++;
-  if (weight < SMOOTH_EDGE) boundary.stoppedBoundarySamples++;
+  if (edgeWeight < SMOOTH_EDGE) boundary.stoppedBoundarySamples++;
   // The exterior term is w_b · (δ - expectedOffset), so even a zero-offset
   // anchor contributes to the diagonal.
   grid.ground[site]! += weight;
-  if (weight >= SMOOTH_EDGE && boundary.refinement?.kind === 'contour-colour') {
+  if (edgeWeight >= SMOOTH_EDGE && boundary.refinement?.kind === 'contour-colour') {
     collectContourSample(boundary.contour, boundary.draft, boundary.mask, boundary.refinement.foreground,
       x, y, dx, dy, p, q, next, gradient);
   }
   const tolerance = boundary.noise + gradient;
-  if (weight < SMOOTH_EDGE || rgbStep(data, p, q) <= tolerance
+  if (edgeWeight < SMOOTH_EDGE || rgbStep(data, p, q) <= tolerance
     || !(sameStep(boundary, p, q, x, y, dx, dy, -1, tolerance)
       || sameStep(boundary, p, q, x, y, dx, dy, 1, tolerance))) return;
   boundary.corroboratedSamples++;
+  boundary.drivenDirections |= dx < 0 ? 1 : dx > 0 ? 2 : dy < 0 ? 4 : 8;
   const anchor = boundary.refinement?.kind === 'strong-boundary' ? STRONG_BOUNDARY_WEIGHT * weight : weight;
   if (anchor !== weight) grid.ground[site]! += anchor - weight;
   for (let channel = 0; channel < 3; channel++) {
@@ -170,20 +182,21 @@ function setUp(boundary: Boundary): Grid {
   const { draft: { width, height, data }, mask } = boundary;
   const grid = createGrid(width, height);
   const { stride, ground, right, down } = grid;
+  const screen = SCREEN / boundary.pixelScale ** 2;
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const pixel = y * width + x;
       const p = 4 * pixel;
       if (!mask[pixel] || data[p + 3] !== 255) continue;
       const site = (y + 1) * stride + x + 1;
-      ground[site] = SCREEN;
+      ground[site] = screen;
       if (x + 1 < width && mask[pixel + 1] && data[p + 7] === 255) {
-        const step = rgbStep(data, p, p + 4);
+        const step = referenceStep(rgbStep(data, p, p + 4), boundary.pixelScale);
         right[site] = INTERIOR[step]!;
         if (step > INTERIOR_SCALE) boundary.stoppedInteriorEdges++;
       }
       if (y + 1 < height && mask[pixel + width] && data[p + 4 * width + 3] === 255) {
-        const step = rgbStep(data, p, p + width * 4);
+        const step = referenceStep(rgbStep(data, p, p + width * 4), boundary.pixelScale);
         down[site] = INTERIOR[step]!;
         if (step > INTERIOR_SCALE) boundary.stoppedInteriorEdges++;
       }
@@ -196,7 +209,25 @@ function setUp(boundary: Boundary): Grid {
   return grid;
 }
 
-function coarsen(fine: Grid): Grid {
+function extendHarmonizeScreen(grid: Grid, screen: number, pixelScale: number): boolean {
+  const { width, height, stride, ground } = grid;
+  let left = width, right = -1, top = height, bottom = -1;
+  for (let y = 1; y <= height; y++) for (let x = 1; x <= width; x++) {
+    if (!ground[y * stride + x]) continue;
+    left = Math.min(left, x); right = Math.max(right, x);
+    top = Math.min(top, y); bottom = y;
+  }
+  // Only a wide harmonization needs the correction to reach beyond the
+  // ordinary seam collar. Keep the decay length comparable to its short axis.
+  const span = Math.min(right - left + 1, bottom - top + 1);
+  if (span < 48 * pixelScale) return false;
+  const wideScreen = (0.7 / span) ** 2;
+  const reduction = Math.fround(screen) - wideScreen;
+  for (let i = 0; i < ground.length; i++) if (ground[i]) ground[i]! -= reduction;
+  return true;
+}
+
+function coarsen(fine: Grid, rediscretize: boolean): Grid {
   const coarse = createGrid(Math.ceil(fine.width / 2), Math.ceil(fine.height / 2));
   // Leave broken blocks on the finer grid. Sharing a coarse correction across
   // a hole or hardware edge would bypass the fine-grid conductance.
@@ -217,8 +248,11 @@ function coarsen(fine: Grid): Grid {
       const p = (y + 1) * fine.stride + x + 1;
       const q = ((y >> 1) + 1) * coarse.stride + (x >> 1) + 1;
       const lower = p + fine.stride;
-      const right = fine.right[p + 1]! + fine.right[lower + 1]!;
-      const down = fine.down[lower]! + fine.down[lower + 1]!;
+      // For a long-range solve, coarse sites are twice as far apart. The
+      // restricted residual already sums the integrated fine-grid flux.
+      const divisor = rediscretize ? 2 : 1;
+      const right = (fine.right[p + 1]! + fine.right[lower + 1]!) / divisor;
+      const down = (fine.down[lower]! + fine.down[lower + 1]!) / divisor;
       if (right) connectCoarse(coarse, q, q + 1, coarse.right, right);
       if (down) connectCoarse(coarse, q, q + coarse.stride, coarse.down, down);
     }
@@ -336,22 +370,25 @@ function applyCorrection(draft: Raster, grid: Grid): Raster {
 }
 
 /**
- * Correct a composited draft at native pixel scale. Pass a binary write scope
- * with protected pixels excluded and an unmasked context collar for colour and
- * slope measurements. Both sides of a measured seam must be opaque.
+ * Correct a composited draft inside a binary write scope with an unmasked
+ * context collar. Both sides of a measured seam must be opaque. When solving
+ * the same seam on two grids, pass each grid's pixels per reference pixel.
  */
 export function screenedPoissonBlend(
   draft: Raster,
   authorizedWriteMask: Uint8Array,
   physics?: Pick<PhotoPhysicsProfile, 'sigmaFlat'>,
   refinement?: SeamRefinement,
+  referencePixelScale?: number,
 ): ScreenedPoissonBlendResult {
   assertRgba(draft, 'Seam draft');
   if (authorizedWriteMask.length !== draft.width * draft.height) {
     throw new RangeError('Seam mask must have one byte per draft pixel.');
   }
   const sigma = physics?.sigmaFlat ?? 0;
+  const pixelScale = referencePixelScale ?? 1;
   if (!Number.isFinite(sigma) || sigma < 0) throw new RangeError('Seam noise estimate must be finite and nonnegative.');
+  if (!Number.isFinite(pixelScale) || pixelScale <= 0) throw new RangeError('Seam pixel scale must be positive and finite.');
   const foreground = refinement?.kind === 'contour-colour' ? refinement.foreground : undefined;
   if (foreground) {
     assertRgba(foreground, 'Seam foreground');
@@ -361,8 +398,8 @@ export function screenedPoissonBlend(
   }
   const boundary: Boundary = {
     draft, mask: authorizedWriteMask, noise: Math.max(QUANTIZATION_FLOOR, 3 * sigma),
-    refinement, contour: [],
-    boundarySamples: 0, corroboratedSamples: 0, stoppedBoundarySamples: 0, stoppedInteriorEdges: 0,
+    refinement, pixelScale, contour: [],
+    boundarySamples: 0, corroboratedSamples: 0, stoppedBoundarySamples: 0, stoppedInteriorEdges: 0, drivenDirections: 0,
   };
   const grid = setUp(boundary);
   const { boundarySamples, corroboratedSamples, stoppedBoundarySamples, stoppedInteriorEdges } = boundary;
@@ -376,11 +413,17 @@ export function screenedPoissonBlend(
     : undefined;
   if (contour?.raster) return { ...counts, ...contour, raster: contour.raster };
   if (drivenSamples) {
+    // A solitary contour can be the edge of a real object. Extend a correction
+    // only when the paste is known or independent sides support the seam.
+    const independentSides = (boundary.drivenDirections & (boundary.drivenDirections - 1)) !== 0;
+    const wide = refinement?.kind === 'contour-colour' && (foreground || independentSides)
+      && extendHarmonizeScreen(grid, SCREEN / pixelScale ** 2, pixelScale);
     indexGrid(grid);
     const levels = [grid];
-    while (levels.at(-1)!.width > 4 || levels.at(-1)!.height > 4) levels.push(coarsen(levels.at(-1)!));
-    cycle(levels, 0);
-    cycle(levels, 0);
+    const longRange = wide || referencePixelScale !== undefined;
+    while (levels.at(-1)!.width > 4 || levels.at(-1)!.height > 4) levels.push(coarsen(levels.at(-1)!, longRange));
+    const cycles = longRange ? 20 : 2;
+    for (let iteration = 0; iteration < cycles; iteration++) cycle(levels, 0);
     raster = applyCorrection(draft, grid);
   }
   return { ...counts, ...contour, raster };

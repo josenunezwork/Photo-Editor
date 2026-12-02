@@ -72,24 +72,20 @@ def _hrm_rgb8(lab):
     return _hrm_encode_lin(_hrm_lab_to_lin(lab))
 
 
-def _hrm_studio_white_backdrop(rgb, inside):
-    """Detect neutral white studio backdrop pixels (L* > 96, C* < 3) connected to the scene/border."""
+def _hrm_studio_white_backdrop(rgb, inside, visible):
+    """Return border-connected near-white backdrop and its independently connected clipped sweep."""
     h, w = inside.shape
-    cand = rgb.min(2) >= 230
+    cand = (rgb.min(2) >= 230) & visible
     white = _hrm_np.zeros((h, w), bool)
-    if not cand.any():
-        return white, False
-    clab = _hrm_lab(rgb[cand])
-    white[cand] = (clab[:, 0] > _hrm_STUDIO_L) & (_hrm_np.hypot(clab[:, 1], clab[:, 2]) < _hrm_STUDIO_C)
-    if not white.any():
-        return white, False
-    ext_white = white & ~inside
+    if cand.any():
+        clab = _hrm_lab(rgb[cand])
+        white[cand] = (clab[:, 0] > _hrm_STUDIO_L) & (_hrm_np.hypot(clab[:, 1], clab[:, 2]) < _hrm_STUDIO_C)
     border = _hrm_np.zeros((h, w), bool)
     border[0, :] = border[-1, :] = border[:, 0] = border[:, -1] = True
-    seed = ext_white | (white & border)
-    if not seed.any():
-        return _hrm_np.zeros((h, w), bool), False
-    return white, True
+    border &= ~inside
+    clipped = white & (rgb.min(2) == 255)
+    return (_hrm_ndi.binary_propagation(white & border, mask=white),
+            _hrm_ndi.binary_propagation(clipped & border, mask=clipped))
 
 
 def _hrm_specular_weight(lin):
@@ -488,29 +484,26 @@ def harmonize_subject_to_scene(image_rgba, subject_mask, *, strength=1.0, band_p
                     filled_hole_count += new_holes
     visible = (img[..., 3] > 0) & ~protected
     rgb = img[..., :3]
-    studio_white = _hrm_np.zeros((h, w), bool)
-    has_studio_backdrop = False
+    studio_white = clipped_sweep = _hrm_np.zeros((h, w), bool)
     if exclude_studio_white:
-        studio_white, has_studio_backdrop = _hrm_studio_white_backdrop(rgb, inside)
+        studio_white, clipped_sweep = _hrm_studio_white_backdrop(rgb, inside, visible)
     depth_in = _hrm_ndi.distance_transform_edt(inside)
     depth_out = _hrm_ndi.distance_transform_edt(~inside)
     core = inside & (depth_in > _hrm_RIM) & visible
     if core.sum() < 64:
         core = inside & visible
-    if exclude_studio_white and has_studio_backdrop and (core & ~studio_white).sum() >= 16:
+    if exclude_studio_white and (core & ~studio_white).sum() >= 16:
         core = core & ~studio_white
     visible_ring = (~inside) & (depth_out > _hrm_RIM) & (depth_out <= band + _hrm_RIM) & visible
     ring = visible_ring & ~scene
     if ring.sum() < 16:
         # Floor samples are the only scene reference when the floor surrounds the subject.
         ring = visible_ring
-    ring_is_studio_white = False
-    if exclude_studio_white and has_studio_backdrop:
+    studio_sweep_ring = exclude_studio_white and ring.any() and not (ring & ~clipped_sweep).any()
+    if exclude_studio_white:
         nonwhite_ring = ring & ~studio_white
         if nonwhite_ring.sum() >= 16:
             ring = nonwhite_ring
-        elif (ring & studio_white).sum() >= 16:
-            ring_is_studio_white = True
     if core.sum() < 16 or ring.sum() < 16:
         raise ValueError("subject interior or scene ring has too few visible pixels")
     lab_s, lab_r = _hrm_lab(rgb[core]), _hrm_lab(rgb[ring])
@@ -523,22 +516,13 @@ def harmonize_subject_to_scene(image_rgba, subject_mask, *, strength=1.0, band_p
             clamped += 1
         return min(max(value, lo), hi)
 
-    ring_is_flat_sweep = (
-        exclude_studio_white
-        and not ring_is_studio_white
-        and float(mu_r[0]) > 90.0
-        and float(_hrm_np.hypot(mu_r[1], mu_r[2])) < _hrm_STUDIO_C
-        and float(ls_r) < 2.5
-    )
-    if ring_is_studio_white or ring_is_flat_sweep:
-        # A uniform neutral studio sweep provides white-balance reference, not a product luminance target.
+    if studio_sweep_ring:
+        # The clipped sweep carries white-balance evidence but has lost its exposure information.
         l_shift = 0.0
         l_gain = 1.0
         from_neutrals = neu_s.sum() >= 64
         cast_s = lab_s[neu_s, 1:].mean(0) if neu_s.any() else None
-        cast_r = _hrm_np.zeros(2, dtype=_hrm_np.float64) if ring_is_studio_white else (
-            lab_r[neu_r, 1:].mean(0) if neu_r.any() else mu_r[1:]
-        )
+        cast_r = _hrm_np.zeros(2, dtype=_hrm_np.float64)
         if "color" in match and from_neutrals:
             diff = cast_r - cast_s
             a_shift = clamp(diff[0], -_hrm_AB_SHIFT, _hrm_AB_SHIFT)
@@ -563,7 +547,6 @@ def harmonize_subject_to_scene(image_rgba, subject_mask, *, strength=1.0, band_p
     l_shift, a_shift, b_shift = strength * l_shift, strength * a_shift, strength * b_shift
     l_gain, c_gain = 1.0 + strength * (l_gain - 1.0), 1.0 + strength * (c_gain - 1.0)
 
-    studio_sweep_ring = ring_is_studio_white or ring_is_flat_sweep
     spatial_reached = int(bool(spatial_illumination) and not studio_sweep_ring and strength > 0.0)
     spatial_model = (
         _hrm_fit_spatial_field(rgb, ring, inside, core, match)

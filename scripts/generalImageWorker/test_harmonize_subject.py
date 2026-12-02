@@ -158,7 +158,6 @@ class HarmonizeSpatialTest(unittest.TestCase):
     def test_studio_white_backdrop_stays_zero_delta_and_never_bleaches_product(self):
         h, w = 160, 160
         img = np.full((h, w, 4), 255, dtype=np.uint8)
-        img[..., :3] = (252, 252, 252)
         product = np.zeros((h, w), bool)
         product[40:120, 45:115] = True
         img[product, :3] = (112, 118, 128)
@@ -173,6 +172,24 @@ class HarmonizeSpatialTest(unittest.TestCase):
         self.assertEqual(int(np.abs(res["pixels"][~loose_mask, :3].astype(int) - img[~loose_mask, :3]).max()), 0)
         self.assertEqual(res["gains"]["lShift"], 0.0)
         self.assertGreater(res["gains"]["bShift"], 0.5)
+
+    def test_off_white_scene_harmonizes_enclosed_white_label_without_changing_backdrop(self):
+        img = np.full((100, 120, 4), 246, dtype=np.uint8)
+        img[..., 3] = 255
+        inside = np.zeros(img.shape[:2], bool)
+        inside[20:80, 25:95] = True
+        img[inside, :3] = (214, 220, 235)
+        label = np.zeros_like(inside)
+        label[36:50, 45:65] = True
+        img[label, :3] = 251
+
+        res = harmonize(img, inside, feather_px=0.0, preserve_specular=False, rim_wrap_px=0.0)
+
+        self.assertEqual(res["counters"]["studioWhiteExcludedPixels"], 0)
+        self.assertEqual(res["counters"]["studioWhiteRing"], 0)
+        self.assertGreater(res["gains"]["lShift"], 1.0)
+        self.assertTrue((res["pixels"][label, :3] != img[label, :3]).any(axis=1).all())
+        np.testing.assert_array_equal(res["pixels"][~inside], img[~inside])
 
     def test_adversarial_white_subject_on_dark_scene_is_not_excluded_as_studio_backdrop(self):
         h, w = 140, 140

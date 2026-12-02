@@ -179,7 +179,7 @@ function makeTaskFixture(options: Readonly<{
   if (options.pace) controller.setPace(options.pace);
   const start = (candidateCount: 1 | 3 = 1) => controller.start({
     candidateCount,
-    goal: 'Make what you see through the locker glass look real.',
+    goal: 'Generate realistic contents behind the locker glass.',
     assets: [sourceAsset, personMask],
     areaEdit: true,
     areaOrigin: 'person',
@@ -600,7 +600,7 @@ describe('Stop always settles in-flight paid reservations without timeout releas
     });
     try {
       const pending = f.controller.start({
-        goal: 'Make locker glass look real.',
+        goal: 'Generate realistic contents behind the locker glass.',
         assets: [sourceAsset, personMask],
         areaEdit: true,
         areaOrigin: 'person',
@@ -725,7 +725,7 @@ describe('Stop always settles in-flight paid reservations without timeout releas
     });
     try {
       const pending = controller.start({
-        goal: 'Edit photo.',
+        goal: 'Use the image model to edit the photo.',
         assets: [sourceAsset, personMask],
         areaEdit: true,
         areaOrigin: 'person',
@@ -905,7 +905,7 @@ describe('Stop always settles in-flight paid reservations without timeout releas
     try {
       await controller.start({
         assignmentId: 'asg-est',
-        goal: 'Edit photo.',
+        goal: 'Use the image model to edit the photo.',
         assets: [sourceAsset, personMask],
         areaEdit: true,
         areaOrigin: 'person',
@@ -1022,7 +1022,7 @@ describe('Stop always settles in-flight paid reservations without timeout releas
     try {
       await followup.start({
         assignmentId: 'asg-fu',
-        goal: 'Warm the light.',
+        goal: 'Use the image model to warm the light.',
         assets: [sourceAsset, personMask],
         areaEdit: true,
         areaOrigin: 'person',
@@ -1036,7 +1036,7 @@ describe('Stop always settles in-flight paid reservations without timeout releas
       expect(followup.getSnapshot().imageCostMicros).toBe(47_000);
 
       // Start follow-up pass 2 via continueAssignment/followup, stop while pass 2 is in flight, then settle pass 2 at $0.047.
-      const pass2Promise = followup.continueAssignment('Make it cooler.');
+      const pass2Promise = followup.continueAssignment('Use the image model to cool the light.');
       await vi.waitFor(() => expect(passCount).toBe(2));
       followup.stop();
       await pass2Promise;
@@ -1159,7 +1159,7 @@ describe('Stop always settles in-flight paid reservations without timeout releas
       try {
         const startPromise = controller.start({
           assignmentId: 'asg-post-clear',
-          goal: 'Edit photo.',
+          goal: 'Use the image model to edit the photo.',
           assets: [sourceAsset, personMask],
           areaEdit: true,
           areaOrigin: 'person',
@@ -1299,7 +1299,7 @@ describe('Stop always settles in-flight paid reservations without timeout releas
         try {
           const startPromise = controller.start({
             assignmentId: 'asg-slow-stop',
-            goal: 'Edit photo.',
+            goal: 'Use the image model to edit the photo.',
             assets: [sourceAsset, personMask],
             areaEdit: true,
             areaOrigin: 'person',
@@ -1430,7 +1430,7 @@ describe('Stop always settles in-flight paid reservations without timeout releas
         try {
           const startPromise = controller.start({
             assignmentId: 'asg-slow-clear',
-            goal: 'Edit photo.',
+            goal: 'Use the image model to edit the photo.',
             assets: [sourceAsset, personMask],
             areaEdit: true,
             areaOrigin: 'person',
@@ -1583,7 +1583,7 @@ describe('Stop always settles in-flight paid reservations without timeout releas
         { images: 0, heldMicros: 0 },
       );
       const baseStart = () => ({
-        goal: 'Make the photo look real.',
+        goal: 'Use the image model to make the photo look real.',
         assets: options?.noMask ? [sourceAsset] : [sourceAsset, personMask],
         ...(options?.noMask ? {} : { areaEdit: true, areaOrigin: 'person' as const }),
         binding: { documentId: 'doc-1', revision: 1, generation: 1 },
@@ -1705,7 +1705,7 @@ describe('Stop always settles in-flight paid reservations without timeout releas
           view: f.controller.getSnapshot(),
         });
         f.dispatches.length = 0;
-        await f.controller.correct('Make the shadows softer.');
+        await f.controller.correct('Use the image model to soften the shadows.');
         expect(f.sumDispatches()).toEqual(expected);
         covered.add(entryId);
       } finally {
@@ -1758,7 +1758,7 @@ describe('Stop always settles in-flight paid reservations without timeout releas
           view: followup.getSnapshot(),
         });
         f.dispatches.length = 0;
-        await session!.send('Try softer lighting');
+        await session!.send('Use the image model to soften the lighting.');
         expect(f.sumDispatches()).toEqual(expected);
         covered.add('followup-chips');
       } finally {
@@ -1876,7 +1876,7 @@ describe('Stop always settles in-flight paid reservations without timeout releas
     });
     try {
       await controller.start({
-        goal: 'Edit photo.',
+        goal: 'Use the image model to edit the photo.',
         assets: [sourceAsset, personMask],
         areaEdit: true,
         areaOrigin: 'person',
@@ -1897,7 +1897,7 @@ describe('Stop always settles in-flight paid reservations without timeout releas
       await controller.start({
         assignmentId: originalAssignmentId,
         assignmentAllowanceMicros: 2_000_000,
-        goal: 'Edit photo.',
+        goal: 'Use the image model to edit the photo.',
         assets: [sourceAsset, personMask],
         areaEdit: true,
         areaOrigin: 'person',
@@ -1945,7 +1945,7 @@ describe('automatic single retry on pre-image upstream image-edit failure', () =
     vi.mocked(f.worker.imageEdit).mockRejectedValueOnce(new GeneralImageImageServiceError('unknown', 'sent', undefined, undefined, notBilled500().receipt, refusal));
     try {
       await f.controller.start({
-        goal: 'Remove the red promotional text.',
+        goal: 'Use the image model to remove the red promotional text.',
         assets: [sourceAsset, personMask],
         areaEdit: true,
         areaOrigin: 'person',
@@ -1983,7 +1983,7 @@ describe('automatic single retry on pre-image upstream image-edit failure', () =
     });
     try {
       await f.controller.start({
-        goal: 'Remove the red promotional text.',
+        goal: 'Use the image model to remove the red promotional text.',
         assets: [sourceAsset, personMask],
         areaEdit: true,
         areaOrigin: 'person',
@@ -2009,7 +2009,7 @@ describe('automatic single retry on pre-image upstream image-edit failure', () =
     vi.mocked(f.worker.imageEdit).mockRejectedValue(notBilled500());
     try {
       await f.controller.start({
-        goal: 'Remove the red promotional text.',
+        goal: 'Use the image model to remove the red promotional text.',
         assets: [sourceAsset, personMask],
         areaEdit: true,
         areaOrigin: 'person',
@@ -2032,7 +2032,7 @@ describe('automatic single retry on pre-image upstream image-edit failure', () =
     try {
       // $1.50 allowance minus $0.0336 estimated failure leaves $1.4664 < $1.50 ceiling -> MUST NOT retry!
       await f.controller.start({
-        goal: 'Remove the red promotional text.',
+        goal: 'Use the image model to remove the red promotional text.',
         assets: [sourceAsset, personMask],
         areaEdit: true,
         areaOrigin: 'person',
@@ -2068,7 +2068,7 @@ describe('automatic single retry on pre-image upstream image-edit failure', () =
       });
       try {
         await f.controller.start({
-          goal: 'Remove the red promotional text.',
+          goal: 'Use the image model to remove the red promotional text.',
           assets: [sourceAsset, personMask],
           areaEdit: true,
           areaOrigin: 'person',
@@ -2098,7 +2098,7 @@ describe('automatic single retry on pre-image upstream image-edit failure', () =
       }));
       try {
         await f.controller.start({
-          goal: 'Remove the red promotional text.',
+          goal: 'Use the image model to remove the red promotional text.',
           assets: [sourceAsset, personMask],
           areaEdit: true,
           areaOrigin: 'person',
@@ -2133,7 +2133,7 @@ describe('automatic single retry on pre-image upstream image-edit failure', () =
     }));
     try {
       await f.controller.start({
-        goal: 'Remove the red promotional text.',
+        goal: 'Use the image model to remove the red promotional text.',
         assets: [sourceAsset, maskAsset],
         areaOrigin: 'person',
         binding: { documentId: 'doc-1', revision: 1, generation: 1 },
@@ -2174,7 +2174,7 @@ describe('automatic single retry on pre-image upstream image-edit failure', () =
       }));
       try {
         await f.controller.start({
-          goal: 'Remove the red promotional text.',
+          goal: 'Use the image model to remove the red promotional text.',
           assets: [sourceAsset, personMask],
           areaEdit: true,
           areaOrigin: 'person',
@@ -2203,7 +2203,7 @@ describe('automatic single retry on pre-image upstream image-edit failure', () =
       }));
       try {
         await f.controller.start({
-          goal: 'Remove the red promotional text.',
+          goal: 'Use the image model to remove the red promotional text.',
           assets: [sourceAsset, personMask],
           areaEdit: true,
           areaOrigin: 'person',
@@ -2260,7 +2260,7 @@ describe('automatic single retry on pre-image upstream image-edit failure', () =
       });
       try {
         await f.controller.start({
-          goal: 'Remove the red promotional text.',
+          goal: 'Use the image model to remove the red promotional text.',
           assets: [sourceAsset, personMask],
           areaEdit: true,
           areaOrigin: 'person',
