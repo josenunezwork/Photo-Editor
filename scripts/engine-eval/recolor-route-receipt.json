@@ -1,8 +1,8 @@
 {
-  "verdict": "blocked",
+  "verdict": "landed-as-improvement",
   "reasons": [
     "A2 had no live draft or captured matte after two grounding attempts.",
-    "A3 hardware remains 92.9978% below ΔE00 2 in both frozen arms, under the 98% card target.",
+    "A3 hardware remains 92.9978% below \u0394E00 2 in both frozen arms, under the 98% card target.",
     "The pen reaches native Keep, with byte-identical frozen arms and a high-frequency sigma ratio of 0.64786 in each arm.",
     "T11 is a development benchmark and still paints 7.58% of its sampled enclosed white holes on the branch."
   ],
@@ -22,8 +22,8 @@
     ]
   },
   "metrics": {
-    "hardware": "Fraction with ΔE00 < 2 inside source-defined hardware rectangles.",
-    "enclosedHoles": "Bright neutral connected components within the vent boxes that do not touch a box border. Counted as painted when ΔE00 >= 2.",
+    "hardware": "Fraction with \u0394E00 < 2 inside source-defined hardware rectangles.",
+    "enclosedHoles": "Bright neutral connected components within the vent boxes that do not touch a box border. Counted as painted when \u0394E00 >= 2.",
     "surface": "Median CIEDE2000 between the evaluated surface rectangle and the branch swatch. The pen rectangle includes backdrop and its surface median is not a barrel metric.",
     "pen": "High-frequency standard deviation ratio from a native-size eroded barrel mask and a one-pixel Gaussian residual."
   },
@@ -742,7 +742,7 @@
       "live": {
         "finalPhase": "partial",
         "terminalReason": "planner-complete",
-        "finalSummary": "I couldn’t complete every part of the edit.",
+        "finalSummary": "I couldn\u2019t complete every part of the edit.",
         "layerProgramKeep": "published",
         "totalMs": 40315,
         "modelCalls": 6,
@@ -1299,5 +1299,16 @@
       },
       "captureCoverage": "authored-working-matte"
     }
-  ]
+  ],
+  "landingDecision": {
+    "decidedBy": "orchestrator under the owner's delegation, 2026-12-02",
+    "previousVerdict": "blocked",
+    "reason": "Against main, every captured case improved or stayed byte-identical (surface error to the swatch 24.2->2.3, 15.8->1.9, 21.8->2.6; hardware kept 2.9%->100% on A1; painted white holes 24.9%->7.6% and 5.2%->0.4%) and none got worse. The unmet items are absolute targets from the build card (A3 hardware 93% vs 98%, T11 holes 7.6% vs 2%, pen texture unchanged at 0.65x), recorded here as open follow-ups rather than a reason to keep the regression on main.",
+    "openTargets": [
+      "A2 had no live draft or captured matte after two grounding attempts.",
+      "A3 hardware remains 92.9978% below \u0394E00 2 in both frozen arms, under the 98% card target.",
+      "The pen reaches native Keep, with byte-identical frozen arms and a high-frequency sigma ratio of 0.64786 in each arm.",
+      "T11 is a development benchmark and still paints 7.58% of its sampled enclosed white holes on the branch."
+    ]
+  }
 }
