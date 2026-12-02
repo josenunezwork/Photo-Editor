@@ -32,11 +32,47 @@ function offlineBackend(): GeneralImageWorkerBackend {
       // The same simulated upstream wait applies in both benchmark modes.
       await delay(300, undefined, { signal });
       const requirements = request.requirements.map(item => item.id);
-      const proposal = request.role === 'critic'
-        ? { kind: 'critique' as const, verdict: 'accept' as const, summary: 'Offline fixture review.', issues: [], metRequirementIds: requirements, unmetRequirementIds: [] }
-        : request.observations.length
-          ? { kind: 'finish' as const, outcome: 'complete' as const, summary: 'Offline fixture run complete.', unmet: [] }
-          : { kind: 'experiment' as const, program, explanation: 'Run the deterministic offline fixture edit.', requirementIds: requirements };
+      const proposal = request.layerProgram
+        ? request.layerProgram.mode === 'review'
+          ? request.layerProgram.review?.candidateLabels?.length
+            ? {
+                kind: 'layer-program-rank' as const,
+                decision: {
+                  winner: request.layerProgram.review.candidateLabels[0]!,
+                  ranking: [...request.layerProgram.review.candidateLabels],
+                  rejected: [],
+                  reason: 'Offline fixture rank.',
+                  defectBox: null,
+                },
+              }
+            : { kind: 'layer-program-review' as const, findings: [], summary: 'Offline fixture review.' }
+          : request.layerProgram.mode === 'plan'
+            ? {
+                kind: 'layer-program-plan' as const,
+                intent: [{ id: 'intent-1', say: 'Offline fixture exposure adjustment.', layerId: 'dry-run-tone' }],
+                queries: [],
+                pre: [{
+                  id: 'dry-run-tone',
+                  kind: 'adjust' as const,
+                  where: { part: 'whole-photo' as const },
+                  node: { type: 'exposure' as const, params: { exposure: 0.05 } },
+                }],
+                reframe: null,
+                post: [],
+                summary: 'Offline fixture layer program.',
+              }
+            : {
+                kind: 'layer-program-cannot-meet' as const,
+                layerId: request.layerProgram.currentProgram?.pre[0]?.id ?? 'dry-run-tone',
+                reason: 'Offline fixture repair stop.',
+                deliverBestDraft: true,
+                summary: 'Offline fixture repair stop.',
+              }
+        : request.role === 'critic'
+          ? { kind: 'critique' as const, verdict: 'accept' as const, summary: 'Offline fixture review.', issues: [], metRequirementIds: requirements, unmetRequirementIds: [] }
+          : request.observations.length
+            ? { kind: 'finish' as const, outcome: 'complete' as const, summary: 'Offline fixture run complete.', unmet: [] }
+            : { kind: 'experiment' as const, program, explanation: 'Run the deterministic offline fixture edit.', requirementIds: requirements };
       return {
         proposal,
         receipt: {
