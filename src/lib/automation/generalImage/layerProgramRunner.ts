@@ -329,6 +329,7 @@ export interface ExecuteLayerProgramInput extends LayerProgramRunnerDeps {
   readonly cacheOnly?: boolean;
   readonly cacheOnlyRecolorLayerId?: string;
   readonly replaySuffixAfter?: string;
+  readonly observeAssetPlacement?: { readonly layerId: string; readonly record: (before: Raster, box: NormRect) => void };
 }
 
 export function independentLayerProgramSuffix(program: LayerProgram, layerId: string) {
@@ -431,11 +432,12 @@ export function createLayerRenderCache(maxEntries = 32): LayerRenderCache & Read
   const store = new Map<string, LayerRenderCacheEntry>();
   const keyOf = (parentDigest: string, layerHash: string) => `${parentDigest}|${layerHash}`;
   const copyRaster = ({ width, height, data }: Raster): Raster => ({ width, height, data: data.slice() });
-  const copyEntry = ({ raster, reframe, patch, patchAlpha, nativeReplay, nativeRoi, preserveCoverage }: LayerRenderCacheEntry): LayerRenderCacheEntry => ({
+  const copyEntry = ({ raster, reframe, patch, patchAlpha, placedAssetBox, nativeReplay, nativeRoi, preserveCoverage }: LayerRenderCacheEntry): LayerRenderCacheEntry => ({
     raster: copyRaster(raster),
     ...(reframe ? { reframe } : {}),
     ...(patch ? { patch: copyRaster(patch) } : {}),
     ...(patchAlpha ? { patchAlpha: patchAlpha.slice() } : {}),
+    ...(placedAssetBox ? { placedAssetBox: { ...placedAssetBox } } : {}),
     ...(nativeReplay ? { nativeReplay: copyLayerEdgeReplay(nativeReplay) } : {}),
     ...(nativeRoi ? { nativeRoi: copyNativeRoiPatch(nativeRoi) } : {}),
     ...(preserveCoverage ? { preserveCoverage } : {}),
@@ -1568,7 +1570,9 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
           || (generative && layer.source.generative.kind === 'clean-plate');
         if (cleansMark) priorRemovalWheres.push(layer.where);
       };
+      const placementObserver = input.observeAssetPlacement?.layerId === layer.id ? input.observeAssetPlacement : undefined;
       if (cached) {
+        if (cached.placedAssetBox) placementObserver?.record(current, cached.placedAssetBox);
         const outputDigest = await computeRasterDigest(cached.raster);
         if (layer.kind === 'patch' && cached.patch) {
           const workingCrop = sliceRgbCrop(current, effectiveMatte.roi);
@@ -1627,6 +1631,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       }
       cacheMisses += 1;
       let next: Raster;
+      let placedAssetBox: NormRect | undefined;
       let changedPixels: number;
       let retainedPatch: Raster | undefined;
       let retainedAlpha: Uint8Array | undefined;
@@ -1715,6 +1720,8 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         changedPixels = layer.blend || publicationLimit || preserveAlpha
           ? countChangedPixels(current, next, effectiveMatte.roi) : composited.changedPixels;
         const produced = composited.patch;
+        placedAssetBox = produced.surfaceAsset?.placedBox ?? produced.flatAsset?.placedBox ?? produced.placedAssetBox;
+        if (placedAssetBox) placementObserver?.record(current, placedAssetBox);
         retainedPatch = { width: produced.width, height: produced.height, data: produced.data.slice() };
         retainedAlpha = paidScope && publicationLimit ? publicationLimit.slice() : composited.alpha.slice();
         if (paidScope) {
@@ -1766,7 +1773,9 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       }
 
       if (cacheable) {
-        cache.set(parentDigest, layerHash, { raster: next, ...(retainedPatch ? { patch: retainedPatch, patchAlpha: retainedAlpha, nativeReplay, nativeRoi } : {}) });
+        cache.set(parentDigest, layerHash, { raster: next,
+          ...(retainedPatch ? { patch: retainedPatch, patchAlpha: retainedAlpha, nativeReplay, nativeRoi } : {}),
+          ...(placedAssetBox ? { placedAssetBox } : {}) });
       }
       const outputDigest = await computeRasterDigest(next);
       traces.push(Object.freeze({

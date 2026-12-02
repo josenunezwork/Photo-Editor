@@ -1,3 +1,5 @@
+import type { BrandMarkBox } from '@/lib/marketplace/brandMarks';
+
 /**
  * Photos a local method run could not finish become an exceptions list, and an escalation plan names what sending them
  * to the engine would cost. Nothing here sends, reserves or spends: planning is arithmetic over the person's own
@@ -35,6 +37,15 @@ export interface MethodEscalationRequest {
   readonly value: number | null;
   /** The most this one engine request may spend: the person's per-photo cap, in micro-dollars. */
   readonly capMicros: number;
+}
+
+export interface MethodEngineQueueRequest extends MethodEscalationRequest {
+  readonly image: string;
+  readonly goal: string;
+  readonly method: string;
+  readonly methodDigest: string;
+  readonly failureBoxes?: readonly BrandMarkBox[];
+  readonly then: { readonly command: 'method run'; readonly sources: readonly [string] };
 }
 export interface MethodEscalationPlan {
   readonly recipient: 'engine';

@@ -4,14 +4,13 @@ import { join } from 'node:path';
 import { PNG } from 'pngjs';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { methodErrorDiagnostic } from '@/lib/automation/generalImage/methodInvocation';
-import { runLocalMethod, type LocalMethodCapabilitySessionHandle, type LocalMethodResult, type LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
+import { runLocalMethod, type LocalMethodRunOptions, type LocalMethodCapabilitySessionHandle, type LocalMethodResult, type LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
 import { openMethodCapabilitySessions } from '@/lib/automation/generalImage/methodCapabilitySessions';
 import type { CapabilitySandboxFactory } from '@/lib/automation/generalImage/capability/capabilityProof';
 import { parseStoredGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
 import { smallerLocalMethodCanvas } from '@/lib/automation/generalImage/methodLocalFraming';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import type { RoleProgram } from '@/lib/automation/generalImage/roleProgramTypes';
-import type { LayerProgram } from '@/lib/automation/generalImage/layerProgramTypes';
 import {
   admittedMatteConfidence, assessSubjectMatte, consolidateSubjectMatte, localMethodWorkingSource, methodRequiresSubject, resampleAlphaArea,
   type LocalMethodMarkEvidence,
@@ -45,7 +44,7 @@ export interface CatalogueMethodInput {
   readonly method: unknown;
   readonly roleProgram?: RoleProgram;
   readonly baseline?: number;
-  readonly onProgramRendered?: (program: LayerProgram) => void;
+  readonly onProgramRendered?: LocalMethodRunOptions['onProgramRendered'];
   readonly bytes: Uint8Array;
   readonly parameters?: Readonly<Record<string, number | boolean | string>>;
   readonly allowSmaller?: boolean;

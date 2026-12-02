@@ -295,8 +295,7 @@ async function main() {
   let escalationPlan;
   if (flags.has('--escalate')) {
     const { escalateMethodRun } = await import('./catalogue/methodEscalate');
-    const name = method && typeof method === 'object' && 'name' in method && typeof method.name === 'string' ? method.name : 'Apply the project method';
-    const { plan, groups, queue } = await escalateMethodRun({ input, out, receipt, goal: name, perPhotoCapMicros: cap!, yes: flags.has('--yes') });
+    const { plan, groups, queue } = await escalateMethodRun({ input, out, receipt, method: methodPath, perPhotoCapMicros: cap!, yes: flags.has('--yes') });
     escalationPlan = { type: 'escalation-plan', recipient: 'engine', photos: plan?.requests.length ?? 0,
       perPhotoCapMicros: cap, totalCapMicros: plan?.totalCapMicros ?? 0, requests: plan?.requests ?? [], groups, sent: 0, queue,
       ...(plan && !queue ? { next: 'Add --yes to write engine-queue.json.' } : {}) };

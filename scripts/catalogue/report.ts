@@ -205,6 +205,9 @@ export function nextStep(row: ImageRow): string {
   if (row.status !== 'error' && row.feasibilityStatus === 'needs-clean-source') {
     return 'Request a clean original from the vendor; relink it in listings, then rerun with --resume.';
   }
+  if (row.status === 'held' && row.exceptions.some(entry => entry.reason === 'vendor-mark-present' || entry.reason === 'overlay-text')) {
+    return 'Review the mark or text evidence, then use npm run method run --method <look> with the source photo.';
+  }
   if (row.status === 'prepared' && row.approvedForRelease) {
     return 'PASS: post-encoding qualification passed; released without review.';
   }

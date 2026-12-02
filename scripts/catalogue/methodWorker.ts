@@ -6,6 +6,7 @@ import { downscaleForBrandMarkLearning, type BrandMarkRaster, type BrandMarkSet 
 import { downsampleCapabilitySetTile, openMethodCapabilitySessions } from '@/lib/automation/generalImage/methodCapabilitySessions';
 import type { LocalMethodCapabilitySessionHandle } from '@/lib/automation/generalImage/methodLocalRunner';
 import type { RoleProgram } from '@/lib/automation/generalImage/roleProgramTypes';
+import type { CataloguePlacedMarkMeasurement } from '@/lib/automation/generalImage/catalogueSetSummary';
 import type { LayerProgram } from '@/lib/automation/generalImage/layerProgramTypes';
 import { encodeLocalMethodOutputs } from '@/lib/automation/generalImage/methodOutputs';
 import { parseStoredGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
@@ -37,11 +38,11 @@ export async function executeMethodWork(work: MethodWork, colorDecoder?: () => P
   const { matteDirectory: _matteDirectory, ...input } = work;
   const subject = subjectSupport ? await subjectSupport() : undefined;
   const sessions = capabilitySessions ? await capabilitySessions() : undefined;
-  let program: LayerProgram | undefined;
+  let capturedProgram = null as { program: LayerProgram; placement?: CataloguePlacedMarkMeasurement } | null;
   const result = await prepareCatalogueMethod({
     ...input,
     colorDecoder,
-    ...(work.captureProgram ? { onProgramRendered: (value: LayerProgram) => { program = value; } } : {}),
+    ...(work.captureProgram ? { onProgramRendered: (program: LayerProgram, placement?: CataloguePlacedMarkMeasurement) => { capturedProgram = { program, placement }; } } : {}),
     ...(subject ? { subject } : {}),
     ...(sessions ? { capabilitySessions: sessions } : {}),
   });
@@ -50,7 +51,7 @@ export async function executeMethodWork(work: MethodWork, colorDecoder?: () => P
   const method = smallerFrame?.method ?? work.method as Parameters<typeof encodeLocalMethodOutputs>[1];
   return { status: result.status, receipt: result.receipt,
     outputs: candidate && 'methodDigest' in result.receipt ? await encodeLocalMethodOutputs(candidate, method, result.receipt) : [],
-    ...(work.captureProgram && candidate && program ? { captured: { program, source: candidate.source, subjectMask: candidate.mask,
+    ...(work.captureProgram && candidate && capturedProgram ? { captured: { ...capturedProgram, source: candidate.source, subjectMask: candidate.mask,
       raster: { width: candidate.preview.width, height: candidate.preview.height, data: candidate.preview.rgba },
       scale: candidate.transform.scale } } : {}),
     ...(smallerFrame ? { fallback: 'smaller-frame' as const, outputWidth: smallerFrame.outputWidth, outputHeight: smallerFrame.outputHeight } : {}) };

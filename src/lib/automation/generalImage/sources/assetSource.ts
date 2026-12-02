@@ -712,6 +712,7 @@ export function renderFlatAssetCrop(
   _ring: Uint8Array,
   asset: RgbaImage,
   fit: 'contain' | 'corner-inset',
+  onPlacement?: (box: PixelRect) => void,
 ): RgbCrop {
   const rawBox = maskBoundingBox(alpha, rgbCrop.width, rgbCrop.height, 1);
   if (!rawBox) return { ...rgbCrop, data: rgbCrop.data.slice() };
@@ -748,6 +749,7 @@ export function renderFlatAssetCrop(
     null,
   );
   if (!transform) return { width: rgbCrop.width, height: rgbCrop.height, roi: { ...rgbCrop.roi }, data: rgbCrop.data.slice() };
+  onPlacement?.({ x: dstX, y: dstY, width: dstW, height: dstH });
   const rendered = renderGeneralImageFrame(asset, { width: dstW, height: dstH }, transform, null);
   const shading = measureFlatSurfaceShading(rgbCrop, { x: dstX, y: dstY, width: dstW, height: dstH }, alpha);
   const out = rgbCrop.data.slice();
@@ -991,7 +993,9 @@ export const assetSourcePlugin: SourcePlugin = Object.freeze({
           }
         }
       }
-      return { ...rgbCrop, data: out };
+      const placedAssetBox = ctx.fullPhoto
+        && placedNormRect(box.x, box.y, box.x + box.width, box.y + box.height, rgbCrop.roi, ctx.fullPhoto);
+      return { ...rgbCrop, data: out, ...(placedAssetBox ? { placedAssetBox } : {}) };
     }
 
     if (ctx.sceneModel && (source.asset === 'logo' || source.asset === 'replacement-logo')) {
@@ -1014,6 +1018,8 @@ export const assetSourcePlugin: SourcePlugin = Object.freeze({
         markReplace,
         ctx,
       });
+      const placedAssetBox = ctx.fullPhoto && placedQuadNormRect(result.corners, rgbCrop.roi, ctx.fullPhoto);
+      const crop = placedAssetBox ? { ...result.crop, placedAssetBox } : result.crop;
       const canReplayLocalNative = !markReplace.placementCorners
         && typeof markReplace.resolveNativeOldMark === 'function'
         && (result.substrateSource === 'none'
@@ -1022,7 +1028,7 @@ export const assetSourcePlugin: SourcePlugin = Object.freeze({
       if (canReplayLocalNative) {
         const replayMethod: 'donor' | 'match-ring' = markReplace.localMethod === 'match-ring' ? 'match-ring' : 'donor';
         return {
-          ...result.crop,
+          ...crop,
           surfaceAsset: {
             asset: { width: asset.width, height: asset.height, data: asset.data.slice() },
             finish: markReplace.finish ?? 'print',
@@ -1039,7 +1045,7 @@ export const assetSourcePlugin: SourcePlugin = Object.freeze({
           },
         };
       }
-      return result.crop;
+      return crop;
     }
 
     if (source.fit === 'contain' || source.fit === 'mark') {
@@ -1111,7 +1117,10 @@ export const assetSourcePlugin: SourcePlugin = Object.freeze({
       }
     }
 
-    const flat = renderFlatAssetCrop(rgbCrop, alpha, ring, asset, source.fit === 'corner-inset' ? 'corner-inset' : 'contain');
+    const photo = ctx.fullPhoto;
+    let placedBox: NormRect | undefined;
+    const flat = renderFlatAssetCrop(rgbCrop, alpha, ring, asset, source.fit === 'corner-inset' ? 'corner-inset' : 'contain',
+      photo ? rect => { placedBox = placedNormRect(rect.x, rect.y, rect.x + rect.width, rect.y + rect.height, rgbCrop.roi, photo); } : undefined);
     // Attach a non-surface native replay descriptor so Keep re-runs contain/corner-inset
     // at native resolution without claiming a witnessed surface plane to competition.
     return {
@@ -1119,6 +1128,7 @@ export const assetSourcePlugin: SourcePlugin = Object.freeze({
       flatAsset: {
         asset: { width: asset.width, height: asset.height, data: asset.data.slice() },
         fit: source.fit,
+        ...(placedBox ? { placedBox } : {}),
         finish: source.fit === 'contain' ? (source.finish ?? 'print') : 'print',
         insetPx: 2,
       },

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { join, resolve } from 'node:path';
-import { planMethodEscalation, type MethodEscalationPlan } from '@/lib/automation/generalImage/methodEscalation';
+import { planMethodEscalation, type MethodEngineQueueRequest, type MethodEscalationPlan } from '@/lib/automation/generalImage/methodEscalation';
+import { isRecord } from '@/lib/guards';
 import { writeVerified, type MethodRunRow } from './methodRun';
 import { methodExceptionReport, type MethodExceptionGroup } from './report';
 
@@ -8,8 +9,7 @@ export interface MethodEscalationOptions {
   readonly input: string;
   readonly out: string;
   readonly receipt: { readonly methodDigest: string; readonly rows: readonly MethodRunRow[] };
-  /** The engine request each photo would become is described by the method's own name. */
-  readonly goal: string;
+  readonly method: string;
   readonly perPhotoCapMicros: number;
   /** Without it the plan is only reported; with it the planned requests are written to the engine queue file. */
   readonly yes: boolean;
@@ -31,10 +31,27 @@ export async function escalateMethodRun(options: MethodEscalationOptions): Promi
   const plan = planMethodEscalation(exceptions.filter(exception => exception.recommendedNextStep === 'engine-overlay-text'),
     options.perPhotoCapMicros);
   if (!plan || !options.yes) return { plan, groups, queue: null };
-  const goal = 'Remove the overlay text while preserving the product and its original labels. Then apply this look. ' + options.goal;
-  const queue = { schema: 'method-engine-queue-v1', methodDigest: options.receipt.methodDigest, recipient: plan.recipient,
-    perPhotoCapMicros: plan.perPhotoCapMicros, totalCapMicros: plan.totalCapMicros, sent: 0,
-    requests: plan.requests.map(request => ({ ...request, image: join(resolve(options.input), request.photo), goal })) };
+  const { methodDigest, rows } = options.receipt;
+  const input = resolve(options.input);
+  const method = resolve(options.method);
+  const receipts = new Map(rows.map(row => [row.source, row.execution]));
+  const goal = 'Remove the overlay text and stray marks while preserving the product and its original labels. Do not reframe or add graphics.';
+  const requests = plan.requests.map((request): MethodEngineQueueRequest => {
+    const receipt = receipts.get(request.photo);
+    const boxes = isRecord(receipt) && Array.isArray(receipt.failureBoxes) ? receipt.failureBoxes : [];
+    const failureBoxes = boxes.flatMap(box => {
+      if (!isRecord(box)) return [];
+      const { x, y, width, height } = box;
+      return typeof x === 'number' && Number.isSafeInteger(x) && x >= 0
+        && typeof y === 'number' && Number.isSafeInteger(y) && y >= 0
+        && typeof width === 'number' && Number.isSafeInteger(width) && width > 0
+        && typeof height === 'number' && Number.isSafeInteger(height) && height > 0 ? [{ x, y, width, height }] : [];
+    });
+    return { ...request, image: join(input, request.photo), goal, method, methodDigest,
+      ...(failureBoxes.length ? { failureBoxes } : {}), then: { command: 'method run', sources: [request.photo] } };
+  });
+  const queue = { schema: 'method-engine-queue-v1', methodDigest, recipient: plan.recipient,
+    perPhotoCapMicros: plan.perPhotoCapMicros, totalCapMicros: plan.totalCapMicros, sent: 0, requests };
   const bytes = new TextEncoder().encode(JSON.stringify(queue, null, 2) + '\n');
   const path = join(resolve(options.out), 'engine-queue.json');
   // Exclusive create: a second confirmation never silently replaces a queue someone may already be working through.

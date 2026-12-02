@@ -1,6 +1,6 @@
 import { SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import { alphaBoundingBox } from '@/lib/marketplace/layout';
-import type { Doubt, PartAtlas, Raster, Rgb, Verdict } from './layerProgramTypes';
+import type { Doubt, PartAtlas, PixelRect, Raster, Rgb, Verdict } from './layerProgramTypes';
 import { planMethodEscalation, type MethodEscalationPlan, type MethodException } from './methodEscalation';
 import type {
   CatalogueOutlier,
@@ -102,14 +102,16 @@ function measureBackgroundBorder(raster: Raster, expectedBg: Rgb): {
 function measureForegroundOnBackdrop(
   raster: Raster,
   expectedBg: Rgb,
-  tolerance = 14,
+  placedMarkBoxes: readonly PixelRect[],
 ): {
   readonly box: { readonly x: number; readonly y: number; readonly width: number; readonly height: number } | null;
   readonly touchesBorder: boolean;
   readonly exposureLog2: number | null;
-  readonly cornerMarkResidual: number;
 } {
   const { width, height, data } = raster;
+  const exclusion = placedMarkBoxes.length ? placedMarkBoxes.map(({ x, y, width, height }) => ({
+    left: x - 2, top: y - 2, right: x + width + 2, bottom: y + height + 2,
+  })) : null;
   let minX = width;
   let minY = height;
   let maxX = -1;
@@ -118,7 +120,13 @@ function measureForegroundOnBackdrop(
   const stride = Math.max(1, Math.floor((width * height) / 32_768));
 
   for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
+    const excludedSpans = exclusion?.filter(box => y >= box.top && y < box.bottom);
+    pixels: for (let x = 0; x < width; x++) {
+      if (excludedSpans?.length) {
+        for (const span of excludedSpans) {
+          if (x >= span.left && x < span.right) continue pixels;
+        }
+      }
       const idx = (y * width + x) * 4;
       const a = data[idx + 3]!;
       if (a < 16) continue;
@@ -127,7 +135,7 @@ function measureForegroundOnBackdrop(
         Math.abs(data[idx + 1]! - expectedBg[1]),
         Math.abs(data[idx + 2]! - expectedBg[2]),
       );
-      if (diff > tolerance) {
+      if (diff > 14) {
         if (x < minX) minX = x;
         if (x > maxX) maxX = x;
         if (y < minY) minY = y;
@@ -142,12 +150,17 @@ function measureForegroundOnBackdrop(
     }
   }
 
-  if (maxX < minX || maxY < minY) {
-    return { box: null, touchesBorder: false, exposureLog2: null, cornerMarkResidual: 0 };
-  }
-  const box = { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 };
-  const touchesBorder = minX === 0 || minY === 0 || maxX === width - 1 || maxY === height - 1;
+  if (maxX < minX || maxY < minY) return { box: null, touchesBorder: false, exposureLog2: null };
+  return {
+    box: { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 },
+    touchesBorder: minX === 0 || minY === 0 || maxX === width - 1 || maxY === height - 1,
+    exposureLog2: luminances.length >= 16 ? ROUND4(Math.log2(median(luminances))) : null,
+  };
+}
 
+/** Reads the unmasked corner patches so a new logo cannot hide old ink underneath it. */
+function measureCornerMarkResidual(raster: Raster, expectedBg: Rgb): number {
+  const { width, height, data } = raster;
   // Measure corner residual energy in the outer 7% corner patches (where corner badges sit outside centered products).
   const cw = Math.max(4, Math.floor(width * 0.07));
   const ch = Math.max(4, Math.floor(height * 0.07));
@@ -175,12 +188,7 @@ function measureForegroundOnBackdrop(
     maxCornerFraction = Math.max(maxCornerFraction, dirty / Math.max(1, total));
   }
 
-  return {
-    box,
-    touchesBorder,
-    exposureLog2: luminances.length >= 16 ? ROUND4(Math.log2(median(luminances))) : null,
-    cornerMarkResidual: ROUND4(maxCornerFraction),
-  };
+  return ROUND4(maxCornerFraction);
 }
 
 export function measureSourceExposureLog2(source: Raster, subjectMask: Uint8Array | null): number | null {
@@ -200,6 +208,11 @@ export function measureSourceExposureLog2(source: Raster, subjectMask: Uint8Arra
   return luminances.length >= 16 ? ROUND4(Math.log2(median(luminances))) : null;
 }
 
+export interface CataloguePlacedMarkMeasurement {
+  readonly placedMarkBoxes: readonly PixelRect[];
+  readonly beforeMarkPlacement: Raster;
+}
+
 export function measureCataloguePhoto(input: {
   readonly photoId: string;
   readonly sourceSha256: string;
@@ -211,14 +224,15 @@ export function measureCataloguePhoto(input: {
   readonly cornerMarksDetected: number;
   readonly personDetected: boolean;
   readonly enlargementScale: number | null;
-}): CataloguePhotoMeasurement {
+} & Partial<CataloguePlacedMarkMeasurement>): CataloguePhotoMeasurement {
   const subjectMask = input.atlas.getMask({ part: 'subject' }, 'working');
   const subjectBox = subjectMask ? alphaBoundingBox(subjectMask, input.atlas.workingSize, 128) : null;
   const subjectFound = subjectBox !== null;
   const subjectReliable = subjectFound && input.atlas.isReliable({ part: 'subject' });
 
   const border = measureBackgroundBorder(input.rendered, input.expectedBg);
-  const renderedFg = measureForegroundOnBackdrop(input.rendered, input.expectedBg);
+  const renderedFg = measureForegroundOnBackdrop(input.rendered, input.expectedBg,
+    input.beforeMarkPlacement ? input.placedMarkBoxes ?? [] : []);
   const outW = input.rendered.width;
   const outH = input.rendered.height;
 
@@ -256,7 +270,8 @@ export function measureCataloguePhoto(input: {
     whiteBalanceLog2: border.whiteBalanceLog2,
     enlargementScale: input.enlargementScale === null ? null : ROUND4(input.enlargementScale),
     outsideMatteMaxDelta: input.outsideMatteMaxDelta,
-    cornerMarkResidual: renderedFg.cornerMarkResidual,
+    cornerMarkResidual: input.beforeMarkPlacement || box
+      ? measureCornerMarkResidual(input.beforeMarkPlacement ?? input.rendered, input.expectedBg) : 0,
     cornerMarksDetected: input.cornerMarksDetected,
   };
 }

@@ -255,7 +255,7 @@ describe('catalogueLayerRunner', () => {
     expect(row.measurement.outsideMatteMaxDelta).toBe(0);
   });
 
-  it('compiles v6 logos.policy=replace onto brand-mark-slot and places the replacement logo cleanly at 0 tokens', async () => {
+  it.each([0.04, 0.08])('places a replacement logo at inset %s without counting it as product or residual', async inset => {
     const logoW = 24;
     const logoH = 16;
     const logoRgba = new Uint8Array(logoW * logoH * 4);
@@ -283,8 +283,8 @@ describe('catalogueLayerRunner', () => {
           height: logoH,
           corner: 'bottom-right',
           size: 0.18,
-          insetX: 0.04,
-          insetY: 0.04,
+          insetX: inset,
+          insetY: inset,
         },
       },
     });
@@ -293,12 +293,19 @@ describe('catalogueLayerRunner', () => {
     });
 
     const photo = makeProductRaster({ width: 200, height: 200, bg: [252, 252, 252], cornerBadge: true,
-      box: { x: 85, y: 35, w: 30, h: 130 } });
-    const row = await runRoleProgramPhoto({
-      photoId: 'brand-replace.png',
-      source: photo,
-      template,
-    });
+      box: { x: 85, y: 29, w: 30, h: 142 } });
+    const result = await runRoleProgramCatalogue({ template, photos: [0, 1, 2, 3].map(i => ({
+      photoId: `brand-replace-${i}.png`,
+      source: { ...photo, data: photo.data.slice() },
+    })) });
+    expect(result.photos).toHaveLength(4);
+    for (const row of result.photos) {
+      expect(row.measurement.cornerMarkResidual).toBe(0);
+      expect(row.measurement.center?.[0]).toBeCloseTo(0.5, 2);
+      expect(row.measurement.center?.[1]).toBeCloseTo(0.5, 2);
+      expect(row.outlier).toBeNull();
+    }
+    const row = result.photos[0]!;
     expect(row.tokensUsed).toBe(0);
     expect(row.verdict.state).toBe('clean');
     // Bottom-right brand-mark-slot received the green replacement logo while top-left stayed clean white.
@@ -313,10 +320,11 @@ describe('catalogueLayerRunner', () => {
     expect(row.raster.data[4 * 200 * 4 + 16]).toBeGreaterThanOrEqual(250);
     // The slot already includes the requested corner inset; the asset fills its full width.
     const pixel = (x: number, y: number) => Array.from(row.raster.data.slice((y * 200 + x) * 4, (y * 200 + x) * 4 + 3));
-    expect(pixel(156, 180)).toEqual([20, 150, 60]);
-    expect(pixel(191, 180)).toEqual([20, 150, 60]);
-    expect(pixel(155, 180)).toEqual([255, 255, 255]);
-    expect(pixel(192, 180)).toEqual([255, 255, 255]);
+    const right = Math.round(200 * (1 - inset));
+    expect(pixel(right - 36, 180)).toEqual([20, 150, 60]);
+    expect(pixel(right - 1, 180)).toEqual([20, 150, 60]);
+    expect(pixel(right - 37, 180)).toEqual([255, 255, 255]);
+    expect(pixel(right, 180)).toEqual([255, 255, 255]);
   });
 
   it('runs an explicit surface look at the measured slot and holds an otherwise identical photo without a mark', async () => {

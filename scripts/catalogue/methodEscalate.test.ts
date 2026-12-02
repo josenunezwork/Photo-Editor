@@ -1,10 +1,10 @@
 import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { localMethodFixture, localMethodPixels } from '@/test/localMethodFixture';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
-import { planMethodEscalation } from '@/lib/automation/generalImage/methodEscalation';
+import { planMethodEscalation, readMethodReviewQueue } from '@/lib/automation/generalImage/methodEscalation';
 import { executeMethodWork } from './methodWorker';
 import { runMethodFiles } from './methodRun';
 import { escalateMethodRun } from './methodEscalate';
@@ -45,33 +45,46 @@ it('plans one engine request per overlay at the per-photo cap and queues only ov
   const fetch = vi.fn(() => { throw new Error('No network'); }); vi.stubGlobal('fetch', fetch);
   const { input, out, receipt: localRun } = await failingRun();
   const held = localRun.rows[0]!;
+  const failureBoxes = [{ x: 4, y: 6, width: 12, height: 8 }];
   const receipt = { ...localRun, rows: [
     ...localRun.rows,
-    { ...held, source: 'c.png', execution: undefined, failures: ['overlay-text'] },
+    { ...held, source: 'c.png', execution: { ...held.execution!, checks: [], failures: ['overlay-text'], failureBoxes }, failures: ['overlay-text'] },
     { ...held, source: 'd.png', execution: undefined, failures: ['possible-overlay-text'] },
     { ...held, source: 'e.png', execution: undefined, failures: ['source-enlargement-required'] },
     { ...held, source: 'f.png', execution: undefined, failures: ['more-than-one-product'] },
   ] };
-  const planned = await escalateMethodRun({ input, out, receipt, goal: 'White background', perPhotoCapMicros: 410_000, yes: false });
+  const planned = await escalateMethodRun({ input, out, receipt, method: 'white-background.look.json', perPhotoCapMicros: 410_000, yes: false });
   expect(planned.plan).toMatchObject({ recipient: 'engine', perPhotoCapMicros: 410_000, totalCapMicros: 2 * 410_000 });
   expect(planned.plan!.requests.map(r => [r.photo, r.check, r.capMicros])).toEqual([['c.png', 'overlay-text', 410_000], ['d.png', 'possible-overlay-text', 410_000]]);
   expect(planned.groups.map(group => group.reason)).toContain('source-enlargement-required');
   expect(planned.queue).toBeNull();
   expect(await readdir(out)).not.toContain('engine-queue.json');
 
-  const confirmed = await escalateMethodRun({ input, out, receipt, goal: 'White background', perPhotoCapMicros: 410_000, yes: true });
+  const confirmed = await escalateMethodRun({ input, out, receipt, method: 'white-background.look.json', perPhotoCapMicros: 410_000, yes: true });
   const queue = JSON.parse(await readFile(confirmed.queue!, 'utf8'));
   expect(queue).toMatchObject({ schema: 'method-engine-queue-v1', totalCapMicros: 820_000, sent: 0 });
   expect(queue.requests.map((r: { image: string }) => r.image)).toEqual([join(input, 'c.png'), join(input, 'd.png')]);
-  expect(queue.requests[0].goal).toContain('Remove the overlay text while preserving the product and its original labels.');
+  expect(queue.requests[0]).toMatchObject({
+    goal: 'Remove the overlay text and stray marks while preserving the product and its original labels. Do not reframe or add graphics.',
+    method: resolve('white-background.look.json'), methodDigest: receipt.methodDigest,
+    failureBoxes, then: { command: 'method run', sources: ['c.png'] },
+  });
+  expect(queue.requests[1]).not.toHaveProperty('failureBoxes');
+  expect(queue.requests[1]).toMatchObject({ then: { command: 'method run', sources: ['d.png'] } });
+  const legacyQueue = { ...queue, requests: queue.requests.map(
+    ({ photo, check }: { photo: string; check: string }) => ({ photo, check })) };
+  expect(readMethodReviewQueue(queue)).toMatchObject({ requests: [
+    { photo: 'c.png', reasons: ['overlay-text'] }, { photo: 'd.png', reasons: ['possible-overlay-text'] },
+  ] });
+  expect(readMethodReviewQueue(legacyQueue)).toEqual(readMethodReviewQueue(queue));
   // Confirming twice never replaces a queue already written.
-  await expect(escalateMethodRun({ input, out, receipt, goal: 'White background', perPhotoCapMicros: 410_000, yes: true })).rejects.toThrow();
+  await expect(escalateMethodRun({ input, out, receipt, method: 'white-background.look.json', perPhotoCapMicros: 410_000, yes: true })).rejects.toThrow();
   expect(fetch).not.toHaveBeenCalled();
 });
 
 it('does not write an engine queue for a run with only local review suggestions', async () => {
   const { input, out, receipt } = await failingRun();
-  expect(await escalateMethodRun({ input, out, receipt, goal: 'White background', perPhotoCapMicros: 410_000, yes: true }))
+  expect(await escalateMethodRun({ input, out, receipt, method: 'white-background.look.json', perPhotoCapMicros: 410_000, yes: true }))
     .toMatchObject({ plan: null, queue: null, groups: [{ reason: 'subject-fill', count: 2 }] });
   expect(await readdir(out)).not.toContain('engine-queue.json');
 });
