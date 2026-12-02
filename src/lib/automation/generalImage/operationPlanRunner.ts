@@ -10,7 +10,7 @@ import { generalImageFrameExtensionMask, generalImageRetainedFrameMatte, planGen
 import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import type { AdjustmentNodeValue, DetailTransferMode, LayerEdgeReplay, PixelRect } from './layerProgramTypes';
 import { refineSilhouette, replayNativeMatteEdge, replayNativeMatteEdgeTiles } from './matteEdge';
-import { fitSurfaceArtwork, measureSurfacePanel, paintBrandMark } from './logoPlacement';
+import { fitSurfaceArtwork, paintBrandMark, resolveSurfacePanel } from './logoPlacement';
 import { maskBoundingBox } from './sceneModelAnalysis';
 import { confirmsSmoothSurface, renderSmoothSurface } from './sources/fillSource';
 import { renderNativeMatchRing } from './sources/layerSourceComposite';
@@ -273,7 +273,7 @@ export function applyRetainedMaskedPatch(
     if (replay.kind === 'surface-asset') {
       const box = maskBoundingBox(alpha, crop.width, crop.height, 1);
       if (!box) return current;
-      const panel = measureSurfacePanel(crop, alpha, box);
+      const panel = resolveSurfacePanel(crop, alpha, box);
       if (!panel) return current;
       const corners = fitSurfaceArtwork(replay.asset, panel, replay.insetPx);
       if (!corners) return current;

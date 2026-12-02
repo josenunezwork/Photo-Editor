@@ -4,13 +4,16 @@ import type { RgbaImage } from '@/lib/marketplace/types';
 import { applyExteriorRingGrain } from '@/lib/automation/generalImage/detailTransfer';
 import { planGeneralImageFrame, renderGeneralImageFrame } from '@/lib/automation/generalImage/framingRaster';
 import {
+  brandMarkBoxCorners,
   compositeBrandMarkChannel,
+  detectImageSurfacePanel,
   fitBrandMarkToSlot,
   fitSurfaceArtwork,
   measurePlacedArtworkGradientCorrelation,
   measureSurfacePanel,
   paintBrandMark,
   projectReplacementMarkOntoCleanPlate,
+  resolveSurfacePanel,
   type PlacedArtworkGradientCorrelation,
 } from '@/lib/automation/generalImage/logoPlacement';
 import { BRAND_MARK_ASPECT_MISMATCH_COPY } from '@/lib/automation/generalImage/logoPlacementCopy';
@@ -396,12 +399,16 @@ export async function executeMarkReplaceSandwich(input: MarkReplaceSandwichInput
     }
     corners = markReplace.placementCorners;
   } else {
-    const panel = measureSurfacePanel(cleanPlate, effectiveAllowed, panelBox);
-    if (!panel) {
-      throw new SourceUnavailableError('asset', 'The replacement surface has no measurable perspective plane.');
+    const panel = resolveSurfacePanel(cleanPlate, effectiveAllowed, panelBox);
+    if (panel) {
+      corners = fitSurfaceArtwork(asset, panel, markReplace.insetPx ?? 2);
+      usedMeasuredPanel = true;
+    } else {
+      const oldBox = oldMarkInfo.activePixels > 0 ? maskBoundingBox(oldMarkInfo.mask, width, height, 1) : null;
+      const oldQuad = oldBox ? measureSurfacePanel(cleanPlate, oldMarkInfo.mask, oldBox) : null;
+      const fallbackSlot = oldQuad ?? brandMarkBoxCorners(panelBox);
+      corners = fitSurfaceArtwork(asset, fallbackSlot, markReplace.insetPx ?? 0);
     }
-    corners = fitSurfaceArtwork(asset, panel, markReplace.insetPx ?? 2);
-    usedMeasuredPanel = true;
   }
   if (!corners) {
     throw new SourceUnavailableError('asset', 'The replacement graphic does not fit on the measured surface.');
@@ -564,7 +571,9 @@ export const assetSourcePlugin: SourcePlugin = Object.freeze({
     if (ctx.sceneModel && (source.asset === 'logo' || source.asset === 'replacement-logo')) {
       const replacement = resolvedCornerAsset(rgbCrop, alpha, ctx);
       if (replacement) return replacement;
-      if (source.asset === 'replacement-logo') throw new SourceUnavailableError('asset', 'The replacement mark has no grounded corner.');
+      if (source.asset === 'replacement-logo' && !(source.fit === 'contain' && ctx.markReplace)) {
+        throw new SourceUnavailableError('asset', 'The replacement mark has no grounded corner.');
+      }
     }
 
     if (source.fit === 'contain' && ctx.markReplace) {
@@ -580,27 +589,31 @@ export const assetSourcePlugin: SourcePlugin = Object.freeze({
     }
 
     if (source.fit === 'contain') {
-      const panel = measureSurfacePanel(rgbCrop, alpha, box);
+      const mattePanel = measureSurfacePanel(rgbCrop, alpha, box);
+      const panel = mattePanel ?? detectImageSurfacePanel(rgbCrop, alpha, box);
       if (panel) {
         // The rasterized panel edge can be half a pixel from the fitted line.
         const corners = fitSurfaceArtwork(asset, panel, 2);
         if (!corners) {
-          throw new SourceUnavailableError('asset', 'The graphic does not fit on the measured surface.');
+          if (mattePanel) throw new SourceUnavailableError('asset', 'The graphic does not fit on the measured surface.');
+        } else {
+          const finish = source.finish ?? 'print';
+          const surface = paintBrandMark(rgbCrop, asset, { kind: 'surface-quad', corners }, {
+            allowed: alpha, surface: { finish, panel: box },
+          });
+          if (surface) {
+            return {
+              ...rgbCrop,
+              data: surface.data,
+              surfaceAsset: {
+                asset: { width: asset.width, height: asset.height, data: asset.data.slice() },
+                finish,
+                insetPx: 2,
+              },
+            };
+          }
+          if (mattePanel) throw new SourceUnavailableError('asset', 'The graphic overlaps protected pixels or has no visible ink.');
         }
-        const finish = source.finish ?? 'print';
-        const surface = paintBrandMark(rgbCrop, asset, { kind: 'surface-quad', corners }, {
-          allowed: alpha, surface: { finish, panel: box },
-        });
-        if (!surface) throw new SourceUnavailableError('asset', 'The graphic overlaps protected pixels or has no visible ink.');
-        return {
-          ...rgbCrop,
-          data: surface.data,
-          surfaceAsset: {
-            asset: { width: asset.width, height: asset.height, data: asset.data.slice() },
-            finish,
-            insetPx: 2,
-          },
-        };
       }
     }
 
