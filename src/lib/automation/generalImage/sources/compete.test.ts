@@ -8,6 +8,8 @@ import { applyRetainedMaskedPatch, resampleRetainedMask } from '@/lib/automation
 import { buildCandidateRankPromptPayload } from '@/lib/automation/generalImage/reviewContract';
 import { PRODUCT_REVIEW_COPY } from '@/lib/automation/generalImage/productReviewCopy';
 import { GENERAL_IMAGE_DONOR_PHASE_REFUSAL } from '@/lib/automation/generalImage/layerSourceProtocol';
+import { computePhotoPhysicsProfile } from '@/lib/automation/generalImage/photoPhysicsProfile';
+import { measureBoundaryFlux, traceBoundaryFlux } from './boundaryFlux';
 import { fillAgreedSurround, fillMatchRing } from './fillSource';
 import type { RenderedLayerCandidate, RunLayerCompetitionInput } from './compete';
 import {
@@ -1303,5 +1305,129 @@ describe('per-layer on-device candidate competition (sources/compete)', () => {
     expect(result).not.toBeNull();
     expect(rankCandidates).toHaveBeenCalledTimes(1);
     expect(result!.usedReviewer).toBe(true);
+  });
+
+  it('bypasses pairwise review on noisy edge-crossing removals when the leader beats a rail-wiping challenger on every axis including flux', async () => {
+    const width = 96;
+    const height = 96;
+    const alpha = new Uint8Array(width * height);
+    const truthData = new Uint8Array(width * height * 4);
+    const beforeData = new Uint8Array(width * height * 4);
+    const smearData = new Uint8Array(width * height * 4);
+    const clamp = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
+    // Deterministic surface noise ensures baselineFlux.penalty > 0 (unlike noiseless synthetic stripes).
+    const grain = (x: number, y: number) => (((x * 37 + y * 73 + (x ^ y) * 19) % 15) - 7);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const i = y * width + x;
+        const o = i * 4;
+        const onRail = Math.abs(y - 48) <= 3;
+        const baseTone = onRail ? 28 : 196;
+        const n = grain(x, y);
+        truthData.set([clamp(baseTone + n), clamp(baseTone + n), clamp(baseTone + n), 255], o);
+        const inside = x >= 32 && x < 64 && y >= 32 && y < 64;
+        alpha[i] = inside ? 255 : 0;
+        if (inside) {
+          beforeData.set([224, 42, 42, 255], o);
+          const checker = ((x + y) & 1) ? 18 : -18;
+          smearData.set([clamp(142 + checker), clamp(142 - checker), clamp(142 + checker), 255], o);
+        } else {
+          beforeData.set(truthData.subarray(o, o + 4), o);
+          smearData.set(truthData.subarray(o, o + 4), o);
+        }
+      }
+    }
+    const matte: ResolvedMatte = {
+      roi: { x: 0, y: 0, width, height },
+      alpha,
+      band: computeRing(alpha, width, height, 6),
+      reliable: true,
+    };
+    const before: Raster = { width, height, data: beforeData };
+    const truth: Raster = { width, height, data: truthData };
+    const smear: Raster = { width, height, data: smearData };
+    const witnesses = traceBoundaryFlux(before, matte);
+    expect(witnesses.length).toBeGreaterThanOrEqual(6);
+    const noiseFloor = computePhotoPhysicsProfile(before).sigmaFlat ?? 0;
+    const truthFlux = measureBoundaryFlux(truth, witnesses, noiseFloor).penalty;
+    const smearFlux = measureBoundaryFlux(smear, witnesses, noiseFloor).penalty;
+    // Truth still carries nonzero boundary flux from real-style grain, yet strongly beats the rail-wiping smear.
+    expect(truthFlux).toBeGreaterThan(0);
+    expect(truthFlux).toBeLessThanOrEqual(0.75 * smearFlux);
+
+    const layer: Extract<Layer, { kind: 'patch' }> = {
+      id: 'noisy-rail',
+      kind: 'patch',
+      where: { part: 'mark' },
+      source: { inpaint: 'donor' },
+      detail: 'none',
+    };
+    const proposals = proposeLayerCandidates(layer, {
+      inpaintDonorAvailable: true,
+      inpaintLamaAvailable: true,
+      markRemovalAvailable: false,
+    }).slice(0, 2);
+
+    const rankBypass = vi.fn<CandidateRankerFn>(async () => ({
+      winner: 'A',
+      ranking: ['A', 'B'],
+      reason: 'A preserves the rail.',
+      defectBox: null,
+    }));
+    const bypassed = await runLayerCompetition({
+      layer,
+      intent: 'Remove the red mark.',
+      baseRaster: before,
+      matte,
+      proposals,
+      runSource: async (source, crop) => ({
+        ...crop,
+        data: ('inpaint' in source && source.inpaint === 'donor' ? truthData : smearData).slice(),
+      }),
+      sharePreviews: true,
+      rankCandidates: rankBypass,
+    });
+    expect(bypassed).not.toBeNull();
+    expect(bypassed!.winner.proposal.sourceKind).toBe('inpaint:donor');
+    expect(bypassed!.reviewerCalls).toBe(0);
+    expect(rankBypass).not.toHaveBeenCalled();
+
+    // Negative control: when the challenger keeps a comparable edge (flux within 75% of leader),
+    // pairwise review must still run instead of bypassing on non-flux axes alone.
+    const nearEdgeData = truthData.slice();
+    for (let y = 32; y < 64; y += 1) {
+      for (let x = 32; x < 64; x += 1) {
+        const o = (y * width + x) * 4;
+        const onRail = Math.abs(y - 48) <= 3;
+        if (!onRail) {
+          const shift = ((x + y) & 1) ? 14 : -14;
+          nearEdgeData[o] = clamp(nearEdgeData[o]! + shift);
+          nearEdgeData[o + 1] = clamp(nearEdgeData[o + 1]! - shift);
+          nearEdgeData[o + 2] = clamp(nearEdgeData[o + 2]! + shift);
+        }
+      }
+    }
+    const rankKeepReview = vi.fn<CandidateRankerFn>(async () => ({
+      winner: 'A',
+      ranking: ['A', 'B'],
+      reason: 'A is cleaner.',
+      defectBox: null,
+    }));
+    const reviewed = await runLayerCompetition({
+      layer,
+      intent: 'Remove the red mark.',
+      baseRaster: before,
+      matte,
+      proposals,
+      runSource: async (source, crop) => ({
+        ...crop,
+        data: ('inpaint' in source && source.inpaint === 'donor' ? truthData : nearEdgeData).slice(),
+      }),
+      sharePreviews: true,
+      rankCandidates: rankKeepReview,
+    });
+    expect(reviewed).not.toBeNull();
+    expect(reviewed!.reviewerCalls).toBe(1);
+    expect(rankKeepReview).toHaveBeenCalledTimes(1);
   });
 });
