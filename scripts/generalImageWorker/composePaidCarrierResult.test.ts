@@ -219,3 +219,164 @@ it('uses edge-stopped standard Poisson on removal without dark hardware halo ble
     haloP95,
   });
 });
+
+it.each(['clean-plate', 'remove'] as const)(
+  'omits the 2 px inward feather for %s so a 4 px stroke at the mask edge leaves no rim, whether or not Poisson runs',
+  patchKind => {
+    const bg = 160;
+    const stroke = 30;
+    const contrast = bg - stroke;
+    const strokeMask = new Uint8Array(width * height * 4);
+    // 4 px wide mask right around a 4 px dark stroke: every in-mask pixel is within 2 px of the edge.
+    for (let y = 72; y < 184; y++) {
+      for (let x = 124; x < 128; x++) {
+        strokeMask[(y * width + x) * 4 + 3] = 255;
+      }
+    }
+    const source = raster((x, y) => {
+      // Adversarial dark hardware neighbour touching the left mask edge at x = 123.
+      if (x === 123 && y >= 100 && y < 156) return [24, 24, 24, 255];
+      if (strokeMask[(y * width + x) * 4 + 3]! > 0) return [stroke, stroke, stroke, 255];
+      return [bg, bg, bg, 255];
+    });
+    // Exact grey clean-plate candidate matching the surround: Poisson does not need to run.
+    const cleanCandidate = raster((x, y) => {
+      if (x === 123 && y >= 100 && y < 156) return [24, 24, 24, 255];
+      return [bg, bg, bg, 255];
+    });
+
+    for (const regionalPatch of [undefined, true as const]) {
+      const noPoisson = composePaidCarrierResult({
+        source: source.slice(),
+        frame: cleanCandidate.slice(),
+        mask: strokeMask,
+        width,
+        height,
+        target: { source: source.slice(), mask: strokeMask, width, height },
+        focus: null,
+        fullFrame: true,
+        gateMode: 'off',
+        targetRects: null,
+        ...(regionalPatch ? { regionalPatch } : {}),
+        patchKind,
+        prompt: 'Rebuild the blank grey plate.',
+      });
+
+      expect(noPoisson.measurements.seamBlendDrivenSamples).toBeUndefined();
+      expect(noPoisson.measurements.outsideFeatherMaxDelta).toBe(0);
+      let maxRetainedContrast = 0;
+      for (let y = 72; y < 184; y++) {
+        for (let x = 124; x < 128; x++) {
+          const off = (y * width + x) * 4;
+          const retained = Math.max(
+            Math.abs(noPoisson.pixels[off]! - bg),
+            Math.abs(noPoisson.pixels[off + 1]! - bg),
+            Math.abs(noPoisson.pixels[off + 2]! - bg),
+          );
+          if (retained > maxRetainedContrast) maxRetainedContrast = retained;
+        }
+      }
+      expect(maxRetainedContrast).toBeLessThanOrEqual(contrast * 0.1);
+      // Every outside pixel, including the dark neighbour touching x = 123, stays byte-identical.
+      for (let i = 0; i < width * height; i++) {
+        if (strokeMask[i * 4 + 3]! > 0) continue;
+        for (let c = 0; c < 4; c++) {
+          expect(noPoisson.pixels[i * 4 + c]).toBe(source[i * 4 + c]);
+        }
+      }
+    }
+
+    // Also verify when Poisson runs: a wider mask with a 4 px edge stroke and a slight interior tone offset.
+    const wideSource = raster((x, y) => {
+      if (x >= 96 && x < 100 && y >= 100 && y < 156) return [stroke, stroke, stroke, 255];
+      return [bg, bg, bg, 255];
+    });
+    const wideFrame = raster((x, y) => {
+      if (x >= 96 && x < 160 && y >= 96 && y < 160) return [bg - 12, bg - 12, bg - 12, 255];
+      return [bg, bg, bg, 255];
+    });
+    const withPoisson = composePaidCarrierResult({
+      source: wideSource.slice(),
+      frame: wideFrame.slice(),
+      mask,
+      width,
+      height,
+      target: { source: wideSource.slice(), mask, width, height },
+      focus: null,
+      fullFrame: true,
+      gateMode: 'off',
+      targetRects: null,
+      regionalPatch: true,
+      patchKind,
+      prompt: 'Rebuild the blank grey plate.',
+    });
+    expect(withPoisson.measurements.seamBlendDrivenSamples).toBeGreaterThan(0);
+    expect(withPoisson.measurements.outsideFeatherMaxDelta).toBe(0);
+    for (let y = 100; y < 156; y++) {
+      for (let x = 96; x < 98; x++) {
+        const off = (y * width + x) * 4;
+        const retained = Math.abs(withPoisson.pixels[off]! - bg);
+        expect(retained).toBeLessThanOrEqual(contrast * 0.1);
+      }
+    }
+  },
+);
+
+it('keeps the 2 px inward feather for composite-relight and keeps Ask spill verdicts for clean-plate', () => {
+  const bg = 160;
+  const stroke = 30;
+  const source = raster((x, y) => {
+    if (x >= 96 && x < 100 && y >= 100 && y < 156) return [stroke, stroke, stroke, 255];
+    return [bg, bg, bg, 255];
+  });
+  const candidate = raster(() => [bg, bg, bg, 255]);
+  const expectedFeathered = compositeWithInwardMaskLock(source, candidate, mask, width, height, 2);
+
+  const relight = composePaidCarrierResult({
+    source: source.slice(),
+    frame: candidate.slice(),
+    mask,
+    width,
+    height,
+    target: { source: source.slice(), mask, width, height },
+    focus: null,
+    fullFrame: true,
+    gateMode: 'off',
+    targetRects: null,
+    regionalPatch: true,
+    patchKind: 'composite-relight',
+    prompt: 'Ground the subject onto the grey plate.',
+  });
+
+  expect(relight.measurements.outsideFeatherMaxDelta).toBe(0);
+  // Distance 1 px and 2 px inside the mask match the 2 px linear-light inward feather; distance 3 px is full candidate.
+  const d1 = (128 * width + 96) * 4;
+  const d2 = (128 * width + 97) * 4;
+  const d3 = (128 * width + 98) * 4;
+  expect(relight.pixels[d1]).toBe(expectedFeathered.pixels[d1]);
+  expect(relight.pixels[d1]!).toBeLessThan(bg - 40);
+  expect(relight.pixels[d2]).toBe(expectedFeathered.pixels[d2]);
+  expect(relight.pixels[d2]!).toBeLessThan(bg - 15);
+  expect(relight.pixels[d3]).toBe(bg);
+
+  // Boundary spill rejection still fires when regionalPatch is set on clean-plate / remove.
+  const plate = raster(() => [245, 245, 245, 255]);
+  const spill = raster((x, y) => x >= 86 && x < 126 && y >= 108 && y < 148 ? [0, 0, 0, 255] : [245, 245, 245, 255]);
+  for (const patchKind of ['clean-plate', 'remove'] as const) {
+    expect(() => composePaidCarrierResult({
+      source: plate.slice(),
+      frame: spill.slice(),
+      mask,
+      width,
+      height,
+      target: { source: plate.slice(), mask, width, height },
+      focus: null,
+      fullFrame: true,
+      gateMode: 'off',
+      targetRects: null,
+      regionalPatch: true,
+      patchKind,
+      prompt: 'Rebuild the blank plate.',
+    })).toThrow(/spilled|boundary/i);
+  }
+});
