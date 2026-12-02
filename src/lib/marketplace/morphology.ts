@@ -51,16 +51,62 @@ export function squaredDistanceTransform(sites: Uint8Array, width: number, heigh
   return out;
 }
 
+/**
+ * The smallest rectangle holding every site, grown by `margin` and clipped to the frame; null when there is no site.
+ * Nothing outside it is within `margin` of a site, so a dilation by `margin` only has to look inside it.
+ */
+export function siteBounds(mask: Uint8Array, width: number, height: number, margin: number): { x: number; y: number; width: number; height: number } | null {
+  let minX = width, minY = height, maxX = -1, maxY = -1;
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width;
+    for (let x = 0; x < width; x += 1) {
+      if (!mask[row + x]) continue;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+  if (maxX < 0) return null;
+  const x0 = Math.max(0, minX - margin), y0 = Math.max(0, minY - margin);
+  return { x: x0, y: y0, width: Math.min(width, maxX + margin + 1) - x0, height: Math.min(height, maxY + margin + 1) - y0 };
+}
+
 export function dilate(mask: Uint8Array, width: number, height: number, radius: number): Uint8Array {
-  if (radius <= 0) return Uint8Array.from(mask, (value) => (value ? 1 : 0));
-  const distance = squaredDistanceTransform(mask, width, height);
+  if (radius <= 0) return binaryCopy(mask);
   const out = new Uint8Array(mask.length), limit = radius * radius;
-  for (let i = 0; i < mask.length; i += 1) out[i] = distance[i]! <= limit ? 1 : 0;
+  // The distance transform is exact inside the crop because every site lies in it, and every pixel outside the crop is
+  // farther than `radius` from all sites. A small mark on a large photo then costs its own neighbourhood, not the frame,
+  // which kept Ask's on-device removal blocking the page for over a second as its draft arrived.
+  const bounds = siteBounds(mask, width, height, Math.ceil(radius));
+  if (!bounds) return out;
+  const sites = bounds.width === width && bounds.height === height ? mask : cropMask(mask, width, bounds);
+  const distance = squaredDistanceTransform(sites, bounds.width, bounds.height);
+  for (let y = 0; y < bounds.height; y += 1) {
+    const from = y * bounds.width, to = (bounds.y + y) * width + bounds.x;
+    for (let x = 0; x < bounds.width; x += 1) out[to + x] = distance[from + x]! <= limit ? 1 : 0;
+  }
+  return out;
+}
+
+function cropMask(mask: Uint8Array, width: number, bounds: { x: number; y: number; width: number; height: number }): Uint8Array {
+  const out = new Uint8Array(bounds.width * bounds.height);
+  for (let y = 0; y < bounds.height; y += 1) {
+    const from = (bounds.y + y) * width + bounds.x;
+    out.set(mask.subarray(from, from + bounds.width), y * bounds.width);
+  }
+  return out;
+}
+
+/** A 0/1 copy; a plain loop, because a mapping `TypedArray.from` costs a callback per pixel. */
+function binaryCopy(mask: Uint8Array): Uint8Array {
+  const out = new Uint8Array(mask.length);
+  for (let i = 0; i < mask.length; i += 1) out[i] = mask[i] ? 1 : 0;
   return out;
 }
 
 export function erode(mask: Uint8Array, width: number, height: number, radius: number): Uint8Array {
-  if (radius <= 0) return Uint8Array.from(mask, (value) => (value ? 1 : 0));
+  if (radius <= 0) return binaryCopy(mask);
   const outside = new Uint8Array(mask.length);
   for (let i = 0; i < mask.length; i += 1) outside[i] = mask[i] ? 0 : 1;
   const distance = squaredDistanceTransform(outside, width, height);

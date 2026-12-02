@@ -130,6 +130,11 @@ describe('matteExpr and resolveMatte', () => {
     const innerRing = computeRing(badge, w, h, -2);
     expect(innerRing[26 * w + 30]).toBe(255);
     expect(innerRing[30 * w + 30]).toBe(0);
+    // A soft mask counts from half coverage: 127 is outside the matte the ring surrounds, 128 is inside.
+    const soft = new Uint8Array(w * h);
+    soft[20 * w + 20] = 128; soft[20 * w + 30] = 127;
+    const softRing = computeRing(soft, w, h, 1);
+    expect([softRing[20 * w + 21], softRing[20 * w + 20], softRing[20 * w + 31], softRing[20 * w + 30]]).toEqual([255, 0, 0, 0]);
 
     // Effective matte = clamp01(where - protect).
     const expr: MatteExpr = { union: [{ part: 'badge' }, { intersect: [{ pick: 1 }, { ring: { part: 'badge' }, px: 2 }] }] };
