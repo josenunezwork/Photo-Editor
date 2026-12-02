@@ -501,3 +501,105 @@ it('publishes native grain without crossing the working matte or a one-pixel nat
   expect(adversarialRejected).toBeGreaterThan(0);
   console.info(`native Keep reached=${permission.length} triggered=${triggered} adversarialRejected=${adversarialRejected}`);
 });
+
+describe('photo physics grain calibration and interior edge exclusion', () => {
+  it('restores subtle high-MP grain calibrated by PhotoPhysicsProfile.sigmaFlat while keeping flat graphics byte-identical', () => {
+    let state = 191;
+    const rand = () => {
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+      return state / 0x100000000 - 0.5;
+    };
+    const subtle = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      // Subtle 16 MP camera grain (~0.52 sRGB code steps, below the uncalibrated 0.75 code-step floor).
+      const value = Math.max(0, Math.min(255, Math.round(136 + (rand() + rand() + rand()) * 1.15)));
+      subtle.set([value, value, value, 255], (y * width + x) * 4);
+    }
+    const plastic = subtle.slice();
+    for (let y = bounds.y; y < bounds.y + bounds.height; y++) for (let x = bounds.x; x < bounds.x + bounds.width; x++) {
+      plastic.set([136, 136, 136, 255], (y * width + x) * 4);
+    }
+
+    const withoutPhysics = plastic.slice();
+    const skipped = applyExteriorRingGrain({
+      source: { data: subtle, width, height }, output: withoutPhysics, bounds, excludedAt: inside,
+      weightAt: (x, y) => Number(inside(x, y)),
+    });
+    expect(skipped.method).toBeNull();
+    expect(Buffer.from(withoutPhysics).equals(Buffer.from(plastic))).toBe(true);
+
+    const withPhysics = plastic.slice();
+    const applied = applyExteriorRingGrain({
+      source: { data: subtle, width, height }, output: withPhysics, bounds, excludedAt: inside,
+      weightAt: (x, y) => Number(inside(x, y)),
+      physics: { sigmaFlat: 0.5 },
+    });
+    expect(applied.method).toBe('spectral');
+    expect(applied.addedSigma).toBeGreaterThan(0);
+    expect(applied.changedPixels).toBeGreaterThan(1500);
+    const ring = textureStats(subtle, bounds.x + 2, bounds.y + 2, bounds.width - 4, bounds.height - 4);
+    const patch = textureStats(withPhysics, bounds.x + 2, bounds.y + 2, bounds.width - 4, bounds.height - 4);
+    const grainRatioErr = Math.abs(patch.sigma / ring.sigma - 1);
+    expect(grainRatioErr).toBeLessThanOrEqual(0.15);
+
+    // Zero-noise synthetic graphic with sigmaFlat=0 stays byte-identical.
+    const flatGraphic = new Uint8Array(width * height * 4);
+    for (let i = 0; i < flatGraphic.length; i += 4) flatGraphic.set([136, 136, 136, 255], i);
+    const flatOut = flatGraphic.slice();
+    const flatRes = applyExteriorRingGrain({
+      source: { data: flatGraphic, width, height }, output: flatOut, bounds, excludedAt: inside,
+      weightAt: (x, y) => Number(inside(x, y)),
+      physics: { sigmaFlat: 0 },
+    });
+    expect(flatRes.changedPixels).toBe(0);
+    expect(Buffer.from(flatOut).equals(Buffer.from(flatGraphic))).toBe(true);
+    console.info(`physicsGrain reached=${applied.ringWindows + applied.rejectedWindows} triggered=${applied.changedPixels} adversarialRejected=${skipped.ringWindows + flatRes.ringWindows} grainRatioError=${grainRatioErr.toFixed(3)}`);
+  });
+
+  it('restores spectral grain on a plastic interior crossed by a crisp dark rail without changing a clean grained rail', () => {
+    const source = textureFixture('brushed');
+    const isRail = (x: number, y: number) => y >= 82 && y < 92 && x >= bounds.x && x < bounds.x + bounds.width;
+    const cleanWithRail = source.slice();
+    const plasticWithRail = source.slice();
+    const flat = encodeLinear(0.29);
+    for (let y = bounds.y; y < bounds.y + bounds.height; y++) for (let x = bounds.x; x < bounds.x + bounds.width; x++) {
+      const at = (y * width + x) * 4;
+      if (isRail(x, y)) {
+        cleanWithRail.set([28, 28, 28, 255], at);
+        plasticWithRail.set([28, 28, 28, 255], at);
+      } else {
+        plasticWithRail.set([flat, flat, flat, 255], at);
+      }
+    }
+    const beforeClean = cleanWithRail.slice();
+    const cleanRes = applyExteriorRingGrain({
+      source: { data: source, width, height }, output: cleanWithRail, bounds, excludedAt: inside,
+      weightAt: (x, y) => Number(inside(x, y)),
+    });
+    expect(cleanRes.changedPixels).toBe(0);
+    expect(Buffer.from(cleanWithRail).equals(Buffer.from(beforeClean))).toBe(true);
+
+    const plasticRes = applyExteriorRingGrain({
+      source: { data: source, width, height }, output: plasticWithRail, bounds, excludedAt: inside,
+      weightAt: (x, y) => Number(inside(x, y)),
+    });
+    expect(plasticRes.method).toBe('spectral');
+    expect(plasticRes.changedPixels).toBeGreaterThan(4000);
+    // Rail pixels remain untouched and outside pixels remain exact.
+    let railProtected = 0;
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const at = (y * width + x) * 4;
+      if (isRail(x, y)) {
+        expect(plasticWithRail[at]).toBe(28);
+        railProtected++;
+      } else if (!inside(x, y)) {
+        for (let c = 0; c < 4; c++) expect(plasticWithRail[at + c]).toBe(source[at + c]);
+      }
+    }
+    const truthPanel = textureStats(source, bounds.x + 4, bounds.y + 4, bounds.width - 8, 34);
+    const outPanel = textureStats(plasticWithRail, bounds.x + 4, bounds.y + 4, bounds.width - 8, 34);
+    const ratioErr = Math.abs(outPanel.sigma / truthPanel.sigma - 1);
+    expect(ratioErr).toBeLessThanOrEqual(0.15);
+    console.info(`railInteriorGrain reached=${plasticRes.candidateSamples} triggered=${plasticRes.changedPixels} adversarialRejected=${railProtected} ratioError=${ratioErr.toFixed(3)}`);
+  });
+});

@@ -1,13 +1,16 @@
 import { dilateSquare } from '@/lib/automation/generalImage/criticCoverageKernel';
 import { assertSourceFrame } from './paidCarrierFrameCheck';
 import { measureGenerativeHallucination } from '@/lib/automation/generalImage/generativeHallucination';
+import type { Raster } from '@/lib/automation/generalImage/layerProgramTypes';
+import { computePhotoPhysicsProfile, type PhotoPhysicsProfile } from '@/lib/automation/generalImage/photoPhysicsProfile';
 import { alignCandidateToSourceOutsideMask, compositeWithInwardMaskLock, detectBoundarySpillDiscontinuity, inwardFeatherWeights, REGISTRATION_MAX_TEXTURED_RESIDUAL, verifyCandidatePixelLock } from '@/lib/automation/generalImage/pixelLock';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
+import { screenedPoissonBlend, type SeamRefinement } from '@/lib/automation/generalImage/screenedPoissonBlend';
 import type { GeneralImageInspectionRect } from '@/lib/automation/generalImage/types';
 import { isRecord } from '@/lib/guards';
 import { cropGeminiFocusWindow, GEMINI_PASTE_FEATHER_PIXELS, pasteGeminiFocusWindow, pasteGeminiFullFrame, registerGeminiCarrierFrame, type GeminiCarrierRegistrationResult, type GeminiFocusWindow } from './geminiFrameMapping';
 import { correctGenerativeDrift, DRIFT_SKIP_CODE, GENERATIVE_DRIFT_RING_LIMITS } from './generativeDriftCorrection';
-import { classifyDetailRestorationIntent, generativePreservationMode, restoreGenerativeDetail } from './generativeDetailRestoration';
+import { applyGenerativeRingGrain, classifyDetailRestorationIntent, generativePreservationMode, isContourColourSeamIntent, restoreGenerativeDetail } from './generativeDetailRestoration';
 import { parsePromptTargetBoxes, selectiveTargetBoxes } from './targetBoxes';
 import { allowedFromBoxes, buildCollateralRegions, collateralGateFact, evaluateCollateralGate, type CollateralGateReport, type CollateralRegions } from './collateralGate';
 import { guardGenerativeDetail } from './localDetailGuard';
@@ -42,7 +45,7 @@ const MAX_MEASUREMENTS = 32;
  * collateral_* metric. The smear lens's collateral_s_smear and collateral_g_edge_shift are reserved too, so a new key is
  * never silently cut.
  */
-const RESERVED_MEASUREMENTS: readonly string[] = Object.freeze(['taskRegionsOracle', 'taskRegionsMismatch', 'collateralFlagged', 'collateralGateSkipped', 'collateralAllowedRegionsOnly', 'collateral_d_meanshift_max', 'collateral_a_task_comparea', 'collateral_c_halo_dL_max', 'collateral_s_smear', 'collateral_g_edge_shift', 'registrationShiftX', 'registrationShiftY', 'registrationScale', 'registrationScaleX', 'registrationScaleY', 'carrierRegistrationChecked', 'boundarySpillChecked', 'outsideFeatherMaxDelta', 'providerImageBytes', 'providerPayloadBytes', 'cropWidth', 'cropHeight', 'carrierSourceX', 'carrierSourceY', 'hallucinationChecksRun', 'isolatedEdgeComponents']);
+const RESERVED_MEASUREMENTS: readonly string[] = Object.freeze(['taskRegionsOracle', 'taskRegionsMismatch', 'collateralFlagged', 'collateralGateSkipped', 'collateralAllowedRegionsOnly', 'collateral_d_meanshift_max', 'collateral_a_task_comparea', 'collateral_c_halo_dL_max', 'collateral_s_smear', 'collateral_g_edge_shift', 'registrationShiftX', 'registrationShiftY', 'registrationScale', 'registrationScaleX', 'registrationScaleY', 'carrierRegistrationChecked', 'boundarySpillChecked', 'outsideFeatherMaxDelta', 'providerImageBytes', 'providerPayloadBytes', 'cropWidth', 'cropHeight', 'carrierSourceX', 'carrierSourceY', 'hallucinationChecksRun', 'isolatedEdgeComponents', 'seamBlendDrivenSamples', 'seamBlendContourApplied', 'grainAppliedSigma']);
 
 /** At most `max` measurements in their original order: the reserved keys present, then the others first come first kept. */
 export function capPaidCarrierMeasurements(measurements: Readonly<Record<string, number>>, max = MAX_MEASUREMENTS): Record<string, number> {
@@ -77,6 +80,10 @@ export interface PaidCarrierComposition {
   readonly registrationReference?: Uint8Array | null;
   /** Optional global translation/scale registration already applied during carrier-to-target resampling. */
   readonly carrierRegistration?: Omit<GeminiCarrierRegistrationResult, 'pixels' | 'lossBefore'> | null;
+  /** Optional foreground layer raster for contour-colour harmonization of feathered pastes. */
+  readonly seamForeground?: Raster | null;
+  /** Optional native photo physics profile; computed from `target.source` when omitted on masked edits. */
+  readonly physics?: Pick<PhotoPhysicsProfile, 'sigmaFlat'> | null;
   /** Called after the detail guard, before the native paste (abort and binding checks). */
   readonly checkpoint?: () => void;
 }
@@ -109,9 +116,49 @@ function exteriorResidual(reference: Uint8Array, candidate: Uint8Array, mask: Ui
   return Math.max(...zones.map(zone => zone.pixels >= 32 ? zone.error / zone.pixels : 0));
 }
 
+function rgbStepAt(data: Uint8Array, first: number, second: number): number {
+  return Math.max(
+    Math.abs(data[first]! - data[second]!),
+    Math.abs(data[first + 1]! - data[second + 1]!),
+    Math.abs(data[first + 2]! - data[second + 2]!),
+  );
+}
+
 /**
- * The post-decode pipeline: drift measurement, the mask paste-back, detail restoration, the detail guard, the focus-window
- * paste and the optional gate.
+ * Measures the mean RGB seam jump across smooth exterior edges (`exterior gradient <= 4`).
+ * Used to avoid re-blending a mismatched `target.source` border over an already-integrated Poisson seam.
+ */
+function smoothBoundaryStepMean(data: Uint8Array, mask: Uint8Array, width: number, height: number): number {
+  let sum = 0, count = 0;
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const pixel = y * width + x;
+    if (!mask[pixel] || data[4 * pixel + 3] !== 255) continue;
+    const p = 4 * pixel;
+    for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const) {
+      const nx = x + dx, ny = y + dy, nx2 = x + 2 * dx, ny2 = y + 2 * dy;
+      if (nx < 0 || ny < 0 || nx >= width || ny >= height || nx2 < 0 || ny2 < 0 || nx2 >= width || ny2 >= height) continue;
+      const q = ny * width + nx, q2 = ny2 * width + nx2;
+      if (mask[q] || mask[q2] || data[4 * q + 3] !== 255 || data[4 * q2 + 3] !== 255) continue;
+      let extGrad = rgbStepAt(data, 4 * q, 4 * q2);
+      const bx = nx - dy, by = ny - dx, ax = nx + dy, ay = ny + dx;
+      if (bx >= 0 && by >= 0 && bx < width && by < height && !mask[by * width + bx] && data[4 * (by * width + bx) + 3] === 255) {
+        extGrad = Math.max(extGrad, rgbStepAt(data, 4 * q, 4 * (by * width + bx)));
+      }
+      if (ax >= 0 && ay >= 0 && ax < width && ay < height && !mask[ay * width + ax] && data[4 * (ay * width + ax) + 3] === 255) {
+        extGrad = Math.max(extGrad, rgbStepAt(data, 4 * q, 4 * (ay * width + ax)));
+      }
+      if (extGrad <= 4) {
+        sum += rgbStepAt(data, p, 4 * q);
+        count++;
+      }
+    }
+  }
+  return count > 0 ? sum / count : 0;
+}
+
+/**
+ * The post-decode pipeline: drift measurement, the mask paste-back, screened-Poisson seam integration,
+ * detail and spectral grain restoration, the detail guard, the focus-window paste and the optional gate.
  */
 export function composePaidCarrierResult(input: PaidCarrierComposition): { pixels: Uint8Array; measurements: Record<string, number>; facts: string; gate: CollateralGateReport | null } {
   const { frame, source, mask, width, height, target, focus, fullFrame, gateMode } = input;
@@ -206,21 +253,79 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
         lockMeasurements.registrationScaleY = appliedGlobal.scaleY;
       }
     }
-    // Restore detail before feathering so the inward blend is applied exactly once.
+    // Integrate seams in linear light and restore detail/grain before the single inward lock.
     const pasted = pasteGeminiFullFrame(registration.pixels, target.source, target.mask, target.width, target.height, 0);
     const prompt = input.prompt ?? '';
-    restored = restoreGenerativeDetail(target.source, pasted, target.mask, target.width, target.height, generativePreservationMode(prompt), { prompt });
+    const intent = classifyDetailRestorationIntent(prompt);
+    let seamBlended = pasted;
+    let authorizedMask: Uint8Array | null = null;
+    let physics: Pick<PhotoPhysicsProfile, 'sigmaFlat'> | null = null;
+    let poissonApplied = false;
+    // Skip boundary-level matching on recolor/uniform-fill/tone where the step across the mask is the requested colour change.
+    const runSeamPoisson = intent !== 'recolor' && intent !== 'uniform-fill' && intent !== 'tone';
+    if (target.mask !== null) {
+      authorizedMask = new Uint8Array(target.width * target.height);
+      for (let i = 0; i < authorizedMask.length; i++) {
+        if (target.mask[i * 4 + 3]! > 0) authorizedMask[i] = 255;
+      }
+      physics = input.physics ?? computePhotoPhysicsProfile({ width: target.width, height: target.height, data: target.source });
+      if (runSeamPoisson) {
+        const refinement: SeamRefinement | undefined = isContourColourSeamIntent(prompt, intent)
+          ? (input.seamForeground ? { kind: 'contour-colour', foreground: input.seamForeground } : { kind: 'contour-colour' })
+          : undefined;
+        const poisson = screenedPoissonBlend(
+          { width: target.width, height: target.height, data: pasted },
+          authorizedMask,
+          physics.sigmaFlat !== null ? { sigmaFlat: physics.sigmaFlat } : undefined,
+          refinement,
+        );
+        seamBlended = poisson.raster.data;
+        poissonApplied = poisson.drivenSamples > 0 || Boolean(poisson.contourApplied);
+        if (poissonApplied) {
+          lockMeasurements.seamBlendBoundarySamples = poisson.boundarySamples;
+          lockMeasurements.seamBlendDrivenSamples = poisson.drivenSamples;
+          if (poisson.contourApplied) lockMeasurements.seamBlendContourApplied = 1;
+        }
+      }
+    }
+    restored = restoreGenerativeDetail(
+      target.source,
+      seamBlended,
+      target.mask,
+      target.width,
+      target.height,
+      generativePreservationMode(prompt),
+      { prompt, ...(physics ? { physics } : {}), skipGrain: target.mask !== null },
+    );
     guarded = guardGenerativeDetail(target.source, restored.pixels, target.width, target.height, { prompt, mask: target.mask });
     input.checkpoint?.();
     output = guarded.pixels;
     if (target.mask !== null) {
-      const locked = compositeWithInwardMaskLock(target.source, guarded.pixels, target.mask, target.width, target.height, GEMINI_PASTE_FEATHER_PIXELS);
-      const spill = detectBoundarySpillDiscontinuity(target.source, registration.pixels, target.mask, target.width, target.height, locked.pixels, input.regionalPatch ? GEMINI_PASTE_FEATHER_PIXELS : 0);
+      // Skip re-blending `target.source` across the inner 2 px when `target.source` itself carried a larger seam
+      // discontinuity than the Poisson-blended result (tight masks, harmonized pastes, or repaired seam steps).
+      const sourceHasBoundaryStep = poissonApplied && authorizedMask !== null
+        && smoothBoundaryStepMean(target.source, authorizedMask, target.width, target.height)
+          > smoothBoundaryStepMean(seamBlended, authorizedMask, target.width, target.height) + 1;
+      const inwardFeatherPx = sourceHasBoundaryStep ? 0 : GEMINI_PASTE_FEATHER_PIXELS;
+      const locked = compositeWithInwardMaskLock(target.source, guarded.pixels, target.mask, target.width, target.height, inwardFeatherPx);
+      const spill = detectBoundarySpillDiscontinuity(target.source, registration.pixels, target.mask, target.width, target.height, locked.pixels, input.regionalPatch ? inwardFeatherPx : 0);
       lockMeasurements.boundarySpillChecked = 1;
       if (spill.rejected) {
         throw new ImageServiceFailure('invalid', 'sent', spill.message ?? 'Candidate spilled across the locked region boundary.', undefined, 'boundary-spill-rejected');
       }
-      if (input.regionalPatch && classifyDetailRestorationIntent(prompt) === 'removal') {
+      // Run exterior-ring spectral grain after the single inward feather with `inwardFeatherPx: 0` so feathering
+      // neither re-blends erased pigment nor variance-damps boundary grain along thin masks.
+      if (restored.grainEligible) {
+        const grain = applyGenerativeRingGrain(target.source, locked.pixels, target.mask, target.width, target.height, {
+          generatedWeight: restored.generatedWeight,
+          physics: physics ?? undefined,
+          exposureShift: intent === 'relight' || restored.generatedWeight !== undefined,
+        });
+        if (grain.addedSigma > 0) {
+          lockMeasurements.grainAppliedSigma = Math.round(grain.addedSigma * 1e6) / 1e6;
+        }
+      }
+      if (input.regionalPatch && intent === 'removal') {
         const { width, height } = target;
         const report = measureGenerativeHallucination(
           { width, height, data: target.source },

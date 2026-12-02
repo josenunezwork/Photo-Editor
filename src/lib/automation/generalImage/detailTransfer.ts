@@ -1,6 +1,7 @@
 import { SRGB8_TO_LINEAR, encodeLinear } from '@/lib/marketplace/color';
 import type { RgbaImage } from '@/lib/marketplace/types';
 import type { DetailTransferMode, PixelRect, Raster } from './layerProgramTypes';
+import type { PhotoPhysicsProfile } from './photoPhysicsProfile';
 import { inwardFeatherWeightAt } from './pixelLock';
 import { downsampleWholePhotoRgba } from './wholePhotoScale';
 
@@ -31,6 +32,8 @@ export interface DetailTransferCompositeInput {
   readonly inwardFeatherPx?: number;
   /** Deterministic seed for `match-grain` synthesis so cold and cached renders stay byte-identical. */
   readonly grainSeed?: number;
+  /** Optional photo physics profile calibrating subtle sensor noise floors on high-MP photographs. */
+  readonly physics?: Pick<PhotoPhysicsProfile, 'sigmaFlat'>;
   /** Maps destination ROI pixel centres onto the patch across independently scaled frame strips. */
   readonly patchCoordinates?: { readonly x: (x: number) => PatchAxisSample; readonly y: (y: number) => PatchAxisSample };
 }
@@ -347,7 +350,7 @@ const MAX_RING_WINDOWS = 160;
 const MIN_INTERIOR_SAMPLES = 16;
 const WHITE_HEADROOM = SRGB8_TO_LINEAR[254]!;
 
-interface ExteriorGrainInput {
+export interface ExteriorGrainInput {
   readonly source: Raster;
   /** Candidate bytes, updated in place only where the write weight and both alphas allow it. */
   readonly output: Uint8Array;
@@ -359,9 +362,11 @@ interface ExteriorGrainInput {
   readonly seed?: number;
   /** The existing structural re-render may shift exposure while keeping the same surface. */
   readonly exposureShift?: boolean;
+  /** Optional native noise estimate so subtle 12-24 MP camera grain clears the flat-surface floor. */
+  readonly physics?: Pick<PhotoPhysicsProfile, 'sigmaFlat'>;
 }
 
-interface ExteriorGrainResult {
+export interface ExteriorGrainResult {
   method: 'spectral' | 'quilt' | null;
   ringWindows: number;
   rejectedWindows: number;
@@ -396,29 +401,39 @@ function gainWithHeadroom(peak: number, gain: number): number {
   return 1 + knee + shoulder * (excess / (excess + shoulder));
 }
 
-function interiorGrainSamples(input: ExteriorGrainInput): { levels: number[]; residuals: number[]; positions: number[] } {
+function interiorGrainSamples(input: ExteriorGrainInput): {
+  levels: number[]; residuals: number[]; positions: number[]; slopes: number[];
+} {
   const { source: { data, width, height }, output, bounds, weightAt } = input;
-  const levels: number[] = [], residuals: number[] = [], positions: number[] = [];
+  const levels: number[] = [], residuals: number[] = [], positions: number[] = [], slopes: number[] = [];
   const stride = Math.max(1, Math.floor(Math.sqrt(bounds.width * bounds.height / 8192)));
   for (let y = Math.max(1, bounds.y + 1); y < Math.min(height - 1, bounds.y + bounds.height - 1); y += stride) {
     for (let x = Math.max(1, bounds.x + 1); x < Math.min(width - 1, bounds.x + bounds.width - 1); x += stride) {
       let valid = true, sum = 0;
+      let left = 0, right = 0, up = 0, down = 0, center = 0;
       for (let dy = -1; dy <= 1 && valid; dy++) for (let dx = -1; dx <= 1; dx++) {
         const at = ((y + dy) * width + x + dx) * 4;
         if (output[at + 3] !== 255 || data[at + 3] !== 255 || weightAt(x + dx, y + dy) < 0.75) {
           valid = false;
           break;
         }
-        sum += linearLuma(output, at);
+        const lum = linearLuma(output, at);
+        sum += lum;
+        if (dy === 0 && dx === 0) center = lum;
+        else if (dy === 0 && dx === -1) left = lum;
+        else if (dy === 0 && dx === 1) right = lum;
+        else if (dx === 0 && dy === -1) up = lum;
+        else if (dx === 0 && dy === 1) down = lum;
       }
       if (!valid) continue;
       const mean = sum / 9;
       levels.push(mean);
       positions.push(y * width + x);
-      residuals.push(linearLuma(output, (y * width + x) * 4) - mean);
+      residuals.push(center - mean);
+      slopes.push(Math.hypot(0.5 * (right - left), 0.5 * (down - up)));
     }
   }
-  return { levels, residuals, positions };
+  return { levels, residuals, positions, slopes };
 }
 
 function readTextureWindow(
@@ -797,11 +812,11 @@ export function applyExteriorRingGrain(input: ExteriorGrainInput): ExteriorGrain
     method: null, ringWindows: 0, rejectedWindows: 0, candidateSamples: 0, addedSigma: 0, changedPixels: 0, changedFromSource: 0,
   };
   if (bounds.width < 3 || bounds.height < 3) return result;
-  const { levels, residuals, positions } = interiorGrainSamples(input);
+  const { levels, residuals, positions, slopes } = interiorGrainSamples(input);
   result.candidateSamples = levels.length;
   if (levels.length < MIN_INTERIOR_SAMPLES) return result;
-  levels.sort((a, b) => a - b);
-  const material = levels[levels.length >> 1]!;
+  const sortedLevels = [...levels].sort((a, b) => a - b);
+  const material = sortedLevels[sortedLevels.length >> 1]!;
   const code = encodeLinear(material);
   // Near clipping the quantization floor and asymmetric headroom make a variance match unreliable.
   if (code < 12 || code > 246) return result;
@@ -814,7 +829,12 @@ export function applyExteriorRingGrain(input: ExteriorGrainInput): ExteriorGrain
   const energies = windows.map(window => window.energy).sort((a, b) => a - b);
   const medianEnergy = energies[energies.length >> 1]!;
   const codeStep = SRGB8_TO_LINEAR[code + 1]! - SRGB8_TO_LINEAR[code]!;
-  if (medianEnergy < (0.75 * codeStep) ** 2) return result;
+  const sigmaFlat = input.physics?.sigmaFlat;
+  // PhotoPhysicsProfile proves real sensor noise on 12-24 MP cameras whose subtle grain sits below 0.75 code steps.
+  const minRingCodeFraction = typeof sigmaFlat === 'number' && Number.isFinite(sigmaFlat) && sigmaFlat > 0
+    ? Math.min(0.75, Math.max(0.25, 0.7 * sigmaFlat))
+    : 0.75;
+  if (medianEnergy < (minRingCodeFraction * codeStep) ** 2) return result;
   // A sparse high-contrast contour cannot determine the noise of an otherwise uniform material.
   const stationary = windows.filter(window => window.energy >= 0.25 * medianEnergy && window.energy <= 4 * medianEnergy);
   if (stationary.length < MIN_RING_WINDOWS) return result;
@@ -826,7 +846,28 @@ export function applyExteriorRingGrain(input: ExteriorGrainInput): ExteriorGrain
   const donorLuma = clean.reduce((sum, window) => sum + window.luma, 0) / clean.length;
   // Shot-noise variance grows with luminance when the restoration carried an exposure change.
   const ringEnergy = donorEnergy * (input.exposureShift ? material / Math.max(donorLuma, LUMA_EPS) : 1);
-  const patchEnergy = residuals.reduce((sum, value) => sum + Math.min(value * value, 16 * ringEnergy), 0) / residuals.length;
+  // Measure interior grain on flat same-surface samples so a crossing rail or seam cannot masquerade as grain.
+  let maxCleanSlope = 0;
+  for (const window of clean) if (window.slope > maxCleanSlope) maxCleanSlope = window.slope;
+  const interiorSlopeLimit = Math.max(2 * maxCleanSlope, 4 * Math.sqrt(ringEnergy));
+  const flatIndices: number[] = [];
+  for (let i = 0; i < levels.length; i++) {
+    if (sameSurface(levels[i]!) && slopes[i]! <= interiorSlopeLimit) flatIndices.push(i);
+  }
+  const activeIndices = flatIndices.length >= MIN_INTERIOR_SAMPLES ? flatIndices : null;
+  let patchEnergySum = 0;
+  if (activeIndices) {
+    for (const i of activeIndices) {
+      const value = residuals[i]!;
+      patchEnergySum += Math.min(value * value, 16 * ringEnergy);
+    }
+  } else {
+    for (let i = 0; i < residuals.length; i++) {
+      const value = residuals[i]!;
+      patchEnergySum += Math.min(value * value, 16 * ringEnergy);
+    }
+  }
+  const patchEnergy = patchEnergySum / (activeIndices ? activeIndices.length : residuals.length);
   if (patchEnergy >= 0.75 * ringEnergy) return result;
   // Per-window kurtosis stays scale-invariant across ring windows so a subtle seam cannot push
   // Gaussian brushed grain above the quilt threshold.
@@ -840,14 +881,15 @@ export function applyExteriorRingGrain(input: ExteriorGrainInput): ExteriorGrain
   const tile = quilt ? quiltGrain(clean, side, random) : spectralGrain(clean, side, random, quantNoiseFraction);
   let textureSum = 0, textureEnergy = 0, cross = 0;
   const residualLimit = 4 * Math.sqrt(ringEnergy);
-  for (let i = 0; i < positions.length; i++) {
+  const sampleCount = activeIndices ? activeIndices.length : positions.length;
+  for (let k = 0; k < sampleCount; k++) {
+    const i = activeIndices ? activeIndices[k]! : k;
     const pixel = positions[i]!;
     const texture = tileHighPassAt(tile, side, pixel % width % side, Math.floor(pixel / width) % side);
     textureSum += texture;
     textureEnergy += texture * texture;
     cross += texture * Math.max(-residualLimit, Math.min(residualLimit, residuals[i]!));
   }
-  const sampleCount = positions.length;
   const variance = textureEnergy / sampleCount - (textureSum / sampleCount) ** 2;
   if (variance <= Number.EPSILON) return result;
   const covariance = cross / sampleCount;
@@ -1339,6 +1381,7 @@ export function compositeDetailTransferPatch(input: DetailTransferCompositeInput
         return rx >= 0 && ry >= 0 && rx < roi.width && ry < roi.height && !!band[ry * roi.width + rx];
       } : undefined,
       seed: grainSeed,
+      physics: input.physics,
     });
     appliedGrainSigma = grain.addedSigma;
     changedPixels += grain.changedFromSource;
