@@ -71,6 +71,16 @@ describe('shop-ready catalogue review', () => {
       evidence: { inkExcess: 9, glyphClusters: 1 } });
   });
 
+  it('allows 25 isolated excess pixels and holds 26', async () => {
+    const input = scene();
+    for (let y = 0; y < 5; y++) for (let x = 0; x < 5; x++) rgb(input.draft, 68 + 6 * x, 55 + 5 * y, ink.rgb);
+    const limit = (await reviewCatalogueDraft(input)).final;
+    expect(limit).toMatchObject({ gates: { residualInk: true }, evidence: { inkExcess: 25, glyphClusters: 0 } });
+    rgb(input.draft, 98, 79, ink.rgb);
+    const aboveLimit = (await reviewCatalogueDraft(input)).final;
+    expect(aboveLimit).toMatchObject({ gates: { residualInk: false }, evidence: { inkExcess: 26, glyphClusters: 0 } });
+  });
+
   it('holds a smooth-seamed interior cloud correlated with the mark', async () => {
     const input = scene();
     for (let y = 34; y < 88; y++) for (let x = 53; x < 118; x++) {
@@ -108,8 +118,23 @@ describe('shop-ready catalogue review', () => {
   it('attempts source-backed hardware recovery and checks the repair independently', async () => {
     const input = scene(true);
     const reviewed = await reviewCatalogueDraft(input);
+    expect(reviewed.recoveryReview, JSON.stringify({ before: reviewed.before, recovery: reviewed.recoveryReview }))
+      .toMatchObject({ shopReady: true });
     expect(reviewed).toMatchObject({ reached: 1, recoveryAttempts: 1, before: { gates: { hardwareAndLabels: false },
-      evidence: { hardware: { erasedCount: 1 } } }, final: { gates: { scopeAndAlpha: true } } });
+      evidence: { hardware: { erasedCount: 1 } } }, final: { shopReady: true, gates: { scopeAndAlpha: true } } });
+    expect(reviewed.pixelsRecovered).toBeGreaterThan(0);
     expect(catalogueWriteScope({ ...input, draft: reviewed.raster })).toEqual({ outsideWrites: 0, alphaChanges: 0 });
+  });
+
+  it('holds a camera-size native grid as unverified after measuring its full write scope', async () => {
+    const pixels = 4000 * 3000;
+    const source = { width: 4000, height: 3000, data: new Uint8Array(pixels * 4).fill(255) };
+    const permission = new Uint8Array(pixels);
+    permission[pixels - 2] = 255;
+    const draft = { ...source, data: source.data.slice() };
+    draft.data[4 * (pixels - 2)] = 180;
+    const reviewed = await reviewCatalogueDraft({ source, draft, permission, ink, rails: railAbsent });
+    expect(reviewed).toMatchObject({ reached: 0, unavailable: 'native-audit-size-limit',
+      final: { shopReady: false, outsideWrites: 0, alphaChanges: 0, gates: { scopeAndAlpha: true } } });
   });
 });

@@ -290,7 +290,10 @@ def _fft_zncc_best_match(
     area = float(th * tw)
     win_var = np.maximum(win_sq - (win_sum * win_sum) / area, 0.0)
     denom = np.sqrt(win_var * tpl_energy)
-    ncc_map = np.where(denom > 1e-3, corr / np.maximum(denom, 1e-6), 0.0)
+    # Match the template contrast floor on the donor side. Normalizing a near-flat
+    # panel amplifies roundoff and sensor noise into a false hardware match.
+    ncc_map = np.divide(corr, denom, out=np.zeros_like(corr), where=win_var >= 25.0 * area)
+    np.clip(ncc_map, -1.0, 1.0, out=ncc_map)
 
     ex0, ey0, ex1, ey1 = exclude_bbox
     margin_x = max(6, tw // 2)
@@ -348,7 +351,8 @@ def _fft_masked_zncc_best_match(
     s2 = s2_full[th - 1 : th - 1 + out_h, tw - 1 : tw - 1 + out_w]
     win_var = np.maximum(s2 - (s1 * s1) / w_sum, 0.0)
     denom = np.sqrt(win_var * tpl_energy)
-    ncc_map = np.where(denom > 1e-3, corr / np.maximum(denom, 1e-6), 0.0)
+    ncc_map = np.divide(corr, denom, out=np.zeros_like(corr), where=win_var >= 25.0 * w_sum)
+    np.clip(ncc_map, -1.0, 1.0, out=ncc_map)
 
     ex0, ey0, ex1, ey1 = exclude_bbox
     margin_x = max(6, tw // 2)

@@ -114,7 +114,7 @@ export async function reviewCatalogueDraft(input: ShopReadyInput) {
   const rails = input.rails(draft);
   const blank = shopReadyRubric(scope, undefined, rails);
   const started = performance.now();
-  const unavailable = (reason: string) => ({ raster: draft, before: blank, final: blank, reached: 0,
+  const unavailable = (reason: string) => ({ raster: draft, before: blank, final: blank, recoveryReview: undefined, reached: 0,
     recoveryAttempts: 0, pixelsRecovered: 0, unavailable: reason, milliseconds: performance.now() - started });
 
   if (!blank.gates.scopeAndAlpha) return unavailable('scope');

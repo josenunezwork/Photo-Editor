@@ -29,7 +29,7 @@ def harmonic_panel(source, anchors):
     return panel
 
 
-def surface_evidence(src, draft, writable, protected, footprint, pigment):
+def surface_evidence(src, draft, writable, protected, footprint, pigment, hardware_strokes):
     evidence = dict(ringSamples=0, cleanRingP99=0.0, inkExcess=0, glyphClusters=0, interiorSamples=0,
                     footprintCorrelation=0.0, bandJump=0.0, boundarySamples=0, boundaryP90=0.0)
     rows, cols = np.where(writable)
@@ -109,7 +109,7 @@ def surface_evidence(src, draft, writable, protected, footprint, pigment):
         return evidence
     nearest_context = ndi.distance_transform_edt(~context, return_distances=False, return_indices=True)
     coherent = context & (local_max - local_min < 12)
-    panel = writable & coherent[tuple(nearest_context)]
+    panel = writable & coherent[tuple(nearest_context)] & ~hardware_strokes[roi]
     if not np.any(panel):
         return evidence
     sigma = 3.0
@@ -124,8 +124,8 @@ def surface_evidence(src, draft, writable, protected, footprint, pigment):
     evidence["interiorSamples"] = int(measured.size)
     centered = measured - measured.mean()
     shape = artwork - artwork.mean()
-    # Quantization can correlate a sub-code-value error with any footprint without a visible cloud.
-    if float(centered.std()) >= 0.5 and float(shape.std()) > 1e-4:
+    # Constant bands have no correlation. Ignore floating-point roundoff in that case.
+    if float(centered.std()) > 1e-4 and float(shape.std()) > 1e-4:
         evidence["footprintCorrelation"] = float(np.dot(centered, shape) / (np.linalg.norm(centered) * np.linalg.norm(shape)))
     # Band energy uses the smooth residual on coherent panel anchors; narrow texture is averaged out.
     evidence["bandJump"] = float(np.percentile(np.abs(measured), 90))
@@ -133,8 +133,15 @@ def surface_evidence(src, draft, writable, protected, footprint, pigment):
 
 
 def inspect(src, draft, writable, protected, footprint, pigment, options):
-    evidence = surface_evidence(src, draft, writable, protected, footprint, pigment)
     hardware = audit_hardware_inventory(src, draft, writable, **options)
+    # Keep optically witnessed hardware out of the smooth panel fit. Its legitimate luma can
+    # otherwise look like a cloud after a lock or label has just been restored.
+    hardware_strokes = np.zeros(writable.shape, dtype=bool)
+    for island in hardware.intact_islands:
+        if island.snr >= 4.5 and island.directional_alignment >= 0.55:
+            hardware_strokes |= island.mask
+    hardware_strokes = ndi.binary_dilation(hardware_strokes, iterations=2)
+    evidence = surface_evidence(src, draft, writable, protected, footprint, pigment, hardware_strokes)
     report = hardware.stats
     evidence["hardware"] = dict(
         admitted=hardware.admitted, reached=report["reached"],

@@ -64,10 +64,13 @@ function luma(data: Uint8Array, pixel: number) {
   return 0.299 * data[4 * pixel]! + 0.587 * data[4 * pixel + 1]! + 0.114 * data[4 * pixel + 2]!;
 }
 
-function hasInteriorEndpoint(source: Raster, draft: Raster, proposed: Raster, writable: Uint8Array, rail: RailExtrusion) {
+function hasInteriorEndpoint(source: Raster, draft: Raster, proposed: Raster, writable: Uint8Array, rail: RailExtrusion,
+  grid?: { toGridX: (x: number) => number; toGridY: (y: number) => number },
+) {
   const { tx, ty, left, right, first, last } = rail;
   const pixel = (u: number, v: number) => {
-    const x = Math.round(tx * u - ty * v), y = Math.round(ty * u + tx * v);
+    const px = tx * u - ty * v, py = ty * u + tx * v;
+    const x = Math.round(grid ? grid.toGridX(px) : px), y = Math.round(grid ? grid.toGridY(py) : py);
     return x >= 0 && x < draft.width && y >= 0 && y < draft.height ? y * draft.width + x : -1;
   };
   for (let u = Math.ceil(left + 8); u <= right - 8; u++) {
@@ -244,6 +247,8 @@ function projectWindow(roi: PixelRect, scaleX: number, scaleY: number) {
     x, y, window,
     mapX: (col: number) => (col + x + 0.5) / scaleX - 0.5 - roi.x,
     mapY: (row: number) => (row + y + 0.5) / scaleY - 0.5 - roi.y,
+    toGridX: (col: number) => (col + roi.x + 0.5) * scaleX - 0.5 - x,
+    toGridY: (row: number) => (row + roi.y + 0.5) * scaleY - 0.5 - y,
   };
 }
 
@@ -256,8 +261,10 @@ function composite(
   let data: Uint8Array | undefined;
   const coverage = new Map<number, number>();
   let crossingsExtruded = 0;
+  let interiorEndpoints = 0;
   for (const { roi, rail } of strips) {
-    const { x, y, window, mapX, mapY } = projectWindow(roi, scaleX, scaleY);
+    const grid = projectWindow(roi, scaleX, scaleY);
+    const { x, y, window, mapX, mapY } = grid;
     const crop = cropAt(source, window);
     const blocked = maskCrop(permission, source.width, window);
     const alpha = new Uint8Array(blocked.length);
@@ -278,6 +285,10 @@ function composite(
     }
     const rendered = native ? replayRailExtrusion(crop, alpha, blocked, rail, mapX, mapY, true)
       : renderRailExtrusion(crop, alpha, rail);
+    if (native && hasInteriorEndpoint(crop, cropAt(draft, window), rendered, alpha, rail, grid)) {
+      interiorEndpoints++;
+      continue;
+    }
     let wrote = false;
     for (let row = 0; row < window.height; row++) {
       for (let col = 0; col < window.width; col++) {
@@ -306,7 +317,7 @@ function composite(
     const i = p * 4;
     changed += Number(data[i] !== draft.data[i] || data[i + 1] !== draft.data[i + 1] || data[i + 2] !== draft.data[i + 2]);
   }
-  return { raster, changed, crossingsExtruded };
+  return { raster, changed, crossingsExtruded, interiorEndpoints };
 }
 
 function railContinuity(strips: readonly Strip[], working: Raster, source: Raster, draft: Raster,
@@ -315,7 +326,8 @@ function railContinuity(strips: readonly Strip[], working: Raster, source: Raste
   let witnessed = 0, minEnergyRetention = 1;
   for (const { roi, rail } of strips) {
     if (rail.junction) continue;
-    const { x, y, window, mapX, mapY } = projectWindow(roi, sx, sy);
+    const grid = projectWindow(roi, sx, sy);
+    const { x, y, window, mapX, mapY } = grid;
     const crop = cropAt(source, window);
     const excluded = maskCrop(permission, source.width, window);
     const valid = new Uint8Array(window.width * window.height);
@@ -327,6 +339,7 @@ function railContinuity(strips: readonly Strip[], working: Raster, source: Raste
     }
     const proposed = sx === 1 && sy === 1 ? renderRailExtrusion(crop, valid, rail)
       : replayRailExtrusion(crop, valid, excluded, rail, mapX, mapY, true);
+    if ((sx !== 1 || sy !== 1) && hasInteriorEndpoint(crop, cropAt(draft, window), proposed, valid, rail, grid)) continue;
     const normalX = Number(Math.abs(rail.ty) > Math.abs(rail.tx));
     const normalY = 1 - normalX;
     const stride = normalX + normalY * window.width;
@@ -389,7 +402,7 @@ export function extrudeCatalogueCrossings(input: CatalogueRailInput) {
   const full = native
     ? composite(native.source, native.draft, matte, working, missing, native.permission, native.protectedPixels) : preview;
   return { preview: preview.raster, result: full.raster, ...railMeasurements(input, accepted),
-    metrics: { ...counts, interiorEndpoints, existingFill: accepted.length - missing.length,
+    metrics: { ...counts, interiorEndpoints, nativeInteriorEndpoints: full.interiorEndpoints, existingFill: accepted.length - missing.length,
     crossingsExtruded: full.crossingsExtruded, previewChanged: preview.changed, nativeChanged: full.changed,
     milliseconds: performance.now() - start } };
 }
