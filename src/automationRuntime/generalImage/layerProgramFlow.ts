@@ -4,10 +4,11 @@ import { isGroundCompositeLayer, resolveCompositeProduct } from '@/lib/automatio
 import { normalizedBoxToPixelBox } from '@/lib/automation/generalImage/sceneModelAnalysis';
 import { sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
 import { completePaidMarkFootprint, paidMarkSourceScope, registerPaidMarkSource } from '@/lib/automation/generalImage/paidMarkFootprint';
-import { measuredRemovalNeedsPaidPatch, measureRetainedMarkContour, paidPatchWins } from '@/lib/automation/generalImage/sources/paidPatchCompetition';
+import { measuredRemovalNeedsPaidPatch, paidPatchWins } from '@/lib/automation/generalImage/sources/paidPatchCompetition';
 import { isFrameExtensionMatte } from '@/lib/automation/generalImage/frameExtensionMatte';
 import type { Layer, PixelRect } from '@/lib/automation/generalImage/layerProgramTypes';
 import { createFindingLedger, partitionReviewFindings } from './layerProgramFindings';
+import { createPaidPatchCache, type PaidPatchCache } from './paidPatchCache';
 import { resolveProductReviewRegion } from '@/lib/automation/generalImage/productReviewRegion';
 import { alphaBoundingBox } from '@/lib/marketplace/layout';
 import { confirmedRecipeGrounding } from './generalImageRememberedProgram';
@@ -95,6 +96,8 @@ import {
 import { admitsSoftWithin, conservativeWritePermission, layerWriteScope, limitWriteAlpha, paidMarkWriteScope, resolvedMatteWriteAlpha } from '@/lib/automation/generalImage/matteWriteScope';
 import { hasMeasuredMarkCollar, MARK_COLLAR_RUNG, markCollarFringeTarget, markCollarProtectedParts, measureMarkCollar, registerMarkCollar, resolveLayerMatte, type MarkCollar } from '@/lib/automation/generalImage/markCollarRepair';
 import { isRemovalRequest } from '@/lib/automation/generalImage/removalRequest';
+import { readLocalFrameRequest, readLocalResizeRequest } from '@/lib/automation/generalImage/localFrameRequest';
+import { requestedRecolorTarget } from '@/lib/automation/generalImage/targetColorResolver';
 import type { NativeMarkRead } from '@/lib/automation/generalImage/nativeMarkGrounding';
 import type { SceneModel } from '@/lib/automation/generalImage/sceneModelTypes';
 import {
@@ -138,7 +141,6 @@ import {
   measureMarkRemovalRegression,
   pixelRectToNormRect,
   resolveGroundedMarkTargets,
-  scoreLayerCandidate,
   type GroundedMarkCoverage,
   type ProgramMeasuredLayerInput,
 } from '@/lib/automation/generalImage/measuredVerification';
@@ -277,6 +279,9 @@ export interface LayerProgramFlowInput {
   readonly prewarm?: (signal: AbortSignal) => Promise<void>;
   readonly imageServicesAllowed: boolean;
   readonly initialGenerativeAdmission?: boolean;
+  readonly paidPatchCache?: PaidPatchCache;
+  readonly paidPatchRecipient?: string;
+  readonly checkPaidPatchPeople?: () => Promise<boolean>;
   readonly narrowAdjustSubset?: true;
   readonly userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Size }> | null;
   readonly writePermissionMask?: LayerProgramRunnerDeps['writePermissionMask'];
@@ -685,6 +690,16 @@ function replaceLayerCandidateInProgram(
 }
 
 // ── 2. Plan and follow-up ───────────────────────────────────────────────────
+function admitsInitialGenerativeSource(goal: string): boolean {
+  const request = goal.trim().replace(/^(?:(?:can|could|would) you\s+)?(?:please\s+)?/iu, '');
+  // An explicit request to use the image model carries authority beyond its availability.
+  if (/^use\s+(?:the\s+)?(?:image (?:service|model)|generative (?:AI|fill))\b/iu.test(request)) return true;
+  return !(isRemovalRequest(request) || requestedRecolorTarget(request) !== null
+    || readLocalFrameRequest(request) !== null || readLocalResizeRequest(request) !== null
+    || /^(?:paint out|hide|cover up|wipe|recolou?r|brighten|darken|adjust|tone|crop|frame|straighten|upscale|cut[ -]?out|studio[ -]cutout)\b/iu.test(request)
+    || /^replace\b[^.!?]*\b(?:badge|label|logo|watermark|attached|provided)\b/iu.test(request));
+}
+
 /**
  * Thin LayerProgram flow controller (§3 Flow):
  * 1. Plan (or 0-token parametric / 1-call model Diff)
@@ -741,17 +756,27 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   const baseResolveMatte = input.resolveMatte ?? defaultResolveMatte;
   const resolveMatte = adaptResolveMatteForRunner(baseResolveMatte);
   const prefersLocalRemoval = imageServicesAllowed && scene.markRemoval === true;
-  const initialImageServicesAllowed = imageServicesAllowed && input.initialGenerativeAdmission === true;
+  const initialImageServicesAllowed = imageServicesAllowed && input.initialGenerativeAdmission === true
+    && admitsInitialGenerativeSource(input.steerDirection ?? goal);
   const sourcePort = input.runSource ?? defaultRunSource;
-  let admittedPaidSource: Parameters<RunSourceFn>[0] | null = null;
+  const paidCache = input.paidPatchCache ?? createPaidPatchCache();
+  const recipient = input.paidPatchRecipient ?? '';
+  type PaidSource = Extract<Parameters<RunSourceFn>[0], { generative: unknown }>;
+  let admittedPaidSource: PaidSource | null = null;
   const guardSource = (port: RunSourceFn): RunSourceFn => (source, crop, alpha, ring, stage, renderSignal) => {
     if ('generative' in source) {
       if (paidMarkSourceScope(source)) {
-        if (source !== admittedPaidSource) {
+        const admitted = source === admittedPaidSource && imageServicesAllowed && scene.generativeEditAvailable === true
+          && input.hasImageServiceCapacity?.() !== false;
+        if (!admitted && !paidCache.isAccepted(source)) {
           throw new SourceUnavailableError('source:generative', 'This edit needs a freshly checked local region.');
         }
-        admittedPaidSource = null;
-      } else if (!initialImageServicesAllowed) {
+        if (admitted) admittedPaidSource = null;
+        return paidCache.run({ sourceSha256, recipient, source, crop, alpha, ring,
+          isCurrent: () => isLive() && renderSignal?.aborted !== true },
+        admitted ? () => port(source, crop, alpha, ring, stage, renderSignal) : undefined);
+      }
+      if (!initialImageServicesAllowed) {
         throw new SourceUnavailableError('source:generative', 'This edit needs a measured on-device draft first.');
       }
     }
@@ -1077,6 +1102,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   const confirmedPicks = new Map<string, PartRef>();
   const competedLayerIds = new Set<string>();
   const attemptedRemovalUnmix = new Set<string>();
+  const localRemovalRunners = new Map<string, readonly Raster[]>();
   const competitionDefectBoxes = new Map<string, import('@/lib/automation/generalImage/layerProgramTypes').NormRect>();
   const competitionAlternativesByLayer: Record<string, readonly CompetitionAlternative[]> = {};
   const omittedSourceDoubts: Doubt[] = [];
@@ -1154,33 +1180,47 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     readonly matte: ResolvedMatte;
     readonly landmarks: readonly PixelRect[];
   }
-  let pendingPaidRepair: RemovalEvidence | null = null;
+  let pendingPaidRepair: (RemovalEvidence & Readonly<{
+    localProgram: LayerProgram;
+    localExecution: LayerProgramExecutionResult;
+    source: PaidSource;
+  }>) | null = null;
+  let resumedLocalExecution: LayerProgramExecutionResult | undefined;
   const spentRemovalLayers = new Set<string>();
-  const removalEvidence = (doubt: Doubt): RemovalEvidence | null => {
-    if (!prefersLocalRemoval || !bestExecution || !sharePreviews || !input.rankLayerCandidates
-      || input.hasImageServiceCapacity?.() === false || input.hasPaidComparisonCapacity?.() === false || spentRemovalLayers.has(doubt.layerId)) return null;
-    const layer = [...bestProgram.pre, ...bestProgram.post].find(item => item.id === doubt.layerId);
-    if (layer?.kind !== 'patch' || classifyCompetitionKind(layer.source) !== 'removal' || isFrameExtensionMatte(layer.where)) return null;
+  const removalEvidence = async (
+    layer: Layer, local: LayerProgram, execution: LayerProgramExecutionResult,
+  ): Promise<RemovalEvidence | null> => {
+    if (spentRemovalLayers.has(layer.id)) return null;
+    if (layer.kind !== 'patch' || classifyCompetitionKind(layer.source) !== 'removal' || isFrameExtensionMatte(layer.where)) return null;
     const localUnmix = 'op' in layer.source && (layer.source.op === 'remove-mark' || layer.source.op === 'remove-corner-mark');
     if (!localUnmix && !attemptedRemovalUnmix.has(layer.id)) return null;
-    const patch = bestExecution.retainedPatches.find(item => item.layerId === layer.id);
-    if (!patch?.workingSource || (patch.section === 'post' && bestExecution.reframeFrame)) return null;
+    const patch = execution.retainedPatches.find(item => item.layerId === layer.id);
+    if (!patch?.workingSource || (patch.section === 'post' && execution.reframeFrame)) return null;
     const { roi, alpha, band, workingSource: before, section } = patch;
     // The service is bound to the original task photo. A patch that depends on an earlier pixel edit
     // needs a separately admitted staged input.
     if (!sliceDestinationRoi(workingSource, roi).every((byte, index) => byte === before.data[index])) return null;
-    const actual = section === 'pre' ? bestExecution.preReframeRaster ?? bestExecution.raster : bestExecution.raster;
+    const actual = section === 'pre' ? execution.preReframeRaster ?? execution.raster : execution.raster;
     const incumbent = { width: roi.width, height: roi.height, data: sliceDestinationRoi(actual, roi) };
     const core = resolveGroundedMark(layer.where, atlas, 'working', roi);
     if (!core?.some(Boolean)) return null;
     const matte: ResolvedMatte = { roi: { x: 0, y: 0, width: roi.width, height: roi.height }, alpha, band, reliable: true };
-    const score = scoreLayerCandidate({ kind: 'removal', before, after: incumbent, matte });
-    const donorRefused = collectRefusedRungs(program ?? bestProgram, true, layer.id).includes('source:inpaint:donor');
-    if (!measuredRemovalNeedsPaidPatch(score, measureRetainedMarkContour(before, incumbent, core), donorRefused)) return null;
+    const donorRefused = collectRefusedRungs(local, true, layer.id).includes('source:inpaint:donor');
+    const needsPaid = (draft: Raster) => measuredRemovalNeedsPaidPatch({ before, incumbent: draft, matte, core, donorRefused });
+    if (!needsPaid(incumbent)) return null;
+    // A visual rank can prefer a worse removal. A checked local alternative is evidence
+    // that the task already has a local solution, even when it did not win the rank.
+    if (localRemovalRunners.get(layer.id)?.some(raster => {
+      const data = sliceDestinationRoi(raster, roi);
+      return !data.every((byte, index) => byte === incumbent.data[index])
+        && !needsPaid({ width: roi.width, height: roi.height, data });
+    })) return null;
+    if (!(await input.checkPaidPatchPeople?.())) return null;
+    if (!isLive()) return null;
     const grounded = baseResolveMatte(layer.where, layer.protect, atlas, 'working');
     if (!grounded.reliable) return null;
     const sourceSize = atlas.workingSize;
-    const permission = paidMarkWriteScope(bestProgram, layer, atlas, [input.writePermissionMask, userPermissionMask])('working', roi, sourceSize);
+    const permission = paidMarkWriteScope(local, layer, atlas, [input.writePermissionMask, userPermissionMask])('working', roi, sourceSize);
     const people = input.resolvePersonMask?.() ?? personMask;
     if (people) {
       const protectedPixels = projectWriteScope(people, sourceSize, sourceSize, roi);
@@ -1198,6 +1238,20 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     }
     return { layer, section, roi, before, incumbent, core, landmarks, matte: { ...matte, alpha: region.alpha } };
   };
+  const restorePaidIncumbent = (current: LayerProgram, reason: string): LayerProgram => {
+    const pending = pendingPaidRepair!;
+    paidCache.discard(pending.source);
+    pendingPaidRepair = null;
+    admittedPaidSource = null;
+    resumedLocalExecution = pending.localExecution;
+    const attempts = current.attempts.map(attempt => {
+      if (attempt.attemptId !== repairAttemptId) return attempt;
+      const { replacementLayerIds: _removedLayers, ...retained } = attempt;
+      return { ...retained, outcome: 'superseded' as const,
+        reason: reason.slice(0, GENERAL_IMAGE_LAYER_PROGRAM_LIMITS.maxReasonChars) };
+    });
+    return Object.freeze({ ...pending.localProgram, attempts: Object.freeze(attempts) });
+  };
   const rollBackRepair = (current: LayerProgram, reason: string, sourceFailed = true): LayerProgram => {
     const attempts = current.attempts.map(attempt => {
       if (attempt.attemptId !== repairAttemptId) return attempt;
@@ -1212,8 +1266,6 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     });
     evaluatingRepair = false;
     evaluatingNamedRepair = false;
-    pendingPaidRepair = null;
-    admittedPaidSource = null;
     workingVerdict = bestVerdict;
     const restored = Object.freeze({ ...bestProgram, attempts: Object.freeze(attempts) });
     onProgram?.(restored);
@@ -1502,7 +1554,12 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           });
         }
       }
-      input.checkGenerativeScope?.(activeProgram, atlas, resolveMatte, requireGenerativeProtection);
+      if (pendingPaidRepair && (grounding.doubts.length || questions.length || queryGrounding.skipReframe
+        || queryGrounding.unconfirmedLayerIds.length || matteGrounding.unconfirmedLayerIds.length)) {
+        program = restorePaidIncumbent(program, 'The paid patch no longer has a confirmed target.');
+        continue;
+      }
+      if (!pendingPaidRepair) input.checkGenerativeScope?.(activeProgram, atlas, resolveMatte, requireGenerativeProtection);
       const recolorTargets = resolveProgramRecolorTargets(activeProgram, atlas, recolorGoal);
 
       // ── Per-layer on-device competition (2–4 candidates -> $0 score -> 1 contact-sheet rank -> winner) ──
@@ -1658,6 +1715,11 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                   const postCompeteHalted = checkLive(program);
                   if (postCompeteHalted) return { halted: postCompeteHalted, finalBase: runningBase };
                   if (competed) {
+                    if (prefersLocalRemoval && competed.kind === 'removal') {
+                      localRemovalRunners.set(layer.id, competed.candidates
+                        .filter(candidate => candidate !== competed.winner && candidate.score.passedHardChecks)
+                        .map(candidate => candidate.raster));
+                    }
                     if (prefersLocalRemoval && [...competed.candidates, ...competed.refused].some(({ proposal }) => {
                       const source = proposal.source;
                       return 'op' in source && (source.op === 'remove-mark' || source.op === 'remove-corner-mark');
@@ -1893,7 +1955,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         execution = await executeLayerProgram({
           program: activeProgram,
           atlas,
-          cache,
+          // An unreviewed paid render must not seed the session layer cache.
+          cache: pendingPaidRepair ? createLayerRenderCache() : cache,
           target: 'preview',
           goal: input.goal,
           recolorTargets,
@@ -1908,7 +1971,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           writePermissionMask: input.writePermissionMask,
           retainedReframe: input.retainedReframe,
           upscaleReframe: input.upscaleReframe,
-          onPartialPreview: replayingRecipe || pendingPaidRepair ? undefined : onPartialPreview,
+          onPartialPreview: replayingRecipe || pendingPaidRepair || resumedLocalExecution ? undefined : onPartialPreview,
           signal,
           isSteerEpochCurrent,
         });
@@ -1918,6 +1981,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         }
         const refusedHalted = checkLive(program);
         if (refusedHalted) return refusedHalted;
+        if (pendingPaidRepair) {
+          program = restorePaidIncumbent(program, error.message);
+          continue;
+        }
         if (replayingRecipe) {
           const outcome = await fallBackFromRecipe(error.message);
           if (outcome) return outcome;
@@ -2015,6 +2082,15 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       }
 
       if (execution !== null) {
+        const retained = resumedLocalExecution;
+        resumedLocalExecution = undefined;
+        // The task controller indexes staged candidates by execution. Preserve the visible
+        // draft when the rollback replay proves it still renders the same operations.
+        const { outputDigest, traces } = execution;
+        const resumedLocal = retained !== undefined && retained.outputDigest === outputDigest
+          && retained.traces.length === traces.length
+          && retained.traces.every((trace, index) => trace.layerHash === traces[index]!.layerHash);
+        if (resumedLocal) execution = retained;
         sourceRefusal = null;
         const renderHalted = checkLive(program);
         if (renderHalted || execution.aborted) {
@@ -2050,12 +2126,13 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           reviewCalls += comparison.rankCalls;
           const halted = checkLive(program);
           if (halted) return halted;
-          pendingPaidRepair = null;
           if (comparison.winner === 'local') {
-            program = rollBackRepair(program, 'The paid patch did not improve the checked removal.');
-            pendingForcedDoubt = lastRepairTargetDoubt;
+            program = restorePaidIncumbent(program, 'The paid patch did not improve the checked removal.');
             continue;
           }
+          paidCache.accept(evidence.source);
+          pendingPaidRepair = null;
+          onProgram?.(program);
         }
         if (replayingRecipe) {
           const verdict = withProductReviewConcerns(synthesizeVerdict({ measuredDoubts: [], reviewDoubts: [] }), measured.productFacts);
@@ -2182,7 +2259,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         const initialMeasuredDoubts: readonly Doubt[] = Object.freeze([...omittedSourceDoubts, ...grounding.doubts, ...measured.doubts]);
         // ── Keepable on arrival (§1.6 / ADR 0107) ──
         // Stage the draft as keepable immediately after $0 checks pass; review runs behind it fenced by steerEpoch.
-        if (!measured.fastFailed && isLive()) {
+        if (!measured.fastFailed && isLive() && !resumedLocal) {
           const measuredVerdict = synthesizeVerdict({ measuredDoubts: initialMeasuredDoubts, reviewDoubts: [], cannotMeet: true });
           await onDraftArrived?.(Object.freeze({
             program: activeProgram, execution, verdict: withProductReviewConcerns(measuredVerdict, measured.productFacts), steerEpoch,
@@ -2255,12 +2332,42 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
               input.onDeferredLocalVariant?.(execution, current => renderAlternative(runnerUp, current, true));
             }
           }
-          if (input.waitBeforeReview && !(await input.waitBeforeReview())) {
+          if (!candidateWasPaid && input.waitBeforeReview && !(await input.waitBeforeReview())) {
             return checkLive(program) ?? Object.freeze({ status: 'stale', program, steerEpoch, modelCalls });
           }
         }
         const heldHalted = checkLive(program);
         if (heldHalted) return heldHalted;
+
+        if (!candidateWasPaid && !resumedLocal && !evaluatingRepair && !measured.fastFailed
+          && !activeOpenMemoryCandidate && prefersLocalRemoval && scene.generativeEditAvailable === true
+          && sharePreviews && input.rankLayerCandidates && !questions.length && !grounding.doubts.length
+          && !queryGrounding.unconfirmedLayerIds.length && !matteGrounding.unconfirmedLayerIds.length
+          && input.hasImageServiceCapacity?.() !== false && input.hasPaidComparisonCapacity?.() !== false) {
+          for (const layer of [...activeProgram.pre, ...activeProgram.post]) {
+            const evidence = await removalEvidence(layer, activeProgram, execution);
+            const halted = checkLive(program);
+            if (halted) return halted;
+            if (!evidence) continue;
+            const source = { generative: { prompt: 'Remove the mark and continue the surrounding surface.', refs: [] } } as const;
+            const attempt: Attempt = Object.freeze({
+              attemptId: nextAttemptId(), layerId: layer.id, rung: 'source:generative', sourceKind: 'source:generative',
+              outcome: 'applied', costMicros: 0,
+            });
+            const repaired = spliceLayerProgramRepair(program, layer.id, [{ ...evidence.layer, source, detail: 'none' }], [], null, attempt);
+            if (!parseLayerProgram(repaired)) continue;
+            registerPaidMarkSource(source, { roi: evidence.roi, alpha: evidence.matte.alpha });
+            admittedPaidSource = source;
+            spentRemovalLayers.add(layer.id);
+            pendingPaidRepair = { ...evidence, localProgram: program, localExecution: execution, source };
+            repairAttemptId = attempt.attemptId;
+            program = repaired;
+            repairSteps++;
+            input.onRepairStarted?.();
+            break;
+          }
+          if (pendingPaidRepair) continue;
+        }
 
         // ── Review (single stateless call, skipped for deterministic-only programs or !sharePreviews) ──
         const skipModelReview = measured.fastFailed
@@ -2531,9 +2638,6 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     // ── 4. Layer repair ────────────────────────────────────────────────────
     input.onRepairStarted?.();
     lastRepairTargetDoubt = repairDoubt;
-    const paidEvidence = removalEvidence(repairDoubt);
-    const repairImageServicesAllowed = imageServicesAllowed && scene.generativeEditAvailable === true
-      && input.hasImageServiceCapacity?.() !== false && paidEvidence !== null;
     const named = namedRepairFor(repairDoubt);
     const namedRepair = named?.reply;
     const collars = new Map<string, MarkCollar>();
@@ -2588,7 +2692,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       ? nextRepairFn(program, repairDoubt)
       : nextRepairWithContext(program, repairDoubt, {
           competitionAlternatives: competitionAlternativesByLayer,
-          imageServicesAllowed: repairImageServicesAllowed,
+          imageServicesAllowed: false,
           unavailableSources,
           failedSourcesByLayer: findings.failedSources,
           activeDoubtsForLayer: verdict.doubts.filter(doubt => doubt.layerId === repairDoubt!.layerId),
@@ -2683,7 +2787,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     }
 
     // `model-prompt` step:
-    if (step.mode === 'generative-source' && !repairImageServicesAllowed) {
+    if (step.mode === 'generative-source') {
+      findings.recordRung(repairDoubt, step.rung);
       // Consent/budget guard: record refusal monotonically so generative-source is never proposed again.
       program = recordLayerProgramAttempt(program, {
         attemptId: nextAttemptId(),
@@ -2715,7 +2820,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     const partition = partitionProgramAroundLayer(currentProgram, step.layerId);
     const primary = describeFinding(repairDoubt, step.layerId);
     const openFindings = !groupedRepairRejected && !namedRepair && bestExecution && !input.nextRepair && input.repairFindingFeasibility !== false
-      && !repairImageServicesAllowed && repairDoubt.findingId
+      && repairDoubt.findingId
       ? openDoubts(verdict, currentProgram).flatMap(doubt => {
           const target = layerProgramFindingTarget(currentProgram, doubt.layerId);
           if (!doubt.findingId || namedRepairFor(doubt) || !target) return [];
@@ -2728,7 +2833,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       mode: 'repair',
       scene,
       ...(narrowAdjustSubset ? { narrowAdjustSubset: true as const } : {}),
-      refusedRungs: collectRefusedRungs(currentProgram, repairImageServicesAllowed && step.mode === 'generative-source',
+      refusedRungs: collectRefusedRungs(currentProgram, false,
         assessTogether ? undefined : step.layerId),
       currentProgram,
       repair: Object.freeze({
@@ -2743,7 +2848,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
 
     if (!assessTogether) findings.recordRung(repairDoubt, step.rung);
     const assessmentRung = assessTogether ? 'model:repair-findings' : step.rung;
-    const assessmentSource = step.mode === 'generative-source' ? 'source:generative' : assessmentRung;
+    const assessmentSource = assessmentRung;
     const resumeSingleFinding = () => {
       groupedRepairRejected = true;
       pendingForcedDoubt = repairDoubt;
@@ -2786,8 +2891,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     }
 
     const parsedRepair = parseGeneralImageLayerProgramReply(repairReply);
-    const allowPaidReplacement = repairImageServicesAllowed && step.mode === 'generative-source';
-    if (!parsedRepair || !generalImageLayerProgramReplyAllowed(parsedRepair, repairCtx, allowPaidReplacement)) {
+    if (!parsedRepair || !generalImageLayerProgramReplyAllowed(parsedRepair, repairCtx, false)) {
       const reason = 'Repair turn did not return an admitted layer replacement.';
       program = recordLayerProgramAttempt(program, {
         attemptId: nextAttemptId(),
@@ -2848,18 +2952,13 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       }
       program = recordLayerProgramAttempt(program, {
         attemptId: nextAttemptId(), layerId: step.layerId, rung: step.rung,
-        sourceKind: step.mode === 'generative-source' ? 'source:generative' : 'model:repair-layer',
+        sourceKind: 'model:repair-layer',
         outcome: 'cannot-meet', reason: parsedRepair.reason, costMicros: 0,
       });
-      if (bestExecution && (step.mode === 'generative-source' || repairImageServicesAllowed)) {
-        onProgram?.(program);
-        pendingForcedDoubt = repairDoubt;
-        continue;
-      }
       onProgram?.(program);
       if (repairDoubt.findingId && !input.nextRepair) {
         findings.exhaust(repairDoubt);
-        if (!repairImageServicesAllowed) findings.declareCannot(repairDoubt, program);
+        findings.declareCannot(repairDoubt, program);
         pendingForcedDoubt = nextDoubt(verdict, program);
         if (pendingForcedDoubt) continue;
       }
@@ -2881,24 +2980,6 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     }
 
     if (parsedRepair.kind === 'layer-program-repair') {
-      if (parsedRepair.replacementLayers.some(layer => layer.kind === 'patch' && 'generative' in layer.source)) {
-        const [paidLayer] = parsedRepair.replacementLayers;
-        const sameRegion = paidLayer?.kind === 'patch' && paidEvidence && paidLayer.id === paidEvidence.layer.id && parsedRepair.replacementLayers.length === 1
-          && parsedRepair.queries.length === 0 && parsedRepair.reframe === null
-          && JSON.stringify(paidLayer.where) === JSON.stringify(paidEvidence.layer.where)
-          && JSON.stringify(paidLayer.protect) === JSON.stringify(paidEvidence.layer.protect)
-          && paidLayer.over === paidEvidence.layer.over && paidLayer.detail === 'none'
-          && 'generative' in paidLayer.source && paidLayer.source.generative.refs.length === 0;
-        if (!sameRegion || !paidLayer || paidLayer.kind !== 'patch' || !paidEvidence) {
-          const retained = retainDraft('The paid patch could not use the checked mark footprint.');
-          if (retained) return retained;
-          continue;
-        }
-        registerPaidMarkSource(paidLayer.source, { roi: paidEvidence.roi, alpha: paidEvidence.matte.alpha });
-        admittedPaidSource = paidLayer.source;
-        spentRemovalLayers.add(step.layerId);
-        pendingPaidRepair = paidEvidence;
-      }
       const sourceKind = parsedRepair.replacementLayers[0]
         ? describeLayerSourceKind(parsedRepair.replacementLayers[0])
         : parsedRepair.reframe
@@ -2921,7 +3002,6 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         attempt,
       );
       if (!parseLayerProgram(repaired)) {
-        pendingPaidRepair = null;
         const reason = describeLayerProgramRejection(repaired);
         program = recordLayerProgramAttempt(program, { ...attempt, outcome: 'refused', reason });
         onProgram?.(program);

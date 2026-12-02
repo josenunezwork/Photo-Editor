@@ -27,6 +27,7 @@ import type { PartQueryResolver } from '@/lib/automation/generalImage/layerProgr
 import * as productMeasurements from '@/lib/automation/generalImage/productReviewMeasurements';
 import * as productRegion from '@/lib/automation/generalImage/productReviewRegion';
 import { ModelAdmissionError } from './generalImageModelTurns';
+import { createPaidPatchCache } from './paidPatchCache';
 import { adaptResolveMatteForRunner, computeRasterMeanAbsError, createSceneModelQueryResolver, measureLayerProgramExecution, runLayerProgramFlow } from './layerProgramFlow';
 
 const okGroundQuery: PartQueryResolver = entry => Object.freeze({
@@ -3003,7 +3004,8 @@ it('scopes a follow-up to the new layer without retargeting the earlier door', a
   expect(result[(30 * 64 + 50) * 4]).toBe(190);
 });
 
-it.each(['Recolor the cabinet blue.', 'Ground the composite with a contact shadow.'])(
+it.each(['Recolor the cabinet blue.', 'Remove the logo.', 'Replace the badge.', 'Brighten the photo.',
+  'Frame the product.', 'Cut out the studio background.', 'Make the background white.'])(
   'does not dispatch a paid first proposal for %s', async goal => {
     const source = makeSolidRaster(64, 64, 135, 135, 135);
     const atlas = makeAtlas(64, 64, { badge: makeBoxMask(64, 64, 24, 24, 40, 40) }, {});
@@ -3011,7 +3013,7 @@ it.each(['Recolor the cabinet blue.', 'Ground the composite with a contact shado
     const outcome = await runLayerProgramFlow({
       programId: 'local-first', sourceSha256: 'a'.repeat(64), goal, workingSource: source,
       scene: baseScene, atlas, pace: 'until-complete', sharePreviews: true, imageServicesAllowed: true, steerEpoch: 0,
-      initialGenerativeAdmission: false,
+      initialGenerativeAdmission: true,
       signal: new AbortController().signal, isSteerEpochCurrent: () => true, groundQuery: okGroundQuery,
       runSource: execute, review: async () => ({ state: 'clean', doubts: [] }),
       propose: async context => {
@@ -3026,10 +3028,10 @@ it.each(['Recolor the cabinet blue.', 'Ground the composite with a contact shado
   },
 );
 
-describe('measured late paid removal', () => {
-  it.each(['clean local', 'rescue', 'competed rescue', 'review split', 'paid disabled', 'invented detail', 'redrawn plaque', 'paint out', 'hide', 'query fence'] as const)(
+describe('measured paid removal before review', () => {
+  it.each(['clean local', 'rescue', 'competed rescue', 'clean runner-up', 'review split', 'paid disabled', 'invented detail', 'redrawn plaque', 'paint out', 'hide', 'query fence', 'no person proof', 'person overlap', 'allowance exhausted', 'no comparison allowance', 'stop on arrival'] as const)(
     'keeps a local draft available while evaluating %s', async mode => {
-      const competed = mode === 'competed rescue';
+      const competed = mode === 'competed rescue' || mode === 'clean runner-up';
       const size = { width: 64, height: 64 };
       const clean = makeSolidRaster(size.width, size.height, 135, 135, 135);
       const marked = paintBox(clean, 23, 23, 43, 43, 18, 28, 28);
@@ -3057,12 +3059,18 @@ describe('measured late paid removal', () => {
       const layer = { id: 'remove', kind: 'patch', where: { part: 'badge' }, source, detail: 'none' } as const;
       const events: string[] = [];
       const drafts: Raster[] = [];
+      let firstExecution: import('@/lib/automation/generalImage/layerProgramRunner').LayerProgramExecutionResult | undefined;
       const partialCenterValues: number[] = [];
       const doubt: Doubt = { layerId: 'remove', primitive: 'surface', about: 'intent', box: null,
         from: 'review', gating: false, repairable: true, note: 'A visible trace of ink remains.' };
       const centerOffset = (30 * size.width + 30) * 4;
       const current = (raster: Raster) => raster.data[centerOffset];
-      const outcome = await runLayerProgramFlow({
+      const paidPatchCache = createPaidPatchCache();
+      const renderCache = createLayerRenderCache();
+      const cacheWrites = vi.fn(renderCache.set);
+      const epoch = new AbortController();
+      let peopleChecked = false;
+      const flowInput: Parameters<typeof runLayerProgramFlow>[0] = {
         programId: 'late-removal', sourceSha256: 'a'.repeat(64), goal: mode === 'paint out' ? 'Paint out the red sticker on the door.' : mode === 'hide' ? 'Hide the watermark' : 'Remove the printed mark.',
         workingSource: original, scene: { ...baseScene, markRemoval: true, parts: [...baseScene.parts,
           { id: 'hardware', label: 'Hardware', kind: 'hardware', reliable: true, box: { left: 6718, top: 4531, right: 7031, bottom: 5156 } },
@@ -3071,9 +3079,22 @@ describe('measured late paid removal', () => {
         ] }, atlas, pace: 'until-complete',
         sharePreviews: true, imageServicesAllowed: mode !== 'paid disabled', steerEpoch: 0,
         writePermissionMask: { alpha: permission, size },
-        signal: new AbortController().signal, isSteerEpochCurrent: () => true, groundQuery: okGroundQuery,
+        signal: epoch.signal, isSteerEpochCurrent: () => true, groundQuery: okGroundQuery, paidPatchCache, cache: { get: renderCache.get, set: cacheWrites },
+        checkPaidPatchPeople: async () => {
+          peopleChecked = true;
+          return mode !== 'no person proof';
+        },
+        resolvePersonMask: () => peopleChecked && mode === 'person overlap' ? makeBoxMask(64, 64, 26, 26, 27, 27) : null,
+        hasImageServiceCapacity: () => mode !== 'allowance exhausted',
+        hasPaidComparisonCapacity: () => mode !== 'no comparison allowance',
         competitionConfig: { enabledKinds: { removal: competed } },
-        onDraftArrived: arrival => { events.push('keepable'); drafts.push(arrival.execution.raster); },
+        onDraftArrived: arrival => {
+          const paid = arrival.program.pre.some(layer => layer.kind === 'patch' && 'generative' in layer.source);
+          events.push(paid ? 'paid keepable' : 'keepable');
+          drafts.push(arrival.execution.raster);
+          firstExecution ??= arrival.execution;
+          if (mode === 'stop on arrival') epoch.abort();
+        },
         onPartialPreview: ({ pixels }) => { partialCenterValues.push(decodeGeneralImagePixels(pixels)![centerOffset]!); },
         runSource: (source, crop, alpha) => {
           const paid = 'generative' in source;
@@ -3089,56 +3110,116 @@ describe('measured late paid removal', () => {
           const data = crop.data.slice();
           for (let y = 0; y < crop.height; y++) for (let x = 0; x < crop.width; x++) {
             const px = x + crop.roi.x, py = y + crop.roi.y;
+            if (mode === 'person overlap' && px === 26 && py === 26) continue;
             const plaque = mode === 'redrawn plaque' && px >= 43 && px < 47 && py >= 34 && py < 40;
             if (!core[py * 64 + px] && !(paid && (hardware[py * 64 + px] || plaque || px === 22 && py === 30))) continue;
             const invented = mode === 'invented detail' && px >= 26 && px < 38 && py >= 26 && py < 38;
-            const tone = paid ? (invented ? 12 : 135) : mode === 'clean local' ? 135 : 65;
+            const locallyClean = mode === 'clean local' || mode === 'clean runner-up' && 'op' in source;
+            const tone = paid ? (invented ? 12 : 135) : locallyClean ? 135 : 65;
             data.set([tone, tone, tone, 255], (y * crop.width + x) * 4);
           }
           return { ...crop, data };
         },
         propose: async context => {
+          events.push(context.mode);
           if (context.mode === 'plan') {
             expect(context.refusedRungs).toContain('source:generative');
             return { kind: 'layer-program-plan', queries: [], reframe: null, post: [], pre: [layer],
               intent: [{ id: 'remove-intent', layerId: 'remove', say: 'Remove the printed mark.' }], summary: 'Remove the mark.' };
           }
-          if (!context.refusedRungs.includes('source:generative')) {
-            return { kind: 'layer-program-repair', targetLayerId: 'remove', queries: [], reframe: null, summary: 'Continue the surface.',
-              replacementLayers: [{ ...layer, source: { generative: { prompt: 'Remove the mark and continue the surrounding surface.', refs: [] } } }] };
-          }
+          expect(context.refusedRungs).toContain('source:generative');
           return { kind: 'layer-program-cannot-meet', layerId: 'remove', reason: 'The remaining ink could not be removed.', deliverBestDraft: true, summary: 'Retain the draft.' };
         },
-        review: async ({ after }) => current(after) === 135 ? { state: 'clean', doubts: [] } : { state: 'look', doubts: [doubt] },
+        review: async ({ after }) => {
+          events.push('critic');
+          return current(after) === 135 ? { state: 'clean', doubts: [] } : { state: 'look', doubts: [doubt] };
+        },
         rankLayerCandidates: async ({ amplifiedDifference }) => {
-          if (!amplifiedDifference) return null;
+          if (!amplifiedDifference) {
+            if (mode !== 'clean runner-up') return null;
+            events.push('local rank');
+            return { winner: 'A', ranking: ['A', 'B'], reason: 'Prefer the baseline.', defectBox: null };
+          }
           const round = events.filter(event => event === 'rank').length;
           events.push('rank');
           const winner = round === 0 || mode === 'review split' ? 'B' : 'A';
           return { winner, ranking: winner === 'B' ? ['B', 'A'] : ['A', 'B'], reason: 'The surface has a continuous finish.', defectBox: null };
         },
-      });
-      const wins = mode === 'rescue' || mode === 'redrawn plaque' || mode === 'query fence' || mode === 'paint out' || mode === 'hide' || competed;
+      };
+      const outcome = await runLayerProgramFlow(flowInput);
+      const wins = mode === 'rescue' || mode === 'redrawn plaque' || mode === 'query fence' || mode === 'paint out' || mode === 'hide' || mode === 'competed rescue';
       const triesPaid = wins || mode === 'review split' || mode === 'invented detail';
       expect(events.filter(event => event === 'paid candidate'), JSON.stringify({
         events, status: outcome.status, reason: 'reason' in outcome ? outcome.reason : null,
         attempts: outcome.program?.attempts,
       })).toHaveLength(Number(triesPaid));
       expect(events.filter(event => event === 'rank')).toHaveLength(wins || mode === 'review split' ? 2 : 0);
-      if (triesPaid) expect(events.indexOf('paid candidate')).toBeGreaterThan(events.indexOf('keepable'));
-      if (competed) {
-        expect(events.indexOf('local unmix')).toBeGreaterThanOrEqual(0);
-        expect(events.indexOf('local unmix')).toBeLessThan(events.indexOf('paid candidate'));
+      if (triesPaid) {
+        expect(events.indexOf('paid candidate')).toBeGreaterThan(events.indexOf('keepable'));
+        expect(events.indexOf('paid candidate')).toBeLessThan(events.indexOf('critic'));
+      }
+      if (mode === 'stop on arrival') {
+        expect(outcome.status).toBe('aborted');
+        expect(events).toEqual(['plan', 'local unmix', 'keepable']);
+        return;
+      }
+      if (competed) expect(events.indexOf('local unmix')).toBeGreaterThanOrEqual(0);
+      if (mode === 'competed rescue') expect(events.indexOf('local unmix')).toBeLessThan(events.indexOf('paid candidate'));
+      if (mode === 'clean runner-up') {
+        expect(events).toContain('local rank');
+        expect(current(drafts[0]!)).toBe(65);
+        console.info('Local alternative veto reached=1 triggered=1 adversarialRejected=1');
+      }
+      if (mode === 'person overlap') {
+        expect(peopleChecked).toBe(true);
+        expect(drafts).toHaveLength(1);
+        expect(drafts[0]!.data[(26 * 64 + 26) * 4]).toBe(original.data[(26 * 64 + 26) * 4]);
       }
       if (!('execution' in outcome) || !outcome.execution) throw new Error('Expected a keepable draft.');
-      expect(current(outcome.execution.raster)).toBe(wins || mode === 'clean local' ? 135 : 65);
+      expect(current(outcome.execution.raster)).toBe(wins || mode === 'clean local' || mode === 'clean runner-up' ? 135 : 65);
       if (wins) expect(computeRasterMeanAbsError(outcome.execution.raster, clean)).toBeLessThan(computeRasterMeanAbsError(drafts[0]!, clean));
-      if (mode === 'rescue') expect(partialCenterValues).toEqual([65]);
+      if (mode === 'rescue') {
+        expect(partialCenterValues).toEqual([65]);
+        expect(events.filter(event => event === 'repair')).toHaveLength(0);
+        let previous: LayerProgram = {
+          ...outcome.program!,
+          intent: [...outcome.program!.intent, { id: 'tone', layerId: 'exposure', say: 'Lift exposure.' }],
+          post: [{ id: 'exposure', kind: 'adjust' as const, where: { part: 'badge' },
+            node: { type: 'exposure' as const, params: { exposure: 0.1 }, opacity: 1 } }],
+        } satisfies LayerProgram;
+        const reuse = vi.spyOn(paidPatchCache, 'run');
+        const neverSend = vi.fn<RunSourceFn>(() => { throw new Error('A parametric steer cannot call the image service.'); });
+        for (const steerEpoch of [1, 2]) {
+          const steered = await runLayerProgramFlow({
+            ...flowInput, existingProgram: previous, steerEpoch, steerDirection: 'Slightly brighter.',
+            cache: createLayerRenderCache(), sharePreviews: false, imageServicesAllowed: false, runSource: neverSend,
+          });
+          expect(steered.status).toBe('completed');
+          if (steered.status !== 'completed') throw new Error('Expected a checked steer.');
+          expect(steered.modelCalls).toBe(0);
+          expect(current(steered.execution.raster)).toBeGreaterThanOrEqual(135);
+          previous = steered.program;
+        }
+        expect(reuse).toHaveBeenCalledTimes(2);
+        expect(reuse.mock.calls.every(([, dispatch]) => dispatch === undefined)).toBe(true);
+        expect(neverSend).not.toHaveBeenCalled();
+        console.info('Paid removal and parametric steering reached=3 triggered=1 cacheHits=2 adversarialRejected=1');
+      }
       if (mode === 'rescue' || mode === 'query fence') {
         const fringeAdmitted = mode === 'rescue';
         expect(outcome.execution.raster.data[(27 * 64 + 28) * 4]).toBe(135);
         expect(outcome.execution.raster.data[(30 * 64 + 22) * 4]).toBe(fringeAdmitted ? 135 : 77);
         const wouldWrite = outcome.execution.retainedPatches[0]!;
+        const { roi, alpha } = wouldWrite;
+        const preview = outcome.execution.raster.data;
+        let outsidePreview = 0;
+        for (let y = 0; y < size.height; y++) for (let x = 0; x < size.width; x++) {
+          const i = y * size.width + x;
+          if (original.data.subarray(i * 4, i * 4 + 4).every((value, c) => preview[i * 4 + c] === value)) continue;
+          if (x < roi.x || x >= roi.x + roi.width || y < roi.y || y >= roi.y + roi.height
+            || hardware[i] || !alpha[(y - roi.y) * roi.width + x - roi.x]) outsidePreview++;
+        }
+        expect(outsidePreview).toBe(0);
         const steps = buildLayerProgramOperationRaster(outcome.execution).programSteps ?? [];
         for (const [width, height] of [[128, 128], [129, 131], [4000, 4000]] as const) {
           const nativeData = new Uint8Array(width * height * 4);
@@ -3153,7 +3234,6 @@ describe('measured late paid removal', () => {
             expect(kept.data[at] !== nativeData[at]).toBe(x === 28 || fringeAdmitted);
           }
           let writes = 0, outside = 0;
-          const { roi, alpha } = wouldWrite;
           for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
             const at = (y * width + x) * 4;
             if (kept.data[at] === nativeData[at] && kept.data[at + 1] === nativeData[at + 1]
@@ -3171,7 +3251,11 @@ describe('measured late paid removal', () => {
         }
       }
       if (mode === 'redrawn plaque') expect(outcome.execution.raster.data[(36 * 64 + 44) * 4]).toBe(32);
-      if (mode === 'review split' || mode === 'invented detail') expect(drafts.every(draft => current(draft) === 65)).toBe(true);
+      if (mode === 'review split' || mode === 'invented detail') {
+        expect(drafts.every(draft => current(draft) === 65)).toBe(true);
+        expect(cacheWrites.mock.calls.some(([, hash]) => hash.includes('generative'))).toBe(false);
+        expect(outcome.execution).toBe(firstExecution);
+      }
     },
   );
 });

@@ -38,7 +38,7 @@ it('does not escalate clean truth next to a real seam even when the donor refuse
   const before = raster((x, _, i) => core[i] ? [215, 20, 30] : Array<number>(3).fill(x === 20 ? 25 : 140));
   const score = scoreLayerCandidate({ kind: 'removal', before, after: clean, matte: { roi, alpha: core, band, reliable: true } });
   expect(score.ringMatch!.gradientRatioError).toBeGreaterThan(0.45);
-  expect(measuredRemovalNeedsPaidPatch(score, measureRetainedMarkContour(before, clean, core), true)).toBe(false);
+  expect(measuredRemovalNeedsPaidPatch({ before, incumbent: clean, matte: { roi, alpha: core, band, reliable: true }, core, donorRefused: true })).toBe(false);
 });
 
 
@@ -83,4 +83,34 @@ it('rejects a paid patch that erases detail visible through a mark', async () =>
     regressionSpy.mockRestore();
     guardSpy.mockRestore();
   }
+});
+
+it('escalates a grounded chroma sliver without a retained boundary contour', () => {
+  const ground = (i: number) => core[i] ? [195, 65, 65] : [110, 110, 170];
+  const before = raster((_, __, i) => ground(i));
+  const sliver = raster((x, y) => x === 26 && y >= 25 && y < 37 ? [170, 110, 110] : [110, 110, 170]);
+  const clean = raster(() => [110, 110, 170]);
+  const candidateMatte = { roi, alpha: core, band, reliable: true };
+  expect(measureRetainedMarkContour(before, sliver, core, true)).toBe(0);
+  const evidence = { before, matte: candidateMatte, core, donorRefused: false };
+  expect(measuredRemovalNeedsPaidPatch({ ...evidence, incumbent: sliver })).toBe(true);
+  expect(measuredRemovalNeedsPaidPatch({ ...evidence, incumbent: clean })).toBe(false);
+  console.info('Measured chroma sliver reached=2 triggered=1 adversarialRejected=1');
+});
+
+it('requires two opposing supported edges for flux escalation', () => {
+  const rail = (y: number) => y % 14 < 7 ? 55 : 175;
+  const before = raster((_, y, i) => {
+    const tone = rail(y) + (core[i] ? 8 : 0);
+    return [tone, tone, tone];
+  });
+  const broken = raster((_, y, i) => Array<number>(3).fill(core[i] ? 115 : rail(y)));
+  const oneSided = raster((x, y, i) => Array<number>(3).fill(core[i] && x < 29 ? 115 : rail(y)));
+  const clean = raster((_, y) => Array<number>(3).fill(rail(y)));
+  const evidence = { before, matte: { roi, alpha: core, band, reliable: true }, core, donorRefused: false };
+  expect(measureRetainedMarkContour(before, broken, core, true)).toBeNull();
+  expect(measuredRemovalNeedsPaidPatch({ ...evidence, incumbent: broken })).toBe(true);
+  expect(measuredRemovalNeedsPaidPatch({ ...evidence, incumbent: oneSided })).toBe(false);
+  expect(measuredRemovalNeedsPaidPatch({ ...evidence, incumbent: clean })).toBe(false);
+  console.info('Measured two-sided flux reached=3 triggered=1 adversarialRejected=2');
 });
