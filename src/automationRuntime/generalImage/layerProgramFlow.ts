@@ -3089,7 +3089,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           findings.exhaust(repairDoubt);
           pendingForcedDoubt = nextDoubt(verdict, program);
           if (pendingForcedDoubt) {
-            resumedLocalExecution = execution;
+            resumedLocalExecution = execution ?? undefined;
             continue;
           }
         }
