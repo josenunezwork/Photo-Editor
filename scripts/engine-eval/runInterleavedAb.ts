@@ -16,6 +16,7 @@ import { dirname, join, resolve } from 'node:path';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { assertDevPath } from './calibrationData';
 import { CALIBRATION_MODELS, openCalibrationJudge, type CalibrationJudge } from './calibrationJudge';
+import { runDefaultRouteLayerProgramSmoke } from './defaultRouteSmoke';
 import { AB_IMAGE_HOLD, armRevision, dispatchAbPass, startAbArm, type ArmName } from './interleavedAbArms';
 import { abIntervals, abTiming, loadAbPass, scoreAbPair, type AbPairResult, type AbRun } from './interleavedAbScore';
 import { sealAbInputs } from './interleavedAbWorkerEntry';
@@ -266,6 +267,12 @@ export async function runInterleavedAb(args: readonly string[], signal: AbortSig
           throw new Error('The tie smoke needs the same sandbox image ID on both arms.');
         }
       }
+    }
+
+    if (live) {
+      console.log('[ab] Running default-route strict-schema smoke turn (codex-cli)...');
+      const smoke = await runDefaultRouteLayerProgramSmoke({ signal });
+      console.log(`[ab] Default-route smoke passed (${smoke.provider}/${smoke.model}, ${smoke.proposalKind}, ${smoke.elapsedMs} ms).`);
     }
 
     for (const step of schedule) {

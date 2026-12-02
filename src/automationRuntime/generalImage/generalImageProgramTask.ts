@@ -57,6 +57,7 @@ import { decodeGeneralImageBytes } from '@/lib/automation/generalImage/pixels';
 import { decodeSceneSamMasks } from '@/lib/automation/generalImage/sceneSamProtocol';
 import {
   GENERAL_IMAGE_LAYER_PROGRAM_LIMITS,
+  isPersonSuppliedGeneralImageReference,
   LAYER_PROGRAM_TONE_ADJUST_OPS,
   type LayerProgramReviewContext,
   type LayerProgramStartingProgramInfo,
@@ -466,8 +467,9 @@ export function createGeneralImageProgramTask<RequestToken>(
       ports.fail(runEpoch, 'internal', 'No source photo is bound to this task.', 'failed');
       return;
     }
-    const reference = captured.assets.find(asset => asset.role === 'reference');
-    const toneReference = reference && captured.assets.filter(asset => asset.role === 'reference').length === 1 ? reference : null;
+    const personReferences = captured.assets.filter(isPersonSuppliedGeneralImageReference);
+    const reference = personReferences[0];
+    const toneReference = reference && personReferences.length === 1 ? reference : null;
     const readToneReference = toneReference ? () => {
       const data = decodeGeneralImagePixels(toneReference);
       return data ? { width: toneReference.width, height: toneReference.height, data } : null;

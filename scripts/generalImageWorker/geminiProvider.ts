@@ -165,7 +165,22 @@ export function createGeminiGeneralImageProviderBackend(options: GeminiGeneralIm
       let payload: unknown;
       try {
         const response = await fetcher(`${ENDPOINT}${selected.model}:generateContent`, { method: 'POST', headers, body: serialized, redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, deadlineAt === undefined ? GENERAL_IMAGE_LIMITS.taskTimeoutMs : deadlineAt - Date.now()))]) });
-        if (!response.ok) { await response.body?.cancel(); throw new GeneralImageModelTurnError('provider-refused', hold, `the model request failed with HTTP ${String(response.status)}`, generalImageModelRefusalCauseForStatus(response.status)); }
+        if (!response.ok) {
+          let schemaRejected = false;
+          if (response.status === 400) {
+            try {
+              const failure = await boundedGeminiJson(response, 65_536);
+              if (isRecord(failure) && isRecord(failure.error) && typeof failure.error.message === 'string'
+                && /response_schema|invalid.*schema|schema.*too.*complex|too many states|nesting depth/i.test(failure.error.message)) {
+                schemaRejected = true;
+              }
+            } catch { /* Closed refusal without raw provider text. */ }
+          } else await response.body?.cancel();
+          if (schemaRejected) {
+            throw new GeneralImageModelTurnError('provider-refused', hold, 'gemini:schema-rejected:400', 'schema-rejected');
+          }
+          throw new GeneralImageModelTurnError('provider-refused', hold, `the model request failed with HTTP ${String(response.status)}`, generalImageModelRefusalCauseForStatus(response.status));
+        }
         payload = await boundedGeminiJson(response);
       } catch (error) {
         if (signal.aborted) throw error;

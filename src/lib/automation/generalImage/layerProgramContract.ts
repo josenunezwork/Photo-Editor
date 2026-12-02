@@ -1,3 +1,6 @@
+import { GENERAL_IMAGE_COLLECTION_REFERENCE_ASSET_ID } from './collection/collectionReferenceTypes';
+import { GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID } from './localRepairInputTypes';
+import { GENERAL_IMAGE_REPAIR_ASSET_ID } from './repairInputTypes';
 import { BLEND_SPEC_OPERATORS, parseBlendSpec, sameBlendSpec } from './blendSpec';
 import { isStructuralRemovalFill } from './structuralRemovalFill';
 import { isPaidPatchKind } from './paidPatchPrompt';
@@ -73,6 +76,16 @@ export const GENERAL_IMAGE_LAYER_RANK_HEADER = 'X-Gimpshop-Layer-Candidate-Ranki
 export const GENERAL_IMAGE_LAYER_RANK_FEATURE = 'layer-candidate-ranking-v1' as const;
 export const GENERAL_IMAGE_REPAIR_FINDINGS_HEADER = 'X-Gimpshop-Layer-Repair-Findings' as const;
 export const GENERAL_IMAGE_REPAIR_FINDINGS_FEATURE = 'layer-repair-findings-v1' as const;
+/** Machine-made internal reference assets never count as person-supplied artwork to place. */
+export const GENERAL_IMAGE_MACHINE_REFERENCE_ASSET_IDS: ReadonlySet<string> = new Set([
+  GENERAL_IMAGE_REPAIR_ASSET_ID,
+  GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID,
+  GENERAL_IMAGE_COLLECTION_REFERENCE_ASSET_ID,
+  'edit_result',
+]);
+export function isPersonSuppliedGeneralImageReference(asset: Readonly<{ id: string; role: string }>): boolean {
+  return asset.role === 'reference' && !GENERAL_IMAGE_MACHINE_REFERENCE_ASSET_IDS.has(asset.id);
+}
 
 export const GENERAL_IMAGE_LAYER_PROGRAM_LIMITS = /*#__PURE__*/ Object.freeze({
   maxIntents: 12,
@@ -1309,6 +1322,112 @@ function parseRepairOperation(value: Record<string, unknown>): LayerProgramRepai
   return { queries, replacementLayers: Object.freeze(replacementLayers as Layer[]), reframe };
 }
 
+export function describeLayerProgramReplyRejection(value: unknown): string | null {
+  if (!isExactDataRecord(value)) return 'reply must be a plain object';
+  if (typeof value.kind !== 'string') return 'kind missing';
+  const describeLayerList = (label: string, raw: unknown, max: number): string | null => {
+    const arr = readDenseDataArray(raw, max);
+    if (!arr) return `${label} exceeds ${max} layers or is not an array`;
+    for (let i = 0; i < arr.length; i++) {
+      const layer = arr[i];
+      if (parseLayer(layer) !== null) continue;
+      if (!isExactDataRecord(layer)) return `${label}[${i}] invalid object`;
+      if (!safeId(layer.id)) return `${label}[${i}].id invalid`;
+      if (layer.kind === 'adjust') {
+        if (!parseMatteExpr(layer.where)) return `${label}[${i}].where invalid`;
+        if (layer.protect !== undefined && layer.protect !== null && !parseMatteExpr(layer.protect)) return `${label}[${i}].protect invalid`;
+        const node = isExactDataRecord(layer.node) ? layer.node : null;
+        if (!node || typeof node.type !== 'string' || !(LAYER_PROGRAM_ADJUST_OPS as readonly string[]).includes(node.type)) return `${label}[${i}].node.type invalid`;
+        if (node.opacity !== undefined && node.opacity !== null && !finiteNum(node.opacity, 0, 1)) return `${label}[${i}].node.opacity out of range 0..1`;
+        const rules = LAYER_PROGRAM_ADJUST_PARAM_RULES[node.type as LayerProgramAdjustOp];
+        const rawParams = readExactDataRecord(node.params, { required: [], optional: Object.keys(rules) });
+        if (!rawParams) return `${label}[${i}].node.params has unknown keys`;
+        for (const [key, val] of Object.entries(rawParams)) {
+          if (val === null) continue;
+          const rule = rules[key]!;
+          if (rule.kind === 'number' && !finiteNum(val, rule.min, rule.max)) return `${label}[${i}].node.params.${key} out of range ${rule.min}..${rule.max}`;
+          if (rule.kind === 'integer' && !safeInt(val, rule.min, rule.max)) return `${label}[${i}].node.params.${key} must be integer ${rule.min}..${rule.max}`;
+          if (rule.kind === 'choice' && (typeof val !== 'string' || !rule.values.includes(val))) return `${label}[${i}].node.params.${key} invalid choice`;
+        }
+        return `${label}[${i}].node invalid`;
+      }
+      if (layer.kind === 'patch') {
+        if (!parseMatteExpr(layer.where)) return `${label}[${i}].where invalid`;
+        if (layer.protect !== undefined && layer.protect !== null && !parseMatteExpr(layer.protect)) return `${label}[${i}].protect invalid`;
+        if (layer.over !== undefined && layer.over !== null && !safeId(layer.over)) return `${label}[${i}].over invalid`;
+        if (!parseSource(layer.source)) return `${label}[${i}].source invalid`;
+        if (typeof layer.detail !== 'string' || !DETAIL_MODES.includes(layer.detail as DetailTransferMode)) return `${label}[${i}].detail invalid`;
+        if (layer.blend !== undefined && layer.blend !== null && !parseBlendSpec(layer.blend)) return `${label}[${i}].blend invalid`;
+      }
+      return `${label}[${i}] invalid`;
+    }
+    return null;
+  };
+  switch (value.kind) {
+    case 'layer-program-repair': {
+      const v = readExactDataRecord(value, { required: ['kind', 'targetLayerId', 'queries', 'replacementLayers', 'reframe', 'summary'] });
+      if (!v) return 'unexpected or missing top-level keys';
+      if (!safeId(v.targetLayerId)) return 'targetLayerId invalid';
+      if (!nonEmptyText(v.summary, LIMIT.maxSummaryChars)) return `summary must be 1..${LIMIT.maxSummaryChars} chars`;
+      if (!parseNamedPartQueries(v.queries)) return 'queries invalid';
+      const layerErr = describeLayerList('replacementLayers', v.replacementLayers, LIMIT.maxReplacementLayers);
+      if (layerErr) return layerErr;
+      if (v.reframe !== null && !parseReframeSpec(v.reframe)) return 'reframe invalid';
+      return null;
+    }
+    case 'layer-program-repair-findings': {
+      const v = readExactDataRecord(value, { required: ['kind', 'decisions', 'summary'] });
+      if (!v) return 'unexpected or missing top-level keys';
+      if (!nonEmptyText(v.summary, LIMIT.maxSummaryChars)) return `summary must be 1..${LIMIT.maxSummaryChars} chars`;
+      const rows = readDenseDataArray(v.decisions, LIMIT.maxRepairFindings);
+      if (!rows?.length) return 'decisions empty or over limit';
+      for (let i = 0; i < rows.length; i++) {
+        const row = rows[i];
+        if (!isExactDataRecord(row) || !safeId(row.findingId)) return `decisions[${i}].findingId invalid`;
+        if (row.decision === 'cannot') {
+          if (!nonEmptyText(row.reason, LIMIT.maxReasonChars)) return `decisions[${i}].reason must be 1..${LIMIT.maxReasonChars} chars`;
+        } else if (row.decision === 'fix-with-operation') {
+          const op = isExactDataRecord(row.operation) ? row.operation : null;
+          if (!op) return `decisions[${i}].operation invalid`;
+          if (!parseNamedPartQueries(op.queries)) return `decisions[${i}].operation.queries invalid`;
+          const layerErr = describeLayerList(`decisions[${i}].operation.replacementLayers`, op.replacementLayers, LIMIT.maxReplacementLayers);
+          if (layerErr) return layerErr;
+          if (op.reframe !== null && !parseReframeSpec(op.reframe)) return `decisions[${i}].operation.reframe invalid`;
+        } else {
+          return `decisions[${i}].decision invalid`;
+        }
+      }
+      return 'decisions invalid';
+    }
+    case 'layer-program-plan': {
+      const v = readExactDataRecord(value, { required: ['kind', 'intent', 'queries', 'pre', 'reframe', 'post', 'summary'] });
+      if (!v) return 'unexpected or missing top-level keys';
+      if (!nonEmptyText(v.summary, LIMIT.maxSummaryChars)) return `summary must be 1..${LIMIT.maxSummaryChars} chars`;
+      if (!parseLayerIntents(v.intent)) return 'intent invalid';
+      if (!parseNamedPartQueries(v.queries)) return 'queries invalid';
+      const preErr = describeLayerList('pre', v.pre, LIMIT.maxPreLayers);
+      if (preErr) return preErr;
+      if (v.reframe !== null && !parseReframeSpec(v.reframe)) return 'reframe invalid';
+      return describeLayerList('post', v.post, LIMIT.maxPostLayers);
+    }
+    case 'layer-program-diff': {
+      const v = readExactDataRecord(value, {
+        required: ['kind', 'intent', 'queries', 'removeLayerIds', 'upsertPre', 'reframe', 'keepReframe', 'upsertPost', 'summary'],
+      });
+      if (!v) return 'unexpected or missing top-level keys';
+      if (!nonEmptyText(v.summary, LIMIT.maxSummaryChars)) return `summary must be 1..${LIMIT.maxSummaryChars} chars`;
+      if (!parseLayerIntents(v.intent)) return 'intent invalid';
+      if (!parseNamedPartQueries(v.queries)) return 'queries invalid';
+      const preErr = describeLayerList('upsertPre', v.upsertPre, LIMIT.maxPreLayers);
+      if (preErr) return preErr;
+      if (v.reframe !== null && !parseReframeSpec(v.reframe)) return 'reframe invalid';
+      return describeLayerList('upsertPost', v.upsertPost, LIMIT.maxPostLayers);
+    }
+    default:
+      return null;
+  }
+}
+
 export function parseGeneralImageLayerProgramReply(value: unknown): GeneralImageLayerProgramReply | null {
   if (!isExactDataRecord(value)) return null;
   switch (value.kind) {
@@ -1931,7 +2050,7 @@ const PART_QUERY_SCHEMA = Object.freeze({
       required: ['kind', 'noun', 'count'],
       properties: {
         kind: { type: 'string', enum: ['find'] },
-        noun: { type: 'string' },
+        noun: { type: 'string', minLength: 1, maxLength: LIMIT.maxNounChars },
         count: { type: 'string', enum: ['one', 'all'] },
         within: { anyOf: [{ type: 'null' }, PART_REF_SCHEMA] },
         near: { anyOf: [{ type: 'null' }, NORM_RECT_SCHEMA] },
@@ -1981,7 +2100,7 @@ const LAYER_INTENT_SCHEMA = Object.freeze({
   type: 'object',
   additionalProperties: false,
   required: ['id', 'say', 'layerId'],
-  properties: { id: { type: 'string' }, say: { type: 'string' }, layerId: { type: 'string' } },
+  properties: { id: { type: 'string' }, say: { type: 'string', minLength: 1, maxLength: LIMIT.maxIntentChars }, layerId: { type: 'string' } },
 });
 
 function buildSourceSchema(context: GeneralImageLayerProgramContext, imageServicesAllowed: boolean): Record<string, unknown> {
@@ -2062,7 +2181,7 @@ function buildSourceSchema(context: GeneralImageLayerProgramContext, imageServic
           additionalProperties: false,
           required: ['prompt', 'refs'],
           properties: {
-            prompt: { type: 'string' },
+            prompt: { type: 'string', minLength: 1, maxLength: LIMIT.maxGenerativePromptChars },
             refs: { type: 'array', maxItems: LIMIT.maxGenerativeRefs, items: { type: 'string' } },
           },
         },
@@ -2072,9 +2191,11 @@ function buildSourceSchema(context: GeneralImageLayerProgramContext, imageServic
   return { anyOf: variants };
 }
 
-// Bounds stay in the adjustParams declarations and the parser, which keeps the strict schema small.
+// Keep parameter bounds in the strict schema so out-of-range adjustment values cannot pass generation and fail parsing.
 function adjustParamRuleSchema(rule: ScalarParamRule): Record<string, unknown> {
-  return rule.kind === 'choice' ? { type: 'string', enum: [...rule.values] } : { type: rule.kind };
+  return rule.kind === 'choice'
+    ? { type: 'string', enum: [...rule.values] }
+    : { type: rule.kind, minimum: rule.min, maximum: rule.max };
 }
 
 function buildAdjustNodeSchema(narrowAdjustSubset?: true, strict = false): Record<string, unknown> {
@@ -2253,9 +2374,9 @@ const CANNOT_MEET_SCHEMA = Object.freeze({
   properties: {
     kind: { type: 'string', enum: ['layer-program-cannot-meet'] },
     layerId: { anyOf: [{ type: 'null' }, { type: 'string' }] },
-    reason: { type: 'string', maxLength: LIMIT.maxReasonChars },
+    reason: { type: 'string', minLength: 1, maxLength: LIMIT.maxReasonChars },
     deliverBestDraft: { type: 'boolean' },
-    summary: { type: 'string', maxLength: LIMIT.maxSummaryChars },
+    summary: { type: 'string', minLength: 1, maxLength: LIMIT.maxSummaryChars },
   },
 });
 
@@ -2295,8 +2416,8 @@ export function generalImageLayerProgramSchema(
       },
     };
   }
-  // ACP reads JSON Schema as text. Share its repeated definitions without changing API schema dialects.
-  const shareDefinitions = compactPrompt && (context.mode === 'plan' || context.mode === 'diff' || context.mode === 'repair');
+  // Share repeated matte and layer definitions in plan, diff and repair so strict schemas stay well under the 65 KiB wire cap.
+  const shareDefinitions = context.mode === 'plan' || context.mode === 'diff' || context.mode === 'repair';
   const matteSchema = shareDefinitions ? { $ref: '#/$defs/matte' } : MATTE_EXPR_SCHEMA;
   // Only the agy prompt is compact; every other planner sends this schema as strict structured output.
   const strict = !compactPrompt;
@@ -2322,7 +2443,7 @@ export function generalImageLayerProgramSchema(
           reframe: reframeSchema,
           keepReframe: { type: 'boolean' },
           upsertPost: { type: 'array', maxItems: LIMIT.maxPostLayers, items: layerSchema },
-          summary: { type: 'string' },
+          summary: { type: 'string', minLength: 1, maxLength: LIMIT.maxSummaryChars },
         },
       });
     } else {
@@ -2337,7 +2458,7 @@ export function generalImageLayerProgramSchema(
           pre: { type: 'array', maxItems: LIMIT.maxPreLayers, items: layerSchema },
           reframe: reframeSchema,
           post: { type: 'array', maxItems: LIMIT.maxPostLayers, items: layerSchema },
-          summary: { type: 'string' },
+          summary: { type: 'string', minLength: 1, maxLength: LIMIT.maxSummaryChars },
         },
       });
     }
@@ -2390,7 +2511,7 @@ export function generalImageLayerProgramSchema(
         queries: { type: 'array', maxItems: LIMIT.maxQueries, items: NAMED_QUERY_SCHEMA },
         replacementLayers: { type: 'array', maxItems: LIMIT.maxReplacementLayers, items: layerSchema },
         reframe: reframeSchema,
-        summary: { type: 'string' },
+        summary: { type: 'string', minLength: 1, maxLength: LIMIT.maxSummaryChars },
       },
     });
     proposals.push(CANNOT_MEET_SCHEMA);
@@ -2408,7 +2529,7 @@ export function generalImageLayerProgramSchema(
         reframe: reframeSchema,
         keepReframe: { type: 'boolean' },
         upsertPost: { type: 'array', maxItems: LIMIT.maxPostLayers, items: layerSchema },
-        summary: { type: 'string' },
+        summary: { type: 'string', minLength: 1, maxLength: LIMIT.maxSummaryChars },
       },
     });
     proposals.push(CANNOT_MEET_SCHEMA);
@@ -2424,7 +2545,7 @@ export function generalImageLayerProgramSchema(
         queryId: { type: 'string', enum: [context.point?.queryId ?? ''] },
         selectedPick: picks.length > 0 ? { anyOf: [{ type: 'null' }, { type: 'integer', enum: picks }] } : { type: 'null' },
         near: { anyOf: [{ type: 'null' }, NORM_RECT_SCHEMA] },
-        summary: { type: 'string' },
+        summary: { type: 'string', minLength: 1, maxLength: LIMIT.maxSummaryChars },
       },
     });
   } else if (context.mode === 'review') {

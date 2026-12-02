@@ -256,12 +256,22 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
         }
       }
       if (!response.ok) {
+        let schemaRejected = false;
         if (response.status === 400 || response.status === 404) {
           try {
             const failure = await boundedJson(response, 65_536);
-            if (isRecord(failure) && isRecord(failure.error) && failure.error.code === 'model_not_found') resolution = null;
+            if (isRecord(failure) && isRecord(failure.error)) {
+              if (failure.error.code === 'model_not_found') resolution = null;
+              if (response.status === 400 && (failure.error.code === 'invalid_json_schema'
+                || (typeof failure.error.message === 'string' && /invalid_json_schema|invalid schema for response_format/i.test(failure.error.message)))) {
+                schemaRejected = true;
+              }
+            }
           } catch { /* An uncertain error never triggers another generation. */ }
         } else await response.body?.cancel();
+        if (schemaRejected) {
+          throw new GeneralImageModelTurnError('provider-refused', null, 'openai:schema-rejected:400', 'schema-rejected');
+        }
         throw new GeneralImageModelTurnError('provider-refused', null, `the model request failed with HTTP ${String(response.status)}`, generalImageModelRefusalCauseForStatus(response.status));
       }
       let payload: unknown;

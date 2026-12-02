@@ -150,7 +150,7 @@ describe('Try Again and starting over', () => {
     expect(generalImageRetryHelps({ ...failed, notice: { kind: 'worker-unavailable', text: '' } })).toBe(false);
     expect(generalImageRetryHelps({ ...failed, modelRefusalCause: 'provider-rate-limited' })).toBe(true);
     expect(generalImageRetryHelps({ ...failed, modelRefusalCause: 'provider-unavailable' })).toBe(true);
-    for (const cause of ['request-too-large', 'call-over-limit', 'allowance-exhausted', 'provider-rejected', 'provider-auth'] as const) expect(generalImageRetryHelps({ ...failed, modelRefusalCause: cause })).toBe(false);
+    for (const cause of ['request-too-large', 'call-over-limit', 'allowance-exhausted', 'schema-rejected', 'provider-rejected', 'provider-auth'] as const) expect(generalImageRetryHelps({ ...failed, modelRefusalCause: cause })).toBe(false);
   });
   it('reads a partial request with no result as could-not-finish and offers Try Again only for a busy or unreachable service', () => {
     const refused = { ...failed, phase: 'partial', modelRefusalCause: 'provider-rate-limited' } as GeneralImageTaskView;

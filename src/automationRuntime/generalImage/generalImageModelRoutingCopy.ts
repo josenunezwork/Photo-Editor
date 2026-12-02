@@ -13,6 +13,7 @@ export const GENERAL_IMAGE_MODEL_ROUTING_COPY = Object.freeze({
     'request-too-large': 'The request and photo were too large for the model to read in one call.',
     'call-over-limit': 'One model call for this request would cost more than a single call may spend.',
     'allowance-exhausted': 'The model allowance for this task was used up before the next model call.',
+    'schema-rejected': 'The model service rejected GIMPshop Web’s response format.',
     'provider-rejected': 'The model service rejected the request as it was sent.',
     'provider-auth': 'The model service did not accept the engine’s key or sign-in.',
     'provider-rate-limited': 'The model service is busy or its usage limit was reached.',

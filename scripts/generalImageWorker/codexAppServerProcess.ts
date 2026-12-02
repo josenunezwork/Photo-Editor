@@ -56,6 +56,7 @@ type ProtocolFailure = Readonly<{
   rpcCode?: number;
   serverError?: typeof SERVER_ERRORS[number];
   httpStatus?: number;
+  schemaRejected?: true;
   serverWillRetry?: boolean;
 }>;
 
@@ -97,6 +98,7 @@ export function codexAppServerRefusalCause(result: CodexAppServerResult): Genera
   if (receipt.failure === 'inactivity' || receipt.failure === 'stdin-error') return 'provider-unavailable';
   const detail = receipt.protocolFailure;
   if (!detail) return null;
+  if (detail.schemaRejected) return 'schema-rejected';
   const { serverError, httpStatus } = detail;
   if (serverError === 'unauthorized' || httpStatus === 401) return 'provider-auth';
   const retryable = serverError !== undefined && isRetryableServerError(serverError);
@@ -112,6 +114,7 @@ function recoverableProtocolFailure(result: CodexAppServerResult): boolean {
   if (receipt.failure === 'stdin-error') return true;
   if (receipt.failure !== 'protocol-error') return false;
   const detail = receipt.protocolFailure;
+  if (detail?.schemaRejected) return false;
   if (detail?.serverError && !isRetryableServerError(detail.serverError)) return false;
   if (isAuthOrRateLimit(detail?.httpStatus)) return false;
   switch (detail?.category) {
@@ -194,13 +197,31 @@ function isAuthOrRateLimit(status: number | undefined): boolean {
   return status === 401 || status === 403 || status === 429;
 }
 
-function serverErrorDetails(error: unknown): Pick<ProtocolFailure, 'serverError' | 'httpStatus'> {
+const SCHEMA_REJECTION_PATTERN = /invalid_json_schema|invalid schema for response_format|response_format.*json_schema/i;
+
+function serverErrorDetails(error: unknown): Pick<ProtocolFailure, 'serverError' | 'httpStatus' | 'schemaRejected'> {
   const info = isRecord(error) ? error.codexErrorInfo ?? (isRecord(error.data) ? error.data.codexErrorInfo : null) : null;
   const serverError = SERVER_ERRORS.find(category => category === info || (isRecord(info) && Object.hasOwn(info, category)));
   const value = serverError && isRecord(info) ? info[serverError] : null;
-  const status = isRecord(value) ? value.httpStatusCode : null;
-  const httpStatus = typeof status === 'number' && Number.isInteger(status) && status >= 100 && status < 600 ? status : undefined;
-  return { serverError, httpStatus };
+  const nestedStatus = isRecord(value)
+    ? value.httpStatusCode
+    : isRecord(info)
+      ? Object.values(info).find(entry => isRecord(entry) && typeof entry.httpStatusCode === 'number')
+      : null;
+  const message = isRecord(error)
+    ? typeof error.message === 'string'
+      ? error.message
+      : isRecord(error.data) && typeof error.data.message === 'string'
+        ? error.data.message
+        : ''
+    : '';
+  const statusFromNested = isRecord(nestedStatus) ? nestedStatus.httpStatusCode : nestedStatus;
+  const statusFromMessage = /(?:unexpected status|HTTP)\s+([45]\d\d)\b/i.exec(message)?.[1];
+  const rawStatus = typeof statusFromNested === 'number' ? statusFromNested : statusFromMessage ? Number(statusFromMessage) : null;
+  const httpStatus = typeof rawStatus === 'number' && Number.isInteger(rawStatus) && rawStatus >= 100 && rawStatus < 600 ? rawStatus : undefined;
+  const code = isRecord(error) && typeof error.code === 'string' ? error.code : '';
+  const schemaRejected = SCHEMA_REJECTION_PATTERN.test(message) || code === 'invalid_json_schema' ? true as const : undefined;
+  return { serverError, httpStatus, ...(schemaRejected ? { schemaRejected } : {}) };
 }
 
 class AppServer {
