@@ -61,7 +61,8 @@ it.each(['published', 'invalid'] as const)('requires the native Keep outcome bef
     const receipt = await runSingleTask({
       task: {
         id: 'native-keep', status: 'frontier', category: 'background', photoPaths: ['source.png'],
-        prompt: 'Make the background neutral gray.', approvedArea: 'engine-finds-it', cropBoxes: [],
+        // Request the image model explicitly so turn-1 generative admission stays aligned with local-first defaults.
+        prompt: 'Use the image model to make the background neutral gray.', approvedArea: 'engine-finds-it', cropBoxes: [],
         rubric: [{ id: 'neutral', check: 'The background is gray.' }], paidCallCap: 1,
       },
       photoRoot: out, nearMissRoot: null, photoIndex: 0, runKey: 'native-keep', runTag: null,

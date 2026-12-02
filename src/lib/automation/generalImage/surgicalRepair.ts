@@ -1,4 +1,6 @@
-import { detectDamage, dilateDamageMask, rgbDistance, type DamageFinding, type DamageInput } from './damageDetectors';
+import { detectDamage, dilateDamageMask, rgbDistance, type DamageFinding, type DamageInput, type DamageInspection } from './damageDetectors';
+import { measureGenerativeHallucination } from './generativeHallucination';
+import type { PixelRect } from './layerProgramTypes';
 import type { Raster } from './layerProgramTypes';
 import { encodedLuma } from './photoPhysicsProfile';
 
@@ -17,11 +19,34 @@ export interface SurgicalRepairResult {
   readonly triggered: number;
   readonly adversarialRejected: number;
   readonly rollbacks: number;
+  readonly paidRepair?: PaidSurgicalRepairEvidence;
 }
+
+export interface PaidSurgicalRepairEvidence {
+  readonly finding: DamageFinding;
+  readonly inspection: DamageInspection;
+  readonly markCore: Uint8Array;
+  readonly scope: Uint8Array;
+}
+
+const PAID_DAMAGE_KINDS: ReadonlySet<DamageFinding['kind']> = new Set([
+  'knockout-shadow-cloud', 'broken-rail-or-silhouette', 'erased-or-duplicated-hardware',
+]);
+
+export const PAID_SURGICAL_REPAIR_RUNG = 'source:generative:surgical-repair';
+export const PAID_SURGICAL_TRACE_PREFIX = '$surgical-paid:';
 
 export function surgicalWriteMask(defectSubMask: Uint8Array, authorized: Uint8Array, width: number, height: number): Uint8Array {
   if (defectSubMask.length !== width * height || authorized.length !== width * height) return new Uint8Array(0);
   return dilateDamageMask(defectSubMask, width, height, 4).map((coverage, i) => authorized[i] === 255 ? coverage : 0);
+}
+
+/** Use a six-pixel Manhattan collar, with no fractional writes at the permission edge. */
+function paidWriteMask(finding: DamageFinding, input: DamageInput, draft: Raster): Uint8Array {
+  const { width, height } = draft;
+  return dilateDamageMask(finding.defectSubMask, width, height, 6).map((coverage, p) =>
+    input.authorizedWriteMask[p] === 255 && input.source.data[p * 4 + 3] === 255 && draft.data[p * 4 + 3] === 255
+      ? coverage : 0);
 }
 
 export function boundedRepairDelta(before: Raster, candidate: Raster, scope: Uint8Array): { changed: Uint8Array; peak: number; at: number } | null {
@@ -97,6 +122,40 @@ function witnessPatch(
   return candidate;
 }
 
+/** Reapply the photo's observed relief before checking the paid candidate against the frozen witnesses. */
+export function validatePaidSurgicalRepair(
+  checkpoint: Raster, candidate: Raster, evidence: PaidSurgicalRepairEvidence, landmarks: readonly PixelRect[],
+): { raster: Raster; changed: Uint8Array } | null {
+  const { finding, inspection, markCore, scope } = evidence;
+  const { reference, referenceMask, observedReferenceMask } = inspection;
+  // The host must have clamped the return to the same hard fence sent to the service.
+  const proposed = boundedRepairDelta(checkpoint, candidate, scope);
+  if (!proposed?.peak) return null;
+  const raster = { ...checkpoint, data: checkpoint.data.slice() };
+  // The crop can contain pixels the model is free to suggest but the source cannot attest.
+  // Preserve the local draft there and at collateral pixels that already match the witness.
+  for (let p = 0; p < scope.length; p++) {
+    if (!proposed.changed[p] || !referenceMask[p]) continue;
+    const i = p * 4;
+    if (rgbDistance(candidate.data, i, reference.data, i) >= rgbDistance(checkpoint.data, i, reference.data, i)) continue;
+    raster.data.set(candidate.data.subarray(i, i + 3), i);
+  }
+  for (const hardware of inspection.findings) {
+    if (hardware.kind !== 'erased-or-duplicated-hardware') continue;
+    for (let p = 0; p < scope.length; p++) {
+      if (!scope[p] || !hardware.defectSubMask[p] || !observedReferenceMask[p]) continue;
+      const i = p * 4;
+      raster.data.set(reference.data.subarray(i, i + 3), i);
+    }
+  }
+  const delta = boundedRepairDelta(checkpoint, raster, scope);
+  if (!delta?.peak || !improvesWitness(checkpoint, raster, reference, referenceMask, finding, delta.changed)) return null;
+  // The source-backed witness also makes a restored photographed edge distinguishable from a new stamp.
+  const hardware = measureGenerativeHallucination(reference, raster, scope, landmarks, markCore);
+  if (hardware.landmarksCorrupted || hardware.hallucinationFlagged) return null;
+  return { raster, changed: delta.changed };
+}
+
 /** Reject a candidate as a unit. The full checkpoint remains intact until all witnesses pass. */
 export function repairSurgicalDamage(input: DamageInput, options: SurgicalRepairOptions = {}): SurgicalRepairResult {
   const { authorizedWriteMask, draft } = input;
@@ -106,6 +165,11 @@ export function repairSurgicalDamage(input: DamageInput, options: SurgicalRepair
   const remaining: DamageFinding[] = [];
   for (const finding of baseline.findings) {
     if (!finding.defectSubMask.some((value, i) => value && rgbDistance(raster.data, i * 4, baseline.reference.data, i * 4) > 0)) continue;
+    // Occluded structural geometry cannot be copied from source; route it through scoped paid synthesis.
+    if (!options.propose && finding.occluded && PAID_DAMAGE_KINDS.has(finding.kind)) {
+      remaining.push(finding);
+      continue;
+    }
     const scope = surgicalWriteMask(finding.defectSubMask, authorizedWriteMask, draft.width, draft.height);
     const checkpoint = { ...raster, data: raster.data.slice() };
     const candidate = options.propose
@@ -122,5 +186,12 @@ export function repairSurgicalDamage(input: DamageInput, options: SurgicalRepair
     for (let i = 0; i < delta.changed.length; i++) if (delta.changed[i]) repairedMask[i] = 255;
     raster = { ...checkpoint, data: candidate!.data.slice() };
   }
-  return { raster, repairedMask, remaining, reached: baseline.reached, triggered: baseline.findings.length, adversarialRejected, rollbacks };
+  const paidFinding = remaining.find(finding => PAID_DAMAGE_KINDS.has(finding.kind)
+    && finding.defectSubMask.some((value, p) => value && rgbDistance(raster.data, p * 4, baseline.reference.data, p * 4) > 0));
+  const scope = paidFinding && paidWriteMask(paidFinding, input, raster);
+  const paidRepair = paidFinding && scope?.some(Boolean)
+    ? { finding: paidFinding, inspection: baseline, scope, markCore: input.markCore }
+    : undefined;
+  return { raster, repairedMask, remaining, reached: baseline.reached, triggered: baseline.findings.length, adversarialRejected, rollbacks,
+    ...(paidRepair ? { paidRepair } : {}) };
 }

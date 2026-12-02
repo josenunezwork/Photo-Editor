@@ -684,12 +684,15 @@ function rankPhysicalCandidates(input: RunLayerCompetitionInput, candidates: rea
     const corroborated = !fluxBlockedByInk && baselineFlux && flux.penalty < baselineFlux.penalty
       && corroboratesBoundaryFlux(witnesses, baselineFlux, flux);
     // Only removal is expected to reconstruct interrupted structure. A graphic can legitimately introduce an edge.
+    // Uncorroborated challengers cannot undercut baseline flux, but still pay their own worse flux so broken edges stay visible.
     const useFlux = kind === 'removal' && baselineFlux && (candidate === baseline || corroborated);
-    const fluxPenalty = useFlux ? flux.penalty : kind === 'removal' ? baselineFlux?.penalty ?? 0 : 0;
+    const fluxPenalty = kind !== 'removal' || !baselineFlux ? 0
+      : useFlux ? flux.penalty : Math.max(baselineFlux.penalty, flux.penalty);
+    const fluxAxis = kind === 'removal' && baselineFlux ? flux.penalty : 0;
     const speckle = score.speckle.meanSpeckleExcess ?? Math.max(0, score.speckle.meanAddedSpeckle - noiseFloor);
     const ink = ring?.residualInkChroma;
     const axes = insertion ? [seamExcess] : [
-      fluxPenalty, outerInkPenalty, seamExcess, Math.max(0, seam.p95AddedStep - noiseFloor), speckle,
+      fluxAxis, outerInkPenalty, seamExcess, Math.max(0, seam.p95AddedStep - noiseFloor), speckle,
       ...(ring ? [ring.colorOffset, ring.gradientRatioError, ring.chromaResidual,
         ink ? ink.residualPixels / ink.sourcePixels : 0] : []),
       ...(score.recolor ? [score.recolor.medianTargetDeltaE, score.recolor.targetChromaError,

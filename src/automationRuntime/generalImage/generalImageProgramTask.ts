@@ -35,6 +35,7 @@ import {
 } from '@/lib/automation/generalImage/reviewContract';
 import { deriveProgramChecks, pixelRectToNormRect, REFRAME_LAYER_ID } from '@/lib/automation/generalImage/measuredVerification';
 import { describeConcreteFixForDoubt } from '@/lib/automation/generalImage/layerProgramRepair';
+import { PAID_SURGICAL_TRACE_PREFIX } from '@/lib/automation/generalImage/surgicalRepair';
 import type {
   CandidateRankerFn,
   FindingResolution,
@@ -410,7 +411,7 @@ function cropReviewRaster(raster: Raster, { x, y, width, height }: PixelRect): R
   return { width, height, data };
 }
 
-function generativeLayerIds(program: LayerProgram): ReadonlySet<string> {
+function generativeLayerIds(program: LayerProgram): Set<string> {
   return new Set([...program.pre, ...program.post]
     .filter(layer => layer.kind === 'patch' && 'generative' in layer.source)
     .map(layer => layer.id));
@@ -1497,6 +1498,8 @@ export function createGeneralImageProgramTask<RequestToken>(
       const summary = prog.intent.map(i => i.say).join(' ') || LAYER_PROGRAM_COPY.draftReadyOnArrival;
       const activeWholePhoto = ports.clickScope.currentWholePhotoScope();
       const paidLayerIds = generativeLayerIds(prog);
+      const paidSurgery = execution.retainedPatches.filter(patch => patch.layerId.startsWith(PAID_SURGICAL_TRACE_PREFIX));
+      for (const patch of paidSurgery) paidLayerIds.add(patch.layerId);
       const generative = paidLayerIds.size > 0;
       const candidateAreaOrigin: GeneralImageAreaOrigin = userMask ? resolveGeneralImageAreaOrigin(captured.areaOrigin) : 'engine';
       const union = layerProgramKeepRegion(execution, source);
@@ -1558,7 +1561,8 @@ export function createGeneralImageProgramTask<RequestToken>(
         metRequirementIds: Object.freeze([]),
         ...(issuedFrameKeep && execution.reframeFrame !== null ? { frame: issuedFrameKeep.frameKeep.transform } : {}),
         ...(issuedFrameKeep?.frameKeep.resizeSource ? { resize: true as const } : {}),
-        ...(generative && lastGenerativePixelLock ? { pixelLock: lastGenerativePixelLock } : {}),
+        // Surgical output includes the incumbent's local edits, so the service-only lock summary describes a different raster.
+        ...(generative && paidSurgery.length === 0 && lastGenerativePixelLock ? { pixelLock: lastGenerativePixelLock } : {}),
         ...(activeWholePhoto
           ? { editScope: activeWholePhoto }
           : hasAreaScope

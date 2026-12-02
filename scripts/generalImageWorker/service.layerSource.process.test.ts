@@ -132,7 +132,7 @@ function createRealPythonRunner(options: { readonly includeLama?: boolean; reado
   };
 }
 
-function makePeriodicStripedPhoto(width: number, height: number): {
+function makePeriodicStripedPhoto(width: number, height: number, grainAmplitude = 0): {
   readonly asset: GeneralImageAsset;
   readonly cleanData: Uint8Array;
   readonly markBox: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
@@ -145,9 +145,12 @@ function makePeriodicStripedPhoto(width: number, height: number): {
     for (let x = 0; x < width; x += 1) {
       const o = (y * width + x) * 4;
       const shade = Math.round(x * 0.08);
-      cleanData[o] = Math.min(255, base + shade);
-      cleanData[o + 1] = Math.min(255, base + 8 + shade);
-      cleanData[o + 2] = Math.min(255, base + 16 + shade);
+      const grain = grainAmplitude > 0
+        ? (((x * 37 + y * 73 + (x ^ y) * 19) % (grainAmplitude * 2 + 1)) - grainAmplitude)
+        : 0;
+      cleanData[o] = Math.max(0, Math.min(255, base + shade + grain));
+      cleanData[o + 1] = Math.max(0, Math.min(255, base + 8 + shade + grain));
+      cleanData[o + 2] = Math.max(0, Math.min(255, base + 16 + shade + grain));
       cleanData[o + 3] = 255;
     }
   }
@@ -1709,7 +1712,8 @@ describe('worker /v1/layer-source real loopback execution & refusal routing', ()
   });
 
   it('keeps the physical winner after a real-worker comparison flips and attaches a concrete look fix', async () => {
-    const { asset, cleanData, markBox } = makePeriodicStripedPhoto(140, 140);
+    // Subtle surface grain keeps donor's micro-texture above flat match-ring's zero speckle so both finalists reach swapped review.
+    const { asset, cleanData, markBox } = makePeriodicStripedPhoto(140, 140, 4);
     const rankingRequests: GeneralImageModelRequest[] = [];
     let preferPlannedSource = false;
     const { worker } = await startLoopbackWorker({

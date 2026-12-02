@@ -32,7 +32,7 @@ import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/autoC
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentGraphSummaryV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { useEditorStore } from '@/state/editorStore';
 import { AskDecisionSlot } from './AskDecisionSlot';
-import { AskDraftBar } from './AskPhotoDraft';
+import { AskDraftBar, type AskSeamLoupeHandle } from './AskPhotoDraft';
 import { askCanReviewKeep, useAskKeep } from './useAskKeep';
 import { isAskKeepConfirmation } from '@/lib/automation/agent/creativePartner/steeringPhrases';
 import { AskHeader, AskHeaderOptions } from './AskHeader';
@@ -543,6 +543,7 @@ export function AskExperience(props: AskExperienceProps) {
   const [holding, setHolding] = useState(false);
   const beforeKeyHeld = useRef(false);
   const draftBarRef = useRef<HTMLElement | null>(null);
+  const seamLoupeRef = useRef<AskSeamLoupeHandle | null>(null);
   // MAGIC1 A2 item 1: strength of the newest unkept request, through the coordinator's own `set-strength`. A value the
   // person chose that has not landed yet keeps Keep in its quiet checking state (presentation only, never authority).
   const [strengthPending, setStrengthPending] = useState(false);
@@ -984,6 +985,8 @@ export function AskExperience(props: AskExperienceProps) {
         return;
       }
       event.preventDefault();
+      // The open 1:1 loupe is what Escape closes; the draft under it stays.
+      if (seamLoupeRef.current?.close()) return;
       // The composer hands focus to the draft bar on Escape. Holding the key must end at that handoff.
       if (!event.repeat && !discardDisabled) discardDraft();
     } else if (action === 'keep') {
@@ -1233,7 +1236,7 @@ export function AskExperience(props: AskExperienceProps) {
           ? <AskStraightenNudgeControl angleMillidegrees={draftStraightenAngle} disabled={!wordsSendable} onNudge={dir => sendWords(dir === 'less' ? 'Less' : 'More')} />
           : view.strength ? <Suspense fallback={null}><AskDraftStrength view={view} dispatch={onInput} onPending={setStrengthPending} /></Suspense> : null}
         keepLabel={view.decision?.kind === 'partial' ? ASK_COPY.keepPartial : ASK_COPY.keep}
-        discardDisabled={discardDisabled} onDiscard={discardDraft} barRef={draftBarRef}
+        discardDisabled={discardDisabled} onDiscard={discardDraft} barRef={draftBarRef} seamLoupeRef={seamLoupeRef}
         holding={holding} onHoldChange={setHolding} beforeAvailable={beforeAvailable} spotlight={spotlight} /> : null}
       {draftCrop ? <AskCropDraftOverlay crop={draftCrop} angleMillidegrees={draftStraightenAngle}
         disabled={keepControl.pending || view.publication === 'committing' || view.execution !== 'idle'}

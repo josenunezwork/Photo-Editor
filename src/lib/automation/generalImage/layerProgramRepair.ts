@@ -1,14 +1,16 @@
-import type { SurgicalRepairReceipt } from './layerProgramTypes';
 import { encodeLinear } from '@/lib/marketplace/color';
 import { sliceDestinationRoi } from './detailTransfer';
-import { dilateDamageMask } from './damageDetectors';
+import { buildDamageSourceExclusion } from './damageDetectors';
 import { computeRasterDigest, type LayerProgramExecutionResult } from './layerProgramRunner';
-import { previewNativeRoi, retainNativeRoi } from './nativeRoiExecution';
+import { padPixelRect, previewNativeRoi, retainNativeRoi } from './nativeRoiExecution';
 import { computePhotoPhysicsProfile } from './photoPhysicsProfile';
 import { isRemovalRequest } from './removalRequest';
 import { classifyCompetitionKind } from './sources/compete';
 import { buildCandidateContactSheet } from './reviewContract';
-import { boundedRepairDelta, repairSurgicalDamage, surgicalWriteMask } from './surgicalRepair';
+import {
+  boundedRepairDelta, PAID_SURGICAL_TRACE_PREFIX, repairSurgicalDamage, surgicalWriteMask, validatePaidSurgicalRepair,
+  type PaidSurgicalRepairEvidence,
+} from './surgicalRepair';
 import { isFrameExtensionMatte } from './frameExtensionMatte';
 import type {
   Attempt,
@@ -31,6 +33,7 @@ import type {
   Raster,
   ReframeSpec,
   RepairStep,
+  RgbCrop,
   Source,
 } from './layerProgramTypes';
 import { GENERAL_IMAGE_LAYER_PROGRAM_LIMITS, parseMatteExpr, type GeneralImageLayerProgramDiffReply } from './layerProgramContract';
@@ -1259,7 +1262,16 @@ export interface SurgicalLayerResult {
   readonly execution: LayerProgramExecutionResult;
   readonly layerId: string;
   readonly remaining: SurgicalLayerScope | null;
-  readonly receipt: SurgicalRepairReceipt;
+  readonly paid?: PaidSurgicalLayerScope;
+}
+
+interface PaidSurgicalLayerScope {
+  readonly roi: PixelRect;
+  readonly checkpoint: Raster;
+  readonly evidence: PaidSurgicalRepairEvidence;
+  readonly sourceSize: RasterSize;
+  readonly workingRoi: PixelRect;
+  readonly workingSource: Raster;
 }
 
 function damageBounds(mask: Uint8Array, roi: PixelRect): PixelRect | null {
@@ -1324,30 +1336,41 @@ export async function repairLayerProgramDraft(
   }
   if (!allowed.some(Boolean)) return null;
 
-  // Keep possible drop shadows out of the source donor pool. A Manhattan
-  // radius of 26 covers an 18-pixel shadow in any direction.
-  const sourceExclusion = dilateDamageMask(markCore, roi.width, roi.height, 26);
-  const input = { source, draft: crop, authorizedWriteMask: allowed, markCore, sourceExclusion,
-    sigmaFlat: computePhotoPhysicsProfile(source).sigmaFlat ?? 0 };
+  const sigmaFlat = computePhotoPhysicsProfile(source).sigmaFlat ?? 0;
+  const sourceExclusion = buildDamageSourceExclusion(source, crop, markCore, allowed, sigmaFlat);
+  const input = { source, draft: crop, authorizedWriteMask: allowed, markCore, sourceExclusion, sigmaFlat };
   const repaired = repairSurgicalDamage(input);
   if (!repaired.triggered) return null;
-  const receipt = {
-    reached: repaired.reached, triggered: repaired.triggered, adversarialRejected: repaired.adversarialRejected,
-    rollbacks: repaired.rollbacks, remaining: repaired.remaining.length,
-    repairedPixels: repaired.repairedMask.reduce((count, value) => count + Number(Boolean(value)), 0),
-  };
+  const nativeRollback = native && repaired.remaining.length > 0;
+  const paid = repaired.paidRepair ? {
+    roi, sourceSize: size, workingRoi: patch.roi, workingSource: patch.workingSource,
+    checkpoint: nativeRollback ? crop : repaired.raster, evidence: repaired.paidRepair,
+  } : undefined;
+  if (nativeRollback) return paid ? { layerId: layer.id, execution, remaining: null, paid } : null;
   const finding = repaired.remaining[0];
   const remainingMask = !native && finding
     ? surgicalWriteMask(finding.defectSubMask, allowed, roi.width, roi.height) : null;
   const bounds = remainingMask && damageBounds(remainingMask, roi);
   const remaining = remainingMask && bounds ? { roi, alpha: remainingMask, box: pixelRectToNormRect(bounds, raster.width, raster.height) } : null;
-  if (repaired.raster === crop) return { layerId: layer.id, execution, remaining, receipt };
+  const result = {
+    layerId: layer.id, remaining,
+    ...(paid ? { paid } : {}),
+  };
+  if (repaired.raster === crop) return { ...result, execution };
 
   const nativeRoi = retainNativeRoi(size, roi, crop.data, repaired.raster, repaired.repairedMask);
   const preview = native
     ? previewNativeRoi({ ...patch.roi, roi: patch.roi, data: sliceDestinationRoi(raster, patch.roi) }, nativeRoi, raster, patch.alpha)
     : repaired.raster;
-  const previewRoi = patch.roi;
+  return { ...result, execution: await appendSurgicalPatch(execution, patch.section, patch.roi, preview,
+    native ? new Uint8Array(patch.alpha.length) : repaired.repairedMask, nativeRoi, `$surgical:${layer.id}`) };
+}
+
+async function appendSurgicalPatch(
+  execution: LayerProgramExecutionResult, section: 'pre' | 'post', previewRoi: PixelRect, preview: Raster,
+  alpha: Uint8Array, nativeRoi: ReturnType<typeof retainNativeRoi>, layerId: string,
+): Promise<LayerProgramExecutionResult> {
+  const { raster } = execution;
   const data = raster.data.slice();
   for (let y = 0; y < previewRoi.height; y++) {
     const rowStart = y * preview.width * 4;
@@ -1355,32 +1378,84 @@ export async function repairLayerProgramDraft(
   }
   const next = { ...raster, data };
   const outputDigest = await computeRasterDigest(next);
-  if (outputDigest === execution.outputDigest) return { layerId: layer.id, execution, remaining, receipt };
+  if (outputDigest === execution.outputDigest) return execution;
   // Synthetic trace IDs never go on the wire or replace the planned layer.
-  const layerId = `$surgical:${layer.id}`;
   return {
-    layerId: layer.id,
-    remaining,
-    receipt,
-    execution: {
-      ...execution, raster: next, outputDigest,
-      traces: [...execution.traces, {
-        layerId, section: patch.section, kind: 'patch', parentDigest: execution.outputDigest, outputDigest,
-        layerHash: outputDigest, roi: previewRoi, fromCache: false, matteReliable: true,
-        changedPixels: receipt.repairedPixels, outsideMatteMaxDelta: 0,
-      }],
-      retainedPatches: [...execution.retainedPatches, {
-        layerId, section: patch.section, roi: previewRoi, sourceSize: { width: raster.width, height: raster.height }, patch: preview, workingSource: null,
-        alpha: native ? new Uint8Array(patch.alpha.length) : repaired.repairedMask, band: new Uint8Array(patch.alpha.length),
-        nativeRoi, detail: 'none', preserveAlpha: true, repairReceipt: receipt,
-      }],
-    },
+    ...execution, raster: next, outputDigest,
+    traces: [...execution.traces, {
+      layerId, section, kind: 'patch', parentDigest: execution.outputDigest, outputDigest,
+      layerHash: outputDigest, roi: previewRoi, fromCache: false, matteReliable: true,
+      changedPixels: nativeRoi.writes.reduce((count, value) => count + Number(Boolean(value)), 0), outsideMatteMaxDelta: 0,
+    }],
+    retainedPatches: [...execution.retainedPatches, {
+      layerId, section, roi: previewRoi, sourceSize: { width: raster.width, height: raster.height }, patch: preview, workingSource: null,
+      alpha, band: new Uint8Array(alpha.length), nativeRoi, detail: 'none', preserveAlpha: true,
+    }],
   };
 }
 
 type RasterSize = Pick<Raster, 'width' | 'height'>;
 
-export function surgicalScopeAt(scope: SurgicalLayerScope, raster: RasterSize): Uint8Array {
+/** Extract one source-bound crop with read-only context around the writable detector footprint. */
+export function prepareSurgicalDispatch(paid: PaidSurgicalLayerScope, source: Raster) {
+  const { roi, evidence, sourceSize, workingRoi, workingSource } = paid;
+  if (!sliceDestinationRoi(source, workingRoi).every((byte, i) => byte === workingSource.data[i])) return null;
+  const native = sourceSize.width !== source.width || sourceSize.height !== source.height;
+  const projected = (alpha: Uint8Array) => native
+    ? projectWriteScope(surgicalScopeAt({ roi, alpha }, sourceSize), sourceSize, source, workingRoi) : alpha;
+  const workingScope = projected(evidence.scope);
+  const bounds = damageBounds(workingScope, { x: 0, y: 0, width: workingRoi.width, height: workingRoi.height });
+  if (!bounds) return null;
+  const local = padPixelRect(bounds, workingRoi, 12);
+  const rect = { ...local, x: local.x + workingRoi.x, y: local.y + workingRoi.y };
+  const alpha = projectWriteScope(workingScope, workingRoi, workingRoi, local);
+  const core = projectWriteScope(projected(evidence.markCore), workingRoi, workingRoi, local);
+  const crop = { ...rect, roi: rect, data: sliceDestinationRoi(source, rect) };
+  return { crop, alpha, core, native };
+}
+
+/** Clip the service result to the frozen detector scope before evaluating it over the local draft. */
+export async function stageSurgicalServiceResult(
+  surgery: SurgicalLayerResult, dispatch: NonNullable<ReturnType<typeof prepareSurgicalDispatch>>,
+  generated: RgbCrop, landmarks: readonly PixelRect[],
+): Promise<LayerProgramExecutionResult | null> {
+  const { paid, execution, layerId } = surgery;
+  const expected = dispatch.crop.roi;
+  if (!paid || generated.roi.x !== expected.x || generated.roi.y !== expected.y
+    || generated.roi.width !== expected.width || generated.roi.height !== expected.height
+    || generated.width !== dispatch.crop.width || generated.height !== dispatch.crop.height
+    || generated.data.length !== generated.width * generated.height * 4) return null;
+  const { checkpoint, evidence, roi } = paid;
+  const candidate = { ...checkpoint, data: checkpoint.data.slice() };
+  const returnedScope = new Uint8Array(evidence.scope.length);
+  const { raster } = execution;
+  for (let y = 0; y < roi.height; y++) for (let x = 0; x < roi.width; x++) {
+    const p = y * roi.width + x;
+    if (evidence.scope[p] !== 255) continue;
+    // Use a returned sample only when its entire native footprint was authorized at dispatch.
+    const wx = Math.floor((roi.x + x + 0.5) * raster.width / paid.sourceSize.width) - expected.x;
+    const wy = Math.floor((roi.y + y + 0.5) * raster.height / paid.sourceSize.height) - expected.y;
+    if (wx < 0 || wx >= expected.width || wy < 0 || wy >= expected.height) continue;
+    const sample = wy * expected.width + wx;
+    if (dispatch.alpha[sample] !== 255) continue;
+    const i = sample * 4;
+    if (generated.data[i + 3] !== 255) return null;
+    returnedScope[p] = 255;
+    candidate.data.set(generated.data.subarray(i, i + 3), p * 4);
+  }
+  const checked = validatePaidSurgicalRepair(checkpoint, candidate, { ...evidence, scope: returnedScope }, landmarks);
+  const originalPatch = execution.retainedPatches.find(patch => patch.layerId === layerId);
+  if (!checked || !originalPatch) return null;
+  const native = retainNativeRoi(paid.sourceSize, roi, checkpoint.data, checked.raster, checked.changed);
+  const preview = dispatch.native
+    ? previewNativeRoi({ ...expected, roi: expected, data: sliceDestinationRoi(raster, expected) }, native, raster, dispatch.alpha)
+    : { ...expected, data: sliceDestinationRoi(checked.raster, { ...expected, x: expected.x - roi.x, y: expected.y - roi.y }) };
+  const alpha = dispatch.native ? dispatch.alpha
+    : projectWriteScope(checked.changed, checkpoint, checkpoint, { ...expected, x: expected.x - roi.x, y: expected.y - roi.y });
+  return appendSurgicalPatch(execution, originalPatch.section, expected, preview, alpha, native, PAID_SURGICAL_TRACE_PREFIX + layerId);
+}
+
+export function surgicalScopeAt(scope: Pick<SurgicalLayerScope, 'roi' | 'alpha'>, raster: RasterSize): Uint8Array {
   const alpha = new Uint8Array(raster.width * raster.height);
   for (let y = 0; y < scope.roi.height; y++) {
     const start = y * scope.roi.width;
@@ -1393,6 +1468,7 @@ export function surgicalScopeAt(scope: SurgicalLayerScope, raster: RasterSize): 
 export async function surgicalCandidateWins(
   before: Raster, incumbent: Raster, candidate: Raster, scope: Uint8Array,
   layerId: string, intent: string, rank: CandidateRankerFn, signal: AbortSignal,
+  includeDifference = false,
 ): Promise<{ accepted: boolean; calls: number }> {
   const delta = boundedRepairDelta(incumbent, candidate, scope);
   if (!delta || delta.peak < 4 || signal.aborted || before.width !== incumbent.width || before.height !== incumbent.height) {
@@ -1412,12 +1488,20 @@ export async function surgicalCandidateWins(
     const sheet = buildCandidateContactSheet({
       before, matte: { roi, alpha: scope, band: new Uint8Array(0), reliable: true }, candidates, disagreementAt,
     });
+    let amplifiedDifference: Raster | undefined;
+    if (includeDifference) {
+      const left = sliceDestinationRoi(incumbent, sheet.cropRoi);
+      const right = sliceDestinationRoi(candidate, sheet.cropRoi);
+      amplifiedDifference = { ...sheet.cropRoi,
+        data: left.map((value, i) => i % 4 === 3 ? 255 : Math.min(255, 4 * Math.abs(value - right[i]!))) };
+    }
     const expected = first === candidate ? 'A' : 'B';
     const other = expected === 'A' ? 'B' : 'A';
     calls++;
     try {
       const decision = await rank({
         layerId, intent, contactSheet: sheet.sheet, cropNormRect: sheet.cropNormRect, pairwise: true,
+        ...(amplifiedDifference ? { amplifiedDifference } : {}),
         candidates: candidates.map(({ id, label }) => ({
           candidateId: id, label, sourceKind: 'patch', measuredScore: 0, summary: 'Compare the localized repair.',
         })),

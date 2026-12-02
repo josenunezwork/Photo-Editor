@@ -8,7 +8,7 @@
 // 7. Preview Cleanup — audition leases, dismissal, and disposal.
 // Search for "── N." to jump. Readers that parse this file as text: none.
 
-import { ASK_RISK_EDIT, ASK_RISK_PROTECTED, centerAskRiskWindow, computePeakRiskWindows, type AskSpotlightImage } from '@/lib/automation/agent/creativePartner/askSpotlight';
+import { ASK_RISK_EDIT, ASK_RISK_PROTECTED, askMarkRepairWritesAt, centerAskRiskWindow, computePeakRiskWindows, type AskSpotlightImage } from '@/lib/automation/agent/creativePartner/askSpotlight';
 import { computePhotoPhysicsProfile } from '@/lib/automation/generalImage/photoPhysicsProfile';
 import {
   commitCreativePartnerProductDraftV1, prepareCreativePartnerProductPreviewV1, shopEditsInGraphV1,
@@ -1239,6 +1239,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         || draft.width !== before.width || draft.height !== before.height || c.split.crop || c.split.straighten || c.split.frameSubject) return null;
       const { width, height } = before;
       const patch = c.markRepair?.patch;
+      const patchWritesAt = c.markRepair ? askMarkRepairWritesAt(c.markRepair.patch, c.markRepair.pixels) : null;
       const protectedRegion = c.protection?.binding.regionId;
       const masks = c.masks.filter(({ region }) => region.width === width && region.height === height
         && (region.regionId === protectedRegion || c.draft.graph.operations.some(op => op.scope.kind === 'region' && op.scope.regionId === region.regionId)));
@@ -1248,8 +1249,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         for (const { alpha8, region } of masks) {
           if (alpha8[y * width + x]! >= 128) flags |= region.regionId === protectedRegion ? ASK_RISK_PROTECTED : ASK_RISK_EDIT;
         }
-        if (patch && x >= patch.x && y >= patch.y && x < patch.x + patch.width && y < patch.y + patch.height
-          && patch.core[(y - patch.y) * patch.width + x - patch.x]) flags |= ASK_RISK_EDIT;
+        if (patchWritesAt?.(x, y)) flags |= ASK_RISK_EDIT;
         return flags;
       };
       const currentFrame = () => !signal.aborted && adapter.isFrameCurrent(frame);

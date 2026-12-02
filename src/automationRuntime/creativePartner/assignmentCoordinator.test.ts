@@ -1865,3 +1865,77 @@ describe('measured balanced-photo requests', () => {
     expect(f.controller.client.getView().publicationReview).toBeNull();
   });
 });
+
+describe('comparative steering across draft turns', () => {
+  const warmth = (view: CreativeAssignmentViewV1) => {
+    const op = view.currentDraft?.graph.operations.find(item => item.kind === 'temperature');
+    return op?.kind === 'temperature' ? op.temperaturePermille : 0;
+  };
+  function steering(options: Partial<CreativeAssignmentCoordinatorOptionsV1> = {}) {
+    const f = fixture(false, options);
+    f.stages.interpret.mockImplementation(async request => interpretCreativeAssignmentLocallyV1(request));
+    const say = async (text: string) => {
+      const before = f.controller.client.getView().viewRevision;
+      expect(f.send(text).code).toBe('accepted');
+      await until(f.controller, view => view.viewRevision > before && view.execution === 'idle');
+      return warmth(f.controller.client.getView());
+    };
+    return { ...f, say };
+  }
+
+  it('lets repeated "cooler" after an opening "Make it warmer" travel past the photo, as after any other opening', async () => {
+    const trails: number[][] = [];
+    for (const opening of ['Make it warmer', 'warm up the photo']) {
+      const f = steering();
+      const trail = [await f.say(opening)];
+      for (let turn = 0; turn < 4; turn++) trail.push(await f.say('cooler'));
+      trails.push(trail);
+    }
+    expect(trails[0]![0]).toBe(480);
+    for (let turn = 1; turn < trails[0]!.length; turn++) expect(trails[0]![turn]).toBeLessThan(trails[0]![turn - 1]!);
+    expect(trails[0]!.at(-1)).toBeLessThan(0);
+    expect(trails[0]).toEqual(trails[1]);
+  });
+
+  it('reaches a cool target within an eighth of the range in three comparisons after "Make it warmer"', async () => {
+    const f = steering();
+    let value = await f.say('Make it warmer');
+    for (let turn = 0; turn < 3; turn++) value = await f.say(value > -500 ? 'cooler' : 'warmer');
+    expect(Math.abs(value - -500)).toBeLessThanOrEqual(250);
+  });
+
+  it.each(['Make it warmer', 'warm up the photo'])('"slightly cooler" after "%s" steps toward the photo without crossing it', async (opening) => {
+    const f = steering();
+    const warm = await f.say(opening);
+    const slight = await f.say('slightly cooler');
+    expect(slight).toBeLessThan(warm);
+    expect(slight).toBeGreaterThanOrEqual(0);
+  });
+
+  it('serves "too far, back off slightly" after a taste pick as a partial step back toward the photo', async () => {
+    const render = vi.fn<CreativeAssignmentStagePortsV1['render']>(async (request) => prepared(request));
+    const f = steering({ taste: { render, screen: async () => 'distinct' } });
+    expect(await f.say('Make it warmer')).toBe(480);
+    const slotSeed = vi.spyOn(crypto, 'getRandomValues').mockReturnValueOnce(Uint32Array.of(0));
+    try {
+      f.controller.client.dispatch({ type: 'start-taste', context: f.controller.client.getView().inputContext! });
+      await until(f.controller, (view) => view.execution === 'awaiting-choice' && view.decision?.kind === 'taste');
+    } finally {
+      slotSeed.mockRestore();
+    }
+    const question = f.controller.client.getView();
+    f.controller.client.dispatch({ type: 'answer-taste', decisionId: question.decision!.decisionId, answer: 'prefer-a', context: question.inputContext! });
+    await until(f.controller, (view) => view.execution === 'awaiting-choice' && view.decision?.decisionId.endsWith('question-1') === true);
+    const second = f.controller.client.getView();
+    f.controller.client.dispatch({ type: 'finish-taste', decisionId: second.decision!.decisionId, context: second.inputContext! });
+    await until(f.controller, (view) => view.execution === 'idle' && view.decision === null);
+    const picked = warmth(f.controller.client.getView());
+    expect(picked).not.toBe(480);
+    expect(picked).toBeGreaterThan(0);
+    const backedOff = await f.say('too far, back off slightly');
+    const clause = f.controller.client.getView().brief?.clauses.find(item => item.wording === 'too far, back off slightly');
+    expect(clause?.assessment).not.toBe('unserved');
+    expect(backedOff).toBeGreaterThan(0);
+    expect(backedOff).toBeLessThan(picked);
+  });
+});

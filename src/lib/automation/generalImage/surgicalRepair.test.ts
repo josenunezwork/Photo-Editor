@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { DamageInput } from './damageDetectors';
-import { boundedRepairDelta, repairSurgicalDamage, surgicalWriteMask } from './surgicalRepair';
+import { detectDamage, type DamageInput } from './damageDetectors';
+import { boundedRepairDelta, repairSurgicalDamage, surgicalWriteMask, validatePaidSurgicalRepair } from './surgicalRepair';
 
 const width = 32, height = 24;
 const at = (x: number, y: number) => y * width + x;
@@ -84,5 +84,43 @@ describe('surgical repair', () => {
     expect(proposed.triggered).toBeGreaterThan(0);
     expect(proposed.rollbacks).toBe(proposed.triggered);
     expect(proposed.raster).toBe(input.draft);
+  });
+
+  it('rejects a weak shadow repair before review and preserves a neighbouring hardware witness', () => {
+    const input = seam();
+    const { source, draft, markCore, authorizedWriteMask } = input;
+    for (let p = 0; p < markCore.length; p++) {
+      draft.data.set([130, 130, 130], p * 4);
+    }
+    for (let y = 8; y < 13; y++) for (let x = 18; x < 23; x++) {
+      draft.data.set([90, 90, 90], at(x, y) * 4);
+    }
+    for (let y = 12; y < 15; y++) for (let x = 25; x < 28; x++) {
+      draft.data.set([57, 57, 57], at(x, y) * 4);
+    }
+    const inspection = detectDamage(input);
+    const repair = repairSurgicalDamage(input, { propose: () => null });
+    const evidence = repair.paidRepair!;
+    expect(evidence.finding.kind).toBe('knockout-shadow-cloud');
+    expect(inspection.findings.some(item => item.kind === 'erased-or-duplicated-hardware')).toBe(true);
+    const makeCandidate = (shadowLuma: number) => {
+      const candidate = { ...draft, data: draft.data.slice() };
+      for (let p = 0; p < markCore.length; p++) {
+        if (evidence.finding.defectSubMask[p]) candidate.data.set([shadowLuma, shadowLuma, shadowLuma], p * 4);
+      }
+      return candidate;
+    };
+    expect(validatePaidSurgicalRepair(draft, makeCandidate(95), evidence, [])).toBeNull();
+    const candidate = makeCandidate(130);
+    const checked = validatePaidSurgicalRepair(draft, candidate, evidence, []);
+    expect(checked).not.toBeNull();
+    expect(checked?.raster.data[at(25, 12) * 4]).toBe(source.data[at(25, 12) * 4]);
+    const attack = makeCandidate(130);
+    attack.data[at(15, 11) * 4] = 231;
+    expect(authorizedWriteMask[at(15, 11)]).toBe(0);
+    expect(validatePaidSurgicalRepair(draft, attack, evidence, [])).toBeNull();
+    console.info('validatePaidSurgicalRepair', {
+      reached: 3, triggered: Number(checked !== null), adversarialRejected: 2,
+    });
   });
 });

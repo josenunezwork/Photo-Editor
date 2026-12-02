@@ -11,9 +11,11 @@ import {
   isLocalizedDoubtBox,
   nextRepair,
   nextRepairWithContext,
+  prepareSurgicalDispatch,
   recordLayerProgramAttempt,
   repairLayerProgramDraft,
   surgicalCandidateWins,
+  stageSurgicalServiceResult,
   resolveRepairActionForDoubt,
   spliceLayerProgramRepair,
   tryParametricFollowupDiff,
@@ -27,6 +29,11 @@ import { sliceDestinationRoi } from './detailTransfer';
 import { projectWriteScope } from './matteExpr';
 import { previewNativeRoi, retainNativeRoi } from './nativeRoiExecution';
 import { REVIEW_PRIMITIVES } from './reviewContract';
+import { dilateDamageMask } from './damageDetectors';
+import { paidMarkSourceScope } from './paidMarkFootprint';
+import { runSourceWithContext } from './sources/runSource';
+import * as surgeryModule from './surgicalRepair';
+import { createPaidPatchCache } from '@/automationRuntime/generalImage/paidPatchCache';
 
 const baseProgram: LayerProgram = {
   programId: 'prog-1',
@@ -610,5 +617,303 @@ describe('scoped repair comparison', () => {
       expect(result).toEqual({ accepted: false, calls: 0 });
     }
     expect(rank).not.toHaveBeenCalled();
+  });
+});
+
+describe('detector-scoped image service fallback', () => {
+  it('keeps fractional-scale crop samples out of fenced native footprints', async () => {
+    const size = { width: 12, height: 12 };
+    const roi = { x: 0, y: 0, ...size };
+    const working = { width: 7, height: 7 };
+    const workingRoi = { x: 0, y: 0, ...working };
+    const flat = ({ width, height }: Pick<Raster, 'width' | 'height'>): Raster => ({
+      width, height, data: Uint8Array.from({ length: width * height * 4 }, (_, i) => i % 4 === 3 ? 255 : 130),
+    });
+    const source = flat(size);
+    const draft = flat(size);
+    const workingSource = flat(working);
+    const scope = new Uint8Array(size.width * size.height).fill(255);
+    const protectedPixel = 5 * size.width + 6;
+    scope[protectedPixel] = 0;
+    const defectSubMask = new Uint8Array(scope.length);
+    for (const y of [3, 4]) for (const x of [3, 4]) {
+      const p = y * size.width + x;
+      defectSubMask[p] = 255;
+      draft.data.set([90, 90, 90], p * 4);
+    }
+    const initial = retainNativeRoi(size, roi, source.data, draft, scope);
+    const alpha = new Uint8Array(working.width * working.height).fill(255);
+    const baseline = previewNativeRoi({ ...workingSource, roi: workingRoi }, initial, working, alpha);
+    const execution: LayerProgramExecutionResult = {
+      raster: baseline, outputDigest: await computeRasterDigest(baseline), steerEpoch: 0, target: 'preview',
+      cacheHits: 0, cacheMisses: 1, reframeFromCache: false, reframeFrame: null, retainedAdjustments: [], aborted: false,
+      traces: [{ section: 'pre', layerId: 'mark', kind: 'patch', parentDigest: '', layerHash: 'base', outputDigest: 'first',
+        fromCache: false, roi: workingRoi, matteReliable: true, changedPixels: 4, outsideMatteMaxDelta: 0 }],
+      retainedPatches: [{
+        section: 'pre', layerId: 'mark', roi: workingRoi, sourceSize: working,
+        patch: baseline, workingSource, alpha, band: new Uint8Array(alpha.length), detail: 'none', nativeRoi: initial,
+      }],
+    };
+    const finding = { kind: 'broken-rail-or-silhouette' as const, defectSubMask, pixels: 4 };
+    const paid = { roi, workingRoi, workingSource, sourceSize: size, checkpoint: draft, evidence: {
+      finding, scope, markCore: new Uint8Array(scope.length),
+      inspection: { reference: source, referenceMask: scope, observedReferenceMask: scope,
+        findings: [finding], reached: scope.length, adversarialRejected: 1 },
+    } };
+    const dispatch = prepareSurgicalDispatch(paid, workingSource)!;
+    expect(dispatch.native).toBe(true);
+    const forbiddenSample = 3 * dispatch.crop.width + 3;
+    expect(dispatch.alpha[forbiddenSample]).toBe(0);
+    const generated = { ...dispatch.crop, data: dispatch.crop.data.slice() };
+    generated.data.set([255, 12, 255], forbiddenSample * 4);
+    const result = await stageSurgicalServiceResult({ execution, layerId: 'mark', remaining: null, paid }, dispatch, generated, []);
+    expect(result).not.toBeNull();
+    expect(result!.raster.data.subarray(forbiddenSample * 4, forbiddenSample * 4 + 4))
+      .toEqual(baseline.data.subarray(forbiddenSample * 4, forbiddenSample * 4 + 4));
+    const steps = buildLayerProgramOperationRaster(result!).programSteps!;
+    const kept = await renderNativeLayerProgramPublication(source, steps, new AbortController().signal, scope);
+    expect(kept.after.data).toEqual(source.data);
+    expect(result!.retainedPatches.at(-1)!.nativeRoi!.writes[protectedPixel]).toBe(0);
+  });
+
+  it.each(['accept', 'reject-position-bias', 'no-consent', 'no-allowance', 'no-preview-sharing', 'no-review-allowance', 'person', 'stop'] as const)(
+    'keeps the renderer and image service bound to the detector fence (%s)', async mode => {
+      const { source, truth, draft, atlas, program, size, mask, pixel } = removalDraft();
+      const protectedPixel = pixel(39, 20);
+      const translucentPixel = pixel(43, 19);
+      for (let y = 17; y < 22; y++) for (let x = 30; x < 59; x++) {
+        const p = pixel(x, y);
+        truth.data.set([55, 57, 59, 255], p * 4);
+        source.data.set(truth.data.subarray(p * 4, p * 4 + 4), p * 4);
+      }
+      draft.data.set(truth.data);
+      for (let y = 16; y < 23; y++) for (let x = 40; x < 48; x++) {
+        const p = pixel(x, y);
+        draft.data.set([130, 130, 130, 255], p * 4);
+      }
+      for (const raster of [source, truth, draft]) raster.data[translucentPixel * 4 + 3] = 119;
+      const repair = surgeryModule.repairSurgicalDamage;
+      let detectorRuns = 0;
+      let triggered = 0;
+      let rejected = 0;
+      const detector = vi.spyOn(surgeryModule, 'repairSurgicalDamage').mockImplementation(input => {
+        // Exercise the real detector while simulating a local operator that cannot produce a proposal.
+        const result = repair(input, { propose: () => null });
+        detectorRuns++;
+        triggered += result.triggered;
+        rejected += result.adversarialRejected;
+        return result;
+      });
+      const abort = new AbortController();
+      const people = new Uint8Array(mask.length);
+      let rankCalls = 0;
+      const rank = vi.fn<CandidateRankerFn>(async () => {
+        const winner = ++rankCalls === 1 || mode === 'reject-position-bias' ? 'B' : 'A';
+        return { winner, ranking: [winner, winner === 'A' ? 'B' : 'A'], reason: 'Relative pick.', defectBox: null };
+      });
+      type GenerativePort = NonNullable<NonNullable<Parameters<typeof runSourceWithContext>[4]>['runGenerative']>;
+      const service = vi.fn<GenerativePort>(async request => {
+        expect(request.cropOnly).toBe(true);
+        expect(request.patchKind).toBe('surgical-repair');
+        expect(request.refs).toEqual([]);
+        const { rgbCrop, alpha } = request;
+        expect(rgbCrop.width * rgbCrop.height).toBeLessThan(size.width * size.height);
+        expect(alpha.some(Boolean)).toBe(true);
+        for (const protectedIndex of [protectedPixel, translucentPixel]) {
+          const x = protectedIndex % size.width - rgbCrop.roi.x;
+          const y = Math.floor(protectedIndex / size.width) - rgbCrop.roi.y;
+          expect(x).toBeGreaterThanOrEqual(0);
+          expect(y).toBeGreaterThanOrEqual(0);
+          expect(x).toBeLessThan(rgbCrop.width);
+          expect(y).toBeLessThan(rgbCrop.height);
+          expect(alpha[y * rgbCrop.width + x]).toBe(0);
+        }
+        const bytes = sliceDestinationRoi(truth, rgbCrop.roi);
+        for (let p = 0; p < alpha.length; p++) {
+          if (alpha[p]) continue;
+          bytes[p * 4] = 255;
+        }
+        if (mode === 'stop') abort.abort();
+        return { ...rgbCrop, data: bytes };
+      });
+      const arrivals: LayerProgramExecutionResult[] = [];
+      const cache = createPaidPatchCache();
+      const run = () => runLayerProgramFlow({
+        programId: program.programId, sourceSha256: program.sourceSha256, goal: 'Remove the printed mark.',
+        existingProgram: program, workingSource: source, atlas, pace: 'until-complete', sharePreviews: mode !== 'no-preview-sharing',
+        imageServicesAllowed: mode !== 'no-consent', hasImageServiceCapacity: () => mode !== 'no-allowance',
+        hasPaidComparisonCapacity: () => mode !== 'no-review-allowance',
+        paidPatchCache: cache,
+        checkPaidPatchPeople: async () => {
+          if (mode === 'person') people[pixel(44, 18)] = 255;
+          return true;
+        },
+        resolvePersonMask: () => people,
+        steerEpoch: 0, signal: abort.signal, isSteerEpochCurrent: () => true, rankLayerCandidates: rank,
+        review: async () => ({ state: 'clean', doubts: [] }), propose: async () => null,
+        scene: { working: size, native: size, backdrop: 'uncertain', subject: null, tilt: null, markRemoval: true,
+          corners: [], parts: [], logoReference: false, upscale: false, generativeEditAvailable: true },
+        writePermissionMask: { alpha: mask, size }, competitionConfig: { enabledKinds: { removal: false } },
+        groundQuery: () => { throw new Error('The mark is already grounded.'); },
+        runSource: (step, crop, alpha, ring) => {
+          if ('generative' in step) {
+            expect(arrivals).toHaveLength(1);
+            expect(paidMarkSourceScope(step)?.alpha).toEqual(alpha);
+            return runSourceWithContext(step, crop, alpha, ring, { runGenerative: service });
+          }
+          return { ...crop, data: sliceDestinationRoi(draft, crop.roi) };
+        },
+        onDraftArrived: ({ execution }) => { arrivals.push(execution); },
+      });
+      try {
+        const result = await run();
+        expect(detectorRuns).toBeGreaterThan(0);
+        expect(triggered).toBeGreaterThan(0);
+        const sent = mode === 'accept' || mode === 'reject-position-bias' || mode === 'stop';
+        expect(service).toHaveBeenCalledTimes(Number(sent));
+        expect(rank).toHaveBeenCalledTimes(mode === 'accept' || mode === 'reject-position-bias' ? 2 : 0);
+        expect(arrivals).toHaveLength(mode === 'accept' ? 2 : 1);
+        expect(result.status).toBe(mode === 'stop' ? 'aborted' : 'completed');
+        const first = arrivals[0]!;
+        const last = arrivals.at(-1)!;
+        if (mode !== 'accept') {
+          expect(last).toBe(first);
+          return;
+        }
+        const attempt = result.program?.attempts.at(-1);
+        expect(attempt).toMatchObject({ rung: surgeryModule.PAID_SURGICAL_REPAIR_RUNG, outcome: 'applied' });
+        expect(rank.mock.calls.every(([request]) => request.amplifiedDifference?.data.some((value, i) => i % 4 !== 3 && value > 0)))
+          .toBe(true);
+        const paid = last.retainedPatches.at(-1)!.nativeRoi!;
+        const proof = detector.mock.results[0]?.value.paidRepair as surgeryModule.PaidSurgicalRepairEvidence;
+        expect(proof.finding.kind).toBe('broken-rail-or-silhouette');
+        const dispatched = service.mock.calls[0]![0];
+        const allowed = dilateDamageMask(proof.finding.defectSubMask, paid.roi.width, paid.roi.height, 6);
+        const steps = buildLayerProgramOperationRaster(last).programSteps!;
+        const kept = await renderNativeLayerProgramPublication(source, steps, abort.signal, mask);
+        expect(kept.after.data).toEqual(last.raster.data);
+        expect(steps).toHaveLength(2);
+        const afterData = kept.after.data;
+        for (const p of [protectedPixel, translucentPixel]) {
+          expect(afterData.subarray(p * 4, p * 4 + 4)).toEqual(first.raster.data.subarray(p * 4, p * 4 + 4));
+        }
+        let outside = 0;
+        let changed = 0;
+        for (let p = 0; p < paid.writes.length; p++) {
+          changed += Number(Boolean(paid.writes[p]));
+          outside += Number(Boolean(paid.writes[p] && !allowed[p]));
+        }
+        expect(changed).toBeGreaterThan(0);
+        expect(outside).toBe(0);
+        expect(dispatched.alpha.some(Boolean)).toBe(true);
+        expect(cache.claimSurgicalAttempt(program.sourceSha256, 'mark')).toBe(false);
+        console.info('runPaidSurgery', { reached: detectorRuns, triggered, adversarialRejected: rejected, changed, outside });
+      } finally {
+        detector.mockRestore();
+      }
+    },
+  );
+
+  it('reaches unforced paid repair on an occluded broken rail and repairs a corroborated D2 shadow via shared geometry', async () => {
+    const size = { width: 64, height: 48 };
+    const roi = { x: 0, y: 0, ...size };
+    const pixel = (x: number, y: number) => y * size.width + x;
+    const baseData = () => Uint8Array.from({ length: size.width * size.height * 4 }, (_, i) => i % 4 === 3 ? 255 : 150);
+    const mask = new Uint8Array(size.width * size.height);
+    const protectedPixel = pixel(30, 10);
+    for (let y = 2; y < size.height - 2; y++) for (let x = 2; x < size.width - 2; x++) {
+      if (pixel(x, y) !== protectedPixel) mask[pixel(x, y)] = 255;
+    }
+
+    // Part A: corroborated D2 knockout shadow inside markCore with observed rim outside markCore.
+    const shadowSource = { ...size, data: baseData() };
+    const shadowDraft = { ...size, data: baseData() };
+    const shadowCore = new Uint8Array(mask.length);
+    for (let y = 14; y <= 32; y++) for (let x = 20; x <= 22; x++) {
+      shadowCore[pixel(x, y)] = 255;
+      shadowSource.data.set([220, 36, 28, 255], pixel(x, y) * 4);
+    }
+    for (let y = 16; y <= 30; y++) for (let x = 26; x <= 33; x++) {
+      shadowCore[pixel(x, y)] = 255;
+      shadowSource.data.set([108, 108, 108, 255], pixel(x, y) * 4);
+      shadowDraft.data.set([108, 108, 108, 255], pixel(x, y) * 4);
+    }
+    for (let y = 16; y <= 30; y++) for (let x = 17; x <= 19; x++) {
+      shadowDraft.data.set([186, 186, 186, 255], pixel(x, y) * 4);
+    }
+    const shadowAtlas: PartAtlas = {
+      workingSize: size, nativeSize: size,
+      getMask: (_part, _grid, box = roi) => projectWriteScope(mask, size, size, box),
+      getMarkCore: (_part, _grid, box = roi) => projectWriteScope(shadowCore, size, size, box),
+      isReliable: () => true, listParts: () => ['mark'], listPicks: () => [],
+    };
+    const program: LayerProgram = { ...baseProgram, reframe: null, post: [], queries: [],
+      intent: [{ id: 'remove-intent', say: 'Remove the printed mark.', layerId: 'mark' }],
+      pre: [{ id: 'mark', kind: 'patch', where: { part: 'mark' }, source: { op: 'remove-mark', params: {} }, detail: 'none' }] };
+    const shadowFlow = await runLayerProgramFlow({
+      programId: 'shadow-overlap', sourceSha256: 'shadow-overlap', goal: 'Remove the printed mark.',
+      existingProgram: program, workingSource: shadowSource, atlas: shadowAtlas, pace: 'until-complete',
+      imageServicesAllowed: false, sharePreviews: false, steerEpoch: 0, signal: new AbortController().signal,
+      isSteerEpochCurrent: () => true, review: async () => ({ state: 'clean', doubts: [] }), propose: async () => null,
+      scene: { working: size, native: size, backdrop: 'uncertain', subject: null, tilt: null,
+        corners: [], parts: [], logoReference: false, upscale: false },
+      writePermissionMask: { alpha: mask, size }, competitionConfig: { enabledKinds: { removal: false } },
+      groundQuery: () => { throw new Error('The mark is already grounded.'); },
+      runSource: (_step, crop) => ({ ...crop, data: sliceDestinationRoi(shadowDraft, crop.roi) }),
+    });
+    expect(shadowFlow.status).toBe('completed');
+    if (shadowFlow.status === 'completed') {
+      expect(shadowFlow.execution.raster.data[pixel(29, 22) * 4]).toBe(150);
+    }
+
+    // Part B: unforced paid surgical dispatch on an occluded broken rail crossing markCore (no propose stub).
+    const railTruth = { ...size, data: baseData() };
+    for (let y = 20; y <= 24; y++) for (let x = 6; x < 58; x++) railTruth.data.set([28, 30, 32, 255], pixel(x, y) * 4);
+    const railSource = { ...size, data: railTruth.data.slice() };
+    const railDraft = { ...size, data: railTruth.data.slice() };
+    const railCore = new Uint8Array(mask.length);
+    for (let y = 14; y <= 30; y++) for (let x = 24; x <= 40; x++) {
+      railCore[pixel(x, y)] = 255;
+      railSource.data.set([210, 42, 34, 255], pixel(x, y) * 4);
+    }
+    for (let y = 20; y <= 24; y++) for (let x = 18; x <= 46; x++) railDraft.data.set([150, 150, 150, 255], pixel(x, y) * 4);
+    const railAtlas: PartAtlas = {
+      workingSize: size, nativeSize: size,
+      getMask: (_part, _grid, box = roi) => projectWriteScope(mask, size, size, box),
+      getMarkCore: (_part, _grid, box = roi) => projectWriteScope(railCore, size, size, box),
+      isReliable: () => true, listParts: () => ['mark'], listPicks: () => [],
+    };
+    let rankCalls = 0;
+    const rank = vi.fn<CandidateRankerFn>(async () => {
+      const winner = ++rankCalls === 1 ? 'B' : 'A';
+      return { winner, ranking: [winner, winner === 'A' ? 'B' : 'A'], reason: 'Relative pick.', defectBox: null };
+    });
+    type GenerativePort = NonNullable<NonNullable<Parameters<typeof runSourceWithContext>[4]>['runGenerative']>;
+    const service = vi.fn<GenerativePort>(async request => ({ ...request.rgbCrop, data: sliceDestinationRoi(railTruth, request.rgbCrop.roi) }));
+    const signal = new AbortController().signal;
+    const railFlow = await runLayerProgramFlow({
+      programId: 'rail-unforced', sourceSha256: 'rail-unforced', goal: 'Remove the printed mark.',
+      existingProgram: program, workingSource: railSource, atlas: railAtlas, pace: 'until-complete',
+      imageServicesAllowed: true, sharePreviews: true, steerEpoch: 0, signal, isSteerEpochCurrent: () => true,
+      checkPaidPatchPeople: async () => true, rankLayerCandidates: rank,
+      review: async () => ({ state: 'clean', doubts: [] }), propose: async () => null,
+      scene: { working: size, native: size, backdrop: 'uncertain', subject: null, tilt: null, markRemoval: true,
+        corners: [], parts: [], logoReference: false, upscale: false, generativeEditAvailable: true },
+      writePermissionMask: { alpha: mask, size }, competitionConfig: { enabledKinds: { removal: false } },
+      groundQuery: () => { throw new Error('The mark is already grounded.'); },
+      runSource: (step, crop, alpha, ring) => 'generative' in step
+        ? runSourceWithContext(step, crop, alpha, ring, { runGenerative: service })
+        : { ...crop, data: sliceDestinationRoi(railDraft, crop.roi) },
+    });
+    expect(railFlow.status).toBe('completed');
+    expect(service).toHaveBeenCalledTimes(1);
+    expect(rank).toHaveBeenCalledTimes(2);
+    if (railFlow.status === 'completed') {
+      expect(railFlow.execution.raster.data[pixel(32, 22) * 4]).toBe(28);
+      expect(railFlow.execution.raster.data[protectedPixel * 4]).toBe(150);
+      const steps = buildLayerProgramOperationRaster(railFlow.execution).programSteps!;
+      const kept = await renderNativeLayerProgramPublication(railSource, steps, signal, mask);
+      expect(kept.after.data).toEqual(railFlow.execution.raster.data);
+    }
   });
 });

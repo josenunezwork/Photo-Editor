@@ -87,9 +87,13 @@ export function mapCreativeAssignmentTreatmentV1(
         const reference = 0.2126 * SRGB8_TO_LINEAR[rgb >> 16]! + 0.7152 * SRGB8_TO_LINEAR[(rgb >> 8) & 255]!
           + 0.0722 * SRGB8_TO_LINEAR[rgb & 255]!;
         const swatch = [admitted.redByte, admitted.greenByte, admitted.blueByte];
+        const linearSwatch = swatch.map(v => SRGB8_TO_LINEAR[v]!);
+        // Preserve the exact linear ratio when every channel fits in gamut; when any channel exceeds
+        // reference, scale by the peak channel so highlights keep chromaticity instead of clamping to #ffffff.
+        const highlightScale = Math.max(reference, ...linearSwatch);
         sourceFinish = `#${rgb.toString(16).padStart(6, '0')}`;
         params = { shadow: '#000000', midtone: hexOf(swatch.map(v => v / 255)),
-          highlight: hexOf(swatch.map(v => encodeLinear(SRGB8_TO_LINEAR[v]! / reference) / 255)), amount: unit(admitted.amountPermille) };
+          highlight: hexOf(linearSwatch.map(v => encodeLinear(v / highlightScale) / 255)), amount: unit(admitted.amountPermille) };
         break;
       }
       // A Tritone map from the photo's luma: the measured finish luma lands on the named colour.

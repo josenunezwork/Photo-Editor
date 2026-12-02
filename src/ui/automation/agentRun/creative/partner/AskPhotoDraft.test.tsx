@@ -201,6 +201,35 @@ describe('MAGIC1 A1 item 2: the photo marks the draft', () => {
     expect(barKeep().disabled).toBe(false);
   });
 
+  it('Escape closes an open 1:1 loupe and leaves the draft on the photo', async () => {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    const onInput = vi.fn();
+    const image = { beforeUrl: 'data:image/png;base64,AA==', afterUrl: 'data:image/png;base64,BB==', width: 192, height: 192 };
+    const captureSpotlight = vi.fn(async () => image);
+    render(<AskExperience {...props(checked, { onInput, photo: ports({ captureSpotlight }) })} />);
+    const toggle = within(bar()!).getByRole('button', { name: ASK_COPY.seamLoupe });
+    const open = async () => {
+      fireEvent.click(toggle);
+      await waitFor(() => expect(within(bar()!).getByRole('img', { name: ASK_COPY.seamLoupeAfter })).toBeTruthy());
+      expect(toggle.getAttribute('aria-pressed')).toBe('true');
+    };
+    // Focus stays on the 1:1 button after a click, then on whatever Ask control the person reaches next.
+    for (const target of [() => toggle, barKeep, () => bar()!]) {
+      await open();
+      fireEvent.keyDown(target(), { key: 'Escape' });
+      expect(toggle.getAttribute('aria-pressed')).toBe('false');
+      expect(onInput).not.toHaveBeenCalled();
+    }
+    // A held key ends at the loupe: its repeats never reach Discard.
+    await open();
+    fireEvent.keyDown(toggle, { key: 'Escape' });
+    fireEvent.keyDown(toggle, { key: 'Escape', repeat: true });
+    expect(onInput).not.toHaveBeenCalled();
+    // With the loupe closed, Escape is Discard again.
+    fireEvent.keyDown(bar()!, { key: 'Escape' });
+    expect(onInput).toHaveBeenCalledExactlyOnceWith({ type: 'dismiss-preview' });
+  });
+
   it('stands only beside the canvas, only with a draft, and never while the engine owns the panel', async () => {
     const checked = await creativeAssignmentCheckedViewFixtureV1();
     const rendered = render(<AskExperience {...props(creativeAssignmentViewFixtureV1())} />);
@@ -230,6 +259,15 @@ describe('MAGIC1 A1 items 3 and 4: a conversation, and no default Keep', () => {
     expect(within(options).getByRole('button', { name: 'Use as Draft: Request 1' })).not.toBeNull();
     expect(within(options).getByText(ASK_COPY.interpretation)).not.toBeNull();
     expect(screen.getAllByText(ASK_COPY.interpretation)).toHaveLength(1);
+    // The interpretation list stays folded under the real stylesheet, where `hidden` alone loses to `grid`.
+    const disclosure = within(options).getByRole('button', { name: ASK_COPY.interpretation });
+    const understood = document.getElementById(disclosure.getAttribute('aria-controls')!)!;
+    expect(understood.className.split(/\s+/)).toContain('hidden');
+    expect(understood.className.split(/\s+/)).not.toContain('grid');
+    fireEvent.click(disclosure);
+    expect(understood.hidden).toBe(false);
+    expect(understood.className.split(/\s+/)).toContain('grid');
+    expect(understood.className.split(/\s+/)).not.toContain('hidden');
     // The request keeps its number as its name for assistive technology and Latest Request.
     expect(screen.getByRole('listitem', { name: 'Request 1' })).not.toBeNull();
   });
@@ -299,8 +337,14 @@ it('shows native loupe pixels on demand and drops a capture when a different dra
   };
   const rendered = render(<AskDraftBar {...input} />);
   const toggle = () => screen.getByRole('button', { name: ASK_COPY.seamLoupe });
+  // The `hidden` attribute loses to a display utility in the real stylesheet, so the closed loupe carries `hidden` too.
+  const classes = () => workspace.querySelector('[data-ask-seam-loupe="true"]')!.className.split(/\s+/);
+  expect(classes()).toContain('hidden');
+  expect(classes()).not.toContain('grid');
   expect(capture).not.toHaveBeenCalled();
   fireEvent.click(toggle());
+  expect(classes()).toContain('grid');
+  expect(classes()).not.toContain('hidden');
   expect(capture).toHaveBeenCalledWith('first', expect.any(AbortSignal));
   await act(async () => complete(image));
   expect(screen.getByRole('img', { name: ASK_COPY.seamLoupeAfter }).getAttribute('src')).toBe(image.afterUrl);
@@ -365,6 +409,14 @@ it('supports keyboard Before/After switching and Escape close in the 1:1 loupe p
   fireEvent.click(loupeBtn);
   await waitFor(() => expect(screen.getByRole('img', { name: ASK_COPY.seamLoupeAfter })).toBeTruthy());
   const loupe = workspace.querySelector<HTMLElement>('[data-ask-seam-loupe="true"]')!;
+  // The open loupe stacks above the version pill: both stack in the bar's own context, with no context between.
+  const zIndex = (element: Element) => Number(/(?:^|\s)z-\[(\d+)\]/.exec(element.className)?.[1]);
+  expect(zIndex(loupe)).toBeGreaterThan(zIndex(meta));
+  const section = bar()!;
+  expect(meta.parentElement).toBe(section);
+  for (let element = loupe.parentElement; element && element !== section; element = element.parentElement) {
+    expect(element.className).not.toMatch(/(?:^|\s)-?(?:z-|transform|translate-|isolate|opacity-|blur|filter|contain-)/);
+  }
   fireEvent.click(within(loupe).getByRole('button', { name: ASK_COPY.seamLoupeBeforeTab }));
   expect(screen.getByRole('img', { name: ASK_COPY.seamLoupeBefore }).getAttribute('src')).toBe(image.beforeUrl);
   fireEvent.keyDown(loupe, { key: 'ArrowRight' });
