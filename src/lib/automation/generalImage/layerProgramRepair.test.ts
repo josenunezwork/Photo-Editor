@@ -27,6 +27,11 @@ import { sliceDestinationRoi } from './detailTransfer';
 import { projectWriteScope } from './matteExpr';
 import { previewNativeRoi, retainNativeRoi } from './nativeRoiExecution';
 import { REVIEW_PRIMITIVES } from './reviewContract';
+import { dilateDamageMask } from './damageDetectors';
+import { paidMarkSourceScope } from './paidMarkFootprint';
+import { runSourceWithContext } from './sources/runSource';
+import * as surgeryModule from './surgicalRepair';
+import { createPaidPatchCache } from '@/automationRuntime/generalImage/paidPatchCache';
 
 const baseProgram: LayerProgram = {
   programId: 'prog-1',
@@ -611,4 +616,130 @@ describe('scoped repair comparison', () => {
     }
     expect(rank).not.toHaveBeenCalled();
   });
+});
+
+describe('detector-scoped image service fallback', () => {
+  it.each(['accept', 'reject-position-bias', 'no-consent', 'no-allowance', 'person', 'stop'] as const)(
+    'keeps the renderer and image service bound to the detector fence (%s)', async mode => {
+      const { source, truth, draft, atlas, program, size, mask, pixel } = removalDraft();
+      const protectedPixel = pixel(39, 20);
+      const translucentPixel = pixel(43, 19);
+      for (let y = 17; y < 22; y++) for (let x = 30; x < 59; x++) {
+        const p = pixel(x, y);
+        truth.data.set([55, 57, 59, 255], p * 4);
+        source.data.set(truth.data.subarray(p * 4, p * 4 + 4), p * 4);
+      }
+      draft.data.set(truth.data);
+      for (let y = 16; y < 23; y++) for (let x = 40; x < 48; x++) {
+        const p = pixel(x, y);
+        draft.data.set([130, 130, 130, 255], p * 4);
+      }
+      for (const raster of [source, truth, draft]) raster.data[translucentPixel * 4 + 3] = 119;
+      const repair = surgeryModule.repairSurgicalDamage;
+      let detectorRuns = 0;
+      let triggered = 0;
+      let rejected = 0;
+      const detector = vi.spyOn(surgeryModule, 'repairSurgicalDamage').mockImplementation(input => {
+        // Exercise the real detector while simulating a local operator that cannot produce a proposal.
+        const result = repair(input, { propose: () => null });
+        detectorRuns++;
+        triggered += result.triggered;
+        rejected += result.adversarialRejected;
+        return result;
+      });
+      const abort = new AbortController();
+      const people = new Uint8Array(mask.length);
+      const rank = vi.fn<CandidateRankerFn>(async () => {
+        const winner = rank.mock.calls.length === 1 || mode === 'reject-position-bias' ? 'B' : 'A';
+        return { winner, ranking: [winner, winner === 'A' ? 'B' : 'A'], reason: 'Relative pick.', defectBox: null };
+      });
+      const service = vi.fn<NonNullable<Parameters<typeof runSourceWithContext>[4]['runGenerative']>>(async request => {
+        expect(request.cropOnly).toBe(true);
+        expect(request.patchKind).toBe('surgical-repair');
+        expect(request.refs).toEqual([]);
+        const { rgbCrop, alpha } = request;
+        expect(rgbCrop.width * rgbCrop.height).toBeLessThan(size.width * size.height);
+        expect(alpha.some(Boolean)).toBe(true);
+        const bytes = sliceDestinationRoi(truth, rgbCrop.roi);
+        for (let p = 0; p < alpha.length; p++) {
+          if (alpha[p]) continue;
+          bytes[p * 4] = 255;
+        }
+        if (mode === 'stop') abort.abort();
+        return { ...rgbCrop, data: bytes };
+      });
+      const arrivals: LayerProgramExecutionResult[] = [];
+      const cache = createPaidPatchCache();
+      const run = () => runLayerProgramFlow({
+        programId: program.programId, sourceSha256: program.sourceSha256, goal: 'Remove the printed mark.',
+        existingProgram: program, workingSource: source, atlas, pace: 'until-complete', sharePreviews: true,
+        imageServicesAllowed: mode !== 'no-consent', hasImageServiceCapacity: () => mode !== 'no-allowance',
+        paidPatchCache: cache,
+        checkPaidPatchPeople: async () => {
+          if (mode === 'person') people[pixel(44, 18)] = 255;
+          return true;
+        },
+        resolvePersonMask: () => people,
+        steerEpoch: 0, signal: abort.signal, isSteerEpochCurrent: () => true, rankLayerCandidates: rank,
+        review: async () => ({ state: 'clean', doubts: [] }), propose: async () => null,
+        scene: { working: size, native: size, backdrop: 'uncertain', subject: null, tilt: null, markRemoval: true,
+          corners: [], parts: [], logoReference: false, upscale: false, generativeEditAvailable: true },
+        writePermissionMask: { alpha: mask, size }, competitionConfig: { enabledKinds: { removal: false } },
+        groundQuery: () => { throw new Error('The mark is already grounded.'); },
+        runSource: (step, crop, alpha, ring) => {
+          if ('generative' in step) {
+            expect(arrivals).toHaveLength(1);
+            expect(paidMarkSourceScope(step)?.alpha).toEqual(alpha);
+            return runSourceWithContext(step, crop, alpha, ring, { runGenerative: service });
+          }
+          return { ...crop, data: sliceDestinationRoi(draft, crop.roi) };
+        },
+        onDraftArrived: ({ execution }) => { arrivals.push(execution); },
+      });
+      try {
+        const result = await run();
+        expect(detectorRuns).toBeGreaterThan(0);
+        expect(triggered).toBeGreaterThan(0);
+        const sent = mode === 'accept' || mode === 'reject-position-bias' || mode === 'stop';
+        expect(service).toHaveBeenCalledTimes(Number(sent));
+        expect(rank).toHaveBeenCalledTimes(mode === 'accept' || mode === 'reject-position-bias' ? 2 : 0);
+        expect(arrivals).toHaveLength(mode === 'accept' ? 2 : 1);
+        expect(result.status).toBe(mode === 'stop' ? 'aborted' : 'completed');
+        const first = arrivals[0]!;
+        const last = arrivals.at(-1)!;
+        if (mode !== 'accept') {
+          expect(last).toBe(first);
+          return;
+        }
+        const attempt = result.program?.attempts.at(-1);
+        expect(attempt).toMatchObject({ rung: surgeryModule.PAID_SURGICAL_REPAIR_RUNG, outcome: 'applied' });
+        const paid = last.retainedPatches.at(-1)!.nativeRoi!;
+        const proof = detector.mock.results[0]?.value.paidRepair as surgeryModule.PaidSurgicalRepairEvidence;
+        expect(proof.finding.kind).toBe('broken-rail-or-silhouette');
+        const dispatched = service.mock.calls[0]![0];
+        const allowed = dilateDamageMask(proof.finding.defectSubMask, paid.roi.width, paid.roi.height, 6);
+        const steps = buildLayerProgramOperationRaster(last).programSteps!;
+        const kept = await renderNativeLayerProgramPublication(source, steps, abort.signal, mask);
+        expect(kept.after.data).toEqual(last.raster.data);
+        expect(steps).toHaveLength(2);
+        const afterData = kept.after.data;
+        for (const p of [protectedPixel, translucentPixel]) {
+          expect(afterData.subarray(p * 4, p * 4 + 4)).toEqual(first.raster.data.subarray(p * 4, p * 4 + 4));
+        }
+        let outside = 0;
+        let changed = 0;
+        for (let p = 0; p < paid.writes.length; p++) {
+          changed += Number(Boolean(paid.writes[p]));
+          outside += Number(Boolean(paid.writes[p] && !allowed[p]));
+        }
+        expect(changed).toBeGreaterThan(0);
+        expect(outside).toBe(0);
+        expect(dispatched.alpha.some(Boolean)).toBe(true);
+        expect(cache.claimSurgicalAttempt(program.sourceSha256, 'mark')).toBe(false);
+        console.info('runPaidSurgery', { reached: detectorRuns, triggered, adversarialRejected: rejected, changed, outside });
+      } finally {
+        detector.mockRestore();
+      }
+    },
+  );
 });

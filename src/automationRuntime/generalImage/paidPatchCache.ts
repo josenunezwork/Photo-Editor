@@ -8,7 +8,14 @@ export function createPaidPatchCache() {
   const patches = new Map<string, RgbCrop>();
   const accepted = new WeakSet<GenerativeSource>();
   const staged = new WeakMap<GenerativeSource, Readonly<{ key: string; patch: RgbCrop }>>();
+  const surgicalAttempts = new Set<string>();
   return {
+    claimSurgicalAttempt(sourceSha256: string, layerId: string) {
+      const key = JSON.stringify([sourceSha256, layerId]);
+      if (surgicalAttempts.has(key)) return false;
+      surgicalAttempts.add(key);
+      return true;
+    },
     isAccepted: (source: GenerativeSource) => accepted.has(source),
     accept(source: GenerativeSource) {
       accepted.add(source);
