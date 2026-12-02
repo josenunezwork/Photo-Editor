@@ -21,6 +21,7 @@ import { crop } from '../studioAssets/images';
 import type { Options, RoleCatalogueOptions } from './args';
 import { startSupervisedCatalogueEditorSession, type CatalogueEditorSession } from './editorSession';
 import { canonical, cpuSeparationImplementation, decodedToneCaptureIdentity, hash, listingRenderDigest, parseListings, planImages, selectImages, shouldResume, type CatalogueRenderIdentity, type Listing, type PlannedImage } from './identity';
+import { heroSpecWarnings, mergeHeroSpec, readHeroSpec, type HeroSpecReport } from './heroSpec';
 import { createPrepareMarkGuard, isPrepareMarkFinding, type PrepareMarkFinding } from './prepareMarkGuard';
 import { preflight } from './preflight';
 import { consistency, imageSummary, manifestCsv, summary, type ExceptionRow, type ImageRow, type Manifest, type OutputRow } from './report';
@@ -847,7 +848,14 @@ export async function runCatalogue(
     }));
     return result;
   }
-  const input = await readJson(options.listings), spec = parseSpec(await readJson(options.spec));
+  const hero = options.hero ? await readHeroSpec(options.hero) : null;
+  const specFile = options.spec ? await batchInput(options.spec) : hero?.source;
+  if (!specFile) throw new CatalogueUsageError('--spec or --hero is required');
+  const input = await readJson(options.listings);
+  const spec = hero ? (options.spec ? mergeHeroSpec(hero.spec, await readJson(specFile)) : hero.spec) : parseSpec(await readJson(specFile));
+  const heroReport: HeroSpecReport | null = hero ? { sourceSha256: hero.sourceSha256, facts: hero.facts,
+    derivedSpec: hero.spec, warnings: heroSpecWarnings(spec, hero.facts) } : null;
+  for (const warning of heroReport?.warnings ?? []) log(warning);
   if (options.hardwareTone && spec.stages.tone !== 'match') throw new CatalogueUsageError('--tone-anchors=hardware requires stages.tone set to match');
   if (options.hardwareTone && options.toneScope === 'whole-set') throw new CatalogueUsageError('Hardware anchors cannot be combined with whole-set tone');
   if (options.comparableViewsPath && (spec.stages.tone !== 'match' || options.toneScope === 'whole-set')) {
@@ -866,9 +874,10 @@ export async function runCatalogue(
     return { productGroup: productToneGroup(image.path) };
   };
   const assets = await batchInput(options.assets), root = refuseHeldOutPath(await outputPath(refuseHeldOutPath(options.out)));
-  const specFile = await realpath(options.spec), listingsFile = await realpath(options.listings);
-  if (inside(assets, root) || inside(root, assets) || inside(root, specFile) || inside(root, listingsFile)) {
-    throw new CatalogueUsageError('--out must be separate from assets, listings and spec');
+  const listingsFile = await realpath(options.listings);
+  if (inside(assets, root) || inside(root, assets) || inside(root, specFile) || inside(root, listingsFile)
+    || (hero && inside(root, hero.source))) {
+    throw new CatalogueUsageError('--out must be separate from assets, listings, spec and hero');
   }
   const ready = await preflight(spec, specFile, log, builtinStages, options.hardwareTone);
   if (ready.markFile && inside(root, ready.markFile)) throw new CatalogueUsageError('--out must be separate from the supplied mark');
@@ -1135,6 +1144,7 @@ export async function runCatalogue(
         providerSpend: 0,
         spec,
         specSha256,
+        ...(heroReport ? { hero: heroReport } : {}),
         input,
         rows: selectedRows,
         listingSnapshots,

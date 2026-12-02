@@ -1,18 +1,22 @@
+import { alignApprovedBaseline, measureProductContactY, type BaselineEvidence } from '@/lib/automation/generalImage/methodLocalFraming';
+import { frameSubjectOnBackground, parseHexBackgroundColor } from '@/lib/selection/subjectBackgroundFill';
 import { srgbToLinearChannel, linearToSrgbChannel } from '@/lib/color/color';
 import { alphaBoundingBox, planLayout, type LayoutTransform } from '@/lib/marketplace/layout';
 import { cleanProductComponents, preserveProductInteriors, productBackground, separatePlainProduct } from '@/lib/marketplace/productSeparation';
 import { cutoutBorderStatistics, removeEnclosedBackground, preserveAttachedCutoutParts } from '@/lib/marketplace/cutoutDetails';
 import { resampleComposite } from '@/lib/marketplace/resample';
 import { maskSanity } from '@/lib/marketplace/subject';
+import type { Rect } from '@/lib/marketplace/types';
 import { measureToneQuantiles, toneLuminanceDiffers } from '@/lib/marketplace/toneSampling';
 import type { DecodedSource } from '../marketplaceBatch/decode';
+import type { PresentationSpec } from './spec';
 import { CLIPPED_BACKDROP, TONE_KEPT_NO_PEERS, backdropToneTarget, planBackdropToneCorrection, type ToneScope, type ToneTarget } from './toneMatch';
 
 export interface ConsistencyPolicy { width: number; height: number; margin: number }
 export interface Measurement {
   width: number; height: number; aspect: number; megapixels: number;
   background: { rgb: number[]; rms: number; uniformFraction: number; samples: number };
-  subject: { box: { x: number; y: number; width: number; height: number }; fill: number; centre: number[]; margins: number[] } | null;
+  subject: { box: { x: number; y: number; width: number; height: number }; fill: number; centre: number[]; margins: number[]; groundline?: number | null } | null;
   neutralReference: boolean; whiteBalance: number[] | null; exposure: number | null;
   separation: string; reasons: string[];
   exposureBasis?: 'subject' | 'frame';
@@ -64,8 +68,10 @@ const smoothstep = (edge0: number, edge1: number, value: number): number => {
   return t * t * (3 - 2 * t);
 };
 export const median = (values: number[]): number => { const s = [...values].sort((a, b) => a - b); return s.length ? (s[Math.floor((s.length - 1) / 2)]! + s[Math.floor(s.length / 2)]!) / 2 : 0; };
-export function validatePolicy(policy: ConsistencyPolicy): void {
-  if (!Number.isSafeInteger(policy.width) || !Number.isSafeInteger(policy.height) || policy.width < 16 || policy.height < 16 || policy.width > 4000 || policy.height > 4000 || policy.width * policy.height > 8_000_000 || !Number.isFinite(policy.margin) || policy.margin < 0.025 || policy.margin > 0.4) throw new Error('Target must be 16–4000 px, at most 8 MP, with margin 0.025–0.4');
+export function validatePolicy(policy: ConsistencyPolicy, hasHero = false): void {
+  if (!Number.isSafeInteger(policy.width) || !Number.isSafeInteger(policy.height) || policy.width < 16 || policy.height < 16 || policy.width > 4000 || policy.height > 4000 || policy.width * policy.height > 8_000_000 || !Number.isFinite(policy.margin) || policy.margin < (hasHero ? 0 : 0.025) || policy.margin > (hasHero ? 0.475 : 0.4)) {
+    throw new Error('Target must be 16–4000 px, at most 8 MP, with margin ' + (hasHero ? '0–0.475' : '0.025–0.4'));
+  }
 }
 
 /**
@@ -458,7 +464,11 @@ export function cutout(source: DecodedSource): CutoutCandidate {
   return { ...separated, alpha: separated.alpha, reasons: [...separated.evidence.reasons], route: 'marketplace-plain-background-details', usable: false, boundsUsable: !separated.evidence.framePreserved, sweep: null };
 }
 
-export function measure(source: DecodedSource, matte: CutoutCandidate = cutout(source)): Measurement {
+function clippedBox(box: Rect, source: Pick<DecodedSource, 'width' | 'height'>): boolean {
+  return box.x === 0 || box.y === 0 || box.x + box.width >= source.width || box.y + box.height >= source.height;
+}
+
+export function measure(source: DecodedSource, matte: CutoutCandidate = cutout(source), includeGroundline = false): Measurement {
   const bg = productBackground(source);
   const boundsAllowed = matte.usable || Boolean(matte.boundsUsable);
   const box = boundsAllowed ? (matte.sweep ? matte.sweep.subjectBox : alphaBoundingBox(matte.alpha, source, 128)) : null;
@@ -485,10 +495,13 @@ export function measure(source: DecodedSource, matte: CutoutCandidate = cutout(s
     values[0] = l;
     return l > 0.001 && l < 0.98;
   });
+  const contactY = includeGroundline && box && matte.usable && !clippedBox(box, source)
+    ? measureProductContactY(matte.alpha, source, box) : null;
   const separation = (matte.usable && box) || (matte.route === 'plain-background-field' && box) ? matte.route : 'review-required';
   return { width: source.width, height: source.height, aspect: source.width / source.height, megapixels: source.width * source.height / 1e6,
     background: { rgb: bg.rgb, rms: count ? Math.sqrt(squared / (count * 3)) : 0, uniformFraction: bg.uniformFraction, samples: count },
-    subject: box ? { box, fill: Math.max(box.width / source.width, box.height / source.height), centre: [(box.x + box.width / 2) / source.width, (box.y + box.height / 2) / source.height], margins: [box.x / source.width, box.y / source.height, (source.width - box.x - box.width) / source.width, (source.height - box.y - box.height) / source.height] } : null,
+    subject: box ? { box, fill: Math.max(box.width / source.width, box.height / source.height), centre: [(box.x + box.width / 2) / source.width, (box.y + box.height / 2) / source.height], margins: [box.x / source.width, box.y / source.height, (source.width - box.x - box.width) / source.width, (source.height - box.y - box.height) / source.height],
+      ...(includeGroundline ? { groundline: contactY === null ? null : contactY / source.height } : {}) } : null,
     neutralReference, whiteBalance: neutralReference ? [Math.log2(neutral[0]! / neutral[1]!), Math.log2(neutral[2]! / neutral[1]!)] : null,
     exposure: luminance == null ? null : Math.log2(luminance),
     exposureBasis: box ? 'subject' : 'frame',
@@ -524,16 +537,24 @@ export function consistencyBackdropTarget(items: readonly Measurement[]): ToneTa
     return rgb ? [rgb] : [];
   }));
 }
-export function findings(m: Measurement, target: SetTarget, policy: ConsistencyPolicy): Finding[] {
+export function findings(m: Measurement, target: SetTarget, policy: ConsistencyPolicy, spec?: PresentationSpec): Finding[] {
   const flags: Finding[] = [];
   const add = (metric: string, measured: Finding['measured'], desired: Finding['target'], tolerance: number, bad: boolean) => { if (bad) flags.push({ metric, measured, target: desired, tolerance }); };
-  add('background-colour', m.background.rgb, [255, 255, 255], 3, m.background.samples > 0 && m.background.rgb.some(v => Math.abs(v - 255) > 3));
+  const desiredBackground = spec ? parseHexBackgroundColor(spec.background) : [255, 255, 255];
+  add('background-colour', m.background.rgb, desiredBackground, 3, m.background.samples > 0
+    && m.background.rgb.some((v, c) => Math.abs(v - desiredBackground[c]!) > 3));
   add('background-evenness', m.background.rms, 0, 4, m.background.samples > 0 && m.background.rms > 4);
   add('aspect', m.aspect, policy.width / policy.height, 0.01, Math.abs(m.aspect / (policy.width / policy.height) - 1) > 0.01);
   add('pixel-size', [m.width, m.height], [policy.width, policy.height], 0, m.width !== policy.width || m.height !== policy.height);
   if (m.subject) {
     add('subject-fill', m.subject.fill, 1 - 2 * policy.margin, 0.04, Math.abs(m.subject.fill - (1 - 2 * policy.margin)) > 0.04);
-    add('subject-position', m.subject.centre, [0.5, 0.5], 0.025, m.subject.centre.some(v => Math.abs(v - 0.5) > 0.025));
+    const baseline = spec?.framing.baseline;
+    const centre = baseline ? [m.subject.centre[0]!] : m.subject.centre;
+    add('subject-position', centre, baseline ? [0.5] : [0.5, 0.5], 0.025, centre.some(v => Math.abs(v - 0.5) > 0.025));
+    if (baseline) {
+      const contact = m.subject.groundline ?? null;
+      add('groundline', contact, baseline.fraction, 0.025, contact === null || Math.abs(contact - baseline.fraction) > 0.025);
+    }
   } else flags.push({ metric: 'subject-unmeasurable', measured: null, target: null, tolerance: 0, reason: m.reasons.join('; ') });
   if (m.clippedBackdrop && target.scope === 'product-groups') flags.push({ metric: 'white-balance-unmeasurable', measured: null, target: null, tolerance: 0, reason: CLIPPED_BACKDROP });
   else if (m.whiteBalance && target.whiteBalance) add('white-balance-against-set', m.whiteBalance, target.whiteBalance, 0.04, m.whiteBalance.some((v, i) => Math.abs(v - target.whiteBalance![i]!) > 0.04));
@@ -545,8 +566,8 @@ export function findings(m: Measurement, target: SetTarget, policy: ConsistencyP
   return flags;
 }
 
-export function correct(source: DecodedSource, target: SetTarget, policy: ConsistencyPolicy, matte: CutoutCandidate = cutout(source), measurement = measure(source, matte), backdropTarget?: ToneTarget | null) {
-  validatePolicy(policy);
+export function correct(source: DecodedSource, target: SetTarget, policy: ConsistencyPolicy, matte: CutoutCandidate = cutout(source), measurement = measure(source, matte), backdropTarget?: ToneTarget | null, spec?: PresentationSpec) {
+  validatePolicy(policy, !!spec);
   const full = matte.usable && measurement.subject !== null;
   const sweep = !full && measurement.subject !== null && (matte.boundsUsable ?? true) ? matte.sweep ?? null : null;
   const plainField = sweep !== null;
@@ -585,6 +606,16 @@ export function correct(source: DecodedSource, target: SetTarget, policy: Consis
     } else transform = planLayout({ x: 0, y: 0, width: source.width, height: source.height }, source, { fill: { min: null, targetMin: 0, targetMax: 1, layoutTarget: 1 }, exportCanvas: { width: policy.width, height: policy.height } });
   }
 
+  const fraction = spec?.framing.baseline?.fraction;
+  let baseline: BaselineEvidence | undefined;
+  if (fraction !== undefined) {
+    const clipped = clippedBox(box, source);
+    const contactY = full && !clipped ? measureProductContactY(matte.alpha, source, box) : null;
+    const placement = alignApprovedBaseline(transform, fraction, contactY, policy.margin, null, clipped);
+    transform = placement.transform;
+    baseline = placement.evidence;
+  }
+  const heroBackground = full && spec ? parseHexBackgroundColor(spec.background) : null;
   const alpha = full ? matte.alpha : Uint8Array.from({ length: source.width * source.height }, (_, i) => source.rgba[i * 4 + 3]!);
   const foreground = (full ? matte.foreground : source.rgba).slice();
   const protectBackground = !backgroundApplied && measurement.neutralReference;
@@ -711,6 +742,8 @@ export function correct(source: DecodedSource, target: SetTarget, policy: Consis
     size: { confidence: 'high', applied: true, reason: backgroundApplied ? 'Exact target dimensions on white background' : 'Exact target dimensions; aspect preserved with measured plain-background padding, otherwise white padding' },
   };
   const withheld = Object.values(grades).filter(grade => !grade.applied).map(grade => grade.reason);
+  if (spec && !full) withheld.push('Hero backdrop and shadow withheld: product cutout requires review');
+  if (baseline && baseline.status !== 'aligned') withheld.push('Hero baseline ' + baseline.status);
   if (Math.abs(requestedEv) > limit) withheld.push('Exposure match limited to ' + limit + ' EV');
   const empty = !alpha.some(value => value > 0);
   const status = empty ? 'skipped' : backgroundApplied && withheld.length === 0 ? 'corrected-fully' : 'corrected-partly';
@@ -718,7 +751,13 @@ export function correct(source: DecodedSource, target: SetTarget, policy: Consis
     withheld.push('No visible pixels in source alpha');
     for (const grade of Object.values(grades)) { grade.applied = false; grade.confidence = 'unavailable'; grade.reason = 'Skipped: no visible pixels in source alpha'; }
   }
-  const image = empty ? null : resampleComposite({ foreground: { ...source, data: foreground }, alpha: Float32Array.from(alpha, v => v / 255), transform });
+  const renderedHero = !empty && heroBackground && spec ? frameSubjectOnBackground({
+    ...source, rgba: foreground, subjectAlpha: alpha,
+    targetSize: transform.canvas, background: heroBackground, shadow: spec.shadow,
+    sourceAlphaCutout: true, allowNearBottomShadow: true, transform,
+  }, false) : null;
+  const image = renderedHero ? { rgba: renderedHero.rgba, alpha: renderedHero.alpha, size: transform.canvas }
+    : empty ? null : resampleComposite({ foreground: { ...source, data: foreground }, alpha: Float32Array.from(alpha, v => v / 255), transform });
   const analysisAlpha = empty || !plainField
     ? null
     : Uint8Array.from(resampleComposite({ foreground: { ...source, data: foreground }, alpha: Float32Array.from(sweep.analysisAlpha, v => v / 255), transform }).alpha, v => Math.round(v * 255));
@@ -736,7 +775,8 @@ export function correct(source: DecodedSource, target: SetTarget, policy: Consis
     status,
     grades,
     operations: {
-      background: full ? '#ffffff' : plainField ? '#ffffff' : 'source-preserved',
+      background: renderedHero && spec ? spec.background : full || plainField ? '#ffffff' : 'source-preserved',
+      ...(spec ? { shadow: renderedHero ? spec.shadow : null, ...(baseline ? { baseline } : {}) } : {}),
       backgroundMethod: full ? 'cutout' : plainField ? 'shadow-preserving-field' : 'source-preserved',
       paddingRgb: padding,
       whiteBalanceLinearGains: gains,
