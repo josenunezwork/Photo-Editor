@@ -1274,7 +1274,7 @@ def _try_anisotropic_continuation(
         return None
     transposed, along_p75 = quiet_axis
     h, w = mask_bool.shape
-    pad_crop = max(12, min(14, inner_rw))
+    pad_crop = max(14, inner_rw)
     cy0, cy1 = max(0, my0 - pad_crop), min(h, my1 + pad_crop)
     cx0, cx1 = max(0, mx0 - pad_crop), min(w, mx1 + pad_crop)
     mask_crop = mask_bool[cy0:cy1, cx0:cx1]
@@ -1304,6 +1304,7 @@ def _try_anisotropic_continuation(
     p_top = np.zeros(span_w, dtype=np.float64)
     p_bot = np.zeros(span_w, dtype=np.float64)
     both_ok = 0
+    split_cols = 0
 
     for ci, x in enumerate(range(vx0, vx1)):
         col_ys = np.flatnonzero(m_v[vy0:vy1, x])
@@ -1314,15 +1315,17 @@ def _try_anisotropic_continuation(
             continue
         c0 = vy0 + int(col_ys[0])
         c1 = vy0 + int(col_ys[-1])
+        if c1 - c0 + 1 > col_ys.size + 2:
+            split_cols += 1
         col_bounds.append((c0, c1))
         ts: list[int] = []
-        for k in range(2, 2 + max_strip):
+        for k in range(3, 3 + max_strip):
             yy = c0 - k
             if yy < 0 or inv_v[yy, x] or salong_v[yy, x] > along_cap:
                 break
             ts.append(yy)
         bs: list[int] = []
-        for k in range(2, 2 + max_strip):
+        for k in range(3, 3 + max_strip):
             yy = c1 + k
             if yy >= vh or inv_v[yy, x] or salong_v[yy, x] > along_cap:
                 break
@@ -1335,17 +1338,21 @@ def _try_anisotropic_continuation(
             both_ok += 1
 
     active_cols = sum(1 for c0, _ in col_bounds if c0 >= 0)
-    if active_cols < 12 or both_ok < int(0.90 * active_cols):
+    if active_cols < 12 or both_ok < int(0.90 * active_cols) or split_cols > int(0.15 * active_cols):
         return None
     if any(c0 >= 0 and not ts and not bs for (c0, _), ts, bs in zip(col_bounds, top_strips, bot_strips)):
         return None
 
-    # Verify zero-lag phase lock across the hole (rejects slanted perspective or non-continuing edges).
+    # Verify clean flank illumination agreement and zero-lag phase lock across the hole
+    # (rejects shadow-stained flanks, slanted perspective, and non-continuing edges).
     valid_c = np.array([len(ts) >= 2 and len(bs) >= 2 for ts, bs in zip(top_strips, bot_strips)], dtype=bool)
-    hp_top = p_top - ndimage.uniform_filter1d(p_top, size=9, mode="nearest")
-    hp_bot = p_bot - ndimage.uniform_filter1d(p_bot, size=9, mode="nearest")
-    hp_top = np.where(valid_c, hp_top, 0.0)
-    hp_bot = np.where(valid_c, hp_bot, 0.0)
+    v_w = np.maximum(1e-6, ndimage.uniform_filter1d(valid_c.astype(np.float64), size=9, mode="nearest"))
+    lp_top = ndimage.uniform_filter1d(np.where(valid_c, p_top, 0.0), size=9, mode="nearest") / v_w
+    lp_bot = ndimage.uniform_filter1d(np.where(valid_c, p_bot, 0.0), size=9, mode="nearest") / v_w
+    if float(np.percentile(np.abs(lp_top[valid_c] - lp_bot[valid_c]), 95)) > 18.0:
+        return None
+    hp_top = np.where(valid_c, p_top - lp_top, 0.0)
+    hp_bot = np.where(valid_c, p_bot - lp_bot, 0.0)
 
     def _ncc(lag: int) -> float:
         a = hp_top[lag:] if lag > 0 else (hp_top[:lag] if lag < 0 else hp_top)
@@ -1770,9 +1777,14 @@ def donor_inpaint(
         # Release search maps before any recursive rectification or crop synthesis.
         del score_map, valid_w, ssd
         best_rank_sc, best_sc, rgb_mae, grad_mae, dy_star, dx_star, best_foreign = refined_donors[0]
-        # On strongly 1D-ribbed/slatted surfaces without a tight single-shift copy, direct
-        # phase-locked continuation avoids perspective drift, softening, and copying nearby fixtures.
-        if not _shift_only and require_verified and (rgb_mae > 6.0 or best_foreign > 1.0):
+        raw_top_foreign = min(evaluated_cands, key=lambda c: c[1])[6]
+        # On strongly 1D-ribbed/slatted surfaces where the single-shift donor hits a foreign fixture
+        # or fails verification, direct phase-locked continuation preserves crisp ribbing without copying fixtures.
+        if (
+            not _shift_only
+            and require_verified
+            and (best_foreign > 1.0 or raw_top_foreign > 1.0 or rgb_mae > _MAX_ACCEPT_RING_MAE or grad_mae > _MAX_ACCEPT_RING_GRAD)
+        ):
             aniso_res = _try_anisotropic_continuation(
                 rgba, rgb_f, feature_rgb, gx_f, gy_f, quiet_axis, mask_bool, invalid_bool, excluded,
                 inner_ring, my0, my1, mx0, mx1, inner_rw,

@@ -549,16 +549,21 @@ class DonorInpaintTest(unittest.TestCase):
 
     def test_anisotropic_continuation_never_leaks_excluded_flank_pixels(self):
         rng = np.random.default_rng(19)
-        h, w = 180, 160
+        h, w = 220, 200
         yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
-        luma = 170.0 + 30.0 * np.sin(xx * np.pi / 2.0) + rng.normal(0.0, 2.0, size=(h, w))
+        contrast = 34.0 - 0.04 * yy
+        luma = 170.0 + contrast * np.sin(xx * np.pi / 2.0) + rng.normal(0.0, 5.5, size=(h, w))
+        luma[:, 20:23] = 28.0
+        luma[:, 177:180] = 28.0
+        luma[132:136, 56:144] -= 55.0
+        luma[150:154, 56:144] += 42.0
         truth = np.empty((h, w, 4), dtype=np.uint8)
         truth[..., :3] = np.clip(np.rint(luma[..., None]), 0, 255).astype(np.uint8)
         truth[..., 3] = 255
         mask = np.zeros((h, w), dtype=bool)
-        mask[68:112, 40:120] = True
+        mask[68:112, 48:152] = True
         excluded = np.zeros((h, w), dtype=bool)
-        excluded[58:66, 60:84] = True
+        excluded[58:66, 94:102] = True
         fills = []
         for colour in ((250, 24, 224), (2, 246, 240)):
             marked = truth.copy()
@@ -566,6 +571,7 @@ class DonorInpaintTest(unittest.TestCase):
             marked[excluded, :3] = colour
             res = donor_inpaint(marked, mask, donor_exclusion=excluded)
             self.assertEqual(res["measurements"]["donorApplied"], 1)
+            self.assertEqual(res["measurements"].get("donorAnisotropic"), 1, res["measurements"])
             np.testing.assert_array_equal(res["pixels"][~mask], marked[~mask])
             self.assertEqual(int(np.count_nonzero(res["pixels"][mask, 2] > 230)), 0)
             fills.append(res["pixels"][mask])
