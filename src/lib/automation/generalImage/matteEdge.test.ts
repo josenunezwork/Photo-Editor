@@ -330,6 +330,11 @@ describe('joint linear 2-side colour-line matte decontamination and 4:2:0 chroma
     }
     const crop = { width: size, height: size, roi: { x: 0, y: 0, width: size, height: size }, data: src };
     const res = decontaminateMatteRim(crop, hard);
+    const denied = decontaminateMatteRim(crop, hard, { permission: new Uint8Array(hard.length) });
+    expect(denied.counters.reached).toBeGreaterThan(0);
+    expect(denied.alpha).toEqual(hard);
+    expect(denied.raster.data).toEqual(src);
+    expect(denied.foreground.data).toEqual(src);
     let maeSum = 0, boundaryCount = 0;
     for (let i = 0; i < size * size; i++) {
       if (Math.abs(dist[i]!) > 2) continue;
@@ -339,6 +344,32 @@ describe('joint linear 2-side colour-line matte decontamination and 4:2:0 chroma
     const alphaMae = maeSum / boundaryCount;
     expect(boundaryCount).toBeGreaterThan(100);
     expect(alphaMae).toBeLessThanOrEqual(0.03);
+  });
+
+  it('preserves a neutral exterior contact shadow while repairing adjoining foreground coverage', () => {
+    const width = 32, height = 24;
+    const hard = new Uint8Array(width * height);
+    const src = new Uint8Array(hard.length * 4);
+    const background = SRGB8_TO_LINEAR[240]!;
+    const foreground = SRGB8_TO_LINEAR[64]!;
+    const mixed = encodeLinear(0.75 * foreground + 0.25 * background);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const i = y * width + x;
+        const isSubject = x >= 8 && x < 24;
+        hard[i] = isSubject ? 255 : 0;
+        const value = x === 7 ? 215 : x === 8 ? mixed : isSubject ? 64 : 240;
+        src.set([value, value, value, 255], i * 4);
+      }
+    }
+    const crop = { width, height, roi: { x: 0, y: 0, width, height }, data: src };
+    const res = decontaminateMatteRim(crop, hard, { permission: new Uint8Array(hard.length).fill(255) });
+    const shadow = 12 * width + 7;
+    expect(res.counters.reached).toBeGreaterThan(0);
+    expect(res.counters.adversarialRejected).toBeGreaterThan(0);
+    expect(res.alpha[shadow]).toBe(0);
+    expect(res.raster.data.slice(shadow * 4, shadow * 4 + 4)).toEqual(src.slice(shadow * 4, shadow * 4 + 4));
+    expect(Math.abs(res.alpha[shadow + 1]! / 255 - 0.75)).toBeLessThan(0.01);
   });
 
   it('pulls back 2..4 px baked 4:2:0 JPEG chroma bleed inward while keeping linear luminance crisp', () => {
@@ -449,6 +480,7 @@ describe('joint linear 2-side colour-line matte decontamination and 4:2:0 chroma
     const res = decontaminateMatteRim({ width: size, height: size, roi: { x: 0, y: 0, width: size, height: size }, data: src }, soft, { permission });
     for (let i = 0; i < size * size; i++) {
       if (!permission[i]) {
+        expect(res.alpha[i]).toBe(soft[i]);
         expect(Array.from(res.raster.data.subarray(i * 4, i * 4 + 4))).toEqual(Array.from(src.subarray(i * 4, i * 4 + 4)));
       }
     }

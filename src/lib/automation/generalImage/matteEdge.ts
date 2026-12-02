@@ -1051,11 +1051,25 @@ export function decontaminateMatteRim(
           adversarialRejected++;
           continue;
         }
+        if (permission && !permission[i]) {
+          adversarialRejected++;
+          continue;
+        }
+        if (!isIn && inBoundary) {
+          // A cast shadow attenuates the backdrop along its own RGB direction.
+          // When that explains the sample as well as foreground mixing, keep the supplied coverage.
+          const bgEnergy = br * br + bg * bg + bb * bb;
+          const transmission = (ir * br + ig * bg + ib * bb) / bgEnergy;
+          const shadowResidual = (ir - transmission * br) ** 2 + (ig - transmission * bg) ** 2 + (ib - transmission * bb) ** 2;
+          if (transmission < 0.99 && shadowResidual <= Math.min(0.0001, perpSq + 0.00002)) {
+            adversarialRejected++;
+            continue;
+          }
+        }
         if (inBoundary) {
           const snapped = aObs < 0.015 ? 0 : aObs > 0.985 ? 1 : aObs;
           alphaHat[i] = Math.round(snapped * 255);
         }
-        if (permission && !permission[i]) continue;
         const aTarget = hasSoft ? subjectAlpha[i]! / 255 : (isIn ? 1 : 0);
         if (aTarget < 0.08) continue;
         if (!inSpillRim && !(hasSoft && subjectAlpha[i]! > 5 && subjectAlpha[i]! < 250)) continue;
