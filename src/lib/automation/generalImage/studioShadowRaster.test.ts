@@ -1,3 +1,7 @@
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { resolve } from 'node:path';
+import jpeg from 'jpeg-js';
 import { describe, expect, it } from 'vitest';
 import { adaptResolveMatteForRunner } from '@/automationRuntime/generalImage/layerProgramFlow';
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
@@ -10,7 +14,15 @@ import {
 import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from './layerProgramKeep';
 import { createLayerRenderCache, executeLayerProgram } from './layerProgramRunner';
 import type { PartAtlas, PixelRect, Raster, ReframeSpec } from './layerProgramTypes';
+import { encodeGeneralImagePixels } from './pixels';
+import { buildTier0SceneModel } from './sceneModel';
 import { runSource } from './sources';
+
+const lockerPath = 'tests/fixtures/photos/smb/lockers/92-vented-single-tier-3wide-71368gy-u_f.jpg';
+const lockerFixture = [
+  resolve(lockerPath),
+  resolve(homedir(), 'Projects/Photo Editor', lockerPath),
+].find(path => existsSync(path));
 
 const programFixture = {
   programId: 'studio-shadow',
@@ -304,6 +316,91 @@ describe('studio shadow planner program', () => {
     expect(red(26, 57)).toBe(250);
     expect(red(44, 87)).toBe(250);
     expect(red(75, 114)).toBeLessThan(235);
+  });
+
+  it('shadows all four staggered feet without treating the raised rails as supports', async () => {
+    const shot = studio(280, 250, false);
+    const feet = [
+      { left: 40, right: 60, bottom: 200 },
+      { left: 100, right: 120, bottom: 194 },
+      { left: 160, right: 180, bottom: 188 },
+      { left: 220, right: 240, bottom: 182 },
+    ];
+    const rails = feet.slice(1).map((foot, index) => ({
+      left: feet[index]!.right, right: foot.left, bottom: foot.bottom - 20,
+    }));
+    for (const { left, right, bottom } of [...feet, ...rails]) {
+      for (let y = 1; y <= bottom; y++) {
+        const row = y * shot.raster.width;
+        shot.parts.product!.fill(255, row + left, row + right);
+        for (let x = left; x < right; x++) {
+          shot.raster.data.fill(90, (row + x) * 4, (row + x) * 4 + 3);
+        }
+      }
+    }
+    const draft = await preview(shot, shot);
+    const kept = renderLayerProgramPublication(shot.raster, buildLayerProgramOperationRaster(draft).programSteps!).after;
+    for (const result of [draft.raster, kept]) {
+      checkLocks(shot, result);
+      const red = (x: number, y: number) => result.data[(y * result.width + x) * 4]!;
+      let railDarkened = 0;
+      for (const { left, right, bottom } of rails) {
+        for (let y = bottom + 1; y <= bottom + 4; y++) {
+          for (let x = left; x < right; x++) {
+            if (red(x, y) < 250) railDarkened++;
+          }
+        }
+      }
+      expect(railDarkened).toBe(0);
+      for (const { left, right, bottom } of feet) {
+        expect(red((left + right) / 2, bottom + 1)).toBeLessThan(235);
+      }
+    }
+  });
+
+  it.skipIf(!lockerFixture)('keeps real locker feet grounded without shading the air between them', async () => {
+    const path = realpathSync(lockerFixture!);
+    if (/holdout|heldout/i.test(path)) throw new Error('Expected a development photo.');
+    const { width, height, data } = jpeg.decode(readFileSync(path), { useTArray: true });
+    const raster = { width, height, data };
+    const pixels = encodeGeneralImagePixels(width, height, data)!;
+    const atlas = buildTier0SceneModel({ pixels, nativeSize: raster, documentRevision: 'studio-shadow-locker' })!.toPartAtlas();
+    const { protect: _protect, ...layer } = programFixture.pre[0]!;
+    const program = parseLayerProgram({ ...programFixture, pre: [layer] })!;
+    const draft = await executeLayerProgram({
+      program, atlas, workingSource: raster, target: 'preview',
+      resolveMatte: adaptResolveMatteForRunner(), runSource, cache: createLayerRenderCache(),
+    });
+    const kept = renderLayerProgramPublication(raster, buildLayerProgramOperationRaster(draft).programSteps!).after;
+    const feet = [
+      { left: 349, right: 367, bottom: 979 },
+      { left: 465, right: 497, bottom: 964 },
+      { left: 592, right: 624, bottom: 944 },
+      { left: 716, right: 737, bottom: 927 },
+    ];
+    for (const [result, grid] of [[draft.raster, 'working'], [kept, 'native-roi']] as const) {
+      const darkened = (left: number, right: number, top: number, bottom: number) => {
+        let count = 0;
+        for (let y = top; y < bottom; y++) {
+          for (let x = left; x < right; x++) {
+            const p = (y * width + x) * 4;
+            if (result.data[p]! < data[p]!) count++;
+          }
+        }
+        return count;
+      };
+      let midAirDarkened = 0;
+      for (const [index, foot] of feet.entries()) {
+        expect(darkened(foot.left, foot.right, foot.bottom + 1, foot.bottom + 6)).toBeGreaterThan(0);
+        const next = feet[index + 1];
+        if (next) midAirDarkened += darkened(foot.right, next.left, 0, Math.min(foot.bottom, next.bottom) - 4);
+      }
+      expect(midAirDarkened).toBe(0);
+      checkLocks({ raster, parts: {
+        product: atlas.getMask({ part: 'product' }, grid)!,
+        neighbour: new Uint8Array(0),
+      } }, result);
+    }
   });
 
   it('widens the perspective-sheared cast penumbra linearly with distance from the base', async () => {

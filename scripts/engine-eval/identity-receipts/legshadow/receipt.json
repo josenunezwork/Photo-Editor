@@ -1,0 +1,1419 @@
+{
+  "baseline": "285d14489ab7c0c02a9d261131b2397640fbec14",
+  "implementation": "e5a278655",
+  "baselineWasMain": true,
+  "route": "Validated pre-layer studio-shadow program on the built-in backdrop. top-front, strength 0.5, detail none. Tier-0 SceneModel, executeLayerProgram preview, buildLayerProgramOperationRaster and renderLayerProgramPublication at native size. No planner, ranking, judge or paid image calls.",
+  "metrics": {
+    "midAir": "Any RGB channel darkens between specified adjacent feet, more than 4 pixels above the shallower adjacent bottom. Order is main, candidate.",
+    "footContacts": "Any RGB channel darkens one through five rows below the photographed foot in its x range.",
+    "plinth": "For x 55 through 247, solid dark samples (max RGB < 60, y >= 270) establish each column base. Count any dark plinth writes and any shadow through or above the column base.",
+    "crops": "At source pixel scale, main above candidate, eight pixels between rows."
+  },
+  "photos": [
+    {
+      "file": "smb/lockers/92-vented-single-tier-3wide-71368gy-u_f.jpg",
+      "size": [
+        1000,
+        1000
+      ],
+      "sourceRgbaSha256": "e385c64e7b16122be9f111850c7d27774d0898f7f1f5cb306406d72be3e0534c",
+      "mainRgbaSha256": "60ba7ffeeb78b6077132807ee6dc29209dd4173e16c57550510e59ad0e381a76",
+      "candidateRgbaSha256": "79450bd73038a53b88b7d0c5978cb77a2984e506e9f7d10b8a04f41b2e25f505",
+      "midAir": [
+        200,
+        0
+      ],
+      "footContacts": [
+        {
+          "left": 349,
+          "rightExclusive": 367,
+          "bottom": 979,
+          "contactPixelsMain": 4,
+          "contactPixelsCandidate": 5
+        },
+        {
+          "left": 465,
+          "rightExclusive": 497,
+          "bottom": 964,
+          "contactPixelsMain": 8,
+          "contactPixelsCandidate": 8
+        },
+        {
+          "left": 592,
+          "rightExclusive": 624,
+          "bottom": 944,
+          "contactPixelsMain": 25,
+          "contactPixelsCandidate": 25
+        },
+        {
+          "left": 716,
+          "rightExclusive": 737,
+          "bottom": 927,
+          "contactPixelsMain": 9,
+          "contactPixelsCandidate": 9
+        }
+      ],
+      "leftBackFoot": {
+        "left": 266,
+        "rightExclusive": 277,
+        "bottom": 931,
+        "contactPixelsMain": 0,
+        "contactPixelsCandidate": 0
+      },
+      "plinth": null,
+      "main": {
+        "nativeKeepMs": 11,
+        "changed": 444,
+        "protectedPreviewChanges": 0,
+        "protectedNativeChanges": 0,
+        "supportTrace": [
+          {
+            "scale": 474,
+            "x": 263,
+            "segments": [
+              {
+                "start": 3,
+                "end": 14,
+                "bottom": 931
+              },
+              {
+                "start": 14,
+                "end": 86,
+                "bottom": 900
+              },
+              {
+                "start": 86,
+                "end": 104,
+                "bottom": 979
+              },
+              {
+                "start": 104,
+                "end": 202,
+                "bottom": 904
+              },
+              {
+                "start": 202,
+                "end": 234,
+                "bottom": 964
+              },
+              {
+                "start": 329,
+                "end": 361,
+                "bottom": 944
+              },
+              {
+                "start": 453,
+                "end": 474,
+                "bottom": 927
+              }
+            ]
+          },
+          {
+            "scale": 474,
+            "x": 263,
+            "segments": [
+              {
+                "start": 3,
+                "end": 14,
+                "bottom": 931
+              },
+              {
+                "start": 14,
+                "end": 86,
+                "bottom": 900
+              },
+              {
+                "start": 86,
+                "end": 104,
+                "bottom": 979
+              },
+              {
+                "start": 104,
+                "end": 202,
+                "bottom": 904
+              },
+              {
+                "start": 202,
+                "end": 234,
+                "bottom": 964
+              },
+              {
+                "start": 329,
+                "end": 361,
+                "bottom": 944
+              },
+              {
+                "start": 453,
+                "end": 474,
+                "bottom": 927
+              }
+            ]
+          }
+        ]
+      },
+      "candidate": {
+        "nativeKeepMs": 9,
+        "changed": 107,
+        "protectedPreviewChanges": 0,
+        "protectedNativeChanges": 0,
+        "supportTrace": [
+          {
+            "scale": 474,
+            "x": 263,
+            "segments": [
+              {
+                "start": 86,
+                "end": 104,
+                "bottom": 979
+              },
+              {
+                "start": 202,
+                "end": 234,
+                "bottom": 964
+              },
+              {
+                "start": 329,
+                "end": 361,
+                "bottom": 944
+              },
+              {
+                "start": 453,
+                "end": 474,
+                "bottom": 927
+              }
+            ]
+          },
+          {
+            "scale": 474,
+            "x": 263,
+            "segments": [
+              {
+                "start": 86,
+                "end": 104,
+                "bottom": 979
+              },
+              {
+                "start": 202,
+                "end": 234,
+                "bottom": 964
+              },
+              {
+                "start": 329,
+                "end": 361,
+                "bottom": 944
+              },
+              {
+                "start": 453,
+                "end": 474,
+                "bottom": 927
+              }
+            ]
+          }
+        ]
+      },
+      "crop": {
+        "file": "locker-92.png",
+        "sourceRect": {
+          "left": 246,
+          "top": 840,
+          "right": 757,
+          "bottom": 1000
+        },
+        "sha256": "f79bfcd6d6efd824e1dc28a52765eb2386a6a964f37522819adc47ddbe2b3f2e"
+      }
+    },
+    {
+      "file": "smb/lockers/95-vented-double-tier-3wide-72358tn-u_f.jpg",
+      "size": [
+        1000,
+        1000
+      ],
+      "sourceRgbaSha256": "9f5917c4b24e7d7ee320b77a6d7863db36a78bddd53ad9c3f859be77685ffbb8",
+      "mainRgbaSha256": "6a98225ff4eb9aa756a249be89ad94842960160fd3e8f86ad9b776d5eedee75a",
+      "candidateRgbaSha256": "01da6cc74f61d5bb87b48d1867bde03133759c58ec2e5cd63239846cc523c5d5",
+      "midAir": [
+        210,
+        0
+      ],
+      "footContacts": [
+        {
+          "left": 335,
+          "rightExclusive": 357,
+          "bottom": 930,
+          "contactPixelsMain": 3,
+          "contactPixelsCandidate": 3
+        },
+        {
+          "left": 464,
+          "rightExclusive": 499,
+          "bottom": 910,
+          "contactPixelsMain": 25,
+          "contactPixelsCandidate": 26
+        },
+        {
+          "left": 603,
+          "rightExclusive": 635,
+          "bottom": 892,
+          "contactPixelsMain": 12,
+          "contactPixelsCandidate": 12
+        },
+        {
+          "left": 736,
+          "rightExclusive": 758,
+          "bottom": 873,
+          "contactPixelsMain": 4,
+          "contactPixelsCandidate": 4
+        }
+      ],
+      "leftBackFoot": {
+        "left": 246,
+        "rightExclusive": 259,
+        "bottom": 879,
+        "contactPixelsMain": 0,
+        "contactPixelsCandidate": 0
+      },
+      "plinth": null,
+      "main": {
+        "nativeKeepMs": 10,
+        "changed": 481,
+        "protectedPreviewChanges": 0,
+        "protectedNativeChanges": 0,
+        "supportTrace": [
+          {
+            "scale": 513,
+            "x": 245,
+            "segments": [
+              {
+                "start": 1,
+                "end": 14,
+                "bottom": 879
+              },
+              {
+                "start": 14,
+                "end": 90,
+                "bottom": 844
+              },
+              {
+                "start": 90,
+                "end": 112,
+                "bottom": 930
+              },
+              {
+                "start": 112,
+                "end": 219,
+                "bottom": 845
+              },
+              {
+                "start": 219,
+                "end": 254,
+                "bottom": 910
+              },
+              {
+                "start": 358,
+                "end": 390,
+                "bottom": 892
+              },
+              {
+                "start": 491,
+                "end": 513,
+                "bottom": 873
+              }
+            ]
+          },
+          {
+            "scale": 513,
+            "x": 245,
+            "segments": [
+              {
+                "start": 1,
+                "end": 14,
+                "bottom": 879
+              },
+              {
+                "start": 14,
+                "end": 90,
+                "bottom": 844
+              },
+              {
+                "start": 90,
+                "end": 112,
+                "bottom": 930
+              },
+              {
+                "start": 112,
+                "end": 219,
+                "bottom": 845
+              },
+              {
+                "start": 219,
+                "end": 254,
+                "bottom": 910
+              },
+              {
+                "start": 358,
+                "end": 390,
+                "bottom": 892
+              },
+              {
+                "start": 491,
+                "end": 513,
+                "bottom": 873
+              }
+            ]
+          }
+        ]
+      },
+      "candidate": {
+        "nativeKeepMs": 18,
+        "changed": 124,
+        "protectedPreviewChanges": 0,
+        "protectedNativeChanges": 0,
+        "supportTrace": [
+          {
+            "scale": 513,
+            "x": 245,
+            "segments": [
+              {
+                "start": 90,
+                "end": 112,
+                "bottom": 930
+              },
+              {
+                "start": 219,
+                "end": 254,
+                "bottom": 910
+              },
+              {
+                "start": 358,
+                "end": 390,
+                "bottom": 892
+              },
+              {
+                "start": 491,
+                "end": 513,
+                "bottom": 873
+              }
+            ]
+          },
+          {
+            "scale": 513,
+            "x": 245,
+            "segments": [
+              {
+                "start": 90,
+                "end": 112,
+                "bottom": 930
+              },
+              {
+                "start": 219,
+                "end": 254,
+                "bottom": 910
+              },
+              {
+                "start": 358,
+                "end": 390,
+                "bottom": 892
+              },
+              {
+                "start": 491,
+                "end": 513,
+                "bottom": 873
+              }
+            ]
+          }
+        ]
+      },
+      "crop": {
+        "file": "locker-95.png",
+        "sourceRect": {
+          "left": 226,
+          "top": 784,
+          "right": 778,
+          "bottom": 955
+        },
+        "sha256": "b32a702f91ce25ca0c25995c30e24ee88a64493cd44c2e50dfd73875cd3ce3b9"
+      }
+    },
+    {
+      "file": "smb/lockers-1000/02-62362TN-A_f.jpg",
+      "size": [
+        1000,
+        1000
+      ],
+      "sourceRgbaSha256": "2988c819b5956a27474f6f28487e3992ec88509431e0a2713a0f9996fe04f1bf",
+      "mainRgbaSha256": "21651f3d601ff40e8fdc59a6eb21acde3244007da79a8f544a0148336fb3dd7a",
+      "candidateRgbaSha256": "0dec7ba1a5c5a3e5bba51332cbe03aca10df97e69724774f11c68424e698cc75",
+      "midAir": [
+        179,
+        0
+      ],
+      "footContacts": [
+        {
+          "left": 355,
+          "rightExclusive": 376,
+          "bottom": 982,
+          "contactPixelsMain": 7,
+          "contactPixelsCandidate": 7
+        },
+        {
+          "left": 467,
+          "rightExclusive": 501,
+          "bottom": 964,
+          "contactPixelsMain": 9,
+          "contactPixelsCandidate": 9
+        },
+        {
+          "left": 590,
+          "rightExclusive": 622,
+          "bottom": 943,
+          "contactPixelsMain": 22,
+          "contactPixelsCandidate": 22
+        },
+        {
+          "left": 708,
+          "rightExclusive": 729,
+          "bottom": 923,
+          "contactPixelsMain": 11,
+          "contactPixelsCandidate": 11
+        }
+      ],
+      "leftBackFoot": {
+        "left": 283,
+        "rightExclusive": 294,
+        "bottom": 940,
+        "contactPixelsMain": 0,
+        "contactPixelsCandidate": 0
+      },
+      "plinth": null,
+      "main": {
+        "nativeKeepMs": 11,
+        "changed": 309,
+        "protectedPreviewChanges": 0,
+        "protectedNativeChanges": 0,
+        "supportTrace": [
+          {
+            "scale": 448,
+            "x": 281,
+            "segments": [
+              {
+                "start": 2,
+                "end": 13,
+                "bottom": 940
+              },
+              {
+                "start": 74,
+                "end": 95,
+                "bottom": 982
+              },
+              {
+                "start": 95,
+                "end": 186,
+                "bottom": 906
+              },
+              {
+                "start": 186,
+                "end": 220,
+                "bottom": 964
+              },
+              {
+                "start": 309,
+                "end": 341,
+                "bottom": 943
+              },
+              {
+                "start": 427,
+                "end": 448,
+                "bottom": 923
+              }
+            ]
+          },
+          {
+            "scale": 448,
+            "x": 281,
+            "segments": [
+              {
+                "start": 2,
+                "end": 13,
+                "bottom": 940
+              },
+              {
+                "start": 74,
+                "end": 95,
+                "bottom": 982
+              },
+              {
+                "start": 95,
+                "end": 186,
+                "bottom": 906
+              },
+              {
+                "start": 186,
+                "end": 220,
+                "bottom": 964
+              },
+              {
+                "start": 309,
+                "end": 341,
+                "bottom": 943
+              },
+              {
+                "start": 427,
+                "end": 448,
+                "bottom": 923
+              }
+            ]
+          }
+        ]
+      },
+      "candidate": {
+        "nativeKeepMs": 7,
+        "changed": 131,
+        "protectedPreviewChanges": 0,
+        "protectedNativeChanges": 0,
+        "supportTrace": [
+          {
+            "scale": 448,
+            "x": 281,
+            "segments": [
+              {
+                "start": 74,
+                "end": 95,
+                "bottom": 982
+              },
+              {
+                "start": 186,
+                "end": 220,
+                "bottom": 964
+              },
+              {
+                "start": 309,
+                "end": 341,
+                "bottom": 943
+              },
+              {
+                "start": 427,
+                "end": 448,
+                "bottom": 923
+              }
+            ]
+          },
+          {
+            "scale": 448,
+            "x": 281,
+            "segments": [
+              {
+                "start": 74,
+                "end": 95,
+                "bottom": 982
+              },
+              {
+                "start": 186,
+                "end": 220,
+                "bottom": 964
+              },
+              {
+                "start": 309,
+                "end": 341,
+                "bottom": 943
+              },
+              {
+                "start": 427,
+                "end": 448,
+                "bottom": 923
+              }
+            ]
+          }
+        ]
+      },
+      "crop": {
+        "file": "locker-02.png",
+        "sourceRect": {
+          "left": 263,
+          "top": 846,
+          "right": 749,
+          "bottom": 1000
+        },
+        "sha256": "502c4918e3a89bc33f97f98664a391b59f6fe33235af97ae9e0e1e0506d6906b"
+      }
+    },
+    {
+      "file": "smb/lockers/65-18-43361RO_f.jpg",
+      "size": [
+        320,
+        320
+      ],
+      "sourceRgbaSha256": "5e5d442b58720198dbdac7d0bda7af62b21cbe263a540ebac2545aca3a1be5c4",
+      "mainRgbaSha256": "3ce1918c62b7fd7fb1c9e8a990adf25e3f7eb15df32153b2145b82c22ade617d",
+      "candidateRgbaSha256": "3ce1918c62b7fd7fb1c9e8a990adf25e3f7eb15df32153b2145b82c22ade617d",
+      "midAir": [
+        0,
+        0
+      ],
+      "footContacts": null,
+      "leftBackFoot": null,
+      "plinth": {
+        "darkPixelsChanged": 0,
+        "shadowWritesAboveColumnBase": 0,
+        "columnsMeasured": 186
+      },
+      "main": {
+        "nativeKeepMs": 2,
+        "changed": 335,
+        "protectedPreviewChanges": 0,
+        "protectedNativeChanges": 0,
+        "supportTrace": [
+          {
+            "scale": 263,
+            "x": 55,
+            "segments": [
+              {
+                "start": 3,
+                "end": 193,
+                "bottom": 313
+              },
+              {
+                "start": 193,
+                "end": 201,
+                "bottom": 316
+              },
+              {
+                "start": 212,
+                "end": 223,
+                "bottom": 316
+              },
+              {
+                "start": 256,
+                "end": 263,
+                "bottom": 316
+              }
+            ]
+          },
+          {
+            "scale": 263,
+            "x": 55,
+            "segments": [
+              {
+                "start": 3,
+                "end": 193,
+                "bottom": 313
+              },
+              {
+                "start": 193,
+                "end": 201,
+                "bottom": 316
+              },
+              {
+                "start": 212,
+                "end": 223,
+                "bottom": 316
+              },
+              {
+                "start": 256,
+                "end": 263,
+                "bottom": 316
+              }
+            ]
+          }
+        ]
+      },
+      "candidate": {
+        "nativeKeepMs": 1,
+        "changed": 335,
+        "protectedPreviewChanges": 0,
+        "protectedNativeChanges": 0,
+        "supportTrace": [
+          {
+            "scale": 263,
+            "x": 55,
+            "segments": [
+              {
+                "start": 3,
+                "end": 193,
+                "bottom": 313
+              },
+              {
+                "start": 193,
+                "end": 201,
+                "bottom": 316
+              },
+              {
+                "start": 212,
+                "end": 223,
+                "bottom": 316
+              },
+              {
+                "start": 256,
+                "end": 263,
+                "bottom": 316
+              }
+            ]
+          },
+          {
+            "scale": 263,
+            "x": 55,
+            "segments": [
+              {
+                "start": 3,
+                "end": 193,
+                "bottom": 313
+              },
+              {
+                "start": 193,
+                "end": 201,
+                "bottom": 316
+              },
+              {
+                "start": 212,
+                "end": 223,
+                "bottom": 316
+              },
+              {
+                "start": 256,
+                "end": 263,
+                "bottom": 316
+              }
+            ]
+          }
+        ]
+      },
+      "crop": {
+        "file": "locker-65.png",
+        "sourceRect": {
+          "left": 38,
+          "top": 253,
+          "right": 320,
+          "bottom": 320
+        },
+        "sha256": "b89c755b9eefbf1b06be3c7466d2ef24a5377f9c51461042e7acae3b9c5106ac"
+      }
+    }
+  ],
+  "adapter4000": {
+    "defaultRoute": "The original tier-0 atlas has floor and wall only and cannot ground product or backdrop. Main and candidate produce zero support traces before the no-matte no-op.",
+    "result": "Unchanged support admission was not established. Supplied non-default mattes remove support segments under the exact height rule. Neither the contrast nor the rejected-classical matte is the original default input.",
+    "suppliedMatteComparisons": [
+      {
+        "suppliedMatte": "Classical working matte declined by tier-0",
+        "main": {
+          "file": "stores/www.studioneat.com/adapter-d1-1.jpg",
+          "size": [
+            4000,
+            4000
+          ],
+          "sourceSha256": "3ffe01c7e5ec9bdaf20cb3c13024f7ce341712d118df75b824c2942b7d850bd3",
+          "outputSha256": "7073ed36e6c324021a2c7768673a2182bc52a8dd9f3e777fc6520b129f73839b",
+          "nativeMs": 836,
+          "adapterMatte": {
+            "route": "plain-background",
+            "reason": "not-separated",
+            "defaultParts": [
+              "floor",
+              "wall"
+            ],
+            "coverage": 41991
+          },
+          "totalMs": 1903,
+          "changed": 88814,
+          "protectedChanges": 0,
+          "protectedPreviewChanges": 0,
+          "trace": [
+            {
+              "scale": 147,
+              "x": 231,
+              "segments": [
+                {
+                  "start": 14,
+                  "end": 41,
+                  "bottom": 517
+                },
+                {
+                  "start": 41,
+                  "end": 85,
+                  "bottom": 522
+                },
+                {
+                  "start": 85,
+                  "end": 109,
+                  "bottom": 530
+                },
+                {
+                  "start": 109,
+                  "end": 154,
+                  "bottom": 534
+                },
+                {
+                  "start": 154,
+                  "end": 160,
+                  "bottom": 527
+                },
+                {
+                  "start": 161,
+                  "end": 222,
+                  "bottom": 526
+                },
+                {
+                  "start": 222,
+                  "end": 295,
+                  "bottom": 534
+                },
+                {
+                  "start": 295,
+                  "end": 360,
+                  "bottom": 526
+                },
+                {
+                  "start": 360,
+                  "end": 414,
+                  "bottom": 526
+                },
+                {
+                  "start": 414,
+                  "end": 423,
+                  "bottom": 526
+                },
+                {
+                  "start": 423,
+                  "end": 433,
+                  "bottom": 526
+                },
+                {
+                  "start": 433,
+                  "end": 454,
+                  "bottom": 526
+                },
+                {
+                  "start": 454,
+                  "end": 459,
+                  "bottom": 522
+                },
+                {
+                  "start": 460,
+                  "end": 464,
+                  "bottom": 523
+                },
+                {
+                  "start": 464,
+                  "end": 514,
+                  "bottom": 525
+                },
+                {
+                  "start": 514,
+                  "end": 565,
+                  "bottom": 515
+                }
+              ]
+            },
+            {
+              "scale": 589,
+              "x": 923,
+              "segments": [
+                {
+                  "start": 56,
+                  "end": 342,
+                  "bottom": 2095
+                },
+                {
+                  "start": 342,
+                  "end": 619,
+                  "bottom": 2138
+                },
+                {
+                  "start": 619,
+                  "end": 640,
+                  "bottom": 2112
+                },
+                {
+                  "start": 645,
+                  "end": 890,
+                  "bottom": 2111
+                },
+                {
+                  "start": 890,
+                  "end": 1181,
+                  "bottom": 2140
+                },
+                {
+                  "start": 1181,
+                  "end": 1442,
+                  "bottom": 2107
+                },
+                {
+                  "start": 1442,
+                  "end": 1692,
+                  "bottom": 2107
+                },
+                {
+                  "start": 1692,
+                  "end": 1817,
+                  "bottom": 2108
+                },
+                {
+                  "start": 1817,
+                  "end": 1837,
+                  "bottom": 2095
+                },
+                {
+                  "start": 1837,
+                  "end": 2056,
+                  "bottom": 2107
+                },
+                {
+                  "start": 2056,
+                  "end": 2275,
+                  "bottom": 2064
+                }
+              ]
+            }
+          ],
+          "crop": {
+            "left": 959,
+            "top": 2004,
+            "right": 3218,
+            "bottom": 2165
+          }
+        },
+        "candidate": {
+          "file": "stores/www.studioneat.com/adapter-d1-1.jpg",
+          "size": [
+            4000,
+            4000
+          ],
+          "sourceSha256": "3ffe01c7e5ec9bdaf20cb3c13024f7ce341712d118df75b824c2942b7d850bd3",
+          "outputSha256": "4f66d7dcecad1f0d2844762bed1d5d8adaa2a9dbca3856a8b16d355fec409506",
+          "nativeMs": 221,
+          "adapterMatte": {
+            "route": "plain-background",
+            "reason": "not-separated",
+            "defaultParts": [
+              "floor",
+              "wall"
+            ],
+            "coverage": 41991
+          },
+          "totalMs": 507,
+          "changed": 68923,
+          "protectedChanges": 0,
+          "protectedPreviewChanges": 0,
+          "trace": [
+            {
+              "scale": 147,
+              "x": 231,
+              "segments": [
+                {
+                  "start": 14,
+                  "end": 41,
+                  "bottom": 517
+                },
+                {
+                  "start": 41,
+                  "end": 85,
+                  "bottom": 522
+                },
+                {
+                  "start": 85,
+                  "end": 109,
+                  "bottom": 530
+                },
+                {
+                  "start": 109,
+                  "end": 154,
+                  "bottom": 534
+                },
+                {
+                  "start": 154,
+                  "end": 160,
+                  "bottom": 527
+                },
+                {
+                  "start": 161,
+                  "end": 222,
+                  "bottom": 526
+                },
+                {
+                  "start": 222,
+                  "end": 295,
+                  "bottom": 534
+                },
+                {
+                  "start": 295,
+                  "end": 360,
+                  "bottom": 526
+                },
+                {
+                  "start": 360,
+                  "end": 414,
+                  "bottom": 526
+                },
+                {
+                  "start": 414,
+                  "end": 423,
+                  "bottom": 526
+                },
+                {
+                  "start": 423,
+                  "end": 433,
+                  "bottom": 526
+                },
+                {
+                  "start": 433,
+                  "end": 454,
+                  "bottom": 526
+                },
+                {
+                  "start": 454,
+                  "end": 459,
+                  "bottom": 522
+                },
+                {
+                  "start": 460,
+                  "end": 464,
+                  "bottom": 523
+                },
+                {
+                  "start": 464,
+                  "end": 514,
+                  "bottom": 525
+                }
+              ]
+            },
+            {
+              "scale": 589,
+              "x": 923,
+              "segments": [
+                {
+                  "start": 342,
+                  "end": 619,
+                  "bottom": 2138
+                },
+                {
+                  "start": 619,
+                  "end": 640,
+                  "bottom": 2112
+                },
+                {
+                  "start": 645,
+                  "end": 890,
+                  "bottom": 2111
+                },
+                {
+                  "start": 890,
+                  "end": 1181,
+                  "bottom": 2140
+                },
+                {
+                  "start": 1181,
+                  "end": 1442,
+                  "bottom": 2107
+                },
+                {
+                  "start": 1442,
+                  "end": 1692,
+                  "bottom": 2107
+                },
+                {
+                  "start": 1692,
+                  "end": 1817,
+                  "bottom": 2108
+                },
+                {
+                  "start": 1837,
+                  "end": 2056,
+                  "bottom": 2107
+                }
+              ]
+            }
+          ],
+          "crop": {
+            "left": 1245,
+            "top": 2047,
+            "right": 2999,
+            "bottom": 2165
+          }
+        },
+        "sameSupportList": false
+      },
+      {
+        "suppliedMatte": "Contrast fallback",
+        "main": {
+          "file": "stores/www.studioneat.com/adapter-d1-1.jpg",
+          "size": [
+            4000,
+            4000
+          ],
+          "sourceSha256": "3ffe01c7e5ec9bdaf20cb3c13024f7ce341712d118df75b824c2942b7d850bd3",
+          "outputSha256": "7a872f6798c16baf8de07a35d0da5889805ecf029493d62afe96c514d1663d04",
+          "nativeMs": 902,
+          "adapterMatte": {
+            "route": "plain-background",
+            "reason": "not-separated",
+            "defaultParts": [
+              "floor",
+              "wall"
+            ],
+            "coverage": 41991
+          },
+          "totalMs": 2196,
+          "changed": 82795,
+          "protectedChanges": 0,
+          "protectedPreviewChanges": 0,
+          "trace": [
+            {
+              "scale": 126,
+              "x": 241,
+              "segments": [
+                {
+                  "start": 5,
+                  "end": 31,
+                  "bottom": 517
+                },
+                {
+                  "start": 31,
+                  "end": 504,
+                  "bottom": 522
+                },
+                {
+                  "start": 504,
+                  "end": 547,
+                  "bottom": 515
+                }
+              ]
+            },
+            {
+              "scale": 505,
+              "x": 964,
+              "segments": [
+                {
+                  "start": 20,
+                  "end": 2015,
+                  "bottom": 2093
+                },
+                {
+                  "start": 2015,
+                  "end": 2187,
+                  "bottom": 2064
+                }
+              ]
+            }
+          ],
+          "crop": {
+            "left": 964,
+            "top": 2004,
+            "right": 3171,
+            "bottom": 2118
+          }
+        },
+        "candidate": {
+          "file": "stores/www.studioneat.com/adapter-d1-1.jpg",
+          "size": [
+            4000,
+            4000
+          ],
+          "sourceSha256": "3ffe01c7e5ec9bdaf20cb3c13024f7ce341712d118df75b824c2942b7d850bd3",
+          "outputSha256": "01d5b971d0d96d5d8d18bb2cec137b9d5c6007e712606f0d4c54daa8254269f0",
+          "nativeMs": 230,
+          "adapterMatte": {
+            "route": "plain-background",
+            "reason": "not-separated",
+            "defaultParts": [
+              "floor",
+              "wall"
+            ],
+            "coverage": 41991
+          },
+          "totalMs": 497,
+          "changed": 75891,
+          "protectedChanges": 0,
+          "protectedPreviewChanges": 0,
+          "trace": [
+            {
+              "scale": 126,
+              "x": 241,
+              "segments": [
+                {
+                  "start": 5,
+                  "end": 31,
+                  "bottom": 517
+                },
+                {
+                  "start": 31,
+                  "end": 504,
+                  "bottom": 522
+                }
+              ]
+            },
+            {
+              "scale": 505,
+              "x": 964,
+              "segments": [
+                {
+                  "start": 20,
+                  "end": 2015,
+                  "bottom": 2093
+                }
+              ]
+            }
+          ],
+          "crop": {
+            "left": 964,
+            "top": 2033,
+            "right": 2999,
+            "bottom": 2118
+          }
+        },
+        "sameSupportList": false
+      },
+      {
+        "suppliedMatte": "Dark-quarter threshold",
+        "main": {
+          "file": "stores/www.studioneat.com/adapter-d1-1.jpg",
+          "error": "LayerSourceRefusedError: I couldn’t find a clear product base and a light backdrop for the shadow.",
+          "trace": [
+            {
+              "scale": 51,
+              "x": 246,
+              "segments": [
+                {
+                  "start": 489,
+                  "end": 496,
+                  "bottom": 513
+                },
+                {
+                  "start": 496,
+                  "end": 503,
+                  "bottom": 509
+                }
+              ]
+            }
+          ]
+        },
+        "candidate": {
+          "file": "stores/www.studioneat.com/adapter-d1-1.jpg",
+          "error": "LayerSourceRefusedError: I couldn’t find a clear product base and a light backdrop for the shadow.",
+          "trace": [
+            {
+              "scale": 51,
+              "x": 246,
+              "segments": [
+                {
+                  "start": 489,
+                  "end": 496,
+                  "bottom": 513
+                }
+              ]
+            }
+          ]
+        },
+        "sameSupportList": false
+      }
+    ]
+  },
+  "e06": {
+    "sourceSha256": "5b320f91506f6a470d1c61787d86532d3e2c159b70b14a4488e8e3b0d4603d2b",
+    "tier0": {
+      "geometry": "scene",
+      "product": {
+        "name": "product",
+        "reliable": false,
+        "coverage": null
+      },
+      "backdrop": {
+        "name": "backdrop",
+        "reliable": false,
+        "coverage": null
+      },
+      "edit": {
+        "traces": [
+          {
+            "section": "pre",
+            "layerId": "edit",
+            "kind": "patch",
+            "parentDigest": "5fb77f82e80097a93afb2219f707ee3d98e85ab7409f4d7620527c9f6fec2ee0",
+            "outputDigest": "5fb77f82e80097a93afb2219f707ee3d98e85ab7409f4d7620527c9f6fec2ee0",
+            "fromCache": false,
+            "roi": {
+              "x": 0,
+              "y": 0,
+              "width": 0,
+              "height": 0
+            },
+            "matteReliable": false,
+            "changedPixels": 0,
+            "outsideMatteMaxDelta": 0
+          }
+        ],
+        "unchanged": true
+      }
+    },
+    "sam": "ready",
+    "calls": [
+      {
+        "mode": "text",
+        "detectedCount": 0,
+        "masks": 0
+      },
+      {
+        "mode": "interactive",
+        "detectedCount": 4,
+        "masks": 4
+      }
+    ],
+    "grounded": "resolved",
+    "product": {
+      "name": "product",
+      "reliable": false,
+      "coverage": null
+    },
+    "backdrop": {
+      "name": "backdrop",
+      "reliable": false,
+      "coverage": null
+    },
+    "grommet": {
+      "name": "grommet",
+      "reliable": true,
+      "coverage": 25571
+    },
+    "afterSam": {
+      "traces": [
+        {
+          "section": "pre",
+          "layerId": "edit",
+          "kind": "patch",
+          "parentDigest": "5fb77f82e80097a93afb2219f707ee3d98e85ab7409f4d7620527c9f6fec2ee0",
+          "outputDigest": "5fb77f82e80097a93afb2219f707ee3d98e85ab7409f4d7620527c9f6fec2ee0",
+          "fromCache": false,
+          "roi": {
+            "x": 0,
+            "y": 0,
+            "width": 0,
+            "height": 0
+          },
+          "matteReliable": false,
+          "changedPixels": 0,
+          "outsideMatteMaxDelta": 0
+        }
+      ],
+      "unchanged": true
+    },
+    "oracle": "Supplied inverse of grounded grommet as backdrop matte. Renderer returned pixels.",
+    "entireFrameBackdrop": "SourceUnavailableError: Cutout background could not render the subject matte.",
+    "emptyBackdrop": "rendered",
+    "conclusion": "Tier-0 builds neither product nor backdrop for the full-bleed panel. SAM resolves a named grommet, but neither built-in part appears. The preview has an empty, unreliable ROI both times. The layer runner skips the Source and executeLocalPhotoFrame never runs. A forced full-frame backdrop diagnostic reaches wholeProductBounds with an empty subject, which refuses. A forced grommet complement renders and shows stray panel pixels. No Part B production changes.",
+    "crops": [
+      "e06-source.png",
+      "e06-supplied-matte.png"
+    ]
+  },
+  "execution": {
+    "defaultPhotoReplays": "Eight groundSupports calls on each arm, two per rendered source photo. The three legged inputs removed eight support segments in total per grid. The plinth removed zero. Unseeded adapter reached zero calls.",
+    "packing": "Zero groundSupports calls. Validates the worker program wire and >=1500 characters headroom separately.",
+    "removalReplay": "The 52-row census exercises removal grounding. Its cases call groundCase and do not construct studio-shadow programs. No removal census run was counted as shadow evidence."
+  },
+  "checks": {
+    "baseline": "Test Files 1 failed (1). Tests 2 failed | 13 skipped (15). 290 synthetic rail pixels and 200 photo gap pixels.",
+    "vitest": "Test Files 1 passed (1). Tests 15 passed (15).",
+    "typecheck": 0,
+    "typecheck:scripts": 0,
+    "packing": "Test Files 2 passed (2). Tests 11 passed | 14 skipped (25)."
+  }
+}
