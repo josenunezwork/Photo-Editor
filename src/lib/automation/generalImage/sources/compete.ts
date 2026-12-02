@@ -127,6 +127,7 @@ export interface RenderedLayerCandidate {
   readonly crop: RgbCrop;
   readonly alpha: Uint8Array;
   readonly nativeReplay?: CompositedLayerSource['nativeReplay'];
+  readonly nativeRoi?: CompositedLayerSource['nativeRoi'];
   readonly writeScope: CandidateWriteScope;
   readonly preserveCoverage?: true;
   readonly score: CandidateMeasuredScore;
@@ -427,6 +428,8 @@ export interface RunLayerCompetitionInput {
   readonly userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Readonly<{ width: number; height: number }> }> | null;
   readonly writeLimit?: (source: Source) => Uint8Array | undefined;
   readonly localRemovalScope?: (source: Source) => CandidateWriteScope | undefined;
+  readonly renderNative?: (proposal: ProposedLayerCandidate, matte: ResolvedMatte,
+    runSource: RunSourceFn, limit?: Uint8Array) => Promise<CompositedLayerSource | null>;
   /** Development replay opts in and supplies the retained patch's scoped native source check. */
   readonly smoothSurface?: {
     readonly confirmNative: (candidate: RenderedLayerCandidate) => boolean;
@@ -479,7 +482,8 @@ async function renderCompetingSources(input: RunLayerCompetitionInput, rgbCrop: 
         if (removal && limit && !matte.alpha.some(Boolean)) {
           throw new SourceUnavailableError(proposal.sourceKind, 'The mark has no writable pixels.');
         }
-        const composited = await renderLayerSource(proposal.source, rgbCrop, matte, stage, runSource, input.baseRaster, proposal.detail,
+        const native = input.renderNative ? await input.renderNative(proposal, matte, runSource, limit) : null;
+        const composited = native ?? await renderLayerSource(proposal.source, rgbCrop, matte, stage, runSource, input.baseRaster, proposal.detail,
           undefined, input.structuralExclusion ?? input.matte.alpha);
         results[index] = { proposal, composited, matte, limit, localRemoval: Boolean(removal),
           targetLab: settings ? swatch?.lab : undefined };
@@ -665,6 +669,7 @@ export async function runLayerCompetition(
       crop: composited.patch,
       alpha: composited.alpha,
       nativeReplay: composited.nativeReplay,
+      nativeRoi: composited.nativeRoi,
       writeScope: { matte, limit },
       ...(boundedFill ? { preserveCoverage: true as const } : {}),
       score,

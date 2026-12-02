@@ -73,6 +73,9 @@ import {
   LayerSourceRefusedError,
   limitLocalRemovalWrites,
   localRemovalTarget,
+  readNativeLayerRoi,
+  renderNativeLayerRoi,
+  resolveNativeLayerRoi,
   reframeLayerProgramAtlas,
   reframeLayerProgramPermission,
   type LayerProgramExecutionResult,
@@ -264,6 +267,7 @@ export interface LayerProgramFlowInput {
   readonly workingSource: Raster;
   readonly nativeSource?: Raster;
   readonly readNativeSource?: () => Promise<Raster | null>;
+  readonly readNativeRoi?: LayerProgramRunnerDeps['readNativeRoi'];
   readonly scene: LayerProgramWireScene;
   readonly atlas: PartAtlas;
   readonly cache?: LayerRenderCache;
@@ -766,6 +770,17 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   // Touch deriveChecks contract so callers can inspect or override per-layer checks.
   const deriveChecksFn = input.deriveChecks ?? defaultDeriveChecks;
 
+  const nativeWindows = new Map<string, Promise<Uint8Array | null>>();
+  const readNativeRoi = input.readNativeRoi && ((roi: Parameters<NonNullable<typeof input.readNativeRoi>>[0]) => {
+    const key = `${roi.x},${roi.y},${roi.width},${roi.height}`;
+    const cached = nativeWindows.get(key);
+    if (cached) return cached;
+    const pending = input.readNativeRoi!(roi).catch(() => null);
+    nativeWindows.set(key, pending);
+    // A task can replace its target. Retain only the most recently requested source windows.
+    if (nativeWindows.size > 4) nativeWindows.delete(nativeWindows.keys().next().value!);
+    return pending;
+  });
   const isLive = () => !signal.aborted && isSteerEpochCurrent(steerEpoch);
   const checkLive = (program: LayerProgram | null): LayerProgramFlowOutcome | null => {
     if (signal.aborted) return Object.freeze({ status: 'aborted' as const, program, steerEpoch, modelCalls });
@@ -1628,6 +1643,17 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                     userPermissionMask: sectionPermissionMask,
                     writeLimit,
                     localRemovalScope,
+                    ...(idx === 0 && section === 'pre' && !product && !grounding && (nativeSource || readNativeRoi) ? {
+                      renderNative: async (proposal, matte, competitionSource, limit) => {
+                        const candidate = { ...layer, source: proposal.source, detail: proposal.detail };
+                        const resolved = resolveNativeLayerRoi(activeProgram, candidate, sectionAtlas, resolveMatte,
+                          writePermissionMask, sectionPermissionMask, input.goal);
+                        if (!resolved) return null;
+                        const native = await readNativeLayerRoi(resolved, sectionAtlas.nativeSize, nativeSource, readNativeRoi, sectionAtlas.workingSize);
+                        if (!native || !isLive()) return null;
+                        return renderNativeLayerRoi(candidate, native, runningBase, matte, sectionAtlas, competitionSource, limit, signal);
+                      },
+                    } satisfies Pick<Parameters<typeof runLayerCompetition>[0], 'renderNative'> : {}),
                     signal,
                   });
                   const postCompeteHalted = checkLive(program);
@@ -1709,13 +1735,13 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                       detail: proposal.detail,
                     });
                     const cacheCandidate = async (candidate: typeof competed.winner) => {
-                      const { raster, crop, alpha, nativeReplay, preserveCoverage, writeScope } = candidate;
+                      const { raster, crop, alpha, nativeReplay, nativeRoi, preserveCoverage, writeScope } = candidate;
                       const renderedLayer = candidateLayer(candidate);
                       const matteDigest = await computeMatteDigest(writeScope.matte, writeScope.limit);
                       return {
                         parentDigest: runningDigest,
                         layerHash: computeLayerHash(renderedLayer, matteDigest, 'preview', runSource.cacheKey?.(renderedLayer.source)),
-                        entry: { raster, patch: crop, patchAlpha: alpha, nativeReplay, preserveCoverage },
+                        entry: { raster, patch: crop, patchAlpha: alpha, nativeReplay, nativeRoi, preserveCoverage },
                       };
                     };
                     const winningLayer = candidateLayer(competed.winner);
@@ -1777,6 +1803,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                   goal: input.goal,
                   recolorTargets,
                   workingSource: section === 'pre' ? workingSource : initialBase,
+                  ...(!activeProgram.reframe && !grounding ? { nativeSource, readNativeRoi } : {}),
                   resolveMatte,
                   // Prefix replay has no reframe step, so carry the section transform into its Sources.
                   runSource: Object.assign<RunSourceFn, Pick<RunSourceFn, 'cacheKey'>>(
@@ -1873,6 +1900,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           recolorTargets,
           workingSource,
           nativeSource,
+          readNativeRoi,
           resolveMatte,
           runSource,
           readToneReference: input.readToneReference,
