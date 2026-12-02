@@ -776,6 +776,7 @@ export async function main(argv = process.argv.slice(2)) {
   const unitEnvironment = {
     GATE_UNIT_GROUPS: unitGroupsSelected.join(','),
     GATE_SCOPE: options.full ? 'full' : 'scoped',
+    GATE_NODE_REEXECED: '',
     ...(pythonExecutable ? { ENGINE_GUARD_PYTHON: pythonExecutable } : {}),
   };
   const unitReportArgs = (/** @type {string} */ report) => ['--no-cache', '--reporter=default', '--reporter=json', `--outputFile=${report}`];

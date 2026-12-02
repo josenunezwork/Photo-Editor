@@ -11,8 +11,8 @@ import {
   manifestChange, packageManifestChange, invokedScriptReferences, narrowRetry,
 } from './gate.mjs';
 
-// A landing gate started with a named base exports it to this process; the fixtures below test the default base.
-beforeEach(() => { delete process.env.GATE_BASE; delete process.env.GATE_UNIT_FILES; });
+// A landing gate started with a named base or re-exec exports those vars; fixtures test defaults.
+beforeEach(() => { delete process.env.GATE_BASE; delete process.env.GATE_UNIT_FILES; delete process.env.GATE_NODE_REEXECED; });
 
 const selected = (paths: string[] | null, options = {}) => planGroups(options, paths).filter(group => group.selected).map(group => group.id);
 const unitIds = TEST_GROUPS.map(group => group.id);
@@ -220,6 +220,7 @@ function gateCli(args: string[], psBody = 'exit 0', npmBody = 'echo unit-groups=
     cwd: root, encoding: 'utf8',
     env: {
       ...process.env,
+      GATE_NODE_REEXECED: '',
       ...options.env,
       ...(options.changedPath ? { GATE_BASE: 'HEAD' } : {}),
       PATH: `${root}:${options.env?.PATH ?? process.env.PATH ?? ''}`,

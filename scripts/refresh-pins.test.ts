@@ -75,7 +75,7 @@ describe('mechanical source pin planning', () => {
       .toEqual({ UPDATE_RECIPE_SURFACE_PIN: '0', PATH: '/bin' });
     expect(recipeSurfaceCheckEnvironment({}).UPDATE_RECIPE_SURFACE_PIN).toBe('0');
     const source = readFileSync('scripts/refresh-pins.mjs', 'utf8');
-    expect(source).toContain("src/lib/automation/recipe/recipes.surfacePin.json");
+    expect(source).toContain('src/lib/automation/recipe/recipes.surfacePin.json');
     expect(source).toContain("UPDATE_RECIPE_SURFACE_PIN: '1'");
     expect(source).toContain("showDiff('recipe surface pin'");
   });
