@@ -465,8 +465,10 @@ async function renderCompetingSources(input: RunLayerCompetitionInput, rgbCrop: 
   const runSource: RunSourceFn = (source, crop, alpha, band, sourceStage) =>
     competitionSource(source, crop, alpha, band, sourceStage, input.signal);
   const advertised = input.sandboxConcurrency ?? 1;
+  const needsSurfaceEvidence = 'asset' in input.layer.source;
   // Donor retains the whole render grid. Avoid overlapping those buffers on native-size grids.
-  const capacity = input.baseRaster.width * input.baseRaster.height <= GENERAL_IMAGE_LIMITS.maxPixels
+  const capacity = !needsSurfaceEvidence
+    && input.baseRaster.width * input.baseRaster.height <= GENERAL_IMAGE_LIMITS.maxPixels
     && Number.isSafeInteger(advertised) && advertised > 0
     ? Math.min(advertised, GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY) : 1;
   const results: CandidateRender[] = [];
@@ -505,6 +507,12 @@ async function renderCompetingSources(input: RunLayerCompetitionInput, rgbCrop: 
           results[index] = { error };
           failed = true;
         }
+      }
+      if (needsSurfaceEvidence && index === 0) {
+        const probe = results[index]!;
+        // Shading variants only apply when the first render fitted a plane. Corner swaps and
+        // a clean-plate program can place the same artwork through a different source path.
+        if (!('composited' in probe) || probe.composited.nativeReplay?.kind !== 'surface-asset') return;
       }
     }
   }

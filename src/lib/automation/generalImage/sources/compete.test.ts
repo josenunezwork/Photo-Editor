@@ -847,14 +847,27 @@ describe('per-layer on-device candidate competition (sources/compete)', () => {
     const asset = { width: 24, height: 12, data: Uint8Array.from({ length: 24 * 12 * 4 },
       (_, i) => [146, 80, 190, 255][i % 4]!) };
     const baseRaster = { width, height, data };
-    const result = (await runLayerCompetition({
-      layer, intent: 'Place the graphic on the panel.', matte, proposals, baseRaster, sharePreviews: false,
-      runSource: (source, crop, alpha, ring) => runSourceWithContext(source, crop, alpha, ring, { resolveAsset: () => asset }),
-    }))!;
+    const runAsset = vi.fn<RunSourceFn>((source, crop, alpha, ring) =>
+      runSourceWithContext(source, crop, alpha, ring, { resolveAsset: () => asset }));
+    const input = { layer, intent: 'Place the graphic on the panel.', proposals, baseRaster, runSource: runAsset };
+    const result = (await runLayerCompetition({ ...input, matte, sharePreviews: false }))!;
     expect(result.candidates.map(c => c.nativeReplay?.kind === 'surface-asset' && c.nativeReplay.finish)).toEqual(['print', 'decal']);
     expect(result.candidates[0]!.raster.data).not.toEqual(result.candidates[1]!.raster.data);
     for (const candidate of result.candidates) expect(outsideSurfaceWrites(baseRaster, candidate.raster, matte.alpha)).toBe(0);
     expect(result.winner.proposal.id).toBe(proposals[0]!.id);
+    expect(runAsset).toHaveBeenCalledTimes(2);
+
+    const rectangle = new Uint8Array(width * height);
+    for (let y = 10; y < height - 10; y++) rectangle.fill(255, y * width + 10, (y + 1) * width - 10);
+    const rankCandidates = vi.fn<CandidateRankerFn>(async () => null);
+    runAsset.mockClear();
+    const plain = (await runLayerCompetition({ ...input, matte: { ...matte, alpha: rectangle },
+      sharePreviews: true, rankCandidates, sandboxConcurrency: 3 }))!;
+    expect(plain.candidates).toHaveLength(1);
+    expect(plain.winner.nativeReplay).toBeUndefined();
+    expect(runAsset).toHaveBeenCalledOnce();
+    expect(rankCandidates).not.toHaveBeenCalled();
+    console.log('renderCompetingSources surface evidence reached=2 triggered=1 adversarialRejected=1');
   });
 
   it('guarantees zero outside-matte delta even when a competing Source returns corrupted exterior pixels', async () => {
