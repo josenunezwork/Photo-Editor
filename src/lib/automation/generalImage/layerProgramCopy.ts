@@ -82,6 +82,13 @@ export const GENERAL_IMAGE_LAYER_PROGRAM_COPY = /*#__PURE__*/ Object.freeze({
   doubtLocationCue: (index: number) => `Area ${index}`,
   steerHeading: 'Fine-tune',
   steerClearDoubtFocus: 'Hide area highlight',
+  steerAssetSize: 'Graphic size',
+  steerAssetAcross: 'Left to right',
+  steerAssetDown: 'Top to bottom',
+  steerAssetFinish: 'Finish',
+  steerAssetFinishPrint: 'Printed',
+  steerAssetFinishDecal: 'Sticker',
+  steerAssetRefused: 'The graphic doesn’t fit there. Kept the last placement.',
 });
 
 export function layerProgramPartialDraftNote(

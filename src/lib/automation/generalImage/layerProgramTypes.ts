@@ -381,6 +381,8 @@ export interface SurfaceAssetReplay {
   readonly asset: RgbaImage;
   readonly fit?: 'contain' | 'mark';
   readonly box?: NormRect;
+  /** Bounding rect of the placement this execution used, on the `0..10000` full-frame grid; seeds a steer of a box-less mark. */
+  readonly placedBox?: NormRect;
   readonly finish: 'print' | 'decal';
   readonly insetPx: number;
   readonly markReplace?: SurfaceAssetMarkReplaceReplay;
@@ -390,6 +392,8 @@ export interface FlatAssetReplay {
   readonly asset: RgbaImage;
   readonly fit: 'contain' | 'mark' | 'corner-inset';
   readonly box?: NormRect;
+  /** Bounding rect of the placement this execution used, on the `0..10000` full-frame grid; seeds a steer of a box-less mark. */
+  readonly placedBox?: NormRect;
   readonly finish: 'print' | 'decal';
   readonly insetPx: number;
 }
@@ -433,6 +437,7 @@ export type StandardLayerEdgeReplay =
       asset: RgbaImage;
       fit?: 'contain' | 'mark';
       box?: NormRect;
+      placedBox?: NormRect;
       finish: 'print' | 'decal';
       insetPx: number;
       markReplace?: SurfaceAssetMarkReplaceReplay;
@@ -443,6 +448,7 @@ export type StandardLayerEdgeReplay =
       asset: RgbaImage;
       fit: 'contain' | 'mark' | 'corner-inset';
       box?: NormRect;
+      placedBox?: NormRect;
       finish: 'print' | 'decal';
       insetPx: number;
       resolveNativeMatte?: (output: Size) => ResolvedMatte | null;
