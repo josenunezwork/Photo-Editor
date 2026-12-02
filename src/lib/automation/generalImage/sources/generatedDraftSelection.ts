@@ -19,6 +19,15 @@ import {
   photoGradientTolerance,
 } from '@/lib/automation/generalImage/photoPhysicsProfile';
 import { measureBoundaryFlux, traceBoundaryFlux } from './boundaryFlux';
+import {
+  buildRemovalSurroundModel,
+  measureCoherentPlaqueRetention,
+  measureRemovalBoundaryContinuity,
+  measureRemovalInteriorTexture,
+  measureRemovalPeriodicPhase,
+  normalizeRemovalMatteForFlux,
+  type RemovalSurroundModel,
+} from './removalDraftSignals';
 
 export const MARK_CONTOUR_LIMIT = 0.28;
 const CONTOUR_EDGE_MINIMUM = 12;
@@ -28,6 +37,27 @@ const MIN_FLUX_WITNESSES = 6;
 
 /** Minimum truth-free quality gain required before a generated draft may replace the local draft. */
 export const GENERATED_SELECTION_MIN_IMPROVEMENT = 0.015;
+/** Minimum truth-free quality gain required for occlusion-aware removal and clean-plate selection. */
+export const REMOVAL_SELECTION_MIN_IMPROVEMENT = 0.005;
+const REMOVAL_EDITED_CONTOUR_LIMIT = 0.36;
+const REMOVAL_EDITED_CONTOUR_MARGIN = 0.08;
+const COHERENT_PLAQUE_CONTOUR_LIMIT = 0.45;
+const COHERENT_PLAQUE_ANOMALY_FLOOR = 0.72;
+const STRUCTURED_SURROUND_MIN_FRACTION = 0.02;
+const STRUCTURED_HALLUC_MAX_PATCH_DIST = 8.0;
+const STRUCTURED_HALLUC_MAX_COLOR_DIST = 6.0;
+const MAX_REMOVAL_COLLAPSE_REGRESSION = 0.25;
+const MAX_REMOVAL_COLOR_MANIFOLD_ABS = 4.5;
+const MAX_REMOVAL_COLOR_MANIFOLD_REL = 0.6;
+const MAX_REMOVAL_PHASE_REGRESSION = 0.30;
+const MAX_REMOVAL_PHASE_ABSOLUTE = 0.35;
+const MAX_REMOVAL_TANG_REGRESSION_ABS = 6.0;
+const MAX_REMOVAL_TANG_REGRESSION_REL = 0.25;
+const MAX_REMOVAL_SEAM_REGRESSION_ABS = 4.0;
+const MAX_REMOVAL_SEAM_REGRESSION_REL = 0.35;
+const MAX_REMOVAL_FLUX_REGRESSION_ABS = 6.0;
+const MAX_REMOVAL_FLUX_REGRESSION_REL = 0.35;
+const MAX_REMOVAL_FINE_EXPLOSION = 0.95;
 const MAX_FLUX_REGRESSION_ABS = 3.0;
 const MAX_FLUX_REGRESSION_REL = 0.15;
 const MAX_SEAM_REGRESSION_ABS = 3.5;
@@ -79,6 +109,11 @@ export interface TruthFreeDraftSignals {
   readonly outsideMatteViolatedPixels: number;
   readonly personViolatedPixels: number;
   readonly compositeGroundingScore?: number;
+  readonly patchManifoldMean?: number;
+  readonly colorManifoldMean?: number;
+  readonly edgeTangentialError?: number;
+  readonly periodicPhaseMismatch?: number;
+  readonly textureCollapse?: number;
 }
 
 export interface GeneratedVsLocalSelection {
@@ -106,6 +141,12 @@ export interface EvaluateGeneratedVsLocalInput {
   /** Optional floor mask and interior fidelity signal for composite grounding tasks. */
   readonly floorMask?: Uint8Array;
   readonly compositeInteriorHfNcc?: number | null;
+  /** Optional registration diagnostics from carrier alignment so marginal alignments carry a penalty. */
+  readonly registrationQuality?: Readonly<{
+    readonly ncc?: number;
+    readonly contextResidual?: number;
+    readonly contextCeiling?: number;
+  }>;
   readonly minImprovement?: number;
 }
 
@@ -402,6 +443,153 @@ function measureSurroundTruthFreeSignals(input: Readonly<{
   });
 }
 
+interface RemovalEvalBundle {
+  readonly signals: TruthFreeDraftSignals;
+  readonly patchManifoldMean: number;
+  readonly colorManifoldMean: number;
+  readonly edgeTangErr: number;
+  readonly edgeTangZeroErr: number;
+  readonly edgeTangCount: number;
+  readonly bleedSafeSeam: number;
+  readonly fluxMeanError: number;
+  readonly fluxWitnesses: number;
+  readonly phaseMismatch: number;
+  readonly phaseSupported: boolean;
+  readonly textureCollapse: number;
+  readonly fineExplosion: number;
+  readonly grainMismatch: number;
+  readonly residualInkPixels: number;
+  readonly retainedContour: number | null;
+  readonly hallucinationFlagged: boolean;
+}
+
+function measureRemovalTruthFreeBundle(input: Readonly<{
+  before: Raster;
+  draft: Raster;
+  matte: ResolvedMatte;
+  sigmaFlat: number | null;
+  groundedMarkTargets?: readonly { readonly id: string; readonly roi: PixelRect; readonly alpha: Uint8Array }[];
+  surroundModel: RemovalSurroundModel;
+  witnesses: ReturnType<typeof traceBoundaryFlux>;
+  targetGrainSigma: number | null;
+  candidateScore: CandidateMeasuredScore;
+  retainedContour: number | null;
+  rawHallucinationFlagged: boolean;
+  landmarksCorrupted: number;
+  outsideMatteViolatedPixels: number;
+  personViolatedPixels: number;
+  registrationPenalty: number;
+}>): RemovalEvalBundle {
+  const {
+    before,
+    draft,
+    matte,
+    sigmaFlat,
+    groundedMarkTargets,
+    surroundModel,
+    witnesses,
+    targetGrainSigma,
+    candidateScore,
+    retainedContour,
+    rawHallucinationFlagged,
+    landmarksCorrupted,
+    outsideMatteViolatedPixels,
+    personViolatedPixels,
+    registrationPenalty,
+  } = input;
+
+  const baseRing = candidateScore.ringMatch;
+  const ring = baseRing && (sigmaFlat === null || baseRing.residualInkChroma !== undefined || baseRing.unchangedRingExcess !== undefined)
+    ? baseRing
+    : measureRingContrastMatch(before, draft, matte, sigmaFlat, groundedMarkTargets);
+  const interior = measureRemovalInteriorTexture(draft, matte, surroundModel);
+  const patchGrainSigma = measureRegionGrainSigma(draft, matte.alpha, matte.roi);
+  const effectiveSigma = sigmaFlat ?? 1.0;
+  const effectiveRingSigma = targetGrainSigma ?? effectiveSigma;
+  const localNoiseSigma = Math.max(effectiveSigma, effectiveRingSigma);
+  const grainMismatch = patchGrainSigma !== null && targetGrainSigma !== null
+    ? Math.abs(patchGrainSigma - targetGrainSigma) / (targetGrainSigma + 4.0)
+    : 0;
+  const bc = measureRemovalBoundaryContinuity(before, draft, matte, localNoiseSigma);
+  const fluxNoiseFloor = Math.max(4.5, localNoiseSigma * 2.5);
+  const flux = measureBoundaryFlux(draft, witnesses, fluxNoiseFloor);
+  const fluxAboveNoise = Math.max(0, flux.meanError - fluxNoiseFloor);
+  const phase = measureRemovalPeriodicPhase(before, draft, matte);
+  const speckle = candidateScore.speckle ?? measureAddedSpeckleEnergy(before, draft, matte, sigmaFlat);
+  const speckleMean = speckle.meanSpeckleExcess ?? speckle.meanAddedSpeckle;
+  const residualInk = ring.residualInkChroma;
+  const residualInkPixels = residualInk?.residualPixels ?? 0;
+  const inkRatio = residualInk && residualInk.sourcePixels > 0
+    ? residualInkPixels / residualInk.sourcePixels
+    : 0;
+
+  // On structured panels (vents, grilles, louvers), restored periodic openings that match the wider
+  // panel's patch manifold are legitimate occluded structure rather than hallucinations on flat paint.
+  const hallucinationFlagged = rawHallucinationFlagged
+    && !(surroundModel.wideStructuredFraction >= STRUCTURED_SURROUND_MIN_FRACTION
+      && interior.patchManifoldMean <= STRUCTURED_HALLUC_MAX_PATCH_DIST
+      && interior.colorManifoldMean <= STRUCTURED_HALLUC_MAX_COLOR_DIST);
+
+  const penalty =
+    Math.min(2.0, interior.patchManifoldMean / 7.0) * 0.36
+    + Math.min(2.0, interior.patchManifoldP90 / 18.0) * 0.10
+    + (bc.edgeTangCount >= 8 ? Math.min(2.0, bc.edgeTangErr / 20.0) * 0.16 : 0)
+    + Math.min(2.0, bc.bleedSafeSeam / 16.0) * 0.08
+    + (witnesses.length >= MIN_FLUX_WITNESSES ? Math.min(2.0, fluxAboveNoise / 22.0) * 0.14 : 0)
+    + (phase.supported ? Math.min(1.5, phase.mismatch / 0.45) * 0.16 : 0)
+    + Math.min(2.0, interior.textureCollapse / 0.40) * 0.28
+    + Math.min(2.0, interior.fineExplosion / 0.9) * 0.08
+    + Math.min(2.0, grainMismatch / 1.5) * 0.06
+    + Math.min(2.0, Math.max(inkRatio / 0.15, ring.chromaResidual / 16.0)) * 0.14
+    + registrationPenalty;
+
+  const signals: TruthFreeDraftSignals = Object.freeze({
+    qualityScore: Number((1 / (1 + Math.max(0, penalty))).toFixed(4)),
+    symBoundarySeam: Number(bc.bleedSafeSeam.toFixed(4)),
+    ringColorOffset: Number(ring.colorOffset.toFixed(4)),
+    ringGradientRatioError: Number(ring.gradientRatioError.toFixed(4)),
+    ringChromaResidual: Number(ring.chromaResidual.toFixed(4)),
+    ringPixels: ring.ringPixels,
+    residualInkPixels,
+    boundaryFluxMeanError: Number(flux.meanError.toFixed(4)),
+    boundaryFluxWitnesses: witnesses.length,
+    grainMismatch: Number(grainMismatch.toFixed(4)),
+    patchGrainSigma: patchGrainSigma !== null ? Number(patchGrainSigma.toFixed(4)) : null,
+    targetGrainSigma: targetGrainSigma !== null ? Number(targetGrainSigma.toFixed(4)) : null,
+    speckleMean: Number(speckleMean.toFixed(4)),
+    retainedContour: retainedContour !== null ? Number(retainedContour.toFixed(4)) : null,
+    hallucinationFlagged,
+    landmarksCorrupted,
+    outsideMatteViolatedPixels,
+    personViolatedPixels,
+    patchManifoldMean: Number(interior.patchManifoldMean.toFixed(4)),
+    colorManifoldMean: Number(interior.colorManifoldMean.toFixed(4)),
+    edgeTangentialError: Number(bc.edgeTangErr.toFixed(4)),
+    periodicPhaseMismatch: Number(phase.mismatch.toFixed(4)),
+    textureCollapse: Number(interior.textureCollapse.toFixed(4)),
+  });
+
+  return {
+    signals,
+    patchManifoldMean: interior.patchManifoldMean,
+    colorManifoldMean: interior.colorManifoldMean,
+    edgeTangErr: bc.edgeTangErr,
+    edgeTangZeroErr: bc.edgeTangZeroErr,
+    edgeTangCount: bc.edgeTangCount,
+    bleedSafeSeam: bc.bleedSafeSeam,
+    fluxMeanError: flux.meanError,
+    fluxWitnesses: witnesses.length,
+    phaseMismatch: phase.mismatch,
+    phaseSupported: phase.supported,
+    textureCollapse: interior.textureCollapse,
+    fineExplosion: interior.fineExplosion,
+    grainMismatch,
+    residualInkPixels,
+    retainedContour,
+    hallucinationFlagged,
+  };
+}
+
 function measureCompositeTruthFreeQuality(
   before: Raster,
   draft: Raster,
@@ -455,8 +643,11 @@ export function evaluateGeneratedVsLocalDraft(
     userPermissionMask,
     floorMask,
     compositeInteriorHfNcc,
+    registrationQuality,
   } = input;
-  const minImprovement = input.minImprovement ?? GENERATED_SELECTION_MIN_IMPROVEMENT;
+  const isRemovalTask = taskKind === 'remove' || taskKind === 'clean-plate' || taskKind === 'replace';
+  const minImprovement = input.minImprovement
+    ?? (isRemovalTask ? REMOVAL_SELECTION_MIN_IMPROVEMENT : GENERATED_SELECTION_MIN_IMPROVEMENT);
   const matte = normalizeBandMatte(input.matte, before.width, before.height);
   const scoreKind = taskKind === 'composite' ? 'composite' : 'removal';
   const groundedMarkTargets = core && core.length === matte.roi.width * matte.roi.height
@@ -507,14 +698,218 @@ export function evaluateGeneratedVsLocalDraft(
     ? measureGenerativeHallucination(roiBefore, roiPaid, roiMask, roiLandmarks, roiCore)
     : { hallucinationFlagged: false, landmarksCorrupted: 0 };
 
-  const checksContour = taskKind === 'remove' || taskKind === 'clean-plate' || taskKind === 'replace';
-  const localContour = roiCore ? measureRetainedMarkContour(roiBefore, roiLocal, roiCore, false) : null;
-  const paidContour = roiCore ? measureRetainedMarkContour(roiBefore, roiPaid, roiCore, false) : null;
-
   const physics = computePhotoPhysicsProfile(before);
-  const witnesses = traceBoundaryFlux(before, matte);
   const ringGrainSigma = measureRegionGrainSigma(before, matte.band, matte.roi, matte.alpha);
   const targetGrainSigma = ringGrainSigma ?? physics.sigmaFlat;
+
+  if (isRemovalTask) {
+    const surroundModel = buildRemovalSurroundModel(before, matte);
+    const fluxMatte = normalizeRemovalMatteForFlux(matte);
+    const witnesses = traceBoundaryFlux(before, fluxMatte);
+    const localContour = roiCore ? measureRetainedMarkContour(roiBefore, roiLocal, roiCore, true) : null;
+    const paidContour = roiCore ? measureRetainedMarkContour(roiBefore, roiPaid, roiCore, true) : null;
+    const paidPlaque = roiCore
+      ? measureCoherentPlaqueRetention(roiBefore, roiPaid, roiCore, surroundModel.ringMeanRgb)
+      : null;
+
+    let registrationPenalty = 0;
+    if (registrationQuality) {
+      if (registrationQuality.ncc !== undefined && registrationQuality.ncc < 0.85) {
+        registrationPenalty += Math.min(0.4, (0.85 - registrationQuality.ncc) * 1.5);
+      }
+      if (
+        registrationQuality.contextResidual !== undefined
+        && registrationQuality.contextCeiling !== undefined
+        && registrationQuality.contextCeiling > 0
+      ) {
+        const ratio = registrationQuality.contextResidual / registrationQuality.contextCeiling;
+        if (ratio > 0.75) {
+          registrationPenalty += Math.min(0.3, (ratio - 0.75) * 0.8);
+        }
+      }
+    }
+
+    const localBundle = measureRemovalTruthFreeBundle({
+      before,
+      draft: local,
+      matte,
+      sigmaFlat: physics.sigmaFlat,
+      groundedMarkTargets,
+      surroundModel,
+      witnesses,
+      targetGrainSigma,
+      candidateScore: localCandidateScore,
+      retainedContour: localContour,
+      rawHallucinationFlagged: false,
+      landmarksCorrupted: 0,
+      outsideMatteViolatedPixels: localOutside.violatedPixels,
+      personViolatedPixels: localPerson?.violatedPixels ?? 0,
+      registrationPenalty: 0,
+    });
+    const paidBundle = measureRemovalTruthFreeBundle({
+      before,
+      draft: generated,
+      matte,
+      sigmaFlat: physics.sigmaFlat,
+      groundedMarkTargets,
+      surroundModel,
+      witnesses,
+      targetGrainSigma,
+      candidateScore: paidCandidateScore,
+      retainedContour: paidContour,
+      rawHallucinationFlagged: paidHalluc.hallucinationFlagged,
+      landmarksCorrupted: paidHalluc.landmarksCorrupted,
+      outsideMatteViolatedPixels: paidOutside.violatedPixels,
+      personViolatedPixels: paidPerson?.violatedPixels ?? 0,
+      registrationPenalty,
+    });
+
+    const decideRemoval = (
+      winner: 'paid' | 'local',
+      reason: GeneratedSelectionRejectReason | 'paid-measurably-better',
+      improvement = Number((paidBundle.signals.qualityScore - localBundle.signals.qualityScore).toFixed(4)),
+    ): GeneratedVsLocalSelection => Object.freeze({
+      winner,
+      reason,
+      improvement,
+      local: localBundle.signals,
+      paid: paidBundle.signals,
+      localCandidateScore,
+      paidCandidateScore,
+    });
+
+    if (
+      !paidCandidateScore.passedHardChecks
+      || paidOutside.violatedPixels > 0
+      || (paidPerson && paidPerson.violatedPixels > 0)
+    ) {
+      return decideRemoval('local', 'hard-check-failed');
+    }
+    if (rastersEqualInRect(local, generated, matte.roi)) {
+      return decideRemoval('local', 'identical-to-local');
+    }
+    if (rastersEqualInRect(before, generated, matte.roi)) {
+      return decideRemoval('local', 'no-op-on-source');
+    }
+    if (paidHalluc.landmarksCorrupted > 0) {
+      return decideRemoval('local', 'landmark-corrupted');
+    }
+    if (paidBundle.hallucinationFlagged) {
+      return decideRemoval('local', 'hallucination-flagged');
+    }
+    const manifoldSubstantiallyBetter =
+      paidBundle.patchManifoldMean < localBundle.patchManifoldMean * 0.85
+      && paidBundle.residualInkPixels === 0;
+    if (
+      (!manifoldSubstantiallyBetter
+        && paidContour !== null
+        && paidContour > REMOVAL_EDITED_CONTOUR_LIMIT
+        && (localContour === null || paidContour > localContour + REMOVAL_EDITED_CONTOUR_MARGIN))
+      || (paidPlaque !== null
+        && paidPlaque.retainedContour > COHERENT_PLAQUE_CONTOUR_LIMIT
+        && paidPlaque.anomalyRetainedFraction >= COHERENT_PLAQUE_ANOMALY_FLOOR)
+    ) {
+      return decideRemoval('local', 'retained-mark-contour');
+    }
+    if (roiCore) {
+      const reg = measureMarkRemovalRegression(
+        roiBefore,
+        roiLocal,
+        roiPaid,
+        { x: 0, y: 0, width: roiBefore.width, height: roiBefore.height },
+        roiCore,
+      );
+      if (reg?.regressed && !manifoldSubstantiallyBetter) {
+        return decideRemoval('local', 'mark-removal-regressed');
+      }
+    }
+    if (
+      paidBundle.residualInkPixels > 0
+      && (localBundle.residualInkPixels === 0 || paidBundle.residualInkPixels > localBundle.residualInkPixels * 0.5)
+    ) {
+      return decideRemoval('local', 'residual-ink-chroma');
+    }
+    if (paidBundle.textureCollapse > localBundle.textureCollapse + MAX_REMOVAL_COLLAPSE_REGRESSION) {
+      return decideRemoval('local', 'texture-regressed');
+    }
+    // Reject novel foreign chroma casts (e.g. a repainted coloured plaque) even when local smeared texture flat,
+    // without vetoing restored colourful scene artwork that improves the surround colour manifold.
+    if (
+      paidBundle.signals.ringPixels > 0
+      && localBundle.signals.ringPixels > 0
+      && paidBundle.signals.ringChromaResidual > localBundle.signals.ringChromaResidual + MAX_CHROMA_REGRESSION
+      && paidBundle.colorManifoldMean > Math.max(5.0, localBundle.colorManifoldMean + 1.0)
+    ) {
+      return decideRemoval('local', 'chroma-regressed');
+    }
+    if (
+      (localBundle.textureCollapse < 0.35
+        && paidBundle.colorManifoldMean > localBundle.colorManifoldMean
+          + Math.max(MAX_REMOVAL_COLOR_MANIFOLD_ABS, localBundle.colorManifoldMean * MAX_REMOVAL_COLOR_MANIFOLD_REL))
+      || (paidBundle.colorManifoldMean > 14.0 && paidBundle.colorManifoldMean > localBundle.colorManifoldMean + 6.0)
+    ) {
+      return decideRemoval('local', 'color-regressed');
+    }
+    if (
+      paidBundle.phaseSupported
+      && paidBundle.phaseMismatch > localBundle.phaseMismatch + MAX_REMOVAL_PHASE_REGRESSION
+      && paidBundle.phaseMismatch > MAX_REMOVAL_PHASE_ABSOLUTE
+    ) {
+      return decideRemoval('local', 'boundary-flux-regressed');
+    }
+    const massiveManifoldWin =
+      localBundle.patchManifoldMean > 8.0
+      && paidBundle.patchManifoldMean < localBundle.patchManifoldMean * 0.65;
+    if (
+      !massiveManifoldWin
+      && paidBundle.edgeTangCount >= 8
+      && paidBundle.edgeTangErr > localBundle.edgeTangErr
+        + Math.max(MAX_REMOVAL_TANG_REGRESSION_ABS, localBundle.edgeTangErr * MAX_REMOVAL_TANG_REGRESSION_REL)
+      && (paidBundle.fluxWitnesses < MIN_FLUX_WITNESSES || paidBundle.fluxMeanError > localBundle.fluxMeanError + 1.5)
+    ) {
+      return decideRemoval('local', 'boundary-flux-regressed');
+    }
+    // Reject clear boundary flux or bleed-safe seam regressions whenever the interior patch manifold
+    // did not meaningfully improve and local did not completely smear texture flat.
+    const manifoldImprovedClearly = paidBundle.patchManifoldMean < localBundle.patchManifoldMean * 0.90;
+    if (
+      !massiveManifoldWin
+      && !manifoldImprovedClearly
+      && localBundle.textureCollapse < 0.5
+      && paidBundle.bleedSafeSeam >= localBundle.bleedSafeSeam
+      && paidBundle.fluxWitnesses >= MIN_FLUX_WITNESSES
+      && paidBundle.fluxMeanError > localBundle.fluxMeanError
+        + Math.max(MAX_REMOVAL_FLUX_REGRESSION_ABS, localBundle.fluxMeanError * MAX_REMOVAL_FLUX_REGRESSION_REL)
+    ) {
+      return decideRemoval('local', 'boundary-flux-regressed');
+    }
+    if (
+      !massiveManifoldWin
+      && paidBundle.bleedSafeSeam > localBundle.bleedSafeSeam
+        + Math.max(MAX_REMOVAL_SEAM_REGRESSION_ABS, localBundle.bleedSafeSeam * MAX_REMOVAL_SEAM_REGRESSION_REL)
+      && (!manifoldImprovedClearly
+        || (paidBundle.edgeTangCount >= 8 && paidBundle.edgeTangZeroErr > localBundle.edgeTangZeroErr + 5.0))
+    ) {
+      return decideRemoval('local', 'seam-regressed');
+    }
+    if (
+      paidBundle.grainMismatch > localBundle.grainMismatch + MAX_GRAIN_MISMATCH_REGRESSION
+      && paidBundle.grainMismatch > MAX_GRAIN_MISMATCH_ABSOLUTE
+      && (paidBundle.fineExplosion > MAX_REMOVAL_FINE_EXPLOSION
+        || paidBundle.patchManifoldMean > localBundle.patchManifoldMean + 1.5)
+    ) {
+      return decideRemoval('local', 'grain-regressed');
+    }
+    const improvement = Number((paidBundle.signals.qualityScore - localBundle.signals.qualityScore).toFixed(4));
+    if (improvement < minImprovement) {
+      return decideRemoval('local', 'no-measurable-improvement', improvement);
+    }
+    return decideRemoval('paid', 'paid-measurably-better', improvement);
+  }
+
+  const localContour = roiCore ? measureRetainedMarkContour(roiBefore, roiLocal, roiCore, false) : null;
+  const paidContour = roiCore ? measureRetainedMarkContour(roiBefore, roiPaid, roiCore, false) : null;
+  const witnesses = traceBoundaryFlux(before, matte);
 
   let localSignals = measureSurroundTruthFreeSignals({
     before,
@@ -652,22 +1047,9 @@ export function evaluateGeneratedVsLocalDraft(
     return decide('paid', 'paid-measurably-better', compGain);
   }
 
-  if (checksContour) {
-    if (paidContour !== null && paidContour > MARK_CONTOUR_LIMIT) {
-      return decide('local', 'retained-mark-contour');
-    }
-    if (
-      roiCore
-      && measureMarkRemovalRegression(roiBefore, roiLocal, roiPaid, { x: 0, y: 0, width: roiBefore.width, height: roiBefore.height }, roiCore)?.regressed
-    ) {
-      return decide('local', 'mark-removal-regressed');
-    }
-  }
-
   if (
     paidSignals.residualInkPixels > 0
-    && (taskKind === 'clean-plate'
-      || localSignals.residualInkPixels === 0
+    && (localSignals.residualInkPixels === 0
       || paidSignals.residualInkPixels > localSignals.residualInkPixels * 0.5)
   ) {
     return decide('local', 'residual-ink-chroma');
