@@ -1,0 +1,156 @@
+{
+  "schema": 1,
+  "revision": "f927b259a60b4011a3ebee7e951ceddfbb3bb2eb",
+  "executionFloors": {
+    "overlayStrokeFootprint": 45,
+    "evaluatePersonSafety": 7,
+    "reviewFinalists": 5,
+    "corroboratesBoundaryFlux": 1,
+    "memoizeWorkerSources": 2,
+    "parseReviewModelResponse": 2,
+    "bracketSlotOrder": 5,
+    "prepareSubjectRecolor": 4,
+    "selectSubjectCutoutEdge": 4,
+    "createTasteExperimentV1": 2,
+    "readComparativeSteeringV1": 4,
+    "computePeakRiskWindows": 2,
+    "steerComparativeDraft": 2,
+    "computePhotoPhysicsProfile": 52,
+    "canExecuteNativeRoi": 2,
+    "detectNeutralOverlayStrokes": 45,
+    "fitRailExtrusion": 5,
+    "fitSilhouetteFacet": 5,
+    "executeMarkReplaceSandwich": 2,
+    "parseBlendSpec": 2,
+    "screenedPoissonBlend": 2,
+    "decontaminateMatteRim": 2,
+    "applyExteriorRingGrain": 2,
+    "detectDamage": 5,
+    "repairSurgicalDamage": 5,
+    "knockoutShadow": 3,
+    "removalCompetition": 6,
+    "workerRetry": 3
+  },
+  "guardCounterFloors": {
+    "photoPhysicsProfile": {
+      "reached": 2,
+      "triggered": 2,
+      "adversarialRejected": 1
+    },
+    "nativeRoiExecution": {
+      "reached": 4,
+      "triggered": 2,
+      "adversarialRejected": 3
+    },
+    "overlayStrokeFootprint": {
+      "reached": 16,
+      "triggered": 8,
+      "adversarialRejected": 40
+    },
+    "neutralOverlayGrounding": {
+      "reached": 2,
+      "triggered": 1,
+      "adversarialRejected": 240
+    },
+    "railExtrusion": {
+      "reached": 3,
+      "triggered": 2,
+      "adversarialRejected": 1
+    },
+    "silhouetteFacetPartition": {
+      "reached": 2,
+      "triggered": 1,
+      "adversarialRejected": 1
+    },
+    "markReplaceSandwich": {
+      "reached": 2,
+      "triggered": 1,
+      "adversarialRejected": 1
+    },
+    "marketplaceProductProtection": {
+      "reached": 2,
+      "triggered": 1,
+      "adversarialRejected": 1
+    },
+    "catalogueGhostAndShadow": {
+      "reached": 2,
+      "triggered": 1,
+      "adversarialRejected": 2
+    },
+    "shopReadyInteriorApproval": {
+      "reached": 2,
+      "triggered": 1,
+      "adversarialRejected": 1
+    },
+    "blendSpecAdmission": {
+      "reached": 3,
+      "triggered": 1,
+      "adversarialRejected": 2
+    },
+    "screenedPoissonBlend": {
+      "reached": 128,
+      "triggered": 128,
+      "adversarialRejected": 25
+    },
+    "matteEdgeDecontaminate": {
+      "reached": 435,
+      "triggered": 59,
+      "adversarialRejected": 193
+    },
+    "exteriorRingGrain": {
+      "reached": 72,
+      "triggered": 1,
+      "adversarialRejected": 39
+    },
+    "compositeQuality": {
+      "reached": 2,
+      "triggered": 2,
+      "adversarialRejected": 2
+    },
+    "competitionAndBoundaryFlux": {
+      "reached": 2,
+      "triggered": 1,
+      "adversarialRejected": 1
+    },
+    "perceptualBracketAndSteering": {
+      "reached": 10,
+      "triggered": 2,
+      "adversarialRejected": 4
+    },
+    "damageDetectorD1ResidualInk": {
+      "reached": 2991,
+      "triggered": 5,
+      "adversarialRejected": 2
+    },
+    "damageDetectorD2ShadowCloud": {
+      "reached": 2991,
+      "triggered": 40,
+      "adversarialRejected": 2
+    },
+    "damageDetectorD3BrokenRail": {
+      "reached": 2991,
+      "triggered": 14,
+      "adversarialRejected": 2
+    },
+    "damageDetectorD4SmoothSeamStep": {
+      "reached": 2991,
+      "triggered": 49,
+      "adversarialRejected": 2
+    },
+    "damageDetectorD5Hardware": {
+      "reached": 2991,
+      "triggered": 5,
+      "adversarialRejected": 2
+    },
+    "damageDetectorD6HaloOrGrain": {
+      "reached": 2991,
+      "triggered": 7,
+      "adversarialRejected": 2
+    },
+    "surgicalRepairWitness": {
+      "reached": 4488,
+      "triggered": 1,
+      "adversarialRejected": 1
+    }
+  }
+}
