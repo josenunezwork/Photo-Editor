@@ -28,39 +28,43 @@ export interface CatalogueRenderIdentity { fingerprint: string; renderFingerprin
 // Bump for changes to the checkpoint payload or to its deterministic decode, matte or evidence dependencies.
 const CPU_SEPARATION_CHECKPOINT_REVISION = 1;
 
+export const CPU_SEPARATION_SOURCES = [
+  'package-lock.json',
+  'scripts/marketplaceBatch/decode.ts',
+  'scripts/marketplaceBatch/iccConvert.ts',
+  'scripts/marketplaceBatch/pipeline.ts',
+  'scripts/marketplaceBatch/segmentation.ts',
+  'src/lib/marketplace/productSeparation.ts',
+  'src/lib/marketplace/plainBackgroundCutout.ts',
+  'src/lib/marketplace/color.ts',
+  'src/lib/marketplace/cutoutDetails.ts',
+  'src/lib/marketplace/layout.ts',
+  'src/lib/marketplace/subject.ts',
+  'src/lib/marketplace/maskSanity.ts',
+  'src/lib/marketplace/morphology.ts',
+  'src/lib/marketplace/types.ts',
+  'src/lib/automation/agent/agentColorDifference.ts',
+  'src/lib/automation/agent/creativePartner/regions/subjectCutoutGrid.ts',
+  'src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts',
+  'src/lib/automation/agent/creativePartner/regions/subjectCutoutQuality.ts',
+  'src/lib/automation/generalImage/perceptualBracket.ts',
+  'src/lib/bytes.ts',
+  'src/lib/color/color.ts',
+  'src/lib/image/colorProfile.ts',
+  'src/lib/image/documentColorSettings.ts',
+  'src/lib/library/captureMetadata.ts',
+  'src/lib/mathUtils.ts',
+  'src/lib/pixelOps/connectedComponents.ts',
+  'src/lib/retainedBufferBytes.ts',
+  'src/model/Selection.ts',
+  'src/model/selectionBlockSummary.ts',
+  'src/tools/select/fuzzy.ts',
+] as const;
+
 export async function cpuSeparationImplementation(): Promise<string | undefined> {
-  const sources = [
-    '../../package-lock.json',
-    '../marketplaceBatch/decode.ts',
-    '../marketplaceBatch/iccConvert.ts',
-    '../marketplaceBatch/pipeline.ts',
-    '../marketplaceBatch/segmentation.ts',
-    '../../src/lib/marketplace/productSeparation.ts',
-    '../../src/lib/marketplace/plainBackgroundCutout.ts',
-    '../../src/lib/marketplace/color.ts',
-    '../../src/lib/marketplace/cutoutDetails.ts',
-    '../../src/lib/marketplace/layout.ts',
-    '../../src/lib/marketplace/subject.ts',
-    '../../src/lib/marketplace/maskSanity.ts',
-    '../../src/lib/marketplace/morphology.ts',
-    '../../src/lib/marketplace/types.ts',
-    '../../src/lib/automation/agent/agentColorDifference.ts',
-    '../../src/lib/automation/agent/creativePartner/regions/subjectCutoutGrid.ts',
-    '../../src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts',
-    '../../src/lib/automation/agent/creativePartner/regions/subjectCutoutQuality.ts',
-    '../../src/lib/bytes.ts',
-    '../../src/lib/color/color.ts',
-    '../../src/lib/image/colorProfile.ts',
-    '../../src/lib/image/documentColorSettings.ts',
-    '../../src/lib/library/captureMetadata.ts',
-    '../../src/lib/mathUtils.ts',
-    '../../src/lib/retainedBufferBytes.ts',
-    '../../src/model/Selection.ts',
-    '../../src/model/selectionBlockSummary.ts',
-    '../../src/tools/select/fuzzy.ts',
-  ];
+  const repoRoot = new URL('../..', import.meta.url);
   try {
-    const revisions = await Promise.all(sources.map(async path => hash(await readFile(new URL(path, import.meta.url)))));
+    const revisions = await Promise.all(CPU_SEPARATION_SOURCES.map(async path => hash(await readFile(new URL(path, repoRoot)))));
     return hash(canonical([CPU_SEPARATION_CHECKPOINT_REVISION, process.versions.node, process.arch, revisions]));
   } catch {
     // If the running implementation cannot be identified, only final-output resume is available.

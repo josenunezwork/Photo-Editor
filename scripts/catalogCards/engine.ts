@@ -9,13 +9,43 @@ import { read, inventory, flat } from './io';
 import { preflight, audited, dependencies } from './upstream';
 import { compose, whiteWell, fittedPhoto } from './compose';
 
+export const ENGINE_DIGEST_SOURCES = [
+  'scripts/catalogCards/contract.ts',
+  'scripts/catalogCards/io.ts',
+  'scripts/catalogCards/upstream.ts',
+  'scripts/catalogCards/compose.ts',
+  'scripts/catalogCards/engine.ts',
+  'scripts/catalogCards/proof.ts',
+  'scripts/catalogCards/workflow.ts',
+  'scripts/catalogCards/main.ts',
+  'scripts/catalogCards/cli.ts',
+  'scripts/dataMerge/core.mjs',
+  'scripts/dataMerge/files.mjs',
+  'scripts/dataMerge/font.mjs',
+  'scripts/dataMerge/producer.mjs',
+  'scripts/dataMerge/render.mjs',
+  'scripts/dataMerge/shaping.mjs',
+  'scripts/graphicsPack/contract.ts',
+  'scripts/graphicsPack/decode.ts',
+  'scripts/graphicsPack/jpegAdmission.ts',
+  'scripts/graphicsPack/render.ts',
+  'scripts/graphicsPack/files.ts',
+  'scripts/graphicsIntake/paths.ts',
+  'src/lib/color/color.ts',
+  'src/lib/dimensions.ts',
+  'src/lib/guards.ts',
+  'src/lib/image/pngDecoder.ts',
+  'src/lib/marketplace/resample.ts',
+  'src/lib/marketplace/color.ts',
+  'src/lib/marketplace/types.ts',
+  'src/lib/mathUtils.ts',
+  'src/lib/shell/copyFormat.ts',
+] as const;
+
 export async function engineDigest(): Promise<string> {
-  const files = ['contract.ts', 'io.ts', 'upstream.ts', 'compose.ts', 'engine.ts', 'proof.ts', 'workflow.ts', 'main.ts', 'cli.ts',
-    '../graphicsPack/contract.ts', '../graphicsPack/decode.ts', '../graphicsPack/jpegAdmission.ts', '../graphicsPack/render.ts',
-    '../graphicsPack/files.ts', '../graphicsIntake/paths.ts', '../../src/lib/marketplace/resample.ts',
-    '../../src/lib/marketplace/color.ts', '../../src/lib/marketplace/types.ts'];
+  const repoRoot = new URL('../..', import.meta.url);
   const hashes: string[] = [];
-  for (const file of files) hashes.push(sha256(await read(fileURLToPath(new URL(file, import.meta.url)), 1024 ** 2)));
+  for (const file of ENGINE_DIGEST_SOURCES) hashes.push(sha256(await read(fileURLToPath(new URL(file, repoRoot)), 1024 ** 2)));
   return sha256(json(hashes));
 }
 export function selectedPhotos(names: string[], skus: string[]): string[] {

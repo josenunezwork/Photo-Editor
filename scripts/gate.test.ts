@@ -425,6 +425,7 @@ it('pins mandatory safety families independently of the production table', () =>
     'src/lib/automation/generalImage/methodLocalCatalog.test.ts',
     'scripts/productFeatures/implementation.process.test.ts',
     'scripts/campaignEditions/core/installation.contract.test.ts',
+    'scripts/source-closure.test.ts',
     'src/lib/automation/recipe/recipes.surfacePin.test.ts',
     'src/state/editorStore.publicSurface.test.ts',
   ]));

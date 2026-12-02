@@ -137,13 +137,23 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/pixelOps/connectedComponents.ts',
   'src/lib/marketplace/resample.ts',
   'src/lib/marketplace/toneMatch.ts',
+  'src/lib/marketplace/toneSampling.ts',
+  'src/lib/marketplace/types.ts',
   'src/lib/color/color.ts',
+  'src/lib/mathUtils.ts',
+  'src/lib/bytes.ts',
+  'src/lib/retainedBufferBytes.ts',
+  'src/lib/shell/copyFormat.ts',
+  'src/model/Selection.ts',
+  'src/model/selectionBlockSummary.ts',
+  'src/lib/automation/agent/creativePartner/setFramingCopy.ts',
+  'src/lib/automation/generalImage/perceptualBracket.ts',
   'src/engine/ops/registry.ts',
   'src/engine/ops/presets.ts',
 ] as const;
-// Requalified 2026-12-02: the encoded-mark verdict in marketplace/qualification.ts now holds JPEG ink in product
-// DCT blocks and branded JPEGs that change decoded product pixels, so Looks qualified before it check again.
-export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = '443c15f62d2c7dcbec71a3a52922626ff72cc0a0c2889bae55311d98949b66c7';
+// Requalified to bind the full runtime import closure of the core local-method algorithms
+// (including mathUtils, toneSampling, Selection, and framing helpers), so Looks qualified before it check again.
+export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = 'bfdd915e72219a977e1bd2fad9701252e8bc16c4dc09681cba0d802176f4d397';
 const LEGACY_IMPLEMENTATION_DIGEST = 'a67441a9fa44cdf9e23867eec8d1cf1ac85ffff0b5dbcdd0ee4fa5862f1cb679';
 const LEGACY_REFERENCE_TONE_DESCRIPTION = 'Frozen comparable-product or neutral-reference target, source-bound evidence, bounded EV and native effect nodes.';
 const LEGACY_SHADOW_DESCRIPTION = 'Retain grounded contact shadow or remove it; no invented shadow.';

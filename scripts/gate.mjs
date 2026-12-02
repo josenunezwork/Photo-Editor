@@ -425,6 +425,7 @@ export const UNIT_GUARDS = [
   ['src/lib/automation/generalImage/methodLocalCatalog.test.ts', 'Protect saved-Look source digests read from disk.'],
   ['scripts/productFeatures/implementation.process.test.ts', 'Protect product-features runtime source closure read from disk.'],
   ['scripts/campaignEditions/core/installation.contract.test.ts', 'Protect campaign-editions runtime source closure read from disk.'],
+  ['scripts/source-closure.test.ts', 'Verify every hand-kept source-closure list covers its real runtime import graph.'],
   ['src/lib/automation/recipe/recipes.surfacePin.test.ts', 'Protect published recipes wire schemas, markdown and playbook surface.'],
   ['src/state/editorStore.publicSurface.test.ts', 'Protect editor store public action and state surface.'],
 ];
