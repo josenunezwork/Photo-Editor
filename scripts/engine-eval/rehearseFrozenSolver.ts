@@ -26,6 +26,7 @@ import type {
   Source,
 } from '@/lib/automation/generalImage/layerProgramTypes';
 import { computeRing, DEFAULT_MATTE_BAND_PX, projectWriteScope } from '@/lib/automation/generalImage/matteExpr';
+import { exactMatteScope } from '@/lib/automation/generalImage/matteWriteScope';
 import { renderRetainedOperationPreviewTone, renderRetainedOperationRaster } from '@/lib/automation/generalImage/operationPlanRunner';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { proposeLayerCandidates, runLayerCompetition } from '@/lib/automation/generalImage/sources/compete';
@@ -461,12 +462,6 @@ function buildFrozenAtlasAndResolver(
     nativeSize,
     listParts: () => [...maskByPartId.keys()],
     listPicks: () => [...maskByPick.keys()],
-    getExactMatteWriteScope(expr, exclude) {
-      const alpha = recolorCoverage.get(JSON.stringify([expr, exclude]));
-      if (!alpha) return undefined;
-      return (grid, roi, output) => projectWriteScope(alpha, workingSize,
-        output ?? (grid === 'working' ? workingSize : nativeSize), roi);
-    },
     getMask(ref, grid, roi) {
       if ('part' in ref && ref.part === 'whole-photo') {
         return roi ? new Uint8Array(roi.width * roi.height).fill(255) : grid === 'working' ? wholeWorking : wholeNative;
@@ -519,7 +514,17 @@ function buildFrozenAtlasAndResolver(
     return { roi: { x: 0, y: 0, width: 0, height: 0 }, alpha: new Uint8Array(0), band: new Uint8Array(0), reliable: false };
   };
 
-  return { atlas, resolveMatte };
+  if (!recolorCoverage.size) return { atlas, resolveMatte };
+  const recolorAtlas: PartAtlas = {
+    ...atlas,
+    getExactMatteWriteScope(expr, exclude) {
+      const alpha = recolorCoverage.get(JSON.stringify([expr, exclude]));
+      if (!alpha) return exactMatteScope(expr, atlas, exclude);
+      return (grid, roi, output) => projectWriteScope(alpha, workingSize,
+        output ?? (grid === 'working' ? workingSize : nativeSize), roi);
+    },
+  };
+  return { atlas: recolorAtlas, resolveMatte };
 }
 
 function expandRoiToFull(width: number, height: number, roi: PixelRect, alpha: Uint8Array): Uint8Array {

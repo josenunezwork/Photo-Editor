@@ -155,15 +155,18 @@ describe('named paint recolour regressions', () => {
     const { applyRetainedMaskedPatch } = await import('./operationPlanRunner');
     const native = { width: width * 2, height: height * 2, data: new Uint8Array(width * height * 16) };
     for (let i = 0; i < native.data.length; i += 4) native.data.set(image.data.subarray(0, 4), i);
-    const kept = applyRetainedMaskedPatch(native, {
+    const step = {
       sourceSize: image, roi, patch: protectedPatch, mask: bounded.alpha, band: matte.band,
-      featherPx: 0, detail: 'none', workingSource: image,
-    });
+      featherPx: 0, detail: 'none' as const, workingSource: image,
+    };
+    const kept = applyRetainedMaskedPatch(native, step);
     for (const row of [0, 1]) {
       const offset = row * native.width * 4;
       expect(kept.data.slice(offset, offset + 16)).toEqual(native.data.slice(offset, offset + 16));
     }
     expect(kept.data).not.toEqual(native.data);
+    const unguarded = applyRetainedMaskedPatch(native, { ...step, mask: scoped.alpha });
+    expect(unguarded.data.slice(12, 16)).not.toEqual(native.data.slice(12, 16));
   });
 
   it('uses the original host solver when the worker is unavailable and propagates other errors', async () => {
