@@ -15,7 +15,7 @@
  *                    provider HTTP response, returned image, crop, and spend receipt.
  */
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -875,6 +875,19 @@ async function runProofStage(options: {
       return new Response(JSON.stringify({ models: [{ name: `models/${model}` }] }), { status: 200 });
     }
     callCounter += 1;
+    const replayDir = process.env.REMWIRE_REPLAY_DIR;
+    if (replayDir) {
+      if (/holdout|heldout/i.test(replayDir)) {
+        throw new Error('REMWIRE_REPLAY_DIR must not point to held-out data.');
+      }
+      const hit = (await readdir(replayDir)).find(name => name.endsWith(`-${activeCaseId}-response.json`));
+      if (!hit) throw new Error(`no archived response for ${activeCaseId}`);
+      const hitPath = join(replayDir, hit);
+      const rec = JSON.parse(await readFile(hitPath, 'utf8')) as { status: number; payload: unknown };
+      activeRawResponseFile = hitPath;
+      console.log(`[replay] ${activeCaseId} <- ${hit} status=${String(rec.status)}`);
+      return new Response(JSON.stringify(rec.payload), { status: rec.status });
+    }
     const parsed = JSON.parse(String(init.body)) as { input?: Array<{ type?: string; data?: string }> };
     const imageParts = (parsed.input ?? []).filter(part => part.type === 'image' && typeof part.data === 'string');
     const sourcePng = await decodePngPixels(Buffer.from(imageParts[0]!.data!, 'base64'));
@@ -967,7 +980,7 @@ async function runProofStage(options: {
             ),
           };
 
-      if (options.mode === 'dry-run' && askDryRunCheck === null) {
+      if (options.mode === 'dry-run' && askDryRunCheck === null && !process.env.REMWIRE_REPLAY_DIR) {
         askDryRunCheck = await runAskDryRunCheck({
           item: entry.item,
           caseDir,
