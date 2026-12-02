@@ -1,4 +1,3 @@
-import { classifyGeneralImageTaskIntent } from './modelContract';
 import { GENERAL_IMAGE_HOST_PYTHON_HEADER, GENERAL_IMAGE_HOST_PYTHON_SHA256 } from './pythonPreludes';
 import {
   type GeneralImageTypedCoverageFamily,
@@ -22,7 +21,7 @@ import {
   parseGeneralImageSceneSamRequest,
   type GeneralImageSceneSamResult,
 } from '@/lib/automation/generalImage/sceneSamProtocol';
-import { bytesToBase64, decodeGeneralImageBytes } from '@/lib/automation/generalImage/pixels';
+import { bytesToBase64 } from '@/lib/automation/generalImage/pixels';
 import { availableWorkerLayerSources, executeWorkerLayerSource } from './layerSourceExecutor';
 import { createWorkerSceneModelTools } from './sceneModelWorkerAdapter';
 import { framedMaskCoversOriginal, prepareFramedImageEdit } from './framedImageEdit';
@@ -127,7 +126,7 @@ import { SamCleanupUncertainError } from './samCleanup';
 import { sam31ToSamSelection, samSelectionStatus, samSelectionToSam31 } from './samSelectionAdapter';
 import { GENERAL_IMAGE_REPAIR_PERSON_MARGIN_PX, trimRectsOutsidePersonMasks } from '@/lib/automation/generalImage/findingScopedFootprint';
 import { cleanSam31ResponseMasks, erodePaneMaskClearOfFrames, isRegionPersonByGeometry, refineRecolorProductMask, samMaskSubtract } from './samMaskCleanup';
-import { compositeQualitySummary, inspectCompositeQualityWithMetrics } from './compositeQuality';
+import { blendCompositeRepairNearPeople, compositeQualitySummary, requestsAddedContactShadow } from './compositeQuality';
 import { protectedCornerMarkProduct, subtractProtectedCornerMarkProduct } from './protectedCornerMark';
 import { filterRepeatedPaneBank, SAM_BANK_MIN_INSTANCES } from './samBankRegularity';
 import { isUnreliableSamMask, samDetectionUnion, samMaskIou, samNameCheck } from './samRegionCheck';
@@ -202,6 +201,7 @@ class PersonCheckFailedError extends Error {
 
 /** Every grant budget is ordinary task accounting; held model capacity is reserved but not yet dispatched. */
 interface TaskGrant {
+  compositeSubject?: Readonly<{ id: string; intentEpoch: number }>;
   framedOutputs?: Map<string, Readonly<{ sourceSha256: string; frame: GeneralImageFrameTransform }>>;
   readonly assignmentId: string; readonly assignmentSpendLimits?: AssignmentSpendLimits; glassCropEpoch?: number; readonly maxModelCalls?: number; personMasksBySource?: Map<string, readonly Uint8Array[]>; completeSubjectMasksBySource?: Map<string, readonly Uint8Array[]>; unfinalizedEngineRegionIds?: Set<string>; overlayPlatesByCandidate?: Map<string, RegisteredOutputOverlayPlates>; readonly originalReferenceAdmission?:GeneralImageOriginalReferenceAdmission; readonly expires: number; readonly maxCost: number; readonly identity: string; readonly maxModelCost: number; readonly modelPolicy: string; readonly sharing: boolean; readonly assets: GeneralImageModelRequest['assets']; readonly images: boolean; imageBlocked: boolean; readonly imageService: GeneralImageWorkerStatus['imageService']; calls: number; repairCalls: number; modelCost: number; experiments: number; imageCalls: number; successfulImageCalls: number; regionCalls: number; reservedRegionCalls: number; cost: number; intentEpoch: number | null; revoked: boolean; readonly preparations: GeneralImageMethodRegionPreparations; regions: GeneralImageTaskRegionRegistry | null; working: WorkingInputRegistry | null; workingContext: GeneralImageModelRequest | null
 }
@@ -1802,25 +1802,10 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
               return outcome;
             },
           }, controller.signal);
-        let result = rawRunner.withLayerSourceSession
+        const result = rawRunner.withLayerSourceSession
           ? await runSandbox(controller.signal, () => pool.run('docker', controller.signal,
             () => timeImageWorkerPhase('sandbox', () => rawRunner.withLayerSourceSession!(parsed.taskId, controller.signal, runSource))))
           : await runSource(options.runner.experiment);
-        if (beforeDeadline() && parsed.kind === 'ground-composite' && result.kind === 'pixels') {
-          const { width, height } = parsed.crop;
-          const source = decodeGeneralImagePixels(parsed.crop);
-          const candidate = decodeGeneralImagePixels(result.pixels);
-          const subject = decodeGeneralImageBytes(parsed.subjectAlpha8Base64, width * height);
-          if (source && candidate && subject) {
-            const { metrics } = await runWorkerRaster(controller.signal, () => inspectCompositeQualityWithMetrics(
-              { width, height, source, candidate }, subject, [], { expectAddedContactShadow: parsed.contact > 0 },
-            ));
-            result = { ...result, measurements: {
-              ...result.measurements, compositeReached: metrics.reached, compositeFindings: metrics.triggered,
-              kDarkSharpness: metrics.kDarkSharpness, shadowColorCastDeltaE00: metrics.shadowColorCastDeltaE00,
-            } };
-          }
-        }
         if (beforeDeadline()) {
           if (result.kind === 'pixels') cacheOutput(result.pixels, response);
           await sendPacketOrJson(request, response, 200, result, origin);
@@ -2859,9 +2844,11 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       const restoreMask = framed || protectedProduct ? writeMask : repairInput ? effectiveMask : (targetMask ?? (finalizedMask !== parsed.mask ? finalizedMask : null));
       const restoreSource = framed || protectedProduct ? outbound.source : repairInput ? {...parsed.source,...repairInput.pixels} : registry.sourceAsset();
       const overlayEdit = false;
-      const compositeContext = !child && !method && !framed ? grant.workingContext : null;
-      const compositeGrounding = compositeContext && activePersonMasks?.length
-        && classifyGeneralImageTaskIntent(compositeContext.goal, compositeContext.userDirections) === 'composite-realism';
+      const compositeGrounding = false;
+      const compositeContext = null as GeneralImageModelRequest | null;
+      const seamPeople: readonly Uint8Array[] = [];
+      const blendRepair = (pixels: GeneralImagePixels): GeneralImagePixels => effectiveMask && seamPeople.length > 0
+        ? blendCompositeRepairNearPeople(restoreSource, pixels, effectiveMask, seamPeople) : pixels;
       const acceptsNdjson = typeof request.headers.accept === 'string' && request.headers.accept.includes('application/x-ndjson') && !referenceCall && !child;
       let ndjsonStarted = false;
       let nextPartialIndex = 0;
@@ -2889,7 +2876,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         const masked = writeMask ? enforceEffectiveMask({ kind: 'candidate', pixels: partial.pixels, report: { summary: 'partial', measurements: {} } }, restoreSource, { id: 'mask', name: 'Mask', role: 'mask', ...writeMask }) : { kind: 'candidate' as const, pixels: partial.pixels };
         if (!masked || masked.kind !== 'candidate') return;
         nextPartialIndex = partial.index + 1;
-        writeNdjson({ kind: 'partial', index: partial.index, total: partial.total, pixels: masked.pixels });
+        writeNdjson({ kind: 'partial', index: partial.index, total: partial.total, pixels: blendRepair(masked.pixels) });
       } : undefined;
       const releaseOnEditAbort = () => {
         releaseSlot?.(); releaseSlot = null;
@@ -3008,7 +2995,10 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         const flatFillIntent = requestsLocalCritic ? generalImageFlatFillIntentOf(parsed.prompt, ...(context ? [context.goal, ...context.userDirections] : [])) : 'unknown';
         const critic = parsedResult ? await runWorkerRaster(controller.signal, () => runGeneralImageLocalCritic({ source: outbound.source, result: parsedResult.pixels, mask: restoreMask ?? null, frameIntent, flatFillIntent, ...(restoreMask ? { restore: restoreOutside } : {}) })) : null;
         const checkedPixels = parsedResult && restoreMask && !critic ? restoreOutside(parsedResult.pixels) : null;
-        const result = !parsedResult ? null : critic ? { ...parsedResult, pixels: critic.pixels, ...(requestsLocalCritic ? { localCritic: critic.report } : {}) } : restoreMask ? checkedPixels ? {...parsedResult,pixels:checkedPixels} : null : parsedResult;
+        const checkedResult = !parsedResult ? null : critic ? { ...parsedResult, pixels: critic.pixels, ...(requestsLocalCritic ? { localCritic: critic.report } : {}) } : restoreMask ? checkedPixels ? {...parsedResult,pixels:checkedPixels} : null : parsedResult;
+        const result = checkedResult && seamPeople.length > 0
+          ? { ...checkedResult, pixels: await runWorkerRaster(controller.signal, () => blendRepair(checkedResult.pixels)) }
+          : checkedResult;
         if (reservation && !observedReceipt) await reservation.settle(ceiling);
         if (!beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant) { if(child) child.finish(); if (ndjsonStarted && !response.writableEnded) response.end(); return; }
         if (!result || result.method || result.workingOutput || result.chargedMicros > ceiling && result.costStatus !== 'actual' || currentPixels&&!verifyWorkingImagePreservation(parsed.source,currentPixels,result.pixels,parsed.mask,effectiveMask)) { if(child) child.finish(); if(parsed.repairInput){grant.imageBlocked=true;grant.working?.revoke();} sendImageOutcome(502, { code: 'invalid-provider-result' }); return; }
@@ -3028,15 +3018,13 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         const receipt = method ? { contentDigest: method.contentDigest, invocationDigest: method.invocationDigest, serviceContextDigest: method.serviceContextDigest! } : undefined;
         let finalResult = result;
         if (compositeGrounding) {
-          // A paid edit's target region can be the floor. The local grounding route above has an explicit subject.
+          const subjectId = grant.compositeSubject?.intentEpoch === parsed.intentEpoch ? grant.compositeSubject.id : parsed.targetRegionId;
+          const subject = subjectId ? registry.getRawMask(subjectId) : null;
           const original = registry.sourceAsset();
+          const expectAddedContactShadow = compositeContext ? requestsAddedContactShadow(compositeContext.goal, compositeContext.userDirections) : false;
           const summary = await runWorkerRaster(controller.signal, () => compositeQualitySummary(
-            result.summary, original, result.pixels, null, activePersonMasks ?? [],
+            result.summary, original, result.pixels, subject, activePersonMasks ?? [], { expectAddedContactShadow },
           ));
-          if (!beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant || grant.intentEpoch !== parsed.intentEpoch) {
-            if (ndjsonStarted && !response.writableEnded) response.end();
-            return;
-          }
           finalResult = { ...result, summary };
         }
         let overlayPlates: OverlayPlateRestoreReview | null = null;
