@@ -1,7 +1,10 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import jpeg from 'jpeg-js';
+import { PNG } from 'pngjs';
 import type { Raster, ResolvedMatte } from '@/lib/automation/generalImage/layerProgramTypes';
+import { PAID_PATCH_PROMPT_LIMIT } from '@/lib/automation/generalImage/paidPatchPrompt';
 import { extractColorProfileFromBytes } from '@/lib/image/colorProfile';
 import { srgbIccProfile } from '@/lib/export/srgbProfile';
 import { downsampleWholePhotoRgba } from '@/lib/automation/generalImage/wholePhotoScale';
@@ -14,6 +17,9 @@ import { assertPilotReview, dispatchFeasibleCleanPlate, runGeneratedCleanPlate }
 import { classifyPatchFeasibility } from '@/lib/automation/generalImage/feasibilityClassifier';
 import { cleanPlateDigest, encodeCleanPlateReviewPng, keepCleanPlateFiles } from './generatedCleanPlateReview';
 import { cleanPlateSpendCap, openCleanPlateLedger } from './generatedCleanPlateSpend';
+import { DRIFT_SKIP_CODE } from '../generalImageWorker/generativeDriftCorrection';
+import { createGeminiFrameMapping, prepareGeminiFullFrame } from '../generalImageWorker/geminiFrameMapping';
+import { catalogueWriteScope } from './shopReadyRubric';
 
 let scratch: string;
 beforeAll(async () => {
@@ -51,7 +57,7 @@ function scene(width: number, height: number) {
 
 it('runs the production Gemini envelope through G01 and all finish stages, with both grids scope-locked', async () => {
   const work = scene(421, 329), native = scene(703, 504);
-  const plan = prepareCleanPlate(native.source, native.permission)!;
+  const plan = prepareCleanPlate(native.source, native.permission, { protectedPixels: native.protect })!;
   expect(plan.roi.width * plan.roi.height).toBeLessThan(native.source.width * native.source.height / 3);
   expect(plan.roi.x).toBeGreaterThan(0);
   const body = JSON.parse(buildGeminiInteractionsRequestBody(plan.payload));
@@ -59,7 +65,10 @@ it('runs the production Gemini envelope through G01 and all finish stages, with 
   expect(body.input.map((part: { type: string }) => part.type)).toEqual(['text', 'image', 'text', 'image', 'text']);
   expect(body.input.at(-1).text).toBe(plan.payload.prompt);
   expect(plan.payload.prompt).toMatch(new RegExp(`^Generate the edited ${plan.payload.carrierWidth}x${plan.payload.carrierHeight} px`, 'u'));
-  expect(plan.payload.prompt).toContain('restoring printed labels to their original untinted colours');
+  expect(plan.payload.prompt).toContain('shadow-free untinted factory finish, recessed moulding');
+  expect(plan.payload.prompt).toContain('crisp original black lettering on clean white labels');
+  expect(plan.payload.prompt).toContain('brightness, contrast, and white balance');
+  expect(plan.payload.prompt.length).toBeLessThanOrEqual(PAID_PATCH_PROMPT_LIMIT);
   const returned: Raster = { width: plan.payload.carrierWidth, height: plan.payload.carrierHeight,
     data: new Uint8Array(plan.payload.carrierWidth * plan.payload.carrierHeight * 4) };
   for (let offset = 0; offset < returned.data.length; offset += 4) returned.data.set([123, 108, 111, 255], offset);
@@ -105,6 +114,83 @@ it('runs the production Gemini envelope through G01 and all finish stages, with 
   }
   expect(railPixels).toBeGreaterThan(0);
   expect(prepareCleanPlate(native.source, new Uint8Array(native.permission.length))).toBeUndefined();
+}, 20_000);
+
+it('adds two native pixels of shadow fringe only where opaque permission allows it', () => {
+  const { source } = scene(431, 329);
+  const width = source.width;
+  const permission = new Uint8Array(width * source.height);
+  const footprint = permission.slice(), protectedPixels = permission.slice();
+  const seed = 170 * width + 100;
+  footprint[seed] = 128;
+  permission.fill(255, seed, seed + 4);
+  permission[seed - 1] = 255;
+  protectedPixels[seed - 1] = 255;
+  permission[seed + width] = 127;
+  permission[seed - width] = 255;
+  source.data[(seed - width) * 4 + 3] = 254;
+  const plan = prepareCleanPlate(source, permission, { footprint, protectedPixels })!;
+  expect(plan.roi).toEqual({ x: 20, y: 90, width: 163, height: 161 });
+  expect(plan.mask.reduce((sum, value) => sum + value / 255, 0)).toBe(3);
+  expect(plan.mask.subarray(seed - 2, seed + 5)).toEqual(Uint8Array.of(0, 0, 255, 255, 255, 0, 0));
+  expect(plan.mask[seed - width]).toBe(0);
+  expect(plan.mask[seed + width]).toBe(0);
+  const guide = PNG.sync.read(Buffer.from(plan.payload.maskPngBase64, 'base64'));
+  expect(guide.data.every((value, i) => i % 4 === 3 ? value === 255 : value === 0 || value === 255)).toBe(true);
+  expect(guide.data.some((value, i) => i % 4 === 0 && value === 255)).toBe(true);
+  const wide = permission.slice();
+  wide.fill(255, 4 * width + 2, 4 * width + 369);
+  expect(prepareCleanPlate(source, wide)?.roi).toEqual({ x: 0, y: 0, width: 431, height: 282 });
+});
+
+it('corrects a measured exposure shift on a glyph-shaped patch from a JPEG before paste', async () => {
+  const { width, height } = { width: 413, height: 319 };
+  const source = { width, height, data: new Uint8Array(width * height * 4) };
+  const truth = { ...source, data: source.data.slice() };
+  const permission = new Uint8Array(width * height), protectedPixels = permission.slice();
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const p = y * width + x;
+    const label = x >= 184 && x < 195 && y >= 161 && y < 178;
+    const glyph = x >= 139 && x < 216 && y >= 132 && y < 208
+      && (x < 175 || (x >= 175 && y >= 151 && y < 188));
+    const level = 120 + Math.round(4 * Math.sin(y / 19) + 3 * Math.sin(x / 21));
+    truth.data.set(label ? [37, 37, 37, 255] : [level, level, level, 255], 4 * p);
+    source.data.set(glyph && !label ? [...ink.rgb, 255] : truth.data.subarray(4 * p, 4 * p + 4), 4 * p);
+    permission[p] = glyph ? 255 : 0;
+    protectedPixels[p] = label ? 255 : 0;
+  }
+  const plan = prepareCleanPlate(source, permission, { protectedPixels })!;
+  const clean = prepareCleanPlate(truth, permission, { protectedPixels })!;
+  const mapping = createGeminiFrameMapping(clean.reference.width, clean.reference.height, clean.payload.carrierWidth, clean.payload.carrierHeight)!;
+  const carrier = prepareGeminiFullFrame(clean.reference.data, mapping);
+  const maskCarrier = PNG.sync.read(Buffer.from(plan.payload.maskPngBase64, 'base64')).data;
+  const jpegReturn = async (shift: number, shiftInterior = true) => {
+    const data = carrier.map((value, i) => i % 4 === 3 || (!shiftInterior && maskCarrier[i]) ? value : value + shift);
+    const { data: bytes } = jpeg.encode({ data, width: clean.payload.carrierWidth, height: clean.payload.carrierHeight }, 99);
+    return decodePilotCandidateImage(Buffer.from(bytes), 'image/jpeg');
+  };
+  const corrected = registerCleanPlate(source, plan, await jpegReturn(8));
+  const control = registerCleanPlate(source, plan, await jpegReturn(0));
+  const exteriorOnly = registerCleanPlate(source, plan, await jpegReturn(8, false));
+  expect(corrected.drift.driftSkipCode).toBe(DRIFT_SKIP_CODE.applied);
+  expect(corrected.drift.appliedToPlate).toBe(true);
+  expect(corrected.drift.driftCalibrationPixels).toBeGreaterThan(5_000);
+  expect(control.drift.driftSkipCode).toBe(DRIFT_SKIP_CODE.noGain);
+  expect(exteriorOnly.drift.driftSkipCode).toBe(DRIFT_SKIP_CODE.applied);
+  expect(exteriorOnly.drift.appliedToPlate).toBe(false);
+  for (const { draft } of [corrected, control, exteriorOnly]) {
+    expect(catalogueWriteScope({ source, draft, permission, protectedPixels })).toEqual({ outsideWrites: 0, alphaChanges: 0 });
+  }
+  let error = 0, exteriorOnlyError = 0, samples = 0;
+  for (let y = 158; y < 181; y++) for (let x = 151; x < 170; x++) {
+    const p = (y * width + x) * 4;
+    error += Math.abs(corrected.draft.data[p]! - truth.data[p]!);
+    exteriorOnlyError += Math.abs(exteriorOnly.draft.data[p]! - truth.data[p]!);
+    samples++;
+  }
+  expect(error / samples).toBeLessThan(1);
+  expect(exteriorOnlyError / samples).toBeLessThan(1);
+  console.info(`Clean-plate JPEG registerCleanPlate reached=3 applied=1 worse-seam=1 calibration=${corrected.drift.driftCalibrationPixels} planted glyph luma MAE=${(error / samples).toFixed(2)}`);
 }, 20_000);
 
 it('requires an explicit cap and uses only the Gemini keys route', async () => {

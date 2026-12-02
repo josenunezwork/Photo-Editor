@@ -165,7 +165,7 @@ async function reviewSibling(out: string, row: MaskRow, sibling: SiblingRow | un
 async function tryCleanPlate(id: string, { ground, support, atlas, matte }: Removal,
   ledger: () => Promise<SpendLedger>): Promise<Attempt> {
   const { native, working } = ground;
-  const plan = prepareCleanPlate(native, atlas.limit);
+  const plan = prepareCleanPlate(native, atlas.limit, support);
   if (!plan) return { reason: 'no-admitted-clean-plate-crop' };
   const call = await (await ledger()).generate(id, plan.quote, plan.payload);
   if (!call) return { reason: 'clean-plate-reservation-denied' };
@@ -180,7 +180,7 @@ async function tryCleanPlate(id: string, { ground, support, atlas, matte }: Remo
       nativeProtected: support.protectedPixels, workingProtected: atlas.workProtected });
     return { draft: result.native,
       accepted: result.metrics.shopReady.preview.final.shopReady && result.metrics.shopReady.native.final.shopReady,
-      evidence: { spend, registration: registered.registration, finish: result.metrics } };
+      evidence: { spend, registration: registered.registration, drift: registered.drift, finish: result.metrics } };
   } catch {
     return { reason: 'clean-plate-render-refused', evidence: spend };
   }

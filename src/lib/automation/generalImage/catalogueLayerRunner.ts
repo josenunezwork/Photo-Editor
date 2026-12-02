@@ -1,3 +1,4 @@
+import type { QuadCorners } from '@/lib/homography';
 import { layerSourceVerificationMatte } from './sources/layerSourceComposite';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
@@ -29,7 +30,7 @@ import { admitBrandMarkInk, brandMarkAnchorBox, brandMarkInkCorners, brandMarkIn
   prepareBrandMark, retainedBrandMarkBox, type DetectedBrandMark } from './logoPlacement';
 import { BRAND_MARK_ASPECT_MISMATCH_COPY } from './logoPlacementCopy';
 import { runSourceWithContext } from './sources/runSource';
-import { SourceUnavailableError, type SourceExecutionContext } from './sources/types';
+import { SourceUnavailableError, type AssetMarkReplaceContext, type SourceExecutionContext } from './sources/types';
 import { inspectCredentialSafePlainPngBase64 } from './methodRecipeProtocol';
 import { deriveChecks, sampleResolvedMatteBuffer } from './measuredVerification';
 import { rankCrops } from './criticCoverageKernel';
@@ -170,13 +171,138 @@ async function runCatalogueSource(
   ring: Uint8Array,
   resolveAsset?: SourceExecutionContext['resolveAsset'],
   strictAssetPlacement = false,
+  markReplace?: AssetMarkReplaceContext,
 ): Promise<RgbCrop> {
   if ('generative' in source) {
     throw new Error('Device-local catalogue runner refuses generative sources.');
   }
   return await runSourceWithContext(source, rgbCrop, alpha, ring, {
-    resolveAsset, catalogueRevision: ROLE_PROGRAM_SCHEMA, strictAssetPlacement,
+    resolveAsset,
+    catalogueRevision: ROLE_PROGRAM_SCHEMA,
+    strictAssetPlacement,
+    ...(markReplace ? { markReplace } : {}),
   });
+}
+
+function catalogueWhereNamesPart(where: MatteExpr, partId: string): boolean {
+  if ('part' in where) return where.part === partId;
+  if ('union' in where) return where.union.some(child => catalogueWhereNamesPart(child, partId));
+  if ('intersect' in where) return where.intersect.some(child => catalogueWhereNamesPart(child, partId));
+  if ('minus' in where) return catalogueWhereNamesPart(where.minus[0], partId);
+  return false;
+}
+
+function isCatalogueMarkPart(partId: string, atlas: PartAtlas): boolean {
+  if (partId === 'corner-marks' || partId === 'learned-brand-marks' || partId.startsWith('corner-mark-')) return true;
+  const meta = atlas.getPartMeta?.({ part: partId });
+  return Boolean(meta?.reliable && ['mark', 'logo', 'label', 'text'].includes(meta.kind));
+}
+
+function resolveCatalogueMarkReplaceContext(
+  source: Source,
+  rgbCrop: RgbCrop,
+  alpha: Uint8Array,
+  stage: Parameters<import('./layerProgramTypes').RunSourceFn>[4],
+  detectedBrandMark?: CatalogueBrandMark,
+): AssetMarkReplaceContext | undefined {
+  if (!('asset' in source) || source.fit !== 'contain' || !stage?.atlas) return undefined;
+  const { atlas, grid, raster, priorRemovalWheres = [] } = stage;
+  const pixelCount = rgbCrop.width * rgbCrop.height;
+  const oldMarkAlpha = new Uint8Array(pixelCount);
+  const activeParts: string[] = [];
+
+  for (const partId of atlas.listParts()) {
+    if (!isCatalogueMarkPart(partId, atlas)) continue;
+    if (priorRemovalWheres.some(where => catalogueWhereNamesPart(where, partId))) continue;
+    const mask = atlas.getMarkCore?.({ part: partId }, grid, rgbCrop.roi)
+      ?? atlas.getMask({ part: partId }, grid, rgbCrop.roi);
+    if (!mask || mask.length !== pixelCount) continue;
+    let overlaps = false;
+    for (let i = 0; i < pixelCount; i++) {
+      if (mask[i]! > 0 && alpha[i]! > 0) {
+        oldMarkAlpha[i] = 255;
+        overlaps = true;
+      }
+    }
+    if (overlaps) activeParts.push(partId);
+  }
+
+  let placementCorners: QuadCorners | undefined;
+  const detectedAlreadyRemoved = detectedBrandMark
+    ? priorRemovalWheres.some(where =>
+        catalogueWhereNamesPart(where, 'corner-marks')
+        || catalogueWhereNamesPart(where, 'learned-brand-marks')
+        || catalogueWhereNamesPart(where, `corner-mark-${detectedBrandMark.corner}`))
+    : true;
+  if (
+    detectedBrandMark
+    && !detectedAlreadyRemoved
+    && detectedBrandMark.grid.width === raster.width
+    && detectedBrandMark.grid.height === raster.height
+  ) {
+    const { box, ink, corners } = detectedBrandMark;
+    let detectedOverlaps = false;
+    for (let y = 0; y < box.height; y++) {
+      const cy = box.y + y - rgbCrop.roi.y;
+      if (cy < 0 || cy >= rgbCrop.height) continue;
+      for (let x = 0; x < box.width; x++) {
+        if (!ink[y * box.width + x]) continue;
+        const cx = box.x + x - rgbCrop.roi.x;
+        if (cx < 0 || cx >= rgbCrop.width) continue;
+        const idx = cy * rgbCrop.width + cx;
+        if (alpha[idx]! > 0) {
+          oldMarkAlpha[idx] = 255;
+          detectedOverlaps = true;
+        }
+      }
+    }
+    if (detectedOverlaps) {
+      const shifted: QuadCorners = [
+        { x: corners[0].x - rgbCrop.roi.x, y: corners[0].y - rgbCrop.roi.y },
+        { x: corners[1].x - rgbCrop.roi.x, y: corners[1].y - rgbCrop.roi.y },
+        { x: corners[2].x - rgbCrop.roi.x, y: corners[2].y - rgbCrop.roi.y },
+        { x: corners[3].x - rgbCrop.roi.x, y: corners[3].y - rgbCrop.roi.y },
+      ];
+      if (shifted.every(p => p.x >= 0 && p.x <= rgbCrop.width && p.y >= 0 && p.y <= rgbCrop.height)) {
+        placementCorners = shifted;
+      }
+    }
+  }
+
+  if (!oldMarkAlpha.some(Boolean)) return undefined;
+
+  const subjectMask = atlas.getMask({ part: 'subject' }, grid, rgbCrop.roi);
+  const protectedMask = subjectMask && subjectMask.length === pixelCount && subjectMask.some(Boolean)
+    ? subjectMask
+    : undefined;
+  const personRaw = atlas.getMask({ part: 'person' }, grid, rgbCrop.roi);
+  const personMask = personRaw && personRaw.length === pixelCount && personRaw.some(Boolean)
+    ? personRaw
+    : undefined;
+
+  const resolveNativeOldMark = activeParts.length > 0
+    ? (output: Size, roi: PixelRect): Uint8Array | null => {
+        if (atlas.nativeSize.width !== output.width || atlas.nativeSize.height !== output.height) return null;
+        const out = new Uint8Array(roi.width * roi.height);
+        for (const partId of activeParts) {
+          const mask = atlas.getMarkCore?.({ part: partId }, 'native-roi', roi)
+            ?? atlas.getMask({ part: partId }, 'native-roi', roi);
+          if (!mask || mask.length !== out.length) continue;
+          for (let i = 0; i < out.length; i++) if (mask[i]! > 0) out[i] = 255;
+        }
+        return out;
+      }
+    : undefined;
+
+  return {
+    oldMarkAlpha,
+    ...(protectedMask ? { protectedMask } : {}),
+    ...(personMask ? { personMask } : {}),
+    ...(placementCorners ? { placementCorners } : {}),
+    localMethod: 'donor',
+    allowCleanPlateEscalation: false,
+    ...(resolveNativeOldMark ? { resolveNativeOldMark } : {}),
+  };
 }
 
 function sliceMask(mask: Uint8Array, width: number, roi: PixelRect): Uint8Array {
@@ -451,7 +577,8 @@ export function createFallbackCataloguePorts(
       resolveMatte,
       runSource: (source, rgbCrop, alpha, ring, stage) => {
         if (!replacementAsset?.placement || !('asset' in source) || source.asset !== replacementAsset.assetId) {
-          return runCatalogueSource(source, rgbCrop, alpha, ring, boundResolveAsset);
+          const markReplace = resolveCatalogueMarkReplaceContext(source, rgbCrop, alpha, stage, detectedBrandMark);
+          return runCatalogueSource(source, rgbCrop, alpha, ring, boundResolveAsset, false, markReplace);
         }
         const slot = (stage?.atlas as CatalogueAtlas | undefined)?.__brandMarkSlot;
         if (!stage || !slot || !preparedBrandMark) throw new SourceUnavailableError('asset', 'The replacement mark has no grounded slot.');
