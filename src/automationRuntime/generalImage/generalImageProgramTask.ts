@@ -7,7 +7,12 @@ import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as LAYER_PROGRAM_COPY, layerProgramPar
 import {
   type PartQueryResolver,
 } from '@/lib/automation/generalImage/layerProgramGrounding';
-import { issueLayerProgramFrameKeep, layerProgramKeepRegion } from '@/lib/automation/generalImage/layerProgramKeep';
+import {
+  bindNativePreviewOperationRaster,
+  isNativeResolutionKeepExecution,
+  issueLayerProgramFrameKeep,
+  layerProgramKeepRegion,
+} from '@/lib/automation/generalImage/layerProgramKeep';
 import { hasMeasuredMarkCollar } from '@/lib/automation/generalImage/markCollarRepair';
 import {
   createLayerRenderCache,
@@ -1551,11 +1556,15 @@ export function createGeneralImageProgramTask<RequestToken>(
           })
         : null;
       if (localVariant && !issuedFrameKeep) return null;
+      const nativeResolutionKeep = Boolean(
+        issuedFrameKeep && isNativeResolutionKeepExecution(execution, captured.nativeSourceSize ?? captured.canonicalRegion ?? null),
+      );
       const candidate: GeneralImageCandidate = Object.freeze({
         ...(localVariant ? { localVariant } : {}),
         ...(programStrength === undefined ? {} : { programStrength }),
         id: candidateId,
         layerProgram: true as const,
+        ...(nativeResolutionKeep ? { nativeResolutionKeep: true as const } : {}),
         pixels,
         summary,
         measurement:
@@ -1648,6 +1657,7 @@ export function createGeneralImageProgramTask<RequestToken>(
           ...(generativeRegionScope ? { generativeRegionScope } : {}),
         };
         ports.framedCandidates.set(candidate.pixels, retainedFrame);
+        bindNativePreviewOperationRaster(candidate.pixels, issuedFrameKeep.operationRaster);
         options.onRetainedFrame?.(candidate.pixels, retainedFrame);
       }
       const recolorGoals = new Map<string, string>();

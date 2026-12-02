@@ -7,6 +7,12 @@ import {
   deriveGeneralImageOverlay,
   encodeGeneralImagePixels,
 } from '@/lib/automation/generalImage/pixels';
+import {
+  bindNativePreviewOperationRaster,
+  buildLayerProgramOperationRaster,
+} from '@/lib/automation/generalImage/layerProgramKeep';
+import type { LayerProgramExecutionResult } from '@/lib/automation/generalImage/layerProgramRunner';
+import { replayContainAssetCrop } from '@/lib/automation/generalImage/sources/assetSource';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 import { compositeWholePhotoFullBuffer } from '@/lib/automation/generalImage/wholePhotoScale';
 import { createDocument } from '@/model/Document';
@@ -492,5 +498,167 @@ describe('generalImageCanvasHost whole-photo scaling on 12 MP and 48 MP photos',
     useEditorStore.getState().undo();
     const afterUndo = host.renderRect(useEditorStore.getState().document!, { x: 0, y: 0, w: docWidth, h: docHeight });
     expect(Buffer.compare(afterUndo, fullOriginal)).toBe(0);
+  });
+
+  it('replays bound native asset insertions at full 1:1 resolution during pre-Keep inspection without touching outside pixels', async () => {
+    const docWidth = 4000;
+    const docHeight = 3000;
+    const doc = createDocument({
+      id: 'photo-native-asset-inspect',
+      name: 'Tin Lid 12MP',
+      width: docWidth,
+      height: docHeight,
+      layers: [createRasterLayer({ id: 'base', name: 'Background', width: docWidth, height: docHeight })],
+      activeLayerId: 'base',
+    });
+    const host = createProceduralLargePhotoHost(docWidth, docHeight);
+    useEditorStore.getState().setDocument(doc);
+    useEditorStore.setState({ resourceBridge: host.bridge });
+
+    const port = createGeneralImageCanvasPort({
+      compositor: () => host.compositor as never,
+      generation: () => 1,
+    });
+    const capture = await port.capture(new AbortController().signal, {
+      selection: 'ignore',
+      providerTarget: { provider: 'gemini', candidateCount: 1 },
+      areaEdit: false,
+    });
+    expect(capture).not.toBeNull();
+    expect(capture!.scaledPhoto?.downscaled).toBe(true);
+
+    const reqW = capture!.asset.width;
+    const reqH = capture!.asset.height;
+    const workingSourceBytes = decodeGeneralImagePixels(capture!.asset)!;
+
+    // 200x200 circular badge with crisp 2px alternating crimson/white vertical stripes (transparent outside).
+    const assetSize = 200;
+    const assetData = new Uint8Array(assetSize * assetSize * 4);
+    const half = assetSize / 2;
+    for (let y = 0; y < assetSize; y += 1) {
+      for (let x = 0; x < assetSize; x += 1) {
+        const dist = Math.hypot(x - half + 0.5, y - half + 0.5);
+        if (dist > 88) continue;
+        const stripe = ((x >> 1) & 1) === 0;
+        const p = (y * assetSize + x) * 4;
+        assetData[p] = stripe ? 220 : 245;
+        assetData[p + 1] = stripe ? 20 : 245;
+        assetData[p + 2] = stripe ? 20 : 245;
+        assetData[p + 3] = 255;
+      }
+    }
+    const asset = { width: assetSize, height: assetSize, data: assetData };
+
+    // Native placement box 200x200 at (3000, 400); working-grid equivalent is ~50x50, which destroys 2px stripes.
+    const nativeRoi = { x: 3000, y: 400, width: 200, height: 200 };
+    const workingRoi = {
+      x: Math.round((nativeRoi.x * reqW) / docWidth),
+      y: Math.round((nativeRoi.y * reqH) / docHeight),
+      width: Math.max(1, Math.round((nativeRoi.width * reqW) / docWidth)),
+      height: Math.max(1, Math.round((nativeRoi.height * reqH) / docHeight)),
+    };
+    const workingAlpha = new Uint8Array(workingRoi.width * workingRoi.height).fill(255);
+    const workingBand = new Uint8Array(workingRoi.width * workingRoi.height);
+    const workingEdited = workingSourceBytes.slice();
+    // Simulate a flat blurred working preview inside workingRoi (what 4x downscaling produces for 2px stripes).
+    for (let y = workingRoi.y; y < workingRoi.y + workingRoi.height; y += 1) {
+      for (let x = workingRoi.x; x < workingRoi.x + workingRoi.width; x += 1) {
+        const p = (y * reqW + x) * 4;
+        workingEdited[p] = 232;
+        workingEdited[p + 1] = 132;
+        workingEdited[p + 2] = 132;
+        workingEdited[p + 3] = 255;
+      }
+    }
+    const candidateFull = encodeGeneralImagePixels(reqW, reqH, workingEdited)!;
+
+    const nativeAlpha = new Uint8Array(nativeRoi.width * nativeRoi.height).fill(255);
+    const nativeBand = new Uint8Array(nativeRoi.width * nativeRoi.height);
+    const execution: LayerProgramExecutionResult = {
+      raster: { width: reqW, height: reqH, data: workingEdited },
+      outputDigest: '0'.repeat(64),
+      steerEpoch: 0,
+      target: 'preview',
+      preReframeRaster: { width: reqW, height: reqH, data: workingEdited },
+      postReframeRaster: null,
+      retainedPatches: [{
+        layerId: 'badge',
+        section: 'pre',
+        sourceSize: { width: reqW, height: reqH },
+        roi: workingRoi,
+        patch: { width: workingRoi.width, height: workingRoi.height, data: new Uint8Array(workingRoi.width * workingRoi.height * 4) },
+        workingSource: null,
+        alpha: workingAlpha,
+        band: workingBand,
+        detail: 'none',
+        nativeReplay: {
+          kind: 'flat-asset',
+          asset,
+          fit: 'contain',
+          finish: 'decal',
+          insetPx: 0,
+          resolveNativeMatte: () => ({ roi: nativeRoi, alpha: nativeAlpha, band: nativeBand }),
+        },
+      }],
+      retainedAdjustments: [],
+      reframeFrame: null,
+      reframeFromCache: false,
+      cacheHits: 0,
+      cacheMisses: 0,
+      traces: [],
+      aborted: false,
+    };
+    const opRaster = buildLayerProgramOperationRaster(execution);
+    bindNativePreviewOperationRaster(candidateFull, opRaster);
+
+    const inspectRect = { x: 2980, y: 380, width: 240, height: 240 };
+    const pair = await renderGeneralImageInspectionPair(capture!, candidateFull, inspectRect);
+    expect(pair).not.toBeNull();
+    const before = await decodeRgba8Png(pair!.before);
+    const after = await decodeRgba8Png(pair!.after);
+
+    const nativePng = await renderGeneralImageNativePreviewPngAsync(capture!.binding, candidateFull, inspectRect);
+    expect(nativePng).not.toBeNull();
+    const nativePreview = await decodeRgba8Png(nativePng!);
+    expect(Buffer.compare(nativePreview.data, after.data)).toBe(0);
+
+    // Exact oracle: replayContainAssetCrop on nativeRoi copied into inspectRect.
+    const nativeSourceCrop = host.renderRect(doc, { x: nativeRoi.x, y: nativeRoi.y, w: nativeRoi.width, h: nativeRoi.height });
+    const oraclePatch = replayContainAssetCrop({
+      rgbCrop: { ...nativeRoi, roi: nativeRoi, data: nativeSourceCrop },
+      alpha: nativeAlpha,
+      ring: nativeBand,
+      asset,
+      fit: 'contain',
+      finish: 'decal',
+      insetPx: 0,
+    })!;
+    // Inside the badge center, crisp 2px stripes must survive at full contrast (not washed out to flat working pink).
+    let minG = 255;
+    let maxG = 0;
+    for (let x = 100; x < 140; x += 1) {
+      const p = (120 * inspectRect.width + x) * 4;
+      minG = Math.min(minG, after.data[p + 1]!);
+      maxG = Math.max(maxG, after.data[p + 1]!);
+    }
+    expect(maxG - minG).toBeGreaterThan(150);
+
+    // Every pixel inside nativeRoi matches the native Keep oracle byte-for-byte.
+    for (let y = 0; y < nativeRoi.height; y += 1) {
+      for (let x = 0; x < nativeRoi.width; x += 1) {
+        const aIdx = ((y + 20) * inspectRect.width + (x + 20)) * 4;
+        const oIdx = (y * nativeRoi.width + x) * 4;
+        expect([after.data[aIdx], after.data[aIdx + 1], after.data[aIdx + 2], after.data[aIdx + 3]])
+          .toEqual([oraclePatch.data[oIdx], oraclePatch.data[oIdx + 1], oraclePatch.data[oIdx + 2], oraclePatch.data[oIdx + 3]]);
+      }
+    }
+    // Untouched border pixels outside nativeRoi match the original photo byte-for-byte.
+    for (let x = 0; x < inspectRect.width; x += 1) {
+      const p = x * 4;
+      expect([after.data[p], after.data[p + 1], after.data[p + 2], after.data[p + 3]])
+        .toEqual([before.data[p], before.data[p + 1], before.data[p + 2], before.data[p + 3]]);
+    }
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    expect(host.readFull).not.toHaveBeenCalled();
   });
 });
