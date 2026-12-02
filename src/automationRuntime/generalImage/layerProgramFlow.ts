@@ -2529,7 +2529,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
               if (distinct.some(data => data.every((value, index) => value === raster.data[index]))) continue;
               distinct.push(raster.data);
               // Named paint must use the runner's stricter write scope before it can be kept.
-              const cached = nativeReplay?.kind === 'recolor' ? null : await rec.cacheCandidate(runner, rec.parentDigest);
+              const cached = rec.recolor ? null : await rec.cacheCandidate(runner, rec.parentDigest);
               const alternative: LocalAlternative = {
                 program: replaceLayerCandidateInProgram(activeProgram, rec.layer.id, proposal.source, proposal.detail),
                 option: proposal.id.slice(rec.layer.id.length + 1),

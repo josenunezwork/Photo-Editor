@@ -1169,17 +1169,13 @@ describe('worker /v1/layer-source real loopback execution & refusal routing', ()
     const snap = controller.getSnapshot();
     expect(snap.phase, snap.error ?? snap.summary).toBe('ready');
     expect(snap.candidates[0]!.pixels).toMatchObject({ width: outputEdge, height: outputEdge });
-    if (named) {
-      expect(experiment).not.toHaveBeenCalled();
-    } else {
-      expect(experiment.mock.calls.length).toBeGreaterThan(reframed ? 1 : 0);
-      expect(experiment.mock.calls.length).toBeLessThanOrEqual(5);
-      for (const [request] of experiment.mock.calls) {
-        expect(request.program).toContain('recolor_to_target');
-        if (reframed) {
-          const crop = request.assets.find(asset => asset.role === 'source');
-          expect(crop?.height).toBeGreaterThan(source.height);
-        }
+    expect(experiment.mock.calls.length).toBeGreaterThan(reframed ? 1 : 0);
+    expect(experiment.mock.calls.length).toBeLessThanOrEqual(5);
+    for (const [request] of experiment.mock.calls) {
+      expect(request.program).toContain(named ? 'recolor_to_target(source, mask, (32, 48, 86)' : 'recolor_to_target');
+      if (reframed) {
+        const crop = request.assets.find(asset => asset.role === 'source');
+        expect(crop?.height).toBeGreaterThan(source.height);
       }
     }
     const out = decodeGeneralImagePixels(snap.candidates[0]!.pixels)!;
