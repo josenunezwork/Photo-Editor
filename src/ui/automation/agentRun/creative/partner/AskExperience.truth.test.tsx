@@ -257,3 +257,32 @@ it('describes a failed render as retained only when the previous exact draft sti
   expect(screen.getByRole('status').textContent).toBe(ASK_REFUSAL_COPY['proof-unavailable']);
   expect(screen.queryByText(ASK_COPY.previousDraftStillReady)).toBeNull();
 });
+
+it.each([
+  ['Remove the stacked red words. Preserve both columns, the parcel doors, and every original numbered tag.', 'unsupported'],
+  ['remove the lettering from the product', 'unsupported'],
+  ['remove the words on the door', 'unsupported'],
+  ['remove the text from the product', 'unsupported'],
+  ['remove the red promotional text', 'mark-removal-not-isolated'],
+  ['remove the logo in the corner', 'unsupported'],
+] as const)('names a mass-noun removal without an article for “%s”', (text, refusal) => {
+  const tools = [
+    { id: 'tool:heal', title: 'Healing Brush', group: 'Tools', enabled: true, run: vi.fn() },
+    { id: 'tool:clone', title: 'Clone', group: 'Tools', enabled: true, run: vi.fn() },
+  ];
+  const failure = creativeAssignmentViewFixtureV1({ brief: null, refusal });
+  render(<AskExperience {...input(failure)} editorCommands={tools} getEditorCommands={() => tools}
+    messages={[{ id: 'mark', role: 'user', text, replyDrafted: false }]} />);
+  const reply = document.querySelector('[data-ask-reply]')?.textContent ?? '';
+  expect(reply.length).toBeGreaterThan(0);
+  expect(reply).not.toMatch(/\ban? (?:text|lettering|words|writing)\b/u);
+});
+
+it('says “remove text” for the scope of an unsupported text removal and keeps the article for a countable mark', () => {
+  expect(ASK_COPY.markRemovalScope('text')).toContain('I can remove text on this device');
+  expect(ASK_COPY.markRemovalScope('lettering')).toContain('I can remove lettering on this device');
+  expect(ASK_COPY.markRemovalScope('words')).toContain('I can remove words on this device');
+  expect(ASK_COPY.markRemovalScope('logos')).toContain('I can remove logos on this device');
+  expect(ASK_COPY.markRemovalScope('logo')).toContain('I can remove a logo on this device');
+  expect(ASK_COPY.markRemovalScope('emblem')).toContain('I can remove an emblem on this device');
+});
