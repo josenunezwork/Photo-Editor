@@ -2,7 +2,15 @@ import { expect, it } from 'vitest';
 import type { Raster, ResolvedMatte } from '@/lib/automation/generalImage/layerProgramTypes';
 import { applyRetainedMaskedPatch } from '@/lib/automation/generalImage/operationPlanRunner';
 import { downsampleWholePhotoRgba } from '@/lib/automation/generalImage/wholePhotoScale';
-import { identityWorkerReplyKey, landingUsesRemovalWorker, replayRehearsalCandidate, rehearsalWorkingRaster } from './rehearseStructuredRemoval';
+import { GENERAL_IMAGE_DOCKER_LIMITS } from '../generalImageWorker/dockerRunner';
+import {
+  ASK_TIER_DOCKER_MEMORY,
+  identityWorkerReplyKey,
+  landingUsesRemovalWorker,
+  rehearsalDockerMemory,
+  rehearsalWorkingRaster,
+  replayRehearsalCandidate,
+} from './rehearseStructuredRemoval';
 
 it('bounds sandbox work on the working grid and always exercises the sandbox on the native probe', () => {
   expect(landingUsesRemovalWorker({ width: 128, height: 128 }, false)).toBe(true);
@@ -93,4 +101,11 @@ it('passes the resolved write scope to the native solver replay', () => {
   const writable = admitted ?? envelope;
   expect(writable?.[5]).toBe(0);
   expect(writable?.[6]).toBe(255);
+});
+
+it('defaults physics-v2 rehearsal Docker memory to the Ask tier derived from GENERAL_IMAGE_DOCKER_LIMITS while preserving --memory override', () => {
+  expect(ASK_TIER_DOCKER_MEMORY).toBe(`${Math.round(GENERAL_IMAGE_DOCKER_LIMITS.memoryBytes / (1024 * 1024))}m`);
+  expect(ASK_TIER_DOCKER_MEMORY).toBe('512m');
+  expect(rehearsalDockerMemory(undefined)).toBe('512m');
+  expect(rehearsalDockerMemory('1024m')).toBe('1024m');
 });

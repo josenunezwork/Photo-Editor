@@ -19,6 +19,7 @@ import { proposeLayerCandidates, runLayerCompetition, type LayerCompetitionResul
 import { downsampleWholePhotoRgba } from '@/lib/automation/generalImage/wholePhotoScale';
 import type { GeneralImageExperimentOutcome, GeneralImageExperimentRequest, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { erode } from '@/lib/marketplace/morphology';
+import { GENERAL_IMAGE_DOCKER_LIMITS } from '../generalImageWorker/dockerRunner';
 import { executeWorkerLayerSource } from '../generalImageWorker/layerSourceExecutor';
 import { prepareGeneralImageProgram } from '../generalImageWorker/pythonPreludes';
 import { GENERAL_IMAGE_INPAINT_HELPER_REVISION, GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, qualifiedGeneralImagePythonTools } from '../generalImageWorker/pythonToolContext';
@@ -80,7 +81,13 @@ export function identityWorkerReplyKey(image: string, packedRequest: string) {
   return createHash('sha256').update(image).update('\0').update(packedRequest).digest('hex');
 }
 
-export function startOfflineRunner(image: string, dockerContext: string, memory = '512m', options?: string | OfflineObservation) {
+export const ASK_TIER_DOCKER_MEMORY = `${Math.round(GENERAL_IMAGE_DOCKER_LIMITS.memoryBytes / (1024 * 1024))}m`;
+
+export function rehearsalDockerMemory(memoryOverride: string | undefined): string {
+  return memoryOverride ?? ASK_TIER_DOCKER_MEMORY;
+}
+
+export function startOfflineRunner(image: string, dockerContext: string, memory = ASK_TIER_DOCKER_MEMORY, options?: string | OfflineObservation) {
   const replyCache = typeof options === 'string' ? options : undefined;
   const observation = typeof options === 'object' ? options : undefined;
   const process = spawn('docker', [
@@ -786,7 +793,7 @@ async function main() {
   const runPath = join(out, 'run.json'), attemptsPath = join(out, 'attempts.json');
   if (physicsV2) await Promise.all([developmentPath(runPath, true), developmentPath(attemptsPath, true)]);
   const saveAttempts = () => writeFile(attemptsPath, JSON.stringify(results, null, 2) + '\n');
-  const backend = startOfflineRunner(imageId, dockerContext, values.memory ?? (physicsV2 ? '1024m' : undefined));
+  const backend = startOfflineRunner(imageId, dockerContext, rehearsalDockerMemory(values.memory));
   try {
     const worker = offlineWorker(backend.runner);
     for (const item of cases) {

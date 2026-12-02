@@ -119,6 +119,7 @@ export interface RecordedPlannerTurn {
   readonly usage?: RecordedModelUsage | null;
   readonly proposalKind: string | null;
   readonly layerProgramMode?: 'plan' | 'review' | 'repair' | 'diff' | 'point';
+  readonly layerProgramFile?: string;
   readonly layerProgramRank?: Readonly<{
     winner: string;
     ranking: readonly string[];
@@ -356,6 +357,39 @@ export interface RecordedLayerProgramVerdict {
   readonly productConcerns?: readonly string[];
 }
 
+export interface RecordedLayerProgramTurnCapture {
+  readonly turnIndex: number;
+  readonly mode: 'plan' | 'repair' | 'diff' | 'final';
+  readonly file: string;
+}
+
+export interface RecordedLayerMatteCapture {
+  readonly layerId: string;
+  readonly section: 'pre' | 'post';
+  readonly file: string;
+  readonly roi: EvalBox;
+  readonly workingSize: Readonly<{ width: number; height: number }>;
+  readonly reliable: boolean;
+  readonly edge?: 'open' | 'bounded';
+}
+
+export interface RecordedCompetitionRankPick {
+  readonly turnIndex: number;
+  readonly layerId: string | null;
+  readonly winner: string;
+  readonly winnerSourceKind: string | null;
+  readonly ranking: readonly string[];
+  readonly candidateLabels: readonly string[];
+  readonly candidateSourceKinds: Readonly<Record<string, string>>;
+  readonly reason: string;
+}
+
+export interface RecordedFrozenReplayCapture {
+  readonly programs: readonly RecordedLayerProgramTurnCapture[];
+  readonly mattes: readonly RecordedLayerMatteCapture[];
+  readonly rankPicks: readonly RecordedCompetitionRankPick[];
+}
+
 export interface EvalTaskRunRecord {
   readonly schemaVersion: 1;
   readonly runKey: string;
@@ -440,6 +474,7 @@ export interface EvalTaskRunRecord {
   readonly plannerTurns: readonly RecordedPlannerTurn[];
   readonly layerProgram?: RecordedLayerProgramSummary;
   readonly layerProgramVerdict?: RecordedLayerProgramVerdict;
+  readonly capturedReplay?: RecordedFrozenReplayCapture;
   readonly layerProgramKeep?: GeneralImagePublication['status'];
   readonly layerProgramProgrammaticKeep?: GeneralImagePublication['status'];
   readonly roundTrajectory?: GeneralImageRoundTrajectory;

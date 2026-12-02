@@ -1,0 +1,392 @@
+import { createHash } from 'node:crypto';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, expect, it, vi } from 'vitest';
+import type { LayerProgram } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
+import { generalImageTestTurn } from '@/test/generalImageModelFixture';
+import { GENERAL_IMAGE_DOCKER_LIMITS } from '../generalImageWorker/dockerRunner';
+import { EvalBudgetTracker } from './budget';
+import { alpha8ToRgba, writePngRgba, type RgbaImage } from './imageIo';
+import {
+  askTierDockerMemoryLimit,
+  frozenReplayDigestSummary,
+  parseFrozenSolverArgs,
+  rehearseFrozenSolver,
+} from './rehearseFrozenSolver';
+import { runSingleTask } from './run';
+import type { EvalTaskRunRecord } from './types';
+
+const tempDirs: string[] = [];
+afterEach(async () => {
+  await Promise.all(tempDirs.splice(0).map(dir => rm(dir, { recursive: true, force: true })));
+});
+
+async function makeTempDir(prefix: string): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+function makeNoopOfflineWorker(): GeneralImageWorkerPort {
+  const fail = vi.fn(async (): Promise<never> => {
+    throw new Error('Model and paid worker routes must never be called during frozen replay.');
+  });
+  return {
+    status: fail,
+    propose: fail,
+    experiment: fail,
+    imageEdit: fail,
+    cancel: vi.fn(async () => {}),
+  };
+}
+
+function makeGradientWithMark(width: number, height: number): RgbaImage {
+  const data = new Uint8Array(width * height * 4);
+  const cx = width / 2;
+  const cy = height / 2;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const dist = Math.hypot(x - cx, y - cy);
+      // Strong radial gradient around the center mark so ring width directly changes match-ring samples.
+      const base = Math.max(25, Math.min(235, Math.round(90 + dist * 4.5)));
+      const inMark = x >= width * 0.375 && x < width * 0.625 && y >= height * 0.375 && y < height * 0.625;
+      const idx = (y * width + x) * 4;
+      if (inMark) {
+        data.set([220, 32, 32, 255], idx);
+      } else {
+        data.set([base, Math.min(255, base + 8), Math.max(0, base - 10), 255], idx);
+      }
+    }
+  }
+  return { width, height, data };
+}
+
+async function writeCapturedRun(
+  captureDir: string,
+  runKey: string,
+  options: {
+    readonly nativeWidth: number;
+    readonly nativeHeight: number;
+    readonly workingWidth: number;
+    readonly workingHeight: number;
+    readonly program: LayerProgram;
+    readonly matteLayerId: string;
+    readonly matteRect: { x: number; y: number; width: number; height: number };
+    readonly resultImage?: RgbaImage;
+  },
+) {
+  const runDir = join(captureDir, 'runs', runKey);
+  await mkdir(join(runDir, 'programs'), { recursive: true });
+  await mkdir(join(runDir, 'mattes'), { recursive: true });
+
+  const nativeSource = makeGradientWithMark(options.nativeWidth, options.nativeHeight);
+  await writePngRgba(join(runDir, 'source.png'), nativeSource);
+  if (options.resultImage) {
+    await writePngRgba(join(runDir, 'result.png'), options.resultImage);
+  }
+  await writeFile(join(runDir, 'programs', '1.json'), `${JSON.stringify(options.program, null, 2)}\n`, 'utf8');
+
+  const workingMask = new Uint8Array(options.workingWidth * options.workingHeight);
+  const { x: rx, y: ry, width: rw, height: rh } = options.matteRect;
+  for (let y = ry; y < ry + rh; y += 1) {
+    for (let x = rx; x < rx + rw; x += 1) {
+      workingMask[y * options.workingWidth + x] = 255;
+    }
+  }
+  await writePngRgba(join(runDir, 'mattes', `${options.matteLayerId}.png`), alpha8ToRgba(options.workingWidth, options.workingHeight, workingMask));
+
+  const record = {
+    schemaVersion: 1,
+    runKey,
+    taskId: runKey,
+    runTag: null,
+    category: 'overlay-text',
+    dryRun: false,
+    startedAt: '2026-12-02T00:00:00.000Z',
+    finishedAt: '2026-12-02T00:00:01.000Z',
+    sourcePhoto: 'source.png',
+    sourceWidth: options.nativeWidth,
+    sourceHeight: options.nativeHeight,
+    workingWidth: options.workingWidth,
+    workingHeight: options.workingHeight,
+    prompt: 'Remove the red mark cleanly.',
+    approvedArea: { kind: 'boxes', boxes: [{ x: 44, y: 44, width: 40, height: 40 }] },
+    paidCallCap: 0,
+    imageHoldMicrosPerCall: 500_000,
+    plannerProvider: 'codex-cli',
+    plannerModel: 'gpt-6.2-sol',
+    imageProvider: null,
+    imageModel: null,
+    finalPhase: 'ready',
+    terminalReason: 'accepted',
+    finalSummary: 'Removed mark.',
+    deliveryBasis: 'accepted',
+    selectedCandidateId: 'candidate-1',
+    resultFile: options.resultImage ? `runs/${runKey}/result.png` : null,
+    resultWidth: options.resultImage?.width ?? null,
+    resultHeight: options.resultImage?.height ?? null,
+    sourceFile: `runs/${runKey}/source.png`,
+    effectiveMaskFile: null,
+    firstResultMs: 100,
+    totalMs: 200,
+    paidImageCalls: 0,
+    settledImageMicros: 0,
+    heldImageMicros: 0,
+    modelCalls: 2,
+    experimentsCount: 0,
+    regionCallsCount: 0,
+    wholePhotoPauses: [],
+    autonomousAnswers: [],
+    cappedReason: null,
+    plannerTurns: [],
+    capturedReplay: {
+      programs: [{ turnIndex: 1, mode: 'plan', file: `runs/${runKey}/programs/1.json` }],
+      mattes: [{
+        layerId: options.matteLayerId,
+        section: 'pre',
+        file: `runs/${runKey}/mattes/${options.matteLayerId}.png`,
+        roi: options.matteRect,
+        workingSize: { width: options.workingWidth, height: options.workingHeight },
+        reliable: true,
+      }],
+      rankPicks: [{
+        turnIndex: 2,
+        layerId: options.matteLayerId,
+        winner: 'A',
+        winnerSourceKind: 'fill:match-ring',
+        ranking: ['A'],
+        candidateLabels: ['A'],
+        candidateSourceKinds: { A: 'fill:match-ring' },
+        reason: 'Captured pick.',
+      }],
+    },
+    regions: [],
+    experiments: [],
+    imageEdits: [],
+    deliveryGateResults: [],
+    candidates: [],
+    outsideChange: null,
+    judge: null,
+    error: null,
+  } as unknown as EvalTaskRunRecord;
+  await writeFile(join(captureDir, 'runs', `${runKey}.json`), `${JSON.stringify(record, null, 2)}\n`, 'utf8');
+}
+
+it('defaults Docker memory to the Ask tier from GENERAL_IMAGE_DOCKER_LIMITS and accepts --memory 1024m for CLI tier', () => {
+  expect(askTierDockerMemoryLimit()).toBe(`${Math.round(GENERAL_IMAGE_DOCKER_LIMITS.memoryBytes / (1024 * 1024))}m`);
+  expect(askTierDockerMemoryLimit()).toBe('512m');
+  expect(parseFrozenSolverArgs(['--capture', '/tmp/cap', '--docker-image', 'sha256:abc'])).toMatchObject({
+    captureDir: '/tmp/cap',
+    dockerImage: 'sha256:abc',
+    memory: '512m',
+    ranking: 'captured',
+  });
+  expect(parseFrozenSolverArgs(['--capture', '/tmp/cap', '--docker-image', 'sha256:abc', '--memory', '1024m', '--ranking', 'off'])).toMatchObject({
+    memory: '1024m',
+    ranking: 'off',
+  });
+});
+
+it('produces 100% identical digests on back-to-back runs and changes the digest on a solver perturbation', async () => {
+  const root = await makeTempDir('eval-frozen-solver-');
+  const captureDir = join(root, 'capture');
+  const outA = join(root, 'run-a');
+  const outB = join(root, 'run-b');
+  const workingSource = makeGradientWithMark(64, 64);
+  const workingSha = createHash('sha256').update(workingSource.data).digest('hex');
+
+  const program: LayerProgram = {
+    programId: 'frozen-case-1',
+    sourceSha256: workingSha,
+    steerEpoch: 0,
+    intent: [{ id: 'i1', say: 'Remove the red center mark.', layerId: 'remove-mark-layer' }],
+    queries: [],
+    pre: [{
+      id: 'remove-mark-layer',
+      kind: 'patch',
+      where: { part: 'mark-1' },
+      source: { fill: 'match-ring' },
+      detail: 'none',
+    }],
+    reframe: null,
+    post: [],
+    attempts: [],
+  };
+
+  await writeCapturedRun(captureDir, 'C01-frozen', {
+    nativeWidth: 128,
+    nativeHeight: 128,
+    workingWidth: 64,
+    workingHeight: 64,
+    program,
+    matteLayerId: 'remove-mark-layer',
+    matteRect: { x: 24, y: 24, width: 16, height: 16 },
+    resultImage: makeGradientWithMark(128, 128),
+  });
+
+  const worker = makeNoopOfflineWorker();
+  const signal = new AbortController().signal;
+
+  const first = await rehearseFrozenSolver({
+    captureDir,
+    worker,
+    dockerImageId: 'sha256:offline-test',
+    memory: askTierDockerMemoryLimit(),
+    ranking: 'captured',
+    outDir: outA,
+    signal,
+  });
+  const second = await rehearseFrozenSolver({
+    captureDir,
+    worker,
+    dockerImageId: 'sha256:offline-test',
+    memory: askTierDockerMemoryLimit(),
+    ranking: 'captured',
+    outDir: outB,
+    signal,
+  });
+
+  expect(first.judgeCalls).toBe(0);
+  expect(first.modelCalls).toBe(0);
+  expect(first.paidCalls).toBe(0);
+  expect(first.memory).toBe('512m');
+  expect(first.cases).toHaveLength(1);
+  expect(first.cases[0]!.width).toBe(128);
+  expect(first.cases[0]!.height).toBe(128);
+  expect(first.cases[0]!.metrics.roi.changedGt0).toBeGreaterThan(0);
+  expect(first.cases[0]!.metrics.outsideBox.changedGt0).toBe(0);
+  expect(first.cases[0]!.diffVsCaptured).not.toBeNull();
+  expect(first.cases[0]!.forcedRankPicks).toEqual({ 'remove-mark-layer': 'fill:match-ring' });
+  expect(second.cases[0]!.sha256).toBe(first.cases[0]!.sha256);
+  expect(frozenReplayDigestSummary(second)).toBe(frozenReplayDigestSummary(first));
+
+  const savedReport = JSON.parse(await readFile(join(outA, 'report.json'), 'utf8')) as typeof first;
+  expect(savedReport.cases[0]!.sha256).toBe(first.cases[0]!.sha256);
+
+  // Deliberate one-line solver perturbation (ring width tweak in test double) must change the digest.
+  const perturbed = await rehearseFrozenSolver({
+    captureDir,
+    worker,
+    dockerImageId: 'sha256:offline-test',
+    memory: askTierDockerMemoryLimit(),
+    ranking: 'captured',
+    signal,
+    hooks: { ringWidthPx: 14 },
+  });
+  expect(perturbed.cases[0]!.sha256).not.toBe(first.cases[0]!.sha256);
+  expect(worker.propose).not.toHaveBeenCalled();
+  expect(worker.imageEdit).not.toHaveBeenCalled();
+});
+
+it('refuses heldout paths fail-closed', async () => {
+  const worker = makeNoopOfflineWorker();
+  await expect(rehearseFrozenSolver({
+    captureDir: '/tmp/heldout/capture',
+    worker,
+    dockerImageId: 'sha256:offline-test',
+    memory: '512m',
+    ranking: 'off',
+    signal: new AbortController().signal,
+  })).rejects.toThrow(/development paths only/i);
+});
+
+it('replays a runSingleTask capture directory back-to-back with 100% identical digests and exact byte match vs captured result', async () => {
+  const root = await makeTempDir('eval-frozen-roundtrip-');
+  const captureDir = join(root, 'captured');
+  await mkdir(captureDir, { recursive: true });
+  const source = makeGradientWithMark(64, 64);
+  await writePngRgba(join(root, 'source.png'), source);
+  const status = { ...candidateFixtureStatus, imageService: null };
+  const capturingWorker: GeneralImageWorkerPort = {
+    async status() { return status; },
+    async propose(request) {
+      if (request.layerProgram?.mode === 'review') {
+        return generalImageTestTurn(request, { kind: 'layer-program-review', findings: [], summary: 'Clean.' });
+      }
+      return generalImageTestTurn(request, {
+        kind: 'layer-program-plan',
+        intent: [{ id: 'lift', say: 'Lift tone slightly.', layerId: 'tone-lift' }],
+        queries: [],
+        pre: [{
+          id: 'tone-lift',
+          kind: 'adjust',
+          where: { part: 'whole-photo' },
+          node: { type: 'exposure', params: { exposure: 0.15 } },
+        }],
+        reframe: null,
+        post: [],
+        summary: 'Exposure lift.',
+      });
+    },
+    experiment: vi.fn(),
+    imageEdit: vi.fn(),
+    cancel: vi.fn(),
+  };
+
+  await runSingleTask({
+    task: {
+      id: 'C01-roundtrip',
+      status: 'frontier',
+      split: 'dev',
+      category: 'exposure',
+      photoPaths: ['source.png'],
+      prompt: 'Slightly brighten the cabinet.',
+      approvedArea: 'engine-finds-it',
+      cropBoxes: [{ label: 'photo', x: 0, y: 0, width: 64, height: 64 }],
+      rubric: [
+        { id: 'target-gone', check: 'Tone lifted.' },
+        { id: 'surface-continuous', check: 'No artifacts.' },
+        { id: 'preserved', check: 'Intact.' },
+      ],
+      paidCallCap: 0,
+    },
+    photoRoot: root,
+    nearMissRoot: null,
+    photoIndex: 0,
+    runKey: 'C01-roundtrip',
+    runTag: null,
+    outRoot: captureDir,
+    baseWorker: capturingWorker,
+    status,
+    deliveryGateReady: false,
+    budget: new EvalBudgetTracker({ budgetMicros: 0 }),
+    dryRun: false,
+    skipJudge: true,
+    judgeProvider: 'agy-cli',
+    imageCostMicros: 500_000,
+    taskTimeoutSec: 30,
+    plannerTurnTimeoutSec: null,
+    modelServiceTier: null,
+    budgetScope: null,
+  });
+
+  const replayWorker = makeNoopOfflineWorker();
+  const signal = new AbortController().signal;
+  const run1 = await rehearseFrozenSolver({
+    captureDir,
+    worker: replayWorker,
+    dockerImageId: 'sha256:offline-test',
+    memory: askTierDockerMemoryLimit(),
+    ranking: 'off',
+    signal,
+  });
+  const run2 = await rehearseFrozenSolver({
+    captureDir,
+    worker: replayWorker,
+    dockerImageId: 'sha256:offline-test',
+    memory: askTierDockerMemoryLimit(),
+    ranking: 'off',
+    signal,
+  });
+
+  expect(run1.cases).toHaveLength(1);
+  expect(run1.cases[0]!.diffVsCaptured?.exactMatch).toBe(true);
+  expect(run1.cases[0]!.sha256).toBe(run2.cases[0]!.sha256);
+  expect(frozenReplayDigestSummary(run1)).toBe(frozenReplayDigestSummary(run2));
+  expect(run1.wallMs).toBeGreaterThanOrEqual(0);
+  expect(run2.wallMs).toBeGreaterThanOrEqual(0);
+  expect(replayWorker.propose).not.toHaveBeenCalled();
+});
