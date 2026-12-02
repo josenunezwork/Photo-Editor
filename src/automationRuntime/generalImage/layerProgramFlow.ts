@@ -1310,7 +1310,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       if (!checked || checked === local.execution || !isLive()) return { execution: null, calls: 0 };
       const comparison = await surgicalCandidateWins(workingSource, local.execution.raster, checked.raster,
         surgicalScopeAt({ roi: crop.roi, alpha }, workingSource),
-        layer.id, goal, rank, signal);
+        layer.id, goal, rank, signal, true);
       return { execution: comparison.accepted && isLive() && peopleStillExcluded() ? checked : null, calls: comparison.calls };
     } catch {
       // A declined or malformed optional patch leaves the already keepable local draft in place.

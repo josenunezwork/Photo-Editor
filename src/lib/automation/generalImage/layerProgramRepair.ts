@@ -1470,6 +1470,7 @@ export function surgicalScopeAt(scope: Pick<SurgicalLayerScope, 'roi' | 'alpha'>
 export async function surgicalCandidateWins(
   before: Raster, incumbent: Raster, candidate: Raster, scope: Uint8Array,
   layerId: string, intent: string, rank: CandidateRankerFn, signal: AbortSignal,
+  includeDifference = false,
 ): Promise<{ accepted: boolean; calls: number }> {
   const delta = boundedRepairDelta(incumbent, candidate, scope);
   if (!delta || delta.peak < 4 || signal.aborted || before.width !== incumbent.width || before.height !== incumbent.height) {
@@ -1489,16 +1490,20 @@ export async function surgicalCandidateWins(
     const sheet = buildCandidateContactSheet({
       before, matte: { roi, alpha: scope, band: new Uint8Array(0), reliable: true }, candidates, disagreementAt,
     });
-    const left = sliceDestinationRoi(incumbent, sheet.cropRoi);
-    const right = sliceDestinationRoi(candidate, sheet.cropRoi);
-    const amplifiedDifference = { ...sheet.cropRoi,
-      data: left.map((value, i) => i % 4 === 3 ? 255 : Math.min(255, 4 * Math.abs(value - right[i]!))) };
+    let amplifiedDifference: Raster | undefined;
+    if (includeDifference) {
+      const left = sliceDestinationRoi(incumbent, sheet.cropRoi);
+      const right = sliceDestinationRoi(candidate, sheet.cropRoi);
+      amplifiedDifference = { ...sheet.cropRoi,
+        data: left.map((value, i) => i % 4 === 3 ? 255 : Math.min(255, 4 * Math.abs(value - right[i]!))) };
+    }
     const expected = first === candidate ? 'A' : 'B';
     const other = expected === 'A' ? 'B' : 'A';
     calls++;
     try {
       const decision = await rank({
-        layerId, intent, contactSheet: sheet.sheet, cropNormRect: sheet.cropNormRect, pairwise: true, amplifiedDifference,
+        layerId, intent, contactSheet: sheet.sheet, cropNormRect: sheet.cropNormRect, pairwise: true,
+        ...(amplifiedDifference ? { amplifiedDifference } : {}),
         candidates: candidates.map(({ id, label }) => ({
           candidateId: id, label, sourceKind: 'patch', measuredScore: 0, summary: 'Compare the localized repair.',
         })),
