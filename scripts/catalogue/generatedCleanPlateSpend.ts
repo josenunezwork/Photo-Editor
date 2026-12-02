@@ -81,7 +81,9 @@ async function loadLedger(path: string, cap: number, append: (entry: Entry) => P
       }
       const confirmedNoCharge = reply?.costStatus === 'no-charge-reported'
         && (reply.fatalBillingOrAuth || /^gemini-http-4\d{2}$/u.test(reply.errorReason ?? ''));
-      const priced = reply?.costStatus === 'actual' && Number.isSafeInteger(reply.chargedMicros) && reply.chargedMicros >= 0;
+      // Accept provider-reported actual spend on both image replies and billed HTTP 200 no-image replies;
+      // zero, missing or malformed charges fail closed to the upper-bound quote.
+      const priced = reply?.costStatus === 'actual' && Number.isSafeInteger(reply.chargedMicros) && reply.chargedMicros > 0;
       const micros = priced ? reply!.chargedMicros : confirmedNoCharge ? 0 : quote;
       const status = !reply ? 'transport-unknown' : reply.fatalBillingOrAuth ? 'provider-fatal' : priced ? 'actual'
         : confirmedNoCharge ? 'no-charge-reported' : 'upper-bound';

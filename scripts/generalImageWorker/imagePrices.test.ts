@@ -5,6 +5,7 @@ import {
   openAIImageUsage,
   openAIImageActualCost,
   geminiImageActualCost,
+  geminiNoImageActualCost,
   geminiImageCostBound,
   geminiRegional2KCostBound,
   geminiRegionalLowCostBound,
@@ -202,6 +203,111 @@ it('accepts usage at the admitted maxima and rejects unknown models and unsuppor
   expect(geminiImageActualCost(geminiModel, usage, '1K')?.chargedMicros).toBe(565_181);
   expect(geminiImageActualCost('unreviewed', interactionsUsage, '1K')).toBeNull();
   expect(geminiImageActualCost('gemini-3.1-flash-lite-image', interactionsUsage, '2K')).toBeNull();
+});
+
+it('prices Gemini no-image usage with text breakdown at text rate, unclassified output at image rate, and fails closed on malformed usage', () => {
+  const withTextBreakdown = {
+    total_tokens: 4465,
+    total_input_tokens: 3558,
+    initial_input_tokens: 3558,
+    total_output_tokens: 907,
+    total_thought_tokens: 0,
+    total_cached_tokens: 0,
+    total_tool_use_tokens: 0,
+    input_tokens_by_modality: [{ modality: 'image', tokens: 3360 }, { modality: 'text', tokens: 198 }],
+    output_tokens_by_modality: [{ modality: 'text', tokens: 907 }],
+  };
+  const withoutBreakdown = {
+    total_tokens: 4465,
+    total_input_tokens: 3558,
+    initial_input_tokens: 3558,
+    total_output_tokens: 907,
+    total_thought_tokens: 0,
+    total_cached_tokens: 0,
+    total_tool_use_tokens: 0,
+  };
+  expect(geminiNoImageActualCost(geminiModel, withTextBreakdown)).toEqual({
+    chargedMicros: 12_140,
+    usage: {
+      textInputTokens: 198,
+      imageInputTokens: 3360,
+      cachedTextInputTokens: 0,
+      cachedImageInputTokens: 0,
+      imageOutputTokens: 0,
+    },
+  });
+  expect(geminiNoImageActualCost(geminiModel, withoutBreakdown)).toEqual({
+    chargedMicros: 32_547,
+    usage: {
+      textInputTokens: 3558,
+      imageInputTokens: 0,
+      cachedTextInputTokens: 0,
+      cachedImageInputTokens: 0,
+      imageOutputTokens: 0,
+    },
+  });
+  // Partial text breakdown prices only classified text at text rate and remaining unclassified output at image rate.
+  expect(geminiNoImageActualCost(geminiModel, {
+    total_input_tokens: 3558,
+    total_output_tokens: 907,
+    total_thought_tokens: 100,
+    output_tokens_by_modality: [{ modality: 'text', tokens: 400 }],
+  })?.chargedMicros).toBe(Math.ceil(3558 * 1.5 + 507 * 30 + (400 + 100) * 7.5));
+  // Bills max(total_input_tokens, initial_input_tokens) and supports Lite rates.
+  expect(geminiNoImageActualCost(geminiModel, {
+    total_input_tokens: 3558,
+    initial_input_tokens: 3600,
+    total_output_tokens: 0,
+  })?.chargedMicros).toBe(Math.ceil(3600 * 1.5));
+  expect(geminiNoImageActualCost('gemini-3.1-flash-lite-image', withTextBreakdown)?.chargedMicros)
+    .toBe(Math.ceil(3558 * 0.25 + 907 * 1.5));
+
+  // Image-reply pricing remains unchanged: no-image usage still fails geminiImageActualCost, and image usage keeps exact micros.
+  expect(geminiImageActualCost(geminiModel, withTextBreakdown, '1K')).toBeNull();
+  expect(geminiImageActualCost(geminiModel, withoutBreakdown, '1K')).toBeNull();
+  expect(geminiImageActualCost(geminiModel, interactionsUsage, '1K')?.chargedMicros).toBe(45_870);
+
+  // Malformed or incomplete usage fails closed (returns null so caller keeps the upper-bound quote).
+  const malformedCases: readonly unknown[] = [
+    null,
+    undefined,
+    'usage',
+    {},
+    { total_output_tokens: 907 },
+    { total_input_tokens: 3558 },
+    { total_input_tokens: 0, total_output_tokens: 0 },
+    { ...withoutBreakdown, total_input_tokens: -1 },
+    { ...withoutBreakdown, total_input_tokens: '3558' },
+    { ...withoutBreakdown, initial_input_tokens: -1 },
+    { ...withoutBreakdown, total_output_tokens: 907.5 },
+    { ...withoutBreakdown, total_thought_tokens: null },
+    { ...withoutBreakdown, total_thought_tokens: 32_769, total_tokens: undefined },
+    { ...withoutBreakdown, total_tool_use_tokens: 1 },
+    { ...withoutBreakdown, total_cached_tokens: 3559 },
+    { ...withoutBreakdown, total_tokens: 4466 },
+    { ...withoutBreakdown, total_input_tokens: 131_073, total_tokens: undefined },
+    { ...withoutBreakdown, total_output_tokens: 4097, total_tokens: undefined },
+    { ...withoutBreakdown, input_tokens_by_modality: 'bad' },
+    { ...withoutBreakdown, input_tokens_by_modality: [{ modality: 'audio', tokens: 1 }] },
+    { ...withoutBreakdown, input_tokens_by_modality: [{ modality: 'text', tokens: 3559 }] },
+    { ...withoutBreakdown, output_tokens_by_modality: [{ modality: 'text', tokens: 908 }] },
+    { ...withoutBreakdown, output_tokens_by_modality: [{ modality: 'text', tokens: 10 }, { modality: 'text', tokens: 20 }] },
+    { ...withoutBreakdown, output_tokens_by_modality: [{ modality: 'audio', tokens: 1 }] },
+  ];
+  for (const malformed of malformedCases) {
+    expect(geminiNoImageActualCost(geminiModel, malformed)).toBeNull();
+  }
+  expect(geminiNoImageActualCost('unreviewed', withoutBreakdown)).toBeNull();
+  expect(geminiNoImageActualCost('gemini-3.1-flash-lite-image', { ...withoutBreakdown, total_input_tokens: 65_537, total_tokens: undefined })).toBeNull();
+
+  // Spending guard proof on a scratch copy (never modifying the production guard):
+  // removing the malformed-usage validation would let tool_use/negative/missing input leak through instead of returning null.
+  const brokenScratchNoImageCost = (raw: Record<string, unknown>): number =>
+    Math.ceil(Number(raw.total_input_tokens ?? 0) * 1.5 + Number(raw.total_output_tokens ?? 0) * 30);
+  expect(brokenScratchNoImageCost({ total_output_tokens: 907 })).toBeGreaterThan(0);
+  expect(geminiNoImageActualCost(geminiModel, { total_output_tokens: 907 })).toBeNull();
+  expect(brokenScratchNoImageCost({ total_input_tokens: 3558, total_output_tokens: 907, total_tool_use_tokens: 1 })).toBe(32_547);
+  expect(geminiNoImageActualCost(geminiModel, { total_input_tokens: 3558, total_output_tokens: 907, total_tool_use_tokens: 1 })).toBeNull();
 });
 
 it.each([

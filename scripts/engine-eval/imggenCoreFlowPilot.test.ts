@@ -409,11 +409,89 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
     });
     expect(nonImageReply).toMatchObject({
       ok: false,
+      costStatus: 'upper-bound',
       errorReason: 'gemini-missing-image',
       finishReason: 'NO_IMAGE',
       stepSummary: 'status=completed;model=match;steps=2(thought:1,model_output:1[text:1]);out=583;thought_tok=120',
     });
     expect(JSON.stringify(nonImageReply)).not.toContain('Private text reply');
+
+    // Saved 0534 HTTP 200 no-image replies settle at reported usage (12,140 with text breakdown; 32,547 without)
+    // and keep the upper-bound quote on malformed/missing usage or when an image part was present.
+    const cleanPlatePayload: SingleCallPayload = {
+      provider: 'gemini',
+      model: 'gemini-nano-banana-2.1',
+      prompt: paidPatchPrompt({ kind: 'remove', width: 1024, height: 1024 }),
+      patchKind: 'remove',
+      sourcePngBase64: 'AAAA',
+      maskPngBase64: 'BBBB',
+      carrierWidth: 1024,
+      carrierHeight: 1024,
+      ratio: '1:1',
+      imageSize: '1K',
+      quality: 'low',
+    };
+    const withTextBreakdownReply = parseGeminiPilotResponse(cleanPlatePayload, {
+      status: 'completed',
+      model: 'gemini-nano-banana-2.1',
+      steps: [{ type: 'model_output', content: [{ type: 'text', text: 'Cannot edit' }] }],
+      usage: {
+        total_tokens: 4465,
+        total_input_tokens: 3558,
+        initial_input_tokens: 3558,
+        total_output_tokens: 907,
+        total_thought_tokens: 0,
+        total_cached_tokens: 0,
+        total_tool_use_tokens: 0,
+        output_tokens_by_modality: [{ modality: 'text', tokens: 907 }],
+      },
+    });
+    expect(withTextBreakdownReply).toMatchObject({
+      ok: false,
+      costStatus: 'actual',
+      chargedMicros: 12_140,
+      errorReason: 'gemini-missing-image',
+    });
+
+    const invalidEnvelope0534 = parseGeminiPilotResponse(cleanPlatePayload, {
+      status: 'completed',
+      model: 'gemini-nano-banana-2.1',
+      usage: {
+        total_tokens: 4465,
+        total_input_tokens: 3558,
+        initial_input_tokens: 3558,
+        total_output_tokens: 907,
+        total_thought_tokens: 0,
+        total_cached_tokens: 0,
+        total_tool_use_tokens: 0,
+      },
+    });
+    expect(invalidEnvelope0534).toMatchObject({
+      ok: false,
+      costStatus: 'actual',
+      chargedMicros: 32_547,
+      errorReason: 'gemini-invalid-envelope',
+    });
+
+    const malformedNoImage = parseGeminiPilotResponse(cleanPlatePayload, {
+      status: 'completed',
+      model: 'gemini-nano-banana-2.1',
+      steps: [],
+      usage: { total_input_tokens: 3558, total_output_tokens: 907, total_tool_use_tokens: 1 },
+    });
+    expect(malformedNoImage.ok).toBe(false);
+    expect(malformedNoImage.costStatus).toBe('upper-bound');
+    expect(malformedNoImage.chargedMicros).toBeGreaterThan(100_000);
+
+    const wrongMimeImageReply = parseGeminiPilotResponse(cleanPlatePayload, {
+      status: 'completed',
+      model: 'gemini-nano-banana-2.1',
+      steps: [{ type: 'model_output', content: [{ type: 'image', mime_type: 'image/webp', data: 'AAAA' }] }],
+      usage: { total_input_tokens: 3558, total_output_tokens: 907, output_tokens_by_modality: [{ modality: 'text', tokens: 907 }] },
+    });
+    expect(wrongMimeImageReply.ok).toBe(false);
+    expect(wrongMimeImageReply.costStatus).toBe('upper-bound');
+    expect(wrongMimeImageReply.chargedMicros).toBe(malformedNoImage.chargedMicros);
   });
 
   it('isolates misaligned/failed cases, flushes spend-ledger.jsonl before & after every call, and registers shifted/rescaled/cropped JPEG responses', async () => {

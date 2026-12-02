@@ -69,6 +69,7 @@ import { correctGenerativeDrift, GENERATIVE_DRIFT_RING_LIMITS } from '../general
 import {
   GEMINI_REGIONAL_LOW_MAX_OUTPUT_TOKENS,
   geminiImageActualCost,
+  geminiNoImageActualCost,
   geminiRegionalLowCostBound,
   openAIImageActualCost,
   openAIImageCostBound,
@@ -1812,10 +1813,33 @@ function extractReportedUsageNumbers(rawUsage: unknown): Readonly<Record<string,
   return Object.keys(out).length > 0 ? Object.freeze(out) : null;
 }
 
+function geminiPilotPayloadContainsImage(parsed: unknown): boolean {
+  if (!isRecord(parsed)) return false;
+  if (Array.isArray(parsed.steps)) {
+    for (const step of parsed.steps) {
+      if (!isRecord(step) || !Array.isArray(step.content)) continue;
+      for (const item of step.content) {
+        if (isRecord(item) && item.type === 'image') return true;
+      }
+    }
+  }
+  if (Array.isArray(parsed.outputs)) {
+    for (const item of parsed.outputs) {
+      if (isRecord(item) && item.type === 'image') return true;
+    }
+  }
+  return false;
+}
+
 export function parseGeminiPilotResponse(payload: SingleCallPayload, parsed: unknown): SingleCallReply {
   const usage = isRecord(parsed) ? parsed.usage : undefined;
   const reportedUsage = extractReportedUsageNumbers(usage);
-  const actual = geminiImageActualCost(payload.model, usage, payload.imageSize);
+  const modelMatches = !isRecord(parsed) || parsed.model === undefined || parsed.model === payload.model;
+  const actual = modelMatches ? geminiImageActualCost(payload.model, usage, payload.imageSize) : null;
+  const hasAnyImage = geminiPilotPayloadContainsImage(parsed);
+  const noImageActual = !hasAnyImage && modelMatches && actual === null
+    ? geminiNoImageActualCost(payload.model, usage)
+    : null;
   const patchKind = payload.patchKind ?? detectPaidPatchKind(payload.prompt);
   const thinkingLevel = geminiThinkingLevelForPatchKind(patchKind, true);
   const extraLabels = payload.samePhotoReference ? [GEMINI_SAME_PHOTO_REFERENCE_LABEL] : [];
@@ -1827,8 +1851,11 @@ export function parseGeminiPilotResponse(payload: SingleCallPayload, parsed: unk
     thinkingLevel,
     payload.samePhotoReference ? 1 : 0,
   ) ?? 150_000;
-  const chargedMicros = actual ? actual.chargedMicros : quote;
-  const costStatus = actual ? 'actual' : 'upper-bound';
+  const imageChargedMicros = actual ? actual.chargedMicros : quote;
+  const imageCostStatus = actual ? 'actual' : 'upper-bound';
+  const noImageSettled = actual ?? noImageActual;
+  const noImageChargedMicros = noImageSettled ? noImageSettled.chargedMicros : quote;
+  const noImageCostStatus = noImageSettled ? 'actual' : 'upper-bound';
   if (!isRecord(parsed) || !Array.isArray(parsed.steps)) {
     const envelope = summarizeGeminiResponseEnvelope(parsed, payload.model);
     const promptFeedback = isRecord(parsed) && isRecord(parsed.promptFeedback) ? parsed.promptFeedback : null;
@@ -1840,8 +1867,8 @@ export function parseGeminiPilotResponse(payload: SingleCallPayload, parsed: unk
     if (blockReason) {
       return {
         ok: false,
-        chargedMicros,
-        costStatus,
+        chargedMicros: noImageChargedMicros,
+        costStatus: noImageCostStatus,
         reportedUsage,
         errorReason: `gemini-safety-blocked:${blockReason.slice(0, 60)}`,
         errorClass: 'content-policy',
@@ -1850,8 +1877,8 @@ export function parseGeminiPilotResponse(payload: SingleCallPayload, parsed: unk
     }
     return {
       ok: false,
-      chargedMicros,
-      costStatus,
+      chargedMicros: noImageChargedMicros,
+      costStatus: noImageCostStatus,
       reportedUsage,
       errorReason: 'gemini-invalid-envelope',
       errorClass: 'invalid-envelope',
@@ -1867,14 +1894,21 @@ export function parseGeminiPilotResponse(payload: SingleCallPayload, parsed: unk
         && (item.mime_type === 'image/jpeg' || item.mime_type === 'image/png')
         && typeof item.data === 'string'
       ) {
-        return { ok: true, mimeType: item.mime_type, imageBase64: item.data, chargedMicros, costStatus, reportedUsage };
+        return {
+          ok: true,
+          mimeType: item.mime_type,
+          imageBase64: item.data,
+          chargedMicros: imageChargedMicros,
+          costStatus: imageCostStatus,
+          reportedUsage,
+        };
       }
     }
   }
   return {
     ok: false,
-    chargedMicros,
-    costStatus,
+    chargedMicros: noImageChargedMicros,
+    costStatus: noImageCostStatus,
     reportedUsage,
     errorReason: 'gemini-missing-image',
     errorClass: 'missing-image',
