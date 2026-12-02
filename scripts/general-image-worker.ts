@@ -8,7 +8,7 @@ import { openCollectionJournal } from './generalImageWorker/collectionJournal';
 
 import { GeneralImageDockerRunner } from './generalImageWorker/dockerRunner';
 import { createGeneralImageLauncherBackend, generalImageLauncherBackendConfiguration } from './generalImageWorker/launcherBackend';
-import { generalImageLauncherCredentials, generalImageLauncherCredentialSource } from './generalImageWorker/launcherCredentials';
+import { generalImageLauncherCredentials, resolveGeneralImageLauncherCredentialSource } from './generalImageWorker/launcherCredentials';
 import { geminiPlannerPriceReviewNotice } from './generalImageWorker/geminiProviderRouting';
 import { logImageWorkerPhases } from './generalImageWorker/phaseTiming';
 import { createGeneralImageWorkerService } from './generalImageWorker/service';
@@ -37,7 +37,7 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invali
 const dockerSocket = stringArgument('--docker-socket') ?? '/var/run/docker.sock';
 const origin = stringArgument('--origin') ?? 'http://127.0.0.1:5173';
 const backendConfiguration = generalImageLauncherBackendConfiguration(process.argv);
-const credentialSource = generalImageLauncherCredentialSource(process.argv);
+const credentialSource = await resolveGeneralImageLauncherCredentialSource(process.argv, process.env);
 const workerId = 'gia-' + randomBytes(12).toString('hex');
 const sam31Python = stringArgument('--sam31-python'); const sam31Checkpoint = stringArgument('--sam31-checkpoint'); const sam31CodeRoot = stringArgument('--sam31-code-root');
 if ((sam31Python !== null || sam31Checkpoint !== null || sam31CodeRoot !== null) && !(sam31Python && sam31Checkpoint && sam31CodeRoot)) throw new Error('SAM 3.1 requires --sam31-python, --sam31-checkpoint, and --sam31-code-root together.');

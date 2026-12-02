@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  INSTALLED_PYTHON_TOOLS, engineDoctor, engineDoctorReport, engineSettingsFromArgs, engineSettingsPath, installedPlannerProfile, installedPythonTools,
+  INSTALLED_PYTHON_TOOLS, engineDoctor, engineDoctorPorts, engineDoctorReport, engineSettingsFromArgs, engineSettingsPath, installedPlannerProfile, installedPythonTools,
   defaultEngineImageService, mergeEngineSettings, parseEngineSettings, prepareEngineLaunch, readEngineSettings, writeEngineSettings, type EngineDoctorPorts,
 } from './engineSettings';
 import { generalImageLauncherBackendConfiguration } from './launcherBackend';
@@ -55,6 +55,23 @@ describe('engine settings', () => {
     expect(session.args).toEqual([...sessionArgs, ...expected]);
     expect(environment.checks.find(check => check.name === 'Image service')?.ok).toBe(true);
     expect(session.checks.find(check => check.name === 'Image service')?.ok).toBe(true);
+  });
+
+  it('takes keys from the installed photo-editor session by default, not from stale environment keys', async () => {
+    const args = ['--planner-provider', 'codex-cli'];
+    const staleEnvironment = { GEMINI_API_KEY: 'stale-shared-gemini', OPENAI_API_KEY: 'stale-shared-openai' };
+    const installed = { environment: staleEnvironment, sessionInstalled: async () => true, loadSessionClient: readySessionClient({ gemini: 'session-gemini' }) };
+    const session = await prepareEngineLaunch(args, ports(installed));
+    expect(session.args).toEqual([...args, '--image-provider', 'gemini', '--image-cost-micros', '500000']);
+    expect(session.checks.find(check => check.name === 'Image service')?.ok).toBe(true);
+    const environment = await prepareEngineLaunch([...args, '--credential-source', 'environment'], ports(installed));
+    expect(environment.args).toEqual([...args, '--credential-source', 'environment', '--image-providers', 'gemini,openai', '--image-cost-micros', '500000']);
+    const notInstalled = await prepareEngineLaunch(args, ports({ ...installed, sessionInstalled: async () => false }));
+    expect(notInstalled.args).toEqual([...args, '--image-providers', 'gemini,openai', '--image-cost-micros', '500000']);
+    // An API planner whose default session cannot answer is refused; the stale environment key is never used instead.
+    const refused = await engineDoctor(['--planner-provider', 'openai', '--image-provider', 'none'], ports({ ...installed, loadSessionClient: readySessionClient({}) }));
+    expect(refused.find(check => check.name === 'Planner')).toMatchObject({ ok: false, detail: expect.stringContaining(launcherCredentialErrors.unavailable) });
+    expect(typeof engineDoctorPorts({}, '/opt/codex').sessionInstalled).toBe('function');
   });
 
   it('uses the prepared service for doctor and falls back when only its credential is missing', async () => {
