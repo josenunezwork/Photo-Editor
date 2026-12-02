@@ -10,6 +10,7 @@ import {
   applyLayerPhotoResize,
   applyLayerReframe,
   createLayerProgramRenderer,
+  renderNativeLayerRoi,
   createLayerRenderCache,
   emitFencedPartialPreview,
   executeLayerProgram,
@@ -1540,4 +1541,53 @@ it('refines a witnessed seam while preserving the adjacent denied cells byte for
   expect(corrected).toBeGreaterThan(0);
   expect(applyLayerBlend(source, source, roi, alpha, { poissonSeam: true }, limit)).toBe(source);
   console.info('Measured blend scope', { reached: 1, triggered: corrected, adversarialRejected: denied });
+});
+
+it('passes patchBlendDetail into renderNativeLayerRoi so detailTransfer activates preserve-hf on asset patches', async () => {
+  const nativeSize = { width: 32, height: 32 };
+  const workingSize = { width: 16, height: 16 };
+  const roi = { x: 4, y: 4, width: 24, height: 24 };
+  const workingRoi = { x: 2, y: 2, width: 12, height: 12 };
+  const windowData = new Uint8Array(nativeSize.width * nativeSize.height * 4);
+  for (let y = 0; y < nativeSize.height; y++) {
+    for (let x = 0; x < nativeSize.width; x++) {
+      const texture = (x + y) % 2 === 0 ? 200 : 120;
+      windowData.set([texture, texture, texture, 255], (y * nativeSize.width + x) * 4);
+    }
+  }
+  const working: Raster = { ...workingSize, data: new Uint8Array(workingSize.width * workingSize.height * 4).fill(160) };
+  for (let i = 3; i < working.data.length; i += 4) working.data[i] = 255;
+  const nativeAlpha = new Uint8Array(roi.width * roi.height).fill(255);
+  const workingAlpha = new Uint8Array(workingRoi.width * workingRoi.height).fill(255);
+  const atlas: PartAtlas = {
+    workingSize, nativeSize,
+    getMask: () => nativeAlpha,
+    isReliable: () => true, listParts: () => ['badge'], listPicks: () => [],
+  };
+  const native = {
+    window: { ...nativeSize, roi: { x: 0, y: 0, ...nativeSize }, data: windowData },
+    matte: { roi, alpha: nativeAlpha, band: new Uint8Array(nativeAlpha.length), reliable: true },
+  };
+  const workingMatte = { roi: workingRoi, alpha: workingAlpha, band: new Uint8Array(workingAlpha.length), reliable: true };
+  const flatAsset: RunSourceFn = (_source, crop) => {
+    const half = { width: crop.width / 2, height: crop.height / 2 };
+    return {
+      ...crop, ...half,
+      data: Uint8Array.from({ length: half.width * half.height * 4 }, (_, i) => i % 4 === 3 ? 255 : 150),
+    };
+  };
+  const baseLayer = { id: 'logo', kind: 'patch', where: { part: 'badge' },
+    source: { asset: 'logo-1', fit: 'contain' }, detail: 'none' } as const;
+  const plain = await renderNativeLayerRoi(baseLayer, native, working, workingMatte, atlas, flatAsset);
+  const withDetail = await renderNativeLayerRoi(
+    { ...baseLayer, blend: { detailTransfer: true } }, native, working, workingMatte, atlas, flatAsset,
+  );
+  expect(plain?.nativeRoi).toBeDefined();
+  expect(withDetail?.nativeRoi).toBeDefined();
+  // Plain detail='none' writes flat grey (all equal); blend.detailTransfer transfers the textured native HF.
+  const plainLinear = plain!.nativeRoi!.linear;
+  const detailLinear = withDetail!.nativeRoi!.linear;
+  const spread = (arr: Float32Array) => Math.max(...arr) - Math.min(...arr);
+  expect(spread(plainLinear)).toBeLessThan(0.01);
+  expect(spread(detailLinear)).toBeGreaterThan(0.05);
 });

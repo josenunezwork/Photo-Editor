@@ -1179,7 +1179,7 @@ export async function renderNativeLayerRoi(
   try {
     rendered = await renderLayerSource(layer.source, nativeCrop, { ...local, roi: writeRoi, alpha: nativeLimit }, {
       raster: window, atlas, grid: 'native-roi', frame: null, where: layer.where,
-    }, (source, crop, alpha, band, stage) => runSource(source, crop, alpha, band, stage, signal), nativeCrop, layer.detail);
+    }, (source, crop, alpha, band, stage) => runSource(source, crop, alpha, band, stage, signal), nativeCrop, patchBlendDetail(layer));
   } catch (error) {
     signal?.throwIfAborted();
     if (error instanceof SourceUnavailableError) return null;
