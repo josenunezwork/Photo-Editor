@@ -285,6 +285,7 @@ export interface DamageRepairReceipt {
     keepPreviewMismatches: number;
     reviewedCases: number;
     fixtureFindingCases: number;
+    improvedCaseCount: number;
     hostSourceExecutions: number;
     rollbacks: number;
     rollbackPrecision: number | null;
@@ -297,8 +298,11 @@ export function evaluateDamageRepairReceipt(receipt: DamageRepairReceipt): strin
   if (t.cases !== DAMAGE_SUBSET_IDS.length || t.reviewedCases !== DAMAGE_SUBSET_IDS.length) {
     return `Expected ${DAMAGE_SUBSET_IDS.length} reviewed damage cases, got ${t.reviewedCases}/${t.cases}.`;
   }
-  if (t.fixtureFindingCases !== DAMAGE_SUBSET_IDS.length - 1 || t.hostSourceExecutions < 1) {
-    return `Damage repair ladder under-executed (findings=${t.fixtureFindingCases}, hostExecutions=${t.hostSourceExecutions}).`;
+  // Measured surgical repair can resolve a defect before review reports a finding, so every
+  // defective case must improve rather than every defective case producing a review finding.
+  const defective = DAMAGE_SUBSET_IDS.length - 1;
+  if (t.improvedCaseCount < defective || t.fixtureFindingCases < 1 || t.hostSourceExecutions < 1) {
+    return `Damage repair ladder under-executed (improved=${t.improvedCaseCount}/${defective}, findings=${t.fixtureFindingCases}, hostExecutions=${t.hostSourceExecutions}).`;
   }
   if (t.driftedShams > 0 || t.shamChangedPixels > 0) {
     return `Clean sham drifted (${t.driftedShams} cases, ${t.shamChangedPixels} px).`;
