@@ -14,6 +14,17 @@ const instruments = new Map<string, RegExp>([
   ['src/automationRuntime/generalImage/generalImageWorkerDeliveryGate.ts', /./],
   ['scripts/generalImageWorker/deliveryGate.ts', /^(prepare|evaluate|parseDeliveryGateOperation)$/],
   ['scripts/generalImageWorker/identityGate.ts', /^(evaluateIdentityGate|evaluatePersonSafety|evaluatePeopleWithSurroundings|estimateLocalSurroundingsExpected)$/],
+  ['src/lib/automation/generalImage/sources/compete.ts', /^(leadsOnEveryAxis|finalistDisagreement|reviewFinalists|ask|rankPhysicalCandidates|renderCompetingSources|renderNext)$/],
+  ['src/lib/automation/generalImage/sources/boundaryFlux.ts', /^(traceBoundaryFlux|scanFace|witnessError|measureBoundaryFlux|corroboratesBoundaryFlux|supportsRepair|edgeComponent|tangentStep)$/],
+  ['src/automationRuntime/generalImage/generalImageProgramWorkerSources.ts', /^(workerRequestKey|memoizeWorkerSources|submit|forCompetition)$/],
+  ['src/lib/automation/generalImage/reviewContract.ts', /^(buildCandidateContactSheet|buildCandidateRankPromptPayload|parseReviewModelResponse|reviewDefectArraySchema)$/],
+  ['src/lib/automation/generalImage/perceptualBracket.ts', /./],
+  ['src/lib/automation/agent/creativePartner/regions/subjectRecolor.ts', /^(hasBlockedFinish|diffuseFinishReference|restoreBlockedCoverage|bracketSwatch|prepareSubjectRecolor)$/],
+  ['src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts', /^(selectSubjectCutoutEdge|edgeAlphaAt)$/],
+  ['src/lib/automation/agent/creativePartner/taste/tasteExperiment.ts', /^(tasteProbesInSlotOrderV1|createTasteExperimentV1|refineTasteExperimentV1|eligibleTasteCoordinatesV1)$/],
+  ['src/lib/automation/agent/creativePartner/steeringPhrases.ts', /^(readComparativeSteeringV1|bisectSteeringIntervalV1)$/],
+  ['src/lib/automation/agent/creativePartner/askSpotlight.ts', /./],
+  ['src/lib/automation/agent/creativePartner/intentCompiler.ts', /^(steerComparativeDraft|eligible)$/],
 ]);
 
 function ownerName(node: ts.Node): string | undefined {
