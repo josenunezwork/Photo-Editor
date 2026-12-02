@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "abd668249c91e846e0dc843cbe7338a488fa4186",
-  "editorRevision": "abd668249c91e846e0dc843cbe7338a488fa4186",
+  "qualifiedBase": "98cefc303e08b67a8253421eeff178b74f824476",
+  "editorRevision": "98cefc303e08b67a8253421eeff178b74f824476",
   "files": [
     {
       "path": "index.html",
@@ -2926,8 +2926,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.ts",
-      "sha256": "912e4a7bc5abac9e04c2bb57b50065982c65da7c43b06ea7f17e65c4fc6e88ef",
-      "bytes": 194949
+      "sha256": "75e90119a266b935e6f6dc998b4d1272d694a0d0007fc176e5fb54ade0a791c8",
+      "bytes": 194928
     },
     {
       "path": "src/automationRuntime/generalImage/paidPatchCache.ts",
@@ -6351,8 +6351,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/layerSourceComposite.ts",
-      "sha256": "187327b310fe6e02365cff757d817a9c3471e072e3f613a149c4aeccbaf263ba",
-      "bytes": 18791
+      "sha256": "6d6585102ca5c5759a9ed6f371c4353769ec32fb139fc6c5847a5127ac5f153c",
+      "bytes": 20275
     },
     {
       "path": "src/lib/automation/generalImage/sources/opSource.ts",
@@ -6446,8 +6446,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/targetColorResolver.ts",
-      "sha256": "0d0064336910177caf7a8f16166da923a539a5b9ef728741b8ca0d32847e3c04",
-      "bytes": 8784
+      "sha256": "5b9da16b627f4e50f3ce3105577878f87ccea61e80f39418d46df9a37d51dc60",
+      "bytes": 10557
     },
     {
       "path": "src/lib/automation/generalImage/throughInkHardware.ts",
