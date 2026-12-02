@@ -11,6 +11,7 @@ import { groundCatalogueRemoval, unpackCohortSupport } from '../cohortMaskEngine
 import type { CohortInk } from '../cohortGhostSuppression';
 import { finishCleanPlate } from '../generatedCleanPlate';
 import { cleanPlateDigest } from '../generatedCleanPlateReview';
+import { evaluateShopReadyQualification, type AuditRecord, type NativeHighResCase } from '../shopReadyQualification';
 import { reviewCatalogueDraft } from '../shopReadyRubric';
 
 interface LocalRow {
@@ -38,7 +39,8 @@ const paths = createPathGuard();
 const { values } = parseArgs({ options: {
   bank: { type: 'string' }, pairs: { type: 'string' }, pilot: { type: 'string' },
   'pilot-proof': { type: 'string' }, 'local-proof': { type: 'string' },
-  sibling: { type: 'string' }, out: { type: 'string' }, case: { type: 'string', multiple: true }, 'shelf-out': { type: 'string' },
+  sibling: { type: 'string' }, 'native-photo': { type: 'string' }, 'native-sha256': { type: 'string' },
+  out: { type: 'string' }, case: { type: 'string', multiple: true }, 'shelf-out': { type: 'string' },
 } });
 const { bank, pairs, pilot, out, sibling } = values;
 const pilotProof = values['pilot-proof'], localProof = values['local-proof'];
@@ -172,5 +174,112 @@ const siblingResults = await replay(siblings.rows.filter(item => item.shopReady 
   const draft = await readImageRgba(await paths.resolveDevPath(join(sibling, row.id + '.png')), row.candidateSha256);
   return { id: row.id, draftSha256: row.candidateSha256, reviewed: await audit(input, draft) };
 });
-const receipt = { providerRequests: 0, pathChecks: paths.counters, pilot: pilotResults, local: localResults, siblings: siblingResults };
+
+async function runNativeHighResChecks(): Promise<NativeHighResCase[]> {
+  if (!values['native-photo']) return [];
+  const nativePath = await paths.resolveDevPath(values['native-photo']);
+  const clean = await readImageRgba(nativePath, values['native-sha256']);
+  const { width, height } = clean;
+  const pixels = width * height;
+  if (pixels < 12_000_000) throw new Error('Native high-resolution check requires a 12 MP or larger development photo.');
+  const ink: CohortInk = { rgb: [209, 74, 54], opacity: 0.69 };
+  const railAbsent = () => ({ witnessed: 0, minEnergyRetention: 1 });
+  const toRecord = (r: Awaited<ReturnType<typeof reviewCatalogueDraft>>): AuditRecord => ({
+    reached: r.reached,
+    unavailable: r.unavailable,
+    shopReady: r.final.shopReady,
+    gates: r.final.gates,
+    outsideWrites: r.final.outsideWrites,
+    alphaChanges: r.final.alphaChanges,
+    duplicatedCount: r.final.evidence?.hardware.duplicatedCount ?? 0,
+  });
+
+  // 1. Ordinary-size mark on a real 12+ MP photo (roi-native mode): clean pass & planted cloud catch.
+  const source = { width, height, data: clean.data.slice() };
+  const draft = { width, height, data: clean.data.slice() };
+  const permission = new Uint8Array(pixels);
+  const footprint = new Uint8Array(pixels);
+  const x0 = Math.floor(width * 0.52), y0 = Math.floor(height * 0.44);
+  const bw = 420, bh = 160;
+  for (let y = y0; y < y0 + bh; y++) for (let x = x0; x < x0 + bw; x++) {
+    const p = y * width + x;
+    permission[p] = 255;
+    if (x >= x0 + 24 && x < x0 + bw - 24 && y >= y0 + 20 && y < y0 + bh - 20) {
+      footprint[p] = 255;
+      const o = p * 4;
+      for (let c = 0; c < 3; c++) {
+        source.data[o + c] = Math.round(clean.data[o + c]! * (1 - ink.opacity) + ink.rgb[c]! * ink.opacity);
+      }
+    }
+  }
+  const cleanReview = await reviewCatalogueDraft({ source, draft, permission, footprint, ink, rails: railAbsent, recover: true });
+  const cloudDraft = { width, height, data: draft.data.slice() };
+  for (let y = y0 + 20; y < y0 + bh - 20; y++) for (let x = x0 + 24; x < x0 + bw - 24; x++) {
+    const o = (y * width + x) * 4;
+    for (let c = 0; c < 3; c++) cloudDraft.data[o + c] = Math.max(0, cloudDraft.data[o + c]! - 26);
+  }
+  const cloudReview = await reviewCatalogueDraft({ source, draft: cloudDraft, permission, footprint, ink, rails: railAbsent, recover: false });
+
+  // 2. Giant >2 MP ROI on the same real 12+ MP photo (roi-tiled mode): clean pass & native ink glyph catch.
+  const bigSource = { width, height, data: clean.data.slice() };
+  const bigPermission = new Uint8Array(pixels);
+  const bigFootprint = new Uint8Array(pixels);
+  const bx0 = Math.floor(width * 0.2), by0 = Math.floor(height * 0.2);
+  const bigW = Math.min(2200, width - bx0 - 40), bigH = Math.min(1400, height - by0 - 40);
+  for (let y = by0; y < by0 + bigH; y++) for (let x = bx0; x < bx0 + bigW; x++) {
+    const p = y * width + x;
+    bigPermission[p] = 255;
+    if (x >= bx0 + 40 && x < bx0 + bigW - 40 && y >= by0 + 40 && y < by0 + bigH - 40) {
+      bigFootprint[p] = 255;
+      const o = p * 4;
+      for (let c = 0; c < 3; c++) {
+        bigSource.data[o + c] = Math.round(clean.data[o + c]! * (1 - ink.opacity) + ink.rgb[c]! * ink.opacity);
+      }
+    }
+  }
+  const tiledClean = await reviewCatalogueDraft({
+    source: bigSource, draft: clean, permission: bigPermission, footprint: bigFootprint, ink, rails: railAbsent, recover: false,
+  });
+  const tiledLeakyDraft = { width, height, data: clean.data.slice() };
+  const seamX = bx0 + 1022, seamY = by0 + 500;
+  for (let y = seamY; y < seamY + 5; y++) for (let x = seamX; x < seamX + 5; x++) {
+    tiledLeakyDraft.data.set([...ink.rgb, 255], (y * width + x) * 4);
+  }
+  const tiledLeaky = await reviewCatalogueDraft({
+    source: bigSource, draft: tiledLeakyDraft, permission: bigPermission, footprint: bigFootprint, ink, rails: railAbsent, recover: false,
+  });
+
+  return [
+    { id: 'native-16mp-roi-clean', pixels, expectedShopReady: true, auditMode: cleanReview.auditMode, audit: toRecord(cleanReview) },
+    { id: 'native-16mp-roi-cloud', pixels, expectedShopReady: false, requiredFailedGate: 'interiorCloud',
+      auditMode: cloudReview.auditMode, audit: toRecord(cloudReview) },
+    { id: 'native-16mp-tiled-clean', pixels, expectedShopReady: true, auditMode: tiledClean.auditMode, audit: toRecord(tiledClean) },
+    { id: 'native-16mp-tiled-ink', pixels, expectedShopReady: false, requiredFailedGate: 'residualInk',
+      auditMode: tiledLeaky.auditMode, audit: toRecord(tiledLeaky) },
+  ];
+}
+
+const nativeHighRes = await runNativeHighResChecks();
+const toAuditRecord = (r: { reached: number; unavailable?: string; final: { shopReady: boolean; gates: AuditRecord['gates']; outsideWrites: number; alphaChanges: number; evidence?: { hardware: { duplicatedCount: number } } } }): AuditRecord => ({
+  reached: r.reached,
+  unavailable: r.unavailable,
+  shopReady: r.final.shopReady,
+  gates: r.final.gates,
+  outsideWrites: r.final.outsideWrites,
+  alphaChanges: r.final.alphaChanges,
+  duplicatedCount: r.final.evidence?.hardware.duplicatedCount ?? 0,
+});
+const qualification = !selection.size ? evaluateShopReadyQualification({
+  pilot: pilotResults.map(row => ({
+    id: row.id, human: row.human, audit: toAuditRecord(row.reviewed), generatedFinish: toAuditRecord(row.production),
+  })),
+  siblings: siblingResults.flatMap(row => 'reviewed' in row && row.reviewed ? [{ id: row.id, audit: toAuditRecord(row.reviewed) }] : []),
+  local: localResults.map(row => ({ id: row.id, audit: toAuditRecord(row.reviewed) })),
+  nativeHighRes,
+}) : undefined;
+
+const receipt = {
+  providerRequests: 0, pathChecks: paths.counters, qualification,
+  pilot: pilotResults, local: localResults, siblings: siblingResults, nativeHighRes,
+};
 await writeFile(await output(out), JSON.stringify(receipt, null, 2) + '\n', { flag: 'wx' });
