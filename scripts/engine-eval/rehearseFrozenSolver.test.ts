@@ -17,7 +17,7 @@ import {
   parseFrozenSolverArgs,
   rehearseFrozenSolver,
 } from './rehearseFrozenSolver';
-import { runSingleTask } from './run';
+import { expandRoiMaskToFullFrame, runSingleTask } from './run';
 import type { EvalTaskRunRecord } from './types';
 
 const tempDirs: string[] = [];
@@ -190,6 +190,13 @@ it('defaults Docker memory to the Ask tier from GENERAL_IMAGE_DOCKER_LIMITS and 
     memory: '1024m',
     ranking: 'off',
   });
+});
+
+it('captures full-frame and ROI coverage at the same photo coordinates', () => {
+  const roi = { x: 1, y: 1, width: 2, height: 2 };
+  const full = Uint8Array.of(0, 0, 0, 0, 0, 64, 128, 0, 0, 192, 255, 0, 0, 0, 0, 0);
+  expect(expandRoiMaskToFullFrame(4, 4, roi, full)).toEqual(full);
+  expect(expandRoiMaskToFullFrame(4, 4, roi, Uint8Array.of(64, 128, 192, 255))).toEqual(full);
 });
 
 it('produces 100% identical digests on back-to-back runs and changes the digest on a solver perturbation', async () => {

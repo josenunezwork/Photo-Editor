@@ -480,12 +480,13 @@ function assertCaptureFileInsideRunDir(runDir: string, subdir: 'programs' | 'mat
   return target;
 }
 
-function expandRoiMaskToFullFrame(
+export function expandRoiMaskToFullFrame(
   width: number,
   height: number,
   roi: EvalBox,
   alpha: Uint8Array,
 ): Uint8Array {
+  if (alpha.length === width * height) return alpha.slice();
   const full = new Uint8Array(width * height);
   for (let row = 0; row < roi.height; row += 1) {
     const dy = roi.y + row;
