@@ -109,13 +109,14 @@ export async function replayCatalogueMaskRows(out: string, image: string, arm: C
 export async function removeCatalogueCohortMask(input: string, output: string, census: string, artwork: string, image: string,
   options: Pick<CatalogueReplayOptions, 'railExtrusion' | 'toneHarmonisation' | 'verifyCohortFill'> & { readonly ghostSuppression?: boolean } = {},
 ) {
+  const verifyCohortFill = options.verifyCohortFill ?? Boolean(options.ghostSuppression);
   const root = await developmentPath(input);
   const out = await developmentPath(output, true);
   const labels = await developmentPath(census);
   const imageId = await resolveLocalRemovalWorker(image);
   const args = ['--input', root, '--out', out];
   await cohortMaskPython(['prepare', ...args, '--census', labels, '--artworks', artwork,
-    ...(options.verifyCohortFill ? ['--minimum-scenes', String(MIN_SHARED_OVERLAY_PHOTOS)] : [])]);
+    ...(verifyCohortFill ? ['--minimum-scenes', String(MIN_SHARED_OVERLAY_PHOTOS)] : [])]);
   const { rows, cohorts } = await json<{ rows: CatalogueMaskCase[]; cohorts: CatalogueReplayOptions['ghostInkByCohort'] }>(
     join(out, 'mask-plan.json'),
   );
@@ -129,7 +130,7 @@ export async function removeCatalogueCohortMask(input: string, output: string, c
     const { results, maxPackedCharacters } = await replayCatalogueMaskRows(out, imageId, arm, selected, {
       railExtrusion: options.railExtrusion,
       ghostInkByCohort: options.ghostSuppression ? cohorts : undefined,
-      verifyCohortFill: options.verifyCohortFill,
+      verifyCohortFill,
       shopReadyInkByCohort: cohorts,
       toneHarmonisation: options.toneHarmonisation,
     });
