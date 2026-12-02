@@ -578,6 +578,146 @@ function measureSurfaceLight(
   return { smooth, grain, reference: count ? sum / count : 0 };
 }
 
+export interface FlatSurfaceShadingField {
+  readonly width: number;
+  readonly height: number;
+  readonly broadShade: Float32Array;
+  readonly reliefMod: Float32Array;
+  readonly microGrain: Float32Array;
+}
+
+/**
+ * Estimates relative illumination gradient, conformant mid-frequency surface relief, and
+ * camera micro-grain for a front-on graphic placement. Returns `null` on uniform studio
+ * backdrops so flat white corners stay byte-identical; gates shading and relief off across
+ * multi-colour printed graphics so underlying print does not bleed through opaque stickers.
+ */
+export function measureFlatSurfaceShading(
+  source: RgbaImage,
+  box: BrandMarkBox,
+  allowed: Uint8Array,
+): FlatSurfaceShadingField | null {
+  const { x, y, width, height } = box;
+  if (width < 4 || height < 4 || x < 0 || y < 0 || x + width > source.width || y + height > source.height) return null;
+  if (allowed.length !== source.width * source.height) return null;
+  const countTotal = width * height;
+  const valid = new Float32Array(countTotal);
+  const observed = new Float32Array(countTotal);
+  const crArr = new Float32Array(countTotal);
+  const cgArr = new Float32Array(countTotal);
+  const hasChroma = new Uint8Array(countTotal);
+  let sumL = 0;
+  let sumL2 = 0;
+  let count = 0;
+  const sampleStride = Math.max(1, Math.floor(countTotal / 4096));
+  const crSamples: number[] = [];
+  const cgSamples: number[] = [];
+
+  for (let v = 0; v < height; v++) {
+    const sy = y + v;
+    const srcRow = sy * source.width;
+    const dstRow = v * width;
+    for (let u = 0; u < width; u++) {
+      const i = dstRow + u;
+      const pixel = srcRow + x + u;
+      const p = pixel * 4;
+      if (allowed[pixel] === 0 || source.data[p + 3] !== 255) continue;
+      const lr = SRGB8_TO_LINEAR[source.data[p]!]!;
+      const lg = SRGB8_TO_LINEAR[source.data[p + 1]!]!;
+      const lb = SRGB8_TO_LINEAR[source.data[p + 2]!]!;
+      const lum = luma(lr, lg, lb);
+      valid[i] = 1;
+      observed[i] = lum;
+      sumL += lum;
+      sumL2 += lum * lum;
+      count++;
+      const rgbSum = lr + lg + lb;
+      if (rgbSum > 0.02) {
+        const cr = lr / rgbSum;
+        const cg = lg / rgbSum;
+        crArr[i] = cr;
+        cgArr[i] = cg;
+        hasChroma[i] = 1;
+        if ((i % sampleStride) === 0) {
+          crSamples.push(cr);
+          cgSamples.push(cg);
+        }
+      }
+    }
+  }
+  if (count < 16) return null;
+  const meanL = sumL / count;
+  const lumaStd = Math.sqrt(Math.max(0, sumL2 / count - meanL * meanL));
+  // Flat studio backdrops carry no real shading or grain; leave digital artwork untouched.
+  if (lumaStd < 0.003) return null;
+
+  const medCr = crSamples.length ? median(crSamples) : 1 / 3;
+  const medCg = cgSamples.length ? median(cgSamples) : 1 / 3;
+  const chromaDist = new Float32Array(countTotal);
+  let consistentCount = 0;
+  const consistentLumaSamples: number[] = [];
+  for (let i = 0; i < countTotal; i++) {
+    if (!valid[i]) continue;
+    const dist = hasChroma[i] ? Math.abs(crArr[i]! - medCr) + Math.abs(cgArr[i]! - medCg) : 0;
+    chromaDist[i] = dist;
+    if (dist <= 0.045) {
+      consistentCount++;
+      if ((i % sampleStride) === 0) consistentLumaSamples.push(observed[i]!);
+    }
+  }
+  const consistentFraction = consistentCount / count;
+  const reference = Math.max(0.01, consistentLumaSamples.length ? median(consistentLumaSamples) : meanL);
+  const uniformMaterial = consistentFraction >= 0.85;
+
+  // Exclude discordant-chromaticity outliers (rivets, trim, printed accents) from the
+  // illumination blur so high-contrast foreign colours never halo into uniform surface shading.
+  const blurValid = uniformMaterial ? new Float32Array(countTotal) : valid;
+  const blurObserved = uniformMaterial ? new Float32Array(countTotal) : observed;
+  if (uniformMaterial) {
+    for (let i = 0; i < countTotal; i++) {
+      if (valid[i] && chromaDist[i]! <= 0.045) {
+        blurValid[i] = 1;
+        blurObserved[i] = observed[i]!;
+      }
+    }
+  }
+
+  const sigmaBroad = Math.max(3, Math.min(width, height) / 10);
+  const sigmaFine = Math.max(0.65, Math.min(1.2, Math.min(width, height) / 140));
+  const smooth = gaussianBlurSeparable(blurObserved, width, height, sigmaBroad);
+  const smoothDensity = gaussianBlurSeparable(blurValid, width, height, sigmaBroad);
+  const fine = gaussianBlurSeparable(blurObserved, width, height, sigmaFine);
+  const fineDensity = gaussianBlurSeparable(blurValid, width, height, sigmaFine);
+
+  const broadShade = new Float32Array(countTotal).fill(1);
+  const reliefMod = new Float32Array(countTotal).fill(1);
+  const microGrain = new Float32Array(countTotal);
+
+  for (let i = 0; i < countTotal; i++) {
+    if (!valid[i]) continue;
+    const localSmooth = smoothDensity[i]! > 1e-6 ? smooth[i]! / smoothDensity[i]! : reference;
+    const localFine = fineDensity[i]! > 1e-6 ? fine[i]! / fineDensity[i]! : observed[i]!;
+    const rawGrain = observed[i]! - localFine;
+    if (!uniformMaterial) {
+      // On multi-colour printed surfaces, transfer only bounded sensor stipple and block print edges.
+      if (Math.abs(rawGrain) <= 0.025) {
+        microGrain[i] = clamp(rawGrain * 0.3, -0.008, 0.008);
+      }
+      continue;
+    }
+    const dist = chromaDist[i]!;
+    const w = dist <= 0.03 ? 1 : dist >= 0.06 ? 0 : (0.06 - dist) / 0.03;
+    if (w <= 0) continue;
+    const rawBroad = (Math.max(0.002, localSmooth) / reference) ** 0.6;
+    broadShade[i] = 1 + w * (clamp(rawBroad, 0.78, 1.18) - 1);
+    const reliefRatio = (localFine - localSmooth) / Math.max(reference, 0.04);
+    reliefMod[i] = 1 + w * (clamp(1 + 0.24 * reliefRatio, 0.82, 1.14) - 1);
+    microGrain[i] = w * clamp(rawGrain * 0.45, -0.025, 0.025);
+  }
+
+  return { width, height, broadShade, reliefMod, microGrain };
+}
+
 function markPolarity(asset: RgbaImage, background: number): number | null {
   let count = 0, min = 1, max = 0;
   const stride = Math.max(1, Math.floor(asset.width * asset.height / 8192));

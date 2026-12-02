@@ -299,7 +299,7 @@ interface CollisionSummary {
  * `allowed === 255` and `sourceAlpha === 255` within `panelBox`, and distinguishes interior
  * protected collisions from slight matte-boundary discrepancies.
  */
-function inspectProjectedClearance(
+export function inspectProjectedClearance(
   source: RgbaImage,
   asset: RgbaImage,
   corners: QuadCorners,

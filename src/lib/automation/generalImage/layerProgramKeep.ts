@@ -41,6 +41,63 @@ export interface IssuedLayerProgramKeep {
   readonly operationRaster: GeneralImageRetainedOperationRaster;
 }
 
+const NATIVE_ASSET_UPSCALE_LIMIT = 1.25;
+const nativePreviewOperationRasters = new WeakMap<GeneralImagePixels, GeneralImageRetainedOperationRaster>();
+
+/** Associates a candidate's preview raster with its retained operation plan for 1:1 native inspection before Keep. */
+export function bindNativePreviewOperationRaster(
+  pixels: GeneralImagePixels,
+  operationRaster: GeneralImageRetainedOperationRaster,
+): void {
+  nativePreviewOperationRasters.set(pixels, operationRaster);
+}
+
+/** Reads the retained operation plan bound to a preview raster, if any. */
+export function getNativePreviewOperationRaster(
+  pixels: GeneralImagePixels,
+): GeneralImageRetainedOperationRaster | undefined {
+  return nativePreviewOperationRasters.get(pixels);
+}
+
+/**
+ * Returns true when every retained edit in an un-reframed execution replays at native photo
+ * resolution on Keep (native ROI patches, live native adjustments, or placed assets whose
+ * source pixels are not significantly upscaled in the native placement box).
+ */
+export function isNativeResolutionKeepExecution(
+  execution: LayerProgramExecutionResult,
+  nativeSize?: Size | null,
+): boolean {
+  if (execution.aborted || execution.reframeFrame !== null) return false;
+  if (execution.retainedPatches.length === 0 && execution.retainedAdjustments.length === 0) return false;
+  for (const patch of execution.retainedPatches) {
+    if (patch.nativeRoi !== undefined) continue;
+    const replay = patch.nativeReplay;
+    if (!replay || (replay.kind !== 'surface-asset' && replay.kind !== 'flat-asset')) return false;
+    const { width: w, height: h } = patch.roi;
+    let minX = w, minY = h, maxX = -1, maxY = -1;
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        if (patch.alpha[y * w + x]! > 0) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+    if (maxX < minX || maxY < minY) continue;
+    const scaleX = nativeSize ? nativeSize.width / Math.max(1, patch.sourceSize.width) : 1;
+    const scaleY = nativeSize ? nativeSize.height / Math.max(1, patch.sourceSize.height) : 1;
+    const insetFrac = replay.kind === 'flat-asset' && replay.fit === 'corner-inset' ? 0.06 : 0;
+    const nativeBoxW = Math.max(1, (maxX - minX + 1) * scaleX * (1 - 2 * insetFrac));
+    const nativeBoxH = Math.max(1, (maxY - minY + 1) * scaleY * (1 - 2 * insetFrac));
+    const assetScale = Math.min(nativeBoxW / Math.max(1, replay.asset.width), nativeBoxH / Math.max(1, replay.asset.height));
+    if (assetScale > NATIVE_ASSET_UPSCALE_LIMIT) return false;
+  }
+  return true;
+}
+
 /**
  * Translates an executed `LayerProgram` into a `GeneralImageRetainedOperationRaster`
  * whose pixel patches replay at native resolution with detail transfer and whose

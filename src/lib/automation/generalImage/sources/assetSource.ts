@@ -6,6 +6,7 @@ import {
   findClearRectInMask,
   fitSurfaceArtworkInPanel,
   hasClippedAssetInk,
+  inspectProjectedClearance,
   normRectToCropRect,
 } from '@/lib/automation/generalImage/assetPlacement';
 import { applyExteriorRingGrain } from '@/lib/automation/generalImage/detailTransfer';
@@ -16,6 +17,7 @@ import {
   detectImageSurfacePanel,
   fitBrandMarkToSlot,
   fitSurfaceArtwork,
+  measureFlatSurfaceShading,
   measurePlacedArtworkGradientCorrelation,
   measureSurfacePanel,
   paintBrandMark,
@@ -581,21 +583,139 @@ export function replayLocalMarkReplaceCrop(input: {
   );
 }
 
+function isNearlyAxisAlignedPanel(panel: QuadCorners, box: PixelRect): boolean {
+  const bounds = brandMarkBoxCorners(box);
+  const tol = Math.max(5, Math.min(box.width, box.height) * 0.08);
+  return panel.every((corner, i) => Math.hypot(corner.x - bounds[i]!.x, corner.y - bounds[i]!.y) <= tol);
+}
+
+function quadPerimeterClippedByMatte(
+  corners: QuadCorners,
+  alpha: Uint8Array,
+  width: number,
+  height: number,
+): boolean {
+  for (let edge = 0; edge < 4; edge++) {
+    const a = corners[edge]!;
+    const b = corners[(edge + 1) % 4]!;
+    const steps = Math.max(8, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y)));
+    for (let s = 0; s <= steps; s++) {
+      const t = s / steps;
+      const ix = Math.round(a.x + (b.x - a.x) * t);
+      const iy = Math.round(a.y + (b.y - a.y) * t);
+      if (ix < 0 || ix >= width || iy < 0 || iy >= height) return true;
+      if (alpha[iy * width + ix]! < 250) return true;
+    }
+  }
+  return false;
+}
+
+function isOpaqueRectangularAsset(asset: RgbaImage): boolean {
+  const { width: w, height: h, data } = asset;
+  if (w < 2 || h < 2) return false;
+  return data[3]! >= 200
+    && data[(w - 1) * 4 + 3]! >= 200
+    && data[(h - 1) * w * 4 + 3]! >= 200
+    && data[((h - 1) * w + w - 1) * 4 + 3]! >= 200;
+}
+
+function shouldFitFlatArtwork(
+  rgbCrop: RgbCrop,
+  asset: RgbaImage,
+  panel: QuadCorners,
+  alpha: Uint8Array,
+  box: PixelRect,
+  insetPx: number,
+  fit: 'contain' | 'mark',
+  targetRect: PixelRect | null,
+): boolean {
+  if (fit !== 'contain' || targetRect || !isOpaqueRectangularAsset(asset) || !isNearlyAxisAlignedPanel(panel, box)) {
+    return false;
+  }
+  const corners = fitSurfaceArtwork(asset, panel, insetPx);
+  // An irregular rim can use the flat fit, while an interior protected pixel still vetoes contain.
+  return Boolean(corners
+    && quadPerimeterClippedByMatte(corners, alpha, rgbCrop.width, rgbCrop.height)
+    && !inspectProjectedClearance(rgbCrop, asset, corners, panel, alpha, box).interiorHit);
+}
+
 /**
- * Renders an asset into `rgbCrop` using `fillMatchRing` backdrop matching and flat
- * aspect-preserving framing (`contain` fallback or `corner-inset`).
+ * Finds the largest axis-aligned rectangle strictly inside `alpha >= 250` within `box`
+ * that maximizes the placed scale of `asset`. Avoids clipping corners and borders of
+ * opaque rectangular labels when placed into rounded or irregular segmented mattes,
+ * while leaving solid rectangular mattes and non-rectangular shapes untouched.
+ */
+function resolveFlatPlacementBox(
+  alpha: Uint8Array,
+  width: number,
+  box: PixelRect,
+  asset: RgbaImage,
+): PixelRect {
+  if (!isOpaqueRectangularAsset(asset) || box.width < 8 || box.height < 8) return box;
+  const total = box.width * box.height;
+  let solid = 0;
+  for (let y = 0; y < box.height; y++) {
+    const row = (box.y + y) * width + box.x;
+    for (let x = 0; x < box.width; x++) {
+      if (alpha[row + x]! >= 250) solid++;
+    }
+  }
+  if (solid === total) return box;
+
+  const bw = box.width;
+  const bh = box.height;
+  const heights = new Int32Array(bw + 1);
+  const stack = new Int32Array(bw + 1);
+  let bestScale = 0;
+  let bestArea = 0;
+  let bestRect: PixelRect | null = null;
+
+  for (let y = 0; y < bh; y++) {
+    const row = (box.y + y) * width + box.x;
+    for (let x = 0; x < bw; x++) {
+      heights[x] = alpha[row + x]! >= 250 ? heights[x]! + 1 : 0;
+    }
+    heights[bw] = 0;
+    let top = 0;
+    for (let x = 0; x <= bw; x++) {
+      const hCur = heights[x]!;
+      while (top > 0 && heights[stack[top - 1]!]! > hCur) {
+        const h = heights[stack[--top]!]!;
+        const left = top === 0 ? 0 : stack[top - 1]! + 1;
+        const w = x - left;
+        if (w >= 8 && h >= 8) {
+          const scale = Math.min(w / asset.width, h / asset.height);
+          const area = w * h;
+          if (scale > bestScale + 1e-6 || (Math.abs(scale - bestScale) <= 1e-6 && area > bestArea)) {
+            bestScale = scale;
+            bestArea = area;
+            bestRect = { x: box.x + left, y: box.y + y - h + 1, width: w, height: h };
+          }
+        }
+      }
+      stack[top++] = x;
+    }
+  }
+
+  if (!bestRect || bestRect.width < bw * 0.7 || bestRect.height < bh * 0.7) return box;
+  return bestRect;
+}
+
+/**
+ * Renders an asset into `rgbCrop` with aspect-preserving framing (`contain` fallback or
+ * `corner-inset`), preserving the underlying surface under transparent pixels and applying
+ * relative illumination, conformant relief, and micro-grain on real textured surfaces.
  */
 export function renderFlatAssetCrop(
   rgbCrop: RgbCrop,
   alpha: Uint8Array,
-  ring: Uint8Array,
+  _ring: Uint8Array,
   asset: RgbaImage,
   fit: 'contain' | 'corner-inset',
 ): RgbCrop {
-  const box = maskBoundingBox(alpha, rgbCrop.width, rgbCrop.height, 1);
-  if (!box) return { ...rgbCrop, data: rgbCrop.data.slice() };
-  // Match the clean backdrop inside the matte before placing the transparent asset in linear light.
-  const base = fillMatchRing(rgbCrop, alpha, ring);
+  const rawBox = maskBoundingBox(alpha, rgbCrop.width, rgbCrop.height, 1);
+  if (!rawBox) return { ...rgbCrop, data: rgbCrop.data.slice() };
+  const box = fit === 'contain' ? resolveFlatPlacementBox(alpha, rgbCrop.width, rawBox, asset) : rawBox;
   const insetFrac = fit === 'corner-inset' ? 0.06 : 0;
   const padX = Math.floor(box.width * insetFrac);
   const padY = Math.floor(box.height * insetFrac);
@@ -627,9 +747,10 @@ export function renderFlatAssetCrop(
     { kind: 'crop', centerX: 0.5, centerY: 0.5, zoom: 1, rotation: 0 },
     null,
   );
-  if (!transform) return base;
+  if (!transform) return { width: rgbCrop.width, height: rgbCrop.height, roi: { ...rgbCrop.roi }, data: rgbCrop.data.slice() };
   const rendered = renderGeneralImageFrame(asset, { width: dstW, height: dstH }, transform, null);
-  const out = base.data.slice();
+  const shading = measureFlatSurfaceShading(rgbCrop, { x: dstX, y: dstY, width: dstW, height: dstH }, alpha);
+  const out = rgbCrop.data.slice();
 
   for (let y = 0; y < dstH; y++) {
     const cy = dstY + y;
@@ -637,17 +758,24 @@ export function renderFlatAssetCrop(
     for (let x = 0; x < dstW; x++) {
       const cx = dstX + x;
       if (cx < 0 || cx >= rgbCrop.width) continue;
-      if (alpha[cy * rgbCrop.width + cx]! === 0) continue;
+      const maskAlpha = alpha[cy * rgbCrop.width + cx]! / 255;
+      if (maskAlpha <= 0) continue;
       const srcOff = (y * dstW + x) * 4;
-      const a = rendered[srcOff + 3]! / 255;
+      const a = (rendered[srcOff + 3]! / 255) * maskAlpha;
       if (a <= 0) continue;
       const dstOff = (cy * rgbCrop.width + cx) * 4;
+      const sIdx = y * dstW + x;
+      const mul = shading ? shading.broadShade[sIdx]! * shading.reliefMod[sIdx]! : 1;
+      const grain = shading ? shading.microGrain[sIdx]! : 0;
       for (let ch = 0; ch < 3; ch++) {
+        const inkLin = SRGB8_TO_LINEAR[rendered[srcOff + ch]!]!;
+        const grainWeight = grain === 0 ? 0 : 0.2 + 0.8 * Math.min(1, inkLin / 0.15);
+        const litInk = Math.max(0, Math.min(1, inkLin * mul + grain * grainWeight));
         out[dstOff + ch] = encodeLinear(
-          SRGB8_TO_LINEAR[rendered[srcOff + ch]!]! * a + SRGB8_TO_LINEAR[out[dstOff + ch]!]! * (1 - a),
+          litInk * a + SRGB8_TO_LINEAR[out[dstOff + ch]!]! * (1 - a),
         );
       }
-      out[dstOff + 3] = 255;
+      out[dstOff + 3] = rgbCrop.data[dstOff + 3] === 255 ? 255 : rgbCrop.data[dstOff + 3]!;
     }
   }
   return { width: rgbCrop.width, height: rgbCrop.height, roi: { ...rgbCrop.roi }, data: out };
@@ -722,7 +850,7 @@ export function replayContainAssetCrop(input: {
     const mattePanel = measureSurfacePanel(rgbCrop, alpha, box);
     const imagePanel = mattePanel ? null : detectImageSurfacePanel(rgbCrop, alpha, box);
     const panel = mattePanel ?? imagePanel;
-    if (panel) {
+    if (panel && !shouldFitFlatArtwork(rgbCrop, asset, panel, alpha, box, insetPx, fit, targetRect)) {
       const corners = fitSurfaceArtworkInPanel(rgbCrop, asset, panel, alpha, {
         mode: fit,
         insetPx,
@@ -901,7 +1029,7 @@ export const assetSourcePlugin: SourcePlugin = Object.freeze({
       const mattePanel = measureSurfacePanel(rgbCrop, alpha, box);
       const imagePanel = mattePanel ? null : detectImageSurfacePanel(rgbCrop, alpha, box);
       const panel = mattePanel ?? imagePanel;
-      if (panel) {
+      if (panel && !shouldFitFlatArtwork(rgbCrop, asset, panel, alpha, box, 2, source.fit, targetRect)) {
         // The rasterized panel edge can be half a pixel from the fitted line.
         const corners = fitSurfaceArtworkInPanel(rgbCrop, asset, panel, alpha, {
           mode: source.fit,

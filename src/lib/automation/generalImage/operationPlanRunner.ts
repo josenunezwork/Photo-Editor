@@ -255,19 +255,34 @@ export function applyRetainedMaskedPatch(
     if (fillReplay && replay.limitAlphaByWriteLimit && stepLimit) {
       for (let i = 0; i < fillAlpha.length; i += 1) fillAlpha[i] = Math.min(fillAlpha[i]!, stepLimit[i]!);
     }
+    let assetAlphaNarrowed = false;
+    if (isAssetReplay && stepLimit) {
+      for (let i = 0; i < alpha.length; i += 1) {
+        const next = Math.min(alpha[i]!, stepLimit[i]!);
+        if (next !== alpha[i]) assetAlphaNarrowed = true;
+        alpha[i] = next;
+      }
+    }
     if (permission) {
       for (let y = 0; y < roi.height; y += 1) {
         const row = (roi.y + y) * current.width + roi.x;
         for (let x = 0; x < roi.width; x += 1) {
           const index = y * roi.width + x;
-          alpha[index] = Math.min(alpha[index]!, permission[row + x]!);
+          const next = Math.min(alpha[index]!, permission[row + x]!);
+          if (isAssetReplay && next !== alpha[index]) assetAlphaNarrowed = true;
+          alpha[index] = next;
         }
       }
     }
     if (step.nativeProtection) {
       const cover = step.nativeProtection(roi, current);
       if (!cover || cover.length !== alpha.length) return current;
-      for (let i = 0; i < alpha.length; i += 1) if (cover[i]) alpha[i] = 0;
+      for (let i = 0; i < alpha.length; i += 1) {
+        if (cover[i]) {
+          if (isAssetReplay && alpha[i]) assetAlphaNarrowed = true;
+          alpha[i] = 0;
+        }
+      }
     }
     if (!alpha.some(Boolean)) return current;
     const crop = { ...roi, roi, data: sliceDestinationRoi(current, roi) };
@@ -276,7 +291,9 @@ export function applyRetainedMaskedPatch(
         const oldMarkAlpha = replay.markReplace.resolveNativeOldMark(current, roi);
         if (!oldMarkAlpha || oldMarkAlpha.length !== alpha.length) return current;
         const personMask = replay.markReplace.resolveNativePersonMask?.(current, roi) ?? null;
-        const ring = resolvedNative?.band ?? new Uint8Array(alpha.length);
+        const ring = !assetAlphaNarrowed && resolvedNative?.band
+          ? resolvedNative.band
+          : computeRing(alpha, crop.width, crop.height, DEFAULT_MATTE_BAND_PX);
         const replaced = replayLocalMarkReplaceCrop({
           rgbCrop: crop,
           fullPhoto: current,
@@ -298,8 +315,11 @@ export function applyRetainedMaskedPatch(
         }).raster;
         return blend(constrainMatteWrites(current, composited, roi, stepLimit, step.preserveAlpha), roi, alpha, stepLimit);
       }
-      const ring = resolvedNative?.band
-        ?? (step.band ? project(step.band) : computeRing(alpha, crop.width, crop.height, DEFAULT_MATTE_BAND_PX));
+      const ring = !assetAlphaNarrowed && resolvedNative?.band
+        ? resolvedNative.band
+        : !assetAlphaNarrowed && step.band
+          ? project(step.band)
+          : computeRing(alpha, crop.width, crop.height, DEFAULT_MATTE_BAND_PX);
       const replayed = replayContainAssetCrop({
         rgbCrop: crop,
         alpha,
@@ -767,4 +787,174 @@ export function executeGeneralImageOperationPlan(plan: Extract<GeneralImageOpera
   let opaquePixels = 0;
   for (let i = 3; i < image.data.length; i += 4) if (image.data[i] === 255) opaquePixels++;
   return { pixels: Object.freeze(pixels), frame, measured: Object.freeze([...measured]), opaquePixels, ...(removal ? { removal } : {}) };
+}
+
+const DEFAULT_MAX_INSPECTION_STEP_PIXELS = 2_000_000;
+
+/**
+ * Replays a retained asset-only operation plan directly onto a bounded native inspection crop
+ * before Keep, using the same `replayContainAssetCrop` + matte constraints as Keep without
+ * allocating or reading the full native photo. Returns `null` when any step requires another
+ * replay mode or exceeds `maxStepPixels` so callers fall back to scaled-preview reconstruction.
+ */
+export async function renderNativeAssetInspectionRect(input: Readonly<{
+  operationRaster: GeneralImageRetainedOperationRaster;
+  nativeSize: Size;
+  rect: PixelRect;
+  originalRect: Uint8Array;
+  readNativeRect: (roi: PixelRect) => Promise<Uint8Array | null>;
+  maxStepPixels?: number;
+}>): Promise<Uint8Array | null> {
+  const { operationRaster, nativeSize, rect, originalRect, readNativeRect } = input;
+  if (operationRaster.productInterior || operationRaster.maskedTone || operationRaster.tone.length > 0) return null;
+  const steps = operationRaster.programSteps ?? operationRaster.steps;
+  if (steps.length === 0) return null;
+  for (const step of steps) {
+    if (step.kind !== 'masked-patch') return null;
+    const replay = step.patch.nativeReplay;
+    if (!replay || (replay.kind !== 'surface-asset' && replay.kind !== 'flat-asset')) return null;
+    if (replay.kind === 'surface-asset' && replay.markReplace) return null;
+    if (step.patch.frameExteriorOnly || step.patch.nativeRoi) return null;
+  }
+
+  const maxStepPixels = input.maxStepPixels ?? DEFAULT_MAX_INSPECTION_STEP_PIXELS;
+  const out = originalRect.slice();
+  const sizeStub: RgbaImage = { width: nativeSize.width, height: nativeSize.height, data: new Uint8Array(0) };
+
+  for (const step of steps) {
+    if (step.kind !== 'masked-patch') return null;
+    const patch = step.patch;
+    const replay = patch.nativeReplay;
+    if (!replay || (replay.kind !== 'surface-asset' && replay.kind !== 'flat-asset')) return null;
+
+    const workingRoi = patch.roi ?? { x: 0, y: 0, width: patch.sourceSize.width, height: patch.sourceSize.height };
+    const sameGrid = patch.sourceSize.width === nativeSize.width && patch.sourceSize.height === nativeSize.height;
+    const resolvedNative = replay.resolveNativeMatte?.(nativeSize) ?? null;
+    if (replay.resolveNativeMatte && !resolvedNative) continue;
+
+    let roi: PixelRect;
+    if (resolvedNative) {
+      roi = resolvedNative.roi;
+    } else if (sameGrid) {
+      roi = workingRoi;
+    } else {
+      const x0 = Math.max(0, Math.floor((workingRoi.x * nativeSize.width) / patch.sourceSize.width));
+      const y0 = Math.max(0, Math.floor((workingRoi.y * nativeSize.height) / patch.sourceSize.height));
+      const x1 = Math.min(nativeSize.width, Math.ceil(((workingRoi.x + workingRoi.width) * nativeSize.width) / patch.sourceSize.width));
+      const y1 = Math.min(nativeSize.height, Math.ceil(((workingRoi.y + workingRoi.height) * nativeSize.height) / patch.sourceSize.height));
+      roi = { x: x0, y: y0, width: Math.max(1, x1 - x0), height: Math.max(1, y1 - y0) };
+    }
+    if (roi.width <= 0 || roi.height <= 0) continue;
+
+    const ix0 = Math.max(rect.x, roi.x);
+    const iy0 = Math.max(rect.y, roi.y);
+    const ix1 = Math.min(rect.x + rect.width, roi.x + roi.width);
+    const iy1 = Math.min(rect.y + rect.height, roi.y + roi.height);
+    if (ix1 <= ix0 || iy1 <= iy0) continue;
+    if (roi.width * roi.height > maxStepPixels) return null;
+
+    const project = (mask: Uint8Array): Uint8Array => {
+      if (sameGrid) return mask.slice();
+      const projected = new Uint8Array(roi.width * roi.height);
+      const xs = new Int32Array(roi.width);
+      for (let x = 0; x < xs.length; x += 1) {
+        const center = roi.x + x + 0.5;
+        xs[x] = Math.floor((center * patch.sourceSize.width) / nativeSize.width) - workingRoi.x;
+      }
+      for (let y = 0; y < roi.height; y += 1) {
+        const center = roi.y + y + 0.5;
+        const sy = Math.floor((center * patch.sourceSize.height) / nativeSize.height) - workingRoi.y;
+        if (sy < 0 || sy >= workingRoi.height) continue;
+        for (let x = 0; x < xs.length; x += 1) {
+          const sx = xs[x]!;
+          if (sx >= 0 && sx < workingRoi.width) projected[y * roi.width + x] = mask[sy * workingRoi.width + sx]!;
+        }
+      }
+      return projected;
+    };
+
+    const alpha = (resolvedNative
+      ? resolvedNative.alpha
+      : patch.mask ? project(patch.mask) : new Uint8Array(roi.width * roi.height).fill(255)).slice();
+
+    const stepLimit = patch.nativeWriteLimit?.(roi, sizeStub);
+    let assetAlphaNarrowed = false;
+    if (stepLimit) {
+      for (let i = 0; i < alpha.length; i += 1) {
+        const next = Math.min(alpha[i]!, stepLimit[i]!);
+        if (next !== alpha[i]) assetAlphaNarrowed = true;
+        alpha[i] = next;
+      }
+    }
+    if (patch.nativeProtection) {
+      const cover = patch.nativeProtection(roi, nativeSize);
+      if (!cover || cover.length !== alpha.length) continue;
+      for (let i = 0; i < alpha.length; i += 1) {
+        if (cover[i]) {
+          if (alpha[i]) assetAlphaNarrowed = true;
+          alpha[i] = 0;
+        }
+      }
+    }
+    if (!alpha.some(Boolean)) continue;
+
+    let roiData: Uint8Array;
+    const roiInsideRect = roi.x >= rect.x && roi.y >= rect.y
+      && roi.x + roi.width <= rect.x + rect.width && roi.y + roi.height <= rect.y + rect.height;
+    if (roiInsideRect) {
+      roiData = new Uint8Array(roi.width * roi.height * 4);
+      for (let y = 0; y < roi.height; y += 1) {
+        const srcOff = ((roi.y - rect.y + y) * rect.width + (roi.x - rect.x)) * 4;
+        roiData.set(out.subarray(srcOff, srcOff + roi.width * 4), y * roi.width * 4);
+      }
+    } else {
+      const fetched = await readNativeRect(roi);
+      if (!fetched) return null;
+      roiData = fetched.slice();
+      for (let y = iy0; y < iy1; y += 1) {
+        const srcOff = ((y - rect.y) * rect.width + (ix0 - rect.x)) * 4;
+        const dstOff = ((y - roi.y) * roi.width + (ix0 - roi.x)) * 4;
+        roiData.set(out.subarray(srcOff, srcOff + (ix1 - ix0) * 4), dstOff);
+      }
+    }
+
+    const ring = !assetAlphaNarrowed && resolvedNative?.band
+      ? resolvedNative.band
+      : !assetAlphaNarrowed && patch.band
+        ? project(patch.band)
+        : computeRing(alpha, roi.width, roi.height, DEFAULT_MATTE_BAND_PX);
+    const crop = { ...roi, roi, data: roiData };
+    const replayed = replayContainAssetCrop({
+      rgbCrop: crop,
+      alpha,
+      ring,
+      asset: replay.asset,
+      fit: replay.kind === 'flat-asset' ? replay.fit : (replay.fit ?? 'contain'),
+      finish: replay.finish,
+      insetPx: replay.insetPx,
+      ...(replay.box ? { box: replay.box } : {}),
+      photoSize: nativeSize,
+    });
+    if (!replayed) continue;
+
+    const localRoi: PixelRect = { x: 0, y: 0, width: roi.width, height: roi.height };
+    const baseCrop: RgbaImage = { width: roi.width, height: roi.height, data: roiData };
+    const composited = compositeDetailTransferPatch({
+      destination: baseCrop, roi: localRoi, alpha, patch: replayed,
+      workingSource: null, detail: 'none', inwardFeatherPx: 0,
+    }).raster;
+    const constrained = constrainMatteWrites(baseCrop, composited, localRoi, stepLimit, patch.preserveAlpha);
+    const scale = Math.max(1, Math.min(nativeSize.width / patch.sourceSize.width, nativeSize.height / patch.sourceSize.height));
+    const finalCrop = patch.blend
+      ? applyLayerBlend(baseCrop, constrained, localRoi, alpha, patch.blend, stepLimit, scale)
+      : constrained;
+
+    for (let y = iy0; y < iy1; y += 1) {
+      const srcOff = ((y - roi.y) * roi.width + (ix0 - roi.x)) * 4;
+      const dstOff = ((y - rect.y) * rect.width + (ix0 - rect.x)) * 4;
+      out.set(finalCrop.data.subarray(srcOff, srcOff + (ix1 - ix0) * 4), dstOff);
+    }
+  }
+
+  return out;
 }

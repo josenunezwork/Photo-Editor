@@ -502,7 +502,20 @@ async function renderCompetingSources(input: RunLayerCompetitionInput, rgbCrop: 
         let matte = removal?.matte ?? input.matte;
         if (scope && stage) matte = { ...matte, alpha: limitWriteAlpha(matte.alpha, scope(stage.grid, matte.roi)) };
         const structural = 'fill' in proposal.source && isStructuralRemovalFill(proposal.source.fill);
-        if (!removal && (settings || structural) && limit) matte = { ...matte, alpha: limitWriteAlpha(matte.alpha, limit) };
+        const asset = 'asset' in proposal.source;
+        const assetScopeLimit = asset && matte.writeScope
+          ? matte.writeScope(stage?.grid ?? 'working', matte.roi, undefined, false)
+          : undefined;
+        const matteLimit = asset ? assetScopeLimit : (settings || structural) ? limit : undefined;
+        if (!removal && matteLimit) {
+          const clamped = limitWriteAlpha(matte.alpha, matteLimit);
+          const narrowed = asset && clamped.some((value, i) => value !== matte.alpha[i]);
+          matte = {
+            ...matte,
+            alpha: clamped,
+            ...(narrowed ? { band: computeRing(clamped, matte.roi.width, matte.roi.height, DEFAULT_MATTE_BAND_PX) } : {}),
+          };
+        }
         if (removal && limit && !matte.alpha.some(Boolean)) {
           throw new SourceUnavailableError(proposal.sourceKind, 'The mark has no writable pixels.');
         }

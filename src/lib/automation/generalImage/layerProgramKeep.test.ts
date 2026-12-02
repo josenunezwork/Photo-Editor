@@ -5,7 +5,10 @@ import {
   type GeneralImageRetainedFrame,
 } from './framing';
 import {
+  bindNativePreviewOperationRaster,
   buildLayerProgramOperationRaster,
+  getNativePreviewOperationRaster,
+  isNativeResolutionKeepExecution,
   issueLayerProgramFrameKeep,
 } from './layerProgramKeep';
 import type { LayerProgramExecutionResult } from './layerProgramRunner';
@@ -264,5 +267,60 @@ describe('layerProgramKeep', () => {
     expect(issuedReframed).not.toBeNull();
     expect(issuedReframed!.frameKeep.requestedSize).toEqual({ width: 20, height: 20 });
     expect(verifyGeneralImageFrameKeep(issuedReframed!.frameKeep, binding, sourcePixels, issuedReframed!.pixels)).toBe(true);
+  });
+
+  it('classifies native-resolution asset replays honestly and binds preview operation rasters by identity', () => {
+    const nativeSize = { width: 4000, height: 4000 };
+    const workingSize = { width: 1000, height: 1000 };
+    const roi = { x: 700, y: 100, width: 100, height: 100 }; // maps to 400x400 native
+    const alpha = new Uint8Array(100 * 100).fill(255);
+    const band = new Uint8Array(100 * 100);
+    const makeAssetExec = (assetEdge: number) => makeExecution({
+      raster: { width: workingSize.width, height: workingSize.height, data: makeSolidRgba(16, 16, [120, 130, 140]) },
+      retainedPatches: [{
+        layerId: 'badge',
+        section: 'pre',
+        sourceSize: workingSize,
+        roi,
+        patch: { width: 100, height: 100, data: makeSolidRgba(100, 100, [200, 30, 30]) },
+        workingSource: null,
+        alpha,
+        band,
+        detail: 'none',
+        nativeReplay: {
+          kind: 'flat-asset',
+          asset: { width: assetEdge, height: assetEdge, data: makeSolidRgba(assetEdge, assetEdge, [200, 30, 30]) },
+          fit: 'contain',
+          finish: 'decal',
+          insetPx: 0,
+        },
+      }],
+    });
+
+    // 400x400 asset into 400x400 native region replays at 1:1 native resolution.
+    expect(isNativeResolutionKeepExecution(makeAssetExec(400), nativeSize)).toBe(true);
+    // Tiny 64x64 asset stretched into 400x400 native region is upscaled > 1.25x, so keep the lower-resolution notice.
+    expect(isNativeResolutionKeepExecution(makeAssetExec(64), nativeSize)).toBe(false);
+    // A plain working-grid raster patch with no native replay is NOT native resolution.
+    const workingOnlyExec = makeExecution({
+      retainedPatches: [{
+        layerId: 'gen',
+        section: 'pre',
+        sourceSize: workingSize,
+        roi,
+        patch: { width: 100, height: 100, data: makeSolidRgba(100, 100, [200, 30, 30]) },
+        workingSource: null,
+        alpha,
+        band,
+        detail: 'match-grain',
+      }],
+    });
+    expect(isNativeResolutionKeepExecution(workingOnlyExec, nativeSize)).toBe(false);
+
+    const pixels = encodeGeneralImagePixels(16, 16, makeSolidRgba(16, 16, [100, 100, 100]))!;
+    const opRaster = buildLayerProgramOperationRaster(makeAssetExec(400));
+    bindNativePreviewOperationRaster(pixels, opRaster);
+    expect(getNativePreviewOperationRaster(pixels)).toBe(opRaster);
+    expect(getNativePreviewOperationRaster({ ...pixels })).toBeUndefined();
   });
 });

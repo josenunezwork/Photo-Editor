@@ -2,7 +2,8 @@ import { compositeProductPreviewCrop, getCompositeProductPreview, projectComposi
 import { observeHistoryCommandUndo } from '@/state/history';
 import { mapCreativeAssignmentTreatmentV1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
 import { isIdentityGeneralImageFrameTransform, sameFrameSize, verifyGeneralImageFrameKeep, type GeneralImageFrameKeep } from '@/lib/automation/generalImage/framing';
-import type { GeneralImageRetainedMaskedAdjustment } from '@/lib/automation/generalImage/operationPlanRunner';
+import { getNativePreviewOperationRaster } from '@/lib/automation/generalImage/layerProgramKeep';
+import { renderNativeAssetInspectionRect, type GeneralImageRetainedMaskedAdjustment } from '@/lib/automation/generalImage/operationPlanRunner';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY } from '@/lib/automation/generalImage/layerProgramCopy';
 import { projectWriteScope } from '@/lib/automation/generalImage/matteExpr';
 import { GENERAL_IMAGE_REMOVAL_MAX_CROP } from '@/lib/automation/generalImage/operationRemoval';
@@ -400,6 +401,19 @@ export async function renderGeneralImageNativePreviewPngAsync(
   if (!original) return null;
   const { preparePixelsInWorker } = await import('@/lib/automation/generalImage/pixelPreparationClient');
   const size = { width: scaled.plan.documentWidth, height: scaled.plan.documentHeight };
+  const operationRaster = getNativePreviewOperationRaster(pixels);
+  if (operationRaster) {
+    const replayed = await renderNativeAssetInspectionRect({
+      operationRaster,
+      nativeSize: size,
+      rect,
+      originalRect: original,
+      readNativeRect: roi => scaled.readOriginal(roi),
+    });
+    if (replayed) {
+      return preparePixelsInWorker({ kind: 'png', width: rect.width, height: rect.height, rgba: replayed });
+    }
+  }
   const product = compositeProductPreviewCrop(pixels, size, rect);
   return preparePixelsInWorker({ kind: 'nativeScaled', original, source: scaled.requestSourceRgba, candidate: pixels,
     documentWidth: size.width, documentHeight: size.height, rect, ...(product ? { product } : {}) });
@@ -420,9 +434,25 @@ export async function renderGeneralImageInspectionPair(
   const { preparePixelsInWorker } = await import('@/lib/automation/generalImage/pixelPreparationClient');
   const before = await preparePixelsInWorker({ kind: 'png', width: rect.width, height: rect.height, rgba: original.slice() });
   const size = { width: scaled.plan.documentWidth, height: scaled.plan.documentHeight };
-  const product = compositeProductPreviewCrop(pixels, size, rect);
-  const after = await preparePixelsInWorker({ kind: 'nativeScaled', original, source: scaled.requestSourceRgba, candidate: pixels,
-    documentWidth: size.width, documentHeight: size.height, rect, ...(product ? { product } : {}) });
+  const operationRaster = getNativePreviewOperationRaster(pixels);
+  let after: Uint8Array | null = null;
+  if (operationRaster) {
+    const replayed = await renderNativeAssetInspectionRect({
+      operationRaster,
+      nativeSize: size,
+      rect,
+      originalRect: original,
+      readNativeRect: roi => scaled.readOriginal(roi),
+    });
+    if (replayed) {
+      after = await preparePixelsInWorker({ kind: 'png', width: rect.width, height: rect.height, rgba: replayed });
+    }
+  }
+  if (!after) {
+    const product = compositeProductPreviewCrop(pixels, size, rect);
+    after = await preparePixelsInWorker({ kind: 'nativeScaled', original, source: scaled.requestSourceRgba, candidate: pixels,
+      documentWidth: size.width, documentHeight: size.height, rect, ...(product ? { product } : {}) });
+  }
   return before && after && scaled.isCurrent() ? { before, after } : null;
 }
 

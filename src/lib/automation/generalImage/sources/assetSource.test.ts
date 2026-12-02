@@ -10,6 +10,7 @@ import { createLayerRenderCache, executeLayerProgram } from '@/lib/automation/ge
 import type { LayerProgram, PartAtlas, RgbCrop } from '@/lib/automation/generalImage/layerProgramTypes';
 import { compositeBrandMarkChannel, measurePlacedArtworkGradientCorrelation } from '@/lib/automation/generalImage/logoPlacement';
 import { computeRing } from '@/lib/automation/generalImage/matteExpr';
+import { renderNativeAssetInspectionRect } from '@/lib/automation/generalImage/operationPlanRunner';
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import { executeMarkReplaceSandwich, replayContainAssetCrop } from './assetSource';
 import { proposeLayerCandidates, runLayerCompetition } from './compete';
@@ -854,6 +855,381 @@ it('matches cold native byte for byte on Ask Keep for flat contain, corner-inset
   }
 });
 
+it('fits asset artwork into the writeScope-clamped region in preview, competition, and native Keep', async () => {
+  const makeDoorScene = (scale: number) => {
+    const width = Math.round(120 * scale);
+    const height = Math.round(200 * scale);
+    const data = new Uint8Array(width * height * 4);
+    const door = new Uint8Array(width * height);
+    const nearBox = new Uint8Array(width * height);
+    const dX0 = Math.round(20 * scale), dX1 = Math.round(100 * scale);
+    const dY0 = Math.round(10 * scale), dY1 = Math.round(190 * scale);
+    const nX0 = Math.round(36 * scale), nX1 = Math.round(84 * scale);
+    const nY0 = Math.round(132 * scale), nY1 = Math.round(156 * scale);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const i = y * width + x;
+        const inDoor = x >= dX0 && x < dX1 && y >= dY0 && y < dY1;
+        const inNear = x >= nX0 && x < nX1 && y >= nY0 && y < nY1;
+        const grain = ((x * 7 + y) % 11) - 5;
+        // Dark outer frame around the door mimics cabinet seams and kickplate.
+        const rgb = inDoor ? [112 + grain, 105 + grain, 102 + grain] : [45, 42, 40];
+        data.set([rgb[0]!, rgb[1]!, rgb[2]!, 255], i * 4);
+        if (inDoor) door[i] = 255;
+        if (inNear) nearBox[i] = 255;
+      }
+    }
+    return { raster: { width, height, data }, door, nearBox, nearRect: { x: nX0, y: nY0, width: nX1 - nX0, height: nY1 - nY0 } };
+  };
+  const makeWhiteLabel = () => {
+    const width = 60, height = 30;
+    const data = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const i = (y * width + x) * 4;
+        const border = x < 2 || x >= width - 2 || y < 2 || y >= height - 2;
+        const letter = y >= 10 && y < 20 && ((x >= 14 && x < 22) || (x >= 28 && x < 36) || (x >= 40 && x < 46));
+        const v = border || letter ? 20 : 250;
+        data.set([v, v, v, 255], i);
+      }
+    }
+    return { width, height, data };
+  };
+  const cropMask = (mask: Uint8Array, width: number, roi?: { x: number; y: number; width: number; height: number }) => {
+    if (!roi) return mask;
+    const out = new Uint8Array(roi.width * roi.height);
+    for (let y = 0; y < roi.height; y++) {
+      const offset = (roi.y + y) * width + roi.x;
+      out.set(mask.subarray(offset, offset + roi.width), y * roi.width);
+    }
+    return out;
+  };
+  const working = makeDoorScene(1);
+  const native = makeDoorScene(2);
+  const label = makeWhiteLabel();
+  const atlas: PartAtlas = {
+    workingSize: working.raster,
+    nativeSize: native.raster,
+    listParts: () => ['door'],
+    listPicks: () => [],
+    isReliable: () => true,
+    getMask: (_ref, grid, roi) => {
+      const scene = grid === 'working' ? working : native;
+      // Mirrors sceneModelBuilder: working returns the unclamped part mask while native-roi clamps by writeScope.
+      const base = grid === 'working' ? scene.door : scene.nearBox;
+      return cropMask(base, scene.raster.width, roi);
+    },
+    getWriteScope: () => (grid, roi) => {
+      const scene = grid === 'working' ? working : native;
+      return cropMask(scene.nearBox, scene.raster.width, roi);
+    },
+  };
+  const program: LayerProgram = {
+    programId: 'near-scoped-white-label',
+    sourceSha256: 'c'.repeat(64),
+    steerEpoch: 0,
+    intent: [],
+    queries: [],
+    attempts: [],
+    post: [],
+    reframe: null,
+    pre: [{
+      id: 'place-label',
+      kind: 'patch',
+      where: { part: 'door' },
+      source: { asset: 'logo', fit: 'contain' },
+      detail: 'none',
+    }],
+  };
+  const run = (src: Parameters<typeof runSource>[0], crop: RgbCrop, alpha: Uint8Array, ring: Uint8Array) =>
+    runSourceWithContext(src, crop, alpha, ring, { resolveAsset: () => label });
+
+  const assertWhiteLabelInsideNear = (raster: { width: number; height: number; data: Uint8Array }, scene: ReturnType<typeof makeDoorScene>) => {
+    let bright = 0;
+    let darkInk = 0;
+    for (let y = 0; y < scene.raster.height; y++) {
+      for (let x = 0; x < scene.raster.width; x++) {
+        const i = y * scene.raster.width + x;
+        const p = i * 4;
+        if (!scene.nearBox[i]) {
+          expect(raster.data.subarray(p, p + 4)).toEqual(scene.raster.data.subarray(p, p + 4));
+          continue;
+        }
+        const lum = raster.data[p]!;
+        if (lum >= 210) bright++;
+        if (lum <= 60) darkInk++;
+      }
+    }
+    expect(bright).toBeGreaterThan(scene.nearRect.width * scene.nearRect.height * 0.45);
+    expect(darkInk).toBeGreaterThan(scene.nearRect.width * scene.nearRect.height * 0.08);
+  };
+
+  const draft = await executeLayerProgram({
+    program, atlas, target: 'preview',
+    workingSource: working.raster, nativeSource: native.raster,
+    cache: createLayerRenderCache(), resolveMatte: adaptResolveMatteForRunner(), runSource: run,
+  });
+  assertWhiteLabelInsideNear(draft.raster, working);
+
+  const retained = buildLayerProgramOperationRaster(draft);
+  const publication = await renderNativeLayerProgramPublication(
+    native.raster, retained.programSteps!, AbortSignal.timeout(10_000),
+  );
+  assertWhiteLabelInsideNear(publication.after, native);
+
+  const cold = await executeLayerProgram({
+    program, atlas, target: 'native-keep',
+    workingSource: working.raster, nativeSource: native.raster,
+    cache: createLayerRenderCache(), resolveMatte: adaptResolveMatteForRunner(), runSource: run,
+  });
+  expect(publication.after.data).toEqual(cold.raster.data);
+
+  // Also verify runLayerCompetition clamps asset matte by writeLimit before rendering.
+  const layer = program.pre[0] as Extract<LayerProgram['pre'][number], { kind: 'patch' }>;
+  const rawMatte = adaptResolveMatteForRunner()(layer.where, undefined, atlas, 'working');
+  const competed = await runLayerCompetition({
+    layer,
+    intent: 'Place the attached white label below the handle.',
+    baseRaster: working.raster,
+    matte: rawMatte,
+    proposals: proposeLayerCandidates(layer),
+    sharePreviews: false,
+    writeLimit: () => cropMask(working.nearBox, working.raster.width, rawMatte.roi),
+    runSource: run,
+  });
+  expect(competed).not.toBeNull();
+  assertWhiteLabelInsideNear(competed!.winner.raster, working);
+});
+
+it('preserves textured printed surfaces under transparent artwork without matte blobs or print bleed-through', async () => {
+  const width = 120, height = 120;
+  const data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 4;
+      // Multi-color printed tin lid: yellow corner, magenta field, white ribbon with black stripe.
+      const rgb = y < 40 && x >= 70
+        ? [238, 212, 72]
+        : y >= 82
+          ? (x % 12 < 4 ? [30, 28, 28] : [235, 233, 228])
+          : [145, 56, 108];
+      data.set([rgb[0]!, rgb[1]!, rgb[2]!, 255], i);
+    }
+  }
+  const crop: RgbCrop = { width, height, roi: { x: 0, y: 0, width, height }, data };
+  const alpha = new Uint8Array(width * height);
+  // Larger irregular matte covering both magenta field and white/black ribbon below.
+  for (let y = 20; y < 100; y++) {
+    for (let x = 20; x < 100; x++) {
+      alpha[y * width + x] = 255;
+    }
+  }
+  // Adversarial same-color protected pixel right outside the matte edge.
+  alpha[20 * width + 20] = 0;
+  const ring = computeRing(alpha, width, height, 8);
+  // Circular red badge with transparent corners (like badge-new.png).
+  const artSize = 80;
+  const artData = new Uint8Array(artSize * artSize * 4);
+  for (let y = 0; y < artSize; y++) {
+    for (let x = 0; x < artSize; x++) {
+      const dist = Math.hypot(x + 0.5 - artSize / 2, y + 0.5 - artSize / 2);
+      if (dist <= 32) {
+        artData.set([210, 28, 32, 255], (y * artSize + x) * 4);
+      }
+    }
+  }
+  const result = await runSourceWithContext(
+    { asset: 'badge', fit: 'contain' },
+    crop,
+    alpha,
+    ring,
+    { resolveAsset: () => ({ width: artSize, height: artSize, data: artData }) },
+  );
+  // Transparent corner inside alpha (on the printed ribbon at y=95, x=25) must remain byte-exact to the photo.
+  let transparentChanged = 0;
+  let badgeRedMin = 255;
+  let badgeRedMax = 0;
+  for (let y = 20; y < 100; y++) {
+    for (let x = 20; x < 100; x++) {
+      const dist = Math.hypot(x - 20 + 0.5 - artSize / 2, y - 20 + 0.5 - artSize / 2);
+      const p = (y * width + x) * 4;
+      if (dist > 34) {
+        if (result.data[p] !== data[p] || result.data[p + 1] !== data[p + 1] || result.data[p + 2] !== data[p + 2]) {
+          transparentChanged++;
+        }
+      } else if (dist < 28) {
+        badgeRedMin = Math.min(badgeRedMin, result.data[p]!);
+        badgeRedMax = Math.max(badgeRedMax, result.data[p]!);
+      }
+    }
+  }
+  expect(transparentChanged).toBe(0);
+  // Underlying yellow/magenta/black printed artwork must not bleed strongly through the opaque red badge.
+  expect(badgeRedMax - badgeRedMin).toBeLessThanOrEqual(8);
+  // Outside matte stays byte-exact.
+  expect(result.data.subarray((20 * width + 20) * 4, (20 * width + 20) * 4 + 4))
+    .toEqual(data.subarray((20 * width + 20) * 4, (20 * width + 20) * 4 + 4));
+});
+
+it('matches ribbed metal shading and keeps white labels bright on dark wood while leaving flat studio backdrops byte-identical', async () => {
+  const width = 140, height = 100;
+  const alpha = new Uint8Array(width * height);
+  for (let y = 20; y < 80; y++) for (let x = 10; x < 130; x++) alpha[y * width + x] = 255;
+  const ring = computeRing(alpha, width, height, 8);
+  const labelW = 120, labelH = 60;
+  const labelData = new Uint8Array(labelW * labelH * 4);
+  for (let y = 0; y < labelH; y++) {
+    for (let x = 0; x < labelW; x++) {
+      const i = (y * labelW + x) * 4;
+      const isText = y >= 22 && y < 38 && x >= 45 && x < 75;
+      const v = isText ? 20 : 248;
+      labelData.set([v, v, v, 255], i);
+    }
+  }
+  const label = { width: labelW, height: labelH, data: labelData };
+
+  // 1. Ribbed metal door (4 px flutes + horizontal lighting gradient).
+  const ribbedData = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const grad = Math.round(((x / width) - 0.5) * 32);
+      const flute = [28, 12, -32, -8][x % 4]!;
+      const v = Math.max(40, Math.min(240, 170 + grad + flute));
+      ribbedData.set([v, v, v, 255], (y * width + x) * 4);
+    }
+  }
+  const ribbedRes = await runSourceWithContext(
+    { asset: 'label', fit: 'contain' },
+    { width, height, roi: { x: 0, y: 0, width, height }, data: ribbedData },
+    alpha,
+    ring,
+    { resolveAsset: () => label },
+  );
+  // White area on flute crests (x % 4 === 0) must be measurably brighter than flute troughs (x % 4 === 2),
+  // and right side (brighter light) brighter than left side, while staying white.
+  let crestSum = 0, crestN = 0, troughSum = 0, troughN = 0;
+  let leftSum = 0, leftN = 0, rightSum = 0, rightN = 0;
+  for (let y = 26; y < 38; y++) {
+    for (let x = 18; x < 122; x++) {
+      if (x >= 50 && x < 90) continue; // skip black text
+      const v = ribbedRes.data[(y * width + x) * 4]!;
+      if (x % 4 === 0) { crestSum += v; crestN++; }
+      if (x % 4 === 2) { troughSum += v; troughN++; }
+      if (x < 45) { leftSum += v; leftN++; }
+      if (x > 95) { rightSum += v; rightN++; }
+    }
+  }
+  expect(crestSum / crestN).toBeGreaterThan(troughSum / troughN + 5);
+  expect(rightSum / rightN).toBeGreaterThan(leftSum / leftN + 3);
+  expect(troughSum / troughN).toBeGreaterThan(220);
+
+  // 2. Dark wood locker door: white label must stay white (not darkened to wood albedo) and keep dark ink crisp.
+  const woodData = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const grad = Math.round(((x / width) - 0.5) * 16);
+      const grain = ((x * 5 + y) % 9) - 4;
+      woodData.set([96 + grad + grain, 89 + grad + grain, 85 + grad + grain, 255], (y * width + x) * 4);
+    }
+  }
+  const woodRes = await runSourceWithContext(
+    { asset: 'label', fit: 'contain' },
+    { width, height, roi: { x: 0, y: 0, width, height }, data: woodData },
+    alpha,
+    ring,
+    { resolveAsset: () => label },
+  );
+  const whiteSample = woodRes.data[(28 * width + 25) * 4]!;
+  const inkSample = woodRes.data[(50 * width + 70) * 4]!;
+  expect(whiteSample).toBeGreaterThan(230);
+  expect(inkSample).toBeLessThan(35);
+
+  // 3. Flat white studio backdrop control: zero shading modulation, exact digital ink.
+  const flatData = new Uint8Array(width * height * 4).fill(255);
+  const flatRes = await runSourceWithContext(
+    { asset: 'label', fit: 'contain' },
+    { width, height, roi: { x: 0, y: 0, width, height }, data: flatData },
+    alpha,
+    ring,
+    { resolveAsset: () => label },
+  );
+  expect(flatRes.data[(28 * width + 25) * 4]).toBe(248);
+  expect(flatRes.data[(50 * width + 70) * 4]).toBe(20);
+});
+
+it('fits opaque rectangular artwork into the inscribed interior of rounded or irregular mattes without chopping borders', async () => {
+  const width = 160, height = 100;
+  const bgData = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const rib = Math.round(14 * Math.sin((x / 6) * Math.PI * 2));
+      const v = 175 + rib;
+      bgData.set([v, v, v, 255], (y * width + x) * 4);
+    }
+  }
+  const crop: RgbCrop = { width, height, roi: { x: 0, y: 0, width, height }, data: bgData };
+  // Rounded-rectangle sticker matte (120x60 bbox) with 10px rounded corners and a 2px top-left edge notch.
+  const alpha = new Uint8Array(width * height);
+  const bx = 20, by = 20, bw = 120, bh = 60, cr = 10;
+  for (let y = by; y < by + bh; y++) {
+    for (let x = bx; x < bx + bw; x++) {
+      const dx = Math.max(0, bx + cr - x, x - (bx + bw - 1 - cr));
+      const dy = Math.max(0, by + cr - y, y - (by + bh - 1 - cr));
+      if (dx * dx + dy * dy <= cr * cr) {
+        if (y < by + 2 && x < bx + 40) continue;
+        alpha[y * width + x] = 255;
+      }
+    }
+  }
+  const ring = computeRing(alpha, width, height, 8);
+
+  // Opaque rectangular label with a 12px dark border on all four sides and white interior.
+  const lw = 240, lh = 120;
+  const labelData = new Uint8Array(lw * lh * 4);
+  for (let y = 0; y < lh; y++) {
+    for (let x = 0; x < lw; x++) {
+      const isBorder = x < 12 || x >= lw - 12 || y < 12 || y >= lh - 12;
+      labelData.set(isBorder ? [20, 20, 20, 255] : [250, 250, 245, 255], (y * lw + x) * 4);
+    }
+  }
+  const result = await runSourceWithContext(
+    { asset: 'label', fit: 'contain' },
+    crop,
+    alpha,
+    ring,
+    { resolveAsset: () => ({ width: lw, height: lh, data: labelData }) },
+  );
+  expect({ hasSurface: Boolean(result.surfaceAsset), hasFlat: Boolean(result.flatAsset) }).toEqual({ hasSurface: false, hasFlat: true });
+
+  // Find the actual changed bounding box of the placed label.
+  let minX = width, minY = height, maxX = -1, maxY = -1;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const p = (y * width + x) * 4;
+      if (result.data[p] !== bgData[p] || result.data[p + 1] !== bgData[p + 1] || result.data[p + 2] !== bgData[p + 2]) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  expect(maxX - minX + 1).toBeGreaterThanOrEqual(90);
+  expect(maxY - minY + 1).toBeGreaterThanOrEqual(45);
+  // Every corner and perimeter pixel of the placed label must be an intact dark border pixel, not chopped by the rounded matte.
+  for (const [cx, cy] of [[minX, minY], [maxX, minY], [minX, maxY], [maxX, maxY]] as const) {
+    expect(result.data[(cy * width + cx) * 4]!).toBeLessThan(85);
+  }
+  for (let x = minX; x <= maxX; x++) {
+    expect(result.data[(minY * width + x) * 4]!).toBeLessThan(85);
+    expect(result.data[(maxY * width + x) * 4]!).toBeLessThan(85);
+  }
+  for (let y = minY; y <= maxY; y++) {
+    expect(result.data[(y * width + minX) * 4]!).toBeLessThan(85);
+    expect(result.data[(y * width + maxX) * 4]!).toBeLessThan(85);
+  }
+});
+
 it('places fit:mark proportionately clear of hardware without flattening wood grain, places in perspective above vents on tilted panels, and avoids clipping notched corners', async () => {
   const cropMask = (mask: Uint8Array, width: number, roi?: { x: number; y: number; width: number; height: number }) => {
     if (!roi) return mask;
@@ -1026,6 +1402,15 @@ it('places fit:mark proportionately clear of hardware without flattening wood gr
       writePermissionMask: { size: native.raster, alpha: native.allowed },
     });
     expect(publication.after.data).toEqual(cold.raster.data);
+    const nativeRect = { x: 0, y: 0, width: native.raster.width, height: native.raster.height };
+    const inspected = await renderNativeAssetInspectionRect({
+      operationRaster: retained,
+      nativeSize: native.raster,
+      rect: nativeRect,
+      originalRect: native.raster.data,
+      readNativeRect: async () => null,
+    });
+    expect(inspected).toEqual(publication.after.data);
     let placedAboveVents = 0;
     for (let y = 0; y < native.raster.height; y++) {
       for (let x = 0; x < native.raster.width; x++) {

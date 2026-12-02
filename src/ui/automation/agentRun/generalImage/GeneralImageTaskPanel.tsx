@@ -1756,6 +1756,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       && !selected.composition
       && !selected.nativeAdjustmentStep
       && !selected.stagedCompositionId
+      && !selected.nativeResolutionKeep
       && selected.measurement.changedPixels > 0,
   );
   const rawGateNotes = (view?.delivery?.candidateId === selected?.id ? view?.delivery?.notes : undefined)
