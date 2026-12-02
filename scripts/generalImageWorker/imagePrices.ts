@@ -151,28 +151,56 @@ export function geminiImageCostBound(model: string, size: '1K' | '2K'): number |
   return Math.ceil(price.maxInput * 2 * price.input + GEMINI_IMAGE_MAX_OUTPUT_TOKENS * price.imageOutput + price.maxThought * price.textOutput + imageCost);
 }
 
-export const GEMINI_REGIONAL_LOW_MAX_OUTPUT_TOKENS = 2048;
+export type GeminiThinkingLevel = 'minimal' | 'medium';
+export const GEMINI_REGIONAL_LOW_MAX_OUTPUT_TOKENS = 3072;
+export const GEMINI_REGIONAL_MEDIUM_THOUGHT_TOKEN_ALLOWANCE = 1536;
 
-/** Low regional edits have two carrier images, no references or tools, and one bounded output. */
-export function geminiRegionalLowCostBound(model: string, width: number, height: number, textBytes: number): number | null {
-  return geminiRegionalCostBound(model, '1K', width, height, textBytes);
+/** Low regional edits have two carrier images, no references or tools, and one bounded output plus bounded medium-thinking allowance. */
+export function geminiRegionalLowCostBound(
+  model: string,
+  width: number,
+  height: number,
+  textBytes: number,
+  thinkingLevel: GeminiThinkingLevel = 'medium',
+): number | null {
+  return geminiRegionalCostBound(model, '1K', width, height, textBytes, thinkingLevel);
 }
 
-export function geminiRegional2KCostBound(model: string, width: number, height: number, textBytes: number): number | null {
-  return geminiRegionalCostBound(model, '2K', width, height, textBytes);
+export function geminiRegional2KCostBound(
+  model: string,
+  width: number,
+  height: number,
+  textBytes: number,
+  thinkingLevel: GeminiThinkingLevel = 'medium',
+): number | null {
+  return geminiRegionalCostBound(model, '2K', width, height, textBytes, thinkingLevel);
 }
 
-function geminiRegionalCostBound(model: string, size: '1K' | '2K', width: number, height: number, textBytes: number): number | null {
+function geminiRegionalCostBound(
+  model: string,
+  size: '1K' | '2K',
+  width: number,
+  height: number,
+  textBytes: number,
+  thinkingLevel: GeminiThinkingLevel = 'medium',
+): number | null {
   const imageCost = geminiImagePublishedPrice(model, size);
   if (imageCost === null || ![width, height, textBytes].every(Number.isSafeInteger)
-    || width < 1 || height < 1 || textBytes < 0) return null;
+    || width < 1 || height < 1 || textBytes < 0
+    || (thinkingLevel !== 'minimal' && thinkingLevel !== 'medium')) return null;
   if (model !== 'gemini-nano-banana-2.1' && model !== 'gemini-3.1-flash-lite-image') return null;
   const price = IMAGE_PRICES[model];
-  // Gemini documents 258 tokens per 768px tile and a combined output/thought limit.
-  // Count both images conservatively, round up edge tiles, and allow a second encoding and prompt framing.
+  // Gemini documents 258 tokens per 768px tile. Count both images conservatively, round up edge tiles,
+  // allow a second encoding and prompt framing, and add an explicit bounded thought allowance for medium thinking.
   const imageTokens = 2 * Math.ceil(width / 768) * Math.ceil(height / 768) * 258;
   const inputTokens = 2 * (imageTokens + textBytes + 512);
-  const bound = Math.ceil(inputTokens * price.input + GEMINI_REGIONAL_LOW_MAX_OUTPUT_TOKENS * price.imageOutput + imageCost);
+  const thoughtTokens = thinkingLevel === 'medium' ? GEMINI_REGIONAL_MEDIUM_THOUGHT_TOKEN_ALLOWANCE : 0;
+  const bound = Math.ceil(
+    inputTokens * price.input
+    + GEMINI_REGIONAL_LOW_MAX_OUTPUT_TOKENS * price.imageOutput
+    + thoughtTokens * price.textOutput
+    + imageCost,
+  );
   return Number.isSafeInteger(bound) ? bound : null;
 }
 

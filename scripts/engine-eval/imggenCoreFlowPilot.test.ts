@@ -307,7 +307,7 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
     expect(result.paidFinalMae!).toBeLessThan(result.localMae!);
   });
 
-  it('requests exact carrier pixel dimensions and aspect ratio in the Gemini Interactions wire payload', () => {
+  it('requests exact carrier pixel dimensions, aspect ratio, token headroom and task-aware thinking_level in the Gemini Interactions wire payload', () => {
     const raw = buildGeminiInteractionsRequestBody({
       provider: 'gemini',
       model: 'gemini-nano-banana-2.1',
@@ -325,11 +325,17 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
       store: boolean;
       tools: unknown[];
       input: Array<{ type: string; text?: string }>;
+      generation_config: { max_output_tokens: number; thinking_level: string; tool_choice: string };
       response_format: { aspect_ratio: string; image_size: string; mime_type: string };
     };
     expect(parsed.model).toBe('gemini-nano-banana-2.1');
     expect(parsed.store).toBe(false);
     expect(parsed.tools).toEqual([]);
+    expect(parsed.generation_config).toEqual({
+      max_output_tokens: 3072,
+      thinking_level: 'medium',
+      tool_choice: 'none',
+    });
     expect(parsed.response_format).toEqual({
       type: 'image',
       mime_type: 'image/jpeg',
@@ -342,6 +348,66 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
     expect(parsed.input.at(-1)?.text).toMatch(/^Generate the edited 1200x896 px photograph/u);
     expect(raw.match(/Generate the edited/gu)).toHaveLength(1);
     expect(raw.match(/\d+x\d+/gu)).toEqual(['1200x896', '1200x896']);
+
+    const expectedThinkingByKind = [
+      ['remove', 'medium'],
+      ['clean-plate', 'medium'],
+      ['surgical-repair', 'medium'],
+      ['add-integrate', 'medium'],
+      ['outpaint-frame', 'medium'],
+      ['composite-relight', 'minimal'],
+      ['paste-harmonize', 'minimal'],
+    ] as const;
+    for (const [kind, expectedThinking] of expectedThinkingByKind) {
+      const prompt = kind === 'add-integrate'
+        ? paidPatchPrompt({ kind, width: 1024, height: 1024, detail: 'a matte black recessed door handle' })
+        : paidPatchPrompt({ kind, width: 1024, height: 1024 });
+      const body = JSON.parse(buildGeminiInteractionsRequestBody({
+        provider: 'gemini',
+        model: 'gemini-nano-banana-2.1',
+        prompt,
+        patchKind: kind,
+        sourcePngBase64: 'AAAA',
+        maskPngBase64: 'BBBB',
+        carrierWidth: 1024,
+        carrierHeight: 1024,
+        ratio: '1:1',
+        imageSize: '1K',
+        quality: 'low',
+      })) as { generation_config: { max_output_tokens: number; thinking_level: string; tool_choice: string } };
+      expect(body.generation_config).toEqual({
+        max_output_tokens: 3072,
+        thinking_level: expectedThinking,
+        tool_choice: 'none',
+      });
+    }
+
+    const nonImageReply = parseGeminiPilotResponse({
+      provider: 'gemini',
+      model: 'gemini-nano-banana-2.1',
+      prompt: paidPatchPrompt({ kind: 'remove', width: 1024, height: 1024 }),
+      patchKind: 'remove',
+      sourcePngBase64: 'AAAA',
+      maskPngBase64: 'BBBB',
+      carrierWidth: 1024,
+      carrierHeight: 1024,
+      ratio: '1:1',
+      imageSize: '1K',
+      quality: 'low',
+    }, {
+      status: 'completed',
+      model: 'gemini-nano-banana-2.1',
+      finish_reason: 'NO_IMAGE',
+      steps: [{ type: 'thought' }, { type: 'model_output', content: [{ type: 'text', text: 'Private text reply' }] }],
+      usage: { total_output_tokens: 583, total_thought_tokens: 120 },
+    });
+    expect(nonImageReply).toMatchObject({
+      ok: false,
+      errorReason: 'gemini-missing-image',
+      finishReason: 'NO_IMAGE',
+      stepSummary: 'status=completed;model=match;steps=2(thought:1,model_output:1[text:1]);out=583;thought_tok=120',
+    });
+    expect(JSON.stringify(nonImageReply)).not.toContain('Private text reply');
   });
 
   it('isolates misaligned/failed cases, flushes spend-ledger.jsonl before & after every call, and registers shifted/rescaled/cropped JPEG responses', async () => {
@@ -669,11 +735,11 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
       .map(l => JSON.parse(l) as PilotSpendLedgerEntry);
     expect(overageLedger.some(e => e.event === 'call-settled' && e.settledMicros === SINGLE_CALL_ABORT_MICROS + 10)).toBe(true);
 
-    // Spend cap stop: cap $0.12 allows only 1 Gemini 1K regional-low reservation (~$0.097), then refuses remaining.
+    // Spend cap stop: cap $0.16 allows only 1 Gemini 1K regional reservation (~$0.146), then refuses remaining.
     const capOut = join(dir, 'cap');
     let capCalls = 0;
     const capReceipt = await runPilot(
-      parsePilotCliArgs(['--live', '--spend-cap', '0.12', '--provider', 'gemini', '--insertion-bank', dir, '--out', capOut]),
+      parsePilotCliArgs(['--live', '--spend-cap', '0.16', '--provider', 'gemini', '--insertion-bank', dir, '--out', capOut]),
       smokeCases,
       {
         invokeProvider: async () => {
@@ -1202,10 +1268,10 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
     expect(receipt.cases[1]!.retriesAttempted).toBe(0);
     expect(receipt.cases[1]!.errorClass).toBe('auth');
 
-    // Tight spend cap ($0.12 -> fits 1 quote of ~$0.104, NOT 2 quotes): retry MUST be blocked inside cap!
+    // Tight spend cap ($0.16 -> fits 1 quote of ~$0.146, NOT a retry after $0.045 settled): retry MUST be blocked inside cap!
     let tightCalls = 0;
     const tightReceipt = await runPilot(
-      parsePilotCliArgs(['--live', '--spend-cap', '0.12', '--provider', 'gemini', '--insertion-bank', dir, '--out', join(dir, 'out2')]),
+      parsePilotCliArgs(['--live', '--spend-cap', '0.16', '--provider', 'gemini', '--insertion-bank', dir, '--out', join(dir, 'out2')]),
       [smoke[0]!],
       {
         retryBackoffMs: 250,
