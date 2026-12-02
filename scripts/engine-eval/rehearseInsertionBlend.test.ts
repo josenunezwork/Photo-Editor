@@ -571,6 +571,8 @@ describe('rehearseInsertionBlend v2 default-route production callers', () => {
       expect(catFlat.observedMode).toBe('flat');
       expect(askFlat.placementCornerPxError).toBe(0);
       expect(catFlat.placementCornerPxError).toBe(0);
+      expect(askFlat.keepVsColdMaxDelta).toBe(0);
+      expect(catFlat.keepVsColdMaxDelta).toBe(0);
       expect(askFlat.native.outsideAuthorizedMaxDelta).toBe(0);
       expect(catFlat.native.outsideAuthorizedMaxDelta).toBe(0);
     }

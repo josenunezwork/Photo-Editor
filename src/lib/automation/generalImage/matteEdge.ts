@@ -456,6 +456,9 @@ function copyStandardLayerEdgeReplay(replay: StandardLayerEdgeReplay) {
       } : {}),
     };
   }
+  if (replay.kind === 'flat-asset') {
+    return { ...replay, asset: { ...replay.asset, data: replay.asset.data.slice() } };
+  }
   if (replay.kind === 'match-ring' || replay.kind === 'device-donor') return { ...replay };
   return {
     ...replay,

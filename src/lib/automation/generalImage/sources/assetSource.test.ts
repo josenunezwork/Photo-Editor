@@ -11,7 +11,8 @@ import type { LayerProgram, PartAtlas, RgbCrop } from '@/lib/automation/generalI
 import { compositeBrandMarkChannel, measurePlacedArtworkGradientCorrelation } from '@/lib/automation/generalImage/logoPlacement';
 import { computeRing } from '@/lib/automation/generalImage/matteExpr';
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
-import { executeMarkReplaceSandwich } from './assetSource';
+import { executeMarkReplaceSandwich, replayContainAssetCrop } from './assetSource';
+import { proposeLayerCandidates, runLayerCompetition } from './compete';
 import { runSource, runSourceWithContext } from './runSource';
 import { SourceUnavailableError, type GenerativeSourceRequest } from './types';
 
@@ -613,4 +614,242 @@ it('rejects adversarial clean-plate returns and protected/person overlaps fail-c
 
   expect(adversarialRejected).toBe(5);
   console.log(`markReplace adversarial guards reached=5 triggered=5 adversarialRejected=${adversarialRejected}`);
+});
+
+it('matches cold native byte for byte on Ask Keep for flat contain, corner-inset, and preview/native surface-detection disagreement', async () => {
+  const cropMask = (mask: Uint8Array, width: number, roi?: { x: number; y: number; width: number; height: number }) => {
+    if (!roi) return mask;
+    const out = new Uint8Array(roi.width * roi.height);
+    for (let y = 0; y < roi.height; y++) {
+      const offset = (roi.y + y) * width + roi.x;
+      out.set(mask.subarray(offset, offset + roi.width), y * roi.width);
+    }
+    return out;
+  };
+  const makeAsset = () => {
+    const width = 48, height = 24;
+    const data = new Uint8Array(width * height * 4);
+    for (let y = 3; y < height - 3; y++) {
+      for (let x = 3; x < width - 3; x++) {
+        const ink = x < 18 || y < 9 || y >= height - 9 || (x >= 30 && x < 38);
+        if (ink) data.set([26, 78, 172, 255], (y * width + x) * 4);
+      }
+    }
+    return { width, height, data };
+  };
+  const makeRectScene = (width: number, height: number, scale: number) => {
+    const data = new Uint8Array(width * height * 4);
+    const allowed = new Uint8Array(width * height);
+    const protect = new Uint8Array(width * height);
+    const x0 = Math.round(16 * scale), y0 = Math.round(14 * scale);
+    const x1 = Math.round(144 * scale), y1 = Math.round(114 * scale);
+    const notchX = Math.round(28 * scale), notchY = Math.round(32 * scale);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const i = y * width + x;
+        const p = i * 4;
+        const r = Math.min(240, 148 + ((x * 3 + y) % 19));
+        const g = Math.min(240, 144 + ((x + y * 2) % 17));
+        const b = Math.min(240, 138 + ((x * 2 + y * 3) % 15));
+        data.set([r, g, b, 255], p);
+        const inBox = x >= x0 && x < x1 && y >= y0 && y < y1;
+        const inNotch = inBox && x < notchX && y < notchY;
+        if (inBox && !inNotch) allowed[i] = 255;
+        else if (inNotch) protect[i] = 255;
+      }
+    }
+    return { raster: { width, height, data }, allowed, protect };
+  };
+  const art = makeAsset();
+  const run = (src: Parameters<typeof runSource>[0], crop: RgbCrop, alpha: Uint8Array, ring: Uint8Array) =>
+    runSourceWithContext(src, crop, alpha, ring, { resolveAsset: () => art });
+
+  // 1. Flat contain and corner-inset placements both replay natively and match cold native byte-for-byte.
+  for (const fit of ['contain', 'corner-inset'] as const) {
+    const working = makeRectScene(160, 128, 1);
+    const native = makeRectScene(240, 192, 1.5);
+    const atlas: PartAtlas = {
+      workingSize: working.raster,
+      nativeSize: native.raster,
+      listParts: () => ['slot', 'protected'],
+      listPicks: () => [],
+      isReliable: () => true,
+      getMask: (ref, grid, roi) => {
+        if (!('part' in ref)) return null;
+        const scene = grid === 'working' ? working : native;
+        const mask = ref.part === 'slot' ? scene.allowed : scene.protect;
+        return cropMask(mask, scene.raster.width, roi);
+      },
+    };
+    const program: LayerProgram = {
+      programId: `ask-flat-${fit}`,
+      sourceSha256: 'a'.repeat(64),
+      steerEpoch: 0,
+      intent: [],
+      queries: [],
+      attempts: [],
+      post: [],
+      reframe: null,
+      pre: [{
+        id: 'insert',
+        kind: 'patch',
+        where: { part: 'slot' },
+        protect: { part: 'protected' },
+        source: { asset: 'graphic', fit },
+        detail: 'none',
+      }],
+    };
+    const draft = await executeLayerProgram({
+      program, atlas, target: 'preview',
+      workingSource: working.raster, nativeSource: native.raster,
+      cache: createLayerRenderCache(), resolveMatte: adaptResolveMatteForRunner(), runSource: run,
+      writePermissionMask: { size: native.raster, alpha: native.allowed },
+    });
+    const retained = buildLayerProgramOperationRaster(draft);
+    expect(retained.programSteps?.[0]?.kind).toBe('masked-patch');
+    if (retained.programSteps?.[0]?.kind === 'masked-patch') {
+      expect(retained.programSteps[0].patch.nativeReplay?.kind).toBe('flat-asset');
+    }
+    const publication = await renderNativeLayerProgramPublication(
+      native.raster, retained.programSteps!, AbortSignal.timeout(10_000), native.allowed,
+    );
+    const cold = await executeLayerProgram({
+      program, atlas, target: 'native-keep',
+      workingSource: working.raster, nativeSource: native.raster,
+      cache: createLayerRenderCache(), resolveMatte: adaptResolveMatteForRunner(), runSource: run,
+      writePermissionMask: { size: native.raster, alpha: native.allowed },
+    });
+    expect(publication.after.data).toEqual(cold.raster.data);
+    for (let i = 0; i < native.allowed.length; i++) {
+      const p = i * 4;
+      expect(publication.after.data[p + 3]).toBe(native.raster.data[p + 3]);
+      if (!native.allowed[i] || native.protect[i]) {
+        expect(publication.after.data.subarray(p, p + 4)).toEqual(native.raster.data.subarray(p, p + 4));
+      }
+    }
+  }
+
+  // 2. Preview/native surface-detection disagreement in both directions matches cold native byte-for-byte.
+  for (const direction of ['working-flat-native-tilted', 'working-tilted-native-flat'] as const) {
+    const tilted = panel(direction === 'working-tilted-native-flat' ? 1 : 2);
+    const flat = makeRectScene(
+      direction === 'working-flat-native-tilted' ? 112 : 224,
+      direction === 'working-flat-native-tilted' ? 88 : 176,
+      direction === 'working-flat-native-tilted' ? 0.7 : 1.4,
+    );
+    const working = direction === 'working-flat-native-tilted'
+      ? { raster: flat.raster, allowed: flat.allowed }
+      : { raster: tilted.raster, allowed: tilted.allowed };
+    const native = direction === 'working-flat-native-tilted'
+      ? { raster: tilted.raster, allowed: tilted.allowed }
+      : { raster: flat.raster, allowed: flat.allowed };
+    const atlas: PartAtlas = {
+      workingSize: working.raster,
+      nativeSize: native.raster,
+      listParts: () => ['slot'],
+      listPicks: () => [],
+      isReliable: () => true,
+      getMask: (ref, grid, roi) => {
+        if (!('part' in ref) || ref.part !== 'slot') return null;
+        const scene = grid === 'working' ? working : native;
+        return cropMask(scene.allowed, scene.raster.width, roi);
+      },
+    };
+    const program: LayerProgram = {
+      programId: `ask-${direction}`,
+      sourceSha256: 'b'.repeat(64),
+      steerEpoch: 0,
+      intent: [],
+      queries: [],
+      attempts: [],
+      post: [],
+      reframe: null,
+      pre: [{
+        id: 'insert',
+        kind: 'patch',
+        where: { part: 'slot' },
+        source: operation,
+        detail: 'none',
+      }],
+    };
+    const draft = await executeLayerProgram({
+      program, atlas, target: 'preview',
+      workingSource: working.raster, nativeSource: native.raster,
+      cache: createLayerRenderCache(), resolveMatte: adaptResolveMatteForRunner(), runSource: run,
+      writePermissionMask: { size: native.raster, alpha: native.allowed },
+    });
+    const retained = buildLayerProgramOperationRaster(draft);
+    const expectedPreviewReplay = direction === 'working-flat-native-tilted' ? 'flat-asset' : 'surface-asset';
+    if (retained.programSteps?.[0]?.kind === 'masked-patch') {
+      expect(retained.programSteps[0].patch.nativeReplay?.kind).toBe(expectedPreviewReplay);
+    }
+    const publication = await renderNativeLayerProgramPublication(
+      native.raster, retained.programSteps!, AbortSignal.timeout(10_000), native.allowed,
+    );
+    const cold = await executeLayerProgram({
+      program, atlas, target: 'native-keep',
+      workingSource: working.raster, nativeSource: native.raster,
+      cache: createLayerRenderCache(), resolveMatte: adaptResolveMatteForRunner(), runSource: run,
+      writePermissionMask: { size: native.raster, alpha: native.allowed },
+    });
+    // Must not silently drop the graphic to unedited source when native falls back to flat.
+    expect(publication.after.data).not.toEqual(native.raster.data);
+    expect(publication.after.data).toEqual(cold.raster.data);
+    for (let i = 0; i < native.allowed.length; i++) {
+      if (!native.allowed[i]) {
+        const p = i * 4;
+        expect(publication.after.data.subarray(p, p + 4)).toEqual(native.raster.data.subarray(p, p + 4));
+      }
+    }
+  }
+
+  // 3. Flat-asset replay never triggers surface-shading competition variants.
+  {
+    const flatScene = makeRectScene(96, 80, 0.55);
+    const roi = { x: 0, y: 0, width: flatScene.raster.width, height: flatScene.raster.height };
+    const ring = computeRing(flatScene.allowed, roi.width, roi.height, 8);
+    const layer = {
+      id: 'place-logo',
+      kind: 'patch' as const,
+      where: { part: 'slot' },
+      source: { asset: 'graphic', fit: 'contain' as const },
+      detail: 'none' as const,
+    };
+    const proposals = proposeLayerCandidates(layer);
+    let renderedCount = 0;
+    const result = await runLayerCompetition({
+      layer,
+      intent: 'Place the graphic.',
+      baseRaster: flatScene.raster,
+      matte: { roi, alpha: flatScene.allowed, band: ring, reliable: true },
+      proposals,
+      sharePreviews: false,
+      runSource: (src, crop, alpha, r) => {
+        renderedCount++;
+        return runSourceWithContext(src, crop, alpha, r, { resolveAsset: () => art });
+      },
+    });
+    expect(proposals.length).toBeGreaterThanOrEqual(2);
+    expect(renderedCount).toBe(1);
+    expect(result?.candidates.length).toBe(1);
+    expect(result?.winner.nativeReplay?.kind).toBe('flat-asset');
+  }
+
+  // 4. Fail-closed mattePanel guard: an internal protected pixel inside a tilted matte panel
+  // causes replayContainAssetCrop to return null instead of falling back to flat placement.
+  {
+    const native = panel(2);
+    const protectedPixel = Math.floor(43 * 2) * native.raster.width + Math.floor(54 * 2);
+    native.allowed[protectedPixel] = 0;
+    const replayed = replayContainAssetCrop({
+      rgbCrop: native.raster,
+      alpha: native.allowed,
+      ring: new Uint8Array(native.allowed.length),
+      asset: graphic(1),
+      fit: 'contain',
+      finish: 'print',
+      insetPx: 2,
+    });
+    expect(replayed).toBeNull();
+  }
 });

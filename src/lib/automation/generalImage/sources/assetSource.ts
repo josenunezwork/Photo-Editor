@@ -574,6 +574,109 @@ export function replayLocalMarkReplaceCrop(input: {
   );
 }
 
+/**
+ * Renders an asset into `rgbCrop` using `fillMatchRing` backdrop matching and flat
+ * aspect-preserving framing (`contain` fallback or `corner-inset`).
+ */
+export function renderFlatAssetCrop(
+  rgbCrop: RgbCrop,
+  alpha: Uint8Array,
+  ring: Uint8Array,
+  asset: RgbaImage,
+  fit: 'contain' | 'corner-inset',
+): RgbCrop {
+  const box = maskBoundingBox(alpha, rgbCrop.width, rgbCrop.height, 1);
+  if (!box) return { ...rgbCrop, data: rgbCrop.data.slice() };
+  // Match the clean backdrop inside the matte before placing the transparent asset in linear light.
+  const base = fillMatchRing(rgbCrop, alpha, ring);
+  const insetFrac = fit === 'corner-inset' ? 0.06 : 0;
+  const padX = Math.floor(box.width * insetFrac);
+  const padY = Math.floor(box.height * insetFrac);
+  const availW = Math.max(1, box.width - padX * 2);
+  const availH = Math.max(1, box.height - padY * 2);
+  const scale = Math.min(availW / asset.width, availH / asset.height);
+  const dstW = Math.max(1, Math.floor(asset.width * scale));
+  const dstH = Math.max(1, Math.floor(asset.height * scale));
+  const transform = planGeneralImageFrame(
+    { width: asset.width, height: asset.height },
+    { width: dstW, height: dstH },
+    { kind: 'crop', centerX: 0.5, centerY: 0.5, zoom: 1, rotation: 0 },
+    null,
+  );
+  if (!transform) return base;
+  const rendered = renderGeneralImageFrame(asset, { width: dstW, height: dstH }, transform, null);
+  const dstX = box.x + Math.floor((box.width - dstW) / 2);
+  const dstY = box.y + Math.floor((box.height - dstH) / 2);
+  const out = base.data.slice();
+
+  for (let y = 0; y < dstH; y++) {
+    const cy = dstY + y;
+    if (cy < 0 || cy >= rgbCrop.height) continue;
+    for (let x = 0; x < dstW; x++) {
+      const cx = dstX + x;
+      if (cx < 0 || cx >= rgbCrop.width) continue;
+      if (alpha[cy * rgbCrop.width + cx]! === 0) continue;
+      const srcOff = (y * dstW + x) * 4;
+      const a = rendered[srcOff + 3]! / 255;
+      if (a <= 0) continue;
+      const dstOff = (cy * rgbCrop.width + cx) * 4;
+      for (let ch = 0; ch < 3; ch++) {
+        out[dstOff + ch] = encodeLinear(
+          SRGB8_TO_LINEAR[rendered[srcOff + ch]!]! * a + SRGB8_TO_LINEAR[out[dstOff + ch]!]! * (1 - a),
+        );
+      }
+      out[dstOff + 3] = 255;
+    }
+  }
+  return { width: rgbCrop.width, height: rgbCrop.height, roi: { ...rgbCrop.roi }, data: out };
+}
+
+/**
+ * Synchronous native-grid replay for `contain` (surface-quad with flat fallback) and
+ * `corner-inset` asset placements so retained Keep matches cold native execution
+ * byte-for-byte even when working-grid and native-grid surface detection disagree.
+ */
+export function replayContainAssetCrop(input: {
+  readonly rgbCrop: RgbCrop;
+  readonly alpha: Uint8Array;
+  readonly ring: Uint8Array;
+  readonly asset: RgbaImage;
+  readonly fit: 'contain' | 'corner-inset';
+  readonly finish: 'print' | 'decal';
+  readonly insetPx: number;
+}): RgbCrop | null {
+  const { rgbCrop, alpha, ring, asset, fit, finish, insetPx } = input;
+  const box = maskBoundingBox(alpha, rgbCrop.width, rgbCrop.height, 1);
+  if (!box) return null;
+  if (fit === 'contain') {
+    const mattePanel = measureSurfacePanel(rgbCrop, alpha, box);
+    const imagePanel = mattePanel ? null : detectImageSurfacePanel(rgbCrop, alpha, box);
+    const panel = mattePanel ?? imagePanel;
+    if (panel) {
+      const corners = fitSurfaceArtwork(asset, panel, insetPx);
+      if (!corners) {
+        if (mattePanel) return null;
+      } else {
+        const surface = paintBrandMark(rgbCrop, asset, { kind: 'surface-quad', corners }, {
+          allowed: alpha,
+          surface: { finish, panel: box, ...(imagePanel ? { panelCorners: imagePanel } : {}) },
+        });
+        if (surface) {
+          return clampCropToMatte(
+            rgbCrop,
+            { width: rgbCrop.width, height: rgbCrop.height, roi: { ...rgbCrop.roi }, data: surface.data },
+            alpha,
+            { preserveAlpha: true, linearBlend: true },
+          );
+        }
+        if (mattePanel) return null;
+      }
+    }
+  }
+  const flat = renderFlatAssetCrop(rgbCrop, alpha, ring, asset, fit);
+  return clampCropToMatte(rgbCrop, flat, alpha, { preserveAlpha: true, linearBlend: true });
+}
+
 async function resolveAssetRgba(assetId: string, ctx: SourceExecutionContext): Promise<RgbaImage | null> {
   if (ctx.resolveAsset) {
     const resolved = await ctx.resolveAsset(assetId);
@@ -741,47 +844,17 @@ export const assetSourcePlugin: SourcePlugin = Object.freeze({
       }
     }
 
-    // Match the clean backdrop inside the matte before placing the transparent asset in linear light.
-    const base = fillMatchRing(rgbCrop, alpha, ring);
-    const insetFrac = source.fit === 'corner-inset' ? 0.06 : 0;
-    const padX = Math.floor(box.width * insetFrac);
-    const padY = Math.floor(box.height * insetFrac);
-    const availW = Math.max(1, box.width - padX * 2);
-    const availH = Math.max(1, box.height - padY * 2);
-    const scale = Math.min(availW / asset.width, availH / asset.height);
-    const dstW = Math.max(1, Math.floor(asset.width * scale));
-    const dstH = Math.max(1, Math.floor(asset.height * scale));
-    const transform = planGeneralImageFrame(
-      { width: asset.width, height: asset.height },
-      { width: dstW, height: dstH },
-      { kind: 'crop', centerX: 0.5, centerY: 0.5, zoom: 1, rotation: 0 },
-      null,
-    );
-    if (!transform) return base;
-    const rendered = renderGeneralImageFrame(asset, { width: dstW, height: dstH }, transform, null);
-    const dstX = box.x + Math.floor((box.width - dstW) / 2);
-    const dstY = box.y + Math.floor((box.height - dstH) / 2);
-    const out = base.data.slice();
-
-    for (let y = 0; y < dstH; y++) {
-      const cy = dstY + y;
-      if (cy < 0 || cy >= rgbCrop.height) continue;
-      for (let x = 0; x < dstW; x++) {
-        const cx = dstX + x;
-        if (cx < 0 || cx >= rgbCrop.width) continue;
-        if (alpha[cy * rgbCrop.width + cx]! === 0) continue;
-        const srcOff = (y * dstW + x) * 4;
-        const a = rendered[srcOff + 3]! / 255;
-        if (a <= 0) continue;
-        const dstOff = (cy * rgbCrop.width + cx) * 4;
-        for (let ch = 0; ch < 3; ch++) {
-          out[dstOff + ch] = encodeLinear(
-            SRGB8_TO_LINEAR[rendered[srcOff + ch]!]! * a + SRGB8_TO_LINEAR[out[dstOff + ch]!]! * (1 - a),
-          );
-        }
-        out[dstOff + 3] = 255;
-      }
-    }
-    return { width: rgbCrop.width, height: rgbCrop.height, roi: { ...rgbCrop.roi }, data: out };
+    const flat = renderFlatAssetCrop(rgbCrop, alpha, ring, asset, source.fit);
+    // Attach a non-surface native replay descriptor so Keep re-runs contain/corner-inset
+    // at native resolution without claiming a witnessed surface plane to competition.
+    return {
+      ...flat,
+      flatAsset: {
+        asset: { width: asset.width, height: asset.height, data: asset.data.slice() },
+        fit: source.fit,
+        finish: source.fit === 'contain' ? (source.finish ?? 'print') : 'print',
+        insetPx: 2,
+      },
+    };
   },
 });

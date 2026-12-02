@@ -10,10 +10,9 @@ import { generalImageFrameExtensionMask, generalImageRetainedFrameMatte, planGen
 import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import type { AdjustmentNodeValue, DetailTransferMode, LayerEdgeReplay, PixelRect } from './layerProgramTypes';
 import { refineSilhouette, replayNativeMatteEdge, replayNativeMatteEdgeTiles } from './matteEdge';
-import { detectImageSurfacePanel, fitSurfaceArtwork, measureSurfacePanel, paintBrandMark } from './logoPlacement';
-import { maskBoundingBox } from './sceneModelAnalysis';
+import { computeRing, DEFAULT_MATTE_BAND_PX } from './matteExpr';
 import { confirmsSmoothSurface, renderSmoothSurface } from './sources/fillSource';
-import { replayLocalMarkReplaceCrop } from './sources/assetSource';
+import { replayContainAssetCrop, replayLocalMarkReplaceCrop } from './sources/assetSource';
 import { renderNativeMatchRing } from './sources/layerSourceComposite';
 import { SourceUnavailableError } from './sources/types';
 import { renderBackgroundLayerSource } from './sources/opSource';
@@ -237,13 +236,14 @@ export function applyRetainedMaskedPatch(
     const crop = { ...nativeRoi, roi: nativeRoi, data: sliceDestinationRoi(current, nativeRoi) };
     return blend(renderPhysicalRecolor(current, crop, alpha, replay.settings).raster, nativeRoi, alpha);
   }
-  const resolvedNative = (replay?.kind === 'surface-asset' || replay?.kind === 'match-ring' || replay?.kind === 'device-donor')
+  const isAssetReplay = replay?.kind === 'surface-asset' || replay?.kind === 'flat-asset';
+  const resolvedNative = (isAssetReplay || replay?.kind === 'match-ring' || replay?.kind === 'device-donor')
     ? replay.resolveNativeMatte?.(current) ?? null
     : null;
-  if (replay?.kind === 'surface-asset'
+  if (isAssetReplay
     || ((replay?.kind === 'match-ring' || replay?.kind === 'device-donor') && resolvedNative)) {
     if (permission && permission.length !== current.width * current.height) return current;
-    if (replay.kind === 'surface-asset' && replay.resolveNativeMatte && !resolvedNative) return current;
+    if (isAssetReplay && replay.resolveNativeMatte && !resolvedNative) return current;
     const roi = resolvedNative ? resolvedNative.roi : nativeRoi;
     if (roi.width === 0 || roi.height === 0) return current;
     const alpha = (resolvedNative
@@ -271,8 +271,8 @@ export function applyRetainedMaskedPatch(
     }
     if (!alpha.some(Boolean)) return current;
     const crop = { ...roi, roi, data: sliceDestinationRoi(current, roi) };
-    if (replay.kind === 'surface-asset') {
-      if (replay.markReplace) {
+    if (replay.kind === 'surface-asset' || replay.kind === 'flat-asset') {
+      if (replay.kind === 'surface-asset' && replay.markReplace) {
         const oldMarkAlpha = replay.markReplace.resolveNativeOldMark(current, roi);
         if (!oldMarkAlpha || oldMarkAlpha.length !== alpha.length) return current;
         const personMask = replay.markReplace.resolveNativePersonMask?.(current, roi) ?? null;
@@ -298,21 +298,20 @@ export function applyRetainedMaskedPatch(
         }).raster;
         return blend(constrainMatteWrites(current, composited, roi, stepLimit, step.preserveAlpha), roi, alpha, stepLimit);
       }
-      const box = maskBoundingBox(alpha, crop.width, crop.height, 1);
-      if (!box) return current;
-      const mattePanel = measureSurfacePanel(crop, alpha, box);
-      const imagePanel = mattePanel ? null : detectImageSurfacePanel(crop, alpha, box);
-      const panel = mattePanel ?? imagePanel;
-      if (!panel) return current;
-      const corners = fitSurfaceArtwork(replay.asset, panel, replay.insetPx);
-      if (!corners) return current;
-      const surface = paintBrandMark(crop, replay.asset, { kind: 'surface-quad', corners }, {
-        allowed: alpha,
-        surface: { finish: replay.finish, panel: box, ...(imagePanel ? { panelCorners: imagePanel } : {}) },
+      const ring = resolvedNative?.band
+        ?? (step.band ? project(step.band) : computeRing(alpha, crop.width, crop.height, DEFAULT_MATTE_BAND_PX));
+      const replayed = replayContainAssetCrop({
+        rgbCrop: crop,
+        alpha,
+        ring,
+        asset: replay.asset,
+        fit: replay.kind === 'flat-asset' ? replay.fit : 'contain',
+        finish: replay.finish,
+        insetPx: replay.insetPx,
       });
-      if (!surface) return current;
+      if (!replayed) return current;
       const composited = compositeDetailTransferPatch({
-        destination: current, roi, alpha, patch: { ...crop, data: surface.data },
+        destination: current, roi, alpha, patch: replayed,
         workingSource: null, detail: 'none', inwardFeatherPx: 0,
       }).raster;
       return blend(constrainMatteWrites(current, composited, roi, stepLimit, step.preserveAlpha), roi, alpha, stepLimit);
