@@ -10,8 +10,11 @@ import {
   buildGeminiInteractionsRequestBody,
   buildOfflineSmokeCases,
   buildPilotPrompt,
+  classifyProviderFailure,
   createPathGuard,
+  hasExplicitSurfaceAsset,
   isG07CompositeFamily,
+  parseGeminiPilotResponse,
   parsePilotCliArgs,
   PILOT_CASE_IDS,
   PILOT_RECEIPT_FILENAME,
@@ -908,5 +911,293 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
     expect(railRec.callsMade).toBe(0);
     expect(railRec.settledMicros).toBe(0);
     expect(railRec.outputSha256).toBe(createHash('sha256').update(brokenRailCase.incumbent.data).digest('hex'));
+  });
+
+  it('rejects worse generated candidates via truth-free selection and keeps local G06 asset routing at $0', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'imggen-pilot-sel-'));
+    tempDirs.push(dir);
+    const outDir = join(dir, 'out');
+    const w = 256;
+    const h = 256;
+
+    const makeStripedPlate = (withPlaque: boolean, plaqueRgb: readonly [number, number, number]): Uint8Array => {
+      const data = new Uint8Array(w * h * 4);
+      for (let y = 0; y < h; y += 1) {
+        for (let x = 0; x < w; x += 1) {
+          const p = (y * w + x) * 4;
+          // High-contrast vertical bars crossing top/bottom boundaries with a semi-opaque old mark so flat fill breaks flux.
+          const stripe = x % 14 < 7 ? 62 : 194;
+          const grain = ((x * 31 + y * 67) % 5) - 2;
+          const base = stripe + grain;
+          const inPlaque = withPlaque && x >= 76 && x < 180 && y >= 88 && y < 168;
+          data[p] = inPlaque ? Math.round(base * 0.65 + plaqueRgb[0] * 0.35) : base;
+          data[p + 1] = inPlaque ? Math.round(base * 0.65 + plaqueRgb[1] * 0.35) : base;
+          data[p + 2] = inPlaque ? Math.round(base * 0.65 + plaqueRgb[2] * 0.35) : base;
+          data[p + 3] = 255;
+        }
+      }
+      return data;
+    };
+
+    // Build a simple transparent RGBA replacement graphic asset.
+    const assetW = 64;
+    const assetH = 32;
+    const assetData = new Uint8Array(assetW * assetH * 4);
+    for (let y = 4; y < assetH - 4; y += 1) {
+      for (let x = 4; x < assetW - 4; x += 1) {
+        const p = (y * assetW + x) * 4;
+        assetData[p] = 165;
+        assetData[p + 1] = 140;
+        assetData[p + 2] = 64;
+        assetData[p + 3] = 200;
+      }
+    }
+    const asset = { width: assetW, height: assetH, data: assetData };
+    const placementCorners = [
+      { x: 84, y: 96 },
+      { x: 172, y: 96 },
+      { x: 172, y: 160 },
+      { x: 84, y: 160 },
+    ] as const;
+
+    const authorized = new Uint8Array(w * h);
+    const protectedMask = new Uint8Array(w * h);
+    const defectMask = new Uint8Array(w * h);
+    for (let y = 68; y < 188; y += 1) {
+      for (let x = 60; x < 196; x += 1) {
+        const idx = y * w + x;
+        if (x < 72 && y < 80) {
+          protectedMask[idx] = 255;
+          continue;
+        }
+        authorized[idx] = 255;
+        if (x >= 76 && x < 180 && y >= 88 && y < 168) defectMask[idx] = 255;
+      }
+    }
+
+    // 1. Explicit-asset surface-graphic-add -> routed local via G06 at $0 (0 paid calls).
+    const cleanSurface = makeStripedPlate(false, [0, 0, 0]);
+    const sgaExplicit: PilotCase = {
+      id: 'explicit-surface-graphic-add-0',
+      bank: 'insertion',
+      family: 'surface-graphic-add',
+      taskKind: 'add',
+      isCleanSham: false,
+      promptDetail: 'Add explicit graphic locally.',
+      source: { width: w, height: h, data: cleanSurface.slice() },
+      incumbent: { width: w, height: h, data: cleanSurface.slice() },
+      truth: null,
+      authorized,
+      protectedMask,
+      defectMask,
+      subjectMask: defectMask,
+      asset,
+      placementCorners,
+      nativeSourceSize: [3600, 3600],
+      landmarks: [],
+    };
+    expect(hasExplicitSurfaceAsset(sgaExplicit)).toBe(true);
+    expect(isG07CompositeFamily(sgaExplicit)).toBe(false);
+
+    // 2. Explicit-asset mark-replace on striped substrate -> escalates ONLY clean-plate prompt,
+    //    rejects a live repainted blue plaque via truth-free selection, and pastes exact asset onto local plate.
+    const pinkPlaqueSource = makeStripedPlate(true, [216, 158, 186]);
+    const repaintedBluePlaque = makeStripedPlate(true, [74, 98, 128]);
+    const markReplaceBadPlate: PilotCase = {
+      id: 'explicit-mark-replace-bad-plate',
+      bank: 'insertion',
+      family: 'mark-replace',
+      taskKind: 'replace',
+      isCleanSham: false,
+      promptDetail: 'Replace old mark.',
+      source: { width: w, height: h, data: pinkPlaqueSource.slice() },
+      incumbent: { width: w, height: h, data: pinkPlaqueSource.slice() },
+      truth: null,
+      authorized,
+      protectedMask,
+      defectMask,
+      asset,
+      placementCorners,
+      nativeSourceSize: [3525, 3525],
+      landmarks: [],
+    };
+
+    // 3. Repair case returning a genuine clean substrate -> accepted by truth-free selection.
+    const repairCase = buildOfflineSmokeCases()[3]!;
+
+    const encodeCarrier = (rgba: Uint8Array, outW: number, outH: number): string => {
+      const scaled = new Uint8Array(outW * outH * 4);
+      for (let ky = 0; ky < outH; ky += 1) {
+        const sy = Math.min(h - 1, Math.floor(((ky + 0.5) * h) / outH));
+        for (let kx = 0; kx < outW; kx += 1) {
+          const sx = Math.min(w - 1, Math.floor(((kx + 0.5) * w) / outW));
+          scaled.set(rgba.subarray((sy * w + sx) * 4, (sy * w + sx) * 4 + 4), (ky * outW + kx) * 4);
+        }
+      }
+      return Buffer.from(jpeg.encode({ width: outW, height: outH, data: Buffer.from(scaled) }, 90).data).toString('base64');
+    };
+
+    const promptsSeen: string[] = [];
+    const invokeProvider = async (_provider: 'gemini' | 'openai', payload: SingleCallPayload): Promise<SingleCallReply> => {
+      promptsSeen.push(payload.prompt);
+      const imageBase64 = promptsSeen.length === 1
+        ? encodeCarrier(repaintedBluePlaque, payload.carrierWidth, payload.carrierHeight)
+        : encodeCarrier(repairCase.truth!.data, payload.carrierWidth, payload.carrierHeight);
+      return { ok: true, mimeType: 'image/jpeg', imageBase64, chargedMicros: 45_000, costStatus: 'actual' };
+    };
+
+    const receipt = await runPilot(
+      parsePilotCliArgs(['--live', '--spend-cap', '2.00', '--provider', 'gemini', '--insertion-bank', dir, '--out', outDir]),
+      [sgaExplicit, markReplaceBadPlate, repairCase],
+      { invokeProvider, retryBackoffMs: 0 },
+    );
+
+    // Explicit surface-graphic-add made 0 paid calls; mark-replace requested clean-plate only.
+    expect(promptsSeen).toHaveLength(2);
+    expect(promptsSeen[0]).toContain('blank of text or logos');
+    expect(receipt.executionCounters.g06LocalProjected).toBe(2);
+    expect(receipt.executionCounters.selectionChecked).toBe(2);
+    expect(receipt.executionCounters.selectionKeptLocal).toBe(1);
+    expect(receipt.executionCounters.selectionKeptPaid).toBe(1);
+
+    expect(receipt.cases[0]!.status).toBe('skipped-local');
+    expect(receipt.cases[0]!.failureReason).toBe('g06-local-surface-graphic-add');
+    expect(receipt.cases[0]!.callsMade).toBe(0);
+
+    expect(receipt.cases[1]!.status).toBe('guard-rejected');
+    expect(receipt.cases[1]!.metrics!.selectionWinner).toBe('local');
+    expect(receipt.cases[1]!.metrics!.outsideAuthorizedMaxDelta).toBe(0);
+
+    expect(receipt.cases[2]!.status).toBe('live-ok');
+    expect(receipt.cases[2]!.metrics!.selectionWinner).toBe('paid');
+    expect(receipt.cases[2]!.metrics!.selectionReason).toBe('paid-measurably-better');
+    expect(receipt.cases[2]!.metrics!.paidFinalMae!).toBeLessThan(receipt.cases[2]!.metrics!.localMae!);
+  });
+
+  it('retries retryable provider failures once with backoff inside the spend cap and records errorClass', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'imggen-pilot-retry-'));
+    tempDirs.push(dir);
+    const smoke = buildOfflineSmokeCases();
+
+    // Verify error-class classification and Gemini safety envelope parsing.
+    expect(classifyProviderFailure('gemini-invalid-envelope')).toEqual({ errorClass: 'invalid-envelope', retryable: true });
+    expect(classifyProviderFailure('gemini-http-503')).toEqual({ errorClass: 'server-error', retryable: true });
+    expect(classifyProviderFailure('gemini-http-429', false)).toEqual({ errorClass: 'rate-limit', retryable: true });
+    expect(classifyProviderFailure('gemini-http-429-quota', true)).toEqual({ errorClass: 'billing', retryable: false });
+    expect(classifyProviderFailure('gemini-http-401', true)).toEqual({ errorClass: 'auth', retryable: false });
+    expect(classifyProviderFailure('gemini-safety-blocked:SAFETY', false)).toEqual({ errorClass: 'content-policy', retryable: false });
+    const safetyReply = parseGeminiPilotResponse(
+      {
+        provider: 'gemini',
+        model: 'gemini-nano-banana-2.1',
+        prompt: 'test',
+        sourcePngBase64: '',
+        maskPngBase64: '',
+        carrierWidth: 1024,
+        carrierHeight: 1024,
+        ratio: '1:1',
+        imageSize: '1K',
+        quality: 'high',
+      },
+      { promptFeedback: { blockReason: 'SAFETY' } },
+    );
+    expect(safetyReply.ok).toBe(false);
+    expect(safetyReply.errorClass).toBe('content-policy');
+
+    const encodeTruth = (c: PilotCase, outW: number, outH: number): string => {
+      const scaled = new Uint8Array(outW * outH * 4);
+      const src = c.truth!.data;
+      for (let ky = 0; ky < outH; ky += 1) {
+        const sy = Math.min(c.source.height - 1, Math.floor(((ky + 0.5) * c.source.height) / outH));
+        for (let kx = 0; kx < outW; kx += 1) {
+          const sx = Math.min(c.source.width - 1, Math.floor(((kx + 0.5) * c.source.width) / outW));
+          scaled.set(src.subarray((sy * c.source.width + sx) * 4, (sy * c.source.width + sx) * 4 + 4), (ky * outW + kx) * 4);
+        }
+      }
+      return Buffer.from(jpeg.encode({ width: outW, height: outH, data: Buffer.from(scaled) }, 90).data).toString('base64');
+    };
+
+    // Case 1: invalid-envelope on attempt 1 -> retries once after backoff -> recovers on attempt 2.
+    // Case 2: auth error (401) -> non-retryable -> 1 call only, errorClass='auth'.
+    const sleepCalls: number[] = [];
+    let callCount = 0;
+    const receipt = await runPilot(
+      parsePilotCliArgs(['--live', '--spend-cap', '1.00', '--provider', 'gemini', '--insertion-bank', dir, '--out', join(dir, 'out1')]),
+      [smoke[0]!, smoke[1]!],
+      {
+        retryBackoffMs: 250,
+        sleep: async (ms: number) => { sleepCalls.push(ms); },
+        invokeProvider: async (_provider, payload): Promise<SingleCallReply> => {
+          callCount += 1;
+          if (callCount === 1) {
+            return {
+              ok: false,
+              chargedMicros: 45_000,
+              costStatus: 'upper-bound',
+              errorReason: 'gemini-invalid-envelope',
+              errorClass: 'invalid-envelope',
+            };
+          }
+          if (callCount === 2) {
+            return {
+              ok: true,
+              mimeType: 'image/jpeg',
+              imageBase64: encodeTruth(smoke[0]!, payload.carrierWidth, payload.carrierHeight),
+              chargedMicros: 46_000,
+              costStatus: 'actual',
+            };
+          }
+          return {
+            ok: false,
+            chargedMicros: 0,
+            costStatus: 'no-charge-reported',
+            fatalBillingOrAuth: true,
+            errorReason: 'gemini-http-401',
+            errorClass: 'auth',
+          };
+        },
+      },
+    );
+
+    expect(callCount).toBe(3);
+    expect(sleepCalls).toEqual([250]);
+    expect(receipt.executionCounters.providerRetries).toBe(1);
+    expect(receipt.cases[0]!.status).toBe('live-ok');
+    expect(receipt.cases[0]!.callsMade).toBe(2);
+    expect(receipt.cases[0]!.retriesAttempted).toBe(1);
+    expect(receipt.cases[0]!.attemptErrorClasses).toEqual(['invalid-envelope']);
+    expect(receipt.cases[0]!.settledMicros).toBe(91_000);
+    expect(receipt.cases[1]!.status).toBe('provider-failed');
+    expect(receipt.cases[1]!.callsMade).toBe(1);
+    expect(receipt.cases[1]!.retriesAttempted).toBe(0);
+    expect(receipt.cases[1]!.errorClass).toBe('auth');
+
+    // Tight spend cap ($0.12 -> fits 1 quote of ~$0.104, NOT 2 quotes): retry MUST be blocked inside cap!
+    let tightCalls = 0;
+    const tightReceipt = await runPilot(
+      parsePilotCliArgs(['--live', '--spend-cap', '0.12', '--provider', 'gemini', '--insertion-bank', dir, '--out', join(dir, 'out2')]),
+      [smoke[0]!],
+      {
+        retryBackoffMs: 250,
+        sleep: async () => {},
+        invokeProvider: async (): Promise<SingleCallReply> => {
+          tightCalls += 1;
+          return {
+            ok: false,
+            chargedMicros: 45_000,
+            costStatus: 'upper-bound',
+            errorReason: 'gemini-invalid-envelope',
+            errorClass: 'invalid-envelope',
+          };
+        },
+      },
+    );
+    expect(tightCalls).toBe(1);
+    expect(tightReceipt.executionCounters.providerRetries).toBe(0);
+    expect(tightReceipt.cases[0]!.status).toBe('provider-failed');
+    expect(tightReceipt.cases[0]!.callsMade).toBe(1);
+    expect(tightReceipt.cases[0]!.retriesAttempted).toBe(0);
+    expect(tightReceipt.cases[0]!.errorClass).toBe('invalid-envelope');
+    expect(tightReceipt.spend.settledMicros).toBeLessThanOrEqual(tightReceipt.spend.spendCapMicros);
   });
 });
