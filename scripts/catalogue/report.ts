@@ -1,5 +1,6 @@
 import type { MarketplaceReportOutput } from '@/lib/marketplace';
 import { summarizeSet } from '@/lib/marketplace';
+import type { FeasibilityStatus, QualificationTierVerdicts } from '@/lib/marketplace/qualification';
 import { methodExceptionFromReceipt, type MethodException } from '@/lib/automation/generalImage/methodEscalation';
 import { isRecord } from '@/lib/guards';
 import type { PlannedImage } from './identity';
@@ -144,6 +145,8 @@ export interface ImageRow {
   evidenceDirectory: string;
   timingsMs: Record<string, number>;
   approvedForRelease: boolean;
+  tierVerdicts: QualificationTierVerdicts;
+  feasibilityStatus: FeasibilityStatus;
 }
 
 export interface Manifest {
@@ -176,7 +179,10 @@ const csvCell = (value: unknown): string => {
 };
 
 export function manifestCsv(rows: ImageRow[]): string {
-  const header = ['listingId', 'imageId', 'imageOrder', 'sourceImage', 'originalFilename', 'url', 'status', 'size', 'output', 'sha256', 'approvedForRelease'];
+  const header = [
+    'listingId', 'imageId', 'imageOrder', 'sourceImage', 'originalFilename', 'url', 'status',
+    'size', 'output', 'sha256', 'approvedForRelease', 'marketplaceCardVerdict', 'strictNativeVerdict', 'feasibilityStatus',
+  ];
   return header.join(',') + '\n' + rows.flatMap(row => (row.outputs.length ? row.outputs : [null]).map(output => [
     row.listingId,
     row.imageId,
@@ -189,10 +195,16 @@ export function manifestCsv(rows: ImageRow[]): string {
     output?.path,
     output?.sha256,
     Boolean(row.approvedForRelease),
+    row.tierVerdicts?.marketplaceCard ?? 'held',
+    row.tierVerdicts?.strictNative ?? 'held',
+    row.feasibilityStatus ?? 'review-touchup',
   ].map(csvCell).join(','))).join('\n') + '\n';
 }
 
 export function nextStep(row: ImageRow): string {
+  if (row.status !== 'error' && row.feasibilityStatus === 'needs-clean-source') {
+    return 'Request a clean original from the vendor; relink it in listings, then rerun with --resume.';
+  }
   if (row.status === 'prepared' && row.approvedForRelease) {
     return 'PASS: post-encoding qualification passed; released without review.';
   }
@@ -223,6 +235,7 @@ export function imageSummary(rows: ImageRow[], selected: number, reused: number)
     prepared: rows.filter(row => row.status === 'prepared').length,
     released: rows.filter(row => row.approvedForRelease).length,
     held: rows.filter(row => row.status === 'held').length,
+    needsCleanSource: rows.filter(row => row.feasibilityStatus === 'needs-clean-source').length,
     errors: rows.filter(row => row.status === 'error').length,
     providerRequests: 0,
     providerSpend: 0,
@@ -234,6 +247,8 @@ export function imageSummary(rows: ImageRow[], selected: number, reused: number)
       status: row.status,
       verdict: row.approvedForRelease ? 'PASS' : row.status === 'held' ? 'HELD' : row.status === 'error' ? 'ERROR' : 'PREPARED',
       approvedForRelease: row.approvedForRelease,
+      tierVerdicts: row.tierVerdicts ?? { marketplaceCard: 'held', strictNative: 'held' },
+      feasibilityStatus: row.feasibilityStatus ?? 'review-touchup',
       elapsedMs: row.timingsMs.total ?? Object.values(row.timingsMs).reduce((sum, ms) => sum + ms, 0),
       timingsMs: row.timingsMs,
       outputs: row.outputs.map(output => output.path),

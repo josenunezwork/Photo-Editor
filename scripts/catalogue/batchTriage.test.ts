@@ -6,7 +6,7 @@ import { decodeSource } from '../marketplaceBatch/decode';
 import { encodeOutput } from '../marketplaceBatch/exportImage';
 import type { Report as MarkReport } from '../studioAssets/produce';
 import { parseArgs } from './args';
-import { writeBatchTriage, type TriagePhoto } from './batchTriage';
+import { formatCleanSourceRequestsCsv, writeBatchTriage, type TriagePhoto } from './batchTriage';
 import { hash } from './identity';
 import { runCatalogue } from './run';
 import * as stages from './stages';
@@ -94,7 +94,7 @@ it('shows identical native coordinates before branding and after export on a ret
 
     const html = await readFile(join(out, 'triage.html'), 'utf8');
     const triage = JSON.parse(await readFile(join(out, 'triage.json'), 'utf8'));
-    expect(triage.counts).toEqual({ failed: 0, review: 1, abstained: 0, completed: 0 });
+    expect(triage.counts).toEqual({ failed: 0, 'needs-clean-source': 0, review: 1, abstained: 0, completed: 0 });
     expect(resolve(out, triage.rows[0].before)).toBe(original);
     expect(resolve(out, triage.rows[0].after)).toBe(exported);
     expect(html).toContain('Before branding');
@@ -258,7 +258,7 @@ it('publishes an offline, escaped contact sheet ordered by status and measured s
     const document = await readFile(join(root, 'triage.html'), 'utf8');
     const report = JSON.parse(await readFile(join(root, 'triage.json'), 'utf8'));
     expect(report.rows.map((entry: TriagePhoto) => entry.photo)).toEqual(['failed.jpg', 'severe.jpg', 'mild.jpg', 'done.jpg']);
-    expect(report.counts).toEqual({ failed: 1, review: 2, abstained: 0, completed: 1 });
+    expect(report.counts).toEqual({ failed: 1, 'needs-clean-source': 0, review: 2, abstained: 0, completed: 1 });
     expect(report.stageTimes.layout).toEqual({ count: 4, p50Ms: 2, p95Ms: 8, maxMs: 8 });
     expect(document).toContain('Margins &lt;script&gt;');
     expect(document).toContain('width="144" height="108" src="data:image/jpeg;base64,');
@@ -269,3 +269,200 @@ it('publishes an offline, escaped contact sheet ordered by status and measured s
     await rm(root, { recursive: true, force: true });
   }
 });
+
+it('separates Class H clean-source requests with 1:1 occlusion crops, SKU/URL metadata, and one-click CSV export from hardware-violation reviews', async () => {
+  await mkdir('.tmp', { recursive: true });
+  const root = await mkdtemp(resolve('.tmp/batch-triage-clean-source-'));
+  const assets = join(root, 'assets');
+  const out = join(root, 'out');
+  const listingsFile = join(root, 'listings.json');
+  const specFile = join(root, 'spec.json');
+  try {
+    await mkdir(assets);
+    // Construct a 280x280 studio product image with a planted 48x36 occlusion patch at (116, 122).
+    const width = 280, height = 280;
+    const baseData = new Uint8Array(width * height * 4).fill(255);
+    for (let y = 40; y < 240; y++) {
+      for (let x = 70; x < 210; x++) {
+        baseData.set([55, 85, 120, 255], (y * width + x) * 4);
+      }
+    }
+    const cleanPng = encodeRgba8Png({ width, height, data: baseData });
+    const occludedData = baseData.slice();
+    for (let y = 122; y < 158; y++) {
+      for (let x = 116; x < 164; x++) {
+        const stripe = ((x + y) % 6) < 3 ? 220 : 40;
+        occludedData.set([stripe, 25, 35, 255], (y * width + x) * 4);
+      }
+    }
+    const occludedPng = encodeRgba8Png({ width, height, data: occludedData });
+
+    await writeFile(join(assets, 'clean-card.png'), cleanPng);
+    await writeFile(join(assets, 'badge-22.png'), occludedPng);
+    await writeFile(join(assets, 'sku-017.png'), cleanPng);
+    await writeFile(join(assets, '0131-fake-handle.png'), cleanPng);
+    await writeFile(join(assets, '0473-duplicate-2p.png'), cleanPng);
+
+    await writeFile(listingsFile, JSON.stringify({
+      listings: [
+        {
+          id: 'SKU-CLEAN',
+          sku: 'MB-CLEAN-01',
+          title: 'Clean Mailbox',
+          pageUrl: 'https://example.invalid/products/clean',
+          images: [{ path: 'clean-card.png', feasibility: { feasibilityClass: 'plausible-surface' } }],
+        },
+        {
+          id: 'SKU-BADGE-22',
+          sku: '=MB-22-KEYPAD',
+          title: 'Mailbox with Opaque Sticker',
+          pageUrl: 'https://example.invalid/products/badge-22',
+          images: [{
+            path: 'badge-22.png',
+            feasibility: {
+              feasibilityClass: 'needs-clean-source',
+              reasonCode: 'opaque-occlusion-unique-keypad',
+              occlusionBox: { x: 116, y: 122, width: 48, height: 36 },
+            },
+          }],
+        },
+        {
+          id: 'SKU-017',
+          sku: 'MB-017',
+          title: 'Mismatched Listing Product',
+          pageUrl: 'https://example.invalid/products/sku-017',
+          images: [{
+            path: 'sku-017.png',
+            feasibility: { feasibilityClass: 'needs-clean-source', reasonCode: 'title-photo-mismatch' },
+          }],
+        },
+        {
+          id: 'SKU-0131',
+          sku: 'MB-0131',
+          title: 'Mailbox 0131',
+          pageUrl: 'https://example.invalid/products/0131',
+          images: [{
+            path: '0131-fake-handle.png',
+            feasibility: { feasibilityClass: 'evidence-recoverable' },
+            hardwareAudit: { admitted: false, inventedHardwareCount: 1, reason: '0131-invented-horizontal-handle' },
+          }],
+        },
+        {
+          id: 'SKU-0473',
+          sku: 'MB-0473',
+          title: 'Mailbox 0473',
+          pageUrl: 'https://example.invalid/products/0473',
+          images: [{
+            path: '0473-duplicate-2p.png',
+            feasibility: { feasibilityClass: 'evidence-recoverable' },
+            hardwareAudit: { admitted: false, duplicatedHardwareCount: 1, reason: '0473-duplicate-2P-plate' },
+          }],
+        },
+      ],
+    }));
+
+    await writeFile(specFile, JSON.stringify({
+      version: 1,
+      background: '#ffffff',
+      format: 'png',
+      quality: 95,
+      shadow: 'none',
+      filename: '{sku}-{size}.{ext}',
+      sizes: [{ name: 'card', width: 280, height: 280 }],
+      framing: { rule: 'centre', margin: 0.14 },
+      mark: null,
+      blockingQc: ['segmentation', 'drift'],
+      stages: { separation: 'editor', tone: 'none' },
+    }));
+
+    const manifest = (await runCatalogue(parseArgs([
+      '--assets', assets, '--listings', listingsFile, '--spec', specFile, '--out', out,
+      '--local-only', '--on-error', 'report-and-continue',
+    ]), () => {}))!;
+
+    const byListing = new Map(manifest.rows.map(row => [row.listingId, row]));
+    const cleanRow = byListing.get('SKU-CLEAN')!;
+    const badge22Row = byListing.get('SKU-BADGE-22')!;
+    const sku017Row = byListing.get('SKU-017')!;
+    const hw0131Row = byListing.get('SKU-0131')!;
+    const hw0473Row = byListing.get('SKU-0473')!;
+
+    expect(cleanRow).toMatchObject({
+      status: 'prepared',
+      approvedForRelease: true,
+      tierVerdicts: { marketplaceCard: 'pass' },
+      feasibilityStatus: 'auto-ready',
+    });
+    for (const classH of [badge22Row, sku017Row]) {
+      expect(classH).toMatchObject({
+        status: 'held',
+        approvedForRelease: false,
+        tierVerdicts: { marketplaceCard: 'held', strictNative: 'held' },
+        feasibilityStatus: 'needs-clean-source',
+      });
+    }
+    for (const hw of [hw0131Row, hw0473Row]) {
+      expect(hw).toMatchObject({
+        status: 'held',
+        approvedForRelease: false,
+        tierVerdicts: { marketplaceCard: 'held', strictNative: 'held' },
+        feasibilityStatus: 'review-touchup',
+      });
+    }
+
+    const triage = JSON.parse(await readFile(join(out, 'triage.json'), 'utf8'));
+    const html = await readFile(join(out, 'triage.html'), 'utf8');
+    const csv = await readFile(join(out, 'clean-source-requests.csv'), 'utf8');
+
+    expect(triage.counts).toEqual({
+      failed: 0,
+      'needs-clean-source': 2,
+      review: 2,
+      abstained: 0,
+      completed: 1,
+    });
+    expect(triage.cleanSourceCsv).toBe('./clean-source-requests.csv');
+    expect(triage.cleanSourceRequests).toHaveLength(2);
+    expect(html).toContain('id="needs-clean-source"');
+    expect(html).toContain('Request clean original (needs-clean-source)');
+    expect(html).toContain('href="./clean-source-requests.csv" download="clean-source-requests.csv"');
+    expect(html).toContain('id="copy-clean-source-csv"');
+    expect(html).toContain('1:1 occlusion crop');
+    expect(html).toContain('MB-22-KEYPAD');
+    expect(html).toContain('https://example.invalid/products/badge-22');
+    // Listing URLs must stay escaped text, never clickable external links.
+    expect(html).not.toMatch(/(?:src|href)="(?:https?:)?\/\//u);
+
+    // Verify 1:1 occlusion crop PNG preserves exact native pixels for badge-22's (116, 122, 48, 36) box.
+    const pngCrops = thumbnails(html, 'png');
+    const badgeCrop = pngCrops.find(img => img.width === 48 && img.height === 36);
+    expect(badgeCrop).toBeDefined();
+    for (let y = 0; y < 36; y++) {
+      const srcOffset = ((122 + y) * width + 116) * 4;
+      const dstOffset = y * 48 * 4;
+      expect(badgeCrop!.rgba.subarray(dstOffset, dstOffset + 48 * 4))
+        .toEqual(occludedData.subarray(srcOffset, srcOffset + 48 * 4));
+    }
+
+    // Verify formula-injection protection on exported vendor re-shoot CSV.
+    expect(csv).toContain('"\'=MB-22-KEYPAD"');
+    expect(csv).toContain('"https://example.invalid/products/badge-22"');
+    expect(csv).toContain('"116,122,48,36"');
+    expect(csv).toContain('"MB-017"');
+    expect(csv).not.toContain('MB-0131');
+    expect(csv).not.toContain('MB-0473');
+    expect(csv).not.toContain('MB-CLEAN-01');
+
+    // Verify standalone CSV formatter escapes leading +, -, @, =.
+    const formulaCsv = formatCleanSourceRequestsCsv([{
+      photo: '@evil.jpg', listingId: '+id', sku: '-sku', url: '=https://example.invalid',
+      status: 'needs-clean-source', stage: 'feasibility', action: 'Request clean original',
+      reasons: ['needs-clean-source'], severity: [1],
+    }]);
+    expect(formulaCsv).toContain('"\'+id","\' -sku'.replace(' ', ''));
+    expect(formulaCsv).toContain('"\'@evil.jpg"');
+    expect(formulaCsv).toContain('"\'=https://example.invalid"');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}, 90_000);
