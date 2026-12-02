@@ -260,7 +260,8 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
     const pasted = pasteGeminiFullFrame(registration.pixels, target.source, target.mask, target.width, target.height, 0);
     const prompt = input.prompt ?? '';
     const isRelight = input.patchKind === 'composite-relight' || input.patchKind === 'paste-harmonize';
-    const intent = input.patchKind === 'remove' || input.patchKind === 'clean-plate'
+    const isRemovalPatch = input.patchKind === 'remove' || input.patchKind === 'clean-plate';
+    const intent = isRemovalPatch
       ? 'removal'
       : isRelight
         ? 'relight'
@@ -317,14 +318,17 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
     input.checkpoint?.();
     output = guarded.pixels;
     if (target.mask !== null) {
-      // Skip re-blending `target.source` across the inner 2 px when `target.source` itself carried a larger seam
-      // discontinuity than the Poisson-blended result (tight masks, harmonized pastes, or repaired seam steps).
+      // Skip re-blending `target.source` across the inner 2 px for `remove` and `clean-plate` patches (where
+      // `target.source` carries the erased mark right to the mask edge and feathering re-stamps a rim whether or not
+      // Poisson ran) or when `target.source` itself carried a larger seam discontinuity than the Poisson-blended
+      // result. Keep the spill check band at `GEMINI_PASTE_FEATHER_PIXELS` on regional patches so spill verdicts do
+      // not shift when `inwardFeatherPx` is 0.
       const sourceHasBoundaryStep = poissonApplied && authorizedMask !== null
         && smoothBoundaryStepMean(target.source, authorizedMask, target.width, target.height)
           > smoothBoundaryStepMean(seamBlended, authorizedMask, target.width, target.height) + 1;
-      const inwardFeatherPx = sourceHasBoundaryStep ? 0 : GEMINI_PASTE_FEATHER_PIXELS;
+      const inwardFeatherPx = isRemovalPatch || sourceHasBoundaryStep ? 0 : GEMINI_PASTE_FEATHER_PIXELS;
       const locked = compositeWithInwardMaskLock(target.source, guarded.pixels, target.mask, target.width, target.height, inwardFeatherPx);
-      const spill = detectBoundarySpillDiscontinuity(target.source, registration.pixels, target.mask, target.width, target.height, locked.pixels, input.regionalPatch ? inwardFeatherPx : 0);
+      const spill = detectBoundarySpillDiscontinuity(target.source, registration.pixels, target.mask, target.width, target.height, locked.pixels, input.regionalPatch ? GEMINI_PASTE_FEATHER_PIXELS : 0);
       lockMeasurements.boundarySpillChecked = 1;
       if (spill.rejected) {
         throw new ImageServiceFailure('invalid', 'sent', spill.message ?? 'Candidate spilled across the locked region boundary.', undefined, 'boundary-spill-rejected');
