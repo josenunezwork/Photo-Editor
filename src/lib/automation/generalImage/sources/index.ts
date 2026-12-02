@@ -31,6 +31,8 @@ export {
   isOnDeviceSource,
   proposeLayerCandidates,
   runLayerCompetition,
+  selectGeneratedOverLocalDraft,
+  type CompeteGeneratedWithLocalInput,
   type CompetitionKindCalibrationEntry,
   type LayerCompetitionConfig,
   type LayerCompetitionResult,
@@ -39,3 +41,16 @@ export {
   type RefusedLayerCandidate,
   type RenderedLayerCandidate,
 } from './compete';
+export {
+  evaluateGeneratedVsLocalDraft,
+  GENERATED_SELECTION_MIN_IMPROVEMENT,
+  MARK_CONTOUR_LIMIT,
+  measureRegionGrainSigma,
+  measureRetainedMarkContour,
+  measureSymmetricBoundarySeam,
+  type EvaluateGeneratedVsLocalInput,
+  type GeneratedDraftTaskKind,
+  type GeneratedSelectionRejectReason,
+  type GeneratedVsLocalSelection,
+  type TruthFreeDraftSignals,
+} from './generatedDraftSelection';

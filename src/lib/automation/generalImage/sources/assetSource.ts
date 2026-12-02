@@ -3,7 +3,6 @@ import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import type { RgbaImage } from '@/lib/marketplace/types';
 import { applyExteriorRingGrain } from '@/lib/automation/generalImage/detailTransfer';
 import { planGeneralImageFrame, renderGeneralImageFrame } from '@/lib/automation/generalImage/framingRaster';
-import { measureGenerativeHallucination } from '@/lib/automation/generalImage/generativeHallucination';
 import {
   compositeBrandMarkChannel,
   fitBrandMarkToSlot,
@@ -16,7 +15,6 @@ import {
 } from '@/lib/automation/generalImage/logoPlacement';
 import { BRAND_MARK_ASPECT_MISMATCH_COPY } from '@/lib/automation/generalImage/logoPlacementCopy';
 import { computeRing, DEFAULT_MATTE_BAND_PX } from '@/lib/automation/generalImage/matteExpr';
-import { scoreLayerCandidate } from '@/lib/automation/generalImage/measuredVerification';
 import { replaceCornerInCrop } from '@/lib/automation/generalImage/operationRaster';
 import { completePaidMarkFootprint } from '@/lib/automation/generalImage/paidMarkFootprint';
 import { paidPatchPrompt } from '@/lib/automation/generalImage/paidPatchPrompt';
@@ -26,6 +24,7 @@ import { maskBoundingBox } from '@/lib/automation/generalImage/sceneModelAnalysi
 import { screenedPoissonBlend } from '@/lib/automation/generalImage/screenedPoissonBlend';
 import type { PixelRect, ResolvedMatte, RgbCrop, Source } from '@/lib/automation/generalImage/layerProgramTypes';
 import { fillMatchRing } from './fillSource';
+import { evaluateGeneratedVsLocalDraft } from './generatedDraftSelection';
 import { inpaintSourcePlugin } from './inpaintSource';
 import {
   clampCropToMatte,
@@ -44,8 +43,6 @@ function loadPaidPatchCompetition(): Promise<PaidPatchCompetitionModule> {
   return paidPatchCompetitionPromise;
 }
 
-const CLEAN_PLATE_RETAINED_CONTOUR_LIMIT = 0.28;
-const CLEAN_PLATE_SCORE_TOLERANCE = 0.08;
 const DEFAULT_SANDWICH_GAMMA = 0.75;
 const DEFAULT_SANDWICH_SHADE_RANGE: readonly [number, number] = Object.freeze([0.55, 1.35]);
 
@@ -211,12 +208,10 @@ function acceptPaidCleanPlate(
   paidCleanPlate: RgbCrop,
   sendMask: Uint8Array,
   oldMarkCore: Uint8Array,
-  measureRetainedMarkContour: PaidPatchCompetitionModule['measureRetainedMarkContour'],
   landmarks?: readonly PixelRect[],
 ): boolean {
   const { width, height } = before;
   let changedFromBefore = 0;
-  let changedFromLocal = 0;
   for (let i = 0; i < sendMask.length; i++) {
     if (!sendMask[i]) continue;
     const p = i * 4;
@@ -227,32 +222,23 @@ function acceptPaidCleanPlate(
     )) {
       changedFromBefore++;
     }
-    if (paidCleanPlate.data[p]! !== localCleanPlate.data[p]!
-      || paidCleanPlate.data[p + 1]! !== localCleanPlate.data[p + 1]!
-      || paidCleanPlate.data[p + 2]! !== localCleanPlate.data[p + 2]!) {
-      changedFromLocal++;
-    }
   }
-  // Reject a no-op model return that echoes the old mark or matches the local draft byte-for-byte.
-  if (changedFromBefore === 0 || changedFromLocal === 0) return false;
+  if (changedFromBefore === 0) return false;
 
-  const hallucination = measureGenerativeHallucination(before, paidCleanPlate, sendMask, landmarks, oldMarkCore);
-  if (hallucination.hallucinationFlagged || hallucination.landmarksCorrupted > 0) return false;
   const adjacent = computeRing(sendMask, width, height, 1);
   const band = computeRing(sendMask, width, height, DEFAULT_MATTE_BAND_PX)
     .map((coverage, index) => (adjacent[index] ? 0 : coverage));
   const matte: ResolvedMatte = { roi: { x: 0, y: 0, width, height }, alpha: sendMask, band, reliable: true };
-  const localScore = scoreLayerCandidate({ kind: 'removal', before, after: localCleanPlate, matte });
-  const paidScore = scoreLayerCandidate({ kind: 'removal', before, after: paidCleanPlate, matte });
-  if (!paidScore.passedHardChecks) return false;
-  if (paidScore.ringMatch?.residualInkChroma?.residualPixels) return false;
-  if (paidScore.compositeScore + CLEAN_PLATE_SCORE_TOLERANCE < localScore.compositeScore) return false;
-  // Pass requireEditedContour=false so an unchanged old-mark boundary cannot slip through as null.
-  const paidContour = measureRetainedMarkContour(before, paidCleanPlate, oldMarkCore);
-  if (paidContour !== null && paidContour > CLEAN_PLATE_RETAINED_CONTOUR_LIMIT) {
-    return false;
-  }
-  return true;
+  const selection = evaluateGeneratedVsLocalDraft({
+    taskKind: 'clean-plate',
+    before,
+    local: localCleanPlate,
+    generated: paidCleanPlate,
+    matte,
+    core: oldMarkCore,
+    landmarks,
+  });
+  return selection.winner === 'paid';
 }
 
 /**
@@ -315,7 +301,7 @@ export async function executeMarkReplaceSandwich(input: MarkReplaceSandwichInput
       reliable: true,
     };
     reached = 1;
-    const { measuredRemovalNeedsPaidPatch, measureRetainedMarkContour } = await loadPaidPatchCompetition();
+    const { measuredRemovalNeedsPaidPatch } = await loadPaidPatchCompetition();
     const needsPaid = measuredRemovalNeedsPaidPatch({
       before: rgbCrop,
       incumbent: localCleanPlate,
@@ -378,7 +364,6 @@ export async function executeMarkReplaceSandwich(input: MarkReplaceSandwichInput
                   refined,
                   sendMask,
                   oldMarkInfo.mask,
-                  measureRetainedMarkContour,
                   markReplace.landmarks,
                 )) {
                   cleanPlate = refined;
