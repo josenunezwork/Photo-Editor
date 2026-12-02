@@ -259,6 +259,15 @@ describe('MAGIC1 A1 items 3 and 4: a conversation, and no default Keep', () => {
     expect(within(options).getByRole('button', { name: 'Use as Draft: Request 1' })).not.toBeNull();
     expect(within(options).getByText(ASK_COPY.interpretation)).not.toBeNull();
     expect(screen.getAllByText(ASK_COPY.interpretation)).toHaveLength(1);
+    // The interpretation list stays folded under the real stylesheet, where `hidden` alone loses to `grid`.
+    const disclosure = within(options).getByRole('button', { name: ASK_COPY.interpretation });
+    const understood = document.getElementById(disclosure.getAttribute('aria-controls')!)!;
+    expect(understood.className.split(/\s+/)).toContain('hidden');
+    expect(understood.className.split(/\s+/)).not.toContain('grid');
+    fireEvent.click(disclosure);
+    expect(understood.hidden).toBe(false);
+    expect(understood.className.split(/\s+/)).toContain('grid');
+    expect(understood.className.split(/\s+/)).not.toContain('hidden');
     // The request keeps its number as its name for assistive technology and Latest Request.
     expect(screen.getByRole('listitem', { name: 'Request 1' })).not.toBeNull();
   });
@@ -328,8 +337,14 @@ it('shows native loupe pixels on demand and drops a capture when a different dra
   };
   const rendered = render(<AskDraftBar {...input} />);
   const toggle = () => screen.getByRole('button', { name: ASK_COPY.seamLoupe });
+  // The `hidden` attribute loses to a display utility in the real stylesheet, so the closed loupe carries `hidden` too.
+  const classes = () => workspace.querySelector('[data-ask-seam-loupe="true"]')!.className.split(/\s+/);
+  expect(classes()).toContain('hidden');
+  expect(classes()).not.toContain('grid');
   expect(capture).not.toHaveBeenCalled();
   fireEvent.click(toggle());
+  expect(classes()).toContain('grid');
+  expect(classes()).not.toContain('hidden');
   expect(capture).toHaveBeenCalledWith('first', expect.any(AbortSignal));
   await act(async () => complete(image));
   expect(screen.getByRole('img', { name: ASK_COPY.seamLoupeAfter }).getAttribute('src')).toBe(image.afterUrl);
