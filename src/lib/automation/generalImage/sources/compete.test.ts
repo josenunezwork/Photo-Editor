@@ -748,6 +748,7 @@ describe('per-layer on-device candidate competition (sources/compete)', () => {
     expect(swapped!.cropNormRect).toEqual(first!.cropNormRect);
     const { sheet, tiles } = result.contactSheet!;
     expect(tiles.map(tile => tile.label)).toEqual(['BEFORE', 'A', 'B', 'DIFF']);
+    expect(tiles[1]!.rect.x - tiles[0]!.rect.x).toBeGreaterThanOrEqual(84);
     const sample = (raster: Raster, x: number, y: number) => raster.data[(y * raster.width + x) * 4];
     for (const tile of tiles) {
       expect(tile.rect.width).toBe(input.baseRaster.width);

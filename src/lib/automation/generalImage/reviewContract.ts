@@ -1141,6 +1141,7 @@ export const CANDIDATE_LABELS: readonly CandidateLabel[] = Object.freeze(['A', '
 const CONTACT_TILE_MAX_EDGE = 384;
 const CONTACT_BORDER_PX = 8;
 const CONTACT_BADGE_PAD = 4;
+const CONTACT_BEFORE_BADGE_MIN_CELL = 84;
 
 /** Maximum native 1:1 edge of a 3×2 candidate contact sheet (shared by sheet builder, client, and worker protocol). */
 export const CANDIDATE_CONTACT_SHEET_MAX_EDGE = 3 * CONTACT_TILE_MAX_EDGE + 4 * CONTACT_BORDER_PX;
@@ -1352,7 +1353,8 @@ export function buildCandidateContactSheet(input: Readonly<{
   const cols = peak ? 4 : Math.min(entries.length, 3);
   const rows = Math.ceil(entries.length / cols);
   const header = peak ? 24 : 0;
-  const sheetW = cols * tileW + (cols + 1) * CONTACT_BORDER_PX;
+  const cellW = peak ? Math.max(tileW, CONTACT_BEFORE_BADGE_MIN_CELL) : tileW;
+  const sheetW = cols * cellW + (cols + 1) * CONTACT_BORDER_PX;
   const sheetH = rows * (tileH + header) + (rows + 1) * CONTACT_BORDER_PX;
   const data = new Uint8Array(sheetW * sheetH * 4);
   for (let i = 0; i < sheetW * sheetH; i += 1) {
@@ -1368,7 +1370,7 @@ export function buildCandidateContactSheet(input: Readonly<{
     const entry = entries[idx]!;
     const col = idx % cols;
     const row = Math.floor(idx / cols);
-    const dstX = CONTACT_BORDER_PX + col * (tileW + CONTACT_BORDER_PX);
+    const dstX = CONTACT_BORDER_PX + col * (cellW + CONTACT_BORDER_PX);
     const dstY = CONTACT_BORDER_PX + header + row * (tileH + CONTACT_BORDER_PX);
     const rowBytes = tileW * 4;
     for (let ty = 0; ty < tileH; ty += 1) {
