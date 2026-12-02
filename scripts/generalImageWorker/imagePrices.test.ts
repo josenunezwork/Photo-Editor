@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { openAIImageUsage, openAIImageActualCost, geminiImageActualCost, geminiImageCostBound, openAIImageCostBound, openAIImageInputTokenBound, IMAGE_PRICES } from './imagePrices';
+import { openAIImageUsage, openAIImageActualCost, geminiImageActualCost, geminiImageCostBound, geminiRegional2KCostBound, geminiRegionalLowCostBound, openAIImageCostBound, openAIImageInputTokenBound, IMAGE_PRICES } from './imagePrices';
 
 const square = { model: 'gpt-image-2.5-sunburst', width: 1024, height: 1024, quality: 'auto' as const, count: 1, inputTokens: 1000, partialImages: 0 };
 it('uses a documented 100 percent margin for the image-input pre-check, never as an exact formula', () => {
@@ -28,6 +28,15 @@ it('reserves computed Gemini input, output, thinking and per-image bounds', () =
 });
 
 const geminiModel = 'gemini-nano-banana-2.1';
+
+it('prices both crop tiers at the bounded output limit, including the selected carrier size', () => {
+  // Two admitted carriers and the byte size implied by the saved pilot’s 103,968 µ$ quote.
+  expect(geminiRegionalLowCostBound(geminiModel, 1152, 928, 400)).toBe(103_968);
+  expect(geminiRegional2KCostBound(geminiModel, 2528, 1696, 400)).toBe(133_152);
+  expect(geminiRegional2KCostBound('gemini-3.1-flash-lite-image', 2528, 1696, 400)).toBeNull();
+  expect(geminiRegional2KCostBound('unreviewed', 2528, 1696, 400)).toBeNull();
+  expect(geminiRegionalLowCostBound(geminiModel, 0, 928, 400)).toBeNull();
+});
 const interactionsUsage = {
   total_input_tokens: 2577, initial_input_tokens: 2715, total_output_tokens: 1393, total_thought_tokens: 10,
   total_tokens: 3980, total_cached_tokens: 200,
