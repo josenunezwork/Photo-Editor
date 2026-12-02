@@ -529,8 +529,11 @@ async function renderCompetingSources(input: RunLayerCompetitionInput, rgbCrop: 
         if (removal && limit && !matte.alpha.some(Boolean)) {
           throw new SourceUnavailableError(proposal.sourceKind, 'The mark has no writable pixels.');
         }
-        const native = input.renderNative ? await input.renderNative(proposal, matte, runSource, limit) : null;
-        const layer = { ...input.layer, source: proposal.source, detail: proposal.detail };
+        // Rank the reconstructed surface before synthesis can make it look like preserved texture.
+        const scoringProposal = proposal.sourceKind === 'fill:match-ring' && proposal.detail === 'match-grain'
+          ? { ...proposal, detail: 'none' as const } : proposal;
+        const native = input.renderNative ? await input.renderNative(scoringProposal, matte, runSource, limit) : null;
+        const layer = { ...input.layer, source: proposal.source, detail: scoringProposal.detail };
         const composited = native ?? await renderLayerSource(proposal.source, rgbCrop, matte, stage, runSource, input.baseRaster, patchBlendDetail(layer),
           undefined, input.structuralExclusion ?? input.matte.alpha);
         results[index] = { proposal, composited, matte, limit, localRemoval: Boolean(removal),
@@ -845,6 +848,7 @@ export async function runLayerCompetition(
     : input.recolorTarget === undefined ? requestedRecolorTarget(input.goal) : input.recolorTarget;
   const rendered: RenderedLayerCandidate[] = [];
   const refused: RefusedLayerCandidate[] = [];
+  const grainFinishes = new Map<RenderedLayerCandidate, () => RenderedLayerCandidate>();
   let flatDeclined = false;
   const rgbCrop = sliceCrop(input.baseRaster, input.matte.roi);
   const bevelAlpha = kind === 'removal' && input.matte.edge === 'open'
@@ -886,37 +890,51 @@ export async function runLayerCompetition(
       composited = await renderLayerSource(proposal.source, crop, fillMatte, undefined, () => fill.crop, input.baseRaster, 'none');
       if (input.signal?.aborted) return null;
     }
-    const constrained = !boundedFill && (limit || localRemoval)
-      ? constrainMatteWrites(input.baseRaster, composited.raster, input.matte.roi, limit, localRemoval)
-      : composited.raster;
-    const raster = input.layer.blend && !composited.nativeRoi
-      ? applyLayerBlend(input.baseRaster, constrained, matte.roi, limitWriteAlpha(matte.alpha, composited.alpha), input.layer.blend, limit)
-      : constrained;
-    const score = scoreLayerCandidate({
-      kind: 'asset' in proposal.source ? 'cutout' : kind,
-      before: input.baseRaster,
-      after: raster,
-      matte: layerSourceVerificationMatte(proposal.source, matte, swatch),
-      ...(bevelQualityMatte && !boundedFill ? { qualityMatte: bevelQualityMatte } : {}),
-      groundedMarkTargets: input.groundedMarkTargets,
-      writeLimit: limit,
-      targetRgb: recolorReviewTarget(proposal.source, swatch),
-      targetLab,
-      personMask: input.personMask,
-      targetsPerson: input.targetsPerson,
-      userPermissionMask: input.userPermissionMask,
-    });
-    rendered.push(Object.freeze({
-      proposal,
-      raster,
-      crop: composited.patch,
-      alpha: composited.alpha,
-      nativeReplay: composited.nativeReplay,
-      nativeRoi: composited.nativeRoi,
-      writeScope: { matte, limit },
-      ...(boundedFill ? { preserveCoverage: true as const } : {}),
-      score,
-    }));
+    const makeCandidate = (proposal: ProposedLayerCandidate, composite: CompositedLayerSource): RenderedLayerCandidate => {
+      const constrained = !boundedFill && (limit || localRemoval)
+        ? constrainMatteWrites(input.baseRaster, composite.raster, input.matte.roi, limit, localRemoval)
+        : composite.raster;
+      const raster = input.layer.blend && !composite.nativeRoi
+        ? applyLayerBlend(input.baseRaster, constrained, matte.roi, limitWriteAlpha(matte.alpha, composite.alpha), input.layer.blend, limit)
+        : constrained;
+      return Object.freeze({
+        proposal,
+        raster,
+        crop: composite.patch,
+        alpha: composite.alpha,
+        nativeReplay: composite.nativeReplay,
+        nativeRoi: composite.nativeRoi,
+        writeScope: { matte, limit },
+        ...(boundedFill ? { preserveCoverage: true as const } : {}),
+        score: scoreLayerCandidate({
+          kind: 'asset' in proposal.source ? 'cutout' : kind,
+          before: input.baseRaster,
+          after: raster,
+          matte: layerSourceVerificationMatte(proposal.source, matte, swatch),
+          ...(bevelQualityMatte && !boundedFill ? { qualityMatte: bevelQualityMatte } : {}),
+          groundedMarkTargets: input.groundedMarkTargets,
+          writeLimit: limit,
+          targetRgb: recolorReviewTarget(proposal.source, swatch),
+          targetLab,
+          personMask: input.personMask,
+          targetsPerson: input.targetsPerson,
+          userPermissionMask: input.userPermissionMask,
+        }),
+      });
+    };
+    const deferGrain = proposal.sourceKind === 'fill:match-ring' && proposal.detail === 'match-grain';
+    const candidate = makeCandidate(deferGrain ? Object.freeze({ ...proposal, detail: 'none' }) : proposal, composited);
+    const finish = composited.withMatchedGrain;
+    if (deferGrain && finish && candidate.score.passedHardChecks) {
+      let finished: RenderedLayerCandidate | undefined;
+      grainFinishes.set(candidate, () => {
+        if (finished) return finished;
+        const grained = makeCandidate(proposal, finish());
+        finished = grained.score.passedHardChecks ? grained : candidate;
+        return finished;
+      });
+    }
+    rendered.push(candidate);
   }
 
   const passing = rendered.filter(c => c.score.passedHardChecks);
@@ -956,19 +974,23 @@ export async function runLayerCompetition(
     chosenWinner: RenderedLayerCandidate,
     finalReview: Awaited<ReturnType<typeof reviewFinalists>> | null,
     pendingFinalists?: LayerCompetitionFinalists,
-  ): LayerCompetitionResult => Object.freeze({
-    layerId: input.layer.id,
-    kind,
-    winner: chosenWinner,
-    candidates: frozenCandidates,
-    refused: frozenRefused,
-    usedReviewer: finalReview?.decision != null,
-    reviewerCalls: finalReview?.calls ?? 0,
-    contactSheet: finalReview?.sheet ?? null,
-    rankDecision: finalReview?.decision ?? null,
-    boundaryFluxWitnesses: physical.witnesses,
-    ...(pendingFinalists ? { finalists: pendingFinalists } : {}),
-  });
+  ): LayerCompetitionResult => {
+    const winner = grainFinishes.get(chosenWinner)?.() ?? chosenWinner;
+    return Object.freeze({
+      layerId: input.layer.id,
+      kind,
+      winner,
+      candidates: winner === chosenWinner ? frozenCandidates
+        : Object.freeze(frozenCandidates.map(candidate => candidate === chosenWinner ? winner : candidate)),
+      refused: frozenRefused,
+      usedReviewer: finalReview?.decision != null,
+      reviewerCalls: finalReview?.calls ?? 0,
+      contactSheet: finalReview?.sheet ?? null,
+      rankDecision: finalReview?.decision ?? null,
+      boundaryFluxWitnesses: physical.witnesses,
+      ...(pendingFinalists ? { finalists: pendingFinalists } : {}),
+    });
+  };
 
   const canRank = !structuralWinner && Boolean(leader?.candidate.score.passedHardChecks && challenger)
     && input.sharePreviews && !leadsOnEveryAxis(leader!, challenger!);

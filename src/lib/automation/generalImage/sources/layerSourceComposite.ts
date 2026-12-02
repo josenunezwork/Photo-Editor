@@ -66,6 +66,7 @@ export interface CompositedLayerSource {
   readonly alpha: Uint8Array;
   readonly nativeReplay?: LayerEdgeReplay;
   readonly nativeRoi?: NativeRoiPatch;
+  readonly withMatchedGrain?: () => CompositedLayerSource;
 }
 
 /** Runs the same Source preparation and compositor for the render and competition paths. */
@@ -286,20 +287,24 @@ export async function renderLayerSource(
     }
   }
 
-  const composited = compositeDetailTransferPatch({
-    destination,
-    roi: matte.roi,
-    alpha,
-    band: matte.band,
-    patch,
-    workingSource: crop.width === patch.width && crop.height === patch.height ? crop : null,
-    detail,
-    excludeDetailMask,
-    physics: detail === 'match-grain' ? memoizedPhotoPhysicsProfile(destination) : undefined,
-  });
+  const composite = (mode: DetailTransferMode) => {
+    const { raster, changedPixels } = compositeDetailTransferPatch({
+      destination,
+      roi: matte.roi,
+      alpha,
+      band: matte.band,
+      patch,
+      workingSource: crop.width === patch.width && crop.height === patch.height ? crop : null,
+      detail: mode,
+      excludeDetailMask,
+      physics: mode === 'match-grain' ? memoizedPhotoPhysicsProfile(destination) : undefined,
+    });
+    return { raster, changedPixels, patch, alpha, nativeReplay };
+  };
+  const composited = composite(detail);
   const isolation = matte.silhouetteProtection && detail === 'none' ? silhouetteBackdrop(source) : null;
   if (!isolation || !matte.silhouetteProtection) {
-    return { raster: composited.raster, changedPixels: composited.changedPixels, patch, alpha, nativeReplay };
+    return matchRing && detail === 'none' ? { ...composited, withMatchedGrain: () => composite('match-grain') } : composited;
   }
   const protection = matte.silhouetteProtection('working', matte.roi);
   const coverage = refineSilhouette(crop, matte.roi, matte.alpha, composited.raster, isolation.backdrop, isolation.softness, protection)!;

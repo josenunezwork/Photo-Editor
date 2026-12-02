@@ -8,9 +8,13 @@ import { applyRetainedMaskedPatch, resampleRetainedMask } from '@/lib/automation
 import { buildCandidateRankPromptPayload } from '@/lib/automation/generalImage/reviewContract';
 import { PRODUCT_REVIEW_COPY } from '@/lib/automation/generalImage/productReviewCopy';
 import { GENERAL_IMAGE_DONOR_PHASE_REFUSAL } from '@/lib/automation/generalImage/layerSourceProtocol';
+import { renderNativeLayerRoi } from '@/lib/automation/generalImage/layerProgramRunner';
+import { scoreLayerCandidate } from '@/lib/automation/generalImage/measuredVerification';
 import { computePhotoPhysicsProfile } from '@/lib/automation/generalImage/photoPhysicsProfile';
+import { downsampleWholePhotoRgba } from '@/lib/automation/generalImage/wholePhotoScale';
 import { measureBoundaryFlux, traceBoundaryFlux } from './boundaryFlux';
 import { fillAgreedSurround, fillMatchRing } from './fillSource';
+import { renderLayerSource } from './layerSourceComposite';
 import type { RenderedLayerCandidate, RunLayerCompetitionInput } from './compete';
 import {
   COMPETITION_KIND_CALIBRATION,
@@ -150,7 +154,94 @@ function outsideSurfaceWrites(before: Raster, after: Raster, limit: Uint8Array, 
   return changed;
 }
 
+function grainCompetitionFixture() {
+  const width = 112, height = 96, roi = { x: 0, y: 0, width, height };
+  const data = new Uint8Array(width * height * 4);
+  const flat = { ...roi, roi, data: data.slice() };
+  const reconstructed = { ...flat, data: data.slice() };
+  const alpha = new Uint8Array(width * height);
+  let state = 191;
+  const random = () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state / 0x100000000 - 0.5;
+  };
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const index = y * width + x;
+    const mark = x >= 34 && x < 78 && y >= 26 && y < 70;
+    const noise = (random() + random() + random()) * 3;
+    const surround = Math.round(212 + noise);
+    const before = mark ? 63 : surround;
+    const fill = mark ? 212 : surround;
+    const donor = mark ? Math.round(212 + noise / 2) : surround;
+    data.set([before, before, before, 255], index * 4);
+    flat.data.set([fill, fill, fill, 255], index * 4);
+    reconstructed.data.set([donor, donor, donor, 255], index * 4);
+    alpha[index] = mark ? 255 : 0;
+  }
+  return { base: { width, height, data }, flat, reconstructed,
+    matte: { roi, alpha, band: computeRing(alpha, width, height, 6), reliable: true } };
+}
+
 describe('per-layer on-device candidate competition (sources/compete)', () => {
+  it.each(['donor', 'lama'] as const)('keeps %s ahead when synthetic grain alone raises the fill score', async method => {
+    const { base, matte, flat, reconstructed } = grainCompetitionFixture();
+    const layer = { id: 'mark', kind: 'patch', where: { part: 'mark' },
+      source: { inpaint: method }, detail: 'none' } as const;
+    const proposals = proposeLayerCandidates(layer, { inpaintDonorAvailable: method === 'donor',
+      inpaintLamaAvailable: method === 'lama', markRemovalAvailable: false });
+    const fill = { fill: 'match-ring' } as const;
+    const textured = await renderLayerSource(fill, { ...base, roi: matte.roi }, matte, undefined, () => flat, base, 'match-grain');
+    const score = (after: Raster) => scoreLayerCandidate({ kind: 'removal', before: base, after, matte });
+    expect(score(textured.raster).ringMatch!.gradientRatioError).toBeLessThan(score(flat).ringMatch!.gradientRatioError);
+    expect(score(textured.raster).compositeScore).toBeGreaterThan(score(reconstructed).compositeScore);
+    expect(score(reconstructed).compositeScore).toBeGreaterThan(score(flat).compositeScore);
+    const result = await runLayerCompetition({ layer, intent: 'Remove the mark.', baseRaster: base, matte, proposals,
+      runSource: (source) => 'inpaint' in source ? reconstructed : flat, sharePreviews: false });
+    const runner = result?.candidates.find(({ proposal }) => proposal.sourceKind === 'fill:match-ring');
+    expect(result?.winner.proposal.sourceKind).toBe(`inpaint:${method}`);
+    expect(result?.winner.raster.data).toEqual(reconstructed.data);
+    expect(runner?.raster).toEqual({ ...base, data: flat.data });
+  });
+
+  it('finishes a winning native fill with grain and keeps an identical-colour neighbour fenced', async () => {
+    const { base: native, matte: fullMatte, flat } = grainCompetitionFixture();
+    const { roi, alpha } = fullMatte;
+    const limit = alpha.map((weight, index) => index % roi.width < 36 ? 0 : weight);
+    const nativeMatte = { ...fullMatte, alpha: limit };
+    const size = { width: native.width / 2, height: native.height / 2 };
+    const working = { ...size, data: downsampleWholePhotoRgba(native.data, native.width, native.height, size.width, size.height) };
+    const workingLimit = Uint8Array.from({ length: size.width * size.height }, (_, i) =>
+      limit[2 * Math.floor(i / size.width) * native.width + 2 * (i % size.width)]!);
+    const matte = {
+      roi: { x: 0, y: 0, ...size }, alpha: workingLimit, reliable: true,
+      band: computeRing(workingLimit, size.width, size.height, 6),
+    };
+    const atlas = {
+      workingSize: size, nativeSize: native,
+      getMask: () => limit, isReliable: () => true, listParts: () => ['mark'], listPicks: () => [],
+    };
+    const layer = { id: 'mark', kind: 'patch', where: { part: 'mark' },
+      source: { op: 'remove-mark' }, detail: 'none' } as const;
+    const proposals = proposeLayerCandidates(layer, { markRemovalAvailable: false, inpaintDonorAvailable: false })
+      .filter(({ sourceKind }) => sourceKind === 'fill:match-ring');
+    const runFill = vi.fn(() => flat);
+    const renderNative: NonNullable<RunLayerCompetitionInput['renderNative']> = (proposal, resolved) =>
+      renderNativeLayerRoi({ ...layer, source: proposal.source, detail: proposal.detail },
+        { window: { ...native, roi }, matte: nativeMatte }, working, resolved, atlas, runFill, workingLimit);
+    const result = await runLayerCompetition({ layer, intent: 'Remove the mark.', baseRaster: working, matte, proposals,
+      runSource: runFill, renderNative, writeLimit: () => workingLimit, sharePreviews: false });
+    expect(result?.winner.proposal.detail).toBe('match-grain');
+    expect(result?.winner.nativeRoi).toBeDefined();
+    expect(runFill).toHaveBeenCalledOnce();
+    expect(outsideSurfaceWrites(working, result!.winner.raster, workingLimit)).toBe(0);
+    const { winner } = result!;
+    const after = applyRetainedMaskedPatch(native, { sourceSize: size, roi: matte.roi, patch: winner.crop,
+      mask: winner.alpha, detail: winner.proposal.detail, featherPx: 0, nativeRoi: winner.nativeRoi }, limit);
+    expect(outsideSurfaceWrites(native, after, limit)).toBe(0);
+    expect(alpha.filter((weight, i) => weight && !limit[i])).toHaveLength(88);
+    expect(after.data.filter((value, i) => i % 4 === 0 && limit[i / 4] && value !== flat.data[i]).length).toBeGreaterThan(100);
+  });
+
   it.each(['gentle', 'steep'] as const)('recovers a %s two-axis slope after exact-flat fill declines', async control => {
     const scene = smoothSurfaceFixture(control);
     const { marked, truth, matte } = scene;
