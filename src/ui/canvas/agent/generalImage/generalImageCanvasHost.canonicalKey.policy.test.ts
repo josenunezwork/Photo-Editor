@@ -467,7 +467,7 @@ describe('Keep canonical region key contract (no caller mask, no reconstruction)
     );
 
     const taskInput: GeneralImageTaskInput = {
-      goal: 'Warm up the lockers.',
+      goal: 'Use the image model to warm up the lockers.',
       assets: [captured!.asset, captured!.selectionMask!],
       binding: captured!.binding,
       sourceKey: captured!.sourceKey,
@@ -526,7 +526,7 @@ describe('Keep canonical region key contract (no caller mask, no reconstruction)
     };
 
     const afterFirstKeep = await keepAndCheck(base, 1);
-    await fu.send('make it slightly brighter');
+    await fu.send('Use the image model to make it slightly brighter');
     expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
     await keepAndCheck(afterFirstKeep, 2, 'human');
     useEditorStore.getState().undo();
@@ -630,7 +630,7 @@ describe('Keep canonical region key contract (no caller mask, no reconstruction)
       createPreview: async (img, assetId, role) => ({ assetId, role, width: img.width, height: img.height, dataUrl: 'data:image/png;base64,AA==' }),
     });
     await reregController.start({
-      goal: 'Edit area.',
+      goal: 'Use the image model to edit the area.',
       assets: [source, mask],
       binding: { documentId: 'doc-1', revision: 1, generation: 1 },
       sourceKey: null,

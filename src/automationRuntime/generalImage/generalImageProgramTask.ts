@@ -417,6 +417,11 @@ function generativeLayerIds(program: LayerProgram): Set<string> {
     .map(layer => layer.id));
 }
 
+/** A post-Keep follow-up goal (generalImageFollowupGoal) carries the person's latest words on its `Follow-up:` line. */
+function personInstruction(goal: string): string {
+  return /^Previous request: [^\n]*\nFollow-up: ([^\n]*)\n/u.exec(goal)?.[1] ?? goal;
+}
+
 function explicitlyRequestsImageSynthesis(goal: string): boolean {
   // Read only the person's instruction. A prompt or layer invented by the planner has no admission authority.
   return /^\s*(?:please\s+)?(?:generate|synthesize|outpaint)\b/iu.test(goal)
@@ -907,7 +912,7 @@ export function createGeneralImageProgramTask<RequestToken>(
     const canDispatchInitialGenerative = canUseConfiguredImageService && (
       ports.clickScope.currentWholePhotoScope() !== null
       || ports.approvedReferences().length > 0 && imageServiceSupportsApprovedReferences(status.imageService)
-      || explicitlyRequestsImageSynthesis(steerDirection ?? ports.view().goal)
+      || explicitlyRequestsImageSynthesis(steerDirection ?? personInstruction(ports.view().goal))
     );
     const generativeRegionRequiresGrant = (alpha: Uint8Array): boolean => {
       if (isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(alpha, source.width * source.height))) return true;
