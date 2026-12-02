@@ -177,7 +177,8 @@ it('holds an opaque plate, publishes a native sibling and sends only the remaini
     await mkdir(directory);
     await Promise.all([writeFile(join(input, path), bytes), writeFile(join(directory, 'source.png'), bytes),
       writeFile(join(directory, 'cohort-mask.png'), mask), writeFile(join(directory, 'cohort-ink-evidence.png'), classification)]);
-    return { path, sha: cleanPlateDigest(bytes), labelled: true, cohort, case: { id, seedBox, group: 'cohort-text',
+    const group = id === localFailure ? 'native' : 'cohort-text';
+    return { path, sha: cleanPlateDigest(bytes), labelled: true, cohort, case: { id, seedBox, group,
       grounding: 'mark-stroke', erodedSam: false }, sourcePngSha256: cleanPlateDigest(bytes), maskSha256: cleanPlateDigest(mask),
       inkEvidenceSha256: cleanPlateDigest(classification) };
   };
@@ -262,7 +263,7 @@ it('holds an opaque plate, publishes a native sibling and sends only the remaini
     expect(close).toHaveBeenCalledOnce();
     expect(finish).toHaveBeenCalledOnce();
     const checked = await finish.mock.results[0]!.value;
-    expect(checked.metrics.gridsFinished).toBe(1);
+    expect(checked.metrics.gridsFinished).toBe(2);
     expect(checked.metrics.shopReady.native).toMatchObject({ auditMode: 'roi-native', reached: 1,
       final: { outsideWrites: 0, alphaChanges: 0 } });
     expect(checked.metrics.shopReady.preview).toMatchObject({ reached: 1, final: { outsideWrites: 0, alphaChanges: 0 } });
