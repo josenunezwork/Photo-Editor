@@ -321,7 +321,7 @@ describe('Gemini scope-specific pricing', () => {
     ];
     const quotes = new Map<string, number>();
     for (const item of cases) {
-      let sentBody: { input: Array<{ type: string; text?: string }>; generation_config: Record<string, unknown> } | null = null;
+      let sentBody = null as { input: Array<{ type: string; text?: string }>; generation_config: Record<string, unknown> } | null;
       const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
         if (init?.method !== 'POST') return catalog();
         sentBody = JSON.parse(String(init.body)) as typeof sentBody;
