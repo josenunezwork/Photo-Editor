@@ -54,7 +54,8 @@ function makeView(overrides: Partial<GeneralImageTaskView> = {}): GeneralImageTa
 
 describe('generalImageFailureHelp', () => {
   it.each([PERSPECTIVE_STRAIGHTEN_COPY.scope, PERSPECTIVE_STRAIGHTEN_COPY.unavailable, PERSPECTIVE_STRAIGHTEN_COPY.fullViewScope,
-    PERSPECTIVE_STRAIGHTEN_COPY.fullViewChoice, PERSPECTIVE_STRAIGHTEN_COPY.fullViewTooLarge])('shows a closed perspective refusal', summary => {
+    PERSPECTIVE_STRAIGHTEN_COPY.fullViewChoice, PERSPECTIVE_STRAIGHTEN_COPY.fullViewTooLarge,
+    PERSPECTIVE_STRAIGHTEN_COPY.unsupportedCombination])('shows a closed perspective refusal', summary => {
     const view = makeView({ phase: 'unsupported', terminalReason: 'planner-unsupported', summary });
     expect(generalImageAttentionSentence(view, null)).toBe(summary);
     expect(generalImageFailureHelp(view, { selected: null, canRetry: false, canRetryExpired: false, canTryOnDevice: false }))
