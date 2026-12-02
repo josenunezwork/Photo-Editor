@@ -83,13 +83,14 @@ export interface PaidPatchShowdown {
   readonly intent: string;
   readonly taskKind?: GeneratedDraftTaskKind;
   readonly landmarks?: readonly PixelRect[];
-  readonly rank: CandidateRankerFn;
+  readonly registrationQuality?: EvaluateGeneratedVsLocalInput['registrationQuality'];
+  readonly rank?: CandidateRankerFn;
   readonly signal: AbortSignal;
 }
 
-/** A paid repair has to measurably beat the local result on truth-free signals and win with either position. */
+/** A paid repair has to measurably beat the local result on truth-free signals, and win visual rank when attached. */
 export async function paidPatchWins(input: PaidPatchShowdown): Promise<Readonly<{ winner: 'paid' | 'local'; rankCalls: number }>> {
-  const { before, incumbent, paid, core, layerId, intent, landmarks, rank, signal } = input;
+  const { before, incumbent, paid, core, layerId, intent, landmarks, registrationQuality, rank, signal } = input;
   const { roi, alpha } = input.matte;
   if (signal.aborted) return { winner: 'local', rankCalls: 0 };
   // The grounded band's cells may all be editable once the measured mark footprint is completed.
@@ -98,15 +99,17 @@ export async function paidPatchWins(input: PaidPatchShowdown): Promise<Readonly<
     .map((coverage, index) => adjacent[index] ? 0 : coverage);
   const matte = { ...input.matte, band };
   const selection = evaluateGeneratedVsLocalDraft({
-    taskKind: input.taskKind ?? 'remove',
+    taskKind: input.taskKind ?? 'clean-plate',
     before,
     local: incumbent,
     generated: paid,
     matte,
     core,
     landmarks,
+    ...(registrationQuality ? { registrationQuality } : {}),
   });
   if (selection.winner !== 'paid') return { winner: 'local', rankCalls: 0 };
+  if (!rank) return { winner: 'paid', rankCalls: 0 };
   const localScore = selection.localCandidateScore;
   const paidScore = selection.paidCandidateScore;
 
