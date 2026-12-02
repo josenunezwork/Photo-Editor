@@ -151,9 +151,8 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/engine/ops/registry.ts',
   'src/engine/ops/presets.ts',
 ] as const;
-// The saved Look's layer-program run measures product geometry without the placed logo and checks corner ink
-// before placement. Those measurements can change the catalogue review verdict and require fresh qualification.
-export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = '54a12622056121c0a825a214689670bdbcf26bf968994c6d78b9fa989061452c';
+// The outlined-caption detector verifies text spacing, which can change a saved Look's mark verdict.
+export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = '07849d219c63df1b672c7fb45eb7682c086ac0dc76a3b5945999cadc69cdeebb';
 const LEGACY_IMPLEMENTATION_DIGEST = 'a67441a9fa44cdf9e23867eec8d1cf1ac85ffff0b5dbcdd0ee4fa5862f1cb679';
 const LEGACY_REFERENCE_TONE_DESCRIPTION = 'Frozen comparable-product or neutral-reference target, source-bound evidence, bounded EV and native effect nodes.';
 const LEGACY_SHADOW_DESCRIPTION = 'Retain grounded contact shadow or remove it; no invented shadow.';
