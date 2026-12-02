@@ -74,13 +74,95 @@ export async function decodePilotCandidateImage(
   };
 }
 
+export type PilotRegistrationTaskClass = 'remove' | 'replace' | 'add' | 'composite' | 'repair';
+
+export type PilotRegistrationRejectCode =
+  | 'mask-out-of-bounds'
+  | 'insufficient-overlap'
+  | 'insufficient-anchors'
+  | 'context-residual-exceeds-ceiling'
+  | 'textured-residual-exceeds-ceiling'
+  | 'low-context-correlation';
+
+export interface TaskClassRegistrationPolicy {
+  readonly baseContextResidualCeiling: number;
+  readonly baseTexturedResidualCeiling: number;
+  readonly noiseMultiplier: number;
+  readonly maxMeanOffset: number;
+  readonly minGain: number;
+  readonly maxGain: number;
+  readonly minContextNcc: number;
+  /**
+   * Multiplier on context ceiling when high-confidence structural alignment is already proven
+   * (`ncc >= 0.90`, `anchorCount >= 256`, and `texturedResidual <= adjustedTexturedCeiling`),
+   * tolerating smooth-panel shading drift on creative/relighting classes without admitting misalignment.
+   */
+  readonly smoothPanelDriftFactor: number;
+}
+
+export const PILOT_REGISTRATION_TASK_POLICIES: Readonly<Record<PilotRegistrationTaskClass, TaskClassRegistrationPolicy>> = Object.freeze({
+  remove: Object.freeze({
+    baseContextResidualCeiling: 10,
+    baseTexturedResidualCeiling: 14,
+    noiseMultiplier: 2.5,
+    maxMeanOffset: 18,
+    minGain: 1,
+    maxGain: 1,
+    minContextNcc: 0.72,
+    smoothPanelDriftFactor: 1,
+  }),
+  repair: Object.freeze({
+    baseContextResidualCeiling: 10,
+    baseTexturedResidualCeiling: 14,
+    noiseMultiplier: 2.5,
+    maxMeanOffset: 18,
+    minGain: 1,
+    maxGain: 1,
+    minContextNcc: 0.72,
+    smoothPanelDriftFactor: 1,
+  }),
+  replace: Object.freeze({
+    baseContextResidualCeiling: 14,
+    baseTexturedResidualCeiling: 18,
+    noiseMultiplier: 2.5,
+    maxMeanOffset: 22,
+    minGain: 0.85,
+    maxGain: 1.18,
+    minContextNcc: 0.72,
+    smoothPanelDriftFactor: 1.25,
+  }),
+  add: Object.freeze({
+    baseContextResidualCeiling: 18,
+    baseTexturedResidualCeiling: 22,
+    noiseMultiplier: 2.5,
+    maxMeanOffset: 24,
+    minGain: 0.72,
+    maxGain: 1.38,
+    minContextNcc: 0.72,
+    smoothPanelDriftFactor: 1.45,
+  }),
+  composite: Object.freeze({
+    baseContextResidualCeiling: 20,
+    baseTexturedResidualCeiling: 24,
+    noiseMultiplier: 2.5,
+    maxMeanOffset: 28,
+    minGain: 0.55,
+    maxGain: 1.80,
+    minContextNcc: 0.72,
+    smoothPanelDriftFactor: 1.45,
+  }),
+});
+
 export const PILOT_REGISTRATION_LIMITS = Object.freeze({
   minScale: 0.72,
   maxScale: 1.45,
   maxShiftFraction: 0.28,
   minCleanDistancePx: 3,
   minTextureGradient: 10,
+  fallbackTextureGradient: 6,
   minAnchors: 16,
+  minSmoothDriftAnchors: 256,
+  minSmoothDriftNcc: 0.90,
   maxFineAnchors: 2048,
   outlierCap: 48,
   maxMeanOffset: 18,
@@ -97,6 +179,9 @@ export const PILOT_REGISTRATION_LIMITS = Object.freeze({
 });
 
 export interface PilotRegistrationMetrics {
+  readonly taskClass: PilotRegistrationTaskClass;
+  readonly reasonCode: PilotRegistrationRejectCode | null;
+  readonly subjectAnchored: boolean;
   readonly returnedWidth: number;
   readonly returnedHeight: number;
   readonly targetWidth: number;
@@ -122,6 +207,7 @@ export interface PilotRegistrationMetrics {
 export interface PilotRegistrationResult {
   readonly ok: boolean;
   readonly reason: 'misaligned-candidate' | null;
+  readonly reasonCode: PilotRegistrationRejectCode | null;
   readonly detail: string | null;
   readonly pixels: Uint8Array | null;
   readonly metrics: PilotRegistrationMetrics;
@@ -133,6 +219,14 @@ export interface PilotRegistrationInput {
   readonly candidateHeight: number;
   readonly reference: Uint8Array;
   readonly mask: Uint8Array;
+  /**
+   * Optional registration-only editable mask (1 byte/px or RGBA, nonzero = excluded from anchors).
+   * For composites, supplying G07's `registrationEditableMask` keeps the eroded subject interior as
+   * rigid registration anchors while `mask` still defines the full editable region checked by `maskInBounds`.
+   */
+  readonly anchorExcludeMask?: Uint8Array;
+  /** Task class selecting noise-floor residual ceilings and illumination tolerance (defaults to `'repair'`). */
+  readonly taskClass?: PilotRegistrationTaskClass;
   readonly targetWidth: number;
   readonly targetHeight: number;
   readonly expectedCarrierWidth?: number;
@@ -418,12 +512,18 @@ function buildAnchorTable(reference: Uint8Array, indices: readonly number[], tar
  */
 export function registerGeneratedCandidateToCrop(input: PilotRegistrationInput): PilotRegistrationResult {
   const { candidate, candidateWidth, candidateHeight, reference, mask, targetWidth, targetHeight } = input;
+  const taskClass: PilotRegistrationTaskClass = input.taskClass ?? 'repair';
+  const policy = PILOT_REGISTRATION_TASK_POLICIES[taskClass];
+  const anchorExcludeMask = input.anchorExcludeMask ?? mask;
+  const subjectAnchored = input.anchorExcludeMask !== undefined;
   const targetCount = targetWidth * targetHeight;
   const isRgbaMask = mask.length === targetCount * 4;
+  const isRgbaAnchorMask = anchorExcludeMask.length === targetCount * 4;
   if (
     candidate.length !== candidateWidth * candidateHeight * 4
     || reference.length !== targetCount * 4
     || (!isRgbaMask && mask.length !== targetCount)
+    || (!isRgbaAnchorMask && anchorExcludeMask.length !== targetCount)
     || targetWidth < 8
     || targetHeight < 8
     || candidateWidth < 8
@@ -433,35 +533,35 @@ export function registerGeneratedCandidateToCrop(input: PilotRegistrationInput):
   }
 
   const minDist = PILOT_REGISTRATION_LIMITS.minCleanDistancePx;
-  const dist = computeOutsideMaskDistance(mask, targetWidth, targetHeight, minDist + 1);
+  const dist = computeOutsideMaskDistance(anchorExcludeMask, targetWidth, targetHeight, minDist + 1);
   const noiseFloorSigma = estimatePhotoNoiseFloor(reference, dist, targetWidth, targetHeight, minDist);
   const effectiveNoise = Math.min(PILOT_REGISTRATION_LIMITS.maxNoiseSigmaContribution, noiseFloorSigma);
-  const noiseFloorContextCeiling = PILOT_REGISTRATION_LIMITS.baseContextResidualCeiling
-    + PILOT_REGISTRATION_LIMITS.noiseMultiplier * effectiveNoise;
-  const noiseFloorTexturedCeiling = PILOT_REGISTRATION_LIMITS.baseTexturedResidualCeiling
-    + PILOT_REGISTRATION_LIMITS.noiseMultiplier * effectiveNoise;
+  const noiseFloorContextCeiling = policy.baseContextResidualCeiling
+    + policy.noiseMultiplier * effectiveNoise;
+  const noiseFloorTexturedCeiling = policy.baseTexturedResidualCeiling
+    + policy.noiseMultiplier * effectiveNoise;
 
-  // Gather unmasked context pixels and textured anchors (d >= 3, falling back to d >= 1 if needed).
+  // Gather unmasked context pixels and textured anchors (d >= 3, relaxing gradient/stride on smooth panels
+  // before falling back to d >= 1, so darkened matte subjects still produce rigid anchors).
   let cleanContext: number[] = [];
   let cleanTextured: number[] = [];
   let texturedGradients: number[] = [];
-  const collectAnchors = (cutoff: number): void => {
+  const collectAnchors = (cutoff: number, minGrad: number, stride: number): void => {
     cleanContext = [];
     cleanTextured = [];
     texturedGradients = [];
-    const minGrad = PILOT_REGISTRATION_LIMITS.minTextureGradient;
-    for (let y = 1; y < targetHeight - 1; y += 1) {
+    for (let y = stride; y < targetHeight - stride; y += 1) {
       const row = y * targetWidth;
-      for (let x = 1; x < targetWidth - 1; x += 1) {
+      for (let x = stride; x < targetWidth - stride; x += 1) {
         const idx = row + x;
         if (dist[idx]! < cutoff || reference[idx * 4 + 3]! === 0) continue;
         cleanContext.push(idx);
         const off = idx * 4;
         let maxG = 0;
-        const n0 = idx - 1;
-        const n1 = idx + 1;
-        const n2 = idx - targetWidth;
-        const n3 = idx + targetWidth;
+        const n0 = idx - stride;
+        const n1 = idx + stride;
+        const n2 = idx - stride * targetWidth;
+        const n3 = idx + stride * targetWidth;
         if (dist[n0]! >= cutoff && reference[n0 * 4 + 3]! > 0) {
           maxG = Math.max(maxG, Math.abs(reference[off]! - reference[n0 * 4]!), Math.abs(reference[off + 1]! - reference[n0 * 4 + 1]!), Math.abs(reference[off + 2]! - reference[n0 * 4 + 2]!));
         }
@@ -481,9 +581,15 @@ export function registerGeneratedCandidateToCrop(input: PilotRegistrationInput):
       }
     }
   };
-  collectAnchors(minDist);
+  collectAnchors(minDist, PILOT_REGISTRATION_LIMITS.minTextureGradient, 1);
+  if (cleanTextured.length < PILOT_REGISTRATION_LIMITS.minAnchors) {
+    collectAnchors(minDist, PILOT_REGISTRATION_LIMITS.fallbackTextureGradient, 1);
+  }
+  if (cleanTextured.length < PILOT_REGISTRATION_LIMITS.minAnchors) {
+    collectAnchors(minDist, PILOT_REGISTRATION_LIMITS.fallbackTextureGradient, 3);
+  }
   if (cleanContext.length < PILOT_REGISTRATION_LIMITS.minAnchors) {
-    collectAnchors(1);
+    collectAnchors(1, PILOT_REGISTRATION_LIMITS.fallbackTextureGradient, 1);
   }
 
   // On sharp high-contrast edges, sub-pixel resampling + JPEG ringing scales with edge step height.
@@ -493,7 +599,7 @@ export function registerGeneratedCandidateToCrop(input: PilotRegistrationInput):
     medianTexturedGradient = texturedGradients[Math.floor(texturedGradients.length / 2)]!;
   }
   const subpixelEdgeFloor = Math.min(12, 0.15 * medianTexturedGradient);
-  const adjustedTexturedCeiling = Math.min(34, noiseFloorTexturedCeiling + subpixelEdgeFloor);
+  const adjustedTexturedCeiling = Math.min(42, noiseFloorTexturedCeiling + subpixelEdgeFloor);
 
   // Locate editable mask bounding box so we verify 100% mask coverage inside returned bounds.
   let maskMinX = targetWidth;
@@ -522,6 +628,13 @@ export function registerGeneratedCandidateToCrop(input: PilotRegistrationInput):
   const maxKx = candidateWidth - 1;
   const maxKy = candidateHeight - 1;
 
+  const maskTouchesFrameEdge = maskMaxX >= 0 && (
+    maskMinX <= 1
+    || maskMaxX >= targetWidth - 2
+    || maskMinY <= 1
+    || maskMaxY >= targetHeight - 2
+  );
+
   const isMaskInBounds = (dx: number, dy: number, sX: number, sY: number): boolean => {
     if (maskMaxX < 0) return true;
     const margin = 1;
@@ -533,7 +646,31 @@ export function registerGeneratedCandidateToCrop(input: PilotRegistrationInput):
     const kx1 = (cx + (x1 - cx) * sX + dx) * baseScaleX + baseBiasX;
     const ky0 = (cy + (y0 - cy) * sY + dy) * baseScaleY + baseBiasY;
     const ky1 = (cy + (y1 - cy) * sY + dy) * baseScaleY + baseBiasY;
-    return kx0 >= -0.5 && kx1 <= maxKx + 0.5 && ky0 >= -0.5 && ky1 <= maxKy + 0.5;
+    if (kx0 >= -0.5 && kx1 <= maxKx + 0.5 && ky0 >= -0.5 && ky1 <= maxKy + 0.5) {
+      return true;
+    }
+    // Masks that span to the crop border (such as full-width studio floor zones on composites)
+    // inevitably lose a narrow border strip under any nonzero shift; verify that >= 88% of
+    // editable pixels remain covered while keeping strict 100% bbox coverage for interior masks.
+    if (!maskTouchesFrameEdge && taskClass !== 'composite') {
+      return false;
+    }
+    let total = 0;
+    let covered = 0;
+    for (let y = maskMinY; y <= maskMaxY; y += 2) {
+      const ky = (cy + (y - cy) * sY + dy) * baseScaleY + baseBiasY;
+      const yIn = ky >= -0.5 && ky <= maxKy + 0.5;
+      const row = y * targetWidth;
+      for (let x = maskMinX; x <= maskMaxX; x += 2) {
+        const a = isRgbaMask ? mask[(row + x) * 4 + 3]! : mask[row + x]!;
+        if (a === 0) continue;
+        total += 1;
+        if (!yIn) continue;
+        const kx = (cx + (x - cx) * sX + dx) * baseScaleX + baseBiasX;
+        if (kx >= -0.5 && kx <= maxKx + 0.5) covered += 1;
+      }
+    }
+    return total > 0 && covered / total >= 0.88;
   };
 
   const contextTable = buildAnchorTable(reference, cleanContext, targetWidth, PILOT_REGISTRATION_LIMITS.maxFineAnchors);
@@ -544,11 +681,14 @@ export function registerGeneratedCandidateToCrop(input: PilotRegistrationInput):
   const searchTexturedTable = cleanTextured.length >= PILOT_REGISTRATION_LIMITS.minAnchors
     ? buildAnchorTable(reference, cleanTextured, targetWidth, 512)
     : searchContextTable;
-  const drBuf = new Float32Array(Math.max(contextTable.count, texturedTable.count, 1));
-  const dgBuf = new Float32Array(drBuf.length);
-  const dbBuf = new Float32Array(drBuf.length);
-  const refLumBuf = new Float32Array(drBuf.length);
-  const candLumBuf = new Float32Array(drBuf.length);
+  const bufCapacity = Math.max(contextTable.count, texturedTable.count, 1);
+  const crBuf = new Float32Array(bufCapacity);
+  const cgBuf = new Float32Array(bufCapacity);
+  const cbBuf = new Float32Array(bufCapacity);
+  const rrBuf = new Float32Array(bufCapacity);
+  const rgBuf = new Float32Array(bufCapacity);
+  const rbBuf = new Float32Array(bufCapacity);
+  const allowGain = policy.minGain < 1 || policy.maxGain > 1;
 
   interface EvalStats {
     readonly loss: number;
@@ -564,12 +704,14 @@ export function registerGeneratedCandidateToCrop(input: PilotRegistrationInput):
       return { loss: 0, meanResidual: 0, overlapFraction: 1, ncc: 1, refStd: 0 };
     }
     const cap = PILOT_REGISTRATION_LIMITS.outlierCap;
-    const maxOff = PILOT_REGISTRATION_LIMITS.maxMeanOffset;
+    const maxOff = policy.maxMeanOffset;
     let inBounds = 0;
-    let sumR = 0;
-    let sumG = 0;
-    let sumB = 0;
-    let inlierN = 0;
+    let sumCandR = 0;
+    let sumCandG = 0;
+    let sumCandB = 0;
+    let sumRefR = 0;
+    let sumRefG = 0;
+    let sumRefB = 0;
 
     for (let i = 0; i < count; i += 1) {
       const mx = cx + (ax[i]! - cx) * sX + dx;
@@ -597,21 +739,19 @@ export function registerGeneratedCandidateToCrop(input: PilotRegistrationInput):
       const rr = sr[i]!;
       const rg = sg[i]!;
       const rb = sb[i]!;
-      const dr = cr - rr;
-      const dg = cg - rg;
-      const db = cb - rb;
-      drBuf[inBounds] = dr;
-      dgBuf[inBounds] = dg;
-      dbBuf[inBounds] = db;
-      refLumBuf[inBounds] = 0.299 * rr + 0.587 * rg + 0.114 * rb;
-      candLumBuf[inBounds] = 0.299 * cr + 0.587 * cg + 0.114 * cb;
+      crBuf[inBounds] = cr;
+      cgBuf[inBounds] = cg;
+      cbBuf[inBounds] = cb;
+      rrBuf[inBounds] = rr;
+      rgBuf[inBounds] = rg;
+      rbBuf[inBounds] = rb;
+      sumCandR += cr;
+      sumCandG += cg;
+      sumCandB += cb;
+      sumRefR += rr;
+      sumRefG += rg;
+      sumRefB += rb;
       inBounds += 1;
-      if ((Math.abs(dr) + Math.abs(dg) + Math.abs(db)) / 3 <= cap) {
-        sumR += dr;
-        sumG += dg;
-        sumB += db;
-        inlierN += 1;
-      }
     }
 
     const overlapFraction = inBounds / count;
@@ -619,20 +759,46 @@ export function registerGeneratedCandidateToCrop(input: PilotRegistrationInput):
       return { loss: Number.POSITIVE_INFINITY, meanResidual: Number.POSITIVE_INFINITY, overlapFraction, ncc: -1, refStd: 0 };
     }
 
-    const offR = inlierN > 0 ? Math.max(-maxOff, Math.min(maxOff, sumR / inlierN)) : 0;
-    const offG = inlierN > 0 ? Math.max(-maxOff, Math.min(maxOff, sumG / inlierN)) : 0;
-    const offB = inlierN > 0 ? Math.max(-maxOff, Math.min(maxOff, sumB / inlierN)) : 0;
+    // Bounded per-channel multiplicative gain normalization absorbs smooth EV/CCT relighting on
+    // creative/composite classes while staying identity (1.0) on strict repair/removal classes.
+    const gainMinSum = 16 * inBounds;
+    const gainR = allowGain && sumCandR > gainMinSum ? Math.max(policy.minGain, Math.min(policy.maxGain, sumRefR / sumCandR)) : 1;
+    const gainG = allowGain && sumCandG > gainMinSum ? Math.max(policy.minGain, Math.min(policy.maxGain, sumRefG / sumCandG)) : 1;
+    const gainB = allowGain && sumCandB > gainMinSum ? Math.max(policy.minGain, Math.min(policy.maxGain, sumRefB / sumCandB)) : 1;
+
+    let sumDr = 0;
+    let sumDg = 0;
+    let sumDb = 0;
+    let inlierN = 0;
+    for (let i = 0; i < inBounds; i += 1) {
+      const dr = crBuf[i]! * gainR - rrBuf[i]!;
+      const dg = cgBuf[i]! * gainG - rgBuf[i]!;
+      const db = cbBuf[i]! * gainB - rbBuf[i]!;
+      if ((Math.abs(dr) + Math.abs(dg) + Math.abs(db)) / 3 <= cap) {
+        sumDr += dr;
+        sumDg += dg;
+        sumDb += db;
+        inlierN += 1;
+      }
+    }
+
+    const offR = inlierN > 0 ? Math.max(-maxOff, Math.min(maxOff, sumDr / inlierN)) : 0;
+    const offG = inlierN > 0 ? Math.max(-maxOff, Math.min(maxOff, sumDg / inlierN)) : 0;
+    const offB = inlierN > 0 ? Math.max(-maxOff, Math.min(maxOff, sumDb / inlierN)) : 0;
 
     let cappedSum = 0;
     let rawSum = 0;
     let meanRef = 0;
     let meanCand = 0;
     for (let i = 0; i < inBounds; i += 1) {
-      const err = (Math.abs(drBuf[i]! - offR) + Math.abs(dgBuf[i]! - offG) + Math.abs(dbBuf[i]! - offB)) / 3;
+      const nr = crBuf[i]! * gainR;
+      const ng = cgBuf[i]! * gainG;
+      const nb = cbBuf[i]! * gainB;
+      const err = (Math.abs(nr - rrBuf[i]! - offR) + Math.abs(ng - rgBuf[i]! - offG) + Math.abs(nb - rbBuf[i]! - offB)) / 3;
       rawSum += err;
       cappedSum += err < cap ? err : cap;
-      meanRef += refLumBuf[i]!;
-      meanCand += candLumBuf[i]!;
+      meanRef += 0.299 * rrBuf[i]! + 0.587 * rgBuf[i]! + 0.114 * rbBuf[i]!;
+      meanCand += 0.299 * nr + 0.587 * ng + 0.114 * nb;
     }
     meanRef /= inBounds;
     meanCand /= inBounds;
@@ -641,8 +807,8 @@ export function registerGeneratedCandidateToCrop(input: PilotRegistrationInput):
     let varCand = 0;
     let cov = 0;
     for (let i = 0; i < inBounds; i += 1) {
-      const xr = refLumBuf[i]! - meanRef;
-      const xc = candLumBuf[i]! - meanCand;
+      const xr = 0.299 * rrBuf[i]! + 0.587 * rgBuf[i]! + 0.114 * rbBuf[i]! - meanRef;
+      const xc = 0.299 * (crBuf[i]! * gainR) + 0.587 * (cgBuf[i]! * gainG) + 0.114 * (cbBuf[i]! * gainB) - meanCand;
       varRef += xr * xr;
       varCand += xc * xc;
       cov += xr * xc;
@@ -677,9 +843,13 @@ export function registerGeneratedCandidateToCrop(input: PilotRegistrationInput):
     return Object.freeze({
       ok: true,
       reason: null,
+      reasonCode: null,
       detail: null,
       pixels,
       metrics: Object.freeze({
+        taskClass,
+        reasonCode: null,
+        subjectAnchored,
         returnedWidth: candidateWidth,
         returnedHeight: candidateHeight,
         targetWidth,
@@ -701,6 +871,44 @@ export function registerGeneratedCandidateToCrop(input: PilotRegistrationInput):
         unmaskedOverlapFraction: Math.round(identityCtx.overlapFraction * 10000) / 10000,
         maskInBounds: true,
       }),
+    });
+  }
+
+  // If the entire unmasked anchor region is completely featureless (no textured anchors and flat luma),
+  // refuse to let an unconstrained optimizer slide across flat pixels and push the mask out of bounds.
+  if (cleanTextured.length < PILOT_REGISTRATION_LIMITS.minAnchors && identityCtx.refStd < PILOT_REGISTRATION_LIMITS.minNccReferenceStd) {
+    const flatMetrics: PilotRegistrationMetrics = Object.freeze({
+      taskClass,
+      reasonCode: 'insufficient-anchors',
+      subjectAnchored,
+      returnedWidth: candidateWidth,
+      returnedHeight: candidateHeight,
+      targetWidth,
+      targetHeight,
+      reRegistered: false,
+      shiftX: 0,
+      shiftY: 0,
+      scaleX: 1,
+      scaleY: 1,
+      lossBefore: Number.isFinite(identityTex.loss) ? Math.round(identityTex.loss * 100) / 100 : -1,
+      lossAfter: Number.isFinite(identityTex.loss) ? Math.round(identityTex.loss * 100) / 100 : -1,
+      contextResidual: Number.isFinite(identityCtx.meanResidual) ? Math.round(identityCtx.meanResidual * 100) / 100 : -1,
+      texturedResidual: Number.isFinite(identityTex.meanResidual) ? Math.round(identityTex.meanResidual * 100) / 100 : -1,
+      noiseFloorSigma: Math.round(noiseFloorSigma * 100) / 100,
+      noiseFloorContextCeiling: Math.round(noiseFloorContextCeiling * 100) / 100,
+      noiseFloorTexturedCeiling: Math.round(adjustedTexturedCeiling * 100) / 100,
+      ncc: Math.round(identityCtx.ncc * 10000) / 10000,
+      anchorCount: cleanTextured.length,
+      unmaskedOverlapFraction: Math.round(identityCtx.overlapFraction * 10000) / 10000,
+      maskInBounds: true,
+    });
+    return Object.freeze({
+      ok: false,
+      reason: 'misaligned-candidate',
+      reasonCode: 'insufficient-anchors',
+      detail: `insufficient-anchors(anchors=${cleanTextured.length}<${PILOT_REGISTRATION_LIMITS.minAnchors},class=${taskClass})`,
+      pixels: null,
+      metrics: flatMetrics,
     });
   }
 
@@ -1036,23 +1244,56 @@ export function registerGeneratedCandidateToCrop(input: PilotRegistrationInput):
     }
   }
 
-  // Prefer identity if the estimated transform is tiny and does not meaningfully improve over identity.
+  // Prefer identity if the estimated transform is tiny or does not meaningfully improve full-table fit.
   const nonIdentity = Math.abs(best.dx) >= 0.25
     || Math.abs(best.dy) >= 0.25
     || Math.abs(best.sX - 1) >= 0.002
     || Math.abs(best.sY - 1) >= 0.002
     || !sizeMatchedExpected;
-  const useTransform = nonIdentity && (best.loss < identityScore - 0.5 || !sizeMatchedExpected);
+  const bestFullTex = nonIdentity ? evaluateTransform(best.dx, best.dy, best.sX, best.sY, texturedTable) : identityTex;
+  const bestFullCtx = nonIdentity ? evaluateTransform(best.dx, best.dy, best.sX, best.sY, contextTable) : identityCtx;
+  const fullIdentityScore = Number.isFinite(identityTex.loss) && Number.isFinite(identityCtx.loss)
+    ? 0.65 * identityTex.loss + 0.35 * identityCtx.loss + (1 - identityCtx.overlapFraction) * 6
+    : Number.POSITIVE_INFINITY;
+  const fullBestScore = Number.isFinite(bestFullTex.loss) && Number.isFinite(bestFullCtx.loss)
+    ? 0.65 * bestFullTex.loss + 0.35 * bestFullCtx.loss + (1 - bestFullCtx.overlapFraction) * 6
+    : Number.POSITIVE_INFINITY;
+  const useTransform = nonIdentity && (!sizeMatchedExpected || fullBestScore < fullIdentityScore - 0.5);
   const finalDx = useTransform ? best.dx : 0;
   const finalDy = useTransform ? best.dy : 0;
   const finalSX = useTransform ? best.sX : 1;
   const finalSY = useTransform ? best.sY : 1;
 
-  const finalCtx = evaluateTransform(finalDx, finalDy, finalSX, finalSY, contextTable);
-  const finalTex = evaluateTransform(finalDx, finalDy, finalSX, finalSY, texturedTable);
+  const finalCtx = useTransform ? bestFullCtx : identityCtx;
+  const finalTex = useTransform ? bestFullTex : identityTex;
   const maskInBounds = isMaskInBounds(finalDx, finalDy, finalSX, finalSY);
 
+  const highConfidenceStructuralLock = policy.smoothPanelDriftFactor > 1
+    && cleanTextured.length >= PILOT_REGISTRATION_LIMITS.minSmoothDriftAnchors
+    && finalCtx.ncc >= PILOT_REGISTRATION_LIMITS.minSmoothDriftNcc
+    && Number.isFinite(finalTex.meanResidual)
+    && finalTex.meanResidual <= adjustedTexturedCeiling;
+  const effectiveContextCeiling = highConfidenceStructuralLock
+    ? noiseFloorContextCeiling * policy.smoothPanelDriftFactor
+    : noiseFloorContextCeiling;
+
+  let rejectCode: PilotRegistrationRejectCode | null = null;
+  if (!maskInBounds) {
+    rejectCode = 'mask-out-of-bounds';
+  } else if (!Number.isFinite(finalCtx.meanResidual) || finalCtx.overlapFraction < PILOT_REGISTRATION_LIMITS.minUnmaskedOverlapFraction) {
+    rejectCode = 'insufficient-overlap';
+  } else if (finalTex.meanResidual > adjustedTexturedCeiling) {
+    rejectCode = 'textured-residual-exceeds-ceiling';
+  } else if (finalCtx.meanResidual > effectiveContextCeiling) {
+    rejectCode = 'context-residual-exceeds-ceiling';
+  } else if (finalCtx.refStd >= PILOT_REGISTRATION_LIMITS.minNccReferenceStd && finalCtx.ncc < policy.minContextNcc) {
+    rejectCode = 'low-context-correlation';
+  }
+
   const metrics: PilotRegistrationMetrics = Object.freeze({
+    taskClass,
+    reasonCode: rejectCode,
+    subjectAnchored,
     returnedWidth: candidateWidth,
     returnedHeight: candidateHeight,
     targetWidth,
@@ -1067,46 +1308,32 @@ export function registerGeneratedCandidateToCrop(input: PilotRegistrationInput):
     contextResidual: Number.isFinite(finalCtx.meanResidual) ? Math.round(finalCtx.meanResidual * 100) / 100 : -1,
     texturedResidual: Number.isFinite(finalTex.meanResidual) ? Math.round(finalTex.meanResidual * 100) / 100 : -1,
     noiseFloorSigma: Math.round(noiseFloorSigma * 100) / 100,
-    noiseFloorContextCeiling: Math.round(noiseFloorContextCeiling * 100) / 100,
-    noiseFloorTexturedCeiling: Math.round(noiseFloorTexturedCeiling * 100) / 100,
+    noiseFloorContextCeiling: Math.round(effectiveContextCeiling * 100) / 100,
+    noiseFloorTexturedCeiling: Math.round(adjustedTexturedCeiling * 100) / 100,
     ncc: Math.round(finalCtx.ncc * 10000) / 10000,
     anchorCount: cleanTextured.length,
     unmaskedOverlapFraction: Math.round(finalCtx.overlapFraction * 10000) / 10000,
     maskInBounds,
   });
 
-  if (!maskInBounds) {
+  if (rejectCode !== null) {
+    let detail: string;
+    if (rejectCode === 'mask-out-of-bounds') {
+      detail = `mask-out-of-bounds(dx=${metrics.shiftX},dy=${metrics.shiftY},sX=${metrics.scaleX},sY=${metrics.scaleY},class=${taskClass})`;
+    } else if (rejectCode === 'insufficient-overlap') {
+      detail = `insufficient-overlap(overlap=${metrics.unmaskedOverlapFraction}<${PILOT_REGISTRATION_LIMITS.minUnmaskedOverlapFraction},class=${taskClass})`;
+    } else if (rejectCode === 'textured-residual-exceeds-ceiling' || rejectCode === 'context-residual-exceeds-ceiling') {
+      const ctxOp = finalCtx.meanResidual > effectiveContextCeiling ? '>' : '<=';
+      const texOp = finalTex.meanResidual > adjustedTexturedCeiling ? '>' : '<=';
+      detail = `${rejectCode}(ctx=${metrics.contextResidual}${ctxOp}${metrics.noiseFloorContextCeiling},tex=${metrics.texturedResidual}${texOp}${metrics.noiseFloorTexturedCeiling},class=${taskClass})`;
+    } else {
+      detail = `low-context-correlation(ncc=${metrics.ncc}<${policy.minContextNcc},class=${taskClass})`;
+    }
     return Object.freeze({
       ok: false,
       reason: 'misaligned-candidate',
-      detail: 'editable-mask-cropped-out-of-bounds',
-      pixels: null,
-      metrics,
-    });
-  }
-  if (!Number.isFinite(finalCtx.meanResidual) || finalCtx.overlapFraction < PILOT_REGISTRATION_LIMITS.minUnmaskedOverlapFraction) {
-    return Object.freeze({
-      ok: false,
-      reason: 'misaligned-candidate',
-      detail: 'insufficient-unmasked-overlap',
-      pixels: null,
-      metrics,
-    });
-  }
-  if (finalCtx.meanResidual > noiseFloorContextCeiling || finalTex.meanResidual > adjustedTexturedCeiling) {
-    return Object.freeze({
-      ok: false,
-      reason: 'misaligned-candidate',
-      detail: `residual-exceeds-noise-floor(ctx=${metrics.contextResidual}>${metrics.noiseFloorContextCeiling},tex=${metrics.texturedResidual}>${metrics.noiseFloorTexturedCeiling})`,
-      pixels: null,
-      metrics,
-    });
-  }
-  if (finalCtx.refStd >= PILOT_REGISTRATION_LIMITS.minNccReferenceStd && finalCtx.ncc < PILOT_REGISTRATION_LIMITS.minContextNcc) {
-    return Object.freeze({
-      ok: false,
-      reason: 'misaligned-candidate',
-      detail: `unmasked-context-ncc-too-low(${metrics.ncc}<${PILOT_REGISTRATION_LIMITS.minContextNcc})`,
+      reasonCode: rejectCode,
+      detail,
       pixels: null,
       metrics,
     });
@@ -1131,6 +1358,7 @@ export function registerGeneratedCandidateToCrop(input: PilotRegistrationInput):
   return Object.freeze({
     ok: true,
     reason: null,
+    reasonCode: null,
     detail: null,
     pixels,
     metrics,
