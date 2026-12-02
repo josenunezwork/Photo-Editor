@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "6be6711775668fca0477d91196b7aa8c84ad6ff1",
-  "editorRevision": "6be6711775668fca0477d91196b7aa8c84ad6ff1",
+  "qualifiedBase": "97d56c78b3c057a8a053e305673ced731d0f3786",
+  "editorRevision": "97d56c78b3c057a8a053e305673ced731d0f3786",
   "files": [
     {
       "path": "index.html",
@@ -5536,8 +5536,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramRunner.ts",
-      "sha256": "f71086647dc41f591c22434cbed3f602d659413f2d8ac5494a0374bf3416d036",
-      "bytes": 99469
+      "sha256": "fdd868b1d6e6632a016f7645b7fad8df5d374101744e329d8ef96de272c96645",
+      "bytes": 99546
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramSteering.ts",
@@ -5546,8 +5546,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramTypes.ts",
-      "sha256": "3e764162a7ad055e82161ab01f969664bed8536f2f6461375f63f15296aca18e",
-      "bytes": 25330
+      "sha256": "e8ae07a6cbd179ad3e38d39451e360e1a5b246b340167858f4775197ddef5416",
+      "bytes": 25781
     },
     {
       "path": "src/lib/automation/generalImage/layerSourceProtocol.ts",
@@ -5631,8 +5631,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/matteEdge.ts",
-      "sha256": "4c62080ff8dee84747409e2d8514d9945a1088cf1a119a4f2e8fcd44caf666bd",
-      "bytes": 50416
+      "sha256": "204c7088d6b960fe478073bc56e465c38f7fd9cb8b3b51d7be983cdb6a70c978",
+      "bytes": 50545
     },
     {
       "path": "src/lib/automation/generalImage/matteExpr.ts",
@@ -5936,8 +5936,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/operationPlanRunner.ts",
-      "sha256": "86967c47a4f4d4aaf9b0a0d708e91849659535a0a944d0b37959aeacf0ec07a7",
-      "bytes": 44309
+      "sha256": "1c0f0f45192b13f32d54b0ea6eda674859da741df3f437fc62639f6867c21f61",
+      "bytes": 44048
     },
     {
       "path": "src/lib/automation/generalImage/operationRaster.ts",
@@ -6301,8 +6301,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/assetSource.ts",
-      "sha256": "5dc1387a551a5c03846c79cc15dbfb3014b741860c1aba266e25a69dca555fe5",
-      "bytes": 32259
+      "sha256": "cd248b4cfb7fb300982d32f91da51a056252a7919551087941e38fe91e0b4e86",
+      "bytes": 35002
     },
     {
       "path": "src/lib/automation/generalImage/sources/boundaryFlux.ts",
@@ -6341,8 +6341,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/layerSourceComposite.ts",
-      "sha256": "623f1323cac21a34d36e4401a67969b4cb8f5fea155d7f2a6e94c47ba01e4167",
-      "bytes": 17120
+      "sha256": "c7ed339ace57668ec58422a7947de00093f48307aea641c909ee3701ce9aa46b",
+      "bytes": 17240
     },
     {
       "path": "src/lib/automation/generalImage/sources/opSource.ts",
@@ -6391,8 +6391,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/types.ts",
-      "sha256": "a51d334c65e9c5ac2e94125c8376bbc6533879023845228ff258f4f661029b6a",
-      "bytes": 9316
+      "sha256": "8b32f874f96d5c8f475c662b2d1cc59abe1066b30c022629304c908493df48da",
+      "bytes": 9386
     },
     {
       "path": "src/lib/automation/generalImage/spendLedgerProtocol.ts",
