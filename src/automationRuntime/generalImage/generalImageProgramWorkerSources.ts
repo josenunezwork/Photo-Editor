@@ -44,6 +44,7 @@ interface ProgramWorkerSources {
   readonly dispatchGenerativeSource: (
     request: Parameters<NonNullable<SourceExecutionContext['runGenerative']>>[0],
     frame: NonNullable<Parameters<RunSourceFn>[4]>['frame'],
+    stageRaster?: Raster | null,
   ) => ReturnType<NonNullable<SourceExecutionContext['runGenerative']>>;
 }
 
@@ -685,6 +686,6 @@ function workerSourcesForStage(
         ...(dispatchWorkerGroundComposite ? { runWorkerGroundComposite: dispatchWorkerGroundComposite } : {}),
         ...(dispatchUpscale ? { runUpscale: dispatchUpscale } : {}),
         // A source that can finish locally can also have a paid fallback. Competition has no authority to trigger it.
-        ...(allowGenerative ? { runGenerative: request => dispatchGenerativeSource(request, stage?.frame ?? null) } : {}),
+        ...(allowGenerative ? { runGenerative: request => dispatchGenerativeSource(request, stage?.frame ?? null, stage?.raster ?? null) } : {}),
       });
 }

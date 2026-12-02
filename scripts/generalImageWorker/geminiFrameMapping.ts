@@ -211,8 +211,16 @@ export function planGeminiFocusWindow(
   const ratio = carrierWidth / carrierHeight;
   const minWidth = regionalPatch ? Math.max(256, Math.ceil(carrierWidth / 4)) : Math.ceil(carrierWidth / 8);
   const minHeight = regionalPatch ? Math.max(256, Math.ceil(carrierHeight / 4)) : Math.ceil(carrierHeight / 8);
-  const snappedWidth = Math.max(x1 - x0, Math.round((y1 - y0) * ratio), minWidth, regionalPatch ? Math.ceil(minHeight * ratio) : 0);
-  const snappedHeight = Math.max(y1 - y0, Math.round((x1 - x0) / ratio), minHeight, regionalPatch ? Math.ceil(minWidth / ratio) : 0);
+  // Keep small regional crops within ~2x upscaling when the source photo can supply wider surrounding context,
+  // avoiding 4x upscaled macro patches that starve registration landmarks and provoke carrier re-sharpening.
+  const contextWidth = regionalPatch
+    ? Math.max(minWidth, Math.min(Math.floor(sourceWidth * 0.75), Math.ceil(carrierWidth / 2)))
+    : minWidth;
+  const contextHeight = regionalPatch
+    ? Math.max(minHeight, Math.min(Math.floor(sourceHeight * 0.75), Math.ceil(carrierHeight / 2)))
+    : minHeight;
+  const snappedWidth = Math.max(x1 - x0, Math.round((y1 - y0) * ratio), contextWidth, regionalPatch ? Math.ceil(contextHeight * ratio) : 0);
+  const snappedHeight = Math.max(y1 - y0, Math.round((x1 - x0) / ratio), contextHeight, regionalPatch ? Math.ceil(contextWidth / ratio) : 0);
   [x0, x1] = growSpan(x0, x1, snappedWidth, sourceWidth);
   [y0, y1] = growSpan(y0, y1, snappedHeight, sourceHeight);
   // If one axis hit the frame edge, trim only excess context margin above the minimum 64 px band so aspect stays within maxAspectDistortion.
@@ -467,42 +475,228 @@ function resampleRegisteredRegion(input: GeminiCarrierRegistrationInput, transfo
   return output;
 }
 
-function fitRegionalCarrier(identityLoss: number, coarseLoss: (t: CarrierTransform) => number, fineLoss: (t: CarrierTransform) => number): CarrierFit {
-  const { maxShift, minScale, maxScale } = REGIONAL_REGISTRATION_LIMITS;
-  const coarseStep = 3, coarseScales = [0.94, 0.96, 0.98, 1, 1.02, 1.04, 1.06];
-  const identity = { dx: 0, dy: 0, scaleX: 1, scaleY: 1 };
-  const basins: CarrierFit[] = [];
-  for (const scaleX of coarseScales) for (const scaleY of coarseScales) {
-    for (let dy = -maxShift; dy <= maxShift; dy += coarseStep) for (let dx = -maxShift; dx <= maxShift; dx += coarseStep) {
-      const point = { dx, dy, scaleX, scaleY };
-      const loss = coarseLoss(point);
-      if (!Number.isFinite(loss) || (basins.length === 6 && loss >= basins[5]!.loss)) continue;
-      const near = basins.findIndex(basin => Math.abs(basin.dx - dx) <= coarseStep && Math.abs(basin.dy - dy) <= coarseStep
-        && Math.abs(basin.scaleX - scaleX) < 0.015 && Math.abs(basin.scaleY - scaleY) < 0.015);
-      if (near >= 0 && loss >= basins[near]!.loss) continue;
-      if (near >= 0) basins.splice(near, 1);
-      basins.push({ ...point, loss });
-      basins.sort((a, b) => a.loss - b.loss);
-      if (basins.length > 6) basins.pop();
+/** Separable box blur over RGB channels (alpha copied); widens sharp edges for coarse basin search only. */
+function boxBlurRgb(bytes: Uint8Array, width: number, height: number, radiusX: number, radiusY: number): Uint8Array {
+  const rx = Math.max(0, Math.min(radiusX, width - 1));
+  const ry = Math.max(0, Math.min(radiusY, height - 1));
+  if (rx === 0 && ry === 0) return new Uint8Array(bytes);
+  const horiz = new Uint8Array(bytes.length);
+  for (let y = 0; y < height; y++) {
+    const row = y * width;
+    let sr = 0, sg = 0, sb = 0, count = 0;
+    for (let x = 0; x <= Math.min(rx, width - 1); x++) {
+      const at = (row + x) * 4;
+      sr += bytes[at]!; sg += bytes[at + 1]!; sb += bytes[at + 2]!; count++;
     }
-  }
-
-  const clampShift = (value: number) => Math.max(-maxShift, Math.min(maxShift, value));
-  const clampScale = (value: number) => Math.max(minScale, Math.min(maxScale, value));
-  let best: CarrierFit = { ...identity, loss: identityLoss };
-  for (const basin of basins) {
-    let fit = { ...basin, loss: fineLoss(basin) };
-    for (const [shiftStep, scaleStep] of [[1.5, 0.01], [0.75, 0.005], [0.25, 0.002], [0.25, 0.001]] as const) {
-      const base = fit;
-      for (const x of [-1, 0, 1]) for (const y of [-1, 0, 1]) for (const sx of [-1, 0, 1]) for (const sy of [-1, 0, 1]) {
-        if (x === 0 && y === 0 && sx === 0 && sy === 0) continue;
-        const point = { dx: clampShift(base.dx + x * shiftStep), dy: clampShift(base.dy + y * shiftStep),
-          scaleX: clampScale(base.scaleX + sx * scaleStep), scaleY: clampScale(base.scaleY + sy * scaleStep) };
-        const loss = fineLoss(point);
-        if (loss < fit.loss) fit = { ...point, loss };
+    for (let x = 0; x < width; x++) {
+      const dst = (row + x) * 4;
+      horiz[dst] = Math.round(sr / count);
+      horiz[dst + 1] = Math.round(sg / count);
+      horiz[dst + 2] = Math.round(sb / count);
+      horiz[dst + 3] = bytes[dst + 3]!;
+      const addX = x + rx + 1;
+      if (addX < width) {
+        const at = (row + addX) * 4;
+        sr += bytes[at]!; sg += bytes[at + 1]!; sb += bytes[at + 2]!; count++;
+      }
+      const remX = x - rx;
+      if (remX >= 0) {
+        const at = (row + remX) * 4;
+        sr -= bytes[at]!; sg -= bytes[at + 1]!; sb -= bytes[at + 2]!; count--;
       }
     }
-    if (fit.loss < best.loss) best = fit;
+  }
+  if (ry === 0) return horiz;
+  const out = new Uint8Array(bytes.length);
+  for (let x = 0; x < width; x++) {
+    let sr = 0, sg = 0, sb = 0, count = 0;
+    for (let y = 0; y <= Math.min(ry, height - 1); y++) {
+      const at = (y * width + x) * 4;
+      sr += horiz[at]!; sg += horiz[at + 1]!; sb += horiz[at + 2]!; count++;
+    }
+    for (let y = 0; y < height; y++) {
+      const dst = (y * width + x) * 4;
+      out[dst] = Math.round(sr / count);
+      out[dst + 1] = Math.round(sg / count);
+      out[dst + 2] = Math.round(sb / count);
+      out[dst + 3] = horiz[dst + 3]!;
+      const addY = y + ry + 1;
+      if (addY < height) {
+        const at = (addY * width + x) * 4;
+        sr += horiz[at]!; sg += horiz[at + 1]!; sb += horiz[at + 2]!; count++;
+      }
+      const remY = y - ry;
+      if (remY >= 0) {
+        const at = (remY * width + x) * 4;
+        sr -= horiz[at]!; sg -= horiz[at + 1]!; sb -= horiz[at + 2]!; count--;
+      }
+    }
+  }
+  return out;
+}
+
+/** Keeps at most `limit` spatially distinct basins so periodic aliases cannot crowd out the true shift. */
+function pushDistinctBasin(basins: CarrierFit[], candidate: CarrierFit, spatialRadius: number, limit: number): void {
+  if (!Number.isFinite(candidate.loss) || (basins.length === limit && candidate.loss >= basins[limit - 1]!.loss)) return;
+  const near = basins.findIndex(basin => Math.abs(basin.dx - candidate.dx) <= spatialRadius && Math.abs(basin.dy - candidate.dy) <= spatialRadius);
+  if (near >= 0 && candidate.loss >= basins[near]!.loss) return;
+  if (near >= 0) basins.splice(near, 1);
+  basins.push(candidate);
+  basins.sort((a, b) => a.loss - b.loss);
+  if (basins.length > limit) basins.pop();
+}
+
+function fitRegionalCarrier(
+  identityLoss: number,
+  smoothedCoarseLoss: (t: CarrierTransform) => number,
+  sharpCoarseLoss: (t: CarrierTransform) => number,
+  fineLoss: (t: CarrierTransform) => number,
+): CarrierFit {
+  const { maxShift, minScale, maxScale } = REGIONAL_REGISTRATION_LIMITS;
+  const coarseScales = [0.94, 0.96, 0.98, 1, 1.02, 1.04, 1.06];
+  const identity: CarrierTransform = { dx: 0, dy: 0, scaleX: 1, scaleY: 1 };
+  const clampShift = (value: number) => Math.max(-maxShift, Math.min(maxShift, value));
+  const clampScale = (value: number) => Math.max(minScale, Math.min(maxScale, value));
+
+  // Separate translation, isotropic, and anisotropic pools with spatial deduplication so neither periodic
+  // texture aliases nor collinear one-sided stretches can crowd out the true basin.
+  const transBasins: CarrierFit[] = [];
+  for (let dy = -maxShift; dy <= maxShift; dy += 2) for (let dx = -maxShift; dx <= maxShift; dx += 2) {
+    const point = { dx, dy, scaleX: 1, scaleY: 1 };
+    pushDistinctBasin(transBasins, { ...point, loss: smoothedCoarseLoss(point) }, 3, 4);
+  }
+  const localRadius = Math.min(8, maxShift);
+  const localSharpBasins: CarrierFit[] = [];
+  for (let dy = -localRadius; dy <= localRadius; dy += 1) for (let dx = -localRadius; dx <= localRadius; dx += 1) {
+    const point = { dx, dy, scaleX: 1, scaleY: 1 };
+    pushDistinctBasin(localSharpBasins, { ...point, loss: sharpCoarseLoss(point) }, 2, 4);
+  }
+  for (const basin of localSharpBasins) pushDistinctBasin(transBasins, basin, 2, 8);
+  if (!transBasins.some(basin => Math.abs(basin.dx) <= 1 && Math.abs(basin.dy) <= 1)) {
+    transBasins.push({ ...identity, loss: identityLoss });
+  }
+
+  // Stage 1: pure translation on unsmoothed fine anchors.
+  const refineTranslation = (start: CarrierTransform): CarrierFit => {
+    let fit: CarrierFit = { ...start, scaleX: 1, scaleY: 1, loss: fineLoss({ ...start, scaleX: 1, scaleY: 1 }) };
+    for (const step of [2, 1, 0.5, 0.25] as const) {
+      for (let iter = 0; iter < 4; iter++) {
+        const base = fit;
+        for (const ox of [-1, 0, 1]) for (const oy of [-1, 0, 1]) {
+          if (ox === 0 && oy === 0) continue;
+          const point = { dx: clampShift(base.dx + ox * step), dy: clampShift(base.dy + oy * step), scaleX: 1, scaleY: 1 };
+          const loss = fineLoss(point);
+          if (loss < fit.loss) fit = { ...point, loss };
+        }
+        if (fit === base) break;
+      }
+    }
+    return fit;
+  };
+  let bestTrans: CarrierFit = { ...identity, loss: identityLoss };
+  for (const basin of transBasins) {
+    const fit = refineTranslation(basin);
+    if (fit.loss < bestTrans.loss) bestTrans = fit;
+  }
+
+  // Stage 2: isotropic similarity (dx, dy, uniform scale) on unsmoothed fine anchors.
+  const isoBasins: CarrierFit[] = [];
+  for (const scale of coarseScales) {
+    for (let dy = -maxShift; dy <= maxShift; dy += 2) for (let dx = -maxShift; dx <= maxShift; dx += 2) {
+      const point = { dx, dy, scaleX: scale, scaleY: scale };
+      pushDistinctBasin(isoBasins, { ...point, loss: smoothedCoarseLoss(point) }, 4, 4);
+    }
+  }
+  // Also probe unsmoothed isotropic scales around identity so periodic textures narrower than the blur never alias.
+  const sharpIsoBasins: CarrierFit[] = [];
+  for (const scale of [0.96, 0.98, 1, 1.02, 1.04]) {
+    for (let dy = -4; dy <= 4; dy += 1) for (let dx = -4; dx <= 4; dx += 1) {
+      const point = { dx, dy, scaleX: scale, scaleY: scale };
+      pushDistinctBasin(sharpIsoBasins, { ...point, loss: sharpCoarseLoss(point) }, 1, 4);
+    }
+  }
+  for (const basin of sharpIsoBasins) pushDistinctBasin(isoBasins, basin, 1, 8);
+
+  const refineIsotropic = (start: CarrierTransform): CarrierFit => {
+    const s0 = clampScale((start.scaleX + start.scaleY) / 2);
+    let fit: CarrierFit = { dx: start.dx, dy: start.dy, scaleX: s0, scaleY: s0, loss: fineLoss({ dx: start.dx, dy: start.dy, scaleX: s0, scaleY: s0 }) };
+    for (const [shiftStep, scaleStep] of [[1.5, 0.01], [1.0, 0.005], [0.5, 0.003], [0.25, 0.001]] as const) {
+      for (let iter = 0; iter < 4; iter++) {
+        const base = fit;
+        for (const ox of [-1, 0, 1]) for (const oy of [-1, 0, 1]) for (const os of [-1, 0, 1]) {
+          if (ox === 0 && oy === 0 && os === 0) continue;
+          const s = clampScale(base.scaleX + os * scaleStep);
+          const point = { dx: clampShift(base.dx + ox * shiftStep), dy: clampShift(base.dy + oy * shiftStep), scaleX: s, scaleY: s };
+          const loss = fineLoss(point);
+          if (loss < fit.loss) fit = { ...point, loss };
+        }
+        if (fit === base) break;
+      }
+    }
+    return fit;
+  };
+  let bestIso: CarrierFit = bestTrans;
+  for (const basin of [...isoBasins, bestTrans, { ...identity, loss: identityLoss }]) {
+    const fit = refineIsotropic(basin);
+    if (fit.loss < bestIso.loss) bestIso = fit;
+  }
+
+  const extraDofMargin = 0.25;
+  let best = bestTrans;
+  if (bestIso.loss + extraDofMargin < best.loss || (best.loss >= GEMINI_REGISTRATION_LIMITS.maxAcceptedLoss && bestIso.loss < best.loss)) {
+    best = bestIso;
+  }
+  // Skip the expensive anisotropic 4D sweep when translation or isotropic scale already achieves a tight lock.
+  if (best.loss <= 2.5 && best.loss < identityLoss * 0.5) {
+    return best;
+  }
+
+  // Stage 3: decoupled anisotropic refinement when isotropic alignment leaves residual axis stretch.
+  const anisoBasins: CarrierFit[] = [];
+  for (const scaleX of coarseScales) for (const scaleY of coarseScales) {
+    if (scaleX === scaleY) continue;
+    for (let dy = -maxShift; dy <= maxShift; dy += 2) for (let dx = -maxShift; dx <= maxShift; dx += 2) {
+      const point = { dx, dy, scaleX, scaleY };
+      pushDistinctBasin(anisoBasins, { ...point, loss: smoothedCoarseLoss(point) }, 4, 6);
+    }
+  }
+  const refineAnisotropic = (start: CarrierTransform): CarrierFit => {
+    let fit: CarrierFit = { ...start, loss: fineLoss(start) };
+    const tryPoint = (dx: number, dy: number, scaleX: number, scaleY: number) => {
+      const point = { dx: clampShift(dx), dy: clampShift(dy), scaleX: clampScale(scaleX), scaleY: clampScale(scaleY) };
+      const loss = fineLoss(point);
+      if (loss < fit.loss) fit = { ...point, loss };
+    };
+    for (const [shiftStep, scaleStep] of [[1.5, 0.01], [0.75, 0.005], [0.25, 0.002], [0.25, 0.001]] as const) {
+      for (let iter = 0; iter < 4; iter++) {
+        const base = fit;
+        // Evaluate translation, scale, and coupled axis moves from the same base so a single-axis shift
+        // never greedily locks 3 sides and hides an exact scale move on the 4th side.
+        for (const ox of [-1, 0, 1]) for (const oy of [-1, 0, 1]) {
+          if (ox !== 0 || oy !== 0) tryPoint(base.dx + ox * shiftStep, base.dy + oy * shiftStep, base.scaleX, base.scaleY);
+        }
+        for (const osx of [-1, 0, 1]) for (const osy of [-1, 0, 1]) {
+          if (osx !== 0 || osy !== 0) tryPoint(base.dx, base.dy, base.scaleX + osx * scaleStep, base.scaleY + osy * scaleStep);
+        }
+        for (const ox of [-1, 1]) for (const osx of [-1, 1]) {
+          tryPoint(base.dx + ox * shiftStep, base.dy, base.scaleX + osx * scaleStep, base.scaleY);
+        }
+        for (const oy of [-1, 1]) for (const osy of [-1, 1]) {
+          tryPoint(base.dx, base.dy + oy * shiftStep, base.scaleX, base.scaleY + osy * scaleStep);
+        }
+        if (fit === base) break;
+      }
+    }
+    return fit;
+  };
+  let bestAniso: CarrierFit = bestIso;
+  for (const basin of [...anisoBasins, bestIso]) {
+    const fit = refineAnisotropic(basin);
+    if (fit.loss < bestAniso.loss) bestAniso = fit;
+  }
+
+  if (bestAniso.loss + extraDofMargin < best.loss || (best.loss >= GEMINI_REGISTRATION_LIMITS.maxAcceptedLoss && bestAniso.loss < best.loss)) {
+    best = bestAniso;
   }
   return best;
 }
@@ -615,7 +809,7 @@ export function registerGeminiCarrierFrame(input: GeminiCarrierRegistrationInput
     return identityResult(0, rawAnchors.length);
   }
 
-  const buildTable = (indices: readonly number[], maxCount: number) => {
+  const buildTable = (indices: readonly number[], maxCount: number, refBytes: Uint8Array = reference) => {
     const stride = Math.max(1, Math.ceil(indices.length / maxCount));
     const count = Math.ceil(indices.length / stride);
     const ax = new Float32Array(count), ay = new Float32Array(count);
@@ -624,9 +818,62 @@ export function registerGeminiCarrierFrame(input: GeminiCarrierRegistrationInput
       const idx = indices[src]!;
       const x = idx % targetWidth, y = (idx - x) / targetWidth;
       ax[out] = x; ay[out] = y;
-      sr[out] = reference[idx * 4]!; sg[out] = reference[idx * 4 + 1]!; sb[out] = reference[idx * 4 + 2]!;
+      sr[out] = refBytes[idx * 4]!; sg[out] = refBytes[idx * 4 + 1]!; sb[out] = refBytes[idx * 4 + 2]!;
     }
     return { count, ax, ay, sr, sg, sb };
+  };
+
+  const sectorOf = (x: number, y: number, centerX: number, centerY: number, halfW: number, halfH: number): number => {
+    const dx = x - centerX, dy = y - centerY;
+    return Math.abs(dx) * halfH >= Math.abs(dy) * halfW ? Number(dx >= 0) : 2 + Number(dy >= 0);
+  };
+
+  const buildSectorBalancedIndices = (
+    indices: readonly number[],
+    maxCount: number,
+    centerX: number,
+    centerY: number,
+    halfW: number,
+    halfH: number,
+  ): number[] => {
+    if (indices.length <= maxCount) return [...indices];
+    const buckets: number[][] = [[], [], [], []];
+    for (const idx of indices) {
+      const x = idx % targetWidth, y = (idx - x) / targetWidth;
+      buckets[sectorOf(x, y, centerX, centerY, halfW, halfH)]!.push(idx);
+    }
+    const quotas = [0, 0, 0, 0];
+    let remaining = maxCount;
+    const active = [0, 1, 2, 3].filter(s => buckets[s]!.length > 0);
+    while (remaining > 0 && active.length > 0) {
+      const share = Math.max(1, Math.floor(remaining / active.length));
+      let progressed = false;
+      for (let i = active.length - 1; i >= 0; i--) {
+        const s = active[i]!;
+        const room = buckets[s]!.length - quotas[s]!;
+        const take = Math.min(room, share, remaining);
+        if (take > 0) {
+          quotas[s]! += take;
+          remaining -= take;
+          progressed = true;
+        }
+        if (quotas[s]! >= buckets[s]!.length) active.splice(i, 1);
+      }
+      if (!progressed) break;
+    }
+    const selected: number[] = [];
+    for (let s = 0; s < 4; s++) {
+      const bucket = buckets[s]!, quota = quotas[s]!;
+      if (quota <= 0) continue;
+      if (quota >= bucket.length) {
+        for (const idx of bucket) selected.push(idx);
+      } else {
+        for (let k = 0; k < quota; k++) {
+          selected.push(bucket[Math.floor((k * bucket.length) / quota)]!);
+        }
+      }
+    }
+    return selected;
   };
 
   const fineAnchors = buildTable(rawAnchors, GEMINI_REGISTRATION_LIMITS.maxFineAnchors);
@@ -644,12 +891,19 @@ export function registerGeminiCarrierFrame(input: GeminiCarrierRegistrationInput
   const maxKy = candidateHeight - 1;
   const cap = GEMINI_REGISTRATION_LIMITS.outlierCap;
   const maxOff = GEMINI_REGISTRATION_LIMITS.maxMeanOffset;
-  const capacity = fineAnchors.count;
+  const capacity = Math.min(rawAnchors.length, GEMINI_REGISTRATION_LIMITS.maxFineAnchors);
   const drBuf = new Float32Array(capacity);
   const dgBuf = new Float32Array(capacity);
   const dbBuf = new Float32Array(capacity);
 
-  const evalLoss = (dx: number, dy: number, scale: number, table: typeof fineAnchors, scaleY = scale): number => {
+  const evalLoss = (
+    dx: number,
+    dy: number,
+    scale: number,
+    table: typeof fineAnchors,
+    scaleY = scale,
+    sampleCandidate: Uint8Array = candidate,
+  ): number => {
     const { count, ax, ay, sr, sg, sb } = table;
     let inBounds = 0, sumR = 0, sumG = 0, sumB = 0, inlierN = 0;
     for (let i = 0; i < count; i++) {
@@ -663,9 +917,9 @@ export function registerGeminiCarrierFrame(input: GeminiCarrierRegistrationInput
       const w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy), w01 = (1 - fx) * fy, w11 = fx * fy;
       const a = (y0 * candidateWidth + x0) * 4, b = (y0 * candidateWidth + x1) * 4;
       const c = (y1 * candidateWidth + x0) * 4, d = (y1 * candidateWidth + x1) * 4;
-      const cr = w00 * candidate[a]! + w10 * candidate[b]! + w01 * candidate[c]! + w11 * candidate[d]!;
-      const cg = w00 * candidate[a + 1]! + w10 * candidate[b + 1]! + w01 * candidate[c + 1]! + w11 * candidate[d + 1]!;
-      const cb = w00 * candidate[a + 2]! + w10 * candidate[b + 2]! + w01 * candidate[c + 2]! + w11 * candidate[d + 2]!;
+      const cr = w00 * sampleCandidate[a]! + w10 * sampleCandidate[b]! + w01 * sampleCandidate[c]! + w11 * sampleCandidate[d]!;
+      const cg = w00 * sampleCandidate[a + 1]! + w10 * sampleCandidate[b + 1]! + w01 * sampleCandidate[c + 1]! + w11 * sampleCandidate[d + 1]!;
+      const cb = w00 * sampleCandidate[a + 2]! + w10 * sampleCandidate[b + 2]! + w01 * sampleCandidate[c + 2]! + w11 * sampleCandidate[d + 2]!;
       const dr = cr - sr[i]!, dg = cg - sg[i]!, db = cb - sb[i]!;
       drBuf[inBounds] = dr; dgBuf[inBounds] = dg; dbBuf[inBounds] = db;
       inBounds++;
@@ -692,13 +946,37 @@ export function registerGeminiCarrierFrame(input: GeminiCarrierRegistrationInput
   }
 
   if (input.requireFarAgreement && maskCount > 0) {
-    const regionalCoarse = buildTable(rawAnchors, 256);
-    const fit = fitRegionalCarrier(identityLoss, t => evalLoss(t.dx, t.dy, t.scaleX, regionalCoarse, t.scaleY),
-      t => evalLoss(t.dx, t.dy, t.scaleX, fineAnchors, t.scaleY));
+    const centerX = maskSumX / maskCount, centerY = maskSumY / maskCount;
+    const halfW = Math.max(1, (maskMaxX - maskMinX + 1) / 2);
+    const halfH = Math.max(1, (maskMaxY - maskMinY + 1) / 2);
+    const balancedFineIdx = buildSectorBalancedIndices(rawAnchors, GEMINI_REGISTRATION_LIMITS.maxFineAnchors, centerX, centerY, halfW, halfH);
+    const balancedCoarseIdx = buildSectorBalancedIndices(rawAnchors, 256, centerX, centerY, halfW, halfH);
+    const regionalFine = buildTable(balancedFineIdx, balancedFineIdx.length);
+    const regionalCoarseSharp = buildTable(balancedCoarseIdx, balancedCoarseIdx.length);
+    const regionalIdentityLoss = evalLoss(0, 0, 1, regionalFine);
+    // Match 5x5 target-space coarse smoothing across target and carrier so narrow rims and crisp edges widen
+    // into smooth capture basins; unsmoothed local probes and fine refinement preserve fine periodic textures.
+    const smoothedRef = boxBlurRgb(reference, targetWidth, targetHeight, 2, 2);
+    const smoothedCand = boxBlurRgb(candidate, candidateWidth, candidateHeight, Math.max(1, Math.round(2 * sxScale)), Math.max(1, Math.round(2 * syScale)));
+    let fit: CarrierFit;
+    try {
+      const regionalCoarseSmoothed = buildTable(balancedCoarseIdx, balancedCoarseIdx.length, smoothedRef);
+      fit = fitRegionalCarrier(
+        regionalIdentityLoss,
+        t => evalLoss(t.dx, t.dy, t.scaleX, regionalCoarseSmoothed, t.scaleY, smoothedCand),
+        t => evalLoss(t.dx, t.dy, t.scaleX, regionalCoarseSharp, t.scaleY, candidate),
+        t => evalLoss(t.dx, t.dy, t.scaleX, regionalFine, t.scaleY, candidate),
+      );
+    } finally {
+      smoothedRef.fill(0);
+      smoothedCand.fill(0);
+    }
+    const fineFitLoss = evalLoss(fit.dx, fit.dy, fit.scaleX, fineAnchors, fit.scaleY);
     const fallback = () => identityResult(identityLoss, rawAnchors.length);
-    if (!(fit.loss < identityLoss * (1 - GEMINI_REGISTRATION_LIMITS.minRelativeImprovement)
-      && identityLoss - fit.loss >= GEMINI_REGISTRATION_LIMITS.minAbsoluteImprovement
-      && fit.loss < GEMINI_REGISTRATION_LIMITS.maxAcceptedLoss)) return fallback();
+    if (!(fit.loss < regionalIdentityLoss * (1 - GEMINI_REGISTRATION_LIMITS.minRelativeImprovement)
+      && regionalIdentityLoss - fit.loss >= GEMINI_REGISTRATION_LIMITS.minAbsoluteImprovement
+      && fit.loss < GEMINI_REGISTRATION_LIMITS.maxAcceptedLoss
+      && fineFitLoss < GEMINI_REGISTRATION_LIMITS.maxAcceptedLoss)) return fallback();
 
     const left = (cx + (maskMinX - cx) * fit.scaleX + fit.dx) * sxScale + sxBias;
     const right = (cx + (maskMaxX - cx) * fit.scaleX + fit.dx) * sxScale + sxBias;
@@ -733,7 +1011,6 @@ export function registerGeminiCarrierFrame(input: GeminiCarrierRegistrationInput
     // Verify untrimmed residuals on the actual resampled pixels. Repeating edges or a moving shadow
     // cannot justify a correction unless separated sectors independently get better.
     let minX = targetWidth, minY = targetHeight, maxX = 0, maxY = 0;
-    const centerX = maskSumX / maskCount, centerY = maskSumY / maskCount;
     const sectors = Array.from({ length: 4 }, () => ({ count: 0, x: 0, y: 0, before: 0, after: 0 }));
     for (const index of rawAnchors) {
       const x = index % targetWidth, y = (index - x) / targetWidth;
@@ -742,8 +1019,7 @@ export function registerGeminiCarrierFrame(input: GeminiCarrierRegistrationInput
     }
     for (const index of covered) {
       const x = index % targetWidth, y = (index - x) / targetWidth;
-      const dx = x - centerX, dy = y - centerY;
-      const sector = sectors[Math.abs(dx) >= Math.abs(dy) ? Number(dx >= 0) : 2 + Number(dy >= 0)]!;
+      const sector = sectors[sectorOf(x, y, centerX, centerY, halfW, halfH)]!;
       sector.count++;
       sector.x += x; sector.y += y;
       for (let channel = 0; channel < 3; channel++) {

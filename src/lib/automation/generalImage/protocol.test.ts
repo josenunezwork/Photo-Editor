@@ -255,6 +255,21 @@ describe('general image protocol', () => {
       { cropOnly: true, mask: null }, { cropOnly: true, approvedReferenceDigests: [] }, { patchKind: 'unknown' }, { patchKind: 123 }]) {
       expect(parseGeneralImageServiceRequest({ ...request, ...invalid })).toBeNull();
     }
+    // surgicalCheckpoint is admitted only on crop-only surgical-repair requests with matching dimensions.
+    const checkpoint = encodeGeneralImagePixels(2, 1, new Uint8Array([10, 20, 30, 255, 40, 50, 60, 255]))!;
+    const wrongSizeCheckpoint = encodeGeneralImagePixels(1, 1, new Uint8Array([10, 20, 30, 255]))!;
+    expect(parseGeneralImageServiceRequest({
+      ...request, cropOnly: true, quality: 'low', patchKind: 'surgical-repair', surgicalCheckpoint: checkpoint,
+    })).toMatchObject({ cropOnly: true, quality: 'low', patchKind: 'surgical-repair', surgicalCheckpoint: checkpoint });
+    for (const invalid of [
+      { surgicalCheckpoint: checkpoint },
+      { cropOnly: true, surgicalCheckpoint: checkpoint },
+      { cropOnly: true, patchKind: 'remove', surgicalCheckpoint: checkpoint },
+      { cropOnly: true, patchKind: 'surgical-repair', mask: null, surgicalCheckpoint: checkpoint },
+      { cropOnly: true, patchKind: 'surgical-repair', surgicalCheckpoint: wrongSizeCheckpoint },
+    ]) {
+      expect(parseGeneralImageServiceRequest({ ...request, ...invalid })).toBeNull();
+    }
   });
   it('admits target rects only as one to four whole-pixel boxes inside the source', () => {
     const wide = { ...encodeGeneralImagePixels(8, 4, new Uint8Array(8 * 4 * 4).fill(255))!, id: 'source', role: 'source', name: 'Photo' };

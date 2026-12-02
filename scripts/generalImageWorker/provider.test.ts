@@ -1011,4 +1011,15 @@ describe('provider source frame', () => {
       expect(() => cropAndRestore(candidate, source, null, w, h, geometry)).toThrow('checkerboard border');
     }
   });
+  it('allows unchanged neutral two-tone source borders (e.g. metal seams/vents) without false checkerboard rejection', () => {
+    const source = opaque(w, h);
+    const candidate = opaque(geometry.width, geometry.height);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      if (y >= 8) continue;
+      const gray = ((x >> 3) + (y >> 3)) & 1 ? 192 : 224;
+      source.set([gray, gray, gray, 255], (y * w + x) * 4);
+      candidate.set([gray, gray, gray, 255], ((y + 8) * geometry.width + x + 8) * 4);
+    }
+    expect(() => cropAndRestore(candidate, source, null, w, h, geometry)).not.toThrow();
+  });
 });

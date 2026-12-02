@@ -305,3 +305,52 @@ it.each([
   expect(completed, controller.getSnapshot().error ?? controller.getSnapshot().summary).toBe(true);
   expect(imageEdit.mock.calls.length).toBe(admitted + Number(ceiling === 150_000));
 });
+
+it('sends surgicalCheckpoint for crop-only surgical-repair while keeping source pinned to workingSource', async () => {
+  const sourceFactory = vi.spyOn(workerSources, 'createGeneralImageProgramWorkerSources');
+  onTestFinished(() => { sourceFactory.mockRestore(); });
+  const { controller, propose, imageEdit, start } = fixture(gemini);
+  let verified = false;
+  propose.mockImplementationOnce(async request => {
+    const { dispatchGenerativeSource } = sourceFactory.mock.calls[0]![1];
+    const checkpointData = new Uint8Array(photo.length);
+    for (let i = 0; i < checkpointData.length; i += 4) checkpointData.set([120, 125, 130, 255], i);
+    const checkpointRaster = { width: size.width, height: size.height, data: checkpointData };
+    const rgbCrop: RgbCrop = { width: roi.width, height: roi.height, roi, data: new Uint8Array(roi.width * roi.height * 4) };
+    const alpha = new Uint8Array(roi.width * roi.height);
+    alpha[0] = 255;
+    imageEdit.mockImplementationOnce(async input => {
+      expect(parseGeneralImageServiceRequest(input)).toEqual(input);
+      expect(input.source.rgbaBase64).toBe(pixels.rgbaBase64);
+      expect(input.patchKind).toBe('surgical-repair');
+      expect(input.cropOnly).toBe(true);
+      expect(input.surgicalCheckpoint).toBeDefined();
+      const expectedCheckpoint = encodeGeneralImagePixels(size.width, size.height, checkpointData)!;
+      expect(input.surgicalCheckpoint).toEqual(expectedCheckpoint);
+      // Return edited pixel inside alpha and unchanged checkpoint outside; pixel lock must preserve checkpoint surround.
+      const returned = checkpointData.slice();
+      returned.set([40, 42, 44, 255], (roi.y * size.width + roi.x) * 4);
+      return {
+        pixels: encodeGeneralImagePixels(size.width, size.height, returned)!,
+        chargedMicros: 40_000, costStatus: 'actual', measurements: {}, summary: 'Surgical crop.',
+      };
+    });
+    const out = await dispatchGenerativeSource({
+      prompt: 'Repair the measured damage.',
+      refs: [],
+      cropOnly: true,
+      patchKind: 'surgical-repair',
+      rgbCrop,
+      alpha,
+      ring: new Uint8Array(alpha.length),
+    }, null, checkpointRaster);
+    expect(Array.from(out.data.subarray(0, 4))).toEqual([40, 42, 44, 255]);
+    // Pixel (1,0) outside alpha must keep checkpoint RGB [120,125,130], not raw workingSource [180,180,180].
+    expect(Array.from(out.data.subarray(4, 8))).toEqual([120, 125, 130, 255]);
+    verified = true;
+    return plan(request);
+  });
+  await start();
+  expect(verified, controller.getSnapshot().error ?? controller.getSnapshot().summary).toBe(true);
+  expect(imageEdit).toHaveBeenCalledOnce();
+});

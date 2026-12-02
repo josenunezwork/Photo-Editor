@@ -1,6 +1,8 @@
 /** Exercise the checked-out host repair ladder on deterministic post-draft inputs. */
+import * as jpeg from 'jpeg-js';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { lstat, mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { dirname, join, parse, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -29,6 +31,8 @@ import type { GenerativeSourceRequest } from '@/lib/automation/generalImage/sour
 import { boundedRepairDelta, PAID_SURGICAL_REPAIR_RUNG, repairSurgicalDamage } from '@/lib/automation/generalImage/surgicalRepair';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageServiceResult } from '@/lib/automation/generalImage/types';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { decodePngPixels } from '@/lib/image/pngDecoder';
+import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import {
   createGeminiFullFrameImageService,
   GEMINI_IMAGE_MIN_RESERVATION_MICROS,
@@ -50,11 +54,26 @@ type Family = keyof typeof findingPrimitives;
 interface CaseRecord {
   readonly id: string;
   readonly family: Family;
-  readonly scene: Readonly<{ split: 'fit' | 'test'; scale: 'native' | 'vendor' }>;
+  readonly scene: Readonly<{
+    split: 'fit' | 'test';
+    scale: 'native' | 'vendor';
+    photo?: string;
+    photo_sha256?: string;
+    photo_size?: readonly [number, number];
+    origin?: readonly [number, number];
+  }>;
   readonly sha256: string;
   readonly components: readonly string[];
   readonly insideRgbMae: number;
   readonly defectPixels: number;
+}
+
+export interface DevelopmentContextFrame {
+  readonly width: number;
+  readonly height: number;
+  readonly data: Uint8Array;
+  readonly roiOffsetX: number;
+  readonly roiOffsetY: number;
 }
 
 interface Bank {
@@ -325,11 +344,181 @@ export function createLiveSpendLedger(
   };
 }
 
+export const DEFAULT_DEVELOPMENT_PHOTO_ROOT = '/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos';
+const CONTEXT_FRAME_TARGET_EDGE = 1000;
+const PYTHON_SRGB_CROP_SCRIPT = [
+  'import hashlib, io, sys',
+  'from PIL import Image, ImageCms, ImageOps',
+  'path, expected_sha, x0, y0, cw, ch = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), int(sys.argv[5]), int(sys.argv[6])',
+  'payload = open(path, "rb").read()',
+  'if hashlib.sha256(payload).hexdigest() != expected_sha: raise ValueError("photo sha256 mismatch")',
+  'with Image.open(io.BytesIO(payload)) as im:',
+  '  oriented = ImageOps.exif_transpose(im)',
+  '  cropped = oriented.crop((x0, y0, x0 + cw, y0 + ch))',
+  '  prof = oriented.info.get("icc_profile")',
+  '  rgb = ImageCms.profileToProfile(cropped, io.BytesIO(prof), ImageCms.createProfile("sRGB"), outputMode="RGB") if prof else cropped.convert("RGB")',
+  '  sys.stdout.buffer.write(rgb.convert("RGBA").tobytes())',
+].join('\n');
+
+export async function loadDevelopmentContextFrame(
+  photoRoot: string,
+  scene: CaseRecord['scene'],
+  roiWidth = 256,
+  roiHeight = 256,
+  cache?: Map<string, DevelopmentContextFrame>,
+): Promise<DevelopmentContextFrame | null> {
+  if (!scene.photo || !scene.photo_sha256 || !scene.photo_size || !scene.origin) return null;
+  if (forbidden.test(photoRoot) || forbidden.test(scene.photo)) {
+    throw new Error('Repair replay accepts development paths only.');
+  }
+  const root = await developmentPath(photoRoot);
+  const fullPath = await developmentPath(join(root, scene.photo));
+  if (!fullPath.startsWith(root + sep)) {
+    throw new Error('Development photo resolved outside the development photo root.');
+  }
+  const [photoW, photoH] = scene.photo_size;
+  const [originX, originY] = scene.origin;
+  const width = Math.min(photoW, Math.max(roiWidth, CONTEXT_FRAME_TARGET_EDGE));
+  const height = Math.min(photoH, Math.max(roiHeight, CONTEXT_FRAME_TARGET_EDGE));
+  if (width <= roiWidth && height <= roiHeight) return null;
+  const x0 = Math.max(0, Math.min(photoW - width, originX - Math.floor((width - roiWidth) / 2)));
+  const y0 = Math.max(0, Math.min(photoH - height, originY - Math.floor((height - roiHeight) / 2)));
+  const cacheKey = `${fullPath}:${scene.photo_sha256}:${x0},${y0},${width}x${height}`;
+  const cached = cache?.get(cacheKey);
+  if (cached) return cached;
+  const pythonBin = existsSync('/opt/homebrew/bin/python3.11') ? '/opt/homebrew/bin/python3.11' : 'python3.11';
+  const raw = execFileSync(
+    pythonBin,
+    ['-c', PYTHON_SRGB_CROP_SCRIPT, fullPath, scene.photo_sha256, String(x0), String(y0), String(width), String(height)],
+    { maxBuffer: width * height * 4 + 1024 },
+  );
+  if (raw.byteLength !== width * height * 4) {
+    throw new Error(`Unexpected context frame byte length for ${scene.photo}.`);
+  }
+  const frame: DevelopmentContextFrame = {
+    width,
+    height,
+    data: new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength),
+    roiOffsetX: originX - x0,
+    roiOffsetY: originY - y0,
+  };
+  cache?.set(cacheKey, frame);
+  return frame;
+}
+
+/**
+ * Input-only deterministic provider mock: reads ONLY the dispatched carrier source and mask,
+ * never the bank truth, bridging masked gaps in linear light from the unmasked surround.
+ */
+export function synthesizeHonestSurgicalCarrier(source: Raster, mask: Raster): Raster {
+  const { width, height } = source;
+  if (mask.width !== width || mask.height !== height) {
+    throw new Error('Honest surgical mock requires matching source and mask dimensions.');
+  }
+  const out = source.data.slice();
+  const isMasked = (x: number, y: number) => mask.data[(y * width + x) * 4]! > 127;
+  const maxSpan = Math.max(width, height);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (!isMasked(x, y)) continue;
+      let xl = x - 1;
+      while (xl >= 0 && isMasked(xl, y)) xl--;
+      let xr = x + 1;
+      while (xr < width && isMasked(xr, y)) xr++;
+      let yt = y - 1;
+      while (yt >= 0 && isMasked(x, yt)) yt--;
+      let yb = y + 1;
+      while (yb < height && isMasked(x, yb)) yb++;
+
+      const hasH = xl >= 0 && xr < width && (xr - xl) <= maxSpan;
+      const hasV = yt >= 0 && yb < height && (yb - yt) <= maxSpan;
+      const dst = (y * width + x) * 4;
+
+      if (!hasH && !hasV) continue;
+
+      let hR = 0, hG = 0, hB = 0, hWeight = 0;
+      if (hasH) {
+        const lOff = (y * width + xl) * 4;
+        const rOff = (y * width + xr) * 4;
+        const frac = (x - xl) / (xr - xl);
+        hR = SRGB8_TO_LINEAR[source.data[lOff]!]! * (1 - frac) + SRGB8_TO_LINEAR[source.data[rOff]!]! * frac;
+        hG = SRGB8_TO_LINEAR[source.data[lOff + 1]!]! * (1 - frac) + SRGB8_TO_LINEAR[source.data[rOff + 1]!]! * frac;
+        hB = SRGB8_TO_LINEAR[source.data[lOff + 2]!]! * (1 - frac) + SRGB8_TO_LINEAR[source.data[rOff + 2]!]! * frac;
+        const diff = rgbDistance(source.data, lOff, source.data, rOff);
+        hWeight = 1 / ((diff + 2) * (diff + 2));
+      }
+      let vR = 0, vG = 0, vB = 0, vWeight = 0;
+      if (hasV) {
+        const tOff = (yt * width + x) * 4;
+        const bOff = (yb * width + x) * 4;
+        const frac = (y - yt) / (yb - yt);
+        vR = SRGB8_TO_LINEAR[source.data[tOff]!]! * (1 - frac) + SRGB8_TO_LINEAR[source.data[bOff]!]! * frac;
+        vG = SRGB8_TO_LINEAR[source.data[tOff + 1]!]! * (1 - frac) + SRGB8_TO_LINEAR[source.data[bOff + 1]!]! * frac;
+        vB = SRGB8_TO_LINEAR[source.data[tOff + 2]!]! * (1 - frac) + SRGB8_TO_LINEAR[source.data[bOff + 2]!]! * frac;
+        const diff = rgbDistance(source.data, tOff, source.data, bOff);
+        vWeight = 1 / ((diff + 2) * (diff + 2));
+      }
+      const total = hWeight + vWeight;
+      if (total <= 0) continue;
+      out[dst] = encodeLinear((hR * hWeight + vR * vWeight) / total);
+      out[dst + 1] = encodeLinear((hG * hWeight + vG * vWeight) / total);
+      out[dst + 2] = encodeLinear((hB * hWeight + vB * vWeight) / total);
+      out[dst + 3] = 255;
+    }
+  }
+  return { width, height, data: out };
+}
+
+const HONEST_MOCK_MODEL = 'gemini-nano-banana-2.1';
+
+export async function createHonestMockGeminiSurgicalContext(
+  signal: AbortSignal,
+): Promise<LiveSurgicalContext> {
+  const fetcher: typeof fetch = async (_url, init) => {
+    if (init?.method !== 'POST') {
+      return new Response(JSON.stringify({ models: [{ name: `models/${HONEST_MOCK_MODEL}` }] }), { status: 200 });
+    }
+    const body = JSON.parse(String(init.body)) as { input?: Array<{ type: string; mime_type?: string; data?: string }> };
+    const images = (body.input ?? []).filter(part => part.type === 'image' && typeof part.data === 'string');
+    if (images.length < 2) {
+      return new Response(JSON.stringify({ error: { code: 'invalid_argument', message: 'Expected source and mask PNGs.' } }), { status: 400 });
+    }
+    const sourcePng = await decodePngPixels(new Uint8Array(Buffer.from(images[0]!.data!, 'base64')));
+    const maskPng = await decodePngPixels(new Uint8Array(Buffer.from(images[1]!.data!, 'base64')));
+    const synthesized = synthesizeHonestSurgicalCarrier(sourcePng, maskPng);
+    const jpegBytes = jpeg.encode({ width: synthesized.width, height: synthesized.height, data: synthesized.data }, 92).data;
+    return new Response(JSON.stringify({
+      status: 'completed',
+      model: HONEST_MOCK_MODEL,
+      usage: {
+        total_input_tokens: 0,
+        total_output_tokens: 0,
+        total_thought_tokens: 0,
+        total_tokens: 0,
+        input_tokens_by_modality: [{ modality: 'image', tokens: 0 }],
+        output_tokens_by_modality: [{ modality: 'image', tokens: 0 }],
+      },
+      steps: [{ type: 'model_output', content: [{ type: 'image', mime_type: 'image/jpeg', data: Buffer.from(jpegBytes).toString('base64') }] }],
+    }), { status: 200 });
+  };
+  const service = createGeminiFullFrameImageService({
+    apiKey: 'honest-offline-mock-no-network',
+    maxCostMicrosPerCall: GEMINI_IMAGE_MIN_RESERVATION_MICROS,
+    fetcher,
+  });
+  const serviceStatus = await service.status(signal);
+  // Offline mock settles $0 per call; use a generous virtual ledger ceiling so all cases exercise the real carrier path.
+  const ledger = createLiveSpendLedger(10_000_000, 0, LIVE_SINGLE_CALL_ABORT_MICROS);
+  return { service, serviceStatus, ledger };
+}
+
 export async function dispatchLiveGeminiSurgicalCrop(
   item: Pick<RepairCase, 'row' | 'source'>,
   request: GenerativeSourceRequest,
   live: LiveSurgicalContext,
   signal: AbortSignal,
+  inputRaster: Raster = item.source,
+  contextFrame: DevelopmentContextFrame | null = null,
 ): Promise<{ readonly crop: RgbCrop; readonly entry: LiveSpendLedgerEntry }> {
   const { ledger, service, serviceStatus } = live;
   const started = performance.now();
@@ -348,22 +537,35 @@ export async function dispatchLiveGeminiSurgicalCrop(
     ledger.entries.push(entry);
     throw new LiveBudgetCapError('Live spend cap reached before dispatch.');
   }
-  const { width, height } = item.source;
-  const stageAlpha = new Uint8Array(width * height);
-  for (let ry = 0; ry < request.rgbCrop.height; ry++) {
-    const dstRow = (request.rgbCrop.roi.y + ry) * width;
-    const srcRow = ry * request.rgbCrop.width;
-    stageAlpha.set(request.alpha.subarray(srcRow, srcRow + request.rgbCrop.width), dstRow + request.rgbCrop.roi.x);
+  const roiW = inputRaster.width;
+  const roiH = inputRaster.height;
+  const useContext = contextFrame !== null && (contextFrame.width > roiW || contextFrame.height > roiH);
+  const frameW = useContext ? contextFrame.width : roiW;
+  const frameH = useContext ? contextFrame.height : roiH;
+  const offX = useContext ? contextFrame.roiOffsetX : 0;
+  const offY = useContext ? contextFrame.roiOffsetY : 0;
+
+  // Send the post-local-removal checkpoint (never item.source with the printed mark painted on it),
+  // embedded inside its real surrounding photo context when available so cropOnly=true exercises the product path.
+  const frameData = useContext ? contextFrame.data.slice() : inputRaster.data.slice();
+  if (useContext) {
+    for (let ry = 0; ry < roiH; ry++) {
+      const dstOff = ((offY + ry) * frameW + offX) * 4;
+      frameData.set(inputRaster.data.subarray(ry * roiW * 4, (ry + 1) * roiW * 4), dstOff);
+    }
   }
-  const maskRgba = new Uint8Array(width * height * 4);
+  const stageAlpha = new Uint8Array(frameW * frameH);
+  for (let ry = 0; ry < request.rgbCrop.height; ry++) {
+    const dstRow = (offY + request.rgbCrop.roi.y + ry) * frameW;
+    const srcRow = ry * request.rgbCrop.width;
+    stageAlpha.set(request.alpha.subarray(srcRow, srcRow + request.rgbCrop.width), dstRow + offX + request.rgbCrop.roi.x);
+  }
+  const maskRgba = new Uint8Array(frameW * frameH * 4);
   for (let i = 0; i < stageAlpha.length; i++) maskRgba.fill(stageAlpha[i]!, i * 4, i * 4 + 4);
-  const sourcePixels = encodeGeneralImagePixels(width, height, item.source.data);
-  const maskPixels = encodeGeneralImagePixels(width, height, maskRgba);
+  const sourcePixels = encodeGeneralImagePixels(frameW, frameH, frameData);
+  const maskPixels = encodeGeneralImagePixels(frameW, frameH, maskRgba);
   if (!sourcePixels || !maskPixels) throw new Error(`${item.row.id}: could not encode live Gemini pixels.`);
 
-  // B04 stores pre-cropped 256x256 ROIs, where regional focus-window minWidth (256) equals the ROI edge.
-  // Omitting cropOnly lets createGeminiFullFrameImageService plan a magnified 1K focus window inside the ROI
-  // while preserving the surgical-repair prompt, carrier registration, Poisson blend, and pixel-lock checks.
   try {
     const result = await service.imageEdit({
       version: GENERAL_IMAGE_PROTOCOL,
@@ -372,13 +574,14 @@ export async function dispatchLiveGeminiSurgicalCrop(
       prompt: request.prompt,
       source: { id: 'source', name: 'Source', role: 'source', ...sourcePixels },
       mask: { id: 'mask', name: 'Mask', role: 'mask', ...maskPixels },
+      ...(useContext ? { cropOnly: true as const, quality: 'low' as const } : {}),
       patchKind: request.patchKind,
       maskOrigin: 'engine',
       maxCostMicros: serviceStatus.maxCostMicrosPerCall,
       imageService: serviceStatus,
     }, signal);
     const decoded = decodeGeneralImagePixels(result.pixels);
-    if (!decoded || result.pixels.width !== width || result.pixels.height !== height) {
+    if (!decoded || result.pixels.width !== frameW || result.pixels.height !== frameH) {
       throw new ImageServiceFailure('invalid', 'sent', 'Gemini returned invalid pixel dimensions.');
     }
     const chargedMicros = result.chargedMicros;
@@ -401,9 +604,15 @@ export async function dispatchLiveGeminiSurgicalCrop(
       error: null,
     };
     ledger.entries.push(entry);
+    const cropRoiInFrame = {
+      x: offX + request.rgbCrop.roi.x,
+      y: offY + request.rgbCrop.roi.y,
+      width: request.rgbCrop.roi.width,
+      height: request.rgbCrop.roi.height,
+    };
     const crop: RgbCrop = {
       ...request.rgbCrop,
-      data: sliceDestinationRoi({ width, height, data: decoded }, request.rgbCrop.roi),
+      data: sliceDestinationRoi({ width: frameW, height: frameH, data: decoded }, cropRoiInFrame),
     };
     return { crop, entry };
   } catch (error) {
@@ -578,14 +787,26 @@ export function diagnoseSurgicalRejection(
   }
   let targetBefore = 0;
   let targetAfter = 0;
+  let changedTargetBefore = 0;
+  let changedTargetAfter = 0;
+  let changedTargetCount = 0;
   let outsideReference = false;
   let pixelWorsened = false;
   const gradient = [{ previous: 0, next: 0, edges: 0 }, { previous: 0, next: 0, edges: 0 }];
+  const anchored = [{ previous: 0, next: 0, edges: 0 }, { previous: 0, next: 0, edges: 0 }];
+  const occludedInterior = [{ previous: 0, next: 0, edges: 0 }, { previous: 0, next: 0, edges: 0 }];
   for (let p = 0; p < finding.defectSubMask.length; p++) {
     const i = p * 4;
     if (finding.defectSubMask[p]) {
-      targetBefore += rgbDistance(checkpoint.data, i, reference.data, i);
-      targetAfter += rgbDistance(raster.data, i, reference.data, i);
+      const priorTarget = rgbDistance(checkpoint.data, i, reference.data, i);
+      const nextTarget = rgbDistance(raster.data, i, reference.data, i);
+      targetBefore += priorTarget;
+      targetAfter += nextTarget;
+      if (delta.changed[p]) {
+        changedTargetBefore += priorTarget;
+        changedTargetAfter += nextTarget;
+        changedTargetCount++;
+      }
     }
     if (!delta.changed[p]) continue;
     if (!referenceMask[p]) { outsideReference = true; break; }
@@ -594,16 +815,24 @@ export function diagnoseSurgicalRejection(
       break;
     }
     const x = p % width;
+    const pixelObserved = Boolean(observedReferenceMask[p]);
     for (const [dx, dy] of WITNESS_AXES) {
       if (x + dx < 0 || x + dx >= width) continue;
       const q = p + dx + dy * width;
       if (!referenceMask[q]) continue;
       const j = q * 4;
       const expected = encodedLuma(reference.data, i) - encodedLuma(reference.data, j);
-      const axis = gradient[dx ? 0 : 1]!;
-      axis.previous += Math.abs(encodedLuma(checkpoint.data, i) - encodedLuma(checkpoint.data, j) - expected);
-      axis.next += Math.abs(encodedLuma(raster.data, i) - encodedLuma(raster.data, j) - expected);
+      const previousError = Math.abs(encodedLuma(checkpoint.data, i) - encodedLuma(checkpoint.data, j) - expected);
+      const candidateError = Math.abs(encodedLuma(raster.data, i) - encodedLuma(raster.data, j) - expected);
+      const axisIndex = dx ? 0 : 1;
+      const axis = gradient[axisIndex]!;
+      axis.previous += previousError;
+      axis.next += candidateError;
       axis.edges++;
+      const bucket = pixelObserved || observedReferenceMask[q] ? anchored[axisIndex]! : occludedInterior[axisIndex]!;
+      bucket.previous += previousError;
+      bucket.next += candidateError;
+      bucket.edges++;
     }
   }
   const witnessTargetRatio = targetBefore > 0 ? targetAfter / targetBefore : 1;
@@ -635,7 +864,12 @@ export function diagnoseSurgicalRejection(
       rawCandidateRaster: candidate,
     };
   }
-  if (!gradient.every(axis => axis.next <= axis.previous + 0.5 * axis.edges)) {
+  const meanReduction = changedTargetCount > 0 ? Math.max(0, (changedTargetBefore - changedTargetAfter) / changedTargetCount) : 0;
+  const gradientOk = finding.occluded && anchored[0]!.edges + anchored[1]!.edges > 0
+    ? anchored.every(axis => axis.next <= axis.previous + 0.5 * axis.edges)
+      && occludedInterior.every(axis => axis.next <= Math.max(axis.previous + 0.5 * axis.edges, meanReduction * 0.5 * axis.edges))
+    : gradient.every(axis => axis.next <= axis.previous + 0.5 * axis.edges);
+  if (!gradientOk) {
     return {
       diagnosis: {
         stage: 'witness',
@@ -708,9 +942,10 @@ function composeHorizontalStrip(panels: readonly Raster[]): Raster {
 async function replay(
   item: RepairCase,
   supplyFindings: boolean,
-  surgical?: 'local' | 'oracle' | 'live',
+  surgical?: 'local' | 'mock' | 'oracle-upper-bound' | 'live',
   live?: LiveSurgicalContext,
   captureRasters = false,
+  contextFrame: DevelopmentContextFrame | null = null,
 ) {
   const { row, source, draft } = item;
   const before = compareRepair(item, draft);
@@ -748,6 +983,7 @@ async function replay(
   const unexpectedOracleRequests: string[] = [];
   const parts = new Map([['target', item.authorized], ['protected-neighbour', item.protected]]);
   const atlas = atlasFor(item, parts);
+  const surgicalDispatchesProvider = surgical === 'mock' || surgical === 'oracle-upper-bound' || surgical === 'live';
 
   const runSource: RunSourceFn = (repairSource, crop, alpha, ring, stage) => {
     if ('op' in repairSource && repairSource.op === 'remove-mark') {
@@ -755,7 +991,7 @@ async function replay(
       return { ...crop, data: sliceDestinationRoi(draft, crop.roi) };
     }
     if ('generative' in repairSource) {
-      if (surgical !== 'oracle' && surgical !== 'live') throw new Error('Generative sources are forbidden in damage rehearsal.');
+      if (!surgicalDispatchesProvider) throw new Error('Generative sources are forbidden in damage rehearsal.');
       if (repairSource.generative.kind !== 'surgical-repair') {
         unexpectedOracleRequests.push('whole-layer source');
         throw new Error('Surgical replay cannot score a whole-layer paid repair.');
@@ -766,11 +1002,17 @@ async function replay(
             unexpectedOracleRequests.push('invalid surgical crop');
             throw new Error('Expected one crop-only repair of the detector footprint.');
           }
-          if (surgical === 'live') {
-            if (!live) throw new Error('Live surgical replay requires a configured Gemini provider adapter.');
+          if (surgical === 'live' || surgical === 'mock') {
+            if (!live) throw new Error(`Surgical ${surgical} replay requires a configured Gemini provider adapter.`);
+            const checkpointRaster = stage?.raster;
+            if (!checkpointRaster) {
+              throw new Error(`${row.id}: surgical dispatch missing post-local-removal checkpoint raster.`);
+            }
             const beforeLen = live.ledger.entries.length;
             try {
-              const dispatched = await dispatchLiveGeminiSurgicalCrop(item, generativeRequest, live, signal);
+              const dispatched = await dispatchLiveGeminiSurgicalCrop(
+                item, generativeRequest, live, signal, checkpointRaster, contextFrame,
+              );
               lastLiveEntry = dispatched.entry;
               lastCandidateCrop = dispatched.crop;
               return dispatched.crop;
@@ -781,8 +1023,7 @@ async function replay(
               throw error;
             }
           }
-          // Only the mock provider reads the clean target. Ranking always prefers the oracle
-          // candidate; pixel validation and crop admission use the production witnesses.
+          // Explicitly labeled upper bound only (--surgical-oracle-upper-bound): slices ground truth directly.
           const truthCrop = { ...crop, data: sliceDestinationRoi(item.truth, crop.roi) };
           lastCandidateCrop = truthCrop;
           return truthCrop;
@@ -804,7 +1045,7 @@ async function replay(
     },
     // The review adapter is in-process. The flag only allows the flow to invoke that adapter.
     atlas,
-    pace: 'until-complete', imageServicesAllowed: surgical === 'oracle' || surgical === 'live', sharePreviews: supplyFindings || Boolean(surgical),
+    pace: 'until-complete', imageServicesAllowed: surgicalDispatchesProvider, sharePreviews: supplyFindings || Boolean(surgical),
     ...(surgical ? {
       checkPaidPatchPeople: async () => true,
       rankLayerCandidates: async () => {
@@ -880,7 +1121,7 @@ async function replay(
       doubts: 'verdict' in outcome ? outcome.verdict.doubts : [],
     })}`);
   }
-  const collar = surgical ? repairCollar(item.defect, size.width, size.height, 6) : item.repairCollar;
+  const collar = item.repairCollar;
   const after = compareRepair(item, outcome.execution.raster, collar);
   const steps = buildLayerProgramOperationRaster(outcome.execution).programSteps ?? [];
   const published = await renderNativeLayerProgramPublication(source, steps, signal, item.authorized);
@@ -889,7 +1130,7 @@ async function replay(
   const attemptList = [...attempts.values()];
   const surgicalAccepted = attemptList.some(attempt =>
     attempt.rung === PAID_SURGICAL_REPAIR_RUNG && attempt.outcome === 'applied');
-  const rejectedDiagnosis = surgical === 'live' && oracleCalls > 0 && !surgicalAccepted
+  const rejectedDiagnosis = (surgical === 'live' || surgical === 'mock') && oracleCalls > 0 && !surgicalAccepted
     ? diagnoseSurgicalRejection(item, lastCandidateCrop, lastLiveEntry)
     : null;
   return {
@@ -898,7 +1139,7 @@ async function replay(
       reviewReached, fixtureFindings, gatingFindings, localReviewChecks, simulatedModelTurns, localSources,
       rolledBack, attempts: attemptList, status: outcome.status, firstMeasuredFindings: [...firstMeasuredFindings],
       oracleCalls, oracleRanks, outputSha256: sha256(outcome.execution.raster.data),
-      ...(surgical === 'live' && oracleCalls > 0 ? {
+      ...((surgical === 'live' || surgical === 'mock') && oracleCalls > 0 ? {
         liveDispatch: {
           accepted: surgicalAccepted,
           ledgerEntry: lastLiveEntry,
@@ -980,16 +1221,23 @@ async function resolveCropsDir(raw: string): Promise<string> {
 export async function runDamageRepairRehearsal(options: Readonly<{
   bankDirectory: string;
   cases?: readonly string[];
-  surgicalMode: 'none' | 'oracle' | 'live';
+  surgicalMode: 'none' | 'mock' | 'oracle-upper-bound' | 'live';
   live?: LiveSurgicalContext;
+  photoRoot?: string;
   cropsDir?: string;
 }>) {
   const started = performance.now();
-  if (forbidden.test(options.bankDirectory) || (options.cropsDir && forbidden.test(options.cropsDir))) {
+  if (
+    forbidden.test(options.bankDirectory)
+    || (options.cropsDir && forbidden.test(options.cropsDir))
+    || (options.photoRoot && forbidden.test(options.photoRoot))
+  ) {
     throw new Error('Repair replay accepts development paths only.');
   }
   const bankDirectory = await developmentPath(options.bankDirectory);
   const resolvedCropsDir = options.cropsDir ? await resolveCropsDir(options.cropsDir) : null;
+  const candidatePhotoRoot = options.photoRoot ?? (existsSync(DEFAULT_DEVELOPMENT_PHOTO_ROOT) ? DEFAULT_DEVELOPMENT_PHOTO_ROOT : undefined);
+  const resolvedPhotoRoot = candidatePhotoRoot ? await developmentPath(candidatePhotoRoot) : null;
   const git = (...args: string[]) => execFileSync('git', args, { encoding: 'utf8' }).trim();
   const revision = git('rev-parse', 'HEAD');
   const mainRevision = git('rev-parse', 'origin/main');
@@ -1005,6 +1253,12 @@ export async function runDamageRepairRehearsal(options: Readonly<{
     : surgical ? bank.cases.filter(row => row.scene.split === 'test') : bank.cases;
   if (!selectedCases.length) throw new Error('Supply at least one case ID after --cases.');
 
+  const activeLive = options.surgicalMode === 'mock' && !options.live
+    ? await createHonestMockGeminiSurgicalContext(new AbortController().signal)
+    : options.live;
+  const contextCache = new Map<string, DevelopmentContextFrame>();
+  const needsPhotoContext = options.surgicalMode === 'live' || options.surgicalMode === 'mock';
+
   const rows: Result[] = [];
   const measuredRows: Result[] = [];
   const cropFiles: Record<string, { readonly compare: string; readonly final: string; readonly candidate?: string }> = {};
@@ -1012,13 +1266,17 @@ export async function runDamageRepairRehearsal(options: Readonly<{
 
   for (const row of selectedCases) {
     const item = await readCase(bankDirectory, row, bank.roiSize);
-    const localRun = await replay(item, false, surgical ? 'local' : undefined, undefined, Boolean(resolvedCropsDir));
+    const contextFrame = needsPhotoContext && resolvedPhotoRoot
+      ? await loadDevelopmentContextFrame(resolvedPhotoRoot, row.scene, bank.roiSize[0], bank.roiSize[1], contextCache)
+      : null;
+    const localRun = await replay(item, false, surgical ? 'local' : undefined, undefined, Boolean(resolvedCropsDir), null);
     const paidRun = await replay(
       item,
       !surgical,
       options.surgicalMode === 'none' ? undefined : options.surgicalMode,
-      options.live,
+      activeLive,
       Boolean(resolvedCropsDir),
+      contextFrame,
     );
     measuredRows.push(localRun.row);
     rows.push(paidRun.row);
@@ -1047,7 +1305,7 @@ export async function runDamageRepairRehearsal(options: Readonly<{
   const measuredOnly = summarize(measuredRows);
   const families = Object.fromEntries(Object.keys(findingPrimitives).filter(family => family !== 'clean-sham')
     .map(family => [family, summarize(rows.filter(row => row.family === family))]));
-  const ledger = options.live?.ledger ?? null;
+  const ledger = options.surgicalMode === 'live' ? (activeLive?.ledger ?? null) : null;
   return {
     bankSha256: bank.bankSha256,
     revision,
@@ -1057,7 +1315,9 @@ export async function runDamageRepairRehearsal(options: Readonly<{
     elapsedSeconds: (performance.now() - started) / 1000,
     paidCalls: ledger ? ledger.entries.filter(entry => entry.dispatch === 'sent' || entry.dispatch === 'unknown').length : 0,
     settledSpendMicros: ledger?.settledMicros ?? 0,
-    surgicalOracle: options.surgicalMode === 'oracle',
+    surgicalMode: options.surgicalMode,
+    surgicalMock: options.surgicalMode === 'mock',
+    surgicalOracleUpperBound: options.surgicalMode === 'oracle-upper-bound',
     surgicalLive: options.surgicalMode === 'live',
     ...(ledger ? { spendLedger: ledger } : {}),
     ...(resolvedCropsDir ? { cropsDir: resolvedCropsDir, cropFiles } : {}),
@@ -1076,6 +1336,9 @@ async function main() {
       bank: { type: 'string' },
       out: { type: 'string' },
       cases: { type: 'string' },
+      'photo-root': { type: 'string' },
+      'surgical-mock': { type: 'boolean' },
+      'surgical-oracle-upper-bound': { type: 'boolean' },
       'surgical-oracle': { type: 'boolean' },
       'surgical-live': { type: 'boolean' },
       'max-spend-micros': { type: 'string' },
@@ -1083,13 +1346,23 @@ async function main() {
     },
   });
   if (!values.bank || !values.out) throw new Error('Supply --bank <directory> and --out <new receipt.json>.');
-  if (values['surgical-oracle'] && values['surgical-live']) {
-    throw new Error('Choose either --surgical-oracle or --surgical-live, not both.');
+  if (values['surgical-oracle']) {
+    throw new Error('Use --surgical-mock for the honest input-only mock, or --surgical-oracle-upper-bound for the truth-slicing upper bound.');
+  }
+  const chosenModes = [values['surgical-mock'], values['surgical-oracle-upper-bound'], values['surgical-live']].filter(Boolean);
+  if (chosenModes.length > 1) {
+    throw new Error('Choose at most one of --surgical-mock, --surgical-oracle-upper-bound, or --surgical-live.');
   }
   if (forbidden.test(values.out)) throw new Error('Repair replay accepts development paths only.');
   const outputParent = await developmentPath(dirname(values.out));
   const output = join(outputParent, parse(values.out).base);
-  const surgicalMode = values['surgical-live'] ? 'live' : values['surgical-oracle'] ? 'oracle' : 'none';
+  const surgicalMode = values['surgical-live']
+    ? 'live'
+    : values['surgical-mock']
+      ? 'mock'
+      : values['surgical-oracle-upper-bound']
+        ? 'oracle-upper-bound'
+        : 'none';
   const caseIds = values.cases ? values.cases.split(',').map(id => id.trim()).filter(Boolean) : undefined;
   let live: LiveSurgicalContext | undefined;
   if (surgicalMode === 'live') {
@@ -1112,17 +1385,18 @@ async function main() {
     cases: caseIds,
     surgicalMode,
     live,
+    photoRoot: values['photo-root'],
     cropsDir: values['crops-dir'],
   });
   await writeFile(output, JSON.stringify(receipt, null, 2) + '\n', { flag: 'wx' });
   console.log(JSON.stringify({ ...receipt, families: undefined, rows: undefined, measuredRows: undefined }, null, 2));
-  if (surgicalMode === 'oracle' && !values.cases) {
+  if (surgicalMode === 'oracle-upper-bound' && !values.cases) {
     const { totals, families } = receipt;
     const failures = [
-      totals.oracleCalls === 0 && 'No detector-scoped crop reached the mock provider.',
-      totals.changedOutsideCollarPx > 0 && 'Repairs wrote outside the six-pixel truth collar.',
+      totals.oracleCalls === 0 && 'No detector-scoped crop reached the oracle upper bound.',
+      totals.changedOutsideCollarPx > 0 && 'Repairs wrote outside the four-pixel truth collar.',
       (totals.shamOracleCalls > 0 || totals.driftedShams > 0) && 'A clean sham dispatched or changed.',
-      totals.worsenedCaseCount > 1 && 'More than one case worsened.',
+      totals.worsenedCaseCount > 0 && 'At least one case worsened.',
       ...(['broken-rail-and-junction', 'erased-and-duplicated-hardware'] as const).map(family =>
         families[family]!.relativeMaeReductionPct < 40 && `${family} did not reduce defect-mask MAE by 40%.`),
     ].filter(Boolean);

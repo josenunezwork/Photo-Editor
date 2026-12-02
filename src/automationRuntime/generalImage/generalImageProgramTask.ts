@@ -935,6 +935,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         ring: Uint8Array;
       }>,
       frame: GeneralImageRetainedFrame | null,
+      stageRaster: import('@/lib/automation/generalImage/layerProgramTypes').Raster | null = null,
     ): Promise<import('@/lib/automation/generalImage/layerProgramTypes').RgbCrop> => {
       const { prompt, rgbCrop: crop, alpha: matte, cropOnly, patchKind } = req;
       if (cropOnly && ports.remainingTaskMs() < REGIONAL_PAID_HEADROOM_MS) {
@@ -997,6 +998,15 @@ export function createGeneralImageProgramTask<RequestToken>(
           : [];
       const approvedReferenceDigests = approvedRefsToSend.map(ref => ref.pixelSha256);
 
+      const surgicalCheckpointRaster = cropOnly && patchKind === 'surgical-repair' && !frame && !framedInput && stageRaster
+        && stageRaster.width === source.width && stageRaster.height === source.height
+        && stageRaster.data.length === workingRaster.data.length
+        ? stageRaster : null;
+      const surgicalCheckpoint = surgicalCheckpointRaster
+        ? encodeGeneralImagePixels(source.width, source.height, surgicalCheckpointRaster.data)
+        : null;
+      if (surgicalCheckpointRaster && !surgicalCheckpoint) throw new Error('Could not encode surgical checkpoint pixels.');
+
       const attemptImageEditOnce = () => ports.spend.dispatchImageEdit(
         {
           version: GENERAL_IMAGE_PROTOCOL,
@@ -1008,6 +1018,7 @@ export function createGeneralImageProgramTask<RequestToken>(
           ...(cropOnly ? { cropOnly, ...(!regional2K ? { quality: 'low' as const } : {}) } : {}),
           ...(patchKind ? { patchKind } : {}),
           ...(framedInput ? { framedInput } : {}),
+          ...(surgicalCheckpoint ? { surgicalCheckpoint } : {}),
           maskOrigin: effectiveAreaOrigin,
           maxCostMicros: serviceCeiling,
           imageService: activeImageService,
@@ -1044,8 +1055,10 @@ export function createGeneralImageProgramTask<RequestToken>(
             if (serviceMask) {
               const stageSource = frame
                 ? renderRetainedOperationFrame(workingRaster, stageSize, frame)
-                : workingRaster;
-              const stagePixels = frame ? encodeGeneralImagePixels(stageSize.width, stageSize.height, stageSource.data) : source;
+                : (surgicalCheckpointRaster ?? workingRaster);
+              const stagePixels = frame
+                ? encodeGeneralImagePixels(stageSize.width, stageSize.height, stageSource.data)
+                : (surgicalCheckpoint ?? source);
               if (!stagePixels) throw new Error('Could not encode the framed image.');
               const locked = enforceServiceCandidatePixelLock(stagePixels, service.pixels, serviceMask, {
                 ...(cropOnly || frame?.nativeExpansion ? { inwardFeatherPx: 0 } : {}),
