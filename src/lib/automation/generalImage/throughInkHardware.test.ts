@@ -1,0 +1,301 @@
+import { describe, expect, it } from 'vitest';
+import type { Raster } from './layerProgramTypes';
+import {
+  auditHardwareInventory,
+  computeInkNullspaceGradient,
+  fftMaskedZnccBestMatch,
+  fftZnccBestMatch,
+  fitPeriodicHardwareLattice,
+  fitThroughInkOpacity,
+  invertThroughInkGammaSrgb,
+  proposeThroughInkHardwareRepair,
+} from './throughInkHardware';
+
+function makePanel(width: number, height: number, fill: (x: number, y: number) => readonly [number, number, number]): Raster {
+  const data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const [r, g, b] = fill(x, y);
+      const o = (y * width + x) * 4;
+      data[o] = r;
+      data[o + 1] = g;
+      data[o + 2] = b;
+      data[o + 3] = 255;
+    }
+  }
+  return { width, height, data };
+}
+
+function drawBlockGlyph(raster: Raster, x0: number, y0: number, mask?: Uint8Array): void {
+  // Draw a 2D '2P'-like asymmetric metallic stamp (16x12) with horizontal + vertical strokes.
+  const pattern = [
+    '111110011111',
+    '100010010001',
+    '000100010001',
+    '001000011111',
+    '010000010000',
+    '111110010000',
+    '111110010000',
+    '000000010000',
+  ];
+  for (let dy = 0; dy < pattern.length; dy++) {
+    const row = pattern[dy]!;
+    for (let dx = 0; dx < row.length; dx++) {
+      if (row[dx] !== '1') continue;
+      for (let sy = 0; sy < 2; sy++) {
+        for (let sx = 0; sx < 2; sx++) {
+          const x = x0 + dx * 2 + sx;
+          const y = y0 + dy * 2 + sy;
+          if (x < 0 || x >= raster.width || y < 0 || y >= raster.height) continue;
+          const p = y * raster.width + x;
+          raster.data.set([20, 22, 24, 255], p * 4);
+          if (mask) mask[p] = 255;
+        }
+      }
+    }
+  }
+}
+
+function drawLockStamp(raster: Raster, cx: number, cy: number, mask?: Uint8Array): void {
+  for (let y = cy - 7; y <= cy + 7; y++) {
+    for (let x = cx - 7; x <= cx + 7; x++) {
+      if (x < 0 || x >= raster.width || y < 0 || y >= raster.height) continue;
+      const d2 = (x - cx) * (x - cx) + (y - cy) * (y - cy);
+      if (d2 > 49) continue;
+      const p = y * raster.width + x;
+      const keyway = Math.abs(x - cx) <= 1 && y >= cy - 3 && y <= cy + 4;
+      const rgb: [number, number, number] = keyway ? [16, 18, 20] : d2 >= 30 ? [28, 30, 34] : [82, 84, 88];
+      raster.data.set([...rgb, 255], p * 4);
+      if (mask) mask[p] = 255;
+    }
+  }
+}
+
+function compositeTranslucentInk(
+  truth: Raster,
+  overlay: Uint8Array,
+  inkRgb: readonly [number, number, number],
+  alpha: number,
+): Raster {
+  const data = truth.data.slice();
+  for (let p = 0; p < overlay.length; p++) {
+    if (!overlay[p]) continue;
+    const o = p * 4;
+    for (let c = 0; c < 3; c++) {
+      data[o + c] = Math.round(truth.data[o + c]! * (1 - alpha) + inkRgb[c]! * alpha);
+    }
+  }
+  return { width: truth.width, height: truth.height, data };
+}
+
+describe('through-ink hardware recovery and inventory audit', () => {
+  it('blindly fits translucent ink opacity/colour across varying substrates and abstains on opaque ink', () => {
+    const w = 128, h = 96;
+    const truth = makePanel(w, h, (x, y) => {
+      const base = 135 + Math.round((x / w) * 60) + Math.round((y / h) * 30);
+      return [base, base - 4, base - 8];
+    });
+    const overlay = new Uint8Array(w * h);
+    const auth = new Uint8Array(w * h).fill(255);
+    for (let y = 24; y < 72; y++) for (let x = 28; x < 100; x++) overlay[y * w + x] = 255;
+
+    const ink: readonly [number, number, number] = [220, 38, 28];
+    const translucent = compositeTranslucentInk(truth, overlay, ink, 0.62);
+    const fit = fitThroughInkOpacity(translucent, truth, overlay, auth);
+    expect(fit.valid).toBe(true);
+    expect(Math.abs(fit.alphaScalar - 0.62)).toBeLessThan(0.04);
+    expect(Math.abs(fit.inkRgb[0] - ink[0])).toBeLessThan(12);
+    expect(Math.abs(fit.inkRgb[1] - ink[1])).toBeLessThan(12);
+    expect(Math.abs(fit.inkRgb[2] - ink[2])).toBeLessThan(12);
+
+    const inverted = invertThroughInkGammaSrgb(translucent, fit.alphaMap, fit.inkRgb, fit.coverMap, fit.shadowRgb);
+    let errSum = 0, errCnt = 0;
+    for (let y = 30; y < 66; y++) for (let x = 34; x < 94; x++) {
+      const p = y * w + x;
+      errSum += Math.abs(inverted[p * 3]! - truth.data[p * 4]!)
+        + Math.abs(inverted[p * 3 + 1]! - truth.data[p * 4 + 1]!)
+        + Math.abs(inverted[p * 3 + 2]! - truth.data[p * 4 + 2]!);
+      errCnt++;
+    }
+    expect(errSum / (errCnt * 3)).toBeLessThan(2.0);
+
+    // Opaque ink (alpha = 1.0) destroys substrate transmission and must abstain.
+    const opaque = compositeTranslucentInk(truth, overlay, ink, 1.0);
+    const opaqueFit = fitThroughInkOpacity(opaque, truth, overlay, auth);
+    expect(opaqueFit.valid).toBe(false);
+  });
+
+  it('annihilates ink-rim gradients in the ink nullspace while preserving metallic hardware relief', () => {
+    const w = 96, h = 80;
+    const base = makePanel(w, h, () => [186, 184, 180]);
+    const overlay = new Uint8Array(w * h);
+    for (let y = 20; y < 60; y++) for (let x = 20; x < 76; x++) overlay[y * w + x] = 255;
+    const ink: readonly [number, number, number] = [210, 44, 34];
+
+    const pureInk = compositeTranslucentInk(base, overlay, ink, 0.64);
+    const alphaMap = Float32Array.from(overlay, v => (v ? 0.64 : 0));
+    const localBg = new Float32Array(w * h * 3);
+    for (let p = 0; p < w * h; p++) {
+      localBg[p * 3] = 186; localBg[p * 3 + 1] = 184; localBg[p * 3 + 2] = 180;
+    }
+    const nullPure = computeInkNullspaceGradient(pureInk, ink, alphaMap, undefined, localBg);
+
+    const withHw = { width: w, height: h, data: base.data.slice() };
+    const hwMask = new Uint8Array(w * h);
+    drawLockStamp(withHw, 48, 40, hwMask);
+    const hwUnderInk = compositeTranslucentInk(withHw, overlay, ink, 0.64);
+    const nullHw = computeInkNullspaceGradient(hwUnderInk, ink, alphaMap, undefined, localBg);
+
+    let rimMax = 0, hwPeak = 0;
+    for (let y = 19; y <= 61; y++) {
+      const p = y * w + 20;
+      if (!hwMask[p] && nullPure[p]! > rimMax) rimMax = nullPure[p]!;
+    }
+    for (let p = 0; p < w * h; p++) {
+      if (hwMask[p] && nullHw[p]! > hwPeak) hwPeak = nullHw[p]!;
+    }
+    expect(rimMax).toBeLessThan(3.0);
+    expect(hwPeak).toBeGreaterThan(35.0);
+  });
+
+  it('recovers under-ink erased hardware, strips ZNCC-duplicated donor stamps, protects neighbours, and leaves shams byte-identical', () => {
+    const w = 160, h = 120;
+    const base = makePanel(w, h, (x, y) => {
+      const tone = 165 + Math.round((x / w) * 35) - Math.round((y / h) * 15);
+      return [tone, tone - 2, tone - 4];
+    });
+    const truth = { width: w, height: h, data: base.data.slice() };
+    const erasedMask = new Uint8Array(w * h);
+    // Genuine hardware under translucent ink (lock at (56, 56)) + intact donor plate '2P' at (116, 26).
+    drawLockStamp(truth, 56, 56, erasedMask);
+    drawBlockGlyph(truth, 112, 18);
+
+    // Draft erases the under-ink lock AND stamps a duplicated '2P' clone at (112, 66).
+    const draft = { width: w, height: h, data: base.data.slice() };
+    drawBlockGlyph(draft, 112, 18);
+    const dupMask = new Uint8Array(w * h);
+    drawBlockGlyph(draft, 112, 66, dupMask);
+
+    const overlay = new Uint8Array(w * h);
+    for (let y = 34; y < 84; y++) for (let x = 28; x < 92; x++) overlay[y * w + x] = 255;
+    const auth = new Uint8Array(w * h);
+    for (let y = 12; y < 108; y++) for (let x = 16; x < 146; x++) auth[y * w + x] = 255;
+    const prot = new Uint8Array(w * h);
+    // Protected neighbour right beside the lock.
+    for (let y = 50; y < 62; y++) for (let x = 66; x < 72; x++) {
+      prot[y * w + x] = 255;
+      auth[y * w + x] = 0;
+    }
+
+    const ink: readonly [number, number, number] = [224, 36, 23];
+    const source = compositeTranslucentInk(truth, overlay, ink, 0.62);
+
+    const beforeAudit = auditHardwareInventory({
+      source, draft, authorizedWriteMask: auth, overlayMask: overlay, protectedMask: prot,
+    });
+    expect(beforeAudit.admitted).toBe(false);
+    expect(beforeAudit.erasedIslands.length).toBeGreaterThanOrEqual(1);
+    expect(beforeAudit.duplicatedMatches.length).toBeGreaterThanOrEqual(1);
+    expect(beforeAudit.duplicatedMatches[0]!.ncc).toBeGreaterThanOrEqual(0.78);
+
+    const candidate = proposeThroughInkHardwareRepair(draft, auth, beforeAudit, prot);
+    expect(candidate).not.toBeNull();
+
+    // Strict write-scope invariant check: 0 outside, 0 protected, 0 alpha drift.
+    let outsideWrites = 0, protectedWrites = 0, alphaWrites = 0;
+    let errBefore = 0, errAfter = 0, targetPx = 0;
+    for (let p = 0; p < w * h; p++) {
+      const i = p * 4;
+      const changed = candidate!.raster.data[i] !== draft.data[i]
+        || candidate!.raster.data[i + 1] !== draft.data[i + 1]
+        || candidate!.raster.data[i + 2] !== draft.data[i + 2];
+      if (candidate!.raster.data[i + 3] !== draft.data[i + 3]) alphaWrites++;
+      if (changed && !auth[p]) outsideWrites++;
+      if (changed && prot[p]) protectedWrites++;
+      if ((erasedMask[p] || dupMask[p]) && auth[p]) {
+        targetPx++;
+        errBefore += Math.abs(draft.data[i]! - truth.data[i]!) + Math.abs(draft.data[i + 1]! - truth.data[i + 1]!) + Math.abs(draft.data[i + 2]! - truth.data[i + 2]!);
+        errAfter += Math.abs(candidate!.raster.data[i]! - truth.data[i]!) + Math.abs(candidate!.raster.data[i + 1]! - truth.data[i + 1]!) + Math.abs(candidate!.raster.data[i + 2]! - truth.data[i + 2]!);
+      }
+    }
+    expect(outsideWrites).toBe(0);
+    expect(protectedWrites).toBe(0);
+    expect(alphaWrites).toBe(0);
+    expect(errAfter / (targetPx * 3)).toBeLessThan(errBefore / (targetPx * 3) * 0.25);
+
+    const afterAudit = auditHardwareInventory({
+      source, draft: candidate!.raster, authorizedWriteMask: auth, overlayMask: overlay, protectedMask: prot,
+      inkRgb: beforeAudit.opacityFit.inkRgb, cohortOpacity: beforeAudit.opacityFit.alphaScalar,
+    });
+    expect(afterAudit.duplicatedMatches.length).toBe(0);
+    expect(afterAudit.erasedIslands.length).toBe(0);
+
+    // Clean sham (draft === truth) must be admitted with 0 candidate pixels.
+    const shamAudit = auditHardwareInventory({
+      source, draft: truth, authorizedWriteMask: auth, overlayMask: overlay, protectedMask: prot,
+    });
+    expect(shamAudit.admitted).toBe(true);
+    expect(proposeThroughInkHardwareRepair(truth, auth, shamAudit, prot)).toBeNull();
+
+    console.info('throughInkHardware', {
+      reached: beforeAudit.stats.reached + shamAudit.stats.reached,
+      triggered: beforeAudit.stats.triggered,
+      recovered: candidate!.pixelsRestored,
+      adversarialRejected: beforeAudit.stats.adversarialRejected,
+    });
+  });
+
+  it('does not amplify faint flat-panel noise in ZNCC clone search', () => {
+    const w = 64, h = 48;
+    const tw = 12, th = 8;
+    const tpl = new Float64Array(tw * th);
+    for (let i = 0; i < tpl.length; i++) tpl[i] = ((i * 37) % 61) - 30;
+    const img = new Float32Array(w * h).fill(130);
+    for (let y = 0; y < th; y++) for (let x = 0; x < tw; x++) img[(1 + y) * w + (1 + x)] = 130 + tpl[y * tw + x]! * 0.03;
+    const excluded = { x: 26, y: 14, width: tw, height: th };
+    expect(fftZnccBestMatch(img, w, h, tpl, tw, th, excluded).ncc).toBeLessThan(0.78);
+    expect(fftMaskedZnccBestMatch(img, w, h, tpl, new Float64Array(tw * th).fill(1), tw, th, excluded).ncc).toBeLessThan(0.78);
+
+    // Plant a true full-contrast donor copy at (47, 29): ZNCC must lock onto it at ~1.0.
+    for (let y = 0; y < th; y++) for (let x = 0; x < tw; x++) img[(29 + y) * w + (47 + x)] = 130 + tpl[y * tw + x]!;
+    const hit = fftMaskedZnccBestMatch(img, w, h, tpl, new Float64Array(tw * th).fill(1), tw, th, excluded);
+    expect(hit.ncc).toBeGreaterThan(0.99);
+    expect(hit.donorBox).toEqual({ x: 47, y: 29, width: tw, height: th });
+  });
+
+  it('fits periodic hardware lattices, catches missing and extra sites, and abstains on non-grid layouts', () => {
+    const cleanSites: [number, number][] = [];
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < 4; c++) {
+        if (r === 2 && c === 2) continue;
+        cleanSites.push([20 + c * 60, 30 + r * 48]);
+      }
+    }
+    const w = 260, h = 200;
+    const auth = new Uint8Array(w * h);
+    for (let y = 100; y < 160; y++) for (let x = 110; x < 175; x++) auth[y * w + x] = 255;
+
+    const missing = fitPeriodicHardwareLattice(cleanSites, {
+      authorizedMask: auth, width: w, height: h, candidateCentroids: [[158, 144]],
+    });
+    expect(missing.fitted).toBe(true);
+    expect(Math.abs(missing.dxCol - 60)).toBeLessThan(1);
+    expect(Math.abs(missing.dyRow - 48)).toBeLessThan(1);
+    expect(missing.missingSites).toHaveLength(1);
+    expect(missing.extraSites).toHaveLength(1);
+
+    const restored = fitPeriodicHardwareLattice(cleanSites, {
+      authorizedMask: auth, width: w, height: h, candidateCentroids: [[140, 126]],
+    });
+    expect(restored.fitted).toBe(true);
+    expect(restored.missingSites).toHaveLength(0);
+    expect(restored.extraSites).toHaveLength(0);
+
+    // Irregular layout and < 3 points must abstain cleanly.
+    const irregular = fitPeriodicHardwareLattice([[22, 31], [97, 54], [141, 119], [189, 44]], {
+      authorizedMask: auth, width: w, height: h,
+    });
+    expect(irregular.fitted).toBe(false);
+    expect(fitPeriodicHardwareLattice([[20, 30], [80, 30]], { authorizedMask: auth, width: w, height: h }).fitted).toBe(false);
+  });
+});
