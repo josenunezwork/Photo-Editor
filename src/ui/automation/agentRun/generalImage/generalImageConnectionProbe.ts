@@ -13,7 +13,7 @@ export function probeEngineConnection(input: EngineProbeInput): Promise<EnginePr
     }
     catch { resolve(null); return; }
     const finish = (result: EngineProbeResult) => { clearTimeout(timer); worker.terminate(); resolve(result); };
-    const timer = setTimeout(() => finish(null), 5000);
+    const timer = setTimeout(() => finish(input.kind === 'status' ? { kind: 'timeout' } : null), input.kind === 'status' ? 8000 : 5000);
     worker.onmessage = (event: MessageEvent<EngineProbeResult>) => finish(event.data);
     worker.onerror = event => { event.preventDefault(); finish(null); };
     worker.onmessageerror = () => finish(null);
