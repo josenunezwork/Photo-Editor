@@ -1119,6 +1119,12 @@ it('keeps asymmetric replacement-logo insets and reports low contrast without wi
   const explicit = await runRoleProgramMethodFiles({ method, input, out: explicitOut, brandMarks: 'auto' });
   expect(explicit?.failedInputs).toEqual([]);
   expect(explicit?.photos).toHaveLength(3);
+  for (const photo of explicit?.photos ?? []) {
+    expect(photo.measurement.cornerMarkResidual).toBe(0);
+    expect(photo.measurement.center?.[0]).toBeCloseTo(0.5, 2);
+    expect(photo.outlier?.reasons ?? []).not.toContain('corner-mark-residual');
+    expect(photo.outlier?.reasons ?? []).not.toContain('centering-outlier');
+  }
   for (const row of receipt.rows) {
     const flatName = `${row.source.replace(/\.[^.]+$/, '')}-result.png`;
     const saved = row.outputs.find(output => output.path.endsWith('-result.png'))!;

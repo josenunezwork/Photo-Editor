@@ -1,4 +1,5 @@
 import type { BrandMarkFinding } from '@/lib/marketplace/brandMarks';
+import type { CataloguePlacedMarkMeasurement } from './catalogueSetSummary';
 import type { BrandMarkPlacementKind } from './logoPlacement';
 import type {
   AdjustmentNodeValue,
@@ -426,7 +427,8 @@ export interface LayerProgramCataloguePorts {
   }) => PartAtlas | Promise<PartAtlas>;
   readonly resolveMatte: ResolveMatteFn;
   readonly runSource: RunSourceFn;
-  readonly render: RenderProgramFn;
+  readonly render: (...args: [...Parameters<RenderProgramFn>,
+    onMarkPlacement?: (placement: CataloguePlacedMarkMeasurement) => void]) => ReturnType<RenderProgramFn>;
   readonly deriveChecks: DeriveChecksFn;
   readonly rankCrops?: RankCropsFn;
   readonly review?: ReviewDraftFn;

@@ -24,7 +24,7 @@ import type {
   Source,
   Verdict,
 } from './layerProgramTypes';
-import { createLayerProgramRenderer, createLayerRenderCache, planLayerReframeFrame } from './layerProgramRunner';
+import { executeLayerProgram, createLayerRenderCache, planLayerReframeFrame } from './layerProgramRunner';
 import { DEFAULT_MATTE_BAND_PX, extractMatteCrop, resolveMatte as resolveL1Matte } from './matteExpr';
 import { admitBrandMarkInk, brandMarkAnchorBox, brandMarkInkCorners, brandMarkInkLayer, brandMarkStampLayer, detectCornerBrandMark, fitBrandMarkToSlot,
   prepareBrandMark, retainedBrandMarkBox, type DetectedBrandMark } from './logoPlacement';
@@ -32,7 +32,7 @@ import { BRAND_MARK_ASPECT_MISMATCH_COPY } from './logoPlacementCopy';
 import { runSourceWithContext } from './sources/runSource';
 import { SourceUnavailableError, type AssetMarkReplaceContext, type SourceExecutionContext } from './sources/types';
 import { inspectCredentialSafePlainPngBase64 } from './methodRecipeProtocol';
-import { deriveChecks, sampleResolvedMatteBuffer } from './measuredVerification';
+import { deriveChecks, normRectToPixelRect, sampleResolvedMatteBuffer } from './measuredVerification';
 import { rankCrops } from './criticCoverageKernel';
 import {
   createBrandMarkLearner,
@@ -55,6 +55,7 @@ import {
   measureSourceExposureLog2,
   planCatalogueOutlierEscalation,
   summarizeCatalogueSet,
+  type CataloguePlacedMarkMeasurement,
 } from './catalogueSetSummary';
 import { ROLE_PROGRAM_SCHEMA } from './roleProgramTypes';
 import type {
@@ -564,12 +565,7 @@ export function createFallbackCataloguePorts(
   const runSource = (source: Source, rgbCrop: RgbCrop, alpha: Uint8Array, ring: Uint8Array) =>
     runCatalogueSource(source, rgbCrop, alpha, ring, options?.resolveAsset);
 
-  const render = async (
-    program: LayerProgram,
-    atlas: PartAtlas,
-    cache: LayerRenderCache,
-    target: RenderTarget,
-  ): Promise<Raster> => {
+  const render: LayerProgramCataloguePorts['render'] = async (program, atlas, cache, target, onMarkPlacement) => {
     const bound = atlas as CatalogueAtlas;
     const sourceRaster = bound.__sourceRaster;
     if (!sourceRaster) {
@@ -579,7 +575,15 @@ export function createFallbackCataloguePorts(
     const boundResolveAsset = resolveAssetForAtlas(replacementAsset);
     const preparedBrandMark = bound.__preparedBrandMark;
     const detectedBrandMark = bound.__detectedBrandMark;
-    const runner = createLayerProgramRenderer({
+    const result = await executeLayerProgram({
+      program, atlas, cache, target,
+      ...(onMarkPlacement && replacementAsset ? { observeAssetPlacement: {
+        layerId: 'place-replacement-mark',
+        record: (beforeMarkPlacement, box) => {
+          const { width, height } = beforeMarkPlacement;
+          onMarkPlacement({ beforeMarkPlacement, placedMarkBoxes: [normRectToPixelRect(box, width, height)] });
+        },
+      } } : {}),
       workingSource: sourceRaster,
       nativeSource: sourceRaster,
       catalogueRevision: ROLE_PROGRAM_SCHEMA,
@@ -604,7 +608,8 @@ export function createFallbackCataloguePorts(
         replacementAsset, preparedBrandMark, originalBrandMark: detectedBrandMark ?? null,
       }),
     });
-    return runner(program, atlas, cache, target);
+    if (result.aborted) throw new Error('LayerProgram render was superseded or aborted.');
+    return result.raster;
   };
 
   return {
@@ -830,6 +835,7 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
 
   // Fail-closed person protection: hold before mutating pixels when a person is detected.
   let rendered: Raster;
+  let placement = null as CataloguePlacedMarkMeasurement | null;
   if (personDetected) {
     rendered = { width: input.source.width, height: input.source.height, data: input.source.data.slice() };
     doubts.push({
@@ -852,7 +858,7 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
   } else if (input.strictProjectMethod && (doubts.some(doubt => doubt.gating) || compiled.degradations.length > 0)) {
     rendered = input.source;
   } else {
-    rendered = await ports.render(compiled.program, atlas, cache, target);
+    rendered = await ports.render(compiled.program, atlas, cache, target, evidence => { placement = evidence; });
   }
 
   const outsideMatteMaxDelta = measureOutsideMatteDelta(input.source, rendered, compiled.program, atlas, ports.resolveMatte);
@@ -871,6 +877,7 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
     cornerMarksDetected,
     personDetected,
     enlargementScale: input.strictProjectMethod ? strictFrameScale : computeEnlargementScale(input.template, atlas),
+    ...placement,
   });
 
   const hasGating = doubts.some(doubt => doubt.gating);
