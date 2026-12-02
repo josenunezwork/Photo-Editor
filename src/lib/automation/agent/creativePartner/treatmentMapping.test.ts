@@ -92,4 +92,31 @@ describe('Creative Partner native treatment mapping', () => {
     expect(mapCreativeAssignmentTreatmentV1(extra, 'e')).toBeNull();
     expect(mapCreativeAssignmentTreatmentV1({ kind: 'exposure', exposureMilliEv: -0 }, 'e')).toBeNull();
   });
+
+  it('scales ratio recolour highlights by peak channel instead of clamping channels to #ffffff', () => {
+    const darkToTan = mapCreativeAssignmentTreatmentV1({
+      kind: 'recolor', redByte: 190, greenByte: 140, blueByte: 90,
+      referenceLumaPermille: 204, amountPermille: 1000, sourceFinishRgb24: 0x383430,
+    }, 'r')!;
+    expect(darkToTan.params).toEqual({
+      shadow: '#000000', midtone: '#be8c5a', highlight: '#ffbd7b', amount: 1, sourceFinish: '#383430',
+    });
+    const partialOverflow = mapCreativeAssignmentTreatmentV1({
+      kind: 'recolor', redByte: 190, greenByte: 140, blueByte: 90,
+      referenceLumaPermille: 650, amountPermille: 1000, sourceFinishRgb24: 0xababab,
+    }, 'p')!;
+    expect(partialOverflow.params.highlight).toBe('#ffbd7b');
+    const inGamut = mapCreativeAssignmentTreatmentV1({
+      kind: 'recolor', redByte: 24, greenByte: 44, blueByte: 97,
+      referenceLumaPermille: 654, amountPermille: 1000, sourceFinishRgb24: 0xb89b88,
+    }, 'g')!;
+    expect(inGamut.params).toEqual({
+      shadow: '#000000', midtone: '#182c61', highlight: '#2d4b9d', amount: 1, sourceFinish: '#b89b88',
+    });
+    const blackTarget = mapCreativeAssignmentTreatmentV1({
+      kind: 'recolor', redByte: 0, greenByte: 0, blueByte: 0,
+      referenceLumaPermille: 500, amountPermille: 1000, sourceFinishRgb24: 0x383430,
+    }, 'b')!;
+    expect(blackTarget.params.highlight).toBe('#000000');
+  });
 });
