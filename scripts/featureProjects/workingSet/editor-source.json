@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "d2a43b73386fdb5a95fabe029bb595d1b2952d69",
-  "editorRevision": "d2a43b73386fdb5a95fabe029bb595d1b2952d69",
+  "qualifiedBase": "e99bcfd98c39243063bc6465b79d58752800a108",
+  "editorRevision": "e99bcfd98c39243063bc6465b79d58752800a108",
   "files": [
     {
       "path": "index.html",
@@ -5526,8 +5526,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramKeep.ts",
-      "sha256": "ab86a20baf59299d1520f8ec8eb89b7433ce89ed18dca21b60eacef8d61c585e",
-      "bytes": 19566
+      "sha256": "26fe63aee3b48b58213785cb63bc53f7591cf976adacbdd8b970ff7262a0b615",
+      "bytes": 20351
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramOverlay.ts",
@@ -5541,8 +5541,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramRunner.ts",
-      "sha256": "762f17abab85daeb5c924aa95e1bde37b54e04509094d3d04ce77f9efb8f5fa2",
-      "bytes": 101170
+      "sha256": "a4ef8899ae5b0be81cc3fea96ff2624d392256afa4732fc67ba5a2fe089b6e99",
+      "bytes": 102751
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramSteering.ts",
@@ -5911,8 +5911,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/nativeMaskReplay.ts",
-      "sha256": "639274f851001791a1b6493e860c5ed073c8097f40c233e0478830afddf74cee",
-      "bytes": 1716
+      "sha256": "833ec677bf4c64edf32d20875c1d8084301430ad29d07348296de0e4ee4d34d9",
+      "bytes": 8395
     },
     {
       "path": "src/lib/automation/generalImage/nativeRoiExecution.ts",
@@ -5941,8 +5941,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/operationPlanRunner.ts",
-      "sha256": "4d657ca51f7f48110bae724b92ef31d17c6aa7c815bec8d7d06299e66f624a33",
-      "bytes": 52652
+      "sha256": "8c248fb0785be16c76581c963a36d4caf2562a540a65370a84f4a6c530804cf7",
+      "bytes": 53403
     },
     {
       "path": "src/lib/automation/generalImage/operationRaster.ts",
