@@ -1,4 +1,4 @@
-import { boundedRepairDelta } from '@/lib/automation/generalImage/surgicalRepair';
+import { boundedRepairDelta, PAID_SURGICAL_REPAIR_RUNG } from '@/lib/automation/generalImage/surgicalRepair';
 import { isStructuralRemovalFill } from '@/lib/automation/generalImage/structuralRemovalFill';
 import { groundedCropMarks, planSelectiveCrop } from '@/lib/automation/generalImage/selectiveCrop';
 import { isGroundCompositeLayer, resolveCompositeProduct } from '@/lib/automation/generalImage/compositeProductProtection';
@@ -57,11 +57,13 @@ import {
   isSessionGlobalRefusal,
   nextRepair as defaultNextRepair,
   nextRepairWithContext,
+  prepareSurgicalDispatch,
   recordLayerProgramAttempt,
   repairLayerLineage,
   repairLayerProgramDraft,
   surgicalCandidateWins,
   surgicalScopeAt,
+  stageSurgicalServiceResult,
   spliceLayerProgramRepair,
   triedRungsForLayer,
   tryParametricFollowupDiff,
@@ -1271,6 +1273,53 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     return { layer, section, roi, before, incumbent, core, landmarks, matte: { ...matte, alpha: admittedAlpha },
       ...(surgicalScope ? { surgicalScope } : {}) };
   };
+  const runPaidSurgery = async (local: SurgicalLayerResult, layer: Extract<Layer, { kind: 'patch' }>, rank: CandidateRankerFn) => {
+    const paid = local.paid!;
+    if (!(await input.checkPaidPatchPeople?.()) || !isLive()) return null;
+    const dispatch = prepareSurgicalDispatch(paid, workingSource);
+    if (!dispatch) return null;
+    const { crop, alpha, core } = dispatch;
+    const peopleStillExcluded = () => {
+      const people = input.resolvePersonMask?.() ?? personMask;
+      if (!people) return true;
+      if (people.length !== workingSource.width * workingSource.height) return false;
+      return projectWriteScope(people, workingSource, workingSource, crop.roi).every((value, i) => !value || !alpha[i]);
+    };
+    if (!peopleStillExcluded() || input.allowPaidRemoval?.({ layerId: layer.id, roi: crop.roi, core, alpha, canOverride: false }) === false
+      || !isLive() || input.hasImageServiceCapacity?.() === false || !paidCache.claimSurgicalAttempt(sourceSha256, layer.id)) return null;
+
+    const source: PaidSource = { generative: { kind: 'surgical-repair', defectKind: paid.evidence.finding.kind,
+      prompt: 'Repair the measured damage and preserve the surrounding photograph.', refs: [] } };
+    registerPaidMarkSource(source, { roi: crop.roi, alpha });
+    admittedPaidSource = source;
+    spentRemovalLayers.add(layer.id);
+    input.onRepairStarted?.();
+    const landmarks = scene.parts.flatMap(part => {
+      if (!part.reliable || !['hardware', 'label', 'logo', 'product-subpart'].includes(part.kind)) return [];
+      const box = normalizedBoxToPixelBox(part.box, paid.sourceSize);
+      const x = Math.max(0, box.x - paid.roi.x), y = Math.max(0, box.y - paid.roi.y);
+      const right = Math.min(paid.roi.width, box.x + box.width - paid.roi.x);
+      const bottom = Math.min(paid.roi.height, box.y + box.height - paid.roi.y);
+      return right > x && bottom > y ? [{ x, y, width: right - x, height: bottom - y }] : [];
+    });
+    try {
+      const candidate = await runSource(source, crop, alpha.slice(), new Uint8Array(alpha.length),
+        { raster: workingSource, atlas, grid: 'working', frame: null, where: layer.where }, signal);
+      if (!isLive() || !peopleStillExcluded()) return { execution: null, calls: 0 };
+      const checked = await stageSurgicalServiceResult(local, dispatch, candidate, landmarks);
+      if (!checked || checked === local.execution || !isLive()) return { execution: null, calls: 0 };
+      const comparison = await surgicalCandidateWins(workingSource, local.execution.raster, checked.raster,
+        surgicalScopeAt({ roi: crop.roi, alpha }, workingSource),
+        layer.id, goal, rank, signal, true);
+      return { execution: comparison.accepted && isLive() && peopleStillExcluded() ? checked : null, calls: comparison.calls };
+    } catch {
+      // A declined or malformed optional patch leaves the already keepable local draft in place.
+      return { execution: null, calls: 0 };
+    } finally {
+      if (admittedPaidSource === source) admittedPaidSource = null;
+      paidCache.discard(source);
+    }
+  };
   const restorePaidIncumbent = (current: LayerProgram, reason: string): LayerProgram => {
     const pending = pendingPaidRepair!;
     paidCache.discard(pending.source);
@@ -2137,11 +2186,11 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           return renderHalted ?? Object.freeze({ status: 'stale' as const, program, steerEpoch, modelCalls });
         }
 
-        const { measured, mattes, postMattes } = measureLayerProgramExecution({
+        const measure = (candidate: LayerProgramExecutionResult) => measureLayerProgramExecution({
           program: activeProgram,
           goal: input.goal,
           recolorGoal,
-          execution,
+          execution: candidate,
           workingSource,
           scene,
           atlas,
@@ -2152,8 +2201,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           resolvePersonMask: input.resolvePersonMask,
           requireCenteredFrame: replayingRecipe,
         });
+        let { measured, mattes, postMattes } = measure(execution);
         const replayChecks = passedRoleProgramReplayChecks(activeProgram, measured);
-        const candidateWasPaid = pendingPaidRepair !== null;
+        let candidateWasPaid = pendingPaidRepair !== null;
         if (pendingPaidRepair) {
           const evidence = pendingPaidRepair;
           const candidate = evidence.section === 'pre' ? execution.preReframeRaster ?? execution.raster : execution.raster;
@@ -2321,7 +2371,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
 
         let visualReview: Verdict | null = null;
         let reviewSnapshot: readonly Doubt[] | undefined;
-        const initialMeasuredDoubts: readonly Doubt[] = Object.freeze([...omittedSourceDoubts, ...grounding.doubts, ...measured.doubts]);
+        const measuredDoubts = (): readonly Doubt[] => Object.freeze([...omittedSourceDoubts, ...grounding.doubts, ...measured.doubts]);
+        let initialMeasuredDoubts = measuredDoubts();
         // ── Keepable on arrival (§1.6 / ADR 0107) ──
         // Stage the draft as keepable immediately after $0 checks pass; review runs behind it fenced by steerEpoch.
         if (!measured.fastFailed && isLive() && !resumedLocal) {
@@ -2409,7 +2460,40 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           && sharePreviews && input.rankLayerCandidates && !questions.length && !grounding.doubts.length
           && !queryGrounding.unconfirmedLayerIds.length && !matteGrounding.unconfirmedLayerIds.length
           && input.hasImageServiceCapacity?.() !== false && input.hasPaidComparisonCapacity?.() !== false) {
+          const surgicalLayer = surgery?.paid && [...activeProgram.pre, ...activeProgram.post].find(layer => layer.id === surgery?.layerId);
+          if (surgery && surgicalLayer && surgicalLayer.kind === 'patch') {
+            const result = await runPaidSurgery(surgery, surgicalLayer, input.rankLayerCandidates);
+            const halted = checkLive(program);
+            if (halted) return halted;
+            if (result) {
+              reviewCalls += result.calls;
+              repairSteps++;
+              const checked = result.execution && measure(result.execution);
+              const accepted = checked && !checked.measured.fastFailed;
+              const attempt: Attempt = {
+                attemptId: nextAttemptId(), layerId: surgicalLayer.id, rung: PAID_SURGICAL_REPAIR_RUNG,
+                sourceKind: 'source:generative', outcome: accepted ? 'applied' : 'superseded', costMicros: 0,
+              };
+              program = recordLayerProgramAttempt(program, attempt);
+              activeProgram = recordLayerProgramAttempt(activeProgram, attempt);
+              onProgram?.(program);
+              if (accepted) {
+                execution = result.execution!;
+                ({ measured, mattes, postMattes } = checked);
+                initialMeasuredDoubts = measuredDoubts();
+                candidateWasPaid = true;
+                const provisional = synthesizeVerdict({ measuredDoubts: initialMeasuredDoubts, reviewDoubts: [], cannotMeet: true });
+                await onDraftArrived?.({ program: activeProgram, execution, steerEpoch,
+                  verdict: withProductReviewConcerns(provisional, measured.productFacts),
+                  measuredChecksPassed: !initialMeasuredDoubts.some(doubt => doubt.gating) });
+                const arrivalHalted = checkLive(program);
+                if (arrivalHalted) return arrivalHalted;
+              }
+            }
+          }
           for (const layer of [...activeProgram.pre, ...activeProgram.post]) {
+            if (candidateWasPaid) break;
+            if (layer.id === surgicalLayer?.id) continue;
             const evidence = await removalEvidence(layer, activeProgram, execution);
             const halted = checkLive(program);
             if (halted) return halted;
