@@ -114,7 +114,7 @@ async function start() {
     process.disconnect?.();
     process.argv = [process.argv[0]!, 'scripts/engine-eval/interleavedAbTrialRunner.entry.ts', ...args, '--attach', pair];
     // interleavedAbArms.ts copies this entry into each arm checkout at run time, so it is not in the tree.
-    const trialRunner = './interleavedAbTrialRunner.entry';
+    const trialRunner = './interleavedAbTrialRunner.entry.ts';
     await import(/* @vite-ignore */ trialRunner);
     return;
   }
