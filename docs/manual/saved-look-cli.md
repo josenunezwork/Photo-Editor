@@ -57,7 +57,9 @@ Use `--allow-smaller` to try one smaller frame at the same aspect ratio when enl
 only failed check. Successful fallback rows record the actual dimensions and `smaller-frame`.
 `exceptions.json` groups holds by reason and suggests the next action. Open `needs-check.html`
 to inspect each held photo. `--escalate --image-cost-micros N` plans requests for possible or
-confirmed on-product text overlays. Adding `--yes` writes `engine-queue.json` locally.
+confirmed on-product text overlays. Adding `--yes` writes `engine-queue.json` locally. Each request
+asks only for removal and carries the saved method's absolute path and digest, any failure boxes
+from the receipt, and the source to pass to `method run` after a cleaned photo is available.
 
 | Exit | Meaning |
 | --- | --- |
