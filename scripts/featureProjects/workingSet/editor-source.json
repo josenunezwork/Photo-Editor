@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "5e34a8c431df8b97c8174467adfeb2c797fe581f",
-  "editorRevision": "5e34a8c431df8b97c8174467adfeb2c797fe581f",
+  "qualifiedBase": "f3f7e4ed37977590660ca5cfcb8a1316e081ab4e",
+  "editorRevision": "f3f7e4ed37977590660ca5cfcb8a1316e081ab4e",
   "files": [
     {
       "path": "index.html",
@@ -6451,8 +6451,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/throughInkHardware.ts",
-      "sha256": "72c838f1c987d87c7dfa541041c4b7d1b38c5dce8d1069988a52d8bd24f5b670",
-      "bytes": 89333
+      "sha256": "28c0c5cc01e1fba2e0887c0f52145eeb8d3438eca3b4eabbf3b2dfdc50943109",
+      "bytes": 91293
     },
     {
       "path": "src/lib/automation/generalImage/types.ts",
