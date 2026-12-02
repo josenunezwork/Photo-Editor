@@ -1835,6 +1835,93 @@ export async function runRemgenPilot(options: RunRemgenPilotOptions): Promise<Re
   return report;
 }
 
+async function runReplayCropsStage(options: {
+  baselineDir: string;
+  outDir: string;
+}): Promise<void> {
+  const pathGuard = createPathGuard();
+  const baselineDir = await pathGuard.resolveDevPath(options.baselineDir);
+  const outDir = await pathGuard.resolveDevPath(options.outDir);
+  const rawDir = await pathGuard.resolveDevPath(join(outDir, 'raw-responses'));
+  const diagCropsDir = await pathGuard.resolveDevPath(join(outDir, 'diagnostic-crops'), true);
+  await mkdir(diagCropsDir, { recursive: true });
+
+  const summary = JSON.parse(await readFile(await pathGuard.resolveDevPath(join(baselineDir, 'summary.json')), 'utf8')) as {
+    cases: BaselineCaseRecord[];
+  };
+  const report = JSON.parse(await readFile(await pathGuard.resolveDevPath(join(outDir, 'pilot-report.json')), 'utf8')) as RemgenPilotReport;
+  const byId = new Map(summary.cases.map(c => [c.id, c]));
+  const model = DEFAULT_MODELS.gemini;
+
+  let written = 0;
+  for (const row of report.cases) {
+    if (!row.rawImageFile) continue;
+    const record = byId.get(row.id);
+    if (!record) continue;
+    const loaded = await loadBaselineCase(baselineDir, record, pathGuard);
+    const { working, workingLocal, matte, core } = loaded;
+    const permissionFull = expandRoiMaskToFrame(matte.alpha, matte.roi, working.width, working.height);
+    const coreFull = expandRoiMaskToFrame(core, matte.roi, working.width, working.height);
+    const completed = completePaidMarkFootprint({
+      width: working.width,
+      height: working.height,
+      fittedMark: coreFull,
+      source: working.data,
+      permission: permissionFull,
+    });
+    const completedAlpha = Uint8Array.from(permissionFull, (perm, i) => (
+      perm > 0 || completed.alpha[i]! > 0 ? 255 : 0
+    ));
+    const basePrompt = paidPatchPrompt('', { kind: 'clean-plate', width: working.width, height: working.height });
+    const dummyPilotCase: PilotCase = {
+      id: record.id,
+      bank: 'red-artwork',
+      family: record.family,
+      taskKind: 'remove',
+      isCleanSham: false,
+      promptDetail: '',
+      source: working,
+      incumbent: workingLocal,
+      truth: null,
+      authorized: completedAlpha,
+      protectedMask: new Uint8Array(working.width * working.height),
+      defectMask: completedAlpha,
+      nativeSourceSize: [record.nativeWidth, record.nativeHeight],
+      landmarks: [],
+    };
+    const plan = prepareRemgenCarrier(dummyPilotCase, completedAlpha, model, basePrompt);
+    if (!plan) continue;
+    const prompt = paidPatchPrompt('', { kind: 'clean-plate', width: plan.cropWidth, height: plan.cropHeight });
+    const rawImgPath = await pathGuard.resolveDevPath(join(outDir, row.rawImageFile));
+    const mimeType = rawImgPath.endsWith('.png') ? 'image/png' : 'image/jpeg';
+    const candidateCarrier = await decodePilotCandidateImage(await readFile(rawImgPath), mimeType);
+    const pipeline = applyRemgenG06ReturnPipeline({
+      before: working,
+      local: workingLocal,
+      matte,
+      core,
+      completedAlpha,
+      candidateCarrier,
+      plan,
+      prompt,
+    });
+    if (!pipeline.ok || !pipeline.generatedWorking) continue;
+    const bankDir = await pathGuard.resolveDevPath(record.bankCaseDir);
+    const [cleanNative, markedNative] = await Promise.all([
+      readImageRgba(await pathGuard.resolveDevPath(join(bankDir, 'clean.png'))),
+      readImageRgba(await pathGuard.resolveDevPath(join(bankDir, 'marked.png'))),
+    ]);
+    const localNative = record.nativeWidth === record.workingWidth && record.nativeHeight === record.workingHeight
+      ? workingLocal
+      : await readImageRgba(await pathGuard.resolveDevPath(join(baselineDir, record.id, 'native-local.png')));
+    const generatedNative = replayGeneratedToNative(markedNative, working, pipeline.generatedWorking, matte, completedAlpha);
+    const cropPath = await pathGuard.resolveDevPath(join(diagCropsDir, `${record.id}.png`), true);
+    await writeAcceptedCropSheet(cropPath, record.roi, cleanNative, markedNative, localNative, generatedNative);
+    written += 1;
+  }
+  console.log(`Replay diagnostic crops written: ${written} -> ${diagCropsDir} (rawDir=${rawDir})`);
+}
+
 async function main(): Promise<void> {
   const { values } = parseArgs({
     options: {
@@ -1885,7 +1972,14 @@ async function main(): Promise<void> {
     });
     return;
   }
-  throw new Error('Specify --stage baseline | validate | dry-run | live.');
+  if (values.stage === 'replay-crops') {
+    await runReplayCropsStage({
+      baselineDir: values.baseline,
+      outDir: values.out,
+    });
+    return;
+  }
+  throw new Error('Specify --stage baseline | validate | dry-run | live | replay-crops.');
 }
 
 const isEntrypoint = process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
