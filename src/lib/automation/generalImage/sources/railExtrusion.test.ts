@@ -273,3 +273,102 @@ it('interpolates flank illumination in linear light and preserves source alpha',
   const mid = encodeLinear((dark + light) / 2);
   expect(output.data).toEqual(Uint8Array.of(100, 100, 100, 255, mid, mid, mid, 255, 29, 44, 80, 71));
 });
+
+type JunctionPattern = 'tee' | 'elbow' | 'cross' | 'mismatched';
+
+function junctionFixture(pattern: JunctionPattern, width = 97, height = 95, turned = false) {
+  const raster = { width, height, data: new Uint8Array(width * height * 4) };
+  const clean = { ...raster, data: raster.data.slice() };
+  const alpha = new Uint8Array(width * height), protect = new Uint8Array(width * height);
+  const permission = new Uint8Array(width * height).fill(255);
+  for (let i = 0; i < alpha.length; i++) {
+    const sx = (i % width + 0.5) * 97 / width - 48.5;
+    const sy = (Math.floor(i / width) + 0.5) * 95 / height - 47.5;
+    const u = turned ? -sy : sx, v = turned ? sx : sy;
+    const main = Math.abs(v) < 3 && (pattern !== 'elbow' || u < 3);
+    const stem = Math.abs(u) < (pattern === 'mismatched' ? 7 : 3) && (pattern === 'cross' || v >= -3);
+    const tone = main ? 192 : stem ? 192 : 75;
+    const masked = Math.abs(u) < 17 && Math.abs(v) < 15;
+    const hardware = masked && u > 7 && u < 9 && v > 9 && v < 15;
+    const pixels = hardware ? [228, 34, 66, 255] : [tone, tone - 2, tone - 4, 255];
+    clean.data.set(pixels, 4 * i);
+    raster.data.set(masked ? [228, 34, 66, 255] : pixels, 4 * i);
+    alpha[i] = masked ? 255 : 0;
+    protect[i] = hardware ? 255 : 0;
+    if (u < -13 && v < -9) permission[i] = 128;
+  }
+  const roi = { x: 0, y: 0, width, height };
+  const matte = { roi, alpha, band: computeRing(alpha, width, height, 4), reliable: true } as const;
+  return { raster, clean, matte, protect, permission };
+}
+
+it.each([
+  { pattern: 'tee', turned: false },
+  { pattern: 'tee', turned: true },
+  { pattern: 'elbow', turned: false },
+] as const)('reconstructs a $pattern junction (turned=$turned) in preview, retained and cold native Keep', async ({ pattern, turned }) => {
+  const work = junctionFixture(pattern, 97, 95, turned);
+  const native = junctionFixture(pattern, 391, 383, turned);
+  const baseline = await runLayerCompetition({
+    layer, intent: 'Remove the label.', baseRaster: work.raster, matte: work.matte, runSource: localSource,
+    proposals, sharePreviews: false, writeLimit: () => work.permission,
+  });
+  expect(baseline?.winner.nativeReplay).toMatchObject({ kind: 'rail', extrusion: { junction: { kind: pattern } } });
+  const atlas: PartAtlas = {
+    workingSize: work.raster, nativeSize: native.raster,
+    getMask(ref, grid, roi) {
+      if (!('part' in ref)) return null;
+      const { matte, protect, raster } = grid === 'working' ? work : native;
+      const mask = ref.part === 'label' ? matte.alpha : ref.part === 'handle' ? protect : null;
+      return mask && roi
+        ? Uint8Array.from({ length: roi.width * roi.height }, (_, i) =>
+          mask[(roi.y + Math.floor(i / roi.width)) * raster.width + roi.x + i % roi.width]!)
+        : mask;
+    },
+    isReliable: () => true, listParts: () => ['label', 'handle'], listPicks: () => [],
+  };
+  const program: LayerProgram = {
+    programId: 'junction', sourceSha256: 'a'.repeat(64), steerEpoch: 0, queries: [],
+    pre: [{ ...layer, source: { fill: 'extrude-rail' }, protect: { part: 'handle' } }],
+    post: [], reframe: null, attempts: [], intent: [],
+  };
+  const replay = (target: 'preview' | 'native-keep') => executeLayerProgram({
+    program: parseLayerProgram(JSON.parse(JSON.stringify(program)))!, target, cache: createLayerRenderCache(),
+    workingSource: work.raster, nativeSource: native.raster, atlas, resolveMatte: adaptResolveMatteForRunner(),
+    runSource: localSource, writePermissionMask: { alpha: native.permission, size: native.raster },
+  });
+  const preview = await replay('preview');
+  expect(preview.traces[0]?.changedPixels).toBeGreaterThan(0);
+  const steps = buildLayerProgramOperationRaster(preview).programSteps!;
+  const cold = await replay('native-keep');
+  expect(cold.traces[0]?.fromCache).toBe(false);
+  expect(cold.traces[0]?.changedPixels).toBeGreaterThan(0);
+  const kept = renderLayerProgramPublication(native.raster, steps, native.permission).after;
+  for (const [input, after, limit] of [
+    [work, preview.raster, work.permission], [native, kept, native.permission], [native, cold.raster, native.permission],
+  ] as const) {
+    const permit = input.matte.alpha.map((a, i) => input.protect[i] || limit[i] !== 255 ? 0 : a);
+    expect(exteriorWrites(input.raster, after, permit)).toBe(0);
+    expect(truthError(after, input.clean, permit)).toBeLessThan(truthError(input.raster, input.clean, permit) * 0.6);
+  }
+});
+
+it('requires a unique orthogonal termination and rejects a different-colour rim and a crossing', () => {
+  const cases = [
+    junctionFixture('tee'), junctionFixture('cross'), junctionFixture('mismatched'),
+  ];
+  const rim = cases[2]!;
+  for (let i = 0; i < rim.matte.alpha.length; i++) {
+    if (rim.matte.alpha[i] || Math.floor(i / rim.raster.width) < 62 || Math.abs(i % rim.raster.width - 48) >= 7) continue;
+    rim.raster.data.set([35, 64, 190, 255], i * 4);
+  }
+  const evidence = vi.fn();
+  const models = cases.map(({ raster, matte }) =>
+    railExtrusion.fitRailExtrusion({ ...raster, roi: matte.roi }, matte.alpha, true, undefined, evidence));
+  const triggered = models.filter(model => model?.junction).length;
+  const adversarialRejected = models.slice(1).filter(model => !model?.junction).length;
+  console.log('fitOrderedRails', { reached: evidence.mock.calls.length, triggered, adversarialRejected });
+  expect(evidence).toHaveBeenCalledTimes(cases.length);
+  expect(triggered).toBe(1);
+  expect(adversarialRejected).toBe(2);
+});
