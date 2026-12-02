@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c1944fc9676121ad4ed1aa7a7138cb3b16d0d10c",
-  "editorRevision": "c1944fc9676121ad4ed1aa7a7138cb3b16d0d10c",
+  "qualifiedBase": "2e15f3cb37cbfebd206d1cd2f131aaf00ec892b9",
+  "editorRevision": "2e15f3cb37cbfebd206d1cd2f131aaf00ec892b9",
   "files": [
     {
       "path": "index.html",
@@ -2926,8 +2926,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.ts",
-      "sha256": "1f8f8aac7b7fa3da8e80aaa388751769da52aae6306f579c271d3933dd44fb8d",
-      "bytes": 168096
+      "sha256": "f3cd115d2ffa7968c7180ac4ddade6893291b527aac2d7b73311d71973909917",
+      "bytes": 168209
     },
     {
       "path": "src/automationRuntime/generalImage/paidPatchCache.ts",
@@ -6301,8 +6301,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/assetSource.ts",
-      "sha256": "ee30b14d7b97d6ee8d73a7adfb9f01a7551c36f16c37ca50358a1f8e402f2ab9",
-      "bytes": 27120
+      "sha256": "323d0f4a5104dd8e221f771bdcc7de67fb39b6c219d8a0cc5ab37fc49dbc9f3e",
+      "bytes": 25656
     },
     {
       "path": "src/lib/automation/generalImage/sources/boundaryFlux.ts",
@@ -6311,13 +6311,18 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/compete.ts",
-      "sha256": "23f8ec326a15af3d39a7516b6fda8ddf1106a027d74cfda105489f6089166848",
-      "bytes": 41155
+      "sha256": "0989225e238853012cbf070150458dc197ee988c25c0034ae8a76374f3925471",
+      "bytes": 42672
     },
     {
       "path": "src/lib/automation/generalImage/sources/fillSource.ts",
       "sha256": "7d894aefac64b774f5640ffd5d3db09e97275cc1800da56a0be0fd16b2a15cc1",
       "bytes": 18331
+    },
+    {
+      "path": "src/lib/automation/generalImage/sources/generatedDraftSelection.ts",
+      "sha256": "23a41f939aafa67668ddc584f68d85c2d0372524dca575c33e0e9161d229c81f",
+      "bytes": 29557
     },
     {
       "path": "src/lib/automation/generalImage/sources/generativeSource.ts",
@@ -6326,8 +6331,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/index.ts",
-      "sha256": "53b4e5ff7debbb9fb4d8b47506317520156e82f9e261e00922507f88b3162e12",
-      "bytes": 1218
+      "sha256": "d31c984a6a7ddafb1132fca8559f7d8d7eefe2747dc0673d1d57a12d612d8e8f",
+      "bytes": 1690
     },
     {
       "path": "src/lib/automation/generalImage/sources/inpaintSource.ts",
@@ -6346,8 +6351,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/paidPatchCompetition.ts",
-      "sha256": "4c9386a90bec124a205a5991d3b1d3e926f84230c29900fe83f677fba9e15c2f",
-      "bytes": 9309
+      "sha256": "71ae22f5357597ee58382344e5e412ed427a329fa0239f0827e8cc391f86a2bf",
+      "bytes": 6375
     },
     {
       "path": "src/lib/automation/generalImage/sources/railExtrusion.ts",

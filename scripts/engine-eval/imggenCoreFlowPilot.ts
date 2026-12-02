@@ -22,9 +22,11 @@ import {
   type CompositeGenerativeGroundingDiagnostics,
 } from '@/lib/automation/generalImage/compositeGenerativeGrounding';
 import { compositeDetailTransferPatch, measureOutsideMatteMaxDelta } from '@/lib/automation/generalImage/detailTransfer';
-import { measureGenerativeHallucination } from '@/lib/automation/generalImage/generativeHallucination';
-import type { PixelRect, Raster } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { PixelRect, Raster, ResolvedMatte, RgbCrop } from '@/lib/automation/generalImage/layerProgramTypes';
+import { projectReplacementMarkOntoCleanPlate } from '@/lib/automation/generalImage/logoPlacement';
+import { computeRing, DEFAULT_MATTE_BAND_PX } from '@/lib/automation/generalImage/matteExpr';
 import { completePaidMarkFootprint } from '@/lib/automation/generalImage/paidMarkFootprint';
+import { paidPatchPrompt } from '@/lib/automation/generalImage/paidPatchPrompt';
 import {
   compositeWithInwardMaskLock,
   detectBoundarySpillDiscontinuity,
@@ -32,9 +34,18 @@ import {
   verifyCandidatePixelLock,
 } from '@/lib/automation/generalImage/pixelLock';
 import { screenedPoissonBlend } from '@/lib/automation/generalImage/screenedPoissonBlend';
+import { fillMatchRing } from '@/lib/automation/generalImage/sources/fillSource';
+import {
+  evaluateGeneratedVsLocalDraft,
+  type GeneratedSelectionRejectReason,
+} from '@/lib/automation/generalImage/sources/generatedDraftSelection';
+import { measuredRemovalNeedsPaidPatch } from '@/lib/automation/generalImage/sources/paidPatchCompetition';
+import { clampCropToMatte } from '@/lib/automation/generalImage/sources/types';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { isRecord } from '@/lib/guards';
+import type { QuadCorners } from '@/lib/homography';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
+import type { RgbaImage } from '@/lib/marketplace/types';
 import {
   createGeminiFrameMapping,
   cropGeminiFocusWindow,
@@ -79,10 +90,63 @@ export type PilotBankName = 'red-artwork' | 'insertion' | 'damage-repair' | 'smo
 export const PILOT_HARD_MAX_CAP_USD = 25;
 export const SINGLE_CALL_ABORT_MICROS = 500_000;
 export const MAX_CALLS_PER_CASE = 2;
+export const DEFAULT_PROVIDER_RETRY_BACKOFF_MS = 1_500;
 export const PROMPT_MAX_CHARS = 400;
 export const SPEND_LEDGER_FILENAME = 'spend-ledger.jsonl';
 export const PILOT_RECEIPT_FILENAME = 'pilot-receipt.json';
 export const RAW_RESPONSES_DIRNAME = 'raw-responses';
+
+export type PilotProviderErrorClass =
+  | 'auth'
+  | 'billing'
+  | 'rate-limit'
+  | 'server-error'
+  | 'timeout'
+  | 'transport'
+  | 'invalid-envelope'
+  | 'missing-image'
+  | 'content-policy'
+  | 'invalid-request'
+  | 'unknown';
+
+/** Classifies provider failure reasons into explicit retryable vs terminal error classes. */
+export function classifyProviderFailure(
+  reason: string | undefined,
+  fatalBillingOrAuth = false,
+): Readonly<{ readonly errorClass: PilotProviderErrorClass; readonly retryable: boolean }> {
+  const raw = (reason ?? '').toLowerCase();
+  if (/missing-(?:gemini|openai)-key|http-401|http-403/u.test(raw)) {
+    return Object.freeze({ errorClass: 'auth', retryable: false });
+  }
+  if (/http-402|quota|billing|resource_exhausted|insufficient/u.test(raw)) {
+    return Object.freeze({ errorClass: 'billing', retryable: false });
+  }
+  if (/safety|policy|content-blocked|blocked/u.test(raw)) {
+    return Object.freeze({ errorClass: 'content-policy', retryable: false });
+  }
+  if (/http-429/u.test(raw)) {
+    return Object.freeze({ errorClass: 'rate-limit', retryable: !fatalBillingOrAuth });
+  }
+  if (/http-5\d\d/u.test(raw)) {
+    return Object.freeze({ errorClass: 'server-error', retryable: !fatalBillingOrAuth });
+  }
+  if (/http-4(?:00|04|13|22)/u.test(raw)) {
+    return Object.freeze({ errorClass: 'invalid-request', retryable: false });
+  }
+  if (/timeout|timedout|etimedout|aborterror/u.test(raw)) {
+    return Object.freeze({ errorClass: 'timeout', retryable: !fatalBillingOrAuth });
+  }
+  if (/invalid-envelope/u.test(raw)) {
+    return Object.freeze({ errorClass: 'invalid-envelope', retryable: !fatalBillingOrAuth });
+  }
+  if (/missing-image/u.test(raw)) {
+    return Object.freeze({ errorClass: 'missing-image', retryable: !fatalBillingOrAuth });
+  }
+  if (/provider-exception|fetch failed|econnreset|enotfound|socket|network/u.test(raw)) {
+    return Object.freeze({ errorClass: 'transport', retryable: !fatalBillingOrAuth });
+  }
+  return Object.freeze({ errorClass: 'unknown', retryable: false });
+}
 
 /** Families kept local instead of escalating to paid synthesis because local geometry beats generation. */
 export const LOCAL_PREFERRED_PILOT_FAMILIES: ReadonlySet<string> = new Set([
@@ -391,6 +455,7 @@ export interface PilotSpendLedgerEntry {
   readonly reportedUsage: Readonly<Record<string, number>> | null;
   readonly outcome: string;
   readonly reason: string | null;
+  readonly errorClass?: PilotProviderErrorClass | null;
   readonly cumulativeSettledMicros: number;
   readonly openReservedMicros: number;
   readonly spendCapMicros: number;
@@ -437,6 +502,12 @@ export class PilotSpendLedger {
 
   get stopReason(): 'spend-cap-reached' | 'single-call-overage-stop' | null {
     return this.earlyStopReason;
+  }
+
+  canAfford(quoteMicros: number): boolean {
+    if (!Number.isSafeInteger(quoteMicros) || quoteMicros < 0) return false;
+    if (this.overCapStopped || this.earlyStopReason !== null) return false;
+    return this.settledMicros + this.openReservedMicros + quoteMicros <= this.spendCapMicros;
   }
 
   reserve(quoteMicros: number): { readonly ok: true; readonly id: number } | { readonly ok: false; readonly reason: string } {
@@ -576,11 +647,22 @@ export interface PilotCase {
   readonly defectMask: Uint8Array;
   readonly subjectMask?: Uint8Array;
   readonly floorMask?: Uint8Array;
+  readonly asset?: RgbaImage;
+  readonly placementCorners?: QuadCorners;
   readonly nativeSourceSize: readonly [number, number];
   readonly landmarks: readonly PixelRect[];
 }
 
-export function isG07CompositeFamily(pilotCase: Pick<PilotCase, 'family' | 'subjectMask'>): boolean {
+export function hasExplicitSurfaceAsset(
+  pilotCase: Pick<PilotCase, 'asset' | 'placementCorners'>,
+): pilotCase is PilotCase & { readonly asset: RgbaImage; readonly placementCorners: QuadCorners } {
+  return pilotCase.asset !== undefined && pilotCase.placementCorners !== undefined;
+}
+
+export function isG07CompositeFamily(pilotCase: Pick<PilotCase, 'family' | 'subjectMask' | 'asset' | 'placementCorners'>): boolean {
+  if (pilotCase.family === 'surface-graphic-add' && hasExplicitSurfaceAsset(pilotCase)) {
+    return false;
+  }
   return (pilotCase.family === 'cutout-composite-blend' || pilotCase.family === 'surface-graphic-add')
     && pilotCase.subjectMask !== undefined
     && pilotCase.subjectMask.some(Boolean);
@@ -593,7 +675,7 @@ export function resolvePilotRegistrationTaskClass(
   return pilotCase.taskKind;
 }
 
-export function shouldKeepCaseLocal(pilotCase: Pick<PilotCase, 'family'>): boolean {
+export function shouldKeepCaseLocal(pilotCase: Pick<PilotCase, 'family' | 'asset' | 'placementCorners'>): boolean {
   return LOCAL_PREFERRED_PILOT_FAMILIES.has(pilotCase.family);
 }
 
@@ -619,6 +701,7 @@ export interface SingleCallReply {
   readonly reportedUsage?: Readonly<Record<string, number>> | null;
   readonly fatalBillingOrAuth?: boolean;
   readonly errorReason?: string;
+  readonly errorClass?: PilotProviderErrorClass;
 }
 
 function sha256Hex(bytes: Uint8Array): string {
@@ -801,6 +884,14 @@ function alphaMaxDelta(before: Raster, after: Raster): number {
   return maxDelta;
 }
 
+export type PilotSelectionReason =
+  | GeneratedSelectionRejectReason
+  | 'paid-measurably-better'
+  | 'registration-rejected'
+  | 'boundary-spill-rejected'
+  | 'pixel-lock-violated'
+  | 'g06-local-projected';
+
 export interface CoreFlowReturnMetrics {
   readonly alignedOk: boolean;
   readonly rejectedReason: string | null;
@@ -809,6 +900,11 @@ export interface CoreFlowReturnMetrics {
   readonly registration: PilotRegistrationMetrics;
   readonly g07Grounded: boolean;
   readonly g07Diagnostics: CompositeGenerativeGroundingDiagnostics | null;
+  readonly selectionWinner: 'paid' | 'local';
+  readonly selectionReason: PilotSelectionReason;
+  readonly selectionImprovement: number | null;
+  readonly localTruthFreeScore: number | null;
+  readonly paidTruthFreeScore: number | null;
   readonly localMae: number | null;
   readonly paidAlignedMae: number | null;
   readonly paidB13Mae: number | null;
@@ -873,11 +969,16 @@ export function applyCoreFlowReturnPipeline(input: Readonly<{
   candidateWidth?: number;
   candidateHeight?: number;
   prompt: string;
+  /** Optional local clean-plate incumbent when comparing a paid clean-plate before local asset paste. */
+  localComparisonRaster?: Raster;
+  /** True when evaluating a G06 clean-plate return prior to deterministic local asset projection. */
+  cleanPlateMode?: boolean;
 }>): CoreFlowReturnMetrics {
-  const { pilotCase, completedAlpha, plan, carrierCandidateRgba, prompt } = input;
+  const { pilotCase, completedAlpha, plan, carrierCandidateRgba, prompt, cleanPlateMode = false } = input;
   const candidateWidth = input.candidateWidth ?? plan.carrierWidth;
   const candidateHeight = input.candidateHeight ?? plan.carrierHeight;
   const { width, height, data: sourceData } = pilotCase.source;
+  const localComparison = input.localComparisonRaster ?? pilotCase.incumbent;
   const fullMaskRgba = alphaToRgbaMask(completedAlpha, width, height);
   const transportedSource = prepareGeminiFullFrame(plan.cropSource, plan.mapping);
   const registrationReference = mapGeminiFullFrame(transportedSource, plan.mapping);
@@ -885,8 +986,8 @@ export function applyCoreFlowReturnPipeline(input: Readonly<{
   const truth = pilotCase.truth;
   const localMae = truth ? rgbMae(pilotCase.incumbent, truth, evalMask) : null;
 
-  const useG07 = isG07CompositeFamily(pilotCase);
-  const taskClass = resolvePilotRegistrationTaskClass(pilotCase);
+  const useG07 = !cleanPlateMode && isG07CompositeFamily(pilotCase);
+  const taskClass = cleanPlateMode ? 'remove' : resolvePilotRegistrationTaskClass(pilotCase);
   const compositeMasks = useG07 ? buildCompositeMasksForPilot(pilotCase) : null;
 
   // For cutout-composite-blend, lock the eroded subject interior as unmasked (0) registration anchors
@@ -930,6 +1031,11 @@ export function applyCoreFlowReturnPipeline(input: Readonly<{
       registration: registration.metrics,
       g07Grounded: false,
       g07Diagnostics: null,
+      selectionWinner: 'local',
+      selectionReason: 'registration-rejected',
+      selectionImprovement: null,
+      localTruthFreeScore: null,
+      paidTruthFreeScore: null,
       localMae,
       paidAlignedMae: null,
       paidB13Mae: null,
@@ -1023,9 +1129,35 @@ export function applyCoreFlowReturnPipeline(input: Readonly<{
     );
     const outsideAuthorizedMaxDelta = Math.max(fused.diagnostics.outsideAuthorizedMaxDelta, outsideMaskDelta);
     const alphaDeltaMax = Math.max(fused.diagnostics.alphaMaxDelta, alphaMaxDelta(pilotCase.source, finalRaster));
-    const rejectedReason = outsideAuthorizedMaxDelta > 0 || alphaDeltaMax > 0
+    const pixelLockFailed = outsideAuthorizedMaxDelta > 0 || alphaDeltaMax > 0;
+    const g07Matte: ResolvedMatte = {
+      roi: { x: 0, y: 0, width, height },
+      alpha: compositeMasks.permission,
+      band: computeRing(compositeMasks.permission, width, height, DEFAULT_MATTE_BAND_PX),
+      reliable: true,
+    };
+    const selection = pixelLockFailed
+      ? null
+      : evaluateGeneratedVsLocalDraft({
+          taskKind: isSurfaceGraphicAdd ? 'add' : 'composite',
+          before: pilotCase.source,
+          local: localComparison,
+          generated: finalRaster,
+          matte: g07Matte,
+          core: evalMask,
+          landmarks: pilotCase.landmarks,
+          floorMask: compositeMasks.floorAlpha,
+          compositeInteriorHfNcc: fused.diagnostics.interiorHfNcc,
+        });
+    const rejectedReason = pixelLockFailed
       ? 'pixel-lock-violated'
-      : null;
+      : selection && selection.winner !== 'paid'
+        ? `selection-kept-local:${selection.reason}`
+        : null;
+    const selectionWinner: 'paid' | 'local' = rejectedReason === null ? 'paid' : 'local';
+    const selectionReason: PilotSelectionReason = pixelLockFailed
+      ? 'pixel-lock-violated'
+      : selection?.reason ?? 'hard-check-failed';
 
     return {
       alignedOk: true,
@@ -1035,14 +1167,19 @@ export function applyCoreFlowReturnPipeline(input: Readonly<{
       registration: registration.metrics,
       g07Grounded: true,
       g07Diagnostics: fused.diagnostics,
+      selectionWinner,
+      selectionReason,
+      selectionImprovement: selection?.improvement ?? null,
+      localTruthFreeScore: selection?.local.qualityScore ?? null,
+      paidTruthFreeScore: selection?.paid.qualityScore ?? null,
       localMae,
       paidAlignedMae: truth ? rgbMae(alignedRaster, truth, evalMask) : null,
       paidB13Mae: truth ? rgbMae(finalRaster, truth, evalMask) : null,
       paidFinalMae: truth ? rgbMae(finalRaster, truth, evalMask) : null,
       outsideAuthorizedMaxDelta,
       alphaDeltaMax,
-      hallucinationFlagged: false,
-      landmarksCorrupted: 0,
+      hallucinationFlagged: selection?.paid.hallucinationFlagged ?? false,
+      landmarksCorrupted: selection?.paid.landmarksCorrupted ?? 0,
       b13BoundarySamples: fused.diagnostics.b13BoundarySamples,
       b13DrivenSamples: fused.diagnostics.b13DrivenSamples,
       appliedGrainSigma: 0,
@@ -1103,6 +1240,11 @@ export function applyCoreFlowReturnPipeline(input: Readonly<{
         registration: registration.metrics,
         g07Grounded: false,
         g07Diagnostics: null,
+        selectionWinner: 'local',
+        selectionReason: 'boundary-spill-rejected',
+        selectionImprovement: null,
+        localTruthFreeScore: null,
+        paidTruthFreeScore: null,
         localMae,
         paidAlignedMae: null,
         paidB13Mae: null,
@@ -1168,17 +1310,46 @@ export function applyCoreFlowReturnPipeline(input: Readonly<{
   const outsideAuthorizedMaxDelta = Math.max(pixelLockDelta, outsideMaskDelta);
   const alphaDeltaMax = alphaMaxDelta(pilotCase.source, finalRaster);
 
-  const hallucination = pilotCase.taskKind === 'remove' || pilotCase.taskKind === 'repair'
-    ? measureGenerativeHallucination(pilotCase.source, finalRaster, completedAlpha, pilotCase.landmarks)
-    : { hallucinationFlagged: false, landmarksCorrupted: 0 };
+  const pixelLockFailed = outsideAuthorizedMaxDelta > 0 || alphaDeltaMax > 0;
+  const selectionAdjacent = computeRing(completedAlpha, width, height, 1);
+  const selectionBand = computeRing(completedAlpha, width, height, DEFAULT_MATTE_BAND_PX)
+    .map((coverage, index) => (selectionAdjacent[index] ? 0 : coverage));
+  const selectionMatte: ResolvedMatte = {
+    roi: { x: 0, y: 0, width, height },
+    alpha: completedAlpha,
+    band: selectionBand,
+    reliable: true,
+  };
+  const selectionTaskKind = cleanPlateMode
+    ? 'clean-plate'
+    : pilotCase.taskKind;
+  const selection = pixelLockFailed
+    ? null
+    : evaluateGeneratedVsLocalDraft({
+        taskKind: selectionTaskKind,
+        before: pilotCase.source,
+        local: localComparison,
+        generated: finalRaster,
+        matte: selectionMatte,
+        core: evalMask,
+        landmarks: pilotCase.landmarks,
+      });
 
-  const rejectedReason = outsideAuthorizedMaxDelta > 0 || alphaDeltaMax > 0
+  const hallucinationFlagged = selection?.paid.hallucinationFlagged ?? false;
+  const landmarksCorrupted = selection?.paid.landmarksCorrupted ?? 0;
+  const rejectedReason = pixelLockFailed
     ? 'pixel-lock-violated'
-    : hallucination.hallucinationFlagged
-      ? 'hallucination-flagged'
-      : hallucination.landmarksCorrupted > 0
-        ? 'landmark-corrupted'
-        : null;
+    : selection && selection.winner !== 'paid'
+      ? (selection.reason === 'hallucination-flagged'
+          ? 'hallucination-flagged'
+          : selection.reason === 'landmark-corrupted'
+            ? 'landmark-corrupted'
+            : `selection-kept-local:${selection.reason}`)
+      : null;
+  const selectionWinner: 'paid' | 'local' = rejectedReason === null ? 'paid' : 'local';
+  const selectionReason: PilotSelectionReason = pixelLockFailed
+    ? 'pixel-lock-violated'
+    : selection?.reason ?? 'hard-check-failed';
 
   return {
     alignedOk: true,
@@ -1188,18 +1359,23 @@ export function applyCoreFlowReturnPipeline(input: Readonly<{
     registration: registration.metrics,
     g07Grounded: false,
     g07Diagnostics: null,
+    selectionWinner,
+    selectionReason,
+    selectionImprovement: selection?.improvement ?? null,
+    localTruthFreeScore: selection?.local.qualityScore ?? null,
+    paidTruthFreeScore: selection?.paid.qualityScore ?? null,
     localMae,
     paidAlignedMae: truth ? rgbMae(alignedRaster, truth, evalMask) : null,
     paidB13Mae: truth ? rgbMae(b13.raster, truth, evalMask) : null,
     paidFinalMae: truth ? rgbMae(finalRaster, truth, evalMask) : null,
     outsideAuthorizedMaxDelta,
     alphaDeltaMax,
-    hallucinationFlagged: hallucination.hallucinationFlagged,
-    landmarksCorrupted: hallucination.landmarksCorrupted,
+    hallucinationFlagged,
+    landmarksCorrupted,
     b13BoundarySamples: b13.boundarySamples,
     b13DrivenSamples: b13.drivenSamples,
     appliedGrainSigma: grainComposited.appliedGrainSigma,
-    finalRaster: rejectedReason === null ? finalRaster : pilotCase.incumbent,
+    finalRaster: rejectedReason === null ? finalRaster : localComparison,
   };
 }
 
@@ -1231,6 +1407,8 @@ export async function loadInsertionBankPilotCases(
   const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as {
     readonly width: number;
     readonly height: number;
+    readonly assetWidth?: number;
+    readonly assetHeight?: number;
     readonly cases: readonly {
       readonly id: string;
       readonly family: string;
@@ -1238,6 +1416,9 @@ export async function loadInsertionBankPilotCases(
       readonly file: string;
       readonly sha256: string;
       readonly sourceSize: readonly [number, number];
+      readonly parameters?: Readonly<{
+        readonly corners?: readonly (readonly [number, number])[];
+      }>;
       readonly layout: Readonly<Record<string, readonly [number, number]>>;
     }[];
   };
@@ -1262,6 +1443,26 @@ export async function loadInsertionBankPilotCases(
     );
     const source: Raster = { width: manifest.width, height: manifest.height, data: readSlice('source', pixels * 4) };
     const truth: Raster = { width: manifest.width, height: manifest.height, data: readSlice('truth', pixels * 4) };
+    let asset: RgbaImage | undefined;
+    if (Object.hasOwn(row.layout, 'asset') && manifest.assetWidth && manifest.assetHeight) {
+      const assetLen = manifest.assetWidth * manifest.assetHeight * 4;
+      if (row.layout.asset?.[1] === assetLen) {
+        asset = {
+          width: manifest.assetWidth,
+          height: manifest.assetHeight,
+          data: readSlice('asset', assetLen),
+        };
+      }
+    }
+    const rawCorners = row.parameters?.corners;
+    const placementCorners: QuadCorners | undefined = rawCorners && rawCorners.length === 4
+      ? [
+          { x: rawCorners[0]![0], y: rawCorners[0]![1] },
+          { x: rawCorners[1]![0], y: rawCorners[1]![1] },
+          { x: rawCorners[2]![0], y: rawCorners[2]![1] },
+          { x: rawCorners[3]![0], y: rawCorners[3]![1] },
+        ]
+      : undefined;
     const taskKind: PilotTaskKind = row.family === 'mark-replace'
       ? 'replace'
       : row.family === 'layer-paste-harmonize'
@@ -1282,6 +1483,8 @@ export async function loadInsertionBankPilotCases(
       defectMask: readSlice('inside', pixels),
       subjectMask: Object.hasOwn(row.layout, 'subject') ? readSlice('subject', pixels) : undefined,
       floorMask: Object.hasOwn(row.layout, 'floor') ? readSlice('floor', pixels) : undefined,
+      ...(asset ? { asset } : {}),
+      ...(placementCorners ? { placementCorners } : {}),
       nativeSourceSize: row.sourceSize,
       landmarks: [],
     });
@@ -1575,7 +1778,30 @@ export function parseGeminiPilotResponse(payload: SingleCallPayload, parsed: unk
   const chargedMicros = actual ? actual.chargedMicros : quote;
   const costStatus = actual ? 'actual' : 'upper-bound';
   if (!isRecord(parsed) || !Array.isArray(parsed.steps)) {
-    return { ok: false, chargedMicros, costStatus, reportedUsage, errorReason: 'gemini-invalid-envelope' };
+    const promptFeedback = isRecord(parsed) && isRecord(parsed.promptFeedback) ? parsed.promptFeedback : null;
+    const blockReason = promptFeedback && typeof promptFeedback.blockReason === 'string'
+      ? promptFeedback.blockReason
+      : isRecord(parsed) && typeof parsed.block_reason === 'string'
+        ? parsed.block_reason
+        : null;
+    if (blockReason) {
+      return {
+        ok: false,
+        chargedMicros,
+        costStatus,
+        reportedUsage,
+        errorReason: `gemini-safety-blocked:${blockReason.slice(0, 60)}`,
+        errorClass: 'content-policy',
+      };
+    }
+    return {
+      ok: false,
+      chargedMicros,
+      costStatus,
+      reportedUsage,
+      errorReason: 'gemini-invalid-envelope',
+      errorClass: 'invalid-envelope',
+    };
   }
   for (const step of parsed.steps) {
     if (!isRecord(step) || step.type !== 'model_output' || !Array.isArray(step.content)) continue;
@@ -1590,14 +1816,31 @@ export function parseGeminiPilotResponse(payload: SingleCallPayload, parsed: unk
       }
     }
   }
-  return { ok: false, chargedMicros, costStatus, reportedUsage, errorReason: 'gemini-missing-image' };
+  return {
+    ok: false,
+    chargedMicros,
+    costStatus,
+    reportedUsage,
+    errorReason: 'gemini-missing-image',
+    errorClass: 'missing-image',
+  };
+}
+
+function isQuotaExhaustionBody(parsed: unknown, rawText: string): boolean {
+  if (/resource_exhausted|insufficient_quota|quota_exceeded|billing/iu.test(rawText)) return true;
+  if (isRecord(parsed) && isRecord(parsed.error)) {
+    const status = typeof parsed.error.status === 'string' ? parsed.error.status : '';
+    const code = typeof parsed.error.code === 'string' ? parsed.error.code : '';
+    if (/resource_exhausted|insufficient_quota|quota/iu.test(`${status} ${code}`)) return true;
+  }
+  return false;
 }
 
 async function executeSingleProviderRequest(payload: SingleCallPayload): Promise<SingleCallReply> {
   if (payload.provider === 'gemini') {
     const key = (process.env.GEMINI_API_KEY ?? process.env.GOOGLE_API_KEY ?? '').trim();
     if (!key) {
-      return { ok: false, chargedMicros: 0, costStatus: 'no-charge-reported', reportedUsage: null, fatalBillingOrAuth: true, errorReason: 'missing-gemini-key' };
+      return { ok: false, chargedMicros: 0, costStatus: 'no-charge-reported', reportedUsage: null, fatalBillingOrAuth: true, errorReason: 'missing-gemini-key', errorClass: 'auth' };
     }
     const body = buildGeminiInteractionsRequestBody(payload);
     const response = await fetch(GEMINI_INTERACTIONS_URL, {
@@ -1615,14 +1858,18 @@ async function executeSingleProviderRequest(payload: SingleCallPayload): Promise
     let parsed: unknown = null;
     try { parsed = JSON.parse(text) as unknown; } catch { parsed = null; }
     if (!response.ok) {
-      const fatal = response.status === 401 || response.status === 402 || response.status === 403 || response.status === 429;
+      const quotaExhausted = response.status === 429 && isQuotaExhaustionBody(parsed, text);
+      const fatal = response.status === 401 || response.status === 402 || response.status === 403 || quotaExhausted;
+      const errorReason = quotaExhausted ? 'gemini-http-429-quota' : `gemini-http-${String(response.status)}`;
+      const { errorClass } = classifyProviderFailure(errorReason, fatal);
       return {
         ok: false,
         chargedMicros: 0,
         costStatus: 'no-charge-reported',
         reportedUsage: null,
         fatalBillingOrAuth: fatal,
-        errorReason: `gemini-http-${String(response.status)}`,
+        errorReason,
+        errorClass,
       };
     }
     return parseGeminiPilotResponse(payload, parsed);
@@ -1630,7 +1877,7 @@ async function executeSingleProviderRequest(payload: SingleCallPayload): Promise
 
   const key = (process.env.OPENAI_API_KEY ?? '').trim();
   if (!key) {
-    return { ok: false, chargedMicros: 0, costStatus: 'no-charge-reported', reportedUsage: null, fatalBillingOrAuth: true, errorReason: 'missing-openai-key' };
+    return { ok: false, chargedMicros: 0, costStatus: 'no-charge-reported', reportedUsage: null, fatalBillingOrAuth: true, errorReason: 'missing-openai-key', errorClass: 'auth' };
   }
   const form = new FormData();
   form.set('model', payload.model);
@@ -1654,14 +1901,18 @@ async function executeSingleProviderRequest(payload: SingleCallPayload): Promise
   let parsed: unknown = null;
   try { parsed = JSON.parse(text) as unknown; } catch { parsed = null; }
   if (!response.ok) {
-    const fatal = response.status === 401 || response.status === 402 || response.status === 403 || response.status === 429;
+    const quotaExhausted = response.status === 429 && isQuotaExhaustionBody(parsed, text);
+    const fatal = response.status === 401 || response.status === 402 || response.status === 403 || quotaExhausted;
+    const errorReason = quotaExhausted ? 'openai-http-429-quota' : `openai-http-${String(response.status)}`;
+    const { errorClass } = classifyProviderFailure(errorReason, fatal);
     return {
       ok: false,
       chargedMicros: 0,
       costStatus: 'no-charge-reported',
       reportedUsage: null,
       fatalBillingOrAuth: fatal,
-      errorReason: `openai-http-${String(response.status)}`,
+      errorReason,
+      errorClass,
     };
   }
   const rawUsage = isRecord(parsed) ? parsed.usage : undefined;
@@ -1673,7 +1924,49 @@ async function executeSingleProviderRequest(payload: SingleCallPayload): Promise
   if (isRecord(parsed) && Array.isArray(parsed.data) && isRecord(parsed.data[0]) && typeof parsed.data[0].b64_json === 'string') {
     return { ok: true, mimeType: 'image/png', imageBase64: parsed.data[0].b64_json, chargedMicros, costStatus, reportedUsage };
   }
-  return { ok: false, chargedMicros, costStatus, reportedUsage, errorReason: 'openai-missing-image' };
+  return { ok: false, chargedMicros, costStatus, reportedUsage, errorReason: 'openai-missing-image', errorClass: 'missing-image' };
+}
+
+function projectExplicitAssetLocally(
+  cleanPlate: Raster,
+  asset: RgbaImage,
+  corners: QuadCorners,
+  permission: Uint8Array,
+): Raster | null {
+  const { width, height } = cleanPlate;
+  const ring = computeRing(permission, width, height, 12);
+  const crop: RgbCrop = { width, height, roi: { x: 0, y: 0, width, height }, data: cleanPlate.data };
+  const projected = projectReplacementMarkOntoCleanPlate({
+    cleanPlate: crop,
+    asset,
+    corners,
+    allowed: permission,
+    ring,
+    finish: 'decal',
+    gamma: 0.75,
+    shadeRange: [0.55, 1.35],
+  });
+  if (!projected) return null;
+  const clamped = clampCropToMatte(
+    crop,
+    { width, height, roi: { x: 0, y: 0, width, height }, data: projected.image.data },
+    permission,
+    { preserveAlpha: true, linearBlend: true },
+  );
+  return { width, height, data: clamped.data };
+}
+
+function buildLocalCleanPlateForMarkReplace(
+  source: Raster,
+  oldMarkMask: Uint8Array,
+  permission: Uint8Array,
+): Raster {
+  const { width, height } = source;
+  const oldRing = computeRing(oldMarkMask, width, height, 8);
+  const crop: RgbCrop = { width, height, roi: { x: 0, y: 0, width, height }, data: source.data };
+  const filled = fillMatchRing(crop, oldMarkMask, oldRing);
+  const clamped = clampCropToMatte(crop, filled, permission, { preserveAlpha: true, linearBlend: true });
+  return { width, height, data: clamped.data };
 }
 
 export interface PilotCaseReceipt {
@@ -1684,6 +1977,9 @@ export interface PilotCaseReceipt {
   readonly isCleanSham: boolean;
   readonly status: 'skipped-clean' | 'skipped-local' | 'dry-run-ok' | 'live-ok' | 'guard-rejected' | 'refused-budget-or-stop' | 'provider-failed';
   readonly failureReason: string | null;
+  readonly errorClass?: PilotProviderErrorClass | null;
+  readonly retriesAttempted?: number;
+  readonly attemptErrorClasses?: readonly PilotProviderErrorClass[];
   readonly prompt: string;
   readonly callsMade: number;
   readonly quotedMicros: number;
@@ -1708,6 +2004,7 @@ export interface PilotRunReceipt {
     escalatedCases: number;
     cleanShamSkipped: number;
     localPreferredSkipped: number;
+    g06LocalProjected: number;
     footprintCompleted: number;
     registrationChecked: number;
     registrationReRegistered: number;
@@ -1718,6 +2015,10 @@ export interface PilotRunReceipt {
     b13Blended: number;
     hallucinationChecked: number;
     pixelLockVerified: number;
+    selectionChecked: number;
+    selectionKeptPaid: number;
+    selectionKeptLocal: number;
+    providerRetries: number;
     isolatedCaseFailures: number;
     spendLedgerFlushed: number;
   }>;
@@ -1728,7 +2029,13 @@ export interface PilotRunReceipt {
 export interface PilotRunHooks {
   readonly invokeProvider?: (provider: PilotProvider, payload: SingleCallPayload) => Promise<SingleCallReply>;
   readonly onLedgerEntry?: (entry: PilotSpendLedgerEntry) => void | Promise<void>;
+  readonly retryBackoffMs?: number;
+  readonly sleep?: (ms: number) => Promise<void>;
 }
+
+const defaultSleep = (ms: number): Promise<void> => new Promise(resolveDelay => {
+  setTimeout(resolveDelay, ms);
+});
 
 export async function runPilot(
   options: PilotCliOptions,
@@ -1766,6 +2073,7 @@ export async function runPilot(
     escalatedCases: 0,
     cleanShamSkipped: 0,
     localPreferredSkipped: 0,
+    g06LocalProjected: 0,
     footprintCompleted: 0,
     registrationChecked: 0,
     registrationReRegistered: 0,
@@ -1776,12 +2084,18 @@ export async function runPilot(
     b13Blended: 0,
     hallucinationChecked: 0,
     pixelLockVerified: 0,
+    selectionChecked: 0,
+    selectionKeptPaid: 0,
+    selectionKeptLocal: 0,
+    providerRetries: 0,
     isolatedCaseFailures: 0,
     spendLedgerFlushed: 0,
   };
   const receipts: PilotCaseReceipt[] = [];
   const spendLedgerEntries: PilotSpendLedgerEntry[] = [];
   const mode: 'dry-run' | 'live' = options.mode === 'live' ? 'live' : 'dry-run';
+  const retryBackoffMs = Math.max(0, hooks?.retryBackoffMs ?? DEFAULT_PROVIDER_RETRY_BACKOFF_MS);
+  const sleepFn = hooks?.sleep ?? defaultSleep;
 
   const emitLedgerEntry = async (entry: Omit<PilotSpendLedgerEntry, 'timestamp' | 'mode' | 'provider' | 'model' | 'cumulativeSettledMicros' | 'openReservedMicros' | 'spendCapMicros'>): Promise<void> => {
     const snap = ledger.snapshot();
@@ -1828,11 +2142,19 @@ export async function runPilot(
 
   try {
     for (const pilotCase of activeCases) {
-      const useG07Composite = isG07CompositeFamily(pilotCase);
+      const permission = Uint8Array.from(pilotCase.authorized, (value, index) => (
+        value > 0 && !pilotCase.protectedMask[index] ? 255 : 0
+      ));
+      const explicitAsset = hasExplicitSurfaceAsset(pilotCase);
+      const isG06SurfaceGraphicAdd = explicitAsset && pilotCase.family === 'surface-graphic-add';
+      const isG06MarkReplace = explicitAsset && pilotCase.family === 'mark-replace';
+      const useG07Composite = !isG06SurfaceGraphicAdd && !isG06MarkReplace && isG07CompositeFamily(pilotCase);
       const isCutoutComposite = useG07Composite && pilotCase.family === 'cutout-composite-blend';
       const prompt = isCutoutComposite
         ? buildCompositeRelightPrompt(pilotCase.source.width, pilotCase.source.height)
-        : buildPilotPrompt(pilotCase.taskKind, pilotCase.promptDetail);
+        : isG06MarkReplace
+          ? paidPatchPrompt('', { kind: 'clean-plate', width: pilotCase.source.width, height: pilotCase.source.height })
+          : buildPilotPrompt(pilotCase.taskKind, pilotCase.promptDetail);
 
       if (!shouldEscalateCase(pilotCase)) {
         counters.cleanShamSkipped += 1;
@@ -1844,6 +2166,8 @@ export async function runPilot(
           isCleanSham: pilotCase.isCleanSham,
           status: 'skipped-clean',
           failureReason: null,
+          errorClass: null,
+          retriesAttempted: 0,
           prompt,
           callsMade: 0,
           quotedMicros: 0,
@@ -1870,6 +2194,8 @@ export async function runPilot(
           isCleanSham: pilotCase.isCleanSham,
           status: 'skipped-local',
           failureReason: 'local-preferred-family',
+          errorClass: null,
+          retriesAttempted: 0,
           prompt,
           callsMade: 0,
           quotedMicros: 0,
@@ -1886,9 +2212,106 @@ export async function runPilot(
         continue;
       }
 
-      const permission = Uint8Array.from(pilotCase.authorized, (value, index) => (
-        value > 0 && !pilotCase.protectedMask[index] ? 255 : 0
-      ));
+      // Surface-graphic-add with an explicit RGBA asset and planar corners has no hidden substrate to synthesise:
+      // project deterministically on device at $0 rather than asking an image model to invent content.
+      if (isG06SurfaceGraphicAdd) {
+        const localProjected = projectExplicitAssetLocally(
+          pilotCase.source,
+          pilotCase.asset,
+          pilotCase.placementCorners,
+          permission,
+        );
+        const outRaster = localProjected ?? pilotCase.incumbent;
+        counters.localPreferredSkipped += 1;
+        if (localProjected) counters.g06LocalProjected += 1;
+        receipts.push({
+          id: pilotCase.id,
+          bank: pilotCase.bank,
+          family: pilotCase.family,
+          taskKind: pilotCase.taskKind,
+          isCleanSham: pilotCase.isCleanSham,
+          status: 'skipped-local',
+          failureReason: 'g06-local-surface-graphic-add',
+          errorClass: null,
+          retriesAttempted: 0,
+          prompt,
+          callsMade: 0,
+          quotedMicros: 0,
+          settledMicros: 0,
+          cropRect: null,
+          carrierSize: null,
+          returnedSize: null,
+          rawResponseFile: null,
+          rawResponseSha256: null,
+          metrics: null,
+          outputSha256: sha256Hex(outRaster.data),
+        });
+        await flushRunReceipt();
+        continue;
+      }
+
+      // G06 Sandwich Mode A for mark-replace with an explicit replacement asset:
+      // recover clean substrate locally first, skip paid when local removal passes measured checks,
+      // and escalate ONLY clean-plate recovery when local fails, then project the exact asset locally.
+      let g06LocalCleanPlate: Raster | null = null;
+      let g06LocalProjected: Raster | null = null;
+      if (isG06MarkReplace) {
+        const { width, height } = pilotCase.source;
+        const oldMarkMask = Uint8Array.from(pilotCase.defectMask, (value, index) => (
+          value > 0 && permission[index]! > 0 ? 255 : 0
+        ));
+        g06LocalCleanPlate = buildLocalCleanPlateForMarkReplace(pilotCase.source, oldMarkMask, permission);
+        g06LocalProjected = projectExplicitAssetLocally(
+          g06LocalCleanPlate,
+          pilotCase.asset,
+          pilotCase.placementCorners,
+          permission,
+        );
+        const oldBand = computeRing(oldMarkMask, width, height, DEFAULT_MATTE_BAND_PX);
+        const oldMatte: ResolvedMatte = {
+          roi: { x: 0, y: 0, width, height },
+          alpha: oldMarkMask,
+          band: oldBand,
+          reliable: true,
+        };
+        const needsPaidPlate = measuredRemovalNeedsPaidPatch({
+          before: pilotCase.source,
+          incumbent: g06LocalCleanPlate,
+          matte: oldMatte,
+          core: oldMarkMask,
+          donorRefused: false,
+        });
+        if (!needsPaidPlate && g06LocalProjected) {
+          counters.localPreferredSkipped += 1;
+          counters.g06LocalProjected += 1;
+          receipts.push({
+            id: pilotCase.id,
+            bank: pilotCase.bank,
+            family: pilotCase.family,
+            taskKind: pilotCase.taskKind,
+            isCleanSham: pilotCase.isCleanSham,
+            status: 'skipped-local',
+            failureReason: 'g06-local-clean-plate-wins',
+            errorClass: null,
+            retriesAttempted: 0,
+            prompt,
+            callsMade: 0,
+            quotedMicros: 0,
+            settledMicros: 0,
+            cropRect: null,
+            carrierSize: null,
+            returnedSize: null,
+            rawResponseFile: null,
+            rawResponseSha256: null,
+            metrics: null,
+            outputSha256: sha256Hex(g06LocalProjected.data),
+          });
+          await flushRunReceipt();
+          continue;
+        }
+      }
+
+      const fallbackRaster = g06LocalProjected ?? pilotCase.incumbent;
       let completedAlpha: Uint8Array;
       let sendAlpha: Uint8Array;
       let anchorExcludeAlpha: Uint8Array | undefined;
@@ -1923,6 +2346,8 @@ export async function runPilot(
           isCleanSham: pilotCase.isCleanSham,
           status: 'guard-rejected',
           failureReason: 'no-admitted-carrier',
+          errorClass: null,
+          retriesAttempted: 0,
           prompt,
           callsMade: 0,
           quotedMicros: 0,
@@ -1933,7 +2358,7 @@ export async function runPilot(
           rawResponseFile: null,
           rawResponseSha256: null,
           metrics: null,
-          outputSha256: sha256Hex(pilotCase.incumbent.data),
+          outputSha256: sha256Hex(fallbackRaster.data),
         });
         await flushRunReceipt();
         continue;
@@ -1953,6 +2378,8 @@ export async function runPilot(
           isCleanSham: pilotCase.isCleanSham,
           status: 'refused-budget-or-stop',
           failureReason: reservation.reason,
+          errorClass: null,
+          retriesAttempted: 0,
           prompt,
           callsMade: 0,
           quotedMicros: plan.quoteMicros,
@@ -1963,27 +2390,31 @@ export async function runPilot(
           rawResponseFile: null,
           rawResponseSha256: null,
           metrics: null,
-          outputSha256: sha256Hex(pilotCase.incumbent.data),
+          outputSha256: sha256Hex(fallbackRaster.data),
         });
         await flushRunReceipt();
         continue;
       }
 
       counters.escalatedCases += 1;
-      const callIndex = 1;
-      let settledMicros = 0;
+      let callsMade = 1;
+      let retriesAttempted = 0;
+      let lastReservationId = reservation.id;
+      let totalSettledMicros = 0;
+      let totalQuotedMicros = plan.quoteMicros;
       let costStatus: PilotSpendLedgerEntry['costStatus'] = mode === 'dry-run' ? 'dry-run' : 'upper-bound';
       let reportedUsage: Readonly<Record<string, number>> | null = null;
       let decodedCandidate: { readonly width: number; readonly height: number; readonly data: Uint8Array } | null = null;
       let rawResponseFile: string | null = null;
       let rawResponseSha256: string | null = null;
+      const attemptErrorClasses: PilotProviderErrorClass[] = [];
 
       // Flush spend-ledger reservation BEFORE invoking any provider call so an abort never loses spend.
       await emitLedgerEntry({
         event: 'call-reserved',
         caseId: pilotCase.id,
         bank: pilotCase.bank,
-        callIndex,
+        callIndex: 1,
         reservationId: reservation.id,
         reservedMicros: plan.quoteMicros,
         settledMicros: null,
@@ -1991,17 +2422,18 @@ export async function runPilot(
         reportedUsage: null,
         outcome: 'pending',
         reason: null,
+        errorClass: null,
       });
 
       if (mode === 'dry-run') {
         ledger.settle(reservation.id, 0);
-        settledMicros = 0;
+        totalSettledMicros = 0;
         costStatus = 'dry-run';
         await emitLedgerEntry({
           event: 'call-settled',
           caseId: pilotCase.id,
           bank: pilotCase.bank,
-          callIndex,
+          callIndex: 1,
           reservationId: reservation.id,
           reservedMicros: plan.quoteMicros,
           settledMicros: 0,
@@ -2009,6 +2441,7 @@ export async function runPilot(
           reportedUsage: null,
           outcome: 'dry-run-ok',
           reason: null,
+          errorClass: null,
         });
         decodedCandidate = {
           width: plan.carrierWidth,
@@ -2020,118 +2453,187 @@ export async function runPilot(
         const preparedMask = options.provider === 'gemini'
           ? prepareGeminiFullFrameMask(plan.cropMaskRgba, plan.mapping)
           : externalOpenAIMask(prepareGeminiFullFrameMask(plan.cropMaskRgba, plan.mapping), plan.carrierWidth, plan.carrierHeight);
+        const callPayload: SingleCallPayload = {
+          provider: options.provider,
+          model: options.model,
+          prompt,
+          sourcePngBase64: Buffer.from(encodeRgba8Png({ width: plan.carrierWidth, height: plan.carrierHeight, data: preparedSource })).toString('base64'),
+          maskPngBase64: Buffer.from(encodeRgba8Png({ width: plan.carrierWidth, height: plan.carrierHeight, data: preparedMask })).toString('base64'),
+          carrierWidth: plan.carrierWidth,
+          carrierHeight: plan.carrierHeight,
+          ratio: plan.ratio,
+          imageSize: '1K',
+          quality: 'high',
+        };
 
-        let reply: SingleCallReply | null = null;
-        let providerThrownReason: string | null = null;
-        try {
-          reply = await invokeProvider(options.provider, {
-            provider: options.provider,
-            model: options.model,
-            prompt,
-            sourcePngBase64: Buffer.from(encodeRgba8Png({ width: plan.carrierWidth, height: plan.carrierHeight, data: preparedSource })).toString('base64'),
-            maskPngBase64: Buffer.from(encodeRgba8Png({ width: plan.carrierWidth, height: plan.carrierHeight, data: preparedMask })).toString('base64'),
-            carrierWidth: plan.carrierWidth,
-            carrierHeight: plan.carrierHeight,
-            ratio: plan.ratio,
-            imageSize: '1K',
-            quality: 'high',
-          });
-        } catch (error: unknown) {
-          providerThrownReason = error instanceof Error ? `provider-exception:${error.message.slice(0, 120)}` : 'provider-exception';
-        }
+        let activeReservationId = reservation.id;
+        let activeCallIndex = 1;
+        let finalReply: SingleCallReply | null = null;
+        let finalFailureReason: string | null = null;
+        let finalErrorClass: PilotProviderErrorClass | null = null;
 
-        if (reply === null) {
-          // Dispatch certainty is unknown after a thrown subprocess/transport error; settle conservatively at quote.
-          settledMicros = plan.quoteMicros;
-          costStatus = 'upper-bound';
-          reportedUsage = null;
-          ledger.settle(reservation.id, settledMicros);
+        while (activeCallIndex <= MAX_CALLS_PER_CASE) {
+          let reply: SingleCallReply | null = null;
+          let thrownReason: string | null = null;
+          try {
+            reply = await invokeProvider(options.provider, callPayload);
+          } catch (error: unknown) {
+            thrownReason = error instanceof Error ? `provider-exception:${error.message.slice(0, 120)}` : 'provider-exception';
+          }
+
+          if (reply === null) {
+            const { errorClass, retryable } = classifyProviderFailure(thrownReason ?? 'provider-exception', false);
+            attemptErrorClasses.push(errorClass);
+            const attemptSettled = plan.quoteMicros;
+            totalSettledMicros += attemptSettled;
+            costStatus = 'upper-bound';
+            reportedUsage = null;
+            ledger.settle(activeReservationId, attemptSettled);
+            await emitLedgerEntry({
+              event: 'call-settled',
+              caseId: pilotCase.id,
+              bank: pilotCase.bank,
+              callIndex: activeCallIndex,
+              reservationId: activeReservationId,
+              reservedMicros: plan.quoteMicros,
+              settledMicros: attemptSettled,
+              costStatus,
+              reportedUsage,
+              outcome: 'provider-failed',
+              reason: thrownReason,
+              errorClass,
+            });
+            finalFailureReason = thrownReason;
+            finalErrorClass = errorClass;
+
+            if (retryable && activeCallIndex < MAX_CALLS_PER_CASE && ledger.canAfford(plan.quoteMicros)) {
+              const retryRes = ledger.reserve(plan.quoteMicros);
+              if (retryRes.ok) {
+                retriesAttempted += 1;
+                counters.providerRetries += 1;
+                callsMade += 1;
+                totalQuotedMicros += plan.quoteMicros;
+                activeCallIndex += 1;
+                activeReservationId = retryRes.id;
+                lastReservationId = retryRes.id;
+                if (retryBackoffMs > 0) await sleepFn(retryBackoffMs);
+                await emitLedgerEntry({
+                  event: 'call-reserved',
+                  caseId: pilotCase.id,
+                  bank: pilotCase.bank,
+                  callIndex: activeCallIndex,
+                  reservationId: activeReservationId,
+                  reservedMicros: plan.quoteMicros,
+                  settledMicros: null,
+                  costStatus: 'reserved',
+                  reportedUsage: null,
+                  outcome: 'pending',
+                  reason: `retry-after:${errorClass}`,
+                  errorClass,
+                });
+                continue;
+              }
+            }
+            break;
+          }
+
+          const attemptSettled = reply.chargedMicros;
+          totalSettledMicros += attemptSettled;
+          costStatus = reply.costStatus;
+          reportedUsage = reply.reportedUsage ?? null;
+          ledger.settle(activeReservationId, attemptSettled);
+
+          if (reply.ok && reply.imageBase64) {
+            await emitLedgerEntry({
+              event: 'call-settled',
+              caseId: pilotCase.id,
+              bank: pilotCase.bank,
+              callIndex: activeCallIndex,
+              reservationId: activeReservationId,
+              reservedMicros: plan.quoteMicros,
+              settledMicros: attemptSettled,
+              costStatus,
+              reportedUsage,
+              outcome: 'provider-ok',
+              reason: null,
+              errorClass: null,
+            });
+            finalReply = reply;
+            finalFailureReason = null;
+            finalErrorClass = null;
+            break;
+          }
+
+          const reason = reply.errorReason ?? 'provider-failed';
+          const classified = classifyProviderFailure(reason, reply.fatalBillingOrAuth === true);
+          const errorClass = reply.errorClass ?? classified.errorClass;
+          const retryable = reply.fatalBillingOrAuth === true ? false : classified.retryable;
+          attemptErrorClasses.push(errorClass);
           await emitLedgerEntry({
             event: 'call-settled',
             caseId: pilotCase.id,
             bank: pilotCase.bank,
-            callIndex,
-            reservationId: reservation.id,
+            callIndex: activeCallIndex,
+            reservationId: activeReservationId,
             reservedMicros: plan.quoteMicros,
-            settledMicros,
-            costStatus,
-            reportedUsage,
-            outcome: 'provider-failed',
-            reason: providerThrownReason,
-          });
-          ledger.recordEscalationOutcome({ collateralViolation: false, transportOrGuardFailed: true, improvedOverIncumbent: false });
-          counters.isolatedCaseFailures += 1;
-          await emitLedgerEntry({
-            event: 'case-outcome',
-            caseId: pilotCase.id,
-            bank: pilotCase.bank,
-            callIndex,
-            reservationId: reservation.id,
-            reservedMicros: plan.quoteMicros,
-            settledMicros,
-            costStatus,
-            reportedUsage,
-            outcome: 'provider-failed',
-            reason: providerThrownReason,
-          });
-          receipts.push({
-            id: pilotCase.id,
-            bank: pilotCase.bank,
-            family: pilotCase.family,
-            taskKind: pilotCase.taskKind,
-            isCleanSham: pilotCase.isCleanSham,
-            status: 'provider-failed',
-            failureReason: providerThrownReason,
-            prompt,
-            callsMade: 1,
-            quotedMicros: plan.quoteMicros,
-            settledMicros,
-            cropRect,
-            carrierSize: [plan.carrierWidth, plan.carrierHeight],
-            returnedSize: null,
-            rawResponseFile: null,
-            rawResponseSha256: null,
-            metrics: null,
-            outputSha256: sha256Hex(pilotCase.incumbent.data),
-          });
-          await flushRunReceipt();
-          continue;
-        }
-
-        settledMicros = reply.chargedMicros;
-        costStatus = reply.costStatus;
-        reportedUsage = reply.reportedUsage ?? null;
-        ledger.settle(reservation.id, settledMicros);
-        await emitLedgerEntry({
-          event: 'call-settled',
-          caseId: pilotCase.id,
-          bank: pilotCase.bank,
-          callIndex,
-          reservationId: reservation.id,
-          reservedMicros: plan.quoteMicros,
-          settledMicros,
-          costStatus,
-          reportedUsage,
-          outcome: reply.ok ? 'provider-ok' : 'provider-failed',
-          reason: reply.ok ? null : (reply.errorReason ?? 'provider-failed'),
-        });
-
-        if (!reply.ok || !reply.imageBase64) {
-          const reason = reply.errorReason ?? 'provider-failed';
-          ledger.recordEscalationOutcome({ collateralViolation: false, transportOrGuardFailed: true, improvedOverIncumbent: false });
-          counters.isolatedCaseFailures += 1;
-          await emitLedgerEntry({
-            event: 'case-outcome',
-            caseId: pilotCase.id,
-            bank: pilotCase.bank,
-            callIndex,
-            reservationId: reservation.id,
-            reservedMicros: plan.quoteMicros,
-            settledMicros,
+            settledMicros: attemptSettled,
             costStatus,
             reportedUsage,
             outcome: 'provider-failed',
             reason,
+            errorClass,
+          });
+          finalFailureReason = reason;
+          finalErrorClass = errorClass;
+
+          if (retryable && activeCallIndex < MAX_CALLS_PER_CASE && ledger.canAfford(plan.quoteMicros)) {
+            const retryRes = ledger.reserve(plan.quoteMicros);
+            if (retryRes.ok) {
+              retriesAttempted += 1;
+              counters.providerRetries += 1;
+              callsMade += 1;
+              totalQuotedMicros += plan.quoteMicros;
+              activeCallIndex += 1;
+              activeReservationId = retryRes.id;
+              lastReservationId = retryRes.id;
+              if (retryBackoffMs > 0) await sleepFn(retryBackoffMs);
+              await emitLedgerEntry({
+                event: 'call-reserved',
+                caseId: pilotCase.id,
+                bank: pilotCase.bank,
+                callIndex: activeCallIndex,
+                reservationId: activeReservationId,
+                reservedMicros: plan.quoteMicros,
+                settledMicros: null,
+                costStatus: 'reserved',
+                reportedUsage: null,
+                outcome: 'pending',
+                reason: `retry-after:${errorClass}`,
+                errorClass,
+              });
+              continue;
+            }
+          }
+          break;
+        }
+
+        if (!finalReply || !finalReply.imageBase64) {
+          const reason = finalFailureReason ?? 'provider-failed';
+          ledger.recordEscalationOutcome({ collateralViolation: false, transportOrGuardFailed: true, improvedOverIncumbent: false });
+          counters.isolatedCaseFailures += 1;
+          await emitLedgerEntry({
+            event: 'case-outcome',
+            caseId: pilotCase.id,
+            bank: pilotCase.bank,
+            callIndex: callsMade,
+            reservationId: lastReservationId,
+            reservedMicros: totalQuotedMicros,
+            settledMicros: totalSettledMicros,
+            costStatus,
+            reportedUsage,
+            outcome: 'provider-failed',
+            reason,
+            errorClass: finalErrorClass,
           });
           receipts.push({
             id: pilotCase.id,
@@ -2141,24 +2643,27 @@ export async function runPilot(
             isCleanSham: pilotCase.isCleanSham,
             status: 'provider-failed',
             failureReason: reason,
+            errorClass: finalErrorClass,
+            retriesAttempted,
+            attemptErrorClasses: Object.freeze([...attemptErrorClasses]),
             prompt,
-            callsMade: 1,
-            quotedMicros: plan.quoteMicros,
-            settledMicros,
+            callsMade,
+            quotedMicros: totalQuotedMicros,
+            settledMicros: totalSettledMicros,
             cropRect,
             carrierSize: [plan.carrierWidth, plan.carrierHeight],
             returnedSize: null,
             rawResponseFile: null,
             rawResponseSha256: null,
             metrics: null,
-            outputSha256: sha256Hex(pilotCase.incumbent.data),
+            outputSha256: sha256Hex(fallbackRaster.data),
           });
           await flushRunReceipt();
           continue;
         }
 
-        const rawBytes = Buffer.from(reply.imageBase64, 'base64');
-        const mimeType: 'image/jpeg' | 'image/png' = reply.mimeType === 'image/png' ? 'image/png' : 'image/jpeg';
+        const rawBytes = Buffer.from(finalReply.imageBase64, 'base64');
+        const mimeType: 'image/jpeg' | 'image/png' = finalReply.mimeType === 'image/png' ? 'image/png' : 'image/jpeg';
         rawResponseSha256 = sha256Hex(rawBytes);
         // Persist raw provider response bytes before decode/registration so rejected outputs remain replayable offline.
         if (outDirResolved) {
@@ -2182,14 +2687,15 @@ export async function runPilot(
             event: 'case-outcome',
             caseId: pilotCase.id,
             bank: pilotCase.bank,
-            callIndex,
-            reservationId: reservation.id,
-            reservedMicros: plan.quoteMicros,
-            settledMicros,
+            callIndex: callsMade,
+            reservationId: lastReservationId,
+            reservedMicros: totalQuotedMicros,
+            settledMicros: totalSettledMicros,
             costStatus,
             reportedUsage,
             outcome: 'guard-rejected',
             reason,
+            errorClass: 'invalid-envelope',
           });
           receipts.push({
             id: pilotCase.id,
@@ -2199,26 +2705,29 @@ export async function runPilot(
             isCleanSham: pilotCase.isCleanSham,
             status: 'guard-rejected',
             failureReason: reason,
+            errorClass: 'invalid-envelope',
+            retriesAttempted,
+            attemptErrorClasses: Object.freeze([...attemptErrorClasses]),
             prompt,
-            callsMade: 1,
-            quotedMicros: plan.quoteMicros,
-            settledMicros,
+            callsMade,
+            quotedMicros: totalQuotedMicros,
+            settledMicros: totalSettledMicros,
             cropRect,
             carrierSize: [plan.carrierWidth, plan.carrierHeight],
             returnedSize: null,
             rawResponseFile,
             rawResponseSha256,
             metrics: null,
-            outputSha256: sha256Hex(pilotCase.incumbent.data),
+            outputSha256: sha256Hex(fallbackRaster.data),
           });
           await flushRunReceipt();
           continue;
         }
       }
 
-      // Per-case isolation around registration, G07 composite grounding / B13 blend, pixel lock, and repair.
+      // Per-case isolation around registration, G07 composite grounding / B13 blend, truth-free selection, and repair.
       try {
-        const result = applyCoreFlowReturnPipeline({
+        let result = applyCoreFlowReturnPipeline({
           pilotCase,
           completedAlpha,
           anchorExcludeAlpha,
@@ -2227,7 +2736,27 @@ export async function runPilot(
           candidateWidth: decodedCandidate.width,
           candidateHeight: decodedCandidate.height,
           prompt,
+          ...(isG06MarkReplace && g06LocalCleanPlate
+            ? { cleanPlateMode: true, localComparisonRaster: g06LocalCleanPlate }
+            : {}),
         });
+        if (isG06MarkReplace) {
+          const projected = projectExplicitAssetLocally(
+            result.finalRaster,
+            pilotCase.asset,
+            pilotCase.placementCorners,
+            permission,
+          );
+          if (projected) {
+            counters.g06LocalProjected += 1;
+            const evalMask = pilotCase.defectMask.some(Boolean) ? pilotCase.defectMask : completedAlpha;
+            result = {
+              ...result,
+              paidFinalMae: pilotCase.truth ? rgbMae(projected, pilotCase.truth, evalMask) : null,
+              finalRaster: projected,
+            };
+          }
+        }
         counters.registrationChecked += 1;
         if (result.registration.reRegistered) counters.registrationReRegistered += 1;
         if (result.registration.subjectAnchored) counters.subjectAnchoredRegistrations += 1;
@@ -2237,6 +2766,9 @@ export async function runPilot(
           counters.b13Blended += 1;
           counters.hallucinationChecked += 1;
           counters.pixelLockVerified += 1;
+          counters.selectionChecked += 1;
+          if (result.selectionWinner === 'paid') counters.selectionKeptPaid += 1;
+          else counters.selectionKeptLocal += 1;
         }
 
         const collateralViolation = result.outsideAuthorizedMaxDelta > 0 || result.alphaDeltaMax > 0;
@@ -2260,14 +2792,15 @@ export async function runPilot(
           event: 'case-outcome',
           caseId: pilotCase.id,
           bank: pilotCase.bank,
-          callIndex,
-          reservationId: reservation.id,
-          reservedMicros: plan.quoteMicros,
-          settledMicros,
+          callIndex: callsMade,
+          reservationId: lastReservationId,
+          reservedMicros: totalQuotedMicros,
+          settledMicros: totalSettledMicros,
           costStatus,
           reportedUsage,
           outcome: status,
           reason: result.rejectedReasonCode ?? result.rejectedReason,
+          errorClass: null,
         });
 
         const { finalRaster, ...metricsOnly } = result;
@@ -2279,10 +2812,13 @@ export async function runPilot(
           isCleanSham: pilotCase.isCleanSham,
           status,
           failureReason: result.rejectedReason,
+          errorClass: null,
+          retriesAttempted,
+          ...(attemptErrorClasses.length > 0 ? { attemptErrorClasses: Object.freeze([...attemptErrorClasses]) } : {}),
           prompt,
-          callsMade: 1,
-          quotedMicros: plan.quoteMicros,
-          settledMicros,
+          callsMade,
+          quotedMicros: totalQuotedMicros,
+          settledMicros: totalSettledMicros,
           cropRect,
           carrierSize: [plan.carrierWidth, plan.carrierHeight],
           returnedSize: [decodedCandidate.width, decodedCandidate.height],
@@ -2299,14 +2835,15 @@ export async function runPilot(
           event: 'case-outcome',
           caseId: pilotCase.id,
           bank: pilotCase.bank,
-          callIndex,
-          reservationId: reservation.id,
-          reservedMicros: plan.quoteMicros,
-          settledMicros,
+          callIndex: callsMade,
+          reservationId: lastReservationId,
+          reservedMicros: totalQuotedMicros,
+          settledMicros: totalSettledMicros,
           costStatus,
           reportedUsage,
           outcome: 'guard-rejected',
           reason,
+          errorClass: null,
         });
         receipts.push({
           id: pilotCase.id,
@@ -2316,17 +2853,20 @@ export async function runPilot(
           isCleanSham: pilotCase.isCleanSham,
           status: 'guard-rejected',
           failureReason: reason,
+          errorClass: null,
+          retriesAttempted,
+          ...(attemptErrorClasses.length > 0 ? { attemptErrorClasses: Object.freeze([...attemptErrorClasses]) } : {}),
           prompt,
-          callsMade: 1,
-          quotedMicros: plan.quoteMicros,
-          settledMicros,
+          callsMade,
+          quotedMicros: totalQuotedMicros,
+          settledMicros: totalSettledMicros,
           cropRect,
           carrierSize: [plan.carrierWidth, plan.carrierHeight],
           returnedSize: [decodedCandidate.width, decodedCandidate.height],
           rawResponseFile,
           rawResponseSha256,
           metrics: null,
-          outputSha256: sha256Hex(pilotCase.incumbent.data),
+          outputSha256: sha256Hex(fallbackRaster.data),
         });
       }
       await flushRunReceipt();
@@ -2353,6 +2893,7 @@ async function main(argv: readonly string[]): Promise<void> {
     escalatedCases: receipt.executionCounters.escalatedCases,
     cleanShamSkipped: receipt.executionCounters.cleanShamSkipped,
     localPreferredSkipped: receipt.executionCounters.localPreferredSkipped,
+    g06LocalProjected: receipt.executionCounters.g06LocalProjected,
     registrationChecked: receipt.executionCounters.registrationChecked,
     registrationReRegistered: receipt.executionCounters.registrationReRegistered,
     registrationRejected: receipt.executionCounters.registrationRejected,
@@ -2361,6 +2902,10 @@ async function main(argv: readonly string[]): Promise<void> {
     rawResponsesSaved: receipt.executionCounters.rawResponsesSaved,
     b13Blended: receipt.executionCounters.b13Blended,
     pixelLockVerified: receipt.executionCounters.pixelLockVerified,
+    selectionChecked: receipt.executionCounters.selectionChecked,
+    selectionKeptPaid: receipt.executionCounters.selectionKeptPaid,
+    selectionKeptLocal: receipt.executionCounters.selectionKeptLocal,
+    providerRetries: receipt.executionCounters.providerRetries,
     isolatedCaseFailures: receipt.executionCounters.isolatedCaseFailures,
     spendLedgerFlushed: receipt.executionCounters.spendLedgerFlushed,
     settledMicros: receipt.spend.settledMicros,
