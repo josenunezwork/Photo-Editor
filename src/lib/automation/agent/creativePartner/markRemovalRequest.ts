@@ -19,8 +19,16 @@ export interface MarkRemovalReadingContext {
 }
 
 const KEEP_REST = /(?:[.,;]\s*| (?:and|but) )(?:keep|leave) (?:everything else|the rest(?: of (?:the |this )?(?:(?:locker|mailbox|product) )?(?:photo|image|picture))?) (?:exactly )?(?:unchanged|intact|the same|as it is)$/u;
+/** One trailing “Keep/Preserve/Leave …” clause; its list is checked word by word before it is set aside. */
+const KEEP_PARTS = /(?:[.,;]\s*| (?:and|but) )(?:keep|preserve|leave) (?<parts>.+)$/u;
+// A keep list naming a mark could name the mark being erased, and one naming a place could overlap the repair.
+const KEEP_MARK_WORD = /^(?:text|texts|words?|lettering|writing|captions?|taglines?|logos?|wordmarks?|slogans?|badges?|emblems?|stickers?|watermarks?|branding|marks?|stamps?)$/u;
+const KEEP_PLACE_WORD = /^(?:corners?|margins?|top|bottom|upper|lower|left|right|middle|center|centre|background|foreground|position|side|sides)$/u;
+// Another edit, a second keep, or a word that could point back at the mark (“it”, “the rest”) means the clause is not
+// a list of protected parts.
+const KEEP_EDIT_WORD = /^(?:remove|erase|delete|retouch|clean|rid|take|wipe|add|make|change|turn|brighten|darken|lighten|warm|cool|sharpen|blur|soften|smooth|recolou?r|colou?r|replace|move|crop|resize|rotate|flip|fix|paint|fill|export|save|enhance|adjust|increase|decrease|reduce|boost|saturate|desaturate|straighten|apply|put|insert|swap|edit|heal|clone|restore|keep|preserve|leave|then|also|but|it|this|that|everything|rest)$/u;
 const POSITION = '(?:top|bottom|upper|lower)[- ](?:left|right)';
-const DETACHED_PLACE = '(?:' + POSITION + '(?: corner)?|corner|margin|background)';
+const DETACHED_PLACE = '(?:' + POSITION + '(?: corner| margin)?|corner|margin|background)';
 const PHOTO = '(?:photo|image|picture)';
 const WORDING = new RegExp('^(?:remove|erase|delete|retouch|clean up|get rid of|take off|wipe(?: out)?) '
   + '(?:(?:the|a|an|this|that) )?(?<descriptors>(?:\\S+ )*?)(?<noun>logo|badge|emblem|watermark(?: text)?|text|lettering|words)'
@@ -34,9 +42,10 @@ const SCOPE_WORD = /^(?:of|the|a|an|this|that|these|those|with|without|for|to|by
 const MARKED_AREA_REMOVAL = /^(?:remove|erase|delete|get rid of|wipe out) (?:(?:this|that|it)|(?:(?:the|this|that) )?(?:(?:marked|brushed|small|red) )*(?<noun>mark|stamp|label|sticker|note|writing|caption|logo|watermark|text|lettering|words|area))(?: here| (?:in|from) (?:this|the marked|the brushed) area)?$/u;
 
 export function readMarkRemovalRequest(words: string, context: MarkRemovalReadingContext = {}): MarkRemovalRequest | null {
-  // The repair already proves the complement of its footprint, so only an explicit keep-the-rest
-  // clause can travel with it. Other requested changes or independently named protections still need review.
-  const text = stripConversationalEdgesV1(words).replace(KEEP_REST, '').trim();
+  // The repair already proves the complement of its footprint, so a keep-the-rest clause, or one trailing keep
+  // clause that names only product parts, can travel with it. A keep list that names a mark, a corner, margin or other
+  // position, or carries another edit still needs review, so it stays in the words and the request is not local.
+  const text = stripKeptParts(stripConversationalEdgesV1(words).replace(KEEP_REST, '').trim());
   const named = readNamedMarkRemoval(text);
   if (!context.markedArea || named?.supported) return named;
   // Explicit erasure can point at the brush. Named locations and independently protected parts
@@ -46,6 +55,15 @@ export function readMarkRemovalRequest(words: string, context: MarkRemovalReadin
   const noun = area.groups?.noun ?? '';
   const target = named?.target ?? (/^(?:note|writing|caption)$/u.test(noun) ? 'text' : 'mark');
   return { target, corner: null, cornerOnly: false, red: /\bred\b/u.test(text), supported: true };
+}
+
+function stripKeptParts(text: string): string {
+  const keep = KEEP_PARTS.exec(text);
+  const parts = keep?.groups?.parts;
+  if (!keep || !parts || /[.;:!?]/u.test(parts)) return text;
+  const words = parts.split(/[\s,'-]+/u).filter(Boolean);
+  if (words.some(word => KEEP_MARK_WORD.test(word) || KEEP_PLACE_WORD.test(word) || KEEP_EDIT_WORD.test(word))) return text;
+  return text.slice(0, keep.index).trim();
 }
 
 function readNamedMarkRemoval(text: string): MarkRemovalRequest | null {
