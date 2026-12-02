@@ -1,5 +1,4 @@
-import { GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID } from '@/lib/automation/generalImage/localRepairInputTypes';
-import { GENERAL_IMAGE_REPAIR_ASSET_ID } from '@/lib/automation/generalImage/repairInputTypes';
+import { isPersonSuppliedGeneralImageReference } from '@/lib/automation/generalImage/layerProgramContract';
 import { paidPatchPrompt } from '@/lib/automation/generalImage/paidPatchPrompt';
 import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
@@ -361,8 +360,9 @@ function workerSourcesForStage(
   } = input;
   const resolveAssetForSource = (assetId: string) => {
     // Planners often name the person's attachment by its file name; with one reference there is nothing to confuse it with.
-    const references = assets.filter(asset => asset.role === 'reference' && asset.id !== GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID && asset.id !== GENERAL_IMAGE_REPAIR_ASSET_ID);
-    const match = assets.find(asset => asset.id === assetId)
+    // Exclude machine-made internal references (REPAIR, REPAIR_PARENT, collection-reference, edit_result) so only person-supplied artwork resolves.
+    const references = assets.filter(isPersonSuppliedGeneralImageReference);
+    const match = references.find(asset => asset.id === assetId)
       ?? references.find(asset => asset.name === assetId)
       ?? (assetId === 'logo' || references.length === 1 ? references[0] : undefined);
     if (!match) return null;

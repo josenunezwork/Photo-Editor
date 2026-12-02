@@ -1,3 +1,6 @@
+import { GENERAL_IMAGE_COLLECTION_REFERENCE_ASSET_ID } from './collection/collectionReferenceTypes';
+import { GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID } from './localRepairInputTypes';
+import { GENERAL_IMAGE_REPAIR_ASSET_ID } from './repairInputTypes';
 import { BLEND_SPEC_OPERATORS, parseBlendSpec, sameBlendSpec } from './blendSpec';
 import { isStructuralRemovalFill } from './structuralRemovalFill';
 import { isPaidPatchKind } from './paidPatchPrompt';
@@ -73,6 +76,16 @@ export const GENERAL_IMAGE_LAYER_RANK_HEADER = 'X-Gimpshop-Layer-Candidate-Ranki
 export const GENERAL_IMAGE_LAYER_RANK_FEATURE = 'layer-candidate-ranking-v1' as const;
 export const GENERAL_IMAGE_REPAIR_FINDINGS_HEADER = 'X-Gimpshop-Layer-Repair-Findings' as const;
 export const GENERAL_IMAGE_REPAIR_FINDINGS_FEATURE = 'layer-repair-findings-v1' as const;
+/** Machine-made internal reference assets never count as person-supplied artwork to place. */
+export const GENERAL_IMAGE_MACHINE_REFERENCE_ASSET_IDS: ReadonlySet<string> = new Set([
+  GENERAL_IMAGE_REPAIR_ASSET_ID,
+  GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID,
+  GENERAL_IMAGE_COLLECTION_REFERENCE_ASSET_ID,
+  'edit_result',
+]);
+export function isPersonSuppliedGeneralImageReference(asset: Readonly<{ id: string; role: string }>): boolean {
+  return asset.role === 'reference' && !GENERAL_IMAGE_MACHINE_REFERENCE_ASSET_IDS.has(asset.id);
+}
 
 export const GENERAL_IMAGE_LAYER_PROGRAM_LIMITS = /*#__PURE__*/ Object.freeze({
   maxIntents: 12,

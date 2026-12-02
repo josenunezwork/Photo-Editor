@@ -444,4 +444,17 @@ describe('modelContract LayerProgram integration', () => {
       detail: 'layer-program-repair proposal does not parse (replacementLayers[0].node.params.exposure out of range -8..8)',
     });
   });
+
+  it('does not tell the planner the person attached artwork when only machine-made references are present', () => {
+    for (const machineId of ['collection-reference', 'edit_result', 'REPAIR', 'REPAIR_PARENT']) {
+      const req = makeRequest({ mode: 'plan', scene: { ...scene, logoReference: true }, refusedRungs: [] }, {
+        assets: [
+          { id: 'source', role: 'source', name: 'Locker', width: 1000, height: 800 },
+          { id: machineId, role: 'reference', name: 'Reference', width: 1000, height: 800 },
+        ],
+      });
+      const prepared = prepareGeneralImageModelContract(req);
+      expect(prepared.instructions).not.toContain('The person attached the artwork');
+    }
+  });
 });

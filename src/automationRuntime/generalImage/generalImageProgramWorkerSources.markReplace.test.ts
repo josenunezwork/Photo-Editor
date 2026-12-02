@@ -214,6 +214,26 @@ describe('generalImageProgramWorkerSources Ask mark-replace Sandwich Mode A wiri
     const byName = await draftFor('label-unit2.png');
     expect(byId.raster.data).not.toEqual(working.raster.data);
     expect(byName.raster.data).toEqual(byId.raster.data);
+
+    // Machine-made references (collection-reference, edit_result, REPAIR, REPAIR_PARENT) never resolve as artwork to place.
+    for (const machineId of ['collection-reference', 'edit_result', 'REPAIR', 'REPAIR_PARENT']) {
+      const runMachineOnly = createGeneralImageProgramWorkerSources(makeNoopWorker(), {
+        source: sourceAsset, workingBytes: working.raster.data, nativeSize: native.raster,
+        assets: [sourceAsset, { ...logo, id: machineId, name: 'Reference' }], layerSources: [], sceneModel: null,
+        taskId: `ask-machine-ref-${machineId}`, signal: AbortSignal.timeout(15_000), allowMarkReplaceCleanPlate: () => true,
+        dispatchGenerativeSource: vi.fn(async () => { throw new Error('No paid call expected.'); }),
+      });
+      for (const requested of ['logo', 'unknown-label.png', machineId]) {
+        await expect(executeLayerProgram({
+          program: {
+            programId: `ask-machine-${machineId}-${requested}`, sourceSha256: 'c'.repeat(64), steerEpoch: 0, intent: [], queries: [], attempts: [], reframe: null, post: [],
+            pre: [{ id: 'replace-logo', kind: 'patch', where: { part: 'panel' }, source: { asset: requested, fit: 'contain' }, detail: 'none' }],
+          },
+          atlas, target: 'preview', workingSource: working.raster, nativeSource: native.raster, cache: createLayerRenderCache(),
+          resolveMatte: adaptResolveMatteForRunner(), runSource: runMachineOnly, writePermissionMask: { size: native.raster, alpha: native.panel },
+        })).rejects.toThrow(/could not be resolved/i);
+      }
+    }
   });
 
   it('routes single-layer Ask mark-replace through executeMarkReplaceSandwich at $0 with exact Keep-vs-cold-native parity', async () => {
