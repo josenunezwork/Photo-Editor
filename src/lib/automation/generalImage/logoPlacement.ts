@@ -7,7 +7,10 @@ import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 import type { Point } from '@/model/types';
 import { resampleRgbaCatmullRom } from './detailTransfer';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from './pixels';
+import { detectImageSurfacePanel } from './surfaceQuadDetect';
 import type { GeneralImagePixels } from './types';
+
+export { detectImageSurfacePanel } from './surfaceQuadDetect';
 
 export type BrandMarkPlacement =
   | Readonly<{ kind: 'canvas-anchor'; corner: BrandMarkCorner; size: number; insetX: number; insetY: number }>
@@ -382,6 +385,15 @@ export function measureSurfacePanel(size: Size, mask: Uint8Array, box: BrandMark
     || corners.some((p, i) => Math.abs(p.x - initial[i]!.x) > search.width || Math.abs(p.y - initial[i]!.y) > search.height)
     || corners.every((p, i) => Math.hypot(p.x - bounds[i]!.x, p.y - bounds[i]!.y) < 2)) return null;
   return corners;
+}
+
+/**
+ * Resolves a tilted 4-edge planar surface quad from the matte first, then from image gradients
+ * inside an axis-aligned or notched box selection. Returns `null` when neither carries
+ * confident tilted-surface evidence.
+ */
+export function resolveSurfacePanel(source: RgbaImage, mask: Uint8Array, box: BrandMarkBox): QuadCorners | null {
+  return measureSurfacePanel(source, mask, box) ?? detectImageSurfacePanel(source, mask, box);
 }
 
 export function fitSurfaceArtwork(asset: Size, corners: QuadCorners, insetPx: number): QuadCorners | null {

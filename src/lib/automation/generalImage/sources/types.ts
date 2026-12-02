@@ -87,6 +87,10 @@ export interface AssetMarkReplaceContext {
   readonly shadeRange?: readonly [number, number];
   /** Optional inset clearance in pixels when fitting onto a measured 4-edge panel. */
   readonly insetPx?: number;
+  /** Optional native-grid old-mark mask resolver for byte-exact retained Keep replay. */
+  readonly resolveNativeOldMark?: (output: Size, roi: PixelRect) => Uint8Array | null;
+  /** Optional native-grid person mask resolver subtracted during retained Keep replay. */
+  readonly resolveNativePersonMask?: (output: Size, roi: PixelRect) => Uint8Array | null;
   /** Optional callback receiving Sandwich Mode A execution counters and fidelity diagnostics. */
   readonly onDiagnostics?: (diagnostics: Readonly<Record<string, unknown>>) => void;
 }
