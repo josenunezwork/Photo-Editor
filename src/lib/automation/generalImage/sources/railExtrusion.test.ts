@@ -372,3 +372,16 @@ it('requires a unique orthogonal termination and rejects a different-colour rim 
   expect(triggered).toBe(1);
   expect(adversarialRejected).toBe(2);
 });
+
+it('accepts quiet non-directional sensor variation on a closed arm', () => {
+  const { raster, matte } = junctionFixture('tee');
+  for (let y = 22; y < 32; y++) {
+    for (let x = 24; x < 73; x++) {
+      const offset = (y * raster.width + x) * 4;
+      const variation = (x * x + 3 * y * x + 7 * y * y) % 7 - 3;
+      for (let c = 0; c < 3; c++) raster.data[offset + c] = raster.data[offset + c]! + variation;
+    }
+  }
+  const fit = railExtrusion.fitRailExtrusion({ ...raster, roi: matte.roi }, matte.alpha);
+  expect(fit?.junction?.kind).toBe('tee');
+});

@@ -55,6 +55,7 @@ interface Flank {
   readonly profile: Float64Array;
   readonly stable: boolean;
   readonly anisotropic: boolean;
+  readonly flat: boolean;
 }
 
 function surroundTangent(crop: RgbCrop, excluded: Uint8Array, scale: Size) {
@@ -159,6 +160,7 @@ function measureFlank(
   const profile = new Float64Array(stride);
   const values = new Float64Array(FLANK_ROWS);
   const along = new Float64Array(FLANK_ROWS - 1);
+  const low = [1, 1, 1], high = [0, 0, 0];
   let across = 0, residual = 0, contrast = 0;
   for (let row = 0; row < FLANK_ROWS; row++) {
     const u = center + row - (FLANK_ROWS - 1) / 2;
@@ -172,6 +174,11 @@ function measureFlank(
     values.sort();
     const median = values[(FLANK_ROWS - 1) / 2]!;
     profile[i] = median;
+    if (allowFlat) {
+      const c = i % 3;
+      low[c] = Math.min(low[c]!, values[0]!);
+      high[c] = Math.max(high[c]!, values[FLANK_ROWS - 1]!);
+    }
     for (let row = 0; row < FLANK_ROWS; row++) {
       const offset = row * stride + i;
       residual += (samples[offset]! - median) ** 2;
@@ -180,11 +187,12 @@ function measureFlank(
     }
     if (i >= 3) contrast += ((median - profile[i - 3]!) / grid.spacing) ** 2;
   }
-  if (!across || !contrast) return allowFlat && !residual ? { profile, anisotropic: true, stable: true } : null;
+  const flat = allowFlat && low.every((value, c) => encodeLinear(high[c]!) - encodeLinear(value) <= 10);
+  if (!across || !contrast) return flat ? { profile, anisotropic: false, stable: false, flat } : null;
   // One unrelated edge can occupy only one row. Check the worst longitudinal
   // transition on each flank so averaging cannot hide a corner.
   const anisotropic = Math.max(...along) * FLANK_ROWS <= across * MAX_AXIS_GRADIENT_RATIO ** 2;
-  return { profile, anisotropic, stable: residual <= 0.45 * FLANK_ROWS * contrast };
+  return { profile, anisotropic, stable: residual <= 0.45 * FLANK_ROWS * contrast, flat };
 }
 
 function sampleProfile(profile: Float64Array, index: number, channel: number): number {
@@ -316,13 +324,14 @@ function isolateBand(flank: Flank, geometry: RailGeometry, spacing: number): Rai
 function orthogonalArms(crop: RgbCrop, excluded: Uint8Array, geometry: RailGeometry, grid: SamplingGrid) {
   const left = measureFlank(crop, excluded, geometry, geometry.left, grid, true);
   const right = measureFlank(crop, excluded, geometry, geometry.right, grid, true);
-  if (!left?.stable || !right?.stable || !left.anisotropic || !right.anisotropic) return null;
+  if (!left || !right) return null;
   const classify = (flank: Flank) => {
+    // A closed arm has no preferred direction. Require low variation across the
+    // whole flank, since the median alone can hide a rail on some scanlines.
+    if (flank.flat) return { band: null, background: [0, 1, 2].map(c => encodeLinear(flank.profile[c]!)) };
+    if (!flank.stable || !flank.anisotropic) return null;
     const band = isolateBand(flank, geometry, grid.spacing);
-    if (band) return { band, background: band.background };
-    const background = [0, 1, 2].map(c => encodeLinear(flank.profile[c]!));
-    const flat = flank.profile.every((value, i) => Math.abs(encodeLinear(value) - background[i % 3]!) <= 10);
-    return flat ? { band: null, background } : null;
+    return band ? { band, background: band.background } : null;
   };
   const a = classify(left), b = classify(right);
   return a && b ? [a, b] as const : null;
