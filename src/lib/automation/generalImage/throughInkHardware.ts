@@ -2065,7 +2065,7 @@ export function auditHardwareInventory(input: ThroughInkHardwareInput): Hardware
 
     const specCache = new Map<string, Spectrum2D>();
     const getSpecFor = (planeIdx: number) => (fftW: number, fftH: number, square: boolean): Spectrum2D => {
-      const key = `${planeIdx}:${fftW}x${fftH}:${square ? 1 : 0}`;
+      const key = `${planeIdx}:${fftW},${fftH}:${square ? 1 : 0}`;
       let spec = specCache.get(key);
       if (!spec) {
         const plane = planes[planeIdx]!;

@@ -1,4 +1,5 @@
 import { encodeLinear, SRGB8_TO_LINEAR, srgbLuma709 } from '@/lib/marketplace/color';
+import { dimensionText } from '@/lib/shell/copyFormat';
 import type { Raster } from './layerProgramTypes';
 import { computePhotoPhysicsProfile, type PhotoPhysicsProfile } from './photoPhysicsProfile';
 import { screenedPoissonBlend } from './screenedPoissonBlend';
@@ -146,16 +147,16 @@ export interface FuseCompositeGenerativeGroundingResult {
 
 function assertMaskSize(width: number, height: number, length: number, label: string): void {
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0) {
-    throw new RangeError(`Invalid composite dimensions ${width}x${height}.`);
+    throw new RangeError(`Invalid composite dimensions ${dimensionText(width, height)}.`);
   }
   if (length !== width * height) {
-    throw new RangeError(`${label} length (${length}) does not match ${width}x${height}.`);
+    throw new RangeError(`${label} length (${length}) does not match ${dimensionText(width, height)}.`);
   }
 }
 
 function assertRasterSize(raster: Raster, width: number, height: number, label: string): void {
   if (raster.width !== width || raster.height !== height || raster.data.length !== width * height * 4) {
-    throw new RangeError(`${label} dimensions do not match ${width}x${height}.`);
+    throw new RangeError(`${label} dimensions do not match ${dimensionText(width, height)}.`);
   }
 }
 

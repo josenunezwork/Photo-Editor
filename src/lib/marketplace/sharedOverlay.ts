@@ -333,7 +333,7 @@ function fitPhoto(estimate: OverlayEstimate, member: Member): OverlayFit {
 export function planSharedOverlays(samples: readonly OverlaySample[]) {
   const groups = new Map<string, OverlaySample[]>();
   for (const sample of samples) {
-    const { roi } = sample.crop, key = `${roi.x + roi.width}x${roi.y + roi.height}`;
+    const { roi } = sample.crop, key = `${roi.x + roi.width},${roi.y + roi.height}`;
     const group = groups.get(key) ?? [];
     group.push(sample);
     groups.set(key, group);

@@ -589,10 +589,10 @@ export function ProjectPanel() {
                       >
                         <button
                           aria-label={refusedProjectControlName('Open ' + ref.title, working ? PROJECT_BUSY_REFUSAL : (isPlaceholder ? PROJECT_PLACEHOLDER_REFUSAL : null))}
-                          className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-panel-raised hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+                          className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-panel-raised hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
                           data-project-document-open={ref.id}
-                          disabled={working || isPlaceholder}
-                          onClick={() => void handleOpenDocument(project, ref)}
+                          aria-disabled={working || isPlaceholder || undefined}
+                          onClick={() => { if (!working && !isPlaceholder) void handleOpenDocument(project, ref); }}
                           type="button"
                         >
                           <ExternalLink aria-hidden="true" className="h-3 w-3" />

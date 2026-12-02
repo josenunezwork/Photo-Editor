@@ -112,7 +112,7 @@ function AskSeamLoupe({ spotlight, holding, handleRef }: { spotlight: AskSpotlig
       }}>{ASK_COPY.seamLoupeShort}</button>
     {/* `hidden` alone loses to the `grid` utility, which left the closed loupe showing; the class hides it too. */}
     <div id={id} hidden={!open} role="region" aria-label={ASK_COPY.seamLoupeRegion} data-ask-seam-loupe="true"
-      className={`absolute left-3 top-full z-[12] mt-2 ${open ? 'grid' : 'hidden'} max-w-[calc(100vw-2rem)] gap-1.5 rounded-md border border-border bg-panel-raised p-2 shadow-xl`}
+      className={`absolute left-3 top-full z-[12] mt-2 ${open ? 'grid' : 'hidden'} max-w-[calc(100vw-2rem)] gap-1.5 rounded border border-border bg-panel-raised p-2 shadow-xl`}
       onKeyDown={event => {
         event.stopPropagation();
         if (event.key === 'Escape' && !event.nativeEvent.isComposing) {

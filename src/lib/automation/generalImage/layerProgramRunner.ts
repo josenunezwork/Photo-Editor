@@ -1537,7 +1537,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         if (native) {
           const key = await computeRasterDigest(native.window);
           const scopeKey = await computeMatteDigest(native.matte);
-          layerHash += `|native:${sectionAtlas.nativeSize.width}x${sectionAtlas.nativeSize.height}:${key}:${scopeKey}`;
+          layerHash += `|native:${sectionAtlas.nativeSize.width},${sectionAtlas.nativeSize.height}:${key}:${scopeKey}`;
           cached = cache.get(parentDigest, layerHash);
         }
       }
@@ -1828,7 +1828,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
     const model = program.reframe.kind === 'upscale' ? input.upscaleReframe : undefined;
     const baseHash = computeReframeHash(resolvedReframe, subjectMatteDigest, target, workingGrid, atlas.nativeSize, cropMarks);
     const reframeHash = retained ? `${baseHash}:retained`
-      : perspective ? `${baseHash}:${atlas.nativeSize.width}x${atlas.nativeSize.height}`
+      : perspective ? `${baseHash}:${atlas.nativeSize.width},${atlas.nativeSize.height}`
       : model ? `${baseHash}:model` : baseHash;
     const cacheReframe = !input.executeReframe && (!retained || target === 'preview');
     const cached = cacheReframe ? cache.get(parentDigest, reframeHash) : null;
