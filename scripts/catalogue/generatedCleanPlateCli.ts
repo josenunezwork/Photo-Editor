@@ -138,7 +138,7 @@ async function loadReview(input: string, batch: string, local: string, reviewSet
     });
     const classifierMs = performance.now() - start;
     const held = feasibility.feasibilityClass === 'needs-clean-source';
-    const prepared = !held && matte.reliable ? prepareCleanPlate(native, atlas.limit) : null;
+    const prepared = !held && matte.reliable ? prepareCleanPlate(native, atlas.limit, support) : null;
     if (!prepared && !held) throw new Error(`No admitted crop for ${row.id}.`);
     const summary = { source: row.sourceSha256, mask: mask.maskSha256, local: control.after.png, reviewBoxes: boxes,
       ...(prepared ? { roi: prepared.roi, carrier: [prepared.payload.carrierWidth, prepared.payload.carrierHeight],
@@ -153,7 +153,7 @@ async function loadReview(input: string, batch: string, local: string, reviewSet
         const result = await finishCleanPlate({ native, working, draft: first.draft, matte, ink, footprint: support.footprint,
           nativePermission: atlas.limit, workingPermission: atlas.work,
           nativeProtected: support.protectedPixels, workingProtected: atlas.workProtected });
-        return { ...result, registration: first.registration };
+        return { ...result, registration: first.registration, drift: first.drift };
       },
     };
   };
@@ -248,7 +248,7 @@ export async function runGeneratedCleanPlate(argv: readonly string[]) {
       if (!reply.ok || !reply.mimeType || !reply.imageBase64) throw new Error('Offline Gemini envelope did not reach registration.');
       const started = performance.now();
       const result = await loaded.restore(await decodePilotCandidateImage(Buffer.from(reply.imageBase64, 'base64'), reply.mimeType));
-      rows.push({ id: item.row.id, ...loaded.summary, registration: result.registration, metrics: result.metrics,
+      rows.push({ id: item.row.id, ...loaded.summary, registration: result.registration, drift: result.drift, metrics: result.metrics,
         returnSeconds: (performance.now() - started) / 1000 });
     }
     const receipt = { revision, reference: run.reference, providerRequests: 0, scopeAudits: rows.length - feasibilityCounts.classH,
@@ -321,7 +321,7 @@ export async function runGeneratedCleanPlate(argv: readonly string[]) {
             && rendered.metrics.shopReady.native.final.shopReady,
           chargedMicros: call?.micros ?? 0, bound: call?.status ?? 'not-reserved', durationMs: call?.durationMs ?? 0 };
         await saveJson(join(folder, 'result.json'), { ...row, ...loaded.summary, returned, providerReason: reply?.errorReason,
-          registration: rendered?.registration, metrics: rendered?.metrics });
+          registration: rendered?.registration, drift: rendered?.drift, metrics: rendered?.metrics });
         rows.push(row);
         if (ledger.snapshot().stopped) break;
       }

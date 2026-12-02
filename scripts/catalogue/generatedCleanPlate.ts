@@ -8,13 +8,15 @@ import {
   createGeminiFrameMapping, mapGeminiFullFrame, prepareGeminiFullFrame, prepareGeminiFullFrameMask,
   registerGeminiCarrierFrame,
 } from '../generalImageWorker/geminiFrameMapping';
+import { correctGenerativeDrift, DRIFT_SKIP_CODE, GENERATIVE_DRIFT_RING_LIMITS } from '../generalImageWorker/generativeDriftCorrection';
+import { dilate } from '../generalImageWorker/collateralGate';
 import { geminiRegionalLowCostBound } from '../generalImageWorker/imagePrices';
 import { extrudeCatalogueCrossings } from './catalogueRailCrossings';
 import { suppressCatalogueInkGhosts, type CohortInk } from './cohortGhostSuppression';
 import { harmoniseCatalogueTone } from './cohortToneHarmonise';
 import { projectCatalogueFootprint, reconcileCatalogueReviews, reviewCatalogueDraft } from './shopReadyRubric';
 
-const PROMPT = 'Remove the printed red promotional artwork and its shadow inside the white edit mask. Reconstruct the original panel surface and continue visible straight rails and moulding through the gaps. Preserve the product geometry, locks, slots, labels, finish and lighting. Add no lettering or hardware. Return the clean photograph.';
+const PROMPT = 'Generate the edited product photograph. Restore untinted factory finish, rails, seams, and moulding inside the white mask. Clear overlapping red tint and shadow, keeping original black lettering crisp on clean white labels. Match brightness, contrast, and neutral white balance to the unmasked surround. Match intact hardware and preserve geometry and all unmasked pixels.';
 const CARRIERS = [
   ['1:1', 1024, 1024], ['5:4', 1152, 928], ['4:5', 928, 1152],
   ['4:3', 1200, 896], ['3:4', 896, 1200], ['3:2', 1264, 848], ['2:3', 848, 1264],
@@ -62,6 +64,41 @@ function pasteLocked(source: Raster, patch: Raster, roi: PixelRect, permission: 
   return { ...source, data };
 }
 
+export function measureCleanPlateSeams(source: Raster, draft: Raster, mask: Uint8Array) {
+  const { width, height, data } = source;
+  const neighbours = new Int32Array(4);
+  const histogram = new Uint32Array(766);
+  let samples = 0, total = 0;
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const p = y * width + x;
+    if (mask[p] || data[4 * p + 3] !== 255) continue;
+    neighbours[0] = x > 0 ? p - 1 : -1;
+    neighbours[1] = x + 1 < width ? p + 1 : -1;
+    neighbours[2] = y > 0 ? p - width : -1;
+    neighbours[3] = y + 1 < height ? p + width : -1;
+    let smooth = true, exterior = 0, interior = 0;
+    for (const q of neighbours) {
+      if (q < 0 || data[4 * q + 3] !== 255) continue;
+      if (mask[q]) { interior++; continue; }
+      exterior++;
+      for (let c = 0; c < 3; c++) smooth &&= Math.abs(data[4 * p + c]! - data[4 * q + c]!) < 6;
+    }
+    if (!smooth || exterior < 2 || !interior) continue;
+    for (const q of neighbours) {
+      if (q < 0 || !mask[q] || data[4 * q + 3] !== 255 || draft.data[4 * q + 3] !== 255) continue;
+      let step = 0;
+      for (let c = 0; c < 3; c++) step += Math.abs(data[4 * p + c]! - draft.data[4 * q + c]!);
+      histogram[step]!++;
+      samples++;
+      total += step;
+    }
+  }
+  const rank = Math.ceil(0.95 * samples);
+  let p95 = 0;
+  for (let cumulative = histogram[0]!; cumulative < rank;) cumulative += histogram[++p95]!;
+  return { samples, mean: samples ? total / (3 * samples) : 0, p95: p95 / 3 };
+}
+
 export function opaqueCleanPlatePermission(source: Raster, permission: Uint8Array) {
   if (source.data.length !== 4 * source.width * source.height || permission.length * 4 !== source.data.length) {
     throw new Error('Clean plate permission must use the source grid.');
@@ -76,15 +113,14 @@ export function assertCleanPlateScope(source: Raster, draft: Raster, permission:
   }
 }
 
-export function prepareCleanPlate(source: Raster, permission: Uint8Array) {
-  const mask = opaqueCleanPlatePermission(source, permission);
-  const box = bounds(mask, source.width, source.height);
-  if (!box) return;
-  const margin = Math.max(24, Math.ceil(Math.max(box.width, box.height) * 0.04));
-  const roi = withContext(box, margin, source);
+export function prepareCleanPlateFrame(source: Raster, mask: Uint8Array, roi: PixelRect) {
+  if (![roi.x, roi.y, roi.width, roi.height].every(Number.isSafeInteger)
+    || roi.x < 0 || roi.y < 0 || roi.width <= 0 || roi.height <= 0
+    || roi.x + roi.width > source.width || roi.y + roi.height > source.height
+    || mask.length !== source.width * source.height) throw new Error('Clean plate crop must fit the source grid.');
   const native = cropCleanPlateRaster(source, roi);
   const croppedMask = maskCrop(mask, source.width, roi);
-  if (croppedMask.every(Boolean)) return;
+  if (!croppedMask.some(Boolean) || croppedMask.every(Boolean)) return;
   const edge = Math.max(roi.width, roi.height);
   const scale = Math.min(1024, Math.max(256, edge)) / edge;
   const width = Math.max(1, Math.round(roi.width * scale));
@@ -112,17 +148,41 @@ export function prepareCleanPlate(source: Raster, permission: Uint8Array) {
   const carrier = prepareGeminiFullFrame(reference.data, mapping);
   const maskCarrier = prepareGeminiFullFrameMask(guide, mapping);
   if (!maskCarrier.some((value, i) => i % 4 === 0 && value)) return;
+  const transportedSource = mapGeminiFullFrame(carrier, mapping);
+  return { mask, roi, reference, transportedSource, guide, carrier, maskCarrier, ratio, carrierWidth, carrierHeight };
+}
+
+export function prepareCleanPlate(source: Raster, permission: Uint8Array, options: {
+  readonly footprint?: Uint8Array;
+  readonly protectedPixels?: Uint8Array;
+} = {}) {
+  const { footprint, protectedPixels } = options;
+  if ([footprint, protectedPixels].some(layer => layer && layer.length !== permission.length)) {
+    throw new Error('Clean plate masks must use the source grid.');
+  }
+  const allowed = opaqueCleanPlatePermission(source, permission);
+  if (protectedPixels) for (let i = 0; i < allowed.length; i++) if (protectedPixels[i]) allowed[i] = 0;
+  // Retain witnessed shadow as well as ink when growing the fringe. Permission alone is never a seed.
+  const seed = footprint ? allowed.map((value, i) => footprint[i] ? value : 0) : allowed;
+  const mask = seed.some((value, i) => value !== allowed[i])
+    ? dilate(seed, source.width, source.height, 2).map((value, i) => value ? allowed[i]! : 0) : allowed;
+  const box = bounds(mask, source.width, source.height);
+  if (!box) return;
+  const margin = Math.min(200, Math.max(80, Math.ceil(Math.max(box.width, box.height) * 0.3)));
+  const frame = prepareCleanPlateFrame(source, mask, withContext(box, margin, source));
+  if (!frame) return;
+  const { carrierWidth, carrierHeight, ratio, carrier, maskCarrier, ...plan } = frame;
   const pngBase64 = (data: Uint8Array) => Buffer.from(encodePngBytes({ width: carrierWidth, height: carrierHeight, data })).toString('base64');
   const payload: SingleCallPayload = { provider: 'gemini', model: DEFAULT_MODELS.gemini, prompt: PROMPT,
     carrierWidth, carrierHeight, ratio, imageSize: '1K', quality: 'low',
     sourcePngBase64: pngBase64(carrier), maskPngBase64: pngBase64(maskCarrier) };
   const quote = geminiRegionalLowCostBound(payload.model, carrierWidth, carrierHeight, Buffer.byteLength(geminiPilotEditInstruction(payload)));
   if (quote === null) throw new Error('No price bound for the clean-plate request.');
-  const transportedSource = mapGeminiFullFrame(carrier, mapping);
-  return { mask, roi, reference, transportedSource, guide, payload, quote };
+  return { ...plan, payload, quote };
 }
 
-export function registerCleanPlate(source: Raster, plan: NonNullable<ReturnType<typeof prepareCleanPlate>>, candidate: Raster) {
+export function registerCleanPlate(source: Raster, plan: Pick<NonNullable<ReturnType<typeof prepareCleanPlateFrame>>,
+  'reference' | 'transportedSource' | 'roi' | 'guide' | 'mask'>, candidate: Raster) {
   const { reference, transportedSource, roi, guide, mask } = plan;
   const mapping = createGeminiFrameMapping(reference.width, reference.height, candidate.width, candidate.height);
   if (!mapping) throw new Error('Gemini returned incompatible clean-plate geometry.');
@@ -131,10 +191,25 @@ export function registerCleanPlate(source: Raster, plan: NonNullable<ReturnType<
     reference: transportedSource, targetWidth: reference.width, targetHeight: reference.height,
     mask: guide, mapping, requireFarAgreement: true,
   });
-  const aligned = { ...reference, data: pixels };
+  // The transported surround is what Gemini saw. Fit it before native paste replaces the exterior with source pixels.
+  const drift = correctGenerativeDrift(transportedSource, pixels, guide, reference.width, reference.height, {
+    apply: true, ringOnly: true, ...GENERATIVE_DRIFT_RING_LIMITS,
+  });
+  const { driftSkipCode } = drift.measurements;
+  let appliedToPlate = false;
+  let seams: { before: ReturnType<typeof measureCleanPlateSeams>; after: ReturnType<typeof measureCleanPlateSeams> } | undefined;
+  if (driftSkipCode === DRIFT_SKIP_CODE.applied || driftSkipCode === DRIFT_SKIP_CODE.localShift) {
+    const editable = Uint8Array.from({ length: guide.length / 4 }, (_, i) => guide[4 * i + 3]!);
+    const before = measureCleanPlateSeams(reference, { ...reference, data: pixels }, editable);
+    const after = measureCleanPlateSeams(reference, { ...reference, data: drift.pixels }, editable);
+    // Gemini can change exposure outside the mask even when the generated interior already meets the source.
+    appliedToPlate = before.samples >= 32 && after.p95 <= before.p95 && after.mean < before.mean;
+    seams = { before, after };
+  }
+  const aligned = { ...reference, data: appliedToPlate ? drift.pixels : pixels };
   const draft = pasteLocked(source, resizeRgbaBilinear(aligned, roi.width, roi.height), roi, mask);
   assertCleanPlateScope(source, draft, mask);
-  return { draft, registration };
+  return { draft, registration, drift: { ...drift.measurements, appliedToPlate, seams } };
 }
 
 function finish(source: Raster, base: Raster, rail: Raster, permission: Uint8Array, ink: CohortInk, protectedPixels?: Uint8Array) {
