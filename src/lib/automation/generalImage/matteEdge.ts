@@ -1055,7 +1055,7 @@ export function decontaminateMatteRim(
           adversarialRejected++;
           continue;
         }
-        if (!isIn && inBoundary) {
+        if (!hasSoft && !isIn && inBoundary) {
           // A cast shadow attenuates the backdrop along its own RGB direction.
           // When that explains the sample as well as foreground mixing, keep the supplied coverage.
           const bgEnergy = br * br + bg * bg + bb * bb;
@@ -1066,7 +1066,9 @@ export function decontaminateMatteRim(
             continue;
           }
         }
-        if (inBoundary) {
+        // With authored fractional coverage, a drop along the colour line
+        // can be foreground spill at the same alpha. Only infer alpha for a coarse matte.
+        if (inBoundary && !hasSoft) {
           const snapped = aObs < 0.015 ? 0 : aObs > 0.985 ? 1 : aObs;
           alphaHat[i] = Math.round(snapped * 255);
         }

@@ -292,6 +292,7 @@ describe('joint linear 2-side colour-line matte decontamination and 4:2:0 chroma
       expect(res.counters.reached).toBeGreaterThan(0);
       expect(res.counters.triggered).toBeGreaterThan(0);
       expect(res.counters.colorLineUnmixed).toBeGreaterThan(0);
+      expect(res.alpha.every((value, i) => value === soft[i])).toBe(true);
 
       let errBefore = 0, errAfter = 0;
       for (const i of rimPixels) {
@@ -344,6 +345,9 @@ describe('joint linear 2-side colour-line matte decontamination and 4:2:0 chroma
     const alphaMae = maeSum / boundaryCount;
     expect(boundaryCount).toBeGreaterThan(100);
     expect(alphaMae).toBeLessThanOrEqual(0.03);
+    console.info('matte permission and alpha recovery', { reached: denied.counters.reached,
+      triggered: res.alpha.filter((value, i) => value !== hard[i]).length,
+      adversarialRejected: denied.counters.adversarialRejected, alphaMae });
   });
 
   it('preserves a neutral exterior contact shadow while repairing adjoining foreground coverage', () => {
