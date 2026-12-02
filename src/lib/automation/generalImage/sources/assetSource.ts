@@ -4,13 +4,16 @@ import type { RgbaImage } from '@/lib/marketplace/types';
 import { applyExteriorRingGrain } from '@/lib/automation/generalImage/detailTransfer';
 import { planGeneralImageFrame, renderGeneralImageFrame } from '@/lib/automation/generalImage/framingRaster';
 import {
+  brandMarkBoxCorners,
   compositeBrandMarkChannel,
+  detectImageSurfacePanel,
   fitBrandMarkToSlot,
   fitSurfaceArtwork,
   measurePlacedArtworkGradientCorrelation,
   measureSurfacePanel,
   paintBrandMark,
   projectReplacementMarkOntoCleanPlate,
+  resolveSurfacePanel,
   type PlacedArtworkGradientCorrelation,
 } from '@/lib/automation/generalImage/logoPlacement';
 import { BRAND_MARK_ASPECT_MISMATCH_COPY } from '@/lib/automation/generalImage/logoPlacementCopy';
@@ -25,7 +28,7 @@ import { screenedPoissonBlend } from '@/lib/automation/generalImage/screenedPois
 import type { PixelRect, ResolvedMatte, RgbCrop, Source } from '@/lib/automation/generalImage/layerProgramTypes';
 import { fillMatchRing } from './fillSource';
 import { evaluateGeneratedVsLocalDraft } from './generatedDraftSelection';
-import { inpaintSourcePlugin } from './inpaintSource';
+import { inpaintSourcePlugin, runDeviceDonorInpaint } from './inpaintSource';
 import {
   clampCropToMatte,
   SourceUnavailableError,
@@ -396,12 +399,16 @@ export async function executeMarkReplaceSandwich(input: MarkReplaceSandwichInput
     }
     corners = markReplace.placementCorners;
   } else {
-    const panel = measureSurfacePanel(cleanPlate, effectiveAllowed, panelBox);
-    if (!panel) {
-      throw new SourceUnavailableError('asset', 'The replacement surface has no measurable perspective plane.');
+    const panel = resolveSurfacePanel(cleanPlate, effectiveAllowed, panelBox);
+    if (panel) {
+      corners = fitSurfaceArtwork(asset, panel, markReplace.insetPx ?? 2);
+      usedMeasuredPanel = true;
+    } else {
+      const oldBox = oldMarkInfo.activePixels > 0 ? maskBoundingBox(oldMarkInfo.mask, width, height, 1) : null;
+      const oldQuad = oldBox ? measureSurfacePanel(cleanPlate, oldMarkInfo.mask, oldBox) : null;
+      const fallbackSlot = oldQuad ?? brandMarkBoxCorners(panelBox);
+      corners = fitSurfaceArtwork(asset, fallbackSlot, markReplace.insetPx ?? 0);
     }
-    corners = fitSurfaceArtwork(asset, panel, markReplace.insetPx ?? 2);
-    usedMeasuredPanel = true;
   }
   if (!corners) {
     throw new SourceUnavailableError('asset', 'The replacement graphic does not fit on the measured surface.');
@@ -471,6 +478,92 @@ export async function executeMarkReplaceSandwich(input: MarkReplaceSandwichInput
     artworkGradientCorrelation,
     counters,
   };
+}
+
+/**
+ * Synchronous native-grid replay of local on-device Sandwich Mode A (`donor` or `match-ring`
+ * substrate recovery + planar homography projection) so retained Keep matches cold native Keep
+ * byte-for-byte without duplicating placement or shading formulas.
+ */
+export function replayLocalMarkReplaceCrop(input: {
+  readonly rgbCrop: RgbCrop;
+  readonly fullPhoto: RgbaImage;
+  readonly asset: RgbaImage;
+  readonly allowed: Uint8Array;
+  readonly ring: Uint8Array;
+  readonly oldMarkAlpha: Uint8Array;
+  readonly personMask?: Uint8Array | null;
+  readonly localMethod: 'donor' | 'match-ring';
+  readonly finish?: 'print' | 'decal';
+  readonly gamma?: number;
+  readonly shadeRange?: readonly [number, number];
+  readonly insetPx?: number;
+}): RgbCrop | null {
+  const { rgbCrop, fullPhoto, asset, allowed, ring, oldMarkAlpha, personMask, localMethod } = input;
+  const { width, height } = rgbCrop;
+  const pixelCount = width * height;
+  if (allowed.length !== pixelCount || ring.length !== pixelCount || oldMarkAlpha.length !== pixelCount) return null;
+  if (personMask && personMask.length !== pixelCount) return null;
+
+  const effectiveAllowed = intersectAllowedMask(allowed, undefined, personMask ?? undefined);
+  const panelBox = maskBoundingBox(effectiveAllowed, width, height, 1);
+  if (!panelBox) return null;
+
+  const oldMarkInfo = buildEffectiveOldMark(oldMarkAlpha, effectiveAllowed);
+  let cleanPlate: RgbCrop = { ...rgbCrop, roi: { ...rgbCrop.roi }, data: rgbCrop.data.slice() };
+  if (oldMarkInfo.activePixels > 0) {
+    const oldRing = computeRing(oldMarkInfo.mask, width, height, 8);
+    let removed: RgbCrop;
+    if (localMethod === 'match-ring') {
+      removed = fillMatchRing(rgbCrop, oldMarkInfo.mask, oldRing);
+    } else {
+      try {
+        removed = runDeviceDonorInpaint(rgbCrop, oldMarkInfo.mask, oldRing, fullPhoto);
+      } catch (error) {
+        if (!(error instanceof SourceUnavailableError)) throw error;
+        removed = fillMatchRing(rgbCrop, oldMarkInfo.mask, oldRing);
+      }
+    }
+    cleanPlate = clampCropToMatte(rgbCrop, removed, oldMarkInfo.mask, { preserveAlpha: true, linearBlend: true });
+  }
+
+  let corners: QuadCorners | null = null;
+  let usedMeasuredPanel = false;
+  const panel = resolveSurfacePanel(cleanPlate, effectiveAllowed, panelBox);
+  if (panel) {
+    corners = fitSurfaceArtwork(asset, panel, input.insetPx ?? 2);
+    usedMeasuredPanel = true;
+  } else {
+    const oldBox = oldMarkInfo.activePixels > 0 ? maskBoundingBox(oldMarkInfo.mask, width, height, 1) : null;
+    const oldQuad = oldBox ? measureSurfacePanel(cleanPlate, oldMarkInfo.mask, oldBox) : null;
+    const fallbackSlot = oldQuad ?? brandMarkBoxCorners(panelBox);
+    corners = fitSurfaceArtwork(asset, fallbackSlot, input.insetPx ?? 0);
+  }
+  if (!corners) return null;
+
+  const exteriorRing = ring.some(Boolean) ? ring : computeRing(effectiveAllowed, width, height, 12);
+  const finish = input.finish ?? (usedMeasuredPanel ? 'print' : 'decal');
+  const gamma = input.gamma ?? (usedMeasuredPanel ? undefined : DEFAULT_SANDWICH_GAMMA);
+  const shadeRange = input.shadeRange ?? (usedMeasuredPanel ? undefined : DEFAULT_SANDWICH_SHADE_RANGE);
+  const projectionRing = usedMeasuredPanel ? undefined : exteriorRing;
+  const projected = projectReplacementMarkOntoCleanPlate({
+    cleanPlate,
+    asset,
+    corners,
+    allowed: effectiveAllowed,
+    ring: projectionRing,
+    panelBox,
+    finish,
+    gamma,
+    shadeRange,
+  });
+  if (!projected) return null;
+  return clampCropToMatte(
+    rgbCrop,
+    { width, height, roi: { ...rgbCrop.roi }, data: projected.image.data },
+    effectiveAllowed,
+    { preserveAlpha: true, linearBlend: true },
+  );
 }
 
 async function resolveAssetRgba(assetId: string, ctx: SourceExecutionContext): Promise<RgbaImage | null> {
@@ -564,43 +657,77 @@ export const assetSourcePlugin: SourcePlugin = Object.freeze({
     if (ctx.sceneModel && (source.asset === 'logo' || source.asset === 'replacement-logo')) {
       const replacement = resolvedCornerAsset(rgbCrop, alpha, ctx);
       if (replacement) return replacement;
-      if (source.asset === 'replacement-logo') throw new SourceUnavailableError('asset', 'The replacement mark has no grounded corner.');
+      if (source.asset === 'replacement-logo' && !(source.fit === 'contain' && ctx.markReplace)) {
+        throw new SourceUnavailableError('asset', 'The replacement mark has no grounded corner.');
+      }
     }
 
     if (source.fit === 'contain' && ctx.markReplace) {
+      const markReplace = source.finish && !ctx.markReplace.finish
+        ? { ...ctx.markReplace, finish: source.finish }
+        : ctx.markReplace;
       const result = await executeMarkReplaceSandwich({
         rgbCrop,
         asset,
         allowed: alpha,
         ring,
-        markReplace: ctx.markReplace,
+        markReplace,
         ctx,
       });
+      const canReplayLocalNative = !markReplace.placementCorners
+        && typeof markReplace.resolveNativeOldMark === 'function'
+        && (result.substrateSource === 'none'
+          || result.substrateSource === 'local-match-ring'
+          || (result.substrateSource === 'local-donor' && !ctx.runWorkerDonorInpaint));
+      if (canReplayLocalNative) {
+        const replayMethod: 'donor' | 'match-ring' = markReplace.localMethod === 'match-ring' ? 'match-ring' : 'donor';
+        return {
+          ...result.crop,
+          surfaceAsset: {
+            asset: { width: asset.width, height: asset.height, data: asset.data.slice() },
+            finish: markReplace.finish ?? 'print',
+            insetPx: markReplace.insetPx ?? 2,
+            markReplace: {
+              localMethod: replayMethod,
+              ...(markReplace.finish ? { finish: markReplace.finish } : {}),
+              ...(markReplace.gamma !== undefined ? { gamma: markReplace.gamma } : {}),
+              ...(markReplace.shadeRange ? { shadeRange: [...markReplace.shadeRange] as readonly [number, number] } : {}),
+              ...(markReplace.insetPx !== undefined ? { insetPx: markReplace.insetPx } : {}),
+              resolveNativeOldMark: markReplace.resolveNativeOldMark!,
+              ...(markReplace.resolveNativePersonMask ? { resolveNativePersonMask: markReplace.resolveNativePersonMask } : {}),
+            },
+          },
+        };
+      }
       return result.crop;
     }
 
     if (source.fit === 'contain') {
-      const panel = measureSurfacePanel(rgbCrop, alpha, box);
+      const mattePanel = measureSurfacePanel(rgbCrop, alpha, box);
+      const panel = mattePanel ?? detectImageSurfacePanel(rgbCrop, alpha, box);
       if (panel) {
         // The rasterized panel edge can be half a pixel from the fitted line.
         const corners = fitSurfaceArtwork(asset, panel, 2);
         if (!corners) {
-          throw new SourceUnavailableError('asset', 'The graphic does not fit on the measured surface.');
+          if (mattePanel) throw new SourceUnavailableError('asset', 'The graphic does not fit on the measured surface.');
+        } else {
+          const finish = source.finish ?? 'print';
+          const surface = paintBrandMark(rgbCrop, asset, { kind: 'surface-quad', corners }, {
+            allowed: alpha, surface: { finish, panel: box },
+          });
+          if (surface) {
+            return {
+              ...rgbCrop,
+              data: surface.data,
+              surfaceAsset: {
+                asset: { width: asset.width, height: asset.height, data: asset.data.slice() },
+                finish,
+                insetPx: 2,
+              },
+            };
+          }
+          if (mattePanel) throw new SourceUnavailableError('asset', 'The graphic overlaps protected pixels or has no visible ink.');
         }
-        const finish = source.finish ?? 'print';
-        const surface = paintBrandMark(rgbCrop, asset, { kind: 'surface-quad', corners }, {
-          allowed: alpha, surface: { finish, panel: box },
-        });
-        if (!surface) throw new SourceUnavailableError('asset', 'The graphic overlaps protected pixels or has no visible ink.');
-        return {
-          ...rgbCrop,
-          data: surface.data,
-          surfaceAsset: {
-            asset: { width: asset.width, height: asset.height, data: asset.data.slice() },
-            finish,
-            insetPx: 2,
-          },
-        };
       }
     }
 

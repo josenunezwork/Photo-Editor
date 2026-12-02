@@ -1,3 +1,4 @@
+import { paidPatchPrompt } from '@/lib/automation/generalImage/paidPatchPrompt';
 import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Bytes } from '@/lib/automation/core/digest';
@@ -7,7 +8,7 @@ import type { MatteExpr, PixelRect, Raster, RunSourceFn } from '@/lib/automation
 import type { SceneModel } from '@/lib/automation/generalImage/sceneModel';
 import type { ScenePart } from '@/lib/automation/generalImage/sceneModelTypes';
 import { runSourceWithContext, SourceUnavailableError } from '@/lib/automation/generalImage/sources';
-import type { SourceExecutionContext } from '@/lib/automation/generalImage/sources/types';
+import type { AssetMarkReplaceContext, SourceExecutionContext } from '@/lib/automation/generalImage/sources/types';
 import type { GeneralImageLayerSourceRequest, GeneralImageLayerSourceResult, GeneralImageWorkerLayerSourceKind } from '@/lib/automation/generalImage/layerSourceProtocol';
 import { bytesToBase64, decodeGeneralImageBytes, decodeGeneralImagePixels, encodeGeneralImagePixels, isValidGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_REMOVAL_GRID } from '@/lib/automation/generalImage/operationRemoval';
@@ -20,7 +21,6 @@ import { sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfe
 import {
   assessCompositeGroundingDeficit,
   buildCompositeRegistrationMask,
-  buildCompositeRelightPrompt,
   fuseCompositeGenerativeGrounding,
   registerCompositeCandidate,
   type CompositeGenerativeGroundingDiagnostics,
@@ -41,6 +41,8 @@ interface ProgramWorkerSources {
   readonly upscale?: GeneralImageUpscaler;
   readonly allowCompositeRelight?: boolean | (() => boolean);
   readonly onCompositeRelightDiagnostics?: (diagnostics: CompositeGenerativeGroundingDiagnostics) => void;
+  readonly allowMarkReplaceCleanPlate?: boolean | (() => boolean);
+  readonly onMarkReplaceDiagnostics?: (diagnostics: Readonly<Record<string, unknown>>) => void;
   readonly dispatchGenerativeSource: (
     request: Parameters<NonNullable<SourceExecutionContext['runGenerative']>>[0],
     frame: NonNullable<Parameters<RunSourceFn>[4]>['frame'],
@@ -142,8 +144,12 @@ export function createGeneralImageProgramWorkerSources(worker: GeneralImageWorke
       return (src, crop, matte, ring, stage) =>
         workerSourcesForStage(dispatch, input, stage, signal, false)(src, crop, matte, ring);
     },
-    ...(dispatch && sceneModel && input.layerSources.includes('donor') ? {
-      cacheKey: (src: Parameters<RunSourceFn>[0]) => 'inpaint' in src && src.inpaint === 'donor' ? donorReadCacheKey(sceneModel) : undefined,
+    ...(sceneModel ? {
+      cacheKey: (src: Parameters<RunSourceFn>[0]) =>
+        (dispatch && input.layerSources.includes('donor') && 'inpaint' in src && src.inpaint === 'donor')
+        || ('asset' in src && src.fit === 'contain')
+          ? donorReadCacheKey(sceneModel)
+          : undefined,
     } : {}),
   });
 }
@@ -217,6 +223,128 @@ function groundedDonorExclusion(
   return excluded;
 }
 
+function isCompetingMarkKind(kind: string): boolean {
+  return (DONOR_COMPETING_MARK_KINDS as readonly string[]).includes(kind);
+}
+
+function buildAskMarkReplaceContext(input: {
+  readonly src: Parameters<RunSourceFn>[0];
+  readonly crop: Parameters<RunSourceFn>[1];
+  readonly matte: Uint8Array;
+  readonly stage: Parameters<RunSourceFn>[4];
+  readonly sceneModel: SceneModel | null;
+  readonly allowGenerative: boolean;
+  readonly allowMarkReplaceCleanPlate?: boolean | (() => boolean);
+  readonly hasWorkerMarkRemoval: boolean;
+  readonly onDiagnostics?: (diagnostics: Readonly<Record<string, unknown>>) => void;
+}): AssetMarkReplaceContext | undefined {
+  const { src, crop, matte, stage, sceneModel, allowGenerative, allowMarkReplaceCleanPlate, hasWorkerMarkRemoval, onDiagnostics } = input;
+  if (!('asset' in src) || src.fit !== 'contain') return undefined;
+  const atlas = stage?.atlas ?? (!stage?.frame ? sceneModel?.toPartAtlas() : undefined);
+  if (!atlas) return undefined;
+  const grid = stage?.grid ?? 'working';
+
+  const candidates = new Map<string, number | null>();
+  if (sceneModel && !stage?.frame) {
+    for (const part of groundedDonorParts(sceneModel)) {
+      candidates.set(part.name, sceneModel.getPickForPart(part.name));
+    }
+  }
+  for (const partId of atlas.listParts()) {
+    if (candidates.has(partId)) continue;
+    const meta = atlas.getPartMeta?.({ part: partId });
+    if (meta && meta.reliable && isCompetingMarkKind(meta.kind)) {
+      candidates.set(partId, meta.pick ?? null);
+    }
+  }
+  if (candidates.size === 0) return undefined;
+
+  const priorRemoved = stage?.priorRemovalWheres ?? [];
+  const oldMarkAlpha = new Uint8Array(crop.width * crop.height);
+  const activePartNames: string[] = [];
+  for (const [partName, pick] of candidates) {
+    if (priorRemoved.some(where => namesPositiveMattePart(where, partName, pick))) continue;
+    const ref = { part: partName };
+    const partMask = atlas.getMarkCore?.(ref, grid, crop.roi) ?? atlas.getMask(ref, grid, crop.roi);
+    if (!partMask || partMask.length !== oldMarkAlpha.length) continue;
+    let overlaps = false;
+    for (let i = 0; i < oldMarkAlpha.length; i++) {
+      if (partMask[i]! > 0 && matte[i]! > 0) {
+        oldMarkAlpha[i] = 255;
+        overlaps = true;
+      }
+    }
+    if (overlaps) activePartNames.push(partName);
+  }
+  if (activePartNames.length === 0) return undefined;
+
+  const personPartNames = new Set<string>();
+  if (sceneModel && !stage?.frame) {
+    for (const part of sceneModel.getPartsByKind('person')) {
+      if (!part.unreliable) personPartNames.add(part.name);
+    }
+  }
+  for (const partId of atlas.listParts()) {
+    const meta = atlas.getPartMeta?.({ part: partId });
+    if (partId === 'person' || meta?.kind === 'person') personPartNames.add(partId);
+  }
+  let personMask: Uint8Array | undefined;
+  for (const partName of personPartNames) {
+    const mask = atlas.getMask({ part: partName }, grid, crop.roi);
+    if (!mask || mask.length !== oldMarkAlpha.length) continue;
+    for (let i = 0; i < mask.length; i++) {
+      if (mask[i]! > 0) {
+        personMask ??= new Uint8Array(oldMarkAlpha.length);
+        personMask[i] = 255;
+      }
+    }
+  }
+
+  const resolveNativeOldMark = (output: Size, roi: PixelRect): Uint8Array | null => {
+    if (atlas.nativeSize.width !== output.width || atlas.nativeSize.height !== output.height) return null;
+    const out = new Uint8Array(roi.width * roi.height);
+    for (const partName of activePartNames) {
+      const ref = { part: partName };
+      const mask = atlas.getMarkCore?.(ref, 'native-roi', roi) ?? atlas.getMask(ref, 'native-roi', roi);
+      if (!mask || mask.length !== out.length) continue;
+      for (let i = 0; i < out.length; i++) if (mask[i]! > 0) out[i] = 255;
+    }
+    return out;
+  };
+
+  const resolveNativePersonMask = personPartNames.size > 0
+    ? (output: Size, roi: PixelRect): Uint8Array | null => {
+        if (atlas.nativeSize.width !== output.width || atlas.nativeSize.height !== output.height) return null;
+        let out: Uint8Array | null = null;
+        for (const partName of personPartNames) {
+          const mask = atlas.getMask({ part: partName }, 'native-roi', roi);
+          if (!mask || mask.length !== roi.width * roi.height) continue;
+          for (let i = 0; i < mask.length; i++) {
+            if (mask[i]! > 0) {
+              out ??= new Uint8Array(roi.width * roi.height);
+              out[i] = 255;
+            }
+          }
+        }
+        return out;
+      }
+    : undefined;
+
+  const canEscalateCleanPlate = allowGenerative && (typeof allowMarkReplaceCleanPlate === 'function'
+    ? allowMarkReplaceCleanPlate()
+    : allowMarkReplaceCleanPlate === true);
+
+  return {
+    oldMarkAlpha,
+    ...(personMask ? { personMask } : {}),
+    localMethod: hasWorkerMarkRemoval ? 'remove-mark' : 'donor',
+    allowCleanPlateEscalation: canEscalateCleanPlate,
+    resolveNativeOldMark,
+    ...(resolveNativePersonMask ? { resolveNativePersonMask } : {}),
+    ...(onDiagnostics ? { onDiagnostics } : {}),
+  };
+}
+
 function workerSourcesForStage(
   runLayerSource: WorkerDispatch | undefined,
   input: ProgramWorkerSources,
@@ -226,7 +354,8 @@ function workerSourcesForStage(
 ): RunSourceFn {
   const {
     source, workingBytes, nativeSize, assets, layerSources, sceneModel, taskId, upscale,
-    allowCompositeRelight, onCompositeRelightDiagnostics, dispatchGenerativeSource,
+    allowCompositeRelight, onCompositeRelightDiagnostics,
+    allowMarkReplaceCleanPlate, onMarkReplaceDiagnostics, dispatchGenerativeSource,
   } = input;
   const resolveAssetForSource = (assetId: string) => {
     const match = assets.find(asset => asset.id === assetId || (assetId === 'logo' && asset.role === 'reference'));
@@ -613,7 +742,8 @@ function workerSourcesForStage(
         try {
           generatedCrop = await dispatchGenerativeSource({
             cropOnly: true,
-            prompt: buildCompositeRelightPrompt(ctxWin.win.width, ctxWin.win.height),
+            patchKind: 'composite-relight',
+            prompt: paidPatchPrompt({ kind: 'composite-relight', width: ctxWin.win.width, height: ctxWin.win.height }),
             refs: [],
             rgbCrop: Object.freeze({ width: ctxWin.win.width, height: ctxWin.win.height, roi: ctxWin.win, data: ctxWin.rgba }),
             alpha: sendMask,
@@ -672,20 +802,33 @@ function workerSourcesForStage(
       }
     : undefined;
 
-  return (src, crop, matte, ring) =>
-      runSourceWithContext(src, crop, matte, ring, {
-        ...(sceneModel && !stage?.frame ? { sceneModel } : {}),
-        nativeSize: stage?.frame?.requestedSize ?? nativeSize,
-        fullPhoto: photo,
-        signal,
-        resolveAsset: resolveAssetForSource,
-        ...(dispatchWorkerRecolor ? { runWorkerRecolor: dispatchWorkerRecolor } : {}),
-        ...(dispatchWorkerMarkRemoval ? { runWorkerMarkRemoval: dispatchWorkerMarkRemoval } : {}),
-        ...(dispatchWorkerDonorInpaint ? { runWorkerDonorInpaint: dispatchWorkerDonorInpaint } : {}),
-        ...(dispatchWorkerLamaInpaint ? { runWorkerLamaInpaint: dispatchWorkerLamaInpaint } : {}),
-        ...(dispatchWorkerGroundComposite ? { runWorkerGroundComposite: dispatchWorkerGroundComposite } : {}),
-        ...(dispatchUpscale ? { runUpscale: dispatchUpscale } : {}),
-        // A source that can finish locally can also have a paid fallback. Competition has no authority to trigger it.
-        ...(allowGenerative ? { runGenerative: request => dispatchGenerativeSource(request, stage?.frame ?? null, stage?.raster ?? null) } : {}),
-      });
+  return (src, crop, matte, ring) => {
+    const markReplace = buildAskMarkReplaceContext({
+      src,
+      crop,
+      matte,
+      stage,
+      sceneModel,
+      allowGenerative,
+      allowMarkReplaceCleanPlate,
+      hasWorkerMarkRemoval: Boolean(dispatchWorkerMarkRemoval),
+      onDiagnostics: onMarkReplaceDiagnostics,
+    });
+    return runSourceWithContext(src, crop, matte, ring, {
+      ...(sceneModel && !stage?.frame ? { sceneModel } : {}),
+      nativeSize: stage?.frame?.requestedSize ?? nativeSize,
+      fullPhoto: photo,
+      signal,
+      resolveAsset: resolveAssetForSource,
+      ...(markReplace ? { markReplace } : {}),
+      ...(dispatchWorkerRecolor ? { runWorkerRecolor: dispatchWorkerRecolor } : {}),
+      ...(dispatchWorkerMarkRemoval ? { runWorkerMarkRemoval: dispatchWorkerMarkRemoval } : {}),
+      ...(dispatchWorkerDonorInpaint ? { runWorkerDonorInpaint: dispatchWorkerDonorInpaint } : {}),
+      ...(dispatchWorkerLamaInpaint ? { runWorkerLamaInpaint: dispatchWorkerLamaInpaint } : {}),
+      ...(dispatchWorkerGroundComposite ? { runWorkerGroundComposite: dispatchWorkerGroundComposite } : {}),
+      ...(dispatchUpscale ? { runUpscale: dispatchUpscale } : {}),
+      // A source that can finish locally can also have a paid fallback. Competition has no authority to trigger it.
+      ...(allowGenerative ? { runGenerative: request => dispatchGenerativeSource(request, stage?.frame ?? null, stage?.raster ?? null) } : {}),
+    });
+  };
 }

@@ -1,7 +1,7 @@
 import { WorkerComputePool, withWorkerComputePool } from './computePool';
 import * as computePool from './computePool';
 import * as jpegDecode from './geminiJpegDecode';
-import { GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION as diagnosticRevision } from '@/lib/automation/generalImage/errors';
+import { GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION as diagnosticRevision, parseGeneralImageImageResponseDiagnostic } from '@/lib/automation/generalImage/errors';
 import { describe, expect, it, vi } from 'vitest';
 import * as jpeg from 'jpeg-js';
 import { parseGeneralImageServiceResult } from '@/lib/automation/generalImage/protocol';
@@ -9,11 +9,11 @@ import { hasExpectedGeminiJpegGeometry } from './geminiJpegDecode';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
-import { createExperimentalGeminiFullFrameImageService, createGeminiFullFrameImageService, createGeminiImageService, GEMINI_IMAGE_MIN_RESERVATION_MICROS, GEMINI_REGIONAL_MIN_SERVICE_CEILING_MICROS } from './geminiImageService';
+import { createExperimentalGeminiFullFrameImageService, createGeminiFullFrameImageService, createGeminiImageService, GEMINI_IMAGE_MIN_RESERVATION_MICROS, GEMINI_REGIONAL_MIN_SERVICE_CEILING_MICROS, summarizeGeminiResponseEnvelope } from './geminiImageService';
 import { createInMemoryImageReservationLedger } from './imageReservationLedger';
 import { ImageServiceFailure, isImageQuotaRefusal } from './imageServiceFailure';
 import { createPaidImageCallRunner, getAdapterSettlementEvidence } from './paidImageCall';
-import { geminiImageCostBound, geminiImagePublishedPrice } from './imagePrices';
+import { geminiImageCostBound, geminiImagePublishedPrice, geminiRegional2KCostBound, geminiRegionalLowCostBound } from './imagePrices';
 import { createGeminiFrameMapping, mapGeminiFullFrame, pasteGeminiFullFrame, prepareGeminiFullFrame } from './geminiFrameMapping';
 import { restoreGenerativeDetail } from './generativeDetailRestoration';
 import { guardGenerativeDetail } from './localDetailGuard';
@@ -269,11 +269,18 @@ describe('Gemini scope-specific pricing', () => {
     }, () => adapter.imageEdit(scoped, signal()))).rejects.toMatchObject({ dispatch: 'sent' });
     const posts = fetcher.mock.calls.filter(([, init]) => init?.method === 'POST');
     expect(posts).toHaveLength(1);
-    expect(JSON.parse(String(posts[0]![1]?.body))).toMatchObject({
-      input: [{ type: 'text' }, { type: 'image' }, { type: 'text' }, { type: 'image' }],
-      generation_config: { max_output_tokens: 2048, thinking_level: 'minimal', tool_choice: 'none' },
+    const body = JSON.parse(String(posts[0]![1]?.body)) as { input: Array<{ type: string; text?: string }> };
+    expect(body).toMatchObject({
+      input: [{ type: 'text', text: expect.stringMatching(/^Image 1:/u) }, { type: 'image' },
+        { type: 'text', text: expect.stringMatching(/^Image 2:/u) }, { type: 'image' },
+        { type: 'text', text: expect.stringMatching(/^Generate the edited/u) }],
+      generation_config: { max_output_tokens: 3072, thinking_level: 'medium', tool_choice: 'none' },
       response_format: { image_size: imageSize },
     });
+    const dimensions = /\((\d+)x(\d+) px\)/u.exec(body.input[0]!.text!)!;
+    const textBytes = body.input.reduce((total, part) => total + Buffer.byteLength(part.text ?? ''), 0);
+    const costBound = imageSize === '1K' ? geminiRegionalLowCostBound : geminiRegional2KCostBound;
+    expect(quote).toBe(costBound(model, Number(dimensions[1]), Number(dimensions[2]), textBytes, 'medium'));
     expect(quote).toBeGreaterThan(0);
     expect(quote).toBeLessThanOrEqual(allowance);
     fetcher.mockClear();
@@ -297,9 +304,55 @@ describe('Gemini scope-specific pricing', () => {
     expect(fetcher).not.toHaveBeenCalled();
     await expect(adapter.imageEdit(fullFrame, signal())).rejects.toMatchObject({ dispatch: 'sent' });
     expect(JSON.parse(String(fetcher.mock.calls[0]![1]?.body))).toMatchObject({
-      generation_config: { max_output_tokens: 4096 }, response_format: { image_size: '2K' },
+      generation_config: { max_output_tokens: 4096, thinking_level: 'minimal', tool_choice: 'none' }, response_format: { image_size: '2K' },
     });
     console.info('Gemini full-frame cap: reached=2 triggered=2 adversarialRejected=1');
+  });
+
+  it('selects task-aware thinking_level and matching regional quote across all patch kinds', async () => {
+    const cases = [
+      { patchKind: 'remove' as const, prompt: 'Continue the brushed metal surface.', cropOnly: true as const, expectedThinking: 'medium' as const, expectedMaxOut: 3072 },
+      { patchKind: 'clean-plate' as const, prompt: 'Restore blank metal.', cropOnly: true as const, expectedThinking: 'medium' as const, expectedMaxOut: 3072 },
+      { patchKind: 'surgical-repair' as const, prompt: 'broken-rail-or-silhouette', cropOnly: true as const, expectedThinking: 'medium' as const, expectedMaxOut: 3072 },
+      { patchKind: 'add-integrate' as const, prompt: 'a matte black recessed door handle', cropOnly: true as const, expectedThinking: 'medium' as const, expectedMaxOut: 3072 },
+      { patchKind: 'outpaint-frame' as const, prompt: 'Continue the studio floor.', cropOnly: false as const, expectedThinking: 'medium' as const, expectedMaxOut: 4096 },
+      { patchKind: 'composite-relight' as const, prompt: 'Ground the cabinet onto the concrete floor.', cropOnly: true as const, expectedThinking: 'minimal' as const, expectedMaxOut: 3072 },
+      { patchKind: 'paste-harmonize' as const, prompt: 'Blend the pasted patch lighting.', cropOnly: true as const, expectedThinking: 'minimal' as const, expectedMaxOut: 3072 },
+    ];
+    const quotes = new Map<string, number>();
+    for (const item of cases) {
+      let sentBody = null as { input: Array<{ type: string; text?: string }>; generation_config: Record<string, unknown> } | null;
+      const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+        if (init?.method !== 'POST') return catalog();
+        sentBody = JSON.parse(String(init.body)) as typeof sentBody;
+        return Response.json({}, { status: 500 });
+      });
+      const adapter = createGeminiFullFrameImageService({ apiKey: 'fixture', imageSize: '1K', maxCostMicrosPerCall: cap, fetcher });
+      const imageService = await adapter.status(signal());
+      let quote = 0;
+      const req: GeneralImageServiceRequest = item.cropOnly
+        ? { ...regionalRequest, prompt: item.prompt, patchKind: item.patchKind, imageService, quality: 'low', maxCostMicros: GEMINI_REGIONAL_MIN_SERVICE_CEILING_MICROS }
+        : { ...request, source: regionalRequest.source, mask: regionalRequest.mask, prompt: item.prompt, patchKind: item.patchKind, imageService, maxCostMicros: cap };
+      await expect(withImageEscalationAudit(imageService, async evidence => {
+        quote = evidence.quotedMicros;
+        return true;
+      }, () => adapter.imageEdit(req, signal()))).rejects.toMatchObject({ dispatch: 'sent' });
+      expect(sentBody?.generation_config).toEqual({
+        max_output_tokens: item.expectedMaxOut,
+        thinking_level: item.expectedThinking,
+        tool_choice: 'none',
+      });
+      if (item.cropOnly) {
+        const dimensions = /\((\d+)x(\d+) px\)/u.exec(sentBody!.input[0]!.text!)!;
+        const textBytes = sentBody!.input.reduce((total, part) => total + Buffer.byteLength(part.text ?? ''), 0);
+        expect(quote).toBe(geminiRegionalLowCostBound(model, Number(dimensions[1]), Number(dimensions[2]), textBytes, item.expectedThinking));
+        expect(quote).toBeLessThanOrEqual(GEMINI_REGIONAL_MIN_SERVICE_CEILING_MICROS);
+        quotes.set(item.patchKind, quote);
+      }
+    }
+    expect(quotes.get('paste-harmonize')!).toBeLessThan(quotes.get('remove')!);
+    expect(quotes.get('composite-relight')!).toBeLessThan(quotes.get('surgical-repair')!);
+    console.info(`Gemini task-aware thinking_level: reached=${cases.length} medium=5 minimal=2`);
   });
 
   it('admits thirteen $0.15 holds under a $2.00 ledger ceiling and refuses the fourteenth', async () => {
@@ -476,6 +529,75 @@ describe('closed Gemini response diagnostics', () => {
       expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
     } finally { decode.mockRestore(); }
   });
+  it('exposes closed finishReason and stepSummary when response-envelope or image-count fires without leaking provider text', async () => {
+    const envelopeCases = [
+      {
+        label: 'incomplete MAX_TOKENS text-only reply',
+        body: {
+          status: 'incomplete',
+          model,
+          incomplete_details: { reason: 'max_tokens' },
+          steps: [
+            { type: 'thought', signature: 'sig' },
+            { type: 'model_output', content: [{ type: 'text', text: 'Private refusal prose AIzaSySecretKey123456' }] },
+          ],
+          usage: { total_output_tokens: 782, total_thought_tokens: 410 },
+        },
+        reason: 'response-envelope',
+        finishReason: 'MAX_TOKENS',
+        stepSummary: 'status=incomplete;model=match;steps=2(thought:1,model_output:1[text:1]);out=782;thought_tok=410',
+      },
+      {
+        label: 'completed text-only reply with zero images',
+        body: {
+          status: 'completed',
+          model,
+          finish_reason: 'NO_IMAGE',
+          steps: [{ type: 'model_output', content: [{ type: 'text', text: 'Here is a text answer instead of an image.' }] }],
+          usage: { total_output_tokens: 583, total_thought_tokens: 0 },
+        },
+        reason: 'image-count',
+        finishReason: 'NO_IMAGE',
+        stepSummary: 'status=completed;model=match;steps=1(model_output:1[text:1]);out=583;thought_tok=0',
+      },
+      {
+        label: 'unknown finishReason sanitized to UNKNOWN',
+        body: {
+          status: 'failed',
+          model: 'private-wrong-model',
+          finishReason: 'AIzaSyLeakedReasonSecret123',
+          steps: [{ type: 'function_call', name: 'unexpected' }],
+        },
+        reason: 'response-envelope',
+        finishReason: 'UNKNOWN',
+        stepSummary: 'status=failed;model=mismatch;steps=1(function_call:1)',
+      },
+    ] as const;
+
+    for (const item of envelopeCases) {
+      const fetcher = vi.fn<typeof fetch>(async (_url, init) =>
+        init?.method === 'POST' ? new Response(JSON.stringify(item.body), { status: 200 }) : catalog());
+      const rejected = await service(fetcher).imageEdit({ ...request, mask: null }, signal()).catch((error: unknown) => error) as ImageServiceFailure;
+      expect(rejected).toMatchObject({
+        name: 'ImageServiceFailure',
+        kind: 'invalid',
+        dispatch: 'sent',
+        diagnostic: {
+          revision: diagnosticRevision,
+          reason: item.reason,
+          finishReason: item.finishReason,
+          stepSummary: item.stepSummary,
+        },
+      });
+      expect(parseGeneralImageImageResponseDiagnostic(rejected.diagnostic)).toEqual(rejected.diagnostic);
+      const serialized = JSON.stringify(rejected);
+      expect(serialized).not.toContain('AIzaSy');
+      expect(serialized).not.toContain('Private refusal prose');
+      expect(serialized).not.toContain('private-wrong-model');
+    }
+    expect(summarizeGeminiResponseEnvelope(null, model)).toEqual({ stepSummary: 'payload=non-object' });
+  });
+
   it('preserves Stop when a fully read response also contains malformed JSON', async () => {
     const abort = new AbortController();
     const fetcher = vi.fn<typeof fetch>(async (_url, init) => {

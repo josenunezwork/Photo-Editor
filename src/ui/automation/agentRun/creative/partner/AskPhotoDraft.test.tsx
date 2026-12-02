@@ -220,6 +220,16 @@ describe('MAGIC1 A1 item 2: the photo marks the draft', () => {
       expect(toggle.getAttribute('aria-pressed')).toBe('false');
       expect(onInput).not.toHaveBeenCalled();
     }
+    // From the Ask box the first Escape closes the loupe and leaves focus in the box; the next leaves the box as before.
+    const composer = document.querySelector<HTMLTextAreaElement>('[data-ask-composer="true"]')!;
+    await open();
+    composer.focus();
+    fireEvent.keyDown(composer, { key: 'Escape' });
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    expect(document.activeElement).toBe(composer);
+    fireEvent.keyDown(composer, { key: 'Escape' });
+    expect(document.activeElement).toBe(bar());
+    expect(onInput).not.toHaveBeenCalled();
     // A held key ends at the loupe: its repeats never reach Discard.
     await open();
     fireEvent.keyDown(toggle, { key: 'Escape' });

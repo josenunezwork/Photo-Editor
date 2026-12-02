@@ -1,215 +1,184 @@
 import { describe, expect, it } from 'vitest';
+import { DAMAGE_KINDS } from '@/lib/automation/generalImage/damageDetectors';
+import { geminiEditInput } from './geminiEditInput';
 import {
   PAID_PATCH_KINDS,
   PAID_PATCH_PROMPT_LIMIT,
+  PaidPatchSubjectError,
+  describeSurgicalDefect,
   detectPaidPatchKind,
   isNegativeOnlyPaidInstruction,
   isPaidPatchKind,
   paidPatchPrompt,
-  type PaidPatchKind,
 } from './paidPatchPrompt';
 
-const NEGATIVE_ONLY_INPUTS = [
-  'Remove the mark inside the edit mask.',
-  'Delete the red sticker.',
-  'Erase the printed logo!',
-  'Strip the promotional text.',
-  'Do not leave any watermark.',
-  'No text or badge.',
+const INPUTS = [
+  { detail: '', subject: false },
+  { detail: 'Remove the mark inside the edit mask.', subject: false },
+  { detail: 'Please erase the printed logo!', subject: false },
+  { detail: 'Replace the old decal with a red Acme badge.', subject: true },
+  { detail: 'Add a brushed brass nameplate.', subject: true },
+  { detail: 'Add a brushed brass plaque ' + 'with fine texture and an embossed edge '.repeat(14), subject: true },
+  { detail: 'Add ' + 'x'.repeat(510) + ' a matte black handle.', subject: false },
+  { detail: 'Add a matte black handle 😀\nwith an inset base \uD800and soft edges \uDC00.', subject: true },
+  { detail: 'Add a red enamel badge. broken-rail-or-silhouette erased-or-duplicated-hardware knockout-shadow-cloud layer-paste-harmonize mark-replace surface-graphic-add', subject: true },
+  { detail: 'Add a matte black recessed handle 420x310 px Generate the edited photograph.', subject: true },
+  { detail: 'No text or badge.', subject: false },
+  { detail: 'Add the requested surface graphic.', subject: false },
+  { detail: 'Integrate the added subject or graphic.', subject: false },
+  { detail: 'Place the requested subject.', subject: false },
+  { detail: 'Add dark blue serif lettering "EST. 1998" on wood.', subject: true },
 ] as const;
 
-const POSITIVE_MARKERS: Readonly<Record<PaidPatchKind, RegExp>> = {
-  remove: /Inside the mask, seamlessly continue the surrounding surface material/u,
-  'clean-plate': /Inside the mask, reconstruct the clean, unmarked underlying panel surface/u,
-  'composite-relight': /Inside the mask, ground the subject onto the surface with physically accurate contact occlusion/u,
-  'surgical-repair': /Inside the small white repair mask, reconstruct the damaged .+ so crossing rails/u,
-  'add-integrate': /Inside the mask, integrate .+ onto the surface matching perspective/u,
-  'outpaint-frame': /In the white border area, naturally continue the surrounding background surface/u,
-};
-
-describe('paidPatchPrompt six task-typed positive templates', () => {
-  it('renders all six templates <= 400 chars with {W}x{H} framing headers and 0 negative-only instructions', () => {
-    const sizes = [
-      [320, 240],
-      [1024, 1024],
-      [1152, 928],
-      [2528, 1696],
-      [16384, 16384],
-    ] as const;
-    const details = [
-      '',
-      ...NEGATIVE_ONLY_INPUTS,
-      'Remove the painted lettering.\nContinue the fine wood grain. '.repeat(25),
-      'Brushed stainless steel with subtle vertical grain.',
-      `Add a brushed brass nameplate ${'😀'.repeat(120)}`,
-    ];
-
-    let reached = 0;
-    let triggered = 0;
-    let negativeOnlyOutputs = 0;
-
+describe('paidPatchPrompt and Gemini wire matrix', () => {
+  it('checks all seven kinds, five carrier sizes and fifteen inputs with and without reference evidence', () => {
+    const sizes = [[320, 240], [1024, 1024], [1152, 928], [2528, 1696], [16384, 16384]] as const;
+    let attempted = 0;
+    let serialized = 0;
+    let refused = 0;
     for (const kind of PAID_PATCH_KINDS) {
       for (const [width, height] of sizes) {
-        for (const detail of details) {
-          reached += 1;
-          const prompt = paidPatchPrompt(detail, {
-            kind,
-            width,
-            height,
-            ...(kind === 'surgical-repair' ? { defectKind: 'broken rail and door junction' } : {}),
-          });
-          expect(prompt.length, `${kind} ${width}x${height}`).toBeLessThanOrEqual(PAID_PATCH_PROMPT_LIMIT);
-          expect(prompt).not.toMatch(/[\r\n]/u);
-          expect(prompt).not.toMatch(/[\uD800-\uDBFF]$/u);
-          expect(prompt).toContain(`(${width}x${height} px)`);
-          expect(prompt).toMatch(POSITIVE_MARKERS[kind]);
-          expect(prompt).not.toMatch(/^(?:remove|delete|erase|strip)\b/iu);
-          expect(prompt).not.toContain('Remove the mark inside the edit mask.');
-          expect(detectPaidPatchKind(prompt)).toBe(kind);
-          if (isNegativeOnlyPaidInstruction(prompt)) negativeOnlyOutputs += 1;
-          if (kind === 'outpaint-frame') {
-            expect(prompt).toMatch(new RegExp(`^Full-bleed canvas \\(${width}x${height} px\\) extending an existing photograph;`));
-          } else {
-            expect(prompt).toMatch(new RegExp(`^Magnified crop \\(${width}x${height} px\\) of a `));
+        for (const { detail, subject } of INPUTS) {
+          attempted++;
+          const options = { kind, width, height, detail, defectKind: 'broken-rail-or-silhouette' };
+          if (kind === 'add-integrate' && !subject) {
+            expect(() => paidPatchPrompt(options), detail).toThrow(PaidPatchSubjectError);
+            refused++;
+            continue;
           }
-          triggered += 1;
+          const prompt = paidPatchPrompt(options);
+          expect(prompt, detail.slice(0, 80)).toMatch(new RegExp(`^Generate the edited ${width}x${height} px .+\\.$`, 'u'));
+          expect(prompt.length).toBeLessThanOrEqual(PAID_PATCH_PROMPT_LIMIT);
+          expect(prompt).not.toMatch(/[\r\n\uD800-\uDFFF]/u);
+          expect(detectPaidPatchKind(prompt)).toBe(kind);
+          expect(paidPatchPrompt(prompt)).toBe(prompt);
+          expect(paidPatchPrompt(prompt, { width: 1024, height: 1024 })).toMatch(/^Generate the edited 1024x1024 px /u);
+          expect(isNegativeOnlyPaidInstruction(prompt)).toBe(false);
+
+          for (const withReference of [false, true]) {
+            const context = withReference
+              ? [{ type: 'text', text: 'Read-only reference.' }, { type: 'image', mime_type: 'image/png', data: 'REF=' }]
+              : [];
+            const input = geminiEditInput({ width, height, focused: true, sourcePngBase64: 'SRC=', maskPngBase64: 'MASK', context, prompt });
+            const raw = JSON.stringify({ input });
+            expect(input.map(part => part.type)).toEqual(withReference
+              ? ['text', 'image', 'text', 'image', 'text', 'image', 'text']
+              : ['text', 'image', 'text', 'image', 'text']);
+            expect(input[0]!.text).toMatch(/^Image 1: source photograph crop/u);
+            expect(input[1]!.data).toBe('SRC=');
+            expect(input[2]!.text).toMatch(/^Image 2: edit mask/u);
+            expect(input[3]!.data).toBe('MASK');
+            if (withReference) {
+              expect(input[4]!.text).toBe('Image 3: Read-only reference.');
+              expect(input[5]!.data).toBe('REF=');
+            }
+            expect(input.at(-1)!.text).toBe(prompt);
+            expect(raw.match(/Generate the edited/gu)).toHaveLength(1);
+            expect(raw.match(/\d+x\d+/gu)).toEqual([`${width}x${height}`, `${width}x${height}`]);
+            expect(raw).not.toMatch(/broken-rail-or-silhouette|erased-or-duplicated-hardware|knockout-shadow-cloud|layer-paste-harmonize|mark-replace|surface-graphic-add/u);
+            if (kind === 'clean-plate') expect(raw).not.toContain('Acme');
+            serialized++;
+          }
         }
       }
     }
-
-    expect(negativeOnlyOutputs).toBe(0);
-    console.info(`paidPatchPrompt matrix: reached=${reached} triggered=${triggered} negativeOnlyOutputs=${negativeOnlyOutputs}`);
+    expect({ attempted, refused, serialized }).toEqual({ attempted: 525, refused: 40, serialized: 970 });
+    console.info(`paidPatchPrompt matrix: attempted=${attempted} refused=${refused} serialized=${serialized}`);
   });
 
-  it('keeps clean-plate strictly blank of replacement logo wording and strips negative-only removal clauses', () => {
-    const cleanPlate = paidPatchPrompt('Replace the old decal with the Acme Brand logo in red.', {
-      kind: 'clean-plate',
-      width: 1024,
-      height: 1024,
-    });
-    expect(cleanPlate).toContain('Magnified crop (1024x1024 px) of a real photograph;');
-    expect(cleanPlate).toContain('Leave the masked area completely blank of text or logos.');
-    expect(cleanPlate).not.toContain('Acme');
-    expect(cleanPlate).not.toContain('Replace');
-    expect(cleanPlate.length).toBeLessThanOrEqual(PAID_PATCH_PROMPT_LIMIT);
-
-    const removeMixed = paidPatchPrompt('Remove the painted lettering.\nContinue the fine wood grain.', {
-      kind: 'remove',
-      width: 1152,
-      height: 928,
-    });
-    expect(removeMixed).not.toContain('Remove the painted lettering.');
-    expect(removeMixed).toContain('Continue the fine wood grain.');
-    expect(removeMixed.length).toBeLessThanOrEqual(PAID_PATCH_PROMPT_LIMIT);
-
-    const removeConjunction = paidPatchPrompt('Remove the printed mark and continue the brushed steel.', {
-      kind: 'remove',
-      width: 1024,
-      height: 1024,
-    });
-    expect(removeConjunction).not.toContain('Remove the printed mark');
-    expect(removeConjunction).toContain('Continue the brushed steel.');
-
-    const removeNegativeOnly = paidPatchPrompt('Remove the red sticker.', {
-      kind: 'remove',
-      width: 1024,
-      height: 1024,
-    });
-    expect(removeNegativeOnly.endsWith('Add no new text, numbers, or objects.')).toBe(true);
-    expect(removeNegativeOnly).not.toContain('Remove the red sticker');
+  it('keeps whole words and complete framing when an optional hint exceeds its slot', () => {
+    const detail = 'Continue the brushed steel grain ' + 'in alternating long ribbons '.repeat(20);
+    const prompt = paidPatchPrompt(detail, { kind: 'remove', width: 1024, height: 1024 });
+    const hint = /, with (.+?)\. Match/u.exec(prompt)?.[1];
+    expect(hint).toBeDefined();
+    expect(detail).toContain(`${hint} `);
+    expect(prompt).toMatch(/all unmasked pixels, including locks, labels, and hardware, identical\.$/u);
+    expect(paidPatchPrompt('Remove the mark and continue the brushed steel.')).toContain('with the brushed steel.');
+    expect(paidPatchPrompt('Remove the red sticker.')).not.toContain('red sticker');
+    expect(paidPatchPrompt('Add dark blue serif lettering "EST. 1998" on wood.', { kind: 'add-integrate' }))
+      .toContain('lettering "EST. 1998" on wood');
   });
 
-  it('formats surgical-repair defectKind, add-integrate subject, composite-relight, and outpaint-frame cleanly', () => {
-    const surgical = paidPatchPrompt('', {
-      kind: 'surgical-repair',
-      defectKind: 'erased lock bevel.',
-      width: 1200,
-      height: 896,
-    });
-    expect(surgical).toContain('Magnified crop (1200x896 px) of a photograph;');
-    expect(surgical).toContain('reconstruct the damaged erased lock bevel so crossing rails');
-    expect(surgical).toContain('Duplicate no adjacent numbers or stamps.');
-    expect(surgical.length).toBeLessThanOrEqual(PAID_PATCH_PROMPT_LIMIT);
-
-    const surgicalFallback = paidPatchPrompt('Remove the artifact.', {
-      kind: 'surgical-repair',
-      width: 1024,
-      height: 1024,
-    });
-    expect(surgicalFallback).toContain('reconstruct the damaged surface so crossing rails');
-
-    const add = paidPatchPrompt('Add a brushed brass plaque.', {
-      kind: 'add-integrate',
-      width: 1024,
-      height: 1024,
-    });
-    expect(add).toContain('Inside the mask, integrate a brushed brass plaque onto the surface matching perspective');
-    expect(add).not.toContain('integrate Add');
-    expect(add.length).toBeLessThanOrEqual(PAID_PATCH_PROMPT_LIMIT);
-
-    const relight = paidPatchPrompt('Move the product left.', {
-      kind: 'composite-relight',
-      width: 1264,
-      height: 848,
-    });
-    expect(relight).toContain('Magnified crop (1264x848 px) of a real photograph;');
-    expect(relight).toContain('Do not move or reshape the subject.');
-    expect(relight).not.toContain('Move the product left');
-
-    const outpaint = paidPatchPrompt('Soft studio cyclorama wall.', {
-      kind: 'outpaint-frame',
-      width: 2528,
-      height: 1696,
-    });
-    expect(outpaint).toContain('Full-bleed canvas (2528x1696 px) extending an existing photograph;');
-    expect(outpaint).toContain('Soft studio cyclorama wall.');
-    expect(outpaint.length).toBeLessThanOrEqual(PAID_PATCH_PROMPT_LIMIT);
+  it.each([
+    ['residual-ink-sliver', 'edge where a residual ink sliver remains'],
+    ['broken-rail-or-silhouette', 'broken crossing rail'],
+    ['erased-or-duplicated-hardware', 'fasteners, or printing to match intact neighbouring units'],
+    ['knockout-shadow-cloud', 'dark shadow smudge'],
+    ['smooth-seam-step', 'visible seam step'],
+    ['rim-halo-or-wiped-grain', 'rim halo and wiped surface grain'],
+    ['unknown-slug', 'damaged surface, crossing edges, and seams'],
+  ])('describes %s in plain language', (defectKind, description) => {
+    const prompt = paidPatchPrompt({ kind: 'surgical-repair', defectKind, width: 1024, height: 1024 });
+    expect(prompt).toContain(description);
+    expect(prompt).toContain('brightness, contrast, and white balance');
+    expect(prompt).not.toContain(defectKind);
+    expect(prompt).not.toContain('Duplicate no');
   });
 
-  it('is idempotent and re-frames crop templates cleanly to provider carrier dimensions without double-wrapping', () => {
-    const cases: readonly { readonly kind: PaidPatchKind; readonly detail: string; readonly defectKind?: string }[] = [
-      { kind: 'remove', detail: 'Vertical brushed metal.' },
-      { kind: 'clean-plate', detail: 'Replace old badge with new brand.' },
-      { kind: 'composite-relight', detail: 'Studio floor.' },
-      { kind: 'surgical-repair', detail: '', defectKind: 'broken horizontal rail' },
-      { kind: 'add-integrate', detail: 'a matte black handle' },
-      { kind: 'outpaint-frame', detail: 'Warm concrete floor.' },
-    ];
+  it('gives cutouts grounding instructions and gives pasted layers photometric instructions', () => {
+    const ground = paidPatchPrompt({ kind: 'composite-relight' });
+    const paste = paidPatchPrompt({ kind: 'paste-harmonize' });
+    expect(ground).toContain('contact occlusion');
+    expect(ground).not.toContain('white balance');
+    expect(paste).toContain('exposure, white balance, shading, and micro-grain');
+    expect(paste).toContain('existing grain, lines, and structural detail');
+    expect(paste).not.toContain('cast shadow');
+  });
 
-    for (const entry of cases) {
-      const cropPrompt = paidPatchPrompt(entry.detail, {
-        kind: entry.kind,
-        width: 420,
-        height: 310,
-        ...(entry.defectKind ? { defectKind: entry.defectKind } : {}),
+  it('upgrades structured briefs from an older client and refuses its placeholder subject', () => {
+    const lead = 'Magnified crop (280x220 px) of a real photograph; keep exact framing, scale, and every pixel outside the white mask unchanged. ';
+    const plate = lead + 'Inside the mask, reconstruct the clean, unmarked underlying panel surface with continuous shading, bevels, seams, and grain so a new label can be placed later. Leave the masked area completely blank of text or logos.';
+    expect(detectPaidPatchKind(plate)).toBe('clean-plate');
+    expect(paidPatchPrompt(plate, { width: 1024, height: 1024 })).toMatch(/^Generate the edited 1024x1024 px photograph.+blank, unmarked substrate/u);
+    const addition = lead + 'Inside the mask, integrate the requested subject onto the surface matching perspective, directional light, contact shadow, colour temperature, and camera grain. Keep all unmarked edges and hardware untouched.';
+    expect(detectPaidPatchKind(addition)).toBe('add-integrate');
+    expect(() => paidPatchPrompt(addition)).toThrow(PaidPatchSubjectError);
+    const surgery = lead + 'Inside the small white repair mask, reconstruct the damaged panel hardware, fastener, or printed plate so crossing rails align. Duplicate no adjacent numbers or stamps.';
+    expect(paidPatchPrompt(surgery, { width: 1024, height: 1024 })).toBe(paidPatchPrompt({
+      kind: 'surgical-repair', defectKind: 'erased-or-duplicated-hardware', width: 1024, height: 1024,
+    }));
+  });
+
+  it.each([
+    'replace the marked area with the requested surface graphic',
+    'integrate the added subject or graphic naturally onto the photographed surface',
+  ])('refuses an older pilot brief that asked to %s', placeholder => {
+    const detail = `Magnified crop of an existing photograph. Inside the mask, ${placeholder}.`;
+    expect(() => paidPatchPrompt({ kind: 'add-integrate', width: 1152, height: 928, detail })).toThrow(PaidPatchSubjectError);
+  });
+
+  it('admits seven patch kinds and rejects unknown values', () => {
+    expect(PAID_PATCH_KINDS).toHaveLength(7);
+    for (const kind of PAID_PATCH_KINDS) expect(isPaidPatchKind(kind)).toBe(true);
+    expect(isPaidPatchKind('bad')).toBe(false);
+    expect(isPaidPatchKind(undefined)).toBe(false);
+    expect(() => paidPatchPrompt({ kind: 'bad' as never })).toThrow(TypeError);
+  });
+
+  it('keeps the repair phrase for every DamageKind when compiling the carrier brief', () => {
+    for (const slug of DAMAGE_KINDS) {
+      const phrase = describeSurgicalDefect(slug);
+      expect(phrase).not.toBe(describeSurgicalDefect('unknown-slug'));
+      expect(phrase).not.toContain('-');
+      const cropPrompt = paidPatchPrompt('Repair the measured damage.', {
+        kind: 'surgical-repair',
+        defectKind: slug,
+        width: 256,
+        height: 256,
       });
-      // Idempotent when called again without options.
-      expect(paidPatchPrompt(cropPrompt)).toBe(cropPrompt);
-      // Carrier re-framing preserves kind and detail/defectKind while updating only {W}x{H}.
-      const carrierPrompt = paidPatchPrompt(cropPrompt, { width: 1152, height: 928 });
-      expect(carrierPrompt).toContain('(1152x928 px)');
-      expect(carrierPrompt).not.toContain('(420x310 px)');
-      expect(detectPaidPatchKind(carrierPrompt)).toBe(entry.kind);
+      expect(cropPrompt).not.toContain(slug);
+      expect(cropPrompt).toContain(phrase);
+      expect(cropPrompt.length).toBeLessThanOrEqual(PAID_PATCH_PROMPT_LIMIT);
+      expect(detectPaidPatchKind(cropPrompt)).toBe('surgical-repair');
+
+      const carrierPrompt = paidPatchPrompt(cropPrompt, { width: 1024, height: 1024 });
+      expect(carrierPrompt).not.toContain(slug);
+      expect(carrierPrompt).toMatch(/^Generate the edited 1024x1024 px /u);
+      expect(carrierPrompt).not.toContain('256x256 px');
+      expect(carrierPrompt).toContain(phrase);
+      expect(carrierPrompt).not.toContain('Duplicate no adjacent numbers or stamps.');
+      expect(detectPaidPatchKind(carrierPrompt)).toBe('surgical-repair');
       expect(carrierPrompt.length).toBeLessThanOrEqual(PAID_PATCH_PROMPT_LIMIT);
-      expect((carrierPrompt.match(/Magnified crop|Full-bleed canvas/gu) ?? []).length).toBe(1);
     }
-  });
-
-  it('rejects invalid kinds fail-closed and classifies negative-only strings accurately', () => {
-    const invalidKinds = ['invalid', 'replace', '', null, 42];
-    let adversarialRejected = 0;
-
-    for (const bad of invalidKinds) {
-      expect(isPaidPatchKind(bad)).toBe(false);
-      expect(() => paidPatchPrompt('Surface grain.', { kind: bad as PaidPatchKind })).toThrow(TypeError);
-      adversarialRejected += 1;
-    }
-
-    for (const negative of NEGATIVE_ONLY_INPUTS) {
-      expect(isNegativeOnlyPaidInstruction(negative)).toBe(true);
-    }
-    expect(isNegativeOnlyPaidInstruction('Continue the brushed aluminum surface.')).toBe(false);
-    expect(adversarialRejected).toBe(invalidKinds.length);
-    console.info(`paidPatchPrompt guard: reached=${invalidKinds.length} triggered=${invalidKinds.length} adversarialRejected=${adversarialRejected}`);
   });
 });

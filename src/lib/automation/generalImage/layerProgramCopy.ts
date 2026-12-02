@@ -10,6 +10,15 @@ export const GENERAL_IMAGE_LAYER_PROGRAM_COPY = /*#__PURE__*/ Object.freeze({
   protectedContentUnresolved: 'I couldn’t separate what you want to keep from the area to edit.',
   lookExplanation: 'An advisory check flagged something worth inspecting. Keep this draft as it is or choose a fix below.',
   repairDoubtAction: 'Try fixing this',
+  /** A fix that puts in the next-best version this device already made and checked; each label says what differs. */
+  alternativeFix: Object.freeze({
+    texture: 'Try the version that copies nearby texture',
+    smoothFill: 'Try the smooth-fill version',
+    colourEdges: 'Try different edges for the new colour',
+    shadow: 'Try the other shadow',
+    other: 'Try the next-best version',
+    description: 'Shows the next-best version already made and checked on this computer for this part of the photo.',
+  }),
   verdictPartial: 'Best draft so far',
   verdictNoDraft: 'Couldn’t finish',
   verdictChecking: 'Checking the draft…',

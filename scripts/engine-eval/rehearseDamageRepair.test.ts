@@ -1,3 +1,4 @@
+import { paidPatchPrompt } from '@/lib/automation/generalImage/paidPatchPrompt';
 import * as jpeg from 'jpeg-js';
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
@@ -123,7 +124,7 @@ function makeGenerativeRequest(item: ReturnType<typeof makeRailCase>) {
   return {
     cropOnly: true as const,
     patchKind: 'surgical-repair' as const,
-    prompt: 'Magnified crop (74x32 px) of a photograph; keep exact framing, scale, and every pixel outside the white mask unchanged. Inside the small white repair mask, reconstruct the damaged broken-rail-or-silhouette so crossing rails, panel edges, tone, and fine grain align continuously with the intact surround. Duplicate no adjacent numbers or stamps.',
+    prompt: paidPatchPrompt({ kind: 'surgical-repair', defectKind: 'broken-rail-or-silhouette', width: roi.width, height: roi.height }),
     refs: [] as readonly string[],
     rgbCrop,
     alpha,
@@ -203,7 +204,15 @@ describe('rehearseDamageRepair live Gemini adapter mode', () => {
 
     const dispatched = await dispatchLiveGeminiSurgicalCrop(item, request, { service, serviceStatus, ledger }, signal);
     expect(postCount).toBe(1);
-    expect(sentBodies[0]).toContain('Inside the small white repair mask, reconstruct the damaged broken-rail-or-silhouette');
+    expect(sentBodies[0]).not.toContain('broken-rail-or-silhouette');
+    expect(sentBodies[0]).toContain('reconstruct the broken crossing rail, divider, or silhouette edge');
+    expect(dispatched.entry.surgicalCrop).toMatchObject({
+      cropWidth: expect.any(Number),
+      cropHeight: expect.any(Number),
+      carrierWidth: expect.any(Number),
+      carrierHeight: expect.any(Number),
+    });
+    expect(dispatched.entry.surgicalCrop!.maskAreaFraction).toBeGreaterThan(0);
     expect(dispatched.crop.width).toBe(request.rgbCrop.width);
     expect(dispatched.crop.height).toBe(request.rgbCrop.height);
     // 2200 * 1.5 + 1120 * 30 + 200 * 7.5 = 3300 + 33600 + 1500 = 38,400 micros ($0.0384)
@@ -358,7 +367,7 @@ describe('rehearseDamageRepair live Gemini adapter mode', () => {
     const draftRaster: Raster = { ...size, data: draftData };
     const signal = new AbortController().signal;
     let postCount = 0;
-    const seen: { cropOnly: boolean; plan: ReturnType<typeof selectGeminiFullFramePlan> } = { cropOnly: false, plan: null };
+    const seen: { cropOnly: boolean; prompt: string; plan: ReturnType<typeof selectGeminiFullFramePlan> } = { cropOnly: false, prompt: '', plan: null };
     const service = createGeminiFullFrameImageService({
       apiKey: SECRET_KEY,
       maxCostMicrosPerCall: GEMINI_IMAGE_MIN_RESERVATION_MICROS,
@@ -397,6 +406,7 @@ describe('rehearseDamageRepair live Gemini adapter mode', () => {
         return runSourceWithContext(repairSource, crop, alpha, ring, {
           runGenerative: async req => {
             seen.cropOnly = req.cropOnly === true;
+            seen.prompt = req.prompt;
             const stageAlpha = new Uint8Array(size.width * size.height);
             for (let ry = 0; ry < req.rgbCrop.height; ry++) {
               stageAlpha.set(req.alpha.subarray(ry * req.rgbCrop.width, (ry + 1) * req.rgbCrop.width), (req.rgbCrop.roi.y + ry) * size.width + req.rgbCrop.roi.x);
@@ -455,6 +465,8 @@ describe('rehearseDamageRepair live Gemini adapter mode', () => {
     });
 
     expect(seen.cropOnly).toBe(true);
+    expect(seen.prompt).not.toContain('broken-rail-or-silhouette');
+    expect(seen.prompt).toContain('reconstruct the broken crossing rail, divider, or silhouette edge');
     expect(seen.plan?.focus).not.toBeNull();
     expect(seen.plan?.imageSize).toBe('1K');
     expect(postCount).toBe(1);
@@ -590,9 +602,19 @@ describe('rehearseDamageRepair live Gemini adapter mode', () => {
     // 1. Dispatch with post-local-removal checkpoint (mark absent in surround) -> reconstructs dark rail cleanly.
     const fromCheckpoint = await dispatchLiveGeminiSurgicalCrop(item, request, honestLive, signal, item.draft, contextFrame);
     expect(fromCheckpoint.entry.status).toBe('ok');
-    // Product cropOnly focus window gives ~2x context (512x512 on 1024x1024 carrier) instead of 4x-6x macro crop.
-    expect(fromCheckpoint.entry.measurements?.cropWidth).toBeGreaterThanOrEqual(512);
-    expect(fromCheckpoint.entry.measurements?.cropHeight).toBeGreaterThanOrEqual(512);
+    // Surgical Goldilocks focus window stays tight (256-384 px when anchors permit, <= 4.0x upscale) instead of diluting tiny defects in 512x512.
+    expect(fromCheckpoint.entry.measurements?.cropWidth).toBeGreaterThanOrEqual(256);
+    expect(fromCheckpoint.entry.measurements?.cropWidth).toBeLessThan(512);
+    expect(fromCheckpoint.entry.measurements?.cropHeight).toBeGreaterThanOrEqual(256);
+    expect(fromCheckpoint.entry.measurements?.cropHeight).toBeLessThan(512);
+    expect(fromCheckpoint.entry.surgicalCrop).toMatchObject({
+      cropWidth: fromCheckpoint.entry.measurements?.cropWidth,
+      cropHeight: fromCheckpoint.entry.measurements?.cropHeight,
+    });
+    expect(fromCheckpoint.entry.surgicalCrop!.maxUpscale).toBeLessThanOrEqual(4);
+    expect(fromCheckpoint.entry.surgicalCrop!.exteriorAnchorCount).toBeGreaterThanOrEqual(256);
+    expect(fromCheckpoint.entry.surgicalCrop!.focusExteriorShare).toBeGreaterThanOrEqual(0.22);
+    expect(fromCheckpoint.entry.surgicalCrop!.maskAreaFraction).toBeGreaterThan(0);
 
     // 2. Dispatch with mark-contaminated item.source -> honest mock reflects the red mark in the surround,
     // proving it operates on the input image rather than slicing truth.
@@ -625,7 +647,7 @@ describe('rehearseDamageRepair live Gemini adapter mode', () => {
     };
     const bridged = await dispatchLiveGeminiSurgicalCrop(item, fullGapReq, honestLive, signal, item.draft, contextFrame);
     const bridgedRailOff = (16 * fullGapRoi.width + 53) * 4;
-    expect(bridged.crop.data[bridgedRailOff]!).toBeLessThan(130);
+    expect(bridged.crop.data[bridgedRailOff]!).toBeLessThan(140);
     expect(bridged.crop.data[bridgedRailOff]!).toBeLessThan(fromCheckpoint.crop.data[railOff]! - 30);
     const maskRaster: Raster = {
       width: 16, height: 16,

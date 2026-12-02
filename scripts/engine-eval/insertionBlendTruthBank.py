@@ -21,10 +21,13 @@ DEVELOPMENT_COLLECTIONS = frozenset(
 )
 FAMILIES = ("surface-graphic-add", "mark-replace", "cutout-composite-blend", "layer-paste-harmonize")
 PERSPECTIVE = "perspective-insertion"
+DEFAULT_ROUTE_FAMILIES = ("surface-graphic-add", "mark-replace", "flat-control")
+DEFAULT_ROUTE_BANK = "default-route-v2"
 FORBIDDEN = re.compile(r"holdout|heldout|held[-_]out|engine-baselines", re.I)
 WIDTH, HEIGHT = 320, 256
 ART_WIDTH, ART_HEIGHT = 96, 48
 SCHEMA = 1
+DEFAULT_ROUTE_SCHEMA = 2
 Y, X = np.mgrid[:HEIGHT, :WIDTH]
 SRGB = np.arange(256, dtype=np.float32) / 255
 LINEAR = np.where(SRGB <= .04045, SRGB / 12.92, ((SRGB + .055) / 1.055) ** 2.4)
@@ -250,6 +253,146 @@ def plane_artwork_corners(panel):
     return projected[:, :2] / projected[:, 2:]
 
 
+def quad_coverage_4x4(corners):
+    # 4x4 supersampled anti-aliased boundary coverage, matching optical edge sampling.
+    coverage = np.zeros((HEIGHT, WIDTH), dtype=np.float32)
+    edges = list(zip(corners, np.roll(corners, -1, axis=0)))
+    for sy in range(4):
+        py = Y + (sy + 0.5) / 4.0
+        for sx in range(4):
+            px = X + (sx + 0.5) / 4.0
+            inside = np.ones((HEIGHT, WIDTH), dtype=bool)
+            for (x0, y0), (x1, y1) in edges:
+                inside &= (x1 - x0) * (py - y0) >= (y1 - y0) * (px - x0)
+            coverage += inside
+    return coverage / 16.0
+
+
+def render_visible_panel(clean, panel, rng):
+    # Composite a realistic matte planar panel over the real photographed crop
+    # using the crop's white-balance tint, smooth shading, clipped sensor grain,
+    # and a soft ambient-occlusion contact shadow along the four physical edges.
+    backdrop = LINEAR[clean]
+    pm = plane_mask(panel)
+    cov = quad_coverage_4x4(panel)
+    dist = ndimage.distance_transform_edt(~pm)
+    ao = (1.0 - 0.72 * np.exp(-((dist / 7.0) ** 2))).astype(np.float32)
+    surround = backdrop * ao[..., None]
+
+    mean_rgb = backdrop.mean(axis=(0, 1))
+    mean_luma = max(0.05, float(mean_rgb @ LUMA))
+    tint = 0.7 + 0.3 * np.clip(mean_rgb / mean_luma, 0.85, 1.15)
+    tint = tint / max(0.05, float(tint @ LUMA))
+    albedo = float(rng.uniform(0.60, 0.74))
+    cx, cy = panel.mean(axis=0)
+    gx, gy = rng.uniform(-0.14, 0.14, 2)
+    ramp = np.clip(1.0 + gx * ((X - cx) / 140.0) + gy * ((Y - cy) / 110.0), 0.78, 1.22).astype(np.float32)
+    low = lowpass(backdrop, 18) @ LUMA
+    low_ref = max(0.04, float(np.median(low)))
+    scene_shade = np.clip((low / low_ref) ** 0.2, 0.88, 1.12).astype(np.float32)
+    raw_grain = backdrop - lowpass(backdrop, 1.1)
+    # Retain real camera micro-grain while bounding high-contrast background grooves.
+    grain = np.clip(raw_grain, -0.014, 0.014).astype(np.float32)
+    panel_lin = np.clip(albedo * tint[None, None, :] * (ramp * scene_shade)[..., None] + grain, 0.02, 0.98)
+    scene_lin = surround * (1.0 - cov[..., None]) + panel_lin * cov[..., None]
+    return encode(scene_lin), pm
+
+
+def flat_placement_corners(fit_box):
+    x0, y0, x1, y1 = fit_box
+    width, height = x1 - x0, y1 - y0
+    scale = min(width / ART_WIDTH, height / ART_HEIGHT)
+    w = int(ART_WIDTH * scale)
+    h = int(ART_HEIGHT * scale)
+    x = x0 + (width - w) // 2
+    y = y0 + (height - h) // 2
+    return np.array([[x, y], [x + w, y], [x + w, y + h], [x, y + h]], dtype=np.float64)
+
+
+def default_route_case(clean, family, variant, photo_index, rng):
+    asset = artwork(rng).copy()
+    asset[:2] = asset[-2:] = 0
+    asset[:, :2] = asset[:, -2:] = 0
+    if family == "flat-control":
+        split_rank = (photo_index % 3) + (3 if photo_index >= 6 else 0)
+        framed = (split_rank % 2 == 0)
+        if framed:
+            fit_box = [20, 20, 300, 236]
+            panel = np.array([[56, 52], [264, 52], [264, 204], [56, 204]], dtype=np.float64)
+            clean_scene, _ = render_visible_panel(clean, panel, rng)
+        else:
+            fit_box = [68, 60, 252, 196]
+            panel = None
+            clean_scene = clean
+        allowed = (X >= fit_box[0]) & (Y >= fit_box[1]) & (X < fit_box[2]) & (Y < fit_box[3])
+        protected = ndimage.binary_dilation(allowed, iterations=2) & ~allowed
+        corners = flat_placement_corners(fit_box)
+        ink, coverage, homography = projective_warp(asset, corners)
+        inside = coverage > 0
+        substrate = LINEAR[clean_scene]
+        marked = substrate * (1 - coverage[..., None]) + ink
+        truth = rgba(np.where(inside[..., None], encode(marked), clean_scene))
+        source = rgba(clean_scene)
+        masks = {
+            "authorized": allowed, "protected": protected, "inside": inside,
+            "grain": coverage > .84, "subject": coverage,
+        }
+        return source, truth, asset, masks, {
+            "controlKind": "framed-flat" if framed else "plain-flat",
+            "assetFitBox": fit_box,
+            "panelCorners": None if panel is None else panel.tolist(),
+            "corners": corners.tolist(),
+            "homography": homography.tolist(),
+        }, {}
+
+    # Four distinct camera tilt geometries sitting cleanly inside an axis-aligned user box.
+    panels = (
+        ((56, 66), (260, 48), (242, 188), (68, 200)),
+        ((62, 48), (258, 74), (244, 198), (74, 176)),
+        ((58, 68), (244, 54), (262, 186), (72, 198)),
+        ((64, 50), (250, 62), (264, 182), (54, 196)),
+    )
+    panel = np.array(panels[variant], dtype=np.float64) + rng.uniform(-4, 4, 2)
+    clean_scene, panel_region = render_visible_panel(clean, panel, rng)
+    fit_box = [20, 20, 300, 236]
+    box_mask = (X >= fit_box[0]) & (Y >= fit_box[1]) & (X < fit_box[2]) & (Y < fit_box[3])
+    notch = box_mask & (X < 34) & (Y < 48)
+    allowed = box_mask & ~notch
+    protected = notch | (ndimage.binary_dilation(allowed, iterations=2) & ~allowed)
+    corners = plane_artwork_corners(panel)
+    ink, coverage, homography = projective_warp(asset, corners)
+    inside = coverage > 0
+    substrate = LINEAR[clean_scene]
+    observed = substrate @ LUMA
+    density = ndimage.gaussian_filter(panel_region.astype(np.float32), 5)
+    light = ndimage.gaussian_filter(observed * panel_region, 5) / np.maximum(density, 1e-6)
+    shade = light / max(.01, float(observed[panel_region].mean()))
+    grain = (observed - ndimage.gaussian_filter(observed, 1.0)) * .55
+    marked = substrate * (1 - coverage[..., None]) + ink * shade[..., None] + (coverage * grain)[..., None]
+    truth = rgba(np.where(inside[..., None], encode(marked), clean_scene))
+    source = rgba(clean_scene)
+    old_support = None
+    if family == "mark-replace":
+        old_center = panel.mean(axis=0) + [-28, 6]
+        old_corners = old_center + (corners - corners.mean(axis=0)) * .44
+        old_ink, old_alpha, _ = projective_warp(artwork(rng, old=True), old_corners, baked=True)
+        old_support = old_alpha > 0
+        source[..., :3] = np.rint(clean_scene * (1 - old_alpha[..., None]) + 255 * old_ink).astype(np.uint8)
+        inside |= old_support
+    masks = {
+        "authorized": allowed, "protected": protected, "inside": inside,
+        "grain": coverage > .84, "subject": coverage,
+    }
+    if old_support is not None:
+        masks["oldMark"] = old_support
+    return source, truth, asset, masks, {
+        "assetFitBox": fit_box,
+        "panelCorners": panel.tolist(),
+        "corners": corners.tolist(),
+        "homography": homography.tolist(),
+    }, {}
+
+
 def perspective_case(clean, edit, variant, rng):
     # Plant different camera angles over the registered, unresized photographic
     # substrate. Mask rasterization and RGB truth know the authored corners.
@@ -441,7 +584,9 @@ class Case:
         return header, b"".join(value.tobytes() for value in fields.values())
 
 
-def cases(root, paths, photos=PHOTOS, *, perspective=False):
+def cases(root, paths, photos=PHOTOS, *, perspective=False, default_route=False):
+    if perspective and default_route:
+        raise ValueError("Choose at most one of perspective or default_route.")
     root = paths.resolve(root)
     seen = set()
     for photo_index, photo in enumerate(photos):
@@ -464,8 +609,22 @@ def cases(root, paths, photos=PHOTOS, *, perspective=False):
                 raise ValueError(f"Wrong source photo size for {photo.relative}.")
             native_size = list(source.size)
             panel, panel_position = crop_native(source, photo.panel)
-            if not perspective:
+            if not perspective and not default_route:
                 contact, contact_position = crop_native(source, photo.contact)
+        if default_route:
+            for family_index, family in enumerate(DEFAULT_ROUTE_FAMILIES):
+                variant_count = 1 if family == "flat-control" else photo.variants
+                for variant in range(variant_count):
+                    seed = 26120300 + photo_index * 1_000 + family_index * 10 + variant
+                    source_rgba, truth, asset, masks, parameters, plates = default_route_case(
+                        panel, family, variant, photo_index, np.random.default_rng(seed))
+                    yield Case({
+                        "id": f"{photo_index:02d}-default-{family}-{variant}",
+                        "family": family, "seed": seed, "split": photo.split, "regime": photo.regime,
+                        "photo": photo.relative, "sourceSha256": digest, "sourceSize": native_size,
+                        "nativeCropOrigin": panel_position, "parameters": parameters,
+                    }, source_rgba, truth, asset, masks, plates)
+            continue
         if perspective:
             for edit_index, edit in enumerate(FAMILIES[:2]):
                 for variant in range(photo.variants):
@@ -513,7 +672,9 @@ def score(case, candidate):
     }
 
 
-def build(root, destination, *, perspective=False):
+def build(root, destination, *, perspective=False, default_route=False):
+    if perspective and default_route:
+        raise ValueError("Choose at most one of perspective or default_route.")
     started = perf_counter()
     paths = DevelopmentPaths()
     root = paths.resolve(root)
@@ -523,14 +684,18 @@ def build(root, destination, *, perspective=False):
     # Each build owns a fresh directory so packets cannot overwrite an earlier receipt.
     destination.mkdir(parents=True)
     rows = []
-    for case in cases(root, paths, perspective=perspective):
+    for case in cases(root, paths, perspective=perspective, default_route=default_route):
         layout, packet = case.packet()
         name = case.metadata["id"] + ".bin"
         paths.resolve(destination / name).write_bytes(packet)
         rows.append({**case.metadata, "file": name, "layout": layout,
                      "sha256": sha256(packet).hexdigest(), "selfScore": score(case, case.truth)})
-    manifest = {"schema": SCHEMA, "width": WIDTH, "height": HEIGHT,
-                "assetWidth": ART_WIDTH, "assetHeight": ART_HEIGHT, "cases": rows}
+    if default_route:
+        manifest = {"schema": DEFAULT_ROUTE_SCHEMA, "bank": DEFAULT_ROUTE_BANK, "width": WIDTH, "height": HEIGHT,
+                    "assetWidth": ART_WIDTH, "assetHeight": ART_HEIGHT, "cases": rows}
+    else:
+        manifest = {"schema": SCHEMA, "width": WIDTH, "height": HEIGHT,
+                    "assetWidth": ART_WIDTH, "assetHeight": ART_HEIGHT, "cases": rows}
     paths.resolve(destination / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     print(f"generated={len(rows)} seconds={perf_counter() - started:.3f} "
           f"pathReached={paths.reached} pathAdmitted={paths.admitted} pathRejected={paths.rejected}")
@@ -541,9 +706,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--photos", type=Path, default=PHOTO_ROOT)
     parser.add_argument("--out", required=True, type=Path)
-    parser.add_argument("--perspective", action="store_true", help="Generate the perspective insertion extension.")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--perspective", action="store_true", help="Generate the perspective insertion extension.")
+    mode.add_argument("--default-route", action="store_true",
+                      help="Generate the v2 default-route bank (visible tilted panels, mark-replace with oldMark, flat controls).")
     args = parser.parse_args()
-    build(args.photos, args.out, perspective=args.perspective)
+    build(args.photos, args.out, perspective=args.perspective, default_route=args.default_route)
 
 
 if __name__ == "__main__":

@@ -41,6 +41,7 @@ import type {
   Source,
 } from './layerProgramTypes';
 import { GENERAL_IMAGE_LAYER_PROGRAM_LIMITS, parseMatteExpr, type GeneralImageLayerProgramDiffReply } from './layerProgramContract';
+import { GENERAL_IMAGE_LAYER_PROGRAM_COPY } from './layerProgramCopy';
 import { normalizeMatteExpr, projectWriteScope, resolveGroundedMark } from './matteExpr';
 import { MARK_COLLAR_RUNG } from './markCollarRepair';
 
@@ -1137,25 +1138,22 @@ export function describeConcreteFixForDoubt(
       });
     }
     if (step.rung.startsWith(COMPETITION_ALT_RUNG_PREFIX)) {
-      const altId = step.rung.slice(COMPETITION_ALT_RUNG_PREFIX.length);
-      const alt = options.competitionAlternatives?.[doubt.layerId]?.find(item => item.candidateId === altId);
+      const words = GENERAL_IMAGE_LAYER_PROGRAM_COPY.alternativeFix;
       const src = (step.patch as Partial<Extract<Layer, { kind: 'patch' }>>).source;
       const label = src && 'inpaint' in src && src.inpaint === 'donor'
-        ? 'Switch to competing texture-matched pass'
+        ? words.texture
         : src && 'inpaint' in src && src.inpaint === 'lama'
-          ? 'Switch to competing local inpainting pass'
+          ? words.smoothFill
           : src && 'op' in src && src.op === 'recolor-surface'
-            ? 'Switch to competing recolour edge pass'
+            ? words.colourEdges
             : src && 'op' in src && src.op === 'ground-composite'
-              ? 'Switch to competing grounding pass'
-              : 'Switch to competing on-device pass';
+              ? words.shadow
+              : words.other;
       return Object.freeze({
         id,
         layerId: doubt.layerId,
         label,
-        description: alt?.rationale
-          ? `Tries the runner-up on-device candidate from competition: ${alt.rationale}`
-          : 'Tries the runner-up on-device candidate already verified during competition for this layer.',
+        description: words.description,
         action: 'retry-source' as const,
         rung: step.rung,
         box: doubt.box,

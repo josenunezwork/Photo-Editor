@@ -59,6 +59,19 @@ export function askKeyAction(event: AskKeyEvent, surface: Element | null): AskKe
   }
 }
 
+/**
+ * Whether Escape at `target` may first close an overlay the surface opened over the photo (the 1:1 loupe), before it
+ * leaves a field or discards the draft. A plain text field gives Escape no meaning of its own, so the overlay takes it
+ * there too; a select, and a menu, list box or dialog inside the surface, keep their own Escape.
+ */
+export function askEscapeClosesOverlay(event: AskKeyEvent, surface: Element | null): boolean {
+  if (event.key !== 'Escape' || event.metaKey || event.ctrlKey || event.altKey || event.isComposing || event.keyCode === 229) return false;
+  const target = event.target;
+  if (!(target instanceof Element) || target instanceof HTMLSelectElement) return false;
+  const owner = target.closest(OWNED_KEYS_SELECTOR);
+  return !(owner && (surface === null || (surface.contains(owner) && owner !== surface)));
+}
+
 /** Whether a keyup ends a Before hold that `H` started. */
 export function askKeyEndsBefore(key: string): boolean {
   return key === 'h' || key === 'H';

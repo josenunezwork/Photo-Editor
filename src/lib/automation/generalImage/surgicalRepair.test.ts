@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { detectDamage, type DamageInput } from './damageDetectors';
+import { DAMAGE_KINDS, detectDamage, type DamageInput } from './damageDetectors';
+import { describeSurgicalDefect, paidPatchPrompt } from './paidPatchPrompt';
 import { boundedRepairDelta, repairSurgicalDamage, surgicalWriteMask, validatePaidSurgicalRepair, validateScopedFallbackRepair } from './surgicalRepair';
 
 const width = 32, height = 24;
@@ -284,6 +285,17 @@ describe('surgical repair', () => {
     console.info('validatePaidSurgicalRepair:occluded', {
       reached: 5, accepted: Number(accepted !== null), adversarialRejected: 4,
     });
+  });
+
+  it('maps every surgical DamageKind to a plain-English phrase without kebab slugs', () => {
+    for (const kind of DAMAGE_KINDS) {
+      const phrase = describeSurgicalDefect(kind);
+      expect(phrase.length).toBeGreaterThan(0);
+      expect(phrase).not.toContain('-');
+      const prompt = paidPatchPrompt('', { kind: 'surgical-repair', defectKind: kind, width: 1024, height: 1024 });
+      expect(prompt).not.toContain(kind);
+      expect(prompt).toContain(phrase);
+    }
   });
 
   it('recovers hardware hidden entirely under removed translucent ink and rejects paid candidates that duplicate hardware', () => {

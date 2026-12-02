@@ -4,7 +4,9 @@ import type {
   GeneralImageApprovedReference,
   GeneralImageAsset,
   GeneralImageImageServiceDescriptor,
+  GeneralImageInspectionRect,
   GeneralImagePixels,
+  GeneralImageSamePhotoReference,
   GeneralImageServiceRequest,
 } from './types';
 
@@ -17,6 +19,17 @@ export const GENERAL_IMAGE_APPROVED_REFERENCE_LIMITS = /*#__PURE__*/ Object.free
   maxPurposeCharacters: 500,
   maxPngBytes: 12 * 1024 * 1024,
 } as const);
+
+/** Bounded limits for a host-verified <=256px read-only crop taken strictly from the task's own source photo. */
+export const GENERAL_IMAGE_SAME_PHOTO_REFERENCE_LIMITS = /*#__PURE__*/ Object.freeze({
+  maxEdge: 256,
+  maxPixels: 256 * 256,
+  maxPurposeCharacters: 200,
+  maxPngBytes: 1024 * 1024,
+} as const);
+
+export const GENERAL_IMAGE_DEFAULT_SAME_PHOTO_REFERENCE_PURPOSE =
+  'Read-only material and hardware reference from an undamaged part of the same photograph.';
 
 export const GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE =
   'Use this reference photo only for visual appearance cues (interior look, lighting, materials); preserve the target photo layout and never copy the reference layout or logo.';
@@ -219,6 +232,95 @@ export function parseGeneralImageApprovedReferenceDigests(
     digests.push(item);
   }
   return Object.freeze(digests);
+}
+
+/**
+ * Extracts a deterministic <=256px straight-alpha RGBA8 crop from the task's own source buffer so both the
+ * caller and the host verifier compute byte-identical pixels and SHA-256 digests without cross-photo data.
+ */
+export function extractSamePhotoCropRgba(
+  source: Uint8Array,
+  sourceWidth: number,
+  sourceHeight: number,
+  rect: GeneralImageInspectionRect,
+): Readonly<{ width: number; height: number; data: Uint8Array }> | null {
+  if (
+    !Number.isSafeInteger(sourceWidth) || !Number.isSafeInteger(sourceHeight)
+    || sourceWidth < 1 || sourceHeight < 1
+    || source.byteLength !== sourceWidth * sourceHeight * 4
+    || !Number.isSafeInteger(rect.x) || !Number.isSafeInteger(rect.y)
+    || !Number.isSafeInteger(rect.width) || !Number.isSafeInteger(rect.height)
+    || rect.x < 0 || rect.y < 0 || rect.width < 1 || rect.height < 1
+    || rect.x + rect.width > sourceWidth || rect.y + rect.height > sourceHeight
+  ) {
+    return null;
+  }
+  const target = approvedReferenceTargetDimensions(rect.width, rect.height, GENERAL_IMAGE_SAME_PHOTO_REFERENCE_LIMITS);
+  if (!target) return null;
+  const cropped = new Uint8Array(rect.width * rect.height * 4);
+  for (let y = 0; y < rect.height; y += 1) {
+    const start = ((rect.y + y) * sourceWidth + rect.x) * 4;
+    cropped.set(source.subarray(start, start + rect.width * 4), y * rect.width * 4);
+  }
+  if (target.width === rect.width && target.height === rect.height) {
+    return { width: rect.width, height: rect.height, data: cropped };
+  }
+  try {
+    const data = downsampleRgba8StraightAlpha(cropped, rect.width, rect.height, target.width, target.height);
+    return { width: target.width, height: target.height, data };
+  } finally {
+    cropped.fill(0);
+  }
+}
+
+/** Fail-closed parser for one <=256px same-photo reference bound by SHA-256 digests to the request's own source. */
+export function parseGeneralImageSamePhotoReference(
+  value: unknown,
+  sourceWidth: number,
+  sourceHeight: number,
+): GeneralImageSamePhotoReference | null {
+  const v = readExactDataRecord(value, {
+    required: ['rect', 'asset', 'sourcePixelSha256', 'pixelSha256'],
+    optional: ['purpose'],
+  });
+  const rect = v ? readExactDataRecord(v.rect, { required: ['x', 'y', 'width', 'height'] }) : null;
+  if (
+    !v || !rect
+    || typeof rect.x !== 'number' || typeof rect.y !== 'number'
+    || typeof rect.width !== 'number' || typeof rect.height !== 'number'
+    || !Number.isSafeInteger(rect.x) || !Number.isSafeInteger(rect.y)
+    || !Number.isSafeInteger(rect.width) || !Number.isSafeInteger(rect.height)
+    || rect.x < 0 || rect.y < 0 || rect.width < 1 || rect.height < 1
+    || rect.x + rect.width > sourceWidth || rect.y + rect.height > sourceHeight
+    || typeof v.sourcePixelSha256 !== 'string' || !SHA256_RE.test(v.sourcePixelSha256)
+    || typeof v.pixelSha256 !== 'string' || !SHA256_RE.test(v.pixelSha256)
+  ) {
+    return null;
+  }
+  if (
+    v.purpose !== undefined
+    && (typeof v.purpose !== 'string' || !v.purpose.trim() || v.purpose.length > GENERAL_IMAGE_SAME_PHOTO_REFERENCE_LIMITS.maxPurposeCharacters)
+  ) {
+    return null;
+  }
+  const asset = parseReferenceAsset(v.asset);
+  const expectedDims = approvedReferenceTargetDimensions(rect.width, rect.height, GENERAL_IMAGE_SAME_PHOTO_REFERENCE_LIMITS);
+  if (
+    !asset || !expectedDims
+    || asset.width !== expectedDims.width || asset.height !== expectedDims.height
+    || asset.width > GENERAL_IMAGE_SAME_PHOTO_REFERENCE_LIMITS.maxEdge
+    || asset.height > GENERAL_IMAGE_SAME_PHOTO_REFERENCE_LIMITS.maxEdge
+    || asset.width * asset.height > GENERAL_IMAGE_SAME_PHOTO_REFERENCE_LIMITS.maxPixels
+  ) {
+    return null;
+  }
+  return Object.freeze({
+    rect: Object.freeze({ x: rect.x, y: rect.y, width: rect.width, height: rect.height }),
+    asset,
+    sourcePixelSha256: v.sourcePixelSha256,
+    pixelSha256: v.pixelSha256,
+    ...(typeof v.purpose === 'string' ? { purpose: v.purpose } : {}),
+  });
 }
 
 /** Returns all approved references carried on a service request (single or multi). */

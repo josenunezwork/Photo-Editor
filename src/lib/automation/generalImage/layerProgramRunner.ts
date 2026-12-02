@@ -1,4 +1,9 @@
 import { isStructuralRemovalFill } from './structuralRemovalFill';
+import {
+  detectStraightStructuralLines,
+  extractStructuralLineProtectionConstraint,
+  type StructuralLineProtectionConstraint,
+} from './structuralLineProtection';
 import { paidMarkSourceScope } from './paidMarkFootprint';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { isRecord } from '@/lib/guards';
@@ -320,6 +325,7 @@ export interface ExecuteLayerProgramInput extends LayerProgramRunnerDeps {
   readonly atlas: PartAtlas;
   readonly cache: LayerRenderCache;
   readonly target: RenderTarget;
+  readonly steerDirection?: string | null;
   readonly cacheOnly?: boolean;
   readonly cacheOnlyRecolorLayerId?: string;
   readonly replaySuffixAfter?: string;
@@ -1041,6 +1047,48 @@ function excludeContinuousSurface(allowed: Uint8Array, roi: PixelRect, raster: R
   });
 }
 
+/**
+ * Compiles follow-up structural-line preservation requests (for example "Too far, back off. Keep the door frame lines.")
+ * into a concrete host write-scope constraint. Only activates on follow-up steer turns (`steerEpoch > 0` or explicit
+ * `steerDirection`), keeping first-pass default insertion and removal runs untouched.
+ */
+export function layerStructuralLineConstraint(
+  program: LayerProgram,
+  layer: Layer,
+  steerDirection?: string | null,
+): StructuralLineProtectionConstraint | null {
+  if (layer.kind !== 'patch') return null;
+  if (program.steerEpoch <= 0 && !steerDirection) return null;
+  const intent = program.steerEpoch > 0 ? program.intent.find(item => item.layerId === layer.id)?.say : undefined;
+  return extractStructuralLineProtectionConstraint([steerDirection, intent]);
+}
+
+/** Excludes straight structural lines (door gaps, panel seams, frame lines) inside `roi` from an allowed write mask. */
+export function excludeProtectedStructuralLines(
+  allowed: Uint8Array,
+  roi: PixelRect,
+  raster: Raster,
+  constraint: StructuralLineProtectionConstraint,
+): Uint8Array {
+  const detected = detectStraightStructuralLines(raster, roi, {
+    requireTwoSidedExterior: false,
+    requireIntactAcrossRoi: false,
+    marginPx: constraint.strictMarginPx,
+  });
+  if (detected.protectedPixels === 0) return allowed;
+  const next = allowed.slice();
+  for (let y = 0; y < roi.height; y++) {
+    const srcRow = (roi.y + y) * raster.width + roi.x;
+    const dstRow = y * roi.width;
+    for (let x = 0; x < roi.width; x++) {
+      if (next[dstRow + x]! && detected.mask[srcRow + x]! >= 128) {
+        next[dstRow + x] = 0;
+      }
+    }
+  }
+  return next;
+}
+
 export function limitLocalRemovalWrites(
   layer: Extract<Layer, { kind: 'patch' }>,
   matte: ResolvedMatte,
@@ -1165,13 +1213,17 @@ export function patchBlendDetail(layer: Extract<Layer, { kind: 'patch' }>): Deta
 export async function renderNativeLayerRoi(
   layer: Extract<Layer, { kind: 'patch' }>, native: NativeLayerRoi, working: Raster, workingMatte: ResolvedMatte,
   atlas: PartAtlas, runSource: RunSourceFn, limit?: Uint8Array, signal?: AbortSignal,
+  structuralConstraint?: StructuralLineProtectionConstraint | null,
 ): Promise<CompositedLayerSource | null> {
   const { window, matte } = native;
   const { roi } = matte;
   const local = { ...matte, roi: { ...roi, x: roi.x - window.roi.x, y: roi.y - window.roi.y } };
   const nativeCrop = sliceRgbCrop(window, local.roi);
   const writeRoi = { x: 0, y: 0, width: nativeCrop.width, height: nativeCrop.height };
-  const nativeLimit = limitLocalRemovalWrites(layer, local, window, matte.alpha, undefined).limit!;
+  const baseNativeLimit = limitLocalRemovalWrites(layer, local, window, matte.alpha, undefined).limit!;
+  const nativeLimit = structuralConstraint
+    ? excludeProtectedStructuralLines(baseNativeLimit, local.roi, window, structuralConstraint)
+    : baseNativeLimit;
   if (!nativeLimit.some(Boolean)) return null;
   let rendered;
   try {
@@ -1290,6 +1342,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
   ): Promise<boolean> => {
     const writePermission = frame
       ? reframeLayerProgramPermission(sourcePermission, frame, current, true) : sourcePermission;
+    const priorRemovalWheres: MatteExpr[] = [];
     for (const layer of layers) {
       if (isStale()) return false;
       if (layer.kind === 'patch' && 'op' in layer.source && layer.source.op === 'upscale') {
@@ -1370,9 +1423,20 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         ? limitMarkCollar(layer, userScoped, permittedMatte.roi, current) : userScoped;
       const groundComposite = isGroundCompositeLayer(layer);
       const productLimit = protectedProduct?.writeLimit(permittedMatte.roi, current);
-      const writeLimit = productLimit && scopedWriteLimit ? limitWriteAlpha(scopedWriteLimit, productLimit)
+      const baseWriteLimit = productLimit && scopedWriteLimit ? limitWriteAlpha(scopedWriteLimit, productLimit)
         : productLimit ?? scopedWriteLimit;
-      const effectiveMatte = (studioShadow || referenceTone || generative || measuredCollar || markTarget || recolor || layer.kind === 'adjust') && writeLimit
+      const structuralConstraint = (removalSource || Boolean(markTarget))
+        ? layerStructuralLineConstraint(program, layer, input.steerDirection)
+        : null;
+      const writeLimit = structuralConstraint
+        ? excludeProtectedStructuralLines(
+          baseWriteLimit ?? permittedMatte.alpha.map(value => value > 0 ? 255 : 0),
+          permittedMatte.roi,
+          current,
+          structuralConstraint,
+        )
+        : baseWriteLimit;
+      const effectiveMatte = (studioShadow || referenceTone || generative || measuredCollar || markTarget || recolor || structuralConstraint || layer.kind === 'adjust') && writeLimit
         ? { ...permittedMatte, alpha: limitWriteAlpha(permittedMatte.alpha, writeLimit) } : permittedMatte;
       const groupedTargets = target === 'preview' && layer.kind === 'patch'
         && (removalSource || ('fill' in layer.source && layer.source.fill === 'match-ring'))
@@ -1401,7 +1465,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         const allowed = protectedProduct.writeLimit(roi, output);
         return scopedNativeWriteLimit ? limitWriteAlpha(scopedNativeWriteLimit(roi, output), allowed) : allowed;
       } : scopedNativeWriteLimit;
-      const basePatchWriteLimit = measuredCollar && nativeWriteLimit
+      const rawBasePatchWriteLimit = measuredCollar && nativeWriteLimit
         ? (roi: PixelRect, raster: Raster) => {
           const nativeFrame = nativeFrameFor(raster);
           const nativeUser = nativeFrame
@@ -1412,6 +1476,14 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         } : nativeWriteLimit && surface
           ? (roi: PixelRect, raster: Raster) => excludeContinuousSurface(nativeWriteLimit(roi, raster), roi, raster, surface)
           : nativeWriteLimit;
+      const basePatchWriteLimit = structuralConstraint
+        ? (roi: PixelRect, raster: Raster) => {
+          const allowed = rawBasePatchWriteLimit
+            ? rawBasePatchWriteLimit(roi, raster)
+            : new Uint8Array(roi.width * roi.height).fill(255);
+          return excludeProtectedStructuralLines(allowed, roi, raster, structuralConstraint);
+        }
+        : rawBasePatchWriteLimit;
       const scopedNativeLimit = (alpha: Uint8Array) => {
         if (!paidScope) return basePatchWriteLimit;
         const permission = new Uint8Array(current.width * current.height);
@@ -1434,6 +1506,9 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       const revisionHash = input.catalogueRevision && revisionSensitive
         ? `${hash}:${input.catalogueRevision}` : hash;
       let layerHash = recolor ? `${revisionHash}|${JSON.stringify(recolor)}` : revisionHash;
+      if (structuralConstraint) {
+        layerHash += `|structural-lines:${structuralConstraint.strictMarginPx}`;
+      }
 
       if (layer.kind === 'adjust') {
         retainedAdjustments.push(Object.freeze({
@@ -1467,6 +1542,13 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         }
       }
       if (isStale()) return false;
+      const recordPriorRemoval = () => {
+        if (layer.kind !== 'patch') return;
+        const cleansMark = removalSource
+          || ('fill' in layer.source && layer.source.fill === 'match-ring')
+          || (generative && layer.source.generative.kind === 'clean-plate');
+        if (cleansMark) priorRemovalWheres.push(layer.where);
+      };
       if (cached) {
         const outputDigest = await computeRasterDigest(cached.raster);
         if (layer.kind === 'patch' && cached.patch) {
@@ -1515,6 +1597,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         cacheHits += 1;
         current = cached.raster;
         parentDigest = outputDigest;
+        recordPriorRemoval();
         emitStepPartial(layer.id, current);
         continue;
       }
@@ -1582,7 +1665,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         let composited: CompositedLayerSource;
         try {
           const onNative = native && await renderNativeLayerRoi(layer, native, current, effectiveMatte,
-            sectionAtlas, runSource, writeLimit, signal);
+            sectionAtlas, runSource, writeLimit, signal, structuralConstraint);
           if (isStale()) return false;
           if (onNative) {
             composited = onNative;
@@ -1591,6 +1674,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
             composited = await renderLayerSource(layer.source, rgbCrop, effectiveMatte, {
               raster: current, atlas: sectionAtlas, grid: matteGrid, frame, where: layer.where, recolorTarget,
               ...(groundComposite && protectedProduct ? { compositeSubject: protectedProduct.subjectRef } : {}),
+              ...(priorRemovalWheres.length > 0 ? { priorRemovalWheres: priorRemovalWheres.slice() } : {}),
             }, runSource, current, patchBlendDetail(layer), excludeDetailMask, matte.alpha);
           }
         } catch (error) {
@@ -1681,6 +1765,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       }));
       current = next;
       parentDigest = outputDigest;
+      recordPriorRemoval();
       emitStepPartial(layer.id, current);
     }
     return true;

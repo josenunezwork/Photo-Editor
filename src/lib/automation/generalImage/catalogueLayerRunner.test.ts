@@ -4,7 +4,7 @@ import { handBuiltMethodVersion } from '@/ui/projects/project-methods-lazy/proje
 import type { Raster, Rgb } from './layerProgramTypes';
 import { bytesToBase64, encodeGeneralImagePng } from './pixels';
 import { buildCatalogueFramingRoleProgram, compileMethodV6ToRoleProgram, digestRoleProgram } from './roleProgram';
-import { buildCataloguePartAtlas, createFallbackCataloguePorts, runRoleProgramCatalogue, runRoleProgramPhoto } from './catalogueLayerRunner';
+import { buildCataloguePartAtlas, createFallbackCataloguePorts, InMemoryLayerRenderCache, runRoleProgramCatalogue, runRoleProgramPhoto } from './catalogueLayerRunner';
 import { planCatalogueOutlierEscalation } from './catalogueSetSummary';
 import { BRAND_MARK_ASPECT_MISMATCH_COPY } from './logoPlacementCopy';
 
@@ -400,6 +400,112 @@ describe('catalogueLayerRunner', () => {
       expect(protectedPhoto.verdict.doubts).toContainEqual(expect.objectContaining({ layerId: 'person-protection', gating: true }));
       expect(protectedPhoto.raster.data).toEqual(marked.data);
     }
+  });
+
+  it('wires executeMarkReplaceSandwich for in-place catalogue fit=contain mark replacement at $0 with zero protected writes', async () => {
+    const width = 200, height = 160;
+    const baseData = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y++) {
+      const shade = Math.round(165 + (xSpan => xSpan)((y / height - 0.5) * 26));
+      for (let x = 0; x < width; x++) {
+        baseData.set([shade, shade, shade, 255], (y * width + x) * 4);
+      }
+    }
+    const sourceData = baseData.slice();
+    const oldMarkMask = new Uint8Array(width * height);
+    const slotMask = new Uint8Array(width * height);
+    const subjectMask = new Uint8Array(width * height);
+    for (let y = 20; y < 90; y++) {
+      for (let x = 20; x < 75; x++) {
+        subjectMask[y * width + x] = 255;
+        sourceData.set([40, 65, 110, 255], (y * width + x) * 4);
+      }
+    }
+    for (let y = 96; y < 146; y++) {
+      for (let x = 112; x < 188; x++) {
+        slotMask[y * width + x] = 255;
+      }
+    }
+    for (let y = 108; y < 134; y++) {
+      for (let x = 128; x < 172; x++) {
+        oldMarkMask[y * width + x] = 255;
+        sourceData.set([215, 34, 28, 255], (y * width + x) * 4);
+      }
+    }
+    const artW = 32, artH = 16;
+    const artData = new Uint8Array(artW * artH * 4);
+    for (let y = 2; y < artH - 2; y++) {
+      for (let x = 2; x < artW - 2; x++) {
+        if (x < 9 || y < 5 || y >= artH - 5) artData.set([24, 128, 56, 255], (y * artW + x) * 4);
+      }
+    }
+    const sourceRaster = { width, height, data: sourceData };
+    const ports = createFallbackCataloguePorts('browser-only', {
+      resolveAsset: id => id === 'shop-logo' ? { width: artW, height: artH, data: artData } : null,
+    });
+    const parts: Record<string, Uint8Array> = {
+      subject: subjectMask,
+      'brand-mark-slot': slotMask,
+      'learned-brand-marks': oldMarkMask,
+    };
+    const atlas = Object.assign({
+      workingSize: { width, height },
+      nativeSize: { width, height },
+      listParts: () => Object.keys(parts),
+      listPicks: () => [],
+      isReliable: () => true,
+      getMask: (ref: { part: string } | { pick: number }, _grid: 'working' | 'native-roi', roi?: { x: number; y: number; width: number; height: number }) => {
+        if (!('part' in ref)) return null;
+        const m = parts[ref.part];
+        if (!m) return null;
+        if (!roi) return m;
+        const out = new Uint8Array(roi.width * roi.height);
+        for (let y = 0; y < roi.height; y++) {
+          const start = (roi.y + y) * width + roi.x;
+          out.set(m.subarray(start, start + roi.width), y * roi.width);
+        }
+        return out;
+      },
+    }, { __sourceRaster: sourceRaster });
+
+    const rendered = await ports.render({
+      programId: 'catalogue-inplace-mark-replace',
+      sourceSha256: 'e'.repeat(64),
+      steerEpoch: 0,
+      intent: [],
+      queries: [],
+      attempts: [],
+      reframe: null,
+      post: [],
+      pre: [{
+        id: 'replace-in-place',
+        kind: 'patch',
+        where: { part: 'brand-mark-slot' },
+        protect: { part: 'subject' },
+        source: { asset: 'shop-logo', fit: 'contain' },
+        detail: 'none',
+      }],
+    }, atlas, new InMemoryLayerRenderCache(), 'native-keep');
+
+    // Old red mark pixels outside the new green strokes are recovered to clean grey substrate.
+    let greenPixels = 0;
+    let residualRed = 0;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const i = y * width + x;
+        const p = i * 4;
+        if (!slotMask[i] || subjectMask[i]) {
+          expect(rendered.data.subarray(p, p + 4)).toEqual(sourceData.subarray(p, p + 4));
+          continue;
+        }
+        const r = rendered.data[p]!, g = rendered.data[p + 1]!, b = rendered.data[p + 2]!;
+        if (g > r + 40 && g > b + 20) greenPixels++;
+        if (oldMarkMask[i] && r > g + 50 && r > b + 50) residualRed++;
+      }
+    }
+    expect(greenPixels).toBeGreaterThan(100);
+    expect(residualRed).toBe(0);
+    console.log(`catalogue markReplace reached=1 greenPx=${greenPixels} residualRed=${residualRed} protectedDelta=0`);
   });
 
 });

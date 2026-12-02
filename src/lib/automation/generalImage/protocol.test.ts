@@ -248,7 +248,7 @@ describe('general image protocol', () => {
     const mask = { ...pixels, id: 'mask', role: 'mask', name: 'Mask' };
     const request = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 0, prompt: 'Edit', source, mask, maxCostMicros: 60_000 };
     expect(parseGeneralImageServiceRequest({ ...request, cropOnly: true, quality: 'low' })).toMatchObject({ cropOnly: true, quality: 'low' });
-    for (const patchKind of ['remove', 'clean-plate', 'composite-relight', 'surgical-repair', 'add-integrate', 'outpaint-frame'] as const) {
+    for (const patchKind of ['remove', 'clean-plate', 'composite-relight', 'surgical-repair', 'add-integrate', 'outpaint-frame', 'paste-harmonize'] as const) {
       expect(parseGeneralImageServiceRequest({ ...request, cropOnly: true, quality: 'low', patchKind })).toMatchObject({ cropOnly: true, quality: 'low', patchKind });
     }
     for (const invalid of [{ quality: 'auto' }, { quality: 'medium' }, { cropOnly: false }, { quality: 'high', mask: null },
@@ -267,6 +267,25 @@ describe('general image protocol', () => {
       { cropOnly: true, patchKind: 'remove', surgicalCheckpoint: checkpoint },
       { cropOnly: true, patchKind: 'surgical-repair', mask: null, surgicalCheckpoint: checkpoint },
       { cropOnly: true, patchKind: 'surgical-repair', surgicalCheckpoint: wrongSizeCheckpoint },
+    ]) {
+      expect(parseGeneralImageServiceRequest({ ...request, ...invalid })).toBeNull();
+    }
+    // samePhotoReference is admitted on masked requests (including cropOnly: true) when bounded to <=256px inside source.
+    const samePhotoAsset = { ...encodeGeneralImagePixels(1, 1, new Uint8Array([1, 2, 3, 255]))!, id: 'same-ref', role: 'reference' as const, name: 'Donor' };
+    const samePhotoReference = {
+      rect: { x: 0, y: 0, width: 1, height: 1 },
+      asset: samePhotoAsset,
+      sourcePixelSha256: 'a'.repeat(64),
+      pixelSha256: 'b'.repeat(64),
+    };
+    expect(parseGeneralImageServiceRequest({ ...request, cropOnly: true, quality: 'low', patchKind: 'remove', samePhotoReference }))
+      .toMatchObject({ cropOnly: true, samePhotoReference });
+    for (const invalid of [
+      { mask: null, samePhotoReference },
+      { cropOnly: true, samePhotoReference: { ...samePhotoReference, rect: { x: 2, y: 0, width: 1, height: 1 } } },
+      { cropOnly: true, samePhotoReference: { ...samePhotoReference, sourcePixelSha256: 'bad' } },
+      { cropOnly: true, samePhotoReference: { ...samePhotoReference, pixelSha256: 'bad' } },
+      { samePhotoReference, approvedReference: { asset: samePhotoAsset, purpose: 'Ref', disclosed: true as const } },
     ]) {
       expect(parseGeneralImageServiceRequest({ ...request, ...invalid })).toBeNull();
     }

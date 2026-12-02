@@ -1144,6 +1144,7 @@ export function createGeneralImageProgramTask<RequestToken>(
       taskId: ports.view().taskId!,
       signal,
       upscale: upscaleReframe,
+      allowMarkReplaceCleanPlate: () => canUseImageService() && captured.sharePreviews,
       dispatchGenerativeSource,
     });
 
@@ -2251,6 +2252,7 @@ export function createGeneralImageProgramTask<RequestToken>(
           if (!current()) return;
           const candidate = await stageLayerProgramDraft(arrival.execution, arrival.program, arrival.measuredChecksPassed, current, arrival.verdict, arrival.replayChecks);
           if (candidate && current()) checkedProgram = arrival.program;
+          if (candidate) await options.yieldAfterDraft?.();
         },
         onLocalVariants: options.includeLocalVariants ? (winner, variants) => {
           const candidate = stagedCandidates.get(winner);
