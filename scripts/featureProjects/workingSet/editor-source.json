@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "a042eb1e4dbb481eda5f081ce0b477e4f218f9c0",
-  "editorRevision": "a042eb1e4dbb481eda5f081ce0b477e4f218f9c0",
+  "qualifiedBase": "6be6711775668fca0477d91196b7aa8c84ad6ff1",
+  "editorRevision": "6be6711775668fca0477d91196b7aa8c84ad6ff1",
   "files": [
     {
       "path": "index.html",
@@ -4886,8 +4886,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/catalogueLayerRunner.ts",
-      "sha256": "6aba2774510d29d975d00488c17c40be3ca31cff8626882e92562417a436b1ba",
-      "bytes": 46670
+      "sha256": "6e8dd8d34c08151ba4b2418d2cb4e2ec78889f69ba6971a85259701496024d45",
+      "bytes": 47217
     },
     {
       "path": "src/lib/automation/generalImage/catalogueSetSummary.ts",
@@ -5601,8 +5601,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/logoPlacement.ts",
-      "sha256": "2307608e185f7143c76f8be00ae3132bf7d1ff1b3ccf40ba7bf26c0b4c9f7e32",
-      "bytes": 53543
+      "sha256": "e0f6aa87be7101e4f5a65c42671e3ccfcff0511e6c5b15676fc81ab0b6fae1cc",
+      "bytes": 54818
     },
     {
       "path": "src/lib/automation/generalImage/logoPlacementCopy.ts",
@@ -5936,8 +5936,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/operationPlanRunner.ts",
-      "sha256": "a1ad0838b2a644fd6aad034c5357361bba5de35b9fa715a000c2af5df55138bf",
-      "bytes": 44084
+      "sha256": "86967c47a4f4d4aaf9b0a0d708e91849659535a0a944d0b37959aeacf0ec07a7",
+      "bytes": 44309
     },
     {
       "path": "src/lib/automation/generalImage/operationRaster.ts",
@@ -6301,8 +6301,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/assetSource.ts",
-      "sha256": "701cd9cb2be5209ff7226a0179996c85e0bfc65d306d9f3dfa3febb88878ea1b",
-      "bytes": 31532
+      "sha256": "5dc1387a551a5c03846c79cc15dbfb3014b741860c1aba266e25a69dca555fe5",
+      "bytes": 32259
     },
     {
       "path": "src/lib/automation/generalImage/sources/boundaryFlux.ts",
@@ -6426,8 +6426,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/surfaceQuadDetect.ts",
-      "sha256": "297659812637e1674058e03c4ff9e76153e914471106f3afce48b7b1ddc32dac",
-      "bytes": 29492
+      "sha256": "8938386349d46ea8d490c2829575568df6d36eabe06a43aea1ec90cf9a2c4c4e",
+      "bytes": 39001
     },
     {
       "path": "src/lib/automation/generalImage/surgicalRepair.ts",
