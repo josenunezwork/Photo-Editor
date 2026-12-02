@@ -43,6 +43,7 @@ const LEGACY_OUTPAINT_LEAD_RE =
   /^Full-bleed canvas(?: \((\d+)x(\d+) px\))? extending an existing photograph; keep every pixel in the black protected interior unchanged at exact scale and position\. /u;
 
 const DEFECT_PHRASES: ReadonlyMap<string, string> = new Map([
+  ['residual-ink-sliver', 'the edge where a residual ink sliver remains'],
   ['broken-rail-or-silhouette', 'the broken crossing rail, divider, or silhouette edge'],
   ['broken-rail-and-junction', 'the broken crossing rail, divider, or silhouette edge'],
   ['knockout-shadow-cloud', 'a clean, even surface across the dark shadow smudge'],
@@ -51,6 +52,16 @@ const DEFECT_PHRASES: ReadonlyMap<string, string> = new Map([
   ['smooth-seam-step', 'the visible seam step and surface discontinuity'],
   ['silhouette-notch-and-seam-step', 'the notched silhouette and visible seam step'],
   ['wiped-grain', 'the missing surface texture and fine grain'],
+  ['rim-halo-or-wiped-grain', 'the rim halo and wiped surface grain'],
+]);
+const COMPILED_DEFECT_PHRASES = new Set(DEFECT_PHRASES.values());
+const LEGACY_DEFECT_KINDS: ReadonlyMap<string, string> = new Map([
+  ['edge where a residual ink sliver remains', 'residual-ink-sliver'],
+  ['crossing rail, door divider, or product silhouette edge', 'broken-rail-or-silhouette'],
+  ['surface under the dark shadow cloud', 'knockout-shadow-cloud'],
+  ['panel hardware, fastener, or printed plate', 'erased-or-duplicated-hardware'],
+  ['seam step and local surface discontinuity', 'smooth-seam-step'],
+  ['rim halo and wiped surface grain', 'rim-halo-or-wiped-grain'],
 ]);
 const INTERNAL_SLUG_RE = new RegExp(
   `\\b(?:${[...PAID_PATCH_KINDS.filter(kind => kind.includes('-')), ...DEFECT_PHRASES.keys(), 'layer-paste-harmonize', 'mark-replace', 'surface-graphic-add'].join('|')})\\b`,
@@ -118,6 +129,11 @@ function normalizeText(value: string | undefined): string {
   return typeof value === 'string' ? value.replace(/[\uD800-\uDFFF]/gu, ' ').replace(/\s+/gu, ' ').trim() : '';
 }
 
+export function describeSurgicalDefect(defectKind: string): string {
+  const defect = normalizeText(defectKind).replace(/[.!?;:,]+$/u, '').trim();
+  return DEFECT_PHRASES.get(defect) ?? (COMPILED_DEFECT_PHRASES.has(defect) ? defect : DEFAULT_DEFECT);
+}
+
 function validDimension(value: number | undefined): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 1;
 }
@@ -164,7 +180,7 @@ function parseLegacyPaidPatchPrompt(text: string): ParsedPaidPatchPrompt | undef
     return { kind: 'remove', ...dims, detail };
   }
   const defect = /^Inside the small white repair mask, reconstruct the damaged (.+?) so crossing rails/u.exec(body)?.[1];
-  if (defect) return { kind: 'surgical-repair', ...dims, defectKind: defect };
+  if (defect) return { kind: 'surgical-repair', ...dims, defectKind: LEGACY_DEFECT_KINDS.get(defect) ?? defect };
   const subject = /^Inside the mask, integrate (.+?) onto the surface matching perspective/u.exec(body)?.[1];
   return subject ? { kind: 'add-integrate', ...dims, detail: subject } : undefined;
 }
@@ -258,8 +274,8 @@ export function paidPatchPrompt(
   const detail = parsed ? '' : raw;
   let text: string;
   if (kind === 'surgical-repair') {
-    text = DEFECT_PHRASES.get(merged.defectKind ?? parsed?.defectKind ?? detail)
-      ?? (parsedDetail && [...DEFECT_PHRASES.values(), DEFAULT_DEFECT].includes(parsedDetail) ? parsedDetail : DEFAULT_DEFECT);
+    const defect = merged.defectKind ?? parsed?.defectKind ?? detail;
+    text = DEFECT_PHRASES.get(defect) ?? describeSurgicalDefect(parsedDetail ?? defect);
   } else if (kind === 'add-integrate') {
     const description = parsedDetail ?? sanitizePositiveDetail(detail).replace(LEADING_ADD_VERB_RE, '');
     // A framing sentence can precede the placeholder in an older insertion brief.

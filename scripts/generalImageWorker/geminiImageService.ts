@@ -6,10 +6,10 @@ import { setImmediate } from 'node:timers/promises';
 import { GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA, GENERAL_IMAGE_ORIGINAL_REFERENCE_LIMITS, type GeneralImageOriginalReferenceCapability } from '@/lib/automation/generalImage/originalReferenceTypes';
 import { resolveOriginalReferenceCall, consumeOriginalReferenceSend, type OriginalReferenceCall } from './originalReferenceBinding';
 import { GEMINI_SELECTED_REFERENCE_ROLE, GEMINI_SELECTED_REFERENCE_SHARING, prepareGeminiSelectedReference, geminiSelectedReferenceParts, type GeminiSelectedReferenceContext, type PreparedGeminiSelectedReference } from './geminiSelectedReferenceContext';
-import { createGeminiFrameMapping, prepareGeminiFullFrame, prepareGeminiFullFrameMask, mapGeminiFullFrame, geminiFrameMappingMeasurements, planGeminiFocusWindow, cropGeminiFocusWindow, geminiFocusWindowMeasurements, registerGeminiCarrierFrame, type GeminiFocusWindow, type GeminiFrameMapping } from './geminiFrameMapping';
+import { createGeminiFrameMapping, prepareGeminiFullFrame, prepareGeminiFullFrameMask, mapGeminiFullFrame, geminiFrameMappingMeasurements, planGeminiFocusWindow, measureGeminiFocusWindowAnchors, cropGeminiFocusWindow, geminiFocusWindowMeasurements, registerGeminiCarrierFrame, GEMINI_SURGICAL_FOCUS_LIMITS, type GeminiFocusWindow, type GeminiFrameMapping } from './geminiFrameMapping';
 import { capPaidCarrierMeasurements, composePaidCarrierResult, type GeminiTaskRegions } from './composePaidCarrierResult';
 export { capPaidCarrierMeasurements as capGeminiMeasurements, composePaidCarrierResult as composeGeminiCarrierResult, type GeminiTaskRegions } from './composePaidCarrierResult';
-import { detectPaidPatchKind, isPaidPatchKind, paidPatchPrompt, PaidPatchSubjectError } from './paidPatchPrompt';
+import { detectPaidPatchKind, isPaidPatchKind, paidPatchPrompt, PaidPatchSubjectError, type PaidPatchKind } from './paidPatchPrompt';
 import { geminiEditInput, geminiRegionalPromptBytes, geminiThinkingLevelForPatchKind } from './geminiEditInput';
 import { requestTargetRects } from './targetBoxes';
 import { prepareGeminiOriginalDetail, geminiOriginalDetailParts, type GeminiOriginalDetailContext, type PreparedGeminiOriginalDetail } from './geminiImageContext';
@@ -422,21 +422,43 @@ export function selectGeminiFullFramePlan(
   lite = false,
   source: Uint8Array | null = null,
   cropOnly = false,
+  patchKind?: PaidPatchKind,
 ): GeminiFullFramePlan | null {
   if (cropOnly) {
     const wholeFrame = fullFrameCanvasFor(width, height, '1K', lite) ?? undefined;
+    const surgical = patchKind === 'surgical-repair' || (patchKind === undefined && detectPaidPatchKind(prompt) === 'surgical-repair');
+    const surgicalOptions = surgical
+      ? {
+          surgical: true as const,
+          targetScaleCap: GEMINI_SURGICAL_FOCUS_LIMITS.defaultTargetScaleCap,
+          source,
+        }
+      : undefined;
     const sizes: readonly ('1K' | '2K')[] = imageSize === 'auto' && !lite ? ['1K', '2K'] : [imageSize === 'auto' ? '1K' : imageSize];
     for (const size of sizes) {
       const canvases = size === '2K' ? [CANVAS_2K] : CANVASES.filter(candidate => FOCUS_1K_RATIOS.has(candidate.ratio));
-      let best: GeminiFullFramePlan | null = null;
+      let best: { plan: GeminiFullFramePlan; anchorsReady: boolean; cropArea: number } | null = null;
       for (const canvas of canvases) {
-        const focus = planGeminiFocusWindow(mask, width, height, canvas.width, canvas.height, wholeFrame, true);
+        const focus = planGeminiFocusWindow(mask, width, height, canvas.width, canvas.height, wholeFrame, true, surgicalOptions);
         if (!focus || !focusWindowHasEnoughExteriorAnchors(source, mask, width, height, focus)) continue;
-        if (!best || canvas.width * canvas.height < best.canvas.width * best.canvas.height) {
-          best = { imageSize: size, canvas, focus, mapping: focus.mapping };
+        const plan: GeminiFullFramePlan = { imageSize: size, canvas, focus, mapping: focus.mapping };
+        if (!surgical) {
+          if (!best || canvas.width * canvas.height < best.plan.canvas.width * best.plan.canvas.height) {
+            best = { plan, anchorsReady: true, cropArea: focus.width * focus.height };
+          }
+          continue;
         }
+        const stats = source ? measureGeminiFocusWindowAnchors(source, mask, width, height, focus) : null;
+        const anchorsReady = !stats || (stats.exteriorAnchorCount >= GEMINI_SURGICAL_FOCUS_LIMITS.minExteriorAnchors
+          && stats.focusExteriorShare >= GEMINI_SURGICAL_FOCUS_LIMITS.minExteriorAnchorShare);
+        const cropArea = focus.width * focus.height;
+        const better = !best
+          || (anchorsReady && !best.anchorsReady)
+          || (anchorsReady === best.anchorsReady && (cropArea < best.cropArea
+            || (cropArea === best.cropArea && canvas.width * canvas.height < best.plan.canvas.width * best.plan.canvas.height)));
+        if (better) best = { plan, anchorsReady, cropArea };
       }
-      if (best) return best;
+      if (best) return best.plan;
     }
     return null;
   }
@@ -941,7 +963,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
           const { width, height } = request.source;
           if (!source || request.mask !== null && (!mask || request.mask.width !== width || request.mask.height !== height)) throw new ImageServiceFailure('input', 'notSent', 'Gemini image dimensions are unsupported.');
           const fullPlan = fullFrame || cropOnly
-            ? selectGeminiFullFramePlan(width, height, mask, request.prompt, regionalLow ? '1K' : imageSize, focusMode, lite, source, cropOnly)
+            ? selectGeminiFullFramePlan(width, height, mask, request.prompt, regionalLow ? '1K' : imageSize, focusMode, lite, source, cropOnly, resolvedPatchKind)
             : null;
           if (cropOnly && !fullPlan?.focus) {
             throw new ImageServiceFailure('input', 'notSent', 'The edit cannot fit a crop at the provider’s resolution.', undefined, 'local-mask-required');

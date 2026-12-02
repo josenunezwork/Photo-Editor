@@ -1,6 +1,7 @@
 export {
   PAID_PATCH_KINDS,
   PAID_PATCH_PROMPT_LIMIT,
+  describeSurgicalDefect,
   detectPaidPatchKind,
   isNegativeOnlyPaidInstruction,
   isPaidPatchKind,
