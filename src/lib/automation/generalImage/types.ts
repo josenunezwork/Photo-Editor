@@ -142,7 +142,9 @@ export interface GeneralImageDeliveryGateResult { readonly pass: boolean; readon
  */
 export interface GeneralImageDelivery { readonly candidateId: string; readonly basis: 'accepted' | 'relaxed-accept' | 'minor' | 'best-effort'; readonly source: 'controller' | 'runner'; readonly stopReason: string | null; readonly gate: GeneralImageDeliveryGateResult; readonly rank: readonly number[]; readonly notes?: readonly string[] }
 export interface GeneralImageTaskSummary { readonly roundTrajectory?: GeneralImageRoundTrajectory; readonly delivery?: GeneralImageDelivery | null; readonly criteriaRevisions?: readonly GeneralImageCriteriaRevisionHistory[]; readonly taskId: string; readonly step: number; readonly outcome: GeneralImageTaskPhase; readonly terminalReason?: GeneralImageTaskTerminalReason | null; readonly startedAt: number; readonly endedAt: number; readonly modelCalls: number; readonly experiments: number; readonly inspections: number; readonly candidates: number; readonly keptStep: number | null; readonly lateResultsIgnored: number }
-export type GeneralImageTaskNotice = Readonly<{ kind: 'continuation-refused' | 'retirement-failed' | 'publication-uncertain' | 'worker-changed' | 'worker-unavailable' | 'image-provider-refused'; text: string }>;
+export type GeneralImageTaskNotice =
+  | Readonly<{ kind: 'continuation-refused' | 'retirement-failed' | 'publication-uncertain' | 'worker-changed' | 'worker-unavailable' | 'image-provider-refused'; text: string }>
+  | Readonly<{ kind: 'needs-clean-source'; text: string; imageBoundMicros: number }>;
 export const GENERAL_IMAGE_VIEW_LIMITS = /*#__PURE__*/ Object.freeze({ maxActivityEntries: 96, maxTaskSummaries: 8, maxAttempts: 16, maxAttemptNoteCharacters: 240, maxAttemptFeedbackLines: 8, maxAttemptFeedbackCharacters: 2400 });
 export interface GeneralImageProgramReport { readonly summary: string; readonly measurements: Readonly<Record<string, number>> }
 export type GeneralImageRequirementStatus = 'open' | 'met' | 'kept' | 'declined';

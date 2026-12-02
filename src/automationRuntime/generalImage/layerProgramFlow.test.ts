@@ -3029,7 +3029,7 @@ it.each(['Recolor the cabinet blue.', 'Remove the logo.', 'Replace the badge.', 
 );
 
 describe('measured paid removal before review', () => {
-  it.each(['clean local', 'rescue', 'competed rescue', 'clean runner-up', 'review split', 'paid disabled', 'invented detail', 'redrawn plaque', 'paint out', 'hide', 'query fence', 'no person proof', 'person overlap', 'allowance exhausted', 'no comparison allowance', 'stop on arrival'] as const)(
+  it.each(['clean local', 'rescue', 'competed rescue', 'clean runner-up', 'review split', 'paid disabled', 'invented detail', 'redrawn plaque', 'paint out', 'hide', 'query fence', 'no person proof', 'person overlap', 'allowance exhausted', 'no comparison allowance', 'stop on arrival', 'needs clean source'] as const)(
     'keeps a local draft available while evaluating %s', async mode => {
       const competed = mode === 'competed rescue' || mode === 'clean runner-up';
       const size = { width: 64, height: 64 };
@@ -3070,6 +3070,7 @@ describe('measured paid removal before review', () => {
       const cacheWrites = vi.fn(renderCache.set);
       const epoch = new AbortController();
       let peopleChecked = false;
+      const preSpend = vi.fn(() => mode !== 'needs clean source');
       const flowInput: Parameters<typeof runLayerProgramFlow>[0] = {
         programId: 'late-removal', sourceSha256: 'a'.repeat(64), goal: mode === 'paint out' ? 'Paint out the red sticker on the door.' : mode === 'hide' ? 'Hide the watermark' : 'Remove the printed mark.',
         workingSource: original, scene: { ...baseScene, markRemoval: true, parts: [...baseScene.parts,
@@ -3087,6 +3088,7 @@ describe('measured paid removal before review', () => {
         resolvePersonMask: () => peopleChecked && mode === 'person overlap' ? makeBoxMask(64, 64, 26, 26, 27, 27) : null,
         hasImageServiceCapacity: () => mode !== 'allowance exhausted',
         hasPaidComparisonCapacity: () => mode !== 'no comparison allowance',
+        allowPaidRemoval: preSpend,
         competitionConfig: { enabledKinds: { removal: competed } },
         onDraftArrived: arrival => {
           const paid = arrival.program.pre.some(layer => layer.kind === 'patch' && 'generative' in layer.source);
@@ -3153,6 +3155,13 @@ describe('measured paid removal before review', () => {
         events, status: outcome.status, reason: 'reason' in outcome ? outcome.reason : null,
         attempts: outcome.program?.attempts,
       })).toHaveLength(Number(triesPaid));
+      if (mode === 'needs clean source') {
+        expect(preSpend).toHaveBeenCalledOnce();
+        expect(outcome.program?.attempts.some(attempt => attempt.sourceKind === 'source:generative')).toBe(false);
+        expect(outcome).toHaveProperty('execution.outputDigest', firstExecution?.outputDigest);
+        expect(events).toEqual(['plan', 'local unmix', 'keepable']);
+        console.info('Paid removal feasibility reached=1 classP=0 classE=0 classH=1 dispatches=0');
+      }
       expect(events.filter(event => event === 'rank')).toHaveLength(wins || mode === 'review split' ? 2 : 0);
       if (triesPaid) {
         expect(events.indexOf('paid candidate')).toBeGreaterThan(events.indexOf('keepable'));
