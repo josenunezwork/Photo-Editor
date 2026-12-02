@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "2e15f3cb37cbfebd206d1cd2f131aaf00ec892b9",
-  "editorRevision": "2e15f3cb37cbfebd206d1cd2f131aaf00ec892b9",
+  "qualifiedBase": "d2f9ead25b527d55184920bde48de90fe3a3069b",
+  "editorRevision": "d2f9ead25b527d55184920bde48de90fe3a3069b",
   "files": [
     {
       "path": "index.html",
@@ -6311,8 +6311,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/compete.ts",
-      "sha256": "0989225e238853012cbf070150458dc197ee988c25c0034ae8a76374f3925471",
-      "bytes": 42672
+      "sha256": "0cbaaa16789de0aa842b0dbb74bd395a1444a2942e71b8b4e7aba207eacc217e",
+      "bytes": 44339
     },
     {
       "path": "src/lib/automation/generalImage/sources/fillSource.ts",
@@ -6348,6 +6348,11 @@
       "path": "src/lib/automation/generalImage/sources/opSource.ts",
       "sha256": "2c517e00b7ac8cc949b2a1d4763ed90a9c54cd61d0ecb2aeb204d2739fd207d1",
       "bytes": 14609
+    },
+    {
+      "path": "src/lib/automation/generalImage/sources/outerMarkInk.ts",
+      "sha256": "e784dd46bdbf4305da58878fc74f03486866794ae0715ddce1ecaf016c9cc37b",
+      "bytes": 9129
     },
     {
       "path": "src/lib/automation/generalImage/sources/paidPatchCompetition.ts",

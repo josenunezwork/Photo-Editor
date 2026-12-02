@@ -50,6 +50,7 @@ interface CatalogueReplayOptions {
   readonly railExtrusion?: boolean;
   readonly toneHarmonisation?: boolean;
   readonly ghostInkByCohort?: Readonly<Record<string, { readonly inkRgb: CohortInk['rgb']; readonly opacity: number }>>;
+  readonly shopReadyInkByCohort?: CatalogueReplayOptions['ghostInkByCohort'];
 }
 
 async function json<T>(path: string): Promise<T> {
@@ -68,16 +69,22 @@ export async function replayCatalogueMaskRows(out: string, image: string, arm: C
       const directory = await developmentPath(join(out, 'cases', item.id));
       const source = await developmentPath(join(directory, 'source.png'));
       const ground = await groundCatalogueRemoval(item, directory, source);
-      const support = arm === 'cohort'
+      const reviewModel = row.cohort && !row.reason ? options.shopReadyInkByCohort?.[row.cohort] : undefined;
+      const registered = arm === 'cohort' || reviewModel
         ? unpackCohortSupport(await readImageRgba(await developmentPath(join(directory, 'cohort-mask.png'))))
         : undefined;
+      const support = arm === 'cohort' ? registered : undefined;
       const ink = support && row.cohort ? options.ghostInkByCohort?.[row.cohort] : undefined;
+      const reviewSupport = registered && reviewModel
+        ? { ...registered, ink: { rgb: reviewModel.inkRgb, opacity: reviewModel.opacity } }
+        : undefined;
       const attempt = await runCatalogueRemoval(item, directory, sandbox.worker, ground,
         support && ink ? { ...support, ink: { rgb: ink.inkRgb, opacity: ink.opacity } } : support, undefined, {
           continueEdges: options.compare === 'edges',
           railExtrusion: options.railExtrusion || options.compare === 'rail',
           ghostSuppression: ink !== undefined,
           toneHarmonisation: arm === 'cohort' && options.toneHarmonisation,
+          shopReadyReview: reviewSupport,
         });
       sandbox.assertHealthy();
       if (attempt.result && options.compare && arm === 'cohort') {
@@ -118,6 +125,7 @@ export async function removeCatalogueCohortMask(input: string, output: string, c
     const { results, maxPackedCharacters } = await replayCatalogueMaskRows(out, imageId, arm, selected, {
       railExtrusion: options.railExtrusion,
       ghostInkByCohort: options.ghostSuppression ? cohorts : undefined,
+      shopReadyInkByCohort: cohorts,
       toneHarmonisation: options.toneHarmonisation,
     });
     measurement.maxPackedCharacters = Math.max(measurement.maxPackedCharacters, maxPackedCharacters);
