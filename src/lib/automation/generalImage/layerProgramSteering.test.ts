@@ -6,6 +6,7 @@ import {
   diffLayerPrograms,
   isSteerEpochCurrent,
   listSteerableControls,
+  steeredAssetBoxOf,
   steerProgramParam,
   steerProgramStrength,
   steerProgramStrengthFromBase,
@@ -317,15 +318,15 @@ describe('layerProgramSteering placed graphics', () => {
     expect({ ...moved, pre: [], steerEpoch: 0 }).toEqual({ ...base, pre: [] });
 
     const up = steerProgramParam(base, { kind: 'asset-offset-y', layerId: 'mark-boxed', centerY: 0 })!;
-    expect(up.pre[1]?.kind === 'patch' && 'asset' in up.pre[1].source && up.pre[1].source.box).toEqual({ left: 3000, top: 0, right: 5000, bottom: 1000 });
+    expect(steeredAssetBoxOf(up, 'mark-boxed')).toEqual({ left: 3000, top: 0, right: 5000, bottom: 1000 });
 
     // Scale keeps the centre and aspect; the widest box keeps its taller side inside the frame.
     const grown = steerProgramParam(base, { kind: 'asset-scale', layerId: 'mark-boxed', width: 0.4 })!;
-    expect(grown.pre[1]?.kind === 'patch' && 'asset' in grown.pre[1].source && grown.pre[1].source.box).toEqual({ left: 2000, top: 3500, right: 6000, bottom: 5500 });
+    expect(steeredAssetBoxOf(grown, 'mark-boxed')).toEqual({ left: 2000, top: 3500, right: 6000, bottom: 5500 });
     const huge = steerProgramParam(base, { kind: 'asset-scale', layerId: 'mark-boxed', width: 1 })!;
-    expect(huge.pre[1]?.kind === 'patch' && 'asset' in huge.pre[1].source && huge.pre[1].source.box).toEqual({ left: 0, top: 2000, right: 10000, bottom: 7000 });
+    expect(steeredAssetBoxOf(huge, 'mark-boxed')).toEqual({ left: 0, top: 2000, right: 10000, bottom: 7000 });
     for (const program of [moved, up, grown, huge]) {
-      const box = program.pre[1]?.kind === 'patch' && 'asset' in program.pre[1].source && 'box' in program.pre[1].source ? program.pre[1].source.box : null;
+      const box = steeredAssetBoxOf(program, 'mark-boxed');
       expect(box && [box.left, box.top, box.right, box.bottom].every(v => Number.isInteger(v) && v >= 0 && v <= 10000)).toBe(true);
     }
 
