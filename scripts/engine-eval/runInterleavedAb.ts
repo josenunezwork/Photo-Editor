@@ -11,12 +11,14 @@
  * See interleavedAb.md for inputs, evidence and the pre-live procedure.
  */
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { lstat, mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { basename, dirname, join, resolve } from 'node:path';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
+import { isRecord } from '@/lib/guards';
 import { assertDevPath } from './calibrationData';
 import { CALIBRATION_MODELS, openCalibrationJudge, type CalibrationJudge } from './calibrationJudge';
 import { runDefaultRouteLayerProgramSmoke } from './defaultRouteSmoke';
+import { computeOutsideChangeReport, readImageRgba, type RgbaImage } from './imageIo';
 import { AB_IMAGE_HOLD, armRevision, dispatchAbPass, startAbArm, type ArmName } from './interleavedAbArms';
 import { abIntervals, abTiming, loadAbPass, scoreAbPair, type AbPairResult, type AbRun } from './interleavedAbScore';
 import { sealAbInputs } from './interleavedAbWorkerEntry';
@@ -24,7 +26,7 @@ import { loadRemovalRouteTasks } from './removalTasks';
 import { developmentPath } from './removalPhysicsBank';
 import { CENSUS_DEV_TASK_FILE, evalTaskSplit, FRAMING_ROUTE_TASKS } from './taskSets';
 import { loadEvalTaskSelection, nearMissPath, resolveEvalPhotoPath, verifyEvalTaskFixtures } from './tasks';
-import { EVAL_TASK_SETS, type EvalTaskDefinition } from './types';
+import { EVAL_TASK_SETS, type EvalBox, type EvalTaskDefinition } from './types';
 
 const ARM_NAMES = ['A', 'B', 'C'] as const;
 
@@ -51,12 +53,24 @@ export function parseAbOptions(args: readonly string[]) {
   const { values } = parseArgs({ args: args.filter(arg => arg !== '--'), options: {
     arm: { type: 'string', multiple: true }, passes: { type: 'string', default: '3' }, out: { type: 'string' },
     'dry-run': { type: 'boolean' }, saved: { type: 'string', multiple: true }, 'verify-workers': { type: 'boolean' },
+    rerender: { type: 'string' },
     tasks: { type: 'string' }, 'census-dev': { type: 'boolean' }, only: { type: 'string' },
     'removal-dev': { type: 'string' }, 'near-miss-root': { type: 'string' },
     live: { type: 'boolean' }, image: { type: 'string', multiple: true }, 'docker-socket': { type: 'string' },
     'sam-python': { type: 'string' }, 'sam-checkpoint': { type: 'string' }, 'sam-code-root': { type: 'string' },
     'budget-micros': { type: 'string' }, 'require-ties': { type: 'boolean' },
   } });
+  if (values.rerender) {
+    if (!values.out || values.live || values['dry-run'] || values.arm?.length || values.saved?.length) {
+      throw new Error('Specify --rerender <archived report dir> --out <new directory> [--tasks <file>] on its own.');
+    }
+    if (values['census-dev']) values.tasks = CENSUS_DEV_TASK_FILE;
+    return {
+      values, arms: new Map<string, string>(), names: [] as ArmName[], passes: 0,
+      schedule: [] as ReturnType<typeof interleaveAbPasses>, saved: new Map<string, string>(),
+      images: new Map<string, string>(), budget: 0,
+    };
+  }
   const arms = bindings(values.arm, ARM_NAMES, '--arm');
   if (values['census-dev']) {
     if (values.tasks || values['removal-dev']) throw new Error('Select the census development set on its own.');
@@ -130,6 +144,187 @@ const premortem = [
   'Missing drafts, refusals or repeats on the same photo could inflate confidence. The report gives denominators, delivery and timing separately, and clusters paired intervals by source bytes.',
 ];
 
+export interface AbTargetBoxDiagnostic {
+  readonly left: number | null;
+  readonly right: number | null;
+}
+
+export type AbReportRow = AbPairResult & Readonly<{
+  targetBoxChangedPx?: AbTargetBoxDiagnostic;
+}>;
+
+export type AbTaskCohort = 'core' | 'canary' | 'other';
+
+export interface AbCheckSummary {
+  readonly id: string;
+  readonly leftPassed: number;
+  readonly rightPassed: number;
+  readonly deltaPassed: number;
+  readonly observed: number;
+  readonly total: number;
+  readonly identical: number;
+  readonly regression: boolean;
+  readonly interval: ReturnType<typeof abIntervals>;
+}
+
+export interface AbCohortSummary {
+  readonly cohort: 'all' | 'core' | 'canary';
+  readonly label: string;
+  readonly total: number;
+  readonly identical: number;
+  readonly aggregate: ReturnType<typeof abIntervals>;
+  readonly aggregateDeltaSum: number;
+  readonly checks: readonly AbCheckSummary[];
+}
+
+export interface AbComparisonSummary {
+  readonly pair: string;
+  readonly rubric: ReturnType<typeof abIntervals>;
+  readonly deliveredRubric: ReturnType<typeof abIntervals>;
+  readonly pairwise: ReturnType<typeof abIntervals>;
+  readonly cohorts: Readonly<{
+    all: AbCohortSummary;
+    core: AbCohortSummary | null;
+    canary: AbCohortSummary | null;
+  }>;
+  readonly headline: Readonly<{
+    cohort: 'core' | 'all';
+    checkId: string;
+    summary: AbCheckSummary;
+  }> | null;
+}
+
+const PREFERRED_CHECK_ORDER = ['target-gone', 'surface-continuous', 'preserved'] as const;
+
+export function abTaskCohort(taskId: string): AbTaskCohort {
+  const match = /^C(\d+)(?:-|$)/i.exec(taskId);
+  if (!match) return 'other';
+  const index = Number(match[1]);
+  if (index >= 1 && index <= 10) return 'core';
+  if (index >= 11 && index <= 24) return 'canary';
+  return 'other';
+}
+
+export function countTargetBoxChangedPx(
+  source: RgbaImage,
+  result: RgbaImage | null,
+  boxes: readonly EvalBox[] | undefined,
+): number | null {
+  if (!result || !boxes?.length) return null;
+  const report = computeOutsideChangeReport(source, result, {
+    approvedBoxes: null,
+    evaluationTargetBoxes: boxes,
+    engineMaskAlpha8: null,
+  });
+  return report.insideTarget?.changedGt0 ?? null;
+}
+
+function orderedCheckIds(rows: readonly AbPairResult[]): string[] {
+  const seen = new Set<string>();
+  for (const row of rows) {
+    for (const side of [row.absolute.left, row.absolute.right]) {
+      if (!side) continue;
+      for (const check of side.checks) seen.add(check.id);
+    }
+  }
+  const preferred = PREFERRED_CHECK_ORDER.filter(id => seen.has(id));
+  const rest = [...seen].filter(id => !PREFERRED_CHECK_ORDER.includes(id as typeof PREFERRED_CHECK_ORDER[number])).sort();
+  return [...preferred, ...rest];
+}
+
+function checkScoreForSide(
+  side: AbPairResult['absolute']['left'],
+  delivered: boolean,
+  checkId: string,
+): number | null {
+  if (!delivered) return 0;
+  if (!side) return null;
+  const verdict = side.checks.find(check => check.id === checkId);
+  if (!verdict) return null;
+  return verdict.label === 'pass' ? 1 : 0;
+}
+
+function summarizeCohort(
+  cohort: 'all' | 'core' | 'canary',
+  label: string,
+  rows: readonly AbPairResult[],
+  checkIds: readonly string[],
+): AbCohortSummary {
+  const identical = rows.filter(row => row.same).length;
+  const aggregate = abIntervals(rows, row => row.rubricDelta);
+  let aggregateDeltaSum = 0;
+  for (const row of rows) {
+    if (row.rubricDelta !== null) aggregateDeltaSum += row.rubricDelta;
+  }
+  const checks: AbCheckSummary[] = checkIds.map(id => {
+    let leftPassed = 0;
+    let rightPassed = 0;
+    let deltaPassed = 0;
+    let observed = 0;
+    const perRowDelta = (row: AbPairResult): number | null => {
+      if (row.same) return 0;
+      const left = checkScoreForSide(row.absolute.left, row.left.resultDigest !== null, id);
+      const right = checkScoreForSide(row.absolute.right, row.right.resultDigest !== null, id);
+      if (left === null || right === null) return null;
+      return right - left;
+    };
+    for (const row of rows) {
+      if (row.same) {
+        observed++;
+        continue;
+      }
+      const left = checkScoreForSide(row.absolute.left, row.left.resultDigest !== null, id);
+      const right = checkScoreForSide(row.absolute.right, row.right.resultDigest !== null, id);
+      if (left === null || right === null) continue;
+      observed++;
+      leftPassed += left;
+      rightPassed += right;
+      deltaPassed += right - left;
+    }
+    const interval = abIntervals(rows, perRowDelta);
+    return {
+      id,
+      leftPassed,
+      rightPassed,
+      deltaPassed,
+      observed,
+      total: rows.length,
+      identical,
+      regression: deltaPassed < 0,
+      interval,
+    };
+  });
+  return { cohort, label, total: rows.length, identical, aggregate, aggregateDeltaSum, checks };
+}
+
+export function summarizeAbComparisons(rows: readonly AbPairResult[]): AbComparisonSummary[] {
+  const checkIds = orderedCheckIds(rows);
+  return [...new Set(rows.map(row => row.id.split('-')[0]!))].map(pair => {
+    const pairRows = rows.filter(row => row.id.startsWith(`${pair}-`));
+    const delivered = pairRows.filter(row => row.left.resultDigest !== null && row.right.resultDigest !== null);
+    const coreRows = pairRows.filter(row => abTaskCohort(row.task) === 'core');
+    const canaryRows = pairRows.filter(row => abTaskCohort(row.task) === 'canary');
+    const all = summarizeCohort('all', 'All', pairRows, checkIds);
+    const core = coreRows.length > 0 ? summarizeCohort('core', 'Core (C01–C10)', coreRows, checkIds) : null;
+    const canary = canaryRows.length > 0 ? summarizeCohort('canary', 'Canary (C11–C24)', canaryRows, checkIds) : null;
+    const coreTargetGone = core?.checks.find(check => check.id === 'target-gone') ?? null;
+    const allTargetGone = all.checks.find(check => check.id === 'target-gone') ?? null;
+    const headline = coreTargetGone
+      ? { cohort: 'core' as const, checkId: 'target-gone', summary: coreTargetGone }
+      : allTargetGone
+        ? { cohort: 'all' as const, checkId: 'target-gone', summary: allTargetGone }
+        : null;
+    return {
+      pair,
+      rubric: abIntervals(pairRows, row => row.rubricDelta),
+      deliveredRubric: abIntervals(delivered, row => row.rubricDelta),
+      pairwise: abIntervals(pairRows, row => row.pairwise === null ? null : row.pairwise === 'tie' ? 0 : row.pairwise === 'right' ? 1 : -1),
+      cohorts: { all, core, canary },
+      headline,
+    };
+  });
+}
+
 function intervalText(metric: ReturnType<typeof abIntervals>) {
   const estimate = metric.estimate;
   if (!estimate) return '—';
@@ -146,51 +341,213 @@ export function liveComparisonLine(estimate: NonNullable<ReturnType<typeof abInt
   return `${label} ${estimate.difference.toFixed(4)} (90% CI [${low.toFixed(4)}, ${high.toFixed(4)}], MDE ${mde.toFixed(4)}, ${power})`;
 }
 
-async function writeReport(out: string, report: {
+function signedCount(delta: number, denom: number) {
+  return `${delta > 0 ? '+' : ''}${delta}/${denom}`;
+}
+
+function checkStatusTag(summary: AbCheckSummary) {
+  if (summary.identical === summary.total) return 'identical';
+  if (summary.deltaPassed < 0) return 'regression';
+  if (summary.deltaPassed > 0) return 'gain';
+  return 'tie';
+}
+
+function formatHeadlineLine(comparison: AbComparisonSummary): string | null {
+  if (!comparison.headline) return null;
+  const leftArm = comparison.pair[0] ?? 'A';
+  const rightArm = comparison.pair[1] ?? 'B';
+  const { cohort, checkId, summary } = comparison.headline;
+  const scope = cohort === 'core' ? 'core C01–C10' : 'all';
+  const ratio = summary.observed > 0 ? (summary.deltaPassed / summary.observed).toFixed(4) : '—';
+  const canaryNote = comparison.cohorts.canary
+    ? ` | Canary (C11–C24): ${comparison.cohorts.canary.identical}/${comparison.cohorts.canary.total} identical`
+    : '';
+  return `- ${comparison.pair} · Headline ${scope} ${checkId}: ${leftArm} ${summary.leftPassed}/${summary.total} vs ${rightArm} ${summary.rightPassed}/${summary.total} (delta ${signedCount(summary.deltaPassed, summary.total)}, ${ratio}, ${checkStatusTag(summary)})${canaryNote}`;
+}
+
+export function formatAbReport(report: {
   verdict: string; offline: boolean; revisions: Record<string, string>; order: readonly string[]; judge: string | null;
-  arms: ReturnType<typeof byArm>; rows: readonly AbPairResult[];
+  arms: ReturnType<typeof byArm>; rows: readonly AbReportRow[];
 }) {
-  const comparisons = [...new Set(report.rows.map(row => row.id.split('-')[0]!))].map(pair => {
-    const rows = report.rows.filter(row => row.id.startsWith(`${pair}-`));
-    const delivered = rows.filter(row => row.left.resultDigest !== null && row.right.resultDigest !== null);
-    return {
-      pair, rubric: abIntervals(rows, row => row.rubricDelta),
-      deliveredRubric: abIntervals(delivered, row => row.rubricDelta),
-      pairwise: abIntervals(rows, row => row.pairwise === null ? null : row.pairwise === 'tie' ? 0 : row.pairwise === 'right' ? 1 : -1),
-    };
-  });
+  const comparisons = summarizeAbComparisons(report.rows);
   const liveMetric = (metric: ReturnType<typeof abIntervals>, label: string) =>
     (metric.estimate && liveComparisonLine(metric.estimate, label)) ?? `${label} interval and MDE unavailable`;
-  const liveLines = report.offline ? [] : comparisons.map(comparison => {
-    const effects = [liveMetric(comparison.rubric, 'Rubric'), liveMetric(comparison.deliveredRubric, 'Both delivered'),
-      liveMetric(comparison.pairwise, 'Pairwise')];
-    return `- ${comparison.pair} · ${effects.join(' | ')}`;
+  const summaryLines = comparisons.flatMap(comparison => {
+    const headline = formatHeadlineLine(comparison);
+    const aggLine = report.offline
+      ? `- ${comparison.pair} · Aggregate rubric ${intervalText(comparison.rubric)} | Both delivered ${intervalText(comparison.deliveredRubric)} | Pairwise ${intervalText(comparison.pairwise)}`
+      : `- ${comparison.pair} · ${[
+          liveMetric(comparison.rubric, 'Aggregate rubric'),
+          liveMetric(comparison.deliveredRubric, 'Both delivered'),
+          liveMetric(comparison.pairwise, 'Pairwise'),
+        ].join(' | ')}`;
+    return headline ? [headline, aggLine] : [aggLine];
   });
+  const perCheckTableRows = comparisons.flatMap(comparison => {
+    const leftArm = comparison.pair[0] ?? 'A';
+    const rightArm = comparison.pair[1] ?? 'B';
+    const groups = [comparison.cohorts.core, comparison.cohorts.canary, comparison.cohorts.all]
+      .filter((group): group is AbCohortSummary => group !== null);
+    return groups.flatMap(group => {
+      const checkLines = group.checks.map(check => {
+        const leftCol = check.identical === check.total ? `— (${check.identical}/${check.total} identical)` : `${leftArm} ${check.leftPassed}/${check.total}`;
+        const rightCol = check.identical === check.total ? `— (${check.identical}/${check.total} identical)` : `${rightArm} ${check.rightPassed}/${check.total}`;
+        const deltaCol = `${signedCount(check.deltaPassed, check.total)} (${checkStatusTag(check)})`;
+        const metricCol = report.offline ? intervalText(check.interval) : liveMetric(check.interval, check.id);
+        return `| ${comparison.pair} | ${group.label} | ${check.id} | ${leftCol} | ${rightCol} | ${deltaCol} | ${metricCol} | ${check.identical}/${check.total} |`;
+      });
+      const aggMetric = report.offline ? intervalText(group.aggregate) : liveMetric(group.aggregate, 'Aggregate');
+      const aggDeltaFrac = `${group.aggregateDeltaSum > 0 ? '+' : ''}${group.aggregateDeltaSum.toFixed(2)}/${group.total}`;
+      return [
+        ...checkLines,
+        `| ${comparison.pair} | ${group.label} | aggregate | — | — | ${aggDeltaFrac} | ${aggMetric} | ${group.identical}/${group.total} |`,
+      ];
+    });
+  });
+  const formatTargetBox = (diag: AbTargetBoxDiagnostic | undefined) =>
+    diag && (diag.left !== null || diag.right !== null)
+      ? `${diag.left ?? '—'} / ${diag.right ?? '—'}`
+      : '—';
   const lines = [
     `# ${report.verdict}`, '', '## Pre-mortem', '', ...premortem.map(point => `- ${point}`), '',
     report.offline ? 'Mode: saved DEV receipts. No live judge calls. Arm revisions identify the requested snapshots. Archive revisions are recorded per pair in report.json.' : `Mode: fresh DEV trials. Judge: ${report.judge ?? 'no calls needed'}.`,
-    `Pass order: ${report.order.join(' → ')}`, '', ...liveLines, '',
+    `Pass order: ${report.order.join(' → ')}`, '', ...summaryLines, '',
     '## Arms', '', '| Arm | Revision | Delivered | First draft p50 / p90 (ms) | Terminal p50 / p90 (ms) |',
     '|---|---|---:|---:|---:|',
     ...Object.entries(report.arms).map(([name, totals]) => {
       const timings = ({ median, p90, n }: ReturnType<typeof abTiming>) => `${median ?? '—'} / ${p90 ?? '—'} (n=${n})`;
       return `| ${name} | ${report.revisions[name]} | ${totals.delivered}/${totals.count} | ${timings(totals.firstDraftMs)} | ${timings(totals.terminalMs)} |`;
-    }), '', '## Paired effects', '',
+    }), '', '## Per-check paired deltas', '',
+    'Per-check paired deltas from saved `absolute.checks` (right minus left). Core (C01–C10) and Canary (C11–C24) are reported separately alongside totals; `preserved` is never zeroed or conditioned.',
+    '', '| Pair | Cohort | Check | Left pass | Right pass | Delta | Mean delta and 90% interval | Identical |',
+    '|---|---|---|---|---|---|---|---:|',
+    ...perCheckTableRows,
+    '', '## Paired effects (aggregate)', '',
     'Differences are right minus left. The 90% bootstrap interval resamples source photos, keeping their repeats together. An undelivered draft earns zero rubric credit. Byte-identical outputs fix the paired delta at zero without assigning absolute credit. Unresolved pairs stay out of the interval.',
-    '', '| Arms | Rubric difference and 90% interval | Rubric coverage | Pairwise difference and 90% interval | Pairwise coverage |',
+    '', '| Arms | Aggregate rubric difference and 90% interval | Rubric coverage | Pairwise difference and 90% interval | Pairwise coverage |',
     '|---|---|---:|---|---:|',
-    ...comparisons.map(row => `| ${row.pair} | ${report.offline ? intervalText(row.rubric) : liveMetric(row.rubric, 'Rubric')} | ${row.rubric.observed}/${row.rubric.total} | ${report.offline ? intervalText(row.pairwise) : liveMetric(row.pairwise, 'Pairwise')} | ${row.pairwise.observed}/${row.pairwise.total} |`),
-    '', '## Requests', '', '| Pair | Request | Pass | Rubric | Pairwise | Split | Fit strips | Native crops | Cause |',
-    '|---|---|---:|---|---|---|---:|---|---|',
-    ...report.rows.map(row => `| ${row.id.split('-')[0]} | ${row.task} #${row.photoIndex + 1} | ${row.pass} | ${row.rubric ?? 'unscored'} | ${row.pairwise ?? 'unscored'} (${row.pairwiseBasis}) | ${row.split ? 'Yes' : ''} | ${row.structure.length}${row.unsupportedFits ? ` (${row.unsupportedFits} unavailable)` : ''} | ${row.crops.map((file, index) => `[${index + 1}](evidence/${file})`).join(', ')} | |`),
+    ...comparisons.map(row => `| ${row.pair} | ${report.offline ? intervalText(row.rubric) : liveMetric(row.rubric, 'Aggregate rubric')} | ${row.rubric.observed}/${row.rubric.total} | ${report.offline ? intervalText(row.pairwise) : liveMetric(row.pairwise, 'Pairwise')} | ${row.pairwise.observed}/${row.pairwise.total} |`),
+    '', '## Requests', '', '| Pair | Request | Pass | Rubric | Pairwise | Split | Fit strips | Target box changed px (info) | Native crops | Cause |',
+    '|---|---|---:|---|---|---|---:|---|---|---|',
+    ...report.rows.map(row => `| ${row.id.split('-')[0]} | ${row.task} #${row.photoIndex + 1} | ${row.pass} | ${row.rubric ?? 'unscored'} | ${row.pairwise ?? 'unscored'} (${row.pairwiseBasis}) | ${row.split ? 'Yes' : ''} | ${row.structure.length}${row.unsupportedFits ? ` (${row.unsupportedFits} unavailable)` : ''} | ${formatTargetBox(row.targetBoxChangedPx)} | ${row.crops.map((file, index) => `[${index + 1}](evidence/${file})`).join(', ')} | |`),
     '',
   ];
-  await writeFile(join(out, 'report.md'), lines.join('\n'), { mode: 0o600 });
+  return { markdown: lines.join('\n'), comparisons };
+}
+
+async function writeReport(out: string, report: {
+  verdict: string; offline: boolean; revisions: Record<string, string>; order: readonly string[]; judge: string | null;
+  arms: ReturnType<typeof byArm>; rows: readonly AbReportRow[];
+}) {
+  const { markdown, comparisons } = formatAbReport(report);
+  await writeFile(join(out, 'report.md'), markdown, { mode: 0o600 });
   await writeFile(join(out, 'report.json'), JSON.stringify({ ...report, comparisons }, null, 2) + '\n', { mode: 0o600 });
+}
+
+async function targetBoxChangedPxFromRun(run: AbRun): Promise<number | null> {
+  const boxes = run.task.evaluationTargetBoxes;
+  if (!boxes?.length || !run.files.result) return null;
+  const recorded = run.record.outsideChange;
+  if (recorded?.basis === 'evaluation-target-boxes' && recorded.insideTarget) {
+    return recorded.insideTarget.changedGt0;
+  }
+  const [source, result] = await Promise.all([readImageRgba(run.files.source), readImageRgba(run.files.result)]);
+  return countTargetBoxChangedPx(source, result, boxes);
+}
+
+async function targetBoxChangedPxFromArchive(
+  sourceDir: string,
+  side: AbPairResult['left'],
+  boxes: readonly EvalBox[] | undefined,
+): Promise<number | null> {
+  if (!boxes?.length || !side.result) return null;
+  const passDir = join(sourceDir, basename(side.archive));
+  assertDevPath(passDir);
+  const receiptPath = join(passDir, side.receipt);
+  const receiptStat = await lstat(receiptPath).catch(() => null);
+  if (receiptStat?.isFile()) {
+    const parsed: unknown = JSON.parse(await readFile(receiptPath, 'utf8'));
+    if (isRecord(parsed) && isRecord(parsed.outsideChange)
+      && parsed.outsideChange.basis === 'evaluation-target-boxes'
+      && isRecord(parsed.outsideChange.insideTarget)
+      && typeof parsed.outsideChange.insideTarget.changedGt0 === 'number') {
+      return parsed.outsideChange.insideTarget.changedGt0;
+    }
+  }
+  const sourcePath = join(passDir, `runs/${side.runKey}/source.png`);
+  const resultPath = join(passDir, side.result);
+  const [srcStat, resStat] = await Promise.all([lstat(sourcePath).catch(() => null), lstat(resultPath).catch(() => null)]);
+  if (!srcStat?.isFile() || !resStat?.isFile()) return null;
+  const [source, result] = await Promise.all([readImageRgba(sourcePath), readImageRgba(resultPath)]);
+  return countTargetBoxChangedPx(source, result, boxes);
+}
+
+export async function rerenderInterleavedAbReport(input: {
+  readonly sourceDir: string;
+  readonly outDir: string;
+  readonly tasksFile?: string;
+}) {
+  const sourceDir = await developmentPath(input.sourceDir, false);
+  const outDir = await developmentPath(input.outDir, true);
+  assertDevPath(sourceDir);
+  assertDevPath(outDir);
+  const reportPath = join(sourceDir, 'report.json');
+  assertDevPath(reportPath);
+  const archived = JSON.parse(await readFile(reportPath, 'utf8')) as {
+    verdict: string;
+    offline: boolean;
+    revisions: Record<string, string>;
+    order: readonly string[];
+    judge: string | null;
+    arms: ReturnType<typeof byArm>;
+    rows: readonly AbPairResult[];
+  };
+  const hasCensusRows = archived.rows.some(row => abTaskCohort(row.task) !== 'other');
+  const taskPath = input.tasksFile ? resolve(input.tasksFile) : hasCensusRows ? resolve(CENSUS_DEV_TASK_FILE) : null;
+  const taskBoxes = new Map<string, readonly EvalBox[]>();
+  if (taskPath) {
+    assertDevPath(taskPath);
+    const selection = await loadEvalTaskSelection(taskPath, ['hard']);
+    for (const task of selection.tasks) {
+      if (task.evaluationTargetBoxes?.length) taskBoxes.set(task.id, task.evaluationTargetBoxes);
+    }
+  }
+  const rows: AbReportRow[] = await Promise.all(archived.rows.map(async row => {
+    const boxes = taskBoxes.get(row.task);
+    const [leftPx, rightPx] = await Promise.all([
+      targetBoxChangedPxFromArchive(sourceDir, row.left, boxes),
+      targetBoxChangedPxFromArchive(sourceDir, row.right, boxes),
+    ]);
+    return { ...row, targetBoxChangedPx: { left: leftPx, right: rightPx } };
+  }));
+  await mkdir(dirname(outDir), { recursive: true, mode: 0o700 });
+  if (await realpath(dirname(outDir)) !== dirname(outDir)) throw new Error('Expected a non-symlink output parent.');
+  await mkdir(outDir, { recursive: true, mode: 0o700 });
+  const payload = {
+    verdict: archived.verdict,
+    offline: true,
+    revisions: archived.revisions,
+    order: archived.order,
+    judge: archived.judge,
+    arms: archived.arms,
+    rows,
+  };
+  const { markdown, comparisons } = formatAbReport(payload);
+  await writeReport(outDir, payload);
+  return { outDir, markdown, comparisons, rows };
 }
 
 export async function runInterleavedAb(args: readonly string[], signal: AbortSignal) {
   const { values, arms, names, passes, schedule, saved, images, budget } = parseAbOptions(args);
+  if (values.rerender) {
+    const rerendered = await rerenderInterleavedAbReport({
+      sourceDir: values.rerender,
+      outDir: values.out!,
+      tasksFile: values.tasks,
+    });
+    console.log(`[ab] Re-rendered ${rerendered.rows.length} archived pairs offline. Report: ${join(rerendered.outDir, 'report.md')}`);
+    return { complete: true, rows: rerendered.rows };
+  }
   const live = !!values.live;
   for (const path of [values.out!, values.tasks, values['removal-dev'], values['near-miss-root']]) {
     if (path) await developmentPath(path, path === values.out);
@@ -315,15 +672,21 @@ export async function runInterleavedAb(args: readonly string[], signal: AbortSig
   if (hasCloseError) throw closeError;
   let judge: Promise<CalibrationJudge> | undefined;
   const getJudge = live && !expectTies ? () => judge ??= openCalibrationJudge('agy-cli', signal, 'medium') : undefined;
-  const rows: AbPairResult[] = [];
+  const rows: AbReportRow[] = [];
   for (const [index, left] of names.entries()) {
     for (const right of names.slice(index + 1)) {
       for (let pass = 1; pass <= passes; pass++) {
         const leftRuns = passRuns.get(`${left}${pass}`)!;
         const rightRuns = passRuns.get(`${right}${pass}`)!;
         for (const [key, leftRun] of leftRuns) {
+          const rightRun = rightRuns.get(key)!;
           const id = `${left}${right}-p${pass}-${key.replace('#', '-photo-')}`;
-          rows.push(await scoreAbPair({ id, pass, left: leftRun, right: rightRuns.get(key)!, getJudge, out: evidence, signal }));
+          const scored = await scoreAbPair({ id, pass, left: leftRun, right: rightRun, getJudge, out: evidence, signal });
+          const [leftTargetPx, rightTargetPx] = await Promise.all([
+            targetBoxChangedPxFromRun(leftRun),
+            targetBoxChangedPxFromRun(rightRun),
+          ]);
+          rows.push({ ...scored, targetBoxChangedPx: { left: leftTargetPx, right: rightTargetPx } });
         }
       }
     }

@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { PNG } from 'pngjs';
 import { afterEach, expect, test, vi } from 'vitest';
@@ -7,10 +7,21 @@ import { type CalibrationJudge } from './calibrationJudge';
 import { cropRgba, writePngRgba, type RgbaImage } from './imageIo';
 import { armRevision, prepareArmScratch, verifyArmPacking } from './interleavedAbArms';
 import { overlayGradientStrip, registerOverlayCrop } from './interleavedAbEvidence';
-import { abTiming, scoreAbPair, type AbRun } from './interleavedAbScore';
+import { abTiming, scoreAbPair, type AbPairResult, type AbRun } from './interleavedAbScore';
 import { probeArmPrograms } from './interleavedAbWorkerEntry';
 import { preparePairwise } from './pairwiseJudge';
-import { assertMatchingTrials, interleaveAbPasses, liveComparisonLine, parseAbOptions } from './runInterleavedAb';
+import {
+  abTaskCohort,
+  assertMatchingTrials,
+  countTargetBoxChangedPx,
+  formatAbReport,
+  interleaveAbPasses,
+  liveComparisonLine,
+  parseAbOptions,
+  rerenderInterleavedAbReport,
+  summarizeAbComparisons,
+  type AbReportRow,
+} from './runInterleavedAb';
 import { parseCliArgs } from './run';
 import type { EvalTaskDefinition, EvalTaskRunRecord, JudgeResult } from './types';
 
@@ -166,4 +177,207 @@ test('allows --attach with --image-provider none only at zero budget and still r
   });
   expect(() => parseCliArgs([...base, '--budget-micros', '500000', '--image-provider', 'none'])).toThrow('--image-provider requires a managed engine');
   expect(() => parseCliArgs([...base, '--budget-micros', '500000', '--image-provider', 'openai'])).toThrow('--image-provider requires a managed engine');
+});
+
+function makeSyntheticChecks(pattern: 'ppp' | 'ffp' | 'fff') {
+  const ids = ['target-gone', 'surface-continuous', 'preserved'] as const;
+  const checks = ids.map((id, index) => ({
+    id,
+    label: pattern[index] === 'p' ? 'pass' as const : 'fail' as const,
+    reason: 'Fixture verdict.',
+  }));
+  const passed = checks.filter(check => check.label === 'pass').length;
+  return {
+    passed,
+    checks,
+    model: 'gemini-4-neon-medium',
+    credit: passed / ids.length,
+  };
+}
+
+function makeAbRow(
+  taskId: string,
+  pass: number,
+  leftPattern: 'ppp' | 'ffp' | 'fff' | null,
+  rightPattern: 'ppp' | 'ffp' | 'fff' | null,
+  same = false,
+): AbReportRow {
+  const leftAbs = same || !leftPattern ? null : makeSyntheticChecks(leftPattern);
+  const rightAbs = same || !rightPattern ? null : makeSyntheticChecks(rightPattern);
+  const rubricDelta = same ? 0 : leftAbs && rightAbs ? rightAbs.credit - leftAbs.credit : null;
+  const side = (arm: 'A' | 'B') => ({
+    archive: `/dev/null/pass-${arm}${pass}`,
+    archiveRevision: 'a'.repeat(40),
+    runKey: taskId,
+    receipt: `runs/${taskId}.json`,
+    selectedCandidateId: 'candidate-1',
+    result: `runs/${taskId}/result.png`,
+    resultDigest: same ? `same-${taskId}` : `${arm}-${taskId}-${pass}`,
+    firstDraftMs: 100,
+    terminalMs: 200,
+    deliveryBasis: 'accepted',
+    terminalReason: 'accepted',
+    route: null,
+    layers: [],
+    removalReceipts: null,
+  });
+  return {
+    id: `AB-p${pass}-${taskId}-photo-1`,
+    pass,
+    task: taskId,
+    photoIndex: 0,
+    sourceDigest: `source-${taskId}`,
+    same,
+    left: side('A'),
+    right: side('B'),
+    rubric: rubricDelta === null ? null : rubricDelta === 0 ? 'tie' : rubricDelta > 0 ? 'right' : 'left',
+    rubricDelta,
+    absolute: { left: leftAbs, right: rightAbs },
+    pairwise: same ? 'tie' : null,
+    pairwiseBasis: same ? 'identical' : 'offline',
+    attempts: [],
+    split: false,
+    crops: [],
+    structure: [],
+    unsupportedFits: 0,
+    cause: '',
+    incomplete: false,
+  } as unknown as AbReportRow;
+}
+
+test('splits core C01–C10 from canary C11–C24 and flags a -3/30 core target-gone regression hidden by a -1/30 aggregate', () => {
+  expect(abTaskCohort('C01-b225078b27f99a85')).toBe('core');
+  expect(abTaskCohort('C10-4253b553219d30fa')).toBe('core');
+  expect(abTaskCohort('C11-7c60f17b5319e290')).toBe('canary');
+  expect(abTaskCohort('C24-48bd8b56338a1380')).toBe('canary');
+  expect(abTaskCohort('T4-mailbox-text-04')).toBe('other');
+
+  // Fixture shaped like abrun2: 3 passes over C01..C10 (core) + C11..C24 (canary, identical).
+  // C02: A ppp / B ffp on 3 passes (-3 target-gone, -3 surface-continuous, 0 preserved, -2/3 each = -2 aggregate).
+  // C10: A fff / B ffp on 3 passes (0 target-gone, 0 surface-continuous, +3 preserved, +1/3 each = +1 aggregate).
+  // C01: A ppp / B ppp on 3 passes; C03..C09: A ffp / B ffp on 3 passes.
+  // Net core: target-gone A 6/30 vs B 3/30 (-3/30 regression); preserved A 27/30 vs B 30/30 (+3/30, not zeroed);
+  // core aggregate sum = -2 + 1 = -1 across 30 core rows (-1/30 = -0.0333).
+  const rows: AbReportRow[] = [];
+  for (let pass = 1; pass <= 3; pass++) {
+    for (let index = 1; index <= 24; index++) {
+      const id = `C${String(index).padStart(2, '0')}-fixture`;
+      if (index >= 11) {
+        rows.push(makeAbRow(id, pass, null, null, true));
+      } else if (index === 2) {
+        rows.push(makeAbRow(id, pass, 'ppp', 'ffp'));
+      } else if (index === 10) {
+        rows.push(makeAbRow(id, pass, 'fff', 'ffp'));
+      } else if (index === 1) {
+        rows.push(makeAbRow(id, pass, 'ppp', 'ppp'));
+      } else {
+        rows.push(makeAbRow(id, pass, 'ffp', 'ffp'));
+      }
+    }
+  }
+
+  const [comparison] = summarizeAbComparisons(rows);
+  expect(comparison).toBeDefined();
+  const core = comparison!.cohorts.core!;
+  const canary = comparison!.cohorts.canary!;
+  expect(core.total).toBe(30);
+  expect(canary.total).toBe(42);
+  expect(canary.identical).toBe(42);
+
+  const coreTargetGone = core.checks.find(check => check.id === 'target-gone')!;
+  const coreSurface = core.checks.find(check => check.id === 'surface-continuous')!;
+  const corePreserved = core.checks.find(check => check.id === 'preserved')!;
+  expect(coreTargetGone).toMatchObject({ leftPassed: 6, rightPassed: 3, deltaPassed: -3, total: 30, regression: true });
+  expect(coreSurface).toMatchObject({ leftPassed: 6, rightPassed: 3, deltaPassed: -3, total: 30, regression: true });
+  // Preserved is reported unconditioned and never zeroed.
+  expect(corePreserved).toMatchObject({ leftPassed: 27, rightPassed: 30, deltaPassed: 3, total: 30, regression: false });
+  expect(core.aggregateDeltaSum).toBeCloseTo(-1, 6);
+  expect(core.aggregate.estimate?.difference).toBeCloseTo(-1 / 30, 6);
+
+  const rendered = formatAbReport({
+    verdict: 'Scored 72 pairs',
+    offline: false,
+    revisions: { A: 'a'.repeat(40), B: 'b'.repeat(40) },
+    order: ['A1', 'B1', 'B2', 'A2', 'A3', 'B3'],
+    judge: 'gemini-4-neon-medium',
+    arms: {
+      A: { delivered: 72, count: 72, firstDraftMs: abTiming([100]), terminalMs: abTiming([200]) },
+      B: { delivered: 72, count: 72, firstDraftMs: abTiming([100]), terminalMs: abTiming([200]) },
+    },
+    rows,
+  });
+  const lines = rendered.markdown.split('\n');
+  const headlineIdx = lines.findIndex(line => line.includes('Headline core C01–C10 target-gone'));
+  const aggregateIdx = lines.findIndex(line => line.includes('Aggregate rubric'));
+  expect(headlineIdx).toBeGreaterThan(-1);
+  expect(aggregateIdx).toBeGreaterThan(headlineIdx);
+  expect(lines[headlineIdx]).toContain('A 6/30 vs B 3/30');
+  expect(lines[headlineIdx]).toContain('-3/30');
+  expect(lines[headlineIdx]).toContain('regression');
+  expect(lines[headlineIdx]).toContain('Canary (C11–C24): 42/42 identical');
+  expect(rendered.markdown).toContain('| AB | Core (C01–C10) | target-gone | A 6/30 | B 3/30 | -3/30 (regression) |');
+  expect(rendered.markdown).toContain('| AB | Core (C01–C10) | preserved | A 27/30 | B 30/30 | +3/30 (gain) |');
+  expect(rendered.markdown).toContain('| AB | Canary (C11–C24) | target-gone | — (42/42 identical) |');
+});
+
+test('computes targetBoxChangedPx as information only and rerenders archived reports offline without a judge', async () => {
+  const source = image((x, y) => (x + y) * 3, 16, 16);
+  const edited = image((x, y) => (x >= 4 && x < 8 && y >= 4 && y < 7 ? 240 : (x + y) * 3), 16, 16);
+  const changed = countTargetBoxChangedPx(source, edited, [{ x: 4, y: 4, width: 4, height: 3 }]);
+  expect(changed).toBe(12);
+  expect(countTargetBoxChangedPx(source, edited, [{ x: 0, y: 0, width: 4, height: 4 }])).toBe(0);
+  expect(countTargetBoxChangedPx(source, null, [{ x: 4, y: 4, width: 4, height: 3 }])).toBeNull();
+
+  const root = await directory();
+  const archiveDir = join(root, 'archive');
+  const outDir = join(root, 'rerendered');
+  await mkdir(join(archiveDir, 'pass-A1', 'runs', 'C02-fixture'), { recursive: true });
+  await mkdir(join(archiveDir, 'pass-B1', 'runs', 'C02-fixture'), { recursive: true });
+  await writePngRgba(join(archiveDir, 'pass-A1', 'runs', 'C02-fixture', 'source.png'), source);
+  await writePngRgba(join(archiveDir, 'pass-A1', 'runs', 'C02-fixture', 'result.png'), edited);
+  await writePngRgba(join(archiveDir, 'pass-B1', 'runs', 'C02-fixture', 'source.png'), source);
+  await writePngRgba(join(archiveDir, 'pass-B1', 'runs', 'C02-fixture', 'result.png'), source);
+  const taskFile = join(root, 'tasks.json');
+  await writeFile(taskFile, JSON.stringify({
+    version: 1,
+    defaultPhotoRoot: root,
+    tasks: [{
+      id: 'C02-fixture',
+      status: 'frontier',
+      split: 'dev',
+      category: 'overlay-text',
+      photoPaths: ['source.png'],
+      prompt: 'Remove the mark.',
+      approvedArea: 'engine-finds-it',
+      evaluationTargetBoxes: [{ x: 4, y: 4, width: 4, height: 3 }],
+      cropBoxes: [{ label: 'mark', x: 4, y: 4, width: 4, height: 3 }],
+      paidCallCap: 0,
+      rubric: [
+        { id: 'target-gone', check: 'Gone.' },
+        { id: 'surface-continuous', check: 'Smooth.' },
+        { id: 'preserved', check: 'Intact.' },
+      ],
+    }],
+  }));
+  const row = makeAbRow('C02-fixture', 1, 'ppp', 'ffp');
+  await writeFile(join(archiveDir, 'report.json'), JSON.stringify({
+    verdict: 'Archived run',
+    offline: false,
+    revisions: { A: 'a'.repeat(40), B: 'b'.repeat(40) },
+    order: ['A1', 'B1'],
+    judge: 'gemini-4-neon-medium',
+    arms: {
+      A: { delivered: 1, count: 1, firstDraftMs: abTiming([100]), terminalMs: abTiming([200]) },
+      B: { delivered: 1, count: 1, firstDraftMs: abTiming([100]), terminalMs: abTiming([200]) },
+    },
+    rows: [row],
+  }));
+
+  expect(parseAbOptions(['--rerender', archiveDir, '--out', outDir]).values.rerender).toBe(archiveDir);
+  const result = await rerenderInterleavedAbReport({ sourceDir: archiveDir, outDir, tasksFile: taskFile });
+  expect(result.rows[0]?.targetBoxChangedPx).toEqual({ left: 12, right: 0 });
+  const md = await readFile(join(outDir, 'report.md'), 'utf8');
+  expect(md).toContain('Target box changed px (info)');
+  expect(md).toContain('| 12 / 0 |');
+  expect(md).toContain('Headline core C01–C10 target-gone: A 1/1 vs B 0/1 (delta -1/1, -1.0000, regression)');
 });
