@@ -66,8 +66,8 @@ it('runs the production Gemini envelope through G01 and all finish stages, with 
   expect(plan.roi.x).toBeGreaterThan(0);
   const body = JSON.parse(buildGeminiInteractionsRequestBody(plan.payload));
   expect(body).toMatchObject({ store: false, tools: [], response_format: { type: 'image', image_size: '1K' } });
-  expect(body.input.map((part: { type: string }) => part.type)).toEqual(['text', 'image', 'text', 'image', 'text']);
-  expect(body.input.at(-1).text).toBe(plan.payload.prompt);
+  expect(body.input.map((part: { type: string }) => part.type)).toEqual(['text', 'text', 'image', 'text', 'image']);
+  expect(body.input[0].text).toBe(plan.payload.prompt);
   expect(plan.payload.prompt).toMatch(new RegExp(`^Edit Image 1 in place to return the ${plan.payload.carrierWidth}x${plan.payload.carrierHeight} px`, 'u'));
   expect(plan.payload.prompt).toContain('shadow-free untinted factory finish, recessed moulding');
   expect(plan.payload.prompt).toContain('crisp original black lettering on clean white labels');
@@ -388,9 +388,10 @@ it('selects the nearest undamaged donor bay crop as Image 3 for stacked red artw
     input: Array<{ type: string; text?: string; data?: string }>;
     generation_config: { thinking_level: string; max_output_tokens: number };
   };
-  expect(body.input.map(part => part.type)).toEqual(['text', 'image', 'text', 'image', 'text', 'image', 'text']);
-  expect(body.input[4]?.text).toBe(`Image 3: ${GEMINI_SAME_PHOTO_REFERENCE_LABEL}`);
-  expect(body.input[5]?.data).toBe(ref.pngBase64);
+  expect(body.input.map(part => part.type)).toEqual(['text', 'text', 'image', 'text', 'image', 'text', 'image']);
+  expect(body.input[0]?.text).toBe(plan.payload.prompt);
+  expect(body.input[5]?.text).toBe(`Image 3: ${GEMINI_SAME_PHOTO_REFERENCE_LABEL}`);
+  expect(body.input[6]?.data).toBe(ref.pngBase64);
   expect(body.generation_config).toMatchObject({ thinking_level: 'minimal', max_output_tokens: 3072 });
   expect(plan.payload.prompt).toContain('matching Image 3');
   expect(plan.payload.prompt.length).toBeLessThanOrEqual(PAID_PATCH_PROMPT_LIMIT);

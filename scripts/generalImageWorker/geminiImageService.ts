@@ -286,7 +286,7 @@ export function extractGeminiUpstreamFailure(
       }
     }
     if (!rawBlock && errObj) {
-      rawBlock = readStringField(errObj, ['status']);
+      rawBlock = readStringField(errObj, ['code', 'status']);
     }
 
     rawMessage = (errObj ? readStringField(errObj, ['message']) : undefined)
@@ -1117,6 +1117,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
         const input = usesPaidPatch ? geminiEditInput({
           width: canvas.width, height: canvas.height, focused: focus !== null,
           sourcePngBase64: sourceImage, maskPngBase64, context, prompt: editBrief,
+          patchKind: resolvedPatchKind, regionalDefault: cropOnly,
         }) : [
           { type: 'text', text: editBrief },
           { type: 'image', mime_type: 'image/png', data: sourceImage },
