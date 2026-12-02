@@ -185,6 +185,37 @@ function makeAtlas(working: ReturnType<typeof makeTiltedMarkScene>, native: Retu
 }
 
 describe('generalImageProgramWorkerSources Ask mark-replace Sandwich Mode A wiring', () => {
+  it('places the one attached reference when the planner names it by its file name instead of its asset id', async () => {
+    const working = makeTiltedMarkScene({ scale: 1, striped: false });
+    const native = makeTiltedMarkScene({ scale: 2.15, striped: false });
+    const atlas = makeAtlas(working, native);
+    const logo = makeReplacementLogoAsset();
+    const sourceAsset: GeneralImageAsset = {
+      id: 'source', name: 'Source', role: 'source',
+      ...encodeGeneralImagePixels(working.raster.width, working.raster.height, working.raster.data)!,
+    };
+    const draftFor = async (asset: string) => {
+      const runSource = createGeneralImageProgramWorkerSources(makeNoopWorker(), {
+        source: sourceAsset, workingBytes: working.raster.data, nativeSize: native.raster,
+        assets: [sourceAsset, { ...logo, id: 'ref-7f3a', name: 'label-unit2.png' }], layerSources: [], sceneModel: null,
+        taskId: 'ask-ref-name', signal: AbortSignal.timeout(15_000), allowMarkReplaceCleanPlate: () => true,
+        dispatchGenerativeSource: vi.fn(async () => { throw new Error('No paid call expected.'); }),
+      });
+      return executeLayerProgram({
+        program: {
+          programId: `ask-ref-${asset}`, sourceSha256: 'c'.repeat(64), steerEpoch: 0, intent: [], queries: [], attempts: [], reframe: null, post: [],
+          pre: [{ id: 'replace-logo', kind: 'patch', where: { part: 'panel' }, source: { asset, fit: 'contain' }, detail: 'none' }],
+        },
+        atlas, target: 'preview', workingSource: working.raster, nativeSource: native.raster, cache: createLayerRenderCache(),
+        resolveMatte: adaptResolveMatteForRunner(), runSource, writePermissionMask: { size: native.raster, alpha: native.panel },
+      });
+    };
+    const byId = await draftFor('ref-7f3a');
+    const byName = await draftFor('label-unit2.png');
+    expect(byId.raster.data).not.toEqual(working.raster.data);
+    expect(byName.raster.data).toEqual(byId.raster.data);
+  });
+
   it('routes single-layer Ask mark-replace through executeMarkReplaceSandwich at $0 with exact Keep-vs-cold-native parity', async () => {
     const working = makeTiltedMarkScene({ scale: 1, striped: false });
     const native = makeTiltedMarkScene({ scale: 2.15, striped: false });

@@ -163,7 +163,9 @@ describe('layerProgramContract', () => {
     const context = { ...planContext, scene: requestedScene };
     const schema = JSON.stringify(generalImageLayerProgramSchema(context, false));
     expect(schema).toContain('"perspective"');
-    expect(schema.length).toBeLessThan(55 * 1024);
+    // The strict schema names every adjustment parameter; the compact agy schema keeps its original budget.
+    expect(schema.length).toBeLessThan(60 * 1024);
+    expect(JSON.stringify(generalImageLayerProgramSchema(context, false, true)).length).toBeLessThan(55 * 1024);
     expect(JSON.stringify(generalImageLayerProgramSchema(planContext, false))).not.toContain('"perspective"');
     expect(generalImageLayerProgramReplyAllowed(reply, context, false)).toBe(true);
     expect(generalImageLayerProgramReplyAllowed(reply, planContext, false)).toBe(false);
@@ -512,8 +514,10 @@ describe('layerProgramContract', () => {
       const serialized = JSON.stringify(schema);
       expect(serialized).not.toContain('$ref');
       expect(serialized.length).toBeGreaterThan(200);
-      // Must stay well below agyCliProtocol MAX_SCHEMA_BYTES (65,536) even with every capability enabled.
-      expect(Buffer.byteLength(serialized)).toBeLessThan(48_000);
+      // The compact agy schema must stay well below agyCliProtocol MAX_SCHEMA_BYTES (65,536) with every capability
+      // enabled; the strict schema for other planners names every adjustment parameter and is larger.
+      expect(Buffer.byteLength(serialized)).toBeLessThan(60 * 1024);
+      expect(Buffer.byteLength(JSON.stringify(generalImageLayerProgramSchema(ctx, false, true)))).toBeLessThan(48_000);
     }
 
     const reviewCtx: GeneralImageLayerProgramContext = {
@@ -552,6 +556,54 @@ describe('layerProgramContract', () => {
       summary: 'Bad.',
     });
     expect(badReview && generalImageLayerProgramReplyAllowed(badReview, reviewCtx, false)).toBe(false);
+  });
+
+  it('lists every property as required, as strict OpenAI structured outputs demand', () => {
+    // The Codex planner sends this schema with strict structured outputs, which reject the whole turn with a
+    // 400 when any object leaves a property out of `required`; optional fields must be required and nullable.
+    const violations: string[] = [];
+    const walk = (node: unknown, path: string): void => {
+      if (Array.isArray(node)) { node.forEach((child, index) => walk(child, `${path}[${index}]`)); return; }
+      if (typeof node !== 'object' || node === null) return;
+      const record = node as Record<string, unknown>;
+      if (typeof record.properties === 'object' && record.properties !== null) {
+        const required = Array.isArray(record.required) ? record.required : [];
+        for (const key of Object.keys(record.properties)) if (!required.includes(key)) violations.push(`${path}.${key}`);
+      }
+      if (record.type === 'object' && record.additionalProperties !== false) violations.push(`${path} additionalProperties`);
+      for (const [key, child] of Object.entries(record)) walk(child, `${path}.${key}`);
+    };
+    const contexts: GeneralImageLayerProgramContext[] = [
+      planContext,
+      { mode: 'point', scene: baseScene, refusedRungs: [], point: { queryId: 'sticker', query: { kind: 'find', noun: 'sticker', count: 'one' }, candidatePicks: [] } },
+      { mode: 'review', scene: baseScene, refusedRungs: [], review: { instructions: 'Inspect pairs.', allowedLayerIds: ['l-1'] } },
+    ];
+    // The compact schema is the agy prompt, which is read as text and stays as it was.
+    for (const ctx of contexts) {
+      for (const imageServicesAllowed of [false, true]) walk(generalImageLayerProgramSchema(ctx, imageServicesAllowed), `${ctx.mode}`);
+    }
+    expect([...new Set(violations)]).toEqual([]);
+    const compact = JSON.stringify(generalImageLayerProgramSchema(planContext, true, true));
+    expect(compact).toContain('"additionalProperties":{"anyOf"');
+
+    // The parsers read the nulls a strict reply must now carry as absent fields.
+    const strictReply = parseGeneralImageLayerProgramReply({
+      kind: 'layer-program-plan',
+      intent: [{ id: 'i-1', say: 'Brighten the locker.', layerId: 'l-1' }, { id: 'i-2', say: 'Clean the badge.', layerId: 'l-2' }],
+      queries: [{ id: 'q-1', query: { kind: 'find', noun: 'badge', count: 'one', within: null, near: null } }],
+      pre: [
+        { id: 'l-1', kind: 'adjust', where: { part: 'subject' }, protect: null, node: { type: 'exposure', params: { exposure: 0.3, blackLevel: null }, opacity: null } },
+        { id: 'l-2', kind: 'patch', where: { pick: 3 }, protect: null, over: null, source: { fill: 'match-ring' }, detail: 'none', blend: { matteDecontaminate: null, poissonSeam: true, illuminationWrap: null, detailTransfer: null, grainMatch: null } },
+      ],
+      reframe: { kind: 'crop', box: { left: 0, top: 0, right: 9000, bottom: 10_000 }, width: 900, height: 900, native: null, margin: 0, padding: 'auto' },
+      post: [],
+      summary: 'Brighten and clean.',
+    });
+    expect(strictReply).not.toBeNull();
+    const plan = strictReply as unknown as LayerProgram & { pre: Layer[] };
+    expect(plan.pre[0]).toMatchObject({ node: { type: 'exposure', params: { exposure: 0.3 } } });
+    expect(plan.pre[0] && 'node' in plan.pre[0] ? Object.keys(plan.pre[0].node.params) : []).toEqual(['exposure']);
+    expect(plan.pre[1] && 'blend' in plan.pre[1] ? plan.pre[1].blend : null).toEqual({ poissonSeam: true });
   });
 
   it('emits the legacy ranking shape unless the browser negotiates explicit rejections', () => {
@@ -716,7 +768,8 @@ describe('layerProgramContract', () => {
     const schema = generalImageLayerProgramSchema(planWithMemory, false);
     const serialized = JSON.stringify(schema);
     expect(serialized).not.toContain('$ref');
-    expect(Buffer.byteLength(serialized)).toBeLessThan(48_000);
+    expect(Buffer.byteLength(serialized)).toBeLessThan(60 * 1024);
+    expect(Buffer.byteLength(JSON.stringify(generalImageLayerProgramSchema(planWithMemory, false, true)))).toBeLessThan(48_000);
 
     const diffReply = parseGeneralImageLayerProgramReply({
       kind: 'layer-program-diff',
@@ -883,7 +936,7 @@ describe('layerProgramContract', () => {
       expect(schema).toContain(`"${op}"`);
     }
     expect(schema).not.toContain('shadowSpec');
-    expect(Buffer.byteLength(schema)).toBeLessThan(48_000);
+    expect(Buffer.byteLength(schema)).toBeLessThan(60 * 1024);
 
     const repairCtx: GeneralImageLayerProgramContext = {
       mode: 'repair',

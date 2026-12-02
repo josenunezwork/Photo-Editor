@@ -13,8 +13,11 @@ export type BlendSpec = Readonly<Partial<Record<typeof BLEND_SPEC_OPERATORS[numb
 
 export function parseBlendSpec(value: unknown): BlendSpec | null {
   const record = readExactDataRecord(value, { required: [], optional: BLEND_SPEC_OPERATORS });
-  if (!record || Object.values(record).some(enabled => enabled !== true)) return null;
-  return record as BlendSpec;
+  if (!record) return null;
+  // A strict schema sends every operator; null leaves that operator off.
+  const enabled = Object.entries(record).filter(([, on]) => on !== null);
+  if (enabled.some(([, on]) => on !== true)) return null;
+  return Object.freeze(Object.fromEntries(enabled)) as BlendSpec;
 }
 
 export function sameBlendSpec(a?: BlendSpec, b?: BlendSpec): boolean {

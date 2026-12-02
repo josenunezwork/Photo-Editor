@@ -210,6 +210,15 @@ describe('modelContract LayerProgram integration', () => {
     expect(offered.instructions).toContain('return layer-program-cannot-meet only if no available capability can satisfy the request');
   });
 
+  it('tells the planner an attached artwork is already on the device and how to place it', () => {
+    const attached = prepareGeneralImageModelContract(makeRequest({ mode: 'plan', scene: { ...scene, logoReference: true }, refusedRungs: [] }));
+    expect(attached.instructions).toContain('{asset:"logo"}');
+    expect(attached.instructions).toContain('do not ask for the artwork');
+    expect(prepareGeneralImageModelContract(makeRequest({ mode: 'plan', scene, refusedRungs: [] })).instructions).not.toContain('{asset:"logo"}');
+    expect(prepareGeneralImageModelContract(makeRequest({ mode: 'plan', scene: { ...scene, logoReference: true }, refusedRungs: ['source:asset'] })).instructions)
+      .not.toContain('{asset:"logo"}');
+  });
+
   it('offers generation for missing pixels only when the service is available and preserves local advice', () => {
     const request = makeRequest({ mode: 'plan', scene, refusedRungs: [] }, { imageServicesAllowed: true });
     const offered = prepareGeneralImageModelContract(request);
