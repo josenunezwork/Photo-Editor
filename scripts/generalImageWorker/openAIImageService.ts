@@ -219,6 +219,9 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
     if (!options.allowApprovedReferences && (request.approvedReference !== undefined || request.approvedReferences !== undefined || request.approvedReferenceDigests !== undefined)) {
       throw new ImageServiceFailure('input', 'notSent', 'Approved reference sharing is not admitted on this image service.');
     }
+    if (request.samePhotoReference !== undefined) {
+      throw new ImageServiceFailure('input', 'notSent', 'Same-photo reference is not admitted on this image service.', undefined, 'invalid-input');
+    }
     if (overCapTasks.has(request.taskId)) throw new ImageServiceFailure('billing', 'notSent', 'The provider charged more than your cap. Further paid images are stopped for this run.', undefined, 'allowance-insufficient');
     if ((request.quality !== undefined && (request.mask === null || request.quality !== 'low' && request.quality !== 'high'))
       || (request.cropOnly !== undefined && (request.cropOnly !== true || request.mask === null

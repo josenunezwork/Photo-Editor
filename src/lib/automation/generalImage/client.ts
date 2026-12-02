@@ -642,7 +642,8 @@ export function createGeneralImageWorkerClient(pairingUri: string, onTransportFa
     async imageEdit(input, signal, onPartial) {
       const sent = input.framedInput === undefined && input.surgicalCheckpoint === undefined && input.reference === undefined
         && input.approvedReference === undefined && input.approvedReferences === undefined
-        && input.approvedReferenceDigests === undefined && input.cropOnly === undefined && input.quality === undefined
+        && input.approvedReferenceDigests === undefined && input.samePhotoReference === undefined
+        && input.cropOnly === undefined && input.quality === undefined
         && input.patchKind === undefined ? input : parseGeneralImageServiceRequest(input);
       if (!sent) throw new GeneralImageImageServiceError('input', 'notSent', undefined, 'invalid-request');
       const features = [GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION,

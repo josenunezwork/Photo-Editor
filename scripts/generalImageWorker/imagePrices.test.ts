@@ -29,10 +29,14 @@ it('reserves computed Gemini input, output, thinking and per-image bounds', () =
 
 const geminiModel = 'gemini-nano-banana-2.1';
 
-it('prices both crop tiers at the bounded output limit, including the selected carrier size', () => {
+it('prices both crop tiers at the bounded output limit, including the selected carrier size and optional <=256px same-photo reference', () => {
   // Two admitted carriers and the byte size implied by the saved pilot’s 103,968 µ$ quote.
   expect(geminiRegionalLowCostBound(geminiModel, 1152, 928, 400)).toBe(103_968);
+  expect(geminiRegionalLowCostBound(geminiModel, 1152, 928, 400, 1)).toBe(103_968 + 2 * 258 * 1.5);
   expect(geminiRegional2KCostBound(geminiModel, 2528, 1696, 400)).toBe(133_152);
+  expect(geminiRegional2KCostBound(geminiModel, 2528, 1696, 400, 1)).toBe(133_152 + 2 * 258 * 1.5);
+  expect(geminiRegionalLowCostBound(geminiModel, 1152, 928, 400, 2)).toBeNull();
+  expect(geminiRegionalLowCostBound(geminiModel, 1152, 928, 400, -1)).toBeNull();
   expect(geminiRegional2KCostBound('gemini-3.1-flash-lite-image', 2528, 1696, 400)).toBeNull();
   expect(geminiRegional2KCostBound('unreviewed', 2528, 1696, 400)).toBeNull();
   expect(geminiRegionalLowCostBound(geminiModel, 0, 928, 400)).toBeNull();
