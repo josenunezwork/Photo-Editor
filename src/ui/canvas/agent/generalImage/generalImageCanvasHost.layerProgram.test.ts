@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { assertCompositeProductBytes, bindCompositeProductPreview } from '@/lib/automation/generalImage/compositeProductProtection';
 import { projectWriteScope } from '@/lib/automation/generalImage/matteExpr';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -18,6 +19,53 @@ describe('LayerProgram to CanvasHost Keep at 12 MP and 16 MP', () => {
     useEditorStore.getState().setDocument(null);
     useEditorStore.setState({ resourceBridge: null });
   });
+
+  it('snaps an adjustment-only Keep at native resolution and undoes the editable mask in one step', async () => {
+    const width = 4000, height = 3000, edge = 999;
+    const data = new Uint8Array(width * height * 4).fill(255);
+    for (let p = 0; p < data.length; p += 4) {
+      const value = (p / 4) % width < edge ? 145 : 48;
+      data[p] = data[p + 1] = data[p + 2] = value;
+    }
+    const sourceHash = () => createHash('sha256').update(data).digest('hex');
+    const originalHash = sourceHash();
+    const { port, compositor, uploadedMasks, installedRasters, originalDoc } = createLargeDocumentHost(width, height, data);
+    const signal = new AbortController().signal;
+    const capture = (await port.capture(signal))!;
+    const working = { width: capture.asset.width, height: capture.asset.height };
+    const workingEdge = Math.floor((edge + 0.5) * working.width / width) + 1;
+    const roi = { x: 0, y: 0, ...working };
+    const alpha = Uint8Array.from({ length: working.width * working.height }, (_, i) => i % working.width >= workingEdge ? 255 : 0);
+    const atlas: PartAtlas = { workingSize: working, nativeSize: { width, height }, getMask: () => null,
+      isReliable: () => true, listParts: () => ['bar'], listPicks: () => [] };
+    const program: LayerProgram = { programId: 'native-edge', sourceSha256: 'a'.repeat(64), steerEpoch: 0,
+      intent: [], queries: [], post: [], attempts: [], reframe: null,
+      pre: [{ id: 'lift', kind: 'adjust', where: { part: 'bar' }, node: { type: 'exposure', params: { exposure: 1 } } }] };
+    const execution = await executeLayerProgram({ program, atlas, target: 'preview', cache: createLayerRenderCache(),
+      workingSource: { ...working, data: decodeGeneralImagePixels(capture.asset)! }, runSource: vi.fn(),
+      resolveMatte: () => ({ roi, alpha, band: new Uint8Array(alpha.length), reliable: true }), signal });
+    const issued = issueLayerProgramFrameKeep({ binding: capture.binding, sourcePixels: capture.asset,
+      execution, nativeSize: { width, height } })!;
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    const readBefore = compositor.readCompositeRegionPixelsSrgbAsync.mock.calls.length;
+    const kept = await port.publish({ binding: capture.binding, pixels: issued.pixels, frameKeep: issued.frameKeep,
+      signal, name: 'Lift', form: 'replacement' });
+    expect(kept.status).toBe('published');
+    const state = useEditorStore.getState();
+    const adjustment = state.document!.layers.at(-1)!;
+    const mask = uploadedMasks.get(adjustment.id)!;
+    expect(adjustment.type).toBe('adjustment');
+    expect(compositor.readCompositeRegionPixelsSrgbAsync.mock.calls.length).toBeGreaterThan(readBefore);
+    expect(mask[edge]).toBeGreaterThan(0.5);
+    expect(mask[edge - 3]).toBe(0);
+    expect(installedRasters.size).toBe(0);
+    expect(state.history.undoStack).toHaveLength(1);
+    state.undo();
+    expect(useEditorStore.getState().document).toEqual(originalDoc);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    expect(uploadedMasks.size).toBe(0);
+    expect(sourceHash()).toBe(originalHash);
+  }, 30_000);
 
   it('publishes a selective crop from native pixels as one undoable History command', async () => {
     const nativeSize = { width: 4000, height: 3000 };

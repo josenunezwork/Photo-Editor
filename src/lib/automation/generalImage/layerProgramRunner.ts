@@ -37,6 +37,7 @@ import { physicalRecolorSettings, physicalRecolorWriteScope, resolveProgramRecol
 import type { RecolorTarget } from './targetColorResolver';
 import { collectMatteRefs, computeRing, DEFAULT_MATTE_BAND_PX, extractMatteCrop, matteWriteScope, projectWriteScope, resolveGroundedMark } from './matteExpr';
 import { admitsSoftWithin, conservativeWritePermission, constrainMatteWrites, exactMatteScope, layerWriteScope, limitWriteAlpha, paidMarkWriteScope } from './matteWriteScope';
+import { canSnapRetainedMask } from './nativeMaskReplay';
 import { isRemovalRequest } from './removalRequest';
 import { hasMeasuredMarkCollar, limitMarkCollar, resolveLayerMatte } from './markCollarRepair';
 import { measureGroundedMarkCoverage, resolveGroundedMarkTargets, type GroundedMarkCoverage } from './measuredVerification';
@@ -1532,15 +1533,39 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       }
 
       if (layer.kind === 'adjust') {
+        const maskSize = { width: current.width, height: current.height };
+        const { where, protect } = layer;
+        const compound = !('part' in where) && !('pick' in where);
+        const { width: nativeWidth, height: nativeHeight } = sectionAtlas.nativeSize;
+        const hasNativeExclusions = (protect || compound) && (frame
+          || canSnapRetainedMask(maskSize.width, maskSize.height, nativeWidth, nativeHeight));
+        const adjustmentWriteLimit = hasNativeExclusions ? (roi: PixelRect, output: Raster) => {
+          let allowed = nativeWriteLimit?.(roi, output);
+          if (!canSnapRetainedMask(maskSize.width, maskSize.height, output.width, output.height)) {
+            return allowed ?? new Uint8Array(roi.width * roi.height).fill(255);
+          }
+          // Native edge fitting may recover a part's contour but cannot undo authored exclusions.
+          const nativeFrame = nativeFrameFor(output);
+          const nativeAtlas = nativeFrame ? reframeLayerProgramAtlas(atlas, nativeFrame, 'native-roi', output) : atlas;
+          if (compound) {
+            const interior = exactMatteScope(where, nativeAtlas)('native-roi', roi, output);
+            allowed = allowed ? limitWriteAlpha(allowed, interior) : interior;
+          }
+          if (protect) {
+            const exterior = exactMatteScope(protect, nativeAtlas, true)('native-roi', roi, output);
+            allowed = allowed ? limitWriteAlpha(allowed, exterior) : exterior;
+          }
+          return allowed ?? new Uint8Array(roi.width * roi.height).fill(255);
+        } : nativeWriteLimit;
         retainedAdjustments.push(Object.freeze({
           section,
           layerId: layer.id,
           name: layerName,
           node: layer.node,
           roi: effectiveMatte.roi,
-          mask: expandRoiMatteToFull(effectiveMatte, { width: current.width, height: current.height }),
-          maskSize: { width: current.width, height: current.height },
-          ...(nativeWriteLimit ? { nativeWriteLimit } : {}),
+          mask: expandRoiMatteToFull(effectiveMatte, maskSize),
+          maskSize,
+          ...(adjustmentWriteLimit ? { nativeWriteLimit: adjustmentWriteLimit } : {}),
         }));
       }
 
