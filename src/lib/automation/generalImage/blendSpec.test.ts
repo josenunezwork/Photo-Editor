@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseBlendSpec, type BlendSpec } from './blendSpec';
+import { parseBlendSpec, sameBlendSpec, type BlendSpec } from './blendSpec';
 
 describe('parseBlendSpec', () => {
   it('accepts independent operators and a no-op without adding defaults', () => {
@@ -7,7 +7,6 @@ describe('parseBlendSpec', () => {
       matteDecontaminate: true,
       poissonSeam: true,
       illuminationWrap: true,
-      shadowSpec: true,
       detailTransfer: true,
       grainMatch: true,
     };
@@ -17,7 +16,7 @@ describe('parseBlendSpec', () => {
   });
 
   it('rejects unrecognized operators, coercions and caller-supplied parameters', () => {
-    const invalid = [{ seam: true }, { poissonSeam: false }, { poissonSeam: undefined },
+    const invalid = [{ shadowSpec: true }, { seam: true }, { poissonSeam: false }, { poissonSeam: undefined },
       { poissonSeam: 1 }, { poissonSeam: { lambda: 0 } }, null, []];
     for (const value of invalid) expect(parseBlendSpec(value)).toBeNull();
   });
@@ -28,5 +27,12 @@ describe('parseBlendSpec', () => {
     expect(parseBlendSpec(Object.create({ poissonSeam: true }))).toBeNull();
     expect(parseBlendSpec({ poissonSeam: true, [Symbol()]: true })).toBeNull();
     expect(Object.isFrozen(parseBlendSpec({ poissonSeam: true }))).toBe(true);
+  });
+
+  it('compares blend specs independently of key order and empty objects', () => {
+    expect(sameBlendSpec(undefined, {})).toBe(true);
+    expect(sameBlendSpec({ poissonSeam: true, grainMatch: true }, { grainMatch: true, poissonSeam: true })).toBe(true);
+    expect(sameBlendSpec(undefined, { poissonSeam: true })).toBe(false);
+    expect(sameBlendSpec({ poissonSeam: true }, { illuminationWrap: true })).toBe(false);
   });
 });

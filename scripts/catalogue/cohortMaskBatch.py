@@ -15,7 +15,7 @@ from cohortText import (
     FORBIDDEN, catalog_rows, child, digest, discover, estimate_study, native_box,
     nominal_placement, read_photo, safe, save_model, write_json,
 )
-from cohortTextModel import Placement, TextModel, alignment_taps, model_planes
+from cohortTextModel import MIN_SCENES, Placement, TextModel, alignment_taps, model_planes
 from cohortTextPhotoFit import prepare_photo_prior
 
 
@@ -49,11 +49,13 @@ def png(path, rgba):
         Image.fromarray(rgba).save(stream, format="PNG", compress_level=1)
 
 
-def make_priors(root, out, rows, artworks):
+def make_priors(root, out, rows, artworks, minimum_scenes=MIN_SCENES):
     cohorts, matches, ambiguous = {}, {}, set()
     for artwork in artworks:
         labelled = [row for row in rows if artwork in row.labels]
         for anchor, shape, fits, supported in discover(root, labelled, artwork):
+            if len(supported) < minimum_scenes:
+                continue
             try:
                 model = estimate_study(root, [(row, p) for row, p, _ in fits if row.path in supported], shape)
             except ValueError:
@@ -77,7 +79,7 @@ def case_row(index, row, artwork):
                      "seedBox": native_box(row, artwork), "grounding": "mark-stroke", "erodedSam": False}}
 
 
-def prepare(root, out, census, artworks, *, census_only=False):
+def prepare(root, out, census, artworks, minimum_scenes=MIN_SCENES, *, census_only=False):
     start = monotonic()
     if root == out or out.is_relative_to(root) or root.is_relative_to(out):
         raise ValueError("Output must be separate from input")
@@ -85,7 +87,7 @@ def prepare(root, out, census, artworks, *, census_only=False):
     out.mkdir()
     for name in ("cases", "estimates", "images"):
         safe(out / name, exists=False).mkdir()
-    cohorts, matches, ambiguous = make_priors(root, out, rows, artworks)
+    cohorts, matches, ambiguous = make_priors(root, out, rows, artworks, minimum_scenes)
     models = {key: model_from_record(out, record) for key, record in cohorts.items()}
     priors = {key: prepare_photo_prior(model, model_planes(model)) for key, model in models.items()}
     taps = {key: alignment_taps(model.glyph) for key, model in models.items()}
@@ -147,7 +149,8 @@ def validate(out, arm):
         case = row["case"]["id"]
         stats = engine.get(case)
         if not stats or row["reason"] or not stats["hardChecks"]:
-            results[case] = {"accepted": False, "reason": row["reason"] or "no-passing-engine-candidate"}
+            results[case] = {"accepted": False, "reason": row["reason"] or (stats or {}).get("refusal")
+                             or "no-passing-engine-candidate"}
             continue
         directory = safe(out / "cases" / case)
         with Image.open(child(directory, "source.png")) as img:
@@ -287,6 +290,7 @@ def main():
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--census", type=Path)
     parser.add_argument("--artworks")
+    parser.add_argument("--minimum-scenes", type=int, default=MIN_SCENES)
     parser.add_argument("--arm", choices=("main", "cohort", "cohort-before"))
     parser.add_argument("--class-cascade", action="store_true")
     args = parser.parse_args()
@@ -300,7 +304,9 @@ def main():
             re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", name) and not FORBIDDEN.search(name) for name in artworks
         ):
             parser.error("Supply a census and distinct lower-case artwork labels")
-        prepare(root, out, args.census, artworks, census_only=args.class_cascade)
+        if args.minimum_scenes < MIN_SCENES:
+            parser.error(f"At least {MIN_SCENES} distinct scenes are required")
+        prepare(root, out, args.census, artworks, args.minimum_scenes, census_only=args.class_cascade)
     elif args.phase == "siblings":
         from siblingFill import run
         plan = child(out, "mask-plan.json")
