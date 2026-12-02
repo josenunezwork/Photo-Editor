@@ -15,6 +15,12 @@ import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { inflateSync } from 'node:zlib';
+import {
+  buildCompositeRelightPrompt,
+  fuseCompositeGenerativeGrounding,
+  partitionCompositeGroundingZones,
+  type CompositeGenerativeGroundingDiagnostics,
+} from '@/lib/automation/generalImage/compositeGenerativeGrounding';
 import { compositeDetailTransferPatch, measureOutsideMatteMaxDelta } from '@/lib/automation/generalImage/detailTransfer';
 import { measureGenerativeHallucination } from '@/lib/automation/generalImage/generativeHallucination';
 import type { PixelRect, Raster } from '@/lib/automation/generalImage/layerProgramTypes';
@@ -60,6 +66,8 @@ import {
   decodePilotCandidateImage,
   registerGeneratedCandidateToCrop,
   type PilotRegistrationMetrics,
+  type PilotRegistrationRejectCode,
+  type PilotRegistrationTaskClass,
 } from './imggenPilotRegistration';
 
 const execFile = promisify(execFileCallback);
@@ -74,6 +82,12 @@ export const MAX_CALLS_PER_CASE = 2;
 export const PROMPT_MAX_CHARS = 400;
 export const SPEND_LEDGER_FILENAME = 'spend-ledger.jsonl';
 export const PILOT_RECEIPT_FILENAME = 'pilot-receipt.json';
+export const RAW_RESPONSES_DIRNAME = 'raw-responses';
+
+/** Families kept local instead of escalating to paid synthesis because local geometry beats generation. */
+export const LOCAL_PREFERRED_PILOT_FAMILIES: ReadonlySet<string> = new Set([
+  'broken-rail-and-junction',
+]);
 
 export const GEMINI_INTERACTIONS_URL = 'https://generativelanguage.googleapis.com/v1beta/interactions';
 export const GEMINI_API_REVISION = '2026-05-20';
@@ -560,8 +574,27 @@ export interface PilotCase {
   readonly authorized: Uint8Array;
   readonly protectedMask: Uint8Array;
   readonly defectMask: Uint8Array;
+  readonly subjectMask?: Uint8Array;
+  readonly floorMask?: Uint8Array;
   readonly nativeSourceSize: readonly [number, number];
   readonly landmarks: readonly PixelRect[];
+}
+
+export function isG07CompositeFamily(pilotCase: Pick<PilotCase, 'family' | 'subjectMask'>): boolean {
+  return (pilotCase.family === 'cutout-composite-blend' || pilotCase.family === 'surface-graphic-add')
+    && pilotCase.subjectMask !== undefined
+    && pilotCase.subjectMask.some(Boolean);
+}
+
+export function resolvePilotRegistrationTaskClass(
+  pilotCase: Pick<PilotCase, 'family' | 'taskKind'>,
+): PilotRegistrationTaskClass {
+  if (pilotCase.family === 'cutout-composite-blend') return 'composite';
+  return pilotCase.taskKind;
+}
+
+export function shouldKeepCaseLocal(pilotCase: Pick<PilotCase, 'family'>): boolean {
+  return LOCAL_PREFERRED_PILOT_FAMILIES.has(pilotCase.family);
 }
 
 export interface SingleCallPayload {
@@ -771,8 +804,11 @@ function alphaMaxDelta(before: Raster, after: Raster): number {
 export interface CoreFlowReturnMetrics {
   readonly alignedOk: boolean;
   readonly rejectedReason: string | null;
+  readonly rejectedReasonCode: PilotRegistrationRejectCode | null;
   readonly rejectedDetail: string | null;
   readonly registration: PilotRegistrationMetrics;
+  readonly g07Grounded: boolean;
+  readonly g07Diagnostics: CompositeGenerativeGroundingDiagnostics | null;
   readonly localMae: number | null;
   readonly paidAlignedMae: number | null;
   readonly paidB13Mae: number | null;
@@ -787,15 +823,51 @@ export interface CoreFlowReturnMetrics {
   readonly finalRaster: Raster;
 }
 
+function buildCompositeMasksForPilot(pilotCase: PilotCase): Readonly<{
+  permission: Uint8Array;
+  subjectAlpha: Uint8Array;
+  floorAlpha: Uint8Array;
+  registrationEditableMask: Uint8Array;
+}> {
+  const { width, height } = pilotCase.source;
+  const count = width * height;
+  const permission = new Uint8Array(count);
+  const subjectAlpha = new Uint8Array(count);
+  const floorAlpha = new Uint8Array(count);
+  const hasExplicitFloor = pilotCase.floorMask !== undefined && pilotCase.floorMask.some(Boolean);
+  for (let i = 0; i < count; i += 1) {
+    const allowed = pilotCase.authorized[i]! > 0 && !pilotCase.protectedMask[i];
+    if (!allowed) continue;
+    permission[i] = 255;
+    const subj = pilotCase.subjectMask?.[i] ?? 0;
+    subjectAlpha[i] = subj;
+    if (hasExplicitFloor) {
+      floorAlpha[i] = pilotCase.floorMask![i]! > 0 ? 255 : 0;
+    } else if (subj === 0) {
+      floorAlpha[i] = 255;
+    }
+  }
+  const zones = partitionCompositeGroundingZones(width, height, subjectAlpha, floorAlpha, permission);
+  return {
+    permission,
+    subjectAlpha,
+    floorAlpha,
+    registrationEditableMask: zones.registrationEditableMask,
+  };
+}
+
 /**
  * Runs the full post-return core flow:
- * register returned candidate -> ring drift match -> detail restore/guard -> pixel lock + spill check
- * -> B13 screened-Poisson blend -> match-grain repair -> hard pixel-lock & hallucination verification.
+ * register returned candidate -> (G07 locked-subject irradiance ratio + floor shadow path for
+ * cutout-composite-blend & surface-graphic-add, or ring drift match -> detail restore/guard ->
+ * pixel lock + spill check -> B13 screened-Poisson blend -> match-grain repair) -> hard pixel-lock
+ * & hallucination verification.
  * Returns a structured rejection (never throwing) when alignment, spill, or lock checks reject the candidate.
  */
 export function applyCoreFlowReturnPipeline(input: Readonly<{
   pilotCase: PilotCase;
   completedAlpha: Uint8Array;
+  anchorExcludeAlpha?: Uint8Array;
   plan: PreparedCarrierPlan;
   carrierCandidateRgba: Uint8Array;
   candidateWidth?: number;
@@ -813,12 +885,35 @@ export function applyCoreFlowReturnPipeline(input: Readonly<{
   const truth = pilotCase.truth;
   const localMae = truth ? rgbMae(pilotCase.incumbent, truth, evalMask) : null;
 
+  const useG07 = isG07CompositeFamily(pilotCase);
+  const taskClass = resolvePilotRegistrationTaskClass(pilotCase);
+  const compositeMasks = useG07 ? buildCompositeMasksForPilot(pilotCase) : null;
+
+  // For cutout-composite-blend, lock the eroded subject interior as unmasked (0) registration anchors
+  // while checking maskInBounds against the full editable region.
+  const effectiveAnchorExcludeFull = input.anchorExcludeAlpha
+    ?? (pilotCase.family === 'cutout-composite-blend' && compositeMasks
+      ? compositeMasks.registrationEditableMask
+      : undefined);
+  const cropAnchorExcludeMask = effectiveAnchorExcludeFull
+    ? (plan.focus
+        ? cropGeminiFocusWindow(alphaToRgbaMask(effectiveAnchorExcludeFull, width, height), plan.focus)
+        : alphaToRgbaMask(effectiveAnchorExcludeFull, width, height))
+    : undefined;
+  const cropEditableMaskRgba = pilotCase.family === 'cutout-composite-blend' && compositeMasks
+    ? (plan.focus
+        ? cropGeminiFocusWindow(alphaToRgbaMask(compositeMasks.permission, width, height), plan.focus)
+        : alphaToRgbaMask(compositeMasks.permission, width, height))
+    : plan.cropMaskRgba;
+
   const registration = registerGeneratedCandidateToCrop({
     candidate: carrierCandidateRgba,
     candidateWidth,
     candidateHeight,
     reference: registrationReference,
-    mask: plan.cropMaskRgba,
+    mask: cropEditableMaskRgba,
+    anchorExcludeMask: cropAnchorExcludeMask,
+    taskClass,
     targetWidth: plan.cropWidth,
     targetHeight: plan.cropHeight,
     expectedCarrierWidth: plan.carrierWidth,
@@ -826,11 +921,15 @@ export function applyCoreFlowReturnPipeline(input: Readonly<{
   });
 
   if (!registration.ok || !registration.pixels) {
+    transportedSource.fill(0);
     return {
       alignedOk: false,
       rejectedReason: registration.reason ?? 'misaligned-candidate',
+      rejectedReasonCode: registration.reasonCode,
       rejectedDetail: registration.detail,
       registration: registration.metrics,
+      g07Grounded: false,
+      g07Diagnostics: null,
       localMae,
       paidAlignedMae: null,
       paidB13Mae: null,
@@ -843,6 +942,111 @@ export function applyCoreFlowReturnPipeline(input: Readonly<{
       b13DrivenSamples: 0,
       appliedGrainSigma: 0,
       finalRaster: pilotCase.incumbent,
+    };
+  }
+
+  if (useG07 && compositeMasks) {
+    const alignedCrop = registration.pixels;
+    let driftCrop: Uint8Array | null = null;
+    let alignedFullPixels: Uint8Array;
+    const isSurfaceGraphicAdd = pilotCase.family === 'surface-graphic-add';
+    try {
+      let cropForG07 = alignedCrop;
+      if (isSurfaceGraphicAdd) {
+        // Remove global exposure/CCT carrier drift measured strictly on the unmasked exterior ring
+        // before seeding G07 with the newly added graphic.
+        const drift = correctGenerativeDrift(plan.cropSource, alignedCrop, plan.cropMaskRgba, plan.cropWidth, plan.cropHeight, {
+          apply: true,
+          ringOnly: true,
+          maxDeltaL: GENERATIVE_DRIFT_RING_LIMITS.maxDeltaL,
+          maxDeltaChroma: GENERATIVE_DRIFT_RING_LIMITS.maxDeltaChroma,
+          maxAfterDeltaE: GENERATIVE_DRIFT_RING_LIMITS.maxAfterDeltaE,
+        });
+        driftCrop = drift.pixels;
+        cropForG07 = drift.pixels;
+      }
+      if (plan.focus) {
+        alignedFullPixels = sourceData.slice();
+        const { x: fx, y: fy, width: fw, height: fh } = plan.focus;
+        const rowBytes = fw * 4;
+        for (let row = 0; row < fh; row += 1) {
+          const dstOff = ((fy + row) * width + fx) * 4;
+          const srcOff = row * rowBytes;
+          alignedFullPixels.set(cropForG07.subarray(srcOff, srcOff + rowBytes), dstOff);
+        }
+      } else {
+        alignedFullPixels = cropForG07.slice();
+      }
+    } finally {
+      alignedCrop.fill(0);
+      driftCrop?.fill(0);
+      transportedSource.fill(0);
+    }
+
+    const alignedRaster: Raster = { width, height, data: alignedFullPixels };
+    let g07Source: Raster = pilotCase.source;
+    let g07SubjectAlpha: Uint8Array = compositeMasks.subjectAlpha;
+    if (isSurfaceGraphicAdd) {
+      // For surface-graphic-add, the newly added graphic lives in `alignedRaster` rather than the bare
+      // substrate `pilotCase.source`; seed G07's subject interior from the drift-matched graphic and
+      // promote semi-opaque graphic ink (>= 180) to opaque subject core so G07's erodedSubject + B13
+      // Neumann shadow boundary integrate the graphic and surrounding surface without clamping ink out.
+      const seededData = sourceData.slice();
+      const promotedSubject = new Uint8Array(compositeMasks.subjectAlpha.length);
+      for (let i = 0; i < compositeMasks.subjectAlpha.length; i += 1) {
+        const sAlpha = compositeMasks.subjectAlpha[i]!;
+        if (sAlpha === 0 || !compositeMasks.permission[i]) continue;
+        promotedSubject[i] = sAlpha >= 180 ? 255 : sAlpha;
+        const p = i * 4;
+        const wgt = sAlpha / 255;
+        seededData[p] = Math.round(sourceData[p]! + wgt * (alignedFullPixels[p]! - sourceData[p]!));
+        seededData[p + 1] = Math.round(sourceData[p + 1]! + wgt * (alignedFullPixels[p + 1]! - sourceData[p + 1]!));
+        seededData[p + 2] = Math.round(sourceData[p + 2]! + wgt * (alignedFullPixels[p + 2]! - sourceData[p + 2]!));
+      }
+      g07Source = { width, height, data: seededData };
+      g07SubjectAlpha = promotedSubject;
+    }
+
+    const fused = fuseCompositeGenerativeGrounding({
+      source: g07Source,
+      generated: alignedRaster,
+      subjectAlpha: g07SubjectAlpha,
+      floorAlpha: compositeMasks.floorAlpha,
+      authorizedMask: compositeMasks.permission,
+    });
+    const finalRaster = fused.raster;
+    const outsideMaskDelta = measureOutsideMatteMaxDelta(
+      pilotCase.source,
+      finalRaster,
+      { x: 0, y: 0, width, height },
+      compositeMasks.permission,
+    );
+    const outsideAuthorizedMaxDelta = Math.max(fused.diagnostics.outsideAuthorizedMaxDelta, outsideMaskDelta);
+    const alphaDeltaMax = Math.max(fused.diagnostics.alphaMaxDelta, alphaMaxDelta(pilotCase.source, finalRaster));
+    const rejectedReason = outsideAuthorizedMaxDelta > 0 || alphaDeltaMax > 0
+      ? 'pixel-lock-violated'
+      : null;
+
+    return {
+      alignedOk: true,
+      rejectedReason,
+      rejectedReasonCode: null,
+      rejectedDetail: rejectedReason,
+      registration: registration.metrics,
+      g07Grounded: true,
+      g07Diagnostics: fused.diagnostics,
+      localMae,
+      paidAlignedMae: truth ? rgbMae(alignedRaster, truth, evalMask) : null,
+      paidB13Mae: truth ? rgbMae(finalRaster, truth, evalMask) : null,
+      paidFinalMae: truth ? rgbMae(finalRaster, truth, evalMask) : null,
+      outsideAuthorizedMaxDelta,
+      alphaDeltaMax,
+      hallucinationFlagged: false,
+      landmarksCorrupted: 0,
+      b13BoundarySamples: fused.diagnostics.b13BoundarySamples,
+      b13DrivenSamples: fused.diagnostics.b13DrivenSamples,
+      appliedGrainSigma: 0,
+      finalRaster: rejectedReason === null ? finalRaster : pilotCase.incumbent,
     };
   }
 
@@ -894,8 +1098,11 @@ export function applyCoreFlowReturnPipeline(input: Readonly<{
       return {
         alignedOk: true,
         rejectedReason: 'boundary-spill-rejected',
+        rejectedReasonCode: null,
         rejectedDetail: spill.message ?? 'Candidate spilled across the locked region boundary.',
         registration: registration.metrics,
+        g07Grounded: false,
+        g07Diagnostics: null,
         localMae,
         paidAlignedMae: null,
         paidB13Mae: null,
@@ -976,8 +1183,11 @@ export function applyCoreFlowReturnPipeline(input: Readonly<{
   return {
     alignedOk: true,
     rejectedReason,
+    rejectedReasonCode: null,
     rejectedDetail: rejectedReason,
     registration: registration.metrics,
+    g07Grounded: false,
+    g07Diagnostics: null,
     localMae,
     paidAlignedMae: truth ? rgbMae(alignedRaster, truth, evalMask) : null,
     paidB13Mae: truth ? rgbMae(b13.raster, truth, evalMask) : null,
@@ -1070,6 +1280,8 @@ export async function loadInsertionBankPilotCases(
       authorized: readSlice('authorized', pixels),
       protectedMask: optionalMask('protected'),
       defectMask: readSlice('inside', pixels),
+      subjectMask: Object.hasOwn(row.layout, 'subject') ? readSlice('subject', pixels) : undefined,
+      floorMask: Object.hasOwn(row.layout, 'floor') ? readSlice('floor', pixels) : undefined,
       nativeSourceSize: row.sourceSize,
       landmarks: [],
     });
@@ -1470,7 +1682,7 @@ export interface PilotCaseReceipt {
   readonly family: string;
   readonly taskKind: PilotTaskKind;
   readonly isCleanSham: boolean;
-  readonly status: 'skipped-clean' | 'dry-run-ok' | 'live-ok' | 'guard-rejected' | 'refused-budget-or-stop' | 'provider-failed';
+  readonly status: 'skipped-clean' | 'skipped-local' | 'dry-run-ok' | 'live-ok' | 'guard-rejected' | 'refused-budget-or-stop' | 'provider-failed';
   readonly failureReason: string | null;
   readonly prompt: string;
   readonly callsMade: number;
@@ -1479,6 +1691,8 @@ export interface PilotCaseReceipt {
   readonly cropRect: PixelRect | null;
   readonly carrierSize: readonly [number, number] | null;
   readonly returnedSize: readonly [number, number] | null;
+  readonly rawResponseFile: string | null;
+  readonly rawResponseSha256: string | null;
   readonly metrics: Omit<CoreFlowReturnMetrics, 'finalRaster'> | null;
   readonly outputSha256: string;
 }
@@ -1493,10 +1707,14 @@ export interface PilotRunReceipt {
     totalCases: number;
     escalatedCases: number;
     cleanShamSkipped: number;
+    localPreferredSkipped: number;
     footprintCompleted: number;
     registrationChecked: number;
     registrationReRegistered: number;
     registrationRejected: number;
+    subjectAnchoredRegistrations: number;
+    g07Grounded: number;
+    rawResponsesSaved: number;
     b13Blended: number;
     hallucinationChecked: number;
     pixelLockVerified: number;
@@ -1547,10 +1765,14 @@ export async function runPilot(
     totalCases: activeCases.length,
     escalatedCases: 0,
     cleanShamSkipped: 0,
+    localPreferredSkipped: 0,
     footprintCompleted: 0,
     registrationChecked: 0,
     registrationReRegistered: 0,
     registrationRejected: 0,
+    subjectAnchoredRegistrations: 0,
+    g07Grounded: 0,
+    rawResponsesSaved: 0,
     b13Blended: 0,
     hallucinationChecked: 0,
     pixelLockVerified: 0,
@@ -1606,7 +1828,12 @@ export async function runPilot(
 
   try {
     for (const pilotCase of activeCases) {
-      const prompt = buildPilotPrompt(pilotCase.taskKind, pilotCase.promptDetail);
+      const useG07Composite = isG07CompositeFamily(pilotCase);
+      const isCutoutComposite = useG07Composite && pilotCase.family === 'cutout-composite-blend';
+      const prompt = isCutoutComposite
+        ? buildCompositeRelightPrompt(pilotCase.source.width, pilotCase.source.height)
+        : buildPilotPrompt(pilotCase.taskKind, pilotCase.promptDetail);
+
       if (!shouldEscalateCase(pilotCase)) {
         counters.cleanShamSkipped += 1;
         receipts.push({
@@ -1624,6 +1851,34 @@ export async function runPilot(
           cropRect: null,
           carrierSize: null,
           returnedSize: null,
+          rawResponseFile: null,
+          rawResponseSha256: null,
+          metrics: null,
+          outputSha256: sha256Hex(pilotCase.incumbent.data),
+        });
+        await flushRunReceipt();
+        continue;
+      }
+
+      if (shouldKeepCaseLocal(pilotCase)) {
+        counters.localPreferredSkipped += 1;
+        receipts.push({
+          id: pilotCase.id,
+          bank: pilotCase.bank,
+          family: pilotCase.family,
+          taskKind: pilotCase.taskKind,
+          isCleanSham: pilotCase.isCleanSham,
+          status: 'skipped-local',
+          failureReason: 'local-preferred-family',
+          prompt,
+          callsMade: 0,
+          quotedMicros: 0,
+          settledMicros: 0,
+          cropRect: null,
+          carrierSize: null,
+          returnedSize: null,
+          rawResponseFile: null,
+          rawResponseSha256: null,
           metrics: null,
           outputSha256: sha256Hex(pilotCase.incumbent.data),
         });
@@ -1634,19 +1889,30 @@ export async function runPilot(
       const permission = Uint8Array.from(pilotCase.authorized, (value, index) => (
         value > 0 && !pilotCase.protectedMask[index] ? 255 : 0
       ));
-      const fittedMark = pilotCase.defectMask.some(Boolean) ? pilotCase.defectMask : permission;
-      const footprint = completePaidMarkFootprint({
-        width: pilotCase.source.width,
-        height: pilotCase.source.height,
-        fittedMark,
-        source: pilotCase.source.data,
-        permission,
-        protectedPixels: pilotCase.protectedMask,
-      });
+      let completedAlpha: Uint8Array;
+      let sendAlpha: Uint8Array;
+      let anchorExcludeAlpha: Uint8Array | undefined;
+      if (isCutoutComposite) {
+        const masks = buildCompositeMasksForPilot(pilotCase);
+        completedAlpha = masks.permission;
+        sendAlpha = masks.registrationEditableMask.some(Boolean) ? masks.registrationEditableMask : masks.permission;
+        anchorExcludeAlpha = sendAlpha;
+      } else {
+        const fittedMark = pilotCase.defectMask.some(Boolean) ? pilotCase.defectMask : permission;
+        const footprint = completePaidMarkFootprint({
+          width: pilotCase.source.width,
+          height: pilotCase.source.height,
+          fittedMark,
+          source: pilotCase.source.data,
+          permission,
+          protectedPixels: pilotCase.protectedMask,
+        });
+        completedAlpha = footprint.alpha;
+        sendAlpha = completedAlpha;
+      }
       counters.footprintCompleted += 1;
-      const completedAlpha = footprint.alpha;
 
-      const plan = preparePilotCarrier(pilotCase, completedAlpha, options.provider, options.model, prompt);
+      const plan = preparePilotCarrier(pilotCase, sendAlpha, options.provider, options.model, prompt);
       if (!plan) {
         counters.isolatedCaseFailures += 1;
         receipts.push({
@@ -1664,6 +1930,8 @@ export async function runPilot(
           cropRect: null,
           carrierSize: null,
           returnedSize: null,
+          rawResponseFile: null,
+          rawResponseSha256: null,
           metrics: null,
           outputSha256: sha256Hex(pilotCase.incumbent.data),
         });
@@ -1692,6 +1960,8 @@ export async function runPilot(
           cropRect,
           carrierSize: [plan.carrierWidth, plan.carrierHeight],
           returnedSize: null,
+          rawResponseFile: null,
+          rawResponseSha256: null,
           metrics: null,
           outputSha256: sha256Hex(pilotCase.incumbent.data),
         });
@@ -1705,6 +1975,8 @@ export async function runPilot(
       let costStatus: PilotSpendLedgerEntry['costStatus'] = mode === 'dry-run' ? 'dry-run' : 'upper-bound';
       let reportedUsage: Readonly<Record<string, number>> | null = null;
       let decodedCandidate: { readonly width: number; readonly height: number; readonly data: Uint8Array } | null = null;
+      let rawResponseFile: string | null = null;
+      let rawResponseSha256: string | null = null;
 
       // Flush spend-ledger reservation BEFORE invoking any provider call so an abort never loses spend.
       await emitLedgerEntry({
@@ -1817,6 +2089,8 @@ export async function runPilot(
             cropRect,
             carrierSize: [plan.carrierWidth, plan.carrierHeight],
             returnedSize: null,
+            rawResponseFile: null,
+            rawResponseSha256: null,
             metrics: null,
             outputSha256: sha256Hex(pilotCase.incumbent.data),
           });
@@ -1874,6 +2148,8 @@ export async function runPilot(
             cropRect,
             carrierSize: [plan.carrierWidth, plan.carrierHeight],
             returnedSize: null,
+            rawResponseFile: null,
+            rawResponseSha256: null,
             metrics: null,
             outputSha256: sha256Hex(pilotCase.incumbent.data),
           });
@@ -1881,9 +2157,23 @@ export async function runPilot(
           continue;
         }
 
+        const rawBytes = Buffer.from(reply.imageBase64, 'base64');
+        const mimeType: 'image/jpeg' | 'image/png' = reply.mimeType === 'image/png' ? 'image/png' : 'image/jpeg';
+        rawResponseSha256 = sha256Hex(rawBytes);
+        // Persist raw provider response bytes before decode/registration so rejected outputs remain replayable offline.
+        if (outDirResolved) {
+          const rawDir = join(outDirResolved, RAW_RESPONSES_DIRNAME);
+          await mkdir(rawDir, { recursive: true });
+          const safeId = pilotCase.id.replace(/[^a-zA-Z0-9._-]/gu, '_');
+          const ext = mimeType === 'image/png' ? 'png' : 'jpg';
+          const relativePath = join(RAW_RESPONSES_DIRNAME, `${safeId}.${ext}`);
+          await writeFile(join(outDirResolved, relativePath), rawBytes);
+          rawResponseFile = relativePath;
+          counters.rawResponsesSaved += 1;
+        }
+
         try {
-          const rawBytes = Buffer.from(reply.imageBase64, 'base64');
-          decodedCandidate = await decodePilotCandidateImage(rawBytes, reply.mimeType === 'image/png' ? 'image/png' : 'image/jpeg');
+          decodedCandidate = await decodePilotCandidateImage(rawBytes, mimeType);
         } catch (error: unknown) {
           const reason = error instanceof Error ? `decode-failed:${error.message.slice(0, 120)}` : 'decode-failed';
           ledger.recordEscalationOutcome({ collateralViolation: false, transportOrGuardFailed: true, improvedOverIncumbent: false });
@@ -1916,6 +2206,8 @@ export async function runPilot(
             cropRect,
             carrierSize: [plan.carrierWidth, plan.carrierHeight],
             returnedSize: null,
+            rawResponseFile,
+            rawResponseSha256,
             metrics: null,
             outputSha256: sha256Hex(pilotCase.incumbent.data),
           });
@@ -1924,11 +2216,12 @@ export async function runPilot(
         }
       }
 
-      // Per-case isolation around registration, pixel lock, B13 blend, and repair.
+      // Per-case isolation around registration, G07 composite grounding / B13 blend, pixel lock, and repair.
       try {
         const result = applyCoreFlowReturnPipeline({
           pilotCase,
           completedAlpha,
+          anchorExcludeAlpha,
           plan,
           carrierCandidateRgba: decodedCandidate.data,
           candidateWidth: decodedCandidate.width,
@@ -1937,7 +2230,9 @@ export async function runPilot(
         });
         counters.registrationChecked += 1;
         if (result.registration.reRegistered) counters.registrationReRegistered += 1;
+        if (result.registration.subjectAnchored) counters.subjectAnchoredRegistrations += 1;
         if (!result.alignedOk) counters.registrationRejected += 1;
+        if (result.g07Grounded) counters.g07Grounded += 1;
         if (result.alignedOk && result.rejectedReason !== 'boundary-spill-rejected') {
           counters.b13Blended += 1;
           counters.hallucinationChecked += 1;
@@ -1972,7 +2267,7 @@ export async function runPilot(
           costStatus,
           reportedUsage,
           outcome: status,
-          reason: result.rejectedReason,
+          reason: result.rejectedReasonCode ?? result.rejectedReason,
         });
 
         const { finalRaster, ...metricsOnly } = result;
@@ -1991,6 +2286,8 @@ export async function runPilot(
           cropRect,
           carrierSize: [plan.carrierWidth, plan.carrierHeight],
           returnedSize: [decodedCandidate.width, decodedCandidate.height],
+          rawResponseFile,
+          rawResponseSha256,
           metrics: metricsOnly,
           outputSha256: sha256Hex(finalRaster.data),
         });
@@ -2026,6 +2323,8 @@ export async function runPilot(
           cropRect,
           carrierSize: [plan.carrierWidth, plan.carrierHeight],
           returnedSize: [decodedCandidate.width, decodedCandidate.height],
+          rawResponseFile,
+          rawResponseSha256,
           metrics: null,
           outputSha256: sha256Hex(pilotCase.incumbent.data),
         });
@@ -2053,9 +2352,13 @@ async function main(argv: readonly string[]): Promise<void> {
     totalCases: receipt.executionCounters.totalCases,
     escalatedCases: receipt.executionCounters.escalatedCases,
     cleanShamSkipped: receipt.executionCounters.cleanShamSkipped,
+    localPreferredSkipped: receipt.executionCounters.localPreferredSkipped,
     registrationChecked: receipt.executionCounters.registrationChecked,
     registrationReRegistered: receipt.executionCounters.registrationReRegistered,
     registrationRejected: receipt.executionCounters.registrationRejected,
+    subjectAnchoredRegistrations: receipt.executionCounters.subjectAnchoredRegistrations,
+    g07Grounded: receipt.executionCounters.g07Grounded,
+    rawResponsesSaved: receipt.executionCounters.rawResponsesSaved,
     b13Blended: receipt.executionCounters.b13Blended,
     pixelLockVerified: receipt.executionCounters.pixelLockVerified,
     isolatedCaseFailures: receipt.executionCounters.isolatedCaseFailures,

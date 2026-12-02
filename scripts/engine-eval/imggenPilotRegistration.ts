@@ -123,7 +123,7 @@ export const PILOT_REGISTRATION_TASK_POLICIES: Readonly<Record<PilotRegistration
   }),
   replace: Object.freeze({
     baseContextResidualCeiling: 14,
-    baseTexturedResidualCeiling: 18,
+    baseTexturedResidualCeiling: 15,
     noiseMultiplier: 2.5,
     maxMeanOffset: 22,
     minGain: 0.85,
@@ -132,8 +132,8 @@ export const PILOT_REGISTRATION_TASK_POLICIES: Readonly<Record<PilotRegistration
     smoothPanelDriftFactor: 1.25,
   }),
   add: Object.freeze({
-    baseContextResidualCeiling: 18,
-    baseTexturedResidualCeiling: 22,
+    baseContextResidualCeiling: 15,
+    baseTexturedResidualCeiling: 15,
     noiseMultiplier: 2.5,
     maxMeanOffset: 24,
     minGain: 0.72,
@@ -142,8 +142,8 @@ export const PILOT_REGISTRATION_TASK_POLICIES: Readonly<Record<PilotRegistration
     smoothPanelDriftFactor: 1.45,
   }),
   composite: Object.freeze({
-    baseContextResidualCeiling: 20,
-    baseTexturedResidualCeiling: 24,
+    baseContextResidualCeiling: 16,
+    baseTexturedResidualCeiling: 15,
     noiseMultiplier: 2.5,
     maxMeanOffset: 28,
     minGain: 0.55,
@@ -592,14 +592,14 @@ export function registerGeneratedCandidateToCrop(input: PilotRegistrationInput):
     collectAnchors(1, PILOT_REGISTRATION_LIMITS.fallbackTextureGradient, 1);
   }
 
-  // On sharp high-contrast edges, sub-pixel resampling + JPEG ringing scales with edge step height.
+  // On sharp high-contrast edges, sub-pixel resampling + JPEG ringing scales modestly with edge step height.
   let medianTexturedGradient = 0;
   if (texturedGradients.length > 0) {
     texturedGradients.sort((a, b) => a - b);
     medianTexturedGradient = texturedGradients[Math.floor(texturedGradients.length / 2)]!;
   }
-  const subpixelEdgeFloor = Math.min(12, 0.15 * medianTexturedGradient);
-  const adjustedTexturedCeiling = Math.min(42, noiseFloorTexturedCeiling + subpixelEdgeFloor);
+  const subpixelEdgeFloor = Math.min(6, 0.08 * medianTexturedGradient);
+  const adjustedTexturedCeiling = Math.min(34, noiseFloorTexturedCeiling + subpixelEdgeFloor);
 
   // Locate editable mask bounding box so we verify 100% mask coverage inside returned bounds.
   let maskMinX = targetWidth;
