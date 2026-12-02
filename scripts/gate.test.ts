@@ -173,7 +173,7 @@ const realCatalogue = 'src/lib/automation/generalImage/methodLocalMarginText.cat
 function gateCli(args: string[], psBody = 'exit 0', npmBody = 'echo unit-groups=$GATE_UNIT_GROUPS', discoveryBody?: string, options: { reports?: boolean; env?: Record<string, string>; changedPath?: string; nodePath?: string; requiredNode?: string } = {}) {
   const root = temporaryRoot();
   for (const folder of ['scripts/gate', 'scripts/featureProjects/workingSet', 'src', 'tests/runner', 'tests/unit']) mkdirSync(resolve(root, folder), { recursive: true });
-  const gateFiles = ['scripts/gate.mjs', 'scripts/gate-unit-shards.mjs', 'scripts/gate/pythonRuntime.mjs', 'scripts/featureProjects/workingSet/entry-runtime.json', 'package.json', 'tests/runner/dependency-qualification.json'];
+  const gateFiles = ['scripts/gate.mjs', 'scripts/gate-unit-shards.mjs', 'scripts/gate/nodeRuntime.mjs', 'scripts/gate/pythonRuntime.mjs', 'scripts/featureProjects/workingSet/entry-runtime.json', 'package.json', 'tests/runner/dependency-qualification.json'];
   for (const file of gateFiles) copyFileSync(resolve(file), resolve(root, file));
   if (options.requiredNode) {
     const runtimePath = resolve(root, 'scripts/featureProjects/workingSet/entry-runtime.json');

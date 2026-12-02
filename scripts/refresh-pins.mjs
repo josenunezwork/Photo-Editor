@@ -5,6 +5,7 @@ import { dirname, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { rendererPackage } from './featureProjects/workingSet/package.mjs';
+import { ensureQualifiedNode } from './gate/nodeRuntime.mjs';
 
 export const menuCheckEnvironment = env => ({ ...env, UPDATE_MENU_TREE_PIN: '0' });
 export const recipeSurfaceCheckEnvironment = env => ({ ...env, UPDATE_RECIPE_SURFACE_PIN: '0' });
@@ -117,8 +118,14 @@ export function pruneConsumedAllowancesDocument(doc, mergeBase, isAncestorOfMerg
 function main() {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
   if (process.cwd() !== root) throw new Error('Run pins from the repository root');
-  const check = process.argv.slice(2).includes('--check');
-  if (process.argv.slice(2).some(arg => arg !== '--check')) throw new Error('Usage: node scripts/refresh-pins.mjs [--check]');
+  const argv = process.argv.slice(2);
+  const check = argv.includes('--check');
+  if (argv.some(arg => arg !== '--check')) throw new Error('Usage: node scripts/refresh-pins.mjs [--check]');
+  const nodeCheck = ensureQualifiedNode({ root, scriptPath: fileURLToPath(import.meta.url), argv, label: 'Pins' });
+  if (nodeCheck.reexeced) {
+    process.exitCode = nodeCheck.status;
+    return;
+  }
   const scratch = mkdtempSync(resolve(root, 'node_modules/.pins-'));
   let stale = false;
   const read = path => readFileSync(resolve(root, path));

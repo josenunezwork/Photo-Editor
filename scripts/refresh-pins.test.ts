@@ -1,4 +1,7 @@
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   formatBundleBaselineDiff,
@@ -132,6 +135,24 @@ describe('mechanical source pin planning', () => {
     expect(pruned.nextDocument.allowances).toEqual([
       expect.objectContaining({ baseCommit: activeCommit, group: 'entry' }),
     ]);
+  });
+
+  it('refuses to run under a non-qualified Node version when the pinned Node is unavailable', () => {
+    const altNode = '/opt/homebrew/bin/node';
+    if (!existsSync(altNode)) return;
+    const emptyHome = mkdtempSync(resolve(tmpdir(), 'pins-node-'));
+    try {
+      const result = spawnSync(altNode, ['scripts/refresh-pins.mjs', '--check'], {
+        cwd: process.cwd(),
+        encoding: 'utf8',
+        env: { ...process.env, HOME: emptyHome, PATH: '/opt/homebrew/bin:/usr/bin:/bin', GATE_NODE_REEXECED: '' },
+      });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('requires Node v24.20.0');
+      expect(result.stderr).toContain('npx -y node@24.20.0 -v');
+    } finally {
+      rmSync(emptyHome, { recursive: true, force: true });
+    }
   });
 
 });
