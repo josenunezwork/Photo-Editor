@@ -6,6 +6,30 @@ import { ASK_ENGINE_STARTERS, ASK_STARTERS } from './askCopy';
 
 const photo = { documentId: 'document-1', width: 1200, height: 800 } as const;
 
+describe('Ask routing on saved compound requests', () => {
+  it.each([
+    ['FT05', 3600, 'Recolor the dark grey pen barrel to warm copper (#B85D3B) with natural metallic shading and texture. Keep the glossy black top clicker, the soft shadow below, and the white background unchanged.'],
+    ['FT06', 1000, 'Change the grey wood-grain locker doors and side panel to a warm golden oak wood stain (#B68246) while preserving the wood grain, dark locks, black base, and white background.'],
+    ['FT06b', 1000, 'Recolor the grey wood-grain locker doors to a warm golden oak stain (#B68246), keeping the natural wood grain texture, black base plinth, and dark locks unchanged.'],
+    ['FT09', 1000, 'Make this Amazon-ready: remove both gray captions on the left and the corner logo, lift the locker brightness slightly, and center the locker bank on a pure white 1000 × 1000 square with 8% margin.'],
+  ])('leaves %s intact for the paired engine when no local step can draft', (_id, size, words) => {
+    expect(askOnDeviceServesV1(words, { ...photo, width: size, height: size })).toBe(false);
+  });
+
+  it('keeps the FT07 exposure step on the device', () => {
+    const words = 'Brighten the dark black adapter slightly so the STUDIO NEAT lettering and surface texture are easier to see, while keeping the background pure white.';
+    expect(askOnDeviceServesV1(words, { ...photo, width: 4000, height: 4000 })).toBe(true);
+  });
+
+  it('keeps a single-step clarification in Ask', () => {
+    expect(askOnDeviceServesV1('Sharpen the eyes', photo)).toBe(true);
+  });
+
+  it('offers the engine when a square crop is already satisfied and the other edit cannot draft', () => {
+    expect(askOnDeviceServesV1('Make it a 1000 × 1000 square and add a balloon', { ...photo, width: 1000, height: 1000 })).toBe(false);
+  });
+});
+
 describe('askOnDeviceGraphV1 (MAGIC1 addition A: quick edits stay on the device)', () => {
   it('serves fixed starters; photo-aware Enhance waits for statistics', () => {
     for (const starter of ASK_STARTERS.filter(starter => starter.id !== 'enhance')) {

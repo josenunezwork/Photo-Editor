@@ -6,6 +6,7 @@ import { generalImageUpscaleRequestForSource } from '@/lib/automation/generalIma
 import type { PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { canDraftCreativeAssignmentInRegionV1, interpretCreativeAssignmentLocallyV1, type CreativeAssignmentEarlierKeepV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentSourceV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import { isAskEditStep } from './askEditStep';
 
 /** What the on-device planner reads about the photo: the admitted source when there is one, else the open document's size. */
 export type AskOnDevicePhotoV1 = Readonly<{ source: CreativeAssignmentSourceV1 }> | Readonly<{ documentId: string; width: number; height: number }>;
@@ -53,16 +54,15 @@ export function askOnDeviceGraphV1(text: string, photo: AskOnDevicePhotoV1, phot
 export function askOnDeviceServesV1(text: string, photo: AskOnDevicePhotoV1, photoStatistics: PhotoStatistics | null = null, earlierKeep?: CreativeAssignmentEarlierKeepV1 | null): boolean {
   const source = sourceOf(photo);
   const compound = readCreativeAssignmentCompoundStepsV1(text, source);
-  if (compound.unboundProtection) return true;
   const result = interpretOnDevice(text, photo, photoStatistics, earlierKeep);
   const clauses = result?.code === 'interpreted' ? result.brief.clauses : [];
-  const serves = (clause: (typeof clauses)[number]) =>
+  const canDraft = (clause: (typeof clauses)[number]) =>
     clause.support === 'executable'
-    || clause.support === 'already-satisfied'
-    || clause.support === 'needs-clarification'
+    || (clause.support === 'already-satisfied' && clause.operation !== null)
     || (clause.support === 'needs-target' && canDraftCreativeAssignmentInRegionV1(clause.wording, source));
-  if (compound.steps.length <= 1) return clauses.length > 0 && clauses.every(serves);
-  return clauses.some(serves) || compound.steps.some(step =>
-    readSubjectBackgroundRequest(step, 'local', source) !== null || generalImageUpscaleRequestForSource(step, source) !== null
-    || autoCorrectionKind(step) !== null || readStraightenIntentV1(step) !== null);
+  if (compound.steps.length <= 1) return !!compound.unboundProtection || (clauses.length > 0
+    && clauses.every(clause => canDraft(clause) || clause.support === 'already-satisfied' || clause.support === 'needs-clarification'));
+  return clauses.some(clause => isAskEditStep(clause.wording) && canDraft(clause)) || compound.steps.some(step =>
+    isAskEditStep(step) && (readSubjectBackgroundRequest(step, 'local', source) !== null
+    || generalImageUpscaleRequestForSource(step, source) !== null || autoCorrectionKind(step) !== null || readStraightenIntentV1(step) !== null));
 }

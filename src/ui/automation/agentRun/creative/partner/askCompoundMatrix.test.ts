@@ -30,6 +30,7 @@ describe('compound Ask request classes', () => {
     ['Straighten by 2 degrees and brighten it', ['straighten', 'exposure']],
   ])('drafts distinct operations in the submitted order for %s', (text, order) => {
     expect(compile(text).graph.operations.map(operation => operation.kind)).toEqual(order);
+    expect(askOnDeviceServesV1(text, photo)).toBe(true);
   });
 
   it('shares a gentle qualifier between coordinated single-photo adjustments', () => {
@@ -82,6 +83,18 @@ describe('compound Ask request classes', () => {
       engineWords: 'remove the small corner logo',
       upscaleWords: null,
     });
+  });
+
+  it('keeps the second removal target and the centring request in the handoff', () => {
+    const text = 'Warm it, remove both gray captions on the left and the corner logo, and center it on a pure white 1000 × 1000 square';
+    const { brief } = compile(text);
+    const handoff = askCompoundHandoffs(text, brief.clauses);
+    expect(handoff).toMatchObject({
+      engineWords: 'remove both gray captions on the left and the corner logo. center it on a pure white 1000 × 1000 square',
+      upscaleWords: null,
+    });
+    expect(brief.clauses.filter(clause => handoff?.clauseIds.includes(clause.clauseId)).map(clause => clause.wording))
+      .toEqual(['remove both gray captions on the left', 'the corner logo', 'center it on a pure white 1000 × 1000 square']);
   });
 
   it('holds words whose protection cannot be mapped to a local step', () => {
