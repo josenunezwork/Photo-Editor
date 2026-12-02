@@ -876,4 +876,58 @@ describe('layerProgramContract', () => {
     };
     expect(parseGeneralImageLayerProgramContext(badUnknown)).toBeNull();
   });
+
+  it('exposes the five implemented blend operators on the patch wire schema and counts blend changes in repair no-op checks', () => {
+    const schema = JSON.stringify(generalImageLayerProgramSchema(planContext, false));
+    for (const op of ['matteDecontaminate', 'poissonSeam', 'illuminationWrap', 'detailTransfer', 'grainMatch']) {
+      expect(schema).toContain(`"${op}"`);
+    }
+    expect(schema).not.toContain('shadowSpec');
+    expect(Buffer.byteLength(schema)).toBeLessThan(48_000);
+
+    const repairCtx: GeneralImageLayerProgramContext = {
+      mode: 'repair',
+      scene: baseScene,
+      refusedRungs: [],
+      currentProgram: {
+        programId: 'prog-blend',
+        sourceSha256: 'a'.repeat(64),
+        steerEpoch: 0,
+        intent: [{ id: 'i-1', say: 'Remove badge.', layerId: 'l-1' }],
+        queries: [],
+        pre: [{ id: 'l-1', kind: 'patch', where: { pick: 3 }, source: { fill: 'match-ring' }, detail: 'none' }],
+        reframe: null,
+        post: [],
+        attempts: [],
+      },
+      repair: {
+        targetLayerId: 'l-1',
+        openFindingId: 'f-1',
+        doubt: { layerId: 'l-1', primitive: 'seam', about: 'what', box: null, from: 'review', gating: true, note: 'Visible seam.' },
+        triedRungs: [],
+        frozenLayerIds: [],
+        replayLayerIds: [],
+      },
+    };
+    const makeReply = (blend?: Record<string, unknown> | null) => parseGeneralImageLayerProgramReply({
+      kind: 'layer-program-repair',
+      targetLayerId: 'l-1',
+      queries: [],
+      replacementLayers: [{
+        id: 'l-1', kind: 'patch', where: { pick: 3 }, source: { fill: 'match-ring' }, detail: 'none',
+        ...(blend !== undefined ? { blend } : {}),
+      }],
+      reframe: null,
+      summary: 'Blend seam.',
+    });
+    const noOp = makeReply(null);
+    const emptyBlend = makeReply({});
+    const withBlend = makeReply({ poissonSeam: true });
+    expect(noOp).not.toBeNull();
+    expect(emptyBlend).not.toBeNull();
+    expect(withBlend).not.toBeNull();
+    expect(generalImageLayerProgramReplyAllowed(noOp!, repairCtx, false)).toBe(false);
+    expect(generalImageLayerProgramReplyAllowed(emptyBlend!, repairCtx, false)).toBe(false);
+    expect(generalImageLayerProgramReplyAllowed(withBlend!, repairCtx, false)).toBe(true);
+  });
 });

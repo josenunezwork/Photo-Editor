@@ -3384,3 +3384,54 @@ it('escalates only substrate recovery with clean-plate when a removal layer prec
   }
   console.info('LayerProgram mark-replace clean-plate reached=1 triggered=1 adversarialRejected=0');
 });
+
+it('retains a safe draft with an unresolved surgical finding and skips unscoped repair', async () => {
+  const size = { width: 64, height: 48 };
+  const roi = { x: 0, y: 0, ...size };
+  const pixel = (x: number, y: number) => y * size.width + x;
+  const truth = makeSolidRaster(size.width, size.height, 150, 150, 150);
+  for (let y = 20; y <= 24; y++) for (let x = 6; x < 58; x++) truth.data.set([28, 30, 32, 255], pixel(x, y) * 4);
+  const source: Raster = { ...size, data: truth.data.slice() };
+  const draft: Raster = { ...size, data: truth.data.slice() };
+  const mask = makeBoxMask(size.width, size.height, 2, 2, size.width - 4, size.height - 4);
+  const markCore = new Uint8Array(size.width * size.height);
+  for (let y = 14; y <= 30; y++) for (let x = 24; x <= 40; x++) {
+    markCore[pixel(x, y)] = 255;
+    source.data.set([210, 42, 34, 255], pixel(x, y) * 4);
+  }
+  // Plant an occluded broken rail crossing markCore that local surgical repair cannot copy from source.
+  for (let y = 20; y <= 24; y++) for (let x = 18; x <= 46; x++) draft.data.set([150, 150, 150, 255], pixel(x, y) * 4);
+  const atlas: PartAtlas = {
+    ...makeAtlas(size.width, size.height, { mark: mask }, {}),
+    getMarkCore: (_part, _grid, box = roi) => projectWriteScope(markCore, size, size, box),
+  };
+  const program: LayerProgram = {
+    programId: 'occluded-rail-finding', sourceSha256: 'a'.repeat(64), steerEpoch: 0, queries: [], reframe: null, attempts: [],
+    intent: [{ id: 'intent', layerId: 'mark', say: 'Remove the printed mark.' }],
+    pre: [{ id: 'mark', kind: 'patch', where: { part: 'mark' }, source: { op: 'remove-mark', params: {} }, detail: 'none' }],
+    post: [],
+  };
+  const propose = vi.fn(async () => null);
+  const arrived = vi.fn();
+  const outcome = await runLayerProgramFlow({
+    programId: program.programId, sourceSha256: program.sourceSha256, existingProgram: program, goal: 'Remove the printed mark.',
+    atlas, workingSource: source, scene: { ...baseScene, working: size, native: size, parts: [], markRemoval: true, generativeEditAvailable: undefined },
+    sharePreviews: false, imageServicesAllowed: false,
+    runSource: (_step, crop) => {
+      const data = new Uint8Array(crop.width * crop.height * 4);
+      for (let y = 0; y < crop.height; y++) {
+        const srcRow = ((crop.roi.y + y) * size.width + crop.roi.x) * 4;
+        data.set(draft.data.subarray(srcRow, srcRow + crop.width * 4), y * crop.width * 4);
+      }
+      return { ...crop, data };
+    },
+    groundQuery: okGroundQuery, propose,
+    review: async () => ({ state: 'clean', doubts: [] }), pace: 'until-complete', steerEpoch: 0,
+    isSteerEpochCurrent: () => true, signal: new AbortController().signal, onDraftArrived: arrived,
+    deriveChecks: () => [], competitionConfig: { enabledKinds: { removal: false } },
+  });
+  expect(arrived).toHaveBeenCalledWith(expect.objectContaining({ measuredChecksPassed: true }));
+  expect(outcome).toMatchObject({ status: 'cannot-meet', deliverBestDraft: true,
+    verdict: { state: 'partial', doubts: expect.arrayContaining([expect.objectContaining({ note: COPY.unresolvedRemovalDefect })]) } });
+  expect(propose).not.toHaveBeenCalled();
+});

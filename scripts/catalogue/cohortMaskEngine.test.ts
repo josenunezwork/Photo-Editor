@@ -1,13 +1,20 @@
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { expect, it, vi } from 'vitest';
 import type { Raster } from '@/lib/automation/generalImage/layerProgramTypes';
+import { MIN_SHARED_OVERLAY_PHOTOS } from '@/lib/marketplace/sharedOverlay';
 import * as rails from '@/lib/automation/generalImage/sources/railExtrusion';
 import * as candidates from '@/lib/automation/generalImage/sources/compete';
 import type { GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { writePngRgba } from '../engine-eval/imageIo';
 import { outsideWrites } from '../engine-eval/removalMaskAtlas';
 import { groundCatalogueRemoval, runCatalogueRemoval } from './cohortMaskEngine';
+import { cohortMaskPython } from './cohortMaskIO';
+
+const exec = promisify(execFile);
 
 it('refines the same cohort-mask winner without a second worker pass', async () => {
   const width = 421, height = 337;
@@ -79,6 +86,51 @@ it('refines the same cohort-mask winner without a second worker pass', async () 
     });
     expect(reviewed.reference?.data).toEqual(control.result!.data);
 
+    const verified = await runCatalogueRemoval(item, directory, worker, ground, support, undefined,
+      { ...ghostOptions, verifyCohortFill: true, shopReadyReview: support });
+    expect(verified.stats.workerCalls).toEqual(control.stats.workerCalls);
+    expect(verified.stats.cohortFinish?.native.entered).toBe(1);
+    expect(verified.stats.shopReady?.native.reached).toBe(1);
+    const hardware = verified.stats.shopReady?.native.final.evidence?.hardware;
+    expect(hardware).toMatchObject({ admitted: false, duplicatedCount: 1 });
+    expect(verified.result).toBeUndefined();
+    expect(verified.stats.hardChecks).toBe(false);
+    expect(verified.stats.refusal).toBe('The finished fill did not pass the hardware inventory check.');
+    console.info('Cohort hardware check (rejected)', { reached: verified.stats.shopReady?.native.reached, ...hardware });
+
+    // Admitted case: clean fill matching the true unprinted panel passes hardware inventory and preserves outside bytes.
+    const cleanPanel: Raster = { width, height, data: new Uint8Array(mask.length * 4) };
+    const cleanMask = new Uint8Array(mask.length);
+    const cleanProtected = new Uint8Array(mask.length);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const i = y * width + x;
+        const mark = x >= 220 && x < 268 && y >= 150 && y < 180;
+        const guard = x >= 220 && x < 224 && y >= 150 && y < 156;
+        cleanMask[i] = mark ? 255 : 0;
+        cleanProtected[i] = guard ? 255 : 0;
+        cleanPanel.data.set(mark && !guard ? [209, 74, 54, 255] : [160, 158, 154, 255], i * 4);
+      }
+    }
+    const cleanItem = { id: 'v2-catalogue-mask-0001', group: 'cohort-text', seedBox: [220, 150, 268, 180],
+      grounding: 'mark-stroke', erodedSam: false } as const;
+    const cleanPath = join(directory, 'clean-source.png');
+    await writePngRgba(cleanPath, cleanPanel);
+    const cleanGround = await groundCatalogueRemoval(cleanItem, directory, cleanPath);
+    const cleanSupport = { mask: cleanMask, protectedPixels: cleanProtected, ink: support.ink };
+    const cleanLimit = cleanMask.map((value, i) => cleanProtected[i] ? 0 : value);
+    const admitted = await runCatalogueRemoval(cleanItem, directory, worker, cleanGround, cleanSupport, undefined,
+      { ...ghostOptions, verifyCohortFill: true, shopReadyReview: cleanSupport });
+    expect(admitted.stats.cohortFinish?.native.entered).toBe(1);
+    expect(admitted.stats.shopReady?.preview.final.gates.hardwareAndLabels).toBe(true);
+    expect(admitted.stats.shopReady?.native.final.gates.hardwareAndLabels).toBe(true);
+    expect(admitted.stats.shopReady?.native.final.evidence?.hardware.admitted).toBe(true);
+    expect(admitted.stats.hardChecks).toBe(true);
+    expect(admitted.result).toBeDefined();
+    expect(outsideWrites(cleanPanel, admitted.result!, cleanLimit)).toBe(0);
+    console.info('Cohort hardware check (admitted)', { reached: admitted.stats.shopReady?.native.reached,
+      ...admitted.stats.shopReady?.native.final.evidence?.hardware });
+
     const toneOptions = { railExtrusion: false, toneHarmonisation: true };
     const cleanFill = await runCatalogueRemoval(item, directory, worker, ground, support, undefined, toneOptions);
     expect(cleanFill.stats).toMatchObject({ toneHarmonisation: { native: { status: 'already-smooth', iterations: 0 } } });
@@ -113,3 +165,50 @@ it('refines the same cohort-mask winner without a second worker pass', async () 
     await rm(directory, { recursive: true, force: true });
   }
 }, 90_000);
+
+it('enforces the six-scene cohort minimum by rejecting 5 distinct scenes and admitting 6', async () => {
+  expect(MIN_SHARED_OVERLAY_PHOTOS).toBe(6);
+  await mkdir('.tmp', { recursive: true });
+  const directory = await mkdtemp(join('.tmp', 'catalogue-scenes-test-'));
+  try {
+    const helper = fileURLToPath(new URL('./cohortTextTests.py', import.meta.url));
+    await exec('python3', [helper, '--prepare', directory]);
+    const input = join(directory, 'input');
+    const allRows = JSON.parse(await readFile(join(directory, 'census.json'), 'utf8')) as Array<{
+      sourceName: string; marks: Record<string, unknown>;
+    }>;
+    const marked = allRows.filter(row => Object.keys(row.marks).length > 0);
+    expect(marked).toHaveLength(6);
+
+    const census5 = join(directory, 'census-5.json');
+    const census6 = join(directory, 'census.json');
+    const dropSixth = marked[5]!.sourceName;
+    await writeFile(census5, JSON.stringify(allRows.map(row => row.sourceName === dropSixth ? { ...row, marks: {} } : row)) + '\n');
+
+    const out5 = join(directory, 'out-5');
+    await cohortMaskPython([
+      'prepare', '--input', input, '--out', out5, '--census', census5,
+      '--artworks', 'example-text', '--minimum-scenes', String(MIN_SHARED_OVERLAY_PHOTOS),
+    ]);
+    const plan5 = JSON.parse(await readFile(join(out5, 'mask-plan.json'), 'utf8')) as {
+      cohorts: Record<string, unknown>;
+      rows: Array<{ cohort?: string; reason: string | null }>;
+    };
+    expect(Object.keys(plan5.cohorts)).toHaveLength(0);
+    expect(plan5.rows.filter(row => row.cohort && !row.reason)).toHaveLength(0);
+
+    const out6 = join(directory, 'out-6');
+    await cohortMaskPython([
+      'prepare', '--input', input, '--out', out6, '--census', census6,
+      '--artworks', 'example-text', '--minimum-scenes', String(MIN_SHARED_OVERLAY_PHOTOS),
+    ]);
+    const plan6 = JSON.parse(await readFile(join(out6, 'mask-plan.json'), 'utf8')) as {
+      cohorts: Record<string, unknown>;
+      rows: Array<{ cohort?: string; reason: string | null }>;
+    };
+    expect(Object.keys(plan6.cohorts)).toHaveLength(1);
+    expect(plan6.rows.filter(row => row.cohort && !row.reason)).toHaveLength(6);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}, 60_000);

@@ -6,7 +6,10 @@ import type { LayoutTransform } from '@/lib/marketplace/layout';
 import { alphaBoundingBox } from '@/lib/marketplace/layout';
 import { resampleFramingRgba } from '@/lib/marketplace/resample';
 import type { Size } from '@/lib/marketplace/types';
-import { resampleRgbaCatmullRom } from './detailTransfer';
+import { applyExteriorRingGrain, resampleRgbaCatmullRom } from './detailTransfer';
+import type { BlendSpec } from './blendSpec';
+import { screenedPoissonBlend } from './screenedPoissonBlend';
+import { computePhotoPhysicsProfile } from './photoPhysicsProfile';
 import { renderLayerSource, type CompositedLayerSource } from './sources/layerSourceComposite';
 import {
   generalImageFrameMarginPixels,
@@ -24,7 +27,7 @@ import { assertCompositeProductBytes, bindCompositeProductPreview, isGroundCompo
 import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import { encodeGeneralImagePixels } from './pixels';
 import { SourceUnavailableError } from './sources/types';
-import { copyLayerEdgeReplay } from './matteEdge';
+import { copyLayerEdgeReplay, decontaminateMatteRim } from './matteEdge';
 import { physicalRecolorSettings, physicalRecolorWriteScope, resolveProgramRecolorTargets } from './recolorLayer';
 import type { RecolorTarget } from './targetColorResolver';
 import { collectMatteRefs, computeRing, extractMatteCrop, matteWriteScope, projectWriteScope, resolveGroundedMark } from './matteExpr';
@@ -121,6 +124,7 @@ export interface RetainedProgramPatchLayer {
   readonly band: Uint8Array;
   readonly detail: DetailTransferMode;
   readonly nativeReplay?: LayerEdgeReplay;
+  readonly blend?: BlendSpec;
   readonly nativeRoi?: NativeRoiPatch;
   readonly nativeWriteLimit?: (roi: PixelRect, raster: Raster) => Uint8Array;
   readonly excludeDetailMask?: Uint8Array;
@@ -1095,6 +1099,69 @@ export async function readNativeLayerRoi(
     ? { window: { width: roi.width, height: roi.height, roi, data }, matte } : null;
 }
 
+/** Refines the composited pixels with a read collar and the original, fenced write coverage. */
+export function applyLayerBlend(
+  source: Raster, draft: Raster, roi: PixelRect, alpha: Uint8Array, blend: BlendSpec | undefined,
+  limit?: Uint8Array, referenceScale = 1,
+): Raster {
+  if (!blend || !(blend.matteDecontaminate || blend.poissonSeam || blend.illuminationWrap || blend.grainMatch)
+    || alpha.length !== roi.width * roi.height || limit && limit.length !== alpha.length) return draft;
+  const window = padPixelRect(roi, source, Math.ceil(24 * referenceScale));
+  if (!roi.width || !roi.height || window.width * window.height > 1_500_000) return draft;
+  const original = sliceRgbCrop(source, window);
+  const candidate = sliceRgbCrop(draft, window);
+  const x0 = roi.x - window.x, y0 = roi.y - window.y;
+  const coverage = new Uint8Array(window.width * window.height);
+  const writes = new Uint8Array(coverage.length);
+  for (let y = 0; y < roi.height; y++) {
+    for (let x = 0; x < roi.width; x++) {
+      const cell = y * roi.width + x, p = (y0 + y) * window.width + x0 + x;
+      const i = p * 4;
+      coverage[p] = alpha[cell]!;
+      if (alpha[cell] !== 255 || (limit?.[cell] ?? 255) !== 255
+        || original.data[i + 3] !== 255 || candidate.data[i + 3] !== 255) continue;
+      const changed = candidate.data[i] !== original.data[i] || candidate.data[i + 1] !== original.data[i + 1]
+        || candidate.data[i + 2] !== original.data[i + 2];
+      if (changed) writes[p] = 255;
+    }
+  }
+  if (!writes.some(Boolean)) return draft;
+  const physics = computePhotoPhysicsProfile(original);
+  let refined: Raster = candidate;
+  if (blend.matteDecontaminate) {
+    refined = decontaminateMatteRim(candidate, coverage, { permission: writes }).raster;
+  }
+  if (blend.poissonSeam || blend.illuminationWrap) {
+    const refinement = blend.illuminationWrap ? { kind: 'contour-colour' as const } : undefined;
+    refined = screenedPoissonBlend(refined, writes, physics, refinement, referenceScale).raster;
+  }
+  if (blend.grainMatch) {
+    const output = refined.data.slice();
+    applyExteriorRingGrain({
+      source: original, output, physics, bounds: { ...roi, x: x0, y: y0 },
+      excludedAt: (x, y) => Boolean(coverage[y * window.width + x]),
+      weightAt: (x, y) => writes[y * window.width + x]! / 255,
+    });
+    refined = { ...refined, data: output };
+  }
+  let data: Uint8Array | undefined;
+  for (let p = 0; p < writes.length; p++) {
+    if (!writes[p]) continue;
+    const i = p * 4;
+    if (candidate.data[i] === refined.data[i] && candidate.data[i + 1] === refined.data[i + 1]
+      && candidate.data[i + 2] === refined.data[i + 2]) continue;
+    data ??= draft.data.slice();
+    const output = ((window.y + Math.floor(p / window.width)) * draft.width + window.x + p % window.width) * 4;
+    data.set(refined.data.subarray(i, i + 3), output);
+  }
+  return data ? { ...draft, data } : draft;
+}
+
+/** A removal must never use the removed pixels as a detail donor. */
+export function patchBlendDetail(layer: Extract<Layer, { kind: 'patch' }>): DetailTransferMode {
+  return layer.blend?.detailTransfer && 'asset' in layer.source && layer.detail === 'none' ? 'preserve-hf' : layer.detail;
+}
+
 export async function renderNativeLayerRoi(
   layer: Extract<Layer, { kind: 'patch' }>, native: NativeLayerRoi, working: Raster, workingMatte: ResolvedMatte,
   atlas: PartAtlas, runSource: RunSourceFn, limit?: Uint8Array, signal?: AbortSignal,
@@ -1110,7 +1177,7 @@ export async function renderNativeLayerRoi(
   try {
     rendered = await renderLayerSource(layer.source, nativeCrop, { ...local, roi: writeRoi, alpha: nativeLimit }, {
       raster: window, atlas, grid: 'native-roi', frame: null, where: layer.where,
-    }, (source, crop, alpha, band, stage) => runSource(source, crop, alpha, band, stage, signal), nativeCrop, layer.detail);
+    }, (source, crop, alpha, band, stage) => runSource(source, crop, alpha, band, stage, signal), nativeCrop, patchBlendDetail(layer));
   } catch (error) {
     signal?.throwIfAborted();
     if (error instanceof SourceUnavailableError) return null;
@@ -1118,7 +1185,19 @@ export async function renderNativeLayerRoi(
   }
   signal?.throwIfAborted();
   const restricted = constrainMatteWrites(nativeCrop, rendered.raster, writeRoi, nativeLimit, true);
-  const nativeRoi = retainNativeRoi(atlas.nativeSize, roi, nativeCrop.data, restricted, nativeLimit);
+  let refined = restricted;
+  if (layer.blend) {
+    const data = window.data.slice();
+    for (let y = 0; y < roi.height; y++) {
+      data.set(restricted.data.subarray(y * roi.width * 4, (y + 1) * roi.width * 4),
+        ((local.roi.y + y) * window.width + local.roi.x) * 4);
+    }
+    const scale = Math.max(1,
+      Math.min(atlas.nativeSize.width / working.width, atlas.nativeSize.height / working.height));
+    const blended = applyLayerBlend(window, { ...window, data }, local.roi, rendered.alpha, layer.blend, nativeLimit, scale);
+    refined = sliceRgbCrop(blended, local.roi);
+  }
+  const nativeRoi = retainNativeRoi(atlas.nativeSize, roi, nativeCrop.data, refined, nativeLimit);
   const alpha = limit ? limitWriteAlpha(workingMatte.alpha, limit) : workingMatte.alpha;
   const patch = previewNativeRoi(sliceRgbCrop(working, workingMatte.roi), nativeRoi, working, alpha);
   const data = working.data.slice();
@@ -1407,6 +1486,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
             workingSource: cached.patch.width === workingCrop.width && cached.patch.height === workingCrop.height ? workingCrop : null,
             alpha,
             nativeReplay: cached.nativeReplay,
+            blend: layer.blend,
             nativeRoi: cached.nativeRoi,
             ...(nativeProtection ? { nativeProtection } : {}),
             ...(captureMarkWrites ? { markWrites: markWriteFootprint(workingCrop, cached.raster) } : {}),
@@ -1416,7 +1496,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
             ...(patchWriteLimit ? { nativeWriteLimit: patchWriteLimit } : {}),
             ...(excludeDetailMask ? { excludeDetailMask } : {}),
             band: effectiveMatte.band.slice(),
-            detail: layer.detail,
+            detail: patchBlendDetail(layer),
           }));
         }
         traces.push(Object.freeze({
@@ -1511,7 +1591,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
             composited = await renderLayerSource(layer.source, rgbCrop, effectiveMatte, {
               raster: current, atlas: sectionAtlas, grid: matteGrid, frame, where: layer.where, recolorTarget,
               ...(groundComposite && protectedProduct ? { compositeSubject: protectedProduct.subjectRef } : {}),
-            }, runSource, current, layer.detail, excludeDetailMask, matte.alpha);
+            }, runSource, current, patchBlendDetail(layer), excludeDetailMask, matte.alpha);
           }
         } catch (error) {
           if (error instanceof SourceUnavailableError) {
@@ -1523,7 +1603,13 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
 
         const publicationLimit = paidScope ? effectiveMatte.alpha : writeLimit;
         next = constrainMatteWrites(current, composited.raster, effectiveMatte.roi, publicationLimit, preserveAlpha);
-        changedPixels = publicationLimit || preserveAlpha
+        if (!composited.nativeRoi && layer.blend) {
+          const scale = target === 'native-keep'
+            ? Math.max(1, Math.min(current.width / sectionAtlas.workingSize.width, current.height / sectionAtlas.workingSize.height)) : 1;
+          next = applyLayerBlend(current, next, effectiveMatte.roi, limitWriteAlpha(composited.alpha, effectiveMatte.alpha),
+            layer.blend, publicationLimit, scale);
+        }
+        changedPixels = layer.blend || publicationLimit || preserveAlpha
           ? countChangedPixels(current, next, effectiveMatte.roi) : composited.changedPixels;
         const produced = composited.patch;
         retainedPatch = { width: produced.width, height: produced.height, data: produced.data.slice() };
@@ -1563,6 +1649,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
           workingSource: rgbCrop.width === produced.width && rgbCrop.height === produced.height ? rgbCrop : null,
           alpha: retainedAlpha,
           nativeReplay,
+          blend: layer.blend,
           nativeRoi,
           ...(nativeProtection ? { nativeProtection } : {}),
           ...(captureMarkWrites ? { markWrites: markWriteFootprint(rgbCrop, next) } : {}),
@@ -1571,7 +1658,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
           ...(patchWriteLimit ? { nativeWriteLimit: patchWriteLimit } : {}),
           ...(excludeDetailMask ? { excludeDetailMask } : {}),
           band: effectiveMatte.band.slice(),
-          detail: layer.detail,
+          detail: patchBlendDetail(layer),
         }));
       }
 

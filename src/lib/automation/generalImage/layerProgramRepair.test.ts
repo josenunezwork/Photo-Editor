@@ -2,6 +2,7 @@ import { partitionProgramAroundLayer } from './layerProgramContract';
 import { describe, expect, it, vi } from 'vitest';
 import type { CandidateRankerFn, Doubt, LayerProgram, PartAtlas, Raster } from './layerProgramTypes';
 import { parseLayerProgram } from './layerProgramContract';
+import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from './layerProgramCopy';
 import {
   COMPETITION_ALT_RUNG_PREFIX,
   applyHostRepairStep,
@@ -587,6 +588,44 @@ describe('deterministic post-draft layer repair', () => {
     expected.set(draft.data.subarray(pixel(40, 20) * 4, (pixel(40, 20) + 1) * 4), pixel(40, 20) * 4);
     expect(native.after.data).toEqual(expected);
   });
+
+  it('returns null on a native-grid draft when unresolved non-paid defects remain', async () => {
+    const { size, roi, source, draft, core, mask, atlas, program } = removalDraft();
+    const working = { width: 32, height: 24 };
+    const workingRoi = { x: 0, y: 0, ...working };
+    const workingSource = { ...working, data: new Uint8Array(working.width * working.height * 4).fill(130) };
+    for (let i = 3; i < workingSource.data.length; i += 4) workingSource.data[i] = 255;
+    const initial = retainNativeRoi(size, roi, source.data, draft, mask);
+    const alpha = new Uint8Array(working.width * working.height).fill(255);
+    const baseline = previewNativeRoi({ ...workingSource, roi: workingRoi }, initial, working, alpha);
+    const nativeAtlas: PartAtlas = {
+      ...atlas,
+      workingSize: working,
+      getMarkCore: (_part, grid, area = roi) => grid === 'native-roi' ? projectWriteScope(core, size, size, area) : null,
+    };
+    const execution: LayerProgramExecutionResult = {
+      raster: baseline, outputDigest: await computeRasterDigest(baseline), steerEpoch: 0, target: 'preview',
+      cacheHits: 0, cacheMisses: 1, reframeFromCache: false, reframeFrame: null, retainedAdjustments: [], aborted: false,
+      traces: [{ section: 'pre', layerId: 'mark', kind: 'patch', parentDigest: '', layerHash: 'base', outputDigest: 'first',
+        fromCache: false, roi: workingRoi, matteReliable: true, changedPixels: 1, outsideMatteMaxDelta: 0 }],
+      retainedPatches: [{
+        section: 'pre', layerId: 'mark', roi: workingRoi, sourceSize: working, patch: baseline, workingSource,
+        alpha, band: new Uint8Array(alpha.length), detail: 'none', nativeRoi: initial, nativeWriteLimit: () => mask,
+      }],
+    };
+    const originalRepair = surgeryModule.repairSurgicalDamage;
+    const spy = vi.spyOn(surgeryModule, 'repairSurgicalDamage').mockImplementationOnce(input => {
+      const result = originalRepair(input, { propose: () => null });
+      return { ...result, paidRepair: undefined };
+    });
+    try {
+      const result = await repairLayerProgramDraft(program, execution, nativeAtlas, [{ alpha: mask, size }]);
+      expect(spy).toHaveBeenCalledOnce();
+      expect(result).toBeNull();
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });
 
 describe('scoped repair comparison', () => {
@@ -773,11 +812,17 @@ describe('detector-scoped image service fallback', () => {
         expect(service).toHaveBeenCalledTimes(Number(sent));
         expect(rank).toHaveBeenCalledTimes(mode === 'accept' || mode === 'reject-position-bias' ? 2 : 0);
         expect(arrivals).toHaveLength(mode === 'accept' ? 2 : 1);
-        expect(result.status).toBe(mode === 'stop' ? 'aborted' : 'completed');
+        expect(result.status).toBe(mode === 'stop' ? 'aborted' : mode === 'accept' ? 'completed' : 'cannot-meet');
         const first = arrivals[0]!;
         const last = arrivals.at(-1)!;
         if (mode !== 'accept') {
           expect(last).toBe(first);
+          if (mode !== 'stop') {
+            expect(result).toMatchObject({
+              deliverBestDraft: true,
+              verdict: { state: 'partial', doubts: expect.arrayContaining([expect.objectContaining({ note: COPY.unresolvedRemovalDefect })]) },
+            });
+          }
           return;
         }
         const attempt = result.program?.attempts.at(-1);

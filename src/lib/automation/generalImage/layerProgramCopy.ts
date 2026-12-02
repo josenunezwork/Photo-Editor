@@ -45,6 +45,7 @@ export const GENERAL_IMAGE_LAYER_PROGRAM_COPY = /*#__PURE__*/ Object.freeze({
   reviewingStatus: 'Checking the draft…',
   repairingStatus: 'Refining the draft…',
   railCrossSectionUnavailable: 'I couldn’t match the moulding on both sides of the mark.',
+  unresolvedRemovalDefect: 'The draft still shows a mark or seam that could not be removed safely.',
   markRemovalRepairRegressed: 'The repair left more of the removed mark visible than the current draft.',
   groundedMarkUnedited: 'A requested mark is unchanged.',
   backgroundAlpha: 'An opaque patch remains where the background should be transparent.',
