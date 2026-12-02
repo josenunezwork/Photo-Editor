@@ -47,14 +47,19 @@ export async function executeMethodWork(work: MethodWork, colorDecoder?: () => P
     ...(sessions ? { capabilitySessions: sessions } : {}),
   });
   const candidate = result.status === 'checks-passed' ? result.candidate : 'draft' in result ? result.draft : undefined;
-  const { smallerFrame } = result;
-  const method = smallerFrame?.method ?? work.method as Parameters<typeof encodeLocalMethodOutputs>[1];
+  const { framingFallback } = result;
+  const method = framingFallback?.method ?? work.method as Parameters<typeof encodeLocalMethodOutputs>[1];
+  const box = candidate?.transform.placedBox;
+  const outputFill = framingFallback?.kind === 'keep-size' && candidate && box
+    ? Math.max((box.right - box.left) / candidate.width, (box.bottom - box.top) / candidate.height)
+    : undefined;
   return { status: result.status, receipt: result.receipt,
     outputs: candidate && 'methodDigest' in result.receipt ? await encodeLocalMethodOutputs(candidate, method, result.receipt) : [],
     ...(work.captureProgram && candidate && capturedProgram ? { captured: { ...capturedProgram, source: candidate.source, subjectMask: candidate.mask,
       raster: { width: candidate.preview.width, height: candidate.preview.height, data: candidate.preview.rgba },
       scale: candidate.transform.scale } } : {}),
-    ...(smallerFrame ? { fallback: 'smaller-frame' as const, outputWidth: smallerFrame.outputWidth, outputHeight: smallerFrame.outputHeight } : {}) };
+    ...(framingFallback && candidate ? { fallback: framingFallback.kind, outputWidth: candidate.width, outputHeight: candidate.height,
+      ...(outputFill !== undefined ? { outputFill } : {}) } : {}) };
 }
 export type MethodWorkResult = Awaited<ReturnType<typeof executeMethodWork>>;
 

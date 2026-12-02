@@ -124,18 +124,19 @@ export async function resolveCatalogueSubject(
   });
 }
 
+export type CatalogueFramingFallback = 'smaller-frame' | 'keep-size';
+
 type CatalogueMethodResult = LocalMethodResult & {
   readonly receipt: LocalMethodResult['receipt'] & { readonly subjectAdmission?: SubjectAdmissionRecord };
-  readonly smallerFrame?: {
+  readonly framingFallback?: {
+    readonly kind: CatalogueFramingFallback;
     readonly method: GeneralImageMethodDefinition;
-    readonly outputWidth: number;
-    readonly outputHeight: number;
   };
 };
 
 /** Detached candidates only. Delivery and native project serialization belong to the explicit CLI destination path. */
 export async function prepareCatalogueMethod(input: CatalogueMethodInput): Promise<CatalogueMethodResult | {
-  readonly smallerFrame?: never;
+  readonly framingFallback?: never;
   readonly status: 'needs-check'; readonly receipt: { readonly originalByteDigest: string; readonly failures: readonly string[] };
 }> {
   const bytes = input.bytes.slice();
@@ -185,16 +186,20 @@ export async function prepareCatalogueMethod(input: CatalogueMethodInput): Promi
     if (input.allowSmaller && parsedMethod?.schema === 'general-image-method-v6' && result.status === 'needs-check'
       && result.receipt.failures.length === 1 && result.receipt.failures[0] === 'source-enlargement-required') {
       const { artifact } = parsedMethod;
-      const size = smallerLocalMethodCanvas(artifact.targetProfile, methodSource);
-      if (size) {
-        const smallerMethod = parseStoredGeneralImageMethodDefinition({
-          ...parsedMethod, artifact: { ...artifact, targetProfile: { ...artifact.targetProfile, ...size } },
-        });
-        if (smallerMethod) {
-          const retry = await run(smallerMethod);
+      const target = artifact.targetProfile;
+      const size = smallerLocalMethodCanvas(target, methodSource);
+      const kind = size ? 'smaller-frame'
+        : methodSource.width >= target.width && methodSource.height >= target.height && result.receipt.keepSizeEligible === true
+          ? 'keep-size' : null;
+      if (kind) {
+        const retryArtifact = size ? { ...artifact, targetProfile: { ...target, ...size } }
+          : { ...artifact, whenTooSmall: 'keep-size' };
+        const retryMethod = parseStoredGeneralImageMethodDefinition({ ...parsedMethod, artifact: retryArtifact });
+        if (retryMethod) {
+          const retry = await run(retryMethod);
           if (retry.status === 'checks-passed') {
-            result = { ...retry, smallerFrame: { method: smallerMethod, outputWidth: retry.candidate.width, outputHeight: retry.candidate.height } };
-          } else {
+            result = { ...retry, framingFallback: { kind, method: retryMethod } };
+          } else if (kind === 'smaller-frame') {
             // A later check can reveal a separate problem once the photo fits the frame.
             result = { status: retry.status, receipt: retry.receipt };
           }

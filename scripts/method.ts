@@ -22,6 +22,8 @@ const usage = [
   '  --background #RRGGBB  Background colour (default #ffffff).',
   '  --shadow keep|remove  Contact shadow policy (default keep).',
   '  --max-enlargement N   Maximum product scale (1–1.5, default 1.25).',
+  '  --when-too-small needs-check|keep-size  Hold or keep native product scale if the Look would enlarge it too much.',
+  '  --keep-size-min-fill FRACTION  Minimum share of the margin-allotted span (0.1–1, default 0.5).',
   '  --replace-logo PNG    Replace learned marks with a still sRGB PNG (at most 1024 px per edge).',
   '  --remove-logo         Remove learned marks without adding a replacement.',
   '  --logo-corner CORNER  top-left, top-right, bottom-left or bottom-right (default bottom-right).',
@@ -35,7 +37,7 @@ const usage = [
   '  --json                 Write one summary JSON object to stdout. Progress goes to stderr.',
   '  --dry-run              List inputs and validate settings without decoding photos or writing files. Prints JSON.',
   '  --resume               Verify journaled sources and outputs, then continue unfinished photos.',
-  '  [--allow-smaller]      Try a smaller frame after an enlargement-only hold.',
+  '  [--allow-smaller]      After an enlargement-only hold, try a smaller frame or keep the product at native scale.',
   '  --parameters JSON      Override the look’s bounded scalar parameters.',
   '  --jobs N               Limit worker slots (1–32). Defaults to the available CPU and memory capacity.',
   '  --mattes DIR           Use local mattes named <sha256 of source bytes>.png.',
@@ -115,7 +117,8 @@ function photoSummary(row: MethodRunRow) {
     status: row.status,
     reason: row.failures[0] ?? null,
     outputPath: hasPair ? png.path : null,
-    ...(row.fallback ? { fallback: row.fallback, outputWidth: row.outputWidth, outputHeight: row.outputHeight } : {}),
+    ...(row.fallback ? { fallback: row.fallback, outputWidth: row.outputWidth, outputHeight: row.outputHeight,
+      ...(row.outputFill !== undefined ? { outputFill: row.outputFill } : {}) } : {}),
   };
 }
 
@@ -128,6 +131,7 @@ async function main() {
   if (subcommand === 'create') {
     const flags = parseFlags(args, [
       '--file', '--name', '--size', '--margin', '--background', '--shadow', '--max-enlargement',
+      '--when-too-small', '--keep-size-min-fill',
       '--replace-logo', '--logo-corner', '--logo-width', '--logo-inset',
     ], ['--remove-logo']);
     const { createMethodFile } = await import('./catalogue/methodCreate');
@@ -139,6 +143,8 @@ async function main() {
       background: flags.get('--background'),
       shadow: flags.get('--shadow'),
       maxEnlargement: flags.get('--max-enlargement'),
+      whenTooSmall: flags.get('--when-too-small'),
+      keepSizeMinFill: flags.get('--keep-size-min-fill'),
       replacement: flags.get('--replace-logo'),
       removeLogo: flags.has('--remove-logo'),
       logoCorner: flags.get('--logo-corner'),
@@ -295,7 +301,10 @@ async function main() {
   let escalationPlan;
   if (flags.has('--escalate')) {
     const { escalateMethodRun } = await import('./catalogue/methodEscalate');
-    const { plan, groups, queue } = await escalateMethodRun({ input, out, receipt, method: methodPath, perPhotoCapMicros: cap!, yes: flags.has('--yes') });
+    const { parseStoredGeneralImageMethodDefinition } = await import('@/lib/automation/generalImage/methodProtocol');
+    const parsed = parseStoredGeneralImageMethodDefinition(method);
+    const target = parsed?.schema === 'general-image-method-v6' ? parsed.artifact.targetProfile : undefined;
+    const { plan, groups, queue } = await escalateMethodRun({ input, out, receipt, method: methodPath, target, perPhotoCapMicros: cap!, yes: flags.has('--yes') });
     escalationPlan = { type: 'escalation-plan', recipient: 'engine', photos: plan?.requests.length ?? 0,
       perPhotoCapMicros: cap, totalCapMicros: plan?.totalCapMicros ?? 0, requests: plan?.requests ?? [], groups, sent: 0, queue,
       ...(plan && !queue ? { next: 'Add --yes to write engine-queue.json.' } : {}) };
