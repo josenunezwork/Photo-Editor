@@ -120,7 +120,7 @@ describe('pixel-lock result summary and changed-area mask payload', () => {
     });
 
     await controller.start({
-      goal: 'Make what you see through the locker glass look real.',
+      goal: 'Use the image model to make what you see through the locker glass look real.',
       assets: [source, mask],
       binding: { documentId: 'doc-1', revision: 1, generation: 1 },
       sourceKey: null,

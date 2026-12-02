@@ -141,7 +141,9 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/engine/ops/registry.ts',
   'src/engine/ops/presets.ts',
 ] as const;
-export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = 'a1a3831aa0719d3111000eba3b1f782e2fedc105339fe589319c6e1101a91453';
+// Requalified 2026-12-02: the encoded-mark verdict in marketplace/qualification.ts now holds JPEG ink in product
+// DCT blocks and branded JPEGs that change decoded product pixels, so Looks qualified before it check again.
+export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = '443c15f62d2c7dcbec71a3a52922626ff72cc0a0c2889bae55311d98949b66c7';
 const LEGACY_IMPLEMENTATION_DIGEST = 'a67441a9fa44cdf9e23867eec8d1cf1ac85ffff0b5dbcdd0ee4fa5862f1cb679';
 const LEGACY_REFERENCE_TONE_DESCRIPTION = 'Frozen comparable-product or neutral-reference target, source-bound evidence, bounded EV and native effect nodes.';
 const LEGACY_SHADOW_DESCRIPTION = 'Retain grounded contact shadow or remove it; no invented shadow.';
