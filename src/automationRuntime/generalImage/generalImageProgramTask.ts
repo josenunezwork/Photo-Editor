@@ -1,4 +1,6 @@
 import { paidMarkSourceScope } from '@/lib/automation/generalImage/paidMarkFootprint';
+import { classifyPatchFeasibility, countPatchFeasibility } from '@/lib/automation/generalImage/feasibilityClassifier';
+import { GENERAL_IMAGE_FEASIBILITY_COPY } from '@/lib/automation/generalImage/feasibilityCopy';
 import { bindCompositeProductPreview } from '@/lib/automation/generalImage/compositeProductProtection';
 import { coverReviewChanges, GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS, GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE } from '@/lib/automation/generalImage/criticCoverageKernel';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as LAYER_PROGRAM_COPY, layerProgramPartialDraftNote } from '@/lib/automation/generalImage/layerProgramCopy';
@@ -174,6 +176,9 @@ async function readNativeWindow(
   return data;
 }
 
+type PaidRemovalTarget = Parameters<NonNullable<Parameters<typeof runLayerProgramFlow>[0]['allowPaidRemoval']>>[0];
+type FeasibilityApproval = PaidRemovalTarget & Readonly<{ imageBoundMicros: number; recipient: string }>;
+
 export interface GeneralImageProgramSession {
   taskId: string;
   program: LayerProgram | null;
@@ -188,6 +193,9 @@ export interface GeneralImageProgramSession {
   backdropRgb: Rgb | null;
   cache: LayerRenderCache;
   paidPatchCache?: PaidPatchCache;
+  feasibilityHold?: FeasibilityApproval;
+  feasibilityOverride?: FeasibilityApproval;
+  feasibilityCounts?: { reached: number; classP: number; classE: number; classH: number };
   scene: LayerProgramWireScene;
   atlas: PartAtlas;
   sceneModel: SceneModel | null;
@@ -865,6 +873,10 @@ export function createGeneralImageProgramTask<RequestToken>(
     }
 
     const activeSession = session;
+    const feasibilityOverride = activeSession.feasibilityOverride;
+    activeSession.feasibilityHold = undefined;
+    activeSession.feasibilityOverride = undefined;
+    let feasibilityOverrideCeiling: number | null = null;
     const paidPatchCache = activeSession.paidPatchCache ??= createPaidPatchCache();
     const paidPatchRecipient = JSON.stringify(status.imageService);
     if (Boolean(activeSession.scene.toneReference) !== Boolean(toneReference)) {
@@ -882,6 +894,13 @@ export function createGeneralImageProgramTask<RequestToken>(
     const resolveMatteFn = options.layerProgramHooks?.resolveMatte ?? resolveMatte;
     // ── 2. Source dispatch ────────────────────────────────────────────
     const canUseImageService = () => status.imageService !== null && ports.imageServiceCapacity(true);
+    const regional2K = status.imageService?.provider === 'gemini' && /-2k-/u.test(status.imageService.executionRevision);
+    const regionalCeiling = () => Math.min(
+      status.imageService?.maxCostMicrosPerCall ?? 0,
+      regional2K ? REGIONAL_2K_RESERVATION_MICROS : REGIONAL_1K_RESERVATION_MICROS,
+      ports.spend.state.assignmentAllowance - ports.spend.state.assignmentReserved,
+      captured.maxImageCostMicros - ports.spend.state.taskImageCeilings,
+    );
     const inferGenerativeRegion = !userMask && !captured.areaEdit && !captured.canonicalRegionKey;
     const canUseConfiguredImageService = status.imageService !== null && ports.imageServiceCapacity();
     const canDispatchInitialGenerative = canUseConfiguredImageService && (
@@ -923,14 +942,9 @@ export function createGeneralImageProgramTask<RequestToken>(
       const activeImageService = status?.imageService;
       const configuredCeiling = activeImageService?.maxCostMicrosPerCall ?? 0;
       // Low quality pins Gemini's automatic carrier to 1K. A fixed 2K recipient keeps its configured carrier.
-      const regional2K = cropOnly && activeImageService?.provider === 'gemini'
-        && /-2k-/u.test(activeImageService.executionRevision);
-      const serviceCeiling = cropOnly ? Math.min(
-        configuredCeiling,
-        regional2K ? REGIONAL_2K_RESERVATION_MICROS : REGIONAL_1K_RESERVATION_MICROS,
-        ports.spend.state.assignmentAllowance - ports.spend.state.assignmentReserved,
-        captured.maxImageCostMicros - ports.spend.state.taskImageCeilings,
-      ) : configuredCeiling;
+      const serviceCeiling = cropOnly
+        ? Math.min(regionalCeiling(), feasibilityOverrideCeiling ?? Infinity)
+        : configuredCeiling;
       if (!activeImageService || !ports.imageServiceCapacity(cropOnly) || serviceCeiling <= 0) {
         throw new SourceUnavailableError(
           'source:generative',
@@ -1975,6 +1989,34 @@ export function createGeneralImageProgramTask<RequestToken>(
         initialGenerativeAdmission: canDispatchInitialGenerative,
         paidPatchCache,
         paidPatchRecipient,
+        allowPaidRemoval: target => {
+          if (!current()) return false;
+          const { roi, alpha, core } = target;
+          const result = classifyPatchFeasibility({
+            sourceLongest: Math.max(nativeSize.width, nativeSize.height),
+            patch: { source: workingRaster, roi, matte: alpha, core, sceneModel: activeSession.sceneModel },
+          });
+          const counts = activeSession.feasibilityCounts ??= { reached: 0, classP: 0, classE: 0, classH: 0 };
+          countPatchFeasibility(counts, result);
+          ports.journal('experiment', `Patch feasibility: reached=${counts.reached} classP=${counts.classP} classE=${counts.classE} classH=${counts.classH}`);
+          if (!current()) return false;
+          if (result.feasibilityClass !== 'needs-clean-source') return true;
+          if (target.canOverride && feasibilityOverrideCeiling === null && feasibilityOverride?.layerId === target.layerId
+            && feasibilityOverride.recipient === paidPatchRecipient
+            && feasibilityOverride.roi.x === roi.x && feasibilityOverride.roi.y === roi.y
+            && feasibilityOverride.roi.width === roi.width && feasibilityOverride.roi.height === roi.height
+            && alpha.every((value, index) => value === feasibilityOverride.alpha[index])) {
+            feasibilityOverrideCeiling = feasibilityOverride.imageBoundMicros;
+            return true;
+          }
+          if (!activeSession.feasibilityHold && (target.canOverride || ports.view().notice?.kind !== 'needs-clean-source')) {
+            const imageBoundMicros = target.canOverride ? regionalCeiling() : 0;
+            if (imageBoundMicros > 0) activeSession.feasibilityHold = { ...target, imageBoundMicros, recipient: paidPatchRecipient };
+            ports.set({ notice: { kind: 'needs-clean-source', text: GENERAL_IMAGE_FEASIBILITY_COPY.cleanSource,
+              imageBoundMicros } });
+          }
+          return false;
+        },
         checkPaidPatchPeople: async () => {
           if (!activeSession.sceneModel) return false;
           if (activeSession.sceneModel.tierState.peopleChecked) return true;

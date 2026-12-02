@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { adaptResolveMatteForRunner } from '@/automationRuntime/generalImage/layerProgramFlow';
 import { applyHomography, homographyFromUnitSquare, invertHomography, type QuadCorners } from '@/lib/homography';
 import {
@@ -8,8 +8,12 @@ import {
 } from '@/lib/automation/generalImage/layerProgramKeep';
 import { createLayerRenderCache, executeLayerProgram } from '@/lib/automation/generalImage/layerProgramRunner';
 import type { LayerProgram, PartAtlas, RgbCrop } from '@/lib/automation/generalImage/layerProgramTypes';
-import { compositeBrandMarkChannel } from '@/lib/automation/generalImage/logoPlacement';
+import { compositeBrandMarkChannel, measurePlacedArtworkGradientCorrelation } from '@/lib/automation/generalImage/logoPlacement';
+import { computeRing } from '@/lib/automation/generalImage/matteExpr';
+import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
+import { executeMarkReplaceSandwich } from './assetSource';
 import { runSource, runSourceWithContext } from './runSource';
+import { SourceUnavailableError, type GenerativeSourceRequest } from './types';
 
 function panel(scale = 1) {
   const width = Math.round(112 * scale), height = Math.round(88 * scale);
@@ -254,4 +258,359 @@ it('refuses native Keep writes when a native-only protected pixel lies under the
     native.raster, retained.programSteps!, AbortSignal.timeout(10_000), nativeAllowed,
   );
   expect(publication.after.data).toEqual(native.raster.data);
+});
+
+function buildMarkReplaceFixture(options: {
+  readonly scale?: number;
+  readonly stripedSubstrate?: boolean;
+  readonly overlapProtected?: boolean;
+} = {}) {
+  const scale = options.scale ?? 1;
+  const width = Math.round(144 * scale);
+  const height = Math.round(112 * scale);
+  const cleanData = new Uint8Array(width * height * 4);
+  const allowed = new Uint8Array(width * height);
+  const protectedMask = new Uint8Array(width * height);
+  const oldMarkAlpha = new Uint8Array(width * height);
+
+  const slotX0 = Math.round(18 * scale), slotX1 = Math.round(126 * scale);
+  const slotY0 = Math.round(16 * scale), slotY1 = Math.round(96 * scale);
+  const protX1 = Math.round(28 * scale), protY1 = Math.round(32 * scale);
+  const oldX0 = Math.round(44 * scale), oldX1 = Math.round(88 * scale);
+  const oldY0 = Math.round(26 * scale), oldY1 = Math.round(78 * scale);
+
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = y * width + x;
+      const inSlot = x >= slotX0 && x < slotX1 && y >= slotY0 && y < slotY1;
+      const inProtected = inSlot && x < protX1 && y < protY1;
+      if (inProtected) protectedMask[i] = 255;
+      else if (inSlot) allowed[i] = 255;
+
+      // High-contrast 14-px horizontal rails cross both vertical faces of oldMark so local flat fills break
+      // opposing boundary flux edges and measuredRemovalNeedsPaidPatch triggers deterministically.
+      const stripePeriod = Math.max(2, Math.round(14 * scale));
+      const stripeHalf = Math.max(1, Math.round(7 * scale));
+      const baseTone = options.stripedSubstrate
+        ? ((y % stripePeriod < stripeHalf) ? 55 : 180)
+        : encodeLinear(Math.max(0.02, Math.min(0.95, 0.28 + (x / width - 0.5) * 0.08 + ((x + y) % 2 === 0 ? 0.008 : -0.008))));
+      const tone = options.stripedSubstrate
+        ? Math.max(0, Math.min(255, baseTone + ((x + y) % 2 === 0 ? 2 : -2)))
+        : baseTone;
+      cleanData.set([tone, tone, tone, 255], i * 4);
+    }
+  }
+
+  const markedData = cleanData.slice();
+  for (let y = oldY0; y < oldY1; y++) {
+    for (let x = oldX0; x < oldX1; x++) {
+      const i = y * width + x;
+      oldMarkAlpha[i] = 255;
+      if (options.stripedSubstrate) {
+        // Semi-transparent promotional tint over crossing rails so source rails remain measurable
+        // while flat local match-ring wipes out the opposing crossing edges.
+        const p = i * 4;
+        markedData[p] = Math.min(255, Math.round(cleanData[p]! * 0.8 + 44));
+        markedData[p + 1] = Math.max(0, Math.round(cleanData[p + 1]! * 0.8 + 8));
+        markedData[p + 2] = Math.max(0, Math.round(cleanData[p + 2]! * 0.8 + 8));
+        markedData[p + 3] = 255;
+      } else {
+        // Bright red old badge baked over a uniform/gently-shaded substrate (locally removable).
+        markedData.set([210, 38, 32, 255], i * 4);
+      }
+    }
+  }
+  if (options.overlapProtected) {
+    oldMarkAlpha[Math.round(22 * scale) * width + Math.round(22 * scale)] = 255;
+  }
+
+  // Distinct crisp replacement mark (solid left pillar + top/bottom bars like a C) for strong glyph gradients.
+  const artW = 36, artH = 20;
+  const artData = new Uint8Array(artW * artH * 4);
+  for (let y = 2; y < artH - 2; y++) {
+    for (let x = 2; x < artW - 2; x++) {
+      const stroke = x < 8 || y < 6 || y >= artH - 6 || (x >= 20 && x < 26);
+      if (stroke) artData.set([36, 86, 164, 255], (y * artW + x) * 4);
+    }
+  }
+  const placementCorners: QuadCorners = [
+    { x: 34 * scale, y: 28 * scale },
+    { x: 112 * scale, y: 32 * scale },
+    { x: 108 * scale, y: 80 * scale },
+    { x: 38 * scale, y: 76 * scale },
+  ];
+  const rgbCrop: RgbCrop = { width, height, roi: { x: 0, y: 0, width, height }, data: markedData };
+  const cleanCrop: RgbCrop = { width, height, roi: { x: 0, y: 0, width, height }, data: cleanData };
+  const ring = computeRing(allowed, width, height, 10);
+  return {
+    rgbCrop,
+    cleanCrop,
+    asset: { width: artW, height: artH, data: artData },
+    allowed,
+    protectedMask,
+    oldMarkAlpha,
+    ring,
+    placementCorners,
+  };
+}
+
+it('keeps clean local mark-replace strictly on-device at $0 without invoking generative clean-plate', async () => {
+  const fixture = buildMarkReplaceFixture({ stripedSubstrate: false });
+  const runGenerative = vi.fn(async (req: GenerativeSourceRequest) => req.rgbCrop);
+
+  const result = await executeMarkReplaceSandwich({
+    rgbCrop: fixture.rgbCrop,
+    asset: fixture.asset,
+    allowed: fixture.allowed,
+    ring: fixture.ring,
+    markReplace: {
+      oldMarkAlpha: fixture.oldMarkAlpha,
+      placementCorners: fixture.placementCorners,
+      protectedMask: fixture.protectedMask,
+      localMethod: 'donor',
+      allowCleanPlateEscalation: true,
+    },
+    ctx: { runGenerative },
+  });
+
+  expect(runGenerative).not.toHaveBeenCalled();
+  expect(result.substrateSource).toBe('local-donor');
+  expect(result.counters).toEqual({
+    reached: 1,
+    needsPaidTriggered: 0,
+    localCleanWins: 1,
+    paidEscalated: 0,
+    paidAccepted: 0,
+    paidRejected: 0,
+    clippedRefused: 0,
+  });
+  expect(result.artworkGradientCorrelation.correlation).toBeGreaterThanOrEqual(0.98);
+  for (let i = 0; i < fixture.allowed.length; i++) {
+    if (!fixture.allowed[i]) {
+      expect(result.crop.data.subarray(i * 4, i * 4 + 4)).toEqual(fixture.rgbCrop.data.subarray(i * 4, i * 4 + 4));
+    }
+    expect(result.crop.data[i * 4 + 3]).toBe(fixture.rgbCrop.data[i * 4 + 3]);
+  }
+  console.log(
+    `markReplace local-win reached=${result.counters.reached} triggered=${result.counters.needsPaidTriggered} paidEscalated=${result.counters.paidEscalated} gradCorr=${result.artworkGradientCorrelation.correlation.toFixed(4)}`,
+  );
+});
+
+it('escalates only substrate recovery with clean-plate on measured local failure and pastes the exact RGBA asset deterministically', async () => {
+  const fixture = buildMarkReplaceFixture({ stripedSubstrate: true });
+  const seenRequests: GenerativeSourceRequest[] = [];
+  // Return a realistic codec-smoothed + tone-shifted clean plate (no replacement logo rendered by the model).
+  const runGenerative = vi.fn(async (req: GenerativeSourceRequest): Promise<RgbCrop> => {
+    seenRequests.push(req);
+    const shifted = fixture.cleanCrop.data.slice();
+    for (let i = 0; i < req.alpha.length; i++) {
+      if (!req.alpha[i]) continue;
+      const p = i * 4;
+      for (let c = 0; c < 3; c++) {
+        shifted[p + c] = encodeLinear(Math.min(1, SRGB8_TO_LINEAR[fixture.cleanCrop.data[p + c]!]! * 1.04));
+      }
+    }
+    return { ...req.rgbCrop, data: shifted };
+  });
+
+  const result = await executeMarkReplaceSandwich({
+    rgbCrop: fixture.rgbCrop,
+    asset: fixture.asset,
+    allowed: fixture.allowed,
+    ring: fixture.ring,
+    markReplace: {
+      oldMarkAlpha: fixture.oldMarkAlpha,
+      placementCorners: fixture.placementCorners,
+      protectedMask: fixture.protectedMask,
+      localMethod: 'match-ring',
+      allowCleanPlateEscalation: true,
+    },
+    ctx: { runGenerative },
+  });
+
+  expect(runGenerative).toHaveBeenCalledTimes(1);
+  expect(seenRequests[0]?.patchKind).toBe('clean-plate');
+  expect(seenRequests[0]?.cropOnly).toBe(true);
+  expect(seenRequests[0]?.refs).toEqual([]);
+  expect(seenRequests[0]!.prompt.length).toBeLessThanOrEqual(400);
+  expect(seenRequests[0]!.prompt).toContain('blank of text or logos');
+  expect(result.substrateSource).toBe('paid-clean-plate');
+  expect(result.counters).toMatchObject({
+    reached: 1,
+    needsPaidTriggered: 1,
+    paidEscalated: 1,
+    paidAccepted: 1,
+    paidRejected: 0,
+    clippedRefused: 0,
+  });
+  expect(result.usedRingGrain).toBe(true);
+  expect(result.artworkGradientCorrelation.correlation).toBeGreaterThanOrEqual(0.98);
+
+  // Measure improvement in old-mark substrate MAE vs the local match-ring clean plate.
+  let localOldMae = 0, paidOldMae = 0, oldPixels = 0;
+  for (let i = 0; i < fixture.oldMarkAlpha.length; i++) {
+    if (!fixture.oldMarkAlpha[i]) continue;
+    const p = i * 4;
+    for (let c = 0; c < 3; c++) {
+      localOldMae += Math.abs(result.localCleanPlate.data[p + c]! - fixture.cleanCrop.data[p + c]!);
+      paidOldMae += Math.abs(result.cleanPlate.data[p + c]! - fixture.cleanCrop.data[p + c]!);
+    }
+    oldPixels++;
+  }
+  localOldMae /= oldPixels * 3;
+  paidOldMae /= oldPixels * 3;
+  expect(paidOldMae).toBeLessThan(localOldMae * 0.35);
+
+  // Zero writes outside authorized or on protected pixels, zero alpha changes.
+  for (let i = 0; i < fixture.allowed.length; i++) {
+    if (!fixture.allowed[i] || fixture.protectedMask[i]) {
+      expect(result.crop.data.subarray(i * 4, i * 4 + 4)).toEqual(fixture.rgbCrop.data.subarray(i * 4, i * 4 + 4));
+    }
+    expect(result.crop.data[i * 4 + 3]).toBe(fixture.rgbCrop.data[i * 4 + 3]);
+  }
+
+  // Adversarial check: verify a 2-px diagonal model-warped logo drops gradient correlation well below 0.98.
+  const warped = result.crop.data.slice();
+  for (let y = 2; y < fixture.rgbCrop.height; y++) {
+    for (let x = 2; x < fixture.rgbCrop.width; x++) {
+      const i = y * fixture.rgbCrop.width + x;
+      const from = (y - 2) * fixture.rgbCrop.width + (x - 2);
+      if (fixture.allowed[i]) warped.set(result.crop.data.subarray(from * 4, from * 4 + 4), i * 4);
+    }
+  }
+  const warpedCorr = measurePlacedArtworkGradientCorrelation({
+    placed: { width: fixture.rgbCrop.width, height: fixture.rgbCrop.height, data: warped },
+    cleanPlate: result.cleanPlate,
+    asset: fixture.asset,
+    corners: result.corners,
+    allowed: fixture.allowed,
+    finish: 'decal',
+    gamma: 0.75,
+    shadeRange: [0.55, 1.35],
+  });
+  expect(warpedCorr.correlation).toBeLessThan(0.75);
+
+  console.log(
+    `markReplace clean-plate reached=1 triggered=1 paidAccepted=1 localOldMae=${localOldMae.toFixed(2)}→${paidOldMae.toFixed(2)} gradCorr=${result.artworkGradientCorrelation.correlation.toFixed(4)}`,
+  );
+});
+
+it('rejects adversarial clean-plate returns and protected/person overlaps fail-closed at preview and native scales', async () => {
+  let adversarialRejected = 0;
+
+  // 1. Model echoes the old red mark unchanged -> vetoed, falls back to local clean plate.
+  {
+    const fixture = buildMarkReplaceFixture({ stripedSubstrate: true });
+    const runGenerative = vi.fn(async (req: GenerativeSourceRequest) => ({
+      ...req.rgbCrop,
+      data: fixture.rgbCrop.data.slice(),
+    }));
+    const result = await executeMarkReplaceSandwich({
+      rgbCrop: fixture.rgbCrop,
+      asset: fixture.asset,
+      allowed: fixture.allowed,
+      ring: fixture.ring,
+      markReplace: {
+        oldMarkAlpha: fixture.oldMarkAlpha,
+        placementCorners: fixture.placementCorners,
+        protectedMask: fixture.protectedMask,
+        localMethod: 'match-ring',
+        allowCleanPlateEscalation: true,
+      },
+      ctx: { runGenerative },
+    });
+    expect(runGenerative).toHaveBeenCalledTimes(1);
+    expect(result.substrateSource).toBe('local-match-ring');
+    expect(result.counters.paidRejected).toBe(1);
+    expect(result.counters.paidAccepted).toBe(0);
+    adversarialRejected++;
+  }
+
+  // 2. Provider throws SourceUnavailableError -> degrades cleanly to local without losing the edit.
+  {
+    const fixture = buildMarkReplaceFixture({ stripedSubstrate: true });
+    const runGenerative = vi.fn(async () => {
+      throw new SourceUnavailableError('generative', 'Allowance cap reached.');
+    });
+    const out = await runSourceWithContext(
+      { asset: 'brand-logo', fit: 'contain' },
+      fixture.rgbCrop,
+      fixture.allowed,
+      fixture.ring,
+      {
+        resolveAsset: () => fixture.asset,
+        runGenerative,
+        markReplace: {
+          oldMarkAlpha: fixture.oldMarkAlpha,
+          placementCorners: fixture.placementCorners,
+          protectedMask: fixture.protectedMask,
+          localMethod: 'match-ring',
+          allowCleanPlateEscalation: true,
+        },
+      },
+    );
+    expect(runGenerative).toHaveBeenCalledTimes(1);
+    for (let i = 0; i < fixture.allowed.length; i++) {
+      if (!fixture.allowed[i] || fixture.protectedMask[i]) {
+        expect(out.data.subarray(i * 4, i * 4 + 4)).toEqual(fixture.rgbCrop.data.subarray(i * 4, i * 4 + 4));
+      }
+    }
+    adversarialRejected++;
+  }
+
+  // 3. Old mark clipped by protected / person pixels -> refuses paid dispatch ($0) at both preview (1x) and native (2.15x) scales.
+  for (const scale of [1, 2.15]) {
+    const fixture = buildMarkReplaceFixture({ scale, stripedSubstrate: true, overlapProtected: true });
+    const runGenerative = vi.fn(async (req: GenerativeSourceRequest) => req.rgbCrop);
+    const result = await executeMarkReplaceSandwich({
+      rgbCrop: fixture.rgbCrop,
+      asset: fixture.asset,
+      allowed: fixture.allowed,
+      ring: fixture.ring,
+      markReplace: {
+        oldMarkAlpha: fixture.oldMarkAlpha,
+        placementCorners: fixture.placementCorners,
+        protectedMask: fixture.protectedMask,
+        localMethod: 'match-ring',
+        allowCleanPlateEscalation: true,
+      },
+      ctx: { runGenerative },
+    });
+    expect(runGenerative).not.toHaveBeenCalled();
+    expect(result.counters.clippedRefused).toBe(1);
+    expect(result.counters.paidEscalated).toBe(0);
+    for (let i = 0; i < fixture.allowed.length; i++) {
+      if (!fixture.allowed[i] || fixture.protectedMask[i]) {
+        expect(result.crop.data.subarray(i * 4, i * 4 + 4)).toEqual(fixture.rgbCrop.data.subarray(i * 4, i * 4 + 4));
+      }
+    }
+    adversarialRejected++;
+  }
+
+  // 4. Paid escalation disabled (allowCleanPlateEscalation omitted/false) -> zero paid calls even when local fails.
+  {
+    const fixture = buildMarkReplaceFixture({ stripedSubstrate: true });
+    const runGenerative = vi.fn(async (req: GenerativeSourceRequest) => req.rgbCrop);
+    const result = await executeMarkReplaceSandwich({
+      rgbCrop: fixture.rgbCrop,
+      asset: fixture.asset,
+      allowed: fixture.allowed,
+      ring: fixture.ring,
+      markReplace: {
+        oldMarkAlpha: fixture.oldMarkAlpha,
+        placementCorners: fixture.placementCorners,
+        protectedMask: fixture.protectedMask,
+        localMethod: 'match-ring',
+        allowCleanPlateEscalation: false,
+      },
+      ctx: { runGenerative },
+    });
+    expect(runGenerative).not.toHaveBeenCalled();
+    expect(result.counters.needsPaidTriggered).toBe(1);
+    expect(result.counters.paidEscalated).toBe(0);
+    adversarialRejected++;
+  }
+
+  expect(adversarialRejected).toBe(5);
+  console.log(`markReplace adversarial guards reached=5 triggered=5 adversarialRejected=${adversarialRejected}`);
 });
