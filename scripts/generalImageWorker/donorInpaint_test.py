@@ -504,31 +504,45 @@ class DonorInpaintTest(unittest.TestCase):
         mae = float(np.abs(out[mask, :3].astype(np.float32) - truth[mask, :3].astype(np.float32)).mean())
         self.assertLess(mae, 6.0, f"Expected clean ribbed recovery without slot duplication, got MAE={mae:.2f}")
 
-    def test_single_shift_penalizes_foreign_interior_structure_on_isotropic_texture(self):
+    def test_single_shift_penalizes_foreign_slot_when_flank_blocks_continuation(self):
         rng = np.random.default_rng(11)
-        h, w = 140, 300
+        h, w = 220, 320
         yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
-        phase = xx % 100
-        # 2D isotropic textured bays (anisotropy ~1) with mild realistic noise so rgb_mae > 1.5.
-        base = 152.0 + 14.0 * np.sin(yy / 3.5) * np.cos(phase / 3.5) + rng.normal(0.0, 2.5, size=(h, w))
-        base[:, 200:] += 10.0  # Right bay is slightly brighter, so ring score alone prefers left bay.
+        # Vertical metallic ribbing across two side-by-side doors with realistic sensor noise (rgb_mae > 6).
+        base = 162.0 + 30.0 * np.sin((xx % 160) * np.pi / 2.0) + rng.normal(0.0, 9.0, size=(h, w))
+        base[:, 160:] += 10.0  # Right door is brighter so ring-only score prefers shifting vertically on left door.
+        # Vertical door seams lock horizontal shift to left door unless foreign interior penalty rejects the slot.
+        base[:, 10:13] = 28.0
+        base[:, 156:159] = 28.0
+        base[:, 170:173] = 28.0
+        base[:, 316:319] = 28.0
         truth = np.empty((h, w, 4), dtype=np.uint8)
         truth[..., :3] = np.clip(np.rint(base[..., None]), 0, 255).astype(np.uint8)
         truth[..., 3] = 255
 
         mask = np.zeros((h, w), dtype=bool)
-        mask[48:92, 128:172] = True
+        mask[58:102, 42:126] = True
         marked = truth.copy()
         marked[mask, :3] = (240, 240, 240)
-        # Plant a high-contrast recessed hardware slot inside the left bay's shifted interior.
-        marked[64:76, 36:64, :3] = 42
+        # Block top flank with a dark bar right above the mask so 1D continuation declines and single-shift runs.
+        marked[50:55, 42:126, :3] = 35
+        # Plant a recessed horizontal label slot directly below the mask on the left door.
+        marked[126:130, 52:116, :3] = 40
+        marked[144:148, 52:116, :3] = 235
+        marked[130:144, 52:56, :3] = 45
+        marked[130:144, 112:116, :3] = 45
 
-        res = donor_inpaint(marked, mask)
+        res = donor_inpaint(marked, mask, enable_rectification=False)
         out = res["pixels"]
         self.assertEqual(res["measurements"]["donorApplied"], 1)
-        self.assertGreater(res["measurements"]["donorShiftX"], 50.0, res["measurements"])
+        self.assertNotIn("donorAnisotropic", res["measurements"])
+        # Must pick the clean right door (dx ~ +160) rather than shifting down onto the slot (dx ~ 0, dy ~ +60).
+        self.assertGreater(res["measurements"]["donorShiftX"], 100.0, res["measurements"])
         np.testing.assert_array_equal(out[~mask], marked[~mask])
-        self.assertEqual(int(np.count_nonzero(out[mask, 1] < 80)), 0)
+        out_luma = out[..., 1].astype(np.float32)
+        gy = np.abs(ndimage.sobel(out_luma, axis=0) / 8.0)
+        inner = ndimage.binary_erosion(mask, iterations=3)
+        self.assertLess(float(np.percentile(gy[inner], 95)), 12.0)
 
     def test_anisotropic_continuation_never_leaks_excluded_flank_pixels(self):
         rng = np.random.default_rng(19)
