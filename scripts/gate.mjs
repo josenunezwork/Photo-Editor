@@ -117,10 +117,16 @@ export const TEST_GROUPS = [
 /** @param {string} file @param {string} pattern */
 const matches = (file, pattern) => pattern.endsWith('/') ? file.startsWith(pattern) : file === pattern || file.startsWith(`${pattern}.`);
 
+const mandatoryEditorGuards = new Set([
+  'scripts/featureProjects/workingSet/entry.process.test.ts',
+  'scripts/productFeatures/implementation.process.test.ts',
+  'scripts/campaignEditions/core/installation.contract.test.ts',
+]);
+
 /** @param {string} file */
 export function classifyUnitTest(file) {
   if (!/\.(?:test|spec)\.[cm]?[jt]sx?$/.test(file)) throw new Error(`Not a test file: ${file}`);
-  if (file === 'scripts/featureProjects/workingSet/entry.process.test.ts') return 'editor-unit';
+  if (mandatoryEditorGuards.has(file)) return 'editor-unit';
   const groups = TEST_GROUPS.filter(group => group.testPrefixes.some(prefix => file.startsWith(prefix)) || group.testFiles.includes(file));
   // A test beside the repository's own scripts (not under a pipeline directory) guards the editor's tooling: it
   // runs with the editor units by default, so a new one never stops the gate before it starts.
@@ -394,6 +400,7 @@ export function competingJobs(output, pid) {
 export const UNIT_GUARDS = [
   ['scripts/refresh-pins.test.ts', 'Protect deterministic pin refresh and read-only checks.'],
   ['scripts/gate-unit-shards.test.ts', 'Protect exact shard unions, sizing, pool routing and completed reports.'],
+  ['scripts/gate-python-runtime.test.ts', 'Protect isolated Python resolution and fail-loud preflight.'],
   ['scripts/gate.test.ts', 'Planner and runner admission must not depend on the changed import graph.'],
   ['scripts/check-bundle-budget.test.ts', 'Protect shipped byte and authority boundaries.'],
   ['scripts/check-bundle-budget.startupResidency.test.ts', 'Protect startup residency.'],
@@ -415,6 +422,11 @@ export const UNIT_GUARDS = [
   ['src/lib/automation/provider/agentBrowserProviderTurn.test.ts', 'Protect browser provider admission.'],
   ['src/engine/shaders/ops/composite.parity.browser.test.ts', 'Smoke-test real GPU parity.'],
   ['scripts/featureProjects/workingSet/entry.process.test.ts', 'Keep native-entry refusal tests in every landing.'],
+  ['src/lib/automation/generalImage/methodLocalCatalog.test.ts', 'Protect saved-Look source digests read from disk.'],
+  ['scripts/productFeatures/implementation.process.test.ts', 'Protect product-features runtime source closure read from disk.'],
+  ['scripts/campaignEditions/core/installation.contract.test.ts', 'Protect campaign-editions runtime source closure read from disk.'],
+  ['src/lib/automation/recipe/recipes.surfacePin.test.ts', 'Protect published recipes wire schemas, markdown and playbook surface.'],
+  ['src/state/editorStore.publicSurface.test.ts', 'Protect editor store public action and state surface.'],
 ];
 
 // Broad patches use the complete corpus before paying dependency-discovery cost.

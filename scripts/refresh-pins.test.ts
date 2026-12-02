@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   formatBundleBaselineDiff,
@@ -5,6 +6,7 @@ import {
   menuCheckEnvironment,
   pinRevision,
   pruneConsumedAllowancesDocument,
+  recipeSurfaceCheckEnvironment,
   sourcePaths,
   sourceRow,
   standaloneBuildEnvironment,
@@ -62,10 +64,17 @@ describe('mechanical source pin planning', () => {
   });
 
 
-  it('disables inherited menu update mode in checks while preserving other environment', () => {
+  it('disables inherited menu and recipe surface update modes in checks while preserving other environment', () => {
     expect(menuCheckEnvironment({ UPDATE_MENU_TREE_PIN: '1', PATH: '/bin' }))
       .toEqual({ UPDATE_MENU_TREE_PIN: '0', PATH: '/bin' });
     expect(menuCheckEnvironment({}).UPDATE_MENU_TREE_PIN).toBe('0');
+    expect(recipeSurfaceCheckEnvironment({ UPDATE_RECIPE_SURFACE_PIN: '1', PATH: '/bin' }))
+      .toEqual({ UPDATE_RECIPE_SURFACE_PIN: '0', PATH: '/bin' });
+    expect(recipeSurfaceCheckEnvironment({}).UPDATE_RECIPE_SURFACE_PIN).toBe('0');
+    const source = readFileSync('scripts/refresh-pins.mjs', 'utf8');
+    expect(source).toContain("src/lib/automation/recipe/recipes.surfacePin.json");
+    expect(source).toContain("UPDATE_RECIPE_SURFACE_PIN: '1'");
+    expect(source).toContain("showDiff('recipe surface pin'");
   });
 
   it('forces standalone mode by deleting hosted and agentic flags when building the bundle baseline pin', () => {

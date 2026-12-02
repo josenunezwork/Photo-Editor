@@ -7,6 +7,7 @@ import ts from 'typescript';
 import { rendererPackage } from './featureProjects/workingSet/package.mjs';
 
 export const menuCheckEnvironment = env => ({ ...env, UPDATE_MENU_TREE_PIN: '0' });
+export const recipeSurfaceCheckEnvironment = env => ({ ...env, UPDATE_RECIPE_SURFACE_PIN: '0' });
 export function standaloneBuildEnvironment(env) {
   const next = { ...env, GIMPSHOP_BUILD_OUT_DIR: 'dist' };
   // Delete rather than blank: Vite folds `undefined?.trim()` during tree-shaking,
@@ -166,6 +167,17 @@ function main() {
       run(process.execPath, [resolve(root, 'node_modules/vitest/vitest.mjs'), 'run', 'src/ui/layout/MenuBar.menuTreePin.test.tsx'], { UPDATE_MENU_TREE_PIN: '1' });
       showDiff('menu tree pin', before, read(menuPath).toString());
     }
+
+    const recipeSurfacePath = 'src/lib/automation/recipe/recipes.surfacePin.json';
+    if (check) {
+      const recipeSurface = spawnSync(process.execPath, [resolve(root, 'node_modules/vitest/vitest.mjs'), 'run', 'src/lib/automation/recipe/recipes.surfacePin.test.ts'], { cwd: root, encoding: 'utf8', env: recipeSurfaceCheckEnvironment(process.env) });
+      if (recipeSurface.status !== 0) { stale = true; console.log('recipe surface pin: stale or capture failed\n' + (recipeSurface.stderr || recipeSurface.stdout)); }
+      else console.log('recipe surface pin: unchanged');
+    } else {
+      const before = existsSync(resolve(root, recipeSurfacePath)) ? read(recipeSurfacePath).toString() : '';
+      run(process.execPath, [resolve(root, 'node_modules/vitest/vitest.mjs'), 'run', 'src/lib/automation/recipe/recipes.surfacePin.test.ts'], { UPDATE_RECIPE_SURFACE_PIN: '1' });
+      showDiff('recipe surface pin', before, read(recipeSurfacePath).toString());
+    }
     if (check) {
       const artifacts = spawnSync('npm', ['run', 'automation:artifacts:check'], { cwd: root, encoding: 'utf8' });
       if (artifacts.status !== 0) { stale = true; console.log('automation artifacts: stale or check failed\n' + (artifacts.stderr || artifacts.stdout)); }
@@ -247,7 +259,7 @@ function main() {
       }
     }
 
-    console.log('Command catalog, recipe surface, and editor store public surface pins encode stable interfaces; review and update them deliberately.');
+    console.log('Command catalog and editor store public surface pins encode stable interfaces; review and update them deliberately.');
     console.log('Provider schema snapshots encode behavior; update deliberately with npx vitest run src/lib/automation/agent/agentProviderTurn.test.ts -u.');
     if (check && stale) { console.error('Mechanical pins are stale; run `npm run pins`.'); process.exitCode = 1; }
   } finally { rmSync(scratch, { recursive: true, force: true }); }

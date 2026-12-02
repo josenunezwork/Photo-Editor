@@ -409,7 +409,7 @@ it('uses exact unit paths without accidentally including similarly prefixed file
 
 it('pins mandatory safety families independently of the production table', () => {
   expect(UNIT_GUARDS.map(([file]) => file)).toEqual(expect.arrayContaining([
-    'scripts/gate.test.ts', 'scripts/gate-unit-shards.test.ts', 'scripts/refresh-pins.test.ts', 'scripts/check-bundle-budget.test.ts',
+    'scripts/gate.test.ts', 'scripts/gate-unit-shards.test.ts', 'scripts/gate-python-runtime.test.ts', 'scripts/refresh-pins.test.ts', 'scripts/check-bundle-budget.test.ts',
     'scripts/check-bundle-budget.startupResidency.test.ts', 'scripts/chunk-policy.test.ts',
     'scripts/check-chunk-evaluation.test.ts',
     'scripts/vite.config.chunk-policy.test.ts', 'scripts/check-ui-contract.test.ts',
@@ -422,7 +422,15 @@ it('pins mandatory safety families independently of the production table', () =>
     'src/lib/automation/provider/agentBrowserProviderTurn.test.ts',
     'src/engine/shaders/ops/composite.parity.browser.test.ts',
     'scripts/featureProjects/workingSet/entry.process.test.ts',
+    'src/lib/automation/generalImage/methodLocalCatalog.test.ts',
+    'scripts/productFeatures/implementation.process.test.ts',
+    'scripts/campaignEditions/core/installation.contract.test.ts',
+    'src/lib/automation/recipe/recipes.surfacePin.test.ts',
+    'src/state/editorStore.publicSurface.test.ts',
   ]));
+  for (const [guard] of UNIT_GUARDS) {
+    expect(classifyUnitTest(guard), guard).toBe('editor-unit');
+  }
 });
 
 it('the actual parallel config preserves exact file selection across source and process projects', () => {
