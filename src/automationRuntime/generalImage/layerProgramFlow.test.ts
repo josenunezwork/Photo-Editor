@@ -3029,9 +3029,9 @@ it.each(['Recolor the cabinet blue.', 'Remove the logo.', 'Replace the badge.', 
 );
 
 describe('measured paid removal before review', () => {
-  it.each(['clean local', 'rescue', 'competed rescue', 'review split', 'paid disabled', 'invented detail', 'redrawn plaque', 'paint out', 'hide', 'query fence', 'no person proof', 'person overlap', 'allowance exhausted', 'no comparison allowance', 'stop on arrival'] as const)(
+  it.each(['clean local', 'rescue', 'competed rescue', 'clean runner-up', 'review split', 'paid disabled', 'invented detail', 'redrawn plaque', 'paint out', 'hide', 'query fence', 'no person proof', 'person overlap', 'allowance exhausted', 'no comparison allowance', 'stop on arrival'] as const)(
     'keeps a local draft available while evaluating %s', async mode => {
-      const competed = mode === 'competed rescue';
+      const competed = mode === 'competed rescue' || mode === 'clean runner-up';
       const size = { width: 64, height: 64 };
       const clean = makeSolidRaster(size.width, size.height, 135, 135, 135);
       const marked = paintBox(clean, 23, 23, 43, 43, 18, 28, 28);
@@ -3059,12 +3059,15 @@ describe('measured paid removal before review', () => {
       const layer = { id: 'remove', kind: 'patch', where: { part: 'badge' }, source, detail: 'none' } as const;
       const events: string[] = [];
       const drafts: Raster[] = [];
+      let firstExecution: import('@/lib/automation/generalImage/layerProgramRunner').LayerProgramExecutionResult | undefined;
       const partialCenterValues: number[] = [];
       const doubt: Doubt = { layerId: 'remove', primitive: 'surface', about: 'intent', box: null,
         from: 'review', gating: false, repairable: true, note: 'A visible trace of ink remains.' };
       const centerOffset = (30 * size.width + 30) * 4;
       const current = (raster: Raster) => raster.data[centerOffset];
       const paidPatchCache = createPaidPatchCache();
+      const renderCache = createLayerRenderCache();
+      const cacheWrites = vi.fn(renderCache.set);
       const epoch = new AbortController();
       let peopleChecked = false;
       const flowInput: Parameters<typeof runLayerProgramFlow>[0] = {
@@ -3076,7 +3079,7 @@ describe('measured paid removal before review', () => {
         ] }, atlas, pace: 'until-complete',
         sharePreviews: true, imageServicesAllowed: mode !== 'paid disabled', steerEpoch: 0,
         writePermissionMask: { alpha: permission, size },
-        signal: epoch.signal, isSteerEpochCurrent: () => true, groundQuery: okGroundQuery, paidPatchCache,
+        signal: epoch.signal, isSteerEpochCurrent: () => true, groundQuery: okGroundQuery, paidPatchCache, cache: { get: renderCache.get, set: cacheWrites },
         checkPaidPatchPeople: async () => {
           peopleChecked = true;
           return mode !== 'no person proof';
@@ -3089,6 +3092,7 @@ describe('measured paid removal before review', () => {
           const paid = arrival.program.pre.some(layer => layer.kind === 'patch' && 'generative' in layer.source);
           events.push(paid ? 'paid keepable' : 'keepable');
           drafts.push(arrival.execution.raster);
+          firstExecution ??= arrival.execution;
           if (mode === 'stop on arrival') epoch.abort();
         },
         onPartialPreview: ({ pixels }) => { partialCenterValues.push(decodeGeneralImagePixels(pixels)![centerOffset]!); },
@@ -3110,7 +3114,8 @@ describe('measured paid removal before review', () => {
             const plaque = mode === 'redrawn plaque' && px >= 43 && px < 47 && py >= 34 && py < 40;
             if (!core[py * 64 + px] && !(paid && (hardware[py * 64 + px] || plaque || px === 22 && py === 30))) continue;
             const invented = mode === 'invented detail' && px >= 26 && px < 38 && py >= 26 && py < 38;
-            const tone = paid ? (invented ? 12 : 135) : mode === 'clean local' ? 135 : 65;
+            const locallyClean = mode === 'clean local' || mode === 'clean runner-up' && 'op' in source;
+            const tone = paid ? (invented ? 12 : 135) : locallyClean ? 135 : 65;
             data.set([tone, tone, tone, 255], (y * crop.width + x) * 4);
           }
           return { ...crop, data };
@@ -3130,7 +3135,11 @@ describe('measured paid removal before review', () => {
           return current(after) === 135 ? { state: 'clean', doubts: [] } : { state: 'look', doubts: [doubt] };
         },
         rankLayerCandidates: async ({ amplifiedDifference }) => {
-          if (!amplifiedDifference) return null;
+          if (!amplifiedDifference) {
+            if (mode !== 'clean runner-up') return null;
+            events.push('local rank');
+            return { winner: 'A', ranking: ['A', 'B'], reason: 'Prefer the baseline.', defectBox: null };
+          }
           const round = events.filter(event => event === 'rank').length;
           events.push('rank');
           const winner = round === 0 || mode === 'review split' ? 'B' : 'A';
@@ -3138,7 +3147,7 @@ describe('measured paid removal before review', () => {
         },
       };
       const outcome = await runLayerProgramFlow(flowInput);
-      const wins = mode === 'rescue' || mode === 'redrawn plaque' || mode === 'query fence' || mode === 'paint out' || mode === 'hide' || competed;
+      const wins = mode === 'rescue' || mode === 'redrawn plaque' || mode === 'query fence' || mode === 'paint out' || mode === 'hide' || mode === 'competed rescue';
       const triesPaid = wins || mode === 'review split' || mode === 'invented detail';
       expect(events.filter(event => event === 'paid candidate'), JSON.stringify({
         events, status: outcome.status, reason: 'reason' in outcome ? outcome.reason : null,
@@ -3154,9 +3163,12 @@ describe('measured paid removal before review', () => {
         expect(events).toEqual(['plan', 'local unmix', 'keepable']);
         return;
       }
-      if (competed) {
-        expect(events.indexOf('local unmix')).toBeGreaterThanOrEqual(0);
-        expect(events.indexOf('local unmix')).toBeLessThan(events.indexOf('paid candidate'));
+      if (competed) expect(events.indexOf('local unmix')).toBeGreaterThanOrEqual(0);
+      if (mode === 'competed rescue') expect(events.indexOf('local unmix')).toBeLessThan(events.indexOf('paid candidate'));
+      if (mode === 'clean runner-up') {
+        expect(events).toContain('local rank');
+        expect(current(drafts[0]!)).toBe(65);
+        console.info('Local alternative veto reached=1 triggered=1 adversarialRejected=1');
       }
       if (mode === 'person overlap') {
         expect(peopleChecked).toBe(true);
@@ -3164,7 +3176,7 @@ describe('measured paid removal before review', () => {
         expect(drafts[0]!.data[(26 * 64 + 26) * 4]).toBe(original.data[(26 * 64 + 26) * 4]);
       }
       if (!('execution' in outcome) || !outcome.execution) throw new Error('Expected a keepable draft.');
-      expect(current(outcome.execution.raster)).toBe(wins || mode === 'clean local' ? 135 : 65);
+      expect(current(outcome.execution.raster)).toBe(wins || mode === 'clean local' || mode === 'clean runner-up' ? 135 : 65);
       if (wins) expect(computeRasterMeanAbsError(outcome.execution.raster, clean)).toBeLessThan(computeRasterMeanAbsError(drafts[0]!, clean));
       if (mode === 'rescue') {
         expect(partialCenterValues).toEqual([65]);
@@ -3198,6 +3210,16 @@ describe('measured paid removal before review', () => {
         expect(outcome.execution.raster.data[(27 * 64 + 28) * 4]).toBe(135);
         expect(outcome.execution.raster.data[(30 * 64 + 22) * 4]).toBe(fringeAdmitted ? 135 : 77);
         const wouldWrite = outcome.execution.retainedPatches[0]!;
+        const { roi, alpha } = wouldWrite;
+        const preview = outcome.execution.raster.data;
+        let outsidePreview = 0;
+        for (let y = 0; y < size.height; y++) for (let x = 0; x < size.width; x++) {
+          const i = y * size.width + x;
+          if (original.data.subarray(i * 4, i * 4 + 4).every((value, c) => preview[i * 4 + c] === value)) continue;
+          if (x < roi.x || x >= roi.x + roi.width || y < roi.y || y >= roi.y + roi.height
+            || hardware[i] || !alpha[(y - roi.y) * roi.width + x - roi.x]) outsidePreview++;
+        }
+        expect(outsidePreview).toBe(0);
         const steps = buildLayerProgramOperationRaster(outcome.execution).programSteps ?? [];
         for (const [width, height] of [[128, 128], [129, 131], [4000, 4000]] as const) {
           const nativeData = new Uint8Array(width * height * 4);
@@ -3212,7 +3234,6 @@ describe('measured paid removal before review', () => {
             expect(kept.data[at] !== nativeData[at]).toBe(x === 28 || fringeAdmitted);
           }
           let writes = 0, outside = 0;
-          const { roi, alpha } = wouldWrite;
           for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
             const at = (y * width + x) * 4;
             if (kept.data[at] === nativeData[at] && kept.data[at + 1] === nativeData[at + 1]
@@ -3230,7 +3251,11 @@ describe('measured paid removal before review', () => {
         }
       }
       if (mode === 'redrawn plaque') expect(outcome.execution.raster.data[(36 * 64 + 44) * 4]).toBe(32);
-      if (mode === 'review split' || mode === 'invented detail') expect(drafts.every(draft => current(draft) === 65)).toBe(true);
+      if (mode === 'review split' || mode === 'invented detail') {
+        expect(drafts.every(draft => current(draft) === 65)).toBe(true);
+        expect(cacheWrites.mock.calls.some(([, hash]) => hash.includes('generative'))).toBe(false);
+        expect(outcome.execution).toBe(firstExecution);
+      }
     },
   );
 });

@@ -1099,6 +1099,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   const confirmedPicks = new Map<string, PartRef>();
   const competedLayerIds = new Set<string>();
   const attemptedRemovalUnmix = new Set<string>();
+  const localRemovalRunners = new Map<string, readonly Raster[]>();
   const competitionDefectBoxes = new Map<string, import('@/lib/automation/generalImage/layerProgramTypes').NormRect>();
   const competitionAlternativesByLayer: Record<string, readonly CompetitionAlternative[]> = {};
   const omittedSourceDoubts: Doubt[] = [];
@@ -1178,10 +1179,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   }
   let pendingPaidRepair: (RemovalEvidence & Readonly<{
     localProgram: LayerProgram;
-    localDigest: string;
+    localExecution: LayerProgramExecutionResult;
     source: PaidSource;
   }>) | null = null;
-  let resumedLocalDigest: string | undefined;
+  let resumedLocalExecution: LayerProgramExecutionResult | undefined;
   const spentRemovalLayers = new Set<string>();
   const removalEvidence = async (
     layer: Layer, local: LayerProgram, execution: LayerProgramExecutionResult,
@@ -1202,7 +1203,15 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     if (!core?.some(Boolean)) return null;
     const matte: ResolvedMatte = { roi: { x: 0, y: 0, width: roi.width, height: roi.height }, alpha, band, reliable: true };
     const donorRefused = collectRefusedRungs(local, true, layer.id).includes('source:inpaint:donor');
-    if (!measuredRemovalNeedsPaidPatch({ before, incumbent, matte, core, donorRefused })) return null;
+    const needsPaid = (draft: Raster) => measuredRemovalNeedsPaidPatch({ before, incumbent: draft, matte, core, donorRefused });
+    if (!needsPaid(incumbent)) return null;
+    // A visual rank can prefer a worse removal. A checked local alternative is evidence
+    // that the task already has a local solution, even when it did not win the rank.
+    if (localRemovalRunners.get(layer.id)?.some(raster => {
+      const data = sliceDestinationRoi(raster, roi);
+      return !data.every((byte, index) => byte === incumbent.data[index])
+        && !needsPaid({ width: roi.width, height: roi.height, data });
+    })) return null;
     if (!(await input.checkPaidPatchPeople?.())) return null;
     if (!isLive()) return null;
     const grounded = baseResolveMatte(layer.where, layer.protect, atlas, 'working');
@@ -1231,7 +1240,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     paidCache.discard(pending.source);
     pendingPaidRepair = null;
     admittedPaidSource = null;
-    resumedLocalDigest = pending.localDigest;
+    resumedLocalExecution = pending.localExecution;
     const attempts = current.attempts.map(attempt => {
       if (attempt.attemptId !== repairAttemptId) return attempt;
       const { replacementLayerIds: _removedLayers, ...retained } = attempt;
@@ -1703,6 +1712,11 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                   const postCompeteHalted = checkLive(program);
                   if (postCompeteHalted) return { halted: postCompeteHalted, finalBase: runningBase };
                   if (competed) {
+                    if (prefersLocalRemoval && competed.kind === 'removal') {
+                      localRemovalRunners.set(layer.id, competed.candidates
+                        .filter(candidate => candidate !== competed.winner && candidate.score.passedHardChecks)
+                        .map(candidate => candidate.raster));
+                    }
                     if (prefersLocalRemoval && [...competed.candidates, ...competed.refused].some(({ proposal }) => {
                       const source = proposal.source;
                       return 'op' in source && (source.op === 'remove-mark' || source.op === 'remove-corner-mark');
@@ -1938,7 +1952,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         execution = await executeLayerProgram({
           program: activeProgram,
           atlas,
-          cache,
+          // An unreviewed paid render must not seed the session layer cache.
+          cache: pendingPaidRepair ? createLayerRenderCache() : cache,
           target: 'preview',
           goal: input.goal,
           recolorTargets,
@@ -1953,7 +1968,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           writePermissionMask: input.writePermissionMask,
           retainedReframe: input.retainedReframe,
           upscaleReframe: input.upscaleReframe,
-          onPartialPreview: replayingRecipe || pendingPaidRepair || resumedLocalDigest ? undefined : onPartialPreview,
+          onPartialPreview: replayingRecipe || pendingPaidRepair || resumedLocalExecution ? undefined : onPartialPreview,
           signal,
           isSteerEpochCurrent,
         });
@@ -2064,6 +2079,15 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       }
 
       if (execution !== null) {
+        const retained = resumedLocalExecution;
+        resumedLocalExecution = undefined;
+        // The task controller indexes staged candidates by execution. Preserve the visible
+        // draft when the rollback replay proves it still renders the same operations.
+        const { outputDigest, traces } = execution;
+        const resumedLocal = retained !== undefined && retained.outputDigest === outputDigest
+          && retained.traces.length === traces.length
+          && retained.traces.every((trace, index) => trace.layerHash === traces[index]!.layerHash);
+        if (resumedLocal) execution = retained;
         sourceRefusal = null;
         const renderHalted = checkLive(program);
         if (renderHalted || execution.aborted) {
@@ -2232,8 +2256,6 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         const initialMeasuredDoubts: readonly Doubt[] = Object.freeze([...omittedSourceDoubts, ...grounding.doubts, ...measured.doubts]);
         // ── Keepable on arrival (§1.6 / ADR 0107) ──
         // Stage the draft as keepable immediately after $0 checks pass; review runs behind it fenced by steerEpoch.
-        const resumedLocal = resumedLocalDigest === execution.outputDigest;
-        resumedLocalDigest = undefined;
         if (!measured.fastFailed && isLive() && !resumedLocal) {
           const measuredVerdict = synthesizeVerdict({ measuredDoubts: initialMeasuredDoubts, reviewDoubts: [], cannotMeet: true });
           await onDraftArrived?.(Object.freeze({
@@ -2334,7 +2356,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             registerPaidMarkSource(source, { roi: evidence.roi, alpha: evidence.matte.alpha });
             admittedPaidSource = source;
             spentRemovalLayers.add(layer.id);
-            pendingPaidRepair = { ...evidence, localProgram: program, localDigest: execution.outputDigest, source };
+            pendingPaidRepair = { ...evidence, localProgram: program, localExecution: execution, source };
             repairAttemptId = attempt.attemptId;
             program = repaired;
             repairSteps++;
