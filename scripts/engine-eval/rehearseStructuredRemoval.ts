@@ -51,16 +51,23 @@ export interface RehearsalCase {
 }
 
 const DRIVER = `
-import io, json, sys
+import gc, io, json, sys
 import bootstrap
 input_stream = sys.stdin
-for line in input_stream:
+while True:
+    line = input_stream.readline()
+    if not line:
+        break
     sys.stdin = io.StringIO(line)
+    line = None
     try:
         result = bootstrap.main()
     except ValueError as error:
         result = bootstrap.diagnostic(error, 'runtime', '')
+    sys.stdin = io.StringIO()
     print(json.dumps(result), flush=True)
+    result = None
+    gc.collect()
 `;
 
 interface OfflineObservation {
@@ -79,7 +86,7 @@ export function startOfflineRunner(image: string, dockerContext: string, memory 
   const process = spawn('docker', [
     '--context', dockerContext, 'run', '--pull', 'never', '--rm', '-i', '--network', 'none',
     '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
-    '--pids-limit', '32', '--memory', memory, '--cpus', '1', '--user', '65534:65534',
+    '--pids-limit', '32', '--memory', memory, '--memory-swap', memory, '--cpus', '1', '--user', '65534:65534',
     '--env', 'OPENBLAS_NUM_THREADS=1', '--env', 'OMP_NUM_THREADS=1',
     '--env', 'MKL_NUM_THREADS=1', '--env', 'NUMEXPR_NUM_THREADS=1',
     '--tmpfs', '/tmp:rw,noexec,nosuid,size=67108864', '--workdir', '/opt/gimpshop',
@@ -708,7 +715,7 @@ async function main() {
     'docker-context': { type: 'string', default: 'colima-gimpshop-image-agent' },
     'score-existing': { type: 'boolean' }, 'prepared': { type: 'boolean' }, revision: { type: 'string' },
     'sam-fixtures': { type: 'string' }, 'simulate-sam': { type: 'boolean' }, 'physics-v2': { type: 'boolean' },
-    'capture-masks': { type: 'boolean' }, 'measure-masks': { type: 'boolean' },
+    'capture-masks': { type: 'boolean' }, 'measure-masks': { type: 'boolean' }, memory: { type: 'string' },
     'sam31-python': { type: 'string' }, 'sam31-checkpoint': { type: 'string' }, 'sam31-code-root': { type: 'string' },
   } });
   if (!values.out) throw new Error('Supply --out.');
@@ -779,7 +786,7 @@ async function main() {
   const runPath = join(out, 'run.json'), attemptsPath = join(out, 'attempts.json');
   if (physicsV2) await Promise.all([developmentPath(runPath, true), developmentPath(attemptsPath, true)]);
   const saveAttempts = () => writeFile(attemptsPath, JSON.stringify(results, null, 2) + '\n');
-  const backend = startOfflineRunner(imageId, dockerContext, physicsV2 ? '1024m' : undefined);
+  const backend = startOfflineRunner(imageId, dockerContext, values.memory ?? (physicsV2 ? '1024m' : undefined));
   try {
     const worker = offlineWorker(backend.runner);
     for (const item of cases) {
