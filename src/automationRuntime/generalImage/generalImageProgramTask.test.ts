@@ -417,3 +417,118 @@ it('gives the screen a turn to paint a staged draft before its checks run, and r
   expect(screen.pixels).toBeDefined();
   expect(screen.pixels).toBe(batch.pixels);
 });
+
+it('keeps the early draft during deferred pairwise ranking with one publish and no second arrival', async () => {
+  const width = 120;
+  const height = 96;
+  const truth = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    const v = (y % 10) < 4 ? 195 : 85;
+    for (let x = 0; x < width; x += 1) {
+      const o = (y * width + x) * 4;
+      truth[o] = v; truth[o + 1] = v; truth[o + 2] = v; truth[o + 3] = 255;
+    }
+  }
+  const sourceData = truth.slice();
+  const markMask = new Uint8Array(width * height);
+  const brokenFull = truth.slice();
+  const continuedFull = truth.slice();
+  for (let y = 34; y < 58; y += 1) {
+    for (let x = 44; x < 68; x += 1) {
+      markMask[y * width + x] = 255;
+      const offset = (y * width + x) * 4;
+      sourceData.set([225, 28, 32, 255], offset);
+      const shifted = ((y + 2) * width + x) * 4;
+      brokenFull.set(truth.subarray(shifted, shifted + 3), offset);
+      if (x >= 52 && x < 60) {
+        continuedFull.fill(truth[offset]! + ((x + y) % 2 ? 12 : -12), offset, offset + 3);
+      }
+    }
+  }
+  const sourceAsset = {
+    id: 'source', name: 'Striped', role: 'source' as const,
+    ...encodeGeneralImagePixels(width, height, sourceData)!,
+  };
+  const stripedAtlas: PartAtlas = {
+    workingSize: { width, height }, nativeSize: { width, height },
+    getMask: () => markMask, isReliable: () => true, listPicks: () => [1], listParts: () => ['mark'],
+  };
+  const stripedScene: LayerProgramWireScene = {
+    native: { width, height }, working: { width, height }, backdrop: 'plain', subject: null, tilt: null, corners: [],
+    logoReference: false, upscale: false, inpaintDonorAvailable: true, markRemoval: true,
+    parts: [{ id: 'mark', pick: 1, label: 'Red mark', kind: 'mark', reliable: true,
+      box: { left: 3667, top: 3542, right: 5667, bottom: 6042 } }],
+  };
+  let rankEntered!: () => void;
+  let releaseRank!: () => void;
+  const rankStarted = new Promise<void>(resolve => { rankEntered = resolve; });
+  const rankGate = new Promise<void>(resolve => { releaseRank = resolve; });
+  const propose = vi.fn<GeneralImageWorkerPort['propose']>(async request => {
+    if (request.layerProgram?.mode === 'plan') {
+      return generalImageTestTurn(request, {
+        kind: 'layer-program-plan', intent: [{ id: 'edit', layerId: 'mark', say: 'Remove the red mark.' }],
+        queries: [], pre: [{ id: 'mark', kind: 'patch', where: { pick: 1 },
+          source: { op: 'remove-mark', params: { left: 3667, top: 3542, right: 5667, bottom: 6042 } }, detail: 'none' }],
+        reframe: null, post: [], summary: 'Remove the red mark.',
+      });
+    }
+    if (request.layerProgram?.mode === 'review' && request.layerProgram.review?.candidateLabels) {
+      rankEntered();
+      await rankGate;
+      return generalImageTestTurn(request, {
+        kind: 'layer-program-rank',
+        decision: { winner: 'B', ranking: ['B', 'A'], reason: 'Swap to challenger.', defectBox: null },
+      });
+    }
+    return generalImageTestTurn(request, { kind: 'layer-program-review', findings: [], summary: 'Clean.' });
+  });
+  const publish = vi.fn<import('@/lib/automation/generalImage/types').GeneralImageCanvasPort['publish']>(async input => ({
+    status: 'published' as const,
+    historyEntryId: 'hist-1',
+    layerId: 'layer-1',
+    form: input.form,
+    binding: { ...input.binding, revision: input.binding.revision + 1 },
+    sourceKey: 'photo-2',
+  }));
+  const sliceFull = (full: Uint8Array, crop: RgbCrop): RgbCrop => {
+    const out = new Uint8Array(crop.width * crop.height * 4);
+    for (let ry = 0; ry < crop.height; ry += 1) {
+      const srcOff = ((crop.roi.y + ry) * width + crop.roi.x) * 4;
+      out.set(full.subarray(srcOff, srcOff + crop.width * 4), ry * crop.width * 4);
+    }
+    return { ...crop, data: out };
+  };
+  const controller = createGeneralImageTaskController({
+    status: async () => ({ ...candidateFixtureStatus, imageService: null, layerCandidateRanking: true }),
+    propose, imageEdit: vi.fn(), experiment: vi.fn(), cancel: vi.fn(),
+  }, { capture: vi.fn(), publish }, {
+    layerProgramHooks: {
+      buildSceneAndAtlas: () => ({ atlas: stripedAtlas, scene: stripedScene }),
+      runSource: (src, crop) => sliceFull('inpaint' in src && src.inpaint === 'donor' ? continuedFull : brokenFull, crop),
+    },
+  });
+  onTestFinished(() => controller.dispose());
+  const runPromise = controller.start({
+    goal: 'Remove the red mark.', assets: [sourceAsset],
+    binding: { documentId: 'doc', revision: 1, generation: 1 },
+    sourceKey: 'photo', sharePreviews: true, requireInitialPlan: true,
+    maxImageCostMicros: 0, maxModelCostMicros: 5_000_000,
+  });
+
+  await rankStarted;
+  const earlySnap = controller.getSnapshot();
+  expect(earlySnap.candidates).toHaveLength(1);
+  expect(earlySnap.selectedCandidateId).toBe(earlySnap.candidates[0]!.id);
+  const earlyPixels = earlySnap.candidates[0]!.pixels.rgbaBase64;
+
+  const keepResult = await controller.keep('human');
+  releaseRank();
+  await runPromise;
+
+  expect(keepResult.status).toBe('published');
+  expect(publish).toHaveBeenCalledTimes(1);
+  const finalSnap = controller.getSnapshot();
+  expect(finalSnap.phase).toBe('published');
+  expect(finalSnap.candidates).toHaveLength(1);
+  expect(finalSnap.candidates[0]!.pixels.rgbaBase64).toBe(earlyPixels);
+});

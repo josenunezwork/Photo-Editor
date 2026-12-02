@@ -124,13 +124,15 @@ it.each(['A', 'B'] as const)('routes the retained development candidate %s throu
   expect(Buffer.from(result.execution.raster.data).equals(expected.data)).toBe(true);
   const kept = renderLayerProgramPublication(source, buildLayerProgramOperationRaster(result.execution).programSteps!).after;
   expect(Buffer.from(kept.data).equals(expected.data)).toBe(true);
-  expect(onDraftArrived).toHaveBeenCalledTimes(1);
-  expect(onDraftArrived.mock.calls[0]?.[0].measuredChecksPassed).toBe(true);
+  expect(onDraftArrived).toHaveBeenCalledTimes(confirmation ? 2 : 1);
+  if (confirmation) expect(onDraftArrived.mock.calls[0]?.[0].rankingPending).toBe(true);
+  const finalArrival = onDraftArrived.mock.calls.at(-1)?.[0];
+  expect(finalArrival?.measuredChecksPassed).toBe(true);
   const missed = winner === 'A' ? [expect.objectContaining({
     groundedMarkTargetId: 'marks:1', primitive: 'edit-effect', from: 'measured', gating: false,
   })] : [];
   expect(result.verdict.doubts).toEqual(missed);
-  expect(onDraftArrived.mock.calls[0]?.[0].verdict?.doubts).toEqual(missed);
+  expect(finalArrival?.verdict?.doubts).toEqual(missed);
   expect(result.verdict.doubts.every(doubt => doubt.suggestedFix === undefined)).toBe(true);
 });
 

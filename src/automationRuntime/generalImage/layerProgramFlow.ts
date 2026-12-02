@@ -119,10 +119,13 @@ import {
   describeSourceKind,
   isCompetitionEnabledForKind,
   proposeLayerCandidates,
+  rankLayerCompetitionFinalists,
+  rastersIdenticalInRoi,
   runLayerCompetition,
   runSource as defaultRunSource,
   SourceUnavailableError,
   type LayerCompetitionConfig,
+  type LayerCompetitionResult,
 } from '@/lib/automation/generalImage/sources';
 import type {
   Attempt,
@@ -228,6 +231,7 @@ export interface LayerProgramDraftArrival {
   readonly execution: LayerProgramExecutionResult;
   readonly verdict: Verdict | null;
   readonly steerEpoch: number;
+  readonly rankingPending?: true;
 }
 
 export interface LayerProgramLocalVariant extends LayerProgramDraftArrival {
@@ -1702,8 +1706,90 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         layerId: string;
         cached: Readonly<{ parentDigest: string; layerHash: string; entry: LayerRenderCacheEntry }> | null;
       }>;
+      type CachedCandidate = Readonly<{
+        parentDigest: string;
+        layerHash: string;
+        entry: LayerRenderCacheEntry;
+      }>;
+      interface CompetedVariantRecord {
+        readonly layer: Extract<Layer, { kind: 'patch' }>;
+        readonly terminal: boolean;
+        readonly canDefer: boolean;
+        readonly recolor: boolean;
+        competed: LayerCompetitionResult;
+        passingRunners: readonly LayerCompetitionResult['winner'][];
+        rankedRunners: readonly LayerCompetitionResult['winner'][];
+        parentDigest: string;
+        readonly cacheCandidate: (candidate: LayerCompetitionResult['winner'], digest?: string) => Promise<CachedCandidate>;
+      }
+      interface PendingLayerRanking {
+        readonly section: 'pre' | 'post';
+        readonly idx: number;
+        readonly layer: Extract<Layer, { kind: 'patch' }>;
+        readonly baseRaster: Raster;
+        readonly parentDigest: string;
+        readonly competed: LayerCompetitionResult;
+        readonly recolor: boolean;
+        readonly retryAttemptId?: string;
+        readonly reCompete: (nextBase: Raster) => Promise<LayerCompetitionResult | null>;
+        readonly cacheCandidate: (candidate: LayerCompetitionResult['winner'], digest?: string) => Promise<CachedCandidate>;
+      }
       const localAlternatives: LocalAlternative[] = [];
       let deferredAlternative: LocalAlternative | undefined;
+      const competedVariantRecords: CompetedVariantRecord[] = [];
+      const pendingRankings: PendingLayerRanking[] = [];
+      const canDeferRanking = sharePreviews && Boolean(input.rankLayerCandidates) && !groundingDraftReview;
+      const applyCompetitionOutcome = (layerId: string, competed: LayerCompetitionResult) => {
+        if (prefersLocalRemoval && competed.kind === 'removal') {
+          localRemovalRunners.set(layerId, competed.candidates
+            .filter(candidate => candidate !== competed.winner && candidate.score.passedHardChecks)
+            .map(candidate => candidate.raster));
+        }
+        if (competed.rankDecision?.defectBox) {
+          competitionDefectBoxes.set(layerId, competed.rankDecision.defectBox);
+        } else if (competed.usedReviewer) {
+          competitionDefectBoxes.delete(layerId);
+        }
+        // Retain passing non-winning competition candidates in ranked order so review-driven repair
+        // can escalate to a verified alternative Source at $0 before any model redo.
+        const labelById = new Map(competed.contactSheet?.tiles.map(tile => [tile.candidateId, tile.label]));
+        const rejected = new Set<string>(competed.rankDecision?.rejected);
+        const isRejected = (candidate: typeof competed.winner) =>
+          rejected.has(labelById.get(candidate.proposal.id) ?? '');
+        const passingRunners = competed.candidates
+          .filter(c => c.score.passedHardChecks && !isRejected(c) && c.proposal.id !== competed.winner.proposal.id);
+        let rankedRunners = passingRunners;
+        if (passingRunners.length > 0) {
+          const rankOrder = competed.rankDecision?.ranking ?? [];
+          rankedRunners = [...passingRunners].sort((a, b) => {
+            const ia = rankOrder.findIndex(label => label === labelById.get(a.proposal.id));
+            const ib = rankOrder.findIndex(label => label === labelById.get(b.proposal.id));
+            if (ia >= 0 && ib >= 0) return ia - ib;
+            if (ia >= 0) return -1;
+            if (ib >= 0) return 1;
+            return b.score.compositeScore - a.score.compositeScore;
+          });
+          competitionAlternativesByLayer[layerId] = Object.freeze(rankedRunners.map(c => Object.freeze({
+            candidateId: c.proposal.id,
+            label: c.proposal.label,
+            source: c.proposal.source,
+            detail: c.proposal.detail,
+            sourceKind: c.proposal.sourceKind,
+            rationale: c.proposal.rationale,
+            measuredScore: c.score.compositeScore,
+          })));
+        } else {
+          delete competitionAlternativesByLayer[layerId];
+        }
+        for (const candidate of competed.candidates) {
+          const kind = candidate.proposal.sourceKind;
+          if ((!candidate.score.passedHardChecks || isRejected(candidate)) && kind !== competed.winner.proposal.sourceKind
+            && !passingRunners.some(other => other.proposal.sourceKind === kind)) {
+            findings.failSource(layerId, canonicalSourceRefusalKind(kind));
+          }
+        }
+        return { passingRunners, rankedRunners };
+      };
       const canRetainLocalVariants = (input.onLocalVariants || input.onDeferredLocalVariant) && !groundingDraftReview
         && ![...activeProgram.pre, ...activeProgram.post].some(layer => layer.kind === 'patch' && 'generative' in layer.source);
       const hasEligiblePreCompete = activeProgram.pre.some(isCompeteEligibleLayer);
@@ -1823,13 +1909,13 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                     return { matte: limit ? { ...permitted, alpha: limitWriteAlpha(permitted.alpha, limit) } : permitted, limit };
                   };
                   const layerIntent = activeProgram.intent.find(item => item.layerId === layer.id)?.say ?? layer.id;
-                  const competed = await runLayerCompetition({
+                  const buildCompeteInput = (base: Raster, defer: boolean) => ({
                     layer,
                     intent: layerIntent,
                     intents: activeProgram.intent,
                     goal: input.goal,
                     recolorTarget: recolorTargets.get(layer.id) ?? null,
-                    baseRaster: runningBase,
+                    baseRaster: base,
                     matte: effectiveMatte,
                     groundedMarkTargets: classifyCompetitionKind(layer.source) === 'removal'
                       ? resolveGroundedMarkTargets(layer.where, sectionAtlas) : undefined,
@@ -1840,8 +1926,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                     proposals,
                     sandboxConcurrency: input.layerSourceConcurrency,
                     sharePreviews,
-                    rankCandidates: groundingDraftReview ? undefined : input.rankLayerCandidates,
-                    personMask: sectionPersonMask && sectionPersonMask.length === runningBase.width * runningBase.height ? sectionPersonMask : null,
+                    rankCandidates: defer || groundingDraftReview ? undefined : input.rankLayerCandidates,
+                    deferRanking: defer,
+                    personMask: sectionPersonMask && sectionPersonMask.length === base.width * base.height ? sectionPersonMask : null,
                     targetsPerson: matteExprTargetsPerson(layer.where, personPartIdsForCompete, personPicksForCompete),
                     userPermissionMask: sectionPermissionMask,
                     writeLimit,
@@ -1854,58 +1941,21 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                         if (!resolved) return null;
                         const native = await readNativeLayerRoi(resolved, sectionAtlas.nativeSize, nativeSource, readNativeRoi, sectionAtlas.workingSize);
                         if (!native || !isLive()) return null;
-                        return renderNativeLayerRoi(candidate, native, runningBase, matte, sectionAtlas, competitionSource, limit, signal, structuralConstraint);
+                        return renderNativeLayerRoi(candidate, native, base, matte, sectionAtlas, competitionSource, limit, signal, structuralConstraint);
                       },
                     } satisfies Pick<Parameters<typeof runLayerCompetition>[0], 'renderNative'> : {}),
                     signal,
                   });
+                  const competed = await runLayerCompetition(buildCompeteInput(runningBase, canDeferRanking));
                   const postCompeteHalted = checkLive(program);
                   if (postCompeteHalted) return { halted: postCompeteHalted, finalBase: runningBase };
                   if (competed) {
-                    if (prefersLocalRemoval && competed.kind === 'removal') {
-                      localRemovalRunners.set(layer.id, competed.candidates
-                        .filter(candidate => candidate !== competed.winner && candidate.score.passedHardChecks)
-                        .map(candidate => candidate.raster));
-                    }
                     if (prefersLocalRemoval && [...competed.candidates, ...competed.refused].some(({ proposal }) => {
                       const source = proposal.source;
                       return 'op' in source && (source.op === 'remove-mark' || source.op === 'remove-corner-mark');
                     })) attemptedRemovalUnmix.add(layer.id);
                     reviewCalls += competed.reviewerCalls;
-                    if (competed.rankDecision?.defectBox) {
-                      competitionDefectBoxes.set(layer.id, competed.rankDecision.defectBox);
-                    } else if (competed.usedReviewer) {
-                      competitionDefectBoxes.delete(layer.id);
-                    }
-                    // Retain passing non-winning competition candidates in ranked order so review-driven repair
-                    // can escalate to a verified alternative Source at $0 before any model redo.
-                    const labelById = new Map(competed.contactSheet?.tiles.map(tile => [tile.candidateId, tile.label]));
-                    const rejected = new Set<string>(competed.rankDecision?.rejected);
-                    const isRejected = (candidate: typeof competed.winner) =>
-                      rejected.has(labelById.get(candidate.proposal.id) ?? '');
-                    const passingRunners = competed.candidates
-                      .filter(c => c.score.passedHardChecks && !isRejected(c) && c.proposal.id !== competed.winner.proposal.id);
-                    let rankedRunners = passingRunners;
-                    if (passingRunners.length > 0) {
-                      const rankOrder = competed.rankDecision?.ranking ?? [];
-                      rankedRunners = [...passingRunners].sort((a, b) => {
-                        const ia = rankOrder.findIndex(label => label === labelById.get(a.proposal.id));
-                        const ib = rankOrder.findIndex(label => label === labelById.get(b.proposal.id));
-                        if (ia >= 0 && ib >= 0) return ia - ib;
-                        if (ia >= 0) return -1;
-                        if (ib >= 0) return 1;
-                        return b.score.compositeScore - a.score.compositeScore;
-                      });
-                      competitionAlternativesByLayer[layer.id] = Object.freeze(rankedRunners.map(c => Object.freeze({
-                        candidateId: c.proposal.id,
-                        label: c.proposal.label,
-                        source: c.proposal.source,
-                        detail: c.proposal.detail,
-                        sourceKind: c.proposal.sourceKind,
-                        rationale: c.proposal.rationale,
-                        measuredScore: c.score.compositeScore,
-                      })));
-                    }
+                    const { passingRunners, rankedRunners } = applyCompetitionOutcome(layer.id, competed);
                     for (const refusedCand of competed.refused) {
                       const refusedKind = canonicalSourceRefusalKind(refusedCand.proposal.sourceKind);
                       program = recordLayerProgramAttempt(program!, {
@@ -1918,18 +1968,13 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                         costMicros: 0,
                       });
                     }
-                    for (const candidate of competed.candidates) {
-                      const kind = candidate.proposal.sourceKind;
-                      if ((!candidate.score.passedHardChecks || isRejected(candidate)) && kind !== competed.winner.proposal.sourceKind
-                        && !passingRunners.some(other => other.proposal.sourceKind === kind)) {
-                        findings.failSource(layer.id, canonicalSourceRefusalKind(kind));
-                      }
-                    }
                     const baselineRefused = competed.refused.some(r => r.proposal.label === 'A');
+                    let retryAttemptId: string | undefined;
                     if (baselineRefused && competed.winner.proposal.label !== 'A') {
                       const winKind = canonicalSourceRefusalKind(competed.winner.proposal.sourceKind);
+                      retryAttemptId = nextAttemptId();
                       program = recordLayerProgramAttempt(program!, {
-                        attemptId: nextAttemptId(),
+                        attemptId: retryAttemptId,
                         layerId: layer.id,
                         rung: `host:retry-source:${competed.winner.proposal.sourceKind}`,
                         sourceKind: winKind,
@@ -1937,25 +1982,27 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                         costMicros: 0,
                       });
                     }
+                    const layerParentDigest = runningDigest;
                     const candidateLayer = ({ proposal }: typeof competed.winner) => Object.freeze({
                       ...layer,
                       source: proposal.source,
                       detail: proposal.detail,
                     });
-                    const cacheCandidate = async (candidate: typeof competed.winner) => {
+                    const cacheCandidate = async (candidate: typeof competed.winner, digest = layerParentDigest) => {
                       const { raster, crop, alpha, nativeReplay, nativeRoi, preserveCoverage, writeScope } = candidate;
                       const renderedLayer = candidateLayer(candidate);
                       const matteDigest = await computeMatteDigest(writeScope.matte, writeScope.limit);
                       const baseHash = computeLayerHash(renderedLayer, matteDigest, 'preview', runSource.cacheKey?.(renderedLayer.source));
                       return {
-                        parentDigest: runningDigest,
+                        parentDigest: digest,
                         layerHash: structuralConstraint ? `${baseHash}|structural-lines:${structuralConstraint.strictMarginPx}` : baseHash,
                         entry: { raster, patch: crop, patchAlpha: alpha, nativeReplay, nativeRoi, preserveCoverage },
                       };
                     };
                     const winningLayer = candidateLayer(competed.winner);
                     // Physical recolour uses a stricter write scope and a swatch-specific runner cache key.
-                    if (!recolorTargets.has(layer.id)) {
+                    const isRecolor = recolorTargets.has(layer.id);
+                    if (!isRecolor) {
                       const cached = await cacheCandidate(competed.winner);
                       cache.set(cached.parentDigest, cached.layerHash, cached.entry);
                     }
@@ -1963,29 +2010,34 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                     activeProgram = replaceLayerCandidateInProgram(activeProgram, layer.id, competed.winner.proposal.source, competed.winner.proposal.detail);
                     const terminal = idx === sectionLayers.length - 1
                       && (section === 'post' || (!activeProgram.reframe && activeProgram.post.length === 0));
-                    const canDefer = !terminal && !deferredAlternative && input.onDeferredLocalVariant
-                      && independentLayerProgramSuffix(activeProgram, layer.id);
+                    const canDefer = Boolean(!terminal && !deferredAlternative && !competedVariantRecords.some(rec => rec.canDefer)
+                      && input.onDeferredLocalVariant && independentLayerProgramSuffix(activeProgram, layer.id));
                     if (canRetainLocalVariants && (terminal && input.onLocalVariants || canDefer)) {
-                      const distinct = [competed.winner.raster.data];
-                      for (const runner of terminal ? passingRunners : rankedRunners) {
-                        const { raster, nativeReplay, proposal } = runner;
-                        if (canDefer && (nativeReplay?.kind === 'recolor' || recolorTargets.has(layer.id))) continue;
-                        if (distinct.some(data => data.every((value, index) => value === raster.data[index]))) continue;
-                        distinct.push(raster.data);
-                        // Named paint must use the runner's stricter write scope before it can be kept.
-                        const cached = nativeReplay?.kind === 'recolor' ? null : await cacheCandidate(runner);
-                        const alternative = {
-                          program: replaceLayerCandidateInProgram(activeProgram, layer.id, proposal.source, proposal.detail),
-                          option: proposal.id.slice(layer.id.length + 1),
-                          layerId: layer.id,
-                          cached,
-                        };
-                        if (canDefer) {
-                          deferredAlternative = alternative;
-                          break;
-                        }
-                        localAlternatives.push(alternative);
-                      }
+                      competedVariantRecords.push({
+                        layer,
+                        terminal,
+                        canDefer,
+                        recolor: isRecolor,
+                        competed,
+                        passingRunners,
+                        rankedRunners,
+                        parentDigest: layerParentDigest,
+                        cacheCandidate,
+                      });
+                    }
+                    if (competed.finalists) {
+                      pendingRankings.push({
+                        section,
+                        idx,
+                        layer,
+                        baseRaster: runningBase,
+                        parentDigest: layerParentDigest,
+                        competed,
+                        recolor: isRecolor,
+                        retryAttemptId,
+                        reCompete: nextBase => runLayerCompetition(buildCompeteInput(nextBase, false)),
+                        cacheCandidate,
+                      });
                     }
                     onProgram?.(program);
                     runningBase = competed.winner.raster;
@@ -2278,7 +2330,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           requireCenteredFrame: replayingRecipe,
         });
         let { measured, mattes, postMattes } = measure(execution);
-        const replayChecks = passedRoleProgramReplayChecks(activeProgram, measured);
+        let replayChecks = passedRoleProgramReplayChecks(activeProgram, measured);
         let candidateWasPaid = pendingPaidRepair !== null;
         if (pendingPaidRepair) {
           const evidence = pendingPaidRepair;
@@ -2327,7 +2379,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         }
         if (replayingRecipe) {
           const verdict = withProductReviewConcerns(synthesizeVerdict({ measuredDoubts: [], reviewDoubts: [] }), measured.productFacts);
-          const checksPassed = replayChecks && input.openRecipeChecks!.every(check => replayChecks.includes(check))
+          const recipeReplayChecks = replayChecks;
+          const checksPassed = recipeReplayChecks && input.openRecipeChecks!.every(check => recipeReplayChecks.includes(check))
             && hasMeasuredReplayExposureHeadroom({
               program: activeProgram,
               before: workingSource,
@@ -2441,10 +2494,6 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             }
           }
         }
-        // Ensure custom deriveChecks overrides are respected if supplied while preserving open reframe checks.
-        const derivedLayerChecks = [...activeProgram.pre, ...activeProgram.post].flatMap(layer => deriveChecksFn(layer));
-        const openChecks = derivedLayerChecks.length > 0 || activeProgram.reframe !== null ? measured.openChecks : [];
-
         let visualReview: Verdict | null = null;
         let reviewSnapshot: readonly Doubt[] | undefined;
         let surgeryDoubt: Doubt | null = surgery?.remaining ? {
@@ -2455,87 +2504,296 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           ...omittedSourceDoubts, ...grounding.doubts, ...measured.doubts, ...(surgeryDoubt ? [surgeryDoubt] : []),
         ]);
         let initialMeasuredDoubts = measuredDoubts();
-        // ── Keepable on arrival (§1.6 / ADR 0107) ──
-        // Stage the draft as keepable immediately after $0 checks pass; review runs behind it fenced by steerEpoch.
-        if (!measured.fastFailed && isLive() && !resumedLocal) {
+        const emitDraftArrival = async (rankingPending: boolean) => {
           const measuredVerdict = synthesizeVerdict({ measuredDoubts: initialMeasuredDoubts, reviewDoubts: [], cannotMeet: true });
           await onDraftArrived?.(Object.freeze({
-            program: activeProgram, execution, verdict: withProductReviewConcerns(measuredVerdict, measured.productFacts), steerEpoch,
+            program: activeProgram,
+            execution: execution!,
+            verdict: withProductReviewConcerns(measuredVerdict, measured.productFacts),
+            steerEpoch,
             measuredChecksPassed: !initialMeasuredDoubts.some(doubt => doubt.gating && doubt !== surgeryDoubt),
             ...(initialMeasuredDoubts.length === 0 && replayChecks ? { replayChecks } : {}),
+            ...(rankingPending ? { rankingPending: true as const } : {}),
           }));
-          if ((localAlternatives.length > 0 || deferredAlternative) && isLive()) {
-            const winnerExecution = execution;
-            const renderAlternative = async (
-              alternative: LocalAlternative,
-              current: () => boolean,
-              replaySuffix = false,
-            ): Promise<LayerProgramLocalVariant | null> => {
-              const { program: variantProgram, option, layerId, cached } = alternative;
-              if (!current() || (replaySuffix && (!cached
-                || winnerExecution.traces.find(trace => trace.layerId === layerId)?.parentDigest !== cached.parentDigest))) return null;
-              // Suffix renders may add entries. Keep them out of the winner's cache.
-              const replayCache = replaySuffix ? createLayerRenderCache() : cache;
-              let usedRunner = false;
-              const variantCache: LayerRenderCache = cached ? {
-                set: replayCache.set,
-                get(parent, layer) {
-                  if (parent === cached.parentDigest && layer === cached.layerHash) {
-                    usedRunner = true;
-                    return cached.entry;
-                  }
-                  return (replaySuffix ? replayCache.get(parent, layer) : undefined) ?? cache.get(parent, layer);
-                },
-              } : cache;
-              let variant: LayerProgramExecutionResult;
-              try {
-                variant = await executeLayerProgram({
-                  program: variantProgram, atlas, cache: variantCache, target: 'preview', cacheOnly: true,
-                  cacheOnlyRecolorLayerId: cached ? undefined : layerId,
-                  replaySuffixAfter: replaySuffix ? layerId : undefined,
-                  goal, steerDirection: input.steerDirection, recolorTargets, workingSource, nativeSource, resolveMatte, runSource, userPermissionMask,
-                  writePermissionMask: input.writePermissionMask, retainedReframe: input.retainedReframe,
-                  signal, isSteerEpochCurrent: () => current(),
-                });
-              } catch (error) {
-                if (error instanceof SourceUnavailableError) return null;
-                throw error;
-              }
-              if (!current() || variant.aborted || variant.outputDigest === winnerExecution.outputDigest) return null;
-              if (replaySuffix && (!usedRunner
-                || JSON.stringify(variant.reframeFrame?.transform) !== JSON.stringify(winnerExecution.reframeFrame?.transform))) return null;
-              const checks = measureLayerProgramExecution({
-                program: variantProgram, goal, recolorGoal, execution: variant, workingSource, scene, atlas,
-                resolveMatte: baseResolveMatte, userPermissionMask, writePermissionMask: input.writePermissionMask,
-                personMask, resolvePersonMask: input.resolvePersonMask,
-              }).measured;
-              const doubts = [...omittedSourceDoubts, ...grounding.doubts, ...checks.doubts];
-              if (checks.fastFailed || doubts.some(doubt => doubt.gating)) return null;
-              return {
-                program: variantProgram, execution: variant, option, steerEpoch, measuredChecksPassed: true,
-                verdict: withProductReviewConcerns(synthesizeVerdict({ measuredDoubts: doubts, reviewDoubts: [] }), checks.productFacts),
+        };
+        const collectAndEmitLocalVariants = async (winnerExecution: LayerProgramExecutionResult) => {
+          localAlternatives.length = 0;
+          deferredAlternative = undefined;
+          for (const rec of competedVariantRecords) {
+            const trace = winnerExecution.traces.find(item => item.layerId === rec.layer.id);
+            if (trace && trace.parentDigest !== rec.parentDigest) continue;
+            const distinct = [rec.competed.winner.raster.data];
+            for (const runner of rec.terminal ? rec.passingRunners : rec.rankedRunners) {
+              const { raster, nativeReplay, proposal } = runner;
+              if (rec.canDefer && (nativeReplay?.kind === 'recolor' || rec.recolor)) continue;
+              if (distinct.some(data => data.every((value, index) => value === raster.data[index]))) continue;
+              distinct.push(raster.data);
+              // Named paint must use the runner's stricter write scope before it can be kept.
+              const cached = nativeReplay?.kind === 'recolor' ? null : await rec.cacheCandidate(runner, rec.parentDigest);
+              const alternative: LocalAlternative = {
+                program: replaceLayerCandidateInProgram(activeProgram, rec.layer.id, proposal.source, proposal.detail),
+                option: proposal.id.slice(rec.layer.id.length + 1),
+                layerId: rec.layer.id,
+                cached,
               };
-            };
-            const variants: LayerProgramLocalVariant[] = [];
-            const distinctDrafts = new Set<string>();
-            for (const alternative of localAlternatives) {
-              const variant = await renderAlternative(alternative, isLive);
-              if (!variant || distinctDrafts.has(variant.execution.outputDigest)) continue;
-              distinctDrafts.add(variant.execution.outputDigest);
-              variants.push(variant);
-            }
-            if (variants.length && isLive()) input.onLocalVariants?.(execution, variants);
-            const runnerUp = deferredAlternative;
-            if (runnerUp && isLive()) {
-              input.onDeferredLocalVariant?.(execution, current => renderAlternative(runnerUp, current, true));
+              if (rec.canDefer) {
+                deferredAlternative = alternative;
+                break;
+              }
+              localAlternatives.push(alternative);
             }
           }
+          if ((localAlternatives.length === 0 && !deferredAlternative) || !isLive()) return;
+          const renderAlternative = async (
+            alternative: LocalAlternative,
+            current: () => boolean,
+            replaySuffix = false,
+          ): Promise<LayerProgramLocalVariant | null> => {
+            const { program: variantProgram, option, layerId, cached } = alternative;
+            if (!current() || (replaySuffix && (!cached
+              || winnerExecution.traces.find(trace => trace.layerId === layerId)?.parentDigest !== cached.parentDigest))) return null;
+            // Suffix renders may add entries. Keep them out of the winner's cache.
+            const replayCache = replaySuffix ? createLayerRenderCache() : cache;
+            let usedRunner = false;
+            const variantCache: LayerRenderCache = cached ? {
+              set: replayCache.set,
+              get(parent, layer) {
+                if (parent === cached.parentDigest && layer === cached.layerHash) {
+                  usedRunner = true;
+                  return cached.entry;
+                }
+                return (replaySuffix ? replayCache.get(parent, layer) : undefined) ?? cache.get(parent, layer);
+              },
+            } : cache;
+            let variant: LayerProgramExecutionResult;
+            try {
+              variant = await executeLayerProgram({
+                program: variantProgram, atlas, cache: variantCache, target: 'preview', cacheOnly: true,
+                cacheOnlyRecolorLayerId: cached ? undefined : layerId,
+                replaySuffixAfter: replaySuffix ? layerId : undefined,
+                goal, steerDirection: input.steerDirection, recolorTargets, workingSource, nativeSource, resolveMatte, runSource, userPermissionMask,
+                writePermissionMask: input.writePermissionMask, retainedReframe: input.retainedReframe,
+                signal, isSteerEpochCurrent: () => current(),
+              });
+            } catch (error) {
+              if (error instanceof SourceUnavailableError) return null;
+              throw error;
+            }
+            if (!current() || variant.aborted || variant.outputDigest === winnerExecution.outputDigest) return null;
+            if (replaySuffix && (!usedRunner
+              || JSON.stringify(variant.reframeFrame?.transform) !== JSON.stringify(winnerExecution.reframeFrame?.transform))) return null;
+            const checks = measureLayerProgramExecution({
+              program: variantProgram, goal, recolorGoal, execution: variant, workingSource, scene, atlas,
+              resolveMatte: baseResolveMatte, userPermissionMask, writePermissionMask: input.writePermissionMask,
+              personMask, resolvePersonMask: input.resolvePersonMask,
+            }).measured;
+            const doubts = [...omittedSourceDoubts, ...grounding.doubts, ...checks.doubts];
+            if (checks.fastFailed || doubts.some(doubt => doubt.gating)) return null;
+            return {
+              program: variantProgram, execution: variant, option, steerEpoch, measuredChecksPassed: true,
+              verdict: withProductReviewConcerns(synthesizeVerdict({ measuredDoubts: doubts, reviewDoubts: [] }), checks.productFacts),
+            };
+          };
+          const variants: LayerProgramLocalVariant[] = [];
+          const distinctDrafts = new Set<string>();
+          for (const alternative of localAlternatives) {
+            const variant = await renderAlternative(alternative, isLive);
+            if (!variant || distinctDrafts.has(variant.execution.outputDigest)) continue;
+            distinctDrafts.add(variant.execution.outputDigest);
+            variants.push(variant);
+          }
+          if (variants.length && isLive()) input.onLocalVariants?.(winnerExecution, variants);
+          const runnerUp = deferredAlternative;
+          if (runnerUp && isLive()) {
+            input.onDeferredLocalVariant?.(winnerExecution, current => renderAlternative(runnerUp, current, true));
+          }
+        };
+
+        const hasPendingRanking = pendingRankings.length > 0 && Boolean(input.rankLayerCandidates);
+        // ── Keepable on arrival (§1.6 / ADR 0107) ──
+        // Stage the draft as keepable immediately after $0 checks pass; deferred pairwise ranking and review
+        // run behind it fenced by steerEpoch and Keep (`isLive()`).
+        if (!measured.fastFailed && isLive() && !resumedLocal) {
+          await emitDraftArrival(hasPendingRanking);
+          if (!hasPendingRanking) await collectAndEmitLocalVariants(execution);
           if (!candidateWasPaid && input.waitBeforeReview && !(await input.waitBeforeReview())) {
             return checkLive(program) ?? Object.freeze({ status: 'stale', program, steerEpoch, modelCalls });
           }
         }
         const heldHalted = checkLive(program);
         if (heldHalted) return heldHalted;
+
+        // ── Pass 2: Deferred per-layer AB/BA pairwise ranking ──
+        // Runs only when at least one layer had contested finalists in Pass 1. Confirmed leaders leave
+        // the Pass 1 draft untouched (0 extra worker calls); a confirmed swap re-renders downstream
+        // layers through LayerRenderCache and publishes behind the steerEpoch and Keep fence.
+        if (hasPendingRanking && input.rankLayerCandidates) {
+          let anySwapped = false;
+          let rankingFailed = false;
+          for (const pending of pendingRankings) {
+            const preRankHalted = checkLive(program);
+            if (preRankHalted) return preRankHalted;
+            let ranked: LayerCompetitionResult | null = null;
+            let rankedParentDigest = pending.parentDigest;
+            let reCompetedOnNewBase = false;
+            if (anySwapped) {
+              const prefixProgram = pending.section === 'pre'
+                ? Object.freeze({ ...activeProgram, pre: Object.freeze(activeProgram.pre.slice(0, pending.idx)), reframe: null, post: Object.freeze([]) })
+                : Object.freeze({ ...activeProgram, post: Object.freeze(activeProgram.post.slice(0, pending.idx)) });
+              let nextBase: Raster | null = null;
+              try {
+                const prefixExec = await executeLayerProgram({
+                  program: prefixProgram,
+                  atlas,
+                  cache,
+                  target: 'preview',
+                  goal: input.goal,
+                  steerDirection: input.steerDirection,
+                  recolorTargets,
+                  workingSource,
+                  nativeSource,
+                  readNativeRoi,
+                  resolveMatte,
+                  runSource,
+                  readToneReference: input.readToneReference,
+                  requireGenerativeProtection,
+                  userPermissionMask,
+                  writePermissionMask: input.writePermissionMask,
+                  retainedReframe: input.retainedReframe,
+                  upscaleReframe: input.upscaleReframe,
+                  signal,
+                  isSteerEpochCurrent,
+                });
+                const prefixHalted = checkLive(program);
+                if (prefixHalted || prefixExec.aborted) {
+                  return prefixHalted ?? Object.freeze({ status: 'stale' as const, program, steerEpoch, modelCalls });
+                }
+                nextBase = prefixExec.raster;
+                rankedParentDigest = prefixExec.outputDigest;
+              } catch (error) {
+                if (!(error instanceof LayerSourceRefusedError) && !(error instanceof SourceUnavailableError)) throw error;
+                rankingFailed = true;
+                break;
+              }
+              const matteRoi = pending.competed.finalists?.matte.roi;
+              const sameRoi = nextBase !== null && matteRoi !== undefined
+                && nextBase.width === pending.baseRaster.width && nextBase.height === pending.baseRaster.height
+                && rastersIdenticalInRoi(pending.baseRaster, nextBase, matteRoi);
+              if (sameRoi) {
+                ranked = await rankLayerCompetitionFinalists(pending.competed, input.rankLayerCandidates, signal);
+              } else if (nextBase) {
+                reCompetedOnNewBase = true;
+                ranked = await pending.reCompete(nextBase);
+              }
+            } else {
+              ranked = await rankLayerCompetitionFinalists(pending.competed, input.rankLayerCandidates, signal);
+            }
+            const postRankHalted = checkLive(program);
+            if (postRankHalted) return postRankHalted;
+            if (!ranked) continue;
+            reviewCalls += ranked.reviewerCalls;
+            const { passingRunners, rankedRunners } = applyCompetitionOutcome(pending.layer.id, ranked);
+            const variantRecord = competedVariantRecords.find(rec => rec.layer.id === pending.layer.id);
+            if (variantRecord) {
+              variantRecord.competed = ranked;
+              variantRecord.passingRunners = passingRunners;
+              variantRecord.rankedRunners = rankedRunners;
+              if (reCompetedOnNewBase) variantRecord.parentDigest = rankedParentDigest;
+            }
+            const winnerChanged = ranked.winner.proposal.id !== pending.competed.winner.proposal.id;
+            if (winnerChanged) {
+              anySwapped = true;
+              if (pending.retryAttemptId) {
+                const winKind = canonicalSourceRefusalKind(ranked.winner.proposal.sourceKind);
+                program = Object.freeze({
+                  ...program,
+                  attempts: Object.freeze(program.attempts.map(attempt =>
+                    attempt.attemptId === pending.retryAttemptId
+                      ? Object.freeze({ ...attempt, rung: `host:retry-source:${ranked.winner.proposal.sourceKind}`, sourceKind: winKind })
+                      : attempt)),
+                });
+              }
+              if (!pending.recolor && (rankedParentDigest === pending.parentDigest || reCompetedOnNewBase)) {
+                const cached = await pending.cacheCandidate(ranked.winner, rankedParentDigest);
+                cache.set(cached.parentDigest, cached.layerHash, cached.entry);
+              }
+              program = replaceLayerCandidateInProgram(program, pending.layer.id, ranked.winner.proposal.source, ranked.winner.proposal.detail);
+              activeProgram = replaceLayerCandidateInProgram(activeProgram, pending.layer.id, ranked.winner.proposal.source, ranked.winner.proposal.detail);
+              onProgram?.(program);
+            } else if (reCompetedOnNewBase && !pending.recolor) {
+              const cached = await pending.cacheCandidate(ranked.winner, rankedParentDigest);
+              cache.set(cached.parentDigest, cached.layerHash, cached.entry);
+            }
+          }
+
+          if (anySwapped && !rankingFailed) {
+            const reRenderHalted = checkLive(program);
+            if (reRenderHalted) return reRenderHalted;
+            try {
+              const rankedExecution = await executeLayerProgram({
+                program: activeProgram,
+                atlas,
+                cache,
+                target: 'preview',
+                goal: input.goal,
+                steerDirection: input.steerDirection,
+                recolorTargets,
+                workingSource,
+                nativeSource,
+                readNativeRoi,
+                resolveMatte,
+                runSource,
+                readToneReference: input.readToneReference,
+                requireGenerativeProtection,
+                userPermissionMask,
+                writePermissionMask: input.writePermissionMask,
+                retainedReframe: input.retainedReframe,
+                upscaleReframe: input.upscaleReframe,
+                signal,
+                isSteerEpochCurrent,
+              });
+              const postReRenderHalted = checkLive(program);
+              if (postReRenderHalted || rankedExecution.aborted) {
+                return postReRenderHalted ?? Object.freeze({ status: 'stale' as const, program, steerEpoch, modelCalls });
+              }
+              execution = rankedExecution;
+              surgery = null;
+              if (!replayingRecipe && !pendingPaidRepair && !surgicalModelCheck && !usedStagedScoped && !execution.aborted && isLive()) {
+                surgery = await repairLayerProgramDraft(activeProgram, execution, atlas,
+                  [input.writePermissionMask, userPermissionMask].flatMap(fence => fence ? [fence] : []),
+                  () => input.resolvePersonMask?.() ?? personMask);
+                if (surgery) execution = surgery.execution;
+              }
+              const postSurgeryHalted = checkLive(program);
+              if (postSurgeryHalted) return postSurgeryHalted;
+              ({ measured, mattes, postMattes } = measure(execution));
+              replayChecks = passedRoleProgramReplayChecks(activeProgram, measured);
+              surgeryDoubt = surgery?.remaining ? {
+                layerId: surgery.layerId, primitive: 'seam', about: 'what', from: 'measured',
+                gating: true, box: surgery.remaining.box, note: COPY.unresolvedRemovalDefect,
+              } : null;
+              initialMeasuredDoubts = measuredDoubts();
+              if (!measured.fastFailed && isLive() && !resumedLocal) {
+                await emitDraftArrival(false);
+              }
+            } catch (error) {
+              if (!(error instanceof LayerSourceRefusedError) && !(error instanceof SourceUnavailableError)) throw error;
+              const refusedHalted = checkLive(program);
+              if (refusedHalted) return refusedHalted;
+              continue;
+            }
+          }
+
+          if (!measured.fastFailed && isLive() && !resumedLocal) {
+            await collectAndEmitLocalVariants(execution);
+          }
+          const postPass2Halted = checkLive(program);
+          if (postPass2Halted) return postPass2Halted;
+        }
+
+        // Ensure custom deriveChecks overrides are respected if supplied while preserving open reframe checks.
+        const derivedLayerChecks = [...activeProgram.pre, ...activeProgram.post].flatMap(layer => deriveChecksFn(layer));
+        const openChecks = derivedLayerChecks.length > 0 || activeProgram.reframe !== null ? measured.openChecks : [];
 
         if (!candidateWasPaid && !resumedLocal && !evaluatingRepair && !measured.fastFailed
           && !activeOpenMemoryCandidate && prefersLocalRemoval && scene.generativeEditAvailable === true

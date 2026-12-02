@@ -18,6 +18,7 @@ import {
   isCompetitionEnabledForKind,
   isOnDeviceSource,
   proposeLayerCandidates,
+  rankLayerCompetitionFinalists,
   runLayerCompetition,
   runSource,
   runSourceWithContext,
@@ -1429,5 +1430,75 @@ describe('per-layer on-device candidate competition (sources/compete)', () => {
     expect(reviewed).not.toBeNull();
     expect(reviewed!.reviewerCalls).toBe(1);
     expect(rankKeepReview).toHaveBeenCalledTimes(1);
+  });
+
+  it('splits physical competition from deferred AB/BA finalist ranking with parity to single-call ranking', async () => {
+    const { marked, truth, matte } = makePeriodicStripedRaster(120, 96);
+    const broken = truth.data.slice();
+    const continued = truth.data.slice();
+    for (let y = 34; y < 58; y += 1) {
+      for (let x = 44; x < 68; x += 1) {
+        const offset = (y * truth.width + x) * 4;
+        const shifted = ((y + 2) * truth.width + x) * 4;
+        broken.set(truth.data.subarray(shifted, shifted + 3), offset);
+        if (x >= 52 && x < 60) {
+          continued.fill(truth.data[offset]! + ((x + y) % 2 ? 12 : -12), offset, offset + 3);
+        }
+      }
+    }
+    const layer = { id: 'mark', kind: 'patch', where: { part: 'mark' }, source: { op: 'remove-mark', params: {} }, detail: 'none' } as const;
+    const proposals = proposeLayerCandidates(layer, { inpaintDonorAvailable: true, markRemovalAvailable: false })
+      .filter(proposal => proposal.sourceKind !== 'fill:match-ring');
+    const makeRunSource = (): RunSourceFn => (source, crop) => ({
+      ...crop,
+      data: (source === proposals[0]!.source ? broken : continued).slice(),
+    });
+
+    // Pass 1 without ranker returns the physical leader plus pending finalists.
+    const pass1RankSpy = vi.fn<CandidateRankerFn>();
+    const pass1 = await runLayerCompetition({
+      layer, intent: 'Remove the mark.', baseRaster: marked, matte, proposals,
+      runSource: makeRunSource(), sharePreviews: true, deferRanking: true, rankCandidates: pass1RankSpy,
+    });
+    expect(pass1).not.toBeNull();
+    expect(pass1RankSpy).not.toHaveBeenCalled();
+    expect(pass1!.winner.proposal.id).toBe(proposals[1]!.id);
+    expect(pass1!.usedReviewer).toBe(false);
+    expect(pass1!.reviewerCalls).toBe(0);
+    expect(pass1!.finalists).toBeDefined();
+    expect(pass1!.finalists!.leader.proposal.id).toBe(proposals[1]!.id);
+    expect(pass1!.finalists!.challenger.proposal.id).toBe(proposals[0]!.id);
+
+    // Pass 2 confirming a swap (AB -> B, BA -> A) matches single-call runLayerCompetition.
+    const swapRanker = (): CandidateRankerFn => vi.fn<CandidateRankerFn>(async input => ({
+      winner: input.candidates[0]!.candidateId === proposals[1]!.id ? 'B' : 'A',
+      ranking: input.candidates[0]!.candidateId === proposals[1]!.id ? ['B', 'A'] : ['A', 'B'],
+      reason: 'Challenger looks cleaner.',
+      defectBox: null,
+    }));
+    const singleCall = await runLayerCompetition({
+      layer, intent: 'Remove the mark.', baseRaster: marked, matte, proposals,
+      runSource: makeRunSource(), sharePreviews: true, rankCandidates: swapRanker(),
+    });
+    const pass2Ranker = swapRanker();
+    const pass2 = await rankLayerCompetitionFinalists(pass1!, pass2Ranker);
+    expect(pass2).not.toBeNull();
+    expect(pass2Ranker).toHaveBeenCalledTimes(2);
+    expect(pass2!.winner.proposal.id).toBe(proposals[0]!.id);
+    expect(pass2!.winner.raster.data).toEqual(singleCall!.winner.raster.data);
+    expect(pass2!.reviewerCalls).toBe(singleCall!.reviewerCalls);
+    expect(pass2!.usedReviewer).toBe(singleCall!.usedReviewer);
+    expect(pass2!.rankDecision).toEqual(singleCall!.rankDecision);
+
+    // With sharePreviews=false, deferRanking omits finalists and rankLayerCompetitionFinalists never calls the ranker.
+    const noShare = await runLayerCompetition({
+      layer, intent: 'Remove the mark.', baseRaster: marked, matte, proposals,
+      runSource: makeRunSource(), sharePreviews: false, deferRanking: true,
+    });
+    expect(noShare!.finalists).toBeUndefined();
+    const neverCalled = vi.fn<CandidateRankerFn>();
+    const unchanged = await rankLayerCompetitionFinalists(noShare!, neverCalled);
+    expect(neverCalled).not.toHaveBeenCalled();
+    expect(unchanged!.winner.proposal.id).toBe(noShare!.winner.proposal.id);
   });
 });

@@ -3175,7 +3175,8 @@ describe('measured paid removal before review', () => {
       if (mode === 'competed rescue') expect(events.indexOf('local unmix')).toBeLessThan(events.indexOf('paid candidate'));
       if (mode === 'clean runner-up') {
         expect(events).toContain('local rank');
-        expect(current(drafts[0]!)).toBe(65);
+        expect(current(drafts[0]!)).toBe(135);
+        expect(current(drafts[1]!)).toBe(65);
         console.info('Local alternative veto reached=1 triggered=1 adversarialRejected=1');
       }
       if (mode === 'person overlap') {
@@ -3538,4 +3539,396 @@ it('keeps the incumbent draft when a non-surgical removal fallback harms, and ap
     const kept = renderLayerProgramPublication(source, steps, mask).after;
     expect(kept.data).toEqual(goodOutcome.execution.raster.data);
   }
+});
+
+describe('draft-first competition and deferred pairwise ranking', () => {
+  function contestedStackFixture() {
+    const width = 120;
+    const height = 96;
+    const truth = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y += 1) {
+      const v = (y % 10) < 4 ? 195 : 85;
+      for (let x = 0; x < width; x += 1) {
+        const o = (y * width + x) * 4;
+        truth[o] = v;
+        truth[o + 1] = v;
+        truth[o + 2] = v;
+        truth[o + 3] = 255;
+      }
+    }
+    const sourceData = truth.slice();
+    const prefixMask = makeBoxMask(width, height, 6, 6, 22, 22);
+    const markMask = makeBoxMask(width, height, 44, 34, 68, 58);
+    const tailMask = makeBoxMask(width, height, 84, 68, 104, 84);
+    for (let y = 34; y < 58; y += 1) {
+      for (let x = 44; x < 68; x += 1) {
+        sourceData.set([225, 28, 32, 255], (y * width + x) * 4);
+      }
+    }
+    for (let y = 6; y < 22; y += 1) {
+      for (let x = 6; x < 22; x += 1) {
+        sourceData.set([220, 40, 40, 255], (y * width + x) * 4);
+      }
+    }
+    for (let y = 68; y < 84; y += 1) {
+      for (let x = 84; x < 104; x += 1) {
+        sourceData.set([40, 40, 220, 255], (y * width + x) * 4);
+      }
+    }
+    const brokenFull = truth.slice();
+    const continuedFull = truth.slice();
+    for (let y = 34; y < 58; y += 1) {
+      for (let x = 44; x < 68; x += 1) {
+        const offset = (y * width + x) * 4;
+        const shifted = ((y + 2) * width + x) * 4;
+        brokenFull.set(truth.subarray(shifted, shifted + 3), offset);
+        if (x >= 52 && x < 60) {
+          continuedFull.fill(truth[offset]! + ((x + y) % 2 ? 12 : -12), offset, offset + 3);
+        }
+      }
+    }
+    const source: Raster = { width, height, data: sourceData };
+    const atlas = makeAtlas(width, height, { prefix: prefixMask, mark: markMask, tail: tailMask }, {});
+    const scene: LayerProgramWireScene = {
+      ...baseScene,
+      working: { width, height },
+      native: { width, height },
+      inpaintDonorAvailable: true,
+      inpaintLamaAvailable: undefined,
+      markRemoval: undefined,
+      generativeEditAvailable: undefined,
+      parts: [
+        { pick: 1, id: 'prefix', kind: 'mark', label: 'Prefix mark', box: { left: 500, top: 625, right: 1833, bottom: 2292 }, reliable: true },
+        { pick: 2, id: 'mark', kind: 'mark', label: 'Center mark', box: { left: 3667, top: 3542, right: 5667, bottom: 6042 }, reliable: true },
+        { pick: 3, id: 'tail', kind: 'mark', label: 'Tail mark', box: { left: 7000, top: 7083, right: 8667, bottom: 8750 }, reliable: true },
+      ],
+    };
+    const program: LayerProgram = {
+      programId: 'draft-first-stack',
+      sourceSha256: 'd'.repeat(64),
+      steerEpoch: 0,
+      queries: [],
+      reframe: null,
+      attempts: [],
+      intent: [
+        { id: 'i-prefix', layerId: 'prefix', say: 'Clean prefix.' },
+        { id: 'i-mark', layerId: 'mark', say: 'Remove center mark.' },
+        { id: 'i-tail', layerId: 'tail', say: 'Clean tail.' },
+      ],
+      pre: [
+        { id: 'prefix', kind: 'patch', where: { part: 'prefix' }, source: { fill: [120, 120, 120] }, detail: 'none' },
+        { id: 'mark', kind: 'patch', where: { part: 'mark' }, source: { op: 'remove-mark', params: {} }, detail: 'none' },
+        { id: 'tail', kind: 'patch', where: { part: 'tail' }, source: { fill: [140, 140, 140] }, detail: 'none' },
+      ],
+      post: [],
+    };
+
+    const callsByLayer: Record<string, number> = { prefix: 0, mark: 0, tail: 0 };
+    const tailSeenCenterR: number[] = [];
+    const sliceFull = (full: Uint8Array, crop: RgbCrop): RgbCrop => {
+      const out = new Uint8Array(crop.width * crop.height * 4);
+      for (let ry = 0; ry < crop.height; ry += 1) {
+        const srcOff = ((crop.roi.y + ry) * width + crop.roi.x) * 4;
+        out.set(full.subarray(srcOff, srcOff + crop.width * 4), ry * crop.width * 4);
+      }
+      return { ...crop, data: out };
+    };
+    const runSourceTracked: RunSourceFn = Object.assign(
+      ((src, crop, _alpha, _ring, stage) => {
+        if ('fill' in src && Array.isArray(src.fill)) {
+          const isPrefix = src.fill[0] === 120;
+          if (isPrefix) {
+            callsByLayer.prefix! += 1;
+          } else {
+            callsByLayer.tail! += 1;
+            if (stage?.raster) {
+              tailSeenCenterR.push(stage.raster.data[(34 * width + 55) * 4]!);
+            }
+          }
+          const out = crop.data.slice();
+          for (let i = 0; i < out.length; i += 4) {
+            out[i] = src.fill[0]!;
+            out[i + 1] = src.fill[1]!;
+            out[i + 2] = src.fill[2]!;
+            out[i + 3] = 255;
+          }
+          return { ...crop, data: out };
+        }
+        callsByLayer.mark! += 1;
+        if ('inpaint' in src && src.inpaint === 'donor') {
+          return sliceFull(continuedFull, crop);
+        }
+        return sliceFull(brokenFull, crop);
+      }) as RunSourceFn,
+      {
+        cacheKey: (src: Parameters<RunSourceFn>[0]) =>
+          'inpaint' in src ? `inpaint:${src.inpaint}` : 'op' in src ? `op:${src.op}` : 'fill' in src ? `fill:${JSON.stringify(src.fill)}` : 'other',
+      },
+    );
+
+    return { source, atlas, scene, program, runSourceTracked, callsByLayer, tailSeenCenterR, width };
+  }
+
+  it('(a) fires onDraftArrived with rankingPending before a blocked rank stub resolves', async () => {
+    const { source, atlas, scene, program, runSourceTracked } = contestedStackFixture();
+    let releaseRank!: (decision: Awaited<ReturnType<NonNullable<Parameters<typeof runLayerProgramFlow>[0]['rankLayerCandidates']>>>) => void;
+    let rankStarted!: () => void;
+    const rankEntered = new Promise<void>(resolve => { rankStarted = resolve; });
+    const blockedRank = new Promise<Awaited<ReturnType<NonNullable<Parameters<typeof runLayerProgramFlow>[0]['rankLayerCandidates']>>>>(resolve => {
+      releaseRank = resolve;
+    });
+    const events: string[] = [];
+    const arrivals: Parameters<NonNullable<Parameters<typeof runLayerProgramFlow>[0]['onDraftArrived']>>[0][] = [];
+    const rankLayerCandidates = vi.fn(async () => {
+      events.push('rank-start');
+      rankStarted();
+      const decision = await blockedRank;
+      events.push('rank-end');
+      return decision;
+    });
+
+    const flowPromise = runLayerProgramFlow({
+      programId: program.programId,
+      sourceSha256: program.sourceSha256,
+      existingProgram: program,
+      goal: 'Remove the center mark.',
+      workingSource: source,
+      scene,
+      atlas,
+      pace: 'until-complete',
+      sharePreviews: true,
+      imageServicesAllowed: false,
+      steerEpoch: 0,
+      isSteerEpochCurrent: () => true,
+      signal: new AbortController().signal,
+      groundQuery: okGroundQuery,
+      runSource: runSourceTracked,
+      rankLayerCandidates,
+      competitionConfig: { enabledKinds: { removal: true }, maxCandidates: 2 },
+      review: async () => ({ state: 'clean', doubts: [] }),
+      propose: async () => null,
+      onDraftArrived: arrival => {
+        events.push(`draft:${arrival.rankingPending ? 'pending' : 'final'}`);
+        arrivals.push(arrival);
+      },
+    });
+
+    await rankEntered;
+    expect(arrivals).toHaveLength(1);
+    expect(arrivals[0]!.rankingPending).toBe(true);
+    expect(arrivals[0]!.measuredChecksPassed).toBe(true);
+    expect(events).toEqual(['draft:pending', 'rank-start']);
+
+    releaseRank({ winner: 'A', ranking: ['A', 'B'], reason: 'Physical leader confirmed.', defectBox: null });
+    const outcome = await flowPromise;
+    expect(outcome.status).toBe('completed');
+    expect(arrivals).toHaveLength(1);
+  });
+
+  it('(b) confirmed swap emits a second arrival and re-renders downstream layers through cache without re-running prefix or swapped source', async () => {
+    const { source, atlas, scene, program, runSourceTracked, callsByLayer, tailSeenCenterR } = contestedStackFixture();
+    const arrivals: Parameters<NonNullable<Parameters<typeof runLayerProgramFlow>[0]['onDraftArrived']>>[0][] = [];
+    const rankLayerCandidates = vi.fn(async (input: CandidateRankInput) => {
+      const firstIsDonor = input.candidates[0]!.sourceKind === 'inpaint:donor';
+      return {
+        winner: firstIsDonor ? 'B' as const : 'A' as const,
+        ranking: firstIsDonor ? ['B' as const, 'A' as const] : ['A' as const, 'B' as const],
+        reason: 'Prefer remove-mark over donor.',
+        defectBox: null,
+      };
+    });
+
+    const outcome = await runLayerProgramFlow({
+      programId: program.programId,
+      sourceSha256: program.sourceSha256,
+      existingProgram: program,
+      goal: 'Remove the center mark.',
+      workingSource: source,
+      scene,
+      atlas,
+      pace: 'until-complete',
+      sharePreviews: true,
+      imageServicesAllowed: false,
+      steerEpoch: 0,
+      isSteerEpochCurrent: () => true,
+      signal: new AbortController().signal,
+      groundQuery: okGroundQuery,
+      runSource: runSourceTracked,
+      rankLayerCandidates,
+      competitionConfig: { enabledKinds: { removal: true }, maxCandidates: 2 },
+      review: async () => ({ state: 'clean', doubts: [] }),
+      propose: async () => null,
+      onDraftArrived: arrival => { arrivals.push(arrival); },
+    });
+
+    expect(outcome.status).toBe('completed');
+    expect(rankLayerCandidates).toHaveBeenCalledTimes(2);
+    expect(arrivals).toHaveLength(2);
+    expect(arrivals[0]!.rankingPending).toBe(true);
+    expect(arrivals[1]!.rankingPending).toBeUndefined();
+    expect(arrivals[0]!.execution.outputDigest).not.toBe(arrivals[1]!.execution.outputDigest);
+    if (outcome.status === 'completed') {
+      expect(outcome.execution.outputDigest).toBe(arrivals[1]!.execution.outputDigest);
+      expect(outcome.reviewCalls).toBe(3); // 2 AB/BA rank calls + 1 full draft review
+    }
+    // Prefix layer hit LayerRenderCache (1 call total), swapped mark hit Pass 1's cached challenger (2 calls total),
+    // and downstream tail layer re-rendered on the new parentDigest (2 calls total).
+    expect(callsByLayer.prefix).toBe(1);
+    expect(callsByLayer.mark).toBe(2);
+    expect(callsByLayer.tail).toBe(2);
+    expect(tailSeenCenterR).toHaveLength(2);
+    expect(tailSeenCenterR[0]).not.toBe(tailSeenCenterR[1]);
+  });
+
+  it.each(['steer', 'abort'] as const)('(c) %s before swap emits no second arrival and runs no review', async mode => {
+    const { source, atlas, scene, program, runSourceTracked } = contestedStackFixture();
+    let steerCurrent = true;
+    const abortController = new AbortController();
+    let releaseRank!: (decision: Awaited<ReturnType<NonNullable<Parameters<typeof runLayerProgramFlow>[0]['rankLayerCandidates']>>>) => void;
+    let rankStarted!: () => void;
+    const rankEntered = new Promise<void>(resolve => { rankStarted = resolve; });
+    const blockedRank = new Promise<Awaited<ReturnType<NonNullable<Parameters<typeof runLayerProgramFlow>[0]['rankLayerCandidates']>>>>(resolve => {
+      releaseRank = resolve;
+    });
+    const arrivals: Parameters<NonNullable<Parameters<typeof runLayerProgramFlow>[0]['onDraftArrived']>>[0][] = [];
+    const review = vi.fn(async () => ({ state: 'clean' as const, doubts: [] }));
+    const rankLayerCandidates = vi.fn(async (input: CandidateRankInput) => {
+      rankStarted();
+      await blockedRank;
+      const firstIsDonor = input.candidates[0]!.sourceKind === 'inpaint:donor';
+      return {
+        winner: firstIsDonor ? 'B' as const : 'A' as const,
+        ranking: firstIsDonor ? ['B' as const, 'A' as const] : ['A' as const, 'B' as const],
+        reason: 'Swap.',
+        defectBox: null,
+      };
+    });
+
+    const flowPromise = runLayerProgramFlow({
+      programId: program.programId,
+      sourceSha256: program.sourceSha256,
+      existingProgram: program,
+      goal: 'Remove the center mark.',
+      workingSource: source,
+      scene,
+      atlas,
+      pace: 'until-complete',
+      sharePreviews: true,
+      imageServicesAllowed: false,
+      steerEpoch: 0,
+      isSteerEpochCurrent: () => steerCurrent,
+      signal: abortController.signal,
+      groundQuery: okGroundQuery,
+      runSource: runSourceTracked,
+      rankLayerCandidates,
+      competitionConfig: { enabledKinds: { removal: true }, maxCandidates: 2 },
+      review,
+      propose: async () => null,
+      onDraftArrived: arrival => { arrivals.push(arrival); },
+    });
+
+    await rankEntered;
+    expect(arrivals).toHaveLength(1);
+    if (mode === 'steer') steerCurrent = false;
+    else abortController.abort();
+    releaseRank({ winner: 'B', ranking: ['B', 'A'], reason: 'Swap.', defectBox: null });
+
+    const outcome = await flowPromise;
+    expect(outcome.status).toBe(mode === 'steer' ? 'stale' : 'aborted');
+    expect(arrivals).toHaveLength(1);
+    expect(review).not.toHaveBeenCalled();
+  });
+
+  it('(d) when the physical leader is confirmed, emits one arrival and matches synchronous outputDigest, reviewCalls, and externalPhase', async () => {
+    const { source, atlas, scene, program, runSourceTracked, callsByLayer } = contestedStackFixture();
+    const arrivals: Parameters<NonNullable<Parameters<typeof runLayerProgramFlow>[0]['onDraftArrived']>>[0][] = [];
+    const confirmRank = vi.fn(async () => ({
+      winner: 'A' as const,
+      ranking: ['A' as const, 'B' as const],
+      reason: 'Physical leader wins.',
+      defectBox: null,
+    }));
+
+    const outcome = await runLayerProgramFlow({
+      programId: program.programId,
+      sourceSha256: program.sourceSha256,
+      existingProgram: program,
+      goal: 'Remove the center mark.',
+      workingSource: source,
+      scene,
+      atlas,
+      pace: 'until-complete',
+      sharePreviews: true,
+      imageServicesAllowed: false,
+      steerEpoch: 0,
+      isSteerEpochCurrent: () => true,
+      signal: new AbortController().signal,
+      groundQuery: okGroundQuery,
+      runSource: runSourceTracked,
+      rankLayerCandidates: confirmRank,
+      competitionConfig: { enabledKinds: { removal: true }, maxCandidates: 2 },
+      review: async () => ({ state: 'clean', doubts: [] }),
+      propose: async () => null,
+      onDraftArrived: arrival => { arrivals.push(arrival); },
+    });
+
+    // Reference execution with the confirmed physical leader (donor).
+    const refFixture = contestedStackFixture();
+    const expectedProgram: LayerProgram = {
+      ...refFixture.program,
+      pre: refFixture.program.pre.map(layer =>
+        layer.id === 'mark' && layer.kind === 'patch' ? { ...layer, source: { inpaint: 'donor' as const }, detail: 'none' as const } : layer),
+    };
+    const expectedExec = await executeLayerProgram({
+      program: expectedProgram, atlas: refFixture.atlas, workingSource: refFixture.source,
+      cache: createLayerRenderCache(), target: 'preview', resolveMatte: adaptResolveMatteForRunner(),
+      runSource: refFixture.runSourceTracked,
+    });
+
+    expect(arrivals).toHaveLength(1);
+    expect(confirmRank).toHaveBeenCalledTimes(1);
+    expect(callsByLayer).toEqual({ prefix: 1, mark: 2, tail: 1 });
+    expect(outcome).toMatchObject({
+      status: 'completed',
+      externalPhase: 'ready',
+      reviewCalls: 2, // 1 AB confirmation + 1 full draft review
+    });
+    if (outcome.status === 'completed') {
+      expect(outcome.execution.outputDigest).toBe(expectedExec.outputDigest);
+    }
+  });
+
+  it('(e) with sharePreviews=false, rankLayerCandidates is never called and arrival is not rankingPending', async () => {
+    const { source, atlas, scene, program, runSourceTracked } = contestedStackFixture();
+    const rankLayerCandidates = vi.fn();
+    const arrivals: Parameters<NonNullable<Parameters<typeof runLayerProgramFlow>[0]['onDraftArrived']>>[0][] = [];
+
+    const outcome = await runLayerProgramFlow({
+      programId: program.programId,
+      sourceSha256: program.sourceSha256,
+      existingProgram: program,
+      goal: 'Remove the center mark.',
+      workingSource: source,
+      scene,
+      atlas,
+      pace: 'until-complete',
+      sharePreviews: false,
+      imageServicesAllowed: false,
+      steerEpoch: 0,
+      isSteerEpochCurrent: () => true,
+      signal: new AbortController().signal,
+      groundQuery: okGroundQuery,
+      runSource: runSourceTracked,
+      rankLayerCandidates,
+      competitionConfig: { enabledKinds: { removal: true }, maxCandidates: 2 },
+      review: async () => { throw new Error('Review must not run when sharePreviews is false.'); },
+      propose: async () => null,
+      onDraftArrived: arrival => { arrivals.push(arrival); },
+    });
+
+    expect(outcome.status).toBe('completed');
+    expect(rankLayerCandidates).not.toHaveBeenCalled();
+    expect(arrivals).toHaveLength(1);
+    expect(arrivals[0]!.rankingPending).toBeUndefined();
+  });
 });
