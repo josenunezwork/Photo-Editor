@@ -3,7 +3,7 @@ import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
 import {
   createExperimentalGeminiFullFrameImageService, createGeminiImageService, GEMINI_IMAGE_LITE_MIN_RESERVATION_MICROS as liteCap,
-  GEMINI_IMAGE_LITE_MODEL, GEMINI_IMAGE_MIN_RESERVATION_MICROS as cap, type GeminiImageModel,
+  GEMINI_IMAGE_LITE_MODEL, GEMINI_IMAGE_MIN_RESERVATION_MICROS as cap, GEMINI_REGIONAL_MIN_SERVICE_CEILING_MICROS, type GeminiImageModel,
 } from './geminiImageService';
 import { imageEditBestOfDescriptor } from './imageEditBestOf';
 
@@ -73,7 +73,7 @@ describe('Gemini image model option', () => {
     expect(() => createGeminiImageService({ apiKey: 'k', maxCostMicrosPerCall: cap, fetcher, model: 'gemini-3.1-flash-image' as GeminiImageModel })).toThrow('Gemini image model is not admitted.');
     expect(() => createGeminiImageService({ apiKey: 'k', maxCostMicrosPerCall: cap, fetcher, model: GEMINI_IMAGE_LITE_MODEL, imageSize: '2K' })).toThrow('only the 1K carrier');
     expect(() => createGeminiImageService({ apiKey: 'k', maxCostMicrosPerCall: liteCap - 1, fetcher, model: GEMINI_IMAGE_LITE_MODEL })).toThrow('configuration is unavailable');
-    expect(() => createGeminiImageService({ apiKey: 'k', maxCostMicrosPerCall: liteCap, fetcher })).toThrow('configuration is unavailable');
+    expect(() => createGeminiImageService({ apiKey: 'k', maxCostMicrosPerCall: GEMINI_REGIONAL_MIN_SERVICE_CEILING_MICROS - 1, fetcher })).toThrow('configuration is unavailable');
   });
 
   it('requires Lite in the catalog and refuses a default-model identity on a Lite service', async () => {

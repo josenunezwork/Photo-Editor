@@ -58,7 +58,7 @@ describe('General Image launcher recipient configuration', () => {
       ['--image-providers', 'gemini,gemini'],
       ['--image-providers', 'gemini,other'],
       ['--image-providers', 'gemini,openai', '--image-provider', 'gemini'],
-      ['--image-providers', 'openai,gemini', '--image-cost-micros', '500000'],
+      ['--image-providers', 'openai,gemini', '--image-cost-micros', '149999'],
     ]) expect(() => generalImageLauncherBackendConfiguration(args)).toThrow();
   });
 
@@ -134,6 +134,21 @@ describe('General Image launcher recipient configuration', () => {
       maxCostMicrosPerCall: 1_500_000,
       executionRevision: 'gemini-image-jpeg-full-frame-auto-v4',
     });
+  });
+
+  it('accepts the lower dual-provider ceiling while keeping the higher original-reference floor', async () => {
+    const args = ['--planner-provider', 'codex-cli', '--image-providers', 'gemini,openai'];
+    const config = generalImageLauncherBackendConfiguration([...args, '--image-cost-micros', '500000']);
+    const fetcher = vi.fn<typeof fetch>(async () => Response.json({ models: [{ name: 'models/gemini-nano-banana-2.1' }] }));
+    const backend = createGeneralImageLauncherBackend(
+      { ...config, plannerExecutable: '/nonexistent/codex' },
+      { GEMINI_API_KEY: 'gemini-fixture', OPENAI_API_KEY: 'openai-fixture' }, 'worker', fetcher,
+    );
+    expect((await backend.status(new AbortController().signal)).imageService).toMatchObject({
+      provider: 'gemini', maxCostMicrosPerCall: 500_000,
+    });
+    expect(() => generalImageLauncherBackendConfiguration([...args, '--image-cost-micros', '149999'])).toThrow('--image-cost-micros');
+    expect(() => generalImageLauncherBackendConfiguration([...args, '--image-cost-micros', '500000', '--image-original-reference', 'enabled'])).toThrow('Original reference');
   });
 
   it('pairs a CLI planner with the standalone OpenAI image service without contacting either provider at status time', async () => {

@@ -9,7 +9,7 @@ import { hasExpectedGeminiJpegGeometry } from './geminiJpegDecode';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
-import { createExperimentalGeminiFullFrameImageService, createGeminiImageService, GEMINI_IMAGE_MIN_RESERVATION_MICROS } from './geminiImageService';
+import { createExperimentalGeminiFullFrameImageService, createGeminiFullFrameImageService, createGeminiImageService, GEMINI_IMAGE_MIN_RESERVATION_MICROS, GEMINI_REGIONAL_MIN_SERVICE_CEILING_MICROS } from './geminiImageService';
 import { createInMemoryImageReservationLedger } from './imageReservationLedger';
 import { ImageServiceFailure, isImageQuotaRefusal } from './imageServiceFailure';
 import { createPaidImageCallRunner, getAdapterSettlementEvidence } from './paidImageCall';
@@ -179,7 +179,7 @@ describe('Gemini image service', () => {
   it('fails closed on unknown newer models or inadequate cost reservation', async () => {
     const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ models: [{ name: `models/${model}` }, { name: 'models/gemini-nano-banana-3.0-preview' }] })));
     await expect(service(fetcher).status(signal())).rejects.toThrow('Latest Gemini image model or price');
-    expect(() => createGeminiImageService({ apiKey: 'key', maxCostMicrosPerCall: cap - 1 })).toThrow();
+    expect(() => createGeminiImageService({ apiKey: 'key', maxCostMicrosPerCall: GEMINI_REGIONAL_MIN_SERVICE_CEILING_MICROS - 1 })).toThrow();
     await expect(service(fetcher).imageEdit({ ...request, maxCostMicros: 795_455 }, signal())).rejects.toMatchObject({ kind: 'billing', dispatch: 'notSent' });
   });
   it('rejects unsupported source geometry before sending data', async () => {
@@ -240,6 +240,86 @@ describe('Gemini image service', () => {
     await expect(first).rejects.toMatchObject({ name: 'AbortError' });
     await expect(second).resolves.toMatchObject({ model });
     expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Gemini scope-specific pricing', () => {
+  const width = 960, height = 720;
+  const photo = new Uint8Array(width * height * 4).fill(200);
+  const coverage = new Uint8Array(photo.length);
+  for (let y = 324; y < 396; y++) coverage.fill(255, (y * width + 440) * 4, (y * width + 520) * 4);
+  const regionalRequest = {
+    ...request, source: { ...source, ...encodeGeneralImagePixels(width, height, photo)! },
+    mask: { ...mask, ...encodeGeneralImagePixels(width, height, coverage)! }, cropOnly: true as const,
+  };
+
+  it.each([
+    ['low', '1K', 150_000],
+    ['high', '2K', 200_000],
+  ] as const)('admits an explicitly cropped %s edit with a %s carrier and bounded output', async (quality, imageSize, allowance) => {
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) =>
+      init?.method === 'POST' ? Response.json({}, { status: 500 }) : catalog());
+    const adapter = createGeminiFullFrameImageService({ apiKey: 'fixture', imageSize: '2K', maxCostMicrosPerCall: 500_000, fetcher });
+    const imageService = await adapter.status(signal());
+    let quote = 0;
+    const scoped = { ...regionalRequest, imageService, quality, maxCostMicros: allowance };
+    await expect(withImageEscalationAudit(imageService, async evidence => {
+      quote = evidence.quotedMicros;
+      return true;
+    }, () => adapter.imageEdit(scoped, signal()))).rejects.toMatchObject({ dispatch: 'sent' });
+    const posts = fetcher.mock.calls.filter(([, init]) => init?.method === 'POST');
+    expect(posts).toHaveLength(1);
+    expect(JSON.parse(String(posts[0]![1]?.body))).toMatchObject({
+      input: [{ type: 'text' }, { type: 'image' }, { type: 'text' }, { type: 'image' }],
+      generation_config: { max_output_tokens: 2048, thinking_level: 'minimal', tool_choice: 'none' },
+      response_format: { image_size: imageSize },
+    });
+    expect(quote).toBeGreaterThan(0);
+    expect(quote).toBeLessThanOrEqual(allowance);
+    fetcher.mockClear();
+    await expect(adapter.imageEdit({ ...scoped, maxCostMicros: quote - 1 }, signal())).rejects.toMatchObject({
+      kind: 'billing', dispatch: 'notSent', reason: 'allowance-insufficient',
+    });
+    expect(fetcher).not.toHaveBeenCalled();
+    console.info(`Gemini regional cap ${imageSize}: reached=2 triggered=2 adversarialRejected=1 quoteMicros=${quote}`);
+  });
+
+  it('enforces the full $1.50 floor before a 2K full-frame request can dispatch', async () => {
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) =>
+      init?.method === 'POST' ? Response.json({}, { status: 500 }) : catalog());
+    const adapter = createGeminiFullFrameImageService({ apiKey: 'fixture', imageSize: '2K', maxCostMicrosPerCall: cap, fetcher });
+    const imageService = await adapter.status(signal());
+    fetcher.mockClear();
+    const fullFrame = { ...request, source: regionalRequest.source, mask: null, imageService };
+    await expect(adapter.imageEdit({ ...fullFrame, maxCostMicros: cap - 1 }, signal())).rejects.toMatchObject({
+      kind: 'billing', dispatch: 'notSent', reason: 'allowance-insufficient',
+    });
+    expect(fetcher).not.toHaveBeenCalled();
+    await expect(adapter.imageEdit(fullFrame, signal())).rejects.toMatchObject({ dispatch: 'sent' });
+    expect(JSON.parse(String(fetcher.mock.calls[0]![1]?.body))).toMatchObject({
+      generation_config: { max_output_tokens: 4096 }, response_format: { image_size: '2K' },
+    });
+    console.info('Gemini full-frame cap: reached=2 triggered=2 adversarialRejected=1');
+  });
+
+  it('admits thirteen $0.15 holds under a $2.00 ledger ceiling and refuses the fourteenth', async () => {
+    const reserve = async (reservedMicros: number) => {
+      const ledger = createInMemoryImageReservationLedger();
+      const assignmentId = 'scope-pricing';
+      await ledger.checkOrCreateAssignment(assignmentId, 2_000_000);
+      const runner = createPaidImageCallRunner(() => ledger);
+      const results = await Promise.all(Array.from({ length: 14 }, () =>
+        runner.reserveSingle({ assignmentId, taskId: request.taskId, reservedMicros })));
+      const accepted = results.filter(id => id !== null);
+      expect(ledger.assignmentSnapshot(assignmentId)).toMatchObject({
+        heldMicros: accepted.length * reservedMicros, settledMicros: 0, unconfirmedMicros: 0,
+      });
+      return accepted.length;
+    };
+    const full = await reserve(cap);
+    const regional = await reserve(GEMINI_REGIONAL_MIN_SERVICE_CEILING_MICROS);
+    expect([full, regional]).toEqual([1, 13]);
+    console.info(`Gemini ledger capacity: reached=28 triggered=${full + regional} adversarialRejected=${28 - full - regional}`);
   });
 });
 

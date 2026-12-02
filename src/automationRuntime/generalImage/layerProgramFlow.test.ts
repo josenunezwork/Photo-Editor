@@ -3008,9 +3008,10 @@ it.each(['Recolor the cabinet blue.', 'Ground the composite with a contact shado
     const source = makeSolidRaster(64, 64, 135, 135, 135);
     const atlas = makeAtlas(64, 64, { badge: makeBoxMask(64, 64, 24, 24, 40, 40) }, {});
     const execute = vi.fn<RunSourceFn>((_operation, crop) => crop);
-    await runLayerProgramFlow({
+    const outcome = await runLayerProgramFlow({
       programId: 'local-first', sourceSha256: 'a'.repeat(64), goal, workingSource: source,
       scene: baseScene, atlas, pace: 'until-complete', sharePreviews: true, imageServicesAllowed: true, steerEpoch: 0,
+      initialGenerativeAdmission: false,
       signal: new AbortController().signal, isSteerEpochCurrent: () => true, groundQuery: okGroundQuery,
       runSource: execute, review: async () => ({ state: 'clean', doubts: [] }),
       propose: async context => {
@@ -3020,6 +3021,7 @@ it.each(['Recolor the cabinet blue.', 'Ground the composite with a contact shado
           pre: [{ id: 'patch', kind: 'patch', where: { part: 'badge' }, detail: 'none', source: { generative: { prompt: goal, refs: [] } } }] };
       },
     });
+    expect(outcome).toMatchObject({ status: 'cannot-meet', modelCalls: 1, repairSteps: 0, program: null });
     expect(execute).not.toHaveBeenCalled();
   },
 );

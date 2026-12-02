@@ -136,7 +136,7 @@ describe('GeneralImageTaskController approved reference photo consent & digest r
     const refA = solidAsset('ref-locker', 'lockers-see-through.png', 'reference', 4, 4, [20, 40, 80, 255]);
 
     await controller.start({
-      goal: 'Match the marked panel to the reference',
+      goal: 'Use the image model to match the marked panel to the reference',
       assets: [source, mask, refA],
       binding: { documentId: 'doc-1', revision: 1, generation: 1 },
       sourceKey: 'doc-1',
@@ -248,7 +248,7 @@ describe('GeneralImageTaskController approved reference photo consent & digest r
     vi.mocked(canvas.capture).mockResolvedValue({ asset: source, binding, sourceKey: 'doc-1' });
     try {
       await active.start({
-        goal: 'Match the marked panel to the reference',
+        goal: 'Use the image model to match the marked panel to the reference',
         assets: [source, mask, reference],
         binding, sourceKey: 'doc-1', areaEdit: true, areaOrigin: 'person', sharePreviews: false,
         maxImageCostMicros: 4_000_000, maxModelCostMicros: 2_000_000,
@@ -259,7 +259,7 @@ describe('GeneralImageTaskController approved reference photo consent & digest r
       if (route === 'assignment continuation') {
         active.stop();
         await vi.waitFor(() => expect(active.getSnapshot().canContinue).toBe(true));
-        await active.continueAssignment('Try a new edit on this area.');
+        await active.continueAssignment('Use the image model for a new edit on this area.');
       } else {
         await generalImageFollowups(active)!.send('Try again');
       }

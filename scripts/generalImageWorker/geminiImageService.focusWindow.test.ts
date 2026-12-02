@@ -88,7 +88,7 @@ describe('Gemini focus window edits', () => {
     const imageService = await adapter.status(signal());
     const scoped = { ...base, prompt, source: asset('source', source), mask: asset('mask', mask),
       imageService, cropOnly: true as const, maxCostMicros: 250_000 };
-    await expect(adapter.imageEdit({ ...scoped, quality: 'high' }, signal())).rejects.toMatchObject({
+    await expect(adapter.imageEdit({ ...scoped, quality: 'low', maxCostMicros: 90_000 }, signal())).rejects.toMatchObject({
       dispatch: 'notSent', reason: 'allowance-insufficient',
     });
     expect(sent).toHaveLength(0);

@@ -20,7 +20,7 @@ import { resolveClaudeCliRoutes } from './claudeCliProvider';
 import { CODEX_CLI_EFFORTS, CODEX_CLI_FAST_SERVICE_TIER } from './codexCliProcess';
 import { resolveCodexCliRoutes } from './codexCliProvider';
 import { GENERAL_IMAGE_DOCKER_IMAGE } from './dockerRunner';
-import { GEMINI_IMAGE_MIN_RESERVATION_MICROS } from './geminiImageService';
+import { GEMINI_IMAGE_MIN_RESERVATION_MICROS, GEMINI_REGIONAL_MIN_SERVICE_CEILING_MICROS } from './geminiImageService';
 import {
   GENERAL_IMAGE_DEFAULT_MODEL_SERVICE_TIER,
   GENERAL_IMAGE_MAX_PLANNER_TURN_TIMEOUT_SEC,
@@ -120,17 +120,19 @@ export function mergeEngineSettings(args: readonly string[], settings: EngineSet
 }
 
 /** Supplies normal-engine defaults after saved and command-line choices have been merged. */
-export function defaultEngineImageService(args: readonly string[]): string[] {
+export function defaultEngineImageService(args: readonly string[], available: Readonly<{ hasGeminiKey: boolean; hasOpenAIKey: boolean }>): string[] {
   const result = [...args];
   const configuredProvider = flag(args, 'image-provider');
   const configuredOrder = flag(args, 'image-providers');
   if (configuredProvider === 'none') return result;
-  if (!args.includes('--image-provider') && !args.includes('--image-providers')) {
-    result.push('--image-provider', flag(args, 'planner-provider') === 'gemini' ? 'gemini' : 'openai');
+  const automatic = !args.includes('--image-provider') && !args.includes('--image-providers');
+  if (automatic) {
+    if (available.hasGeminiKey && available.hasOpenAIKey) result.push('--image-providers', 'gemini,openai');
+    else if (available.hasGeminiKey || available.hasOpenAIKey) result.push('--image-provider', available.hasGeminiKey ? 'gemini' : 'openai');
+    else return [...result, '--image-provider', 'none'];
   }
   if (!args.includes('--image-cost-micros')) {
-    const provider = configuredProvider ?? configuredOrder ?? flag(result, 'image-provider');
-    const includesGemini = provider?.split(',').some(value => value.trim() === 'gemini') ?? false;
+    const includesGemini = (configuredProvider ?? configuredOrder)?.split(',').some(value => value.trim() === 'gemini');
     result.push('--image-cost-micros', includesGemini ? String(GEMINI_IMAGE_MIN_RESERVATION_MICROS) : '500000');
   }
   return result;
@@ -267,7 +269,9 @@ function parseImageServiceConfig(args: readonly string[], planner: string): Imag
   if (provider !== 'openai' && provider !== 'gemini') {
     return { kind: 'invalid', check: { name, ok: false, detail: `${provider} is not an image provider.`, fix: 'Set image-provider to gemini or openai, or remove image-cost-micros.' } };
   }
-  const minimum = (providers ?? [provider]).includes('gemini') ? GEMINI_IMAGE_MIN_RESERVATION_MICROS : 1;
+  const minimum = (providers ?? [provider]).includes('gemini')
+    ? flag(args, 'image-original-reference') === 'enabled' ? GEMINI_IMAGE_MIN_RESERVATION_MICROS : GEMINI_REGIONAL_MIN_SERVICE_CEILING_MICROS
+    : 1;
   if (!Number.isSafeInteger(ceiling) || ceiling < minimum || ceiling > 100_000_000) {
     return { kind: 'invalid', check: { name, ok: false, detail: `image-cost-micros ${raw} is not a per-request ceiling the ${provider} image service accepts.`, fix: `Set image-cost-micros to a whole number of micro-dollars from ${String(minimum)} to 100000000.` } };
   }
@@ -572,8 +576,29 @@ export async function engineDoctor(args: readonly string[], ports: EngineDoctorP
 
 /** Resolves the same launch arguments for doctor and the worker, including a credential-only local fallback. */
 export async function prepareEngineLaunch(args: readonly string[], ports: EngineDoctorPorts): Promise<{ args: string[]; checks: EngineCheck[] }> {
-  const prepared = defaultEngineImageService(args);
+  const automatic = !args.includes('--image-provider') && !args.includes('--image-providers');
+  let hasGeminiKey = false, hasOpenAIKey = false;
+  let discoveryFailure: CredentialFailure | null = null;
+  if (automatic) {
+    // The ready-only session API requires every requested alias. Probe separately to discover a usable single provider.
+    const discover = (provider: 'gemini' | 'openai') =>
+      resolveDoctorCredentials(args, 'codex-cli', null, { kind: 'on', provider, ceiling: 500_000 }, ports);
+    const [gemini, openai] = await Promise.all([discover('gemini'), discover('openai')]);
+    hasGeminiKey = gemini.hasGeminiKey;
+    hasOpenAIKey = openai.hasOpenAIKey;
+    discoveryFailure = [gemini.failure, openai.failure].find(failure => failure !== null && !UNAVAILABLE_DETAIL.test(failure.detail)) ?? null;
+  }
+  const prepared = defaultEngineImageService(args, { hasGeminiKey, hasOpenAIKey });
   const checks = await engineDoctor(prepared, ports);
+  if (discoveryFailure) {
+    const failed: EngineCheck = { name: 'Image service', ok: false, detail: discoveryFailure.detail, fix: discoveryFailure.fix };
+    return { args: prepared, checks: checks.map(check => check.name === failed.name ? failed : check) };
+  }
+  if (automatic && !hasGeminiKey && !hasOpenAIKey && !args.includes('--image-cost-micros') && !args.includes('--image-best-of')) {
+    return { args: prepared, checks: checks.map(check => check.name === 'Image service'
+      ? { ...check, detail: 'Unavailable: no image provider credentials were found. Tasks use local tools until credentials are available.' }
+      : check) };
+  }
   const config = parseImageServiceConfig(prepared, flag(prepared, 'planner-provider') ?? 'openai');
   const imageCheck = checks.find(check => check.name === 'Image service');
   if (config.kind !== 'on' || !imageCheck || imageCheck.ok) return { args: prepared, checks };
@@ -611,8 +636,8 @@ function imageServiceChargeNote(provider: 'openai' | 'gemini', recorded: readonl
   if (provider === 'gemini') {
     const minimum = dollars(GEMINI_IMAGE_MIN_RESERVATION_MICROS);
     return typical !== null
-      ? `Gemini reserves at least ${minimum} per image request; typical recorded charge is ${dollars(typical)} and is taken from the provider’s own report.`
-      : `Gemini reserves at least ${minimum} per image request; actual charges are typically lower and are taken from the provider’s own report.`;
+      ? `Gemini needs ${minimum} available for full-photo or reference requests. Regional edits can use a smaller allowance. Typical recorded charge is ${dollars(typical)} from the provider’s own report.`
+      : `Gemini needs ${minimum} available for full-photo or reference requests. Regional edits can use a smaller allowance. Actual charges are taken from the provider’s own report.`;
   }
   return typical !== null
     ? `Typical recorded charge is ${dollars(typical)} and is taken from the provider’s own report.`

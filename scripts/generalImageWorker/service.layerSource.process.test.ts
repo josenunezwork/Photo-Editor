@@ -5,12 +5,14 @@ import { createServer } from 'node:net';
 import { promisify } from 'node:util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildTier0SceneModel, createScenePartMaskHandle, pixelBoxToNormalizedBox } from '@/lib/automation/generalImage/sceneModel';
-import type { NormRect, PixelRect } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { NormRect, PixelRect, Raster } from '@/lib/automation/generalImage/layerProgramTypes';
 import type { ScenePartKind } from '@/lib/automation/generalImage/sceneModelTypes';
 import { createLayerRenderCache, executeLayerProgram } from '@/lib/automation/generalImage/layerProgramRunner';
 import { issueLayerProgramFrameKeep } from '@/lib/automation/generalImage/layerProgramKeep';
 import { renderRetainedOperationRaster } from '@/lib/automation/generalImage/operationPlanRunner';
 import { createGeneralImageProgramWorkerSources } from '@/automationRuntime/generalImage/generalImageProgramWorkerSources';
+import * as workerSources from '@/automationRuntime/generalImage/generalImageProgramWorkerSources';
+import * as spendLedger from '@/automationRuntime/generalImage/generalImageSpendLedger';
 import { adaptResolveMatteForRunner, createSceneModelQueryResolver } from '@/automationRuntime/generalImage/layerProgramFlow';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
 import { createGeneralImageWorkerClient } from '@/lib/automation/generalImage/client';
@@ -35,6 +37,7 @@ import {
   type GeneralImageExperimentRequest,
   type GeneralImageModelRequest,
   type GeneralImageProposal,
+  type GeneralImageServiceRequest,
 } from '@/lib/automation/generalImage/types';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { generalImageTestTurn } from '@/test/generalImageModelFixture';
@@ -48,6 +51,9 @@ import {
 } from './pythonToolContext';
 import { forge, resolveSafeDevPhotoPath } from '../engine-eval/forge';
 import { createGeneralImageWorkerService, type GeneralImageComputeRunner, type GeneralImageWorkerBackend } from './service';
+import { createImageProviderFallback } from './imageProviderFallback';
+import { createGeneralImageMixedBackend } from './mixedBackend';
+import { ImageServiceFailure } from './imageServiceFailure';
 
 const execFileAsync = promisify(execFile);
 
@@ -209,18 +215,23 @@ async function startLoopbackWorker(options: {
   readonly runner: GeneralImageComputeRunner;
   readonly propose: GeneralImageWorkerBackend['propose'];
   readonly localSkills?: boolean;
+  readonly imageProviders?: ReturnType<typeof createImageProviderFallback>;
 }) {
   const port = await freePort();
+  const planner: GeneralImageWorkerBackend = {
+    status: async () => candidateFixtureStatus,
+    propose: options.propose,
+    imageEdit: vi.fn(),
+  };
+  const providers = options.imageProviders;
   activeService = createGeneralImageWorkerService({
     origin: TEST_ORIGIN,
     port,
     token: TEST_TOKEN,
     experimentalLocalSkills: options.localSkills ?? true,
-    backend: {
-      status: async () => candidateFixtureStatus,
-      propose: options.propose,
-      imageEdit: vi.fn(),
-    },
+    backend: providers ? createGeneralImageMixedBackend({
+      planner, imageService: providers.service, providerRefusal: providers.refusal,
+    }) : planner,
     runner: options.runner,
   });
   await activeService.listen();
@@ -236,6 +247,101 @@ async function startLoopbackWorker(options: {
   const worker = createGeneralImageWorkerClient(`http://127.0.0.1:48732#${TEST_TOKEN}`);
   return { worker, port };
 }
+
+it.each(['gemini', 'openai'] as const)('keeps a local first plan and dispatches regional holds through the loopback worker (%s)', async provider => {
+  const { asset, markBox: roi, cleanData } = makePeriodicStripedPhoto(128, 128);
+  const size = { width: asset.width, height: asset.height };
+  const alpha = new Uint8Array(roi.width * roi.height).fill(255);
+  const maskPixels = new Uint8Array(asset.width * asset.height);
+  const brushPixels = new Uint8Array(maskPixels.length * 4);
+  for (let y = roi.y; y < roi.y + roi.height; y++) {
+    maskPixels.fill(255, y * asset.width + roi.x, y * asset.width + roi.x + roi.width);
+    brushPixels.fill(255, (y * asset.width + roi.x) * 4, (y * asset.width + roi.x + roi.width) * 4);
+  }
+  const mask: GeneralImageAsset = { id: 'mask', name: 'Brushed sticker', role: 'mask',
+    ...encodeGeneralImagePixels(size.width, size.height, brushPixels)! };
+  const gemini = { provider: 'gemini', model: 'gemini-nano-banana-2.1',
+    maxCostMicrosPerCall: 1_500_000, executionRevision: 'gemini-image-jpeg-full-frame-auto-v4' };
+  const openai = { provider: 'openai', model: 'gpt-image-1',
+    executionRevision: 'openai-image-png-v5', maxCostMicrosPerCall: 1_500_000 };
+  const descriptor = provider === 'gemini' ? gemini : openai;
+  const hold = 150_000;
+  const allowance = 2_000_000;
+  const settled = encodeGeneralImagePixels(asset.width, asset.height, cleanData)!;
+  const imageEdit = vi.fn(async (request: GeneralImageServiceRequest) => {
+    if (request.maxCostMicros < 100_000) throw new ImageServiceFailure('billing', 'notSent');
+    return { pixels: settled, summary: 'Offline crop receipt.', measurements: {},
+      chargedMicros: request.maxCostMicros, costStatus: 'upper-bound' as const };
+  });
+  const routes = createImageProviderFallback(['gemini', 'openai'], name => ({
+    status: async () => {
+      if (name === 'gemini' && provider === 'openai') throw new ImageServiceFailure('model-unavailable', 'notSent');
+      return name === 'gemini' ? gemini : openai;
+    },
+    imageEdit,
+  }));
+  const propose = vi.fn<GeneralImageWorkerBackend['propose']>(async request => generalImageTestTurn(request,
+    request.layerProgram?.mode === 'review'
+      ? { kind: 'layer-program-review', findings: [], summary: 'Looked good.' }
+      : { kind: 'layer-program-plan', queries: [], reframe: null, post: [], summary: 'Clean the mark locally.',
+        intent: [{ id: 'edit', layerId: 'patch', say: 'Remove the sticker.' }],
+        pre: [{ id: 'patch', kind: 'patch', where: { pick: 1 }, detail: 'none', source: { fill: [104, 112, 116] } }] }));
+  const { worker } = await startLoopbackWorker({ runner: createRealPythonRunner(), propose, imageProviders: routes });
+  const ledgerFactory = vi.spyOn(spendLedger, 'createGeneralImageSpendLedger');
+  const sourceFactory = vi.spyOn(workerSources, 'createGeneralImageProgramWorkerSources');
+  const controller = createGeneralImageTaskController(worker, { capture: vi.fn(), publish: vi.fn() }, {
+    layerProgramHooks: {
+      buildSceneAndAtlas: () => ({
+        scene: { native: size, working: size, backdrop: 'plain', subject: null, tilt: null, corners: [],
+          logoReference: false, upscale: false, generativeEditAvailable: true,
+          parts: [{ id: 'sticker', pick: 1, kind: 'mark', label: 'Sticker', reliable: true,
+            box: pixelBoxToNormalizedBox(roi, size) }] },
+        atlas: { workingSize: size, nativeSize: size, getMask: () => maskPixels,
+          isReliable: () => true, listParts: () => ['sticker'], listPicks: () => [1] },
+      }),
+    },
+  });
+  try {
+    await controller.start({ goal: 'Remove this sticker', assets: [asset, mask], areaEdit: true, areaOrigin: 'person', requireInitialPlan: true,
+      binding: { documentId: 'striped-panel', revision: 1, generation: 1 },
+      sourceKey: 'striped', sharePreviews: false, maxImageCostMicros: allowance, maxModelCostMicros: 2_000_000 });
+    const local = controller.getSnapshot();
+    expect(local.selectedCandidateId, local.error ?? local.summary).not.toBeNull();
+    expect(propose).toHaveBeenCalledOnce();
+    expect(propose.mock.calls[0]![0]).toMatchObject({
+      imageService: descriptor, imageServicesAllowed: true, layerProgram: { refusedRungs: ['source:generative'] },
+    });
+    expect(imageEdit).not.toHaveBeenCalled();
+
+    const ledger = ledgerFactory.mock.results[0]!.value as ReturnType<typeof spendLedger.createGeneralImageSpendLedger>;
+    const { dispatchGenerativeSource } = sourceFactory.mock.calls[0]![1];
+    const request = { prompt: 'Continue the striped surface inside the region.', refs: [], ring: new Uint8Array(alpha.length),
+      rgbCrop: { width: roi.width, height: roi.height, roi, data: new Uint8Array(alpha.length * 4) }, alpha };
+    const admitted = 13;
+    for (let call = 0; call < admitted; call++) {
+      // Isolate task allowance from the independent one-paid-image policy for each authorized turn.
+      ledger.startTurn(1);
+      await expect(dispatchGenerativeSource({ ...request, cropOnly: true }, null)).resolves.toMatchObject({ roi });
+      expect(imageEdit.mock.lastCall?.[0].maxCostMicros).toBe(hold);
+    }
+    expect(imageEdit.mock.calls.map(([input]) => input.maxCostMicros)).toEqual(Array(admitted).fill(hold));
+    expect(imageEdit.mock.calls.every(([input]) => input.cropOnly && input.quality === 'low' && input.imageService?.provider === provider)).toBe(true);
+    expect((await worker.spendLedger!(local.assignmentId!, new AbortController().signal)).assignment).toMatchObject({
+      allowanceMicros: allowance, settledMicros: admitted * hold, heldMicros: 0, remainingMicros: 50_000,
+      calls: Array.from({ length: admitted }, () => expect.objectContaining({ reservedMicros: hold, status: 'settled' })),
+    });
+    ledger.startTurn(1);
+    await expect(dispatchGenerativeSource(request, null)).rejects.toMatchObject({ sourceKind: 'source:generative' });
+    expect(imageEdit).toHaveBeenCalledTimes(admitted);
+    await expect(dispatchGenerativeSource({ ...request, cropOnly: true }, null)).rejects.toMatchObject({ sourceKind: 'source:generative' });
+    expect(imageEdit.mock.lastCall?.[0].maxCostMicros).toBe(50_000);
+    console.info(`loopback ${provider}: reached=${admitted + 2} triggered=${admitted} adversarialRejected=2`);
+  } finally {
+    controller.dispose();
+    ledgerFactory.mockRestore();
+    sourceFactory.mockRestore();
+  }
+});
 
 const groundingReceiptReplays = [
   {
@@ -816,7 +922,7 @@ describe('worker /v1/layer-source real loopback execution & refusal routing', ()
       execution, sourcePixels: source, nativeSize,
     })!;
     const kept = renderRetainedOperationRaster(native, keep.frameKeep.operationRaster!);
-    const verify = (before: typeof working, after: typeof working, scale: number) => {
+    const verify = (before: Raster, after: Raster, scale: number) => {
       let outsideChanges = 0;
       let cloned = 0;
       for (let i = 0; i < before.width * before.height; i++) {

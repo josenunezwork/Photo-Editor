@@ -1231,7 +1231,11 @@ describe('generalImageTaskController LayerProgram integration', () => {
       expect(snap.phase).toBe('ready');
       expect(propose).toHaveBeenCalledTimes(2); // 1 Plan + 1 stateless L3 Review
     } else {
-      expect(snap.layerProgram?.attempts).toContainEqual(expect.objectContaining({ outcome: 'refused', sourceKind: 'source:generative' }));
+      expect(propose).toHaveBeenCalledOnce();
+      expect(propose.mock.calls[0]?.[0]).toMatchObject({
+        layerProgram: { mode: 'plan', refusedRungs: ['source:generative'] },
+      });
+      expect(snap.layerProgram).toBeUndefined();
     }
     controller.dispose();
   });
