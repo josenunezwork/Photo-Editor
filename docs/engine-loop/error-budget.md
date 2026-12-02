@@ -161,45 +161,45 @@ At 1:1, `badge-22` regained the right-hand lock that main erased. `periodic-27` 
 
 | Case | Floor route | Floor ink | Floor shadow | 1:1 crop |
 | --- | --- | --- | --- | --- |
-| shadow-01 | baseline | 9.69 | 4.31 | [PNG](../../.tmp/p26oracle/crops/shadow-01.png) |
-| shadow-02 | donor | 8.00 | 5.97 | [PNG](../../.tmp/p26oracle/crops/shadow-02.png) |
-| shadow-03 | baseline | 6.77 | 5.49 | [PNG](../../.tmp/p26oracle/crops/shadow-03.png) |
-| shadow-05 | baseline/before-refine | 9.27 | 5.58 | [PNG](../../.tmp/p26oracle/crops/shadow-05.png) |
-| shadow-08 | baseline | 6.03 | 4.09 | [PNG](../../.tmp/p26oracle/crops/shadow-08.png) |
-| badge-21 | donor | 6.40 | — | [PNG](../../.tmp/p26oracle/crops/badge-21.png) |
-| badge-22 | donor | 11.84 | — | [PNG](../../.tmp/p26oracle/crops/badge-22.png) |
-| badge-24 | baseline | 19.54 | — | [PNG](../../.tmp/p26oracle/crops/badge-24.png) |
-| badge-25 | baseline | 9.40 | — | [PNG](../../.tmp/p26oracle/crops/badge-25.png) |
-| badge-26 | baseline | 8.86 | — | [PNG](../../.tmp/p26oracle/crops/badge-26.png) |
-| periodic-27 | baseline | 20.91 | — | [PNG](../../.tmp/p26oracle/crops/periodic-27.png) |
-| periodic-28 | donor | 8.63 | — | [PNG](../../.tmp/p26oracle/crops/periodic-28.png) |
-| tight-shadow-stack-33 | lama | 21.00 | 17.70 | [PNG](../../.tmp/p26oracle/crops/tight-shadow-stack-33.png) |
-| tight-shadow-stack-34 | lama | 17.96 | 15.58 | [PNG](../../.tmp/p26oracle/crops/tight-shadow-stack-34.png) |
-| tight-shadow-stack-35 | donor | 12.17 | 10.94 | [PNG](../../.tmp/p26oracle/crops/tight-shadow-stack-35.png) |
-| tight-shadow-stack-36 | baseline | 8.94 | 6.01 | [PNG](../../.tmp/p26oracle/crops/tight-shadow-stack-36.png) |
-| tight-shadow-stack-37 | baseline | 5.03 | 2.56 | [PNG](../../.tmp/p26oracle/crops/tight-shadow-stack-37.png) |
-| tight-shadow-stack-38 | baseline | 6.59 | 3.53 | [PNG](../../.tmp/p26oracle/crops/tight-shadow-stack-38.png) |
-| diagonal-multi-surface-45 | baseline | 6.32 | — | [PNG](../../.tmp/p26oracle/crops/diagonal-multi-surface-45.png) |
-| native-49 | lama | 13.64 | — | [PNG](../../.tmp/p26oracle/crops/native-49.png) |
-| native-51 | baseline/before-refine | 7.81 | — | [PNG](../../.tmp/p26oracle/crops/native-51.png) |
-| v2-shadow-1-find | baseline/before-refine | 4.76 | 34.00 | [PNG](../../.tmp/p26oracle/crops/v2-shadow-1-find.png) |
-| v2-shadow-1-mark-stroke | baseline/before-refine | 4.76 | 34.00 | [PNG](../../.tmp/p26oracle/crops/v2-shadow-1-mark-stroke.png) |
-| v2-shadow-2-find | baseline/before-refine | 6.78 | 5.81 | [PNG](../../.tmp/p26oracle/crops/v2-shadow-2-find.png) |
-| v2-shadow-2-mark-stroke | baseline/before-refine | 6.78 | 5.81 | [PNG](../../.tmp/p26oracle/crops/v2-shadow-2-mark-stroke.png) |
-| v2-native-1 | baseline/before-refine | 20.34 | 24.03 | [PNG](../../.tmp/p26oracle/crops/v2-native-1.png) |
-| v2-native-2 | no-hf-detail | 23.16 | — | [PNG](../../.tmp/p26oracle/crops/v2-native-2.png) |
-| v2-native-3 | baseline/before-refine | 7.71 | 5.24 | [PNG](../../.tmp/p26oracle/crops/v2-native-3.png) |
-| v2-r01-grey-grille-price-tag | donor | 26.80 | — | [PNG](../../.tmp/p26oracle/crops/v2-r01-grey-grille-price-tag.png) |
-| v2-r02-tan-grille-sticker | donor | 33.18 | — | [PNG](../../.tmp/p26oracle/crops/v2-r02-tan-grille-sticker.png) |
-| v2-r03-blue-door-joins-stock-label | match-ring | 7.69 | — | [PNG](../../.tmp/p26oracle/crops/v2-r03-blue-door-joins-stock-label.png) |
-| v2-r04-wood-door-seam-price-tag | donor | 11.32 | — | [PNG](../../.tmp/p26oracle/crops/v2-r04-wood-door-seam-price-tag.png) |
-| v2-r05-cubby-trim-sale-mark | match-ring | 31.80 | — | [PNG](../../.tmp/p26oracle/crops/v2-r05-cubby-trim-sale-mark.png) |
-| v2-r06-wood-panel-inventory-label | match-ring | 5.82 | — | [PNG](../../.tmp/p26oracle/crops/v2-r06-wood-panel-inventory-label.png) |
-| v2-r07-mailbox-vents-sale-mark | donor | 7.69 | — | [PNG](../../.tmp/p26oracle/crops/v2-r07-mailbox-vents-sale-mark.png) |
-| v2-r08-brushed-lock-parts-label | match-ring | 31.67 | — | [PNG](../../.tmp/p26oracle/crops/v2-r08-brushed-lock-parts-label.png) |
-| v2-r09-ribbed-metal-price-tag | donor | 6.22 | — | [PNG](../../.tmp/p26oracle/crops/v2-r09-ribbed-metal-price-tag.png) |
-| v2-r10-white-margin-sticker | match-ring | 7.34 | — | [PNG](../../.tmp/p26oracle/crops/v2-r10-white-margin-sticker.png) |
-| v2-r12-see-through-inventory-caption | baseline | 12.56 | — | [PNG](../../.tmp/p26oracle/crops/v2-r12-see-through-inventory-caption.png) |
+| shadow-01 | baseline | 9.69 | 4.31 | `.tmp/p26oracle/crops/shadow-01.png` |
+| shadow-02 | donor | 8.00 | 5.97 | `.tmp/p26oracle/crops/shadow-02.png` |
+| shadow-03 | baseline | 6.77 | 5.49 | `.tmp/p26oracle/crops/shadow-03.png` |
+| shadow-05 | baseline/before-refine | 9.27 | 5.58 | `.tmp/p26oracle/crops/shadow-05.png` |
+| shadow-08 | baseline | 6.03 | 4.09 | `.tmp/p26oracle/crops/shadow-08.png` |
+| badge-21 | donor | 6.40 | — | `.tmp/p26oracle/crops/badge-21.png` |
+| badge-22 | donor | 11.84 | — | `.tmp/p26oracle/crops/badge-22.png` |
+| badge-24 | baseline | 19.54 | — | `.tmp/p26oracle/crops/badge-24.png` |
+| badge-25 | baseline | 9.40 | — | `.tmp/p26oracle/crops/badge-25.png` |
+| badge-26 | baseline | 8.86 | — | `.tmp/p26oracle/crops/badge-26.png` |
+| periodic-27 | baseline | 20.91 | — | `.tmp/p26oracle/crops/periodic-27.png` |
+| periodic-28 | donor | 8.63 | — | `.tmp/p26oracle/crops/periodic-28.png` |
+| tight-shadow-stack-33 | lama | 21.00 | 17.70 | `.tmp/p26oracle/crops/tight-shadow-stack-33.png` |
+| tight-shadow-stack-34 | lama | 17.96 | 15.58 | `.tmp/p26oracle/crops/tight-shadow-stack-34.png` |
+| tight-shadow-stack-35 | donor | 12.17 | 10.94 | `.tmp/p26oracle/crops/tight-shadow-stack-35.png` |
+| tight-shadow-stack-36 | baseline | 8.94 | 6.01 | `.tmp/p26oracle/crops/tight-shadow-stack-36.png` |
+| tight-shadow-stack-37 | baseline | 5.03 | 2.56 | `.tmp/p26oracle/crops/tight-shadow-stack-37.png` |
+| tight-shadow-stack-38 | baseline | 6.59 | 3.53 | `.tmp/p26oracle/crops/tight-shadow-stack-38.png` |
+| diagonal-multi-surface-45 | baseline | 6.32 | — | `.tmp/p26oracle/crops/diagonal-multi-surface-45.png` |
+| native-49 | lama | 13.64 | — | `.tmp/p26oracle/crops/native-49.png` |
+| native-51 | baseline/before-refine | 7.81 | — | `.tmp/p26oracle/crops/native-51.png` |
+| v2-shadow-1-find | baseline/before-refine | 4.76 | 34.00 | `.tmp/p26oracle/crops/v2-shadow-1-find.png` |
+| v2-shadow-1-mark-stroke | baseline/before-refine | 4.76 | 34.00 | `.tmp/p26oracle/crops/v2-shadow-1-mark-stroke.png` |
+| v2-shadow-2-find | baseline/before-refine | 6.78 | 5.81 | `.tmp/p26oracle/crops/v2-shadow-2-find.png` |
+| v2-shadow-2-mark-stroke | baseline/before-refine | 6.78 | 5.81 | `.tmp/p26oracle/crops/v2-shadow-2-mark-stroke.png` |
+| v2-native-1 | baseline/before-refine | 20.34 | 24.03 | `.tmp/p26oracle/crops/v2-native-1.png` |
+| v2-native-2 | no-hf-detail | 23.16 | — | `.tmp/p26oracle/crops/v2-native-2.png` |
+| v2-native-3 | baseline/before-refine | 7.71 | 5.24 | `.tmp/p26oracle/crops/v2-native-3.png` |
+| v2-r01-grey-grille-price-tag | donor | 26.80 | — | `.tmp/p26oracle/crops/v2-r01-grey-grille-price-tag.png` |
+| v2-r02-tan-grille-sticker | donor | 33.18 | — | `.tmp/p26oracle/crops/v2-r02-tan-grille-sticker.png` |
+| v2-r03-blue-door-joins-stock-label | match-ring | 7.69 | — | `.tmp/p26oracle/crops/v2-r03-blue-door-joins-stock-label.png` |
+| v2-r04-wood-door-seam-price-tag | donor | 11.32 | — | `.tmp/p26oracle/crops/v2-r04-wood-door-seam-price-tag.png` |
+| v2-r05-cubby-trim-sale-mark | match-ring | 31.80 | — | `.tmp/p26oracle/crops/v2-r05-cubby-trim-sale-mark.png` |
+| v2-r06-wood-panel-inventory-label | match-ring | 5.82 | — | `.tmp/p26oracle/crops/v2-r06-wood-panel-inventory-label.png` |
+| v2-r07-mailbox-vents-sale-mark | donor | 7.69 | — | `.tmp/p26oracle/crops/v2-r07-mailbox-vents-sale-mark.png` |
+| v2-r08-brushed-lock-parts-label | match-ring | 31.67 | — | `.tmp/p26oracle/crops/v2-r08-brushed-lock-parts-label.png` |
+| v2-r09-ribbed-metal-price-tag | donor | 6.22 | — | `.tmp/p26oracle/crops/v2-r09-ribbed-metal-price-tag.png` |
+| v2-r10-white-margin-sticker | match-ring | 7.34 | — | `.tmp/p26oracle/crops/v2-r10-white-margin-sticker.png` |
+| v2-r12-see-through-inventory-caption | baseline | 12.56 | — | `.tmp/p26oracle/crops/v2-r12-see-through-inventory-caption.png` |
 
 ### Execution audit
 
@@ -213,4 +213,4 @@ The cast counters include attempts where the model has no cast or the solver can
 - `npm run typecheck` and `npm run typecheck:scripts` passed. Seven focused Vitest tests and sixteen Python tests passed. The controls cover one-byte adjacent changes, opposite-polarity ghosts, native scope, forbidden paths, parameter admission, directional blur and the pre-repair checkpoint.
 - The full replay took **55 minutes 31 seconds** after preparation. The longest measured-removal program contained **30,830 of 32,768** allowed characters, leaving **1,938**. The evaluator adds no editor runtime work or worker-program characters. Local LaMa inference ran inside the network-disabled worker. There were zero paid calls and zero access to held-out photos.
 - The 42 crop sheets were checked against the original crop dimensions. The four cases that passed with another tested mask were `v2-r03-blue-door-joins-stock-label`, `v2-r06-wood-panel-inventory-label`, `v2-r09-ribbed-metal-price-tag`, and `v2-r10-white-margin-sticker`. They remain listed because they failed under the prescribed perfect inputs.
-- Base engine `40bf5141d`. Evaluator revision `6ecd0fa532db5ddcaf96fd77e3905709f722075b`. Local worker `sha256:04fab6e4efb60e1297350ba0c9a07e3de998f1c8e16178e70778fcdd97f86924`. Raw study SHA-256 `3b632660a0f8f92d82cdf291a42e69e56635ed9dcf51e3e45d975ed1d8d8808d`. [Per-case and per-arm CSV](error-budget-cases.csv) · [Raw local study](../../.tmp/p26oracle/study.json)
+- Base engine `40bf5141d`. Evaluator revision `6ecd0fa532db5ddcaf96fd77e3905709f722075b`. Local worker `sha256:04fab6e4efb60e1297350ba0c9a07e3de998f1c8e16178e70778fcdd97f86924`. Raw study SHA-256 `3b632660a0f8f92d82cdf291a42e69e56635ed9dcf51e3e45d975ed1d8d8808d`. [Per-case and per-arm CSV](error-budget-cases.csv) · Raw local study: `.tmp/p26oracle/study.json`
