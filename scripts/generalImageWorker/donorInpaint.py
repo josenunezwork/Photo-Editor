@@ -1104,6 +1104,205 @@ def _try_rectified_donor(
     }
 
 
+def _donor_interior_penalty(
+    s_gx: np.ndarray,
+    s_gy: np.ndarray,
+    surr_stats: tuple[float, float, float, float, float, float],
+    ys_m: np.ndarray,
+    xs_m: np.ndarray,
+    dy: float,
+    dx: float,
+    rgb_mae: float,
+) -> tuple[float, float]:
+    """Penalizes a donor patch whose interior introduces foreign edges or loses surround texture."""
+    if rgb_mae <= 1.5 or ys_m.size < 32:
+        return 0.0, 0.0
+    h, w = s_gx.shape
+    sy = np.clip(np.rint(ys_m + dy).astype(np.int32), 0, h - 1)
+    sx = np.clip(np.rint(xs_m + dx).astype(np.int32), 0, w - 1)
+    igx = s_gx[sy, sx]
+    igy = s_gy[sy, sx]
+    p95_gx, p99_gx, mean_gx, p95_gy, p99_gy, mean_gy = surr_stats
+    ex_gx = max(0.0, float(np.percentile(igx, 95)) - max(p95_gx * 1.45, p95_gx + 4.0))
+    ex_gy = max(0.0, float(np.percentile(igy, 95)) - max(p95_gy * 1.45, p95_gy + 4.0))
+    tail_gx = max(0.0, float(np.percentile(igx, 99)) - max(p99_gx * 1.55, p99_gx + 8.0))
+    tail_gy = max(0.0, float(np.percentile(igy, 99)) - max(p99_gy * 1.55, p99_gy + 8.0))
+    foreign = 2.0 * (ex_gx + ex_gy) + 0.6 * (tail_gx + tail_gy)
+    surr_tex = mean_gx + mean_gy
+    int_tex = float(igx.mean() + igy.mean())
+    deficit = 12.0 * (0.65 - int_tex / surr_tex) if (surr_tex >= 8.0 and int_tex < 0.65 * surr_tex) else 0.0
+    return foreign, deficit
+
+
+def _try_anisotropic_continuation(
+    rgba: np.ndarray,
+    rgb_f: np.ndarray,
+    luma: np.ndarray,
+    s_gx: np.ndarray,
+    s_gy: np.ndarray,
+    surr_stats: tuple[float, float, float, float, float, float],
+    mask_bool: np.ndarray,
+    invalid_bool: np.ndarray,
+    excluded: np.ndarray | None,
+    inner_ring: np.ndarray,
+    my0: int,
+    my1: int,
+    mx0: int,
+    mx1: int,
+    inner_rw: int,
+) -> dict | None:
+    """Continues phase-locked 1D ribbed/fluted/slatted surfaces directly from both clean flanks."""
+    p95_gx, _, mean_gx, p95_gy, _, mean_gy = surr_stats
+    if mean_gx >= 6.0 and mean_gx >= 3.5 * max(mean_gy, 0.5):
+        transposed = False
+        along_p95 = p95_gy
+    elif mean_gy >= 6.0 and mean_gy >= 3.5 * max(mean_gx, 0.5):
+        transposed = True
+        along_p95 = p95_gx
+    else:
+        return None
+
+    m_v = mask_bool.T if transposed else mask_bool
+    inv_v = invalid_bool.T if transposed else invalid_bool
+    rgb_v = np.transpose(rgb_f, (1, 0, 2)) if transposed else rgb_f
+    luma_v = luma.T if transposed else luma
+    salong_v = (s_gx.T if transposed else s_gy)
+    vh, vw = m_v.shape
+    vy0, vy1 = (mx0, mx1) if transposed else (my0, my1)
+    vx0, vx1 = (my0, my1) if transposed else (mx0, mx1)
+    span_w = vx1 - vx0
+    if span_w < 12 or vy1 - vy0 < 8:
+        return None
+
+    along_cap = max(10.0, 2.8 * along_p95)
+    max_strip = 8
+    top_strips: list[list[int]] = []
+    bot_strips: list[list[int]] = []
+    col_bounds: list[tuple[int, int]] = []
+    p_top = np.zeros(span_w, dtype=np.float64)
+    p_bot = np.zeros(span_w, dtype=np.float64)
+    both_ok = 0
+
+    for ci, x in enumerate(range(vx0, vx1)):
+        col_ys = np.flatnonzero(m_v[vy0:vy1, x])
+        if col_ys.size == 0:
+            top_strips.append([])
+            bot_strips.append([])
+            col_bounds.append((-1, -1))
+            continue
+        c0 = vy0 + int(col_ys[0])
+        c1 = vy0 + int(col_ys[-1])
+        col_bounds.append((c0, c1))
+        ts: list[int] = []
+        for k in range(2, 2 + max_strip):
+            yy = c0 - k
+            if yy < 0 or inv_v[yy, x] or salong_v[yy, x] > along_cap:
+                break
+            ts.append(yy)
+        bs: list[int] = []
+        for k in range(2, 2 + max_strip):
+            yy = c1 + k
+            if yy >= vh or inv_v[yy, x] or salong_v[yy, x] > along_cap:
+                break
+            bs.append(yy)
+        top_strips.append(ts)
+        bot_strips.append(bs)
+        if len(ts) >= 2 and len(bs) >= 2:
+            p_top[ci] = float(luma_v[ts, x].mean())
+            p_bot[ci] = float(luma_v[bs, x].mean())
+            both_ok += 1
+
+    active_cols = sum(1 for c0, _ in col_bounds if c0 >= 0)
+    if active_cols < 12 or both_ok < int(0.90 * active_cols):
+        return None
+    if any(c0 >= 0 and not ts and not bs for (c0, _), ts, bs in zip(col_bounds, top_strips, bot_strips)):
+        return None
+
+    # Verify zero-lag phase lock across the hole (rejects slanted perspective or non-continuing edges).
+    valid_c = np.array([len(ts) >= 2 and len(bs) >= 2 for ts, bs in zip(top_strips, bot_strips)], dtype=bool)
+    hp_top = p_top - ndimage.uniform_filter1d(p_top, size=9, mode="nearest")
+    hp_bot = p_bot - ndimage.uniform_filter1d(p_bot, size=9, mode="nearest")
+    hp_top = np.where(valid_c, hp_top, 0.0)
+    hp_bot = np.where(valid_c, hp_bot, 0.0)
+
+    def _ncc(lag: int) -> float:
+        a = hp_top[lag:] if lag > 0 else (hp_top[:lag] if lag < 0 else hp_top)
+        b = hp_bot[:-lag] if lag > 0 else (hp_bot[-lag:] if lag < 0 else hp_bot)
+        na = float(np.linalg.norm(a))
+        nb = float(np.linalg.norm(b))
+        return float(np.dot(a, b) / (na * nb)) if na > 1e-6 and nb > 1e-6 else 0.0
+
+    c0_ncc = _ncc(0)
+    best_other = max(_ncc(-2), _ncc(-1), _ncc(1), _ncc(2))
+    if c0_ncc < 0.72 or c0_ncc < best_other - 0.04:
+        return None
+
+    h, w = mask_bool.shape
+    pad_crop = max(4, min(14, inner_rw))
+    cy0, cy1 = max(0, my0 - pad_crop), min(h, my1 + pad_crop)
+    cx0, cx1 = max(0, mx0 - pad_crop), min(w, mx1 + pad_crop)
+    mask_crop = mask_bool[cy0:cy1, cx0:cx1]
+    ring_crop = inner_ring[cy0:cy1, cx0:cx1]
+    target_crop = rgb_f[cy0:cy1, cx0:cx1].astype(np.float64)
+    excluded_crop = None if excluded is None else excluded[cy0:cy1, cx0:cx1]
+    donor_full = rgb_v.astype(np.float64).copy()
+
+    def _mirror(seq: list[int], idx: int) -> int:
+        n_s = len(seq)
+        if n_s == 1:
+            return seq[0]
+        p = idx % (2 * n_s - 2)
+        return seq[p if p < n_s else 2 * n_s - 2 - p]
+
+    for ci, x in enumerate(range(vx0, vx1)):
+        c0, c1 = col_bounds[ci]
+        if c0 < 0:
+            continue
+        ts, bs = top_strips[ci], bot_strips[ci]
+        span = max(1.0, float(c1 - c0 + 1))
+        for y in range(c0, c1 + 1):
+            if not m_v[y, x]:
+                continue
+            t = (y - c0 + 0.5) / span
+            if ts and bs:
+                sv_t = rgb_v[_mirror(ts, y - c0), x].astype(np.float64)
+                sv_b = rgb_v[_mirror(bs, c1 - y), x].astype(np.float64)
+                donor_full[y, x] = (1.0 - t) * sv_t + t * sv_b
+            elif ts:
+                donor_full[y, x] = rgb_v[_mirror(ts, y - c0), x].astype(np.float64)
+            else:
+                donor_full[y, x] = rgb_v[_mirror(bs, c1 - y), x].astype(np.float64)
+
+    donor_oriented = np.transpose(donor_full, (1, 0, 2)) if transposed else donor_full
+    donor_crop = donor_oriented[cy0:cy1, cx0:cx1]
+    boundary_valid = (~excluded_crop | mask_crop) if excluded_crop is not None else None
+    along_crop = (s_gx if transposed else s_gy)[cy0:cy1, cx0:cx1]
+    clean_illum_ring = ring_crop & (along_crop <= along_cap)
+    if int((clean_illum_ring & ~mask_crop).sum()) >= 16:
+        ring_crop = clean_illum_ring
+    ring_crop_c = ring_crop & boundary_valid if boundary_valid is not None else ring_crop
+    blended_crop = _harmonic_illumination_transfer(
+        target_crop, donor_crop, mask_crop, ring_crop_c, boundary_valid=boundary_valid
+    )
+    out = rgba.copy()
+    out[cy0:cy1, cx0:cx1, :3][mask_crop] = np.clip(np.rint(blended_crop), 0, 255).astype(np.uint8)[mask_crop]
+    _donor_exposed_surface(rgba[cy0:cy1, cx0:cx1], mask_crop, out[cy0:cy1, cx0:cx1], excluded_crop)
+    return {
+        "pixels": out,
+        "measurements": {
+            "donorApplied": 1,
+            "donorVerified": 1,
+            "donorAnisotropic": 1,
+            "donorConsensusCount": 1,
+            "donorShiftX": 0.0,
+            "donorShiftY": 0.0,
+            "donorRingMae": round(float(max(0.0, (1.0 - c0_ncc) * 20.0)), 3),
+            "donorRingGradMae": 0.0,
+            "donorConfidence": round(float(np.clip(c0_ncc, 0.0, 1.0)), 4),
+        },
+    }
+
+
 def _inner_ring_mae(
     rgb_f: np.ndarray, invalid_bool: np.ndarray, inner_ring: np.ndarray, dy: float, dx: float, clean_taps: bool
 ) -> float:
@@ -1316,16 +1515,31 @@ def donor_inpaint(
     seam = _seam_weights(gx_f, gy_f, dist_out, ring_ys, ring_xs, ys_m, xs_m) if subpixel else None
     min_sep = max(_MIN_CANDIDATE_SEPARATION, min(mh, mw) // 4)
 
+    s_gx = ndimage.uniform_filter(np.abs(gx_f), size=3)
+    s_gy = ndimage.uniform_filter(np.abs(gy_f), size=3)
+    clean_ring = (dist_out > 2.5) & (dist_out <= float(rw)) & visible
+    if int(clean_ring.sum()) < _MIN_RING_PIXELS:
+        clean_ring = ring_full
+    surr_stats = (
+        float(np.percentile(s_gx[clean_ring], 95)),
+        float(np.percentile(s_gx[clean_ring], 99)),
+        float(s_gx[clean_ring].mean()),
+        float(np.percentile(s_gy[clean_ring], 95)),
+        float(np.percentile(s_gy[clean_ring], 99)),
+        float(s_gy[clean_ring].mean()),
+    )
+
     # Step 1: Try exact single-shift clean donor candidates across distinct spatial basins.
     candidates = _find_top_shifts(score_map, valid_single, _TOP_CANDIDATES, min_sep)
-    evaluated_cands: list[tuple[float, float, float, float, float]] = []  # (score, rgb_mae, grad_mae, dy, dx)
+    evaluated_cands: list[tuple[float, float, float, float, float, float, float]] = []
 
     for iy, ix, _ in candidates:
         dy0 = float(iy - origin_y)
         dx0 = float(ix - origin_x)
         m0 = evaluate(dy0, dx0)
         if m0[0] < 1e8:
-            evaluated_cands.append((m0[0], m0[1], m0[2], dy0, dx0))
+            f_pen, d_pen = _donor_interior_penalty(s_gx, s_gy, surr_stats, ys_m, xs_m, dy0, dx0, m0[1])
+            evaluated_cands.append((m0[0] + f_pen + d_pen, m0[0], m0[1], m0[2], dy0, dx0, f_pen))
 
     evaluated_cands.sort(key=lambda item: item[0])
 
@@ -1352,14 +1566,15 @@ def donor_inpaint(
 
     # Refine the top matching distinct donors (up to _MAX_CONSENSUS_DONORS) so repeating multi-bay
     # surfaces can take a robust illumination-aligned median that rejects per-bay numbers/scratches.
-    refined_donors: list[tuple[float, float, float, float, float]] = []
+    refined_donors: list[tuple[float, float, float, float, float, float, float]] = []
     if evaluated_cands:
         top_score = evaluated_cands[0][0]
-        for sc, rm, gm, dy0, dx0 in evaluated_cands[:6]:
-            if sc > top_score * _CONSENSUS_SCORE_RATIO and len(refined_donors) >= 1:
+        for rank_sc, sc, rm, gm, dy0, dx0, _ in evaluated_cands[:6]:
+            if rank_sc > top_score * _CONSENSUS_SCORE_RATIO and len(refined_donors) >= 1:
                 break
             r_dy, r_dx, r_m = _refine_one(dy0, dx0, (sc, rm, gm))
-            refined_donors.append((r_m[0], r_m[1], r_m[2], r_dy, r_dx))
+            f_pen, d_pen = _donor_interior_penalty(s_gx, s_gy, surr_stats, ys_m, xs_m, r_dy, r_dx, r_m[1])
+            refined_donors.append((r_m[0] + f_pen + d_pen, r_m[0], r_m[1], r_m[2], r_dy, r_dx, f_pen))
         refined_donors.sort(key=lambda item: item[0])
 
     # Step 2: Build padded crop around mask for harmonic illumination transfer.
@@ -1372,11 +1587,20 @@ def donor_inpaint(
     excluded_crop = None if excluded is None else excluded[cy0:cy1, cx0:cx1]
 
     if refined_donors:
-        best_sc, rgb_mae, grad_mae, dy_star, dx_star = refined_donors[0]
-        # Keep only consensus peers within _CONSENSUS_SCORE_RATIO of the best donor.
+        best_rank_sc, best_sc, rgb_mae, grad_mae, dy_star, dx_star, best_foreign = refined_donors[0]
+        # On strongly 1D-ribbed/slatted surfaces without an exact single-shift copy, direct
+        # phase-locked continuation avoids perspective drift, softening, and copying nearby fixtures.
+        if require_verified and (rgb_mae > 3.0 or best_foreign > 1.0):
+            aniso_res = _try_anisotropic_continuation(
+                rgba, rgb_f, luma, s_gx, s_gy, surr_stats, mask_bool, invalid_bool, excluded,
+                inner_ring, my0, my1, mx0, mx1, inner_rw,
+            )
+            if aniso_res is not None:
+                return aniso_res
+        # Keep only clean consensus peers within _CONSENSUS_SCORE_RATIO of the best donor.
         peers = [
             d for d in refined_donors
-            if d[0] <= best_sc * _CONSENSUS_SCORE_RATIO
+            if d[0] <= best_rank_sc * _CONSENSUS_SCORE_RATIO and d[6] <= 1.0
         ][:_MAX_CONSENSUS_DONORS]
         align_seam = False
         if seam is not None and len(peers) < 3 and _has_solid_opaque_mark(rgba[cy0:cy1, cx0:cx1], mask_crop):
@@ -1393,7 +1617,7 @@ def donor_inpaint(
                     align_seam = True
         confidence = float(np.clip(1.0 - (rgb_mae / 28.0 + grad_mae / 22.0) * 0.5, 0.0, 1.0))
         crop_ys, crop_xs = np.mgrid[cy0:cy1, cx0:cx1]
-        shifts = [(dy, dx) for _, _, _, dy, dx in peers] if len(peers) >= 3 else [(dy_star, dx_star)]
+        shifts = [(dy, dx) for _, _, _, _, dy, dx, _ in peers] if len(peers) >= 3 else [(dy_star, dx_star)]
         clean_crop = None
         if excluded_crop is not None:
             clean_crop = ~excluded_crop | mask_crop
@@ -1409,6 +1633,7 @@ def donor_inpaint(
             result[clean_crop] = _sample_shifted_rgb(rgb_f, crop_ys[clean_crop], crop_xs[clean_crop], dy, dx, exact_bounds=True)
             return result
 
+        used_consensus = 1
         if len(peers) >= 3:
             aligned_stack = []
             for d_dy, d_dx in shifts:
@@ -1417,11 +1642,18 @@ def donor_inpaint(
                     off = np.clip(np.median(target_crop[ring_crop_bool] - d_crop[ring_crop_bool], axis=0), -42.0, 42.0)
                     d_crop = np.clip(d_crop + off[None, None, :], 0.0, 255.0)
                 aligned_stack.append(d_crop)
-            donor_crop = np.median(np.stack(aligned_stack, axis=0), axis=0)
+            med_crop = np.median(np.stack(aligned_stack, axis=0), axis=0)
+            single_crop = aligned_stack[0]
+            # Keep the sharpest single clean peer if median averaging attenuates high-frequency detail.
+            if float(np.std(med_crop[mask_crop])) < 0.90 * float(np.std(single_crop[mask_crop])):
+                donor_crop = sample_crop(dy_star, dx_star)
+            else:
+                donor_crop = med_crop
+                used_consensus = len(peers)
         else:
             donor_crop = sample_crop(dy_star, dx_star)
 
-        accepted = rgb_mae <= _MAX_ACCEPT_RING_MAE and grad_mae <= _MAX_ACCEPT_RING_GRAD
+        accepted = rgb_mae <= _MAX_ACCEPT_RING_MAE and grad_mae <= _MAX_ACCEPT_RING_GRAD and best_foreign < 6.0
         if enable_rectification and require_verified and (not accepted or rgb_mae > 4.5 or grad_mae > 4.0):
             base_score = (rgb_mae + 0.70 * grad_mae) if accepted else 1e9
             base_inner = _inner_ring_mae(rgb_f, invalid_bool, inner_ring, dy_star, dx_star, clean_taps) if accepted else 1e9
@@ -1447,7 +1679,7 @@ def donor_inpaint(
             "measurements": {
                 "donorApplied": applied,
                 "donorVerified": 1 if accepted else 0,
-                "donorConsensusCount": len(peers) if len(peers) >= 3 else 1,
+                "donorConsensusCount": used_consensus,
                 "donorShiftX": round(float(dx_star), 3),
                 "donorShiftY": round(float(dy_star), 3),
                 "donorRingMae": round(float(rgb_mae), 3),

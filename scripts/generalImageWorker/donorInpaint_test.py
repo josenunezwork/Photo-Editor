@@ -464,6 +464,96 @@ class DonorInpaintTest(unittest.TestCase):
         self.assertNotIn("donorRectified", adv_res["measurements"])
         np.testing.assert_array_equal(adv_res["pixels"], adv)
 
+    def test_ribbed_panel_continues_sharp_ribbing_without_copying_nearby_slot(self):
+        rng = np.random.default_rng(7)
+        h, w = 220, 200
+        yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+        # Vertical metallic ribbing (period 4 px) with vertical contrast gradient and sensor noise.
+        contrast = 34.0 - 0.04 * yy
+        luma = 172.0 + contrast * np.sin(xx * np.pi / 2.0) + rng.normal(0.0, 2.5, size=(h, w))
+        # Dark vertical door seams on left and right lock horizontal alignment to the same door.
+        luma[:, 22:25] = 28.0
+        luma[:, 175:178] = 28.0
+        # Recessed horizontal label slot directly below the sticker (like a mailbox door).
+        luma[132:135, 58:142] -= 48.0
+        luma[152:155, 58:142] += 36.0
+        luma[135:152, 58:61] -= 32.0
+        luma[135:152, 139:142] -= 32.0
+        truth = np.empty((h, w, 4), dtype=np.uint8)
+        truth[..., :3] = np.clip(np.rint(luma[..., None]), 0, 255).astype(np.uint8)
+        truth[..., 3] = 255
+
+        mask = np.zeros((h, w), dtype=bool)
+        mask[68:116, 48:152] = True
+        marked = truth.copy()
+        marked[mask, :3] = (244, 244, 244)
+
+        res = donor_inpaint(marked, mask)
+        out = res["pixels"]
+        self.assertEqual(res["measurements"]["donorApplied"], 1)
+        self.assertEqual(res["measurements"]["donorVerified"], 1)
+        np.testing.assert_array_equal(out[~mask], marked[~mask])
+        np.testing.assert_array_equal(out[..., 3], marked[..., 3])
+        # Interior must match clean vertical ribbing with zero copied horizontal slot edges.
+        out_luma = out[..., 1].astype(np.float32)
+        gy = np.abs(ndimage.sobel(out_luma, axis=0) / 8.0)
+        gx = np.abs(ndimage.sobel(out_luma, axis=1) / 8.0)
+        inner = ndimage.binary_erosion(mask, iterations=3)
+        self.assertLess(float(np.percentile(gy[inner], 95)), 6.0)
+        self.assertGreater(float(gx[inner].mean()), 0.85 * float(gx[20:55, 48:152].mean()))
+        mae = float(np.abs(out[mask, :3].astype(np.float32) - truth[mask, :3].astype(np.float32)).mean())
+        self.assertLess(mae, 6.0, f"Expected clean ribbed recovery without slot duplication, got MAE={mae:.2f}")
+
+    def test_single_shift_penalizes_foreign_interior_structure_on_isotropic_texture(self):
+        rng = np.random.default_rng(11)
+        h, w = 140, 300
+        yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+        phase = xx % 100
+        # 2D isotropic textured bays (anisotropy ~1) with mild realistic noise so rgb_mae > 1.5.
+        base = 152.0 + 14.0 * np.sin(yy / 3.5) * np.cos(phase / 3.5) + rng.normal(0.0, 2.5, size=(h, w))
+        base[:, 200:] += 10.0  # Right bay is slightly brighter, so ring score alone prefers left bay.
+        truth = np.empty((h, w, 4), dtype=np.uint8)
+        truth[..., :3] = np.clip(np.rint(base[..., None]), 0, 255).astype(np.uint8)
+        truth[..., 3] = 255
+
+        mask = np.zeros((h, w), dtype=bool)
+        mask[48:92, 128:172] = True
+        marked = truth.copy()
+        marked[mask, :3] = (240, 240, 240)
+        # Plant a high-contrast recessed hardware slot inside the left bay's shifted interior.
+        marked[64:76, 36:64, :3] = 42
+
+        res = donor_inpaint(marked, mask)
+        out = res["pixels"]
+        self.assertEqual(res["measurements"]["donorApplied"], 1)
+        self.assertGreater(res["measurements"]["donorShiftX"], 50.0, res["measurements"])
+        np.testing.assert_array_equal(out[~mask], marked[~mask])
+        self.assertEqual(int(np.count_nonzero(out[mask, 1] < 80)), 0)
+
+    def test_anisotropic_continuation_never_leaks_excluded_flank_pixels(self):
+        rng = np.random.default_rng(19)
+        h, w = 180, 160
+        yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+        luma = 170.0 + 30.0 * np.sin(xx * np.pi / 2.0) + rng.normal(0.0, 2.0, size=(h, w))
+        truth = np.empty((h, w, 4), dtype=np.uint8)
+        truth[..., :3] = np.clip(np.rint(luma[..., None]), 0, 255).astype(np.uint8)
+        truth[..., 3] = 255
+        mask = np.zeros((h, w), dtype=bool)
+        mask[68:112, 40:120] = True
+        excluded = np.zeros((h, w), dtype=bool)
+        excluded[58:66, 60:84] = True
+        fills = []
+        for colour in ((250, 24, 224), (2, 246, 240)):
+            marked = truth.copy()
+            marked[mask, :3] = (242, 242, 242)
+            marked[excluded, :3] = colour
+            res = donor_inpaint(marked, mask, donor_exclusion=excluded)
+            self.assertEqual(res["measurements"]["donorApplied"], 1)
+            np.testing.assert_array_equal(res["pixels"][~mask], marked[~mask])
+            self.assertEqual(int(np.count_nonzero(res["pixels"][mask, 2] > 230)), 0)
+            fills.append(res["pixels"][mask])
+        np.testing.assert_array_equal(*fills)
+
 
 if __name__ == "__main__":
     unittest.main()
