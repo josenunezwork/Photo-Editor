@@ -826,7 +826,7 @@ describe('runLayerProgramFlow', () => {
     expect(outcome.execution.raster.data[(10 * 64 + 10) * 4]).toBe(250);
     if (fillAvailable) {
       expect(propose).not.toHaveBeenCalled();
-      expect(outcome.program.pre[0]).toMatchObject({ source: { fill: 'match-ring' }, detail: 'none' });
+      expect(outcome.program.pre[0]).toMatchObject({ source: { fill: 'match-ring' }, detail: 'match-grain' });
     } else {
       expect(outcome.program.pre.map(layer => layer.id)).toEqual(['backdrop']);
       expect(outcome.verdict).toMatchObject({ state: 'look', doubts: [{ layerId: 'remove', gating: false }] });
