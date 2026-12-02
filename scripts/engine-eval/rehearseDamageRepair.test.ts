@@ -672,8 +672,8 @@ describe('rehearseDamageRepair live Gemini adapter mode', () => {
     let ctxData: Uint8Array;
     let ctxW = 1000;
     let ctxH = 1000;
-    let offX = 312;
-    let offY = 302;
+    const offX = 312;
+    const offY = 302;
     if (existsSync(devLockerPath)) {
       const decoded = jpeg.decode(readFileSync(devLockerPath), { useTArray: true });
       ctxW = decoded.width;

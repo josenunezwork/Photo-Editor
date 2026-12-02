@@ -44,7 +44,7 @@ import {
   parseGeneralImageUpstreamFailureReason,
   sanitizeGeneralImageUpstreamFailureText,
 } from '@/lib/automation/generalImage/imageReceipt';
-import { GENERAL_IMAGE_LIMITS, type GeneralImageApprovedReference, type GeneralImageImageReceipt, type GeneralImageInspectionRect, type GeneralImageServiceRequest, type GeneralImageServiceResult, type GeneralImageUpstreamFailureReason } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_LIMITS, type GeneralImageApprovedReference, type GeneralImageImageReceipt, type GeneralImageServiceRequest, type GeneralImageServiceResult, type GeneralImageUpstreamFailureReason } from '@/lib/automation/generalImage/types';
 
 const CATALOG = 'https://generativelanguage.googleapis.com/v1/models';
 // Stable Interactions rejects image input. The beta endpoint supports the inline image and the steps response.

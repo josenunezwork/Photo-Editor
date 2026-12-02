@@ -19,6 +19,11 @@
  * re-verification.
  */
 import { hasPortableCredentialOrToken } from '@/lib/automation/core/planningGoalSafety';
+import {
+  CAPABILITY_MIN_HELD_OUT_PHOTOS,
+  CAPABILITY_NEAR_DUPLICATE_CORRELATION,
+  CAPABILITY_NEAR_DUPLICATE_THUMB_EDGE,
+} from '@/lib/automation/generalImage/methodHandBuiltLimits';
 
 import {
   CAPABILITY_HARD_CEILINGS,
@@ -78,14 +83,11 @@ export const CAPABILITY_BOX_INK_SLACK_DILATE_PX = 2;
 
 export type CapabilityMaskBoxTargetMode = 'full-box' | 'non-background-ink';
 
-/** Minimum number of held-out photos (and minimum distinct non-look-alike held-out photos) required for a proof. */
-export const CAPABILITY_MIN_HELD_OUT_PHOTOS = 3;
-
-/** Edge size (px) of the deterministic grayscale thumbnail used for near-duplicate screening and family clustering. */
-export const CAPABILITY_NEAR_DUPLICATE_THUMB_EDGE = 96;
-
-/** Grayscale Pearson correlation cutoff (`>= 0.90` on 96 x 96 thumbnails) marking a held-out photo as a look-alike. */
-export const CAPABILITY_NEAR_DUPLICATE_CORRELATION = 0.90;
+export {
+  CAPABILITY_MIN_HELD_OUT_PHOTOS,
+  CAPABILITY_NEAR_DUPLICATE_CORRELATION,
+  CAPABILITY_NEAR_DUPLICATE_THUMB_EDGE,
+};
 
 /** Bounded translation search radius (thumbnail px) applied before the near-duplicate cutoff (`±3` on 96 x 96). */
 export const CAPABILITY_NEAR_DUPLICATE_SHIFT_PX = 3;

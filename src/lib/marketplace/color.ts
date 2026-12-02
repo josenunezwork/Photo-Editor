@@ -7,14 +7,9 @@
  * unit-scale resample byte-identically.
  */
 
-/** IEC sRGB transfer functions for normalized channels. Callers choose their own clipping and rounding. */
-export function srgbToLinear(srgb: number): number {
-  return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
-}
+import { linearLuma709, linearToSrgb, srgbLuma709, srgbToLinear } from '@/lib/color/color';
 
-export function linearToSrgb(linear: number): number {
-  return linear <= 0.0031308 ? 12.92 * linear : 1.055 * linear ** (1 / 2.4) - 0.055;
-}
+export { linearLuma709, linearToSrgb, srgbLuma709, srgbToLinear };
 
 export const SRGB8_TO_LINEAR: Float64Array = (() => {
   const table = new Float64Array(256);
@@ -231,14 +226,6 @@ export function oklabToOklch({ l, a, b }: Oklab): Oklch {
 export function oklchToOklab({ l, c, h }: Oklch): Oklab {
   return { l, a: c * Math.cos(h * DEG), b: c * Math.sin(h * DEG) };
 }
-
-/** Relative luminance from channels that have already been decoded to linear light. */
-export function linearLuma709(r: number, g: number, b: number): number {
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
-/** Encoded-space luma using BT.709 weights and the input channels' scale. */
-export const srgbLuma709 = linearLuma709;
 
 /** Encoded-space luma using BT.601 weights and the input channels' scale. */
 export function srgbLuma601(r: number, g: number, b: number): number {

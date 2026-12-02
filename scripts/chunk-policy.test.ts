@@ -55,6 +55,7 @@ describe('isAgentRunOnDemandChunkName', () => {
       'agent-preparation-shared',
       'agent-pixel-math',
       'agent-set-pixels',
+      'agent-image-kernels',
       'agent-image-task',
       'agent-run-contracts',
       'interactiveRunCheckpoint',

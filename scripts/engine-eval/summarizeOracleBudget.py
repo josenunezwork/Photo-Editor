@@ -98,7 +98,7 @@ def render(study):
     print(table(("Case", "Floor route", "Floor ink", "Floor shadow", "1:1 crop"),
                 [[row["id"], row["scores"]["floor"]["id"].rsplit(":", 1)[-1],
                   n(row["scores"]["floor"]["ink"]), n(row["scores"]["floor"]["shadow"]),
-                  f"[PNG](../../.tmp/p26oracle/{row['cropFile']})"] for row in rows if row["needsCapability"]]))
+                  f"`.tmp/p26oracle/{row['cropFile']}`"] for row in rows if row["needsCapability"]]))
     print("\n### Execution audit\n")
     variants = [(row, arm) for row in rows for arm in ("main", "ink", "parameters", "inkParameters",
                 *(("inkShadow", "unionParameters") if row["parameters"]["hasCompanion"] else ()))]

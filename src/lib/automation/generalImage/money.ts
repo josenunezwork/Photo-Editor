@@ -1,3 +1,5 @@
+export const MAX_SANE_IMAGE_CHARGE_MICROS = 100_000_000;
+
 const WHOLE_CENTS_FORMAT = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const THREE_DECIMAL_FORMAT = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 3, maximumFractionDigits: 3 });
 

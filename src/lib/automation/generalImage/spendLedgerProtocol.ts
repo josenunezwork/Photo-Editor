@@ -1,5 +1,6 @@
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import { parseGeneralImageOutboundDisclosure, parseGeneralImageUpstreamFailureReason } from './imageReceipt';
+import { MAX_SANE_IMAGE_CHARGE_MICROS } from './money';
 import {
   GENERAL_IMAGE_PROTOCOL,
   type GeneralImageClearUnconfirmedHoldResponse,
@@ -31,7 +32,7 @@ export type {
 };
 
 /** Maximum plausible charge for a single paid image call ($100.00 = 100,000,000 micros). */
-export const MAX_SANE_IMAGE_CHARGE_MICROS = 100_000_000;
+export { MAX_SANE_IMAGE_CHARGE_MICROS };
 export interface GeneralImageWorkerSpendCaps {
   readonly sessionMicros: number;
   readonly dailyMicros: number;

@@ -9,7 +9,7 @@ import { screenedPoissonBlend, type SeamRefinement } from '@/lib/automation/gene
 import type { GeneralImageInspectionRect } from '@/lib/automation/generalImage/types';
 import type { PaidPatchKind } from './paidPatchPrompt';
 import { isRecord } from '@/lib/guards';
-import { cropGeminiFocusWindow, GEMINI_PASTE_FEATHER_PIXELS, pasteGeminiFocusWindow, pasteGeminiFullFrame, registerGeminiCarrierFrame, type GeminiCarrierRegistrationResult, type GeminiFocusWindow } from './geminiFrameMapping';
+import { GEMINI_PASTE_FEATHER_PIXELS, pasteGeminiFocusWindow, pasteGeminiFullFrame, registerGeminiCarrierFrame, type GeminiCarrierRegistrationResult, type GeminiFocusWindow } from './geminiFrameMapping';
 import { correctGenerativeDrift, DRIFT_SKIP_CODE, GENERATIVE_DRIFT_RING_LIMITS } from './generativeDriftCorrection';
 import { applyGenerativeRingGrain, classifyDetailRestorationIntent, generativePreservationMode, isContourColourSeamIntent, restoreGenerativeDetail } from './generativeDetailRestoration';
 import { parsePromptTargetBoxes, selectiveTargetBoxes } from './targetBoxes';

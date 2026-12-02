@@ -181,7 +181,6 @@ export function applySelectionEdit(edit: SelectionEdit): void {
   // and the next raster gesture can force settlement before changing state.
   const schedule = (read: SelectionHistoryRead) => {
     let timer: ReturnType<typeof setTimeout>;
-    let unregister: () => void;
     const settle = (forced: boolean) => {
       const current = useEditorStore.getState();
       const isCurrent = current.document?.id === document.id && current.resourceBridge === bridge;
@@ -205,7 +204,7 @@ export function applySelectionEdit(edit: SelectionEdit): void {
         edit.onSettled?.(null);
       }
     };
-    unregister = registerPendingRasterCommit(() => settle(true));
+    const unregister = registerPendingRasterCommit(() => settle(true));
     timer = setTimeout(() => settle(false), 4);
   };
 

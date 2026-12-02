@@ -1,7 +1,23 @@
-import { linearToSrgb, srgbLuma709, srgbToLinear } from '@/lib/marketplace/color';
 import { clamp01 } from '@/lib/mathUtils';
 
 export { clamp01 };
+
+/** IEC sRGB transfer functions for normalized channels. Callers choose their own clipping and rounding. */
+export function srgbToLinear(srgb: number): number {
+  return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+}
+
+export function linearToSrgb(linear: number): number {
+  return linear <= 0.0031308 ? 12.92 * linear : 1.055 * linear ** (1 / 2.4) - 0.055;
+}
+
+/** Relative luminance from channels that have already been decoded to linear light. */
+export function linearLuma709(r: number, g: number, b: number): number {
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/** Encoded-space luma using BT.709 weights and the input channels' scale. */
+export const srgbLuma709 = linearLuma709;
 
 export interface RgbaColor {
   r: number;

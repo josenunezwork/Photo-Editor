@@ -241,6 +241,8 @@ export async function runInterleavedAb(args: readonly string[], signal: AbortSig
   const expectedInputs = live || values['verify-workers'] && values.only ? await sealAbInputs(fixturePlan) : undefined;
   const inputPlan = expectedInputs ? join(out, 'fixture-plan.json') : undefined;
   if (inputPlan) await writeFile(inputPlan, JSON.stringify(fixturePlan) + '\n', { mode: 0o600 });
+  let closeError: unknown = null;
+  let hasCloseError = false;
   try {
     if (live || values['verify-workers']) {
       for (const name of names) {
@@ -296,8 +298,14 @@ export async function runInterleavedAb(args: readonly string[], signal: AbortSig
     }
   } finally {
     const outcomes = await Promise.allSettled([...workers.values()].map(worker => worker.close()));
-    for (const outcome of outcomes) if (outcome.status === 'rejected') throw outcome.reason;
+    for (const outcome of outcomes) {
+      if (outcome.status === 'rejected' && !hasCloseError) {
+        hasCloseError = true;
+        closeError = outcome.reason;
+      }
+    }
   }
+  if (hasCloseError) throw closeError;
   let judge: Promise<CalibrationJudge> | undefined;
   const getJudge = live && !expectTies ? () => judge ??= openCalibrationJudge('agy-cli', signal, 'medium') : undefined;
   const rows: AbPairResult[] = [];
