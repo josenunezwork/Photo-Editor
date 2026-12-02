@@ -125,10 +125,18 @@ describe('paidPatchPrompt and Gemini wire matrix', () => {
     const lead = 'Magnified crop (280x220 px) of a real photograph; keep exact framing, scale, and every pixel outside the white mask unchanged. ';
     const plate = lead + 'Inside the mask, reconstruct the clean, unmarked underlying panel surface with continuous shading, bevels, seams, and grain so a new label can be placed later. Leave the masked area completely blank of text or logos.';
     expect(detectPaidPatchKind(plate)).toBe('clean-plate');
-    expect(paidPatchPrompt(plate, { width: 1024, height: 1024 })).toMatch(/^Generate the edited 1024x1024 px photograph.+blank substrate/u);
+    expect(paidPatchPrompt(plate, { width: 1024, height: 1024 })).toMatch(/^Generate the edited 1024x1024 px photograph.+blank, unmarked substrate/u);
     const addition = lead + 'Inside the mask, integrate the requested subject onto the surface matching perspective, directional light, contact shadow, colour temperature, and camera grain. Keep all unmarked edges and hardware untouched.';
     expect(detectPaidPatchKind(addition)).toBe('add-integrate');
     expect(() => paidPatchPrompt(addition)).toThrow(PaidPatchSubjectError);
+  });
+
+  it.each([
+    'replace the marked area with the requested surface graphic',
+    'integrate the added subject or graphic naturally onto the photographed surface',
+  ])('refuses an older pilot brief that asked to %s', placeholder => {
+    const detail = `Magnified crop of an existing photograph. Inside the mask, ${placeholder}.`;
+    expect(() => paidPatchPrompt({ kind: 'add-integrate', width: 1152, height: 928, detail })).toThrow(PaidPatchSubjectError);
   });
 
   it('admits seven patch kinds and rejects unknown values', () => {

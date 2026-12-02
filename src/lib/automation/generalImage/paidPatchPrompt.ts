@@ -261,7 +261,10 @@ export function paidPatchPrompt(
     text = DEFECT_PHRASES.get(merged.defectKind ?? parsed?.defectKind ?? detail)
       ?? (parsedDetail && [...DEFECT_PHRASES.values(), DEFAULT_DEFECT].includes(parsedDetail) ? parsedDetail : DEFAULT_DEFECT);
   } else if (kind === 'add-integrate') {
-    text = parsedDetail ?? cleanSlot(firstClause(sanitizePositiveDetail(detail).replace(LEADING_ADD_VERB_RE, '')));
+    const description = parsedDetail ?? sanitizePositiveDetail(detail).replace(LEADING_ADD_VERB_RE, '');
+    // A framing sentence can precede the placeholder in an older insertion brief.
+    if (PLACEHOLDER_SUBJECT_RE.test(description)) throw new PaidPatchSubjectError();
+    text = cleanSlot(firstClause(description));
   } else {
     text = parsedDetail ?? surfaceHint(detail);
   }
