@@ -18,6 +18,19 @@ function edgeLength(a: { readonly x: number; readonly y: number }, b: { readonly
   return Math.hypot(b.x - a.x, b.y - a.y);
 }
 
+/** Fraction of the original explicit box inside the target extent, before either edge is rounded. */
+export function explicitBoxCoverage(box: NormRect, photoSize: Size, roi: PixelRect): number {
+  const left = box.left * photoSize.width;
+  const right = box.right * photoSize.width;
+  const top = box.top * photoSize.height;
+  const bottom = box.bottom * photoSize.height;
+  if (right <= left || bottom <= top) return 0;
+  const grid = GENERAL_IMAGE_REMOVAL_GRID;
+  const width = Math.max(0, Math.min(right, (roi.x + roi.width) * grid) - Math.max(left, roi.x * grid));
+  const height = Math.max(0, Math.min(bottom, (roi.y + roi.height) * grid) - Math.max(top, roi.y * grid));
+  return (width / (right - left)) * (height / (bottom - top));
+}
+
 /**
  * Converts a normalized `0..10000` placement box in full-photo coordinates into crop-local
  * pixel coordinates clamped to `[0, roi.width] x [0, roi.height]`.

@@ -269,7 +269,15 @@ export function proposeLayerCandidates(
   const pushCandidate = (idSuffix: string, source: Source, rationale: string, detail: DetailTransferMode = layer.detail) => {
     if (out.length >= cap) return;
     if (!isOnDeviceSource(source)) return;
-    if ('asset' in layer.source && (!('asset' in source) || source.asset !== layer.source.asset || source.fit !== layer.source.fit || (source.fit !== 'contain' && source.fit !== 'mark'))) return;
+    if ('asset' in layer.source) {
+      if (!('asset' in source) || source.asset !== layer.source.asset || source.fit !== layer.source.fit
+        || (source.fit !== 'contain' && source.fit !== 'mark')) return;
+      if ('box' in layer.source && layer.source.box) {
+        const box = layer.source.box;
+        if (!source.box || source.box.left !== box.left || source.box.right !== box.right
+          || source.box.top !== box.top || source.box.bottom !== box.bottom) return;
+      }
+    }
     const sk = describeSourceKind(source);
     if (refused.has(sk) || refused.has(`source:${sk}`)) return;
     const fp = sourceFingerprint(source, detail);
