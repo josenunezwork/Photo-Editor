@@ -1,7 +1,10 @@
+import { useRef, useState } from 'react';
 import { AlertCircle, AlertTriangle, CheckCircle2, Clock3, MapPin } from 'lucide-react';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
 import {
   listSteerableControls,
+  type AssetPlacementMap,
+  type AssetSteerEdit,
   type ProgramSteerEdit,
   type SteerableProgramControl,
 } from '@/lib/automation/generalImage/layerProgramSteering';
@@ -16,8 +19,11 @@ export interface GeneralImageLayerProgramPanelProps {
   readonly onFocusDoubtBox?: (box: NormRect, doubt: Doubt) => void;
   readonly onRepairDoubt?: (doubt: Doubt) => void;
   readonly repairDisabled?: boolean;
-  readonly onSteer?: (edit: ProgramSteerEdit) => void;
+  /** Resolves `false` when the steer was refused (for a placed graphic: it does not fit where it was moved). */
+  readonly onSteer?: (edit: ProgramSteerEdit) => void | Promise<boolean | void>;
   readonly steeringDisabled?: boolean;
+  /** Placement each placed graphic used in the selected draft, so a box-less mark shows where it is. */
+  readonly assetPlacements?: AssetPlacementMap | null;
 }
 
 function sameNormRect(a: NormRect | null | undefined, b: NormRect | null | undefined): boolean {
@@ -28,6 +34,10 @@ function formatSteerValue(control: SteerableProgramControl): string {
   if (control.kind === 'adjust-opacity') return `${Math.round(control.value * 100)}%`;
   if (control.kind === 'reframe-margin') return `${(control.value * 100).toFixed(1)}%`;
   if (control.kind === 'reframe-rotation') return `${control.value.toFixed(1)}${control.suffix}`;
+  if (control.kind === 'asset-scale' || control.kind === 'asset-offset-x' || control.kind === 'asset-offset-y') {
+    return `${Math.round(control.value * 100)}%`;
+  }
+  if (control.kind === 'asset-finish') return control.value;
   if (typeof control.value === 'number') {
     const decimals = control.step !== undefined && control.step < 0.1 ? 2 : control.step !== undefined && control.step < 1 ? 1 : 0;
     return `${control.value.toFixed(decimals)}${control.suffix ?? ''}`;
@@ -98,11 +108,41 @@ export function GeneralImageLayerProgramPanel({
   repairDisabled,
   onSteer,
   steeringDisabled,
+  assetPlacements,
 }: GeneralImageLayerProgramPanelProps) {
+  // Placed-graphic sliders send one steer at a time and keep only the newest pending value, so a drag
+  // re-renders the draft locally at the pace the device can manage and always lands on where it stopped.
+  const assetInFlight = useRef(false);
+  const assetPending = useRef<AssetSteerEdit | null>(null);
+  const [assetDragValues, setAssetDragValues] = useState<Readonly<Record<string, number>>>({});
+  const [assetRefused, setAssetRefused] = useState(false);
   const productConcerns = verdict?.productConcerns ?? [];
   if (!program || (program.intent.length === 0 && !verdict?.doubts.length && productConcerns.length === 0)) return null;
 
-  const steerableControls = onSteer && hasDraft ? listSteerableControls(program) : [];
+  const pumpAssetSteer = () => {
+    const next = assetPending.current;
+    if (!next || assetInFlight.current || !onSteer) return;
+    assetPending.current = null;
+    assetInFlight.current = true;
+    const settle = (refused: boolean) => {
+      assetInFlight.current = false;
+      if (assetPending.current) {
+        pumpAssetSteer();
+        return;
+      }
+      setAssetDragValues({});
+      setAssetRefused(refused);
+    };
+    Promise.resolve(onSteer(next)).then(result => settle(result === false), () => settle(true));
+  };
+  const sendAssetSteer = (key: string, edit: AssetSteerEdit, shownValue?: number) => {
+    if (shownValue !== undefined) setAssetDragValues(prev => ({ ...prev, [key]: shownValue }));
+    setAssetRefused(false);
+    assetPending.current = edit;
+    pumpAssetSteer();
+  };
+
+  const steerableControls = onSteer && hasDraft ? listSteerableControls(program, { assetPlacements }) : [];
   const doubts = verdict?.doubts ?? [];
   const doubtsByLayer = new Map<string, Doubt[]>();
   for (const doubt of doubts) {
@@ -230,7 +270,60 @@ export function GeneralImageLayerProgramPanel({
                 ? `${control.layerId}:${control.paramName}`
                 : control.kind === 'adjust-opacity'
                   ? `${control.layerId}:opacity`
-                  : control.kind;
+                  : 'layerId' in control
+                    ? `${control.layerId}:${control.kind}`
+                    : control.kind;
+              if (control.kind === 'asset-finish') {
+                return (
+                  <label key={key} className="flex items-center justify-between gap-2 text-[12px] text-primary">
+                    <span>{control.label}</span>
+                    <select
+                      aria-label={control.label}
+                      data-general-image-steer-asset-finish={control.layerId}
+                      value={control.value}
+                      disabled={steeringDisabled}
+                      className="focus-ring rounded border border-border bg-panel px-1.5 py-0.5 text-[11px] text-primary"
+                      onChange={event => sendAssetSteer(key, {
+                        kind: 'asset-finish', layerId: control.layerId, finish: event.target.value === 'decal' ? 'decal' : 'print',
+                      })}
+                    >
+                      {control.options.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+                    </select>
+                  </label>
+                );
+              }
+              if (control.kind === 'asset-scale' || control.kind === 'asset-offset-x' || control.kind === 'asset-offset-y') {
+                const shown = assetDragValues[key] ?? control.value;
+                return (
+                  <label key={key} className="grid gap-0.5 text-[12px] text-primary">
+                    <div className="flex items-center justify-between gap-2">
+                      <span>{control.label}</span>
+                      <span className="numeric text-[11px] text-secondary">{formatSteerValue({ ...control, value: shown })}</span>
+                    </div>
+                    <input
+                      type="range"
+                      data-general-image-steer-slider={key}
+                      aria-label={control.label}
+                      min={control.min}
+                      max={control.max}
+                      step={control.step}
+                      value={shown}
+                      disabled={steeringDisabled}
+                      className="w-full accent-[var(--ask)]"
+                      onChange={event => {
+                        const nextVal = Number(event.target.value);
+                        if (!Number.isFinite(nextVal)) return;
+                        const edit: AssetSteerEdit = control.kind === 'asset-scale'
+                          ? { kind: 'asset-scale', layerId: control.layerId, width: nextVal }
+                          : control.kind === 'asset-offset-x'
+                            ? { kind: 'asset-offset-x', layerId: control.layerId, centerX: nextVal }
+                            : { kind: 'asset-offset-y', layerId: control.layerId, centerY: nextVal };
+                        sendAssetSteer(key, edit, nextVal);
+                      }}
+                    />
+                  </label>
+                );
+              }
               if (control.kind === 'adjust-param' && control.paramKind === 'checkbox' && typeof control.value === 'boolean') {
                 return (
                   <label key={key} className="flex items-center justify-between gap-2 text-[12px] text-primary">
@@ -307,6 +400,11 @@ export function GeneralImageLayerProgramPanel({
               return null;
             })}
           </div>
+          {assetRefused ? (
+            <p role="status" data-general-image-steer-asset-refused="true" className="text-[11px] leading-4 text-warn">
+              {COPY.steerAssetRefused}
+            </p>
+          ) : null}
         </div>
       ) : null}
     </section>

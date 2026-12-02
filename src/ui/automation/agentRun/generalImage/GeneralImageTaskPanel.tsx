@@ -2144,9 +2144,10 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                 repairDisabled={loadingAsset || pairing || starting || !!view.transitionPending || ACTIVE.has(view.phase) || view.phase === 'published'}
                 onSteer={selected?.resize ? undefined : edit => {
                   setFocusedDoubt(null);
-                  void state.controller?.steerLayerProgram?.(edit);
+                  return state.controller?.steerLayerProgram?.(edit);
                 }}
                 steeringDisabled={loadingAsset || pairing || starting || !!view.transitionPending || view.phase === 'publishing' || view.phase === 'published'}
+                assetPlacements={selected?.assetPlacements}
               /> : null}
               {upscaleAdvice ? <p data-general-image-upscale-advice="true" role="status" className="text-[12px] leading-5 text-secondary">{upscaleAdvice}</p> : null}
               {view.humanCandidates && view.humanCandidateBatch?.failures?.length && view.notice?.kind !== 'image-provider-refused' && !ACTIVE.has(view.phase) ? <GeneralImageFailedOptions failures={view.humanCandidateBatch.failures} cost={state.worker?.imageService?.maxCostMicrosPerCall} remaining={(allowance ?? 0) - view.imageCostMicros} busy={!!view.transitionPending} onRetry={option => void state.controller?.retryFailedOption?.(option)} /> : null}

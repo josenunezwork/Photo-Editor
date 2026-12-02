@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
 import type { Doubt, LayerProgram, Verdict } from '@/lib/automation/generalImage/layerProgramTypes';
@@ -135,6 +135,61 @@ describe('GeneralImageLayerProgramPanel', () => {
     const strengthSlider = screen.getByRole('slider', { name: 'Strength' });
     fireEvent.change(strengthSlider, { target: { value: '0.5' } });
     expect(onSteer).toHaveBeenCalledWith({ kind: 'adjust-opacity', layerId: 'l-exp', opacity: 0.5 });
+  });
+
+  it('steers a placed graphic one request at a time, landing on the newest value, and says when it cannot fit', async () => {
+    const assetProgram: LayerProgram = {
+      ...sampleProgram,
+      reframe: null,
+      pre: [
+        { id: 'l-logo', kind: 'patch', where: { part: 'panel' }, source: { asset: 'logo', fit: 'mark' }, detail: 'none' },
+        { id: 'l-corner', kind: 'patch', where: { part: 'panel' }, source: { asset: 'logo', fit: 'corner-inset' }, detail: 'none' },
+      ],
+    };
+    const resolvers: ((value: boolean) => void)[] = [];
+    const onSteer = vi.fn(() => new Promise<boolean>(resolve => { resolvers.push(resolve); }));
+    const { container } = render(<GeneralImageLayerProgramPanel program={assetProgram} verdict={{ state: 'clean', doubts: [] }}
+      onSteer={onSteer} assetPlacements={{ 'l-logo': { left: 2000, top: 3000, right: 4000, bottom: 4000 } }} />);
+
+    // The box-less mark shows where its draft placed it; the corner inset has no controls.
+    const size = screen.getByRole('slider', { name: COPY.steerAssetSize }) as HTMLInputElement;
+    const across = screen.getByRole('slider', { name: COPY.steerAssetAcross }) as HTMLInputElement;
+    expect(size.value).toBe('0.2');
+    expect(across.value).toBe('0.3');
+    expect(screen.getByRole('slider', { name: COPY.steerAssetDown })).toBeTruthy();
+    expect(container.querySelectorAll('[data-general-image-steer-slider^="l-corner"]')).toHaveLength(0);
+    expect(container.querySelectorAll('[data-general-image-steer-asset-finish]')).toHaveLength(1);
+
+    fireEvent.change(across, { target: { value: '0.4' } });
+    fireEvent.change(across, { target: { value: '0.45' } });
+    fireEvent.change(across, { target: { value: '0.5' } });
+    expect(onSteer).toHaveBeenCalledTimes(1);
+    expect(onSteer).toHaveBeenLastCalledWith({ kind: 'asset-offset-x', layerId: 'l-logo', centerX: 0.4 });
+    expect(across.value).toBe('0.5');
+    await act(async () => { resolvers[0]!(true); });
+    expect(onSteer).toHaveBeenCalledTimes(2);
+    expect(onSteer).toHaveBeenLastCalledWith({ kind: 'asset-offset-x', layerId: 'l-logo', centerX: 0.5 });
+    expect(screen.queryByText(COPY.steerAssetRefused)).toBeNull();
+
+    await act(async () => { resolvers[1]!(false); });
+    expect(screen.getByRole('status').textContent).toBe(COPY.steerAssetRefused);
+    // The refused value snaps back to the kept placement.
+    expect(across.value).toBe('0.3');
+
+    fireEvent.change(screen.getByRole('combobox', { name: COPY.steerAssetFinish }), { target: { value: 'decal' } });
+    expect(onSteer).toHaveBeenLastCalledWith({ kind: 'asset-finish', layerId: 'l-logo', finish: 'decal' });
+    expect(screen.queryByText(COPY.steerAssetRefused)).toBeNull();
+  });
+
+  it('offers only the finish for a box-less mark whose draft reported no placement', () => {
+    const assetProgram: LayerProgram = {
+      ...sampleProgram,
+      reframe: null,
+      pre: [{ id: 'l-logo', kind: 'patch', where: { part: 'panel' }, source: { asset: 'logo', fit: 'mark' }, detail: 'none' }],
+    };
+    render(<GeneralImageLayerProgramPanel program={assetProgram} verdict={{ state: 'clean', doubts: [] }} onSteer={vi.fn()} />);
+    expect(screen.queryByRole('slider')).toBeNull();
+    expect(screen.getByRole('combobox', { name: COPY.steerAssetFinish })).toBeTruthy();
   });
 
   it('shows the grounding reason without draft controls when no edit could run', () => {

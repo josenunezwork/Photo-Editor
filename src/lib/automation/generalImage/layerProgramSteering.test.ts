@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  assetPlacementHonoursBox,
+  collectExecutedAssetPlacements,
   createSteerEpochFence,
   diffLayerPrograms,
   isSteerEpochCurrent,
   listSteerableControls,
+  steeredAssetBoxOf,
   steerProgramParam,
   steerProgramStrength,
   steerProgramStrengthFromBase,
@@ -255,5 +258,113 @@ describe('layerProgramSteering', () => {
       reframeChanged: false,
       steerEpochDelta: 1,
     });
+  });
+});
+
+describe('layerProgramSteering placed graphics', () => {
+  const markBox = { left: 3000, top: 4000, right: 5000, bottom: 5000 };
+  function assetProgram(): LayerProgram {
+    return makeProgram({
+      pre: [
+        { id: 'adj-exp', kind: 'adjust', where: { part: 'subject' }, node: { type: 'exposure', params: { exposure: 0.6 } } },
+        { id: 'mark-boxed', kind: 'patch', where: { part: 'panel' }, source: { asset: 'logo', fit: 'mark', box: markBox }, detail: 'none' },
+        { id: 'mark-free', kind: 'patch', where: { part: 'panel' }, source: { asset: 'logo', fit: 'mark', finish: 'decal' }, detail: 'none' },
+        { id: 'contain-boxed', kind: 'patch', where: { part: 'panel' }, source: { asset: 'logo', fit: 'contain', box: markBox }, detail: 'none' },
+        { id: 'contain-free', kind: 'patch', where: { part: 'panel' }, source: { asset: 'logo', fit: 'contain' }, detail: 'none' },
+        { id: 'corner', kind: 'patch', where: { part: 'panel' }, source: { asset: 'logo', fit: 'corner-inset' }, detail: 'none' },
+        { id: 'native', kind: 'patch', where: { part: 'panel' }, source: { asset: 'logo', fit: 'native', opacity: 100 }, detail: 'none' },
+        { id: 'gen', kind: 'patch', where: { part: 'panel' }, source: { generative: { prompt: 'a badge', refs: [] } }, detail: 'none' },
+      ],
+      reframe: null,
+      post: [],
+    });
+  }
+  const kindsFor = (controls: ReturnType<typeof listSteerableControls>, layerId: string) =>
+    controls.filter(c => 'layerId' in c && c.layerId === layerId).map(c => c.kind);
+
+  it('lists size, position and finish for marks and boxed contain, finish only for box-less contain, nothing for corner-inset, native or generative', () => {
+    const controls = listSteerableControls(assetProgram());
+    expect(kindsFor(controls, 'mark-boxed')).toEqual(['asset-scale', 'asset-offset-x', 'asset-offset-y', 'asset-finish']);
+    expect(kindsFor(controls, 'contain-boxed')).toEqual(['asset-scale', 'asset-offset-x', 'asset-offset-y', 'asset-finish']);
+    expect(kindsFor(controls, 'contain-free')).toEqual(['asset-finish']);
+    expect(kindsFor(controls, 'corner')).toEqual([]);
+    expect(kindsFor(controls, 'native')).toEqual([]);
+    expect(kindsFor(controls, 'gen')).toEqual([]);
+    // A box-less mark shows position only from the placement its draft reported, never a guess.
+    expect(kindsFor(controls, 'mark-free')).toEqual(['asset-finish']);
+    const seeded = listSteerableControls(assetProgram(), { assetPlacements: { 'mark-free': { left: 6000, top: 2000, right: 8000, bottom: 3000 } } });
+    expect(kindsFor(seeded, 'mark-free')).toEqual(['asset-scale', 'asset-offset-x', 'asset-offset-y', 'asset-finish']);
+    const free = seeded.filter(c => 'layerId' in c && c.layerId === 'mark-free');
+    expect(free.map(c => c.value)).toEqual([0.2, 0.7, 0.25, 'decal']);
+    // A reported placement never adds geometry to a box-less contain.
+    expect(kindsFor(listSteerableControls(assetProgram(), { assetPlacements: { 'contain-free': markBox } }), 'contain-free')).toEqual(['asset-finish']);
+    const boxed = controls.filter(c => 'layerId' in c && c.layerId === 'mark-boxed');
+    expect(boxed.map(c => c.value)).toEqual([0.2, 0.4, 0.45, 'print']);
+  });
+
+  it('rewrites only the steered box, clamped to the frame grid, and leaves every other layer deep-equal', () => {
+    const base = assetProgram();
+    const moved = steerProgramParam(base, { kind: 'asset-offset-x', layerId: 'mark-boxed', centerX: 0.99 })!;
+    expect(moved.steerEpoch).toBe(1);
+    const layer = moved.pre[1]!;
+    expect(layer.kind === 'patch' && layer.source).toEqual({ asset: 'logo', fit: 'mark', box: { left: 8000, top: 4000, right: 10000, bottom: 5000 } });
+    moved.pre.forEach((entry, index) => {
+      if (index === 1) return;
+      expect(entry).toBe(base.pre[index]);
+      expect(entry).toEqual(base.pre[index]);
+    });
+    expect(moved.post).toBe(base.post);
+    expect(moved.reframe).toBe(base.reframe);
+    expect({ ...moved, pre: [], steerEpoch: 0 }).toEqual({ ...base, pre: [] });
+
+    const up = steerProgramParam(base, { kind: 'asset-offset-y', layerId: 'mark-boxed', centerY: 0 })!;
+    expect(steeredAssetBoxOf(up, 'mark-boxed')).toEqual({ left: 3000, top: 0, right: 5000, bottom: 1000 });
+
+    // Scale keeps the centre and aspect; the widest box keeps its taller side inside the frame.
+    const grown = steerProgramParam(base, { kind: 'asset-scale', layerId: 'mark-boxed', width: 0.4 })!;
+    expect(steeredAssetBoxOf(grown, 'mark-boxed')).toEqual({ left: 2000, top: 3500, right: 6000, bottom: 5500 });
+    const huge = steerProgramParam(base, { kind: 'asset-scale', layerId: 'mark-boxed', width: 1 })!;
+    expect(steeredAssetBoxOf(huge, 'mark-boxed')).toEqual({ left: 0, top: 2000, right: 10000, bottom: 7000 });
+    for (const program of [moved, up, grown, huge]) {
+      const box = steeredAssetBoxOf(program, 'mark-boxed');
+      expect(box && [box.left, box.top, box.right, box.bottom].every(v => Number.isInteger(v) && v >= 0 && v <= 10000)).toBe(true);
+    }
+
+    const finish = steerProgramParam(base, { kind: 'asset-finish', layerId: 'contain-free', finish: 'decal' })!;
+    expect(finish.pre[4]?.kind === 'patch' && finish.pre[4].source).toEqual({ asset: 'logo', fit: 'contain', finish: 'decal' });
+
+    // Invalid or out-of-scope edits.
+    expect(steerProgramParam(base, { kind: 'asset-offset-x', layerId: 'mark-boxed', centerX: 1.2 })).toBeNull();
+    expect(steerProgramParam(base, { kind: 'asset-scale', layerId: 'mark-boxed', width: Number.NaN })).toBeNull();
+    expect(steerProgramParam(base, { kind: 'asset-scale', layerId: 'contain-free', width: 0.3 })).toBeNull();
+    expect(steerProgramParam(base, { kind: 'asset-finish', layerId: 'corner', finish: 'decal' })).toBeNull();
+    expect(steerProgramParam(base, { kind: 'asset-offset-x', layerId: 'native', centerX: 0.5 })).toBeNull();
+    expect(steerProgramParam(base, { kind: 'asset-offset-x', layerId: 'gen', centerX: 0.5 })).toBeNull();
+    expect(steerProgramParam(base, { kind: 'asset-offset-x', layerId: 'adj-exp', centerX: 0.5 })).toBeNull();
+    expect(steerProgramParam(base, { kind: 'asset-finish', layerId: 'mark-boxed', finish: 'gloss' as 'print' })).toBeNull();
+  });
+
+  it('seeds a box-less mark from the executed placement and refuses without one', () => {
+    const base = assetProgram();
+    expect(steerProgramParam(base, { kind: 'asset-offset-x', layerId: 'mark-free', centerX: 0.5 })).toBeNull();
+    const placements = collectExecutedAssetPlacements([
+      { layerId: 'mark-free', nativeReplay: { kind: 'flat-asset', asset: { width: 1, height: 1, data: new Uint8Array(4) }, fit: 'mark', finish: 'decal', insetPx: 2, placedBox: { left: 6000, top: 2000, right: 8000, bottom: 3000 } } },
+      { layerId: 'contain-free', nativeReplay: { kind: 'flat-asset', asset: { width: 1, height: 1, data: new Uint8Array(4) }, fit: 'contain', finish: 'print', insetPx: 2 } },
+      { layerId: 'other' },
+    ]);
+    expect(placements).toEqual({ 'mark-free': { left: 6000, top: 2000, right: 8000, bottom: 3000 } });
+    const steered = steerProgramParam(base, { kind: 'asset-offset-x', layerId: 'mark-free', centerX: 0.5 }, { assetPlacements: placements })!;
+    expect(steered.pre[2]?.kind === 'patch' && steered.pre[2].source).toEqual({
+      asset: 'logo', fit: 'mark', finish: 'decal', box: { left: 4000, top: 2000, right: 6000, bottom: 3000 },
+    });
+  });
+
+  it('accepts a placement that lands on its box and refuses one the fitter moved elsewhere', () => {
+    const box = { left: 2000, top: 2000, right: 4000, bottom: 4000 };
+    expect(assetPlacementHonoursBox(box, { left: 2100, top: 2100, right: 3900, bottom: 3700 })).toBe(true);
+    expect(assetPlacementHonoursBox(box, { left: 3000, top: 2000, right: 5000, bottom: 4000 })).toBe(true);
+    expect(assetPlacementHonoursBox(box, { left: 3500, top: 2000, right: 5500, bottom: 4000 })).toBe(false);
+    expect(assetPlacementHonoursBox(box, { left: 7000, top: 7000, right: 9000, bottom: 9000 })).toBe(false);
+    expect(assetPlacementHonoursBox(box, undefined)).toBe(false);
   });
 });
