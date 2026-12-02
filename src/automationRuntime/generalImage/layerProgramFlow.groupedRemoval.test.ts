@@ -77,9 +77,12 @@ it.each(['A', 'B'] as const)('routes the retained development candidate %s throu
   const runSource = vi.fn<RunSourceFn>((method, crop) => ({
     ...crop, data: sliceDestinationRoi('inpaint' in method && method.inpaint === 'donor' ? partial : complete, crop.roi),
   }));
-  const rank = vi.fn<CandidateRankerFn>(async () => ({
-    winner, ranking: winner === 'A' ? ['A', 'B'] : ['B', 'A'], rejected: [], reason: 'Replay the selected candidate.', defectBox: null,
-  }));
+  const chosenKind = winner === 'A' ? 'inpaint:donor' : 'inpaint:lama';
+  const rank = vi.fn<CandidateRankerFn>(async ({ candidates }) => {
+    const pick = candidates.find(candidate => candidate.sourceKind === chosenKind)!.label;
+    return { winner: pick, ranking: [pick, pick === 'A' ? 'B' : 'A'], rejected: [],
+      reason: 'Replay the selected candidate.', defectBox: null };
+  });
   const onDraftArrived = vi.fn<NonNullable<Parameters<typeof runLayerProgramFlow>[0]['onDraftArrived']>>();
   const propose = vi.fn(async () => null);
   const score = vi.spyOn(verification, 'scoreLayerCandidate');
@@ -99,8 +102,12 @@ it.each(['A', 'B'] as const)('routes the retained development candidate %s throu
     failure: item.value.hardFailureReason,
     coverage: item.value.targetCoverage?.map(({ id, admittedPixels, changedPixels }) => ({ id, admittedPixels, changedPixels })),
   }] : []);
-  expect(rank, JSON.stringify({ scores, sources: runSource.mock.calls.map(([method]) => method), outcome: result.status })).toHaveBeenCalledTimes(1);
-  expect(rank.mock.calls[0]?.[0].candidates).toHaveLength(2);
+  const firstFinalists = rank.mock.calls[0]?.[0].candidates;
+  expect(firstFinalists).toHaveLength(2);
+  const confirmation = firstFinalists?.[0]?.sourceKind !== chosenKind;
+  expect(rank).toHaveBeenCalledTimes(confirmation ? 2 : 1);
+  if (confirmation) expect(rank.mock.calls[1]?.[0].candidates.map(candidate => candidate.candidateId))
+    .toEqual(firstFinalists?.map(candidate => candidate.candidateId).reverse());
   const expectedCoverage = (label: 'A' | 'B') => [
     { id: 'marks:0', admittedPixels: 34_839, changedPixels: 34_839 },
     { id: 'marks:1', admittedPixels: 6_378, changedPixels: label === 'A' ? 0 : 6_378 },

@@ -15,7 +15,98 @@ export interface SourceObjectEnvelope {
   readonly borderContact: number;
 }
 
-export type QualificationCheckId = 'srgb' | 'size' | 'mark' | 'mark-product' | 'background' | 'coverage' | 'halo' | 'framing';
+export type QualificationCheckId =
+  | 'srgb'
+  | 'size'
+  | 'mark'
+  | 'mark-product'
+  | 'background'
+  | 'coverage'
+  | 'halo'
+  | 'framing'
+  | 'enlargement'
+  | 'hardware'
+  | 'patch'
+  | 'feasibility';
+
+export type QualificationVerdict = 'pass' | 'held';
+
+export type FeasibilityStatus = 'auto-ready' | 'review-touchup' | 'needs-clean-source';
+
+export type EditFeasibilityClass = 'plausible-surface' | 'evidence-recoverable' | 'needs-clean-source';
+
+export interface QualificationTierVerdicts {
+  readonly marketplaceCard: QualificationVerdict;
+  readonly strictNative: QualificationVerdict;
+}
+
+export interface QualificationHardwareAuditInput {
+  /** False when hardwareInventoryGuard or hardware review rejected the candidate. */
+  readonly admitted: boolean;
+  readonly inventedHardwareCount?: number;
+  readonly duplicatedHardwareCount?: number;
+  readonly erasedHardwareCount?: number;
+  readonly latticeMissingCount?: number;
+  readonly reason?: string | null;
+}
+
+export interface QualificationPatchMetricsInput {
+  readonly seamStepP90?: number | null;
+  readonly seamStepP95?: number | null;
+  readonly oldOnlyDeltaE00P90?: number | null;
+  readonly oldOnlyDeltaE00P95?: number | null;
+  readonly footprintCorrelation?: number | null;
+  readonly grainRatioError?: number | null;
+  readonly residualGhostPixels?: number | null;
+  readonly readableGhostClusters?: number | null;
+  readonly subjectDeltaE00P95?: number | null;
+  readonly subjectCornerPxError?: number | null;
+  readonly outsideAuthorizedMaxDelta?: number | null;
+  readonly protectedMaxDelta?: number | null;
+  readonly alphaMaxDelta?: number | null;
+}
+
+export interface QualificationFeasibilityInput {
+  readonly feasibilityClass?: EditFeasibilityClass;
+  readonly reasonCode?: string | null;
+  readonly occlusionBox?: Rect | null;
+}
+
+// Scale-dependent tolerances and zero-tolerance invariants from docs/engine-loop/feasibility-classes.md §4.
+export const TIER_THRESHOLDS = {
+  marketplaceCard: {
+    outerHaloP95Luma: 3.5,
+    outerHaloP95Chroma: 3.5,
+    edgeResidualP95: 14,
+    seamStepP90: 3.5,
+    seamStepP95: 5.5,
+    oldOnlyDeltaE00P90: 4.0,
+    grainRatioError: 0.35,
+    subjectDeltaE00P95: 2.0,
+    subjectCornerPxError: 1.5,
+    enlargementMax: 2.0,
+  },
+  strictNative: {
+    outerHaloP95Luma: 2.0,
+    outerHaloP95Chroma: 2.0,
+    edgeResidualP95: 8.0,
+    borderP99ChannelError: 1,
+    seamStepP90: 2.0,
+    seamStepP95: 3.5,
+    oldOnlyDeltaE00P95: 2.5,
+    grainRatioError: 0.15,
+    subjectDeltaE00P95: 1.5,
+    subjectCornerPxError: 1.0,
+    enlargementMax: 1.25,
+  },
+  zeroTolerance: {
+    residualGhostPixelsMax: 25,
+    footprintCorrelationMax: 0.25,
+    cleanSourceHardEnlargement: 4.0,
+    cleanSourceSmallLongestPx: 400,
+    cleanSourceSmallEnlargement: 2.5,
+  },
+} as const;
 
 export interface QualificationCheckResult {
   readonly check: QualificationCheckId;
@@ -26,7 +117,10 @@ export interface QualificationCheckResult {
 }
 
 export interface ProductQualificationResult {
-  readonly verdict: 'pass' | 'held';
+  readonly verdict: QualificationVerdict;
+  readonly tierVerdicts: QualificationTierVerdicts;
+  readonly feasibilityStatus: FeasibilityStatus;
+  readonly strictNativeReasons: readonly string[];
   readonly checks: readonly QualificationCheckResult[];
   readonly reasons: readonly string[];
   readonly metrics: {
@@ -43,6 +137,7 @@ export interface ProductQualificationResult {
     readonly centreOffsetMax: number;
     readonly sourceBorderContact: number;
     readonly outputBorderClippedPixels: number;
+    readonly enlargementRatio: number | null;
   };
 }
 
@@ -110,6 +205,14 @@ export interface QualifyEncodedProductInput {
   readonly sourceCutoutNormBbox?: Rect | null;
   /** Independent source silhouette envelope when the source has a clean studio border. */
   readonly sourceEnvelope?: SourceObjectEnvelope | null;
+  /** Native source dimensions for tier enlargement limits (longest-edge ratio). */
+  readonly sourceSize?: Size | null;
+  /** Optional hardware inventory audit (erased, invented, or duplicated SKU hardware). */
+  readonly hardwareAudit?: QualificationHardwareAuditInput | null;
+  /** Optional edit-region plausibility and write-scope measurements. */
+  readonly patchMetrics?: QualificationPatchMetricsInput | null;
+  /** Optional pre-edit or metadata feasibility assessment (Class P / E / H). */
+  readonly feasibility?: QualificationFeasibilityInput | null;
 }
 
 function readU32BE(bytes: Uint8Array, offset: number): number {
@@ -454,12 +557,28 @@ export function qualifyEncodedProductImage(input: QualifyEncodedProductInput): P
     sourceCutoutCoverage = null,
     sourceCutoutNormBbox = null,
     sourceEnvelope = null,
+    sourceSize = null,
+    hardwareAudit = null,
+    patchMetrics = null,
+    feasibility = null,
   } = input;
 
   const { width: W, height: H } = decoded;
   const N = W * H;
   const footprint = input.shadowFootprint ?? new Uint8Array(N);
   const checks: QualificationCheckResult[] = [];
+  const sourceLongest = sourceSize && sourceSize.width > 0 && sourceSize.height > 0
+    ? Math.max(sourceSize.width, sourceSize.height)
+    : null;
+  const outputLongest = Math.max(expectedSize.width, expectedSize.height);
+  const enlargementRatio = sourceLongest !== null ? outputLongest / sourceLongest : null;
+  const excessiveEnlargement = enlargementRatio !== null && (
+    enlargementRatio > TIER_THRESHOLDS.zeroTolerance.cleanSourceHardEnlargement
+    || (sourceLongest !== null
+      && sourceLongest < TIER_THRESHOLDS.zeroTolerance.cleanSourceSmallLongestPx
+      && enlargementRatio > TIER_THRESHOLDS.zeroTolerance.cleanSourceSmallEnlargement)
+  );
+  const isClassH = feasibility?.feasibilityClass === 'needs-clean-source' || excessiveEnlargement;
 
   // 1. Container & sRGB verification.
   const containerCheck = inspectEncodedContainerSrgb(encodedBytes, expectedFormat);
@@ -485,6 +604,9 @@ export function qualifyEncodedProductImage(input: QualifyEncodedProductInput): P
     const reasons = checks.filter(c => !c.passed).map(c => `${c.check}:${c.detail}`);
     return {
       verdict: 'held',
+      tierVerdicts: { marketplaceCard: 'held', strictNative: 'held' },
+      feasibilityStatus: isClassH ? 'needs-clean-source' : 'review-touchup',
+      strictNativeReasons: reasons,
       checks,
       reasons,
       metrics: {
@@ -501,6 +623,7 @@ export function qualifyEncodedProductImage(input: QualifyEncodedProductInput): P
         centreOffsetMax: 1,
         sourceBorderContact,
         outputBorderClippedPixels: 0,
+        enlargementRatio,
       },
     };
   }
@@ -670,12 +793,14 @@ export function qualifyEncodedProductImage(input: QualifyEncodedProductInput): P
   const outerHaloP95Luma = outerLumaDiffs.length > 0 ? percentileSorted(outerLumaDiffs, 0.95) : 0;
   const outerHaloP95Chroma = outerChromaDiffs.length > 0 ? percentileSorted(outerChromaDiffs, 0.95) : 0;
   const edgeResidualP95 = edgeResiduals.length > 0 ? percentileSorted(edgeResiduals, 0.95) : 0;
-  const haloPassed = outerHaloP95Luma <= 3.5 && outerHaloP95Chroma <= 3.5 && edgeResidualP95 <= 14;
+  const haloPassed = outerHaloP95Luma <= TIER_THRESHOLDS.marketplaceCard.outerHaloP95Luma
+    && outerHaloP95Chroma <= TIER_THRESHOLDS.marketplaceCard.outerHaloP95Chroma
+    && edgeResidualP95 <= TIER_THRESHOLDS.marketplaceCard.edgeResidualP95;
   checks.push({
     check: 'halo',
     passed: haloPassed,
     value: Number(Math.max(outerHaloP95Luma, outerHaloP95Chroma, edgeResidualP95).toFixed(3)),
-    limit: 'outerLumaP95 <= 3.5, outerChromaP95 <= 3.5, edgeResidualP95 <= 14',
+    limit: `outerLumaP95 <= ${TIER_THRESHOLDS.marketplaceCard.outerHaloP95Luma}, outerChromaP95 <= ${TIER_THRESHOLDS.marketplaceCard.outerHaloP95Chroma}, edgeResidualP95 <= ${TIER_THRESHOLDS.marketplaceCard.edgeResidualP95}`,
     detail: `outerLumaP95=${outerHaloP95Luma.toFixed(2)},outerChromaP95=${outerHaloP95Chroma.toFixed(2)},residualP95=${edgeResidualP95.toFixed(2)}`,
   });
 
@@ -728,9 +853,165 @@ export function qualifyEncodedProductImage(input: QualifyEncodedProductInput): P
     detail: framingDetailParts.join(','),
   });
 
+  // 7. Scale enlargement ceiling (when native source dimensions are bound).
+  const strictNativeExtraReasons: string[] = [];
+  if (enlargementRatio !== null) {
+    const marketplaceEnlargementOk = !excessiveEnlargement && enlargementRatio <= TIER_THRESHOLDS.marketplaceCard.enlargementMax;
+    checks.push({
+      check: 'enlargement',
+      passed: marketplaceEnlargementOk,
+      value: Number(enlargementRatio.toFixed(3)),
+      limit: `<= ${TIER_THRESHOLDS.marketplaceCard.enlargementMax.toFixed(2)}x (strictNative <= ${TIER_THRESHOLDS.strictNative.enlargementMax.toFixed(2)}x)`,
+      detail: `ratio=${enlargementRatio.toFixed(2)}x,sourceLongest=${sourceLongest}px,outputLongest=${outputLongest}px${excessiveEnlargement ? ',needs-clean-source' : ''}`,
+    });
+    if (enlargementRatio > TIER_THRESHOLDS.strictNative.enlargementMax) {
+      strictNativeExtraReasons.push(`enlargement(ratio=${enlargementRatio.toFixed(2)}x>${TIER_THRESHOLDS.strictNative.enlargementMax.toFixed(2)}x)`);
+    }
+  }
+
+  // 8. Class H clean-source feasibility hold (zero-tolerance: never auto-released in any tier).
+  if (feasibility?.feasibilityClass === 'needs-clean-source') {
+    const code = feasibility.reasonCode?.trim() || 'needs-clean-source';
+    checks.push({
+      check: 'feasibility',
+      passed: false,
+      value: null,
+      limit: 'feasibilityClass != needs-clean-source',
+      detail: `needs-clean-source:${code}`,
+    });
+  }
+
+  // 9. SKU hardware & label integrity invariant (zero-tolerance across all tiers).
+  if (hardwareAudit) {
+    const invented = hardwareAudit.inventedHardwareCount ?? 0;
+    const duplicated = hardwareAudit.duplicatedHardwareCount ?? 0;
+    const erased = hardwareAudit.erasedHardwareCount ?? 0;
+    const latticeMissing = hardwareAudit.latticeMissingCount ?? 0;
+    const violationCount = invented + duplicated + erased + latticeMissing;
+    const hardwarePassed = hardwareAudit.admitted && violationCount === 0;
+    const detailParts = [
+      `admitted=${String(hardwareAudit.admitted)}`,
+      `invented=${invented}`,
+      `duplicated=${duplicated}`,
+      `erased=${erased}`,
+      `latticeMissing=${latticeMissing}`,
+    ];
+    if (hardwareAudit.reason) detailParts.push(`reason=${hardwareAudit.reason}`);
+    checks.push({
+      check: 'hardware',
+      passed: hardwarePassed,
+      value: violationCount,
+      limit: 'admitted=true, invented=0, duplicated=0, erased=0, latticeMissing=0',
+      detail: detailParts.join(','),
+    });
+  }
+
+  // 10. Edit-region plausibility and write-scope checks (marketplace-card vs strict-native bars).
+  if (patchMetrics) {
+    const cardFailures: string[] = [];
+    const writeOutside = patchMetrics.outsideAuthorizedMaxDelta ?? 0;
+    const writeProtected = patchMetrics.protectedMaxDelta ?? 0;
+    const writeAlpha = patchMetrics.alphaMaxDelta ?? 0;
+    if (writeOutside > 0) cardFailures.push(`outsideDelta=${writeOutside}`);
+    if (writeProtected > 0) cardFailures.push(`protectedDelta=${writeProtected}`);
+    if (writeAlpha > 0) cardFailures.push(`alphaDelta=${writeAlpha}`);
+
+    if (patchMetrics.residualGhostPixels != null && patchMetrics.residualGhostPixels > TIER_THRESHOLDS.zeroTolerance.residualGhostPixelsMax) {
+      cardFailures.push(`ghostPx=${patchMetrics.residualGhostPixels}`);
+    }
+    if (patchMetrics.readableGhostClusters != null && patchMetrics.readableGhostClusters > 0) {
+      cardFailures.push(`ghostClusters=${patchMetrics.readableGhostClusters}`);
+    }
+    if (patchMetrics.footprintCorrelation != null && Math.abs(patchMetrics.footprintCorrelation) >= TIER_THRESHOLDS.zeroTolerance.footprintCorrelationMax) {
+      cardFailures.push(`footprintCorr=${patchMetrics.footprintCorrelation.toFixed(3)}`);
+    }
+
+    if (patchMetrics.seamStepP90 != null) {
+      if (patchMetrics.seamStepP90 > TIER_THRESHOLDS.marketplaceCard.seamStepP90) {
+        cardFailures.push(`seamP90=${patchMetrics.seamStepP90.toFixed(2)}`);
+      }
+      if (patchMetrics.seamStepP90 > TIER_THRESHOLDS.strictNative.seamStepP90) {
+        strictNativeExtraReasons.push(`patch(seamP90=${patchMetrics.seamStepP90.toFixed(2)}>${TIER_THRESHOLDS.strictNative.seamStepP90.toFixed(1)})`);
+      }
+    }
+    if (patchMetrics.seamStepP95 != null) {
+      if (patchMetrics.seamStepP95 > TIER_THRESHOLDS.marketplaceCard.seamStepP95) {
+        cardFailures.push(`seamP95=${patchMetrics.seamStepP95.toFixed(2)}`);
+      }
+      if (patchMetrics.seamStepP95 > TIER_THRESHOLDS.strictNative.seamStepP95) {
+        strictNativeExtraReasons.push(`patch(seamP95=${patchMetrics.seamStepP95.toFixed(2)}>${TIER_THRESHOLDS.strictNative.seamStepP95.toFixed(1)})`);
+      }
+    }
+    if (patchMetrics.oldOnlyDeltaE00P90 != null && patchMetrics.oldOnlyDeltaE00P90 > TIER_THRESHOLDS.marketplaceCard.oldOnlyDeltaE00P90) {
+      cardFailures.push(`oldOnlyDE90=${patchMetrics.oldOnlyDeltaE00P90.toFixed(2)}`);
+    }
+    const strictOldOnlyDe = patchMetrics.oldOnlyDeltaE00P95 ?? patchMetrics.oldOnlyDeltaE00P90;
+    if (strictOldOnlyDe != null && strictOldOnlyDe > TIER_THRESHOLDS.strictNative.oldOnlyDeltaE00P95) {
+      strictNativeExtraReasons.push(`patch(oldOnlyDE=${strictOldOnlyDe.toFixed(2)}>${TIER_THRESHOLDS.strictNative.oldOnlyDeltaE00P95.toFixed(1)})`);
+    }
+    if (patchMetrics.grainRatioError != null) {
+      if (patchMetrics.grainRatioError > TIER_THRESHOLDS.marketplaceCard.grainRatioError) {
+        cardFailures.push(`grainErr=${patchMetrics.grainRatioError.toFixed(3)}`);
+      }
+      if (patchMetrics.grainRatioError > TIER_THRESHOLDS.strictNative.grainRatioError) {
+        strictNativeExtraReasons.push(`patch(grainErr=${patchMetrics.grainRatioError.toFixed(3)}>${TIER_THRESHOLDS.strictNative.grainRatioError.toFixed(2)})`);
+      }
+    }
+    if (patchMetrics.subjectDeltaE00P95 != null) {
+      if (patchMetrics.subjectDeltaE00P95 > TIER_THRESHOLDS.marketplaceCard.subjectDeltaE00P95) {
+        cardFailures.push(`subjectDE95=${patchMetrics.subjectDeltaE00P95.toFixed(2)}`);
+      }
+      if (patchMetrics.subjectDeltaE00P95 > TIER_THRESHOLDS.strictNative.subjectDeltaE00P95) {
+        strictNativeExtraReasons.push(`patch(subjectDE95=${patchMetrics.subjectDeltaE00P95.toFixed(2)}>${TIER_THRESHOLDS.strictNative.subjectDeltaE00P95.toFixed(1)})`);
+      }
+    }
+    if (patchMetrics.subjectCornerPxError != null) {
+      if (patchMetrics.subjectCornerPxError > TIER_THRESHOLDS.marketplaceCard.subjectCornerPxError) {
+        cardFailures.push(`cornerPx=${patchMetrics.subjectCornerPxError.toFixed(2)}`);
+      }
+      if (patchMetrics.subjectCornerPxError > TIER_THRESHOLDS.strictNative.subjectCornerPxError) {
+        strictNativeExtraReasons.push(`patch(cornerPx=${patchMetrics.subjectCornerPxError.toFixed(2)}>${TIER_THRESHOLDS.strictNative.subjectCornerPxError.toFixed(1)})`);
+      }
+    }
+
+    checks.push({
+      check: 'patch',
+      passed: cardFailures.length === 0,
+      value: cardFailures.length,
+      limit: 'outside=0, protected=0, alpha=0, ghostPx<=25, |r|<0.25, seamP90<=3.5, oldOnlyDE90<=4.0, grainErr<=0.35',
+      detail: cardFailures.length === 0 ? 'ok' : cardFailures.join(','),
+    });
+  }
+
+  // Strict-native perceptual tolerances on halo and border purity.
+  if (
+    outerHaloP95Luma > TIER_THRESHOLDS.strictNative.outerHaloP95Luma
+    || outerHaloP95Chroma > TIER_THRESHOLDS.strictNative.outerHaloP95Chroma
+    || edgeResidualP95 > TIER_THRESHOLDS.strictNative.edgeResidualP95
+  ) {
+    strictNativeExtraReasons.push(
+      `halo(outerLumaP95=${outerHaloP95Luma.toFixed(2)},outerChromaP95=${outerHaloP95Chroma.toFixed(2)},residualP95=${edgeResidualP95.toFixed(2)})`,
+    );
+  }
+  if (borderP99ChannelError > TIER_THRESHOLDS.strictNative.borderP99ChannelError) {
+    strictNativeExtraReasons.push(`background(p99Err=${borderP99ChannelError}>${TIER_THRESHOLDS.strictNative.borderP99ChannelError})`);
+  }
+
   const reasons = checks.filter(c => !c.passed).map(c => `${c.check}(${c.detail})`);
+  const marketplaceCard: QualificationVerdict = reasons.length === 0 && !isClassH ? 'pass' : 'held';
+  const strictNativeReasons = [...reasons, ...strictNativeExtraReasons];
+  const strictNative: QualificationVerdict = marketplaceCard === 'pass' && strictNativeExtraReasons.length === 0 ? 'pass' : 'held';
+  const feasibilityStatus: FeasibilityStatus = isClassH
+    ? 'needs-clean-source'
+    : marketplaceCard === 'pass'
+      ? 'auto-ready'
+      : 'review-touchup';
+
   return {
-    verdict: reasons.length === 0 ? 'pass' : 'held',
+    verdict: marketplaceCard,
+    tierVerdicts: { marketplaceCard, strictNative },
+    feasibilityStatus,
+    strictNativeReasons,
     checks,
     reasons,
     metrics: {
@@ -747,6 +1028,7 @@ export function qualifyEncodedProductImage(input: QualifyEncodedProductInput): P
       centreOffsetMax,
       sourceBorderContact,
       outputBorderClippedPixels,
+      enlargementRatio,
     },
   };
 }

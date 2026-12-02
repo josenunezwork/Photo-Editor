@@ -629,13 +629,17 @@ export function parseSource(value: unknown): Source | null {
     return v && (v.inpaint === 'donor' || v.inpaint === 'lama') ? Object.freeze({ inpaint: v.inpaint }) : null;
   }
   if (Object.hasOwn(value, 'asset')) {
-    const v = readExactDataRecord(value, { required: ['asset', 'fit'], optional: ['opacity'] });
+    const v = readExactDataRecord(value, { required: ['asset', 'fit'], optional: ['opacity', 'finish'] });
     if (!v || !safeId(v.asset)) return null;
     if (v.fit === 'native') {
-      if (typeof v.opacity !== 'number' || !Number.isFinite(v.opacity) || v.opacity < 1 || v.opacity > 100) return null;
+      if (v.finish !== undefined || typeof v.opacity !== 'number' || !Number.isFinite(v.opacity) || v.opacity < 1 || v.opacity > 100) return null;
       return Object.freeze({ asset: v.asset, fit: v.fit, opacity: v.opacity });
     }
     if ((v.fit !== 'contain' && v.fit !== 'corner-inset') || v.opacity !== undefined) return null;
+    if (v.finish !== undefined) {
+      if (v.fit !== 'contain' || (v.finish !== 'print' && v.finish !== 'decal')) return null;
+      return Object.freeze({ asset: v.asset, fit: v.fit, finish: v.finish });
+    }
     return Object.freeze({ asset: v.asset, fit: v.fit });
   }
   if (Object.hasOwn(value, 'generative')) {

@@ -2,6 +2,7 @@ import { basename, join, relative, resolve, sep } from 'node:path';
 import { decodeSource, type DecodedSource } from '../marketplaceBatch/decode';
 import { encodeOutput } from '../marketplaceBatch/exportImage';
 import type { MarketplaceReportImage } from '@/lib/marketplace';
+import type { FeasibilityStatus, QualificationTierVerdicts } from '@/lib/marketplace/qualification';
 import type { Rect, Size } from '@/lib/marketplace/types';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { batchInput, batchJson, batchRead, batchWrite, refuseHeldOutPath } from './batchJournal';
@@ -9,11 +10,19 @@ import { hash } from './identity';
 import type { ExceptionRow } from './report';
 import { directory, inside } from './storage';
 
-type Status = 'failed' | 'review' | 'abstained' | 'completed';
+export type TriageStatus = 'failed' | 'needs-clean-source' | 'review' | 'abstained' | 'completed';
 export interface TriageDetail {
   box: Rect;
   size: Size;
   before?: { path: string; sha256: string; crop?: true };
+}
+
+export interface TriageOcclusionCrop {
+  path: string;
+  box: Rect;
+  size?: Size;
+  sha256?: string;
+  label?: string;
 }
 
 export interface TriageVariant {
@@ -25,10 +34,16 @@ export interface TriageVariant {
 
 export interface TriagePhoto {
   photo: string;
+  listingId?: string;
+  sku?: string;
+  url?: string | null;
   before?: string;
   after?: string;
+  occlusionCrop?: TriageOcclusionCrop;
+  tierVerdicts?: QualificationTierVerdicts;
+  feasibilityStatus?: FeasibilityStatus;
   variants?: readonly TriageVariant[];
-  status: Status;
+  status: TriageStatus;
   stage: string;
   action: string;
   reasons: readonly string[];
@@ -38,8 +53,9 @@ export interface TriagePhoto {
   timingsMs?: Readonly<Record<string, number>>;
 }
 
-const STATUS: { status: Status; name: string }[] = [
+const STATUS: { status: TriageStatus; name: string }[] = [
   { status: 'failed', name: 'Failed' },
+  { status: 'needs-clean-source', name: 'Request clean original (needs-clean-source)' },
   { status: 'review', name: 'Needs review' },
   { status: 'abstained', name: 'Skipped corrections' },
   { status: 'completed', name: 'Completed' },
@@ -83,13 +99,70 @@ function boundedBox({ x, y, width, height }: Rect, size: Size): boolean {
 
 type ArtifactStatus = 'verified' | 'unavailable' | 'digest-mismatch';
 
-async function previews(root: string, path: string, overview: boolean, detail?: { box: Rect; size: Size }, binding?: { sha256: string }) {
-  const result: { overview: string | null; detail: string | null; artifactStatus: ArtifactStatus } = {
-    overview: null, detail: null, artifactStatus: 'unavailable',
+interface PreviewDetailRequest {
+  box: Rect;
+  size?: Size;
+}
+
+interface PreviewBinding {
+  sha256: string;
+  requireInside?: boolean;
+}
+
+function csvCell(value: unknown): string {
+  const text = String(value ?? '');
+  return '"' + (/^[\s]*[=+@-]/u.test(text) ? "'" : '') + text.replaceAll('"', '""') + '"';
+}
+
+export function formatCleanSourceRequestsCsv(rows: readonly TriagePhoto[]): string {
+  const header = ['listingId', 'sku', 'photo', 'url', 'reasons', 'occlusionBox'];
+  const lines = rows.map(row => {
+    const sku = row.sku ?? row.listingId ?? '';
+    const box = row.occlusionCrop?.box
+      ? `${row.occlusionCrop.box.x},${row.occlusionCrop.box.y},${row.occlusionCrop.box.width},${row.occlusionCrop.box.height}`
+      : '';
+    return [
+      row.listingId ?? '',
+      sku,
+      row.photo,
+      row.url ?? '',
+      row.reasons.join('; '),
+      box,
+    ].map(csvCell).join(',');
+  });
+  return [header.join(','), ...lines].join('\n') + '\n';
+}
+
+function defaultCenterCropBox(size: Size): Rect {
+  const width = Math.min(DETAIL_WIDTH, size.width);
+  const height = Math.min(DETAIL_HEIGHT, size.height);
+  return {
+    x: Math.max(0, Math.floor((size.width - width) / 2)),
+    y: Math.max(0, Math.floor((size.height - height) / 2)),
+    width,
+    height,
+  };
+}
+
+async function previews(
+  root: string,
+  path: string,
+  overview: boolean,
+  detail?: PreviewDetailRequest | 'center-native',
+  binding?: PreviewBinding,
+) {
+  const result: {
+    overview: string | null;
+    detail: string | null;
+    detailBox: Rect | null;
+    artifactStatus: ArtifactStatus;
+  } = {
+    overview: null, detail: null, detailBox: null, artifactStatus: 'unavailable',
   };
   try {
-    if (binding && (!inside(root, path) || await batchInput(path) !== path)) return result;
-    const sourceBytes = await batchRead(path);
+    const safePath = refuseHeldOutPath(resolve(path));
+    if (binding && binding.requireInside !== false && (!inside(root, safePath) || await batchInput(safePath) !== safePath)) return result;
+    const sourceBytes = await batchRead(safePath);
     const digest = hash(sourceBytes);
     if (binding && digest !== binding.sha256) {
       result.artifactStatus = 'digest-mismatch';
@@ -97,6 +170,10 @@ async function previews(root: string, path: string, overview: boolean, detail?: 
     }
     result.artifactStatus = 'verified';
     let decoded: ReturnType<typeof decodeSource> | undefined;
+    const ensureDecoded = () => {
+      decoded ??= decodeSource(sourceBytes);
+      return decoded.ok ? decoded.source : null;
+    };
     async function render(region?: { box: Rect; size: Size }) {
       const format = region ? 'png' : 'jpeg';
       const version = region
@@ -106,17 +183,37 @@ async function previews(root: string, path: string, overview: boolean, detail?: 
       const uri = (bytes: Uint8Array) => `data:image/${format};base64,` + Buffer.from(bytes).toString('base64');
       const cached = await batchRead(join(root, cachePath)).catch(() => null);
       if (cached && (region ? cached[0] === 137 && cached[1] === 80 : cached[0] === 255 && cached[1] === 216)) return uri(cached);
-      decoded ??= decodeSource(sourceBytes);
-      if (!decoded.ok) return null;
-      const { width, height } = decoded.source;
+      const source = ensureDecoded();
+      if (!source) return null;
+      const { width, height } = source;
       if (region && (width !== region.size.width || height !== region.size.height)) return null;
-      const rendered = thumbnail(decoded.source, region?.box ?? { x: 0, y: 0, width, height }, !!region);
+      const rendered = thumbnail(source, region?.box ?? { x: 0, y: 0, width, height }, !!region);
       const encoded = encodeOutput(rendered.pixels, rendered.width, rendered.height, format, 74);
       await batchWrite(root, cachePath, encoded.bytes);
       return uri(encoded.bytes);
     }
     if (overview) result.overview = await render();
-    if (detail && boundedBox(detail.box, detail.size)) result.detail = await render(detail);
+    if (detail === 'center-native') {
+      const source = ensureDecoded();
+      if (source) {
+        const size = { width: source.width, height: source.height };
+        const box = defaultCenterCropBox(size);
+        if (boundedBox(box, size)) {
+          result.detail = await render({ box, size });
+          result.detailBox = box;
+        }
+      }
+    } else if (detail) {
+      let size = detail.size;
+      if (!size) {
+        const source = ensureDecoded();
+        if (source) size = { width: source.width, height: source.height };
+      }
+      if (size && boundedBox(detail.box, size)) {
+        result.detail = await render({ box: detail.box, size });
+        result.detailBox = detail.box;
+      }
+    }
   } catch {
     // A missing preview must leave the original artifact link usable.
   }
@@ -178,7 +275,31 @@ async function card(root: string, photo: TriagePhoto) {
     return `<div class="${beforeFigure ? 'pair ' : ''}detail" role="group" aria-label="Branding detail for ${escape(size)}">${beforeFigure}${figure('After export', path, after)}</div>`;
   }
 
-  const overviewBefore = photo.before && (await previews(root, photo.before, true)).overview;
+  const wantCenterCrop = photo.status === 'needs-clean-source' && !photo.occlusionCrop && Boolean(photo.before);
+  const beforePreview = photo.before
+    ? await previews(root, photo.before, true, wantCenterCrop ? 'center-native' : undefined)
+    : null;
+  const overviewBefore = beforePreview?.overview ?? null;
+  let occlusionHtml = '';
+  let occlusionMetadata: { path: string; box: Rect; label?: string } | undefined;
+  if (photo.occlusionCrop) {
+    const crop = photo.occlusionCrop;
+    const binding = crop.sha256 ? { sha256: crop.sha256, requireInside: inside(root, resolve(crop.path)) } : undefined;
+    const cropPreview = await previews(root, crop.path, false, { box: crop.box, size: crop.size }, binding);
+    if (cropPreview.detail && cropPreview.detailBox) {
+      const box = cropPreview.detailBox;
+      const cropCaption = crop.label
+        ? `1:1 occlusion crop · ${crop.label} · ${dimensionText(box.width, box.height)}`
+        : `1:1 occlusion crop · ${dimensionText(box.width, box.height)}`;
+      occlusionHtml = `<div class="detail occlusion-detail" role="group" aria-label="${escape(`1:1 occlusion crop for ${photo.photo}`)}">${figure(cropCaption, crop.path, cropPreview.detail, '1:1 crop')}</div>`;
+      occlusionMetadata = { path: localLink(root, crop.path), box, ...(crop.label ? { label: crop.label } : {}) };
+    }
+  } else if (wantCenterCrop && photo.before && beforePreview?.detail && beforePreview.detailBox) {
+    const box = beforePreview.detailBox;
+    const cropCaption = `1:1 occlusion crop · ${dimensionText(box.width, box.height)}`;
+    occlusionHtml = `<div class="detail occlusion-detail" role="group" aria-label="${escape(`1:1 occlusion crop for ${photo.photo}`)}">${figure(cropCaption, photo.before, beforePreview.detail, '1:1 crop')}</div>`;
+    occlusionMetadata = { path: localLink(root, photo.before), box };
+  }
   let after = photo.variants ? undefined : photo.after, afterLabel = 'After';
   let overviewAfter = after ? (await previews(root, after, true)).overview : null;
   const rendered = new Map<TriageVariant, { artifactStatus: ArtifactStatus; detail: string }>();
@@ -217,14 +338,24 @@ async function card(root: string, photo: TriagePhoto) {
       metadata: { size, dimensions, issues, path, sha256: candidate?.sha256, artifactStatus: evidence?.artifactStatus },
     };
   });
-  const { variants: _variants, ...row } = photo;
+  const skuText = photo.sku ?? photo.listingId;
+  const urlText = typeof photo.url === 'string' && photo.url.trim() ? photo.url.trim() : null;
+  const listingMetaParts: string[] = [];
+  if (skuText) listingMetaParts.push(`<div><dt>SKU</dt><dd>${escape(skuText)}</dd></div>`);
+  if (urlText) listingMetaParts.push(`<div><dt>Listing URL</dt><dd><code>${escape(urlText)}</code></dd></div>`);
+  const listingMetaHtml = listingMetaParts.length ? `<dl class="listing-meta">${listingMetaParts.join('')}</dl>` : '';
+  const tierHtml = photo.tierVerdicts
+    ? `<p class="tiers" aria-label="Qualification tiers"><span class="tier tier-${photo.tierVerdicts.marketplaceCard}">Marketplace card: ${photo.tierVerdicts.marketplaceCard === 'pass' ? 'Pass' : 'Held'}</span> <span class="tier tier-${photo.tierVerdicts.strictNative}">Strict native: ${photo.tierVerdicts.strictNative === 'pass' ? 'Pass' : 'Held'}</span></p>`
+    : '';
+  const { variants: _variants, occlusionCrop: _occlusionCrop, ...row } = photo;
   const rowReasons = photo.rowReasons ?? photo.reasons;
   return {
     html: `<article><h3 title="${escape(photo.photo)}">${escape(photo.photo)}</h3>
-<div class="pair">${figure('Before', photo.before, overviewBefore ?? null)}${figure(afterLabel, after, overviewAfter)}</div>
-<p>${escape(photo.action)}</p>${variantList.length ? `<ul class="variants" aria-label="Output sizes">${variantList.map(item => item.html).join('')}</ul>` : ''}
+${listingMetaHtml}<div class="pair">${figure('Before', photo.before, overviewBefore)}${figure(afterLabel, after, overviewAfter)}</div>
+${occlusionHtml}${tierHtml}<p>${escape(photo.action)}</p>${variantList.length ? `<ul class="variants" aria-label="Output sizes">${variantList.map(item => item.html).join('')}</ul>` : ''}
 ${rowReasons.length ? `<ul>${rowReasons.map(reason => `<li>${escape(reason)}</li>`).join('')}</ul>` : ''}</article>`,
     metadata: { ...row, before: photo.before && localLink(root, photo.before), after: after && localLink(root, after),
+      ...(occlusionMetadata ? { occlusionCrop: occlusionMetadata } : {}),
       variants: photo.variants && variantList.map(item => item.metadata) },
   };
 }
@@ -249,6 +380,8 @@ function stageTimes(rows: readonly TriagePhoto[]) {
 export async function writeBatchTriage(root: string, title: string, rows: readonly TriagePhoto[]): Promise<void> {
   await directory(join(root, '.batch-thumbnails'));
   const groups = STATUS.map(({ status, name }) => ({ name, status, rows: rows.filter(row => row.status === status).sort(rank) }));
+  const cleanSourceGroup = groups.find(group => group.status === 'needs-clean-source')!;
+  const cleanSourceCsv = cleanSourceGroup.rows.length ? formatCleanSourceRequestsCsv(cleanSourceGroup.rows) : null;
   const first = groups.find(group => group.rows.length)?.status;
   const sections: string[] = [];
   const reportRows: Awaited<ReturnType<typeof card>>['metadata'][] = [];
@@ -267,16 +400,31 @@ export async function writeBatchTriage(root: string, title: string, rows: readon
     const filters = rankedReasons.length
       ? `<p class="reasons">${rankedReasons.slice(0, 8).map(([reason, count]) => `<button type="button" data-reason="${escape(reason)}">${escape(reason)} · ${count}</button>`).join(' ')}</p>`
       : '';
-    if (cards.length) sections.push(`<details id="${group.status}"${first === group.status ? ' open' : ''}><summary>${group.name} <span>${cards.length}</span></summary>${filters}<div class="grid">${cards.join('')}</div></details>`);
+    const exportBar = group.status === 'needs-clean-source' && cleanSourceCsv !== null
+      ? `<div class="clean-source-toolbar" role="region" aria-label="Vendor re-shoot export"><a class="export-action" id="export-clean-source-csv" href="./clean-source-requests.csv" download="clean-source-requests.csv">Export vendor re-shoot list (CSV)</a><button type="button" class="export-action" id="copy-clean-source-csv">Copy vendor re-shoot CSV</button><span id="export-status" class="export-status" aria-live="polite"></span></div><textarea id="clean-source-csv-preview" class="copy-fallback" aria-label="Vendor re-shoot list CSV" readonly hidden></textarea>`
+      : '';
+    if (cards.length) sections.push(`<details id="${group.status}"${first === group.status ? ' open' : ''}><summary>${group.name} <span>${cards.length}</span></summary>${exportBar}${filters}<div class="grid">${cards.join('')}</div></details>`);
   }
+  const cleanSourceRequests = cleanSourceGroup.rows.map(row => ({
+    listingId: row.listingId ?? null,
+    sku: row.sku ?? row.listingId ?? null,
+    photo: row.photo,
+    url: row.url ?? null,
+    reasons: row.reasons,
+    occlusionBox: row.occlusionCrop?.box ?? null,
+  }));
   const metadata = {
     schema: 'catalogue-batch-triage-v1', localOnly: true, providerRequests: 0, providerSpend: 0,
     thumbnail: { width: WIDTH, height: HEIGHT, crop: 'none', fit: 'contain' },
     counts: Object.fromEntries(groups.map(group => [group.status, group.rows.length])),
+    ...(cleanSourceCsv !== null ? { cleanSourceCsv: './clean-source-requests.csv', cleanSourceRequests } : {}),
     hostPeakRssMiB: process.resourceUsage().maxRSS / 1024,
     stageTimes: stageTimes(rows), reasonCounts,
     rows: reportRows,
   };
+  const safeCleanSourceJson = cleanSourceCsv !== null
+    ? JSON.stringify(cleanSourceCsv).replace(/</gu, '\\u003c')
+    : 'null';
   const html = `<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
@@ -285,27 +433,35 @@ export async function writeBatchTriage(root: string, title: string, rows: readon
 :root{font:15px system-ui,sans-serif;color:#14272b;background:#eef3f3}*{box-sizing:border-box}body{margin:0}
 main{max-width:1510px;margin:auto;padding:26px clamp(14px,3vw,42px) 56px}header{display:flex;align-items:end;justify-content:space-between;gap:16px;flex-wrap:wrap}
 h1{margin:0 0 4px;font-size:clamp(28px,3vw,43px);letter-spacing:-.04em}p{margin:8px 0;line-height:1.4}
-nav{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0}a{color:#15605a}a:focus-visible,summary:focus-visible,input:focus-visible,button:focus-visible{outline:3px solid #077b72;outline-offset:3px}
-nav a{background:#fff;border:1px solid #b9cdcb;border-radius:5px;padding:8px 12px;text-decoration:none}nav strong{margin-left:4px}
+nav{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0}a{color:#15605a}a:focus-visible,summary:focus-visible,input:focus-visible,button:focus-visible,textarea:focus-visible{outline:3px solid #077b72;outline-offset:3px}
+nav a{background:#fff;border:1px solid #b9cdcb;border-radius:5px;padding:8px 12px;text-decoration:none;max-width:100%;overflow-wrap:anywhere}nav strong{margin-left:4px}
 label{display:grid;gap:5px;font-size:14px;font-weight:600}input{font:inherit;padding:8px 12px;border:1px solid #8ba6a3;border-radius:5px;width:min(32ch,100%)}
-details{margin:14px 0;border-top:1px solid #adc4c1}summary{padding:11px 0;cursor:pointer;font-size:20px;font-weight:650}summary span{margin-left:6px;color:#47615f;font-size:.8em}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,310px),1fr));gap:11px}article{min-width:0;padding:10px;background:#fff;border:1px solid #cad8d6;border-radius:6px}
+details{margin:14px 0;border-top:1px solid #adc4c1}summary{padding:11px 0;cursor:pointer;font-size:20px;font-weight:650;overflow-wrap:anywhere}summary span{margin-left:6px;color:#47615f;font-size:.8em}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,310px),1fr));gap:11px}article{min-width:0;padding:10px;background:#fff;border:1px solid #cad8d6;border-radius:6px;overflow-wrap:anywhere}
 h3{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:0 0 9px}.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
-.preview{display:block;font-size:12px}.preview img,.empty{display:block;width:100%;height:auto;aspect-ratio:4/3;background:#f1f5f4;border:1px solid #e0e6e5}
+.preview{display:block;font-size:12px;min-width:0}.preview img,.empty{display:block;width:100%;height:auto;aspect-ratio:4/3;background:#f1f5f4;border:1px solid #e0e6e5}
 .detail{margin-top:7px}.detail img{object-fit:contain}
 .detail:not(.pair) .preview{max-width:192px}
 .empty{display:grid;place-items:center;color:#425b58}.preview span{display:block;margin-top:3px}.preview span.empty{display:grid}
 ul{padding-left:17px;margin:5px 0 0;font-size:13px;color:#394f4d}button{font:inherit;padding:4px 8px;margin:0 3px 3px 0;background:#f8fbfb;color:#23413e;border:1px solid #b9cdcb;border-radius:4px;cursor:pointer}
 .variants{list-style:none;padding:0;overflow-wrap:anywhere}.variants>li{border-top:1px solid #e0e6e5;padding:7px 0}.variant-status{margin-left:4px}
+.listing-meta{margin:0 0 8px;padding:6px 8px;background:#f6faf9;border:1px solid #dce7e5;border-radius:4px;font-size:12px;display:grid;gap:4px}
+.listing-meta>div{display:flex;gap:6px;flex-wrap:wrap;min-width:0}.listing-meta dt{font-weight:600;color:#355250;margin:0}.listing-meta dd{margin:0;min-width:0;overflow-wrap:anywhere}.listing-meta code{font-size:11px;word-break:break-all}
+.tiers{display:flex;flex-wrap:wrap;gap:6px;margin:7px 0 4px;font-size:12px}.tier{padding:2px 7px;border-radius:4px;border:1px solid #b9cdcb;background:#f5f9f9}.tier-pass{border-color:#74a89d;background:#e6f5f1;color:#114a3e}.tier-held{border-color:#c9a684;background:#fbf3ea;color:#633912}
+.clean-source-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:6px 0 10px}
+.export-action{display:inline-block;font:inherit;font-size:14px;font-weight:600;padding:7px 12px;margin:0;background:#15605a;color:#fff;border:1px solid #114b47;border-radius:5px;text-decoration:none;cursor:pointer}
+.export-action:hover{background:#114b47}.export-status{font-size:13px;color:#23413e}
+.copy-fallback{width:100%;min-height:96px;margin:0 0 10px;padding:8px;font:12px/1.4 ui-monospace,monospace;border:1px solid #8ba6a3;border-radius:5px;background:#fff;color:#14272b}
 </style>
-<main><header><div><h1>${escape(title)}</h1><p>${rows.length} photos · Worst first within each group</p></div><label>Find a photo or issue<input id="search" type="search" placeholder="Filename, correction, or reason"></label></header>
-<nav aria-label="Result groups">${groups.filter(group => group.rows.length).map(group => `<a href="#${group.status}">${group.name} <strong>${group.rows.length}</strong></a>`).join('')}<a href="./triage.json">Download JSON</a></nav>
+<main><header><div><h1>${escape(title)}</h1><p>${rows.length} photos · Worst first within each group</p></div><label>Find a photo or issue<input id="search" type="search" placeholder="Filename, SKU, or reason"></label></header>
+<nav aria-label="Result groups">${groups.filter(group => group.rows.length).map(group => `<a href="#${group.status}">${group.name} <strong>${group.rows.length}</strong></a>`).join('')}${cleanSourceCsv !== null ? `<a href="./clean-source-requests.csv" download="clean-source-requests.csv">Vendor re-shoot CSV</a>` : ''}<a href="./triage.json">Download JSON</a></nav>
 <p id="count" aria-live="polite"></p>
 ${sections.join('')}
 </main>
 <script>
 const search = document.querySelector('#search');
 const groups = [...document.querySelectorAll('details')];
+const cleanSourceCsv = ${safeCleanSourceJson};
 document.querySelectorAll('nav a[href^="#"]').forEach(link => link.addEventListener('click', () => {
   document.getElementById(link.hash.slice(1)).open = true;
 }));
@@ -331,7 +487,32 @@ document.querySelectorAll('[data-reason]').forEach(button => button.addEventList
   filter();
   search.focus();
 }));
+const copyButton = document.querySelector('#copy-clean-source-csv');
+if (copyButton && typeof cleanSourceCsv === 'string') {
+  copyButton.addEventListener('click', async () => {
+    const status = document.querySelector('#export-status');
+    const preview = document.querySelector('#clean-source-csv-preview');
+    const count = cleanSourceCsv.trim().split('\\n').length - 1;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(cleanSourceCsv);
+        if (status) status.textContent = 'Copied vendor re-shoot CSV (' + count + ' ' + (count === 1 ? 'item' : 'items') + ')';
+        return;
+      }
+    } catch {
+      // Fall back to an inline selectable CSV preview when clipboard access is unavailable.
+    }
+    if (preview) {
+      preview.value = cleanSourceCsv;
+      preview.hidden = false;
+      preview.focus();
+      preview.select();
+    }
+    if (status) status.textContent = 'Vendor re-shoot CSV ready to copy (' + count + ' ' + (count === 1 ? 'item' : 'items') + ')';
+  });
+}
 </script></html>`;
   await batchJson(root, 'triage.json', metadata);
+  if (cleanSourceCsv !== null) await batchWrite(root, 'clean-source-requests.csv', cleanSourceCsv);
   await batchWrite(root, 'triage.html', html);
 }

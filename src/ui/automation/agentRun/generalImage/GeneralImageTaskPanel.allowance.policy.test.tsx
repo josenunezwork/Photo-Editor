@@ -6,7 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCapture, type GeneralImageTaskController, type GeneralImageTaskView, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
-import { GeneralImageTaskPanel } from './GeneralImageTaskPanel';
+import { GeneralImageTaskPanel, QUICK_ASK_REGIONAL_IMAGE_ALLOWANCE_MICROS, REGIONAL_CROP_1K_HOLD_MICROS, regionalImageHoldMicros } from './GeneralImageTaskPanel';
+import { createBlankDocument } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
+import { resetAskAreaState, setAskMarkedArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_CANDIDATE_COPY as CANDIDATE_COPY } from './generalImageCandidateCopy';
 import { GENERAL_IMAGE_SEND_CARD_COPY as SEND_COPY } from './generalImageSendCardCopy';
@@ -103,6 +106,12 @@ beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
   generalImageSessionSetup.clear();
+  if (!URL.createObjectURL) {
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, writable: true, value: vi.fn(() => 'blob:mock') });
+  }
+  if (!URL.revokeObjectURL) {
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, writable: true, value: vi.fn(() => undefined) });
+  }
 });
 
 afterEach(() => {
@@ -237,6 +246,84 @@ describe('image-service allowance and hold policy', () => {
       expect(document.querySelector('[data-general-image-paid-hold="start"]')?.textContent).toBe('1 image · up to $1.50 held');
     } finally {
       localStorage.removeItem('gimpshop.engine.candidateCount');
+    }
+  });
+
+  it('uses the $0.15 regional hold and $0.50 quick-Ask cap for marked areas while keeping whole-photo confirmation at $1.50', async () => {
+    expect(regionalImageHoldMicros(geminiService)).toBe(REGIONAL_CROP_1K_HOLD_MICROS);
+    expect(regionalImageHoldMicros({ ...geminiService, executionRevision: 'gemini-image-2k-v4' })).toBe(200_000);
+    window.history.replaceState(null, '', `/#engine=${'ab'.repeat(32)}`);
+    act(() => { generalImageSessionSetup.consumeOfferFromLocation(); });
+    const doc = createBlankDocument(4, 4, 'Photo');
+    act(() => {
+      useEditorStore.setState({ document: doc });
+      const mask = new Float32Array(16);
+      mask[5] = 1;
+      mask[6] = 1;
+      setAskMarkedArea({ documentId: doc.id, revision: doc.revision, width: doc.width, height: doc.height }, mask);
+    });
+    const task = makeController();
+    const counters = { reached: 0, regionalCapApplied: 0, adversarialLowBlocked: 0, wholePhotoKeptFullHold: 0 };
+    try {
+      render(
+        <GeneralImageTaskPanel
+          initialGoal="Remove the badge"
+          confirmFromAsk
+          onClose={vi.fn()}
+          pairWorker={vi.fn(async () => ({ controller: task.controller, status: geminiWorker }))}
+          readAsset={vi.fn(async () => null)}
+          captureCurrentPhoto={vi.fn(async () => ({ ...captureFixture, selectionMask: { ...sourceAsset, id: 'mask', role: 'mask' as const } }))}
+        />,
+      );
+      counters.reached += 1;
+      const limitInput = await screen.findByRole('textbox', { name: SEND_COPY.imageLimit }) as HTMLInputElement;
+      await waitFor(() => expect(limitInput.value).toBe('$0.50'));
+      expect(document.querySelector('[data-general-image-send-crop-pill="true"]')?.textContent).toBe(SEND_COPY.cropFirstPill);
+      expect(document.querySelector('[data-general-image-send-service-recipient]')?.textContent).toBe(SEND_COPY.imageServiceCropRecipient('Gemini'));
+      expect(document.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe('1 image · up to $0.15 held of $0.50');
+      const sendButton = screen.getByRole('button', { name: SEND_COPY.sendWithPhoto }) as HTMLButtonElement;
+      await waitFor(() => expect(sendButton.disabled).toBe(false));
+      counters.regionalCapApplied += 1;
+
+      // Adversarial limit below $0.15 ($0.14) must disable Send fail-closed.
+      fireEvent.focus(limitInput);
+      fireEvent.change(limitInput, { target: { value: '0.14' } });
+      fireEvent.blur(limitInput);
+      expect(sendButton.disabled).toBe(true);
+      expect(screen.getByText(SEND_COPY.allowanceTooLow('$0.14', '$0.15'))).toBeTruthy();
+      counters.adversarialLowBlocked += 1;
+
+      // Restore $0.50 quick-Ask cap, start, and verify whole-photo confirmation still discloses the full $1.50 hold.
+      fireEvent.focus(limitInput);
+      fireEvent.change(limitInput, { target: { value: '0.50' } });
+      fireEvent.blur(limitInput);
+      await waitFor(() => expect(sendButton.disabled).toBe(false));
+      fireEvent.click(sendButton);
+      await waitFor(() => expect(task.controller.start).toHaveBeenCalledWith(expect.objectContaining({
+        maxImageCostMicros: QUICK_ASK_REGIONAL_IMAGE_ALLOWANCE_MICROS,
+      })));
+
+      act(() => {
+        task.setView({
+          ...idleView,
+          taskId: 'task-1',
+          assignmentId: 'asg-1',
+          phase: 'needs-input',
+          source: sourceAsset,
+          question: { text: 'Show me the area to edit', options: [], needsArea: true, canAuthorizeWholePhoto: true },
+          pendingPaidTurn: { remainingImages: 1, pausedProposalImages: 1 },
+        });
+      });
+      expect(document.querySelector('[data-general-image-paid-hold="whole-photo-confirm"]')?.textContent).toBe('1 image · up to $1.50 held');
+      counters.wholePhotoKeptFullHold += 1;
+
+      expect(counters.reached).toBeGreaterThan(0);
+      expect(counters.regionalCapApplied).toBeGreaterThan(0);
+      expect(counters.adversarialLowBlocked).toBeGreaterThan(0);
+      expect(counters.wholePhotoKeptFullHold).toBeGreaterThan(0);
+    } finally {
+      resetAskAreaState();
+      act(() => useEditorStore.setState({ document: null }));
     }
   });
 });

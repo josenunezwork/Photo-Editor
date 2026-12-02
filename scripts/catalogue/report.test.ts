@@ -9,7 +9,8 @@ function row(status: ImageRow['status'], reason = ''): ImageRow {
     presentationSpec: parseSpec({ version: 1, background: '#ffffff', sizes: [{ name: 'shop', width: 2000, height: 2000 }], format: 'jpeg', quality: 95,
       framing: { rule: 'centre', margin: 0.075 }, mark: null, filename: '{sku}.{ext}', blockingQc: [] }),
     status, complete: true, outputs: [], exceptions: reason ? [{ imageId: 'image-1', listingId: 'sku-1', sourceImage: 'input.jpg', stage: 'source', reason, blocking: true, evidence: null }] : [],
-    marketplace: null, evidenceDirectory: '', timingsMs: { marketplace: 100, format: 10 }, approvedForRelease: false };
+    marketplace: null, evidenceDirectory: '', timingsMs: { marketplace: 100, format: 10 }, approvedForRelease: false,
+    tierVerdicts: { marketplaceCard: 'held', strictNative: 'held' }, feasibilityStatus: 'review-touchup' };
 }
 
 it('lists every image status, retained time, reason and remedy without counting total twice', () => {

@@ -2,7 +2,16 @@ import { mkdir, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs
 import { basename, extname, join, relative } from 'node:path';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { isRecord } from '@/lib/guards';
-import { qualifyEncodedProductImage } from '@/lib/marketplace/qualification';
+import {
+  qualifyEncodedProductImage,
+  type EditFeasibilityClass,
+  type FeasibilityStatus,
+  type ProductQualificationResult,
+  type QualificationFeasibilityInput,
+  type QualificationHardwareAuditInput,
+  type QualificationPatchMetricsInput,
+  type QualificationTierVerdicts,
+} from '@/lib/marketplace/qualification';
 import type { Rect } from '@/lib/marketplace/types';
 import { parseHexBackgroundColor } from '@/lib/selection/subjectBackgroundFill';
 import { decodeSource } from '../marketplaceBatch/decode';
@@ -18,7 +27,7 @@ import { CatalogueUsageError, parseSpec, reviewsAspectVariantsSeparately, type P
 import { builtinStages, encodeFinal, markFramedOutput, markOutput, RelativeMarkHold, sizeOutputs, StageFailure, type StageContext } from './stages';
 import { assetPath, atomic, candidate, directory, environmentError, inside, json, message, outputPath } from './storage';
 import { BatchJournal, SeparationCheckpoints, batchInput, batchJson, batchLock, batchWrite, clearPendingBatchWrites, missing, refuseHeldOutPath, verifyBatchArtifacts, type BatchArtifact } from './batchJournal';
-import { writeBatchTriage, type TriageDetail, type TriageVariant } from './batchTriage';
+import { writeBatchTriage, type TriageDetail, type TriageOcclusionCrop, type TriageVariant } from './batchTriage';
 import type { RoleBatchResult } from './roleProgramBatch';
 import { isHardwareAdjustment, planAnchorToneMatch, planSetToneMatch, productToneGroup, type AnchorToneSample, type ImageToneAdjustment, type ProductToneSample } from './toneMatch';
 import { hardwareToneReceipt, measureHardwareTone, NO_HARDWARE_EVIDENCE } from './hardwareTone';
@@ -199,6 +208,116 @@ function rowFor(item: PlannedImage, identity: CatalogueRenderIdentity, sourceSha
     evidenceDirectory: '',
     timingsMs: {},
     approvedForRelease: false,
+    tierVerdicts: { marketplaceCard: 'held', strictNative: 'held' },
+    feasibilityStatus: 'review-touchup',
+  };
+}
+
+function finiteNumber(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+function nonNegativeInt(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+}
+
+function parseRectMetadata(value: unknown): Rect | null {
+  if (!isRecord(value)) return null;
+  const { x, y, width, height } = value;
+  if (
+    typeof x === 'number' && Number.isSafeInteger(x) && x >= 0
+    && typeof y === 'number' && Number.isSafeInteger(y) && y >= 0
+    && typeof width === 'number' && Number.isSafeInteger(width) && width > 0
+    && typeof height === 'number' && Number.isSafeInteger(height) && height > 0
+  ) {
+    return { x, y, width, height };
+  }
+  return null;
+}
+
+function isFeasibilityClass(value: unknown): value is EditFeasibilityClass {
+  return value === 'plausible-surface' || value === 'evidence-recoverable' || value === 'needs-clean-source';
+}
+
+function parseFeasibilityMetadata(image: PlannedImage['image']): QualificationFeasibilityInput | null {
+  const raw = image.feasibility;
+  if (!isRecord(raw)) return null;
+  const feasibilityClass = isFeasibilityClass(raw.feasibilityClass) ? raw.feasibilityClass : undefined;
+  const reasonCode = typeof raw.reasonCode === 'string' && raw.reasonCode.trim() ? raw.reasonCode.trim() : undefined;
+  const occlusionBox = parseRectMetadata(raw.occlusionBox);
+  if (!feasibilityClass && !reasonCode && !occlusionBox) return null;
+  return {
+    ...(feasibilityClass ? { feasibilityClass } : {}),
+    ...(reasonCode ? { reasonCode } : {}),
+    ...(occlusionBox ? { occlusionBox } : {}),
+  };
+}
+
+function parseHardwareAuditMetadata(image: PlannedImage['image']): QualificationHardwareAuditInput | null {
+  const raw = image.hardwareAudit;
+  if (!isRecord(raw) || typeof raw.admitted !== 'boolean') return null;
+  return {
+    admitted: raw.admitted,
+    inventedHardwareCount: nonNegativeInt(raw.inventedHardwareCount),
+    duplicatedHardwareCount: nonNegativeInt(raw.duplicatedHardwareCount),
+    erasedHardwareCount: nonNegativeInt(raw.erasedHardwareCount),
+    latticeMissingCount: nonNegativeInt(raw.latticeMissingCount),
+    reason: typeof raw.reason === 'string' && raw.reason.trim() ? raw.reason.trim() : null,
+  };
+}
+
+function parsePatchMetricsMetadata(image: PlannedImage['image']): QualificationPatchMetricsInput | null {
+  const raw = image.patchMetrics;
+  if (!isRecord(raw)) return null;
+  const metrics: QualificationPatchMetricsInput = {
+    seamStepP90: finiteNumber(raw.seamStepP90),
+    seamStepP95: finiteNumber(raw.seamStepP95),
+    oldOnlyDeltaE00P90: finiteNumber(raw.oldOnlyDeltaE00P90),
+    oldOnlyDeltaE00P95: finiteNumber(raw.oldOnlyDeltaE00P95),
+    footprintCorrelation: finiteNumber(raw.footprintCorrelation),
+    grainRatioError: finiteNumber(raw.grainRatioError),
+    residualGhostPixels: finiteNumber(raw.residualGhostPixels),
+    readableGhostClusters: finiteNumber(raw.readableGhostClusters),
+    subjectDeltaE00P95: finiteNumber(raw.subjectDeltaE00P95),
+    subjectCornerPxError: finiteNumber(raw.subjectCornerPxError),
+    outsideAuthorizedMaxDelta: finiteNumber(raw.outsideAuthorizedMaxDelta),
+    protectedMaxDelta: finiteNumber(raw.protectedMaxDelta),
+    alphaMaxDelta: finiteNumber(raw.alphaMaxDelta),
+  };
+  return Object.values(metrics).some(value => value !== undefined) ? metrics : null;
+}
+
+function hardwareAuditViolated(audit: QualificationHardwareAuditInput | null): boolean {
+  if (!audit) return false;
+  return !audit.admitted
+    || (audit.inventedHardwareCount ?? 0) > 0
+    || (audit.duplicatedHardwareCount ?? 0) > 0
+    || (audit.erasedHardwareCount ?? 0) > 0
+    || (audit.latticeMissingCount ?? 0) > 0;
+}
+
+function isCleanSourceException(entry: ExceptionRow): boolean {
+  return (entry.stage === 'feasibility' && entry.reason.startsWith('needs-clean-source'))
+    || /\bneeds-clean-source\b|title-photo-mismatch|listing-mismatch/iu.test(entry.reason);
+}
+
+function outputQualification(output: OutputRow): ProductQualificationResult | null {
+  if (!isRecord(output.evidence) || !isRecord(output.evidence.qualification)) return null;
+  const q = output.evidence.qualification;
+  if (q.verdict !== 'pass' && q.verdict !== 'held') return null;
+  return q as unknown as ProductQualificationResult;
+}
+
+function rowOcclusionCrop(assets: string, row: ImageRow): TriageOcclusionCrop | undefined {
+  if (!row.sourceSha256) return undefined;
+  const feasibility = parseFeasibilityMetadata(row.image);
+  const box = feasibility?.occlusionBox ?? parseRectMetadata(row.image.occlusionBox);
+  if (!box) return undefined;
+  return {
+    path: join(assets, row.sourceImage),
+    box,
+    sha256: row.sourceSha256,
+    ...(feasibility?.reasonCode ? { label: feasibility.reasonCode } : {}),
   };
 }
 
@@ -307,12 +426,17 @@ async function processRow(
   toneAdjustment: ImageToneAdjustment | null,
   cpuCheckpoint: StageContext['cpuCheckpoint'],
 ): Promise<void> {
+  const itemFeasibility = parseFeasibilityMetadata(item.image);
+  const itemHardwareAudit = parseHardwareAuditMetadata(item.image);
+  const itemPatchMetrics = parsePatchMetricsMetadata(item.image);
   if (isHardwareAdjustment(toneAdjustment)) {
     const { abstainReason, conflictFlags } = toneAdjustment;
     if (abstainReason || conflictFlags.length) exception(row, 'tone-anchors', abstainReason ?? conflictFlags.join(', '), toneAdjustment, false);
   }
   if (!source || sourceError) {
     exception(row, 'source', sourceError ?? 'source-unavailable', null);
+    row.tierVerdicts = { marketplaceCard: 'held', strictNative: 'held' };
+    row.feasibilityStatus = itemFeasibility?.feasibilityClass === 'needs-clean-source' ? 'needs-clean-source' : 'review-touchup';
     row.complete = true;
     return;
   }
@@ -505,6 +629,10 @@ async function processRow(
               sourceCutoutCoverage: rendered.sourceCutoutCoverage,
               sourceCutoutNormBbox: rendered.sourceCutoutNormBbox,
               sourceEnvelope: rendered.sourceEnvelope,
+              sourceSize: { width: rendered.width, height: rendered.height },
+              ...(itemFeasibility ? { feasibility: itemFeasibility } : {}),
+              ...(itemHardwareAudit ? { hardwareAudit: itemHardwareAudit } : {}),
+              ...(itemPatchMetrics ? { patchMetrics: itemPatchMetrics } : {}),
             });
             const spillReference = qualification.checks.some(check => check.check === 'mark-product' && !check.passed)
               ? markReference : undefined;
@@ -567,10 +695,40 @@ async function processRow(
         }
       }
 
+      const qualifications = row.outputs.map(outputQualification).filter((q): q is ProductQualificationResult => q !== null);
+      const needsCleanSource = itemFeasibility?.feasibilityClass === 'needs-clean-source'
+        || qualifications.some(q => q.feasibilityStatus === 'needs-clean-source')
+        || row.exceptions.some(isCleanSourceException);
+      const hardwareViolated = hardwareAuditViolated(itemHardwareAudit)
+        || qualifications.some(q => q.checks.some(check => check.check === 'hardware' && !check.passed));
+      if (needsCleanSource && !row.exceptions.some(isCleanSourceException)) {
+        exception(row, 'feasibility', 'needs-clean-source:' + (itemFeasibility?.reasonCode ?? 'unrecoverable'),
+          { feasibility: itemFeasibility }, true);
+      }
+      if (hardwareViolated && !row.exceptions.some(entry => entry.stage === 'hardware' || entry.reason.includes('hardware('))) {
+        exception(row, 'hardware', 'hardware-inventory:' + (itemHardwareAudit?.reason ?? 'violation'),
+          { hardwareAudit: itemHardwareAudit }, true);
+      }
       const completeOutputs = row.outputs.length === rendered.sizes.length && row.outputs.length > 0;
       const hasBlocking = row.exceptions.some(e => e.blocking);
-      row.status = row.outputs.length === 0 ? 'error' : !completeOutputs || hasBlocking ? 'held' : 'prepared';
-      row.approvedForRelease = row.status === 'prepared';
+      const allCardPass = completeOutputs
+        && !hasBlocking
+        && !needsCleanSource
+        && !hardwareViolated
+        && qualifications.length === row.outputs.length
+        && qualifications.every(q => q.verdict === 'pass' && q.tierVerdicts.marketplaceCard === 'pass');
+      const allStrictPass = allCardPass && qualifications.every(q => q.tierVerdicts.strictNative === 'pass');
+      row.status = row.outputs.length === 0 ? 'error' : !completeOutputs || hasBlocking || needsCleanSource || hardwareViolated ? 'held' : 'prepared';
+      row.approvedForRelease = row.status === 'prepared' && allCardPass;
+      row.tierVerdicts = {
+        marketplaceCard: row.approvedForRelease ? 'pass' : 'held',
+        strictNative: row.approvedForRelease && allStrictPass ? 'pass' : 'held',
+      };
+      row.feasibilityStatus = needsCleanSource
+        ? 'needs-clean-source'
+        : row.tierVerdicts.marketplaceCard === 'pass'
+          ? 'auto-ready'
+          : 'review-touchup';
     } else {
       const sized = await timed('graphics', () => sizeOutputs(separated.source, context));
       for (let index = 0; index < sized.length; index++) {
@@ -615,8 +773,22 @@ async function processRow(
           );
         }
       }
-      row.status = row.outputs.length === 0 ? 'error' : row.outputs.length < sized.length || row.exceptions.some(e => e.blocking) ? 'held' : 'prepared';
+      const needsCleanSource = itemFeasibility?.feasibilityClass === 'needs-clean-source'
+        || row.exceptions.some(isCleanSourceException);
+      const hardwareViolated = hardwareAuditViolated(itemHardwareAudit);
+      if (needsCleanSource && !row.exceptions.some(isCleanSourceException)) {
+        exception(row, 'feasibility', 'needs-clean-source:' + (itemFeasibility?.reasonCode ?? 'unrecoverable'),
+          { feasibility: itemFeasibility }, true);
+      }
+      if (hardwareViolated) {
+        exception(row, 'hardware', 'hardware-inventory:' + (itemHardwareAudit?.reason ?? 'violation'),
+          { hardwareAudit: itemHardwareAudit }, true);
+      }
+      row.status = row.outputs.length === 0 ? 'error'
+        : row.outputs.length < sized.length || row.exceptions.some(e => e.blocking) || needsCleanSource || hardwareViolated ? 'held' : 'prepared';
       row.approvedForRelease = false;
+      row.tierVerdicts = { marketplaceCard: 'held', strictNative: 'held' };
+      row.feasibilityStatus = needsCleanSource ? 'needs-clean-source' : 'review-touchup';
     }
   } catch (error) {
     if (environmentError(error)) throw error;
@@ -626,6 +798,9 @@ async function processRow(
       error instanceof StageFailure ? error.reason : message(error),
       error instanceof StageFailure ? error.evidence : { directory: row.evidenceDirectory },
     );
+    row.tierVerdicts = { marketplaceCard: 'held', strictNative: 'held' };
+    row.feasibilityStatus = itemFeasibility?.feasibilityClass === 'needs-clean-source' || row.exceptions.some(isCleanSourceException)
+      ? 'needs-clean-source' : 'review-touchup';
   }
   row.complete = true;
 }
@@ -1031,18 +1206,35 @@ export async function runCatalogue(
     await atomic(root, 'consistency.json', { scope: 'marketplace outputs before mark/JPEG; no semantic checks', result: consistency(result.rows) });
     await atomic(root, 'summary.md', summary(result.rows, selected.length, skipped));
     await atomic(root, 'preflight.json', ready.rows);
-    await writeBatchTriage(root, 'Catalogue Preparation', result.rows.map(row => ({
-      photo: row.sourceImage,
-      before: row.sourceSha256 ? join(assets, row.sourceImage) : undefined,
-      variants: triageVariants(root, row),
-      status: row.status === 'error' ? 'failed' : row.approvedForRelease ? 'completed' : 'review',
-      stage: row.exceptions[0]?.stage ?? 'prepare',
-      action: row.status === 'held' ? 'Held for review' : row.status === 'prepared' ? 'Prepared' : 'No candidate',
-      reasons: row.exceptions.map(entry => entry.reason),
-      rowReasons: row.exceptions.filter(entry => !row.presentationSpec.sizes.some(size => exceptionSize(entry) === size.name)).map(entry => entry.reason),
-      severity: [row.exceptions.filter(entry => entry.blocking).length, row.marketplace?.metrics.drift.p99 ?? 0, row.exceptions.length],
-      durationMs: row.timingsMs.total, timingsMs: row.timingsMs,
-    })));
+    await writeBatchTriage(root, 'Catalogue Preparation', result.rows.map(row => {
+      const snapshot = result.listingSnapshots[row.listingSnapshotSha256];
+      const sku = typeof snapshot?.sku === 'string' && snapshot.sku.trim() ? snapshot.sku.trim() : row.listingId;
+      const url = typeof row.url === 'string' && row.url.trim() ? row.url.trim() : null;
+      const feasibilityStatus: FeasibilityStatus = row.feasibilityStatus ?? (row.approvedForRelease ? 'auto-ready' : 'review-touchup');
+      const tierVerdicts: QualificationTierVerdicts = row.tierVerdicts ?? {
+        marketplaceCard: row.approvedForRelease ? 'pass' : 'held',
+        strictNative: 'held',
+      };
+      const needsCleanSource = row.status !== 'error' && feasibilityStatus === 'needs-clean-source';
+      return {
+        photo: row.sourceImage,
+        listingId: row.listingId,
+        sku,
+        url,
+        before: row.sourceSha256 ? join(assets, row.sourceImage) : undefined,
+        occlusionCrop: needsCleanSource ? rowOcclusionCrop(assets, row) : undefined,
+        tierVerdicts,
+        feasibilityStatus,
+        variants: triageVariants(root, row),
+        status: row.status === 'error' ? 'failed' : needsCleanSource ? 'needs-clean-source' : row.approvedForRelease ? 'completed' : 'review',
+        stage: row.exceptions[0]?.stage ?? 'prepare',
+        action: needsCleanSource ? 'Request clean original' : row.status === 'held' ? 'Held for review' : row.status === 'prepared' ? 'Prepared' : 'No candidate',
+        reasons: row.exceptions.map(entry => entry.reason),
+        rowReasons: row.exceptions.filter(entry => !row.presentationSpec.sizes.some(size => exceptionSize(entry) === size.name)).map(entry => entry.reason),
+        severity: [row.exceptions.filter(entry => entry.blocking).length, row.marketplace?.metrics.drift.p99 ?? 0, row.exceptions.length],
+        durationMs: row.timingsMs.total, timingsMs: row.timingsMs,
+      };
+    }));
     log(`Manifest: ${join(root, 'manifest.json')}\nSummary: ${join(root, 'summary.md')}\n${exceptions.length} exceptions.${options.onError === 'fail' ? '' : ' Exit 0 under report-and-continue.'}`);
     return result;
   } finally {
