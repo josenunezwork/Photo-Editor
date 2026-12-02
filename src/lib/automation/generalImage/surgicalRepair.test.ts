@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { detectDamage, type DamageInput } from './damageDetectors';
-import { boundedRepairDelta, repairSurgicalDamage, surgicalWriteMask, validatePaidSurgicalRepair } from './surgicalRepair';
+import { boundedRepairDelta, repairSurgicalDamage, surgicalWriteMask, validatePaidSurgicalRepair, validateScopedFallbackRepair } from './surgicalRepair';
 
 const width = 32, height = 24;
 const at = (x: number, y: number) => y * width + x;
@@ -122,5 +122,62 @@ describe('surgical repair', () => {
     console.info('validatePaidSurgicalRepair', {
       reached: 3, triggered: Number(checked !== null), adversarialRejected: 2,
     });
+  });
+
+  it('validates a scoped fallback candidate as a unit against scope, alpha, witness error, and unattested pixels', () => {
+    const input = seam();
+    const { draft, source, authorizedWriteMask, markCore } = input;
+    const inspection = detectDamage(input);
+    const defectMask = new Uint8Array(width * height);
+    for (let y = 8; y <= 15; y++) for (let x = 15; x <= 20; x++) {
+      const p = at(x, y);
+      if (authorizedWriteMask[p] === 255 && inspection.referenceMask[p]) defectMask[p] = 255;
+    }
+    const scope = surgicalWriteMask(defectMask, authorizedWriteMask, width, height);
+
+    // 1. Clean improvement inside defectMask passes.
+    const good = { ...draft, data: draft.data.slice() };
+    for (let p = 0; p < defectMask.length; p++) {
+      if (defectMask[p]) good.data.set(source.data.subarray(p * 4, p * 4 + 3), p * 4);
+    }
+    const accepted = validateScopedFallbackRepair(draft, good, inspection, defectMask, scope);
+    expect(accepted).not.toBeNull();
+    expect(accepted?.raster.data[at(18, 12) * 4]).toBe(130);
+    expect(accepted?.raster.data[at(15, 11) * 4]).toBe(143);
+    expect(accepted?.raster.data[at(16, 11) * 4]).toBe(143);
+
+    // 2. Writing one pixel outside scope (protected or beyond 4-px collar) rejects the whole candidate.
+    const outsideCollar = { ...good, data: good.data.slice() };
+    outsideCollar.data.set([129, 129, 129], at(28, 2) * 4);
+    expect(validateScopedFallbackRepair(draft, outsideCollar, inspection, defectMask, scope)).toBeNull();
+
+    const protectedWrite = { ...good, data: good.data.slice() };
+    protectedWrite.data.set([130, 130, 130], at(15, 11) * 4);
+    expect(validateScopedFallbackRepair(draft, protectedWrite, inspection, defectMask, scope)).toBeNull();
+
+    // 3. Changing alpha by 1 rejects.
+    const alphaDrift = { ...good, data: good.data.slice() };
+    alphaDrift.data[at(18, 12) * 4 + 3] = 254;
+    expect(validateScopedFallbackRepair(draft, alphaDrift, inspection, defectMask, scope)).toBeNull();
+
+    // 4. Writing to an unattested pixel inside markCore rejects.
+    const unattestedScope = scope.slice();
+    unattestedScope[at(5, 8)] = 255;
+    expect(markCore[at(5, 8)]).toBe(255);
+    expect(inspection.referenceMask[at(5, 8)]).toBe(0);
+    const unattestedWrite = { ...good, data: good.data.slice() };
+    unattestedWrite.data.set([135, 135, 135], at(5, 8) * 4);
+    expect(validateScopedFallbackRepair(draft, unattestedWrite, inspection, defectMask, unattestedScope)).toBeNull();
+
+    // 5. Worsening a defect pixel or insufficient improvement (< 20%) rejects.
+    const worse = { ...draft, data: draft.data.slice() };
+    worse.data.set([190, 190, 190], at(18, 12) * 4);
+    expect(validateScopedFallbackRepair(draft, worse, inspection, defectMask, scope)).toBeNull();
+
+    const weak = { ...draft, data: draft.data.slice() };
+    weak.data.set([142, 142, 142], at(18, 12) * 4);
+    expect(validateScopedFallbackRepair(draft, weak, inspection, defectMask, scope)).toBeNull();
+
+    console.info('validateScopedFallbackRepair', { reached: 7, accepted: 1, rejected: 6 });
   });
 });
