@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "537ebd9d8c7c3ed56c2dc8cb770b77df111f5b23",
-  "editorRevision": "537ebd9d8c7c3ed56c2dc8cb770b77df111f5b23",
+  "qualifiedBase": "d2a43b73386fdb5a95fabe029bb595d1b2952d69",
+  "editorRevision": "d2a43b73386fdb5a95fabe029bb595d1b2952d69",
   "files": [
     {
       "path": "index.html",
@@ -5726,8 +5726,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "9617c238c334ef4387c906bf47c76c2e61948ff2a1baf0910a435055b136aab4",
-      "bytes": 14553
+      "sha256": "eeeb4555dd1760860a776bcd6b46c7fcb13aad8930bb5f7f483b64ce0bad1b47",
+      "bytes": 14432
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCompatibility.ts",
@@ -8876,8 +8876,8 @@
     },
     {
       "path": "src/lib/marketplace/brandMarks.ts",
-      "sha256": "8541bc8107a23fbbbcdf6e211a239b7431f89567c2552a6b09da7264aeebac7d",
-      "bytes": 246321
+      "sha256": "a22377d98d46070854680204748509490b17ebc72f58984c7bb543299235d396",
+      "bytes": 247038
     },
     {
       "path": "src/lib/marketplace/busySceneCutout.ts",
