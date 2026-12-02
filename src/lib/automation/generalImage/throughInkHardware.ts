@@ -2063,12 +2063,14 @@ export function auditHardwareInventory(input: ThroughInkHardwareInput): Hardware
   }
 
   // --- 2. Duplicated donor hardware & unsupported 2D stamp detection ---
+  // Without a valid through-ink inversion, pixels inside overlayMask are occluded in source and
+  // cannot distinguish legitimately reconstructed periodic structure from an introduced donor clone.
   const introduced = new Uint8Array(size);
   let introducedCount = 0;
   const drfThresh = Math.max(11, 3.0 * sigmaDrf);
   const delThresh = Math.max(11, 2.8 * sigmaDrf);
   for (let p = 0; p < size; p++) {
-    if (writable[p] && !pureInkAxis[p] && drfGrad.mag[p]! >= drfThresh
+    if (writable[p] && (opacityFit.valid || !overlayMask[p]) && !pureInkAxis[p] && drfGrad.mag[p]! >= drfThresh
       && gDelta[p]! >= delThresh && diffRgb[p]! >= 10 && drfMoreThanInv[p]) {
       introduced[p] = 1;
       introducedCount++;

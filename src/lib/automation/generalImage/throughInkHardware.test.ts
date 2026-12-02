@@ -411,4 +411,28 @@ describe('through-ink hardware recovery and inventory audit', () => {
     expect(flatRepair).not.toBeNull();
     expect(flatRepair!.pixelsRestored).toBeGreaterThan(20);
   });
+
+  it('does not flag reconstructed periodic structure behind an opaque overlay as a duplicated donor stamp', () => {
+    const w = 160, h = 100;
+    const periodic = makePanel(w, h, (_x, y) => {
+      const slat = (y % 12) < 4 ? 42 : 196;
+      return [slat, slat, slat];
+    });
+    const overlay = new Uint8Array(w * h);
+    for (let y = 26; y < 74; y++) for (let x = 44; x < 116; x++) overlay[y * w + x] = 255;
+    // Opaque flat badge completely occludes the periodic slats in source.
+    const source = compositeTranslucentInk(periodic, overlay, [215, 42, 34], 1.0);
+    // Draft cleanly reconstructs the exact underlying periodic slats.
+    const draft: Raster = { width: w, height: h, data: periodic.data.slice() };
+    const auth = overlay.slice();
+
+    const audit = auditHardwareInventory({
+      source, draft, authorizedWriteMask: auth, overlayMask: overlay,
+    });
+    expect(audit.opacityFit.valid).toBe(false);
+    expect(audit.erasedIslands).toHaveLength(0);
+    expect(audit.duplicatedMatches).toHaveLength(0);
+    expect(audit.admitted).toBe(true);
+    expect(proposeThroughInkHardwareRepair(draft, auth, audit)).toBeNull();
+  });
 });
