@@ -113,7 +113,7 @@ describe('evaluateGeneratedVsLocalDraft & selectGeneratedOverLocalDraft', () => 
   });
 
   it('rejects a generated draft that breaks crossing boundary-edge flux even when mean colour matches', () => {
-    const substrate = (x: number, y: number): readonly [number, number, number] => {
+    const substrate = (x: number, _y: number): readonly [number, number, number] => {
       const stripe = x % 10 < 5 ? 92 : 184;
       return [stripe, stripe, stripe];
     };

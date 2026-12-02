@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createRasterLayer } from '@/model/Layer';
-import { createSelectionFromMask, createSelectionFromNormalizedMask } from '@/model/Selection';
+import { createSelectionFromNormalizedMask } from '@/model/Selection';
 import {
   attachSelectionBlockSummary,
   buildSelectionBlockSummary,

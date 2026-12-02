@@ -1553,7 +1553,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       markedAreaButton.current?.focus({ preventScroll: true });
     }
   }, [markedAnswerKey, areaAnswerKey, activeAskArea.source]);
-  async function useMarkedArea() {
+  async function applyMarkedArea() {
     const controller = currentController.current;
     const before = controller?.getSnapshot();
     if (!controller || !before?.taskId || before.phase !== 'needs-input' || !before.question?.needsArea || before.transitionPending
@@ -2083,7 +2083,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                       {markedAnswerKey === areaAnswerKey && activeAskArea.source === 'ask' ? (
                         <div className="flex flex-wrap items-center gap-2">
                           <button ref={markedAreaButton} type="button" className={`${ASK_PRIMARY_CLASS} min-h-11`} disabled={view.transitionPending || loadingAsset}
-                            onClick={() => void useMarkedArea()}>{PIXEL_LOCK_COPY.useMarkedArea}</button>
+                            onClick={() => void applyMarkedArea()}>{PIXEL_LOCK_COPY.useMarkedArea}</button>
                           <GeneralImagePaidHoldDisclosure entry="question-answer" summary={questionAnswerHoldSummary} inline />
                         </div>
                       ) : null}

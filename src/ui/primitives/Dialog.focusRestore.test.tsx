@@ -137,9 +137,9 @@ describe('Dialog focus restore', () => {
 
   it.each([false, true])('resolves the completion target after the dialog exits (focus claimed: %s)', async (claimed) => {
     let connectedAtResolution: boolean | undefined;
-    let surface: HTMLElement;
+    let surface: HTMLElement | null = null;
     const returnFocusTarget = vi.fn(() => {
-      connectedAtResolution = surface.isConnected;
+      connectedAtResolution = surface!.isConnected;
       return screen.getByRole('heading', { name: 'Review Results' });
     });
     function Host({ open }: { open: boolean }) {

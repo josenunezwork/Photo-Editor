@@ -22,7 +22,6 @@ import type { RulerTick } from '@/lib/shell/rulers';
 import type { PickedColorReadout } from '@/model/EditorValueTypes';
 import type { Guide } from '@/model/Guide';
 import type { Layer } from '@/model/Layer';
-import type { Selection } from '@/model/Selection';
 import type { VectorContent } from '@/model/VectorContent';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import type { GuideDragSession, PenDraftAnchor } from '@/ui/canvas/hooks/interactionTypes';

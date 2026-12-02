@@ -1,8 +1,8 @@
 import { expect, it, vi } from 'vitest';
-import type { Raster } from '../layerProgramTypes';
-import { scoreLayerCandidate } from '../measuredVerification';
-import * as measuredVerification from '../measuredVerification';
-import * as hallucination from '../generativeHallucination';
+import type { Raster } from '@/lib/automation/generalImage/layerProgramTypes';
+import { scoreLayerCandidate } from '@/lib/automation/generalImage/measuredVerification';
+import * as measuredVerification from '@/lib/automation/generalImage/measuredVerification';
+import * as hallucination from '@/lib/automation/generalImage/generativeHallucination';
 import { measuredRemovalNeedsPaidPatch, measureRetainedMarkContour, paidPatchWins } from './paidPatchCompetition';
 
 const width = 64, height = 64;

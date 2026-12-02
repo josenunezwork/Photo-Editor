@@ -288,7 +288,7 @@ function percentile(sorted: readonly number[], fraction: number): number {
 }
 
 function fitPhoto(estimate: OverlayEstimate, member: Member): OverlayFit {
-  const { dx, dy, correlation } = member.match, { width, height, mask, alpha, ink, mode } = estimate;
+  const { dx, dy, correlation } = member.match, { width, height, mask, alpha, ink } = estimate;
   const { crop, backdrop } = member.sample;
   const shifted = translate(mask, width, dx, dy), ring = ringFor(shifted, width, height);
   const near: number[] = [];

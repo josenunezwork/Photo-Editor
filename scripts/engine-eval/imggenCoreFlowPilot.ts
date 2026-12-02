@@ -1207,7 +1207,7 @@ export function applyCoreFlowReturnPipeline(input: Readonly<{
     };
   }
 
-  let alignedCrop: Uint8Array = registration.pixels;
+  const alignedCrop: Uint8Array = registration.pixels;
   let alignedFullPixels: Uint8Array;
   let driftPixels: Uint8Array | null = null;
   try {

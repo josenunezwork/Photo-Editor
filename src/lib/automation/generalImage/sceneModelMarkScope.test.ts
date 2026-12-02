@@ -224,8 +224,8 @@ describe('removal publication scope', () => {
     const { scene } = makeScene(data, [core], undefined, doubleSize);
     await ground(scene, find({ noun: 'red stickers', near: box(rect(280, 445, 65, 40)) }));
     const { working, native, preview, kept } = await repair(data, scene, 'overlay');
-    expect([changedOutside(working, preview, (x, y) => x >= 280 && x < 345),
-      changedOutside(native, kept, (x, y) => x >= 560 && x < 690)]).toEqual([0, 0]);
+    expect([changedOutside(working, preview, x => x >= 280 && x < 345),
+      changedOutside(native, kept, x => x >= 560 && x < 690)]).toEqual([0, 0]);
     expect(scene.toPartAtlas().getMarkCore?.({ part: 'overlay' }, 'working')).not.toBeNull();
   });
 

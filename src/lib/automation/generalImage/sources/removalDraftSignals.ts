@@ -1,5 +1,5 @@
 import { sampleResolvedMatteBuffer } from '@/lib/automation/generalImage/criticCoverageKernel';
-import type { PixelRect, Raster, ResolvedMatte } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { Raster, ResolvedMatte } from '@/lib/automation/generalImage/layerProgramTypes';
 import { encodedLuma, photoGradientTolerance } from '@/lib/automation/generalImage/photoPhysicsProfile';
 
 const PATCH_RADIUS = 2;
