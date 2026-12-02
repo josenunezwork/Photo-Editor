@@ -40,6 +40,12 @@ import { missesWitnessedSeam } from './seamContinuation';
 import { missesWitnessedRail } from './railExtrusion';
 import { corroboratesBoundaryFlux, measureBoundaryFlux, traceBoundaryFlux } from './boundaryFlux';
 import { computePhotoPhysicsProfile } from '@/lib/automation/generalImage/photoPhysicsProfile';
+import {
+  evaluateGeneratedVsLocalDraft,
+  type EvaluateGeneratedVsLocalInput,
+  type GeneratedDraftTaskKind,
+  type GeneratedVsLocalSelection,
+} from './generatedDraftSelection';
 import { GENERAL_IMAGE_DONOR_PHASE_REFUSAL, GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY } from '@/lib/automation/generalImage/layerSourceProtocol';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 
@@ -872,5 +878,37 @@ export async function runLayerCompetition(
     contactSheet: finalReview?.sheet ?? null,
     rankDecision: finalReview?.decision ?? null,
     boundaryFluxWitnesses: physical.witnesses,
+  });
+}
+
+export interface CompeteGeneratedWithLocalInput {
+  readonly taskKind: GeneratedDraftTaskKind;
+  readonly before: Raster;
+  readonly local: Raster;
+  readonly generated: Raster;
+  readonly matte: ResolvedMatte;
+  readonly core?: Uint8Array;
+  readonly landmarks?: readonly PixelRect[];
+  readonly personMask?: Uint8Array | null;
+  readonly targetsPerson?: boolean;
+  readonly userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Readonly<{ width: number; height: number }> }> | null;
+  readonly floorMask?: Uint8Array;
+  readonly compositeInteriorHfNcc?: number | null;
+  readonly minImprovement?: number;
+}
+
+/**
+ * Runtime head-to-head competition between a local draft and a generated draft:
+ * keeps the local draft unless the generated one measurably beats it on truth-free signals
+ * (boundary-edge flux continuity, surround structure/edge agreement, colour and physics grain
+ * match, residual-ink, and hardware-integrity checks).
+ */
+export function selectGeneratedOverLocalDraft(
+  input: CompeteGeneratedWithLocalInput,
+): Readonly<{ readonly raster: Raster; readonly selection: GeneratedVsLocalSelection }> {
+  const selection = evaluateGeneratedVsLocalDraft(input as EvaluateGeneratedVsLocalInput);
+  return Object.freeze({
+    raster: selection.winner === 'paid' ? input.generated : input.local,
+    selection,
   });
 }
