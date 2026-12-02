@@ -602,8 +602,9 @@ export const assetSourcePlugin: SourcePlugin = Object.freeze({
         if (!corners) {
           throw new SourceUnavailableError('asset', 'The graphic does not fit on the measured surface.');
         }
+        const finish = source.finish ?? 'print';
         const surface = paintBrandMark(rgbCrop, asset, { kind: 'surface-quad', corners }, {
-          allowed: alpha, surface: { finish: 'print', panel: box },
+          allowed: alpha, surface: { finish, panel: box },
         });
         if (!surface) throw new SourceUnavailableError('asset', 'The graphic overlaps protected pixels or has no visible ink.');
         return {
@@ -611,7 +612,7 @@ export const assetSourcePlugin: SourcePlugin = Object.freeze({
           data: surface.data,
           surfaceAsset: {
             asset: { width: asset.width, height: asset.height, data: asset.data.slice() },
-            finish: 'print' as const,
+            finish,
             insetPx: 2,
           },
         };

@@ -6,9 +6,14 @@ interface Point {
   readonly y: number;
 }
 
+type EdgeComponent = 0 | 1 | 2;
+
 interface FluxWitness {
   readonly face: number;
   readonly weight: number;
+  readonly component: EdgeComponent;
+  readonly tangent: Point;
+  readonly exteriorTangent: number | null;
   readonly exterior: readonly [Rgb, Rgb];
   readonly interior: readonly (readonly [Point, Point])[];
 }
@@ -50,9 +55,30 @@ function flanks(x: number, y: number, nx: number, ny: number): readonly [Point, 
   ];
 }
 
-function lumaAt(raster: Raster, x: number, y: number): number {
+function edgeComponent(r: number, g: number, b: number, component: EdgeComponent): number {
+  const y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  if (component === 1) return (r - y) * 0.635;
+  if (component === 2) return (b - y) * 0.539;
+  return y;
+}
+
+function componentAt(raster: Raster, x: number, y: number, component: EdgeComponent): number {
   const i = (y * raster.width + x) * 4;
-  return 0.2126 * raster.data[i]! + 0.7152 * raster.data[i + 1]! + 0.0722 * raster.data[i + 2]!;
+  return edgeComponent(raster.data[i]!, raster.data[i + 1]!, raster.data[i + 2]!, component);
+}
+
+function tangentStep(
+  raster: Raster, flanks: readonly [Point, Point], tangent: Point, component: EdgeComponent,
+  admits?: (x: number, y: number) => boolean,
+): number | null {
+  let step = 0;
+  for (const { x, y } of flanks) {
+    const head = sampleRgb(raster, { x: x + tangent.x, y: y + tangent.y }, admits);
+    const tail = sampleRgb(raster, { x: x - tangent.x, y: y - tangent.y }, admits);
+    if (!head || !tail) return null;
+    step += edgeComponent(...head, component) - edgeComponent(...tail, component);
+  }
+  return step / 2;
 }
 
 /** Trace exterior gradients across the same resolved matte once for all competing drafts. */
@@ -78,16 +104,24 @@ export function traceBoundaryFlux(before: Raster, matte: ResolvedMatte): readonl
       const ex = x - dx * distance, ey = y - dy * distance;
       if (!clean(ex, ey)) continue;
       if (!clean(ex - 1, ey) || !clean(ex + 1, ey) || !clean(ex, ey - 1) || !clean(ex, ey + 1)) continue;
-      const localX = lumaAt(before, ex + 1, ey) - lumaAt(before, ex - 1, ey);
-      const localY = lumaAt(before, ex, ey + 1) - lumaAt(before, ex, ey - 1);
-      if (Math.hypot(localX, localY) < MIN_EDGE) continue;
+      let component: EdgeComponent = 0;
+      let localEdge = 0;
+      for (const channel of [0, 1, 2] as const) {
+        const localX = componentAt(before, ex + 1, ey, channel) - componentAt(before, ex - 1, ey, channel);
+        const localY = componentAt(before, ex, ey + 1, channel) - componentAt(before, ex, ey - 1, channel);
+        const contrast = Math.hypot(localX, localY);
+        // Keep the luma direction when it is resolved, and admit chromatic edges when it is not.
+        if (contrast > localEdge) { component = channel; localEdge = contrast; }
+        if (channel === 0 && contrast >= MIN_EDGE) break;
+      }
+      if (localEdge < MIN_EDGE) continue;
       // A wider derivative resolves the direction of a one-pixel stair step on a slanted edge.
       let gx = 0, gy = 0, span = 0;
       for (let offset = -GRADIENT_RADIUS; offset <= GRADIENT_RADIUS; offset++) {
         if (!clean(ex - GRADIENT_RADIUS, ey + offset) || !clean(ex + GRADIENT_RADIUS, ey + offset)
           || !clean(ex + offset, ey - GRADIENT_RADIUS) || !clean(ex + offset, ey + GRADIENT_RADIUS)) continue;
-        gx += lumaAt(before, ex + GRADIENT_RADIUS, ey + offset) - lumaAt(before, ex - GRADIENT_RADIUS, ey + offset);
-        gy += lumaAt(before, ex + offset, ey + GRADIENT_RADIUS) - lumaAt(before, ex + offset, ey - GRADIENT_RADIUS);
+        gx += componentAt(before, ex + GRADIENT_RADIUS, ey + offset, component) - componentAt(before, ex - GRADIENT_RADIUS, ey + offset, component);
+        gy += componentAt(before, ex + offset, ey + GRADIENT_RADIUS, component) - componentAt(before, ex + offset, ey - GRADIENT_RADIUS, component);
         span++;
       }
       if (span < 3) continue;
@@ -114,7 +148,9 @@ export function traceBoundaryFlux(before: Raster, matte: ResolvedMatte): readonl
       if (!sampleRgb(before, inside[0]![0], interior) || !sampleRgb(before, inside[0]![1], interior)) continue;
       // Subpixel flank probes absorb the phase uncertainty from projecting a pixel-grid gradient.
       const valid = inside.filter(([a, b], i) => i === 0 || (sampleRgb(before, a, interior) && sampleRgb(before, b, interior)));
-      witnesses.push({ face, weight: weight / span, exterior: [left, right], interior: valid });
+      const tangent = { x: tx * FLANK_OFFSET, y: ty * FLANK_OFFSET };
+      const exteriorTangent = tangentStep(before, [outsideLeft, outsideRight], tangent, component, exterior);
+      witnesses.push({ face, weight: weight / span, component, tangent, exteriorTangent, exterior: [left, right], interior: valid });
       return;
     }
   };
@@ -143,7 +179,8 @@ export function traceBoundaryFlux(before: Raster, matte: ResolvedMatte): readonl
 function witnessError(after: Raster, witness: FluxWitness): number {
   const [outsideLeft, outsideRight] = witness.exterior;
   let best = 255;
-  for (const [insideLeft, insideRight] of witness.interior) {
+  for (const pair of witness.interior) {
+    const [insideLeft, insideRight] = pair;
     const left = sampleRgb(after, insideLeft), right = sampleRgb(after, insideRight);
     if (!left || !right) continue;
     let error = 0;
@@ -151,16 +188,35 @@ function witnessError(after: Raster, witness: FluxWitness): number {
       const l = left[channel]! - outsideLeft[channel]!, r = right[channel]! - outsideRight[channel]!;
       error += (Math.abs(l) + Math.abs(r)) / 2 + Math.abs(r - l);
     }
-    best = Math.min(best, error / 6);
+    let chromaError = 0;
+    for (const channel of [1, 2] as const) {
+      const exterior = edgeComponent(...outsideRight, channel) - edgeComponent(...outsideLeft, channel);
+      if (Math.abs(exterior) < MIN_EDGE) continue;
+      const interior = edgeComponent(...right, channel) - edgeComponent(...left, channel);
+      chromaError += Math.abs(interior - exterior) / 4;
+    }
+    let angleError = 0;
+    if (witness.exteriorTangent !== null) {
+      const { component, tangent } = witness;
+      const step = tangentStep(after, pair, tangent, component);
+      const normal = edgeComponent(...right, component) - edgeComponent(...left, component);
+      const exteriorNormal = edgeComponent(...outsideRight, component) - edgeComponent(...outsideLeft, component);
+      if (step !== null && Math.abs(exteriorNormal) >= MIN_EDGE && Math.hypot(normal, step) >= MIN_EDGE) {
+        const dot = (step * witness.exteriorTangent + normal * exteriorNormal)
+          / (Math.hypot(step, normal) * Math.hypot(witness.exteriorTangent, exteriorNormal));
+        angleError = Math.abs(exteriorNormal) * (1 - Math.max(-1, Math.min(1, dot))) / 4;
+      }
+    }
+    best = Math.min(best, error / 6 + chromaError + angleError);
   }
   return best;
 }
 
-export function measureBoundaryFlux(after: Raster, witnesses: readonly FluxWitness[]) {
+export function measureBoundaryFlux(after: Raster, witnesses: readonly FluxWitness[], noiseFloor = 0) {
   const errors = witnesses.map(witness => witnessError(after, witness));
   const weight = witnesses.reduce((sum, witness) => sum + witness.weight, 0);
   const meanError = weight ? witnesses.reduce((sum, witness, i) => sum + witness.weight * errors[i]!, 0) / weight : 0;
-  return { errors, meanError, penalty: witnesses.length < MIN_WITNESSES ? 0 : Math.min(1.5, meanError / 22) * 0.55 };
+  return { errors, meanError, penalty: witnesses.length < MIN_WITNESSES ? 0 : Math.min(1.5, Math.max(0, meanError - noiseFloor) / 22) * 0.55 };
 }
 
 export function boundaryFluxPenalty(after: Raster, witnesses: readonly FluxWitness[]): number {
@@ -201,35 +257,4 @@ export function corroboratesBoundaryFlux(
     count >= MIN_FACE_WITNESSES && support >= weight / 3 && support >= 2 * opposition
     && recovery >= signal * MIN_EDGE_RECOVERY && 3 * residual <= signal;
   return OPPOSITE_FACES.some(([a, b]) => supportsRepair(faces[a]!) && supportsRepair(faces[b]!));
-}
-
-interface FluxCandidate {
-  readonly raster: Raster;
-  readonly score: { readonly compositeScore: number };
-}
-
-function scoreWithFlux({ score }: FluxCandidate, { penalty }: FluxMeasurement): number {
-  const { compositeScore } = score;
-  return penalty ? 1 / (1 / compositeScore + penalty) : compositeScore;
-}
-
-export function pickBoundaryFluxDraft<T extends FluxCandidate>(
-  baseline: T, candidates: readonly T[], witnesses: readonly FluxWitness[],
-): T {
-  if (witnesses.length < MIN_WITNESSES) return baseline;
-  const baselineFlux = measureBoundaryFlux(baseline.raster, witnesses);
-  let winner = baseline;
-  let winnerFlux = baselineFlux;
-  let bestScore = scoreWithFlux(baseline, baselineFlux);
-  for (const candidate of candidates) {
-    if (candidate === baseline) continue;
-    const flux = measureBoundaryFlux(candidate.raster, witnesses);
-    const score = scoreWithFlux(candidate, flux);
-    if (score > bestScore) {
-      winner = candidate;
-      winnerFlux = flux;
-      bestScore = score;
-    }
-  }
-  return winner !== baseline && corroboratesBoundaryFlux(witnesses, baselineFlux, winnerFlux) ? winner : baseline;
 }

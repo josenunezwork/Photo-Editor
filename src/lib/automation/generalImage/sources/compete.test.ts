@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
+import { applyHomography, homographyFromUnitSquare, invertHomography } from '@/lib/homography';
 import { parseSource } from '@/lib/automation/generalImage/layerProgramContract';
-import type { Layer, Raster, ResolvedMatte, RgbCrop, RunSourceFn, Source } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { CandidateRankerFn, Layer, Raster, ResolvedMatte, RgbCrop, RunSourceFn, Source } from '@/lib/automation/generalImage/layerProgramTypes';
 import { computeRing } from '@/lib/automation/generalImage/matteExpr';
 import { resampleRgbaCatmullRom } from '@/lib/automation/generalImage/detailTransfer';
 import { applyRetainedMaskedPatch, resampleRetainedMask } from '@/lib/automation/generalImage/operationPlanRunner';
@@ -17,6 +18,7 @@ import {
   proposeLayerCandidates,
   runLayerCompetition,
   runSource,
+  runSourceWithContext,
   SourceUnavailableError,
 } from './index';
 
@@ -279,14 +281,14 @@ describe('per-layer on-device candidate competition (sources/compete)', () => {
     });
     expect(result?.candidates).toHaveLength(2);
     expect(result!.candidates[0]!.score.compositeScore).toBeGreaterThan(result!.candidates[1]!.score.compositeScore);
-    expect(result?.winner.proposal.id).toBe(proposals[sharedReview ? 0 : 1]!.id);
+    expect(result?.winner.proposal.id).toBe(proposals[1]!.id);
     if (sharedReview) {
       expect(rankCandidates).toHaveBeenCalledOnce();
-      expect(result?.boundaryFluxWitnesses).toBeUndefined();
+      expect(result?.contactSheet?.tiles[1]?.candidateId).toBe(proposals[1]!.id);
     } else {
       expect(rankCandidates).not.toHaveBeenCalled();
-      expect(result?.boundaryFluxWitnesses).toBeGreaterThanOrEqual(6);
     }
+    expect(result?.boundaryFluxWitnesses).toBeGreaterThanOrEqual(6);
     const winner = result!.winner;
     const native = resampleRgbaCatmullRom(marked, 241, 193);
     const nativePermit = resampleRetainedMask(permit, marked.width, marked.height, native.width, native.height);
@@ -608,7 +610,7 @@ describe('per-layer on-device candidate competition (sources/compete)', () => {
     expect(outside).toBe(0);
   });
 
-  it('ranks donor above flat match-ring on periodic stripes at $0, skips unavailable candidates, and calls contact-sheet reviewer at most once', async () => {
+  it('ranks donor above flat match-ring on periodic stripes at $0, skips unavailable candidates, and skips the reviewer on a decisive physical lead', async () => {
     const { truth, marked, matte } = makePeriodicStripedRaster(120, 96);
     const layer: Extract<Layer, { kind: 'patch' }> = {
       id: 'l-stripe-mark',
@@ -667,18 +669,7 @@ describe('per-layer on-device candidate competition (sources/compete)', () => {
     expect(winMetrics.insideMae).toBeLessThan(baseMetrics.insideMae);
     expect(winMetrics.insideMae).toBeLessThan(3);
 
-    // With sharePreviews=true and rankCandidates wired, reviewer gets ONE contact sheet (1 call, not N).
-    const rankSpy = vi.fn(async input => {
-      expect(input.candidates.length).toBe(2);
-      expect(input.contactSheet.width).toBeGreaterThan(0);
-      expect(input.contactSheet.height).toBeGreaterThan(0);
-      return {
-        winner: 'B' as const,
-        ranking: ['B' as const, 'A' as const],
-        reason: 'Candidate B preserves the periodic louver stripes cleanly.',
-        defectBox: null,
-      };
-    });
+    const rankSpy = vi.fn(async () => null);
     const ranked = await runLayerCompetition({
       layer,
       intent: 'Remove the red mark from the striped louvers.',
@@ -689,10 +680,11 @@ describe('per-layer on-device candidate competition (sources/compete)', () => {
       sharePreviews: true,
       rankCandidates: rankSpy,
     });
-    expect(rankSpy).toHaveBeenCalledTimes(1);
-    expect(ranked!.usedReviewer).toBe(true);
-    expect(ranked!.contactSheet).not.toBeNull();
-    expect(ranked!.winner.proposal.sourceKind).toBe('inpaint:donor');
+    expect(rankSpy).not.toHaveBeenCalled();
+    expect(ranked?.reviewerCalls).toBe(0);
+    expect(ranked?.contactSheet).toBeNull();
+    expect(ranked?.winner.raster.data).toEqual(measuredOnly?.winner.raster.data);
+    console.log('reviewFinalists decisive reached=1 triggered=1 adversarialRejected=1');
 
     // Consent guard: when sharePreviews=false, rankCandidates is NEVER called.
     const blockedRankSpy = vi.fn(async () => null);
@@ -708,21 +700,174 @@ describe('per-layer on-device candidate competition (sources/compete)', () => {
     });
     expect(blockedRankSpy).not.toHaveBeenCalled();
 
-    // Fail-safe: a throwing reviewer falls back cleanly to the highest $0 measured-score candidate.
-    const failingRanker = vi.fn(async () => { throw new Error('offline'); });
-    const safeRes = await runLayerCompetition({
-      layer,
-      intent: 'Remove the red mark.',
-      baseRaster: marked,
-      matte,
-      runSource,
-      proposals,
-      sharePreviews: true,
-      rankCandidates: failingRanker,
+  });
+
+  function tournamentFixture(offset: number) {
+    const width = 40, height = 32;
+    const roi = { x: 0, y: 0, width, height };
+    const data = Uint8Array.from({ length: width * height * 4 }, (_, i) => i % 4 === 3 ? 255 : 125);
+    const alpha = Uint8Array.from({ length: width * height }, (_, i) => {
+      const x = i % width, y = Math.floor(i / width);
+      return x >= 8 && x < 32 && y >= 8 && y < 24 ? 255 : 0;
     });
-    expect(failingRanker).toHaveBeenCalledTimes(1);
-    expect(safeRes!.usedReviewer).toBe(false);
-    expect(safeRes!.winner.proposal.sourceKind).toBe('inpaint:donor');
+    const layer = { id: 'floor', kind: 'patch', where: { part: 'floor' },
+      source: { op: 'ground-composite', params: {} }, detail: 'none' } as const;
+    const proposals = proposeLayerCandidates(layer);
+    const runSource: RunSourceFn = (source, crop) => {
+      const output = crop.data.slice();
+      for (let i = 0; i < alpha.length; i++) {
+        if (!alpha[i]) continue;
+        const x = i % width;
+        // Equal geometry and mirrored shading keep measured penalties tied while the drafts disagree.
+        const delta = source === proposals[2]!.source ? -80
+          : source === proposals[0]!.source ? (x < width / 2 ? -offset : -8) : (x < width / 2 ? -8 : -offset);
+        output.fill(125 + delta, i * 4, i * 4 + 3);
+      }
+      return { ...crop, data: output };
+    };
+    return { layer, proposals, runSource, baseRaster: { width, height, data },
+      intent: 'Ground the object with a soft contact shadow.', sharePreviews: true,
+      matte: { roi, alpha, band: computeRing(alpha, width, height, 6), reliable: true } };
+  }
+
+  it('abstains to the same physical leader on all mocked position flips and uses one amplified 1:1 sheet per call', async () => {
+    const input = tournamentFixture(24);
+    const baseline = (await runLayerCompetition({ ...input, sharePreviews: false }))!;
+    const rank = vi.fn<CandidateRankerFn>(async () => ({
+      winner: 'B', ranking: ['B', 'A'], reason: 'I always prefer the right slot.', defectBox: null,
+    }));
+    const result = (await runLayerCompetition({ ...input, rankCandidates: rank }))!;
+    expect(result.reviewerCalls).toBe(2);
+    expect(result.usedReviewer).toBe(false);
+    expect(result.rankDecision).toBeNull();
+    expect(result.winner.raster.data).toEqual(baseline.winner.raster.data);
+    const [first, swapped] = rank.mock.calls.map(([request]) => request);
+    expect(first!.candidates.map(c => c.candidateId)).toHaveLength(2);
+    expect(first!.candidates[0]!.candidateId).toBe(baseline.winner.proposal.id);
+    expect(swapped!.candidates.map(c => c.candidateId)).toEqual(first!.candidates.map(c => c.candidateId).reverse());
+    expect(swapped!.cropNormRect).toEqual(first!.cropNormRect);
+    const { sheet, tiles } = result.contactSheet!;
+    expect(tiles.map(tile => tile.label)).toEqual(['BEFORE', 'A', 'B', 'DIFF']);
+    expect(tiles[1]!.rect.x - tiles[0]!.rect.x).toBeGreaterThanOrEqual(84);
+    const sample = (raster: Raster, x: number, y: number) => raster.data[(y * raster.width + x) * 4];
+    for (const tile of tiles) {
+      expect(tile.rect.width).toBe(input.baseRaster.width);
+      expect(tile.rect.height).toBe(input.baseRaster.height);
+    }
+    const [, left, right, diff] = tiles;
+    const px = 10, py = 12;
+    const at = (raster: Raster, tile: typeof tiles[number]) => sample(raster, tile.rect.x + px, tile.rect.y + py);
+    expect(at(swapped!.contactSheet, left!)).toBe(at(sheet, right!));
+    expect(at(swapped!.contactSheet, right!)).toBe(at(sheet, left!));
+    expect(at(sheet, diff!)).toBe(64);
+    expect(at(swapped!.contactSheet, diff!)).toBe(at(sheet, diff!));
+    const payload = buildCandidateRankPromptPayload(first!);
+    expect(payload.instructions).toContain('amplified four times');
+    expect(payload.instructions).toContain('ranking [A]');
+    console.log('reviewFinalists order disagreement reached=2 triggered=1 adversarialRejected=1 orderFlipErrors=0');
+  });
+
+  it.each([
+    ['preferred by identity', ['B', 'A'], true, 2],
+    ['physical leader preferred', ['A'], false, 1],
+    ['model abstains on confirmation', ['B', null], false, 2],
+    ['model reply is a tie on confirmation', ['B', 'tie'], false, 2],
+    ['model fails on confirmation', ['B', 'throw'], false, 2],
+  ] as const)('%s', async (_name, replies, overrides, calls) => {
+    const input = tournamentFixture(24);
+    const baseline = (await runLayerCompetition({ ...input, sharePreviews: false }))!;
+    let index = 0;
+    const rankCandidates: CandidateRankerFn = async () => {
+      const pick = replies[index++];
+      if (pick === 'throw') throw new Error('Unavailable.');
+      if (!pick) return null;
+      if (pick === 'tie') return { winner: 'A', ranking: ['A'], reason: 'Tie.', defectBox: null };
+      return { winner: pick, ranking: [pick, pick === 'A' ? 'B' : 'A'], reason: 'Preference.', defectBox: null };
+    };
+    const result = (await runLayerCompetition({ ...input, rankCandidates }))!;
+    expect(result.reviewerCalls).toBe(calls);
+    expect(result.winner.proposal.id !== baseline.winner.proposal.id).toBe(overrides);
+    if (overrides) expect(result.rankDecision?.winner).toBe('B');
+  });
+
+  it('drops a pending reviewer preference on Stop before asking for the swapped crop', async () => {
+    const controller = new AbortController();
+    const rankCandidates = vi.fn<CandidateRankerFn>(async () => {
+      controller.abort();
+      return { winner: 'B', ranking: ['B', 'A'], reason: 'Preference after Stop.', defectBox: null };
+    });
+    await expect(runLayerCompetition({
+      ...tournamentFixture(24), signal: controller.signal, rankCandidates,
+    })).resolves.toBeNull();
+    expect(rankCandidates).toHaveBeenCalledOnce();
+    console.log('reviewFinalists Stop reached=1 triggered=1 adversarialRejected=1');
+  });
+
+  it('skips sub-four-level disagreements but reviews a disagreement at four', async () => {
+    const rankCandidates = vi.fn<CandidateRankerFn>(async () => null);
+    const near = (await runLayerCompetition({ ...tournamentFixture(11), rankCandidates }))!;
+    expect(near.reviewerCalls).toBe(0);
+    expect(near.contactSheet).toBeNull();
+    expect(near.candidates[0]!.raster.data).not.toEqual(near.candidates[1]!.raster.data);
+    const threshold = (await runLayerCompetition({ ...tournamentFixture(12), rankCandidates }))!;
+    expect(threshold.reviewerCalls).toBe(1);
+    expect(rankCandidates).toHaveBeenCalledOnce();
+    console.log('finalistDisagreement reached=2 triggered=1 adversarialRejected=1');
+  });
+
+  it('excludes a candidate that changes protected pixels before building either shared sheet', async () => {
+    const input = tournamentFixture(24);
+    const personMask = input.matte.alpha.slice();
+    const rankCandidates = vi.fn<CandidateRankerFn>(async () => null);
+    const refused = (await runLayerCompetition({ ...input, personMask, rankCandidates }))!;
+    expect(refused.candidates.every(c => !c.score.passedHardChecks)).toBe(true);
+    expect(rankCandidates).not.toHaveBeenCalled();
+    expect(refused.contactSheet).toBeNull();
+    console.log('reviewFinalists protected writes reached=3 triggered=3 adversarialRejected=3');
+  });
+
+  it('offers both measured surface finishes without switching the asset or widening its matte', async () => {
+    const surface = smoothSurfaceFixture('steep');
+    const { width, height } = surface.marked;
+    const data = surface.truth;
+    const matte = { roi: { x: 0, y: 0, width, height }, reliable: true,
+      alpha: new Uint8Array(width * height), band: new Uint8Array(width * height) };
+    const inverse = invertHomography(homographyFromUnitSquare([
+      { x: 18.2, y: 15.8 }, { x: 126.4, y: 25.8 }, { x: 118.6, y: 66.4 }, { x: 24.2, y: 82.6 },
+    ])!)!;
+    for (let i = 0; i < matte.alpha.length; i++) {
+      const p = applyHomography(inverse, { x: i % width + 0.5, y: Math.floor(i / width) + 0.5 })!;
+      if (p.x >= 0 && p.x < 1 && p.y >= 0 && p.y < 1) matte.alpha[i] = 255;
+    }
+    const layer = { id: 'mark', kind: 'patch', where: { part: 'panel' },
+      source: { asset: 'graphic', fit: 'contain' }, detail: 'none' } as const;
+    const proposals = proposeLayerCandidates(layer, { planCandidates: [{ asset: 'different', fit: 'contain' }] });
+    expect(proposals.map(p => parseSource(p.source))).toEqual([layer.source, { ...layer.source, finish: 'decal' }]);
+    expect(parseSource({ asset: 'graphic', fit: 'corner-inset', finish: 'decal' })).toBeNull();
+    const asset = { width: 24, height: 12, data: Uint8Array.from({ length: 24 * 12 * 4 },
+      (_, i) => [146, 80, 190, 255][i % 4]!) };
+    const baseRaster = { width, height, data };
+    const runAsset = vi.fn<RunSourceFn>((source, crop, alpha, ring) =>
+      runSourceWithContext(source, crop, alpha, ring, { resolveAsset: () => asset }));
+    const input = { layer, intent: 'Place the graphic on the panel.', proposals, baseRaster, runSource: runAsset };
+    const result = (await runLayerCompetition({ ...input, matte, sharePreviews: false }))!;
+    expect(result.candidates.map(c => c.nativeReplay?.kind === 'surface-asset' && c.nativeReplay.finish)).toEqual(['print', 'decal']);
+    expect(result.candidates[0]!.raster.data).not.toEqual(result.candidates[1]!.raster.data);
+    for (const candidate of result.candidates) expect(outsideSurfaceWrites(baseRaster, candidate.raster, matte.alpha)).toBe(0);
+    expect(result.winner.proposal.id).toBe(proposals[0]!.id);
+    expect(runAsset).toHaveBeenCalledTimes(2);
+
+    const rectangle = new Uint8Array(width * height);
+    for (let y = 10; y < height - 10; y++) rectangle.fill(255, y * width + 10, (y + 1) * width - 10);
+    const rankCandidates = vi.fn<CandidateRankerFn>(async () => null);
+    runAsset.mockClear();
+    const plain = (await runLayerCompetition({ ...input, matte: { ...matte, alpha: rectangle },
+      sharePreviews: true, rankCandidates, sandboxConcurrency: 3 }))!;
+    expect(plain.candidates).toHaveLength(1);
+    expect(plain.winner.nativeReplay).toBeUndefined();
+    expect(runAsset).toHaveBeenCalledOnce();
+    expect(rankCandidates).not.toHaveBeenCalled();
+    console.log('renderCompetingSources surface evidence reached=2 triggered=1 adversarialRejected=1');
   });
 
   it('guarantees zero outside-matte delta even when a competing Source returns corrupted exterior pixels', async () => {

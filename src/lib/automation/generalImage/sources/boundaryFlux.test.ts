@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Raster, ResolvedMatte } from '@/lib/automation/generalImage/layerProgramTypes';
-import { boundaryFluxPenalty, corroboratesBoundaryFlux, pickBoundaryFluxDraft, traceBoundaryFlux } from './boundaryFlux';
+import { boundaryFluxPenalty, corroboratesBoundaryFlux, measureBoundaryFlux, traceBoundaryFlux } from './boundaryFlux';
 
 const width = 64, height = 64;
 const roi = { x: 16, y: 16, width: 32, height: 32 };
@@ -39,6 +39,46 @@ describe('boundary flux', () => {
     expect(boundaryFluxPenalty(raster(() => 112), witnesses)).toBeGreaterThan(continued);
   });
 
+  it('detects an isoluminant chroma step and rejects a hue reversal inside the footprint', () => {
+    const clean = raster(() => 100);
+    const marked = raster(() => 100, true);
+    const reversed = raster(() => 100);
+    for (let y = 0; y < height; y++) {
+      const left = y % 14 < 7 ? [190, 73, 100] : [30, 121, 100];
+      const right = y % 14 < 7 ? [30, 121, 100] : [190, 73, 100];
+      for (let x = 0; x < width; x++) {
+        const inside = x >= roi.x && x < roi.x + roi.width && y >= roi.y && y < roi.y + roi.height;
+        const offset = (y * width + x) * 4;
+        clean.data.set(left, offset);
+        if (!inside) marked.data.set(left, offset);
+        reversed.data.set(inside ? right : left, offset);
+      }
+    }
+    const witnesses = traceBoundaryFlux(marked, matte);
+    expect(witnesses.length).toBeGreaterThanOrEqual(6);
+    expect(witnesses.every(witness => witness.component !== 0)).toBe(true);
+    expect(boundaryFluxPenalty(reversed, witnesses)).toBeGreaterThan(boundaryFluxPenalty(clean, witnesses));
+    console.log(`traceBoundaryFlux chroma reached=${witnesses.length} triggered=${witnesses.length} adversarialRejected=1`);
+  });
+
+  it('penalizes misaligned interior gradients when central flank samples agree', () => {
+    const tone = (_x: number, y: number) => y < 32 ? 45 : 180;
+    const clean = raster(tone);
+    const before = raster(tone, true);
+    const witnesses = traceBoundaryFlux(before, matte);
+    const witness = witnesses.find(entry => entry.exteriorTangent === 0)!;
+    expect(witness).toBeDefined();
+    const [pair] = witness.interior;
+    const shifted = clean.data.slice();
+    for (const point of pair!) {
+      const y = Math.round(point.y), x = Math.round(point.x + witness.tangent.x);
+      shifted.fill(120, (y * width + x) * 4, (y * width + x) * 4 + 3);
+    }
+    const score = (image: Raster) => measureBoundaryFlux(image, [{ ...witness, interior: [pair!] }]).meanError;
+    expect(score({ ...clean, data: shifted })).toBeGreaterThan(score(clean));
+    console.log('measureBoundaryFlux angle reached=1 triggered=1 adversarialRejected=1');
+  });
+
   it('preserves existing ranking with flat context or non-opaque exterior flanks', () => {
     const flat = traceBoundaryFlux(raster(() => 48, true), matte);
     const translucent = traceBoundaryFlux(raster((_x, y) => y % 10 < 5 ? 48 : 166, true, false), matte);
@@ -56,8 +96,9 @@ describe('boundary flux', () => {
     const penalty = (candidate: typeof baseline) =>
       1 / candidate.score.compositeScore + boundaryFluxPenalty(candidate.raster, witnesses);
     expect(penalty(leftOnly)).toBeLessThan(penalty(baseline));
-    expect(pickBoundaryFluxDraft(baseline, [baseline, leftOnly], witnesses)).toBe(baseline);
-    expect(pickBoundaryFluxDraft(baseline, [baseline, continued], witnesses)).toBe(continued);
+    const measured = measureBoundaryFlux(baseline.raster, witnesses);
+    expect(corroboratesBoundaryFlux(witnesses, measured, measureBoundaryFlux(leftOnly.raster, witnesses))).toBe(false);
+    expect(corroboratesBoundaryFlux(witnesses, measured, measureBoundaryFlux(continued.raster, witnesses))).toBe(true);
   });
 
   it('keeps the baseline when stronger breaks outweigh smaller improvements on a side', () => {
@@ -94,6 +135,7 @@ describe('boundary flux', () => {
     const penalty = (candidate: typeof baseline) =>
       1 / candidate.score.compositeScore + boundaryFluxPenalty(candidate.raster, witnesses);
     expect(penalty(continued)).toBeLessThan(penalty(baseline));
-    expect(pickBoundaryFluxDraft(baseline, [baseline, continued], witnesses)).toBe(baseline);
+    expect(corroboratesBoundaryFlux(witnesses, measureBoundaryFlux(baseline.raster, witnesses),
+      measureBoundaryFlux(continued.raster, witnesses))).toBe(false);
   });
 });

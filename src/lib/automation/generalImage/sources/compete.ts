@@ -23,6 +23,7 @@ import type {
   Source,
 } from '@/lib/automation/generalImage/layerProgramTypes';
 import {
+  measureSeamDiscontinuity,
   scoreLayerCandidate,
   type CandidateCompetitionKind,
   type CandidateMeasuredScore,
@@ -37,7 +38,8 @@ import { fillAgreedSurround, fitSmoothSurface, renderSmoothSurface, type SmoothS
 import { runSource as runLocalSource } from './runSource';
 import { missesWitnessedSeam } from './seamContinuation';
 import { missesWitnessedRail } from './railExtrusion';
-import { pickBoundaryFluxDraft, traceBoundaryFlux } from './boundaryFlux';
+import { corroboratesBoundaryFlux, measureBoundaryFlux, traceBoundaryFlux } from './boundaryFlux';
+import { computePhotoPhysicsProfile } from '@/lib/automation/generalImage/photoPhysicsProfile';
 import { GENERAL_IMAGE_DONOR_PHASE_REFUSAL, GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY } from '@/lib/automation/generalImage/layerSourceProtocol';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 
@@ -146,6 +148,7 @@ export interface LayerCompetitionResult {
   readonly candidates: readonly RenderedLayerCandidate[];
   readonly refused: readonly RefusedLayerCandidate[];
   readonly usedReviewer: boolean;
+  readonly reviewerCalls: number;
   readonly contactSheet: CandidateContactSheetResult | null;
   readonly rankDecision: CandidateRankDecision | null;
   readonly boundaryFluxWitnesses?: number;
@@ -159,6 +162,7 @@ export function isOnDeviceSource(source: Source): boolean {
 /** Maps an on-device `Source` to its competition kind, or `null` if not eligible for competition. */
 export function classifyCompetitionKind(source: Source): CandidateCompetitionKind | null {
   if (!isOnDeviceSource(source)) return null;
+  if ('asset' in source) return source.fit === 'contain' && !source.finish ? 'composite' : null;
   if ('inpaint' in source) return 'removal';
   if ('fill' in source) return source.fill === 'match-ring' || isStructuralRemovalFill(source.fill) ? 'removal' : null;
   if ('op' in source) {
@@ -242,6 +246,7 @@ export function proposeLayerCandidates(
   const pushCandidate = (idSuffix: string, source: Source, rationale: string, detail: DetailTransferMode = layer.detail) => {
     if (out.length >= cap) return;
     if (!isOnDeviceSource(source)) return;
+    if ('asset' in layer.source && (!('asset' in source) || source.asset !== layer.source.asset || source.fit !== 'contain')) return;
     const sk = describeSourceKind(source);
     if (refused.has(sk) || refused.has(`source:${sk}`)) return;
     const fp = sourceFingerprint(source, detail);
@@ -334,6 +339,8 @@ export function proposeLayerCandidates(
     }
     if (!options.prioritizeMeasuredRemoval) pushMeasuredRemoval();
     pushCandidate('match-ring', Object.freeze({ fill: 'match-ring' as const }), 'Surround-matched shading fill.', 'none');
+  } else if ('asset' in layer.source && layer.source.fit === 'contain') {
+    pushCandidate('decal', Object.freeze({ ...layer.source, finish: 'decal' as const }), 'Decal finish with less substrate shading.');
   } else if (kind === 'composite' && 'op' in layer.source && layer.source.op === 'ground-composite') {
     const p = readParams(layer.source.params);
     if (layer.detail !== 'none') {
@@ -458,8 +465,10 @@ async function renderCompetingSources(input: RunLayerCompetitionInput, rgbCrop: 
   const runSource: RunSourceFn = (source, crop, alpha, band, sourceStage) =>
     competitionSource(source, crop, alpha, band, sourceStage, input.signal);
   const advertised = input.sandboxConcurrency ?? 1;
+  const needsSurfaceEvidence = 'asset' in input.layer.source;
   // Donor retains the whole render grid. Avoid overlapping those buffers on native-size grids.
-  const capacity = input.baseRaster.width * input.baseRaster.height <= GENERAL_IMAGE_LIMITS.maxPixels
+  const capacity = !needsSurfaceEvidence
+    && input.baseRaster.width * input.baseRaster.height <= GENERAL_IMAGE_LIMITS.maxPixels
     && Number.isSafeInteger(advertised) && advertised > 0
     ? Math.min(advertised, GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY) : 1;
   const results: CandidateRender[] = [];
@@ -498,6 +507,12 @@ async function renderCompetingSources(input: RunLayerCompetitionInput, rgbCrop: 
           results[index] = { error };
           failed = true;
         }
+      }
+      if (needsSurfaceEvidence && index === 0) {
+        const probe = results[index]!;
+        // Shading variants only apply when the first render fitted a plane. Corner swaps and
+        // a clean-plate program can place the same artwork through a different source path.
+        if (!('composited' in probe) || probe.composited.nativeReplay?.kind !== 'surface-asset') return;
       }
     }
   }
@@ -600,9 +615,143 @@ async function recoverSmoothSurface(
   return candidate;
 }
 
+interface PhysicalCandidate {
+  readonly candidate: RenderedLayerCandidate;
+  readonly penalty: number;
+  readonly axes: readonly number[];
+}
+
+function rankPhysicalCandidates(input: RunLayerCompetitionInput, candidates: readonly RenderedLayerCandidate[],
+  kind: CandidateCompetitionKind, noiseFloor: number,
+) {
+  const { baseRaster, matte } = input;
+  const witnesses = traceBoundaryFlux(baseRaster, matte);
+  const byMeasured = [...candidates].sort((a, b) => b.score.compositeScore - a.score.compositeScore);
+  const insertion = 'asset' in input.layer.source;
+  const baseline = insertion ? candidates[0] : byMeasured[0];
+  const baselineFlux = baseline && measureBoundaryFlux(baseline.raster, witnesses, noiseFloor);
+  const ranked = candidates.map(candidate => {
+    const { score } = candidate;
+    const flux = candidate === baseline && baselineFlux ? baselineFlux
+      : measureBoundaryFlux(candidate.raster, witnesses, noiseFloor);
+    const seam = insertion
+      ? measureSeamDiscontinuity(baseRaster, candidate.raster, matte, noiseFloor)
+      : score.seam;
+    const ring = score.ringMatch;
+    const seamExcess = Math.max(seam.boundaryExcess?.mean ?? seam.meanAddedStep, ring?.unchangedRingExcess ?? 0);
+    const corroborated = baselineFlux && flux.penalty < baselineFlux.penalty
+      && corroboratesBoundaryFlux(witnesses, baselineFlux, flux);
+    // Only removal is expected to reconstruct interrupted structure. A graphic can legitimately introduce an edge.
+    const useFlux = kind === 'removal' && baselineFlux && (candidate === baseline || corroborated);
+    const fluxPenalty = useFlux ? flux.penalty : kind === 'removal' ? baselineFlux?.penalty ?? 0 : 0;
+    const speckle = score.speckle.meanSpeckleExcess ?? Math.max(0, score.speckle.meanAddedSpeckle - noiseFloor);
+    const ink = ring?.residualInkChroma;
+    const axes = insertion ? [seamExcess] : [
+      fluxPenalty, seamExcess, Math.max(0, seam.p95AddedStep - noiseFloor), speckle,
+      ...(ring ? [ring.colorOffset, ring.gradientRatioError, ring.chromaResidual,
+        ink ? ink.residualPixels / ink.sourcePixels : 0] : []),
+      ...(score.recolor ? [score.recolor.medianTargetDeltaE, score.recolor.targetChromaError,
+        score.recolor.rimHaloFraction, 1 - score.recolor.coverageFraction] : []),
+      ...(score.composite ? [score.composite.excessShiftFraction, 1 - score.composite.contactGradientScore] : []),
+    ];
+    const penalty = insertion ? seamExcess / 14 : 1 / score.compositeScore - 1 + fluxPenalty;
+    return { candidate, penalty, axes } satisfies PhysicalCandidate;
+  }).sort((a, b) => a.penalty - b.penalty);
+  return { ranked, witnesses: witnesses.length };
+}
+
+function leadsOnEveryAxis(leader: PhysicalCandidate, challenger: PhysicalCandidate): boolean {
+  const { score } = leader.candidate;
+  if (score.targetCoverage?.some(target => target.changedPixels < target.admittedPixels)
+    || score.ringMatch?.residualInkChroma?.residualPixels || leader.penalty >= challenger.penalty
+    || leader.penalty > 0.75 * challenger.penalty || leader.axes.length !== challenger.axes.length) return false;
+  return leader.axes.every((axis, i) => axis === 0 || axis <= 0.75 * challenger.axes[i]!);
+}
+
+function finalistDisagreement(before: Raster, left: Raster, right: Raster, roi: PixelRect) {
+  const histogram = new Uint32Array(256);
+  let count = 0, peak = -1, x = roi.x, y = roi.y;
+  for (let py = roi.y; py < roi.y + roi.height; py++) {
+    for (let px = roi.x; px < roi.x + roi.width; px++) {
+      const i = (py * before.width + px) * 4;
+      const alphaDelta = Math.abs(left.data[i + 3]! - right.data[i + 3]!);
+      const opacity = Math.min(left.data[i + 3]!, right.data[i + 3]!) / 255;
+      let changed = before.data[i + 3] !== left.data[i + 3] || before.data[i + 3] !== right.data[i + 3];
+      let max = alphaDelta, sum = alphaDelta;
+      for (let c = 0; c < 3; c++) {
+        changed ||= before.data[i + c] !== left.data[i + c] || before.data[i + c] !== right.data[i + c];
+        const delta = opacity * Math.abs(left.data[i + c]! - right.data[i + c]!);
+        max = Math.max(max, delta);
+        sum += delta;
+      }
+      if (!changed) continue;
+      histogram[Math.ceil(max)]!++;
+      count++;
+      if (sum > peak) { peak = sum; x = px; y = py; }
+    }
+  }
+  const belowFour = histogram[0]! + histogram[1]! + histogram[2]! + histogram[3]!;
+  return { x, y, nearIdentical: belowFour >= Math.ceil(0.95 * count) };
+}
+
+async function reviewFinalists(input: RunLayerCompetitionInput, leader: PhysicalCandidate, challenger: PhysicalCandidate) {
+  const rankCandidates = input.rankCandidates;
+  if (!rankCandidates || !input.sharePreviews || leadsOnEveryAxis(leader, challenger)) return null;
+  const disagreement = finalistDisagreement(input.baseRaster, leader.candidate.raster, challenger.candidate.raster, input.matte.roi);
+  if (disagreement.nearIdentical) return null;
+  let calls = 0;
+  const ask = async (left: PhysicalCandidate, right: PhysicalCandidate) => {
+    const finalists = [left, right].map(({ candidate: cand, penalty }, idx) => ({ label: CANDIDATE_LABELS[idx]!, cand, penalty }));
+    const sheet = buildCandidateContactSheet({
+      before: input.baseRaster, matte: input.matte, disagreementAt: disagreement,
+      candidates: finalists.map(({ cand, label }) => ({ id: cand.proposal.id, label, raster: cand.raster })),
+    });
+    const summaries: CandidateRankSummary[] = finalists.map(({ cand, label, penalty }) => {
+      const layer = { ...input.layer, source: cand.proposal.source };
+      const swatch = input.recolorTarget === undefined ? requestedRecolorTarget(input.goal) : input.recolorTarget;
+      const region = input.stage
+        ? resolveProductReviewRegion(layer, input.stage.atlas, input.baseRaster, input.matte,
+          input.intents ?? [{ layerId: layer.id, id: 'candidate-intent', say: input.intent }], input.goal, swatch)
+        : null;
+      return Object.freeze({
+        label, candidateId: cand.proposal.id, sourceKind: cand.proposal.sourceKind,
+        measuredScore: 1 / (1 + penalty), summary: cand.score.summary,
+        ...(region ? { productFacts: measureProductReview(input.baseRaster, cand.raster, layer.id, region) } : {}),
+      });
+    });
+    let decision: CandidateRankDecision | null = null;
+    if (!input.signal?.aborted) {
+      calls++;
+      try {
+        decision = await rankCandidates(Object.freeze({
+          layerId: input.layer.id, intent: input.intent, contactSheet: sheet.sheet, cropNormRect: sheet.cropNormRect,
+          candidates: Object.freeze(comparableProductFacts(summaries)), pairwise: true,
+        }));
+      } catch {
+        // A declined or failed comparison leaves the physical leader in place.
+      }
+    }
+    return { sheet, decision };
+  };
+
+  const first = await ask(leader, challenger);
+  const decision = first.decision;
+  const fallback = { winner: leader.candidate, decision: null, sheet: first.sheet };
+  if (decision?.ranking.length !== 2 || decision.ranking[0] !== decision.winner) return { ...fallback, calls };
+  if (decision.winner === 'A' && decision.ranking[1] === 'B') return { ...fallback, decision, calls };
+  if (decision.winner !== 'B' || decision.ranking[1] !== 'A' || input.signal?.aborted) return { ...fallback, calls };
+  const swapped = await ask(challenger, leader);
+  if (swapped.decision?.winner !== 'A' || swapped.decision.ranking.length !== 2
+    || swapped.decision.ranking[0] !== 'A' || swapped.decision.ranking[1] !== 'B') return { ...fallback, calls };
+  // Keep the returned labels bound to the first sheet. A rejection also needs agreement in both orders.
+  const { rejected, ...confirmed } = decision;
+  return { winner: challenger.candidate, sheet: first.sheet, calls,
+    decision: { ...confirmed, ...(rejected?.includes('A') && swapped.decision.rejected?.includes('B') ? { rejected: ['A' as const] } : {}) } };
+}
+
 /**
  * Scores on-device Sources for one patch layer through the pixel-lock composite. Distinct passing
- * candidates can share one contact sheet. Witnessed structural fills are evaluated locally.
+ * finalists can be compared in both orders. Witnessed structural fills are evaluated locally.
  */
 export async function runLayerCompetition(
   input: RunLayerCompetitionInput,
@@ -651,7 +800,7 @@ export async function runLayerCompetition(
       ? constrainMatteWrites(input.baseRaster, composited.raster, input.matte.roi, limit, localRemoval)
       : composited.raster;
     const score = scoreLayerCandidate({
-      kind,
+      kind: 'asset' in proposal.source ? 'cutout' : kind,
       before: input.baseRaster,
       after: raster,
       matte: layerSourceVerificationMatte(proposal.source, matte, swatch),
@@ -679,100 +828,38 @@ export async function runLayerCompetition(
   const passing = rendered.filter(c => c.score.passedHardChecks);
   const pool = passing.length > 0 ? passing : rendered;
 
-  // Deduplicate byte-identical passing candidates so we never spend a reviewer call comparing identical pixels.
-  const distinct: RenderedLayerCandidate[] = [];
-  for (const cand of pool) {
-    if (!distinct.some(prev => rastersIdenticalInRoi(prev.raster, cand.raster, input.matte.roi))) {
-      distinct.push(cand);
-    }
+  const noiseFloor = computePhotoPhysicsProfile(input.baseRaster).sigmaFlat ?? 0;
+  const physical = rankPhysicalCandidates(input, pool, kind, noiseFloor);
+  const finalists: PhysicalCandidate[] = [];
+  // Deduplicate after scoring, so every candidate is measured and a duplicate cannot crowd out a challenger.
+  for (const entry of physical.ranked) {
+    if (finalists.some(other => rastersIdenticalInRoi(other.candidate.raster, entry.candidate.raster, input.matte.roi))) continue;
+    finalists.push(entry);
+    if (finalists.length === 2) break;
   }
+  const [leader, challenger] = finalists;
+  let winner = leader?.candidate;
+  let structuralWinner = false;
 
-  // Keep proposal order for exact score ties.
-  const byMeasured = [...distinct].sort((a, b) => b.score.compositeScore - a.score.compositeScore);
-  let winner: RenderedLayerCandidate | undefined = byMeasured[0];
-  let boundaryFluxWitnesses: number | undefined;
-  let usedReviewer = false;
-  let contactSheet: CandidateContactSheetResult | null = null;
-  let rankDecision: CandidateRankDecision | null = null;
-
-  // When >= 2 distinct passing candidates survive and previews may be shared, show the reviewer ONE contact sheet.
-  if (passing.length >= 2 && distinct.length >= 2 && input.sharePreviews && input.rankCandidates) {
-    const labeled = distinct.slice(0, CANDIDATE_LABELS.length).map((cand, idx) => ({
-      label: CANDIDATE_LABELS[idx]!,
-      cand,
-    }));
-    contactSheet = buildCandidateContactSheet({
-      before: input.baseRaster,
-      matte: input.matte,
-      candidates: labeled.map(item => ({
-        id: item.cand.proposal.id,
-        label: item.label,
-        raster: item.cand.raster,
-      })),
-    });
-    const summaries: CandidateRankSummary[] = labeled.map(item => {
-      const layer = { ...input.layer, source: item.cand.proposal.source };
-      const region = input.stage
-        ? resolveProductReviewRegion(layer, input.stage.atlas, input.baseRaster, input.matte,
-          input.intents ?? [{ layerId: layer.id, id: 'candidate-intent', say: input.intent }], input.goal, swatch)
-        : null;
-      return Object.freeze({
-        label: item.label,
-        candidateId: item.cand.proposal.id,
-        sourceKind: item.cand.proposal.sourceKind,
-        measuredScore: item.cand.score.compositeScore,
-        summary: item.cand.score.summary,
-        ...(region ? { productFacts: measureProductReview(input.baseRaster, item.cand.raster, layer.id, region) } : {}),
-      });
-    });
-    try {
-      const decision = await input.rankCandidates(Object.freeze({
-        layerId: input.layer.id,
-        intent: input.intent,
-        contactSheet: contactSheet.sheet,
-        cropNormRect: contactSheet.cropNormRect,
-        candidates: Object.freeze(comparableProductFacts(summaries)),
-      }));
-      if (decision) {
-        const picked = labeled.find(item => item.label === decision.winner);
-        if (picked && picked.cand.score.passedHardChecks) {
-          winner = picked.cand;
-          usedReviewer = true;
-          rankDecision = decision;
-        }
-      }
-    } catch {
-      // Fail safe to the highest measured-score passing candidate.
-    }
-  }
-
-  // Keep the existing reviewer comparison intact. The local fit is a fallback for missing structure,
-  // and does not add previews to the reviewer request or compete with an already continuous edge.
   if (kind === 'removal') {
     const seam = await competeStructuralFill(input, rgbCrop, winner, 'continue-seam');
     const rail = await competeStructuralFill(input, rgbCrop, seam ?? winner, 'extrude-rail');
-    const continuation = rail ?? seam;
     if (input.signal?.aborted) return null;
-    if (continuation) {
-      winner = continuation;
-      rankDecision = null;
+    const continuation = rail ?? seam;
+    const recovery = continuation ?? (!winner?.score.passedHardChecks && input.smoothSurface
+      ? await recoverSmoothSurface(input, rgbCrop, flatDeclined) : undefined);
+    if (input.signal?.aborted) return null;
+    if (recovery) {
+      winner = recovery;
+      structuralWinner = true;
       if (rendered.length === CANDIDATE_LABELS.length) rendered.pop();
-      rendered.push(continuation);
-    } else if (winner?.score.passedHardChecks && distinct.length > 1 && !contactSheet) {
-      // A fitted seam or rail retains priority, as does a comparison shared with a reviewer.
-      const witnesses = traceBoundaryFlux(input.baseRaster, input.matte);
-      boundaryFluxWitnesses = witnesses.length;
-      winner = pickBoundaryFluxDraft(winner, distinct, witnesses);
-    } else if (!winner?.score.passedHardChecks && input.smoothSurface) {
-      const recovery = await recoverSmoothSurface(input, rgbCrop, flatDeclined);
-      if (input.signal?.aborted) return null;
-      if (recovery) {
-        winner = recovery;
-        if (rendered.length === CANDIDATE_LABELS.length) rendered.pop();
-        rendered.push(recovery);
-      }
+      rendered.push(recovery);
     }
   }
+  const finalReview = !structuralWinner && leader?.candidate.score.passedHardChecks && challenger
+    ? await reviewFinalists(input, leader, challenger) : null;
+  if (input.signal?.aborted) return null;
+  if (finalReview) winner = finalReview.winner;
   if (!winner) return null;
   return Object.freeze({
     layerId: input.layer.id,
@@ -780,9 +867,10 @@ export async function runLayerCompetition(
     winner,
     candidates: Object.freeze(rendered),
     refused: Object.freeze(refused),
-    usedReviewer,
-    contactSheet,
-    rankDecision,
-    ...(boundaryFluxWitnesses !== undefined ? { boundaryFluxWitnesses } : {}),
+    usedReviewer: finalReview?.decision != null,
+    reviewerCalls: finalReview?.calls ?? 0,
+    contactSheet: finalReview?.sheet ?? null,
+    rankDecision: finalReview?.decision ?? null,
+    boundaryFluxWitnesses: physical.witnesses,
   });
 }

@@ -1660,7 +1660,7 @@ describe('worker /v1/layer-source real loopback execution & refusal routing', ()
     controller.dispose();
   });
 
-  it('ranks real-worker periodic removal Sources through one contact sheet and attaches a concrete look fix', async () => {
+  it('keeps the physical winner after a real-worker comparison flips and attaches a concrete look fix', async () => {
     const { asset, cleanData, markBox } = makePeriodicStripedPhoto(140, 140);
     const rankingRequests: GeneralImageModelRequest[] = [];
     let preferPlannedSource = false;
@@ -1670,7 +1670,8 @@ describe('worker /v1/layer-source real loopback execution & refusal routing', ()
         const labels = req.layerProgram?.review?.candidateLabels;
         if (labels) {
           rankingRequests.push(req);
-          const winner = labels[preferPlannedSource ? 0 : 1]!;
+          const planned = req.layerProgram?.review?.instructions.match(/^- ([AB]) \(fill:match-ring,/m)?.[1];
+          const winner = preferPlannedSource ? labels.find(label => label === planned)! : 'B';
           const proposal = validateGeneralImageModelProposal({ proposal: {
             kind: 'layer-program-rank',
             decision: { winner, ranking: [winner, ...labels.filter(label => label !== winner)], reason: 'Choose this variant.', defectBox: null },
@@ -1754,7 +1755,7 @@ describe('worker /v1/layer-source real loopback execution & refusal routing', ()
     await controller.start(task);
 
     const snap = controller.getSnapshot();
-    expect(rankingRequests).toHaveLength(1);
+    expect(rankingRequests).toHaveLength(2);
     const rankRequest = rankingRequests[0]!;
     const rankContract = prepareGeneralImageModelContract(rankRequest);
     expect(rankRequest.shareEvidence).toBe(true);
@@ -1762,7 +1763,10 @@ describe('worker /v1/layer-source real loopback execution & refusal routing', ()
     expect(parseGeneralImageModelRequest({ ...rankRequest, shareEvidence: false })).toBeNull();
     expect(parseGeneralImageModelRequest({ ...rankRequest, previews: [...rankRequest.previews, ...rankRequest.previews] })).toBeNull();
     expect(rankContract.previews).toHaveLength(1);
-    expect(rankContract.instructions).toContain('Rank the rendered on-device layer candidates');
+    expect(rankContract.instructions).toContain('Compare A (left finalist) and B (right finalist)');
+    const finalistOrder = (request: GeneralImageModelRequest) => request.layerProgram?.review?.instructions
+      .split('\n').filter(line => /^- [AB] \(/.test(line)).map(line => line.slice(4));
+    expect(finalistOrder(rankingRequests[1]!)).toEqual(finalistOrder(rankRequest)?.reverse());
     // Competition promoted real worker donorInpaint.py over the planned fill:match-ring baseline!
     const wonLayer = snap.layerProgram?.pre[0];
     expect(wonLayer?.kind === 'patch' && wonLayer.source).toEqual({ inpaint: 'donor' });
@@ -1796,7 +1800,7 @@ describe('worker /v1/layer-source real loopback execution & refusal routing', ()
 
     preferPlannedSource = true;
     await controller.start({ ...task, sourceKey: 'k-compete-ranked-baseline' });
-    expect(rankingRequests).toHaveLength(2);
+    expect(rankingRequests).toHaveLength(4);
     const rankedLayer = controller.getSnapshot().layerProgram?.pre[0];
     expect(rankedLayer?.kind === 'patch' && rankedLayer.source).toEqual({ fill: 'match-ring' });
     controller.dispose();

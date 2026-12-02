@@ -1141,6 +1141,7 @@ export const CANDIDATE_LABELS: readonly CandidateLabel[] = Object.freeze(['A', '
 const CONTACT_TILE_MAX_EDGE = 384;
 const CONTACT_BORDER_PX = 8;
 const CONTACT_BADGE_PAD = 4;
+const CONTACT_BEFORE_BADGE_MIN_CELL = 84;
 
 /** Maximum native 1:1 edge of a 3×2 candidate contact sheet (shared by sheet builder, client, and worker protocol). */
 export const CANDIDATE_CONTACT_SHEET_MAX_EDGE = 3 * CONTACT_TILE_MAX_EDGE + 4 * CONTACT_BORDER_PX;
@@ -1150,6 +1151,7 @@ const SHEET_GLYPHS: Readonly<Record<string, readonly string[]>> = {
   A: ['01110', '10001', '10001', '11111', '10001', '10001', '10001'],
   B: ['11110', '10001', '10001', '11110', '10001', '10001', '11110'],
   C: ['01111', '10000', '10000', '10000', '10000', '10000', '01111'],
+  I: ['11111', '00100', '00100', '00100', '00100', '00100', '11111'],
   D: ['11110', '10001', '10001', '10001', '10001', '10001', '11110'],
   E: ['11111', '10000', '10000', '11110', '10000', '10000', '11111'],
   F: ['11111', '10000', '10000', '11110', '10000', '10000', '10000'],
@@ -1307,7 +1309,7 @@ function selectPeakDisagreementCrop(
 }
 
 export interface ContactSheetTile {
-  readonly label: 'BEFORE' | CandidateLabel;
+  readonly label: 'BEFORE' | 'DIFF' | CandidateLabel;
   readonly candidateId: string | null;
   readonly rect: PixelRect;
 }
@@ -1328,25 +1330,32 @@ export function buildCandidateContactSheet(input: Readonly<{
   matte: ResolvedMatte;
   candidates: readonly Readonly<{ id: string; label: CandidateLabel; raster: Raster }>[];
   tileMaxEdge?: number;
+  disagreementAt?: Readonly<{ x: number; y: number }>;
 }>): CandidateContactSheetResult {
   const limited = input.candidates.slice(0, CANDIDATE_LABELS.length);
   const tileCap = Math.max(64, Math.min(CONTACT_TILE_MAX_EDGE, Math.floor(input.tileMaxEdge ?? CONTACT_TILE_MAX_EDGE)));
-  const cropRoi = selectPeakDisagreementCrop(
-    input.before,
-    limited.map(c => c.raster),
-    input.matte,
-    tileCap,
-  );
+  const peak = limited.length === 2 ? input.disagreementAt : undefined;
+  const pairwiseEdge = 256;
+  const cropW = Math.min(pairwiseEdge, input.before.width);
+  const cropH = Math.min(pairwiseEdge, input.before.height);
+  const cropRoi = peak ? Object.freeze({
+    x: Math.max(0, Math.min(input.before.width - cropW, peak.x - Math.floor(cropW / 2))),
+    y: Math.max(0, Math.min(input.before.height - cropH, peak.y - Math.floor(cropH / 2))),
+    width: cropW, height: cropH,
+  }) : selectPeakDisagreementCrop(input.before, limited.map(c => c.raster), input.matte, tileCap);
   const tileW = cropRoi.width;
   const tileH = cropRoi.height;
-  const entries: readonly { readonly label: 'BEFORE' | CandidateLabel; readonly candidateId: string | null; readonly raster: Raster }[] = [
+  const entries: readonly { readonly label: ContactSheetTile['label']; readonly candidateId: string | null; readonly raster: Raster | null }[] = [
     { label: 'BEFORE', candidateId: null, raster: input.before },
     ...limited.map(c => ({ label: c.label, candidateId: c.id, raster: c.raster })),
+    ...(peak ? [{ label: 'DIFF' as const, candidateId: null, raster: null }] : []),
   ];
-  const cols = entries.length <= 3 ? entries.length : 3;
+  const cols = peak ? 4 : Math.min(entries.length, 3);
   const rows = Math.ceil(entries.length / cols);
-  const sheetW = cols * tileW + (cols + 1) * CONTACT_BORDER_PX;
-  const sheetH = rows * tileH + (rows + 1) * CONTACT_BORDER_PX;
+  const header = peak ? 24 : 0;
+  const cellW = peak ? Math.max(tileW, CONTACT_BEFORE_BADGE_MIN_CELL) : tileW;
+  const sheetW = cols * cellW + (cols + 1) * CONTACT_BORDER_PX;
+  const sheetH = rows * (tileH + header) + (rows + 1) * CONTACT_BORDER_PX;
   const data = new Uint8Array(sheetW * sheetH * 4);
   for (let i = 0; i < sheetW * sheetH; i += 1) {
     const o = i * 4;
@@ -1361,15 +1370,29 @@ export function buildCandidateContactSheet(input: Readonly<{
     const entry = entries[idx]!;
     const col = idx % cols;
     const row = Math.floor(idx / cols);
-    const dstX = CONTACT_BORDER_PX + col * (tileW + CONTACT_BORDER_PX);
-    const dstY = CONTACT_BORDER_PX + row * (tileH + CONTACT_BORDER_PX);
+    const dstX = CONTACT_BORDER_PX + col * (cellW + CONTACT_BORDER_PX);
+    const dstY = CONTACT_BORDER_PX + header + row * (tileH + CONTACT_BORDER_PX);
     const rowBytes = tileW * 4;
     for (let ty = 0; ty < tileH; ty += 1) {
-      const srcOff = ((cropRoi.y + ty) * entry.raster.width + cropRoi.x) * 4;
+      const srcOff = ((cropRoi.y + ty) * input.before.width + cropRoi.x) * 4;
       const dstOff = ((dstY + ty) * sheetW + dstX) * 4;
-      data.set(entry.raster.data.subarray(srcOff, srcOff + rowBytes), dstOff);
+      if (entry.raster) {
+        data.set(entry.raster.data.subarray(srcOff, srcOff + rowBytes), dstOff);
+        continue;
+      }
+      const left = limited[0]!.raster.data, right = limited[1]!.raster.data;
+      for (let dx = 0; dx < rowBytes; dx += 4) {
+        const src = srcOff + dx, dst = dstOff + dx;
+        const sharedOpacity = Math.min(left[src + 3]!, right[src + 3]!) / 255;
+        const alphaDifference = Math.abs(left[src + 3]! - right[src + 3]!);
+        for (let c = 0; c < 3; c++) {
+          data[dst + c] = Math.min(255, Math.round(4 * Math.max(alphaDifference,
+            sharedOpacity * Math.abs(left[src + c]! - right[src + c]!))));
+        }
+        data[dst + 3] = 255;
+      }
     }
-    drawSheetBadge(data, sheetW, sheetH, dstX + 4, dstY + 4, entry.label);
+    drawSheetBadge(data, sheetW, sheetH, dstX + 4, peak ? CONTACT_BORDER_PX : dstY + 4, entry.label);
     tiles.push(Object.freeze({
       label: entry.label,
       candidateId: entry.candidateId,
@@ -1442,7 +1465,9 @@ export function buildCandidateRankPromptPayload(input: CandidateRankInput, candi
     ...productFactLines(c.productFacts ?? []).map(line => `  ${c.label} ${line}`),
   ]);
   const instructions = [
-    'Rank the rendered on-device layer candidates shown in the single attached native-crop contact sheet (BEFORE plus labeled tiles A..D).',
+    input.pairwise
+      ? 'Compare A (left finalist) and B (right finalist) on the 1:1 crop. The sheet reads BEFORE | A | B | DIFF. DIFF shows absolute pixel differences amplified four times; judge the unamplified tiles.'
+      : 'Rank the rendered on-device layer candidates shown in the single attached native-crop contact sheet (BEFORE plus labeled tiles A..D).',
     'Choose the candidate that best fulfills the layer intent with the cleanest edges, fewest speckles/halos, and most natural texture/shading.',
     `Layer [${input.layerId}] intent: ${input.intent}`,
     `Crop region (0..10000): ${input.cropNormRect.left},${input.cropNormRect.top},${input.cropNormRect.right},${input.cropNormRect.bottom}`,
@@ -1450,6 +1475,9 @@ export function buildCandidateRankPromptPayload(input: CandidateRankInput, candi
     ...(candidates.some(candidate => candidate.productFacts?.length) ? [PRODUCT_REVIEW_COPY.ranker] : []),
     ...candidateLines,
     'Return winner (best tile letter), ranking (best to worst), a short reason, and defectBox (0..10000) if even the winner still has a localized flaw.',
+    ...(input.pairwise ? [
+      'For a tie or insufficient evidence, return winner A with ranking [A] and explain the tie. For a preference, include both finalists in ranking.',
+    ] : []),
     ...(candidateRejections ? [
       'List losing tiles in rejected only if they plainly erase or corrupt required detail or introduce major texture damage. Leave rejected empty when candidates merely differ in quality.',
     ] : []),
