@@ -60,8 +60,10 @@ export function askOnDeviceServesV1(text: string, photo: AskOnDevicePhotoV1, pho
     clause.support === 'executable'
     || (clause.support === 'already-satisfied' && clause.operation !== null)
     || (clause.support === 'needs-target' && canDraftCreativeAssignmentInRegionV1(clause.wording, source));
-  if (compound.steps.length <= 1) return !!compound.unboundProtection || (clauses.length > 0
-    && clauses.every(clause => canDraft(clause) || clause.support === 'already-satisfied' || clause.support === 'needs-clarification'));
+  if (compound.steps.length <= 1 && !compound.unboundProtection) {
+    return clauses.length > 0
+      && clauses.every(clause => canDraft(clause) || clause.support === 'already-satisfied' || clause.support === 'needs-clarification');
+  }
   return clauses.some(clause => isAskEditStep(clause.wording) && canDraft(clause)) || compound.steps.some(step =>
     isAskEditStep(step) && (readSubjectBackgroundRequest(step, 'local', source) !== null
     || generalImageUpscaleRequestForSource(step, source) !== null || autoCorrectionKind(step) !== null || readStraightenIntentV1(step) !== null));

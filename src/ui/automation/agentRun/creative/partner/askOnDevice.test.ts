@@ -25,6 +25,11 @@ describe('Ask routing on saved compound requests', () => {
     expect(askOnDeviceServesV1('Sharpen the eyes', photo)).toBe(true);
   });
 
+  it('routes an unsupported edit with an unbound protection clause as one request', () => {
+    expect(askOnDeviceServesV1('Add a plant, but keep the labels unchanged', photo)).toBe(false);
+    expect(askOnDeviceServesV1('Warm it, but keep the labels unchanged', photo)).toBe(true);
+  });
+
   it('offers the engine when a square crop is already satisfied and the other edit cannot draft', () => {
     expect(askOnDeviceServesV1('Make it a 1000 × 1000 square and add a balloon', { ...photo, width: 1000, height: 1000 })).toBe(false);
   });
