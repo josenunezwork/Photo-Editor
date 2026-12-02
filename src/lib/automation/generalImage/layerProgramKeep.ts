@@ -1,3 +1,4 @@
+import { copyNativeRoiPatch } from './nativeRoiExecution';
 import { restoreCompositeProduct, type CompositeProductInterior } from './compositeProductProtection';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import {
@@ -67,6 +68,7 @@ export function buildLayerProgramOperationRaster(
       ...(exterior && patch.section === 'post' && patch.alpha.every((value, index) =>
         value === 0 || exterior[(patch.roi.y + Math.floor(index / patch.roi.width)) * patch.sourceSize.width
           + patch.roi.x + index % patch.roi.width] === 255) ? { frameExteriorOnly: true as const } : {}),
+      ...(patch.nativeRoi ? { nativeRoi: copyNativeRoiPatch(patch.nativeRoi) } : {}),
       ...(patch.nativeReplay ? { nativeReplay: copyLayerEdgeReplay(patch.nativeReplay) } : {}),
       ...(patch.nativeWriteLimit ? { nativeWriteLimit: patch.nativeWriteLimit } : {}),
       ...(patch.preserveAlpha ? { preserveAlpha: patch.preserveAlpha } : {}),

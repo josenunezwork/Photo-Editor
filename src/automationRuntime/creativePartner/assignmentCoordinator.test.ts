@@ -887,7 +887,8 @@ describe('Creative Partner W1 local lifecycle', () => {
     expect(f.stages.evaluate).toHaveBeenCalledTimes(1);
   });
 
-  it('an answered comparison refines the clause it varied and leaves the draft keepable', async () => {
+  it.each([{ seed: 0, chosenTemperature: 300 }, { seed: 1000, chosenTemperature: 60 }])(
+    'an answered comparison refines the clause to $chosenTemperature and leaves the draft keepable', async ({ seed, chosenTemperature }) => {
     const render = vi.fn<CreativeAssignmentStagePortsV1['render']>(async (request) => prepared(request));
     const f = fixture(false, { taste: { render, screen: async () => 'distinct' } });
     f.stages.interpret.mockImplementation(async (request) => ({ code: 'interpreted', brief: { ...request.brief,
@@ -899,8 +900,13 @@ describe('Creative Partner W1 local lifecycle', () => {
     const settled = f.controller.client.getView();
     expect(settled.decision).toBeNull();
     expect(settled.brief?.clauses[0]?.assessment).toBe('mechanically-verified');
-    f.controller.client.dispatch({ type: 'start-taste', context: settled.inputContext! });
-    await until(f.controller, (view) => view.execution === 'awaiting-choice' && view.decision?.kind === 'taste');
+    const slotSeed = vi.spyOn(crypto, 'getRandomValues').mockReturnValueOnce(Uint32Array.of(seed));
+    try {
+      f.controller.client.dispatch({ type: 'start-taste', context: settled.inputContext! });
+      await until(f.controller, (view) => view.execution === 'awaiting-choice' && view.decision?.kind === 'taste');
+    } finally {
+      slotSeed.mockRestore();
+    }
     const question = f.controller.client.getView();
     expect(question.actions.keep.enabled).toBe(false);
     const chosen = question.decision!.branchIds[0]!;
@@ -912,11 +918,10 @@ describe('Creative Partner W1 local lifecycle', () => {
       context: second.inputContext! }).code).toBe('accepted');
     await finished(f.controller);
     const done = f.controller.client.getView();
-    // The person chose the cooler endpoint: the clause now proposes what was actually proved,
-    // the draft is a complete result again, and no publication happened along the way.
+    // The clause keeps the selected graph independently of which endpoint appeared first.
     expect(done.currentDraft?.branchId).toBe(chosen);
-    expect(done.currentDraft?.graph.operations[0]).toMatchObject({ kind: 'temperature', temperaturePermille: 60 });
-    expect(done.brief?.clauses[0]?.operation).toEqual({ kind: 'temperature', temperaturePermille: 60, tintPermille: 0 });
+    expect(done.currentDraft?.graph.operations[0]).toMatchObject({ kind: 'temperature', temperaturePermille: chosenTemperature });
+    expect(done.brief?.clauses[0]?.operation).toEqual({ kind: 'temperature', temperaturePermille: chosenTemperature, tintPermille: 0 });
     expect(done.brief?.clauses[0]?.wording).toBe(settled.brief?.clauses[0]?.wording);
     expect(done.brief?.clauses[0]?.assessment).toBe('mechanically-verified');
     expect(done.decision).toBeNull();

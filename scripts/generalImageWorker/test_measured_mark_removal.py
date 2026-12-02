@@ -417,6 +417,89 @@ class MeasuredMarkRemovalTest(unittest.TestCase):
         self.assertEqual(result["measurements"]["removalMethod"], 1)
         np.testing.assert_array_equal(result["pixels"], self.source)
 
+    def test_boundary_fit_rejects_coloured_product_continuing_across_mask_edge(self):
+        # A vivid green product surface continuing across the mask edge has near-zero shift between
+        # masked and exterior samples, so boundary regression must refuse instead of fitting a phantom overlay.
+        h, w = 220, 260
+        source = np.full((h, w, 4), 255, dtype=np.uint8)
+        source[:, :140, :3] = (12, 146, 68)
+        source[:, 140:, :3] = (38, 178, 96)
+        self.mask = np.zeros((h, w), dtype=bool)
+        self.mask[60:160, 60:200] = True
+        L, a, b = overlay_recovery._uot_rgb_to_lab_u8(source[..., :3])
+        seed, fringe = overlay_recovery._uot_detect_strokes(L, a, b, self.mask, "auto")
+        self.assertGreater(int(seed.sum()), 1000)
+        self.assertIsNone(_uot_fit_overlay_at_boundary(source[..., :3].astype(np.float32), seed, fringe, None))
+        result = self.run_edit(source)
+        self.assertEqual(result["measurements"]["removalMethod"], 0)
+        np.testing.assert_array_equal(result["pixels"], source)
+
+    def test_novel_translucent_overlay_recovers_low_chroma_text_over_vivid_product_and_refuses_sham(self):
+        h, w = 240, 320
+        clean = np.full((h, w, 4), 255, dtype=np.uint8)
+        clean[:, :110, :3] = (14, 142, 66)
+        clean[:, 110:210, :3] = (26, 94, 118)
+        clean[:, 210:, :3] = (196, 188, 168)
+        self.mask = np.zeros((h, w), dtype=bool)
+        self.mask[50:190, 48:272] = True
+        # Clean sham with vivid product surfaces must trigger zero writes.
+        sham = self.run_edit(clean)
+        self.assertEqual(sham["measurements"]["removalMethod"], 0)
+        np.testing.assert_array_equal(sham["pixels"], clean)
+
+        # Plant low-chroma sky-blue translucent strokes (Lab C < 22) over the vivid multi-tone surface.
+        ink_mask = np.zeros((h, w), dtype=bool)
+        ink_mask[102:118, 72:248] = True
+        ink_mask[132:148, 72:248] = True
+        ink_rgb = np.array([158.0, 201.0, 222.0], dtype=np.float32)
+        alpha = 0.70
+        marked = clean.copy()
+        marked[ink_mask, :3] = np.clip(
+            np.rint((1.0 - alpha) * clean[ink_mask, :3].astype(np.float32) + alpha * ink_rgb),
+            0, 255,
+        ).astype(np.uint8)
+
+        with patch.object(
+            overlay_recovery, "_uot_recover_novel_translucent_overlay",
+            wraps=overlay_recovery._uot_recover_novel_translucent_overlay,
+        ) as spy_novel:
+            result = self.run_edit(marked)
+        self.assertEqual(spy_novel.call_count, 1)
+        self.assertEqual(result["measurements"]["removalMethod"], 2)
+        before_mae = float(np.abs(marked[ink_mask, :3].astype(float) - clean[ink_mask, :3]).mean())
+        after_mae = float(np.abs(result["pixels"][ink_mask, :3].astype(float) - clean[ink_mask, :3]).mean())
+        self.assertLess(after_mae, before_mae * 0.35)
+        # Clean product pixels inside the permission box away from ink strokes remain untouched.
+        clean_product = self.mask & ~ndimage.binary_dilation(ink_mask, iterations=2)
+        np.testing.assert_array_equal(result["pixels"][clean_product, :3], clean[clean_product, :3])
+
+    def test_scaled_stroke_shadow_fit_recovers_wide_native_drop_shadow_without_affecting_1mp_strokes(self):
+        # Ordinary thin 1 MP strokes and solid coloured product regions stay at scale 1 (byte-identical path).
+        thin = np.zeros((160, 200), dtype=bool)
+        thin[75:81, 40:160] = True
+        self.assertEqual(overlay_recovery._uot_stroke_scale(thin), 1)
+        solid_blob = np.zeros((200, 200), dtype=bool)
+        solid_blob[20:180, 20:180] = True
+        self.assertEqual(overlay_recovery._uot_stroke_scale(solid_blob), 1)
+
+        # Native high-resolution thick stroke (half-width >= 10 px) with a wide displaced drop shadow.
+        h, w = 320, 420
+        luma = np.full((h, w), 210.0, dtype=np.float32)
+        strokes = np.zeros((h, w), dtype=bool)
+        strokes[90:120, 70:320] = True
+        strokes[160:190, 70:320] = True
+        strokes[90:190, 70:100] = True
+        self.assertGreaterEqual(overlay_recovery._uot_stroke_scale(strokes), 2)
+        blurred = ndimage.gaussian_filter(strokes.astype(np.float32), sigma=10.0, mode="constant")
+        shifted = ndimage.shift(blurred, (24.0, 28.0), order=1, mode="constant")
+        shadow_alpha = np.clip(shifted * 0.45, 0.0, 0.85)
+        shadowed_luma = np.where(strokes, luma, luma * (1.0 - shadow_alpha)).astype(np.float32)
+        fit = overlay_recovery._uot_fit_drop_shadow(shadowed_luma, strokes, directional=True)
+        self.assertIsNotNone(fit)
+        recovered_alpha, _ = fit
+        shadow_zone = (~strokes) & (shadow_alpha >= 0.25)
+        self.assertGreater(float(recovered_alpha[shadow_zone].mean()), 0.15)
+
     def test_vent_guard_delegates_continuous_louver_bank_to_verified_periodic_donor(self):
         # Continuous stamped horizontal louver bank (period 10 px) across the panel with shading ramp.
         h, w = self.source.shape[:2]

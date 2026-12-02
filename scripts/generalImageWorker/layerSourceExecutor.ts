@@ -6,6 +6,8 @@ import {
   type GeneralImageWorkerLayerSourceKind,
 } from '@/lib/automation/generalImage/layerSourceProtocol';
 import { alphaBoundingBox } from '@/lib/marketplace/layout';
+import { sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
+import { layerSourceNeedsTiles, renderFeatheredSourceTiles } from '@/lib/automation/generalImage/layerSourceTiling';
 import { decodeGeneralImageBytes, decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageExperimentRequest, type GeneralImagePixels } from '@/lib/automation/generalImage/types';
 import { measuredMarkRemovalProgram, packedDonorInpaintSource } from './pythonPreludes';
@@ -140,9 +142,9 @@ function buildLamaProgram(): string {
   ].join('\n');
 }
 
-const LAMA_CROP_SIDE = 512;
-const LAMA_TILE_CORE = 384;
-const LAMA_CONTEXT = 64;
+const LAMA_CONTEXT = 48;
+const LAMA_SINGLE_CROP_SIDE = 448;
+const LAMA_TILE_CORE = LAMA_SINGLE_CROP_SIDE - 2 * LAMA_CONTEXT;
 const LAMA_MIN_CONTEXT_PIXELS = 32;
 
 async function executeTiledLama(
@@ -161,7 +163,7 @@ async function executeTiledLama(
   const bottom = bounds.y + bounds.height;
   const cols = Math.ceil(bounds.width / LAMA_TILE_CORE);
   const rows = Math.ceil(bounds.height / LAMA_TILE_CORE);
-  const wholeCropFits = width <= LAMA_CROP_SIDE && height <= LAMA_CROP_SIDE;
+  const wholeCropFits = width <= LAMA_SINGLE_CROP_SIDE && height <= LAMA_SINGLE_CROP_SIDE;
   const tiles = wholeCropFits ? [bounds] : Array.from({ length: rows * cols }, (_, index) => {
     const y = bounds.y + Math.floor(index / cols) * LAMA_TILE_CORE;
     const x = bounds.x + (index % cols) * LAMA_TILE_CORE;
@@ -300,6 +302,52 @@ function buildGroundCompositeProgram(req: Extract<GeneralImageLayerSourceRequest
   ].join('\n');
 }
 
+async function executeTiledExperiment(
+  kind: GeneralImageLayerSourceRequest['kind'],
+  request: GeneralImageExperimentRequest,
+  runner: GeneralImageComputeRunner,
+  signal: AbortSignal,
+): ReturnType<GeneralImageComputeRunner['experiment']> {
+  const [source, ...masks] = request.assets;
+  if (!source || !layerSourceNeedsTiles(source, request.assets.length)) return runner.experiment(request, signal);
+  const sourceData = decodeGeneralImagePixels(source);
+  if (!sourceData) throw new Error('Invalid tile source.');
+  const raster = { width: source.width, height: source.height, data: sourceData };
+
+  const decodedMasks = masks.map(asset => {
+    const data = decodeGeneralImagePixels(asset);
+    if (!data || asset.width !== source.width || asset.height !== source.height) throw new Error('Invalid tile mask.');
+    return { ...raster, data };
+  });
+  const alpha = new Uint8Array(source.width * source.height);
+  for (let i = 0; i < alpha.length; i++) {
+    alpha[i] = decodedMasks[0]!.data[i * 4 + 3]!;
+    if (kind === 'ground-composite') alpha[i] |= decodedMasks[1]!.data[i * 4 + 3]!;
+    if (kind === 'recolor-surface' && decodedMasks[1]?.data[i * 4 + 3]) alpha[i] = 0;
+  }
+  let applied = false;
+  const { raster: rendered, tiles } = await renderFeatheredSourceTiles(raster, alpha, async (tile, roi) => {
+    const assets = request.assets.map((asset, i) => {
+      const data = i === 0 ? tile.data : sliceDestinationRoi(decodedMasks[i - 1]!, roi);
+      const pixels = encodeGeneralImagePixels(tile.width, tile.height, data);
+      if (!pixels) throw new Error('Invalid tile dimensions.');
+      return { ...asset, ...pixels };
+    });
+    const outcome = await runner.experiment({ ...request, assets }, signal);
+    if (outcome.kind !== 'candidate') throw new Error('A helper tile produced no candidate pixels.');
+    const data = decodeGeneralImagePixels(outcome.pixels);
+    if (!data) throw new Error('Invalid helper tile response.');
+    if (outcome.report.measurements.groundApplied !== 0) applied = true;
+    return { width: outcome.pixels.width, height: outcome.pixels.height, data };
+  }, signal);
+  const pixels = encodeGeneralImagePixels(rendered.width, rendered.height, rendered.data);
+  if (!pixels) throw new Error('Could not encode the assembled helper output.');
+  return { kind: 'candidate', pixels, report: {
+    summary: 'Completed the masked helper in overlapping tiles.',
+    measurements: { helperTiles: tiles, ...(kind === 'ground-composite' ? { groundApplied: Number(applied) } : {}) },
+  } };
+}
+
 /**
  * Executes a stateless LayerProgram worker Source inside the confined Python compute runner.
  * Returns a typed `{ kind: 'refused' }` outcome whenever the solver is unavailable or declines
@@ -342,7 +390,7 @@ export async function executeWorkerLayerSource(
     const bounds = alphaBoundingBox(mark, request.crop);
     // The embedded one-call helper cannot tile. The separate LaMa source can handle this refusal.
     const canInpaint = request.inpaintQualified && advertised.includes('lama') && bounds !== null
-      && bounds.width <= LAMA_CROP_SIDE - 64 && bounds.height <= LAMA_CROP_SIDE - 64;
+      && bounds.width <= LAMA_SINGLE_CROP_SIDE && bounds.height <= LAMA_SINGLE_CROP_SIDE;
     experimentReq = {
       version: GENERAL_IMAGE_PROTOCOL,
       taskId: request.taskId,
@@ -387,7 +435,7 @@ export async function executeWorkerLayerSource(
 
   let outcome;
   try {
-    outcome = await runner.experiment(experimentReq, signal);
+    outcome = await executeTiledExperiment(request.kind, experimentReq, runner, signal);
   } catch (error) {
     if (signal.aborted) throw error;
     return refused(request.kind, error instanceof Error ? error.message : 'Worker source execution failed.');

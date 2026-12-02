@@ -45,11 +45,11 @@ function compile(value: CreativeAssignmentCompileInputV1): CreativeAssignmentCom
 }
 
 describe('Creative Partner owned graph compiler', () => {
-  it('compiles and remaps a recolour only on an admitted private local region', () => {
+  it.each([undefined, 0xb89b88])('compiles and remaps a private recolour with source finish %s', sourceFinishRgb24 => {
     const request = input(true);
     const accepted = request.graph.regions[0]!;
     const recolor = { kind: 'recolor' as const, redByte: 24, greenByte: 44, blueByte: 97,
-      referenceLumaPermille: 654, amountPermille: 1000 };
+      referenceLumaPermille: 654, amountPermille: 1000, ...(sourceFinishRgb24 === undefined ? {} : { sourceFinishRgb24 }) };
     const capability = issueSubjectBackgroundCapabilityV1({
       sessionId: 's', assignmentId: 'a', intentRevision: 1, workEpoch: 1,
       attemptId: 'attempt', source: accepted.source, parentBranchId: null, origin: 'local',
@@ -63,6 +63,7 @@ describe('Creative Partner owned graph compiler', () => {
     const keptIds = ids(true, 'kept');
     const kept = compile({ ...regional, subjectBackgroundCapability: capability, ownedIds: keptIds });
     expect(preview.document.layers[1]).toMatchObject({ hasMask: true, effects: [{ type: 'tritone' }] });
+    expect(preview.document.layers[1]?.effects[0]?.params.sourceFinish).toBe(sourceFinishRgb24 === undefined ? undefined : '#b89b88');
     expect(creativeAssignmentPreparedGraphsMatchV1(preview, kept, { from: regional.ownedIds, to: keptIds })).toBe(true);
 
     const whole = input();
