@@ -652,9 +652,32 @@ function summary(rows: readonly Row[]) {
 }
 
 async function main() {
-  const [bankArg, receiptArg, inspectFlag, inspectId, ...extra] = process.argv.slice(2);
-  if (!bankArg || !receiptArg || extra.length || (inspectFlag !== undefined && (inspectFlag !== '--inspect' || !inspectId))) {
-    throw new Error('Supply the insertion bank directory and receipt path, optionally followed by --inspect <perspective case ID>.');
+  const args = process.argv.slice(2);
+  const positional: string[] = [];
+  let inspectId: string | undefined;
+  let requestedCases: readonly string[] | undefined;
+  let allowDirty = false;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    if (arg === '--inspect') {
+      inspectId = args[++i];
+      if (!inspectId) throw new Error('Supply a perspective case ID after --inspect.');
+    } else if (arg === '--cases') {
+      const raw = args[++i];
+      if (!raw) throw new Error('Supply a comma-separated list of case IDs after --cases.');
+      requestedCases = raw.split(',').map(id => id.trim()).filter(Boolean);
+      if (!requestedCases.length) throw new Error('Supply at least one case ID after --cases.');
+    } else if (arg === '--allow-dirty') {
+      allowDirty = true;
+    } else if (arg.startsWith('--')) {
+      throw new Error(`Unknown option: ${arg}`);
+    } else {
+      positional.push(arg);
+    }
+  }
+  const [bankArg, receiptArg, ...extra] = positional;
+  if (!bankArg || !receiptArg || extra.length) {
+    throw new Error('Supply the insertion bank directory and receipt path, optionally followed by --inspect <perspective case ID>, --cases <id,...>, or --allow-dirty.');
   }
   const bank = await developmentPath(bankArg);
   const receipt = await developmentPath(receiptArg, true);
@@ -668,18 +691,25 @@ async function main() {
   if (inspectId && !manifest.cases.some(item => item.id === inspectId && item.family === perspective)) {
     throw new Error('The inspection case must be a registered perspective input.');
   }
+  const selectedCases = requestedCases
+    ? requestedCases.map(id => {
+      const match = manifest.cases.find(item => item.id === id);
+      if (!match) throw new Error(`Unknown insertion blend case ID: ${id}.`);
+      return match;
+    })
+    : manifest.cases;
   const repo = resolve(import.meta.dirname, '../..');
-  const git = async (args: string[]) => (await exec('git', args, { cwd: repo })).stdout.trim();
+  const git = async (gitArgs: string[]) => (await exec('git', gitArgs, { cwd: repo })).stdout.trim();
   const head = await git(['rev-parse', 'HEAD']);
   const mainRevision = await git(['rev-parse', 'origin/main']);
   const enginePaths = ['src', 'scripts/generalImageWorker', 'package.json', 'package-lock.json'];
   const dirty = await git(['status', '--porcelain', '--', ...enginePaths]);
-  if (dirty) throw new Error('Commit engine code before collecting a revision-bound receipt.');
+  if (dirty && !allowDirty) throw new Error('Commit engine code before collecting a revision-bound receipt.');
   const engineDiff = await git(['diff', '--name-only', mainRevision, 'HEAD', '--', ...enginePaths]);
   const size = { width: manifest.width, height: manifest.height };
   const assetSize = { width: manifest.assetWidth, height: manifest.assetHeight };
   const rows: Row[] = [];
-  for (const item of manifest.cases) {
+  for (const item of selectedCases) {
     const file = await developmentPath(join(bank, item.file));
     if (file !== join(bank, item.file)) throw new Error('Case packet escaped the insertion bank.');
     const bytes = await readFile(file);
