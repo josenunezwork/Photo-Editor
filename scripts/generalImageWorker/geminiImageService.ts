@@ -10,10 +10,10 @@ import { createGeminiFrameMapping, prepareGeminiFullFrame, prepareGeminiFullFram
 import { capPaidCarrierMeasurements, composePaidCarrierResult, type GeminiTaskRegions } from './composePaidCarrierResult';
 export { capPaidCarrierMeasurements as capGeminiMeasurements, composePaidCarrierResult as composeGeminiCarrierResult, type GeminiTaskRegions } from './composePaidCarrierResult';
 import { detectPaidPatchKind, isPaidPatchKind, paidPatchPrompt, PaidPatchSubjectError } from './paidPatchPrompt';
-import { geminiEditInput, geminiRegionalPromptBytes } from './geminiEditInput';
+import { geminiEditInput, geminiRegionalPromptBytes, geminiThinkingLevelForPatchKind } from './geminiEditInput';
 import { requestTargetRects } from './targetBoxes';
 import { prepareGeminiOriginalDetail, geminiOriginalDetailParts, type GeminiOriginalDetailContext, type PreparedGeminiOriginalDetail } from './geminiImageContext';
-import { GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, type GeneralImageImageResponseDiagnostic } from '@/lib/automation/generalImage/errors';
+import { GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, GENERAL_IMAGE_RESPONSE_FINISH_REASONS, type GeneralImageImageResponseDiagnostic, type GeneralImageResponseFinishReason } from '@/lib/automation/generalImage/errors';
 import { ImageServiceFailure, imageFailureForStatus, markImageQuotaRefusal } from './imageServiceFailure';
 import { attachAdapterSettlementEvidence, type AdapterSettlementEvidence } from './paidImageCall';
 import { IMAGE_ESCALATION_RECIPIENTS, recordImageEscalation } from './imageEscalationReceipt';
@@ -584,8 +584,157 @@ function geminiPayloadContainsImage(payload: unknown): boolean {
   return false;
 }
 
-function responseFailure(reason: GeneralImageResponseFailureReason, receipt?: GeneralImageImageReceipt): ImageServiceFailure {
-  return new ImageServiceFailure('invalid', 'sent', 'Gemini did not return one admitted JPEG image.', { revision: GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, reason }, undefined, receipt);
+const KNOWN_INTERACTIONS_STATUSES: ReadonlySet<string> = new Set([
+  'completed', 'in_progress', 'incomplete', 'failed', 'cancelled', 'requires_action',
+]);
+const KNOWN_RESPONSE_FINISH_REASONS: ReadonlySet<string> = new Set(GENERAL_IMAGE_RESPONSE_FINISH_REASONS);
+
+function normalizeResponseFinishReason(raw: string): GeneralImageResponseFinishReason {
+  const normalized = raw.trim().toUpperCase().replace(/-/g, '_');
+  return KNOWN_RESPONSE_FINISH_REASONS.has(normalized)
+    ? normalized as GeneralImageResponseFinishReason
+    : 'UNKNOWN';
+}
+
+function readEnvelopeFinishReason(payload: Record<string, unknown>): GeneralImageResponseFinishReason | undefined {
+  const incompleteDetails = isRecord(payload.incomplete_details)
+    ? payload.incomplete_details
+    : isRecord(payload.incompleteDetails)
+      ? payload.incompleteDetails
+      : null;
+  const promptFeedback = isRecord(payload.promptFeedback)
+    ? payload.promptFeedback
+    : isRecord(payload.prompt_feedback)
+      ? payload.prompt_feedback
+      : null;
+  const errObj = isRecord(payload.error) ? payload.error : null;
+  let raw = readStringField(payload, ['finishReason', 'finish_reason', 'stopReason', 'stop_reason'])
+    ?? (incompleteDetails ? readStringField(incompleteDetails, ['reason']) : undefined)
+    ?? (promptFeedback ? readStringField(promptFeedback, ['blockReason', 'block_reason']) : undefined)
+    ?? (errObj ? readStringField(errObj, ['code', 'status']) : undefined);
+  if (!raw && Array.isArray(payload.steps)) {
+    for (const step of payload.steps) {
+      if (!isRecord(step)) continue;
+      raw = readStringField(step, ['finishReason', 'finish_reason', 'stopReason', 'stop_reason']);
+      if (raw) break;
+    }
+  }
+  if (!raw && Array.isArray(payload.outputs)) {
+    for (const output of payload.outputs) {
+      if (!isRecord(output)) continue;
+      raw = readStringField(output, ['finishReason', 'finish_reason', 'stopReason', 'stop_reason']);
+      if (raw) break;
+    }
+  }
+  if (!raw && Array.isArray(payload.candidates)) {
+    for (const candidate of payload.candidates) {
+      if (!isRecord(candidate)) continue;
+      raw = readStringField(candidate, ['finishReason', 'finish_reason']);
+      if (raw) break;
+    }
+  }
+  if (raw) return normalizeResponseFinishReason(raw);
+  if (typeof payload.status === 'string' && payload.status !== 'completed' && KNOWN_INTERACTIONS_STATUSES.has(payload.status)) {
+    return normalizeResponseFinishReason(payload.status);
+  }
+  return undefined;
+}
+
+/**
+ * Produces a closed, bounded structural summary of a rejected Interactions payload without
+ * echoing raw provider text, private model identifiers, credentials, or image bytes.
+ */
+export function summarizeGeminiResponseEnvelope(
+  payload: unknown,
+  expectedModel: string,
+): Readonly<{ finishReason?: GeneralImageResponseFinishReason; stepSummary: string }> {
+  if (!isRecord(payload)) {
+    return Object.freeze({ stepSummary: 'payload=non-object' });
+  }
+  const status = typeof payload.status === 'string'
+    ? (KNOWN_INTERACTIONS_STATUSES.has(payload.status) ? payload.status : 'other')
+    : payload.status === undefined ? 'missing' : 'other';
+  const modelState = payload.model === expectedModel ? 'match' : payload.model === undefined ? 'missing' : 'mismatch';
+  const parts: string[] = [`status=${status}`, `model=${modelState}`];
+  if (!Array.isArray(payload.steps)) {
+    parts.push('steps=missing');
+    if (Array.isArray(payload.outputs)) {
+      parts.push(`outputs=${Math.min(payload.outputs.length, 999)}`);
+    }
+  } else if (payload.steps.length === 0) {
+    parts.push('steps=0');
+  } else {
+    const stepCounts = { thought: 0, model_output: 0, function_call: 0, function_result: 0, error: 0, other: 0 };
+    const contentCounts = { image: 0, text: 0, thought: 0, uri: 0, image_thought: 0, other: 0 };
+    for (const step of payload.steps) {
+      if (!isRecord(step) || typeof step.type !== 'string') {
+        stepCounts.other += 1;
+        continue;
+      }
+      if (step.type === 'thought') stepCounts.thought += 1;
+      else if (step.type === 'model_output') {
+        stepCounts.model_output += 1;
+        if (Array.isArray(step.content)) {
+          for (const item of step.content) {
+            if (!isRecord(item) || typeof item.type !== 'string') {
+              contentCounts.other += 1;
+              continue;
+            }
+            if (item.type === 'image') {
+              contentCounts.image += 1;
+              if (item.uri !== undefined) contentCounts.uri += 1;
+              if (item.thought === true) contentCounts.image_thought += 1;
+            } else if (item.type === 'text') contentCounts.text += 1;
+            else if (item.type === 'thought') contentCounts.thought += 1;
+            else contentCounts.other += 1;
+          }
+        }
+      } else if (step.type === 'function_call') stepCounts.function_call += 1;
+      else if (step.type === 'function_result') stepCounts.function_result += 1;
+      else if (step.type === 'error') stepCounts.error += 1;
+      else stepCounts.other += 1;
+    }
+    const contentTokens: string[] = [];
+    for (const key of ['image', 'text', 'thought', 'uri', 'image_thought', 'other'] as const) {
+      if (contentCounts[key] > 0) contentTokens.push(`${key}:${contentCounts[key]}`);
+    }
+    const stepTokens: string[] = [];
+    for (const key of ['thought', 'model_output', 'function_call', 'function_result', 'error', 'other'] as const) {
+      if (stepCounts[key] === 0) continue;
+      stepTokens.push(key === 'model_output' && contentTokens.length > 0
+        ? `model_output:${stepCounts[key]}[${contentTokens.join(',')}]`
+        : `${key}:${stepCounts[key]}`);
+    }
+    parts.push(`steps=${payload.steps.length}(${stepTokens.join(',')})`);
+  }
+  if (isRecord(payload.usage)) {
+    const out = payload.usage.total_output_tokens;
+    const thoughtTok = payload.usage.total_thought_tokens;
+    if (typeof out === 'number' && Number.isSafeInteger(out) && out >= 0) parts.push(`out=${out}`);
+    if (typeof thoughtTok === 'number' && Number.isSafeInteger(thoughtTok) && thoughtTok >= 0) parts.push(`thought_tok=${thoughtTok}`);
+  }
+  const finishReason = readEnvelopeFinishReason(payload);
+  const stepSummary = parts.join(';').slice(0, 160);
+  return Object.freeze({
+    ...(finishReason ? { finishReason } : {}),
+    stepSummary,
+  });
+}
+
+function responseFailure(
+  reason: GeneralImageResponseFailureReason,
+  receipt?: GeneralImageImageReceipt,
+  envelopeSummary?: Readonly<{ finishReason?: GeneralImageResponseFinishReason; stepSummary: string }>,
+): ImageServiceFailure {
+  const diagnostic: GeneralImageImageResponseDiagnostic = (reason === 'response-envelope' || reason === 'image-count') && envelopeSummary
+    ? {
+        revision: GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION,
+        reason,
+        ...(envelopeSummary.finishReason ? { finishReason: envelopeSummary.finishReason } : {}),
+        stepSummary: envelopeSummary.stepSummary,
+      }
+    : { revision: GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, reason };
+  return new ImageServiceFailure('invalid', 'sent', 'Gemini did not return one admitted JPEG image.', diagnostic, undefined, receipt);
 }
 type GeneralImageResponseFailureReason = Exclude<GeneralImageImageResponseDiagnostic['reason'], 'image-geometry'>;
 function imageBytes(
@@ -596,7 +745,8 @@ function imageBytes(
   cropMapping: GeminiFrameMapping | null,
   lite: boolean,
 ): { bytes: Uint8Array; width: number; height: number; alternateMapping: GeminiFrameMapping | null } {
-  const invalid = (reason: GeneralImageResponseFailureReason) => responseFailure(reason, receipt);
+  const invalid = (reason: GeneralImageResponseFailureReason) =>
+    responseFailure(reason, receipt, reason === 'response-envelope' || reason === 'image-count' ? summarizeGeminiResponseEnvelope(payload, model) : undefined);
   if (!isRecord(payload) || payload.status !== 'completed' || payload.model !== model || !Array.isArray(payload.steps)) throw invalid('response-envelope');
   const images: unknown[] = [];
   for (const step of payload.steps) {
@@ -780,6 +930,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
       const reservedMicros = Math.min(cap, request.maxCostMicros);
       const cropOnly = request.cropOnly === true;
       const usesPaidPatch = cropOnly || resolvedPatchKind !== undefined;
+      const thinkingLevel = geminiThinkingLevelForPatchKind(resolvedPatchKind, cropOnly);
       // A focused carrier can still come from a full-photo request with references. Only explicit crop scope gets the regional price.
       const regionalLow = cropOnly && request.quality === 'low';
       if ((originalDetail || fullFrame || originalReferenceEnabled) && (!request.imageService || request.imageService.provider !== 'gemini' || request.imageService.model !== imageModel || request.imageService.executionRevision !== executionRevision || request.imageService.maxCostMicrosPerCall !== cap)) throw new ImageServiceFailure('input', 'notSent', 'Gemini execution identity is not admitted.');
@@ -807,7 +958,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
               : `Edit the first image as requested while preserving its exact alignment. The image is centered on a transparent padded canvas. ${request.prompt}`;
           const priceRegional = effectiveImageSize === '2K' ? geminiRegional2KCostBound : geminiRegionalLowCostBound;
           const boundMicros = cropOnly
-            ? priceRegional(imageModel, canvas.width, canvas.height, geminiRegionalPromptBytes(canvas.width, canvas.height, editBrief))
+            ? priceRegional(imageModel, canvas.width, canvas.height, geminiRegionalPromptBytes(canvas.width, canvas.height, editBrief), thinkingLevel)
             : geminiImageCostBound(imageModel, effectiveImageSize);
           const publishedImagePriceMicros = geminiImagePublishedPrice(imageModel, effectiveImageSize);
           if (boundMicros === null || publishedImagePriceMicros === null) {
@@ -874,7 +1025,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
           ...context,
         ];
         abortIfNeeded(signal);
-        const body = JSON.stringify({ model, input, store: false, tools: [], generation_config: { max_output_tokens: cropOnly ? GEMINI_REGIONAL_LOW_MAX_OUTPUT_TOKENS : GEMINI_IMAGE_MAX_OUTPUT_TOKENS, thinking_level: 'minimal', tool_choice: 'none' }, response_format: { type: 'image', mime_type: 'image/jpeg', aspect_ratio: canvas.ratio, image_size: effectiveImageSize } });
+        const body = JSON.stringify({ model, input, store: false, tools: [], generation_config: { max_output_tokens: cropOnly ? GEMINI_REGIONAL_LOW_MAX_OUTPUT_TOKENS : GEMINI_IMAGE_MAX_OUTPUT_TOKENS, thinking_level: thinkingLevel, tool_choice: 'none' }, response_format: { type: 'image', mime_type: 'image/jpeg', aspect_ratio: canvas.ratio, image_size: effectiveImageSize } });
         return { preparedSource, body };
       }).catch(error => { throw error instanceof ImageServiceFailure ? error : new ImageServiceFailure('unknown', 'notSent'); });
       if ((selectedReference || originalReferenceEnabled || preparedApprovedReferences.length > 0) && Buffer.byteLength(body, 'utf8') > GEMINI_IMAGE_REFERENCE_MAX_REQUEST_BYTES) throw new ImageServiceFailure('input', 'notSent', 'Gemini selected reference request exceeded its byte limit.');
