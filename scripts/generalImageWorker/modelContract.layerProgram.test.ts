@@ -367,4 +367,27 @@ describe('modelContract LayerProgram integration', () => {
     const admitted = validateGeneralImageModelProposal(diffProposal, req);
     expect(admitted.kind).toBe('layer-program-diff');
   });
+
+  it('instructs diff-mode follow-up turns to ground structural-line protection queries', () => {
+    const req = makeRequest({
+      mode: 'diff',
+      scene,
+      refusedRungs: [],
+      currentProgram: {
+        programId: 'lp-diff-lines',
+        sourceSha256: 'a'.repeat(64),
+        steerEpoch: 0,
+        intent: [{ id: 'i1', say: 'Fix the scratch.', layerId: 'fix-scratch' }],
+        queries: [{ id: 'scratch-mark', query: { kind: 'mark-stroke', near: { left: 4960, top: 420, right: 5720, bottom: 640 } } }],
+        pre: [{ id: 'fix-scratch', kind: 'patch', where: { part: 'scratch-mark' }, source: { inpaint: 'donor' }, detail: 'none' }],
+        reframe: null,
+        post: [],
+        attempts: [],
+      },
+      steer: { direction: 'Too far, back off. Keep the door frame lines.', steerEpoch: 1 },
+    });
+    const prepared = prepareGeneralImageModelContract(req);
+    expect(prepared.instructions).toContain('door frame lines');
+    expect(prepared.instructions).toContain('protect');
+  });
 });

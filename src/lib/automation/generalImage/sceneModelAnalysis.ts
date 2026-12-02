@@ -5,6 +5,7 @@ import { computeHolesOf } from './matteExpr';
 import { detectNeutralOverlayStrokes } from './neutralOverlayGrounding';
 import { completeOverlayStrokes } from './overlayStrokeFootprint';
 import { detectRecolorHardware } from './recolorMaterial';
+import { detectStraightStructuralLines } from './structuralLineProtection';
 
 type SceneTiltAxis = 'vertical' | 'horizontal';
 import { GENERAL_IMAGE_STRAIGHTEN_MAX_DEGREES } from './operationRegistry';
@@ -1352,8 +1353,49 @@ export function extractSurroundContrastMarkMask(
     ringSpread = Math.max(rs[p90]! - rs[p10]!, gs[p90]! - gs[p10]!, bs[p90]! - bs[p10]!);
   }
 
-  const comp = extractMarkComponentMask(source, box, 14);
-  const twinRail = detectNeutralOverlayStrokes(source, { box, allowChromatic: true });
+  const rawComp = extractMarkComponentMask(source, box, 14);
+  const rawTwinRail = detectNeutralOverlayStrokes(source, { box, allowChromatic: true });
+  // Protect intact straight structural lines (door gaps, panel seams, frame lines) that continue cleanly
+  // outside the seed box so adjacent defects are isolated without erasing the structural line or its bevel.
+  const structuralLines = detectStraightStructuralLines(source, box, {
+    requireTwoSidedExterior: true,
+    requireIntactAcrossRoi: true,
+    marginPx: 1,
+  });
+  const protectedLineMask = structuralLines.protectedPixels > 0 ? structuralLines.mask : null;
+
+  const stripProtected = (inputMask: Uint8Array): { readonly mask: Uint8Array; readonly count: number } => {
+    const out = inputMask.slice();
+    let count = 0;
+    for (let y = y0; y < y1; y++) {
+      const row = y * width;
+      for (let x = x0; x < x1; x++) {
+        const idx = row + x;
+        if (protectedLineMask && protectedLineMask[idx]! >= 128) {
+          out[idx] = 0;
+        } else if (out[idx]! >= 128) {
+          count++;
+        }
+      }
+    }
+    return { mask: out, count };
+  };
+
+  let comp = rawComp;
+  if (comp && protectedLineMask) {
+    const strippedCore = stripProtected(comp.core);
+    const strippedMask = stripProtected(comp.mask);
+    const bounds = strippedCore.count >= 4 ? maskBoundingBox(strippedMask.mask, width, height, 128) : null;
+    comp = bounds ? { mask: strippedMask.mask, core: strippedCore.mask, bounds } : null;
+  }
+
+  let twinRail = rawTwinRail;
+  if (twinRail && protectedLineMask) {
+    const strippedCore = stripProtected(twinRail.core);
+    const strippedAlpha = stripProtected(twinRail.alpha);
+    const bounds = strippedCore.count >= 4 ? maskBoundingBox(strippedAlpha.mask, width, height, 128) : null;
+    twinRail = bounds ? { ...twinRail, core: strippedCore.mask, alpha: strippedAlpha.mask, bounds } : null;
+  }
 
   const countCoreAndBorder = (core: Uint8Array): { pixels: number; borderRatio: number } => {
     let pixels = 0;
@@ -1382,7 +1424,16 @@ export function extractSurroundContrastMarkMask(
 
   const buildScopedMask = (rawCore: Uint8Array, collarPx: number): { readonly mask: Uint8Array; readonly core: Uint8Array; readonly bounds: ScenePixelBox } | null => {
     const boxPerm = new Uint8Array(width * height);
-    for (let y = y0; y < y1; y++) boxPerm.fill(255, y * width + x0, y * width + x1);
+    for (let y = y0; y < y1; y++) {
+      const row = y * width;
+      if (protectedLineMask) {
+        for (let x = x0; x < x1; x++) {
+          if (protectedLineMask[row + x]! < 128) boxPerm[row + x] = 255;
+        }
+      } else {
+        boxPerm.fill(255, row + x0, row + x1);
+      }
+    }
     const completed = completeOverlayStrokes(data, rawCore, width, height, {
       maxGapPx: 4,
       colour: null,
@@ -1402,6 +1453,7 @@ export function extractSurroundContrastMarkMask(
           for (let dx = -collarPx; dx <= collarPx; dx++) {
             const nx = x + dx;
             if (nx < x0 || nx >= x1) continue;
+            if (protectedLineMask && protectedLineMask[nRow + nx]! >= 128) continue;
             mask[nRow + nx] = 255;
             if (nx < minX) minX = nx;
             if (nx > maxX) maxX = nx;
@@ -1463,7 +1515,9 @@ export function extractSurroundContrastMarkMask(
     const row = y * width;
     const lrow = (y - y0) * bw;
     for (let x = x0; x < x1; x++) {
-      const o = (row + x) * 4;
+      const idx = row + x;
+      if (protectedLineMask && protectedLineMask[idx]! >= 128) continue;
+      const o = idx * 4;
       if (data[o + 3]! < 128) continue;
       const diff = Math.max(Math.abs(data[o]! - mr), Math.abs(data[o + 1]! - mg), Math.abs(data[o + 2]! - mb));
       if (diff >= threshold) {
@@ -1488,6 +1542,7 @@ export function extractSurroundContrastMarkMask(
         for (let dx = -1; dx <= 1; dx++) {
           const nx = gx + dx;
           if (nx < x0 || nx >= x1) continue;
+          if (protectedLineMask && protectedLineMask[ny * width + nx]! >= 128) continue;
           mask[ny * width + nx] = 255;
         }
       }
