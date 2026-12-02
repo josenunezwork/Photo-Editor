@@ -1,0 +1,298 @@
+{
+  "revision": "45c7f9691ae2c79ebfba8eb980407c7179d2166f",
+  "mainRevision": "ba968674bbf311925c54e02944f80fb762ab04d5",
+  "providerRequests": 0,
+  "settledMicros": 0,
+  "removalBanks": [
+    {
+      "bank": "v1",
+      "reached": 52,
+      "classP": 20,
+      "classE": 32,
+      "classH": 0,
+      "patchInputs": 52,
+      "activeFit": 0,
+      "activeSnr": 35,
+      "maxClassifierMs": 1.7012920000015583
+    },
+    {
+      "bank": "v2",
+      "reached": 28,
+      "classP": 15,
+      "classE": 13,
+      "classH": 0,
+      "patchInputs": 28,
+      "activeFit": 0,
+      "activeSnr": 13,
+      "maxClassifierMs": 0.23891700000240235
+    }
+  ],
+  "plantedOpaqueUniquePlates": {
+    "reached": 20,
+    "classP": 0,
+    "classE": 0,
+    "classH": 20
+  },
+  "cleanPlatePreflight": {
+    "catalogueBinding": "e354dcd1ec1c5b94f5e25158054a44880cb9d20b9cf72e9291f120b106980500",
+    "receiptSha256": "a8d5ad8bb3d19f233a8aa13c75aab51127ced7db2b82f3c2742aa63f63f70f80",
+    "reached": 48,
+    "classP": 0,
+    "classE": 48,
+    "classH": 0,
+    "scopeAudits": 48,
+    "previewOutsideWrites": 0,
+    "nativeOutsideWrites": 0,
+    "maxClassifierMs": 3.076708999999937,
+    "pilot": [
+      {
+        "id": "v2-catalogue-mask-0180",
+        "feasibilityClass": "evidence-recoverable",
+        "reasonCode": "through-ink",
+        "transmittance": 0.3101914047349644
+      },
+      {
+        "id": "v2-catalogue-mask-0083",
+        "feasibilityClass": "evidence-recoverable",
+        "reasonCode": "through-ink",
+        "transmittance": 0.3101914047349644
+      },
+      {
+        "id": "v2-catalogue-mask-0486",
+        "feasibilityClass": "evidence-recoverable",
+        "reasonCode": "through-ink",
+        "transmittance": 0.3101914047349644
+      },
+      {
+        "id": "v2-catalogue-mask-0046",
+        "feasibilityClass": "evidence-recoverable",
+        "reasonCode": "through-ink",
+        "transmittance": 0.3101914047349644
+      },
+      {
+        "id": "v2-catalogue-mask-0131",
+        "feasibilityClass": "evidence-recoverable",
+        "reasonCode": "through-ink",
+        "transmittance": 0.3418691656862678
+      },
+      {
+        "id": "v2-catalogue-mask-0239",
+        "feasibilityClass": "evidence-recoverable",
+        "reasonCode": "through-ink",
+        "transmittance": 0.3418691656862678
+      },
+      {
+        "id": "v2-catalogue-mask-0534",
+        "feasibilityClass": "evidence-recoverable",
+        "reasonCode": "through-ink",
+        "transmittance": 0.3418691656862678
+      },
+      {
+        "id": "v2-catalogue-mask-0291",
+        "feasibilityClass": "evidence-recoverable",
+        "reasonCode": "through-ink",
+        "transmittance": 0.3418691656862678
+      }
+    ]
+  },
+  "working12Mp": {
+    "medianMs": 4.62,
+    "maxMs": 9.18
+  },
+  "landingIdentity": {
+    "removalOutputs": 94,
+    "unexpectedDifferences": 0,
+    "allowedDifferences": 0,
+    "nativeKeep": {
+      "id": "v2-native-3",
+      "sha256": "a6a668d9522851ed66ae49b2c9e297a64b3bf487120542ee1828eab9066f9b56"
+    },
+    "elapsedSeconds": 220.210670625,
+    "workerImage": "sha256:fddb1fa12abc247a4cb2399804c105ca2f49e6f5052d5769a04ba9333c0efe87"
+  },
+  "tests": {
+    "runtime": {
+      "filesPassed": 47,
+      "testsPassed": 691
+    },
+    "worker": {
+      "filesPassed": 152,
+      "testsPassed": 1987
+    },
+    "focused": {
+      "filesPassed": 3,
+      "testsPassed": 139
+    },
+    "packing": {
+      "filesPassed": 2,
+      "testsPassed": 11
+    },
+    "appTypecheck": "passed",
+    "guardBreakAndRestore": {
+      "testsFailedWithGuardsBypassed": 3,
+      "protectedLandmarkStayedBlocked": true,
+      "restoredResults": "included in the passing runtime and focused runs"
+    }
+  },
+  "browser": {
+    "script": "verify-feasibility.cjs",
+    "provider": "offline fixture",
+    "results": [
+      {
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "advisory": true,
+        "priceDisclosed": true,
+        "keyboardOverrides": 1,
+        "keeps": 0,
+        "offOrigin": 0
+      },
+      {
+        "viewport": {
+          "width": 1280,
+          "height": 720
+        },
+        "advisory": true,
+        "priceDisclosed": true,
+        "keyboardOverrides": 1,
+        "keeps": 0,
+        "offOrigin": 0
+      }
+    ]
+  },
+  "runtimeGate": {
+    "schema": 1,
+    "verdict": "ready",
+    "passed": true,
+    "revision": "45c7f9691ae2c79ebfba8eb980407c7179d2166f",
+    "mainRevision": "ba968674bbf311925c54e02944f80fb762ab04d5",
+    "elapsedSeconds": 25.938,
+    "budgetSeconds": 90,
+    "paidCalls": 0,
+    "networkCalls": 0,
+    "checks": [
+      {
+        "id": "insertion-blend-subset",
+        "passed": true,
+        "elapsedSeconds": 15.069,
+        "reason": null,
+        "executed": {
+          "standardCases": 8,
+          "perspectiveCases": 2,
+          "workerGroundApplied": 2,
+          "assetSource": 4,
+          "studioShadow": 2,
+          "maskedTone": 4,
+          "surfaceColdNative": 2
+        },
+        "metrics": {
+          "groundCompositeNativeMae": 10.742,
+          "perspectiveMaxCornerPx": 0.082
+        }
+      },
+      {
+        "id": "damage-repair-subset",
+        "passed": true,
+        "elapsedSeconds": 15.123,
+        "reason": null,
+        "executed": {
+          "cases": 7,
+          "reviewedCases": 7,
+          "fixtureFindingCases": 6,
+          "hostSourceExecutions": 5,
+          "rollbacks": 4
+        },
+        "metrics": {
+          "meanTruthMaeBefore": 54.052,
+          "meanTruthMaeAfter": 45.024,
+          "driftedShams": 0,
+          "outsideAuthorizedMaxDelta": 0,
+          "keepPreviewMismatches": 0,
+          "rollbackPrecision": 1
+        }
+      },
+      {
+        "id": "turn1-local-first-and-crop-hold",
+        "passed": true,
+        "elapsedSeconds": 9.882,
+        "reason": null,
+        "executed": {
+          "planCalls": 1,
+          "reviewCalls": 1,
+          "localDispatches": 2,
+          "paidDispatches": 0,
+          "roguePaidDispatches": 0,
+          "openAiCropSends": 1,
+          "geminiCropPosts": 1,
+          "regionalHoldAdmitted": 1,
+          "adversarialRefusals": 5
+        },
+        "metrics": {
+          "turn1RefusedGenerative": true,
+          "openAiOutsideDelta": 0,
+          "geminiOutsideDelta": 0,
+          "geminiCropWidth": 256,
+          "regionalHoldMicros": 150000
+        }
+      },
+      {
+        "id": "worker-and-paid-carrier-entrypoints",
+        "passed": true,
+        "elapsedSeconds": 5.628,
+        "reason": null,
+        "executed": {
+          "workerProgramsRun": 2,
+          "groundApplied": 1,
+          "composeCalls": 4,
+          "matteReached": 312,
+          "seamNativeDriven": 512,
+          "adversarialRejected": 3
+        },
+        "metrics": {
+          "seamP95After": 3,
+          "grainAppliedSigma": 0.004,
+          "grainRatioErr": 0.034,
+          "regionalScaleX": 0.96,
+          "regionalScaleY": 1.03,
+          "matteAlphaLeaked": 0,
+          "maxKeepScaleDrift": 0.5,
+          "outsideFeatherMaxDelta": 0
+        }
+      },
+      {
+        "id": "typecheck-scripts",
+        "passed": true,
+        "elapsedSeconds": 25.865,
+        "reason": null,
+        "executed": {
+          "tscRuns": 1
+        },
+        "metrics": {
+          "errors": 0
+        }
+      },
+      {
+        "id": "guard-ratchet",
+        "passed": true,
+        "elapsedSeconds": 13.6,
+        "reason": null,
+        "executed": {
+          "liveNeighbourCells": 21,
+          "paidNeighbourCells": 12,
+          "packedPrograms": 2,
+          "scannedReceipts": 0
+        },
+        "metrics": {
+          "liveFailingCells": 0,
+          "maxPackedChars": 12603,
+          "packingHeadroom": 20165,
+          "blockedReceipts": 0,
+          "verdict": "ready"
+        }
+      }
+    ],
+    "failures": []
+  }
+}
