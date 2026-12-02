@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "e8f84ba268fd772c25bfeae01566ec0b3f293a41",
-  "editorRevision": "e8f84ba268fd772c25bfeae01566ec0b3f293a41",
+  "qualifiedBase": "a042eb1e4dbb481eda5f081ce0b477e4f218f9c0",
+  "editorRevision": "a042eb1e4dbb481eda5f081ce0b477e4f218f9c0",
   "files": [
     {
       "path": "index.html",
@@ -6321,8 +6321,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/generatedDraftSelection.ts",
-      "sha256": "23a41f939aafa67668ddc584f68d85c2d0372524dca575c33e0e9161d229c81f",
-      "bytes": 29557
+      "sha256": "10a7630feabe1e607162ac2f62d574a797be37eea07addc2ffd386764c72ebc0",
+      "bytes": 45968
     },
     {
       "path": "src/lib/automation/generalImage/sources/generativeSource.ts",
@@ -6331,8 +6331,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/index.ts",
-      "sha256": "d31c984a6a7ddafb1132fca8559f7d8d7eefe2747dc0673d1d57a12d612d8e8f",
-      "bytes": 1690
+      "sha256": "f84df02e38721ebfcfa6f2d1fbfba069db0b9efec603aa9fc210c3f4a78784fd",
+      "bytes": 1960
     },
     {
       "path": "src/lib/automation/generalImage/sources/inpaintSource.ts",
@@ -6363,6 +6363,16 @@
       "path": "src/lib/automation/generalImage/sources/railExtrusion.ts",
       "sha256": "4b35f5ce90d80f1ab7ae530519764868f9f7afedd57c4b78fdae0c89929b690e",
       "bytes": 26359
+    },
+    {
+      "path": "src/lib/automation/generalImage/sources/removalDraftSignals.ts",
+      "sha256": "9a6945c08bc695b77dba8e8c5fb8ed53566d9fabb62bfe5195e556fa18b52d29",
+      "bytes": 25604
+    },
+    {
+      "path": "src/lib/automation/generalImage/sources/removalFloorTrigger.ts",
+      "sha256": "1cbed668eff415c46c3a0ec572c463791e3a346440351b7113cdd36a3fb91038",
+      "bytes": 24615
     },
     {
       "path": "src/lib/automation/generalImage/sources/runSource.ts",
