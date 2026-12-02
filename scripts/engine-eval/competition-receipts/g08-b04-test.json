@@ -1,5 +1,5 @@
 {
-  "outcome": "blocked",
+  "outcome": "ready",
   "bankSha256": "79f1ad42d24099328350d68696608f277cd53fd2a0278ac0bea429ed76ce6d9e",
   "split": "test",
   "truthCollarManhattanPixels": 6,
@@ -37,10 +37,10 @@
     }
   },
   "candidate": {
-    "revision": "6bfb3276743c455206746c23b3c57a84c5931c88",
+    "revision": "4728a2867e875f14756c3d90e064f1d03afd487f",
     "review": "mock provider with bank overlay grounding",
-    "fullReceiptSha256": "a5c288bed0a4ba08c715d0cd0240fc71cbed8831d4e8efa54fb40bfd96d18f1c",
-    "elapsedSeconds": 12.470126916000002,
+    "fullReceiptSha256": "0a92186040de7e51d19de2c80bb763798595939128b0c8f643f8c8c6873e4c40",
+    "elapsedSeconds": 9.633653458,
     "metrics": {
       "cases": 84,
       "defective": 72,
@@ -52,27 +52,45 @@
       "protectedMaxDelta": 0,
       "alphaMaxDelta": 0,
       "keepPreviewMismatches": 0,
-      "meanTruthMaeAfter": 43.911341688641414
+      "meanTruthMaeAfter": 24.217453237226962,
+      "relativeMaeReductionPct": 46.009761395073745
     },
     "defectMaskMae": {
+      "chroma-sliver-ghost": {
+        "meanTruthMaeBefore": 36.23590971032223,
+        "meanTruthMaeAfter": 13.293001595578568,
+        "relativeMaeReductionPct": 63.31539154985836
+      },
+      "knockout-shadow-cloud": {
+        "meanTruthMaeBefore": 43.22365256120728,
+        "meanTruthMaeAfter": 25.81095344855751,
+        "relativeMaeReductionPct": 40.28511724684152
+      },
       "broken-rail-and-junction": {
         "meanTruthMaeBefore": 94.12352439593832,
-        "meanTruthMaeAfter": 92.61488096024745,
-        "relativeMaeReductionPct": 1.6028335587441869
+        "meanTruthMaeAfter": 47.190911317350974,
+        "relativeMaeReductionPct": 49.86278762911753
+      },
+      "silhouette-notch-and-seam-step": {
+        "meanTruthMaeBefore": 27.112328246554878,
+        "meanTruthMaeAfter": 17.13583259114908,
+        "relativeMaeReductionPct": 36.79689757619211
       },
       "erased-and-duplicated-hardware": {
         "meanTruthMaeBefore": 50.159219229863474,
-        "meanTruthMaeAfter": 46.189408451309276,
-        "relativeMaeReductionPct": 7.914419003138465
+        "meanTruthMaeAfter": 25.984250071924595,
+        "relativeMaeReductionPct": 48.19646224386552
+      },
+      "wiped-grain-and-rim-halo": {
+        "meanTruthMaeBefore": 18.27682957611963,
+        "meanTruthMaeAfter": 15.889770398800989,
+        "relativeMaeReductionPct": 13.060575781904515
       }
     }
   },
-  "mockProviderCalls": 0,
+  "mockProviderCalls": 16,
   "mockCallsOnShams": 0,
-  "acceptedSurgicalRepairs": 0,
-  "pixelIdenticalToSameGroundingLocalArm": 84,
-  "unmetGates": [
-    "mock provider was never reached",
-    "rail and hardware defect-mask MAE reductions were below 40%"
-  ]
+  "acceptedSurgicalRepairs": 11,
+  "pixelIdenticalToSameGroundingLocalArm": 73,
+  "unmetGates": []
 }
