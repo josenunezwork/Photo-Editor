@@ -1,0 +1,366 @@
+{
+  "baseRevision": "1d7be6f2e4f549251e7a1af7ee847cf9aff02582",
+  "implementationRevision": "74c5c61dbc589ff2aaa8d7a78bfc5128d34fca93",
+  "paidProviderCalls": 0,
+  "spendUsd": 0,
+  "heldOutPhotosOpened": 0,
+  "proof": {
+    "route": "Device layer runner and source replay with frozen inputs",
+    "whiteBiteMetric": "New #FFFFFF pixels in the colour-derived silhouette, inset 5 pixels for edge uncertainty",
+    "overlayMetric": "R >= 98, R - G >= 23, R - B >= 20",
+    "silhouette": "Convex hull of colour support inside each annotated product window, omitting pigment and its 8-pixel collar",
+    "maskOrigin": "Colour-derived replay matte with overlay pigment subtracted",
+    "baselineBrowserBridgeAblationMatchesPinnedBaseline": true,
+    "totalInteriorWhiteBites": {
+      "base": 163716,
+      "candidate": 0
+    },
+    "packedProgramCharacters": 338,
+    "packedProgramLimit": 32768,
+    "addedWireCharacters": 0,
+    "historicalRemovalReplayRouteAudit": {
+      "cases": 52,
+      "sourceCounts": {
+        "inpaint:lama": 21,
+        "inpaint:donor": 18,
+        "op:remove-mark": 12,
+        "fill:match-ring": 1
+      },
+      "backdropGuardEligible": 0,
+      "boxGuardEligible": 0,
+      "historicalCasesRerun": 0
+    },
+    "workingAndNativeMutation": {
+      "failedAssertionsWithBridgeDisabled": 2,
+      "passedAssertionsAfterRestore": 2,
+      "testPhotoPixels": {
+        "working": 10000,
+        "nativeKeep": 16000000
+      },
+      "workingProductWrites": {
+        "base": 300,
+        "candidate": 0
+      },
+      "nativeProductWrites": {
+        "base": 480000,
+        "candidate": 0
+      },
+      "nativeExteriorRed": {
+        "base": 52,
+        "candidate": 52
+      }
+    },
+    "browser": {
+      "browser": "149.0.7827.55",
+      "viewport": [
+        1440,
+        900
+      ],
+      "blockedOffOrigin": 0,
+      "receipt": [
+        {
+          "tag": "C03",
+          "width": 1000,
+          "height": 1000,
+          "roi": {
+            "x": 213,
+            "y": 284,
+            "width": 520,
+            "height": 438
+          },
+          "guardReached": 1,
+          "baseline": {
+            "whiteBites": 22294,
+            "redOutside": 0,
+            "stampInside": 0
+          },
+          "candidate": {
+            "whiteBites": 0,
+            "redOutside": 0,
+            "stampInside": 25871
+          },
+          "baselineMs": 86.80000001192093,
+          "candidateMs": 114.60000002384186,
+          "packedProgramCharacters": 338,
+          "baselineSha256": "28b97fc99da1ea20c656d297de6fb7cbfd04f2bd15294e61ff8af17c02ae65b5",
+          "candidateSha256": "0ae503e5848e81936f2effd9f03b18b04a2268124df9babf6ca38cd982d463f3",
+          "localCrops": [
+            ".artifacts/bridgeprotect/C03-source-1to1.png",
+            ".artifacts/bridgeprotect/C03-baseline-1to1.png",
+            ".artifacts/bridgeprotect/C03-guard-1to1.png"
+          ]
+        },
+        {
+          "tag": "C04",
+          "width": 1000,
+          "height": 1000,
+          "roi": {
+            "x": 121,
+            "y": 158,
+            "width": 775,
+            "height": 647
+          },
+          "guardReached": 1,
+          "baseline": {
+            "whiteBites": 37131,
+            "redOutside": 0,
+            "stampInside": 0
+          },
+          "candidate": {
+            "whiteBites": 0,
+            "redOutside": 0,
+            "stampInside": 42976
+          },
+          "baselineMs": 93,
+          "candidateMs": 105.39999997615814,
+          "packedProgramCharacters": 338,
+          "baselineSha256": "aa46fbf46594bc7907c0ffe770df1dbd72f04718ea31ef3292a930a6b4e013a9",
+          "candidateSha256": "b4370b9891c89fe42b03c8d6aa8421777b78e925a26c1b9cd4a57aaa2785eac0",
+          "localCrops": [
+            ".artifacts/bridgeprotect/C04-source-1to1.png",
+            ".artifacts/bridgeprotect/C04-baseline-1to1.png",
+            ".artifacts/bridgeprotect/C04-guard-1to1.png"
+          ]
+        },
+        {
+          "tag": "C05",
+          "width": 1000,
+          "height": 1000,
+          "roi": {
+            "x": 121,
+            "y": 158,
+            "width": 775,
+            "height": 647
+          },
+          "guardReached": 1,
+          "baseline": {
+            "whiteBites": 25281,
+            "redOutside": 0,
+            "stampInside": 0
+          },
+          "candidate": {
+            "whiteBites": 0,
+            "redOutside": 0,
+            "stampInside": 26898
+          },
+          "baselineMs": 101,
+          "candidateMs": 154,
+          "packedProgramCharacters": 338,
+          "baselineSha256": "87de5f475bba3ab426b0bf128270729cc7e4821b91389120e41639cd224dfa7a",
+          "candidateSha256": "1325317aaab44a0a1091e7865ebe2176def27b4b1edaecd15bbdab10b8b2ebea",
+          "localCrops": [
+            ".artifacts/bridgeprotect/C05-source-1to1.png",
+            ".artifacts/bridgeprotect/C05-baseline-1to1.png",
+            ".artifacts/bridgeprotect/C05-guard-1to1.png"
+          ]
+        },
+        {
+          "tag": "C06",
+          "width": 1000,
+          "height": 1000,
+          "roi": {
+            "x": 224,
+            "y": 159,
+            "width": 625,
+            "height": 486
+          },
+          "guardReached": 1,
+          "baseline": {
+            "whiteBites": 29855,
+            "redOutside": 0,
+            "stampInside": 1
+          },
+          "candidate": {
+            "whiteBites": 0,
+            "redOutside": 0,
+            "stampInside": 37164
+          },
+          "baselineMs": 54.90000003576279,
+          "candidateMs": 104.19999998807907,
+          "packedProgramCharacters": 338,
+          "baselineSha256": "84addee278579f986a7d586b303685da7ac2dabef5ca9785add89c88632b273e",
+          "candidateSha256": "5f3e7c8e868ee6caa1755f63d12617c70a7b4171eb544db14c98dc249a42cb25",
+          "localCrops": [
+            ".artifacts/bridgeprotect/C06-source-1to1.png",
+            ".artifacts/bridgeprotect/C06-baseline-1to1.png",
+            ".artifacts/bridgeprotect/C06-guard-1to1.png"
+          ]
+        },
+        {
+          "tag": "C07",
+          "width": 1000,
+          "height": 1000,
+          "roi": {
+            "x": 293,
+            "y": 228,
+            "width": 419,
+            "height": 361
+          },
+          "guardReached": 1,
+          "baseline": {
+            "whiteBites": 24351,
+            "redOutside": 0,
+            "stampInside": 1
+          },
+          "candidate": {
+            "whiteBites": 0,
+            "redOutside": 0,
+            "stampInside": 30630
+          },
+          "baselineMs": 51.299999952316284,
+          "candidateMs": 108.40000003576279,
+          "packedProgramCharacters": 338,
+          "baselineSha256": "b4b65cdc7a761a080b7dccf25393bd7e16a54385192abcdc16db15b712008e97",
+          "candidateSha256": "12aba62d8ba60dc2d2db6538c0c942565367b78e4c14987d830c7aed531c27ee",
+          "localCrops": [
+            ".artifacts/bridgeprotect/C07-source-1to1.png",
+            ".artifacts/bridgeprotect/C07-baseline-1to1.png",
+            ".artifacts/bridgeprotect/C07-guard-1to1.png"
+          ]
+        },
+        {
+          "tag": "C10",
+          "width": 1000,
+          "height": 1000,
+          "roi": {
+            "x": 291,
+            "y": 229,
+            "width": 418,
+            "height": 360
+          },
+          "guardReached": 1,
+          "baseline": {
+            "whiteBites": 24804,
+            "redOutside": 0,
+            "stampInside": 0
+          },
+          "candidate": {
+            "whiteBites": 0,
+            "redOutside": 0,
+            "stampInside": 29409
+          },
+          "baselineMs": 51.19999998807907,
+          "candidateMs": 88.69999998807907,
+          "packedProgramCharacters": 338,
+          "baselineSha256": "bc642a9089a62553d7df298d50e701a80c7705a0f24b37c0938ca28aec780d8d",
+          "candidateSha256": "288a727328ebd025ae659c701c0289baeb87a74935dbdbf8187516cb5b627c37",
+          "localCrops": [
+            ".artifacts/bridgeprotect/C10-source-1to1.png",
+            ".artifacts/bridgeprotect/C10-baseline-1to1.png",
+            ".artifacts/bridgeprotect/C10-guard-1to1.png"
+          ]
+        },
+        {
+          "tag": "C15",
+          "width": 1000,
+          "height": 1000,
+          "roi": {
+            "x": 38,
+            "y": 108,
+            "width": 924,
+            "height": 757
+          },
+          "guardReached": 0,
+          "baseline": {
+            "whiteBites": 0,
+            "redOutside": 0,
+            "stampInside": 0
+          },
+          "candidate": {
+            "whiteBites": 0,
+            "redOutside": 0,
+            "stampInside": 0
+          },
+          "baselineMs": 42.5,
+          "candidateMs": 53,
+          "packedProgramCharacters": 338,
+          "baselineSha256": "ce58be7ffd6ece2292d342218788d5012ae07f3c2b8244ddceafdd7021e8be16",
+          "candidateSha256": "ce58be7ffd6ece2292d342218788d5012ae07f3c2b8244ddceafdd7021e8be16"
+        },
+        {
+          "tag": "C18",
+          "width": 1000,
+          "height": 1000,
+          "roi": {
+            "x": 259,
+            "y": 2,
+            "width": 569,
+            "height": 967
+          },
+          "guardReached": 0,
+          "baseline": {
+            "whiteBites": 0,
+            "redOutside": 0,
+            "stampInside": 0
+          },
+          "candidate": {
+            "whiteBites": 0,
+            "redOutside": 0,
+            "stampInside": 0
+          },
+          "baselineMs": 43.40000003576279,
+          "candidateMs": 46.19999998807907,
+          "packedProgramCharacters": 338,
+          "baselineSha256": "0209b1c152c5390b1d902503dbcde08a2da2eec3a59b872a1b24156a7f5ce3c3",
+          "candidateSha256": "0209b1c152c5390b1d902503dbcde08a2da2eec3a59b872a1b24156a7f5ce3c3"
+        },
+        {
+          "tag": "MF04",
+          "width": 4000,
+          "height": 4000,
+          "refusal": {
+            "kind": "asset:box",
+            "reason": "Most of the placement box falls outside the target part\u2019s extent. Move the box inside the part you want to mark."
+          },
+          "refusalMs": 8.299999952316284,
+          "candidateResolveCalls": 0,
+          "recordedBoxX": [
+            9020,
+            9860
+          ],
+          "reconstructedBoxY": [
+            500,
+            1340
+          ],
+          "roi": {
+            "x": 900,
+            "y": 968,
+            "width": 2188,
+            "height": 2192
+          },
+          "coverage": 0,
+          "baselineWrites": 670735,
+          "candidateWrites": 0,
+          "noBoxBaseSha256": "aeac0fcaf24f2b60345815cf6b9d9cd72c1ed72156d507a36b861472fd217abe",
+          "noBoxCandidateSha256": "aeac0fcaf24f2b60345815cf6b9d9cd72c1ed72156d507a36b861472fd217abe",
+          "localCrops": [
+            ".artifacts/bridgeprotect/MF04-source-1to1.png",
+            ".artifacts/bridgeprotect/MF04-baseline-1to1.png",
+            ".artifacts/bridgeprotect/MF04-guard-1to1.png"
+          ]
+        }
+      ]
+    }
+  },
+  "gates": {
+    "typecheckExit": 0,
+    "scriptsTypecheckExit": 0,
+    "touched": {
+      "files": 6,
+      "passed": 98
+    },
+    "runtime": {
+      "files": 52,
+      "passed": 720
+    },
+    "worker": {
+      "files": 153,
+      "passed": 2030
+    },
+    "packing": {
+      "files": 2,
+      "passed": 11,
+      "skipped": 14
+    }
+  }
+}
