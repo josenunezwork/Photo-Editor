@@ -8,6 +8,7 @@ import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, t
 import { GeneralImageWorkerUpdateRequiredError } from '@/lib/automation/generalImage/errors';
 import { GENERAL_IMAGE_UPSCALE_COPY as UPSCALE_COPY } from '@/lib/automation/generalImage/upscale';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as LAYER_PROGRAM_COPY } from '@/lib/automation/generalImage/layerProgramCopy';
+import { GENERAL_IMAGE_FEASIBILITY_COPY } from '@/lib/automation/generalImage/feasibilityCopy';
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import type { GeneralImageCollectionHandoff } from './generalImageCollectionHandoff';
 import type { OpenCollectionIndividualSourceResult } from '@/lib/automation/generalImage/collection/collectionIndividualEditTypes';
@@ -87,6 +88,22 @@ function liveStatus(): HTMLElement {
   if (!status) throw new Error('The panel live region is missing.');
   return status;
 }
+
+it('shows the clean-source advisory and calls the paid override only on an explicit action', async () => {
+  const view: GeneralImageTaskView = { ...idle, taskId: 'task', source, phase: 'partial', goal: 'Remove the sticker.',
+    notice: { kind: 'needs-clean-source', text: GENERAL_IMAGE_FEASIBILITY_COPY.cleanSource, imageBoundMicros: 150_000 },
+    candidates: [candidate], selectedCandidateId: candidate.id };
+  const task = controller(view);
+  await pairTask(task, view.goal, serviceWorker);
+  const override = await screen.findByRole('button', { name: GENERAL_IMAGE_FEASIBILITY_COPY.override });
+  expect(screen.getAllByText(GENERAL_IMAGE_FEASIBILITY_COPY.cleanSource).length).toBeGreaterThan(0);
+  expect(document.getElementById(override.getAttribute('aria-describedby')!)?.textContent).toContain('$0.15');
+  expect(task.correct).not.toHaveBeenCalled();
+  expect(task.keep).not.toHaveBeenCalled();
+  fireEvent.click(override);
+  expect(task.correct).toHaveBeenCalledExactlyOnceWith(GENERAL_IMAGE_FEASIBILITY_COPY.override);
+  expect(task.keep).not.toHaveBeenCalled();
+});
 
 it('names the on-device upscaler in the panel heading as soon as Ask opens it', () => {
   const photo = createBlankDocument(320, 240, 'Photo');

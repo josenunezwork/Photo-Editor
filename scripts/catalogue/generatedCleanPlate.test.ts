@@ -10,7 +10,8 @@ import { encodePngBytes } from '../engine-eval/imageIo';
 import { decodePilotCandidateImage } from '../engine-eval/imggenPilotRegistration';
 import { maskCrop, outsideWrites } from '../engine-eval/removalMaskAtlas';
 import { finishCleanPlate, opaqueCleanPlatePermission, prepareCleanPlate, registerCleanPlate } from './generatedCleanPlate';
-import { assertPilotReview, runGeneratedCleanPlate } from './generatedCleanPlateCli';
+import { assertPilotReview, dispatchFeasibleCleanPlate, runGeneratedCleanPlate } from './generatedCleanPlateCli';
+import { classifyPatchFeasibility } from '@/lib/automation/generalImage/feasibilityClassifier';
 import { cleanPlateDigest, encodeCleanPlateReviewPng, keepCleanPlateFiles } from './generatedCleanPlateReview';
 import { cleanPlateSpendCap, openCleanPlateLedger } from './generatedCleanPlateSpend';
 
@@ -176,6 +177,31 @@ it('binds all eight review decisions to the exact candidate and admits continuat
   await expect(assertPilotReview(cases, rows.slice(1), ids)).rejects.toThrow('all eight');
   await expect(assertPilotReview(cases, rows.map((row, i) => ({ ...row, shopReady: i === 0 })), ids)).rejects.toThrow('Fewer than two');
   await expect(assertPilotReview(cases, rows.map(row => ({ ...row, sha256: 'changed' })), ids)).rejects.toThrow('disagrees');
+});
+
+it('writes no ledger entries for a Class H clean plate and admits the following feasible row', async () => {
+  const { source, permission } = scene(421, 329);
+  const payload = prepareCleanPlate(source, permission)!.payload;
+  const path = join(scratch, 'feasibility-ledger.jsonl');
+  const ledger = await openCleanPlateLedger(path, 100_000);
+  const provider = vi.fn(async () => ({ ok: false, chargedMicros: 47_000, costStatus: 'actual' as const }));
+  const generate = vi.fn((caseId: string) => ledger.generate(caseId, 50_000, payload, provider));
+  try {
+    const blocked = classifyPatchFeasibility({ sourceLongest: 360, enlargement: 3 });
+    await expect(dispatchFeasibleCleanPlate(blocked, () => generate(id(1)))).resolves.toEqual({ kind: 'needs-clean-source' });
+    expect(generate).not.toHaveBeenCalled();
+    expect(provider).not.toHaveBeenCalled();
+    expect(await readFile(path, 'utf8')).toBe('');
+    expect(ledger.snapshot()).toMatchObject({ attempted: 0, openReservedMicros: 0, settledMicros: 0 });
+    const feasible = classifyPatchFeasibility({ sourceLongest: 900 });
+    await expect(dispatchFeasibleCleanPlate(feasible, () => generate(id(2))))
+      .resolves.toMatchObject({ kind: 'admitted', call: { micros: 47_000 } });
+    expect(provider).toHaveBeenCalledOnce();
+    expect(ledger.snapshot()).toMatchObject({ attempted: 1, openReservedMicros: 0, settledMicros: 47_000 });
+    console.info('Clean-plate feasibility reached=2 classP=1 classE=0 classH=1 Class H reservations=0');
+  } finally {
+    await ledger.close();
+  }
 });
 
 it('publishes only the audited native PNG and preserves its ICC bytes', async () => {

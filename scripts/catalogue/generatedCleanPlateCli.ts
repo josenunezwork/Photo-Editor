@@ -3,6 +3,8 @@ import { mkdir, readFile, realpath, rmdir, writeFile } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { Raster } from '@/lib/automation/generalImage/layerProgramTypes';
+import { classifyPatchFeasibility, countPatchFeasibility, type PatchFeasibility } from '@/lib/automation/generalImage/feasibilityClassifier';
+import { resolveGroundedMark } from '@/lib/automation/generalImage/matteExpr';
 import { extractColorProfileFromBytes } from '@/lib/image/colorProfile';
 import { readImageRgba } from '../engine-eval/imageIo';
 import {
@@ -29,7 +31,7 @@ type LocalCase = {
   after: { png: string };
 };
 type OutRow = {
-  id: string; outcome: 'rendered' | 'provider-refused' | 'render-refused'; inputSha256: string;
+  id: string; outcome: 'rendered' | 'provider-refused' | 'render-refused' | 'needs-clean-source'; inputSha256: string;
   permissionSha256: string; nativeSha256?: string; chargedMicros: number;
   bound: string; durationMs: number;
   shopReady?: boolean;
@@ -74,7 +76,8 @@ async function loadReview(input: string, batch: string, local: string, reviewSet
     readJson<{ review: ReviewCase[] }>(reviewSet ?? join(import.meta.dirname, 'proof/cohortMaskNativeReview.json')),
     readJson<{ rows: BankRow[]; cohorts: Record<string, { inkRgb: [number, number, number]; opacity: number }> }>(join(bank, 'mask-plan.json')),
     readJson<{ rows: LocalCase[] }>(join(pairs, 'replay.json')),
-    readJson<{ rows: { id: string; maskSha256: string; sourceSha256: string }[] }>(join(import.meta.dirname, 'proof/siblingPatchResults.json')),
+    readJson<{ rows: { id: string; maskSha256: string; sourceSha256: string;
+      counts?: { 'donor-pixels'?: number; 'fallback-pixels'?: number } }[] }>(join(import.meta.dirname, 'proof/siblingPatchResults.json')),
   ]);
   const byId = new Map(maskRows.filter(row => row.case).map(row => [row.case!.id, row]));
   const controls = new Map(localRows.map(row => [row.id, row]));
@@ -123,15 +126,29 @@ async function loadReview(input: string, batch: string, local: string, reviewSet
     const support = unpackCohortSupport(packedMask);
     const atlas = removalMaskAtlas(scene.toPartAtlas(), 'planted-mark', native, working, support.mask, support.protectedPixels);
     const { matte } = resolveRehearsalRemoval(atlas.atlas, near, working === native ? 'none' : 'preserve-hf', true);
+    const core = matte.reliable ? resolveGroundedMark({ part: 'planted-mark' }, atlas.atlas, 'working', matte.roi) : null;
+    // The bound replay proves a donor for this scope only when no permitted pixels relied on fallback.
+    const hasRegisteredSiblingDonor = (mask.counts?.['donor-pixels'] ?? 0) > 0 && mask.counts?.['fallback-pixels'] === 0;
     const start = performance.now();
-    const prepared = matte.reliable && prepareCleanPlate(native, atlas.limit);
-    if (!prepared) throw new Error(`No admitted crop for ${row.id}.`);
-    const summary = { source: row.sourceSha256, mask: mask.maskSha256, local: control.after.png, roi: prepared.roi,
-      reviewBoxes: boxes, carrier: [prepared.payload.carrierWidth, prepared.payload.carrierHeight], quoteMicros: prepared.quote,
-      prepSeconds: (performance.now() - start) / 1000, requestBytes: Buffer.byteLength(buildGeminiInteractionsRequestBody(prepared.payload)) };
+    const feasibility = classifyPatchFeasibility({
+      sourceLongest: Math.max(native.width, native.height),
+      ...(matte.reliable ? { patch: {
+        source: working, roi: matte.roi, matte: matte.alpha, core: core ?? undefined, sceneModel: scene, ink, hasRegisteredSiblingDonor,
+      } } : {}),
+    });
+    const classifierMs = performance.now() - start;
+    const held = feasibility.feasibilityClass === 'needs-clean-source';
+    const prepared = !held && matte.reliable ? prepareCleanPlate(native, atlas.limit) : null;
+    if (!prepared && !held) throw new Error(`No admitted crop for ${row.id}.`);
+    const summary = { source: row.sourceSha256, mask: mask.maskSha256, local: control.after.png, reviewBoxes: boxes,
+      ...(prepared ? { roi: prepared.roi, carrier: [prepared.payload.carrierWidth, prepared.payload.carrierHeight],
+        quoteMicros: prepared.quote, requestBytes: Buffer.byteLength(buildGeminiInteractionsRequestBody(prepared.payload)) }
+        : { roi: matte.roi }),
+      prepSeconds: (performance.now() - start) / 1000, feasibility, classifierMs };
     return {
-      prepared, native, prior, boxes, profile, summary,
+      prepared, permission: prepared?.mask ?? atlas.limit, native, prior, boxes, profile, summary,
       async restore(candidate: Raster) {
+        if (!prepared) throw new Error('Held clean plates have no generated candidate.');
         const first = registerCleanPlate(native, prepared, candidate);
         const result = await finishCleanPlate({ native, working, draft: first.draft, matte, ink, footprint: support.footprint,
           nativePermission: atlas.limit, workingPermission: atlas.work,
@@ -168,6 +185,12 @@ async function continueAfterReview(out: string, revision: string, reference: str
   for (const row of receipt.rows) if (row.nativeSha256) {
     await readImageRgba(await checked(join(out, 'cases', row.id, 'native.png')), row.nativeSha256);
   }
+}
+
+/** Holds the row without even entering the reservation ledger's generate method. */
+export async function dispatchFeasibleCleanPlate<T>(feasibility: PatchFeasibility, generate: () => Promise<T>) {
+  if (feasibility.feasibilityClass === 'needs-clean-source') return { kind: 'needs-clean-source' as const };
+  return { kind: 'admitted' as const, call: await generate() };
 }
 
 export async function runGeneratedCleanPlate(argv: readonly string[]) {
@@ -208,12 +231,18 @@ export async function runGeneratedCleanPlate(argv: readonly string[]) {
   }
   const revision = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
   const run = await loadReview(values.input, values.batch, values['local-replay'], values['review-set']);
+  const feasibilityCounts = { reached: 0, classP: 0, classE: 0, classH: 0 };
   if (mode === 'preflight') {
     await mkdir(out);
     const rows = [];
     for (const item of run.cases) {
       const loaded = await run.load(item);
-      const { payload } = loaded.prepared;
+      countPatchFeasibility(feasibilityCounts, loaded.summary.feasibility);
+      if (loaded.summary.feasibility.feasibilityClass === 'needs-clean-source') {
+        rows.push({ id: item.row.id, ...loaded.summary, outcome: 'needs-clean-source' });
+        continue;
+      }
+      const { payload } = loaded.prepared!;
       const reply = parseGeminiPilotResponse(payload, { steps: [{ type: 'model_output',
         content: [{ type: 'image', mime_type: 'image/png', data: payload.sourcePngBase64 }] }] });
       if (!reply.ok || !reply.mimeType || !reply.imageBase64) throw new Error('Offline Gemini envelope did not reach registration.');
@@ -222,9 +251,10 @@ export async function runGeneratedCleanPlate(argv: readonly string[]) {
       rows.push({ id: item.row.id, ...loaded.summary, registration: result.registration, metrics: result.metrics,
         returnSeconds: (performance.now() - started) / 1000 });
     }
-    const receipt = { revision, reference: run.reference, providerRequests: 0, scopeAudits: rows.length, guard: guard.counters, rows };
+    const receipt = { revision, reference: run.reference, providerRequests: 0, scopeAudits: rows.length - feasibilityCounts.classH,
+      feasibilityCounts, guard: guard.counters, rows };
     await saveJson(join(out, 'preflight.json'), receipt);
-    return { preflight: rows.length, providerRequests: 0 };
+    return { preflight: rows.length, providerRequests: 0, feasibilityCounts };
   }
   if (mode === 'pilot') {
     await mkdir(out);
@@ -243,18 +273,22 @@ export async function runGeneratedCleanPlate(argv: readonly string[]) {
       const selected = mode === 'pilot' ? run.pilot : run.rest;
       for (const item of selected) {
         const loaded = await run.load(item);
-        const { prepared, native, prior, boxes, profile } = loaded;
-        const call = await ledger.generate(item.row.id, prepared.quote, prepared.payload);
-        if (!call) break;
+        const { prepared, permission, native, prior, boxes, profile } = loaded;
+        const feasibility = loaded.summary.feasibility;
+        countPatchFeasibility(feasibilityCounts, feasibility);
+        const admission = await dispatchFeasibleCleanPlate(feasibility,
+          () => ledger.generate(item.row.id, prepared!.quote, prepared!.payload));
+        if (admission.kind === 'admitted' && !admission.call) break;
         const folder = join(out, 'cases', item.row.id);
         await mkdir(folder);
         const input = await encodeCleanPlateReviewPng(native, profile);
         await writeFile(join(folder, 'input.png'), input, { flag: 'wx' });
         await writeFile(join(folder, 'local.png'), await encodeCleanPlateReviewPng(prior, profile), { flag: 'wx' });
-        await writeFile(join(folder, 'permission.bin'), prepared.mask, { flag: 'wx' });
-        const reply = call.reply;
+        await writeFile(join(folder, 'permission.bin'), permission, { flag: 'wx' });
+        const call = admission.kind === 'admitted' ? admission.call : null;
+        const reply = call?.reply;
         let rendered: Awaited<ReturnType<typeof loaded.restore>> | undefined;
-        let outcome: OutRow['outcome'] = 'provider-refused';
+        let outcome: OutRow['outcome'] = call ? 'provider-refused' : 'needs-clean-source';
         let returned: { sha256: string; dimensions?: readonly [number, number]; renderSeconds?: number } | undefined;
         if (reply?.ok && reply.mimeType && reply.imageBase64) {
           const bytes = Buffer.from(reply.imageBase64, 'base64');
@@ -282,20 +316,21 @@ export async function runGeneratedCleanPlate(argv: readonly string[]) {
           await writeFile(join(folder, 'native.png'), candidate, { flag: 'wx' });
         }
         await writeCleanPlateCrops(folder, { input: native, local: prior, native: rendered?.native }, boxes, profile);
-        const row = { id: item.row.id, outcome, inputSha256: digest(input), permissionSha256: digest(prepared.mask),
+        const row = { id: item.row.id, outcome, inputSha256: digest(input), permissionSha256: digest(permission),
           nativeSha256, shopReady: rendered && rendered.metrics.shopReady.preview.final.shopReady
             && rendered.metrics.shopReady.native.final.shopReady,
-          chargedMicros: call.micros, bound: call.status, durationMs: call.durationMs };
+          chargedMicros: call?.micros ?? 0, bound: call?.status ?? 'not-reserved', durationMs: call?.durationMs ?? 0 };
         await saveJson(join(folder, 'result.json'), { ...row, ...loaded.summary, returned, providerReason: reply?.errorReason,
           registration: rendered?.registration, metrics: rendered?.metrics });
         rows.push(row);
         if (ledger.snapshot().stopped) break;
       }
       const receipt = { revision, reference: run.reference, spend: ledger.snapshot(), guard: guard.counters,
-        planned: selected.length, unattempted: selected.length - rows.length, rows };
+        planned: selected.length, unattempted: selected.length - rows.length, feasibilityCounts, rows };
       await saveJson(join(out, `${label}.json`), receipt);
       await writeFile(join(out, `${label}.html`), cleanPlateReviewHtml(rows), { flag: 'wx' });
-      return { ...receipt.spend, attemptedHere: rows.length, rendered: rows.filter(row => row.nativeSha256).length };
+      return { ...receipt.spend, attemptedHere: rows.length - feasibilityCounts.classH,
+        rendered: rows.filter(row => row.nativeSha256).length, feasibilityCounts };
     } finally {
       await ledger.close();
     }

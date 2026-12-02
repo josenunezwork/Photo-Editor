@@ -8,6 +8,7 @@ import { type GeneralImageRetainedFrame } from '@/lib/automation/generalImage/fr
 import { LOCAL_FRAME_COPY } from '@/lib/automation/generalImage/localFrameCopy';
 import { readPerspectiveStraightenRequest } from '@/lib/automation/generalImage/perspectiveStraightenRequest';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as LAYER_PROGRAM_COPY } from '@/lib/automation/generalImage/layerProgramCopy';
+import { GENERAL_IMAGE_FEASIBILITY_COPY } from '@/lib/automation/generalImage/feasibilityCopy';
 import { createGeneralImageLocalGeometryDelivery } from './generalImageLocalGeometryDelivery';
 import { planLocalGeometry, type LocalGeometryPlan } from './generalImageLocalGeometry';
 import {
@@ -1510,6 +1511,10 @@ export function createGeneralImageTaskController(
     },
     async correct(correction) {
       if (stopTeardown || taskRetired()) return;
+      const overrideFeasibility = correction.trim() === GENERAL_IMAGE_FEASIBILITY_COPY.override;
+      const feasibilityHold = overrideFeasibility && view.notice?.kind === 'needs-clean-source'
+        ? layerProgramSession?.feasibilityHold : undefined;
+      if (overrideFeasibility && (!feasibilityHold || lifecycle.keeping || lifecycle.transition || !imageServiceCapacity(true))) return;
       let frameHandoff: GeneralImageFrameHandoff | undefined;
       if (isLocalUpscaleTask() || (isLocalFrameTask() && !layerProgramSession)) {
         const current = input;
@@ -1566,10 +1571,11 @@ export function createGeneralImageTaskController(
       set({ pendingPaidTurn: Object.freeze({ remainingImages: 1, pausedProposalImages: null }) });
       if (layerProgramSession && layerProgramSession.taskId === view.taskId) {
         layerProgramSession.steerEpoch += 1;
-        layerProgramSession.pendingSteerDirection = correction.trim();
+        layerProgramSession.feasibilityOverride = feasibilityHold;
+        layerProgramSession.pendingSteerDirection = feasibilityHold ? null : correction.trim();
         set({ steerEpoch: layerProgramSession.steerEpoch, groundingQuestion: null });
       }
-      userDirections = Object.freeze([...userDirections, correction.trim()].slice(-GENERAL_IMAGE_LIMITS.maxHistory));
+      if (!feasibilityHold) userDirections = Object.freeze([...userDirections, correction.trim()].slice(-GENERAL_IMAGE_LIMITS.maxHistory));
       journal('plan', `Correction received: ${correction.trim()}`);
       if (disposed || lifecycle.epoch !== intentEpoch) return;
       await begin(undefined, frameHandoff);
