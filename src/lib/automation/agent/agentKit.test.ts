@@ -202,7 +202,7 @@ describe('automation agent kit', () => {
     expect(kitFile('validation/commands.md')).toContain('npm run automation:ai-smoke -- --mock --out ./ai-smoke-report.json');
     expect(kitFile('validation/commands.md')).toContain('npm run automation:ai-edit -- --mock --instruction-file ./edit-instructions.txt');
     expect(kitFile('validation/commands.md')).toContain('npm run automation:ai-edit -- --mock --queue ./ai-edit-queue.json --out-dir ./ai-edit-runs');
-    expect(kitFile('validation/commands.md')).toContain('~/.config/ai-keys/run.zsh npm run automation:ai-edit -- --live --allow-remote-content --image ./sample.png');
+    expect(kitFile('validation/commands.md')).toContain('~/.config/ai-keys/session-node ~/.config/ai-keys/session/cli.mjs run --profile photo-editor --aliases gemini -- npm run automation:ai-edit -- --live --allow-remote-content --image ./sample.png');
     expect(kitFile('validation/commands.md')).toContain('--instruction-file ./edit-instructions.txt');
     expect(kitFile('validation/commands.md')).toContain('--command-out ./gemini-edit-agent-command.json');
     expect(kitFile('validation/commands.md')).toContain('npm run automation:validate -- --command ./openai-mock-edit-agent-command.json');

@@ -836,7 +836,7 @@ The new target still needs its own treatment choice and its own review.
 **Help Me Locate Regions With Gemini…** is a collapsed disclosure containing **Optional Region
 Suggestions**. The panel renders only in a development build with a ready local Gemini companion
 and `GIMPSHOP_REGION_SUGGESTIONS=1` — with the Keychain-backed credential wrapper that is
-`~/.config/ai-keys/run.zsh env GIMPSHOP_REGION_SUGGESTIONS=1 npm run automation:ai-companion`, and
+`~/.config/ai-keys/session-node ~/.config/ai-keys/session/cli.mjs run --profile photo-editor --aliases openai,gemini -- env GIMPSHOP_REGION_SUGGESTIONS=1 npm run automation:ai-companion`, and
 opening that server sends nothing. It is described as *"This development-only helper can propose up
 to four regions; it never adds, previews, or executes a cleanup itself."* Manual cleanup stays
 local even when it is available.

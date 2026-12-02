@@ -37,8 +37,8 @@ function usage(): string {
   return [
     'Usage:',
     '  npm run automation:ai-edit -- --mock --instruction "Denoise this image" --out ./mock-ai-edit-report.json',
-    '  ~/.config/ai-keys/run.zsh npm run automation:ai-edit -- --live --allow-remote-content --instruction "Denoise this image"',
-    '  ~/.config/ai-keys/run.zsh npm run automation:ai-edit -- --live --allow-remote-content --instruction-file ./edit-instructions.txt --image ./sample.png',
+    '  ~/.config/ai-keys/session-node ~/.config/ai-keys/session/cli.mjs run --profile photo-editor --aliases gemini -- npm run automation:ai-edit -- --live --allow-remote-content --instruction "Denoise this image"',
+    '  ~/.config/ai-keys/session-node ~/.config/ai-keys/session/cli.mjs run --profile photo-editor --aliases gemini -- npm run automation:ai-edit -- --live --allow-remote-content --instruction-file ./edit-instructions.txt --image ./sample.png',
     '  npm run automation:ai-edit -- --mock --before ./example-before.png --desired-after ./example-after.png --target ./target-a.png --target ./target-b.png --instruction "Transfer the example treatment"',
     '  OPENAI_API_KEY=... npm run automation:ai-edit -- --live --provider openai --allow-remote-content --instruction "Denoise this image"',
     '  npm run automation:ai-edit -- --mock --queue ./ai-edit-queue.json --out-dir ./ai-edit-runs',

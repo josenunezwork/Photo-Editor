@@ -449,7 +449,7 @@ After approval, **Download Review Receipt** is a separate browser download of JS
 
 The manual lane above remains provider-free: it needs no Before/After examples and sends no source, region, mask, result, or goal to a provider. In a development build, an optional suggestion helper appears only when the local Gemini companion is ready **and** `GIMPSHOP_REGION_SUGGESTIONS=1`. If your normal Keychain-backed credential wrapper is configured, start that local server with:
 
-    ~/.config/ai-keys/run.zsh env GIMPSHOP_REGION_SUGGESTIONS=1 npm run automation:ai-companion
+    ~/.config/ai-keys/session-node ~/.config/ai-keys/session/cli.mjs run --profile photo-editor --aliases openai,gemini -- env GIMPSHOP_REGION_SUGGESTIONS=1 npm run automation:ai-companion
 
 This command starts a loopback development server; it does not send an image by itself. The helper first visibly checks its local availability. If it is unavailable, continue by marking regions locally or choose **Check Again**. **Check Again** is user-triggered, sends only a local status request—no image, query, consent, treatment, region, execution, or **Jobs** action—and never retries automatically. It preserves the lane-owned query; when availability recovers focus returns to that query, while an unavailable result keeps focus on **Check Again**. Static and production builds do not include the companion or this helper.
 
@@ -493,7 +493,7 @@ The companion is development-only, loopback-only, and never included in a static
 
 **Agent Run** is a shipped workspace for an active editor document, with a keyless on-device planner. It is not a general provider agent, a durable **Jobs** runner, or a way to give a model filesystem or browser access. It may request one bounded export declaration for local review, but cannot encode, mint export authority, request a download, or choose a destination. Its optional Gemini companion route is development-only. To enable that route, use the normal Keychain-backed wrapper rather than placing a key in a command line:
 
-    ~/.config/ai-keys/run.zsh npm run automation:agent-companion
+    ~/.config/ai-keys/session-node ~/.config/ai-keys/session/cli.mjs run --profile photo-editor --aliases openai,gemini -- npm run automation:agent-companion
 
 That script enables both `GIMPSHOP_LOCAL_AI=1` and `GIMPSHOP_AGENT_RUNS=1` on a loopback Vite **serve** server. Agent Run and its keyless planner ship by default in standalone, hosted, and agentic builds unless `GIMPSHOP_AGENT_RUNS=0` opts out. Only the local companion requires Vite `serve` and is absent from production builds, even if its flags reach `vite build` (`scripts/agent-run-build-flags.ts`). Starting the server alone sends no image or provider request.
 
@@ -514,7 +514,7 @@ Each Node Gemini responder owns continuation-only replay state for one in-proces
 Use this development-only, Keychain-backed command to check the four companion
 workflows that are intentionally outside a mounted editor:
 
-    ~/.config/ai-keys/run.zsh npm run automation:gemini-workflow-canary -- --live --allow-remote-content --max-provider-requests=4
+    ~/.config/ai-keys/session-node ~/.config/ai-keys/session/cli.mjs run --profile photo-editor --aliases gemini -- npm run automation:gemini-workflow-canary -- --live --allow-remote-content --max-provider-requests=4
 
 The three flags above are the complete command contract: missing, duplicate, or
 additional flags fail before credentials or a provider request. The canary uses
@@ -733,7 +733,7 @@ file, image, editor, or **Jobs** dependency. It needs explicit remote-content
 authorization and a Keychain-backed credential environment. Run it through the
 normal wrapper:
 
-    ~/.config/ai-keys/run.zsh npm run automation:agent-gemini-eval -- --live --allow-remote-content
+    ~/.config/ai-keys/session-node ~/.config/ai-keys/session/cli.mjs run --profile photo-editor --aliases gemini -- npm run automation:agent-gemini-eval -- --live --allow-remote-content
 
 The underlying script is `npm run automation:agent-gemini-eval -- --live
 --allow-remote-content`; without both flags it skips rather than making a remote
@@ -869,9 +869,9 @@ standalone step and this tier), an accepted few seconds of offline duplication.
 These development-only, Keychain-wrapped canaries test whether one Gemini
 proposal is accepted for a fixed checked-local command. Run either exact command:
 
-    ~/.config/ai-keys/run.zsh npm run automation:agent-invariant-gemini-canary -- --live --allow-remote-content --max-provider-dispatches=1 --scenario=layer-opacity
+    ~/.config/ai-keys/session-node ~/.config/ai-keys/session/cli.mjs run --profile photo-editor --aliases gemini -- npm run automation:agent-invariant-gemini-canary -- --live --allow-remote-content --max-provider-dispatches=1 --scenario=layer-opacity
 
-    ~/.config/ai-keys/run.zsh npm run automation:agent-invariant-gemini-canary -- --live --allow-remote-content --max-provider-dispatches=1 --scenario=effect-disable
+    ~/.config/ai-keys/session-node ~/.config/ai-keys/session/cli.mjs run --profile photo-editor --aliases gemini -- npm run automation:agent-invariant-gemini-canary -- --live --allow-remote-content --max-provider-dispatches=1 --scenario=effect-disable
 
 Each has an explicit live/remote-content opt-in, a one-dispatch cap, and a
 60-second deadline. It never opens an editor document or emits provider text,
