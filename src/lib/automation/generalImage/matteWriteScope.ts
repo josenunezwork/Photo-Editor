@@ -124,8 +124,26 @@ export function groundedMarkWriteScope(
   return scopes.length ? combineScopes(scopes) : undefined;
 }
 
+const HOST_SURFACE_MIN_OVERLAP_PX = 64;
+const HOST_SURFACE_MIN_OVERLAP_RATIO = 0.25;
+
+export interface ProtectedMarkWriteScopeOptions {
+  /** Admits a product surface substantially overlapped by a straddling mark for unmix-based removal only. */
+  readonly admitHostSurface?: boolean;
+}
+
+function isRemoveMarkLayer(layer: Layer): boolean {
+  return layer.kind === 'patch' && 'op' in layer.source
+    && (layer.source.op === 'remove-mark' || layer.source.op === 'remove-corner-mark');
+}
+
 /** A product can be the mark's surface. An adjacent product or overlapping detail cannot. */
-export function protectedMarkWriteScope(where: MatteExpr, atlas: PartAtlas, requireProtectedMasks = false): MatteWriteScope | undefined {
+export function protectedMarkWriteScope(
+  where: MatteExpr,
+  atlas: PartAtlas,
+  requireProtectedMasks = false,
+  options?: ProtectedMarkWriteScopeOptions,
+): MatteWriteScope | undefined {
   const target = resolveMatte(where, undefined, atlas, 'working');
   if (!target.reliable || !target.roi.width || !target.roi.height) return undefined;
   const { workingSize: size } = atlas;
@@ -133,6 +151,13 @@ export function protectedMarkWriteScope(where: MatteExpr, atlas: PartAtlas, requ
   const protectedIds = new Set(atlas.listEdgeProtectedParts?.());
   const products = new Set(atlas.listPartMeta?.().filter(part => part.kind === 'product' || part.kind === 'product-subpart')
     .map(part => part.id));
+  const admitHostSurface = options?.admitHostSurface === true;
+  let targetPixels = 0;
+  if (admitHostSurface) {
+    for (let i = 0; i < target.alpha.length; i++) {
+      if (target.alpha[i]) targetPixels++;
+    }
+  }
   const scopes: MatteWriteScope[] = [];
   for (const id of new Set([...protectedIds, ...products])) {
     if (targetIds.has(id)) continue;
@@ -146,7 +171,15 @@ export function protectedMarkWriteScope(where: MatteExpr, atlas: PartAtlas, requ
     const sameFootprint = (kind === 'label' || kind === 'text')
       && part.every((value, i) => Boolean(value) === Boolean(target.alpha[i]));
     const containsMark = products.has(id) && target.alpha.every((value, i) => !value || part[i]);
-    if (!sameFootprint && !containsMark) scopes.push(exactMatteScope(ref, atlas, true));
+    let hostSurface = false;
+    if (admitHostSurface && products.has(id) && !protectedIds.has(id) && !containsMark && targetPixels > 0) {
+      let overlap = 0;
+      for (let i = 0; i < target.alpha.length; i++) {
+        if (target.alpha[i] && part[i]) overlap++;
+      }
+      hostSurface = overlap >= Math.max(HOST_SURFACE_MIN_OVERLAP_PX, targetPixels * HOST_SURFACE_MIN_OVERLAP_RATIO);
+    }
+    if (!sameFootprint && !containsMark && !hostSurface) scopes.push(exactMatteScope(ref, atlas, true));
   }
   return scopes.length ? combineScopes(scopes) : undefined;
 }
@@ -164,9 +197,12 @@ export function layerWriteScope(
   if (layer.kind === 'patch' && 'op' in layer.source && layer.source.op === 'studio-shadow' && layer.protect) {
     scopes.push(exactMatteScope(layer.protect, atlas, true));
   }
+  const admitHostSurface = isRemoveMarkLayer(layer);
   if (markTarget) {
     const target = groundedMarkWriteScope(markTarget, layer.protect, atlas, true);
-    const protectedParts = protectedMarkWriteScope(markTarget, atlas);
+    const protectedParts = protectedMarkWriteScope(
+      markTarget, atlas, false, admitHostSurface ? { admitHostSurface: true } : undefined,
+    );
     if (target) scopes.push(target);
     if (protectedParts) scopes.push(protectedParts);
   }
@@ -181,7 +217,9 @@ export function layerWriteScope(
     const bounds = groundedMarkWriteScope(ancestor.where, ancestor.protect, atlas, false);
     if (bounds) scopes.push(bounds);
     if (markTarget && (ancestor.kind !== 'patch' || !ancestor.over)) {
-      const protectedParts = protectedMarkWriteScope(ancestor.where, atlas);
+      const protectedParts = protectedMarkWriteScope(
+        ancestor.where, atlas, false, admitHostSurface && isRemoveMarkLayer(ancestor) ? { admitHostSurface: true } : undefined,
+      );
       if (protectedParts) scopes.push(protectedParts);
     }
     parent = ancestor.kind === 'patch' ? ancestor.over : undefined;
