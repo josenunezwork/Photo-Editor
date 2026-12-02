@@ -903,13 +903,14 @@ export function createGeneralImageProgramTask<RequestToken>(
         prompt: string;
         refs: readonly string[];
         cropOnly?: true;
+        patchKind?: import('@/lib/automation/generalImage/paidPatchPrompt').PaidPatchKind;
         rgbCrop: import('@/lib/automation/generalImage/layerProgramTypes').RgbCrop;
         alpha: Uint8Array;
         ring: Uint8Array;
       }>,
       frame: GeneralImageRetainedFrame | null,
     ): Promise<import('@/lib/automation/generalImage/layerProgramTypes').RgbCrop> => {
-      const { prompt, rgbCrop: crop, alpha: matte, cropOnly } = req;
+      const { prompt, rgbCrop: crop, alpha: matte, cropOnly, patchKind } = req;
       if (cropOnly && ports.remainingTaskMs() < REGIONAL_PAID_HEADROOM_MS) {
         throw new SourceUnavailableError('source:generative', 'There is too little time left to check this paid patch.');
       }
@@ -983,6 +984,7 @@ export function createGeneralImageProgramTask<RequestToken>(
           source,
           mask: serviceMask,
           ...(cropOnly ? { cropOnly, ...(!regional2K ? { quality: 'low' as const } : {}) } : {}),
+          ...(patchKind ? { patchKind } : {}),
           ...(framedInput ? { framedInput } : {}),
           maskOrigin: effectiveAreaOrigin,
           maxCostMicros: serviceCeiling,

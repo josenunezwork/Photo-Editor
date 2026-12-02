@@ -1,6 +1,17 @@
 import { paidMarkSourceScope } from '@/lib/automation/generalImage/paidMarkFootprint';
+import {
+  isPaidPatchKind,
+  PAID_PATCH_KINDS,
+  PAID_PATCH_PROMPT_LIMIT,
+  paidPatchPrompt,
+  type PaidPatchKind,
+  type PaidPatchPromptOptions,
+} from '@/lib/automation/generalImage/paidPatchPrompt';
 import type { RgbCrop, Source } from '@/lib/automation/generalImage/layerProgramTypes';
 import { SourceUnavailableError, type SourceExecutionContext, type SourcePlugin } from './types';
+
+export { isPaidPatchKind, PAID_PATCH_KINDS, PAID_PATCH_PROMPT_LIMIT, paidPatchPrompt };
+export type { PaidPatchKind, PaidPatchPromptOptions };
 
 /**
  * Plug-in adapter for generative Sources. Performs zero network I/O itself; delegates strictly
@@ -20,9 +31,23 @@ export const generativeSourcePlugin: SourcePlugin = Object.freeze({
       );
     }
     const paidMark = paidMarkSourceScope(source);
+    const explicitKind = source.generative.kind;
+    if (explicitKind !== undefined && !isPaidPatchKind(explicitKind)) {
+      throw new TypeError(`Unsupported paid patch prompt kind: ${String(explicitKind)}`);
+    }
+    const patchKind: PaidPatchKind | undefined = explicitKind ?? (paidMark ? 'remove' : undefined);
+    const prompt = patchKind
+      ? paidPatchPrompt(source.generative.prompt, {
+          kind: patchKind,
+          width: rgbCrop.width,
+          height: rgbCrop.height,
+          ...(source.generative.defectKind ? { defectKind: source.generative.defectKind } : {}),
+        })
+      : source.generative.prompt;
     return ctx.runGenerative({
       ...(paidMark ? { cropOnly: true as const } : {}),
-      prompt: paidMark ? `Remove the mark inside the edit mask. ${source.generative.prompt}` : source.generative.prompt,
+      ...(patchKind ? { patchKind } : {}),
+      prompt,
       refs: source.generative.refs,
       rgbCrop,
       alpha,

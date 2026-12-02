@@ -112,3 +112,55 @@ it.each([false, true])('executes the crop-only removal check with invented detai
   }
   expect(fetcher).toHaveBeenCalledOnce();
 });
+
+it('sends carrier-sized clean-plate positive prompts on OpenAI cropOnly without double-wrapping and rejects invalid patchKind', async () => {
+  const width = 590, height = 590;
+  const marked = new Uint8Array(width * height * 4);
+  const edit = new Uint8Array(marked.length);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const at = (y * width + x) * 4;
+    const ink = x >= 270 && x < 320 && y >= 274 && y < 306;
+    marked.set(ink ? [207, 13, 23, 255] : [133, 133, 133, 255], at);
+    if (x >= 248 && x < 342 && y >= 248 && y < 342) edit[at + 3] = 255;
+  }
+  const make = (role: 'source' | 'mask', data: Uint8Array): GeneralImageAsset =>
+    ({ name: role, id: role, role, ...encodeGeneralImagePixels(width, height, data)! });
+  const prompts: string[] = [];
+  const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+    const form = init?.body as FormData;
+    prompts.push(String(form.get('prompt')));
+    const file = form.get('image[]') as File;
+    const guideFile = form.get('mask') as File;
+    const raw = await decodePngPixels(new Uint8Array(await file.arrayBuffer()));
+    const guide = await decodePngPixels(new Uint8Array(await guideFile.arrayBuffer()));
+    for (let y = 0; y < raw.height; y++) for (let x = 0; x < raw.width; x++) {
+      const at = (y * raw.width + x) * 4;
+      if (guide.data[at + 3] !== 0) continue;
+      raw.data.set([133, 133, 133, 255], at);
+    }
+    return Response.json({ data: [{ b64_json: Buffer.from(encodeRgba8Png(raw)).toString('base64') }] });
+  });
+  const service = createOpenAIImageService({ apiKey: 'fixture-key', fetcher, maxCostMicrosPerCall: 500_000 });
+  const { paidPatchPrompt } = await import('./paidPatchPrompt');
+  const preformatted = paidPatchPrompt('Replace old badge with BrandY.', { kind: 'clean-plate', width: 256, height: 256 });
+  const req = {
+    version: GENERAL_IMAGE_PROTOCOL, taskId: 'crop-clean-plate', intentEpoch: 0,
+    source: make('source', marked), mask: make('mask', edit),
+    prompt: preformatted, cropOnly: true as const, quality: 'low' as const, maxCostMicros: 500_000,
+  };
+  await expect(service.imageEdit({ ...req, patchKind: 'bad-kind' as unknown as 'clean-plate' }, new AbortController().signal)).rejects.toMatchObject({
+    kind: 'input', dispatch: 'notSent', reason: 'invalid-input',
+  });
+  expect(prompts).toHaveLength(0);
+
+  await expect(service.imageEdit({ ...req, patchKind: 'clean-plate' }, new AbortController().signal)).resolves.toMatchObject({
+    measurements: { outsideFeatherMaxDelta: 0 },
+  });
+  expect(prompts).toHaveLength(1);
+  expect(prompts[0]!.length).toBeLessThanOrEqual(400);
+  expect(prompts[0]).toContain('Magnified crop (1024x1024 px) of a real photograph;');
+  expect(prompts[0]).toContain('Leave the masked area completely blank of text or logos.');
+  expect(prompts[0]).not.toContain('(256x256 px)');
+  expect(prompts[0]).not.toContain('BrandY');
+  expect((prompts[0]!.match(/Magnified crop \(/gu) ?? []).length).toBe(1);
+});

@@ -1,4 +1,5 @@
 import { isStructuralRemovalFill } from './structuralRemovalFill';
+import { isPaidPatchKind } from './paidPatchPrompt';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import { isExactDataRecord } from '@/lib/automation/guards';
 import { MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
@@ -639,10 +640,19 @@ export function parseSource(value: unknown): Source | null {
   }
   if (Object.hasOwn(value, 'generative')) {
     const v = readExactDataRecord(value, { required: ['generative'] });
-    const gen = v ? readExactDataRecord(v.generative, { required: ['prompt', 'refs'] }) : null;
+    const gen = v ? readExactDataRecord(v.generative, { required: ['prompt', 'refs'], optional: ['kind', 'defectKind'] }) : null;
     const refs = gen ? readDenseDataArray(gen.refs, LIMIT.maxGenerativeRefs) : null;
     if (!gen || !nonEmptyText(gen.prompt, LIMIT.maxGenerativePromptChars) || !refs || !refs.every(safeId)) return null;
-    return Object.freeze({ generative: Object.freeze({ prompt: gen.prompt, refs: Object.freeze([...refs]) }) });
+    if (gen.kind !== undefined && !isPaidPatchKind(gen.kind)) return null;
+    if (gen.defectKind !== undefined && (gen.kind !== 'surgical-repair' || !nonEmptyText(gen.defectKind, 80))) return null;
+    return Object.freeze({
+      generative: Object.freeze({
+        prompt: gen.prompt,
+        refs: Object.freeze([...refs]),
+        ...(gen.kind !== undefined ? { kind: gen.kind } : {}),
+        ...(typeof gen.defectKind === 'string' ? { defectKind: gen.defectKind } : {}),
+      }),
+    });
   }
   return null;
 }

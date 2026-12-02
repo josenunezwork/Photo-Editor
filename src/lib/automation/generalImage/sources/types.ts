@@ -1,6 +1,7 @@
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import type { OperationKind, Rgb, RgbCrop, Source } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { PaidPatchKind } from '@/lib/automation/generalImage/paidPatchPrompt';
 import type { SceneModel } from '@/lib/automation/generalImage/sceneModelTypes';
 import type { ROLE_PROGRAM_SCHEMA } from '@/lib/automation/generalImage/roleProgramTypes';
 
@@ -54,6 +55,7 @@ export interface WorkerGroundCompositeRequest {
 
 export interface GenerativeSourceRequest {
   readonly cropOnly?: true;
+  readonly patchKind?: PaidPatchKind;
   readonly prompt: string;
   readonly refs: readonly string[];
   readonly rgbCrop: RgbCrop;
