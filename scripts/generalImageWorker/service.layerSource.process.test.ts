@@ -698,6 +698,47 @@ describe('worker /v1/layer-source real loopback execution & refusal routing', ()
     expect(output.filter(outside)).toEqual(rgba.filter(outside));
   }, 30_000);
 
+  it('reports a calibrated hard shadow on the grounding route without altering the candidate', async () => {
+    const width = 192, height = 160;
+    const source = new Uint8Array(width * height * 4);
+    const subject = new Uint8Array(width * height);
+    const floor = new Uint8Array(subject.length);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const p = y * width + x;
+      const product = x >= 22 && x < 164 && y >= 28 && y < 96;
+      subject[p] = product ? 255 : 0;
+      floor[p] = y >= 96 ? 255 : 0;
+      source.set(product ? [60, 80, 120, 255] : [145, 145, 145, 255], p * 4);
+    }
+    const candidate = source.slice();
+    for (let y = 96; y < 99; y++) for (let x = 22; x < 164; x++) {
+      candidate.set([18, 18, 18, 255], (y * width + x) * 4);
+    }
+    const { worker } = await startLoopbackWorker({
+      runner: {
+        ...createRealPythonRunner(),
+        experiment: async () => ({
+          kind: 'candidate', pixels: encodeGeneralImagePixels(width, height, candidate)!,
+          report: { summary: 'Grounded fixture.', measurements: { groundApplied: 1 } },
+        }),
+      },
+      propose: async () => { throw new Error('Local grounding requires no model call.'); },
+    });
+    const result = await worker.runLayerSource!({
+      version: GENERAL_IMAGE_PROTOCOL, taskId: 'shadow-step', kind: 'ground-composite',
+      crop: encodeGeneralImagePixels(width, height, source)!,
+      subjectAlpha8Base64: Buffer.from(subject).toString('base64'),
+      floorAlpha8Base64: Buffer.from(floor).toString('base64'), harmonize: 0, contact: 0.6,
+    }, AbortSignal.timeout(30_000));
+    expect(result.kind).toBe('pixels');
+    if (result.kind !== 'pixels') throw new Error(result.reason);
+    expect(result.measurements.compositeReached).toBe(1);
+    expect(result.measurements.compositeFindings).toBeGreaterThan(0);
+    expect(result.measurements.kDarkSharpness).toBeGreaterThanOrEqual(8);
+    expect(decodeGeneralImagePixels(result.pixels)).toEqual(candidate);
+    console.info('Grounding inspection on a hard shadow', result.measurements);
+  });
+
   it('advertises only runnable worker Sources in X-Gimpshop-Layer-Sources and hides unbacked Sources from Plan', async () => {
     const seenScenes: Array<Record<string, unknown>> = [];
     const { worker, port } = await startLoopbackWorker({
