@@ -71,15 +71,31 @@ export function boundedRepairDelta(before: Raster, candidate: Raster, scope: Uin
 
 /** Check targeted error and local colour/edge errors against the same frozen substrate witness. */
 function improvesWitness(
-  before: Raster, candidate: Raster, reference: Raster, referenceMask: Uint8Array, finding: DamageFinding, changed: Uint8Array,
+  before: Raster,
+  candidate: Raster,
+  reference: Raster,
+  referenceMask: Uint8Array,
+  finding: DamageFinding,
+  changed: Uint8Array,
+  observedReferenceMask?: Uint8Array,
 ): boolean {
   let targetBefore = 0, targetAfter = 0;
+  let changedTargetBefore = 0, changedTargetAfter = 0, changedTargetCount = 0;
   const gradient = [{ previous: 0, next: 0, edges: 0 }, { previous: 0, next: 0, edges: 0 }];
+  const anchored = [{ previous: 0, next: 0, edges: 0 }, { previous: 0, next: 0, edges: 0 }];
+  const occludedInterior = [{ previous: 0, next: 0, edges: 0 }, { previous: 0, next: 0, edges: 0 }];
   for (let p = 0; p < finding.defectSubMask.length; p++) {
     const i = p * 4;
     if (finding.defectSubMask[p]) {
-      targetBefore += rgbDistance(before.data, i, reference.data, i);
-      targetAfter += rgbDistance(candidate.data, i, reference.data, i);
+      const priorTarget = rgbDistance(before.data, i, reference.data, i);
+      const nextTarget = rgbDistance(candidate.data, i, reference.data, i);
+      targetBefore += priorTarget;
+      targetAfter += nextTarget;
+      if (changed[p]) {
+        changedTargetBefore += priorTarget;
+        changedTargetAfter += nextTarget;
+        changedTargetCount++;
+      }
     }
     if (!changed[p]) continue;
     if (!referenceMask[p]) return false;
@@ -87,6 +103,7 @@ function improvesWitness(
     const next = rgbDistance(candidate.data, i, reference.data, i);
     if (next > prior + 0.5) return false;
     const x = p % before.width;
+    const pixelObserved = Boolean(observedReferenceMask?.[p]);
     for (const [dx, dy] of WITNESS_AXES) {
       if (x + dx < 0 || x + dx >= before.width) continue;
       const q = p + dx + dy * before.width;
@@ -95,14 +112,30 @@ function improvesWitness(
       const expected = encodedLuma(reference.data, i) - encodedLuma(reference.data, j);
       const previousError = Math.abs(encodedLuma(before.data, i) - encodedLuma(before.data, j) - expected);
       const candidateError = Math.abs(encodedLuma(candidate.data, i) - encodedLuma(candidate.data, j) - expected);
-      const axis = gradient[dx ? 0 : 1]!;
+      const axisIndex = dx ? 0 : 1;
+      const axis = gradient[axisIndex]!;
       axis.previous += previousError;
       axis.next += candidateError;
       axis.edges++;
+      if (observedReferenceMask) {
+        const bucket = pixelObserved || observedReferenceMask[q] ? anchored[axisIndex]! : occludedInterior[axisIndex]!;
+        bucket.previous += previousError;
+        bucket.next += candidateError;
+        bucket.edges++;
+      }
     }
   }
-  return targetBefore > 0 && targetAfter <= 0.8 * targetBefore
-    && gradient.every(axis => axis.next <= axis.previous + 0.5 * axis.edges);
+  if (!(targetBefore > 0 && targetAfter <= 0.8 * targetBefore)) return false;
+  // Inside an occluded gap, both the flat missing-rail hole and the 1D interpolated reference have
+  // near-zero interior luma gradient, so comparing interior deltas against the hole rejects natural
+  // anti-aliased rebuilds. Keep strict seam continuity on observed-anchored edges and bound interior
+  // roughness by the per-pixel correction achieved so checkerboards and stripes still fail.
+  if (finding.occluded && observedReferenceMask && anchored[0]!.edges + anchored[1]!.edges > 0) {
+    if (!anchored.every(axis => axis.next <= axis.previous + 0.5 * axis.edges)) return false;
+    const meanReduction = changedTargetCount > 0 ? Math.max(0, (changedTargetBefore - changedTargetAfter) / changedTargetCount) : 0;
+    return occludedInterior.every(axis => axis.next <= Math.max(axis.previous + 0.5 * axis.edges, meanReduction * 0.5 * axis.edges));
+  }
+  return gradient.every(axis => axis.next <= axis.previous + 0.5 * axis.edges);
 }
 
 function witnessPatch(
@@ -149,7 +182,7 @@ export function validatePaidSurgicalRepair(
     }
   }
   const delta = boundedRepairDelta(checkpoint, raster, scope);
-  if (!delta?.peak || !improvesWitness(checkpoint, raster, reference, referenceMask, finding, delta.changed)) return null;
+  if (!delta?.peak || !improvesWitness(checkpoint, raster, reference, referenceMask, finding, delta.changed, observedReferenceMask)) return null;
   // The source-backed witness also makes a restored photographed edge distinguishable from a new stamp.
   const hardware = measureGenerativeHallucination(reference, raster, scope, landmarks, markCore);
   if (hardware.landmarksCorrupted || hardware.hallucinationFlagged) return null;
