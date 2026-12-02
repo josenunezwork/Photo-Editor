@@ -690,6 +690,16 @@ function replaceLayerCandidateInProgram(
 }
 
 // ── 2. Plan and follow-up ───────────────────────────────────────────────────
+function admitsInitialGenerativeSource(goal: string): boolean {
+  const request = goal.trim().replace(/^(?:(?:can|could|would) you\s+)?(?:please\s+)?/iu, '');
+  // An explicit request to use the image model carries authority beyond its availability.
+  if (/^use\s+(?:the\s+)?(?:image (?:service|model)|generative (?:AI|fill))\b/iu.test(request)) return true;
+  return !(isRemovalRequest(request) || requestedRecolorTarget(request) !== null
+    || readLocalFrameRequest(request) !== null || readLocalResizeRequest(request) !== null
+    || /^(?:paint out|hide|cover up|wipe|recolou?r|brighten|darken|adjust|tone|crop|frame|straighten|upscale|cut[ -]?out|studio[ -]cutout)\b/iu.test(request)
+    || /^replace\b[^.!?]*\b(?:badge|label|logo|watermark|attached|provided)\b/iu.test(request));
+}
+
 /**
  * Thin LayerProgram flow controller (§3 Flow):
  * 1. Plan (or 0-token parametric / 1-call model Diff)
@@ -746,15 +756,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   const baseResolveMatte = input.resolveMatte ?? defaultResolveMatte;
   const resolveMatte = adaptResolveMatteForRunner(baseResolveMatte);
   const prefersLocalRemoval = imageServicesAllowed && scene.markRemoval === true;
-  const requestedEdit = (input.steerDirection ?? goal).trim().replace(/^(?:(?:can|could|would) you\s+)?(?:please\s+)?/iu, '');
-  const localEdit = isRemovalRequest(requestedEdit) || requestedRecolorTarget(requestedEdit) !== null
-    || readLocalFrameRequest(requestedEdit) !== null || readLocalResizeRequest(requestedEdit) !== null
-    || /^(?:paint out|hide|cover up|wipe|recolou?r|brighten|darken|adjust|tone|crop|frame|straighten|upscale|cut[ -]?out|studio[ -]cutout)\b/iu.test(requestedEdit)
-    || /^replace\b[^.!?]*\b(?:badge|label|logo|watermark|attached|provided)\b/iu.test(requestedEdit);
-  // Explicit selection of the image model is a separate user action from approving its availability.
-  const requestedModel = /^use\s+(?:the\s+)?(?:image (?:service|model)|generative (?:AI|fill))\b/iu.test(requestedEdit);
   const initialImageServicesAllowed = imageServicesAllowed && input.initialGenerativeAdmission === true
-    && (!localEdit || requestedModel);
+    && admitsInitialGenerativeSource(input.steerDirection ?? goal);
   const sourcePort = input.runSource ?? defaultRunSource;
   const paidCache = input.paidPatchCache ?? createPaidPatchCache();
   const recipient = input.paidPatchRecipient ?? '';
