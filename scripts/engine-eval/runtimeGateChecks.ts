@@ -691,7 +691,7 @@ async function runTurn1LocalFirstAndCropHoldCheck(): Promise<RuntimeGateCheckRes
           summary: 'Mock regional crop edit.',
           measurements: { outsideFeatherMaxDelta: 0 },
           chargedMicros: 48_000,
-          costStatus: 'measured' as const,
+          costStatus: 'reported' as const,
         };
       },
     }));
