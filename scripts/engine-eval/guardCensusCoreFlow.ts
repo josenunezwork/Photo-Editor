@@ -741,6 +741,7 @@ export async function measureAskMarkReplaceReachability(): Promise<AskMarkReplac
     workingSize: { width, height },
     nativeSize: { width, height },
     listParts: () => ['panel', 'old-mark'],
+    listPicks: () => [],
     getPartMeta: ref => {
       if ('part' in ref && ref.part === 'old-mark') {
         return {

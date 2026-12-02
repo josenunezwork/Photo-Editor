@@ -370,7 +370,7 @@ export interface RecordedLayerMatteCapture {
   readonly roi: EvalBox;
   readonly workingSize: Readonly<{ width: number; height: number }>;
   readonly reliable: boolean;
-  readonly edge?: 'closed' | 'open';
+  readonly edge?: 'open' | 'bounded';
 }
 
 export interface RecordedCompetitionRankPick {

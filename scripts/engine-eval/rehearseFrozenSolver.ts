@@ -440,6 +440,8 @@ function buildFrozenAtlasAndResolver(
   const atlas: PartAtlas = {
     workingSize,
     nativeSize,
+    listParts: () => [...maskByPartId.keys()],
+    listPicks: () => [],
     getMask(ref, grid) {
       if ('part' in ref && ref.part === 'whole-photo') {
         return grid === 'working' ? wholeWorking : wholeNative;

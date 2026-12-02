@@ -219,12 +219,22 @@ export function countTargetBoxChangedPx(
   return report.insideTarget?.changedGt0 ?? null;
 }
 
+function extractNamedChecks(side: AbPairResult['absolute']['left']): readonly { readonly id: string; readonly pass: boolean }[] {
+  if (!side || !Array.isArray(side.checks)) return [];
+  const out: { readonly id: string; readonly pass: boolean }[] = [];
+  for (const item of side.checks) {
+    if (typeof item === 'object' && item !== null && 'id' in item && 'label' in item) {
+      out.push({ id: item.id, pass: item.label === 'pass' });
+    }
+  }
+  return out;
+}
+
 function orderedCheckIds(rows: readonly AbPairResult[]): string[] {
   const seen = new Set<string>();
   for (const row of rows) {
     for (const side of [row.absolute.left, row.absolute.right]) {
-      if (!side) continue;
-      for (const check of side.checks) seen.add(check.id);
+      for (const check of extractNamedChecks(side)) seen.add(check.id);
     }
   }
   const preferred = PREFERRED_CHECK_ORDER.filter(id => seen.has(id));
@@ -238,10 +248,9 @@ function checkScoreForSide(
   checkId: string,
 ): number | null {
   if (!delivered) return 0;
-  if (!side) return null;
-  const verdict = side.checks.find(check => check.id === checkId);
+  const verdict = extractNamedChecks(side).find(check => check.id === checkId);
   if (!verdict) return null;
-  return verdict.label === 'pass' ? 1 : 0;
+  return verdict.pass ? 1 : 0;
 }
 
 function summarizeCohort(

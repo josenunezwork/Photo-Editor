@@ -82,7 +82,7 @@ it('captures parseable LayerProgram JSON and per-layer matte PNG from a --bench-
   }));
 
   const port = await pickFreePort();
-  const childEnv = { ...process.env, VITE_AGENTIC_BUILD: 'true' };
+  const childEnv: NodeJS.ProcessEnv = { ...process.env, VITE_AGENTIC_BUILD: 'true' };
   delete childEnv.VITEST;
   const { stdout, stderr } = await execFileAsync(
     process.execPath,
