@@ -122,6 +122,10 @@ it.each(STATES)('renders %s honestly', (state, connection, working, buttons) => 
   expect(screen.getAllByRole('status')[0]!.textContent).toBe(ENGINE_CONNECTION_STATES[state].sentence);
   expect(screen.queryAllByRole('button').filter(button => !button.closest('details:not([open])')).map(button => button.textContent)).toEqual(buttons);
   for (const other of Object.values(ENGINE_CONNECTION_STATES)) if (other.sentence !== ENGINE_CONNECTION_STATES[state].sentence) expect(screen.queryByText(other.sentence)).toBeNull();
+  // A ready or working engine never wears Ask's orange or the danger red, which read as an error at dot size.
+  const dot = container.querySelector('[data-engine-connection-dot]')!;
+  expect(dot.className).not.toMatch(/\bbg-(?:ask|danger)\b/u);
+  expect(dot.className).toContain(state === 'connected' || state === 'working' ? 'bg-success' : 'bg-muted');
 });
 
 

@@ -110,7 +110,7 @@ function measureLaplacianRms(pixels: Uint8Array, x0: number, y0: number, x1: num
   return Math.sqrt(sum / Math.max(1, count));
 }
 
-it('integrates smooth seams with contour-colour Poisson and restores spectral grain on harmonize/repair with 0 outside delta', () => {
+it.each([undefined, 'paste-harmonize'] as const)('integrates contour-colour seams and restores spectral grain with 0 outside delta (%s)', patchKind => {
   let seed = 613;
   const rand = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 0x100000000 - 0.5; };
   // Real-like camera-grained panel (outside ~152, sigma ~ 1.0 sRGB) with an 18-level shifted smooth patch inside the mask.
@@ -130,7 +130,8 @@ it('integrates smooth seams with contour-colour Poisson and restores spectral gr
     source: shifted.slice(), frame: shifted.slice(), mask, width, height,
     target: { source: shifted.slice(), mask, width, height },
     focus: null, fullFrame: true, gateMode: 'off', targetRects: null,
-    prompt: 'Harmonize the pasted layer tone and repair the seam step.',
+    patchKind,
+    prompt: patchKind ? 'Edit the highlighted area.' : 'Harmonize the pasted layer tone and repair the seam step.',
   });
 
   const afterSeamP95 = measureBoundaryStepP95(result.pixels, mask, width, height);
@@ -149,7 +150,8 @@ it('integrates smooth seams with contour-colour Poisson and restores spectral gr
     source: truth.slice(), frame: truth.slice(), mask, width, height,
     target: { source: truth.slice(), mask, width, height },
     focus: null, fullFrame: true, gateMode: 'off', targetRects: null,
-    prompt: 'Harmonize the pasted layer tone and repair the seam step.',
+    patchKind,
+    prompt: patchKind ? 'Edit the highlighted area.' : 'Harmonize the pasted layer tone and repair the seam step.',
   });
   expect(Buffer.from(sham.pixels).equals(Buffer.from(truth))).toBe(true);
   expect(sham.measurements.seamBlendDrivenSamples).toBeUndefined();

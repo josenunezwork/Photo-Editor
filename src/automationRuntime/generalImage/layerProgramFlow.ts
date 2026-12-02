@@ -1298,7 +1298,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
 
     const defectKind = paid.evidence.finding.kind;
     const source: PaidSource = { generative: { kind: 'surgical-repair', defectKind,
-      prompt: `Reconstruct the damaged ${describeSurgicalDefect(defectKind)} to match the surrounding photograph.`, refs: [] } };
+      prompt: `Reconstruct ${describeSurgicalDefect(defectKind)}.`, refs: [] } };
     registerPaidMarkSource(source, { roi: crop.roi, alpha });
     admittedPaidSource = source;
     spentRemovalLayers.add(layer.id);

@@ -13,7 +13,7 @@ import { createExperimentalGeminiFullFrameImageService, createGeminiFullFrameIma
 import { createInMemoryImageReservationLedger } from './imageReservationLedger';
 import { ImageServiceFailure, isImageQuotaRefusal } from './imageServiceFailure';
 import { createPaidImageCallRunner, getAdapterSettlementEvidence } from './paidImageCall';
-import { geminiImageCostBound, geminiImagePublishedPrice } from './imagePrices';
+import { geminiImageCostBound, geminiImagePublishedPrice, geminiRegional2KCostBound, geminiRegionalLowCostBound } from './imagePrices';
 import { createGeminiFrameMapping, mapGeminiFullFrame, pasteGeminiFullFrame, prepareGeminiFullFrame } from './geminiFrameMapping';
 import { restoreGenerativeDetail } from './generativeDetailRestoration';
 import { guardGenerativeDetail } from './localDetailGuard';
@@ -269,11 +269,18 @@ describe('Gemini scope-specific pricing', () => {
     }, () => adapter.imageEdit(scoped, signal()))).rejects.toMatchObject({ dispatch: 'sent' });
     const posts = fetcher.mock.calls.filter(([, init]) => init?.method === 'POST');
     expect(posts).toHaveLength(1);
-    expect(JSON.parse(String(posts[0]![1]?.body))).toMatchObject({
-      input: [{ type: 'text' }, { type: 'image' }, { type: 'text' }, { type: 'image' }],
+    const body = JSON.parse(String(posts[0]![1]?.body)) as { input: Array<{ type: string; text?: string }> };
+    expect(body).toMatchObject({
+      input: [{ type: 'text', text: expect.stringMatching(/^Image 1:/u) }, { type: 'image' },
+        { type: 'text', text: expect.stringMatching(/^Image 2:/u) }, { type: 'image' },
+        { type: 'text', text: expect.stringMatching(/^Generate the edited/u) }],
       generation_config: { max_output_tokens: 2048, thinking_level: 'minimal', tool_choice: 'none' },
       response_format: { image_size: imageSize },
     });
+    const dimensions = /\((\d+)x(\d+) px\)/u.exec(body.input[0]!.text!)!;
+    const textBytes = body.input.reduce((total, part) => total + Buffer.byteLength(part.text ?? ''), 0);
+    const costBound = imageSize === '1K' ? geminiRegionalLowCostBound : geminiRegional2KCostBound;
+    expect(quote).toBe(costBound(model, Number(dimensions[1]), Number(dimensions[2]), textBytes));
     expect(quote).toBeGreaterThan(0);
     expect(quote).toBeLessThanOrEqual(allowance);
     fetcher.mockClear();

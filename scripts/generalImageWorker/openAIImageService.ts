@@ -12,7 +12,7 @@ import type { GeneralImageImageReceipt, GeneralImagePartialPreviewListener, Gene
 import { runWorkerRaster } from './computePool';
 import { cropGeminiFocusWindow, geminiFocusWindowMeasurements, mapGeminiFullFrame, planGeminiFocusWindow, prepareGeminiFullFrame, registerGeminiCarrierFrame, type GeminiFocusWindow } from './geminiFrameMapping';
 import { capPaidCarrierMeasurements, composePaidCarrierResult } from './composePaidCarrierResult';
-import { detectPaidPatchKind, isPaidPatchKind, paidPatchPrompt } from './paidPatchPrompt';
+import { detectPaidPatchKind, isPaidPatchKind, openAIPaidPatchPrompt, paidPatchPrompt, PaidPatchSubjectError } from './paidPatchPrompt';
 import { requestTargetRects } from './targetBoxes';
 import { openAIImageActualCost, openAIImageCostBound, openAIImageInputTokenBound, openAIImagePricingBasis, openAIImageTextTokenEstimate, openAIImageUsage, OPENAI_IMAGE_MODELS } from './imagePrices';
 import { ImageServiceFailure, imageFailureForStatus, markImageQuotaRefusal } from './imageServiceFailure';
@@ -231,7 +231,7 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
     const configuredCap = options.maxCostMicrosPerCall;
     if (!finiteInteger(request.maxCostMicros, 1, Number.MAX_SAFE_INTEGER)) throw new ImageServiceFailure('input', 'notSent', 'The image service request cannot reserve its disclosed cost ceiling.');
     const { geometry, sourcePixels, localMask, focus, carrierWidth, carrierHeight, windowSource, windowMask, uploadMask, requestedQuality, streamPartials, form, referenceSizes, providerImageBytes } =
-      await runWorkerRaster(signal, () => {
+      await runWorkerRaster(signal, async () => {
         const geometry = imageEditGeometry(request.source.width, request.source.height);
         const sourcePixels = decodeGeneralImagePixels(request.source);
         const localMask = request.mask === null ? null : decodeGeneralImagePixels(request.mask);
@@ -252,11 +252,11 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
         const form = new FormData();
         form.set('model', model);
         form.set('prompt', request.cropOnly || resolvedPatchKind !== undefined
-          ? paidPatchPrompt(request.prompt, {
+          ? openAIPaidPatchPrompt(paidPatchPrompt(request.prompt, {
               ...(resolvedPatchKind ? { kind: resolvedPatchKind } : {}),
               width: carrierWidth,
               height: carrierHeight,
-            })
+            }))
           : focus
           ? `This image is a magnified crop of a larger photo that continues past every edge. Keep exact framing, object positions, scale and perspective; do not invent new framing, borders, edges, transparency grid, letterbox or inset. Do not zoom, crop, rotate, or reframe. Apply this edit: ${request.prompt}`
           : `The photo occupies x=${geometry.x}, y=${geometry.y}, width=${request.source.width}, height=${request.source.height} in this edge-extended canvas. Keep that exact frame and every object position. Return a full-bleed photograph, never a border, transparency grid, letterbox or inset. Do not zoom, crop, rotate, or reframe. Apply this edit: ${request.prompt}`);
@@ -279,7 +279,10 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
         const providerImageBytes = [...form.getAll('image[]'), form.get('mask')]
           .reduce<number>((total, entry) => total + (entry instanceof Blob ? entry.size : 0), 0);
         return { geometry, sourcePixels, localMask, focus, carrierWidth, carrierHeight, windowSource, windowMask, uploadMask, requestedQuality, streamPartials, form, referenceSizes, providerImageBytes };
-      }).catch(error => { throw error instanceof ImageServiceFailure ? error : new ImageServiceFailure('unknown', 'notSent'); });
+      }).catch(error => {
+        if (error instanceof PaidPatchSubjectError) throw new ImageServiceFailure('input', 'notSent', error.message, undefined, 'invalid-input');
+        throw error instanceof ImageServiceFailure ? error : new ImageServiceFailure('unknown', 'notSent');
+      });
     if (signal.aborted) throw new ImageServiceFailure('unknown', 'notSent');
     const width = request.source.width;
     const height = request.source.height;

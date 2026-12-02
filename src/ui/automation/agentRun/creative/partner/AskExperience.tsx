@@ -7,7 +7,7 @@ import { askEditorCommands } from '@/lib/command/askEditorCommands';
 import { isSpotHealRequest, readRetouchRemoveTarget } from '@/lib/command/spotHealRequest';
 import { AskEditorTools } from './AskEditorTools';
 import { Fragment, Suspense, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type Ref } from 'react';
-import { ASK_SHORTCUT_HINTS, askKeyAction, askKeyEndsBefore } from '@/lib/shell/askKeys';
+import { ASK_SHORTCUT_HINTS, askEscapeClosesOverlay, askKeyAction, askKeyEndsBefore } from '@/lib/shell/askKeys';
 import { shortcutDisplayLabel } from '@/lib/shell/keymap';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import { assignmentInputContextsMatchV1 } from '@/automationRuntime/creativePartner/assignmentLifecycle';
@@ -969,15 +969,24 @@ export function AskExperience(props: AskExperienceProps) {
   // Options, the starter looks. A key with nothing of Ask's to act on is not consumed, so it keeps its old meaning.
   const onAskKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.defaultPrevented || taskWorkspaceActive || setReviewOpen) return;
-    const action = askKeyAction({ key: event.key, metaKey: event.metaKey, ctrlKey: event.ctrlKey, altKey: event.altKey, target: event.target,
-      isComposing: event.nativeEvent.isComposing, keyCode: event.nativeEvent.keyCode }, event.currentTarget);
+    const keyEvent = { key: event.key, metaKey: event.metaKey, ctrlKey: event.ctrlKey, altKey: event.altKey, target: event.target,
+      isComposing: event.nativeEvent.isComposing, keyCode: event.nativeEvent.keyCode };
+    const action = askKeyAction(keyEvent, event.currentTarget);
+    // The open 1:1 loupe is what Escape closes first, from the Ask box as from the draft bar; the draft under it stays,
+    // and the next Escape leaves the box or discards as before. Open More Options and active marking keep theirs.
+    const options = optionsRef.current;
+    const inOptions = Boolean(options?.open && event.target instanceof Node && options.contains(event.target));
+    if (draftOnPhoto && !inOptions && activeAskArea.toolMode === 'idle' && askEscapeClosesOverlay(keyEvent, event.currentTarget)
+      && seamLoupeRef.current?.close()) {
+      event.preventDefault();
+      return;
+    }
     if (action === 'leave-field') {
       if (activeAskArea.toolMode !== 'idle') return;
       if (draftOnPhoto && draftBarRef.current) { event.preventDefault(); draftBarRef.current.focus({ preventScroll: true }); return; }
       if (presentation === 'column') returnFocusToCanvas(event);
     } else if (action === 'discard') {
-      const options = optionsRef.current;
-      if (options?.open && event.target instanceof Node && options.contains(event.target)) { event.preventDefault(); closeOptions(); return; }
+      if (inOptions) { event.preventDefault(); closeOptions(); return; }
       // The canvas overlay cancels active marking before Escape can discard a draft.
       if (activeAskArea.toolMode !== 'idle') return;
       if (!draftOnPhoto) {
@@ -985,8 +994,6 @@ export function AskExperience(props: AskExperienceProps) {
         return;
       }
       event.preventDefault();
-      // The open 1:1 loupe is what Escape closes; the draft under it stays.
-      if (seamLoupeRef.current?.close()) return;
       // The composer hands focus to the draft bar on Escape. Holding the key must end at that handoff.
       if (!event.repeat && !discardDisabled) discardDraft();
     } else if (action === 'keep') {

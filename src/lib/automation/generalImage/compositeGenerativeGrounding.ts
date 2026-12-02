@@ -18,7 +18,6 @@ export const COMPOSITE_IRRADIANCE_SIGMA_FRACTION = 0.04;
 /** Regularization floor preventing division instability in near-black shadow interiors. */
 export const COMPOSITE_IRRADIANCE_EPS = 0.005;
 /** Upper character limit for the positive Role-2 composite-relight prompt template. */
-export const COMPOSITE_RELIGHT_PROMPT_MAX_CHARS = 400;
 
 const MIN_COLOR_LINE_SEPARATION_SQ = 0.0025;
 const REGISTRATION_MIN_ANCHORS = 16;
@@ -143,16 +142,6 @@ export interface FuseCompositeGenerativeGroundingResult {
     readonly b13ShadowBlended: number;
     readonly adversarialOutsideBlocked: number;
   }>;
-}
-
-/** Builds the canonical Role-2 `composite-relight` prompt (`<= 400` chars) with exact crop framing lock. */
-export function buildCompositeRelightPrompt(width: number, height: number): string {
-  const w = Math.max(1, Math.round(width));
-  const h = Math.max(1, Math.round(height));
-  const prompt = `Magnified crop (${w}x${h} px) of a real photograph; keep exact framing, scale, and every pixel outside the white mask unchanged. Inside the mask, ground the subject onto the surface with physically accurate contact occlusion, directional cast shadow, and ambient colour wrap matching the scene light. Do not move or reshape the subject.`;
-  return prompt.length <= COMPOSITE_RELIGHT_PROMPT_MAX_CHARS
-    ? prompt
-    : prompt.slice(0, COMPOSITE_RELIGHT_PROMPT_MAX_CHARS);
 }
 
 function assertMaskSize(width: number, height: number, length: number, label: string): void {

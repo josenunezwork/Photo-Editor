@@ -1,7 +1,7 @@
 import { generalImagePartialMask } from './generalImagePartialMask';
 import { generalImageResultPlacement } from './generalImageResultPlacement';
 import { useCandidateImageUrl } from './useCandidateImageUrl';
-import { useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from 'react';
+import { useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MutableRefObject, type ReactNode, type Ref } from 'react';
 import { createPortal } from 'react-dom';
 import { GeneralImagePaidHoldDisclosure } from './generalImagePaidDisclosure';
 import { GeneralImageRetry } from './GeneralImageRetry';
@@ -67,6 +67,8 @@ export interface GeneralImageCanvasReview {
   readonly element: HTMLElement;
   readonly before: boolean;
   readonly holdBefore: (held: boolean) => void;
+  /** Closes the open 1:1 loupe; false when it was not open. Escape closes it before Escape can discard the result. */
+  readonly closeLoupe?: () => boolean;
 }
 
 export interface GeneralImageDraftComparisonControl {
@@ -529,6 +531,7 @@ function GeneralImageCanvasLoupe({
   enhancedPixels,
   beforeHeld,
   popoverPositionClass,
+  closeRef,
 }: Readonly<{
   source: GeneralImagePixels;
   candidate: GeneralImagePixels;
@@ -536,10 +539,24 @@ function GeneralImageCanvasLoupe({
   enhancedPixels?: GeneralImagePixels | null;
   beforeHeld: boolean;
   popoverPositionClass: string;
+  closeRef: MutableRefObject<(() => boolean) | null>;
 }>) {
   const id = useId();
   const toggleRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
+  const openRef = useRef(open);
+  openRef.current = open;
+  // The review keys read this when Escape arrives from anywhere in Ask, so the loupe closes before the draft is discarded.
+  useEffect(() => {
+    const close = () => {
+      if (!openRef.current) return false;
+      openRef.current = false;
+      setOpen(false);
+      return true;
+    };
+    closeRef.current = close;
+    return () => { if (closeRef.current === close) closeRef.current = null; };
+  }, [closeRef]);
   const [mode, setMode] = useState<LoupeViewMode>('after');
   const [snapshot, setSnapshot] = useState<CanvasLoupeUrls | null>(null);
   const dpr = useEditorStore(state => state.canvasSize.dpr) || 1;
@@ -593,6 +610,13 @@ function GeneralImageCanvasLoupe({
       aria-controls={id}
       title={COPY.loupeOpen}
       onClick={() => setOpen(value => !value)}
+      onKeyDown={event => {
+        // A click leaves focus here, so Escape from the button belongs to the open loupe, never to Discard.
+        if (!open || event.key !== 'Escape' || event.nativeEvent.isComposing) return;
+        event.preventDefault();
+        event.stopPropagation();
+        setOpen(false);
+      }}
     >
       {COPY.loupeShort}
     </button>
@@ -673,6 +697,8 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
   const id = useId();
   const layerRef = useRef<HTMLElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
+  const barRowRef = useRef<HTMLDivElement>(null);
+  const closeLoupeRef = useRef<(() => boolean) | null>(null);
   const retryButtonRef = useRef<HTMLButtonElement>(null);
   const keepHoverRef = useRef(false);
   const keepFocusRef = useRef(false);
@@ -788,7 +814,7 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
   const showControls = presented && controlsOnPhoto;
   const canReview = showControls && !swapPending;
   useImperativeHandle(reviewRef, () => showControls && layerRef.current
-    ? { element: layerRef.current, before, holdBefore: held => holdBefore('shortcut', held) }
+    ? { element: layerRef.current, before, holdBefore: held => holdBefore('shortcut', held), closeLoupe: () => closeLoupeRef.current?.() ?? false }
     : null);
   usePresentedReport(showControls ? shown?.candidateId ?? null : null, null, onPresentedChange);
   usePresentedReport(swapPending, false, onSwapPendingChange);
@@ -798,7 +824,11 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
     const measure = () => {
       const bar = barRef.current;
       if (!bar) return;
-      const next = { width: host.clientWidth, height: host.clientHeight, barWidth: bar.offsetWidth, barHeight: bar.offsetHeight };
+      // Placement reads the button row's height only (generalImageResultPlacement), so a status line cannot move the bar.
+      const style = getComputedStyle(bar);
+      const chrome = ['paddingTop', 'paddingBottom', 'borderTopWidth', 'borderBottomWidth'] as const;
+      const rowHeight = barRowRef.current ? barRowRef.current.offsetHeight + chrome.reduce((sum, key) => sum + (parseFloat(style[key]) || 0), 0) : bar.offsetHeight;
+      const next = { width: host.clientWidth, height: host.clientHeight, barWidth: bar.offsetWidth, barHeight: rowHeight };
       setBounds(previous => Object.keys(next).every(key => next[key as keyof typeof next] === previous[key as keyof typeof next]) ? previous : next);
     };
     measure();
@@ -851,7 +881,9 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
       <span className="font-medium">{COPY.keepingOnPhoto}</span>
       {keepProgress !== null && keepProgress > 0 ? <span className="numeric text-secondary">{COPY.keepingPercent(keepProgress * 100)}</span> : null}
     </div> : null}
-    {showControls ? <div ref={barRef} data-general-image-canvas-result-bar="true" style={placement} className="pointer-events-auto absolute z-[12] grid w-max max-w-[calc(100%-1rem)] gap-1 rounded-floating border border-border bg-panel-raised p-1 shadow-xl">
+    {showControls ? <div ref={barRef} data-general-image-canvas-result-bar="true" data-general-image-result-grow={placement.grow}
+      style={placement.grow === 'down' ? { left: placement.left, top: placement.top } : { left: placement.left, bottom: Math.max(0, bounds.height - placement.top - bounds.barHeight) }}
+      className={`pointer-events-auto absolute z-[12] flex w-max max-w-[calc(100%-1rem)] gap-1 rounded-floating border border-border bg-panel-raised p-1 shadow-xl ${placement.grow === 'down' ? 'flex-col' : 'flex-col-reverse'}`}>
       {(draftComparison || settledSpendLabel || outsidePreservedVerified) ? (
         <div
           data-general-image-draft-meta="true"
@@ -912,7 +944,7 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
           ) : null}
         </div>
       ) : null}
-      <div className="flex items-center gap-1">
+      <div ref={barRowRef} className="flex items-center gap-1">
         <button type="button" className={compactResultClass(ASK_CONTROL_CLASS)} aria-pressed={before} title={askKeyTitle(COPY.holdBefore, ASK_ARIA_KEYS.before)} aria-keyshortcuts={ASK_ARIA_KEYS.before}
           onPointerDown={event => { if (event.button !== 0) return; event.currentTarget.setPointerCapture?.(event.pointerId); holdBefore('button', true); }}
           onPointerUp={() => holdBefore('button', false)} onPointerCancel={() => holdBefore('button', false)} onLostPointerCapture={() => holdBefore('button', false)} onBlur={() => holdBefore('button', false)}
@@ -926,6 +958,7 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
           enhancedPixels={loupeEnhancedPixels}
           beforeHeld={before}
           popoverPositionClass={placement.top > bounds.height / 2 ? 'bottom-full mb-12' : 'top-full mt-2'}
+          closeRef={closeLoupeRef}
         /> : null}
         {keepLabel ? <button type="button" aria-describedby={keepDescriptionId} className={compactResultClass(criticWarning ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS)} disabled={busy || swapPending || before || !!keepBlockedReason} onClick={onKeep}
           onPointerEnter={() => { keepHoverRef.current = true; reportKeepInteraction(); }}

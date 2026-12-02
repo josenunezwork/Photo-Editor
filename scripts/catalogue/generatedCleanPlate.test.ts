@@ -56,7 +56,10 @@ it('runs the production Gemini envelope through G01 and all finish stages, with 
   expect(plan.roi.x).toBeGreaterThan(0);
   const body = JSON.parse(buildGeminiInteractionsRequestBody(plan.payload));
   expect(body).toMatchObject({ store: false, tools: [], response_format: { type: 'image', image_size: '1K' } });
-  expect(body.input.filter((part: { type: string }) => part.type === 'image')).toHaveLength(2);
+  expect(body.input.map((part: { type: string }) => part.type)).toEqual(['text', 'image', 'text', 'image', 'text']);
+  expect(body.input.at(-1).text).toBe(plan.payload.prompt);
+  expect(plan.payload.prompt).toMatch(new RegExp(`^Generate the edited ${plan.payload.carrierWidth}x${plan.payload.carrierHeight} px`, 'u'));
+  expect(plan.payload.prompt).toContain('restoring printed labels to their original untinted colours');
   const returned: Raster = { width: plan.payload.carrierWidth, height: plan.payload.carrierHeight,
     data: new Uint8Array(plan.payload.carrierWidth * plan.payload.carrierHeight * 4) };
   for (let offset = 0; offset < returned.data.length; offset += 4) returned.data.set([123, 108, 111, 255], offset);

@@ -37,6 +37,12 @@ export interface GeneralImageTaskControllerOptions {
     ) => GeneralImageDeliveryGateResult | Promise<GeneralImageDeliveryGateResult>;
   }>;
   readonly includeLocalVariants?: boolean;
+  /**
+   * Gives the page a turn right after a draft is staged, before its alternatives and checks run in the same flow, so the
+   * draft is painted on the photo instead of waiting behind them in one long main-thread task. The screen passes it;
+   * batch and test callers leave it out and run straight through.
+   */
+  readonly yieldAfterDraft?: () => Promise<unknown>;
   /** Single-photo Ask can ask the person when a shared review cannot represent the choices. */
   readonly allowSharedGroundingQuestion?: boolean;
   readonly upscale?: GeneralImageUpscaler;

@@ -1,3 +1,4 @@
+import { paidPatchPrompt } from '@/lib/automation/generalImage/paidPatchPrompt';
 import * as jpeg from 'jpeg-js';
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
@@ -123,7 +124,7 @@ function makeGenerativeRequest(item: ReturnType<typeof makeRailCase>) {
   return {
     cropOnly: true as const,
     patchKind: 'surgical-repair' as const,
-    prompt: 'Magnified crop (74x32 px) of a photograph; keep exact framing, scale, and every pixel outside the white mask unchanged. Inside the small white repair mask, reconstruct the damaged broken-rail-or-silhouette so crossing rails, panel edges, tone, and fine grain align continuously with the intact surround. Duplicate no adjacent numbers or stamps.',
+    prompt: paidPatchPrompt({ kind: 'surgical-repair', defectKind: 'broken-rail-or-silhouette', width: roi.width, height: roi.height }),
     refs: [] as readonly string[],
     rgbCrop,
     alpha,
@@ -204,7 +205,7 @@ describe('rehearseDamageRepair live Gemini adapter mode', () => {
     const dispatched = await dispatchLiveGeminiSurgicalCrop(item, request, { service, serviceStatus, ledger }, signal);
     expect(postCount).toBe(1);
     expect(sentBodies[0]).not.toContain('broken-rail-or-silhouette');
-    expect(sentBodies[0]).toContain('Inside the small white repair mask, reconstruct the damaged crossing rail, door divider, or product silhouette edge');
+    expect(sentBodies[0]).toContain('reconstruct the broken crossing rail, divider, or silhouette edge');
     expect(dispatched.entry.surgicalCrop).toMatchObject({
       cropWidth: expect.any(Number),
       cropHeight: expect.any(Number),
