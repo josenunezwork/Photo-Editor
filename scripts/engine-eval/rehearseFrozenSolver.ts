@@ -16,6 +16,7 @@ import { createLayerRenderCache, executeLayerProgram } from '@/lib/automation/ge
 import type {
   Layer,
   LayerProgram,
+  MatteExpr,
   PartAtlas,
   PixelRect,
   Raster,
@@ -24,7 +25,7 @@ import type {
   RunSourceFn,
   Source,
 } from '@/lib/automation/generalImage/layerProgramTypes';
-import { computeRing, DEFAULT_MATTE_BAND_PX } from '@/lib/automation/generalImage/matteExpr';
+import { computeRing, DEFAULT_MATTE_BAND_PX, projectWriteScope } from '@/lib/automation/generalImage/matteExpr';
 import { renderRetainedOperationPreviewTone, renderRetainedOperationRaster } from '@/lib/automation/generalImage/operationPlanRunner';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { proposeLayerCandidates, runLayerCompetition } from '@/lib/automation/generalImage/sources/compete';
@@ -425,6 +426,18 @@ function buildFrozenAtlasAndResolver(
   const nativeSize = { width: nativeSource.width, height: nativeSource.height };
   const matteByExpr = new Map<string, ResolvedMatte>();
   const maskByPartId = new Map<string, Uint8Array>();
+  const maskByPick = new Map<number, Uint8Array>();
+  // The receipt already combines authored protection with the target. Reapplying an
+  // unavailable protection mask would zero the edit before either solver sees it.
+  const recolorCoverage = new Map<string, Uint8Array>();
+  const registerRecolorCoverage = (expr: MatteExpr, alpha: Uint8Array, exclude: boolean) => {
+    const key = JSON.stringify([expr, exclude]);
+    const previous = recolorCoverage.get(key);
+    recolorCoverage.set(key, previous ? previous.map((value, i) => Math.max(value, alpha[i]!)) : alpha);
+    if (exclude && 'union' in expr) {
+      for (const part of expr.union) registerRecolorCoverage(part, alpha, true);
+    }
+  };
 
   for (const layer of [...program.pre, ...program.post]) {
     const captured = mattesByLayerId.get(layer.id);
@@ -432,6 +445,12 @@ function buildFrozenAtlasAndResolver(
     matteByExpr.set(JSON.stringify([layer.where, layer.protect ?? null]), captured.resolved);
     if ('part' in layer.where && typeof layer.where.part === 'string') {
       maskByPartId.set(layer.where.part, captured.fullWorkingAlpha);
+    } else if ('pick' in layer.where) {
+      maskByPick.set(layer.where.pick, captured.fullWorkingAlpha);
+    }
+    if (layer.kind === 'patch' && 'op' in layer.source && layer.source.op === 'recolor-surface') {
+      registerRecolorCoverage(layer.where, captured.fullWorkingAlpha, false);
+      if (layer.protect) registerRecolorCoverage(layer.protect, captured.fullWorkingAlpha, true);
     }
   }
 
@@ -441,19 +460,23 @@ function buildFrozenAtlasAndResolver(
     workingSize,
     nativeSize,
     listParts: () => [...maskByPartId.keys()],
-    listPicks: () => [],
-    getMask(ref, grid) {
+    listPicks: () => [...maskByPick.keys()],
+    getExactMatteWriteScope(expr, exclude) {
+      const alpha = recolorCoverage.get(JSON.stringify([expr, exclude]));
+      if (!alpha) return undefined;
+      return (grid, roi, output) => projectWriteScope(alpha, workingSize,
+        output ?? (grid === 'working' ? workingSize : nativeSize), roi);
+    },
+    getMask(ref, grid, roi) {
       if ('part' in ref && ref.part === 'whole-photo') {
-        return grid === 'working' ? wholeWorking : wholeNative;
+        return roi ? new Uint8Array(roi.width * roi.height).fill(255) : grid === 'working' ? wholeWorking : wholeNative;
       }
-      if ('part' in ref) {
-        const workingMask = maskByPartId.get(ref.part);
-        if (!workingMask) return null;
-        return grid === 'working'
-          ? workingMask
-          : resizeAlpha8Bilinear(workingMask, workingSize.width, workingSize.height, nativeSize.width, nativeSize.height);
-      }
-      return null;
+      const workingMask = 'part' in ref ? maskByPartId.get(ref.part) : maskByPick.get(ref.pick);
+      if (!workingMask) return null;
+      const size = grid === 'working' ? workingSize : nativeSize;
+      if (roi) return projectWriteScope(workingMask, workingSize, size, roi);
+      return grid === 'working' ? workingMask
+        : resizeAlpha8Bilinear(workingMask, workingSize.width, workingSize.height, nativeSize.width, nativeSize.height);
     },
     isReliable() {
       return true;

@@ -2863,7 +2863,10 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
           );
           const patchStep = patchSteps[patchCursor];
           if (patchStep) patchCursor += 1;
-          if (patchStep?.patch.mask && patchStep.patch.sourceSize.width === workingWidth && patchStep.patch.sourceSize.height === workingHeight) {
+          // A recolour's retained mask can already encode the worker's hardware decisions.
+          // Rehearse both solvers against the authored matte when it is available.
+          const useObserved = observed && 'op' in layer.source && layer.source.op === 'recolor-surface';
+          if (!useObserved && patchStep?.patch.mask && patchStep.patch.sourceSize.width === workingWidth && patchStep.patch.sourceSize.height === workingHeight) {
             const stepRoi = patchStep.patch.roi ?? { x: 0, y: 0, width: workingWidth, height: workingHeight };
             fullAlpha = expandRoiMaskToFullFrame(workingWidth, workingHeight, stepRoi, patchStep.patch.mask);
             roi = stepRoi;

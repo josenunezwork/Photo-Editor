@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { LayerProgram } from '@/lib/automation/generalImage/layerProgramTypes';
+import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import type { GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { generalImageTestTurn } from '@/test/generalImageModelFixture';
@@ -304,7 +305,7 @@ it('replays a captured named paint request through the worker with the resolved 
     prompt: 'Make this locker dark blue.',
     program: {
       programId: 'paint', sourceSha256: createHash('sha256').update(working.data).digest('hex'),
-      pre: [{ id: 'paint', kind: 'patch', where: { part: 'product' }, detail: 'none',
+      pre: [{ id: 'paint', kind: 'patch', where: { pick: 1 }, protect: { pick: 2 }, detail: 'none',
         source: { op: 'recolor-surface', params: { left: 1250, top: 1250, right: 8750, bottom: 8750, red: 0, green: 0, blue: 255 } } }],
       post: [], reframe: null, queries: [], intent: [{ id: 'i1', layerId: 'paint', say: 'Paint the locker.' }],
       attempts: [], steerEpoch: 0,
@@ -312,13 +313,18 @@ it('replays a captured named paint request through the worker with the resolved 
   });
   const runLayerSource = vi.fn<NonNullable<GeneralImageWorkerPort['runLayerSource']>>(async request => {
     if (request.kind !== 'recolor-surface') throw new Error('Expected worker recolour.');
-    return { kind: 'pixels', pixels: request.crop, summary: 'Recoloured.', measurements: {} };
+    const data = decodeGeneralImagePixels(request.crop)!;
+    for (let i = 0; i < data.length; i += 4) data.set(request.targetRgb, i);
+    const pixels = encodeGeneralImagePixels(request.crop.width, request.crop.height, data)!;
+    return { kind: 'pixels', pixels, summary: 'Recoloured.', measurements: {} };
   });
   const report = await rehearseFrozenSolver({
     captureDir, worker: { ...makeNoopOfflineWorker(), runLayerSource }, dockerImageId: 'sha256:offline-test',
     memory: '512m', ranking: 'off', signal: new AbortController().signal,
   });
   expect(report.cases[0]?.recolorWorkerCalls).toBe(1);
+  expect(report.cases[0]?.metrics.roi.changedGt0).toBe(48 * 48);
+  expect(report.cases[0]?.metrics.ring.changedGt0).toBe(0);
   expect(runLayerSource).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
     kind: 'recolor-surface', targetRgb: [35, 48, 90],
   }), expect.any(AbortSignal));
