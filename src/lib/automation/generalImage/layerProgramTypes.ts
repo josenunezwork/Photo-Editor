@@ -83,7 +83,8 @@ export type Source =
   | Readonly<{ fill: Rgb | 'transparent' | 'match-ring' | 'continue-seam' | 'extrude-rail' }>
   | Readonly<{ op: OperationKind; params: unknown }>
   | Readonly<{ inpaint: 'donor' | 'lama' }>
-  | Readonly<{ asset: string; fit: 'contain'; finish?: 'print' | 'decal' }>
+  | Readonly<{ asset: string; fit: 'contain'; finish?: 'print' | 'decal'; box?: NormRect }>
+  | Readonly<{ asset: string; fit: 'mark'; finish?: 'print' | 'decal'; box?: NormRect }>
   | Readonly<{ asset: string; fit: 'corner-inset' }>
   | Readonly<{ asset: string; fit: 'native'; opacity: number }>
   | Readonly<{ generative: Readonly<{ prompt: string; refs: readonly string[]; kind?: PaidPatchKind; defectKind?: string }> }>;
@@ -378,6 +379,8 @@ export interface SurfaceAssetMarkReplaceReplay {
 
 export interface SurfaceAssetReplay {
   readonly asset: RgbaImage;
+  readonly fit?: 'contain' | 'mark';
+  readonly box?: NormRect;
   readonly finish: 'print' | 'decal';
   readonly insetPx: number;
   readonly markReplace?: SurfaceAssetMarkReplaceReplay;
@@ -385,7 +388,8 @@ export interface SurfaceAssetReplay {
 
 export interface FlatAssetReplay {
   readonly asset: RgbaImage;
-  readonly fit: 'contain' | 'corner-inset';
+  readonly fit: 'contain' | 'mark' | 'corner-inset';
+  readonly box?: NormRect;
   readonly finish: 'print' | 'decal';
   readonly insetPx: number;
 }
@@ -427,6 +431,8 @@ export type StandardLayerEdgeReplay =
   | Readonly<{
       kind: 'surface-asset';
       asset: RgbaImage;
+      fit?: 'contain' | 'mark';
+      box?: NormRect;
       finish: 'print' | 'decal';
       insetPx: number;
       markReplace?: SurfaceAssetMarkReplaceReplay;
@@ -435,7 +441,8 @@ export type StandardLayerEdgeReplay =
   | Readonly<{
       kind: 'flat-asset';
       asset: RgbaImage;
-      fit: 'contain' | 'corner-inset';
+      fit: 'contain' | 'mark' | 'corner-inset';
+      box?: NormRect;
       finish: 'print' | 'decal';
       insetPx: number;
       resolveNativeMatte?: (output: Size) => ResolvedMatte | null;

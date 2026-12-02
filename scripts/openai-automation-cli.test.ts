@@ -27,13 +27,13 @@ function runCli(script: string, args: string[]) {
 }
 
 describe('Gemini-first automation CLIs', () => {
-  it('advertises the executable keychain wrapper rather than sourcing it into the shell', () => {
+  it('advertises the photo-editor key wrapper rather than the shared-profile run.zsh or load.zsh', () => {
     const result = runCli('scripts/openai-automation-edit.ts', ['--help']);
     const output = result.stderr + result.stdout;
 
     expect(result.status).toBe(0);
-    expect(output).toContain('~/.config/ai-keys/run.zsh npm run automation:ai-edit');
-    expect(output).not.toContain('source ~/.config/ai-keys/run.zsh');
+    expect(output).toContain('~/.config/ai-keys/session-node ~/.config/ai-keys/session/cli.mjs run --profile photo-editor --aliases gemini -- npm run automation:ai-edit');
+    expect(output).not.toMatch(/run\.zsh|load\.zsh/);
   });
 
   it('fails closed instead of silently selecting OpenAI when the edit CLI lacks Gemini credentials', () => {

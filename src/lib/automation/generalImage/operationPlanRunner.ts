@@ -325,9 +325,11 @@ export function applyRetainedMaskedPatch(
         alpha,
         ring,
         asset: replay.asset,
-        fit: replay.kind === 'flat-asset' ? replay.fit : 'contain',
+        fit: replay.kind === 'flat-asset' ? replay.fit : (replay.fit ?? 'contain'),
         finish: replay.finish,
         insetPx: replay.insetPx,
+        ...(replay.box ? { box: replay.box } : {}),
+        photoSize: { width: current.width, height: current.height },
       });
       if (!replayed) return current;
       const composited = compositeDetailTransferPatch({
@@ -927,9 +929,11 @@ export async function renderNativeAssetInspectionRect(input: Readonly<{
       alpha,
       ring,
       asset: replay.asset,
-      fit: replay.kind === 'flat-asset' ? replay.fit : 'contain',
+      fit: replay.kind === 'flat-asset' ? replay.fit : (replay.fit ?? 'contain'),
       finish: replay.finish,
       insetPx: replay.insetPx,
+      ...(replay.box ? { box: replay.box } : {}),
+      photoSize: nativeSize,
     });
     if (!replayed) continue;
 

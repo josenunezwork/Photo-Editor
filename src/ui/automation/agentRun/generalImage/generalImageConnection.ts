@@ -7,6 +7,7 @@ import type { GeneralImageWorkerStatus } from '@/lib/automation/generalImage/typ
 export type EngineConnection = Readonly<{ phase: 'checking' | 'absent' | 'origin-refused' | 'proof-required' | 'found' | 'connected' | 'interrupted' | 'capacity'; worker: GeneralImageWorkerStatus | null; working?: boolean; needsReconnect?: boolean }>;
 let current: EngineConnection = { phase: 'checking', worker: null };
 let challenge: string | null = null;
+let pairedAddress: string | null = null;
 let pending: Promise<void> | null = null;
 const listeners = new Set<() => void>();
 const publish = (value: EngineConnection) => {
@@ -17,7 +18,7 @@ const validSecret = (value: unknown): value is string => typeof value === 'strin
 
 export function generalImageSessionAddress(): string | null {
   const offer = generalImageSessionSetup.getOffer();
-  return generalImageSessionSetup.get()?.pairingAddress ?? (offer ? `${GENERAL_IMAGE_WORKER_ORIGIN}#${offer}` : null);
+  return generalImageSessionSetup.get()?.pairingAddress ?? pairedAddress ?? (offer ? `${GENERAL_IMAGE_WORKER_ORIGIN}#${offer}` : null);
 }
 
 // The build flag must guard the import itself: Vite emits workers before Rollup removes unused code.
@@ -35,10 +36,16 @@ async function probe(): Promise<void> {
       try {
         const result = await probeEngineConnection({ kind: 'status', address });
         if (generalImageSessionAddress() !== address) return probe();
+        // A slow status reply on loopback means the worker or browser is busy, not absent: keep the live pairing.
+        if (result?.kind === 'timeout') {
+          if (current.phase === 'connected') return;
+          throw Error();
+        }
         if (result?.kind !== 'status') throw Error();
         publish({ phase: 'connected', worker: result.worker }); return;
       } catch {
         if (generalImageSessionAddress() !== address) return probe();
+        pairedAddress = null;
         if (setup || current.phase === 'connected') generalImageConnection.transportFailed();
         generalImageSessionSetup.clear();
       }
@@ -60,8 +67,12 @@ export const generalImageConnection = {
     const lostPairing = current.phase === 'connected' || generalImageSessionSetup.get() !== null;
     publish({ phase: 'interrupted', worker: null, working: false, needsReconnect: lostPairing || undefined });
   },
-  paired(worker: GeneralImageWorkerStatus) { publish({ phase: 'connected', worker, needsReconnect: false }); },
+  paired(worker: GeneralImageWorkerStatus, address?: string) {
+    if (address) pairedAddress = address;
+    publish({ phase: 'connected', worker, needsReconnect: false });
+  },
   disconnect() {
+    pairedAddress = null;
     generalImageSessionSetup.clear();
     publish({ phase: 'checking', worker: null, needsReconnect: false });
     return this.discover();

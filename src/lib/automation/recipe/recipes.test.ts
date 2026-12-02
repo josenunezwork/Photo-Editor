@@ -38,7 +38,7 @@ describe('automation recipes', () => {
     expect(AUTOMATION_RECIPE_SCHEMA.properties.steps.minItems).toBe(1);
     expect(AUTOMATION_RECIPE_SCHEMA.properties.parameters).toBeDefined();
     expect(AUTOMATION_AGENT_COMMAND_SCHEMA.title).toBe('GIMPshop Visible Agent Command');
-    expect(AUTOMATION_AGENT_COMMAND_SCHEMA.oneOf).toHaveLength(51);
+    expect(AUTOMATION_AGENT_COMMAND_SCHEMA.oneOf).toHaveLength(53);
     expect(JSON.stringify(AUTOMATION_AGENT_COMMAND_SCHEMA)).toContain('"run-ai-treatment-artifact"');
     expect(AUTOMATION_VARIANT_QUEUE_SCHEMA.minItems).toBe(1);
     expect(AUTOMATION_VARIABLES_SCHEMA.additionalProperties.anyOf).toHaveLength(3);

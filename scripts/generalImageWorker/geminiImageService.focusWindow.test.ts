@@ -356,8 +356,8 @@ describe('Gemini dynamic 2K full-frame service and approved reference gate', () 
     expect(sent).toHaveLength(1);
     const bodyWithRef = JSON.parse(sent[0]!) as { input: Array<{ type: string; text?: string; data?: string }> };
     expect(bodyWithRef.input.filter(item => item.type === 'image')).toHaveLength(3);
-    expect(bodyWithRef.input[4]?.text).toMatch(/^Image 3: .*read-only selected-reference evidence/u);
-    expect(bodyWithRef.input.at(-1)?.text).toMatch(/^Edit Image 1 in place to return the/u);
+    expect(bodyWithRef.input[0]?.text).toMatch(/^Edit Image 1 in place to return the/u);
+    expect(bodyWithRef.input[5]?.text).toMatch(/^Image 3: .*read-only selected-reference evidence/u);
     const sentRef = await decodePngPixels(Buffer.from(bodyWithRef.input.filter(item => item.type === 'image')[2]!.data!, 'base64'));
     expect(Array.from(sentRef.data)).toEqual(Array.from(refBytes));
 
@@ -389,7 +389,7 @@ describe('Gemini dynamic 2K full-frame service and approved reference gate', () 
     expect(sent).toHaveLength(1);
     const bodyWithTwoRefs = JSON.parse(sent[0]!) as { input: Array<{ type: string; text?: string; data?: string }> };
     expect(bodyWithTwoRefs.input.filter(item => item.type === 'image')).toHaveLength(4);
-    expect(bodyWithTwoRefs.input[6]?.text).toMatch(/^Image 4: .*read-only selected-reference evidence/u);
+    expect(bodyWithTwoRefs.input[7]?.text).toMatch(/^Image 4: .*read-only selected-reference evidence/u);
     const sentRef2 = await decodePngPixels(Buffer.from(bodyWithTwoRefs.input.filter(item => item.type === 'image')[3]!.data!, 'base64'));
     expect(Array.from(sentRef2.data)).toEqual(Array.from(refBytes2));
   }, 20000);
@@ -449,9 +449,9 @@ describe('Gemini dynamic 2K full-frame service and approved reference gate', () 
     expect(result.measurements.outsideFeatherMaxDelta).toBe(0);
     expect(sent).toHaveLength(1);
     const body = JSON.parse(sent[0]!) as { input: Array<{ type: string; text?: string }> };
-    expect(body.input.map(item => item.type)).toEqual(['text', 'image', 'text', 'image', 'text']);
-    expect(body.input[0]!.text).toBe(`Image 1: source photograph crop (${w}x${h} px).`);
-    const brief = body.input.at(-1)!.text!;
+    expect(body.input.map(item => item.type)).toEqual(['text', 'text', 'image', 'text', 'image']);
+    const brief = body.input[0]!.text!;
+    expect(body.input[1]!.text).toBe(`Image 1: source photograph crop (${w}x${h} px).`);
     expect(brief).toMatch(new RegExp(`^Edit Image 1 in place to return the ${w}x${h} px photograph`, 'u'));
     expect(brief).toContain('leaving the reconstructed surface blank');
     expect(brief).not.toContain('BrandX');

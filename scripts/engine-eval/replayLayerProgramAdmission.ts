@@ -28,11 +28,34 @@ function prohibited(path: string): boolean {
   return path.split(/[\\/]/u).some(segment => /^(?:heldout|holdout)(?:$|[-_])/iu.test(segment));
 }
 
-export function matchesJsonSchema(value: unknown, schema: unknown): boolean {
-  if (!schema || typeof schema !== 'object') return false;
-  const rule = schema as Record<string, unknown>;
-  if (Array.isArray(rule.anyOf)) return rule.anyOf.some(child => matchesJsonSchema(value, child));
+function resolveSchemaRef(rule: Record<string, unknown>, defs: Record<string, unknown>): Record<string, unknown> | null {
+  if (typeof rule.$ref !== 'string') return rule;
+  const match = /^#\/\$defs\/([A-Za-z0-9_-]+)$/.exec(rule.$ref);
+  const target = match?.[1] ? defs[match[1]] : undefined;
+  return target && typeof target === 'object' && !Array.isArray(target) ? target as Record<string, unknown> : null;
+}
+
+function schemaAllowsNull(schema: unknown, defs: Record<string, unknown>): boolean {
+  if (!schema || typeof schema !== 'object' || Array.isArray(schema)) return false;
+  const rule = resolveSchemaRef(schema as Record<string, unknown>, defs);
+  if (!rule) return false;
+  if (rule.type === 'null') return true;
+  if (Array.isArray(rule.type) && rule.type.includes('null')) return true;
+  if (Array.isArray(rule.anyOf)) return rule.anyOf.some(branch => schemaAllowsNull(branch, defs));
+  return false;
+}
+
+export function matchesJsonSchema(value: unknown, schema: unknown, rootDefs?: Record<string, unknown>): boolean {
+  if (!schema || typeof schema !== 'object' || Array.isArray(schema)) return false;
+  const raw = schema as Record<string, unknown>;
+  const defs = rootDefs ?? (raw.$defs && typeof raw.$defs === 'object' && !Array.isArray(raw.$defs) ? raw.$defs as Record<string, unknown> : {});
+  const rule = resolveSchemaRef(raw, defs);
+  if (!rule) return false;
+  if (Array.isArray(rule.anyOf)) return rule.anyOf.some(child => matchesJsonSchema(value, child, defs));
   if (Array.isArray(rule.enum) && !rule.enum.includes(value)) return false;
+  if (Array.isArray(rule.type)) {
+    return rule.type.some(branchType => typeof branchType === 'string' && matchesJsonSchema(value, { ...rule, type: branchType }, defs));
+  }
   if (rule.type === 'null') return value === null;
   switch (rule.type) {
     case 'object': {
@@ -41,10 +64,10 @@ export function matchesJsonSchema(value: unknown, schema: unknown): boolean {
       const properties = (rule.properties && typeof rule.properties === 'object' ? rule.properties : {}) as Record<string, unknown>;
       if (Array.isArray(rule.required) && rule.required.some(key => typeof key !== 'string' || !Object.hasOwn(record, key))) return false;
       return Object.entries(record).every(([key, item]) => {
-        if (Object.hasOwn(properties, key)) return matchesJsonSchema(item, properties[key]);
+        if (Object.hasOwn(properties, key)) return matchesJsonSchema(item, properties[key], defs);
         if (rule.additionalProperties === false) return false;
         if (rule.additionalProperties && typeof rule.additionalProperties === 'object') {
-          return matchesJsonSchema(item, rule.additionalProperties);
+          return matchesJsonSchema(item, rule.additionalProperties, defs);
         }
         return true;
       });
@@ -53,7 +76,7 @@ export function matchesJsonSchema(value: unknown, schema: unknown): boolean {
       return Array.isArray(value)
         && (typeof rule.minItems !== 'number' || value.length >= rule.minItems)
         && (typeof rule.maxItems !== 'number' || value.length <= rule.maxItems)
-        && value.every(item => matchesJsonSchema(item, rule.items));
+        && value.every(item => matchesJsonSchema(item, rule.items, defs));
     case 'integer':
     case 'number':
       return typeof value === 'number' && Number.isFinite(value)
@@ -63,10 +86,48 @@ export function matchesJsonSchema(value: unknown, schema: unknown): boolean {
     case 'boolean':
       return typeof value === 'boolean';
     case 'string':
-      return typeof value === 'string';
+      return typeof value === 'string'
+        && (typeof rule.minLength !== 'number' || value.length >= rule.minLength)
+        && (typeof rule.maxLength !== 'number' || value.length <= rule.maxLength);
     default:
       return false;
   }
+}
+
+/** Materializes omitted nullable keys as explicit `null` to mirror what strict structured-output planners emit. */
+function withStrictNullableKeys(value: unknown, schema: unknown, rootDefs?: Record<string, unknown>): unknown {
+  if (!schema || typeof schema !== 'object' || Array.isArray(schema)) return value;
+  const raw = schema as Record<string, unknown>;
+  const defs = rootDefs ?? (raw.$defs && typeof raw.$defs === 'object' && !Array.isArray(raw.$defs) ? raw.$defs as Record<string, unknown> : {});
+  const rule = resolveSchemaRef(raw, defs);
+  if (!rule) return value;
+  if (Array.isArray(rule.anyOf)) {
+    for (const branch of rule.anyOf) {
+      const candidate = withStrictNullableKeys(value, branch, defs);
+      if (matchesJsonSchema(candidate, branch, defs)) return candidate;
+    }
+    return value;
+  }
+  if (rule.type === 'array' && Array.isArray(value)) {
+    return value.map(item => withStrictNullableKeys(item, rule.items, defs));
+  }
+  if (rule.type === 'object' && value && typeof value === 'object' && !Array.isArray(value)) {
+    const record = value as Record<string, unknown>;
+    const properties = (rule.properties && typeof rule.properties === 'object' ? rule.properties : {}) as Record<string, unknown>;
+    const out: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(record)) {
+      out[key] = Object.hasOwn(properties, key) ? withStrictNullableKeys(item, properties[key], defs) : item;
+    }
+    if (Array.isArray(rule.required)) {
+      for (const key of rule.required) {
+        if (typeof key === 'string' && !Object.hasOwn(out, key) && Object.hasOwn(properties, key) && schemaAllowsNull(properties[key], defs)) {
+          out[key] = null;
+        }
+      }
+    }
+    return out;
+  }
+  return value;
 }
 
 const DEFAULT_WIRE_SCENE: LayerProgramWireScene = Object.freeze<LayerProgramWireScene>({
@@ -665,8 +726,12 @@ export function checkLayerProgramAdmission(
       estimatedPlanTokens: 0, ok: false,
     };
   }
-  const contract = prepareGeneralImageModelContract(parsed);
-  const schemaMatched = matchesJsonSchema({ proposal: reply }, contract.schema);
+  const compactContract = prepareGeneralImageModelContract(parsed, true);
+  const strictContract = prepareGeneralImageModelContract(parsed, false);
+  const compactSchemaMatched = matchesJsonSchema({ proposal: reply }, compactContract.schema);
+  const strictEnvelope = withStrictNullableKeys({ proposal: reply }, strictContract.schema);
+  const strictSchemaMatched = matchesJsonSchema(strictEnvelope, strictContract.schema);
+  const schemaMatched = compactSchemaMatched && strictSchemaMatched;
   let agyProjected = false;
   let statelessSession = false;
   let estimatedPlanTokens = 0;
@@ -683,7 +748,11 @@ export function checkLayerProgramAdmission(
   const allowed = generalImageLayerProgramReplyAllowed(client, parsed.layerProgram, parsed.imageServicesAllowed);
   let workerValidated = false;
   try {
-    workerValidated = validateGeneralImageModelProposal({ proposal: reply }, parsed).kind === reply.kind;
+    const compactParsed = validateGeneralImageModelProposal({ proposal: reply }, parsed);
+    const strictParsed = validateGeneralImageModelProposal(strictEnvelope, parsed);
+    workerValidated = compactParsed.kind === reply.kind
+      && strictParsed.kind === reply.kind
+      && JSON.stringify(strictParsed) === JSON.stringify(compactParsed);
   } catch {
     workerValidated = false;
   }

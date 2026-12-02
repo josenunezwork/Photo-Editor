@@ -448,6 +448,7 @@ function copyStandardLayerEdgeReplay(replay: StandardLayerEdgeReplay) {
     return {
       ...replay,
       asset: { ...replay.asset, data: replay.asset.data.slice() },
+      ...(replay.box ? { box: { ...replay.box } } : {}),
       ...(replay.markReplace ? {
         markReplace: {
           ...replay.markReplace,
@@ -457,7 +458,11 @@ function copyStandardLayerEdgeReplay(replay: StandardLayerEdgeReplay) {
     };
   }
   if (replay.kind === 'flat-asset') {
-    return { ...replay, asset: { ...replay.asset, data: replay.asset.data.slice() } };
+    return {
+      ...replay,
+      asset: { ...replay.asset, data: replay.asset.data.slice() },
+      ...(replay.box ? { box: { ...replay.box } } : {}),
+    };
   }
   if (replay.kind === 'match-ring' || replay.kind === 'device-donor') return { ...replay };
   return {

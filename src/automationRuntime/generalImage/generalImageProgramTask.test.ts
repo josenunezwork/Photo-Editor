@@ -12,6 +12,7 @@ import * as paidPatchCompetition from '@/lib/automation/generalImage/sources/pai
 import type { GeneralImageModelRequest, GeneralImageTaskInput, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { generalImageTestTurn } from '@/test/generalImageModelFixture';
+import { generalImageFollowupGoal } from './generalImageFollowup';
 import * as workerSources from './generalImageProgramWorkerSources';
 import * as spendLedger from './generalImageSpendLedger';
 import * as flowModule from './layerProgramFlow';
@@ -250,6 +251,31 @@ it.each(['Add brass numbers 42', 'Insert two ceramic handles on the panel'])('ad
   expect(imageEdit.mock.calls[0]![0]).toMatchObject({ imageService: gemini, maxCostMicros: 1_500_000 });
   expect(controller.getSnapshot().layerProgram?.attempts.filter(attempt => attempt.outcome === 'refused')).toEqual([]);
   expect(publish).not.toHaveBeenCalled();
+});
+
+it.each([
+  { request: 'Recolor the panel navy.', reply: 'Use the image model to add brass numbers', admitted: true },
+  { request: 'Use the image model to recolor the panel navy.', reply: 'make it slightly brighter', admitted: false },
+])('reads only the latest reply of a post-Keep follow-up for synthesis admission ($reply)', async ({ request: previous, reply, admitted }) => {
+  const { start, propose, imageEdit } = fixture();
+  let refusedRungs: readonly string[] | undefined;
+  propose.mockImplementationOnce(async request => {
+    refusedRungs = request.layerProgram?.refusedRungs;
+    // The follow-up goal spans several lines; the planner answers with the reply as its one-line intent.
+    return plan({ ...request, goal: reply }, admitted ? { generative: { prompt: reply, refs: [] } } : undefined);
+  });
+  imageEdit.mockResolvedValue({
+    pixels: encodeGeneralImagePixels(size.width, size.height, new Uint8Array(photo.length).fill(255))!,
+    chargedMicros: 50_000, costStatus: 'actual', measurements: {}, summary: 'Generated the requested object.',
+  });
+  await start({ goal: generalImageFollowupGoal(previous, reply, false) });
+  if (admitted) {
+    expect(refusedRungs).not.toContain('source:generative');
+    expect(imageEdit).toHaveBeenCalledOnce();
+  } else {
+    expect(refusedRungs).toContain('source:generative');
+    expect(imageEdit).not.toHaveBeenCalled();
+  }
 });
 
 it.each([

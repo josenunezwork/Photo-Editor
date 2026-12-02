@@ -1,8 +1,9 @@
-import { execFile, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import type { PixelRect, Raster } from '@/lib/automation/generalImage/layerProgramTypes';
 import { downsampleWholePhotoRgba } from '@/lib/automation/generalImage/wholePhotoScale';
+import { resolveIsolatedPython } from '../gate/pythonRuntime.mjs';
 import type { CohortInk } from './cohortGhostSuppression';
 
 const helper = fileURLToPath(new URL('./shopReadyEvidence.py', import.meta.url));
@@ -15,24 +16,6 @@ const TILE_HALO = 16;
 const TIMEOUT_MS = 60_000;
 
 export type AuditMode = 'full' | 'roi-native' | 'roi-tiled';
-
-let cachedPython: Promise<string> | undefined;
-
-function resolvePythonExecutable(): Promise<string> {
-  if (cachedPython) return cachedPython;
-  const candidates = ['python3', 'python3.11', '/usr/local/bin/python3', '/opt/homebrew/bin/python3.11'];
-  const env = { PATH: process.env.PATH, OPENBLAS_NUM_THREADS: '1', OMP_NUM_THREADS: '1', MKL_NUM_THREADS: '1' };
-  cachedPython = (async () => {
-    for (const candidate of candidates) {
-      const ok = await new Promise<boolean>(resolve => {
-        execFile(candidate, ['-I', '-B', '-c', 'import numpy, scipy'], { timeout: 5_000, env }, error => resolve(!error));
-      });
-      if (ok) return candidate;
-    }
-    return 'python3';
-  })();
-  return cachedPython;
-}
 
 interface HardwareEvidence {
   readonly admitted: boolean;
@@ -388,7 +371,7 @@ async function runEvidence(input: ShopReadyInput) {
     } : {}),
   }) + '\n';
 
-  const python = await resolvePythonExecutable();
+  const python = resolveIsolatedPython();
   const output = await new Promise<Buffer>((resolve, reject) => {
     const child = spawn(python, ['-I', '-B', helper], {
       env: { PATH: process.env.PATH, OPENBLAS_NUM_THREADS: '1', OMP_NUM_THREADS: '1', MKL_NUM_THREADS: '1' },

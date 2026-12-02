@@ -175,6 +175,14 @@ describe('Gemini planner transport', () => {
       expect(error).toMatchObject(refused(cause));
       expect(String((error as { detail?: unknown }).detail)).not.toContain('provider text');
     }
+    const schemaFetcher = vi.fn<typeof fetch>(async url => {
+      if (String(url).includes('?pageSize=')) return new Response(JSON.stringify({ models: ['gemini-3.8-flash', 'gemini-4-argon', 'gemini-4-carbon'].map(id => ({ name: `models/${id}`, inputTokenLimit: 1_048_576, outputTokenLimit: 32_768, supportedGenerationMethods: ['generateContent', 'countTokens'] })) }));
+      if (String(url).endsWith(':generateContent')) return new Response(JSON.stringify({ error: { message: 'The specified schema produces a constraint that has too many states for serving.' } }), { status: 400 });
+      return new Response(JSON.stringify({ totalTokens: 100 }));
+    });
+    const schemaErr = await createGeminiGeneralImageProviderBackend({ environment: { GEMINI_API_KEY: 'test-key' }, workerId: 'worker', fetcher: schemaFetcher }).propose(request, signal).catch((caught: unknown) => caught);
+    expect(schemaErr).toMatchObject({ ...refused('schema-rejected'), detail: 'gemini:schema-rejected:400' });
+    expect(String((schemaErr as { detail?: unknown }).detail)).not.toContain('too many states');
   });
   it('keeps readiness false without credentials and has no image-service authority', async () => {
     const fetcher = vi.fn<typeof fetch>();

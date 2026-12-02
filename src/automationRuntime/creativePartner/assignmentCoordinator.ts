@@ -40,7 +40,7 @@ import { readComparativeSteeringV1, readSteeringFollowUpPhraseV1 } from '@/lib/a
 import {
   creativeAssignmentClauseBudgetOverflowV1, creativeAssignmentFieldChangesV1, creativeAssignmentFollowUpV1, creativeAssignmentContextualFollowUpV1, creativeAssignmentGraphsLookAlikeV1,
   creativeAssignmentSubmittedClauseIdsV1, creativeAssignmentUndoWordsV1, isCreativeAssignmentExplorationRequestV1, isCreativeAssignmentInspectionQuestionV1, scaleCreativeAssignmentChangeV1,
-  type CreativeAssignmentConversationV1, type CreativeAssignmentEarlierKeepV1,
+  type CreativeAssignmentConversationV1, type CreativeAssignmentEarlierKeepV1, type CreativeAssignmentFieldChangeV1,
 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import {
   describeAlreadySatisfiedReplyV1, describeCreativeAssignmentBackToPhotoReplyV1, describeCreativeAssignmentKeptUndoneReplyV1, describeCreativeAssignmentClauseBudgetHintV1, describeCreativeAssignmentDraftReplyV1, describeCreativeAssignmentFallbackHintV1,
@@ -264,6 +264,8 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
    */
   let reviewBeforeWork: Readonly<{ review: NonNullable<CreativeAssignmentViewV1['publicationReview']>; publication: CreativeAssignmentViewV1['publication'] }> | null = null;
   // ── 3. View updates and stage boundaries ───────────────────────────
+  const sameAssignmentScope = (a: CreativeAssignmentFieldChangeV1['scope'], b: CreativeAssignmentFieldChangeV1['scope']): boolean =>
+    a.kind === b.kind && (a.kind === 'whole-photo' || (b.kind === 'region' && a.regionId === b.regionId));
   const unkeptStep = (): DraftStep | null => steps.length > keptDepth ? steps[steps.length - 1]! : null;
   const strengthView = () => { const step = unkeptStep(); return step && creativeAssignmentFieldChangesV1(step.before, step.reference).some(change => change.kind !== 'invert' && change.kind !== 'crop') ? Object.freeze({ percent: step.percent }) : null; };
   function conversation(): CreativeAssignmentConversationV1 {
@@ -1031,8 +1033,13 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
           if (creativeAssignmentFieldChangesV1(startGraph, settledGraph).length > 0) {
             const wordings = Object.freeze([...new Set(ownExecutable.map((clause) => clause.wording))]);
             // "A bit less" corrects the request before it; "less" after it still means less of that quality.
+            // A comparative ("warmer") inherits the last change only when it moved the same controls; after
+            // "make it pop" then "and warmer", "more" means more warmth, not more pop.
+            const lastFields = talk.lastChange ? creativeAssignmentFieldChangesV1(talk.lastChange.before, talk.lastChange.after) : [];
+            const steersLastChange = creativeAssignmentFieldChangesV1(startGraph, settledGraph).every((change) => lastFields.some((prior) =>
+              prior.kind === change.kind && prior.field === change.field && sameAssignmentScope(prior.scope, change.scope)));
             const followed = talk.lastChange !== null && (creativeAssignmentContextualFollowUpV1(input.text, request) !== null
-              || (talk.lastStep !== null && readComparativeSteeringV1(input.text) !== null));
+              || (talk.lastStep !== null && readComparativeSteeringV1(input.text) !== null && steersLastChange));
             const basis = followed ? talk.lastChange! : Object.freeze({ before: startGraph, after: settledGraph, wordings });
             steps.push(mapDraftStep({ basis, before: startGraph, reference: settledGraph, after: settledGraph, percent: 100, text: input.text }, stepProgram));
             if (steps.length > DRAFT_STEP_LIMIT) { steps.shift(); keptDepth = Math.max(0, keptDepth - 1); }

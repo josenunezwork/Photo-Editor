@@ -164,10 +164,10 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
 ]);
 
 const additionalPinnedSources = [
-  ['src/lib/automation/generalImage/logoPlacement.ts', '6bbab2f220ce47a3b474ee195cbc634e6dff0f46588f318abd055967e3ab144f'],
-  ['src/lib/automation/generalImage/detailTransfer.ts', 'da7dcafc0f1fa79179ad51f02f91f1f6341a56ff79089d875bef3450ef859611'],
+  ['src/lib/automation/generalImage/logoPlacement.ts', 'e0f6aa87be7101e4f5a65c42671e3ccfcff0511e6c5b15676fc81ab0b6fae1cc'],
+  ['src/lib/automation/generalImage/detailTransfer.ts', '654995a9b97fda9ebe8758f4ed4bcee3383a31a3b603b027bcf668a9675fbb6d'],
   ['src/lib/homography.ts', 'a5d73c1643853803193c2b2ae85bb6614268da92fdc2b1e815fe2305e6278954'],
-  ['src/lib/automation/generalImage/methodHandBuiltLimits.ts', '5e8fa4f86ee24c2db756cc303cf0f7bbeee19867ad041283636b7a70acc86e98'],
+  ['src/lib/automation/generalImage/methodHandBuiltLimits.ts', '5876262299bd343cf3727621e6aca4f541b8d0b858186472417ed84dc3e2738e'],
   ['src/lib/library/projectSnapshotLimits.ts', '61bb8a89cf270c28e7dacd66eeb0ebafd493fdb6e7af7d250865e39fd0ebc4d8'],
   ['scripts/catalogue/methodBatch.ts', '9dea274a0b916ca6ffc3e67a3abbaa8d7e78b2d7ad8ec0964440f470bf465e86'],
   ['scripts/catalogue/methodFileIO.ts', '1844b0c964fed95cc99763306a08c7d530c61db5c9ba76791ed7c30b1c697c7c'],
@@ -199,6 +199,8 @@ describe('installed local helper and check identities', () => {
   it.each([
     { runner: 'pre-recovery SAM', implementationDigest: '9677061fe691fbf8d7b8e990aa688b10c7da5b9cebcf7f5c4d3b106368128ec1', op: 'subject-evidence' },
     { runner: 'earlier logo clearance', implementationDigest: 'ae75d6b0d4a8eee96c71361ff098a02cc8d770376e70714d6e82bfef0ede8c56', op: 'frame-subject' },
+    { runner: 'earlier encoded-mark verdict', implementationDigest: 'a1a3831aa0719d3111000eba3b1f782e2fedc105339fe589319c6e1101a91453', op: 'frame-subject' },
+    { runner: 'pre-closure local-method imports', implementationDigest: '443c15f62d2c7dcbec71a3a52922626ff72cc0a0c2889bae55311d98949b66c7', op: 'frame-subject' },
   ] as const)('requires fresh qualification of Looks bound to $runner', async ({ implementationDigest, op }) => {
     const catalog = await localMethodCatalog();
     const helper = await localMethodIdentity(op);

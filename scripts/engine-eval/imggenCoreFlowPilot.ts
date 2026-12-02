@@ -701,6 +701,7 @@ export interface SingleCallReply {
   readonly fatalBillingOrAuth?: boolean;
   readonly errorReason?: string;
   readonly errorClass?: PilotProviderErrorClass;
+  readonly upstreamErrorCode?: string;
   readonly finishReason?: string;
   readonly stepSummary?: string;
 }
@@ -1781,6 +1782,8 @@ export function buildGeminiInteractionsRequestBody(payload: SingleCallPayload): 
       maskPngBase64: payload.maskPngBase64,
       ...(context ? { context } : {}),
       prompt: payload.prompt,
+      patchKind,
+      regionalDefault: true,
     }),
     store: false,
     tools: [],
@@ -1914,7 +1917,14 @@ async function executeSingleProviderRequest(payload: SingleCallPayload): Promise
       const quotaExhausted = response.status === 429 && isQuotaExhaustionBody(parsed, text);
       const fatal = response.status === 401 || response.status === 402 || response.status === 403 || quotaExhausted;
       const errorReason = quotaExhausted ? 'gemini-http-429-quota' : `gemini-http-${String(response.status)}`;
-      const { errorClass } = classifyProviderFailure(errorReason, fatal);
+      const rawErrorCode = isRecord(parsed) && isRecord(parsed.error) && typeof parsed.error.code === 'string'
+        ? parsed.error.code.trim()
+        : '';
+      const upstreamErrorCode = /^[a-z0-9_.-]{1,64}$/iu.test(rawErrorCode) ? rawErrorCode : undefined;
+      const { errorClass } = classifyProviderFailure(
+        upstreamErrorCode ? `${errorReason}:${upstreamErrorCode}` : errorReason,
+        fatal,
+      );
       return {
         ok: false,
         chargedMicros: 0,
@@ -1923,6 +1933,7 @@ async function executeSingleProviderRequest(payload: SingleCallPayload): Promise
         fatalBillingOrAuth: fatal,
         errorReason,
         errorClass,
+        ...(upstreamErrorCode ? { upstreamErrorCode } : {}),
       };
     }
     return parseGeminiPilotResponse(payload, parsed);

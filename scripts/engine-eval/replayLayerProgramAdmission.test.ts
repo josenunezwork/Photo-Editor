@@ -47,4 +47,31 @@ describe('KT5 LayerProgram plan admission and loop bounds', () => {
     expect(check.ok).toBe(false);
     expect(check.allowed).toBe(false);
   });
+
+  it('rejects out-of-range adjust params in strict schema admission while admitting both compact and strict null-filled replies', () => {
+    const valid = checkLayerProgramAdmission('strict-valid', 'Brighten slightly.', {
+      kind: 'layer-program-plan',
+      intent: [{ id: 'i-1', say: 'Brighten slightly.', layerId: 'l-1' }],
+      queries: [],
+      pre: [{ id: 'l-1', kind: 'adjust', where: { pick: 1 }, node: { type: 'exposure', params: { exposure: 0.35 } } }],
+      reframe: null,
+      post: [],
+      summary: 'Brighten the subject.',
+    });
+    expect(valid.ok).toBe(true);
+    expect(valid.schemaMatched).toBe(true);
+    expect(valid.workerValidated).toBe(true);
+
+    const outOfRange = checkLayerProgramAdmission('strict-bad-range', 'Brighten.', {
+      kind: 'layer-program-plan',
+      intent: [{ id: 'i-1', say: 'Brighten.', layerId: 'l-1' }],
+      queries: [],
+      pre: [{ id: 'l-1', kind: 'adjust', where: { pick: 1 }, node: { type: 'exposure', params: { exposure: 25 } } }],
+      reframe: null,
+      post: [],
+      summary: 'Too bright.',
+    });
+    expect(outOfRange.ok).toBe(false);
+    expect(outOfRange.clientParsed).toBe(false);
+  });
 });

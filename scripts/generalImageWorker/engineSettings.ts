@@ -3,7 +3,8 @@
  *
  * The worker takes its configuration as flags, and a real run needs about ten of them. A settings file holds the
  * same flags so the command is just `npm run engine`; a flag given on the command line still wins. The file holds
- * paths and choices only — never a key: credentials stay in the environment or the session source, as before.
+ * paths and choices only — never a key: credentials come from the photo-editor session when it is installed, else
+ * from the environment (credential-source chooses either explicitly).
  */
 import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
@@ -33,7 +34,7 @@ import {
   type GeneralImageModelServiceTier,
   type GeneralImagePlannerProvider,
 } from './launcherBackend';
-import { generalImageLauncherCredentials, generalImageLauncherCredentialSource, launcherCredentialErrors, type GeneralImageCredentialSource } from './launcherCredentials';
+import { generalImageLauncherCredentials, launcherCredentialErrors, photoEditorSessionInstalled, resolveGeneralImageLauncherCredentialSource, type GeneralImageCredentialSource } from './launcherCredentials';
 import { GENERAL_IMAGE_INPAINT_HELPER_REVISION, GENERAL_IMAGE_INPAINT_IMAGE_LABEL, GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, parseGeneralImagePythonToolQualificationJson, type GeneralImagePythonToolQualification } from './pythonToolContext';
 
 const run = promisify(execFile);
@@ -192,6 +193,11 @@ export interface EngineDoctorPorts {
   readonly defaultAgyExecutable?: string;
   /** Optional session client loader forwarded to `generalImageLauncherCredentials`; omitted in production runs. */
   readonly loadSessionClient?: () => Promise<unknown>;
+  /**
+   * Whether the photo-editor session is installed, which makes it the default credential source when no
+   * credential-source is given. `engineDoctorPorts` supplies the real check; omitted, the default is the environment.
+   */
+  readonly sessionInstalled?: () => Promise<boolean>;
   /** Optional recorded actual charges (in micro-dollars) from the engine's own receipts, per provider; omitted when none exist. */
   readonly recordedImageChargesMicros?: Readonly<Partial<Record<'openai' | 'gemini', readonly number[]>>>;
 }
@@ -204,11 +210,17 @@ export const engineDoctorPorts = (
   exists: path => access(path).then(() => true, () => false),
   command: async (file, args) => (await run(file, [...args], { timeout: 20_000 })).stdout,
   environment, defaultCodexExecutable, defaultAgyExecutable,
+  sessionInstalled: () => photoEditorSessionInstalled(),
 });
 
 const UNAVAILABLE_DETAIL = new RegExp(`^${launcherCredentialErrors.unavailable.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?: \\(failed check: (?:install-metadata|client-import|cache-lookup|response-shape)\\))?$`);
 
 interface CredentialFailure { readonly detail: string; readonly fix: string }
+
+/** The command that starts the engine with this project's keys: the photo-editor profile, never the shared one. */
+const PHOTO_EDITOR_KEYS_COMMAND = '~/.config/ai-keys/session-node ~/.config/ai-keys/session/cli.mjs run --profile photo-editor --aliases openai,gemini -- npm run engine';
+const ENVIRONMENT_FROM_PHOTO_EDITOR_KEYS = `start the engine with the photo-editor keys in its environment: ${PHOTO_EDITOR_KEYS_COMMAND} -- --credential-source environment`;
+const REFRESH_SESSION_FIX = `Unlock or refresh the local login-session cache for the photo-editor profile, or ${ENVIRONMENT_FROM_PHOTO_EDITOR_KEYS}.`;
 
 /** Maps launcher credential errors strictly from the closed sanitized set so no arbitrary error text can leak keys. */
 function credentialFailure(error: unknown): CredentialFailure {
@@ -220,10 +232,10 @@ function credentialFailure(error: unknown): CredentialFailure {
     return { detail: message, fix: 'Unset NODE_DEBUG, NODE_DEBUG_NATIVE, and NODE_OPTIONS, or use credential-source environment.' };
   }
   if (message === launcherCredentialErrors.protocol) {
-    return { detail: message, fix: 'Install or update the ready-only-v1 session cache client for the photo-editor profile, or start the engine through your key session with credential-source environment.' };
+    return { detail: message, fix: `Install or update the ready-only-v1 session cache client for the photo-editor profile, or ${ENVIRONMENT_FROM_PHOTO_EDITOR_KEYS}.` };
   }
   const detail = UNAVAILABLE_DETAIL.test(message) ? message : launcherCredentialErrors.unavailable;
-  return { detail, fix: 'Unlock or refresh the local login-session cache for the photo-editor profile, or start the engine through your key session with credential-source environment.' };
+  return { detail, fix: REFRESH_SESSION_FIX };
 }
 
 type ImageServiceConfig =
@@ -301,7 +313,7 @@ async function resolveDoctorCredentials(
 ): Promise<ResolvedDoctorCredentials> {
   let source: GeneralImageCredentialSource;
   try {
-    source = generalImageLauncherCredentialSource(args);
+    source = await resolveGeneralImageLauncherCredentialSource(args, ports.environment, ports.sessionInstalled ?? (() => Promise.resolve(false)));
   } catch (error) {
     return { source: null, hasOpenAIKey: false, hasGeminiKey: false, failure: credentialFailure(error) };
   }
@@ -439,7 +451,7 @@ async function checkModelProvider(options: Readonly<{
     return {
       check: hasKey
         ? { name: checkName, ok: true, detail: `${provider} with the session credential source.${serviceTierNote}` }
-        : { name: checkName, ok: false, detail: launcherCredentialErrors.unavailable, fix: 'Unlock or refresh the local login-session cache for the photo-editor profile, or start the engine through your key session with credential-source environment.' },
+        : { name: checkName, ok: false, detail: launcherCredentialErrors.unavailable, fix: REFRESH_SESSION_FIX },
       credentialFailureReported: false,
     };
   }
@@ -447,7 +459,7 @@ async function checkModelProvider(options: Readonly<{
   return {
     check: hasKey
       ? { name: checkName, ok: true, detail: `${provider} with a key in the environment.${serviceTierNote}` }
-      : { name: checkName, ok: false, detail: `${provider} has no key in the environment.`, fix: `Start the engine through your key session, set credential-source to photo-editor-session, or choose a CLI provider (${providerFlag} codex-cli).` },
+      : { name: checkName, ok: false, detail: `${provider} has no key in the environment.`, fix: `Start the engine with the photo-editor keys (${PHOTO_EDITOR_KEYS_COMMAND}), set credential-source to photo-editor-session, or choose a CLI provider (${providerFlag} codex-cli).` },
     credentialFailureReported: false,
   };
 }
@@ -663,7 +675,7 @@ function imageServiceCheck(
   const missingProvider = (config.providers ?? [provider]).find(candidate => candidate === 'gemini' ? !credentials.hasGeminiKey : !credentials.hasOpenAIKey);
   if (missingProvider) {
     if (credentials.source === 'photo-editor-session') {
-      return { name, ok: false, missingImageCredentials: true, detail: launcherCredentialErrors.unavailable, fix: 'Unlock or refresh the local login-session cache for the photo-editor profile, or start the engine through your key session with credential-source environment.' };
+      return { name, ok: false, missingImageCredentials: true, detail: launcherCredentialErrors.unavailable, fix: REFRESH_SESSION_FIX };
     }
     const envVarNames = missingProvider === 'gemini' ? 'GEMINI_API_KEY or GOOGLE_API_KEY' : 'OPENAI_API_KEY';
     return {
@@ -671,7 +683,7 @@ function imageServiceCheck(
       ok: false,
       missingImageCredentials: true,
       detail: `On: ${missingProvider}, ${perRequest}, but no ${envVarNames} is in the environment, so image requests to that provider will fail.`,
-      fix: `Start the engine through your key session with ${envVarNames}, set credential-source to photo-editor-session, or remove image-cost-micros.`,
+      fix: `Start the engine with the photo-editor keys so ${envVarNames} is set (${PHOTO_EDITOR_KEYS_COMMAND}), set credential-source to photo-editor-session, or remove image-cost-micros.`,
     };
   }
   const chargeNote = imageServiceChargeNote(provider, recordedCharges?.[provider]);

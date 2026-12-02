@@ -1,6 +1,14 @@
 import { homographyFromUnitSquare, type QuadCorners } from '@/lib/homography';
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
-import type { RgbaImage } from '@/lib/marketplace/types';
+import type { RgbaImage, Size } from '@/lib/marketplace/types';
+import {
+  computeDefaultMarkTargetRect,
+  findClearRectInMask,
+  fitSurfaceArtworkInPanel,
+  hasClippedAssetInk,
+  inspectProjectedClearance,
+  normRectToCropRect,
+} from '@/lib/automation/generalImage/assetPlacement';
 import { applyExteriorRingGrain } from '@/lib/automation/generalImage/detailTransfer';
 import { planGeneralImageFrame, renderGeneralImageFrame } from '@/lib/automation/generalImage/framingRaster';
 import {
@@ -25,7 +33,7 @@ import { computePhotoPhysicsProfile } from '@/lib/automation/generalImage/photoP
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { maskBoundingBox } from '@/lib/automation/generalImage/sceneModelAnalysis';
 import { screenedPoissonBlend } from '@/lib/automation/generalImage/screenedPoissonBlend';
-import type { PixelRect, ResolvedMatte, RgbCrop, Source } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { NormRect, PixelRect, ResolvedMatte, RgbCrop, Source } from '@/lib/automation/generalImage/layerProgramTypes';
 import { fillMatchRing } from './fillSource';
 import { evaluateGeneratedVsLocalDraft } from './generatedDraftSelection';
 import { inpaintSourcePlugin, runDeviceDonorInpaint } from './inpaintSource';
@@ -611,6 +619,26 @@ function isOpaqueRectangularAsset(asset: RgbaImage): boolean {
     && data[((h - 1) * w + w - 1) * 4 + 3]! >= 200;
 }
 
+function shouldFitFlatArtwork(
+  rgbCrop: RgbCrop,
+  asset: RgbaImage,
+  panel: QuadCorners,
+  alpha: Uint8Array,
+  box: PixelRect,
+  insetPx: number,
+  fit: 'contain' | 'mark',
+  targetRect: PixelRect | null,
+): boolean {
+  if (fit !== 'contain' || targetRect || !isOpaqueRectangularAsset(asset) || !isNearlyAxisAlignedPanel(panel, box)) {
+    return false;
+  }
+  const corners = fitSurfaceArtwork(asset, panel, insetPx);
+  // An irregular rim can use the flat fit, while an interior protected pixel still vetoes contain.
+  return Boolean(corners
+    && quadPerimeterClippedByMatte(corners, alpha, rgbCrop.width, rgbCrop.height)
+    && !inspectProjectedClearance(rgbCrop, asset, corners, panel, alpha, box).interiorHit);
+}
+
 /**
  * Finds the largest axis-aligned rectangle strictly inside `alpha >= 250` within `box`
  * that maximizes the placed scale of `asset`. Avoids clipping corners and borders of
@@ -694,8 +722,25 @@ export function renderFlatAssetCrop(
   const availW = Math.max(1, box.width - padX * 2);
   const availH = Math.max(1, box.height - padY * 2);
   const scale = Math.min(availW / asset.width, availH / asset.height);
-  const dstW = Math.max(1, Math.floor(asset.width * scale));
-  const dstH = Math.max(1, Math.floor(asset.height * scale));
+  let dstW = Math.max(1, Math.floor(asset.width * scale));
+  let dstH = Math.max(1, Math.floor(asset.height * scale));
+  let dstX = box.x + Math.floor((box.width - dstW) / 2);
+  let dstY = box.y + Math.floor((box.height - dstH) / 2);
+  // Avoid silently cutting away part of the graphic when an irregular or notched matte leaves
+  // blocked pixels inside the outer bounding box; clean rectangles stay byte-identical.
+  if (hasClippedAssetInk(alpha, rgbCrop.width, rgbCrop.height, asset, dstX, dstY, dstW, dstH)) {
+    const clear = findClearRectInMask(alpha, rgbCrop.width, rgbCrop.height, asset, {
+      searchBox: box,
+      targetRect: { x: dstX, y: dstY, width: dstW, height: dstH },
+      preferredClearancePx: Math.max(2, Math.round(Math.min(box.width, box.height) * 0.02)),
+    });
+    if (clear) {
+      dstX = clear.x;
+      dstY = clear.y;
+      dstW = clear.width;
+      dstH = clear.height;
+    }
+  }
   const transform = planGeneralImageFrame(
     { width: asset.width, height: asset.height },
     { width: dstW, height: dstH },
@@ -704,8 +749,6 @@ export function renderFlatAssetCrop(
   );
   if (!transform) return { width: rgbCrop.width, height: rgbCrop.height, roi: { ...rgbCrop.roi }, data: rgbCrop.data.slice() };
   const rendered = renderGeneralImageFrame(asset, { width: dstW, height: dstH }, transform, null);
-  const dstX = box.x + Math.floor((box.width - dstW) / 2);
-  const dstY = box.y + Math.floor((box.height - dstH) / 2);
   const shading = measureFlatSurfaceShading(rgbCrop, { x: dstX, y: dstY, width: dstW, height: dstH }, alpha);
   const out = rgbCrop.data.slice();
 
@@ -738,9 +781,53 @@ export function renderFlatAssetCrop(
   return { width: rgbCrop.width, height: rgbCrop.height, roi: { ...rgbCrop.roi }, data: out };
 }
 
+function localSurfacePanelBox(corners: QuadCorners, outerBox: PixelRect, padPx = 16): PixelRect {
+  const x0 = Math.max(outerBox.x, Math.floor(Math.min(...corners.map(p => p.x))) - padPx);
+  const y0 = Math.max(outerBox.y, Math.floor(Math.min(...corners.map(p => p.y))) - padPx);
+  const x1 = Math.min(outerBox.x + outerBox.width, Math.ceil(Math.max(...corners.map(p => p.x))) + padPx);
+  const y1 = Math.min(outerBox.y + outerBox.height, Math.ceil(Math.max(...corners.map(p => p.y))) + padPx);
+  if (x1 <= x0 || y1 <= y0) return outerBox;
+  return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
+}
+
+function renderMarkOnFlatSurface(
+  rgbCrop: RgbCrop,
+  alpha: Uint8Array,
+  asset: RgbaImage,
+  box: PixelRect,
+  finish: 'print' | 'decal',
+  targetRect: PixelRect | null,
+): RgbCrop | null {
+  const desired = targetRect ?? computeDefaultMarkTargetRect(box, asset);
+  const clearance = Math.max(3, Math.round(Math.min(box.width, box.height) * 0.03));
+  const clear = findClearRectInMask(alpha, rgbCrop.width, rgbCrop.height, asset, {
+    searchBox: box,
+    targetRect: desired,
+    preferredClearancePx: clearance,
+  });
+  if (!clear) return null;
+  const corners = brandMarkBoxCorners(clear);
+  // Measure illumination on a padded neighbourhood around the placed mark so 12-16 MP native
+  // Keep does not run a wide Gaussian blur across the entire product surface.
+  const lightPanel = localSurfacePanelBox(corners, box);
+  const painted = paintBrandMark(
+    rgbCrop,
+    asset,
+    { kind: 'surface-quad', corners },
+    { allowed: alpha, surface: { finish, panel: lightPanel } },
+  );
+  if (!painted) return null;
+  return clampCropToMatte(
+    rgbCrop,
+    { width: rgbCrop.width, height: rgbCrop.height, roi: { ...rgbCrop.roi }, data: painted.data },
+    alpha,
+    { preserveAlpha: true, linearBlend: true },
+  );
+}
+
 /**
- * Synchronous native-grid replay for `contain` (surface-quad with flat fallback) and
- * `corner-inset` asset placements so retained Keep matches cold native execution
+ * Synchronous native-grid replay for `contain`, `mark` (surface-quad with obstacle-free flat
+ * fallback), and `corner-inset` asset placements so retained Keep matches cold native execution
  * byte-for-byte even when working-grid and native-grid surface detection disagree.
  */
 export function replayContainAssetCrop(input: {
@@ -748,31 +835,35 @@ export function replayContainAssetCrop(input: {
   readonly alpha: Uint8Array;
   readonly ring: Uint8Array;
   readonly asset: RgbaImage;
-  readonly fit: 'contain' | 'corner-inset';
+  readonly fit: 'contain' | 'mark' | 'corner-inset';
   readonly finish: 'print' | 'decal';
   readonly insetPx: number;
+  readonly box?: NormRect;
+  readonly photoSize?: Size;
 }): RgbCrop | null {
   const { rgbCrop, alpha, ring, asset, fit, finish, insetPx } = input;
   const box = maskBoundingBox(alpha, rgbCrop.width, rgbCrop.height, 1);
   if (!box) return null;
-  if (fit === 'contain') {
+  const photoSize = input.photoSize ?? { width: rgbCrop.roi.x + rgbCrop.width, height: rgbCrop.roi.y + rgbCrop.height };
+  const targetRect = input.box ? normRectToCropRect(input.box, photoSize, rgbCrop.roi) : null;
+  if (fit === 'contain' || fit === 'mark') {
     const mattePanel = measureSurfacePanel(rgbCrop, alpha, box);
     const imagePanel = mattePanel ? null : detectImageSurfacePanel(rgbCrop, alpha, box);
     const panel = mattePanel ?? imagePanel;
-    if (panel) {
-      const corners = fitSurfaceArtwork(asset, panel, insetPx);
-      const clippedFrontSticker = Boolean(
-        corners
-        && isOpaqueRectangularAsset(asset)
-        && isNearlyAxisAlignedPanel(panel, box)
-        && quadPerimeterClippedByMatte(corners, alpha, rgbCrop.width, rgbCrop.height),
-      );
+    if (panel && !shouldFitFlatArtwork(rgbCrop, asset, panel, alpha, box, insetPx, fit, targetRect)) {
+      const corners = fitSurfaceArtworkInPanel(rgbCrop, asset, panel, alpha, {
+        mode: fit,
+        insetPx,
+        targetRect,
+        panelBox: box,
+      });
       if (!corners) {
-        if (mattePanel) return null;
-      } else if (!clippedFrontSticker) {
+        if (mattePanel && fit === 'contain' && !targetRect) return null;
+      } else {
+        const lightPanel = fit === 'mark' || targetRect ? localSurfacePanelBox(corners, box) : box;
         const surface = paintBrandMark(rgbCrop, asset, { kind: 'surface-quad', corners }, {
           allowed: alpha,
-          surface: { finish, panel: box, ...(imagePanel ? { panelCorners: imagePanel } : {}) },
+          surface: { finish, panel: lightPanel, ...(imagePanel ? { panelCorners: imagePanel } : {}) },
         });
         if (surface) {
           return clampCropToMatte(
@@ -782,11 +873,14 @@ export function replayContainAssetCrop(input: {
             { preserveAlpha: true, linearBlend: true },
           );
         }
-        if (mattePanel) return null;
+        if (mattePanel && fit === 'contain' && !targetRect) return null;
       }
     }
+    if (fit === 'mark' || targetRect) {
+      return renderMarkOnFlatSurface(rgbCrop, alpha, asset, box, finish, targetRect);
+    }
   }
-  const flat = renderFlatAssetCrop(rgbCrop, alpha, ring, asset, fit);
+  const flat = renderFlatAssetCrop(rgbCrop, alpha, ring, asset, fit === 'corner-inset' ? 'corner-inset' : 'contain');
   return clampCropToMatte(rgbCrop, flat, alpha, { preserveAlpha: true, linearBlend: true });
 }
 
@@ -926,26 +1020,32 @@ export const assetSourcePlugin: SourcePlugin = Object.freeze({
       return result.crop;
     }
 
-    if (source.fit === 'contain') {
+    if (source.fit === 'contain' || source.fit === 'mark') {
+      const photoSize = ctx.fullPhoto
+        ? { width: ctx.fullPhoto.width, height: ctx.fullPhoto.height }
+        : { width: rgbCrop.roi.x + rgbCrop.width, height: rgbCrop.roi.y + rgbCrop.height };
+      const targetRect = source.box ? normRectToCropRect(source.box, photoSize, rgbCrop.roi) : null;
+      const finish = source.finish ?? 'print';
       const mattePanel = measureSurfacePanel(rgbCrop, alpha, box);
       const imagePanel = mattePanel ? null : detectImageSurfacePanel(rgbCrop, alpha, box);
       const panel = mattePanel ?? imagePanel;
-      if (panel) {
+      if (panel && !shouldFitFlatArtwork(rgbCrop, asset, panel, alpha, box, 2, source.fit, targetRect)) {
         // The rasterized panel edge can be half a pixel from the fitted line.
-        const corners = fitSurfaceArtwork(asset, panel, 2);
-        const clippedFrontSticker = Boolean(
-          corners
-          && isOpaqueRectangularAsset(asset)
-          && isNearlyAxisAlignedPanel(panel, box)
-          && quadPerimeterClippedByMatte(corners, alpha, rgbCrop.width, rgbCrop.height),
-        );
+        const corners = fitSurfaceArtworkInPanel(rgbCrop, asset, panel, alpha, {
+          mode: source.fit,
+          insetPx: 2,
+          targetRect,
+          panelBox: box,
+        });
         if (!corners) {
-          if (mattePanel) throw new SourceUnavailableError('asset', 'The graphic does not fit on the measured surface.');
-        } else if (!clippedFrontSticker) {
-          const finish = source.finish ?? 'print';
+          if (mattePanel && source.fit === 'contain' && !targetRect) {
+            throw new SourceUnavailableError('asset', 'The graphic overlaps protected pixels or has no visible ink.');
+          }
+        } else {
+          const lightPanel = source.fit === 'mark' || targetRect ? localSurfacePanelBox(corners, box) : box;
           const surface = paintBrandMark(rgbCrop, asset, { kind: 'surface-quad', corners }, {
             allowed: alpha,
-            surface: { finish, panel: box, ...(imagePanel ? { panelCorners: imagePanel } : {}) },
+            surface: { finish, panel: lightPanel, ...(imagePanel ? { panelCorners: imagePanel } : {}) },
           });
           if (surface) {
             return {
@@ -953,17 +1053,37 @@ export const assetSourcePlugin: SourcePlugin = Object.freeze({
               data: surface.data,
               surfaceAsset: {
                 asset: { width: asset.width, height: asset.height, data: asset.data.slice() },
+                ...(source.fit === 'mark' ? { fit: 'mark' as const } : {}),
+                ...(source.box ? { box: { ...source.box } } : {}),
                 finish,
                 insetPx: 2,
               },
             };
           }
-          if (mattePanel) throw new SourceUnavailableError('asset', 'The graphic overlaps protected pixels or has no visible ink.');
+          if (mattePanel && source.fit === 'contain' && !targetRect) {
+            throw new SourceUnavailableError('asset', 'The graphic overlaps protected pixels or has no visible ink.');
+          }
         }
+      }
+      if (source.fit === 'mark' || targetRect) {
+        const placed = renderMarkOnFlatSurface(rgbCrop, alpha, asset, box, finish, targetRect);
+        if (!placed) {
+          throw new SourceUnavailableError('asset', 'The graphic overlaps protected pixels or has no visible ink.');
+        }
+        return {
+          ...placed,
+          flatAsset: {
+            asset: { width: asset.width, height: asset.height, data: asset.data.slice() },
+            fit: source.fit,
+            ...(source.box ? { box: { ...source.box } } : {}),
+            finish,
+            insetPx: 2,
+          },
+        };
       }
     }
 
-    const flat = renderFlatAssetCrop(rgbCrop, alpha, ring, asset, source.fit);
+    const flat = renderFlatAssetCrop(rgbCrop, alpha, ring, asset, source.fit === 'corner-inset' ? 'corner-inset' : 'contain');
     // Attach a non-surface native replay descriptor so Keep re-runs contain/corner-inset
     // at native resolution without claiming a witnessed surface plane to competition.
     return {

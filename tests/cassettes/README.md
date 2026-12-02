@@ -15,11 +15,12 @@ recording create their own temporary corpus.
 ## Recording
 
 Recording needs a live `GEMINI_API_KEY` or `GOOGLE_API_KEY` and bills a real
-request. Use the Keychain wrapper and a canary's exact closed live arguments; `--record` alone
+request. Use the photo-editor key wrapper and a canary's exact closed live arguments; `--record` alone
 does not satisfy those grammars. For example:
 
 ```bash
-~/.config/ai-keys/run.zsh \
+~/.config/ai-keys/session-node ~/.config/ai-keys/session/cli.mjs run \
+  --profile photo-editor --aliases gemini -- \
   npm run automation:agent-gemini-canary -- \
   --live --allow-remote-content --max-provider-dispatches=2 --record
 ```
@@ -60,9 +61,9 @@ Record all three through the checked key wrapper. Each command bills a real
 provider request, and each canary flushes its cassette only after a pass:
 
 ```bash
-~/.config/ai-keys/run.zsh npm run automation:agent-gemini-canary -- --live --allow-remote-content --max-provider-dispatches=2 --record
-~/.config/ai-keys/run.zsh npm run automation:agent-invariant-gemini-canary -- --live --allow-remote-content --max-provider-dispatches=1 --scenario=layer-opacity --record
-~/.config/ai-keys/run.zsh npm run automation:agent-gemini-replay-canary -- --live --allow-remote-content --max-provider-requests=3 --record
+~/.config/ai-keys/session-node ~/.config/ai-keys/session/cli.mjs run --profile photo-editor --aliases gemini -- npm run automation:agent-gemini-canary -- --live --allow-remote-content --max-provider-dispatches=2 --record
+~/.config/ai-keys/session-node ~/.config/ai-keys/session/cli.mjs run --profile photo-editor --aliases gemini -- npm run automation:agent-invariant-gemini-canary -- --live --allow-remote-content --max-provider-dispatches=1 --scenario=layer-opacity --record
+~/.config/ai-keys/session-node ~/.config/ai-keys/session/cli.mjs run --profile photo-editor --aliases gemini -- npm run automation:agent-gemini-replay-canary -- --live --allow-remote-content --max-provider-requests=3 --record
 ```
 
 Then verify both CI entry points:

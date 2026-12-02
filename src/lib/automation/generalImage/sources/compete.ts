@@ -177,7 +177,7 @@ export function isOnDeviceSource(source: Source): boolean {
 /** Maps an on-device `Source` to its competition kind, or `null` if not eligible for competition. */
 export function classifyCompetitionKind(source: Source): CandidateCompetitionKind | null {
   if (!isOnDeviceSource(source)) return null;
-  if ('asset' in source) return source.fit === 'contain' && !source.finish ? 'composite' : null;
+  if ('asset' in source) return (source.fit === 'contain' || source.fit === 'mark') && !source.finish ? 'composite' : null;
   if ('inpaint' in source) return 'removal';
   if ('fill' in source) return source.fill === 'match-ring' || isStructuralRemovalFill(source.fill) ? 'removal' : null;
   if ('op' in source) {
@@ -261,7 +261,7 @@ export function proposeLayerCandidates(
   const pushCandidate = (idSuffix: string, source: Source, rationale: string, detail: DetailTransferMode = layer.detail) => {
     if (out.length >= cap) return;
     if (!isOnDeviceSource(source)) return;
-    if ('asset' in layer.source && (!('asset' in source) || source.asset !== layer.source.asset || source.fit !== 'contain')) return;
+    if ('asset' in layer.source && (!('asset' in source) || source.asset !== layer.source.asset || source.fit !== layer.source.fit || (source.fit !== 'contain' && source.fit !== 'mark'))) return;
     const sk = describeSourceKind(source);
     if (refused.has(sk) || refused.has(`source:${sk}`)) return;
     const fp = sourceFingerprint(source, detail);
@@ -354,7 +354,7 @@ export function proposeLayerCandidates(
     }
     if (!options.prioritizeMeasuredRemoval) pushMeasuredRemoval();
     pushCandidate('match-ring', Object.freeze({ fill: 'match-ring' as const }), 'Surround-matched shading fill.', 'none');
-  } else if ('asset' in layer.source && layer.source.fit === 'contain') {
+  } else if ('asset' in layer.source && (layer.source.fit === 'contain' || layer.source.fit === 'mark')) {
     pushCandidate('decal', Object.freeze({ ...layer.source, finish: 'decal' as const }), 'Decal finish with less substrate shading.');
   } else if (kind === 'composite' && 'op' in layer.source && layer.source.op === 'ground-composite') {
     const p = readParams(layer.source.params);

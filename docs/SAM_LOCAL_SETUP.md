@@ -96,8 +96,9 @@ one image reuse it. The fixed runner and its data-only protocol are governed by
 ## Selecting the planner recipient
 
 OpenAI remains the default planner and critic. The optional fixed Gemini route is
-selected before pairing with `--planner-provider gemini`. Load `GEMINI_API_KEY`
-locally through the key manager; never put a key in arguments or project files.
+selected before pairing with `--planner-provider gemini`. Keys come from the
+photo-editor key profile (see [Where keys come from](#where-keys-come-from)); never
+put a key in arguments or project files.
 Routine planning and criticism use Flash — latest, while repair and expert review
 use Argon — latest, resolved against known pricing and the available catalog.
 Readiness stops when a model or price is unknown or the reviewed schedule expires.
@@ -107,7 +108,7 @@ To select Gemini for both roles, add `--planner-provider gemini --image-provider
 gemini --image-cost-micros 1500000` to the worker command. To use OpenAI image
 edits with any planner, select `--image-provider openai` and provide an image
 cost ceiling in micro-dollars with `--image-cost-micros`. The OpenAI Images
-API uses `OPENAI_API_KEY`. Without an image-cost flag, optional image services
+API uses the photo-editor `openai` key. Without an image-cost flag, optional image services
 stay off. The editor shows the model and image recipients and their separate
 task allowances. After changing the planner recipient, pair again and start
 a new task.
@@ -117,8 +118,8 @@ local CLI for planner and critic turns:
 
 | Value | Who answers | Credential |
 |---|---|---|
-| `openai` (default) | OpenAI Responses API | `OPENAI_API_KEY`, or the `photo-editor` session cache with `--credential-source photo-editor-session` |
-| `gemini` | Gemini API | `GEMINI_API_KEY`, same two sources |
+| `openai` (default) | OpenAI Responses API | The photo-editor `openai` key (see below) |
+| `gemini` | Gemini API | The photo-editor `gemini` key (see below) |
 | `codex-cli` | The local Codex CLI | None read; the CLI uses its own sign-in |
 | `claude-cli` | The local Claude CLI | None read; needs `--planner-executable <absolute path>` |
 
@@ -133,6 +134,29 @@ for example `codex-cli 0.163.0`). The check itself is unchanged; only the expect
 value moves to launch time. The adapters were written against Claude CLI 2.1.314
 and Codex CLI 0.162.1, so a newer build's output format is not guaranteed to be
 accepted.
+
+### Where keys come from
+
+Only the API planners and the paid image service read a key; a CLI planner signs in
+on its own. Without `--credential-source`, the worker reads the keys from the
+`photo-editor` login-session cache whenever that cache's client is installed and
+speaks the cache-only protocol (`ready-only-v1`), and never falls back to
+inherited environment keys: a shell that sourced `~/.config/ai-keys/load.zsh`, or a
+command started through `~/.config/ai-keys/run.zsh`, holds the stale `shared`
+profile's keys. When no such client is installed, or a `NODE_DEBUG`,
+`NODE_DEBUG_NATIVE` or `NODE_OPTIONS` variable is set, the default is the
+environment, so start the engine with the photo-editor keys in it:
+
+```bash
+~/.config/ai-keys/session-node ~/.config/ai-keys/session/cli.mjs run \
+  --profile photo-editor --aliases openai,gemini -- npm run engine
+```
+
+That wrapper removes inherited `OPENAI_API_KEY`, `GEMINI_API_KEY` and
+`GOOGLE_API_KEY` before adding the photo-editor ones. `--credential-source
+environment` (or `"credential-source": "environment"` in the engine settings file)
+always uses the environment; `--credential-source photo-editor-session` always
+uses the cache and refuses to start a keyed provider when the cache cannot answer.
 
 The implementation-first branch has not yet qualified the Gemini planner adapter against
 a live generation response. Its deferred verification state is tracked in
@@ -157,8 +181,9 @@ runtime first. Set `GENERAL_IMAGE_WORKER_DEBUG=1` to have the worker name the ca
 
 ## Using masks in an image task
 
-The optional image recipient can be selected at worker launch. For Gemini, load
-`OPENAI_API_KEY` and `GEMINI_API_KEY` locally through your key manager, then add
+The optional image recipient can be selected at worker launch. For Gemini, make
+the photo-editor `openai` and `gemini` keys available as described in
+[Where keys come from](#where-keys-come-from), then add
 `--image-provider gemini --image-cost-micros 1500000` to the worker command.
 Keys remain in Node; do not put them in a command argument or pairing address.
 The editor shows the recipient, resolved model and per-call reservation before

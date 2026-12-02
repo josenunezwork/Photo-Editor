@@ -1,5 +1,6 @@
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
 import { execFile } from 'node:child_process';
+import { resolveIsolatedPython } from '../gate/pythonRuntime.mjs';
 import { createServer } from 'node:net';
 import { promisify } from 'node:util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -243,7 +244,7 @@ function createRealPythonRunner(): GeneralImageComputeRunner {
       if (!prepared) {
         return { kind: 'refused', diagnostic: { stage: 'compile', code: 'resource-limit', exceptionClass: null, programLine: null } };
       }
-      const child = execFileAsync('python3', ['-I', '-c', PYTHON_BOOTSTRAP], {
+      const child = execFileAsync(resolveIsolatedPython(), ['-I', '-c', PYTHON_BOOTSTRAP], {
         maxBuffer: 32 * 1024 * 1024,
         signal,
       });

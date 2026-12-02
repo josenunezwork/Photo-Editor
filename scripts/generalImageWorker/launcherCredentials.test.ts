@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { generalImageLauncherCredentials, generalImageLauncherCredentialSource, launcherCredentialErrors } from './launcherCredentials';
+import { generalImageLauncherCredentials, generalImageLauncherCredentialSource, launcherCredentialErrors, photoEditorSessionInstalled, resolveGeneralImageLauncherCredentialSource } from './launcherCredentials';
 import type { GeneralImageLauncherBackendConfiguration } from './launcherBackend';
 
 const inspectPath = vi.hoisted(() => vi.fn());
@@ -43,8 +43,8 @@ describe('General Image launcher credential source', () => {
     expect(openaiPlusGemini).toEqual({ OPENAI_API_KEY: 'fixture-openai', GEMINI_API_KEY: 'fixture-gemini' });
   });
 
-  it('preserves default environment selection and requires an explicit closed session flag', () => {
-    expect(generalImageLauncherCredentialSource([])).toBe('environment');
+  it('leaves an absent flag to the default and accepts only the closed explicit values', () => {
+    expect(generalImageLauncherCredentialSource([])).toBeNull();
     expect(generalImageLauncherCredentialSource(['--credential-source', 'environment'])).toBe('environment');
     expect(generalImageLauncherCredentialSource(['--credential-source', 'photo-editor-session'])).toBe('photo-editor-session');
     for (const args of [['--credential-source'], ['--credential-source', 'shared'], ['--credential-source', '/tmp/client.mjs'], ['--credential-source', 'environment', '--credential-source', 'photo-editor-session']]) {
@@ -52,7 +52,38 @@ describe('General Image launcher credential source', () => {
     }
   });
 
-  it('does not load the cache or copy unrelated environment data in default mode', async () => {
+  it('defaults to the installed photo-editor session, keeps an explicit environment choice, and stays environment without one', async () => {
+    const installed = vi.fn(async () => true);
+    expect(await resolveGeneralImageLauncherCredentialSource([], {}, installed)).toBe('photo-editor-session');
+    expect(await resolveGeneralImageLauncherCredentialSource(['--credential-source', 'environment'], {}, installed)).toBe('environment');
+    expect(await resolveGeneralImageLauncherCredentialSource(['--credential-source', 'photo-editor-session'], {}, async () => false)).toBe('photo-editor-session');
+    expect(installed).toHaveBeenCalledTimes(1);
+    expect(await resolveGeneralImageLauncherCredentialSource([], {}, async () => false)).toBe('environment');
+    expect(await resolveGeneralImageLauncherCredentialSource([], {}, async () => { throw new Error('fixture-private-detail'); })).toBe('environment');
+    // The session refuses Node diagnostics, so the default never selects it while one is set; an explicit choice still fails closed.
+    for (const name of ['NODE_DEBUG', 'NODE_DEBUG_NATIVE', 'NODE_OPTIONS']) expect(await resolveGeneralImageLauncherCredentialSource([], { [name]: '' }, installed)).toBe('environment');
+    await expect(resolveGeneralImageLauncherCredentialSource(['--credential-source', 'shared'], {}, installed)).rejects.toThrow(launcherCredentialErrors.source);
+  });
+
+  it('counts the session installed only for a client that passes the install checks and speaks the cache-only protocol, without requesting a credential', async () => {
+    const lookup = vi.fn(async () => ({ openai: 'fixture' }));
+    expect(await photoEditorSessionInstalled(async () => ({ SESSION_CACHE_ONLY_PROTOCOL: 'ready-only-v1', getCachedSessionCredentials: lookup }))).toBe(true);
+    for (const client of [{ getSessionCredentials: lookup }, { SESSION_CACHE_ONLY_PROTOCOL: 'other', getCachedSessionCredentials: lookup }, {}, null]) {
+      expect(await photoEditorSessionInstalled(async () => client)).toBe(false);
+    }
+    expect(await photoEditorSessionInstalled(async () => { throw new Error('fixture-private-detail'); })).toBe(false);
+    inspectPath.mockReset().mockRejectedValue(new Error('fixture-private-path'));
+    expect(await photoEditorSessionInstalled()).toBe(false);
+    expect(lookup).not.toHaveBeenCalled();
+  });
+
+  it('keeps failing closed when the default selects the session and the cache cannot answer', async () => {
+    const source = await resolveGeneralImageLauncherCredentialSource([], { OPENAI_API_KEY: 'fixture-inherited' }, async () => true);
+    const load = async () => ({ SESSION_CACHE_ONLY_PROTOCOL: 'ready-only-v1', getCachedSessionCredentials: async () => { throw new Error('fixture-private-detail'); } });
+    await expect(generalImageLauncherCredentials(source, configuration('openai', 'openai', null), { OPENAI_API_KEY: 'fixture-inherited' }, load)).rejects.toThrow(launcherCredentialErrors.unavailable);
+  });
+
+  it('does not load the cache or copy unrelated environment data in environment mode', async () => {
     const environment = { OPENAI_API_KEY: 'fixture-environment', NODE_OPTIONS: '--fixture', OTHER_SETTING: 'retained' };
     const load = vi.fn(async () => { throw new Error('Must not load.'); });
     expect(await generalImageLauncherCredentials('environment', configuration('openai', 'openai', null), environment, load)).toBe(environment);

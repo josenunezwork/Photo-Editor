@@ -181,14 +181,14 @@ describe('Gemini outbound request bytes', () => {
       input: Array<{ type: string; text?: string; data?: string }>;
       generation_config: { thinking_level: string; max_output_tokens: number };
     };
-    expect(body.input.map(part => part.type)).toEqual(['text', 'image', 'text', 'image', 'text', 'image', 'text']);
+    expect(body.input.map(part => part.type)).toEqual(['text', 'text', 'image', 'text', 'image', 'text', 'image']);
     expect(body.generation_config).toMatchObject({ thinking_level: 'minimal', max_output_tokens: 3072 });
-    const refLabel = body.input[4]?.text ?? '';
+    const refLabel = body.input[5]?.text ?? '';
     expect(refLabel).toBe(`Image 3: ${GEMINI_SAME_PHOTO_REFERENCE_LABEL}`);
     expect(refLabel).not.toContain('\n');
     expect(refLabel).not.toContain('Metadata and reviewed purpose');
     expect(refLabel.length).toBeLessThan(260);
-    const sentRefPng = PNG.sync.read(Buffer.from(body.input[5]!.data!, 'base64'));
+    const sentRefPng = PNG.sync.read(Buffer.from(body.input[6]!.data!, 'base64'));
     expect(sentRefPng.width).toBe(128);
     expect(sentRefPng.height).toBe(128);
     expect(Array.from(sentRefPng.data)).toEqual(Array.from(cropBytes));

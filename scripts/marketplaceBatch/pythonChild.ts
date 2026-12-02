@@ -6,6 +6,7 @@
 import { spawn as nodeSpawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { resolve } from 'node:path';
 import { PHOTO_TIMEOUT_MS, photoDeadline } from '../catalogue/batchSupervisor';
+import { resolveIsolatedPython } from '../gate/pythonRuntime.mjs';
 
 export type ChildSpawn = (command: string, args: readonly string[]) => ChildProcessWithoutNullStreams;
 
@@ -43,7 +44,7 @@ export class CutoutChild {
     const spawn = options.spawn ?? ((command, args) => nodeSpawn(command, [...args], { stdio: ['pipe', 'pipe', 'pipe'] }));
     // `-I` isolates the interpreter from the cwd, PYTHON* variables and user site; the helper
     // directory is an explicit argument, never inferred from the working directory.
-    this.child = spawn(options.python ?? 'python3', ['-I', resolve(helperDir, CHILD_SCRIPT_NAME), helperDir]);
+    this.child = spawn(options.python ?? resolveIsolatedPython(), ['-I', resolve(helperDir, CHILD_SCRIPT_NAME), helperDir]);
     this.child.stdout.setEncoding('utf8');
     this.child.stdout.on('data', (chunk: string) => this.onData(chunk));
     this.child.stderr.setEncoding('utf8');

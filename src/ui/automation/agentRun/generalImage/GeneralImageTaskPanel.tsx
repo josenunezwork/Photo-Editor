@@ -920,7 +920,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       const paired = await pairWorker(pairingAddress.trim(), request.signal);
       if (request.signal.aborted || !mounted.current) { paired?.controller.dispose(); return null; }
       if (!paired) { setError(COPY.unavailable); return false; }
-      generalImageConnection.paired(paired.status);
+      generalImageConnection.paired(paired.status, pairingAddress.trim());
       paired.controller.setPace(pace);
       if (reviewBeforeSend && expressSetup?.allowImageServices && generalImageServiceName(paired.status) !== expressSetup.imageServiceName) {
         setImageServiceChoice(false); setMaxCostMicros(0); setExpressNotice(paired.status.imageProviderRefusal ? null : COPY.expressImageServiceChanged); setCardActive(false);

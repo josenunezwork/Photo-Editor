@@ -17,12 +17,41 @@ export const launcherCredentialErrors = {
   unavailable: 'Photo Editor session credentials are unavailable or invalid. Configure the installed local login-session cache for the photo-editor profile before starting the worker; no environment or shared-profile fallback is used.',
 } as const;
 
-export function generalImageLauncherCredentialSource(args: readonly string[]): GeneralImageCredentialSource {
+/** The source `--credential-source` names, or null when the flag is absent and the default decides. */
+export function generalImageLauncherCredentialSource(args: readonly string[]): GeneralImageCredentialSource | null {
   const indices = args.flatMap((value, index) => value === '--credential-source' ? [index] : []);
-  if (!indices.length) return 'environment';
+  if (!indices.length) return null;
   const value = args[indices[0] + 1];
   if (indices.length !== 1 || value !== 'environment' && value !== 'photo-editor-session') throw new Error(launcherCredentialErrors.source);
   return value;
+}
+
+/**
+ * The source a run uses. An explicit flag wins. Without one, the photo-editor session is the default whenever its
+ * installed client passes the install checks and speaks the cache-only protocol: a shell that sourced the shared-profile
+ * loader can still hold that profile's keys, and the default must not hand them to the engine. Otherwise, and whenever
+ * a Node diagnostics variable is set (the session refuses those), the default stays the environment as before.
+ */
+export async function resolveGeneralImageLauncherCredentialSource(
+  args: readonly string[],
+  environment: LauncherEnvironment,
+  sessionInstalled: () => Promise<boolean> = photoEditorSessionInstalled,
+): Promise<GeneralImageCredentialSource> {
+  const explicit = generalImageLauncherCredentialSource(args);
+  if (explicit !== null) return explicit;
+  if (environment.NODE_DEBUG !== undefined || environment.NODE_DEBUG_NATIVE !== undefined || environment.NODE_OPTIONS !== undefined) return 'environment';
+  return await sessionInstalled().catch(() => false) ? 'photo-editor-session' : 'environment';
+}
+
+/** Whether the installed session client passes the install checks and the protocol check. Requests no credential. */
+export async function photoEditorSessionInstalled(loadClient: () => Promise<unknown> = loadInstalledSessionClient): Promise<boolean> {
+  try { return isCacheOnlyClient(await loadClient()); }
+  catch { return false; }
+}
+
+// The legacy get API can start Keychain access; a separate versioned method must refuse cold and pending entries atomically.
+function isCacheOnlyClient(client: unknown): client is { getCachedSessionCredentials: (request: unknown) => unknown } {
+  return isRecord(client) && client.SESSION_CACHE_ONLY_PROTOCOL === 'ready-only-v1' && typeof client.getCachedSessionCredentials === 'function';
 }
 
 async function loadInstalledSessionClient(): Promise<unknown> {
@@ -76,9 +105,8 @@ export async function generalImageLauncherCredentials(
   const protocolError = new Error(launcherCredentialErrors.protocol);
   try {
     const client = await loadClient();
-    // The legacy get API can start Keychain access; a separate versioned method must refuse cold and pending entries atomically.
-    if (!isRecord(client) || client.SESSION_CACHE_ONLY_PROTOCOL !== 'ready-only-v1' || typeof client.getCachedSessionCredentials !== 'function') throw protocolError;
-    const values: unknown = await Promise.resolve().then(() => (client.getCachedSessionCredentials as (request: unknown) => unknown)({ profile: 'photo-editor', aliases }))
+    if (!isCacheOnlyClient(client)) throw protocolError;
+    const values: unknown = await Promise.resolve().then(() => client.getCachedSessionCredentials({ profile: 'photo-editor', aliases }))
       .catch(() => { throw new CredentialCheckFailure('cache-lookup'); });
     if (!isRecord(values) || Object.keys(values).length !== aliases.length) throw new CredentialCheckFailure('response-shape');
     const result: { OPENAI_API_KEY?: string; GEMINI_API_KEY?: string } = {};

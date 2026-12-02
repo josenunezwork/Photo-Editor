@@ -17,7 +17,7 @@ import type {
   Rgb,
   Source,
 } from './layerProgramTypes';
-import type { LayerProgramWireScene } from './layerProgramContract';
+import { parseNormRect, type LayerProgramWireScene } from './layerProgramContract';
 import type { SceneModel } from './sceneModelTypes';
 import {
   GENERAL_IMAGE_METHOD_SCHEMA,
@@ -225,14 +225,19 @@ function parseLocalSource(value: unknown): Source | null {
     return rec && (rec.inpaint === 'donor' || rec.inpaint === 'lama') ? { inpaint: rec.inpaint } : null;
   }
   if ('asset' in obj) {
-    const rec = readExactDataRecord(value, { required: ['asset', 'fit'], optional: ['opacity'] });
+    const rec = readExactDataRecord(value, { required: ['asset', 'fit'], optional: ['opacity', 'box'] });
     if (!rec || !validId(rec.asset)) return null;
     if (rec.fit === 'native') {
-      return typeof rec.opacity === 'number' && Number.isFinite(rec.opacity) && rec.opacity >= 1 && rec.opacity <= 100
+      return rec.box === undefined && typeof rec.opacity === 'number' && Number.isFinite(rec.opacity) && rec.opacity >= 1 && rec.opacity <= 100
         ? { asset: rec.asset, fit: rec.fit, opacity: rec.opacity } : null;
     }
-    return (rec.fit === 'contain' || rec.fit === 'corner-inset') && rec.opacity === undefined
-      ? { asset: rec.asset, fit: rec.fit } : null;
+    if ((rec.fit !== 'contain' && rec.fit !== 'mark' && rec.fit !== 'corner-inset') || rec.opacity !== undefined) return null;
+    if (rec.fit === 'corner-inset') return rec.box === undefined ? { asset: rec.asset, fit: rec.fit } : null;
+    if (rec.box !== undefined) {
+      const box = parseNormRect(rec.box);
+      return box ? { asset: rec.asset, fit: rec.fit, box } : null;
+    }
+    return { asset: rec.asset, fit: rec.fit };
   }
   if ('op' in obj) {
     const rec = readExactDataRecord(value, { required: ['op', 'params'] });

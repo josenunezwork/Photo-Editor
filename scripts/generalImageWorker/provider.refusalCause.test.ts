@@ -80,6 +80,15 @@ describe('model refusal causes at the OpenAI source', () => {
     expect(turn).toHaveBeenCalledTimes(status === 429 ? 2 : 1);
   });
 
+  it('classifies an OpenAI strict-schema 400 as schema-rejected with its own diagnostic code', async () => {
+    const turn = vi.fn(() => new Response(JSON.stringify({
+      error: { code: 'invalid_json_schema', message: "Invalid schema for response_format 'general_image_proposal': Missing 'within'." },
+    }), { status: 400 }));
+    const error = await provider({ turn }).propose(request, signal).catch((caught: unknown) => caught);
+    expect(error).toMatchObject({ ...refusal('schema-rejected'), detail: 'openai:schema-rejected:400' });
+    expect(JSON.stringify({ ...(error as object), message: (error as Error).message })).not.toContain('Missing');
+  });
+
   it('names a model request that never reached the service as an unavailable service, without a resend', async () => {
     const turn = vi.fn(transportFailure);
     await expect(provider({ turn }).propose(request, signal)).rejects.toMatchObject(refusal('provider-unavailable'));
