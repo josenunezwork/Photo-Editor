@@ -86,7 +86,8 @@ type SteeringDirection = -1 | 1;
 
 export type ComparativeSteeringV1 =
   | Readonly<{ axis: 'warmth' | 'lightness' | 'shadow-softness'; direction: SteeringDirection; small: boolean }>
-  | Readonly<{ axis: 'intensity' | 'reverse' }>;
+  | Readonly<{ axis: 'intensity' }>
+  | Readonly<{ axis: 'reverse'; small: boolean }>;
 
 export interface SteeringIntervalV1 {
   readonly lo: number;
@@ -102,7 +103,8 @@ export function readComparativeSteeringV1(wording: string): ComparativeSteeringV
   if (text === 'darker' || text === 'lighter' || text === 'brighter') return { axis: 'lightness', direction: text === 'darker' ? -1 : 1, small };
   if (text === 'softer shadow' || text === 'sharper shadow') return { axis: 'shadow-softness', direction: text === 'softer shadow' ? 1 : -1, small };
   if (text === 'less intense') return { axis: 'intensity' };
-  if (/^too far[, ]+back off(?: slightly| a (?:bit|little))?$/u.test(text)) return { axis: 'reverse' };
+  const reverse = /^too far[, ]+back off( slightly| a (?:bit|little))?$/u.exec(text);
+  if (reverse) return { axis: 'reverse', small: small || reverse[1] !== undefined };
   return null;
 }
 

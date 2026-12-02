@@ -4,18 +4,42 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { developmentPath } from './removalPhysicsBank';
 
+export const CENSUS_EXECUTION_TARGETS = [
+  'overlayStrokeFootprint',
+  'evaluatePersonSafety',
+  'reviewFinalists',
+  'corroboratesBoundaryFlux',
+  'memoizeWorkerSources',
+  'parseReviewModelResponse',
+  'renderPerceptualBracket',
+  'prepareSubjectRecolor',
+  'selectSubjectCutoutEdge',
+  'createTasteExperimentV1',
+  'readComparativeSteeringV1',
+  'computePeakRiskWindows',
+  'steerComparativeDraft',
+] as const;
+
+export const REQUIRED_GUARD_TARGETS = [
+  ...CENSUS_EXECUTION_TARGETS,
+  'knockoutShadow',
+  'removalCompetition',
+  'workerRetry',
+] as const;
+
 export interface GuardCounts {
   readonly neighbourCells: number;
   readonly neighbourFailing: number;
   readonly workerCells: number;
   readonly workerFailing: number;
+  readonly censusUnexpected: number;
   readonly neverEvaluated: number;
   readonly neverFired: number;
   readonly predicates: number;
   readonly replayCases: number;
   readonly physicsCases: number;
   readonly executed: Readonly<Record<string, number>>;
-  readonly failures: Readonly<{ neighbours: readonly string[]; worker: readonly string[] }>;
+  readonly failures: Readonly<{ neighbours: readonly string[]; worker: readonly string[]; census: readonly string[] }>;
 }
 
 export type GuardCeilings = Omit<GuardCounts, 'executed'> & { readonly revision: string };
@@ -28,11 +52,20 @@ interface PixelRow {
   readonly predicates?: Readonly<Record<string, { evaluated: number }>>;
 }
 
+interface CensusCaseRow {
+  readonly id?: string;
+  readonly bank: string;
+  readonly allowed?: boolean | null;
+  readonly expected?: boolean | null;
+  readonly error?: string;
+}
+
 interface CensusReceipt {
   readonly revision: string;
-  readonly cases: readonly { bank: string }[];
+  readonly cases: readonly CensusCaseRow[];
   readonly predicates: readonly { neverFired: boolean; unexercised: boolean }[];
   readonly executedCells: Readonly<Record<string, number>>;
+  readonly failures?: Readonly<{ unexpectedIds?: readonly string[] }>;
 }
 
 const violationKeys = ['protected', 'excluded', 'exterior', 'alpha'] as const;
@@ -58,20 +91,25 @@ export function guardCounts(neighbour: readonly PixelRow[], worker: readonly Pix
   }
   const host = countCells(neighbour);
   const python = countCells(worker);
+  const censusFailures = census.failures?.unexpectedIds
+    ? [...new Set(census.failures.unexpectedIds)].sort()
+    : [...new Set(census.cases
+        .filter(row => Boolean(row.error) || (row.expected !== undefined && row.expected !== null && row.allowed !== row.expected))
+        .map(row => row.id ?? ''))].filter(Boolean).sort();
   return {
     neighbourCells: host.cells,
     neighbourFailing: host.failures.length,
     workerCells: python.cells,
     workerFailing: python.failures.length,
+    censusUnexpected: censusFailures.length,
     neverEvaluated: census.predicates.filter(row => row.unexercised === true).length,
     neverFired: census.predicates.filter(row => row.neverFired === true).length,
     predicates: census.predicates.length,
     replayCases: census.cases.filter(row => row.bank === 'replay').length,
     physicsCases: census.cases.filter(row => row.bank === 'physics-v2').length,
-    failures: { neighbours: host.failures, worker: python.failures },
+    failures: { neighbours: host.failures, worker: python.failures, census: censusFailures },
     executed: {
-      overlayStrokeFootprint: census.executedCells.overlayStrokeFootprint ?? 0,
-      evaluatePersonSafety: census.executedCells.evaluatePersonSafety ?? 0,
+      ...Object.fromEntries(CENSUS_EXECUTION_TARGETS.map(target => [target, census.executedCells[target] ?? 0])),
       knockoutShadow: worker.filter(row => row.id.startsWith('shadow/') &&
         (row.predicates?._uot_fit_drop_shadow?.evaluated ?? 0) > 0).length,
       removalCompetition: new Set(neighbour.filter(row => row.id.startsWith('competition/')).map(cell)).size,
@@ -83,18 +121,18 @@ export function guardCounts(neighbour: readonly PixelRow[], worker: readonly Pix
 
 export function ratchetIssues(counts: GuardCounts, baseline: GuardCeilings) {
   const issues: string[] = [];
-  for (const key of ['neighbourFailing', 'workerFailing', 'neverEvaluated', 'neverFired'] as const) {
+  for (const key of ['neighbourFailing', 'workerFailing', 'censusUnexpected', 'neverEvaluated', 'neverFired'] as const) {
     if (counts[key] > baseline[key]) issues.push(`${key} rose from ${baseline[key]} to ${counts[key]}.`);
   }
   for (const key of ['neighbourCells', 'workerCells', 'replayCases', 'physicsCases'] as const) {
     if (counts[key] < baseline[key]) issues.push(`${key} fell from ${baseline[key]} to ${counts[key]}.`);
   }
-  for (const guard of ['neighbours', 'worker'] as const) {
+  for (const guard of ['neighbours', 'worker', 'census'] as const) {
     const oldFailures = new Set(baseline.failures[guard]);
-    const newFailures = counts.failures[guard].filter(cell => !oldFailures.has(cell));
+    const newFailures = counts.failures[guard].filter(item => !oldFailures.has(item));
     if (newFailures.length) issues.push(`${guard} added ${newFailures.length} failing cells.`);
   }
-  for (const target of ['overlayStrokeFootprint', 'evaluatePersonSafety', 'knockoutShadow', 'removalCompetition', 'workerRetry']) {
+  for (const target of REQUIRED_GUARD_TARGETS) {
     const executions = counts.executed[target];
     if (!Number.isSafeInteger(executions) || executions! < 1) issues.push(`${target} did not execute.`);
   }

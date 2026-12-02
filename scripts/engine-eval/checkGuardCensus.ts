@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { installGuardTrace } from './guardCensusProbe';
+import { CENSUS_EXECUTION_TARGETS } from './guardRatchet';
 import { developmentPath, readPhysicsCases } from './removalPhysicsBank';
 
 type Bank = 'replay' | 'physics-v2' | 'retained' | 'oracle' | 'adversarial';
@@ -21,7 +22,7 @@ export interface GuardCase {
 const { values } = parseArgs({ options: {
   'replay-dir': { type: 'string' }, out: { type: 'string' }, baseline: { type: 'string' },
   'sam-fixtures': { type: 'string' }, 'physics-v2-dir': { type: 'string' }, 'sam-fixtures-v2': { type: 'string' }, 'controls-only': { type: 'boolean' },
-  'reconstruct': { type: 'string' }, only: { type: 'string' }, 'retained-t4-dir': { type: 'string' },
+  'reconstruct': { type: 'string' }, only: { type: 'string' }, 'retained-t4-dir': { type: 'string' }, strict: { type: 'boolean' },
 } });
 if (!values['replay-dir'] && !values['controls-only']) throw new Error('Supply --replay-dir for the full census.');
 if (values.reconstruct && values.reconstruct !== 'r03-miss' && values.reconstruct !== 'zero-hit') {
@@ -29,9 +30,9 @@ if (values.reconstruct && values.reconstruct !== 'r03-miss' && values.reconstruc
 }
 const trace = installGuardTrace();
 const [{ groundCase, rehearsalMaskMode }, { groundingFixture, groundingRecipes, runGrounding },
-  { retainedPositiveIds, replayRetainedPositive, replayNoOp, replayOverlayCompletion }, { replayDeliveryGate }, { auditNeighbourPixels }, { replayWorkerInput, censusWorkerRows }] = await Promise.all([
+  { retainedPositiveIds, replayRetainedPositive, replayNoOp, replayOverlayCompletion }, { replayDeliveryGate }, { auditNeighbourPixels }, { replayWorkerInput, censusWorkerRows }, { wave4CensusCases }] = await Promise.all([
   import('./rehearseStructuredRemoval'), import('./neighbourAttackGrounding'), import('./retainedGuardReplays'),
-  import('./guardCensusDelivery'), import('./neighbourAttackHarness'), import('./guardCensusWorker'),
+  import('./guardCensusDelivery'), import('./neighbourAttackHarness'), import('./guardCensusWorker'), import('./guardCensusWave4'),
 ]);
 const cases: GuardCase[] = [];
 const workerInputs: NonNullable<ReturnType<typeof replayWorkerInput>>[] = [];
@@ -134,6 +135,10 @@ try {
   }
   await observe('repair/identical-native-pixels', 'adversarial', false, replayNoOp);
 
+  for (const item of wave4CensusCases) {
+    await observe(item.id, item.bank, item.expected, item.run);
+  }
+
   if (!values['controls-only']) {
     replayWorkerRows = censusWorkerRows(workerInputs);
     if (replayWorkerRows.length !== workerInputs.length * 2) throw new Error('Incomplete Python replay census.');
@@ -164,15 +169,26 @@ try {
     return { ...descriptor, counts, ordinary: ordinary > 0, neverFired: fired === 0,
       unexercised: Object.values(counts).every(count => count.reached === 0) };
   });
+  const ratchetBaseline = JSON.parse(await readFile(fileURLToPath(new URL('./guardRatchetMain.json', import.meta.url)), 'utf8')) as {
+    readonly failures?: Readonly<{ census?: readonly string[] }>;
+  };
+  const knownOpenCensus = values.strict ? new Set<string>() : new Set(ratchetBaseline.failures?.census ?? []);
   const unexpected = cases.filter(item => item.error || (item.expected !== null && item.allowed !== item.expected));
+  const newUnexpected = unexpected.filter(item => Boolean(item.error) || !knownOpenCensus.has(item.id));
   const targetPositiveHits = cases.filter(item => item.targetHit).length;
-  const failures = { unexpected: unexpected.length, targetPositiveHits,
-    missingTargetHits: cases.filter(item => item.targetHit === false).map(item => item.id) };
-  const executedCells = Object.fromEntries(['overlayStrokeFootprint', 'evaluatePersonSafety', '_uot_fit_drop_shadow'].map(name => [
+  const failures = {
+    unexpected: unexpected.length,
+    unexpectedIds: unexpected.map(item => item.id).sort(),
+    newUnexpected: newUnexpected.length,
+    targetPositiveHits,
+    missingTargetHits: cases.filter(item => item.targetHit === false).map(item => item.id),
+  };
+  const trackedTargets = [...CENSUS_EXECUTION_TARGETS, '_uot_fit_drop_shadow'] as const;
+  const executedCells = Object.fromEntries(trackedTargets.map(name => [
     name, [...trace.cases.values()].filter(counts => [...counts].some(([id, value]) =>
       id.endsWith(`:${name}`) && value.evaluated > 0)).length,
   ]));
-  const requiredTargets = ['overlayStrokeFootprint', 'evaluatePersonSafety', ...(!values['controls-only'] ? ['_uot_fit_drop_shadow'] : [])];
+  const requiredTargets = trackedTargets.filter(name => !values['controls-only'] || name !== '_uot_fit_drop_shadow');
   const uncovered = values.only ? [] : requiredTargets.filter(name => executedCells[name] === 0);
   const revision = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
   const report = { revision, reference: values.baseline ?? 'e68f9b9f3', failures, executedCells, uncovered, predicates, cases, replayWorkerRows,
@@ -180,10 +196,10 @@ try {
   if (values.out) await writeFile(await developmentPath(values.out, true),
     JSON.stringify(report) + '\n');
   else process.stdout.write(JSON.stringify(report) + '\n');
-  for (const item of unexpected) process.stderr.write(JSON.stringify(item) + '\n');
-  process.stderr.write(`Guard census: ${cases.length} cases, ${predicates.length} predicates, ${predicates.filter(item => item.ordinary).length} fire on ordinary inputs, ${predicates.filter(item => item.neverFired).length} never fire (${predicates.filter(item => item.unexercised).length} unexercised), ${targetPositiveHits} retained target hits.\n`);
+  for (const item of newUnexpected) process.stderr.write(JSON.stringify(item) + '\n');
+  process.stderr.write(`Guard census: ${cases.length} cases, ${predicates.length} predicates, ${predicates.filter(item => item.ordinary).length} fire on ordinary inputs, ${predicates.filter(item => item.neverFired).length} never fire (${predicates.filter(item => item.unexercised).length} unexercised), ${targetPositiveHits} retained target hits, ${unexpected.length} open findings (${newUnexpected.length} new).\n`);
   process.stderr.write(`Guard execution cells: ${JSON.stringify(executedCells)}. Missing: ${uncovered.join(', ') || 'none'}.\n`);
-  if (unexpected.length || failures.missingTargetHits.length || uncovered.length) process.exitCode = 1;
+  if (newUnexpected.length || failures.missingTargetHits.length || uncovered.length) process.exitCode = 1;
 } finally {
   trace.close();
 }

@@ -108,6 +108,23 @@ class SiblingFillTests(unittest.TestCase):
         self.assertEqual(stats['reason'], 'donor-mask-coverage')
         self.assertEqual(stats['nativeRingP90'], 0)
 
+    def test_cascade_requires_native_agreement_at_the_measured_noise_floor(self):
+        clean = plant()
+        target, packed = mark(clean)
+        mask, excluded = artwork_planes(packed, target)
+        nearby = clean.copy()
+        nearby[:160, :, :3] = np.clip(nearby[:160, :, :3].astype(float) + 8, 0, 255)
+        _, legacy = tone_and_fill(target, nearby, np.eye(3), mask, excluded, packed[..., 2])
+        self.assertLess(legacy['nativeRingP90'], 19)
+        draft, refused = tone_and_fill(target, nearby, np.eye(3), mask, excluded, packed[..., 2], noise_limited=True)
+        self.assertIsNone(draft)
+        self.assertEqual(refused['reason'], 'native-ring-above-noise')
+        self.assertGreater(refused['nativeRingP90'], refused['noiseFloor'])
+        draft, accepted = tone_and_fill(target, clean, np.eye(3), mask, excluded, packed[..., 2], noise_limited=True)
+        self.assertIsNotNone(draft, accepted)
+        self.assertLessEqual(accepted['nativeRingP90'], accepted['noiseFloor'])
+        np.testing.assert_array_equal(draft[~mask], target[~mask])
+
     def test_refuses_uncatalogued_donor_with_the_same_red_mark(self):
         target, packed = mark(plant())
         mask, excluded = artwork_planes(packed, target)

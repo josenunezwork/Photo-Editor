@@ -1432,8 +1432,9 @@ export function creativeAssignmentAlreadySatisfiedKindV1(text: string): Creative
 }
 
 /**
- * "Slightly cooler" goes half as far as "cooler" and stops at the photo's own value rather than pass
- * it: a small correction to a warm draft never turns the photo cool.
+ * "Slightly cooler" goes half as far as "cooler", as "back off slightly" does beside "back off", and
+ * stops at the photo's own value rather than pass it: a small correction to a warm draft never turns
+ * the photo cool.
  */
 function smallSteeringStep(current: number, halved: number, baseline: number | undefined): number {
   const half = Math.round(current + (halved - current) / 2);
@@ -1483,10 +1484,20 @@ function steerComparativeDraft(wording: string, request: ProgramInput): ParsedIt
   // A step taken from the photo's own value is a request, not a comparison of two drafts: it rules
   // nothing out and gives "too far" no direction. Otherwise "Make it warmer" would forbid every value
   // at or below the photo's, and repeated "cooler" would halve towards the photo without reaching it.
-  let lo = allowed[1], hi = allowed[2], lastDirection: -1 | 1 | null = null, expected = current;
-  for (const step of [...trail].reverse()) {
+  // The draft may differ from where Ask's newest step left it because the person moved it by hand.
+  // "Too far" then refers to their change, so it is replayed as the newest step and the reversal stays
+  // between Ask's value and theirs; read as a broken chain it would undo more than they did. When no
+  // trail step on the same scalar sits under their change, nothing measures "too far": Ask asks.
+  const handMoves = phrase.axis === 'reverse'
+    ? creativeAssignmentFieldChangesV1(lastStep?.after ?? conversation.lastStep.after, request.program) : [];
+  if (handMoves.length > 0
+    && (handMoves.length !== 1 || !sameAxis(handMoves[0]!) || lastMoves.length !== 1 || !sameAxis(lastMoves[0]!))) return fallback;
+  const trailMove = (step: (typeof trail)[number]) => {
     const moves = creativeAssignmentFieldChangesV1(step.before, step.after);
-    const move = moves.length === 1 && sameAxis(moves[0]!) ? moves[0] : undefined;
+    return moves.length === 1 && sameAxis(moves[0]!) ? moves[0] : undefined;
+  };
+  let lo = allowed[1], hi = allowed[2], lastDirection: -1 | 1 | null = null, expected = current;
+  for (const move of [...handMoves, ...[...trail].reverse().map(trailMove)]) {
     if (!move || move.to !== expected) break;
     expected = move.from;
     if (move.from === baseline) continue;

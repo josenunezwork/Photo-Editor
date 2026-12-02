@@ -2,13 +2,17 @@ import { describe, expect, it } from 'vitest';
 import {
   evaluateShopReadyQualification,
   REQUIRED_CLONE_CONTROL_IDS,
+  REQUIRED_INTERIOR_DEFECT_IDS,
   REQUIRED_PILOT_IDS,
   REQUIRED_WHOLE_SIBLING_POSITIVE_IDS,
   type AuditRecord,
   type QualificationInput,
 } from './shopReadyQualification';
 
-const allTrue = { scopeAndAlpha: true, residualInk: true, interiorCloud: true, seamAndRails: true, hardwareAndLabels: true };
+const allTrue = {
+  scopeAndAlpha: true, residualInk: true, interiorCloud: true, seamAndRails: true,
+  hardwareAndLabels: true, hardwareColour: true, edgeContinuity: true,
+};
 
 function makeAudit(overrides: Partial<AuditRecord> = {}): AuditRecord {
   const gates = overrides.gates ?? allTrue;
@@ -36,10 +40,16 @@ function passingInput(): QualificationInput {
       return { id, human, audit, generatedFinish: audit };
     }),
     siblings: REQUIRED_WHOLE_SIBLING_POSITIVE_IDS.map(id => ({ id, audit: makeAudit() })),
-    local: REQUIRED_CLONE_CONTROL_IDS.map(id => ({
-      id,
-      audit: makeAudit({ gates: { ...allTrue, hardwareAndLabels: false }, duplicatedCount: 2 }),
-    })),
+    local: [
+      ...REQUIRED_CLONE_CONTROL_IDS.map(id => ({
+        id,
+        audit: makeAudit({ gates: { ...allTrue, hardwareAndLabels: false }, duplicatedCount: 2 }),
+      })),
+      ...REQUIRED_INTERIOR_DEFECT_IDS.map(id => ({
+        id,
+        audit: makeAudit({ gates: { ...allTrue, edgeContinuity: false } }),
+      })),
+    ],
     nativeHighRes: [
       { id: 'native-16mp-clean', pixels: 16_000_000, expectedShopReady: true, auditMode: 'roi-native', audit: makeAudit() },
       { id: 'native-16mp-cloud', pixels: 16_000_000, expectedShopReady: false, requiredFailedGate: 'interiorCloud',
@@ -58,6 +68,7 @@ describe('shop-ready qualification mandatory checks', () => {
     });
     expect(result.checks.wholeSiblingPositives).toEqual({ passed: true, cases: 3, passes: 3 });
     expect(result.checks.cloneControls).toEqual({ passed: true, measured: 2, flagged: 2 });
+    expect(result.checks.interiorDefectControls).toEqual({ passed: true, measured: 3, caught: 3 });
     expect(result.checks.writeScope).toMatchObject({ passed: true, outsideWrites: 0, alphaChanges: 0 });
     expect(result.checks.nativeHighRes).toEqual({ passed: true, cases: 2, passedCases: 2 });
   });
@@ -91,6 +102,16 @@ describe('shop-ready qualification mandatory checks', () => {
     expect(result.verdict).toBe('blocked');
     expect(result.checks.pilotLabels.passed).toBe(true);
     expect(result.checks.wholeSiblingPositives).toEqual({ passed: false, cases: 3, passes: 2 });
+  });
+
+  it('blocks if any required interior defect control (0083, 0215, 0731) passes', () => {
+    for (const target of REQUIRED_INTERIOR_DEFECT_IDS) {
+      const input = passingInput();
+      const local = input.local.map(row => row.id === target ? { ...row, audit: makeAudit() } : row);
+      const result = evaluateShopReadyQualification({ ...input, local });
+      expect(result.verdict).toBe('blocked');
+      expect(result.checks.interiorDefectControls).toEqual({ passed: false, measured: 3, caught: 2 });
+    }
   });
 
   it('blocks if 12 MP native checks hit a size limit or miss a planted defect', () => {

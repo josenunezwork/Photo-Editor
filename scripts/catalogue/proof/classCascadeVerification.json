@@ -1,0 +1,147 @@
+{
+  "schema": 1,
+  "verdict": "blocked",
+  "implementationTreeBeforeReceipt": "50bf0732902f7134cbdbbc64456673e24e167899",
+  "base": "0ce8c4aa52ed8cf2c53eedc2f8aa52f0d239e542",
+  "shopReadyDependency": {
+    "revision": "fd331fbfb7c4f00731c2c608d6c9963f1c47cc86",
+    "receipt": "scripts/catalogue/proof/shopReadyReplayResults.json",
+    "fixedDraftPasses": 0,
+    "fixedDraftsAudited": 43,
+    "wholeSiblingPasses": 0,
+    "wholeSiblingsAudited": 3,
+    "maxAuditPixels": 2000000
+  },
+  "productionCliPlantedRun": {
+    "workerImage": "sha256:fddb1fa12abc247a4cb2399804c105ca2f49e6f5052d5769a04ba9333c0efe87",
+    "exitCode": 2,
+    "caseCounts": {
+      "cohort": 5,
+      "abstained": 2,
+      "held": 1,
+      "needsCleanSource": 0
+    },
+    "feasibilityCounts": {
+      "reached": 6,
+      "classP": 0,
+      "classE": 6,
+      "classH": 0
+    },
+    "siblingRows": 6,
+    "localExecutions": 6,
+    "localMedianSeconds": 0.645,
+    "previewAudits": 16,
+    "nativeAudits": 16,
+    "previewOutsideWrites": 0,
+    "nativeOutsideWrites": 0,
+    "maxPackedCharacters": 8515,
+    "providerRequests": 0,
+    "settledMicros": 0,
+    "censusSha256": "d532be5ab5284af803af4fbf76e0de59abbe9806ea989dc3c77286de8e0df89b"
+  },
+  "injectedReplyIntegration": {
+    "classHHeldBeforeSiblingSearch": 1,
+    "registeredSiblingPublished": 1,
+    "localFailureReachedCleanPlate": 1,
+    "providerTransport": "stub",
+    "finishAuditedGrids": 1,
+    "protectedNativePublicationRejected": 1
+  },
+  "mutationChecks": [
+    "explicit paid consent",
+    "Class H hold before sibling search",
+    "separate masked write scope from observation",
+    "protected native publication"
+  ],
+  "tests": {
+    "applicationTypecheck": "passed",
+    "targetedVitest": {
+      "files": 6,
+      "passed": 42
+    },
+    "runtimeVitest": {
+      "files": 48,
+      "passed": 694
+    },
+    "workerVitest": {
+      "files": 152,
+      "passed": 1987
+    },
+    "packingVitest": {
+      "files": 2,
+      "passed": 11,
+      "skippedByNameFilter": 14
+    },
+    "python": {
+      "passed": 29
+    }
+  },
+  "runtimeGate": {
+    "parentRevision": "200ffc3922557665ce0a7fb8cf541c58644b7f10",
+    "elapsedSeconds": 14.707,
+    "budgetSeconds": 90,
+    "paidCalls": 0,
+    "networkCalls": 0,
+    "checks": [
+      {
+        "id": "insertion-blend-subset",
+        "passed": true,
+        "elapsedSeconds": 13.947
+      },
+      {
+        "id": "damage-repair-subset",
+        "passed": true,
+        "elapsedSeconds": 14.558
+      },
+      {
+        "id": "turn1-local-first-and-crop-hold",
+        "passed": true,
+        "elapsedSeconds": 13.042
+      },
+      {
+        "id": "worker-and-paid-carrier-entrypoints",
+        "passed": true,
+        "elapsedSeconds": 6.385
+      },
+      {
+        "id": "typecheck-scripts",
+        "passed": true,
+        "elapsedSeconds": 6.411
+      },
+      {
+        "id": "guard-ratchet",
+        "passed": true,
+        "elapsedSeconds": 13.07
+      }
+    ],
+    "failures": []
+  },
+  "triageBrowser": {
+    "viewports": [
+      [
+        1440,
+        900
+      ],
+      [
+        1280,
+        720
+      ]
+    ],
+    "keyboardAndMouse": true,
+    "httpRequests": 0,
+    "horizontalOverflow": false,
+    "screenshotSha256": {
+      "1440": "d9b43b6367c45d89cf396f7af63aa8192b0de216193e6647bf7608cf77de6a36",
+      "1280": "b99b8de121ccdce8eb59da6e1b50d76a43c822c3fa70f224d99b82eea3c23fe1"
+    }
+  },
+  "landingIdentity": {
+    "completed": false,
+    "reason": "Exact paths for all three prepared development banks were unavailable.",
+    "requiredArguments": [
+      "--prepared",
+      "--prepared-v2",
+      "--prepared-retained"
+    ]
+  }
+}

@@ -9,9 +9,9 @@ import numpy as np
 from PIL import Image, ImageDraw
 from scipy import ndimage
 
-from cohortMask import accept_raster, register_mask, ring_fill_has_uniform_surround
+from cohortMask import accept_raster, mask_at, register_mask, ring_fill_has_uniform_surround
 from cohortText import digest, safe
-from cohortTextPhotoFit import edge_profile, evaluate_photo, prepare_photo_prior, work_chip
+from cohortTextPhotoFit import IDENTITY, edge_profile, evaluate_photo, prepare_photo_prior, work_chip
 from cohortTextModel import (
     Placement, TextModel, alignment_taps, cast_shadow, evaluate_and_render, fit_model, model_planes,
     raster_coefficients, register,
@@ -182,6 +182,23 @@ class CohortTest(unittest.TestCase):
         self.assertTrue(found.shadow.any())
         self.assertFalse(accept_raster(source, source, prior, found.placement)[0])
         self.assertTrue(accept_raster(source, original, prior, found.placement)[0])
+
+    def test_ink_observation_does_not_grant_write_permission(self):
+        glyph, colour, opacity, shadow = fixture()
+        model = TextModel(glyph, colour, opacity, shadow, {})
+        prior = prepare_photo_prior(model, model_planes(model))
+        source = np.full((*glyph.shape, 4), 255, dtype=np.uint8)
+        source[glyph > .99, :3] = colour
+        source[61:65, 53:57, 3] = 113
+        control = mask_at(source, model, prior, Placement(0, 0), IDENTITY)
+        observed = mask_at(source, model, prior, Placement(0, 0), IDENTITY, observe_ink=True)
+        self.assertIsNone(control.ink_evidence)
+        np.testing.assert_array_equal(control.support, observed.support)
+        np.testing.assert_array_equal(control.protected, observed.protected)
+        self.assertGreater(np.count_nonzero(observed.protected & observed.ink_evidence), 100)
+        self.assertFalse(np.any(observed.support & observed.protected))
+        x0, y0, x1, y1 = observed.box
+        self.assertFalse(np.any(observed.ink_evidence & (source[y0:y1, x0:x1, 3] != 255)))
 
     def test_double_rim_profile_detects_a_dark_and_light_pair(self):
         coverage = np.repeat([.05, .20, .55, .9, .99], 30)
