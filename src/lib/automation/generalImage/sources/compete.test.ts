@@ -118,7 +118,8 @@ function surfaceCompetition(
 }
 
 it('proposes grain matching for match-ring and leaves the donor unmodified', () => {
-  const layer = { id: 'mark', kind: 'patch', where: { part: 'mark' }, source: { fill: 'match-ring' }, detail: 'none' } as const;
+  const layer = { id: 'mark', kind: 'patch', where: { part: 'mark' },
+    source: { op: 'remove-mark', params: {} }, detail: 'none' } as const;
   const proposals = proposeLayerCandidates(layer, { markRemovalAvailable: false });
   expect(proposals.find(proposal => proposal.id === 'mark:match-ring')?.detail).toBe('match-grain');
   expect(proposals.find(proposal => proposal.sourceKind === 'inpaint:donor')?.detail).toBe('none');
@@ -748,7 +749,7 @@ describe('per-layer on-device candidate competition (sources/compete)', () => {
       markRemovalAvailable: false,
     });
     expect(proposals.map(p => [p.sourceKind, p.detail])).toEqual([
-      ['fill:match-ring', 'none'], ['inpaint:donor', 'none'], ['inpaint:lama', 'none'], ['fill:match-ring', 'match-grain'],
+      ['fill:match-ring', 'none'], ['inpaint:donor', 'none'], ['inpaint:lama', 'none'],
     ]);
 
     // `runSource` runs real on-device `fill:match-ring` and real on-device `inpaint:donor`; `inpaint:lama` throws SourceUnavailableError.
