@@ -466,7 +466,7 @@ describe('rehearseDamageRepair live Gemini adapter mode', () => {
 
     expect(seen.cropOnly).toBe(true);
     expect(seen.prompt).not.toContain('broken-rail-or-silhouette');
-    expect(seen.prompt).toContain('crossing rail, door divider, or product silhouette edge');
+    expect(seen.prompt).toContain('reconstruct the broken crossing rail, divider, or silhouette edge');
     expect(seen.plan?.focus).not.toBeNull();
     expect(seen.plan?.imageSize).toBe('1K');
     expect(postCount).toBe(1);
