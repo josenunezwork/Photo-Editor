@@ -1,4 +1,5 @@
 import type { NativeRoiPatch } from './nativeRoiExecution';
+import type { PaidPatchKind } from './paidPatchPrompt';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import type { AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
 import type { GENERAL_IMAGE_LAYER_OPERATIONS } from './operationRegistry';
@@ -83,7 +84,7 @@ export type Source =
   | Readonly<{ inpaint: 'donor' | 'lama' }>
   | Readonly<{ asset: string; fit: 'contain' | 'corner-inset' }>
   | Readonly<{ asset: string; fit: 'native'; opacity: number }>
-  | Readonly<{ generative: Readonly<{ prompt: string; refs: readonly string[] }> }>;
+  | Readonly<{ generative: Readonly<{ prompt: string; refs: readonly string[]; kind?: PaidPatchKind; defectKind?: string }> }>;
 
 /** Single layer in a `LayerProgram`: either a live adjustment node or a matte-clamped pixel patch. */
 export type Layer =
