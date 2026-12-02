@@ -1,6 +1,7 @@
+import type { QuadCorners } from '@/lib/homography';
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
-import type { OperationKind, Rgb, RgbCrop, Source } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { OperationKind, PixelRect, Rgb, RgbCrop, Source } from '@/lib/automation/generalImage/layerProgramTypes';
 import type { PaidPatchKind } from '@/lib/automation/generalImage/paidPatchPrompt';
 import type { SceneModel } from '@/lib/automation/generalImage/sceneModelTypes';
 import type { ROLE_PROGRAM_SCHEMA } from '@/lib/automation/generalImage/roleProgramTypes';
@@ -63,6 +64,33 @@ export interface GenerativeSourceRequest {
   readonly ring: Uint8Array;
 }
 
+export interface AssetMarkReplaceContext {
+  /** Grounded footprint of the old mark to recover before pasting the replacement asset. */
+  readonly oldMarkAlpha: Uint8Array;
+  /** Explicit 4-corner planar homography target when not inferred from a tilted panel matte. */
+  readonly placementCorners?: QuadCorners;
+  /** Optional protected pixel mask (product parts / non-editable neighbours) excluded from all writes. */
+  readonly protectedMask?: Uint8Array;
+  /** Optional detected-person mask subtracted from every write and paid send mask. */
+  readonly personMask?: Uint8Array;
+  /** Optional landmark rects checked against paid clean-plate hallucination. */
+  readonly landmarks?: readonly PixelRect[];
+  /** Local old-mark removal strategy tried before any paid clean-plate escalation. */
+  readonly localMethod?: 'remove-mark' | 'donor' | 'match-ring';
+  /** Explicitly authorises `clean-plate` paid escalation only when `measuredRemovalNeedsPaidPatch` fires. */
+  readonly allowCleanPlateEscalation?: boolean;
+  /** Surface finish for deterministic asset projection onto `B_clean`. */
+  readonly finish?: 'print' | 'decal';
+  /** Optional explicit shading exponent `gamma` for `S_surf^gamma`. */
+  readonly gamma?: number;
+  /** Optional `[min, max]` clamp on intrinsic shading `S_surf^gamma`. */
+  readonly shadeRange?: readonly [number, number];
+  /** Optional inset clearance in pixels when fitting onto a measured 4-edge panel. */
+  readonly insetPx?: number;
+  /** Optional callback receiving Sandwich Mode A execution counters and fidelity diagnostics. */
+  readonly onDiagnostics?: (diagnostics: Readonly<Record<string, unknown>>) => void;
+}
+
 /**
  * Injected execution ports for non-browser or external Sources.
  * L1 exports pure functions only; L4 wires paired worker IPC and consent/reservation-gated providers.
@@ -74,6 +102,7 @@ export interface SourceExecutionContext {
   readonly fullPhoto?: RgbaImage;
   readonly signal?: AbortSignal;
   readonly strictAssetPlacement?: boolean;
+  readonly markReplace?: AssetMarkReplaceContext;
   readonly resolveAsset?: (assetId: string) => RgbaImage | null | Promise<RgbaImage | null>;
   readonly runWorkerRecolor?: (req: WorkerRecolorRequest) => Promise<RgbCrop>;
   readonly runWorkerMarkRemoval?: (req: WorkerMarkRemovalRequest) => Promise<RgbCrop>;
