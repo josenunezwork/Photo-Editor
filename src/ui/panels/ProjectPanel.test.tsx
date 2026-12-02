@@ -422,7 +422,8 @@ describe('ProjectPanel', () => {
     expect(screen.getByText('800×600')).not.toBeNull();
     expect(screen.getByText('640×480 · linked file')).not.toBeNull();
     expect(screen.getByText('On another device')).not.toBeNull();
-    expect((screen.getByRole('button', { name: 'Open Remote concept — ' + PROJECT_PLACEHOLDER_REFUSAL }) as HTMLButtonElement).disabled).toBe(true);
+    // Open stays focusable while refused so its tooltip can still explain why (aria-disabled, not disabled).
+    expect(screen.getByRole('button', { name: 'Open Remote concept — ' + PROJECT_PLACEHOLDER_REFUSAL }).getAttribute('aria-disabled')).toBe('true');
 
     await user.click(screen.getByRole('button', { name: 'Remove Hero retouch.psd from Campaign' }));
     const removeSnapshot = screen.getByRole('alertdialog', { name: 'Remove Document' });
@@ -462,7 +463,10 @@ describe('ProjectPanel', () => {
       projectId: 'project-1',
     }));
     expect((add as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole('button', { name: 'Open Hero retouch.psd — ' + PROJECT_BUSY_REFUSAL }) as HTMLButtonElement).disabled).toBe(true);
+    const refusedOpen = screen.getByRole('button', { name: 'Open Hero retouch.psd — ' + PROJECT_BUSY_REFUSAL });
+    expect(refusedOpen.getAttribute('aria-disabled')).toBe('true');
+    await user.click(refusedOpen);
+    expect(actions.openLibrarySnapshotInTab).not.toHaveBeenCalled();
     expect((screen.getByRole('button', { name: 'Export all documents in Campaign — ' + PROJECT_BUSY_REFUSAL }) as HTMLButtonElement).disabled).toBe(true);
 
     act(() => resolveAdd?.(snapshotRef({ id: 'new-ref', title: 'Current edit' })));

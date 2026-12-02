@@ -157,22 +157,13 @@ it.each(['unchanged', 'changed', 'stopped', 'stopped-thumbnail', 'clarified', 'w
         intent: [{ id: 'int-1', say: 'Adjust.', layerId: 'l-1' }],
         queries: [],
         pre: scenario === 'superseded'
-          ? [
-              {
-                id: 'l-1',
-                kind: 'patch',
-                where: { part: 'whole-photo' },
-                source: { fill: [180, 60, 40] },
-                detail: 'none',
-              },
-              {
-                id: 'l-2',
-                kind: 'patch',
-                where: { part: 'whole-photo' },
-                source: { inpaint: 'donor' },
-                detail: 'none',
-              },
-            ]
+          ? [{
+              id: 'l-1',
+              kind: 'patch',
+              where: { part: 'whole-photo' },
+              source: { fill: [180, 60, 40] },
+              detail: 'none',
+            }]
           : [{
               id: 'l-1',
               kind: 'adjust',
@@ -237,8 +228,10 @@ it.each(['unchanged', 'changed', 'stopped', 'stopped-thumbnail', 'clarified', 'w
       useDocumentTabsStore.setState({ activeTabId: id });
     }),
   } as unknown as CanvasActions;
+  // Only words that ask for new image content admit the image service on the first plan; the whole-photo case uses them.
   const intent = readAskSetRequest(closed ? 'replace the background in all project photos with a beach'
-    : 'replace the background in all open photos with a beach', { hasOpenDocument: !closed, availableSetCount: 2 });
+    : wholePhoto ? 'generate a beach background in all open photos'
+      : 'replace the background in all open photos with a beach', { hasOpenDocument: !closed, availableSetCount: 2 });
   if (!intent) throw new Error('No set request');
   const requestReply = vi.fn();
   const actionReply = vi.fn();

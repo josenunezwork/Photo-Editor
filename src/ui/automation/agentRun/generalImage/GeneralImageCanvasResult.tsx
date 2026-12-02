@@ -625,7 +625,7 @@ function GeneralImageCanvasLoupe({
       role="region"
       aria-label={COPY.loupeRegion}
       data-general-image-loupe="true"
-      className={`absolute left-1/2 z-[14] grid -translate-x-1/2 gap-1.5 rounded-md border border-border bg-panel-raised p-2 shadow-xl max-w-[calc(100vw-2rem)] ${popoverPositionClass}`}
+      className={`absolute left-1/2 z-[14] grid -translate-x-1/2 gap-1.5 rounded border border-border bg-panel-raised p-2 shadow-xl max-w-[calc(100vw-2rem)] ${popoverPositionClass}`}
       onKeyDown={event => {
         event.stopPropagation();
         if (event.key === 'Escape' && !event.nativeEvent.isComposing) {

@@ -122,7 +122,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, readSourc
   const ready = rows.filter(row => row.output !== null);
   const held = rows.filter(row => row.output === null);
 
-  return <section className="grid gap-2 rounded-md border border-border bg-panel-raised p-3" aria-label={COPY.heading}>
+  return <section className="grid gap-2 rounded border border-border bg-panel-raised p-3" aria-label={COPY.heading}>
     {!remembered.length && !savedMethods.length
       ? <p className="text-xs text-secondary">{repeatGoal ? COPY.noMatch : COPY.empty}</p> : null}
     {remembered.length ? <div className="grid gap-1">
@@ -281,13 +281,13 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, readSourc
       }, COPY.queueFailed);
     }} />
     <button className={BUTTON} type="button" disabled={busy} onClick={() => queueFile.current?.click()}>{COPY.openQueue}</button>
-    {queue ? <div aria-label={COPY.queue} className="grid gap-1 rounded border border-border p-2 text-xs">
+    {queue ? <section aria-label={COPY.queue} className="grid gap-1 rounded border border-border p-2 text-xs">
       <h4 className="font-medium">{COPY.queue} ({queue.requests.length})</h4>
       <p>{COPY.queueDetail}</p>
       <ul className="grid max-h-40 gap-1 overflow-y-auto">{queue.requests.map(request => <li key={request.photo}>
         {title(request.photo)} · {request.reasons.map(COPY.reason).join(' ')}
       </li>)}</ul>
-    </div> : null}
+    </section> : null}
     {message ? <p role="status" className="text-xs text-secondary">{message}</p> : null}
   </section>;
 }
