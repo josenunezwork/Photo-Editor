@@ -1,3 +1,7 @@
+import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
+import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
+import { sha256Bytes } from '@/lib/automation/core/digest';
+import { digestGeneralImagePixels } from '@/lib/automation/generalImage/pixelDigest';
 import type { Size } from '@/lib/marketplace/types';
 import type { MatteExpr, PixelRect, Raster, RunSourceFn } from '@/lib/automation/generalImage/layerProgramTypes';
 import type { SceneModel } from '@/lib/automation/generalImage/sceneModel';
@@ -5,7 +9,7 @@ import type { ScenePart } from '@/lib/automation/generalImage/sceneModelTypes';
 import { runSourceWithContext, SourceUnavailableError } from '@/lib/automation/generalImage/sources';
 import type { SourceExecutionContext } from '@/lib/automation/generalImage/sources/types';
 import type { GeneralImageLayerSourceRequest, GeneralImageLayerSourceResult, GeneralImageWorkerLayerSourceKind } from '@/lib/automation/generalImage/layerSourceProtocol';
-import { bytesToBase64, decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { bytesToBase64, decodeGeneralImageBytes, decodeGeneralImagePixels, encodeGeneralImagePixels, isValidGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_REMOVAL_GRID } from '@/lib/automation/generalImage/operationRemoval';
 import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImagePixels, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_UPSCALE_COPY as UPSCALE_COPY, generalImageUpscaleDimensions, generalImageUpscaleParameterRequest,
@@ -43,20 +47,100 @@ interface ProgramWorkerSources {
   ) => ReturnType<NonNullable<SourceExecutionContext['runGenerative']>>;
 }
 
-type MarkRemovalCalls = Map<string, Promise<GeneralImageLayerSourceResult>>;
+type WorkerDispatch = NonNullable<GeneralImageWorkerPort['runLayerSource']>;
+
+async function workerRequestKey(request: GeneralImageLayerSourceRequest): Promise<string> {
+  const { kind, version, taskId, ...fields } = request;
+  const pixels = 'fullPhoto' in fields ? fields.fullPhoto : fields.crop;
+  const entries = await Promise.all(Object.entries(fields).filter(([, value]) => value !== undefined).map(async ([key, value]) => {
+    if (key === 'crop' || key === 'fullPhoto') return [key, await digestGeneralImagePixels(pixels)] as const;
+    if (key.endsWith('8Base64') && typeof value === 'string') {
+      const padding = value.endsWith('==') ? 2 : Number(value.endsWith('='));
+      const bytes = decodeGeneralImageBytes(value, value.length / 4 * 3 - padding);
+      if (!bytes) throw new SourceUnavailableError(request.kind, 'Could not decode a worker request mask.');
+      return [key, await sha256Bytes(bytes)] as const;
+    }
+    return [key, value] as const;
+  }));
+  return canonicalStableJson({ kind, version, taskId, width: pixels.width, height: pixels.height,
+    fields: Object.fromEntries(entries) }, AUTOMATION_CORE_BUDGETS.parser);
+}
+
+function memoizeWorkerSources(dispatch: WorkerDispatch): WorkerDispatch {
+  // A superseded render must never cancel or supply pixels to a different render.
+  const bySignal = new WeakMap<AbortSignal, {
+    readonly pending: Map<string, Promise<GeneralImageLayerSourceResult>>;
+    readonly completed: Map<string, Extract<GeneralImageLayerSourceResult, { kind: 'pixels' }>>;
+    retained: number;
+  }>();
+  return async (request, signal) => {
+    signal.throwIfAborted();
+    if (!globalThis.crypto?.subtle) return dispatch(request, signal);
+    const key = await workerRequestKey(request);
+    signal.throwIfAborted();
+    let calls = bySignal.get(signal);
+    if (!calls) {
+      calls = { pending: new Map(), completed: new Map(), retained: 0 };
+      bySignal.set(signal, calls);
+      signal.addEventListener('abort', () => bySignal.delete(signal), { once: true });
+    }
+    const active = calls;
+    const submit = async (retryRefusal: boolean): Promise<GeneralImageLayerSourceResult> => {
+      signal.throwIfAborted();
+      const completed = active.completed.get(key);
+      if (completed) {
+        active.completed.delete(key);
+        active.completed.set(key, completed);
+        return completed;
+      }
+      const existing = active.pending.get(key);
+      if (existing) {
+        const result = await existing;
+        signal.throwIfAborted();
+        if (retryRefusal && result.kind === 'refused') return submit(false);
+        return result;
+      }
+      const pending = Promise.resolve().then(() => {
+        signal.throwIfAborted();
+        return dispatch(request, signal);
+      });
+      active.pending.set(key, pending);
+      try {
+        const result = await pending;
+        signal.throwIfAborted();
+        const expected = request.kind === 'donor' ? request.roi : request.crop;
+        if (result.kind === 'pixels' && result.pixels.width === expected.width
+          && result.pixels.height === expected.height && isValidGeneralImagePixels(result.pixels)) {
+          // Keep hot alternatives without retaining a full task's raster history.
+          const saved = { ...result, pixels: { ...result.pixels }, measurements: { ...result.measurements } };
+          active.completed.set(key, saved);
+          active.retained += saved.pixels.rgbaBase64.length;
+          while (active.retained > 32 * 1024 * 1024) {
+            const oldest = active.completed.keys().next().value!;
+            active.retained -= active.completed.get(oldest)!.pixels.rgbaBase64.length;
+            active.completed.delete(oldest);
+          }
+          return saved;
+        }
+        return result;
+      } finally {
+        active.pending.delete(key);
+      }
+    };
+    return submit(true);
+  };
+}
 
 export function createGeneralImageProgramWorkerSources(worker: GeneralImageWorkerPort, input: ProgramWorkerSources): RunSourceFn {
-  const run: RunSourceFn = (src, crop, matte, ring, stage, renderSignal = input.signal) =>
-    workerSourcesForStage(worker, input, stage, renderSignal)(src, crop, matte, ring);
   const { sceneModel } = input;
-  if (!worker.runLayerSource) return run;
+  const dispatch = worker.runLayerSource && memoizeWorkerSources(worker.runLayerSource.bind(worker));
+  const run: RunSourceFn = (src, crop, matte, ring, stage, renderSignal = input.signal) =>
+    workerSourcesForStage(dispatch, input, stage, renderSignal)(src, crop, matte, ring);
+  if (!dispatch) return run;
   return Object.assign(run, {
-    ...(input.layerSources.includes('remove-mark') ? {
-      forCompetition(signal = input.signal): RunSourceFn {
-        const calls: MarkRemovalCalls = new Map();
-        return (src, crop, matte, ring, stage) => workerSourcesForStage(worker, input, stage, signal, calls)(src, crop, matte, ring);
-      },
-    } : {}),
+    forCompetition(signal = input.signal): RunSourceFn {
+      return (src, crop, matte, ring, stage) => run(src, crop, matte, ring, stage, signal);
+    },
     ...(sceneModel && input.layerSources.includes('donor') ? {
       cacheKey: (src: Parameters<RunSourceFn>[0]) => 'inpaint' in src && src.inpaint === 'donor' ? donorReadCacheKey(sceneModel) : undefined,
     } : {}),
@@ -133,11 +217,10 @@ function groundedDonorExclusion(
 }
 
 function workerSourcesForStage(
-  worker: GeneralImageWorkerPort,
+  runLayerSource: WorkerDispatch | undefined,
   input: ProgramWorkerSources,
   stage: Parameters<RunSourceFn>[4],
   signal: AbortSignal,
-  markRemovalCalls?: MarkRemovalCalls,
 ): RunSourceFn {
   const {
     source, workingBytes, nativeSize, assets, layerSources, sceneModel, taskId, upscale,
@@ -150,7 +233,7 @@ function workerSourcesForStage(
     return bytes ? { width: match.width, height: match.height, data: bytes } : null;
   };
 
-  const activeWorkerLayerSources = new Set(worker.runLayerSource ? layerSources : []);
+  const activeWorkerLayerSources = new Set(runLayerSource ? layerSources : []);
   const sliceFullMaskToRoi = (
     fullMask: Uint8Array,
     fullW: number,
@@ -240,7 +323,7 @@ function workerSourcesForStage(
       if (!crop) throw new SourceUnavailableError('worker:layer-source', 'Could not encode a helper tile.');
       const request = build(crop, window, sliceLayerSourceMask(alpha, raster.width, window));
       if (!request) return tile;
-      return decodeWorkerCrop(await worker.runLayerSource!(request, signal), { x: 0, y: 0, width: tile.width, height: tile.height });
+      return decodeWorkerCrop(await runLayerSource!(request, signal), { x: 0, y: 0, width: tile.width, height: tile.height });
     }, signal, context);
     return Object.freeze({ width: roi.width, height: roi.height, roi: resultRoi,
       data: sliceDestinationRoi(output.raster, roi) });
@@ -252,7 +335,7 @@ function workerSourcesForStage(
     ({ ...roi, x: ctx.offX, y: ctx.offY });
   // Native-ROI stage rasters are already bounded to the scaled <= 1.5 MP context window.
   const contextPad = stage?.grid === 'native-roi' ? NATIVE_ROI_MAX_CONTEXT_PAD_PX : WORKER_SOURCE_CONTEXT_PAD_PX;
-  const dispatchWorkerRecolor = worker.runLayerSource && activeWorkerLayerSources.has('recolor-surface')
+  const dispatchWorkerRecolor = runLayerSource && activeWorkerLayerSources.has('recolor-surface')
     ? async (req: import('@/lib/automation/generalImage/sources').WorkerRecolorRequest) => {
         const ctxWin = padWorkerSourceContext(req.rgbCrop.roi, req.rgbCrop.data, contextPad);
         const alpha = ctxWin.embedMask(req.alpha);
@@ -271,11 +354,11 @@ function workerSourcesForStage(
         }
         const encodedCrop = encodeGeneralImagePixels(ctxWin.win.width, ctxWin.win.height, ctxWin.rgba);
         if (!encodedCrop) throw new SourceUnavailableError('op:recolor-surface', 'Could not encode recolor crop.');
-        const res = await worker.runLayerSource!(request(encodedCrop, alpha, protect), signal);
+        const res = await runLayerSource!(request(encodedCrop, alpha, protect), signal);
         return decodeWorkerCrop(res, req.rgbCrop.roi, { width: ctxWin.win.width, height: ctxWin.win.height, offX: ctxWin.offX, offY: ctxWin.offY });
       }
     : undefined;
-  const dispatchWorkerMarkRemoval = worker.runLayerSource && activeWorkerLayerSources.has('remove-mark')
+  const dispatchWorkerMarkRemoval = runLayerSource && activeWorkerLayerSources.has('remove-mark')
     ? async (req: import('@/lib/automation/generalImage/sources').WorkerMarkRemovalRequest) => {
         const ctxWin = padWorkerSourceContext(req.rgbCrop.roi, req.rgbCrop.data, contextPad);
         const alpha = ctxWin.embedMask(req.alpha);
@@ -292,41 +375,10 @@ function workerSourcesForStage(
         if (!encodedCrop) throw new SourceUnavailableError('op:remove-mark', 'Could not encode mark-removal crop.');
         const request = buildRequest(encodedCrop, alpha);
         const padded = { width: ctxWin.win.width, height: ctxWin.win.height, offX: ctxWin.offX, offY: ctxWin.offY };
-        const decode = (result: GeneralImageLayerSourceResult) => decodeWorkerCrop(result, req.rgbCrop.roi, padded);
-        const dispatch = () => worker.runLayerSource!(request, signal);
-        if (!markRemovalCalls) return decode(await dispatch());
-
-        signal.throwIfAborted();
-        // The packed bytes bind the effective write matte, context and solver options. Detail transfer runs after this call.
-        const key = JSON.stringify(request);
-        const existing = markRemovalCalls.get(key);
-        if (existing) {
-          try {
-            const result = await existing;
-            signal.throwIfAborted();
-            return decode(result);
-          } catch (error) {
-            signal.throwIfAborted();
-            // A worker refusal can represent an execution failure. Give this proposal its own attempt.
-            if (!(error instanceof SourceUnavailableError)) throw error;
-          }
-        }
-        const pending = dispatch().then(result => result.kind === 'pixels'
-          ? { ...result, pixels: { ...result.pixels } }
-          : result);
-        markRemovalCalls.set(key, pending);
-        try {
-          const result = await pending;
-          signal.throwIfAborted();
-          return decode(result);
-        } catch (error) {
-          if (signal.aborted) markRemovalCalls.clear();
-          if (markRemovalCalls.get(key) === pending) markRemovalCalls.delete(key);
-          throw error;
-        }
+        return decodeWorkerCrop(await runLayerSource!(request, signal), req.rgbCrop.roi, padded);
       }
     : undefined;
-  const dispatchWorkerDonorInpaint = worker.runLayerSource && activeWorkerLayerSources.has('donor')
+  const dispatchWorkerDonorInpaint = runLayerSource && activeWorkerLayerSources.has('donor')
     ? async (req: import('@/lib/automation/generalImage/sources').WorkerDonorInpaintRequest) => {
         const full = req.fullPhoto ?? photo;
         const donorExclusion = sceneModel && groundedDonorExclusion(sceneModel, stage, full, req);
@@ -347,7 +399,7 @@ function workerSourcesForStage(
           ? { width: photo.width, height: photo.height, rgbaBase64: source.rgbaBase64 }
           : encodeGeneralImagePixels(full.width, full.height, full.data);
         if (!encodedFull) throw new SourceUnavailableError('inpaint:donor', 'Could not encode full photo for donor inpaint.');
-        const res = await worker.runLayerSource!(
+        const res = await runLayerSource!(
           {
             version: GENERAL_IMAGE_PROTOCOL,
             taskId: taskId,
@@ -363,7 +415,7 @@ function workerSourcesForStage(
         return decodeWorkerCrop(res, req.rgbCrop.roi);
       }
     : undefined;
-  const dispatchWorkerLamaInpaint = worker.runLayerSource && activeWorkerLayerSources.has('lama')
+  const dispatchWorkerLamaInpaint = runLayerSource && activeWorkerLayerSources.has('lama')
     ? async (req: import('@/lib/automation/generalImage/sources').WorkerLamaInpaintRequest) => {
         const ctxWin = padWorkerSourceContext(req.rgbCrop.roi, req.rgbCrop.data, contextPad);
         const alpha = ctxWin.embedMask(req.alpha);
@@ -376,11 +428,11 @@ function workerSourcesForStage(
         }
         const encodedCrop = encodeGeneralImagePixels(ctxWin.win.width, ctxWin.win.height, ctxWin.rgba);
         if (!encodedCrop) throw new SourceUnavailableError('inpaint:lama', 'Could not encode LaMa inpaint crop.');
-        const res = await worker.runLayerSource!(buildRequest(encodedCrop, alpha), signal);
+        const res = await runLayerSource!(buildRequest(encodedCrop, alpha), signal);
         return decodeWorkerCrop(res, req.rgbCrop.roi, { width: ctxWin.win.width, height: ctxWin.win.height, offX: ctxWin.offX, offY: ctxWin.offY });
       }
     : undefined;
-  const dispatchWorkerGroundComposite = worker.runLayerSource && activeWorkerLayerSources.has('ground-composite')
+  const dispatchWorkerGroundComposite = runLayerSource && activeWorkerLayerSources.has('ground-composite')
     ? async (req: import('@/lib/automation/generalImage/sources').WorkerGroundCompositeRequest) => {
         const roi = req.rgbCrop.roi;
         const ctxWin = padWorkerSourceContext(roi, req.rgbCrop.data, contextPad);
@@ -508,7 +560,7 @@ function workerSourcesForStage(
         }
         const encodedCrop = encodeGeneralImagePixels(ctxWin.win.width, ctxWin.win.height, ctxWin.rgba);
         if (!encodedCrop) throw new SourceUnavailableError('op:ground-composite', 'Could not encode ground-composite crop.');
-        const res = await worker.runLayerSource!(buildRequest(encodedCrop, subjectAlpha, floorAlpha), signal);
+        const res = await runLayerSource!(buildRequest(encodedCrop, subjectAlpha, floorAlpha), signal);
         const canEscalateComposite = typeof allowCompositeRelight === 'function'
           ? allowCompositeRelight()
           : allowCompositeRelight === true;
