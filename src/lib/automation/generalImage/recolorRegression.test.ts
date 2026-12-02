@@ -1,10 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { deltaE2000Lab, srgb8ToLab } from '@/lib/automation/agent/agentColorDifference';
 import { resolveProductReviewRegion } from './productReviewRegion';
 import { PRODUCT_REVIEW_COPY } from './productReviewCopy';
-import { resolveProgramRecolorTargets } from './recolorLayer';
+import { physicalRecolorSettings, renderPhysicalRecolor, resolveProgramRecolorTargets } from './recolorLayer';
 import { extractAutoHardwareMask } from './sceneModelAnalysis';
-import { renderLayerSource } from './sources/layerSourceComposite';
+import { layerSourceVerificationMatte, renderLayerSource } from './sources/layerSourceComposite';
+import { SourceUnavailableError } from './sources/types';
 import { requestedRecolorTarget } from './targetColorResolver';
 import type { Layer, PartAtlas, Raster, ResolvedMatte, Rgb, RgbCrop, RunSourceFn } from './layerProgramTypes';
 
@@ -28,6 +29,7 @@ const crop = (): RgbCrop => {
   for (let i = 0; i < alpha.length; i++) data.set([66, 88, 119, 255], i * 4);
   return { ...roi, roi, data };
 };
+const unpaired: RunSourceFn = () => { throw new SourceUnavailableError('op:recolor-surface', 'No worker paired.'); };
 
 describe('named paint recolour regressions', () => {
   it('measures against the requested warm tan instead of the planner RGB', () => {
@@ -41,7 +43,7 @@ describe('named paint recolour regressions', () => {
     scoped.fill(0, 0, width * 8);
     const stage = { raster: image, atlas, grid: 'working' as const, frame: null, recolorTarget: requestedRecolorTarget(goal) };
     const outcome = await renderLayerSource(layer.source, image, { ...matte, alpha: scoped }, stage,
-      () => image, image, 'none');
+      unpaired, image, 'none');
     expect(outcome.changedPixels).toBeGreaterThan(0);
     expect(outcome.nativeReplay?.kind).toBe('recolor');
     expect(outcome.raster.data.slice(0, width * 8 * 4)).toEqual(image.data.slice(0, width * 8 * 4));
@@ -119,6 +121,73 @@ describe('named paint recolour regressions', () => {
     expect(hardware?.[20 * width + 42]).toBe(255);
     expect(hardware?.[20 * width + 61]).toBe(255);
   });
+
+  it('sends one dark blue swatch to the worker within the authored matte', async () => {
+    const image = crop();
+    const recolorTarget = requestedRecolorTarget('Make this locker dark blue.')!;
+    const stage = { raster: image, atlas, grid: 'working' as const, frame: null, recolorTarget };
+    const source = { op: 'recolor-surface' as const,
+      params: { red: 0, green: 0, blue: 255, protectHardware: false, unmixEdges: true, featherPx: 0.5 } };
+    const data = image.data.slice();
+    for (let i = 0; i < data.length; i += 4) data.set([...recolorTarget.rgb, 255], i);
+    const patch = { ...image, data };
+    const runSource = vi.fn<RunSourceFn>(() => patch);
+    const [red, green, blue] = recolorTarget.rgb;
+    const openMatte = { ...matte, edge: 'open' as const };
+    const result = await renderLayerSource(source, image, openMatte, stage, runSource, image, 'none');
+    expect(runSource).toHaveBeenCalledExactlyOnceWith({ op: 'recolor-surface',
+      params: { ...source.params, red, green, blue } }, image, matte.alpha, matte.band, stage);
+    expect(result.patch).toBe(patch);
+    expect(result.raster.data).toEqual(patch.data);
+    expect(result.nativeReplay).toBeUndefined();
+    expect(layerSourceVerificationMatte(source, openMatte, recolorTarget)).toBe(openMatte);
+
+    const scoped = { ...openMatte, alpha: openMatte.alpha.slice() };
+    scoped.alpha[0] = 0;
+    const bounded = await renderLayerSource(source, image, scoped, stage, runSource, image, 'none');
+    expect(bounded.raster.data.slice(0, 4)).toEqual(image.data.slice(0, 4));
+    expect(bounded.raster.data.slice(4)).toEqual(patch.data.slice(4));
+  });
+
+  it('uses the original host solver when the worker is unavailable and propagates other errors', async () => {
+    const image = crop();
+    const recolorTarget = requestedRecolorTarget('Make this locker dark blue.')!;
+    const stage = { raster: image, atlas, grid: 'working' as const, frame: null, recolorTarget };
+    const settings = physicalRecolorSettings(layer.source, recolorTarget, true)!;
+    const { allowed, ...original } = renderPhysicalRecolor(image, image, matte.alpha, settings);
+    const unavailable = vi.fn(unpaired);
+    expect(await renderLayerSource(layer.source, image, matte, stage, unavailable, image, 'none'))
+      .toEqual({ ...original, nativeReplay: { kind: 'recolor', settings, allowed } });
+    expect(unavailable).toHaveBeenCalledTimes(1);
+    const failure = new Error('Worker failed');
+    await expect(renderLayerSource(layer.source, image, matte, stage, () => { throw failure; }, image, 'none')).rejects.toBe(failure);
+  });
+
+  it('keeps exact RGB on the existing host path', async () => {
+    const image = crop();
+    const recolorTarget = requestedRecolorTarget('Make this locker #0000ff.')!;
+    const stage = { raster: image, atlas, grid: 'working' as const, frame: null, recolorTarget };
+    const settings = physicalRecolorSettings(layer.source, recolorTarget, true)!;
+    const { allowed, ...original } = renderPhysicalRecolor(image, image, matte.alpha, settings);
+    const runSource = vi.fn(unpaired);
+    expect(await renderLayerSource(layer.source, image, matte, stage, runSource, image, 'none'))
+      .toEqual({ ...original, nativeReplay: { kind: 'recolor', settings, allowed } });
+    expect(runSource).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    'Make the wood handle terracotta (#B85D3B).',
+    'Make this locker (#B85D3B).',
+  ])('passes through the original planner call for %s', async goal => {
+    const image = crop();
+    const recolorTarget = requestedRecolorTarget(goal);
+    expect(recolorTarget).toBeNull();
+    const stage = { raster: image, atlas, grid: 'working' as const, frame: null, recolorTarget };
+    const source = { op: 'recolor-surface' as const, params: { red: 184, green: 93, blue: 59, unmixEdges: false } };
+    const runSource = vi.fn<RunSourceFn>(() => image);
+    await renderLayerSource(source, image, matte, stage, runSource, image, 'none');
+    expect(runSource).toHaveBeenCalledExactlyOnceWith(source, image, matte.alpha, matte.band, stage);
+  });
 });
 
 it.each([
@@ -177,7 +246,7 @@ it.each([
   });
   const draft = await run(goal);
   const kept = renderLayerProgramPublication(native, buildLayerProgramOperationRaster(draft).programSteps!).after;
-  const expected: readonly [Rgb, Rgb] = named ? [[255, 0, 0], [0, 0, 255]] : [plannerLeft, plannerRight];
+  const expected: readonly [Rgb, Rgb] = named ? [[161, 87, 80], [76, 96, 133]] : [plannerLeft, plannerRight];
   for (const [before, after] of [[working, draft.raster], [native, kept]] as const) {
     const counts = [0, 0, 0];
     const leftEdge = leftEnd(before.width), rightEdge = rightStart(before.width);
@@ -188,7 +257,7 @@ it.each([
       if (before === native && (x === leftEdge - 1 || x === rightEdge)
         && before.data.subarray(i, i + 4).every((value, c) => value === after.data[i + c])) continue;
       // A planner patch can feather half a working pixel inward from the projected boundary.
-      if (!named && before === native && part !== 2 && after.data[i + 3] === 255) {
+      if (before === native && part !== 2 && after.data[i + 3] === 255) {
         const workingX = (x + 0.5) * width / before.width;
         const boundary = part === 0 ? leftEnd(width) : rightStart(width);
         if (Math.abs(workingX - boundary) < 0.5 && rgb.every((target, c) => {
@@ -206,7 +275,7 @@ it.each([
     tilt: null, corners: [], logoReference: false, upscale: false, parts: [],
   };
   if (named) {
-    expect(draft.retainedPatches.map(patch => patch.nativeReplay?.kind)).toEqual(['recolor', 'recolor']);
+    expect(draft.retainedPatches.map(patch => patch.nativeReplay)).toEqual([undefined, undefined]);
     const { proposeLayerCandidates, runLayerCompetition } = await import('./sources/compete');
     const rightLayer = program.pre[0]!;
     const competition = await runLayerCompetition({
@@ -216,7 +285,7 @@ it.each([
       runSource: plannerSource, stage: { atlas: scopedAtlas, frame: null, grid: 'working' },
       proposals: proposeLayerCandidates(rightLayer, { maxCandidates: 2 }), sandboxConcurrency: 3, sharePreviews: false,
     });
-    expect(competition?.winner.nativeReplay).toMatchObject({ kind: 'recolor', settings: { target: expected[1] } });
+    expect(competition?.winner.nativeReplay).toBeUndefined();
     expect(competition?.winner.score.recolor?.medianTargetDeltaE).toBeCloseTo(0);
   } else {
     const planner = await run();
@@ -289,7 +358,7 @@ it('recolours a groove at preview and native Keep while preserving adjacent and 
       pre: [{ ...layer, protect: { part: 'exclusion' } }], post: [],
       queries: [], reframe: null, intent: [], attempts: [], steerEpoch: 0 },
     target: 'preview', goal, workingSource: working, atlas: scopedAtlas, cache: createLayerRenderCache(),
-    resolveMatte: adaptResolveMatteForRunner(), runSource: () => { throw Error('Named recolour must reach the device solver.'); },
+    resolveMatte: adaptResolveMatteForRunner(), runSource: unpaired,
   });
   const steps = buildLayerProgramOperationRaster(draft).programSteps!;
   expect(draft.retainedPatches[0]?.nativeReplay?.kind).toBe('recolor');
@@ -329,7 +398,7 @@ it('fits a mixed edge inside the authorised mask without painting its neighbour'
   const common = { red: 18, green: 24, blue: 70, protectHardware: false };
   const render = (unmixEdges: boolean) => renderLayerSource({
     op: 'recolor-surface', params: { ...common, unmixEdges },
-  }, im, bound, stage, () => im, im, 'none');
+  }, im, bound, stage, unpaired, im, 'none');
   const [refined, raw] = await Promise.all([render(true), render(false)]);
   const expected = mix([210, 180, 140], backdrop);
   const p = (48 * width + 24) * 4;

@@ -79,8 +79,36 @@ export async function renderLayerSource(
   excludeDetailMask?: Uint8Array,
   structuralExclusion?: Uint8Array,
 ): Promise<CompositedLayerSource> {
-  const settings = physicalRecolorSettings(source, stage?.recolorTarget ?? null, Boolean(matte.edge));
+  const target = stage?.recolorTarget ?? null;
+  const settings = physicalRecolorSettings(source, target, Boolean(matte.edge));
   if (settings) {
+    if (target?.kind === 'named' && 'op' in source && source.op === 'recolor-surface') {
+      const [red, green, blue] = target.rgb;
+      const params = (source.params ?? {}) as Readonly<Record<string, unknown>>;
+      const workerSource = { ...source, params: {
+        ...params, red, green, blue,
+        ...(Array.isArray(params.targetRgb) ? { targetRgb: target.rgb } : {}),
+      } };
+      try {
+        const patch = await runSource(workerSource, crop, matte.alpha, matte.band, stage);
+        if (patch.width !== crop.width || patch.height !== crop.height || patch.data.length !== crop.data.length) {
+          throw new RangeError('Recolour Source returned a patch on a different grid.');
+        }
+        // Keep resamples the worker patch. Unchanged hardware and vent pixels
+        // need zero coverage so neighbouring paint cannot bleed into them.
+        const alpha = matte.alpha.map((value, i) => {
+          const p = i * 4;
+          return crop.data[p] !== patch.data[p] || crop.data[p + 1] !== patch.data[p + 1]
+            || crop.data[p + 2] !== patch.data[p + 2] ? value : 0;
+        });
+        const composited = compositeDetailTransferPatch({
+          destination, roi: matte.roi, alpha, band: matte.band, patch, workingSource: crop, detail, excludeDetailMask,
+        });
+        return { ...composited, patch, alpha };
+      } catch (error) {
+        if (!(error instanceof SourceUnavailableError)) throw error;
+      }
+    }
     const { allowed, ...result } = renderPhysicalRecolor(destination, crop, matte.alpha, settings);
     return { ...result, nativeReplay: { kind: 'recolor', settings, allowed } };
   }

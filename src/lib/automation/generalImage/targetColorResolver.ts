@@ -1,17 +1,38 @@
 import { srgb8ToLab, type CieLab } from '@/lib/automation/agent/agentColorDifference';
-import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
+import { encodeLinear, linearRgbToOklab, oklabToLinearRgb, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import type { Rgb } from './layerProgramTypes';
 import { CSS_NAMED_SWATCHES } from './recolorNamedSwatches';
 
 export type RecolorFinish = 'preserve' | 'matte' | 'satin' | 'gloss';
 
 export interface RecolorTarget {
+  readonly kind: 'named' | 'exact';
   readonly rgb: Rgb;
   readonly lab: CieLab;
   readonly finish: RecolorFinish;
 }
 
 const PAINT_SWATCHES: Readonly<Record<string, string>> = {
+  // RAL Classic colours anchor these approximate screen swatches: https://www.ral-farben.de/en/all-ral-colours
+  blue: '4c6085', // RAL 5023 Distant blue
+  'dark blue': '23305a', // Inspired by RAL 5022 Night blue
+  'deep blue': '263661', // Inspired by RAL 5022 Night blue
+  green: '426b4b', // Inspired by RAL 6001 Emerald green
+  'dark green': '2f4538', // RAL 6005 Moss green
+  'forest green': '314f3b', // Inspired by RAL 6005 Moss green
+  'hunter green': '2d4838', // Inspired by RAL 6009 Fir green
+  red: 'a15750', // Inspired by RAL 3013 Tomato red
+  'dark red': '793c3a', // Inspired by RAL 3009 Oxide red
+  grey: '7b8084', // Inspired by RAL 7042 Traffic grey A
+  'dark grey': '51565c', // RAL 7015 Slate grey
+  'light grey': 'cbd0cc', // RAL 7035 Light grey
+  black: '0e0e10', // RAL 9005 Jet black
+  white: 'f6f6f6', // RAL 9016 Traffic white
+  brown: '754e38', // Inspired by RAL 8007 Fawn brown
+  bronze: '92704c', // Inspired by RAL 8003 Clay brown
+  beige: 'c2b078', // RAL 1001 Beige
+  sandstone: 'c5ae8f', // Inspired by RAL 1019 Grey beige
+  burgundy: '64363e', // Inspired by RAL 3004 Purple red
   charcoal: '383a3e',
   'warm tan': 'd2b48c',
   navy: '203056',
@@ -98,24 +119,30 @@ function numericSwatch(text: string): Rgb | null {
   return fromLab(x, y * Math.cos(hue), y * Math.sin(hue));
 }
 
-function namedHex(words: string): string | undefined {
+function namedBase(words: string): Rgb | null {
   const paint = words === 'navy blue' ? 'navy' : words;
-  if (Object.hasOwn(PAINT_SWATCHES, paint)) return PAINT_SWATCHES[paint];
+  if (Object.hasOwn(PAINT_SWATCHES, paint)) return fromHex(PAINT_SWATCHES[paint]!);
   const css = words.replaceAll(' ', '');
-  return Object.hasOwn(CSS_NAMED_SWATCHES, css) ? CSS_NAMED_SWATCHES[css] : undefined;
+  if (!Object.hasOwn(CSS_NAMED_SWATCHES, css)) return null;
+  const [red, green, blue] = fromHex(CSS_NAMED_SWATCHES[css]!);
+  const { l, a, b } = linearRgbToOklab(SRGB8_TO_LINEAR[red]!, SRGB8_TO_LINEAR[green]!, SRGB8_TO_LINEAR[blue]!);
+  // Leave room for rounding to sRGB bytes at the 0.13 paint chroma ceiling.
+  const scale = Math.min(1, 0.128 / Math.hypot(a, b));
+  if (scale === 1) return [red, green, blue];
+  const [r, g, bl] = oklabToLinearRgb({ l, a: a * scale, b: b * scale });
+  return [encodeLinear(r), encodeLinear(g), encodeLinear(bl)];
 }
 
 function namedSwatch(text: string): Rgb | null {
-  const words = text.replace(/[-\s]+/gu, ' ');
-  const known = namedHex(words);
-  if (known) return fromHex(known);
+  const words = text.replace(/[-\s]+/gu, ' ').replace(/\bgray\b/gu, 'grey');
+  if (Object.hasOwn(PAINT_SWATCHES, words)) return fromHex(PAINT_SWATCHES[words]!);
   const shade = /^(light|pale|dark|deep) (.+)$/u.exec(words);
-  if (!shade) return null;
-  const value = namedHex(shade[2]!);
-  if (!value) return null;
+  if (!shade) return namedBase(words);
+  const value = namedBase(shade[2]!);
+  if (!value) return namedBase(words);
   const light = shade[1] === 'light' || shade[1] === 'pale';
   const mix = light ? (shade[1] === 'pale' ? 0.42 : 0.23) : (shade[1] === 'deep' ? 0.74 : 0.63);
-  const rgb = fromHex(value).map(v => {
+  const rgb = value.map(v => {
     const linear = SRGB8_TO_LINEAR[v]!;
     return encodeLinear(light ? linear + (1 - linear) * mix : linear * mix);
   });
@@ -128,8 +155,9 @@ export function resolveTargetColor(swatch: string): RecolorTarget | null {
   const finish = match?.[1] === 'matte' || match?.[1] === 'matt' ? 'matte'
     : match?.[1] === 'satin' ? 'satin' : match ? 'gloss' : 'preserve';
   const body = match?.[2] ?? text;
-  const rgb = numericSwatch(body) ?? namedSwatch(body);
-  return rgb ? Object.freeze({ rgb: Object.freeze(rgb), lab: Object.freeze(srgb8ToLab(...rgb)), finish }) : null;
+  const exact = numericSwatch(body);
+  const rgb = exact ?? namedSwatch(body);
+  return rgb ? Object.freeze({ kind: exact ? 'exact' : 'named', rgb: Object.freeze(rgb), lab: Object.freeze(srgb8ToLab(...rgb)), finish }) : null;
 }
 
 const RECOLOR_VERB = /\b(?:recolou?r|paint|repaint|make|turn|change|tint)\s+(?=(?:(?:the|this|these|that|those|my|our|both)\s|(?:it|them)\b))/iu;
