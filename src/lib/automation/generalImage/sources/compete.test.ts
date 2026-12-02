@@ -866,7 +866,7 @@ describe('per-layer on-device candidate competition (sources/compete)', () => {
     const plain = (await runLayerCompetition({ ...input, matte: { ...matte, alpha: rectangle },
       sharePreviews: true, rankCandidates, sandboxConcurrency: 3 }))!;
     expect(plain.candidates).toHaveLength(1);
-    expect(plain.winner.nativeReplay).toBeUndefined();
+    expect(plain.winner.nativeReplay?.kind).toBe('flat-asset');
     expect(runAsset).toHaveBeenCalledOnce();
     expect(rankCandidates).not.toHaveBeenCalled();
     console.log('renderCompetingSources surface evidence reached=2 triggered=1 adversarialRejected=1');

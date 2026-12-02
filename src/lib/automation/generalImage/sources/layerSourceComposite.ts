@@ -245,6 +245,8 @@ export async function renderLayerSource(
     }
     if ('asset' in source && patch.surfaceAsset) {
       nativeReplay = { kind: 'surface-asset', ...patch.surfaceAsset };
+    } else if ('asset' in source && patch.flatAsset) {
+      nativeReplay = { kind: 'flat-asset', ...patch.flatAsset };
     }
     if ('fill' in source && source.fill === 'match-ring' && patch.matchRingReplay) {
       nativeReplay = { kind: 'match-ring' };

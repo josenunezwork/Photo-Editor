@@ -166,7 +166,7 @@ describe('Whole-photo button wiring, grant retirement, and explicit-click bounda
 
     render(
       <GeneralImageTaskHost
-        initialGoal="Warm the photo"
+        initialGoal="Use the image model to warm the photo"
         revealAddress
         projectId={null}
         projects={[]}
@@ -390,7 +390,7 @@ describe('Whole-photo button wiring, grant retirement, and explicit-click bounda
         canvas,
       );
       await controller.start({
-        goal: 'Warm it.',
+        goal: 'Use the image model to warm it.',
         assets: [{ id: 'source', name: 'Photo', role: 'source', ...SOURCE_PIXELS }],
         binding: { documentId: 'doc-1', revision: 1, generation: 1 },
         sourceKey: null,

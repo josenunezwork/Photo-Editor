@@ -6,7 +6,8 @@ import { isGroundCompositeLayer, resolveCompositeProduct } from '@/lib/automatio
 import { normalizedBoxToPixelBox } from '@/lib/automation/generalImage/sceneModelAnalysis';
 import { sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
 import { completePaidMarkFootprint, paidMarkSourceScope, registerPaidMarkSource } from '@/lib/automation/generalImage/paidMarkFootprint';
-import { measuredRemovalNeedsPaidPatch, paidPatchWins } from '@/lib/automation/generalImage/sources/paidPatchCompetition';
+import { paidPatchWins } from '@/lib/automation/generalImage/sources/paidPatchCompetition';
+import { evaluateRemovalFloorTrigger } from '@/lib/automation/generalImage/sources/removalFloorTrigger';
 import { isFrameExtensionMatte } from '@/lib/automation/generalImage/frameExtensionMatte';
 import type { Layer, PixelRect } from '@/lib/automation/generalImage/layerProgramTypes';
 import { createFindingLedger, partitionReviewFindings } from './layerProgramFindings';
@@ -1215,6 +1216,20 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     const layerIndex = sectionLayers.findIndex(item => item.id === layerId);
     return layerIndex >= 0 && sectionLayers.slice(layerIndex + 1).some(item => item.kind === 'patch' && 'asset' in item.source);
   };
+  const pasteRoiIntoFull = (base: Raster, patch: Raster, roi: PixelRect): Raster => {
+    if (roi.x === 0 && roi.y === 0 && roi.width === base.width && roi.height === base.height
+      && patch.width === base.width && patch.height === base.height) {
+      return patch;
+    }
+    const data = base.data.slice();
+    const rowBytes = roi.width * 4;
+    for (let row = 0; row < roi.height; row += 1) {
+      const dstStart = ((roi.y + row) * base.width + roi.x) * 4;
+      const srcStart = row * rowBytes;
+      data.set(patch.data.subarray(srcStart, srcStart + rowBytes), dstStart);
+    }
+    return { width: base.width, height: base.height, data };
+  };
   const removalEvidence = async (
     layer: Layer, local: LayerProgram, execution: LayerProgramExecutionResult,
   ): Promise<RemovalEvidence | null> => {
@@ -1230,25 +1245,36 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     if (!sliceDestinationRoi(workingSource, roi).every((byte, index) => byte === before.data[index])) return null;
     const actual = section === 'pre' ? execution.preReframeRaster ?? execution.raster : execution.raster;
     const precedesAsset = removalPrecedesAssetLayer(local, section, layer.id);
-    const incumbent = precedesAsset && patch.patch.width === roi.width && patch.patch.height === roi.height
-      ? { width: roi.width, height: roi.height, data: patch.patch.data }
+    const fullIncumbent = precedesAsset && patch.patch.width === roi.width && patch.patch.height === roi.height
+      ? pasteRoiIntoFull(workingSource, patch.patch, roi)
+      : actual;
+    const incumbentCrop = precedesAsset && patch.patch.width === roi.width && patch.patch.height === roi.height
+      ? patch.patch
       : { width: roi.width, height: roi.height, data: sliceDestinationRoi(actual, roi) };
     const core = resolveGroundedMark(layer.where, atlas, 'working', roi);
     if (!core?.some(Boolean)) return null;
-    const matte: ResolvedMatte = { roi: { x: 0, y: 0, width: roi.width, height: roi.height }, alpha, band, reliable: true };
+    const grounded = baseResolveMatte(layer.where, layer.protect, atlas, 'working');
+    const fullMatte: ResolvedMatte = { roi, alpha, band, reliable: true, ...(grounded.edge ? { edge: grounded.edge } : {}) };
+    const triggerMatte = layerSourceVerificationMatte(layer.source, fullMatte);
     const donorRefused = collectRefusedRungs(local, true, layer.id).includes('source:inpaint:donor');
-    const needsPaid = (draft: Raster) => measuredRemovalNeedsPaidPatch({ before, incumbent: draft, matte, core, donorRefused });
-    if (!needsPaid(incumbent)) return null;
+    const needsPaid = (draft: Raster) => evaluateRemovalFloorTrigger({
+      before: workingSource,
+      incumbent: draft,
+      matte: triggerMatte,
+      core,
+      donorRefused,
+      nativeSize: atlas.nativeSize,
+    }).trigger;
+    if (!needsPaid(fullIncumbent)) return null;
     // A visual rank can prefer a worse removal. A checked local alternative is evidence
     // that the task already has a local solution, even when it did not win the rank.
     if (localRemovalRunners.get(layer.id)?.some(raster => {
       const data = sliceDestinationRoi(raster, roi);
-      return !data.every((byte, index) => byte === incumbent.data[index])
-        && !needsPaid({ width: roi.width, height: roi.height, data });
+      return !data.every((byte, index) => byte === incumbentCrop.data[index])
+        && !needsPaid(raster);
     })) return null;
     if (!(await input.checkPaidPatchPeople?.())) return null;
     if (!isLive()) return null;
-    const grounded = baseResolveMatte(layer.where, layer.protect, atlas, 'working');
     if (!grounded.reliable) return null;
     const sourceSize = atlas.workingSize;
     const permission = paidMarkWriteScope(local, layer, atlas, [input.writePermissionMask, userPermissionMask])('working', roi, sourceSize);
@@ -1260,7 +1286,11 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     const region = completePaidMarkFootprint({ width: roi.width, height: roi.height, fittedMark: core, source: before.data, permission });
     const surgicalScope = surgery?.layerId === layer.id ? surgery.remaining : undefined;
     if (surgicalScope === null) return null;
-    const admittedAlpha = surgicalScope ? limitWriteAlpha(region.alpha, surgicalScope.alpha) : region.alpha;
+    // Keep the grounded removal collar strictly inside permission alongside completed pinholes/fringe.
+    const combinedAlpha = Uint8Array.from(region.alpha, (value, index) => (
+      value > 0 || (alpha[index]! > 0 && permission[index]! > 0) ? permission[index]! : 0
+    ));
+    const admittedAlpha = surgicalScope ? limitWriteAlpha(combinedAlpha, surgicalScope.alpha) : combinedAlpha;
     const canOverride = region.clippedMarkPixels === 0 && admittedAlpha.some(Boolean);
     // The occluder can hide a landmark the write fence excludes. Its geometry can
     // explain the hold, while only the separately admitted region can be dispatched.
@@ -1275,9 +1305,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       const box = normalizedBoxToPixelBox(part.box, sourceSize);
       const x = box.x - roi.x, y = box.y - roi.y;
       if (x < 1 || y < 1 || x + box.width >= roi.width || y + box.height >= roi.height) continue;
-      landmarks.push({ x, y, width: box.width, height: box.height });
+      landmarks.push(box);
     }
-    return { layer, section, roi, before, incumbent, core, landmarks, matte: { ...matte, alpha: admittedAlpha },
+    return { layer, section, roi, before: workingSource, incumbent: fullIncumbent, core, landmarks,
+      matte: { ...fullMatte, alpha: admittedAlpha },
       ...(surgicalScope ? { surgicalScope } : {}) };
   };
   const runPaidSurgery = async (local: SurgicalLayerResult, layer: Extract<Layer, { kind: 'patch' }>, rank: CandidateRankerFn) => {
@@ -2258,15 +2289,15 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             ? execution.retainedPatches.find(item => item.layerId === evidence.layer.id)?.patch
             : undefined;
           const paid = paidPatch && paidPatch.width === roi.width && paidPatch.height === roi.height
-            ? { width: roi.width, height: roi.height, data: paidPatch.data }
-            : { width: roi.width, height: roi.height, data: sliceDestinationRoi(candidate, roi) };
+            ? pasteRoiIntoFull(workingSource, paidPatch, roi)
+            : candidate;
           const escapedScope = evidence.surgicalScope && !boundedRepairDelta(evidence.localExecution.raster,
             execution.raster, surgicalScopeAt(evidence.surgicalScope, evidence.localExecution.raster));
           const comparison = measured.fastFailed || escapedScope
             ? { winner: 'local' as const, rankCalls: 0 }
             : await paidPatchWins({ ...evidence, paid, layerId: evidence.layer.id,
-              taskKind: precedesAsset ? 'clean-plate' : 'remove',
-              intent: goal, rank: input.rankLayerCandidates!, signal });
+              taskKind: 'clean-plate',
+              intent: goal, ...(sharePreviews && input.rankLayerCandidates ? { rank: input.rankLayerCandidates } : {}), signal });
           reviewCalls += comparison.rankCalls;
           const halted = checkLive(program);
           if (halted) return halted;
@@ -2508,11 +2539,13 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
 
         if (!candidateWasPaid && !resumedLocal && !evaluatingRepair && !measured.fastFailed
           && !activeOpenMemoryCandidate && prefersLocalRemoval && scene.generativeEditAvailable === true
-          && sharePreviews && input.rankLayerCandidates && !questions.length && !grounding.doubts.length
+          && !questions.length && !grounding.doubts.length
           && !queryGrounding.unconfirmedLayerIds.length && !matteGrounding.unconfirmedLayerIds.length
-          && input.hasImageServiceCapacity?.() !== false && input.hasPaidComparisonCapacity?.() !== false) {
-          const surgicalLayer = surgery?.paid && [...activeProgram.pre, ...activeProgram.post].find(layer => layer.id === surgery?.layerId);
-          if (surgery && surgicalLayer && surgicalLayer.kind === 'patch') {
+          && input.hasImageServiceCapacity?.() !== false) {
+          const surgicalLayer = sharePreviews && input.rankLayerCandidates && input.hasPaidComparisonCapacity?.() !== false
+            ? surgery?.paid && [...activeProgram.pre, ...activeProgram.post].find(layer => layer.id === surgery?.layerId)
+            : undefined;
+          if (surgery && surgicalLayer && surgicalLayer.kind === 'patch' && input.rankLayerCandidates) {
             const result = await runPaidSurgery(surgery, surgicalLayer, input.rankLayerCandidates);
             const halted = checkLive(program);
             if (halted) return halted;
@@ -2544,7 +2577,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
               }
             }
           }
-          for (const layer of [...activeProgram.pre, ...activeProgram.post]) {
+          const canCompareCleanPlate = !input.rankLayerCandidates
+            || (sharePreviews && input.hasPaidComparisonCapacity?.() !== false);
+          for (const layer of canCompareCleanPlate ? [...activeProgram.pre, ...activeProgram.post] : []) {
             if (candidateWasPaid) break;
             if (layer.id === surgicalLayer?.id) continue;
             const evidence = await removalEvidence(layer, activeProgram, execution);
@@ -2560,10 +2595,13 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                 verdict: retainedVerdict, externalPhase: ext.phase, exitCode: ext.exitCode, modelCalls, reviewCalls, repairSteps });
             }
             if (!evidence) continue;
-            const precedesAssetLayer = removalPrecedesAssetLayer(activeProgram, evidence.section, layer.id);
-            const source = precedesAssetLayer
-              ? ({ generative: { prompt: 'Reconstruct the unmarked panel surface under the old badge.', refs: [], kind: 'clean-plate' as const } } as const)
-              : ({ generative: { prompt: 'Remove the mark and continue the surrounding surface.', refs: [] } } as const);
+            const source = ({
+              generative: {
+                prompt: 'Reconstruct the unmarked panel surface under the mark.',
+                refs: [],
+                kind: 'clean-plate' as const,
+              },
+            }) as const;
             const attempt: Attempt = Object.freeze({
               attemptId: nextAttemptId(), layerId: layer.id, rung: 'source:generative', sourceKind: 'source:generative',
               outcome: 'applied', costMicros: 0,

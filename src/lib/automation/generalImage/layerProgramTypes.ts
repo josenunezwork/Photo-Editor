@@ -383,12 +383,20 @@ export interface SurfaceAssetReplay {
   readonly markReplace?: SurfaceAssetMarkReplaceReplay;
 }
 
+export interface FlatAssetReplay {
+  readonly asset: RgbaImage;
+  readonly fit: 'contain' | 'corner-inset';
+  readonly finish: 'print' | 'decal';
+  readonly insetPx: number;
+}
+
 /** Straight-RGBA pixel crop passed to and returned from a `Source`. */
 export interface RgbCrop extends RgbaImage {
   readonly roi: PixelRect;
   readonly seamContinuation?: import('./sources/seamContinuation').SeamContinuation;
   readonly railExtrusion?: import('./sources/railExtrusion').RailExtrusion;
   readonly surfaceAsset?: SurfaceAssetReplay;
+  readonly flatAsset?: FlatAssetReplay;
   readonly matchRingReplay?: true;
   readonly deviceDonorReplay?: true;
 }
@@ -422,6 +430,14 @@ export type StandardLayerEdgeReplay =
       finish: 'print' | 'decal';
       insetPx: number;
       markReplace?: SurfaceAssetMarkReplaceReplay;
+      resolveNativeMatte?: (output: Size) => ResolvedMatte | null;
+    }>
+  | Readonly<{
+      kind: 'flat-asset';
+      asset: RgbaImage;
+      fit: 'contain' | 'corner-inset';
+      finish: 'print' | 'decal';
+      insetPx: number;
       resolveNativeMatte?: (output: Size) => ResolvedMatte | null;
     }>
   | Readonly<{

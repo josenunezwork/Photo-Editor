@@ -23,6 +23,7 @@ import { SPEND_LEDGER_LOCKED_MESSAGE } from '@/lib/automation/generalImage/spend
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
 import { GeneralImageImageServiceError, GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { generalImageTestTurn } from '@/test/generalImageModelFixture';
+import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 
 vi.mock('./generalImageOriginalReferenceIntake', () => ({
@@ -754,20 +755,14 @@ describe('panel after Stop or failure (Rulings 2, 4, 5, 6)', () => {
       createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }),
     });
 
-    const maskPixels = encodeGeneralImagePixels(2, 2, new Uint8Array([255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0, 255, 255, 255, 0]))!;
-    const areaCapture: GeneralImageCapture = {
-      ...captureFixture,
-      selectionMask: { id: 'mask', name: 'mask.png', role: 'mask', ...maskPixels },
-      areaOrigin: 'person',
-    };
-
+    // A whole-photo request holds the service's full $1.50 per image; an area request would hold the lowered regional amount.
     render(
       <GeneralImageTaskPanel
-        initialGoal="Make locker glass look real."
+        initialGoal="Use the image model to make the locker glass look real."
         onClose={vi.fn()}
         pairWorker={vi.fn(async () => ({ controller, status: liveWorkerStatus }))}
         readAsset={vi.fn(async () => null)}
-        captureCurrentPhoto={vi.fn(async () => areaCapture)}
+        captureCurrentPhoto={vi.fn(async () => captureFixture)}
       />,
     );
     fireEvent.change(screen.getByLabelText(SETUP_COPY.pairingAddress), { target: { value: 'http://127.0.0.1:48732#token' } });
@@ -777,6 +772,7 @@ describe('panel after Stop or failure (Rulings 2, 4, 5, 6)', () => {
     expect(screen.getByRole('checkbox', { name: SETUP_COPY.imageServiceConsent })).toHaveProperty('checked', true);
     await waitFor(() => expect(screen.getByRole('button', { name: COPY.start })).toHaveProperty('disabled', false));
     fireEvent.click(screen.getByRole('button', { name: COPY.start }));
+    fireEvent.click(await screen.findByRole('button', { name: PIXEL_LOCK_COPY.showAreaWholePhotoOption }));
 
     await waitFor(() => {
       const card = document.querySelector<HTMLElement>('[data-general-image-terminal-summary="true"]');

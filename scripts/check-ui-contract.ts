@@ -458,6 +458,10 @@ export const BARE_PLURAL_PATTERN = new RegExp(
  *   `a8:W x H:…` mask digest and its fixture. That digest is a wire contract
  *   compared across a run; changing its bytes would invalidate every approval.
  * - `aiTreatmentCompanion.ts` — a dimensions map key.
+ * - `paidPatchPrompt.ts` — the size the image model is told in its prompt. It is
+ *   model input, not copy, and changing its bytes changes what every paid edit asks for.
+ * - `projectMethodSynthesis.ts` — the `W x H:digest` text a role raster digest is
+ *   hashed from. The digest binds approved evidence, so its bytes are a contract.
  * - `Document.ts`, `layerStyleMeta.ts` — search-alias term lists. They push BOTH
  *   `N effect` and `N effects` on purpose, so either query finds the layer, and
  *   nothing renders them. `countNoun` would collapse them to one and break
@@ -471,6 +475,8 @@ export const BARE_PLURAL_PATTERN = new RegExp(
 export const DIMENSION_SPLIT_BACKLOG: Readonly<Record<string, number>> = {
   'src/lib/automation/agent/creativePartner/assignmentFixtures.ts': 1,
   'src/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan.ts': 1,
+  'src/lib/automation/generalImage/paidPatchPrompt.ts': 1,
+  'src/lib/automation/generalImage/projectMethodSynthesis.ts': 1,
   'src/lib/automation/provider/aiTreatmentCompanion.ts': 1,
   'src/lib/command/commandAliases.ts': 3,
 };

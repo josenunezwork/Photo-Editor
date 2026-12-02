@@ -3292,7 +3292,12 @@ it.each(['Paint out the red sticker on the door.', 'Hide the watermark', 'Cover 
 
 it('escalates only substrate recovery with clean-plate when a removal layer precedes an asset layer', async () => {
   const size = { width: 64, height: 64 };
+  // Structured louver surround so the truth-free removal-floor trigger fires on local flat-fill collapse.
   const clean = makeSolidRaster(64, 64, 135, 135, 135);
+  for (let y = 0; y < 64; y++) {
+    const tone = y % 8 < 4 ? 175 : 55;
+    for (let x = 0; x < 64; x++) clean.data.set([tone, tone, tone, 255], (y * 64 + x) * 4);
+  }
   const original: Raster = { width: 64, height: 64, data: clean.data.slice() };
   const badge = makeBoxMask(64, 64, 24, 24, 40, 40);
   const panel = makeBoxMask(64, 64, 12, 12, 52, 52);
@@ -3307,7 +3312,12 @@ it('escalates only substrate recovery with clean-plate when a removal layer prec
     const data = crop.data.slice();
     if ('generative' in source) {
       observedKinds.push(source.generative.kind);
-      for (let i = 0; i < alpha.length; i++) if (alpha[i]) data.set([135, 135, 135, 255], i * 4);
+      for (let y = 0; y < crop.height; y++) for (let x = 0; x < crop.width; x++) {
+        if (!alpha[y * crop.width + x]) continue;
+        const py = crop.roi.y + y;
+        const tone = py % 8 < 4 ? 175 : 55;
+        data.set([tone, tone, tone, 255], (y * crop.width + x) * 4);
+      }
       return { ...crop, data };
     }
     if ('asset' in source) {
@@ -3321,7 +3331,7 @@ it('escalates only substrate recovery with clean-plate when a removal layer prec
       }
       return { ...crop, data };
     }
-    // Local removal leaves a retained contour step (65 vs 135) so measuredRemovalNeedsPaidPatch fires.
+    // Local removal smears the periodic louvers into flat gray (65) so evaluateRemovalFloorTrigger fires.
     for (let i = 0; i < alpha.length; i++) if (alpha[i]) data.set([65, 65, 65, 255], i * 4);
     return { ...crop, data };
   };
@@ -3375,11 +3385,11 @@ it('escalates only substrate recovery with clean-plate when a removal layer prec
   });
   expect(outcome.status).toBe('completed');
   expect(observedKinds).toEqual(['clean-plate']);
-  // First asset run saw local substrate (65); second saw recovered clean plate (135).
-  expect(assetRuns).toEqual([65, 135]);
+  // First asset run saw local substrate (65); second saw recovered louver clean plate (175 at y=32).
+  expect(assetRuns).toEqual([65, 175]);
   if (outcome.status === 'completed') {
-    // Old-only region outside the new center stamp is clean (135); new logo center stamp is intact blue (25, 70, 175).
-    expect(outcome.execution.raster.data[(26 * 64 + 26) * 4]).toBe(135);
+    // Old-only region outside the new center stamp restored louvers (175 at y=26); new logo center stamp is intact blue (25, 70, 175).
+    expect(outcome.execution.raster.data[(26 * 64 + 26) * 4]).toBe(175);
     expect(outcome.execution.raster.data[(32 * 64 + 32) * 4]).toBe(25);
   }
   console.info('LayerProgram mark-replace clean-plate reached=1 triggered=1 adversarialRejected=0');

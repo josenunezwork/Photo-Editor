@@ -1,3 +1,5 @@
+import { countNoun } from '@/lib/shell/copyFormat';
+
 const REASONS: Readonly<Record<string, string>> = {
   'people-unchecked': 'This device could not check for people.',
   'person-detected': 'This photo may contain a person.',
@@ -34,7 +36,7 @@ export const PROJECT_ROLE_METHOD_COPY = {
   chooseFewer: 'Select up to 300 photos in the project to check a batch.',
   checking: (done: number, total: number) => `Checking photo ${done} of ${total}…`,
   summary: (ready: number, held: number) => `${ready} ready · ${held} held for review`,
-  batchScope: (count: number) => `${count} photos selected for this check`,
+  batchScope: (count: number) => `${countNoun(count, 'photo')} selected for this check`,
   ready: 'Ready to Export',
   held: 'Held for Review',
   confidence: (score: number) => `Confidence ${Math.round(score * 100)}%`,

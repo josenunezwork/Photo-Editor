@@ -1020,10 +1020,12 @@ describe('GeneralImageTaskPanel', () => {
   it.each([
     ['failed', 'invalid-receipt', GENERAL_IMAGE_FAILURE_CAUSE_COPY['invalid-receipt']],
     ['expired', 'expired', RESULT_COPY.timeExpired],
-    ['unsupported', 'planner-unsupported', RESULT_COPY.unsupported],
-  ] as const)('explains a %s request above Details', async (phase, terminalReason, cause) => {
+    ['unsupported', 'planner-unsupported', RESULT_COPY.unsupportedWithoutImageService],
+    ['unsupported with the image service', 'planner-unsupported', RESULT_COPY.unsupported],
+  ] as const)('explains a %s request above Details', async (label, terminalReason, cause) => {
+    const phase = label === 'unsupported with the image service' ? 'unsupported' : label;
     const task = controller({ ...idle, taskId: 'task-1', phase, source, terminalReason, error: 'RAW_WORKER_ERROR' });
-    await pairTask(task);
+    await pairTask(task, 'Replace the sign', label === 'unsupported with the image service' ? serviceWorker : worker);
     const recovery = screen.getByRole('region', { name: FAILURE_COPY.title });
     expect(within(recovery).getByRole('status').textContent).toBe(cause);
     expect(within(recovery).getByRole('button', { name: 'Change the Request' }).closest('details')).toBeNull();
