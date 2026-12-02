@@ -665,7 +665,7 @@ describe('paid hold disclosure registry and rendering coverage', () => {
     try {
       const { container } = render(
         <GeneralImageTaskPanel
-          initialGoal="Make the sky dramatic"
+          initialGoal="Use the image model to make the sky dramatic"
           onClose={vi.fn()}
           pairWorker={vi.fn(async () => ({ controller, status: workerStatus }))}
           readAsset={vi.fn(async () => null)}
@@ -686,7 +686,7 @@ describe('paid hold disclosure registry and rendering coverage', () => {
 
       // Enter a new direction while the planner is slow -> Send must disclose 1 image · up to $1.50 held.
       const directionInput = screen.getByLabelText(ACTION_COPY.direction) as HTMLInputElement;
-      fireEvent.change(directionInput, { target: { value: 'Make it warmer at sunset' } });
+      fireEvent.change(directionInput, { target: { value: 'Use the image model to make it warmer at sunset' } });
       expect(container.querySelector('[data-general-image-paid-hold="send"]')?.textContent)
         .toBe('1 image · up to $1.50 held');
 

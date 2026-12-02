@@ -5,7 +5,11 @@ import { useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef
 import { createPortal } from 'react-dom';
 import { GeneralImagePaidHoldDisclosure } from './generalImagePaidDisclosure';
 import { GeneralImageRetry } from './GeneralImageRetry';
+import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import type { GeneralImageCapture, GeneralImagePartialPreview, GeneralImagePixels, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
+import { uint8ArrayToArrayBuffer } from '@/lib/export/encode';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { useEditorStore } from '@/state/editorStore';
 import { ASK_ARIA_KEYS, askKeyTitle } from '@/lib/shell/askKeys';
 import { publishCanvasDraftPresence } from '@/lib/shell/canvasDraftPresence';
@@ -65,6 +69,14 @@ export interface GeneralImageCanvasReview {
   readonly holdBefore: (held: boolean) => void;
 }
 
+export interface GeneralImageDraftComparisonControl {
+  readonly active: 'local' | 'enhanced';
+  readonly localLabel: string;
+  readonly enhancedLabel: string;
+  readonly enhancedPending?: boolean;
+  readonly onSelect: (mode: 'local' | 'enhanced') => void;
+}
+
 export interface GeneralImageCanvasResultProps {
   readonly options?: ReactNode;
   readonly reviewRef?: Ref<GeneralImageCanvasReview | null>;
@@ -86,6 +98,18 @@ export interface GeneralImageCanvasResultProps {
   readonly keepBlockedReason?: string | null;
   readonly correctionHoldSummary?: string | null;
   readonly correctionBlockedReason?: string | null;
+  /** Non-disruptive Local ($0) | Enhanced ($0.04) version switch when both drafts exist for this turn. */
+  readonly draftComparison?: GeneralImageDraftComparisonControl | null;
+  /** Compact settled spend counter (for example "$0.04 of $0.50") shown calmly above Keep. */
+  readonly settledSpendLabel?: string | null;
+  /** Post-verifier outside-pixel guarantee; true ONLY when `generalImageResultScopeSentence` returned `kind === 'locked'`. */
+  readonly outsidePreservedVerified?: boolean;
+  /** Source pixels enabling the on-demand 1:1 native Before/After loupe. */
+  readonly loupeSource?: GeneralImagePixels | null;
+  readonly loupeLocalPixels?: GeneralImagePixels | null;
+  readonly loupeEnhancedPixels?: GeneralImagePixels | null;
+  /** Notifies the host while the person hovers or focuses Keep so background upgrades stay non-disruptive. */
+  readonly onKeepInteractionChange?: (interacting: boolean) => void;
   /** Holds the left-to-right arrival wipe while the person is away so returning plays the reveal. */
   readonly holdReveal?: boolean;
   readonly onKeep: () => void;
@@ -391,15 +415,279 @@ function CanvasResultPicture({ picture, shown, before, split, viewport, bounds, 
   </>;
 }
 
+const LOUPE_MAX_SIDE_PX = 192;
+
+interface CanvasLoupeUrls {
+  readonly width: number;
+  readonly height: number;
+  readonly beforeUrl: string;
+  readonly afterUrl: string;
+  readonly localUrl: string | null;
+  readonly enhancedUrl: string | null;
+  readonly revoke: () => void;
+}
+
+function sliceRgbaCrop(
+  rgba: Uint8Array,
+  srcW: number,
+  x0: number,
+  y0: number,
+  cropW: number,
+  cropH: number,
+): Uint8Array {
+  const out = new Uint8Array(cropW * cropH * 4);
+  for (let y = 0; y < cropH; y += 1) {
+    const srcStart = ((y0 + y) * srcW + x0) * 4;
+    out.set(rgba.subarray(srcStart, srcStart + cropW * 4), y * cropW * 4);
+  }
+  return out;
+}
+
+function encodeLoupePngUrl(rgba: Uint8Array, width: number, height: number): string {
+  return URL.createObjectURL(
+    new Blob([uint8ArrayToArrayBuffer(encodeRgba8Png({ width, height, data: rgba }))], { type: 'image/png' }),
+  );
+}
+
+/**
+ * Extracts a straight-alpha 1:1 native pixel crop centered on the edited region without touching a 2D canvas.
+ * Runs strictly on demand when the person opens the 1:1 loupe.
+ */
+function buildCanvasLoupeUrls(
+  source: GeneralImagePixels,
+  candidate: GeneralImagePixels,
+  localPixels: GeneralImagePixels | null | undefined,
+  enhancedPixels: GeneralImagePixels | null | undefined,
+): CanvasLoupeUrls | null {
+  const srcBytes = decodeGeneralImagePixels(source);
+  const candBytes = decodeGeneralImagePixels(candidate);
+  if (!srcBytes || !candBytes) return null;
+  const w = Math.min(source.width, candidate.width);
+  const h = Math.min(source.height, candidate.height);
+  if (w < 1 || h < 1) return null;
+  let minX = w;
+  let minY = h;
+  let maxX = -1;
+  let maxY = -1;
+  if (source.width === candidate.width && source.height === candidate.height) {
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        const off = (y * w + x) * 4;
+        if (
+          srcBytes[off] !== candBytes[off]
+          || srcBytes[off + 1] !== candBytes[off + 1]
+          || srcBytes[off + 2] !== candBytes[off + 2]
+          || srcBytes[off + 3] !== candBytes[off + 3]
+        ) {
+          if (x < minX) minX = x;
+          if (y < minY) minY = y;
+          if (x > maxX) maxX = x;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+  }
+  const cx = maxX >= minX ? Math.floor((minX + maxX) / 2) : Math.floor(w / 2);
+  const cy = maxY >= minY ? Math.floor((minY + maxY) / 2) : Math.floor(h / 2);
+  const cropW = Math.min(LOUPE_MAX_SIDE_PX, w);
+  const cropH = Math.min(LOUPE_MAX_SIDE_PX, h);
+  const x0 = Math.max(0, Math.min(w - cropW, cx - Math.floor(cropW / 2)));
+  const y0 = Math.max(0, Math.min(h - cropH, cy - Math.floor(cropH / 2)));
+  const created: string[] = [];
+  const makeUrl = (bytes: Uint8Array, srcWidth: number): string => {
+    const url = encodeLoupePngUrl(sliceRgbaCrop(bytes, srcWidth, x0, y0, cropW, cropH), cropW, cropH);
+    created.push(url);
+    return url;
+  };
+  const beforeUrl = makeUrl(srcBytes, source.width);
+  const afterUrl = makeUrl(candBytes, candidate.width);
+  const localBytes = localPixels && localPixels.width === source.width && localPixels.height === source.height
+    ? decodeGeneralImagePixels(localPixels) : null;
+  const enhancedBytes = enhancedPixels && enhancedPixels.width === source.width && enhancedPixels.height === source.height
+    ? decodeGeneralImagePixels(enhancedPixels) : null;
+  const localUrl = localBytes ? makeUrl(localBytes, localPixels!.width) : null;
+  const enhancedUrl = enhancedBytes ? makeUrl(enhancedBytes, enhancedPixels!.width) : null;
+  return {
+    width: cropW,
+    height: cropH,
+    beforeUrl,
+    afterUrl,
+    localUrl,
+    enhancedUrl,
+    revoke: () => {
+      for (const url of created) URL.revokeObjectURL(url);
+    },
+  };
+}
+
+type LoupeViewMode = 'before' | 'after' | 'local' | 'enhanced';
+
+function GeneralImageCanvasLoupe({
+  source,
+  candidate,
+  localPixels,
+  enhancedPixels,
+  beforeHeld,
+  popoverPositionClass,
+}: Readonly<{
+  source: GeneralImagePixels;
+  candidate: GeneralImagePixels;
+  localPixels?: GeneralImagePixels | null;
+  enhancedPixels?: GeneralImagePixels | null;
+  beforeHeld: boolean;
+  popoverPositionClass: string;
+}>) {
+  const id = useId();
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const [mode, setMode] = useState<LoupeViewMode>('after');
+  const [snapshot, setSnapshot] = useState<CanvasLoupeUrls | null>(null);
+  const dpr = useEditorStore(state => state.canvasSize.dpr) || 1;
+  useEffect(() => {
+    if (!open) {
+      setSnapshot(null);
+      return undefined;
+    }
+    const built = buildCanvasLoupeUrls(source, candidate, localPixels, enhancedPixels);
+    setSnapshot(built);
+    return () => { built?.revoke(); };
+  }, [open, source, candidate, localPixels, enhancedPixels]);
+
+  const hasSplitModes = Boolean(snapshot?.localUrl && snapshot?.enhancedUrl);
+  const modes: readonly LoupeViewMode[] = hasSplitModes ? ['before', 'local', 'enhanced'] : ['before', 'after'];
+  const effectiveMode: LoupeViewMode = beforeHeld
+    ? 'before'
+    : (modes.includes(mode) ? mode : (hasSplitModes ? 'enhanced' : 'after'));
+  const currentUrl = !snapshot
+    ? null
+    : effectiveMode === 'before'
+      ? snapshot.beforeUrl
+      : effectiveMode === 'local'
+        ? (snapshot.localUrl ?? snapshot.afterUrl)
+        : effectiveMode === 'enhanced'
+          ? (snapshot.enhancedUrl ?? snapshot.afterUrl)
+          : snapshot.afterUrl;
+  const currentAlt = effectiveMode === 'before'
+    ? COPY.loupeBeforeAlt
+    : effectiveMode === 'local'
+      ? COPY.loupeLocalAlt
+      : effectiveMode === 'enhanced'
+        ? COPY.loupeEnhancedAlt
+        : COPY.loupeAfterAlt;
+  const labelForMode = (item: LoupeViewMode) => item === 'before'
+    ? COPY.loupeBefore
+    : item === 'local'
+      ? COPY.loupeLocal
+      : item === 'enhanced'
+        ? COPY.loupeEnhanced
+        : COPY.loupeAfter;
+
+  return <>
+    <button
+      ref={toggleRef}
+      type="button"
+      data-general-image-loupe-toggle="true"
+      className={compactResultClass(ASK_CONTROL_CLASS)}
+      aria-label={COPY.loupeOpen}
+      aria-pressed={open}
+      aria-controls={id}
+      title={COPY.loupeOpen}
+      onClick={() => setOpen(value => !value)}
+    >
+      {COPY.loupeShort}
+    </button>
+    {open ? <div
+      id={id}
+      role="region"
+      aria-label={COPY.loupeRegion}
+      data-general-image-loupe="true"
+      className={`absolute left-1/2 z-[14] grid -translate-x-1/2 gap-1.5 rounded-md border border-border bg-panel-raised p-2 shadow-xl max-w-[calc(100vw-2rem)] ${popoverPositionClass}`}
+      onKeyDown={event => {
+        event.stopPropagation();
+        if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
+          event.preventDefault();
+          setOpen(false);
+          toggleRef.current?.focus();
+          return;
+        }
+        if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+          event.preventDefault();
+          const index = modes.indexOf(effectiveMode);
+          const step = event.key === 'ArrowRight' ? 1 : -1;
+          setMode(modes[(index + step + modes.length) % modes.length]!);
+        }
+      }}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <div role="group" aria-label={COPY.loupeRegion} className="inline-flex items-center gap-1">
+          {modes.map(item => (
+            <button
+              key={item}
+              type="button"
+              data-general-image-loupe-mode={item}
+              aria-pressed={effectiveMode === item}
+              className={`focus-ring rounded px-2 py-0.5 text-[11px] leading-4 ${effectiveMode === item ? 'border border-ask bg-ask-muted font-medium text-primary' : 'border border-border bg-panel text-secondary hover:text-primary'}`}
+              onClick={() => setMode(item)}
+            >
+              {labelForMode(item)}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          aria-label={COPY.loupeClose}
+          className="focus-ring rounded px-1.5 py-0.5 text-[11px] leading-4 text-secondary hover:text-primary"
+          onClick={() => { setOpen(false); toggleRef.current?.focus(); }}
+        >
+          ×
+        </button>
+      </div>
+      {snapshot && currentUrl ? (
+        <div className="flex items-center justify-center overflow-auto rounded border border-border bg-panel">
+          <img
+            data-general-image-loupe-image="true"
+            src={currentUrl}
+            alt={currentAlt}
+            width={snapshot.width}
+            height={snapshot.height}
+            style={{
+              width: Math.max(48, Math.round(snapshot.width / dpr)),
+              height: Math.max(48, Math.round(snapshot.height / dpr)),
+              maxWidth: 'none',
+              imageRendering: 'pixelated',
+            }}
+          />
+        </div>
+      ) : (
+        <p aria-live="polite" className="text-[11px] leading-4 text-secondary">{COPY.loupeUnavailable}</p>
+      )}
+    </div> : null}
+  </>;
+}
+
 /**
  * The result covers the source photo until Before is held or Compare clips it. The layer changes no document
  * pixels or History; Keep delegates to the same checked publication used by the panel.
  */
-export function GeneralImageCanvasResult({ options, reviewRef, candidateId, framed, pixels, documentId, sourceCapture = null, keepLabel, keepDescriptionId, busy, keeping = false, advice, criticWarning = null, keepBlockedReason, correctionHoldSummary = null, correctionBlockedReason = null, holdReveal = false, focusedDoubt = null, onKeep, onTryAgain, onDiscard, onPresentedChange, onSwapPendingChange, onDraftDecodeFailed }: GeneralImageCanvasResultProps) {
+export function GeneralImageCanvasResult({ options, reviewRef, candidateId, framed, pixels, documentId, sourceCapture = null, keepLabel, keepDescriptionId, busy, keeping = false, advice, criticWarning = null, keepBlockedReason, correctionHoldSummary = null, correctionBlockedReason = null, draftComparison = null, settledSpendLabel = null, outsidePreservedVerified = false, loupeSource = null, loupeLocalPixels = null, loupeEnhancedPixels = null, onKeepInteractionChange, holdReveal = false, focusedDoubt = null, onKeep, onTryAgain, onDiscard, onPresentedChange, onSwapPendingChange, onDraftDecodeFailed }: GeneralImageCanvasResultProps) {
   const id = useId();
   const layerRef = useRef<HTMLElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
   const retryButtonRef = useRef<HTMLButtonElement>(null);
+  const keepHoverRef = useRef(false);
+  const keepFocusRef = useRef(false);
+  const keepInteractionCallbackRef = useRef(onKeepInteractionChange);
+  keepInteractionCallbackRef.current = onKeepInteractionChange;
+  const reportKeepInteraction = () => {
+    keepInteractionCallbackRef.current?.(keepHoverRef.current || keepFocusRef.current);
+  };
+  useEffect(() => () => {
+    if (keepHoverRef.current || keepFocusRef.current) {
+      keepHoverRef.current = false;
+      keepFocusRef.current = false;
+      keepInteractionCallbackRef.current?.(false);
+    }
+  }, []);
   const [bounds, setBounds] = useState({ width: 0, height: 0, barWidth: 0, barHeight: 42 });
   const viewport = useEditorStore(state => state.viewport);
   const openDocument = useEditorStore(state => state.document);
@@ -564,6 +852,66 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
       {keepProgress !== null && keepProgress > 0 ? <span className="numeric text-secondary">{COPY.keepingPercent(keepProgress * 100)}</span> : null}
     </div> : null}
     {showControls ? <div ref={barRef} data-general-image-canvas-result-bar="true" style={placement} className="pointer-events-auto absolute z-[12] grid w-max max-w-[calc(100%-1rem)] gap-1 rounded-floating border border-border bg-panel-raised p-1 shadow-xl">
+      {(draftComparison || settledSpendLabel || outsidePreservedVerified) ? (
+        <div
+          data-general-image-draft-meta="true"
+          className={`absolute left-1/2 z-[13] flex w-max max-w-[min(calc(100vw-2rem),42rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-1.5 rounded-full border border-border bg-panel-raised px-2 py-1 text-[11px] leading-4 text-primary shadow-md ${placement.top < 56 ? 'top-full mt-1.5' : 'bottom-full mb-1.5'}`}
+        >
+          {draftComparison ? (
+            <div
+              role="group"
+              aria-label={COPY.draftVersionGroup}
+              data-general-image-draft-toggle="true"
+              className="inline-flex items-center rounded-full border border-border bg-panel p-0.5"
+              onKeyDown={event => {
+                if (event.ctrlKey || event.metaKey || event.altKey) return;
+                if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+                event.preventDefault();
+                event.stopPropagation();
+                const next = draftComparison.active === 'local' ? 'enhanced' : 'local';
+                draftComparison.onSelect(next);
+                event.currentTarget.querySelector<HTMLButtonElement>(`[data-general-image-draft-choice="${next}"]`)?.focus();
+              }}
+            >
+              <button
+                type="button"
+                data-general-image-draft-choice="local"
+                aria-pressed={draftComparison.active === 'local'}
+                disabled={busy}
+                className={`focus-ring whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] leading-4 transition-colors ${draftComparison.active === 'local' ? 'bg-ask-muted font-medium text-primary' : 'text-secondary hover:text-primary'}`}
+                onClick={() => draftComparison.onSelect('local')}
+              >
+                {draftComparison.localLabel}
+              </button>
+              <button
+                type="button"
+                data-general-image-draft-choice="enhanced"
+                aria-pressed={draftComparison.active === 'enhanced'}
+                data-general-image-enhanced-pending={draftComparison.enhancedPending ? 'true' : undefined}
+                disabled={busy}
+                className={`focus-ring whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] leading-4 transition-colors ${draftComparison.active === 'enhanced' ? 'bg-ask-muted font-medium text-primary' : draftComparison.enhancedPending ? 'border border-ask text-primary' : 'text-secondary hover:text-primary'}`}
+                onClick={() => draftComparison.onSelect('enhanced')}
+              >
+                {draftComparison.enhancedLabel}
+              </button>
+            </div>
+          ) : null}
+          {settledSpendLabel ? (
+            <span data-general-image-settled-spend="true" className="numeric whitespace-nowrap rounded-full border border-border bg-panel px-2 py-0.5 text-[11px] leading-4 text-secondary">
+              {settledSpendLabel}
+            </span>
+          ) : null}
+          {outsidePreservedVerified ? (
+            <span
+              data-general-image-zero-outside-badge="true"
+              title={PIXEL_LOCK_COPY.zeroOutsideSentence}
+              className="whitespace-nowrap rounded-full border border-ask bg-ask-muted px-2 py-0.5 text-[11px] font-medium leading-4 text-primary"
+            >
+              {COPY.zeroOutsideBadge}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
       <div className="flex items-center gap-1">
         <button type="button" className={compactResultClass(ASK_CONTROL_CLASS)} aria-pressed={before} title={askKeyTitle(COPY.holdBefore, ASK_ARIA_KEYS.before)} aria-keyshortcuts={ASK_ARIA_KEYS.before}
           onPointerDown={event => { if (event.button !== 0) return; event.currentTarget.setPointerCapture?.(event.pointerId); holdBefore('button', true); }}
@@ -571,7 +919,19 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
           onKeyDown={event => { if (!event.ctrlKey && !event.metaKey && (event.key === ' ' || event.key === 'Enter')) { event.preventDefault(); holdBefore('button', true); } }}
           onKeyUp={event => { if (!event.ctrlKey && !event.metaKey && (event.key === ' ' || event.key === 'Enter')) { event.preventDefault(); holdBefore('button', false); } }}>{COPY.before}</button>
         <button type="button" className={compactResultClass(ASK_CONTROL_CLASS)} aria-pressed={comparing} onClick={() => { setRevealState('settled'); setComparing(value => !value); setSplit(0); }}>{COPY.compare}</button>
+        {loupeSource ? <GeneralImageCanvasLoupe
+          source={loupeSource}
+          candidate={pixels}
+          localPixels={loupeLocalPixels}
+          enhancedPixels={loupeEnhancedPixels}
+          beforeHeld={before}
+          popoverPositionClass={placement.top > bounds.height / 2 ? 'bottom-full mb-12' : 'top-full mt-2'}
+        /> : null}
         {keepLabel ? <button type="button" aria-describedby={keepDescriptionId} className={compactResultClass(criticWarning ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS)} disabled={busy || swapPending || before || !!keepBlockedReason} onClick={onKeep}
+          onPointerEnter={() => { keepHoverRef.current = true; reportKeepInteraction(); }}
+          onPointerLeave={() => { keepHoverRef.current = false; reportKeepInteraction(); }}
+          onFocus={() => { keepFocusRef.current = true; reportKeepInteraction(); }}
+          onBlur={() => { keepFocusRef.current = false; reportKeepInteraction(); }}
           title={askKeyTitle(COPY.keep, ASK_ARIA_KEYS.keep)} aria-keyshortcuts={ASK_ARIA_KEYS.keep}>{busy ? COPY.keeping : keepLabel}</button> : null}
         <button ref={retryButtonRef} type="button" className={compactResultClass(ASK_CONTROL_CLASS)} aria-expanded={choosingReason} disabled={busy || swapPending} onClick={() => setChoosingReason(value => !value)}>{COPY.tryAgain}</button>
         <button type="button" className={compactResultClass(ASK_CONTROL_CLASS)} disabled={busy} onClick={onDiscard}

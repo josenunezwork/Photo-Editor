@@ -544,3 +544,72 @@ it('opens Try Again only once the selected alternate has decoded', async () => {
     Reflect.deleteProperty(HTMLImageElement.prototype, 'decode');
   }
 });
+
+it('renders the Local/Enhanced pill, settled spend counter, post-verifier zero-outside badge, and keyboard-accessible 1:1 native loupe', () => {
+  const onSelect = vi.fn();
+  const onKeepInteractionChange = vi.fn();
+  const src = { width: 2, height: 1, rgbaBase64: 'AQID/wECAw8=' };
+  const localPx = { width: 2, height: 1, rgbaBase64: 'Cg4S/woOEh8=' };
+  const enhancedPx = { width: 2, height: 1, rgbaBase64: 'AAAA/wAAAP8=' };
+  const { props, view } = show({
+    pixels: enhancedPx,
+    loupeSource: src,
+    loupeLocalPixels: localPx,
+    loupeEnhancedPixels: enhancedPx,
+    settledSpendLabel: COPY.settledSpendOfCap('$0.04', '$0.50'),
+    outsidePreservedVerified: true,
+    onKeepInteractionChange,
+    draftComparison: {
+      active: 'enhanced',
+      localLabel: COPY.localDraftToggle,
+      enhancedLabel: COPY.enhancedDraftToggle('$0.04'),
+      onSelect,
+    },
+  });
+
+  // Pill renders outside bar flow (position absolute) with Local ($0) | Enhanced ($0.04), "$0.04 of $0.50", and verified badge.
+  const meta = workspace.querySelector('[data-general-image-draft-meta="true"]')!;
+  expect(meta).not.toBeNull();
+  expect(meta.className).toContain('absolute');
+  const toggleGroup = within(meta as HTMLElement).getByRole('group', { name: COPY.draftVersionGroup });
+  const localBtn = within(toggleGroup).getByRole('button', { name: COPY.localDraftToggle });
+  const enhancedBtn = within(toggleGroup).getByRole('button', { name: COPY.enhancedDraftToggle('$0.04') });
+  expect(localBtn.getAttribute('aria-pressed')).toBe('false');
+  expect(enhancedBtn.getAttribute('aria-pressed')).toBe('true');
+  expect(meta.querySelector('[data-general-image-settled-spend="true"]')?.textContent).toBe('$0.04 of $0.50');
+  expect(meta.querySelector('[data-general-image-zero-outside-badge="true"]')?.textContent).toBe(COPY.zeroOutsideBadge);
+
+  // Keyboard ArrowLeft switches between Enhanced and Local cleanly.
+  fireEvent.keyDown(toggleGroup, { key: 'ArrowLeft' });
+  expect(onSelect).toHaveBeenCalledExactlyOnceWith('local');
+  fireEvent.click(localBtn);
+  expect(onSelect).toHaveBeenCalledTimes(2);
+
+  // 1:1 native Before/After/Local/Enhanced loupe opens on demand, switches views via keyboard, and closes on Escape.
+  const loupeBtn = screen.getByRole('button', { name: COPY.loupeOpen });
+  expect(loupeBtn.getAttribute('aria-pressed')).toBe('false');
+  expect(workspace.querySelector('[data-general-image-loupe="true"]')).toBeNull();
+  fireEvent.click(loupeBtn);
+  expect(loupeBtn.getAttribute('aria-pressed')).toBe('true');
+  const loupe = workspace.querySelector<HTMLElement>('[data-general-image-loupe="true"]')!;
+  expect(loupe).not.toBeNull();
+  expect(within(loupe).getByRole('img', { name: COPY.loupeEnhancedAlt })).toBeTruthy();
+  fireEvent.click(within(loupe).getByRole('button', { name: COPY.loupeBefore }));
+  expect(within(loupe).getByRole('img', { name: COPY.loupeBeforeAlt })).toBeTruthy();
+  fireEvent.keyDown(loupe, { key: 'ArrowRight' });
+  expect(within(loupe).getByRole('img', { name: COPY.loupeLocalAlt })).toBeTruthy();
+  fireEvent.keyDown(loupe, { key: 'Escape' });
+  expect(workspace.querySelector('[data-general-image-loupe="true"]')).toBeNull();
+  expect(document.activeElement).toBe(loupeBtn);
+
+  // Keep hover/focus reports interaction state so background upgrades stay non-disruptive.
+  const keepBtn = screen.getByRole('button', { name: props.keepLabel! });
+  fireEvent.pointerEnter(keepBtn);
+  expect(onKeepInteractionChange).toHaveBeenLastCalledWith(true);
+  fireEvent.pointerLeave(keepBtn);
+  expect(onKeepInteractionChange).toHaveBeenLastCalledWith(false);
+
+  // Adversarial check: unverified draft must NOT render the zero-outside badge.
+  view.rerender(<GeneralImageCanvasResult {...props} outsidePreservedVerified={false} />);
+  expect(workspace.querySelector('[data-general-image-zero-outside-badge="true"]')).toBeNull();
+});

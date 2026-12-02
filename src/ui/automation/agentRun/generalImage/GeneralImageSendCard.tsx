@@ -225,8 +225,10 @@ export interface GeneralImageSendCardProps {
   readonly onAllowImageServicesChange?: (allowed: boolean) => void;
   readonly maxImageCostMicros?: number;
   readonly onMaxImageCostMicrosChange?: (micros: number) => void;
-  /** Minimum image hold required before sending (per-image hold × selected options); defaults to the worker's per-image hold. */
+  /** Minimum image hold required before sending (regional crop hold or worker per-image hold); defaults to the worker's per-image hold. */
   readonly requiredImageHoldMicros?: number;
+  /** Regional edits send a focus crop around the marked area first; whole-photo sends remain behind an explicit per-turn click (ADR 0163). */
+  readonly regionalCropScope?: boolean;
   /** True when the current image limit came from a remembered tab setup and sits below the required hold. */
   readonly rememberedAllowance?: boolean;
   /** Median settled per-image charge from this device's own receipts for the paired service, or null when none exist yet. */
@@ -275,7 +277,7 @@ export interface GeneralImageSendCardProps {
  * card with plain names from `describeGeneralImageSendRecipients` and in full under What Is Shared; the full form is
  * one step away under More Options.
  */
-export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicros, allowImageServices = false, onAllowImageServicesChange, maxImageCostMicros = 0, onMaxImageCostMicrosChange, requiredImageHoldMicros, rememberedAllowance = false, typicalImageMicros = null, remainingImageAllowanceMicros, paidHoldSummary = null, regionData = null, regionSummary = null, regionOverlayUrl = null, areaOverlayUrl = null, hasMarkedArea = false, areaToolMode = 'idle', areaFinding = false, onAdjustArea, onClearArea, references = [], onAddReferenceFile, projectPhotos = [], projectPhotosLoading = false, onOpenProjectPhotos, onAddProjectReference, onToggleReferenceImageService, onRemoveReference, canAddMoreReferences = true, canRememberReferencesForProject = false, rememberReferencesForProject = false, onRememberReferencesForProjectChange, sending, blockedReason, onSend, onMoreOptions }: GeneralImageSendCardProps) {
+export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicros, allowImageServices = false, onAllowImageServicesChange, maxImageCostMicros = 0, onMaxImageCostMicrosChange, requiredImageHoldMicros, regionalCropScope, rememberedAllowance = false, typicalImageMicros = null, remainingImageAllowanceMicros, paidHoldSummary = null, regionData = null, regionSummary = null, regionOverlayUrl = null, areaOverlayUrl = null, hasMarkedArea = false, areaToolMode = 'idle', areaFinding = false, onAdjustArea, onClearArea, references = [], onAddReferenceFile, projectPhotos = [], projectPhotosLoading = false, onOpenProjectPhotos, onAddProjectReference, onToggleReferenceImageService, onRemoveReference, canAddMoreReferences = true, canRememberReferencesForProject = false, rememberReferencesForProject = false, onRememberReferencesForProjectChange, sending, blockedReason, onSend, onMoreOptions }: GeneralImageSendCardProps) {
   const id = useId();
   const [editingLimit, setEditingLimit] = useState(false);
   const [limitDraft, setLimitDraft] = useState('');
@@ -302,17 +304,22 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
   const unapprovedReferenceNames = references
     .filter(ref => !(imageServiceActive && serviceSupportsReferences && ref.sendToImageService))
     .map(ref => ref.name);
+  const resolvedRegionSummary = regionData?.summary ?? regionSummary;
+  const thumbnailMarked = hasMarkedArea || Boolean(areaOverlayUrl) || Boolean(resolvedRegionSummary);
+  const cropFirst = Boolean(regionalCropScope ?? (hasMarkedArea || Boolean(regionData)));
   const recipients = describeGeneralImageSendRecipients({
     plannerLabel,
     plannerPaidLimit,
     imageServiceActive,
     serviceLabel,
     approvedReferenceNames,
+    cropFirst,
   });
   const showReferenceSection = Boolean(onAddReferenceFile || onAddProjectReference || references.length > 0);
   const minSingleImageHoldMicros = service?.maxCostMicrosPerCall ?? 0;
+  // Honor an explicit regional crop hold (for example $0.15) without raising it back to the full-frame hold.
   const effectiveRequiredHoldMicros = allowImageServices && service
-    ? Math.max(minSingleImageHoldMicros, requiredImageHoldMicros ?? minSingleImageHoldMicros)
+    ? (requiredImageHoldMicros !== undefined ? Math.max(0, requiredImageHoldMicros) : minSingleImageHoldMicros)
     : 0;
   const allowanceTooLow = Boolean(allowImageServices && service && effectiveRequiredHoldMicros > 0 && maxImageCostMicros < effectiveRequiredHoldMicros);
   const disabled = !connected || sending || blockedReason !== null || allowanceTooLow;
@@ -323,8 +330,6 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
       ? maxImageCostMicros
       : null;
   const sendCardPaidDisclosure = formatSendCardPaidHoldDisclosure(paidHoldSummary, effectiveRemainingMicros, typicalImageMicros);
-  const resolvedRegionSummary = regionData?.summary ?? regionSummary;
-  const thumbnailMarked = hasMarkedArea || Boolean(areaOverlayUrl) || Boolean(resolvedRegionSummary);
   const areaToolHint = areaFinding
     ? ASK_AREA_COPY.findingObject
     : areaToolMode === 'point'
@@ -570,7 +575,11 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
           <summary className="focus-ring inline-flex min-h-11 cursor-pointer items-center text-[12px] text-secondary">{SETUP_COPY.whatIsShared}</summary>
           <div className="grid gap-2 pb-2 text-[11px] leading-4 text-secondary">
             {worker ? <p className="break-words">{generalImageWorkerSummary(worker)}</p> : null}
-            {service && rawServiceName ? <p data-general-image-shared-service="true" className="break-words">{COPY.sharedImageServiceDetail(rawServiceName, generalImageMoney(service.maxCostMicrosPerCall))}</p> : null}
+            {service && rawServiceName ? <p data-general-image-shared-service="true" className="break-words">{
+              cropFirst && effectiveRequiredHoldMicros > 0 && effectiveRequiredHoldMicros < minSingleImageHoldMicros
+                ? COPY.sharedImageServiceRegionalDetail(rawServiceName, generalImageMoney(effectiveRequiredHoldMicros), generalImageMoney(minSingleImageHoldMicros))
+                : COPY.sharedImageServiceDetail(rawServiceName, generalImageMoney(service.maxCostMicrosPerCall))
+            }</p> : null}
             {approvedReferenceNames.length > 0 ? <p data-general-image-shared-approved-references="true" className="break-words">{COPY.sharedApprovedReferences(serviceLabel, approvedReferenceNames)}</p> : null}
             {unapprovedReferenceNames.length > 0 ? <p data-general-image-shared-unapproved-references="true" className="break-words">{COPY.sharedUnapprovedReferences(unapprovedReferenceNames)}</p> : null}
             <p>{SETUP_COPY.noSharing}</p>
@@ -593,7 +602,10 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
       {connected ? (
         <div data-general-image-send-recipient="true" className="grid min-w-0 grid-cols-1 gap-0.5 text-[12px] leading-4 text-primary">
           <p className="break-words">{recipients.plannerSentence}</p>
-          {recipients.imageServiceSentence ? <p data-general-image-send-service-recipient="true" className="break-words">{recipients.imageServiceSentence}</p> : null}
+          {recipients.imageServiceSentence ? <div className="flex min-w-0 flex-wrap items-start gap-1.5">
+            {cropFirst ? <span data-general-image-send-crop-pill="true" title={COPY.cropFirstPillDetail} className="mt-0.5 inline-flex shrink-0 items-center rounded border border-ask bg-ask-muted px-1.5 py-0.5 text-[10px] font-medium leading-3 text-primary">{COPY.cropFirstPill}</span> : null}
+            <p data-general-image-send-service-recipient="true" className="min-w-0 flex-1 break-words">{recipients.imageServiceSentence}</p>
+          </div> : null}
         </div>
       ) : (
         <p role="status" className="grid gap-0.5 text-[12px] leading-4 text-secondary">
