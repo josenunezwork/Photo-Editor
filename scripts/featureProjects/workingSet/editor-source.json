@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "65db391464f0870bc2c87960dfebb0afaf6953d5",
-  "editorRevision": "65db391464f0870bc2c87960dfebb0afaf6953d5",
+  "qualifiedBase": "7cc714d3527d884a360f6bad4ab5263611bf58e0",
+  "editorRevision": "7cc714d3527d884a360f6bad4ab5263611bf58e0",
   "files": [
     {
       "path": "index.html",
@@ -5531,8 +5531,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramRepair.ts",
-      "sha256": "7567296f8afce5ea44ef3ef690215fb1c4218180182946112dbad6efe777357a",
-      "bytes": 75927
+      "sha256": "3141de5877f587b4951b81166cbacae4389c1d07ee3f343b65878db2814faa31",
+      "bytes": 76309
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramRunner.ts",
@@ -6411,13 +6411,18 @@
     },
     {
       "path": "src/lib/automation/generalImage/surgicalRepair.ts",
-      "sha256": "9bd26ac150dad923c1757037b6a9cfb99209ed79e1696022424228fba459abfc",
-      "bytes": 13123
+      "sha256": "a0f467570c96e7866a6437f91bb5fa979f3384d475d07e3af50c529ab17f30b8",
+      "bytes": 20684
     },
     {
       "path": "src/lib/automation/generalImage/targetColorResolver.ts",
       "sha256": "0d0064336910177caf7a8f16166da923a539a5b9ef728741b8ca0d32847e3c04",
       "bytes": 8784
+    },
+    {
+      "path": "src/lib/automation/generalImage/throughInkHardware.ts",
+      "sha256": "42d725462a535d016055af32e9d18c57676c68949b72e6e83610f25637daf59c",
+      "bytes": 89333
     },
     {
       "path": "src/lib/automation/generalImage/types.ts",
