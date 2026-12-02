@@ -1290,6 +1290,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
   ): Promise<boolean> => {
     const writePermission = frame
       ? reframeLayerProgramPermission(sourcePermission, frame, current, true) : sourcePermission;
+    const priorRemovalWheres: MatteExpr[] = [];
     for (const layer of layers) {
       if (isStale()) return false;
       if (layer.kind === 'patch' && 'op' in layer.source && layer.source.op === 'upscale') {
@@ -1467,6 +1468,13 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         }
       }
       if (isStale()) return false;
+      const recordPriorRemoval = () => {
+        if (layer.kind !== 'patch') return;
+        const cleansMark = removalSource
+          || ('fill' in layer.source && layer.source.fill === 'match-ring')
+          || (generative && layer.source.generative.kind === 'clean-plate');
+        if (cleansMark) priorRemovalWheres.push(layer.where);
+      };
       if (cached) {
         const outputDigest = await computeRasterDigest(cached.raster);
         if (layer.kind === 'patch' && cached.patch) {
@@ -1515,6 +1523,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         cacheHits += 1;
         current = cached.raster;
         parentDigest = outputDigest;
+        recordPriorRemoval();
         emitStepPartial(layer.id, current);
         continue;
       }
@@ -1591,6 +1600,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
             composited = await renderLayerSource(layer.source, rgbCrop, effectiveMatte, {
               raster: current, atlas: sectionAtlas, grid: matteGrid, frame, where: layer.where, recolorTarget,
               ...(groundComposite && protectedProduct ? { compositeSubject: protectedProduct.subjectRef } : {}),
+              ...(priorRemovalWheres.length > 0 ? { priorRemovalWheres: priorRemovalWheres.slice() } : {}),
             }, runSource, current, patchBlendDetail(layer), excludeDetailMask, matte.alpha);
           }
         } catch (error) {
@@ -1681,6 +1691,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       }));
       current = next;
       parentDigest = outputDigest;
+      recordPriorRemoval();
       emitStepPartial(layer.id, current);
     }
     return true;
