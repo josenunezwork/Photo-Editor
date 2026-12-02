@@ -1,4 +1,5 @@
 import { boundedRepairDelta, PAID_SURGICAL_REPAIR_RUNG } from '@/lib/automation/generalImage/surgicalRepair';
+import { describeSurgicalDefect } from '@/lib/automation/generalImage/paidPatchPrompt';
 import { isStructuralRemovalFill } from '@/lib/automation/generalImage/structuralRemovalFill';
 import { groundedCropMarks, planSelectiveCrop } from '@/lib/automation/generalImage/selectiveCrop';
 import { isGroundCompositeLayer, resolveCompositeProduct } from '@/lib/automation/generalImage/compositeProductProtection';
@@ -1297,8 +1298,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     if (!peopleStillExcluded() || input.allowPaidRemoval?.({ layerId: layer.id, roi: crop.roi, core, alpha, canOverride: false }) === false
       || !isLive() || input.hasImageServiceCapacity?.() === false || !paidCache.claimSurgicalAttempt(sourceSha256, layer.id)) return null;
 
-    const source: PaidSource = { generative: { kind: 'surgical-repair', defectKind: paid.evidence.finding.kind,
-      prompt: 'Repair the measured damage and preserve the surrounding photograph.', refs: [] } };
+    const defectKind = paid.evidence.finding.kind;
+    const source: PaidSource = { generative: { kind: 'surgical-repair', defectKind,
+      prompt: `Reconstruct ${describeSurgicalDefect(defectKind)}.`, refs: [] } };
     registerPaidMarkSource(source, { roi: crop.roi, alpha });
     admittedPaidSource = source;
     spentRemovalLayers.add(layer.id);

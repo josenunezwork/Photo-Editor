@@ -7,7 +7,7 @@ import { parseGeneralImageServiceResult } from '@/lib/automation/generalImage/pr
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
 import { createExperimentalGeminiFullFrameImageService, createGeminiFullFrameImageService, createGeminiImageService, createGeminiOriginalReferenceImageService, focusWindowHasEnoughExteriorAnchors, GEMINI_IMAGE_FULL_FRAME_FOCUS_AUTO_EXECUTION_REVISION, GEMINI_IMAGE_MIN_RESERVATION_MICROS as cap, selectGeminiFullFramePlan } from './geminiImageService';
 import * as jpegDecode from './geminiJpegDecode';
-import { createGeminiFrameMapping, cropGeminiFocusWindow, planGeminiFocusWindow, prepareGeminiFullFrame, prepareGeminiFullFrameMask } from './geminiFrameMapping';
+import { createGeminiFrameMapping, cropGeminiFocusWindow, GEMINI_SURGICAL_FOCUS_LIMITS, measureGeminiFocusWindowAnchors, planGeminiFocusWindow, prepareGeminiFullFrame, prepareGeminiFullFrameMask } from './geminiFrameMapping';
 
 const model = 'gemini-nano-banana-2.1';
 const signal = () => new AbortController().signal;
@@ -458,5 +458,105 @@ describe('Gemini dynamic 2K full-frame service and approved reference gate', () 
     const text = body.input.flatMap(part => part.text ?? []).join(' ');
     expect(text.match(/\d+x\d+/gu)).toEqual([`${w}x${h}`, `${w}x${h}`]);
     expect(text.match(/Generate the edited/gu)).toHaveLength(1);
+  });
+
+  it('uses an adaptive Goldilocks window for surgical-repair while keeping non-surgical regional crops byte-identical', async () => {
+    const w = 1000, h = 1000;
+    const textured = new Uint8Array(w * h * 4);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const off = (y * w + x) * 4;
+      const v = ((x % 8 < 4) !== (y % 8 < 4)) ? 180 : 120;
+      textured.set([v, v, v, 255], off);
+    }
+    // Small 40x12 surgical defect in the centre of a 1000x1000 photo.
+    const smallDefectMask = new Uint8Array(w * h * 4);
+    for (let y = 494; y < 506; y++) for (let x = 480; x < 520; x++) {
+      smallDefectMask[(y * w + x) * 4 + 3] = 255;
+    }
+
+    // Non-surgical regional patches ('remove' / 'clean-plate') keep the historical 512x512 (~2x) window unchanged.
+    const removePlan = selectGeminiFullFramePlan(w, h, smallDefectMask, 'Remove the mark.', '1K', 'auto', false, textured, true, 'remove')!;
+    const cleanPlatePlan = selectGeminiFullFramePlan(w, h, smallDefectMask, 'Clean plate.', '1K', 'auto', false, textured, true, 'clean-plate')!;
+    expect(removePlan.focus).toMatchObject({ width: 512, height: 512 });
+    expect(cleanPlatePlan.focus).toMatchObject({ width: 512, height: 512 });
+
+    // Surgical regional mode starts tight at max(256, 3 * max(40, 12)) = 256x256 (4.0x upscale cap) when textured anchors >= 256.
+    const surgicalTextured = selectGeminiFullFramePlan(w, h, smallDefectMask, 'Repair.', '1K', 'auto', false, textured, true, 'surgical-repair')!;
+    expect(surgicalTextured.focus).toMatchObject({ width: 256, height: 256 });
+    expect(Math.max(surgicalTextured.mapping.scaleX, surgicalTextured.mapping.scaleY)).toBeLessThanOrEqual(GEMINI_SURGICAL_FOCUS_LIMITS.defaultTargetScaleCap);
+    const texStats = measureGeminiFocusWindowAnchors(textured, smallDefectMask, w, h, surgicalTextured.focus!);
+    expect(texStats.exteriorAnchorCount).toBeGreaterThanOrEqual(GEMINI_SURGICAL_FOCUS_LIMITS.minExteriorAnchors);
+    expect(texStats.focusExteriorShare).toBeGreaterThanOrEqual(GEMINI_SURGICAL_FOCUS_LIMITS.minExteriorAnchorShare);
+
+    // Sparse studio-white surround: zero texture inside 256x256 and 320x320, texture begins 180 px from centre -> expands dynamically until >= 256 anchors.
+    const sparse = new Uint8Array(w * h * 4).fill(255);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      if (Math.abs(x - 500) >= 180 || Math.abs(y - 500) >= 180) {
+        const v = ((x % 6 < 3) !== (y % 6 < 3)) ? 190 : 120;
+        sparse.set([v, v, v, 255], (y * w + x) * 4);
+      }
+    }
+    // On a square 1024x1024 carrier, the adaptive ladder steps from 256 -> 384 (first size reaching >= 256 anchors).
+    const sparseSquare = planGeminiFocusWindow(smallDefectMask, w, h, 1024, 1024, { width: 1024, height: 1024 }, true, {
+      surgical: true,
+      targetScaleCap: 4,
+      source: sparse,
+    })!;
+    expect(sparseSquare).not.toBeNull();
+    expect(sparseSquare.width).toBeGreaterThan(256);
+    expect(sparseSquare.width).toBeLessThanOrEqual(512);
+    expect(sparseSquare.height).toBe(sparseSquare.width);
+
+    const surgicalSparse = selectGeminiFullFramePlan(w, h, smallDefectMask, 'Repair.', '1K', 'auto', false, sparse, true, 'surgical-repair')!;
+    expect(surgicalSparse.focus).not.toBeNull();
+    expect(Math.max(surgicalSparse.focus!.width, surgicalSparse.focus!.height)).toBeGreaterThan(256);
+    expect(Math.max(surgicalSparse.focus!.width, surgicalSparse.focus!.height)).toBeLessThanOrEqual(512);
+    expect(Math.max(surgicalSparse.mapping.scaleX, surgicalSparse.mapping.scaleY)).toBeLessThanOrEqual(4);
+    const sparseStats = measureGeminiFocusWindowAnchors(sparse, smallDefectMask, w, h, surgicalSparse.focus!);
+    expect(sparseStats.exteriorAnchorCount).toBeGreaterThanOrEqual(GEMINI_SURGICAL_FOCUS_LIMITS.minExteriorAnchors);
+    expect(sparseStats.focusExteriorShare).toBeGreaterThanOrEqual(GEMINI_SURGICAL_FOCUS_LIMITS.minExteriorAnchorShare);
+
+    // Invalid targetScaleCap fails closed.
+    for (const badCap of [0, -2, 9, Number.NaN]) {
+      expect(planGeminiFocusWindow(smallDefectMask, w, h, 1024, 1024, { width: 1024, height: 1024 }, true, { targetScaleCap: badCap })).toBeNull();
+    }
+
+    // End-to-end wire-body check: cropOnly surgical-repair translates raw kebab slugs to plain English and keeps hardware-restore non-contradictory.
+    const { paidPatchPrompt } = await import('./paidPatchPrompt');
+    const hwPrompt = paidPatchPrompt('', { kind: 'surgical-repair', defectKind: 'erased-or-duplicated-hardware', width: 74, height: 32 });
+    const carrierRgba = prepareGeminiFullFrame(cropGeminiFocusWindow(textured, surgicalTextured.focus!), surgicalTextured.mapping);
+    const replyBytes = jpeg.encode({ width: surgicalTextured.canvas.width, height: surgicalTextured.canvas.height, data: carrierRgba }, 100).data;
+    const sent: string[] = [];
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      if (init?.method !== 'POST') return catalog();
+      sent.push(String(init.body));
+      return output(replyBytes);
+    });
+    const adapter = createGeminiFullFrameImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
+    const imageService = await adapter.status(signal());
+    const result = await adapter.imageEdit({
+      ...base,
+      prompt: hwPrompt,
+      source: { ...encodeGeneralImagePixels(w, h, textured)!, id: 'source', name: 'source', role: 'source' },
+      mask: { ...encodeGeneralImagePixels(w, h, smallDefectMask)!, id: 'mask', name: 'mask', role: 'mask' },
+      imageService,
+      cropOnly: true,
+      quality: 'low',
+      patchKind: 'surgical-repair',
+      maxCostMicros: 250_000,
+    }, signal());
+    expect(result.measurements).toMatchObject({ cropWidth: 256, cropHeight: 256, outsideFeatherMaxDelta: 0 });
+    expect(sent).toHaveLength(1);
+    const outboundText = (JSON.parse(sent[0]!) as { input: Array<{ type: string; text?: string }> }).input.at(-1)!.text!;
+    expect(outboundText).not.toContain('erased-or-duplicated-hardware');
+    expect(outboundText).not.toContain('Duplicate no adjacent numbers or stamps.');
+    expect(outboundText).toContain('damaged hardware, fasteners, or printing to match intact neighbouring units');
+    console.info('Gemini surgical Goldilocks focus window', {
+      reached: 5,
+      triggered: 2,
+      adversarialRejected: 4,
+      texturedCrop: `${surgicalTextured.focus!.width}x${surgicalTextured.focus!.height}`,
+      sparseCrop: `${surgicalSparse.focus!.width}x${surgicalSparse.focus!.height}`,
+    });
   });
 });

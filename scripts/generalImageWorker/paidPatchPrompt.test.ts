@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { DAMAGE_KINDS } from '@/lib/automation/generalImage/damageDetectors';
 import { geminiEditInput } from './geminiEditInput';
 import {
   PAID_PATCH_KINDS,
   PAID_PATCH_PROMPT_LIMIT,
   PaidPatchSubjectError,
+  describeSurgicalDefect,
   detectPaidPatchKind,
   isNegativeOnlyPaidInstruction,
   isPaidPatchKind,
@@ -98,10 +100,12 @@ describe('paidPatchPrompt and Gemini wire matrix', () => {
   });
 
   it.each([
+    ['residual-ink-sliver', 'edge where a residual ink sliver remains'],
     ['broken-rail-or-silhouette', 'broken crossing rail'],
     ['erased-or-duplicated-hardware', 'fasteners, or printing to match intact neighbouring units'],
     ['knockout-shadow-cloud', 'dark shadow smudge'],
     ['smooth-seam-step', 'visible seam step'],
+    ['rim-halo-or-wiped-grain', 'rim halo and wiped surface grain'],
     ['unknown-slug', 'damaged surface, crossing edges, and seams'],
   ])('describes %s in plain language', (defectKind, description) => {
     const prompt = paidPatchPrompt({ kind: 'surgical-repair', defectKind, width: 1024, height: 1024 });
@@ -129,6 +133,10 @@ describe('paidPatchPrompt and Gemini wire matrix', () => {
     const addition = lead + 'Inside the mask, integrate the requested subject onto the surface matching perspective, directional light, contact shadow, colour temperature, and camera grain. Keep all unmarked edges and hardware untouched.';
     expect(detectPaidPatchKind(addition)).toBe('add-integrate');
     expect(() => paidPatchPrompt(addition)).toThrow(PaidPatchSubjectError);
+    const surgery = lead + 'Inside the small white repair mask, reconstruct the damaged panel hardware, fastener, or printed plate so crossing rails align. Duplicate no adjacent numbers or stamps.';
+    expect(paidPatchPrompt(surgery, { width: 1024, height: 1024 })).toBe(paidPatchPrompt({
+      kind: 'surgical-repair', defectKind: 'erased-or-duplicated-hardware', width: 1024, height: 1024,
+    }));
   });
 
   it.each([
@@ -145,5 +153,32 @@ describe('paidPatchPrompt and Gemini wire matrix', () => {
     expect(isPaidPatchKind('bad')).toBe(false);
     expect(isPaidPatchKind(undefined)).toBe(false);
     expect(() => paidPatchPrompt({ kind: 'bad' as never })).toThrow(TypeError);
+  });
+
+  it('keeps the repair phrase for every DamageKind when compiling the carrier brief', () => {
+    for (const slug of DAMAGE_KINDS) {
+      const phrase = describeSurgicalDefect(slug);
+      expect(phrase).not.toBe(describeSurgicalDefect('unknown-slug'));
+      expect(phrase).not.toContain('-');
+      const cropPrompt = paidPatchPrompt('Repair the measured damage.', {
+        kind: 'surgical-repair',
+        defectKind: slug,
+        width: 256,
+        height: 256,
+      });
+      expect(cropPrompt).not.toContain(slug);
+      expect(cropPrompt).toContain(phrase);
+      expect(cropPrompt.length).toBeLessThanOrEqual(PAID_PATCH_PROMPT_LIMIT);
+      expect(detectPaidPatchKind(cropPrompt)).toBe('surgical-repair');
+
+      const carrierPrompt = paidPatchPrompt(cropPrompt, { width: 1024, height: 1024 });
+      expect(carrierPrompt).not.toContain(slug);
+      expect(carrierPrompt).toMatch(/^Generate the edited 1024x1024 px /u);
+      expect(carrierPrompt).not.toContain('256x256 px');
+      expect(carrierPrompt).toContain(phrase);
+      expect(carrierPrompt).not.toContain('Duplicate no adjacent numbers or stamps.');
+      expect(detectPaidPatchKind(carrierPrompt)).toBe('surgical-repair');
+      expect(carrierPrompt.length).toBeLessThanOrEqual(PAID_PATCH_PROMPT_LIMIT);
+    }
   });
 });
