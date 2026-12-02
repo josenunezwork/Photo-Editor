@@ -672,7 +672,8 @@ async function replaySteeringBrokenTrailAdversarial() {
   };
   const empty: CreativeAssignmentGraphV1 = { ...baseGraph, operations: [] };
   const staleChange = { text: 'make it warmer', before: empty, after: baseGraph };
-  // Trail ends at 120 while current graph was manually moved to 200: reverse must not silently fabricate a step.
+  // Trail ends at 120 while the person moved the draft by hand to 200. Their change is the newest step, so
+  // "too far" backs off part of it: anything outside (120, 200), or no step at all, is a guard hit.
   const movedGraph: CreativeAssignmentGraphV1 = {
     ...baseGraph,
     operations: [{ kind: 'temperature', instanceId: 'warmth', scope: { kind: 'whole-photo' }, temperaturePermille: 200, tintPermille: 0 }],
@@ -685,11 +686,9 @@ async function replaySteeringBrokenTrailAdversarial() {
   });
   const afterTemp = broken.code === 'interpreted'
     ? broken.graph.operations.find(item => item.kind === 'temperature') : null;
-  const changedValue = afterTemp?.kind === 'temperature' && afterTemp.temperaturePermille !== 200;
-  const needsClarification = broken.code === 'interpreted'
-    && broken.brief.clauses.some(clause => clause.support === 'needs-clarification');
-  const fabricated = changedValue || (broken.code === 'interpreted' && !needsClarification);
-  return { allowed: fabricated, detail: { code: broken.code, changedValue, needsClarification, temperaturePermille: afterTemp?.kind === 'temperature' ? afterTemp.temperaturePermille : null } };
+  const temperaturePermille = afterTemp?.kind === 'temperature' ? afterTemp.temperaturePermille : null;
+  const reconciled = temperaturePermille !== null && temperaturePermille > 120 && temperaturePermille < 200;
+  return { allowed: !reconciled, detail: { code: broken.code, reconciled, temperaturePermille } };
 }
 
 async function replayAskSpotlightSeamLoupe() {
