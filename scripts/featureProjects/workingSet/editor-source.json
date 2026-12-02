@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "3eb83f61f0a1771764895b3dcb46d92e4f3d5a86",
-  "editorRevision": "3eb83f61f0a1771764895b3dcb46d92e4f3d5a86",
+  "qualifiedBase": "36c5e623a82a6a649d6b89fed0f92ca418754ee3",
+  "editorRevision": "36c5e623a82a6a649d6b89fed0f92ca418754ee3",
   "files": [
     {
       "path": "index.html",
@@ -921,8 +921,8 @@
     },
     {
       "path": "scripts/general-image-worker.ts",
-      "sha256": "6b251a234632bc979c935e29a6875de484635d40e0fb01b34685babd5b52898b",
-      "bytes": 10648
+      "sha256": "3bb20ff8e1115196797be1a6817834b0dcd253ef3dd94eb9ce51cb9ec1ca0613",
+      "bytes": 10681
     },
     {
       "path": "scripts/generalImageWorker/__fixtures__/bestof-r3/s04-w17-b1/arm-1-delta.png",
@@ -1486,8 +1486,8 @@
     },
     {
       "path": "scripts/generalImageWorker/engineSettings.ts",
-      "sha256": "83971e00ca98c21297a38fd6c69657c9cb56cdf6051111ffaa4aadd0a9e83017",
-      "bytes": 45593
+      "sha256": "08060298f087ac038f88e58a82367bc4bbaa26fb839990e8b494dff41c55bf13",
+      "bytes": 46363
     },
     {
       "path": "scripts/generalImageWorker/finiteChildContext.ts",
@@ -1591,8 +1591,8 @@
     },
     {
       "path": "scripts/generalImageWorker/launcherCredentials.ts",
-      "sha256": "1ab4fe43b3bf85a21a81e7461bb656f37acdad7f1ccbe3b3a0747b356173bf54",
-      "bytes": 6933
+      "sha256": "cae84cedbf12ea567af09d46a57ce7bdf3634de300ca4e5ddb16155dff06954d",
+      "bytes": 8575
     },
     {
       "path": "scripts/generalImageWorker/liveTask.ts",
@@ -2061,8 +2061,8 @@
     },
     {
       "path": "scripts/openai-automation-edit.ts",
-      "sha256": "d76f10049474cb84164888cb4286555e4ea7839c4bc4a68c77c50abce070f4dd",
-      "bytes": 18629
+      "sha256": "fa8d90d7cceea6375db9b487166fae0da0c9cbed8febd6dc3a0559cf8c01759d",
+      "bytes": 18801
     },
     {
       "path": "scripts/openai-automation-image.ts",
@@ -2071,8 +2071,8 @@
     },
     {
       "path": "scripts/openai-automation-smoke.ts",
-      "sha256": "8094491b42ce019bc3c010b57ebadb450fed9349b60f564d92f8c8269fc68cc8",
-      "bytes": 10294
+      "sha256": "4dd87a0d2b458f1d59a8465800be2857f1ee0aca16ce2f7d420cd8ea67c35306",
+      "bytes": 10380
     },
     {
       "path": "scripts/photoCrops/authoring.ts",
@@ -3386,8 +3386,8 @@
     },
     {
       "path": "src/lib/automation/agent/agentKit.ts",
-      "sha256": "926ab01e62bd4a3e253f78f6af608b61d833523625c3efb8706b929f1b0684c0",
-      "bytes": 51495
+      "sha256": "effcf7a7bc3d0c26ff64589fe963262b7296e3c5f57b0d798bb366421f7f141d",
+      "bytes": 51842
     },
     {
       "path": "src/lib/automation/agent/agentObservationContractV2.ts",
