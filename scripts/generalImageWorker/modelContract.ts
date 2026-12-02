@@ -1,6 +1,7 @@
 import { DEFECT_ONLY_REVIEW_INSTRUCTIONS } from '@/lib/automation/generalImage/reviewContract';
 import { generalImageSkillCards } from '@/lib/automation/generalImage/operationSkillCards';
 import {
+  describeLayerProgramReplyRejection,
   generalImageLayerProgramReplyAllowed,
   generalImageLayerProgramSchema,
   LAYER_PROGRAM_ADJUST_OPS,
@@ -1852,7 +1853,11 @@ function modelProposal(value: unknown, request: GeneralImageModelRequest): Gener
   const raw = value.proposal;
   // The strict model envelope requires every field. Null is the closed-envelope spelling of omitted optional fields.
   const normalized = normalizeModelProposalEnvelope(raw);
-  if (parseGeneralImageProposal(normalized, preparedReferenceCapability, supportSetCapability) === null || role === 'critic' && isRecord(normalized) && normalized.kind === 'inspect' && Array.isArray(normalized.views) && normalized.views.length > GENERAL_IMAGE_LIMITS.maxInspectionViews) throw new GeneralImageModelTurnError('invalid-proposal', null, `${typeof raw.kind === 'string' && /^[a-z-]{1,40}$/.test(raw.kind) ? raw.kind : 'unknown-kind'} proposal does not parse`);
+  if (parseGeneralImageProposal(normalized, preparedReferenceCapability, supportSetCapability) === null || role === 'critic' && isRecord(normalized) && normalized.kind === 'inspect' && Array.isArray(normalized.views) && normalized.views.length > GENERAL_IMAGE_LIMITS.maxInspectionViews) {
+    const kind = typeof raw.kind === 'string' && /^[a-z-]{1,40}$/.test(raw.kind) ? raw.kind : 'unknown-kind';
+    const fieldReason = kind.startsWith('layer-program-') ? describeLayerProgramReplyRejection(normalized) : null;
+    throw new GeneralImageModelTurnError('invalid-proposal', null, `${kind} proposal does not parse${fieldReason ? ` (${fieldReason})` : ''}`);
+  }
   const proposal = parseGeneralImageProposalForRole(normalized, role, preparedReferenceCapability, supportSetCapability, layerProgram);
   if (proposal === null) throw new GeneralImageModelTurnError('wrong-role');
   return proposal;

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  describeLayerProgramReplyRejection,
   generalImageLayerProgramReplyAllowed,
   generalImageLayerProgramSchema,
   LAYER_PROGRAM_ADJUST_OPS,
@@ -512,11 +513,9 @@ describe('layerProgramContract', () => {
             };
       const schema = generalImageLayerProgramSchema(ctx, false);
       const serialized = JSON.stringify(schema);
-      expect(serialized).not.toContain('$ref');
       expect(serialized.length).toBeGreaterThan(200);
-      // The compact agy schema must stay well below agyCliProtocol MAX_SCHEMA_BYTES (65,536) with every capability
-      // enabled; the strict schema for other planners names every adjustment parameter and is larger.
-      expect(Buffer.byteLength(serialized)).toBeLessThan(60 * 1024);
+      // Plan, diff and repair share local $defs so strict schemas stay well under the 65,536-byte wire cap.
+      expect(Buffer.byteLength(serialized)).toBeLessThan(35 * 1024);
       expect(Buffer.byteLength(JSON.stringify(generalImageLayerProgramSchema(ctx, false, true)))).toBeLessThan(48_000);
     }
 
@@ -573,20 +572,81 @@ describe('layerProgramContract', () => {
       if (record.type === 'object' && record.additionalProperties !== false) violations.push(`${path} additionalProperties`);
       for (const [key, child] of Object.entries(record)) walk(child, `${path}.${key}`);
     };
+    const fullStrictScene = {
+      ...baseScene,
+      logoReference: true,
+      toneReference: true as const,
+      perspective: true as const,
+      upscale: true,
+      markRemoval: true as const,
+      localSkills: 'qualified' as const,
+      localSkillSegmentation: true as const,
+      inpaintDonorAvailable: true as const,
+      inpaintLamaAvailable: true as const,
+      generativeEditAvailable: true as const,
+    };
+    const sampleProgram: LayerProgram = {
+      programId: 'strict-prog',
+      sourceSha256: 'a'.repeat(64),
+      steerEpoch: 0,
+      intent: [{ id: 'i-1', say: 'Clean badge.', layerId: 'l-1' }],
+      queries: [],
+      pre: [{ id: 'l-1', kind: 'patch', where: { pick: 3 }, source: { fill: 'match-ring' }, detail: 'none' }],
+      reframe: null,
+      post: [],
+      attempts: [],
+    };
+    const sampleDoubt: Doubt = {
+      layerId: 'l-1', primitive: 'seam', about: 'what', box: null, from: 'review', gating: true, note: 'Faint edge.',
+    };
     const contexts: GeneralImageLayerProgramContext[] = [
-      planContext,
-      { mode: 'point', scene: baseScene, refusedRungs: [], point: { queryId: 'sticker', query: { kind: 'find', noun: 'sticker', count: 'one' }, candidatePicks: [] } },
-      { mode: 'review', scene: baseScene, refusedRungs: [], review: { instructions: 'Inspect pairs.', allowedLayerIds: ['l-1'] } },
+      { ...planContext, scene: fullStrictScene },
+      { ...planContext, scene: fullStrictScene, startingProgram: sampleProgram },
+      { mode: 'diff', scene: fullStrictScene, refusedRungs: [], currentProgram: sampleProgram, steer: { direction: 'Brighten slightly.', steerEpoch: 1 } },
+      {
+        mode: 'repair', scene: fullStrictScene, refusedRungs: [], currentProgram: sampleProgram,
+        repair: { targetLayerId: 'l-1', doubt: sampleDoubt, triedRungs: [], frozenLayerIds: [], replayLayerIds: [] },
+      },
+      {
+        mode: 'repair', scene: fullStrictScene, refusedRungs: [], currentProgram: sampleProgram,
+        repair: {
+          targetLayerId: 'l-1', doubt: sampleDoubt,
+          openFindings: [{ findingId: 'f-1', targetLayerId: 'l-1', doubt: sampleDoubt }],
+          triedRungs: [], frozenLayerIds: [], replayLayerIds: [],
+        },
+      },
+      { mode: 'point', scene: fullStrictScene, refusedRungs: [], point: { queryId: 'sticker', query: { kind: 'find', noun: 'sticker', count: 'one' }, candidatePicks: [{ pick: 1, label: 'Door', box: { left: 0, top: 0, right: 5000, bottom: 5000 } }] } },
+      { mode: 'review', scene: fullStrictScene, refusedRungs: [], review: { instructions: 'Inspect pairs.', allowedLayerIds: ['l-1'] } },
+      {
+        mode: 'review', scene: fullStrictScene, refusedRungs: [],
+        review: {
+          instructions: 'Check delta.', allowedLayerIds: ['l-1'],
+          deltaReview: { openFindings: [{ findingId: 'f-1', layerId: 'l-1', primitive: 'seam', about: 'what', box: null, note: 'Edge.' }], changedBox: { left: 0, top: 0, right: 2000, bottom: 2000 } },
+          groundingQuestions: [{ queryId: 'q-1', noun: 'label', candidates: [{ pick: 3, label: 'Label', box: { left: 7000, top: 7000, right: 9000, bottom: 9000 } }] }],
+        },
+      },
+      {
+        mode: 'review', scene: fullStrictScene, refusedRungs: [],
+        review: { instructions: 'Rank A and B.', allowedLayerIds: ['l-1'], candidateLabels: ['A', 'B'], candidateRejections: true },
+      },
     ];
     // The compact schema is the agy prompt, which is read as text and stays as it was.
     for (const ctx of contexts) {
-      for (const imageServicesAllowed of [false, true]) walk(generalImageLayerProgramSchema(ctx, imageServicesAllowed), `${ctx.mode}`);
+      for (const imageServicesAllowed of [false, true]) {
+        const built = generalImageLayerProgramSchema(ctx, imageServicesAllowed);
+        walk(built, `${ctx.mode}:${String(imageServicesAllowed)}`);
+        expect(Buffer.byteLength(JSON.stringify(built))).toBeLessThan(35 * 1024);
+      }
     }
     expect([...new Set(violations)]).toEqual([]);
+    // Strict adjust schema keeps numeric bounds so out-of-range values cannot bypass generation and fail parsing.
+    const strictPlanJson = JSON.stringify(generalImageLayerProgramSchema({ ...planContext, scene: fullStrictScene }, true));
+    expect(strictPlanJson).toContain('"exposure":{"type":["number","null"],"minimum":-8,"maximum":8}');
+    expect(strictPlanJson).toContain('"levels":{"type":["integer","null"],"minimum":1,"maximum":64}');
     const compact = JSON.stringify(generalImageLayerProgramSchema(planContext, true, true));
     expect(compact).toContain('"additionalProperties":{"anyOf"');
 
-    // The parsers read the nulls a strict reply must now carry as absent fields.
+    // The parsers read the nulls a strict reply must now carry as absent fields, including asset-patch and frame-expand.
     const strictReply = parseGeneralImageLayerProgramReply({
       kind: 'layer-program-plan',
       intent: [{ id: 'i-1', say: 'Brighten the locker.', layerId: 'l-1' }, { id: 'i-2', say: 'Clean the badge.', layerId: 'l-2' }],
@@ -604,6 +664,45 @@ describe('layerProgramContract', () => {
     expect(plan.pre[0]).toMatchObject({ node: { type: 'exposure', params: { exposure: 0.3 } } });
     expect(plan.pre[0] && 'node' in plan.pre[0] ? Object.keys(plan.pre[0].node.params) : []).toEqual(['exposure']);
     expect(plan.pre[1] && 'blend' in plan.pre[1] ? plan.pre[1].blend : null).toEqual({ poissonSeam: true });
+
+    const strictAssetAndFrameRepair = parseGeneralImageLayerProgramReply({
+      kind: 'layer-program-repair',
+      targetLayerId: 'l-1',
+      queries: [],
+      replacementLayers: [
+        { id: 'l-1', kind: 'patch', where: { pick: 3 }, protect: null, over: null, source: { asset: 'logo', fit: 'contain' }, detail: 'none', blend: null },
+      ],
+      reframe: {
+        kind: 'frame', width: 0, height: 0, square: false, margin: null, marginPixels: null,
+        subject: null, padding: 'auto', expand: { left: 0, top: 0, right: 120, bottom: 0 },
+      },
+      summary: 'Place logo and expand frame.',
+    });
+    expect(strictAssetAndFrameRepair).not.toBeNull();
+
+    // Closed diagnostic reasons name out-of-range adjust params and overly long summaries without echoing raw values.
+    const badAdjustRepair = {
+      kind: 'layer-program-repair',
+      targetLayerId: 'l-1',
+      queries: [],
+      replacementLayers: [
+        { id: 'l-1', kind: 'adjust', where: { pick: 1 }, protect: null, node: { type: 'brightness-contrast', params: { brightness: 25, contrast: null }, opacity: null } },
+      ],
+      reframe: null,
+      summary: 'Brighten.',
+    };
+    expect(parseGeneralImageLayerProgramReply(badAdjustRepair)).toBeNull();
+    expect(describeLayerProgramReplyRejection(badAdjustRepair)).toBe('replacementLayers[0].node.params.brightness out of range -1..1');
+    const longSummaryRepair = {
+      kind: 'layer-program-repair',
+      targetLayerId: 'l-1',
+      queries: [],
+      replacementLayers: [],
+      reframe: null,
+      summary: 'x'.repeat(401),
+    };
+    expect(parseGeneralImageLayerProgramReply(longSummaryRepair)).toBeNull();
+    expect(describeLayerProgramReplyRejection(longSummaryRepair)).toBe('summary must be 1..400 chars');
   });
 
   it('emits the legacy ranking shape unless the browser negotiates explicit rejections', () => {
@@ -767,8 +866,7 @@ describe('layerProgramContract', () => {
 
     const schema = generalImageLayerProgramSchema(planWithMemory, false);
     const serialized = JSON.stringify(schema);
-    expect(serialized).not.toContain('$ref');
-    expect(Buffer.byteLength(serialized)).toBeLessThan(60 * 1024);
+    expect(Buffer.byteLength(serialized)).toBeLessThan(35 * 1024);
     expect(Buffer.byteLength(JSON.stringify(generalImageLayerProgramSchema(planWithMemory, false, true)))).toBeLessThan(48_000);
 
     const diffReply = parseGeneralImageLayerProgramReply({
