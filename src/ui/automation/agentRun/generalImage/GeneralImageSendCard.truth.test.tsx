@@ -76,18 +76,59 @@ it('scrolls a focused What Is Shared row above the sticky Send footer', () => {
   expect(scroller.scrollTop).toBe(28);
 });
 
-it.each([false, true])('discloses possible whole-photo sharing with an image service (marked area: %s)', hasMarkedArea => {
-  const worker = {
+it('discloses whole-photo sharing when unmarked and crop-first sharing with lowered $0.15 hold and $0.50 cap when a regional area is marked', () => {
+  const counters = { reached: 0, cropTriggered: 0, wholePhotoTriggered: 0, adversarialRejected: 0 };
+  const openAiWorker = {
     ...codexGeminiWorker(),
     imageService: { provider: 'openai', model: 'gpt-image-2.6-sunburst', maxCostMicrosPerCall: 500_000, executionRevision: 'rev-2' },
   };
-  const { container } = render(<GeneralImageSendCard goal="Remove the corner logo" worker={worker}
+  const { container, rerender } = render(<GeneralImageSendCard goal="Remove the corner logo" worker={openAiWorker}
     photoUrl="data:image/png;base64,AA==" maxModelCostMicros={1_500_000} allowImageServices
-    maxImageCostMicros={500_000} hasMarkedArea={hasMarkedArea}
+    maxImageCostMicros={500_000} hasMarkedArea={false}
     sending={false} blockedReason={null} onSend={vi.fn()} onMoreOptions={vi.fn()} />);
-  const disclosure = container.querySelector('[data-general-image-send-service-recipient]');
-  expect(disclosure?.textContent).toBe(GENERAL_IMAGE_SEND_CARD_COPY.imageServiceRecipient('OpenAI'));
-  expect(disclosure?.textContent).toMatch(/OpenAI.*may receive your whole photo/u);
+  counters.reached += 1;
+  const wholeDisclosure = container.querySelector('[data-general-image-send-service-recipient]');
+  expect(wholeDisclosure?.textContent).toBe(GENERAL_IMAGE_SEND_CARD_COPY.imageServiceRecipient('OpenAI'));
+  expect(wholeDisclosure?.textContent).toMatch(/OpenAI.*may receive your whole photo/u);
+  expect(container.querySelector('[data-general-image-send-crop-pill]')).toBeNull();
+  counters.wholePhotoTriggered += 1;
+
+  // Regional marked area: discloses crop-first scope, shows Crop-first pill, honors $0.15 regional hold under $0.50 quick-Ask cap.
+  const geminiWorker = codexGeminiWorker();
+  rerender(<GeneralImageSendCard goal="Remove the corner logo" worker={geminiWorker}
+    photoUrl="data:image/png;base64,AA==" maxModelCostMicros={1_500_000} allowImageServices
+    maxImageCostMicros={500_000} remainingImageAllowanceMicros={500_000} requiredImageHoldMicros={150_000}
+    paidHoldSummary={generalImagePaidHoldSummary(1, 150_000)} hasMarkedArea
+    sending={false} blockedReason={null} onSend={vi.fn()} onMoreOptions={vi.fn()} />);
+  counters.reached += 1;
+  const cropDisclosure = container.querySelector('[data-general-image-send-service-recipient]');
+  expect(cropDisclosure?.textContent).toBe(GENERAL_IMAGE_SEND_CARD_COPY.imageServiceCropRecipient('Gemini'));
+  expect(cropDisclosure?.textContent).toMatch(/Gemini.*may receive a crop of your photo/u);
+  expect(container.querySelector('[data-general-image-send-crop-pill="true"]')?.textContent).toBe(GENERAL_IMAGE_SEND_CARD_COPY.cropFirstPill);
+  expect(container.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe('1 image · up to $0.15 held of $0.50');
+  expect((screen.getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.sendWithPhoto }) as HTMLButtonElement).disabled).toBe(false);
+  const shared = container.querySelector('details[data-general-image-shared="true"]') as HTMLElement;
+  expect(within(shared).getByText(GENERAL_IMAGE_SEND_CARD_COPY.sharedImageServiceRegionalDetail('gemini / gemini-nano-banana-2.1', '$0.15', '$1.50'))).toBeTruthy();
+  counters.cropTriggered += 1;
+
+  // Adversarial low allowance below the $0.15 regional hold ($0.10) still blocks Send fail-closed.
+  const onSendBlocked = vi.fn();
+  rerender(<GeneralImageSendCard goal="Remove the corner logo" worker={geminiWorker}
+    photoUrl="data:image/png;base64,AA==" maxModelCostMicros={1_500_000} allowImageServices
+    maxImageCostMicros={100_000} remainingImageAllowanceMicros={100_000} requiredImageHoldMicros={150_000}
+    paidHoldSummary={generalImagePaidHoldSummary(1, 150_000)} hasMarkedArea
+    sending={false} blockedReason={null} onSend={onSendBlocked} onMoreOptions={vi.fn()} />);
+  const blockedSend = screen.getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.sendWithPhoto }) as HTMLButtonElement;
+  expect(blockedSend.disabled).toBe(true);
+  fireEvent.click(blockedSend);
+  expect(onSendBlocked).not.toHaveBeenCalled();
+  expect(screen.getByText(GENERAL_IMAGE_SEND_CARD_COPY.allowanceTooLow('$0.10', '$0.15'))).toBeTruthy();
+  counters.adversarialRejected += 1;
+
+  expect(counters.reached).toBeGreaterThan(0);
+  expect(counters.cropTriggered).toBeGreaterThan(0);
+  expect(counters.wholePhotoTriggered).toBeGreaterThan(0);
+  expect(counters.adversarialRejected).toBeGreaterThan(0);
 });
 
 it('names the declined provider and offers the next one before image sharing is enabled', () => {

@@ -2069,3 +2069,134 @@ it('never hands Keep an undisplayed alternate after an image decode failure', as
     act(() => useEditorStore.setState({ document: null }));
   }
 });
+
+it('defers background Enhanced upgrade while hovering Keep, switches cleanly on click, and gates zero-outside badge on post-verifier proof', async () => {
+  const workspace = document.createElement('div');
+  workspace.id = 'canvas-workspace';
+  document.body.append(workspace);
+  const photo = createBlankDocument(2, 2, 'Photo');
+  act(() => useEditorStore.setState({ document: photo }));
+  let urls = 0;
+  vi.stubGlobal('URL', class extends URL {
+    static createObjectURL = vi.fn(() => 'blob:g10-panel-' + String(++urls));
+    static revokeObjectURL = vi.fn();
+  });
+  const src2x2 = { id: 'src-2x2', name: 'photo.png', role: 'source' as const, width: 2, height: 2, rgbaBase64: btoa(String.fromCharCode(...new Uint8Array(16).fill(100))) };
+  const localPx = { width: 2, height: 2, rgbaBase64: btoa(String.fromCharCode(...new Uint8Array(16).fill(140))) };
+  const enhancedPx = { width: 2, height: 2, rgbaBase64: btoa(String.fromCharCode(...new Uint8Array(16).fill(180))) };
+  const verifiedLock = {
+    changedAreaMaskAlpha8Base64: btoa(String.fromCharCode(255, 255, 0, 0)),
+    width: 2,
+    height: 2,
+    inwardFeatherPx: 2,
+    outsideAreaMaxDelta: 0,
+    outsideAreaChangedPixels: 0,
+    insideAreaChangedPixels: 2,
+    editableAreaPixels: 2,
+    summarySentence: PIXEL_LOCK_COPY.zeroOutsideSentence,
+  };
+  const localCandidate: GeneralImageCandidate = {
+    ...candidate,
+    id: 'cand-local',
+    pixels: localPx,
+    reviewRevision: 0,
+    pixelLock: verifiedLock,
+    editScope: { kind: 'region' },
+  };
+  const enhancedCandidate: GeneralImageCandidate = {
+    ...candidate,
+    id: 'cand-enhanced',
+    pixels: enhancedPx,
+    reviewRevision: 0,
+    pixelLock: verifiedLock,
+    editScope: { kind: 'region' },
+  };
+  const baseView: GeneralImageTaskView = {
+    ...idle,
+    taskId: 'task-g10',
+    assignmentId: 'asg-g10',
+    phase: 'ready',
+    source: src2x2,
+    candidates: [localCandidate],
+    selectedCandidateId: localCandidate.id,
+    imageCostMicros: 40_000,
+    spendSnapshot: {
+      assignmentId: 'asg-g10',
+      allowanceMicros: 500_000,
+      settledMicros: 40_000,
+      heldMicros: 0,
+      unconfirmedMicros: 0,
+      remainingMicros: 460_000,
+      calls: [],
+    },
+  };
+  const task = liveController({ ...idle });
+  task.controller.followupCandidateLineage = id => ({
+    isPaidImageCandidate: id === enhancedCandidate.id,
+    isGenerativeDerived: id === enhancedCandidate.id,
+  });
+  vi.mocked(task.controller.selectCandidate).mockImplementation(id => {
+    const current = task.controller.getSnapshot();
+    task.setView({ ...current, selectedCandidateId: id });
+  });
+  const counters = { reached: 0, hoverDeferred: 0, switchedToEnhanced: 0, adversarialUnverifiedRejected: 0 };
+  try {
+    const captureCurrentPhoto = vi.fn(async () => ({
+      asset: src2x2,
+      binding: { documentId: photo.id, revision: photo.revision, generation: 1 },
+      sourceKey: null,
+    }));
+    render(<TooltipProvider><GeneralImageTaskPanel initialGoal="Remove the badge" onClose={vi.fn()}
+      pairWorker={async () => ({ controller: task.controller, status: { ...worker, imageService: { provider: 'gemini', model: 'gemini-nano-banana-2.1', maxCostMicrosPerCall: 1_500_000, executionRevision: 'rev-1' } } })}
+      readAsset={async () => null} captureCurrentPhoto={captureCurrentPhoto} /></TooltipProvider>);
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
+    await waitFor(() => expect(captureCurrentPhoto).toHaveBeenCalledOnce());
+    fireEvent.change(screen.getByLabelText(SETUP_COPY.pairingAddress), { target: { value: 'fake-local' } });
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
+    await waitFor(() => expect(screen.getByRole('button', { name: COPY.start }).hasAttribute('disabled')).toBe(false));
+
+    // Local draft arrives first and is displayed on canvas.
+    act(() => task.setView(baseView));
+    const keepButton = await within(workspace).findByRole('button', { name: COPY.keep });
+    expect(workspace.querySelector('[data-general-image-canvas-result="cand-local"]')).not.toBeNull();
+    counters.reached += 1;
+
+    // Hover Keep on Local, then background Enhanced arrives -> must NOT swap displayed draft away from Local!
+    fireEvent.pointerEnter(keepButton);
+    act(() => task.setView({
+      ...baseView,
+      candidates: [localCandidate, enhancedCandidate],
+      selectedCandidateId: enhancedCandidate.id,
+    }));
+    expect(workspace.querySelector('[data-general-image-canvas-result="cand-local"]')).not.toBeNull();
+    expect(workspace.querySelector('[data-general-image-draft-choice="local"]')?.getAttribute('aria-pressed')).toBe('true');
+    expect(workspace.querySelector('[data-general-image-enhanced-pending="true"]')).not.toBeNull();
+    expect(workspace.querySelector('[data-general-image-settled-spend="true"]')?.textContent).toBe('$0.04 of $0.50');
+    expect(workspace.querySelector('[data-general-image-zero-outside-badge="true"]')?.textContent).toBe('0 pixels changed outside');
+    counters.hoverDeferred += 1;
+
+    // Clicking Enhanced ($0.04) switches cleanly to Enhanced.
+    fireEvent.pointerLeave(keepButton);
+    fireEvent.click(workspace.querySelector('[data-general-image-draft-choice="enhanced"]')!);
+    expect(workspace.querySelector('[data-general-image-canvas-result="cand-enhanced"]')).not.toBeNull();
+    expect(workspace.querySelector('[data-general-image-draft-choice="enhanced"]')?.getAttribute('aria-pressed')).toBe('true');
+    counters.switchedToEnhanced += 1;
+
+    // Adversarial: tampered pixelLock (outsideAreaChangedPixels: 1) MUST suppress the zero-outside badge.
+    act(() => task.setView({
+      ...baseView,
+      candidates: [localCandidate, { ...enhancedCandidate, pixelLock: { ...verifiedLock, outsideAreaChangedPixels: 1, outsideAreaMaxDelta: 1 } }],
+      selectedCandidateId: enhancedCandidate.id,
+    }));
+    expect(workspace.querySelector('[data-general-image-zero-outside-badge="true"]')).toBeNull();
+    counters.adversarialUnverifiedRejected += 1;
+
+    expect(counters.reached).toBeGreaterThan(0);
+    expect(counters.hoverDeferred).toBeGreaterThan(0);
+    expect(counters.switchedToEnhanced).toBeGreaterThan(0);
+    expect(counters.adversarialUnverifiedRejected).toBeGreaterThan(0);
+  } finally {
+    workspace.remove();
+    act(() => useEditorStore.setState({ document: null }));
+  }
+});

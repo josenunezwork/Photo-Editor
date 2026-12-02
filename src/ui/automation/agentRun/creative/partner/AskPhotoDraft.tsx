@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type KeyboardEvent, type PointerEvent, type Ref } from 'react';
 import { createPortal } from 'react-dom';
 import type { AskSpotlightImage } from '@/lib/automation/agent/creativePartner/askSpotlight';
+import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { useEditorStore } from '@/state/editorStore';
 import { ASK_CONTROL_CLASS, ASK_COPY, ASK_PRIMARY_CLASS } from './askCopy';
 import type { AskKeepControl } from './useAskKeep';
@@ -61,7 +62,9 @@ interface AskSpotlightPort {
 
 function AskSeamLoupe({ spotlight, holding }: { spotlight: AskSpotlightPort; holding: boolean }) {
   const id = useId();
+  const toggleRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
+  const [view, setView] = useState<'before' | 'after'>('after');
   const [result, setResult] = useState<AskSpotlightImage | null | undefined>(undefined);
   const { frameId, capture } = spotlight;
   const dpr = useEditorStore(state => state.canvasSize.dpr) || 1;
@@ -75,19 +78,58 @@ function AskSeamLoupe({ spotlight, holding }: { spotlight: AskSpotlightPort; hol
     return () => abort.abort();
   }, [capture, frameId, open, result]);
 
+  const effectiveView = holding ? 'before' : view;
+  const showBefore = effectiveView === 'before';
   return <>
-    <button type="button" className={`${ASK_CONTROL_CLASS} justify-self-end`}
+    <button ref={toggleRef} type="button" data-ask-seam-loupe-toggle="true" className={`${ASK_CONTROL_CLASS} justify-self-end`}
       aria-label={ASK_COPY.seamLoupe} aria-pressed={open} aria-controls={id} title={ASK_COPY.seamLoupe}
       onClick={() => {
         if (!open && result === null) setResult(undefined);
         setOpen(!open);
       }}>{ASK_COPY.seamLoupeShort}</button>
-    <div id={id} hidden={!open} className="absolute left-3 top-full mt-2 rounded-md border border-border bg-panel-raised p-2 shadow-xl">
-      {result ? <img src={holding ? result.beforeUrl : result.afterUrl} alt={holding ? ASK_COPY.seamLoupeBefore : ASK_COPY.seamLoupeAfter}
-        width={result.width} height={result.height} style={{ width: result.width / dpr, height: result.height / dpr, maxWidth: 'none', imageRendering: 'pixelated' }} />
+    <div id={id} hidden={!open} role="region" aria-label={ASK_COPY.seamLoupeRegion} data-ask-seam-loupe="true"
+      className="absolute left-3 top-full z-[12] mt-2 grid max-w-[calc(100vw-2rem)] gap-1.5 rounded-md border border-border bg-panel-raised p-2 shadow-xl"
+      onKeyDown={event => {
+        event.stopPropagation();
+        if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
+          event.preventDefault();
+          setOpen(false);
+          toggleRef.current?.focus();
+          return;
+        }
+        if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+          event.preventDefault();
+          setView(current => current === 'before' ? 'after' : 'before');
+        }
+      }}>
+      {result ? <>
+        <div className="flex items-center justify-between gap-2">
+          <div role="group" aria-label={ASK_COPY.seamLoupeRegion} className="inline-flex items-center gap-1">
+            <button type="button" data-ask-seam-loupe-mode="before" aria-pressed={showBefore}
+              className={`focus-ring rounded px-2 py-0.5 text-[11px] leading-4 ${showBefore ? 'border border-ask bg-ask-muted font-medium text-primary' : 'border border-border bg-panel text-secondary hover:text-primary'}`}
+              onClick={() => setView('before')}>{ASK_COPY.seamLoupeBeforeTab}</button>
+            <button type="button" data-ask-seam-loupe-mode="after" aria-pressed={!showBefore}
+              className={`focus-ring rounded px-2 py-0.5 text-[11px] leading-4 ${!showBefore ? 'border border-ask bg-ask-muted font-medium text-primary' : 'border border-border bg-panel text-secondary hover:text-primary'}`}
+              onClick={() => setView('after')}>{ASK_COPY.seamLoupeAfterTab}</button>
+          </div>
+          <button type="button" aria-label={ASK_COPY.seamLoupeClose}
+            className="focus-ring rounded px-1.5 py-0.5 text-[11px] leading-4 text-secondary hover:text-primary"
+            onClick={() => { setOpen(false); toggleRef.current?.focus(); }}>×</button>
+        </div>
+        <img src={showBefore ? result.beforeUrl : result.afterUrl} alt={showBefore ? ASK_COPY.seamLoupeBefore : ASK_COPY.seamLoupeAfter}
+          width={result.width} height={result.height} style={{ width: result.width / dpr, height: result.height / dpr, maxWidth: 'none', imageRendering: 'pixelated' }} />
+      </>
         : <p aria-live="polite" className="text-xs text-secondary">{result === null ? ASK_COPY.seamLoupeEmpty : ASK_COPY.seamLoupeLoading}</p>}
     </div>
   </>;
+}
+
+export interface AskDraftComparisonControl {
+  readonly active: 'local' | 'enhanced';
+  readonly localLabel: string;
+  readonly enhancedLabel: string;
+  readonly enhancedPending?: boolean;
+  readonly onSelect: (mode: 'local' | 'enhanced') => void;
 }
 
 export interface AskDraftBarProps {
@@ -105,6 +147,14 @@ export interface AskDraftBarProps {
   readonly spotlight?: AskSpotlightPort;
   /** MAGIC1 A2: strength of the newest unkept request; absent when there is none to scale. */
   readonly strength?: ReactNode;
+  /** Non-disruptive Local ($0) | Enhanced ($0.04) version switch when both drafts exist for this turn. */
+  readonly draftComparison?: AskDraftComparisonControl | null;
+  /** Settled spend pill (for example "$0.04 of $0.50"). */
+  readonly settledSpendLabel?: string | null;
+  /** True ONLY after post-verifier confirms 0 pixels changed outside the locked area. */
+  readonly outsidePreservedVerified?: boolean;
+  /** Notifies the host while hovering or focusing Keep so background upgrades do not disrupt Keep. */
+  readonly onKeepInteractionChange?: (interacting: boolean) => void;
   /** The bar itself, where Esc from an empty Ask box lands so the review keys reach it. */
   readonly barRef?: Ref<HTMLElement>;
 }
@@ -114,7 +164,7 @@ export interface AskDraftBarProps {
  * not part of the photo: it sits at a fixed place in the canvas area, below the canvas's own preview chip and clear of
  * the view bar, the bell, Jobs and the Next strip (all at the bottom). Keep is `useAskKeep`'s, the panel's own.
  */
-export function AskDraftBar({ name, keep, keepLabel, onDiscard, discardDisabled, holding, onHoldChange, beforeAvailable, spotlight, strength = null, barRef }: AskDraftBarProps) {
+export function AskDraftBar({ name, keep, keepLabel, onDiscard, discardDisabled, holding, onHoldChange, beforeAvailable, spotlight, strength = null, draftComparison = null, settledSpendLabel = null, outsidePreservedVerified = false, onKeepInteractionChange, barRef }: AskDraftBarProps) {
   const displayName = stripDraftBarTrailingPeriod(name);
   const host = useCanvasArea();
   const showRulers = useEditorStore(state => Boolean(state.document && state.showRulers));
@@ -144,8 +194,22 @@ export function AskDraftBar({ name, keep, keepLabel, onDiscard, discardDisabled,
   }, [host, displayName, layout.stacked, layout.slider, layout.percent, hasSpotlight]);
   const holdingRef = useRef(holding);
   holdingRef.current = holding;
+  const keepHoverRef = useRef(false);
+  const keepFocusRef = useRef(false);
+  const keepInteractionRef = useRef(onKeepInteractionChange);
+  keepInteractionRef.current = onKeepInteractionChange;
+  const reportKeepInteraction = () => {
+    keepInteractionRef.current?.(keepHoverRef.current || keepFocusRef.current);
+  };
   // A hold never outlives the bar.
-  useEffect(() => () => { if (holdingRef.current) onHoldChange(false); }, [onHoldChange]);
+  useEffect(() => () => {
+    if (holdingRef.current) onHoldChange(false);
+    if (keepHoverRef.current || keepFocusRef.current) {
+      keepHoverRef.current = false;
+      keepFocusRef.current = false;
+      keepInteractionRef.current?.(false);
+    }
+  }, [onHoldChange]);
   if (!host) return null;
   const release = () => { if (holdingRef.current) onHoldChange(false); };
   const press = (event: PointerEvent<HTMLButtonElement>) => {
@@ -200,7 +264,71 @@ export function AskDraftBar({ name, keep, keepLabel, onDiscard, discardDisabled,
         place never moves; the line under the name says when it is checking or keeping. */}
     <button type="button" className={`${ASK_PRIMARY_CLASS} ml-2 min-w-20${actionFit}`} data-ask-keep="bar" data-ask-keep-checking={keep.checking ? 'true' : undefined}
       aria-describedby={keep.samePhoto ? statusId : undefined} disabled={!keep.canKeep} onClick={keep.keep}
+      onPointerEnter={() => { keepHoverRef.current = true; reportKeepInteraction(); }}
+      onPointerLeave={() => { keepHoverRef.current = false; reportKeepInteraction(); }}
+      onFocus={() => { keepFocusRef.current = true; reportKeepInteraction(); }}
+      onBlur={() => { keepFocusRef.current = false; reportKeepInteraction(); }}
       title={askKeyTitle(keepLabel, ASK_ARIA_KEYS.keep)} aria-keyshortcuts={ASK_ARIA_KEYS.keep}>{keepLabel}</button>
     </div>
+    {(draftComparison || settledSpendLabel || outsidePreservedVerified) ? (
+      <div
+        data-ask-draft-meta="true"
+        className="absolute left-1/2 top-full z-[10] mt-1.5 flex w-max max-w-full -translate-x-1/2 flex-wrap items-center justify-center gap-1.5 rounded-full border border-border bg-panel-raised px-2 py-1 text-[11px] leading-4 text-primary shadow-md"
+      >
+        {draftComparison ? (
+          <div
+            role="group"
+            aria-label={ASK_COPY.draftVersionGroup}
+            data-ask-draft-toggle="true"
+            className="inline-flex items-center rounded-full border border-border bg-panel p-0.5"
+            onKeyDown={event => {
+              if (event.ctrlKey || event.metaKey || event.altKey) return;
+              if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+              event.preventDefault();
+              event.stopPropagation();
+              const next = draftComparison.active === 'local' ? 'enhanced' : 'local';
+              draftComparison.onSelect(next);
+              event.currentTarget.querySelector<HTMLButtonElement>(`[data-ask-draft-choice="${next}"]`)?.focus();
+            }}
+          >
+            <button
+              type="button"
+              data-ask-draft-choice="local"
+              aria-pressed={draftComparison.active === 'local'}
+              disabled={keep.pending}
+              className={`focus-ring whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] leading-4 transition-colors ${draftComparison.active === 'local' ? 'bg-ask-muted font-medium text-primary' : 'text-secondary hover:text-primary'}`}
+              onClick={() => draftComparison.onSelect('local')}
+            >
+              {draftComparison.localLabel}
+            </button>
+            <button
+              type="button"
+              data-ask-draft-choice="enhanced"
+              aria-pressed={draftComparison.active === 'enhanced'}
+              data-ask-enhanced-pending={draftComparison.enhancedPending ? 'true' : undefined}
+              disabled={keep.pending}
+              className={`focus-ring whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] leading-4 transition-colors ${draftComparison.active === 'enhanced' ? 'bg-ask-muted font-medium text-primary' : draftComparison.enhancedPending ? 'border border-ask text-primary' : 'text-secondary hover:text-primary'}`}
+              onClick={() => draftComparison.onSelect('enhanced')}
+            >
+              {draftComparison.enhancedLabel}
+            </button>
+          </div>
+        ) : null}
+        {settledSpendLabel ? (
+          <span data-ask-settled-spend="true" className="numeric whitespace-nowrap rounded-full border border-border bg-panel px-2 py-0.5 text-[11px] leading-4 text-secondary">
+            {settledSpendLabel}
+          </span>
+        ) : null}
+        {outsidePreservedVerified ? (
+          <span
+            data-ask-zero-outside-badge="true"
+            title={PIXEL_LOCK_COPY.zeroOutsideSentence}
+            className="whitespace-nowrap rounded-full border border-ask bg-ask-muted px-2 py-0.5 text-[11px] font-medium leading-4 text-primary"
+          >
+            {ASK_COPY.zeroOutsideBadge}
+          </span>
+        ) : null}
+      </div>
+    ) : null}
   </section>, host);
 }

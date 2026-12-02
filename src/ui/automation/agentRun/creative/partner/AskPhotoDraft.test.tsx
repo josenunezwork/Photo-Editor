@@ -322,3 +322,63 @@ it('shows native loupe pixels on demand and drops a capture when a different dra
   expect(keep).not.toHaveBeenCalled();
   expect(onDiscard).not.toHaveBeenCalled();
 });
+
+it('supports keyboard Before/After switching and Escape close in the 1:1 loupe plus optional Local/Enhanced, spend, and verified zero-outside pills', async () => {
+  const image = { beforeUrl: 'data:image/png;base64,AA==', afterUrl: 'data:image/png;base64,BB==', width: 192, height: 192 };
+  const capture = vi.fn(async () => image);
+  const onSelect = vi.fn();
+  const onKeepInteractionChange = vi.fn();
+  const input: AskDraftBarProps = {
+    name: 'Removed the badge',
+    keepLabel: ASK_COPY.keep,
+    onDiscard: vi.fn(),
+    discardDisabled: false,
+    beforeAvailable: true,
+    holding: false,
+    onHoldChange: vi.fn(),
+    keep: { canKeep: true, checking: false, pending: false, samePhoto: false, reason: null, failure: null, keep: vi.fn() },
+    spotlight: { frameId: 'f1', capture },
+    draftComparison: {
+      active: 'enhanced',
+      localLabel: 'Local ($0)',
+      enhancedLabel: 'Enhanced ($0.04)',
+      onSelect,
+    },
+    settledSpendLabel: '$0.04 of $0.50',
+    outsidePreservedVerified: true,
+    onKeepInteractionChange,
+  };
+  const rendered = render(<AskDraftBar {...input} />);
+  const meta = workspace.querySelector('[data-ask-draft-meta="true"]')!;
+  expect(meta).not.toBeNull();
+  expect(meta.className).toContain('absolute');
+  expect(meta.querySelector('[data-ask-settled-spend="true"]')?.textContent).toBe('$0.04 of $0.50');
+  expect(meta.querySelector('[data-ask-zero-outside-badge="true"]')?.textContent).toBe(ASK_COPY.zeroOutsideBadge);
+
+  // Keyboard ArrowLeft toggles between Enhanced and Local.
+  const toggleGroup = within(meta as HTMLElement).getByRole('group', { name: ASK_COPY.draftVersionGroup });
+  fireEvent.keyDown(toggleGroup, { key: 'ArrowLeft' });
+  expect(onSelect).toHaveBeenCalledExactlyOnceWith('local');
+
+  // 1:1 loupe supports Before/After buttons, ArrowRight keyboard toggle, and Escape closing back to the 1:1 button.
+  const loupeBtn = screen.getByRole('button', { name: ASK_COPY.seamLoupe });
+  fireEvent.click(loupeBtn);
+  await waitFor(() => expect(screen.getByRole('img', { name: ASK_COPY.seamLoupeAfter })).toBeTruthy());
+  const loupe = workspace.querySelector<HTMLElement>('[data-ask-seam-loupe="true"]')!;
+  fireEvent.click(within(loupe).getByRole('button', { name: ASK_COPY.seamLoupeBeforeTab }));
+  expect(screen.getByRole('img', { name: ASK_COPY.seamLoupeBefore }).getAttribute('src')).toBe(image.beforeUrl);
+  fireEvent.keyDown(loupe, { key: 'ArrowRight' });
+  expect(screen.getByRole('img', { name: ASK_COPY.seamLoupeAfter }).getAttribute('src')).toBe(image.afterUrl);
+  fireEvent.keyDown(loupe, { key: 'Escape' });
+  expect(loupeBtn.getAttribute('aria-pressed')).toBe('false');
+  expect(document.activeElement).toBe(loupeBtn);
+
+  // Keep hover tracking reports interaction cleanly; unverified draft omits zero-outside badge.
+  const keepBtn = workspace.querySelector<HTMLButtonElement>('[data-ask-keep="bar"]')!;
+  fireEvent.pointerEnter(keepBtn);
+  expect(onKeepInteractionChange).toHaveBeenLastCalledWith(true);
+  fireEvent.pointerLeave(keepBtn);
+  expect(onKeepInteractionChange).toHaveBeenLastCalledWith(false);
+  rendered.rerender(<AskDraftBar {...input} outsidePreservedVerified={false} />);
+  expect(workspace.querySelector('[data-ask-zero-outside-badge="true"]')).toBeNull();
+});

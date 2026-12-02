@@ -29,9 +29,19 @@ export const GENERAL_IMAGE_SEND_CARD_COPY = Object.freeze({
     const references = approvedReferenceCount > 0 ? `, along with ${countNoun(approvedReferenceCount, 'reference photo')}` : '';
     return `${service} may receive your whole photo or a crop${references}.`;
   },
+  /** Regional edits send only a crop around the marked area; whole-photo sends remain behind a separate click (ADR 0163). */
+  imageServiceCropRecipient: (name: string | null, approvedReferenceCount = 0) => {
+    const service = name ?? 'The image service';
+    const references = approvedReferenceCount > 0 ? `, along with ${countNoun(approvedReferenceCount, 'reference photo')}` : '';
+    return `${service} may receive a crop of your photo${references}. Whole-photo sends require a separate click.`;
+  },
+  cropFirstPill: 'Crop-first',
+  cropFirstPillDetail: 'Only a crop around the marked area leaves this device unless you approve the whole photo in a separate click.',
   /** Raw image-service identifier and hold terms kept inside What Is Shared (Details), never on the card face. */
   sharedImageServiceDetail: (rawServiceName: string, holdAmount: string) =>
     `Image service: ${rawServiceName} (up to ${holdAmount} held per image; you pay what the service reports).`,
+  sharedImageServiceRegionalDetail: (rawServiceName: string, cropHoldAmount: string, fullHoldAmount: string) =>
+    `Image service: ${rawServiceName} (up to ${cropHoldAmount} held per crop; whole-photo edits require a separate click and hold up to ${fullHoldAmount}; you pay what the service reports).`,
   referencePhotos: 'Reference Photos',
   addReferencePhoto: 'Add a Reference Photo',
   chooseFile: 'Choose a File…',
@@ -84,6 +94,7 @@ export function describeGeneralImageSendRecipients(input: Readonly<{
   imageServiceActive: boolean;
   serviceLabel: string | null;
   approvedReferenceNames?: readonly string[];
+  cropFirst?: boolean;
 }>): GeneralImageSendRecipientsDisclosure {
   const approvedNames = input.imageServiceActive
     ? Object.freeze((input.approvedReferenceNames ?? []).filter(name => name.trim().length > 0))
@@ -92,7 +103,9 @@ export function describeGeneralImageSendRecipients(input: Readonly<{
   return Object.freeze({
     plannerSentence: GENERAL_IMAGE_SEND_CARD_COPY.plannerRecipient(input.plannerLabel, input.plannerPaidLimit),
     imageServiceSentence: input.imageServiceActive
-      ? GENERAL_IMAGE_SEND_CARD_COPY.imageServiceRecipient(input.serviceLabel, count)
+      ? (input.cropFirst
+        ? GENERAL_IMAGE_SEND_CARD_COPY.imageServiceCropRecipient(input.serviceLabel, count)
+        : GENERAL_IMAGE_SEND_CARD_COPY.imageServiceRecipient(input.serviceLabel, count))
       : null,
     approvedReferenceNames: approvedNames,
     approvedReferenceCount: count,

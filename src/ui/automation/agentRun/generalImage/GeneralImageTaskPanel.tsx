@@ -19,7 +19,7 @@ import {
 import { GENERAL_IMAGE_CANDIDATE_COPY as CANDIDATE_COPY } from './generalImageCandidateCopy';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { GENERAL_IMAGE_COLLECTION_REVISION_COPY as REVISION_COPY } from './generalImageCollectionRevisionCopy';
-import { Suspense, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { GeneralImageCollectionHandoff } from './generalImageCollectionHandoff';
 import { GENERAL_IMAGE_COLLECTION_INDIVIDUAL_COPY as INDIVIDUAL_COPY, collectionIndividualRequestGoal } from './generalImageCollectionIndividualCopy';
 import { GENERAL_IMAGE_COLLECTION_LEARNING_COPY as LEARNING_COPY } from './generalImageCollectionLearningCopy';
@@ -38,7 +38,7 @@ import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGeneratio
 import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/automation/generalImage/client';
 import { GeneralImageRetry } from './GeneralImageRetry';
 import { GeneralImageFailedOptions } from './GeneralImageFailedOptions';
-import { GeneralImageCanvasProgress, GeneralImageCanvasQuickVersion, GeneralImageCanvasResult, type GeneralImageCanvasReview } from './GeneralImageCanvasResult';
+import { GeneralImageCanvasProgress, GeneralImageCanvasQuickVersion, GeneralImageCanvasResult, type GeneralImageCanvasReview, type GeneralImageDraftComparisonControl } from './GeneralImageCanvasResult';
 import { IMAGE_ENGINE_QUICK_PREVIEW_LABEL, imageEngineQuickVersionWords } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
 import { GENERAL_IMAGE_DELIVERY_GATE_STATUS_RETRY_COPY, generalImageDeliveryGateNoteCopy } from '@/lib/automation/generalImage/deliveryGateCopy';
 import { Dialog } from '@/ui/primitives/Dialog';
@@ -153,6 +153,19 @@ const MAX_ASSETS = 7;
 const DEFAULT_MODEL_ALLOWANCE_MICROS = 1_500_000;
 /** The first task's allowance covers Gemini's minimum reservation without raising worker caps. */
 const DEFAULT_IMAGE_ALLOWANCE_MICROS = 2_000_000;
+/** Quick Ask regional crop handoffs cap exposure at $0.50 while covering multiple $0.15 crop holds. */
+export const QUICK_ASK_REGIONAL_IMAGE_ALLOWANCE_MICROS = 500_000;
+export const REGIONAL_CROP_1K_HOLD_MICROS = 150_000;
+export const REGIONAL_CROP_2K_HOLD_MICROS = 200_000;
+
+/** Lowered per-image hold for regional crop-only sends; whole-photo sends always retain `service.maxCostMicrosPerCall`. */
+export function regionalImageHoldMicros(service: GeneralImageWorkerStatus['imageService']): number {
+  if (!service) return 0;
+  const regionalCap = service.provider === 'gemini' && /-2k-/u.test(service.executionRevision)
+    ? REGIONAL_CROP_2K_HOLD_MICROS
+    : REGIONAL_CROP_1K_HOLD_MICROS;
+  return Math.min(service.maxCostMicrosPerCall, regionalCap);
+}
 const ACTIVE = new Set<GeneralImageTaskView['phase']>(['planning', 'experimenting', 'reviewing', 'publishing']);
 const CORRECTABLE = new Set<GeneralImageTaskView['phase']>(['ready', 'partial', 'unsupported', 'needs-input']);
 function selectedCandidate(view: GeneralImageTaskView | null): GeneralImageCandidate | null { return view?.selectedCandidateId ? view.candidates.find(candidate => candidate.id === view.selectedCandidateId) ?? null : null; }
@@ -203,6 +216,9 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   // What the layers over the photo report as mounted; the panel repeats neither the result nor the photo while they are.
   const [resultLayerId, setResultLayerId] = useState<string | null>(null);
   const [resultSwapPending, setResultSwapPending] = useState(false);
+  const keepInteractingRef = useRef(false);
+  const [deferredUpgrade, setDeferredUpgrade] = useState<Readonly<{ taskId: string; revision: number; localId: string; enhancedId: string }> | null>(null);
+  const prevSelectedCandidateRef = useRef<Readonly<{ taskId: string | null; revision: number; id: string; isPaid: boolean }> | null>(null);
   const canvasReviewRef = useRef<GeneralImageCanvasReview | null>(null);
   const upscaleSteps = useRef<Readonly<{
     reference: Readonly<{ width: number; height: number }>;
@@ -307,6 +323,11 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const [imageServiceChoice, setImageServiceChoice] = useState<boolean | null>(null);
   const [pace, setPace] = useState<GeneralImagePace>(expressSetup?.pace ?? 'until-accepted');
   const [imageAllowanceLimit, setMaxCostMicros] = useState(expressSetup?.allowImageServices ? expressSetup.maxImageCostMicros : DEFAULT_IMAGE_ALLOWANCE_MICROS);
+  const allowanceEditedByUser = useRef(false);
+  const updateUserImageAllowance = (micros: number) => {
+    allowanceEditedByUser.current = true;
+    setMaxCostMicros(micros);
+  };
   const [expressNotice, setExpressNotice] = useState<string | null>(null);
   const [maxModelCostMicros, setMaxModelCostMicros] = useState(expressSetup?.maxModelCostMicros ?? DEFAULT_MODEL_ALLOWANCE_MICROS);
   const [allowance, setAllowance] = useState<number | null>(null);
@@ -329,6 +350,8 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     && (typeof startedImageChoice === 'boolean' ? startedImageChoice : (imageServiceChoice ?? (!sourceSeed && defaultImageServices)));
   const maxCostMicros = allowImageServices ? imageAllowanceLimit : 0;
   const editorDocument = useEditorStore(state => state.document);
+  const activeSelection = useEditorStore(store => store.document?.selection ?? null);
+  const activeAskArea = useActiveAskArea(editorDocument);
   const keptStep = state.view?.steps.at(-1);
   const keptUndone = keptUndo.undone || state.view?.phase === 'published' && !!keptStep && editorDocument?.id === keptStep.binding.documentId && !findLayerById(editorDocument.layers, keptStep.layerId);
 
@@ -336,6 +359,22 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const currentReferenceIntake = useRef({ source, sourceCapture, assets, worker: state.worker, allowImageServices });
   currentReferenceIntake.current = { source, sourceCapture, assets, worker: state.worker, allowImageServices };
   const preparedTaskAssets = useMemo(() => sourceCapture ? taskAssetsForCapture(assets, sourceCapture) : null, [assets, sourceCapture]);
+  const mask = preparedTaskAssets?.find(asset => asset.role === 'mask') ?? assets.find(asset => asset.role === 'mask') ?? null;
+  const sendMaskAsset = sourceCapture?.selectionMask ?? mask;
+  const hasRegionalAreaScope = Boolean(
+    sourceCapture?.areaEdit
+    || sourceCapture?.selectionMask
+    || sourceCapture?.canonicalRegionKey
+    || mask
+    || activeAskArea.hasArea
+    || activeSelection,
+  );
+  const cardRegionalCropScope = Boolean(cardActive && hasRegionalAreaScope);
+  const quickAskRegionalDefault = Boolean(confirmFromAsk && cardRegionalCropScope && !expressSetup?.allowImageServices);
+  useEffect(() => {
+    if (state.view?.taskId || expressSetup?.allowImageServices || allowanceEditedByUser.current) return;
+    setMaxCostMicros(quickAskRegionalDefault ? QUICK_ASK_REGIONAL_IMAGE_ALLOWANCE_MICROS : DEFAULT_IMAGE_ALLOWANCE_MICROS);
+  }, [state.view?.taskId, expressSetup?.allowImageServices, quickAskRegionalDefault]);
   const methodRetrievalContext = useMemo(() => ({ goal, referenceCount: assets.filter(asset => asset.role === 'reference').length,
     ...(state.worker?.methodSupportSet ? { methodSupportSet: state.worker.methodSupportSet } : {}),
     ...(state.worker?.methodPreparedReference ? { methodPreparedReference: state.worker.methodPreparedReference } : {}),
@@ -349,6 +388,49 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `pair` is redeclared on render and does not trigger a readiness change.
   }, [connection, state.view?.taskId, state.worker]);
   const selected = selectedCandidate(state.view);
+  const isPaidDraftCandidate = (candidate: GeneralImageCandidate | null): boolean =>
+    Boolean(candidate && state.controller?.followupCandidateLineage?.(candidate.id)?.isPaidImageCandidate);
+  useLayoutEffect(() => {
+    const taskId = state.view?.taskId ?? null;
+    const revision = state.view?.intentRevision ?? -1;
+    const prev = prevSelectedCandidateRef.current;
+    const nextIsPaid = isPaidDraftCandidate(selected);
+    if (
+      taskId !== null
+      && selected !== null
+      && prev !== null
+      && prev.taskId === taskId
+      && prev.revision === revision
+      && prev.id !== selected.id
+      && !prev.isPaid
+      && nextIsPaid
+      && keepInteractingRef.current
+      && state.view?.candidates.some(entry => entry.id === prev.id)
+    ) {
+      // Background paid upgrades wait calmly while the person is hovering or focusing Keep on the local draft.
+      setDeferredUpgrade({ taskId, revision, localId: prev.id, enhancedId: selected.id });
+    } else if (
+      deferredUpgrade
+      && (
+        deferredUpgrade.taskId !== taskId
+        || deferredUpgrade.revision !== revision
+        || !state.view?.candidates.some(entry => entry.id === deferredUpgrade.localId)
+        || (selected !== null && selected.id !== deferredUpgrade.enhancedId)
+      )
+    ) {
+      setDeferredUpgrade(null);
+    }
+    prevSelectedCandidateRef.current = selected ? { taskId, revision, id: selected.id, isPaid: nextIsPaid } : null;
+  // Re-evaluates only when selection, task, or candidate list changes.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.view?.taskId, state.view?.intentRevision, selected?.id, state.view?.candidates.length]);
+  const deferredLocalCandidate = deferredUpgrade
+    && state.view?.taskId === deferredUpgrade.taskId
+    && state.view.intentRevision === deferredUpgrade.revision
+    && selected?.id === deferredUpgrade.enhancedId
+    ? state.view.candidates.find(entry => entry.id === deferredUpgrade.localId) ?? null
+    : null;
+  const presentedSelected = deferredLocalCandidate ?? selected;
   // An engine-only request carried from Ask shows the device's own version on the photo as soon as it is sent, dimmed
   // and labelled, so the photo answers within a second; the engine's first partial or result replaces it for good.
   const [quickVersion, setQuickVersion] = useState<Readonly<{ url: string; documentId: string; revision: number }> | null>(null);
@@ -412,7 +494,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const liveTaskId = state.view?.taskId ?? null;
   const liveDeadlineAt = state.view?.deadlineAt ?? null;
   const livePhase = state.view?.phase ?? 'idle';
-  const selectedCandidateId = selected?.id ?? null;
+  const selectedCandidateId = presentedSelected?.id ?? null;
   const resultOnPhoto = resultLayerId !== null && resultLayerId === selectedCandidateId;
   const stageOnPhoto = ACTIVE.has(livePhase) ? progressLayerShown : resultOnPhoto;
   // MAGIC1 A1 addition C: after Keep the view is "Kept." with Undo. A Details disclosure remembered open from earlier
@@ -492,14 +574,15 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     }
     return null;
   }, [allowImageServices, effectiveAllowance, imageService, ledgerBlockedReason, state.view]);
-  const holdSummaryFor = (entry: GeneralImagePaidEntryPointId) => pendingPaidActionSummary({
+  const holdSummaryFor = (entry: GeneralImagePaidEntryPointId, perImageMicros: number | null = imageService?.maxCostMicrosPerCall ?? null) => pendingPaidActionSummary({
     entry,
     allowImageServices,
-    perImageMicros: imageService?.maxCostMicrosPerCall ?? null,
+    perImageMicros,
     view: state.view,
   });
-  const startHoldSummary = holdSummaryFor('start');
-  const sendCardHoldSummary = holdSummaryFor('send-card');
+  const regionalPerImageMicros = imageService ? regionalImageHoldMicros(imageService) : null;
+  const startHoldSummary = holdSummaryFor('start', hasRegionalAreaScope ? regionalPerImageMicros : (imageService?.maxCostMicrosPerCall ?? null));
+  const sendCardHoldSummary = holdSummaryFor('send-card', cardRegionalCropScope ? regionalPerImageMicros : (imageService?.maxCostMicrosPerCall ?? null));
   const letItSeeHoldSummary = holdSummaryFor('let-it-see');
   const failureRetryHoldSummary = holdSummaryFor('failure-retry');
   const startAgainHoldSummary = holdSummaryFor('start-again');
@@ -515,8 +598,11 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const startAllowanceDisabledReason = (requestedCount: 1 | 3): string | null => {
     // Only an unreadable ledger disables Start; a launch-time lock lets the disclosed Start reach the worker's lock retry.
     if (allowImageServices && ledgerUnreadableReason) return ledgerUnreadableReason;
-    if (allowImageServices && imageService && !generalImageCandidateCostFits(requestedCount, imageService.maxCostMicrosPerCall, activeRemainingAllowance)) {
-      return generalImageAllowanceInsufficientReason(activeRemainingAllowance, activeAssignmentAllowance, requestedCount * imageService.maxCostMicrosPerCall, requestedCount);
+    const perImageHold = requestedCount === 1 && hasRegionalAreaScope && imageService
+      ? regionalImageHoldMicros(imageService)
+      : (imageService?.maxCostMicrosPerCall ?? 0);
+    if (allowImageServices && imageService && !generalImageCandidateCostFits(requestedCount, perImageHold, activeRemainingAllowance)) {
+      return generalImageAllowanceInsufficientReason(activeRemainingAllowance, activeAssignmentAllowance, requestedCount * perImageHold, requestedCount);
     }
     return null;
   };
@@ -970,12 +1056,18 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     }
   }
   async function keepCandidate(review?: 'human', finishWith?: GeneralImageFinishTool) {
-    if (!state.controller || state.controller !== currentController.current || !state.view || !selected || resultSwapPending) return;
+    const targetCandidate = presentedSelected;
+    if (!state.controller || state.controller !== currentController.current || !state.view || !targetCandidate || resultSwapPending) return;
+    // If a paid upgrade arrived while hovering Keep on the local draft, re-select the displayed local draft before keeping.
+    if (deferredLocalCandidate && targetCandidate.id === deferredLocalCandidate.id) {
+      state.controller.selectCandidate(targetCandidate.id);
+      setDeferredUpgrade(null);
+    }
     // The controller can advance before React presents its new selection. Keep must apply the result the person saw.
     const live = state.controller.getSnapshot();
     const liveSelected = selectedCandidate(live);
     if (live.taskId !== state.view.taskId || live.intentRevision !== state.view.intentRevision || live.transitionPending
-      || liveSelected?.id !== selected.id || liveSelected.pixels !== selected.pixels
+      || liveSelected?.id !== targetCandidate.id || liveSelected.pixels !== targetCandidate.pixels
       || !canKeepGeneralImageSelection({ view: live, selected: liveSelected })) return;
     const beforeDocumentId = useEditorStore.getState().document?.id;
     if (finishWith && (!beforeDocumentId || revisionHandoff || activeCollectionHandoff
@@ -989,7 +1081,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       // MAGIC1 E4: Undo is offered only for the one command this Keep added, while it is the newest in History.
       if (mounted.current && publication?.status === 'published') {
         const admitted = keptUndo.admit(historyBefore, publication.layerId);
-        if (admitted && (selected.upscale || selected.frame)) {
+        if (admitted && (targetCandidate.upscale || targetCandidate.frame)) {
           const editor = useEditorStore.getState();
           if (editor.viewportFollowsCanvas) editor.fitToWindow();
         }
@@ -997,7 +1089,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
           useEditorStore.getState().setActiveTool(finishWith);
         }
         if (onComplete && !activeCollectionHandoff) onComplete({
-          outcome: 'kept', before: historyBefore, layerId: publication.layerId, ...(selected.upscale ? { upscale: true } : {}),
+          outcome: 'kept', before: historyBefore, layerId: publication.layerId, ...(targetCandidate.upscale ? { upscale: true } : {}),
         });
       }
     }
@@ -1224,6 +1316,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     setSelectionNeedsRecapture(false);
     setSharePreviews(false);
     setImageServiceChoice(null);
+    allowanceEditedByUser.current = false;
     setMaxCostMicros(DEFAULT_IMAGE_ALLOWANCE_MICROS);
     setExpressNotice(null);
     setMaxModelCostMicros(DEFAULT_MODEL_ALLOWANCE_MICROS);
@@ -1337,7 +1430,9 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     : startNonAllowanceDisabledReason === ENGINE_CONNECTION_COPY.modelMissing || startNonAllowanceDisabledReason === COPY.noSource || startNonAllowanceDisabledReason === COPY.preparingTask || startNonAllowanceDisabledReason === COPY.unavailable
       ? null
       : startNonAllowanceDisabledReason;
-  const cardRequiredImageHoldMicros = allowImageServices && imageService ? imageService.maxCostMicrosPerCall : 0;
+  const cardRequiredImageHoldMicros = allowImageServices && imageService
+    ? (cardRegionalCropScope ? regionalImageHoldMicros(imageService) : imageService.maxCostMicrosPerCall)
+    : 0;
   const cardRememberedAllowanceBelowHold = Boolean(
     expressSetup?.allowImageServices
     && allowImageServices
@@ -1452,9 +1547,6 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const expectedDurationLabel = expectedEngineDurationLabel(state.worker);
   const followups = generalImageFollowups(state.controller);
   const refiningResult = !!followups?.snapshot().count && !!view && !['needs-input', 'stopped', 'expired', 'failed'].includes(view.phase);
-  const mask = preparedTaskAssets?.find(asset => asset.role === 'mask') ?? assets.find(asset => asset.role === 'mask') ?? null;
-  const activeSelection = useEditorStore(store => store.document?.selection ?? null);
-  const activeAskArea = useActiveAskArea(editorDocument);
   useEffect(() => {
     if (markedAnswerKey && markedAnswerKey === areaAnswerKey && activeAskArea.source === 'ask') {
       markedAreaButton.current?.focus({ preventScroll: true });
@@ -1580,7 +1672,6 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     }, 0);
     return () => window.clearTimeout(timer);
   }, [initialGoal, localFrameCapture]);
-  const sendMaskAsset = sourceCapture?.selectionMask ?? mask;
   const [sendRegionOverlayUrl, setSendRegionOverlayUrl] = useState<string | null>(null);
   useEffect(() => {
     if (!cardActive || !sendMaskAsset) { setSendRegionOverlayUrl(null); return undefined; }
@@ -1620,10 +1711,37 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       : editorDocument
         ? { width: editorDocument.width, height: editorDocument.height }
         : null;
-  const selectedScopeSentence = generalImageResultScopeSentence(selected, {
+  const selectedScopeSentence = generalImageResultScopeSentence(presentedSelected, {
     documentDimensions: previewDocumentDimensions,
     canonicalRegion: sourceCapture?.canonicalRegion ?? null,
   });
+  const currentTurnDrafts = view
+    ? view.candidates.filter(candidate => !candidate.localVariant && candidate.hardChecks === 'passed' && candidate.reviewRevision === view.intentRevision)
+    : [];
+  const localDraftCandidate = [...currentTurnDrafts].reverse().find(candidate => !isPaidDraftCandidate(candidate)) ?? null;
+  const enhancedDraftCandidate = [...currentTurnDrafts].reverse().find(candidate => isPaidDraftCandidate(candidate)) ?? null;
+  const draftSettledMicros = view
+    ? (view.spendSnapshot ? view.spendSnapshot.settledMicros + (view.spendSnapshot.unmatchedMicros ?? 0) : view.imageCostMicros)
+    : 0;
+  const draftSpendCapMicros = effectiveAllowance ?? maxCostMicros;
+  const draftSettledSpendLabel = view && presentedSelected && (draftSettledMicros > 0 || (allowImageServices && !ACTIVE.has(view.phase))) && draftSpendCapMicros > 0
+    ? RESULT_COPY.settledSpendOfCap(generalImageMoney(draftSettledMicros), generalImageMoney(draftSpendCapMicros))
+    : null;
+  const draftComparison: GeneralImageDraftComparisonControl | null = localDraftCandidate && enhancedDraftCandidate && presentedSelected
+    ? {
+        active: isPaidDraftCandidate(presentedSelected) ? 'enhanced' : 'local',
+        localLabel: RESULT_COPY.localDraftToggle,
+        enhancedLabel: draftSettledMicros > 0
+          ? RESULT_COPY.enhancedDraftToggle(generalImageMoney(draftSettledMicros))
+          : RESULT_COPY.enhancedDraftReady,
+        enhancedPending: deferredLocalCandidate !== null,
+        onSelect: mode => {
+          setDeferredUpgrade(null);
+          state.controller?.selectCandidate(mode === 'local' ? localDraftCandidate.id : enhancedDraftCandidate.id);
+        },
+      }
+    : null;
+  const outsidePreservedVerified = selectedScopeSentence?.kind === 'locked';
   const keptScopeStep = view?.phase === 'published'
     ? (view.steps.find(step => step.taskId === view.taskId && step.candidateId === selected?.id) ?? keptStep ?? null)
     : null;
@@ -1658,9 +1776,12 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     if (!allowed) {
       setApprovedImageReferenceIds(new Set());
     } else {
-      const minHold = state.worker?.imageService?.maxCostMicrosPerCall ?? 0;
+      const minHold = cardRegionalCropScope
+        ? regionalImageHoldMicros(state.worker?.imageService ?? null)
+        : (state.worker?.imageService?.maxCostMicrosPerCall ?? 0);
+      const fallbackLimit = quickAskRegionalDefault ? QUICK_ASK_REGIONAL_IMAGE_ALLOWANCE_MICROS : DEFAULT_IMAGE_ALLOWANCE_MICROS;
       if (imageAllowanceLimit === 0 || (minHold > 0 && imageAllowanceLimit < minHold)) {
-        setMaxCostMicros(Math.max(DEFAULT_IMAGE_ALLOWANCE_MICROS, minHold));
+        setMaxCostMicros(Math.max(fallbackLimit, minHold));
       }
     }
   }
@@ -1696,7 +1817,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     onRemoveAsset: removeAsset, loadingAsset, sharePreviews, onSharePreviewsChange: setSharePreviews,
     allowImageServices, onAllowImageServicesChange: changeAllowImageServices, maxCostMicros,
     maxModelCostMicros, onMaxModelCostMicrosChange: setMaxModelCostMicros,
-    onMaxCostMicrosChange: setMaxCostMicros, costDisclosure, onPaceChange: changePace, goalInputRef: goalInput,
+    onMaxCostMicrosChange: updateUserImageAllowance, costDisclosure, onPaceChange: changePace, goalInputRef: goalInput,
   };
 
   // After Keep the photo is the result: the comparison and attempt detail move into Details (MAGIC1 E4).
@@ -1862,8 +1983,9 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
             allowImageServices={allowImageServices}
             onAllowImageServicesChange={changeAllowImageServices}
             maxImageCostMicros={maxCostMicros}
-            onMaxImageCostMicrosChange={setMaxCostMicros}
+            onMaxImageCostMicrosChange={updateUserImageAllowance}
             requiredImageHoldMicros={cardRequiredImageHoldMicros}
+            regionalCropScope={cardRegionalCropScope}
             rememberedAllowance={cardRememberedAllowanceBelowHold}
             typicalImageMicros={typicalImageMicros}
             remainingImageAllowanceMicros={activeRemainingAllowance}
@@ -2027,7 +2149,45 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
               {upscaleAdvice ? <p data-general-image-upscale-advice="true" role="status" className="text-[12px] leading-5 text-secondary">{upscaleAdvice}</p> : null}
               {view.humanCandidates && view.humanCandidateBatch?.failures?.length && view.notice?.kind !== 'image-provider-refused' && !ACTIVE.has(view.phase) ? <GeneralImageFailedOptions failures={view.humanCandidateBatch.failures} cost={state.worker?.imageService?.maxCostMicrosPerCall} remaining={(allowance ?? 0) - view.imageCostMicros} busy={!!view.transitionPending} onRetry={option => void state.controller?.retryFailedOption?.(option)} /> : null}
               {retryOpen && (view.phase === 'ready' || view.phase === 'partial') && selected ? <GeneralImageRetry busy={view.transitionPending || resultSwapPending} imageHoldNotice={canvasCorrectionHoldSummary ?? imageHoldCopy} blockedReason={continuationDisabledReason} onCorrection={text => { sendDirection(text); setRetryOpen(false); }} /> : null}
-              {(view.phase === 'ready' || view.phase === 'partial') && selected && selectedScopeSentence ? <p data-general-image-area-preserved={selectedScopeSentence.kind === 'locked' ? 'true' : undefined} data-general-image-whole-photo-result={selectedScopeSentence.kind === 'whole-photo' ? 'true' : undefined} className="text-[12px] leading-4 text-secondary">{selectedScopeSentence.text}</p> : null}
+              {!resultOnPhoto && (view.phase === 'ready' || view.phase === 'partial' || view.phase === 'held') && presentedSelected && (draftComparison || draftSettledSpendLabel) ? (
+                <div data-general-image-panel-draft-meta="true" className="flex flex-wrap items-center gap-2">
+                  {draftComparison ? (
+                    <div
+                      role="group"
+                      aria-label={RESULT_COPY.draftVersionGroup}
+                      data-general-image-draft-toggle="true"
+                      className="inline-flex items-center rounded-full border border-border bg-panel-raised p-0.5"
+                    >
+                      <button
+                        type="button"
+                        data-general-image-draft-choice="local"
+                        aria-pressed={draftComparison.active === 'local'}
+                        disabled={loadingAsset || pairing || starting || !!view.transitionPending}
+                        className={`focus-ring whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] leading-4 ${draftComparison.active === 'local' ? 'bg-ask-muted font-medium text-primary' : 'text-secondary hover:text-primary'}`}
+                        onClick={() => draftComparison.onSelect('local')}
+                      >
+                        {draftComparison.localLabel}
+                      </button>
+                      <button
+                        type="button"
+                        data-general-image-draft-choice="enhanced"
+                        aria-pressed={draftComparison.active === 'enhanced'}
+                        disabled={loadingAsset || pairing || starting || !!view.transitionPending}
+                        className={`focus-ring whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] leading-4 ${draftComparison.active === 'enhanced' ? 'bg-ask-muted font-medium text-primary' : 'text-secondary hover:text-primary'}`}
+                        onClick={() => draftComparison.onSelect('enhanced')}
+                      >
+                        {draftComparison.enhancedLabel}
+                      </button>
+                    </div>
+                  ) : null}
+                  {draftSettledSpendLabel ? (
+                    <span data-general-image-settled-spend="true" className="numeric whitespace-nowrap rounded-full border border-border bg-panel-raised px-2 py-0.5 text-[11px] leading-4 text-secondary">
+                      {draftSettledSpendLabel}
+                    </span>
+                  ) : null}
+                </div>
+              ) : null}
+              {(view.phase === 'ready' || view.phase === 'partial') && presentedSelected && selectedScopeSentence ? <p data-general-image-area-preserved={selectedScopeSentence.kind === 'locked' ? 'true' : undefined} data-general-image-whole-photo-result={selectedScopeSentence.kind === 'whole-photo' ? 'true' : undefined} className="text-[12px] leading-4 text-secondary">{selectedScopeSentence.text}</p> : null}
               {(view.phase === 'ready' || view.phase === 'partial') && selected && scaledRasterResult ? <p data-general-image-lower-resolution="true" className="text-[12px] leading-4 text-secondary">{RESULT_COPY.lowerResolutionChangedAreas}</p> : null}
               {(view.phase === 'ready' || view.phase === 'partial') && selected && deliveryGateNotes.length > 0 ? deliveryGateNotes.map(note => <p key={note} data-general-image-delivery-gate-note="true" role="status" className="text-[12px] leading-4 text-secondary">{note}</p>) : null}
               {(view.phase === 'ready' || view.phase === 'partial') && selected?.reviewRevision === view.intentRevision
@@ -2225,20 +2385,27 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         groundingHoldSummary={questionAnswerHoldSummary}
         groundingPicks={view.phase === 'needs-input' ? view.groundingQuestion?.picks : undefined}
         onPickGrounding={view.phase === 'needs-input' && !view.transitionPending ? answerGroundingPick : undefined} /> : null}
-      {view && selected && sourceCapture && (['ready', 'partial', 'held', 'planning', 'experimenting', 'reviewing', 'publishing', 'stopped'].includes(view.phase)) ? <GeneralImageCanvasResult key={view.taskId}
+      {view && presentedSelected && sourceCapture && (['ready', 'partial', 'held', 'planning', 'experimenting', 'reviewing', 'publishing', 'stopped'].includes(view.phase)) ? <GeneralImageCanvasResult key={view.taskId}
         reviewRef={canvasReviewRef}
-        options={view.humanCandidates ? <GeneralImageCandidateFilmstrip compact candidates={view.candidates} selectedId={selected.id} busy={loadingAsset || pairing || view.transitionPending} onSelect={id => state.controller?.selectCandidate(id)} onTryMore={() => void state.controller?.tryThreeMore?.()} cost={state.worker?.imageService?.maxCostMicrosPerCall} canTryMore={view.notice?.kind !== 'image-provider-refused' && !ACTIVE.has(view.phase) && generalImageCandidateCostFits(3, state.worker?.imageService?.maxCostMicrosPerCall, (allowance ?? 0) - view.imageCostMicros)} /> : localOptions.length > 1 ? <GeneralImageCandidateFilmstrip compact local candidates={localOptions}
-          selectedId={selected.id} busy={loadingAsset || pairing || view.transitionPending || ACTIVE.has(view.phase)}
+        options={view.humanCandidates ? <GeneralImageCandidateFilmstrip compact candidates={view.candidates} selectedId={presentedSelected.id} busy={loadingAsset || pairing || view.transitionPending} onSelect={id => state.controller?.selectCandidate(id)} onTryMore={() => void state.controller?.tryThreeMore?.()} cost={state.worker?.imageService?.maxCostMicrosPerCall} canTryMore={view.notice?.kind !== 'image-provider-refused' && !ACTIVE.has(view.phase) && generalImageCandidateCostFits(3, state.worker?.imageService?.maxCostMicrosPerCall, (allowance ?? 0) - view.imageCostMicros)} /> : localOptions.length > 1 ? <GeneralImageCandidateFilmstrip compact local candidates={localOptions}
+          selectedId={presentedSelected.id} busy={loadingAsset || pairing || view.transitionPending || ACTIVE.has(view.phase)}
           onSelect={id => state.controller?.selectCandidate(id)} /> : localAlternative && state.controller?.openLocalAlternatives ? (
             <button type="button" className={ASK_CONTROL_CLASS} disabled={localAlternative.loading || loadingAsset || pairing || view.transitionPending}
-              onClick={() => void state.controller?.openLocalAlternatives?.(selected.id).catch(() => { /* The active draft remains available. */ })}>
+              onClick={() => void state.controller?.openLocalAlternatives?.(presentedSelected.id).catch(() => { /* The active draft remains available. */ })}>
               {localAlternative.loading ? CANDIDATE_COPY.preparingAlternative : CANDIDATE_COPY.showAlternative}
             </button>
           ) : undefined}
-        candidateId={selected.id} framed={selected.frame !== undefined} pixels={selected.upscale || selected.frame ? selected.pixels : (sourceCapture.areaEdit || sourceCapture.scaledPhoto?.downscaled ? followups?.pixels() : followups?.preview()) ?? selected.pixels} documentId={sourceCapture.binding.documentId}
+        candidateId={presentedSelected.id} framed={presentedSelected.frame !== undefined} pixels={presentedSelected.upscale || presentedSelected.frame ? presentedSelected.pixels : (sourceCapture.areaEdit || sourceCapture.scaledPhoto?.downscaled ? followups?.pixels() : followups?.preview()) ?? presentedSelected.pixels} documentId={sourceCapture.binding.documentId}
         sourceCapture={sourceCapture}
+        draftComparison={draftComparison}
+        settledSpendLabel={draftSettledSpendLabel}
+        outsidePreservedVerified={outsidePreservedVerified}
+        loupeSource={view.source}
+        loupeLocalPixels={localDraftCandidate?.pixels ?? null}
+        loupeEnhancedPixels={enhancedDraftCandidate?.pixels ?? null}
+        onKeepInteractionChange={interacting => { keepInteractingRef.current = interacting; }}
         holdReveal={holdReveal}
-        focusedDoubt={focusedDoubt && focusedDoubt.candidateId === selected.id ? focusedDoubt : null}
+        focusedDoubt={focusedDoubt && focusedDoubt.candidateId === presentedSelected.id ? focusedDoubt : null}
         keeping={view.phase === 'publishing'}
         onPresentedChange={setResultLayerId}
         onSwapPendingChange={setResultSwapPending}
@@ -2246,9 +2413,9 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         keepDescriptionId={`${id}-selected-candidate`}
         keepLabel={COPY.keep}
         criticWarning={criticWarning}
-        keepBlockedReason={keepCheckMessage ?? (canKeepGeneralImageSelection({ selected, view }) ? null : selected.hardChecks === 'failed' ? selected.reviewSummary : RESULT_COPY.checkFailed)}
+        keepBlockedReason={keepCheckMessage ?? (canKeepGeneralImageSelection({ selected: presentedSelected, view }) ? null : presentedSelected.hardChecks === 'failed' ? presentedSelected.reviewSummary : RESULT_COPY.checkFailed)}
         busy={loadingAsset || pairing || starting || view.transitionPending}
-        onKeep={() => void keepCandidate(selected.review === 'accepted' && selected.reviewRevision === view.intentRevision ? undefined : 'human')}
+        onKeep={() => void keepCandidate(presentedSelected.review === 'accepted' && presentedSelected.reviewRevision === view.intentRevision ? undefined : 'human')}
         onTryAgain={reason => sendDirection(reason)}
         correctionHoldSummary={canvasCorrectionHoldSummary ?? imageHoldCopy}
         correctionBlockedReason={continuationDisabledReason}
