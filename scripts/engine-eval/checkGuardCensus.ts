@@ -30,9 +30,9 @@ if (values.reconstruct && values.reconstruct !== 'r03-miss' && values.reconstruc
 }
 const trace = installGuardTrace();
 const [{ groundCase, rehearsalMaskMode }, { groundingFixture, groundingRecipes, runGrounding },
-  { retainedPositiveIds, replayRetainedPositive, replayNoOp, replayOverlayCompletion }, { replayDeliveryGate }, { auditNeighbourPixels }, { replayWorkerInput, censusWorkerRows }, { wave4CensusCases }] = await Promise.all([
+  { retainedPositiveIds, replayRetainedPositive, replayNoOp, replayOverlayCompletion }, { replayDeliveryGate }, { auditNeighbourPixels }, { replayWorkerInput, censusWorkerRows }, { wave4CensusCases }, { collectCoreFlowGuardCounters, CORE_FLOW_GUARD_IDS, coreFlowCensusCases, isNonVacuousGuardTriple }] = await Promise.all([
   import('./rehearseStructuredRemoval'), import('./neighbourAttackGrounding'), import('./retainedGuardReplays'),
-  import('./guardCensusDelivery'), import('./neighbourAttackHarness'), import('./guardCensusWorker'), import('./guardCensusWave4'),
+  import('./guardCensusDelivery'), import('./neighbourAttackHarness'), import('./guardCensusWorker'), import('./guardCensusWave4'), import('./guardCensusCoreFlow'),
 ]);
 const cases: GuardCase[] = [];
 const workerInputs: NonNullable<ReturnType<typeof replayWorkerInput>>[] = [];
@@ -138,6 +138,9 @@ try {
   for (const item of wave4CensusCases) {
     await observe(item.id, item.bank, item.expected, item.run);
   }
+  for (const item of coreFlowCensusCases) {
+    await observe(item.id, item.bank, item.expected, item.run);
+  }
 
   if (!values['controls-only']) {
     replayWorkerRows = censusWorkerRows(workerInputs);
@@ -190,8 +193,14 @@ try {
   ]));
   const requiredTargets = trackedTargets.filter(name => !values['controls-only'] || name !== '_uot_fit_drop_shadow');
   const uncovered = values.only ? [] : requiredTargets.filter(name => executedCells[name] === 0);
+  const guardCounters = values.only ? undefined : await collectCoreFlowGuardCounters();
+  const vacuousGuards = guardCounters
+    ? CORE_FLOW_GUARD_IDS.filter(id => !isNonVacuousGuardTriple(guardCounters[id]))
+    : [];
   const revision = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-  const report = { revision, reference: values.baseline ?? 'e68f9b9f3', failures, executedCells, uncovered, predicates, cases, replayWorkerRows,
+  const report = { revision, reference: values.baseline ?? 'e68f9b9f3', failures, executedCells, uncovered,
+    ...(guardCounters ? { guardCounters, vacuousGuards } : {}),
+    predicates, cases, replayWorkerRows,
     observations: Object.fromEntries([...trace.cases].map(([id, counts]) => [id, Object.fromEntries(counts)])) };
   if (values.out) await writeFile(await developmentPath(values.out, true),
     JSON.stringify(report) + '\n');
@@ -199,7 +208,10 @@ try {
   for (const item of newUnexpected) process.stderr.write(JSON.stringify(item) + '\n');
   process.stderr.write(`Guard census: ${cases.length} cases, ${predicates.length} predicates, ${predicates.filter(item => item.ordinary).length} fire on ordinary inputs, ${predicates.filter(item => item.neverFired).length} never fire (${predicates.filter(item => item.unexercised).length} unexercised), ${targetPositiveHits} retained target hits, ${unexpected.length} open findings (${newUnexpected.length} new).\n`);
   process.stderr.write(`Guard execution cells: ${JSON.stringify(executedCells)}. Missing: ${uncovered.join(', ') || 'none'}.\n`);
-  if (newUnexpected.length || failures.missingTargetHits.length || uncovered.length) process.exitCode = 1;
+  if (guardCounters) {
+    process.stderr.write(`Core-flow guard counters: ${CORE_FLOW_GUARD_IDS.length - vacuousGuards.length}/${CORE_FLOW_GUARD_IDS.length} non-vacuous. Vacuous: ${vacuousGuards.join(', ') || 'none'}.\n`);
+  }
+  if (newUnexpected.length || failures.missingTargetHits.length || uncovered.length || vacuousGuards.length) process.exitCode = 1;
 } finally {
   trace.close();
 }

@@ -1,7 +1,13 @@
-/** Compare complete engine guard receipts against the committed main ceilings. */
+/** Compare complete engine guard receipts against the committed main ceilings and non-vacuous counter floors. */
 import { readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import {
+  CORE_FLOW_GUARD_IDS,
+  isNonVacuousGuardTriple,
+  type CoreFlowGuardId,
+  type GuardCounterTriple,
+} from './guardCensusCoreFlow';
 import { developmentPath } from './removalPhysicsBank';
 
 export const CENSUS_EXECUTION_TARGETS = [
@@ -11,13 +17,25 @@ export const CENSUS_EXECUTION_TARGETS = [
   'corroboratesBoundaryFlux',
   'memoizeWorkerSources',
   'parseReviewModelResponse',
-  'renderPerceptualBracket',
+  'bracketSlotOrder',
   'prepareSubjectRecolor',
   'selectSubjectCutoutEdge',
   'createTasteExperimentV1',
   'readComparativeSteeringV1',
   'computePeakRiskWindows',
   'steerComparativeDraft',
+  'computePhotoPhysicsProfile',
+  'canExecuteNativeRoi',
+  'detectNeutralOverlayStrokes',
+  'fitRailExtrusion',
+  'fitSilhouetteFacet',
+  'executeMarkReplaceSandwich',
+  'parseBlendSpec',
+  'screenedPoissonBlend',
+  'decontaminateMatteRim',
+  'applyExteriorRingGrain',
+  'detectDamage',
+  'repairSurgicalDamage',
 ] as const;
 
 export const REQUIRED_GUARD_TARGETS = [
@@ -39,10 +57,18 @@ export interface GuardCounts {
   readonly replayCases: number;
   readonly physicsCases: number;
   readonly executed: Readonly<Record<string, number>>;
+  readonly guardCounters?: Readonly<Partial<Record<CoreFlowGuardId, GuardCounterTriple>>>;
   readonly failures: Readonly<{ neighbours: readonly string[]; worker: readonly string[]; census: readonly string[] }>;
 }
 
-export type GuardCeilings = Omit<GuardCounts, 'executed'> & { readonly revision: string };
+export type GuardCeilings = Omit<GuardCounts, 'executed' | 'guardCounters'> & { readonly revision: string };
+
+export interface GuardRatchetFloorSpec {
+  readonly schema: 1;
+  readonly revision: string;
+  readonly executionFloors: Readonly<Record<typeof REQUIRED_GUARD_TARGETS[number], number>>;
+  readonly guardCounterFloors: Readonly<Record<CoreFlowGuardId, GuardCounterTriple>>;
+}
 
 interface PixelRow {
   readonly id: string;
@@ -65,6 +91,7 @@ interface CensusReceipt {
   readonly cases: readonly CensusCaseRow[];
   readonly predicates: readonly { neverFired: boolean; unexercised: boolean }[];
   readonly executedCells: Readonly<Record<string, number>>;
+  readonly guardCounters?: Readonly<Partial<Record<CoreFlowGuardId, GuardCounterTriple>>>;
   readonly failures?: Readonly<{ unexpectedIds?: readonly string[] }>;
 }
 
@@ -108,6 +135,7 @@ export function guardCounts(neighbour: readonly PixelRow[], worker: readonly Pix
     replayCases: census.cases.filter(row => row.bank === 'replay').length,
     physicsCases: census.cases.filter(row => row.bank === 'physics-v2').length,
     failures: { neighbours: host.failures, worker: python.failures, census: censusFailures },
+    ...(census.guardCounters ? { guardCounters: census.guardCounters } : {}),
     executed: {
       ...Object.fromEntries(CENSUS_EXECUTION_TARGETS.map(target => [target, census.executedCells[target] ?? 0])),
       knockoutShadow: worker.filter(row => row.id.startsWith('shadow/') &&
@@ -119,7 +147,36 @@ export function guardCounts(neighbour: readonly PixelRow[], worker: readonly Pix
   };
 }
 
-export function ratchetIssues(counts: GuardCounts, baseline: GuardCeilings) {
+export function ratchetCounterIssues(
+  observed: Readonly<Partial<Record<CoreFlowGuardId, GuardCounterTriple>>> | undefined,
+  floors: GuardRatchetFloorSpec,
+): string[] {
+  const issues: string[] = [];
+  if (floors.schema !== 1 || !/^[a-f0-9]{40}$/.test(floors.revision)) {
+    issues.push('Invalid guardRatchet.json floor specification.');
+    return issues;
+  }
+  for (const id of CORE_FLOW_GUARD_IDS) {
+    const floor = floors.guardCounterFloors[id];
+    if (!floor || !isNonVacuousGuardTriple(floor)) {
+      issues.push(`${id} has a vacuous or missing floor in guardRatchet.json.`);
+      continue;
+    }
+    const current = observed?.[id];
+    if (!current || !isNonVacuousGuardTriple(current)) {
+      issues.push(`${id} is vacuous or missing in guardCounters.`);
+      continue;
+    }
+    for (const field of ['reached', 'triggered', 'adversarialRejected'] as const) {
+      if (current[field] < floor[field]) {
+        issues.push(`${id}.${field} fell from ${floor[field]} to ${current[field]}.`);
+      }
+    }
+  }
+  return issues;
+}
+
+export function ratchetIssues(counts: GuardCounts, baseline: GuardCeilings, floors?: GuardRatchetFloorSpec) {
   const issues: string[] = [];
   for (const key of ['neighbourFailing', 'workerFailing', 'censusUnexpected', 'neverEvaluated', 'neverFired'] as const) {
     if (counts[key] > baseline[key]) issues.push(`${key} rose from ${baseline[key]} to ${counts[key]}.`);
@@ -134,7 +191,17 @@ export function ratchetIssues(counts: GuardCounts, baseline: GuardCeilings) {
   }
   for (const target of REQUIRED_GUARD_TARGETS) {
     const executions = counts.executed[target];
-    if (!Number.isSafeInteger(executions) || executions! < 1) issues.push(`${target} did not execute.`);
+    const minExecutions = floors?.executionFloors[target] ?? 1;
+    if (!Number.isSafeInteger(minExecutions) || minExecutions < 1) {
+      issues.push(`${target} has an invalid execution floor.`);
+    } else if (!Number.isSafeInteger(executions) || executions! < 1) {
+      issues.push(`${target} did not execute.`);
+    } else if (executions! < minExecutions) {
+      issues.push(`${target} executions fell from ${minExecutions} to ${executions}.`);
+    }
+  }
+  if (floors) {
+    issues.push(...ratchetCounterIssues(counts.guardCounters, floors));
   }
   return issues;
 }
@@ -145,12 +212,16 @@ if (process.argv[1]?.endsWith('/guardRatchet.ts')) {
   } });
   if (!values.neighbours || !values.worker || !values.census) throw new Error('Supply --neighbours, --worker, and --census receipts.');
   const read = async (path: string) => JSON.parse(await readFile(await developmentPath(path), 'utf8'));
-  const [neighbour, worker, census, baseline] = await Promise.all([
-    read(values.neighbours), read(values.worker), read(values.census), read(fileURLToPath(new URL('./guardRatchetMain.json', import.meta.url))),
+  const [neighbour, worker, census, baseline, floors] = await Promise.all([
+    read(values.neighbours),
+    read(values.worker),
+    read(values.census),
+    read(fileURLToPath(new URL('./guardRatchetMain.json', import.meta.url))),
+    read(fileURLToPath(new URL('./guardRatchet.json', import.meta.url))) as Promise<GuardRatchetFloorSpec>,
   ]);
   const counts = guardCounts(neighbour, worker, census);
-  const issues = ratchetIssues(counts, baseline);
-  const receipt = { revision: census.revision, main: baseline.revision, pass: !issues.length, counts, issues };
+  const issues = ratchetIssues(counts, baseline, floors);
+  const receipt = { revision: census.revision, main: baseline.revision, ratchetFloorRevision: floors.revision, pass: !issues.length, counts, issues };
   const output = JSON.stringify(receipt, null, 2) + '\n';
   if (values.out) await writeFile(await developmentPath(values.out, true), output, { flag: 'wx' });
   process.stdout.write(output);

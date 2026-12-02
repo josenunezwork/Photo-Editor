@@ -1,13 +1,13 @@
 {
-  "revision": "6898a13f463365421cacb091e71c826e8c6a177b",
+  "revision": "f927b259a60b4011a3ebee7e951ceddfbb3bb2eb",
   "neighbourCells": 456,
   "neighbourFailing": 0,
   "workerCells": 450,
   "workerFailing": 13,
   "censusUnexpected": 14,
-  "neverEvaluated": 423,
-  "neverFired": 661,
-  "predicates": 1077,
+  "neverEvaluated": 373,
+  "neverFired": 734,
+  "predicates": 1296,
   "replayCases": 52,
   "physicsCases": 28,
   "failures": {

@@ -25,6 +25,23 @@ const instruments = new Map<string, RegExp>([
   ['src/lib/automation/agent/creativePartner/steeringPhrases.ts', /^(readComparativeSteeringV1|bisectSteeringIntervalV1)$/],
   ['src/lib/automation/agent/creativePartner/askSpotlight.ts', /./],
   ['src/lib/automation/agent/creativePartner/intentCompiler.ts', /^(steerComparativeDraft|eligible)$/],
+  ['src/lib/automation/generalImage/photoPhysicsProfile.ts', /^(computePhotoPhysicsProfile|photoGradientTolerance)$/],
+  ['src/lib/automation/generalImage/nativeRoiExecution.ts', /^(canExecuteNativeRoi|retainNativeRoi|replayNativeRoi)$/],
+  ['src/lib/automation/generalImage/neutralOverlayGrounding.ts', /^(detectNeutralOverlayStrokes|measureNeutralOverlay)$/],
+  ['src/lib/automation/generalImage/sources/railExtrusion.ts', /^(fitRailExtrusion|fillNativeRailExtrusion)$/],
+  ['src/lib/automation/generalImage/sources/silhouetteFacetPartition.ts', /^(fitSilhouetteFacet|partitionSilhouetteFacets)$/],
+  ['src/lib/automation/generalImage/sources/assetSource.ts', /^(executeMarkReplaceSandwich)$/],
+  ['src/lib/automation/generalImage/blendSpec.ts', /^(parseBlendSpec)$/],
+  ['src/lib/automation/generalImage/screenedPoissonBlend.ts', /^(screenedPoissonBlend)$/],
+  ['src/lib/automation/generalImage/matteEdge.ts', /^(decontaminateMatteRim)$/],
+  ['src/lib/automation/generalImage/detailTransfer.ts', /^(applyExteriorRingGrain)$/],
+  ['src/lib/automation/generalImage/damageDetectors.ts', /^(detectDamage|buildDamageSourceExclusion)$/],
+  ['src/lib/automation/generalImage/surgicalRepair.ts', /^(repairSurgicalDamage|validatePaidSurgicalRepair|boundedRepairDelta)$/],
+  ['src/lib/marketplace/qualification.ts', /^(markInkOverlapsProduct)$/],
+  ['scripts/catalogue/cohortGhostSuppression.ts', /^(suppressCatalogueInkGhosts|liftCatalogueShadowCloud)$/],
+  ['scripts/catalogue/shopReadyRubric.ts', /^(shopReadyRubric|catalogueWriteScope)$/],
+  ['scripts/generalImageWorker/compositeQuality.ts', /^(inspectCompositeQualityWithMetrics)$/],
+  ['scripts/generalImageWorker/generativeDetailRestoration.ts', /^(restoreGenerativeDetail|applyGenerativeRingGrain)$/],
 ]);
 
 function ownerName(node: ts.Node): string | undefined {

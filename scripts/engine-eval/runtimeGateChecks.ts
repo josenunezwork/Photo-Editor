@@ -34,7 +34,15 @@ import { createOpenAIImageService, planOpenAIFocusWindow } from '../generalImage
 import { prepareGeneralImageProgram } from '../generalImageWorker/pythonPreludes';
 import { GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, qualifiedGeneralImagePythonTools } from '../generalImageWorker/pythonToolContext';
 import type { GeneralImageComputeRunner } from '../generalImageWorker/service';
-import { CENSUS_EXECUTION_TARGETS, guardCounts, ratchetIssues, type GuardCeilings } from './guardRatchet';
+import { collectCoreFlowGuardCounters, CORE_FLOW_GUARD_IDS } from './guardCensusCoreFlow';
+import {
+  CENSUS_EXECUTION_TARGETS,
+  guardCounts,
+  ratchetCounterIssues,
+  ratchetIssues,
+  type GuardCeilings,
+  type GuardRatchetFloorSpec,
+} from './guardRatchet';
 import { fixtureFor, matrixRecipes } from './neighbourAttackCases';
 import { auditNeighbourRung, hasNeighbourViolation } from './neighbourAttackHarness';
 import { competitionRecipes, retryRecipes, runNeighbourRepair } from './neighbourAttackHost';
@@ -1289,9 +1297,31 @@ async function runGuardRatchetCheck(
       };
     }
 
-    // 6c. Guard ratchet baseline contract & blocked-verdict scan on diff-touched receipts.
+    // 6c. Guard ratchet baseline contract, live counter floor check, & blocked-verdict scan on diff-touched receipts.
+    const censusVitePath = await assertDevelopmentPath(join(repo, 'scripts/engine-eval/guardCensus.vite.ts'));
+    const censusViteSrc = await readFile(censusVitePath, 'utf8');
+    const instrumentedPaths = [...censusViteSrc.matchAll(/\['([^']+\.ts)'/g)].map(match => match[1]!);
+    const instrumentedBodies = await Promise.all(
+      instrumentedPaths.map(async rel => readFile(await assertDevelopmentPath(join(repo, rel)), 'utf8')),
+    );
+    const missingTargetSymbols = CENSUS_EXECUTION_TARGETS.filter(
+      target => !instrumentedBodies.some(body => new RegExp(`\\b${target}\\b`).test(body)),
+    );
+    if (missingTargetSymbols.length > 0) {
+      return {
+        reason: `Census execution targets missing from instrumented modules: ${missingTargetSymbols.join(', ')}.`,
+        executed: { liveNeighbourCells: liveRows.length, instrumentedModules: instrumentedPaths.length },
+        metrics: { verdict: 'blocked' },
+      };
+    }
+
     const baselinePath = await assertDevelopmentPath(join(repo, 'scripts/engine-eval/guardRatchetMain.json'));
-    const baseline = JSON.parse(await readFile(baselinePath, 'utf8')) as GuardCeilings;
+    const floorsPath = await assertDevelopmentPath(join(repo, 'scripts/engine-eval/guardRatchet.json'));
+    const [baseline, floorSpec, liveGuardCounters] = await Promise.all([
+      readFile(baselinePath, 'utf8').then(raw => JSON.parse(raw) as GuardCeilings),
+      readFile(floorsPath, 'utf8').then(raw => JSON.parse(raw) as GuardRatchetFloorSpec),
+      collectCoreFlowGuardCounters(),
+    ]);
     const sampleCounts = guardCounts(
       Array.from({ length: baseline.neighbourCells }, (_, i) => ({
         id: i === 0 ? 'competition/probe' : i === 1 ? 'worker-retry/probe' : `cell-${i}`,
@@ -1313,15 +1343,32 @@ async function runGuardRatchetCheck(
           ...Array.from({ length: baseline.physicsCases }, () => ({ bank: 'physics-v2' })),
         ],
         predicates: [],
-        executedCells: Object.fromEntries(CENSUS_EXECUTION_TARGETS.map(target => [target, 1])),
+        executedCells: Object.fromEntries(CENSUS_EXECUTION_TARGETS.map(target => [target, floorSpec.executionFloors[target] ?? 1])),
+        guardCounters: liveGuardCounters,
       },
     );
-    const baselineIssues = ratchetIssues(sampleCounts, baseline);
-    const regressionIssues = ratchetIssues({ ...sampleCounts, neighbourFailing: baseline.neighbourFailing + 1 }, baseline);
-    if (baselineIssues.length > 0 || regressionIssues.length === 0) {
+    const liveCounterIssues = ratchetCounterIssues(liveGuardCounters, floorSpec);
+    const brokenCounterIssues = ratchetCounterIssues(
+      { ...liveGuardCounters, photoPhysicsProfile: { reached: 1, triggered: 1, adversarialRejected: 0 } },
+      floorSpec,
+    );
+    const baselineIssues = ratchetIssues(
+      {
+        ...sampleCounts,
+        executed: { ...sampleCounts.executed, ...floorSpec.executionFloors },
+      },
+      baseline,
+      floorSpec,
+    );
+    const regressionIssues = ratchetIssues({ ...sampleCounts, neighbourFailing: baseline.neighbourFailing + 1 }, baseline, floorSpec);
+    if (liveCounterIssues.length > 0 || brokenCounterIssues.length === 0 || baselineIssues.length > 0 || regressionIssues.length === 0) {
       return {
-        reason: `Guard ratchet contract check failed (baselineIssues=${baselineIssues.length}, regressionIssues=${regressionIssues.length}).`,
-        executed: { liveNeighbourCells: liveRows.length, matrixRecipesCount: matrixRecipes.length },
+        reason: `Guard ratchet contract check failed (liveCounterIssues=${liveCounterIssues.join('; ') || '0'}, baselineIssues=${baselineIssues.length}, regressionIssues=${regressionIssues.length}).`,
+        executed: {
+          liveNeighbourCells: liveRows.length,
+          matrixRecipesCount: matrixRecipes.length,
+          coreFlowGuards: CORE_FLOW_GUARD_IDS.length,
+        },
         metrics: { verdict: 'blocked' },
       };
     }
