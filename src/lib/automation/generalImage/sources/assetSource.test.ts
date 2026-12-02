@@ -434,7 +434,7 @@ it('escalates only substrate recovery with clean-plate on measured local failure
   expect(seenRequests[0]?.cropOnly).toBe(true);
   expect(seenRequests[0]?.refs).toEqual([]);
   expect(seenRequests[0]!.prompt.length).toBeLessThanOrEqual(400);
-  expect(seenRequests[0]!.prompt).toContain('blank of text or logos');
+  expect(seenRequests[0]!.prompt).toContain('rebuild a blank, unmarked substrate');
   expect(result.substrateSource).toBe('paid-clean-plate');
   expect(result.counters).toMatchObject({
     reached: 1,
