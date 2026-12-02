@@ -71,7 +71,6 @@ import type {
   RunSourceFn,
   SelectiveCropSpec,
   Source,
-  SurgicalRepairReceipt,
 } from './layerProgramTypes';
 import type { GeneralImagePixels } from './types';
 
@@ -126,7 +125,6 @@ export interface RetainedProgramPatchLayer {
   readonly detail: DetailTransferMode;
   readonly nativeReplay?: LayerEdgeReplay;
   readonly blend?: BlendSpec;
-  readonly repairReceipt?: SurgicalRepairReceipt;
   readonly nativeRoi?: NativeRoiPatch;
   readonly nativeWriteLimit?: (roi: PixelRect, raster: Raster) => Uint8Array;
   readonly excludeDetailMask?: Uint8Array;

@@ -3084,6 +3084,18 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         costMicros: 0,
       });
       onProgram?.(program);
+      if (targetedSurgery) {
+        if (repairDoubt.findingId && !input.nextRepair) {
+          findings.exhaust(repairDoubt);
+          pendingForcedDoubt = nextDoubt(verdict, program);
+          if (pendingForcedDoubt) {
+            resumedLocalExecution = execution;
+            continue;
+          }
+        }
+        const retained = retainDraft(COPY.unresolvedRemovalDefect);
+        if (retained) return retained;
+      }
       if (assessTogether) resumeSingleFinding();
       if (named) pendingForcedDoubt = repairDoubt;
       continue;
