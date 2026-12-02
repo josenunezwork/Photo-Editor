@@ -177,7 +177,7 @@ export function buildLayerProgramOperationRaster(
           : frame ? warpGeneralImageFrameMask(adj.mask, frame.transform).mask : adj.mask;
         if (mask.some(value => value !== 0)) {
           const maskSize = frame?.transform.output ?? adj.maskSize;
-          // The canvas only reads a native raster for adjustment-only Keep when a native limit is present.
+          // Whole-photo adjustment-only Keep reads the native raster when a native limit is present.
           // The publication mask is derived from programSteps, which still carry the actual write limits.
           const requiresNative = !adj.nativeWriteLimit && !execution.reframeFrame && nativeSize
             && canSnapRetainedMask(maskSize.width, maskSize.height, nativeSize.width, nativeSize.height)

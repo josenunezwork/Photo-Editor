@@ -41,6 +41,12 @@ describe('measured image operations', () => {
     permission[permissionEdge] = permission[permissionInterior] = 0;
     limit[limitEdge] = limit[limitInterior] = 0;
     const open = nativeRetainedAdjustmentMask(step, source);
+    const wideNeighbour = nativeRetainedAdjustmentMask(step, makeRaster(128, 96, 25));
+    expect(wideNeighbour[20 * 128 + 28]).toBeGreaterThan(0);
+    expect(wideNeighbour[20 * 128 + 27]).toBe(0);
+    const cropped = nativeRetainedAdjustmentMask({ ...step, roi: { x: 8, y: 0, width: 24, height: 24 } }, source);
+    expect(cropped[permissionEdge]).toBe(0);
+    expect(cropped[permissionInterior]).toBeGreaterThan(0);
     const bounded = { ...step, nativeWriteLimit: () => limit };
     const allowed = nativeRetainedAdjustmentMask(bounded, source, permission);
     const kept = applyNativeRetainedAdjustment(source, bounded, allowed);
