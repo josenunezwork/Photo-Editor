@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { DAMAGE_KINDS } from '@/lib/automation/generalImage/damageDetectors';
 import {
   PAID_PATCH_KINDS,
   PAID_PATCH_PROMPT_LIMIT,
+  SURGICAL_DEFECT_PHRASES,
+  describeSurgicalDefect,
   detectPaidPatchKind,
   isNegativeOnlyPaidInstruction,
   isPaidPatchKind,
@@ -211,5 +214,42 @@ describe('paidPatchPrompt six task-typed positive templates', () => {
     expect(isNegativeOnlyPaidInstruction('Continue the brushed aluminum surface.')).toBe(false);
     expect(adversarialRejected).toBe(invalidKinds.length);
     console.info(`paidPatchPrompt guard: reached=${invalidKinds.length} triggered=${invalidKinds.length} adversarialRejected=${adversarialRejected}`);
+  });
+
+  it('maps every DamageKind slug to plain English and removes the contradictory stamp clause on hardware repair', () => {
+    let reached = 0;
+    for (const slug of DAMAGE_KINDS) {
+      reached += 1;
+      const phrase = describeSurgicalDefect(slug);
+      expect(phrase).toBe(SURGICAL_DEFECT_PHRASES[slug]);
+      expect(phrase).not.toContain('-');
+      const cropPrompt = paidPatchPrompt('Repair the measured damage.', {
+        kind: 'surgical-repair',
+        defectKind: slug,
+        width: 256,
+        height: 256,
+      });
+      expect(cropPrompt).not.toContain(slug);
+      expect(cropPrompt).toContain(phrase);
+      expect(cropPrompt.length).toBeLessThanOrEqual(PAID_PATCH_PROMPT_LIMIT);
+      expect(detectPaidPatchKind(cropPrompt)).toBe('surgical-repair');
+
+      const carrierPrompt = paidPatchPrompt(cropPrompt, { width: 1024, height: 1024 });
+      expect(carrierPrompt).not.toContain(slug);
+      expect(carrierPrompt).toContain('(1024x1024 px)');
+      expect(carrierPrompt).not.toContain('(256x256 px)');
+      expect(detectPaidPatchKind(carrierPrompt)).toBe('surgical-repair');
+      expect(carrierPrompt.length).toBeLessThanOrEqual(PAID_PATCH_PROMPT_LIMIT);
+
+      if (slug === 'erased-or-duplicated-hardware') {
+        expect(cropPrompt).not.toContain('Duplicate no adjacent numbers or stamps.');
+        expect(cropPrompt).toContain('Restore crisp, symmetrical hardware matching intact units.');
+        expect(carrierPrompt).not.toContain('Duplicate no adjacent numbers or stamps.');
+        expect(carrierPrompt).toContain('Restore crisp, symmetrical hardware matching intact units.');
+      } else {
+        expect(cropPrompt).toContain('Duplicate no adjacent numbers or stamps.');
+      }
+    }
+    expect(reached).toBe(DAMAGE_KINDS.length);
   });
 });

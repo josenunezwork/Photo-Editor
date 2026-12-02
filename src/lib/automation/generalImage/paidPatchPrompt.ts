@@ -41,6 +41,33 @@ const COMPOSITE_RELIGHT_BODY =
 const SURGICAL_REPAIR_PREFIX = 'Inside the small white repair mask, reconstruct the damaged ';
 const SURGICAL_REPAIR_SUFFIX =
   ' so crossing rails, panel edges, tone, and fine grain align continuously with the intact surround. Duplicate no adjacent numbers or stamps.';
+const SURGICAL_REPAIR_HARDWARE_SUFFIX =
+  ' so crossing rails, panel edges, tone, and fine grain align continuously with the intact surround. Restore crisp, symmetrical hardware matching intact units.';
+
+/** Maps structured detector damage slugs to plain-English visual repair phrases so raw kebab slugs never reach providers. */
+export const SURGICAL_DEFECT_PHRASES: Readonly<Record<string, string>> = Object.freeze({
+  'broken-rail-or-silhouette': 'crossing rail, door divider, or product silhouette edge',
+  'knockout-shadow-cloud': 'surface under the dark shadow cloud',
+  'erased-or-duplicated-hardware': 'panel hardware, fastener, or printed plate',
+  'smooth-seam-step': 'seam step and local surface discontinuity',
+  'residual-ink-sliver': 'edge where a residual ink sliver remains',
+  'rim-halo-or-wiped-grain': 'rim halo and wiped surface grain',
+});
+
+const HARDWARE_DEFECT_SLUG = 'erased-or-duplicated-hardware';
+const HARDWARE_DEFECT_PHRASE = SURGICAL_DEFECT_PHRASES[HARDWARE_DEFECT_SLUG]!;
+
+/** Translates a structured surgical defect kind to plain English; human phrases pass through unchanged. */
+export function describeSurgicalDefect(defectKind: string): string {
+  const cleaned = normalizeText(defectKind).replace(/[.!?;:,]+$/u, '').trim();
+  if (!cleaned) return '';
+  return SURGICAL_DEFECT_PHRASES[cleaned] ?? cleaned;
+}
+
+function isHardwareSurgicalDefect(defectKind: string): boolean {
+  const cleaned = normalizeText(defectKind).replace(/[.!?;:,]+$/u, '').trim();
+  return cleaned === HARDWARE_DEFECT_SLUG || cleaned === HARDWARE_DEFECT_PHRASE;
+}
 const ADD_INTEGRATE_PREFIX = 'Inside the mask, integrate ';
 const ADD_INTEGRATE_SUFFIX =
   ' onto the surface matching perspective, directional light, contact shadow, colour temperature, and camera grain. Keep all unmarked edges and hardware untouched.';
@@ -113,6 +140,7 @@ interface ParsedPaidPatchPrompt {
   readonly height?: number;
   readonly detail?: string;
   readonly defectKind?: string;
+  readonly hardwareRestore?: boolean;
 }
 
 function parseDimensions(match: RegExpExecArray): { width?: number; height?: number } {
@@ -153,10 +181,15 @@ function parsePaidPatchPrompt(text: string): ParsedPaidPatchPrompt | null {
   if (photoMatch) {
     const rest = normalized.slice(photoMatch[0].length);
     const dims = parseDimensions(photoMatch);
-    if (rest.startsWith(SURGICAL_REPAIR_PREFIX) && rest.endsWith(SURGICAL_REPAIR_SUFFIX)) {
-      const defect = rest.slice(SURGICAL_REPAIR_PREFIX.length, rest.length - SURGICAL_REPAIR_SUFFIX.length).trim();
-      if (defect.length > 0) {
-        return { kind: 'surgical-repair', ...dims, defectKind: defect };
+    for (const [suffix, hardwareRestore] of [
+      [SURGICAL_REPAIR_SUFFIX, false],
+      [SURGICAL_REPAIR_HARDWARE_SUFFIX, true],
+    ] as const) {
+      if (rest.startsWith(SURGICAL_REPAIR_PREFIX) && rest.endsWith(suffix)) {
+        const defect = rest.slice(SURGICAL_REPAIR_PREFIX.length, rest.length - suffix.length).trim();
+        if (defect.length > 0) {
+          return { kind: 'surgical-repair', ...dims, defectKind: defect, ...(hardwareRestore ? { hardwareRestore: true } : {}) };
+        }
       }
     }
     return null;
@@ -238,12 +271,14 @@ export function paidPatchPrompt(
     case 'composite-relight':
       return boundText(`${realCropHeader} ${COMPOSITE_RELIGHT_BODY}`, PAID_PATCH_PROMPT_LIMIT);
     case 'surgical-repair': {
-      const defect = defectKind || sanitizePositiveDetail(detail);
+      const rawDefect = defectKind || sanitizePositiveDetail(detail);
+      const defect = describeSurgicalDefect(rawDefect);
+      const hardwareRestore = parsed?.hardwareRestore === true || isHardwareSurgicalDefect(rawDefect);
       return formatInlineSlot(
         `${photoCropHeader} ${SURGICAL_REPAIR_PREFIX}`,
         defect,
         DEFAULT_DEFECT_KIND,
-        SURGICAL_REPAIR_SUFFIX,
+        hardwareRestore ? SURGICAL_REPAIR_HARDWARE_SUFFIX : SURGICAL_REPAIR_SUFFIX,
       );
     }
     case 'add-integrate': {
