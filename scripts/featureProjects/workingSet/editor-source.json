@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "4a8b89a7349b74d1b2e9ec402c414c689a046346",
-  "editorRevision": "4a8b89a7349b74d1b2e9ec402c414c689a046346",
+  "qualifiedBase": "543386c26e1caed8e091d7cc77357739ea39c037",
+  "editorRevision": "543386c26e1caed8e091d7cc77357739ea39c037",
   "files": [
     {
       "path": "index.html",
@@ -1496,8 +1496,8 @@
     },
     {
       "path": "scripts/generalImageWorker/geminiFrameMapping.ts",
-      "sha256": "f375e9da3e0a02149fa4590e20d139a0d0ec9643bda47659042be994dd37b7ef",
-      "bytes": 62605
+      "sha256": "4c073bafce2dd6231d9044271aebf049e6625f96a092d40a1f840ee9a3250ecd",
+      "bytes": 73122
     },
     {
       "path": "scripts/generalImageWorker/geminiImageContext.ts",
@@ -1506,8 +1506,8 @@
     },
     {
       "path": "scripts/generalImageWorker/geminiImageService.ts",
-      "sha256": "92e18aec023c2e4358a3acee6cf37fafe01e542099146eb8338ff87c32bb2202",
-      "bytes": 86077
+      "sha256": "4d24bc5d497c838dc46e0005f07f35e2b78e16107905af3ee54d2bc8a552cd9f",
+      "bytes": 87525
     },
     {
       "path": "scripts/generalImageWorker/geminiJpegDecode.ts",
@@ -2926,8 +2926,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.ts",
-      "sha256": "ce8d75f6304131feb8779d8f6da5a8441a2634a1d1dfdb077d45591778d23fdb",
-      "bytes": 180938
+      "sha256": "ef570037b696f1559fcb92b68357af7ca9afe242a0328d0e6c78c138b1729387",
+      "bytes": 181032
     },
     {
       "path": "src/automationRuntime/generalImage/paidPatchCache.ts",
@@ -6011,8 +6011,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/paidPatchPrompt.ts",
-      "sha256": "5ae7fe065d1ec1fc4ec460efced5c97733afc46ca79ae3ba842baaafe55ce45d",
-      "bytes": 13926
+      "sha256": "03bf1dc22264a8e8e3754e76f8350b0b65a3415163c4ace9e156ef66cb371594",
+      "bytes": 14898
     },
     {
       "path": "src/lib/automation/generalImage/partialApplicationDiagnostics.ts",
