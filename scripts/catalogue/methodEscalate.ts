@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { planMethodEscalation, type MethodEngineQueueRequest, type MethodEscalationPlan } from '@/lib/automation/generalImage/methodEscalation';
 import { isRecord } from '@/lib/guards';
+import type { Size } from '@/lib/marketplace/types';
 import { writeVerified, type MethodRunRow } from './methodRun';
 import { methodExceptionReport, type MethodExceptionGroup } from './report';
 
@@ -10,6 +11,7 @@ export interface MethodEscalationOptions {
   readonly out: string;
   readonly receipt: { readonly methodDigest: string; readonly rows: readonly MethodRunRow[] };
   readonly method: string;
+  readonly target?: Size;
   readonly perPhotoCapMicros: number;
   /** Without it the plan is only reported; with it the planned requests are written to the engine queue file. */
   readonly yes: boolean;
@@ -27,7 +29,7 @@ export interface MethodEscalationOutcome {
  * own live-call flag and limits, is what sends.
  */
 export async function escalateMethodRun(options: MethodEscalationOptions): Promise<MethodEscalationOutcome> {
-  const { exceptions, groups } = methodExceptionReport(options.receipt.methodDigest, options.receipt.rows);
+  const { exceptions, groups } = methodExceptionReport(options.receipt.methodDigest, options.receipt.rows, options.target);
   const plan = planMethodEscalation(exceptions.filter(exception => exception.recommendedNextStep === 'engine-overlay-text'),
     options.perPhotoCapMicros);
   if (!plan || !options.yes) return { plan, groups, queue: null };

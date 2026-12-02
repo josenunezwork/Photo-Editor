@@ -3,6 +3,9 @@ import jpeg from 'jpeg-js';
 import { prepareCatalogueMethod } from './localMethod';
 import { decodeSource } from '../marketplaceBatch/decode';
 import * as decoder from '../marketplaceBatch/decode';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { handBuiltMethodVersion, HAND_BUILT_DEFAULTS } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
+import * as runner from '@/lib/automation/generalImage/methodLocalRunner';
 
 function cmykWithProfile(): Uint8Array {
   const raw = Buffer.from(jpeg.encode({ width: 8, height: 8, data: new Uint8Array(8 * 8 * 4).fill(255) }, 100).data);
@@ -40,5 +43,57 @@ describe('catalogue local method intake', () => {
     await expect(prepareCatalogueMethod({ method: {}, bytes: cmykWithProfile(), colorDecoder: async () => ({ decodeToSrgb, close }) })).rejects.toBe(fault);
     expect(decodeToSrgb).toHaveBeenCalledOnce();
     expect(close).not.toHaveBeenCalled();
+  });
+});
+
+describe('catalogue enlargement fallback', () => {
+  afterEach(() => vi.restoreAllMocks());
+  it.each([
+    { edge: 1000, product: 590, expected: 'keep-size' },
+    { edge: 1000, product: 300, expected: null },
+    { edge: 320, product: 230, expected: 'smaller-frame' },
+    { edge: 1000, product: 800, expected: null },
+  ])('checks a $product px product on a $edge px source', async ({ edge, product, expected }) => {
+    const data = new Uint8Array(edge * edge * 4).fill(255);
+    const start = (edge - product) / 2;
+    for (let y = start; y < start + product; y++) {
+      for (let x = start; x < start + product; x++) data.set([70, 90, 110, 255], 4 * (y * edge + x));
+    }
+    const bytes = encodeRgba8Png({ width: edge, height: edge, data });
+    const { definition: method } = await handBuiltMethodVersion({
+      ...HAND_BUILT_DEFAULTS, name: 'Square studio', request: '', size: { width: 1000, height: 1000 }, margin: 0.075,
+    });
+    const input = { method, bytes };
+    const strict = await prepareCatalogueMethod(input);
+    if (product < 800) {
+      expect(strict).toMatchObject({ status: 'needs-check', receipt: { failures: ['source-enlargement-required'] } });
+    } else {
+      expect(strict.status).toBe('checks-passed');
+    }
+    const run = vi.spyOn(runner, 'runLocalMethod');
+    const result = await prepareCatalogueMethod({ ...input, allowSmaller: true });
+    expect(run).toHaveBeenCalledTimes(expected === null ? 1 : 2);
+    if (expected === null) {
+      expect(result).toEqual(strict);
+      if (product === 300) expect(result.receipt).toHaveProperty('keepSizeEligible', false);
+      return;
+    }
+    expect(result).toMatchObject({
+      status: 'checks-passed',
+      framingFallback: { kind: expected },
+      candidate: { width: edge, height: edge },
+    });
+    if (result.status !== 'checks-passed') throw new Error('Missing fallback candidate.');
+    if (expected === 'keep-size') {
+      expect(strict.receipt).toHaveProperty('keepSizeEligible', true);
+      expect(result.candidate.transform.scale).toBeLessThanOrEqual(1);
+    } else {
+      if (method.schema !== 'general-image-method-v6') throw new Error('Expected a local Look.');
+      const control = await prepareCatalogueMethod({
+        bytes, method: { ...method, artifact: { ...method.artifact, targetProfile: { ...method.artifact.targetProfile, width: edge, height: edge } } },
+      });
+      expect(result.candidate).toEqual(control.status === 'checks-passed' ? control.candidate : undefined);
+      expect(result.receipt).toEqual(control.receipt);
+    }
   });
 });

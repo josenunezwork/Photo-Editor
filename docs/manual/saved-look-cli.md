@@ -16,6 +16,11 @@ source photos. Inspect the output before using it in a catalogue. The margin is
 the space on each side of the product's limiting axis. The look may move the
 product farther from a reserved logo corner to keep the two apart.
 
+Use `--when-too-small keep-size` to retain native product scale when the Look would
+enlarge it past its limit. `--keep-size-min-fill` sets the minimum share of the span
+inside the requested margins, from 0.1 to 1 with a default of 0.5. The default policy
+is `needs-check`.
+
 Use a folder containing only the source photos.
 Nested product folders are supported. Choose a new output directory outside the input tree
 and put the redirected logs beside it.
@@ -53,8 +58,12 @@ complete pair was delivered. Only use `written` rows as batch output.
 project where the method produced a result. The full `receipt.json` has all
 output hashes and reasons. `exceptions.json` lists the failed checks.
 
-Use `--allow-smaller` to try one smaller frame at the same aspect ratio when enlargement is the
-only failed check. Successful fallback rows record the actual dimensions and `smaller-frame`.
+Use `--allow-smaller` when enlargement is the only failed check. If the source is smaller than
+the target on either axis, the run tries a smaller frame at the same aspect ratio. If the source
+is at least target size on both axes and the product meets the minimum fill, the run retries at
+the original target size with the product at native scale. Successful fallback rows record
+the actual dimensions and `smaller-frame` or `keep-size`. A `keep-size` row also records
+`outputFill`, the fraction of the output spanned by the product on its most filled axis.
 `exceptions.json` groups holds by reason and suggests the next action. Open `needs-check.html`
 to inspect each held photo. `--escalate --image-cost-micros N` plans requests for possible or
 confirmed on-product text overlays. Adding `--yes` writes `engine-queue.json` locally. Each request

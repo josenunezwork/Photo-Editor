@@ -28,7 +28,7 @@ import * as layerProgramRunner from '@/lib/automation/generalImage/layerProgramR
 import { compileMethodV6ToRoleProgram } from '@/lib/automation/generalImage/roleProgram';
 import { executeMethodWork, methodWorkerCount } from './methodWorker';
 import { assertMethodDestination, runMethodFiles, runRoleProgramMethodFiles, verifyMethodOriginal, writeVerified } from './methodRun';
-import { METHOD_EXCEPTION_ACTION_TEXT, METHOD_LOGO_VISIBILITY_REASON } from './report';
+import { METHOD_EXCEPTION_ACTION_TEXT, METHOD_LOGO_VISIBILITY_REASON, methodExceptionReport } from './report';
 import { applyOrientation, decodeSourceSrgb } from '../marketplaceBatch/decode';
 
 const roots: string[] = [];
@@ -385,6 +385,54 @@ it('keeps a smaller retry held when its own required proof check fails', async (
   expect(run).toMatchObject({ written: 0, needsCheck: 1, rows: [{ failures: [expect.stringMatching(/^subject-fill:/)], outputs: [] }] });
   expect(run.rows[0]).not.toHaveProperty('fallback');
 });
+
+it('writes a same-size fallback with native scale, actual fill and the applied Look', async () => {
+  const fixture = await setup();
+  const edge = 1000;
+  const pixels = new Uint8Array(edge * edge * 4).fill(255);
+  for (let y = 205; y < 795; y++) {
+    for (let x = 105; x < 695; x++) pixels.set([70, 90, 110, 255], 4 * (y * edge + x));
+  }
+  const bytes = encodeRgba8Png({ width: edge, height: edge, data: pixels });
+  await writeFile(join(fixture.input, 'product.png'), bytes);
+  const method = { ...fixture.method, artifact: { ...fixture.method.artifact,
+    targetProfile: { ...fixture.method.artifact.targetProfile, width: edge, height: edge },
+  } };
+  const strict = await runMethodFiles({ ...fixture, method });
+  expect(strict.rows[0]).toMatchObject({ status: 'needs-check', failures: ['source-enlargement-required'], outputs: [],
+    execution: { keepSizeEligible: true } });
+  const sheetPath = join(fixture.out, 'needs-check.html');
+  expect(await readFile(sheetPath, 'utf8')).toContain(METHOD_EXCEPTION_ACTION_TEXT['keep-size']);
+  const { methodContactSheet } = await import('./proofSheet');
+  const previousReport = methodExceptionReport(strict.methodDigest, strict.rows);
+  const previousSheet = methodContactSheet(strict.rows, previousReport, fixture.input, fixture.out);
+  await writeFile(sheetPath, previousSheet);
+  await writeFile(join(fixture.out, 'exceptions.json'), JSON.stringify(previousReport, null, 2) + '\n');
+  const execute = vi.fn(executeMethodWork);
+  expect(await runMethodFiles({ ...fixture, method, execute, resume: true })).toEqual(strict);
+  expect(execute).not.toHaveBeenCalled();
+  expect(await readFile(sheetPath, 'utf8')).toBe(previousSheet);
+
+  const options = { ...fixture, method, out: join(fixture.root, 'native-size'), allowSmaller: true };
+  const result = await runMethodFiles(options);
+  expect(result).toMatchObject({ written: 1, needsCheck: 0, rows: [{
+    status: 'written', fallback: 'keep-size', outputWidth: edge, outputHeight: edge, outputFill: expect.closeTo(0.59, 2),
+    originalUnchanged: true, sourceSha256: hash(bytes), execution: { derived: { transform: { scale: 1 } } },
+  }] });
+  const outputs = result.rows[0]!.outputs;
+  const png = await decodeRgba8Png(await readFile(join(options.out, outputs[0]!.path)));
+  expect(png).toMatchObject({ width: edge, height: edge });
+  const outputPixel = (x: number) => Array.from(png.data.subarray(4 * (500 * edge + x), 4 * (500 * edge + x + 1)));
+  expect(outputPixel(150)).toEqual([255, 255, 255, 255]);
+  expect(outputPixel(750)).toEqual([70, 90, 110, 255]);
+  const native = unzipSync(await readFile(join(options.out, outputs[1]!.path)));
+  const applied = JSON.parse(new TextDecoder().decode(native['method.json']));
+  expect(applied.artifact).toEqual({ ...method.artifact, whenTooSmall: 'keep-size' });
+  expect(await readFile(join(options.out, 'receipt.json'), 'utf8').then(JSON.parse)).toEqual(result);
+  expect(await runMethodFiles({ ...options, execute, resume: true })).toEqual(result);
+  expect(execute).not.toHaveBeenCalled();
+});
+
 it.each([1, 2])('syncs each photo before progress and resumes after a torn journal tail with %i jobs', async jobs => {
   const concurrency = vi.spyOn(methodWorker, 'methodWorkerCount').mockReturnValue(jobs);
   try {
@@ -575,7 +623,6 @@ it('writes failed-check drafts only into needs-check and includes them in a sort
   const sheet = await readFile(join(fixture.out, 'needs-check.html'), 'utf8');
   expect(sheet).toContain('needs-check/0001-product.png-result.png');
   const { methodContactSheet } = await import('./proofSheet');
-  const { methodExceptionReport } = await import('./report');
   const row = result.rows[0]!;
   const rows = [{ ...row, source: 'far.png', thresholdDistance: 0.8 }, { ...row, source: 'near.png', thresholdDistance: 0.1 }];
   const sorted = methodContactSheet(rows, methodExceptionReport(result.methodDigest, rows), fixture.input, fixture.out);

@@ -30,6 +30,8 @@ interface CreateMethodFileOptions {
   background?: string;
   shadow?: string;
   maxEnlargement?: string;
+  whenTooSmall?: string;
+  keepSizeMinFill?: string;
   replacement?: string;
   removeLogo: boolean;
   logoCorner?: string;
@@ -102,9 +104,15 @@ export async function createMethodFile(options: CreateMethodFileOptions) {
   const shadow = options.shadow ?? HAND_BUILT_DEFAULTS.shadow;
   if (shadow !== 'keep' && shadow !== 'remove') throw new Error('--shadow must be keep or remove.');
   const maxEnlargement = boundedNumber(options.maxEnlargement, '--max-enlargement', MARK_LIMITS.minEnlargement, MARK_LIMITS.maxEnlargement);
+  const { whenTooSmall } = options;
+  if (whenTooSmall !== undefined && whenTooSmall !== 'needs-check' && whenTooSmall !== 'keep-size') {
+    throw new Error('--when-too-small must be needs-check or keep-size.');
+  }
+  const keepSizeMinFill = boundedNumber(options.keepSizeMinFill, '--keep-size-min-fill',
+    MARK_LIMITS.minKeepSizeMinFill, MARK_LIMITS.maxKeepSizeMinFill);
   const logos = await resolveLogos(options, size);
   const { definition, contentDigest } = await handBuiltMethodVersion({
-    name, request: '', size, margin, background, shadow, maxEnlargement, logos,
+    name, request: '', size, margin, background, shadow, maxEnlargement, whenTooSmall, keepSizeMinFill, logos,
   });
   await writeFile(options.file, JSON.stringify(definition, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
   return { file: options.file, methodDigest: contentDigest };

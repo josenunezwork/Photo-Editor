@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { parseSpec } from './spec';
-import { imageSummary, methodExceptionReport, nextStep, summary, type ImageRow } from './report';
+import { imageSummary, METHOD_EXCEPTION_ACTION_TEXT, methodExceptionReport, nextStep, summary, type ImageRow } from './report';
 import type { MethodRunRow } from './methodRun';
 
 function row(status: ImageRow['status'], reason = ''): ImageRow {
@@ -63,4 +63,19 @@ it('groups actual refusal causes separately from unavailable checks and retains 
   ]);
   expect(report.exceptions[2]).toMatchObject({ check: 'more-than-one-product', value: null,
     failures: ['source-enlargement-required', 'more-than-one-product'] });
+});
+
+it('groups enlargement holds by the advice that applies to their source dimensions', () => {
+  const hold = (source: string, width: number, height: number): MethodRunRow => ({
+    source, status: 'needs-check', sourceSha256: 'a'.repeat(64), originalUnchanged: true,
+    failures: ['source-enlargement-required'], outputs: [], execution: { source: { width, height } },
+  });
+  const rows = [hold('small.png', 1000, 999), hold('same.png', 1000, 1000), hold('large.png', 2000, 1000)];
+  const report = methodExceptionReport('digest', rows, { width: 1000, height: 1000 });
+  expect(report.exceptions.map(exception => exception.recommendedNextStep)).toEqual(['smaller-frame', 'keep-size', 'keep-size']);
+  expect(report.groups).toEqual([
+    { reason: 'source-enlargement-required', count: 1, photos: ['small.png'], recommendedNextStep: 'smaller-frame' },
+    { reason: 'source-enlargement-required', count: 2, photos: ['same.png', 'large.png'], recommendedNextStep: 'keep-size' },
+  ]);
+  expect(METHOD_EXCEPTION_ACTION_TEXT['keep-size']).toContain('--max-enlargement up to 1.5');
 });

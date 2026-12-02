@@ -151,8 +151,8 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/engine/ops/registry.ts',
   'src/engine/ops/presets.ts',
 ] as const;
-// The outlined-caption detector verifies text spacing, which can change a saved Look's mark verdict.
-export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = '07849d219c63df1b672c7fb45eb7682c086ac0dc76a3b5945999cadc69cdeebb';
+// A catalogue retry can render a saved Look at native scale on the requested canvas after an enlargement-only hold.
+export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = '1f7a2fe814c03610d4385c44db29760ec3cd667005aa33ddb39dc01386d06973';
 const LEGACY_IMPLEMENTATION_DIGEST = 'a67441a9fa44cdf9e23867eec8d1cf1ac85ffff0b5dbcdd0ee4fa5862f1cb679';
 const LEGACY_REFERENCE_TONE_DESCRIPTION = 'Frozen comparable-product or neutral-reference target, source-bound evidence, bounded EV and native effect nodes.';
 const LEGACY_SHADOW_DESCRIPTION = 'Retain grounded contact shadow or remove it; no invented shadow.';

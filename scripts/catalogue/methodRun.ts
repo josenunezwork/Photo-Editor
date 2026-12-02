@@ -9,6 +9,7 @@ import { isRecord } from '@/lib/guards';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { MAX_ARCHIVE_COMPRESSED_BYTES } from '@/lib/platform/archiveLimits';
 import type { GeneralImageMethodCapabilityBinding } from '@/lib/automation/generalImage/methodRecipeTypes';
+import type { Size } from '@/lib/marketplace/types';
 import { BRAND_MARK_RULES, createBrandMarkLearner, serializeBrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
 import { packCapabilitySetRasters } from '@/lib/automation/generalImage/methodCapabilitySessions';
 import { buildCapabilityDefinitionFromBinding } from '@/lib/automation/generalImage/methodLocalRunner';
@@ -17,7 +18,7 @@ import { INTERNAL_METHOD_ERROR, resolveLocalMethodInvocation, type LocalMethodPa
 import { LOCAL_CAPABILITY_MISMATCH } from '@/lib/automation/generalImage/methodLocalCompatibility';
 import { startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
 import { openNodeCapabilitySandbox } from './capabilityNodeSandbox';
-import { openCatalogueSubjectSupport, reportMethodExecutionError } from './localMethod';
+import { openCatalogueSubjectSupport, reportMethodExecutionError, type CatalogueFramingFallback } from './localMethod';
 import { assertMethodSubjectAdmission, methodSubjectAdmission, MethodSubjectAdmissionError, readMethodSubjectAdmission, STALE_METHOD_FILE } from './methodSubjectAdmission';
 import { createMethodWorker, methodWorkerCount, prepareMethodSetPhoto, type MethodWork, type MethodWorkResult } from './methodWorker';
 import { runOrderedMethodBatch } from './methodBatch';
@@ -58,9 +59,11 @@ export interface MethodRunRow {
   readonly outputs: readonly { readonly path: string; readonly sha256: string; readonly verified: true }[];
   readonly execution?: unknown;
   readonly thresholdDistance?: number | null;
-  readonly fallback?: 'smaller-frame';
+  readonly fallback?: CatalogueFramingFallback;
   readonly outputWidth?: number;
   readonly outputHeight?: number;
+  /** Fraction of the output spanned by the product's limiting axis after a keep-size retry. */
+  readonly outputFill?: number;
   readonly processingMs?: number;
 }
 
@@ -322,13 +325,16 @@ function thresholdDistance(result: MethodWorkResult, invocation: Awaited<ReturnT
   }
   return distance;
 }
-async function methodReportArtifacts(input: string, destination: string, receipt: { readonly methodDigest: string; readonly rows: readonly MethodRunRow[] }) {
+async function methodReportArtifacts(input: string, destination: string,
+  receipt: { readonly methodDigest: string; readonly rows: readonly MethodRunRow[] }, target: Size) {
   const { legacyMethodContactSheet, methodContactSheet } = await import('./proofSheet');
   const { methodDigest, rows } = receipt;
-  const report = methodExceptionReport(methodDigest, rows);
+  const report = methodExceptionReport(methodDigest, rows, target);
+  const priorAdvice = methodExceptionReport(methodDigest, rows);
   return {
-    'exceptions.json': [jsonBytes(report), jsonBytes(legacyMethodExceptionReport(methodDigest, rows))],
-    'needs-check.html': [methodContactSheet(rows, report, input, destination), legacyMethodContactSheet(rows)]
+    'exceptions.json': [jsonBytes(report), jsonBytes(priorAdvice), jsonBytes(legacyMethodExceptionReport(methodDigest, rows))],
+    'needs-check.html': [methodContactSheet(rows, report, input, destination),
+      methodContactSheet(rows, priorAdvice, input, destination), legacyMethodContactSheet(rows)]
       .map(html => new TextEncoder().encode(html)),
     'receipt.json': [jsonBytes(receipt)],
   };
@@ -689,6 +695,7 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
   // An upgraded implementation can also invalidate the saved method. Explain the run mismatch first.
   if (savedAdmission) assertMethodSubjectAdmission(savedAdmission, subjectAdmission);
   const { invocation, entries, maximumBytes, subjects, matteDirectory } = await resolveMethodInputs(options, input);
+  const target = invocation.method.artifact.targetProfile;
   const { compileMethodV6ToRoleProgram } = await import('@/lib/automation/generalImage/roleProgram');
   const roleProgram = compileMethodV6ToRoleProgram(invocation.method, {
     parameters: invocation.parameters,
@@ -734,7 +741,7 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
       rows: failedRows,
     };
     await directory(destination);
-    const artifacts = await methodReportArtifacts(input, destination, failedReceipt);
+    const artifacts = await methodReportArtifacts(input, destination, failedReceipt, target);
     if (reports.size) throw resumeMismatch('Brand-mark preparation failed while resuming a completed run');
     await publishMethodReports(destination, artifacts, reports);
     throw new Error(`Brand-mark preparation failed: ${preparationError}`);
@@ -788,8 +795,8 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
   });
 
   if (reports.size) {
-    const latest = await methodReportArtifacts(input, destination, makeReceipt(entries.map(name => previous.get(name)!)));
-    const committed = receiptRows && await methodReportArtifacts(input, destination, makeReceipt(receiptRows));
+    const latest = await methodReportArtifacts(input, destination, makeReceipt(entries.map(name => previous.get(name)!)), target);
+    const committed = receiptRows && await methodReportArtifacts(input, destination, makeReceipt(receiptRows), target);
     for (const [name, bytes] of reports) {
       const accepted = name === 'receipt.json' ? committed?.[name] ?? [] : [...latest[name], ...(committed?.[name] ?? [])];
       if (!matchesMethodReport(bytes, accepted)) throw resumeMismatch('A report does not match the journal', name);
@@ -888,7 +895,8 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
       row = { source, sourceSha256, originalUnchanged, status: result.status === 'checks-passed' ? 'written' : 'needs-check',
         failures: [...result.receipt.failures], outputs, execution, thresholdDistance: photo.distance,
         ...(options.sources ? { processingMs: Math.round(performance.now() - photo.started) } : {}),
-        ...(result.fallback && outputs.length === 2 ? { fallback: result.fallback, outputWidth: result.outputWidth, outputHeight: result.outputHeight } : {}),
+        ...(result.fallback && outputs.length === 2 ? { fallback: result.fallback, outputWidth: result.outputWidth, outputHeight: result.outputHeight,
+          ...(result.outputFill !== undefined ? { outputFill: result.outputFill } : {}) } : {}),
       };
     } catch (error) {
       if (sourceSha256) {
@@ -917,6 +925,6 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
     await journal.close();
   }
   const receipt = makeReceipt(rows);
-  await publishMethodReports(destination, await methodReportArtifacts(input, destination, receipt), reports);
+  await publishMethodReports(destination, await methodReportArtifacts(input, destination, receipt, target), reports);
   return receipt;
 }
