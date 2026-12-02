@@ -1,16 +1,492 @@
+import { homographyFromUnitSquare, type QuadCorners } from '@/lib/homography';
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import type { RgbaImage } from '@/lib/marketplace/types';
+import { applyExteriorRingGrain } from '@/lib/automation/generalImage/detailTransfer';
 import { planGeneralImageFrame, renderGeneralImageFrame } from '@/lib/automation/generalImage/framingRaster';
-import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { measureGenerativeHallucination } from '@/lib/automation/generalImage/generativeHallucination';
 import {
-  compositeBrandMarkChannel, fitBrandMarkToSlot, fitSurfaceArtwork, measureSurfacePanel, paintBrandMark,
+  compositeBrandMarkChannel,
+  fitBrandMarkToSlot,
+  fitSurfaceArtwork,
+  measurePlacedArtworkGradientCorrelation,
+  measureSurfacePanel,
+  paintBrandMark,
+  projectReplacementMarkOntoCleanPlate,
+  type PlacedArtworkGradientCorrelation,
 } from '@/lib/automation/generalImage/logoPlacement';
 import { BRAND_MARK_ASPECT_MISMATCH_COPY } from '@/lib/automation/generalImage/logoPlacementCopy';
+import { computeRing, DEFAULT_MATTE_BAND_PX } from '@/lib/automation/generalImage/matteExpr';
+import { scoreLayerCandidate } from '@/lib/automation/generalImage/measuredVerification';
 import { replaceCornerInCrop } from '@/lib/automation/generalImage/operationRaster';
+import { completePaidMarkFootprint } from '@/lib/automation/generalImage/paidMarkFootprint';
+import { paidPatchPrompt } from '@/lib/automation/generalImage/paidPatchPrompt';
+import { computePhotoPhysicsProfile } from '@/lib/automation/generalImage/photoPhysicsProfile';
+import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { maskBoundingBox } from '@/lib/automation/generalImage/sceneModelAnalysis';
-import type { RgbCrop, Source } from '@/lib/automation/generalImage/layerProgramTypes';
+import { screenedPoissonBlend } from '@/lib/automation/generalImage/screenedPoissonBlend';
+import type { PixelRect, ResolvedMatte, RgbCrop, Source } from '@/lib/automation/generalImage/layerProgramTypes';
 import { fillMatchRing } from './fillSource';
-import { SourceUnavailableError, type SourceExecutionContext, type SourcePlugin } from './types';
+import { inpaintSourcePlugin } from './inpaintSource';
+import {
+  clampCropToMatte,
+  SourceUnavailableError,
+  type AssetMarkReplaceContext,
+  type SourceExecutionContext,
+  type SourcePlugin,
+} from './types';
+
+// Lazy-loaded inside async executeMarkReplaceSandwich to avoid an evaluation-time cycle
+// through paidPatchCompetition -> compete -> runSource -> assetSource.
+type PaidPatchCompetitionModule = typeof import('./paidPatchCompetition');
+let paidPatchCompetitionPromise: Promise<PaidPatchCompetitionModule> | null = null;
+function loadPaidPatchCompetition(): Promise<PaidPatchCompetitionModule> {
+  paidPatchCompetitionPromise ??= import('./paidPatchCompetition');
+  return paidPatchCompetitionPromise;
+}
+
+const CLEAN_PLATE_RETAINED_CONTOUR_LIMIT = 0.28;
+const CLEAN_PLATE_SCORE_TOLERANCE = 0.08;
+const DEFAULT_SANDWICH_GAMMA = 0.75;
+const DEFAULT_SANDWICH_SHADE_RANGE: readonly [number, number] = Object.freeze([0.55, 1.35]);
+
+export type MarkReplaceSubstrateSource =
+  | 'none'
+  | 'local-remove-mark'
+  | 'local-donor'
+  | 'local-match-ring'
+  | 'paid-clean-plate';
+
+export interface MarkReplaceSandwichCounters {
+  readonly reached: number;
+  readonly needsPaidTriggered: number;
+  readonly localCleanWins: number;
+  readonly paidEscalated: number;
+  readonly paidAccepted: number;
+  readonly paidRejected: number;
+  readonly clippedRefused: number;
+}
+
+export interface MarkReplaceSandwichResult {
+  readonly crop: RgbCrop;
+  readonly cleanPlate: RgbCrop;
+  readonly localCleanPlate: RgbCrop;
+  readonly substrateSource: MarkReplaceSubstrateSource;
+  readonly corners: QuadCorners;
+  readonly usedRingGrain: boolean;
+  readonly artworkGradientCorrelation: PlacedArtworkGradientCorrelation;
+  readonly counters: MarkReplaceSandwichCounters;
+}
+
+export interface MarkReplaceSandwichInput {
+  readonly rgbCrop: RgbCrop;
+  readonly asset: RgbaImage;
+  readonly allowed: Uint8Array;
+  readonly ring: Uint8Array;
+  readonly markReplace: AssetMarkReplaceContext;
+  readonly ctx?: SourceExecutionContext;
+  readonly opacity?: number;
+}
+
+function intersectAllowedMask(
+  allowed: Uint8Array,
+  protectedMask?: Uint8Array,
+  personMask?: Uint8Array,
+): Uint8Array {
+  const out = new Uint8Array(allowed.length);
+  for (let i = 0; i < allowed.length; i++) {
+    if (allowed[i]! === 0) continue;
+    if (protectedMask && protectedMask[i]! > 0) continue;
+    if (personMask && personMask[i]! > 0) continue;
+    out[i] = allowed[i]!;
+  }
+  return out;
+}
+
+function buildEffectiveOldMark(
+  oldMarkAlpha: Uint8Array,
+  effectiveAllowed: Uint8Array,
+): { readonly mask: Uint8Array; readonly activePixels: number; readonly clippedPixels: number } {
+  const mask = new Uint8Array(oldMarkAlpha.length);
+  let activePixels = 0;
+  let clippedPixels = 0;
+  for (let i = 0; i < oldMarkAlpha.length; i++) {
+    if (oldMarkAlpha[i]! === 0) continue;
+    if (effectiveAllowed[i]! === 0) {
+      clippedPixels++;
+      continue;
+    }
+    mask[i] = 255;
+    activePixels++;
+  }
+  return { mask, activePixels, clippedPixels };
+}
+
+async function runLocalOldMarkRemoval(
+  rgbCrop: RgbCrop,
+  oldMark: Uint8Array,
+  oldRing: Uint8Array,
+  localMethod: AssetMarkReplaceContext['localMethod'],
+  ctx: SourceExecutionContext,
+): Promise<{
+  readonly cleanPlate: RgbCrop;
+  readonly sourceKind: Extract<MarkReplaceSubstrateSource, 'local-remove-mark' | 'local-donor' | 'local-match-ring'>;
+  readonly donorRefused: boolean;
+}> {
+  if (localMethod === 'remove-mark' && ctx.runWorkerMarkRemoval) {
+    try {
+      const removed = await ctx.runWorkerMarkRemoval({ rgbCrop, alpha: oldMark, ring: oldRing });
+      return {
+        cleanPlate: clampCropToMatte(rgbCrop, removed, oldMark, { preserveAlpha: true, linearBlend: true }),
+        sourceKind: 'local-remove-mark',
+        donorRefused: false,
+      };
+    } catch (error) {
+      if (!(error instanceof SourceUnavailableError)) throw error;
+    }
+  }
+  if (localMethod === 'match-ring') {
+    const filled = fillMatchRing(rgbCrop, oldMark, oldRing);
+    return {
+      cleanPlate: clampCropToMatte(rgbCrop, filled, oldMark, { preserveAlpha: true, linearBlend: true }),
+      sourceKind: 'local-match-ring',
+      donorRefused: false,
+    };
+  }
+  try {
+    const donor = await inpaintSourcePlugin.execute(
+      { inpaint: 'donor' },
+      rgbCrop,
+      oldMark,
+      oldRing,
+      { ...ctx, fullPhoto: ctx.fullPhoto ?? rgbCrop },
+    );
+    return {
+      cleanPlate: clampCropToMatte(rgbCrop, donor, oldMark, { preserveAlpha: true, linearBlend: true }),
+      sourceKind: 'local-donor',
+      donorRefused: false,
+    };
+  } catch (error) {
+    if (!(error instanceof SourceUnavailableError)) throw error;
+    const filled = fillMatchRing(rgbCrop, oldMark, oldRing);
+    return {
+      cleanPlate: clampCropToMatte(rgbCrop, filled, oldMark, { preserveAlpha: true, linearBlend: true }),
+      sourceKind: 'local-match-ring',
+      donorRefused: true,
+    };
+  }
+}
+
+function refinePaidCleanPlate(
+  source: RgbCrop,
+  candidate: RgbCrop,
+  sendMask: Uint8Array,
+  effectiveAllowed: Uint8Array,
+): RgbCrop {
+  const clamped = clampCropToMatte(source, candidate, sendMask, { preserveAlpha: true, linearBlend: true });
+  const physics = computePhotoPhysicsProfile(source);
+  const blended = screenedPoissonBlend(clamped, sendMask, physics);
+  const outData = blended.raster.data.slice();
+  const bounds = maskBoundingBox(sendMask, source.width, source.height, 1);
+  if (bounds) {
+    applyExteriorRingGrain({
+      source,
+      output: outData,
+      bounds,
+      excludedAt: (x, y) => sendMask[y * source.width + x]! > 0 || effectiveAllowed[y * source.width + x]! === 0,
+      weightAt: (x, y) => sendMask[y * source.width + x]! / 255,
+      physics,
+    });
+  }
+  return clampCropToMatte(
+    source,
+    { width: source.width, height: source.height, roi: { ...source.roi }, data: outData },
+    sendMask,
+    { preserveAlpha: true, linearBlend: true },
+  );
+}
+
+function acceptPaidCleanPlate(
+  before: RgbCrop,
+  localCleanPlate: RgbCrop,
+  paidCleanPlate: RgbCrop,
+  sendMask: Uint8Array,
+  oldMarkCore: Uint8Array,
+  measureRetainedMarkContour: PaidPatchCompetitionModule['measureRetainedMarkContour'],
+  landmarks?: readonly PixelRect[],
+): boolean {
+  const { width, height } = before;
+  let changedFromBefore = 0;
+  let changedFromLocal = 0;
+  for (let i = 0; i < sendMask.length; i++) {
+    if (!sendMask[i]) continue;
+    const p = i * 4;
+    if (oldMarkCore[i] && (
+      Math.abs(paidCleanPlate.data[p]! - before.data[p]!) > 3
+      || Math.abs(paidCleanPlate.data[p + 1]! - before.data[p + 1]!) > 3
+      || Math.abs(paidCleanPlate.data[p + 2]! - before.data[p + 2]!) > 3
+    )) {
+      changedFromBefore++;
+    }
+    if (paidCleanPlate.data[p]! !== localCleanPlate.data[p]!
+      || paidCleanPlate.data[p + 1]! !== localCleanPlate.data[p + 1]!
+      || paidCleanPlate.data[p + 2]! !== localCleanPlate.data[p + 2]!) {
+      changedFromLocal++;
+    }
+  }
+  // Reject a no-op model return that echoes the old mark or matches the local draft byte-for-byte.
+  if (changedFromBefore === 0 || changedFromLocal === 0) return false;
+
+  const hallucination = measureGenerativeHallucination(before, paidCleanPlate, sendMask, landmarks, oldMarkCore);
+  if (hallucination.hallucinationFlagged || hallucination.landmarksCorrupted > 0) return false;
+  const adjacent = computeRing(sendMask, width, height, 1);
+  const band = computeRing(sendMask, width, height, DEFAULT_MATTE_BAND_PX)
+    .map((coverage, index) => (adjacent[index] ? 0 : coverage));
+  const matte: ResolvedMatte = { roi: { x: 0, y: 0, width, height }, alpha: sendMask, band, reliable: true };
+  const localScore = scoreLayerCandidate({ kind: 'removal', before, after: localCleanPlate, matte });
+  const paidScore = scoreLayerCandidate({ kind: 'removal', before, after: paidCleanPlate, matte });
+  if (!paidScore.passedHardChecks) return false;
+  if (paidScore.ringMatch?.residualInkChroma?.residualPixels) return false;
+  if (paidScore.compositeScore + CLEAN_PLATE_SCORE_TOLERANCE < localScore.compositeScore) return false;
+  // Pass requireEditedContour=false so an unchanged old-mark boundary cannot slip through as null.
+  const paidContour = measureRetainedMarkContour(before, paidCleanPlate, oldMarkCore);
+  if (paidContour !== null && paidContour > CLEAN_PLATE_RETAINED_CONTOUR_LIMIT) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Sandwich Mode A (`mark-replace`): recovers an unmarked substrate `B_clean` local-first,
+ * escalates ONLY substrate recovery via `PaidPatchKind = 'clean-plate'` when local removal
+ * fails `measuredRemovalNeedsPaidPatch`, then projects the user's exact RGBA replacement
+ * asset deterministically via 4-corner planar homography, linear shading, and ring grain.
+ */
+export async function executeMarkReplaceSandwich(input: MarkReplaceSandwichInput): Promise<MarkReplaceSandwichResult> {
+  const { rgbCrop, asset, allowed, ring, markReplace, opacity } = input;
+  const ctx: SourceExecutionContext = input.ctx ?? {};
+  const { width, height } = rgbCrop;
+  const pixelCount = width * height;
+  if (allowed.length !== pixelCount || ring.length !== pixelCount || markReplace.oldMarkAlpha.length !== pixelCount) {
+    throw new RangeError('Mark-replace masks must share the crop dimensions.');
+  }
+  if (markReplace.protectedMask && markReplace.protectedMask.length !== pixelCount) {
+    throw new RangeError('Protected mask length must match crop dimensions.');
+  }
+  if (markReplace.personMask && markReplace.personMask.length !== pixelCount) {
+    throw new RangeError('Person mask length must match crop dimensions.');
+  }
+
+  const effectiveAllowed = intersectAllowedMask(allowed, markReplace.protectedMask, markReplace.personMask);
+  const panelBox = maskBoundingBox(effectiveAllowed, width, height, 1);
+  if (!panelBox) {
+    throw new SourceUnavailableError('asset', 'No editable pixels remain inside the replacement region.');
+  }
+
+  const oldMarkInfo = buildEffectiveOldMark(markReplace.oldMarkAlpha, effectiveAllowed);
+  let cleanPlate: RgbCrop = { ...rgbCrop, roi: { ...rgbCrop.roi }, data: rgbCrop.data.slice() };
+  let localCleanPlate: RgbCrop = cleanPlate;
+  let substrateSource: MarkReplaceSubstrateSource = 'none';
+  let reached = 0;
+  let needsPaidTriggered = 0;
+  let localCleanWins = 0;
+  let paidEscalated = 0;
+  let paidAccepted = 0;
+  let paidRejected = 0;
+  let clippedRefused = 0;
+
+  if (oldMarkInfo.activePixels > 0) {
+    const oldRing = computeRing(oldMarkInfo.mask, width, height, 8);
+    const oldBand = computeRing(oldMarkInfo.mask, width, height, DEFAULT_MATTE_BAND_PX);
+    const localResult = await runLocalOldMarkRemoval(
+      rgbCrop,
+      oldMarkInfo.mask,
+      oldRing,
+      markReplace.localMethod,
+      ctx,
+    );
+    localCleanPlate = localResult.cleanPlate;
+    cleanPlate = localCleanPlate;
+    substrateSource = localResult.sourceKind;
+
+    const oldMatte: ResolvedMatte = {
+      roi: { x: 0, y: 0, width, height },
+      alpha: oldMarkInfo.mask,
+      band: oldBand,
+      reliable: true,
+    };
+    reached = 1;
+    const { measuredRemovalNeedsPaidPatch, measureRetainedMarkContour } = await loadPaidPatchCompetition();
+    const needsPaid = measuredRemovalNeedsPaidPatch({
+      before: rgbCrop,
+      incumbent: localCleanPlate,
+      matte: oldMatte,
+      core: oldMarkInfo.mask,
+      donorRefused: localResult.donorRefused,
+    });
+    if (!needsPaid) {
+      localCleanWins = 1;
+    } else {
+      needsPaidTriggered = 1;
+      if (oldMarkInfo.clippedPixels > 0) {
+        clippedRefused = 1;
+      } else if (markReplace.allowCleanPlateEscalation === true && typeof ctx.runGenerative === 'function') {
+        const footprint = completePaidMarkFootprint({
+          width,
+          height,
+          fittedMark: oldMarkInfo.mask,
+          source: rgbCrop.data,
+          permission: effectiveAllowed,
+          protectedPixels: markReplace.protectedMask,
+        });
+        if (footprint.clippedMarkPixels > 0 || !footprint.alpha.some(Boolean)) {
+          clippedRefused = 1;
+        } else {
+          // Request ONLY an unmarked substrate plate; replacement brand wording never enters the prompt.
+          const sendMask = footprint.alpha;
+          const sendRing = computeRing(sendMask, width, height, 8);
+          const prompt = paidPatchPrompt('', { kind: 'clean-plate', width, height });
+          paidEscalated = 1;
+          try {
+            const generated = await ctx.runGenerative({
+              cropOnly: true,
+              patchKind: 'clean-plate',
+              prompt,
+              refs: [],
+              rgbCrop,
+              alpha: sendMask,
+              ring: sendRing,
+            });
+            if (generated.width === width && generated.height === height && generated.data.length === pixelCount * 4) {
+              // Reject a no-op model return that echoes the old mark BEFORE Poisson/grain post-processing can mask it.
+              let rawChangedOldPixels = 0;
+              for (let i = 0; i < pixelCount; i++) {
+                if (!oldMarkInfo.mask[i]) continue;
+                const p = i * 4;
+                if (Math.abs(generated.data[p]! - rgbCrop.data[p]!) > 3
+                  || Math.abs(generated.data[p + 1]! - rgbCrop.data[p + 1]!) > 3
+                  || Math.abs(generated.data[p + 2]! - rgbCrop.data[p + 2]!) > 3) {
+                  rawChangedOldPixels++;
+                }
+              }
+              if (rawChangedOldPixels < Math.max(1, Math.floor(oldMarkInfo.activePixels * 0.05))) {
+                paidRejected = 1;
+              } else {
+                const refined = refinePaidCleanPlate(rgbCrop, generated, sendMask, effectiveAllowed);
+                if (acceptPaidCleanPlate(
+                  rgbCrop,
+                  localCleanPlate,
+                  refined,
+                  sendMask,
+                  oldMarkInfo.mask,
+                  measureRetainedMarkContour,
+                  markReplace.landmarks,
+                )) {
+                  cleanPlate = refined;
+                  substrateSource = 'paid-clean-plate';
+                  paidAccepted = 1;
+                } else {
+                  paidRejected = 1;
+                }
+              }
+            } else {
+              paidRejected = 1;
+            }
+          } catch (error) {
+            if (error instanceof SourceUnavailableError) {
+              paidRejected = 1;
+            } else {
+              throw error;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  let corners: QuadCorners | null = null;
+  let usedMeasuredPanel = false;
+  if (markReplace.placementCorners) {
+    if (!homographyFromUnitSquare(markReplace.placementCorners)) {
+      throw new SourceUnavailableError('asset', 'The replacement placement corners do not form a valid plane.');
+    }
+    corners = markReplace.placementCorners;
+  } else {
+    const panel = measureSurfacePanel(cleanPlate, effectiveAllowed, panelBox);
+    if (!panel) {
+      throw new SourceUnavailableError('asset', 'The replacement surface has no measurable perspective plane.');
+    }
+    corners = fitSurfaceArtwork(asset, panel, markReplace.insetPx ?? 2);
+    usedMeasuredPanel = true;
+  }
+  if (!corners) {
+    throw new SourceUnavailableError('asset', 'The replacement graphic does not fit on the measured surface.');
+  }
+
+  const exteriorRing = ring.some(Boolean) ? ring : computeRing(effectiveAllowed, width, height, 12);
+  const finish = markReplace.finish ?? (usedMeasuredPanel ? 'print' : 'decal');
+  const gamma = markReplace.gamma ?? (usedMeasuredPanel ? undefined : DEFAULT_SANDWICH_GAMMA);
+  const shadeRange = markReplace.shadeRange ?? (usedMeasuredPanel ? undefined : DEFAULT_SANDWICH_SHADE_RANGE);
+  // On measured 4-edge panels, B_clean already carries native panel grain (with exterior ring grain
+  // restored inside sendMask for paid clean plates); on rectangular/explicit slots, sample exterior ring grain.
+  const projectionRing = usedMeasuredPanel ? undefined : exteriorRing;
+  const projected = projectReplacementMarkOntoCleanPlate({
+    cleanPlate,
+    asset,
+    corners,
+    allowed: effectiveAllowed,
+    ring: projectionRing,
+    panelBox,
+    finish,
+    gamma,
+    shadeRange,
+    opacity,
+  });
+  if (!projected) {
+    throw new SourceUnavailableError('asset', 'The graphic overlaps protected pixels or has no visible ink.');
+  }
+
+  const finalCrop = clampCropToMatte(
+    rgbCrop,
+    { width, height, roi: { ...rgbCrop.roi }, data: projected.image.data },
+    effectiveAllowed,
+    { preserveAlpha: true, linearBlend: true },
+  );
+  const artworkGradientCorrelation = measurePlacedArtworkGradientCorrelation({
+    placed: finalCrop,
+    cleanPlate,
+    asset,
+    corners,
+    allowed: effectiveAllowed,
+    finish,
+    gamma,
+    shadeRange,
+  });
+  const counters: MarkReplaceSandwichCounters = Object.freeze({
+    reached,
+    needsPaidTriggered,
+    localCleanWins,
+    paidEscalated,
+    paidAccepted,
+    paidRejected,
+    clippedRefused,
+  });
+  markReplace.onDiagnostics?.({
+    substrateSource,
+    usedRingGrain: projected.usedRingGrain,
+    artworkGradientCorrelation,
+    counters,
+  });
+  return {
+    crop: finalCrop,
+    cleanPlate,
+    localCleanPlate,
+    substrateSource,
+    corners,
+    usedRingGrain: projected.usedRingGrain,
+    artworkGradientCorrelation,
+    counters,
+  };
+}
 
 async function resolveAssetRgba(assetId: string, ctx: SourceExecutionContext): Promise<RgbaImage | null> {
   if (ctx.resolveAsset) {
@@ -104,6 +580,18 @@ export const assetSourcePlugin: SourcePlugin = Object.freeze({
       const replacement = resolvedCornerAsset(rgbCrop, alpha, ctx);
       if (replacement) return replacement;
       if (source.asset === 'replacement-logo') throw new SourceUnavailableError('asset', 'The replacement mark has no grounded corner.');
+    }
+
+    if (source.fit === 'contain' && ctx.markReplace) {
+      const result = await executeMarkReplaceSandwich({
+        rgbCrop,
+        asset,
+        allowed: alpha,
+        ring,
+        markReplace: ctx.markReplace,
+        ctx,
+      });
+      return result.crop;
     }
 
     if (source.fit === 'contain') {

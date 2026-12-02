@@ -2,13 +2,19 @@ import { expect, it, onTestFinished, vi } from 'vitest';
 import type { LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramContract';
 import type { PartAtlas, RgbCrop, Source } from '@/lib/automation/generalImage/layerProgramTypes';
 import { GeneralImageImageServiceError } from '@/lib/automation/generalImage/errors';
+import { GENERAL_IMAGE_FEASIBILITY_COPY } from '@/lib/automation/generalImage/feasibilityCopy';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { analyzePartSurface, buildScenePartBounds, buildTier0SceneModel } from '@/lib/automation/generalImage/sceneModel';
+import { createScenePartMaskHandle } from '@/lib/automation/generalImage/sceneModelBuilder';
+import { resolveMatte } from '@/lib/automation/generalImage/matteExpr';
 import { parseGeneralImageServiceRequest } from '@/lib/automation/generalImage/protocol';
+import * as paidPatchCompetition from '@/lib/automation/generalImage/sources/paidPatchCompetition';
 import type { GeneralImageModelRequest, GeneralImageTaskInput, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { generalImageTestTurn } from '@/test/generalImageModelFixture';
 import * as workerSources from './generalImageProgramWorkerSources';
 import * as spendLedger from './generalImageSpendLedger';
+import * as flowModule from './layerProgramFlow';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 
 const size = { width: 48, height: 48 };
@@ -45,6 +51,116 @@ const gemini = { provider: 'gemini', model: 'gemini-nano-banana-2.1',
 const openai = { provider: 'openai', model: 'gpt-image-1',
   executionRevision: 'openai-image-png-v5', maxCostMicrosPerCall: 1_500_000 };
 const gemini2K = { ...gemini, executionRevision: 'gemini-image-jpeg-full-frame-2k-v4' };
+
+it.each([false, true])('retains the local draft and requires a clean-source override for eligible scope (protected = %s)', async protectedPart => {
+  const needsPaidPatch = vi.spyOn(paidPatchCompetition, 'measuredRemovalNeedsPaidPatch').mockReturnValue(true);
+  onTestFinished(() => needsPaidPatch.mockRestore());
+  const runFlow = flowModule.runLayerProgramFlow;
+  const flowSpy = vi.spyOn(flowModule, 'runLayerProgramFlow').mockImplementation(input =>
+    runFlow({ ...input, competitionConfig: { enabledKinds: { removal: false } } }));
+  onTestFinished(() => flowSpy.mockRestore());
+  const marked = photo.slice();
+  const plate = new Uint8Array(region.length);
+  for (let y = 0; y < size.height; y++) for (let x = 0; x < size.width; x++) {
+    const at = y * size.width + x;
+    const tone = 145 + Math.round(30 * Math.sin(y / 4));
+    marked.set(region[at] ? [16, 28, 29, 255] : [tone, tone, tone, 255], at * 4);
+    if (x >= 16 && x < 29 && y >= 15 && y < 32) plate[at] = 255;
+  }
+  const source = { ...original, ...encodeGeneralImagePixels(size.width, size.height, marked)! };
+  const sceneModel = buildTier0SceneModel({ pixels: source, nativeSize: size, documentRevision: 'clean-source-test',
+    tools: { segmentText: async () => [] } })!;
+  const plateBox = protectedPart ? { x: 16, y: 15, width: 13, height: 17 } : { x: 10, y: 10, width: 28, height: 28 };
+  if (!protectedPart) {
+    for (let y = plateBox.y; y < plateBox.y + plateBox.height; y++) {
+      plate.fill(255, y * size.width + plateBox.x, y * size.width + plateBox.x + plateBox.width);
+    }
+  }
+  const surface = analyzePartSurface({ ...size, data: marked }, plate, plateBox);
+  sceneModel.registerPart({ name: 'covered-part', kind: protectedPart ? 'label' : 'product',
+    label: protectedPart ? 'Serial plate' : 'Product', tier: 1,
+    confidence: 0.95, scoreKind: 'predicted-iou', provenance: 'tier1-sam',
+    coverage: plateBox.width * plateBox.height / plate.length, bounds: buildScenePartBounds(plateBox, size, size),
+    surface: protectedPart ? surface : { ...surface, kind: 'textured',
+      periodicity: { score: 0, axis: 'none', periodPx: null, isPeriodic: false } },
+    mask: createScenePartMaskHandle({ working: size, native: size, workingAlpha: plate }) });
+  sceneModel.registerPart({ name: 'overlay', kind: 'mark', label: 'Sticker', tier: 1,
+    confidence: 0.95, scoreKind: 'predicted-iou', provenance: 'tier1-mark-stroke',
+    coverage: roi.width * roi.height / region.length, bounds: buildScenePartBounds(roi, size, size),
+    surface: analyzePartSurface({ ...size, data: marked }, region, roi), markCore: region,
+    mask: createScenePartMaskHandle({ working: size, native: size, workingAlpha: region }) });
+  const sourceFactory = vi.spyOn(workerSources, 'createGeneralImageProgramWorkerSources').mockImplementation((_worker, ports) =>
+    (src, crop, alpha, ring) => {
+      if ('generative' in src) return ports.dispatchGenerativeSource({
+        prompt: src.generative.prompt, refs: [], rgbCrop: crop, alpha, ring, cropOnly: true, patchKind: 'remove',
+      }, null);
+      const data = crop.data.slice();
+      for (let i = 0; i < alpha.length; i++) {
+        if (alpha[i] && marked[((crop.roi.y + Math.floor(i / crop.width)) * size.width + crop.roi.x + i % crop.width) * 4] === 16) {
+          data.set([64, 64, 64, 255], i * 4);
+        }
+      }
+      return { ...crop, data };
+    });
+  onTestFinished(() => sourceFactory.mockRestore());
+  const goal = 'Remove the sticker.';
+  const propose = vi.fn<GeneralImageWorkerPort['propose']>(async request => request.layerProgram?.mode === 'plan'
+    ? generalImageTestTurn(request, {
+        kind: 'layer-program-plan', intent: [{ id: 'edit', layerId: 'mark', say: goal }], queries: [], reframe: null,
+        pre: [{ id: 'mark', kind: 'patch', where: { part: 'overlay' }, detail: 'none',
+          source: { op: 'remove-mark', params: { left: 2500, top: 2500, right: 7500, bottom: 7500 } } }],
+        post: [], summary: goal,
+      })
+    : generalImageTestTurn(request, { kind: 'layer-program-review', findings: [], summary: 'Reviewed local draft.' }));
+  const publish = vi.fn();
+  const imageEdit = vi.fn<GeneralImageWorkerPort['imageEdit']>(async () => {
+    throw new GeneralImageImageServiceError('billing', 'notSent', undefined, 'allowance-insufficient');
+  });
+  const controller = createGeneralImageTaskController({
+    status: async () => ({ ...candidateFixtureStatus, imageService: gemini, layerCandidateRanking: true }),
+    propose, imageEdit, experiment: vi.fn(), cancel: vi.fn(),
+  }, { capture: vi.fn(), publish }, {
+    layerProgramHooks: {
+      buildSceneAndAtlas: () => ({ scene: { ...scene, markRemoval: true, parts: [...scene.parts,
+        { id: 'overlay', label: 'Sticker', pick: 2, kind: 'mark', reliable: true,
+          box: { left: 2500, top: 2500, right: 7500, bottom: 7500 } }],
+      }, atlas: sceneModel.toPartAtlas(), sceneModel }),
+      resolveMatte: (where, protect, atlas, grid, context) =>
+        resolveMatte(where, protect, atlas, grid, { ...context, confirmedQuery: true }),
+      review: async () => ({ state: 'clean', doubts: [] }),
+    },
+  });
+  onTestFinished(() => controller.dispose());
+  await controller.start({ goal, assets: [source], binding: { documentId: 'doc', revision: 1, generation: 1 },
+    sourceKey: 'photo', sharePreviews: true, requireInitialPlan: true, maxImageCostMicros: 2_000_000, maxModelCostMicros: 5_000_000 });
+  const held = controller.getSnapshot();
+  expect(imageEdit).not.toHaveBeenCalled();
+  expect(held.notice, JSON.stringify({ phase: held.phase, summary: held.summary, error: held.error, journal: held.journal.map(row => row.summary) }))
+    .toMatchObject({ kind: 'needs-clean-source', imageBoundMicros: protectedPart ? 0 : 150_000 });
+  expect(held.selectedCandidateId).not.toBeNull();
+  expect(held.journal.some(row => row.summary.includes('reached=1 classP=0 classE=0 classH=1'))).toBe(true);
+  expect(held.imageReceipts ?? []).toHaveLength(0);
+  expect(held.imageHeldMicros).toBe(0);
+  expect(held.imageCostMicros).toBe(0);
+  expect(held.modelCalls).toBe(1);
+  expect(publish).not.toHaveBeenCalled();
+  if (protectedPart) {
+    await controller.correct(GENERAL_IMAGE_FEASIBILITY_COPY.override);
+    expect(imageEdit).not.toHaveBeenCalled();
+    return;
+  }
+
+  imageEdit.mockImplementationOnce(async request => {
+    expect(request).toMatchObject({ cropOnly: true, maxCostMicros: 150_000 });
+    expect(controller.getSnapshot().imageHeldMicros).toBe(150_000);
+    throw new GeneralImageImageServiceError('billing', 'notSent', undefined, 'allowance-insufficient');
+  });
+  await controller.correct(GENERAL_IMAGE_FEASIBILITY_COPY.override);
+  expect(imageEdit).toHaveBeenCalledOnce();
+  expect(publish).not.toHaveBeenCalled();
+  await controller.correct(GENERAL_IMAGE_FEASIBILITY_COPY.override);
+  expect(imageEdit).toHaveBeenCalledOnce();
+});
 
 function plan(request: GeneralImageModelRequest, source: Source = { fill: [16, 36, 75] }) {
   return generalImageTestTurn(request, {

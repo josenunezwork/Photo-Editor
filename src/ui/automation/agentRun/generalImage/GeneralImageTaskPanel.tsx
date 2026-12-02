@@ -92,6 +92,7 @@ import { useGeneralImageKeptUndo } from './useGeneralImageKeptUndo';
 import type { SetupProps } from './generalImageWorkspaceTypes';
 import { GeneralImagePaidHoldDisclosure, pendingPaidActionSummary, type GeneralImagePaidEntryPointId } from './generalImagePaidDisclosure';
 import { generalImageAllowanceInsufficientReason, generalImageAssignmentCostDisclosure, generalImageCostDisclosure, generalImageMeasurementCopy, generalImageMoney, generalImageProgramFindingCopy, generalImageServiceHoldCopy, generalImageTerminalHeldCopy, generalImageTerminalSpentCopy, GENERAL_IMAGE_STATUS_COPY, GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
+import { GENERAL_IMAGE_FEASIBILITY_COPY } from '@/lib/automation/generalImage/feasibilityCopy';
 
 export interface GeneralImageTaskPanelProps {
   readonly initialGoal: string;
@@ -2223,6 +2224,20 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                 onNewRequest={requestNewAssignment}
                 onKeepAndFinish={canKeepAndFinish && selected ? tool => void keepCandidate(isCurrentGeneralImageReview(selected, view) ? undefined : 'human', tool) : undefined}
                 checkHistory={view.notice?.kind === 'publication-uncertain' ? COPY.checkHistory : undefined} /> : null}
+              {view.notice?.kind === 'needs-clean-source' && view.notice.imageBoundMicros > 0 && allowImageServices && imageService
+                && (view.phase === 'ready' || view.phase === 'partial') ? (
+                  <div className="grid gap-1">
+                    <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`}
+                      aria-describedby={`${id}-feasibility-override`}
+                      disabled={loadingAsset || pairing || !!view.transitionPending || ledgerBlockedReason !== null}
+                      onClick={() => void state.controller?.correct(GENERAL_IMAGE_FEASIBILITY_COPY.override)}>
+                      {GENERAL_IMAGE_FEASIBILITY_COPY.override}
+                    </button>
+                    <p id={`${id}-feasibility-override`} className="text-[12px] leading-4 text-secondary">
+                      {GENERAL_IMAGE_FEASIBILITY_COPY.overrideDescription} {generalImageServiceHoldCopy({ ...imageService, maxCostMicrosPerCall: view.notice.imageBoundMicros })}
+                    </p>
+                  </div>
+                ) : null}
               {view.phase === 'stopped' || generalImagePresentedPhase(view) === 'failed' ? (() => {
                 const presented = generalImagePresentedPhase(view);
                 const lastResult = selected ?? view.candidates[view.candidates.length - 1] ?? null;

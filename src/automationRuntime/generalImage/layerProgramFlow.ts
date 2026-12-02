@@ -281,6 +281,9 @@ export interface LayerProgramFlowInput {
   readonly initialGenerativeAdmission?: boolean;
   readonly paidPatchCache?: PaidPatchCache;
   readonly paidPatchRecipient?: string;
+  readonly allowPaidRemoval?: (target: Readonly<{
+    layerId: string; roi: PixelRect; alpha: Uint8Array; core: Uint8Array; canOverride: boolean;
+  }>) => boolean;
   readonly checkPaidPatchPeople?: () => Promise<boolean>;
   readonly narrowAdjustSubset?: true;
   readonly userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Size }> | null;
@@ -1186,7 +1189,13 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     source: PaidSource;
   }>) | null = null;
   let resumedLocalExecution: LayerProgramExecutionResult | undefined;
+  let feasibilityHeld = false;
   const spentRemovalLayers = new Set<string>();
+  const removalPrecedesAssetLayer = (active: LayerProgram, section: 'pre' | 'post', layerId: string): boolean => {
+    const sectionLayers = section === 'pre' ? active.pre : active.post;
+    const layerIndex = sectionLayers.findIndex(item => item.id === layerId);
+    return layerIndex >= 0 && sectionLayers.slice(layerIndex + 1).some(item => item.kind === 'patch' && 'asset' in item.source);
+  };
   const removalEvidence = async (
     layer: Layer, local: LayerProgram, execution: LayerProgramExecutionResult,
   ): Promise<RemovalEvidence | null> => {
@@ -1201,7 +1210,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     // needs a separately admitted staged input.
     if (!sliceDestinationRoi(workingSource, roi).every((byte, index) => byte === before.data[index])) return null;
     const actual = section === 'pre' ? execution.preReframeRaster ?? execution.raster : execution.raster;
-    const incumbent = { width: roi.width, height: roi.height, data: sliceDestinationRoi(actual, roi) };
+    const precedesAsset = removalPrecedesAssetLayer(local, section, layer.id);
+    const incumbent = precedesAsset && patch.patch.width === roi.width && patch.patch.height === roi.height
+      ? { width: roi.width, height: roi.height, data: patch.patch.data }
+      : { width: roi.width, height: roi.height, data: sliceDestinationRoi(actual, roi) };
     const core = resolveGroundedMark(layer.where, atlas, 'working', roi);
     if (!core?.some(Boolean)) return null;
     const matte: ResolvedMatte = { roi: { x: 0, y: 0, width: roi.width, height: roi.height }, alpha, band, reliable: true };
@@ -1227,7 +1239,14 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       for (let i = 0; i < permission.length; i++) if (protectedPixels[i]) permission[i] = 0;
     }
     const region = completePaidMarkFootprint({ width: roi.width, height: roi.height, fittedMark: core, source: before.data, permission });
-    if (region.clippedMarkPixels || !region.alpha.some(Boolean)) return null;
+    const canOverride = region.clippedMarkPixels === 0 && region.alpha.some(Boolean);
+    // The occluder can hide a landmark the write fence excludes. Its geometry can
+    // explain the hold, while only the separately admitted region can be dispatched.
+    if (input.allowPaidRemoval?.({ layerId: layer.id, roi, core, alpha: canOverride ? region.alpha : core, canOverride }) === false) {
+      feasibilityHeld = true;
+      return null;
+    }
+    if (!canOverride) return null;
     const landmarks: PixelRect[] = [];
     for (const part of scene.parts) {
       if (!part.reliable || !['hardware', 'label', 'logo', 'product-subpart'].includes(part.kind)) continue;
@@ -2118,7 +2137,12 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           const evidence = pendingPaidRepair;
           const candidate = evidence.section === 'pre' ? execution.preReframeRaster ?? execution.raster : execution.raster;
           const { roi } = evidence;
-          const paid = { width: roi.width, height: roi.height, data: sliceDestinationRoi(candidate, roi) };
+          const paidPatch = removalPrecedesAssetLayer(activeProgram, evidence.section, evidence.layer.id)
+            ? execution.retainedPatches.find(item => item.layerId === evidence.layer.id)?.patch
+            : undefined;
+          const paid = paidPatch && paidPatch.width === roi.width && paidPatch.height === roi.height
+            ? { width: roi.width, height: roi.height, data: paidPatch.data }
+            : { width: roi.width, height: roi.height, data: sliceDestinationRoi(candidate, roi) };
           const comparison = measured.fastFailed
             ? { winner: 'local' as const, rankCalls: 0 }
             : await paidPatchWins({ ...evidence, paid, layerId: evidence.layer.id,
@@ -2348,8 +2372,20 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             const evidence = await removalEvidence(layer, activeProgram, execution);
             const halted = checkLive(program);
             if (halted) return halted;
+            if (feasibilityHeld) {
+              const retainedVerdict = withProductReviewConcerns(synthesizeVerdict({
+                measuredDoubts: initialMeasuredDoubts, reviewDoubts: [], cannotMeet: true,
+              }), measured.productFacts);
+              onVerdict?.(retainedVerdict, execution);
+              const ext = verdictToExternalOutcome(retainedVerdict);
+              return Object.freeze({ status: 'completed' as const, program: activeProgram, execution,
+                verdict: retainedVerdict, externalPhase: ext.phase, exitCode: ext.exitCode, modelCalls, reviewCalls, repairSteps });
+            }
             if (!evidence) continue;
-            const source = { generative: { prompt: 'Remove the mark and continue the surrounding surface.', refs: [] } } as const;
+            const precedesAssetLayer = removalPrecedesAssetLayer(activeProgram, evidence.section, layer.id);
+            const source = precedesAssetLayer
+              ? ({ generative: { prompt: 'Reconstruct the unmarked panel surface under the old badge.', refs: [], kind: 'clean-plate' as const } } as const)
+              : ({ generative: { prompt: 'Remove the mark and continue the surrounding surface.', refs: [] } } as const);
             const attempt: Attempt = Object.freeze({
               attemptId: nextAttemptId(), layerId: layer.id, rung: 'source:generative', sourceKind: 'source:generative',
               outcome: 'applied', costMicros: 0,

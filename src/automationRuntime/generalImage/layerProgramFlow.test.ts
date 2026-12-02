@@ -3029,7 +3029,7 @@ it.each(['Recolor the cabinet blue.', 'Remove the logo.', 'Replace the badge.', 
 );
 
 describe('measured paid removal before review', () => {
-  it.each(['clean local', 'rescue', 'competed rescue', 'clean runner-up', 'review split', 'paid disabled', 'invented detail', 'redrawn plaque', 'paint out', 'hide', 'query fence', 'no person proof', 'person overlap', 'allowance exhausted', 'no comparison allowance', 'stop on arrival'] as const)(
+  it.each(['clean local', 'rescue', 'competed rescue', 'clean runner-up', 'review split', 'paid disabled', 'invented detail', 'redrawn plaque', 'paint out', 'hide', 'query fence', 'no person proof', 'person overlap', 'allowance exhausted', 'no comparison allowance', 'stop on arrival', 'needs clean source'] as const)(
     'keeps a local draft available while evaluating %s', async mode => {
       const competed = mode === 'competed rescue' || mode === 'clean runner-up';
       const size = { width: 64, height: 64 };
@@ -3070,6 +3070,7 @@ describe('measured paid removal before review', () => {
       const cacheWrites = vi.fn(renderCache.set);
       const epoch = new AbortController();
       let peopleChecked = false;
+      const preSpend = vi.fn(() => mode !== 'needs clean source');
       const flowInput: Parameters<typeof runLayerProgramFlow>[0] = {
         programId: 'late-removal', sourceSha256: 'a'.repeat(64), goal: mode === 'paint out' ? 'Paint out the red sticker on the door.' : mode === 'hide' ? 'Hide the watermark' : 'Remove the printed mark.',
         workingSource: original, scene: { ...baseScene, markRemoval: true, parts: [...baseScene.parts,
@@ -3087,6 +3088,7 @@ describe('measured paid removal before review', () => {
         resolvePersonMask: () => peopleChecked && mode === 'person overlap' ? makeBoxMask(64, 64, 26, 26, 27, 27) : null,
         hasImageServiceCapacity: () => mode !== 'allowance exhausted',
         hasPaidComparisonCapacity: () => mode !== 'no comparison allowance',
+        allowPaidRemoval: preSpend,
         competitionConfig: { enabledKinds: { removal: competed } },
         onDraftArrived: arrival => {
           const paid = arrival.program.pre.some(layer => layer.kind === 'patch' && 'generative' in layer.source);
@@ -3153,6 +3155,13 @@ describe('measured paid removal before review', () => {
         events, status: outcome.status, reason: 'reason' in outcome ? outcome.reason : null,
         attempts: outcome.program?.attempts,
       })).toHaveLength(Number(triesPaid));
+      if (mode === 'needs clean source') {
+        expect(preSpend).toHaveBeenCalledOnce();
+        expect(outcome.program?.attempts.some(attempt => attempt.sourceKind === 'source:generative')).toBe(false);
+        expect(outcome).toHaveProperty('execution.outputDigest', firstExecution?.outputDigest);
+        expect(events).toEqual(['plan', 'local unmix', 'keepable']);
+        console.info('Paid removal feasibility reached=1 classP=0 classE=0 classH=1 dispatches=0');
+      }
       expect(events.filter(event => event === 'rank')).toHaveLength(wins || mode === 'review split' ? 2 : 0);
       if (triesPaid) {
         expect(events.indexOf('paid candidate')).toBeGreaterThan(events.indexOf('keepable'));
@@ -3280,4 +3289,99 @@ it.each(['Paint out the red sticker on the door.', 'Hide the watermark', 'Cover 
     },
   });
   expect(runSource).not.toHaveBeenCalled();
+});
+
+it('escalates only substrate recovery with clean-plate when a removal layer precedes an asset layer', async () => {
+  const size = { width: 64, height: 64 };
+  const clean = makeSolidRaster(64, 64, 135, 135, 135);
+  const original: Raster = { width: 64, height: 64, data: clean.data.slice() };
+  const badge = makeBoxMask(64, 64, 24, 24, 40, 40);
+  const panel = makeBoxMask(64, 64, 12, 12, 52, 52);
+  for (let i = 0; i < badge.length; i++) if (badge[i]) original.data.set([220, 30, 30, 255], i * 4);
+  const atlas: PartAtlas = {
+    ...makeAtlas(64, 64, { badge, panel }, {}),
+    getMarkCore: (_ref, _grid, roi) => (roi ? projectWriteScope(badge, size, size, roi) : badge),
+  };
+  const observedKinds: Array<string | undefined> = [];
+  const assetRuns: number[] = [];
+  const runSource: RunSourceFn = (source, crop, alpha) => {
+    const data = crop.data.slice();
+    if ('generative' in source) {
+      observedKinds.push(source.generative.kind);
+      for (let i = 0; i < alpha.length; i++) if (alpha[i]) data.set([135, 135, 135, 255], i * 4);
+      return { ...crop, data };
+    }
+    if ('asset' in source) {
+      // Deterministic local logo paste strictly onto the current substrate inside a small center stamp.
+      assetRuns.push(crop.data[((32 - crop.roi.y) * crop.width + (32 - crop.roi.x)) * 4]!);
+      for (let y = 30; y < 34; y++) for (let x = 30; x < 34; x++) {
+        const lx = x - crop.roi.x, ly = y - crop.roi.y;
+        if (lx >= 0 && lx < crop.width && ly >= 0 && ly < crop.height && alpha[ly * crop.width + lx]) {
+          data.set([25, 70, 175, 255], (ly * crop.width + lx) * 4);
+        }
+      }
+      return { ...crop, data };
+    }
+    // Local removal leaves a retained contour step (65 vs 135) so measuredRemovalNeedsPaidPatch fires.
+    for (let i = 0; i < alpha.length; i++) if (alpha[i]) data.set([65, 65, 65, 255], i * 4);
+    return { ...crop, data };
+  };
+  const outcome = await runLayerProgramFlow({
+    programId: 'mark-replace-clean-plate',
+    sourceSha256: 'b'.repeat(64),
+    workingSource: original,
+    goal: 'Replace the old badge with the new brand logo.',
+    scene: {
+      ...baseScene,
+      markRemoval: true,
+      logoReference: true,
+      parts: [
+        ...baseScene.parts,
+        { pick: 3, id: 'panel', kind: 'surface', label: 'Panel', box: { left: 1875, top: 1875, right: 8125, bottom: 8125 }, reliable: true },
+      ],
+    },
+    atlas,
+    pace: 'until-complete',
+    sharePreviews: true,
+    imageServicesAllowed: true,
+    steerEpoch: 0,
+    writePermissionMask: { alpha: panel, size },
+    signal: new AbortController().signal,
+    isSteerEpochCurrent: () => true,
+    groundQuery: okGroundQuery,
+    checkPaidPatchPeople: async () => true,
+    runSource,
+    rankLayerCandidates: async ({ candidates }) => ({
+      winner: candidates.find(c => c.measuredScore === Math.max(...candidates.map(x => x.measuredScore)))!.label,
+      ranking: candidates.map(c => c.label),
+      reason: 'Clean substrate won.',
+      defectBox: null,
+    }),
+    review: async () => ({ state: 'clean', doubts: [] }),
+    propose: async () => ({
+      kind: 'layer-program-plan',
+      queries: [],
+      reframe: null,
+      post: [],
+      pre: [
+        { id: 'remove-old', kind: 'patch', where: { part: 'badge' }, source: { op: 'remove-mark', params: { left: 0, top: 0, right: 10_000, bottom: 10_000 } }, detail: 'none' },
+        { id: 'insert-logo', kind: 'patch', where: { part: 'panel' }, source: { asset: 'replacement-logo', fit: 'contain' }, detail: 'none' },
+      ],
+      intent: [
+        { id: 'remove-intent', layerId: 'remove-old', say: 'Clear the old badge.' },
+        { id: 'insert-intent', layerId: 'insert-logo', say: 'Place the replacement logo.' },
+      ],
+      summary: 'Replace the old badge with the new logo.',
+    }),
+  });
+  expect(outcome.status).toBe('completed');
+  expect(observedKinds).toEqual(['clean-plate']);
+  // First asset run saw local substrate (65); second saw recovered clean plate (135).
+  expect(assetRuns).toEqual([65, 135]);
+  if (outcome.status === 'completed') {
+    // Old-only region outside the new center stamp is clean (135); new logo center stamp is intact blue (25, 70, 175).
+    expect(outcome.execution.raster.data[(26 * 64 + 26) * 4]).toBe(135);
+    expect(outcome.execution.raster.data[(32 * 64 + 32) * 4]).toBe(25);
+  }
+  console.info('LayerProgram mark-replace clean-plate reached=1 triggered=1 adversarialRejected=0');
 });
