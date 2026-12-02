@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { LayerProgram } from '@/lib/automation/generalImage/layerProgramTypes';
+import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import type { GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { generalImageTestTurn } from '@/test/generalImageModelFixture';
@@ -16,7 +17,7 @@ import {
   parseFrozenSolverArgs,
   rehearseFrozenSolver,
 } from './rehearseFrozenSolver';
-import { runSingleTask } from './run';
+import { expandRoiMaskToFullFrame, runSingleTask } from './run';
 import type { EvalTaskRunRecord } from './types';
 
 const tempDirs: string[] = [];
@@ -75,6 +76,7 @@ async function writeCapturedRun(
     readonly program: LayerProgram;
     readonly matteLayerId: string;
     readonly matteRect: { x: number; y: number; width: number; height: number };
+    readonly prompt?: string;
     readonly resultImage?: RgbaImage;
   },
 ) {
@@ -112,7 +114,7 @@ async function writeCapturedRun(
     sourceHeight: options.nativeHeight,
     workingWidth: options.workingWidth,
     workingHeight: options.workingHeight,
-    prompt: 'Remove the red mark cleanly.',
+    prompt: options.prompt ?? 'Remove the red mark cleanly.',
     approvedArea: { kind: 'boxes', boxes: [{ x: 44, y: 44, width: 40, height: 40 }] },
     paidCallCap: 0,
     imageHoldMicrosPerCall: 500_000,
@@ -188,6 +190,13 @@ it('defaults Docker memory to the Ask tier from GENERAL_IMAGE_DOCKER_LIMITS and 
     memory: '1024m',
     ranking: 'off',
   });
+});
+
+it('captures full-frame and ROI coverage at the same photo coordinates', () => {
+  const roi = { x: 1, y: 1, width: 2, height: 2 };
+  const full = Uint8Array.of(0, 0, 0, 0, 0, 64, 128, 0, 0, 192, 255, 0, 0, 0, 0, 0);
+  expect(expandRoiMaskToFullFrame(4, 4, roi, full)).toEqual(full);
+  expect(expandRoiMaskToFullFrame(4, 4, roi, Uint8Array.of(64, 128, 192, 255))).toEqual(full);
 });
 
 it('produces 100% identical digests on back-to-back runs and changes the digest on a solver perturbation', async () => {
@@ -291,6 +300,41 @@ it('refuses heldout paths fail-closed', async () => {
     ranking: 'off',
     signal: new AbortController().signal,
   })).rejects.toThrow(/development paths only/i);
+});
+
+it('replays a captured named paint request through the worker with the resolved RGB', async () => {
+  const captureDir = await makeTempDir('eval-frozen-paint-');
+  const workingSize = 64;
+  const working = makeGradientWithMark(workingSize, workingSize);
+  await writeCapturedRun(captureDir, 'paint', {
+    nativeWidth: workingSize, nativeHeight: workingSize, workingWidth: workingSize, workingHeight: workingSize,
+    matteLayerId: 'paint', matteRect: { x: 8, y: 8, width: 48, height: 48 },
+    prompt: 'Make this locker dark blue.',
+    program: {
+      programId: 'paint', sourceSha256: createHash('sha256').update(working.data).digest('hex'),
+      pre: [{ id: 'paint', kind: 'patch', where: { pick: 1 }, protect: { pick: 2 }, detail: 'none',
+        source: { op: 'recolor-surface', params: { left: 1250, top: 1250, right: 8750, bottom: 8750, red: 0, green: 0, blue: 255 } } }],
+      post: [], reframe: null, queries: [], intent: [{ id: 'i1', layerId: 'paint', say: 'Paint the locker.' }],
+      attempts: [], steerEpoch: 0,
+    },
+  });
+  const runLayerSource = vi.fn<NonNullable<GeneralImageWorkerPort['runLayerSource']>>(async request => {
+    if (request.kind !== 'recolor-surface') throw new Error('Expected worker recolour.');
+    const data = decodeGeneralImagePixels(request.crop)!;
+    for (let i = 0; i < data.length; i += 4) data.set(request.targetRgb, i);
+    const pixels = encodeGeneralImagePixels(request.crop.width, request.crop.height, data)!;
+    return { kind: 'pixels', pixels, summary: 'Recoloured.', measurements: {} };
+  });
+  const report = await rehearseFrozenSolver({
+    captureDir, worker: { ...makeNoopOfflineWorker(), runLayerSource }, dockerImageId: 'sha256:offline-test',
+    memory: '512m', ranking: 'off', signal: new AbortController().signal,
+  });
+  expect(report.cases[0]?.recolorWorkerCalls).toBe(1);
+  expect(report.cases[0]?.metrics.roi.changedGt0).toBe(48 * 48);
+  expect(report.cases[0]?.metrics.ring.changedGt0).toBe(0);
+  expect(runLayerSource).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    kind: 'recolor-surface', targetRgb: [35, 48, 90],
+  }), expect.any(AbortSignal));
 });
 
 it('replays a runSingleTask capture directory back-to-back with 100% identical digests and exact byte match vs captured result', async () => {

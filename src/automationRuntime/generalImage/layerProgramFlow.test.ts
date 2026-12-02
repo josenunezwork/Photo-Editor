@@ -826,7 +826,7 @@ describe('runLayerProgramFlow', () => {
     expect(outcome.execution.raster.data[(10 * 64 + 10) * 4]).toBe(250);
     if (fillAvailable) {
       expect(propose).not.toHaveBeenCalled();
-      expect(outcome.program.pre[0]).toMatchObject({ source: { fill: 'match-ring' }, detail: 'none' });
+      expect(outcome.program.pre[0]).toMatchObject({ source: { fill: 'match-ring' }, detail: 'match-grain' });
     } else {
       expect(outcome.program.pre.map(layer => layer.id)).toEqual(['backdrop']);
       expect(outcome.verdict).toMatchObject({ state: 'look', doubts: [{ layerId: 'remove', gating: false }] });
@@ -2464,7 +2464,17 @@ describe('runLayerProgramFlow', () => {
       pre: [{ id: 'paint', kind: 'patch', where: { pick: 1 }, source: patch, detail: 'none' }],
       post: [], reframe: null,
     };
-    const workerSource = vi.fn<RunSourceFn>(() => { throw new Error('Named paint uses the local renderer.'); });
+    const workerSource = vi.fn<RunSourceFn>((source, crop) => {
+      if (!('op' in source) || source.op !== 'recolor-surface') throw new Error('Expected worker recolour.');
+      const { red, green, blue, strength = 1 } = source.params as { red: number; green: number; blue: number; strength?: number };
+      const data = crop.data.slice();
+      for (let i = 0; i < data.length; i += 4) {
+        data[i] = Math.round(data[i]! * (1 - strength) + red * strength);
+        data[i + 1] = Math.round(data[i + 1]! * (1 - strength) + green * strength);
+        data[i + 2] = Math.round(data[i + 2]! * (1 - strength) + blue * strength);
+      }
+      return { ...crop, data };
+    });
     const variants = vi.fn<NonNullable<Parameters<typeof runLayerProgramFlow>[0]['onLocalVariants']>>();
     await runLayerProgramFlow({
       programId: program.programId, sourceSha256: program.sourceSha256, existingProgram: program,
@@ -2480,13 +2490,14 @@ describe('runLayerProgramFlow', () => {
       review: async () => { throw new Error('Preview sharing is disabled.'); },
     });
 
-    expect(workerSource).not.toHaveBeenCalled();
+    expect(workerSource).toHaveBeenCalled();
+    for (const [source] of workerSource.mock.calls) {
+      expect(source).toMatchObject({ op: 'recolor-surface', params: { red: 32, green: 48, blue: 86 } });
+    }
     expect(variants).toHaveBeenCalledOnce();
     const [winner, [alternate]] = variants.mock.calls[0]!;
     expect(alternate!.execution.outputDigest).not.toBe(winner.outputDigest);
-    expect(alternate!.execution.retainedPatches[0]?.nativeReplay).toMatchObject({
-      kind: 'recolor', settings: { target: [32, 48, 86], finish: 'satin' },
-    });
+    expect(alternate!.execution.retainedPatches[0]?.nativeReplay).toBeUndefined();
     const steps = buildLayerProgramOperationRaster(alternate!.execution).programSteps!;
     const kept = renderLayerProgramPublication(source, steps, permission).after;
     expect(kept.data).toEqual(alternate!.execution.raster.data);

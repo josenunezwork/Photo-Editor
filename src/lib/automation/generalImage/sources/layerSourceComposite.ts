@@ -2,6 +2,7 @@ import type { NativeRoiPatch } from '@/lib/automation/generalImage/nativeRoiExec
 import { isStructuralRemovalFill } from '@/lib/automation/generalImage/structuralRemovalFill';
 import { paidMarkSourceScope } from '@/lib/automation/generalImage/paidMarkFootprint';
 import { compositeDetailTransferPatch, sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
+import { memoizedPhotoPhysicsProfile } from '@/lib/automation/generalImage/photoPhysicsProfile';
 import type { DetailTransferMode, LayerEdgeReplay, StandardLayerEdgeReplay, Raster, ResolvedMatte, RgbCrop, RunSourceFn, Source } from '@/lib/automation/generalImage/layerProgramTypes';
 import { compositeMatteEdge, estimateMatteEdge, refineSilhouette } from '@/lib/automation/generalImage/matteEdge';
 import { computeRing, DEFAULT_MATTE_BAND_PX } from '@/lib/automation/generalImage/matteExpr';
@@ -65,6 +66,7 @@ export interface CompositedLayerSource {
   readonly alpha: Uint8Array;
   readonly nativeReplay?: LayerEdgeReplay;
   readonly nativeRoi?: NativeRoiPatch;
+  readonly withMatchedGrain?: () => CompositedLayerSource;
 }
 
 /** Runs the same Source preparation and compositor for the render and competition paths. */
@@ -79,8 +81,37 @@ export async function renderLayerSource(
   excludeDetailMask?: Uint8Array,
   structuralExclusion?: Uint8Array,
 ): Promise<CompositedLayerSource> {
-  const settings = physicalRecolorSettings(source, stage?.recolorTarget ?? null, Boolean(matte.edge));
+  const target = stage?.recolorTarget ?? null;
+  const settings = physicalRecolorSettings(source, target, Boolean(matte.edge));
   if (settings) {
+    if (target?.kind === 'named' && 'op' in source && source.op === 'recolor-surface') {
+      const [red, green, blue] = target.rgb;
+      const params = (source.params ?? {}) as Readonly<Record<string, unknown>>;
+      const workerSource = { ...source, params: {
+        ...params, red, green, blue,
+        ...(Array.isArray(params.targetRgb) ? { targetRgb: target.rgb } : {}),
+      } };
+      try {
+        const patch = await runSource(workerSource, crop, matte.alpha, matte.band, stage);
+        if (patch.width !== crop.width || patch.height !== crop.height || patch.data.length !== crop.data.length) {
+          throw new RangeError('Recolour Source returned a patch on a different grid.');
+        }
+        // Keep resamples the worker patch. Unchanged hardware and vent pixels
+        // need zero coverage so neighbouring paint cannot bleed into them.
+        const alpha = matte.alpha.map((value, i) => {
+          const p = i * 4;
+          return crop.data[p] !== patch.data[p] || crop.data[p + 1] !== patch.data[p + 1]
+            || crop.data[p + 2] !== patch.data[p + 2] ? value : 0;
+        });
+        const composited = compositeDetailTransferPatch({
+          destination, roi: matte.roi, alpha, band: matte.band, patch, workingSource: crop, detail, excludeDetailMask,
+          physics: detail === 'match-grain' ? memoizedPhotoPhysicsProfile(destination) : undefined,
+        });
+        return { ...composited, patch, alpha };
+      } catch (error) {
+        if (!(error instanceof SourceUnavailableError)) throw error;
+      }
+    }
     const { allowed, ...result } = renderPhysicalRecolor(destination, crop, matte.alpha, settings);
     return { ...result, nativeReplay: { kind: 'recolor', settings, allowed } };
   }
@@ -256,19 +287,24 @@ export async function renderLayerSource(
     }
   }
 
-  const composited = compositeDetailTransferPatch({
-    destination,
-    roi: matte.roi,
-    alpha,
-    band: matte.band,
-    patch,
-    workingSource: crop.width === patch.width && crop.height === patch.height ? crop : null,
-    detail,
-    excludeDetailMask,
-  });
+  const composite = (mode: DetailTransferMode) => {
+    const { raster, changedPixels } = compositeDetailTransferPatch({
+      destination,
+      roi: matte.roi,
+      alpha,
+      band: matte.band,
+      patch,
+      workingSource: crop.width === patch.width && crop.height === patch.height ? crop : null,
+      detail: mode,
+      excludeDetailMask,
+      physics: mode === 'match-grain' ? memoizedPhotoPhysicsProfile(destination) : undefined,
+    });
+    return { raster, changedPixels, patch, alpha, nativeReplay };
+  };
+  const composited = composite(detail);
   const isolation = matte.silhouetteProtection && detail === 'none' ? silhouetteBackdrop(source) : null;
   if (!isolation || !matte.silhouetteProtection) {
-    return { raster: composited.raster, changedPixels: composited.changedPixels, patch, alpha, nativeReplay };
+    return matchRing && detail === 'none' ? { ...composited, withMatchedGrain: () => composite('match-grain') } : composited;
   }
   const protection = matte.silhouetteProtection('working', matte.roi);
   const coverage = refineSilhouette(crop, matte.roi, matte.alpha, composited.raster, isolation.backdrop, isolation.softness, protection)!;
@@ -393,6 +429,7 @@ export function renderNativeMatchRing(
     patch,
     workingSource: crop.width === patch.width && crop.height === patch.height ? crop : null,
     detail,
+    physics: detail === 'match-grain' ? memoizedPhotoPhysicsProfile(destination) : undefined,
     inwardFeatherPx: 0,
   }).raster;
 }

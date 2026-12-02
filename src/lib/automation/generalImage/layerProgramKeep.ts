@@ -9,6 +9,7 @@ import {
 } from './framing';
 import { generalImageFrameExtensionMask, retainedFrameTransform, unwarpRetainedFrameMask, warpGeneralImageFrameMask, warpGeneralImageFrameMaskOnto, warpRetainedFrameMaskOnto } from './framingRaster';
 import { unionLayerProgramPatchMask, type LayerProgramExecutionResult } from './layerProgramRunner';
+import type { PixelRect } from './layerProgramTypes';
 import {
   applyNativeRetainedAdjustment,
   applyRetainedMaskedPatch,
@@ -19,6 +20,7 @@ import {
   type GeneralImageRetainedOperationRaster,
 } from './operationPlanRunner';
 import { copyLayerEdgeReplay } from './matteEdge';
+import { canSnapRetainedMask } from './nativeMaskReplay';
 import { encodeGeneralImagePixels } from './pixels';
 import type { GeneralImagePixels, GeneralImageSourceBinding } from './types';
 import { renderLayerUpscaleRaster, replayLayerUpscale, retainedLayerUpscale } from './upscaleRaster';
@@ -106,6 +108,7 @@ export function isNativeResolutionKeepExecution(
 export function buildLayerProgramOperationRaster(
   execution: LayerProgramExecutionResult,
   patchFeatherPx = 0,
+  nativeSize?: Size | null,
 ): GeneralImageRetainedOperationRaster {
   const expansion = execution.reframeFrame?.nativeExpansion ? execution.reframeFrame : null;
   const exterior = expansion ? generalImageFrameExtensionMask(expansion.transform) : null;
@@ -173,7 +176,15 @@ export function buildLayerProgramOperationRaster(
           ? warpRetainedFrameMaskOnto(adj.mask, frame, adj.maskSize, frame.transform.output)
           : frame ? warpGeneralImageFrameMask(adj.mask, frame.transform).mask : adj.mask;
         if (mask.some(value => value !== 0)) {
-          adjustments.push(Object.freeze({ ...adj, mask, maskSize: frame?.transform.output ?? adj.maskSize }));
+          const maskSize = frame?.transform.output ?? adj.maskSize;
+          // Whole-photo adjustment-only Keep reads the native raster when a native limit is present.
+          // The publication mask is derived from programSteps, which still carry the actual write limits.
+          const requiresNative = !adj.nativeWriteLimit && !execution.reframeFrame && nativeSize
+            && canSnapRetainedMask(maskSize.width, maskSize.height, nativeSize.width, nativeSize.height)
+            && mask.some(value => value !== mask[0]);
+          adjustments.push(Object.freeze({ ...adj, mask, maskSize,
+            ...(requiresNative ? { nativeWriteLimit: (roi: PixelRect) => new Uint8Array(roi.width * roi.height).fill(255) } : {}),
+          }));
         }
       }
     }
@@ -199,7 +210,7 @@ export function issueLayerProgramFrameKeep(input: IssueLayerProgramFrameKeepInpu
   const encoded = encodeGeneralImagePixels(execution.raster.width, execution.raster.height, execution.raster.data);
   if (!encoded) return null;
   const pixels = Object.freeze(encoded);
-  const operationRaster = buildLayerProgramOperationRaster(execution, input.patchFeatherPx ?? 0);
+  const operationRaster = buildLayerProgramOperationRaster(execution, input.patchFeatherPx ?? 0, nativeSize);
 
   const requestedSize = execution.reframeFrame?.requestedSize ?? nativeSize ?? null;
   const transform = execution.reframeFrame?.transform ?? parseGeneralImageFrameTransform({

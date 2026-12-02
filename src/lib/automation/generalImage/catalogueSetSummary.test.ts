@@ -149,6 +149,37 @@ describe('catalogueSetSummary', () => {
     expect(m.whiteBalanceLog2).toEqual([0, 0]);
   });
 
+  it.each(['clean', 'outside', 'overlap'] as const)('measures the product around a placed logo with %s pre-placement evidence', kind => {
+    const clean = makeFramedRaster(200, 200, { box: { x: 55, y: 28, w: 90, h: 144 } });
+    const before = { ...clean, data: clean.data.slice() };
+    const paint = (raster: Raster, x: number, y: number, width: number, height: number, value: number) => {
+      for (let row = y; row < y + height; row++) for (let col = x; col < x + width; col++) {
+        raster.data.set([value, value, value, 255], (row * raster.width + col) * 4);
+      }
+    };
+    if (kind === 'outside') paint(before, 3, 3, 10, 8, 50);
+    if (kind === 'overlap') paint(before, 185, 186, 9, 8, 50);
+    const rendered = { ...before, data: before.data.slice() };
+    const placedMarkBoxes = [{ x: 156, y: 169, width: 36, height: 23 }];
+    paint(rendered, 154, 167, 40, 27, 20); // Includes the two-pixel fringe around the placement.
+    const input = {
+      photoId: 'placed.png', sourceSha256: 'b'.repeat(64), source: clean, rendered,
+      atlas: makeAtlas(200, 200, null), expectedBg: [255, 255, 255] as const,
+      outsideMatteMaxDelta: 0, cornerMarksDetected: 0, personDetected: false, enlargementScale: null,
+    };
+    const measurement = measureCataloguePhoto({ ...input, placedMarkBoxes, beforeMarkPlacement: before });
+    const pre = measureCataloguePhoto({ ...input, rendered: before });
+    expect(measurement.cornerMarkResidual).toBe(pre.cornerMarkResidual);
+    if (kind === 'clean') {
+      expect(measurement).toMatchObject({ center: [0.5, 0.5], fill: 0.72, exposureLog2: pre.exposureLog2, cornerMarkResidual: 0 });
+    } else {
+      const template = buildCatalogueFramingRoleProgram({ name: 'Branded', width: 200, height: 200, margin: 0.08, removeCornerMarks: true });
+      const photo = { ...input, measurement, verdict: CLEAN_VERDICT };
+      const summary = summarizeCatalogueSet({ templateDigest: 'a'.repeat(64), photos: [photo] });
+      expect(detectCatalogueOutliers({ template, summary, photos: [photo] })[0]?.reasons).toContain('corner-mark-residual');
+    }
+  });
+
   it('summarizes a catalogue set at 0 tokens/calls/spend and detects each outlier reason', () => {
     const template = buildCatalogueFramingRoleProgram({
       name: 'Catalogue 1000',

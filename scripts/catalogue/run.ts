@@ -21,6 +21,8 @@ import { crop } from '../studioAssets/images';
 import type { Options, RoleCatalogueOptions } from './args';
 import { startSupervisedCatalogueEditorSession, type CatalogueEditorSession } from './editorSession';
 import { canonical, cpuSeparationImplementation, decodedToneCaptureIdentity, hash, listingRenderDigest, parseListings, planImages, selectImages, shouldResume, type CatalogueRenderIdentity, type Listing, type PlannedImage } from './identity';
+import { heroSpecWarnings, mergeHeroSpec, readHeroSpec, type HeroSpecReport } from './heroSpec';
+import { createPrepareMarkGuard, isPrepareMarkFinding, type PrepareMarkFinding } from './prepareMarkGuard';
 import { preflight } from './preflight';
 import { consistency, imageSummary, manifestCsv, summary, type ExceptionRow, type ImageRow, type Manifest, type OutputRow } from './report';
 import { CatalogueUsageError, parseSpec, reviewsAspectVariantsSeparately, type PresentationSpec } from './spec';
@@ -425,6 +427,7 @@ async function processRow(
   editorSession: CatalogueEditorSession | null,
   toneAdjustment: ImageToneAdjustment | null,
   cpuCheckpoint: StageContext['cpuCheckpoint'],
+  sourceMarkFindings: readonly PrepareMarkFinding[],
 ): Promise<void> {
   const itemFeasibility = parseFeasibilityMetadata(item.image);
   const itemHardwareAudit = parseHardwareAuditMetadata(item.image);
@@ -498,6 +501,7 @@ async function processRow(
     if (!['.png', '.jpg', '.jpeg'].includes(extname(item.image.path).toLowerCase())) {
       throw new StageFailure('source', 'unsupported-extension', { supported: ['png', 'jpg', 'jpeg'] });
     }
+    for (const finding of sourceMarkFindings) exception(row, finding.stage, finding.reason, finding.evidence);
     const tone = builtinStages.tone.get(row.presentationSpec.stages.tone)!;
     const separation = builtinStages.separation.get(row.presentationSpec.stages.separation)!;
     const toned = await timed('tone', () => tone.run(sourceFile, context));
@@ -844,7 +848,14 @@ export async function runCatalogue(
     }));
     return result;
   }
-  const input = await readJson(options.listings), spec = parseSpec(await readJson(options.spec));
+  const hero = options.hero ? await readHeroSpec(options.hero) : null;
+  const specFile = options.spec ? await batchInput(options.spec) : hero?.source;
+  if (!specFile) throw new CatalogueUsageError('--spec or --hero is required');
+  const input = await readJson(options.listings);
+  const spec = hero ? (options.spec ? mergeHeroSpec(hero.spec, await readJson(specFile)) : hero.spec) : parseSpec(await readJson(specFile));
+  const heroReport: HeroSpecReport | null = hero ? { sourceSha256: hero.sourceSha256, facts: hero.facts,
+    derivedSpec: hero.spec, warnings: heroSpecWarnings(spec, hero.facts) } : null;
+  for (const warning of heroReport?.warnings ?? []) log(warning);
   if (options.hardwareTone && spec.stages.tone !== 'match') throw new CatalogueUsageError('--tone-anchors=hardware requires stages.tone set to match');
   if (options.hardwareTone && options.toneScope === 'whole-set') throw new CatalogueUsageError('Hardware anchors cannot be combined with whole-set tone');
   if (options.comparableViewsPath && (spec.stages.tone !== 'match' || options.toneScope === 'whole-set')) {
@@ -863,9 +874,10 @@ export async function runCatalogue(
     return { productGroup: productToneGroup(image.path) };
   };
   const assets = await batchInput(options.assets), root = refuseHeldOutPath(await outputPath(refuseHeldOutPath(options.out)));
-  const specFile = await realpath(options.spec), listingsFile = await realpath(options.listings);
-  if (inside(assets, root) || inside(root, assets) || inside(root, specFile) || inside(root, listingsFile)) {
-    throw new CatalogueUsageError('--out must be separate from assets, listings and spec');
+  const listingsFile = await realpath(options.listings);
+  if (inside(assets, root) || inside(root, assets) || inside(root, specFile) || inside(root, listingsFile)
+    || (hero && inside(root, hero.source))) {
+    throw new CatalogueUsageError('--out must be separate from assets, listings, spec and hero');
   }
   const ready = await preflight(spec, specFile, log, builtinStages, options.hardwareTone);
   if (ready.markFile && inside(root, ready.markFile)) throw new CatalogueUsageError('--out must be separate from the supplied mark');
@@ -964,6 +976,7 @@ export async function runCatalogue(
   await mkdir(root, { recursive: true });
   const release = await batchLock(root);
   let editorSession: CatalogueEditorSession | null = null;
+  const markGuard = createPrepareMarkGuard(planned.length);
   try {
     if (!await checkMarker()) await batchJson(root, 'catalogue.json', { schema: REVISION, assets });
     await clearPendingBatchWrites(root);
@@ -1131,6 +1144,7 @@ export async function runCatalogue(
         providerSpend: 0,
         spec,
         specSha256,
+        ...(heroReport ? { hero: heroReport } : {}),
         input,
         rows: selectedRows,
         listingSnapshots,
@@ -1145,10 +1159,34 @@ export async function runCatalogue(
       await atomic(root, 'summary.json', imageSummary(currentRows(), selected.length, skipped));
     };
 
+    const markGuardStart = performance.now();
+    const supportsMarkGuard = (path: string) => /\.(png|jpe?g)$/iu.test(path);
+    await markGuard.learn((async function* () {
+      for (const item of planned) {
+        if (!supportsMarkGuard(item.image.path)) continue;
+        const { source } = await sourceFor(assets, item);
+        if (source) yield source;
+      }
+    })());
+    let markGuardMs = performance.now() - markGuardStart;
+    let markGuardChecks = 0;
+    const inspectMark = async (source: Buffer | null, path: string) => {
+      if (!source || !supportsMarkGuard(path)) return [];
+      const start = performance.now();
+      const findings = await markGuard.inspect(source);
+      markGuardChecks++;
+      markGuardMs += performance.now() - start;
+      return findings;
+    };
+
     for (const item of selected) {
       const start = performance.now();
       const loaded = await sourceFor(assets, item);
       const { source, sourceError, sourceSha256 } = loaded;
+      const markFindings = await inspectMark(source, item.image.path);
+      const expectedMarkFindings = canonical(markFindings);
+      const hasCurrentMarkFindings = (row: ImageRow) => canonical(row.exceptions.filter(isPrepareMarkFinding)
+        .map(({ stage, reason, evidence }) => ({ stage, reason, evidence }))) === expectedMarkFindings;
       let approval = toneApprovals.get(item.id) ?? bindToneSource(item, sourceSha256);
       if (toneSourceHashes.has(item.id) && sourceSha256 !== toneSourceHashes.get(item.id)) {
         if (!approval) {
@@ -1162,8 +1200,8 @@ export async function runCatalogue(
       const identity = identify(item, loaded, itemToneAdj, approval);
       const previous = rows.get(item.id);
       let row = await recoverAttempt(root, item.id, async completed => completed.evidenceDirectory !== previous?.evidenceDirectory
-        && completed.fingerprint === identity.fingerprint && canReuse(item, identity, completed));
-      if (!row && previous && await canReuse(item, identity, previous)) {
+        && completed.fingerprint === identity.fingerprint && hasCurrentMarkFindings(completed) && canReuse(item, identity, completed));
+      if (!row && previous && hasCurrentMarkFindings(previous) && await canReuse(item, identity, previous)) {
         if (previous.fingerprint === identity.fingerprint) {
           skipped++;
           continue;
@@ -1184,7 +1222,7 @@ export async function runCatalogue(
         }
         const preToneMs = tonePassMs.get(item.id) ?? 0;
         if (preToneMs > 0) row.timingsMs.tone = preToneMs;
-        await processRow(item, row, source, sourceError, root, markBytes, ready.mark, markBinding, editorSession, itemToneAdj, cpuCheckpoint);
+        await processRow(item, row, source, sourceError, root, markBytes, ready.mark, markBinding, editorSession, itemToneAdj, cpuCheckpoint, markFindings);
         row.timingsMs.total = performance.now() - start + preToneMs;
         if (row.evidenceDirectory) await batchJson(root, join(row.evidenceDirectory, 'row.json'), row);
       }
@@ -1203,6 +1241,28 @@ export async function runCatalogue(
       log(`${item.listing.id} image ${item.index + 1}: ${row.status}${verdictTag}; ${row.outputs.length} outputs; ${row.exceptions.length} exceptions`);
     }
 
+    // A partial resume still republishes retained rows in the manifest.
+    const selectedIds = new Set(selected.map(item => item.id));
+    for (const item of planned) {
+      const row = rows.get(item.id);
+      if (selectedIds.has(item.id) || !row?.approvedForRelease) continue;
+      const { source, sourceSha256 } = await sourceFor(assets, item);
+      const findings = sourceSha256 === row.sourceSha256
+        ? await inspectMark(source, item.image.path)
+        : [{ stage: 'qc', reason: 'source-mark-check-unavailable', evidence: 'source-changed-since-release' }];
+      if (!findings.length) continue;
+      for (const finding of findings) exception(row, finding.stage, finding.reason, finding.evidence);
+      row.status = 'held';
+      row.approvedForRelease = false;
+      row.tierVerdicts = { marketplaceCard: 'held', strictNative: 'held' };
+      row.feasibilityStatus = 'review-touchup';
+      await journal.append({
+        key: row.imageId, inputSha256: row.sourceSha256, configSha256: row.fingerprint,
+        stage: 'qc', durationMs: 0, status: 'abstained',
+        reason: findings.map(finding => finding.reason).join('; '), outputs: row.outputs, result: row,
+      });
+    }
+    log(`Source mark guard checked ${markGuardChecks} photos in ${(markGuardMs / 1000).toFixed(3)} s.`);
     await checkpoint();
     const result = manifest(), exceptions: ExceptionRow[] = result.rows.flatMap(row => row.exceptions);
     if (views) {
@@ -1253,7 +1313,7 @@ export async function runCatalogue(
     return result;
   } finally {
     try {
-      await editorSession?.close();
+      await Promise.all([editorSession?.close(), markGuard.close()]);
     } finally {
       await release();
     }

@@ -8,9 +8,13 @@ import { applyRetainedMaskedPatch, resampleRetainedMask } from '@/lib/automation
 import { buildCandidateRankPromptPayload } from '@/lib/automation/generalImage/reviewContract';
 import { PRODUCT_REVIEW_COPY } from '@/lib/automation/generalImage/productReviewCopy';
 import { GENERAL_IMAGE_DONOR_PHASE_REFUSAL } from '@/lib/automation/generalImage/layerSourceProtocol';
+import { renderNativeLayerRoi } from '@/lib/automation/generalImage/layerProgramRunner';
+import { scoreLayerCandidate } from '@/lib/automation/generalImage/measuredVerification';
 import { computePhotoPhysicsProfile } from '@/lib/automation/generalImage/photoPhysicsProfile';
+import { downsampleWholePhotoRgba } from '@/lib/automation/generalImage/wholePhotoScale';
 import { measureBoundaryFlux, traceBoundaryFlux } from './boundaryFlux';
 import { fillAgreedSurround, fillMatchRing } from './fillSource';
+import { renderLayerSource } from './layerSourceComposite';
 import type { RenderedLayerCandidate, RunLayerCompetitionInput } from './compete';
 import {
   COMPETITION_KIND_CALIBRATION,
@@ -113,6 +117,14 @@ function surfaceCompetition(
   });
 }
 
+it('proposes grain matching for match-ring and leaves the donor unmodified', () => {
+  const layer = { id: 'mark', kind: 'patch', where: { part: 'mark' },
+    source: { op: 'remove-mark', params: {} }, detail: 'none' } as const;
+  const proposals = proposeLayerCandidates(layer, { markRemovalAvailable: false });
+  expect(proposals.find(proposal => proposal.id === 'mark:match-ring')?.detail).toBe('match-grain');
+  expect(proposals.find(proposal => proposal.sourceKind === 'inpaint:donor')?.detail).toBe('none');
+});
+
 function keepSurface(
   native: Raster, matte: ResolvedMatte, candidate: RenderedLayerCandidate, limit?: Uint8Array, user?: Uint8Array,
 ) {
@@ -143,7 +155,116 @@ function outsideSurfaceWrites(before: Raster, after: Raster, limit: Uint8Array, 
   return changed;
 }
 
+function grainCompetitionFixture() {
+  const width = 112, height = 96, roi = { x: 0, y: 0, width, height };
+  const data = new Uint8Array(width * height * 4);
+  const flat = { ...roi, roi, data: data.slice() };
+  const reconstructed = { ...flat, data: data.slice() };
+  const alpha = new Uint8Array(width * height);
+  let state = 191;
+  const random = () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state / 0x100000000 - 0.5;
+  };
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const index = y * width + x;
+    const mark = x >= 34 && x < 78 && y >= 26 && y < 70;
+    const noise = (random() + random() + random()) * 3;
+    const surround = Math.round(212 + noise);
+    const before = mark ? 63 : surround;
+    const fill = mark ? 212 : surround;
+    const donor = mark ? Math.round(212 + noise / 2) : surround;
+    data.set([before, before, before, 255], index * 4);
+    flat.data.set([fill, fill, fill, 255], index * 4);
+    reconstructed.data.set([donor, donor, donor, 255], index * 4);
+    alpha[index] = mark ? 255 : 0;
+  }
+  return { base: { width, height, data }, flat, reconstructed,
+    matte: { roi, alpha, band: computeRing(alpha, width, height, 6), reliable: true } };
+}
+
 describe('per-layer on-device candidate competition (sources/compete)', () => {
+  it.each(['donor', 'lama'] as const)('keeps %s ahead when synthetic grain alone raises the fill score', async method => {
+    const { base, matte, flat, reconstructed } = grainCompetitionFixture();
+    const layer = { id: 'mark', kind: 'patch', where: { part: 'mark' },
+      source: { inpaint: method }, detail: 'none' } as const;
+    const proposals = proposeLayerCandidates(layer, { inpaintDonorAvailable: method === 'donor',
+      inpaintLamaAvailable: method === 'lama', markRemovalAvailable: false });
+    const fill = { fill: 'match-ring' } as const;
+    const textured = await renderLayerSource(fill, { ...base, roi: matte.roi }, matte, undefined, () => flat, base, 'match-grain');
+    const score = (after: Raster) => scoreLayerCandidate({ kind: 'removal', before: base, after, matte });
+    expect(score(textured.raster).ringMatch!.gradientRatioError).toBeLessThan(score(flat).ringMatch!.gradientRatioError);
+    expect(score(textured.raster).compositeScore).toBeGreaterThan(score(reconstructed).compositeScore);
+    expect(score(reconstructed).compositeScore).toBeGreaterThan(score(flat).compositeScore);
+    const result = await runLayerCompetition({ layer, intent: 'Remove the mark.', baseRaster: base, matte, proposals,
+      runSource: (source) => 'inpaint' in source ? reconstructed : flat, sharePreviews: false });
+    const runner = result?.candidates.find(({ proposal }) => proposal.sourceKind === 'fill:match-ring');
+    expect(result?.winner.proposal.sourceKind).toBe(`inpaint:${method}`);
+    expect(result?.winner.raster.data).toEqual(reconstructed.data);
+    expect(runner?.raster).toEqual({ ...base, data: flat.data });
+  });
+
+  it('finishes a winning native fill with grain and keeps an identical-colour neighbour fenced', async () => {
+    const { base: native, matte: fullMatte, flat } = grainCompetitionFixture();
+    const { roi, alpha } = fullMatte;
+    const limit = alpha.map((weight, index) => index % roi.width < 36 ? 0 : weight);
+    const nativeMatte = { ...fullMatte, alpha: limit };
+    const size = { width: native.width / 2, height: native.height / 2 };
+    const working = { ...size, data: downsampleWholePhotoRgba(native.data, native.width, native.height, size.width, size.height) };
+    const workingLimit = Uint8Array.from({ length: size.width * size.height }, (_, i) =>
+      limit[2 * Math.floor(i / size.width) * native.width + 2 * (i % size.width)]!);
+    const matte = {
+      roi: { x: 0, y: 0, ...size }, alpha: workingLimit, reliable: true,
+      band: computeRing(workingLimit, size.width, size.height, 6),
+    };
+    const atlas = {
+      workingSize: size, nativeSize: native,
+      getMask: () => limit, isReliable: () => true, listParts: () => ['mark'], listPicks: () => [],
+    };
+    const layer = { id: 'mark', kind: 'patch', where: { part: 'mark' },
+      source: { op: 'remove-mark', params: {} }, detail: 'none' } as const;
+    const proposals = proposeLayerCandidates(layer, { markRemovalAvailable: false, inpaintDonorAvailable: false })
+      .filter(({ sourceKind }) => sourceKind === 'fill:match-ring');
+    const runFill = vi.fn(() => flat);
+    const renderNative: NonNullable<RunLayerCompetitionInput['renderNative']> = (proposal, resolved) =>
+      renderNativeLayerRoi({ ...layer, source: proposal.source, detail: proposal.detail },
+        { window: { ...native, roi }, matte: nativeMatte }, working, resolved, atlas, runFill, workingLimit);
+    const result = await runLayerCompetition({ layer, intent: 'Remove the mark.', baseRaster: working, matte, proposals,
+      runSource: runFill, renderNative, writeLimit: () => workingLimit, sharePreviews: false });
+    expect(result?.winner.proposal.detail).toBe('match-grain');
+    expect(result?.winner.nativeRoi).toBeDefined();
+    expect(runFill).toHaveBeenCalledOnce();
+    expect(outsideSurfaceWrites(working, result!.winner.raster, workingLimit)).toBe(0);
+    const { winner } = result!;
+    const after = applyRetainedMaskedPatch(native, { sourceSize: size, roi: matte.roi, patch: winner.crop,
+      mask: winner.alpha, detail: winner.proposal.detail, featherPx: 0, nativeRoi: winner.nativeRoi }, limit);
+    expect(outsideSurfaceWrites(native, after, limit)).toBe(0);
+    expect(alpha.filter((weight, i) => weight && !limit[i])).toHaveLength(88);
+    expect(after.data.filter((value, i) => i % 4 === 0 && limit[i / 4] && value !== flat.data[i]).length).toBeGreaterThan(100);
+  });
+
+  it('keeps a passing plain fill if the finished fill fails the permission check', async () => {
+    const { base, matte, flat } = grainCompetitionFixture();
+    const permission = matte.alpha.slice();
+    for (let y = 26; y < 70; y++) for (let x = 34; x < 40; x++) {
+      const pixel = y * base.width + x;
+      permission[pixel] = 0;
+      base.data.set(flat.data.subarray(pixel * 4, pixel * 4 + 4), pixel * 4);
+    }
+    const userPermissionMask = { alpha: permission, size: base };
+    const source = { fill: 'match-ring' } as const;
+    const textured = await renderLayerSource(source, { ...base, roi: matte.roi }, matte, undefined, () => flat, base, 'match-grain');
+    const finishedScore = scoreLayerCandidate({ kind: 'removal', before: base, after: textured.raster, matte, userPermissionMask });
+    expect(finishedScore.outsideMatte.violatedPixels).toBeGreaterThan(0);
+    const layer = { id: 'mark', kind: 'patch', where: { part: 'mark' }, source, detail: 'match-grain' } as const;
+    const proposals = proposeLayerCandidates(layer, { markRemovalAvailable: false, maxCandidates: 1 });
+    const result = await runLayerCompetition({ layer, intent: 'Remove the mark.', baseRaster: base, matte, proposals,
+      runSource: () => flat, userPermissionMask, sharePreviews: false });
+    expect(result?.winner.score.passedHardChecks).toBe(true);
+    expect(result?.winner.proposal.detail).toBe('none');
+    expect(outsideSurfaceWrites(base, result!.winner.raster, permission)).toBe(0);
+  });
+
   it.each(['gentle', 'steep'] as const)('recovers a %s two-axis slope after exact-flat fill declines', async control => {
     const scene = smoothSurfaceFixture(control);
     const { marked, truth, matte } = scene;
@@ -627,7 +748,9 @@ describe('per-layer on-device candidate competition (sources/compete)', () => {
       inpaintLamaAvailable: true,
       markRemovalAvailable: false,
     });
-    expect(proposals.map(p => p.sourceKind)).toEqual(['fill:match-ring', 'inpaint:donor', 'inpaint:lama']);
+    expect(proposals.map(p => [p.sourceKind, p.detail])).toEqual([
+      ['fill:match-ring', 'none'], ['inpaint:donor', 'none'], ['inpaint:lama', 'none'],
+    ]);
 
     // `runSource` runs real on-device `fill:match-ring` and real on-device `inpaint:donor`; `inpaint:lama` throws SourceUnavailableError.
     const measuredOnly = await runLayerCompetition({
@@ -827,6 +950,17 @@ describe('per-layer on-device candidate competition (sources/compete)', () => {
     expect(rankCandidates).not.toHaveBeenCalled();
     expect(refused.contactSheet).toBeNull();
     console.log('reviewFinalists protected writes reached=3 triggered=3 adversarialRejected=3');
+  });
+
+  it('keeps an explicit asset box across competing finishes', () => {
+    const box = { left: 7000, top: 7000, right: 8000, bottom: 8000 };
+    const source = { asset: 'seal', fit: 'mark', box } as const;
+    const layer = { kind: 'patch', id: 'seal', where: { part: 'door' }, source, detail: 'none' } as const;
+    const candidates = proposeLayerCandidates(layer, { planCandidates: [
+      { asset: 'seal', fit: 'mark' },
+      { ...source, box: { ...box, left: 1000 } },
+    ] });
+    expect(candidates.map(candidate => candidate.source)).toEqual([source, { ...source, finish: 'decal' }]);
   });
 
   it('offers both measured surface finishes without switching the asset or widening its matte', async () => {

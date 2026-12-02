@@ -1313,6 +1313,53 @@ it('clips the editable adjustment mask again on the native grid', async () => {
   expect(layer.adjustment.mask?.slice(32 * native.width + 23, 32 * native.width + 26)).toEqual(Uint8Array.of(0, 0, 255));
 });
 
+it.each(['protect', 'minus'] as const)('keeps a same-colour neighbour excluded by %s at preview and native Keep', async exclusion => {
+  const makeBar = (width: number, height: number, edge: number) => {
+    const data = new Uint8Array(width * height * 4);
+    for (let i = 0; i < width * height; i++) {
+      const value = i % width < edge ? 142 : 48;
+      data.set([value, value, value, 255], i * 4);
+    }
+    return { width, height, data };
+  };
+  const source = makeBar(32, 24, 8);
+  const native = makeBar(128, 96, 30);
+  const part = { part: 'bar' } as const;
+  const neighbour = { part: 'neighbour' } as const;
+  const atlas: PartAtlas = {
+    ...makeTestAtlas(source, { bar: { x: 8, y: 0, width: 24, height: 24 }, neighbour: { x: 7, y: 10, width: 2, height: 2 } }),
+    nativeSize: native,
+    getMask(ref, grid, roi) {
+      const scale = grid === 'working' ? 1 : 4;
+      const fullSize = grid === 'working' ? source : native;
+      const rect = roi ?? { x: 0, y: 0, ...fullSize };
+      const box = 'part' in ref && ref.part === 'neighbour'
+        ? { x: 7, y: 10, width: 2, height: 2 } : { x: 8, y: 0, width: 24, height: 24 };
+      return rectMask(rect.width, rect.height, { x: box.x * scale - rect.x, y: box.y * scale - rect.y,
+        width: box.width * scale, height: box.height * scale });
+    },
+  };
+  const layer = { id: 'tone', kind: 'adjust', where: part, node: { type: 'exposure', params: { exposure: 1 } } } as const;
+  const run = async (adjustment: Extract<LayerProgram['pre'][number], { kind: 'adjust' }>) => {
+    const program: LayerProgram = { programId: 'guide', sourceSha256: 'a'.repeat(64), steerEpoch: 0,
+      intent: [], queries: [], pre: [adjustment], reframe: null, post: [], attempts: [] };
+    const preview = await executeLayerProgram({ program, atlas, workingSource: source, target: 'preview',
+      cache: createLayerRenderCache(), resolveMatte: adaptResolveMatteForRunner(), runSource });
+    const kept = renderLayerProgramPublication(native, buildLayerProgramOperationRaster(preview).programSteps!);
+    return { preview: preview.raster, kept: kept.after };
+  };
+  const open = await run(layer);
+  const bounded = await run(exclusion === 'protect' ? { ...layer, protect: neighbour } : { ...layer, where: { minus: [part, neighbour] } });
+  expect(open.kept.data[(42 * native.width + 30) * 4]).toBeGreaterThan(48);
+  const previewExcluded = rectMask(source.width, source.height, { x: 7, y: 10, width: 2, height: 2 });
+  const nativeExcluded = rectMask(native.width, native.height, { x: 28, y: 40, width: 8, height: 8 });
+  for (const [before, after, mask] of [[source, bounded.preview, previewExcluded], [native, bounded.kept, nativeExcluded]] as const) {
+    let changed = 0;
+    for (let i = 0; i < mask.length; i++) if (mask[i] && before.data[i * 4] !== after.data[i * 4]) changed++;
+    expect(changed).toBe(0);
+  }
+});
+
 it('samples outside a spatial adjustment ROI in preview and native Keep without changing protected pixels', async () => {
   const working = makePhoto(96, 80);
   const native = makePhoto(193, 161);

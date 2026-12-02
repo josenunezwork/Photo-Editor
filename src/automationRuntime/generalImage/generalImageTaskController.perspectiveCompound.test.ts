@@ -159,8 +159,8 @@ describe('compound perspective planning', () => {
   it.each([
     { text: 'Straighten the verticals but do not crop.', selected: false, summary: PERSPECTIVE_STRAIGHTEN_COPY.fullViewChoice },
     { text: goal, selected: true },
-    { text: 'Straighten the verticals and brighten the photo while preserving the label.', selected: false },
-    { text: 'Straighten the verticals and crop to 201 × 151 pixels, then crop to 151 × 201 pixels.', selected: false },
+    { text: 'Straighten the verticals and brighten the photo while preserving the label.', selected: false, summary: PERSPECTIVE_STRAIGHTEN_COPY.unsupportedCombination },
+    { text: 'Straighten the verticals and crop to 201 × 151 pixels, then crop to 151 × 201 pixels.', selected: false, summary: PERSPECTIVE_STRAIGHTEN_COPY.unsupportedCombination },
   ])('refuses incompatible scope for $text (selection $selected)', async ({ text, selected, summary = PERSPECTIVE_STRAIGHTEN_COPY.scope }) => {
     const { controller, worker, publish, start, originalDoc, raster, sourceHash } = await fixture({ selected });
     await start(text);

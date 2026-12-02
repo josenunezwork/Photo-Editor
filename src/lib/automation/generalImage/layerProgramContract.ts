@@ -1,3 +1,4 @@
+import { countNoun } from '@/lib/shell/copyFormat';
 import { GENERAL_IMAGE_COLLECTION_REFERENCE_ASSET_ID } from './collection/collectionReferenceTypes';
 import { GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID } from './localRepairInputTypes';
 import { GENERAL_IMAGE_REPAIR_ASSET_ID } from './repairInputTypes';
@@ -1337,7 +1338,7 @@ export function describeLayerProgramReplyRejection(value: unknown): string | nul
   if (typeof value.kind !== 'string') return 'kind missing';
   const describeLayerList = (label: string, raw: unknown, max: number): string | null => {
     const arr = readDenseDataArray(raw, max);
-    if (!arr) return `${label} exceeds ${max} layers or is not an array`;
+    if (!arr) return `${label} exceeds ${countNoun(max, 'layer')} or is not an array`;
     for (let i = 0; i < arr.length; i++) {
       const layer = arr[i];
       if (parseLayer(layer) !== null) continue;

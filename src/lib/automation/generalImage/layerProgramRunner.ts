@@ -37,6 +37,7 @@ import { physicalRecolorSettings, physicalRecolorWriteScope, resolveProgramRecol
 import type { RecolorTarget } from './targetColorResolver';
 import { collectMatteRefs, computeRing, DEFAULT_MATTE_BAND_PX, extractMatteCrop, matteWriteScope, projectWriteScope, resolveGroundedMark } from './matteExpr';
 import { admitsSoftWithin, conservativeWritePermission, constrainMatteWrites, exactMatteScope, layerWriteScope, limitWriteAlpha, paidMarkWriteScope } from './matteWriteScope';
+import { canSnapRetainedMask } from './nativeMaskReplay';
 import { isRemovalRequest } from './removalRequest';
 import { hasMeasuredMarkCollar, limitMarkCollar, resolveLayerMatte } from './markCollarRepair';
 import { measureGroundedMarkCoverage, resolveGroundedMarkTargets, type GroundedMarkCoverage } from './measuredVerification';
@@ -329,6 +330,7 @@ export interface ExecuteLayerProgramInput extends LayerProgramRunnerDeps {
   readonly cacheOnly?: boolean;
   readonly cacheOnlyRecolorLayerId?: string;
   readonly replaySuffixAfter?: string;
+  readonly observeAssetPlacement?: { readonly layerId: string; readonly record: (before: Raster, box: NormRect) => void };
 }
 
 export function independentLayerProgramSuffix(program: LayerProgram, layerId: string) {
@@ -431,11 +433,12 @@ export function createLayerRenderCache(maxEntries = 32): LayerRenderCache & Read
   const store = new Map<string, LayerRenderCacheEntry>();
   const keyOf = (parentDigest: string, layerHash: string) => `${parentDigest}|${layerHash}`;
   const copyRaster = ({ width, height, data }: Raster): Raster => ({ width, height, data: data.slice() });
-  const copyEntry = ({ raster, reframe, patch, patchAlpha, nativeReplay, nativeRoi, preserveCoverage }: LayerRenderCacheEntry): LayerRenderCacheEntry => ({
+  const copyEntry = ({ raster, reframe, patch, patchAlpha, placedAssetBox, nativeReplay, nativeRoi, preserveCoverage }: LayerRenderCacheEntry): LayerRenderCacheEntry => ({
     raster: copyRaster(raster),
     ...(reframe ? { reframe } : {}),
     ...(patch ? { patch: copyRaster(patch) } : {}),
     ...(patchAlpha ? { patchAlpha: patchAlpha.slice() } : {}),
+    ...(placedAssetBox ? { placedAssetBox: { ...placedAssetBox } } : {}),
     ...(nativeReplay ? { nativeReplay: copyLayerEdgeReplay(nativeReplay) } : {}),
     ...(nativeRoi ? { nativeRoi: copyNativeRoiPatch(nativeRoi) } : {}),
     ...(preserveCoverage ? { preserveCoverage } : {}),
@@ -1236,30 +1239,34 @@ export async function renderNativeLayerRoi(
     throw error;
   }
   signal?.throwIfAborted();
-  const restricted = constrainMatteWrites(nativeCrop, rendered.raster, writeRoi, nativeLimit, true);
-  let refined = restricted;
-  if (layer.blend) {
-    const data = window.data.slice();
-    for (let y = 0; y < roi.height; y++) {
-      data.set(restricted.data.subarray(y * roi.width * 4, (y + 1) * roi.width * 4),
-        ((local.roi.y + y) * window.width + local.roi.x) * 4);
+  const finalize = (result: CompositedLayerSource): CompositedLayerSource => {
+    const restricted = constrainMatteWrites(nativeCrop, result.raster, writeRoi, nativeLimit, true);
+    let refined = restricted;
+    if (layer.blend) {
+      const data = window.data.slice();
+      for (let y = 0; y < roi.height; y++) {
+        data.set(restricted.data.subarray(y * roi.width * 4, (y + 1) * roi.width * 4),
+          ((local.roi.y + y) * window.width + local.roi.x) * 4);
+      }
+      const scale = Math.max(1,
+        Math.min(atlas.nativeSize.width / working.width, atlas.nativeSize.height / working.height));
+      const blended = applyLayerBlend(window, { ...window, data }, local.roi, result.alpha, layer.blend, nativeLimit, scale);
+      refined = sliceRgbCrop(blended, local.roi);
     }
-    const scale = Math.max(1,
-      Math.min(atlas.nativeSize.width / working.width, atlas.nativeSize.height / working.height));
-    const blended = applyLayerBlend(window, { ...window, data }, local.roi, rendered.alpha, layer.blend, nativeLimit, scale);
-    refined = sliceRgbCrop(blended, local.roi);
-  }
-  const nativeRoi = retainNativeRoi(atlas.nativeSize, roi, nativeCrop.data, refined, nativeLimit);
-  const alpha = limit ? limitWriteAlpha(workingMatte.alpha, limit) : workingMatte.alpha;
-  const patch = previewNativeRoi(sliceRgbCrop(working, workingMatte.roi), nativeRoi, working, alpha);
-  const data = working.data.slice();
-  const rowBytes = patch.width * 4;
-  for (let row = 0; row < patch.height; row++) {
-    data.set(patch.data.subarray(row * rowBytes, (row + 1) * rowBytes),
-      ((patch.roi.y + row) * working.width + patch.roi.x) * 4);
-  }
-  const raster = { ...working, data };
-  return { raster, patch, alpha, nativeRoi, changedPixels: countChangedPixels(working, raster, patch.roi) };
+    const nativeRoi = retainNativeRoi(atlas.nativeSize, roi, nativeCrop.data, refined, nativeLimit);
+    const alpha = limit ? limitWriteAlpha(workingMatte.alpha, limit) : workingMatte.alpha;
+    const patch = previewNativeRoi(sliceRgbCrop(working, workingMatte.roi), nativeRoi, working, alpha);
+    const data = working.data.slice();
+    const rowBytes = patch.width * 4;
+    for (let row = 0; row < patch.height; row++) {
+      data.set(patch.data.subarray(row * rowBytes, (row + 1) * rowBytes),
+        ((patch.roi.y + row) * working.width + patch.roi.x) * 4);
+    }
+    const raster = { ...working, data };
+    return { raster, patch, alpha, nativeRoi, changedPixels: countChangedPixels(working, raster, patch.roi) };
+  };
+  const withGrain = rendered.withMatchedGrain;
+  return withGrain ? { ...finalize(rendered), withMatchedGrain: () => finalize(withGrain()) } : finalize(rendered);
 }
 
 /**
@@ -1530,15 +1537,39 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       }
 
       if (layer.kind === 'adjust') {
+        const maskSize = { width: current.width, height: current.height };
+        const { where, protect } = layer;
+        const compound = !('part' in where) && !('pick' in where);
+        const { width: nativeWidth, height: nativeHeight } = sectionAtlas.nativeSize;
+        const hasNativeExclusions = (protect || compound) && (frame
+          || canSnapRetainedMask(maskSize.width, maskSize.height, nativeWidth, nativeHeight));
+        const adjustmentWriteLimit = hasNativeExclusions ? (roi: PixelRect, output: Raster) => {
+          let allowed = nativeWriteLimit?.(roi, output);
+          if (!canSnapRetainedMask(maskSize.width, maskSize.height, output.width, output.height)) {
+            return allowed ?? new Uint8Array(roi.width * roi.height).fill(255);
+          }
+          // Native edge fitting may recover a part's contour but cannot undo authored exclusions.
+          const nativeFrame = nativeFrameFor(output);
+          const nativeAtlas = nativeFrame ? reframeLayerProgramAtlas(atlas, nativeFrame, 'native-roi', output) : atlas;
+          if (compound) {
+            const interior = exactMatteScope(where, nativeAtlas)('native-roi', roi, output);
+            allowed = allowed ? limitWriteAlpha(allowed, interior) : interior;
+          }
+          if (protect) {
+            const exterior = exactMatteScope(protect, nativeAtlas, true)('native-roi', roi, output);
+            allowed = allowed ? limitWriteAlpha(allowed, exterior) : exterior;
+          }
+          return allowed ?? new Uint8Array(roi.width * roi.height).fill(255);
+        } : nativeWriteLimit;
         retainedAdjustments.push(Object.freeze({
           section,
           layerId: layer.id,
           name: layerName,
           node: layer.node,
           roi: effectiveMatte.roi,
-          mask: expandRoiMatteToFull(effectiveMatte, { width: current.width, height: current.height }),
-          maskSize: { width: current.width, height: current.height },
-          ...(nativeWriteLimit ? { nativeWriteLimit } : {}),
+          mask: expandRoiMatteToFull(effectiveMatte, maskSize),
+          maskSize,
+          ...(adjustmentWriteLimit ? { nativeWriteLimit: adjustmentWriteLimit } : {}),
         }));
       }
 
@@ -1568,7 +1599,9 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
           || (generative && layer.source.generative.kind === 'clean-plate');
         if (cleansMark) priorRemovalWheres.push(layer.where);
       };
+      const placementObserver = input.observeAssetPlacement?.layerId === layer.id ? input.observeAssetPlacement : undefined;
       if (cached) {
+        if (cached.placedAssetBox) placementObserver?.record(current, cached.placedAssetBox);
         const outputDigest = await computeRasterDigest(cached.raster);
         if (layer.kind === 'patch' && cached.patch) {
           const workingCrop = sliceRgbCrop(current, effectiveMatte.roi);
@@ -1627,6 +1660,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       }
       cacheMisses += 1;
       let next: Raster;
+      let placedAssetBox: NormRect | undefined;
       let changedPixels: number;
       let retainedPatch: Raster | undefined;
       let retainedAlpha: Uint8Array | undefined;
@@ -1715,6 +1749,8 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         changedPixels = layer.blend || publicationLimit || preserveAlpha
           ? countChangedPixels(current, next, effectiveMatte.roi) : composited.changedPixels;
         const produced = composited.patch;
+        placedAssetBox = produced.surfaceAsset?.placedBox ?? produced.flatAsset?.placedBox ?? produced.placedAssetBox;
+        if (placedAssetBox) placementObserver?.record(current, placedAssetBox);
         retainedPatch = { width: produced.width, height: produced.height, data: produced.data.slice() };
         retainedAlpha = paidScope && publicationLimit ? publicationLimit.slice() : composited.alpha.slice();
         if (paidScope) {
@@ -1766,7 +1802,9 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       }
 
       if (cacheable) {
-        cache.set(parentDigest, layerHash, { raster: next, ...(retainedPatch ? { patch: retainedPatch, patchAlpha: retainedAlpha, nativeReplay, nativeRoi } : {}) });
+        cache.set(parentDigest, layerHash, { raster: next,
+          ...(retainedPatch ? { patch: retainedPatch, patchAlpha: retainedAlpha, nativeReplay, nativeRoi } : {}),
+          ...(placedAssetBox ? { placedAssetBox } : {}) });
       }
       const outputDigest = await computeRasterDigest(next);
       traces.push(Object.freeze({

@@ -1,6 +1,6 @@
 import type { Size } from '@/lib/marketplace/types';
 import type { Layer, LayerProgram, MatteExpr, MatteWriteScope, PartAtlas, PartRef, PixelRect, Raster, ResolvedMatte, Source } from './layerProgramTypes';
-import { collectMatteRefs, extractMatteCrop, matteWriteScope, projectWriteScope, resolveMatte } from './matteExpr';
+import { backdropBridgeWriteScope, collectMatteRefs, extractMatteCrop, matteWriteScope, projectWriteScope, resolveMatte } from './matteExpr';
 
 /** A write can use at most the coverage admitted by every applicable scope. */
 export function limitWriteAlpha(alpha: Uint8Array, allowed: Uint8Array): Uint8Array {
@@ -194,6 +194,8 @@ export function layerWriteScope(
   markTarget?: MatteExpr,
 ): MatteWriteScope | undefined {
   const scopes = matte.writeScope ? [matte.writeScope] : [];
+  const bridge = backdropBridgeWriteScope(program, layer, atlas);
+  if (bridge) scopes.push(bridge);
   if (layer.kind === 'patch' && 'op' in layer.source && layer.source.op === 'studio-shadow' && layer.protect) {
     scopes.push(exactMatteScope(layer.protect, atlas, true));
   }

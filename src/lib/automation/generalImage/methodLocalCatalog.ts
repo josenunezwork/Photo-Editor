@@ -151,9 +151,8 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/engine/ops/registry.ts',
   'src/engine/ops/presets.ts',
 ] as const;
-// Requalified to bind the full runtime import closure of the core local-method algorithms
-// (including mathUtils, toneSampling, Selection, and framing helpers), so Looks qualified before it check again.
-export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = 'bfdd915e72219a977e1bd2fad9701252e8bc16c4dc09681cba0d802176f4d397';
+// A catalogue retry can render a saved Look at native scale on the requested canvas after an enlargement-only hold.
+export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = '1f7a2fe814c03610d4385c44db29760ec3cd667005aa33ddb39dc01386d06973';
 const LEGACY_IMPLEMENTATION_DIGEST = 'a67441a9fa44cdf9e23867eec8d1cf1ac85ffff0b5dbcdd0ee4fa5862f1cb679';
 const LEGACY_REFERENCE_TONE_DESCRIPTION = 'Frozen comparable-product or neutral-reference target, source-bound evidence, bounded EV and native effect nodes.';
 const LEGACY_SHADOW_DESCRIPTION = 'Retain grounded contact shadow or remove it; no invented shadow.';

@@ -64,13 +64,24 @@ function groundSupports(traced: Int32Array, scale: number) {
     deepest = Math.max(deepest, bottom);
   }
 
-  // A sharp height jump identifies a raised part of the silhouette, such as a cabinet over its feet.
-  // Keep the continuous slopes near the lowest credible support and the separate feet on that plane.
+  const nearFloor = segments.filter(({ bottom }) => deepest - bottom <= scale * 0.18);
+  // A rail can be close to the floor but sit above the feet on both sides.
+  const withoutBridges = nearFloor.filter(({ bottom }, index) => {
+    const left = nearFloor[index - 1];
+    const right = nearFloor[index + 1];
+    return !left || !right || Math.min(left.bottom, right.bottom) - bottom <= maxStep;
+  });
+
   const raw = new Int32Array(traced.length).fill(-1);
   const kept: { start: number; end: number }[] = [];
   let first = traced.length, last = -1, count = 0;
-  for (const { start, end, bottom } of segments) {
-    if (deepest - bottom > scale * 0.18) continue;
+  for (let index = 0; index < withoutBridges.length; index++) {
+    const { start, end, bottom } = withoutBridges[index]!;
+    const left = withoutBridges[index - 1];
+    const right = withoutBridges[index + 1];
+    // Check the ends after removing bridges, while allowing for the rise of a back foot in perspective.
+    const neighbour = !left ? right : !right ? left : undefined;
+    if (neighbour && neighbour.bottom - bottom > scale * 0.05) continue;
     raw.set(traced.subarray(start, end), start);
     kept.push({ start, end });
     first = Math.min(first, start);

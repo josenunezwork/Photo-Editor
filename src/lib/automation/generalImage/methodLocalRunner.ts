@@ -32,6 +32,7 @@ import {
 import type { CapabilityDefinition, CapabilitySelfTest, CapabilityValidatedResult } from './capability/capabilityProtocol';
 import type { CapabilitySandboxFactory, CapabilitySandboxSession } from './capability/capabilityProof';
 import type { RoleProgram } from './roleProgramTypes';
+import type { CataloguePlacedMarkMeasurement } from './catalogueSetSummary';
 import type { LayerProgram, PartAtlas, Raster as ProgramRaster, RgbCrop } from './layerProgramTypes';
 import {
   buildLocalMethodMarkEvidence, LOCAL_METHOD_LOGO_CONTRAST_FLOOR, measureReplacementLogoVisibility,
@@ -245,7 +246,7 @@ export interface LocalMethodRunOptions {
   readonly roleProgram?: RoleProgram;
   /** Caller-approved line measured from the top of the canvas for this comparable view. */
   readonly baseline?: number;
-  readonly onProgramRendered?: (program: LayerProgram) => void;
+  readonly onProgramRendered?: (program: LayerProgram, placement?: CataloguePlacedMarkMeasurement) => void;
   readonly photoAnalysis?: LocalMethodPhotoAnalysis;
   readonly readClassical?: PreparedClassicalReader;
   /** Pre-opened sandbox sessions keyed by `binding.capabilityId`; caller owns lifecycle. */
@@ -636,7 +637,8 @@ async function renderLocalMethodProgram(input: {
   readonly margin: number;
   readonly backgroundHex: string;
   readonly pixelDigest: string;
-}): Promise<{ raster: Raster; inspection: RasterInspection; preview: Uint8Array; program: LayerProgram }> {
+}): Promise<{ raster: Raster; inspection: RasterInspection; preview: Uint8Array; program: LayerProgram;
+  placement?: CataloguePlacedMarkMeasurement }> {
   const { createLayerRenderCache, executeLayerProgram } = await import('./layerProgramRunner');
   const { compileRoleProgramToLayerProgram } = await import('./roleProgram');
   const { resolveMatte } = await import('./matteExpr');
@@ -718,7 +720,11 @@ async function renderLocalMethodProgram(input: {
     },
   });
   if (!raster || !inspection || result.aborted) throw new Error('Method program did not finish.');
-  return { raster, inspection, preview: result.raster.data, program: compiled.program };
+  const placement = candidate.logo && result.postReframeRaster
+    && result.retainedPatches.some(patch => patch.layerId === 'method-logo')
+    ? { placedMarkBoxes: [candidate.logo.box], beforeMarkPlacement: result.postReframeRaster }
+    : undefined;
+  return { raster, inspection, preview: result.raster.data, program: compiled.program, placement };
 }
 
 type LocalMethodRasterCandidate = Omit<LocalMethodCandidate, 'preview' | 'shadowAlpha' | 'background'> & {
@@ -1653,7 +1659,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
           sweep, toneLuts, refractiveTrimap, framed, anchored, borderContact: subject?.borderContact ?? 0,
           margin, backgroundHex: target.background, pixelDigest })
       : null;
-    if (programResult) options?.onProgramRendered?.(programResult.program);
+    if (programResult) options?.onProgramRendered?.(programResult.program, programResult.placement);
     const rendered: (Raster & { readonly replacementLogoVisibility?: ReplacementLogoVisibilityAdvisory }) | null =
       programResult ? null : measureLocalMethodRaster('prepare.render-candidate', () => deferred
         ? renderLocalMethodReview(reviewFrame ?? localMethodReviewFrame(preflight, cleanSource, working, reviewArtwork),

@@ -318,3 +318,68 @@ it('preserves editor approval on a price edit and reruns an unchanged source whe
     await rm(root, { recursive: true, force: true });
   }
 }, 120_000);
+
+it('holds shared vendor badges and a single diagonal overlay while preserving a clean release', async () => {
+  await mkdir('.tmp', { recursive: true });
+  const root = refuseHeldOutPath(await mkdtemp('.tmp/catalogue-mark-guard-'));
+  try {
+    const { options, writeListings } = await catalogueFixture(root, []);
+    const spec = JSON.parse(await readFile(options.spec, 'utf8'));
+    await writeFile(options.spec, JSON.stringify({
+      ...spec, mark: null, shadow: 'keep', blockingQc: [],
+      stages: { separation: 'editor', tone: 'none' },
+    }));
+    const width = 256, height = 256;
+    const paths = ['badge-a.png', 'badge-b.png', 'badge-c.png', 'diagonal.png', 'clean.png'];
+    for (const [i, path] of paths.entries()) {
+      const data = new Uint8Array(width * height * 4).fill(255);
+      const paint = (x0: number, y0: number, w: number, h: number, rgb: readonly number[]) => {
+        for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) data.set(rgb, (y * width + x) * 4);
+      };
+      const variant = i < 3 ? i : 0;
+      paint(88 - variant * 16, 35 + variant * 12, 80 + variant * 32, 186 - variant * 24, [36, 70, 115, 255]);
+      if (i < 3) {
+        paint(199, 225, 42, 16, [28, 40, 62, 255]);
+        for (let glyph = 0; glyph < 5; glyph++) paint(203 + 7 * glyph, 230, 3, 6, [250, 250, 250, 255]);
+      }
+      if (path === 'diagonal.png') {
+        for (let glyph = 0; glyph < 7; glyph++) paint(30 + 27 * glyph, 187 - 23 * glyph, 3, 18, [215, 25, 30, 255]);
+      }
+      await writeFile(join(options.assets, path), encodeRgba8Png({ width, height, data }));
+    }
+    const listings = paths.map((path, i) => ({ id: 'mark-' + i, title: 'Product', images: [{ path }] }));
+    await writeListings(listings.slice(0, 3).concat(listings.slice(4)));
+    const shared = (await runCatalogue(options, () => {}))!;
+    const clean = shared.rows.find(row => row.sourceImage === 'clean.png')!;
+    expect(clean).toMatchObject({ status: 'prepared', approvedForRelease: true });
+    expect(clean.outputs[0]?.sha256).toBe('f55fee1bc060a91744bb33d34594db1c0a3333e3154638b3b03379e125aec218');
+    for (const row of shared.rows.filter(row => row.sourceImage.startsWith('badge-'))) {
+      expect(row).toMatchObject({ status: 'held', approvedForRelease: false });
+      expect(row.exceptions).toContainEqual(expect.objectContaining({
+        stage: 'mark', reason: 'vendor-mark-present', blocking: true,
+      }));
+    }
+    expect(await readFile(join(options.out, 'summary.md'), 'utf8')).toContain('npm run method run --method <look>');
+
+    const legacyOptions = { ...options, out: join(root, 'partial') };
+    await writeListings(listings.slice(0, 1));
+    const small = (await runCatalogue(legacyOptions, () => {}))!;
+    expect(small.rows[0]).toMatchObject({ status: 'prepared', approvedForRelease: true });
+    await writeListings(listings.slice(0, 3).concat(listings.slice(4)));
+    const resumed = (await runCatalogue({ ...legacyOptions, resume: true, only: ['mark-4'] }, () => {}))!;
+    const retained = resumed.rows.find(row => row.sourceImage === 'badge-a.png')!;
+    expect(retained).toMatchObject({ status: 'held', approvedForRelease: false });
+    expect(retained.outputs).toEqual(small.rows[0]!.outputs);
+
+    await writeListings(listings.slice(3, 4));
+    const single = (await runCatalogue({ ...options, out: join(root, 'single') }, () => {}))!;
+    expect(single.rows[0]).toMatchObject({ status: 'held', approvedForRelease: false,
+      exceptions: expect.arrayContaining([expect.objectContaining({
+        stage: 'qc', reason: 'overlay-text', blocking: true,
+        evidence: expect.objectContaining({ kinds: expect.arrayContaining(['diagonal-stamp']) }),
+      })]),
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}, 120_000);

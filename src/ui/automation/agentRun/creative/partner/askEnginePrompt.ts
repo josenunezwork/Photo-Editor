@@ -8,6 +8,7 @@ import { imageEngineFallbackKind } from '@/lib/automation/agent/creativePartner/
 import { isRetouchRemoveRequest, readRetouchRemoveTarget } from '@/lib/command/spotHealRequest';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
+import { isAskEditStep } from './askEditStep';
 
 export interface AskEnginePromptInput {
   readonly canConnect: boolean;
@@ -138,14 +139,28 @@ export function askCompoundHandoffs(
   if (steps.length < 2) return null;
   const sameText = (left: string, right: string) => stripConversationalEdgesV1(left) === stripConversationalEdgesV1(right);
   const unmet = clauses.filter(clause => clause.support === 'unsupported' || clause.support === 'guided');
-  const pending = steps.filter(step => unmet.some(clause => sameText(step, clause.wording)));
-  const upscaleWords = pending.find(wording => parseGeneralImageUpscaleRequest(wording) !== null) ?? null;
-  const engineSteps = pending.filter(wording => isGenerationOnlyRequest(wording)
-    && imageEngineFallbackKind(wording) !== 'extension'
+  const isUnmet = (wording: string) => unmet.some(clause => sameText(wording, clause.wording));
+  const groups: { lead: string; wording: string; parts: string[] }[] = [];
+  let end = 0;
+  for (const step of steps) {
+    const start = text.indexOf(step, end);
+    const previous = groups.at(-1);
+    if (isAskEditStep(step)) {
+      groups.push({ lead: step, wording: step, parts: [step] });
+    } else if (previous) {
+      previous.wording += (start < 0 ? ', ' : text.slice(end, start)) + step;
+      previous.parts.push(step);
+    }
+    if (start >= 0) end = start + step.length;
+  }
+  const pending = groups.filter(group => isUnmet(group.lead));
+  const upscale = pending.find(group => parseGeneralImageUpscaleRequest(group.wording) !== null);
+  const engineSteps = pending.filter(({ wording }) => imageEngineFallbackKind(wording) !== 'extension'
     && (!readRetouchRemoveTarget(wording)?.toolsOnly || readMarkRemovalRequest(wording) !== null)
     && parseGeneralImageUpscaleRequest(wording) === null);
-  if ((pending.length === steps.length && !upscaleWords) || (engineSteps.length === 0 && !upscaleWords)) return null;
-  const clauseIds = unmet.filter(clause => (upscaleWords !== null && sameText(upscaleWords, clause.wording))
-    || engineSteps.some(step => sameText(step, clause.wording))).map(clause => clause.clauseId);
-  return { engineWords: engineSteps.join('. '), upscaleWords, clauseIds };
+  if (!upscale && (engineSteps.length === 0 || steps.every(isUnmet))) return null;
+  const handedOff = [...engineSteps, ...(upscale ? [upscale] : [])];
+  const clauseIds = unmet.filter(clause => handedOff.some(group => group.parts.some(part => sameText(part, clause.wording))))
+    .map(clause => clause.clauseId);
+  return { engineWords: engineSteps.map(group => group.wording).join('. '), upscaleWords: upscale?.wording ?? null, clauseIds };
 }

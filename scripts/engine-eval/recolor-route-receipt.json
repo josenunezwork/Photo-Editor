@@ -1,0 +1,1314 @@
+{
+  "verdict": "landed-as-improvement",
+  "reasons": [
+    "A2 had no live draft or captured matte after two grounding attempts.",
+    "A3 hardware remains 92.9978% below \u0394E00 2 in both frozen arms, under the 98% card target.",
+    "The pen reaches native Keep, with byte-identical frozen arms and a high-frequency sigma ratio of 0.64786 in each arm.",
+    "T11 is a development benchmark and still paints 7.58% of its sampled enclosed white holes on the branch."
+  ],
+  "mainRevision": "285d14489ab7c0c02a9d261131b2397640fbec14",
+  "verifiedRevision": "9970ec2be576767eabd5baf7af82d533eeffbe89",
+  "livePlanner": "codex-cli/gpt-6.2-sol",
+  "paidImageSpendMicros": 0,
+  "frozen": {
+    "dockerMemory": "512m",
+    "dockerImage": "sha256:8bed0fd1283eb7f9a1af1ce44e4abc0ab5b0b256f02826e4143d29dcd67f9a8c",
+    "method": "The same frozen replay harness loaded the pinned main resolver and compositor in the main arm. Both arms used the identical saved program, mask and input pixels.",
+    "namedCasesWithOneWorkerCallOnBranchAndZeroOnMain": 5,
+    "ranking": "off",
+    "logs": [
+      ".tmp/recolroute/frozen-final.log",
+      ".tmp/recolroute/frozen-verified.log"
+    ]
+  },
+  "metrics": {
+    "hardware": "Fraction with \u0394E00 < 2 inside source-defined hardware rectangles.",
+    "enclosedHoles": "Bright neutral connected components within the vent boxes that do not touch a box border. Counted as painted when \u0394E00 >= 2.",
+    "surface": "Median CIEDE2000 between the evaluated surface rectangle and the branch swatch. The pen rectangle includes backdrop and its surface median is not a barrel metric.",
+    "pen": "High-frequency standard deviation ratio from a native-size eroded barrel mask and a one-pixel Gaussian residual."
+  },
+  "checks": {
+    "typecheckExit": 0,
+    "typecheckScriptsExit": 0,
+    "focused": {
+      "testFilesPassed": 4,
+      "testsPassed": 107
+    },
+    "runtimeAndWorker": {
+      "testFilesPassed": 205,
+      "testsPassed": 2750,
+      "log": ".tmp/recolroute/runtime-worker-rerun.log"
+    },
+    "packing": {
+      "testFilesPassed": 2,
+      "testsPassed": 11,
+      "testsSkipped": 14,
+      "minimumHeadroomCharacters": 1500
+    },
+    "browser": {
+      "viewport": [
+        1440,
+        900
+      ],
+      "zoomPercent": 100,
+      "method": "Imported the live native Keep result for pen texture inspection.",
+      "files": [
+        ".tmp/recolroute/pen-browser-source-100.png",
+        ".tmp/recolroute/pen-browser-live-native-100.png"
+      ]
+    }
+  },
+  "limits": [
+    "Live runs were delivery checks with the judge off. No aggregate rubric change, 90% interval or minimum detectable difference was estimated.",
+    "The comparison uses explicitly named development photos. A1, A2, A3 and A4 originals are 1 MP, while the pen is 12.96 MP.",
+    "A3 and A4 used earlier retained working masks. Their frozen pairs are conditional on the captured footprint.",
+    "Earlier authored captures that flattened full-grid masks as ROI-packed bytes were excluded; live-verified used the corrected capture.",
+    "Broad identity and live catalogue workflows were not run."
+  ],
+  "photos": [
+    {
+      "case": "A1-vented",
+      "cohort": "live-verified",
+      "photo": "smb/lockers-1000/08-52365TN-A_f1.jpg",
+      "sourceSha256": "79756055f204c921fc9d71be042ae4aa7300bbcbd5e1b15994420e824a5fb41e",
+      "size": [
+        1000,
+        1000
+      ],
+      "goal": "Make this locker forest green.",
+      "crop": [
+        348,
+        55,
+        556,
+        325
+      ],
+      "surfaceBox": [
+        339,
+        115,
+        362,
+        565
+      ],
+      "hardwareBoxes": [
+        [
+          381,
+          225,
+          408,
+          277
+        ],
+        [
+          513,
+          225,
+          540,
+          277
+        ],
+        [
+          647,
+          225,
+          674,
+          277
+        ]
+      ],
+      "holeBoxes": [
+        [
+          370,
+          80,
+          420,
+          160
+        ]
+      ],
+      "swatch": [
+        49,
+        79,
+        59
+      ],
+      "live": {
+        "finalPhase": "partial",
+        "terminalReason": "planner-complete",
+        "finalSummary": "You may still see a faint outline or an uneven patch where I made the edit.",
+        "layerProgramKeep": "published",
+        "totalMs": 45468,
+        "modelCalls": 7,
+        "paidImageCalls": 0,
+        "settledImageMicros": 0
+      },
+      "mainPixels": {
+        "sha256": "4d0e19a149fe1af9009f6e5fd465b475ef33887cc172f4e31a6970f4ea9a15a5",
+        "hardware": {
+          "pixels": 4212,
+          "fractionBelow2": 0.02944
+        },
+        "holes": {
+          "pixels": 3,
+          "paintedDeltaE2": 0,
+          "fractionPainted": 0.0
+        },
+        "surfaceMedianDeltaE00": 24.1672,
+        "replay": {
+          "runKey": "A1-vented",
+          "taskId": "A1-vented",
+          "sha256": "3ffc626202f8debae8cf553cbc04889ebc7427ecbf82557e499173aa50391d7d",
+          "width": 1000,
+          "height": 1000,
+          "capturedResultSha256": "4f46348a6220562006d777c7f99ade24c6f227578e7d801d9ce7c0a6c2adc614",
+          "diffVsCaptured": {
+            "exactMatch": false,
+            "changedPixels": 422969,
+            "totalPixels": 1000000,
+            "meanAbsDelta": 14.6347,
+            "maxDelta": 203
+          },
+          "metrics": {
+            "roi": {
+              "totalPixels": 424782,
+              "changedGt0": 422969,
+              "changedGt2": 422871,
+              "meanAbsDelta": 97.235,
+              "maxDelta": 204
+            },
+            "ring": {
+              "totalPixels": 10226,
+              "changedGt0": 0,
+              "changedGt2": 0,
+              "meanAbsDelta": 0,
+              "maxDelta": 0
+            },
+            "outsideBox": {
+              "totalPixels": 526227,
+              "changedGt0": 0,
+              "changedGt2": 0,
+              "meanAbsDelta": 0,
+              "maxDelta": 0
+            }
+          },
+          "wallMs": 197,
+          "forcedRankPicks": {},
+          "recolorWorkerCalls": 0
+        }
+      },
+      "branchPixels": {
+        "sha256": "e45a5e1ccb8430f7b00210f63dca11c3a20fee675941d7b065d771a3e86c08cf",
+        "hardware": {
+          "pixels": 4212,
+          "fractionBelow2": 1.0
+        },
+        "holes": {
+          "pixels": 3,
+          "paintedDeltaE2": 0,
+          "fractionPainted": 0.0
+        },
+        "surfaceMedianDeltaE00": 2.2639,
+        "replay": {
+          "runKey": "A1-vented",
+          "taskId": "A1-vented",
+          "sha256": "4f46348a6220562006d777c7f99ade24c6f227578e7d801d9ce7c0a6c2adc614",
+          "width": 1000,
+          "height": 1000,
+          "capturedResultSha256": "4f46348a6220562006d777c7f99ade24c6f227578e7d801d9ce7c0a6c2adc614",
+          "diffVsCaptured": {
+            "exactMatch": true,
+            "changedPixels": 0,
+            "totalPixels": 1000000,
+            "meanAbsDelta": 0,
+            "maxDelta": 0
+          },
+          "metrics": {
+            "roi": {
+              "totalPixels": 424782,
+              "changedGt0": 402423,
+              "changedGt2": 402402,
+              "meanAbsDelta": 101.0719,
+              "maxDelta": 178
+            },
+            "ring": {
+              "totalPixels": 10226,
+              "changedGt0": 0,
+              "changedGt2": 0,
+              "meanAbsDelta": 0,
+              "maxDelta": 0
+            },
+            "outsideBox": {
+              "totalPixels": 526227,
+              "changedGt0": 0,
+              "changedGt2": 0,
+              "meanAbsDelta": 0,
+              "maxDelta": 0
+            }
+          },
+          "wallMs": 950,
+          "forcedRankPicks": {},
+          "recolorWorkerCalls": 1
+        }
+      },
+      "livePixels": {
+        "sha256": "e45a5e1ccb8430f7b00210f63dca11c3a20fee675941d7b065d771a3e86c08cf",
+        "hardware": {
+          "pixels": 4212,
+          "fractionBelow2": 1.0
+        },
+        "holes": {
+          "pixels": 3,
+          "paintedDeltaE2": 0,
+          "fractionPainted": 0.0
+        },
+        "surfaceMedianDeltaE00": 2.2639
+      },
+      "paths": {
+        "live": ".tmp/recolroute/live-verified/runs/A1-vented.json",
+        "cropSheet": ".tmp/recolroute/A1-vented-before-main-branch.png",
+        "mainRaster": ".tmp/recolroute/frozen-live-verified-main/A1-vented.png",
+        "branchRaster": ".tmp/recolroute/frozen-live-verified-branch/A1-vented.png"
+      },
+      "captureCoverage": "authored-working-matte"
+    },
+    {
+      "case": "A2-plain",
+      "cohort": "live-retry",
+      "photo": "smb/mailboxes/18-aluminum-mailbox-6-doors-standard-system.jpg",
+      "sourceSha256": "eadd37ce358ac0bb82e43afb41fb47423b4275487e791f134976d266e00e8c4b",
+      "size": [
+        1000,
+        1000
+      ],
+      "goal": "Make this mailbox dark grey.",
+      "crop": [
+        248,
+        130,
+        535,
+        430
+      ],
+      "surfaceBox": [
+        306,
+        310,
+        482,
+        358
+      ],
+      "hardwareBoxes": [
+        [
+          278,
+          173,
+          286,
+          186
+        ],
+        [
+          575,
+          170,
+          583,
+          182
+        ]
+      ],
+      "holeBoxes": [],
+      "swatch": [
+        81,
+        86,
+        92
+      ],
+      "live": {
+        "finalPhase": "partial",
+        "terminalReason": "planner-complete",
+        "finalSummary": "No grounded part matched \"six round silver lock cylinders\".",
+        "layerProgramKeep": null,
+        "totalMs": 4879,
+        "modelCalls": 1,
+        "paidImageCalls": 0,
+        "settledImageMicros": 0
+      },
+      "mainPixels": null,
+      "branchPixels": null,
+      "livePixels": null,
+      "paths": {
+        "live": ".tmp/recolroute/live-retry/runs/A2-plain.json",
+        "cropSheet": ".tmp/recolroute/A2-plain-before-main-branch.png",
+        "mainRaster": null,
+        "branchRaster": null
+      },
+      "captureCoverage": null
+    },
+    {
+      "case": "A3-locks-tags",
+      "cohort": "live-retry",
+      "photo": "smb/mailboxes/15-4b-horizontal-mailbox-5-door-high-unit-15-a-doors-14-usable-.jpg",
+      "sourceSha256": "7b867c8d982392275b7bdace7cf71620d009cea12a09429399ef69c98460fe32",
+      "size": [
+        1000,
+        1000
+      ],
+      "goal": "Make this mailbox dark blue.",
+      "crop": [
+        390,
+        96,
+        669,
+        405
+      ],
+      "surfaceBox": [
+        454,
+        183,
+        510,
+        230
+      ],
+      "hardwareBoxes": [
+        [
+          423,
+          138,
+          432,
+          150
+        ],
+        [
+          453,
+          133,
+          490,
+          144
+        ],
+        [
+          552,
+          129,
+          562,
+          141
+        ],
+        [
+          584,
+          126,
+          615,
+          135
+        ]
+      ],
+      "holeBoxes": [],
+      "swatch": [
+        35,
+        48,
+        90
+      ],
+      "live": {
+        "finalPhase": "partial",
+        "terminalReason": "planner-complete",
+        "finalSummary": "Some of the original detail may look different in this draft. You may still see a faint outline or an uneven patch where I made the edit.",
+        "layerProgramKeep": "published",
+        "totalMs": 84785,
+        "modelCalls": 10,
+        "paidImageCalls": 0,
+        "settledImageMicros": 0
+      },
+      "mainPixels": {
+        "sha256": "3e32511dde43b77eecebfce55bbc85055e0be6ace583317b9d998f3e2ffe801a",
+        "hardware": {
+          "pixels": 914,
+          "fractionBelow2": 0.929978
+        },
+        "holes": {
+          "pixels": 0,
+          "paintedDeltaE2": 0,
+          "fractionPainted": null
+        },
+        "surfaceMedianDeltaE00": 15.7749,
+        "replay": {
+          "runKey": "A3-locks-tags",
+          "taskId": "A3-locks-tags",
+          "sha256": "0e875c840c6b1f1245273c0bcffafcf7a4b2ae9e993226873137bc32e080dc45",
+          "width": 1000,
+          "height": 1000,
+          "capturedResultSha256": "1de650bd523737532c2390e650723e7735302ad80c29c3f7e60b808ec2f67c1c",
+          "diffVsCaptured": {
+            "exactMatch": false,
+            "changedPixels": 363236,
+            "totalPixels": 1000000,
+            "meanAbsDelta": 15.639,
+            "maxDelta": 203
+          },
+          "metrics": {
+            "roi": {
+              "totalPixels": 363447,
+              "changedGt0": 362000,
+              "changedGt2": 361282,
+              "meanAbsDelta": 115.6466,
+              "maxDelta": 231
+            },
+            "ring": {
+              "totalPixels": 30316,
+              "changedGt0": 0,
+              "changedGt2": 0,
+              "meanAbsDelta": 0,
+              "maxDelta": 0
+            },
+            "outsideBox": {
+              "totalPixels": 486559,
+              "changedGt0": 0,
+              "changedGt2": 0,
+              "meanAbsDelta": 0,
+              "maxDelta": 0
+            }
+          },
+          "wallMs": 283,
+          "forcedRankPicks": {},
+          "recolorWorkerCalls": 0
+        }
+      },
+      "branchPixels": {
+        "sha256": "213fe79d0fe1f6fd815c01baaebfb01a3708db780472b8b4ed3eefe0752bc578",
+        "hardware": {
+          "pixels": 914,
+          "fractionBelow2": 0.929978
+        },
+        "holes": {
+          "pixels": 0,
+          "paintedDeltaE2": 0,
+          "fractionPainted": null
+        },
+        "surfaceMedianDeltaE00": 1.9187,
+        "replay": {
+          "runKey": "A3-locks-tags",
+          "taskId": "A3-locks-tags",
+          "sha256": "a329bc789920b85ef08dd2d49cab9e5eaa923eb6ea21488306f51c192f910105",
+          "width": 1000,
+          "height": 1000,
+          "capturedResultSha256": "1de650bd523737532c2390e650723e7735302ad80c29c3f7e60b808ec2f67c1c",
+          "diffVsCaptured": {
+            "exactMatch": false,
+            "changedPixels": 32621,
+            "totalPixels": 1000000,
+            "meanAbsDelta": 0.185,
+            "maxDelta": 156
+          },
+          "metrics": {
+            "roi": {
+              "totalPixels": 363447,
+              "changedGt0": 362366,
+              "changedGt2": 361867,
+              "meanAbsDelta": 105.8876,
+              "maxDelta": 176
+            },
+            "ring": {
+              "totalPixels": 30316,
+              "changedGt0": 0,
+              "changedGt2": 0,
+              "meanAbsDelta": 0,
+              "maxDelta": 0
+            },
+            "outsideBox": {
+              "totalPixels": 486559,
+              "changedGt0": 0,
+              "changedGt2": 0,
+              "meanAbsDelta": 0,
+              "maxDelta": 0
+            }
+          },
+          "wallMs": 1058,
+          "forcedRankPicks": {},
+          "recolorWorkerCalls": 1
+        }
+      },
+      "livePixels": {
+        "sha256": "26028d330cf51342b68c1226ec10073d50ab8b670d1762689cd618fd882ed211",
+        "hardware": {
+          "pixels": 914,
+          "fractionBelow2": 0.929978
+        },
+        "holes": {
+          "pixels": 0,
+          "paintedDeltaE2": 0,
+          "fractionPainted": null
+        },
+        "surfaceMedianDeltaE00": 1.9187
+      },
+      "paths": {
+        "live": ".tmp/recolroute/live-retry/runs/A3-locks-tags.json",
+        "cropSheet": ".tmp/recolroute/A3-locks-tags-before-main-branch.png",
+        "mainRaster": ".tmp/recolroute/frozen-live-retry-main/A3-locks-tags.png",
+        "branchRaster": ".tmp/recolroute/frozen-live-retry-branch/A3-locks-tags.png"
+      },
+      "captureCoverage": "retained-working-mask"
+    },
+    {
+      "case": "A4-dark",
+      "cohort": "live-retry",
+      "photo": "smb/lockers-1000/09-53365BL-A_f1.jpg",
+      "sourceSha256": "b205103a3bcc3a18cbc7764ccc30e6b47abb9474cb7afadb74e2fc0fbf7a3fba",
+      "size": [
+        1000,
+        1000
+      ],
+      "goal": "Make this locker forest green.",
+      "crop": [
+        343,
+        37,
+        574,
+        291
+      ],
+      "surfaceBox": [
+        276,
+        83,
+        326,
+        802
+      ],
+      "hardwareBoxes": [
+        [
+          382,
+          147,
+          405,
+          197
+        ],
+        [
+          519,
+          147,
+          545,
+          197
+        ],
+        [
+          649,
+          147,
+          671,
+          197
+        ]
+      ],
+      "holeBoxes": [
+        [
+          371,
+          252,
+          435,
+          295
+        ]
+      ],
+      "swatch": [
+        49,
+        79,
+        59
+      ],
+      "live": {
+        "finalPhase": "ready",
+        "terminalReason": "accepted",
+        "finalSummary": "Ready to keep",
+        "layerProgramKeep": "published",
+        "totalMs": 14623,
+        "modelCalls": 2,
+        "paidImageCalls": 0,
+        "settledImageMicros": 0
+      },
+      "mainPixels": {
+        "sha256": "badb7f1f9666bd8d1fa804252a092cc4a5fa36d227eb7a944ebf6281e637e785",
+        "hardware": {
+          "pixels": 3550,
+          "fractionBelow2": 1.0
+        },
+        "holes": {
+          "pixels": 4,
+          "paintedDeltaE2": 0,
+          "fractionPainted": 0.0
+        },
+        "surfaceMedianDeltaE00": 21.8322,
+        "replay": {
+          "runKey": "A4-dark",
+          "taskId": "A4-dark",
+          "sha256": "faf233a50921c0440fc444c65469645940bc01d0ecb44b34fd78244337697618",
+          "width": 1000,
+          "height": 1000,
+          "capturedResultSha256": "d14a2ec75a7e53f1b84ac5d4f2504fcb03335bf291de096c3e6b67cd4a4d9662",
+          "diffVsCaptured": {
+            "exactMatch": false,
+            "changedPixels": 392700,
+            "totalPixels": 1000000,
+            "meanAbsDelta": 12.5464,
+            "maxDelta": 174
+          },
+          "metrics": {
+            "roi": {
+              "totalPixels": 392700,
+              "changedGt0": 383976,
+              "changedGt2": 383976,
+              "meanAbsDelta": 52.8336,
+              "maxDelta": 175
+            },
+            "ring": {
+              "totalPixels": 22489,
+              "changedGt0": 0,
+              "changedGt2": 0,
+              "meanAbsDelta": 0,
+              "maxDelta": 0
+            },
+            "outsideBox": {
+              "totalPixels": 490755,
+              "changedGt0": 0,
+              "changedGt2": 0,
+              "meanAbsDelta": 0,
+              "maxDelta": 0
+            }
+          },
+          "wallMs": 220,
+          "forcedRankPicks": {},
+          "recolorWorkerCalls": 0
+        }
+      },
+      "branchPixels": {
+        "sha256": "ee23cffce899a534f3ff3f1085acab857f475585f48cbd94b6f3ab7694b6ed8b",
+        "hardware": {
+          "pixels": 3550,
+          "fractionBelow2": 1.0
+        },
+        "holes": {
+          "pixels": 4,
+          "paintedDeltaE2": 0,
+          "fractionPainted": 0.0
+        },
+        "surfaceMedianDeltaE00": 2.6263,
+        "replay": {
+          "runKey": "A4-dark",
+          "taskId": "A4-dark",
+          "sha256": "16b797cc349c5493f76f46cf7c3b1de5cb50d1b157e9874f03f8c3778aa82748",
+          "width": 1000,
+          "height": 1000,
+          "capturedResultSha256": "d14a2ec75a7e53f1b84ac5d4f2504fcb03335bf291de096c3e6b67cd4a4d9662",
+          "diffVsCaptured": {
+            "exactMatch": false,
+            "changedPixels": 28169,
+            "totalPixels": 1000000,
+            "meanAbsDelta": 0.0643,
+            "maxDelta": 51
+          },
+          "metrics": {
+            "roi": {
+              "totalPixels": 392700,
+              "changedGt0": 392672,
+              "changedGt2": 392386,
+              "meanAbsDelta": 41.7939,
+              "maxDelta": 111
+            },
+            "ring": {
+              "totalPixels": 22489,
+              "changedGt0": 0,
+              "changedGt2": 0,
+              "meanAbsDelta": 0,
+              "maxDelta": 0
+            },
+            "outsideBox": {
+              "totalPixels": 490755,
+              "changedGt0": 0,
+              "changedGt2": 0,
+              "meanAbsDelta": 0,
+              "maxDelta": 0
+            }
+          },
+          "wallMs": 718,
+          "forcedRankPicks": {},
+          "recolorWorkerCalls": 1
+        }
+      },
+      "livePixels": {
+        "sha256": "47d358d21dc4e4b3a6a558c3a1ed68fce649f4577d9dd9e1ed1ad7aecb96f6f1",
+        "hardware": {
+          "pixels": 3550,
+          "fractionBelow2": 1.0
+        },
+        "holes": {
+          "pixels": 4,
+          "paintedDeltaE2": 0,
+          "fractionPainted": 0.0
+        },
+        "surfaceMedianDeltaE00": 2.6263
+      },
+      "paths": {
+        "live": ".tmp/recolroute/live-retry/runs/A4-dark.json",
+        "cropSheet": ".tmp/recolroute/A4-dark-before-main-branch.png",
+        "mainRaster": ".tmp/recolroute/frozen-live-retry-main/A4-dark.png",
+        "branchRaster": ".tmp/recolroute/frozen-live-retry-branch/A4-dark.png"
+      },
+      "captureCoverage": "retained-working-mask"
+    },
+    {
+      "case": "B-pen",
+      "cohort": "live",
+      "photo": "stores/www.studioneat.com/limited-edition-021-1.jpg",
+      "sourceSha256": "fe536db9b020b77a602bf3bf24b3337f2df089097df49a5d7e08628473da9217",
+      "size": [
+        3600,
+        3600
+      ],
+      "goal": "Make the pen barrel dark green. Keep the metal clip, tip and all other details unchanged.",
+      "crop": [
+        1600,
+        1480,
+        1940,
+        1820
+      ],
+      "surfaceBox": [
+        999,
+        900,
+        2480,
+        2510
+      ],
+      "hardwareBoxes": [],
+      "holeBoxes": [],
+      "swatch": [
+        47,
+        69,
+        56
+      ],
+      "live": {
+        "finalPhase": "partial",
+        "terminalReason": "planner-complete",
+        "finalSummary": "I couldn\u2019t complete every part of the edit.",
+        "layerProgramKeep": "published",
+        "totalMs": 40315,
+        "modelCalls": 6,
+        "paidImageCalls": 0,
+        "settledImageMicros": 0
+      },
+      "mainPixels": {
+        "sha256": "a268b11842da4f858aac424cdc81e3b257c9378fa0327b010a7de72fdfd363f1",
+        "hardware": null,
+        "holes": {
+          "pixels": 0,
+          "paintedDeltaE2": 0,
+          "fractionPainted": null
+        },
+        "surfaceMedianDeltaE00": 62.4251,
+        "hf": {
+          "pixels": 440891,
+          "sourceSigma": 0.031249,
+          "candidateSigma": 0.020245,
+          "ratio": 0.64786
+        },
+        "replay": {
+          "runKey": "B-pen",
+          "taskId": "B-pen",
+          "sha256": "72ed712e836e9e41b5f37be6a2d68a531aac51768a1662bdc20ea99ce060bf56",
+          "width": 3600,
+          "height": 3600,
+          "capturedResultSha256": "3359fb28b3afb3ad5f4ce4bcfe45728c6e7aea5d592c96a363b28b2aa53ece2c",
+          "diffVsCaptured": {
+            "exactMatch": false,
+            "changedPixels": 621758,
+            "totalPixels": 12960000,
+            "meanAbsDelta": 0.0435,
+            "maxDelta": 126
+          },
+          "metrics": {
+            "roi": {
+              "totalPixels": 734959,
+              "changedGt0": 714926,
+              "changedGt2": 713645,
+              "meanAbsDelta": 44.4454,
+              "maxDelta": 152
+            },
+            "ring": {
+              "totalPixels": 18172,
+              "changedGt0": 0,
+              "changedGt2": 0,
+              "meanAbsDelta": 0,
+              "maxDelta": 0
+            },
+            "outsideBox": {
+              "totalPixels": 8749409,
+              "changedGt0": 0,
+              "changedGt2": 0,
+              "meanAbsDelta": 0,
+              "maxDelta": 0
+            }
+          },
+          "wallMs": 2497,
+          "forcedRankPicks": {},
+          "recolorWorkerCalls": 2
+        }
+      },
+      "branchPixels": {
+        "sha256": "a268b11842da4f858aac424cdc81e3b257c9378fa0327b010a7de72fdfd363f1",
+        "hardware": null,
+        "holes": {
+          "pixels": 0,
+          "paintedDeltaE2": 0,
+          "fractionPainted": null
+        },
+        "surfaceMedianDeltaE00": 62.4251,
+        "hf": {
+          "pixels": 440891,
+          "sourceSigma": 0.031249,
+          "candidateSigma": 0.020245,
+          "ratio": 0.64786
+        },
+        "replay": {
+          "runKey": "B-pen",
+          "taskId": "B-pen",
+          "sha256": "72ed712e836e9e41b5f37be6a2d68a531aac51768a1662bdc20ea99ce060bf56",
+          "width": 3600,
+          "height": 3600,
+          "capturedResultSha256": "3359fb28b3afb3ad5f4ce4bcfe45728c6e7aea5d592c96a363b28b2aa53ece2c",
+          "diffVsCaptured": {
+            "exactMatch": false,
+            "changedPixels": 621758,
+            "totalPixels": 12960000,
+            "meanAbsDelta": 0.0435,
+            "maxDelta": 126
+          },
+          "metrics": {
+            "roi": {
+              "totalPixels": 734959,
+              "changedGt0": 714926,
+              "changedGt2": 713645,
+              "meanAbsDelta": 44.4454,
+              "maxDelta": 152
+            },
+            "ring": {
+              "totalPixels": 18172,
+              "changedGt0": 0,
+              "changedGt2": 0,
+              "meanAbsDelta": 0,
+              "maxDelta": 0
+            },
+            "outsideBox": {
+              "totalPixels": 8749409,
+              "changedGt0": 0,
+              "changedGt2": 0,
+              "meanAbsDelta": 0,
+              "maxDelta": 0
+            }
+          },
+          "wallMs": 2766,
+          "forcedRankPicks": {},
+          "recolorWorkerCalls": 2
+        }
+      },
+      "livePixels": {
+        "sha256": "d988f07a7bfc3d338492751ac67d97e58377bed56855b33086530293e6d244e1",
+        "hardware": null,
+        "holes": {
+          "pixels": 0,
+          "paintedDeltaE2": 0,
+          "fractionPainted": null
+        },
+        "surfaceMedianDeltaE00": 62.4251,
+        "hf": {
+          "pixels": 440891,
+          "sourceSigma": 0.031249,
+          "candidateSigma": 0.020102,
+          "ratio": 0.64329
+        }
+      },
+      "paths": {
+        "live": ".tmp/recolroute/live/runs/B-pen.json",
+        "cropSheet": ".tmp/recolroute/B-pen-before-main-branch.png",
+        "mainRaster": ".tmp/recolroute/frozen-live-main/B-pen.png",
+        "branchRaster": ".tmp/recolroute/frozen-live-branch/B-pen.png"
+      },
+      "captureCoverage": "retained-working-mask"
+    },
+    {
+      "case": "T11-recolor-92",
+      "cohort": "live-verified",
+      "photo": "smb/lockers/92-vented-single-tier-3wide-71368gy-u_f.jpg",
+      "sourceSha256": "2d8a15fdb39a6eb722afb1329dc0a87d9afd6e1ed2f47d1f836ef8771bf38bf7",
+      "size": [
+        1000,
+        1000
+      ],
+      "goal": "Make this locker dark blue. Keep everything else the same.",
+      "crop": [
+        349,
+        90,
+        572,
+        523
+      ],
+      "surfaceBox": [
+        281,
+        44,
+        366,
+        76
+      ],
+      "hardwareBoxes": [
+        [
+          388,
+          447,
+          414,
+          485
+        ],
+        [
+          515,
+          442,
+          544,
+          481
+        ],
+        [
+          645,
+          442,
+          668,
+          479
+        ]
+      ],
+      "holeBoxes": [
+        [
+          356,
+          95,
+          705,
+          380
+        ],
+        [
+          363,
+          549,
+          711,
+          834
+        ]
+      ],
+      "swatch": [
+        35,
+        48,
+        90
+      ],
+      "live": {
+        "finalPhase": "partial",
+        "terminalReason": "planner-complete",
+        "finalSummary": "Some of the original detail may look different in this draft.",
+        "layerProgramKeep": "published",
+        "totalMs": 52539,
+        "modelCalls": 7,
+        "paidImageCalls": 0,
+        "settledImageMicros": 0
+      },
+      "mainPixels": {
+        "sha256": "b35a8e267d15f17030b50ff2c23d534ddf71be05f756fd76bb9e39a2846959c7",
+        "hardware": {
+          "pixels": 2970,
+          "fractionBelow2": 0.00303
+        },
+        "holes": {
+          "pixels": 1781,
+          "paintedDeltaE2": 444,
+          "fractionPainted": 0.249298
+        },
+        "surfaceMedianDeltaE00": 15.0133,
+        "replay": {
+          "runKey": "T11-recolor-92",
+          "taskId": "T11-recolor-92",
+          "sha256": "012e0287bb0201a4b029a375ec1f0cc34f097fa209ed68449169d21f85990165",
+          "width": 1000,
+          "height": 1000,
+          "capturedResultSha256": "ffb48ea0cf2b9f7b251884f6094c03dc5e49952bd31b2bd2ddd14e57fde3db09",
+          "diffVsCaptured": {
+            "exactMatch": false,
+            "changedPixels": 403686,
+            "totalPixels": 1000000,
+            "meanAbsDelta": 17.2972,
+            "maxDelta": 255
+          },
+          "metrics": {
+            "roi": {
+              "totalPixels": 408399,
+              "changedGt0": 403462,
+              "changedGt2": 399263,
+              "meanAbsDelta": 105.604,
+              "maxDelta": 255
+            },
+            "ring": {
+              "totalPixels": 14595,
+              "changedGt0": 0,
+              "changedGt2": 0,
+              "meanAbsDelta": 0,
+              "maxDelta": 0
+            },
+            "outsideBox": {
+              "totalPixels": 529750,
+              "changedGt0": 197,
+              "changedGt2": 196,
+              "meanAbsDelta": 0.0338,
+              "maxDelta": 242
+            }
+          },
+          "wallMs": 262,
+          "forcedRankPicks": {},
+          "recolorWorkerCalls": 0
+        }
+      },
+      "branchPixels": {
+        "sha256": "c37dae0c2d6adc03663142471a950177a73f7ebe5442687d0c7a14b9dc7d4257",
+        "hardware": {
+          "pixels": 2970,
+          "fractionBelow2": 1.0
+        },
+        "holes": {
+          "pixels": 1781,
+          "paintedDeltaE2": 135,
+          "fractionPainted": 0.0758
+        },
+        "surfaceMedianDeltaE00": 2.1617,
+        "replay": {
+          "runKey": "T11-recolor-92",
+          "taskId": "T11-recolor-92",
+          "sha256": "bf6ce99fa2085ae34742f6c96a2685048887a0a2074742f6eaa442780c9bf02f",
+          "width": 1000,
+          "height": 1000,
+          "capturedResultSha256": "ffb48ea0cf2b9f7b251884f6094c03dc5e49952bd31b2bd2ddd14e57fde3db09",
+          "diffVsCaptured": {
+            "exactMatch": false,
+            "changedPixels": 19637,
+            "totalPixels": 1000000,
+            "meanAbsDelta": 0.0792,
+            "maxDelta": 196
+          },
+          "metrics": {
+            "roi": {
+              "totalPixels": 408399,
+              "changedGt0": 389853,
+              "changedGt2": 385621,
+              "meanAbsDelta": 91.908,
+              "maxDelta": 196
+            },
+            "ring": {
+              "totalPixels": 14595,
+              "changedGt0": 0,
+              "changedGt2": 0,
+              "meanAbsDelta": 0,
+              "maxDelta": 0
+            },
+            "outsideBox": {
+              "totalPixels": 529750,
+              "changedGt0": 159,
+              "changedGt2": 159,
+              "meanAbsDelta": 0.0261,
+              "maxDelta": 138
+            }
+          },
+          "wallMs": 845,
+          "forcedRankPicks": {},
+          "recolorWorkerCalls": 1
+        }
+      },
+      "livePixels": {
+        "sha256": "0f39d497dbd2bf96f842c5fe39750ee88ee71c8a39525c3a70386580a96b8009",
+        "hardware": {
+          "pixels": 2970,
+          "fractionBelow2": 1.0
+        },
+        "holes": {
+          "pixels": 1781,
+          "paintedDeltaE2": 135,
+          "fractionPainted": 0.0758
+        },
+        "surfaceMedianDeltaE00": 2.1617
+      },
+      "paths": {
+        "live": ".tmp/recolroute/live-verified/runs/T11-recolor-92.json",
+        "cropSheet": ".tmp/recolroute/T11-recolor-92-before-main-branch.png",
+        "mainRaster": ".tmp/recolroute/frozen-live-verified-main/T11-recolor-92.png",
+        "branchRaster": ".tmp/recolroute/frozen-live-verified-branch/T11-recolor-92.png"
+      },
+      "captureCoverage": "authored-working-matte"
+    },
+    {
+      "case": "T12-recolor-95",
+      "cohort": "live-verified",
+      "photo": "smb/lockers/95-vented-double-tier-3wide-72358tn-u_f.jpg",
+      "sourceSha256": "2f2c7487b2986bc8a6d05171f8cabbe9bed6250c5bbcfa561479be4e7f8b6383",
+      "size": [
+        1000,
+        1000
+      ],
+      "goal": "Make this locker dark blue. Keep everything else the same.",
+      "crop": [
+        345,
+        89,
+        565,
+        388
+      ],
+      "surfaceBox": [
+        255,
+        107,
+        294,
+        747
+      ],
+      "hardwareBoxes": [
+        [
+          386,
+          235,
+          406,
+          278
+        ],
+        [
+          521,
+          237,
+          547,
+          282
+        ],
+        [
+          658,
+          234,
+          680,
+          280
+        ]
+      ],
+      "holeBoxes": [
+        [
+          352,
+          91,
+          712,
+          186
+        ],
+        [
+          359,
+          318,
+          704,
+          400
+        ],
+        [
+          352,
+          457,
+          715,
+          538
+        ],
+        [
+          355,
+          695,
+          721,
+          780
+        ]
+      ],
+      "swatch": [
+        35,
+        48,
+        90
+      ],
+      "live": {
+        "finalPhase": "partial",
+        "terminalReason": "planner-complete",
+        "finalSummary": "You may still see a faint outline or an uneven patch where I made the edit.",
+        "layerProgramKeep": "published",
+        "totalMs": 31601,
+        "modelCalls": 5,
+        "paidImageCalls": 0,
+        "settledImageMicros": 0
+      },
+      "mainPixels": {
+        "sha256": "30cfcf86f8ae9479fb42a30a35492571176207318bc2e4968802cf916c0ae2f8",
+        "hardware": {
+          "pixels": 3042,
+          "fractionBelow2": 0.027942
+        },
+        "holes": {
+          "pixels": 466,
+          "paintedDeltaE2": 24,
+          "fractionPainted": 0.051502
+        },
+        "surfaceMedianDeltaE00": 14.669,
+        "replay": {
+          "runKey": "T12-recolor-95",
+          "taskId": "T12-recolor-95",
+          "sha256": "74e0846bdf579bfa188d68cc10e7a6d3ebace40c0bd110493943360af7a0f6de",
+          "width": 1000,
+          "height": 1000,
+          "capturedResultSha256": "8630015b34aebd32e8a6fab157ff317e493231cf8199831666cf0558788687a4",
+          "diffVsCaptured": {
+            "exactMatch": false,
+            "changedPixels": 399667,
+            "totalPixels": 1000000,
+            "meanAbsDelta": 16.5691,
+            "maxDelta": 255
+          },
+          "metrics": {
+            "roi": {
+              "totalPixels": 402758,
+              "changedGt0": 399289,
+              "changedGt2": 399036,
+              "meanAbsDelta": 111.97,
+              "maxDelta": 255
+            },
+            "ring": {
+              "totalPixels": 14025,
+              "changedGt0": 0,
+              "changedGt2": 0,
+              "meanAbsDelta": 0,
+              "maxDelta": 0
+            },
+            "outsideBox": {
+              "totalPixels": 523625,
+              "changedGt0": 1624,
+              "changedGt2": 1624,
+              "meanAbsDelta": 0.3194,
+              "maxDelta": 238
+            }
+          },
+          "wallMs": 227,
+          "forcedRankPicks": {},
+          "recolorWorkerCalls": 0
+        }
+      },
+      "branchPixels": {
+        "sha256": "21a044680f2c17f967e9a1af5ae90d91ec403def24215ef9aeb16235490adec1",
+        "hardware": {
+          "pixels": 3042,
+          "fractionBelow2": 1.0
+        },
+        "holes": {
+          "pixels": 466,
+          "paintedDeltaE2": 2,
+          "fractionPainted": 0.004292
+        },
+        "surfaceMedianDeltaE00": 5.4604,
+        "replay": {
+          "runKey": "T12-recolor-95",
+          "taskId": "T12-recolor-95",
+          "sha256": "8630015b34aebd32e8a6fab157ff317e493231cf8199831666cf0558788687a4",
+          "width": 1000,
+          "height": 1000,
+          "capturedResultSha256": "8630015b34aebd32e8a6fab157ff317e493231cf8199831666cf0558788687a4",
+          "diffVsCaptured": {
+            "exactMatch": true,
+            "changedPixels": 0,
+            "totalPixels": 1000000,
+            "meanAbsDelta": 0,
+            "maxDelta": 0
+          },
+          "metrics": {
+            "roi": {
+              "totalPixels": 402758,
+              "changedGt0": 373727,
+              "changedGt2": 373541,
+              "meanAbsDelta": 97.7108,
+              "maxDelta": 208
+            },
+            "ring": {
+              "totalPixels": 14025,
+              "changedGt0": 0,
+              "changedGt2": 0,
+              "meanAbsDelta": 0,
+              "maxDelta": 0
+            },
+            "outsideBox": {
+              "totalPixels": 523625,
+              "changedGt0": 811,
+              "changedGt2": 811,
+              "meanAbsDelta": 0.1558,
+              "maxDelta": 175
+            }
+          },
+          "wallMs": 789,
+          "forcedRankPicks": {},
+          "recolorWorkerCalls": 1
+        }
+      },
+      "livePixels": {
+        "sha256": "21a044680f2c17f967e9a1af5ae90d91ec403def24215ef9aeb16235490adec1",
+        "hardware": {
+          "pixels": 3042,
+          "fractionBelow2": 1.0
+        },
+        "holes": {
+          "pixels": 466,
+          "paintedDeltaE2": 2,
+          "fractionPainted": 0.004292
+        },
+        "surfaceMedianDeltaE00": 5.4604
+      },
+      "paths": {
+        "live": ".tmp/recolroute/live-verified/runs/T12-recolor-95.json",
+        "cropSheet": ".tmp/recolroute/T12-recolor-95-before-main-branch.png",
+        "mainRaster": ".tmp/recolroute/frozen-live-verified-main/T12-recolor-95.png",
+        "branchRaster": ".tmp/recolroute/frozen-live-verified-branch/T12-recolor-95.png"
+      },
+      "captureCoverage": "authored-working-matte"
+    }
+  ],
+  "landingDecision": {
+    "decidedBy": "orchestrator under the owner's delegation, 2026-12-02",
+    "previousVerdict": "blocked",
+    "reason": "Against main, every captured case improved or stayed byte-identical (surface error to the swatch 24.2->2.3, 15.8->1.9, 21.8->2.6; hardware kept 2.9%->100% on A1; painted white holes 24.9%->7.6% and 5.2%->0.4%) and none got worse. The unmet items are absolute targets from the build card (A3 hardware 93% vs 98%, T11 holes 7.6% vs 2%, pen texture unchanged at 0.65x), recorded here as open follow-ups rather than a reason to keep the regression on main.",
+    "openTargets": [
+      "A2 had no live draft or captured matte after two grounding attempts.",
+      "A3 hardware remains 92.9978% below \u0394E00 2 in both frozen arms, under the 98% card target.",
+      "The pen reaches native Keep, with byte-identical frozen arms and a high-frequency sigma ratio of 0.64786 in each arm.",
+      "T11 is a development benchmark and still paints 7.58% of its sampled enclosed white holes on the branch."
+    ]
+  }
+}

@@ -4,14 +4,13 @@ import { join } from 'node:path';
 import { PNG } from 'pngjs';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { methodErrorDiagnostic } from '@/lib/automation/generalImage/methodInvocation';
-import { runLocalMethod, type LocalMethodCapabilitySessionHandle, type LocalMethodResult, type LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
+import { runLocalMethod, type LocalMethodRunOptions, type LocalMethodCapabilitySessionHandle, type LocalMethodResult, type LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
 import { openMethodCapabilitySessions } from '@/lib/automation/generalImage/methodCapabilitySessions';
 import type { CapabilitySandboxFactory } from '@/lib/automation/generalImage/capability/capabilityProof';
 import { parseStoredGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
 import { smallerLocalMethodCanvas } from '@/lib/automation/generalImage/methodLocalFraming';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import type { RoleProgram } from '@/lib/automation/generalImage/roleProgramTypes';
-import type { LayerProgram } from '@/lib/automation/generalImage/layerProgramTypes';
 import {
   admittedMatteConfidence, assessSubjectMatte, consolidateSubjectMatte, localMethodWorkingSource, methodRequiresSubject, resampleAlphaArea,
   type LocalMethodMarkEvidence,
@@ -45,7 +44,7 @@ export interface CatalogueMethodInput {
   readonly method: unknown;
   readonly roleProgram?: RoleProgram;
   readonly baseline?: number;
-  readonly onProgramRendered?: (program: LayerProgram) => void;
+  readonly onProgramRendered?: LocalMethodRunOptions['onProgramRendered'];
   readonly bytes: Uint8Array;
   readonly parameters?: Readonly<Record<string, number | boolean | string>>;
   readonly allowSmaller?: boolean;
@@ -125,18 +124,19 @@ export async function resolveCatalogueSubject(
   });
 }
 
+export type CatalogueFramingFallback = 'smaller-frame' | 'keep-size';
+
 type CatalogueMethodResult = LocalMethodResult & {
   readonly receipt: LocalMethodResult['receipt'] & { readonly subjectAdmission?: SubjectAdmissionRecord };
-  readonly smallerFrame?: {
+  readonly framingFallback?: {
+    readonly kind: CatalogueFramingFallback;
     readonly method: GeneralImageMethodDefinition;
-    readonly outputWidth: number;
-    readonly outputHeight: number;
   };
 };
 
 /** Detached candidates only. Delivery and native project serialization belong to the explicit CLI destination path. */
 export async function prepareCatalogueMethod(input: CatalogueMethodInput): Promise<CatalogueMethodResult | {
-  readonly smallerFrame?: never;
+  readonly framingFallback?: never;
   readonly status: 'needs-check'; readonly receipt: { readonly originalByteDigest: string; readonly failures: readonly string[] };
 }> {
   const bytes = input.bytes.slice();
@@ -186,16 +186,20 @@ export async function prepareCatalogueMethod(input: CatalogueMethodInput): Promi
     if (input.allowSmaller && parsedMethod?.schema === 'general-image-method-v6' && result.status === 'needs-check'
       && result.receipt.failures.length === 1 && result.receipt.failures[0] === 'source-enlargement-required') {
       const { artifact } = parsedMethod;
-      const size = smallerLocalMethodCanvas(artifact.targetProfile, methodSource);
-      if (size) {
-        const smallerMethod = parseStoredGeneralImageMethodDefinition({
-          ...parsedMethod, artifact: { ...artifact, targetProfile: { ...artifact.targetProfile, ...size } },
-        });
-        if (smallerMethod) {
-          const retry = await run(smallerMethod);
+      const target = artifact.targetProfile;
+      const size = smallerLocalMethodCanvas(target, methodSource);
+      const kind = size ? 'smaller-frame'
+        : methodSource.width >= target.width && methodSource.height >= target.height && result.receipt.keepSizeEligible === true
+          ? 'keep-size' : null;
+      if (kind) {
+        const retryArtifact = size ? { ...artifact, targetProfile: { ...target, ...size } }
+          : { ...artifact, whenTooSmall: 'keep-size' };
+        const retryMethod = parseStoredGeneralImageMethodDefinition({ ...parsedMethod, artifact: retryArtifact });
+        if (retryMethod) {
+          const retry = await run(retryMethod);
           if (retry.status === 'checks-passed') {
-            result = { ...retry, smallerFrame: { method: smallerMethod, outputWidth: retry.candidate.width, outputHeight: retry.candidate.height } };
-          } else {
+            result = { ...retry, framingFallback: { kind, method: retryMethod } };
+          } else if (kind === 'smaller-frame') {
             // A later check can reveal a separate problem once the photo fits the frame.
             result = { status: retry.status, receipt: retry.receipt };
           }

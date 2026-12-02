@@ -405,6 +405,8 @@ export interface RgbCrop extends RgbaImage {
   readonly railExtrusion?: import('./sources/railExtrusion').RailExtrusion;
   readonly surfaceAsset?: SurfaceAssetReplay;
   readonly flatAsset?: FlatAssetReplay;
+  /** Executed asset geometry for fits without a placement in their replay descriptor. */
+  readonly placedAssetBox?: NormRect;
   readonly matchRingReplay?: true;
   readonly deviceDonorReplay?: true;
 }
@@ -485,6 +487,7 @@ export interface LayerRenderCacheEntry {
   /** Keep replays the raw Source output through the matte at native size. */
   readonly patch?: Raster;
   readonly patchAlpha?: Uint8Array;
+  readonly placedAssetBox?: NormRect;
   readonly nativeReplay?: LayerEdgeReplay;
   readonly nativeRoi?: NativeRoiPatch;
   readonly preserveCoverage?: true;

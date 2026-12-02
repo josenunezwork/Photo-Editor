@@ -16,6 +16,7 @@ import { createLayerRenderCache, executeLayerProgram } from '@/lib/automation/ge
 import type {
   Layer,
   LayerProgram,
+  MatteExpr,
   PartAtlas,
   PixelRect,
   Raster,
@@ -24,7 +25,8 @@ import type {
   RunSourceFn,
   Source,
 } from '@/lib/automation/generalImage/layerProgramTypes';
-import { computeRing, DEFAULT_MATTE_BAND_PX } from '@/lib/automation/generalImage/matteExpr';
+import { computeRing, DEFAULT_MATTE_BAND_PX, projectWriteScope } from '@/lib/automation/generalImage/matteExpr';
+import { exactMatteScope } from '@/lib/automation/generalImage/matteWriteScope';
 import { renderRetainedOperationPreviewTone, renderRetainedOperationRaster } from '@/lib/automation/generalImage/operationPlanRunner';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { proposeLayerCandidates, runLayerCompetition } from '@/lib/automation/generalImage/sources/compete';
@@ -127,6 +129,7 @@ export interface FrozenCaseResult {
   }>;
   readonly wallMs: number;
   readonly forcedRankPicks: Readonly<Record<string, string>>;
+  readonly recolorWorkerCalls: number;
 }
 
 export interface FrozenReplayReport {
@@ -424,6 +427,18 @@ function buildFrozenAtlasAndResolver(
   const nativeSize = { width: nativeSource.width, height: nativeSource.height };
   const matteByExpr = new Map<string, ResolvedMatte>();
   const maskByPartId = new Map<string, Uint8Array>();
+  const maskByPick = new Map<number, Uint8Array>();
+  // The receipt already combines authored protection with the target. Reapplying an
+  // unavailable protection mask would zero the edit before either solver sees it.
+  const recolorCoverage = new Map<string, Uint8Array>();
+  const registerRecolorCoverage = (expr: MatteExpr, alpha: Uint8Array, exclude: boolean) => {
+    const key = JSON.stringify([expr, exclude]);
+    const previous = recolorCoverage.get(key);
+    recolorCoverage.set(key, previous ? previous.map((value, i) => Math.max(value, alpha[i]!)) : alpha);
+    if (exclude && 'union' in expr) {
+      for (const part of expr.union) registerRecolorCoverage(part, alpha, true);
+    }
+  };
 
   for (const layer of [...program.pre, ...program.post]) {
     const captured = mattesByLayerId.get(layer.id);
@@ -431,6 +446,12 @@ function buildFrozenAtlasAndResolver(
     matteByExpr.set(JSON.stringify([layer.where, layer.protect ?? null]), captured.resolved);
     if ('part' in layer.where && typeof layer.where.part === 'string') {
       maskByPartId.set(layer.where.part, captured.fullWorkingAlpha);
+    } else if ('pick' in layer.where) {
+      maskByPick.set(layer.where.pick, captured.fullWorkingAlpha);
+    }
+    if (layer.kind === 'patch' && 'op' in layer.source && layer.source.op === 'recolor-surface') {
+      registerRecolorCoverage(layer.where, captured.fullWorkingAlpha, false);
+      if (layer.protect) registerRecolorCoverage(layer.protect, captured.fullWorkingAlpha, true);
     }
   }
 
@@ -440,19 +461,17 @@ function buildFrozenAtlasAndResolver(
     workingSize,
     nativeSize,
     listParts: () => [...maskByPartId.keys()],
-    listPicks: () => [],
-    getMask(ref, grid) {
+    listPicks: () => [...maskByPick.keys()],
+    getMask(ref, grid, roi) {
       if ('part' in ref && ref.part === 'whole-photo') {
-        return grid === 'working' ? wholeWorking : wholeNative;
+        return roi ? new Uint8Array(roi.width * roi.height).fill(255) : grid === 'working' ? wholeWorking : wholeNative;
       }
-      if ('part' in ref) {
-        const workingMask = maskByPartId.get(ref.part);
-        if (!workingMask) return null;
-        return grid === 'working'
-          ? workingMask
-          : resizeAlpha8Bilinear(workingMask, workingSize.width, workingSize.height, nativeSize.width, nativeSize.height);
-      }
-      return null;
+      const workingMask = 'part' in ref ? maskByPartId.get(ref.part) : maskByPick.get(ref.pick);
+      if (!workingMask) return null;
+      const size = grid === 'working' ? workingSize : nativeSize;
+      if (roi) return projectWriteScope(workingMask, workingSize, size, roi);
+      return grid === 'working' ? workingMask
+        : resizeAlpha8Bilinear(workingMask, workingSize.width, workingSize.height, nativeSize.width, nativeSize.height);
     },
     isReliable() {
       return true;
@@ -495,7 +514,17 @@ function buildFrozenAtlasAndResolver(
     return { roi: { x: 0, y: 0, width: 0, height: 0 }, alpha: new Uint8Array(0), band: new Uint8Array(0), reliable: false };
   };
 
-  return { atlas, resolveMatte };
+  if (!recolorCoverage.size) return { atlas, resolveMatte };
+  const recolorAtlas: PartAtlas = {
+    ...atlas,
+    getExactMatteWriteScope(expr, exclude) {
+      const alpha = recolorCoverage.get(JSON.stringify([expr, exclude]));
+      if (!alpha) return exactMatteScope(expr, atlas, exclude);
+      return (grid, roi, output) => projectWriteScope(alpha, workingSize,
+        output ?? (grid === 'working' ? workingSize : nativeSize), roi);
+    },
+  };
+  return { atlas: recolorAtlas, resolveMatte };
 }
 
 function expandRoiToFull(width: number, height: number, roi: PixelRect, alpha: Uint8Array): Uint8Array {
@@ -572,14 +601,23 @@ export async function replayFrozenCase(input: {
 
   const encodedWorking = encodeGeneralImagePixels(workingSource.width, workingSource.height, workingSource.data);
   if (!encodedWorking) throw new Error(`Could not encode working pixels for ${runKey}.`);
+  let recolorWorkerCalls = 0;
+  const dispatch = worker.runLayerSource?.bind(worker);
+  const observedWorker: GeneralImageWorkerPort = dispatch ? {
+    ...worker,
+    runLayerSource(request, renderSignal) {
+      if (request.kind === 'recolor-surface') recolorWorkerCalls += 1;
+      return dispatch(request, renderSignal);
+    },
+  } : worker;
   const runSource = hooks?.createRunSource
-    ? hooks.createRunSource({ worker, working: workingSource, native: nativeSource, runKey, signal })
-    : createGeneralImageProgramWorkerSources(worker, {
+    ? hooks.createRunSource({ worker: observedWorker, working: workingSource, native: nativeSource, runKey, signal })
+    : createGeneralImageProgramWorkerSources(observedWorker, {
         source: { ...encodedWorking, id: runKey, name: `${runKey}.png`, role: 'source' },
         workingBytes: workingSource.data,
         nativeSize: nativeSource,
         assets: [],
-        layerSources: worker.runLayerSource ? ['remove-mark', 'donor', 'lama'] : [],
+        layerSources: dispatch ? ['remove-mark', 'donor', 'lama', 'recolor-surface'] : [],
         sceneModel: null,
         taskId: runKey,
         signal,
@@ -652,6 +690,7 @@ export async function replayFrozenCase(input: {
 
   const execution = await executeLayerProgram({
     program: replayedProgram,
+    recolorGoal: () => record.prompt,
     atlas,
     target: 'preview',
     workingSource,
@@ -727,6 +766,7 @@ export async function replayFrozenCase(input: {
       metrics,
       wallMs: Math.round(performance.now() - start),
       forcedRankPicks,
+      recolorWorkerCalls,
     },
   };
 }
@@ -858,7 +898,7 @@ async function main() {
     );
     for (const item of report.cases) {
       process.stdout.write(
-        `  ${item.runKey} sha256=${item.sha256.slice(0, 16)} roiΔ=${item.metrics.roi.changedGt0} ringΔ=${item.metrics.ring.changedGt0} outΔ=${item.metrics.outsideBox.changedGt0} (${item.wallMs} ms)\n`,
+        `  ${item.runKey} sha256=${item.sha256.slice(0, 16)} roiΔ=${item.metrics.roi.changedGt0} ringΔ=${item.metrics.ring.changedGt0} outΔ=${item.metrics.outsideBox.changedGt0} recolor-worker=${item.recolorWorkerCalls} (${item.wallMs} ms)\n`,
       );
     }
   } finally {

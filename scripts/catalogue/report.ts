@@ -1,7 +1,10 @@
+import type { HeroSpecReport } from './heroSpec';
 import type { MarketplaceReportOutput } from '@/lib/marketplace';
 import { summarizeSet } from '@/lib/marketplace';
 import type { FeasibilityStatus, QualificationTierVerdicts } from '@/lib/marketplace/qualification';
 import { methodExceptionFromReceipt, type MethodException } from '@/lib/automation/generalImage/methodEscalation';
+import { GENERAL_IMAGE_METHOD_MARK_LIMITS } from '@/lib/automation/generalImage/methodRecipeTypes';
+import type { Size } from '@/lib/marketplace/types';
 import { isRecord } from '@/lib/guards';
 import type { PlannedImage } from './identity';
 import { canonical, hash } from './identity';
@@ -9,7 +12,7 @@ import type { MethodRunRow } from './methodRun';
 import type { PresentationSpec } from './spec';
 import type { ComparableViewApproval } from './comparableViews';
 
-export type MethodExceptionNextStep = 'smaller-frame' | 'engine-overlay-text' | 'manual-crop' | 'multi-product' | 'unseparable-scene' | 'review-logo-contrast';
+export type MethodExceptionNextStep = 'smaller-frame' | 'keep-size' | 'engine-overlay-text' | 'manual-crop' | 'multi-product' | 'unseparable-scene' | 'review-logo-contrast';
 
 export interface MethodRunException extends MethodException {
   readonly reason: string;
@@ -27,6 +30,7 @@ export interface MethodExceptionGroup {
 
 export const METHOD_EXCEPTION_ACTION_TEXT: Readonly<Record<MethodExceptionNextStep, string>> = {
   'smaller-frame': 'Try a smaller frame or use a larger original.',
+  'keep-size': `Try --when-too-small keep-size or --max-enlargement up to ${GENERAL_IMAGE_METHOD_MARK_LIMITS.maxEnlargement} when creating the Look.`,
   'engine-overlay-text': 'Review the overlay. Use the image engine to remove it if needed.',
   'manual-crop': 'Review the framing and crop by hand if needed.',
   'multi-product': 'Choose the intended product or use a photo of it on its own.',
@@ -71,9 +75,17 @@ function replacementLogoException(row: MethodRunRow): MethodRunException | null 
     value: lowContrastFraction, failures: [], recommendedNextStep: 'review-logo-contrast', advisory: true };
 }
 
-export function methodExceptionReport(methodDigest: string, rows: readonly MethodRunRow[]) {
+function methodExceptionNextStep(reason: string, execution: unknown, target?: Size): MethodExceptionNextStep | null {
+  if (reason === 'source-enlargement-required' && target && isRecord(execution) && isRecord(execution.source)) {
+    const { width, height } = execution.source;
+    if (typeof width === 'number' && typeof height === 'number' && width >= target.width && height >= target.height) return 'keep-size';
+  }
+  return STEPS_BY_REASON.get(reason) ?? null;
+}
+
+export function methodExceptionReport(methodDigest: string, rows: readonly MethodRunRow[], target?: Size) {
   const exceptions: MethodRunException[] = [];
-  const buckets = new Map<string, { recommendedNextStep: MethodExceptionNextStep | null; photos: string[] }>();
+  const buckets = new Map<string, { reason: string; recommendedNextStep: MethodExceptionNextStep | null; photos: string[] }>();
   for (const row of rows) {
     let exception: MethodRunException | null;
     if (row.status === 'needs-check') {
@@ -82,19 +94,20 @@ export function methodExceptionReport(methodDigest: string, rows: readonly Metho
       const reason = reasons.find(token => token && token !== 'source-enlargement-required') ?? reasons[0] ?? failed.check;
       // Early refusals leave every required check unavailable. Show the refusal as the check in that case.
       exception = { ...failed, check: failed.value === null ? reason : failed.check, reason,
-        failures: row.failures, recommendedNextStep: STEPS_BY_REASON.get(reason) ?? null };
+        failures: row.failures, recommendedNextStep: methodExceptionNextStep(reason, row.execution, target) };
     } else {
       exception = replacementLogoException(row);
     }
     if (!exception) continue;
     exceptions.push(exception);
     const { reason, recommendedNextStep } = exception;
-    const bucket = buckets.get(reason) ?? { recommendedNextStep, photos: [] };
+    const key = JSON.stringify([reason, recommendedNextStep]);
+    const bucket = buckets.get(key) ?? { reason, recommendedNextStep, photos: [] };
     bucket.photos.push(row.source);
-    buckets.set(reason, bucket);
+    buckets.set(key, bucket);
   }
-  const groups: MethodExceptionGroup[] = [...buckets].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
-    .map(([reason, bucket]) => ({ reason, recommendedNextStep: bucket.recommendedNextStep, count: bucket.photos.length, photos: bucket.photos }));
+  const groups: MethodExceptionGroup[] = [...buckets.values()].sort((a, b) => a.reason < b.reason ? -1 : a.reason > b.reason ? 1 : 0)
+    .map(({ reason, recommendedNextStep, photos }) => ({ reason, recommendedNextStep, count: photos.length, photos }));
   return { schema: 'local-method-exceptions-v1', methodDigest, count: exceptions.length, exceptions, groups };
 }
 
@@ -155,6 +168,7 @@ export interface Manifest {
   providerRequests: 0;
   providerSpend: 0;
   spec: PresentationSpec;
+  hero?: HeroSpecReport;
   specSha256: string;
   rows: ImageRow[];
   input: unknown;
@@ -204,6 +218,9 @@ export function manifestCsv(rows: ImageRow[]): string {
 export function nextStep(row: ImageRow): string {
   if (row.status !== 'error' && row.feasibilityStatus === 'needs-clean-source') {
     return 'Request a clean original from the vendor; relink it in listings, then rerun with --resume.';
+  }
+  if (row.status === 'held' && row.exceptions.some(entry => entry.reason === 'vendor-mark-present' || entry.reason === 'overlay-text')) {
+    return 'Review the mark or text evidence, then use npm run method run --method <look> with the source photo.';
   }
   if (row.status === 'prepared' && row.approvedForRelease) {
     return 'PASS: post-encoding qualification passed; released without review.';
