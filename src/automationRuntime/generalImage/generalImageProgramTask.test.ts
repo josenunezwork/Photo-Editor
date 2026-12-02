@@ -354,3 +354,40 @@ it('sends surgicalCheckpoint for crop-only surgical-repair while keeping source 
   expect(verified, controller.getSnapshot().error ?? controller.getSnapshot().summary).toBe(true);
   expect(imageEdit).toHaveBeenCalledOnce();
 });
+
+it('gives the screen a turn to paint a staged draft before its checks run, and runs straight through without one', async () => {
+  const run = async (yieldAfterDraft?: () => Promise<unknown>) => {
+    const events: string[] = [];
+    const propose = vi.fn<GeneralImageWorkerPort['propose']>(async request => request.layerProgram?.mode === 'review'
+      ? generalImageTestTurn(request, { kind: 'layer-program-review', findings: [], summary: 'Done.' })
+      : plan(request));
+    const controller = createGeneralImageTaskController({
+      status: async () => ({ ...candidateFixtureStatus, imageService: null }),
+      propose, imageEdit: vi.fn(), experiment: vi.fn(), cancel: vi.fn(),
+    }, { capture: vi.fn(), publish: vi.fn() }, {
+      layerProgramHooks: {
+        buildSceneAndAtlas: () => ({ atlas, scene }),
+        review: async () => { events.push('review'); return { state: 'clean', doubts: [] }; },
+      },
+      ...(yieldAfterDraft ? { yieldAfterDraft: async () => {
+        events.push(controller.getSnapshot().selectedCandidateId ? 'yield with draft on the photo' : 'yield without a draft');
+        await yieldAfterDraft();
+      } } : {}),
+    });
+    onTestFinished(() => controller.dispose());
+    await controller.start({ goal: 'Recolor the panel navy.', assets: [original], binding: { documentId: 'doc', revision: 1, generation: 1 },
+      sourceKey: 'photo', sharePreviews: true, requireInitialPlan: true, maxImageCostMicros: 0, maxModelCostMicros: 5_000_000 });
+    const view = controller.getSnapshot();
+    return { events, pixels: view.candidates.find(candidate => candidate.id === view.selectedCandidateId)?.pixels.rgbaBase64 };
+  };
+  const turn = vi.fn(() => new Promise<void>(resolve => setTimeout(resolve, 0)));
+  const screen = await run(turn);
+  expect(turn).toHaveBeenCalledOnce();
+  expect(screen.events[0]).toBe('yield with draft on the photo');
+  expect(screen.events.indexOf('yield with draft on the photo')).toBeLessThan(screen.events.indexOf('review'));
+  // The turn only reorders when the page may paint: the draft is the same bytes as a run without it.
+  const batch = await run();
+  expect(batch.events).not.toContain('yield with draft on the photo');
+  expect(screen.pixels).toBeDefined();
+  expect(screen.pixels).toBe(batch.pixels);
+});

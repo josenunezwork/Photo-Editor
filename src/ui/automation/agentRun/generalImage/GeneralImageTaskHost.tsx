@@ -11,6 +11,7 @@ import { GeneralImageDeliveryGateStatusError } from '@/lib/automation/generalIma
 import { createGeneralImageWorkerDeliveryGate } from '@/automationRuntime/generalImage/generalImageWorkerDeliveryGate';
 import { createGeneralImageFollowupController, pinGeneralImageFollowupWorker } from '@/automationRuntime/generalImage/generalImageFollowupController';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
+import { yieldToAskInput } from '@/lib/shell/askIdleScheduler';
 import {
   createLocalStorageProgramMemoryStore,
   type ProgramMemoryStore,
@@ -200,6 +201,8 @@ export function GeneralImageTaskHost({ initialGoal, express = false, autoStartLo
         programMemoryForProject: memoryForProject,
         includeLocalVariants: !handoff,
         allowSharedGroundingQuestion: !handoff,
+        // At the screen a draft that just arrived is painted before its checks continue (generalImageTaskOptions).
+        yieldAfterDraft: () => yieldToAskInput(),
         ...(deliveryPolicy ? { deliveryPolicy } : {}),
       });
       return { controller: handoff ? createController() : createGeneralImageFollowupController(createController, actions.generalImage, status.modelRouting.routine.maxCostMicrosPerCall), status };
