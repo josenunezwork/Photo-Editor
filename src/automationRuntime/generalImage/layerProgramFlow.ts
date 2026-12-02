@@ -1,3 +1,4 @@
+import { boundedRepairDelta } from '@/lib/automation/generalImage/surgicalRepair';
 import { isStructuralRemovalFill } from '@/lib/automation/generalImage/structuralRemovalFill';
 import { groundedCropMarks, planSelectiveCrop } from '@/lib/automation/generalImage/selectiveCrop';
 import { isGroundCompositeLayer, resolveCompositeProduct } from '@/lib/automation/generalImage/compositeProductProtection';
@@ -58,10 +59,15 @@ import {
   nextRepairWithContext,
   recordLayerProgramAttempt,
   repairLayerLineage,
+  repairLayerProgramDraft,
+  surgicalCandidateWins,
+  surgicalScopeAt,
   spliceLayerProgramRepair,
   triedRungsForLayer,
   tryParametricFollowupDiff,
   type CompetitionAlternative,
+  type SurgicalLayerResult,
+  type SurgicalLayerScope,
 } from '@/lib/automation/generalImage/layerProgramRepair';
 import {
   clampMatteToUserMask,
@@ -1173,6 +1179,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   let lastRepairTargetDoubt: Doubt | null = null;
   let evaluatingRepair = false;
   let evaluatingNamedRepair = false;
+  let surgery: SurgicalLayerResult | null = null;
+  let surgicalModelCheck: SurgicalLayerScope | null = null;
+  const attemptedSurgicalModels = new Set<string>();
   interface RemovalEvidence {
     readonly layer: Extract<Layer, { kind: 'patch' }>;
     readonly section: 'pre' | 'post';
@@ -1182,6 +1191,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     readonly core: Uint8Array;
     readonly matte: ResolvedMatte;
     readonly landmarks: readonly PixelRect[];
+    readonly surgicalScope?: SurgicalLayerScope;
   }
   let pendingPaidRepair: (RemovalEvidence & Readonly<{
     localProgram: LayerProgram;
@@ -1239,10 +1249,13 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       for (let i = 0; i < permission.length; i++) if (protectedPixels[i]) permission[i] = 0;
     }
     const region = completePaidMarkFootprint({ width: roi.width, height: roi.height, fittedMark: core, source: before.data, permission });
-    const canOverride = region.clippedMarkPixels === 0 && region.alpha.some(Boolean);
+    const surgicalScope = surgery?.layerId === layer.id ? surgery.remaining : undefined;
+    if (surgicalScope === null) return null;
+    const admittedAlpha = surgicalScope ? limitWriteAlpha(region.alpha, surgicalScope.alpha) : region.alpha;
+    const canOverride = region.clippedMarkPixels === 0 && admittedAlpha.some(Boolean);
     // The occluder can hide a landmark the write fence excludes. Its geometry can
     // explain the hold, while only the separately admitted region can be dispatched.
-    if (input.allowPaidRemoval?.({ layerId: layer.id, roi, core, alpha: canOverride ? region.alpha : core, canOverride }) === false) {
+    if (input.allowPaidRemoval?.({ layerId: layer.id, roi, core, alpha: canOverride ? admittedAlpha : core, canOverride }) === false) {
       feasibilityHeld = true;
       return null;
     }
@@ -1255,7 +1268,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       if (x < 1 || y < 1 || x + box.width >= roi.width || y + box.height >= roi.height) continue;
       landmarks.push({ x, y, width: box.width, height: box.height });
     }
-    return { layer, section, roi, before, incumbent, core, landmarks, matte: { ...matte, alpha: region.alpha } };
+    return { layer, section, roi, before, incumbent, core, landmarks, matte: { ...matte, alpha: admittedAlpha },
+      ...(surgicalScope ? { surgicalScope } : {}) };
   };
   const restorePaidIncumbent = (current: LayerProgram, reason: string): LayerProgram => {
     const pending = pendingPaidRepair!;
@@ -1990,7 +2004,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           writePermissionMask: input.writePermissionMask,
           retainedReframe: input.retainedReframe,
           upscaleReframe: input.upscaleReframe,
-          onPartialPreview: replayingRecipe || pendingPaidRepair || resumedLocalExecution ? undefined : onPartialPreview,
+          onPartialPreview: replayingRecipe || pendingPaidRepair || surgicalModelCheck || resumedLocalExecution ? undefined : onPartialPreview,
           signal,
           isSteerEpochCurrent,
         });
@@ -2032,6 +2046,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           });
         }
         if (evaluatingRepair && bestExecution && lastRepairTargetDoubt) {
+          surgicalModelCheck = null;
           program = rollBackRepair(program, error.message);
           pendingForcedDoubt = lastRepairTargetDoubt;
           continue;
@@ -2103,6 +2118,12 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       if (execution !== null) {
         const retained = resumedLocalExecution;
         resumedLocalExecution = undefined;
+        if (!replayingRecipe && !pendingPaidRepair && !surgicalModelCheck && !execution.aborted && isLive()) {
+          surgery = await repairLayerProgramDraft(activeProgram, execution, atlas,
+            [input.writePermissionMask, userPermissionMask].flatMap(fence => fence ? [fence] : []),
+            () => input.resolvePersonMask?.() ?? personMask);
+          if (surgery) execution = surgery.execution;
+        }
         // The task controller indexes staged candidates by execution. Preserve the visible
         // draft when the rollback replay proves it still renders the same operations.
         const { outputDigest, traces } = execution;
@@ -2143,7 +2164,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           const paid = paidPatch && paidPatch.width === roi.width && paidPatch.height === roi.height
             ? { width: roi.width, height: roi.height, data: paidPatch.data }
             : { width: roi.width, height: roi.height, data: sliceDestinationRoi(candidate, roi) };
-          const comparison = measured.fastFailed
+          const escapedScope = evidence.surgicalScope && !boundedRepairDelta(evidence.localExecution.raster,
+            execution.raster, surgicalScopeAt(evidence.surgicalScope, evidence.localExecution.raster));
+          const comparison = measured.fastFailed || escapedScope
             ? { winner: 'local' as const, rankCalls: 0 }
             : await paidPatchWins({ ...evidence, paid, layerId: evidence.layer.id,
               intent: goal, rank: input.rankLayerCandidates!, signal });
@@ -2157,6 +2180,22 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           paidCache.accept(evidence.source);
           pendingPaidRepair = null;
           onProgram?.(program);
+        }
+        if (surgicalModelCheck && evaluatingRepair && bestExecution && lastRepairTargetDoubt) {
+          const scope = surgicalModelCheck;
+          surgicalModelCheck = null;
+          const comparison = !measured.fastFailed && sharePreviews && input.rankLayerCandidates
+            ? await surgicalCandidateWins(workingSource, bestExecution.raster, execution.raster,
+              surgicalScopeAt(scope, bestExecution.raster), lastRepairTargetDoubt.layerId, goal, input.rankLayerCandidates, signal)
+            : { accepted: false, calls: 0 };
+          reviewCalls += comparison.calls;
+          const halted = checkLive(program);
+          if (halted) return halted;
+          if (!comparison.accepted) {
+            program = rollBackRepair(program, COPY.markRemovalRepairRegressed);
+            pendingForcedDoubt = lastRepairTargetDoubt;
+            continue;
+          }
         }
         if (replayingRecipe) {
           const verdict = withProductReviewConcerns(synthesizeVerdict({ measuredDoubts: [], reviewDoubts: [] }), measured.productFacts);
@@ -2721,7 +2760,17 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       collars.set(layerId, collar);
       return 'measured';
     };
-    const proposedStep = namedRepair
+    const surgicalScope = surgery?.layerId === repairDoubt.layerId && repairDoubt.about === 'what'
+      ? surgery.remaining : undefined;
+    const targetedSurgery = surgicalScope && sharePreviews && input.rankLayerCandidates
+      && !attemptedSurgicalModels.has(repairDoubt.layerId)
+      && (!namedRepair || namedRepair.targetLayerId === repairDoubt.layerId);
+    const proposedStep = targetedSurgery
+      ? { kind: 'model-prompt' as const, layerId: repairDoubt.layerId, mode: 'repair-layer' as const,
+          doubt: { ...repairDoubt, box: surgicalScope.box }, rung: 'model:repair-layer' }
+      : surgicalScope
+      ? { kind: 'cannot-meet' as const, layerId: repairDoubt.layerId, reason: COPY.markRemovalRepairRegressed }
+      : namedRepair
       ? { kind: 'model-prompt' as const, layerId: namedRepair.targetLayerId, mode: 'repair-layer' as const,
           doubt: repairDoubt, rung: 'model:repair-layer' }
       : input.nextRepair
@@ -2854,8 +2903,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       };
     };
     const partition = partitionProgramAroundLayer(currentProgram, step.layerId);
-    const primary = describeFinding(repairDoubt, step.layerId);
-    const openFindings = !groupedRepairRejected && !namedRepair && bestExecution && !input.nextRepair && input.repairFindingFeasibility !== false
+    const primary = describeFinding(step.doubt, step.layerId);
+    if (targetedSurgery) attemptedSurgicalModels.add(step.layerId);
+    const openFindings = !targetedSurgery && !groupedRepairRejected && !namedRepair && bestExecution && !input.nextRepair && input.repairFindingFeasibility !== false
       && repairDoubt.findingId
       ? openDoubts(verdict, currentProgram).flatMap(doubt => {
           const target = layerProgramFindingTarget(currentProgram, doubt.layerId);
@@ -3053,6 +3103,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       program = repaired;
       evaluatingRepair = bestExecution !== null;
       evaluatingNamedRepair = named !== undefined;
+      surgicalModelCheck = targetedSurgery ? surgicalScope : null;
       repairAttemptId = repaired.attempts.at(-1)?.attemptId ?? null;
       onProgram?.(program);
     }
