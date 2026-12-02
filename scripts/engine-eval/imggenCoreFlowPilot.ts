@@ -25,7 +25,7 @@ import type { PixelRect, Raster, ResolvedMatte, RgbCrop } from '@/lib/automation
 import { projectReplacementMarkOntoCleanPlate } from '@/lib/automation/generalImage/logoPlacement';
 import { computeRing, DEFAULT_MATTE_BAND_PX } from '@/lib/automation/generalImage/matteExpr';
 import { completePaidMarkFootprint } from '@/lib/automation/generalImage/paidMarkFootprint';
-import { openAIPaidPatchPrompt, paidPatchPrompt, PaidPatchSubjectError, type PaidPatchKind } from '@/lib/automation/generalImage/paidPatchPrompt';
+import { detectPaidPatchKind, openAIPaidPatchPrompt, paidPatchPrompt, PaidPatchSubjectError, type PaidPatchKind } from '@/lib/automation/generalImage/paidPatchPrompt';
 import {
   compositeWithInwardMaskLock,
   detectBoundarySpillDiscontinuity,
@@ -58,7 +58,8 @@ import {
   type GeminiFocusWindow,
   type GeminiFrameMapping,
 } from '../generalImageWorker/geminiFrameMapping';
-import { geminiEditInput, geminiRegionalPromptBytes } from '../generalImageWorker/geminiEditInput';
+import { geminiEditInput, geminiRegionalPromptBytes, geminiThinkingLevelForPatchKind } from '../generalImageWorker/geminiEditInput';
+import { summarizeGeminiResponseEnvelope } from '../generalImageWorker/geminiImageService';
 import {
   GEMINI_SAME_PHOTO_REFERENCE_LABEL,
   GEMINI_SAME_PHOTO_REFERENCE_LIMITS,
@@ -679,6 +680,7 @@ export interface SingleCallPayload {
   readonly provider: PilotProvider;
   readonly model: string;
   readonly prompt: string;
+  readonly patchKind?: PaidPatchKind;
   readonly sourcePngBase64: string;
   readonly maskPngBase64: string;
   readonly samePhotoReference?: SingleCallSamePhotoReference;
@@ -699,6 +701,8 @@ export interface SingleCallReply {
   readonly fatalBillingOrAuth?: boolean;
   readonly errorReason?: string;
   readonly errorClass?: PilotProviderErrorClass;
+  readonly finishReason?: string;
+  readonly stepSummary?: string;
 }
 
 function sha256Hex(bytes: Uint8Array): string {
@@ -772,6 +776,7 @@ export interface PreparedCarrierPlan {
   readonly cropHeight: number;
   readonly quoteMicros: number;
   readonly prompt: string;
+  readonly patchKind: PaidPatchKind;
 }
 
 export function preparePilotCarrier(
@@ -821,6 +826,7 @@ export function preparePilotCarrier(
   }
 
   const kind = pilotPatchKind(pilotCase);
+  const thinkingLevel = geminiThinkingLevelForPatchKind(kind, true);
   const brief = paidPatchPrompt({
     kind, width: carrierWidth, height: carrierHeight, detail: pilotCase.promptDetail,
     defectKind: kind === 'surgical-repair' ? pilotCase.family : undefined,
@@ -832,7 +838,7 @@ export function preparePilotCarrier(
   const cropHeight = focus ? focus.height : height;
 
   const quoteMicros = provider === 'gemini'
-    ? geminiRegionalLowCostBound(model, carrierWidth, carrierHeight, geminiRegionalPromptBytes(carrierWidth, carrierHeight, prompt))
+    ? geminiRegionalLowCostBound(model, carrierWidth, carrierHeight, geminiRegionalPromptBytes(carrierWidth, carrierHeight, prompt), thinkingLevel)
     : (() => {
         const inputTokens = openAIImageInputTokenBound({
           model,
@@ -871,6 +877,7 @@ export function preparePilotCarrier(
     cropHeight,
     quoteMicros,
     prompt,
+    patchKind: kind,
   };
 }
 
@@ -1742,6 +1749,8 @@ async function runInternalSingleCall(): Promise<void> {
 }
 
 export function buildGeminiInteractionsRequestBody(payload: SingleCallPayload): string {
+  const patchKind = payload.patchKind ?? detectPaidPatchKind(payload.prompt);
+  const thinkingLevel = geminiThinkingLevelForPatchKind(patchKind, true);
   let context: { type: string; text?: string; mime_type?: string; data?: string }[] | undefined;
   if (payload.samePhotoReference !== undefined) {
     const ref = payload.samePhotoReference;
@@ -1777,7 +1786,7 @@ export function buildGeminiInteractionsRequestBody(payload: SingleCallPayload): 
     tools: [],
     generation_config: {
       max_output_tokens: GEMINI_REGIONAL_LOW_MAX_OUTPUT_TOKENS,
-      thinking_level: 'minimal',
+      thinking_level: thinkingLevel,
       tool_choice: 'none',
     },
     response_format: {
@@ -1804,17 +1813,21 @@ export function parseGeminiPilotResponse(payload: SingleCallPayload, parsed: unk
   const usage = isRecord(parsed) ? parsed.usage : undefined;
   const reportedUsage = extractReportedUsageNumbers(usage);
   const actual = geminiImageActualCost(payload.model, usage, payload.imageSize);
+  const patchKind = payload.patchKind ?? detectPaidPatchKind(payload.prompt);
+  const thinkingLevel = geminiThinkingLevelForPatchKind(patchKind, true);
   const extraLabels = payload.samePhotoReference ? [GEMINI_SAME_PHOTO_REFERENCE_LABEL] : [];
   const quote = geminiRegionalLowCostBound(
     payload.model,
     payload.carrierWidth,
     payload.carrierHeight,
     geminiRegionalPromptBytes(payload.carrierWidth, payload.carrierHeight, payload.prompt, extraLabels),
+    thinkingLevel,
     payload.samePhotoReference ? 1 : 0,
   ) ?? 150_000;
   const chargedMicros = actual ? actual.chargedMicros : quote;
   const costStatus = actual ? 'actual' : 'upper-bound';
   if (!isRecord(parsed) || !Array.isArray(parsed.steps)) {
+    const envelope = summarizeGeminiResponseEnvelope(parsed, payload.model);
     const promptFeedback = isRecord(parsed) && isRecord(parsed.promptFeedback) ? parsed.promptFeedback : null;
     const blockReason = promptFeedback && typeof promptFeedback.blockReason === 'string'
       ? promptFeedback.blockReason
@@ -1829,6 +1842,7 @@ export function parseGeminiPilotResponse(payload: SingleCallPayload, parsed: unk
         reportedUsage,
         errorReason: `gemini-safety-blocked:${blockReason.slice(0, 60)}`,
         errorClass: 'content-policy',
+        ...envelope,
       };
     }
     return {
@@ -1838,6 +1852,7 @@ export function parseGeminiPilotResponse(payload: SingleCallPayload, parsed: unk
       reportedUsage,
       errorReason: 'gemini-invalid-envelope',
       errorClass: 'invalid-envelope',
+      ...envelope,
     };
   }
   for (const step of parsed.steps) {
@@ -1860,6 +1875,7 @@ export function parseGeminiPilotResponse(payload: SingleCallPayload, parsed: unk
     reportedUsage,
     errorReason: 'gemini-missing-image',
     errorClass: 'missing-image',
+    ...summarizeGeminiResponseEnvelope(parsed, payload.model),
   };
 }
 
@@ -2498,6 +2514,7 @@ export async function runPilot(
           provider: options.provider,
           model: options.model,
           prompt,
+          patchKind: plan.patchKind,
           sourcePngBase64: Buffer.from(encodeRgba8Png({ width: plan.carrierWidth, height: plan.carrierHeight, data: preparedSource })).toString('base64'),
           maskPngBase64: Buffer.from(encodeRgba8Png({ width: plan.carrierWidth, height: plan.carrierHeight, data: preparedMask })).toString('base64'),
           carrierWidth: plan.carrierWidth,

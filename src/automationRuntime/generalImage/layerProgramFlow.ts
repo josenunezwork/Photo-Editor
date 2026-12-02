@@ -79,8 +79,10 @@ import {
   computeMatteDigest,
   computeRasterDigest,
   createLayerRenderCache,
+  excludeProtectedStructuralLines,
   executeLayerProgram,
   independentLayerProgramSuffix,
+  layerStructuralLineConstraint,
   LayerSourceRefusedError,
   limitLocalRemovalWrites,
   localRemovalTarget,
@@ -1739,19 +1741,41 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                   rawMatte.roi.x + rawMatte.roi.width <= runningBase.width
                   && rawMatte.roi.y + rawMatte.roi.height <= runningBase.height;
                 if (matteMatchesBase) {
-                  const effectiveMatte = clampResolvedMatteToUserMask(rawMatte, { width: runningBase.width, height: runningBase.height }, sectionPermissionMask);
+                  const baseEffectiveMatte = clampResolvedMatteToUserMask(rawMatte, { width: runningBase.width, height: runningBase.height }, sectionPermissionMask);
                   const limits = new Map<boolean, Uint8Array>();
-                  const productLimit = product?.writeLimit(effectiveMatte.roi, runningBase);
+                  const productLimit = product?.writeLimit(baseEffectiveMatte.roi, runningBase);
+                  const structuralConstraint = classifyCompetitionKind(layer.source) === 'removal'
+                    ? layerStructuralLineConstraint(activeProgram, layer, input.steerDirection)
+                    : null;
+                  const effectiveMatte = structuralConstraint
+                    ? {
+                      ...baseEffectiveMatte,
+                      alpha: excludeProtectedStructuralLines(baseEffectiveMatte.alpha, baseEffectiveMatte.roi, runningBase, structuralConstraint),
+                    }
+                    : baseEffectiveMatte;
+                  const applyStructuralConstraint = (
+                    limit: Uint8Array | undefined,
+                    roi: PixelRect,
+                    fallbackAlpha: Uint8Array,
+                  ) => structuralConstraint
+                    ? excludeProtectedStructuralLines(
+                      limit ?? fallbackAlpha.map(value => value > 0 ? 255 : 0),
+                      roi,
+                      runningBase,
+                      structuralConstraint,
+                    )
+                    : limit;
                   const writeLimit = (source: typeof layer.source) => {
                     const softEdges = admitsSoftWithin(source);
                     const scope = layerWriteScope(activeProgram, layer, effectiveMatte, sectionAtlas, writePermissionMask);
-                    if (!scope) return productLimit;
+                    if (!scope) return applyStructuralConstraint(productLimit, effectiveMatte.roi, effectiveMatte.alpha);
                     let limit = limits.get(softEdges);
                     if (!limit) {
                       limit = scope(stage.grid, effectiveMatte.roi, undefined, softEdges);
                       limits.set(softEdges, limit);
                     }
-                    return productLimit ? limitWriteAlpha(limit, productLimit) : limit;
+                    const base = productLimit ? limitWriteAlpha(limit, productLimit) : limit;
+                    return applyStructuralConstraint(base, effectiveMatte.roi, effectiveMatte.alpha);
                   };
                   const localRemovalScope = (source: typeof layer.source) => {
                     const candidate = { ...layer, source };
@@ -1761,7 +1785,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                     const scope = layerWriteScope(activeProgram, candidate, rawMatte, sectionAtlas, writePermissionMask, target);
                     const scoped = scope?.(stage.grid, permitted.roi, undefined, admitsSoftWithin(source));
                     const { limit: removalLimit } = limitLocalRemovalWrites(candidate, permitted, runningBase, scoped, sectionPermissionMask);
-                    const limit = productLimit && removalLimit ? limitWriteAlpha(removalLimit, productLimit) : productLimit ?? removalLimit;
+                    const base = productLimit && removalLimit ? limitWriteAlpha(removalLimit, productLimit) : productLimit ?? removalLimit;
+                    const limit = applyStructuralConstraint(base, permitted.roi, permitted.alpha);
                     return { matte: limit ? { ...permitted, alpha: limitWriteAlpha(permitted.alpha, limit) } : permitted, limit };
                   };
                   const layerIntent = activeProgram.intent.find(item => item.layerId === layer.id)?.say ?? layer.id;
@@ -1796,7 +1821,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                         if (!resolved) return null;
                         const native = await readNativeLayerRoi(resolved, sectionAtlas.nativeSize, nativeSource, readNativeRoi, sectionAtlas.workingSize);
                         if (!native || !isLive()) return null;
-                        return renderNativeLayerRoi(candidate, native, runningBase, matte, sectionAtlas, competitionSource, limit, signal);
+                        return renderNativeLayerRoi(candidate, native, runningBase, matte, sectionAtlas, competitionSource, limit, signal, structuralConstraint);
                       },
                     } satisfies Pick<Parameters<typeof runLayerCompetition>[0], 'renderNative'> : {}),
                     signal,
@@ -1888,9 +1913,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                       const { raster, crop, alpha, nativeReplay, nativeRoi, preserveCoverage, writeScope } = candidate;
                       const renderedLayer = candidateLayer(candidate);
                       const matteDigest = await computeMatteDigest(writeScope.matte, writeScope.limit);
+                      const baseHash = computeLayerHash(renderedLayer, matteDigest, 'preview', runSource.cacheKey?.(renderedLayer.source));
                       return {
                         parentDigest: runningDigest,
-                        layerHash: computeLayerHash(renderedLayer, matteDigest, 'preview', runSource.cacheKey?.(renderedLayer.source)),
+                        layerHash: structuralConstraint ? `${baseHash}|structural-lines:${structuralConstraint.strictMarginPx}` : baseHash,
                         entry: { raster, patch: crop, patchAlpha: alpha, nativeReplay, nativeRoi, preserveCoverage },
                       };
                     };
@@ -1951,6 +1977,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                   cache,
                   target: 'preview',
                   goal: input.goal,
+                  steerDirection: input.steerDirection,
                   recolorTargets,
                   workingSource: section === 'pre' ? workingSource : initialBase,
                   ...(!activeProgram.reframe && !grounding ? { nativeSource, readNativeRoi } : {}),
@@ -2001,6 +2028,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                 cache,
                 target: 'preview',
                 goal: input.goal,
+                steerDirection: input.steerDirection,
                 recolorTargets,
                 workingSource,
                 nativeSource,
@@ -2053,6 +2081,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             cache: pendingPaidRepair ? createLayerRenderCache() : cache,
             target: 'preview',
             goal: input.goal,
+            steerDirection: input.steerDirection,
             recolorTargets,
             workingSource,
             nativeSource,
@@ -2431,7 +2460,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                   program: variantProgram, atlas, cache: variantCache, target: 'preview', cacheOnly: true,
                   cacheOnlyRecolorLayerId: cached ? undefined : layerId,
                   replaySuffixAfter: replaySuffix ? layerId : undefined,
-                  goal, recolorTargets, workingSource, nativeSource, resolveMatte, runSource, userPermissionMask,
+                  goal, steerDirection: input.steerDirection, recolorTargets, workingSource, nativeSource, resolveMatte, runSource, userPermissionMask,
                   writePermissionMask: input.writePermissionMask, retainedReframe: input.retainedReframe,
                   signal, isSteerEpochCurrent: () => current(),
                 });

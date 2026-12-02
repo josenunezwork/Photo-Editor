@@ -20,6 +20,28 @@ describe('closed image response diagnostics', () => {
     const payload = Object.defineProperty({ revision }, 'reason', { enumerable: true, get: () => { throw new Error('must not run'); } });
     expect(parseGeneralImageImageResponseDiagnostic(payload)).toBeNull();
   });
+  it('admits closed finishReason and bounded stepSummary only on response-envelope and image-count diagnostics', () => {
+    for (const reason of ['response-envelope', 'image-count'] as const) {
+      const withSummary = { revision, reason, finishReason: 'MAX_TOKENS', stepSummary: 'status=incomplete;model=match;steps=2(thought:1,model_output:1[text:1]);out=782' };
+      expect(parseGeneralImageImageResponseDiagnostic(withSummary)).toEqual(withSummary);
+      const summaryOnly = { revision, reason, stepSummary: 'status=completed;model=mismatch;steps=0' };
+      expect(parseGeneralImageImageResponseDiagnostic(summaryOnly)).toEqual(summaryOnly);
+      for (const bad of [
+        { revision, reason, finishReason: 'AIzaSyFakeSecretKey1234' },
+        { revision, reason, finishReason: 'raw prose with spaces' },
+        { revision, reason, stepSummary: 'https://provider.example/secret' },
+        { revision, reason, stepSummary: 'contains spaces' },
+        { revision, reason, stepSummary: 'a'.repeat(161) },
+        { revision, reason, finishReason: undefined },
+      ]) {
+        expect(parseGeneralImageImageResponseDiagnostic(bad)).toBeNull();
+      }
+    }
+    for (const reason of ['response-json', 'image-mime', 'image-encoding', 'jpeg-profile', 'image-decode'] as const) {
+      expect(parseGeneralImageImageResponseDiagnostic({ revision, reason, finishReason: 'STOP' })).toBeNull();
+      expect(parseGeneralImageImageResponseDiagnostic({ revision, reason, stepSummary: 'status=completed;steps=0' })).toBeNull();
+    }
+  });
   it('preserves legacy failure shape and rejects malformed optional diagnostics rather than stripping them', () => {
     expect(parseGeneralImageImageServiceFailure(failure)).toEqual(failure);
     expect(parseGeneralImageImageServiceFailure(failure)).not.toHaveProperty('diagnostic');

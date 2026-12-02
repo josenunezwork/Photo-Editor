@@ -1,8 +1,32 @@
+import type { PaidPatchKind } from '@/lib/automation/generalImage/paidPatchPrompt';
+import type { GeminiThinkingLevel } from './imagePrices';
+
 export interface GeminiEditInputPart {
   readonly type: string;
   readonly text?: string;
   readonly mime_type?: string;
   readonly data?: string;
+}
+
+const MEDIUM_THINKING_PATCH_KINDS: ReadonlySet<PaidPatchKind> = new Set([
+  'remove',
+  'clean-plate',
+  'surgical-repair',
+  'add-integrate',
+  'outpaint-frame',
+]);
+
+/**
+ * Selects Gemini Interactions thinking_level by patch kind: medium for structural edits
+ * (remove, clean-plate, surgical-repair, add-integrate, outpaint-frame) and minimal for
+ * photometric harmonisation/relighting or untyped full-frame requests.
+ */
+export function geminiThinkingLevelForPatchKind(
+  kind: PaidPatchKind | undefined,
+  regionalDefault = false,
+): GeminiThinkingLevel {
+  const effective = kind ?? (regionalDefault ? 'remove' : undefined);
+  return effective !== undefined && MEDIUM_THINKING_PATCH_KINDS.has(effective) ? 'medium' : 'minimal';
 }
 
 const MASK_LABEL = 'Image 2: edit mask for Image 1 (white = editable region, black = locked unchanged).';

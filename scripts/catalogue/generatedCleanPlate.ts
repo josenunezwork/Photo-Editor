@@ -12,7 +12,7 @@ import {
   registerGeminiCarrierFrame,
 } from '../generalImageWorker/geminiFrameMapping';
 import { dilate } from '../generalImageWorker/collateralGate';
-import { geminiRegionalPromptBytes } from '../generalImageWorker/geminiEditInput';
+import { geminiRegionalPromptBytes, geminiThinkingLevelForPatchKind } from '../generalImageWorker/geminiEditInput';
 import { GEMINI_SAME_PHOTO_REFERENCE_LABEL } from '../generalImageWorker/geminiSelectedReferenceContext';
 import { correctGenerativeDrift, DRIFT_SKIP_CODE, GENERATIVE_DRIFT_RING_LIMITS } from '../generalImageWorker/generativeDriftCorrection';
 import { geminiRegionalLowCostBound } from '../generalImageWorker/imagePrices';
@@ -378,7 +378,7 @@ export function prepareCleanPlate(source: Raster, permission: Uint8Array, option
     height: carrierHeight,
     detail: samePhotoReference ? SURFACE_HINT_WITH_REFERENCE : SURFACE_HINT,
   });
-  const payload: SingleCallPayload = { provider: 'gemini', model: DEFAULT_MODELS.gemini, prompt,
+  const payload: SingleCallPayload = { provider: 'gemini', model: DEFAULT_MODELS.gemini, prompt, patchKind: 'remove',
     carrierWidth, carrierHeight, ratio, imageSize: '1K', quality: 'low',
     sourcePngBase64: pngBase64(carrier), maskPngBase64: pngBase64(maskCarrier),
     ...(samePhotoReference ? { samePhotoReference } : {}) };
@@ -392,6 +392,7 @@ export function prepareCleanPlate(source: Raster, permission: Uint8Array, option
       prompt,
       samePhotoReference ? [GEMINI_SAME_PHOTO_REFERENCE_LABEL] : [],
     ),
+    geminiThinkingLevelForPatchKind(payload.patchKind, true),
     samePhotoReference ? 1 : 0,
   );
   if (quote === null) throw new Error('No price bound for the clean-plate request.');

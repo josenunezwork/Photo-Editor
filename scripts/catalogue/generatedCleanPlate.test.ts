@@ -384,10 +384,14 @@ it('selects the nearest undamaged donor bay crop as Image 3 for stacked red artw
   expect(verified).not.toBeNull();
 
   // Interactions payload attaches Image 3 with the compact 1-line label and prices it inside the regional bound.
-  const body = JSON.parse(buildGeminiInteractionsRequestBody(plan.payload)) as { input: Array<{ type: string; text?: string; data?: string }> };
+  const body = JSON.parse(buildGeminiInteractionsRequestBody(plan.payload)) as {
+    input: Array<{ type: string; text?: string; data?: string }>;
+    generation_config: { thinking_level: string; max_output_tokens: number };
+  };
   expect(body.input.map(part => part.type)).toEqual(['text', 'image', 'text', 'image', 'text', 'image', 'text']);
   expect(body.input[4]?.text).toBe(`Image 3: ${GEMINI_SAME_PHOTO_REFERENCE_LABEL}`);
   expect(body.input[5]?.data).toBe(ref.pngBase64);
+  expect(body.generation_config).toMatchObject({ thinking_level: 'medium', max_output_tokens: 3072 });
   expect(plan.payload.prompt).toContain('matching Image 3');
   expect(plan.payload.prompt.length).toBeLessThanOrEqual(PAID_PATCH_PROMPT_LIMIT);
   const expectedQuote = geminiRegionalLowCostBound(
@@ -395,10 +399,12 @@ it('selects the nearest undamaged donor bay crop as Image 3 for stacked red artw
     plan.payload.carrierWidth,
     plan.payload.carrierHeight,
     geminiRegionalPromptBytes(plan.payload.carrierWidth, plan.payload.carrierHeight, plan.payload.prompt, [GEMINI_SAME_PHOTO_REFERENCE_LABEL]),
+    'medium',
     1,
   )!;
   expect(plan.quote).toBe(expectedQuote);
   expect(plan.quote).toBeLessThanOrEqual(150_000);
+  expect(parseGeminiPilotResponse(plan.payload, {})).toMatchObject({ chargedMicros: plan.quote, costStatus: 'upper-bound' });
 
   // Tampered or oversized same-photo reference payload is rejected fail-closed by the wire builder.
   expect(() => buildGeminiInteractionsRequestBody({
