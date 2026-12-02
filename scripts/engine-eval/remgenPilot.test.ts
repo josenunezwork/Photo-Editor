@@ -1,17 +1,21 @@
-import { readFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { PixelRect, Raster, ResolvedMatte } from '@/lib/automation/generalImage/layerProgramTypes';
 import { computeRing, DEFAULT_MATTE_BAND_PX } from '@/lib/automation/generalImage/matteExpr';
 import { paidPatchPrompt } from '@/lib/automation/generalImage/paidPatchPrompt';
 import { prepareGeminiFullFrame } from '../generalImageWorker/geminiFrameMapping';
+import { writePngRgba } from './imageIo';
 import { DEFAULT_MODELS, PilotSpendLedger, preparePilotCarrier, type PilotCase } from './imggenCoreFlowPilot';
 import {
   applyRemgenG06ReturnPipeline,
   computeSplitMetrics,
   parseAndSplitOracleCsv,
   REMGEN_HARD_MAX_CAP_USD,
+  runAuditFitStage,
   runRemgenPilot,
+  runReplaySavedStage,
 } from './remgenPilot';
 
 function makeStructuredScene(width: number, height: number): Raster {
@@ -228,4 +232,128 @@ describe('remgenPilot', () => {
     expect(rejected.ok).toBe(true);
     expect(rejected.selection?.winner).toBe('local');
   });
+
+  it('audits exact ground-truth clean plates via runAuditFitStage on a synthetic FIT fixture', async () => {
+    const tmpRoot = join(process.cwd(), '.tmp/remgen/test-fit-audit-unit');
+    const baselineDir = join(tmpRoot, 'baseline');
+    const banksDir = join(tmpRoot, 'banks');
+    const caseId = 'synth-fit-01';
+    const caseDir = join(baselineDir, caseId);
+    const bankCaseDir = join(banksDir, 'physics-v1', caseId);
+    await rm(tmpRoot, { recursive: true, force: true });
+    await mkdir(caseDir, { recursive: true });
+    await mkdir(bankCaseDir, { recursive: true });
+    try {
+      const width = 128;
+      const height = 128;
+      const clean = makeStructuredScene(width, height);
+      const marked: Raster = { width, height, data: clean.data.slice() };
+      const box: PixelRect = { x: 40, y: 40, width: 48, height: 48 };
+      paintBox(marked, box, [222, 34, 42]);
+      const localBroken: Raster = { width, height, data: clean.data.slice() };
+      paintBox(localBroken, box, [156, 158, 162]);
+
+      const alpha = new Uint8Array(width * height);
+      const core = new Uint8Array(width * height);
+      for (let y = box.y; y < box.y + box.height; y += 1) {
+        for (let x = box.x; x < box.x + box.width; x += 1) {
+          core[y * width + x] = 255;
+        }
+      }
+      for (let y = box.y - 2; y < box.y + box.height + 2; y += 1) {
+        for (let x = box.x - 2; x < box.x + box.width + 2; x += 1) {
+          alpha[y * width + x] = 255;
+        }
+      }
+      const adj = computeRing(alpha, width, height, 1);
+      const band = computeRing(alpha, width, height, DEFAULT_MATTE_BAND_PX).map((v, i) => (adj[i] ? 0 : v));
+      const grayToRgba = (mask: Uint8Array): Raster => {
+        const data = new Uint8Array(width * height * 4);
+        for (let i = 0; i < mask.length; i += 1) {
+          data[i * 4] = mask[i]!;
+          data[i * 4 + 1] = mask[i]!;
+          data[i * 4 + 2] = mask[i]!;
+          data[i * 4 + 3] = 255;
+        }
+        return { width, height, data };
+      };
+      await Promise.all([
+        writePngRgba(join(caseDir, 'working.png'), marked),
+        writePngRgba(join(caseDir, 'working-local.png'), localBroken),
+        writePngRgba(join(caseDir, 'matte-alpha.png'), grayToRgba(alpha)),
+        writePngRgba(join(caseDir, 'matte-band.png'), grayToRgba(band)),
+        writePngRgba(join(caseDir, 'core.png'), grayToRgba(core)),
+        writePngRgba(join(bankCaseDir, 'clean.png'), clean),
+      ]);
+      const summary = {
+        cases: [{
+          id: caseId,
+          bank: 'physics-v1',
+          bankCaseDir,
+          family: 'opaque',
+          split: 'fit',
+          sourceSha256: 'unit',
+          aboveScreen: true,
+          oracleFloorLoss: 20,
+          nativeWidth: width,
+          nativeHeight: height,
+          workingWidth: width,
+          workingHeight: height,
+          roi: box,
+          matteRoi: { x: 0, y: 0, width, height },
+          localScore: { loss: 25, lumaMae: 20, chromaMae: 5, ssimLoss: 0.1, gradLoss: 0.2, edgeLoss: 10 },
+          localDigest: 'unit',
+          donorRefused: false,
+          measuredNeedsPaid: true,
+        }],
+        shams: [],
+      };
+      await writeFile(join(baselineDir, 'summary.json'), JSON.stringify(summary), 'utf8');
+
+      const report = await runAuditFitStage({ baselineDir, banksDir });
+      expect(report.total).toBe(1);
+      expect(report.accepted).toBe(1);
+      expect(report.acceptanceRate).toBe(1);
+    } finally {
+      await rm(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  const hasFitBaseline = existsSync(join(process.cwd(), '.tmp/remgen/baseline/summary.json'))
+    && existsSync(join(process.cwd(), '.tmp/remgen/banks'));
+
+  it.runIf(hasFitBaseline)('accepts >= 90% of exact ground-truth clean photos over local drafts on the 40-case FIT split', async () => {
+    const report = await runAuditFitStage({
+      baselineDir: '.tmp/remgen/baseline',
+      banksDir: '.tmp/remgen/banks',
+    });
+    expect(report.total).toBe(40);
+    expect(report.accepted).toBeGreaterThanOrEqual(36);
+    expect(report.acceptanceRate).toBeGreaterThanOrEqual(0.9);
+  }, 60_000);
+
+  const hasSavedLive = hasFitBaseline
+    && existsSync(join(process.cwd(), '.tmp/remgen/saved-live/pilot-report.json'));
+
+  it.runIf(hasSavedLive)('scores the 20 saved live remgen TEST drafts with 0 accepted-and-worse, 20/20 non-triggered byte-identical, and 0 sham drift', async () => {
+    const outDir = '.tmp/remgen/test-replay-saved-out';
+    try {
+      const report = await runReplaySavedStage({
+        baselineDir: '.tmp/remgen/baseline',
+        banksDir: '.tmp/remgen/banks',
+        savedDir: '.tmp/remgen/saved-live',
+        outDir,
+      });
+      expect(report.confusion.savedDispatchedCount).toBe(20);
+      expect(report.confusion.acceptedAndWorse).toBe(0);
+      expect(report.confusion.acceptedAndBetter).toBeGreaterThanOrEqual(5);
+      expect(report.testSummary.lossDelta).toBeGreaterThan(0);
+      expect(report.testSummary.nonTriggeredUnchangedCount).toBe(20);
+      expect(report.testSummary.nonTriggeredTotalCount).toBe(20);
+      expect(report.shamControls.triggered).toBe(0);
+      expect(report.shamControls.drifted).toBe(0);
+    } finally {
+      await rm(join(process.cwd(), outDir), { recursive: true, force: true });
+    }
+  }, 120_000);
 });

@@ -1074,6 +1074,11 @@ export function applyRemgenG06ReturnPipeline(input: RemgenG06PipelineInput): Rem
     generated: finalRaster,
     matte: selectionMatte,
     core,
+    registrationQuality: {
+      ncc: registration.metrics.ncc,
+      contextResidual: registration.metrics.contextResidual,
+      contextCeiling: registration.metrics.noiseFloorContextCeiling,
+    },
   });
 
   return {
@@ -1835,6 +1840,577 @@ export async function runRemgenPilot(options: RunRemgenPilotOptions): Promise<Re
   return report;
 }
 
+export interface FitSanityCaseRow {
+  readonly id: string;
+  readonly bank: string;
+  readonly family: string;
+  readonly localLoss: number;
+  readonly winner: 'local' | 'paid';
+  readonly reason: string;
+  readonly improvement: number;
+  readonly localScore: number;
+  readonly paidScore: number;
+}
+
+export interface FitSanityAuditReport {
+  readonly total: number;
+  readonly accepted: number;
+  readonly acceptanceRate: number;
+  readonly reasonCounts: Readonly<Record<string, number>>;
+  readonly cases: readonly FitSanityCaseRow[];
+}
+
+async function resolveRecordBankDir(
+  record: BaselineCaseRecord,
+  banksDir: string | undefined,
+  pathGuard: ReturnType<typeof createPathGuard>,
+): Promise<string> {
+  if (banksDir) {
+    return pathGuard.resolveDevPath(join(banksDir, record.bank, record.id));
+  }
+  return pathGuard.resolveDevPath(record.bankCaseDir);
+}
+
+function pasteCleanTruthInsideMatte(before: Raster, cleanWorking: Raster, matte: ResolvedMatte): Raster {
+  const out = before.data.slice();
+  const { roi, alpha } = matte;
+  for (let y = 0; y < roi.height; y += 1) {
+    for (let x = 0; x < roi.width; x += 1) {
+      const a = alpha[y * roi.width + x]!;
+      if (a === 0) continue;
+      const dst = ((roi.y + y) * before.width + (roi.x + x)) * 4;
+      if (a === 255) {
+        out[dst] = cleanWorking.data[dst]!;
+        out[dst + 1] = cleanWorking.data[dst + 1]!;
+        out[dst + 2] = cleanWorking.data[dst + 2]!;
+      } else {
+        const w = a / 255;
+        out[dst] = Math.round(before.data[dst]! * (1 - w) + cleanWorking.data[dst]! * w);
+        out[dst + 1] = Math.round(before.data[dst + 1]! * (1 - w) + cleanWorking.data[dst + 1]! * w);
+        out[dst + 2] = Math.round(before.data[dst + 2]! * (1 - w) + cleanWorking.data[dst + 2]! * w);
+      }
+    }
+  }
+  return { width: before.width, height: before.height, data: out };
+}
+
+export async function runAuditFitStage(options: {
+  readonly baselineDir: string;
+  readonly banksDir?: string;
+}): Promise<FitSanityAuditReport> {
+  const pathGuard = createPathGuard();
+  const baselineDir = await pathGuard.resolveDevPath(options.baselineDir);
+  const banksDir = options.banksDir ? await pathGuard.resolveDevPath(options.banksDir) : undefined;
+  const summary = JSON.parse(await readFile(await pathGuard.resolveDevPath(join(baselineDir, 'summary.json')), 'utf8')) as {
+    cases: BaselineCaseRecord[];
+  };
+  const fitRecords = summary.cases.filter(r => r.split === 'fit');
+  const reasonCounts: Record<string, number> = {};
+  const rows: FitSanityCaseRow[] = [];
+  let accepted = 0;
+
+  for (const record of fitRecords) {
+    const loaded = await loadBaselineCase(baselineDir, record, pathGuard);
+    const bankDir = await resolveRecordBankDir(record, banksDir, pathGuard);
+    const cleanNative = await readImageRgba(await pathGuard.resolveDevPath(join(bankDir, 'clean.png')));
+    const cleanWorking: Raster = cleanNative.width === loaded.working.width && cleanNative.height === loaded.working.height
+      ? cleanNative
+      : {
+          width: loaded.working.width,
+          height: loaded.working.height,
+          data: downsampleWholePhotoRgba(
+            cleanNative.data,
+            cleanNative.width,
+            cleanNative.height,
+            loaded.working.width,
+            loaded.working.height,
+          ),
+        };
+    const cleanDraft = pasteCleanTruthInsideMatte(loaded.working, cleanWorking, loaded.matte);
+    const sel = evaluateGeneratedVsLocalDraft({
+      taskKind: 'clean-plate',
+      before: loaded.working,
+      local: loaded.workingLocal,
+      generated: cleanDraft,
+      matte: loaded.matte,
+      core: loaded.core,
+    });
+    if (sel.winner === 'paid') accepted += 1;
+    reasonCounts[sel.reason] = (reasonCounts[sel.reason] ?? 0) + 1;
+    rows.push(Object.freeze({
+      id: record.id,
+      bank: record.bank,
+      family: record.family,
+      localLoss: round4(record.localScore.loss),
+      winner: sel.winner,
+      reason: sel.reason,
+      improvement: sel.improvement,
+      localScore: sel.local.qualityScore,
+      paidScore: sel.paid.qualityScore,
+    }));
+  }
+
+  const acceptanceRate = fitRecords.length > 0 ? accepted / fitRecords.length : 0;
+  console.log(
+    `FIT ground-truth sanity: accepted ${accepted}/${fitRecords.length} (${(acceptanceRate * 100).toFixed(1)}%) `
+    + `reasons=${JSON.stringify(reasonCounts)}`,
+  );
+  return Object.freeze({
+    total: fitRecords.length,
+    accepted,
+    acceptanceRate: round4(acceptanceRate),
+    reasonCounts: Object.freeze(reasonCounts),
+    cases: Object.freeze(rows),
+  });
+}
+
+export interface ReplayConfusionSummary {
+  readonly savedDispatchedCount: number;
+  readonly renderedCount: number;
+  readonly providerFailedCount: number;
+  readonly guardRejectedCount: number;
+  readonly acceptedAndBetter: number;
+  readonly acceptedAndWorse: number;
+  readonly rejectedAndBetter: number;
+  readonly rejectedAndWorse: number;
+  readonly oracleMeanChosenLoss: number;
+  readonly oracleLossDelta: number;
+  readonly oracleShareOf740FloorClosed: number;
+}
+
+export interface RemgenReplaySavedReport {
+  readonly savedDir: string;
+  readonly fitMetrics: RemgenPilotReport['fitMetrics'];
+  readonly testMetrics: RemgenPilotReport['testMetrics'];
+  readonly shamControls: RemgenPilotReport['shamControls'];
+  readonly testSummary: RemgenPilotReport['testSummary'];
+  readonly confusion: ReplayConfusionSummary;
+  readonly cases: readonly RemgenPilotCaseResult[];
+}
+
+export async function runReplaySavedStage(options: {
+  readonly baselineDir: string;
+  readonly banksDir?: string;
+  readonly savedDir: string;
+  readonly outDir: string;
+}): Promise<RemgenReplaySavedReport> {
+  const pathGuard = createPathGuard();
+  const baselineDir = await pathGuard.resolveDevPath(options.baselineDir);
+  const banksDir = options.banksDir ? await pathGuard.resolveDevPath(options.banksDir) : undefined;
+  const savedDir = await pathGuard.resolveDevPath(options.savedDir);
+  const outDir = await pathGuard.resolveDevPath(options.outDir, true);
+  await mkdir(outDir, { recursive: true });
+  const cropsDir = await pathGuard.resolveDevPath(join(outDir, 'crops'), true);
+  await mkdir(cropsDir, { recursive: true });
+
+  const summary = JSON.parse(await readFile(await pathGuard.resolveDevPath(join(baselineDir, 'summary.json')), 'utf8')) as {
+    cases: BaselineCaseRecord[];
+    shams: ShamControlRecord[];
+  };
+  const savedReport = JSON.parse(await readFile(await pathGuard.resolveDevPath(join(savedDir, 'pilot-report.json')), 'utf8')) as RemgenPilotReport;
+  const savedById = new Map(savedReport.cases.map(c => [c.id, c]));
+
+  const decisions = new Map<string, RemovalFloorTriggerDecision>();
+  for (const record of summary.cases) {
+    const loaded = await loadBaselineCase(baselineDir, record, pathGuard);
+    decisions.set(record.id, evaluateRemovalFloorTrigger({
+      before: loaded.working,
+      incumbent: loaded.workingLocal,
+      matte: loaded.matte,
+      core: loaded.core,
+      donorRefused: record.donorRefused,
+      nativeSize: { width: record.nativeWidth, height: record.nativeHeight },
+    }));
+  }
+
+  const fitMetrics = computeSplitMetrics(
+    'fit',
+    summary.cases
+      .filter(r => r.split === 'fit')
+      .map(r => ({
+        aboveScreen: r.aboveScreen,
+        triggered: decisions.get(r.id)!.trigger,
+        measuredNeedsPaid: r.measuredNeedsPaid,
+      })),
+  );
+  const testRecords = summary.cases.filter(r => r.split === 'test');
+  const testMetrics = computeSplitMetrics(
+    'test',
+    testRecords.map(r => ({
+      aboveScreen: r.aboveScreen,
+      triggered: decisions.get(r.id)!.trigger,
+      measuredNeedsPaid: r.measuredNeedsPaid,
+    })),
+  );
+  const shamEval = await evaluateShams(baselineDir, summary.shams, pathGuard);
+
+  const model = DEFAULT_MODELS.gemini;
+  const caseResults: RemgenPilotCaseResult[] = [];
+  let savedDispatchedCount = 0;
+  let renderedCount = 0;
+  let providerFailedCount = 0;
+  let guardRejectedCount = 0;
+  let acceptedAndBetter = 0;
+  let acceptedAndWorse = 0;
+  let rejectedAndBetter = 0;
+  let rejectedAndWorse = 0;
+  let oracleLossSum = 0;
+
+  for (const record of testRecords) {
+    const decision = decisions.get(record.id)!;
+    const savedRow = savedById.get(record.id);
+    if (!decision.trigger) {
+      oracleLossSum += record.localScore.loss;
+      caseResults.push({
+        id: record.id,
+        bank: record.bank,
+        family: record.family,
+        split: record.split,
+        aboveScreen: record.aboveScreen,
+        oracleFloorLoss: record.oracleFloorLoss,
+        triggerFired: false,
+        triggerReasons: decision.reasons,
+        triggerScore: decision.score,
+        dispatched: false,
+        status: 'not-triggered',
+        failureReason: null,
+        localLoss: round4(record.localScore.loss),
+        generatedLoss: null,
+        chosenLoss: round4(record.localScore.loss),
+        igSelWinner: null,
+        igSelReason: null,
+        igSelImprovement: null,
+        igSelChoseRight: null,
+        spendMicros: 0,
+        spendUsd: 0,
+        costStatus: null,
+        rawResponseFile: null,
+        rawImageFile: null,
+        cropPath: null,
+        outsideAuthorizedMaxDelta: 0,
+        alphaMaxDelta: 0,
+        outputDigest: record.localDigest,
+        localDigest: record.localDigest,
+        unchangedWhenNotTriggered: true,
+      });
+      continue;
+    }
+
+    savedDispatchedCount += 1;
+    if (!savedRow || !savedRow.rawImageFile) {
+      providerFailedCount += 1;
+      oracleLossSum += record.localScore.loss;
+      caseResults.push({
+        id: record.id,
+        bank: record.bank,
+        family: record.family,
+        split: record.split,
+        aboveScreen: record.aboveScreen,
+        oracleFloorLoss: record.oracleFloorLoss,
+        triggerFired: true,
+        triggerReasons: decision.reasons,
+        triggerScore: decision.score,
+        dispatched: true,
+        status: 'provider-failed',
+        failureReason: savedRow?.failureReason ?? 'no-saved-image',
+        localLoss: round4(record.localScore.loss),
+        generatedLoss: null,
+        chosenLoss: round4(record.localScore.loss),
+        igSelWinner: 'local',
+        igSelReason: savedRow?.failureReason ?? 'no-saved-image',
+        igSelImprovement: null,
+        igSelChoseRight: true,
+        spendMicros: 0,
+        spendUsd: 0,
+        costStatus: null,
+        rawResponseFile: savedRow?.rawResponseFile ?? null,
+        rawImageFile: null,
+        cropPath: null,
+        outsideAuthorizedMaxDelta: 0,
+        alphaMaxDelta: 0,
+        outputDigest: record.localDigest,
+        localDigest: record.localDigest,
+        unchangedWhenNotTriggered: true,
+      });
+      continue;
+    }
+
+    const loaded = await loadBaselineCase(baselineDir, record, pathGuard);
+    const { working, workingLocal, matte, core } = loaded;
+    const permissionFull = expandRoiMaskToFrame(matte.alpha, matte.roi, working.width, working.height);
+    const coreFull = expandRoiMaskToFrame(core, matte.roi, working.width, working.height);
+    const completed = completePaidMarkFootprint({
+      width: working.width,
+      height: working.height,
+      fittedMark: coreFull,
+      source: working.data,
+      permission: permissionFull,
+    });
+    const completedAlpha = Uint8Array.from(permissionFull, (perm, i) => (
+      perm > 0 || completed.alpha[i]! > 0 ? 255 : 0
+    ));
+    const basePrompt = paidPatchPrompt('', { kind: 'clean-plate', width: working.width, height: working.height });
+    const dummyPilotCase: PilotCase = {
+      id: record.id,
+      bank: 'red-artwork',
+      family: record.family,
+      taskKind: 'remove',
+      isCleanSham: false,
+      promptDetail: '',
+      source: working,
+      incumbent: workingLocal,
+      truth: null,
+      authorized: completedAlpha,
+      protectedMask: new Uint8Array(working.width * working.height),
+      defectMask: completedAlpha,
+      nativeSourceSize: [record.nativeWidth, record.nativeHeight],
+      landmarks: [],
+    };
+    const plan = prepareRemgenCarrier(dummyPilotCase, completedAlpha, model, basePrompt);
+    if (!plan) {
+      guardRejectedCount += 1;
+      oracleLossSum += record.localScore.loss;
+      caseResults.push({
+        id: record.id,
+        bank: record.bank,
+        family: record.family,
+        split: record.split,
+        aboveScreen: record.aboveScreen,
+        oracleFloorLoss: record.oracleFloorLoss,
+        triggerFired: true,
+        triggerReasons: decision.reasons,
+        triggerScore: decision.score,
+        dispatched: true,
+        status: 'guard-rejected',
+        failureReason: 'no-admitted-focus-carrier',
+        localLoss: round4(record.localScore.loss),
+        generatedLoss: null,
+        chosenLoss: round4(record.localScore.loss),
+        igSelWinner: 'local',
+        igSelReason: 'no-admitted-focus-carrier',
+        igSelImprovement: null,
+        igSelChoseRight: true,
+        spendMicros: 0,
+        spendUsd: 0,
+        costStatus: null,
+        rawResponseFile: savedRow.rawResponseFile,
+        rawImageFile: savedRow.rawImageFile,
+        cropPath: null,
+        outsideAuthorizedMaxDelta: 0,
+        alphaMaxDelta: 0,
+        outputDigest: record.localDigest,
+        localDigest: record.localDigest,
+        unchangedWhenNotTriggered: true,
+      });
+      continue;
+    }
+
+    const prompt = paidPatchPrompt('', { kind: 'clean-plate', width: plan.cropWidth, height: plan.cropHeight });
+    const rawImgPath = await pathGuard.resolveDevPath(join(savedDir, savedRow.rawImageFile));
+    const mimeType = rawImgPath.endsWith('.png') ? 'image/png' : 'image/jpeg';
+    const candidateCarrier = await decodePilotCandidateImage(await readFile(rawImgPath), mimeType);
+    const pipeline = applyRemgenG06ReturnPipeline({
+      before: working,
+      local: workingLocal,
+      matte,
+      core,
+      completedAlpha,
+      candidateCarrier,
+      plan,
+      prompt,
+    });
+
+    if (!pipeline.ok || !pipeline.generatedWorking || !pipeline.selection) {
+      guardRejectedCount += 1;
+      oracleLossSum += record.localScore.loss;
+      caseResults.push({
+        id: record.id,
+        bank: record.bank,
+        family: record.family,
+        split: record.split,
+        aboveScreen: record.aboveScreen,
+        oracleFloorLoss: record.oracleFloorLoss,
+        triggerFired: true,
+        triggerReasons: decision.reasons,
+        triggerScore: decision.score,
+        dispatched: true,
+        status: 'guard-rejected',
+        failureReason: pipeline.failureReason,
+        localLoss: round4(record.localScore.loss),
+        generatedLoss: null,
+        chosenLoss: round4(record.localScore.loss),
+        igSelWinner: 'local',
+        igSelReason: pipeline.failureReason,
+        igSelImprovement: null,
+        igSelChoseRight: true,
+        spendMicros: 0,
+        spendUsd: 0,
+        costStatus: null,
+        rawResponseFile: savedRow.rawResponseFile,
+        rawImageFile: savedRow.rawImageFile,
+        cropPath: null,
+        outsideAuthorizedMaxDelta: pipeline.outsideAuthorizedMaxDelta,
+        alphaMaxDelta: pipeline.alphaMaxDelta,
+        outputDigest: record.localDigest,
+        localDigest: record.localDigest,
+        unchangedWhenNotTriggered: true,
+      });
+      continue;
+    }
+
+    renderedCount += 1;
+    const bankDir = await resolveRecordBankDir(record, banksDir, pathGuard);
+    const [cleanNative, markedNative, inkNative, shadowNative] = await Promise.all([
+      readImageRgba(await pathGuard.resolveDevPath(join(bankDir, 'clean.png'))),
+      readImageRgba(await pathGuard.resolveDevPath(join(bankDir, 'marked.png'))),
+      readImageRgba(await pathGuard.resolveDevPath(join(bankDir, 'ink.png'))),
+      readImageRgba(await pathGuard.resolveDevPath(join(bankDir, 'oracle-shadow.png'))),
+    ]);
+    const localNative = record.nativeWidth === record.workingWidth && record.nativeHeight === record.workingHeight
+      ? workingLocal
+      : await readImageRgba(await pathGuard.resolveDevPath(join(baselineDir, record.id, 'native-local.png')));
+    const generatedNative = replayGeneratedToNative(
+      markedNative,
+      working,
+      pipeline.generatedWorking,
+      matte,
+      completedAlpha,
+    );
+    const genScore = scoreTruth(cleanNative, markedNative, generatedNative, inkNative, shadowNative, record.roi);
+    const accepted = pipeline.selection.winner === 'paid';
+    const isBetter = genScore.loss < record.localScore.loss - 1e-6;
+    if (accepted && isBetter) acceptedAndBetter += 1;
+    else if (accepted && !isBetter) acceptedAndWorse += 1;
+    else if (!accepted && isBetter) rejectedAndBetter += 1;
+    else rejectedAndWorse += 1;
+
+    const chosenNative = accepted ? generatedNative : localNative;
+    const chosenLoss = accepted ? genScore.loss : record.localScore.loss;
+    oracleLossSum += Math.min(record.localScore.loss, genScore.loss);
+    const igSelChoseRight = accepted
+      ? genScore.loss <= record.localScore.loss + 1e-6
+      : record.localScore.loss <= genScore.loss + 1e-6;
+
+    let cropPath: string | null = null;
+    if (accepted) {
+      const absCropPath = await pathGuard.resolveDevPath(join(cropsDir, `${record.id}.png`), true);
+      await writeAcceptedCropSheet(absCropPath, record.roi, cleanNative, markedNative, localNative, generatedNative);
+      cropPath = absCropPath;
+    }
+
+    caseResults.push({
+      id: record.id,
+      bank: record.bank,
+      family: record.family,
+      split: record.split,
+      aboveScreen: record.aboveScreen,
+      oracleFloorLoss: record.oracleFloorLoss,
+      triggerFired: true,
+      triggerReasons: decision.reasons,
+      triggerScore: decision.score,
+      dispatched: true,
+      status: accepted ? 'live-accepted' : 'live-kept-local',
+      failureReason: null,
+      localLoss: round4(record.localScore.loss),
+      generatedLoss: round4(genScore.loss),
+      chosenLoss: round4(chosenLoss),
+      igSelWinner: pipeline.selection.winner,
+      igSelReason: pipeline.selection.reason,
+      igSelImprovement: pipeline.selection.improvement,
+      igSelChoseRight,
+      spendMicros: 0,
+      spendUsd: 0,
+      costStatus: null,
+      rawResponseFile: savedRow.rawResponseFile,
+      rawImageFile: savedRow.rawImageFile,
+      cropPath,
+      outsideAuthorizedMaxDelta: pipeline.outsideAuthorizedMaxDelta,
+      alphaMaxDelta: pipeline.alphaMaxDelta,
+      outputDigest: rehearsalRasterDigest(chosenNative),
+      localDigest: record.localDigest,
+      unchangedWhenNotTriggered: true,
+    });
+    console.log(
+      `[replay-saved] ${record.id.padEnd(38)} local=${record.localScore.loss.toFixed(2).padStart(6)} `
+      + `gen=${genScore.loss.toFixed(2).padStart(6)} dL=${(record.localScore.loss - genScore.loss).toFixed(2).padStart(7)} `
+      + `win=${pipeline.selection.winner.padEnd(5)} rsn=${pipeline.selection.reason.padEnd(26)} `
+      + `dQ=${pipeline.selection.improvement.toFixed(4).padStart(7)} right=${String(igSelChoseRight)}`,
+    );
+  }
+
+  const nTest = caseResults.length;
+  const meanLocalLoss = caseResults.reduce((s, c) => s + c.localLoss, 0) / Math.max(1, nTest);
+  const meanChosenLoss = caseResults.reduce((s, c) => s + c.chosenLoss, 0) / Math.max(1, nTest);
+  const meanOracleFloorLoss = caseResults.reduce((s, c) => s + c.oracleFloorLoss, 0) / Math.max(1, nTest);
+  const lossDelta = meanLocalLoss - meanChosenLoss;
+  const oracleMeanChosenLoss = oracleLossSum / Math.max(1, nTest);
+  const oracleLossDelta = meanLocalLoss - oracleMeanChosenLoss;
+  const triggeredRows = caseResults.filter(c => c.triggerFired);
+  const nonTriggeredRows = caseResults.filter(c => !c.triggerFired);
+  const evaluatedIgSel = caseResults.filter(c => c.igSelChoseRight !== null && c.generatedLoss !== null);
+
+  const report: RemgenReplaySavedReport = Object.freeze({
+    savedDir,
+    fitMetrics,
+    testMetrics,
+    shamControls: Object.freeze({
+      total: shamEval.total,
+      triggered: shamEval.triggered,
+      drifted: shamEval.drifted,
+    }),
+    testSummary: Object.freeze({
+      totalCases: nTest,
+      triggeredCases: triggeredRows.length,
+      dispatchedCases: savedDispatchedCount,
+      acceptedCases: caseResults.filter(c => c.igSelWinner === 'paid').length,
+      igSelChoseRightCount: evaluatedIgSel.filter(c => c.igSelChoseRight).length,
+      igSelEvaluatedCount: evaluatedIgSel.length,
+      meanLocalLoss: round4(meanLocalLoss),
+      meanChosenLoss: round4(meanChosenLoss),
+      meanOracleFloorLoss: round4(meanOracleFloorLoss),
+      lossDelta: round4(lossDelta),
+      shareOf740FloorClosed: round4(lossDelta / REMGEN_IRREDUCIBLE_FLOOR),
+      shareOfTestFloorClosed: round4(lossDelta / Math.max(1e-6, meanOracleFloorLoss)),
+      triggeredMeanLocalLoss: triggeredRows.length > 0
+        ? round4(triggeredRows.reduce((s, c) => s + c.localLoss, 0) / triggeredRows.length)
+        : 0,
+      triggeredMeanChosenLoss: triggeredRows.length > 0
+        ? round4(triggeredRows.reduce((s, c) => s + c.chosenLoss, 0) / triggeredRows.length)
+        : 0,
+      nonTriggeredUnchangedCount: nonTriggeredRows.filter(c => c.outputDigest === c.localDigest).length,
+      nonTriggeredTotalCount: nonTriggeredRows.length,
+    }),
+    confusion: Object.freeze({
+      savedDispatchedCount,
+      renderedCount,
+      providerFailedCount,
+      guardRejectedCount,
+      acceptedAndBetter,
+      acceptedAndWorse,
+      rejectedAndBetter,
+      rejectedAndWorse,
+      oracleMeanChosenLoss: round4(oracleMeanChosenLoss),
+      oracleLossDelta: round4(oracleLossDelta),
+      oracleShareOf740FloorClosed: round4(oracleLossDelta / REMGEN_IRREDUCIBLE_FLOOR),
+    }),
+    cases: Object.freeze(caseResults),
+  });
+
+  const reportPath = await pathGuard.resolveDevPath(join(outDir, 'replay-report.json'), true);
+  await writeFile(reportPath, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
+  console.log(
+    `Replay saved done ($0): rendered=${renderedCount}/${savedDispatchedCount} `
+    + `(providerFailed=${providerFailedCount}, guardRejected=${guardRejectedCount}) `
+    + `accBetter=${acceptedAndBetter} accWorse=${acceptedAndWorse} rejBetter=${rejectedAndBetter} rejWorse=${rejectedAndWorse} `
+    + `TEST mean ${report.testSummary.meanLocalLoss.toFixed(2)} -> ${report.testSummary.meanChosenLoss.toFixed(2)} `
+    + `(delta=${report.testSummary.lossDelta.toFixed(2)}, shareOf7.40=${(report.testSummary.shareOf740FloorClosed * 100).toFixed(1)}%, `
+    + `oracleShareOf7.40=${(report.confusion.oracleShareOf740FloorClosed * 100).toFixed(1)}%) `
+    + `nonTrigUnchanged=${report.testSummary.nonTriggeredUnchangedCount}/${report.testSummary.nonTriggeredTotalCount} `
+    + `shamDrift=${report.shamControls.drifted}/${report.shamControls.total}`,
+  );
+  return report;
+}
+
 async function runReplayCropsStage(options: {
   baselineDir: string;
   outDir: string;
@@ -1928,6 +2504,7 @@ async function main(): Promise<void> {
       stage: { type: 'string' },
       banks: { type: 'string', default: '.tmp/remgen/banks' },
       baseline: { type: 'string', default: '.tmp/remgen/baseline' },
+      'saved-dir': { type: 'string', default: '.tmp/remgen/saved-live' },
       out: { type: 'string', default: '.tmp/remgen/pilot-out' },
       csv: { type: 'string', default: 'docs/engine-loop/error-budget-cases.csv' },
       split: { type: 'string', default: 'all' },
@@ -1972,6 +2549,22 @@ async function main(): Promise<void> {
     });
     return;
   }
+  if (values.stage === 'audit-fit') {
+    await runAuditFitStage({
+      baselineDir: values.baseline,
+      banksDir: values.banks,
+    });
+    return;
+  }
+  if (values.stage === 'replay-saved') {
+    await runReplaySavedStage({
+      baselineDir: values.baseline,
+      banksDir: values.banks,
+      savedDir: values['saved-dir'],
+      outDir: values.out,
+    });
+    return;
+  }
   if (values.stage === 'replay-crops') {
     await runReplayCropsStage({
       baselineDir: values.baseline,
@@ -1979,7 +2572,7 @@ async function main(): Promise<void> {
     });
     return;
   }
-  throw new Error('Specify --stage baseline | validate | dry-run | live | replay-crops.');
+  throw new Error('Specify --stage baseline | validate | audit-fit | replay-saved | dry-run | live | replay-crops.');
 }
 
 const isEntrypoint = process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
