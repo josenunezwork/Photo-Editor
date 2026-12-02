@@ -487,8 +487,56 @@ it('moves only the selected scalar for intensity, lightness and shadow softness'
   const softened = interpret(request('softer shadow', shadow.graph, shadow.result.brief, 2, { ...shadow.conversation, steeringTrail: [] }));
   expect(softened.graph.operations).toEqual([expect.objectContaining({ kind: 'floor-shadow', strengthPermille: 500, softnessPermille: 1601 })]);
   const step = { text: 'softer shadow', before: shadow.graph, after: softened.graph };
-  const reversed = interpret(request('too far, back off slightly', softened.graph, softened.brief, 3, {
+  const reverse = (text: string) => interpret(request(text, softened.graph, softened.brief, 3, {
     ...shadow.conversation, lastStep: { before: step.before, after: step.after }, steeringTrail: [step],
   }));
-  expect(reversed.graph.operations).toEqual([expect.objectContaining({ kind: 'floor-shadow', strengthPermille: 500, softnessPermille: 1301 })]);
+  expect(reverse('too far, back off').graph.operations).toEqual([expect.objectContaining({ kind: 'floor-shadow', strengthPermille: 500, softnessPermille: 1301 })]);
+  expect(reverse('too far, back off slightly').graph.operations).toEqual([expect.objectContaining({ kind: 'floor-shadow', strengthPermille: 500, softnessPermille: 1451 })]);
+});
+
+describe('"too far, back off" after the person moved the draft by hand', () => {
+  const warmthGraph = (temperaturePermille: number, extra: CreativeAssignmentGraphV1['operations'] = []): CreativeAssignmentGraphV1 => ({
+    ...EMPTY, operations: [...extra, { kind: 'temperature', instanceId: 'warmth', scope: { kind: 'whole-photo' }, temperaturePermille, tintPermille: 0 }],
+  });
+  const opening = { text: 'make it warmer', before: EMPTY, after: warmthGraph(120) };
+  const conversationOf = (trail: readonly (typeof opening)[]): CreativeAssignmentConversationV1 => ({
+    lastChange: { before: opening.before, after: opening.after, wordings: [opening.text] },
+    lastStep: { before: (trail.at(-1) ?? opening).before, after: (trail.at(-1) ?? opening).after },
+    steeringTrail: trail,
+  });
+  const say = (text: string, graph: CreativeAssignmentGraphV1, trail: readonly (typeof opening)[]) =>
+    interpretCreativeAssignmentLocallyV1(request(text, graph, undefined, 2, conversationOf(trail)));
+  const warmthAfter = (result: ReturnType<typeof say>) => result.code === 'interpreted' ? temperature(result.graph) : null;
+  const clarifies = (result: ReturnType<typeof say>) => result.code === 'interpreted'
+    && result.brief.clauses.some(clause => clause.support === 'needs-clarification')
+    && result.brief.clauses.every(clause => clause.operation === null);
+
+  it('backs off an untouched draft exactly as before', () => {
+    expect(warmthAfter(say('too far, back off', warmthGraph(120), [opening]))).toBe(60);
+  });
+
+  it('backs off part of the person\'s own change, exactly as if Ask had made it', () => {
+    const backedOff = warmthAfter(say('too far, back off', warmthGraph(200), [opening]));
+    expect(backedOff).toBeGreaterThan(120);
+    expect(backedOff).toBeLessThan(200);
+    const askMadeIt = { text: 'warmer', before: warmthGraph(120), after: warmthGraph(200) };
+    expect(backedOff).toBe(warmthAfter(say('too far, back off', warmthGraph(200), [opening, askMadeIt])));
+  });
+
+  it('backs off less when asked to back off slightly', () => {
+    const plain = warmthAfter(say('too far, back off', warmthGraph(200), [opening]))!;
+    const slight = warmthAfter(say('too far, back off slightly', warmthGraph(200), [opening]))!;
+    expect(slight).toBeGreaterThan(plain);
+    expect(slight).toBeLessThan(200);
+  });
+
+  it('asks rather than invents a step when there is no trail under the person\'s change', () => {
+    expect(clarifies(say('too far, back off', warmthGraph(200), []))).toBe(true);
+  });
+
+  it('asks rather than invents a step when the person changed a different operation than the trail', () => {
+    const exposureByHand = warmthGraph(120, after('Make it brighter').graph.operations);
+    expect(exposureByHand.operations.map(operation => operation.kind)).toEqual(['exposure', 'temperature']);
+    expect(clarifies(say('too far, back off', exposureByHand, [opening]))).toBe(true);
+  });
 });

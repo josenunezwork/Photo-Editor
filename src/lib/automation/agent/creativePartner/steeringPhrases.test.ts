@@ -8,7 +8,8 @@ describe('comparative steering', () => {
     expect(readComparativeSteeringV1('softer shadow')).toEqual({ axis: 'shadow-softness', direction: 1, small: false });
     expect(readComparativeSteeringV1('darker')).toEqual({ axis: 'lightness', direction: -1, small: false });
     expect(readComparativeSteeringV1('less intense')).toEqual({ axis: 'intensity' });
-    expect(readComparativeSteeringV1('too far, back off slightly')).toEqual({ axis: 'reverse' });
+    expect(readComparativeSteeringV1('too far, back off slightly')).toEqual({ axis: 'reverse', small: true });
+    expect(readComparativeSteeringV1('too far, back off')).toEqual({ axis: 'reverse', small: false });
     expect(readComparativeSteeringV1('darker background')).toBeNull();
     expect(readComparativeSteeringV1('warmer by 20')).toBeNull();
   });
