@@ -9,6 +9,7 @@ import { analyzePartSurface, buildScenePartBounds } from '@/lib/automation/gener
 import { createScenePartMaskHandle } from '@/lib/automation/generalImage/sceneModelBuilder';
 import type { GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { encodePngBytes, readImageRgba } from '../engine-eval/imageIo';
+import { resolveIsolatedPython } from '../gate/pythonRuntime.mjs';
 import type { SingleCallPayload } from '../engine-eval/imggenCoreFlowPilot';
 import { outsideWrites } from '../engine-eval/removalMaskAtlas';
 import { removeCatalogueClassCascade, routeCatalogueRemoval } from './catalogueRemovalCascade';
@@ -88,7 +89,7 @@ it('reaches the native catalogue runner with registered cases and preserves all 
   const run = vi.spyOn(engine, 'runCatalogueRemoval');
   const ledger = vi.spyOn(spend, 'openCleanPlateLedger');
   try {
-    await execute('python3', ['-B', 'scripts/catalogue/cohortTextTests.py', '--prepare', base], { timeout: 10_000 });
+    await execute(resolveIsolatedPython(), ['-B', 'scripts/catalogue/cohortTextTests.py', '--prepare', base], { timeout: 10_000 });
     // Only the named census inputs are eligible, even when the input directory holds other material.
     await writeFile(join(input, 'unlisted.png'), 'not a census image');
     const result = await removeCatalogueClassCascade(input, out, census, 'example-text', 'local-test');
@@ -282,7 +283,7 @@ row = load(out / 'mask-plan.json')['rows'][1]
 decision = load(out / 'cascade-routing.json')['cases'][row['case']['id']]
 cascade_candidate(out, row, dict(decision, candidateSha256=candidate_hash))
 `;
-    await expect(execute('python3.11', ['-I', '-B', '-c', checkPublication, out, cleanPlateDigest(unsafeBytes)]))
+    await expect(execute(resolveIsolatedPython(), ['-I', '-B', '-c', checkPublication, out, cleanPlateDigest(unsafeBytes)]))
       .rejects.toThrow('Cascade candidate changed locked native pixels');
     console.info(`Cascade reach: 1 Class H hold, 1 sibling publication, 1 local failure, 1 mocked plate audited at ${width * height} pixels, 1 protected-pixel publication rejection`);
   } finally {

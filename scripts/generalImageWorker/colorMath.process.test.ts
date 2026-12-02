@@ -1,12 +1,13 @@
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
+import { resolveIsolatedPython } from '../gate/pythonRuntime.mjs';
 import {
   deltaE2000Lab, labToLinearRgb, linearLuma709, linearRgbToOklab, linearToSrgb, oklabToLinearRgb,
   oklabToOklch, oklchToOklab, SRGB8_TO_LINEAR, srgb8ToLab, srgbLuma601, srgbLuma709,
 } from '@/lib/marketplace/color';
 
-const python = 'python3';
+const python = resolveIsolatedPython();
 const hasNumpy = spawnSync(python, ['-IB', '-c', 'import numpy'], { stdio: 'ignore' }).status === 0;
 const peer = fileURLToPath(new URL('./colorMath.py', import.meta.url));
 const parityProbe = `

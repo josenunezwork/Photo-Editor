@@ -8,6 +8,7 @@ import { lstat, mkdir, open, readFile, realpath } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { resolveIsolatedPython } from '../gate/pythonRuntime.mjs';
 
 const revisionFormat = /^[a-f0-9]{40}$/;
 const families = ['text', 'logo', 'badge', 'sticker', 'caption', 'engraving', 'sham'] as const;
@@ -80,7 +81,7 @@ function qualificationLedger() {
 
 function measureScore(input: { readonly base: string; readonly revision: string; readonly box: Box;
   readonly clean: Uint8Array; readonly marked: Uint8Array }): Score {
-  const result = spawnSync(process.env.ENGINE_GUARD_PYTHON ?? 'python3', ['-B', join(here, 'qualifiedTruthWorker.py')], {
+  const result = spawnSync(resolveIsolatedPython(), ['-B', join(here, 'qualifiedTruthWorker.py')], {
     input: JSON.stringify({ ...input, clean: Buffer.from(input.clean).toString('base64'), marked: Buffer.from(input.marked).toString('base64') }),
     encoding: 'utf8', maxBuffer: 16_384, timeout: 120_000, stdio: ['pipe', 'pipe', 'pipe'],
   });

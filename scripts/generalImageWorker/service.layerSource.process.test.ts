@@ -1,4 +1,5 @@
 import { execFile, spawn } from 'node:child_process';
+import { resolveIsolatedPython } from '../gate/pythonRuntime.mjs';
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { createServer } from 'node:net';
@@ -120,7 +121,7 @@ function createRealPythonRunner(options: { readonly includeLama?: boolean; reado
       if (!prepared) {
         return { kind: 'refused', diagnostic: { stage: 'compile', code: 'resource-limit', exceptionClass: null, programLine: null } };
       }
-      const child = execFileAsync('python3', ['-I', '-c', PYTHON_BOOTSTRAP], {
+      const child = execFileAsync(resolveIsolatedPython(), ['-I', '-c', PYTHON_BOOTSTRAP], {
         maxBuffer: 32 * 1024 * 1024,
         signal,
       });
@@ -405,7 +406,7 @@ describe.skipIf(!existsSync(receiptPhotos))('grounding receipt replays through t
   it.each(groundingReceiptReplays)('$taskId reaches a draft and shows the unconfirmed target in ordinary review', async replay => {
     // Run receipts preserve Source parameters and layer IDs but omit the queries and matte algebra.
     const photo = await resolveSafeDevPhotoPath(resolve(receiptPhotos, replay.photo));
-    const bytes = await execFileAsync('python3', ['-c', [
+    const bytes = await execFileAsync(resolveIsolatedPython(), ['-I', '-c', [
       'import struct, sys',
       'from PIL import Image',
       'im = Image.open(sys.argv[1]).convert("RGBA")',

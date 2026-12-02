@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { resolveIsolatedPython } from '@/../scripts/gate/pythonRuntime.mjs';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from './pixels';
 import { GENERAL_IMAGE_FINDING_SCOPE_LIMITS as LIMITS, GENERAL_IMAGE_REPAIR_PERSON_MARGIN_PX, buildGeneralImageVerifiedCleanMask, deriveCompositeSubjectSeamBoxes, deriveGeneralImageFindingScopedMask, expandCompositeGroundingFindingBoxes, expandRepeatedPartFindingBoxes, generalImageFindingReach, generalImageMaskCoverageRatio, generalImageMaskRing, generalImageOpenFindingBoxMetadata, generalImageOpenFindingBoxes, generalImageVerifiedCleanBoxes, resolveGeneralImageFindingScope, subtractDilatedPersonMasks, trimRectsOutsidePersonMasks } from './findingScopedFootprint';
 import type { GeneralImageQualityFinding } from './qualityEvidenceTypes';
@@ -414,7 +415,7 @@ describe('finding-scoped repair footprint', () => {
     if (!t11Path || !t12Path) return;
 
     const loadRgba = (path: string) => {
-      const raw = execFileSync('python3', ['-c', 'import sys; from PIL import Image; sys.stdout.buffer.write(Image.open(sys.argv[1]).convert("RGBA").tobytes())', path], { maxBuffer: 20_000_000 });
+      const raw = execFileSync(resolveIsolatedPython(), ['-I', '-c', 'import sys; from PIL import Image; sys.stdout.buffer.write(Image.open(sys.argv[1]).convert("RGBA").tobytes())', path], { maxBuffer: 20_000_000 });
       return encodeGeneralImagePixels(1000, 1000, new Uint8Array(raw))!;
     };
 

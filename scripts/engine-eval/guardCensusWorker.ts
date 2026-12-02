@@ -1,6 +1,7 @@
 /** Run the local measured-removal and donor census on resolved real replay crops. */
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { resolveIsolatedPython } from '../gate/pythonRuntime.mjs';
 import { adaptResolveMatteForRunner } from '@/automationRuntime/generalImage/layerProgramFlow';
 import { sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
 import { projectWriteScope } from '@/lib/automation/generalImage/matteExpr';
@@ -40,7 +41,7 @@ export function replayWorkerInput(id: string, working: Raster, atlas: PartAtlas)
 export function censusWorkerRows(inputs?: readonly NonNullable<ReturnType<typeof replayWorkerInput>>[]): WorkerProbeRow[] {
   const workerScript = fileURLToPath(new URL('./neighbour_attack_harness.py', import.meta.url));
   const args = inputs ? ['--replay-stdin'] : ['--only-reviews', '--json'];
-  const worker = spawnSync(process.env.ENGINE_GUARD_PYTHON ?? 'python3', ['-I', workerScript, ...args], {
+  const worker = spawnSync(resolveIsolatedPython(), ['-I', workerScript, ...args], {
     input: inputs ? JSON.stringify(inputs) : undefined, encoding: 'utf8', maxBuffer: 4 * 1024 * 1024,
   });
   if (worker.error || (worker.status !== 0 && worker.status !== 1) || !worker.stdout.trim()) {
