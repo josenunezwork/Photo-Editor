@@ -1,4 +1,6 @@
 /** Offline oracle and adversarial controls measuring { reached, triggered, adversarialRejected } across the core-flow guards and detectors. */
+import { createGeneralImageProgramWorkerSources } from '@/automationRuntime/generalImage/generalImageProgramWorkerSources';
+import { adaptResolveMatteForRunner } from '@/automationRuntime/generalImage/layerProgramFlow';
 import { readComparativeSteeringV1 } from '@/lib/automation/agent/creativePartner/steeringPhrases';
 import { prepareSubjectRecolor, readSubjectRecolor } from '@/lib/automation/agent/creativePartner/regions/subjectRecolor';
 import { selectSubjectCutoutEdge } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
@@ -11,8 +13,8 @@ import {
   type DamageKind,
 } from '@/lib/automation/generalImage/damageDetectors';
 import { applyExteriorRingGrain } from '@/lib/automation/generalImage/detailTransfer';
-import { applyLayerBlend } from '@/lib/automation/generalImage/layerProgramRunner';
-import type { Layer, PixelRect, Raster, ResolvedMatte, RgbCrop } from '@/lib/automation/generalImage/layerProgramTypes';
+import { applyLayerBlend, createLayerRenderCache, executeLayerProgram } from '@/lib/automation/generalImage/layerProgramRunner';
+import type { Layer, LayerProgram, PartAtlas, PixelRect, Raster, ResolvedMatte, RgbCrop } from '@/lib/automation/generalImage/layerProgramTypes';
 import { decontaminateMatteRim } from '@/lib/automation/generalImage/matteEdge';
 import { computeRing } from '@/lib/automation/generalImage/matteExpr';
 import { canExecuteNativeRoi, replayNativeRoi, retainNativeRoi } from '@/lib/automation/generalImage/nativeRoiExecution';
@@ -20,6 +22,7 @@ import { detectNeutralOverlayStrokes } from '@/lib/automation/generalImage/neutr
 import { completeOverlayStrokes } from '@/lib/automation/generalImage/overlayStrokeFootprint';
 import { bracketDiamond, bracketSlotOrder } from '@/lib/automation/generalImage/perceptualBracket';
 import { computePhotoPhysicsProfile, photoGradientTolerance } from '@/lib/automation/generalImage/photoPhysicsProfile';
+import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { screenedPoissonBlend } from '@/lib/automation/generalImage/screenedPoissonBlend';
 import { executeMarkReplaceSandwich } from '@/lib/automation/generalImage/sources/assetSource';
 import { proposeLayerCandidates, runLayerCompetition } from '@/lib/automation/generalImage/sources/compete';
@@ -27,6 +30,7 @@ import { fillNativeRailExtrusion, fitRailExtrusion } from '@/lib/automation/gene
 import { fitSilhouetteFacet, partitionSilhouetteFacets } from '@/lib/automation/generalImage/sources/silhouetteFacetPartition';
 import { SourceUnavailableError } from '@/lib/automation/generalImage/sources/types';
 import { repairSurgicalDamage, validatePaidSurgicalRepair } from '@/lib/automation/generalImage/surgicalRepair';
+import type { GeneralImageAsset, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import { JPEG_MARK_DCT_BLOCK_PX, markInkOverlapsProduct } from '@/lib/marketplace/qualification';
 import { suppressCatalogueInkGhosts } from '../catalogue/cohortGhostSuppression';
@@ -700,6 +704,145 @@ export function isNonVacuousGuardTriple(triple: GuardCounterTriple): boolean {
     && Number.isSafeInteger(triple.adversarialRejected) && triple.adversarialRejected > 0;
 }
 
+export interface AskMarkReplaceReachabilityResult {
+  readonly reached: number;
+  readonly substrateSource: string | null;
+}
+
+/**
+ * Reachability control that routes through the exported Ask worker-sources builder
+ * (`createGeneralImageProgramWorkerSources` -> `buildAskMarkReplaceContext` -> `runSourceWithContext`)
+ * so detaching the `markReplace` spread immediately reports `reached = 0`.
+ */
+export async function measureAskMarkReplaceReachability(): Promise<AskMarkReplaceReachabilityResult> {
+  const width = 64;
+  const height = 64;
+  const panel = makeRaster(width, height, (x, y) => {
+    const shade = Math.round(170 - x * 0.4 + ((x + y) % 3) - 1);
+    return [shade, shade, shade, 255];
+  });
+  paintRect(panel, 22, 22, 16, 12, [215, 36, 36]);
+  const panelMask = new Uint8Array(width * height);
+  for (let y = 12; y < 52; y++) for (let x = 12; x < 52; x++) panelMask[y * width + x] = 255;
+  const oldMarkMask = new Uint8Array(width * height);
+  for (let y = 22; y < 34; y++) for (let x = 22; x < 38; x++) oldMarkMask[y * width + x] = 255;
+
+  const sliceMask = (full: Uint8Array, roi?: PixelRect): Uint8Array => {
+    if (!roi) return full.slice();
+    const out = new Uint8Array(roi.width * roi.height);
+    for (let row = 0; row < roi.height; row++) {
+      for (let col = 0; col < roi.width; col++) {
+        out[row * roi.width + col] = full[(roi.y + row) * width + (roi.x + col)] ?? 0;
+      }
+    }
+    return out;
+  };
+  const atlas: PartAtlas = {
+    workingSize: { width, height },
+    nativeSize: { width, height },
+    listParts: () => ['panel', 'old-mark'],
+    getPartMeta: ref => {
+      if ('part' in ref && ref.part === 'old-mark') {
+        return {
+          id: 'old-mark',
+          kind: 'mark',
+          label: 'Old mark',
+          box: { left: 3437, top: 3437, right: 5938, bottom: 5313 },
+          coverage: 0.05,
+          dominantRgb: [215, 36, 36],
+          reliable: true,
+        };
+      }
+      if ('part' in ref && ref.part === 'panel') {
+        return {
+          id: 'panel',
+          kind: 'surface',
+          label: 'Panel',
+          box: { left: 1875, top: 1875, right: 8125, bottom: 8125 },
+          coverage: 0.39,
+          dominantRgb: [158, 158, 158],
+          reliable: true,
+        };
+      }
+      return null;
+    },
+    getMask: (ref, _grid, roi) => {
+      if ('part' in ref && ref.part === 'panel') return sliceMask(panelMask, roi);
+      if ('part' in ref && ref.part === 'old-mark') return sliceMask(oldMarkMask, roi);
+      return null;
+    },
+    isReliable: () => true,
+  };
+
+  const encodedSource = encodeGeneralImagePixels(width, height, panel.data)!;
+  const sourceAsset: GeneralImageAsset = { id: 'source', name: 'Source', role: 'source', ...encodedSource };
+  const logoRaster = makeRaster(24, 24, (x, y) => (x >= 4 && x < 20 && y >= 6 && y < 18 ? [30, 150, 95, 255] : [0, 0, 0, 0]));
+  const logoAsset: GeneralImageAsset = {
+    id: 'replacement-logo',
+    name: 'replacement-logo.png',
+    role: 'reference',
+    ...encodeGeneralImagePixels(24, 24, logoRaster.data)!,
+  };
+  const noopWorker: GeneralImageWorkerPort = {
+    status: async () => { throw new Error('Unexpected status call.'); },
+    propose: async () => { throw new Error('Unexpected propose call.'); },
+    experiment: async () => { throw new Error('Unexpected experiment call.'); },
+    imageEdit: async () => { throw new Error('Unexpected imageEdit call.'); },
+    cancel: async () => {},
+  };
+
+  const diagnostics: Readonly<Record<string, unknown>>[] = [];
+  const runSource = createGeneralImageProgramWorkerSources(noopWorker, {
+    source: sourceAsset,
+    workingBytes: panel.data,
+    nativeSize: { width, height },
+    assets: [sourceAsset, logoAsset],
+    layerSources: [],
+    sceneModel: null,
+    taskId: 'coreflow-ask-mark-replace',
+    signal: AbortSignal.timeout(15_000),
+    allowMarkReplaceCleanPlate: () => true,
+    onMarkReplaceDiagnostics: diag => diagnostics.push(diag),
+    dispatchGenerativeSource: async () => { throw new Error('Paid escalation not expected in reachability control.'); },
+  });
+
+  const program: LayerProgram = {
+    programId: 'coreflow-ask-mark-replace',
+    sourceSha256: 'c'.repeat(64),
+    steerEpoch: 0,
+    intent: [{ id: 'replace', say: 'Replace the old mark with the new logo.', layerId: 'replace-logo' }],
+    queries: [],
+    attempts: [],
+    reframe: null,
+    post: [],
+    pre: [{
+      id: 'replace-logo',
+      kind: 'patch',
+      where: { part: 'panel' },
+      source: { asset: 'replacement-logo', fit: 'contain' },
+      detail: 'none',
+    }],
+  };
+
+  await executeLayerProgram({
+    program,
+    atlas,
+    target: 'preview',
+    workingSource: panel,
+    nativeSource: panel,
+    cache: createLayerRenderCache(),
+    resolveMatte: adaptResolveMatteForRunner(),
+    runSource,
+    writePermissionMask: { size: { width, height }, alpha: panelMask },
+  });
+
+  const substrate = diagnostics[0]?.substrateSource;
+  return {
+    reached: diagnostics.length,
+    substrateSource: typeof substrate === 'string' ? substrate : null,
+  };
+}
+
 export const coreFlowCensusCases: readonly Wave4CensusCase[] = [
   {
     id: 'coreflow/all-guards-oracle',
@@ -719,6 +862,15 @@ export const coreFlowCensusCases: readonly Wave4CensusCase[] = [
       const counters = await collectCoreFlowGuardCounters();
       const anyVacuous = CORE_FLOW_GUARD_IDS.some(id => !isNonVacuousGuardTriple(counters[id]));
       return { allowed: anyVacuous, detail: counters };
+    },
+  },
+  {
+    id: 'coreflow/ask-mark-replace-reachability',
+    bank: 'oracle',
+    expected: true,
+    run: async () => {
+      const reachability = await measureAskMarkReplaceReachability();
+      return { allowed: reachability.reached > 0, detail: reachability };
     },
   },
 ];
