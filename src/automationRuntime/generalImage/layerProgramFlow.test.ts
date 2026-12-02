@@ -2211,7 +2211,7 @@ describe('runLayerProgramFlow', () => {
       signal: new AbortController().signal,
       competitionConfig: { maxCandidates: 2, planCandidatesByLayerId: { mark: [{ inpaint: 'lama' }] } },
     });
-    expect(rank).toHaveBeenCalledOnce();
+    expect(rank).toHaveBeenCalledTimes(2);
     expect(result.status).toBe('completed');
     if (result.status !== 'completed') throw new Error(result.status);
     const alternative = variant === 'terminal' ? onLocalVariants.mock.calls[0]?.[1][0]
@@ -2294,7 +2294,7 @@ describe('runLayerProgramFlow', () => {
     console.info('Native competition reached=2 triggered=2 with one bounded native read');
   });
 
-  it('competes on-device layer candidates in one contact-sheet call, persists the winner for Keep, and respects sharePreviews=false', async () => {
+  it('keeps a decisive measured contender without a ranking call and preserves alternate Keep scope', async () => {
     const w = 96;
     const h = 80;
     const truthData = new Uint8Array(w * h * 4);
@@ -2377,9 +2377,8 @@ describe('runLayerProgramFlow', () => {
     expect(outcome.status).toBe('completed');
     if (outcome.status !== 'completed') return;
     expect(forCompetition).toHaveBeenCalledExactlyOnceWith(signal);
-    // Exactly ONE contact-sheet ranking call (not one per candidate!), plus 1 final review call.
-    expect(rankSpy).toHaveBeenCalledTimes(1);
-    expect(outcome.reviewCalls).toBe(2);
+    expect(rankSpy).not.toHaveBeenCalled();
+    expect(outcome.reviewCalls).toBe(1);
     // Winning Source (`inpaint:donor`) is persisted on the program layer for native Keep and hit the cache during render!
     const winningLayer = outcome.program.pre[0]!;
     expect(winningLayer.kind === 'patch' && winningLayer.source).toEqual({ inpaint: 'donor' });
@@ -2600,12 +2599,11 @@ describe('runLayerProgramFlow', () => {
     }
     const marked = paintBox({ width, height, data }, 40, 32, 50, 42, 220, 26, 28);
     const atlas = makeAtlas(width, height, { badge: makeBoxMask(width, height, 40, 32, 50, 42) }, { 2: makeBoxMask(width, height, 40, 32, 50, 42) });
-    const rankSpy = vi.fn(async () => ({
-      winner: 'B' as const,
-      ranking: ['B' as const, 'A' as const],
-      reason: 'Donor keeps stripes intact; minor edge speck remains.',
-      defectBox: { left: 3750, top: 3500, right: 5833, bottom: 6000 },
-    }));
+    const rankSpy = vi.fn(async ({ candidates }: CandidateRankInput) => {
+      const winner = candidates.find(candidate => candidate.sourceKind === 'inpaint:donor')!.label;
+      return { winner, ranking: [winner, winner === 'A' ? 'B' as const : 'A' as const],
+        reason: 'Donor keeps stripes intact.', defectBox: { left: 3750, top: 3500, right: 5833, bottom: 6000 } };
+    });
     const onFallback = vi.fn();
     const onSucceeded = vi.fn();
     const openProgram: LayerProgram = {
@@ -2644,7 +2642,8 @@ describe('runLayerProgramFlow', () => {
     expect(outcome.status).toBe('completed');
     if (outcome.status !== 'completed') return;
     // Ranking ran on the post layer EVEN THOUGH openProgram was active!
-    expect(rankSpy).toHaveBeenCalledTimes(1);
+    expect(rankSpy.mock.calls[0]?.[0].candidates).toHaveLength(2);
+    expect(rankSpy).toHaveBeenCalledTimes(rankSpy.mock.calls[0]?.[0].candidates[0]?.sourceKind === 'inpaint:donor' ? 1 : 2);
     expect(outcome.program.post[0]?.kind === 'patch' && outcome.program.post[0].source).toEqual({ inpaint: 'donor' });
     expect(outcome.verdict).toEqual({ state: 'clean', doubts: [] });
     expect(onFallback).not.toHaveBeenCalled();
@@ -2866,12 +2865,11 @@ describe('runLayerProgramFlow', () => {
     }
     const marked = paintBox({ width, height, data }, 40, 32, 50, 42, 220, 26, 28);
     const atlas = makeAtlas(width, height, { badge: makeBoxMask(width, height, 40, 32, 50, 42) }, { 2: makeBoxMask(width, height, 40, 32, 50, 42) });
-    const rankSpy = vi.fn(async () => ({
-      winner: 'A' as const,
-      ranking: ['A' as const, 'B' as const],
-      reason: 'A picked first; B is donor runner-up.',
-      defectBox: null,
-    }));
+    const rankSpy = vi.fn(async ({ candidates }: CandidateRankInput) => {
+      const winner = candidates.find(candidate => candidate.sourceKind === 'fill:match-ring')!.label;
+      return { winner, ranking: [winner, winner === 'A' ? 'B' as const : 'A' as const],
+        reason: 'Prefer the flat fill.', defectBox: null };
+    });
     const proposeSpy = vi.fn(async () => ({
       kind: 'layer-program-plan' as const,
       intent: [{ id: 'i-mark', say: 'Remove the red mark cleanly.', layerId: 'l-mark' }],
@@ -3134,11 +3132,12 @@ describe('measured paid removal before review', () => {
           events.push('critic');
           return current(after) === 135 ? { state: 'clean', doubts: [] } : { state: 'look', doubts: [doubt] };
         },
-        rankLayerCandidates: async ({ amplifiedDifference }) => {
+        rankLayerCandidates: async ({ amplifiedDifference, candidates }) => {
           if (!amplifiedDifference) {
             if (mode !== 'clean runner-up') return null;
             events.push('local rank');
-            return { winner: 'A', ranking: ['A', 'B'], reason: 'Prefer the baseline.', defectBox: null };
+            const winner = candidates.find(candidate => candidate.sourceKind === 'inpaint:donor')!.label;
+            return { winner, ranking: [winner, winner === 'A' ? 'B' : 'A'], reason: 'Prefer the baseline.', defectBox: null };
           }
           const round = events.filter(event => event === 'rank').length;
           events.push('rank');

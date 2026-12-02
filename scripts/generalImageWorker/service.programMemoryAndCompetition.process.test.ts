@@ -707,9 +707,9 @@ describe('real loopback worker path: program memory safety, slider steering safe
         return {
           kind: 'layer-program-rank',
           decision: {
-            winner: 'B',
-            ranking: ['B', 'A'],
-            reason: 'Candidate B matches the stripes cleanly with only a tiny edge seam.',
+            winner: 'A',
+            ranking: ['A', 'B'],
+            reason: 'The left draft has only a tiny edge seam.',
             defectBox: { left: 4000, top: 4000, right: 6000, bottom: 6000 },
           },
         };
@@ -751,7 +751,7 @@ describe('real loopback worker path: program memory safety, slider steering safe
     });
 
     // Keep the wide, thin mark within the striped panel so the donor can compete without touching protected product.
-    // Three 380 px tiles still exceed the 1024 px preview width.
+    // Four native-grid tiles exceed the default 1024 px preview width.
     const largeStripedPhoto = makePhotoAsset({
       width: crossesProtectedPanel ? 460 : 680,
       height: 460,
@@ -762,7 +762,21 @@ describe('real loopback worker path: program memory safety, slider steering safe
     });
 
     const controller = createGeneralImageTaskController(client, makeCanvas(largeStripedPhoto), {
-      ...(review === 'skipped' ? { layerProgramHooks: { deriveChecks: () => [] } } : {}),
+      layerProgramHooks: {
+        ...(review === 'skipped' ? { deriveChecks: () => [] } : {}),
+        ...(!crossesProtectedPanel ? {
+          runSource: (source, crop) => {
+            const data = crop.data.slice();
+            for (let y = 0; y < crop.height; y++) for (let x = 0; x < crop.width; x++) {
+              const row = y + crop.roi.y;
+              const tone = 'inpaint' in source ? (row % 8 < 4 ? 142 : 106) + (x % 2 ? 12 : -12) : 124;
+              const offset = (y * crop.width + x) * 4;
+              data.set([tone, tone, tone, 255], offset);
+            }
+            return { ...crop, data };
+          },
+        } : {}),
+      },
     });
     await controller.start({
       goal: 'Remove the red mark from the striped surface.',
