@@ -2,6 +2,7 @@ import type { NativeRoiPatch } from '@/lib/automation/generalImage/nativeRoiExec
 import { isStructuralRemovalFill } from '@/lib/automation/generalImage/structuralRemovalFill';
 import { paidMarkSourceScope } from '@/lib/automation/generalImage/paidMarkFootprint';
 import { compositeDetailTransferPatch, sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
+import { memoizedPhotoPhysicsProfile } from '@/lib/automation/generalImage/photoPhysicsProfile';
 import type { DetailTransferMode, LayerEdgeReplay, StandardLayerEdgeReplay, Raster, ResolvedMatte, RgbCrop, RunSourceFn, Source } from '@/lib/automation/generalImage/layerProgramTypes';
 import { compositeMatteEdge, estimateMatteEdge, refineSilhouette } from '@/lib/automation/generalImage/matteEdge';
 import { computeRing, DEFAULT_MATTE_BAND_PX } from '@/lib/automation/generalImage/matteExpr';
@@ -103,6 +104,7 @@ export async function renderLayerSource(
         });
         const composited = compositeDetailTransferPatch({
           destination, roi: matte.roi, alpha, band: matte.band, patch, workingSource: crop, detail, excludeDetailMask,
+          physics: detail === 'match-grain' ? memoizedPhotoPhysicsProfile(destination) : undefined,
         });
         return { ...composited, patch, alpha };
       } catch (error) {
@@ -293,6 +295,7 @@ export async function renderLayerSource(
     workingSource: crop.width === patch.width && crop.height === patch.height ? crop : null,
     detail,
     excludeDetailMask,
+    physics: detail === 'match-grain' ? memoizedPhotoPhysicsProfile(destination) : undefined,
   });
   const isolation = matte.silhouetteProtection && detail === 'none' ? silhouetteBackdrop(source) : null;
   if (!isolation || !matte.silhouetteProtection) {
@@ -421,6 +424,7 @@ export function renderNativeMatchRing(
     patch,
     workingSource: crop.width === patch.width && crop.height === patch.height ? crop : null,
     detail,
+    physics: detail === 'match-grain' ? memoizedPhotoPhysicsProfile(destination) : undefined,
     inwardFeatherPx: 0,
   }).raster;
 }

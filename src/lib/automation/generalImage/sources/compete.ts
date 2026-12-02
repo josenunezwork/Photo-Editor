@@ -361,7 +361,7 @@ export function proposeLayerCandidates(
       pushCandidate('lama', Object.freeze({ inpaint: 'lama' as const }), 'Local LaMa inpainting.', 'none');
     }
     if (!options.prioritizeMeasuredRemoval) pushMeasuredRemoval();
-    pushCandidate('match-ring', Object.freeze({ fill: 'match-ring' as const }), 'Surround-matched shading fill.', 'none');
+    pushCandidate('match-ring', Object.freeze({ fill: 'match-ring' as const }), 'Surround-matched shading fill.', 'match-grain');
   } else if ('asset' in layer.source && (layer.source.fit === 'contain' || layer.source.fit === 'mark')) {
     pushCandidate('decal', Object.freeze({ ...layer.source, finish: 'decal' as const }), 'Decal finish with less substrate shading.');
   } else if (kind === 'composite' && 'op' in layer.source && layer.source.op === 'ground-composite') {

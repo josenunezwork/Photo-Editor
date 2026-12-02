@@ -113,6 +113,13 @@ function surfaceCompetition(
   });
 }
 
+it('proposes grain matching for match-ring and leaves the donor unmodified', () => {
+  const layer = { id: 'mark', kind: 'patch', where: { part: 'mark' }, source: { fill: 'match-ring' }, detail: 'none' } as const;
+  const proposals = proposeLayerCandidates(layer, { markRemovalAvailable: false });
+  expect(proposals.find(proposal => proposal.id === 'mark:match-ring')?.detail).toBe('match-grain');
+  expect(proposals.find(proposal => proposal.sourceKind === 'inpaint:donor')?.detail).toBe('none');
+});
+
 function keepSurface(
   native: Raster, matte: ResolvedMatte, candidate: RenderedLayerCandidate, limit?: Uint8Array, user?: Uint8Array,
 ) {
@@ -627,7 +634,9 @@ describe('per-layer on-device candidate competition (sources/compete)', () => {
       inpaintLamaAvailable: true,
       markRemovalAvailable: false,
     });
-    expect(proposals.map(p => p.sourceKind)).toEqual(['fill:match-ring', 'inpaint:donor', 'inpaint:lama']);
+    expect(proposals.map(p => [p.sourceKind, p.detail])).toEqual([
+      ['fill:match-ring', 'none'], ['inpaint:donor', 'none'], ['inpaint:lama', 'none'], ['fill:match-ring', 'match-grain'],
+    ]);
 
     // `runSource` runs real on-device `fill:match-ring` and real on-device `inpaint:donor`; `inpaint:lama` throws SourceUnavailableError.
     const measuredOnly = await runLayerCompetition({
@@ -641,7 +650,7 @@ describe('per-layer on-device candidate competition (sources/compete)', () => {
     });
     expect(measuredOnly).not.toBeNull();
     expect(measuredOnly!.refused.map(r => r.sourceKind)).toEqual(['inpaint:lama']);
-    expect(measuredOnly!.candidates).toHaveLength(2);
+    expect(measuredOnly!.candidates).toHaveLength(3);
     expect(measuredOnly!.winner.proposal.sourceKind).toBe('inpaint:donor');
     expect(measuredOnly!.usedReviewer).toBe(false);
 

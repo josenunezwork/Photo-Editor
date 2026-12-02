@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { deltaE2000Srgb8 } from '@/lib/automation/agent/agentColorDifference';
 import { percentileSorted, SRGB8_TO_LINEAR, encodeLinear } from '@/lib/marketplace/color';
-import { applyExteriorRingGrain, compositeDetailTransferPatch, measureOutsideMatteMaxDelta, resampleRgbaCatmullRom } from './detailTransfer';
+import { applyExteriorRingGrain, compositeDetailTransferPatch, measureOutsideMatteMaxDelta, resampleRgbaCatmullRom, sliceDestinationRoi } from './detailTransfer';
 import { renderNativeLayerProgramPublication } from './layerProgramKeep';
+import { computeRing } from './matteExpr';
+import { applyRetainedMaskedPatch } from './operationPlanRunner';
+import { renderLayerSource, renderNativeMatchRing } from './sources/layerSourceComposite';
 import { downsampleWholePhotoRgba } from './wholePhotoScale';
 
 function makeTexturedPhoto(width: number, height: number): Uint8Array {
@@ -503,6 +506,53 @@ it('publishes native grain without crossing the working matte or a one-pixel nat
 });
 
 describe('photo physics grain calibration and interior edge exclusion', () => {
+  it.each([true, false])('calibrates the removal compositor on a bright finish with grain=%s', async textured => {
+    const roi = { x: 0, y: 0, width, height };
+    const data = new Uint8Array(width * height * 4);
+    const alpha = new Uint8Array(width * height);
+    const patch = { ...roi, roi, data: new Uint8Array(data.length) };
+    let state = 191;
+    const random = () => {
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+      return state / 0x100000000 - 0.5;
+    };
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const i = y * width + x;
+      const ink = inside(x, y);
+      const v = textured ? Math.round(212 + (random() + random() + random()) * 1.15) : 212;
+      const original = ink ? 63 : v;
+      const fill = ink ? 212 : v;
+      alpha[i] = ink ? 255 : 0;
+      data.set([original, original, original, 255], i * 4);
+      patch.data.set([fill, fill, fill, 255], i * 4);
+    }
+    const source = { width, height, data };
+    const band = computeRing(alpha, width, height, 6);
+    const matte = { roi, alpha, band, reliable: true };
+    const crop = { ...roi, roi, data: sliceDestinationRoi(source, roi) };
+    const uncalibrated = compositeDetailTransferPatch({ destination: source, roi, alpha, band, patch, detail: 'match-grain' });
+    expect(uncalibrated.appliedGrainSigma).toBe(0);
+
+    const preview = await renderLayerSource({ fill: 'match-ring' }, crop, matte, undefined, () => patch, source, 'match-grain');
+    const native = renderNativeMatchRing(crop, matte, source, 'match-grain');
+    const retained = applyRetainedMaskedPatch(source, { sourceSize: source, roi, mask: alpha, band, patch,
+      detail: 'match-grain', featherPx: 0 });
+    const surround = textureStats(data, 8, bounds.y, bounds.x - 12, bounds.height).sigma;
+    if (textured) expect(surround).toBeGreaterThan(0);
+    for (const [name, raster] of [['preview', preview.raster], ['native', native], ['retained patch', retained]] as const) {
+      const fill = textureStats(raster.data, bounds.x + 8, bounds.y + 8, bounds.width - 16, bounds.height - 16).sigma;
+      expect(measureOutsideMatteMaxDelta(source, raster, roi, alpha)).toBe(0);
+      if (textured) {
+        console.info(`match-ring ${name} fill/surround=${(fill / surround).toFixed(3)}`);
+        expect(fill / surround).toBeGreaterThanOrEqual(0.75);
+        expect(fill / surround).toBeLessThanOrEqual(1.25);
+      } else {
+        expect(raster.data).toEqual(uncalibrated.raster.data);
+        expect(fill).toBeCloseTo(0, 12);
+      }
+    }
+  });
+
   it('restores subtle high-MP grain calibrated by PhotoPhysicsProfile.sigmaFlat while keeping flat graphics byte-identical', () => {
     let state = 191;
     const rand = () => {
