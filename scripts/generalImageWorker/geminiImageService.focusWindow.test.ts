@@ -387,4 +387,61 @@ describe('Gemini dynamic 2K full-frame service and approved reference gate', () 
     const sentRef2 = await decodePngPixels(Buffer.from(bodyWithTwoRefs.input.filter(item => item.type === 'image')[3]!.data!, 'base64'));
     expect(Array.from(sentRef2.data)).toEqual(Array.from(refBytes2));
   }, 20000);
+
+  it('re-frames clean-plate positive prompts to exact carrier dimensions on cropOnly and fails closed on invalid patchKind', async () => {
+    const source = new Uint8Array(width * height * 4);
+    const expected = new Uint8Array(source.length);
+    const mask = new Uint8Array(source.length);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const at = (y * width + x) * 4;
+      const tone = 135 + Math.round(10 * Math.sin(x * 0.25) * Math.cos(y * 0.25));
+      source.set([tone, tone, tone, 255], at);
+      expected.set([tone, tone, tone, 255], at);
+      if (x >= 265 && x < 335 && y >= 265 && y < 335) {
+        mask[at + 3] = 255;
+        if (x >= 280 && x < 320 && y >= 285 && y < 315) source.set([195, 35, 30], at);
+      }
+    }
+    const { paidPatchPrompt } = await import('./paidPatchPrompt');
+    const cropPreformatted = paidPatchPrompt('Replace old decal with BrandX logo.', { kind: 'clean-plate', width: 280, height: 220 });
+    const plan = selectGeminiFullFramePlan(width, height, mask, cropPreformatted, '1K', 'auto', false, source, true)!;
+    const { width: w, height: h } = plan.canvas;
+    const edited = prepareGeminiFullFrame(cropGeminiFocusWindow(expected, plan.focus!), plan.mapping);
+    const reply = jpeg.encode({ width: w, height: h, data: edited }, 100).data;
+    const sent: string[] = [];
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      if (init?.method !== 'POST') return catalog();
+      sent.push(String(init.body));
+      return output(reply);
+    });
+    const adapter = createGeminiFullFrameImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
+    const imageService = await adapter.status(signal());
+    const baseReq = {
+      ...base,
+      prompt: cropPreformatted,
+      source: asset('source', source),
+      mask: asset('mask', mask),
+      imageService,
+      cropOnly: true as const,
+      quality: 'low' as const,
+      maxCostMicros: 250_000,
+    };
+
+    await expect(adapter.imageEdit({ ...baseReq, patchKind: 'invalid' as unknown as 'clean-plate' }, signal())).rejects.toMatchObject({
+      kind: 'input', dispatch: 'notSent', reason: 'invalid-input',
+    });
+    expect(sent).toHaveLength(0);
+
+    const result = await adapter.imageEdit({ ...baseReq, patchKind: 'clean-plate' }, signal());
+    expect(result.measurements.outsideFeatherMaxDelta).toBe(0);
+    expect(sent).toHaveLength(1);
+    const body = JSON.parse(sent[0]!) as { input: Array<{ type: string; text?: string }> };
+    const text = body.input[0]!.text!;
+    expect(text).toContain(`Return exactly ${w} by ${h} pixels.`);
+    expect(text).toContain(`Magnified crop (${w}x${h} px) of a real photograph;`);
+    expect(text).toContain('Leave the masked area completely blank of text or logos.');
+    expect(text).not.toContain('(280x220 px)');
+    expect(text).not.toContain('BrandX');
+    expect((text.match(/Magnified crop \(/gu) ?? []).length).toBe(1);
+  });
 });

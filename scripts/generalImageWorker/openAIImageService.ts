@@ -12,7 +12,7 @@ import type { GeneralImageImageReceipt, GeneralImagePartialPreviewListener, Gene
 import { runWorkerRaster } from './computePool';
 import { cropGeminiFocusWindow, geminiFocusWindowMeasurements, mapGeminiFullFrame, planGeminiFocusWindow, prepareGeminiFullFrame, registerGeminiCarrierFrame, type GeminiFocusWindow } from './geminiFrameMapping';
 import { capPaidCarrierMeasurements, composePaidCarrierResult } from './composePaidCarrierResult';
-import { paidPatchPrompt } from './paidPatchPrompt';
+import { detectPaidPatchKind, isPaidPatchKind, paidPatchPrompt } from './paidPatchPrompt';
 import { requestTargetRects } from './targetBoxes';
 import { openAIImageActualCost, openAIImageCostBound, openAIImageInputTokenBound, openAIImagePricingBasis, openAIImageTextTokenEstimate, openAIImageUsage, OPENAI_IMAGE_MODELS } from './imagePrices';
 import { ImageServiceFailure, imageFailureForStatus, markImageQuotaRefusal } from './imageServiceFailure';
@@ -223,9 +223,11 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
     if ((request.quality !== undefined && (request.mask === null || request.quality !== 'low' && request.quality !== 'high'))
       || (request.cropOnly !== undefined && (request.cropOnly !== true || request.mask === null
         || request.reference !== undefined || request.approvedReference !== undefined
-        || request.approvedReferences !== undefined || request.approvedReferenceDigests !== undefined))) {
+        || request.approvedReferences !== undefined || request.approvedReferenceDigests !== undefined))
+      || (request.patchKind !== undefined && !isPaidPatchKind(request.patchKind))) {
       throw new ImageServiceFailure('input', 'notSent', 'Crop scope or image quality is not admitted.', undefined, 'invalid-input');
     }
+    const resolvedPatchKind = request.patchKind ?? detectPaidPatchKind(request.prompt);
     const configuredCap = options.maxCostMicrosPerCall;
     if (!finiteInteger(request.maxCostMicros, 1, Number.MAX_SAFE_INTEGER)) throw new ImageServiceFailure('input', 'notSent', 'The image service request cannot reserve its disclosed cost ceiling.');
     const { geometry, sourcePixels, localMask, focus, carrierWidth, carrierHeight, windowSource, windowMask, uploadMask, requestedQuality, streamPartials, form, referenceSizes, providerImageBytes } =
@@ -249,7 +251,13 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
         const streamPartials = count === 1 && Boolean(onPartial) && Math.min(configuredCap, request.maxCostMicros) >= OPENAI_PARTIAL_STREAM_MIN_CEILING_MICROS;
         const form = new FormData();
         form.set('model', model);
-        form.set('prompt', request.cropOnly ? paidPatchPrompt(request.prompt) : focus
+        form.set('prompt', request.cropOnly || resolvedPatchKind !== undefined
+          ? paidPatchPrompt(request.prompt, {
+              ...(resolvedPatchKind ? { kind: resolvedPatchKind } : {}),
+              width: carrierWidth,
+              height: carrierHeight,
+            })
+          : focus
           ? `This image is a magnified crop of a larger photo that continues past every edge. Keep exact framing, object positions, scale and perspective; do not invent new framing, borders, edges, transparency grid, letterbox or inset. Do not zoom, crop, rotate, or reframe. Apply this edit: ${request.prompt}`
           : `The photo occupies x=${geometry.x}, y=${geometry.y}, width=${request.source.width}, height=${request.source.height} in this edge-extended canvas. Keep that exact frame and every object position. Return a full-bleed photograph, never a border, transparency grid, letterbox or inset. Do not zoom, crop, rotate, or reframe. Apply this edit: ${request.prompt}`);
         form.set('n', String(count));
@@ -294,7 +302,7 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
         const frame = registration?.pixels ?? cropAndRestore(candidate, sourcePixels, null, width, height, geometry);
         return composePaidCarrierResult({
           frame, source: sourcePixels, mask: localMask, width, height, target, focus,
-          fullFrame: true, gateMode: 'report', targetRects: requestTargetRects(request), prompt: request.prompt, regionalPatch: request.cropOnly,
+          fullFrame: true, gateMode: 'report', targetRects: requestTargetRects(request), prompt: request.prompt, ...(resolvedPatchKind ? { patchKind: resolvedPatchKind } : {}), regionalPatch: request.cropOnly,
           registrationReference, carrierRegistration: registration,
           checkpoint: () => signal.throwIfAborted(),
         });

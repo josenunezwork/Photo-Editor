@@ -7,6 +7,7 @@ import { alignCandidateToSourceOutsideMask, compositeWithInwardMaskLock, detectB
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { screenedPoissonBlend, type SeamRefinement } from '@/lib/automation/generalImage/screenedPoissonBlend';
 import type { GeneralImageInspectionRect } from '@/lib/automation/generalImage/types';
+import type { PaidPatchKind } from './paidPatchPrompt';
 import { isRecord } from '@/lib/guards';
 import { cropGeminiFocusWindow, GEMINI_PASTE_FEATHER_PIXELS, pasteGeminiFocusWindow, pasteGeminiFullFrame, registerGeminiCarrierFrame, type GeminiCarrierRegistrationResult, type GeminiFocusWindow } from './geminiFrameMapping';
 import { correctGenerativeDrift, DRIFT_SKIP_CODE, GENERATIVE_DRIFT_RING_LIMITS } from './generativeDriftCorrection';
@@ -74,6 +75,8 @@ export interface PaidCarrierComposition {
   readonly taskRegions?: GeminiTaskRegions | null;
   /** The request prompt: without targetRects, boxes cited in it become the gate's allowed area. */
   readonly prompt?: string;
+  /** Optional explicit task-typed patch kind so positive templates never rely on removal-word regexes. */
+  readonly patchKind?: PaidPatchKind;
   /** Low-frequency ring-referenced drift mode ('apply' default; 'measure' reports without altering pixels). */
   readonly driftMode?: 'apply' | 'measure';
   /** Optional transport-roundtripped target reference when carrier resampling softened crisp exterior edges. */
@@ -256,7 +259,19 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
     // Integrate seams in linear light and restore detail/grain before the single inward lock.
     const pasted = pasteGeminiFullFrame(registration.pixels, target.source, target.mask, target.width, target.height, 0);
     const prompt = input.prompt ?? '';
-    const intent = classifyDetailRestorationIntent(prompt);
+    const intent = input.patchKind === 'remove' || input.patchKind === 'clean-plate'
+      ? 'removal'
+      : input.patchKind === 'composite-relight'
+        ? 'relight'
+        : input.patchKind === 'surgical-repair' || input.patchKind === 'add-integrate' || input.patchKind === 'outpaint-frame'
+          ? 'structural'
+          : classifyDetailRestorationIntent(prompt);
+    const useContourSeam = input.patchKind !== undefined
+      ? input.patchKind === 'composite-relight' || input.patchKind === 'surgical-repair'
+      : isContourColourSeamIntent(prompt, intent);
+    const preservationMode = input.patchKind !== undefined
+      ? (input.patchKind === 'remove' || input.patchKind === 'clean-plate' || input.patchKind === 'surgical-repair' ? 'local' : 'structural')
+      : generativePreservationMode(prompt);
     let seamBlended = pasted;
     let authorizedMask: Uint8Array | null = null;
     let physics: Pick<PhotoPhysicsProfile, 'sigmaFlat'> | null = null;
@@ -270,7 +285,7 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
       }
       physics = input.physics ?? computePhotoPhysicsProfile({ width: target.width, height: target.height, data: target.source });
       if (runSeamPoisson) {
-        const refinement: SeamRefinement | undefined = isContourColourSeamIntent(prompt, intent)
+        const refinement: SeamRefinement | undefined = useContourSeam
           ? (input.seamForeground ? { kind: 'contour-colour', foreground: input.seamForeground } : { kind: 'contour-colour' })
           : undefined;
         const poisson = screenedPoissonBlend(
@@ -294,10 +309,10 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
       target.mask,
       target.width,
       target.height,
-      generativePreservationMode(prompt),
-      { prompt, ...(physics ? { physics } : {}), skipGrain: target.mask !== null },
+      preservationMode,
+      { prompt, ...(input.patchKind !== undefined ? { intent } : {}), ...(physics ? { physics } : {}), skipGrain: target.mask !== null },
     );
-    guarded = guardGenerativeDetail(target.source, restored.pixels, target.width, target.height, { prompt, mask: target.mask });
+    guarded = guardGenerativeDetail(target.source, restored.pixels, target.width, target.height, { prompt, ...(input.patchKind !== undefined ? { intent } : {}), mask: target.mask });
     input.checkpoint?.();
     output = guarded.pixels;
     if (target.mask !== null) {
