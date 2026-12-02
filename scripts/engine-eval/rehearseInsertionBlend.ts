@@ -956,7 +956,7 @@ function observeDefaultRoutePlacement(input: {
   readonly old: Uint8Array | null;
   readonly caller: 'ask-default' | 'catalogue-default';
 }): { readonly mode: DefaultRouteObservedMode; readonly placedCorners: readonly Point[] } {
-  const { source, rendered, asset, atlas, fullAllowed, old, caller } = input;
+  const { source, rendered, asset, atlas, fullAllowed, old } = input;
   const resolved = adaptResolveMatteForRunner()({ part: 'selection-box' }, { part: 'protected' }, atlas, 'native-roi');
   const { roi, alpha: cropAlpha, band: cropBand } = resolved;
   const crop = sliceRgbaCrop(source, roi);
@@ -986,10 +986,9 @@ function observeDefaultRoutePlacement(input: {
     let cleanPlate: RgbCrop = { ...crop, roi: { ...crop.roi }, data: crop.data.slice() };
     if (activeOld > 0) {
       const oldRing = computeRing(effectiveOld, crop.width, crop.height, 8);
-      const donorFull = caller === 'ask-default' ? source : crop;
       let removed: RgbCrop;
       try {
-        removed = runDeviceDonorInpaint(crop, effectiveOld, oldRing, donorFull);
+        removed = runDeviceDonorInpaint(crop, effectiveOld, oldRing, source);
       } catch (error) {
         if (!(error instanceof SourceUnavailableError)) throw error;
         removed = fillMatchRing(crop, effectiveOld, oldRing);

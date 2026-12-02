@@ -91,7 +91,14 @@ function resolveCatalogueMatte(
   atlas: PartAtlas,
   grid: MatteGrid,
 ): ResolvedMatte {
-  const matte = resolveL1Matte(where, protect, atlas, grid);
+  // When working and native grids coincide, resolve both targets through native-roi so
+  // preview and native-keep share identical crop ROIs, surround rings, and donor windows.
+  const effectiveGrid: MatteGrid = grid === 'working'
+    && atlas.workingSize.width === atlas.nativeSize.width
+    && atlas.workingSize.height === atlas.nativeSize.height
+    ? 'native-roi'
+    : grid;
+  const matte = resolveL1Matte(where, protect, atlas, effectiveGrid);
   const expectedRoiLen = matte.roi.width * matte.roi.height;
   if (matte.alpha.length === expectedRoiLen && matte.band.length === expectedRoiLen) {
     return matte;
@@ -172,6 +179,7 @@ async function runCatalogueSource(
   resolveAsset?: SourceExecutionContext['resolveAsset'],
   strictAssetPlacement = false,
   markReplace?: AssetMarkReplaceContext,
+  fullPhoto?: RgbaImage,
 ): Promise<RgbCrop> {
   if ('generative' in source) {
     throw new Error('Device-local catalogue runner refuses generative sources.');
@@ -180,6 +188,7 @@ async function runCatalogueSource(
     resolveAsset,
     catalogueRevision: ROLE_PROGRAM_SCHEMA,
     strictAssetPlacement,
+    ...(fullPhoto ? { fullPhoto } : {}),
     ...(markReplace ? { markReplace } : {}),
   });
 }
@@ -576,9 +585,10 @@ export function createFallbackCataloguePorts(
       catalogueRevision: ROLE_PROGRAM_SCHEMA,
       resolveMatte,
       runSource: (source, rgbCrop, alpha, ring, stage) => {
+        const fullPhoto = stage?.raster ?? sourceRaster;
         if (!replacementAsset?.placement || !('asset' in source) || source.asset !== replacementAsset.assetId) {
           const markReplace = resolveCatalogueMarkReplaceContext(source, rgbCrop, alpha, stage, detectedBrandMark);
-          return runCatalogueSource(source, rgbCrop, alpha, ring, boundResolveAsset, false, markReplace);
+          return runCatalogueSource(source, rgbCrop, alpha, ring, boundResolveAsset, false, markReplace, fullPhoto);
         }
         const slot = (stage?.atlas as CatalogueAtlas | undefined)?.__brandMarkSlot;
         if (!stage || !slot || !preparedBrandMark) throw new SourceUnavailableError('asset', 'The replacement mark has no grounded slot.');
@@ -588,7 +598,7 @@ export function createFallbackCataloguePorts(
           ? detectedBrandMark && brandMarkInkLayer(sourceRaster, preparedBrandMark, detectedBrandMark, slot)
           : brandMarkStampLayer(preparedBrandMark, slot, background);
         if (!mark) throw new SourceUnavailableError('asset', 'The original mark could not be replaced.');
-        return runCatalogueSource(source, rgbCrop, alpha, ring, id => id === source.asset ? mark : null, true);
+        return runCatalogueSource(source, rgbCrop, alpha, ring, id => id === source.asset ? mark : null, true, undefined, fullPhoto);
       },
       postAtlas: reframed => buildCataloguePartAtlas(reframed, program.sourceSha256, {
         replacementAsset, preparedBrandMark, originalBrandMark: detectedBrandMark ?? null,
