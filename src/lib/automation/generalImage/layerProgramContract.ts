@@ -3,6 +3,7 @@ import { isStructuralRemovalFill } from './structuralRemovalFill';
 import { isPaidPatchKind } from './paidPatchPrompt';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import { isExactDataRecord } from '@/lib/automation/guards';
+import { isRecord } from '@/lib/guards';
 import { MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
 import type { Size } from '@/lib/marketplace/types';
 import type { AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
@@ -675,6 +676,8 @@ function parseAdjustmentNodeValue(
   if (!rawParams) return null;
   const parsedParams: Record<string, AdjustmentParamValue> = {};
   for (const [key, val] of Object.entries(rawParams)) {
+    // A strict schema sends every declared parameter; null means the operation default.
+    if (val === null) continue;
     const rule = rules[key];
     if (!rule) return null;
     if (rule.kind === 'number') {
@@ -779,7 +782,7 @@ export function parseReframeSpec(value: unknown): ReframeSpec | null {
       const v = readExactDataRecord(value, { required: ['kind', 'box', 'width', 'height', 'margin', 'padding'], optional: ['native'] });
       if (!v || !safeInt(v.width, 0, MAX_PROJECT_DIMENSION) || !safeInt(v.height, 0, MAX_PROJECT_DIMENSION)
         || (v.width === 0) !== (v.height === 0) || !finiteNum(v.margin, 0, 0.49)
-        || (v.native !== undefined && typeof v.native !== 'boolean')) return null;
+        || (v.native !== undefined && v.native !== null && typeof v.native !== 'boolean')) return null;
       const box = parseNormRect(v.box);
       const padding = v.padding === 'refuse' || v.padding === 'auto' ? v.padding : parseRgb(v.padding);
       if (!box || !padding) return null;
@@ -2069,8 +2072,33 @@ function buildSourceSchema(context: GeneralImageLayerProgramContext, imageServic
   return { anyOf: variants };
 }
 
-function buildAdjustNodeSchema(narrowAdjustSubset?: true): Record<string, unknown> {
+// Bounds stay in the adjustParams declarations and the parser, which keeps the strict schema small.
+function adjustParamRuleSchema(rule: ScalarParamRule): Record<string, unknown> {
+  return rule.kind === 'choice' ? { type: 'string', enum: [...rule.values] } : { type: rule.kind };
+}
+
+function buildAdjustNodeSchema(narrowAdjustSubset?: true, strict = false): Record<string, unknown> {
   const ops = narrowAdjustSubset ? LAYER_PROGRAM_TONE_ADJUST_OPS : LAYER_PROGRAM_ADJUST_OPS;
+  // Strict structured outputs forbid an open parameter bag, so name each operation's parameters exactly.
+  if (strict) {
+    return {
+      anyOf: ops.map(op => ({
+        type: 'object',
+        additionalProperties: false,
+        required: ['type', 'params'],
+        properties: {
+          type: { type: 'string', enum: [op] },
+          params: {
+            type: 'object',
+            additionalProperties: false,
+            required: [],
+            properties: Object.fromEntries(Object.entries(LAYER_PROGRAM_ADJUST_PARAM_RULES[op]).map(([name, rule]) => [name, adjustParamRuleSchema(rule)])),
+          },
+          opacity: { type: 'number', minimum: 0, maximum: 1 },
+        },
+      })),
+    };
+  }
   // Compact param-bag schema keeps the full serialized LayerProgram schema well below agyCliProtocol's 65 KiB cap;
   // parseAdjustmentNodeValue enforces exact per-op parameter names and numeric/enum bounds on every reply.
   return {
@@ -2098,6 +2126,7 @@ function buildLayerSchema(
   context: GeneralImageLayerProgramContext,
   imageServicesAllowed: boolean,
   matteSchema = MATTE_EXPR_SCHEMA,
+  strict = false,
 ): Record<string, unknown> {
   return {
     anyOf: [
@@ -2110,7 +2139,7 @@ function buildLayerSchema(
           kind: { type: 'string', enum: ['adjust'] },
           where: matteSchema,
           protect: { anyOf: [{ type: 'null' }, matteSchema] },
-          node: buildAdjustNodeSchema(context.narrowAdjustSubset),
+          node: buildAdjustNodeSchema(context.narrowAdjustSubset, strict),
         },
       },
       {
@@ -2269,7 +2298,9 @@ export function generalImageLayerProgramSchema(
   // ACP reads JSON Schema as text. Share its repeated definitions without changing API schema dialects.
   const shareDefinitions = compactPrompt && (context.mode === 'plan' || context.mode === 'diff' || context.mode === 'repair');
   const matteSchema = shareDefinitions ? { $ref: '#/$defs/matte' } : MATTE_EXPR_SCHEMA;
-  const layerDefinition = buildLayerSchema(context, imageServicesAllowed, matteSchema);
+  // Only the agy prompt is compact; every other planner sends this schema as strict structured output.
+  const strict = !compactPrompt;
+  const layerDefinition = buildLayerSchema(context, imageServicesAllowed, matteSchema, strict);
   const layerSchema = shareDefinitions ? { $ref: '#/$defs/layer' } : layerDefinition;
   const reframeSchema = buildReframeSchema(context.scene, matteSchema);
   const proposals: Record<string, unknown>[] = [];
@@ -2446,11 +2477,47 @@ export function generalImageLayerProgramSchema(
     });
   }
 
-  return {
+  const schema = {
     ...(shareDefinitions ? { $defs: { matte: MATTE_EXPR_SCHEMA, layer: layerDefinition } } : {}),
     type: 'object',
     additionalProperties: false,
     required: ['proposal'],
     properties: { proposal: proposals.length === 1 ? proposals[0] : { anyOf: proposals } },
   };
+  return strict ? requireEveryProperty(schema) as Record<string, unknown> : schema;
+}
+
+function nullableSchema(schema: unknown): unknown {
+  if (!isRecord(schema) || schema.type === 'null') return schema;
+  // The ["T","null"] union is the shorter form every planner dialect here already reads.
+  if (typeof schema.type === 'string' && ['number', 'integer', 'string', 'boolean'].includes(schema.type) && schema.enum === undefined) return { ...schema, type: [schema.type, 'null'] };
+  if (Array.isArray(schema.anyOf)) {
+    return schema.anyOf.some(branch => isRecord(branch) && branch.type === 'null') ? schema : { ...schema, anyOf: [{ type: 'null' }, ...schema.anyOf] };
+  }
+  return { anyOf: [{ type: 'null' }, schema] };
+}
+
+/**
+ * Strict structured outputs (OpenAI and Codex) reject a schema in which any object leaves a property out of
+ * `required`, so each optional property becomes required and nullable; the parsers read null as absent.
+ * A schema that already requires every property comes back unchanged.
+ */
+export function requireEveryProperty(schema: unknown): unknown {
+  if (Array.isArray(schema)) return schema.map(requireEveryProperty);
+  if (!isRecord(schema)) return schema;
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(schema)) {
+    if (key === 'enum' || key === 'const') out[key] = value;
+    else if ((key === 'properties' || key === '$defs') && isRecord(value)) out[key] = Object.fromEntries(Object.entries(value).map(([name, child]) => [name, requireEveryProperty(child)]));
+    else out[key] = requireEveryProperty(value);
+  }
+  if (isRecord(out.properties)) {
+    const required = Array.isArray(schema.required) ? schema.required : [];
+    const names = Object.keys(out.properties);
+    if (names.some(name => !required.includes(name))) {
+      out.properties = Object.fromEntries(names.map(name => [name, required.includes(name) ? (out.properties as Record<string, unknown>)[name] : nullableSchema((out.properties as Record<string, unknown>)[name])]));
+      out.required = names;
+    }
+  }
+  return out;
 }
