@@ -32,10 +32,9 @@ import type { GeneralImageWorkerPort } from '@/lib/automation/generalImage/types
 import { downsampleWholePhotoRgba } from '@/lib/automation/generalImage/wholePhotoScale';
 import { GENERAL_IMAGE_DOCKER_LIMITS } from '../generalImageWorker/dockerRunner';
 import { assertDevPath } from './calibrationData';
-import { boxesToAlpha8, readImageRgba, resizeRgbaBilinear, writePngRgba, type RgbaImage } from './imageIo';
+import { boxesToAlpha8, readImageRgba, resizeAlpha8Bilinear, resizeRgbaBilinear, writePngRgba, type RgbaImage } from './imageIo';
 import { offlineWorker, rehearsalRasterDigest, startOfflineRunner } from './rehearseStructuredRemoval';
 import { developmentPath } from './removalPhysicsBank';
-import { resizeAlpha8Bilinear } from './run';
 import { CENSUS_DEV_TASK_FILE } from './taskSets';
 import { loadEvalTaskSelection } from './tasks';
 import type {
