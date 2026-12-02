@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "ea6f1414982f70dca8b3f426758dbb6118e2fba7",
-  "editorRevision": "ea6f1414982f70dca8b3f426758dbb6118e2fba7",
+  "qualifiedBase": "5e34a8c431df8b97c8174467adfeb2c797fe581f",
+  "editorRevision": "5e34a8c431df8b97c8174467adfeb2c797fe581f",
   "files": [
     {
       "path": "index.html",
@@ -641,8 +641,8 @@
     },
     {
       "path": "scripts/catalogCards/engine.ts",
-      "sha256": "9a7924799742695e06953cc32a09f29b246556e4491ba68b15a06049caa3431b",
-      "bytes": 7541
+      "sha256": "8b62fc0e38ae5608a8204d7afcf452e15252f700b5cb81b014f244c2d4662f1e",
+      "bytes": 8235
     },
     {
       "path": "scripts/catalogCards/io.ts",
@@ -871,8 +871,8 @@
     },
     {
       "path": "scripts/featureAnnotate/io.ts",
-      "sha256": "fe6995a4f31c76aa8033f7743d24bf592d4ee963e9c242220d1cbf96cb85890d",
-      "bytes": 1864
+      "sha256": "fcd5404705ef2d190ba8ed59e97d1579babc9de9e1ae4af19a825be75ab7b754",
+      "bytes": 1939
     },
     {
       "path": "scripts/featureAnnotate/style.ts",
@@ -901,8 +901,8 @@
     },
     {
       "path": "scripts/gate.mjs",
-      "sha256": "235c951514c9f07d2019c51ab654233396e76aeb1d87abc20edd98ee01ee6b59",
-      "bytes": 49309
+      "sha256": "ae88102a0bc77cc69f87094e5ed806577074d277ce263cc3ac4d4514f418792a",
+      "bytes": 51388
     },
     {
       "path": "scripts/gemini-work-judge-cli.ts",
@@ -921,8 +921,8 @@
     },
     {
       "path": "scripts/general-image-worker.ts",
-      "sha256": "6b251a234632bc979c935e29a6875de484635d40e0fb01b34685babd5b52898b",
-      "bytes": 10648
+      "sha256": "3bb20ff8e1115196797be1a6817834b0dcd253ef3dd94eb9ce51cb9ec1ca0613",
+      "bytes": 10681
     },
     {
       "path": "scripts/generalImageWorker/__fixtures__/bestof-r3/s04-w17-b1/arm-1-delta.png",
@@ -1486,8 +1486,8 @@
     },
     {
       "path": "scripts/generalImageWorker/engineSettings.ts",
-      "sha256": "83971e00ca98c21297a38fd6c69657c9cb56cdf6051111ffaa4aadd0a9e83017",
-      "bytes": 45593
+      "sha256": "08060298f087ac038f88e58a82367bc4bbaa26fb839990e8b494dff41c55bf13",
+      "bytes": 46363
     },
     {
       "path": "scripts/generalImageWorker/finiteChildContext.ts",
@@ -1591,8 +1591,8 @@
     },
     {
       "path": "scripts/generalImageWorker/launcherCredentials.ts",
-      "sha256": "1ab4fe43b3bf85a21a81e7461bb656f37acdad7f1ccbe3b3a0747b356173bf54",
-      "bytes": 6933
+      "sha256": "cae84cedbf12ea567af09d46a57ce7bdf3634de300ca4e5ddb16155dff06954d",
+      "bytes": 8575
     },
     {
       "path": "scripts/generalImageWorker/liveTask.ts",
@@ -2036,8 +2036,8 @@
     },
     {
       "path": "scripts/marketplaceBatch/pythonChild.ts",
-      "sha256": "f848ada86a822fa49c898b3bc0d6cb1aa44317d3ae8b6ab71e130206da319930",
-      "bytes": 5991
+      "sha256": "a1992c1195e7bb1694e4ecac85868d37deb5ce94a5aec0afbff15ed963302986",
+      "bytes": 6072
     },
     {
       "path": "scripts/marketplaceBatch/segmentation.ts",
@@ -2061,8 +2061,8 @@
     },
     {
       "path": "scripts/openai-automation-edit.ts",
-      "sha256": "d76f10049474cb84164888cb4286555e4ea7839c4bc4a68c77c50abce070f4dd",
-      "bytes": 18629
+      "sha256": "fa8d90d7cceea6375db9b487166fae0da0c9cbed8febd6dc3a0559cf8c01759d",
+      "bytes": 18801
     },
     {
       "path": "scripts/openai-automation-image.ts",
@@ -2071,8 +2071,8 @@
     },
     {
       "path": "scripts/openai-automation-smoke.ts",
-      "sha256": "8094491b42ce019bc3c010b57ebadb450fed9349b60f564d92f8c8269fc68cc8",
-      "bytes": 10294
+      "sha256": "4dd87a0d2b458f1d59a8465800be2857f1ee0aca16ce2f7d420cd8ea67c35306",
+      "bytes": 10380
     },
     {
       "path": "scripts/photoCrops/authoring.ts",
@@ -3386,8 +3386,8 @@
     },
     {
       "path": "src/lib/automation/agent/agentKit.ts",
-      "sha256": "926ab01e62bd4a3e253f78f6af608b61d833523625c3efb8706b929f1b0684c0",
-      "bytes": 51495
+      "sha256": "effcf7a7bc3d0c26ff64589fe963262b7296e3c5f57b0d798bb366421f7f141d",
+      "bytes": 51842
     },
     {
       "path": "src/lib/automation/agent/agentObservationContractV2.ts",
@@ -5726,8 +5726,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "6dcf56632b305df1f6bdda65b4561fbf45977a823158cebe705c18b7d783bd1b",
-      "bytes": 14172
+      "sha256": "52ea54107bca566ac2a55f8c6987b114def30af44956b83feb324b43cd332a0c",
+      "bytes": 14535
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCompatibility.ts",
