@@ -129,7 +129,9 @@ export function computeRing(mask: Uint8Array, width: number, height: number, px:
     return new Uint8Array(n);
   }
   const radius = Math.max(1, Math.min(MAX_MATTE_RING_PX, Math.round(Math.abs(px))));
-  const binary = Uint8Array.from(mask, v => (v >= 128 ? 1 : 0));
+  // A plain loop: a mapping `Uint8Array.from` pays a callback per pixel, and rings are resolved many times per draft.
+  const binary = new Uint8Array(n);
+  for (let i = 0; i < n; i++) binary[i] = mask[i]! >= 128 ? 1 : 0;
   const out = new Uint8Array(n);
   if (px > 0) {
     const dilated = dilate(binary, width, height, radius);

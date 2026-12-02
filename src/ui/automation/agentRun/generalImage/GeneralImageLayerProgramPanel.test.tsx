@@ -71,6 +71,27 @@ describe('GeneralImageLayerProgramPanel', () => {
     expect(onRepair).toHaveBeenCalledWith(doubt);
   });
 
+  it('gives a finding its own full-width row with its actions beneath, so the narrow Ask column cannot squeeze it', () => {
+    const doubt: Doubt = {
+      layerId: 'l-badge', primitive: 'seam', about: 'what', box: { left: 7800, top: 8200, right: 9400, bottom: 9600 },
+      from: 'review', gating: false, note: 'Visible rounded-rectangle seam remains around the patch perimeter.',
+      suggestedFix: { label: 'Expand edge coverage slightly', description: 'Grow the repaired area a little.' },
+    } as Doubt;
+    const { container } = render(
+      <GeneralImageLayerProgramPanel program={sampleProgram} verdict={{ state: 'look', doubts: [doubt] }} onFocusDoubtBox={vi.fn()} onRepairDoubt={vi.fn()} />,
+    );
+    const item = container.querySelector('[data-general-image-doubt-item]')!;
+    const note = item.querySelector('[data-general-image-doubt-note]')!;
+    const actions = item.querySelector('[data-general-image-doubt-actions]')!;
+    expect(note.textContent).toBe(doubt.note);
+    // A row-flex item shares its line with the unshrinkable actions; the stacked grid gives the sentence the full width.
+    expect(item.className.split(/\s+/)).toContain('grid');
+    expect(item.className.split(/\s+/)).not.toContain('flex');
+    expect(note.className.split(/\s+/)).not.toContain('flex-1');
+    expect(note.nextElementSibling).toBe(actions);
+    expect(actions.querySelectorAll('button')).toHaveLength(2);
+  });
+
   it('displays a device concern on an accepted draft as text without a repair action', () => {
     const note = 'Measured a change in hardware tint.';
     const verdict = { state: 'clean', doubts: [], productConcerns: [note] } as const;
@@ -129,6 +150,18 @@ describe('GeneralImageLayerProgramPanel', () => {
     expect(screen.queryByText(COPY.verdictPartial)).toBeNull();
     expect(screen.queryByRole('button', { name: new RegExp(COPY.repairDoubtAction) })).toBeNull();
     expect(screen.queryByRole('slider')).toBeNull();
+  });
+
+  it('says a draft is being made, not checked, while no draft exists yet', () => {
+    const { container, rerender } = render(<GeneralImageLayerProgramPanel program={sampleProgram} verdict={null} checking hasDraft={false} />);
+    expect(container.querySelector('[data-general-image-verdict-badge="drafting"]')?.textContent).toBe(COPY.verdictDrafting);
+    expect(screen.queryByText(COPY.verdictChecking)).toBeNull();
+    expect(screen.getAllByText(COPY.intentDrafting)).toHaveLength(sampleProgram.intent.length);
+    expect(screen.queryByText(COPY.intentChecking)).toBeNull();
+
+    rerender(<GeneralImageLayerProgramPanel program={sampleProgram} verdict={null} checking hasDraft />);
+    expect(container.querySelector('[data-general-image-verdict-badge="checking"]')?.textContent).toBe(COPY.verdictChecking);
+    expect(screen.getAllByText(COPY.intentChecking)).toHaveLength(sampleProgram.intent.length);
   });
 
   it('renders nothing when no program is active', () => {

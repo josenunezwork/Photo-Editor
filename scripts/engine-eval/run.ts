@@ -796,7 +796,9 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   }
   const imageProvider = args.includes('--image-provider') ? val('--image-provider') : registered ? 'openai' : 'gemini';
   if (imageProvider !== 'gemini' && imageProvider !== 'openai' && imageProvider !== 'none') throw new Error('Invalid --image-provider value; select gemini, openai, or none.');
-  if (attachUri !== null && args.includes('--image-provider')) throw new Error('--image-provider requires a managed engine.');
+  if (attachUri !== null && args.includes('--image-provider') && !(imageProvider === 'none' && budgetMicros === 0)) {
+    throw new Error('--image-provider requires a managed engine.');
+  }
   const imageCostMicros = Number(val('--image-cost-micros') ?? String(GEMINI_IMAGE_MIN_RESERVATION_MICROS));
   const taskTimeoutSec = Number(val('--task-timeout-sec') ?? String(sharedBaseline ? REGISTERED_TASK_TIMEOUT_SEC : DEFAULT_TASK_TIMEOUT_SEC));
   const rawPlannerTurnTimeoutSec = val('--planner-turn-timeout-sec');
@@ -4234,8 +4236,9 @@ async function executeEval(
           process.stdout.write(`[eval] ${slotTag(slot)}Waiting for image engine (port ${String(port)})${options.dryRun ? '' : ' and SAM 3.1'} readiness...\n`);
           const status = await waitForEngineReady(baseWorker, options.dryRun, options.requireReadyWorkers, signal);
           const hostPythonSha256 = assertEvalHostPythonIdentity(router.hostPythonStamp(port), GENERAL_IMAGE_HOST_PYTHON_SHA256);
-          if (!options.dryRun && managed && (options.imageProvider === 'none' ? status.imageService !== null : status.imageService?.provider !== options.imageProvider)) {
-            throw new Error(`Managed engine did not advertise the requested ${options.imageProvider} image service.`);
+          if (!options.dryRun && (managed || options.imageProvider === 'none')
+            && (options.imageProvider === 'none' ? status.imageService !== null : status.imageService?.provider !== options.imageProvider)) {
+            throw new Error(`${managed ? 'Managed' : 'Attached'} engine did not advertise the requested ${options.imageProvider} image service.`);
           }
           if (options.evaluateLocalSkills && (!status.operationPlan || status.localSkills !== 'evaluation')) {
             throw new Error('The candidate worker has not advertised typed local skill evaluation.');

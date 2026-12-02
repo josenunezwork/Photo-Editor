@@ -1073,6 +1073,231 @@ export function extractDetachedMarginMarks(
   return Object.freeze(results);
 }
 
+export interface ContainedSolidBodyResult {
+  readonly core: Uint8Array;
+  readonly stats: {
+    readonly reached: number;
+    readonly triggered: number;
+    readonly adversarialRejected: number;
+  };
+}
+
+const NOVEL_RGB_QUANT_SHIFT = 2;
+const NOVEL_RGB_GRID = 64;
+const NOVEL_RGB_RADIUS_BINS = 6; // 6 * 4 = 24 sRGB Chebyshev levels (matches worker occluder distance).
+
+/**
+ * Flags pixels inside `box` whose Chebyshev RGB distance to every opaque pixel in the surrounding
+ * `ringPad` band exceeds ~24 sRGB levels. Separating background surfaces that already appear in
+ * the surround ring prevents multi-surface panels, grilles, and seams from bridging an opaque mark
+ * to the seed border when single-median surround contrast floods.
+ */
+function buildSurroundNovelLocalMask(
+  source: RgbaImage,
+  box: ScenePixelBox,
+  ringPad: number,
+): Uint8Array {
+  const { width, height, data } = source;
+  const { x: x0, y: y0, width: bw, height: bh } = box;
+  const rx0 = Math.max(0, x0 - ringPad);
+  const ry0 = Math.max(0, y0 - ringPad);
+  const rx1 = Math.min(width, x0 + bw + ringPad);
+  const ry1 = Math.min(height, y0 + bh + ringPad);
+
+  const cubeSize = NOVEL_RGB_GRID * NOVEL_RGB_GRID * NOVEL_RGB_GRID;
+  const binSeen = new Uint8Array(cubeSize);
+  let ringPixels = 0;
+  for (let y = ry0; y < ry1; y++) {
+    const row = y * width;
+    for (let x = rx0; x < rx1; x++) {
+      if (x >= x0 && x < x0 + bw && y >= y0 && y < y0 + bh) continue;
+      const o = (row + x) * 4;
+      if (data[o + 3]! < 128) continue;
+      ringPixels++;
+      const bi = ((data[o]! >> NOVEL_RGB_QUANT_SHIFT) << 12)
+        | ((data[o + 1]! >> NOVEL_RGB_QUANT_SHIFT) << 6)
+        | (data[o + 2]! >> NOVEL_RGB_QUANT_SHIFT);
+      binSeen[bi] = 1;
+    }
+  }
+  const novel = new Uint8Array(bw * bh);
+  if (ringPixels < 16) return novel;
+
+  const r = NOVEL_RGB_RADIUS_BINS;
+  const pass1 = new Uint8Array(cubeSize);
+  const pass2 = new Uint8Array(cubeSize);
+  const nearRing = new Uint8Array(cubeSize);
+  for (let ri = 0; ri < NOVEL_RGB_GRID; ri++) {
+    for (let gi = 0; gi < NOVEL_RGB_GRID; gi++) {
+      const base = (ri << 12) | (gi << 6);
+      let count = 0;
+      for (let bi = 0; bi <= r; bi++) count += binSeen[base + bi]!;
+      for (let bi = 0; bi < NOVEL_RGB_GRID; bi++) {
+        if (count > 0) pass1[base + bi] = 1;
+        if (bi - r >= 0) count -= binSeen[base + bi - r]!;
+        if (bi + r + 1 < NOVEL_RGB_GRID) count += binSeen[base + bi + r + 1]!;
+      }
+    }
+  }
+  for (let ri = 0; ri < NOVEL_RGB_GRID; ri++) {
+    const rBase = ri << 12;
+    for (let bi = 0; bi < NOVEL_RGB_GRID; bi++) {
+      let count = 0;
+      for (let gi = 0; gi <= r; gi++) count += pass1[rBase | (gi << 6) | bi]!;
+      for (let gi = 0; gi < NOVEL_RGB_GRID; gi++) {
+        if (count > 0) pass2[rBase | (gi << 6) | bi] = 1;
+        if (gi - r >= 0) count -= pass1[rBase | ((gi - r) << 6) | bi]!;
+        if (gi + r + 1 < NOVEL_RGB_GRID) count += pass1[rBase | ((gi + r + 1) << 6) | bi]!;
+      }
+    }
+  }
+  for (let gi = 0; gi < NOVEL_RGB_GRID; gi++) {
+    for (let bi = 0; bi < NOVEL_RGB_GRID; bi++) {
+      const gb = (gi << 6) | bi;
+      let count = 0;
+      for (let ri = 0; ri <= r; ri++) count += pass2[(ri << 12) | gb]!;
+      for (let ri = 0; ri < NOVEL_RGB_GRID; ri++) {
+        if (count > 0) nearRing[(ri << 12) | gb] = 1;
+        if (ri - r >= 0) count -= pass2[((ri - r) << 12) | gb]!;
+        if (ri + r + 1 < NOVEL_RGB_GRID) count += pass2[((ri + r + 1) << 12) | gb]!;
+      }
+    }
+  }
+
+  for (let ly = 0; ly < bh; ly++) {
+    const gRow = (y0 + ly) * width + x0;
+    const lRow = ly * bw;
+    for (let lx = 0; lx < bw; lx++) {
+      const o = (gRow + lx) * 4;
+      if (data[o + 3]! < 128) continue;
+      const bi = ((data[o]! >> NOVEL_RGB_QUANT_SHIFT) << 12)
+        | ((data[o + 1]! >> NOVEL_RGB_QUANT_SHIFT) << 6)
+        | (data[o + 2]! >> NOVEL_RGB_QUANT_SHIFT);
+      if (!nearRing[bi]) novel[lRow + lx] = 1;
+    }
+  }
+  return novel;
+}
+
+function selectContainedSolidBodyFromLocal(
+  local: Uint8Array,
+  twinCore: Uint8Array,
+  width: number,
+  height: number,
+  box: ScenePixelBox,
+  minComponentPixels: number,
+  fillEnclosedHoles: boolean,
+): ContainedSolidBodyResult | null {
+  const { x: x0, y: y0, width: bw, height: bh } = box;
+  const { components, labels } = labelComponents(local, bw, bh, 8);
+  const perim = Math.max(1, 2 * (bw + bh));
+  const boxArea = bw * bh;
+  const keptIds = new Set<number>();
+  let adversarialRejected = 0;
+
+  for (const component of components) {
+    if (component.pixels < 128) {
+      adversarialRejected++;
+      continue;
+    }
+    const fillRatio = component.pixels / Math.max(1, component.box.width * component.box.height);
+    if (fillRatio < 0.45 || component.pixels < boxArea * 0.20 || component.pixels < minComponentPixels) {
+      adversarialRejected++;
+      continue;
+    }
+    let borderHits = 0;
+    let twinOverlap = 0;
+    for (let ly = component.box.y; ly < component.box.y + component.box.height; ly++) {
+      const isEdgeY = ly === 0 || ly === bh - 1;
+      const lRow = ly * bw;
+      const gRow = (y0 + ly) * width + x0;
+      for (let lx = component.box.x; lx < component.box.x + component.box.width; lx++) {
+        if (labels[lRow + lx] !== component.id) continue;
+        if (isEdgeY || lx === 0 || lx === bw - 1) borderHits++;
+        if (twinCore[gRow + lx]! >= 128) twinOverlap++;
+      }
+    }
+    const uncovered = component.pixels - twinOverlap;
+    if (
+      borderHits / perim <= 0.08
+      && borderHits / component.pixels <= 0.05
+      && twinOverlap >= 16
+      && uncovered >= Math.max(64, component.pixels * 0.25)
+    ) {
+      keptIds.add(component.id);
+    } else {
+      adversarialRejected++;
+    }
+  }
+
+  if (keptIds.size === 0) return null;
+  const keptLocal = new Uint8Array(bw * bh);
+  for (let i = 0; i < keptLocal.length; i++) {
+    if (keptIds.has(labels[i]!)) keptLocal[i] = 255;
+  }
+  if (fillEnclosedHoles) {
+    // Printed letters or graphics inside an opaque badge can match a surround colour (e.g. white
+    // text on a red sticker near a white backdrop); filling enclosed holes restores the full body.
+    const holes = computeHolesOf(keptLocal, bw, bh);
+    for (let i = 0; i < keptLocal.length; i++) {
+      if (holes[i]! >= 128) keptLocal[i] = 255;
+    }
+  }
+  const core = new Uint8Array(width * height);
+  for (let ly = 0; ly < bh; ly++) {
+    const lRow = ly * bw;
+    const gRow = (y0 + ly) * width + x0;
+    for (let lx = 0; lx < bw; lx++) {
+      if (keptLocal[lRow + lx]! >= 128) core[gRow + lx] = 255;
+    }
+  }
+  return {
+    core,
+    stats: {
+      reached: components.length,
+      triggered: keptIds.size,
+      adversarialRejected,
+    },
+  };
+}
+
+/**
+ * Preserves enclosed solid mark bodies (opaque badges, stickers, price tags) when a separate
+ * border-hugging seam or multi-surface background trips the whole-box flood check in
+ * `extractSurroundContrastMarkMask`. Prefers surround-novel pixels (distant from every colour in
+ * the seed surround ring) so seams and secondary background surfaces cannot bridge a solid mark
+ * to the seed border, then falls back to enclosed `compCore` components when the mark shares a
+ * colour with a distant surround surface.
+ */
+export function extractContainedSolidBodyCore(
+  compCore: Uint8Array,
+  twinCore: Uint8Array,
+  width: number,
+  height: number,
+  box: ScenePixelBox,
+  totalCompPixels: number,
+  source?: RgbaImage,
+  ringPad?: number,
+): ContainedSolidBodyResult | null {
+  const { x: x0, y: y0, width: bw, height: bh } = box;
+  if (bw < 3 || bh < 3 || totalCompPixels <= 0) return null;
+  if (source) {
+    const pad = ringPad ?? Math.max(8, Math.min(20, Math.round(Math.min(bw, bh) * 0.25)));
+    const novelLocal = buildSurroundNovelLocalMask(source, box, pad);
+    const novelResult = selectContainedSolidBodyFromLocal(novelLocal, twinCore, width, height, box, 128, true);
+    if (novelResult) return novelResult;
+  }
+  const local = new Uint8Array(bw * bh);
+  for (let y = 0; y < bh; y++) {
+    const srcRow = (y0 + y) * width + x0;
+    const dstRow = y * bw;
+    for (let x = 0; x < bw; x++) {
+      if (compCore[srcRow + x]! >= 128) local[dstRow + x] = 1;
+    }
+  }
+  return selectContainedSolidBodyFromLocal(local, twinCore, width, height, box, totalCompPixels * 0.40, false);
+}
+
 /**
  * Detector-seeded mark/stroke segmentation using a `near` seed box without ever rasterising a rectangle.
  * Combines surround-ring foreground contrast with twin-rail high-pass stroke detection and <= 4 px
@@ -1242,7 +1467,23 @@ export function extractSurroundContrastMarkMask(
   };
 
   if (twinRail) {
-    if (!comp || compFlooded) {
+    if (!comp) {
+      return { mask: twinRail.alpha, core: twinRail.core, bounds: twinRail.bounds };
+    }
+    if (compFlooded) {
+      const solidBody = extractContainedSolidBodyCore(
+        comp.core,
+        twinRail.core,
+        width,
+        height,
+        box,
+        compStats!.pixels,
+        source,
+        ringPad,
+      );
+      if (solidBody) {
+        return buildScopedMask(solidBody.core, 2);
+      }
       return { mask: twinRail.alpha, core: twinRail.core, bounds: twinRail.bounds };
     }
     // Combine interior surround-contrast components (which cover solid wide bodies) with twin-rail strokes.

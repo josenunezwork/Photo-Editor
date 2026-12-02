@@ -366,10 +366,21 @@ export interface PartAtlas {
   getGridCell?(row: number, col: number, gridId?: string): PartGridCell | null;
 }
 
+export interface SurfaceAssetMarkReplaceReplay {
+  readonly localMethod: 'donor' | 'match-ring';
+  readonly finish?: 'print' | 'decal';
+  readonly gamma?: number;
+  readonly shadeRange?: readonly [number, number];
+  readonly insetPx?: number;
+  readonly resolveNativeOldMark: (output: Size, roi: PixelRect) => Uint8Array | null;
+  readonly resolveNativePersonMask?: (output: Size, roi: PixelRect) => Uint8Array | null;
+}
+
 export interface SurfaceAssetReplay {
   readonly asset: RgbaImage;
   readonly finish: 'print' | 'decal';
   readonly insetPx: number;
+  readonly markReplace?: SurfaceAssetMarkReplaceReplay;
 }
 
 /** Straight-RGBA pixel crop passed to and returned from a `Source`. */
@@ -410,6 +421,7 @@ export type StandardLayerEdgeReplay =
       asset: RgbaImage;
       finish: 'print' | 'decal';
       insetPx: number;
+      markReplace?: SurfaceAssetMarkReplaceReplay;
       resolveNativeMatte?: (output: Size) => ResolvedMatte | null;
     }>
   | Readonly<{
@@ -605,6 +617,7 @@ export type RunSourceFn = {
       compositeSubject?: PartRef | null;
       where?: MatteExpr;
       recolorTarget?: import('./targetColorResolver').RecolorTarget | null;
+      priorRemovalWheres?: readonly MatteExpr[];
     }>,
     signal?: AbortSignal,
   ): RgbCrop | Promise<RgbCrop>;

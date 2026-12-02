@@ -36,6 +36,10 @@ function formatSteerValue(control: SteerableProgramControl): string {
 }
 
 function verdictBanner(verdict: Verdict | null | undefined, checking: boolean | undefined, hasDraft: boolean) {
+  // Before the first draft exists there is nothing to check yet; the canvas pill and stage line say what is running.
+  if (checking && !verdict && !hasDraft) {
+    return { label: COPY.verdictDrafting, tone: 'text-secondary', Icon: Clock3, state: 'drafting' };
+  }
   if (checking && !verdict) {
     return { label: COPY.verdictChecking, tone: 'text-secondary', Icon: Clock3, state: 'checking' };
   }
@@ -58,6 +62,7 @@ function intentRowStatus(
   verdict: Verdict | null | undefined,
   doubtsByLayer: ReadonlyMap<string, readonly Doubt[]>,
   checking: boolean | undefined,
+  hasDraft: boolean,
 ) {
   const layerDoubts = doubtsByLayer.get(layerId) ?? [];
   if (layerDoubts.length > 0) {
@@ -71,7 +76,9 @@ function intentRowStatus(
     return { label: COPY.intentDone, tone: 'text-success', Icon: CheckCircle2, key: 'done' };
   }
   if (checking) {
-    return { label: COPY.intentChecking, tone: 'text-secondary', Icon: Clock3, key: 'checking' };
+    return hasDraft
+      ? { label: COPY.intentChecking, tone: 'text-secondary', Icon: Clock3, key: 'checking' }
+      : { label: COPY.intentDrafting, tone: 'text-secondary', Icon: Clock3, key: 'drafting' };
   }
   return { label: COPY.intentPending, tone: 'text-muted', Icon: Clock3, key: 'pending' };
 }
@@ -128,7 +135,7 @@ export function GeneralImageLayerProgramPanel({
       {program.intent.length > 0 ? (
         <ul className="grid gap-1.5">
           {program.intent.map(item => {
-            const status = intentRowStatus(item.layerId, verdict, doubtsByLayer, checking);
+            const status = intentRowStatus(item.layerId, verdict, doubtsByLayer, checking, hasDraft);
             const StatusIcon = status.Icon;
             return (
               <li
@@ -171,10 +178,12 @@ export function GeneralImageLayerProgramPanel({
                 key={`${doubt.layerId}:${doubt.primitive}:${index}`}
                 data-general-image-doubt-item="true"
                 data-general-image-doubt-gating={doubt.gating ? 'true' : 'false'}
-                className="flex flex-wrap items-start justify-between gap-2 text-[12px] leading-4 text-primary"
+                className="grid gap-1 text-[12px] leading-4 text-primary"
               >
-                <span className="min-w-0 flex-1 break-words">{doubt.note}</span>
-                <div className="flex shrink-0 items-center gap-1.5">
+                {/* The finding takes the full row and its actions sit beneath it: in a shared flex row the two
+                    unshrinkable buttons squeeze the sentence to a few characters in the narrow Ask column. */}
+                <span data-general-image-doubt-note="true" className="min-w-0 break-words">{doubt.note}</span>
+                <div data-general-image-doubt-actions="true" className="flex flex-wrap items-center gap-1.5">
                   {doubt.box && onFocusDoubtBox ? (
                     <button
                       type="button"
