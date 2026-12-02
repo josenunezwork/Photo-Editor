@@ -1,0 +1,776 @@
+{
+  "schema": 1,
+  "verdict": "blocked",
+  "baseRevision": "69c0f6bb0f4edd531e914918a14277c6ce03cd1e",
+  "implementationRevision": "5fe48ebb293c051be30e5adc13dea35b04c8f6a2",
+  "originalPilot": {
+    "revision": "63276d9832d70d7cc21dc628d46f863b990e72e3",
+    "pilotSha256": "7f5b570c9b45422c0c93d7f625573d74a8e6c078e155a513c71385b97d9f0837"
+  },
+  "protocol": {
+    "preparation": "Frozen provider carrier and original crop per case.",
+    "comparator": "Current main reproduced the archived uncorrected plate bytes on all eight inputs. Both arms used current catalogue finishing.",
+    "qualification": "Each cloud target must lower shadeP90 and pass interiorCloud. The archived keeper must still be shop-ready and byte-identical."
+  },
+  "cloudCases": [
+    {
+      "id": "v2-catalogue-mask-0046",
+      "passed": false
+    },
+    {
+      "id": "v2-catalogue-mask-0239",
+      "passed": false
+    },
+    {
+      "id": "v2-catalogue-mask-0534",
+      "passed": false
+    }
+  ],
+  "keeperPassed": true,
+  "providerRequests": 0,
+  "spendMicros": 0,
+  "registerCleanPlateReached": 8,
+  "pathChecks": {
+    "reached": 77,
+    "admitted": 77,
+    "rejected": 0
+  },
+  "outsideWrites": 0,
+  "alphaChanges": 0,
+  "scopeAudits": 24,
+  "fitOnlyAblation": [
+    {
+      "id": "v2-catalogue-mask-0046",
+      "boundaryP90": [
+        4,
+        4.333333492279053
+      ],
+      "shadeP90": [
+        1.6061329126358028,
+        3.1978642463684093
+      ],
+      "shopReady": [
+        false,
+        false
+      ]
+    },
+    {
+      "id": "v2-catalogue-mask-0534",
+      "boundaryP90": [
+        29.33333396911621,
+        27
+      ],
+      "shadeP90": [
+        7.132548809051518,
+        6.209788799285889
+      ],
+      "shopReady": [
+        false,
+        false
+      ]
+    }
+  ],
+  "browser": {
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "seen": [
+      {
+        "suffix": "0239",
+        "input": "mouse",
+        "natural": [
+          492,
+          716
+        ],
+        "displayed": [
+          492,
+          716
+        ]
+      },
+      {
+        "suffix": "0534",
+        "input": "keyboard",
+        "natural": [
+          492,
+          716
+        ],
+        "displayed": [
+          492,
+          716
+        ]
+      },
+      {
+        "suffix": "0046",
+        "input": "mouse",
+        "natural": [
+          492,
+          716
+        ],
+        "displayed": [
+          492,
+          716
+        ]
+      },
+      {
+        "suffix": "0291",
+        "input": "keyboard",
+        "natural": [
+          492,
+          716
+        ],
+        "displayed": [
+          492,
+          716
+        ]
+      }
+    ],
+    "offOriginRequests": 0,
+    "wholePhotoPairs": 4
+  },
+  "verification": {
+    "typecheck": "passed",
+    "scriptsTypecheck": "passed",
+    "generatedCleanPlateTests": 9,
+    "catalogueRemovalCascadeTests": 13,
+    "runtime": {
+      "files": 48,
+      "tests": 697
+    },
+    "worker": {
+      "files": 152,
+      "tests": 1991,
+      "maxWorkers": 4
+    },
+    "packing": {
+      "files": 2,
+      "tests": 11
+    },
+    "protectedMaskMutation": {
+      "broken": "expected failure",
+      "restored": "passed"
+    },
+    "defaultCatalogueIdentity": {
+      "savedLook": "30/30",
+      "roleProgram": "30/30"
+    }
+  },
+  "rows": [
+    {
+      "id": "v2-catalogue-mask-0180",
+      "dimensions": [
+        1000,
+        1000
+      ],
+      "providerSha256": "5ba4c3d379d0f579cadbd9b1a922d1d2840edb1fced1d0b6eb176da9dd66e5e1",
+      "registerMs": 650,
+      "drift": {
+        "driftDeltaEOutsideBefore": 0.47,
+        "driftDeltaEOutsideAfter": 0.47,
+        "driftCalibrationPixels": 243915,
+        "driftSkipCode": 3,
+        "appliedToPlate": false
+      },
+      "samePlate": true,
+      "sameArchivedNative": true,
+      "historicalVisualPass": false,
+      "before": {
+        "rgbaSha256": "e644e3b6990fb9d91a81ef3f894855af684cce2cb8f2244a73b42403cf5f4d37",
+        "gates": {
+          "scopeAndAlpha": true,
+          "residualInk": false,
+          "interiorCloud": false,
+          "seamAndRails": true,
+          "hardwareAndLabels": false,
+          "hardwareColour": false,
+          "edgeContinuity": false
+        },
+        "shopReady": false,
+        "boundaryP90": 2.6666667461395264,
+        "bandJump": 4.810745811462403,
+        "smoothSeamP95": 3.6666666666666665,
+        "shadeP90": 2.9108905792236346,
+        "shadeP98": 5.178253345489503,
+        "footprintCorrelation": 0.00718734273687005,
+        "previewOutsideWrites": 0,
+        "previewAlphaChanges": 0
+      },
+      "after": {
+        "rgbaSha256": "e644e3b6990fb9d91a81ef3f894855af684cce2cb8f2244a73b42403cf5f4d37",
+        "gates": {
+          "scopeAndAlpha": true,
+          "residualInk": false,
+          "interiorCloud": false,
+          "seamAndRails": true,
+          "hardwareAndLabels": false,
+          "hardwareColour": false,
+          "edgeContinuity": false
+        },
+        "shopReady": false,
+        "boundaryP90": 2.6666667461395264,
+        "bandJump": 4.810745811462403,
+        "smoothSeamP95": 3.6666666666666665,
+        "shadeP90": 2.9108905792236346,
+        "shadeP98": 5.178253345489503,
+        "footprintCorrelation": 0.00718734273687005,
+        "previewOutsideWrites": 0,
+        "previewAlphaChanges": 0
+      },
+      "plateScope": {
+        "outsideWrites": 0,
+        "alphaChanges": 0
+      },
+      "nativeScope": {
+        "outsideWrites": 0,
+        "alphaChanges": 0
+      },
+      "previewScope": {
+        "outsideWrites": 0,
+        "alphaChanges": 0
+      },
+      "registrationAnchors": 35098
+    },
+    {
+      "id": "v2-catalogue-mask-0083",
+      "dimensions": [
+        1000,
+        1000
+      ],
+      "providerSha256": "3f1a7e530306461eb7c47ff45d9468dec741bfd4d0eed773d668bb5e24b879e6",
+      "registerMs": 621,
+      "drift": {
+        "driftDeltaEOutsideBefore": 0.66,
+        "driftDeltaEOutsideAfter": 0.66,
+        "driftCalibrationPixels": 243965,
+        "driftSkipCode": 3,
+        "appliedToPlate": false
+      },
+      "samePlate": true,
+      "sameArchivedNative": true,
+      "historicalVisualPass": false,
+      "before": {
+        "rgbaSha256": "138c2e79430521f0ed2440bf16b79f541c1e71b839852c31b1ca090cddc4a207",
+        "gates": {
+          "scopeAndAlpha": true,
+          "residualInk": false,
+          "interiorCloud": false,
+          "seamAndRails": true,
+          "hardwareAndLabels": true,
+          "hardwareColour": false,
+          "edgeContinuity": true
+        },
+        "shopReady": false,
+        "boundaryP90": 2.3333332538604736,
+        "bandJump": 3.198589825630192,
+        "smoothSeamP95": 3.3333333333333335,
+        "shadeP90": 2.596773791313171,
+        "shadeP98": 3.48226779460907,
+        "footprintCorrelation": 0.1406756192445755,
+        "previewOutsideWrites": 0,
+        "previewAlphaChanges": 0
+      },
+      "after": {
+        "rgbaSha256": "138c2e79430521f0ed2440bf16b79f541c1e71b839852c31b1ca090cddc4a207",
+        "gates": {
+          "scopeAndAlpha": true,
+          "residualInk": false,
+          "interiorCloud": false,
+          "seamAndRails": true,
+          "hardwareAndLabels": true,
+          "hardwareColour": false,
+          "edgeContinuity": true
+        },
+        "shopReady": false,
+        "boundaryP90": 2.3333332538604736,
+        "bandJump": 3.198589825630192,
+        "smoothSeamP95": 3.3333333333333335,
+        "shadeP90": 2.596773791313171,
+        "shadeP98": 3.48226779460907,
+        "footprintCorrelation": 0.1406756192445755,
+        "previewOutsideWrites": 0,
+        "previewAlphaChanges": 0
+      },
+      "plateScope": {
+        "outsideWrites": 0,
+        "alphaChanges": 0
+      },
+      "nativeScope": {
+        "outsideWrites": 0,
+        "alphaChanges": 0
+      },
+      "previewScope": {
+        "outsideWrites": 0,
+        "alphaChanges": 0
+      },
+      "registrationAnchors": 51740
+    },
+    {
+      "id": "v2-catalogue-mask-0486",
+      "dimensions": [
+        1000,
+        1000
+      ],
+      "providerSha256": "65982bf91b7da7b93016fab8db29254272296731b0729961069a95bb66947dc9",
+      "registerMs": 637,
+      "drift": {
+        "driftDeltaEOutsideBefore": 0.17,
+        "driftDeltaEOutsideAfter": 0.17,
+        "driftCalibrationPixels": 245119,
+        "driftSkipCode": 3,
+        "appliedToPlate": false
+      },
+      "samePlate": true,
+      "sameArchivedNative": true,
+      "historicalVisualPass": false,
+      "before": {
+        "rgbaSha256": "5c4d01dee1e9453987fffec080b8eafa782cf6dd6b2abf72599b4bf60fcb908e",
+        "gates": {
+          "scopeAndAlpha": true,
+          "residualInk": true,
+          "interiorCloud": false,
+          "seamAndRails": true,
+          "hardwareAndLabels": true,
+          "hardwareColour": true,
+          "edgeContinuity": false
+        },
+        "shopReady": false,
+        "boundaryP90": 3,
+        "bandJump": 1.4890373945236213,
+        "smoothSeamP95": 3.3333333333333335,
+        "shadeP90": 1.8837162256240845,
+        "shadeP98": 2.139129638671875,
+        "footprintCorrelation": 0.12026722729206085,
+        "previewOutsideWrites": 0,
+        "previewAlphaChanges": 0
+      },
+      "after": {
+        "rgbaSha256": "5c4d01dee1e9453987fffec080b8eafa782cf6dd6b2abf72599b4bf60fcb908e",
+        "gates": {
+          "scopeAndAlpha": true,
+          "residualInk": true,
+          "interiorCloud": false,
+          "seamAndRails": true,
+          "hardwareAndLabels": true,
+          "hardwareColour": true,
+          "edgeContinuity": false
+        },
+        "shopReady": false,
+        "boundaryP90": 3,
+        "bandJump": 1.4890373945236213,
+        "smoothSeamP95": 3.3333333333333335,
+        "shadeP90": 1.8837162256240845,
+        "shadeP98": 2.139129638671875,
+        "footprintCorrelation": 0.12026722729206085,
+        "previewOutsideWrites": 0,
+        "previewAlphaChanges": 0
+      },
+      "plateScope": {
+        "outsideWrites": 0,
+        "alphaChanges": 0
+      },
+      "nativeScope": {
+        "outsideWrites": 0,
+        "alphaChanges": 0
+      },
+      "previewScope": {
+        "outsideWrites": 0,
+        "alphaChanges": 0
+      },
+      "registrationAnchors": 22288
+    },
+    {
+      "id": "v2-catalogue-mask-0046",
+      "dimensions": [
+        1000,
+        1000
+      ],
+      "providerSha256": "4230836b6dbddd598c3d46e2d3664d3c4ab3c45615e37fe30ddaa07a3b8f0d5c",
+      "registerMs": 629,
+      "drift": {
+        "driftDeltaEOutsideBefore": 3.97,
+        "driftDeltaEOutsideAfter": 0.66,
+        "driftCalibrationPixels": 245279,
+        "driftSkipCode": 0,
+        "appliedToPlate": false,
+        "seams": {
+          "before": {
+            "samples": 3098,
+            "mean": 7.092640413169787,
+            "p95": 17.333333333333332
+          },
+          "after": {
+            "samples": 3098,
+            "mean": 6.855067785668173,
+            "p95": 51
+          }
+        }
+      },
+      "samePlate": true,
+      "sameArchivedNative": true,
+      "historicalVisualPass": false,
+      "before": {
+        "rgbaSha256": "e53add4958be981cd7355376d3fbb83dae2ba11d5b1808b1d1143db0ac1530f0",
+        "gates": {
+          "scopeAndAlpha": true,
+          "residualInk": true,
+          "interiorCloud": false,
+          "seamAndRails": false,
+          "hardwareAndLabels": false,
+          "hardwareColour": true,
+          "edgeContinuity": false
+        },
+        "shopReady": false,
+        "boundaryP90": 4,
+        "bandJump": 3.088669347763062,
+        "smoothSeamP95": 5,
+        "shadeP90": 1.6061329126358028,
+        "shadeP98": 2.7316268157958983,
+        "footprintCorrelation": 0.16163146495819092,
+        "previewOutsideWrites": 0,
+        "previewAlphaChanges": 0
+      },
+      "after": {
+        "rgbaSha256": "e53add4958be981cd7355376d3fbb83dae2ba11d5b1808b1d1143db0ac1530f0",
+        "gates": {
+          "scopeAndAlpha": true,
+          "residualInk": true,
+          "interiorCloud": false,
+          "seamAndRails": false,
+          "hardwareAndLabels": false,
+          "hardwareColour": true,
+          "edgeContinuity": false
+        },
+        "shopReady": false,
+        "boundaryP90": 4,
+        "bandJump": 3.088669347763062,
+        "smoothSeamP95": 5,
+        "shadeP90": 1.6061329126358028,
+        "shadeP98": 2.7316268157958983,
+        "footprintCorrelation": 0.16163146495819092,
+        "previewOutsideWrites": 0,
+        "previewAlphaChanges": 0
+      },
+      "plateScope": {
+        "outsideWrites": 0,
+        "alphaChanges": 0
+      },
+      "nativeScope": {
+        "outsideWrites": 0,
+        "alphaChanges": 0
+      },
+      "previewScope": {
+        "outsideWrites": 0,
+        "alphaChanges": 0
+      },
+      "registrationAnchors": 51636
+    },
+    {
+      "id": "v2-catalogue-mask-0131",
+      "dimensions": [
+        1000,
+        1000
+      ],
+      "providerSha256": "fd2d7f1c08f79b843551f8d6dad761cafe80ecf53f9d2cbd563a51735e2ec060",
+      "registerMs": 405,
+      "drift": {
+        "driftDeltaEOutsideBefore": 0.29,
+        "driftDeltaEOutsideAfter": 0.29,
+        "driftCalibrationPixels": 93239,
+        "driftSkipCode": 3,
+        "appliedToPlate": false
+      },
+      "samePlate": true,
+      "sameArchivedNative": true,
+      "historicalVisualPass": false,
+      "before": {
+        "rgbaSha256": "13ff3157877a8fbde760569e9c238db4595538e1e98f49aaa61182405d81f71c",
+        "gates": {
+          "scopeAndAlpha": true,
+          "residualInk": true,
+          "interiorCloud": true,
+          "seamAndRails": true,
+          "hardwareAndLabels": false,
+          "hardwareColour": true,
+          "edgeContinuity": true
+        },
+        "shopReady": false,
+        "boundaryP90": 1.3333333730697632,
+        "bandJump": 1.0455093979835508,
+        "smoothSeamP95": 2,
+        "shadeP90": 0.3557769268751146,
+        "shadeP98": 0.9072077620029425,
+        "footprintCorrelation": 0.0012685733381658792,
+        "previewOutsideWrites": 0,
+        "previewAlphaChanges": 0
+      },
+      "after": {
+        "rgbaSha256": "13ff3157877a8fbde760569e9c238db4595538e1e98f49aaa61182405d81f71c",
+        "gates": {
+          "scopeAndAlpha": true,
+          "residualInk": true,
+          "interiorCloud": true,
+          "seamAndRails": true,
+          "hardwareAndLabels": false,
+          "hardwareColour": true,
+          "edgeContinuity": true
+        },
+        "shopReady": false,
+        "boundaryP90": 1.3333333730697632,
+        "bandJump": 1.0455093979835508,
+        "smoothSeamP95": 2,
+        "shadeP90": 0.3557769268751146,
+        "shadeP98": 0.9072077620029425,
+        "footprintCorrelation": 0.0012685733381658792,
+        "previewOutsideWrites": 0,
+        "previewAlphaChanges": 0
+      },
+      "plateScope": {
+        "outsideWrites": 0,
+        "alphaChanges": 0
+      },
+      "nativeScope": {
+        "outsideWrites": 0,
+        "alphaChanges": 0
+      },
+      "previewScope": {
+        "outsideWrites": 0,
+        "alphaChanges": 0
+      },
+      "registrationAnchors": 8765
+    },
+    {
+      "id": "v2-catalogue-mask-0239",
+      "dimensions": [
+        1000,
+        1000
+      ],
+      "providerSha256": "cd83aef932d31a0e79926e144f1cb46553b93f5d03579a3cecb9c43bb715f62f",
+      "registerMs": 274,
+      "drift": {
+        "driftDeltaEOutsideBefore": 6.36,
+        "driftDeltaEOutsideAfter": 6.36,
+        "driftCalibrationPixels": 92621,
+        "driftSkipCode": 5,
+        "appliedToPlate": false
+      },
+      "samePlate": true,
+      "sameArchivedNative": false,
+      "historicalVisualPass": false,
+      "before": {
+        "rgbaSha256": "e9f5b6da35a55c0838d920505eb275cc567f0e85567dcb4bbcfb15ee90a53d49",
+        "gates": {
+          "scopeAndAlpha": true,
+          "residualInk": true,
+          "interiorCloud": false,
+          "seamAndRails": false,
+          "hardwareAndLabels": false,
+          "hardwareColour": true,
+          "edgeContinuity": true
+        },
+        "shopReady": false,
+        "boundaryP90": 18.66666603088379,
+        "bandJump": 6.713396358489992,
+        "smoothSeamP95": 22.333333333333332,
+        "shadeP90": 2.4518804788589468,
+        "shadeP98": 5.020462932586668,
+        "footprintCorrelation": 0.2598639130592346,
+        "previewOutsideWrites": 0,
+        "previewAlphaChanges": 0
+      },
+      "after": {
+        "rgbaSha256": "e9f5b6da35a55c0838d920505eb275cc567f0e85567dcb4bbcfb15ee90a53d49",
+        "gates": {
+          "scopeAndAlpha": true,
+          "residualInk": true,
+          "interiorCloud": false,
+          "seamAndRails": false,
+          "hardwareAndLabels": false,
+          "hardwareColour": true,
+          "edgeContinuity": true
+        },
+        "shopReady": false,
+        "boundaryP90": 18.66666603088379,
+        "bandJump": 6.713396358489992,
+        "smoothSeamP95": 22.333333333333332,
+        "shadeP90": 2.4518804788589468,
+        "shadeP98": 5.020462932586668,
+        "footprintCorrelation": 0.2598639130592346,
+        "previewOutsideWrites": 0,
+        "previewAlphaChanges": 0
+      },
+      "plateScope": {
+        "outsideWrites": 0,
+        "alphaChanges": 0
+      },
+      "nativeScope": {
+        "outsideWrites": 0,
+        "alphaChanges": 0
+      },
+      "previewScope": {
+        "outsideWrites": 0,
+        "alphaChanges": 0
+      },
+      "registrationAnchors": 15110
+    },
+    {
+      "id": "v2-catalogue-mask-0534",
+      "dimensions": [
+        1000,
+        1000
+      ],
+      "providerSha256": "a1d2d68fd67923d4c45f17f7e58586111c2989c3a63d62b70330d0e17de290bf",
+      "registerMs": 367,
+      "drift": {
+        "driftDeltaEOutsideBefore": 0.9,
+        "driftDeltaEOutsideAfter": 0.35,
+        "driftCalibrationPixels": 62418,
+        "driftSkipCode": 0,
+        "appliedToPlate": true,
+        "seams": {
+          "before": {
+            "samples": 2392,
+            "mean": 28.804765886287626,
+            "p95": 51.666666666666664
+          },
+          "after": {
+            "samples": 2392,
+            "mean": 26.25989409141583,
+            "p95": 47.666666666666664
+          }
+        }
+      },
+      "samePlate": false,
+      "sameArchivedNative": false,
+      "historicalVisualPass": false,
+      "before": {
+        "rgbaSha256": "6a7e46c6b595d6a5058c6146309728cf272a5e88135e236ca377a840a7b8a03e",
+        "gates": {
+          "scopeAndAlpha": true,
+          "residualInk": true,
+          "interiorCloud": false,
+          "seamAndRails": false,
+          "hardwareAndLabels": false,
+          "hardwareColour": true,
+          "edgeContinuity": true
+        },
+        "shopReady": false,
+        "boundaryP90": 29.33333396911621,
+        "bandJump": 19.71910858154297,
+        "smoothSeamP95": 36.666666666666664,
+        "shadeP90": 7.132548809051518,
+        "shadeP98": 10.79959068298341,
+        "footprintCorrelation": 0.2506437599658966,
+        "previewOutsideWrites": 0,
+        "previewAlphaChanges": 0
+      },
+      "after": {
+        "rgbaSha256": "7ccfac2b0ea671fdad7854ac3f210889d8fdf49f59d967a6e3725d437d0ff361",
+        "gates": {
+          "scopeAndAlpha": true,
+          "residualInk": true,
+          "interiorCloud": false,
+          "seamAndRails": false,
+          "hardwareAndLabels": false,
+          "hardwareColour": true,
+          "edgeContinuity": true
+        },
+        "shopReady": false,
+        "boundaryP90": 27,
+        "bandJump": 17.265853881835934,
+        "smoothSeamP95": 33.666666666666664,
+        "shadeP90": 6.209788799285889,
+        "shadeP98": 9.762777519226074,
+        "footprintCorrelation": 0.26213234663009644,
+        "previewOutsideWrites": 0,
+        "previewAlphaChanges": 0
+      },
+      "plateScope": {
+        "outsideWrites": 0,
+        "alphaChanges": 0
+      },
+      "nativeScope": {
+        "outsideWrites": 0,
+        "alphaChanges": 0
+      },
+      "previewScope": {
+        "outsideWrites": 0,
+        "alphaChanges": 0
+      },
+      "registrationAnchors": 18699
+    },
+    {
+      "id": "v2-catalogue-mask-0291",
+      "dimensions": [
+        1000,
+        1000
+      ],
+      "providerSha256": "8ac1d817e4ba3a33568d102dd2ec9b544f144118b76e2e79096151b949cd3c04",
+      "registerMs": 502,
+      "drift": {
+        "driftDeltaEOutsideBefore": 0.72,
+        "driftDeltaEOutsideAfter": 0.72,
+        "driftCalibrationPixels": 93328,
+        "driftSkipCode": 3,
+        "appliedToPlate": false
+      },
+      "samePlate": true,
+      "sameArchivedNative": true,
+      "historicalVisualPass": true,
+      "before": {
+        "rgbaSha256": "639f9e71f5c126a4f5be0530d2045254e18576cab85b3788b877ac794398f457",
+        "gates": {
+          "scopeAndAlpha": true,
+          "residualInk": true,
+          "interiorCloud": true,
+          "seamAndRails": true,
+          "hardwareAndLabels": true,
+          "hardwareColour": true,
+          "edgeContinuity": true
+        },
+        "shopReady": true,
+        "boundaryP90": 2.3333332538604736,
+        "bandJump": 1.3196051955223085,
+        "smoothSeamP95": 4,
+        "shadeP90": 0.4842620790004733,
+        "shadeP98": 1.0163906955718993,
+        "footprintCorrelation": 0.22574160993099213,
+        "previewOutsideWrites": 0,
+        "previewAlphaChanges": 0
+      },
+      "after": {
+        "rgbaSha256": "639f9e71f5c126a4f5be0530d2045254e18576cab85b3788b877ac794398f457",
+        "gates": {
+          "scopeAndAlpha": true,
+          "residualInk": true,
+          "interiorCloud": true,
+          "seamAndRails": true,
+          "hardwareAndLabels": true,
+          "hardwareColour": true,
+          "edgeContinuity": true
+        },
+        "shopReady": true,
+        "boundaryP90": 2.3333332538604736,
+        "bandJump": 1.3196051955223085,
+        "smoothSeamP95": 4,
+        "shadeP90": 0.4842620790004733,
+        "shadeP98": 1.0163906955718993,
+        "footprintCorrelation": 0.22574160993099213,
+        "previewOutsideWrites": 0,
+        "previewAlphaChanges": 0
+      },
+      "plateScope": {
+        "outsideWrites": 0,
+        "alphaChanges": 0
+      },
+      "nativeScope": {
+        "outsideWrites": 0,
+        "alphaChanges": 0
+      },
+      "previewScope": {
+        "outsideWrites": 0,
+        "alphaChanges": 0
+      },
+      "registrationAnchors": 25041
+    }
+  ]
+}
