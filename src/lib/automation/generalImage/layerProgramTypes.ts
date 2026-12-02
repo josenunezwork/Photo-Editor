@@ -82,7 +82,8 @@ export type Source =
   | Readonly<{ fill: Rgb | 'transparent' | 'match-ring' | 'continue-seam' | 'extrude-rail' }>
   | Readonly<{ op: OperationKind; params: unknown }>
   | Readonly<{ inpaint: 'donor' | 'lama' }>
-  | Readonly<{ asset: string; fit: 'contain' | 'corner-inset' }>
+  | Readonly<{ asset: string; fit: 'contain'; finish?: 'print' | 'decal' }>
+  | Readonly<{ asset: string; fit: 'corner-inset' }>
   | Readonly<{ asset: string; fit: 'native'; opacity: number }>
   | Readonly<{ generative: Readonly<{ prompt: string; refs: readonly string[]; kind?: PaidPatchKind; defectKind?: string }> }>;
 
@@ -681,6 +682,7 @@ export interface CandidateRankInput {
   readonly intent: string;
   readonly contactSheet: Raster;
   readonly amplifiedDifference?: Raster;
+  readonly pairwise?: true;
   readonly cropNormRect: NormRect;
   readonly candidates: readonly CandidateRankSummary[];
 }

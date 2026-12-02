@@ -1562,7 +1562,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       if (!pendingPaidRepair) input.checkGenerativeScope?.(activeProgram, atlas, resolveMatte, requireGenerativeProtection);
       const recolorTargets = resolveProgramRecolorTargets(activeProgram, atlas, recolorGoal);
 
-      // ── Per-layer on-device competition (2–4 candidates -> $0 score -> 1 contact-sheet rank -> winner) ──
+      // ── Per-layer on-device competition (physical ranking, then a comparison when needed) ──
       // Runs for calibrated-enabled on-device patch layers (or layers with plan-proposed variants) in both `pre` and `post`.
       const isCompeteEligibleLayer = (layer: import('@/lib/automation/generalImage/layerProgramTypes').Layer): boolean => {
         if (replayingRecipe || evaluatingRepair || bestExecution !== null || layer.kind !== 'patch' || layer.over
@@ -1724,7 +1724,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                       const source = proposal.source;
                       return 'op' in source && (source.op === 'remove-mark' || source.op === 'remove-corner-mark');
                     })) attemptedRemovalUnmix.add(layer.id);
-                    if (competed.usedReviewer) reviewCalls += 1;
+                    reviewCalls += competed.reviewerCalls;
                     if (competed.rankDecision?.defectBox) {
                       competitionDefectBoxes.set(layer.id, competed.rankDecision.defectBox);
                     } else if (competed.usedReviewer) {
