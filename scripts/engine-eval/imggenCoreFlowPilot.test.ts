@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,14 +11,18 @@ import {
   buildOfflineSmokeCases,
   buildPilotPrompt,
   createPathGuard,
+  isG07CompositeFamily,
   parsePilotCliArgs,
   PILOT_CASE_IDS,
   PILOT_RECEIPT_FILENAME,
   PilotSpendLedger,
   preparePilotCarrier,
   PROMPT_MAX_CHARS,
+  RAW_RESPONSES_DIRNAME,
+  resolvePilotRegistrationTaskClass,
   runPilot,
   sanitizedOrchestratorEnv,
+  shouldKeepCaseLocal,
   SINGLE_CALL_ABORT_MICROS,
   SPEND_LEDGER_FILENAME,
   type PilotCase,
@@ -649,5 +654,254 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
     expect(capReceipt.spend.settledMicros).toBe(40_000);
     expect(capReceipt.cases[1]!.status).toBe('refused-budget-or-stop');
     expect(capReceipt.cases[1]!.failureReason).toBe('spend-cap-reached');
+  });
+
+  it('routes cutout-composite-blend and surface-graphic-add through G07, saves raw provider responses, and keeps broken-rail local', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'imggen-pilot-g07-'));
+    tempDirs.push(dir);
+    const outDir = join(dir, 'run');
+
+    const w = 320;
+    const h = 256;
+
+    // 1. Studio-white cutout-composite-blend case (subject + floor cover >90%, backdrop is flat white).
+    const compTruth = new Uint8Array(w * h * 4);
+    const compSource = new Uint8Array(w * h * 4);
+    const compAuthorized = new Uint8Array(w * h);
+    const compProtected = new Uint8Array(w * h);
+    const compSubject = new Uint8Array(w * h);
+    const compFloor = new Uint8Array(w * h);
+    const compDefect = new Uint8Array(w * h);
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        const idx = y * w + x;
+        const p = idx * 4;
+        const inSubject = x >= 60 && x < 260 && y >= 24 && y < 176;
+        const inFloor = y >= 176 && y < 246;
+        if (inSubject) {
+          const panel = 128 + Math.round(0.14 * (x - 60) + 0.12 * (y - 24));
+          const stripe = Math.abs(x - 118) <= 2 || Math.abs(x - 202) <= 2 ? -48 : 0;
+          const badge = (x - 160) ** 2 + (y - 96) ** 2 <= 440 ? 52 : 0;
+          const tr = Math.max(15, Math.min(245, panel + stripe + badge));
+          const tg = Math.max(15, Math.min(245, panel + 8 + stripe - Math.round(badge * 0.4)));
+          const tb = Math.max(15, Math.min(245, panel + 16 + stripe));
+          compTruth[p] = tr;
+          compTruth[p + 1] = tg;
+          compTruth[p + 2] = tb;
+          compTruth[p + 3] = 255;
+          // Source has un-relit warm/bright EV shift (+0.35 EV).
+          compSource[p] = Math.min(255, Math.round(tr * 1.24));
+          compSource[p + 1] = Math.min(255, Math.round(tg * 1.16));
+          compSource[p + 2] = Math.min(255, Math.round(tb * 1.05));
+          compSource[p + 3] = 255;
+          compSubject[idx] = 255;
+          compAuthorized[idx] = 255;
+          compDefect[idx] = 255;
+        } else {
+          compSource[p] = 248;
+          compSource[p + 1] = 248;
+          compSource[p + 2] = 248;
+          compSource[p + 3] = 255;
+          const shadow = inFloor && x >= 52 && x < 268 && y < 208
+            ? Math.round(42 * Math.exp(-((y - 176) / 14)))
+            : 0;
+          compTruth[p] = 248 - shadow;
+          compTruth[p + 1] = 248 - shadow;
+          compTruth[p + 2] = 248 - shadow;
+          compTruth[p + 3] = 255;
+          if (inFloor) {
+            compFloor[idx] = 255;
+            compAuthorized[idx] = 255;
+            if (shadow > 0) compDefect[idx] = 255;
+          }
+        }
+      }
+    }
+    const compositeCase: PilotCase = {
+      id: 'sim-cutout-composite-blend-0',
+      bank: 'insertion',
+      family: 'cutout-composite-blend',
+      taskKind: 'add',
+      isCleanSham: false,
+      promptDetail: 'Ground cutout onto studio floor.',
+      source: { width: w, height: h, data: compSource },
+      incumbent: { width: w, height: h, data: compSource.slice() },
+      truth: { width: w, height: h, data: compTruth },
+      authorized: compAuthorized,
+      protectedMask: compProtected,
+      defectMask: compDefect,
+      subjectMask: compSubject,
+      floorMask: compFloor,
+      nativeSourceSize: [4000, 3000],
+      landmarks: [],
+    };
+
+    // 2. surface-graphic-add case with a touching protected corner and textured metal surround.
+    const sgaSource = new Uint8Array(w * h * 4);
+    const sgaTruth = new Uint8Array(w * h * 4);
+    const sgaAuthorized = new Uint8Array(w * h);
+    const sgaProtected = new Uint8Array(w * h);
+    const sgaSubject = new Uint8Array(w * h);
+    const sgaDefect = new Uint8Array(w * h);
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        const idx = y * w + x;
+        const p = idx * 4;
+        const seam = Math.abs(x - 24) <= 2 || Math.abs(x - 294) <= 2 || Math.abs(y - 22) <= 2 || Math.abs(y - 236) <= 2 ? -55 : 0;
+        const rivet = (x - 18) ** 2 + (y - 128) ** 2 <= 64 || (x - 302) ** 2 + (y - 128) ** 2 <= 64 ? 50 : 0;
+        const r = Math.max(20, Math.min(240, 142 + Math.round(0.08 * x + 0.06 * y) + seam + rivet));
+        const g = Math.max(20, Math.min(240, 146 + Math.round(0.05 * x + 0.07 * y) + seam + rivet));
+        const b = Math.max(20, Math.min(240, 152 + Math.round(0.04 * x + 0.05 * y) + seam - Math.round(rivet * 0.4)));
+        sgaSource[p] = sgaTruth[p] = r;
+        sgaSource[p + 1] = sgaTruth[p + 1] = g;
+        sgaSource[p + 2] = sgaTruth[p + 2] = b;
+        sgaSource[p + 3] = sgaTruth[p + 3] = 255;
+
+        const inBox = x >= 34 && x < 286 && y >= 34 && y < 222;
+        const inProt = inBox && x < 54 && y < 64;
+        if (inProt) {
+          sgaProtected[idx] = 255;
+          sgaSource[p] = sgaTruth[p] = 215;
+          sgaSource[p + 1] = sgaTruth[p + 1] = 45;
+          sgaSource[p + 2] = sgaTruth[p + 2] = 40;
+          continue;
+        }
+        if (inBox) sgaAuthorized[idx] = 255;
+        const inGraphic = x >= 110 && x < 210 && y >= 92 && y < 164;
+        if (inGraphic) {
+          sgaSubject[idx] = 232;
+          sgaDefect[idx] = 255;
+          sgaTruth[p] = 48;
+          sgaTruth[p + 1] = 88;
+          sgaTruth[p + 2] = 165;
+        }
+      }
+    }
+    const sgaCase: PilotCase = {
+      id: 'sim-surface-graphic-add-0',
+      bank: 'insertion',
+      family: 'surface-graphic-add',
+      taskKind: 'add',
+      isCleanSham: false,
+      promptDetail: 'Add surface graphic.',
+      source: { width: w, height: h, data: sgaSource },
+      incumbent: { width: w, height: h, data: sgaSource.slice() },
+      truth: { width: w, height: h, data: sgaTruth },
+      authorized: sgaAuthorized,
+      protectedMask: sgaProtected,
+      defectMask: sgaDefect,
+      subjectMask: sgaSubject,
+      nativeSourceSize: [4000, 3000],
+      landmarks: [],
+    };
+
+    // 3. broken-rail-and-junction case: must be kept local (0 paid calls, incumbent untouched).
+    const brokenRailCase: PilotCase = {
+      ...buildOfflineSmokeCases()[3]!,
+      id: 'test-vendor-04-broken-rail-and-junction',
+      bank: 'damage-repair',
+      family: 'broken-rail-and-junction',
+      taskKind: 'repair',
+      isCleanSham: false,
+    };
+
+    expect(isG07CompositeFamily(compositeCase)).toBe(true);
+    expect(isG07CompositeFamily(sgaCase)).toBe(true);
+    expect(resolvePilotRegistrationTaskClass(compositeCase)).toBe('composite');
+    expect(resolvePilotRegistrationTaskClass(sgaCase)).toBe('add');
+    expect(shouldKeepCaseLocal(brokenRailCase)).toBe(true);
+
+    const warpJpeg = (
+      rgba: Uint8Array,
+      outW: number,
+      outH: number,
+      shiftX: number,
+      shiftY: number,
+      gain: readonly [number, number, number],
+    ): Buffer => {
+      const out = new Uint8Array(outW * outH * 4);
+      const cx = (w - 1) / 2;
+      const cy = (h - 1) / 2;
+      for (let ky = 0; ky < outH; ky += 1) {
+        const my = ((ky + 0.5) * h) / outH - 0.5;
+        for (let kx = 0; kx < outW; kx += 1) {
+          const mx = ((kx + 0.5) * w) / outW - 0.5;
+          const sx = Math.max(0, Math.min(w - 1, Math.round(cx + (mx - cx - shiftX))));
+          const sy = Math.max(0, Math.min(h - 1, Math.round(cy + (my - cy - shiftY))));
+          const src = (sy * w + sx) * 4;
+          const dst = (ky * outW + kx) * 4;
+          out[dst] = Math.max(0, Math.min(255, Math.round(rgba[src]! * gain[0])));
+          out[dst + 1] = Math.max(0, Math.min(255, Math.round(rgba[src + 1]! * gain[1])));
+          out[dst + 2] = Math.max(0, Math.min(255, Math.round(rgba[src + 2]! * gain[2])));
+          out[dst + 3] = 255;
+        }
+      }
+      return jpeg.encode({ width: outW, height: outH, data: Buffer.from(out) }, 90).data;
+    };
+
+    const providerPrompts: string[] = [];
+    const sentBuffers = new Map<string, Buffer>();
+    let callIdx = 0;
+    const invokeProvider = async (_provider: 'gemini' | 'openai', payload: SingleCallPayload): Promise<SingleCallReply> => {
+      providerPrompts.push(payload.prompt);
+      callIdx += 1;
+      if (callIdx === 1) {
+        const buf = warpJpeg(compTruth, payload.carrierWidth, payload.carrierHeight, 7, -5, [1, 1, 1]);
+        sentBuffers.set(compositeCase.id, buf);
+        return { ok: true, mimeType: 'image/jpeg', imageBase64: buf.toString('base64'), chargedMicros: 45_000, costStatus: 'actual' };
+      }
+      const buf = warpJpeg(sgaTruth, payload.carrierWidth, payload.carrierHeight, -5, 4, [1.20, 1.16, 1.12]);
+      sentBuffers.set(sgaCase.id, buf);
+      return { ok: true, mimeType: 'image/jpeg', imageBase64: buf.toString('base64'), chargedMicros: 45_000, costStatus: 'actual' };
+    };
+
+    const receipt = await runPilot(
+      parsePilotCliArgs(['--live', '--spend-cap', '2.00', '--provider', 'gemini', '--insertion-bank', dir, '--out', outDir]),
+      [compositeCase, sgaCase, brokenRailCase],
+      { invokeProvider },
+    );
+
+    // broken-rail made 0 calls; only composite + surface-graphic-add escalated.
+    expect(callIdx).toBe(2);
+    expect(receipt.executionCounters.escalatedCases).toBe(2);
+    expect(receipt.executionCounters.localPreferredSkipped).toBe(1);
+    expect(receipt.executionCounters.subjectAnchoredRegistrations).toBe(1);
+    expect(receipt.executionCounters.g07Grounded).toBe(2);
+    expect(receipt.executionCounters.rawResponsesSaved).toBe(2);
+    expect(receipt.executionCounters.registrationRejected).toBe(0);
+    expect(providerPrompts[0]).toContain('Do not move or reshape the subject');
+
+    const compRec = receipt.cases[0]!;
+    expect(compRec.status).toBe('live-ok');
+    expect(compRec.metrics!.g07Grounded).toBe(true);
+    expect(compRec.metrics!.registration.subjectAnchored).toBe(true);
+    expect(compRec.metrics!.registration.anchorCount).toBeGreaterThan(1000);
+    expect(compRec.metrics!.g07Diagnostics!.interiorHfNcc).toBeGreaterThan(0.99);
+    expect(compRec.metrics!.outsideAuthorizedMaxDelta).toBe(0);
+    expect(compRec.metrics!.alphaDeltaMax).toBe(0);
+    expect(compRec.metrics!.paidFinalMae!).toBeLessThan(compRec.metrics!.localMae!);
+    expect(compRec.rawResponseFile).toBe(join(RAW_RESPONSES_DIRNAME, `${compositeCase.id}.jpg`));
+
+    const sgaRec = receipt.cases[1]!;
+    expect(sgaRec.status).toBe('live-ok');
+    expect(sgaRec.metrics!.g07Grounded).toBe(true);
+    expect(sgaRec.metrics!.outsideAuthorizedMaxDelta).toBe(0);
+    expect(sgaRec.metrics!.alphaDeltaMax).toBe(0);
+    expect(sgaRec.metrics!.paidFinalMae!).toBeLessThan(sgaRec.metrics!.localMae!);
+    expect(sgaRec.rawResponseFile).toBe(join(RAW_RESPONSES_DIRNAME, `${sgaCase.id}.jpg`));
+
+    // Verify raw provider bytes were persisted verbatim on disk with matching SHA-256 digests.
+    for (const item of [compRec, sgaRec]) {
+      const diskBytes = await readFile(join(outDir, item.rawResponseFile!));
+      expect(diskBytes.equals(sentBuffers.get(item.id)!)).toBe(true);
+      expect(createHash('sha256').update(diskBytes).digest('hex')).toBe(item.rawResponseSha256);
+    }
+
+    const railRec = receipt.cases[2]!;
+    expect(railRec.status).toBe('skipped-local');
+    expect(railRec.failureReason).toBe('local-preferred-family');
+    expect(railRec.callsMade).toBe(0);
+    expect(railRec.settledMicros).toBe(0);
+    expect(railRec.outputSha256).toBe(createHash('sha256').update(brokenRailCase.incumbent.data).digest('hex'));
   });
 });
