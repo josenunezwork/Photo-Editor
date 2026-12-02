@@ -1,5 +1,5 @@
 import { CAPABILITY_MIN_HELD_OUT_PHOTOS, CAPABILITY_NEAR_DUPLICATE_CORRELATION,
-  CAPABILITY_NEAR_DUPLICATE_THUMB_EDGE } from './capability/capabilityScoring';
+  CAPABILITY_NEAR_DUPLICATE_THUMB_EDGE } from './methodHandBuiltLimits';
 
 export type GeneralImageLocalSkillId = 'recolor-surface' | 'ground-composite' | 'cutout-background' | 'masked-tone';
 type SkillFamily = 'recolor' | 'composite' | 'background' | 'masked-tone';

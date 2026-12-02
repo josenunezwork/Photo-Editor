@@ -4,6 +4,7 @@ import { exportExtension, type ExportFormat } from '@/lib/export/encode';
 import { exportFileNamePreview, type ExportBackground } from '@/lib/export/summary';
 import { parseExportDeliveryPreset, type ExportDeliveryPreset } from './exportDeliveryPreset';
 import { isRecord } from '@/lib/guards';
+import { clampExportScale, MAX_EXPORT_SCALE, MIN_EXPORT_SCALE } from './resolution';
 
 export type ExportPreviewBackdrop = 'transparent' | 'white' | 'black';
 
@@ -43,23 +44,15 @@ export interface ExportEstimateEligibility {
   reason: string;
 }
 
+export { clampExportScale, MAX_EXPORT_SCALE, MIN_EXPORT_SCALE };
+
 export const EXPORT_WORKSPACE_PRESETS_STORAGE_KEY = 'gimpshop:export-workspace-presets';
 export const EXPORT_ESTIMATE_MAX_PIXELS = 64_000_000;
 export const MAX_EXPORT_QUEUE_ITEMS = 8;
-export const MIN_EXPORT_SCALE = 0.01;
-export const MAX_EXPORT_SCALE = 8;
 export const MAX_EXPORT_PRESETS = 12;
 
 function finitePositive(value: number): boolean {
   return Number.isFinite(value) && value > 0;
-}
-
-export function clampExportScale(scale: number): number {
-  if (!finitePositive(scale)) {
-    return 1;
-  }
-
-  return Math.min(MAX_EXPORT_SCALE, Math.max(MIN_EXPORT_SCALE, Math.round(scale * 10_000) / 10_000));
 }
 
 export function exportTargetDimensions(

@@ -375,6 +375,7 @@ export const AGENT_RUN_ON_DEMAND_CHUNK_NAMES = Object.freeze([
   'agent-preparation-shared',
   'agent-pixel-math',
   'agent-set-pixels',
+  'agent-image-kernels',
   'agent-image-task',
   // Shared tool-name and limit constants remain their own initialization leaf
   // behind the existing Agent Run first-use boundary.

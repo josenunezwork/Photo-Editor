@@ -101,3 +101,15 @@ export function imageDpiRational(dpi: number): { denominator: number; numerator:
 function roundDensity(dpi: number): number {
   return Math.round(dpi * RATIONAL_SCALE) / RATIONAL_SCALE;
 }
+
+/** Accepted export scale bounds shared by quick presets and the export dialog workspace. */
+export const MIN_EXPORT_SCALE = 0.01;
+export const MAX_EXPORT_SCALE = 8;
+
+export function clampExportScale(scale: number): number {
+  if (!Number.isFinite(scale) || scale <= 0) {
+    return 1;
+  }
+
+  return Math.min(MAX_EXPORT_SCALE, Math.max(MIN_EXPORT_SCALE, Math.round(scale * 10_000) / 10_000));
+}

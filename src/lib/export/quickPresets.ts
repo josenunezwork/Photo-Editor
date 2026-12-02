@@ -3,7 +3,7 @@ import { normalizeExportMetadata, type ExportMetadata } from './metadata';
 import type { ExportFormat } from './encode';
 import type { ExportMetadataPolicy } from './exportFlowSettings';
 import type { ExportBackground } from './summary';
-import { clampExportScale } from './workspace';
+import { clampExportScale } from './resolution';
 
 export type QuickExportSize =
   | { kind: 'full' }
