@@ -140,8 +140,13 @@ export function generalImagePhotoWorkStep(
   hasRequirements = false,
 ): GeneralImagePhotoWorkStep {
   if (activeKind === 'capture' || activeKind === 'worker-status' || activeKind === 'region') return 'reading';
-  if (phase === 'reviewing' || activeKind === 'image-variants-select') return 'checking';
-  if (phase === 'experimenting' || activeKind === 'image-edit' || activeKind === 'image-variants-finish' || activeKind === 'experiment' || activeKind === 'compose') return 'painting';
+  // The running request names the step before the phase does, as the panel's stage line reads it
+  // (generalImageStageTiming): a model check inside an editing phase is checking, not painting.
+  if (activeKind === 'critic' || activeKind === 'image-variants-select') return 'checking';
+  if (activeKind === 'planner') return hasRequirements ? 'planning' : 'reading';
+  if (activeKind === 'image-edit' || activeKind === 'image-variants-finish' || activeKind === 'experiment' || activeKind === 'compose') return 'painting';
+  if (phase === 'reviewing') return 'checking';
+  if (phase === 'experimenting') return 'painting';
   if (phase === 'planning') return hasRequirements ? 'planning' : 'reading';
   return 'painting';
 }
