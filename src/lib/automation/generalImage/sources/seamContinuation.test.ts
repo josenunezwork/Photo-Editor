@@ -9,6 +9,7 @@ import { applyRetainedMaskedPatch } from '@/lib/automation/generalImage/operatio
 import { proposeLayerCandidates, runLayerCompetition } from './compete';
 import { SourceUnavailableError } from './types';
 import * as seamContinuation from './seamContinuation';
+import * as facets from './silhouetteFacetPartition';
 import { layerSourceVerificationMatte, renderLayerSource } from './layerSourceComposite';
 import { runSource } from './runSource';
 
@@ -20,7 +21,7 @@ const layer = {
 } as const;
 const proposals = proposeLayerCandidates(layer, { inpaintDonorAvailable: false, inpaintLamaAvailable: false });
 
-type Pattern = 'straight' | 'vertical' | 'angled' | 'mismatched' | 'highlight' | 'flat' | 'long';
+type Pattern = 'straight' | 'vertical' | 'angled' | 'mismatched' | 'highlight' | 'flat' | 'long' | 'curved';
 
 function fixture(pattern: Pattern, width = 79, height = 61, handle = false, edgeWidth = 1) {
   const truth = { width, height, data: new Uint8Array(width * height * 4) };
@@ -33,7 +34,8 @@ function fixture(pattern: Pattern, width = 79, height = 61, handle = false, edge
       const u = transpose ? (y + 0.5) * 79 / height - 0.5 : (x + 0.5) * 79 / width - 0.5;
       const v = transpose ? (x + 0.5) * 61 / width - 0.5 : (y + 0.5) * 61 / height - 0.5;
       const start = pattern === 'long' ? 9 : 29, end = pattern === 'long' ? 69 : 49;
-      const position = 30.5 + (pattern === 'angled' ? 0.35 * (u - 39) : pattern === 'mismatched' && u >= end ? 6 : 0);
+      const curve = pattern === 'curved' ? 0.18 * (u - 39) + 0.006 * (u - 39) ** 2 : 0;
+      const position = 30.5 + curve + (pattern === 'angled' ? 0.35 * (u - 39) : pattern === 'mismatched' && u >= end ? 6 : 0);
       const f = Math.max(0, Math.min(1, (v - position) * (transpose ? width : height) / (61 * edgeWidth) + 0.5));
       const low = [72, 85, 97], high = [137, 150, 162], label = [209, 44, 100, 255];
       const i = y * width + x;
@@ -80,9 +82,9 @@ const localSource: RunSourceFn = (source, crop, alpha, band) => {
   return runSource(source, crop, alpha, band);
 };
 
-async function seamFlowFixture(clipAt: number, handle: boolean, clipWorking = true) {
-  const working = fixture('straight', 79, 61, handle);
-  const native = fixture('straight', 239, 183, handle, 6);
+async function seamFlowFixture(clipAt: number, handle: boolean, clipWorking = true, pattern: Pattern = 'straight') {
+  const working = fixture(pattern, 79, 61, handle);
+  const native = pattern === 'curved' ? fixture(pattern, 321, 247, handle) : fixture(pattern, 239, 183, handle, 6);
   const restrict = ({ marked, matte }: ReturnType<typeof fixture>) => matte.alpha.map((a, i) => {
     const x = i % marked.width;
     return x + 0.5 >= clipAt * marked.width / 79 ? 0 : a;
@@ -276,6 +278,37 @@ describe('single witnessed seam continuation', () => {
       const fullyAdmitted = partial.map(value => value === 255 ? 255 : 0);
       const after = renderLayerProgramPublication(photo, steps, partial).after;
       expect(exteriorWrites(photo, after, fullyAdmitted)).toBe(0);
+    }
+  });
+
+  it('uses the same facet partition after serialization, with zero protected and fractional writes', async () => {
+    const fit = vi.spyOn(facets, 'fitSilhouetteFacet');
+    try {
+      const { working, native, allowed, interior, nativeAllowed, nativeInterior, draft, result, replay } =
+        await seamFlowFixture(51, true, true, 'curved');
+      expect(draft).toHaveBeenCalledOnce();
+      expect(result.program.pre[0]).toMatchObject({ source: { fill: 'continue-seam' } });
+      const steps = buildLayerProgramOperationRaster(result.execution).programSteps!;
+      expect(steps[0]).toMatchObject({ kind: 'masked-patch', patch: { nativeReplay: {
+        kind: 'seam', continuation: { facet: { startSlope: expect.any(Number), endSlope: expect.any(Number) } },
+      } } });
+      const kept = renderLayerProgramPublication(native.marked, steps, nativeInterior).after;
+      fit.mockClear();
+      const cold = await replay('native-keep');
+      expect(cold.cacheHits).toBe(0);
+      expect(cold.traces[0]?.changedPixels).toBeGreaterThan(0);
+      expect(fit).toHaveReturnedWith(expect.objectContaining({ startSlope: expect.any(Number), endSlope: expect.any(Number) }));
+      const coldSelection = projectWriteScope(allowed, working.marked, native.marked, native.matte.roi)
+        .map((value, i) => Math.min(value, nativeAllowed[i]!));
+      for (const [input, output, permission] of [
+        [working, result.execution.raster, interior], [native, kept, nativeInterior], [native, cold.raster, coldSelection],
+      ] as const) {
+        const opaque = permission.map((value, i) => value === 255 && !input.protectedPixels[i] ? 255 : 0);
+        expect(exteriorWrites(input.marked, output, opaque)).toBe(0);
+        expect(error(output, input.truth, opaque)).toBeLessThan(4);
+      }
+    } finally {
+      fit.mockRestore();
     }
   });
 
