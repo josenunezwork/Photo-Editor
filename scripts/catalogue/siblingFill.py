@@ -14,6 +14,7 @@ from scipy.ndimage import distance_transform_edt, gaussian_filter, maximum_filte
 
 from cohortMaskBatch import load
 from cohortText import child, digest, safe, write_json
+from siblingPatchRegistration import measure_noise
 from siblingRegistration import (WORK_EDGE, Features, coordinates, correspondence, dense_evidence,
                                  feature_homography, features, luma, project, refine_registration,
                                  residual, resize, sample, tone_fit, work_mask)
@@ -169,7 +170,7 @@ def visible_structure(source, donor, matrix, distance, matte):
             "incompatibleOverallEdges": unmatched >= 24 and unmatched > .30 * len(slope)}
 
 
-def tone_and_fill(source, donor, matrix, mask, excluded, matte):
+def tone_and_fill(source, donor, matrix, mask, excluded, matte, *, noise_limited=False):
     """Estimate the colour change on the clean ring and write only authorised pixels."""
     y, x = native_ring(mask, excluded)
     if len(y) < 150:
@@ -198,6 +199,12 @@ def tone_and_fill(source, donor, matrix, mask, excluded, matte):
              "backgroundOffset": None if white_offset is None else white_offset.tolist()}
     if not tile_errors or max(tile_errors) > 17 or stats['nativeRingP90'] > 19:
         return None, {**stats, "reason": "native-ring-mismatch"}
+    if noise_limited:
+        visible = np.zeros(mask.shape, bool)
+        visible[y[valid], x[valid]] = True
+        stats['noiseFloor'] = measure_noise(source, visible)
+        if stats['nativeRingP90'] > stats['noiseFloor']:
+            return None, {**stats, "reason": "native-ring-above-noise"}
     y, x = np.nonzero(mask & (source[..., 3] == 255))
     rgb = sample(donor, project(matrix, coordinates(x, y, mask.shape)))
     if not np.isfinite(rgb).all() or np.any(rgb[:, 3] < 254.5):
@@ -257,7 +264,7 @@ def listing_products(path, rows):
     return result
 
 
-def run(root, batch, listings, out, plan_sha):
+def run(root, batch, listings, out, plan_sha, *, eligible=None):
     start = monotonic()
     plan_path = child(batch, 'mask-plan.json')
     if digest(plan_path.read_bytes()) != plan_sha:
@@ -266,14 +273,17 @@ def run(root, batch, listings, out, plan_sha):
     by_path = {row['path']: row for row in rows}
     if len(by_path) != len(rows):
         raise ValueError('Duplicate paths in the mask plan')
-    products = listing_products(listings, rows)
+    products = listing_products(listings, rows) if listings else {
+        row['path']: frozenset(row.get('productHandles', ())) for row in rows
+    }
     out.mkdir()
     donors = []
     targets = []
     donor_counts = Counter()
     for row in rows:
         if row['labelled']:
-            targets.append(row)
+            if eligible is None or row.get('case', {}).get('id') in eligible:
+                targets.append(row)
         else:
             rgba, _ = read_photo(root, row)
             donor = build_photo(row, products[row['path']], rgba, work_mask(rgba[..., 3] != 255,
@@ -319,7 +329,8 @@ def run(root, batch, listings, out, plan_sha):
             except (OSError, ImageCms.PyCMSError):
                 trial['reason'] = 'incompatible-donor-profile'
                 continue
-            draft, metrics = tone_and_fill(source, photo, matrix, mask, excluded, packed[..., 2])
+            draft, metrics = tone_and_fill(source, photo, matrix, mask, excluded, packed[..., 2],
+                                           noise_limited=eligible is not None)
             trial.update(metrics)
             if draft is None:
                 continue
@@ -328,13 +339,16 @@ def run(root, batch, listings, out, plan_sha):
             item.update(donorSha256=donor.sha, candidateSha256=digest(output.read_bytes()),
                         matrix=matrix.tolist(), residual=trial['final'], nativeRingP90=trial['nativeRingP90'],
                         changedPixels=trial['changedPixels'], outsideWrites=0, alphaWrites=0)
+            if eligible is not None:
+                item['noiseFloor'] = trial['noiseFloor']
             break
         else:
             item['reason'] = 'no-admissible-native-donor' if admitted else 'no-admissible-registration'
         item['seconds'] = monotonic() - tick
         if ordinal % 25 == 0:
             print(f'{ordinal}/{len(targets)} targets, {sum("candidateSha256" in r for r in receipts)} drafts', flush=True)
-    write_json(out / 'sibling-fill.json', {"planSha256": plan_sha, "listingsSha256": digest(listings.read_bytes()),
+    write_json(out / 'sibling-fill.json', {"planSha256": plan_sha,
+               "listingsSha256": digest(listings.read_bytes()) if listings else None,
                "providerRequests": 0, "possibleDonors": len(donors), "wallSeconds": monotonic() - start,
                "rows": receipts})
 
