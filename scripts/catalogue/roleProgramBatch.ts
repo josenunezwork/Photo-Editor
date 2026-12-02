@@ -7,7 +7,10 @@ import {
   renderRoleProgramCataloguePhoto, summarizeRoleProgramCatalogue, type CataloguePhotoInput,
   type RoleProgramCatalogueContext, type RunRoleProgramCatalogueResult,
 } from '@/lib/automation/generalImage/catalogueLayerRunner';
-import type { CataloguePhotoRunResult, RoleProgram } from '@/lib/automation/generalImage/roleProgramTypes';
+import { pixelRectToNormRect } from '@/lib/automation/generalImage/criticCoverageKernel';
+import type { Doubt, Raster } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { CataloguePhotoRunResult, LayerProgramCataloguePorts, RoleProgram } from '@/lib/automation/generalImage/roleProgramTypes';
+import { detectOverlayText } from '@/lib/marketplace/brandMarks';
 import { decodeSource, decodeSourceSrgb, startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
 import { encodePngBytes } from '../engine-eval/imageIo';
 import { batchDigest, batchInput, batchJson, batchOutputRoot, batchRead, batchWrite, refuseHeldOutPath, withBatchJournal } from './batchJournal';
@@ -47,16 +50,49 @@ function roleDecoder() {
   };
 }
 
+function checksResidualOverlays(template: RoleProgram): boolean {
+  return template.policies.logos === 'remove' || template.policies.logos === 'replace';
+}
+
+function residualOverlayDoubt({ width, height, data }: Raster): Doubt | null {
+  const finding = detectOverlayText({ width, height, rgba: data });
+  if (finding?.confidence !== 'high') return null;
+  // An in-bounds colored line alone can be printed product text. Point at the first high-confidence box.
+  const box = finding.boxes[finding.kinds[0] === 'in-bounds-coloured-text' ? 1 : 0];
+  return {
+    layerId: 'remove-overlay-text',
+    primitive: 'edit-effect',
+    about: 'what',
+    box: box ? pixelRectToNormRect(box, width, height) : null,
+    from: 'measured',
+    gating: true,
+    note: 'Overlay text or a watermark is still visible after rendering.',
+  };
+}
+
 export function roleBatchWorker() {
   const decoder = roleDecoder();
   const ports = createFallbackCataloguePorts('browser-only');
   const cache = new InMemoryLayerRenderCache(4);
   return {
     async request(work: RoleBatchWork) {
-      const rendered = await renderRoleProgramCataloguePhoto(work, work.context, await decoder.read(work.source), ports, cache);
+      const checkOverlay = checksResidualOverlays(work.template);
+      let beforePlacement = null as Raster | null;
+      const observedPorts: LayerProgramCataloguePorts = checkOverlay ? {
+        ...ports,
+        render: (program, atlas, cache, target, observe) => ports.render(program, atlas, cache, target, placement => {
+          beforePlacement = placement.beforeMarkPlacement;
+          observe?.(placement);
+        }),
+      } : ports;
+      const rendered = await renderRoleProgramCataloguePhoto(work, work.context, await decoder.read(work.source), observedPorts, cache);
       const { raster, ...evidence } = rendered;
+      const overlay = checkOverlay ? residualOverlayDoubt(beforePlacement ?? raster) : null;
+      const verdict = overlay
+        ? { state: 'partial' as const, doubts: [...evidence.verdict.doubts, overlay] }
+        : evidence.verdict;
       const png = encodePngBytes(raster);
-      return { evidence, png };
+      return { evidence: { ...evidence, verdict }, png };
     },
     close: decoder.close,
   };
@@ -111,7 +147,11 @@ export async function runRoleProgramBatch(input: {
     if (!contextReceipt.result || !('context' in contextReceipt.result)) throw new Error(contextReceipt.reason ?? 'Cannot prepare catalogue set');
     const contextBytes = await batchRead(join(out, contextReceipt.result.context));
     const context = deserialize(contextBytes) as RoleProgramCatalogueContext;
-    const config = batchDigest({ context: hash(contextBytes), template });
+    // Older receipts did not check for text across the rendered frame.
+    const config = batchDigest({
+      context: hash(contextBytes), template,
+      ...(checksResidualOverlays(template) ? { residualOverlayCheck: 1 } : {}),
+    });
     const worker = new PersistentPhotoWorker<RoleBatchWork, Awaited<ReturnType<ReturnType<typeof roleBatchWorker>['request']>>>('role');
     const photos: PhotoEvidence[] = [];
     const failedInputs: { photo: string; reason: string }[] = [];

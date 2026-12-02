@@ -3199,11 +3199,20 @@ export function detectOverlayText(image: BrandMarkRaster, markInk?: { readonly b
     for (let i = 0; i < n; i++) if (core[i] && nearDark[i]) outlined[i] = 1;
     const glyphs = labelComponents(outlined, w, h, 8).components.filter(c => !c.touchesFrame && c.pixels >= 4 && c.pixels <= n * 0.004
       && c.box.height >= 5 && c.box.height <= h * 0.06 && c.box.width <= w * 0.06);
+    const sharesWordSpacing = (left: BrandMarkBox, right: BrandMarkBox) =>
+      right.x - (left.x + left.width) <= Math.max(left.height, right.height) * 2;
     for (const glyph of glyphs) {
       const cy = glyph.box.y + glyph.box.height / 2;
-      const line = glyphs.filter(c => Math.abs(c.box.y + c.box.height / 2 - cy) <= 4 && Math.abs(c.box.height - glyph.box.height) <= 5).sort((a, b) => a.box.x - b.box.x);
-      if (line.length < 7) continue;
-      const minX = line[0]!.box.x, maxX = line.at(-1)!.box.x + line.at(-1)!.box.width;
+      const aligned = glyphs.filter(c => Math.abs(c.box.y + c.box.height / 2 - cy) <= 4 && Math.abs(c.box.height - glyph.box.height) <= 5).sort((a, b) => a.box.x - b.box.x);
+      if (aligned.length < 7) continue;
+      // Bright details on the same shelf or printed border can align across a product.
+      // Confirm a run at text spacing before treating its surrounding artwork as a dark outline.
+      let first = aligned.indexOf(glyph), last = first;
+      while (first > 0 && sharesWordSpacing(aligned[first - 1]!.box, aligned[first]!.box)) first--;
+      while (last < aligned.length - 1 && sharesWordSpacing(aligned[last]!.box, aligned[last + 1]!.box)) last++;
+      if (last - first + 1 < 7) continue;
+      const line = aligned.slice(first, last + 1);
+      const minX = line[0]!.box.x, maxX = Math.max(...line.map(c => c.box.x + c.box.width));
       const minY = Math.min(...line.map(c => c.box.y)), maxY = Math.max(...line.map(c => c.box.y + c.box.height));
       let midTone = 0, around = 0, darkInBand = 0;
       for (let x = minX; x < maxX; x++) for (const y of [Math.max(0, minY - 5), Math.min(h - 1, maxY + 5)]) {

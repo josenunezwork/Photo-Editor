@@ -204,6 +204,7 @@ describe('installed local helper and check identities', () => {
     { runner: 'earlier encoded-mark verdict', implementationDigest: 'a1a3831aa0719d3111000eba3b1f782e2fedc105339fe589319c6e1101a91453', op: 'frame-subject' },
     { runner: 'pre-closure local-method imports', implementationDigest: '443c15f62d2c7dcbec71a3a52922626ff72cc0a0c2889bae55311d98949b66c7', op: 'frame-subject' },
     { runner: 'earlier catalogue placement verdict', implementationDigest: 'bfdd915e72219a977e1bd2fad9701252e8bc16c4dc09681cba0d802176f4d397', op: 'frame-subject' },
+    { runner: 'earlier outlined-caption verdict', implementationDigest: '54a12622056121c0a825a214689670bdbcf26bf968994c6d78b9fa989061452c', op: 'frame-subject' },
   ] as const)('requires fresh qualification of Looks bound to $runner', async ({ implementationDigest, op }) => {
     const catalog = await localMethodCatalog();
     const helper = await localMethodIdentity(op);
