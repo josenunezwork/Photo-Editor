@@ -84,6 +84,11 @@ import {
   refineMaskToNativeRoi,
 } from './sceneModelAnalysis';
 import { requestedRecolorTarget } from './targetColorResolver';
+import {
+  detectStraightStructuralLines,
+  detectWholeFrameStructuralLines,
+  isStructuralLineProtectionNoun,
+} from './structuralLineProtection';
 import { formatSceneModelSummary } from './sceneModelProtocol';
 import type { GeneralImagePixels, GeneralImagePreview } from './types';
 
@@ -1944,6 +1949,59 @@ class SceneModelImpl implements SceneModel {
           if (bound) return bind([bound]);
         }
       }
+    }
+
+    // 0b. Classical straight structural line detector (door frame lines, door gaps, panel seams).
+    // Runs before SAM and mark-stroke fallbacks so `protect: { part: 'door-frame-lines' }`
+    // grounds thin 2–3 px structural seams accurately instead of swallowing an adjacent scratch.
+    if (isStructuralLineProtectionNoun(query.noun)) {
+      let lineMask: Uint8Array | null = null;
+      if (nearBox) {
+        const local = detectStraightStructuralLines(this.source, nearBox, {
+          requireTwoSidedExterior: false,
+          requireIntactAcrossRoi: false,
+          marginPx: 1,
+          withinMask,
+        });
+        if (local.protectedPixels >= 4) {
+          lineMask = local.mask;
+        } else {
+          const clippedNear = boxToWorkingMask(nearBox, this.workingSize);
+          if (withinMask) {
+            for (let i = 0; i < clippedNear.length; i++) clippedNear[i] = Math.min(clippedNear[i]!, withinMask[i]!);
+          }
+          const wholeInNear = detectWholeFrameStructuralLines(this.source, {
+            withinMask: clippedNear,
+            marginPx: 1,
+          });
+          if (wholeInNear.protectedPixels >= 4) lineMask = wholeInNear.mask;
+        }
+      } else {
+        const whole = detectWholeFrameStructuralLines(this.source, {
+          withinMask,
+          marginPx: 1,
+        });
+        if (whole.protectedPixels >= 4) lineMask = whole.mask;
+      }
+      if (lineMask) {
+        const part = makePart({
+          name: id,
+          kind: 'product-subpart',
+          label: query.noun,
+          tier: 1,
+          alpha: lineMask,
+          confidence: 0.9,
+          scoreKind: 'classical',
+          provenance: 'tier1-auto-hardware',
+          alreadyGrown: true,
+          ...(withinPart ? { parentName: withinPart.name } : {}),
+        });
+        if (part) return bind([part]);
+      }
+      return Object.freeze({
+        status: 'missing',
+        reason: `No straight structural lines matched "${query.noun}".`,
+      });
     }
 
     // 1. Prefer SAM text segmentation when a paired segmenter is attached.
