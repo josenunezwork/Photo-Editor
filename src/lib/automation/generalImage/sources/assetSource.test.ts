@@ -1087,4 +1087,29 @@ it('places fit:mark proportionately clear of hardware without flattening wood gr
     // An unclipped disk covers ~pi/4 (~0.785) of its bounding square; a corner-cut disk drops well below 0.70.
     expect(redCount / (bw * bh)).toBeGreaterThan(0.73);
   }
+
+  // 4. High-MP surface (1600x1600) with a small box mark stays fast because surface lighting
+  // is measured on the placed mark's local neighbourhood instead of blurring the whole panel.
+  {
+    const width = 1600, height = 1600;
+    const allowed = new Uint8Array(width * height).fill(255);
+    const data = new Uint8Array(width * height * 4);
+    for (let i = 0; i < width * height; i++) data.set([150, 62, 118, 255], i * 4);
+    const badge = { width: 80, height: 80, data: new Uint8Array(80 * 80 * 4) };
+    for (let i = 0; i < 80 * 80; i++) badge.data.set([210, 26, 30, 255], i * 4);
+    const crop: RgbCrop = { width, height, roi: { x: 0, y: 0, width, height }, data };
+    const t0 = performance.now();
+    const placed = await runSourceWithContext(
+      { asset: 'badge-new', fit: 'mark', box: { left: 7200, top: 1200, right: 8200, bottom: 2200 } },
+      crop,
+      allowed,
+      new Uint8Array(width * height),
+      { resolveAsset: () => badge, fullPhoto: crop },
+    );
+    const elapsedMs = performance.now() - t0;
+    expect(elapsedMs).toBeLessThan(1500);
+    // Placed pixel inside box changed; distant corner pixel remained byte-identical.
+    expect(placed.data[(270 * width + 1230) * 4]!).toBeGreaterThan(190);
+    expect(placed.data[(40 * width + 40) * 4]!).toBe(150);
+  }
 });

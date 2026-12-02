@@ -653,6 +653,15 @@ export function renderFlatAssetCrop(
   return { width: rgbCrop.width, height: rgbCrop.height, roi: { ...rgbCrop.roi }, data: out };
 }
 
+function localSurfacePanelBox(corners: QuadCorners, outerBox: PixelRect, padPx = 16): PixelRect {
+  const x0 = Math.max(outerBox.x, Math.floor(Math.min(...corners.map(p => p.x))) - padPx);
+  const y0 = Math.max(outerBox.y, Math.floor(Math.min(...corners.map(p => p.y))) - padPx);
+  const x1 = Math.min(outerBox.x + outerBox.width, Math.ceil(Math.max(...corners.map(p => p.x))) + padPx);
+  const y1 = Math.min(outerBox.y + outerBox.height, Math.ceil(Math.max(...corners.map(p => p.y))) + padPx);
+  if (x1 <= x0 || y1 <= y0) return outerBox;
+  return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
+}
+
 function renderMarkOnFlatSurface(
   rgbCrop: RgbCrop,
   alpha: Uint8Array,
@@ -669,11 +678,15 @@ function renderMarkOnFlatSurface(
     preferredClearancePx: clearance,
   });
   if (!clear) return null;
+  const corners = brandMarkBoxCorners(clear);
+  // Measure illumination on a padded neighbourhood around the placed mark so 12-16 MP native
+  // Keep does not run a wide Gaussian blur across the entire product surface.
+  const lightPanel = localSurfacePanelBox(corners, box);
   const painted = paintBrandMark(
     rgbCrop,
     asset,
-    { kind: 'surface-quad', corners: brandMarkBoxCorners(clear) },
-    { allowed: alpha, surface: { finish, panel: box } },
+    { kind: 'surface-quad', corners },
+    { allowed: alpha, surface: { finish, panel: lightPanel } },
   );
   if (!painted) return null;
   return clampCropToMatte(
@@ -719,9 +732,10 @@ export function replayContainAssetCrop(input: {
       if (!corners) {
         if (mattePanel && fit === 'contain' && !targetRect) return null;
       } else {
+        const lightPanel = fit === 'mark' || targetRect ? localSurfacePanelBox(corners, box) : box;
         const surface = paintBrandMark(rgbCrop, asset, { kind: 'surface-quad', corners }, {
           allowed: alpha,
-          surface: { finish, panel: box, ...(imagePanel ? { panelCorners: imagePanel } : {}) },
+          surface: { finish, panel: lightPanel, ...(imagePanel ? { panelCorners: imagePanel } : {}) },
         });
         if (surface) {
           return clampCropToMatte(
@@ -900,9 +914,10 @@ export const assetSourcePlugin: SourcePlugin = Object.freeze({
             throw new SourceUnavailableError('asset', 'The graphic overlaps protected pixels or has no visible ink.');
           }
         } else {
+          const lightPanel = source.fit === 'mark' || targetRect ? localSurfacePanelBox(corners, box) : box;
           const surface = paintBrandMark(rgbCrop, asset, { kind: 'surface-quad', corners }, {
             allowed: alpha,
-            surface: { finish, panel: box, ...(imagePanel ? { panelCorners: imagePanel } : {}) },
+            surface: { finish, panel: lightPanel, ...(imagePanel ? { panelCorners: imagePanel } : {}) },
           });
           if (surface) {
             return {
