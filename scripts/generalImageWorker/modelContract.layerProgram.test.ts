@@ -212,9 +212,11 @@ describe('modelContract LayerProgram integration', () => {
   });
 
   it('tells the planner an attached artwork is already on the device and how to place it', () => {
-    const attached = prepareGeneralImageModelContract(makeRequest({ mode: 'plan', scene: { ...scene, logoReference: true }, refusedRungs: [] }));
+    const context = { mode: 'plan', scene: { ...scene, logoReference: true }, refusedRungs: [] } as const;
+    const attached = prepareGeneralImageModelContract(makeRequest(context, { goal: 'Replace the corner badge with the attached artwork.' }));
     expect(attached.instructions).toContain('{asset:"logo"}');
     expect(attached.instructions).toContain('do not ask for the artwork');
+    expect(prepareGeneralImageModelContract(makeRequest(context)).instructions).not.toContain('do not ask for the artwork');
     expect(prepareGeneralImageModelContract(makeRequest({ mode: 'plan', scene, refusedRungs: [] })).instructions).not.toContain('{asset:"logo"}');
     expect(prepareGeneralImageModelContract(makeRequest({ mode: 'plan', scene: { ...scene, logoReference: true }, refusedRungs: ['source:asset'] })).instructions)
       .not.toContain('{asset:"logo"}');
@@ -406,7 +408,7 @@ describe('modelContract LayerProgram integration', () => {
       mode: 'plan',
       scene: { ...scene, logoReference: true },
       refusedRungs: [],
-    });
+    }, { goal: 'Add the attached badge above the vents.' });
     const prepared = prepareGeneralImageModelContract(req);
     expect(prepared.instructions).toContain('fit:"mark"');
     expect(prepared.instructions).toContain('box');
