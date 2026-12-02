@@ -834,7 +834,7 @@ describe('detector-scoped image service fallback', () => {
         const proof = detector.mock.results[0]?.value.paidRepair as surgeryModule.PaidSurgicalRepairEvidence;
         expect(proof.finding.kind).toBe('broken-rail-or-silhouette');
         const dispatched = service.mock.calls[0]![0];
-        const allowed = dilateDamageMask(proof.finding.defectSubMask, paid.roi.width, paid.roi.height, 6);
+        const allowed = dilateDamageMask(proof.finding.defectSubMask, paid.roi.width, paid.roi.height, 4);
         const steps = buildLayerProgramOperationRaster(last).programSteps!;
         const kept = await renderNativeLayerProgramPublication(source, steps, abort.signal, mask);
         expect(kept.after.data).toEqual(last.raster.data);

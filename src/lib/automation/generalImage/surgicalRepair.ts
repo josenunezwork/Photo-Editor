@@ -41,11 +41,11 @@ export function surgicalWriteMask(defectSubMask: Uint8Array, authorized: Uint8Ar
   return dilateDamageMask(defectSubMask, width, height, 4).map((coverage, i) => authorized[i] === 255 ? coverage : 0);
 }
 
-/** Use a six-pixel Manhattan collar, with no fractional writes at the permission edge. */
+/** Stay inside the detector's four-pixel Manhattan collar, with no fractional writes at the permission edge. */
 function paidWriteMask(finding: DamageFinding, input: DamageInput, draft: Raster): Uint8Array {
   const { width, height } = draft;
-  return dilateDamageMask(finding.defectSubMask, width, height, 6).map((coverage, p) =>
-    input.authorizedWriteMask[p] === 255 && input.source.data[p * 4 + 3] === 255 && draft.data[p * 4 + 3] === 255
+  return surgicalWriteMask(finding.defectSubMask, input.authorizedWriteMask, width, height).map((coverage, p) =>
+    input.source.data[p * 4 + 3] === 255 && draft.data[p * 4 + 3] === 255
       ? coverage : 0);
 }
 
