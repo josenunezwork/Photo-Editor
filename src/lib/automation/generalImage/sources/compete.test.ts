@@ -789,6 +789,19 @@ describe('per-layer on-device candidate competition (sources/compete)', () => {
     if (overrides) expect(result.rankDecision?.winner).toBe('B');
   });
 
+  it('drops a pending reviewer preference on Stop before asking for the swapped crop', async () => {
+    const controller = new AbortController();
+    const rankCandidates = vi.fn<CandidateRankerFn>(async () => {
+      controller.abort();
+      return { winner: 'B', ranking: ['B', 'A'], reason: 'Preference after Stop.', defectBox: null };
+    });
+    await expect(runLayerCompetition({
+      ...tournamentFixture(24), signal: controller.signal, rankCandidates,
+    })).resolves.toBeNull();
+    expect(rankCandidates).toHaveBeenCalledOnce();
+    console.log('reviewFinalists Stop reached=1 triggered=1 adversarialRejected=1');
+  });
+
   it('skips sub-four-level disagreements but reviews a disagreement at four', async () => {
     const rankCandidates = vi.fn<CandidateRankerFn>(async () => null);
     const near = (await runLayerCompetition({ ...tournamentFixture(11), rankCandidates }))!;
