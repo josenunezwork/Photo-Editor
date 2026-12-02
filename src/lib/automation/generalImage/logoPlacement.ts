@@ -551,6 +551,57 @@ function markPolarity(asset: RgbaImage, background: number): number | null {
   return background < 0.18 ? 0.92 : 0.012;
 }
 
+function measureRingGrain(
+  source: RgbaImage,
+  ring: Uint8Array,
+  allowed: Uint8Array,
+  box: BrandMarkBox,
+): Float32Array | null {
+  if (ring.length !== source.width * source.height || allowed.length !== source.width * source.height) return null;
+  const { width, height, data } = source;
+  const rawResiduals: number[] = [];
+  for (let y = 1; y < height - 1; y++) {
+    const row = y * width;
+    for (let x = 1; x < width - 1; x++) {
+      const i = row + x;
+      if (ring[i]! < 128 || allowed[i]! > 0 || data[i * 4 + 3]! !== 255) continue;
+      if (allowed[i - 1]! > 0 || allowed[i + 1]! > 0 || allowed[i - width]! > 0 || allowed[i + width]! > 0) continue;
+      if (data[(i - 1) * 4 + 3]! !== 255 || data[(i + 1) * 4 + 3]! !== 255
+        || data[(i - width) * 4 + 3]! !== 255 || data[(i + width) * 4 + 3]! !== 255) continue;
+      const center = linearPixelLuma(source, x, y);
+      const mean = (
+        linearPixelLuma(source, x - 1, y)
+        + linearPixelLuma(source, x + 1, y)
+        + linearPixelLuma(source, x, y - 1)
+        + linearPixelLuma(source, x, y + 1)
+      ) * 0.25;
+      rawResiduals.push(center - mean);
+    }
+  }
+  if (rawResiduals.length < 32) return null;
+  const absSorted = rawResiduals.map(Math.abs).sort((a, b) => a - b);
+  const mad = absSorted[absSorted.length >> 1]!;
+  // Reject seam or border steps in the exterior ring so only flat-surface camera grain enters the pool.
+  const limit = Math.min(0.06, Math.max(0.004, 3 * 1.4826 * mad));
+  const pool: number[] = [];
+  for (const r of rawResiduals) {
+    if (Math.abs(r) <= limit) pool.push(r);
+  }
+  if (pool.length < 32) return null;
+  const grain = new Float32Array(box.width * box.height);
+  const poolLen = pool.length;
+  for (let v = 0; v < box.height; v++) {
+    const sy = box.y + v;
+    const row = v * box.width;
+    for (let u = 0; u < box.width; u++) {
+      const sx = box.x + u;
+      const hash = (Math.imul(sx, 0x45d9f3b) ^ Math.imul(sy, 0x119de1f3) ^ Math.imul(sx + sy, 0x27d4eb2d)) >>> 0;
+      grain[row + u] = clamp(pool[hash % poolLen]! * 0.55, -0.08, 0.08);
+    }
+  }
+  return grain;
+}
+
 /** Projected ink only. The original destination alpha remains authoritative. */
 export function paintBrandMark(
   source: RgbaImage, asset: RgbaImage, placement: BrandMarkPlacement,
@@ -560,7 +611,14 @@ export function paintBrandMark(
     readonly finish?: 'stamp' | 'printed';
     readonly inkLayer?: boolean;
     readonly softness?: number;
-    readonly surface?: { readonly finish: SurfaceFinish; readonly panel: BrandMarkBox };
+    readonly surface?: {
+      readonly finish: SurfaceFinish;
+      readonly panel: BrandMarkBox;
+      readonly ring?: Uint8Array;
+      readonly gamma?: number;
+      readonly shadeRange?: readonly [number, number];
+      readonly grainScale?: number;
+    };
   } = {},
 ): RgbaImage | null {
   const box = placement.kind === 'canvas-anchor' ? brandMarkAnchorBox(source, asset, placement) : null;
@@ -581,7 +639,12 @@ export function paintBrandMark(
     || panel.y + panel.height > source.height || x0 < panel.x || y0 < panel.y
     || x1 > panel.x + panel.width || y1 > panel.y + panel.height)) return null;
   const surface = panel && options.allowed ? measureSurfaceLight(source, panel, options.allowed) : null;
-  const inkGamma = options.surface?.finish === 'decal' ? 0.8 : 1;
+  const ringGrain = surface && panel && options.allowed && options.surface?.ring
+    ? measureRingGrain(source, options.surface.ring, options.allowed, panel)
+    : null;
+  const inkGamma = options.surface?.gamma ?? (options.surface?.finish === 'decal' ? 0.8 : 1);
+  const shadeRange = options.surface?.shadeRange;
+  const grainScale = options.surface?.grainScale ?? 1;
   const mean = new Float64Array(3);
   const local = new Float64Array(3);
   const sum = new Float64Array(4);
@@ -636,8 +699,11 @@ export function paintBrandMark(
     let shade = 1, grain = 0;
     if (surface && panel) {
       const index = (y - panel.y) * panel.width + x - panel.x;
-      if (surface.reference >= 0.01) shade = (surface.smooth[index]! / surface.reference) ** inkGamma;
-      grain = surface.grain[index]! * inkGamma;
+      if (surface.reference >= 0.01) {
+        shade = (surface.smooth[index]! / surface.reference) ** inkGamma;
+        if (shadeRange) shade = clamp(shade, shadeRange[0], shadeRange[1]);
+      }
+      grain = (ringGrain ? ringGrain[index]! : surface.grain[index]! * inkGamma) * grainScale;
     } else if (printed) {
       surfaceMean(source, x, y, radius, local);
       const smooth = luma(local[0]!, local[1]!, local[2]!);
@@ -663,6 +729,179 @@ export function paintBrandMark(
     applied = true;
   }
   return applied ? { width: source.width, height: source.height, data } : null;
+}
+
+export interface ProjectReplacementMarkOptions {
+  readonly cleanPlate: RgbaImage;
+  readonly asset: RgbaImage;
+  readonly corners: QuadCorners;
+  readonly allowed: Uint8Array;
+  readonly ring?: Uint8Array;
+  readonly panelBox?: BrandMarkBox;
+  readonly finish?: SurfaceFinish;
+  readonly gamma?: number;
+  readonly shadeRange?: readonly [number, number];
+  readonly opacity?: number;
+}
+
+export interface ProjectReplacementMarkResult {
+  readonly image: RgbaImage;
+  readonly corners: QuadCorners;
+  readonly panelBox: BrandMarkBox;
+  readonly usedRingGrain: boolean;
+}
+
+function maskBounds(mask: Uint8Array, width: number, height: number): BrandMarkBox | null {
+  let minX = width, minY = height, maxX = -1, maxY = -1;
+  for (let y = 0; y < height; y++) {
+    const row = y * width;
+    for (let x = 0; x < width; x++) {
+      if (!mask[row + x]) continue;
+      if (x < minX) minX = x;
+      if (y < minY) minY = y;
+      if (x > maxX) maxX = x;
+      if (y > maxY) maxY = y;
+    }
+  }
+  return maxX >= minX && maxY >= minY
+    ? { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 }
+    : null;
+}
+
+/**
+ * Deterministically projects an RGBA replacement asset onto an unmarked clean substrate via
+ * 4-corner planar homography, linear intrinsic surface shading, and exterior ring grain.
+ */
+export function projectReplacementMarkOntoCleanPlate(
+  options: ProjectReplacementMarkOptions,
+): ProjectReplacementMarkResult | null {
+  const { cleanPlate, asset, corners, allowed, ring, finish = 'print', gamma, shadeRange, opacity } = options;
+  if (allowed.length !== cleanPlate.width * cleanPlate.height) return null;
+  if (ring && ring.length !== allowed.length) return null;
+  if (!homographyFromUnitSquare(corners)) return null;
+  const panelBox = options.panelBox ?? maskBounds(allowed, cleanPlate.width, cleanPlate.height);
+  if (!panelBox) return null;
+  const usedRingGrain = Boolean(ring && measureRingGrain(cleanPlate, ring, allowed, panelBox));
+  const image = paintBrandMark(cleanPlate, asset, { kind: 'surface-quad', corners }, {
+    allowed,
+    opacity,
+    surface: {
+      finish,
+      panel: panelBox,
+      ...(ring ? { ring } : {}),
+      ...(gamma !== undefined ? { gamma } : {}),
+      ...(shadeRange ? { shadeRange } : {}),
+    },
+  });
+  if (!image) return null;
+  return { image, corners, panelBox, usedRingGrain };
+}
+
+export interface PlacedArtworkGradientCorrelation {
+  readonly correlation: number;
+  readonly sampleCount: number;
+  readonly strokePixels: number;
+}
+
+/**
+ * Measures 3x3 Sobel gradient correlation across the placed artwork footprint against either
+ * a caller-supplied truth raster or the exact homography projection of the replacement asset
+ * onto the clean substrate, detecting model-warped letters or shifted glyph strokes.
+ */
+export function measurePlacedArtworkGradientCorrelation(input: {
+  readonly placed: RgbaImage;
+  readonly cleanPlate: RgbaImage;
+  readonly asset: RgbaImage;
+  readonly corners: QuadCorners;
+  readonly allowed?: Uint8Array;
+  readonly reference?: RgbaImage;
+  readonly finish?: SurfaceFinish;
+  readonly gamma?: number;
+  readonly shadeRange?: readonly [number, number];
+}): PlacedArtworkGradientCorrelation {
+  const { placed, cleanPlate, asset, corners, allowed, finish = 'print', gamma, shadeRange } = input;
+  const { width, height } = placed;
+  if (cleanPlate.width !== width || cleanPlate.height !== height) {
+    return { correlation: 0, sampleCount: 0, strokePixels: 0 };
+  }
+  const reference = input.reference ?? paintBrandMark(
+    cleanPlate,
+    asset,
+    { kind: 'surface-quad', corners },
+    {
+      allowed,
+      surface: allowed
+        ? {
+            finish,
+            panel: maskBounds(allowed, width, height) ?? { x: 0, y: 0, width, height },
+            ...(gamma !== undefined ? { gamma } : {}),
+            ...(shadeRange ? { shadeRange } : {}),
+            grainScale: 0,
+          }
+        : undefined,
+    },
+  );
+  if (!reference || reference.width !== width || reference.height !== height) {
+    return { correlation: 0, sampleCount: 0, strokePixels: 0 };
+  }
+  const inkLayer = paintBrandMark(
+    cleanPlate,
+    asset,
+    { kind: 'surface-quad', corners },
+    { allowed, inkLayer: true },
+  );
+  if (!inkLayer) return { correlation: 0, sampleCount: 0, strokePixels: 0 };
+  const coverage = new Uint8Array(width * height);
+  let strokePixels = 0;
+  for (let i = 0; i < coverage.length; i++) {
+    const a = inkLayer.data[i * 4 + 3]!;
+    coverage[i] = a;
+    if (a > 0) strokePixels++;
+  }
+  const lumaByte = (data: Uint8Array, i: number) =>
+    0.2126 * data[i * 4]! + 0.7152 * data[i * 4 + 1]! + 0.0722 * data[i * 4 + 2]!;
+  const ga: number[] = [];
+  const gb: number[] = [];
+  for (let y = 1; y < height - 1; y++) {
+    const row = y * width;
+    for (let x = 1; x < width - 1; x++) {
+      const i = row + x;
+      // Include the 1-px stroke border so glyph/shape edges enter the gradient correlation.
+      if (!coverage[i] && !coverage[i - 1] && !coverage[i + 1] && !coverage[i - width] && !coverage[i + width]) continue;
+      if (allowed && !allowed[i]) continue;
+      const sxA = -lumaByte(placed.data, i - width - 1) + lumaByte(placed.data, i - width + 1)
+        - 2 * lumaByte(placed.data, i - 1) + 2 * lumaByte(placed.data, i + 1)
+        - lumaByte(placed.data, i + width - 1) + lumaByte(placed.data, i + width + 1);
+      const syA = -lumaByte(placed.data, i - width - 1) - 2 * lumaByte(placed.data, i - width) - lumaByte(placed.data, i - width + 1)
+        + lumaByte(placed.data, i + width - 1) + 2 * lumaByte(placed.data, i + width) + lumaByte(placed.data, i + width + 1);
+      const sxB = -lumaByte(reference.data, i - width - 1) + lumaByte(reference.data, i - width + 1)
+        - 2 * lumaByte(reference.data, i - 1) + 2 * lumaByte(reference.data, i + 1)
+        - lumaByte(reference.data, i + width - 1) + lumaByte(reference.data, i + width + 1);
+      const syB = -lumaByte(reference.data, i - width - 1) - 2 * lumaByte(reference.data, i - width) - lumaByte(reference.data, i - width + 1)
+        + lumaByte(reference.data, i + width - 1) + 2 * lumaByte(reference.data, i + width) + lumaByte(reference.data, i + width + 1);
+      ga.push(sxA, syA);
+      gb.push(sxB, syB);
+    }
+  }
+  const sampleCount = ga.length / 2;
+  if (sampleCount < 4) return { correlation: 0, sampleCount, strokePixels };
+  let meanA = 0, meanB = 0;
+  for (let i = 0; i < ga.length; i++) {
+    meanA += ga[i]!;
+    meanB += gb[i]!;
+  }
+  meanA /= ga.length;
+  meanB /= gb.length;
+  let num = 0, denA = 0, denB = 0;
+  for (let i = 0; i < ga.length; i++) {
+    const da = ga[i]! - meanA;
+    const db = gb[i]! - meanB;
+    num += da * db;
+    denA += da * da;
+    denB += db * db;
+  }
+  const correlation = denA > 0 && denB > 0 ? num / Math.sqrt(denA * denB) : 0;
+  return { correlation, sampleCount, strokePixels };
 }
 
 export interface DetectedBrandMark {
