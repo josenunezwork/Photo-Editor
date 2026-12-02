@@ -923,11 +923,19 @@ async function runWorkerAndPaidCarrierCheck(python: string): Promise<RuntimeGate
     const afterGrainErr = Math.abs(measureLaplacianRms(composedSeam.pixels, 100, 100, 156, 156, cw) / truthGrain - 1);
     const grainAppliedSigma = composedSeam.measurements.grainAppliedSigma ?? 0;
     const seamContourApplied = composedSeam.measurements.seamBlendContourApplied ?? 0;
+    const seamGrainIssues: string[] = [];
     if (seamContourApplied !== 1 || afterSeamP95 > 4) {
-      return { reason: `composePaidCarrierResult seam blend regressed (contourApplied=${seamContourApplied}, seamP95=${afterSeamP95.toFixed(2)}).`, executed: { workerProgramsRun }, metrics: { afterSeamP95, grainAppliedSigma } };
+      seamGrainIssues.push(`seam blend regressed (contourApplied=${seamContourApplied}, seamP95=${afterSeamP95.toFixed(2)})`);
     }
     if (grainAppliedSigma <= 0 || afterGrainErr > 0.2) {
-      return { reason: `composePaidCarrierResult grain restoration abstained or regressed (sigma=${grainAppliedSigma}, err=${afterGrainErr.toFixed(3)}).`, executed: { workerProgramsRun }, metrics: { grainAppliedSigma, afterGrainErr } };
+      seamGrainIssues.push(`grain restoration abstained or regressed (sigma=${grainAppliedSigma}, err=${afterGrainErr.toFixed(3)})`);
+    }
+    if (seamGrainIssues.length > 0) {
+      return {
+        reason: `composePaidCarrierResult ${seamGrainIssues.join('; ')}.`,
+        executed: { workerProgramsRun },
+        metrics: { afterSeamP95: round3(afterSeamP95), grainAppliedSigma: round3(grainAppliedSigma), afterGrainErr: round3(afterGrainErr) },
+      };
     }
     if (composedSeam.measurements.outsideFeatherMaxDelta !== 0) {
       return { reason: `composePaidCarrierResult leaked outside feather (maxDelta=${composedSeam.measurements.outsideFeatherMaxDelta}).`, executed: { workerProgramsRun }, metrics: {} };
