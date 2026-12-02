@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "98cefc303e08b67a8253421eeff178b74f824476",
-  "editorRevision": "98cefc303e08b67a8253421eeff178b74f824476",
+  "qualifiedBase": "537ebd9d8c7c3ed56c2dc8cb770b77df111f5b23",
+  "editorRevision": "537ebd9d8c7c3ed56c2dc8cb770b77df111f5b23",
   "files": [
     {
       "path": "index.html",
@@ -4891,13 +4891,13 @@
     },
     {
       "path": "src/lib/automation/generalImage/catalogueLayerRunner.ts",
-      "sha256": "6e8dd8d34c08151ba4b2418d2cb4e2ec78889f69ba6971a85259701496024d45",
-      "bytes": 47217
+      "sha256": "9d0bb665f743009da715cf63bc7b0d8042aab699626f1f7d01f5b6dc52f79351",
+      "bytes": 47818
     },
     {
       "path": "src/lib/automation/generalImage/catalogueSetSummary.ts",
-      "sha256": "d8c8395db87f13843569915b0552f7ecb5ae3807c562c49c32f2fafa5a60f7d6",
-      "bytes": 22049
+      "sha256": "680420a1d14ca77bfcfcc2842d4782cc18bebee7a9c57f516e80b560d3c7ee74",
+      "bytes": 22958
     },
     {
       "path": "src/lib/automation/generalImage/client.ts",
@@ -5541,8 +5541,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramRunner.ts",
-      "sha256": "8bec90210a85cf215479066fb805034c4d0f2956cdce7b05ac58cb8bc328c8c3",
-      "bytes": 100424
+      "sha256": "762f17abab85daeb5c924aa95e1bde37b54e04509094d3d04ce77f9efb8f5fa2",
+      "bytes": 101170
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramSteering.ts",
@@ -5551,8 +5551,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramTypes.ts",
-      "sha256": "03e7173cb2538a6b3755c5933eb036d13051b8cabe32ced7887da6082e091dad",
-      "bytes": 26453
+      "sha256": "8a35c3aea6b71d4ff0762b489331e2ee936b8b7c7487200c6ec25fe572a692f6",
+      "bytes": 26619
     },
     {
       "path": "src/lib/automation/generalImage/layerSourceProtocol.ts",
@@ -5686,8 +5686,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodEscalation.ts",
-      "sha256": "13a7b10e5e69d0cc84ef3a0ce75e0d91151ca327fb767b38c30b16d8aa60b05c",
-      "bytes": 5169
+      "sha256": "225f802f7d81ab33a6390e8bc8ec81130c5c1a03446e97bf1c4cbfc015cde755",
+      "bytes": 5567
     },
     {
       "path": "src/lib/automation/generalImage/methodEvidenceProtocol.ts",
@@ -5726,8 +5726,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "52ea54107bca566ac2a55f8c6987b114def30af44956b83feb324b43cd332a0c",
-      "bytes": 14535
+      "sha256": "9617c238c334ef4387c906bf47c76c2e61948ff2a1baf0910a435055b136aab4",
+      "bytes": 14553
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCompatibility.ts",
@@ -5756,8 +5756,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalRunner.ts",
-      "sha256": "305197987681de7b84edda8a4310a0f32068f804a0e746c11529eeaec4a7221d",
-      "bytes": 100679
+      "sha256": "4e083c5fa2501354e7327099ea555b2159e420f84d118a236fdc84049ec36f9a",
+      "bytes": 101134
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalSam.ts",
@@ -6251,8 +6251,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/roleProgramTypes.ts",
-      "sha256": "98cfdacdd5729eaea71fc87ab0b03a8f97ca2de52b09a0f9d6fba37a93233d5f",
-      "bytes": 15218
+      "sha256": "4fa6237e435f85241d2a4779b46ec539d593c683d510702108d76d8d4c6d02d6",
+      "bytes": 15429
     },
     {
       "path": "src/lib/automation/generalImage/sceneModel.ts",
@@ -6306,8 +6306,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/assetSource.ts",
-      "sha256": "0cd465e4847200e5e02317367bf596f8bc7927e2cbd50f88eea147d015e8bd72",
-      "bytes": 46640
+      "sha256": "0831b3b12464e31ae493c2c5d3bc8106180978c3a6f5ec920b48870c02102659",
+      "bytes": 47393
     },
     {
       "path": "src/lib/automation/generalImage/sources/bevelRimCleanup.ts",
@@ -6401,8 +6401,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/types.ts",
-      "sha256": "8b32f874f96d5c8f475c662b2d1cc59abe1066b30c022629304c908493df48da",
-      "bytes": 9386
+      "sha256": "16b38a5dd23f0a2b026efb8018c637d181b4f042ce73d6eb0a103eb268478d4d",
+      "bytes": 9471
     },
     {
       "path": "src/lib/automation/generalImage/spendLedgerProtocol.ts",
