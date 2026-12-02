@@ -1,0 +1,1217 @@
+{
+  "comparisonRevision": "1d7be6f2e",
+  "heroSource": "smb/lockers-1000/01-61362GY-A_f1.jpg",
+  "hero": {
+    "sourceSha256": "35baecaf01359d83fac953cd1e6eef306c48cb9fca8efb8b33ae855c137fe8fc",
+    "facts": {
+      "width": 1000,
+      "height": 1000,
+      "borderRgb": [
+        255,
+        255,
+        255
+      ],
+      "subjectConfidence": 0,
+      "fill": 0.957,
+      "contactY": null,
+      "attachedShadow": false
+    },
+    "derivedSpec": {
+      "version": 1,
+      "background": "#ffffff",
+      "sizes": [
+        {
+          "name": "hero",
+          "width": 1000,
+          "height": 1000
+        }
+      ],
+      "framing": {
+        "rule": "centre",
+        "margin": 0.0215
+      },
+      "shadow": "none",
+      "mark": null,
+      "format": "png",
+      "quality": 100,
+      "filename": "{listingId}-{imageId}-{size}.{ext}",
+      "blockingQc": [],
+      "stages": {
+        "separation": "editor",
+        "tone": "none"
+      }
+    },
+    "warnings": [
+      "No reliable product contact measured in the hero. Baseline omitted.",
+      "No contact shadow detected in the hero. Shadow is set to none.",
+      "Supply separate artwork in spec.mark.file to place a mark."
+    ]
+  },
+  "handWrittenSpec": {
+    "version": 1,
+    "background": "#ffffff",
+    "shadow": "none",
+    "sizes": [
+      {
+        "name": "hero",
+        "width": 1000,
+        "height": 1000
+      }
+    ],
+    "format": "png",
+    "quality": 100,
+    "framing": {
+      "rule": "centre",
+      "margin": 0.075,
+      "baseline": {
+        "fraction": 0.92,
+        "role": "product",
+        "view": "front"
+      }
+    },
+    "mark": null,
+    "filename": "{listingId}-{imageId}-{size}.{ext}",
+    "blockingQc": [],
+    "stages": {
+      "separation": "editor",
+      "tone": "none"
+    }
+  },
+  "summary": {
+    "inputs": 14,
+    "outputDifferences": 14,
+    "baseline": {
+      "hero": {
+        "aligned": 0,
+        "clamped": 0,
+        "unavailable": 0,
+        "omitted": 14
+      },
+      "hand": {
+        "aligned": 0,
+        "clamped": 10,
+        "unavailable": 3,
+        "omitted": 1
+      }
+    },
+    "holds": {
+      "hero": 14,
+      "hand": 14
+    },
+    "exceptions": {
+      "hero": 40,
+      "hand": 66
+    },
+    "maxAbsGroundlineDeltaPx": 54.0,
+    "providerRequests": 0,
+    "providerSpend": 0
+  },
+  "examples": {
+    "best": "mailbox-02",
+    "worst": "locker-02",
+    "wall-part": "wall-part",
+    "off-white": "off-white-16mp"
+  },
+  "pairs": {
+    "locker-02": {
+      "source": "smb/lockers-1000/02-62362TN-A_f.jpg",
+      "sourceCanvas": [
+        1000,
+        1000
+      ],
+      "sourceSha256": "c6b5104b20df446e4a3ca4756204ead7350039bf635b8de846f366f35995e264",
+      "hero": {
+        "canvas": [
+          1000,
+          1000
+        ],
+        "groundline": 0.979,
+        "fill": 0.958,
+        "box": {
+          "x": 150,
+          "y": 21,
+          "width": 700,
+          "height": 958
+        },
+        "baseline": null,
+        "shadowPixels": 0,
+        "shadowPolicy": "none",
+        "sha256": "2339c9de36e40f3059949bd03970357edcd8f6ed583ddf62d1f4b0085418e362",
+        "path": "candidates/c0763d5df5f2c06895856b6b8cf6d7ef0d4775149f8ff0d2daef456bb1bfb5ee/attempt-000001/locker-02-im-d3af52e51eec84dc41233b9b-hero.png",
+        "status": "held",
+        "exceptions": [
+          "vendor-mark-present",
+          "components:warn"
+        ],
+        "coreDriftChangedPixels": 0,
+        "nativeCrop": {
+          "rect": [
+            350,
+            820,
+            300,
+            180
+          ],
+          "path": ".tmp/herospec/gallery/worst-hero.png"
+        }
+      },
+      "hand": {
+        "canvas": [
+          1000,
+          1000
+        ],
+        "groundline": 0.925,
+        "fill": 0.85,
+        "box": {
+          "x": 189,
+          "y": 75,
+          "width": 622,
+          "height": 850
+        },
+        "baseline": {
+          "status": "clamped",
+          "requested": 0.92,
+          "actual": 0.9241652195404318,
+          "sourceContactY": 992.0503144654089
+        },
+        "shadowPixels": 0,
+        "shadowPolicy": "none",
+        "sha256": "1321de8fcb71f98318458b64837a8356a9eaad74dba8bc8683fff66c38d32ca5",
+        "path": "candidates/009516f8a0ffaafe7b245b75507afb0e3f5eee21447acff0aeba58bf636dc941/attempt-000001/locker-02-im-d3af52e51eec84dc41233b9b-hero.png",
+        "status": "held",
+        "exceptions": [
+          "vendor-mark-present",
+          "specks:warn",
+          "components:warn",
+          "baseline-clamped"
+        ],
+        "coreDriftChangedPixels": 0,
+        "nativeCrop": {
+          "rect": [
+            350,
+            810,
+            300,
+            180
+          ],
+          "path": ".tmp/herospec/gallery/worst-hand.png"
+        }
+      },
+      "outputChanged": true,
+      "groundlineDeltaPx": 54.0,
+      "fillDeltaPercentagePoints": 10.8
+    },
+    "locker-03": {
+      "source": "smb/lockers-1000/03-63362BL-A_f1.jpg",
+      "sourceCanvas": [
+        1000,
+        1000
+      ],
+      "sourceSha256": "36a545f0db44a77ea6dbb0babde57befd0efa1779847d39a11c6e9179c365565",
+      "hero": {
+        "canvas": [
+          1000,
+          1000
+        ],
+        "groundline": 0.979,
+        "fill": 0.958,
+        "box": {
+          "x": 150,
+          "y": 21,
+          "width": 700,
+          "height": 958
+        },
+        "baseline": null,
+        "shadowPixels": 0,
+        "shadowPolicy": "none",
+        "sha256": "c8ece5b1af0f39ecca60ba9d3b3ade7bc3e0bcf1830d1d32535dfcd3aad96a4f",
+        "path": "candidates/967a2fa1c9b428cb3ab744ade57c2fba6fb4ef36eb7b25bd86d1ca23bde74bd8/attempt-000001/locker-03-im-5dc929e42bc6918d1a486818-hero.png",
+        "status": "held",
+        "exceptions": [
+          "vendor-mark-present",
+          "components:warn"
+        ],
+        "coreDriftChangedPixels": 0
+      },
+      "hand": {
+        "canvas": [
+          1000,
+          1000
+        ],
+        "groundline": 0.925,
+        "fill": 0.85,
+        "box": {
+          "x": 189,
+          "y": 75,
+          "width": 622,
+          "height": 850
+        },
+        "baseline": {
+          "status": "clamped",
+          "requested": 0.92,
+          "actual": 0.9241652195404318,
+          "sourceContactY": 992.0503144654089
+        },
+        "shadowPixels": 0,
+        "shadowPolicy": "none",
+        "sha256": "fd29f0f10312745adf09755140c6777e9eb5d0c56756e2e42b6055bf4b6ed24f",
+        "path": "candidates/bfc0ed6d27a31732e68dd0b8095e4e2c43651a4844fc5d2bb395ca98722c8a02/attempt-000001/locker-03-im-5dc929e42bc6918d1a486818-hero.png",
+        "status": "held",
+        "exceptions": [
+          "vendor-mark-present",
+          "fringe:warn",
+          "specks:warn",
+          "components:warn",
+          "baseline-clamped"
+        ],
+        "coreDriftChangedPixels": 0
+      },
+      "outputChanged": true,
+      "groundlineDeltaPx": 54.0,
+      "fillDeltaPercentagePoints": 10.8
+    },
+    "locker-05": {
+      "source": "smb/lockers-1000/05-66362GY-A_f.jpg",
+      "sourceCanvas": [
+        1000,
+        1000
+      ],
+      "sourceSha256": "2c8cc9ac884c343e1f93f2e3cf50de60534a8849d0559ff3e46fd33940085b82",
+      "hero": {
+        "canvas": [
+          1000,
+          1000
+        ],
+        "groundline": 0.979,
+        "fill": 0.958,
+        "box": {
+          "x": 145,
+          "y": 21,
+          "width": 710,
+          "height": 958
+        },
+        "baseline": null,
+        "shadowPixels": 0,
+        "shadowPolicy": "none",
+        "sha256": "acc13fbb501b838b4a04599e9a73185992794a57c4de521347d3ffdb9db27b11",
+        "path": "candidates/8dcbc166e4710718b949ce0595dfe0a5c8fb0cf61a56e7587860035aedd8c5a5/attempt-000001/locker-05-im-5a29af73e03519f5819af3f3-hero.png",
+        "status": "held",
+        "exceptions": [
+          "vendor-mark-present",
+          "components:warn"
+        ],
+        "coreDriftChangedPixels": 0
+      },
+      "hand": {
+        "canvas": [
+          1000,
+          1000
+        ],
+        "groundline": 0.925,
+        "fill": 0.85,
+        "box": {
+          "x": 184,
+          "y": 75,
+          "width": 632,
+          "height": 850
+        },
+        "baseline": {
+          "status": "clamped",
+          "requested": 0.92,
+          "actual": 0.9241652195404318,
+          "sourceContactY": 992.0503144654089
+        },
+        "shadowPixels": 0,
+        "shadowPolicy": "none",
+        "sha256": "97ea2ccb1e18f276c5b10096b9e6f99963b81e49b59db0875f7ba178a39edce6",
+        "path": "candidates/781e59f23aa65dbee302f57e26030f232e33a33310424cbbdce217f65940b1ad/attempt-000001/locker-05-im-5a29af73e03519f5819af3f3-hero.png",
+        "status": "held",
+        "exceptions": [
+          "vendor-mark-present",
+          "specks:warn",
+          "components:warn",
+          "baseline-clamped"
+        ],
+        "coreDriftChangedPixels": 0
+      },
+      "outputChanged": true,
+      "groundlineDeltaPx": 54.0,
+      "fillDeltaPercentagePoints": 10.8
+    },
+    "locker-06": {
+      "source": "smb/lockers-1000/06-66016TN-A_f.jpg",
+      "sourceCanvas": [
+        1000,
+        1000
+      ],
+      "sourceSha256": "15f933c34a024441f1ee93ed1bbc9af1f33e6b9b47b40389746874f549d7c982",
+      "hero": {
+        "canvas": [
+          1000,
+          1000
+        ],
+        "groundline": 0.979,
+        "fill": 0.958,
+        "box": {
+          "x": 69,
+          "y": 21,
+          "width": 862,
+          "height": 958
+        },
+        "baseline": null,
+        "shadowPixels": 0,
+        "shadowPolicy": "none",
+        "sha256": "4f9b8a262edc7640f68a8817a64e8c9b071a90f203fdbe1319051f181dce1903",
+        "path": "candidates/1ec585265a9eea4def9fbb89fe24b9540ab94de16bff575034d76aba5394290b/attempt-000001/locker-06-im-5deac15fd02c66ade96e2f8e-hero.png",
+        "status": "held",
+        "exceptions": [
+          "vendor-mark-present",
+          "components:warn",
+          "qualification:coverage(encodedRatio=1.005,sourceRatio=0.609,spanRatio=0.998)"
+        ],
+        "coreDriftChangedPixels": 0
+      },
+      "hand": {
+        "canvas": [
+          1000,
+          1000
+        ],
+        "groundline": 0.925,
+        "fill": 0.85,
+        "box": {
+          "x": 118,
+          "y": 75,
+          "width": 764,
+          "height": 850
+        },
+        "baseline": {
+          "status": "clamped",
+          "requested": 0.92,
+          "actual": 0.9241754517830414,
+          "sourceContactY": 992.0503144654089
+        },
+        "shadowPixels": 0,
+        "shadowPolicy": "none",
+        "sha256": "c9d5e5f2a5ae929efcb1ed7a9185376f226ef0d620c4596e3c5602d235248e88",
+        "path": "candidates/d16dfe61e6fd02dbf887008353294fb7f483aedd21cea37d6f1e104e349e9cd2/attempt-000001/locker-06-im-5deac15fd02c66ade96e2f8e-hero.png",
+        "status": "held",
+        "exceptions": [
+          "vendor-mark-present",
+          "fringe:warn",
+          "specks:warn",
+          "components:warn",
+          "baseline-clamped",
+          "qualification:coverage(encodedRatio=1.005,sourceRatio=0.609,spanRatio=0.998)"
+        ],
+        "coreDriftChangedPixels": 0
+      },
+      "outputChanged": true,
+      "groundlineDeltaPx": 54.0,
+      "fillDeltaPercentagePoints": 10.8
+    },
+    "locker-07": {
+      "source": "smb/lockers-1000/07-51365GY-A_f.jpg",
+      "sourceCanvas": [
+        1000,
+        1000
+      ],
+      "sourceSha256": "f5c007edc17038e2ad0d49c5a76508dcdfd8e865c8e0c23ca2c7c65c0d734151",
+      "hero": {
+        "canvas": [
+          1000,
+          1000
+        ],
+        "groundline": 0.979,
+        "fill": 0.958,
+        "box": {
+          "x": 151,
+          "y": 21,
+          "width": 698,
+          "height": 958
+        },
+        "baseline": null,
+        "shadowPixels": 0,
+        "shadowPolicy": "none",
+        "sha256": "78175bd2fe43e1de32eb28cace9df5c37a19e4e0c31dba33235b00933414b23b",
+        "path": "candidates/3ee253af077758fe412fe3ed5eb2d06983abf375f9e4c3a59ddd2bb560d88bfb/attempt-000001/locker-07-im-d4311af70727c7d5db412b6a-hero.png",
+        "status": "held",
+        "exceptions": [
+          "vendor-mark-present",
+          "components:warn"
+        ],
+        "coreDriftChangedPixels": 0
+      },
+      "hand": {
+        "canvas": [
+          1000,
+          1000
+        ],
+        "groundline": 0.925,
+        "fill": 0.85,
+        "box": {
+          "x": 190,
+          "y": 75,
+          "width": 620,
+          "height": 850
+        },
+        "baseline": {
+          "status": "clamped",
+          "requested": 0.92,
+          "actual": 0.9241737638644806,
+          "sourceContactY": 992.0503144654089
+        },
+        "shadowPixels": 0,
+        "shadowPolicy": "none",
+        "sha256": "290d3b21aad6a7bf1ab7a70eaa85df97908b92b338788701662612ed23f51cb8",
+        "path": "candidates/43e7fdff7880c45cd458a7ec33b3acfe751a955fbe32fa45a67547115c514364/attempt-000001/locker-07-im-d4311af70727c7d5db412b6a-hero.png",
+        "status": "held",
+        "exceptions": [
+          "vendor-mark-present",
+          "specks:warn",
+          "components:warn",
+          "baseline-clamped"
+        ],
+        "coreDriftChangedPixels": 0
+      },
+      "outputChanged": true,
+      "groundlineDeltaPx": 54.0,
+      "fillDeltaPercentagePoints": 10.8
+    },
+    "locker-08": {
+      "source": "smb/lockers-1000/08-52365TN-A_f1.jpg",
+      "sourceCanvas": [
+        1000,
+        1000
+      ],
+      "sourceSha256": "acd5a73e7dc572a975dfcf00fd6660e50b5d5c1951d6d57cbe0010b124633e2c",
+      "hero": {
+        "canvas": [
+          1000,
+          1000
+        ],
+        "groundline": 0.979,
+        "fill": 0.958,
+        "box": {
+          "x": 141,
+          "y": 21,
+          "width": 718,
+          "height": 958
+        },
+        "baseline": null,
+        "shadowPixels": 0,
+        "shadowPolicy": "none",
+        "sha256": "1498f3da082ed53f94017e0f7ed33357034164946c54636bd0c7974ff9b30e6d",
+        "path": "candidates/15bf03d8646bebf8b6524ea410b0887e0f8a86d3ba8abd3c4de7d0a125af350b/attempt-000001/locker-08-im-6d3efeb42b69d2cb48cfca3f-hero.png",
+        "status": "held",
+        "exceptions": [
+          "vendor-mark-present",
+          "components:warn"
+        ],
+        "coreDriftChangedPixels": 0
+      },
+      "hand": {
+        "canvas": [
+          1000,
+          1000
+        ],
+        "groundline": 0.925,
+        "fill": 0.85,
+        "box": {
+          "x": 182,
+          "y": 75,
+          "width": 636,
+          "height": 850
+        },
+        "baseline": {
+          "status": "clamped",
+          "requested": 0.92,
+          "actual": 0.9241737638644806,
+          "sourceContactY": 992.0503144654089
+        },
+        "shadowPixels": 0,
+        "shadowPolicy": "none",
+        "sha256": "a4d38025311cce990e95dda8d3f11b6bb342b689caefc92a5d3a45a63a859d4f",
+        "path": "candidates/fb33769ebb32f191fc0abf137acc6f736c83ab5a628a0aedaa50d6aaca680f9d/attempt-000001/locker-08-im-6d3efeb42b69d2cb48cfca3f-hero.png",
+        "status": "held",
+        "exceptions": [
+          "vendor-mark-present",
+          "specks:warn",
+          "components:warn",
+          "baseline-clamped"
+        ],
+        "coreDriftChangedPixels": 0
+      },
+      "outputChanged": true,
+      "groundlineDeltaPx": 54.0,
+      "fillDeltaPercentagePoints": 10.8
+    },
+    "locker-09": {
+      "source": "smb/lockers-1000/09-53365BL-A_f1.jpg",
+      "sourceCanvas": [
+        1000,
+        1000
+      ],
+      "sourceSha256": "a1e000b68e03219c11b11e86ea7a3890d0b9849ca7f104fbdb301af873775bce",
+      "hero": {
+        "canvas": [
+          1000,
+          1000
+        ],
+        "groundline": 0.979,
+        "fill": 0.958,
+        "box": {
+          "x": 140,
+          "y": 21,
+          "width": 720,
+          "height": 958
+        },
+        "baseline": null,
+        "shadowPixels": 0,
+        "shadowPolicy": "none",
+        "sha256": "1c5b153cadcf9183066069f85067e22cb92d60b58350bbaef2fcbe080746755c",
+        "path": "candidates/02cff8afd586f5a13474cf8e3ea1802c0373aa65307fb70a2e88748b945706e6/attempt-000001/locker-09-im-4f0675f6c5511af11893c8db-hero.png",
+        "status": "held",
+        "exceptions": [
+          "vendor-mark-present",
+          "fringe:warn",
+          "components:warn"
+        ],
+        "coreDriftChangedPixels": 0
+      },
+      "hand": {
+        "canvas": [
+          1000,
+          1000
+        ],
+        "groundline": 0.925,
+        "fill": 0.85,
+        "box": {
+          "x": 180,
+          "y": 75,
+          "width": 640,
+          "height": 850
+        },
+        "baseline": {
+          "status": "clamped",
+          "requested": 0.92,
+          "actual": 0.9241746086867051,
+          "sourceContactY": 992.0503144654089
+        },
+        "shadowPixels": 0,
+        "shadowPolicy": "none",
+        "sha256": "cf240e6d841af9e6f2b623616ee51ac0223a17e97748a9e69b005363a2ffcc5a",
+        "path": "candidates/1ce77a127270b66610e0c5e056d22a053658a61bb4b48386bc31fc7106101948/attempt-000001/locker-09-im-4f0675f6c5511af11893c8db-hero.png",
+        "status": "held",
+        "exceptions": [
+          "vendor-mark-present",
+          "fringe:warn",
+          "specks:warn",
+          "components:warn",
+          "baseline-clamped"
+        ],
+        "coreDriftChangedPixels": 0
+      },
+      "outputChanged": true,
+      "groundlineDeltaPx": 54.0,
+      "fillDeltaPercentagePoints": 10.8
+    },
+    "locker-10": {
+      "source": "smb/lockers-1000/10-54368TN-A_f.jpg",
+      "sourceCanvas": [
+        1000,
+        1000
+      ],
+      "sourceSha256": "bac6a0fbf577f5c91ff4d5758a513367720f64a77b3ee524ed68daebd8f0628f",
+      "hero": {
+        "canvas": [
+          1000,
+          1000
+        ],
+        "groundline": 0.979,
+        "fill": 0.958,
+        "box": {
+          "x": 133,
+          "y": 21,
+          "width": 734,
+          "height": 958
+        },
+        "baseline": null,
+        "shadowPixels": 0,
+        "shadowPolicy": "none",
+        "sha256": "09668e80df3bccb3e9da0ff9bf055da822ee62695fe0f500bdfcb0423ec3053c",
+        "path": "candidates/dafff0ff2cfe8ce875b3933227059bd2d80c724314ed3aa7b1fc573f8694a9a8/attempt-000001/locker-10-im-ceb9dd1390ceeb8085652720-hero.png",
+        "status": "held",
+        "exceptions": [
+          "vendor-mark-present",
+          "components:warn"
+        ],
+        "coreDriftChangedPixels": 0
+      },
+      "hand": {
+        "canvas": [
+          1000,
+          1000
+        ],
+        "groundline": 0.925,
+        "fill": 0.85,
+        "box": {
+          "x": 174,
+          "y": 75,
+          "width": 652,
+          "height": 850
+        },
+        "baseline": {
+          "status": "clamped",
+          "requested": 0.92,
+          "actual": 0.9241804744117742,
+          "sourceContactY": 992.0503144654089
+        },
+        "shadowPixels": 0,
+        "shadowPolicy": "none",
+        "sha256": "28468e72a6f92e8ae25341a1fb9e94ca5272772422d6a7111b6fcaee229a693d",
+        "path": "candidates/e63b85def0928443a9b819ed620b24e321e241161d9f7e32796c51baafe1b042/attempt-000001/locker-10-im-ceb9dd1390ceeb8085652720-hero.png",
+        "status": "held",
+        "exceptions": [
+          "vendor-mark-present",
+          "fringe:warn",
+          "specks:warn",
+          "components:warn",
+          "baseline-clamped"
+        ],
+        "coreDriftChangedPixels": 0
+      },
+      "outputChanged": true,
+      "groundlineDeltaPx": 54.0,
+      "fillDeltaPercentagePoints": 10.8
+    },
+    "locker-92": {
+      "source": "smb/lockers/92-vented-single-tier-3wide-71368gy-u_f.jpg",
+      "sourceCanvas": [
+        1000,
+        1000
+      ],
+      "sourceSha256": "a3a5e9c2538395d437f589abcc834ba4042699a4e1f0740ee4502bd4bae1682f",
+      "hero": {
+        "canvas": [
+          1000,
+          1000
+        ],
+        "groundline": 0.979,
+        "fill": 0.958,
+        "box": {
+          "x": 140,
+          "y": 21,
+          "width": 720,
+          "height": 958
+        },
+        "baseline": null,
+        "shadowPixels": 0,
+        "shadowPolicy": "none",
+        "sha256": "7e3093fd4e844625f0cb0184d281d4a7c17185b3c6ba3b72f8b9e7ed0b080540",
+        "path": "candidates/f0e5048c7b578dc2c192c79d8b51b89dc4c1d77a1e20c47b17019eb96703bab4/attempt-000001/locker-92-im-f76c9d78a14425adf0382be5-hero.png",
+        "status": "held",
+        "exceptions": [
+          "vendor-mark-present",
+          "components:warn"
+        ],
+        "coreDriftChangedPixels": 0
+      },
+      "hand": {
+        "canvas": [
+          1000,
+          1000
+        ],
+        "groundline": 0.925,
+        "fill": 0.85,
+        "box": {
+          "x": 180,
+          "y": 75,
+          "width": 640,
+          "height": 850
+        },
+        "baseline": {
+          "status": "clamped",
+          "requested": 0.92,
+          "actual": 0.9241669911734164,
+          "sourceContactY": 985.05625
+        },
+        "shadowPixels": 0,
+        "shadowPolicy": "none",
+        "sha256": "5df87f9f1d18bb9af5524419ed63d70db9e9316991b1dbe5379c445983023e21",
+        "path": "candidates/a4bf327086828c00cf458ebfcfffcc24110f2cfbd38adf1c98255abe852f9224/attempt-000001/locker-92-im-f76c9d78a14425adf0382be5-hero.png",
+        "status": "held",
+        "exceptions": [
+          "vendor-mark-present",
+          "fringe:warn",
+          "specks:warn",
+          "components:warn",
+          "baseline-clamped"
+        ],
+        "coreDriftChangedPixels": 0
+      },
+      "outputChanged": true,
+      "groundlineDeltaPx": 54.0,
+      "fillDeltaPercentagePoints": 10.8
+    },
+    "mailbox-02": {
+      "source": "smb/mailboxes/02-recessed-mounted-4c-horizontal-mailbox-6-door-high-unit-23-7.jpg",
+      "sourceCanvas": [
+        1000,
+        1000
+      ],
+      "sourceSha256": "459683b9a246f2bd0c91cd07083f1ae1b69a67298a41e939f3cbdb41e7e4142b",
+      "hero": {
+        "canvas": [
+          1000,
+          1000
+        ],
+        "groundline": 0.977,
+        "fill": 0.956,
+        "box": {
+          "x": 92,
+          "y": 21,
+          "width": 816,
+          "height": 956
+        },
+        "baseline": null,
+        "shadowPixels": 0,
+        "shadowPolicy": "none",
+        "sha256": "4f3cfe7e8ffcad465b3c64bd45d2a52e7781d343c8da64c9c8ff1ebb77b156a7",
+        "path": "candidates/30d49bd1216ffd5ed6b13e5964f43404f4d7e2a5c0a412e34f47afd7e6959d6b/attempt-000001/mailbox-02-im-8d3bbeaa6e2bc12406a66aee-hero.png",
+        "status": "held",
+        "exceptions": [
+          "vendor-mark-present",
+          "overlay-text",
+          "components:warn",
+          "segmentation:fail",
+          "qualification:framing(segmentation=subject-matte-needs-check,fill=0.958,centreOffset=0.000,sourceBorder=0.000,outputClipped=0)"
+        ],
+        "coreDriftChangedPixels": 0,
+        "nativeCrop": {
+          "rect": [
+            160,
+            450,
+            300,
+            180
+          ],
+          "path": ".tmp/herospec/gallery/best-hero.png"
+        }
+      },
+      "hand": {
+        "canvas": [
+          1000,
+          1000
+        ],
+        "groundline": 0.925,
+        "fill": 0.85,
+        "box": {
+          "x": 137,
+          "y": 75,
+          "width": 725,
+          "height": 850
+        },
+        "baseline": {
+          "status": "unavailable",
+          "requested": 0.92,
+          "reason": "contact-uncertain",
+          "sourceContactY": null
+        },
+        "shadowPixels": 0,
+        "shadowPolicy": "none",
+        "sha256": "a96d5b145e44cc7ceb7e84dc92fcafeb639126c7caa888504ba5d4f58b61f527",
+        "path": "candidates/60fdeab8620e7f1e27e45f1e7e5dfc8fb1b821338c26a9de23e90f901c080257/attempt-000001/mailbox-02-im-8d3bbeaa6e2bc12406a66aee-hero.png",
+        "status": "held",
+        "exceptions": [
+          "vendor-mark-present",
+          "overlay-text",
+          "components:warn",
+          "segmentation:fail",
+          "baseline-unavailable",
+          "qualification:framing(segmentation=subject-matte-needs-check,fill=0.850,centreOffset=0.000,sourceBorder=0.000,outputClipped=0)"
+        ],
+        "coreDriftChangedPixels": 0,
+        "nativeCrop": {
+          "rect": [
+            160,
+            450,
+            300,
+            180
+          ],
+          "path": ".tmp/herospec/gallery/best-hand.png"
+        }
+      },
+      "outputChanged": true,
+      "groundlineDeltaPx": 52.0,
+      "fillDeltaPercentagePoints": 10.6
+    },
+    "mailbox-03": {
+      "source": "smb/mailboxes/03-surface-mounted-4c-horizontal-mailbox-unit-includes-3706d-cc.jpg",
+      "sourceCanvas": [
+        1000,
+        1000
+      ],
+      "sourceSha256": "9d2194a642870723267a5f281a2ad07b613cdb8cb7ea74928ee0f28cafef6a23",
+      "hero": {
+        "canvas": [
+          1000,
+          1000
+        ],
+        "groundline": 0.977,
+        "fill": 0.956,
+        "box": {
+          "x": 50,
+          "y": 21,
+          "width": 900,
+          "height": 956
+        },
+        "baseline": null,
+        "shadowPixels": 0,
+        "shadowPolicy": "none",
+        "sha256": "1170b39861fface1f43ec55f4841958f959f12b8524fc5d520aa58336ad96228",
+        "path": "candidates/609b1df72944f64ba4a695a4ac0b99b26013a3a2846aa45fc4cea5093a8d21c6/attempt-000001/mailbox-03-im-4dc8c9ff80e007d1374cd953-hero.png",
+        "status": "held",
+        "exceptions": [
+          "vendor-mark-present",
+          "overlay-text",
+          "components:warn",
+          "segmentation:fail",
+          "qualification:framing(segmentation=subject-matte-needs-check,fill=0.958,centreOffset=0.000,sourceBorder=0.000,outputClipped=0)"
+        ],
+        "coreDriftChangedPixels": 0
+      },
+      "hand": {
+        "canvas": [
+          1000,
+          1000
+        ],
+        "groundline": 0.925,
+        "fill": 0.85,
+        "box": {
+          "x": 100,
+          "y": 75,
+          "width": 800,
+          "height": 850
+        },
+        "baseline": {
+          "status": "unavailable",
+          "requested": 0.92,
+          "reason": "contact-uncertain",
+          "sourceContactY": null
+        },
+        "shadowPixels": 0,
+        "shadowPolicy": "none",
+        "sha256": "961ff24fdd3e72787486e769898dc821e1aeb2f221aa8e11ef6579c44f5246da",
+        "path": "candidates/8eef06ccdaa53ccba048e1642364327235522c7afa1d9191ea822063e8f7fcbd/attempt-000001/mailbox-03-im-4dc8c9ff80e007d1374cd953-hero.png",
+        "status": "held",
+        "exceptions": [
+          "vendor-mark-present",
+          "overlay-text",
+          "components:warn",
+          "segmentation:fail",
+          "baseline-unavailable",
+          "qualification:framing(segmentation=subject-matte-needs-check,fill=0.850,centreOffset=0.000,sourceBorder=0.000,outputClipped=0)"
+        ],
+        "coreDriftChangedPixels": 0
+      },
+      "outputChanged": true,
+      "groundlineDeltaPx": 52.0,
+      "fillDeltaPercentagePoints": 10.6
+    },
+    "mailbox-04": {
+      "source": "smb/mailboxes/04-free-standing-4c-horizontal-mailbox-unit-includes-3716s-czfu.jpg",
+      "sourceCanvas": [
+        1000,
+        1000
+      ],
+      "sourceSha256": "810fa9b19c198780384fd81c550d3460e337ef8ef8139cab59667378d79dc706",
+      "hero": {
+        "canvas": [
+          1000,
+          1000
+        ],
+        "groundline": 0.978,
+        "fill": 0.957,
+        "box": {
+          "x": 24,
+          "y": 21,
+          "width": 953,
+          "height": 957
+        },
+        "baseline": null,
+        "shadowPixels": 0,
+        "shadowPolicy": "none",
+        "sha256": "c66be149d53ff1e4af7271a936d516761a34c9153083f2199c0b26e7c396931e",
+        "path": "candidates/3d4253a69483508e455fb487c8fa874f24ddaa859682fa89d53b6ec3222bbeb7/attempt-000001/mailbox-04-im-1b282448c182a6e2081b8df8-hero.png",
+        "status": "held",
+        "exceptions": [
+          "vendor-mark-present",
+          "overlay-text",
+          "components:warn"
+        ],
+        "coreDriftChangedPixels": 0
+      },
+      "hand": {
+        "canvas": [
+          1000,
+          1000
+        ],
+        "groundline": 0.925,
+        "fill": 0.85,
+        "box": {
+          "x": 77,
+          "y": 75,
+          "width": 846,
+          "height": 850
+        },
+        "baseline": {
+          "status": "clamped",
+          "requested": 0.92,
+          "actual": 0.9226123863776811,
+          "sourceContactY": 987.3118279569892
+        },
+        "shadowPixels": 0,
+        "shadowPolicy": "none",
+        "sha256": "f58ad561c737124ac12c37008de62ea0ffce6975d150f017ab997fc579206ab4",
+        "path": "candidates/43d2d2b2de8c4efdbd44c3eebae36f657ad769ff4a8d26c09eb4e38d3b7e9b40/attempt-000001/mailbox-04-im-1b282448c182a6e2081b8df8-hero.png",
+        "status": "held",
+        "exceptions": [
+          "vendor-mark-present",
+          "overlay-text",
+          "components:warn",
+          "baseline-clamped"
+        ],
+        "coreDriftChangedPixels": 0
+      },
+      "outputChanged": true,
+      "groundlineDeltaPx": 53.0,
+      "fillDeltaPercentagePoints": 10.7
+    },
+    "wall-part": {
+      "source": "smb/mailboxes/07-rear-cover-locking-for-aluminum-mailbox-standard-system-with.jpg",
+      "sourceCanvas": [
+        1000,
+        1000
+      ],
+      "sourceSha256": "6576203d3d5fe26a3380a8822a550ff4293746f604e74d18e9c3fe6d6a43a10d",
+      "hero": {
+        "canvas": [
+          1000,
+          1000
+        ],
+        "groundline": 0.977,
+        "fill": 0.956,
+        "box": {
+          "x": 90,
+          "y": 21,
+          "width": 819,
+          "height": 956
+        },
+        "baseline": null,
+        "shadowPixels": 0,
+        "shadowPolicy": "none",
+        "sha256": "a91028a82ebc1903108ce819309bdce22c55a27d45c9657fd632cf469a0ddbb4",
+        "path": "candidates/b9bfa9bbbbf4ce38e8fb125dfc320358fa96c062e61e94be31b710448f0b5f3b/attempt-000001/wall-part-im-b823191fbac35619db2321a2-hero.png",
+        "status": "held",
+        "exceptions": [
+          "vendor-mark-present",
+          "components:warn",
+          "segmentation:fail",
+          "qualification:framing(segmentation=subject-matte-needs-check,fill=0.958,centreOffset=0.000,sourceBorder=0.000,outputClipped=0)"
+        ],
+        "coreDriftChangedPixels": 0,
+        "nativeCrop": {
+          "rect": [
+            349,
+            820,
+            300,
+            180
+          ],
+          "path": ".tmp/herospec/gallery/wall-part-hero.png"
+        }
+      },
+      "hand": {
+        "canvas": [
+          1000,
+          1000
+        ],
+        "groundline": 0.925,
+        "fill": 0.85,
+        "box": {
+          "x": 136,
+          "y": 75,
+          "width": 728,
+          "height": 850
+        },
+        "baseline": null,
+        "shadowPixels": 0,
+        "shadowPolicy": "none",
+        "sha256": "c9df520ca8cdbee462952b9c211747ef6cd447961db6ac51dc94eb265afe319a",
+        "path": "candidates/ae28eaf02afcfb32e4f874a870cbb98b298d0de3a9ac04f76356d8c9c19a9bb1/attempt-000001/wall-part-im-b823191fbac35619db2321a2-hero.png",
+        "status": "held",
+        "exceptions": [
+          "vendor-mark-present",
+          "fringe:warn",
+          "segmentation:fail",
+          "qualification:framing(segmentation=subject-matte-needs-check,fill=0.850,centreOffset=0.000,sourceBorder=0.000,outputClipped=0)"
+        ],
+        "coreDriftChangedPixels": 0,
+        "nativeCrop": {
+          "rect": [
+            350,
+            810,
+            300,
+            180
+          ],
+          "path": ".tmp/herospec/gallery/wall-part-hand.png"
+        }
+      },
+      "outputChanged": true,
+      "groundlineDeltaPx": 52.0,
+      "fillDeltaPercentagePoints": 10.6
+    },
+    "off-white-16mp": {
+      "source": "stores/www.studioneat.com/adapter-d1-1.jpg",
+      "sourceCanvas": [
+        4000,
+        4000
+      ],
+      "sourceSha256": "a29d8f0f4578f1486e3b64f45d6632f13327ac89b183e009157db9d8cbfd139f",
+      "hero": {
+        "canvas": [
+          1000,
+          1000
+        ],
+        "groundline": 0.624,
+        "fill": 0.952,
+        "box": {
+          "x": 26,
+          "y": 375,
+          "width": 952,
+          "height": 249
+        },
+        "baseline": null,
+        "shadowPixels": 0,
+        "shadowPolicy": "none",
+        "sha256": "6df9ca2b6c1d4ccc31cce6496053dd27ce0eea80973b1c52f44693d2e3d9922e",
+        "path": "candidates/7b84f3363020ee720b28f73b5a70842f0ac027545fe588638bc1cd949109e1a3/attempt-000001/off-white-16mp-im-58fc0b26350860a65e03b0f0-hero.png",
+        "status": "held",
+        "exceptions": [
+          "specks:warn",
+          "segmentation:fail",
+          "qualification:framing(segmentation=subject-matte-needs-check,fill=0.955,centreOffset=0.001,sourceBorder=0.000,outputClipped=0)"
+        ],
+        "coreDriftChangedPixels": 0,
+        "nativeCrop": {
+          "rect": [
+            352,
+            509,
+            300,
+            180
+          ],
+          "path": ".tmp/herospec/gallery/off-white-hero.png"
+        }
+      },
+      "hand": {
+        "canvas": [
+          1000,
+          1000
+        ],
+        "groundline": 0.61,
+        "fill": 0.845,
+        "box": {
+          "x": 79,
+          "y": 389,
+          "width": 845,
+          "height": 221
+        },
+        "baseline": {
+          "status": "unavailable",
+          "requested": 0.92,
+          "reason": "contact-uncertain",
+          "sourceContactY": null
+        },
+        "shadowPixels": 0,
+        "shadowPolicy": "none",
+        "sha256": "be5c4b7367d137103954c3986ea5582004543ff1097c213d1548cab120082da8",
+        "path": "candidates/06ff0996297e852b92f26299d1d82995c23d157477aef4b45807f31315137904/attempt-000001/off-white-16mp-im-58fc0b26350860a65e03b0f0-hero.png",
+        "status": "held",
+        "exceptions": [
+          "specks:warn",
+          "segmentation:fail",
+          "baseline-unavailable",
+          "qualification:framing(segmentation=subject-matte-needs-check,fill=0.848,centreOffset=0.001,sourceBorder=0.000,outputClipped=0)"
+        ],
+        "coreDriftChangedPixels": 0,
+        "nativeCrop": {
+          "rect": [
+            351,
+            495,
+            300,
+            180
+          ],
+          "path": ".tmp/herospec/gallery/off-white-hand.png"
+        }
+      },
+      "outputChanged": true,
+      "groundlineDeltaPx": 14.0,
+      "fillDeltaPercentagePoints": 10.7
+    }
+  },
+  "comparisonRoute": "catalogue:prepare with the existing editor separation stage, same input bytes and output canvas",
+  "groundlineBasis": "Output matte bounding-box bottom as reported by marketplace QC. Retained vendor artwork contributes to some boxes.",
+  "inputMix": {
+    "lockerOrMailboxPhotos": 13,
+    "offWhiteNativeControlPhotos": 1
+  },
+  "equivalentSpecControls": [
+    {
+      "photo": "locker-02",
+      "outputSha256": "2339c9de36e40f3059949bd03970357edcd8f6ed583ddf62d1f4b0085418e362",
+      "identicalToHero": true
+    },
+    {
+      "photo": "wall-part",
+      "outputSha256": "a91028a82ebc1903108ce819309bdce22c55a27d45c9657fd632cf469a0ddbb4",
+      "identicalToHero": true
+    },
+    {
+      "photo": "off-white-16mp",
+      "outputSha256": "6df9ca2b6c1d4ccc31cce6496053dd27ce0eea80973b1c52f44693d2e3d9922e",
+      "identicalToHero": true
+    }
+  ],
+  "defaultIdentity": {
+    "revision": "1d7be6f2e",
+    "unattachedControls": 52,
+    "identicalContracts": 104,
+    "identicalLegacyCorrections": [
+      "locker-02",
+      "locker-06",
+      "mailbox-02",
+      "wall-part",
+      "off-white-16mp"
+    ],
+    "heroMeasurementMs": 1487.416207999995,
+    "heroSha256": "35baecaf01359d83fac953cd1e6eef306c48cb9fca8efb8b33ae855c137fe8fc"
+  },
+  "browser": {
+    "viewport": [
+      1440,
+      900
+    ],
+    "images": 8,
+    "nativeCrop": [
+      300,
+      180
+    ],
+    "deviceScaleFactor": 1,
+    "path": ".tmp/herospec/gallery/index.html",
+    "recroppedAfterReview": [
+      "best"
+    ]
+  },
+  "askContract": {
+    "logoInstructionBytesBeforeAndAfter": 2501,
+    "attachedLookInstructionByteDelta": -384,
+    "responseSchemaBytesBeforeAndAfter": 11975,
+    "previewCountForUnsharedReference": 0
+  }
+}

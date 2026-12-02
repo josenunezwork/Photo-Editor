@@ -1,12 +1,14 @@
 import { batchWrite } from './batchJournal';
+import { heroSpecWarnings, mergeHeroSpec, readHeroSpec } from './heroSpec';
 import { fixCatalogue, reportCatalogue, worker } from './consistencyIO';
 
-export const CONSISTENCY_USAGE = `npm run catalogue:consistency -- --input DIR --out NEW_DIR [--width 1200 --height 1200 --margin 0.075] [--tone-scope=whole-set | --tone-anchors=hardware] [--comparable-views FILE]
+export const CONSISTENCY_USAGE = `npm run catalogue:consistency -- --input DIR --out NEW_DIR [--hero FILE] [--width 1200 --height 1200 --margin 0.075] [--tone-scope=whole-set | --tone-anchors=hardware] [--comparable-views FILE]
 npm run catalogue:fix -- --report REPORT_DIR/report.json --out NEW_DIR
 npm run catalogue:fix -- --input DIR --out NEW_DIR --remove-shared-overlay
 npm run catalogue:fix -- --input DIR --out NEW_DIR --remove-shared-overlay --text-census FILE --text-artwork LABELS --cohort-mask-engine IMAGE --class-cascade [--paid --spend-cap USD]
 npm run catalogue:fix -- --generated-clean-plate=preflight|pilot|continue --input MAILBOXES --batch MASK_BANK --local-replay LOCAL_PAIRS --out REVIEW_DIR
 npm run catalogue:fix -- --generated-clean-plate=keep --out REVIEW_DIR --case CASE_ID
+With --hero, explicit width, height and margin win. The report includes a reusable PresentationSpec.
 Groups use product subfolders or filenames such as SKU_1.jpg and SKU_2.jpg; PNG/JPEG, no symlinks.
 Comparable views use a JSON array of { "path": "SKU_1.jpg", "view": "front", "finish": "matte" } rows with paths relative to DIR.
 Report: measured JSON, HTML contact sheet, per-image time and peak RSS.
@@ -73,7 +75,7 @@ async function main() {
       continue;
     }
     const value = argv[++i];
-    if (!['--input', '--report', '--out', '--width', '--height', '--margin', '--comparable-views', '--text-census', '--text-artwork', '--cohort-mask-engine', '--spend-cap'].includes(key) || options.has(key) || !value || value.startsWith('--')) throw new Error('Unknown, repeated or missing argument: ' + key);
+    if (!['--input', '--report', '--out', '--width', '--height', '--margin', '--hero', '--comparable-views', '--text-census', '--text-artwork', '--cohort-mask-engine', '--spend-cap'].includes(key) || options.has(key) || !value || value.startsWith('--')) throw new Error('Unknown, repeated or missing argument: ' + key);
     options.set(key, value);
   }
   if (wholeSet && toneAnchors === 'hardware') throw new Error('Hardware anchors cannot be combined with whole-set tone');
@@ -135,7 +137,23 @@ async function main() {
     if (onError !== 'report-and-continue' && (result.withheld || result.partial)) process.exitCode = 2;
   } else {
     if (!options.has('--input')) throw new Error('--input required');
-    const result = await reportCatalogue(options.get('--input')!, out, { width: Number(options.get('--width') ?? 1200), height: Number(options.get('--height') ?? 1200), margin: Number(options.get('--margin') ?? 0.075) }, wholeSet ? 'whole-set' : 'product-groups', toneAnchors === 'hardware', resume, options.get('--comparable-views'));
+    const heroPath = options.get('--hero');
+    const hero = heroPath ? await readHeroSpec(heroPath) : null;
+    const size = hero?.spec.sizes[0];
+    const policy = {
+      width: Number(options.get('--width') ?? size?.width ?? 1200),
+      height: Number(options.get('--height') ?? size?.height ?? 1200),
+      margin: Number(options.get('--margin') ?? hero?.spec.framing.margin ?? 0.075),
+    };
+    const spec = hero ? mergeHeroSpec(hero.spec, {
+      sizes: [{ ...size, width: policy.width, height: policy.height }],
+      framing: { margin: policy.margin },
+    }) : null;
+    const result = await reportCatalogue(options.get('--input')!, out, policy, wholeSet ? 'whole-set' : 'product-groups',
+      toneAnchors === 'hardware', resume, options.get('--comparable-views'), hero && spec ? {
+        source: hero.source, spec,
+        evidence: { sourceSha256: hero.sourceSha256, facts: hero.facts, derivedSpec: hero.spec, warnings: heroSpecWarnings(spec, hero.facts) },
+      } : undefined);
     process.stdout.write(JSON.stringify(result) + '\n');
     if (onError !== 'report-and-continue' && result.errors) process.exitCode = 2;
   }

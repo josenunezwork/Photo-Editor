@@ -1,3 +1,4 @@
+import type { HeroSpecReport } from './heroSpec';
 import type { MarketplaceReportOutput } from '@/lib/marketplace';
 import { summarizeSet } from '@/lib/marketplace';
 import type { FeasibilityStatus, QualificationTierVerdicts } from '@/lib/marketplace/qualification';
@@ -167,6 +168,7 @@ export interface Manifest {
   providerRequests: 0;
   providerSpend: 0;
   spec: PresentationSpec;
+  hero?: HeroSpecReport;
   specSha256: string;
   rows: ImageRow[];
   input: unknown;

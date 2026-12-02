@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, type GeneralImageQualityReviewContext, type GeneralImageQualityFinding, type GeneralImageQualityEvidence } from '@/lib/automation/generalImage/qualityEvidenceTypes';
 import { validateGeneralImageQualityEvidence } from '@/lib/automation/generalImage/qualityEvidenceProtocol';
 import type { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
@@ -41,6 +42,18 @@ describe('provider-neutral admitted model contract', () => {
     expect(parseGeneralImageModelRequest({ ...attached, assets: [...attached.assets, { ...reference, id: 'reference-2' }] })).toBeNull();
     const prepared = prepareGeneralImageModelContract(attached, true);
     expect(prepared.previews).toEqual([]);
+    const match = prepareGeneralImageModelContract({ ...attached, goal: 'Make this look like the attached photo.' }, true);
+    const logo = prepareGeneralImageModelContract({ ...attached, goal: 'Replace the old logo with the attached artwork.' }, true);
+    expect(createHash('sha256').update(logo.instructions).digest('hex')).toBe('39162e26135edcb9d52bea6f2848c1cf0d526de2fa5830c26030f64867542108');
+    expect(createHash('sha256').update(JSON.stringify(match.schema)).digest('hex')).toBe('43821fb01ed60da4e66cc6c1a7eb4783918350d2fd423847e995634d62b36d7f');
+    expect(Buffer.byteLength(JSON.stringify(match.schema))).toBe(11975);
+    expect(match.instructions).toContain('artwork to place or a look or framing to match');
+    expect(match.instructions).not.toContain('Place it with a patch whose source is {asset:"logo"}');
+    const preserve = prepareGeneralImageModelContract({ ...attached, goal: 'Match the attached photo. Do not replace the old logo.' }, true);
+    expect(preserve.instructions).toBe(match.instructions);
+    expect(logo.instructions).toContain('The person attached the artwork to place (scene.logoReference)');
+    expect(logo.instructions).toContain('Place it with a patch whose source is {asset:"logo"}');
+    expect(JSON.stringify(match.schema)).toBe(JSON.stringify(logo.schema));
     expect(JSON.parse(prepared.metadata)).toHaveProperty(['operations', 'match-reference-look']);
     const reply = { kind: 'layer-program-plan', queries: [], pre: [
       { id: 'tone', kind: 'patch', where: { part: 'whole-photo' }, source: { op: 'match-reference-look', params: {} }, detail: 'none' },
