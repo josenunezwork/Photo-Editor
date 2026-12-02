@@ -5,7 +5,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { GENERAL_IMAGE_HOST_PYTHON_SHA256 } from '../generalImageWorker/pythonPreludes';
 import { type CalibrationJudge } from './calibrationJudge';
 import { cropRgba, writePngRgba, type RgbaImage } from './imageIo';
-import { armRevision, prepareArmScratch, signalDetachedGroup, verifyArmPacking } from './interleavedAbArms';
+import { armRevision, prepareArmScratch, prepareArmTempDir, signalDetachedGroup, verifyArmPacking } from './interleavedAbArms';
 import { overlayGradientStrip, registerOverlayCrop } from './interleavedAbEvidence';
 import { abTiming, extractProviderRefusal, scoreAbPair, type AbPairResult, type AbRun } from './interleavedAbScore';
 import { probeArmPrograms } from './interleavedAbWorkerEntry';
@@ -423,7 +423,7 @@ test('accepts --budget-micros 0 in live mode, omits --stop-on-provider-refusal b
   expect(() => signalDetachedGroup({ pid: 42, exitCode: null, signalCode: null }, 'SIGTERM', () => { throw eperm; })).toThrow('kill EPERM');
 });
 
-test('defaults live A/B planner and critic to codex-cli, supports agy-cli override, and prints the planner in report.md', () => {
+test('defaults live A/B planner and critic to codex-cli, supports agy-cli override, and prints the planner in report.md', async () => {
   const base = [
     '--arm', 'A=HEAD', '--arm', 'B=HEAD', '--passes', '1', '--live', '--census-dev',
     '--out', '.tmp/live-planner', '--budget-micros', '0',
@@ -448,4 +448,8 @@ test('defaults live A/B planner and critic to codex-cli, supports agy-cli overri
     rows: [makeAbRow('C01-a', 1, 'ppp', 'ppp')],
   });
   expect(rendered.markdown).toContain('Planner/critic: codex-cli/gpt-6.2-sol. Judge: gemini-4-neon-medium.');
+
+  const tempDir = await prepareArmTempDir('A');
+  scratch.push(tempDir);
+  expect(tempDir.startsWith(resolve('.'))).toBe(false);
 });

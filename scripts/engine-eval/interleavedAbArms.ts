@@ -1,9 +1,9 @@
 // Internal arm lifecycle for runInterleavedAb.ts. Each arm owns its checkout, worker, port and scratch directory.
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { copyFile, cp, mkdir, readFile, readdir, realpath, writeFile } from 'node:fs/promises';
+import { copyFile, cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -78,6 +78,11 @@ export async function prepareArmScratch(checkout: string) {
   const scratch = join(checkout, '.tmp', 'ab-scratch');
   await mkdir(scratch, { recursive: true, mode: 0o700 });
   return scratch;
+}
+
+export async function prepareArmTempDir(name: ArmName) {
+  // Keep TMPDIR outside the Git checkout so codex app-server does not inherit repo instructions or .git.
+  return mkdtemp(join(await realpath(tmpdir()), `gimpshop-ab-${name}-`));
 }
 
 async function snapshot(root: string, name: ArmName, revision: string, signal: AbortSignal) {
@@ -217,12 +222,13 @@ export async function startAbArm(options: AbWorkerOptions) {
   const { name, root, revision, signal, live, paid, sam } = options;
   const planner = resolveAbPlanner(options.plannerProvider, options.plannerModel);
   const { checkout, scratch } = await snapshot(root, name, revision, signal);
+  const workerTmp = await prepareArmTempDir(name);
   const socket = options.socket ?? DEFAULT_SOCKET;
   const image = options.image ? await prepareImage(checkout, options.image, revision, socket, signal) : null;
   const port = await localPort();
   const env: NodeJS.ProcessEnv = {
     ...(live ? process.env : { PATH: process.env.PATH }),
-    TMPDIR: scratch, GIMPSHOP_ENGINE_SETTINGS: join(scratch, 'empty-engine-settings.json'), VITE_AGENTIC_BUILD: 'true',
+    TMPDIR: workerTmp, GIMPSHOP_ENGINE_SETTINGS: join(scratch, 'empty-engine-settings.json'), VITE_AGENTIC_BUILD: 'true',
   };
   const args = ['worker', '--port', String(port), '--origin', AB_ORIGIN, '--max-active-tasks', '1'];
   if (options.inputPlan) args.push('--ab-inputs', options.inputPlan);
@@ -241,7 +247,13 @@ export async function startAbArm(options: AbWorkerOptions) {
 
   const child = launch(checkout, env, args);
   const exited = completion(child);
-  const close = () => stopChild(child, exited, live ? 125_000 : 10_000);
+  const close = async () => {
+    try {
+      await stopChild(child, exited, live ? 125_000 : 10_000);
+    } finally {
+      await rm(workerTmp, { recursive: true, force: true }).catch(() => undefined);
+    }
+  };
   const lines = createInterface({ input: child.stdout! });
   let probe: PackingProbe | undefined;
   let inputs: unknown;
