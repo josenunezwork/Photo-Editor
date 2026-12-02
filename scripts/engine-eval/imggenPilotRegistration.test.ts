@@ -476,4 +476,251 @@ describe('imggenPilotRegistration', () => {
     expect(Math.abs(reg.metrics.shiftY - (-9))).toBeLessThan(1.5);
     expect(reg.metrics.contextResidual).toBeLessThan(6);
   });
+
+  it('uses eroded subject interior as registration anchor on studio-white composites and still rejects rotation', () => {
+    const w = 320;
+    const h = 256;
+    // Studio-white backdrop with a textured rectangular product in the upper-middle and floor below it.
+    const ref = new Uint8Array(w * h * 4);
+    const fullAuthorized = new Uint8Array(w * h);
+    const anchorExclude = new Uint8Array(w * h);
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        const idx = y * w + x;
+        const p = idx * 4;
+        const inSubject = x >= 60 && x < 260 && y >= 24 && y < 180;
+        const inEroded = x >= 64 && x < 256 && y >= 28 && y < 176;
+        const inFloor = y >= 176 && y < 246;
+        if (inSubject) {
+          const panel = 105 + Math.round(0.18 * (x - 60) + 0.14 * (y - 24));
+          const stripe = Math.abs(x - 120) <= 2 || Math.abs(x - 205) <= 2 ? -45 : 0;
+          const badge = (x - 160) ** 2 + (y - 96) ** 2 <= 400 ? 55 : 0;
+          const louver = y >= 48 && y < 74 && (y % 6 < 2) && x >= 76 && x < 244 ? -42 : 0;
+          ref[p] = Math.max(10, Math.min(245, panel + stripe + badge + louver));
+          ref[p + 1] = Math.max(10, Math.min(245, panel + 12 + stripe - Math.round(badge * 0.4) + louver));
+          ref[p + 2] = Math.max(10, Math.min(245, panel + 24 + stripe + louver));
+          ref[p + 3] = 255;
+        } else {
+          ref[p] = 248;
+          ref[p + 1] = 248;
+          ref[p + 2] = 248;
+          ref[p + 3] = 255;
+        }
+        if (inSubject || inFloor) fullAuthorized[idx] = 255;
+        if ((inSubject && !inEroded) || (inFloor && !inSubject)) anchorExclude[idx] = 255;
+      }
+    }
+
+    // Relit candidate: EV/CCT relighting on subject + contact shadow on floor + shift (+9, -7 px) + slight zoom.
+    const relit = ref.slice();
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        const idx = y * w + x;
+        const p = idx * 4;
+        const inSubject = x >= 60 && x < 260 && y >= 24 && y < 180;
+        const inFloor = y >= 180 && y < 216 && x >= 52 && x < 268;
+        if (inSubject) {
+          relit[p] = Math.max(0, Math.min(255, Math.round(ref[p]! * 0.78)));
+          relit[p + 1] = Math.max(0, Math.min(255, Math.round(ref[p + 1]! * 0.84)));
+          relit[p + 2] = Math.max(0, Math.min(255, Math.round(ref[p + 2]! * 0.95)));
+        } else if (inFloor) {
+          const drop = Math.round(45 * Math.exp(-((y - 180) / 14)));
+          relit[p] = Math.max(0, ref[p]! - drop);
+          relit[p + 1] = Math.max(0, ref[p + 1]! - drop);
+          relit[p + 2] = Math.max(0, ref[p + 2]! - drop);
+        }
+      }
+    }
+    const shiftedRelit = synthesizeProviderOutput({
+      edited: relit,
+      srcW: w,
+      srcH: h,
+      outW: 576,
+      outH: 464,
+      shiftX: 9,
+      shiftY: -7,
+      scaleX: 1.03,
+      scaleY: 1.03,
+    });
+
+    // Without subject-interior anchoring, the flat studio backdrop has 0 textured anchors -> clean insufficient-anchors rejection.
+    const unanchored = registerGeneratedCandidateToCrop({
+      candidate: shiftedRelit,
+      candidateWidth: 576,
+      candidateHeight: 464,
+      reference: ref,
+      mask: fullAuthorized,
+      taskClass: 'composite',
+      targetWidth: w,
+      targetHeight: h,
+      expectedCarrierWidth: 576,
+      expectedCarrierHeight: 464,
+    });
+    expect(unanchored.ok).toBe(false);
+    expect(unanchored.reasonCode).toBe('insufficient-anchors');
+    expect(unanchored.metrics.anchorCount).toBe(0);
+
+    // With eroded subject interior unlocked as registration anchors, alignment recovers shift+scale despite EV/CCT relight.
+    const anchored = registerGeneratedCandidateToCrop({
+      candidate: shiftedRelit,
+      candidateWidth: 576,
+      candidateHeight: 464,
+      reference: ref,
+      mask: fullAuthorized,
+      anchorExcludeMask: anchorExclude,
+      taskClass: 'composite',
+      targetWidth: w,
+      targetHeight: h,
+      expectedCarrierWidth: 576,
+      expectedCarrierHeight: 464,
+    });
+    expect(anchored.ok).toBe(true);
+    expect(anchored.reasonCode).toBeNull();
+    expect(anchored.metrics.subjectAnchored).toBe(true);
+    expect(anchored.metrics.taskClass).toBe('composite');
+    expect(anchored.metrics.anchorCount).toBeGreaterThan(1000);
+    expect(anchored.metrics.reRegistered).toBe(true);
+    expect(Math.abs(anchored.metrics.shiftX - 9)).toBeLessThan(1.5);
+    expect(Math.abs(anchored.metrics.shiftY - (-7))).toBeLessThan(1.5);
+    expect(Math.abs(anchored.metrics.scaleX - 1.03)).toBeLessThan(0.03);
+    expect(anchored.metrics.ncc).toBeGreaterThan(0.90);
+
+    // A genuinely rotated composite candidate must STILL be rejected under the composite policy.
+    const rotatedRelit = synthesizeProviderOutput({
+      edited: relit,
+      srcW: w,
+      srcH: h,
+      outW: 576,
+      outH: 464,
+      rotateDeg: 14,
+    });
+    const rotRejected = registerGeneratedCandidateToCrop({
+      candidate: rotatedRelit,
+      candidateWidth: 576,
+      candidateHeight: 464,
+      reference: ref,
+      mask: fullAuthorized,
+      anchorExcludeMask: anchorExclude,
+      taskClass: 'composite',
+      targetWidth: w,
+      targetHeight: h,
+      expectedCarrierWidth: 576,
+      expectedCarrierHeight: 464,
+    });
+    expect(rotRejected.ok).toBe(false);
+    expect(rotRejected.reason).toBe('misaligned-candidate');
+    expect(rotRejected.reasonCode).not.toBeNull();
+  });
+
+  it('applies task-class-aware thresholds and clear rejection codes across repair, replace, and add', () => {
+    const w = 256;
+    const h = 256;
+    const ref = makeRichTestScene(w, h);
+    const mask = makeCenterMask(w, h);
+    const edited = paintInsideMask(ref, mask, 150, 155, 160);
+
+    // Construct a geometrically aligned candidate with mild smooth-panel contrast/shading drift
+    // (spatially varying illumination gradient across the frame, high NCC > 0.94, ctx ~13-14):
+    // repair must reject it (preserving broken-rail strictness), while replace and add accept it.
+    const smoothDrift = edited.slice();
+    for (let y = 0; y < h; y += 1) {
+      const ramp = ((y / h) - 0.5) * 44; // -22 at top to +22 at bottom (~11-13 mean residual after mean offset)
+      for (let x = 0; x < w; x += 1) {
+        const p = (y * w + x) * 4;
+        const vig = (((x / w) - 0.5) ** 2) * 32;
+        smoothDrift[p] = Math.max(0, Math.min(255, Math.round(edited[p]! + ramp + vig)));
+        smoothDrift[p + 1] = Math.max(0, Math.min(255, Math.round(edited[p + 1]! + ramp + vig * 0.8)));
+        smoothDrift[p + 2] = Math.max(0, Math.min(255, Math.round(edited[p + 2]! + ramp + vig * 0.6)));
+      }
+    }
+
+    const repairReg = registerGeneratedCandidateToCrop({
+      candidate: smoothDrift,
+      candidateWidth: w,
+      candidateHeight: h,
+      reference: ref,
+      mask,
+      taskClass: 'repair',
+      targetWidth: w,
+      targetHeight: h,
+    });
+    expect(repairReg.ok).toBe(false);
+    expect(repairReg.reason).toBe('misaligned-candidate');
+    expect(repairReg.reasonCode).toBe('context-residual-exceeds-ceiling');
+    expect(repairReg.detail).toContain('context-residual-exceeds-ceiling');
+    expect(repairReg.metrics.ncc).toBeGreaterThan(0.85);
+
+    const replaceReg = registerGeneratedCandidateToCrop({
+      candidate: smoothDrift,
+      candidateWidth: w,
+      candidateHeight: h,
+      reference: ref,
+      mask,
+      taskClass: 'replace',
+      targetWidth: w,
+      targetHeight: h,
+    });
+    expect(replaceReg.ok).toBe(true);
+    expect(replaceReg.reasonCode).toBeNull();
+    expect(replaceReg.metrics.taskClass).toBe('replace');
+
+    // Stronger exposure/contrast relighting (1.28x gain + mild ramp): accepted for `add`, rejected for `repair`.
+    const relitAdd = edited.slice();
+    for (let y = 0; y < h; y += 1) {
+      const ramp = ((y / h) - 0.5) * 28;
+      for (let x = 0; x < w; x += 1) {
+        const p = (y * w + x) * 4;
+        relitAdd[p] = Math.max(0, Math.min(255, Math.round(edited[p]! * 1.26 + ramp)));
+        relitAdd[p + 1] = Math.max(0, Math.min(255, Math.round(edited[p + 1]! * 1.22 + ramp)));
+        relitAdd[p + 2] = Math.max(0, Math.min(255, Math.round(edited[p + 2]! * 1.18 + ramp)));
+      }
+    }
+    const addReg = registerGeneratedCandidateToCrop({
+      candidate: relitAdd,
+      candidateWidth: w,
+      candidateHeight: h,
+      reference: ref,
+      mask,
+      taskClass: 'add',
+      targetWidth: w,
+      targetHeight: h,
+    });
+    expect(addReg.ok).toBe(true);
+    expect(addReg.reasonCode).toBeNull();
+
+    const repairOnRelit = registerGeneratedCandidateToCrop({
+      candidate: relitAdd,
+      candidateWidth: w,
+      candidateHeight: h,
+      reference: ref,
+      mask,
+      taskClass: 'repair',
+      targetWidth: w,
+      targetHeight: h,
+    });
+    expect(repairOnRelit.ok).toBe(false);
+    expect(repairOnRelit.reasonCode).toMatch(/residual-exceeds-ceiling$/u);
+
+    // Rotated candidate under `add` policy must still be rejected cleanly.
+    const rotatedAdd = synthesizeProviderOutput({
+      edited: relitAdd,
+      srcW: w,
+      srcH: h,
+      outW: w,
+      outH: h,
+      rotateDeg: 14,
+    });
+    const rotAddReg = registerGeneratedCandidateToCrop({
+      candidate: rotatedAdd,
+      candidateWidth: w,
+      candidateHeight: h,
+      reference: ref,
+      mask,
+      taskClass: 'add',
+      targetWidth: w,
+      targetHeight: h,
+    });
+    expect(rotAddReg.ok).toBe(false);
+    expect(rotAddReg.reasonCode).not.toBeNull();
+  });
 });
