@@ -1791,6 +1791,16 @@ def donor_inpaint(
             )
             if aniso_res is not None:
                 return aniso_res
+        # On a strongly 1D-ribbed surface re-ranked away from a fixture, avoid fractional bilinear
+        # blurring across the sharp rib axis when an integer rib shift keeps ring fidelity.
+        if quiet_axis is not None and raw_top_foreign > 1.0:
+            s_dy = round(dy_star) if quiet_axis[0] else dy_star
+            s_dx = dx_star if quiet_axis[0] else round(dx_star)
+            if (s_dy != dy_star or s_dx != dx_star) and _clean_donor_taps(invalid_bool, ys_m, xs_m, s_dy, s_dx).all():
+                snap_m = evaluate(s_dy, s_dx)
+                if snap_m[0] <= best_sc * 1.08 and snap_m[1] <= _MAX_ACCEPT_RING_MAE and snap_m[2] <= _MAX_ACCEPT_RING_GRAD:
+                    best_sc, rgb_mae, grad_mae = snap_m
+                    dy_star, dx_star = s_dy, s_dx
         # Keep only clean consensus peers within _CONSENSUS_SCORE_RATIO of the best donor.
         peers = [
             d for d in refined_donors
