@@ -48,6 +48,7 @@ export {
   measureRegionGrainSigma,
   measureRetainedMarkContour,
   measureSymmetricBoundarySeam,
+  REMOVAL_SELECTION_MIN_IMPROVEMENT,
   type EvaluateGeneratedVsLocalInput,
   type GeneratedDraftTaskKind,
   type GeneratedSelectionRejectReason,
