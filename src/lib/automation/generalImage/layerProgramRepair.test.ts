@@ -935,7 +935,22 @@ describe('detector-scoped image service fallback', () => {
       return { winner, ranking: [winner, winner === 'A' ? 'B' : 'A'], reason: 'Relative pick.', defectBox: null };
     });
     type GenerativePort = NonNullable<NonNullable<Parameters<typeof runSourceWithContext>[4]>['runGenerative']>;
-    const service = vi.fn<GenerativePort>(async request => ({ ...request.rgbCrop, data: sliceDestinationRoi(railTruth, request.rgbCrop.roi) }));
+    let seenStageRaster: Raster | undefined;
+    const service = vi.fn<GenerativePort>(async request => {
+      // Surgical dispatch must send the post-local-removal checkpoint (mark strokes removed) instead of raw railSource.
+      const sx = 26 - request.rgbCrop.roi.x;
+      const sy = 16 - request.rgbCrop.roi.y;
+      expect(sx).toBeGreaterThanOrEqual(0);
+      expect(sy).toBeGreaterThanOrEqual(0);
+      expect(sx).toBeLessThan(request.rgbCrop.width);
+      expect(sy).toBeLessThan(request.rgbCrop.height);
+      const cropOff = (sy * request.rgbCrop.width + sx) * 4;
+      expect(Array.from(request.rgbCrop.data.subarray(cropOff, cropOff + 3))).toEqual([150, 150, 150]);
+      expect(Array.from(railSource.data.subarray(pixel(26, 16) * 4, pixel(26, 16) * 4 + 3))).toEqual([210, 42, 34]);
+      expect(seenStageRaster).toBeDefined();
+      expect(Array.from(seenStageRaster!.data.subarray(pixel(26, 16) * 4, pixel(26, 16) * 4 + 3))).toEqual([150, 150, 150]);
+      return { ...request.rgbCrop, data: sliceDestinationRoi(railTruth, request.rgbCrop.roi) };
+    });
     const signal = new AbortController().signal;
     const railFlow = await runLayerProgramFlow({
       programId: 'rail-unforced', sourceSha256: 'rail-unforced', goal: 'Remove the printed mark.',
@@ -947,9 +962,13 @@ describe('detector-scoped image service fallback', () => {
         corners: [], parts: [], logoReference: false, upscale: false, generativeEditAvailable: true },
       writePermissionMask: { alpha: mask, size }, competitionConfig: { enabledKinds: { removal: false } },
       groundQuery: () => { throw new Error('The mark is already grounded.'); },
-      runSource: (step, crop, alpha, ring) => 'generative' in step
-        ? runSourceWithContext(step, crop, alpha, ring, { runGenerative: service })
-        : { ...crop, data: sliceDestinationRoi(railDraft, crop.roi) },
+      runSource: (step, crop, alpha, ring, stage) => {
+        if ('generative' in step) {
+          seenStageRaster = stage?.raster;
+          return runSourceWithContext(step, crop, alpha, ring, { runGenerative: service });
+        }
+        return { ...crop, data: sliceDestinationRoi(railDraft, crop.roi) };
+      },
     });
     expect(railFlow.status).toBe('completed');
     expect(service).toHaveBeenCalledTimes(1);
