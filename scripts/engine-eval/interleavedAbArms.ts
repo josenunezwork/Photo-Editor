@@ -19,6 +19,7 @@ const ENTRY = 'scripts/engine-eval/interleavedAbWorkerHarness.entry.ts';
 const PROBE = 'scripts/engine-eval/interleavedAbWorkerEntry.ts';
 const TRIAL_RUNNER_SRC = 'scripts/engine-eval/run.ts';
 const TRIAL_RUNNER_ENTRY = 'scripts/engine-eval/interleavedAbTrialRunner.entry.ts';
+const DEFAULT_ROUTE_SMOKE = 'scripts/engine-eval/defaultRouteSmoke.ts';
 const WORKER = 'scripts/generalImageWorker/';
 const RUNTIME = 'runtime/general-image-worker';
 const SHA256 = /^[a-f0-9]{64}$/;
@@ -75,6 +76,8 @@ async function snapshot(root: string, name: ArmName, revision: string, signal: A
   await copyTree(dependencies, join(checkout, 'node_modules'), signal);
   await copyFile(PROBE, join(checkout, ENTRY));
   await copyFile(TRIAL_RUNNER_SRC, join(checkout, TRIAL_RUNNER_ENTRY));
+  // Older arm revisions may predate defaultRouteSmoke.ts, which run.ts statically imports.
+  await copyFile(DEFAULT_ROUTE_SMOKE, join(checkout, DEFAULT_ROUTE_SMOKE));
   const scratch = await prepareArmScratch(checkout);
   return { checkout, scratch };
 }
@@ -90,9 +93,9 @@ async function localPort() {
   });
 }
 
-function launch(checkout: string, env: NodeJS.ProcessEnv, args: readonly string[]) {
+function launch(checkout: string, env: NodeJS.ProcessEnv, args: readonly string[], captureStderr = false) {
   return spawn(process.execPath, [join(checkout, 'node_modules/vite-node/vite-node.mjs'), '--script', join(checkout, ENTRY), ...args], {
-    cwd: checkout, env, stdio: ['ignore', 'pipe', 'ignore', 'ipc'], detached: true,
+    cwd: checkout, env, stdio: ['ignore', 'pipe', captureStderr ? 'pipe' : 'ignore', 'ipc'], detached: true,
   });
 }
 
@@ -103,17 +106,28 @@ function completion(child: ChildProcess) {
   });
 }
 
-function groupSignal(child: ChildProcess, signal: NodeJS.Signals) {
+export function signalDetachedGroup(
+  child: Pick<ChildProcess, 'pid' | 'exitCode' | 'signalCode'>,
+  signal: NodeJS.Signals,
+  killFn: (pid: number, sig: NodeJS.Signals) => void = process.kill,
+) {
   if (child.pid === undefined) return;
-  try { process.kill(-child.pid, signal); } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
+  try { killFn(-child.pid, signal); } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    // On macOS, signalling the process group of an already-exited detached child can fail with EPERM.
+    if (code !== 'ESRCH' && !(code === 'EPERM' && (child.exitCode !== null || child.signalCode !== null))) throw error;
   }
 }
 
 async function stopChild(child: ChildProcess, exited: Promise<number | null>, graceMs: number) {
-  groupSignal(child, 'SIGTERM');
+  if (child.exitCode !== null || child.signalCode !== null) {
+    signalDetachedGroup(child, 'SIGTERM');
+    await exited;
+    return;
+  }
+  signalDetachedGroup(child, 'SIGTERM');
   await Promise.race([exited, delay(graceMs, undefined, { ref: false })]);
-  groupSignal(child, 'SIGKILL');
+  signalDetachedGroup(child, 'SIGKILL');
   await exited;
 }
 
@@ -278,7 +292,12 @@ type StartedArm = Awaited<ReturnType<typeof startAbArm>>;
 export async function dispatchAbPass(arm: StartedArm, args: readonly string[], signal: AbortSignal) {
   signal.throwIfAborted();
   if (!arm.isAlive()) throw new Error(`Arm ${arm.receipt.name} worker exited before dispatch.`);
-  const child = launch(arm.receipt.checkout, arm.env, ['trial', ...args]);
+  const child = launch(arm.receipt.checkout, arm.env, ['trial', ...args], true);
+  let stderrTail = '';
+  child.stderr?.setEncoding('utf8');
+  child.stderr?.on('data', chunk => {
+    stderrTail = (stderrTail + chunk).slice(-2000);
+  });
   child.stdout!.resume();
   const exited = completion(child);
   let abort!: () => void;
@@ -293,7 +312,10 @@ export async function dispatchAbPass(arm: StartedArm, args: readonly string[], s
     signal.throwIfAborted();
     const code = await Promise.race([exited, interrupted]);
     signal.throwIfAborted();
-    if (code !== 0 || !arm.isAlive()) throw new Error(`Arm ${arm.receipt.name} pass failed (code ${code ?? 'unknown'}).`);
+    if (code !== 0 || !arm.isAlive()) {
+      const detail = stderrTail.trim();
+      throw new Error(`Arm ${arm.receipt.name} pass failed (code ${code ?? 'unknown'})${detail ? `: ${detail}` : '.'}`);
+    }
   } finally {
     signal.removeEventListener('abort', abort);
     await stopChild(child, exited, 10_000);

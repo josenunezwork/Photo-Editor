@@ -20,7 +20,7 @@ import { CALIBRATION_MODELS, openCalibrationJudge, type CalibrationJudge } from 
 import { runDefaultRouteLayerProgramSmoke } from './defaultRouteSmoke';
 import { computeOutsideChangeReport, readImageRgba, type RgbaImage } from './imageIo';
 import { AB_IMAGE_HOLD, armRevision, dispatchAbPass, startAbArm, type ArmName } from './interleavedAbArms';
-import { abIntervals, abTiming, loadAbPass, scoreAbPair, type AbPairResult, type AbRun } from './interleavedAbScore';
+import { abIntervals, abTiming, extractProviderRefusal, loadAbPass, scoreAbPair, type AbPairResult, type AbRun } from './interleavedAbScore';
 import { sealAbInputs } from './interleavedAbWorkerEntry';
 import { loadRemovalRouteTasks } from './removalTasks';
 import { developmentPath } from './removalPhysicsBank';
@@ -59,6 +59,7 @@ export function parseAbOptions(args: readonly string[]) {
     live: { type: 'boolean' }, image: { type: 'string', multiple: true }, 'docker-socket': { type: 'string' },
     'sam-python': { type: 'string' }, 'sam-checkpoint': { type: 'string' }, 'sam-code-root': { type: 'string' },
     'budget-micros': { type: 'string' }, 'require-ties': { type: 'boolean' },
+    'stop-on-provider-refusal': { type: 'boolean' },
   } });
   if (values.rerender) {
     if (!values.out || values.live || values['dry-run'] || values.arm?.length || values.saved?.length) {
@@ -89,8 +90,8 @@ export function parseAbOptions(args: readonly string[]) {
   const samArgs = [values['sam-python'], values['sam-checkpoint'], values['sam-code-root']];
   if (values.live) {
     if (saved.size || values['verify-workers'] || (!values.only && !values['census-dev']) || images.size !== names.length || samArgs.some(value => !value)
-      || !Number.isSafeInteger(budget) || (values['budget-micros'] !== undefined && budget < AB_IMAGE_HOLD)) {
-      throw new Error('Live requires DEV --only or --census-dev, an image per arm, all three SAM paths, and either no image spending or an explicit cap of at least 500000 micros.');
+      || !Number.isSafeInteger(budget) || (values['budget-micros'] !== undefined && budget !== 0 && budget < AB_IMAGE_HOLD)) {
+      throw new Error('Live requires DEV --only or --census-dev, an image per arm, all three SAM paths, and either 0 image spending or an explicit cap of at least 500000 micros.');
     }
   } else if (saved.size !== schedule.length || values['budget-micros'] !== undefined || samArgs.some(Boolean)
     || (images.size && (!values['verify-workers'] || images.size !== names.length || [...images.values()].includes('build')))) {
@@ -124,12 +125,39 @@ export function assertMatchingTrials(first: ReadonlyMap<string, unknown>, next: 
   }
 }
 
+export function buildAbPassArgs(options: {
+  readonly runPath: string;
+  readonly out: string;
+  readonly stepId: string;
+  readonly taskIds: readonly string[];
+  readonly customTasks: boolean;
+  readonly taskFile: string;
+  readonly budget: number;
+  readonly stopOnProviderRefusal: boolean;
+  readonly removal: string | null;
+  readonly nearMiss: string | null;
+}): string[] {
+  return [
+    '--out', options.runPath, '--split', 'dev', '--set', options.customTasks ? 'hard' : 'all', '--only', options.taskIds.join(','),
+    '--concurrency', '1', '--skip-judge',
+    ...(options.stopOnProviderRefusal ? ['--stop-on-provider-refusal'] : []),
+    '--record-removal-masks', '--record-round-drafts',
+    '--budget-micros', String(options.budget), '--budget-ledger', join(options.out, 'budget-ledger.json'), '--budget-scope', options.stepId,
+    ...(options.budget === 0 ? ['--image-provider', 'none'] : []),
+    '--image-cost-micros', String(AB_IMAGE_HOLD),
+    ...(options.customTasks ? ['--tasks', options.taskFile] : []),
+    ...(options.removal ? ['--removal-dev', options.removal] : []),
+    ...(options.nearMiss ? ['--near-miss-root', options.nearMiss] : []),
+  ];
+}
+
 function byArm(passRuns: ReadonlyMap<string, Map<string, AbRun>>, arms: readonly ArmName[], passes: number) {
   return Object.fromEntries(arms.map(arm => {
     const runs = Array.from({ length: passes }, (_, index) => [...passRuns.get(`${arm}${index + 1}`)!.values()]).flat();
     return [arm, {
       delivered: runs.filter(run => !!run.files.result).length,
       count: runs.length,
+      refusals: runs.filter(run => extractProviderRefusal(run.record) !== null).length,
       firstDraftMs: abTiming(runs.map(run => run.record.firstDraftMs)),
       terminalMs: abTiming(runs.map(run => run.record.finalMs)),
     }];
@@ -376,7 +404,7 @@ function formatHeadlineLine(comparison: AbComparisonSummary): string | null {
 
 export function formatAbReport(report: {
   verdict: string; offline: boolean; revisions: Record<string, string>; order: readonly string[]; judge: string | null;
-  arms: ReturnType<typeof byArm>; rows: readonly AbReportRow[];
+  arms: Record<string, { delivered: number; count: number; refusals?: number; firstDraftMs: ReturnType<typeof abTiming>; terminalMs: ReturnType<typeof abTiming> }>; rows: readonly AbReportRow[];
 }) {
   const comparisons = summarizeAbComparisons(report.rows);
   const liveMetric = (metric: ReturnType<typeof abIntervals>, label: string) =>
@@ -438,7 +466,7 @@ export function formatAbReport(report: {
     ...comparisons.map(row => `| ${row.pair} | ${report.offline ? intervalText(row.rubric) : liveMetric(row.rubric, 'Aggregate rubric')} | ${row.rubric.observed}/${row.rubric.total} | ${report.offline ? intervalText(row.pairwise) : liveMetric(row.pairwise, 'Pairwise')} | ${row.pairwise.observed}/${row.pairwise.total} |`),
     '', '## Requests', '', '| Pair | Request | Pass | Rubric | Pairwise | Split | Fit strips | Target box changed px (info) | Native crops | Cause |',
     '|---|---|---:|---|---|---|---:|---|---|---|',
-    ...report.rows.map(row => `| ${row.id.split('-')[0]} | ${row.task} #${row.photoIndex + 1} | ${row.pass} | ${row.rubric ?? 'unscored'} | ${row.pairwise ?? 'unscored'} (${row.pairwiseBasis}) | ${row.split ? 'Yes' : ''} | ${row.structure.length}${row.unsupportedFits ? ` (${row.unsupportedFits} unavailable)` : ''} | ${formatTargetBox(row.targetBoxChangedPx)} | ${row.crops.map((file, index) => `[${index + 1}](evidence/${file})`).join(', ')} | |`),
+    ...report.rows.map(row => `| ${row.id.split('-')[0]} | ${row.task} #${row.photoIndex + 1} | ${row.pass} | ${row.rubric ?? 'unscored'} | ${row.pairwise ?? 'unscored'} (${row.pairwiseBasis}) | ${row.split ? 'Yes' : ''} | ${row.structure.length}${row.unsupportedFits ? ` (${row.unsupportedFits} unavailable)` : ''} | ${formatTargetBox(row.targetBoxChangedPx)} | ${row.crops.map((file, index) => `[${index + 1}](evidence/${file})`).join(', ')} | ${row.cause} |`),
     '',
   ];
   return { markdown: lines.join('\n'), comparisons };
@@ -648,15 +676,12 @@ export async function runInterleavedAb(args: readonly string[], signal: AbortSig
       if (archived) await developmentPath(archived.replace(/#r[1-9][0-9]*$/, ''));
       const run = archived ? savedBinding(archived) : { path: join(out, `pass-${step.id}`), tag: undefined };
       if (!archived) {
-        await dispatchAbPass(workers.get(step.arm)!, [
-          '--out', run.path, '--split', 'dev', '--set', values.tasks ? 'hard' : 'all', '--only', [...tasks.keys()].join(','),
-          '--concurrency', '1', '--skip-judge', '--stop-on-provider-refusal', '--record-removal-masks', '--record-round-drafts',
-          '--budget-micros', String(budget), '--budget-ledger', join(out, 'budget-ledger.json'), '--budget-scope', step.id,
-          ...(budget === 0 ? ['--image-provider', 'none'] : []),
-          '--image-cost-micros', String(AB_IMAGE_HOLD),
-          ...(values.tasks ? ['--tasks', taskFile] : []), ...(removal ? ['--removal-dev', removal] : []),
-          ...(nearMiss ? ['--near-miss-root', nearMiss] : []),
-        ], signal);
+        await dispatchAbPass(workers.get(step.arm)!, buildAbPassArgs({
+          runPath: run.path, out, stepId: step.id, taskIds: [...tasks.keys()],
+          customTasks: !!values.tasks, taskFile, budget,
+          stopOnProviderRefusal: !!values['stop-on-provider-refusal'],
+          removal, nearMiss,
+        }), signal);
       }
       const trial = await loadAbPass(run.path, tasks, run.tag);
       if (!trial.size) throw new Error(`No matching requests in ${step.id}.`);

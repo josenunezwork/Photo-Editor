@@ -90,12 +90,28 @@ async function readFits(run: AbRun) {
   });
 }
 
+export function extractProviderRefusal(record: EvalTaskRunRecord): string | null {
+  if (record.modelRefusal) {
+    return `${record.modelRefusal.role}:${record.modelRefusal.kind}`;
+  }
+  if (record.terminalReason === 'provider-refused' || record.terminalReason === 'model-provider-unavailable') {
+    return record.terminalReason;
+  }
+  for (const turn of record.plannerTurns ?? []) {
+    if (typeof turn.error === 'string' && /provider-refused|model-provider-unavailable/i.test(turn.error)) {
+      return `${turn.role} turn ${turn.turnIndex}: ${turn.error}`;
+    }
+  }
+  return null;
+}
+
 function capture(run: AbRun, resultDigest: string | null) {
   const { record } = run;
   return {
     archive: run.root, archiveRevision: run.archiveRevision, runKey: run.key, receipt: `runs/${run.key}.json`, selectedCandidateId: record.selectedCandidateId,
     result: record.resultFile, resultDigest, firstDraftMs: record.firstDraftMs ?? null, terminalMs: record.finalMs ?? null,
-    deliveryBasis: record.deliveryBasis, terminalReason: record.terminalReason, route: record.operationRoute ?? null,
+    deliveryBasis: record.deliveryBasis, terminalReason: record.terminalReason, providerRefusal: extractProviderRefusal(record),
+    route: record.operationRoute ?? null,
     layers: record.layerProgram?.layers ?? [], removalReceipts: run.files.removal,
   };
 }
@@ -192,11 +208,17 @@ export async function scoreAbPair(input: {
       crops.push(file);
     }
   }
+  const leftCaptured = capture(left, l?.digest ?? null);
+  const rightCaptured = capture(right, r?.digest ?? null);
+  const refusalNotes = [
+    leftCaptured.providerRefusal ? `left refusal (${leftCaptured.providerRefusal})` : null,
+    rightCaptured.providerRefusal ? `right refusal (${rightCaptured.providerRefusal})` : null,
+  ].filter((note): note is string => note !== null);
   return { id, pass, task: task.id, photoIndex: left.photoIndex, sourceDigest: source.digest, same,
-    left: capture(left, l?.digest ?? null), right: capture(right, r?.digest ?? null),
+    left: leftCaptured, right: rightCaptured,
     rubric, rubricDelta, absolute: { left: leftAbsolute, right: rightAbsolute }, pairwise, pairwiseBasis, attempts, split, crops,
     structure: fittedRegions.map(({ box, alpha, strip }) => ({ box, alpha, comparedEdges: strip.comparedEdges, meanResidual: strip.meanResidual })),
-    unsupportedFits, cause: '',
+    unsupportedFits, cause: refusalNotes.join('; '),
     incomplete: !!judge && (rubricDelta === null || unsupportedFits > 0 || attempts.some(vote => vote.basis === 'incomplete')),
   };
 }
