@@ -46,6 +46,7 @@ export function startCatalogueWorker(image: string) {
 export type CatalogueMaskCase = { readonly case?: RehearsalCase; readonly cohort?: string; readonly reason: string | null };
 export type CatalogueMaskArm = 'main' | 'cohort';
 interface CatalogueReplayOptions {
+  readonly verifyCohortFill?: boolean;
   readonly compare?: 'edges' | 'rail';
   readonly railExtrusion?: boolean;
   readonly toneHarmonisation?: boolean;
@@ -77,6 +78,7 @@ export async function replayCatalogueMaskRows(out: string, image: string, arm: C
           continueEdges: options.compare === 'edges',
           railExtrusion: options.railExtrusion || options.compare === 'rail',
           ghostSuppression: ink !== undefined,
+          verifyCohortFill: arm === 'cohort' && options.verifyCohortFill,
           toneHarmonisation: arm === 'cohort' && options.toneHarmonisation,
         });
       sandbox.assertHealthy();
@@ -97,7 +99,7 @@ export async function replayCatalogueMaskRows(out: string, image: string, arm: C
 }
 
 export async function removeCatalogueCohortMask(input: string, output: string, census: string, artwork: string, image: string,
-  options: Pick<CatalogueReplayOptions, 'railExtrusion' | 'toneHarmonisation'> & { readonly ghostSuppression?: boolean } = {},
+  options: Pick<CatalogueReplayOptions, 'railExtrusion' | 'toneHarmonisation' | 'verifyCohortFill'> & { readonly ghostSuppression?: boolean } = {},
 ) {
   const root = await developmentPath(input);
   const out = await developmentPath(output, true);
@@ -118,6 +120,7 @@ export async function removeCatalogueCohortMask(input: string, output: string, c
     const { results, maxPackedCharacters } = await replayCatalogueMaskRows(out, imageId, arm, selected, {
       railExtrusion: options.railExtrusion,
       ghostInkByCohort: options.ghostSuppression ? cohorts : undefined,
+      verifyCohortFill: options.verifyCohortFill,
       toneHarmonisation: options.toneHarmonisation,
     });
     measurement.maxPackedCharacters = Math.max(measurement.maxPackedCharacters, maxPackedCharacters);

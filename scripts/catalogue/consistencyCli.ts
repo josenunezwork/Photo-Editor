@@ -83,9 +83,9 @@ async function main() {
     if (!removeSharedOverlay || !input || !textCensus || !textArtwork || options.size !== 5 || wholeSet || toneAnchors) {
       throw new Error('Cohort mask removal requires --remove-shared-overlay, --input, --out, --text-census, --text-artwork and a local worker image.');
     }
-    const { removeCatalogueCohortMask } = await import('./cohortMaskIO');
-    process.stdout.write(await removeCatalogueCohortMask(input, out, textCensus, textArtwork, cohortMaskEngine,
-      { railExtrusion, ghostSuppression, toneHarmonisation }));
+    const { runCatalogue } = await import('./run');
+    process.stdout.write(await runCatalogue({ cohort: { input, out, census: textCensus, artwork: textArtwork,
+      workerImage: cohortMaskEngine, railExtrusion, ghostSuppression, toneHarmonisation } }));
     return;
   }
   if (textCensus || textArtwork) {

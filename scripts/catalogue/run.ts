@@ -805,12 +805,26 @@ async function processRow(
   row.complete = true;
 }
 
+interface CohortCatalogueOptions {
+  readonly cohort: { readonly input: string; readonly out: string; readonly census: string;
+    readonly artwork: string; readonly workerImage: string; readonly railExtrusion: boolean;
+    readonly ghostSuppression: boolean; readonly toneHarmonisation: boolean };
+}
+
+export function runCatalogue(options: CohortCatalogueOptions): Promise<string>;
 export function runCatalogue(options: Options, log?: (line: string) => void): Promise<Manifest | null>;
 export function runCatalogue(options: RoleCatalogueOptions, log?: (line: string) => void): Promise<RoleBatchResult | null>;
 export async function runCatalogue(
-  options: Options | RoleCatalogueOptions,
+  options: Options | RoleCatalogueOptions | CohortCatalogueOptions,
   log: (line: string) => void = console.log,
-): Promise<Manifest | RoleBatchResult | null> {
+): Promise<Manifest | RoleBatchResult | string | null> {
+  if ('cohort' in options) {
+    const { removeCatalogueCohortMask } = await import('./cohortMaskIO');
+    const { input, out, census, artwork, workerImage, railExtrusion, ghostSuppression, toneHarmonisation } = options.cohort;
+    return removeCatalogueCohortMask(input, out, census, artwork, workerImage, {
+      railExtrusion, ghostSuppression, toneHarmonisation, verifyCohortFill: ghostSuppression,
+    });
+  }
   if ('program' in options) {
     const programPath = await batchInput(options.program);
     const destination = refuseHeldOutPath(await outputPath(refuseHeldOutPath(options.out)));

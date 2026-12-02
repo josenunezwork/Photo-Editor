@@ -71,6 +71,18 @@ it('refines the same cohort-mask winner without a second worker pass', async () 
     expect(combined.reference?.data).toEqual(withGhost.result!.data);
     expect(outsideWrites(withGhost.result!, combined.result!, limit)).toBe(0);
 
+    const verified = await runCatalogueRemoval(item, directory, worker, ground, support, undefined,
+      { ...ghostOptions, verifyCohortFill: true });
+    expect(verified.stats.workerCalls).toEqual(control.stats.workerCalls);
+    expect(verified.stats.hardwareInventory?.reached).toBe(1);
+    if (verified.stats.hardwareInventory?.admitted) {
+      expect(outsideWrites(source, verified.result!, limit)).toBe(0);
+    } else {
+      expect(verified.result).toBeUndefined();
+      expect(verified.stats.hardChecks).toBe(false);
+    }
+    console.info('Cohort hardware check', verified.stats.hardwareInventory);
+
     const toneOptions = { railExtrusion: false, toneHarmonisation: true };
     const cleanFill = await runCatalogueRemoval(item, directory, worker, ground, support, undefined, toneOptions);
     expect(cleanFill.stats).toMatchObject({ toneHarmonisation: { native: { status: 'already-smooth', iterations: 0 } } });

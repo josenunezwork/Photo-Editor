@@ -1,3 +1,4 @@
+import { finishCohortFill } from './cohortFill';
 import type { Raster } from '@/lib/automation/generalImage/layerProgramTypes';
 import type { RenderedLayerCandidate } from '@/lib/automation/generalImage/sources/compete';
 import type { GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
@@ -28,6 +29,7 @@ interface CatalogueRemovalOptions {
   readonly railExtrusion?: boolean;
   readonly ghostSuppression?: boolean;
   readonly toneHarmonisation?: boolean;
+  readonly verifyCohortFill?: boolean;
 }
 
 type GhostMetrics = ReturnType<typeof suppressCatalogueInkGhosts>['stats'];
@@ -50,6 +52,9 @@ export async function runCatalogueRemoval(
   let ghostSuppression: { preview: GhostMetrics; native: GhostMetrics } | undefined;
   let edgeContinuation: { preview: ContinuationMetrics; native: ContinuationMetrics; seconds: number } | undefined;
   let toneHarmonisation: { preview: ToneMetrics; native: ToneMetrics; seconds: number } | undefined;
+  let cohortFinish: GhostMetrics | null = null;
+  let hardwareInventory: Awaited<ReturnType<typeof finishCohortFill>>['hardware'];
+  let cohortRefusal: string | undefined;
   let substitutions = 0;
   let previewOutsideWrites = 0, nativeOutsideWrites = 0;
   let previewAudits = 0, nativeAudits = 0, nativeReplays = 0;
@@ -134,7 +139,7 @@ export async function runCatalogueRemoval(
           previewResult = preview;
           result = repaired;
         }
-        if (options.ghostSuppression && options.railExtrusion && support?.ink) {
+        if (!options.verifyCohortFill && options.ghostSuppression && options.railExtrusion && support?.ink) {
           const preview = suppressCatalogueInkGhosts(working, previewResult, atlases.work, support.ink, atlases.workProtected);
           const nativeGhost = fullSize && previewResult === result ? preview
             : suppressCatalogueInkGhosts(native, result, atlases.limit, support.ink, support.protectedPixels);
@@ -168,10 +173,30 @@ export async function runCatalogueRemoval(
     }
     throw error;
   });
+  if (options.verifyCohortFill && hardChecks && result && support?.ink && atlases) {
+    try {
+      const finished = await finishCohortFill(native, result, atlases.limit, support.ink, support.protectedPixels, signal);
+      hardwareInventory = finished.hardware;
+      cohortFinish = finished.ghost;
+      if (finished.raster && !outsideWrites(native, finished.raster, atlases.limit)) {
+        result = finished.raster;
+      } else {
+        cohortRefusal = 'The finished fill did not pass the hardware and write-scope checks.';
+      }
+    } catch (error) {
+      signal?.throwIfAborted();
+      cohortRefusal = error instanceof Error ? error.message : 'The local cohort fill check failed.';
+    }
+    if (cohortRefusal) {
+      hardChecks = false;
+      result = undefined;
+    }
+  }
   const stats = { wallSeconds: (performance.now() - started) / 1000, substitutions, candidates, workerCalls, hardChecks,
     route, previewAudits, nativeAudits, nativeReplays, previewOutsideWrites, nativeOutsideWrites,
     excludedDonorRequests, donorPhaseRefusals, removalMethods, edgeContinuation, railExtrusion, ghostSuppression,
-    ...(toneHarmonisation ? { toneHarmonisation } : {}), refusal: attempts.routed?.reason };
+    ...(toneHarmonisation ? { toneHarmonisation } : {}),
+    ...(hardwareInventory ? { hardwareInventory } : {}), ...(cohortFinish ? { cohortFinish } : {}), refusal: cohortRefusal ?? attempts.routed?.reason };
   return { result, reference, stats };
 }
 
