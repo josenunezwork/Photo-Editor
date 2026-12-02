@@ -5,7 +5,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { GENERAL_IMAGE_HOST_PYTHON_SHA256 } from '../generalImageWorker/pythonPreludes';
 import { type CalibrationJudge } from './calibrationJudge';
 import { cropRgba, writePngRgba, type RgbaImage } from './imageIo';
-import { armRevision, verifyArmPacking } from './interleavedAbArms';
+import { armRevision, prepareArmScratch, verifyArmPacking } from './interleavedAbArms';
 import { overlayGradientStrip, registerOverlayCrop } from './interleavedAbEvidence';
 import { abTiming, scoreAbPair, type AbRun } from './interleavedAbScore';
 import { probeArmPrograms } from './interleavedAbWorkerEntry';
@@ -147,4 +147,12 @@ test('attests packed programs against the pinned worker status and refuses a mis
   const foreign = JSON.stringify({ ...stamp, 'unmixOverlayText.py': 'f'.repeat(64) });
   await expect(verifyArmPacking(revision, foreign, packed, signal)).rejects.toThrow('unmixOverlayText.py');
   await expect(verifyArmPacking(revision, null, packed, signal)).rejects.toThrow('manifest is missing');
+});
+
+test('creates an arm scratch directory even when the checked-out revision already has a .tmp folder', async () => {
+  const checkout = await directory();
+  await mkdir(join(checkout, '.tmp', 'tracked-evidence'), { recursive: true });
+  const scratchDir = await prepareArmScratch(checkout);
+  expect(scratchDir).toBe(join(checkout, '.tmp', 'ab-scratch'));
+  expect(await readdir(scratchDir)).toEqual([]);
 });
