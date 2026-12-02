@@ -281,6 +281,9 @@ export interface LayerProgramFlowInput {
   readonly initialGenerativeAdmission?: boolean;
   readonly paidPatchCache?: PaidPatchCache;
   readonly paidPatchRecipient?: string;
+  readonly allowPaidRemoval?: (target: Readonly<{
+    layerId: string; roi: PixelRect; alpha: Uint8Array; core: Uint8Array; canOverride: boolean;
+  }>) => boolean;
   readonly checkPaidPatchPeople?: () => Promise<boolean>;
   readonly narrowAdjustSubset?: true;
   readonly userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Size }> | null;
@@ -1186,6 +1189,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     source: PaidSource;
   }>) | null = null;
   let resumedLocalExecution: LayerProgramExecutionResult | undefined;
+  let feasibilityHeld = false;
   const spentRemovalLayers = new Set<string>();
   const removalEvidence = async (
     layer: Layer, local: LayerProgram, execution: LayerProgramExecutionResult,
@@ -1227,7 +1231,14 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       for (let i = 0; i < permission.length; i++) if (protectedPixels[i]) permission[i] = 0;
     }
     const region = completePaidMarkFootprint({ width: roi.width, height: roi.height, fittedMark: core, source: before.data, permission });
-    if (region.clippedMarkPixels || !region.alpha.some(Boolean)) return null;
+    const canOverride = region.clippedMarkPixels === 0 && region.alpha.some(Boolean);
+    // The occluder can hide a landmark the write fence excludes. Its geometry can
+    // explain the hold, while only the separately admitted region can be dispatched.
+    if (input.allowPaidRemoval?.({ layerId: layer.id, roi, core, alpha: canOverride ? region.alpha : core, canOverride }) === false) {
+      feasibilityHeld = true;
+      return null;
+    }
+    if (!canOverride) return null;
     const landmarks: PixelRect[] = [];
     for (const part of scene.parts) {
       if (!part.reliable || !['hardware', 'label', 'logo', 'product-subpart'].includes(part.kind)) continue;
@@ -2348,6 +2359,15 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             const evidence = await removalEvidence(layer, activeProgram, execution);
             const halted = checkLive(program);
             if (halted) return halted;
+            if (feasibilityHeld) {
+              const retainedVerdict = withProductReviewConcerns(synthesizeVerdict({
+                measuredDoubts: initialMeasuredDoubts, reviewDoubts: [], cannotMeet: true,
+              }), measured.productFacts);
+              onVerdict?.(retainedVerdict, execution);
+              const ext = verdictToExternalOutcome(retainedVerdict);
+              return Object.freeze({ status: 'completed' as const, program: activeProgram, execution,
+                verdict: retainedVerdict, externalPhase: ext.phase, exitCode: ext.exitCode, modelCalls, reviewCalls, repairSteps });
+            }
             if (!evidence) continue;
             const source = { generative: { prompt: 'Remove the mark and continue the surrounding surface.', refs: [] } } as const;
             const attempt: Attempt = Object.freeze({

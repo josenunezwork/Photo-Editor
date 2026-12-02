@@ -37,6 +37,7 @@ export function generalImageSpendingStopped(view: GeneralImageTaskView): boolean
 }
 
 function closedSentence(view: GeneralImageTaskView, selected: GeneralImageCandidate | null): string {
+  if (view.notice?.kind === 'needs-clean-source') return view.notice.text;
   if (generalImageSpendingStopped(view)) return RESULT_COPY.spendingStopped;
   if (view.notice?.kind === 'publication-uncertain') return RESULT_COPY.uncertain;
   if (view.notice?.kind === 'continuation-refused') {
