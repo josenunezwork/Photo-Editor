@@ -36,7 +36,8 @@ export interface SubjectCutoutImage {
 
 /**
  * The model exposes a thresholded full-size mask; recover its cell centers before interpolation.
- * Native CPU exports can compare edge treatments because they retain this exact matte.
+ * Keep `edgeBracket` false by default: enabling it broadly degrades partial-alpha composite rims,
+ * so only native CPU batch exports opt in because they retain the exact matte.
  */
 export function refineSubjectCutout(
   source: SubjectCutoutImage, alpha: Uint8Array, grid = subjectCutoutGrid(source.width, source.height), edgeBracket = false,
