@@ -65,6 +65,40 @@ describe('screenedPoissonBlend', () => {
     expect(read(draft, 3, 11)).toBe(120);
   });
 
+  it('matches a cold solve at four times the sample density along a measured seam', () => {
+    const solve = (scale: number) => {
+      const edge = 12 * scale;
+      const { draft, mask } = fixture(128 * scale, 128 * scale, x => gray(x < edge ? 180 : 120), x => x >= edge);
+      const result = screenedPoissonBlend(draft, mask, undefined, undefined, scale);
+      expect(result.drivenSamples).toBe(128 * scale);
+      expect(maxCollateral(draft, result.raster, mask)).toBe(0);
+      return result.raster;
+    };
+    const preview = solve(1);
+    const native = solve(4);
+    let maxDrift = 0;
+    for (let x = 12; x < 128; x++) {
+      const downsampled = (read(native, 4 * x, 258) + read(native, 4 * x + 1, 258)
+        + read(native, 4 * x + 2, 258) + read(native, 4 * x + 3, 258)) / 4;
+      maxDrift = Math.max(maxDrift, Math.abs(read(preview, x, 64) - downsampled));
+    }
+    console.info('screenedPoissonBlend scale', { maxDrift });
+    expect(maxDrift).toBeLessThanOrEqual(1.5);
+  });
+
+  it('propagates a wide harmonize fallback beyond the narrow edge without crossing hardware', () => {
+    const { draft, mask } = fixture(320, 256, x => gray(x < 8 ? 154 : x === 296 ? 30 : 120), x => x >= 8);
+    const narrow = screenedPoissonBlend(draft, mask);
+    const wide = screenedPoissonBlend(draft, mask, undefined, { kind: 'contour-colour', foreground: draft });
+    expect(wide.contourApplied).toBe(false);
+    expect(wide.drivenSamples).toBeGreaterThan(0);
+    expect(wide.stoppedInteriorEdges).toBeGreaterThan(0);
+    expect(maxCollateral(draft, wide.raster, mask)).toBe(0);
+    expect(read(narrow.raster, 160, 128)).toBe(120);
+    expect(read(wide.raster, 160, 128)).toBeGreaterThanOrEqual(143);
+    expect(read(wide.raster, 296, 128)).toBe(30);
+  });
+
   it('rejects hardware in the exterior and stops propagation into a sharp interior stripe', () => {
     const { draft, mask } = fixture(33, 39, (x, y) => {
       if (x === 3 && y >= 8 && y < 32) return gray(24);
