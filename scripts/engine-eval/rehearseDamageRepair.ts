@@ -787,14 +787,26 @@ export function diagnoseSurgicalRejection(
   }
   let targetBefore = 0;
   let targetAfter = 0;
+  let changedTargetBefore = 0;
+  let changedTargetAfter = 0;
+  let changedTargetCount = 0;
   let outsideReference = false;
   let pixelWorsened = false;
   const gradient = [{ previous: 0, next: 0, edges: 0 }, { previous: 0, next: 0, edges: 0 }];
+  const anchored = [{ previous: 0, next: 0, edges: 0 }, { previous: 0, next: 0, edges: 0 }];
+  const occludedInterior = [{ previous: 0, next: 0, edges: 0 }, { previous: 0, next: 0, edges: 0 }];
   for (let p = 0; p < finding.defectSubMask.length; p++) {
     const i = p * 4;
     if (finding.defectSubMask[p]) {
-      targetBefore += rgbDistance(checkpoint.data, i, reference.data, i);
-      targetAfter += rgbDistance(raster.data, i, reference.data, i);
+      const priorTarget = rgbDistance(checkpoint.data, i, reference.data, i);
+      const nextTarget = rgbDistance(raster.data, i, reference.data, i);
+      targetBefore += priorTarget;
+      targetAfter += nextTarget;
+      if (delta.changed[p]) {
+        changedTargetBefore += priorTarget;
+        changedTargetAfter += nextTarget;
+        changedTargetCount++;
+      }
     }
     if (!delta.changed[p]) continue;
     if (!referenceMask[p]) { outsideReference = true; break; }
@@ -803,16 +815,24 @@ export function diagnoseSurgicalRejection(
       break;
     }
     const x = p % width;
+    const pixelObserved = Boolean(observedReferenceMask[p]);
     for (const [dx, dy] of WITNESS_AXES) {
       if (x + dx < 0 || x + dx >= width) continue;
       const q = p + dx + dy * width;
       if (!referenceMask[q]) continue;
       const j = q * 4;
       const expected = encodedLuma(reference.data, i) - encodedLuma(reference.data, j);
-      const axis = gradient[dx ? 0 : 1]!;
-      axis.previous += Math.abs(encodedLuma(checkpoint.data, i) - encodedLuma(checkpoint.data, j) - expected);
-      axis.next += Math.abs(encodedLuma(raster.data, i) - encodedLuma(raster.data, j) - expected);
+      const previousError = Math.abs(encodedLuma(checkpoint.data, i) - encodedLuma(checkpoint.data, j) - expected);
+      const candidateError = Math.abs(encodedLuma(raster.data, i) - encodedLuma(raster.data, j) - expected);
+      const axisIndex = dx ? 0 : 1;
+      const axis = gradient[axisIndex]!;
+      axis.previous += previousError;
+      axis.next += candidateError;
       axis.edges++;
+      const bucket = pixelObserved || observedReferenceMask[q] ? anchored[axisIndex]! : occludedInterior[axisIndex]!;
+      bucket.previous += previousError;
+      bucket.next += candidateError;
+      bucket.edges++;
     }
   }
   const witnessTargetRatio = targetBefore > 0 ? targetAfter / targetBefore : 1;
@@ -844,7 +864,12 @@ export function diagnoseSurgicalRejection(
       rawCandidateRaster: candidate,
     };
   }
-  if (!gradient.every(axis => axis.next <= axis.previous + 0.5 * axis.edges)) {
+  const meanReduction = changedTargetCount > 0 ? Math.max(0, (changedTargetBefore - changedTargetAfter) / changedTargetCount) : 0;
+  const gradientOk = finding.occluded && anchored[0]!.edges + anchored[1]!.edges > 0
+    ? anchored.every(axis => axis.next <= axis.previous + 0.5 * axis.edges)
+      && occludedInterior.every(axis => axis.next <= Math.max(axis.previous + 0.5 * axis.edges, meanReduction * 0.5 * axis.edges))
+    : gradient.every(axis => axis.next <= axis.previous + 0.5 * axis.edges);
+  if (!gradientOk) {
     return {
       diagnosis: {
         stage: 'witness',
