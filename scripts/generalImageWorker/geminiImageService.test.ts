@@ -1146,3 +1146,178 @@ it('records bounded, sanitized upstream reason (HTTP status, finishReason, block
     },
   });
 });
+
+it('books reported usage on Ask cropOnly HTTP 200 no-image replies and keeps the upper-bound quote (never $0) when usage is missing or malformed', async () => {
+  const width = 960, height = 720;
+  const photo = new Uint8Array(width * height * 4).fill(200);
+  const coverage = new Uint8Array(photo.length);
+  for (let y = 324; y < 396; y++) coverage.fill(255, (y * width + 440) * 4, (y * width + 520) * 4);
+  const cropBase = {
+    ...request,
+    source: { ...source, ...encodeGeneralImagePixels(width, height, photo)! },
+    mask: { ...mask, ...encodeGeneralImagePixels(width, height, coverage)! },
+    cropOnly: true as const,
+    quality: 'low' as const,
+    maxCostMicros: 150_000,
+  };
+
+  const runCropOnlyCase = async (assignmentId: string, body: string | object) => {
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      if (init?.method !== 'POST') return catalog();
+      return new Response(typeof body === 'string' ? body : JSON.stringify(body), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    const adapter = createGeminiFullFrameImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: 500_000, fetcher });
+    const imageService = await adapter.status(signal());
+    let quote = 0;
+    const ledger = createInMemoryImageReservationLedger();
+    await ledger.checkOrCreateAssignment(assignmentId, 500_000);
+    const runner = createPaidImageCallRunner(() => ledger, 5_000);
+    const reservationId = (await runner.reserveSingle({ assignmentId, taskId: 'task-crop', reservedMicros: 150_000 }))!;
+    const outcome = await withImageEscalationAudit(imageService, async evidence => {
+      quote = evidence.quotedMicros;
+      return true;
+    }, () => runner.dispatchReserved({
+      reservationId,
+      assignmentId,
+      reservedMicros: 150_000,
+      signal: signal(),
+      dispatch: adapterSignal => adapter.imageEdit({ ...cropBase, imageService }, adapterSignal),
+    }));
+    const snap = ledger.assignmentSnapshot(assignmentId)!;
+    return { outcome, snap, quote };
+  };
+
+  // 1. cropOnly empty reply with valid usage + text breakdown -> books 12,140 micros (NOT $0).
+  const textBreakdown = await runCropOnlyCase('asg-crop-noimg-text', {
+    model,
+    status: 'completed',
+    steps: [{ type: 'model_output', content: [{ type: 'text', text: 'No image generated.' }] }],
+    usage: {
+      total_tokens: 4465,
+      total_input_tokens: 3558,
+      initial_input_tokens: 3558,
+      total_output_tokens: 907,
+      total_thought_tokens: 0,
+      total_cached_tokens: 0,
+      total_tool_use_tokens: 0,
+      input_tokens_by_modality: [{ modality: 'image', tokens: 3360 }, { modality: 'text', tokens: 198 }],
+      output_tokens_by_modality: [{ modality: 'text', tokens: 907 }],
+    },
+  });
+  expect(textBreakdown.outcome.kind).toBe('failed-settled');
+  if (textBreakdown.outcome.kind === 'failed-settled') {
+    expect(textBreakdown.outcome.receipt).toMatchObject({
+      chargedMicros: 12_140,
+      costStatus: 'actual',
+      usage: { textInputTokens: 198, imageInputTokens: 3360, cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: 0 },
+    });
+    expect(textBreakdown.outcome.estimated).toBe(false);
+    expect(textBreakdown.outcome.invalidUsageFlag).toBeFalsy();
+  }
+  expect(textBreakdown.snap.settledMicros).toBe(12_140);
+
+  // 2. cropOnly empty reply with valid usage & no output breakdown -> books 32,547 micros (NOT $0).
+  const unclassified = await runCropOnlyCase('asg-crop-noimg-unclassified', {
+    model,
+    status: 'completed',
+    steps: [],
+    usage: {
+      total_tokens: 4465,
+      total_input_tokens: 3558,
+      initial_input_tokens: 3558,
+      total_output_tokens: 907,
+      total_thought_tokens: 0,
+      total_cached_tokens: 0,
+      total_tool_use_tokens: 0,
+    },
+  });
+  expect(unclassified.outcome.kind).toBe('failed-settled');
+  if (unclassified.outcome.kind === 'failed-settled') {
+    expect(unclassified.outcome.receipt).toMatchObject({
+      chargedMicros: 32_547,
+      costStatus: 'actual',
+    });
+    expect(unclassified.outcome.estimated).toBe(false);
+  }
+  expect(unclassified.snap.settledMicros).toBe(32_547);
+
+  // 3. cropOnly empty reply with malformed usage -> books upper-bound quote (NEVER $0), invalidUsageFlag: true.
+  const malformed = await runCropOnlyCase('asg-crop-noimg-malformed', {
+    model,
+    status: 'completed',
+    steps: [],
+    usage: { total_output_tokens: 907, total_tool_use_tokens: 1 },
+  });
+  expect(malformed.quote).toBeGreaterThan(100_000);
+  expect(malformed.outcome.kind).toBe('failed-settled');
+  if (malformed.outcome.kind === 'failed-settled') {
+    expect(malformed.outcome.receipt).toMatchObject({
+      chargedMicros: malformed.quote,
+      costStatus: 'upper-bound',
+    });
+    expect(malformed.outcome.estimated).toBe(true);
+    expect(malformed.outcome.invalidUsageFlag).toBe(true);
+  }
+  expect(malformed.snap.settledMicros).toBe(malformed.quote);
+
+  // 4. cropOnly empty reply with missing usage -> books upper-bound quote (NEVER $0).
+  const missing = await runCropOnlyCase('asg-crop-noimg-missing', {
+    model,
+    status: 'completed',
+    steps: [],
+  });
+  expect(missing.outcome.kind).toBe('failed-settled');
+  if (missing.outcome.kind === 'failed-settled') {
+    expect(missing.outcome.receipt).toMatchObject({
+      chargedMicros: missing.quote,
+      costStatus: 'upper-bound',
+    });
+    expect(missing.outcome.estimated).toBe(true);
+  }
+  expect(missing.snap.settledMicros).toBe(missing.quote);
+
+  // 5. cropOnly HTTP 200 with invalid JSON -> books upper-bound quote (NEVER $0).
+  const badJson = await runCropOnlyCase('asg-crop-noimg-badjson', '{not valid json');
+  expect(badJson.outcome.kind).toBe('failed-settled');
+  if (badJson.outcome.kind === 'failed-settled') {
+    expect(badJson.outcome.receipt).toMatchObject({
+      chargedMicros: badJson.quote,
+      costStatus: 'upper-bound',
+    });
+  }
+  expect(badJson.snap.settledMicros).toBe(badJson.quote);
+
+  // 6. Non-cropOnly HTTP 200 empty reply with valid usage also settles at reported no-image cost instead of invalidUsage upper bound.
+  const fetcherFull = vi.fn<typeof fetch>(async (_url, init) => {
+    if (init?.method !== 'POST') return catalog();
+    return Response.json({
+      model,
+      status: 'completed',
+      steps: [],
+      usage: {
+        total_tokens: 4465,
+        total_input_tokens: 3558,
+        initial_input_tokens: 3558,
+        total_output_tokens: 907,
+        total_thought_tokens: 0,
+        total_cached_tokens: 0,
+        total_tool_use_tokens: 0,
+        output_tokens_by_modality: [{ modality: 'text', tokens: 907 }],
+      },
+    }, { status: 200 });
+  });
+  const adapterFull = createGeminiImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher: fetcherFull });
+  await expect(adapterFull.imageEdit({ ...request, mask: null }, signal())).rejects.toMatchObject({
+    name: 'ImageServiceFailure',
+    kind: 'invalid',
+    dispatch: 'sent',
+    receipt: {
+      chargedMicros: 12_140,
+      costStatus: 'actual',
+      reservedMicros: cap,
+    },
+  });
+});

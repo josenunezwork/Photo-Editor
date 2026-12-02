@@ -214,7 +214,7 @@ function tokenCount(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
 
-function geminiTokenBreakdown(breakdown: unknown, total: number): { image: number; text: number } | null {
+function geminiOptionalTokenBreakdown(breakdown: unknown, total: number): { image: number; text: number } | null {
   if (!Array.isArray(breakdown)) return null;
   const counts = new Map<string, number>();
   for (const entry of breakdown) {
@@ -224,7 +224,66 @@ function geminiTokenBreakdown(breakdown: unknown, total: number): { image: numbe
   }
   const image = counts.get('image') ?? 0;
   const text = counts.get('text') ?? 0;
-  return image > 0 && image <= total - text ? { image, text } : null;
+  return image <= total - text ? { image, text } : null;
+}
+
+function geminiTokenBreakdown(breakdown: unknown, total: number): { image: number; text: number } | null {
+  const parsed = geminiOptionalTokenBreakdown(breakdown, total);
+  return parsed && parsed.image > 0 ? parsed : null;
+}
+
+/**
+ * Prices one Interactions HTTP 200 reply that produced no image from its reported usage at standard, uncached rates.
+ * Classified text output is billed at the text rate; unclassified output is billed at the image rate so unknown tokens
+ * are never under-counted. Missing, zero-input, tool-using, over-limit or malformed usage returns null (fail closed).
+ */
+export function geminiNoImageActualCost(model: string, value: unknown): { chargedMicros: number; usage: GeneralImageImageUsage } | null {
+  if (model !== 'gemini-nano-banana-2.1' && model !== 'gemini-3.1-flash-lite-image') return null;
+  if (!isRecord(value)) return null;
+  const {
+    total_input_tokens: input,
+    total_output_tokens: output,
+    total_thought_tokens: thought = 0,
+    total_tokens: total,
+    total_tool_use_tokens: tool = 0,
+    total_cached_tokens: cached = 0,
+    initial_input_tokens: initial,
+  } = value;
+  if (
+    !tokenCount(input) || !tokenCount(output) || !tokenCount(thought) || !tokenCount(cached) || cached > input
+    || (initial !== undefined && !tokenCount(initial)) || tool !== 0
+  ) return null;
+  const price = IMAGE_PRICES[model];
+  const billedInput = Math.max(input, initial ?? input);
+  if (billedInput < 1 || billedInput > price.maxInput || output > GEMINI_IMAGE_MAX_OUTPUT_TOKENS || thought > GEMINI_IMAGE_MAX_SETTLED_THOUGHT_TOKENS) return null;
+  if (total !== undefined && (!tokenCount(total) || total !== input + output + thought)) return null;
+  const inputBreakdown = value.input_tokens_by_modality === undefined
+    ? null
+    : geminiOptionalTokenBreakdown(value.input_tokens_by_modality, input);
+  if (value.input_tokens_by_modality !== undefined && !inputBreakdown) return null;
+  const outputBreakdown = value.output_tokens_by_modality === undefined
+    ? null
+    : geminiOptionalTokenBreakdown(value.output_tokens_by_modality, output);
+  if (value.output_tokens_by_modality !== undefined && !outputBreakdown) return null;
+  const textOutput = outputBreakdown?.text ?? 0;
+  // Only classified text output gets the lower rate because unclassified output might be image tokens.
+  const chargedMicros = Math.ceil(
+    billedInput * price.input
+    + (output - textOutput) * price.imageOutput
+    + (textOutput + thought) * price.textOutput,
+  );
+  if (!Number.isSafeInteger(chargedMicros) || chargedMicros < 0) return null;
+  const imageInputTokens = inputBreakdown?.image ?? 0;
+  return {
+    chargedMicros,
+    usage: {
+      textInputTokens: input - imageInputTokens,
+      imageInputTokens,
+      cachedTextInputTokens: 0,
+      cachedImageInputTokens: 0,
+      imageOutputTokens: outputBreakdown?.image ?? 0,
+    },
+  };
 }
 
 /** Prices one Interactions edit from its usage at standard, uncached rates. */

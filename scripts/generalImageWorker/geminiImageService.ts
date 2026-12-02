@@ -1,6 +1,6 @@
 import { assertSourceFrame } from './paidCarrierFrameCheck';
 import { runWorkerRaster } from './computePool';
-import { GEMINI_IMAGE_MAX_OUTPUT_TOKENS, GEMINI_REGIONAL_LOW_MAX_OUTPUT_TOKENS, geminiImageActualCost, geminiImageCostBound, geminiImagePublishedPrice, geminiRegional2KCostBound, geminiRegionalLowCostBound } from './imagePrices';
+import { GEMINI_IMAGE_MAX_OUTPUT_TOKENS, GEMINI_REGIONAL_LOW_MAX_OUTPUT_TOKENS, geminiImageActualCost, geminiImageCostBound, geminiImagePublishedPrice, geminiNoImageActualCost, geminiRegional2KCostBound, geminiRegionalLowCostBound } from './imagePrices';
 import { createHash, randomBytes } from 'node:crypto';
 import { setImmediate } from 'node:timers/promises';
 import { GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA, GENERAL_IMAGE_ORIGINAL_REFERENCE_LIMITS, type GeneralImageOriginalReferenceCapability } from '@/lib/automation/generalImage/originalReferenceTypes';
@@ -659,10 +659,17 @@ export function geminiFullFrameInstruction(carrierWidth: number, carrierHeight: 
 }
 /** Returns true if a parsed Interactions response contains any model-output image part, so billing never under-counts a produced image. */
 function geminiPayloadContainsImage(payload: unknown): boolean {
-  if (!isRecord(payload) || !Array.isArray(payload.steps)) return false;
-  for (const step of payload.steps) {
-    if (!isRecord(step) || !Array.isArray(step.content)) continue;
-    for (const item of step.content) {
+  if (!isRecord(payload)) return false;
+  if (Array.isArray(payload.steps)) {
+    for (const step of payload.steps) {
+      if (!isRecord(step) || !Array.isArray(step.content)) continue;
+      for (const item of step.content) {
+        if (isRecord(item) && item.type === 'image') return true;
+      }
+    }
+  }
+  if (Array.isArray(payload.outputs)) {
+    for (const item of payload.outputs) {
       if (isRecord(item) && item.type === 'image') return true;
     }
   }
@@ -1150,8 +1157,6 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
         outboundBytes: Buffer.byteLength(body),
       };
       const pricingReceipt: GeneralImageImageReceipt = Object.freeze({ chargedMicros: boundMicros, costStatus: 'upper-bound', reservedMicros, disclosure });
-      const noChargeReceipt: GeneralImageImageReceipt = { chargedMicros: 0, costStatus: 'reported',
-        reservedMicros, usageStatus: 'no-charge-reported', disclosure };
       const upstreamAbort = new AbortController();
       const timeoutTimer = setTimeout(() => { upstreamAbort.abort(); }, Math.min(requestTimeoutMs, cropOnly ? 90_000 : Infinity));
       timeoutTimer.unref?.();
@@ -1226,8 +1231,8 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
           abortIfNeeded(signal);
           if (error instanceof ImageServiceFailure && error.dispatch === 'sent' && !error.receipt) {
             throw attachAdapterSettlementEvidence(
-              new ImageServiceFailure(error.kind, error.dispatch, error.message, error.diagnostic, error.reason, cropOnly ? noChargeReceipt : pricingReceipt),
-              { quoteMicros: boundMicros, invalidUsageFlag: false, noChargeReported: cropOnly },
+              new ImageServiceFailure(error.kind, error.dispatch, error.message, error.diagnostic, error.reason, pricingReceipt),
+              { quoteMicros: boundMicros, invalidUsageFlag: false },
             );
           }
           throw error;
@@ -1236,13 +1241,19 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
         clearTimeout(timeoutTimer);
       }
       const rawPayloadUsage = isRecord(payload) ? payload.usage : undefined;
-      const actual = isRecord(payload) && payload.model === model ? geminiImageActualCost(model, rawPayloadUsage, effectiveImageSize) : null;
-      const invalidUsage = rawPayloadUsage !== undefined && actual === null;
       const payloadHasImage = geminiPayloadContainsImage(payload);
-      // When HTTP 200 returned a parsed JSON error/empty envelope with NO image and NO usage, settle at the
-      // published single-image price (estimated) instead of the worst-case upper bound. Any response that
-      // returned an image (or malformed usage) keeps the full upper-bound quote so it is never under-counted.
-      const noImageFailure = !actual && !invalidUsage && !payloadHasImage;
+      const modelMatches = isRecord(payload) && payload.model === model;
+      const imageActual = modelMatches ? geminiImageActualCost(model, rawPayloadUsage, effectiveImageSize) : null;
+      // HTTP 200 replies without an image are still billed by Google for input + output/thought tokens; settle from
+      // reported usage when valid, and fail closed to the upper-bound quote on cropOnly (never $0) when missing/malformed.
+      const noImageActual = !payloadHasImage && modelMatches && imageActual === null
+        ? geminiNoImageActualCost(model, rawPayloadUsage)
+        : null;
+      const actual = imageActual ?? noImageActual;
+      const invalidUsage = rawPayloadUsage !== undefined && actual === null;
+      // On full-frame calls, HTTP 200 with NO image and NO usage settles at the published single-image price (estimated).
+      // Crop-only calls stay fail-closed at the regional upper-bound quote whenever usage is missing or malformed.
+      const noImageFailure = !cropOnly && !actual && !invalidUsage && !payloadHasImage;
       const receipt: GeneralImageImageReceipt = actual
         ? { ...actual, costStatus: 'actual' as const, reservedMicros, disclosure }
         : noImageFailure
@@ -1260,15 +1271,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
         new ImageServiceFailure('unknown', 'sent', 'Image edit stopped after dispatch; usage settled.', undefined, undefined, receipt),
         settlementEvidence,
       );
-      let decodedImage = false;
       const wrapPostResponseError = (error: unknown): ImageServiceFailure => {
-        if (cropOnly && !actual && !decodedImage && !signal.aborted) {
-          const failure = error instanceof ImageServiceFailure ? error : responseFailure('image-decode');
-          return attachAdapterSettlementEvidence(
-            new ImageServiceFailure(failure.kind, 'sent', failure.message, failure.diagnostic, failure.reason, noChargeReceipt),
-            { quoteMicros: boundMicros, invalidUsageFlag: invalidUsage, noChargeReported: true },
-          );
-        }
         if (signal.aborted) return stoppedFailure();
         if (error instanceof GeminiJpegDecodeFailure) {
           return attachAdapterSettlementEvidence(responseFailure('image-decode', receipt), settlementEvidence);
@@ -1300,7 +1303,6 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
           const returnMapping = returned.alternateMapping ?? mapping;
           const decoded = await decodeGeminiJpeg(returned.bytes, returned.width, returned.height, signal,
             returned.alternateMapping ? '1K' : effectiveImageSize);
-          decodedImage = true;
           let registrationReference: Uint8Array | null = null;
           try {
             if (signal.aborted) throw stoppedFailure();
