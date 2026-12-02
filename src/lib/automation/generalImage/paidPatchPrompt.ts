@@ -35,7 +35,7 @@ const POSITIVE_CONTINUATION_RE =
 const LEADING_ADD_VERB_RE = /^(?:please\s+)?(?:(?:add|integrate|insert|place|put)\s+|replace\s+.+?\s+with\s+)/iu;
 const PLACEHOLDER_SUBJECT_RE = /\b(?:(?:requested|added|desired|specified|new|replacement)\s+(?:surface\s+)?(?:subject|graphic|object|logo|mark)|(?:some|any|no)thing\b|whatever\b|some\s+(?:subject|graphic|object)\b)/iu;
 const SUBJECT_FILLER_WORDS = new Set(['a', 'an', 'the', 'as', 'of', 'or', 'and', 'for', 'to', 'on', 'at', 'in', 'it', 'with', 'please', 'here', 'there', 'replace', 'instead']);
-const OUTPUT_LEAD_RE = /^Generate the edited (?:([1-9]\d*)x([1-9]\d*) px )?photograph from Image 1\. /u;
+const OUTPUT_LEAD_RE = /^(?:Edit Image 1 in place to return the|Generate the edited) (?:([1-9]\d*)x([1-9]\d*) px )?photograph(?: from Image 1)?\. /u;
 const DIMENSIONS_RE = /\b\d+\s*(?:x|×|by)\s*\d+\s*(?:px\b|pixels\b)?/giu;
 const LEGACY_CROP_LEAD_RE =
   /^Magnified crop(?: \((\d+)x(\d+) px\))? of a (?:real )?photograph; keep exact framing, scale, and every pixel outside the white mask unchanged\. /u;
@@ -52,6 +52,7 @@ const DEFECT_PHRASES: ReadonlyMap<string, string> = new Map([
   ['smooth-seam-step', 'the visible seam step and surface discontinuity'],
   ['silhouette-notch-and-seam-step', 'the notched silhouette and visible seam step'],
   ['wiped-grain', 'the missing surface texture and fine grain'],
+  ['wiped-grain-and-rim-halo', 'the rim halo and wiped surface grain'],
   ['rim-halo-or-wiped-grain', 'the rim halo and wiped surface grain'],
 ]);
 const COMPILED_DEFECT_PHRASES = new Set(DEFECT_PHRASES.values());
@@ -116,7 +117,7 @@ const TEMPLATES: Readonly<Record<PaidPatchKind, PatchTemplate>> = {
   },
   'paste-harmonize': {
     target: 'Inside the white patch mask of Image 2, harmonise exposure, white balance, shading, and micro-grain with the surrounding surface',
-    match: 'Preserve the patch’s existing grain, lines, and structural detail.',
+    match: 'Preserve the patch’s existing grain, lines, and structural detail, keeping the unmasked surround’s brightness, contrast, and white balance unchanged.',
     preserve: FRAME_LOCK,
   },
 };
@@ -210,7 +211,11 @@ export function detectPaidPatchKind(prompt: string): PaidPatchKind | undefined {
 }
 
 function cleanSlot(text: string): string {
-  return normalizeText(text.split(/\bGenerate the edited\b/iu, 1)[0]!.replace(DIMENSIONS_RE, ' ').replace(INTERNAL_SLUG_RE, ' '))
+  return normalizeText(
+    text.split(/\b(?:Edit Image 1 in place to return the|Generate the edited)\b/iu, 1)[0]!
+      .replace(DIMENSIONS_RE, ' ')
+      .replace(INTERNAL_SLUG_RE, ' '),
+  )
     .replace(/^[\s,;:.!?]+|[\s,;:.!?]+$/gu, '');
 }
 
@@ -264,7 +269,7 @@ export function paidPatchPrompt(
   const width = merged.width ?? parsed?.width;
   const height = merged.height ?? parsed?.height;
   const dims = validDimension(width) && validDimension(height) ? `${width}x${height} px ` : '';
-  const lead = `Generate the edited ${dims}photograph from Image 1.`;
+  const lead = `Edit Image 1 in place to return the ${dims}photograph.`;
   const { target, slot, match, preserve } = TEMPLATES[kind];
   const prefix = `${lead} ${target}`;
   const suffix = `. ${match} ${preserve}`;
@@ -293,6 +298,8 @@ export function paidPatchPrompt(
 
 /** The Images API uses a transparent edit mask instead of a numbered white-on-black reference. */
 export function openAIPaidPatchPrompt(prompt: string): string {
-  return prompt.replace('photograph from Image 1.', 'photograph.')
+  return prompt
+    .replace(/^Edit Image 1 in place to return the /u, 'Edit this photograph in place to return the ')
+    .replace('photograph from Image 1.', 'photograph.')
     .replace(/white (.*?)mask of Image 2/u, 'transparent $1mask area');
 }

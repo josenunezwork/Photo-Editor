@@ -273,14 +273,14 @@ describe('Gemini scope-specific pricing', () => {
     expect(body).toMatchObject({
       input: [{ type: 'text', text: expect.stringMatching(/^Image 1:/u) }, { type: 'image' },
         { type: 'text', text: expect.stringMatching(/^Image 2:/u) }, { type: 'image' },
-        { type: 'text', text: expect.stringMatching(/^Generate the edited/u) }],
-      generation_config: { max_output_tokens: 3072, thinking_level: 'medium', tool_choice: 'none' },
+        { type: 'text', text: expect.stringMatching(/^Edit Image 1 in place to return the/u) }],
+      generation_config: { max_output_tokens: 3072, thinking_level: 'minimal', tool_choice: 'none' },
       response_format: { image_size: imageSize },
     });
     const dimensions = /\((\d+)x(\d+) px\)/u.exec(body.input[0]!.text!)!;
     const textBytes = body.input.reduce((total, part) => total + Buffer.byteLength(part.text ?? ''), 0);
     const costBound = imageSize === '1K' ? geminiRegionalLowCostBound : geminiRegional2KCostBound;
-    expect(quote).toBe(costBound(model, Number(dimensions[1]), Number(dimensions[2]), textBytes, 'medium'));
+    expect(quote).toBe(costBound(model, Number(dimensions[1]), Number(dimensions[2]), textBytes, 'minimal'));
     expect(quote).toBeGreaterThan(0);
     expect(quote).toBeLessThanOrEqual(allowance);
     fetcher.mockClear();
@@ -311,7 +311,7 @@ describe('Gemini scope-specific pricing', () => {
 
   it('selects task-aware thinking_level and matching regional quote across all patch kinds', async () => {
     const cases = [
-      { patchKind: 'remove' as const, prompt: 'Continue the brushed metal surface.', cropOnly: true as const, expectedThinking: 'medium' as const, expectedMaxOut: 3072 },
+      { patchKind: 'remove' as const, prompt: 'Continue the brushed metal surface.', cropOnly: true as const, expectedThinking: 'minimal' as const, expectedMaxOut: 3072 },
       { patchKind: 'clean-plate' as const, prompt: 'Restore blank metal.', cropOnly: true as const, expectedThinking: 'medium' as const, expectedMaxOut: 3072 },
       { patchKind: 'surgical-repair' as const, prompt: 'broken-rail-or-silhouette', cropOnly: true as const, expectedThinking: 'medium' as const, expectedMaxOut: 3072 },
       { patchKind: 'add-integrate' as const, prompt: 'a matte black recessed door handle', cropOnly: true as const, expectedThinking: 'medium' as const, expectedMaxOut: 3072 },
@@ -350,9 +350,10 @@ describe('Gemini scope-specific pricing', () => {
         quotes.set(item.patchKind, quote);
       }
     }
-    expect(quotes.get('paste-harmonize')!).toBeLessThan(quotes.get('remove')!);
+    expect(quotes.get('paste-harmonize')!).toBeLessThan(quotes.get('clean-plate')!);
+    expect(quotes.get('remove')!).toBeLessThan(quotes.get('clean-plate')!);
     expect(quotes.get('composite-relight')!).toBeLessThan(quotes.get('surgical-repair')!);
-    console.info(`Gemini task-aware thinking_level: reached=${cases.length} medium=5 minimal=2`);
+    console.info(`Gemini task-aware thinking_level: reached=${cases.length} medium=4 minimal=3`);
   });
 
   it('admits thirteen $0.15 holds under a $2.00 ledger ceiling and refuses the fourteenth', async () => {

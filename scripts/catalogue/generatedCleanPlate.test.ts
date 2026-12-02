@@ -68,7 +68,7 @@ it('runs the production Gemini envelope through G01 and all finish stages, with 
   expect(body).toMatchObject({ store: false, tools: [], response_format: { type: 'image', image_size: '1K' } });
   expect(body.input.map((part: { type: string }) => part.type)).toEqual(['text', 'image', 'text', 'image', 'text']);
   expect(body.input.at(-1).text).toBe(plan.payload.prompt);
-  expect(plan.payload.prompt).toMatch(new RegExp(`^Generate the edited ${plan.payload.carrierWidth}x${plan.payload.carrierHeight} px`, 'u'));
+  expect(plan.payload.prompt).toMatch(new RegExp(`^Edit Image 1 in place to return the ${plan.payload.carrierWidth}x${plan.payload.carrierHeight} px`, 'u'));
   expect(plan.payload.prompt).toContain('shadow-free untinted factory finish, recessed moulding');
   expect(plan.payload.prompt).toContain('crisp original black lettering on clean white labels');
   expect(plan.payload.prompt).toContain('brightness, contrast, and white balance');
@@ -391,7 +391,7 @@ it('selects the nearest undamaged donor bay crop as Image 3 for stacked red artw
   expect(body.input.map(part => part.type)).toEqual(['text', 'image', 'text', 'image', 'text', 'image', 'text']);
   expect(body.input[4]?.text).toBe(`Image 3: ${GEMINI_SAME_PHOTO_REFERENCE_LABEL}`);
   expect(body.input[5]?.data).toBe(ref.pngBase64);
-  expect(body.generation_config).toMatchObject({ thinking_level: 'medium', max_output_tokens: 3072 });
+  expect(body.generation_config).toMatchObject({ thinking_level: 'minimal', max_output_tokens: 3072 });
   expect(plan.payload.prompt).toContain('matching Image 3');
   expect(plan.payload.prompt.length).toBeLessThanOrEqual(PAID_PATCH_PROMPT_LIMIT);
   const expectedQuote = geminiRegionalLowCostBound(
@@ -399,7 +399,7 @@ it('selects the nearest undamaged donor bay crop as Image 3 for stacked red artw
     plan.payload.carrierWidth,
     plan.payload.carrierHeight,
     geminiRegionalPromptBytes(plan.payload.carrierWidth, plan.payload.carrierHeight, plan.payload.prompt, [GEMINI_SAME_PHOTO_REFERENCE_LABEL]),
-    'medium',
+    'minimal',
     1,
   )!;
   expect(plan.quote).toBe(expectedQuote);

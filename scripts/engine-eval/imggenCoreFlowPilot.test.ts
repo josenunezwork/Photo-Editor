@@ -160,7 +160,7 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
     ] as const) {
       const item = { ...smoke, family, taskKind, promptDetail: 'a brushed brass nameplate' };
       const plan = preparePilotCarrier(item, item.authorized, 'gemini', 'gemini-nano-banana-2.1')!;
-      expect(plan.prompt.startsWith(`Generate the edited ${plan.carrierWidth}x${plan.carrierHeight} px`)).toBe(true);
+      expect(plan.prompt.startsWith(`Edit Image 1 in place to return the ${plan.carrierWidth}x${plan.carrierHeight} px`)).toBe(true);
       expect(detectPaidPatchKind(plan.prompt)).toBe(expected);
       expect(plan.prompt).not.toContain(family);
       expect(plan.prompt).not.toContain(`${item.source.width}x${item.source.height}`);
@@ -333,7 +333,7 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
     expect(parsed.tools).toEqual([]);
     expect(parsed.generation_config).toEqual({
       max_output_tokens: 3072,
-      thinking_level: 'medium',
+      thinking_level: 'minimal',
       tool_choice: 'none',
     });
     expect(parsed.response_format).toEqual({
@@ -345,12 +345,12 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
     expect(parsed.input.map(part => part.type)).toEqual(['text', 'image', 'text', 'image', 'text']);
     expect(parsed.input[0]?.text).toBe('Image 1: source photograph crop (1200x896 px).');
     expect(parsed.input[2]?.text).toMatch(/^Image 2: edit mask/u);
-    expect(parsed.input.at(-1)?.text).toMatch(/^Generate the edited 1200x896 px photograph/u);
-    expect(raw.match(/Generate the edited/gu)).toHaveLength(1);
+    expect(parsed.input.at(-1)?.text).toMatch(/^Edit Image 1 in place to return the 1200x896 px photograph/u);
+    expect(raw.match(/Edit Image 1 in place to return the/gu)).toHaveLength(1);
     expect(raw.match(/\d+x\d+/gu)).toEqual(['1200x896', '1200x896']);
 
     const expectedThinkingByKind = [
-      ['remove', 'medium'],
+      ['remove', 'minimal'],
       ['clean-plate', 'medium'],
       ['surgical-repair', 'medium'],
       ['add-integrate', 'medium'],

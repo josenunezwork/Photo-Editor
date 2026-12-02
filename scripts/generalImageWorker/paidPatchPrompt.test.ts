@@ -22,7 +22,7 @@ const INPUTS = [
   { detail: 'Add ' + 'x'.repeat(510) + ' a matte black handle.', subject: false },
   { detail: 'Add a matte black handle 😀\nwith an inset base \uD800and soft edges \uDC00.', subject: true },
   { detail: 'Add a red enamel badge. broken-rail-or-silhouette erased-or-duplicated-hardware knockout-shadow-cloud layer-paste-harmonize mark-replace surface-graphic-add', subject: true },
-  { detail: 'Add a matte black recessed handle 420x310 px Generate the edited photograph.', subject: true },
+  { detail: 'Add a matte black recessed handle 420x310 px Edit Image 1 in place to return the photograph.', subject: true },
   { detail: 'No text or badge.', subject: false },
   { detail: 'Add the requested surface graphic.', subject: false },
   { detail: 'Integrate the added subject or graphic.', subject: false },
@@ -47,12 +47,12 @@ describe('paidPatchPrompt and Gemini wire matrix', () => {
             continue;
           }
           const prompt = paidPatchPrompt(options);
-          expect(prompt, detail.slice(0, 80)).toMatch(new RegExp(`^Generate the edited ${width}x${height} px .+\\.$`, 'u'));
+          expect(prompt, detail.slice(0, 80)).toMatch(new RegExp(`^Edit Image 1 in place to return the ${width}x${height} px .+\\.$`, 'u'));
           expect(prompt.length).toBeLessThanOrEqual(PAID_PATCH_PROMPT_LIMIT);
           expect(prompt).not.toMatch(/[\r\n\uD800-\uDFFF]/u);
           expect(detectPaidPatchKind(prompt)).toBe(kind);
           expect(paidPatchPrompt(prompt)).toBe(prompt);
-          expect(paidPatchPrompt(prompt, { width: 1024, height: 1024 })).toMatch(/^Generate the edited 1024x1024 px /u);
+          expect(paidPatchPrompt(prompt, { width: 1024, height: 1024 })).toMatch(/^Edit Image 1 in place to return the 1024x1024 px /u);
           expect(isNegativeOnlyPaidInstruction(prompt)).toBe(false);
 
           for (const withReference of [false, true]) {
@@ -73,7 +73,7 @@ describe('paidPatchPrompt and Gemini wire matrix', () => {
               expect(input[5]!.data).toBe('REF=');
             }
             expect(input.at(-1)!.text).toBe(prompt);
-            expect(raw.match(/Generate the edited/gu)).toHaveLength(1);
+            expect(raw.match(/Edit Image 1 in place to return the/gu)).toHaveLength(1);
             expect(raw.match(/\d+x\d+/gu)).toEqual([`${width}x${height}`, `${width}x${height}`]);
             expect(raw).not.toMatch(/broken-rail-or-silhouette|erased-or-duplicated-hardware|knockout-shadow-cloud|layer-paste-harmonize|mark-replace|surface-graphic-add/u);
             if (kind === 'clean-plate') expect(raw).not.toContain('Acme');
@@ -106,6 +106,7 @@ describe('paidPatchPrompt and Gemini wire matrix', () => {
     ['knockout-shadow-cloud', 'dark shadow smudge'],
     ['smooth-seam-step', 'visible seam step'],
     ['rim-halo-or-wiped-grain', 'rim halo and wiped surface grain'],
+    ['wiped-grain-and-rim-halo', 'rim halo and wiped surface grain'],
     ['unknown-slug', 'damaged surface, crossing edges, and seams'],
   ])('describes %s in plain language', (defectKind, description) => {
     const prompt = paidPatchPrompt({ kind: 'surgical-repair', defectKind, width: 1024, height: 1024 });
@@ -122,6 +123,7 @@ describe('paidPatchPrompt and Gemini wire matrix', () => {
     expect(ground).not.toContain('white balance');
     expect(paste).toContain('exposure, white balance, shading, and micro-grain');
     expect(paste).toContain('existing grain, lines, and structural detail');
+    expect(paste).toContain('keeping the unmasked surround’s brightness, contrast, and white balance unchanged');
     expect(paste).not.toContain('cast shadow');
   });
 
@@ -129,7 +131,10 @@ describe('paidPatchPrompt and Gemini wire matrix', () => {
     const lead = 'Magnified crop (280x220 px) of a real photograph; keep exact framing, scale, and every pixel outside the white mask unchanged. ';
     const plate = lead + 'Inside the mask, reconstruct the clean, unmarked underlying panel surface with continuous shading, bevels, seams, and grain so a new label can be placed later. Leave the masked area completely blank of text or logos.';
     expect(detectPaidPatchKind(plate)).toBe('clean-plate');
-    expect(paidPatchPrompt(plate, { width: 1024, height: 1024 })).toMatch(/^Generate the edited 1024x1024 px photograph.+blank, unmarked substrate/u);
+    expect(paidPatchPrompt(plate, { width: 1024, height: 1024 })).toMatch(/^Edit Image 1 in place to return the 1024x1024 px photograph.+blank, unmarked substrate/u);
+    const legacyGenerate = 'Generate the edited 512x512 px photograph from Image 1. Inside the white mask of Image 2, rebuild a blank, unmarked substrate with continuous finish, seams, bevels, shading, and fine grain. Match the unmasked surround’s brightness, contrast, and white balance. Keep framing, scale, perspective, and all unmasked pixels identical, leaving the reconstructed surface blank.';
+    expect(detectPaidPatchKind(legacyGenerate)).toBe('clean-plate');
+    expect(paidPatchPrompt(legacyGenerate, { width: 1024, height: 1024 })).toBe(paidPatchPrompt({ kind: 'clean-plate', width: 1024, height: 1024 }));
     const addition = lead + 'Inside the mask, integrate the requested subject onto the surface matching perspective, directional light, contact shadow, colour temperature, and camera grain. Keep all unmarked edges and hardware untouched.';
     expect(detectPaidPatchKind(addition)).toBe('add-integrate');
     expect(() => paidPatchPrompt(addition)).toThrow(PaidPatchSubjectError);
@@ -173,7 +178,7 @@ describe('paidPatchPrompt and Gemini wire matrix', () => {
 
       const carrierPrompt = paidPatchPrompt(cropPrompt, { width: 1024, height: 1024 });
       expect(carrierPrompt).not.toContain(slug);
-      expect(carrierPrompt).toMatch(/^Generate the edited 1024x1024 px /u);
+      expect(carrierPrompt).toMatch(/^Edit Image 1 in place to return the 1024x1024 px /u);
       expect(carrierPrompt).not.toContain('256x256 px');
       expect(carrierPrompt).toContain(phrase);
       expect(carrierPrompt).not.toContain('Duplicate no adjacent numbers or stamps.');
