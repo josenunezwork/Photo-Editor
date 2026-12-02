@@ -15,6 +15,7 @@ import {
   prepareSurgicalDispatch,
   recordLayerProgramAttempt,
   repairLayerProgramDraft,
+  repairRemovalFallbackDraft,
   surgicalCandidateWins,
   stageSurgicalServiceResult,
   resolveRepairActionForDoubt,
@@ -960,5 +961,133 @@ describe('detector-scoped image service fallback', () => {
       const kept = await renderNativeLayerProgramPublication(railSource, steps, signal, mask);
       expect(kept.after.data).toEqual(railFlow.execution.raster.data);
     }
+  });
+
+  it('scopes removal host fallback to witness-backed defect pixels and preserves adversarial neighbours at preview and native Keep', async () => {
+    const workingSize = { width: 64, height: 48 };
+    const nativeSize = { width: 128, height: 96 };
+    const paint = (size: typeof workingSize, scale: number, withDefect: boolean, withMark: boolean) => {
+      const data = new Uint8Array(size.width * size.height * 4);
+      for (let y = 0; y < size.height; y++) for (let x = 0; x < size.width; x++) {
+        const i = (y * size.width + x) * 4;
+        data.set([150, 150, 150, 255], i);
+        // Same-colour touching neighbour stripe immediately right of markCore.
+        if (x >= 26 * scale && x < 29 * scale && y >= 14 * scale && y < 28 * scale) data.set([210, 42, 34, 255], i);
+        if (withMark && x >= 18 * scale && x < 26 * scale && y >= 14 * scale && y < 28 * scale) data.set([210, 42, 34, 255], i);
+        // Subtle 3-level step below detectDamage noise floor (4) so local surgery does not flag it.
+        if (withDefect && x >= 36 * scale && x < 44 * scale && y >= 16 * scale && y < 24 * scale) data.set([153, 153, 153, 255], i);
+      }
+      return { ...size, data };
+    };
+    const workingSource = paint(workingSize, 1, false, true);
+    const nativeSource = paint(nativeSize, 2, false, true);
+    const nativeDraft = paint(nativeSize, 2, true, false);
+    const makeMask = (size: typeof workingSize, scale: number) => {
+      const m = new Uint8Array(size.width * size.height);
+      for (let y = 4 * scale; y < size.height - 4 * scale; y++) for (let x = 4 * scale; x < size.width - 4 * scale; x++) {
+        const touchingNeighbour = x >= 26 * scale && x < 29 * scale && y >= 14 * scale && y < 28 * scale;
+        if (!touchingNeighbour) m[y * size.width + x] = 255;
+      }
+      return m;
+    };
+    const workingMask = makeMask(workingSize, 1);
+    const nativeMask = makeMask(nativeSize, 2);
+    const makeCore = (size: typeof workingSize, scale: number) => {
+      const m = new Uint8Array(size.width * size.height);
+      for (let y = 14 * scale; y < 28 * scale; y++) for (let x = 18 * scale; x < 26 * scale; x++) m[y * size.width + x] = 255;
+      return m;
+    };
+    const workingCore = makeCore(workingSize, 1);
+    const nativeCore = makeCore(nativeSize, 2);
+    const nativeAtlas: PartAtlas = {
+      workingSize, nativeSize,
+      getMask: (_ref, grid, box) => {
+        const size = grid === 'working' ? workingSize : nativeSize;
+        const mask = grid === 'working' ? workingMask : nativeMask;
+        return box ? projectWriteScope(mask, size, size, box) : mask;
+      },
+      getMarkCore: (_ref, grid, box) => {
+        const size = grid === 'working' ? workingSize : nativeSize;
+        const core = grid === 'working' ? workingCore : nativeCore;
+        return projectWriteScope(core, size, size, box ?? { x: 0, y: 0, ...size });
+      },
+      isReliable: () => true, listParts: () => ['mark'], listPicks: () => [],
+    };
+    const program: LayerProgram = {
+      ...baseProgram, reframe: null, post: [], queries: [],
+      intent: [{ id: 'remove-intent', say: 'Remove the printed mark.', layerId: 'mark' }],
+      pre: [{ id: 'mark', kind: 'patch', where: { part: 'mark' }, source: { op: 'remove-mark', params: {} }, detail: 'none' }],
+    };
+    const signal = new AbortController().signal;
+    const workingRoi = { x: 0, y: 0, ...workingSize };
+    const nativeRoiRect = { x: 0, y: 0, ...nativeSize };
+    const initial = retainNativeRoi(nativeSize, nativeRoiRect, nativeSource.data, nativeDraft, nativeMask);
+    const baseline = previewNativeRoi({ ...workingSource, roi: workingRoi }, initial, workingSize, workingMask);
+    const execution: LayerProgramExecutionResult = {
+      raster: baseline, outputDigest: await computeRasterDigest(baseline), steerEpoch: 0, target: 'preview',
+      cacheHits: 0, cacheMisses: 1, reframeFromCache: false, reframeFrame: null, retainedAdjustments: [], aborted: false,
+      traces: [{ section: 'pre', layerId: 'mark', kind: 'patch', parentDigest: '', layerHash: 'base', outputDigest: 'first',
+        fromCache: false, roi: workingRoi, matteReliable: true, changedPixels: 1, outsideMatteMaxDelta: 0 }],
+      retainedPatches: [{
+        section: 'pre', layerId: 'mark', roi: workingRoi, sourceSize: workingSize, patch: baseline, workingSource,
+        alpha: workingMask, band: new Uint8Array(workingMask.length), detail: 'none', nativeRoi: initial, nativeWriteLimit: () => nativeMask,
+      }],
+    };
+    expect(await repairLayerProgramDraft(program, execution, nativeAtlas, [{ alpha: nativeMask, size: nativeSize }])).toBeNull();
+
+    const findingBox = { left: 5000, top: 2500, right: 7500, bottom: 5834 };
+    const doubt: Doubt = {
+      layerId: 'mark', primitive: 'surface', about: 'what', from: 'review', gating: true,
+      box: findingBox, note: 'Subtle tone step remains.',
+    };
+
+    const noBox = await repairRemovalFallbackDraft({
+      program, execution, layerId: 'mark', attemptId: 'att-0', fallbackSource: { inpaint: 'donor' },
+      doubt: { ...doubt, box: null }, atlas: nativeAtlas, permission: [{ alpha: nativeMask, size: nativeSize }],
+      runSource: () => { throw new Error('Should not run without a box.'); }, signal,
+    });
+    expect(noBox.outcome).toBe('rejected');
+
+    const harmful = await repairRemovalFallbackDraft({
+      program, execution, layerId: 'mark', attemptId: 'att-1', fallbackSource: { inpaint: 'donor' },
+      doubt, atlas: nativeAtlas, permission: [{ alpha: nativeMask, size: nativeSize }],
+      runSource: (_src, crop, alpha) => {
+        const data = crop.data.slice();
+        for (let p = 0; p < alpha.length; p++) if (alpha[p]) data.set([195, 195, 195], p * 4);
+        return { ...crop, data };
+      },
+      signal,
+    });
+    expect(harmful.outcome).toBe('rejected');
+
+    const seenAlphaCounts: number[] = [];
+    const improved = await repairRemovalFallbackDraft({
+      program, execution, layerId: 'mark', attemptId: 'att-2', fallbackSource: { inpaint: 'donor' },
+      doubt, atlas: nativeAtlas, permission: [{ alpha: nativeMask, size: nativeSize }],
+      runSource: (_src, crop, alpha) => {
+        seenAlphaCounts.push(alpha.reduce((n, v) => n + Number(v > 0), 0));
+        const data = crop.data.slice();
+        for (let p = 0; p < alpha.length; p++) if (alpha[p]) data.set([150, 150, 150], p * 4);
+        return { ...crop, data };
+      },
+      signal,
+    });
+    expect(improved.outcome).toBe('applied');
+    expect(seenAlphaCounts).toEqual([16 * 16]);
+    if (improved.outcome === 'applied') {
+      const steps = buildLayerProgramOperationRaster(improved.execution).programSteps!;
+      const kept = await renderNativeLayerProgramPublication(nativeSource, steps, signal, nativeMask);
+      expect(kept.after.data[(40 * nativeSize.width + 80) * 4]).toBe(150);
+      expect(improved.execution.raster.data[(20 * workingSize.width + 27) * 4]).toBe(210);
+      expect(kept.after.data[(40 * nativeSize.width + 54) * 4]).toBe(210);
+      expect(kept.after.data[(10 * nativeSize.width + 10) * 4]).toBe(150);
+    }
+
+    const ungrounded = await repairRemovalFallbackDraft({
+      program, execution, layerId: 'mark', attemptId: 'att-3', fallbackSource: { inpaint: 'donor' },
+      doubt, atlas: { ...nativeAtlas, getMarkCore: undefined }, permission: [{ alpha: nativeMask, size: nativeSize }],
+      runSource: () => { throw new Error('Should not run on not-applicable.'); }, signal,
+    });
+    expect(ungrounded.outcome).toBe('not-applicable');
   });
 });
