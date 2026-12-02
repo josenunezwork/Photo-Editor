@@ -211,8 +211,16 @@ export function planGeminiFocusWindow(
   const ratio = carrierWidth / carrierHeight;
   const minWidth = regionalPatch ? Math.max(256, Math.ceil(carrierWidth / 4)) : Math.ceil(carrierWidth / 8);
   const minHeight = regionalPatch ? Math.max(256, Math.ceil(carrierHeight / 4)) : Math.ceil(carrierHeight / 8);
-  const snappedWidth = Math.max(x1 - x0, Math.round((y1 - y0) * ratio), minWidth, regionalPatch ? Math.ceil(minHeight * ratio) : 0);
-  const snappedHeight = Math.max(y1 - y0, Math.round((x1 - x0) / ratio), minHeight, regionalPatch ? Math.ceil(minWidth / ratio) : 0);
+  // Keep small regional crops within ~2x upscaling when the source photo can supply wider surrounding context,
+  // avoiding 4x upscaled macro patches that starve registration landmarks and provoke carrier re-sharpening.
+  const contextWidth = regionalPatch
+    ? Math.max(minWidth, Math.min(Math.floor(sourceWidth * 0.75), Math.ceil(carrierWidth / 2)))
+    : minWidth;
+  const contextHeight = regionalPatch
+    ? Math.max(minHeight, Math.min(Math.floor(sourceHeight * 0.75), Math.ceil(carrierHeight / 2)))
+    : minHeight;
+  const snappedWidth = Math.max(x1 - x0, Math.round((y1 - y0) * ratio), contextWidth, regionalPatch ? Math.ceil(contextHeight * ratio) : 0);
+  const snappedHeight = Math.max(y1 - y0, Math.round((x1 - x0) / ratio), contextHeight, regionalPatch ? Math.ceil(contextWidth / ratio) : 0);
   [x0, x1] = growSpan(x0, x1, snappedWidth, sourceWidth);
   [y0, y1] = growSpan(y0, y1, snappedHeight, sourceHeight);
   // If one axis hit the frame edge, trim only excess context margin above the minimum 64 px band so aspect stays within maxAspectDistortion.
@@ -487,19 +495,28 @@ function fitRegionalCarrier(identityLoss: number, coarseLoss: (t: CarrierTransfo
     }
   }
 
+  // Always refine around identity so sub-coarse-step shifts on textured crops are never displaced by periodic basins.
+  if (!basins.some(basin => Math.abs(basin.dx) <= 1 && Math.abs(basin.dy) <= 1
+    && Math.abs(basin.scaleX - 1) < 0.015 && Math.abs(basin.scaleY - 1) < 0.015)) {
+    basins.push({ ...identity, loss: identityLoss });
+  }
+
   const clampShift = (value: number) => Math.max(-maxShift, Math.min(maxShift, value));
   const clampScale = (value: number) => Math.max(minScale, Math.min(maxScale, value));
   let best: CarrierFit = { ...identity, loss: identityLoss };
   for (const basin of basins) {
     let fit = { ...basin, loss: fineLoss(basin) };
     for (const [shiftStep, scaleStep] of [[1.5, 0.01], [0.75, 0.005], [0.25, 0.002], [0.25, 0.001]] as const) {
-      const base = fit;
-      for (const x of [-1, 0, 1]) for (const y of [-1, 0, 1]) for (const sx of [-1, 0, 1]) for (const sy of [-1, 0, 1]) {
-        if (x === 0 && y === 0 && sx === 0 && sy === 0) continue;
-        const point = { dx: clampShift(base.dx + x * shiftStep), dy: clampShift(base.dy + y * shiftStep),
-          scaleX: clampScale(base.scaleX + sx * scaleStep), scaleY: clampScale(base.scaleY + sy * scaleStep) };
-        const loss = fineLoss(point);
-        if (loss < fit.loss) fit = { ...point, loss };
+      for (let iter = 0; iter < 2; iter++) {
+        const base = fit;
+        for (const x of [-1, 0, 1]) for (const y of [-1, 0, 1]) for (const sx of [-1, 0, 1]) for (const sy of [-1, 0, 1]) {
+          if (x === 0 && y === 0 && sx === 0 && sy === 0) continue;
+          const point = { dx: clampShift(base.dx + x * shiftStep), dy: clampShift(base.dy + y * shiftStep),
+            scaleX: clampScale(base.scaleX + sx * scaleStep), scaleY: clampScale(base.scaleY + sy * scaleStep) };
+          const loss = fineLoss(point);
+          if (loss < fit.loss) fit = { ...point, loss };
+        }
+        if (fit === base) break;
       }
     }
     if (fit.loss < best.loss) best = fit;

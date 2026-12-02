@@ -149,4 +149,13 @@ describe('Gemini focus window transport', () => {
     expect(geminiFocusWindowMeasurements(window)).toEqual({ frameMappingVersion: 2, sourceToCarrierScaleX: 1024 / window.width, sourceToCarrierScaleY: 1024 / window.height,
       carrierSourceX: window.x, carrierSourceY: window.y, carrierSourceAreaFraction: window.width * window.height / (width * height), transportResampled: 1 });
   });
+  it('widens small regional focus windows to ~2x context when the source frame has room', () => {
+    const smallMask = boxMask(1024, 1024, 500, 500, 524, 508, 255);
+    const regional = planGeminiFocusWindow(smallMask, 1024, 1024, 1024, 1024, { width: 1024, height: 1024 }, true)!;
+    expect(regional).not.toBeNull();
+    expect(regional.width).toBe(512);
+    expect(regional.height).toBe(512);
+    expect(regional.mapping.scaleX).toBeLessThanOrEqual(2);
+    expect(regional.mapping.scaleY).toBeLessThanOrEqual(2);
+  });
 });
