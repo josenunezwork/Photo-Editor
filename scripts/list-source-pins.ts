@@ -1394,14 +1394,13 @@ async function exactEntryExists(repositoryRoot: string, repositoryPath: string):
   if (isPhotoFixturePath(repositoryPath)) return false;
   let directory = repositoryRoot;
   for (const part of repositoryPath.split('/').filter(Boolean)) {
-    let names: string[];
+    let entry;
     try {
-      names = (await readdir(directory, { withFileTypes: true }))
-        .map((entry) => entry.name);
+      entry = (await readdir(directory, { withFileTypes: true })).find(candidate => candidate.name === part);
     } catch {
       return false;
     }
-    if (!names.includes(part)) return false;
+    if (!entry || entry.isSymbolicLink()) return false;
     directory = resolveFileSystemPath(directory, part);
   }
   return true;

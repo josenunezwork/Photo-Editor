@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
@@ -431,6 +431,28 @@ describe('source-pin inventory presentation and validation', () => {
       expect((await danglingSourcePinEntries(fixture, root)).map((entry) => entry.path)).toEqual([
         'src/lib/missing.ts',
       ]);
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+
+  it('does not resolve exact pins through a symbolic link to synthetic photo fixtures', async () => {
+    const root = mkdtempSync(resolve(tmpdir(), 'gimpshop-source-pin-link-'));
+    try {
+      const photos = resolve(root, 'tests/fixtures/photos');
+      const link = resolve(root, 'src/link');
+      mkdirSync(photos, { recursive: true });
+      mkdirSync(resolve(root, 'src'));
+      symlinkSync(photos, link, 'dir');
+      writeFileSync(resolve(photos, 'fixture.ts'), 'export {};');
+      const entry = { dependents: ['docs-check-literal'], matches: ['exact'], path: 'src/link/fixture.ts' } as const;
+
+      vi.mocked(readdir).mockClear();
+      const dangling = await danglingSourcePinEntries({ entries: [entry], unresolved: [] }, root);
+      const scanned = vi.mocked(readdir).mock.calls.map(([path]) => path);
+      expect(scanned).toContain(resolve(root, 'src'));
+      expect(scanned).not.toContain(link);
+      expect(dangling).toEqual([entry]);
     } finally {
       rmSync(root, { force: true, recursive: true });
     }
