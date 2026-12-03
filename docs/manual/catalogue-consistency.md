@@ -93,8 +93,10 @@ as a grey card. Source alpha has no inferred neutral reference. Unavailable whit
 exposure or subject measurements are explicit flags, not zero-valued passes. Transparent inputs
 have no background samples; the border triplet in that case is unused storage colour.
 
-When a set is grouped by folder alone and every measured backdrop is clipped white, the report
-explains why subject exposure is withheld, and the fix leaves exposure and white balance alone.
+When a set is grouped by folder alone, subject exposure matching requires either an unclipped
+neutral reference or a subject exposure measurement from a photo without a clipped white backdrop.
+A textured photo with only a full-frame measurement cannot supply that evidence. Re-run
+`catalogue:consistency` before fixing to apply this rule to an earlier report.
 This also applies to a folder that really contains views of one product. Use SKU file names or
 `--comparable-views` to confirm which photos can be matched. `--tone-anchors=hardware` can use
 measurable hardware instead of the backdrop. An explicit `--tone-scope=whole-set` uses a common
