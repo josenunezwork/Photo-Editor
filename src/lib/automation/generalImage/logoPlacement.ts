@@ -511,6 +511,94 @@ function gaussianBlurSeparable(field: Float32Array, width: number, height: numbe
 
 type SurfaceFinish = 'print' | 'decal';
 
+const substrateChromaCounts = { reached: 0, bypassed: 0 };
+
+export function getSubstrateChromaCounts(): Readonly<typeof substrateChromaCounts> {
+  return { ...substrateChromaCounts };
+}
+
+function measureSubstrateInliers(source: RgbaImage, box: BrandMarkBox, valid: Float32Array, count: number) {
+  const red = new Float32Array(count);
+  const green = new Float32Array(count);
+  const { x, y, width } = box;
+
+  const scan = (visit: (i: number, r: number, g: number) => void) => {
+    for (let i = 0; i < valid.length; i++) {
+      if (!valid[i]) continue;
+      const p = ((y + Math.floor(i / width)) * source.width + x + i % width) * 4;
+      const r = SRGB8_TO_LINEAR[source.data[p]!]!;
+      const g = SRGB8_TO_LINEAR[source.data[p + 1]!]!;
+      const sum = r + g + SRGB8_TO_LINEAR[source.data[p + 2]!]!;
+      visit(i, sum ? r / sum : 1 / 3, sum ? g / sum : 1 / 3);
+    }
+  };
+  let sample = 0;
+  scan((_i, r, g) => {
+    red[sample] = r;
+    green[sample] = g;
+    sample++;
+  });
+  const medianRed = red.sort()[count >> 1]!;
+  const medianGreen = green.sort()[count >> 1]!;
+  const mask = new Float32Array(valid.length);
+  let inlierCount = 0;
+  scan((i, r, g) => {
+    if (Math.abs(r - medianRed) + Math.abs(g - medianGreen) <= 0.045) {
+      mask[i] = 1;
+      inlierCount++;
+    }
+  });
+  return { mask, count: inlierCount };
+}
+
+function fitSubstratePlane(
+  luma: Float32Array, inliers: Float32Array, width: number, height: number, count: number, reference: number,
+): (u: number, v: number) => number {
+  const residuals = new Float32Array(count);
+  let intercept = reference, lateral = 0, vertical = 0;
+  let cutoff = Infinity;
+
+  // Start with least squares, then refit twice with Huber weights so a few
+  // same-chroma marks cannot determine the light under missing substrate.
+  for (let iteration = 0; iteration <= 2; iteration++) {
+    let weight = 0, sx = 0, sy = 0, sz = 0, xx = 0, xy = 0, yy = 0, xz = 0, yz = 0;
+    for (let i = 0; i < inliers.length; i++) {
+      if (!inliers[i]) continue;
+      const x = (i % width) / width, y = Math.floor(i / width) / height, z = luma[i]!;
+      const residual = Math.abs(z - (intercept + lateral * x + vertical * y));
+      const w = iteration === 0 ? 1 : Math.min(1, cutoff / Math.max(1e-9, residual));
+      weight += w;
+      sx += w * x;
+      sy += w * y;
+      sz += w * z;
+      xx += w * x * x;
+      xy += w * x * y;
+      yy += w * y * y;
+      xz += w * x * z;
+      yz += w * y * z;
+    }
+    if (weight === 0) break;
+    const varX = xx - sx * sx / weight, varY = yy - sy * sy / weight;
+    const covXY = xy - sx * sy / weight;
+    const det = varX * varY - covXY * covXY;
+    if (det <= 1e-9 * weight * weight) break;
+    const covXZ = xz - sx * sz / weight, covYZ = yz - sy * sz / weight;
+    lateral = (covXZ * varY - covYZ * covXY) / det;
+    vertical = (covYZ * varX - covXZ * covXY) / det;
+    intercept = (sz - lateral * sx - vertical * sy) / weight;
+
+    if (iteration === 2) break;
+    // MAD is measured on the fitted residuals, before computing the next weights.
+    let sample = 0;
+    for (let i = 0; i < inliers.length; i++) {
+      if (inliers[i]) residuals[sample++] = Math.abs(luma[i]! - (intercept
+        + lateral * (i % width) / width + vertical * Math.floor(i / width) / height));
+    }
+    cutoff = 1.345 * Math.max(0.005, 1.4826 * residuals.sort()[count >> 1]!);
+  }
+  return (u, v) => clamp(intercept + lateral * u / width + vertical * v / height);
+}
+
 function measureSurfaceLight(
   source: RgbaImage,
   box: BrandMarkBox,
@@ -561,6 +649,32 @@ function measureSurfaceLight(
   const panelWidth = edges && maxU >= minU ? maxU - minU + 1 : width;
   const panelHeight = edges && maxV >= minV ? maxV - minV + 1 : height;
   const lightSigma = Math.max(2, Math.min(panelWidth, panelHeight) / 24);
+  const substrate = count >= 64 ? measureSubstrateInliers(source, box, valid, count) : null;
+  if (substrate && substrate.count / count < 0.85) {
+    substrateChromaCounts.reached++;
+    const inliers = substrate.mask;
+    let inlierSum = 0;
+    for (let i = 0; i < observed.length; i++) {
+      if (inliers[i]) inlierSum += observed[i]!;
+      else observed[i] = 0;
+    }
+    const reference = substrate.count ? inlierSum / substrate.count : 0;
+    const plane = fitSubstratePlane(observed, inliers, width, height, substrate.count, reference);
+    const smooth = gaussianBlurSeparable(observed, width, height, lightSigma);
+    const density = gaussianBlurSeparable(inliers, width, height, lightSigma);
+    const fine = gaussianBlurSeparable(observed, width, height, 1);
+    const fineDensity = gaussianBlurSeparable(inliers, width, height, 1);
+    const grain = new Float32Array(valid.length);
+    for (let i = 0; i < valid.length; i++) {
+      smooth[i] = density[i]! >= 0.25 ? smooth[i]! / density[i]! : plane(i % width, Math.floor(i / width));
+      if (inliers[i]) {
+        const localFine = fine[i]! / Math.max(fineDensity[i]!, 1e-6);
+        grain[i] = clamp((observed[i]! - localFine) * 0.7, -0.12, 0.12);
+      }
+    }
+    return { smooth, grain, reference };
+  }
+  substrateChromaCounts.bypassed++;
   const smooth = gaussianBlurSeparable(observed, width, height, lightSigma);
   const density = gaussianBlurSeparable(valid, width, height, lightSigma);
   const fine = gaussianBlurSeparable(observed, width, height, 1);
