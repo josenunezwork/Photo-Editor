@@ -41,6 +41,13 @@ const cornerLayer = {
 const cornerWorkers = { inpaintDonorAvailable: true, inpaintLamaAvailable: true, markRemovalAvailable: true };
 const rasterHash = (raster: Raster) => createHash('sha256').update(raster.data).digest('hex');
 
+function keepCorner({ baseRaster, matte }: RunLayerCompetitionInput, native: Raster, candidate: RenderedLayerCandidate) {
+  return applyRetainedMaskedPatch(native, {
+    sourceSize: baseRaster, roi: matte.roi, patch: candidate.crop,
+    mask: candidate.alpha, detail: 'none', featherPx: 0, nativeReplay: candidate.nativeReplay,
+  });
+}
+
 function cornerCompetitionFixture(options: {
   touching?: boolean;
   outside?: boolean;
@@ -121,18 +128,16 @@ describe('witnessed corner-clear fast path', () => {
     expect(branch.writeLimit).toHaveBeenCalledWith({ fill: 'continue-seam' });
     expect(branch.writeLimit).toHaveBeenCalledWith({ fill: 'extrude-rail' });
 
-    const { baseRaster, matte } = branch.input;
-    const native = resampleRgbaCatmullRom(baseRaster, baseRaster.width * 2, baseRaster.height * 2);
-    const keep = (candidate: RenderedLayerCandidate) => applyRetainedMaskedPatch(native, {
-      sourceSize: baseRaster, roi: matte.roi, patch: candidate.crop,
-      mask: candidate.alpha, detail: 'none', featherPx: 0, nativeReplay: candidate.nativeReplay,
-    });
-    const kept = keep(fast!.winner)!;
-    expect(rasterHash(kept)).toBe(rasterHash(keep(main!.winner)!));
+    const { baseRaster } = branch.input;
+    const native = resampleRgbaCatmullRom(baseRaster, baseRaster.width * 2 + 1, baseRaster.height * 2 + 1);
+    const kept = keepCorner(branch.input, native, fast!.winner);
+    expect(rasterHash(kept)).toBe(rasterHash(keepCorner(control.input, native, main!.winner)));
     const { box } = branch;
     for (let y = 0; y < native.height; y++) {
       for (let x = 0; x < native.width; x++) {
-        if (x >= box.x * 2 && x < (box.x + box.width) * 2 && y >= box.y * 2 && y < (box.y + box.height) * 2) continue;
+        const workingX = Math.floor((x + 0.5) * baseRaster.width / native.width);
+        const workingY = Math.floor((y + 0.5) * baseRaster.height / native.height);
+        if (workingX >= box.x && workingX < box.x + box.width && workingY >= box.y && workingY < box.y + box.height) continue;
         const i = (y * native.width + x) * 4;
         if (native.data.subarray(i, i + 4).some((value, c) => value !== kept.data[i + c])) {
           throw new Error(`Keep wrote outside the corner at ${x},${y}.`);
@@ -158,6 +163,20 @@ describe('witnessed corner-clear fast path', () => {
     for (const { raster } of result!.candidates) {
       expect(fixture.protectedLogo.some((alpha, p) => alpha > 0
         && before.subarray(p * 4, p * 4 + 4).some((value, c) => value !== raster.data[p * 4 + c]))).toBe(false);
+    }
+    const { baseRaster } = fixture.input;
+    const native = resampleRgbaCatmullRom(baseRaster, baseRaster.width * 2 + 1, baseRaster.height * 2 + 1);
+    const kept = keepCorner(fixture.input, native, result!.winner);
+    for (let y = 0; y < native.height; y++) {
+      const wy = Math.floor((y + 0.5) * baseRaster.height / native.height);
+      for (let x = 0; x < native.width; x++) {
+        const wx = Math.floor((x + 0.5) * baseRaster.width / native.width);
+        if (!fixture.protectedLogo[wy * baseRaster.width + wx]) continue;
+        const i = (y * native.width + x) * 4;
+        if (native.data.subarray(i, i + 4).some((value, c) => value !== kept.data[i + c])) {
+          throw new Error(`Keep wrote to the protected logo at ${x},${y}.`);
+        }
+      }
     }
   });
 
