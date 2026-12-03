@@ -1,0 +1,2049 @@
+{
+  "verdict": "offline-qualified-live-delivery-blocked",
+  "candidateRevision": "b8759c5195983b747da24afd3aa408e020e6932a",
+  "baselineRevision": "abcf7debcc807f76f09073df00bff5c3d2ceea6e",
+  "supersedes": {
+    "receiptCommit": "39369b8b1",
+    "reason": "Relative-to-main gate replaces predicted spread 8; mixed-material activations fixed; pale contours reduced."
+  },
+  "mechanism": "Require two independent chroma axes and repeated colour transitions under visible placed ink, then exclude robust luma outliers before estimating substrate light and grain.",
+  "bank": {
+    "bankSha256": "37b2d2cd7db608d19e569a515d676811cb307c569afb357687c438ffe2df7c23",
+    "rows": 184,
+    "byteIdenticalRows": 184,
+    "acceptedWorse": [],
+    "substrateChroma": {
+      "reached": 0,
+      "bypassed": 700
+    },
+    "keepVsColdPerRoute": {
+      "ask-default": 92,
+      "catalogue-default": 92
+    },
+    "markReplacePerRoute": {
+      "fit": "20/20",
+      "test": "17/20"
+    },
+    "maxOutside": 0,
+    "maxProtected": 0,
+    "rawRowsSha256": "2c81a8774fc2f9f6357d406dd262be0b8fca6079d6c54978c896e44ddc1d111a"
+  },
+  "realPlacement": {
+    "rows": [
+      {
+        "name": "tuna",
+        "photo": "stores/eatfishwife.com/albacore-tuna-with-soy-ginger-1-pack-1.jpg",
+        "size": [
+          4000,
+          4000
+        ],
+        "photoSha256": "407ab18ff0b5a87070dcdb7b4938ee7dcdf41f8e8591b92791d08d6b801f071b",
+        "roi": {
+          "x": 1520,
+          "y": 1680,
+          "width": 960,
+          "height": 432
+        },
+        "target": {
+          "left": 3900,
+          "top": 4300,
+          "right": 6100,
+          "bottom": 5180
+        },
+        "fit": "mark",
+        "measuredPanel": false,
+        "quads": [
+          {
+            "x": 40,
+            "y": 40
+          },
+          {
+            "x": 920,
+            "y": 40
+          },
+          {
+            "x": 920,
+            "y": 392
+          },
+          {
+            "x": 40,
+            "y": 392
+          }
+        ],
+        "spread": 2,
+        "p05": 249,
+        "p95": 251,
+        "samples": 299968,
+        "reached": 1,
+        "bypassed": 0,
+        "written": 309760,
+        "outside": 0,
+        "protectedPixels": 0,
+        "outputSha256": "f1b6390beeb1798ee3bd08a297924f849480fc3b09857459ac13f87db2a2bd19",
+        "nativeExact": true,
+        "elapsedMs": 619,
+        "baselineSpread": 74,
+        "baselineOutputSha256": "1ec00f0f0a3c353c559f1b1012b4c52189b52fd90ca00faf90e55c1c2a703a87",
+        "byteIdentical": false,
+        "baselineElapsedMs": 478
+      },
+      {
+        "name": "tuna",
+        "photo": "stores/eatfishwife.com/albacore-tuna-with-soy-ginger-1-pack-1.jpg",
+        "size": [
+          4000,
+          4000
+        ],
+        "photoSha256": "407ab18ff0b5a87070dcdb7b4938ee7dcdf41f8e8591b92791d08d6b801f071b",
+        "roi": {
+          "x": 1520,
+          "y": 1680,
+          "width": 960,
+          "height": 432
+        },
+        "target": {
+          "left": 3900,
+          "top": 4300,
+          "right": 6100,
+          "bottom": 5180
+        },
+        "fit": "contain",
+        "measuredPanel": false,
+        "quads": [
+          {
+            "x": 40,
+            "y": 40
+          },
+          {
+            "x": 920,
+            "y": 40
+          },
+          {
+            "x": 920,
+            "y": 392
+          },
+          {
+            "x": 40,
+            "y": 392
+          }
+        ],
+        "spread": 2,
+        "p05": 249,
+        "p95": 251,
+        "samples": 299968,
+        "reached": 1,
+        "bypassed": 0,
+        "written": 309760,
+        "outside": 0,
+        "protectedPixels": 0,
+        "outputSha256": "f1b6390beeb1798ee3bd08a297924f849480fc3b09857459ac13f87db2a2bd19",
+        "nativeExact": true,
+        "elapsedMs": 548,
+        "baselineSpread": 74,
+        "baselineOutputSha256": "1ec00f0f0a3c353c559f1b1012b4c52189b52fd90ca00faf90e55c1c2a703a87",
+        "byteIdentical": false,
+        "baselineElapsedMs": 428
+      },
+      {
+        "name": "hardware",
+        "photo": "smb/lockers/60-Business_Lockers2.jpg",
+        "size": [
+          1742,
+          1067
+        ],
+        "photoSha256": "3f4ab7334001d5f095f2ac0fc6fa3744bec7f9ae15c25629a8538c04fbac4103",
+        "roi": {
+          "x": 500,
+          "y": 378,
+          "width": 150,
+          "height": 98
+        },
+        "target": {
+          "left": 3100,
+          "top": 3920,
+          "right": 3500,
+          "bottom": 4080
+        },
+        "fit": "mark",
+        "measuredPanel": false,
+        "quads": [
+          {
+            "x": 59,
+            "y": 43
+          },
+          {
+            "x": 91,
+            "y": 43
+          },
+          {
+            "x": 91,
+            "y": 55
+          },
+          {
+            "x": 59,
+            "y": 55
+          }
+        ],
+        "spread": 178,
+        "p05": 77,
+        "p95": 255,
+        "samples": 384,
+        "reached": 0,
+        "bypassed": 1,
+        "written": 384,
+        "outside": 0,
+        "protectedPixels": 0,
+        "outputSha256": "c984f4d42f0f284e496e1f1c1fe45abdacc5600262cd8a77ae71187975338972",
+        "nativeExact": true,
+        "elapsedMs": 4,
+        "baselineSpread": 178,
+        "baselineOutputSha256": "c984f4d42f0f284e496e1f1c1fe45abdacc5600262cd8a77ae71187975338972",
+        "byteIdentical": true,
+        "baselineElapsedMs": 4
+      },
+      {
+        "name": "hardware",
+        "photo": "smb/lockers/60-Business_Lockers2.jpg",
+        "size": [
+          1742,
+          1067
+        ],
+        "photoSha256": "3f4ab7334001d5f095f2ac0fc6fa3744bec7f9ae15c25629a8538c04fbac4103",
+        "roi": {
+          "x": 500,
+          "y": 378,
+          "width": 150,
+          "height": 98
+        },
+        "target": {
+          "left": 3100,
+          "top": 3920,
+          "right": 3500,
+          "bottom": 4080
+        },
+        "fit": "contain",
+        "measuredPanel": false,
+        "quads": [
+          {
+            "x": 59,
+            "y": 43
+          },
+          {
+            "x": 91,
+            "y": 43
+          },
+          {
+            "x": 91,
+            "y": 55
+          },
+          {
+            "x": 59,
+            "y": 55
+          }
+        ],
+        "spread": 178,
+        "p05": 77,
+        "p95": 255,
+        "samples": 384,
+        "reached": 0,
+        "bypassed": 1,
+        "written": 384,
+        "outside": 0,
+        "protectedPixels": 0,
+        "outputSha256": "c984f4d42f0f284e496e1f1c1fe45abdacc5600262cd8a77ae71187975338972",
+        "nativeExact": true,
+        "elapsedMs": 2,
+        "baselineSpread": 178,
+        "baselineOutputSha256": "c984f4d42f0f284e496e1f1c1fe45abdacc5600262cd8a77ae71187975338972",
+        "byteIdentical": true,
+        "baselineElapsedMs": 2
+      },
+      {
+        "name": "wood",
+        "photo": "smb/lockers-1000/65-18-43361RO_f.jpg",
+        "size": [
+          1000,
+          1000
+        ],
+        "photoSha256": "c9545b3fa8b3f4ea914a905697d004aa6445316f78e74ef743f101c691db0215",
+        "roi": {
+          "x": 410,
+          "y": 355,
+          "width": 155,
+          "height": 110
+        },
+        "target": {
+          "left": 4500,
+          "top": 3950,
+          "right": 5250,
+          "bottom": 4250
+        },
+        "fit": "mark",
+        "measuredPanel": false,
+        "quads": [
+          {
+            "x": 46,
+            "y": 43
+          },
+          {
+            "x": 108,
+            "y": 43
+          },
+          {
+            "x": 108,
+            "y": 67
+          },
+          {
+            "x": 46,
+            "y": 67
+          }
+        ],
+        "spread": 224,
+        "p05": 31,
+        "p95": 255,
+        "samples": 1488,
+        "reached": 0,
+        "bypassed": 1,
+        "written": 1471,
+        "outside": 0,
+        "protectedPixels": 0,
+        "outputSha256": "08d3712558580550665e3b7c85c330de81ec8fd47ab1bab02c92cd0eb31617e7",
+        "nativeExact": true,
+        "elapsedMs": 4,
+        "baselineSpread": 224,
+        "baselineOutputSha256": "08d3712558580550665e3b7c85c330de81ec8fd47ab1bab02c92cd0eb31617e7",
+        "byteIdentical": true,
+        "baselineElapsedMs": 5
+      },
+      {
+        "name": "wood",
+        "photo": "smb/lockers-1000/65-18-43361RO_f.jpg",
+        "size": [
+          1000,
+          1000
+        ],
+        "photoSha256": "c9545b3fa8b3f4ea914a905697d004aa6445316f78e74ef743f101c691db0215",
+        "roi": {
+          "x": 410,
+          "y": 355,
+          "width": 155,
+          "height": 110
+        },
+        "target": {
+          "left": 4500,
+          "top": 3950,
+          "right": 5250,
+          "bottom": 4250
+        },
+        "fit": "contain",
+        "measuredPanel": false,
+        "quads": [
+          {
+            "x": 46,
+            "y": 43
+          },
+          {
+            "x": 108,
+            "y": 43
+          },
+          {
+            "x": 108,
+            "y": 67
+          },
+          {
+            "x": 46,
+            "y": 67
+          }
+        ],
+        "spread": 224,
+        "p05": 31,
+        "p95": 255,
+        "samples": 1488,
+        "reached": 0,
+        "bypassed": 1,
+        "written": 1471,
+        "outside": 0,
+        "protectedPixels": 0,
+        "outputSha256": "08d3712558580550665e3b7c85c330de81ec8fd47ab1bab02c92cd0eb31617e7",
+        "nativeExact": true,
+        "elapsedMs": 4,
+        "baselineSpread": 224,
+        "baselineOutputSha256": "08d3712558580550665e3b7c85c330de81ec8fd47ab1bab02c92cd0eb31617e7",
+        "byteIdentical": true,
+        "baselineElapsedMs": 4
+      },
+      {
+        "name": "mailbox",
+        "photo": "smb/mailboxes/05-vertical-mailbox-3-doors-surface-mounted-usps-access.jpg",
+        "size": [
+          1000,
+          1000
+        ],
+        "photoSha256": "46d9277b5455bb28d435c5af0bf3acf97b4fba8195c251921d374eaacb30b04f",
+        "roi": {
+          "x": 415,
+          "y": 512,
+          "width": 158,
+          "height": 112
+        },
+        "target": {
+          "left": 4550,
+          "top": 5520,
+          "right": 5330,
+          "bottom": 5832
+        },
+        "fit": "mark",
+        "measuredPanel": false,
+        "quads": [
+          {
+            "x": 45,
+            "y": 43
+          },
+          {
+            "x": 112,
+            "y": 43
+          },
+          {
+            "x": 112,
+            "y": 69
+          },
+          {
+            "x": 45,
+            "y": 69
+          }
+        ],
+        "spread": 17,
+        "p05": 238,
+        "p95": 255,
+        "samples": 1742,
+        "reached": 0,
+        "bypassed": 1,
+        "written": 1742,
+        "outside": 0,
+        "protectedPixels": 0,
+        "outputSha256": "eb77232e763865b2011cf10d10aad81f9c4cfd5e8c4db3d791d5b0abb9c223ea",
+        "nativeExact": true,
+        "elapsedMs": 6,
+        "baselineSpread": 17,
+        "baselineOutputSha256": "eb77232e763865b2011cf10d10aad81f9c4cfd5e8c4db3d791d5b0abb9c223ea",
+        "byteIdentical": true,
+        "baselineElapsedMs": 4
+      },
+      {
+        "name": "mailbox",
+        "photo": "smb/mailboxes/05-vertical-mailbox-3-doors-surface-mounted-usps-access.jpg",
+        "size": [
+          1000,
+          1000
+        ],
+        "photoSha256": "46d9277b5455bb28d435c5af0bf3acf97b4fba8195c251921d374eaacb30b04f",
+        "roi": {
+          "x": 415,
+          "y": 512,
+          "width": 158,
+          "height": 112
+        },
+        "target": {
+          "left": 4550,
+          "top": 5520,
+          "right": 5330,
+          "bottom": 5832
+        },
+        "fit": "contain",
+        "measuredPanel": false,
+        "quads": [
+          {
+            "x": 45,
+            "y": 43
+          },
+          {
+            "x": 112,
+            "y": 43
+          },
+          {
+            "x": 112,
+            "y": 69
+          },
+          {
+            "x": 45,
+            "y": 69
+          }
+        ],
+        "spread": 17,
+        "p05": 238,
+        "p95": 255,
+        "samples": 1742,
+        "reached": 0,
+        "bypassed": 1,
+        "written": 1742,
+        "outside": 0,
+        "protectedPixels": 0,
+        "outputSha256": "eb77232e763865b2011cf10d10aad81f9c4cfd5e8c4db3d791d5b0abb9c223ea",
+        "nativeExact": true,
+        "elapsedMs": 4,
+        "baselineSpread": 17,
+        "baselineOutputSha256": "eb77232e763865b2011cf10d10aad81f9c4cfd5e8c4db3d791d5b0abb9c223ea",
+        "byteIdentical": true,
+        "baselineElapsedMs": 5
+      },
+      {
+        "name": "29-41361SW",
+        "photo": "smb/lockers-1000/29-41361SW_f.jpg",
+        "size": [
+          1000,
+          1000
+        ],
+        "photoSha256": "efd7fa42c18e390ce07cfb05e2796294f2219ad2effb4bf17f1f26ba1eb6fbef",
+        "roi": {
+          "x": 460,
+          "y": 470,
+          "width": 160,
+          "height": 112
+        },
+        "target": {
+          "left": 5000,
+          "top": 5100,
+          "right": 5800,
+          "bottom": 5420
+        },
+        "fit": "mark",
+        "measuredPanel": false,
+        "quads": [
+          {
+            "x": 46,
+            "y": 43
+          },
+          {
+            "x": 113,
+            "y": 43
+          },
+          {
+            "x": 113,
+            "y": 69
+          },
+          {
+            "x": 46,
+            "y": 69
+          }
+        ],
+        "spread": 22,
+        "p05": 233,
+        "p95": 255,
+        "samples": 1742,
+        "reached": 0,
+        "bypassed": 1,
+        "written": 1742,
+        "outside": 0,
+        "protectedPixels": 0,
+        "outputSha256": "dd575014d286e93dae8a157c771b62069227b570c34ec61984fd25456b7775de",
+        "nativeExact": true,
+        "elapsedMs": 4,
+        "baselineSpread": 22,
+        "baselineOutputSha256": "dd575014d286e93dae8a157c771b62069227b570c34ec61984fd25456b7775de",
+        "byteIdentical": true,
+        "baselineElapsedMs": 4
+      },
+      {
+        "name": "29-41361SW",
+        "photo": "smb/lockers-1000/29-41361SW_f.jpg",
+        "size": [
+          1000,
+          1000
+        ],
+        "photoSha256": "efd7fa42c18e390ce07cfb05e2796294f2219ad2effb4bf17f1f26ba1eb6fbef",
+        "roi": {
+          "x": 460,
+          "y": 470,
+          "width": 160,
+          "height": 112
+        },
+        "target": {
+          "left": 5000,
+          "top": 5100,
+          "right": 5800,
+          "bottom": 5420
+        },
+        "fit": "contain",
+        "measuredPanel": false,
+        "quads": [
+          {
+            "x": 46,
+            "y": 43
+          },
+          {
+            "x": 113,
+            "y": 43
+          },
+          {
+            "x": 113,
+            "y": 69
+          },
+          {
+            "x": 46,
+            "y": 69
+          }
+        ],
+        "spread": 22,
+        "p05": 233,
+        "p95": 255,
+        "samples": 1742,
+        "reached": 0,
+        "bypassed": 1,
+        "written": 1742,
+        "outside": 0,
+        "protectedPixels": 0,
+        "outputSha256": "dd575014d286e93dae8a157c771b62069227b570c34ec61984fd25456b7775de",
+        "nativeExact": true,
+        "elapsedMs": 4,
+        "baselineSpread": 22,
+        "baselineOutputSha256": "dd575014d286e93dae8a157c771b62069227b570c34ec61984fd25456b7775de",
+        "byteIdentical": true,
+        "baselineElapsedMs": 4
+      },
+      {
+        "name": "01-61362GY-A_f1.jpg",
+        "photo": "smb/lockers-1000/01-61362GY-A_f1.jpg",
+        "size": [
+          1000,
+          1000
+        ],
+        "photoSha256": "35baecaf01359d83fac953cd1e6eef306c48cb9fca8efb8b33ae855c137fe8fc",
+        "roi": {
+          "x": 310,
+          "y": 210,
+          "width": 380,
+          "height": 480
+        },
+        "target": {
+          "left": 3500,
+          "top": 2500,
+          "right": 6500,
+          "bottom": 6500
+        },
+        "fit": "mark",
+        "measuredPanel": false,
+        "quads": [
+          {
+            "x": 49,
+            "y": 183
+          },
+          {
+            "x": 331,
+            "y": 183
+          },
+          {
+            "x": 331,
+            "y": 296
+          },
+          {
+            "x": 49,
+            "y": 296
+          }
+        ],
+        "spread": 72,
+        "p05": 183,
+        "p95": 255,
+        "samples": 31080,
+        "reached": 0,
+        "bypassed": 1,
+        "written": 31838,
+        "outside": 0,
+        "protectedPixels": 0,
+        "outputSha256": "72c1120b1329b87188ca3f99a7bc37494fc6fe3bee5647e9f8842a3b8553ac5e",
+        "nativeExact": true,
+        "elapsedMs": 40,
+        "baselineSpread": 72,
+        "baselineOutputSha256": "72c1120b1329b87188ca3f99a7bc37494fc6fe3bee5647e9f8842a3b8553ac5e",
+        "byteIdentical": true,
+        "baselineElapsedMs": 32
+      },
+      {
+        "name": "01-61362GY-A_f1.jpg",
+        "photo": "smb/lockers-1000/01-61362GY-A_f1.jpg",
+        "size": [
+          1000,
+          1000
+        ],
+        "photoSha256": "35baecaf01359d83fac953cd1e6eef306c48cb9fca8efb8b33ae855c137fe8fc",
+        "roi": {
+          "x": 310,
+          "y": 210,
+          "width": 380,
+          "height": 480
+        },
+        "target": {
+          "left": 3500,
+          "top": 2500,
+          "right": 6500,
+          "bottom": 6500
+        },
+        "fit": "contain",
+        "measuredPanel": false,
+        "quads": [
+          {
+            "x": 49,
+            "y": 183
+          },
+          {
+            "x": 331,
+            "y": 183
+          },
+          {
+            "x": 331,
+            "y": 296
+          },
+          {
+            "x": 49,
+            "y": 296
+          }
+        ],
+        "spread": 72,
+        "p05": 183,
+        "p95": 255,
+        "samples": 31080,
+        "reached": 0,
+        "bypassed": 1,
+        "written": 31838,
+        "outside": 0,
+        "protectedPixels": 0,
+        "outputSha256": "72c1120b1329b87188ca3f99a7bc37494fc6fe3bee5647e9f8842a3b8553ac5e",
+        "nativeExact": true,
+        "elapsedMs": 32,
+        "baselineSpread": 72,
+        "baselineOutputSha256": "72c1120b1329b87188ca3f99a7bc37494fc6fe3bee5647e9f8842a3b8553ac5e",
+        "byteIdentical": true,
+        "baselineElapsedMs": 28
+      },
+      {
+        "name": "02-62362TN-A_f.jpg",
+        "photo": "smb/lockers-1000/02-62362TN-A_f.jpg",
+        "size": [
+          1000,
+          1000
+        ],
+        "photoSha256": "c6b5104b20df446e4a3ca4756204ead7350039bf635b8de846f366f35995e264",
+        "roi": {
+          "x": 310,
+          "y": 210,
+          "width": 380,
+          "height": 480
+        },
+        "target": {
+          "left": 3500,
+          "top": 2500,
+          "right": 6500,
+          "bottom": 6500
+        },
+        "fit": "mark",
+        "measuredPanel": false,
+        "quads": [
+          {
+            "x": 49,
+            "y": 183
+          },
+          {
+            "x": 331,
+            "y": 183
+          },
+          {
+            "x": 331,
+            "y": 296
+          },
+          {
+            "x": 49,
+            "y": 296
+          }
+        ],
+        "spread": 18,
+        "p05": 237,
+        "p95": 255,
+        "samples": 31080,
+        "reached": 0,
+        "bypassed": 1,
+        "written": 31862,
+        "outside": 0,
+        "protectedPixels": 0,
+        "outputSha256": "befa2449ac1c6402629180b216604e5028fc2388eb661cb013a8dfa4e02cba9c",
+        "nativeExact": true,
+        "elapsedMs": 35,
+        "baselineSpread": 18,
+        "baselineOutputSha256": "befa2449ac1c6402629180b216604e5028fc2388eb661cb013a8dfa4e02cba9c",
+        "byteIdentical": true,
+        "baselineElapsedMs": 29
+      },
+      {
+        "name": "02-62362TN-A_f.jpg",
+        "photo": "smb/lockers-1000/02-62362TN-A_f.jpg",
+        "size": [
+          1000,
+          1000
+        ],
+        "photoSha256": "c6b5104b20df446e4a3ca4756204ead7350039bf635b8de846f366f35995e264",
+        "roi": {
+          "x": 310,
+          "y": 210,
+          "width": 380,
+          "height": 480
+        },
+        "target": {
+          "left": 3500,
+          "top": 2500,
+          "right": 6500,
+          "bottom": 6500
+        },
+        "fit": "contain",
+        "measuredPanel": false,
+        "quads": [
+          {
+            "x": 49,
+            "y": 183
+          },
+          {
+            "x": 331,
+            "y": 183
+          },
+          {
+            "x": 331,
+            "y": 296
+          },
+          {
+            "x": 49,
+            "y": 296
+          }
+        ],
+        "spread": 18,
+        "p05": 237,
+        "p95": 255,
+        "samples": 31080,
+        "reached": 0,
+        "bypassed": 1,
+        "written": 31862,
+        "outside": 0,
+        "protectedPixels": 0,
+        "outputSha256": "befa2449ac1c6402629180b216604e5028fc2388eb661cb013a8dfa4e02cba9c",
+        "nativeExact": true,
+        "elapsedMs": 33,
+        "baselineSpread": 18,
+        "baselineOutputSha256": "befa2449ac1c6402629180b216604e5028fc2388eb661cb013a8dfa4e02cba9c",
+        "byteIdentical": true,
+        "baselineElapsedMs": 29
+      },
+      {
+        "name": "03-63362BL-A_f1.jpg",
+        "photo": "smb/lockers-1000/03-63362BL-A_f1.jpg",
+        "size": [
+          1000,
+          1000
+        ],
+        "photoSha256": "36a545f0db44a77ea6dbb0babde57befd0efa1779847d39a11c6e9179c365565",
+        "roi": {
+          "x": 310,
+          "y": 210,
+          "width": 380,
+          "height": 480
+        },
+        "target": {
+          "left": 3500,
+          "top": 2500,
+          "right": 6500,
+          "bottom": 6500
+        },
+        "fit": "mark",
+        "measuredPanel": false,
+        "quads": [
+          {
+            "x": 49,
+            "y": 183
+          },
+          {
+            "x": 331,
+            "y": 183
+          },
+          {
+            "x": 331,
+            "y": 296
+          },
+          {
+            "x": 49,
+            "y": 296
+          }
+        ],
+        "spread": 35,
+        "p05": 220,
+        "p95": 255,
+        "samples": 31080,
+        "reached": 0,
+        "bypassed": 1,
+        "written": 31823,
+        "outside": 0,
+        "protectedPixels": 0,
+        "outputSha256": "d033f535fb7bf49b33fff9d62388c09ced850a65e723fd9c7d6c5e7ddbed127c",
+        "nativeExact": true,
+        "elapsedMs": 35,
+        "baselineSpread": 35,
+        "baselineOutputSha256": "d033f535fb7bf49b33fff9d62388c09ced850a65e723fd9c7d6c5e7ddbed127c",
+        "byteIdentical": true,
+        "baselineElapsedMs": 30
+      },
+      {
+        "name": "03-63362BL-A_f1.jpg",
+        "photo": "smb/lockers-1000/03-63362BL-A_f1.jpg",
+        "size": [
+          1000,
+          1000
+        ],
+        "photoSha256": "36a545f0db44a77ea6dbb0babde57befd0efa1779847d39a11c6e9179c365565",
+        "roi": {
+          "x": 310,
+          "y": 210,
+          "width": 380,
+          "height": 480
+        },
+        "target": {
+          "left": 3500,
+          "top": 2500,
+          "right": 6500,
+          "bottom": 6500
+        },
+        "fit": "contain",
+        "measuredPanel": false,
+        "quads": [
+          {
+            "x": 49,
+            "y": 183
+          },
+          {
+            "x": 331,
+            "y": 183
+          },
+          {
+            "x": 331,
+            "y": 296
+          },
+          {
+            "x": 49,
+            "y": 296
+          }
+        ],
+        "spread": 35,
+        "p05": 220,
+        "p95": 255,
+        "samples": 31080,
+        "reached": 0,
+        "bypassed": 1,
+        "written": 31823,
+        "outside": 0,
+        "protectedPixels": 0,
+        "outputSha256": "d033f535fb7bf49b33fff9d62388c09ced850a65e723fd9c7d6c5e7ddbed127c",
+        "nativeExact": true,
+        "elapsedMs": 37,
+        "baselineSpread": 35,
+        "baselineOutputSha256": "d033f535fb7bf49b33fff9d62388c09ced850a65e723fd9c7d6c5e7ddbed127c",
+        "byteIdentical": true,
+        "baselineElapsedMs": 31
+      },
+      {
+        "name": "05-66362GY-A_f.jpg",
+        "photo": "smb/lockers-1000/05-66362GY-A_f.jpg",
+        "size": [
+          1000,
+          1000
+        ],
+        "photoSha256": "2c8cc9ac884c343e1f93f2e3cf50de60534a8849d0559ff3e46fd33940085b82",
+        "roi": {
+          "x": 310,
+          "y": 210,
+          "width": 380,
+          "height": 480
+        },
+        "target": {
+          "left": 3500,
+          "top": 2500,
+          "right": 6500,
+          "bottom": 6500
+        },
+        "fit": "mark",
+        "measuredPanel": false,
+        "quads": [
+          {
+            "x": 49,
+            "y": 183
+          },
+          {
+            "x": 331,
+            "y": 183
+          },
+          {
+            "x": 331,
+            "y": 296
+          },
+          {
+            "x": 49,
+            "y": 296
+          }
+        ],
+        "spread": 16,
+        "p05": 239,
+        "p95": 255,
+        "samples": 31080,
+        "reached": 0,
+        "bypassed": 1,
+        "written": 31849,
+        "outside": 0,
+        "protectedPixels": 0,
+        "outputSha256": "d9920181e131376aa078a9ebd423a18b1fc15bdc906e439691d9f2fb261327da",
+        "nativeExact": true,
+        "elapsedMs": 34,
+        "baselineSpread": 16,
+        "baselineOutputSha256": "d9920181e131376aa078a9ebd423a18b1fc15bdc906e439691d9f2fb261327da",
+        "byteIdentical": true,
+        "baselineElapsedMs": 27
+      },
+      {
+        "name": "05-66362GY-A_f.jpg",
+        "photo": "smb/lockers-1000/05-66362GY-A_f.jpg",
+        "size": [
+          1000,
+          1000
+        ],
+        "photoSha256": "2c8cc9ac884c343e1f93f2e3cf50de60534a8849d0559ff3e46fd33940085b82",
+        "roi": {
+          "x": 310,
+          "y": 210,
+          "width": 380,
+          "height": 480
+        },
+        "target": {
+          "left": 3500,
+          "top": 2500,
+          "right": 6500,
+          "bottom": 6500
+        },
+        "fit": "contain",
+        "measuredPanel": false,
+        "quads": [
+          {
+            "x": 49,
+            "y": 183
+          },
+          {
+            "x": 331,
+            "y": 183
+          },
+          {
+            "x": 331,
+            "y": 296
+          },
+          {
+            "x": 49,
+            "y": 296
+          }
+        ],
+        "spread": 16,
+        "p05": 239,
+        "p95": 255,
+        "samples": 31080,
+        "reached": 0,
+        "bypassed": 1,
+        "written": 31849,
+        "outside": 0,
+        "protectedPixels": 0,
+        "outputSha256": "d9920181e131376aa078a9ebd423a18b1fc15bdc906e439691d9f2fb261327da",
+        "nativeExact": true,
+        "elapsedMs": 31,
+        "baselineSpread": 16,
+        "baselineOutputSha256": "d9920181e131376aa078a9ebd423a18b1fc15bdc906e439691d9f2fb261327da",
+        "byteIdentical": true,
+        "baselineElapsedMs": 27
+      },
+      {
+        "name": "06-66016TN-A_f.jpg",
+        "photo": "smb/lockers-1000/06-66016TN-A_f.jpg",
+        "size": [
+          1000,
+          1000
+        ],
+        "photoSha256": "15f933c34a024441f1ee93ed1bbc9af1f33e6b9b47b40389746874f549d7c982",
+        "roi": {
+          "x": 310,
+          "y": 210,
+          "width": 380,
+          "height": 480
+        },
+        "target": {
+          "left": 3500,
+          "top": 2500,
+          "right": 6500,
+          "bottom": 6500
+        },
+        "fit": "mark",
+        "measuredPanel": false,
+        "quads": [
+          {
+            "x": 49,
+            "y": 183
+          },
+          {
+            "x": 331,
+            "y": 183
+          },
+          {
+            "x": 331,
+            "y": 296
+          },
+          {
+            "x": 49,
+            "y": 296
+          }
+        ],
+        "spread": 0,
+        "p05": 250,
+        "p95": 250,
+        "samples": 31080,
+        "reached": 0,
+        "bypassed": 1,
+        "written": 31866,
+        "outside": 0,
+        "protectedPixels": 0,
+        "outputSha256": "d928d757e915ae0ed40196bc3eefba44ecebfc6242d62a5793b287ac71dea3da",
+        "nativeExact": true,
+        "elapsedMs": 30,
+        "baselineSpread": 0,
+        "baselineOutputSha256": "d928d757e915ae0ed40196bc3eefba44ecebfc6242d62a5793b287ac71dea3da",
+        "byteIdentical": true,
+        "baselineElapsedMs": 27
+      },
+      {
+        "name": "06-66016TN-A_f.jpg",
+        "photo": "smb/lockers-1000/06-66016TN-A_f.jpg",
+        "size": [
+          1000,
+          1000
+        ],
+        "photoSha256": "15f933c34a024441f1ee93ed1bbc9af1f33e6b9b47b40389746874f549d7c982",
+        "roi": {
+          "x": 310,
+          "y": 210,
+          "width": 380,
+          "height": 480
+        },
+        "target": {
+          "left": 3500,
+          "top": 2500,
+          "right": 6500,
+          "bottom": 6500
+        },
+        "fit": "contain",
+        "measuredPanel": false,
+        "quads": [
+          {
+            "x": 49,
+            "y": 183
+          },
+          {
+            "x": 331,
+            "y": 183
+          },
+          {
+            "x": 331,
+            "y": 296
+          },
+          {
+            "x": 49,
+            "y": 296
+          }
+        ],
+        "spread": 0,
+        "p05": 250,
+        "p95": 250,
+        "samples": 31080,
+        "reached": 0,
+        "bypassed": 1,
+        "written": 31866,
+        "outside": 0,
+        "protectedPixels": 0,
+        "outputSha256": "d928d757e915ae0ed40196bc3eefba44ecebfc6242d62a5793b287ac71dea3da",
+        "nativeExact": true,
+        "elapsedMs": 27,
+        "baselineSpread": 0,
+        "baselineOutputSha256": "d928d757e915ae0ed40196bc3eefba44ecebfc6242d62a5793b287ac71dea3da",
+        "byteIdentical": true,
+        "baselineElapsedMs": 26
+      },
+      {
+        "name": "07-51365GY-A_f.jpg",
+        "photo": "smb/lockers-1000/07-51365GY-A_f.jpg",
+        "size": [
+          1000,
+          1000
+        ],
+        "photoSha256": "f5c007edc17038e2ad0d49c5a76508dcdfd8e865c8e0c23ca2c7c65c0d734151",
+        "roi": {
+          "x": 310,
+          "y": 210,
+          "width": 380,
+          "height": 480
+        },
+        "target": {
+          "left": 3500,
+          "top": 2500,
+          "right": 6500,
+          "bottom": 6500
+        },
+        "fit": "mark",
+        "measuredPanel": false,
+        "quads": [
+          {
+            "x": 49,
+            "y": 183
+          },
+          {
+            "x": 331,
+            "y": 183
+          },
+          {
+            "x": 331,
+            "y": 296
+          },
+          {
+            "x": 49,
+            "y": 296
+          }
+        ],
+        "spread": 70,
+        "p05": 185,
+        "p95": 255,
+        "samples": 31080,
+        "reached": 0,
+        "bypassed": 1,
+        "written": 31844,
+        "outside": 0,
+        "protectedPixels": 0,
+        "outputSha256": "f7e5c6592f8fe7d6ab79cdb54e5d72241724b4506df3be80d38e10a1a70ccf5b",
+        "nativeExact": true,
+        "elapsedMs": 33,
+        "baselineSpread": 70,
+        "baselineOutputSha256": "f7e5c6592f8fe7d6ab79cdb54e5d72241724b4506df3be80d38e10a1a70ccf5b",
+        "byteIdentical": true,
+        "baselineElapsedMs": 28
+      },
+      {
+        "name": "07-51365GY-A_f.jpg",
+        "photo": "smb/lockers-1000/07-51365GY-A_f.jpg",
+        "size": [
+          1000,
+          1000
+        ],
+        "photoSha256": "f5c007edc17038e2ad0d49c5a76508dcdfd8e865c8e0c23ca2c7c65c0d734151",
+        "roi": {
+          "x": 310,
+          "y": 210,
+          "width": 380,
+          "height": 480
+        },
+        "target": {
+          "left": 3500,
+          "top": 2500,
+          "right": 6500,
+          "bottom": 6500
+        },
+        "fit": "contain",
+        "measuredPanel": false,
+        "quads": [
+          {
+            "x": 49,
+            "y": 183
+          },
+          {
+            "x": 331,
+            "y": 183
+          },
+          {
+            "x": 331,
+            "y": 296
+          },
+          {
+            "x": 49,
+            "y": 296
+          }
+        ],
+        "spread": 70,
+        "p05": 185,
+        "p95": 255,
+        "samples": 31080,
+        "reached": 0,
+        "bypassed": 1,
+        "written": 31844,
+        "outside": 0,
+        "protectedPixels": 0,
+        "outputSha256": "f7e5c6592f8fe7d6ab79cdb54e5d72241724b4506df3be80d38e10a1a70ccf5b",
+        "nativeExact": true,
+        "elapsedMs": 30,
+        "baselineSpread": 70,
+        "baselineOutputSha256": "f7e5c6592f8fe7d6ab79cdb54e5d72241724b4506df3be80d38e10a1a70ccf5b",
+        "byteIdentical": true,
+        "baselineElapsedMs": 28
+      },
+      {
+        "name": "08-52365TN-A_f1.jpg",
+        "photo": "smb/lockers-1000/08-52365TN-A_f1.jpg",
+        "size": [
+          1000,
+          1000
+        ],
+        "photoSha256": "acd5a73e7dc572a975dfcf00fd6660e50b5d5c1951d6d57cbe0010b124633e2c",
+        "roi": {
+          "x": 310,
+          "y": 210,
+          "width": 380,
+          "height": 480
+        },
+        "target": {
+          "left": 3500,
+          "top": 2500,
+          "right": 6500,
+          "bottom": 6500
+        },
+        "fit": "mark",
+        "measuredPanel": false,
+        "quads": [
+          {
+            "x": 49,
+            "y": 183
+          },
+          {
+            "x": 331,
+            "y": 183
+          },
+          {
+            "x": 331,
+            "y": 296
+          },
+          {
+            "x": 49,
+            "y": 296
+          }
+        ],
+        "spread": 15,
+        "p05": 240,
+        "p95": 255,
+        "samples": 31080,
+        "reached": 0,
+        "bypassed": 1,
+        "written": 31865,
+        "outside": 0,
+        "protectedPixels": 0,
+        "outputSha256": "66f711abad8ae1dadfe6a8112cf8d675c59081ee7d111766e9dbf89b6b645091",
+        "nativeExact": true,
+        "elapsedMs": 34,
+        "baselineSpread": 15,
+        "baselineOutputSha256": "66f711abad8ae1dadfe6a8112cf8d675c59081ee7d111766e9dbf89b6b645091",
+        "byteIdentical": true,
+        "baselineElapsedMs": 27
+      },
+      {
+        "name": "08-52365TN-A_f1.jpg",
+        "photo": "smb/lockers-1000/08-52365TN-A_f1.jpg",
+        "size": [
+          1000,
+          1000
+        ],
+        "photoSha256": "acd5a73e7dc572a975dfcf00fd6660e50b5d5c1951d6d57cbe0010b124633e2c",
+        "roi": {
+          "x": 310,
+          "y": 210,
+          "width": 380,
+          "height": 480
+        },
+        "target": {
+          "left": 3500,
+          "top": 2500,
+          "right": 6500,
+          "bottom": 6500
+        },
+        "fit": "contain",
+        "measuredPanel": false,
+        "quads": [
+          {
+            "x": 49,
+            "y": 183
+          },
+          {
+            "x": 331,
+            "y": 183
+          },
+          {
+            "x": 331,
+            "y": 296
+          },
+          {
+            "x": 49,
+            "y": 296
+          }
+        ],
+        "spread": 15,
+        "p05": 240,
+        "p95": 255,
+        "samples": 31080,
+        "reached": 0,
+        "bypassed": 1,
+        "written": 31865,
+        "outside": 0,
+        "protectedPixels": 0,
+        "outputSha256": "66f711abad8ae1dadfe6a8112cf8d675c59081ee7d111766e9dbf89b6b645091",
+        "nativeExact": true,
+        "elapsedMs": 32,
+        "baselineSpread": 15,
+        "baselineOutputSha256": "66f711abad8ae1dadfe6a8112cf8d675c59081ee7d111766e9dbf89b6b645091",
+        "byteIdentical": true,
+        "baselineElapsedMs": 29
+      },
+      {
+        "name": "09-53365BL-A_f1.jpg",
+        "photo": "smb/lockers-1000/09-53365BL-A_f1.jpg",
+        "size": [
+          1000,
+          1000
+        ],
+        "photoSha256": "a1e000b68e03219c11b11e86ea7a3890d0b9849ca7f104fbdb301af873775bce",
+        "roi": {
+          "x": 310,
+          "y": 210,
+          "width": 380,
+          "height": 480
+        },
+        "target": {
+          "left": 3500,
+          "top": 2500,
+          "right": 6500,
+          "bottom": 6500
+        },
+        "fit": "mark",
+        "measuredPanel": false,
+        "quads": [
+          {
+            "x": 49,
+            "y": 183
+          },
+          {
+            "x": 331,
+            "y": 183
+          },
+          {
+            "x": 331,
+            "y": 296
+          },
+          {
+            "x": 49,
+            "y": 296
+          }
+        ],
+        "spread": 35,
+        "p05": 220,
+        "p95": 255,
+        "samples": 31080,
+        "reached": 0,
+        "bypassed": 1,
+        "written": 31826,
+        "outside": 0,
+        "protectedPixels": 0,
+        "outputSha256": "3c0af9850319c6730585de2a81137134d5a4c23c0cb4e6025f044948c3189171",
+        "nativeExact": true,
+        "elapsedMs": 36,
+        "baselineSpread": 35,
+        "baselineOutputSha256": "3c0af9850319c6730585de2a81137134d5a4c23c0cb4e6025f044948c3189171",
+        "byteIdentical": true,
+        "baselineElapsedMs": 34
+      },
+      {
+        "name": "09-53365BL-A_f1.jpg",
+        "photo": "smb/lockers-1000/09-53365BL-A_f1.jpg",
+        "size": [
+          1000,
+          1000
+        ],
+        "photoSha256": "a1e000b68e03219c11b11e86ea7a3890d0b9849ca7f104fbdb301af873775bce",
+        "roi": {
+          "x": 310,
+          "y": 210,
+          "width": 380,
+          "height": 480
+        },
+        "target": {
+          "left": 3500,
+          "top": 2500,
+          "right": 6500,
+          "bottom": 6500
+        },
+        "fit": "contain",
+        "measuredPanel": false,
+        "quads": [
+          {
+            "x": 49,
+            "y": 183
+          },
+          {
+            "x": 331,
+            "y": 183
+          },
+          {
+            "x": 331,
+            "y": 296
+          },
+          {
+            "x": 49,
+            "y": 296
+          }
+        ],
+        "spread": 35,
+        "p05": 220,
+        "p95": 255,
+        "samples": 31080,
+        "reached": 0,
+        "bypassed": 1,
+        "written": 31826,
+        "outside": 0,
+        "protectedPixels": 0,
+        "outputSha256": "3c0af9850319c6730585de2a81137134d5a4c23c0cb4e6025f044948c3189171",
+        "nativeExact": true,
+        "elapsedMs": 39,
+        "baselineSpread": 35,
+        "baselineOutputSha256": "3c0af9850319c6730585de2a81137134d5a4c23c0cb4e6025f044948c3189171",
+        "byteIdentical": true,
+        "baselineElapsedMs": 30
+      },
+      {
+        "name": "18-aluminum-mailbox-6-doors-standard-system.jpg",
+        "photo": "smb/mailboxes/18-aluminum-mailbox-6-doors-standard-system.jpg",
+        "size": [
+          1000,
+          1000
+        ],
+        "photoSha256": "509f387667dbd73ac4235c8cfc209780d56efef028e91758a0efc0cbeeb10763",
+        "roi": {
+          "x": 310,
+          "y": 210,
+          "width": 380,
+          "height": 480
+        },
+        "target": {
+          "left": 3500,
+          "top": 2500,
+          "right": 6500,
+          "bottom": 6500
+        },
+        "fit": "mark",
+        "measuredPanel": false,
+        "quads": [
+          {
+            "x": 49,
+            "y": 183
+          },
+          {
+            "x": 331,
+            "y": 183
+          },
+          {
+            "x": 331,
+            "y": 296
+          },
+          {
+            "x": 49,
+            "y": 296
+          }
+        ],
+        "spread": 12,
+        "p05": 243,
+        "p95": 255,
+        "samples": 31080,
+        "reached": 0,
+        "bypassed": 1,
+        "written": 31847,
+        "outside": 0,
+        "protectedPixels": 0,
+        "outputSha256": "82309bab30d7c5bb1a12839c58c5e09663b00ffac93dc3f2f2b9ad9db45ca204",
+        "nativeExact": true,
+        "elapsedMs": 34,
+        "baselineSpread": 12,
+        "baselineOutputSha256": "82309bab30d7c5bb1a12839c58c5e09663b00ffac93dc3f2f2b9ad9db45ca204",
+        "byteIdentical": true,
+        "baselineElapsedMs": 28
+      },
+      {
+        "name": "18-aluminum-mailbox-6-doors-standard-system.jpg",
+        "photo": "smb/mailboxes/18-aluminum-mailbox-6-doors-standard-system.jpg",
+        "size": [
+          1000,
+          1000
+        ],
+        "photoSha256": "509f387667dbd73ac4235c8cfc209780d56efef028e91758a0efc0cbeeb10763",
+        "roi": {
+          "x": 310,
+          "y": 210,
+          "width": 380,
+          "height": 480
+        },
+        "target": {
+          "left": 3500,
+          "top": 2500,
+          "right": 6500,
+          "bottom": 6500
+        },
+        "fit": "contain",
+        "measuredPanel": false,
+        "quads": [
+          {
+            "x": 49,
+            "y": 183
+          },
+          {
+            "x": 331,
+            "y": 183
+          },
+          {
+            "x": 331,
+            "y": 296
+          },
+          {
+            "x": 49,
+            "y": 296
+          }
+        ],
+        "spread": 12,
+        "p05": 243,
+        "p95": 255,
+        "samples": 31080,
+        "reached": 0,
+        "bypassed": 1,
+        "written": 31847,
+        "outside": 0,
+        "protectedPixels": 0,
+        "outputSha256": "82309bab30d7c5bb1a12839c58c5e09663b00ffac93dc3f2f2b9ad9db45ca204",
+        "nativeExact": true,
+        "elapsedMs": 29,
+        "baselineSpread": 12,
+        "baselineOutputSha256": "82309bab30d7c5bb1a12839c58c5e09663b00ffac93dc3f2f2b9ad9db45ca204",
+        "byteIdentical": true,
+        "baselineElapsedMs": 28
+      },
+      {
+        "name": "13-vertical-mailbox-6-doors-recessed-mounted-usps-access.jpg",
+        "photo": "smb/mailboxes/13-vertical-mailbox-6-doors-recessed-mounted-usps-access.jpg",
+        "size": [
+          1000,
+          1000
+        ],
+        "photoSha256": "74f78372c19350bcaf69c2d9005927f3d8c9818eb42e1bae6d5f582a85636731",
+        "roi": {
+          "x": 310,
+          "y": 210,
+          "width": 380,
+          "height": 480
+        },
+        "target": {
+          "left": 3500,
+          "top": 2500,
+          "right": 6500,
+          "bottom": 6500
+        },
+        "fit": "mark",
+        "measuredPanel": false,
+        "quads": [
+          {
+            "x": 49,
+            "y": 183
+          },
+          {
+            "x": 331,
+            "y": 183
+          },
+          {
+            "x": 331,
+            "y": 296
+          },
+          {
+            "x": 49,
+            "y": 296
+          }
+        ],
+        "spread": 17,
+        "p05": 238,
+        "p95": 255,
+        "samples": 31080,
+        "reached": 0,
+        "bypassed": 1,
+        "written": 31866,
+        "outside": 0,
+        "protectedPixels": 0,
+        "outputSha256": "b87893477503b24e436e11db5c51fca345f4fa5b0c9584608a1c1e18c6466b61",
+        "nativeExact": true,
+        "elapsedMs": 31,
+        "baselineSpread": 17,
+        "baselineOutputSha256": "b87893477503b24e436e11db5c51fca345f4fa5b0c9584608a1c1e18c6466b61",
+        "byteIdentical": true,
+        "baselineElapsedMs": 26
+      },
+      {
+        "name": "13-vertical-mailbox-6-doors-recessed-mounted-usps-access.jpg",
+        "photo": "smb/mailboxes/13-vertical-mailbox-6-doors-recessed-mounted-usps-access.jpg",
+        "size": [
+          1000,
+          1000
+        ],
+        "photoSha256": "74f78372c19350bcaf69c2d9005927f3d8c9818eb42e1bae6d5f582a85636731",
+        "roi": {
+          "x": 310,
+          "y": 210,
+          "width": 380,
+          "height": 480
+        },
+        "target": {
+          "left": 3500,
+          "top": 2500,
+          "right": 6500,
+          "bottom": 6500
+        },
+        "fit": "contain",
+        "measuredPanel": false,
+        "quads": [
+          {
+            "x": 49,
+            "y": 183
+          },
+          {
+            "x": 331,
+            "y": 183
+          },
+          {
+            "x": 331,
+            "y": 296
+          },
+          {
+            "x": 49,
+            "y": 296
+          }
+        ],
+        "spread": 17,
+        "p05": 238,
+        "p95": 255,
+        "samples": 31080,
+        "reached": 0,
+        "bypassed": 1,
+        "written": 31866,
+        "outside": 0,
+        "protectedPixels": 0,
+        "outputSha256": "b87893477503b24e436e11db5c51fca345f4fa5b0c9584608a1c1e18c6466b61",
+        "nativeExact": true,
+        "elapsedMs": 35,
+        "baselineSpread": 17,
+        "baselineOutputSha256": "b87893477503b24e436e11db5c51fca345f4fa5b0c9584608a1c1e18c6466b61",
+        "byteIdentical": true,
+        "baselineElapsedMs": 26
+      },
+      {
+        "name": "wood-door-grain",
+        "photo": "smb/lockers-1000/65-18-43361RO_f.jpg",
+        "size": [
+          1000,
+          1000
+        ],
+        "photoSha256": "c9545b3fa8b3f4ea914a905697d004aa6445316f78e74ef743f101c691db0215",
+        "roi": {
+          "x": 500,
+          "y": 310,
+          "width": 160,
+          "height": 112
+        },
+        "target": {
+          "left": 5400,
+          "top": 3500,
+          "right": 6200,
+          "bottom": 3820
+        },
+        "fit": "mark",
+        "measuredPanel": false,
+        "quads": [
+          {
+            "x": 46,
+            "y": 43
+          },
+          {
+            "x": 113,
+            "y": 43
+          },
+          {
+            "x": 113,
+            "y": 69
+          },
+          {
+            "x": 46,
+            "y": 69
+          }
+        ],
+        "spread": 19,
+        "p05": 236,
+        "p95": 255,
+        "samples": 1742,
+        "reached": 0,
+        "bypassed": 1,
+        "written": 1742,
+        "outside": 0,
+        "protectedPixels": 0,
+        "outputSha256": "2b8f44cf6ef8c6653d5cb1e5585d19ea2dc2b675322c56fa8ad09c18e4dccc20",
+        "nativeExact": true,
+        "elapsedMs": 4,
+        "baselineSpread": 19,
+        "baselineOutputSha256": "2b8f44cf6ef8c6653d5cb1e5585d19ea2dc2b675322c56fa8ad09c18e4dccc20",
+        "byteIdentical": true,
+        "baselineElapsedMs": 4
+      },
+      {
+        "name": "wood-door-grain",
+        "photo": "smb/lockers-1000/65-18-43361RO_f.jpg",
+        "size": [
+          1000,
+          1000
+        ],
+        "photoSha256": "c9545b3fa8b3f4ea914a905697d004aa6445316f78e74ef743f101c691db0215",
+        "roi": {
+          "x": 500,
+          "y": 310,
+          "width": 160,
+          "height": 112
+        },
+        "target": {
+          "left": 5400,
+          "top": 3500,
+          "right": 6200,
+          "bottom": 3820
+        },
+        "fit": "contain",
+        "measuredPanel": false,
+        "quads": [
+          {
+            "x": 46,
+            "y": 43
+          },
+          {
+            "x": 113,
+            "y": 43
+          },
+          {
+            "x": 113,
+            "y": 69
+          },
+          {
+            "x": 46,
+            "y": 69
+          }
+        ],
+        "spread": 19,
+        "p05": 236,
+        "p95": 255,
+        "samples": 1742,
+        "reached": 0,
+        "bypassed": 1,
+        "written": 1742,
+        "outside": 0,
+        "protectedPixels": 0,
+        "outputSha256": "2b8f44cf6ef8c6653d5cb1e5585d19ea2dc2b675322c56fa8ad09c18e4dccc20",
+        "nativeExact": true,
+        "elapsedMs": 5,
+        "baselineSpread": 19,
+        "baselineOutputSha256": "2b8f44cf6ef8c6653d5cb1e5585d19ea2dc2b675322c56fa8ad09c18e4dccc20",
+        "byteIdentical": true,
+        "baselineElapsedMs": 4
+      },
+      {
+        "name": "scoped-one-door",
+        "photo": "smb/lockers/60-Business_Lockers2.jpg",
+        "size": [
+          1742,
+          1067
+        ],
+        "photoSha256": "3f4ab7334001d5f095f2ac0fc6fa3744bec7f9ae15c25629a8538c04fbac4103",
+        "roi": {
+          "x": 525,
+          "y": 317,
+          "width": 139,
+          "height": 104
+        },
+        "target": {
+          "left": 3244,
+          "top": 3350,
+          "right": 3582,
+          "bottom": 3570
+        },
+        "fit": "mark",
+        "measuredPanel": false,
+        "quads": [
+          {
+            "x": 46,
+            "y": 43
+          },
+          {
+            "x": 93,
+            "y": 43
+          },
+          {
+            "x": 93,
+            "y": 61
+          },
+          {
+            "x": 46,
+            "y": 61
+          }
+        ],
+        "spread": 10,
+        "p05": 245,
+        "p95": 255,
+        "samples": 846,
+        "reached": 0,
+        "bypassed": 1,
+        "written": 846,
+        "outside": 0,
+        "protectedPixels": 0,
+        "outputSha256": "d58b6156d2a669e0b4a634af3e11b66724e1da0fabec9e41e32f1ff79dfd6607",
+        "nativeExact": true,
+        "elapsedMs": 2,
+        "baselineSpread": 10,
+        "baselineOutputSha256": "d58b6156d2a669e0b4a634af3e11b66724e1da0fabec9e41e32f1ff79dfd6607",
+        "byteIdentical": true,
+        "baselineElapsedMs": 2
+      },
+      {
+        "name": "scoped-one-door",
+        "photo": "smb/lockers/60-Business_Lockers2.jpg",
+        "size": [
+          1742,
+          1067
+        ],
+        "photoSha256": "3f4ab7334001d5f095f2ac0fc6fa3744bec7f9ae15c25629a8538c04fbac4103",
+        "roi": {
+          "x": 525,
+          "y": 317,
+          "width": 139,
+          "height": 104
+        },
+        "target": {
+          "left": 3244,
+          "top": 3350,
+          "right": 3582,
+          "bottom": 3570
+        },
+        "fit": "contain",
+        "measuredPanel": false,
+        "quads": [
+          {
+            "x": 46,
+            "y": 43
+          },
+          {
+            "x": 93,
+            "y": 43
+          },
+          {
+            "x": 93,
+            "y": 61
+          },
+          {
+            "x": 46,
+            "y": 61
+          }
+        ],
+        "spread": 10,
+        "p05": 245,
+        "p95": 255,
+        "samples": 846,
+        "reached": 0,
+        "bypassed": 1,
+        "written": 846,
+        "outside": 0,
+        "protectedPixels": 0,
+        "outputSha256": "d58b6156d2a669e0b4a634af3e11b66724e1da0fabec9e41e32f1ff79dfd6607",
+        "nativeExact": true,
+        "elapsedMs": 2,
+        "baselineSpread": 10,
+        "baselineOutputSha256": "d58b6156d2a669e0b4a634af3e11b66724e1da0fabec9e41e32f1ff79dfd6607",
+        "byteIdentical": true,
+        "baselineElapsedMs": 2
+      }
+    ],
+    "unprintedRows": 32,
+    "unprintedActivations": 0,
+    "unprintedByteIdentical": 32,
+    "tunaSpread": {
+      "main": 74,
+      "triggerOnly": 14,
+      "final": 2
+    },
+    "outsideWrites": 0,
+    "protectedWrites": 0,
+    "keepVsCold": "34/34"
+  },
+  "tests": {
+    "failingFirstTrigger": "4/4 fail on inherited source",
+    "failingFirstContourMae": 6.395833333333333,
+    "focused": "83 passed",
+    "runtimeWorker": "206 files, 2837 passed, 5 skipped",
+    "packing": "11 passed, 14 filtered; at least 1500 characters headroom",
+    "typecheck": 0,
+    "typecheckScripts": 0,
+    "savedLook": "Both pinned render digests unchanged; source hash refreshed; implementation digest unchanged"
+  },
+  "browser": {
+    "viewport": [
+      1440,
+      900
+    ],
+    "nativeCrop": [
+      960,
+      432
+    ],
+    "displayCrop": [
+      960,
+      432
+    ],
+    "mouseAndKeyboard": true,
+    "verdict": "Strong pale contours no longer visible at 1:1; slight broad tonal variation remains. Both fits match.",
+    "serverStopped": true
+  },
+  "live": {
+    "status": "renderer-exercised-delivery-blocked",
+    "route": "default Codex CLI planner, OpenAI image generation available",
+    "capUsd": 1,
+    "perCallReservationUsd": 0.5,
+    "paidCallCap": 1,
+    "settledStopUsd": 0.5,
+    "configurationValidated": true,
+    "job": "5496bd7201f04aedb492e70a20655683",
+    "reached": 1,
+    "bypassed": 0,
+    "modelCalls": 2,
+    "paidCalls": 0,
+    "settledUsd": 0,
+    "heldUsd": 0,
+    "workingSpread": 2,
+    "deliveryFailure": "person-identity",
+    "detailReceipt": ".artifacts/printbleedr-live-status.json"
+  },
+  "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/printbleedr/",
+  "logs": {
+    "focused.log": "6e0202a83a0e65791c63a1976811e86e01320bc086fa9bb65df000461d714276",
+    "runtime-worker.log": "65458adfe49d79dbea23b56d76caca76f0fa95e7dc47d20ac7c4d52a079c77ad",
+    "packing.log": "f0730337407d07a8155584bd58cda99c05428f7982d99d7cbd3f3ac8f0537d39",
+    "typecheck.log": "b705569c9672dceb011ed991850b39ec39c11b64f9ffa6295630af03029f1e56",
+    "typecheck-scripts.log": "8ba4f7cc8f0d0469026b5623234baef701aa0dcc1d7001630cde8fd117c29a53",
+    "browser.log": "da4c66ba7fe4cb15f66c0d6e67f5be9aa53e9a2cc9cb21d36a326abf3f675eb5"
+  },
+  "notRun": [
+    "held-out qualification (operator-only)",
+    "projectMethodShare.test.ts (fixture walk)",
+    "methodLocalCapabilityParity.test.ts (fixture walk)",
+    "lint",
+    "build",
+    "pins",
+    "gate",
+    "verify:quick"
+  ]
+}

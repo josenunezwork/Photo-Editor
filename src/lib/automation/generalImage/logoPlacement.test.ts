@@ -1,9 +1,11 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { applyHomography, homographyFromUnitSquare, invertHomography, type QuadCorners } from '@/lib/homography';
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import type { RgbaImage } from '@/lib/marketplace/types';
+import { replayContainAssetCrop } from './sources/assetSource';
 import { brandMarkAnchorBox, brandMarkBoxCorners, brandMarkInkCorners, brandMarkInkLayer, brandMarkStampLayer, detectCornerBrandMark, fitBrandMarkToSlot,
-  fitSurfaceArtwork, measurePlacedArtworkGradientCorrelation, measureSurfacePanel, paintBrandMark, prepareBrandMark, projectReplacementMarkOntoCleanPlate,
+  fitSurfaceArtwork, getSubstrateChromaCounts, measurePlacedArtworkGradientCorrelation, measureSurfacePanel, paintBrandMark, prepareBrandMark, projectReplacementMarkOntoCleanPlate,
   replaceDetectedBrandMark, type DetectedBrandMark } from './logoPlacement';
 
 function flat(width: number, height: number, rgba: readonly number[]): RgbaImage {
@@ -31,6 +33,215 @@ const inside = (x: number, y: number) => {
   const uv = applyHomography(inverse, { x: x + 0.5, y: y + 0.5 })!;
   return uv.x >= -1e-9 && uv.x <= 1 + 1e-9 && uv.y >= -1e-9 && uv.y <= 1 + 1e-9;
 };
+
+function rasterDigest(image: RgbaImage | null): string {
+  expect(image).not.toBeNull();
+  return createHash('sha256').update(image!.data).digest('hex');
+}
+
+function stripedPanel(scale = 1): RgbaImage {
+  const source = flat(160 * scale, 80 * scale, [0, 0, 0, 255]);
+  const stripes = [[0.60, 0.025, 0.08], [0.92, 0.84, 0.04], [0.42, 0.42, 0.42]];
+  for (let y = 0; y < source.height; y++) for (let x = 0; x < source.width; x++) {
+    const phase = Math.floor(x / scale) % 6;
+    const light = 0.8 + 0.4 * (x + 0.5) / source.width;
+    const rgb = stripes[phase < 2 ? phase : 2]!;
+    for (let c = 0; c < 3; c++) source.data[(y * source.width + x) * 4 + c] = encodeLinear(rgb[c]! * light);
+  }
+  return source;
+}
+
+function stripeMetrics(output: RgbaImage, scale = 1) {
+  const samples = [];
+  // The left half of the white ink stays below clipping; exclude the placement edge.
+  for (let x = 20; x < 74; x++) {
+    const phase = x % 6;
+    const print = phase === 0 ? -1 : phase === 1 ? 1 : 0;
+    let luma = 0;
+    for (let dx = 0; dx < scale; dx++) {
+      const value = output.data[(40 * scale * output.width + x * scale + dx) * 4]!;
+      luma += SRGB8_TO_LINEAR[value]! / scale;
+    }
+    samples.push({ x: (x + 0.5) * scale / output.width, value: encodeLinear(luma), luma, print });
+  }
+  const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
+  const xMean = mean(samples.map(s => s.x));
+  const lumaMean = mean(samples.map(s => s.luma));
+  const slope = mean(samples.map(s => (s.x - xMean) * (s.luma - lumaMean))) /
+    mean(samples.map(s => (s.x - xMean) ** 2));
+  const residual = samples.map(s => s.luma - lumaMean - slope * (s.x - xMean));
+  const correlation = mean(samples.map((s, i) => s.print * residual[i]!)) /
+    Math.sqrt(mean(samples.map(s => s.print ** 2)) * mean(residual.map(r => r ** 2)));
+  const values = samples.map(s => s.value).sort((a, b) => a - b);
+  const spread = values[Math.floor(values.length * 0.95)]! - values[Math.floor(values.length * 0.05)]!;
+  return { correlation, slope, spread };
+}
+
+describe('substrate light under placed artwork', () => {
+  const badge = flat(40, 20, [250, 250, 250, 255]);
+
+  it('separates a six-pixel print pattern from the illumination ramp', () => {
+    const source = stripedPanel();
+    const panel = { x: 0, y: 0, width: source.width, height: source.height };
+    const before = getSubstrateChromaCounts();
+    const output = paintBrandMark(source, badge, { kind: 'surface-quad', corners: brandMarkBoxCorners(panel) }, {
+      allowed: new Uint8Array(source.width * source.height).fill(255), surface: { finish: 'print', panel },
+    })!;
+    const metrics = stripeMetrics(output);
+    const trueSlope = 0.4 * SRGB8_TO_LINEAR[250]!;
+    console.log('striped panel', metrics);
+    expect(Math.abs(metrics.correlation)).toBeLessThanOrEqual(0.1);
+    expect(Math.abs(metrics.slope / trueSlope - 1)).toBeLessThanOrEqual(0.25);
+    expect(getSubstrateChromaCounts()).toEqual({ ...before, reached: before.reached + 1 });
+  });
+
+  it('excludes same-chroma dark print contours from substrate light and grain', () => {
+    const clean = stripedPanel();
+    const marked = stripedPanel();
+    for (let y = 0; y < marked.height; y++) for (let x = 0; x < marked.width; x++) {
+      if (x % 6 === 2) marked.data.fill(encodeLinear(0.04), (y * marked.width + x) * 4, (y * marked.width + x) * 4 + 3);
+    }
+    const panel = { x: 0, y: 0, width: clean.width, height: clean.height };
+    const ink = flat(40, 20, [180, 180, 180, 255]);
+    const render = (source: RgbaImage) => paintBrandMark(source, ink,
+      { kind: 'surface-quad', corners: brandMarkBoxCorners(panel) }, {
+        allowed: new Uint8Array(source.width * source.height).fill(255), surface: { finish: 'print', panel },
+      })!;
+    const before = getSubstrateChromaCounts();
+    const expected = render(clean), actual = render(marked);
+    let error = 0, count = 0;
+    for (let y = 8; y < 72; y++) for (let x = 8; x < 152; x++) {
+      error += Math.abs(expected.data[(y * 160 + x) * 4]! - actual.data[(y * 160 + x) * 4]!);
+      count++;
+    }
+    console.log('same-chroma contour error', error / count);
+    expect(error / count).toBeLessThan(2);
+    expect(getSubstrateChromaCounts()).toEqual({ ...before, reached: before.reached + 2 });
+  });
+
+  it.each([
+    ['grey ribbing and seam', 'c8443005321345362c9d4be2003bb052f455b2fae5d6f08a807a8cdbed9b61ab'],
+    ['mailbox grey', '0af833721ac68a5915959d06fe5696b0bd6b4105bbf56231d2f4d49ec897ad97'],
+    ['single-hue wood grain', '4ee507fee941a226e395630f1644e946fab34604c86d0bc82e717e48b8931562'],
+  ])('matches the original renderer on %s', (material, digest) => {
+    const source = flat(96, 48, [0, 0, 0, 255]);
+    for (let y = 0; y < source.height; y++) for (let x = 0; x < source.width; x++) {
+      const luma = material === 'grey ribbing and seam' ? (x === 44 ? 0.07 : 0.34 + 0.06 * Math.cos(x))
+        : material === 'mailbox grey' ? 0.28 + x * 0.001
+        : 0.30 + 0.025 * Math.sin(1.7 * x + 0.15 * y);
+      const tint = material === 'single-hue wood grain' ? [1, 0.72, 0.45] : [1, 1, 1];
+      source.data.set(tint.map(channel => encodeLinear(channel * luma)), (y * source.width + x) * 4);
+    }
+    const panel = { x: 0, y: 0, width: source.width, height: source.height };
+    const mark = { kind: 'surface-quad', corners: brandMarkBoxCorners({ x: 8, y: 4, width: 80, height: 40 }) } as const;
+    const before = getSubstrateChromaCounts();
+    const output = paintBrandMark(source, badge, mark, {
+      allowed: new Uint8Array(source.width * source.height).fill(255), surface: { finish: 'print', panel },
+    });
+    expect(rasterDigest(output)).toBe(digest);
+    expect(getSubstrateChromaCounts()).toEqual({ ...before, bypassed: before.bypassed + 1 });
+  });
+
+  it.each(['material boundary', 'hardware on wood', 'print outside ink', 'print behind transparent ink'])(
+    'does not infer print from %s', kind => {
+      const source = kind.startsWith('print') ? stripedPanel() : flat(160, 80, [190, 140, 90, 255]);
+      const panel = { x: 0, y: 0, width: 160, height: 80 };
+      const asset = flat(40, 20, [250, 250, 250, 255]);
+      let inkBox = panel;
+      if (kind.startsWith('print')) {
+        draw(source, 0, 0, 80, 80, [180, 180, 180, 255]);
+        if (kind === 'print outside ink') inkBox = { x: 0, y: 0, width: 80, height: 80 };
+        else draw(asset, 20, 0, 20, 20, [250, 250, 250, 0]);
+      } else if (kind === 'hardware on wood') {
+        draw(source, 40, 12, 72, 52, [80, 80, 80, 255]);
+        draw(source, 45, 16, 62, 44, [210, 210, 210, 255]);
+      } else {
+        draw(source, 60, 0, 100, 80, [70, 120, 190, 255]);
+        draw(source, 110, 0, 50, 80, [190, 60, 65, 255]);
+      }
+      const before = getSubstrateChromaCounts();
+      expect(paintBrandMark(source, asset, { kind: 'surface-quad', corners: brandMarkBoxCorners(inkBox) }, {
+        allowed: new Uint8Array(160 * 80).fill(255), surface: { finish: 'print', panel },
+      })).not.toBeNull();
+      expect(getSubstrateChromaCounts()).toEqual({ ...before, bypassed: before.bypassed + 1 });
+    },
+  );
+
+  it('keeps the saved Look ink layer and printed render byte-identical', () => {
+    const source = stripedPanel();
+    const box = { x: 48, y: 24, width: 60, height: 30 };
+    const corners = brandMarkBoxCorners(box);
+    const mark = { kind: 'surface-quad', corners } as const;
+    const oldMark = { grid: source, box, corners, ink: new Uint8Array(box.width * box.height).fill(255) };
+    const allowed = new Uint8Array(source.width * source.height).fill(255);
+    const before = getSubstrateChromaCounts();
+    const digests = [
+      rasterDigest(brandMarkInkLayer(source, badge, oldMark, box)),
+      rasterDigest(paintBrandMark(source, badge, mark, { allowed, finish: 'printed' })),
+    ];
+    expect(digests).toEqual(['4e4ee7c21b3e68a8c69633603d6fa67cff7297225b458ef9e4ef760343a201fa', '6254ea688c51da57b404e7b8b0fbf69482530aa4efb2ff6092f1ee140962da82']);
+    expect(getSubstrateChromaCounts()).toEqual(before);
+  });
+
+  it('matches stripe suppression in working and native contain replay', () => {
+    const metrics = [1, 4].map(scale => {
+      const source = stripedPanel(scale);
+      const roi = { x: 0, y: 0, width: source.width, height: source.height };
+      const alpha = new Uint8Array(source.width * source.height);
+      for (let y = 4 * scale; y < source.height - 4 * scale; y++) {
+        alpha.fill(255, y * source.width + 4 * scale, (y + 1) * source.width - 4 * scale);
+      }
+      const before = getSubstrateChromaCounts();
+      const output = replayContainAssetCrop({
+        rgbCrop: { ...source, roi }, alpha, ring: new Uint8Array(alpha.length),
+        asset: badge, fit: 'contain', finish: 'print', insetPx: 2 * scale,
+        box: { left: 900, top: 900, right: 9100, bottom: 9100 },
+      });
+      expect(output).not.toBeNull();
+      expect(getSubstrateChromaCounts()).toEqual({ ...before, reached: before.reached + 1 });
+      const measured = stripeMetrics(output!, scale);
+      console.log(`contain replay at ${scale}x`, measured);
+      expect(measured.slope).toBeGreaterThan(0.3);
+      expect(Math.abs(measured.correlation)).toBeLessThanOrEqual(0.1);
+      return measured;
+    });
+    expect(Math.abs(metrics[0]!.spread - metrics[1]!.spread)).toBeLessThanOrEqual(1);
+    expect(Math.abs(metrics[0]!.correlation - metrics[1]!.correlation)).toBeLessThanOrEqual(0.05);
+  });
+
+  it.each([1, 4])('leaves excluded neighbours, the exterior and transparent ink untouched at %ix', scale => {
+    const source = stripedPanel(scale);
+    const panel = { x: 0, y: 0, width: source.width, height: source.height };
+    const corners: QuadCorners = [
+      { x: 21 * scale, y: 13 * scale }, { x: 143 * scale, y: 16 * scale },
+      { x: 141 * scale, y: 70 * scale }, { x: 23 * scale, y: 68 * scale },
+    ];
+    const asset = flat(40, 20, [250, 250, 250, 255]);
+    draw(asset, 15, 6, 10, 8, [250, 0, 0, 0]);
+    const allowed = new Uint8Array(source.width * source.height).fill(255);
+    const excluded = (40 * scale) * source.width + 81 * scale;
+    allowed[excluded] = 0;
+    source.data[excluded * 4 + 3] = 0;
+    const before = getSubstrateChromaCounts();
+    const result = paintBrandMark(source, asset, { kind: 'surface-quad', corners }, {
+      allowed, surface: { finish: 'print', panel },
+    })!;
+    const inverse = invertHomography(homographyFromUnitSquare(corners)!)!;
+    let writes = 0, outside = 0, transparent = 0;
+    for (let y = 0; y < source.height; y++) for (let x = 0; x < source.width; x++) {
+      const i = y * source.width + x;
+      const uv = applyHomography(inverse, { x: x + 0.5, y: y + 0.5 })!;
+      const changed = source.data.subarray(i * 4, i * 4 + 4).some((byte, c) => byte !== result.data[i * 4 + c]);
+      if (!changed) continue;
+      writes++;
+      if (!allowed[i] || uv.x < 0 || uv.x > 1 || uv.y < 0 || uv.y > 1) outside++;
+      if (uv.x > 0.42 && uv.x < 0.58 && uv.y > 0.34 && uv.y < 0.66) transparent++;
+    }
+    expect(writes).toBeGreaterThan(3000 * scale ** 2);
+    expect({ outside, transparent }).toEqual({ outside: 0, transparent: 0 });
+    expect(getSubstrateChromaCounts()).toEqual({ ...before, reached: before.reached + 1 });
+  });
+});
 
 describe('brand mark placement', () => {
   it.each([[1200, 1600], [1600, 1600], [2400, 1600]])('measures width and both margins on the short edge (%i × %i)', (width, height) => {
@@ -203,7 +414,8 @@ describe('brand mark placement', () => {
       { x: 136, y: 104 },
       { x: 46, y: 112 },
     ];
-    const source = flat(width, height, [18, 20, 24, 255]);
+    // Share the panel chroma so only the geometry can remove the dark surround.
+    const source = flat(width, height, [20, 20, 20, 255]);
     const allowed = new Uint8Array(width * height);
     const panelOnlyMask = new Uint8Array(width * height);
     const edges = [0, 1, 2, 3].map(i => {

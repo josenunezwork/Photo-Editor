@@ -1,0 +1,107 @@
+{
+  "verdict": "blocked-live-delivery",
+  "implementation": "b8759c5195983b747da24afd3aa408e020e6932a",
+  "offlineReceiptCommit": "1831a0231",
+  "job": "1ae1788130b94ca4a7efd142c7323f52",
+  "exitCode": 1,
+  "failure": "Worker startup before pairing: explicit --compute-slots 1 conflicts with occupied shared compute pool.",
+  "tasksRun": 0,
+  "providerCalls": 0,
+  "settledUsd": 0,
+  "heldUsd": 0,
+  "rendererReached": 0,
+  "rendererBypassed": 0,
+  "retrySubmitted": true,
+  "retrySetupFailure": "OSError errno 28 No space left on device while writing live-args.json; df reported 135 MiB available.",
+  "requiredRetry": "After storage is available, remove --compute-slots 1 to adopt the active host pool limit; retain concurrency 1, the same $1 budget ledger and scope, one paid call maximum, and $0.50 reservation. Use a fresh output directory and submit through bench-submit.",
+  "existingArgumentsValidatedIntact": true,
+  "productCodeChangedAfterOfflineQualification": false,
+  "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/printbleedr/",
+  "retryConfigurationWritten": true,
+  "retrySetupRecovery": "Small durable writes succeeded after the initial ENOSPC; corrected arguments saved atomically.",
+  "secondAttempt": {
+    "job": "be4086308d15451ebaa7ad9d9f441e35",
+    "processExitCode": 0,
+    "taskPhase": "failed",
+    "terminalReason": "internal",
+    "providerCalls": 0,
+    "rendererReached": 0,
+    "rendererBypassed": 0,
+    "settledUsd": 0,
+    "heldUsd": 0,
+    "cause": "Task input exceeds maxTotalPixels: source+mask+retained source+220x88 reference = 8406112 > 8388608. Reproduced with validateGeneralImageTaskInput."
+  },
+  "nextAttempt": "Same 16MP photo, target and uniform white artwork at 50x20 (same 2.5 aspect and every RGBA byte), which admits under the unchanged cap. This is a route check; offline comparison retains original 220x88 artwork.",
+  "integratorFollowup": "planWholePhotoScale/evaluator must reserve attached-reference pixels before sizing source/mask/retained source. This pre-existing admission issue is not repaired in the print-rendering change.",
+  "finalAttempt": {
+    "job": "5496bd7201f04aedb492e70a20655683",
+    "processExitCode": 0,
+    "taskPhase": "partial",
+    "terminalReason": "planner-complete",
+    "plannerProvider": "codex-cli",
+    "plannerModel": "gpt-6.2-sol",
+    "modelCalls": 2,
+    "paidImageCalls": 0,
+    "imageServiceAvailable": true,
+    "settledUsd": 0,
+    "heldUsd": 0,
+    "reached": 1,
+    "bypassed": 0,
+    "criticVerdict": "clean",
+    "candidateHardChecks": "passed",
+    "candidateOutsideMaskMaxDelta": 0,
+    "deliveryGate": {
+      "callIndex": 1,
+      "startedAtMs": 16301,
+      "durationMs": 1724,
+      "pass": false,
+      "failures": [
+        "person-identity"
+      ],
+      "notes": [
+        "edited area includes a person",
+        "visible seam inside the person region",
+        "edges damaged",
+        "facial features shifted"
+      ],
+      "metrics": {
+        "measured": [
+          "person-identity"
+        ],
+        "unmeasured": {
+          "product-hue": "no protected product mask",
+          "product-lettering": "no product mask"
+        },
+        "products": null,
+        "people": {
+          "dePixelP95": 10.947,
+          "ssim": 0.8488
+        }
+      },
+      "error": null
+    },
+    "deliveryAccepted": false,
+    "liveKeepVerified": false,
+    "candidateFile": "/Users/josenunez/.gimpshop-tools/paid-receipts/printbleedr/live-default-small-artwork/runs/printbleedr-white-artwork/candidates/candidate-1.png",
+    "workingCropMeasurement": {
+      "workingSize": [
+        1672,
+        1672
+      ],
+      "sampleBox": {
+        "x": 657,
+        "y": 723,
+        "width": 358,
+        "height": 139
+      },
+      "samples": 49762,
+      "p05": 249,
+      "p95": 251,
+      "spread": 2
+    },
+    "visualReview": "Requested white placement is visible over the printed figure, with strong print contours suppressed.",
+    "elapsedMs": 18025
+  },
+  "blockingFollowup": "Investigate person-identity targeting for a request explicitly replacing printed artwork on packaging. Do not weaken the guard; retain protection for real people and replay the rejection before changing its scope.",
+  "processesStopped": true
+}
