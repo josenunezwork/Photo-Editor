@@ -1,0 +1,749 @@
+{
+  "verdict": "blocked",
+  "candidateRevision": "cfc18a41cc1c0f1e279bacdbeed7ec6849b34cf7",
+  "baselineRevision": "abcf7debcc807f76f09073df00bff5c3d2ceea6e",
+  "donorfixMerge": "c83fbb3a404dc819cf17496c7965f9c2715524df",
+  "productSourceSha256": "144ae7a7aec6704d59e32116edffc80849a91e97c4b102d2ca2470a498b01b9f",
+  "paidCalls": 0,
+  "spendUsd": 0,
+  "bank": {
+    "bankSha256": "37b2d2cd7db608d19e569a515d676811cb307c569afb357687c438ffe2df7c23",
+    "rows": 184,
+    "byteIdenticalRows": 184,
+    "acceptedWorse": [],
+    "substrateChroma": {
+      "reached": 0,
+      "bypassed": 700
+    },
+    "byRoute": {
+      "ask-default": {
+        "rows": 92,
+        "keepVsColdExact": 92,
+        "markReplace": {
+          "fit": {
+            "passed": 20,
+            "cases": 20
+          },
+          "test": {
+            "passed": 17,
+            "cases": 20
+          }
+        },
+        "maxOutside": 0,
+        "maxProtected": 0
+      },
+      "catalogue-default": {
+        "rows": 92,
+        "keepVsColdExact": 92,
+        "markReplace": {
+          "fit": {
+            "passed": 20,
+            "cases": 20
+          },
+          "test": {
+            "passed": 17,
+            "cases": 20
+          }
+        },
+        "maxOutside": 0,
+        "maxProtected": 0
+      }
+    },
+    "rawBaselineSha256": "b044e7c48e7602f106d671f2c76a3018cf38c8b6652b5af5d1447a47b9ab7221",
+    "rawCandidateSha256": "b044e7c48e7602f106d671f2c76a3018cf38c8b6652b5af5d1447a47b9ab7221"
+  },
+  "realPlacement": {
+    "maximumTunaSpread": 8,
+    "assetSize": [
+      220,
+      88
+    ],
+    "assetRgba": [
+      250,
+      250,
+      250,
+      255
+    ],
+    "tuningOrHoldoutInputsUsed": 0,
+    "tuna": [
+      {
+        "name": "tuna",
+        "photo": "stores/eatfishwife.com/albacore-tuna-with-soy-ginger-1-pack-1.jpg",
+        "size": [
+          4000,
+          4000
+        ],
+        "fit": "mark",
+        "roi": {
+          "x": 1520,
+          "y": 1680,
+          "width": 960,
+          "height": 432
+        },
+        "target": {
+          "left": 3900,
+          "top": 4300,
+          "right": 6100,
+          "bottom": 5180
+        },
+        "quads": [
+          {
+            "x": 40,
+            "y": 40
+          },
+          {
+            "x": 920,
+            "y": 40
+          },
+          {
+            "x": 920,
+            "y": 392
+          },
+          {
+            "x": 40,
+            "y": 392
+          }
+        ],
+        "reached": 1,
+        "bypassed": 0,
+        "outside": 0,
+        "protectedPixels": 0,
+        "nativeExact": true,
+        "measuredPanel": false,
+        "samples": 299968,
+        "spreadBefore": 74,
+        "spreadAfter": 14,
+        "byteExact": false,
+        "baselineElapsedMs": 497,
+        "candidateElapsedMs": 491
+      },
+      {
+        "name": "tuna",
+        "photo": "stores/eatfishwife.com/albacore-tuna-with-soy-ginger-1-pack-1.jpg",
+        "size": [
+          4000,
+          4000
+        ],
+        "fit": "contain",
+        "roi": {
+          "x": 1520,
+          "y": 1680,
+          "width": 960,
+          "height": 432
+        },
+        "target": {
+          "left": 3900,
+          "top": 4300,
+          "right": 6100,
+          "bottom": 5180
+        },
+        "quads": [
+          {
+            "x": 40,
+            "y": 40
+          },
+          {
+            "x": 920,
+            "y": 40
+          },
+          {
+            "x": 920,
+            "y": 392
+          },
+          {
+            "x": 40,
+            "y": 392
+          }
+        ],
+        "reached": 1,
+        "bypassed": 0,
+        "outside": 0,
+        "protectedPixels": 0,
+        "nativeExact": true,
+        "measuredPanel": false,
+        "samples": 299968,
+        "spreadBefore": 74,
+        "spreadAfter": 14,
+        "byteExact": false,
+        "baselineElapsedMs": 434,
+        "candidateElapsedMs": 439
+      }
+    ],
+    "singleSurfaceControls": [
+      {
+        "name": "one-door",
+        "photo": "smb/lockers/60-Business_Lockers2.jpg",
+        "size": [
+          1742,
+          1067
+        ],
+        "fit": "mark",
+        "roi": {
+          "x": 525,
+          "y": 317,
+          "width": 139,
+          "height": 104
+        },
+        "target": {
+          "left": 3244,
+          "top": 3350,
+          "right": 3582,
+          "bottom": 3570
+        },
+        "quads": [
+          {
+            "x": 46,
+            "y": 43
+          },
+          {
+            "x": 93,
+            "y": 43
+          },
+          {
+            "x": 93,
+            "y": 61
+          },
+          {
+            "x": 46,
+            "y": 61
+          }
+        ],
+        "reached": 0,
+        "bypassed": 1,
+        "outside": 0,
+        "protectedPixels": 0,
+        "nativeExact": true,
+        "measuredPanel": false,
+        "samples": 846,
+        "spreadBefore": 10,
+        "spreadAfter": 10,
+        "byteExact": true,
+        "baselineElapsedMs": 11,
+        "candidateElapsedMs": 14
+      },
+      {
+        "name": "one-door",
+        "photo": "smb/lockers/60-Business_Lockers2.jpg",
+        "size": [
+          1742,
+          1067
+        ],
+        "fit": "contain",
+        "roi": {
+          "x": 525,
+          "y": 317,
+          "width": 139,
+          "height": 104
+        },
+        "target": {
+          "left": 3244,
+          "top": 3350,
+          "right": 3582,
+          "bottom": 3570
+        },
+        "quads": [
+          {
+            "x": 46,
+            "y": 43
+          },
+          {
+            "x": 93,
+            "y": 43
+          },
+          {
+            "x": 93,
+            "y": 61
+          },
+          {
+            "x": 46,
+            "y": 61
+          }
+        ],
+        "reached": 0,
+        "bypassed": 1,
+        "outside": 0,
+        "protectedPixels": 0,
+        "nativeExact": true,
+        "measuredPanel": false,
+        "samples": 846,
+        "spreadBefore": 10,
+        "spreadAfter": 10,
+        "byteExact": true,
+        "baselineElapsedMs": 3,
+        "candidateElapsedMs": 3
+      },
+      {
+        "name": "mailbox",
+        "photo": "smb/mailboxes/05-vertical-mailbox-3-doors-surface-mounted-usps-access.jpg",
+        "size": [
+          1000,
+          1000
+        ],
+        "fit": "mark",
+        "roi": {
+          "x": 415,
+          "y": 512,
+          "width": 158,
+          "height": 112
+        },
+        "target": {
+          "left": 4550,
+          "top": 5520,
+          "right": 5330,
+          "bottom": 5832
+        },
+        "quads": [
+          {
+            "x": 45,
+            "y": 43
+          },
+          {
+            "x": 112,
+            "y": 43
+          },
+          {
+            "x": 112,
+            "y": 69
+          },
+          {
+            "x": 45,
+            "y": 69
+          }
+        ],
+        "reached": 0,
+        "bypassed": 1,
+        "outside": 0,
+        "protectedPixels": 0,
+        "nativeExact": true,
+        "measuredPanel": false,
+        "samples": 1742,
+        "spreadBefore": 17,
+        "spreadAfter": 17,
+        "byteExact": true,
+        "baselineElapsedMs": 6,
+        "candidateElapsedMs": 5
+      },
+      {
+        "name": "mailbox",
+        "photo": "smb/mailboxes/05-vertical-mailbox-3-doors-surface-mounted-usps-access.jpg",
+        "size": [
+          1000,
+          1000
+        ],
+        "fit": "contain",
+        "roi": {
+          "x": 415,
+          "y": 512,
+          "width": 158,
+          "height": 112
+        },
+        "target": {
+          "left": 4550,
+          "top": 5520,
+          "right": 5330,
+          "bottom": 5832
+        },
+        "quads": [
+          {
+            "x": 45,
+            "y": 43
+          },
+          {
+            "x": 112,
+            "y": 43
+          },
+          {
+            "x": 112,
+            "y": 69
+          },
+          {
+            "x": 45,
+            "y": 69
+          }
+        ],
+        "reached": 0,
+        "bypassed": 1,
+        "outside": 0,
+        "protectedPixels": 0,
+        "nativeExact": true,
+        "measuredPanel": false,
+        "samples": 1742,
+        "spreadBefore": 17,
+        "spreadAfter": 17,
+        "byteExact": true,
+        "baselineElapsedMs": 4,
+        "candidateElapsedMs": 5
+      },
+      {
+        "name": "29-41361SW",
+        "photo": "smb/lockers-1000/29-41361SW_f.jpg",
+        "size": [
+          1000,
+          1000
+        ],
+        "fit": "mark",
+        "roi": {
+          "x": 460,
+          "y": 470,
+          "width": 160,
+          "height": 112
+        },
+        "target": {
+          "left": 5000,
+          "top": 5100,
+          "right": 5800,
+          "bottom": 5420
+        },
+        "quads": [
+          {
+            "x": 46,
+            "y": 43
+          },
+          {
+            "x": 113,
+            "y": 43
+          },
+          {
+            "x": 113,
+            "y": 69
+          },
+          {
+            "x": 46,
+            "y": 69
+          }
+        ],
+        "reached": 0,
+        "bypassed": 1,
+        "outside": 0,
+        "protectedPixels": 0,
+        "nativeExact": true,
+        "measuredPanel": false,
+        "samples": 1742,
+        "spreadBefore": 22,
+        "spreadAfter": 22,
+        "byteExact": true,
+        "baselineElapsedMs": 4,
+        "candidateElapsedMs": 4
+      },
+      {
+        "name": "29-41361SW",
+        "photo": "smb/lockers-1000/29-41361SW_f.jpg",
+        "size": [
+          1000,
+          1000
+        ],
+        "fit": "contain",
+        "roi": {
+          "x": 460,
+          "y": 470,
+          "width": 160,
+          "height": 112
+        },
+        "target": {
+          "left": 5000,
+          "top": 5100,
+          "right": 5800,
+          "bottom": 5420
+        },
+        "quads": [
+          {
+            "x": 46,
+            "y": 43
+          },
+          {
+            "x": 113,
+            "y": 43
+          },
+          {
+            "x": 113,
+            "y": 69
+          },
+          {
+            "x": 46,
+            "y": 69
+          }
+        ],
+        "reached": 0,
+        "bypassed": 1,
+        "outside": 0,
+        "protectedPixels": 0,
+        "nativeExact": true,
+        "measuredPanel": false,
+        "samples": 1742,
+        "spreadBefore": 22,
+        "spreadAfter": 22,
+        "byteExact": true,
+        "baselineElapsedMs": 4,
+        "candidateElapsedMs": 4
+      }
+    ],
+    "mixedMaterialProbes": [
+      {
+        "name": "wood",
+        "photo": "smb/lockers-1000/65-18-43361RO_f.jpg",
+        "size": [
+          1000,
+          1000
+        ],
+        "fit": "mark",
+        "roi": {
+          "x": 410,
+          "y": 355,
+          "width": 155,
+          "height": 110
+        },
+        "target": {
+          "left": 4500,
+          "top": 3950,
+          "right": 5250,
+          "bottom": 4250
+        },
+        "quads": [
+          {
+            "x": 46,
+            "y": 43
+          },
+          {
+            "x": 108,
+            "y": 43
+          },
+          {
+            "x": 108,
+            "y": 67
+          },
+          {
+            "x": 46,
+            "y": 67
+          }
+        ],
+        "reached": 1,
+        "bypassed": 0,
+        "outside": 0,
+        "protectedPixels": 0,
+        "nativeExact": true,
+        "measuredPanel": false,
+        "samples": 1488,
+        "spreadBefore": 224,
+        "spreadAfter": 53,
+        "byteExact": false,
+        "baselineElapsedMs": 6,
+        "candidateElapsedMs": 6
+      },
+      {
+        "name": "wood",
+        "photo": "smb/lockers-1000/65-18-43361RO_f.jpg",
+        "size": [
+          1000,
+          1000
+        ],
+        "fit": "contain",
+        "roi": {
+          "x": 410,
+          "y": 355,
+          "width": 155,
+          "height": 110
+        },
+        "target": {
+          "left": 4500,
+          "top": 3950,
+          "right": 5250,
+          "bottom": 4250
+        },
+        "quads": [
+          {
+            "x": 46,
+            "y": 43
+          },
+          {
+            "x": 108,
+            "y": 43
+          },
+          {
+            "x": 108,
+            "y": 67
+          },
+          {
+            "x": 46,
+            "y": 67
+          }
+        ],
+        "reached": 1,
+        "bypassed": 0,
+        "outside": 0,
+        "protectedPixels": 0,
+        "nativeExact": true,
+        "measuredPanel": false,
+        "samples": 1488,
+        "spreadBefore": 224,
+        "spreadAfter": 53,
+        "byteExact": false,
+        "baselineElapsedMs": 3,
+        "candidateElapsedMs": 5
+      },
+      {
+        "name": "one-door",
+        "photo": "smb/lockers/60-Business_Lockers2.jpg",
+        "size": [
+          1742,
+          1067
+        ],
+        "fit": "mark",
+        "roi": {
+          "x": 500,
+          "y": 378,
+          "width": 150,
+          "height": 98
+        },
+        "target": {
+          "left": 3100,
+          "top": 3920,
+          "right": 3500,
+          "bottom": 4080
+        },
+        "quads": [
+          {
+            "x": 59,
+            "y": 43
+          },
+          {
+            "x": 91,
+            "y": 43
+          },
+          {
+            "x": 91,
+            "y": 55
+          },
+          {
+            "x": 59,
+            "y": 55
+          }
+        ],
+        "reached": 1,
+        "bypassed": 0,
+        "outside": 0,
+        "protectedPixels": 0,
+        "nativeExact": true,
+        "measuredPanel": false,
+        "samples": 384,
+        "spreadBefore": 178,
+        "spreadAfter": 51,
+        "byteExact": false,
+        "baselineElapsedMs": 6,
+        "candidateElapsedMs": 107
+      },
+      {
+        "name": "one-door",
+        "photo": "smb/lockers/60-Business_Lockers2.jpg",
+        "size": [
+          1742,
+          1067
+        ],
+        "fit": "contain",
+        "roi": {
+          "x": 500,
+          "y": 378,
+          "width": 150,
+          "height": 98
+        },
+        "target": {
+          "left": 3100,
+          "top": 3920,
+          "right": 3500,
+          "bottom": 4080
+        },
+        "quads": [
+          {
+            "x": 59,
+            "y": 43
+          },
+          {
+            "x": 91,
+            "y": 43
+          },
+          {
+            "x": 91,
+            "y": 55
+          },
+          {
+            "x": 59,
+            "y": 55
+          }
+        ],
+        "reached": 1,
+        "bypassed": 0,
+        "outside": 0,
+        "protectedPixels": 0,
+        "nativeExact": true,
+        "measuredPanel": false,
+        "samples": 384,
+        "spreadBefore": 178,
+        "spreadAfter": 51,
+        "byteExact": false,
+        "baselineElapsedMs": 1,
+        "candidateElapsedMs": 2
+      }
+    ]
+  },
+  "unit": {
+    "stripedPanel": {
+      "correlationBefore": 0.9329330556674529,
+      "correlationAfter": -0.05755261322642398,
+      "spreadBefore": 33,
+      "spreadAfter": 14,
+      "measuredSlope": 0.37877151223980693
+    },
+    "replayContain": {
+      "correlation1x": -0.06021568886552025,
+      "correlation4x": -0.013611768152837085,
+      "spread1x": 15,
+      "spread4x": 15
+    },
+    "forcedUniformGateDigestFailures": 3,
+    "restoredUniformGateDigestPasses": 3,
+    "primary": {
+      "files": 4,
+      "passed": 78,
+      "failed": 0
+    },
+    "runtimeAndWorker": {
+      "files": 206,
+      "passed": 2837,
+      "skipped": 5,
+      "failed": 0
+    },
+    "packing": {
+      "files": 2,
+      "passed": 11,
+      "skipped": 14,
+      "failed": 0,
+      "minimumPackedCharacterHeadroom": 1500
+    },
+    "typecheckExitCode": 0,
+    "scriptsTypecheckExitCode": 0
+  },
+  "browser": {
+    "viewport": [
+      1440,
+      900
+    ],
+    "crop": [
+      960,
+      432
+    ],
+    "actualScale": 1,
+    "archiveDirectory": "~/.gimpshop-tools/paid-receipts/printbleed",
+    "crops": [
+      "tuna-original.png",
+      "tuna-mark-main.png",
+      "tuna-mark-candidate.png",
+      "tuna-contain-main.png",
+      "tuna-contain-candidate.png"
+    ],
+    "screenshots": [
+      "browser-source.png",
+      "browser-main.png",
+      "browser-candidate.png",
+      "browser-candidate-contain.png"
+    ]
+  }
+}
