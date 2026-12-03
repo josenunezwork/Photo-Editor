@@ -72,3 +72,49 @@ it('reports uncertain and clipped views and clamps around a reserved mark or a t
   expect(alignApprovedBaseline(centre, 0.92, 129, margin, { x: 300, y: 0, width: 400, height: 1000 }).evidence)
     .toMatchObject({ status: 'unavailable', reason: 'mark-clearance' });
 });
+
+it.each([
+  {
+    label: 'locker 93',
+    box: { x: 253, y: 56, width: 494, height: 888 },
+    mark: { x: 742, y: 905, width: 247, height: 81 },
+    previousCenterX: 402.5, centerY: 484, fill: 818,
+  },
+  {
+    label: 'mailbox 06',
+    box: { x: 246.6, y: 158.65, width: 506.8, height: 682.7 },
+    mark: { x: 754, y: 928, width: 227, height: 53 },
+    previousCenterX: 408.5, centerY: 495.5, fill: 841,
+  },
+])('centres $label above reserved logo ink', ({ box, mark, previousCenterX, centerY, fill }) => {
+  const options = { reservedMark: mark, maxEnlargement: 1.25, whenTooSmall: 'keep-size' as const };
+  const scaleFirst = planLocalMethodLayout(box, canvas, canvas, 0.075, undefined, options)!;
+  const preferred = planLocalMethodLayout(box, canvas, canvas, 0.075, undefined, { ...options, preferVerticalClearance: true })!;
+  expect((scaleFirst.placedBox.left + scaleFirst.placedBox.right) / 2).toBeCloseTo(previousCenterX);
+  const { left, right, top, bottom } = preferred.placedBox;
+  expect((left + right) / 2).toBeCloseTo(500);
+  expect((top + bottom) / 2).toBeCloseTo(centerY);
+  expect(bottom - top).toBeCloseTo(fill);
+  expect(left).toBeGreaterThanOrEqual(75);
+  expect(top).toBeGreaterThanOrEqual(75 - 1e-6);
+  expect(right).toBeLessThanOrEqual(925);
+  expect(bottom).toBeLessThanOrEqual(925);
+  expect(overlapsMarkClearance(preferred.placedBox, mark, canvas)).toBe(false);
+});
+
+it('prefers vertical clearance at the scale floor and falls back below it', () => {
+  const box = { x: 300, y: 100, width: 400, height: 800 };
+  const place = (y: number, preferVerticalClearance: boolean) =>
+    planLocalMethodLayout(box, canvas, canvas, 0.075, undefined, {
+      reservedMark: { x: 650, y, width: 300, height: 100 }, preferVerticalClearance,
+    })!;
+  const vertical = place(852, true);
+  expect(vertical.scale).toBeCloseTo(place(852, false).scale * 0.90);
+  expect((vertical.placedBox.left + vertical.placedBox.right) / 2).toBeCloseTo(500);
+  expect(place(851, true)).toEqual(place(851, false));
+
+  for (const reservedMark of [null, { x: 900, y: 950, width: 80, height: 30 }]) {
+    expect(planLocalMethodLayout(box, canvas, canvas, 0.075, undefined, { reservedMark, preferVerticalClearance: true }))
+      .toEqual(planLocalMethodLayout(box, canvas, canvas, 0.075, undefined, { reservedMark }));
+  }
+});

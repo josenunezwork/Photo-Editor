@@ -21,7 +21,7 @@ import {
   localMethodWorkingSource,
   type ValidatedLocalMethodMark,
 } from './methodLocalSubject';
-import { loadLegacyLocalMethodCatalog, localMethodCatalog, localMethodIdentity } from './methodLocalCatalog';
+import { loadLegacyLocalMethodCatalog, localMethodCatalog, localMethodIdentity, matchesLegacyLocalMethodCatalog } from './methodLocalCatalog';
 import { compileMethodV6ToRoleProgram } from './roleProgram';
 import { buildMethodCapabilityBinding } from './methodRecipeProtocol';
 import { CAPABILITY_RUNTIME_DIGEST } from './capability/capabilityProof';
@@ -1809,10 +1809,7 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     }
   });
 
-  it('keeps framing and output digests bit-identical to main whenever no verified mark is cleared', async () => {
-    // Synthetic check: when a tall product enters a reserved bottom-right logo zone and NO mark is cleared
-    // (logos absent, logos: keep, or logos: replace on an unmarked photo), framing follows main's scale-first
-    // band selection (hBand) rather than the cleared-mark vertical-clearance preference (vBand).
+  it('centres explicit and implicit kept logos while preserving native logo ink', async () => {
     const samples = [0, 1, 2].map(i => studioProductWithCornerMark({
       width: 320, height: 320,
       productBox: { x: 84 + i * 6, y: 12 + i * 4, w: 120, h: 250, rgb: [58 + i * 28, 86, 118 - i * 18] },
@@ -1852,17 +1849,59 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
       },
     });
 
-    // Under logos absent and logos: keep (no mark cleared), tall product uses main's hBand (larger scale, shifted left)
-    // and both recipes produce identical output digests.
-    const resAbsent = await runLocalMethod(mk(undefined), { ...markedTall, markEvidence });
-    const resKeep = await runLocalMethod(mk({ policy: 'keep' }), { ...markedTall, markEvidence });
-    expect(resAbsent.status).toBe('checks-passed');
-    expect(resKeep.status).toBe('checks-passed');
-    if (resAbsent.status === 'checks-passed' && resKeep.status === 'checks-passed') {
-      expect(resKeep.receipt.outputPixelDigest).toBe(resAbsent.receipt.outputPixelDigest);
-      const centerX = (resAbsent.candidate.transform.placedBox.left + resAbsent.candidate.transform.placedBox.right) / 2;
-      expect(centerX).toBeLessThan(150);
+    const original = markedTall.rgba.slice();
+    const planner = vi.spyOn(framing, 'planLocalMethodLayout');
+    try {
+      const outputDigests = [];
+      for (const logos of [undefined, { policy: 'keep' } as const]) {
+        planner.mockClear();
+        const result = await runLocalMethod(mk(logos), { ...markedTall, markEvidence });
+        expect(result.status).toBe('checks-passed');
+        if (result.status !== 'checks-passed') throw new Error('Kept-logo Look did not render');
+        const { transform, preview, logo } = result.candidate;
+        expect.soft(planner.mock.calls[0]?.[5]).toMatchObject({
+          reservedMark: expect.any(Object), preferVerticalClearance: true,
+        });
+        expect.soft(Math.abs((transform.placedBox.left + transform.placedBox.right) / 2 - 160)).toBeLessThanOrEqual(1);
+        if (!logo) throw new Error('Kept logo was not retained');
+        expect(framing.overlapsMarkClearance(transform.placedBox, logo.box, result.candidate)).toBe(false);
+        outputDigests.push(result.receipt.outputPixelDigest);
+        let inkPixels = 0;
+        for (let y = 298; y < 314; y++) {
+          for (let x = 264; x < 312; x++) {
+            const start = (y * 320 + x) * 4;
+            const pixel = original.subarray(start, start + 4);
+            if (pixel[0]! > 220) continue;
+            inkPixels++;
+            expect(preview.rgba.subarray(start, start + 4)).toEqual(pixel);
+          }
+        }
+        expect(inkPixels).toBe(636);
+      }
+      expect(outputDigests[0]).toBe(outputDigests[1]);
+      expect(markedTall.rgba).toEqual(original);
+    } finally {
+      planner.mockRestore();
     }
+
+    const noMark = await runLocalMethod(mk({ policy: 'keep' }), unmarkedTall);
+    const current = mk({ policy: 'keep' });
+    const legacyCatalog = await loadLegacyLocalMethodCatalog();
+    const legacy = { ...current, artifact: {
+      ...current.artifact,
+      helpers: current.artifact.helpers.map(helper => ({
+        ...helper, digest: legacyCatalog.helpers.find(entry => entry.op === helper.op)!.digest,
+      })),
+      checks: current.artifact.checks.map(check => ({
+        ...check, digest: legacyCatalog.checks.find(entry => entry.metric === check.metric)!.digest,
+      })),
+    } };
+    expect(matchesLegacyLocalMethodCatalog(legacy.artifact)).toBe(true);
+    const legacyMark = await runLocalMethod(legacy, { ...markedTall, markEvidence });
+    expect(noMark).toMatchObject({ status: 'checks-passed', receipt: { failures: [] } });
+    expect(legacyMark).toMatchObject({ status: 'checks-passed', receipt: { failures: [] } });
+    expect(noMark.receipt.outputPixelDigest).toBe('faa1bad48e1d1c155ad7b928437c8cd78e6a00303d3f8a1e0a1eca9ad5c03b77');
+    expect(legacyMark.receipt.outputPixelDigest).toBe('c583b442267cd7a94a3f7bea81bf28a5adacd86d495476e5fb2ca0924869c313');
 
     // Under logos: replace on an UNMARKED photo from a set that learned a logo, main's scale-first band still applies.
     const unmarkedEvidence = await buildLocalMethodMarkEvidence(unmarkedTall, markSet);
@@ -1881,7 +1920,10 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
       expect(Math.abs(centerX - 160)).toBeLessThanOrEqual(1);
     }
 
-    // Real-photo digest parity check against main (be92075ab) for recipes with logos absent and logos: keep.
+  });
+
+  it('pins real-photo exports for both explicit and implicit logo keep', async () => {
+    const base = await whiteMethod();
     const lockersDir = [
       resolve(process.cwd(), 'tests/fixtures/photos/smb/lockers'),
       '/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers',
@@ -1946,8 +1988,8 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
         const rK = await runLocalMethod(methodKeep, src);
         expect(rA.status, `${file} absent`).toBe('checks-passed');
         expect(rK.status, `${file} keep`).toBe('checks-passed');
-        expect(rA.receipt.outputPixelDigest, `${file} absent digest`).toBe(mainDigest);
-        expect(rK.receipt.outputPixelDigest, `${file} keep digest`).toBe(mainDigest);
+        expect.soft(rA.receipt.outputPixelDigest, `${file} absent digest`).toBe(mainDigest);
+        expect.soft(rK.receipt.outputPixelDigest, `${file} keep digest`).toBe(mainDigest);
       }
       // Under keep-size with default keepSizeMinFill (0.5), 320px locker thumbnails are held instead of left tiny in a 1000px frame.
       for (const smallFile of ['17-72024BL-U_f1.jpg', '22-OpenAccess_G11.jpg']) {
