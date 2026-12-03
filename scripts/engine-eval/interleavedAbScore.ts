@@ -6,11 +6,11 @@ import { isRecord } from '@/lib/guards';
 import { assertDevPath } from './calibrationData';
 import { CALIBRATION_MODELS, calibrationEvidence, type CalibrationJudge } from './calibrationJudge';
 import { nativeAbCrop, overlayGradientStrip, readOverlayFits, registerOverlayCrop } from './interleavedAbEvidence';
-import { readImageRgba } from './imageIo';
+import { readImageRgba, type RgbaImage } from './imageIo';
 import { identicalPairPixels, judgePairwise, preparePairwise, type PairPreference } from './pairwiseJudge';
 import { archivedRubric, freshRubric } from './rejudgePairs';
 import { bootstrapPhotoDifferences, type PhotoDifference } from './score';
-import type { EvalTaskDefinition, EvalTaskRunRecord } from './types';
+import type { EvalCropBox, EvalTaskDefinition, EvalTaskRunRecord } from './types';
 
 const KEY = /^[a-z0-9-]+(?:__r[1-9][0-9]*)?(?:__p[0-9]{2})?$/i;
 
@@ -118,9 +118,50 @@ function capture(run: AbRun, resultDigest: string | null) {
 
 const compare = (delta: number): PairPreference => delta === 0 ? 'tie' : delta > 0 ? 'right' : 'left';
 
+export function computePairwiseContinuous(input: {
+  same: boolean; leftDelivered: boolean; rightDelivered: boolean;
+  attempts: readonly { readonly numericScore: number | null }[];
+}): number | null {
+  const { same, leftDelivered, rightDelivered, attempts } = input;
+  if (same || (!leftDelivered && !rightDelivered)) return 0;
+  if (!leftDelivered) return 1;
+  if (!rightDelivered) return -1;
+  if (!attempts.length) return null;
+  let sum = 0;
+  for (const { numericScore } of attempts) {
+    if (numericScore === null) return null;
+    sum += numericScore;
+  }
+  return sum / attempts.length;
+}
+
+function rubricTaskWithTargetCrops(task: EvalTaskDefinition, source: RgbaImage): EvalTaskDefinition {
+  const targets = task.evaluationTargetBoxes ?? [];
+  if (!targets.length || ['catalogue', 'framing', 'straighten'].includes(task.category)) return task;
+  const padded = targets.map((box, index) => {
+    const pad = Math.min(32, Math.max(16, Math.round(0.1 * Math.max(box.width, box.height))));
+    const x = Math.max(0, box.x - pad);
+    const y = Math.max(0, box.y - pad);
+    return {
+      label: targets.length === 1 ? 'Target region' : `Target region ${index + 1}`, x, y,
+      width: Math.min(source.width, box.x + box.width + pad) - x,
+      height: Math.min(source.height, box.y + box.height + pad) - y,
+    };
+  });
+  const unique = new Map<string, EvalCropBox>();
+  for (const box of [...padded, ...(task.preservationCrops ?? [])]) {
+    const { x, y, width, height } = box;
+    if (x < 0 || y < 0 || width <= 0 || height <= 0 || x + width > source.width || y + height > source.height) continue;
+    const key = [x, y, width, height].join('/');
+    if (!unique.has(key)) unique.set(key, box);
+    if (unique.size === 5) break;
+  }
+  return { ...task, preservationCrops: [...unique.values()] };
+}
+
 export async function scoreAbPair(input: {
   id: string; pass: number; left: AbRun; right: AbRun; judge?: CalibrationJudge;
-  getJudge?: () => Promise<CalibrationJudge>; out: string; signal: AbortSignal;
+  getJudge?: () => Promise<CalibrationJudge>; out: string; signal: AbortSignal; rubricTargetCrops?: boolean;
 }) {
   const { id, pass, left, right, out, signal } = input;
   signal.throwIfAborted();
@@ -135,6 +176,7 @@ export async function scoreAbPair(input: {
   const same = l !== null && r !== null && identicalPairPixels(l.image, r.image);
   const fittedRegions: { box: NonNullable<ReturnType<typeof registerOverlayCrop>>; alpha: number; strip: ReturnType<typeof overlayGradientStrip> }[] = [];
   let unsupportedFits = 0;
+  let unregisteredStructureStrips = 0;
   if (l && r && !same) {
     const fits = (await Promise.all([readFits(left), readFits(right)])).flat();
     const seen = new Set<string>();
@@ -143,7 +185,8 @@ export async function scoreAbPair(input: {
       if (seen.has(key)) continue;
       seen.add(key);
       const aligned = [l.image, r.image].every(image => image.width === sourceImage.width && image.height === sourceImage.height);
-      const crop = registerOverlayCrop(sourceImage, fit.crop);
+      const crop = registerOverlayCrop(sourceImage, fit.crop, fit.mask);
+      if (!crop) unregisteredStructureStrips++;
       if (!crop || !aligned) { unsupportedFits++; continue; }
       const strip = overlayGradientStrip(fit, l.image, r.image, crop);
       if (!strip.comparedEdges) { unsupportedFits++; continue; }
@@ -159,10 +202,11 @@ export async function scoreAbPair(input: {
   if (judge && (judge.family !== 'agy-cli' || judge.model !== CALIBRATION_MODELS['agy-cli'])) {
     throw new Error('The absolute and pairwise judges must both use the live Neon Medium binding.');
   }
+  const rubricTask = judge && input.rubricTargetCrops ? rubricTaskWithTargetCrops(task, sourceImage) : task;
   const ids = task.rubric.map(check => check.id);
   const absolute = async (draft: NonNullable<typeof l>, run: AbRun) => {
     if (judge) {
-      const evidence = calibrationEvidence({ task, source: sourceImage, result: draft.image, original: original?.image, runKey: id }, id);
+      const evidence = calibrationEvidence({ task: rubricTask, source: sourceImage, result: draft.image, original: original?.image, runKey: id }, id);
       const verdict = await freshRubric(judge, evidence, ids, signal);
       return { ...verdict, model: judge.model, credit: verdict.passed === null ? null : verdict.passed / ids.length };
     }
@@ -189,12 +233,13 @@ export async function scoreAbPair(input: {
   }
 
   const attempts: Awaited<ReturnType<typeof judgePairwise>>[] = [];
-  if (judge && prepared?.kind === 'compare' && unsupportedFits === 0) {
+  if (judge && prepared?.kind === 'compare') {
     for (let repeat = 0; repeat < 3; repeat++) attempts.push(await judgePairwise(prepared, judge.dispatch, signal));
   }
   const agreement = (['left', 'right', 'tie'] as const).find(choice => attempts.filter(vote => vote.preference === choice).length >= 2);
   const pairwise = same || (!l && !r) ? 'tie' : !l ? 'right' : !r ? 'left' : agreement ?? null;
-  const pairwiseBasis = same ? 'identical' : !l || !r ? 'delivery' : unsupportedFits ? 'unregistered overlay'
+  const pairwiseContinuous = computePairwiseContinuous({ same, leftDelivered: !!l, rightDelivered: !!r, attempts });
+  const pairwiseBasis = same ? 'identical' : !l || !r ? 'delivery'
     : !judge ? 'offline' : agreement ? 'agreement' : 'abstain';
   const split = rubric !== null && pairwise !== null && rubric !== pairwise;
   const crops = [];
@@ -216,10 +261,10 @@ export async function scoreAbPair(input: {
   ].filter((note): note is string => note !== null);
   return { id, pass, task: task.id, photoIndex: left.photoIndex, sourceDigest: source.digest, same,
     left: leftCaptured, right: rightCaptured,
-    rubric, rubricDelta, absolute: { left: leftAbsolute, right: rightAbsolute }, pairwise, pairwiseBasis, attempts, split, crops,
+    rubric, rubricDelta, absolute: { left: leftAbsolute, right: rightAbsolute }, pairwise, pairwiseContinuous, pairwiseBasis, attempts, split, crops,
     structure: fittedRegions.map(({ box, alpha, strip }) => ({ box, alpha, comparedEdges: strip.comparedEdges, meanResidual: strip.meanResidual })),
-    unsupportedFits, cause: refusalNotes.join('; '),
-    incomplete: !!judge && (rubricDelta === null || unsupportedFits > 0 || attempts.some(vote => vote.basis === 'incomplete')),
+    unsupportedFits, unregisteredStructureStrips, cause: refusalNotes.join('; '),
+    incomplete: !!judge && (rubricDelta === null || attempts.some(vote => vote.basis === 'incomplete')),
   };
 }
 
