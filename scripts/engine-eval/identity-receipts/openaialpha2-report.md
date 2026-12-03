@@ -2,6 +2,30 @@ BLOCKED default-route provider execution unverified
 
 ## Pre-mortem
 
+The direct provider check is a single wire and registration diagnostic. The preceding Ask runs ended before dispatch, so this check supplies a mask and calls the configured default adapter directly.
+
+1. A working photo changes. This check exercises existing production code and never writes a document. The separate saved opaque replay below checks byte identity for the prior alpha change.
+2. Offline passes while live dispatch fails. Replay the saved A02 return through the adapter, then rehearse the exact new multipart request with a local provider response. Require a measured HTTP response from the real endpoint for live acceptance.
+3. A new guard blocks ordinary edits. The production adapter gains no new guard for the diagnostic. Rehearse the existing $0.25 proof reservation with a valid masked request and demonstrate that over-budget admission stops before network dispatch.
+4. An adversarial neighbour changes. The diagnostic checks every output pixel outside its rectangle and every source alpha value. Existing adapter and publication checks cover protected neighbours; this harness never invokes Keep, so it cannot modify preview or native document pixels.
+5. Multiple changes hide causality. Test the existing opaque request as shipped. A field-specific rejection would justify a model-specific omission and a separate test before one repeat of the same request.
+6. A prediction becomes an acceptance threshold. Use HTTP status, the multipart field, an exact raw alpha count and the existing registration verdict.
+7. A model judge cannot distinguish the edit. The diagnostic uses pixel counts and production registration, with no judge decision.
+8. One stochastic return is mistaken for a quality comparison. The diagnostic establishes what happened on one request and supplies no quality delta, interval or detectable difference.
+9. Latency or packing fails. The diagnostic adds zero model calls or packed characters to the product. Check the existing 1,500-character packing floor before dispatch and record the request time separately.
+10. A process exit is mistaken for live proof. Require a recorded status, raw image hash and adapter outcome. Record the scheduler job and commit the numeric receipt.
+11. Held-out names or bytes become visible. Resolve one exact name from the development mailbox list, reject held-out paths before and after symlink resolution, and open no fixture directory.
+12. A check never executes the code it claims. Count the outbound multipart request, read opacity from the archived raw PNG and record the adapter registration measurement or failure independently.
+13. The lane grows beyond the check. Use one direct edit, with one repeat permitted only when the provider specifically rejects the field and the remaining ledger balance admits it.
+14. Browser or ports collide. The diagnostic executes in Node without starting a browser or server.
+15. Archive or disk space fails. Require at least 3 GiB free on the worktree and archive filesystem before starting, archive the exact carrier, mask and raw provider return privately, and keep image bytes out of git and temporary storage.
+16. Direct dispatch is confused with the default Ask workflow. Use the default OpenAI adapter model and label the direct route explicitly. Leave end-to-end Ask and catalogue qualification to their own evidence.
+17. Static checks miss the lane. Require both typechecks, the worker and runtime suites, and the saved-Look digest before READY. Rehearse the ignored harness directly.
+18. A secret or photo enters git. The keys tool supplies the credential to the service process, the harness observes only approved multipart fields and sanitized response evidence, and tracked edits are limited to source if a fallback is needed and numeric reports.
+19. A retry bypasses the cap or changes the production hold. Use the existing persistent evaluator ledger at $0.25, reserve before fetch, count attempts across processes, retain uncertain charges and stop on any settlement above the lane ceiling. Neither the app hold nor the existing $0.50 overage stop changes.
+
+### Original alpha change
+
 Recorded before implementation; these are the prevention and proof boundaries, followed by what happened.
 
 1. Opaque regression: caught by a saved-carrier comparison with the baseline adapter. Output bytes and all 22 existing measurements match; providerAlphaPixels=0 is added.
