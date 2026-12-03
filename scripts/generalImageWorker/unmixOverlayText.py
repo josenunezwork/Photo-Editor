@@ -374,7 +374,11 @@ def _removal_opaque_ink(rgb, mask, fit):
     opacity = fit["overlayAlpha"]
     tolerance = max(8, 4 * fit["fitMae"])
     region = protected[crop]
+    chromatic = np.ptp(pigment) >= 60
+    h, w = allowed.shape
     for colour in candidates:
+        plate = (colour - opacity * pigment) / max(1 - opacity, .05)
+        neutral_plate = chromatic and plate.min() >= -8 and plate.max() <= 263 and np.ptp(plate) <= 22
         labels, _ = ndimage.label(allowed & np.all(rgb == colour, axis=2))
         for index, box in enumerate(ndimage.find_objects(labels), 1):
             footprint = labels[box] == index
@@ -385,6 +389,14 @@ def _removal_opaque_ink(rgb, mask, fit):
                 continue
             expected = (1 - opacity) * surface + opacity * pigment
             if np.min(np.max(np.abs(expected - colour), axis=1)) > tolerance:
+                if neutral_plate:
+                    # The nearest exterior can miss a neutral plate enclosed by the mark.
+                    rows, cols = box
+                    padded = (slice(max(0, rows.start - 4), min(h, rows.stop + 4)),
+                              slice(max(0, cols.start - 4), min(w, cols.stop + 4)))
+                    near = ndimage.binary_dilation(labels[padded] == index, iterations=4)
+                    if np.count_nonzero(near & ~allowed[padded]) < 6:
+                        continue
                 region[box] |= footprint
     return protected
 
