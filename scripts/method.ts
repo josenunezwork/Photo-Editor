@@ -153,8 +153,9 @@ function photoSummary(row: MethodRunRow) {
     status: row.status,
     reason: row.failures[0] ?? null,
     outputPath: hasPair ? png.path : null,
-    ...(row.fallback ? { fallback: row.fallback, outputWidth: row.outputWidth, outputHeight: row.outputHeight,
-      ...(row.outputFill !== undefined ? { outputFill: row.outputFill } : {}) } : {}),
+    ...(row.fallback ? { fallback: row.fallback, outputWidth: row.outputWidth, outputHeight: row.outputHeight } : {}),
+    ...(row.outputFill !== undefined ? { outputFill: row.outputFill } : {}),
+    ...(row.keptOwnSize ? { keptOwnSize: row.keptOwnSize } : {}),
   };
 }
 
@@ -351,8 +352,9 @@ async function main() {
     },
   });
   const totals = { methodDigest: receipt.methodDigest, count: receipt.count, written: receipt.written,
-    needsCheck: receipt.needsCheck, brandMarks: receipt.brandMarks, providerRequests: 0, providerSpend: 0 };
-  if (!json) console.log(JSON.stringify(totals));
+    needsCheck: receipt.needsCheck, keptOwnSize: receipt.keptOwnSize, brandMarks: receipt.brandMarks, providerRequests: 0, providerSpend: 0 };
+  if (json) console.error(`Kept at own size: ${receipt.keptOwnSize}`);
+  else console.log(JSON.stringify(totals));
 
   let proofSheet;
   if (flags.has('--proof-sheet')) {

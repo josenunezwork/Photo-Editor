@@ -49,8 +49,9 @@ export async function executeMethodWork(work: MethodWork, colorDecoder?: () => P
   const candidate = result.status === 'checks-passed' ? result.candidate : 'draft' in result ? result.draft : undefined;
   const { framingFallback } = result;
   const method = framingFallback?.method ?? work.method as Parameters<typeof encodeLocalMethodOutputs>[1];
+  const keptOwnSize = !!candidate && 'derived' in result.receipt && result.receipt.derived?.marginAdjusted === true;
   const box = candidate?.transform.placedBox;
-  const outputFill = framingFallback?.kind === 'keep-size' && candidate && box
+  const outputFill = (keptOwnSize || framingFallback?.kind === 'keep-size') && candidate && box
     ? Math.max((box.right - box.left) / candidate.width, (box.bottom - box.top) / candidate.height)
     : undefined;
   return { status: result.status, receipt: result.receipt,
@@ -58,8 +59,9 @@ export async function executeMethodWork(work: MethodWork, colorDecoder?: () => P
     ...(work.captureProgram && candidate && capturedProgram ? { captured: { ...capturedProgram, source: candidate.source, subjectMask: candidate.mask,
       raster: { width: candidate.preview.width, height: candidate.preview.height, data: candidate.preview.rgba },
       scale: candidate.transform.scale } } : {}),
-    ...(framingFallback && candidate ? { fallback: framingFallback.kind, outputWidth: candidate.width, outputHeight: candidate.height,
-      ...(outputFill !== undefined ? { outputFill } : {}) } : {}) };
+    ...(framingFallback && candidate ? { fallback: framingFallback.kind, outputWidth: candidate.width, outputHeight: candidate.height } : {}),
+    ...(outputFill !== undefined ? { outputFill } : {}),
+    ...(keptOwnSize ? { keptOwnSize: true as const } : {}) };
 }
 export type MethodWorkResult = Awaited<ReturnType<typeof executeMethodWork>>;
 
