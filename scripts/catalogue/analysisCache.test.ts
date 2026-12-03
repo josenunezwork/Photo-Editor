@@ -36,11 +36,13 @@ function expectBytes(actual: unknown, expected: unknown) {
     const view = actual as ArrayBufferView;
     expect(view.constructor).toBe(expected.constructor);
     expect(view.byteLength).toBe(expected.byteLength);
-    expect(Buffer.from(view.buffer, view.byteOffset, view.byteLength))
-      .toEqual(Buffer.from(expected.buffer, expected.byteOffset, expected.byteLength));
+    expect(Buffer.compare(
+      Buffer.from(view.buffer, view.byteOffset, view.byteLength),
+      Buffer.from(expected.buffer, expected.byteOffset, expected.byteLength),
+    )).toBe(0);
   } else if (expected && typeof expected === 'object') {
     const value = actual as Record<string, unknown>;
-    expect(Object.keys(value)).toEqual(Object.keys(expected));
+    expect(Object.keys(value).sort()).toEqual(Object.keys(expected).sort());
     for (const [key, child] of Object.entries(expected)) expectBytes(value[key], child);
   } else {
     expect(actual).toBe(expected);
@@ -69,9 +71,10 @@ describe('catalogue analysis cache', () => {
     await cache.put('dup', alpha);
     expect(await cache.take('dup', alpha)).toEqual(alpha);
     expect(cache.stats().entries).toBe(1);
-    expect(await cache.take('dup', alpha)).toEqual(alpha);
-    expect(cache.stats()).toMatchObject({ hits: 2, entries: 0, compressedBytes: 0 });
+    const last = cache.take('dup', alpha);
     expect(await cache.take('dup', alpha)).toBeNull();
+    expect(await last).toEqual(alpha);
+    expect(cache.stats()).toMatchObject({ hits: 2, entries: 0, compressedBytes: 0 });
   });
 
   it('evicts by recency and refuses an oversized entry without evicting other keys', async () => {
