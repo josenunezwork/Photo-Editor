@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "ef740bfdea10b78e592d070cfde330d64ce8db67",
-  "editorRevision": "ef740bfdea10b78e592d070cfde330d64ce8db67",
+  "qualifiedBase": "b8d1ae18374183012ceae09053a3317beadadd5f",
+  "editorRevision": "b8d1ae18374183012ceae09053a3317beadadd5f",
   "files": [
     {
       "path": "index.html",
@@ -5611,8 +5611,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/logoPlacement.ts",
-      "sha256": "ecb52be384724420d2fff0da16261eded1e6a3c650261ae8c212aed608018388",
-      "bytes": 60551
+      "sha256": "b402a6c7caa9e58b73e1325a32be9a19ccc79946da32df0aebc9fa9e6b327d6b",
+      "bytes": 69513
     },
     {
       "path": "src/lib/automation/generalImage/logoPlacementCopy.ts",
