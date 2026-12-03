@@ -301,6 +301,23 @@ function runMarked(source = markedPlate(), output = { width: 1000, height: 1000,
 const pngHash = (result: ReturnType<typeof correct>) => createHash('sha256').update(encodeRgba8Png({ ...result.image!.size, data: result.image!.rgba })).digest('hex');
 
 describe('native vendor marks in catalogue Fix', () => {
+  it('keeps the baseline frame and bytes when product-only framing clips detached side content', () => {
+    const source = markedPlate();
+    for (let y = 300; y < 304; y++) for (let x = 470; x < 530; x++) {
+      if (x % 10 < 5) source.rgba.set([35, 65, 95, 255], (y * 600 + x) * 4);
+    }
+    const matte = cutout(source), measurement = measure(source, matte);
+    const target = setTarget([measurement, measurement]);
+    const baseline = correct(source, target, { width: 1000, height: 1000, margin: 0.1 }, matte, measurement);
+    const result = runMarked(source, undefined, matte);
+    expect(matte.sweep?.rawSubject?.[301 * 600 + 472]).toBe(255);
+    expect(matte.sweep?.closedSubject?.[301 * 600 + 472]).toBe(0);
+    expect(result.withheld).toContain('vendor mark framing would clip non-mark content: baseline frame kept for review');
+    expect(result.operations.transform).toEqual(baseline.operations.transform);
+    expect(pngHash(result)).toBe(pngHash(baseline));
+    expect(result.marks?.[0]).toMatchObject({ applied: false, outcome: 'clips-content' });
+  });
+
   it('centres a 600px sweep product and preserves every native ink byte', () => {
     const source = markedPlate(), result = runMarked(source), t = result.operations.transform;
     expect.soft((300 * t.scale + t.translateX) / 1000).toBeCloseTo(0.5, 2);

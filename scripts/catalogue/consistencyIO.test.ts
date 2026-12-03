@@ -249,6 +249,7 @@ it('requires mark review before the hardware-tone early return', async () => {
     return { ...plan, adjustments: new Map([...plan.adjustments].map(([id, adjustment]) => [id, { ...adjustment, abstainReason: null, conflictFlags: [] }])) };
   });
   const reasons = ['vendor mark touches product: kept in frame for review',
+    'vendor mark framing would clip non-mark content: baseline frame kept for review',
     ...['does-not-fit', 'overlaps-product', 'full-frame-resample'].map(reason => 'vendor mark cannot stay at source scale: ' + reason)];
   const request = vi.spyOn(PersistentPhotoWorker.prototype, 'request')
     .mockImplementation(work => worker(work as Parameters<typeof worker>[0]));
@@ -372,5 +373,37 @@ it('keeps hardware-tone mark ink native while changing the product tone', async 
     expect(changedWithoutGuard).toBeGreaterThan(0);
     expect(changedWithGuard).toBe(0);
     expect(output.result.after?.subject?.centre).toEqual([0.5, 0.5]);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+
+it('triages detached side-content clipping from the actual worker and retains baseline PNG bytes', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'consistency-content-frame-'));
+  const input = join(root, 'input'), report = join(root, 'report'), out = join(root, 'fix');
+  const request = vi.spyOn(PersistentPhotoWorker.prototype, 'request').mockImplementation(work => worker(work as Parameters<typeof worker>[0]));
+  try {
+    await mkdir(input);
+    const image = markedPhoto();
+    for (let y = 300; y < 304; y++) for (let x = 470; x < 530; x++) {
+      if (x % 10 < 5) image.data.set([35, 65, 95, 255], (y * 600 + x) * 4);
+    }
+    for (let i = 0; i < 3; i++) await writeFile(join(input, i + '.png'), encodeRgba8Png(image));
+    await reportCatalogue(input, report, { width: 1000, height: 1000, margin: 0.1 });
+    request.mockClear();
+    const result = await fixCatalogue(join(report, 'report.json'), out);
+    expect(result).toMatchObject({ images: 3, fixed: 3, needsReview: 3 });
+    expect(request).toHaveBeenCalledTimes(3);
+    const manifest = JSON.parse(await readFile(join(out, 'manifest.json'), 'utf8'));
+    const triage = JSON.parse(await readFile(join(out, 'triage.json'), 'utf8'));
+    for (const row of manifest.rows) {
+      expect(row.withheld).toContain('vendor mark framing would clip non-mark content: baseline frame kept for review');
+      expect(row.marks[0]).toMatchObject({ applied: false, outcome: 'clips-content' });
+      expect(triage.rows.find((item: { photo: string }) => item.photo === row.path).status).toBe('review');
+    }
+    for (const [work] of request.mock.calls) {
+      const baseline = await worker({ ...work as Parameters<typeof worker>[0], markSet: undefined });
+      expect(manifest.rows.find((row: { path: string }) => row.path === basename((work as Parameters<typeof worker>[0]).source)).outputSha256)
+        .toBe(baseline.result.outputSha256);
+    }
   } finally { await rm(root, { recursive: true, force: true }); }
 });
