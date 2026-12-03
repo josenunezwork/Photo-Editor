@@ -1,0 +1,395 @@
+{
+  "base": "bd433bca0989d97fe938a38929ae066c66635390",
+  "revision": "b506daa6a4d9284795ec4df11a901f0868bc0286",
+  "capture": "/Users/josenunez/.gimpshop-worktrees/cx-abrun3/.tmp/abrun3-codex-capture",
+  "identical": 14,
+  "fastPathTaken": 13,
+  "cornerWorkerCalls": {
+    "main": 39,
+    "branch": 0
+  },
+  "acceptedWorse": 0,
+  "outsideWrites": 0,
+  "productDetailDamage": 0,
+  "paidMicros": 0,
+  "cases": [
+    {
+      "runKey": "C11-7c60f17b5319e290",
+      "corner": true,
+      "sceneWitness": true,
+      "main": {
+        "winner": "op:remove-corner-mark",
+        "sha": "87d2d94aa0568db36f423f9862e2885819851a2978bd64f6361601a4c8384097",
+        "fastPathTaken": false,
+        "calls": 3,
+        "competitionMs": 2221.5,
+        "passedHardChecks": true,
+        "outsideBox": 0,
+        "outsideMatte": 0,
+        "insideProtect": 0
+      },
+      "branch": {
+        "winner": "op:remove-corner-mark",
+        "sha": "87d2d94aa0568db36f423f9862e2885819851a2978bd64f6361601a4c8384097",
+        "fastPathTaken": true,
+        "calls": 0,
+        "competitionMs": 761,
+        "passedHardChecks": true,
+        "outsideBox": 0,
+        "outsideMatte": 0,
+        "insideProtect": 0
+      }
+    },
+    {
+      "runKey": "C12-94fb554575aabd92",
+      "corner": true,
+      "sceneWitness": true,
+      "main": {
+        "winner": "op:remove-corner-mark",
+        "sha": "260d263ec5d8106eace13d7a32e9880402926d3904ebcac760c0e43d3842553c",
+        "fastPathTaken": false,
+        "calls": 3,
+        "competitionMs": 1580.8,
+        "passedHardChecks": true,
+        "outsideBox": 0,
+        "outsideMatte": 0,
+        "insideProtect": 0
+      },
+      "branch": {
+        "winner": "op:remove-corner-mark",
+        "sha": "260d263ec5d8106eace13d7a32e9880402926d3904ebcac760c0e43d3842553c",
+        "fastPathTaken": true,
+        "calls": 0,
+        "competitionMs": 579.3,
+        "passedHardChecks": true,
+        "outsideBox": 0,
+        "outsideMatte": 0,
+        "insideProtect": 0
+      }
+    },
+    {
+      "runKey": "C13-f80431490f14511d",
+      "corner": true,
+      "sceneWitness": true,
+      "main": {
+        "winner": "op:remove-corner-mark",
+        "sha": "9843aeb0b49169d1a3abb304fc71cfda23dbff2e7b03b0d673d4c276d9ee6606",
+        "fastPathTaken": false,
+        "calls": 3,
+        "competitionMs": 1948.2,
+        "passedHardChecks": true,
+        "outsideBox": 0,
+        "outsideMatte": 0,
+        "insideProtect": 0
+      },
+      "branch": {
+        "winner": "op:remove-corner-mark",
+        "sha": "9843aeb0b49169d1a3abb304fc71cfda23dbff2e7b03b0d673d4c276d9ee6606",
+        "fastPathTaken": true,
+        "calls": 0,
+        "competitionMs": 738.1,
+        "passedHardChecks": true,
+        "outsideBox": 0,
+        "outsideMatte": 0,
+        "insideProtect": 0
+      }
+    },
+    {
+      "runKey": "C14-5ed4480d5be969d0",
+      "corner": true,
+      "sceneWitness": true,
+      "main": {
+        "winner": "op:remove-corner-mark",
+        "sha": "b8d81fdede920da0d1cc44af7a55d5ac90a5de9e780b1065ec5ac766063a1d07",
+        "fastPathTaken": false,
+        "calls": 3,
+        "competitionMs": 1766.9,
+        "passedHardChecks": true,
+        "outsideBox": 0,
+        "outsideMatte": 0,
+        "insideProtect": 0
+      },
+      "branch": {
+        "winner": "op:remove-corner-mark",
+        "sha": "b8d81fdede920da0d1cc44af7a55d5ac90a5de9e780b1065ec5ac766063a1d07",
+        "fastPathTaken": true,
+        "calls": 0,
+        "competitionMs": 527.1,
+        "passedHardChecks": true,
+        "outsideBox": 0,
+        "outsideMatte": 0,
+        "insideProtect": 0
+      }
+    },
+    {
+      "runKey": "C15-68765a768faa1452",
+      "corner": true,
+      "sceneWitness": true,
+      "main": {
+        "winner": "op:remove-corner-mark",
+        "sha": "23bcf2560a77d3bcbb6258fda220a4a50c5294d293c9b39fb7b3e15d64762aac",
+        "fastPathTaken": false,
+        "calls": 3,
+        "competitionMs": 2566.7,
+        "passedHardChecks": true,
+        "outsideBox": 0,
+        "outsideMatte": 0,
+        "insideProtect": 0
+      },
+      "branch": {
+        "winner": "op:remove-corner-mark",
+        "sha": "23bcf2560a77d3bcbb6258fda220a4a50c5294d293c9b39fb7b3e15d64762aac",
+        "fastPathTaken": true,
+        "calls": 0,
+        "competitionMs": 733.8,
+        "passedHardChecks": true,
+        "outsideBox": 0,
+        "outsideMatte": 0,
+        "insideProtect": 0
+      }
+    },
+    {
+      "runKey": "C16-645f294935a175f6",
+      "corner": true,
+      "sceneWitness": true,
+      "main": {
+        "winner": "op:remove-corner-mark",
+        "sha": "cdcb1b4c1d594ac376c9bc34debc6ad28bc13e36b024b0fb1239518eec6a30d2",
+        "fastPathTaken": false,
+        "calls": 3,
+        "competitionMs": 1515.2,
+        "passedHardChecks": true,
+        "outsideBox": 0,
+        "outsideMatte": 0,
+        "insideProtect": 0
+      },
+      "branch": {
+        "winner": "op:remove-corner-mark",
+        "sha": "cdcb1b4c1d594ac376c9bc34debc6ad28bc13e36b024b0fb1239518eec6a30d2",
+        "fastPathTaken": true,
+        "calls": 0,
+        "competitionMs": 596.4,
+        "passedHardChecks": true,
+        "outsideBox": 0,
+        "outsideMatte": 0,
+        "insideProtect": 0
+      }
+    },
+    {
+      "runKey": "C17-429e2773d47ca767",
+      "corner": true,
+      "sceneWitness": true,
+      "main": {
+        "winner": "op:remove-corner-mark",
+        "sha": "a76bf9b66b38e6eb268ba8c7417a266850a8c7073c3378c9235917111ad2deee",
+        "fastPathTaken": false,
+        "calls": 3,
+        "competitionMs": 1615.1,
+        "passedHardChecks": true,
+        "outsideBox": 0,
+        "outsideMatte": 0,
+        "insideProtect": 0
+      },
+      "branch": {
+        "winner": "op:remove-corner-mark",
+        "sha": "a76bf9b66b38e6eb268ba8c7417a266850a8c7073c3378c9235917111ad2deee",
+        "fastPathTaken": true,
+        "calls": 0,
+        "competitionMs": 646.2,
+        "passedHardChecks": true,
+        "outsideBox": 0,
+        "outsideMatte": 0,
+        "insideProtect": 0
+      }
+    },
+    {
+      "runKey": "C18-cb7b7e07b1a6ba88",
+      "corner": true,
+      "sceneWitness": true,
+      "main": {
+        "winner": "op:remove-corner-mark",
+        "sha": "9d0f4ca18ed6f09a6c1ba974b12591a71d82c4f65ced5f366927f126d4e4a829",
+        "fastPathTaken": false,
+        "calls": 3,
+        "competitionMs": 2033.1,
+        "passedHardChecks": true,
+        "outsideBox": 0,
+        "outsideMatte": 0,
+        "insideProtect": 0
+      },
+      "branch": {
+        "winner": "op:remove-corner-mark",
+        "sha": "9d0f4ca18ed6f09a6c1ba974b12591a71d82c4f65ced5f366927f126d4e4a829",
+        "fastPathTaken": true,
+        "calls": 0,
+        "competitionMs": 746.8,
+        "passedHardChecks": true,
+        "outsideBox": 0,
+        "outsideMatte": 0,
+        "insideProtect": 0
+      }
+    },
+    {
+      "runKey": "C19-90b43d9877bd1c97",
+      "corner": true,
+      "sceneWitness": true,
+      "main": {
+        "winner": "op:remove-corner-mark",
+        "sha": "106abda3c7bc15a6640a62cef97a14581b9d34ec8a3e3f7fb5c6193c3905a27f",
+        "fastPathTaken": false,
+        "calls": 3,
+        "competitionMs": 1243.3,
+        "passedHardChecks": true,
+        "outsideBox": 0,
+        "outsideMatte": 0,
+        "insideProtect": 0
+      },
+      "branch": {
+        "winner": "op:remove-corner-mark",
+        "sha": "106abda3c7bc15a6640a62cef97a14581b9d34ec8a3e3f7fb5c6193c3905a27f",
+        "fastPathTaken": true,
+        "calls": 0,
+        "competitionMs": 708.5,
+        "passedHardChecks": true,
+        "outsideBox": 0,
+        "outsideMatte": 0,
+        "insideProtect": 0
+      }
+    },
+    {
+      "runKey": "C20-74fca4467ee3ebe9",
+      "corner": true,
+      "sceneWitness": true,
+      "main": {
+        "winner": "op:remove-corner-mark",
+        "sha": "5ac1e08c889f7cce1b4de5c223af5dae6731853b52635fad7a34260943cfc372",
+        "fastPathTaken": false,
+        "calls": 3,
+        "competitionMs": 1101.8,
+        "passedHardChecks": true,
+        "outsideBox": 0,
+        "outsideMatte": 0,
+        "insideProtect": 0
+      },
+      "branch": {
+        "winner": "op:remove-corner-mark",
+        "sha": "5ac1e08c889f7cce1b4de5c223af5dae6731853b52635fad7a34260943cfc372",
+        "fastPathTaken": true,
+        "calls": 0,
+        "competitionMs": 512.7,
+        "passedHardChecks": true,
+        "outsideBox": 0,
+        "outsideMatte": 0,
+        "insideProtect": 0
+      }
+    },
+    {
+      "runKey": "C21-e6eb043fd68fc1b4",
+      "corner": true,
+      "sceneWitness": true,
+      "main": {
+        "winner": "op:remove-corner-mark",
+        "sha": "1059bedd1d6eded48e3ac895ec365a489f3b618f3816f02af95785a94b8286b9",
+        "fastPathTaken": false,
+        "calls": 3,
+        "competitionMs": 1105.4,
+        "passedHardChecks": true,
+        "outsideBox": 0,
+        "outsideMatte": 0,
+        "insideProtect": 0
+      },
+      "branch": {
+        "winner": "op:remove-corner-mark",
+        "sha": "1059bedd1d6eded48e3ac895ec365a489f3b618f3816f02af95785a94b8286b9",
+        "fastPathTaken": true,
+        "calls": 0,
+        "competitionMs": 660.7,
+        "passedHardChecks": true,
+        "outsideBox": 0,
+        "outsideMatte": 0,
+        "insideProtect": 0
+      }
+    },
+    {
+      "runKey": "C22-1e8441781adf6620",
+      "corner": true,
+      "sceneWitness": true,
+      "main": {
+        "winner": "op:remove-corner-mark",
+        "sha": "67a91e28ed2d9228b8990c6559fdd14fc6853c8142a64b1b7f7e54705089e787",
+        "fastPathTaken": false,
+        "calls": 3,
+        "competitionMs": 1672.7,
+        "passedHardChecks": true,
+        "outsideBox": 0,
+        "outsideMatte": 0,
+        "insideProtect": 0
+      },
+      "branch": {
+        "winner": "op:remove-corner-mark",
+        "sha": "67a91e28ed2d9228b8990c6559fdd14fc6853c8142a64b1b7f7e54705089e787",
+        "fastPathTaken": true,
+        "calls": 0,
+        "competitionMs": 443.2,
+        "passedHardChecks": true,
+        "outsideBox": 0,
+        "outsideMatte": 0,
+        "insideProtect": 0
+      }
+    },
+    {
+      "runKey": "C23-20e2f83f9d086d8a",
+      "corner": false,
+      "sceneWitness": false,
+      "main": {
+        "winner": "fill:match-ring",
+        "sha": "c50df9ae14696668bc8e074177cdb97b249cffeae45d9e84a95b8b2ae40dba5c",
+        "fastPathTaken": false,
+        "calls": 3,
+        "competitionMs": 1501.2,
+        "passedHardChecks": true,
+        "outsideBox": 0,
+        "outsideMatte": 0,
+        "insideProtect": 0
+      },
+      "branch": {
+        "winner": "fill:match-ring",
+        "sha": "c50df9ae14696668bc8e074177cdb97b249cffeae45d9e84a95b8b2ae40dba5c",
+        "fastPathTaken": false,
+        "calls": 3,
+        "competitionMs": 1547.8,
+        "passedHardChecks": true,
+        "outsideBox": 0,
+        "outsideMatte": 0,
+        "insideProtect": 0
+      }
+    },
+    {
+      "runKey": "C24-48bd8b56338a1380",
+      "corner": true,
+      "sceneWitness": true,
+      "main": {
+        "winner": "op:remove-corner-mark",
+        "sha": "d21c9f10d8ee9e22cfdb3688c9931e90212e4a0a65be46c04d52e8f4128ca827",
+        "fastPathTaken": false,
+        "calls": 3,
+        "competitionMs": 1140.4,
+        "passedHardChecks": true,
+        "outsideBox": 0,
+        "outsideMatte": 0,
+        "insideProtect": 0
+      },
+      "branch": {
+        "winner": "op:remove-corner-mark",
+        "sha": "d21c9f10d8ee9e22cfdb3688c9931e90212e4a0a65be46c04d52e8f4128ca827",
+        "fastPathTaken": true,
+        "calls": 0,
+        "competitionMs": 473.9,
+        "passedHardChecks": true,
+        "outsideBox": 0,
+        "outsideMatte": 0,
+        "insideProtect": 0
+      }
+    }
+  ]
+}
