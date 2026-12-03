@@ -546,7 +546,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/lib/automation/generalImage/targetColorResolver.ts',
     'src/lib/automation/generalImage/throughInkHardware.ts',
   ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'agent-image-kernels', match: 'exact', path })),
-  // Project review reads this copy during initialization. Keep it independent of the kernels.
+  // Project review reads this copy at module scope. A separate chunk orders it after the kernel constants.
   { chunk: 'agent-run-contracts', match: 'exact', path: 'src/lib/automation/generalImage/logoPlacementCopy.ts' },
   { chunk: 'agent-ask-draft', match: 'exact', path: 'src/ui/canvas/agent/askMarkedSpotCanvas.ts' },
   { chunk: 'agent-ask-draft', match: 'exact', path: 'src/lib/automation/generalImage/markedSpotHeal.ts' },
