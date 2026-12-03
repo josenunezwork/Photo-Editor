@@ -20,8 +20,9 @@ import { CALIBRATION_MODELS, openCalibrationJudge, type CalibrationJudge } from 
 import { runDefaultRouteLayerProgramSmoke } from './defaultRouteSmoke';
 import { computeOutsideChangeReport, readImageRgba, type RgbaImage } from './imageIo';
 import { AB_IMAGE_HOLD, armRevision, dispatchAbPass, resolveAbPlanner, startAbArm, type ArmName } from './interleavedAbArms';
-import { abIntervals, abTiming, extractProviderRefusal, loadAbPass, scoreAbPair, type AbPairResult, type AbRun } from './interleavedAbScore';
+import { abIntervals, abTiming, computePairwiseContinuous, extractProviderRefusal, loadAbPass, scoreAbPair, type AbPairResult, type AbRun } from './interleavedAbScore';
 import { sealAbInputs } from './interleavedAbWorkerEntry';
+import { pairAttemptNumericScore, preferenceToNumeric } from './pairwiseJudge';
 import { loadRemovalRouteTasks } from './removalTasks';
 import { developmentPath } from './removalPhysicsBank';
 import { CENSUS_DEV_TASK_FILE, evalTaskSplit, FRAMING_ROUTE_TASKS } from './taskSets';
@@ -29,6 +30,8 @@ import { loadEvalTaskSelection, nearMissPath, resolveEvalPhotoPath, verifyEvalTa
 import { EVAL_TASK_SETS, type EvalBox, type EvalTaskDefinition } from './types';
 
 const ARM_NAMES = ['A', 'B', 'C'] as const;
+const PAIRWISE_SCORING = 'order-balanced-continuous-v1';
+type RubricEvidence = 'preservation-only' | 'target-and-preservation-crops';
 
 export function interleaveAbPasses(arms: readonly ArmName[], passes: number) {
   return Array.from({ length: passes }, (_, index) =>
@@ -54,6 +57,7 @@ export function parseAbOptions(args: readonly string[]) {
     arm: { type: 'string', multiple: true }, passes: { type: 'string', default: '3' }, out: { type: 'string' },
     'dry-run': { type: 'boolean' }, saved: { type: 'string', multiple: true }, 'verify-workers': { type: 'boolean' },
     rerender: { type: 'string' },
+    'rubric-target-crops': { type: 'boolean' },
     tasks: { type: 'string' }, 'census-dev': { type: 'boolean' }, only: { type: 'string' },
     'removal-dev': { type: 'string' }, 'near-miss-root': { type: 'string' },
     live: { type: 'boolean' }, image: { type: 'string', multiple: true }, 'docker-socket': { type: 'string' },
@@ -63,7 +67,7 @@ export function parseAbOptions(args: readonly string[]) {
     'planner-provider': { type: 'string' }, 'planner-model': { type: 'string' },
   } });
   if (values.rerender) {
-    if (!values.out || values.live || values['dry-run'] || values.arm?.length || values.saved?.length) {
+    if (!values.out || values.live || values['dry-run'] || values.arm?.length || values.saved?.length || values['rubric-target-crops']) {
       throw new Error('Specify --rerender <archived report dir> --out <new directory> [--tasks <file>] on its own.');
     }
     if (values['census-dev']) values.tasks = CENSUS_DEV_TASK_FILE;
@@ -170,7 +174,7 @@ const premortem = [
   'An arm could load the other revision’s Python or a retagged image. Detached checkouts, separate dependency trees, Git blob checks, packed programs from each worker process, and immutable Docker IDs catch drift before dispatch.',
   'A cached arm could hide provider drift. Fresh trials alternate direction each pass. Saved receipts are explicitly marked offline. Missing or unequal request grids fail matching.',
   'Rubric and position noise could create gains on identical images. The equality check runs before either judge opens. Changed images use the same Medium binding and three order-balanced pairwise repeats.',
-  'A blurred seam could look cleaner. Retained fit masks must register exactly, and pairwise sheets show the source gradient and both overlay round-trip residuals. Review crops are rendered with one output pixel per image pixel.',
+  'A blurred seam could look cleaner. Registered structure strips show the source gradient and both overlay round-trip residuals. Unregistered strips are counted and omitted while voting continues on the comparison sheet. Review crops retain native pixels.',
   'Missing drafts, refusals or repeats on the same photo could inflate confidence. The report gives denominators, delivery and timing separately, and clusters paired intervals by source bytes.',
 ];
 
@@ -212,6 +216,9 @@ export interface AbComparisonSummary {
   readonly rubric: ReturnType<typeof abIntervals>;
   readonly deliveredRubric: ReturnType<typeof abIntervals>;
   readonly pairwise: ReturnType<typeof abIntervals>;
+  readonly pairwiseLegacy: ReturnType<typeof abIntervals>;
+  readonly pairwiseDeliveryCount: number;
+  readonly pairwiseSlots: Readonly<{ A: number; B: number; TIE: number }>;
   readonly cohorts: Readonly<{
     all: AbCohortSummary;
     core: AbCohortSummary | null;
@@ -353,11 +360,22 @@ export function summarizeAbComparisons(rows: readonly AbPairResult[]): AbCompari
       : allTargetGone
         ? { cohort: 'all' as const, checkId: 'target-gone', summary: allTargetGone }
         : null;
+    const pairwiseSlots = { A: 0, B: 0, TIE: 0 };
+    for (const row of pairRows) {
+      for (const attempt of row.attempts) {
+        for (const { vote } of attempt.votes) {
+          if (vote) pairwiseSlots[vote.winner]++;
+        }
+      }
+    }
     return {
       pair,
       rubric: abIntervals(pairRows, row => row.rubricDelta),
       deliveredRubric: abIntervals(delivered, row => row.rubricDelta),
-      pairwise: abIntervals(pairRows, row => row.pairwise === null ? null : row.pairwise === 'tie' ? 0 : row.pairwise === 'right' ? 1 : -1),
+      pairwise: abIntervals(pairRows, row => row.pairwiseContinuous ?? null),
+      pairwiseLegacy: abIntervals(pairRows, row => row.pairwise === null ? null : preferenceToNumeric(row.pairwise)),
+      pairwiseDeliveryCount: pairRows.length - delivered.length,
+      pairwiseSlots,
       cohorts: { all, core, canary },
       headline,
     };
@@ -378,6 +396,14 @@ export function liveComparisonLine(estimate: NonNullable<ReturnType<typeof abInt
   const power = Math.abs(estimate.difference) < mde ? 'below MDE'
     : low <= 0 && high >= 0 ? 'inconclusive' : 'resolved';
   return `${label} ${estimate.difference.toFixed(4)} (90% CI [${low.toFixed(4)}, ${high.toFixed(4)}], MDE ${mde.toFixed(4)}, ${power})`;
+}
+
+function pairwiseSummaryLine(metric: ReturnType<typeof abIntervals>, label: string, delivery?: number) {
+  const { estimate, observed, total } = metric;
+  const score = (estimate && liveComparisonLine(estimate, label)) ?? `${label} ${estimate?.difference.toFixed(4) ?? '—'}`;
+  const coverage = [`${observed}/${total}`, ...(estimate ? [`${estimate.photos} photos`] : []),
+    ...(delivery === undefined ? [] : [`${delivery} delivery`])];
+  return `${score} [${coverage.join(', ')}]`;
 }
 
 function signedCount(delta: number, denom: number) {
@@ -404,11 +430,13 @@ function formatHeadlineLine(comparison: AbComparisonSummary): string | null {
   return `- ${comparison.pair} · Headline ${scope} ${checkId}: ${leftArm} ${summary.leftPassed}/${summary.total} vs ${rightArm} ${summary.rightPassed}/${summary.total} (delta ${signedCount(summary.deltaPassed, summary.total)}, ${ratio}, ${checkStatusTag(summary)})${canaryNote}`;
 }
 
-export function formatAbReport(report: {
+interface AbReport {
   verdict: string; offline: boolean; revisions: Record<string, string>; order: readonly string[]; judge: string | null;
-  planner?: string | null;
+  planner?: string | null; rubricEvidence?: RubricEvidence;
   arms: Record<string, { delivered: number; count: number; refusals?: number; firstDraftMs: ReturnType<typeof abTiming>; terminalMs: ReturnType<typeof abTiming> }>; rows: readonly AbReportRow[];
-}) {
+}
+
+export function formatAbReport(report: AbReport) {
   const comparisons = summarizeAbComparisons(report.rows);
   const liveMetric = (metric: ReturnType<typeof abIntervals>, label: string) =>
     (metric.estimate && liveComparisonLine(metric.estimate, label)) ?? `${label} interval and MDE unavailable`;
@@ -421,7 +449,13 @@ export function formatAbReport(report: {
           liveMetric(comparison.deliveredRubric, 'Both delivered'),
           liveMetric(comparison.pairwise, 'Pairwise'),
         ].join(' | ')}`;
-    return headline ? [headline, aggLine] : [aggLine];
+    const { A, B, TIE } = comparison.pairwiseSlots;
+    return [
+      ...(headline ? [headline] : []), aggLine,
+      `- ${comparison.pair} · ${pairwiseSummaryLine(comparison.pairwise, `Pairwise continuous (${PAIRWISE_SCORING})`, comparison.pairwiseDeliveryCount)}`,
+      `- ${comparison.pair} · ${pairwiseSummaryLine(comparison.pairwiseLegacy, 'Pairwise legacy majority')}`,
+      ...(A + B + TIE > 0 ? [`- ${comparison.pair} · Pairwise slot counts (diagnostic): A ${A} / B ${B} / TIE ${TIE}`] : []),
+    ];
   });
   const perCheckTableRows = comparisons.flatMap(comparison => {
     const leftArm = comparison.pair[0] ?? 'A';
@@ -453,6 +487,7 @@ export function formatAbReport(report: {
     report.offline
       ? 'Mode: saved DEV receipts. No live judge calls. Arm revisions identify the requested snapshots. Archive revisions are recorded per pair in report.json.'
       : `Mode: fresh DEV trials.${report.planner ? ` Planner/critic: ${report.planner}.` : ''} Judge: ${report.judge ?? 'no calls needed'}.`,
+    `Pairwise scoring: ${PAIRWISE_SCORING}. Rubric evidence: ${report.rubricEvidence ?? 'preservation-only'}.`,
     `Pass order: ${report.order.join(' → ')}`, '', ...summaryLines, '',
     '## Arms', '', '| Arm | Revision | Delivered | First draft p50 / p90 (ms) | Terminal p50 / p90 (ms) |',
     '|---|---|---:|---:|---:|',
@@ -469,22 +504,24 @@ export function formatAbReport(report: {
     '', '| Arms | Aggregate rubric difference and 90% interval | Rubric coverage | Pairwise difference and 90% interval | Pairwise coverage |',
     '|---|---|---:|---|---:|',
     ...comparisons.map(row => `| ${row.pair} | ${report.offline ? intervalText(row.rubric) : liveMetric(row.rubric, 'Aggregate rubric')} | ${row.rubric.observed}/${row.rubric.total} | ${report.offline ? intervalText(row.pairwise) : liveMetric(row.pairwise, 'Pairwise')} | ${row.pairwise.observed}/${row.pairwise.total} |`),
-    '', '## Requests', '', '| Pair | Request | Pass | Rubric | Pairwise | Split | Fit strips | Target box changed px (info) | Native crops | Cause |',
+    '', '## Requests', '', '| Pair | Request | Pass | Rubric | Pairwise continuous / legacy | Split (legacy) | Fit strips | Target box changed px (info) | Native crops | Cause |',
     '|---|---|---:|---|---|---|---:|---|---|---|',
-    ...report.rows.map(row => `| ${row.id.split('-')[0]} | ${row.task} #${row.photoIndex + 1} | ${row.pass} | ${row.rubric ?? 'unscored'} | ${row.pairwise ?? 'unscored'} (${row.pairwiseBasis}) | ${row.split ? 'Yes' : ''} | ${row.structure.length}${row.unsupportedFits ? ` (${row.unsupportedFits} unavailable)` : ''} | ${formatTargetBox(row.targetBoxChangedPx)} | ${row.crops.map((file, index) => `[${index + 1}](evidence/${file})`).join(', ')} | ${row.cause} |`),
+    ...report.rows.map(row => {
+      const pairwise = `${row.pairwiseContinuous?.toFixed(4) ?? '—'} / ${row.pairwise ?? 'unscored'} (${row.pairwiseBasis})`;
+      const strips = [row.structure.length, ...(row.unsupportedFits ? [`${row.unsupportedFits} unavailable`] : []),
+        ...(row.unregisteredStructureStrips ? [`${row.unregisteredStructureStrips} unregistered`] : [])].join(' / ');
+      return `| ${row.id.split('-')[0]} | ${row.task} #${row.photoIndex + 1} | ${row.pass} | ${row.rubric ?? 'unscored'} | ${pairwise} | ${row.split ? 'Yes' : ''} | ${strips} | ${formatTargetBox(row.targetBoxChangedPx)} | ${row.crops.map((file, index) => `[${index + 1}](evidence/${file})`).join(', ')} | ${row.cause} |`;
+    }),
     '',
   ];
   return { markdown: lines.join('\n'), comparisons };
 }
 
-async function writeReport(out: string, report: {
-  verdict: string; offline: boolean; revisions: Record<string, string>; order: readonly string[]; judge: string | null;
-  planner?: string | null;
-  arms: ReturnType<typeof byArm>; rows: readonly AbReportRow[];
-}) {
+async function writeReport(out: string, report: AbReport) {
   const { markdown, comparisons } = formatAbReport(report);
   await writeFile(join(out, 'report.md'), markdown, { mode: 0o600 });
-  await writeFile(join(out, 'report.json'), JSON.stringify({ ...report, comparisons }, null, 2) + '\n', { mode: 0o600 });
+  const metadata = { pairwiseScoring: PAIRWISE_SCORING, rubricEvidence: report.rubricEvidence ?? 'preservation-only' };
+  await writeFile(join(out, 'report.json'), JSON.stringify({ ...report, ...metadata, comparisons }, null, 2) + '\n', { mode: 0o600 });
 }
 
 async function targetBoxChangedPxFromRun(run: AbRun): Promise<number | null> {
@@ -542,6 +579,8 @@ export async function rerenderInterleavedAbReport(input: {
     revisions: Record<string, string>;
     order: readonly string[];
     judge: string | null;
+    planner?: string | null;
+    rubricEvidence?: RubricEvidence;
     arms: ReturnType<typeof byArm>;
     rows: readonly AbPairResult[];
   };
@@ -561,7 +600,14 @@ export async function rerenderInterleavedAbReport(input: {
       targetBoxChangedPxFromArchive(sourceDir, row.left, boxes),
       targetBoxChangedPxFromArchive(sourceDir, row.right, boxes),
     ]);
-    return { ...row, targetBoxChangedPx: { left: leftPx, right: rightPx } };
+    const attempts = row.attempts.map(attempt => ({ ...attempt, numericScore: pairAttemptNumericScore(attempt) }));
+    const pairwiseContinuous = computePairwiseContinuous({
+      same: row.same, leftDelivered: row.left.resultDigest !== null, rightDelivered: row.right.resultDigest !== null, attempts,
+    });
+    return {
+      ...row, attempts, pairwiseContinuous, targetBoxChangedPx: { left: leftPx, right: rightPx },
+      unregisteredStructureStrips: row.unregisteredStructureStrips ?? row.unsupportedFits ?? 0,
+    };
   }));
   await mkdir(dirname(outDir), { recursive: true, mode: 0o700 });
   if (await realpath(dirname(outDir)) !== dirname(outDir)) throw new Error('Expected a non-symlink output parent.');
@@ -572,12 +618,25 @@ export async function rerenderInterleavedAbReport(input: {
     revisions: archived.revisions,
     order: archived.order,
     judge: archived.judge,
+    planner: archived.planner ?? null,
+    rubricEvidence: archived.rubricEvidence ?? 'preservation-only',
     arms: archived.arms,
     rows,
   };
   const { markdown, comparisons } = formatAbReport(payload);
   await writeReport(outDir, payload);
   return { outDir, markdown, comparisons, rows };
+}
+
+export function abReportOutcome(rows: readonly Pick<AbPairResult, 'same' | 'incomplete'>[], live: boolean, expectTies: boolean) {
+  const ties = rows.filter(row => row.same).length;
+  const incomplete = rows.some(row => row.incomplete);
+  const smokeFailed = expectTies && ties !== rows.length;
+  const verdict = smokeFailed ? `Tie smoke failed (${ties}/${rows.length} byte-identical delivered pairs)`
+    : incomplete ? 'Judge evidence is incomplete'
+      : ties === rows.length ? `All ${ties} delivered pairs tied with zero judge calls`
+        : live ? `Scored ${rows.length} fresh pairs (${ties} byte-identical)` : `Rendered ${rows.length} saved pairs (${ties} byte-identical)`;
+  return { complete: !incomplete && !smokeFailed, verdict };
 }
 
 export async function runInterleavedAb(args: readonly string[], signal: AbortSignal) {
@@ -636,10 +695,13 @@ export async function runInterleavedAb(args: readonly string[], signal: AbortSig
   const order: string[] = [];
   const expectTies = values['require-ties'] || (live && passes === 1 && names.length === 2 && revisions.A === revisions.B
     && selected.length === 1 && /^R01-/.test(selected[0]!.id));
+  const rubricTargetCrops = !!values['rubric-target-crops'];
+  const rubricEvidence: RubricEvidence = live && !expectTies && rubricTargetCrops ? 'target-and-preservation-crops' : 'preservation-only';
   const options = {
     live, revisions, passes, order: schedule.map(step => step.id), budget,
     plannerProvider: planner.provider, plannerModel: planner.model,
     tasks: [...tasks.keys()], judge: CALIBRATION_MODELS['agy-cli'],
+    pairwiseScoring: PAIRWISE_SCORING, rubricEvidence,
   };
   await writeFile(join(out, 'plan.json'), JSON.stringify(options, null, 2) + '\n', { mode: 0o600 });
   const fixturePlan = { ids: [...tasks.keys()], tasks: values.tasks ? taskFile : null, removal, nearMiss };
@@ -726,7 +788,7 @@ export async function runInterleavedAb(args: readonly string[], signal: AbortSig
         for (const [key, leftRun] of leftRuns) {
           const rightRun = rightRuns.get(key)!;
           const id = `${left}${right}-p${pass}-${key.replace('#', '-photo-')}`;
-          const scored = await scoreAbPair({ id, pass, left: leftRun, right: rightRun, getJudge, out: evidence, signal });
+          const scored = await scoreAbPair({ id, pass, left: leftRun, right: rightRun, getJudge, out: evidence, signal, rubricTargetCrops });
           const [leftTargetPx, rightTargetPx] = await Promise.all([
             targetBoxChangedPxFromRun(leftRun),
             targetBoxChangedPxFromRun(rightRun),
@@ -737,21 +799,15 @@ export async function runInterleavedAb(args: readonly string[], signal: AbortSig
     }
   }
 
-  const ties = rows.filter(row => row.same).length;
-  const incomplete = rows.some(row => row.incomplete);
-  const smokeFailed = expectTies && ties !== rows.length;
-  const verdict = smokeFailed ? `Tie smoke failed (${ties}/${rows.length} byte-identical delivered pairs)`
-    : incomplete ? 'Judge evidence is incomplete'
-      : ties === rows.length ? `All ${ties} delivered pairs tied with zero judge calls`
-        : live ? `Scored ${rows.length} fresh pairs (${ties} byte-identical)` : `Rendered ${rows.length} saved pairs (${ties} byte-identical)`;
+  const { complete, verdict } = abReportOutcome(rows, live, expectTies);
   await writeReport(out, {
-    verdict, offline: !live, revisions, order,
+    verdict, offline: !live, revisions, order, rubricEvidence,
     planner: live ? `${planner.provider}/${planner.model}` : null,
     judge: judge ? CALIBRATION_MODELS['agy-cli'] : null,
     arms: byArm(passRuns, names, passes), rows,
   });
   console.log(`[ab] ${verdict}. Report: ${join(out, 'report.md')}`);
-  return { complete: !incomplete && !smokeFailed, rows };
+  return { complete, rows };
 }
 
 if (process.argv[1]?.endsWith('/runInterleavedAb.ts')) {

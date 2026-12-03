@@ -5,10 +5,21 @@ import { promisify } from 'node:util';
 import { expect, it } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodeSource } from '../marketplaceBatch/decode';
+import { isAnchorEvidence } from './hardwareTone';
 
 const exec = promisify(execFile);
 const width = 300, height = 300;
 const swatches = ['blue.png', 'gold.png', 'blank.png'];
+
+it('accepts either exposure flag on neutral hardware and rejects duplicate or malformed anchors', () => {
+  const neutral = { kind: 'neutral-hardware', luminance: 0.4, pixels: 400, neutralRgb: [1, 1, 1], canExp: true, canWb: true };
+  const evidence = { frameKind: 'product', bodyRgb: [0.38, 0.38, 0.38], excludedRegions: [] };
+  expect(isAnchorEvidence({ ...evidence, anchors: [neutral] })).toBe(true);
+  expect(isAnchorEvidence({ ...evidence, anchors: [{ ...neutral, canExp: false }, { ...neutral, kind: 'hardware' }] })).toBe(true);
+  expect(isAnchorEvidence({ ...evidence, anchors: [neutral, neutral] })).toBe(false);
+  expect(isAnchorEvidence({ ...evidence, anchors: [{ ...neutral, canExp: 1 }] })).toBe(false);
+  expect(isAnchorEvidence({ ...evidence, anchors: [{ ...neutral, canWb: false }] })).toBe(false);
+});
 
 function photo(background: number, body: readonly [number, number, number]) {
   const data = new Uint8Array(width * height * 4);

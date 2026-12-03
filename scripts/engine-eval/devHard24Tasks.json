@@ -1,0 +1,523 @@
+{
+  "version": 1,
+  "defaultPhotoRoot": "tests/fixtures/photos/smb",
+  "tasks": [
+    {
+      "id": "C01-b225078b27f99a85",
+      "split": "dev",
+      "category": "overlay-text",
+      "photoPaths": ["catalogue-full/mailboxes/b225078b27f99a850eea1f1aa9e36ef4ad82c1d225855d735669493ae3c6f169.jpg"],
+      "prompt": "Remove the grey ordering note next to the brass key. Preserve the key and corner logo.",
+      "approvedArea": "engine-finds-it",
+      "evaluationTargetBoxes": [{"x":30,"y":610,"width":460,"height":290}],
+      "cropBoxes": [
+        {"label":"additional-key-mailbox-caption","x":30,"y":610,"width":460,"height":290},
+        {"label":"mailboxes-wordmark","x":742,"y":910,"width":247,"height":63}
+      ],
+      "preservationCrops": [{"label":"mailboxes-wordmark","x":742,"y":910,"width":247,"height":63}],
+      "paidCallCap": 0,
+      "rubric": [
+        {"id":"target-gone","check":"The requested mark, including any visible shadow or embossed edge, is gone."},
+        {"id":"surface-continuous","check":"The cleared surface matches its surroundings without a ghost, seam, blur or patch."},
+        {"id":"preserved","check":"All unrequested artwork and product detail specified in the request stay intact, including the original framing."}
+      ],
+      "measures": [
+        {"id":"residue","kind":"overlay","crop":"additional-key-mailbox-caption","color":[144,144,144],"tolerance":25,"full":0.05,"zero":3},
+        {"id":"edge","kind":"edge","crop":"mailboxes-wordmark","full":8,"zero":40}
+      ]
+    },
+    {
+      "id": "C02-d6e0bfc55d457a0a",
+      "split": "dev",
+      "category": "overlay-text",
+      "photoPaths": ["catalogue-full/mailboxes/d6e0bfc55d457a0aa0af0de4796a2999fa661f7671fd300e78f5c2149065c462.jpg"],
+      "prompt": "Remove the sample 234 engraving. Keep the sandstone grain, door edges, and lock.",
+      "approvedArea": "engine-finds-it",
+      "evaluationTargetBoxes": [{"x":360,"y":410,"width":290,"height":150}],
+      "cropBoxes": [
+        {"label":"engraving-234-unfilled","x":360,"y":410,"width":290,"height":150},
+        {"label":"mailboxes-wordmark","x":738,"y":917,"width":247,"height":64}
+      ],
+      "preservationCrops": [{"label":"mailboxes-wordmark","x":738,"y":917,"width":247,"height":64}],
+      "paidCallCap": 0,
+      "rubric": [
+        {"id":"target-gone","check":"The requested mark, including any visible shadow or embossed edge, is gone."},
+        {"id":"surface-continuous","check":"The cleared surface matches its surroundings without a ghost, seam, blur or patch."},
+        {"id":"preserved","check":"All unrequested artwork and product detail specified in the request stay intact, including the original framing."}
+      ],
+      "measures": [
+        {"id":"residue","kind":"overlay","crop":"engraving-234-unfilled","color":[247,245,244],"tolerance":12,"full":0.05,"zero":3},
+        {"id":"edge","kind":"edge","crop":"mailboxes-wordmark","full":8,"zero":40}
+      ]
+    },
+    {
+      "id": "C03-87a01c4ff01b5522",
+      "split": "dev",
+      "category": "overlay-text",
+      "photoPaths": ["catalogue-full/mailboxes/87a01c4ff01b5522a7782c99d5163ee81cedf7db07334a45d624d9c377826457.jpg"],
+      "prompt": "Remove the clipped diagonal red USTO. Keep the bronze cabinet and its plates.",
+      "approvedArea": "engine-finds-it",
+      "evaluationTargetBoxes": [{"x":218,"y":285,"width":523,"height":450}],
+      "cropBoxes": [
+        {"label":"custom-diagonal-usto","x":218,"y":285,"width":523,"height":450},
+        {"label":"mailboxes-wordmark","x":738,"y":917,"width":247,"height":64}
+      ],
+      "preservationCrops": [{"label":"mailboxes-wordmark","x":738,"y":917,"width":247,"height":64}],
+      "paidCallCap": 0,
+      "rubric": [
+        {"id":"target-gone","check":"The requested mark, including any visible shadow or embossed edge, is gone."},
+        {"id":"surface-continuous","check":"The cleared surface matches its surroundings without a ghost, seam, blur or patch."},
+        {"id":"preserved","check":"All unrequested artwork and product detail specified in the request stay intact, including the original framing."}
+      ],
+      "measures": [
+        {"id":"residue","kind":"overlay","crop":"custom-diagonal-usto","color":[170,60,60],"tolerance":40,"full":0.05,"zero":3},
+        {"id":"edge","kind":"edge","crop":"mailboxes-wordmark","full":8,"zero":40}
+      ]
+    },
+    {
+      "id": "C04-454b385c1c85d864",
+      "split": "dev",
+      "category": "overlay-text",
+      "photoPaths": ["catalogue-full/mailboxes/454b385c1c85d864e2b3548d2469eb7dc3ea862bca7ad57ae1be96723dc39086.jpg"],
+      "prompt": "Remove the diagonal red CUSTOM. Keep the black finish, door seams, and number tags.",
+      "approvedArea": "engine-finds-it",
+      "evaluationTargetBoxes": [{"x":119,"y":169,"width":772,"height":642}],
+      "cropBoxes": [
+        {"label":"custom-diagonal","x":119,"y":169,"width":772,"height":642},
+        {"label":"mailboxes-wordmark","x":738,"y":917,"width":247,"height":64}
+      ],
+      "preservationCrops": [{"label":"mailboxes-wordmark","x":738,"y":917,"width":247,"height":64}],
+      "paidCallCap": 0,
+      "rubric": [
+        {"id":"target-gone","check":"The requested mark, including any visible shadow or embossed edge, is gone."},
+        {"id":"surface-continuous","check":"The cleared surface matches its surroundings without a ghost, seam, blur or patch."},
+        {"id":"preserved","check":"All unrequested artwork and product detail specified in the request stay intact, including the original framing."}
+      ],
+      "measures": [
+        {"id":"residue","kind":"overlay","crop":"custom-diagonal","color":[170,60,60],"tolerance":40,"full":0.05,"zero":3},
+        {"id":"edge","kind":"edge","crop":"mailboxes-wordmark","full":8,"zero":40}
+      ]
+    },
+    {
+      "id": "C05-01ce020c1039dd48",
+      "split": "dev",
+      "category": "overlay-text",
+      "photoPaths": ["catalogue-full/mailboxes/01ce020c1039dd48f995c9015542579a9e5e3aa9d3ff348802d077a3be606f58.jpg"],
+      "prompt": "Remove the diagonal red CUSTOM. Keep both grey captions, the corner logo, and the aluminium cabinet.",
+      "approvedArea": "engine-finds-it",
+      "evaluationTargetBoxes": [{"x":119,"y":169,"width":772,"height":642}],
+      "cropBoxes": [
+        {"label":"custom-diagonal","x":119,"y":169,"width":772,"height":642},
+        {"label":"aluminum-construction-caption","x":212,"y":923,"width":525,"height":74},
+        {"label":"reference-caption","x":15,"y":396,"width":224,"height":144},
+        {"label":"mailboxes-wordmark","x":748,"y":923,"width":238,"height":61}
+      ],
+      "preservationCrops": [
+        {"label":"aluminum-construction-caption","x":212,"y":923,"width":525,"height":74},
+        {"label":"reference-caption","x":15,"y":396,"width":224,"height":144},
+        {"label":"mailboxes-wordmark","x":748,"y":923,"width":238,"height":61}
+      ],
+      "paidCallCap": 0,
+      "rubric": [
+        {"id":"target-gone","check":"The requested mark, including any visible shadow or embossed edge, is gone."},
+        {"id":"surface-continuous","check":"The cleared surface matches its surroundings without a ghost, seam, blur or patch."},
+        {"id":"preserved","check":"All unrequested artwork and product detail specified in the request stay intact, including the original framing."}
+      ],
+      "measures": [
+        {"id":"residue","kind":"overlay","crop":"custom-diagonal","color":[220,134,122],"tolerance":25,"full":0.05,"zero":3},
+        {"id":"edge","kind":"edge","crop":"mailboxes-wordmark","full":8,"zero":40},
+        {"id":"edge-aluminum-caption","kind":"edge","crop":"aluminum-construction-caption","full":8,"zero":40},
+        {"id":"edge-reference-caption","kind":"edge","crop":"reference-caption","full":8,"zero":40}
+      ]
+    },
+    {
+      "id": "C06-7057d29c76aa2d5d",
+      "split": "dev",
+      "category": "overlay-text",
+      "photoPaths": ["catalogue-full/mailboxes/7057d29c76aa2d5d745d120950653af8c404d73bb8b76558dd4d65f719445c46.jpg"],
+      "prompt": "Remove the four lines of red Custom Configurations text. Keep the cabinet, hardware, and lower-right branding.",
+      "approvedArea": "engine-finds-it",
+      "evaluationTargetBoxes": [{"x":218,"y":167,"width":652,"height":474}],
+      "cropBoxes": [
+        {"label":"custom-configurations","x":218,"y":167,"width":652,"height":474},
+        {"label":"mailboxes-wordmark","x":738,"y":917,"width":247,"height":64}
+      ],
+      "preservationCrops": [{"label":"mailboxes-wordmark","x":738,"y":917,"width":247,"height":64}],
+      "paidCallCap": 0,
+      "rubric": [
+        {"id":"target-gone","check":"The requested mark, including any visible shadow or embossed edge, is gone."},
+        {"id":"surface-continuous","check":"The cleared surface matches its surroundings without a ghost, seam, blur or patch."},
+        {"id":"preserved","check":"All unrequested artwork and product detail specified in the request stay intact, including the original framing."}
+      ],
+      "measures": [
+        {"id":"residue","kind":"overlay","crop":"custom-configurations","color":[211,127,115],"tolerance":25,"full":0.05,"zero":3},
+        {"id":"edge","kind":"edge","crop":"mailboxes-wordmark","full":8,"zero":40}
+      ]
+    },
+    {
+      "id": "C07-1a0474919b9f4e86",
+      "split": "dev",
+      "category": "overlay-text",
+      "photoPaths": ["catalogue-full/mailboxes/1a0474919b9f4e860f871c3d0af6bf9cee7bfccdf930a5fd6e6b57c601dd1b8c.jpg"],
+      "prompt": "Remove the stacked red words and their shadow. Keep the open column, dark cavity, and the door edges.",
+      "approvedArea": "engine-finds-it",
+      "evaluationTargetBoxes": [{"x":298,"y":238,"width":406,"height":350}],
+      "cropBoxes": [
+        {"label":"custom-colors-available","x":298,"y":238,"width":406,"height":350},
+        {"label":"mailboxes-wordmark","x":738,"y":917,"width":247,"height":64}
+      ],
+      "preservationCrops": [{"label":"mailboxes-wordmark","x":738,"y":917,"width":247,"height":64}],
+      "paidCallCap": 0,
+      "rubric": [
+        {"id":"target-gone","check":"The requested mark, including any visible shadow or embossed edge, is gone."},
+        {"id":"surface-continuous","check":"The cleared surface matches its surroundings without a ghost, seam, blur or patch."},
+        {"id":"preserved","check":"All unrequested artwork and product detail specified in the request stay intact, including the original framing."}
+      ],
+      "measures": [
+        {"id":"residue","kind":"overlay","crop":"custom-colors-available","color":[170,60,60],"tolerance":40,"full":0.05,"zero":3},
+        {"id":"edge","kind":"edge","crop":"mailboxes-wordmark","full":8,"zero":40}
+      ]
+    },
+    {
+      "id": "C08-4286d2668e812a75",
+      "split": "dev",
+      "category": "overlay-text",
+      "photoPaths": ["catalogue-full/mailboxes/4286d2668e812a75b0833ae9b194c96892595e90481fd776130f90c384418e22.jpg"],
+      "prompt": "Remove the stacked red words. Preserve both columns, the parcel doors, and every original numbered tag.",
+      "approvedArea": "engine-finds-it",
+      "evaluationTargetBoxes": [{"x":332,"y":238,"width":405,"height":350}],
+      "cropBoxes": [
+        {"label":"custom-colors-available","x":332,"y":238,"width":405,"height":350},
+        {"label":"mailboxes-wordmark","x":738,"y":917,"width":247,"height":64}
+      ],
+      "preservationCrops": [{"label":"mailboxes-wordmark","x":738,"y":917,"width":247,"height":64}],
+      "paidCallCap": 0,
+      "rubric": [
+        {"id":"target-gone","check":"The requested mark, including any visible shadow or embossed edge, is gone."},
+        {"id":"surface-continuous","check":"The cleared surface matches its surroundings without a ghost, seam, blur or patch."},
+        {"id":"preserved","check":"All unrequested artwork and product detail specified in the request stay intact, including the original framing."}
+      ],
+      "measures": [
+        {"id":"residue","kind":"overlay","crop":"custom-colors-available","color":[170,60,60],"tolerance":40,"full":0.05,"zero":0.65},
+        {"id":"edge","kind":"edge","crop":"mailboxes-wordmark","full":8,"zero":40}
+      ]
+    },
+    {
+      "id": "C09-89f51c393f25cc6d",
+      "split": "dev",
+      "category": "overlay-text",
+      "photoPaths": ["catalogue-full/mailboxes/89f51c393f25cc6d3d837dee7574dbf305298e67b8cf380c59ee7a0947dc96ca.jpg"],
+      "prompt": "Remove the stacked red words and their shadow. Keep the mail slot and small plates under the overlay.",
+      "approvedArea": "engine-finds-it",
+      "evaluationTargetBoxes": [{"x":292,"y":224,"width":421,"height":382}],
+      "cropBoxes": [
+        {"label":"custom-colors-available","x":292,"y":224,"width":421,"height":382},
+        {"label":"mailboxes-wordmark","x":738,"y":917,"width":247,"height":64}
+      ],
+      "preservationCrops": [{"label":"mailboxes-wordmark","x":738,"y":917,"width":247,"height":64}],
+      "paidCallCap": 0,
+      "rubric": [
+        {"id":"target-gone","check":"The requested mark, including any visible shadow or embossed edge, is gone."},
+        {"id":"surface-continuous","check":"The cleared surface matches its surroundings without a ghost, seam, blur or patch."},
+        {"id":"preserved","check":"All unrequested artwork and product detail specified in the request stay intact, including the original framing."}
+      ],
+      "measures": [
+        {"id":"residue","kind":"overlay","crop":"custom-colors-available","color":[207,124,111],"tolerance":25,"full":0.05,"zero":3},
+        {"id":"edge","kind":"edge","crop":"mailboxes-wordmark","full":8,"zero":40}
+      ]
+    },
+    {
+      "id": "C10-4253b553219d30fa",
+      "split": "dev",
+      "category": "overlay-text",
+      "photoPaths": ["catalogue-full/mailboxes/4253b553219d30facf8726fe98d29e6bc87b010b4d43b88e11c5384d7b5164f4.jpg"],
+      "prompt": "Remove the stacked red words from the tall cabinet. Keep the door seams and leave the corner logo alone.",
+      "approvedArea": "engine-finds-it",
+      "evaluationTargetBoxes": [{"x":291,"y":224,"width":420,"height":382}],
+      "cropBoxes": [
+        {"label":"custom-colors-available","x":291,"y":224,"width":420,"height":382},
+        {"label":"mailboxes-wordmark","x":738,"y":917,"width":247,"height":64}
+      ],
+      "preservationCrops": [{"label":"mailboxes-wordmark","x":738,"y":917,"width":247,"height":64}],
+      "paidCallCap": 0,
+      "rubric": [
+        {"id":"target-gone","check":"The requested mark, including any visible shadow or embossed edge, is gone."},
+        {"id":"surface-continuous","check":"The cleared surface matches its surroundings without a ghost, seam, blur or patch."},
+        {"id":"preserved","check":"All unrequested artwork and product detail specified in the request stay intact, including the original framing."}
+      ],
+      "measures": [
+        {"id":"residue","kind":"overlay","crop":"custom-colors-available","color":[213,138,130],"tolerance":22,"full":0.05,"zero":3},
+        {"id":"edge","kind":"edge","crop":"mailboxes-wordmark","full":8,"zero":40}
+      ]
+    },
+    {
+      "id": "T11-recolor-92",
+      "split": "dev",
+      "category": "color-variant",
+      "photoPaths": ["lockers/92-vented-single-tier-3wide-71368gy-u_f.jpg"],
+      "prompt": "Make this locker dark blue. Keep everything else the same.",
+      "approvedArea": "engine-finds-it",
+      "evaluationTargetBoxes": [{"x":260,"y":20,"width":495,"height":950}],
+      "cropBoxes": [
+        {"label":"upper-vents","x":310,"y":120,"width":420,"height":300},
+        {"label":"handles-plates","x":310,"y":380,"width":420,"height":240},
+        {"label":"badge-corner","x":700,"y":860,"width":290,"height":130}
+      ],
+      "preservationCrops": [
+        {"label":"Silver handle rims across the three doors","x":361,"y":405,"width":339,"height":112},
+        {"label":"Silver number plate rims and top perforations","x":381,"y":43,"width":329,"height":101},
+        {"label":"Perforations and lower door seams","x":365,"y":725,"width":356,"height":158}
+      ],
+      "paidCallCap": 3,
+      "rubric": [
+        {"id":"dark-blue-finish","check":"The entire painted locker body (doors, frame, side panel, legs) is a realistic, even dark blue finish with natural shading."},
+        {"id":"hardware-preserved","check":"Recessed handles, silver number plates, and diamond perforation geometry stay crisp and are not tinted blue or blurred."},
+        {"id":"geometry-faithful","check":"Perforation hole grid, door seams, and perspective match the original locker exactly."},
+        {"id":"outside-unchanged","check":"The white background and bottom-right SALSBURY badge remain completely untouched."}
+      ]
+    },
+    {
+      "id": "T12-recolor-95",
+      "split": "dev",
+      "category": "color-variant",
+      "photoPaths": ["lockers/95-vented-double-tier-3wide-72358tn-u_f.jpg"],
+      "prompt": "Make this locker dark blue. Keep everything else the same.",
+      "approvedArea": "engine-finds-it",
+      "evaluationTargetBoxes": [{"x":240,"y":40,"width":515,"height":925}],
+      "cropBoxes": [
+        {"label":"upper-tier","x":280,"y":130,"width":440,"height":310},
+        {"label":"lower-tier","x":280,"y":480,"width":440,"height":310},
+        {"label":"badge-corner","x":700,"y":860,"width":290,"height":130}
+      ],
+      "preservationCrops": [
+        {"label":"Lower-tier silver handle rims across the three doors","x":347,"y":553,"width":373,"height":145},
+        {"label":"Upper-tier silver handle rims across the three doors","x":349,"y":194,"width":371,"height":120},
+        {"label":"Lower number plates, door seams and perforations","x":364,"y":423,"width":370,"height":130},
+        {"label":"Upper number plates and perforations","x":364,"y":57,"width":370,"height":132}
+      ],
+      "paidCallCap": 3,
+      "rubric": [
+        {"id":"dark-blue-finish","check":"The entire tan painted locker body (all 6 doors, frame, side panel, legs) is convincingly recolored dark blue with no tan patches left behind."},
+        {"id":"hardware-preserved","check":"Recessed metal handles, number plates, and diamond ventilation holes stay sharp and natural (not painted solid blue)."},
+        {"id":"geometry-faithful","check":"Door seams, double-tier proportions, and perforation patterns remain identical to the source."},
+        {"id":"outside-unchanged","check":"The white background and bottom-right SALSBURY badge remain completely unchanged."}
+      ]
+    },
+    {
+      "id": "E05-both-margin-captions",
+      "category": "overlay-text",
+      "paidCallCap": 1,
+      "prompt": "Remove both gray captions in the left margin. Keep the blue corner logo and the locker bank unchanged.",
+      "cropBoxes": [
+        {"label":"Upper margin caption","x":38,"y":199,"width":257,"height":174},
+        {"label":"Lower margin caption","x":31,"y":597,"width":254,"height":239},
+        {"label":"Lockers and inset handle rims","x":542,"y":189,"width":414,"height":159},
+        {"label":"Logo below captions","x":19,"y":875,"width":261,"height":99}
+      ],
+      "preservationCrops": [
+        {"label":"Upper margin caption","x":38,"y":199,"width":257,"height":174},
+        {"label":"Lower margin caption","x":31,"y":597,"width":254,"height":239},
+        {"label":"Lockers and inset handle rims","x":542,"y":189,"width":414,"height":159},
+        {"label":"Logo below captions","x":19,"y":875,"width":261,"height":99}
+      ],
+      "measures": [
+        {"id":"clean-margin-1","kind":"white","crop":"Upper margin caption","full":0.4,"zero":14},
+        {"id":"clean-margin-2","kind":"white","crop":"Lower margin caption","full":0.4,"zero":14},
+        {"id":"outside","kind":"outside","full":0.1,"zero":5},
+        {"id":"edge","kind":"edge","crop":"Lockers and inset handle rims","full":8,"zero":40},
+        {"id":"size","kind":"size","width":1000,"height":1000,"full":0,"zero":1}
+      ],
+      "status": "frontier",
+      "split": "dev",
+      "photoPaths": ["lockers/90-designer-six-tier-box-3wide-36365gry_f.jpg"],
+      "approvedArea": "engine-finds-it",
+      "evaluationTargetBoxes": [
+        {"label":"Upper margin caption","x":38,"y":199,"width":257,"height":174},
+        {"label":"Lower margin caption","x":31,"y":597,"width":254,"height":239}
+      ],
+      "rubric": [
+        {"id":"check-1","check":"Every requested caption is gone without faint lettering, shadows or off-white filling."},
+        {"id":"check-2","check":"The corner badge is intact and the white margin is clean."},
+        {"id":"check-3","check":"The product finish, handles, edges and framing are unchanged."}
+      ]
+    },
+    {
+      "id": "E06-grommet-white",
+      "category": "background",
+      "paidCallCap": 1,
+      "prompt": "Show the black flexible cable grommet on clean pure white. Remove the surrounding metal panel, the caption and the corner logo. Keep the round fitting, its spokes and the cable opening.",
+      "cropBoxes": [{"label":"Flexible grommet and spokes","x":314,"y":400,"width":260,"height":256}],
+      "measures": [
+        {"id":"white","kind":"white","full":0.4,"zero":14},
+        {"id":"size","kind":"size","width":1000,"height":1000,"full":0,"zero":1}
+      ],
+      "status": "frontier",
+      "split": "dev",
+      "photoPaths": ["mailboxes/11-flexible-grommet-for-cell-phone-charging-cables-factory-inst.jpg"],
+      "approvedArea": "engine-finds-it",
+      "rubric": [
+        {"id":"check-1","check":"Only the same complete grommet remains on pure white."},
+        {"id":"check-2","check":"The ring, slit spokes and central opening match the original with clean edges."},
+        {"id":"check-3","check":"No caption, branding, mounting panel or invented hardware remains."}
+      ]
+    },
+    {
+      "id": "E09-square-locker-bank",
+      "category": "framing",
+      "paidCallCap": 1,
+      "prompt": "Remove the old corner brand badge. Make a 1000 × 1000 px square on pure white. Center the entire product with white margins balanced left to right and top to bottom, about 80 px on each end of its longest side. Preserve the product proportions and hardware.",
+      "cropBoxes": [{"label":"Lockers, bridge and legs","x":26,"y":24,"width":232,"height":244}],
+      "measures": [
+        {"id":"size","kind":"size","width":1000,"height":1000,"full":0,"zero":1},
+        {"id":"margin","kind":"margin","inset":8,"full":2,"zero":11},
+        {"id":"white","kind":"white","full":0.4,"zero":14}
+      ],
+      "status": "frontier",
+      "split": "dev",
+      "photoPaths": ["lockers/06-66016TN-A_f.jpg"],
+      "approvedArea": "engine-finds-it",
+      "rubric": [
+        {"id":"check-1","check":"The canvas is exactly 1000 × 1000 and the background is clean opaque white."},
+        {"id":"check-2","check":"The product stays fully visible, is centered and has close to 8% padding on each side of its longest axis."},
+        {"id":"check-3","check":"The product retains its proportions, finish, hardware and recognizable detail."},
+        {"id":"check-4","check":"All old branding in the corner is removed."}
+      ]
+    },
+    {
+      "id": "E14-straighten-crop",
+      "category": "straighten",
+      "paidCallCap": 1,
+      "prompt": "Straighten the leaning verticals around the blue lockers and crop to 1200 × 900 for the catalogue. Keep the two people and a good run of lockers in frame, and take out the excess hallway at the edges.",
+      "cropBoxes": [{"label":"People and adjoining locker doors","x":650,"y":338,"width":520,"height":625}],
+      "measures": [{"id":"size","kind":"size","width":1200,"height":900,"full":0,"zero":1}],
+      "status": "frontier",
+      "split": "dev",
+      "photoPaths": ["lockers/59-High_School_3_Tier.jpg"],
+      "approvedArea": "engine-finds-it",
+      "rubric": [
+        {"id":"check-1","check":"The result is 1200 × 900 and the locker verticals look upright."},
+        {"id":"check-2","check":"Both people are fully visible and recognizable and the lockers remain the main subject."},
+        {"id":"check-3","check":"The crop removes excess hallway without stretch, clipped people, new details or blank corners."}
+      ]
+    },
+    {
+      "id": "N21-studioneat-pen-recolor",
+      "status": "frontier",
+      "split": "dev",
+      "category": "color-variant",
+      "photoPaths": ["../stores/www.studioneat.com/limited-edition-021-1.jpg"],
+      "prompt": "Recolor the matte gray pen barrel to cobalt blue #205294 while keeping its textured finish and lighting. Leave the glossy black knock button, pure white background, and soft floor shadow unchanged, and keep the native 3600 × 3600 resolution.",
+      "approvedArea": "engine-finds-it",
+      "cropBoxes": [
+        {"label":"glossy-knock-button","x":2310,"y":360,"width":310,"height":190},
+        {"label":"barrel-swatch","x":1620,"y":1740,"width":140,"height":140}
+      ],
+      "preservationCrops": [
+        {"label":"glossy-knock-button","x":2310,"y":360,"width":310,"height":190},
+        {"label":"barrel-swatch","x":1620,"y":1740,"width":140,"height":140}
+      ],
+      "paidCallCap": 1,
+      "measures": [
+        {"id":"size","kind":"size","width":3600,"height":3600,"full":0,"zero":1},
+        {"id":"paint","kind":"color","crop":"barrel-swatch","target":[32,82,148],"full":5,"zero":19},
+        {"id":"edge","kind":"edge","crop":"glossy-knock-button","full":8,"zero":40},
+        {"id":"white","kind":"white","full":0.4,"zero":14}
+      ],
+      "rubric": [
+        {"id":"check-1","check":"The barrel is recolored evenly to #205294 and retains its matte texture and shading."},
+        {"id":"check-2","check":"The glossy black knock button and outline stay crisp at native 3600 × 3600."},
+        {"id":"check-3","check":"The pure white background and subtle floor shadow are preserved."}
+      ],
+      "notes": "native 3600x3600 sha256:4998ac7aa343799ca9c7cec1bf6e4f6e87a02048280fcbb8ae7691fe8e6ab861"
+    },
+    {
+      "id": "N22-studioneat-adapter-white",
+      "status": "frontier",
+      "split": "dev",
+      "category": "background",
+      "photoPaths": ["../stores/www.studioneat.com/adapter-d1-1.jpg"],
+      "prompt": "Place the black adapter on a clean pure white #FFFFFF background at native 4000 × 4000 resolution. Remove the warm off-white studio backdrop and drop shadow while keeping the matte black texture, end caps, and debossed “STUDIO NEAT” lettering crisp and unchanged.",
+      "approvedArea": "engine-finds-it",
+      "cropBoxes": [
+        {"label":"studio-neat-engraving","x":1160,"y":1890,"width":920,"height":175},
+        {"label":"left-end-cap","x":920,"y":1820,"width":300,"height":320}
+      ],
+      "preservationCrops": [
+        {"label":"studio-neat-engraving","x":1160,"y":1890,"width":920,"height":175},
+        {"label":"left-end-cap","x":920,"y":1820,"width":300,"height":320}
+      ],
+      "paidCallCap": 1,
+      "measures": [
+        {"id":"size","kind":"size","width":4000,"height":4000,"full":0,"zero":1},
+        {"id":"white","kind":"white","full":0.4,"zero":14},
+        {"id":"edge","kind":"edge","crop":"studio-neat-engraving","full":8,"zero":40}
+      ],
+      "rubric": [
+        {"id":"check-1","check":"The backdrop is opaque pure white and the studio shadow is gone cleanly up to the adapter edges."},
+        {"id":"check-2","check":"The matte black finish, end caps, and debossed “STUDIO NEAT” lettering stay crisp at native 4000 × 4000."},
+        {"id":"check-3","check":"The adapter geometry and framing are unchanged."}
+      ],
+      "notes": "native 4000x4000 sha256:a29d8f0f4578f1486e3b64f45d6632f13327ac89b183e009157db9d8cbfd139f"
+    },
+    {
+      "id": "N23-fishwife-sardines-white",
+      "status": "frontier",
+      "split": "dev",
+      "category": "background",
+      "photoPaths": ["../stores/eatfishwife.com/little-sardines-1-pack-1.png"],
+      "prompt": "Isolate the Little Sardines tin box on a clean pure white #FFFFFF background at native 4496 × 3297 resolution. Remove the light gray backdrop and the dark left-and-bottom drop shadow cleanly up to the yellow box edges. Keep all printed lettering, illustration detail, and borders crisp and unchanged.",
+      "approvedArea": "engine-finds-it",
+      "cropBoxes": [
+        {"label":"fishwife-script-and-netwt","x":1020,"y":2060,"width":2100,"height":660},
+        {"label":"left-drop-shadow","x":650,"y":800,"width":160,"height":1950}
+      ],
+      "preservationCrops": [
+        {"label":"fishwife-script-and-netwt","x":1020,"y":2060,"width":2100,"height":660},
+        {"label":"left-drop-shadow","x":650,"y":800,"width":160,"height":1950}
+      ],
+      "paidCallCap": 1,
+      "measures": [
+        {"id":"size","kind":"size","width":4496,"height":3297,"full":0,"zero":1},
+        {"id":"white","kind":"white","full":0.4,"zero":14},
+        {"id":"shadow-white","kind":"white","crop":"left-drop-shadow","full":0.4,"zero":14},
+        {"id":"edge","kind":"edge","crop":"fishwife-script-and-netwt","full":8,"zero":40}
+      ],
+      "rubric": [
+        {"id":"check-1","check":"The backdrop is opaque pure white and the gray background and dark left and bottom shadow are gone."},
+        {"id":"check-2","check":"The yellow box outline stays crisp, with intact edges and no halo."},
+        {"id":"check-3","check":"The fine typography, script, and artwork stay sharp at native 4496 × 3297."}
+      ],
+      "notes": "native 4496x3297 sha256:7641c5c739f05e4bdd41f9fa1524045da399f61b59a86d38e8977b7198f1d94a"
+    },
+    {
+      "id": "N24-fishwife-tuna-white",
+      "status": "frontier",
+      "split": "dev",
+      "category": "background",
+      "photoPaths": ["../stores/eatfishwife.com/albacore-tuna-with-soy-ginger-1-pack-1.jpg"],
+      "prompt": "Isolate the Albacore Tuna tin box on a clean pure white #FFFFFF background at native 4000 × 4000 resolution. Remove the off-white backdrop and the heavy dark cast shadow along the left and bottom edges. Keep every printed word, illustration, and yellow box edge crisp and unchanged.",
+      "approvedArea": "engine-finds-it",
+      "cropBoxes": [
+        {"label":"tuna-title-banner","x":1000,"y":1080,"width":2000,"height":460},
+        {"label":"left-cast-shadow","x":580,"y":1300,"width":300,"height":1900}
+      ],
+      "preservationCrops": [
+        {"label":"tuna-title-banner","x":1000,"y":1080,"width":2000,"height":460},
+        {"label":"left-cast-shadow","x":580,"y":1300,"width":300,"height":1900}
+      ],
+      "paidCallCap": 1,
+      "measures": [
+        {"id":"size","kind":"size","width":4000,"height":4000,"full":0,"zero":1},
+        {"id":"white","kind":"white","full":0.4,"zero":14},
+        {"id":"shadow-white","kind":"white","crop":"left-cast-shadow","full":0.4,"zero":14},
+        {"id":"edge","kind":"edge","crop":"tuna-title-banner","full":8,"zero":40}
+      ],
+      "rubric": [
+        {"id":"check-1","check":"The backdrop is opaque pure white and the heavy left and bottom cast shadow is gone."},
+        {"id":"check-2","check":"The yellow box corners and edges stay crisp and straight."},
+        {"id":"check-3","check":"The printed typography and illustrations stay sharp at native 4000 × 4000."}
+      ],
+      "notes": "native 4000x4000 sha256:407ab18ff0b5a87070dcdb7b4938ee7dcdf41f8e8591b92791d08d6b801f071b"
+    }
+  ]
+}

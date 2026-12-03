@@ -11,6 +11,7 @@ import { abTiming, extractProviderRefusal, scoreAbPair, type AbRun } from './int
 import { probeArmPrograms } from './interleavedAbWorkerEntry';
 import { preparePairwise } from './pairwiseJudge';
 import {
+  abReportOutcome,
   abTaskCohort,
   assertMatchingTrials,
   buildAbPassArgs,
@@ -82,6 +83,10 @@ test('requires a bound archive for every dry pass and rejects spend without live
   expect(() => parseAbOptions([...args, '--dry-run', '--saved', 'A1=/a'])).toThrow('one --saved per pass');
   expect(() => parseAbOptions([...args, '--dry-run', '--saved', 'A1=/a', '--saved', 'B1=/b', '--budget-micros', '500000'])).toThrow('Dry runs');
   expect(parseAbOptions([...args, '--dry-run', '--saved', 'B1=/b', '--saved', 'A1=/a']).schedule).toMatchObject([{ id: 'A1' }, { id: 'B1' }]);
+  expect(parseAbOptions([...args, '--dry-run', '--saved', 'B1=/b', '--saved', 'A1=/a']).values['rubric-target-crops']).toBeFalsy();
+  expect(parseAbOptions([...args, '--dry-run', '--saved', 'B1=/b', '--saved', 'A1=/a', '--rubric-target-crops'])
+    .values['rubric-target-crops']).toBe(true);
+  expect(() => parseAbOptions(['--rerender', '/a', '--out', '/b', '--rubric-target-crops'])).toThrow('--rerender');
 });
 
 test('overrules a contradictory archived rubric on identical bytes and never opens a judge', async () => {
@@ -148,6 +153,25 @@ test('keeps an absolute-vs-pairwise split with six blind pairwise votes and nati
   expect(result).toMatchObject({ rubric: 'left', pairwise: 'right', split: true, incomplete: false, crops: ['AB-p1-remove-native-1.png'] });
   expect(dispatch).toHaveBeenCalledTimes(8);
   expect(await readdir(out)).toContain('AB-p1-remove-BA-comparison.png');
+});
+
+test('reports incomplete judge evidence after an ordered vote transport error', async () => {
+  const out = await directory();
+  const source = image((x, y) => x * 5 + y);
+  const left = await run(out, 'A', source, image(x => x * 5), false);
+  const right = await run(out, 'B', source, image(x => x * 6), false);
+  let votes = 0;
+  const dispatch = vi.fn<CalibrationJudge['dispatch']>(async evidence => {
+    if (evidence.images[0]?.name !== 'comparison.png') {
+      return JSON.stringify({ checks: [{ id: 'clear', label: 'pass', reason: 'Checked the caption.' }] });
+    }
+    if (votes++ === 0) throw new Error('Judge transport failed.');
+    return JSON.stringify({ winner: 'TIE', reason: 'Both satisfy the request.' });
+  });
+  const judge: CalibrationJudge = { family: 'agy-cli', model: 'gemini-4-neon-medium', executableProfile: 'fixture', dispatch };
+  const row = await scoreAbPair({ id: 'AB-p1-remove', pass: 1, left, right, judge, out, signal });
+  expect(votes).toBe(6);
+  expect(abReportOutcome([row], true, false)).toEqual({ complete: false, verdict: 'Judge evidence is incomplete' });
 });
 
 test('attests packed programs against the pinned worker status and refuses a missing or mismatched stamp', async () => {
@@ -360,7 +384,22 @@ test('computes targetBoxChangedPx as information only and rerenders archived rep
       ],
     }],
   }));
-  const row = makeAbRow('C02-fixture', 1, 'ppp', 'ffp');
+  const row = {
+    ...makeAbRow('C02-fixture', 1, 'ppp', 'ffp'), pairwise: 'left', pairwiseBasis: 'agreement',
+    attempts: [{ basis: 'agreement', votes: [
+      { preference: 'left', vote: { winner: 'A' } }, { preference: 'left', vote: { winner: 'B' } },
+    ] }],
+  };
+  const split = {
+    ...makeAbRow('fixture-split', 1, 'ppp', 'ppp'), pairwiseBasis: 'abstain',
+    attempts: [{ basis: 'split', numericScore: 1, votes: [
+      { preference: 'left', vote: { winner: 'A' } }, { preference: 'tie', vote: { winner: 'TIE' } },
+    ] }],
+  };
+  const delivered = makeAbRow('fixture-delivery', 1, 'ppp', null);
+  const delivery = { ...delivered, right: { ...delivered.right, resultDigest: null, result: null },
+    pairwise: 'left', pairwiseBasis: 'delivery' };
+  const skipped = { ...makeAbRow('fixture-unregistered', 1, 'ppp', 'ppp'), pairwiseBasis: 'unregistered overlay', unsupportedFits: 1 };
   await writeFile(join(archiveDir, 'report.json'), JSON.stringify({
     verdict: 'Archived run',
     offline: false,
@@ -371,13 +410,23 @@ test('computes targetBoxChangedPx as information only and rerenders archived rep
       A: { delivered: 1, count: 1, firstDraftMs: abTiming([100]), terminalMs: abTiming([200]) },
       B: { delivered: 1, count: 1, firstDraftMs: abTiming([100]), terminalMs: abTiming([200]) },
     },
-    rows: [row],
+    rows: [row, split, delivery, skipped],
   }));
 
   expect(parseAbOptions(['--rerender', archiveDir, '--out', outDir]).values.rerender).toBe(archiveDir);
   const result = await rerenderInterleavedAbReport({ sourceDir: archiveDir, outDir, tasksFile: taskFile });
   expect(result.rows[0]?.targetBoxChangedPx).toEqual({ left: 12, right: 0 });
   const md = await readFile(join(outDir, 'report.md'), 'utf8');
+  const json = JSON.parse(await readFile(join(outDir, 'report.json'), 'utf8'));
+  expect(json).toMatchObject({ pairwiseScoring: 'order-balanced-continuous-v1', rubricEvidence: 'preservation-only' });
+  expect(result.rows.map(row => row.pairwiseContinuous)).toEqual([-1, -0.5, -1, null]);
+  expect(result.rows[1]?.attempts[0]?.numericScore).toBe(-0.5);
+  expect(result.rows[3]).toMatchObject({ unregisteredStructureStrips: 1, pairwiseBasis: 'unregistered overlay' });
+  expect(result.comparisons[0]).toMatchObject({ pairwise: { observed: 3, total: 4 },
+    pairwiseLegacy: { observed: 2, total: 4 }, pairwiseDeliveryCount: 1, pairwiseSlots: { A: 2, B: 1, TIE: 1 } });
+  expect(md).toMatch(/Pairwise continuous .*90% CI .*MDE.*\[3\/4, 3 photos, 1 delivery\]/);
+  expect(md).toMatch(/Pairwise legacy majority .*\[2\/4, 2 photos\]/);
+  expect(md).toContain('Pairwise slot counts (diagnostic): A 2 / B 1 / TIE 1');
   expect(md).toContain('Target box changed px (info)');
   expect(md).toContain('| 12 / 0 |');
   expect(md).toContain('Headline core C01–C10 target-gone: A 1/1 vs B 0/1 (delta -1/1, -1.0000, regression)');
@@ -387,10 +436,12 @@ test('accepts --budget-micros 0 in live mode, omits --stop-on-provider-refusal b
   const parsed = parseAbOptions([
     '--arm', 'A=HEAD', '--arm', 'B=HEAD', '--passes', '1', '--live', '--census-dev',
     '--out', '.tmp/live-zero', '--budget-micros', '0',
+    '--rubric-target-crops',
     '--image', 'A=img-a', '--image', 'B=img-b',
     '--sam-python', '/bin/true', '--sam-checkpoint', '/tmp/sam.pt', '--sam-code-root', '/tmp/sam',
   ]);
   expect(parsed.budget).toBe(0);
+  expect(parsed.values['rubric-target-crops']).toBe(true);
 
   const defaultPassArgs = buildAbPassArgs({
     runPath: '.tmp/live-zero/pass-A1', out: '.tmp/live-zero', stepId: 'A1', taskIds: ['C01-a'],
