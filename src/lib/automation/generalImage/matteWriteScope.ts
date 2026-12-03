@@ -220,6 +220,7 @@ export function layerWriteScope(
   atlas: PartAtlas,
   permission?: Readonly<{ alpha: Uint8Array; size: Size }> | null,
   markTarget?: MatteExpr,
+  options?: Readonly<{ includeMark?: boolean }>,
 ): MatteWriteScope | undefined {
   const scopes = matte.writeScope ? [matte.writeScope] : [];
   const bridge = backdropBridgeWriteScope(program, layer, atlas);
@@ -229,7 +230,7 @@ export function layerWriteScope(
   }
   const admitHostSurface = isRemoveMarkLayer(layer);
   if (markTarget) {
-    const target = groundedMarkWriteScope(markTarget, layer.protect, atlas, true);
+    const target = groundedMarkWriteScope(markTarget, layer.protect, atlas, options?.includeMark ?? true);
     const protectedParts = protectedMarkWriteScope(
       markTarget, atlas, false, admitHostSurface ? { admitHostSurface: true } : undefined,
     );
@@ -304,4 +305,37 @@ export function constrainMatteWrites(
     }
   }
   return after;
+}
+
+
+/** Only a proven exterior rim can extend the positive target; every exclusion remains absolute. */
+export function admitBevelRim(
+  limit: Uint8Array, bevelAlpha: Uint8Array, authoredAlpha: Uint8Array, band: Uint8Array, exclusions: Uint8Array,
+): Uint8Array {
+  if ([bevelAlpha, authoredAlpha, band, exclusions].some(mask => mask.length !== limit.length)) return limit;
+  let next: Uint8Array | null = null;
+  for (let i = 0; i < limit.length; i++) {
+    if (limit[i] !== 255 && bevelAlpha[i]! >= 128 && authoredAlpha[i] === 0 && band[i]! > 0 && exclusions[i] === 255) {
+      (next ??= limit.slice())[i] = 255;
+    }
+  }
+  return next ?? limit;
+}
+
+/** Preserve each proven working pixel's native coverage instead of repeating a working-pixel detector. */
+export function projectBevelRimToNative(
+  rim: Uint8Array, workingRoi: PixelRect, working: Size, nativeRoi: PixelRect, native: Size,
+): Uint8Array {
+  const out = new Uint8Array(nativeRoi.width * nativeRoi.height);
+  if (working.width <= 0 || working.height <= 0 || native.width <= 0 || native.height <= 0
+    || rim.length !== workingRoi.width * workingRoi.height) return out;
+  for (let y = 0; y < nativeRoi.height; y++) {
+    const wy = Math.floor((nativeRoi.y + y + 0.5) * working.height / native.height) - workingRoi.y;
+    if (wy < 0 || wy >= workingRoi.height) continue;
+    for (let x = 0; x < nativeRoi.width; x++) {
+      const wx = Math.floor((nativeRoi.x + x + 0.5) * working.width / native.width) - workingRoi.x;
+      if (wx >= 0 && wx < workingRoi.width && rim[wy * workingRoi.width + wx]! >= 128) out[y * nativeRoi.width + x] = 255;
+    }
+  }
+  return out;
 }
