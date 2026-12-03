@@ -212,6 +212,7 @@ describe('installed local helper and check identities', () => {
     { runner: 'pre-closure local-method imports', implementationDigest: '443c15f62d2c7dcbec71a3a52922626ff72cc0a0c2889bae55311d98949b66c7', op: 'frame-subject' },
     { runner: 'earlier catalogue placement verdict', implementationDigest: 'bfdd915e72219a977e1bd2fad9701252e8bc16c4dc09681cba0d802176f4d397', op: 'frame-subject' },
     { runner: 'earlier outlined-caption verdict', implementationDigest: '54a12622056121c0a825a214689670bdbcf26bf968994c6d78b9fa989061452c', op: 'frame-subject' },
+    { runner: 'pre-centred kept-logo framing', implementationDigest: 'ccd3b3f8709969bacd39d2d43bc8621149ec6a40f890f66ff08d0c11a55692dd', op: 'frame-subject' },
     { runner: 'pre-keep-size catalogue retry', implementationDigest: '07849d219c63df1b672c7fb45eb7682c086ac0dc76a3b5945999cadc69cdeebb', op: 'frame-subject' },
   ] as const)('requires fresh qualification of Looks bound to $runner', async ({ implementationDigest, op }) => {
     const catalog = await localMethodCatalog();

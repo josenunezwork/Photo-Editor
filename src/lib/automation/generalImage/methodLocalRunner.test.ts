@@ -1933,10 +1933,10 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
       '/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers-1000',
     ].find(dir => existsSync(join(dir, '01-61362GY-A_f1.jpg')));
     if (lockersDir && lockers1000Dir) {
-      const expectedMainDigests: Readonly<Record<string, string>> = {
+      const expectedDigests: Readonly<Record<string, string>> = {
         '01-61362GY-A_f1.jpg': '6a2db56020e2735bc7bf8cd2a454b616549664a6efb1c3adcd890121e2699420',
         '06-66016TN-A_f.jpg': 'aaf1284a124d37e46a59fe1da20c8e375a532b3e192fe06383786cc9d5c990dd',
-        '10-54368TN-A_f.jpg': 'c0c32d233d99256c23569a1cf7195c0a96c5df248478a307c8be0699663d4552',
+        '10-54368TN-A_f.jpg': 'f67a03aacf3e606520c43cb430831cdd4c05d54f7650c8dcac6ee04786f83e52',
         '29-41361SW_f.jpg': 'ee56593b1be9fd93a5e9b76ab45e25bc3aa30557224bf7e8063ec0dad6faa927',
         '34-46368WF_f.jpg': '84e145708e6b07ba2dc2a663e7636404efa1a78da686986e7a9557903c3b5f36',
         '78-66165gy-u_f.jpg': 'afb6ae5363e59d929a11db6d8dc03be44f1b6e91477a75e22d6f1b561842e93c',
@@ -1978,7 +1978,7 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
       });
       const methodAbsent = mk1000(undefined);
       const methodKeep = mk1000({ policy: 'keep' });
-      for (const [file, mainDigest] of Object.entries(expectedMainDigests)) {
+      for (const [file, expectedDigest] of Object.entries(expectedDigests)) {
         const img = loaded.get(file)!;
         const ev = await buildLocalMethodMarkEvidence(img, catSet);
         const src: LocalMethodSource = {
@@ -1988,8 +1988,8 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
         const rK = await runLocalMethod(methodKeep, src);
         expect(rA.status, `${file} absent`).toBe('checks-passed');
         expect(rK.status, `${file} keep`).toBe('checks-passed');
-        expect.soft(rA.receipt.outputPixelDigest, `${file} absent digest`).toBe(mainDigest);
-        expect.soft(rK.receipt.outputPixelDigest, `${file} keep digest`).toBe(mainDigest);
+        expect.soft(rA.receipt.outputPixelDigest, `${file} absent digest`).toBe(expectedDigest);
+        expect.soft(rK.receipt.outputPixelDigest, `${file} keep digest`).toBe(expectedDigest);
       }
       // Under keep-size with default keepSizeMinFill (0.5), 320px locker thumbnails are held instead of left tiny in a 1000px frame.
       for (const smallFile of ['17-72024BL-U_f1.jpg', '22-OpenAccess_G11.jpg']) {
