@@ -191,3 +191,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0182 | [Keep Native Partial Surgical Repair](0182-keep-native-partial-surgical-repair.md) |
 | 0183 | [Prepare Cleans Plain-Corner Vendor Marks](0183-prepare-clean-plain-corner-vendor-marks.md) |
 | 0184 | [Per-Task Container Reuse for Host-Authored Layer Sources](0184-per-task-warm-layer-source-container.md) — draft |
+| 0185 | [Exit Codes and Summary Counts for Catalogue Consistency and Fix](0185-catalogue-consistency-exit-codes.md) |

@@ -38,8 +38,11 @@ async function fixture(root: string) {
 
 async function cli(script: string, args: string[], exit = 0) {
   const launched = exec(process.execPath, ['node_modules/vite-node/vite-node.mjs', 'scripts/catalogue/' + script, ...args], { timeout: 75_000 });
-  if (exit) await expect(launched).rejects.toMatchObject({ code: exit });
-  else await launched;
+  if (exit) {
+    await expect(launched).rejects.toMatchObject({ code: exit });
+    return launched.catch((error: { stdout: string; stderr: string }) => error);
+  }
+  return launched;
 }
 
 async function inFixture(run: (root: string) => Promise<void>) {
@@ -65,7 +68,14 @@ it('plans and fixes native hardware tone through the real CLI and fails closed o
     const bad = join(root, 'bad.json');
     await writeFile(bad, JSON.stringify(saved));
     await cli('consistencyCli.ts', ['--report', bad, '--out', out], 1);
-    await cli('consistencyCli.ts', ['--report', reportFile, '--out', out], 2);
+    const fixArgs = ['--report', reportFile, '--out', out];
+    const fix = await cli('consistencyCli.ts', fixArgs, 2);
+    const continued = await cli('consistencyCli.ts', [...fixArgs, '--resume', '--on-error', 'report-and-continue']);
+    expect(JSON.parse(fix.stdout)).toMatchObject({ fixed: 3, skipped: 0, needsReview: 1, toneKept: 0 });
+    expect(continued.stdout).toBe(fix.stdout);
+    const triage = JSON.parse(await readFile(join(out, 'triage.json'), 'utf8'));
+    expect(triage.counts).toMatchObject({ completed: 2, review: 1 });
+    expect(triage.rows).toContainEqual(expect.objectContaining({ photo: 'blank.png', status: 'review' }));
     const manifest = JSON.parse(await readFile(join(out, 'manifest.json'), 'utf8'));
     expect(manifest.toneAnchors.setConsistencySummary.newClippedPixels).toBe(0);
     const blank = manifest.rows.find((row: { path: string }) => row.path === 'blank.png');

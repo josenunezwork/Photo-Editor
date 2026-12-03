@@ -13,6 +13,14 @@ import type { DecodedSource } from '../marketplaceBatch/decode';
 import type { PresentationSpec } from './spec';
 import { CLIPPED_BACKDROP, TONE_KEPT_NO_PEERS, backdropToneTarget, planBackdropToneCorrection, type ToneScope, type ToneTarget } from './toneMatch';
 
+export const WB_KEPT_NO_REFERENCE = 'White balance unchanged: no neutral source or set reference';
+export const EVIDENCE_ONLY_TONE_REASONS: ReadonlySet<string> = new Set([
+  CLIPPED_BACKDROP,
+  WB_KEPT_NO_REFERENCE,
+  TONE_KEPT_NO_PEERS,
+  TONE_KEPT_FOLDER_UNVERIFIED,
+]);
+
 export interface ConsistencyPolicy { width: number; height: number; margin: number }
 export interface Measurement {
   width: number; height: number; aspect: number; megapixels: number;
@@ -756,7 +764,7 @@ export function correct(source: DecodedSource, target: SetTarget, policy: Consis
           ? { confidence: 'high', applied: true, reason: 'Centred subject at target margin on normalized white field' }
           : { confidence: 'low', applied: false, reason: 'Full frame retained on normalized white background: subject touches source border' })
         : { confidence: measurement.subject ? 'medium' : 'unavailable', applied: cropped, reason: cropped ? 'Subject bounds support a crop; original edges and background retained' : 'Full frame fitted without cropping; subject bounds or safe crop unavailable' },
-    whiteBalance: { confidence: balance ? 'medium' : 'unavailable', applied: balance, reason: balance ? 'Pale neutral reference matched to product-set median in linear light' : measurement.clippedBackdrop && target.scope === 'product-groups' ? CLIPPED_BACKDROP : 'White balance unchanged: no neutral source or set reference' },
+    whiteBalance: { confidence: balance ? 'medium' : 'unavailable', applied: balance, reason: balance ? 'Pale neutral reference matched to product-set median in linear light' : measurement.clippedBackdrop && target.scope === 'product-groups' ? CLIPPED_BACKDROP : WB_KEPT_NO_REFERENCE },
     exposure: { confidence: exposureAvailable ? frame ? 'low' : backgroundApplied ? 'medium' : 'low' : 'unavailable', applied: exposureAvailable,
       reason: exposureAvailable
         ? (frame ? 'Full-frame luminance matched only to other full frames; bounded to 0.25 EV with neutral highlights protected' : 'Subject luminance matched to product-set median; bounded to 0.5 EV' + (protectBackground ? '; pixels near the measured neutral backdrop protected' : ''))

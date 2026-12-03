@@ -182,11 +182,28 @@ runtime and codecs. Worker wall time excludes launch. `processWallMs` includes l
 Each worker handles one image at a time and is reused, so its peak RSS can reflect earlier images.
 Decode failures have an exception row and no worker cost record.
 
-Exit **0** means the command completed without errors/withheld corrections; report outlier flags
-alone do not cause a nonzero exit. Exit **2** means an image error, withheld output or partial
-correction; inspect JSON rather than treating exit 0 as photographic approval. Exit **1** means
-usage, invalid/stale report or fatal setup failure. A crash may leave partial files in the fresh
-output directory; retain those receipts and rerun into another directory.
+The report and fix commands use the exit codes in [ADR 0185](../adr/0185-catalogue-consistency-exit-codes.md).
+
+- **0** means the batch completed without skipped photos or required review. A fix can still record
+  `corrected-partly` when background, framing and size meet the target and tone stays unchanged
+  solely because a neutral reference, comparable peer or folder product evidence is missing.
+- **2** means the batch wrote its artifacts and a photo needs attention. For `catalogue:consistency`,
+  this means a measurement error or an unverified content-bound view approval. Source outlier
+  flags alone are diagnostic. For `catalogue:fix --report`, this means a skipped output or a written
+  candidate that needs review. See `triage.html` for the rows and reasons.
+- **1** means invalid arguments or input, unsafe paths, an invalid or stale report without an
+  applicable view approval, or a fatal failure. A crash may leave partial files in the output
+  directory.
+
+`--on-error report-and-continue` turns exit **2** into **0** while preserving the artifacts and
+counts. The default and `--on-error fail` keep exit **2**. Fatal errors always exit **1**.
+
+The report's stdout JSON includes `unverifiedViews`, the number of measured rows with an unverified
+content-bound approval. The fix adds `toneKept` for partial candidates that can proceed and
+`needsReview` for written candidates that need inspection. Both summaries include
+`unverifiedFolders`, the number of set targets that lacked folder product evidence for exposure
+matching. This count is informational. `partial` still counts all `corrected-partly` manifest rows,
+and the manifest retains each withheld correction. Review the images before publishing them.
 
 ## Repeated translucent text
 

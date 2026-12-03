@@ -3,24 +3,24 @@ import { readdir } from 'node:fs/promises';
 import { availableParallelism } from 'node:os';
 import { dirname, extname, isAbsolute, join, relative, sep } from 'node:path';
 import { isRecord } from '@/lib/guards';
-import { mixedToneGroups, subjectToneGroup } from '@/lib/marketplace/toneMatch';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
-import { distinctToneCaptures, toneReferenceCounts } from '@/lib/marketplace/toneMatch';
+import { distinctToneCaptures, mixedToneGroups, subjectToneGroup, TONE_KEPT_FOLDER_UNVERIFIED, toneReferenceCounts } from '@/lib/marketplace/toneMatch';
 import { decodeSource, decodeSourceSrgb } from '../marketplaceBatch/decode';
-import { consistencyBackdropTarget, correct, cutout, findings, measure, setTarget, summarizeMeasurements, thumbnail, validatePolicy, type ConsistencyPolicy, type Measurement, type SetTarget } from './consistency';
+import { consistencyBackdropTarget, correct, cutout, EVIDENCE_ONLY_TONE_REASONS, findings, measure, setTarget, summarizeMeasurements, thumbnail, validatePolicy, type ConsistencyPolicy, type Finding, type Measurement, type SetTarget } from './consistency';
 import { countNewClipping, planAnchorToneMatch, productToneGroup, type AnchorToneAdjustment, type ToneAnchorEvidence, type ToneScope, type ToneTarget } from './toneMatch';
 import { hardwareToneReceipt, isAnchorEvidence, measureHardwareTone, NO_HARDWARE_EVIDENCE, renderHardwareTone } from './hardwareTone';
 import type { HeroSpecReport } from './heroSpec';
-import { parseSpec, type PresentationSpec } from './spec';
+import { CatalogueUsageError, parseSpec, type PresentationSpec } from './spec';
 import { canonical, decodedToneCaptureIdentity, isDecodedToneCaptureIdentity } from './identity';
 import { batchDigest, batchInput, batchJson, batchOutputRoot, batchRead, batchWrite, refuseHeldOutPath, withBatchJournal, type BatchJournal } from './batchJournal';
 import { directory } from './storage';
 import { PersistentPhotoWorker, superviseBatch } from './batchSupervisor';
-import { writeBatchTriage } from './batchTriage';
+import { writeBatchTriage, type TriagePhoto } from './batchTriage';
 import { approvalReason, COMPARABLE_VIEW_SCHEMA, effectiveComparableView, isComparableViewApproval, isComparableViewKey,
   readComparableViews, recheckComparableView, verifyComparableView, type ComparableViewApproval } from './comparableViews';
 
 const SCHEMA = 'catalogue-consistency-v1';
+const HARDWARE_CLIPPING_ERROR = 'Hardware tone introduced clipping';
 const defaultConcurrency = Math.max(1, Math.min(4, availableParallelism() - 1));
 // Keep run-dependent timings and process memory in the journal and performance sidecar.
 const localTriage = { providerRequests: 0, providerSpend: 0, omitHostPeakRss: true };
@@ -63,7 +63,7 @@ export async function worker(work: Work): Promise<WorkerResult> {
     const adjustment = work.anchorAdjustment;
     const rgba = renderHardwareTone(source, matte, measurement, adjustment);
     newClippedPixels = countNewClipping(source.rgba, rgba);
-    if (newClippedPixels) throw new Error('Hardware tone introduced clipping');
+    if (newClippedPixels) throw new Error(HARDWARE_CLIPPING_ERROR);
     output = 'images/' + work.id + '.png';
     const encoded = encodeRgba8Png({ width: source.width, height: source.height, data: rgba });
     outputSha256 = hash(encoded);
@@ -114,7 +114,13 @@ async function sources(root: string, scope?: ToneScope): Promise<{ path: string;
 async function journalWork(journal: BatchJournal<WorkResult>, worker: PersistentPhotoWorker<Work, WorkerResult>, key: string, stage: string, work: Work) {
   const config = batchDigest({ ...work, source: undefined, out: undefined, expectedHash: undefined });
   return journal.run(key, work.expectedHash ?? null, config, stage, async () => {
-    const { result, files } = await worker.request(work);
+    const { result, files } = await worker.request(work).catch((error: unknown) => {
+      // The worker sends error text over IPC. Restore the fatal classification before journaling.
+      if (work.anchorAdjustment && error instanceof Error && error.message === HARDWARE_CLIPPING_ERROR) {
+        throw new CatalogueUsageError(HARDWARE_CLIPPING_ERROR);
+      }
+      throw error;
+    });
     const outputs = [];
     for (const { path, bytes } of files) {
       await batchWrite(work.out, path, bytes);
@@ -146,6 +152,23 @@ function photoNumbers(journal: BatchJournal<WorkResult>, paths: string[]): Map<s
 
 function backgroundMatches(result: WorkResult, spec?: PresentationSpec): boolean {
   return spec ? result.operations?.background === spec.background : result.grades?.background.applied === true;
+}
+
+function hasUnverifiedView(row: SourceRow): boolean {
+  return row.comparableViewApproval !== undefined && row.comparableViewApproval.status !== 'verified';
+}
+
+function countUnverifiedFolders(sets: Report['sets']): number {
+  return Object.values(sets).filter(set => set.exposureReason === TONE_KEPT_FOLDER_UNVERIFIED).length;
+}
+
+function rowNeedsReview(row: SourceRow, result: WorkResult, afterFlags: readonly Finding[], report: Report): boolean {
+  if (hasUnverifiedView(row)) return true;
+  if (report.toneAnchors) return Boolean(row.anchorAdjustment?.abstainReason || row.anchorAdjustment?.conflictFlags.length);
+  return !result.grades?.background.applied || !backgroundMatches(result, report.spec)
+    || !result.grades?.framing.applied || !result.grades?.size.applied
+    || result.withheld.some(reason => !EVIDENCE_ONLY_TONE_REASONS.has(reason))
+    || afterFlags.some(flag => flag.metric !== 'white-balance-unmeasurable' && flag.metric !== 'exposure-unmeasurable');
 }
 
 function contactSheet(report: Report, results?: Map<string, WorkResult>, manifestRows?: unknown[], failures = new Map<string, string>()): string {
@@ -262,7 +285,7 @@ export async function reportCatalogue(inputPath: string, outPath: string, policy
   const views = viewFile?.labels;
   const out = await batchOutputRoot(outPath, input);
   if (presentation && inside(out, presentation.source)) throw new Error('Output must be separate from the hero');
-  return withBatchJournal<WorkResult, { images: number; sets: number; flags: number; errors: number; out: string; comparableViews?: { eligiblePairs: number } }>(
+  return withBatchJournal<WorkResult, { images: number; sets: number; flags: number; errors: number; unverifiedViews: number; unverifiedFolders: number; out: string; comparableViews?: { eligiblePairs: number } }>(
     out, { stage: 'consistency-measure-v1', input }, resume, async journal => {
     const workers = Array.from({ length: Math.min(concurrency, files.length) }, () => new PersistentPhotoWorker<Work, WorkerResult>('consistency'));
     try {
@@ -345,7 +368,10 @@ export async function reportCatalogue(inputPath: string, outPath: string, policy
         };
       }), localTriage);
       await batchJson(out, 'performance.json', { scope: 'Persistent local worker; wallMs covers image work, processWallMs includes IPC, peakRssMiB is the worker high-water mark', hostPeakRssMiB: process.resourceUsage().maxRSS / 1024, images: costs });
-      return { images: rows.length, sets: Object.keys(sets).length, flags: report.rows.reduce((n, r) => n + r.flags.length, 0), errors: rows.filter(r => r.error).length, out, ...(views ? { comparableViews: { eligiblePairs: pairs } } : {}) };
+      return { images: rows.length, sets: Object.keys(sets).length, flags: report.rows.reduce((n, r) => n + r.flags.length, 0),
+        errors: rows.filter(row => row.error !== null).length,
+        unverifiedViews: rows.filter(row => row.error === null && hasUnverifiedView(row)).length,
+        unverifiedFolders: countUnverifiedFolders(sets), out, ...(views ? { comparableViews: { eligiblePairs: pairs } } : {}) };
     } finally {
       await Promise.all(workers.map(worker => worker.close()));
     }
@@ -443,13 +469,14 @@ export async function fixCatalogue(reportPath: string, outPath: string, resume =
   let newClippedPixels = 0;
   const out = await batchOutputRoot(outPath, input);
   if (inside(out, await batchInput(reportPath))) throw new Error('Output must be separate from the report');
-  return withBatchJournal<WorkResult, { images: number; fully: number; backgroundConsistent: number; skipped: number; fixed: number; withheld: number; partial: number; out: string; comparableViews?: { eligiblePairs: number; subjectCorrections: number } }>(
+  return withBatchJournal<WorkResult, { images: number; fully: number; backgroundConsistent: number; skipped: number; fixed: number; withheld: number; partial: number; toneKept: number; needsReview: number; unverifiedFolders: number; out: string; comparableViews?: { eligiblePairs: number; subjectCorrections: number } }>(
     out, { stage: 'consistency-fix-v1', input }, resume, async journal => {
     const workers = Array.from({ length: Math.min(concurrency, report.rows.length) }, () => new PersistentPhotoWorker<Work, WorkerResult>('consistency'));
     try {
       await directory(join(out, 'previews'));
       await directory(join(out, 'images'));
       const results = new Map<string, WorkResult>(), failures = new Map<string, string>(), rows: unknown[] = [], costs: Cost[] = [];
+      const outputFindings = new Map<string, Finding[]>();
       const numbers = photoNumbers(journal, report.rows.map(row => row.path));
       const receipts = await superviseBatch(report.rows, concurrency, async (row, _, slot) => {
         if (stale.has(row.path)) return null;
@@ -479,7 +506,9 @@ export async function fixCatalogue(reportPath: string, outPath: string, resume =
           if (result.output && targets.has(row.path) && (row.anchorAdjustment ? !row.anchorAdjustment.identity
             : result.operations && (result.operations.exposureEv !== 0 || result.operations.whiteBalanceLinearGains.some(gain => gain !== 1)))) subjectCorrections++;
           const afterTarget = result.grades?.background.applied ? { ...target, whiteBalance: [0, 0] } : target;
-          rows.push({ path: row.path, product: row.product, ...view(), sourceSha256: row.sha256, output: result.output, outputSha256: result.outputSha256, status: result.status, confidence: result.grades, operations: result.operations, withheld: result.withheld, beforeFlags: plan ? [] : findings(result.measurement, target, report.policy, report.spec), afterFlags: result.after ? (plan ? [] : findings(result.after, afterTarget, report.policy, report.spec)) : null,
+          const afterFlags = result.after ? (plan ? [] : findings(result.after, afterTarget, report.policy, report.spec)) : null;
+          if (afterFlags) outputFindings.set(row.path, afterFlags);
+          rows.push({ path: row.path, product: row.product, ...view(), sourceSha256: row.sha256, output: result.output, outputSha256: result.outputSha256, status: result.status, confidence: result.grades, operations: result.operations, withheld: result.withheld, beforeFlags: plan ? [] : findings(result.measurement, target, report.policy, report.spec), afterFlags,
             ...(row.anchorAdjustment ? { anchorEvidence: row.anchorEvidence, anchorAdjustment: row.anchorAdjustment, newClippedPixels: result.newClippedPixels } : {}) });
           costs.push({ path: row.path, wallMs: result.wallMs, processWallMs, peakRssMiB: result.peakRssMiB });
         } else {
@@ -506,20 +535,32 @@ export async function fixCatalogue(reportPath: string, outPath: string, resume =
       const comparableViews = targets.size ? { eligiblePairs: plan?.eligibleComparablePairs ?? eligiblePairs, subjectCorrections } : undefined;
       await batchJson(out, 'manifest.json', { schema: 'catalogue-consistency-fix-v1', reportSha256: hash(reportBytes), policy: report.policy, localOnly: true, providerRequests: 0, rows, ...(report.spec ? { spec: report.spec } : {}), ...(plan ? { toneAnchors: hardwareToneReceipt(plan, newClippedPixels) } : {}), ...(comparableViews ? { comparableViews } : {}) });
       await batchWrite(out, 'contact-sheet.html', contactSheet(report, results, rows, failures));
-      await writeBatchTriage(out, 'Catalogue Corrections', report.rows.map(row => {
+      const triage = report.rows.map((row): TriagePhoto => {
         const result = results.get(row.path);
-        const afterFlags = result?.after ? findings(result.after, targets.get(row.path) ?? report.sets[row.product]!, report.policy, report.spec) : row.flags;
+        const afterFlags = outputFindings.get(row.path) ?? row.flags;
         const reason = failures.get(row.path);
+        const viewReason = approvalReason(row.comparableViewApproval);
         return {
           photo: row.path, before: join(input, row.path), after: result?.output ? join(out, result.output) : undefined,
-          status: reason ? 'failed' : !result?.output ? 'abstained' : result.status !== 'corrected-fully' || afterFlags.length ? 'review' : 'completed',
+          status: reason ? 'failed' : !result?.output ? 'abstained' : rowNeedsReview(row, result, afterFlags, report) ? 'review' : 'completed',
           stage: 'correct', action: result?.operations?.mode ?? (result?.output ? 'Corrected tone' : 'No candidate'),
-          reasons: reason ? [reason] : [...(result?.withheld ?? []), ...afterFlags.map(flag => flag.reason ?? flag.metric)],
+          reasons: reason ? [reason] : [...(result?.withheld ?? []), ...(viewReason ? [viewReason] : []),
+            ...(row.anchorAdjustment?.conflictFlags ?? []), ...afterFlags.map(flag => flag.reason ?? flag.metric)],
           severity: flagSeverity(afterFlags),
         };
-      }), localTriage);
+      });
+      await writeBatchTriage(out, 'Catalogue Corrections', triage, localTriage);
       await batchJson(out, 'performance.json', { scope: 'Persistent local worker; wallMs covers image work, processWallMs includes IPC, peakRssMiB is the worker high-water mark', hostPeakRssMiB: process.resourceUsage().maxRSS / 1024, images: costs });
-      return { images: rows.length, fully: [...results.values()].filter(r => r.status === 'corrected-fully').length, backgroundConsistent: [...results.values()].filter(r => backgroundMatches(r, report.spec)).length, skipped: rows.length - [...results.values()].filter(r => r.output).length, fixed: [...results.values()].filter(r => r.output).length, withheld: rows.length - [...results.values()].filter(r => r.output).length, partial: [...results.values()].filter(r => r.status === 'corrected-partly').length, out, ...(comparableViews ? { comparableViews } : {}) };
+      const corrections = [...results.values()];
+      const fixed = corrections.filter(result => result.output !== null).length;
+      const skipped = rows.length - fixed;
+      return { images: rows.length, fixed,
+        fully: corrections.filter(result => result.status === 'corrected-fully').length,
+        toneKept: triage.filter(row => row.status === 'completed' && results.get(row.photo)?.status === 'corrected-partly').length,
+        needsReview: triage.filter(row => row.status === 'review').length,
+        skipped, withheld: skipped, partial: corrections.filter(result => result.status === 'corrected-partly').length,
+        backgroundConsistent: corrections.filter(result => backgroundMatches(result, report.spec)).length,
+        unverifiedFolders: countUnverifiedFolders(report.sets), out, ...(comparableViews ? { comparableViews } : {}) };
     } finally {
       await Promise.all(workers.map(worker => worker.close()));
     }
