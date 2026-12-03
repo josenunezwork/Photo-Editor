@@ -9,9 +9,9 @@ Chromium colour-managed decoder.
 
 ```sh
 npm run catalogue:consistency -- --input /catalogue/products --out /catalogue/review \
-  --width 1200 --height 1200 --margin 0.075
+  --width 1200 --height 1200 --margin 0.075 --concurrency 4
 # Inspect review/report.json and review/contact-sheet.html, then:
-npm run catalogue:fix -- --report /catalogue/review/report.json --out /catalogue/candidates
+npm run catalogue:fix -- --report /catalogue/review/report.json --out /catalogue/candidates --concurrency 4
 ```
 
 Each output directory must be new and outside the original input tree. Re-running into an
@@ -19,6 +19,9 @@ existing destination fails without changing it; run again into a fresh directory
 and the correction manifest are byte-identical for the same input bytes, grouping, report,
 policy and installed implementation. Runtime measurements live in a separate file and vary.
 Neither command changes an editor document, approves an output or publishes to a shop.
+Both commands accept `--concurrency` from 1 to 16. The default leaves one available CPU free
+where possible and uses at most four workers. Choose `--concurrency 1` to process one image
+at a time.
 
 ## Approve comparable views
 
@@ -175,9 +178,9 @@ full-frame set targets still produce size-only outputs and explicitly withhold f
 `images/` contains the outputs; `previews/` retains original
 thumbnails; `contact-sheet.html` compares before and after. Per-image exceptions continue to the
 next image. `performance.json` holds worker wall time and peak process RSS per image, including
-runtime and codecs; worker wall time excludes launch; `processWallMs` includes launch and IPC. Each image gets a fresh sequential worker,
-so peak memory is not a cumulative high-water mark from earlier images. Decode failures have an
-exception row and no worker cost record. No concurrent image workers are launched.
+runtime and codecs. Worker wall time excludes launch. `processWallMs` includes launch and IPC.
+Each worker handles one image at a time and is reused, so its peak RSS can reflect earlier images.
+Decode failures have an exception row and no worker cost record.
 
 Exit **0** means the command completed without errors/withheld corrections; report outlier flags
 alone do not cause a nonzero exit. Exit **2** means an image error, withheld output or partial
