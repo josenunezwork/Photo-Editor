@@ -169,9 +169,9 @@ describe('named paint recolour regressions', () => {
     expect(unguarded.data.slice(12, 16)).not.toEqual(native.data.slice(12, 16));
   });
 
-  it('uses the original host solver when the worker is unavailable and propagates other errors', async () => {
+  it.each(['dark blue', '#0000ff'])('uses the host solver for %s when the worker is unavailable and propagates other errors', async swatch => {
     const image = crop();
-    const recolorTarget = requestedRecolorTarget('Make this locker dark blue.')!;
+    const recolorTarget = requestedRecolorTarget(`Make this locker ${swatch}.`)!;
     const stage = { raster: image, atlas, grid: 'working' as const, frame: null, recolorTarget };
     const settings = physicalRecolorSettings(layer.source, recolorTarget, true)!;
     const { allowed, ...original } = renderPhysicalRecolor(image, image, matte.alpha, settings);
@@ -183,16 +183,28 @@ describe('named paint recolour regressions', () => {
     await expect(renderLayerSource(layer.source, image, matte, stage, () => { throw failure; }, image, 'none')).rejects.toBe(failure);
   });
 
-  it('keeps exact RGB on the existing host path', async () => {
+  it.each([
+    ['#0000ff', [0, 0, 255]],
+    ['rgb(35, 48, 90)', [35, 48, 90]],
+    ['RAL 6005', [47, 69, 56]],
+  ] as const)('sends an exact hex swatch to the worker within the authored matte (%s)', async (swatch, rgb) => {
     const image = crop();
-    const recolorTarget = requestedRecolorTarget('Make this locker #0000ff.')!;
+    const recolorTarget = requestedRecolorTarget(`Make this locker ${swatch}.`)!;
     const stage = { raster: image, atlas, grid: 'working' as const, frame: null, recolorTarget };
-    const settings = physicalRecolorSettings(layer.source, recolorTarget, true)!;
-    const { allowed, ...original } = renderPhysicalRecolor(image, image, matte.alpha, settings);
-    const runSource = vi.fn(unpaired);
-    expect(await renderLayerSource(layer.source, image, matte, stage, runSource, image, 'none'))
-      .toEqual({ ...original, nativeReplay: { kind: 'recolor', settings, allowed } });
-    expect(runSource).not.toHaveBeenCalled();
+    const data = image.data.slice();
+    for (let i = 0; i < data.length; i += 4) data.set([...rgb, 255], i);
+    const patch = { ...image, data };
+    const runSource = vi.fn<RunSourceFn>(() => patch);
+    const [red, green, blue] = rgb;
+    const openMatte = { ...matte, edge: 'open' as const };
+    const result = await renderLayerSource(layer.source, image, openMatte, stage, runSource, image, 'none');
+    expect(runSource).toHaveBeenCalledExactlyOnceWith({
+      ...layer.source, params: { ...layer.source.params, red, green, blue },
+    }, image, openMatte.alpha, openMatte.band, stage);
+    expect(result.patch).toBe(patch);
+    expect(result.raster.data).toEqual(patch.data);
+    expect(result.nativeReplay).toBeUndefined();
+    expect(layerSourceVerificationMatte(layer.source, openMatte, recolorTarget)).toBe(openMatte);
   });
 
   it.each([
