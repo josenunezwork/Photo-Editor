@@ -574,7 +574,7 @@ it.each(['source', 'captured'] as const)('ignores a stale lama pick in %s mode',
 it.each(['captured', 'off'] as const)('uses the preceding raster for layer 2 recompetition in %s mode', async ranking => {
   const captureDir = await makeTempDir('eval-frozen-sequence-');
   const first = replayTestProgram().pre[0]!;
-  const program = { ...replayTestProgram(), pre: [first, { ...first, id: 'second' }] };
+  const program = { ...replayTestProgram(), pre: [first, { ...first, id: 'mark.authored' }] };
   await writeCapturedRun(captureDir, 'sequence', {
     nativeWidth: 64, nativeHeight: 64, workingWidth: 64, workingHeight: 64,
     program, matteLayerId: 'mark', matteRect: { x: 24, y: 24, width: 16, height: 16 },
@@ -582,7 +582,10 @@ it.each(['captured', 'off'] as const)('uses the preceding raster for layer 2 rec
   const receiptPath = join(captureDir, 'runs/sequence.json');
   const receipt = JSON.parse(await readFile(receiptPath, 'utf8'));
   receipt.capturedReplay.rankPicks = [];
-  receipt.capturedReplay.mattes.push({ ...receipt.capturedReplay.mattes[0], layerId: 'second' });
+  receipt.capturedReplay.mattes.push({ ...receipt.capturedReplay.mattes[0], layerId: 'mark.authored', file: 'runs/sequence/mattes/mark.authored.png' });
+  const secondMask = new Uint8Array(64 * 64);
+  for (let y = 30; y < 34; y++) for (let x = 30; x < 34; x++) secondMask[y * 64 + x] = 255;
+  await writePngRgba(join(captureDir, 'runs/sequence/mattes/mark.authored.png'), alpha8ToRgba(64, 64, secondMask));
   await writeFile(receiptPath, JSON.stringify(receipt));
   const compete = vi.spyOn(competition, 'runLayerCompetition').mockResolvedValue(null);
   const report = await rehearseFrozenSolver({
@@ -595,6 +598,8 @@ it.each(['captured', 'off'] as const)('uses the preceding raster for layer 2 rec
     } },
   });
   expect(compete).toHaveBeenCalledTimes(2);
+  expect(compete.mock.calls[0]![0].matte.alpha.filter(Boolean)).toHaveLength(256);
+  expect(compete.mock.calls[1]![0].matte.alpha.filter(Boolean)).toHaveLength(16);
   expect(Array.from(compete.mock.calls[1]![0].baseRaster.data.slice((28 * 64 + 28) * 4, (28 * 64 + 28) * 4 + 4)))
     .toEqual([10, 200, 10, 255]);
   expect(report.competitionsRun).toBe(2);
@@ -692,4 +697,91 @@ it('caps captured atlas masks and records omitted protections', () => {
   expect(Object.keys(metadata.partMasks)).toHaveLength(32);
   expect(metadata.omittedMaskPartIds).toEqual(['detail-0', 'detail-33']);
   expect(metadata.listEdgeProtectedParts).toEqual(ids);
+});
+
+it.each(['source', 'off'] as const)('retains unknown explicit protection when metadata is incomplete in %s mode', async ranking => {
+  const captureDir = await makeTempDir('eval-frozen-incomplete-atlas-');
+  const program = replayTestProgram();
+  await writeCapturedRun(captureDir, 'incomplete', {
+    nativeWidth: 64, nativeHeight: 64, workingWidth: 64, workingHeight: 64,
+    program: { ...program, pre: program.pre.map(layer => ({ ...layer, protect: { part: 'uncaptured-detail' } })) },
+    matteLayerId: 'mark', matteRect: { x: 24, y: 24, width: 16, height: 16 },
+  });
+  const run = () => rehearseFrozenSolver({
+    captureDir, worker: makeNoopOfflineWorker(), dockerImageId: 'test', memory: '512m', ranking,
+    signal: new AbortController().signal,
+    hooks: { createRunSource: () => (_source, crop) => {
+      const data = crop.data.slice();
+      for (let i = 0; i < data.length; i += 4) data.set([10, 200, 10, 255], i);
+      return { ...crop, data };
+    } },
+  });
+  const legacy = await run();
+  expect(legacy.cases[0]!.metrics.roi.changedGt0).toBeGreaterThan(0);
+  await mkdir(join(captureDir, 'runs/incomplete/scene'));
+  await writeFile(join(captureDir, 'runs/incomplete/scene/atlas-meta.json'), JSON.stringify({
+    schemaVersion: 1, workingSize: { width: 64, height: 64 }, listPartMeta: [], listEdgeProtectedParts: [],
+    partMasks: {}, omittedMaskPartIds: ['uncaptured-detail'],
+  }));
+  const incomplete = await run();
+  expect(incomplete.cases[0]!.sha256).toBe(legacy.cases[0]!.sha256);
+  expect(incomplete.cases[0]!.metrics.roi.changedGt0).toBeGreaterThan(0);
+});
+
+
+it('clamps competition inputs to real product masks and attributes only actual layer reads', async () => {
+  const captureDir = await makeTempDir('eval-frozen-scope-input-');
+  const first = replayTestProgram().pre[0]!;
+  const second = { ...first, id: 'second', source: { inpaint: 'lama' as const } };
+  await writeCapturedRun(captureDir, 'scoped', {
+    nativeWidth: 64, nativeHeight: 64, workingWidth: 64, workingHeight: 64,
+    program: { ...replayTestProgram(), pre: [first, second] },
+    matteLayerId: 'mark', matteRect: { x: 24, y: 24, width: 16, height: 16 },
+  });
+  const receiptPath = join(captureDir, 'runs/scoped.json');
+  const receipt = JSON.parse(await readFile(receiptPath, 'utf8'));
+  receipt.capturedReplay.mattes.push({ ...receipt.capturedReplay.mattes[0], layerId: 'second' });
+  await writeFile(receiptPath, JSON.stringify(receipt));
+  const product = new Uint8Array(64 * 64);
+  for (let y = 26; y < 38; y++) for (let x = 37; x < 56; x++) product[y * 64 + x] = 255;
+  const metadata = serializeFrozenAtlasMeta({
+    workingSize: { width: 64, height: 64 }, nativeSize: { width: 64, height: 64 },
+    listParts: () => ['product'], listPicks: () => [], isReliable: () => true, getMask: () => product,
+    listPartMeta: () => [{ id: 'product', kind: 'product', label: 'Product',
+      box: { left: 5781, top: 4063, right: 8750, bottom: 5938 }, coverage: 228 / 4096,
+      dominantRgb: [100, 100, 100], reliable: true }],
+  });
+  await mkdir(join(captureDir, 'runs/scoped/scene'));
+  await writeFile(join(captureDir, 'runs/scoped/scene/atlas-meta.json'), JSON.stringify(metadata));
+  const options = {
+    captureDir, worker: { ...makeNoopOfflineWorker(), runLayerSource: vi.fn() }, dockerImageId: 'test', memory: '512m',
+    signal: new AbortController().signal,
+    hooks: { createRunSource: (): import('@/lib/automation/generalImage/layerProgramTypes').RunSourceFn => (_source, crop) => crop },
+  };
+  const actual = await rehearseFrozenSolver({ ...options, ranking: 'source' });
+  expect.soft(actual.protectedScopeEvaluatedLayers).toBe(1);
+  const compete = vi.spyOn(competition, 'runLayerCompetition').mockResolvedValue(null);
+  await rehearseFrozenSolver({ ...options, ranking: 'off' });
+  const input = compete.mock.calls[0]![0];
+  expect.soft(input.localRemovalScope!({ fill: [0, 0, 0] })).toBeUndefined();
+  const scope = input.localRemovalScope!(first.kind === 'patch' ? first.source : { fill: [0, 0, 0] });
+  expect(scope!.matte.alpha.filter(Boolean)).toHaveLength(220);
+});
+
+
+it('does not call an alpha-only difference byte-exact parity', async () => {
+  const captureDir = await makeTempDir('eval-frozen-alpha-');
+  const captured = makeGradientWithMark(64, 64);
+  captured.data[3] = 128;
+  await writeCapturedRun(captureDir, 'alpha', {
+    nativeWidth: 64, nativeHeight: 64, workingWidth: 64, workingHeight: 64,
+    program: replayTestProgram(), matteLayerId: 'mark', matteRect: { x: 24, y: 24, width: 16, height: 16 },
+    resultImage: captured,
+  });
+  const report = await rehearseFrozenSolver({
+    captureDir, worker: makeNoopOfflineWorker(), dockerImageId: 'test', memory: '512m', ranking: 'source',
+    signal: new AbortController().signal, hooks: { createRunSource: () => (_source, crop) => crop },
+  });
+  expect(report.cases[0]!.sha256).not.toBe(report.cases[0]!.capturedResultSha256);
+  expect(report.cases[0]!.diffVsCaptured!.exactMatch).toBe(false);
 });

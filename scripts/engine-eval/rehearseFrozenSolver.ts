@@ -27,8 +27,8 @@ import type {
   RunSourceFn,
   Source,
 } from '@/lib/automation/generalImage/layerProgramTypes';
-import { computeRing, DEFAULT_MATTE_BAND_PX, projectWriteScope } from '@/lib/automation/generalImage/matteExpr';
-import { exactMatteScope, layerWriteScope, protectedMarkWriteScope } from '@/lib/automation/generalImage/matteWriteScope';
+import { collectMatteRefs, computeRing, DEFAULT_MATTE_BAND_PX, projectWriteScope } from '@/lib/automation/generalImage/matteExpr';
+import { exactMatteScope, layerWriteScope, limitWriteAlpha } from '@/lib/automation/generalImage/matteWriteScope';
 import { renderRetainedOperationPreviewTone, renderRetainedOperationRaster } from '@/lib/automation/generalImage/operationPlanRunner';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { proposeLayerCandidates, runLayerCompetition } from '@/lib/automation/generalImage/sources/compete';
@@ -495,6 +495,8 @@ async function loadCapturedCase(
     ...program.pre.map(layer => ({ section: 'pre' as const, layer })),
     ...program.post.map(layer => ({ section: 'post' as const, layer })),
   ];
+  const executionFiles = new Set(allLayers.map(({ layer }) => resolve(captureDir,
+    recordedMattes.find(item => item.layerId === layer.id)?.file ?? `runs/${runKey}/mattes/${layer.id}.png`)));
   for (const { section, layer } of allLayers) {
     const meta = recordedMattes.find(item => item.layerId === layer.id);
     const mattePath = meta
@@ -504,8 +506,9 @@ async function loadCapturedCase(
     const png = await readImageRgba(mattePath);
     const { fullWorkingAlpha, resolved } = resolveCapturedMatte(png, workingWidth, workingHeight, meta, ringWidthPx);
     const roi = resolved.roi;
-    const authoredPath = await regularDevFile(join(captureDir,
-      meta?.authoredFile ?? `runs/${runKey}/mattes/${layer.id}.authored.png`), true);
+    const authoredFile = resolve(captureDir, meta?.authoredFile ?? `runs/${runKey}/mattes/${layer.id}.authored.png`);
+    const authoredPath = !meta?.authoredFile && executionFiles.has(authoredFile)
+      ? null : await regularDevFile(authoredFile, true);
     const authoredResolved = authoredPath ? resolveCapturedMatte(await readImageRgba(authoredPath),
       workingWidth, workingHeight, meta ? { ...meta, roi: meta.authoredRoi ?? meta.roi } : undefined, ringWidthPx).resolved : undefined;
     mattesByLayerId.set(layer.id, {
@@ -542,15 +545,22 @@ function buildFrozenAtlasAndResolver(
   loaded: LoadedCapturedCase,
   ringWidthPx: number,
   useAuthored: boolean,
-): { readonly atlas: PartAtlas; readonly resolveMatte: ResolveMatteFn; readonly getAtlasMetaMaskReads: () => number } {
+): { readonly atlas: PartAtlas; readonly resolveMatte: ResolveMatteFn; readonly getAtlasMetaMaskReads: () => number; readonly takeAtlasMetaMaskReadIds: () => readonly string[] } {
   const { workingSource, nativeSource, program, mattesByLayerId, atlasMeta } = loaded;
   let atlasMetaMaskReads = 0;
+  const metadataMasksRead = new Set<string>();
+  const takeAtlasMetaMaskReadIds = () => {
+    const ids = [...metadataMasksRead];
+    metadataMasksRead.clear();
+    return ids;
+  };
   const getAtlasMetaMaskReads = () => atlasMetaMaskReads;
   const metaById = new Map(atlasMeta?.parts.map(part => [part.id, part]));
   const metaByPick = new Map(atlasMeta?.parts.flatMap(part => part.pick === undefined ? [] : [[part.pick, part] as const]));
   const workingSize = { width: workingSource.width, height: workingSource.height };
   const nativeSize = { width: nativeSource.width, height: nativeSource.height };
   const matteByExpr = new Map<string, ResolvedMatte>();
+  const matteByWhere = new WeakMap<MatteExpr, ResolvedMatte>();
   const maskByPartId = new Map<string, Uint8Array>();
   const maskByPick = new Map<number, Uint8Array>();
   const mergeMask = (previous: Uint8Array | undefined, alpha: Uint8Array) =>
@@ -580,6 +590,7 @@ function buildFrozenAtlasAndResolver(
     if (!entry) continue;
     const captured = useAuthored && entry.authoredResolved ? { ...entry, resolved: entry.authoredResolved,
       fullWorkingAlpha: expandRoiToFull(workingSize.width, workingSize.height, entry.authoredResolved.roi, entry.authoredResolved.alpha) } : entry;
+    matteByWhere.set(layer.where, captured.resolved);
     matteByExpr.set(JSON.stringify([layer.where, layer.protect ?? null]), captured.resolved);
     const unprotectedKey = JSON.stringify([layer.where, null]);
     if (!matteByExpr.has(unprotectedKey)) {
@@ -588,7 +599,13 @@ function buildFrozenAtlasAndResolver(
     registerLeafMasks(layer.where, captured.fullWorkingAlpha);
     if (layer.kind === 'patch' && (layer.protect || ('op' in layer.source && layer.source.op === 'recolor-surface'))) {
       registerCapturedScopeCoverage(layer.where, captured.fullWorkingAlpha, false);
-      if (layer.protect && !atlasMeta) registerCapturedScopeCoverage(layer.protect, captured.fullWorkingAlpha, true);
+      const protectionRefs = layer.protect ? collectMatteRefs(layer.protect) : [];
+      const protectionCaptured = protectionRefs.length > 0 && protectionRefs.every(ref => {
+        const id = 'part' in ref ? ref.part : metaByPick.get(ref.pick)?.id;
+        return id !== undefined && atlasMeta?.partMasks.has(id);
+      });
+      // A partial atlas cannot reconstruct unknown protection; retain the recorded execution allowance.
+      if (layer.protect && !protectionCaptured) registerCapturedScopeCoverage(layer.protect, entry.fullWorkingAlpha, true);
     }
   }
 
@@ -610,7 +627,7 @@ function buildFrozenAtlasAndResolver(
       }
       const partId = 'part' in ref ? ref.part : metaByPick.get(ref.pick)?.id;
       const metadataMask = partId === undefined ? undefined : atlasMeta?.partMasks.get(partId);
-      if (metadataMask) atlasMetaMaskReads++;
+      if (metadataMask) { atlasMetaMaskReads++; metadataMasksRead.add(partId!); }
       const workingMask = metadataMask ?? ('part' in ref ? maskByPartId.get(ref.part) : maskByPick.get(ref.pick));
       if (!workingMask) return null;
       const size = grid === 'working' ? workingSize : nativeSize;
@@ -625,7 +642,7 @@ function buildFrozenAtlasAndResolver(
   };
 
   const resolveMatte: ResolveMatteFn = (where, protect, _atlas, grid) => {
-    const hit = matteByExpr.get(JSON.stringify([where, protect ?? null]));
+    const hit = matteByWhere.get(where) ?? matteByExpr.get(JSON.stringify([where, protect ?? null]));
     if (hit) {
       if (grid === 'working' || (workingSize.width === nativeSize.width && workingSize.height === nativeSize.height)) {
         return { ...hit, alpha: hit.alpha.slice(), band: hit.band.slice() };
@@ -660,7 +677,7 @@ function buildFrozenAtlasAndResolver(
     return { roi: { x: 0, y: 0, width: 0, height: 0 }, alpha: new Uint8Array(0), band: new Uint8Array(0), reliable: false };
   };
 
-  if (!capturedScopeCoverage.size) return { atlas, resolveMatte, getAtlasMetaMaskReads };
+  if (!capturedScopeCoverage.size) return { atlas, resolveMatte, getAtlasMetaMaskReads, takeAtlasMetaMaskReadIds };
   const scopedAtlas: PartAtlas = {
     ...atlas,
     getExactMatteWriteScope(expr, exclude) {
@@ -670,7 +687,7 @@ function buildFrozenAtlasAndResolver(
         output ?? (grid === 'working' ? workingSize : nativeSize), roi);
     },
   };
-  return { atlas: scopedAtlas, resolveMatte, getAtlasMetaMaskReads };
+  return { atlas: scopedAtlas, resolveMatte, getAtlasMetaMaskReads, takeAtlasMetaMaskReadIds };
 }
 
 function expandRoiToFull(width: number, height: number, roi: PixelRect, alpha: Uint8Array): Uint8Array {
@@ -743,7 +760,7 @@ export async function replayFrozenCase(input: {
   const { loaded, worker, ranking, evaluationTargetBoxes, signal, hooks } = input;
   const ringWidthPx = hooks?.ringWidthPx ?? DEFAULT_MATTE_BAND_PX;
   const { nativeSource, workingSource, program, mattesByLayerId, rankPicks, runKey, record } = loaded;
-  const { atlas, resolveMatte, getAtlasMetaMaskReads } = buildFrozenAtlasAndResolver(loaded, ringWidthPx, ranking !== 'source');
+  const { atlas, resolveMatte, getAtlasMetaMaskReads, takeAtlasMetaMaskReadIds } = buildFrozenAtlasAndResolver(loaded, ringWidthPx, ranking !== 'source');
 
   const encodedWorking = encodeGeneralImagePixels(workingSource.width, workingSource.height, workingSource.data);
   if (!encodedWorking) throw new Error(`Could not encode working pixels for ${runKey}.`);
@@ -822,7 +839,11 @@ export async function replayFrozenCase(input: {
       ...(loaded.atlasMeta ? {
         stage: { atlas, grid: 'working' as const, frame: null, where: layer.where },
         writeLimit,
-        localRemovalScope: (source: Source) => ({ matte: capturedMatte, limit: writeLimit(source) }),
+        localRemovalScope: (source: Source) => {
+          if (!localRemovalTarget(program, { ...layer, source }, atlas, record.prompt)) return undefined;
+          const limit = writeLimit(source);
+          return { matte: limit ? { ...capturedMatte, alpha: limitWriteAlpha(capturedMatte.alpha, limit) } : capturedMatte, limit };
+        },
       } : {}),
       signal,
       ...(replayRank ? {
@@ -846,11 +867,25 @@ export async function replayFrozenCase(input: {
     return { ...layer, source: competition.winner.proposal.source, detail: competition.winner.proposal.detail };
   };
   const cache = createLayerRenderCache();
-  const executeWithFallback = async (initial: LayerProgram) => {
+  const protectedLayers = new Set<string>();
+  const protectedPartIds = new Set([...(loaded.atlasMeta?.edgeProtectedParts ?? []),
+    ...(loaded.atlasMeta?.parts.filter(part => part.kind === 'product' || part.kind === 'product-subpart').map(part => part.id) ?? [])]);
+  const executeWithFallback = async (initial: LayerProgram, observeProtection = false) => {
     let current = initial;
     for (;;) {
       try {
+        if (observeProtection) { protectedLayers.clear(); takeAtlasMetaMaskReadIds(); }
         const execution = await executeLayerProgram({
+          ...(observeProtection && loaded.atlasMeta ? {
+            onPartialPreview: (partial: { layerId: string }) => {
+              const reads = takeAtlasMetaMaskReadIds();
+              const layer = [...current.pre, ...current.post].find(item => item.id === partial.layerId);
+              if (!layer) return;
+              const targetIds = new Set(collectMatteRefs(layer.where).map(ref =>
+                atlas.getPartMeta?.(ref)?.id ?? ('part' in ref ? ref.part : undefined)));
+              if (reads.some(id => protectedPartIds.has(id) && !targetIds.has(id))) protectedLayers.add(layer.id);
+            },
+          } : {}),
           program: current, recolorGoal: () => record.prompt, atlas, target: 'preview',
           workingSource, nativeSource, cache, resolveMatte, runSource, signal,
         });
@@ -889,19 +924,12 @@ export async function replayFrozenCase(input: {
       currentBase = prefix.execution.raster;
     }
   }
-  const { execution } = await executeWithFallback(replayedProgram);
+  const { execution } = await executeWithFallback(replayedProgram, true);
 
   const nativeResult = await applyNativeKeepFromExecution(nativeSource, execution);
   const atlasMetaMaskReads = getAtlasMetaMaskReads();
-  const protectedScopeEvaluatedLayers = loaded.atlasMeta && atlasMetaMaskReads > 0
-    ? [...replayedProgram.pre, ...replayedProgram.post].filter(layer => {
-      if (!execution.traces.some(trace => trace.layerId === layer.id && trace.matteReliable)) return false;
-      const target = localRemovalTarget(replayedProgram, layer, atlas, record.prompt);
-      return target && protectedMarkWriteScope(target, atlas, false, {
-        admitHostSurface: layer.kind === 'patch' && 'op' in layer.source
-          && ['remove-mark', 'remove-corner-mark'].includes(layer.source.op),
-      }) !== undefined;
-    }).length : 0;
+  // Count real non-target metadata mask consultations between the executor's layer boundaries.
+  const protectedScopeEvaluatedLayers = protectedLayers.size;
   const sha256 = rehearsalRasterDigest(nativeResult);
   const capturedResultSha256 = loaded.capturedResult ? rehearsalRasterDigest(loaded.capturedResult) : null;
   const diffVsCaptured = loaded.capturedResult
@@ -909,7 +937,7 @@ export async function replayFrozenCase(input: {
         const diff = measureSubset(loaded.capturedResult, nativeResult, () => true);
         const exactMatch = nativeResult.width === loaded.capturedResult.width
           && nativeResult.height === loaded.capturedResult.height
-          && diff.changedGt0 === 0;
+          && sha256 === capturedResultSha256;
         return {
           exactMatch,
           changedPixels: diff.changedGt0,

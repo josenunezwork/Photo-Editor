@@ -2884,6 +2884,7 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
         ...finalProgram.pre.map(layer => ({ section: 'pre' as const, layer })),
         ...finalProgram.post.map(layer => ({ section: 'post' as const, layer })),
       ];
+      const reservedMatteFiles = new Set(layers.map(({ layer }) => `${layer.id}.png`));
       for (const { section, layer } of layers) {
         const observed = observedWorkingMattes.get(JSON.stringify([layer.where, layer.protect ?? null]));
         let fullAlpha: Uint8Array | null = null;
@@ -2927,13 +2928,18 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
         await mkdir(mattesDir, { recursive: true });
         const target = assertCaptureFileInsideRunDir(runDir, 'mattes', `${layer.id}.png`);
         await writePngRgba(target, alpha8ToRgba(workingWidth, workingHeight, fullAlpha));
+        let authoredFile: string | undefined;
         if (observed) {
-          const authoredTarget = assertCaptureFileInsideRunDir(runDir, 'mattes', `${layer.id}.authored.png`);
+          let filename = `${layer.id}.authored.png`;
+          while (reservedMatteFiles.has(filename)) filename = `${filename.slice(0, -4)}.authored.png`;
+          reservedMatteFiles.add(filename);
+          authoredFile = `runs/${runKey}/mattes/${filename}`;
+          const authoredTarget = assertCaptureFileInsideRunDir(runDir, 'mattes', filename);
           await writePngRgba(authoredTarget, alpha8ToRgba(workingWidth, workingHeight,
             expandRoiMaskToFullFrame(workingWidth, workingHeight, observed.roi, observed.alpha)));
         }
         recordedMattes.push({
-          ...(observed ? { authoredFile: `runs/${runKey}/mattes/${layer.id}.authored.png`, authoredRoi: observed.roi } : {}),
+          ...(observed && authoredFile ? { authoredFile, authoredRoi: observed.roi } : {}),
           layerId: layer.id,
           section,
           file: `runs/${runKey}/mattes/${layer.id}.png`,
