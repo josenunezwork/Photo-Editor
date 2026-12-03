@@ -1,4 +1,6 @@
 import { expect, it, vi } from 'vitest';
+import { buildTier0SceneModel } from './sceneModelBuilder';
+import { encodeGeneralImagePixels } from './pixels';
 import { evaluatePaidEligibleMarks } from './markGroundingConfirmation';
 import type { PaidMarkEligibilityInput } from './markGroundingConfirmation';
 import type { LayerProgram, PartAtlas, Raster } from './layerProgramTypes';
@@ -121,4 +123,21 @@ it('executes the product coverage cap with complete chroma and a narrow collar',
   f.masks.product = f.rect(28, 20, 40, 20);
   f.masks.mark = f.rect(31, 29, 34, 12);
   expect((await reason(f.input)).reason).toBe('product-coverage');
+});
+
+it.each(['corner', 'overlap', 'detached'] as const)('checks the provenance and product bounds of a %s pick', async kind => {
+  const f = fixture();
+  const data = f.source.data.slice();
+  for (let i = 0; i < f.masks.product!.length; i++) if (!f.masks.product![i]) data.set([255, 255, 255, 255], i * 4);
+  const scene = buildTier0SceneModel({ pixels: encodeGeneralImagePixels(96, 96, data)!, nativeSize: { width: 96, height: 96 }, documentRevision: 'pick-clearance' })!;
+  const product = scene.getPart('product')!;
+  expect(product).toBeTruthy();
+  const bounds = kind === 'overlap' ? product.bounds.working : { x: 0, y: 30, width: 1, height: 10 };
+  vi.spyOn(scene, 'getPartByPick').mockReturnValue({ ...product, name: 'candidate-pick', kind: 'mark',
+    provenance: kind === 'corner' ? 'tier0-corner' : 'tier0-margin-mark', bounds: { ...product.bounds, working: bounds } });
+  const atlas: PartAtlas = { ...f.input.atlas, getMask: (ref, ...rest) => 'pick' in ref ? f.rect(0, 30, 1, 10) : f.input.atlas.getMask(ref, ...rest) };
+  const program: LayerProgram = { ...f.program, pre: [{ ...f.program.pre[0]!, where: { pick: 6 } }] };
+  const result = await reason({ ...f.input, program, atlas, sceneModel: scene, unconfirmedQueryIds: [] });
+  expect(result.reason).toBe(kind === 'corner' ? 'not-margin-mark' : kind === 'overlap' ? 'margin-on-product' : 'eligible');
+  expect(f.clearsPeople).toHaveBeenCalledTimes(kind === 'detached' ? 1 : 0);
 });
