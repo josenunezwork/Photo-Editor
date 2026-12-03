@@ -1,0 +1,227 @@
+{
+  "base": "f1fa33316c95c113797707bd23297fa6099bea31",
+  "implementationCommit": "b0030737e6c1a8e010aaffaf2f807dc992ca9edd",
+  "runtime": {
+    "node": "v26.12.1",
+    "python": "3.12.2",
+    "pillow": "11.0.0",
+    "littleCms": "2.16",
+    "libjpegTurbo": "3.0.0"
+  },
+  "source": {
+    "path": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/59-High_School_3_Tier.jpg",
+    "sha256": "b64a44f4753617d34d23e01845f495d015924cfe876c2355b65f3093a1ecd16b",
+    "unchanged": true,
+    "profile": "U.S. Web Coated (SWOP) v2",
+    "width": 1775,
+    "height": 1087
+  },
+  "cli": {
+    "route": "Default catalogue consistency and Fix, then a new 1000x1000 Look with exactly one named Method source.",
+    "sandbox": "macOS sandbox-exec denied file writes outside the stage output (except /dev/null) and denied outbound networking. Vite used a scratch config. A preload forbade Chromium launch and counted the codec invocations.",
+    "settings": "An empty engine settings file prevented host SAM settings from entering the proof. The default local object fallback was enabled. The Method hold never invoked a subject model.",
+    "stages": [
+      {
+        "stage": "measure",
+        "argv": [
+          "catalogue:consistency",
+          "--",
+          "--input",
+          "/Users/josenunez/.gimpshop-worktrees/cx-cmykdecode/.tmp/cmykdecode/strict-cli-default/input",
+          "--out",
+          "/Users/josenunez/.gimpshop-worktrees/cx-cmykdecode/.tmp/cmykdecode/strict-cli-default/measure",
+          "--concurrency",
+          "1"
+        ],
+        "exit": 0,
+        "wallSeconds": 6.839,
+        "codecCalls": 1,
+        "summary": {
+          "images": 1,
+          "sets": 1,
+          "flags": 7,
+          "errors": 0,
+          "unverifiedViews": 0,
+          "unverifiedFolders": 0,
+          "out": "/Users/josenunez/.gimpshop-worktrees/cx-cmykdecode/.tmp/cmykdecode/strict-cli-default/measure"
+        }
+      },
+      {
+        "stage": "fix",
+        "argv": [
+          "catalogue:fix",
+          "--",
+          "--report",
+          "/Users/josenunez/.gimpshop-worktrees/cx-cmykdecode/.tmp/cmykdecode/strict-cli-default/measure/report.json",
+          "--out",
+          "/Users/josenunez/.gimpshop-worktrees/cx-cmykdecode/.tmp/cmykdecode/strict-cli-default/fix",
+          "--concurrency",
+          "1"
+        ],
+        "exit": 2,
+        "wallSeconds": 7.27,
+        "codecCalls": 1,
+        "summary": {
+          "images": 1,
+          "fixed": 1,
+          "fully": 0,
+          "toneKept": 0,
+          "needsReview": 1,
+          "skipped": 0,
+          "withheld": 0,
+          "partial": 1,
+          "backgroundConsistent": 0,
+          "unverifiedFolders": 0,
+          "out": "/Users/josenunez/.gimpshop-worktrees/cx-cmykdecode/.tmp/cmykdecode/strict-cli-default/fix"
+        }
+      },
+      {
+        "stage": "method-create",
+        "argv": [
+          "method",
+          "--",
+          "create",
+          "--file",
+          "/Users/josenunez/.gimpshop-worktrees/cx-cmykdecode/.tmp/cmykdecode/strict-cli-default/look/locker.look.json",
+          "--name",
+          "Locker studio",
+          "--size",
+          "1000x1000"
+        ],
+        "exit": 0,
+        "wallSeconds": 1.243,
+        "codecCalls": 0,
+        "summary": {
+          "type": "created-look",
+          "file": "/Users/josenunez/.gimpshop-worktrees/cx-cmykdecode/.tmp/cmykdecode/strict-cli-default/look/locker.look.json",
+          "methodDigest": "208cf4c8d117a961d01fe5af7070f8587801e5f9b5178f8df8b563ec8b3662bb"
+        }
+      },
+      {
+        "stage": "method-run",
+        "argv": [
+          "method",
+          "--",
+          "run",
+          "--method",
+          "/Users/josenunez/.gimpshop-worktrees/cx-cmykdecode/.tmp/cmykdecode/strict-cli-default/look/locker.look.json",
+          "--in",
+          "/Users/josenunez/.gimpshop-worktrees/cx-cmykdecode/.tmp/cmykdecode/strict-cli-default/input",
+          "--out",
+          "/Users/josenunez/.gimpshop-worktrees/cx-cmykdecode/.tmp/cmykdecode/strict-cli-default/method",
+          "--sources",
+          "59-High_School_3_Tier.jpg",
+          "--json",
+          "--jobs",
+          "1"
+        ],
+        "exit": 2,
+        "wallSeconds": 4.276,
+        "codecCalls": 2,
+        "summary": {
+          "type": "summary",
+          "methodDigest": "208cf4c8d117a961d01fe5af7070f8587801e5f9b5178f8df8b563ec8b3662bb",
+          "count": 1,
+          "written": 0,
+          "needsCheck": 1,
+          "brandMarks": {
+            "mode": "auto",
+            "photos": 1,
+            "distinctPhotos": 1,
+            "templates": 0,
+            "checked": false,
+            "notCheckedReason": "too-few-photos"
+          },
+          "providerRequests": 0,
+          "providerSpend": 0,
+          "resumed": 0,
+          "photos": [
+            {
+              "source": "59-High_School_3_Tier.jpg",
+              "status": "needs-check",
+              "reason": "more-than-one-product",
+              "outputPath": null
+            }
+          ]
+        }
+      }
+    ],
+    "fixedPngSha256": "39486651fd230e5fb46a0e9ac40aa9d9dc020d62401aea066bfbcc3b8573e1e8",
+    "fixMode": "tone-and-size-only",
+    "methodFailures": [
+      "more-than-one-product"
+    ],
+    "methodSubjectAttempts": [],
+    "methodRasterSha256": "a963a2d08735755a67380f22e653edcf669ace8b463ccd82e3334250855d8030",
+    "providerRequests": 0,
+    "providerSpend": 0
+  },
+  "syntheticRgbParity": {
+    "inputSha256": "aa5d9972fb5fdbd1894895d3248190e57f9b0dc454e418a6232481a3072214a5",
+    "decodedRgbaSha256": "3a2081cf537c4c591c5303c372888c68bf71c7ee30a37df6e79d7e4152f1ccd0",
+    "correctedPngSha256": "1f6f958cfbaa6847109622323e4b9b13a21083ad4589ca53c3992067b4e94254"
+  },
+  "oneObservedNativeDecodeMs": 154.27,
+  "browser": {
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "sourceSize": [
+      1775,
+      1087
+    ],
+    "fixSize": [
+      1200,
+      1200
+    ],
+    "sourceRgbaSha256": "31b44f0fc00291de104cfc83f8b91ba4e2912d7f18026039e208ce3b3356e602",
+    "convertedRgbaSha256": "a963a2d08735755a67380f22e653edcf669ace8b463ccd82e3334250855d8030",
+    "pixels": 1929425,
+    "differentPixels": 1869701,
+    "pixelsBeyondThree": 801425,
+    "alphaDifferences": 0,
+    "maxChannelDelta": 58,
+    "p99ChannelDelta": 40,
+    "meanAbsoluteRgbDelta": 5.537384626680661,
+    "mouseCrop": "1030,360",
+    "keyboardCrop": "260,235",
+    "browserVersion": "149.0.7827.55",
+    "defaultFixOutputMatched": true,
+    "observed": "The CMYK pipe render has darker shadows and a bluer carpet. Lockers and hardware align with the Chromium source. Fix letterboxes the whole frame.",
+    "screenshotLeft": "/Users/josenunez/.gimpshop-worktrees/cx-cmykdecode/.tmp/cmykdecode/strict-cli-final/review-left.png",
+    "screenshotRight": "/Users/josenunez/.gimpshop-worktrees/cx-cmykdecode/.tmp/cmykdecode/strict-cli-final/review-right.png"
+  },
+  "verification": {
+    "failingFirst": {
+      "files": 1,
+      "failed": 1,
+      "passed": 6,
+      "reason": "Browser launch forbidden"
+    },
+    "focusedTests": {
+      "files": 5,
+      "passed": 58,
+      "durationSeconds": 45.75
+    },
+    "focusedCapabilityAuthorTests": {
+      "files": 1,
+      "passed": 2,
+      "skipped": 8
+    },
+    "agentKitTests": {
+      "files": 1,
+      "passed": 6
+    },
+    "enginePacking": {
+      "files": 2,
+      "passed": 11,
+      "skipped": 14,
+      "catalogueCodecCalls": 0
+    },
+    "typecheck": "passed",
+    "typecheckScripts": "passed",
+    "savedLookDigest": "b4ebe0a755314318088f2b113af1e9d344535c5ac4245b4980d264fc54405278",
+    "missingCodecProbe": "cmyk-decoder-unavailable: requires local Python 3 with Pillow and LittleCMS"
+  }
+}
