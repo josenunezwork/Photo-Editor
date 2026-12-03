@@ -96,7 +96,7 @@ export const ASK_COPY = Object.freeze({
     ? `To remove the ${target}, use Healing Brush or Clone, or try the optional image engine.`
     : `To remove the ${target}, use Healing Brush or Clone.`,
   markRemovalDeclined: (target: string) => `I couldn’t isolate the ${target} on a plain background.`,
-  markedAreaRemovalDeclined: 'I couldn’t safely remove a mark in this area. Try brushing just over the mark and leaving the product clear.',
+  markedAreaRemovalDeclined: 'I couldn’t separate this mark from what’s around it, so the photo is unchanged.',
   markRemovalScope: (target: string) => `I can remove ${withArticle(target)} on this device when it’s separate from the subject on a plain background.`,
   markRemovalUnavailable: (target: string) => `I can’t prepare a removal for the ${target} in this photo on this device.`,
   matchNoPeers: (project: string | null) => project

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { AskExperience, type AskExperienceProps } from './AskExperience';
@@ -7,7 +7,7 @@ import { ASK_SET_REVIEW_COPY as SET_COPY } from './askSetCopy';
 import { ASK_COPY, ASK_REFUSAL_COPY } from './askCopy';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
-import { resetAskAreaState, setAskMarkedArea } from './area/askAreaState';
+import { clearAskMarkedArea, resetAskAreaState, setAskMarkedArea } from './area/askAreaState';
 
 const request = { id: 'first', role: 'user' as const, text: 'make the background white' };
 const photo = { audition: vi.fn(), endAudition: vi.fn(), auditioning: false, captureBefore: vi.fn() };
@@ -156,6 +156,7 @@ it.each([
       messages={[{ id: 'area', role: 'user', text, replyDrafted: false }]} />);
     expect(document.querySelector('[data-ask-reply]')?.textContent)
       .toBe(`${ASK_COPY.markedAreaRemovalDeclined} ${ASK_COPY.retouchTools(target, false)}`);
+    expect(ASK_COPY.markedAreaRemovalDeclined).toMatch(/the photo is unchanged/u);
     expect(screen.queryByRole('button', { name: ASK_COPY.keep })).toBeNull();
   } finally {
     resetAskAreaState();
@@ -311,6 +312,58 @@ describe('handing an on-device removal decline to the engine review', () => {
     render(<AskExperience {...input(declined('mark-removal-not-isolated'))} onReviewDeclinedRemoval={onReviewDeclinedRemoval}
       messages={[{ id: 'logo', role: 'user', text: words, replyDrafted: false }]} />);
     expect(onReviewDeclinedRemoval).not.toHaveBeenCalled();
+  });
+
+  it.each(['Remove this', 'Remove this text'])('opens review once after “%s” declines with a brushed area', text => {
+    const photoDocument = createBlankDocument(20, 10);
+    useEditorStore.setState({ document: photoDocument });
+    setAskMarkedArea({ ...photoDocument, documentId: photoDocument.id }, new Float32Array(200).fill(0.8, 40, 60));
+    const onReviewDeclinedRemoval = vi.fn();
+    const onSendToEngine = vi.fn();
+    const props = { ...input(creativeAssignmentViewFixtureV1({ brief: null })), onReviewDeclinedRemoval, onSendToEngine };
+    try {
+      const mounted = render(<AskExperience {...props} messages={[]} />);
+      const message = { id: 'brushed', role: 'user' as const, text };
+      mounted.rerender(<AskExperience {...props} view={{ ...declined('mark-removal-not-isolated'), execution: 'interpreting' }} messages={[message]} />);
+      expect(onReviewDeclinedRemoval).not.toHaveBeenCalled();
+      expect(onSendToEngine).not.toHaveBeenCalled();
+      mounted.rerender(<AskExperience {...props} view={declined('mark-removal-not-isolated')} messages={[message]} />);
+      expect(onSendToEngine).not.toHaveBeenCalled();
+      expect(onReviewDeclinedRemoval).toHaveBeenCalledExactlyOnceWith(text);
+      mounted.rerender(<AskExperience {...props} view={declined('mark-removal-not-isolated', 3)} messages={[message]} />);
+      expect(onSendToEngine).not.toHaveBeenCalled();
+      expect(onReviewDeclinedRemoval).toHaveBeenCalledOnce();
+    } finally {
+      cleanup();
+      resetAskAreaState();
+      useEditorStore.setState({ document: null });
+    }
+  });
+
+  it.each(['cleared', 'stale'] as const)('does not open review if the request’s brush is %s at decline', area => {
+    const photoDocument = createBlankDocument(20, 10);
+    useEditorStore.setState({ document: photoDocument });
+    setAskMarkedArea({ ...photoDocument, documentId: photoDocument.id }, new Float32Array(200).fill(0.8, 40, 60));
+    const onReviewDeclinedRemoval = vi.fn();
+    const onSendToEngine = vi.fn();
+    const props = { ...input(creativeAssignmentViewFixtureV1({ brief: null })), onReviewDeclinedRemoval, onSendToEngine };
+    try {
+      const mounted = render(<AskExperience {...props} messages={[]} />);
+      // A named mark still parses after the brush disappears, so the area check must guard the handoff.
+      const message = { id: 'brushed', role: 'user' as const, text: 'Remove this text' };
+      mounted.rerender(<AskExperience {...props} view={{ ...declined('mark-removal-not-isolated'), execution: 'interpreting' }} messages={[message]} />);
+      act(() => {
+        if (area === 'cleared') clearAskMarkedArea(photoDocument);
+        else useEditorStore.setState({ document: { ...photoDocument, revision: photoDocument.revision + 1 } });
+      });
+      mounted.rerender(<AskExperience {...props} view={declined('mark-removal-not-isolated')} messages={[message]} />);
+      expect(onSendToEngine).not.toHaveBeenCalled();
+      expect(onReviewDeclinedRemoval).not.toHaveBeenCalled();
+    } finally {
+      cleanup();
+      resetAskAreaState();
+      useEditorStore.setState({ document: null });
+    }
   });
 
   it('does not hand off a decline once a newer request has replaced it', async () => {
