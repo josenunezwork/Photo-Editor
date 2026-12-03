@@ -269,3 +269,109 @@ describe('hardware tone', () => {
       conflictFlags: ['hardware-albedo-mismatch-skipped'] });
   });
 });
+
+describe('neutral hardware exposure', () => {
+  function fixture(id: string, y: number, body: number, neutralRgb: RGB = [1, 1, 1]): AnchorToneSample {
+    return { id, productGroup: null, frameKind: 'product', bodyRgb: [body, body, body], anchors: [
+      { kind: 'neutral-hardware', luminance: y, pixels: 400, neutralRgb, canExp: true, canWb: true },
+    ] };
+  }
+
+  it('pairs fixture luminance independently of white balance', () => {
+    const a = fixture('a', 0.4, 0.38, [1.2, 1, 0.8]);
+    const b = fixture('b', 0.4 * 2 ** -0.4, 0.38, [0.8, 1, 1.2]);
+    const hardware = [a, b].map((row, i): AnchorToneSample => ({ ...row, anchors: [
+      { kind: 'hardware', luminance: 0.3, pixels: 400, neutralRgb: i ? [1.07, 1, 0.93] : [0.93, 1, 1.07], canExp: false, canWb: true },
+    ] }));
+    const main = planAnchorToneMatch(hardware).adjustments;
+    const actual = planAnchorToneMatch(hardware.map((row, i) => ({ ...row, anchors: [...row.anchors, (i ? b : a).anchors[0]!] }))).adjustments;
+    const target = (a.anchors[0]!.luminance + b.anchors[0]!.luminance) / 2;
+    for (const row of [a, b]) {
+      const result = actual.get(row.id)!;
+      expect(result.wbGains).toEqual(main.get(row.id)!.wbGains);
+      expect(result.wbSource).toEqual(main.get(row.id)!.wbSource);
+      expect(result.wbStatus).toEqual(main.get(row.id)!.wbStatus);
+      expect(result.expSources).toEqual(['neutral-hardware']);
+      expect(result.exposureEv).toBeCloseTo(Math.log2(target / row.anchors[0]!.luminance), 10);
+    }
+  });
+
+  it('abstains on a singleton and ignores duplicate captures when looking for a peer', () => {
+    const a = { ...fixture('a', 0.4, 0.38), captureIdentity: 'same' };
+    for (const inputs of [[a], [a, { ...a, id: 'copy' }]]) {
+      expect(planAnchorToneMatch(inputs).adjustments.get('a')).toMatchObject({
+        exposureStatus: 'abstained', wbStatus: 'abstained', exposureEv: 0, expSources: [], wbSource: [],
+      });
+    }
+  });
+
+  it('keeps legacy white balance when the new exposure would cross the paint hue guard', () => {
+    const bodyRgb: RGB = [SRGB8_TO_LINEAR[173]!, SRGB8_TO_LINEAR[189]!, SRGB8_TO_LINEAR[173]!];
+    const rows = [fixture('a', 0.4 * 2 ** -0.425, 0.48), fixture('b', 0.4, 0.48), fixture('c', 0.4, 0.48)]
+      .map((row, i): AnchorToneSample => ({ ...row, bodyRgb, anchors: [...row.anchors, {
+        kind: 'hardware', luminance: 0.4, pixels: 400, neutralRgb: i ? [1, 1, 1] : [0.94, 1, 1.06], canExp: false, canWb: true,
+      }] }));
+    const previous = planAnchorToneMatch(rows.map(row => ({ ...row, anchors: row.anchors.slice(1) }))).adjustments.get('a')!;
+    const actual = planAnchorToneMatch(rows).adjustments.get('a')!;
+    expect(actual.wbGains).toEqual(previous.wbGains);
+    expect(actual.exposureEv).toBe(previous.exposureEv);
+    expect(actual.expSources).toEqual(previous.expSources);
+    expect(actual.conflictFlags).toContain('paint-hue-guard');
+  });
+
+  it('ignores body brightness, clamps a disagreeing fixture and rejects a larger mismatch', () => {
+    const a = fixture('a', 0.4, 0.2), b = fixture('b', 0.4, 0.45);
+    const paired = planAnchorToneMatch([a, b]).adjustments;
+    const bodyOnly = planAnchorToneMatch([a, b].map(row => ({ ...row, anchors: [] }))).adjustments;
+    for (const row of [a, b]) {
+      expect(paired.get(row.id)).toMatchObject({ exposureEv: 0, expSources: ['neutral-hardware'], wbStatus: 'abstained' });
+      expect(bodyOnly.get(row.id)).toMatchObject({ exposureEv: 0, expSources: [], exposureStatus: 'abstained' });
+    }
+    const agree = planAnchorToneMatch([a, b, fixture('third', 0.4 * 2 ** -0.75, 0.3)]).adjustments.get('third');
+    expect(agree).toMatchObject({ exposureEv: 0.6, expSources: ['neutral-hardware'] });
+    const disagree = planAnchorToneMatch([a, b, fixture('third', 0.4 * 2 ** -1, 0.3)]).adjustments.get('third');
+    expect(disagree).toMatchObject({ exposureEv: 0, expSources: [], exposureStatus: 'abstained' });
+  });
+
+  it('counts each mixed-paint comparable capture pair once across hardware kinds', () => {
+    const a = fixture('a', 0.4, 0.2), b = fixture('b', 0.4, 0.38), c = fixture('c', 0.4, 0.6);
+    const hardware = { ...a.anchors[0]!, kind: 'hardware' } as const;
+    const compact = { ...hardware, kind: 'compact-hardware' } as const;
+    const sample = [
+      { ...a, anchors: [...a.anchors, hardware, compact] },
+      { ...b, anchors: [...b.anchors, hardware, compact] },
+      c,
+    ].map((row, i): AnchorToneSample => ({ ...row, productGroup: 'same-family', comparableView: 'front',
+      ...(i === 1 ? { bodyRgb: [0.45, 0.2, 0.1] } : {}) }));
+    expect(planAnchorToneMatch(sample).eligibleComparablePairs).toBe(3);
+  });
+
+  it('trusts compact hardware before neutral fixtures and trusts neutral fixtures before broad hardware', () => {
+    const a = fixture('a', 0.25, 0.38), b = fixture('b', 0.5, 0.38);
+    const rows = [a, b].map((row, i): AnchorToneSample => ({ ...row, anchors: [...row.anchors,
+      { ...row.anchors[0]!, kind: 'hardware', luminance: i ? 0.2 : 0.4 },
+    ] }));
+    expect(planAnchorToneMatch(rows).adjustments.get('a')).toMatchObject({
+      expSources: ['neutral-hardware'], conflictFlags: ['exposure-anchor-conflict'],
+    });
+    const compact = rows.map((row, i): AnchorToneSample => ({ ...row, anchors: [...row.anchors,
+      { ...row.anchors[0]!, kind: 'compact-hardware', luminance: i ? 0.2 : 0.4 },
+    ] }));
+    expect(planAnchorToneMatch(compact).adjustments.get('a')).toMatchObject({
+      expSources: ['compact-hardware'], conflictFlags: ['exposure-anchor-conflict'],
+    });
+  });
+
+  it('uses neutral fixtures to set the colourway target only below compact hardware in the preference order', () => {
+    const a = fixture('a', 0.25, 0.38), b = fixture('b', 0.5, 0.38);
+    const unanchored = { ...fixture('peer', 0.3, 0.38), anchors: [] };
+    const rows = [a, b, unanchored].map(row => ({ ...row, productGroup: 'same-paint' }));
+    const neutral = planAnchorToneMatch(rows).adjustments.get('peer')!;
+    expect(neutral.expSources).toEqual(['colourway-peer']);
+    expect(neutral.exposureEv).toBeCloseTo(Math.log2((1.5 + 0.75) / 2), 10);
+    const compact = rows.map((row): AnchorToneSample => row.anchors.length ? { ...row, anchors: [...row.anchors,
+      { ...row.anchors[0]!, kind: 'compact-hardware', luminance: 0.4 },
+    ] } : row);
+    expect(planAnchorToneMatch(compact).adjustments.get('peer')?.exposureEv).toBe(0);
+  });
+});
