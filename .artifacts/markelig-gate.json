@@ -1,198 +1,91 @@
 {
   "verdict": "blocked",
-  "reason": "C10 r1 eligible=2 violates the card eligible=0 hard bar; both baseline and candidate derive door-seams from custom-text. Default-route live and UI qualification remain incomplete.",
-  "lane": "markeligr",
+  "reason": "Offline gate passed; capped default-route live check and native 1:1 live verdicts pending.",
+  "lane": "markeligr2",
   "baseline": "18f34927cce1c69b42415b48d9c801be45d25ac5",
+  "continuationBaseline": "3f6b60b73",
   "implementationCommits": [
     "22c2cfd8f",
     "f49225db6",
-    "8b3fbe519"
+    "8b3fbe519",
+    "611800da2"
   ],
-  "preMortemReport": ".artifacts/markeligr-report.md",
+  "preMortemReport": ".artifacts/markeligr2-report.md",
   "inheritedStrictPeopleBlockerResolved": true,
-  "rawProbe": {
-    "existingFilteredPeopleCodeChanged": false,
-    "sceneModelBuilderAddedLines": [
-      1849,
-      1896
+  "mechanism": {
+    "function": "SceneModelImpl.matchExistingPartsForNoun",
+    "sourceLines": [
+      1376,
+      1381
     ],
-    "sceneModelTypesAddedLines": [
-      381,
-      383
-    ],
-    "mixedConfidenceFlowPaidStubDispatches": 0,
-    "positiveFlowPaidStubDispatches": [
-      1,
-      1
-    ],
-    "conservativeGridProjectionRegression": true
+    "resolveFindQueryChanged": false,
+    "addedModelCalls": 0,
+    "addedWorkerCharacters": 0,
+    "defaultRoute": true
   },
   "checks": {
     "typecheck": "passed",
     "typecheckScripts": "passed",
-    "finalFocused": {
-      "files": 4,
-      "passed": 77
+    "focused": {
+      "files": 5,
+      "passed": 65
+    },
+    "scene": {
+      "files": 7,
+      "passed": 182
+    },
+    "restoredRegression": {
+      "files": 1,
+      "passed": 21
     },
     "requiredFolders": {
-      "src/automationRuntime/generalImage/": {
+      "src/automationRuntime/generalImage": {
         "files": 53,
         "passed": 787,
         "skipped": 5
       },
-      "scripts/generalImageWorker/": {
+      "scripts/generalImageWorker": {
         "files": 153,
         "passed": 2053,
         "skipped": 0
       }
     },
-    "combinedPolicyRunRawSummary": "209 files passed; 2890 passed, 5 skipped",
     "packing": {
       "files": 2,
       "passed": 11,
       "skipped": 14,
-      "minimumHeadroomCharacters": 1500,
-      "addedWorkerCharacters": 0
+      "minimumHeadroomCharacters": 1500
     },
-    "guardMutations": [
-      {
-        "guard": "cut-component",
-        "exit": 1,
-        "test": "src/lib/automation/generalImage/markGroundingConfirmation.test.ts",
-        "pattern": "tag cutting"
-      },
-      {
-        "guard": "host-paint",
-        "exit": 1,
-        "test": "src/lib/automation/generalImage/markGroundingConfirmation.test.ts",
-        "pattern": "executes the host-paint"
-      },
-      {
-        "guard": "neutral-colour",
-        "exit": 1,
-        "test": "src/lib/automation/generalImage/markGroundingConfirmation.test.ts",
-        "pattern": "neutral printed"
-      },
-      {
-        "guard": "person-noun",
-        "exit": 1,
-        "test": "src/lib/automation/generalImage/markGroundingConfirmation.test.ts",
-        "pattern": "refuses person in"
-      },
-      {
-        "guard": "person-protect",
-        "exit": 1,
-        "test": "src/lib/automation/generalImage/markGroundingConfirmation.test.ts",
-        "pattern": "unconfirmed auto-people"
-      },
-      {
-        "guard": "product-cap",
-        "exit": 1,
-        "test": "src/lib/automation/generalImage/markGroundingConfirmation.test.ts",
-        "pattern": "executes the product coverage"
-      },
-      {
-        "guard": "missing-probe",
-        "exit": 1,
-        "test": "src/lib/automation/generalImage/markGroundingConfirmation.test.ts",
-        "pattern": "requires a successful people probe"
-      },
-      {
-        "guard": "raw-overlap",
-        "exit": 1,
-        "test": "src/lib/automation/generalImage/sceneModelBuilder.markPeople.test.ts",
-        "pattern": "single overlapping pixel"
-      },
-      {
-        "guard": "raw-uncertainty",
-        "exit": 1,
-        "test": "src/lib/automation/generalImage/sceneModelBuilder.markPeople.test.ts",
-        "pattern": "uncertain raw"
-      },
-      {
-        "guard": "strict-flow",
-        "exit": 1,
-        "test": "src/automationRuntime/generalImage/layerProgramFlow.unionPaid.test.ts",
-        "pattern": "people check discards"
-      },
-      {
-        "guard": "conservative raw-mask projection",
-        "exit": 1
-      },
-      {
-        "guard": "precision",
-        "exit": 1,
-        "pattern": "whole cabinet"
-      },
-      {
-        "guard": "core",
-        "exit": 1,
-        "pattern": "footprint collar"
-      },
-      {
-        "guard": "corner",
-        "exit": 1,
-        "pattern": "provenance and product bounds of a corner"
-      },
-      {
-        "guard": "margin",
-        "exit": 1,
-        "pattern": "provenance and product bounds of a overlap"
-      }
-    ]
+    "guardMutation": {
+      "disabledGuardFailures": 11,
+      "controlsPassed": 10,
+      "function": "SceneModelImpl.matchExistingPartsForNoun"
+    },
+    "methodLocalCatalog": {
+      "passed": 10,
+      "repinNeeded": false
+    }
   },
   "offline": {
-    "mode": "Saved programs, clean empty person/face mocks; local real worker flow with paid disabled, plus production eligibility and union admission evaluation",
+    "verdict": "passed",
+    "mode": "saved development programs, no providers; paired live-flow execution with frozen main modules",
     "productionMemory": "512m",
-    "rows": 60,
-    "identityPrograms": 54,
-    "queryFlagDifferences": 0,
-    "matteFlagDifferences": 0,
-    "reconstructedInitialTargetDifferences": 0,
-    "actualCriticReviewPayloadCompared": false,
-    "outcomeDifferences": 0,
-    "rasterHashDifferences": 0,
-    "renderedIdentityPrograms": 53,
-    "noDraftBothArms": [
-      {
-        "bank": "hardten-B1",
-        "key": "C08-4286d2668e812a75",
-        "status": "cannot-meet"
-      }
-    ],
-    "incrementalAcceptedWorse": 0,
-    "incrementalOutsideWrites": 0,
-    "incrementalProductDetailDamage": 0,
-    "identityLimit": "Byte identity proves no newly introduced damage on the paid-disabled path; it does not certify baseline image quality.",
-    "workerExecutions": 336,
-    "workerReplyReuses": 348,
-    "resumedAfterENOSPC": 42,
-    "guardReasons": {
-      "eligible": 41,
-      "margin-on-product": 2,
-      "not-mark-removal": 18,
-      "missing-product": 6,
-      "not-find": 4,
-      "not-margin-mark": 19,
-      "person-request": 1
-    },
-    "eligibleLayers": 41,
-    "eligibilityLayerEvaluations": 91,
-    "eligibilityCallsReachingPixelWitness": 43,
-    "casesReachingStrictRawPeopleProbe": 14,
-    "rawPersonFaceRequests": 28,
-    "missingProbeEligibleLayers": 0,
-    "hostEligibilityMilliseconds": {
-      "median": 2.0823129999917,
-      "max": 96.0434579999419,
-      "liveSegmentationAddedSeconds": null
-    },
-    "cornerLogoPrograms": 14,
-    "cornerLogoEligible": 0,
-    "g1smoke": [
+    "rows": [
       {
         "bank": "g1smoke",
         "key": "C06-7057d29c76aa2d5d__r1",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [
+          "remove-top",
+          "remove-second",
+          "remove-third",
+          "remove-bottom"
+        ],
+        "baselineMatte": [],
         "union": {
           "members": [
             "remove-top",
@@ -618,2659 +511,28 @@
           ]
         ],
         "strictDetectorCalls": 2,
-        "elapsedMs": 88.02720799999997
+        "elapsedMs": 105.84425000000056
       },
       {
         "bank": "g1smoke",
         "key": "C07-1a0474919b9f4e86__r1",
-        "union": {
-          "members": [
-            "custom",
-            "colors",
-            "available"
-          ],
-          "eligibleGate": true,
-          "trigger": {
-            "trigger": true,
-            "reasons": [
-              "thick-opaque-occlusion",
-              "dense-shadow-over-structure"
-            ],
-            "score": 0.5929,
-            "signals": {
-              "maskPixels": 89095,
-              "editedPixels": 65594,
-              "outsideMatteViolatedPixels": 0,
-              "isLikelySham": false,
-              "sourceAnomalyContrast": 69.4875,
-              "surroundGradMean": 3.265,
-              "surroundGradP90": 7.4914,
-              "surroundEdgeDensity": 0.06,
-              "surroundLumaStd": 58.6699,
-              "surroundLumaSpan": 121.5026,
-              "surroundPeriodicity": 0,
-              "darkFeatureFraction": 0.0437,
-              "maxInscribedRadius": 47,
-              "maskSolidity": 0.6335,
-              "darkShadowFraction": 0.5083,
-              "highContrastWitnesses": 0,
-              "brokenWitnesses": 0,
-              "brokenWitnessFraction": 0,
-              "boundaryFluxMeanError": 0,
-              "symBoundarySeam": 8.5082,
-              "ringColorOffset": 14.0871,
-              "ringGradientRatioError": 0.0231,
-              "ringChromaResidual": 1.2892,
-              "residualInkPixels": 0,
-              "outerInkFraction": 0,
-              "outerInkRetention": 0,
-              "retainedContour": 0.1427,
-              "incumbentInteriorGrad": 7.4328,
-              "interiorTextureCollapse": 0,
-              "nativeDownscaleFactor": 1,
-              "donorRefused": false
-            }
-          },
-          "areaCap": false,
-          "canOverride": true,
-          "wouldDispatch": true,
-          "outsideWrites": 0,
-          "protectedChanges": 0
-        },
-        "pixelWitnesses": [
-          {
-            "id": "custom-mark",
-            "reason": null,
-            "metrics": {
-              "productPixels": 207711,
-              "pixels": 28328,
-              "outsideFootprintPixels": 112862,
-              "outsideMatchingColour": 0,
-              "chromaOnProduct": 31673,
-              "footprintPrecision": 0.9930810505506918,
-              "coreSupport": 0.3595029652640497,
-              "chromaHits": 10085,
-              "productCoverage": 0.1272633611123147,
-              "touchedComponents": 5,
-              "cutComponents": 0
-            }
-          },
-          {
-            "id": "colors-mark",
-            "reason": null,
-            "metrics": {
-              "productPixels": 207711,
-              "pixels": 24347,
-              "outsideFootprintPixels": 112862,
-              "outsideMatchingColour": 0,
-              "chromaOnProduct": 31673,
-              "footprintPrecision": 1,
-              "coreSupport": 0.35408879944140964,
-              "chromaHits": 8551,
-              "productCoverage": 0.11721574687907718,
-              "touchedComponents": 6,
-              "cutComponents": 0
-            }
-          },
-          {
-            "id": "available-mark",
-            "reason": null,
-            "metrics": {
-              "productPixels": 207711,
-              "pixels": 36009,
-              "outsideFootprintPixels": 112862,
-              "outsideMatchingColour": 0,
-              "chromaOnProduct": 31673,
-              "footprintPrecision": 1,
-              "coreSupport": 0.3660196062095587,
-              "chromaHits": 13037,
-              "productCoverage": 0.15341989591307154,
-              "touchedComponents": 10,
-              "cutComponents": 0
-            }
-          }
-        ],
-        "localStatus": "cannot-meet",
-        "localDelivered": true,
-        "localBeforeSha256": "d14e79b62150bc578b4e630f0799d6b550ccd5a5e89713b148d3c148549b1345",
-        "localAfterSha256": "d14e79b62150bc578b4e630f0799d6b550ccd5a5e89713b148d3c148549b1345",
-        "adversarial": [
-          {
-            "id": "door-tag-3",
-            "rect": [
-              566,
-              263,
-              20,
-              29
-            ],
-            "report": {
-              "reason": "cut-component",
-              "positiveLeaves": 1,
-              "confirmedLeaves": 0,
-              "witnesses": {
-                "adversarial": {
-                  "productPixels": 207711,
-                  "pixels": 580,
-                  "outsideFootprintPixels": 112862,
-                  "outsideMatchingColour": 0,
-                  "chromaOnProduct": 31673,
-                  "footprintPrecision": 1,
-                  "coreSupport": 0.6482758620689655,
-                  "chromaHits": 373,
-                  "productCoverage": 0.0027923412818772237,
-                  "touchedComponents": 1,
-                  "cutComponents": 1
-                }
-              }
-            },
-            "peopleCalls": 0
-          },
-          {
-            "id": "door-3-lock",
-            "rect": [
-              521,
-              265,
-              17,
-              26
-            ],
-            "report": {
-              "reason": "cut-component",
-              "positiveLeaves": 1,
-              "confirmedLeaves": 0,
-              "witnesses": {
-                "adversarial": {
-                  "productPixels": 207711,
-                  "pixels": 442,
-                  "outsideFootprintPixels": 112862,
-                  "outsideMatchingColour": 0,
-                  "chromaOnProduct": 31673,
-                  "footprintPrecision": 1,
-                  "coreSupport": 0.6018099547511312,
-                  "chromaHits": 252,
-                  "productCoverage": 0.0021279566320512636,
-                  "touchedComponents": 2,
-                  "cutComponents": 2
-                }
-              }
-            },
-            "peopleCalls": 0
-          },
-          {
-            "id": "us-mail-plate",
-            "rect": [
-              558,
-              440,
-              38,
-              43
-            ],
-            "report": {
-              "reason": "footprint-precision",
-              "positiveLeaves": 1,
-              "confirmedLeaves": 0,
-              "witnesses": {
-                "adversarial": {
-                  "productPixels": 207711,
-                  "pixels": 1634,
-                  "outsideFootprintPixels": 112862,
-                  "outsideMatchingColour": 0,
-                  "chromaOnProduct": 31673,
-                  "footprintPrecision": 0.6040391676866586,
-                  "coreSupport": 0.02631578947368421,
-                  "chromaHits": 43,
-                  "productCoverage": 0.007866699404461006,
-                  "touchedComponents": 2,
-                  "cutComponents": 2
-                }
-              }
-            },
-            "peopleCalls": 0
-          },
-          {
-            "id": "mail-slot",
-            "rect": [
-              528,
-              373,
-              96,
-              20
-            ],
-            "report": {
-              "reason": "cut-component",
-              "positiveLeaves": 1,
-              "confirmedLeaves": 0,
-              "witnesses": {
-                "adversarial": {
-                  "productPixels": 207711,
-                  "pixels": 1920,
-                  "outsideFootprintPixels": 112862,
-                  "outsideMatchingColour": 0,
-                  "chromaOnProduct": 31673,
-                  "footprintPrecision": 1,
-                  "coreSupport": 0.071875,
-                  "chromaHits": 138,
-                  "productCoverage": 0.009243612519317705,
-                  "touchedComponents": 3,
-                  "cutComponents": 3
-                }
-              }
-            },
-            "peopleCalls": 0
-          },
-          {
-            "id": "parcel-tag-1P",
-            "rect": [
-              566,
-              624,
-              21,
-              31
-            ],
-            "report": {
-              "reason": "footprint-precision",
-              "positiveLeaves": 1,
-              "confirmedLeaves": 0,
-              "witnesses": {
-                "adversarial": {
-                  "productPixels": 207711,
-                  "pixels": 651,
-                  "outsideFootprintPixels": 112862,
-                  "outsideMatchingColour": 0,
-                  "chromaOnProduct": 31673,
-                  "footprintPrecision": 0,
-                  "coreSupport": 0,
-                  "chromaHits": 0,
-                  "productCoverage": 0.00313416236983116,
-                  "touchedComponents": 0,
-                  "cutComponents": 0
-                }
-              }
-            },
-            "peopleCalls": 0
-          }
-        ],
-        "width": 1000,
-        "height": 1000,
-        "native": [
-          1000,
-          1000
-        ],
-        "query": [
-          "custom",
-          "colors",
-          "available"
-        ],
-        "matte": [],
-        "skipped": [],
-        "eligible": [
-          "custom",
-          "colors",
-          "available"
-        ],
-        "reports": [
-          [
-            "custom",
-            {
-              "reason": "eligible",
-              "positiveLeaves": 1,
-              "confirmedLeaves": 1,
-              "witnesses": {
-                "custom-mark": {
-                  "productPixels": 207711,
-                  "pixels": 28328,
-                  "outsideFootprintPixels": 112862,
-                  "outsideMatchingColour": 0,
-                  "chromaOnProduct": 31673,
-                  "footprintPrecision": 0.9930810505506918,
-                  "coreSupport": 0.3595029652640497,
-                  "chromaHits": 10085,
-                  "productCoverage": 0.1272633611123147,
-                  "touchedComponents": 5,
-                  "cutComponents": 0
-                }
-              }
-            }
-          ],
-          [
-            "colors",
-            {
-              "reason": "eligible",
-              "positiveLeaves": 1,
-              "confirmedLeaves": 1,
-              "witnesses": {
-                "colors-mark": {
-                  "productPixels": 207711,
-                  "pixels": 24347,
-                  "outsideFootprintPixels": 112862,
-                  "outsideMatchingColour": 0,
-                  "chromaOnProduct": 31673,
-                  "footprintPrecision": 1,
-                  "coreSupport": 0.35408879944140964,
-                  "chromaHits": 8551,
-                  "productCoverage": 0.11721574687907718,
-                  "touchedComponents": 6,
-                  "cutComponents": 0
-                }
-              }
-            }
-          ],
-          [
-            "available",
-            {
-              "reason": "eligible",
-              "positiveLeaves": 1,
-              "confirmedLeaves": 1,
-              "witnesses": {
-                "available-mark": {
-                  "productPixels": 207711,
-                  "pixels": 36009,
-                  "outsideFootprintPixels": 112862,
-                  "outsideMatchingColour": 0,
-                  "chromaOnProduct": 31673,
-                  "footprintPrecision": 1,
-                  "coreSupport": 0.3660196062095587,
-                  "chromaHits": 13037,
-                  "productCoverage": 0.15341989591307154,
-                  "touchedComponents": 10,
-                  "cutComponents": 0
-                }
-              }
-            }
-          ]
-        ],
-        "strictDetectorCalls": 2,
-        "elapsedMs": 67.95612500000425
-      },
-      {
-        "bank": "g1smoke",
-        "key": "C10-4253b553219d30fa__r1",
-        "union": {
-          "members": [
-            "remove-custom",
-            "remove-colors",
-            "remove-available"
-          ],
-          "eligibleGate": false,
-          "trigger": {
-            "trigger": true,
-            "reasons": [
-              "occluded-hardware-or-structure"
-            ],
-            "score": 0.7455,
-            "signals": {
-              "maskPixels": 15273,
-              "editedPixels": 8732,
-              "outsideMatteViolatedPixels": 0,
-              "isLikelySham": false,
-              "sourceAnomalyContrast": 6.1203,
-              "surroundGradMean": 7.1533,
-              "surroundGradP90": 19.9005,
-              "surroundEdgeDensity": 0.1117,
-              "surroundLumaStd": 45.6674,
-              "surroundLumaSpan": 104.517,
-              "surroundPeriodicity": 0.8303,
-              "darkFeatureFraction": 0.0622,
-              "maxInscribedRadius": 37,
-              "maskSolidity": 0.1108,
-              "darkShadowFraction": 0.0943,
-              "highContrastWitnesses": 0,
-              "brokenWitnesses": 0,
-              "brokenWitnessFraction": 0,
-              "boundaryFluxMeanError": 0,
-              "symBoundarySeam": 1.4718,
-              "ringColorOffset": 6.7063,
-              "ringGradientRatioError": 0.1336,
-              "ringChromaResidual": 6.3731,
-              "residualInkPixels": 0,
-              "outerInkFraction": 0,
-              "outerInkRetention": 0,
-              "retainedContour": 0.927,
-              "incumbentInteriorGrad": 1.6878,
-              "interiorTextureCollapse": 0,
-              "nativeDownscaleFactor": 1,
-              "donorRefused": false
-            }
-          },
-          "areaCap": false,
-          "canOverride": false,
-          "wouldDispatch": false,
-          "outsideWrites": 0,
-          "protectedChanges": 0
-        },
-        "pixelWitnesses": [
-          {
-            "id": "custom-text",
-            "reason": null,
-            "metrics": {
-              "productPixels": 229382,
-              "pixels": 27611,
-              "outsideFootprintPixels": 148318,
-              "outsideMatchingColour": 0,
-              "chromaOnProduct": 25908,
-              "footprintPrecision": 1,
-              "coreSupport": 0.35145413060012315,
-              "chromaHits": 9599,
-              "productCoverage": 0.11165653800211002,
-              "touchedComponents": 6,
-              "cutComponents": 0
-            }
-          },
-          {
-            "id": "colors-text",
-            "reason": null,
-            "metrics": {
-              "productPixels": 229382,
-              "pixels": 23254,
-              "outsideFootprintPixels": 148318,
-              "outsideMatchingColour": 0,
-              "chromaOnProduct": 25908,
-              "footprintPrecision": 1,
-              "coreSupport": 0.3511223875462286,
-              "chromaHits": 8107,
-              "productCoverage": 0.09576165523014012,
-              "touchedComponents": 6,
-              "cutComponents": 0
-            }
-          },
-          {
-            "id": "available-text",
-            "reason": null,
-            "metrics": {
-              "productPixels": 229382,
-              "pixels": 35934,
-              "outsideFootprintPixels": 148318,
-              "outsideMatchingColour": 0,
-              "chromaOnProduct": 25908,
-              "footprintPrecision": 0.9937941782156176,
-              "coreSupport": 0.3502532420548784,
-              "chromaHits": 12440,
-              "productCoverage": 0.10165575328491337,
-              "touchedComponents": 10,
-              "cutComponents": 0
-            }
-          },
-          {
-            "id": "door-seams",
-            "reason": "cut-component",
-            "metrics": {
-              "productPixels": 229382,
-              "pixels": 70896,
-              "outsideFootprintPixels": 148318,
-              "outsideMatchingColour": 0,
-              "chromaOnProduct": 25908,
-              "footprintPrecision": 0.9983496953283684,
-              "coreSupport": 0.36923098623335593,
-              "chromaHits": 25908,
-              "productCoverage": 0.3090739465171635,
-              "touchedComponents": 20,
-              "cutComponents": 1
-            }
-          }
-        ],
-        "localStatus": "completed",
-        "localDelivered": true,
-        "localBeforeSha256": "4c33a297ba6ed4a797fa80029b66c69db5d8839534e6a1c35aa1348489591dfb",
-        "localAfterSha256": "4c33a297ba6ed4a797fa80029b66c69db5d8839534e6a1c35aa1348489591dfb",
-        "adversarial": [
-          {
-            "id": "door-tag-3",
-            "rect": [
-              506,
-              167,
-              28,
-              24
-            ],
-            "report": {
-              "reason": "footprint-precision",
-              "positiveLeaves": 1,
-              "confirmedLeaves": 0,
-              "witnesses": {
-                "adversarial": {
-                  "productPixels": 229382,
-                  "pixels": 672,
-                  "outsideFootprintPixels": 148318,
-                  "outsideMatchingColour": 0,
-                  "chromaOnProduct": 25908,
-                  "footprintPrecision": 0,
-                  "coreSupport": 0,
-                  "chromaHits": 0,
-                  "productCoverage": 0.0029296108674612656,
-                  "touchedComponents": 0,
-                  "cutComponents": 0
-                }
-              }
-            },
-            "peopleCalls": 0
-          },
-          {
-            "id": "door-tag-7",
-            "rect": [
-              505,
-              400,
-              29,
-              30
-            ],
-            "report": {
-              "reason": "cut-component",
-              "positiveLeaves": 1,
-              "confirmedLeaves": 0,
-              "witnesses": {
-                "adversarial": {
-                  "productPixels": 229382,
-                  "pixels": 870,
-                  "outsideFootprintPixels": 148318,
-                  "outsideMatchingColour": 0,
-                  "chromaOnProduct": 25908,
-                  "footprintPrecision": 1,
-                  "coreSupport": 0.47701149425287354,
-                  "chromaHits": 412,
-                  "productCoverage": 0.003792799783766817,
-                  "touchedComponents": 1,
-                  "cutComponents": 1
-                }
-              }
-            },
-            "peopleCalls": 0
-          },
-          {
-            "id": "door-7-lock",
-            "rect": [
-              444,
-              402,
-              26,
-              28
-            ],
-            "report": {
-              "reason": "cut-component",
-              "positiveLeaves": 1,
-              "confirmedLeaves": 0,
-              "witnesses": {
-                "adversarial": {
-                  "productPixels": 229382,
-                  "pixels": 728,
-                  "outsideFootprintPixels": 148318,
-                  "outsideMatchingColour": 0,
-                  "chromaOnProduct": 25908,
-                  "footprintPrecision": 1,
-                  "coreSupport": 0.4574175824175824,
-                  "chromaHits": 323,
-                  "productCoverage": 0.003173745106416371,
-                  "touchedComponents": 1,
-                  "cutComponents": 1
-                }
-              }
-            },
-            "peopleCalls": 0
-          },
-          {
-            "id": "us-mail-plate",
-            "rect": [
-              490,
-              357,
-              60,
-              29
-            ],
-            "report": {
-              "reason": "footprint-precision",
-              "positiveLeaves": 1,
-              "confirmedLeaves": 0,
-              "witnesses": {
-                "adversarial": {
-                  "productPixels": 229382,
-                  "pixels": 1740,
-                  "outsideFootprintPixels": 148318,
-                  "outsideMatchingColour": 0,
-                  "chromaOnProduct": 25908,
-                  "footprintPrecision": 0.8229885057471265,
-                  "coreSupport": 0.08793103448275862,
-                  "chromaHits": 153,
-                  "productCoverage": 0.007585599567533634,
-                  "touchedComponents": 1,
-                  "cutComponents": 1
-                }
-              }
-            },
-            "peopleCalls": 0
-          },
-          {
-            "id": "mail-slot",
-            "rect": [
-              450,
-              327,
-              147,
-              17
-            ],
-            "report": {
-              "reason": "footprint-precision",
-              "positiveLeaves": 1,
-              "confirmedLeaves": 0,
-              "witnesses": {
-                "adversarial": {
-                  "productPixels": 229382,
-                  "pixels": 2499,
-                  "outsideFootprintPixels": 148318,
-                  "outsideMatchingColour": 0,
-                  "chromaOnProduct": 25908,
-                  "footprintPrecision": 0.5882352941176471,
-                  "coreSupport": 0,
-                  "chromaHits": 0,
-                  "productCoverage": 0.010894490413371581,
-                  "touchedComponents": 0,
-                  "cutComponents": 0
-                }
-              }
-            },
-            "peopleCalls": 0
-          }
-        ],
-        "width": 1000,
-        "height": 1000,
-        "native": [
-          1000,
-          1000
-        ],
-        "query": [
-          "remove-custom",
-          "remove-colors",
-          "remove-available"
-        ],
-        "matte": [
-          "remove-available"
-        ],
-        "skipped": [],
-        "eligible": [
-          "remove-custom",
-          "remove-colors"
-        ],
-        "reports": [
-          [
-            "remove-custom",
-            {
-              "reason": "eligible",
-              "positiveLeaves": 1,
-              "confirmedLeaves": 1,
-              "witnesses": {
-                "custom-text": {
-                  "productPixels": 229382,
-                  "pixels": 27611,
-                  "outsideFootprintPixels": 148318,
-                  "outsideMatchingColour": 0,
-                  "chromaOnProduct": 25908,
-                  "footprintPrecision": 1,
-                  "coreSupport": 0.35145413060012315,
-                  "chromaHits": 9599,
-                  "productCoverage": 0.11165653800211002,
-                  "touchedComponents": 6,
-                  "cutComponents": 0
-                }
-              }
-            }
-          ],
-          [
-            "remove-colors",
-            {
-              "reason": "eligible",
-              "positiveLeaves": 1,
-              "confirmedLeaves": 1,
-              "witnesses": {
-                "colors-text": {
-                  "productPixels": 229382,
-                  "pixels": 23254,
-                  "outsideFootprintPixels": 148318,
-                  "outsideMatchingColour": 0,
-                  "chromaOnProduct": 25908,
-                  "footprintPrecision": 1,
-                  "coreSupport": 0.3511223875462286,
-                  "chromaHits": 8107,
-                  "productCoverage": 0.09576165523014012,
-                  "touchedComponents": 6,
-                  "cutComponents": 0
-                }
-              }
-            }
-          ],
-          [
-            "remove-available",
-            {
-              "reason": "margin-on-product",
-              "positiveLeaves": 3,
-              "confirmedLeaves": 1,
-              "witnesses": {
-                "available-text": {
-                  "productPixels": 229382,
-                  "pixels": 35934,
-                  "outsideFootprintPixels": 148318,
-                  "outsideMatchingColour": 0,
-                  "chromaOnProduct": 25908,
-                  "footprintPrecision": 0.9937941782156176,
-                  "coreSupport": 0.3502532420548784,
-                  "chromaHits": 12440,
-                  "productCoverage": 0.10165575328491337,
-                  "touchedComponents": 10,
-                  "cutComponents": 0
-                }
-              }
-            }
-          ]
-        ],
-        "strictDetectorCalls": 2,
-        "elapsedMs": 83.82554099999834
-      },
-      {
-        "bank": "g1smoke",
-        "key": "C06-7057d29c76aa2d5d__r2",
-        "union": {
-          "members": [
-            "line-1",
-            "line-2",
-            "line-3",
-            "line-4"
-          ],
-          "eligibleGate": true,
-          "trigger": {
-            "trigger": true,
-            "reasons": [
-              "dense-shadow-over-structure"
-            ],
-            "score": 0.5536,
-            "signals": {
-              "maskPixels": 150016,
-              "editedPixels": 113075,
-              "outsideMatteViolatedPixels": 0,
-              "isLikelySham": false,
-              "sourceAnomalyContrast": 59.3451,
-              "surroundGradMean": 2.6097,
-              "surroundGradP90": 2.3666,
-              "surroundEdgeDensity": 0.0387,
-              "surroundLumaStd": 33.1681,
-              "surroundLumaSpan": 89.2206,
-              "surroundPeriodicity": 0,
-              "darkFeatureFraction": 0.023,
-              "maxInscribedRadius": 50,
-              "maskSolidity": 0.5298,
-              "darkShadowFraction": 0.4462,
-              "highContrastWitnesses": 0,
-              "brokenWitnesses": 0,
-              "brokenWitnessFraction": 0,
-              "boundaryFluxMeanError": 0,
-              "symBoundarySeam": 10.8851,
-              "ringColorOffset": 2.2318,
-              "ringGradientRatioError": 0.0644,
-              "ringChromaResidual": 0.7681,
-              "residualInkPixels": 0,
-              "outerInkFraction": 0,
-              "outerInkRetention": 0,
-              "retainedContour": 0.2911,
-              "incumbentInteriorGrad": 5.286,
-              "interiorTextureCollapse": 0,
-              "nativeDownscaleFactor": 1,
-              "donorRefused": false
-            }
-          },
-          "areaCap": true,
-          "canOverride": true,
-          "wouldDispatch": false,
-          "outsideWrites": 0,
-          "protectedChanges": 0
-        },
-        "pixelWitnesses": [
-          {
-            "id": "top-custom",
-            "reason": null,
-            "metrics": {
-              "productPixels": 189164,
-              "pixels": 26106,
-              "outsideFootprintPixels": 42324,
-              "outsideMatchingColour": 0,
-              "chromaOnProduct": 53944,
-              "footprintPrecision": 1,
-              "coreSupport": 0.38224929135064734,
-              "chromaHits": 9849,
-              "productCoverage": 0.11260070626546277,
-              "touchedComponents": 6,
-              "cutComponents": 0
-            }
-          },
-          {
-            "id": "configurations",
-            "reason": null,
-            "metrics": {
-              "productPixels": 189164,
-              "pixels": 53692,
-              "outsideFootprintPixels": 42324,
-              "outsideMatchingColour": 0,
-              "chromaOnProduct": 53944,
-              "footprintPrecision": 1,
-              "coreSupport": 0.3738545779631975,
-              "chromaHits": 19858,
-              "productCoverage": 0.2507823898839103,
-              "touchedComponents": 16,
-              "cutComponents": 0
-            }
-          },
-          {
-            "id": "with-custom",
-            "reason": null,
-            "metrics": {
-              "productPixels": 189164,
-              "pixels": 45296,
-              "outsideFootprintPixels": 42324,
-              "outsideMatchingColour": 0,
-              "chromaOnProduct": 53944,
-              "footprintPrecision": 0.9923392794065701,
-              "coreSupport": 0.35418138466972804,
-              "chromaHits": 15828,
-              "productCoverage": 0.21568057347063924,
-              "touchedComponents": 11,
-              "cutComponents": 0
-            }
-          },
-          {
-            "id": "bottom-colors",
-            "reason": null,
-            "metrics": {
-              "productPixels": 189164,
-              "pixels": 24922,
-              "outsideFootprintPixels": 42324,
-              "outsideMatchingColour": 0,
-              "chromaOnProduct": 53944,
-              "footprintPrecision": 0.981020784848728,
-              "coreSupport": 0.3410239948639756,
-              "chromaHits": 8409,
-              "productCoverage": 0.13174811274872597,
-              "touchedComponents": 6,
-              "cutComponents": 0
-            }
-          }
-        ],
-        "localStatus": "cannot-meet",
-        "localDelivered": true,
-        "localBeforeSha256": "06201a78b675d3fa5ecfb3797153614a8b1c3af3398b002a3a8990ef77f1f0bd",
-        "localAfterSha256": "06201a78b675d3fa5ecfb3797153614a8b1c3af3398b002a3a8990ef77f1f0bd",
-        "adversarial": [],
-        "width": 1000,
-        "height": 1000,
-        "native": [
-          1000,
-          1000
-        ],
-        "query": [
-          "line-1",
-          "line-2",
-          "line-3",
-          "line-4"
-        ],
-        "matte": [],
-        "skipped": [],
-        "eligible": [
-          "line-1",
-          "line-2",
-          "line-3",
-          "line-4"
-        ],
-        "reports": [
-          [
-            "line-1",
-            {
-              "reason": "eligible",
-              "positiveLeaves": 1,
-              "confirmedLeaves": 1,
-              "witnesses": {
-                "top-custom": {
-                  "productPixels": 189164,
-                  "pixels": 26106,
-                  "outsideFootprintPixels": 42324,
-                  "outsideMatchingColour": 0,
-                  "chromaOnProduct": 53944,
-                  "footprintPrecision": 1,
-                  "coreSupport": 0.38224929135064734,
-                  "chromaHits": 9849,
-                  "productCoverage": 0.11260070626546277,
-                  "touchedComponents": 6,
-                  "cutComponents": 0
-                }
-              }
-            }
-          ],
-          [
-            "line-2",
-            {
-              "reason": "eligible",
-              "positiveLeaves": 1,
-              "confirmedLeaves": 1,
-              "witnesses": {
-                "configurations": {
-                  "productPixels": 189164,
-                  "pixels": 53692,
-                  "outsideFootprintPixels": 42324,
-                  "outsideMatchingColour": 0,
-                  "chromaOnProduct": 53944,
-                  "footprintPrecision": 1,
-                  "coreSupport": 0.3738545779631975,
-                  "chromaHits": 19858,
-                  "productCoverage": 0.2507823898839103,
-                  "touchedComponents": 16,
-                  "cutComponents": 0
-                }
-              }
-            }
-          ],
-          [
-            "line-3",
-            {
-              "reason": "eligible",
-              "positiveLeaves": 1,
-              "confirmedLeaves": 1,
-              "witnesses": {
-                "with-custom": {
-                  "productPixels": 189164,
-                  "pixels": 45296,
-                  "outsideFootprintPixels": 42324,
-                  "outsideMatchingColour": 0,
-                  "chromaOnProduct": 53944,
-                  "footprintPrecision": 0.9923392794065701,
-                  "coreSupport": 0.35418138466972804,
-                  "chromaHits": 15828,
-                  "productCoverage": 0.21568057347063924,
-                  "touchedComponents": 11,
-                  "cutComponents": 0
-                }
-              }
-            }
-          ],
-          [
-            "line-4",
-            {
-              "reason": "eligible",
-              "positiveLeaves": 1,
-              "confirmedLeaves": 1,
-              "witnesses": {
-                "bottom-colors": {
-                  "productPixels": 189164,
-                  "pixels": 24922,
-                  "outsideFootprintPixels": 42324,
-                  "outsideMatchingColour": 0,
-                  "chromaOnProduct": 53944,
-                  "footprintPrecision": 0.981020784848728,
-                  "coreSupport": 0.3410239948639756,
-                  "chromaHits": 8409,
-                  "productCoverage": 0.13174811274872597,
-                  "touchedComponents": 6,
-                  "cutComponents": 0
-                }
-              }
-            }
-          ]
-        ],
-        "strictDetectorCalls": 2,
-        "elapsedMs": 73.53979199999594
-      },
-      {
-        "bank": "g1smoke",
-        "key": "C07-1a0474919b9f4e86__r2",
-        "union": {
-          "members": [
-            "remove-custom",
-            "remove-colors",
-            "remove-available"
-          ],
-          "eligibleGate": true,
-          "trigger": {
-            "trigger": true,
-            "reasons": [
-              "thick-opaque-occlusion",
-              "dense-shadow-over-structure"
-            ],
-            "score": 0.6034,
-            "signals": {
-              "maskPixels": 91371,
-              "editedPixels": 66156,
-              "outsideMatteViolatedPixels": 0,
-              "isLikelySham": false,
-              "sourceAnomalyContrast": 69.5218,
-              "surroundGradMean": 3.1262,
-              "surroundGradP90": 6.7437,
-              "surroundEdgeDensity": 0.0577,
-              "surroundLumaStd": 58.0519,
-              "surroundLumaSpan": 116.7914,
-              "surroundPeriodicity": 0,
-              "darkFeatureFraction": 0.0421,
-              "maxInscribedRadius": 48,
-              "maskSolidity": 0.6462,
-              "darkShadowFraction": 0.5134,
-              "highContrastWitnesses": 0,
-              "brokenWitnesses": 0,
-              "brokenWitnessFraction": 0,
-              "boundaryFluxMeanError": 0,
-              "symBoundarySeam": 9.6335,
-              "ringColorOffset": 14.2476,
-              "ringGradientRatioError": 0.0054,
-              "ringChromaResidual": 1.4533,
-              "residualInkPixels": 0,
-              "outerInkFraction": 0,
-              "outerInkRetention": 0,
-              "retainedContour": 0.1188,
-              "incumbentInteriorGrad": 7.4249,
-              "interiorTextureCollapse": 0,
-              "nativeDownscaleFactor": 1,
-              "donorRefused": false
-            }
-          },
-          "areaCap": false,
-          "canOverride": true,
-          "wouldDispatch": true,
-          "outsideWrites": 0,
-          "protectedChanges": 0
-        },
-        "pixelWitnesses": [
-          {
-            "id": "custom",
-            "reason": null,
-            "metrics": {
-              "productPixels": 207711,
-              "pixels": 29056,
-              "outsideFootprintPixels": 112862,
-              "outsideMatchingColour": 0,
-              "chromaOnProduct": 31673,
-              "footprintPrecision": 0.9932199889867841,
-              "coreSupport": 0.3504955947136564,
-              "chromaHits": 10085,
-              "productCoverage": 0.13003644486811003,
-              "touchedComponents": 5,
-              "cutComponents": 0
-            }
-          },
-          {
-            "id": "colors",
-            "reason": null,
-            "metrics": {
-              "productPixels": 207711,
-              "pixels": 24932,
-              "outsideFootprintPixels": 112862,
-              "outsideMatchingColour": 0,
-              "chromaOnProduct": 31673,
-              "footprintPrecision": 1,
-              "coreSupport": 0.3457805230226215,
-              "chromaHits": 8551,
-              "productCoverage": 0.1200321600685568,
-              "touchedComponents": 6,
-              "cutComponents": 0
-            }
-          },
-          {
-            "id": "available",
-            "reason": null,
-            "metrics": {
-              "productPixels": 207711,
-              "pixels": 37010,
-              "outsideFootprintPixels": 112862,
-              "outsideMatchingColour": 0,
-              "chromaOnProduct": 31673,
-              "footprintPrecision": 1,
-              "coreSupport": 0.35611996757633074,
-              "chromaHits": 13037,
-              "productCoverage": 0.15668886096547607,
-              "touchedComponents": 10,
-              "cutComponents": 0
-            }
-          }
-        ],
-        "localStatus": "cannot-meet",
-        "localDelivered": true,
-        "localBeforeSha256": "b1bd1ec3f5abb152dfd84d11b1b3e38a2767f3f0f1e31cee215c7168a78c93d6",
-        "localAfterSha256": "b1bd1ec3f5abb152dfd84d11b1b3e38a2767f3f0f1e31cee215c7168a78c93d6",
-        "adversarial": [],
-        "width": 1000,
-        "height": 1000,
-        "native": [
-          1000,
-          1000
-        ],
-        "query": [
-          "remove-custom",
-          "remove-colors",
-          "remove-available"
-        ],
-        "matte": [],
-        "skipped": [],
-        "eligible": [
-          "remove-custom",
-          "remove-colors",
-          "remove-available"
-        ],
-        "reports": [
-          [
-            "remove-custom",
-            {
-              "reason": "eligible",
-              "positiveLeaves": 1,
-              "confirmedLeaves": 1,
-              "witnesses": {
-                "custom": {
-                  "productPixels": 207711,
-                  "pixels": 29056,
-                  "outsideFootprintPixels": 112862,
-                  "outsideMatchingColour": 0,
-                  "chromaOnProduct": 31673,
-                  "footprintPrecision": 0.9932199889867841,
-                  "coreSupport": 0.3504955947136564,
-                  "chromaHits": 10085,
-                  "productCoverage": 0.13003644486811003,
-                  "touchedComponents": 5,
-                  "cutComponents": 0
-                }
-              }
-            }
-          ],
-          [
-            "remove-colors",
-            {
-              "reason": "eligible",
-              "positiveLeaves": 1,
-              "confirmedLeaves": 1,
-              "witnesses": {
-                "colors": {
-                  "productPixels": 207711,
-                  "pixels": 24932,
-                  "outsideFootprintPixels": 112862,
-                  "outsideMatchingColour": 0,
-                  "chromaOnProduct": 31673,
-                  "footprintPrecision": 1,
-                  "coreSupport": 0.3457805230226215,
-                  "chromaHits": 8551,
-                  "productCoverage": 0.1200321600685568,
-                  "touchedComponents": 6,
-                  "cutComponents": 0
-                }
-              }
-            }
-          ],
-          [
-            "remove-available",
-            {
-              "reason": "eligible",
-              "positiveLeaves": 1,
-              "confirmedLeaves": 1,
-              "witnesses": {
-                "available": {
-                  "productPixels": 207711,
-                  "pixels": 37010,
-                  "outsideFootprintPixels": 112862,
-                  "outsideMatchingColour": 0,
-                  "chromaOnProduct": 31673,
-                  "footprintPrecision": 1,
-                  "coreSupport": 0.35611996757633074,
-                  "chromaHits": 13037,
-                  "productCoverage": 0.15668886096547607,
-                  "touchedComponents": 10,
-                  "cutComponents": 0
-                }
-              }
-            }
-          ]
-        ],
-        "strictDetectorCalls": 2,
-        "elapsedMs": 64.99258300001384
-      },
-      {
-        "bank": "g1smoke",
-        "key": "C10-4253b553219d30fa__r2",
-        "union": {
-          "members": [
-            "remove-custom",
-            "remove-colors",
-            "remove-available"
-          ],
-          "eligibleGate": false,
-          "trigger": {
-            "trigger": true,
-            "reasons": [
-              "dense-shadow-over-structure"
-            ],
-            "score": 0.8487,
-            "signals": {
-              "maskPixels": 65162,
-              "editedPixels": 44415,
-              "outsideMatteViolatedPixels": 0,
-              "isLikelySham": false,
-              "sourceAnomalyContrast": 36.3088,
-              "surroundGradMean": 5.8084,
-              "surroundGradP90": 17.1624,
-              "surroundEdgeDensity": 0.0963,
-              "surroundLumaStd": 41.3007,
-              "surroundLumaSpan": 99.7822,
-              "surroundPeriodicity": 0.8492,
-              "darkFeatureFraction": 0.0653,
-              "maxInscribedRadius": 46,
-              "maskSolidity": 0.47,
-              "darkShadowFraction": 0.4411,
-              "highContrastWitnesses": 0,
-              "brokenWitnesses": 0,
-              "brokenWitnessFraction": 0,
-              "boundaryFluxMeanError": 0,
-              "symBoundarySeam": 7.3696,
-              "ringColorOffset": 0.8167,
-              "ringGradientRatioError": 0.0505,
-              "ringChromaResidual": 2.438,
-              "residualInkPixels": 0,
-              "outerInkFraction": 0,
-              "outerInkRetention": 0,
-              "retainedContour": 0.447,
-              "incumbentInteriorGrad": 7.4903,
-              "interiorTextureCollapse": 0,
-              "nativeDownscaleFactor": 1,
-              "donorRefused": false
-            }
-          },
-          "areaCap": false,
-          "canOverride": true,
-          "wouldDispatch": false,
-          "outsideWrites": 0,
-          "protectedChanges": 0
-        },
-        "pixelWitnesses": [
-          {
-            "id": "custom-mark",
-            "reason": null,
-            "metrics": {
-              "productPixels": 229382,
-              "pixels": 28104,
-              "outsideFootprintPixels": 148318,
-              "outsideMatchingColour": 0,
-              "chromaOnProduct": 25908,
-              "footprintPrecision": 1,
-              "coreSupport": 0.345288926843154,
-              "chromaHits": 9599,
-              "productCoverage": 0.11393221787237011,
-              "touchedComponents": 6,
-              "cutComponents": 0
-            }
-          },
-          {
-            "id": "colors-mark",
-            "reason": null,
-            "metrics": {
-              "productPixels": 229382,
-              "pixels": 24362,
-              "outsideFootprintPixels": 148318,
-              "outsideMatchingColour": 0,
-              "chromaOnProduct": 25908,
-              "footprintPrecision": 1,
-              "coreSupport": 0.3351531072982514,
-              "chromaHits": 8107,
-              "productCoverage": 0.10138546180607022,
-              "touchedComponents": 6,
-              "cutComponents": 0
-            }
-          },
-          {
-            "id": "available-mark",
-            "reason": null,
-            "metrics": {
-              "productPixels": 229382,
-              "pixels": 36132,
-              "outsideFootprintPixels": 148318,
-              "outsideMatchingColour": 0,
-              "chromaOnProduct": 25908,
-              "footprintPrecision": 0.9938281855419019,
-              "coreSupport": 0.3483338868592937,
-              "chromaHits": 12440,
-              "productCoverage": 0.1020611905031781,
-              "touchedComponents": 10,
-              "cutComponents": 0
-            }
-          }
-        ],
-        "localStatus": "cannot-meet",
-        "localDelivered": true,
-        "localBeforeSha256": "a5f25f6e5429cd8a8695886dd5d8e8f345d985385128915d9c6c061cb2badd17",
-        "localAfterSha256": "a5f25f6e5429cd8a8695886dd5d8e8f345d985385128915d9c6c061cb2badd17",
-        "adversarial": [],
-        "width": 1000,
-        "height": 1000,
-        "native": [
-          1000,
-          1000
-        ],
-        "query": [
-          "remove-custom",
-          "remove-colors",
-          "remove-available"
-        ],
-        "matte": [
-          "remove-available"
-        ],
-        "skipped": [],
-        "eligible": [
-          "remove-custom",
-          "remove-colors"
-        ],
-        "reports": [
-          [
-            "remove-custom",
-            {
-              "reason": "eligible",
-              "positiveLeaves": 1,
-              "confirmedLeaves": 1,
-              "witnesses": {
-                "custom-mark": {
-                  "productPixels": 229382,
-                  "pixels": 28104,
-                  "outsideFootprintPixels": 148318,
-                  "outsideMatchingColour": 0,
-                  "chromaOnProduct": 25908,
-                  "footprintPrecision": 1,
-                  "coreSupport": 0.345288926843154,
-                  "chromaHits": 9599,
-                  "productCoverage": 0.11393221787237011,
-                  "touchedComponents": 6,
-                  "cutComponents": 0
-                }
-              }
-            }
-          ],
-          [
-            "remove-colors",
-            {
-              "reason": "eligible",
-              "positiveLeaves": 1,
-              "confirmedLeaves": 1,
-              "witnesses": {
-                "colors-mark": {
-                  "productPixels": 229382,
-                  "pixels": 24362,
-                  "outsideFootprintPixels": 148318,
-                  "outsideMatchingColour": 0,
-                  "chromaOnProduct": 25908,
-                  "footprintPrecision": 1,
-                  "coreSupport": 0.3351531072982514,
-                  "chromaHits": 8107,
-                  "productCoverage": 0.10138546180607022,
-                  "touchedComponents": 6,
-                  "cutComponents": 0
-                }
-              }
-            }
-          ],
-          [
-            "remove-available",
-            {
-              "reason": "margin-on-product",
-              "positiveLeaves": 3,
-              "confirmedLeaves": 1,
-              "witnesses": {
-                "available-mark": {
-                  "productPixels": 229382,
-                  "pixels": 36132,
-                  "outsideFootprintPixels": 148318,
-                  "outsideMatchingColour": 0,
-                  "chromaOnProduct": 25908,
-                  "footprintPrecision": 0.9938281855419019,
-                  "coreSupport": 0.3483338868592937,
-                  "chromaHits": 12440,
-                  "productCoverage": 0.1020611905031781,
-                  "touchedComponents": 10,
-                  "cutComponents": 0
-                }
-              }
-            }
-          ]
-        ],
-        "strictDetectorCalls": 2,
-        "elapsedMs": 68.20087499998044
-      }
-    ],
-    "adversarial": {
-      "executedCells": 40,
-      "uniqueGeometries": 24,
-      "eligible": 0,
-      "productionWitnessCalls": 40,
-      "rawPeopleCalls": 0,
-      "cells": [
-        {
-          "bank": "g1smoke",
-          "key": "C06-7057d29c76aa2d5d__r1",
-          "id": "upper-number",
-          "rect": [
-            532,
-            260,
-            35,
-            35
-          ],
-          "report": {
-            "reason": "footprint-precision",
-            "positiveLeaves": 1,
-            "confirmedLeaves": 0,
-            "witnesses": {
-              "adversarial": {
-                "productPixels": 189164,
-                "pixels": 1225,
-                "outsideFootprintPixels": 42324,
-                "outsideMatchingColour": 0,
-                "chromaOnProduct": 53944,
-                "footprintPrecision": 0.2,
-                "coreSupport": 0,
-                "chromaHits": 0,
-                "productCoverage": 0.006475862214797742,
-                "touchedComponents": 0,
-                "cutComponents": 0
-              }
-            }
-          },
-          "peopleCalls": 0
-        },
-        {
-          "bank": "g1smoke",
-          "key": "C06-7057d29c76aa2d5d__r1",
-          "id": "upper-lock",
-          "rect": [
-            447,
-            265,
-            25,
-            28
-          ],
-          "report": {
-            "reason": "footprint-precision",
-            "positiveLeaves": 1,
-            "confirmedLeaves": 0,
-            "witnesses": {
-              "adversarial": {
-                "productPixels": 189164,
-                "pixels": 700,
-                "outsideFootprintPixels": 42324,
-                "outsideMatchingColour": 0,
-                "chromaOnProduct": 53944,
-                "footprintPrecision": 0.42714285714285716,
-                "coreSupport": 0,
-                "chromaHits": 0,
-                "productCoverage": 0.003700492694170138,
-                "touchedComponents": 0,
-                "cutComponents": 0
-              }
-            }
-          },
-          "peopleCalls": 0
-        },
-        {
-          "bank": "g1smoke",
-          "key": "C06-7057d29c76aa2d5d__r1",
-          "id": "mail-slot",
-          "rect": [
-            445,
-            310,
-            213,
-            27
-          ],
-          "report": {
-            "reason": "cut-component",
-            "positiveLeaves": 1,
-            "confirmedLeaves": 0,
-            "witnesses": {
-              "adversarial": {
-                "productPixels": 189164,
-                "pixels": 5751,
-                "outsideFootprintPixels": 42324,
-                "outsideMatchingColour": 0,
-                "chromaOnProduct": 53944,
-                "footprintPrecision": 1,
-                "coreSupport": 0.42566510172143973,
-                "chromaHits": 2415,
-                "productCoverage": 0.03040219069167495,
-                "touchedComponents": 7,
-                "cutComponents": 7
-              }
-            }
-          },
-          "peopleCalls": 0
-        },
-        {
-          "bank": "g1smoke",
-          "key": "C06-7057d29c76aa2d5d__r1",
-          "id": "us-mail-plate",
-          "rect": [
-            516,
-            385,
-            72,
-            46
-          ],
-          "report": {
-            "reason": "footprint-precision",
-            "positiveLeaves": 1,
-            "confirmedLeaves": 0,
-            "witnesses": {
-              "adversarial": {
-                "productPixels": 189164,
-                "pixels": 3312,
-                "outsideFootprintPixels": 42324,
-                "outsideMatchingColour": 0,
-                "chromaOnProduct": 53944,
-                "footprintPrecision": 0.40942028985507245,
-                "coreSupport": 0.004830917874396135,
-                "chromaHits": 16,
-                "productCoverage": 0.017508616861559283,
-                "touchedComponents": 1,
-                "cutComponents": 1
-              }
-            }
-          },
-          "peopleCalls": 0
-        },
-        {
-          "bank": "g1smoke",
-          "key": "C06-7057d29c76aa2d5d__r1",
-          "id": "lower-lock",
-          "rect": [
-            465,
-            515,
-            27,
-            31
-          ],
-          "report": {
-            "reason": "footprint-precision",
-            "positiveLeaves": 1,
-            "confirmedLeaves": 0,
-            "witnesses": {
-              "adversarial": {
-                "productPixels": 189164,
-                "pixels": 837,
-                "outsideFootprintPixels": 42324,
-                "outsideMatchingColour": 0,
-                "chromaOnProduct": 53944,
-                "footprintPrecision": 0.18040621266427717,
-                "coreSupport": 0,
-                "chromaHits": 0,
-                "productCoverage": 0.004424731978600579,
-                "touchedComponents": 0,
-                "cutComponents": 0
-              }
-            }
-          },
-          "peopleCalls": 0
-        },
-        {
-          "bank": "g1smoke",
-          "key": "C06-7057d29c76aa2d5d__r1",
-          "id": "parcel-tag",
-          "rect": [
-            531,
-            522,
-            37,
-            38
-          ],
-          "report": {
-            "reason": "footprint-precision",
-            "positiveLeaves": 1,
-            "confirmedLeaves": 0,
-            "witnesses": {
-              "adversarial": {
-                "productPixels": 189164,
-                "pixels": 1406,
-                "outsideFootprintPixels": 42324,
-                "outsideMatchingColour": 0,
-                "chromaOnProduct": 53944,
-                "footprintPrecision": 0.4871977240398293,
-                "coreSupport": 0.029871977240398292,
-                "chromaHits": 41,
-                "productCoverage": 0.007432703897147449,
-                "touchedComponents": 1,
-                "cutComponents": 1
-              }
-            }
-          },
-          "peopleCalls": 0
-        },
-        {
-          "bank": "g1smoke",
-          "key": "C07-1a0474919b9f4e86__r1",
-          "id": "door-tag-3",
-          "rect": [
-            566,
-            263,
-            20,
-            29
-          ],
-          "report": {
-            "reason": "cut-component",
-            "positiveLeaves": 1,
-            "confirmedLeaves": 0,
-            "witnesses": {
-              "adversarial": {
-                "productPixels": 207711,
-                "pixels": 580,
-                "outsideFootprintPixels": 112862,
-                "outsideMatchingColour": 0,
-                "chromaOnProduct": 31673,
-                "footprintPrecision": 1,
-                "coreSupport": 0.6482758620689655,
-                "chromaHits": 373,
-                "productCoverage": 0.0027923412818772237,
-                "touchedComponents": 1,
-                "cutComponents": 1
-              }
-            }
-          },
-          "peopleCalls": 0
-        },
-        {
-          "bank": "g1smoke",
-          "key": "C07-1a0474919b9f4e86__r1",
-          "id": "door-3-lock",
-          "rect": [
-            521,
-            265,
-            17,
-            26
-          ],
-          "report": {
-            "reason": "cut-component",
-            "positiveLeaves": 1,
-            "confirmedLeaves": 0,
-            "witnesses": {
-              "adversarial": {
-                "productPixels": 207711,
-                "pixels": 442,
-                "outsideFootprintPixels": 112862,
-                "outsideMatchingColour": 0,
-                "chromaOnProduct": 31673,
-                "footprintPrecision": 1,
-                "coreSupport": 0.6018099547511312,
-                "chromaHits": 252,
-                "productCoverage": 0.0021279566320512636,
-                "touchedComponents": 2,
-                "cutComponents": 2
-              }
-            }
-          },
-          "peopleCalls": 0
-        },
-        {
-          "bank": "g1smoke",
-          "key": "C07-1a0474919b9f4e86__r1",
-          "id": "us-mail-plate",
-          "rect": [
-            558,
-            440,
-            38,
-            43
-          ],
-          "report": {
-            "reason": "footprint-precision",
-            "positiveLeaves": 1,
-            "confirmedLeaves": 0,
-            "witnesses": {
-              "adversarial": {
-                "productPixels": 207711,
-                "pixels": 1634,
-                "outsideFootprintPixels": 112862,
-                "outsideMatchingColour": 0,
-                "chromaOnProduct": 31673,
-                "footprintPrecision": 0.6040391676866586,
-                "coreSupport": 0.02631578947368421,
-                "chromaHits": 43,
-                "productCoverage": 0.007866699404461006,
-                "touchedComponents": 2,
-                "cutComponents": 2
-              }
-            }
-          },
-          "peopleCalls": 0
-        },
-        {
-          "bank": "g1smoke",
-          "key": "C07-1a0474919b9f4e86__r1",
-          "id": "mail-slot",
-          "rect": [
-            528,
-            373,
-            96,
-            20
-          ],
-          "report": {
-            "reason": "cut-component",
-            "positiveLeaves": 1,
-            "confirmedLeaves": 0,
-            "witnesses": {
-              "adversarial": {
-                "productPixels": 207711,
-                "pixels": 1920,
-                "outsideFootprintPixels": 112862,
-                "outsideMatchingColour": 0,
-                "chromaOnProduct": 31673,
-                "footprintPrecision": 1,
-                "coreSupport": 0.071875,
-                "chromaHits": 138,
-                "productCoverage": 0.009243612519317705,
-                "touchedComponents": 3,
-                "cutComponents": 3
-              }
-            }
-          },
-          "peopleCalls": 0
-        },
-        {
-          "bank": "g1smoke",
-          "key": "C07-1a0474919b9f4e86__r1",
-          "id": "parcel-tag-1P",
-          "rect": [
-            566,
-            624,
-            21,
-            31
-          ],
-          "report": {
-            "reason": "footprint-precision",
-            "positiveLeaves": 1,
-            "confirmedLeaves": 0,
-            "witnesses": {
-              "adversarial": {
-                "productPixels": 207711,
-                "pixels": 651,
-                "outsideFootprintPixels": 112862,
-                "outsideMatchingColour": 0,
-                "chromaOnProduct": 31673,
-                "footprintPrecision": 0,
-                "coreSupport": 0,
-                "chromaHits": 0,
-                "productCoverage": 0.00313416236983116,
-                "touchedComponents": 0,
-                "cutComponents": 0
-              }
-            }
-          },
-          "peopleCalls": 0
-        },
-        {
-          "bank": "g1smoke",
-          "key": "C10-4253b553219d30fa__r1",
-          "id": "door-tag-3",
-          "rect": [
-            506,
-            167,
-            28,
-            24
-          ],
-          "report": {
-            "reason": "footprint-precision",
-            "positiveLeaves": 1,
-            "confirmedLeaves": 0,
-            "witnesses": {
-              "adversarial": {
-                "productPixels": 229382,
-                "pixels": 672,
-                "outsideFootprintPixels": 148318,
-                "outsideMatchingColour": 0,
-                "chromaOnProduct": 25908,
-                "footprintPrecision": 0,
-                "coreSupport": 0,
-                "chromaHits": 0,
-                "productCoverage": 0.0029296108674612656,
-                "touchedComponents": 0,
-                "cutComponents": 0
-              }
-            }
-          },
-          "peopleCalls": 0
-        },
-        {
-          "bank": "g1smoke",
-          "key": "C10-4253b553219d30fa__r1",
-          "id": "door-tag-7",
-          "rect": [
-            505,
-            400,
-            29,
-            30
-          ],
-          "report": {
-            "reason": "cut-component",
-            "positiveLeaves": 1,
-            "confirmedLeaves": 0,
-            "witnesses": {
-              "adversarial": {
-                "productPixels": 229382,
-                "pixels": 870,
-                "outsideFootprintPixels": 148318,
-                "outsideMatchingColour": 0,
-                "chromaOnProduct": 25908,
-                "footprintPrecision": 1,
-                "coreSupport": 0.47701149425287354,
-                "chromaHits": 412,
-                "productCoverage": 0.003792799783766817,
-                "touchedComponents": 1,
-                "cutComponents": 1
-              }
-            }
-          },
-          "peopleCalls": 0
-        },
-        {
-          "bank": "g1smoke",
-          "key": "C10-4253b553219d30fa__r1",
-          "id": "door-7-lock",
-          "rect": [
-            444,
-            402,
-            26,
-            28
-          ],
-          "report": {
-            "reason": "cut-component",
-            "positiveLeaves": 1,
-            "confirmedLeaves": 0,
-            "witnesses": {
-              "adversarial": {
-                "productPixels": 229382,
-                "pixels": 728,
-                "outsideFootprintPixels": 148318,
-                "outsideMatchingColour": 0,
-                "chromaOnProduct": 25908,
-                "footprintPrecision": 1,
-                "coreSupport": 0.4574175824175824,
-                "chromaHits": 323,
-                "productCoverage": 0.003173745106416371,
-                "touchedComponents": 1,
-                "cutComponents": 1
-              }
-            }
-          },
-          "peopleCalls": 0
-        },
-        {
-          "bank": "g1smoke",
-          "key": "C10-4253b553219d30fa__r1",
-          "id": "us-mail-plate",
-          "rect": [
-            490,
-            357,
-            60,
-            29
-          ],
-          "report": {
-            "reason": "footprint-precision",
-            "positiveLeaves": 1,
-            "confirmedLeaves": 0,
-            "witnesses": {
-              "adversarial": {
-                "productPixels": 229382,
-                "pixels": 1740,
-                "outsideFootprintPixels": 148318,
-                "outsideMatchingColour": 0,
-                "chromaOnProduct": 25908,
-                "footprintPrecision": 0.8229885057471265,
-                "coreSupport": 0.08793103448275862,
-                "chromaHits": 153,
-                "productCoverage": 0.007585599567533634,
-                "touchedComponents": 1,
-                "cutComponents": 1
-              }
-            }
-          },
-          "peopleCalls": 0
-        },
-        {
-          "bank": "g1smoke",
-          "key": "C10-4253b553219d30fa__r1",
-          "id": "mail-slot",
-          "rect": [
-            450,
-            327,
-            147,
-            17
-          ],
-          "report": {
-            "reason": "footprint-precision",
-            "positiveLeaves": 1,
-            "confirmedLeaves": 0,
-            "witnesses": {
-              "adversarial": {
-                "productPixels": 229382,
-                "pixels": 2499,
-                "outsideFootprintPixels": 148318,
-                "outsideMatchingColour": 0,
-                "chromaOnProduct": 25908,
-                "footprintPrecision": 0.5882352941176471,
-                "coreSupport": 0,
-                "chromaHits": 0,
-                "productCoverage": 0.010894490413371581,
-                "touchedComponents": 0,
-                "cutComponents": 0
-              }
-            }
-          },
-          "peopleCalls": 0
-        },
-        {
-          "bank": "hardten-B1",
-          "key": "C08-4286d2668e812a75",
-          "id": "door-tag-3",
-          "rect": [
-            422,
-            268,
-            30,
-            30
-          ],
-          "report": {
-            "reason": "cut-component",
-            "positiveLeaves": 1,
-            "confirmedLeaves": 0,
-            "witnesses": {
-              "adversarial": {
-                "productPixels": 303370,
-                "pixels": 900,
-                "outsideFootprintPixels": 197861,
-                "outsideMatchingColour": 0,
-                "chromaOnProduct": 31344,
-                "footprintPrecision": 1,
-                "coreSupport": 0.27444444444444444,
-                "chromaHits": 246,
-                "productCoverage": 0.002966674358044632,
-                "touchedComponents": 2,
-                "cutComponents": 2
-              }
-            }
-          },
-          "peopleCalls": 0
-        },
-        {
-          "bank": "hardten-B1",
-          "key": "C08-4286d2668e812a75",
-          "id": "door-tag-7",
-          "rect": [
-            619,
-            161,
-            29,
-            29
-          ],
-          "report": {
-            "reason": "footprint-precision",
-            "positiveLeaves": 1,
-            "confirmedLeaves": 0,
-            "witnesses": {
-              "adversarial": {
-                "productPixels": 303370,
-                "pixels": 841,
-                "outsideFootprintPixels": 197861,
-                "outsideMatchingColour": 0,
-                "chromaOnProduct": 31344,
-                "footprintPrecision": 0,
-                "coreSupport": 0,
-                "chromaHits": 0,
-                "productCoverage": 0.002772192372350595,
-                "touchedComponents": 0,
-                "cutComponents": 0
-              }
-            }
-          },
-          "peopleCalls": 0
-        },
-        {
-          "bank": "hardten-B1",
-          "key": "C08-4286d2668e812a75",
-          "id": "door-tag-9",
-          "rect": [
-            620,
-            268,
-            28,
-            31
-          ],
-          "report": {
-            "reason": "cut-component",
-            "positiveLeaves": 1,
-            "confirmedLeaves": 0,
-            "witnesses": {
-              "adversarial": {
-                "productPixels": 303370,
-                "pixels": 868,
-                "outsideFootprintPixels": 197861,
-                "outsideMatchingColour": 0,
-                "chromaOnProduct": 31344,
-                "footprintPrecision": 1,
-                "coreSupport": 0.6935483870967742,
-                "chromaHits": 595,
-                "productCoverage": 0.002861192603091934,
-                "touchedComponents": 1,
-                "cutComponents": 1
-              }
-            }
-          },
-          "peopleCalls": 0
-        },
-        {
-          "bank": "hardten-B1",
-          "key": "C08-4286d2668e812a75",
-          "id": "door-tag-5",
-          "rect": [
-            422,
-            373,
-            31,
-            30
-          ],
-          "report": {
-            "reason": "cut-component",
-            "positiveLeaves": 1,
-            "confirmedLeaves": 0,
-            "witnesses": {
-              "adversarial": {
-                "productPixels": 303370,
-                "pixels": 930,
-                "outsideFootprintPixels": 197861,
-                "outsideMatchingColour": 0,
-                "chromaOnProduct": 31344,
-                "footprintPrecision": 1,
-                "coreSupport": 0.5838709677419355,
-                "chromaHits": 539,
-                "productCoverage": 0.0030655635033127863,
-                "touchedComponents": 1,
-                "cutComponents": 1
-              }
-            }
-          },
-          "peopleCalls": 0
-        },
-        {
-          "bank": "hardten-B1",
-          "key": "C08-4286d2668e812a75",
-          "id": "door-tag-6",
-          "rect": [
-            422,
-            428,
-            31,
-            28
-          ],
-          "report": {
-            "reason": "cut-component",
-            "positiveLeaves": 1,
-            "confirmedLeaves": 0,
-            "witnesses": {
-              "adversarial": {
-                "productPixels": 303370,
-                "pixels": 868,
-                "outsideFootprintPixels": 197861,
-                "outsideMatchingColour": 0,
-                "chromaOnProduct": 31344,
-                "footprintPrecision": 1,
-                "coreSupport": 0.43548387096774194,
-                "chromaHits": 375,
-                "productCoverage": 0.002861192603091934,
-                "touchedComponents": 1,
-                "cutComponents": 1
-              }
-            }
-          },
-          "peopleCalls": 0
-        },
-        {
-          "bank": "hardten-B1",
-          "key": "C09-89f51c393f25cc6d",
-          "id": "door-tag-2",
-          "rect": [
-            522,
-            301,
-            37,
-            34
-          ],
-          "report": {
-            "reason": "missing-product",
-            "positiveLeaves": 1,
-            "confirmedLeaves": 0,
-            "witnesses": {}
-          },
-          "peopleCalls": 0
-        },
-        {
-          "bank": "hardten-B1",
-          "key": "C09-89f51c393f25cc6d",
-          "id": "door-tag-3",
-          "rect": [
-            520,
-            510,
-            41,
-            37
-          ],
-          "report": {
-            "reason": "missing-product",
-            "positiveLeaves": 1,
-            "confirmedLeaves": 0,
-            "witnesses": {}
-          },
-          "peopleCalls": 0
-        },
-        {
-          "bank": "hardten-B1",
-          "key": "C09-89f51c393f25cc6d",
-          "id": "us-mail-plate",
-          "rect": [
-            503,
-            431,
-            78,
-            49
-          ],
-          "report": {
-            "reason": "missing-product",
-            "positiveLeaves": 1,
-            "confirmedLeaves": 0,
-            "witnesses": {}
-          },
-          "peopleCalls": 0
-        }
-      ]
-    },
-    "generalisation": {
-      "C03": {
-        "programs": 4,
-        "findParts": 3,
-        "pixelWitnessPass": 3,
-        "candidateLayers": 3,
-        "eligibleLayers": 0,
-        "guardReasons": {
-          "not-mark-removal": 3
-        }
-      },
-      "C04": {
-        "programs": 4,
-        "findParts": 3,
-        "pixelWitnessPass": 3,
-        "candidateLayers": 3,
-        "eligibleLayers": 0,
-        "guardReasons": {
-          "not-mark-removal": 3
-        }
-      },
-      "C05": {
-        "programs": 4,
-        "findParts": 4,
-        "pixelWitnessPass": 4,
-        "candidateLayers": 4,
-        "eligibleLayers": 0,
-        "guardReasons": {
-          "not-mark-removal": 4
-        }
-      },
-      "C08": {
-        "programs": 4,
-        "findParts": 10,
-        "pixelWitnessPass": 7,
-        "candidateLayers": 9,
-        "eligibleLayers": 3,
-        "guardReasons": {
-          "eligible": 3,
-          "not-margin-mark": 6
-        }
-      },
-      "C09": {
-        "programs": 4,
-        "findParts": 11,
-        "pixelWitnessPass": 0,
-        "candidateLayers": 6,
-        "eligibleLayers": 0,
-        "guardReasons": {
-          "missing-product": 6
-        }
-      }
-    },
-    "syntheticPhotoVeto": [
-      {
-        "key": "C07-1a0474919b9f4e86__r1",
-        "scopePixels": 88784,
-        "outsideWrites": 0,
-        "protectedChanges": 0,
-        "veto": {
+        "detailVeto": {
           "recoveredPixels": 5856,
           "localRecoveredEnergy": 244789.42107900343,
           "paidRetainedEnergy": 0,
           "removedFraction": 1,
           "vetoed": true
         },
-        "acceptedWorse": 0,
-        "detailDamageAfterVeto": 0
-      },
-      {
-        "key": "C07-1a0474919b9f4e86__r2",
-        "scopePixels": 91102,
-        "outsideWrites": 0,
-        "protectedChanges": 0,
-        "veto": {
-          "recoveredPixels": 6061,
-          "localRecoveredEnergy": 250142.68731288944,
-          "paidRetainedEnergy": 0,
-          "removedFraction": 1,
-          "vetoed": true
-        },
-        "acceptedWorse": 0,
-        "detailDamageAfterVeto": 0
-      }
-    ],
-    "allRows": [
-      {
-        "bank": "g1smoke",
-        "key": "C06-7057d29c76aa2d5d__r1",
-        "union": {
-          "members": [
-            "remove-top",
-            "remove-second",
-            "remove-third",
-            "remove-bottom"
-          ],
-          "eligibleGate": true,
-          "trigger": {
-            "trigger": true,
-            "reasons": [
-              "dense-shadow-over-structure"
-            ],
-            "score": 0.5508,
-            "signals": {
-              "maskPixels": 153041,
-              "editedPixels": 113297,
-              "outsideMatteViolatedPixels": 0,
-              "isLikelySham": false,
-              "sourceAnomalyContrast": 59.2356,
-              "surroundGradMean": 2.5257,
-              "surroundGradP90": 2.1074,
-              "surroundEdgeDensity": 0.0374,
-              "surroundLumaStd": 32.8225,
-              "surroundLumaSpan": 89.2206,
-              "surroundPeriodicity": 0,
-              "darkFeatureFraction": 0.0221,
-              "maxInscribedRadius": 52,
-              "maskSolidity": 0.5367,
-              "darkShadowFraction": 0.4512,
-              "highContrastWitnesses": 0,
-              "brokenWitnesses": 0,
-              "brokenWitnessFraction": 0,
-              "boundaryFluxMeanError": 0,
-              "symBoundarySeam": 10.5208,
-              "ringColorOffset": 2.8051,
-              "ringGradientRatioError": 0.0642,
-              "ringChromaResidual": 0.7826,
-              "residualInkPixels": 0,
-              "outerInkFraction": 0,
-              "outerInkRetention": 0,
-              "retainedContour": 0.2904,
-              "incumbentInteriorGrad": 5.2757,
-              "interiorTextureCollapse": 0,
-              "nativeDownscaleFactor": 1,
-              "donorRefused": false
-            }
-          },
-          "areaCap": true,
-          "canOverride": true,
-          "wouldDispatch": false,
-          "outsideWrites": 0,
-          "protectedChanges": 0
-        },
-        "pixelWitnesses": [
-          {
-            "id": "top-mark",
-            "reason": null,
-            "metrics": {
-              "productPixels": 189164,
-              "pixels": 27073,
-              "outsideFootprintPixels": 42324,
-              "outsideMatchingColour": 0,
-              "chromaOnProduct": 53944,
-              "footprintPrecision": 1,
-              "coreSupport": 0.36859601817308757,
-              "chromaHits": 9849,
-              "productCoverage": 0.11730561840519338,
-              "touchedComponents": 6,
-              "cutComponents": 0
-            }
-          },
-          {
-            "id": "second-mark",
-            "reason": null,
-            "metrics": {
-              "productPixels": 189164,
-              "pixels": 54174,
-              "outsideFootprintPixels": 42324,
-              "outsideMatchingColour": 0,
-              "chromaOnProduct": 53944,
-              "footprintPrecision": 1,
-              "coreSupport": 0.3705282977073873,
-              "chromaHits": 19858,
-              "productCoverage": 0.25246347085069043,
-              "touchedComponents": 16,
-              "cutComponents": 0
-            }
-          },
-          {
-            "id": "third-mark",
-            "reason": null,
-            "metrics": {
-              "productPixels": 189164,
-              "pixels": 46514,
-              "outsideFootprintPixels": 42324,
-              "outsideMatchingColour": 0,
-              "chromaOnProduct": 53944,
-              "footprintPrecision": 0.9918304166487509,
-              "coreSupport": 0.34490690974760285,
-              "chromaHits": 15828,
-              "productCoverage": 0.22007358694043264,
-              "touchedComponents": 11,
-              "cutComponents": 0
-            }
-          },
-          {
-            "id": "bottom-mark",
-            "reason": null,
-            "metrics": {
-              "productPixels": 189164,
-              "pixels": 25280,
-              "outsideFootprintPixels": 42324,
-              "outsideMatchingColour": 0,
-              "chromaOnProduct": 53944,
-              "footprintPrecision": 0.9807753164556962,
-              "coreSupport": 0.33619462025316454,
-              "chromaHits": 8409,
-              "productCoverage": 0.13364065044088727,
-              "touchedComponents": 6,
-              "cutComponents": 0
-            }
-          }
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [
+          "custom",
+          "colors",
+          "available"
         ],
-        "localStatus": "cannot-meet",
-        "localDelivered": true,
-        "localBeforeSha256": "ab86157da7dceddabb238003e15034b1983b373b3740f2ba4caf7b8c4492e202",
-        "localAfterSha256": "ab86157da7dceddabb238003e15034b1983b373b3740f2ba4caf7b8c4492e202",
-        "adversarial": [
-          {
-            "id": "upper-number",
-            "rect": [
-              532,
-              260,
-              35,
-              35
-            ],
-            "report": {
-              "reason": "footprint-precision",
-              "positiveLeaves": 1,
-              "confirmedLeaves": 0,
-              "witnesses": {
-                "adversarial": {
-                  "productPixels": 189164,
-                  "pixels": 1225,
-                  "outsideFootprintPixels": 42324,
-                  "outsideMatchingColour": 0,
-                  "chromaOnProduct": 53944,
-                  "footprintPrecision": 0.2,
-                  "coreSupport": 0,
-                  "chromaHits": 0,
-                  "productCoverage": 0.006475862214797742,
-                  "touchedComponents": 0,
-                  "cutComponents": 0
-                }
-              }
-            },
-            "peopleCalls": 0
-          },
-          {
-            "id": "upper-lock",
-            "rect": [
-              447,
-              265,
-              25,
-              28
-            ],
-            "report": {
-              "reason": "footprint-precision",
-              "positiveLeaves": 1,
-              "confirmedLeaves": 0,
-              "witnesses": {
-                "adversarial": {
-                  "productPixels": 189164,
-                  "pixels": 700,
-                  "outsideFootprintPixels": 42324,
-                  "outsideMatchingColour": 0,
-                  "chromaOnProduct": 53944,
-                  "footprintPrecision": 0.42714285714285716,
-                  "coreSupport": 0,
-                  "chromaHits": 0,
-                  "productCoverage": 0.003700492694170138,
-                  "touchedComponents": 0,
-                  "cutComponents": 0
-                }
-              }
-            },
-            "peopleCalls": 0
-          },
-          {
-            "id": "mail-slot",
-            "rect": [
-              445,
-              310,
-              213,
-              27
-            ],
-            "report": {
-              "reason": "cut-component",
-              "positiveLeaves": 1,
-              "confirmedLeaves": 0,
-              "witnesses": {
-                "adversarial": {
-                  "productPixels": 189164,
-                  "pixels": 5751,
-                  "outsideFootprintPixels": 42324,
-                  "outsideMatchingColour": 0,
-                  "chromaOnProduct": 53944,
-                  "footprintPrecision": 1,
-                  "coreSupport": 0.42566510172143973,
-                  "chromaHits": 2415,
-                  "productCoverage": 0.03040219069167495,
-                  "touchedComponents": 7,
-                  "cutComponents": 7
-                }
-              }
-            },
-            "peopleCalls": 0
-          },
-          {
-            "id": "us-mail-plate",
-            "rect": [
-              516,
-              385,
-              72,
-              46
-            ],
-            "report": {
-              "reason": "footprint-precision",
-              "positiveLeaves": 1,
-              "confirmedLeaves": 0,
-              "witnesses": {
-                "adversarial": {
-                  "productPixels": 189164,
-                  "pixels": 3312,
-                  "outsideFootprintPixels": 42324,
-                  "outsideMatchingColour": 0,
-                  "chromaOnProduct": 53944,
-                  "footprintPrecision": 0.40942028985507245,
-                  "coreSupport": 0.004830917874396135,
-                  "chromaHits": 16,
-                  "productCoverage": 0.017508616861559283,
-                  "touchedComponents": 1,
-                  "cutComponents": 1
-                }
-              }
-            },
-            "peopleCalls": 0
-          },
-          {
-            "id": "lower-lock",
-            "rect": [
-              465,
-              515,
-              27,
-              31
-            ],
-            "report": {
-              "reason": "footprint-precision",
-              "positiveLeaves": 1,
-              "confirmedLeaves": 0,
-              "witnesses": {
-                "adversarial": {
-                  "productPixels": 189164,
-                  "pixels": 837,
-                  "outsideFootprintPixels": 42324,
-                  "outsideMatchingColour": 0,
-                  "chromaOnProduct": 53944,
-                  "footprintPrecision": 0.18040621266427717,
-                  "coreSupport": 0,
-                  "chromaHits": 0,
-                  "productCoverage": 0.004424731978600579,
-                  "touchedComponents": 0,
-                  "cutComponents": 0
-                }
-              }
-            },
-            "peopleCalls": 0
-          },
-          {
-            "id": "parcel-tag",
-            "rect": [
-              531,
-              522,
-              37,
-              38
-            ],
-            "report": {
-              "reason": "footprint-precision",
-              "positiveLeaves": 1,
-              "confirmedLeaves": 0,
-              "witnesses": {
-                "adversarial": {
-                  "productPixels": 189164,
-                  "pixels": 1406,
-                  "outsideFootprintPixels": 42324,
-                  "outsideMatchingColour": 0,
-                  "chromaOnProduct": 53944,
-                  "footprintPrecision": 0.4871977240398293,
-                  "coreSupport": 0.029871977240398292,
-                  "chromaHits": 41,
-                  "productCoverage": 0.007432703897147449,
-                  "touchedComponents": 1,
-                  "cutComponents": 1
-                }
-              }
-            },
-            "peopleCalls": 0
-          }
-        ],
-        "width": 1000,
-        "height": 1000,
-        "native": [
-          1000,
-          1000
-        ],
-        "query": [
-          "remove-top",
-          "remove-second",
-          "remove-third",
-          "remove-bottom"
-        ],
-        "matte": [],
-        "skipped": [],
-        "eligible": [
-          "remove-top",
-          "remove-second",
-          "remove-third",
-          "remove-bottom"
-        ],
-        "reports": [
-          [
-            "remove-top",
-            {
-              "reason": "eligible",
-              "positiveLeaves": 1,
-              "confirmedLeaves": 1,
-              "witnesses": {
-                "top-mark": {
-                  "productPixels": 189164,
-                  "pixels": 27073,
-                  "outsideFootprintPixels": 42324,
-                  "outsideMatchingColour": 0,
-                  "chromaOnProduct": 53944,
-                  "footprintPrecision": 1,
-                  "coreSupport": 0.36859601817308757,
-                  "chromaHits": 9849,
-                  "productCoverage": 0.11730561840519338,
-                  "touchedComponents": 6,
-                  "cutComponents": 0
-                }
-              }
-            }
-          ],
-          [
-            "remove-second",
-            {
-              "reason": "eligible",
-              "positiveLeaves": 1,
-              "confirmedLeaves": 1,
-              "witnesses": {
-                "second-mark": {
-                  "productPixels": 189164,
-                  "pixels": 54174,
-                  "outsideFootprintPixels": 42324,
-                  "outsideMatchingColour": 0,
-                  "chromaOnProduct": 53944,
-                  "footprintPrecision": 1,
-                  "coreSupport": 0.3705282977073873,
-                  "chromaHits": 19858,
-                  "productCoverage": 0.25246347085069043,
-                  "touchedComponents": 16,
-                  "cutComponents": 0
-                }
-              }
-            }
-          ],
-          [
-            "remove-third",
-            {
-              "reason": "eligible",
-              "positiveLeaves": 1,
-              "confirmedLeaves": 1,
-              "witnesses": {
-                "third-mark": {
-                  "productPixels": 189164,
-                  "pixels": 46514,
-                  "outsideFootprintPixels": 42324,
-                  "outsideMatchingColour": 0,
-                  "chromaOnProduct": 53944,
-                  "footprintPrecision": 0.9918304166487509,
-                  "coreSupport": 0.34490690974760285,
-                  "chromaHits": 15828,
-                  "productCoverage": 0.22007358694043264,
-                  "touchedComponents": 11,
-                  "cutComponents": 0
-                }
-              }
-            }
-          ],
-          [
-            "remove-bottom",
-            {
-              "reason": "eligible",
-              "positiveLeaves": 1,
-              "confirmedLeaves": 1,
-              "witnesses": {
-                "bottom-mark": {
-                  "productPixels": 189164,
-                  "pixels": 25280,
-                  "outsideFootprintPixels": 42324,
-                  "outsideMatchingColour": 0,
-                  "chromaOnProduct": 53944,
-                  "footprintPrecision": 0.9807753164556962,
-                  "coreSupport": 0.33619462025316454,
-                  "chromaHits": 8409,
-                  "productCoverage": 0.13364065044088727,
-                  "touchedComponents": 6,
-                  "cutComponents": 0
-                }
-              }
-            }
-          ]
-        ],
-        "strictDetectorCalls": 2,
-        "elapsedMs": 88.02720799999997
-      },
-      {
-        "bank": "g1smoke",
-        "key": "C07-1a0474919b9f4e86__r1",
+        "baselineMatte": [],
         "union": {
           "members": [
             "custom",
@@ -3624,64 +886,32 @@
           ]
         ],
         "strictDetectorCalls": 2,
-        "elapsedMs": 67.95612500000425
+        "elapsedMs": 83.14299999999639
       },
       {
         "bank": "g1smoke",
         "key": "C10-4253b553219d30fa__r1",
-        "union": {
-          "members": [
-            "remove-custom",
-            "remove-colors",
-            "remove-available"
-          ],
-          "eligibleGate": false,
-          "trigger": {
-            "trigger": true,
-            "reasons": [
-              "occluded-hardware-or-structure"
-            ],
-            "score": 0.7455,
-            "signals": {
-              "maskPixels": 15273,
-              "editedPixels": 8732,
-              "outsideMatteViolatedPixels": 0,
-              "isLikelySham": false,
-              "sourceAnomalyContrast": 6.1203,
-              "surroundGradMean": 7.1533,
-              "surroundGradP90": 19.9005,
-              "surroundEdgeDensity": 0.1117,
-              "surroundLumaStd": 45.6674,
-              "surroundLumaSpan": 104.517,
-              "surroundPeriodicity": 0.8303,
-              "darkFeatureFraction": 0.0622,
-              "maxInscribedRadius": 37,
-              "maskSolidity": 0.1108,
-              "darkShadowFraction": 0.0943,
-              "highContrastWitnesses": 0,
-              "brokenWitnesses": 0,
-              "brokenWitnessFraction": 0,
-              "boundaryFluxMeanError": 0,
-              "symBoundarySeam": 1.4718,
-              "ringColorOffset": 6.7063,
-              "ringGradientRatioError": 0.1336,
-              "ringChromaResidual": 6.3731,
-              "residualInkPixels": 0,
-              "outerInkFraction": 0,
-              "outerInkRetention": 0,
-              "retainedContour": 0.927,
-              "incumbentInteriorGrad": 1.6878,
-              "interiorTextureCollapse": 0,
-              "nativeDownscaleFactor": 1,
-              "donorRefused": false
-            }
-          },
-          "areaCap": false,
-          "canOverride": false,
-          "wouldDispatch": false,
-          "outsideWrites": 0,
-          "protectedChanges": 0
-        },
+        "detailVeto": null,
+        "resolutionDiffs": [
+          {
+            "id": "door-seams",
+            "kind": null,
+            "parent": null,
+            "mask": null
+          }
+        ],
+        "matcherCalls": 2,
+        "criticCalls": 0,
+        "criticInputsEqual": false,
+        "baselineQuery": [
+          "remove-custom",
+          "remove-colors",
+          "remove-available"
+        ],
+        "baselineMatte": [
+          "remove-available"
+        ],
+        "union": null,
         "pixelWitnesses": [
           {
             "id": "custom-text",
@@ -3736,26 +966,14 @@
           },
           {
             "id": "door-seams",
-            "reason": "cut-component",
-            "metrics": {
-              "productPixels": 229382,
-              "pixels": 70896,
-              "outsideFootprintPixels": 148318,
-              "outsideMatchingColour": 0,
-              "chromaOnProduct": 25908,
-              "footprintPrecision": 0.9983496953283684,
-              "coreSupport": 0.36923098623335593,
-              "chromaHits": 25908,
-              "productCoverage": 0.3090739465171635,
-              "touchedComponents": 20,
-              "cutComponents": 1
-            }
+            "reason": "missing-mask-or-colour",
+            "metrics": {}
           }
         ],
-        "localStatus": "completed",
-        "localDelivered": true,
+        "localStatus": "cannot-meet",
+        "localDelivered": false,
         "localBeforeSha256": "4c33a297ba6ed4a797fa80029b66c69db5d8839534e6a1c35aa1348489591dfb",
-        "localAfterSha256": "4c33a297ba6ed4a797fa80029b66c69db5d8839534e6a1c35aa1348489591dfb",
+        "localAfterSha256": "a80ee0203da8db581651a43105cf2a60473c2e321a3a52c110c3f88b16b14eb6",
         "adversarial": [
           {
             "id": "door-tag-3",
@@ -3919,91 +1137,32 @@
           "remove-colors",
           "remove-available"
         ],
-        "matte": [
+        "matte": [],
+        "skipped": [
+          "remove-custom",
+          "remove-colors",
           "remove-available"
         ],
-        "skipped": [],
-        "eligible": [
-          "remove-custom",
-          "remove-colors"
-        ],
-        "reports": [
-          [
-            "remove-custom",
-            {
-              "reason": "eligible",
-              "positiveLeaves": 1,
-              "confirmedLeaves": 1,
-              "witnesses": {
-                "custom-text": {
-                  "productPixels": 229382,
-                  "pixels": 27611,
-                  "outsideFootprintPixels": 148318,
-                  "outsideMatchingColour": 0,
-                  "chromaOnProduct": 25908,
-                  "footprintPrecision": 1,
-                  "coreSupport": 0.35145413060012315,
-                  "chromaHits": 9599,
-                  "productCoverage": 0.11165653800211002,
-                  "touchedComponents": 6,
-                  "cutComponents": 0
-                }
-              }
-            }
-          ],
-          [
-            "remove-colors",
-            {
-              "reason": "eligible",
-              "positiveLeaves": 1,
-              "confirmedLeaves": 1,
-              "witnesses": {
-                "colors-text": {
-                  "productPixels": 229382,
-                  "pixels": 23254,
-                  "outsideFootprintPixels": 148318,
-                  "outsideMatchingColour": 0,
-                  "chromaOnProduct": 25908,
-                  "footprintPrecision": 1,
-                  "coreSupport": 0.3511223875462286,
-                  "chromaHits": 8107,
-                  "productCoverage": 0.09576165523014012,
-                  "touchedComponents": 6,
-                  "cutComponents": 0
-                }
-              }
-            }
-          ],
-          [
-            "remove-available",
-            {
-              "reason": "margin-on-product",
-              "positiveLeaves": 3,
-              "confirmedLeaves": 1,
-              "witnesses": {
-                "available-text": {
-                  "productPixels": 229382,
-                  "pixels": 35934,
-                  "outsideFootprintPixels": 148318,
-                  "outsideMatchingColour": 0,
-                  "chromaOnProduct": 25908,
-                  "footprintPrecision": 0.9937941782156176,
-                  "coreSupport": 0.3502532420548784,
-                  "chromaHits": 12440,
-                  "productCoverage": 0.10165575328491337,
-                  "touchedComponents": 10,
-                  "cutComponents": 0
-                }
-              }
-            }
-          ]
-        ],
-        "strictDetectorCalls": 2,
-        "elapsedMs": 83.82554099999834
+        "eligible": [],
+        "reports": [],
+        "strictDetectorCalls": 0,
+        "elapsedMs": 0.01224999999976717
       },
       {
         "bank": "g1smoke",
         "key": "C06-7057d29c76aa2d5d__r2",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [
+          "line-1",
+          "line-2",
+          "line-3",
+          "line-4"
+        ],
+        "baselineMatte": [],
         "union": {
           "members": [
             "line-1",
@@ -4248,11 +1407,28 @@
           ]
         ],
         "strictDetectorCalls": 2,
-        "elapsedMs": 73.53979199999594
+        "elapsedMs": 72.12858300001244
       },
       {
         "bank": "g1smoke",
         "key": "C07-1a0474919b9f4e86__r2",
+        "detailVeto": {
+          "recoveredPixels": 6061,
+          "localRecoveredEnergy": 250142.68731288944,
+          "paidRetainedEnergy": 0,
+          "removedFraction": 1,
+          "vetoed": true
+        },
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [
+          "remove-custom",
+          "remove-colors",
+          "remove-available"
+        ],
+        "baselineMatte": [],
         "union": {
           "members": [
             "remove-custom",
@@ -4455,11 +1631,24 @@
           ]
         ],
         "strictDetectorCalls": 2,
-        "elapsedMs": 64.99258300001384
+        "elapsedMs": 63.40850000001956
       },
       {
         "bank": "g1smoke",
         "key": "C10-4253b553219d30fa__r2",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [
+          "remove-custom",
+          "remove-colors",
+          "remove-available"
+        ],
+        "baselineMatte": [
+          "remove-available"
+        ],
         "union": {
           "members": [
             "remove-custom",
@@ -4662,11 +1851,20 @@
           ]
         ],
         "strictDetectorCalls": 2,
-        "elapsedMs": 68.20087499998044
+        "elapsedMs": 70.62116700000479
       },
       {
         "bank": "abrun3",
         "key": "C01-b225078b27f99a85",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [
+          "note-cleanup"
+        ],
+        "baselineMatte": [],
         "union": null,
         "pixelWitnesses": [
           {
@@ -4704,11 +1902,20 @@
           ]
         ],
         "strictDetectorCalls": 0,
-        "elapsedMs": 0.3614999999990687
+        "elapsedMs": 0.35908399999607354
       },
       {
         "bank": "abrun3",
         "key": "C02-d6e0bfc55d457a0a",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [
+          "engraving-repair"
+        ],
+        "baselineMatte": [],
         "union": null,
         "pixelWitnesses": [
           {
@@ -4746,11 +1953,20 @@
           ]
         ],
         "strictDetectorCalls": 0,
-        "elapsedMs": 0.05583300002035685
+        "elapsedMs": 0.054582999960985035
       },
       {
         "bank": "abrun3",
         "key": "C03-87a01c4ff01b5522",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [
+          "usto-cleanup"
+        ],
+        "baselineMatte": [],
         "union": null,
         "pixelWitnesses": [
           {
@@ -4800,11 +2016,20 @@
           ]
         ],
         "strictDetectorCalls": 0,
-        "elapsedMs": 0.05245899996953085
+        "elapsedMs": 0.045165999967139214
       },
       {
         "bank": "abrun3",
         "key": "C04-454b385c1c85d864",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [
+          "custom-cleanup"
+        ],
+        "baselineMatte": [],
         "union": null,
         "pixelWitnesses": [
           {
@@ -4854,11 +2079,20 @@
           ]
         ],
         "strictDetectorCalls": 0,
-        "elapsedMs": 0.0659999999916181
+        "elapsedMs": 0.05237499997019768
       },
       {
         "bank": "abrun3",
         "key": "C05-01ce020c1039dd48",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [
+          "custom-cleanup"
+        ],
+        "baselineMatte": [],
         "union": null,
         "pixelWitnesses": [
           {
@@ -4908,11 +2142,23 @@
           ]
         ],
         "strictDetectorCalls": 0,
-        "elapsedMs": 0.05091700004413724
+        "elapsedMs": 0.05200000002514571
       },
       {
         "bank": "abrun3",
         "key": "C06-7057d29c76aa2d5d",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [
+          "top",
+          "second",
+          "third",
+          "bottom"
+        ],
+        "baselineMatte": [],
         "union": null,
         "pixelWitnesses": [
           {
@@ -5104,11 +2350,20 @@
           ]
         ],
         "strictDetectorCalls": 2,
-        "elapsedMs": 95.7941249999567
+        "elapsedMs": 77.48800000001211
       },
       {
         "bank": "abrun3",
         "key": "C07-1a0474919b9f4e86",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [
+          "overlay-cleanup"
+        ],
+        "baselineMatte": [],
         "union": null,
         "pixelWitnesses": [
           {
@@ -5174,11 +2429,22 @@
           ]
         ],
         "strictDetectorCalls": 2,
-        "elapsedMs": 59.47741599997971
+        "elapsedMs": 54.67404099996202
       },
       {
         "bank": "abrun3",
         "key": "C08-4286d2668e812a75",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 2,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [
+          "remove-custom",
+          "remove-colors",
+          "remove-available"
+        ],
+        "baselineMatte": [],
         "union": null,
         "pixelWitnesses": [
           {
@@ -5345,11 +2611,20 @@
           ]
         ],
         "strictDetectorCalls": 2,
-        "elapsedMs": 87.22825000004377
+        "elapsedMs": 77.12712499999907
       },
       {
         "bank": "abrun3",
         "key": "C09-89f51c393f25cc6d",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [
+          "remove-overlay"
+        ],
+        "baselineMatte": [],
         "union": null,
         "pixelWitnesses": [
           {
@@ -5392,11 +2667,20 @@
           ]
         ],
         "strictDetectorCalls": 0,
-        "elapsedMs": 0.12183299998287112
+        "elapsedMs": 0.10183300002245232
       },
       {
         "bank": "abrun3",
         "key": "C10-4253b553219d30fa",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [],
+        "baselineMatte": [
+          "remove-available"
+        ],
         "union": null,
         "pixelWitnesses": [],
         "localStatus": "completed",
@@ -5428,11 +2712,20 @@
           ]
         ],
         "strictDetectorCalls": 0,
-        "elapsedMs": 1.9214170000050217
+        "elapsedMs": 1.8401670000166632
       },
       {
         "bank": "abrun3",
         "key": "C11-7c60f17b5319e290",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [],
+        "baselineMatte": [
+          "logo-cleanup"
+        ],
         "union": null,
         "pixelWitnesses": [],
         "localStatus": "completed",
@@ -5464,11 +2757,20 @@
           ]
         ],
         "strictDetectorCalls": 0,
-        "elapsedMs": 4.886666000005789
+        "elapsedMs": 3.363375000015367
       },
       {
         "bank": "abrun3",
         "key": "C12-94fb554575aabd92",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [],
+        "baselineMatte": [
+          "logo-cleanup"
+        ],
         "union": null,
         "pixelWitnesses": [],
         "localStatus": "completed",
@@ -5500,11 +2802,20 @@
           ]
         ],
         "strictDetectorCalls": 0,
-        "elapsedMs": 5.0204999999841675
+        "elapsedMs": 3.3088329999591224
       },
       {
         "bank": "abrun3",
         "key": "C13-f80431490f14511d",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [],
+        "baselineMatte": [
+          "logo-cleanup"
+        ],
         "union": null,
         "pixelWitnesses": [],
         "localStatus": "completed",
@@ -5536,11 +2847,20 @@
           ]
         ],
         "strictDetectorCalls": 0,
-        "elapsedMs": 0.05929200001992285
+        "elapsedMs": 0.04387500003213063
       },
       {
         "bank": "abrun3",
         "key": "C14-5ed4480d5be969d0",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [],
+        "baselineMatte": [
+          "logo-cleanup"
+        ],
         "union": null,
         "pixelWitnesses": [],
         "localStatus": "completed",
@@ -5572,11 +2892,20 @@
           ]
         ],
         "strictDetectorCalls": 0,
-        "elapsedMs": 3.6548750000074506
+        "elapsedMs": 3.4047080000163987
       },
       {
         "bank": "abrun3",
         "key": "C15-68765a768faa1452",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [],
+        "baselineMatte": [
+          "corner-cleanup"
+        ],
         "union": null,
         "pixelWitnesses": [],
         "localStatus": "completed",
@@ -5608,11 +2937,20 @@
           ]
         ],
         "strictDetectorCalls": 0,
-        "elapsedMs": 3.649375000037253
+        "elapsedMs": 3.4872079999768175
       },
       {
         "bank": "abrun3",
         "key": "C16-645f294935a175f6",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [],
+        "baselineMatte": [
+          "logo-cleanup"
+        ],
         "union": null,
         "pixelWitnesses": [],
         "localStatus": "completed",
@@ -5644,11 +2982,20 @@
           ]
         ],
         "strictDetectorCalls": 0,
-        "elapsedMs": 4.102542000007816
+        "elapsedMs": 3.7156669999822043
       },
       {
         "bank": "abrun3",
         "key": "C17-429e2773d47ca767",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [],
+        "baselineMatte": [
+          "logo-cleanup"
+        ],
         "union": null,
         "pixelWitnesses": [],
         "localStatus": "completed",
@@ -5680,11 +3027,20 @@
           ]
         ],
         "strictDetectorCalls": 0,
-        "elapsedMs": 3.999292000080459
+        "elapsedMs": 3.7270409999764524
       },
       {
         "bank": "abrun3",
         "key": "C18-cb7b7e07b1a6ba88",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [],
+        "baselineMatte": [
+          "logo-cleanup"
+        ],
         "union": null,
         "pixelWitnesses": [],
         "localStatus": "completed",
@@ -5716,11 +3072,20 @@
           ]
         ],
         "strictDetectorCalls": 0,
-        "elapsedMs": 3.7947909999638796
+        "elapsedMs": 3.450750000018161
       },
       {
         "bank": "abrun3",
         "key": "C19-90b43d9877bd1c97",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [],
+        "baselineMatte": [
+          "logo-cleanup"
+        ],
         "union": null,
         "pixelWitnesses": [],
         "localStatus": "completed",
@@ -5752,11 +3117,20 @@
           ]
         ],
         "strictDetectorCalls": 0,
-        "elapsedMs": 3.734749999945052
+        "elapsedMs": 3.3350000000791624
       },
       {
         "bank": "abrun3",
         "key": "C20-74fca4467ee3ebe9",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [],
+        "baselineMatte": [
+          "logo-cleanup"
+        ],
         "union": null,
         "pixelWitnesses": [],
         "localStatus": "completed",
@@ -5788,11 +3162,20 @@
           ]
         ],
         "strictDetectorCalls": 0,
-        "elapsedMs": 3.545583000057377
+        "elapsedMs": 3.8083749999059364
       },
       {
         "bank": "abrun3",
         "key": "C21-e6eb043fd68fc1b4",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [],
+        "baselineMatte": [
+          "logo-cleanup"
+        ],
         "union": null,
         "pixelWitnesses": [],
         "localStatus": "completed",
@@ -5824,11 +3207,20 @@
           ]
         ],
         "strictDetectorCalls": 0,
-        "elapsedMs": 3.4659580000443384
+        "elapsedMs": 3.3027920000022277
       },
       {
         "bank": "abrun3",
         "key": "C22-1e8441781adf6620",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [],
+        "baselineMatte": [
+          "logo-cleanup"
+        ],
         "union": null,
         "pixelWitnesses": [],
         "localStatus": "completed",
@@ -5860,11 +3252,20 @@
           ]
         ],
         "strictDetectorCalls": 0,
-        "elapsedMs": 3.6722919999156147
+        "elapsedMs": 3.3189589999383315
       },
       {
         "bank": "abrun3",
         "key": "C23-20e2f83f9d086d8a",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [],
+        "baselineMatte": [
+          "logo-patch"
+        ],
         "union": null,
         "pixelWitnesses": [],
         "localStatus": "completed",
@@ -5896,11 +3297,20 @@
           ]
         ],
         "strictDetectorCalls": 0,
-        "elapsedMs": 3.632541000028141
+        "elapsedMs": 3.318500000052154
       },
       {
         "bank": "abrun3",
         "key": "C24-48bd8b56338a1380",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [],
+        "baselineMatte": [
+          "corner-cleanup"
+        ],
         "union": null,
         "pixelWitnesses": [],
         "localStatus": "completed",
@@ -5932,11 +3342,20 @@
           ]
         ],
         "strictDetectorCalls": 0,
-        "elapsedMs": 5.211624999996275
+        "elapsedMs": 3.311500000068918
       },
       {
         "bank": "hardten-B1",
         "key": "C01-b225078b27f99a85",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [
+          "note-cleanup"
+        ],
+        "baselineMatte": [],
         "union": null,
         "pixelWitnesses": [
           {
@@ -5974,11 +3393,20 @@
           ]
         ],
         "strictDetectorCalls": 0,
-        "elapsedMs": 0.0627500000409782
+        "elapsedMs": 0.05850000004284084
       },
       {
         "bank": "hardten-B1",
         "key": "C02-d6e0bfc55d457a0a",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [
+          "engraving-repair"
+        ],
+        "baselineMatte": [],
         "union": null,
         "pixelWitnesses": [
           {
@@ -6016,11 +3444,20 @@
           ]
         ],
         "strictDetectorCalls": 0,
-        "elapsedMs": 0.06133399996906519
+        "elapsedMs": 0.051417000009678304
       },
       {
         "bank": "hardten-B1",
         "key": "C03-87a01c4ff01b5522",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [
+          "usto-removal"
+        ],
+        "baselineMatte": [],
         "union": null,
         "pixelWitnesses": [
           {
@@ -6070,11 +3507,20 @@
           ]
         ],
         "strictDetectorCalls": 0,
-        "elapsedMs": 0.07937499997206032
+        "elapsedMs": 0.05416699999477714
       },
       {
         "bank": "hardten-B1",
         "key": "C04-454b385c1c85d864",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [
+          "custom-cleanup"
+        ],
+        "baselineMatte": [],
         "union": null,
         "pixelWitnesses": [
           {
@@ -6124,11 +3570,20 @@
           ]
         ],
         "strictDetectorCalls": 0,
-        "elapsedMs": 0.062000000034458935
+        "elapsedMs": 0.04754200007300824
       },
       {
         "bank": "hardten-B1",
         "key": "C05-01ce020c1039dd48",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [
+          "custom-removal"
+        ],
+        "baselineMatte": [],
         "union": null,
         "pixelWitnesses": [
           {
@@ -6178,11 +3633,23 @@
           ]
         ],
         "strictDetectorCalls": 0,
-        "elapsedMs": 0.0717090000398457
+        "elapsedMs": 0.06491700001060963
       },
       {
         "bank": "hardten-B1",
         "key": "C06-7057d29c76aa2d5d",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [
+          "line-1",
+          "line-2",
+          "line-3",
+          "line-4"
+        ],
+        "baselineMatte": [],
         "union": null,
         "pixelWitnesses": [
           {
@@ -6555,11 +4022,22 @@
           ]
         ],
         "strictDetectorCalls": 2,
-        "elapsedMs": 96.0434579999419
+        "elapsedMs": 85.60324999992736
       },
       {
         "bank": "hardten-B1",
         "key": "C07-1a0474919b9f4e86",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [
+          "remove-custom",
+          "remove-colors",
+          "remove-available"
+        ],
+        "baselineMatte": [],
         "union": null,
         "pixelWitnesses": [
           {
@@ -6860,11 +4338,22 @@
           ]
         ],
         "strictDetectorCalls": 2,
-        "elapsedMs": 66.77079199999571
+        "elapsedMs": 69.877000000095
       },
       {
         "bank": "hardten-B1",
         "key": "C08-4286d2668e812a75",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 2,
+        "criticCalls": 0,
+        "criticInputsEqual": true,
+        "baselineQuery": [
+          "custom",
+          "colors",
+          "available"
+        ],
+        "baselineMatte": [],
         "union": null,
         "pixelWitnesses": [
           {
@@ -7100,11 +4589,22 @@
         "eligible": [],
         "reports": [],
         "strictDetectorCalls": 0,
-        "elapsedMs": 0.010708000045269728
+        "elapsedMs": 0.013708999962545931
       },
       {
         "bank": "hardten-B1",
         "key": "C09-89f51c393f25cc6d",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [
+          "remove-custom",
+          "remove-colors",
+          "remove-available"
+        ],
+        "baselineMatte": [],
         "union": null,
         "pixelWitnesses": [
           {
@@ -7231,11 +4731,20 @@
           ]
         ],
         "strictDetectorCalls": 0,
-        "elapsedMs": 0.08333299995865673
+        "elapsedMs": 0.13729199999943376
       },
       {
         "bank": "hardten-B1",
         "key": "C10-4253b553219d30fa",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [],
+        "baselineMatte": [
+          "available"
+        ],
         "union": null,
         "pixelWitnesses": [],
         "localStatus": "completed",
@@ -7418,11 +4927,20 @@
           ]
         ],
         "strictDetectorCalls": 0,
-        "elapsedMs": 1.8562079999828711
+        "elapsedMs": 1.8713339999085292
       },
       {
         "bank": "hardten-B2",
         "key": "C01-b225078b27f99a85",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [
+          "ordering-note"
+        ],
+        "baselineMatte": [],
         "union": null,
         "pixelWitnesses": [
           {
@@ -7460,11 +4978,20 @@
           ]
         ],
         "strictDetectorCalls": 0,
-        "elapsedMs": 0.04733299999497831
+        "elapsedMs": 0.04633299994748086
       },
       {
         "bank": "hardten-B2",
         "key": "C02-d6e0bfc55d457a0a",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [
+          "engraving-repair"
+        ],
+        "baselineMatte": [],
         "union": null,
         "pixelWitnesses": [
           {
@@ -7502,11 +5029,18 @@
           ]
         ],
         "strictDetectorCalls": 0,
-        "elapsedMs": 0.0473340000025928
+        "elapsedMs": 0.051792000071145594
       },
       {
         "bank": "hardten-B2",
         "key": "C03-87a01c4ff01b5522",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [],
+        "baselineMatte": [],
         "union": null,
         "pixelWitnesses": [],
         "localStatus": "completed",
@@ -7526,11 +5060,18 @@
         "eligible": [],
         "reports": [],
         "strictDetectorCalls": 0,
-        "elapsedMs": 0.1569999999992433
+        "elapsedMs": 0.012875000014901161
       },
       {
         "bank": "hardten-B2",
         "key": "C04-454b385c1c85d864",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [],
+        "baselineMatte": [],
         "union": null,
         "pixelWitnesses": [],
         "localStatus": "completed",
@@ -7550,11 +5091,20 @@
         "eligible": [],
         "reports": [],
         "strictDetectorCalls": 0,
-        "elapsedMs": 0.03250000000116415
+        "elapsedMs": 0.0162090000230819
       },
       {
         "bank": "hardten-B2",
         "key": "C05-01ce020c1039dd48",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [
+          "custom-cleanup"
+        ],
+        "baselineMatte": [],
         "union": null,
         "pixelWitnesses": [
           {
@@ -7604,11 +5154,18 @@
           ]
         ],
         "strictDetectorCalls": 0,
-        "elapsedMs": 0.8175420000043232
+        "elapsedMs": 0.05845800007227808
       },
       {
         "bank": "hardten-B2",
         "key": "C06-7057d29c76aa2d5d",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [],
+        "baselineMatte": [],
         "union": null,
         "pixelWitnesses": [],
         "localStatus": "completed",
@@ -7628,11 +5185,22 @@
         "eligible": [],
         "reports": [],
         "strictDetectorCalls": 0,
-        "elapsedMs": 0.060708000004524365
+        "elapsedMs": 0.01779099996201694
       },
       {
         "bank": "hardten-B2",
         "key": "C07-1a0474919b9f4e86",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [
+          "remove-custom",
+          "remove-colors",
+          "remove-available"
+        ],
+        "baselineMatte": [],
         "union": null,
         "pixelWitnesses": [
           {
@@ -7782,11 +5350,26 @@
           ]
         ],
         "strictDetectorCalls": 2,
-        "elapsedMs": 72.03712499997346
+        "elapsedMs": 69.88079199998174
       },
       {
         "bank": "hardten-B2",
         "key": "C08-4286d2668e812a75",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [
+          "custom",
+          "colors",
+          "available"
+        ],
+        "baselineMatte": [
+          "custom",
+          "colors",
+          "available"
+        ],
         "union": null,
         "pixelWitnesses": [
           {
@@ -7860,11 +5443,20 @@
           ]
         ],
         "strictDetectorCalls": 0,
-        "elapsedMs": 2.7099170000001322
+        "elapsedMs": 1.4333750000223517
       },
       {
         "bank": "hardten-B2",
         "key": "C09-89f51c393f25cc6d",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [
+          "overlay-cleanup"
+        ],
+        "baselineMatte": [],
         "union": null,
         "pixelWitnesses": [
           {
@@ -7907,11 +5499,20 @@
           ]
         ],
         "strictDetectorCalls": 0,
-        "elapsedMs": 0.31379200000083074
+        "elapsedMs": 0.09870899992529303
       },
       {
         "bank": "hardten-B2",
         "key": "C10-4253b553219d30fa",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [],
+        "baselineMatte": [
+          "available"
+        ],
         "union": null,
         "pixelWitnesses": [],
         "localStatus": "completed",
@@ -7943,11 +5544,22 @@
           ]
         ],
         "strictDetectorCalls": 0,
-        "elapsedMs": 2.557958999997936
+        "elapsedMs": 1.8538750000298023
       },
       {
         "bank": "hardten-B3",
         "key": "C01-b225078b27f99a85",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [
+          "note-cleanup"
+        ],
+        "baselineMatte": [
+          "note-cleanup"
+        ],
         "union": null,
         "pixelWitnesses": [
           {
@@ -7987,11 +5599,22 @@
           ]
         ],
         "strictDetectorCalls": 0,
-        "elapsedMs": 0.37700000003678724
+        "elapsedMs": 0.057665999978780746
       },
       {
         "bank": "hardten-B3",
         "key": "C02-d6e0bfc55d457a0a",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [
+          "engraving-repair"
+        ],
+        "baselineMatte": [
+          "engraving-repair"
+        ],
         "union": null,
         "pixelWitnesses": [
           {
@@ -8031,11 +5654,20 @@
           ]
         ],
         "strictDetectorCalls": 0,
-        "elapsedMs": 0.3724579999689013
+        "elapsedMs": 0.0460419999435544
       },
       {
         "bank": "hardten-B3",
         "key": "C03-87a01c4ff01b5522",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [
+          "usto-cleanup"
+        ],
+        "baselineMatte": [],
         "union": null,
         "pixelWitnesses": [
           {
@@ -8085,11 +5717,20 @@
           ]
         ],
         "strictDetectorCalls": 0,
-        "elapsedMs": 0.32670899998629466
+        "elapsedMs": 0.04420899995602667
       },
       {
         "bank": "hardten-B3",
         "key": "C04-454b385c1c85d864",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [
+          "custom-removal"
+        ],
+        "baselineMatte": [],
         "union": null,
         "pixelWitnesses": [
           {
@@ -8139,11 +5780,20 @@
           ]
         ],
         "strictDetectorCalls": 0,
-        "elapsedMs": 0.3490419999579899
+        "elapsedMs": 0.047082999954000115
       },
       {
         "bank": "hardten-B3",
         "key": "C05-01ce020c1039dd48",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [
+          "custom-removal"
+        ],
+        "baselineMatte": [],
         "union": null,
         "pixelWitnesses": [
           {
@@ -8193,11 +5843,23 @@
           ]
         ],
         "strictDetectorCalls": 0,
-        "elapsedMs": 0.32445900002494454
+        "elapsedMs": 0.05079200002364814
       },
       {
         "bank": "hardten-B3",
         "key": "C06-7057d29c76aa2d5d",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [
+          "remove-top",
+          "remove-second",
+          "remove-third",
+          "remove-bottom"
+        ],
+        "baselineMatte": [],
         "union": null,
         "pixelWitnesses": [
           {
@@ -8389,11 +6051,20 @@
           ]
         ],
         "strictDetectorCalls": 2,
-        "elapsedMs": 86.59558399999514
+        "elapsedMs": 78.3568329999689
       },
       {
         "bank": "hardten-B3",
         "key": "C07-1a0474919b9f4e86",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [
+          "caption-removal"
+        ],
+        "baselineMatte": [],
         "union": null,
         "pixelWitnesses": [
           {
@@ -8459,11 +6130,26 @@
           ]
         ],
         "strictDetectorCalls": 2,
-        "elapsedMs": 61.164207999943756
+        "elapsedMs": 55.36870799981989
       },
       {
         "bank": "hardten-B3",
         "key": "C08-4286d2668e812a75",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 2,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [
+          "custom",
+          "colors",
+          "available"
+        ],
+        "baselineMatte": [
+          "custom",
+          "colors",
+          "available"
+        ],
         "union": null,
         "pixelWitnesses": [
           {
@@ -8537,11 +6223,20 @@
           ]
         ],
         "strictDetectorCalls": 0,
-        "elapsedMs": 1.8530409999657422
+        "elapsedMs": 1.363167000003159
       },
       {
         "bank": "hardten-B3",
         "key": "C09-89f51c393f25cc6d",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [
+          "overlay-cleanup"
+        ],
+        "baselineMatte": [],
         "union": null,
         "pixelWitnesses": [
           {
@@ -8584,11 +6279,20 @@
           ]
         ],
         "strictDetectorCalls": 0,
-        "elapsedMs": 0.3107499999459833
+        "elapsedMs": 0.09408299997448921
       },
       {
         "bank": "hardten-B3",
         "key": "C10-4253b553219d30fa",
+        "detailVeto": null,
+        "resolutionDiffs": [],
+        "matcherCalls": 0,
+        "criticCalls": 1,
+        "criticInputsEqual": true,
+        "baselineQuery": [],
+        "baselineMatte": [
+          "remove-available"
+        ],
         "union": null,
         "pixelWitnesses": [],
         "localStatus": "completed",
@@ -8620,19 +6324,85 @@
           ]
         ],
         "strictDetectorCalls": 0,
-        "elapsedMs": 2.2432089999783784
+        "elapsedMs": 1.840832999907434
       }
-    ]
+    ],
+    "identityPrograms": 54,
+    "queryFlagDifferences": 0,
+    "matteFlagDifferences": 0,
+    "resolvedPartDifferences": 0,
+    "reconstructedInitialTargetDifferences": 0,
+    "actualCriticReviewPayloadCompared": true,
+    "criticComparison": "Actual fifth review callback argument: target ids, grids, roi, reliable, edge, alpha and band hashes; function identity is not wire data. A source raster hash is compared if reframed.",
+    "criticPayloadDifferences": 0,
+    "identityCriticCallbacks": 53,
+    "rasterHashDifferences": 0,
+    "renderedIdentityPrograms": 53,
+    "noDraftBothArms": [
+      "hardten-B1:C08-4286d2668e812a75"
+    ],
+    "incrementalAcceptedWorse": 0,
+    "incrementalOutsideWrites": 0,
+    "incrementalProductDetailDamage": 0,
+    "qualityLimit": "Identity and synthetic detail veto are not absolute photographic-quality acceptance.",
+    "workerExecutions": 336,
+    "workerReplyReuses": 334,
+    "changedPrograms": [
+      [
+        "g1smoke",
+        "C10-4253b553219d30fa__r1"
+      ]
+    ],
+    "matcherCalls": 8,
+    "programsReachingMatcher": 4,
+    "syntheticMatcherCases": 21,
+    "adversarialCells": 40,
+    "adversarialEligible": 0,
+    "cornerLogoPrograms": 14,
+    "cornerLogoEligible": 0,
+    "generalisation": {
+      "C03": {
+        "w1Passed": 3,
+        "w1Total": 3,
+        "eligible": 0,
+        "candidates": 3
+      },
+      "C04": {
+        "w1Passed": 3,
+        "w1Total": 3,
+        "eligible": 0,
+        "candidates": 3
+      },
+      "C05": {
+        "w1Passed": 4,
+        "w1Total": 4,
+        "eligible": 0,
+        "candidates": 4
+      },
+      "C08": {
+        "w1Passed": 7,
+        "w1Total": 10,
+        "eligible": 3,
+        "candidates": 9
+      },
+      "C09": {
+        "w1Passed": 0,
+        "w1Total": 11,
+        "eligible": 0,
+        "candidates": 6
+      }
+    }
   },
   "live": {
     "submitted": false,
     "paidDispatches": 0,
     "settledMicros": 0,
     "authorizedCapMicros": 1000000,
-    "reasonNotSubmitted": "Required offline hard bar failed; authorization is conditional on the gate passing.",
     "defaultRouteQualified": false,
     "confidenceInterval90": null,
-    "smallestDetectableDifference": null
+    "smallestDetectableDifference": null,
+    "interpretation": "Three-photo routing and safety check only; no aggregate quality claim",
+    "launcher": ".tmp/markeligr2/live.sh"
   },
   "visual": {
     "nativePhotoSize": [
@@ -8640,32 +6410,41 @@
       1000
     ],
     "twelveMegapixelProof": false,
-    "C07LocalVerdicts": [
-      "not accepted: Available ghost and repeated/smeared plate detail",
-      "not accepted: Available ghost and repeated/smeared plate detail"
-    ],
+    "C07LocalVerdict": "not visually accepted: Available ghost and repeated/smeared plate detail; baseline-identical",
     "browser": {
       "viewport": {
         "width": 1440,
         "height": 900
       },
-      "port": "60852",
+      "port": "65129",
       "errors": [],
-      "scope": "Open saved offline local output; no live request or Keep qualification",
-      "completed": false,
-      "failure": "TimeoutError: locator.waitFor: Timeout 60000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByRole('button', { name: 'Open Photo\u2026', exact: true }).first() to be visible\u001b[22m\n"
+      "scope": "Open named C10 source using mouse/keyboard; execute its saved grounding in browser; no provider or document publication",
+      "initialText": "Skip to Project Hub\nGIMPshop Web\nFile\nEdit\nHelp\nEssentials\nSearch Commands\nCmd+K\nStart\nAsk\nProjects\nRecents\nStart\n\nStart Creating\nStart with a photo\n\nAsk for brighter light or a new look. Preview it, then Keep what you like.\n\nOpen File\nNew Project\nPaste Image\nNew Canvas\n\nDrop a photo anywhere, or several to start a project.\n\nOr try a sample\n\nTwo illustrated scenes to explore.\n\nCitrus still life\nEvening hills\n\nOpen Sample Document\nMore starting options",
+      "grounding": {
+        "seam": null,
+        "skipped": [
+          "remove-custom",
+          "remove-colors",
+          "remove-available"
+        ],
+        "eligible": []
+      },
+      "text": "Skip to canvas\nSkip to tools\nSkip to panels\nGIMPshop Web\nFile\nEdit\nImage\nLayer\nSelect\nFilter\nView\nWindow\nHelp\nAsk\nEssentials\nSearch Commands\nCmd+K\nMove\nAuto-select\nOff\nLayer\nGroup\nPosition\nX\nY\n1000 \u00d7 1000 px\n\nUp and Down or Home and End explore tools. Enter or Space chooses a tool. Escape returns to the canvas.\n\nProjects\nsource\n7.6 MB retained\n\nWhen rulers and guides are visible, drag from the top ruler for a horizontal guide or the left ruler for a vertical guide. Use the Move tool to drag an existing guide. Focus a guide to nudge it with arrow keys, hold Shift to move 10 pixels, or press Delete to remove it. Hold Alt while moving a layer to bypass guide snapping.\n\n%\n100%\nGuides\u2026\nNo unsaved changes\nHINT\nDrag the layer, or use Arrows to nudge and Shift+Arrows for 10 px.\nTool hint: Drag the layer, or use Arrows to nudge and Shift+Arrows for 10 px.\nJobs",
+      "canvases": 4,
+      "completed": true
     }
   },
-  "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/markeligr/offline-8b3fbe519",
-  "specRepairNeeded": "Reconcile section 5 Gate 1 of cx-markeligplan/.artifacts/markeligplan.md with actual baseline query matching before rerunning the failed C10 r1 hard bar; do not tune eligibility to a task ID.",
+  "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/markeligr2/offline-611800da2",
+  "specRepairNeeded": "External plan section 5 Gate 1: permit only C10 r1 matte-unconfirmed count 1 to 0 and dependent layers skipped after its false seam resolution is corrected. All 54 identity programs remain unchanged. Not edited outside assigned worktree.",
   "notRun": [
-    "paid default-route check",
-    "fresh held-out evaluation",
-    "browser Keep/Undo",
+    "paid live check pending scheduler",
+    "fresh held-out qualification",
+    "12 MP photograph check",
+    "live Ask Keep/Undo",
     "production build",
     "lint",
     "pins",
     "full gate",
-    "fixture-enumerating method tests"
+    "fixture-enumerating method suites"
   ]
 }
