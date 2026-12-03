@@ -6,6 +6,9 @@ import { createLayerRenderCache, executeLayerProgram } from './layerProgramRunne
 import type { Layer, LayerProgram, MatteExpr, PartAtlas, PartRef, PixelRect, Raster, RgbCrop } from './layerProgramTypes';
 import {
   collectMatteRefs,
+  backdropComplementProductRef,
+  protectedPartMask,
+  cornerProtectionCounts,
   backdropBridgeWriteScope,
   compositeThroughMatte,
   computeHolesOf,
@@ -427,6 +430,32 @@ describe('protected corner artwork', () => {
     const cropped = protection!('native-roi', roi)!;
     expect(cropped[(28 * scale - roi.y) * roi.width + 30 * scale - roi.x]).toBe(255);
     expect(cropped[(28 * scale - roi.y) * roi.width + 37 * scale - roi.x]).toBe(0);
+  });
+  it('attaches only to the complete reliable backdrop or its own ring union', () => {
+    const atlas = atlasAt(1);
+    const before = cornerProtectionCounts().backdropAttachCalls;
+    for (const where of [{ part: 'backdrop' }, { pick: 2 },
+      { union: [{ pick: 2 }, { ring: { part: 'backdrop' }, px: 4 }] }] as MatteExpr[]) {
+      expect(backdropComplementProductRef(where, atlas)).toEqual({ part: 'product' });
+    }
+    for (const where of [{ part: 'product' }, mark, { not: { part: 'backdrop' } },
+      { ring: { part: 'backdrop' }, px: 4 }, { union: [{ part: 'backdrop' }, mark] },
+      { minus: [{ part: 'backdrop' }, mark] }, { union: [] }] as MatteExpr[]) {
+      expect(backdropComplementProductRef(where, atlas)).toBeNull();
+    }
+    expect(backdropComplementProductRef({ part: 'backdrop' }, { ...atlas, isReliable: () => false })).toBeNull();
+    expect(backdropComplementProductRef({ part: 'backdrop' }, { ...atlas,
+      getMask: (ref, grid, roi) => 'part' in ref && ref.part === 'backdrop' ? new Uint8Array(1600).fill(255) : atlas.getMask(ref, grid, roi),
+    })).toBeNull();
+    expect(cornerProtectionCounts().backdropAttachCalls - before).toBe(3);
+    console.info('backdrop eligibility', { attached: 3, rejected: 9 });
+  });
+  it('keeps whole-box protection without mark evidence or a corner-logo identity', () => {
+    const atlas = atlasAt(1);
+    for (const candidate of [{ ...atlas, getMarkCore: () => null }, { ...atlas, getMarkCore: () => new Uint8Array(2) },
+      { ...atlas, getPartMeta: (ref: PartRef) => { const meta = atlas.getPartMeta!(ref); return meta ? { ...meta, kind: 'label' } : null; } }]) {
+      expect(protectedPartMask(candidate, mark, 'working')).toEqual(box);
+    }
   });
   it('keeps the full box when removing a corner mark', () => {
     expect(resolveMatte(mark, undefined, atlasAt(1), 'working').alpha).toEqual(box);

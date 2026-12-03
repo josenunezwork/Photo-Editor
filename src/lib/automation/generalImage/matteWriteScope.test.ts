@@ -401,3 +401,30 @@ describe('paid detail classification', () => {
     }
   });
 });
+
+
+it.each([1, 4, 3.25])('protects enclosed corner artwork and touching detail with native scale %s', scale => {
+  const size = { width: 40, height: 40 }, native = { width: 40 * scale, height: 40 * scale };
+  const full = { x: 0, y: 0, ...size };
+  const ref = { part: 'corner-mark:bottom-right' };
+  const ink = rectMask(40, 40, { x: 20, y: 20, width: 12, height: 12 });
+  for (let y = 23; y < 29; y++) ink.fill(0, y * 40 + 23, y * 40 + 29);
+  const base = makeSyntheticAtlas(size, [
+    { id: 'backdrop', kind: 'backdrop', rect: full },
+    { id: ref.part, kind: 'logo', rect: { x: 16, y: 16, width: 22, height: 22 }, edgeProtected: true },
+    { id: 'handle', kind: 'hardware', rect: { x: 32, y: 24, width: 2, height: 3 }, edgeProtected: true },
+  ], native);
+  const atlas: PartAtlas = { ...base, getMarkCore: () => ink };
+  const target = { part: 'backdrop' };
+  const mask = reliableEdgeProtectedMask(target, atlas, full)!;
+  expect(mask[25 * 40 + 25]).toBe(255);
+  expect(mask[17 * 40 + 17]).toBe(0);
+  expect(mask[25 * 40 + 32]).toBe(255);
+  const scope = protectedMarkWriteScope(target, atlas, true)!;
+  const roi = { x: Math.floor(25 * scale), y: Math.floor(23 * scale), width: Math.floor(12 * scale), height: Math.floor(10 * scale) };
+  const allowed = scope('native-roi', roi)!;
+  const expected = projectWriteScope(mask.map(v => v ? 0 : 255), size, native, roi);
+  expect(allowed).toEqual(expected);
+  expect(allowed[0]).toBe(0);
+  expect(allowed.some(v => v === 255)).toBe(true);
+});

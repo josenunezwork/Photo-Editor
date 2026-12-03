@@ -4,12 +4,13 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { expect, it } from 'vitest';
+import { PNG } from 'pngjs';
 import { adaptResolveMatteForRunner } from '@/automationRuntime/generalImage/layerProgramFlow';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { erode } from '@/lib/marketplace/morphology';
 import { parseLayerProgram } from './layerProgramContract';
 import { createLayerRenderCache, executeLayerProgram } from './layerProgramRunner';
-import { computeHolesOf } from './matteExpr';
+import { computeHolesOf, cornerProtectionCounts, resolveMatte } from './matteExpr';
 import { encodeGeneralImagePixels } from './pixels';
 import { buildTier0SceneModel } from './sceneModel';
 import { runSource } from './sources';
@@ -23,9 +24,14 @@ function input(task: string, file: string) {
   if (/holdout|heldout|held[-_]out|engine-baselines/i.test(realpathSync(path))) throw new Error('Forbidden resolved fixture path');
   return readFileSync(path);
 }
+function outputFile(directory: string, name: string) {
+  if (/holdout|heldout|held[-_]out|engine-baselines/i.test(directory)
+    || /holdout|heldout|held[-_]out|engine-baselines/i.test(realpathSync(directory))) throw new Error('Forbidden output path');
+  return join(directory, name);
+}
 const digest = (data: Uint8Array) => createHash('sha256').update(data).digest('hex');
 
-it.each(['A03', 'A01', 'P01'])('replays frozen %s through the runner adapter', async (task, context) => {
+for (const task of ['A03', 'A01', 'P01']) it(`replays frozen ${task} through the runner adapter`, async context => {
   const png = input(task, 'source.png');
   if (!png) { console.info(`Missing explicit census5 ${task}/source.png`); context.skip(); return; }
   const decoded = await decodePngPixels(png);
@@ -40,39 +46,57 @@ it.each(['A03', 'A01', 'P01'])('replays frozen %s through the runner adapter', a
   for (const part of atlas.listPartMeta?.() ?? []) expect(meta.listPartMeta).toContainEqual(JSON.parse(JSON.stringify(part)));
   const render = (p: LayerProgram) => executeLayerProgram({ program: p, atlas, workingSource: source,
     target: 'preview', cache: createLayerRenderCache(), resolveMatte: adaptResolveMatteForRunner(), runSource });
+  const countsBefore = cornerProtectionCounts();
   const result = await render(program!);
   const product = atlas.getMask({ part: 'product' }, 'working')!;
   const box = atlas.getMask({ part: 'corner-mark:bottom-right' }, 'working') ?? new Uint8Array(product.length);
   const ink = atlas.getMarkCore?.({ part: 'corner-mark:bottom-right' }, 'working') ?? new Uint8Array(product.length);
   const holes = computeHolesOf(ink, source.width, source.height);
   const core = erode(product.map(v => v === 255 ? 1 : 0), source.width, source.height, 2);
+  const first = program!.pre[0]!;
+  const writeAlpha = resolveMatte(first.where, first.protect, atlas, 'working').alpha;
   function measure(after: Raster) {
-    let plate = 0, halo = 0, coreDelta = 0, inkDelta = 0, holesDelta = 0, contactWhite = 0;
+    let plate = 0, halo = 0, coreDelta = 0, inkDelta = 0, holesDelta = 0, contactWhite = 0, outsideWrites = 0;
     const contact = atlas.getMask({ part: 'contact-shadow' }, 'working');
     for (let i = 0; i < product.length; i++) {
       const min = Math.min(after.data[i * 4]!, after.data[i * 4 + 1]!, after.data[i * 4 + 2]!);
       const changed = source.data.subarray(i * 4, i * 4 + 4).some((v, c) => v !== after.data[i * 4 + c]);
       if (box[i] && !ink[i] && !holes[i] && min > 242) plate++;
       if (product[i]! > 0 && product[i]! < 255 && min >= 242) halo++;
+      if (!writeAlpha[i] && changed) outsideWrites++;
       if (core[i] && changed) coreDelta++;
       if (ink[i] && changed) inkDelta++;
       if (holes[i] && changed) holesDelta++;
       if (contact?.[i] && min === 255) contactWhite++;
     }
-    return { plate, halo, coreDelta, inkDelta, holesDelta, contactWhite, sha256: digest(after.data) };
+    return { plate, halo, coreDelta, inkDelta, holesDelta, contactWhite, outsideWrites, sha256: digest(after.data) };
   }
   const metrics = measure(result.raster);
+  if (process.env.CORNERPLATE_IMAGE_DIR) {
+    const image = new PNG({ width: result.raster.width, height: result.raster.height });
+    image.data = Buffer.from(result.raster.data);
+    writeFileSync(outputFile(process.env.CORNERPLATE_IMAGE_DIR, `${task}.png`), PNG.sync.write(image));
+  }
   const negated = task === 'A03' ? measure((await render({ ...program!, pre: [{ id: 'negated', kind: 'patch',
     where: { not: { part: 'product' } }, protect: { part: 'product' }, source: { fill: [238, 238, 238] }, detail: 'none' }] })).raster) : null;
-  console.info(JSON.stringify({ task, metrics, negated }));
-  if (process.env.CORNERPLATE_RECEIPT_DIR) writeFileSync(join(process.env.CORNERPLATE_RECEIPT_DIR, `${task}.json`), JSON.stringify({ task, metrics, negated }, null, 2));
+  console.info(JSON.stringify({ task, metrics, negated, counters: cornerProtectionCounts() }));
+  if (process.env.CORNERPLATE_RECEIPT_DIR) writeFileSync(outputFile(process.env.CORNERPLATE_RECEIPT_DIR, `${task}.json`), JSON.stringify({ task, metrics, negated }, null, 2));
   if (task === 'A03') {
+    expect(cornerProtectionCounts().holesPathCalls).toBeGreaterThan(countsBefore.holesPathCalls);
+    expect(cornerProtectionCounts().backdropAttachCalls).toBeGreaterThan(countsBefore.backdropAttachCalls);
     expect(metrics.plate).toBeLessThanOrEqual(50);
     expect(metrics.halo).toBeLessThanOrEqual(400);
     expect(metrics.coreDelta).toBe(0);
+    expect(metrics.outsideWrites).toBe(0);
     expect(metrics.inkDelta).toBe(0);
     expect(metrics.holesDelta).toBe(0);
     expect(negated!.halo).toBeLessThan(4071);
     expect(negated!.coreDelta).toBe(0);
+  } else {
+    const baseline = task === 'A01' ? 'fa0caf750fd5892816a2bb2b0a9faecbbbccaebd5b68720f0ecf5f978a9415a1'
+      : '0e75dbbe257cc42327ceaf241024bb1f008c11af373982dd5838be50f1c98f0a';
+    expect(metrics.sha256).toBe(baseline);
+    expect(metrics.inkDelta).toBe(0);
+    expect(metrics.holesDelta).toBe(0);
   }
 }, 120_000);

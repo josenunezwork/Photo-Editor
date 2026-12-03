@@ -167,6 +167,115 @@ function exprUsesGlobalInversion(expr: MatteExpr | undefined): boolean {
   return expr.intersect.some(exprUsesGlobalInversion);
 }
 
+const cornerArtworkCache = new WeakMap<PartAtlas, Map<string, Uint8Array | null>>();
+const protectionCounts = { holesPathCalls: 0, holesComputed: 0, backdropAttachCalls: 0, coreLockCalls: 0 };
+export function cornerProtectionCounts(): Readonly<typeof protectionCounts> { return { ...protectionCounts }; }
+
+export function isProtectedCornerMarkRef(atlas: PartAtlas, ref: PartRef): boolean {
+  const part = atlas.getPartMeta?.(ref);
+  return part?.kind === 'logo' && part.id.startsWith('corner-mark:') && Boolean(atlas.getMarkCore);
+}
+
+/** Enclosed white artwork belongs to the mark; its exterior plate belongs to the backdrop. */
+export function protectedPartMask(atlas: PartAtlas, ref: PartRef, grid: MatteGrid, roi?: PixelRect): Uint8Array | null {
+  if (!isProtectedCornerMarkRef(atlas, ref)) return atlas.getMask(ref, grid, roi);
+  const id = atlas.getPartMeta!(ref)!.id;
+  let cache = cornerArtworkCache.get(atlas);
+  if (!cache) { cache = new Map(); cornerArtworkCache.set(atlas, cache); }
+  if (!cache.has(id)) {
+    const core = atlas.getMarkCore!(ref, 'working');
+    const { width, height } = atlas.workingSize;
+    if (!core || core.length !== width * height) cache.set(id, null);
+    else {
+      // Flood filling a cropped ring opens its interior at the crop border. Close it before projecting.
+      const holes = computeHolesOf(core, width, height);
+      cache.set(id, core.map((value, i) => Math.max(value, holes[i]!)));
+      protectionCounts.holesComputed++;
+    }
+  }
+  const protectedMask = cache.get(id);
+  if (!protectedMask) return atlas.getMask(ref, grid, roi);
+  protectionCounts.holesPathCalls++;
+  if (grid === 'working' && !roi) return protectedMask;
+  const size = grid === 'working' ? atlas.workingSize : atlas.nativeSize;
+  // projectWriteScope takes the minimum over a footprint. Project the allowance so any
+  // protected source coverage remains protected at fractional native pixel boundaries.
+  return projectWriteScope(protectedMask.map(value => 255 - value), atlas.workingSize, size,
+    roi ?? { x: 0, y: 0, ...size }).map(value => 255 - value);
+}
+
+function samePartRef(atlas: PartAtlas, a: PartRef, b: PartRef): boolean {
+  const idA = atlas.getPartMeta?.(a)?.id ?? ('part' in a ? a.part : undefined);
+  const idB = atlas.getPartMeta?.(b)?.id ?? ('part' in b ? b.part : undefined);
+  return idA !== undefined && idB !== undefined ? idA === idB : 'pick' in a && 'pick' in b && a.pick === b.pick;
+}
+
+/** Only a complete grounded backdrop can reuse the product silhouette's edge model. */
+export function backdropComplementProductRef(where: MatteExpr, atlas: PartAtlas): PartRef | null {
+  const children = 'union' in where ? where.union : [where];
+  let backdrop: PartRef | null = null;
+  let bare = false;
+  for (const child of children) {
+    const ref = 'ring' in child ? child.ring : child;
+    if (!('part' in ref || 'pick' in ref)) return null;
+    if (backdrop && !samePartRef(atlas, backdrop, ref)) return null;
+    backdrop = ref;
+    if (!('ring' in child)) bare = true;
+  }
+  if (!bare || !backdrop || atlas.getPartMeta?.(backdrop)?.kind !== 'backdrop' || !atlas.isReliable(backdrop)) return null;
+  const parts = atlas.listPartMeta?.() ?? [atlas.getPartMeta?.({ part: 'product' })].filter(p => p != null);
+  const products = parts.filter(p => p.kind === 'product' && atlas.isReliable({ part: p.id }));
+  if (products.length !== 1) return null;
+  const product = { part: products[0]!.id };
+  const fg = atlas.getMask(product, 'working');
+  const bg = atlas.getMask(backdrop, 'working');
+  const length = atlas.workingSize.width * atlas.workingSize.height;
+  if (!fg || !bg || fg.length !== length || bg.length !== length) return null;
+  const shadows: Uint8Array[] = [];
+  for (const part of parts) if (part.kind === 'cast-shadow') {
+    const ref = { part: part.id };
+    const mask = atlas.getMask(ref, 'working');
+    if (!atlas.isReliable(ref) || !mask || mask.length !== length) return null;
+    shadows.push(mask);
+  }
+  let hasProduct = false, hasBackdrop = false;
+  for (let i = 0; i < length; i++) {
+    let front = fg[i]!;
+    hasProduct ||= front > 0;
+    hasBackdrop ||= bg[i]! > 0;
+    for (const shadow of shadows) front = Math.max(front, shadow[i]!);
+    if (Math.abs(bg[i]! - (255 - front)) > 1) return null;
+  }
+  if (!hasProduct || !hasBackdrop) return null;
+  protectionCounts.backdropAttachCalls++;
+  return product;
+}
+
+function erodedProductCoreMask(atlas: PartAtlas, ref: PartRef, grid: MatteGrid, roi?: PixelRect): Uint8Array | null {
+  const size = grid === 'working' ? atlas.workingSize : atlas.nativeSize;
+  const scale = Math.max(size.width / atlas.workingSize.width, size.height / atlas.workingSize.height);
+  const radius = Math.max(1, Math.round(2 * scale));
+  const crop = roi ?? { x: 0, y: 0, ...size };
+  if (!crop.width || !crop.height) return new Uint8Array(0);
+  const x = Math.max(0, crop.x - radius), y = Math.max(0, crop.y - radius);
+  const padded = { x, y, width: Math.min(size.width, crop.x + crop.width + radius) - x,
+    height: Math.min(size.height, crop.y + crop.height + radius) - y };
+  const mask = atlas.getMask(ref, grid, padded);
+  if (!mask || mask.length !== padded.width * padded.height) return null;
+  // Erosion treats array borders as outside. Padding prevents false erosion at native tile seams.
+  const core = erode(mask.map(value => value === 255 ? 1 : 0), padded.width, padded.height, radius);
+  const result = new Uint8Array(crop.width * crop.height);
+  for (let row = 0; row < crop.height; row++) for (let col = 0; col < crop.width; col++) {
+    result[row * crop.width + col] = core[(crop.y - y + row) * padded.width + crop.x - x + col] ? 255 : 0;
+  }
+  protectionCounts.coreLockCalls++;
+  return result;
+}
+
+interface ProtectionMode {
+  readonly productCoreLock?: PartRef;
+}
+
 /**
  * Evaluates a `MatteExpr` on the requested grid (full working grid or a bounded native ROI).
  * `MatteExpr` only accepts grounded `PartRef` leaves and set-algebra operators; there is no
@@ -180,10 +289,13 @@ function evaluateExpr(
   height: number,
   roi?: PixelRect,
   bridge?: MatteBridge,
+  protection?: ProtectionMode,
 ): EvaluatedMask {
   const n = width * height;
   if ('pick' in expr || 'part' in expr) {
-    const mask = (bridge?.protect ? bridge.getProduct(expr) : undefined) ?? atlas.getMask(expr, grid, roi);
+    const mask = (bridge?.protect ? bridge.getProduct(expr) : undefined) ?? (protection?.productCoreLock && samePartRef(atlas, expr, protection.productCoreLock)
+      ? erodedProductCoreMask(atlas, expr, grid, roi)
+      : protection ? protectedPartMask(atlas, expr, grid, roi) : atlas.getMask(expr, grid, roi));
     if (!mask || mask.length !== n) {
       return { alpha: new Uint8Array(n), reliable: false };
     }
@@ -191,17 +303,17 @@ function evaluateExpr(
   }
   if ('not' in expr) {
     const closed = bridge && ('part' in expr.not || 'pick' in expr.not) && bridge.getProduct(expr.not);
-    const inner = closed ? { alpha: closed, reliable: true } : evaluateExpr(expr.not, atlas, grid, width, height, roi, bridge);
+    const inner = closed ? { alpha: closed, reliable: true } : evaluateExpr(expr.not, atlas, grid, width, height, roi, bridge, protection);
     const out = new Uint8Array(n);
     for (let i = 0; i < n; i++) out[i] = 255 - inner.alpha[i]!;
     return { alpha: out, reliable: inner.reliable };
   }
   if ('holesOf' in expr) {
-    const inner = evaluateExpr(expr.holesOf, atlas, grid, width, height, roi, bridge);
+    const inner = evaluateExpr(expr.holesOf, atlas, grid, width, height, roi, bridge, protection);
     return { alpha: computeHolesOf(inner.alpha, width, height), reliable: inner.reliable };
   }
   if ('ring' in expr) {
-    const inner = evaluateExpr(expr.ring, atlas, grid, width, height, roi, bridge);
+    const inner = evaluateExpr(expr.ring, atlas, grid, width, height, roi, bridge, protection);
     const scale = grid === 'native-roi'
       ? Math.max(
           atlas.nativeSize.width / Math.max(1, atlas.workingSize.width),
@@ -216,7 +328,7 @@ function evaluateExpr(
     const out = new Uint8Array(n);
     let reliable = true;
     for (const child of expr.union) {
-      const res = evaluateExpr(child, atlas, grid, width, height, roi, bridge);
+      const res = evaluateExpr(child, atlas, grid, width, height, roi, bridge, protection);
       reliable = reliable && res.reliable;
       for (let i = 0; i < n; i++) {
         if (res.alpha[i]! > out[i]!) out[i] = res.alpha[i]!;
@@ -226,11 +338,11 @@ function evaluateExpr(
   }
   if ('intersect' in expr) {
     if (expr.intersect.length === 0) return { alpha: new Uint8Array(n), reliable: false };
-    const first = evaluateExpr(expr.intersect[0]!, atlas, grid, width, height, roi, bridge);
+    const first = evaluateExpr(expr.intersect[0]!, atlas, grid, width, height, roi, bridge, protection);
     const out = first.alpha.slice();
     let reliable = first.reliable;
     for (let k = 1; k < expr.intersect.length; k++) {
-      const res = evaluateExpr(expr.intersect[k]!, atlas, grid, width, height, roi, bridge);
+      const res = evaluateExpr(expr.intersect[k]!, atlas, grid, width, height, roi, bridge, protection);
       reliable = reliable && res.reliable;
       for (let i = 0; i < n; i++) {
         if (res.alpha[i]! < out[i]!) out[i] = res.alpha[i]!;
@@ -238,8 +350,8 @@ function evaluateExpr(
     }
     return { alpha: out, reliable };
   }
-  const left = evaluateExpr(expr.minus[0], atlas, grid, width, height, roi, bridge);
-  const right = evaluateExpr(expr.minus[1], atlas, grid, width, height, roi, bridge);
+  const left = evaluateExpr(expr.minus[0], atlas, grid, width, height, roi, bridge, protection);
+  const right = evaluateExpr(expr.minus[1], atlas, grid, width, height, roi, bridge, protection);
   const out = new Uint8Array(n);
   for (let i = 0; i < n; i++) {
     out[i] = Math.max(0, left.alpha[i]! - right.alpha[i]!);
@@ -451,8 +563,8 @@ export function backdropBridgeWriteScope(program: LayerProgram, layer: Layer, at
     const bridge = { getProduct: (ref: PartRef) => closedMasks.get(partKey(ref)), protect: false };
     const originalWhere = evaluateExpr(where, atlas, grid, width, height, roi);
     const closedWhere = evaluateExpr(where, atlas, grid, width, height, roi, bridge);
-    const originalProtect = protect && evaluateExpr(protect, atlas, grid, width, height, roi);
-    const closedProtect = protect && evaluateExpr(protect, atlas, grid, width, height, roi, { ...bridge, protect: true });
+    const originalProtect = protect && evaluateExpr(protect, atlas, grid, width, height, roi, undefined, {});
+    const closedProtect = protect && evaluateExpr(protect, atlas, grid, width, height, roi, { ...bridge, protect: true }, {});
     const allowed = new Uint8Array(length);
     // The publication ceiling only excludes pixels. Keep all ordinary writes, including soft
     // edge fits, at pixels where substituting the closed product did not reduce the matte.
@@ -486,19 +598,19 @@ function hasSubtraction(expr: MatteExpr): boolean {
 
 /** Resolve every protected part in crop coordinates, including subpixel coverage. */
 export function silhouetteProtection(
-  atlas: PartAtlas, protect: MatteExpr | undefined,
+  atlas: PartAtlas, protect: MatteExpr | undefined, productRef?: PartRef,
 ): NonNullable<ResolvedMatte['silhouetteProtection']> {
   const refs = atlas.listEdgeProtectedParts?.().map(part => ({ part })) ?? [];
   return (grid, roi) => {
     const length = roi.width * roi.height;
     let protectedPixels: Uint8Array | null = null;
     if (protect) {
-      const mask = evaluateExpr(protect, atlas, grid, roi.width, roi.height, roi);
+      const mask = evaluateExpr(protect, atlas, grid, roi.width, roi.height, roi, undefined, { productCoreLock: productRef });
       if (!mask.reliable) return new Uint8Array(length).fill(255);
       protectedPixels = mask.alpha.slice();
     }
     for (const ref of refs) {
-      const mask = atlas.getMask(ref, grid, roi);
+      const mask = protectedPartMask(atlas, ref, grid, roi);
       if (!mask || mask.length !== length) return new Uint8Array(length).fill(255);
       if (!protectedPixels) protectedPixels = mask.slice();
       else for (let i = 0; i < length; i++) protectedPixels[i] = Math.max(protectedPixels[i]!, mask[i]!);
@@ -536,7 +648,7 @@ export const resolveMatte: ResolveMatteFn = (
   }
   const whereWork = evaluateExpr(effectiveWhere, atlas, 'working', workW, workH);
   const writeScope = matteWriteScope(effectiveWhere, atlas);
-  const protectWork = protect ? evaluateExpr(protect, atlas, 'working', workW, workH) : null;
+  const protectWork = protect ? evaluateExpr(protect, atlas, 'working', workW, workH, undefined, undefined, {}) : null;
   const workCombined = combineWhereProtect(whereWork, protectWork);
   const edge = protect || hasSubtraction(where) ? 'bounded' : 'open';
   const workRoi = tightBounds(workCombined.alpha, workW, workH);
@@ -591,7 +703,7 @@ export const resolveMatte: ResolveMatteFn = (
 
   const whereNat = evaluateExpr(effectiveWhere, atlas, 'native-roi', nativeRoi.width, nativeRoi.height, nativeRoi);
   const protectNat = protect
-    ? evaluateExpr(protect, atlas, 'native-roi', nativeRoi.width, nativeRoi.height, nativeRoi)
+    ? evaluateExpr(protect, atlas, 'native-roi', nativeRoi.width, nativeRoi.height, nativeRoi, undefined, {})
     : null;
   const natCombined = combineWhereProtect(whereNat, protectNat);
   const band = computeRing(natCombined.alpha, nativeRoi.width, nativeRoi.height, bandPx);
@@ -838,7 +950,7 @@ export function protectMatteEdgeBand(matte: ResolvedMatte, atlas: PartAtlas, gri
   if (!parts?.length || matte.edge !== 'open') return matte;
   const band = matte.band.slice();
   for (const part of parts) {
-    const protectedMask = atlas.getMask({ part }, grid, matte.roi);
+    const protectedMask = protectedPartMask(atlas, { part }, grid, matte.roi);
     if (!protectedMask || protectedMask.length !== band.length) continue;
     for (let i = 0; i < band.length; i++) {
       if (protectedMask[i]) band[i] = 0;

@@ -110,6 +110,7 @@ import {
   protectMatteEdgeBand,
   resolveGroundedMark,
   silhouetteProtection,
+  backdropComplementProductRef,
   resolveMatte as defaultResolveMatte,
 } from '@/lib/automation/generalImage/matteExpr';
 import { admitsSoftWithin, conservativeWritePermission, layerWriteScope, limitWriteAlpha, paidMarkWriteScope, reliableEdgeProtectedMask, resolvedMatteWriteAlpha } from '@/lib/automation/generalImage/matteWriteScope';
@@ -619,8 +620,10 @@ export function adaptResolveMatteForRunner(baseResolveMatte: ResolveMatteFn = de
     const resolved = baseResolveMatte(where, protect, atlas, grid);
     const ref = 'not' in where && ('part' in where.not || 'pick' in where.not) ? where.not : null;
     const groundedProduct = ref && (('part' in ref && ref.part === 'product') || atlas.getPartMeta?.(ref)?.kind === 'product');
-    const matte = grid === 'working' && resolved.reliable && groundedProduct
-      ? { ...resolved, silhouetteProtection: silhouetteProtection(atlas, protect) }
+    const productRef = groundedProduct ? ref : grid === 'working' && resolved.reliable
+      ? backdropComplementProductRef(where, atlas) : null;
+    const matte = grid === 'working' && resolved.reliable && productRef
+      ? { ...resolved, silhouetteProtection: silhouetteProtection(atlas, protect, productRef) }
       : resolved;
     const expectedRoiLen = matte.roi.width * matte.roi.height;
     if (matte.alpha.length === expectedRoiLen && matte.band.length === expectedRoiLen) {

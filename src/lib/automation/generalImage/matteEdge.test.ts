@@ -6,6 +6,7 @@ import { createLayerRenderCache, executeLayerProgram } from './layerProgramRunne
 import type { LayerProgram, MatteExpr, PartAtlas, PixelRect, Raster, Rgb, Source } from './layerProgramTypes';
 import { decontaminateMatteRim, replayNativeMatteEdge, replayNativeMatteEdgeTiles, SILHOUETTE_CONTOUR_TOLERANCE } from './matteEdge';
 import { runSource } from './sources';
+import { silhouetteProtection, cornerProtectionCounts } from './matteExpr';
 import { layerSourceVerificationMatte } from './sources/layerSourceComposite';
 
 const product = { part: 'product' } as const;
@@ -504,5 +505,42 @@ describe('joint linear 2-side colour-line matte decontamination and 4:2:0 chroma
     expect(edgePx[3]).toBeGreaterThan(200);
     // Green channel chroma bleed pulled back near neutral foreground [50, 50, 50].
     expect(Math.abs(edgePx[1]! - fg[1]!)).toBeLessThan(Math.abs(bledFg[1]! - fg[1]!));
+  });
+});
+
+
+describe('eroded product core protection', () => {
+  it('locks native-only product core and keeps cropped tile borders protected', async () => {
+    const working = stripes(32, 16, x => x < 18 ? [backdrop, 255] : [foreground, 0]);
+    const native = stripes(128, 64, x => x < 48 ? [backdrop, 255] : [foreground, 0]);
+    const before = cornerProtectionCounts();
+    const result = await render({ working, native, source: red, protect: product });
+    let coreDelta = 0;
+    for (let y = 8; y < 56; y++) for (let x = 56; x < 120; x++) {
+      if (pixel(result.kept, x, y).some((v, c) => v !== pixel(native.raster, x, y)[c])) coreDelta++;
+    }
+    console.info('native eroded core', { coreDelta, coreLockCalls: cornerProtectionCounts().coreLockCalls - before.coreLockCalls });
+    expect(coreDelta).toBe(0);
+    expect(cornerProtectionCounts().coreLockCalls).toBeGreaterThan(before.coreLockCalls);
+    const atlas: PartAtlas = {
+      workingSize: working.raster, nativeSize: native.raster,
+      getMask: (_ref, grid, roi) => { const p = grid === 'working' ? working : native; return cropMask(p.mask, p.raster, roi); },
+      isReliable: () => true, listParts: () => ['product'], listPicks: () => [1],
+    };
+    const protect = silhouetteProtection(atlas, product, product);
+    const tile = { x: 65, y: 16, width: 8, height: 8 };
+    expect(protect('native-roi', tile)).toEqual(new Uint8Array(64).fill(255));
+    const matte = adaptResolveMatteForRunner()({ not: product }, product, atlas, 'working');
+    expect(matte.edge).toBe('bounded');
+  });
+
+  it('releases the soft rim but retains the opaque preview core', () => {
+    const photo = stripes(32, 16, x => [x < 10 ? backdrop : x < 14 ? blend(0.5) : foreground, x < 10 ? 255 : x < 14 ? 128 : 0]);
+    const atlas: PartAtlas = { workingSize: photo.raster, nativeSize: photo.raster,
+      getMask: (_ref, _grid, roi) => cropMask(photo.mask, photo.raster, roi),
+      isReliable: () => true, listParts: () => ['product'], listPicks: () => [1] };
+    const mask = silhouetteProtection(atlas, product, product)('working', { x: 0, y: 0, width: 32, height: 16 })!;
+    expect(mask[8 * 32 + 12]).toBe(0);
+    expect(mask[8 * 32 + 18]).toBe(255);
   });
 });
