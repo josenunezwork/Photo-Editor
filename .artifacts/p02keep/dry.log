@@ -1,0 +1,8 @@
+[eval] PID 85967. Planned 1 photo trial(s) (concurrency=1). Mode: offline. Budget: $8.00 cap.
+[engine] General Image worker paired at http://127.0.0.1:54077#••••
+[eval] Waiting for image engine (port 54077) readiness...
+[eval] Engine ready (port 54077): planner=openai/offline-eval imageService=off sam=0
+[eval] >>> Starting P02 (exposure): "Clean up the blockiness and ringing around the locker doors, locks, and seams. Keep the original shape, fine detail, and framing."
+[eval] <<< Finished P02: phase=ready reason=accepted time=2.2s calls=0 spend=$0.0000+judge$0.0000 judge=none
+[eval] Stopping managed image engine (port 54077)...
+[eval] Generated 1 dev contact sheet(s) and report.md.

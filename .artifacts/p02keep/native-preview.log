@@ -1,0 +1,62 @@
+[vitest] Using original forks: isolated threads require a qualified serial CLI run.
+
+ RUN  v3.2.7 /Users/josenunez/.gimpshop-worktrees/cx-p02keep
+
+stdout | src/lib/automation/generalImage/measuredVerification.test.ts > photo-calibrated removal scoring > retains subpixel textured shifts in the authorized ring and keeps all preservation checks exact
+ring calibration: reached=576 triggered=128 adversarialRejected=1
+
+stdout | src/lib/automation/generalImage/measuredVerification.test.ts > photo-calibrated removal scoring > finds a sub-level smooth seam and a same-chroma residual over a coloured clean ring
+removal cone: reached=1024 triggered=64 adversarialRejected=64
+
+stdout | src/lib/automation/generalImage/measuredVerification.test.ts > photo-calibrated removal scoring > removes photographic noise from the speckle penalty without hiding impulses
+speckle calibration: reached=900 triggered=196 adversarialRejected=196
+
+ ✓ src/lib/automation/generalImage/layerProgramKeep.test.ts (5 tests) 4ms
+ ✓ src/lib/automation/generalImage/measuredVerification.test.ts (27 tests) 197ms
+stdout | src/lib/automation/generalImage/layerProgramRunner.test.ts > keeps the measured blend at 1000 px with zero writes across a protected edge
+LayerProgram BlendSpec {
+  nativeWidth: 1000,
+  reached: 1,
+  triggered: 1862,
+  adversarialRejected: 234,
+  maxDrift: 0,
+  previewDrift: 0,
+  keepHistory: 1,
+  undoHistory: 0
+}
+
+stdout | src/lib/automation/generalImage/layerProgramRunner.test.ts > keeps the measured blend at 4000 px with zero writes across a protected edge
+LayerProgram BlendSpec {
+  nativeWidth: 4000,
+  reached: 1,
+  triggered: 29770,
+  adversarialRejected: 3744,
+  maxDrift: 0,
+  previewDrift: 1,
+  keepHistory: 1,
+  undoHistory: 0
+}
+
+stdout | src/lib/automation/generalImage/layerProgramRunner.test.ts > refines a witnessed seam while preserving the adjacent denied cells byte for byte
+Measured blend scope { reached: 1, triggered: 36, adversarialRejected: 12 }
+
+ ✓ src/lib/automation/generalImage/layerProgramRunner.test.ts (79 tests) 25427ms
+   ✓ LayerProgram runner, cache, and slider steering > bounds an implicit preview when the source grid itself exceeds the preview budget  442ms
+   ✓ LayerProgram runner, cache, and slider steering > preserves the photo and joins the right extension on 4000 × 3000 (1930 × 1448 working, 305 px added)  612ms
+   ✓ LayerProgram runner, cache, and slider steering > preserves the photo and joins the right extension on 4000 × 3000 (1930 × 1448 working, 30 px added)  542ms
+   ✓ LayerProgram runner, cache, and slider steering > preserves the photo and joins the right extension on 3000 × 4000 (1448 × 1930 working, 300 px added)  621ms
+   ✓ LayerProgram runner, cache, and slider steering > retains native framing geometry for a post layer past the working-image limit  507ms
+   ✓ native detail on a grounded removal footprint > keeps fine texture in the clean repair surround  2231ms
+   ✓ native detail on a grounded removal footprint > does not restore mark detail in a generative patch of the grounded mark  2236ms
+   ✓ native detail on a grounded removal footprint > uses the grounded core for a generative removal regardless of the overall goal wording  2159ms
+   ✓ native detail on a grounded removal footprint > does not treat a product-label recolor as removal of its detail  2216ms
+   ✓ native detail on a grounded removal footprint > uses the layer action when the overall goal names a different edit  4348ms
+   ✓ native detail on a grounded removal footprint > does not let detail exclusion grow beyond the mark contour at native size  2125ms
+   ✓ keeps the measured blend at 1000 px with zero writes across a protected edge  3070ms
+   ✓ keeps the measured blend at 4000 px with zero writes across a protected edge  3776ms
+
+ Test Files  3 passed (3)
+      Tests  111 passed (111)
+   Start at  07:21:26
+   Duration  27.22s (transform 1.52s, setup 38ms, collect 2.84s, tests 25.63s, environment 0ms, prepare 75ms)
+

@@ -1,0 +1,136 @@
+c3a0db04f Refresh pins after train: cx/bevelwriter2
+fdaa2d7f0 Merge branch cx/bevelwriter2
+34029c755 Refresh pins after train: cx/emptymarginr3-salvage
+d45abab6e Qualify worker-only bevel salvage with default Ask routing evidence
+7ac063c48 Merge branch cx/emptymarginr3-salvage
+7b5f51aa4 Record pre-dispatch worker pool conflict and same-cap recovery
+e58019735 Record isolated archive alpha metadata verification
+22e43bea6 Record qualified offline bevel evidence before the default-route smoke
+7a0ca5a44 Avoid duplicate native donor solves in the exclusion regression
+de2881657 Record alpha coverage in archived paid image metadata
+91995caaa Merge current main for the default-route proof and raw response capture
+0ea75011f Limit bevel rim admission to the paired worker donor
+1c013514a Record worker-only bevel salvage pre-mortem
+5984571e7 Record blocked bevelwriter quality gate and exclusion proof
+995f6d9be Preserve bevel exclusion context through execution and native Keep
+be86687f7 Merge origin/main into bevelwriter
+5a40cd6a0 Refresh pins after train: cx/openaialpha3
+eca84e313 Merge branch cx/openaialpha3
+fbb60695d Verify opaque OpenAI edits with a live masked request
+801a01af9 Record complete prelive worker and runtime checks
+e37535c84 Record masked OpenAI adapter rehearsal and spend cap
+b1e5c6f09 Refresh pins after train: cx/markeligr2
+a7cc716f1 Merge branch cx/markeligr2
+448363db1 Record direct OpenAI edit proof pre-mortem
+af6acc11b Record blocked bevelwrite proof and guarded flow repair
+a33ddd9e5 Prototype bevel rim projection and preserve blocking exclusion regression
+7cc6a20a0 Close alpha lane with verified offline fix and live routing blockers
+1c6ea1c55 docs(engine): record default-route dispatch and native visual failures
+9e9c9423b Record default-route grounding stop before provider dispatch
+3bb7c110a Record alpha decode regression and prelive checks
+7b4fea944 Request opaque OpenAI image edit carriers
+57870cde7 Expect straight-alpha blending in provider geometry regressions
+461c711e7 docs(engine): record failed live launch and validated retry
+87b2b07c1 Resolve provider alpha over the uploaded OpenAI carrier
+c2708e5e5 Retain raw paid image returns in development evaluations
+edb355974 test(engine): record corrected mark grounding and complete offline gate
+82a85158d Add exclusion-preserving bevel rim scope helpers
+917810b6d Refresh pins after train: cx/bmarkspeed
+45a9804eb Merge branch cx/bmarkspeed
+475ef8c7a Record brand-mark stage two timing and parity
+c79e137d5 Overlap on-device brand-mark photo intake
+2e0c00145 Refresh pins after train: cx/cornerplater
+611800da2 fix(engine): require mark nouns when reusing cached text parts
+2f2f28a13 Merge branch cx/cornerplater
+074e3d620 docs: qualify cornerplater with live A03 and browser evidence
+4d79c3957 Refresh pins after train: cx/printbleedr cx/markfallbackr
+b8d1ae183 Merge branch cx/markfallbackr
+94f21a5be Merge branch cx/printbleedr
+383b92377 docs: record live startup failure and shared-pool retry
+58f5e768a Record passing fallback tone isolation gate
+3f6b60b73 docs(engine): record mark eligibility gates and baseline contradiction
+e48d32875 docs: record cornerplater zero-cost gate and live smoke protocol
+badb6ea0c Record live renderer activation and identity delivery rejection
+fcc87ebdb Refresh pins after train: cx/exitcodes cx/exadvicer2
+09a03ae22 fix: exclude implicit shadow protection from backdrop fills
+ef740bfde Merge branch cx/exadvicer2
+776611a06 Merge branch cx/exitcodes
+ff26d703e Record reproduced attachment admission limit and equivalent artwork retry
+111adbd39 Keep template fallback pixels out of shared tone planning
+8b3fbe519 test(engine): cover corner and margin pick eligibility
+be921fd5a test: reproduce implicit backdrop shadow protection regressions
+6ed1e35c8 Record the saved catalogue exit-code replay
+de8d910f3 Recognize catalogue fixes that keep tone for lack of evidence
+88f4add94 Record worker startup failure and corrected capped live retry
+c707c79eb Merge remote-tracking branch 'origin/main' into cx/cornerplater
+cbee08b07 Merge origin/main into cx/exadvicer2
+1831a0231 Complete wood controls and validate capped live task
+9ad6a56cb Record relative print-bleed qualification and unprinted controls
+f49225db6 fix(engine): preserve thin raw people masks across detector grids
+6967e9d0a docs: record cornerplate gate failure and isolated adapter regression
+3ce8f6c96 Refresh pins after train: cx/reframefix cx/whiteshadow
+5d6e02a40 Merge branch cx/whiteshadow
+7c1dfb3ca Merge branch cx/reframefix
+19c3946b1 feat: implement corner artwork and backdrop silhouette candidate
+b8759c519 Require interleaved print under ink before suppressing substrate contours
+a17038103 Record mark fallback gate failure from collateral tone changes
+81e165ff7 Refresh pins after train: cx/consistpool cx/cliloop2 cx/reviewhold
+3930a3278 Record live catalogue framing delivery and preservation
+22c2cfd8f fix(engine): require raw people clearance for host-confirmed paid marks
+aba2de0f0 Merge branch cx/reviewhold
+28a87720b Merge branch cx/cliloop2
+ccf9d8739 Merge branch cx/consistpool
+2626f86ed Re-pin the saved Look catalogue for review-only reports
+6c4f48623 test: capture corner plate and enclosed artwork regressions
+ad4cdd558 Add template-verified fallback for refused catalogue corner marks
+d08a26a29 Record default-route studio shadow delivery
+b7338dd71 Merge origin/main into cx/exadvicer
+f211766b9 Run catalogue consistency reports and fixes on bounded worker pools
+01fbecdaf Refresh pins after cx/projdepth
+a857c02e8 Record the zero-cost catalogue CLI gate
+8d3fd6e48 Merge branch cx/projdepth (cx/projdepth)
+a205e988b Record the offline framing verification
+c92001e3a Refresh pins after cx/exportready
+21e5bb3e6 Constrain planner framing and canvas expansion separately
+889b111aa Merge branch cx/exportready (cx/exportready)
+39369b8b1 Record blocked print bleed qualification
+2e499f519 Improve individual photo review and bulk Keep selection
+c53b36349 Record studio-shadow replay and safety evidence
+caade9f7f Require unclipped evidence for catalogue folder exposure targets
+3005eb776 Show SKU coverage and mixed sizes in export review
+d81259eda Add reviewed margin marks and focused catalogue CLI runs
+cfc18a41c Evaluate substrate chroma for placed artwork lighting
+a31d47eb7 Render studio shadows on clipped white floors
+0c665fec1 Use project limits for folder scans and report skipped subfolders
+67db7856b Give catalogue holds actionable local review advice
+499895ea3 Refresh pins after train: cx/docsfull1 cx/catinvalid
+d4f0b0493 docs(engine): record strict people-probe blocker for mark eligibility
+abbe4ae6f test(engine): pin uncertain-person refusal before mark eligibility
+9355f7863 Merge branch cx/catinvalid
+912f24dbc Merge branch cx/docsfull1
+abcf7debc Refresh pins after train: cx/lintwalk
+56e0a327b docs(engine): record catalogue recovery live proof
+cd72f32ff Merge branch cx/lintwalk
+03c242617 docs: index the engine launcher and runtime gate
+1edfc6a7f docs: index and uniquely number recent decisions
+18f34927c Refresh pins after cx/donorfix
+b9956a09c fix(engine): preserve rejected proposal diagnostics through repairs
+c83fbb3a4 Merge branch cx/donorfix (cx/donorfix)
+9d5653f43 docs(engine): record proposal diagnostic proof and live preflight
+4b266b72a fix(engine): distinguish invalid proposals from unavailable providers
+4364d5d31 docs: record donor fixture default-route smoke and limits
+32d547c2f fix(engine): retain bounded proposal validation diagnostics
+f835b77a7 Refresh pins after train: cx/secmap1
+24b4dabbe Merge branch cx/secmap1
+ab5fe4038 Add section maps to large engine and keymap sources
+5e3c354c8 docs: retain donor fixture offline proof and live handoff
+aea2da30a fix: refuse weak single donors importing unsupported fixtures
+409c21d4b Keep exact source-pin checks out of linked fixture folders
+105424593 Prune the local photo root during Git discovery
+8f85bd851 Open named development fixtures in removal rehearsals
+9e41d7793 Use explicit development photo task lists in catalogue tests
+e2cbcbba7 Keep hosted checks outside photo fixtures
+bfef09ee1 test: reproduce weak single-donor fixture copying
+963afe8d0 Require named files to judge repository fixture photos
+b7bf35bfb Prune photo fixtures from repository checks
+ea41b3198 Scope the parent import check to tracked source files

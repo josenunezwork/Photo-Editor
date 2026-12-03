@@ -1,0 +1,82 @@
+BLOCKED live check pending
+
+## Pre-mortem (written before code or runs)
+
+Scope: one deterministic cause of P02 preview/candidate/native Keep disagreement. Baseline c3a0db04f, branch cx/p02keep, initially clean. Disk preflight: 7.25 GiB free. No paid execution before offline proof; final default-route P02 check has a hard $0.50 cap and uses bench-submit.
+
+1. Collateral saved-program changes: caught by replaying saved inputs against baseline; only the demonstrated failing boundary may change. No quality thresholds or photo-specific routing.
+2. Offline misses live step: caught by tracing the archived P02 program, source, atlas and matte through the actual preview and Keep functions, then one default-route live check.
+3. Guard disables ordinary edits: caught by existing path replay cases plus explicit hit counters for the changed function. No new blanket refusal.
+4. Protected neighbours change: caught by zero exterior/protected-byte assertions on preview and native Keep, including empty and overlapping masks. Protection is never dropped to manufacture an effect.
+5. Bundled ideas: cannot happen because this lane changes one diagnosed mechanism; independent grounding/quality findings are reported separately.
+6. Predicted pass bar: cannot happen because checks compare exact saved inputs and baseline bytes, not predicted quality gains.
+7. Judge failure: cannot affect acceptance because the fix is judged by deterministic execution, pixel equality and publication checks, not model scores.
+8. Noise: cannot affect the deterministic regression gate. One live request is a routing/publication smoke only, with no statistical quality claim or interval.
+9. Latency/packing/deadline: caught by inspecting added calls and packed-code changes before submission; no additional model turn is planned. Report actual packed budget if touched.
+10. Lost report: caught by a committed numeric/text receipt with verdict first and explicit archive paths.
+11/11b/11c. Held-out exposure: cannot happen because reads name exact census P02 files; no fixture/baseline directory listing. Any helper written here rejects paths containing holdout or heldout.
+12. Vacuous guard: caught by named-function invocation counters in regression evidence; zero reaches disqualifies a claimed guard.
+13. Oversized lane: bounded to one cause, targeted replay and required runtime/worker policy suites; follow-ups remain explicit.
+14. Port collision: prevented by an OS-assigned free port with strictPort; one final headless browser script and server shutdown.
+15. Lost images/receipts: prevented by retaining only text/numeric receipts in Git and copying produced images/raw receipts to the permanent p02keep archive.
+16. Wrong route/resources: caught by asserting default Ask route in live receipt; any offline Docker execution uses 512 MiB.
+17. Landing types: caught by both typecheck and typecheck:scripts before READY.
+18. Committed photo pixels: prevented by explicit-path commits; photo-derived files stay in ignored .tmp or permanent archive.
+19. Saved Look pins: caught by methodLocalCatalog.test.ts; changes to its pinned implementations require evidence-backed pin handling.
+20/22. Forbidden fixture walks: prohibited tests and lint/gate are integrator-only; test selection is checked for fixture readdir loaders.
+21. Uncontrolled spend: prevented by scheduler submission with the stricter $0.50 task cap, existing ledger holds and single-edit abort unchanged.
+
+## Investigation and the contradictory premise
+
+The saved P02 census6 result did not improve progressively. At bdaa4cb97 and c3a0db04f, the saved program and atlas produce the same progressive, final preview and native-reconstructed RGBA as the damaged source: `50901bc9e7c83776f261f6fed1221fda428c98513788479c83622a2c55a2d7c7`.
+
+The sole `front-cleanup` layer applies a Gaussian blur (0.85, opacity 0.38) to `intersect(pick 1, locker-front)` while protecting `fine-markings`. The saved `locker-front` and `fine-markings` masks are identical (320,266 nonzero pixels, SHA-256 `60ad12775e4ea94c5c386dc8bed4712794e7a6f1f0a8c081ecf1ac284b2a3e45`). Subtracting protection empties the edit area. Execution changes zero pixels and builds zero native program steps. The saved critic independently says the front appears unchanged.
+
+Both Keep outcomes are explained:
+
+- Programmatic Keep is invalid at `src/automationRuntime/generalImage/generalImageTaskKeep.ts:128`: the candidate has `review: revise`, so it lacks model acceptance; no publication occurs.
+- Human Keep proceeds to the evaluator canvas host at `scripts/engine-eval/run.ts:2571`. With no perspective, local raster or native program step, it returns invalid at line 2574 with **The native LayerProgram operation could not be verified.** The receipt error is **LayerProgram Keep returned invalid. The native LayerProgram operation could not be verified.**
+
+`landed-commits.txt` preserves the requested `git log --oneline bdaa4cb97..origin/main`. Saved-input replay at both endpoints contradicts a rendering/Keep regression introduced in that interval: no such culprit commit was established. Census5 generated a different program (two adjustment steps); its replay changes pixels at both revisions. A fresh planner producing a different program is observed; why it generated that program cannot be causally assigned to one landed commit from these receipts.
+
+## Change and decisions
+
+Implementation commit: `ace2920c1692527d915f0d395c57b879a31f210d`.
+
+- `src/lib/automation/generalImage/measuredVerification.ts:1049`: fail the existing effect check when a layer's editable matte is empty AND the entire result is byte-unchanged with no reframe. The existing memoized whole-output comparison makes this an evidence-triggered repair; mixed useful edits and geometry remain eligible.
+- `src/lib/automation/generalImage/layerProgramCopy.ts:61`: explain the empty edit area in ordinary words.
+- `scripts/engine-eval/p02KeepReplay.test.ts:28`: explicit saved census5/census6 P02 source, program and atlas paths exercise actual matte resolution, progressive rendering, measured checks and native Keep rendering. These tests skip when those external archives are absent; the integrator must retain the named files to execute them.
+- `src/automationRuntime/generalImage/generalImageTaskController.emptyMatte.test.ts:14`: actual controller repair followed by native canvas-host publication; refusal cannot become keepable, successful repair agrees with preview and preserves protected pixels, one History entry and exact Undo.
+- `src/lib/automation/generalImage/measuredVerification.test.ts:409`: reliable/unreliable empty-matte cases and mixed-edit/reframe controls.
+
+Decision: an entirely unchanged empty edit is an effect failure, not a new selection permission. Use `about: what` so existing effect repair can propose a real operation without automatically expanding the permitted area; protection, publication authority, provider defaults and spending rules are unchanged.
+
+This general mechanism applies to any adjustment/patch whose requested area is erased by selection/protection. It does not tune blur parameters or grounding to lockers, change renderer bytes, drop protection, or claim to reconstruct lost detail.
+
+## Verification
+
+- Failing first: saved-input replay before the change: 1 passed, 1 failed (empty census6 result was not fast-failed). The same assertion fails on exported bdaa4cb97: 1 passed, 1 failed; progressive/preview/native hashes are identical between revisions.
+- Targeted final check: 3 files, 31 tests passed. In saved census5 replay `adaptResolveMatteForRunner` is invoked four times, measured verification once, two native steps; in census6 it is invoked twice, measured verification once, zero native steps. Empty-area guard fires for census6 and not census5. Census5 replay preview/native SHA-256 is `e7cd33f9beacca612d946ab66af79ca14cc6dac26f0ea0a42997327ffce07473` at both revisions.
+- Deliberate publication-guard break/restore: removing only the new guard fails both controller tests. Restoring the exact source returns 2/2 passing. Controller counters show one repair in each case, zero publications on refusal and one on valid repair; no image-provider calls.
+- Preview/native/measured regression files: **111 passed across three files**, including 1000 px and 4000 px protected-edge Keep tests.
+- Whole required folders: `src/automationRuntime/generalImage` and `scripts/generalImageWorker`: **211 passed / 1 skipped files; 2,874 passed / 6 skipped tests; 66.42 seconds**.
+- `methodLocalCatalog.test.ts`: **10 passed**. No capability pin or saved-Look digest change; no pinned rendering implementation changed.
+- `npm run typecheck`: passed. `npm run typecheck:scripts`: passed.
+- `npm run engine:guards -- packing`: **11 passed / 14 filtered-out tests**, two files. No worker packed-program changes, no extra model stage added to successful drafts. A newly detected no-op can use the already-budgeted repair turn; no latency gain is claimed.
+- Browser: one Chromium worker, 1440 x 900, real mouse Connect/Use Current Photo and keyboard Enter on Start, actual panel + controller with a synthetic local worker. The changed empty-area explanation is visible, zero Keep buttons, zero page errors; screenshot at `~/.gimpshop-tools/paid-receipts/p02keep/browser-empty-edit.png`. This is a UI/controller check, not a real-photo quality verdict; no layout change. Browser/server stopped.
+- Live wrapper dry rehearsal: one P02, phase ready, zero calls/spend; this exercises the offline evaluator fixture, NOT the saved broken planner program. Six capture/disk helper tests pass. Disk floors are 3 GiB to start and 1.5 GiB to stop.
+
+The supplied 54-program identity bank was not located via explicit known prepared paths; no fixture/baseline directory was searched. This lane used its two named saved-program replays plus measured/preview/native and runtime tests. This establishes byte parity for those saved programs, not all 54; census5's saved query write-scope resources are not fully archived, so its result is explicitly a program/atlas replay rather than reconstruction of every original grounding side channel. Tests that enumerate photo folders (`projectMethodShare.test.ts`, `methodLocalCapabilityParity.test.ts`) remain integrator-only and were not run.
+
+## Pre-mortem outcomes and limits
+
+Item 12 caught a real design hazard during development: classifying the empty target as `about: where` invoked automatic ring expansion and fabricated a changed draft. The controller regression exposed it; the committed change uses effect repair and never takes that expansion path. Item 2 also mattered: source/atlas/program replay disproved the assumed improved preview; no pixels were recovered by the fix.
+
+No held-out directory was listed or read. No paid call has run in this turn. No photo-derived file is committed. No ADR, changelog, PLAN, pin, lint, build or full landing gate was produced. No source/spec file remains knowingly broken; the generic unsupported-request banner still suggests text/image tools even for this empty adjustment, a separate existing copy issue.
+
+## Live handoff
+
+One P02 default-route request, hard cap $0.50 enforced by the existing evaluator reservation ledger, no altered hold or retry policy. Planner/critic use the same `codex-cli/gpt-6.2-sol` route as census6; OpenAI image service remains available by the shipping default. The observer records empty-area guard hits without changing routing. This one request is a routing/Keep smoke, not a statistical quality experiment; no confidence interval or quality gain is asserted.
+
+The scheduler command pins the final receipt commit and calls `.tmp/p02keep/benchmark.sh` directly. Its exit trap copies the entire output/raw responses to `~/.gimpshop-tools/paid-receipts/p02keep/p02keep-live/` with `cp -cR`. Final READY/BLOCKED awaits that result and review; this report intentionally remains BLOCKED meanwhile.
+

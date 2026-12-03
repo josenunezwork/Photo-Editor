@@ -1,0 +1,12 @@
+{
+  "calls": 2,
+  "phase": "unsupported",
+  "summary": "There is no editable area left after applying the selection and protection. Check which parts should change and which should stay unchanged.",
+  "candidates": 0,
+  "unmet": [
+    "There is no editable area left after applying the selection and protection. Check which parts should change and which should stay unchanged."
+  ],
+  "body": "Engine\nUnsupported request\nBack to Ask\nWhat Ask is doing\nCouldn’t finish\nLighten the photo while protecting the same area.Couldn’t finish\n\nWorth checking\n\nThere is no editable area left after applying the selection and protection. Check which parts should change and which should stay unchanged.\n\nThe engine couldn’t make this with the tools on this device. New lettering, logos and objects need the image service, which is off for this request. To add text yourself, use the Text tool.\n\nChange the Request\nDownload Diagnostic\nDetails\nDiscard\nDirection for this request\nSend\n\nUnsupported request The engine could not make this change.",
+  "errors": [],
+  "keepButtons": 0
+}

@@ -1,0 +1,14 @@
+✔ archives only image reply bytes and preserves the original fetch and readable response (10.952083ms)
+✔ rejects a path containing a forbidden split marker (0.123791ms)
+✔ streams the first provider chunk without waiting for the archive to finish (1.765959ms)
+✔ records the HTTP status without retaining an error body (0.785833ms)
+✔ separates the start and halt floors (0.265166ms)
+✔ refuses forbidden paths before opening them (0.173916ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 82.402542
