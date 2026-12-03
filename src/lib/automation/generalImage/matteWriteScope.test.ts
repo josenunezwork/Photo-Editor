@@ -318,7 +318,7 @@ describe('protectedMarkWriteScope and layerWriteScope host-surface admission', (
     expect(pixelAt(nativeAllowed, nativeRoi, 97, 40)).toBe(0);
   });
 
-  it('(g) keeps paidMarkWriteScope output byte-identical to main', () => {
+  it('(g) admits the paid host surface while excluding protected detail', () => {
     const atlas = makeSyntheticAtlas(working, [
       { id: 'mark', kind: 'mark', rect: { x: 10, y: 10, width: 40, height: 25 } },
       { id: 'product', kind: 'product', rect: { x: 10, y: 0, width: 34, height: 100 } },
@@ -333,17 +333,8 @@ describe('protectedMarkWriteScope and layerWriteScope host-surface admission', (
     ] as const) {
       const { program, layer } = makeProgram(source);
       const paid = paidMarkWriteScope(program, layer, atlas, [permission])('working', fullRoi);
-      // Compare against exact pre-change baseline semantics: layerWriteScope without markTarget,
-      // protectedMarkWriteScope(..., true) without admitHostSurface, and permission.
-      const baseWrite = matteWriteScope(layer.where, atlas)?.('working', fullRoi);
-      const baseProtected = protectedMarkWriteScope(layer.where, atlas, true)!('working', fullRoi);
-      const expected = new Uint8Array(fullRoi.width * fullRoi.height);
-      for (let i = 0; i < expected.length; i++) {
-        expected[i] = Math.min(baseWrite?.[i] ?? 255, baseProtected[i]!, permission.alpha[i]!);
-      }
-      expect(paid).toEqual(expected);
-      // On the straddling product P, paidMarkWriteScope still subtracts P.
-      expect(pixelAt(paid, fullRoi, 20, 20)).toBe(0);
+      expect(pixelAt(paid, fullRoi, 24, 20)).toBe(255);
+      expect(pixelAt(paid, fullRoi, 17, 17)).toBe(0);
       expect(pixelAt(paid, fullRoi, 46, 20)).toBe(255);
     }
   });

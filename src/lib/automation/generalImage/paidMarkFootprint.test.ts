@@ -53,3 +53,18 @@ it('keeps a clean letter counter and same-ink product trim outside the grounded 
   for (let y = 17; y < 27; y++) for (let x = 17; x < 27; x++) expect(alpha[y * width + x]).toBe(0);
   for (let y = 14; y < 30; y++) expect(alpha[y * width + 32]).toBe(0);
 });
+
+
+it('separates reliable detail clipping with hard exclusions taking precedence', () => {
+  const width = 20, height = 20;
+  const fittedMark = new Uint8Array(width * height).fill(255);
+  const source = new Uint8Array(width * height * 4).fill(255);
+  const permission = new Uint8Array(width * height).fill(255);
+  const protectedClipAllowed = new Uint8Array(width * height);
+  protectedClipAllowed.fill(255, 0, 15);
+  permission.fill(0, 10, 15);
+  const result = completePaidMarkFootprint({ width, height, fittedMark, source, permission, protectedClipAllowed });
+  expect(result.protectedClippedPixels).toBe(10);
+  expect(result.clippedMarkPixels).toBe(5);
+  expect(result.alpha.slice(0, 15)).toEqual(new Uint8Array(15));
+});
