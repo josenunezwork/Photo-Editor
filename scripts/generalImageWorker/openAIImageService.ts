@@ -1,3 +1,4 @@
+import { flattenProviderAlpha } from './providerAlpha';
 import { assertSourceFrame } from './paidCarrierFrameCheck';
 import { archivePaidProviderInputs, archivePaidProviderResponse } from './paidResponseArchive';
 import { Buffer } from 'node:buffer';
@@ -234,7 +235,7 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
     const resolvedPatchKind = request.patchKind ?? detectPaidPatchKind(request.prompt);
     const configuredCap = options.maxCostMicrosPerCall;
     if (!finiteInteger(request.maxCostMicros, 1, Number.MAX_SAFE_INTEGER)) throw new ImageServiceFailure('input', 'notSent', 'The image service request cannot reserve its disclosed cost ceiling.');
-    const { geometry, sourcePixels, localMask, focus, carrierWidth, carrierHeight, windowSource, windowMask, uploadMask, requestedQuality, streamPartials, form, referenceSizes, providerImageBytes } =
+    const { geometry, sourcePixels, localMask, focus, carrierWidth, carrierHeight, windowSource, windowMask, uploadSource, uploadMask, requestedQuality, streamPartials, form, referenceSizes, providerImageBytes } =
       await runWorkerRaster(signal, async () => {
         const geometry = imageEditGeometry(request.source.width, request.source.height);
         const sourcePixels = decodeGeneralImagePixels(request.source);
@@ -282,7 +283,7 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
         const referenceSizes = appendApprovedReferences(form, request);
         const providerImageBytes = [...form.getAll('image[]'), form.get('mask')]
           .reduce<number>((total, entry) => total + (entry instanceof Blob ? entry.size : 0), 0);
-        return { geometry, sourcePixels, localMask, focus, carrierWidth, carrierHeight, windowSource, windowMask, uploadMask, requestedQuality, streamPartials, form, referenceSizes, providerImageBytes };
+        return { geometry, sourcePixels, localMask, focus, carrierWidth, carrierHeight, windowSource, windowMask, uploadSource, uploadMask, requestedQuality, streamPartials, form, referenceSizes, providerImageBytes };
       }).catch(error => {
         if (error instanceof PaidPatchSubjectError) throw new ImageServiceFailure('input', 'notSent', error.message, undefined, 'invalid-input');
         throw error instanceof ImageServiceFailure ? error : new ImageServiceFailure('unknown', 'notSent');
@@ -294,6 +295,7 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
       ? { source: windowSource, mask: windowMask, width: focus.width, height: focus.height }
       : { source: sourcePixels, mask: localMask, width, height };
     const compose = (candidate: Uint8Array) => {
+      const providerAlphaPixels = flattenProviderAlpha(candidate, uploadSource);
       if (!focus) assertSourceFrame(candidate, sourcePixels, width, height, geometry);
       const mapping = focus?.mapping ?? null;
       const transported = mapping ? prepareGeminiFullFrame(target.source, mapping) : null;
@@ -307,12 +309,13 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
           padX: geometry.x, padY: geometry.y, requireFarAgreement: request.cropOnly,
         }) : null;
         const frame = registration?.pixels ?? cropAndRestore(candidate, sourcePixels, null, width, height, geometry);
-        return composePaidCarrierResult({
+        const composed = composePaidCarrierResult({
           frame, source: sourcePixels, mask: localMask, width, height, target, focus,
           fullFrame: true, gateMode: 'report', targetRects: requestTargetRects(request), prompt: request.prompt, ...(resolvedPatchKind ? { patchKind: resolvedPatchKind } : {}), regionalPatch: request.cropOnly,
           registrationReference, carrierRegistration: registration,
           checkpoint: () => signal.throwIfAborted(),
         });
+        return { ...composed, providerAlphaPixels };
       } finally {
         transported?.fill(0);
         registrationReference?.fill(0);
@@ -529,7 +532,7 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
         const composed = compose(decoded.data);
         const pixels = encodeGeneralImagePixels(width, height, composed.pixels);
         if (pixels === null) throw new ImageServiceFailure('invalid', 'sent', 'The image service returned invalid pixel data.');
-        const baseMeasurements = capPaidCarrierMeasurements({ ...(focus ? { ...geminiFocusWindowMeasurements(focus), cropWidth: focus.width, cropHeight: focus.height } : {}), providerImageBytes, ...composed.measurements }, usage && actual !== null ? 30 : 32);
+        const baseMeasurements = { ...capPaidCarrierMeasurements({ ...(focus ? { ...geminiFocusWindowMeasurements(focus), cropWidth: focus.width, cropHeight: focus.height } : {}), providerImageBytes, ...composed.measurements }, usage && actual !== null ? 29 : 31), providerAlphaPixels: composed.providerAlphaPixels };
         const result: GeneralImageServiceResult = {
           pixels,
           summary: composed.facts ? `External image-edit candidate received. ${composed.facts}` : 'External image-edit candidate received.',
@@ -553,6 +556,7 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
       throw wrapped;
     } finally {
       clearTimeout(upstreamTimer);
+      uploadSource.fill(0);
       windowSource?.fill(0);
       windowMask?.fill(0);
     }
