@@ -14,6 +14,11 @@ import * as prepareMarkGuard from './prepareMarkGuard';
 import type { ImageRow } from './report';
 import { runCatalogue } from './run';
 import { builtinStages } from './stages';
+import { parseArgs } from './args';
+import { SRGB_PROFILE } from '@/lib/image/documentColorSettings';
+import { checkMarketplaceImage, MARKETPLACE_PROFILES } from '@/lib/marketplace';
+import { frameSubjectOnBackground } from '@/lib/selection/subjectBackgroundFill';
+import { NO_HARDWARE_EVIDENCE } from './hardwareTone';
 
 const fixtures = resolve('scripts/catalogue/fixtures');
 const fixturePath = (name: string) => batchInput(join(fixtures, name));
@@ -603,3 +608,166 @@ it.each([false, true])('keeps fallback cleans out of shared tone analysis (hardw
     await rm(root, { recursive: true, force: true });
   }
 }, 180_000);
+
+const parallelFrame: editorSession.CatalogueEditorSession['renderCandidate'] = async input => {
+  const source = await decodeSource(Buffer.from(input.bytes));
+  const subject = new Uint8Array(source.width * source.height);
+  for (let y = 80; y < 240; y++) subject.fill(255, y * source.width + 80, y * source.width + 200);
+  const renderedSizes: editorSession.RenderedSizePayload[] = [];
+  for (const size of input.sizes) {
+    const { continuation, evidence } = await framing.runPresentationFrame({
+      source, sourceSha256: input.cacheKey, subject, ...size,
+      margin: input.margin, background: [255, 255, 255], shadow: 'remove', toneSync: 'preserve', mark: input.markBinding,
+      render(raster, plan) {
+        const evidence = frameSubjectOnBackground({
+          ...raster, rgba: raster.data, subjectAlpha: subject, shadow: 'none',
+          targetSize: plan, targetFill: 1 - 2 * input.margin,
+        });
+        return { raster: { width: evidence.width, height: evidence.height, data: evidence.rgba }, evidence };
+      },
+    });
+    const profile = MARKETPLACE_PROFILES.shopify;
+    const checked = checkMarketplaceImage({
+      output: { width: size.width, height: size.height, data: evidence.rgba }, alpha: evidence.alpha,
+      resampledSource: evidence.resampledSource, profiles: [profile],
+    });
+    renderedSizes.push({
+      ...size, continuation, rgba: evidence.rgba, canvasAlpha: evidence.alpha, shadowFootprint: evidence.shadowFootprint,
+      marketplaceOutput: {
+        profileId: profile.id, path: size.name, format: 'png', presetHash: input.cacheKey,
+        metrics: checked.metrics, verdict: checked.verdicts[0]!,
+      },
+    });
+  }
+  return {
+    width: source.width, height: source.height, sizes: renderedSizes, colorProfile: SRGB_PROFILE,
+    segmentationStatus: 'ok', segmentationReason: null, cutoutMethod: 'alpha-input', sourceBorderContact: 0,
+    sourceCutoutCoverage: null, sourceCutoutNormBbox: null, sourceEnvelope: null,
+    timingsMs: { decodeMs: 0, cutoutMs: 0, gpuRefineMs: 0, toneMs: 0, compositeMs: 0 },
+  };
+};
+
+async function parallelFixture(root: string) {
+  const fixture = await catalogueFixture(root, []);
+  const spec = JSON.parse(await readFile(fixture.options.spec, 'utf8'));
+  await writeFile(fixture.options.spec, JSON.stringify({ ...spec, mark: null, blockingQc: [],
+    sizes: [{ name: 'shop', width: 64, height: 64 }], stages: { separation: 'editor', tone: 'match' } }));
+  const names = Array.from({ length: 6 }, (_, i) => `parallel-${i}.png`);
+  for (const [index, name] of names.entries()) {
+    const data = new Uint8Array(320 * 320 * 4).fill(255);
+    for (let y = 80; y < 240; y++) for (let x = 80; x < 200; x++) data.set([40 + index * 10, 70, 90, 255], (y * 320 + x) * 4);
+    await writeFile(join(fixture.options.assets, name), encodeRgba8Png({ width: 320, height: 320, data }));
+  }
+  await fixture.writeListings(names.map(path => ({ id: path, title: 'Product', images: [{ path }] })));
+  return fixture.options;
+}
+
+function parallelSessions(reverse: boolean, failName?: string) {
+  const analysis = new Map<string, number>();
+  const names = new Map<string, string>();
+  const rendered: { name: string; session: number }[] = [];
+  const closed: number[] = [], completed: string[] = [];
+  let created = 0, active = 0, peak = 0;
+  const waiting: (() => void)[] = [];
+  const rendezvous = async () => {
+    if (!reverse || created !== 3) return;
+    await new Promise<void>(resolve => {
+      waiting.push(resolve);
+      if (waiting.length === 3) for (const release of waiting.splice(0).reverse()) release();
+    });
+  };
+  vi.spyOn(editorSession, 'verifyHeadlessEditorAvailable').mockResolvedValue();
+  vi.spyOn(editorSession, 'startSupervisedCatalogueEditorSession').mockImplementation(async () => {
+    const session = created++;
+    let busy = false;
+    const invoke = async <T>(fn: () => Promise<T>): Promise<T> => {
+      expect(busy).toBe(false);
+      busy = true; active++; peak = Math.max(peak, active);
+      try { await rendezvous(); return await fn(); }
+      finally { busy = false; active--; }
+    };
+    return {
+      startupMs: 0,
+      analyzeSource: input => invoke(async () => {
+        analysis.set(input.cacheKey, session);
+        names.set(input.cacheKey, input.fileName);
+        return { width: 320, height: 320, originalWidth: 320, originalHeight: 320,
+          colorProfile: SRGB_PROFILE, segmentationStatus: 'ok', segmentationReason: null,
+          cutoutMethod: 'alpha-input', sourceBorderContact: 0, sourceEnvelope: null,
+          toneSample: { id: input.fileName, subjectLuminance: 0.3, neutralPoint: [1, 1, 1],
+            neutralSource: 'identity', p99ChannelLinear: 0.8, sampledPixels: 100 },
+          ...(input.hardwareTone ? { anchorEvidence: NO_HARDWARE_EVIDENCE } : {}),
+          timingsMs: { decodeMs: 0, cutoutMs: 0 } };
+      }),
+      renderCandidate: input => invoke(async () => {
+        rendered.push({ name: input.cacheKey, session });
+        if (names.get(input.cacheKey) === failName) throw new Error('row-scoped synthetic render failure');
+        const result = await parallelFrame(input);
+        completed.push(input.fileName);
+        return result;
+      }),
+      close: async () => { closed.push(session); },
+    };
+  });
+  return { analysis, rendered, closed, completed, stats: () => ({ created, peak }) };
+}
+
+it.each([false, true])('parallel prepare preserves artifacts and affinity under reversed completion (hardware %s)', async hardware => {
+  const root = refuseHeldOutPath(await mkdtemp('.tmp/catalogue-parallel-'));
+  try {
+    const options = await parallelFixture(root);
+    const clock = () => vi.spyOn(performance, 'now').mockReturnValue(100);
+    clock();
+    const serial = parallelSessions(false);
+    await runCatalogue({ ...options, concurrency: 1, ...(hardware ? { hardwareTone: true as const } : {}) }, () => {});
+    expect(serial.rendered).toHaveLength(6);
+    const artifacts = ['manifest.json', 'tone-plan.json', 'tone-references.json', 'rows.ndjson'];
+    const before = await Promise.all(artifacts.map(name => readFile(join(options.out, name))));
+    vi.restoreAllMocks(); clock();
+    const parallel = parallelSessions(true);
+    const out = join(root, 'parallel');
+    await runCatalogue({ ...options, out, concurrency: 3, ...(hardware ? { hardwareTone: true as const } : {}) }, () => {});
+    expect(parallel.stats()).toEqual({ created: 3, peak: 3 });
+    expect(parallel.closed.sort()).toEqual([0, 1, 2]);
+    expect(parallel.rendered).toHaveLength(6);
+    for (const render of parallel.rendered) expect(render.session).toBe(parallel.analysis.get(render.name));
+    for (const [index, name] of artifacts.entries()) expect(await readFile(join(out, name)), name).toEqual(before[index]);
+  } finally { vi.restoreAllMocks(); await rm(root, { recursive: true, force: true }); }
+}, 30_000);
+
+it('parallel prepare continues after a row-scoped failure and resumes a durable prefix', async () => {
+  const root = refuseHeldOutPath(await mkdtemp('.tmp/catalogue-parallel-resume-'));
+  try {
+    const options = await parallelFixture(root);
+    vi.spyOn(performance, 'now').mockReturnValue(100);
+    parallelSessions(false, 'parallel-1.png');
+    const baseline = (await runCatalogue({ ...options, concurrency: 1 }, () => {}))!;
+    expect(baseline.rows.filter(row => row.status === 'error')).toHaveLength(1);
+    vi.restoreAllMocks(); vi.spyOn(performance, 'now').mockReturnValue(100);
+    const sessions = parallelSessions(false, 'parallel-1.png');
+    const append = BatchJournal.prototype.append;
+    let appends = 0;
+    const journal = vi.spyOn(BatchJournal.prototype, 'append').mockImplementation(async function (row) {
+      if (appends++ === 2) throw new Error('simulated publication interruption');
+      await append.call(this, row);
+    });
+    const out = join(root, 'interrupted');
+    await expect(runCatalogue({ ...options, out, concurrency: 3 }, () => {})).rejects.toThrow('simulated publication interruption');
+    expect(sessions.stats().created).toBe(3);
+    expect(sessions.closed.sort()).toEqual([0, 1, 2]);
+    expect((await readFile(join(out, 'rows.ndjson'), 'utf8')).trim().split('\n')).toHaveLength(2);
+    journal.mockRestore();
+    const resumed = (await runCatalogue({ ...options, out, concurrency: 1, resume: true }, () => {}))!;
+    // A failed row is retried; complete attempts retain their original relative evidence paths.
+    expect(resumed.rows.map(row => [row.imageId, row.status, row.approvedForRelease, row.outputs.map(output => output.sha256)]))
+      .toEqual(baseline.rows.map(row => [row.imageId, row.status, row.approvedForRelease, row.outputs.map(output => output.sha256)]));
+  } finally { vi.restoreAllMocks(); await rm(root, { recursive: true, force: true }); }
+}, 30_000);
+
+it('prepare concurrency accepts integers 1 through 8 and rejects invalid values', () => {
+  const args = ['--listings', 'l.json', '--assets', 'assets', '--spec', 's.json', '--out', 'out', '--local-only', '--on-error', 'report-and-continue'];
+  for (const value of ['1', '3', '8']) expect(parseArgs([...args, '--concurrency', value])).toMatchObject({ concurrency: Number(value) });
+  for (const value of ['0', '9', '1.5', '-1', 'NaN', 'Infinity', '3x']) expect(() => parseArgs([...args, '--concurrency', value])).toThrow();
+  expect(() => parseArgs([...args, '--concurrency'])).toThrow();
+  expect(() => parseArgs([...args, '--concurrency', '2', '--concurrency', '3'])).toThrow();
+});
