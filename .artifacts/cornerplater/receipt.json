@@ -158,7 +158,7 @@
   },
   "status": "offline-qualified-live-pending",
   "imageSpendMicros": 0,
-  "liveSubmitted": false,
+  "liveSubmitted": true,
   "noBroaderQualityClaim": true,
   "sourceCommit": "09a03ae22",
   "testCommit": "be921fd5a",
@@ -178,5 +178,17 @@
     "phase": "ready",
     "spendMicros": 0,
     "node": "24.20.0"
-  }
+  },
+  "liveAttempts": [
+    {
+      "jobId": "d3bb45e17491408fab6dfbd97d1faf4e",
+      "exit": 1,
+      "phase": "worker-startup",
+      "tasksRun": 0,
+      "settledMicros": 0,
+      "heldMicros": 0,
+      "reason": "Explicit --compute-slots 1 conflicts with the existing shared host compute limit.",
+      "correction": "Omit --compute-slots and inherit the existing host pool; same budget ledger and cap."
+    }
+  ]
 }

@@ -83,9 +83,13 @@ Backdrop-part fills do not inherit shadow edge protection. Shadows stay protecte
 
 The corrected single-task harness dry run produced an actual evaluation receipt: 1 trial, ready, zero paid calls and $0 settled, under Node 24.20.0. The dry-run worker was stopped by the evaluator.
 
+## Live startup receipt
+
+Bench job `d3bb45e17491408fab6dfbd97d1faf4e` exited 1 before worker pairing. The explicit `--compute-slots 1` override conflicted with an occupied host pool using another limit (`computePool.ts:74`). No A03 task ran, no provider dispatch occurred, and the shared ledger has $0 settled, $0 held and no entries. The corrected command omits this flag, allowing the constructor to inherit the occupied pool's limit. Concurrency remains one task; the $1.00 ledger, source, provider routes and product code are unchanged. This shared-resource configuration failure is an additional pre-mortem outcome. Raw scheduler stdout/stderr/result are archived in `bench-startup-failure/` under the permanent evidence root.
+
 ## Pending and limits
 
-Live A03 and real-browser output review remain pending. No paid run has yet been submitted and spend is $0. No broad or held-out quality gain, 52-case census, 12 MP photographic judgment, or editor browser Keep/Undo is claimed; the explicitly named development photos are 1000 ×1000 and the large native tests are synthetic. No dependencies, ADR, changelog, PLAN, index or pin edits were added. Nothing was pushed.
+Live A03 and real-browser output review remain pending. The first paid-capable bench submission stopped at worker startup before pairing; no task or provider request ran and spend is $0. A corrected submission is pending against the same ledger. No broad or held-out quality gain, 52-case census, 12 MP photographic judgment, or editor browser Keep/Undo is claimed; the explicitly named development photos are 1000 ×1000 and the large native tests are synthetic. No dependencies, ADR, changelog, PLAN, index or pin edits were added. Nothing was pushed.
 
 Permanent evidence root: `/Users/josenunez/.gimpshop-tools/paid-receipts/cornerplate/cornerplater-3ce8f6c96/`.
 
