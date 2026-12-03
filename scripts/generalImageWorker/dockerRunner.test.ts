@@ -73,7 +73,7 @@ function fakeDocker(options: { holdCreate?: boolean; holdStart?: boolean; holdRe
                 oomIds.add(id);
                 stdout.end();
                 child.emit('close', 137);
-              } else if (options.firstFrame === 'flood') child.stderr.write(Buffer.alloc(25 * 1024 * 1024));
+              } else if (options.firstFrame === 'flood') child.stderr.emit('data', Buffer.alloc(25 * 1024 * 1024));
               return;
             }
             const answer = JSON.stringify({
