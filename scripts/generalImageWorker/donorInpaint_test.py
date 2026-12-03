@@ -16,7 +16,54 @@ from donorInpaint import (
 )
 
 
+def _fixture_cabinet(noise=9, shadow=25, plain=False):
+    h,w=280,150
+    yy,xx=np.mgrid[:h,:w]
+    rng=np.random.default_rng(17)
+    luma=178+0.04*xx+0.02*yy+rng.normal(0,noise,(h,w))
+    for i,y in enumerate((10,52,94,136,190,232,274)):
+        luma[y:y+2,20:132]=65
+        if not plain and y+30<h:
+            luma[y+10:y+20,48:65]=40
+            luma[y+12:y+18,50+2*(i%4):53+2*(i%4)]=220
+            luma[(yy-y-16)**2+(xx-99)**2<36]=45
+    luma[:,20:23]=60; luma[:,129:132]=60
+    truth=np.full((h,w,4),255,np.uint8)
+    truth[...,:3]=np.clip(np.rint(luma[...,None]),0,255)
+    mask=(yy>=142)&(yy<174)&(xx>=38)&(xx<116)&((yy%8<4)|(xx%29<3))
+    marked=truth.copy()
+    shade=ndimage.gaussian_filter(mask.astype(float),3)*shadow
+    marked[...,:3]=np.clip(marked[...,:3].astype(float)-shade[...,None],0,255)
+    marked[mask,:3]=np.rint(.6*marked[mask,:3]+.4*np.array([235,35,45]))
+    return marked,mask,truth
+
+
 class DonorInpaintTest(unittest.TestCase):
+    def test_refuses_high_mae_single_donor_copying_foreign_door_tag_and_lock(self):
+        marked, mask, _ = _fixture_cabinet()
+        for verified in (True, False):
+            with self.subTest(require_verified=verified):
+                result = donor_inpaint(marked, mask, enable_rectification=False, require_verified=verified)
+                m = result["measurements"]
+                self.assertEqual(m["donorConsensusCount"], 1)
+                self.assertGreater(m["donorRingMae"], 8.5)
+                self.assertEqual(m["donorApplied"], 0, m)
+                self.assertEqual(m["donorVerified"], 0)
+                np.testing.assert_array_equal(result["pixels"], marked)
+
+    def test_allows_high_mae_single_donor_on_plain_panel_without_islands(self):
+        marked, mask, _ = _fixture_cabinet(plain=True)
+        excluded = np.ones(mask.shape, dtype=bool)
+        excluded[100:240] = False
+        result = donor_inpaint(marked, mask, donor_exclusion=excluded, enable_rectification=False)
+        m = result["measurements"]
+        self.assertEqual(m["donorConsensusCount"], 1)
+        self.assertGreater(m["donorRingMae"], 8.5)
+        self.assertEqual(m["donorApplied"], 1, m)
+        self.assertEqual(m["donorVerified"], 1)
+        np.testing.assert_array_equal(result["pixels"][~mask], marked[~mask])
+        np.testing.assert_array_equal(result["pixels"][..., 3], marked[..., 3])
+
     def test_fractional_donor_rejects_a_single_excluded_tap(self):
         invalid = np.zeros((8, 8), dtype=bool)
         invalid[4, 4] = True
