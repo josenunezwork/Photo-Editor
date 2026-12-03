@@ -75,3 +75,22 @@ it('delivers overlapping same-document refusals to their own request callbacks w
   expect(askReason).toHaveBeenCalledExactlyOnceWith('more-than-one-product');
   expect(selectReason).toHaveBeenCalledExactlyOnceWith(null);
 });
+
+it('routes opt-in scene evidence to the requesting cutout only', async () => {
+  vi.stubGlobal('Worker', FakeWorker);
+  const { runSubjectCutoutWorker } = await import('./subjectCutoutWorkerClient');
+  const source = { width: 2, height: 2, documentId: 'shared-photo', rgba: new Uint8Array(16) };
+  const report = vi.fn(), signal = new AbortController().signal;
+  const ordinary = runSubjectCutoutWorker(source, signal);
+  const catalogue = runSubjectCutoutWorker(source, signal, undefined, undefined, report);
+  const worker = FakeWorker.instances[0]!;
+  const [ordinaryRequest, catalogueRequest] = worker.postMessage.mock.calls.map(call => call[0]);
+  expect(ordinaryRequest).not.toHaveProperty('reportBusyScene');
+  expect(catalogueRequest).toHaveProperty('reportBusyScene', true);
+  const scene = { variedBackdrop: true, contrastFrameContact: 0.12, studioBorder: false };
+  worker.onmessage!({ data: { id: ordinaryRequest!.id, ok: true, result: null, busyScene: scene } } as MessageEvent);
+  expect(report).not.toHaveBeenCalled();
+  worker.onmessage!({ data: { id: catalogueRequest!.id, ok: true, result: null, busyScene: scene } } as MessageEvent);
+  await Promise.all([ordinary, catalogue]);
+  expect(report).toHaveBeenCalledExactlyOnceWith(scene);
+});

@@ -26,6 +26,7 @@ import { Sam31Runner } from '../generalImageWorker/sam31Runner';
 import type { LocalObjectModelPorts } from '@/lib/segmentation/localObjectSubject';
 import { openLocalObjectModel } from '../marketplaceBatch/localObjectModel';
 import { openNodeCapabilitySandbox } from './capabilityNodeSandbox';
+import { hasLifestyleSceneEvidence, LIFESTYLE_SOURCE_HOLD } from './lifestyleSource';
 
 export function reportMethodExecutionError(error: unknown): void {
   if (process.env.NODE_ENV === 'development') console.error('Method failed unexpectedly.', methodErrorDiagnostic(error));
@@ -91,6 +92,7 @@ export async function resolveCatalogueSubject(
     readonly capabilitySessions?: ReadonlyMap<string, LocalMethodCapabilitySessionHandle>;
     readonly openCapabilitySandbox?: CapabilitySandboxFactory;
   },
+  onSceneEvidence?: NonNullable<Parameters<typeof resolveMethodSubject>[2]>['onSceneEvidence'],
 ): Promise<{ evidence: Evidence; record: SubjectAdmissionRecord } | null> {
   const parsed = parseStoredGeneralImageMethodDefinition(method);
   if (!parsed || parsed.schema !== 'general-image-method-v6') return null;
@@ -118,6 +120,7 @@ export async function resolveCatalogueSubject(
   return resolveMethodSubject(artifact, source, {
     segmenter,
     subjectOverride,
+    onSceneEvidence,
     getObjectModel: objectModel ? () => objectModel : undefined,
     ...(capabilityOptions?.capabilitySessions ? { capabilitySessions: capabilityOptions.capabilitySessions } : {}),
     ...(capabilityOptions?.openCapabilitySandbox ? { openCapabilitySandbox: capabilityOptions.openCapabilitySandbox } : {}),
@@ -127,6 +130,7 @@ export async function resolveCatalogueSubject(
 export type CatalogueFramingFallback = 'smaller-frame' | 'keep-size';
 
 type CatalogueMethodResult = LocalMethodResult & {
+  readonly holdReason?: typeof LIFESTYLE_SOURCE_HOLD;
   readonly receipt: LocalMethodResult['receipt'] & { readonly subjectAdmission?: SubjectAdmissionRecord };
   readonly framingFallback?: {
     readonly kind: CatalogueFramingFallback;
@@ -137,6 +141,7 @@ type CatalogueMethodResult = LocalMethodResult & {
 /** Detached candidates only. Delivery and native project serialization belong to the explicit CLI destination path. */
 export async function prepareCatalogueMethod(input: CatalogueMethodInput): Promise<CatalogueMethodResult | {
   readonly framingFallback?: never;
+  readonly holdReason?: never;
   readonly status: 'needs-check'; readonly receipt: { readonly originalByteDigest: string; readonly failures: readonly string[] };
 }> {
   const bytes = input.bytes.slice();
@@ -172,8 +177,10 @@ export async function prepareCatalogueMethod(input: CatalogueMethodInput): Promi
       ...(input.baseline !== undefined ? { baseline: input.baseline } : {}),
       ...(input.onProgramRendered ? { onProgramRendered: input.onProgramRendered } : {}),
     };
+    let lifestyleSource = false;
     const subject = input.subject
-      ? await resolveCatalogueSubject(input.method, sourceWithMark, originalByteDigest, input.subject, input.subjectOverride, capabilityOptions)
+      ? await resolveCatalogueSubject(input.method, sourceWithMark, originalByteDigest, input.subject, input.subjectOverride, capabilityOptions,
+        (scene, hasPerson, frameContact) => { lifestyleSource = hasLifestyleSceneEvidence(scene, hasPerson, frameContact); })
       : null;
     const methodSource: LocalMethodSource = { width: source.width, height: source.height, rgba: source.rgba, identity: originalByteDigest,
       revision: originalByteDigest, originalByteDigest, originalByteLength: bytes.byteLength,
@@ -216,7 +223,10 @@ export async function prepareCatalogueMethod(input: CatalogueMethodInput): Promi
         }
       }
     }
-    return subject ? { ...result, receipt: { ...result.receipt, subjectAdmission: subject.record } } : result;
+    if (!subject) return result;
+    const holdReason = lifestyleSource && result.status === 'needs-check' && subject.evidence.refusalReason
+      && result.receipt.failures.includes(subject.evidence.refusalReason) ? LIFESTYLE_SOURCE_HOLD : undefined;
+    return { ...result, ...(holdReason ? { holdReason } : {}), receipt: { ...result.receipt, subjectAdmission: subject.record } };
   } finally {
     await ownedSessions?.close();
   }

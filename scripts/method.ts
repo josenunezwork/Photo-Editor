@@ -152,7 +152,7 @@ function photoSummary(row: MethodRunRow) {
   return {
     source: row.source,
     status: row.status,
-    reason: row.failures[0] ?? null,
+    reason: row.holdReason ?? row.failures[0] ?? null,
     outputPath: hasPair ? png.path : null,
     ...(row.fallback ? { fallback: row.fallback, outputWidth: row.outputWidth, outputHeight: row.outputHeight } : {}),
     ...(row.outputFill !== undefined ? { outputFill: row.outputFill } : {}),
@@ -354,7 +354,8 @@ async function main() {
     },
   });
   const totals = { methodDigest: receipt.methodDigest, count: receipt.count, written: receipt.written,
-    needsCheck: receipt.needsCheck, keptOwnSize: receipt.keptOwnSize, brandMarks: receipt.brandMarks, providerRequests: 0, providerSpend: 0 };
+    needsCheck: receipt.needsCheck, keptOwnSize: receipt.keptOwnSize, brandMarks: receipt.brandMarks, providerRequests: 0, providerSpend: 0,
+    ...(receipt.holdGroups ? { holdGroups: receipt.holdGroups } : {}) };
   if (json) console.error(`Kept at own size: ${receipt.keptOwnSize}`);
   else console.log(JSON.stringify(totals));
 

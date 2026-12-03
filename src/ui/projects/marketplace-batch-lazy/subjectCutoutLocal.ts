@@ -6,6 +6,7 @@ import {
   guidedMaskIsolatesSingleProduct,
   isBusySceneOrMultiObject,
   segmentBusySceneSubject,
+  type BusySubjectSceneEvidence,
   type SubjectCutoutHint,
   type SubjectCutoutRefusalReason,
 } from '@/lib/marketplace/busySceneCutout';
@@ -37,6 +38,7 @@ export interface ComputeSubjectCutoutOptions {
   readonly retainRuntime?: boolean;
   readonly onFaceGrid?: (face: FaceConfidenceGridV1 | null) => void;
   readonly onRefusalReason?: (reason: SubjectCutoutRefusalReason | null) => void;
+  readonly onBusyScene?: (scene: BusySubjectSceneEvidence) => void;
 }
 
 let retainedRuntime: LocalSegmentationRuntime | null = null;
@@ -280,7 +282,10 @@ export async function computeSubjectCutout(
     }
 
     const candidate = contrastSubjectCutout(sourceBuffer, alpha);
-    if (candidate && !isBusySceneOrMultiObject(sourceBuffer, candidate)) {
+    const busyScene = candidate
+      ? isBusySceneOrMultiObject(sourceBuffer, candidate, options?.onBusyScene)
+      : options?.onBusyScene && isBusySceneOrMultiObject(sourceBuffer, null, options.onBusyScene);
+    if (candidate && !busyScene) {
       const refined = refine(candidate.alpha, candidate);
       signal.throwIfAborted();
       if (maskSanity(refined, pixels).sane) {

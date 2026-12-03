@@ -1,5 +1,6 @@
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { measureMaxSourceEdgeContact } from '@/lib/marketplace/qualification';
+import type { BusySubjectSceneEvidence } from '@/lib/marketplace/busySceneCutout';
 import { upsampleAlpha8Bilinear } from '@/lib/selection/subjectMattePreparation';
 import type { Sam31InteractivePrompts } from '@/lib/segmentation/sam31Protocol';
 import { METHOD_SAM_VERSION, type MethodSamRequest, type MethodSamResponse } from './methodSamProtocol';
@@ -36,6 +37,7 @@ interface MethodSubjectOptions {
   readonly signal?: AbortSignal;
   readonly capabilitySessions?: ReadonlyMap<string, LocalMethodCapabilitySessionHandle>;
   readonly openCapabilitySandbox?: CapabilitySandboxFactory;
+  readonly onSceneEvidence?: (scene: BusySubjectSceneEvidence, hasPerson: boolean, frameContact: number | null) => void;
 }
 
 type Source = Pick<LocalMethodSource, 'width' | 'height' | 'rgba' | 'markEvidence'>;
@@ -227,14 +229,18 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
   runSignal?.throwIfAborted();
   const markCleared = (artifact.logos?.policy === 'remove' || artifact.logos?.policy === 'replace')
     && validatedMark.mark?.onPlainBackground === true;
+  let busyScene = null as BusySubjectSceneEvidence | null;
+  let hasPerson = false;
   const classical = prepared ?? deriveClassicalSubject(cleanSource, anchorClipped, markCleared ? validatedMark.mark : null,
-    options.photoAnalysis?.working(cleanSource, bound.pixelDigest, cleanedPixels ?? null));
+    options.photoAnalysis?.working(cleanSource, bound.pixelDigest, cleanedPixels ?? null),
+    options.onSceneEvidence ? scene => { busyScene = scene; } : undefined);
   const { evidence: initial, working } = classical;
   const classicalReason = initial.reason;
   const outcome = (
     route: string,
     result: Pick<Evidence, 'alpha' | 'confidence' | 'refusalReason' | 'failedCapability'>,
   ) => {
+    if (busyScene) options.onSceneEvidence?.(busyScene, hasPerson, classical.workingAlpha ? initial.borderContact : null);
     let alpha = result.alpha;
     if (alpha && validatedMark.mark?.onPlainBackground) {
       alpha = alpha.slice();
@@ -400,10 +406,13 @@ export async function resolveMethodSubject(artifact: GeneralImageMethodRecipeArt
     for (const noun of EXCLUDED_NOUNS) {
       const response = await text(noun);
       if (response.hasMore) {
+        if (noun === 'person') hasPerson = true;
         attempts.push({ route: 'sam31-text', reason: 'person-or-animal', prompt: noun });
         return refuse('sam31-text', 'person-or-animal');
       }
-      excluded.push(...decode(response).map(entry => toWorking(entry.mask)));
+      const masks = decode(response);
+      if (options.onSceneEvidence && noun === 'person') hasPerson = masks.some(entry => entry.mask.includes(255));
+      excluded.push(...masks.map(entry => toWorking(entry.mask)));
     }
     let failure: Attempt = { route: 'sam31-text', reason: 'subject-prompt-not-found' };
     for (const noun of nouns) {

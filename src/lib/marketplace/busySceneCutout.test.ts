@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { contrastSubjectCutout } from './contrastSubjectCutout';
 import { plainBackgroundCutout } from './plainBackgroundCutout';
 import { isBusySceneOrMultiObject, segmentBusySceneSubject } from './busySceneCutout';
@@ -81,6 +81,21 @@ function paintShopShelfBackdrop(scene: ReturnType<typeof makeCanvas>): void {
 }
 
 describe('busySceneCutout', () => {
+  it('preserves the busy route while distinguishing a bordered studio assortment', () => {
+    const { width, height, data, fillBox } = makeCanvas();
+    fillBox(0, 0, width, height, [252, 252, 252]);
+    fillBox(0, 0, 1, height, [20, 20, 20]);
+    fillBox(40, 40, 90, 170, [140, 70, 60]);
+    fillBox(120, 40, 170, 170, [30, 80, 170]);
+    fillBox(200, 40, 250, 170, [60, 60, 60]);
+    const source = { width, height, data };
+    const contrast = contrastSubjectCutout(source);
+    expect(contrast).not.toBeNull();
+    const report = vi.fn();
+    expect(isBusySceneOrMultiObject(source, contrast, report)).toBe(true);
+    expect(report).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ studioBorder: true }));
+  });
+
   it('cuts out a single central product on a multi-colour plaid tablecloth where plain and 12-bin contrast fail', () => {
     const scene = makeCanvas(300, 220);
     paintPlaidTablecloth(scene);

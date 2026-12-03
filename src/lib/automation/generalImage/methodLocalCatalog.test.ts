@@ -86,8 +86,24 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
     equivalent: '010ef58fe0c2cd0e52fd947655e6bb6c3bccf4fa3b4a909162cd713b165ffd72',
   }],
   ['src/lib/automation/generalImage/methodLocalSubject.ts', {
+    // Catalogue review observes the existing routes without changing Look admission or output bytes.
     qualified: 'f4979710f4b32b2056d490c7cfc94d91a4985d78d41f17b92421b349991d7465',
-    equivalent: '873f4725680da6a92ef4bcbdcd9d59f4a174fa14d1f303fc7c3950853ac0855d',
+    equivalent: 'c5d36c2c1a9b787b5ceb1db453ac64ae6a25ed50623cc4abeb05a847d9d25161',
+  }],
+  ['src/lib/automation/generalImage/methodLocalSam.ts', {
+    // Person evidence is reported to catalogue review without changing any model call or refusal.
+    qualified: 'fe56b575f0f4a5db8af87bea3670a1771fcbb81be1ca7869b5a8b9dc7f55df46',
+    equivalent: '6a2e4e1682bbca2f7d5fd9ae81807e97aace5142d9d5a8c52bbea86d262cb7b3',
+  }],
+  ['src/lib/marketplace/busySceneCutout.ts', {
+    // The optional report names how the existing Boolean decision was reached.
+    qualified: '36920313b4a648ffce854f1db74c23c8cc9ba137e36434670736e85f020ffd1b',
+    equivalent: '24270566eacd7b24c24749d4d8cfd2cd4ab4db5643018cde8ca3bed1515c234a',
+  }],
+  ['src/lib/marketplace/cutoutDetails.ts', {
+    // Look execution still reads the same outer perimeter with the default inset of zero.
+    qualified: '425240d7dcd0eb75bf40f64d44cb62201e6f70d8069e6d77938fdb9cb35b5b52',
+    equivalent: '2d80913a1d1f9f55f24400f9b095ee5c436b8ea4d57bfe3be64c8d7dc6541bf2',
   }],
   ['src/lib/automation/generalImage/methodRecipeProtocol.ts', {
     qualified: '441e195ca77b33dc89501900354c242876fcfb4b0eefe6c0dc3da441de0cc0e0',
@@ -102,19 +118,19 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
     equivalent: 'cdfa5c0fee4f259f2d71c3b975ed8f04e1d4b5e271da1d8f671f1e9031d8f4c2',
   }],
   ['scripts/catalogue/localMethod.ts', {
-    // Only the opt-in --allow-smaller run changes: it can keep a product at native scale on the smaller frame.
+    // The framing retry is opt-in. Lifestyle guidance stays outside both the Look runner and encoded receipt.
     qualified: '6a75aff746705b4d97b1faa6595f5494f60f6c4cded6e5702c1a1c214f5dc4a5',
-    equivalent: '1c7ec23a8501dce08f64f01918c72c6f46fc258052da2baa7ed70ddd3dd74e49',
+    equivalent: 'f76d261866003a8ceeca3c2ce58463ede215aab7e9d21b175584a96e85ff1734',
   }],
   ['scripts/catalogue/methodRun.ts', {
-    // Explicit source lists also scope archive verification; selected photos run the same per-photo code.
-    // Versioned review advice is derived from recorded rows after rendering and hold decisions.
-    qualified: '1c7925eb4e43ea3be88c822da2354932d2d536210cd9f67e76bd1d3b243fc618',
-    equivalent: 'ed7a821d8ff73677d7e425efd09c63ff1cf4e63a741af2852bb4ffbfcecc3edc',
+    // The batch receipt groups lifestyle sources after the original status and bytes are known.
+    qualified: '16984d42e1e57ff90ce44e89a8e256bcb292df07f2a4d75b83c6e4d367b5532a',
+    equivalent: '3ba5d3950d23d8aaacaff68f52450b31f05da570b5e2450c3cd8d98ee2c566b1',
   }],
   ['scripts/catalogue/methodWorker.ts', {
-    qualified: 'ebef7b89dd1fc22d567fe783de0de985d2633a6856f89c819ff9480adfbc4629',
-    equivalent: 'befc5270180c27b1df0961092cfa753291fd79acad3f0cbecf505a1c9927886c',
+    // The worker sends the report code separately from the receipt bound into outputs.
+    qualified: 'd5f4492f312bac1eb857953fe34ecd8d3c561991e68f337183b4121139bc015b',
+    equivalent: '8b687d73c7ab3c9f9b1c27545707597047037ea56e36b4cd21b0425a64f74157',
   }],
   ['src/lib/marketplace/resample.ts', {
     // Area downsampling and framing resample are opt-in for on-device framing; saved Look tent resampling is unchanged.

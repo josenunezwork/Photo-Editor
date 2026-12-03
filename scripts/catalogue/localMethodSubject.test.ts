@@ -58,6 +58,30 @@ describe('method subject from the local segmenter', () => {
   it('the classical routes refuse the busy fixture', () => {
     expect(deriveClassicalSubject(busyScene()).evidence).toMatchObject({ route: 'busy-scene', reason: 'not-separated' });
   });
+  it('identifies a person in an already-held room scene without replacing the subject refusal', async () => {
+    const { port, calls } = segmenter({ text: [{ alpha: disc, score: 0.9 }], person: [disc] });
+    const result = await prepareCatalogueMethod({ method: await promptedMethod(), bytes: bytes(), subject: { segmenter: port } });
+    expect(result.status).toBe('needs-check');
+    expect(result.receipt.failures.join()).toContain('person-or-animal');
+    expect(calls.some(call => call.mode === 'text' && call.text === 'person')).toBe(true);
+    expect(result).toHaveProperty('holdReason', 'room-scene:lifestyle-source');
+  });
+  it('does not label a studio product as lifestyle, even when held for the requested size', async () => {
+    const scene = busyScene();
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      if (!inDisc(x, y)) scene.rgba.set([255, 255, 255, 255], (y * W + x) * 4);
+    }
+    const method = await localMethodFixture();
+    Object.assign(method.artifact.targetProfile, { width: 1000, height: 1000 });
+    const { port } = segmenter({ person: [disc] });
+    const result = await prepareCatalogueMethod({
+      method, bytes: encodeRgba8Png({ ...scene, data: scene.rgba }), subject: { segmenter: port },
+    });
+    expect(result.status).toBe('needs-check');
+    expect(result.receipt.failures).toContain('source-enlargement-required');
+    expect(result).not.toHaveProperty('holdReason');
+    expect(port.segment).not.toHaveBeenCalled();
+  });
   it('does not let a confident generic detection choose a product on a busy background', async () => {
     const { port } = segmenter({ product: [{ alpha: disc, score: 0.99 }], box: [{ alpha: disc, score: 0.98 }] });
     const result = await prepareCatalogueMethod({ method: await promptedMethod(null), bytes: bytes(), subject: { segmenter: port } });

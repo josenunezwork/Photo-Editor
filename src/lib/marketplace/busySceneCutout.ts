@@ -2,6 +2,7 @@ import { srgbToLinearChannel } from '@/lib/color/color';
 import { refineSubjectCutout } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
 import type { PixelBuffer } from '@/tools/select/fuzzy';
 import { contrastSubjectCutout, type ContrastSubjectCutout } from './contrastSubjectCutout';
+import { cutoutBorderStatistics } from './cutoutDetails';
 import { dilate, erode, labelComponents, squaredDistanceTransform } from './morphology';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -1177,16 +1178,18 @@ function isMatchedProductPair(source: PixelBuffer, candidate: ContrastSubjectCut
  * multi-piece contrast recovery. Matched pairs on a uniform studio sweep stay on `contrastSubjectCutout`;
  * multi-chromatic borders, wall-spanning masks, or multi-product arrangements route here.
  */
-export function isBusySceneOrMultiObject(
+type BusySubjectScene = 'varied-backdrop' | 'frame-spanning' | 'competing-shapes' | 'no-contrast-candidate';
+
+function classifyBusySubjectScene(
   source: PixelBuffer,
   contrastCandidate: ContrastSubjectCutout | null,
-): boolean {
-  if (!contrastCandidate) return true;
+): BusySubjectScene | null {
+  if (!contrastCandidate) return 'no-contrast-candidate';
   const cw = contrastCandidate.width;
   const ch = contrastCandidate.height;
   const cn = cw * ch;
-  if (cn < 64) return false;
-  if (isMatchedProductPair(source, contrastCandidate)) return false;
+  if (cn < 64) return null;
+  if (isMatchedProductPair(source, contrastCandidate)) return null;
 
   // Measure whether the outer border is a single uniform studio surface in CIE Lab (tolerating dark reflections).
   const band = Math.max(1, Math.round(Math.min(source.width, source.height) * 0.02));
@@ -1250,7 +1253,7 @@ export function isBusySceneOrMultiObject(
     : nearDom / Math.max(1, borderCount);
 
   if (uniformLabBorderShare < 0.72) {
-    return true;
+    return 'varied-backdrop';
   }
 
   // Inspect the candidate mask's own components and border span even when the outer rim happens to be dark/uniform.
@@ -1278,27 +1281,48 @@ export function isBusySceneOrMultiObject(
     const only = significant[0]!;
     const fillRatio = only.pixels / Math.max(1, only.box.width * only.box.height);
     if (fillRatio >= 0.78 && computeConvexSolidity(binary, cw, ch, totalOn) >= 0.90) {
-      return false;
+      return null;
     }
   }
 
   if (contrastCandidate.paletteShare < 0.82 && uniformLabBorderShare < 0.86) {
-    return true;
+    return 'varied-backdrop';
   }
-  if (maxSide > (uniformLabBorderShare >= 0.88 ? 0.62 : 0.36)) return true;
-  if (significant.length >= 3) return true;
-  if (significant.length === 2 && !isMatchedProductPair(source, contrastCandidate)) return true;
+  if (maxSide > (uniformLabBorderShare >= 0.88 ? 0.62 : 0.36)) return 'frame-spanning';
+  if (significant.length >= 3) return 'competing-shapes';
+  if (significant.length === 2 && !isMatchedProductPair(source, contrastCandidate)) return 'competing-shapes';
 
   if (significant.length === 1 && significant[0]!.box.width >= cw * 0.65) {
-    if (computeConvexSolidity(binary, cw, ch, totalOn) < 0.78) return true;
+    if (computeConvexSolidity(binary, cw, ch, totalOn) < 0.78) return 'competing-shapes';
   }
 
   if (contrastCandidate.paletteShare < 0.86 && uniformLabBorderShare < 0.90) {
     const solidity = computeConvexSolidity(binary, cw, ch, totalOn);
-    if (solidity < 0.65) return true;
+    if (solidity < 0.65) return 'varied-backdrop';
   }
 
-  return false;
+  return null;
+}
+
+export interface BusySubjectSceneEvidence {
+  readonly variedBackdrop: boolean;
+  readonly contrastFrameContact: number | null;
+  readonly studioBorder: boolean;
+}
+
+export function isBusySceneOrMultiObject(source: PixelBuffer, contrastCandidate: ContrastSubjectCutout | null,
+  report?: (scene: BusySubjectSceneEvidence) => void): boolean {
+  const scene = classifyBusySubjectScene(source, contrastCandidate);
+  if (scene && report) {
+    // Use the inner edge of the sampled border band so a thin printed frame cannot disguise a studio backdrop.
+    const inset = Math.max(1, Math.round(Math.min(source.width, source.height) * 0.02));
+    report({
+      variedBackdrop: scene === 'varied-backdrop',
+      contrastFrameContact: contrastCandidate?.borderContact ?? null,
+      studioBorder: cutoutBorderStatistics(source, inset) !== null,
+    });
+  }
+  return scene !== null;
 }
 
 /**

@@ -24,7 +24,7 @@ import {
 import { chooseMarketplaceCutout, estimateStudioSweepField, sampleStudioSweepAt, studioGlassContour, studioSweepCutout } from '@/lib/marketplace/plainBackgroundCutout';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
 import { contrastSubjectCutout } from '@/lib/marketplace/contrastSubjectCutout';
-import { isBusySceneOrMultiObject, segmentBusySceneSubject } from '@/lib/marketplace/busySceneCutout';
+import { isBusySceneOrMultiObject, segmentBusySceneSubject, type BusySubjectSceneEvidence } from '@/lib/marketplace/busySceneCutout';
 import { maskSanity } from '@/lib/marketplace/subject';
 import { dilate, labelComponents } from '@/lib/marketplace/morphology';
 import { measureMaxSourceEdgeContact, measureSourceEdgeContacts } from '@/lib/marketplace/qualification';
@@ -138,6 +138,7 @@ export type PreparedClassicalReader = (
 /** The classical routes on the working grid. Their refusal is kept, and so is any mask they had, for the model route to be compared against. */
 export function deriveClassicalSubject(source: { width: number; height: number; rgba: Uint8Array }, anchorClipped = false,
   clearedMark?: ValidatedLocalMethodMark | null, working = localMethodWorkingSource(source),
+  onBusyScene?: (scene: BusySubjectSceneEvidence) => void,
 ): { evidence: LocalSubjectEvidence; working: ReturnType<typeof localMethodWorkingSource>; workingAlpha: Uint8Array | null; hasAlpha: boolean; busy: boolean } {
   const { width, height, data: rgba } = working;
   let alpha: Uint8Array | null = null, method: SubjectCutoutMethod = 'plain-background', route = 'source-alpha';
@@ -164,7 +165,7 @@ export function deriveClassicalSubject(source: { width: number; height: number; 
       }
     } else {
       const contrast = contrastSubjectCutout(working);
-      if (isBusySceneOrMultiObject(working, contrast)) {
+      if (isBusySceneOrMultiObject(working, contrast, onBusyScene)) {
         busy = true;
         const scene = segmentBusySceneSubject(working);
         if (scene?.status === 'ambiguous') return result({ alpha: null, confidence: 0, reason: scene.reason, route: 'busy-scene', borderContact: 1 });

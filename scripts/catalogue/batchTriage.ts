@@ -9,6 +9,7 @@ import { batchInput, batchJson, batchRead, batchWrite, refuseHeldOutPath } from 
 import { hash } from './identity';
 import type { ExceptionRow } from './report';
 import { directory, inside } from './storage';
+import { LIFESTYLE_SOURCE_HOLD, LIFESTYLE_SOURCE_TITLE, lifestyleSourceGroup } from './lifestyleSource';
 
 export type TriageStatus = 'failed' | 'needs-clean-source' | 'review' | 'abstained' | 'completed';
 export interface TriageDetail {
@@ -44,6 +45,7 @@ export interface TriagePhoto {
   feasibilityStatus?: FeasibilityStatus;
   variants?: readonly TriageVariant[];
   status: TriageStatus;
+  holdReason?: typeof LIFESTYLE_SOURCE_HOLD;
   stage: string;
   action: string;
   reasons: readonly string[];
@@ -381,9 +383,14 @@ export async function writeBatchTriage(root: string, title: string, rows: readon
   { omitHostPeakRss = false, ...accounting }: { providerRequests: number; providerSpend: number; omitHostPeakRss?: boolean }
     = { providerRequests: 0, providerSpend: 0 }): Promise<void> {
   await directory(join(root, '.batch-thumbnails'));
-  const groups = STATUS.map(({ status, name }) => ({ name, status, rows: rows.filter(row => row.status === status).sort(rank) }));
-  const cleanSourceGroup = groups.find(group => group.status === 'needs-clean-source')!;
-  const cleanSourceCsv = cleanSourceGroup.rows.length ? formatCleanSourceRequestsCsv(cleanSourceGroup.rows) : null;
+  const statusGroups = STATUS.map(({ status, name }) => ({ name, status, rows: rows.filter(row => row.status === status).sort(rank) }));
+  const cleanSourceRows = statusGroups.find(group => group.status === 'needs-clean-source')!.rows;
+  const cleanSourceCsv = cleanSourceRows.length ? formatCleanSourceRequestsCsv(cleanSourceRows) : null;
+  const lifestyleRows = rows.filter(row => row.holdReason === LIFESTYLE_SOURCE_HOLD).sort(rank);
+  const groups = lifestyleRows.length
+    ? [{ status: 'lifestyle-source', name: LIFESTYLE_SOURCE_TITLE, rows: lifestyleRows },
+      ...statusGroups.map(group => ({ ...group, rows: group.rows.filter(row => row.holdReason !== LIFESTYLE_SOURCE_HOLD) }))]
+    : statusGroups;
   const first = groups.find(group => group.rows.length)?.status;
   const sections: string[] = [];
   const reportRows: Awaited<ReturnType<typeof card>>['metadata'][] = [];
@@ -407,7 +414,7 @@ export async function writeBatchTriage(root: string, title: string, rows: readon
       : '';
     if (cards.length) sections.push(`<details id="${group.status}"${first === group.status ? ' open' : ''}><summary>${group.name} <span>${cards.length}</span></summary>${exportBar}${filters}<div class="grid">${cards.join('')}</div></details>`);
   }
-  const cleanSourceRequests = cleanSourceGroup.rows.map(row => ({
+  const cleanSourceRequests = cleanSourceRows.map(row => ({
     listingId: row.listingId ?? null,
     sku: row.sku ?? row.listingId ?? null,
     photo: row.photo,
@@ -418,7 +425,8 @@ export async function writeBatchTriage(root: string, title: string, rows: readon
   const metadata = {
     schema: 'catalogue-batch-triage-v1', localOnly: accounting.providerRequests === 0, ...accounting,
     thumbnail: { width: WIDTH, height: HEIGHT, crop: 'none', fit: 'contain' },
-    counts: Object.fromEntries(groups.map(group => [group.status, group.rows.length])),
+    counts: Object.fromEntries(statusGroups.map(group => [group.status, group.rows.length])),
+    ...(lifestyleRows.length ? { holdGroups: [lifestyleSourceGroup(lifestyleRows.map(row => row.photo))] } : {}),
     ...(cleanSourceCsv !== null ? { cleanSourceCsv: './clean-source-requests.csv', cleanSourceRequests } : {}),
     ...(omitHostPeakRss ? {} : { hostPeakRssMiB: process.resourceUsage().maxRSS / 1024 }),
     stageTimes: stageTimes(rows), reasonCounts,

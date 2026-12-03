@@ -45,6 +45,8 @@ import {
 import { planPresentationCropVariants, runPresentationFrame, type PresentationFrameContinuation, type PresentationMarkBinding } from './presentationFrameProgram';
 import type { ApprovedCropAnchor } from '@/lib/automation/generalImage/framing';
 import type { BaselineEvidence } from '@/lib/automation/generalImage/methodLocalFraming';
+import type { BusySubjectSceneEvidence } from '@/lib/marketplace/busySceneCutout';
+import type { LIFESTYLE_SOURCE_HOLD } from './lifestyleSource';
 
 export interface AnalyzeSourceRequest {
   readonly blobUrl: string;
@@ -113,6 +115,7 @@ export interface RenderCandidateResponse {
   readonly colorProfile: ColorProfileSummary;
   readonly segmentationStatus: 'ok' | 'uncertain';
   readonly segmentationReason: string | null;
+  readonly holdReason?: typeof LIFESTYLE_SOURCE_HOLD;
   readonly cutoutMethod: SubjectCutoutMethod | 'alpha-input' | 'none';
   readonly sourceBorderContact: number;
   readonly sourceCutoutCoverage: number | null;
@@ -142,11 +145,11 @@ const analysisCache = createAnalysisCache(resolveAnalysisCacheMaxBytes());
 function renderAnalysis(analysis: WorkingAnalysis): CachedRenderAnalysis {
   const {
     width, height, colorProfile, cutoutMethod, seed, seedGrid, details, sweep, sourceEnvelope,
-    segmentationStatus, segmentationReason, sourceBorderContact, subjectContrast,
+    segmentationStatus, segmentationReason, holdReason, sourceBorderContact, subjectContrast,
   } = analysis;
   return {
     width, height, colorProfile, cutoutMethod, seed, seedGrid, details, sweep, sourceEnvelope,
-    segmentationStatus, segmentationReason, sourceBorderContact, subjectContrast,
+    segmentationStatus, segmentationReason, holdReason, sourceBorderContact, subjectContrast,
   };
 }
 
@@ -323,6 +326,8 @@ async function computeWorkingAnalysisForDocument(
   const sweep = estimateStudioSweepField({ width: workingW, height: workingH, data: workingRgba });
   const sourceEnvelope = measureSourceObjectEnvelope({ width: workingW, height: workingH, data: workingRgba });
   let refusalReason: SubjectCutoutRefusalReason | null = null;
+  let busyScene = null as BusySubjectSceneEvidence | null;
+  let hasPerson = false;
   const outcome = await computeSubjectCutout(
     { width: workingW, height: workingH, rgba: workingRgba, documentId: cacheKey },
     signal,
@@ -330,6 +335,8 @@ async function computeWorkingAnalysisForDocument(
     {
       retainRuntime: true,
       onRefusalReason: reason => { refusalReason = reason; },
+      onBusyScene: scene => { busyScene = scene; },
+      onFaceGrid: face => { hasPerson = face?.portraitEvidence === true; },
     },
   );
 
@@ -352,6 +359,8 @@ async function computeWorkingAnalysisForDocument(
       hasSweep: sweep !== null,
       contrast: undefined,
       refusalReason,
+      busyScene,
+      hasPerson,
     });
     const analysis: WorkingAnalysis = {
       width: doc.width,
@@ -365,8 +374,7 @@ async function computeWorkingAnalysisForDocument(
       details: null,
       sweep,
       sourceEnvelope,
-      segmentationStatus: review.segmentationStatus,
-      segmentationReason: review.segmentationReason,
+      ...review,
       sourceBorderContact: 1,
       subjectContrast: null,
       toneSample,
@@ -412,7 +420,7 @@ async function computeWorkingAnalysisForDocument(
     workingRgba,
   );
 
-  const { segmentationStatus, segmentationReason } = reviewCatalogueSegmentation({
+  const review = reviewCatalogueSegmentation({
     method: cutoutMethod,
     matteConfidence: assessSubjectMatteConfidenceV1({ width: workingW, height: workingH, rgba: workingRgba, subjectAlpha: workingAlpha, method: cutoutMethod, hasFace: Boolean(outcome.faceGrid) }),
     sanity,
@@ -420,6 +428,8 @@ async function computeWorkingAnalysisForDocument(
     featureless,
     hasSweep: sweep !== null,
     contrast: subjectEv.contrast,
+    busyScene,
+    hasPerson,
   });
 
   const toneSample = measureProductToneSample({
@@ -429,7 +439,7 @@ async function computeWorkingAnalysisForDocument(
     rgba: workingRgba,
     subjectAlpha: workingAlpha,
     sweep,
-    includeInSetMedian: segmentationStatus === 'ok',
+    includeInSetMedian: review.segmentationStatus === 'ok',
   });
 
   const analysis: WorkingAnalysis = {
@@ -444,12 +454,11 @@ async function computeWorkingAnalysisForDocument(
     details,
     sweep,
     sourceEnvelope,
-    segmentationStatus,
-    segmentationReason,
+    ...review,
     sourceBorderContact,
     subjectContrast: subjectEv.contrast ?? null,
     toneSample,
-    ...(hardwareTone && segmentationStatus === 'ok' ? { anchorEvidence: extractToneAnchors({
+    ...(hardwareTone && review.segmentationStatus === 'ok' ? { anchorEvidence: extractToneAnchors({
       width: workingW, height: workingH, rgba: workingRgba, subjectAlpha: workingAlpha,
       backdrop: { uniformFraction: productBackground({ width: workingW, height: workingH, rgba: workingRgba }).uniformFraction,
         cleanSweep: sweep?.cleanSweep },
@@ -770,6 +779,7 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
       colorProfile: cached.colorProfile,
       segmentationStatus: cached.segmentationStatus,
       segmentationReason: cached.segmentationReason,
+      ...(cached.holdReason ? { holdReason: cached.holdReason } : {}),
       cutoutMethod: cached.cutoutMethod,
       sourceBorderContact,
       sourceCutoutCoverage,
