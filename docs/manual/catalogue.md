@@ -10,6 +10,14 @@ originals Prepare held, and reports the remaining holds for a person. Use `catal
 separately requested correction job. [ADR 0187](../adr/0187-catalogue-prepare-then-method.md)
 records the decision.
 
+Method removes recurring detached margin captions by default, including ordering and optional-part
+disclaimers, only when the existing plain-margin and product-clearance checks pass. It learns a
+template from at least three distinct source photographs in the selected set; duplicates do not
+supply extra witnesses. Overlays, ambiguous marks, product contact and unmatched text still hold.
+Use `method run --keep-captions` or a Look with `marginText: "check"` to keep the prior review policy.
+Explicitly approved margin templates remain an explicit Look setting.
+[ADR 0190](../adr/0190-catalogue-recurring-margin-captions.md) records this default.
+
 ## Batch quickstart for a local folder
 
 Run from this checkout with its npm dependencies installed. Set `PHOTO_INPUT` to a flat folder
@@ -126,7 +134,7 @@ to learn shared marks.
 - **Holds for review.** List each remaining photo and its listing and image IDs, with the reasons
   from Prepare's `exceptions.json` and, when attempted, Method's `exceptions.json`. Include
   Prepare errors and unapproved rows that did not enter Method. Record the manifest status
-  when a row has no exception reason. Keep review candidates with their evidence.
+  when a row has no exception reason. Keep images awaiting review with their evidence.
 
 Count and charge each photo once, at the route that released it. Attribute stage measurements
 to the route that ran those stages. When scoring a kept logo, inspect the native mark and its

@@ -1,0 +1,2301 @@
+{
+  "brand": "lockers",
+  "compare": "unchanged execution versus default policy using the same freshly qualified Look",
+  "sources": 99,
+  "providerRequests": 0,
+  "spend": 0,
+  "timings": [
+    {
+      "arm": "control",
+      "seconds": 112.00893520800001
+    },
+    {
+      "arm": "default",
+      "seconds": 183.55638166600002
+    }
+  ],
+  "changed": [
+    "80-designer-single-tier-3wide-31365gry_f.jpg",
+    "81-designer-single-tier-3wide-31355gry_f.jpg",
+    "82-designer-double-tier-3wide-32365gry_f.jpg",
+    "83-designer-double-tier-3wide-32355gry_f.jpg",
+    "84-designer-double-tier-s-style-3wide-37365gry_f.jpg",
+    "85-designer-double-tier-s-style-3wide-37355gry_f.jpg",
+    "86-designer-triple-tier-3wide-33365gry_f.jpg",
+    "87-designer-triple-tier-3wide-33355gry_f.jpg",
+    "88-designer-four-tier-3wide-34365gry_f.jpg",
+    "89-designer-four-tier-3wide-34355gry_f.jpg",
+    "90-designer-six-tier-box-3wide-36365gry_f.jpg",
+    "91-designer-five-tier-box-3wide-35355gry_f.jpg"
+  ],
+  "rows": [
+    {
+      "source": "01-61362GY-A_f1.jpg",
+      "sha256": "35baecaf01359d83fac953cd1e6eef306c48cb9fca8efb8b33ae855c137fe8fc",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0001-01-61362GY-A_f1.jpg-result.png",
+          "sha256": "712e1edfa9d6af2f761fbb2095598496ec030d0f88cf6a97092e0136492b7625",
+          "verified": true
+        },
+        {
+          "path": "0001-01-61362GY-A_f1.jpg-result.gimpshop",
+          "sha256": "42debabc49a4bdb5d5e8e1886ab39114c299eacf0ceb33bc88f98a67e01ac073",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0001-01-61362GY-A_f1.jpg-result.png",
+          "sha256": "712e1edfa9d6af2f761fbb2095598496ec030d0f88cf6a97092e0136492b7625",
+          "verified": true
+        },
+        {
+          "path": "0001-01-61362GY-A_f1.jpg-result.gimpshop",
+          "sha256": "42debabc49a4bdb5d5e8e1886ab39114c299eacf0ceb33bc88f98a67e01ac073",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "02-62362TN-A_f.jpg",
+      "sha256": "c6b5104b20df446e4a3ca4756204ead7350039bf635b8de846f366f35995e264",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0002-02-62362TN-A_f.jpg-result.png",
+          "sha256": "c9c0004e1a22a57e5c301ae3009c8fa24971edc5c7bdfa2a631f9b9b3fa4e5ac",
+          "verified": true
+        },
+        {
+          "path": "0002-02-62362TN-A_f.jpg-result.gimpshop",
+          "sha256": "7219d99841f02cc6b527af4b96658806245017bea722220eee1aac116e0e84a9",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0002-02-62362TN-A_f.jpg-result.png",
+          "sha256": "c9c0004e1a22a57e5c301ae3009c8fa24971edc5c7bdfa2a631f9b9b3fa4e5ac",
+          "verified": true
+        },
+        {
+          "path": "0002-02-62362TN-A_f.jpg-result.gimpshop",
+          "sha256": "7219d99841f02cc6b527af4b96658806245017bea722220eee1aac116e0e84a9",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "03-63362BL-A_f1.jpg",
+      "sha256": "36a545f0db44a77ea6dbb0babde57befd0efa1779847d39a11c6e9179c365565",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0003-03-63362BL-A_f1.jpg-result.png",
+          "sha256": "d3235557fd39e2ac3cb45eb8bac209ed3c3e26dde2ebcde679836814afcbdd68",
+          "verified": true
+        },
+        {
+          "path": "0003-03-63362BL-A_f1.jpg-result.gimpshop",
+          "sha256": "36d1692f3f831d1f7735c44775ca4c95802ac85c1291e739c8608d21db19a971",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0003-03-63362BL-A_f1.jpg-result.png",
+          "sha256": "d3235557fd39e2ac3cb45eb8bac209ed3c3e26dde2ebcde679836814afcbdd68",
+          "verified": true
+        },
+        {
+          "path": "0003-03-63362BL-A_f1.jpg-result.gimpshop",
+          "sha256": "36d1692f3f831d1f7735c44775ca4c95802ac85c1291e739c8608d21db19a971",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "04-FourTierStdMetal_blu.jpg",
+      "sha256": "134ef847b31ae3e5c9fe629da1514919c56e56afa651c5fb913333c44c9fe1be",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "source-enlargement-required"
+      ],
+      "afterFailures": [
+        "source-enlargement-required"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "05-66362GY-A_f.jpg",
+      "sha256": "2c8cc9ac884c343e1f93f2e3cf50de60534a8849d0559ff3e46fd33940085b82",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0005-05-66362GY-A_f.jpg-result.png",
+          "sha256": "e6b627fe4c8c2ca1e2cc01c1527f6c964a168f380bd2b4ab613d683ed6303fc7",
+          "verified": true
+        },
+        {
+          "path": "0005-05-66362GY-A_f.jpg-result.gimpshop",
+          "sha256": "4895fe4966f2b1591bf3a415b0a6d1b4f7bb5d61f09a8abb0baa6e39fb45fb3f",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0005-05-66362GY-A_f.jpg-result.png",
+          "sha256": "e6b627fe4c8c2ca1e2cc01c1527f6c964a168f380bd2b4ab613d683ed6303fc7",
+          "verified": true
+        },
+        {
+          "path": "0005-05-66362GY-A_f.jpg-result.gimpshop",
+          "sha256": "4895fe4966f2b1591bf3a415b0a6d1b4f7bb5d61f09a8abb0baa6e39fb45fb3f",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "06-66016TN-A_f.jpg",
+      "sha256": "15f933c34a024441f1ee93ed1bbc9af1f33e6b9b47b40389746874f549d7c982",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0006-06-66016TN-A_f.jpg-result.png",
+          "sha256": "c861771e56974da61a176361e9425164cafca1364399048e3ed6eac4873c01b4",
+          "verified": true
+        },
+        {
+          "path": "0006-06-66016TN-A_f.jpg-result.gimpshop",
+          "sha256": "b49ffefa2b65b827e18194dc370968037a69b748bb6cc20f4b76b1e1f79c3183",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0006-06-66016TN-A_f.jpg-result.png",
+          "sha256": "c861771e56974da61a176361e9425164cafca1364399048e3ed6eac4873c01b4",
+          "verified": true
+        },
+        {
+          "path": "0006-06-66016TN-A_f.jpg-result.gimpshop",
+          "sha256": "b49ffefa2b65b827e18194dc370968037a69b748bb6cc20f4b76b1e1f79c3183",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "07-51365GY-A_f.jpg",
+      "sha256": "f5c007edc17038e2ad0d49c5a76508dcdfd8e865c8e0c23ca2c7c65c0d734151",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0007-07-51365GY-A_f.jpg-result.png",
+          "sha256": "80e5a163db432f4f3a512121ac129d003715544a4da0727cc27f3da09784df15",
+          "verified": true
+        },
+        {
+          "path": "0007-07-51365GY-A_f.jpg-result.gimpshop",
+          "sha256": "50f7249747b7b9839972ff5f56dfae2f6f557b7cb363fb512dc7c293a29fc395",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0007-07-51365GY-A_f.jpg-result.png",
+          "sha256": "80e5a163db432f4f3a512121ac129d003715544a4da0727cc27f3da09784df15",
+          "verified": true
+        },
+        {
+          "path": "0007-07-51365GY-A_f.jpg-result.gimpshop",
+          "sha256": "50f7249747b7b9839972ff5f56dfae2f6f557b7cb363fb512dc7c293a29fc395",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "08-52365TN-A_f1.jpg",
+      "sha256": "acd5a73e7dc572a975dfcf00fd6660e50b5d5c1951d6d57cbe0010b124633e2c",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0008-08-52365TN-A_f1.jpg-result.png",
+          "sha256": "03654d7f7775deca7af099df95085c324f3afb2d431607d01dce4665354742b4",
+          "verified": true
+        },
+        {
+          "path": "0008-08-52365TN-A_f1.jpg-result.gimpshop",
+          "sha256": "00bdd4e5e48b54adf548ec577189c31a6ff6bca7289ad5a146ad0e6026aa81c1",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0008-08-52365TN-A_f1.jpg-result.png",
+          "sha256": "03654d7f7775deca7af099df95085c324f3afb2d431607d01dce4665354742b4",
+          "verified": true
+        },
+        {
+          "path": "0008-08-52365TN-A_f1.jpg-result.gimpshop",
+          "sha256": "00bdd4e5e48b54adf548ec577189c31a6ff6bca7289ad5a146ad0e6026aa81c1",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "09-53365BL-A_f1.jpg",
+      "sha256": "a1e000b68e03219c11b11e86ea7a3890d0b9849ca7f104fbdb301af873775bce",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0009-09-53365BL-A_f1.jpg-result.png",
+          "sha256": "71977b3ed45f6c3ab6cbecc1cd0979333fe2098dde3c0241a82bc23c7a4e3123",
+          "verified": true
+        },
+        {
+          "path": "0009-09-53365BL-A_f1.jpg-result.gimpshop",
+          "sha256": "6b6098c3da45a61ba622249211e21865ee2e8b3b3550196e11e8e3cbf649df13",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0009-09-53365BL-A_f1.jpg-result.png",
+          "sha256": "71977b3ed45f6c3ab6cbecc1cd0979333fe2098dde3c0241a82bc23c7a4e3123",
+          "verified": true
+        },
+        {
+          "path": "0009-09-53365BL-A_f1.jpg-result.gimpshop",
+          "sha256": "6b6098c3da45a61ba622249211e21865ee2e8b3b3550196e11e8e3cbf649df13",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "10-54368TN-A_f.jpg",
+      "sha256": "bac6a0fbf577f5c91ff4d5758a513367720f64a77b3ee524ed68daebd8f0628f",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0010-10-54368TN-A_f.jpg-result.png",
+          "sha256": "b35bbae6cd38f66808a16ce8e4f98cdcf65adf4a53b4553084fbe0241102c132",
+          "verified": true
+        },
+        {
+          "path": "0010-10-54368TN-A_f.jpg-result.gimpshop",
+          "sha256": "6765145940982292a5d6908f80094d8acbef9020d68355732d807d68b9311ae4",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0010-10-54368TN-A_f.jpg-result.png",
+          "sha256": "b35bbae6cd38f66808a16ce8e4f98cdcf65adf4a53b4553084fbe0241102c132",
+          "verified": true
+        },
+        {
+          "path": "0010-10-54368TN-A_f.jpg-result.gimpshop",
+          "sha256": "6765145940982292a5d6908f80094d8acbef9020d68355732d807d68b9311ae4",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "11-18-single_tier.jpg",
+      "sha256": "5ddf4aff9a092fbf22a361746d5274edc1daaa9bd3c775454d065ba5ddba129d",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "source-enlargement-required"
+      ],
+      "afterFailures": [
+        "source-enlargement-required"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "12-18-double_tier.jpg",
+      "sha256": "1b5973a121ef74c9095a805a648337589cbdf2144ee5aaef1c160b12dbde6ca7",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "source-enlargement-required"
+      ],
+      "afterFailures": [
+        "source-enlargement-required"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "13-18-triple_tier.jpg",
+      "sha256": "df9431ca0add3e2ffb2dfec6671a065f6cfd2bb15d11ca7e1751c5bb469c1869",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "source-enlargement-required"
+      ],
+      "afterFailures": [
+        "source-enlargement-required"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "14-18-four_tier.jpg",
+      "sha256": "e091061078b0361c8713c7d8825106a926c26d648e1ab472a4d112bf49550eb3",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "source-enlargement-required"
+      ],
+      "afterFailures": [
+        "source-enlargement-required"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "15-VentedBox_Blue2.jpg",
+      "sha256": "29e02a707ba7d59dded06b14d403f662253da755b53628518430e60c37936842",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "not-separated"
+      ],
+      "afterFailures": [
+        "not-separated"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "16-EW_Vented_15_Gray2.jpg",
+      "sha256": "1432981703444abd452cd1720dc3016781d23fd6ecf01eb5e0f83caa3c555f28",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "source-enlargement-required"
+      ],
+      "afterFailures": [
+        "source-enlargement-required"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "17-72024BL-U_f1.jpg",
+      "sha256": "00182d09797435f71499075c8b95b719d7aa61eace26da4c28561858625bef9e",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "source-enlargement-required"
+      ],
+      "afterFailures": [
+        "source-enlargement-required"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "18-LockerOptions6.jpg",
+      "sha256": "325c739658f1cd516ef4c4328253b4a7ff2ee0727f09f37a95c0bddb6daa2b39",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "mark-not-on-plain-background"
+      ],
+      "afterFailures": [
+        "mark-not-on-plain-background"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "19-Bench_types.jpg",
+      "sha256": "83d7a7932b390fc870d8524c0cde60450957cdd76711bbfee3fdf51e98dbee76",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "not-separated"
+      ],
+      "afterFailures": [
+        "not-separated"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "20-S-61362GY-A_f3.jpg",
+      "sha256": "704e6b7c83cb5a4f363a21c9db19480f95ff0fadaa0a585d4d4abcf46e9f85ea",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0020-20-S-61362GY-A_f3.jpg-result.png",
+          "sha256": "bc4209208f8fa435bbe4219ce6c7352c3bfb94a85feacb09cf82d91f7c11980d",
+          "verified": true
+        },
+        {
+          "path": "0020-20-S-61362GY-A_f3.jpg-result.gimpshop",
+          "sha256": "a202cb2296b7fa428201e8be3eedecc1a0455970eadb977b62d69a1edd1656b6",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0020-20-S-61362GY-A_f3.jpg-result.png",
+          "sha256": "bc4209208f8fa435bbe4219ce6c7352c3bfb94a85feacb09cf82d91f7c11980d",
+          "verified": true
+        },
+        {
+          "path": "0020-20-S-61362GY-A_f3.jpg-result.gimpshop",
+          "sha256": "a202cb2296b7fa428201e8be3eedecc1a0455970eadb977b62d69a1edd1656b6",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "21-S-51368TN-A_f.jpg",
+      "sha256": "7e817f4fb262c5c8a6c926acdf738617dcbfb70a8b1af155ad335f030e25b288",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0021-21-S-51368TN-A_f.jpg-result.png",
+          "sha256": "f1282811eb37e3288642a35c8d40e7dcd2bc16981149debfe74e7ec98519930d",
+          "verified": true
+        },
+        {
+          "path": "0021-21-S-51368TN-A_f.jpg-result.gimpshop",
+          "sha256": "a79efdb8910a8cd209fb90400198835e9362d6e602a2b6d70f49938d42440a7a",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0021-21-S-51368TN-A_f.jpg-result.png",
+          "sha256": "f1282811eb37e3288642a35c8d40e7dcd2bc16981149debfe74e7ec98519930d",
+          "verified": true
+        },
+        {
+          "path": "0021-21-S-51368TN-A_f.jpg-result.gimpshop",
+          "sha256": "a79efdb8910a8cd209fb90400198835e9362d6e602a2b6d70f49938d42440a7a",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "22-OpenAccess_G11.jpg",
+      "sha256": "7b45fb3a7a53ee466d663155ecd828f8030eeb9ef31a8ff848e52d8c9c8471b1",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "source-enlargement-required"
+      ],
+      "afterFailures": [
+        "source-enlargement-required"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "23-71024TN-A_f.jpg",
+      "sha256": "18fddf9c70b6ec37c88272820dc97ebc30d88ab04d60f11d068cf5391f2395b9",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0023-23-71024TN-A_f.jpg-result.png",
+          "sha256": "0646f1499510e98b1b3d0d1bafa260277c55903828a2c0edd5ff0b8e8109af87",
+          "verified": true
+        },
+        {
+          "path": "0023-23-71024TN-A_f.jpg-result.gimpshop",
+          "sha256": "fc84918ae10c4d8d74e1bcf6a04b26927089602314bbc444d0747779d47ef363",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0023-23-71024TN-A_f.jpg-result.png",
+          "sha256": "0646f1499510e98b1b3d0d1bafa260277c55903828a2c0edd5ff0b8e8109af87",
+          "verified": true
+        },
+        {
+          "path": "0023-23-71024TN-A_f.jpg-result.gimpshop",
+          "sha256": "fc84918ae10c4d8d74e1bcf6a04b26927089602314bbc444d0747779d47ef363",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "24-72024BL-U_f3.jpg",
+      "sha256": "00182d09797435f71499075c8b95b719d7aa61eace26da4c28561858625bef9e",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "source-enlargement-required"
+      ],
+      "afterFailures": [
+        "source-enlargement-required"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "25-open_access_options.jpg",
+      "sha256": "43f659b809e45b96998a6f65d60f241e7f8d9019c5405286f133e25e9b4b9c9a",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "more-than-one-product"
+      ],
+      "afterFailures": [
+        "more-than-one-product"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "26-Metal_AlumBench_BM_FS.jpg",
+      "sha256": "e4a78f927f767996f0ea6c38146ecccc1687c7bed392a76dbd5d84c2f6782db8",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "more-than-one-product"
+      ],
+      "afterFailures": [
+        "more-than-one-product"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "27-Wood_Benches_BM_FS.jpg",
+      "sha256": "e44f5bd09af4de10bfd006ced7b99e2f2e4e14c04d9d70f1f01d12e1ba856f2a",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "more-than-one-product"
+      ],
+      "afterFailures": [
+        "more-than-one-product"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "28-ADA_locker_benches1.jpg",
+      "sha256": "45cff615632d0f597b0a7ed595dc55eba7c88f546286491e750fd71853427922",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "more-than-one-product"
+      ],
+      "afterFailures": [
+        "more-than-one-product"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "29-41361SW_f.jpg",
+      "sha256": "efd7fa42c18e390ce07cfb05e2796294f2219ad2effb4bf17f1f26ba1eb6fbef",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0029-29-41361SW_f.jpg-result.png",
+          "sha256": "a13202c16143344f790926d5dcfab772c6786e538d2942da0ea6721b4c5580c8",
+          "verified": true
+        },
+        {
+          "path": "0029-29-41361SW_f.jpg-result.gimpshop",
+          "sha256": "09d8e94ab3bd6aa0f950363764faa511bd0f8ee4ecd77c98ad27ea11f536b1dc",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0029-29-41361SW_f.jpg-result.png",
+          "sha256": "a13202c16143344f790926d5dcfab772c6786e538d2942da0ea6721b4c5580c8",
+          "verified": true
+        },
+        {
+          "path": "0029-29-41361SW_f.jpg-result.gimpshop",
+          "sha256": "09d8e94ab3bd6aa0f950363764faa511bd0f8ee4ecd77c98ad27ea11f536b1dc",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "30-42368RO_f.jpg",
+      "sha256": "a2c9c902e58699fdc45fe0157f6d7b493438c83263852ebd7ff8d4cb1a291a3d",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0030-30-42368RO_f.jpg-result.png",
+          "sha256": "b53359750b63a5fccbeb08b74210dab17d843b20ec86032bdb5d8bc501d671c1",
+          "verified": true
+        },
+        {
+          "path": "0030-30-42368RO_f.jpg-result.gimpshop",
+          "sha256": "77616cf96b11c61c1e2691ab5d4683f639cd989b7e930a80ea0b20d404a0b26d",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0030-30-42368RO_f.jpg-result.png",
+          "sha256": "b53359750b63a5fccbeb08b74210dab17d843b20ec86032bdb5d8bc501d671c1",
+          "verified": true
+        },
+        {
+          "path": "0030-30-42368RO_f.jpg-result.gimpshop",
+          "sha256": "77616cf96b11c61c1e2691ab5d4683f639cd989b7e930a80ea0b20d404a0b26d",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "31-47361ST-BE_ff.jpg",
+      "sha256": "b4f52c72f47bca723f6103a3833c9a2e169f6e0817896026a5599d4a4fdf6341",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "edge-text-or-marks"
+      ],
+      "afterFailures": [
+        "edge-text-or-marks"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "32-43368WF_f.jpg",
+      "sha256": "46ed16591d924b64735a122e31b99f9ec848365eb5d982cb0ee1ddbc618de7c2",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0032-32-43368WF_f.jpg-result.png",
+          "sha256": "2f2f10f4a763d3533340caa42d1836cf4cfd6c5b0faaa520cea4dafd8b2e647e",
+          "verified": true
+        },
+        {
+          "path": "0032-32-43368WF_f.jpg-result.gimpshop",
+          "sha256": "d023f28ec541113b9a2e7820129efba0b0a7ea378ffc1282c1741a4eb38ae287",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0032-32-43368WF_f.jpg-result.png",
+          "sha256": "2f2f10f4a763d3533340caa42d1836cf4cfd6c5b0faaa520cea4dafd8b2e647e",
+          "verified": true
+        },
+        {
+          "path": "0032-32-43368WF_f.jpg-result.gimpshop",
+          "sha256": "d023f28ec541113b9a2e7820129efba0b0a7ea378ffc1282c1741a4eb38ae287",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "33-44368ST_f.jpg",
+      "sha256": "3e73d00b582a353e86f5358a21cd078290dab7046e2c58c1e2da5cd6dfe1d83a",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0033-33-44368ST_f.jpg-result.png",
+          "sha256": "b8aefef3e223ca877c4459ccd8f596f3239984426d95f990891ead841ed88207",
+          "verified": true
+        },
+        {
+          "path": "0033-33-44368ST_f.jpg-result.gimpshop",
+          "sha256": "13e740ff31dc7c2aff133c83b6eba9952e730f5954b1b60784092820bce9057d",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0033-33-44368ST_f.jpg-result.png",
+          "sha256": "b8aefef3e223ca877c4459ccd8f596f3239984426d95f990891ead841ed88207",
+          "verified": true
+        },
+        {
+          "path": "0033-33-44368ST_f.jpg-result.gimpshop",
+          "sha256": "13e740ff31dc7c2aff133c83b6eba9952e730f5954b1b60784092820bce9057d",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "34-46368WF_f.jpg",
+      "sha256": "fa61362a606c08b17873f94129ae27bde30f6110cbf81c5a3449e23acfc80758",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0034-34-46368WF_f.jpg-result.png",
+          "sha256": "ad44b23e9d6ecd68676ea52de24f859346aa73cafbade28b2130eae55309a842",
+          "verified": true
+        },
+        {
+          "path": "0034-34-46368WF_f.jpg-result.gimpshop",
+          "sha256": "0dd95f70c971e3be5891ed2f8b3e1feaa38ed0e9513da075b5eb74b8e3a5493b",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0034-34-46368WF_f.jpg-result.png",
+          "sha256": "ad44b23e9d6ecd68676ea52de24f859346aa73cafbade28b2130eae55309a842",
+          "verified": true
+        },
+        {
+          "path": "0034-34-46368WF_f.jpg-result.gimpshop",
+          "sha256": "0dd95f70c971e3be5891ed2f8b3e1feaa38ed0e9513da075b5eb74b8e3a5493b",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "35-singletier_gry1.jpg",
+      "sha256": "18f0b5a64a9cac20f1b69b1815d363ba9edb47211e8561cb17f0d45c615b4420",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "source-enlargement-required"
+      ],
+      "afterFailures": [
+        "source-enlargement-required"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "36-designer_blu2tier.jpg",
+      "sha256": "425b7fa07b415747017748516fa87b0456749cd4a537de91c0b8947f4f221482",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "source-enlargement-required"
+      ],
+      "afterFailures": [
+        "source-enlargement-required"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "37-designer_mahsstyle.jpg",
+      "sha256": "0af704ecaef7fe92bf4be731585f7263f69b2c13099424c142b4b97838f2005f",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "source-enlargement-required"
+      ],
+      "afterFailures": [
+        "source-enlargement-required"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "38-designer_cherry3tier1.jpg",
+      "sha256": "ba9975750b81f93941a8b6286745aa24a408955a30fbd47289e89a752a9a836b",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "source-enlargement-required"
+      ],
+      "afterFailures": [
+        "source-enlargement-required"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "39-DesignerFourTier.jpg",
+      "sha256": "3f497711829c166ef86437f8ccf617f37a1fdf309c129ddb58df127062213f59",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "source-enlargement-required"
+      ],
+      "afterFailures": [
+        "source-enlargement-required"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "40-designer_maple8tier1.jpg",
+      "sha256": "61854623aae810a9e98336093a1a45ac3ac3b6a42b06eb39915cf1c349b31a1f",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "source-enlargement-required"
+      ],
+      "afterFailures": [
+        "source-enlargement-required"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "41-openaccess_18gry1.jpg",
+      "sha256": "80320f697b42df55f31ad33d9ef5d28ff90621be8bd605debedb8db5a2cdafe0",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "source-enlargement-required"
+      ],
+      "afterFailures": [
+        "source-enlargement-required"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "42-openaccess_24che1.jpg",
+      "sha256": "86984c926d4e80300632e9b2b737cd4519acab2636d2f806a13444a2f988cafa",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "source-enlargement-required"
+      ],
+      "afterFailures": [
+        "source-enlargement-required"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "43-Surface-Mounte-Cell-Phone-Lockers21.jpg",
+      "sha256": "e7a42909deba3aa882d971de4d61fa1d7b489fe7ad403503c2b1d8f220d3dbb1",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "source-enlargement-required"
+      ],
+      "afterFailures": [
+        "source-enlargement-required"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "44-Recessed-Mounted-Cell-Phone-Lockers21.jpg",
+      "sha256": "aba8769f39454d424b5fbdbf0127155a4427f4b461354a029b45d619b331d9e7",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "source-enlargement-required"
+      ],
+      "afterFailures": [
+        "source-enlargement-required"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "45-Cell-Phone-Locker-Enclosures21.jpg",
+      "sha256": "c02279f8da585e304e89a7d7134b709927833e88ff01b79f163d40a8f84043b5",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "source-enlargement-required"
+      ],
+      "afterFailures": [
+        "source-enlargement-required"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "46-CustomCellPhoneLockers.jpg",
+      "sha256": "9e57dba88c4796da1dc72447d089510181ae250daeb3df830bd192c71bc2b8e1",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "not-separated"
+      ],
+      "afterFailures": [
+        "not-separated"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "47-CellPhoneLockerLocks.jpg",
+      "sha256": "2959129d00884f4ac68983b48f4c155952c23e64a0d3c46b7a9c7794688ad066",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "more-than-one-product"
+      ],
+      "afterFailures": [
+        "more-than-one-product"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "48-Surface.jpg",
+      "sha256": "18ef098e34837e0f367cc1adac38950c1697e8da54afc88bb53e823171caee90",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "margin-text"
+      ],
+      "afterFailures": [
+        "margin-text"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "49-Recess.jpg",
+      "sha256": "f10eb533d859d684d4cf2b1293ce0b69c6d02fa68df598e50c0ac81ba0e5c49a",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "margin-text"
+      ],
+      "afterFailures": [
+        "margin-text"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "50-FreeStanding.jpg",
+      "sha256": "7167b8d5b5713e3a9732b3396c7ebda721226efa774f3d545e62c943636c1ad0",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "not-separated; model-unsure"
+      ],
+      "afterFailures": [
+        "not-separated; model-unsure"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "51-41368.jpg",
+      "sha256": "20e105f8831682009d46571ab1f5bb9aab679c6ae7883980e660e35c18b45f34",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "source-enlargement-required"
+      ],
+      "afterFailures": [
+        "source-enlargement-required"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "52-15-42361.jpg",
+      "sha256": "bd1586979535e5015b894adb35aee36e86c08bfcd543c72df5943f04a652e65e",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "source-enlargement-required"
+      ],
+      "afterFailures": [
+        "source-enlargement-required"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "53-18-43361.jpg",
+      "sha256": "8c93c2ca162c2bcc70adbf1fac4348f469ce9b451fc62c07f6128c5da7547188",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "source-enlargement-required"
+      ],
+      "afterFailures": [
+        "source-enlargement-required"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "54-High_School-Double_Std.jpg",
+      "sha256": "5f57db2176df3fe17531fd25e6c8056aead876a881dc3a414aa362844f8952b6",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "source-enlargement-required"
+      ],
+      "afterFailures": [
+        "source-enlargement-required"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "55-24_22_Gear_Metal_blue.jpg",
+      "sha256": "c9f98c90c38cb456ce53b032f0448db8cf366308413392925069ff1dc8feb341",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "source-enlargement-required"
+      ],
+      "afterFailures": [
+        "source-enlargement-required"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "56-DesignerWoodLockers.jpg",
+      "sha256": "787d6a1c39f7488c08edce3cfc625cd72ec2e25f56f896c3887879ff4db17c8c",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "source-enlargement-required"
+      ],
+      "afterFailures": [
+        "source-enlargement-required"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "57-12_wide_Double_Tier.jpg",
+      "sha256": "26222582e50e6e16cb312bf66200032af25f64f42d43fbc4d14e0058e6e590e0",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "source-enlargement-required"
+      ],
+      "afterFailures": [
+        "source-enlargement-required"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "58-SurfaceMounted_CellPhone.jpg",
+      "sha256": "e0688ba1fabaf620c93e751b4abb8bc77fe5a5594b29b225f05ebc6927fa5415",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "source-enlargement-required"
+      ],
+      "afterFailures": [
+        "source-enlargement-required"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "59-High_School_3_Tier.jpg",
+      "sha256": "b64a44f4753617d34d23e01845f495d015924cfe876c2355b65f3093a1ecd16b",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "more-than-one-product"
+      ],
+      "afterFailures": [
+        "more-than-one-product"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "60-Business_Lockers2.jpg",
+      "sha256": "3f4ab7334001d5f095f2ac0fc6fa3744bec7f9ae15c25629a8538c04fbac4103",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "more-than-one-product"
+      ],
+      "afterFailures": [
+        "more-than-one-product"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "61-AllLocks.jpg",
+      "sha256": "c211449e9cd99d071a4d25e1ee2ab82b0df31d70ac907cb321de85646f63f785",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "more-than-one-product"
+      ],
+      "afterFailures": [
+        "more-than-one-product"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "62-s-66368GY-U1.jpg",
+      "sha256": "cec45072c0ea328342203d9d393adb5ea17c4fff2a54b1f1fd67693fc7b154e2",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "source-enlargement-required"
+      ],
+      "afterFailures": [
+        "source-enlargement-required"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "63-S-54368TN-A_f3.jpg",
+      "sha256": "c53e6320a54c630ae081149fba0b293940e39fedeb2c7d50d3db6f6700487e13",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0063-63-S-54368TN-A_f3.jpg-result.png",
+          "sha256": "efad8bafe5d4b82a0fb255bb3450b3d9fc69f5658e16310df105d37c3ed80cab",
+          "verified": true
+        },
+        {
+          "path": "0063-63-S-54368TN-A_f3.jpg-result.gimpshop",
+          "sha256": "b5c12994706e457ce4d3e70684e7d7f92e2653c76fd32f298ae1edd27c8e3f4b",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0063-63-S-54368TN-A_f3.jpg-result.png",
+          "sha256": "efad8bafe5d4b82a0fb255bb3450b3d9fc69f5658e16310df105d37c3ed80cab",
+          "verified": true
+        },
+        {
+          "path": "0063-63-S-54368TN-A_f3.jpg-result.gimpshop",
+          "sha256": "b5c12994706e457ce4d3e70684e7d7f92e2653c76fd32f298ae1edd27c8e3f4b",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "64-18-23364BLU_f.jpg",
+      "sha256": "9dabdcdb1917045910e16d4f4a239bcac274b277c1e6588bf880f656b4d080d1",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "margin-text"
+      ],
+      "afterFailures": [
+        "margin-text"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "65-18-43361RO_f.jpg",
+      "sha256": "c9545b3fa8b3f4ea914a905697d004aa6445316f78e74ef743f101c691db0215",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0065-65-18-43361RO_f.jpg-result.png",
+          "sha256": "6a38c15efaf81fc5622474d3d3fef6e31a73effbd0baca341e08557d98d3a27e",
+          "verified": true
+        },
+        {
+          "path": "0065-65-18-43361RO_f.jpg-result.gimpshop",
+          "sha256": "29326ad3be97799bab8f5e078d1be4d93199997cdd2dc3364875a971fa3fe22b",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0065-65-18-43361RO_f.jpg-result.png",
+          "sha256": "6a38c15efaf81fc5622474d3d3fef6e31a73effbd0baca341e08557d98d3a27e",
+          "verified": true
+        },
+        {
+          "path": "0065-65-18-43361RO_f.jpg-result.gimpshop",
+          "sha256": "29326ad3be97799bab8f5e078d1be4d93199997cdd2dc3364875a971fa3fe22b",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "66-DesignerGearLockers_24D.jpg",
+      "sha256": "e2d07ac13dd85aa0109dbc4d3a79a46d93d550cd88e2dc2c56458da307a2e8c8",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "source-enlargement-required"
+      ],
+      "afterFailures": [
+        "source-enlargement-required"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "67-band-room-1.jpg",
+      "sha256": "2c790adf593f20108187c7958cb2361a17cf21cbf4423679f8dce413632ed8c0",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "not-separated"
+      ],
+      "afterFailures": [
+        "not-separated"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "68-Band-room-3.jpg",
+      "sha256": "7d0a722107a7a689f5f34baa6e4416499bd7cbb5b420b1219ae8e0d5c947baf0",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "not-separated"
+      ],
+      "afterFailures": [
+        "not-separated"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "69-Band_lockers_DesignerGear.jpg",
+      "sha256": "e17f4376e9395093fd47d53f2915d99385f5b772c83295c9e22f82dbc3560e62",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "more-than-one-product"
+      ],
+      "afterFailures": [
+        "more-than-one-product"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "70-Locker-Room_v5.jpg",
+      "sha256": "469859e10f30fcf19fe9c9b32688f5ae53c027f00f611863b9a8f963f372a651",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "no-subject"
+      ],
+      "afterFailures": [
+        "no-subject"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "71-WoodLockers_Premier_FogLockers.jpg",
+      "sha256": "a507cee8e8f1a49f986fddfc1688e778ff49779075d3c9f358558fe1593edce7",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "more-than-one-product"
+      ],
+      "afterFailures": [
+        "more-than-one-product"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "72-Country_Club_2.jpg",
+      "sha256": "d42fb6e12a9331a792e8674abe2e891b42401dac8321cecb65f373a036bd3790",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "more-than-one-product"
+      ],
+      "afterFailures": [
+        "more-than-one-product"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "73-92368BLU-A_Featured.png",
+      "sha256": "d231535acb125006159824d79d69e64fe7479406dbd0d78532339929d511f1b7",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "mask covers 0.976 of the frame (> 0.85)"
+      ],
+      "afterFailures": [
+        "mask covers 0.976 of the frame (> 0.85)"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "74-61368gy-u_f.jpg",
+      "sha256": "f4d84967bbedabff3572c7980881b1f54bf25b47a2824273a020120f9ea10c1d",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0074-74-61368gy-u_f.jpg-result.png",
+          "sha256": "09b9fbc354511a6b4b0345cc02675725acdbc59615d6af7712cca79759627cb9",
+          "verified": true
+        },
+        {
+          "path": "0074-74-61368gy-u_f.jpg-result.gimpshop",
+          "sha256": "23cb63afcaa25b6820eeba5fb835a22828dd7776d6b2275b583d9e05f4e8efbc",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0074-74-61368gy-u_f.jpg-result.png",
+          "sha256": "09b9fbc354511a6b4b0345cc02675725acdbc59615d6af7712cca79759627cb9",
+          "verified": true
+        },
+        {
+          "path": "0074-74-61368gy-u_f.jpg-result.gimpshop",
+          "sha256": "23cb63afcaa25b6820eeba5fb835a22828dd7776d6b2275b583d9e05f4e8efbc",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "75-62365gy-u_f.jpg",
+      "sha256": "a1afaa7e6dad5ca75ba6a23f80fc971d261a2816ef74cfd4e2b3ac02a4840bf8",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0075-75-62365gy-u_f.jpg-result.png",
+          "sha256": "abade328daa0d735683430f0863ee2ab3917ab97216d7c94b56b4006db5f50fe",
+          "verified": true
+        },
+        {
+          "path": "0075-75-62365gy-u_f.jpg-result.gimpshop",
+          "sha256": "6b518f2adaab7cfe89c526897b235f459f7012ed5174fbfa4c84accbcaad591a",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0075-75-62365gy-u_f.jpg-result.png",
+          "sha256": "abade328daa0d735683430f0863ee2ab3917ab97216d7c94b56b4006db5f50fe",
+          "verified": true
+        },
+        {
+          "path": "0075-75-62365gy-u_f.jpg-result.gimpshop",
+          "sha256": "6b518f2adaab7cfe89c526897b235f459f7012ed5174fbfa4c84accbcaad591a",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "76-63362gy-u_f.jpg",
+      "sha256": "edb5d6e45115a50fd3c1a14d4eac77cce8b91e4075c9762c889b48e6d4d906f2",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0076-76-63362gy-u_f.jpg-result.png",
+          "sha256": "50cb9529e1a091ce72f90c93d6143492ddbc4e7705ec8a7457a45ad83f5210ee",
+          "verified": true
+        },
+        {
+          "path": "0076-76-63362gy-u_f.jpg-result.gimpshop",
+          "sha256": "d92afb4d9da581cb794e86fdadf382dd21b724a1974c635e9b08334f79704d89",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0076-76-63362gy-u_f.jpg-result.png",
+          "sha256": "50cb9529e1a091ce72f90c93d6143492ddbc4e7705ec8a7457a45ad83f5210ee",
+          "verified": true
+        },
+        {
+          "path": "0076-76-63362gy-u_f.jpg-result.gimpshop",
+          "sha256": "d92afb4d9da581cb794e86fdadf382dd21b724a1974c635e9b08334f79704d89",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "77-64358gy-u_f.jpg",
+      "sha256": "2f911ecad608fedc8b43eda6e541e31242fd6abce5e00c8a856c9decdbbaa3d2",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0077-77-64358gy-u_f.jpg-result.png",
+          "sha256": "f2524c7f15819e0942cf8dceebde21a67c1af338547b90966c70bbbb86c991f3",
+          "verified": true
+        },
+        {
+          "path": "0077-77-64358gy-u_f.jpg-result.gimpshop",
+          "sha256": "519e89cfc2bc9658be8180931551672f0554fa05411f9db1ea23615787abd4df",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0077-77-64358gy-u_f.jpg-result.png",
+          "sha256": "f2524c7f15819e0942cf8dceebde21a67c1af338547b90966c70bbbb86c991f3",
+          "verified": true
+        },
+        {
+          "path": "0077-77-64358gy-u_f.jpg-result.gimpshop",
+          "sha256": "519e89cfc2bc9658be8180931551672f0554fa05411f9db1ea23615787abd4df",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "78-66165gy-u_f.jpg",
+      "sha256": "f5bfa8b4a1ef7173c39796c142b6420a3feffd0cc05d7ddeb8fb9d9de51ef8be",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0078-78-66165gy-u_f.jpg-result.png",
+          "sha256": "6ae504faa8e1a7f428ca9f2cc934161170e9dbebbde5dd27a1f2fae192018aac",
+          "verified": true
+        },
+        {
+          "path": "0078-78-66165gy-u_f.jpg-result.gimpshop",
+          "sha256": "7f7361a48d7be58c7add3110c1d3a4b03e6321a36dcf1c5f73c8d7a1c218fd04",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0078-78-66165gy-u_f.jpg-result.png",
+          "sha256": "6ae504faa8e1a7f428ca9f2cc934161170e9dbebbde5dd27a1f2fae192018aac",
+          "verified": true
+        },
+        {
+          "path": "0078-78-66165gy-u_f.jpg-result.gimpshop",
+          "sha256": "7f7361a48d7be58c7add3110c1d3a4b03e6321a36dcf1c5f73c8d7a1c218fd04",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "79-92368gy-u_f2.jpg",
+      "sha256": "599b6cf12d2fcd2c09b0517b1c8ec2ccfa6bca9ccef5fa343af027ac5c42dc0d",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0079-79-92368gy-u_f2.jpg-result.png",
+          "sha256": "c33deb610d36d7694fa91dd8798e224ca630cd1e39a255bbdbe8b7f710d364c9",
+          "verified": true
+        },
+        {
+          "path": "0079-79-92368gy-u_f2.jpg-result.gimpshop",
+          "sha256": "8c618794ec18471bc18c94e3a420b763618b42af30290b309eb69b8aa6a7bbff",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0079-79-92368gy-u_f2.jpg-result.png",
+          "sha256": "c33deb610d36d7694fa91dd8798e224ca630cd1e39a255bbdbe8b7f710d364c9",
+          "verified": true
+        },
+        {
+          "path": "0079-79-92368gy-u_f2.jpg-result.gimpshop",
+          "sha256": "8c618794ec18471bc18c94e3a420b763618b42af30290b309eb69b8aa6a7bbff",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "80-designer-single-tier-3wide-31365gry_f.jpg",
+      "sha256": "d81a6efabee6c13944409d0b2cca04d7ad2ee0da2f83b30f5e33c47ecf198e56",
+      "changed": true,
+      "before": "needs-check",
+      "after": "written",
+      "beforeFailures": [
+        "margin-text"
+      ],
+      "afterFailures": [],
+      "beforeOutputs": [],
+      "afterOutputs": [
+        {
+          "path": "0080-80-designer-single-tier-3wide-31365gry_f.jpg-result.png",
+          "sha256": "77894d8266b22fb9ab70127a476e18cad2d4de784182bf64a24adc4d578335e2",
+          "verified": true
+        },
+        {
+          "path": "0080-80-designer-single-tier-3wide-31365gry_f.jpg-result.gimpshop",
+          "sha256": "e207d9928ddb08162871aca563fcaeb7221921a5c8387e43245e273b55e1a257",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "81-designer-single-tier-3wide-31355gry_f.jpg",
+      "sha256": "73a12f4c0e1362cd3d14c992d34d50e5aa1764f7f72265658cf754c700c08ebb",
+      "changed": true,
+      "before": "needs-check",
+      "after": "written",
+      "beforeFailures": [
+        "margin-text"
+      ],
+      "afterFailures": [],
+      "beforeOutputs": [],
+      "afterOutputs": [
+        {
+          "path": "0081-81-designer-single-tier-3wide-31355gry_f.jpg-result.png",
+          "sha256": "10c28da5e496a58d68534502ac4e9533fe782566de40a38d3b12af02936f64fb",
+          "verified": true
+        },
+        {
+          "path": "0081-81-designer-single-tier-3wide-31355gry_f.jpg-result.gimpshop",
+          "sha256": "20af39c8c606486b91438e1f98972d976c90d5cf150f033cf98edde4f0fa562c",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "82-designer-double-tier-3wide-32365gry_f.jpg",
+      "sha256": "b8f66d1d942b35451e5bf0e376e84cdd5509557b87c605d89714aa6ef031a7f2",
+      "changed": true,
+      "before": "needs-check",
+      "after": "written",
+      "beforeFailures": [
+        "margin-text"
+      ],
+      "afterFailures": [],
+      "beforeOutputs": [],
+      "afterOutputs": [
+        {
+          "path": "0082-82-designer-double-tier-3wide-32365gry_f.jpg-result.png",
+          "sha256": "bec5db8549681b8522378c2d8c78c02e7b3fdb8510bbf80e4beeb3bd5a7666e4",
+          "verified": true
+        },
+        {
+          "path": "0082-82-designer-double-tier-3wide-32365gry_f.jpg-result.gimpshop",
+          "sha256": "853689febbfe6ce18859ce1ba1bdfe8c6414115172985422bacebfcdd02d2be8",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "83-designer-double-tier-3wide-32355gry_f.jpg",
+      "sha256": "7a253af142c449d008cbe160ef8514ae0f9e8b997507dd6ad1f369d097464dab",
+      "changed": true,
+      "before": "needs-check",
+      "after": "written",
+      "beforeFailures": [
+        "margin-text"
+      ],
+      "afterFailures": [],
+      "beforeOutputs": [],
+      "afterOutputs": [
+        {
+          "path": "0083-83-designer-double-tier-3wide-32355gry_f.jpg-result.png",
+          "sha256": "b5f9c41366e9a5bd5d22dcd25a3c2d104b7ebaa4dd4066f1180d96b883501dd5",
+          "verified": true
+        },
+        {
+          "path": "0083-83-designer-double-tier-3wide-32355gry_f.jpg-result.gimpshop",
+          "sha256": "d33eafa0bb151487ca9e97a6a80f694e47bc8a76d591c0f3aa8e513e95b6c6c6",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "84-designer-double-tier-s-style-3wide-37365gry_f.jpg",
+      "sha256": "2b5354198887b00b7f226cf067d9d02ee3e18934702d996876efc0d4433435ad",
+      "changed": true,
+      "before": "needs-check",
+      "after": "written",
+      "beforeFailures": [
+        "margin-text"
+      ],
+      "afterFailures": [],
+      "beforeOutputs": [],
+      "afterOutputs": [
+        {
+          "path": "0084-84-designer-double-tier-s-style-3wide-37365gry_f.jpg-result.png",
+          "sha256": "0375d75c6e7114fecb994dff63d2689f99bc682c83bf4e83f86c3176fc2aeeef",
+          "verified": true
+        },
+        {
+          "path": "0084-84-designer-double-tier-s-style-3wide-37365gry_f.jpg-result.gimpshop",
+          "sha256": "e4a72dab16ddd96b373a567fddb9577aa7f0c4a10d2436eb66de0da13623e3bb",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "85-designer-double-tier-s-style-3wide-37355gry_f.jpg",
+      "sha256": "0d577cf96f8d5823a9e5df4ef938fb1d63e63bc908b5d2453c4c31414e3d7f6a",
+      "changed": true,
+      "before": "needs-check",
+      "after": "written",
+      "beforeFailures": [
+        "margin-text"
+      ],
+      "afterFailures": [],
+      "beforeOutputs": [],
+      "afterOutputs": [
+        {
+          "path": "0085-85-designer-double-tier-s-style-3wide-37355gry_f.jpg-result.png",
+          "sha256": "00e025846beee427a366166ddf1f95c572156d8067238ae99c701c849b7f471b",
+          "verified": true
+        },
+        {
+          "path": "0085-85-designer-double-tier-s-style-3wide-37355gry_f.jpg-result.gimpshop",
+          "sha256": "6b2f063f935b51f0d98f186534a6c12f15f1332ce187c43879c8d1384e5e46ee",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "86-designer-triple-tier-3wide-33365gry_f.jpg",
+      "sha256": "81aaabcd8f810bb51ad9edc13b4a3158e724b6292c7864fe568555c9eddb1cd4",
+      "changed": true,
+      "before": "needs-check",
+      "after": "written",
+      "beforeFailures": [
+        "margin-text"
+      ],
+      "afterFailures": [],
+      "beforeOutputs": [],
+      "afterOutputs": [
+        {
+          "path": "0086-86-designer-triple-tier-3wide-33365gry_f.jpg-result.png",
+          "sha256": "2642381c278a7fb704bcf77a0693d3f671a4e6ee61b10e7961a1badff60d53d5",
+          "verified": true
+        },
+        {
+          "path": "0086-86-designer-triple-tier-3wide-33365gry_f.jpg-result.gimpshop",
+          "sha256": "7987c88a0dd83aa93a1447c5cc8d2c579717eecff80c2c8bf78f732d5a15e3c8",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "87-designer-triple-tier-3wide-33355gry_f.jpg",
+      "sha256": "248465e3346ce21de3b4612c9de9ba8642b59f79870009731df44dfcc18e768d",
+      "changed": true,
+      "before": "needs-check",
+      "after": "written",
+      "beforeFailures": [
+        "margin-text"
+      ],
+      "afterFailures": [],
+      "beforeOutputs": [],
+      "afterOutputs": [
+        {
+          "path": "0087-87-designer-triple-tier-3wide-33355gry_f.jpg-result.png",
+          "sha256": "7098415897ce859d0476a225c28188d01452f2720667309a8581eff9db896629",
+          "verified": true
+        },
+        {
+          "path": "0087-87-designer-triple-tier-3wide-33355gry_f.jpg-result.gimpshop",
+          "sha256": "f0c8ea961a2037e43a8343b25e15e7862a6ca232ef71e09bf6357a3f1983a067",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "88-designer-four-tier-3wide-34365gry_f.jpg",
+      "sha256": "25383276db9985e31f98e01268d4a103a81ec75d3615ebc997dfbaf412624a61",
+      "changed": true,
+      "before": "needs-check",
+      "after": "written",
+      "beforeFailures": [
+        "margin-text"
+      ],
+      "afterFailures": [],
+      "beforeOutputs": [],
+      "afterOutputs": [
+        {
+          "path": "0088-88-designer-four-tier-3wide-34365gry_f.jpg-result.png",
+          "sha256": "b165eaf47bc6380752d9f7e1dac9a2288a124274ef5a4b71803a4b816e671ca6",
+          "verified": true
+        },
+        {
+          "path": "0088-88-designer-four-tier-3wide-34365gry_f.jpg-result.gimpshop",
+          "sha256": "075e98fa1bd93d0a8ef8a24cd04ac9b28851bf75198b0691350d70d06a7850ef",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "89-designer-four-tier-3wide-34355gry_f.jpg",
+      "sha256": "9d2e9b96888e5c87f6e9beed7a33f54be114631db3d7a7351942b18a9333358c",
+      "changed": true,
+      "before": "needs-check",
+      "after": "written",
+      "beforeFailures": [
+        "margin-text"
+      ],
+      "afterFailures": [],
+      "beforeOutputs": [],
+      "afterOutputs": [
+        {
+          "path": "0089-89-designer-four-tier-3wide-34355gry_f.jpg-result.png",
+          "sha256": "4e705ad3717a9aba6516ac5b75a794d16355b87404414eb6eebd27237d7334df",
+          "verified": true
+        },
+        {
+          "path": "0089-89-designer-four-tier-3wide-34355gry_f.jpg-result.gimpshop",
+          "sha256": "aaf086bcf58f142bdd77b9f940216b443c365dce78ce96433feee42a05bf23bf",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "90-designer-six-tier-box-3wide-36365gry_f.jpg",
+      "sha256": "8761b4c4acedf6d5ece296152f4b7b5bcbaf95a322dfec05e961fa00409db6d4",
+      "changed": true,
+      "before": "needs-check",
+      "after": "written",
+      "beforeFailures": [
+        "margin-text"
+      ],
+      "afterFailures": [],
+      "beforeOutputs": [],
+      "afterOutputs": [
+        {
+          "path": "0090-90-designer-six-tier-box-3wide-36365gry_f.jpg-result.png",
+          "sha256": "be3d89d72637b4ec6ef9298dd18b6aecedaf4980992560069f9a707dd1fbb82f",
+          "verified": true
+        },
+        {
+          "path": "0090-90-designer-six-tier-box-3wide-36365gry_f.jpg-result.gimpshop",
+          "sha256": "12a84e1ae2c9230b1ad82fc26fc55e9b2361500c51981846afa9613248c34732",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "91-designer-five-tier-box-3wide-35355gry_f.jpg",
+      "sha256": "2918c543c86fa899f29ba78a293db2ab7215dcbdb1636742636c6c3c0f0e4154",
+      "changed": true,
+      "before": "needs-check",
+      "after": "written",
+      "beforeFailures": [
+        "margin-text"
+      ],
+      "afterFailures": [],
+      "beforeOutputs": [],
+      "afterOutputs": [
+        {
+          "path": "0091-91-designer-five-tier-box-3wide-35355gry_f.jpg-result.png",
+          "sha256": "a71fe6c80c1f5ea47c702f23c3713716fb7030279c771fa51bd1153b7b41a617",
+          "verified": true
+        },
+        {
+          "path": "0091-91-designer-five-tier-box-3wide-35355gry_f.jpg-result.gimpshop",
+          "sha256": "f37bb33bbbcdd459f95c050e5c27d341927e5e3dc25c8c842a07f7fcc6e76bdf",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "92-vented-single-tier-3wide-71368gy-u_f.jpg",
+      "sha256": "a3a5e9c2538395d437f589abcc834ba4042699a4e1f0740ee4502bd4bae1682f",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0092-92-vented-single-tier-3wide-71368gy-u_f.jpg-result.png",
+          "sha256": "14272cc2e80c2da0e674444e9ea663ea5327fbb45934b94e3fae58bd878a0afc",
+          "verified": true
+        },
+        {
+          "path": "0092-92-vented-single-tier-3wide-71368gy-u_f.jpg-result.gimpshop",
+          "sha256": "4f272d2bdb2cfe056b6ac3447f185ce594d4ab902d50c538bed69a3de0f1b7d8",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0092-92-vented-single-tier-3wide-71368gy-u_f.jpg-result.png",
+          "sha256": "14272cc2e80c2da0e674444e9ea663ea5327fbb45934b94e3fae58bd878a0afc",
+          "verified": true
+        },
+        {
+          "path": "0092-92-vented-single-tier-3wide-71368gy-u_f.jpg-result.gimpshop",
+          "sha256": "4f272d2bdb2cfe056b6ac3447f185ce594d4ab902d50c538bed69a3de0f1b7d8",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "93-vented-single-tier-3wide-71352tn-u_f.jpg",
+      "sha256": "78a144b77682d60bff63d82ca133a2eadda9243a833c2bf4064e75103177e014",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0093-93-vented-single-tier-3wide-71352tn-u_f.jpg-result.png",
+          "sha256": "41d5164fd9c8db1d15cc1e8bc02e3e1d9d3d290f19759530354a1fee72cf9b31",
+          "verified": true
+        },
+        {
+          "path": "0093-93-vented-single-tier-3wide-71352tn-u_f.jpg-result.gimpshop",
+          "sha256": "59151bbdafa40856b37c7276f591e47d2777738bbaae0307411af472bbd66706",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0093-93-vented-single-tier-3wide-71352tn-u_f.jpg-result.png",
+          "sha256": "41d5164fd9c8db1d15cc1e8bc02e3e1d9d3d290f19759530354a1fee72cf9b31",
+          "verified": true
+        },
+        {
+          "path": "0093-93-vented-single-tier-3wide-71352tn-u_f.jpg-result.gimpshop",
+          "sha256": "59151bbdafa40856b37c7276f591e47d2777738bbaae0307411af472bbd66706",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "94-vented-double-tier-3wide-72365gy-u_f.jpg",
+      "sha256": "39474006cd43f89df07e2b390e8e3cb8450b8f83c30a95eb51d01a6286bac660",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0094-94-vented-double-tier-3wide-72365gy-u_f.jpg-result.png",
+          "sha256": "a60cbcfb5b0bfcd58743701e2b927357e1b41cbfffc1c0254250f79aeeb431d4",
+          "verified": true
+        },
+        {
+          "path": "0094-94-vented-double-tier-3wide-72365gy-u_f.jpg-result.gimpshop",
+          "sha256": "05f3f4448b6d6b1cc0dbc4e5393e9a15847c3a8e9a590b7b61e1a99fd6f08936",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0094-94-vented-double-tier-3wide-72365gy-u_f.jpg-result.png",
+          "sha256": "a60cbcfb5b0bfcd58743701e2b927357e1b41cbfffc1c0254250f79aeeb431d4",
+          "verified": true
+        },
+        {
+          "path": "0094-94-vented-double-tier-3wide-72365gy-u_f.jpg-result.gimpshop",
+          "sha256": "05f3f4448b6d6b1cc0dbc4e5393e9a15847c3a8e9a590b7b61e1a99fd6f08936",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "95-vented-double-tier-3wide-72358tn-u_f.jpg",
+      "sha256": "8bb0445bf6f28350203d28cf7d9cf3594c259f15db44f3126b3f059d996795df",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "detached-ink-islands"
+      ],
+      "afterFailures": [
+        "detached-ink-islands"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "96-vented-triple-tier-3wide-73362gy-u_f.jpg",
+      "sha256": "9781ec88d503e1f09ca869af41bd27bcc7667fa56638efd59cd8595744b2de53",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0096-96-vented-triple-tier-3wide-73362gy-u_f.jpg-result.png",
+          "sha256": "c4e057e7644bea8302402d47baa0c5f69ee49859fa1f91d166d2d6389edf5706",
+          "verified": true
+        },
+        {
+          "path": "0096-96-vented-triple-tier-3wide-73362gy-u_f.jpg-result.gimpshop",
+          "sha256": "9cf63605be1bd4901f80a4537972bbc78b00d5d31113a3bcf287361964be65a1",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0096-96-vented-triple-tier-3wide-73362gy-u_f.jpg-result.png",
+          "sha256": "c4e057e7644bea8302402d47baa0c5f69ee49859fa1f91d166d2d6389edf5706",
+          "verified": true
+        },
+        {
+          "path": "0096-96-vented-triple-tier-3wide-73362gy-u_f.jpg-result.gimpshop",
+          "sha256": "9cf63605be1bd4901f80a4537972bbc78b00d5d31113a3bcf287361964be65a1",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "97-vented-triple-tier-3wide-73355tn-u_f.jpg",
+      "sha256": "ad3256c06ad58888cfad02172ba133a53f468164c0673a9676f745b07c5b3560",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0097-97-vented-triple-tier-3wide-73355tn-u_f.jpg-result.png",
+          "sha256": "b1e6387c1008ccebd578224f2f83f41cf0e26df0d4dc35616fcfe7d2a046ba2d",
+          "verified": true
+        },
+        {
+          "path": "0097-97-vented-triple-tier-3wide-73355tn-u_f.jpg-result.gimpshop",
+          "sha256": "2ccbe0d2ed02a1b32a38b8edad601c182fed3752164cd6dd44a651541c92f7e9",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0097-97-vented-triple-tier-3wide-73355tn-u_f.jpg-result.png",
+          "sha256": "b1e6387c1008ccebd578224f2f83f41cf0e26df0d4dc35616fcfe7d2a046ba2d",
+          "verified": true
+        },
+        {
+          "path": "0097-97-vented-triple-tier-3wide-73355tn-u_f.jpg-result.gimpshop",
+          "sha256": "2ccbe0d2ed02a1b32a38b8edad601c182fed3752164cd6dd44a651541c92f7e9",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "98-vented-four-tier-3wide-74368gy-u_f.jpg",
+      "sha256": "504b6926d8c43279be97c1a4a8a4752e381b21ba9ea8ab8c8eaef155b9e0786e",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0098-98-vented-four-tier-3wide-74368gy-u_f.jpg-result.png",
+          "sha256": "685b1e3a9a360a8b62a278ab55532b884535317867ceede33e00fbd9e540697c",
+          "verified": true
+        },
+        {
+          "path": "0098-98-vented-four-tier-3wide-74368gy-u_f.jpg-result.gimpshop",
+          "sha256": "4a60e6e911fde5d81bc52ceac0c06ceef83499a7d234c51f38ac1b06afdcda69",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0098-98-vented-four-tier-3wide-74368gy-u_f.jpg-result.png",
+          "sha256": "685b1e3a9a360a8b62a278ab55532b884535317867ceede33e00fbd9e540697c",
+          "verified": true
+        },
+        {
+          "path": "0098-98-vented-four-tier-3wide-74368gy-u_f.jpg-result.gimpshop",
+          "sha256": "4a60e6e911fde5d81bc52ceac0c06ceef83499a7d234c51f38ac1b06afdcda69",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "99-vented-six-tier-box-3wide-76365gy-u_f.jpg",
+      "sha256": "876da99520199e6aff27f7c2ce12075bc49282b79286e89350354b735536bc64",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0099-99-vented-six-tier-box-3wide-76365gy-u_f.jpg-result.png",
+          "sha256": "d81fb9e397f2d3b37ce3cdcbc7d0cb47ade03642e6d8e67522e6f32715340685",
+          "verified": true
+        },
+        {
+          "path": "0099-99-vented-six-tier-box-3wide-76365gy-u_f.jpg-result.gimpshop",
+          "sha256": "cacbc6cf1242837ad1e496bb7608247e00fb7a7d15823678179458dcae4be53f",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0099-99-vented-six-tier-box-3wide-76365gy-u_f.jpg-result.png",
+          "sha256": "d81fb9e397f2d3b37ce3cdcbc7d0cb47ade03642e6d8e67522e6f32715340685",
+          "verified": true
+        },
+        {
+          "path": "0099-99-vented-six-tier-box-3wide-76365gy-u_f.jpg-result.gimpshop",
+          "sha256": "cacbc6cf1242837ad1e496bb7608247e00fb7a7d15823678179458dcae4be53f",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    }
+  ]
+}

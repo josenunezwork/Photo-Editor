@@ -1,0 +1,206 @@
+{
+  "brand": "mailboxes",
+  "count": 43,
+  "prepareReleased": 32,
+  "methodInputs": 11,
+  "providerRequests": 0,
+  "spend": 0,
+  "timings": [
+    {
+      "arm": "control",
+      "seconds": 10.515892542000001
+    },
+    {
+      "arm": "default",
+      "seconds": 14.299749749999998
+    }
+  ],
+  "controlWritten": 1,
+  "defaultWritten": 1,
+  "changed": [],
+  "rows": [
+    {
+      "source": "02-recessed-mounted-4c-horizontal-mailbox-6-door-high-unit-23-7.jpg",
+      "sourceSha256": "459683b9a246f2bd0c91cd07083f1ae1b69a67298a41e939f3cbdb41e7e4142b",
+      "identical": true,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "possible-overlay-text"
+      ],
+      "afterFailures": [
+        "possible-overlay-text"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": []
+    },
+    {
+      "source": "03-surface-mounted-4c-horizontal-mailbox-unit-includes-3706d-cc.jpg",
+      "sourceSha256": "9d2194a642870723267a5f281a2ad07b613cdb8cb7ea74928ee0f28cafef6a23",
+      "identical": true,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "overlay-text"
+      ],
+      "afterFailures": [
+        "overlay-text"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": []
+    },
+    {
+      "source": "04-free-standing-4c-horizontal-mailbox-unit-includes-3716s-czfu.jpg",
+      "sourceSha256": "810fa9b19c198780384fd81c550d3460e337ef8ef8139cab59667378d79dc706",
+      "identical": true,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "overlay-text"
+      ],
+      "afterFailures": [
+        "overlay-text"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": []
+    },
+    {
+      "source": "11-flexible-grommet-for-cell-phone-charging-cables-factory-inst.jpg",
+      "sourceSha256": "59dafdd52b39e0b2e7d50d0f7e4e78add6c46ef0bbb02591fc841604318b1736",
+      "identical": true,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "overlay-text"
+      ],
+      "afterFailures": [
+        "overlay-text"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": []
+    },
+    {
+      "source": "12-expansion-wedge-anchor-mounting-kit-to-install-courier-box-t.jpg",
+      "sourceSha256": "541ef023e7d1f0ecdee44919e0ba9145ade305d39a5243edec21b956b706e05d",
+      "identical": true,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "more-than-one-product"
+      ],
+      "afterFailures": [
+        "more-than-one-product"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": []
+    },
+    {
+      "source": "26-expansion-wedge-anchor-pedestal-mounting-kit-to-install-pede.jpg",
+      "sourceSha256": "541ef023e7d1f0ecdee44919e0ba9145ade305d39a5243edec21b956b706e05d",
+      "identical": true,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "more-than-one-product"
+      ],
+      "afterFailures": [
+        "more-than-one-product"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": []
+    },
+    {
+      "source": "36-numbers-self-adhesive-sheet-of-100-for-4b-horizontal-mailbox.jpg",
+      "sourceSha256": "b80d792786ea8ae8e1d9ed4f359c82e01b67a46c36daaf2f63c15a09efecc482",
+      "identical": true,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "no-subject"
+      ],
+      "afterFailures": [
+        "no-subject"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": []
+    },
+    {
+      "source": "38-recessed-mounted-4c-horizontal-mailbox-11-door-high-unit-41-.jpg",
+      "sourceSha256": "fc6fc008b59e9887f828d921186f4556e93cfbe1be3307f990eb50cda6fa5d88",
+      "identical": true,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "overlay-text"
+      ],
+      "afterFailures": [
+        "overlay-text"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": []
+    },
+    {
+      "source": "39-custom-maximum-height-recessed-mounted-4c-horizontal-mailbox.jpg",
+      "sourceSha256": "ed5de041c3ae652350d281ca3c261e5a4a49263cc8f24ceac1e6a0c62463c568",
+      "identical": true,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "overlay-text"
+      ],
+      "afterFailures": [
+        "overlay-text"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": []
+    },
+    {
+      "source": "40-spreader-2-wide-for-roadside-mailbox-and-mail-chest.jpg",
+      "sourceSha256": "bdabcefef7989161e1bbf72633c9a94926afa32c22153cb324e26f5c1590008c",
+      "identical": true,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "more-than-one-product"
+      ],
+      "afterFailures": [
+        "more-than-one-product"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": []
+    },
+    {
+      "source": "41-spreader-5-wide-with-2-supporting-arms-for-rural-mailboxes-a.jpg",
+      "sourceSha256": "aaf08181a29ea8e463a9d8137936a06b95ac52148eafa1dae1a818a61732fb0a",
+      "identical": true,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0011-41-spreader-5-wide-with-2-supporting-arms-for-rural-mailboxes-a.jpg-result.png",
+          "sha256": "ae2b660f980c65b84508fcbeb0c7a13d6294c49a62075c71ba892e3bd05ae6e1",
+          "verified": true
+        },
+        {
+          "path": "0011-41-spreader-5-wide-with-2-supporting-arms-for-rural-mailboxes-a.jpg-result.gimpshop",
+          "sha256": "379eb63a7e20101f3a07335c422cb0c4151f19cc389f0a6e9856fe7a32e43355",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0011-41-spreader-5-wide-with-2-supporting-arms-for-rural-mailboxes-a.jpg-result.png",
+          "sha256": "ae2b660f980c65b84508fcbeb0c7a13d6294c49a62075c71ba892e3bd05ae6e1",
+          "verified": true
+        },
+        {
+          "path": "0011-41-spreader-5-wide-with-2-supporting-arms-for-rural-mailboxes-a.jpg-result.gimpshop",
+          "sha256": "379eb63a7e20101f3a07335c422cb0c4151f19cc389f0a6e9856fe7a32e43355",
+          "verified": true
+        }
+      ]
+    }
+  ]
+}

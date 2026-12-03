@@ -22,6 +22,7 @@ import { openCatalogueSubjectSupport, reportMethodExecutionError, type Catalogue
 import { assertMethodSubjectAdmission, methodSubjectAdmission, MethodSubjectAdmissionError, readMethodSubjectAdmission, STALE_METHOD_FILE } from './methodSubjectAdmission';
 import { createMethodWorker, methodWorkerCount, prepareMethodSetPhoto, type MethodWork, type MethodWorkResult } from './methodWorker';
 import { runOrderedMethodBatch } from './methodBatch';
+import { learnRecurringCatalogueCaptions } from './methodRecurringCaptions';
 import { readRegularMethodFile as readOriginal } from './methodFileIO';
 import { assertNewBrandMarkSavePath, readBrandMarkFile, savableBrandMarkSetIssue, writeBrandMarkFile } from './methodBrandMarkFile';
 import { legacyMethodExceptionReport, methodExceptionReport } from './report';
@@ -37,6 +38,7 @@ const isSupportedInput = (name: string) => ['.png', '.jpg', '.jpeg', '.webp'].in
 export interface MethodRunOptions {
   readonly method: unknown; readonly input: string; readonly out: string; readonly parameters?: LocalMethodParameters;
   readonly resume?: boolean; readonly jobs?: number; readonly allowSmaller?: boolean;
+  readonly keepCaptions?: boolean;
   /** Approved output-height fraction for a run of the same product role and view. */
   readonly baseline?: number;
   /** An ordered collection of paths relative to input. Omit to enumerate the input directory. */
@@ -786,6 +788,10 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
   }
   const { setRasters } = preparedSet;
   const markSet = importedMarks?.markSet ?? preparedSet.markSet;
+  const recurringCaptions = !options.keepCaptions && invocation.method.artifact.marginText === undefined
+    ? await learnRecurringCatalogueCaptions(input, entries, maximumBytes, markSet, options.signal) : null;
+  const captionMethod = recurringCaptions?.setting ? { ...invocation.method,
+    artifact: { ...invocation.method.artifact, marginText: recurringCaptions.setting } } : undefined;
   const brandMarksDigest = importedMarks?.digest ?? (markSet && hash(new TextEncoder().encode(serializeBrandMarkSet(markSet))));
   const unsavable = saveMarksPath && savableBrandMarkSetIssue(markSet);
   if (unsavable) throw new Error(`--save-brand-marks needs marks shared by at least ${BRAND_MARK_RULES.minimumWitnesses} different photos, but ${unsavable}.`);
@@ -798,6 +804,7 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
       )))
     : undefined;
   const binding = { schema: 'local-method-journal-v1', methodDigest: invocation.methodDigest,
+    ...(recurringCaptions ? { recurringCaptions: recurringCaptions.receipt } : {}),
     parameters: Object.fromEntries(Object.entries(invocation.parameters).sort(([a], [b]) => a.localeCompare(b))), input,
     ...(options.sources ? { sources: entries } : {}),
     ...(options.allowSmaller ? { allowSmaller: true } : {}),
@@ -863,6 +870,7 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
   const rows: MethodRunRow[] = new Array(entries.length);
   const run = {
     method: invocation.method,
+    ...(captionMethod ? { captionMethod } : {}),
     roleProgram,
     ...(options.captureProgram ? { captureProgram: true } : {}),
     parameters: invocation.parameters,

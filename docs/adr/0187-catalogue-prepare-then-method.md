@@ -25,3 +25,5 @@ credit.
 
 Follow the [catalogue batch runbook](../manual/catalogue.md) to pass the exact held sources to Method
 and reconcile its receipt with Prepare's manifest.
+
+Recurring ordering and disclaimer margin captions follow [ADR 0190](0190-catalogue-recurring-margin-captions.md).

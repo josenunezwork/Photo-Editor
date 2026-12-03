@@ -206,6 +206,7 @@ describe('installed local helper and check identities', () => {
   });
 
   it.each([
+    { runner: 'pre-default recurring catalogue captions', implementationDigest: '085ba612bc8f2a8d6c7b48a8d2ca26b696d4f9f43837b3bff3c053dc78777c53', op: 'frame-subject' },
     { runner: 'pre-grounded contact shadow', implementationDigest: '1f7a2fe814c03610d4385c44db29760ec3cd667005aa33ddb39dc01386d06973', op: 'shadow' },
     { runner: 'pre-recovery SAM', implementationDigest: '9677061fe691fbf8d7b8e990aa688b10c7da5b9cebcf7f5c4d3b106368128ec1', op: 'subject-evidence' },
     { runner: 'earlier logo clearance', implementationDigest: 'ae75d6b0d4a8eee96c71361ff098a02cc8d770376e70714d6e82bfef0ede8c56', op: 'frame-subject' },
