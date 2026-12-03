@@ -1,4 +1,4 @@
-# Centre products above kept corner logos
+# ADR 0189 — Centre Products Above Kept Corner Logos
 
 Decided by the planning session under the owner's delegation.
 
