@@ -1,0 +1,37 @@
+import { readFile, realpath, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { decodeSourceSrgb } from '../../scripts/marketplaceBatch/decode';
+import { createBrandMarkLearner, downscaleForBrandMarkLearning, buildLocalMethodMarkEvidence } from '../../src/lib/automation/generalImage/methodBrandMarks';
+import { validateLocalMethodMarkEvidence, applyCapabilityExclusionMask } from '../../src/lib/automation/generalImage/methodLocalSubject';
+const manifest = JSON.parse(await readFile('.tmp/methodlogo-replay/inputs.json','utf8'));
+const results = [];
+const digest = (b: Uint8Array) => createHash('sha256').update(b).digest('hex');
+async function load(row) {
+  if (/holdout|heldout/i.test(row.staged)) throw Error('prohibited path');
+  const p = await realpath(row.staged);
+  if (/holdout|heldout/i.test(p) || !p.startsWith(process.cwd()+'/.tmp/methodlogo-replay/inputs/')) throw Error('outside staging');
+  const b = await readFile(p);
+  if (digest(b)!==row.sha256) throw Error('staging hash mismatch');
+  const decoded = await decodeSourceSrgb(b, async()=>{throw Error('browser decoder unavailable in guard probe');});
+  return decoded;
+}
+for (const brand of ['mailboxes','lockers']) {
+  const rows=manifest.rows.filter(row=>row.brand===brand && !row.prepareReleased);
+  const learner=createBrandMarkLearner();
+  for (const row of rows) { const d=await load(row); if(d.ok)learner.add(downscaleForBrandMarkLearning(d.source)); }
+  const set=learner.finish();
+  console.log(brand, 'rows',rows.length,'templates',set.templates.length);
+  for(const row of rows) {
+    const d=await load(row);
+    if(!d.ok){results.push({brand,id:row.id,status:'decode-refused',reason:d.reason});continue;}
+    const s=d.source;const ev=await buildLocalMethodMarkEvidence(s,set);
+    const v=validateLocalMethodMarkEvidence(s,digest(s.rgba),ev);
+    if(!v.ok || !v.mark){results.push({brand,id:row.id,status:!v.ok?'invalid':'no-mark'});continue;}
+    const box=v.mark.box;const mask=new Uint8Array(s.width*s.height);
+    for(let y=Math.max(0,box.y-2);y<Math.min(s.height,box.y+box.height+2);y++)mask.fill(1,y*s.width+Math.max(0,box.x-2),y*s.width+Math.min(s.width,box.x+box.width+2));
+    const before=digest(s.rgba);const out=applyCapabilityExclusionMask(s,mask);
+    const result={brand,id:row.id,box,plain:v.mark.onPlainBackground,guardReached:true,status:out.ok?(out.applied?'applied':'empty'):'unsafe',reason:out.ok?null:out.reason,originalUnchanged:digest(s.rgba)===before};
+    results.push(result);console.log(JSON.stringify(result));
+  }
+}
+await writeFile('.artifacts/methodlogo-guard-probe.json',JSON.stringify({base:'42f9405572bd771d34216c3dd0891bc8eb66cb82',rows:results},null,2)+'\n');
