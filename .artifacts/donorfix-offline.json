@@ -1,5 +1,5 @@
 {
-  "status": "offline-verified-live-pending",
+  "status": "offline-verified",
   "implementationCommit": "aea2da30a",
   "testsCommit": "bfef09ee1",
   "baseCommit": "3f7c80d9a248224c85dd58fcdbd0aeb6fe649601",
@@ -8672,5 +8672,6 @@
     "perTaskPaidCallCap": 1,
     "scheduler": "bench-submit",
     "receiptArchive": "/Users/josenunez/.gimpshop-tools/paid-receipts/donorfix/default-aea2da30a"
-  }
+  },
+  "liveReceipt": ".artifacts/donorfix-live.json"
 }
