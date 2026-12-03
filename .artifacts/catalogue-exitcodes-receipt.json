@@ -1,0 +1,94 @@
+{
+  "route": "default local catalogue:consistency and catalogue:fix",
+  "savedReceipt": "~/.gimpshop-tools/paid-receipts/consistpool/gate.json",
+  "savedArtifacts": "~/.gimpshop-worktrees/cx-consistpool/.tmp/consistpool/pool4",
+  "savedCommit": "f211766b95a1d15bba2fdec748a0d2b073f5d976",
+  "baselineArtifactSha256": {
+    "report/report.json": "14345e2e19462fec764d1d6c483052167b1f6cb64990683ee3928dac4170b980",
+    "fix/manifest.json": "a298cf281aae5e0a045f141680e08c0adc4ff92011b32cb0fdf91e1685eab09e",
+    "report/triage.json": "914b92a51c8b331dcb84f5fb1fc93dfe2fce6252d4267f80959f8fb5138019dc",
+    "fix/triage.json": "98032bf474c83aa3a859167055071bd005365108f7ab441216b83b29e08ec43b"
+  },
+  "sourceSha256sVerified": 97,
+  "outputPngsByteIdentical": 97,
+  "reportEqualExceptStagedInputPath": true,
+  "manifestEqualExceptReportSha256": true,
+  "rowNeedsReviewReached": 97,
+  "before": {
+    "reportExit": 0,
+    "fixExit": 2,
+    "triageCounts": {
+      "failed": 0,
+      "needs-clean-source": 0,
+      "review": 97,
+      "abstained": 0,
+      "completed": 0
+    }
+  },
+  "after": {
+    "reportExit": 0,
+    "fixExit": 2,
+    "reportSummary": {
+      "images": 97,
+      "sets": 13,
+      "flags": 481,
+      "errors": 0,
+      "unverifiedViews": 0,
+      "unverifiedFolders": 11
+    },
+    "fixSummary": {
+      "images": 97,
+      "fixed": 97,
+      "fully": 0,
+      "toneKept": 86,
+      "needsReview": 11,
+      "skipped": 0,
+      "withheld": 0,
+      "partial": 97,
+      "backgroundConsistent": 92,
+      "unverifiedFolders": 11
+    },
+    "triageCounts": {
+      "failed": 0,
+      "needs-clean-source": 0,
+      "review": 11,
+      "abstained": 0,
+      "completed": 86
+    }
+  },
+  "measurableAfterFlagsOnReviewRows": {
+    "background-evenness": 5,
+    "background-colour": 1,
+    "subject-unmeasurable": 5,
+    "exposure-against-set": 6,
+    "subject-position": 1,
+    "subject-fill": 1
+  },
+  "withheldReasonsOnReviewRows": {
+    "Original background retained: textured-background": 5,
+    "Full frame fitted without cropping; subject bounds or safe crop unavailable": 5,
+    "White balance unchanged: no neutral source or set reference": 6,
+    "tone kept: no comparable photos": 5,
+    "Full frame retained on normalized white background: subject touches source border": 1,
+    "backdrop kept: clipped white carries no colour cast": 5,
+    "Exposure match limited to 0.5 EV": 6
+  },
+  "providerRequests": 0,
+  "spendUsd": 0,
+  "implementationCommit": "de8d910f3",
+  "laneBaseline": "81e165ff7",
+  "replayNode": "v26.12.1",
+  "failingFirst": {
+    "selectedTests": 7,
+    "failedBeforeImplementation": 7,
+    "node": "v24.20.0"
+  },
+  "browser": {
+    "viewport": "1440x900",
+    "review": 11,
+    "completed": 86,
+    "groupNavigation": "passed",
+    "typedSearchMatchingPhotos": 1,
+    "pageErrors": 0
+  }
+}
