@@ -62,8 +62,8 @@ and retry errors, or add `--dry-run` to see each planned action first. The final
 are in `summary.json` and `manifest.json`; do not collect stage thumbnails as deliverables.
 This example asks Prepare for 2000 px square JPEGs. The 0.075 margin requests 85% fill on the
 whole product's longest axis (measured across matte bounds including thin straps, laces and glass
-rims). With `stages.separation: "editor"`, one
-reused local headless Chromium + WebGL2 editor session runs the editor's cached on-device cutout
+rims). With `stages.separation: "editor"`, the quickstart uses one reused local headless
+Chromium + WebGL2 editor session to run the editor's cached on-device cutout
 and GPU edge refinement across the whole set, converts CMYK and wide-gamut ICC inputs (Adobe RGB,
 Display P3, ProPhoto RGB, ISO Coated CMYK) to sRGB automatically, normalizes product brightness
 and white balance across the set when `stages.tone: "match"` is selected, and re-opens each
@@ -158,9 +158,29 @@ npm run catalogue:prepare -- \
 Use Node 24 LTS (minimum Node 20.19), the repository's installed npm dependencies, and `python3`
 with NumPy and SciPy importable in isolated mode (`python3 -I -c "import numpy, scipy"`). The
 preflight prints each stage's requirements, status and exact remedy before creating output work.
-The `editor` stage used in the quickstart requires local Chromium with WebGL2. Optional SAM,
-tone backends and web delivery are separate capabilities. The `web:delivery` pipeline requires
-Node major 24.
+The `editor` stage used in the quickstart requires local Chromium with WebGL2.
+The `marketplace-cpu` separation route needs no container, GPU or browser unless ordinary tone
+matching is selected. Optional SAM, tone backends and web delivery are separate capabilities.
+Prepare never selects them automatically. The `web:delivery` pipeline requires Node major 24.
+
+For listing/spec preparation, `--concurrency N` selects 1–8 supervised editor sessions within
+one invocation. The default is one session, so omitting the flag runs serially. The pool never
+exceeds the number of photos needing that pass. The log shows the resolved session count.
+
+On the development batches, one session peaked at 4.96 GiB of aggregate resident memory for
+43 mailbox photos and 5.66 GiB for 99 locker photos. With `--concurrency 2`, those peaks rose to
+8.46 GiB and 9.17 GiB. The second session added about 3.5 GiB in each batch. Use these figures to
+budget headroom for a higher `--concurrency` on a machine with more memory, then measure a
+representative batch. The measurements include the CLI and its child processes, count shared pages
+in each process, and vary with the input photos and output sizes.
+
+Whole-set mark learning and tone planning remain ordered. Each photo renders on the session that
+analyzed it, preserving eligibility for its cached analysis; cache eviction can still require a
+new analysis. Rows and journal records publish in input order even when photos finish out of order.
+Resume verifies the same identities and outputs at any concurrency. Concurrency changes execution
+time, not the presentation spec, image bytes or release rules. Real manifest timings can differ.
+The entire `marketplace-cpu` separation path stays serial, including with `--only`. The separate
+`--program` route does not accept this flag. Batch scheduling still uses one `browser` slot per invocation.
 
 ## Inputs
 

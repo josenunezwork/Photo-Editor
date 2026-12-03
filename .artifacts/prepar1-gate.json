@@ -1,0 +1,1535 @@
+{
+  "verdict": "READY",
+  "sourceRevision": "257820befea88d9752797fb231bc7a5089653911",
+  "inputReceipt": "/Users/josenunez/.gimpshop-worktrees/cx-batchcensus2/.artifacts/batchcensus2/run.json",
+  "inputReceiptSha256": "388fa4979dcfbc90167586873c15816616e5cfc64e0aaee2604cc8ed4f5222ee",
+  "photoReceiptSha256": "ab0f5e5eaa3f328714ad67d708b98effadb63a0887cecd869eba812b55bb9809",
+  "comparisonRevision": "283cf55938a3a36d37dbc40e7f6b4894d22c9acc",
+  "selectedAutomaticSessions": 1,
+  "selection": {
+    "two": "over 8 GiB on both brands",
+    "three": "skipped after two exceeded the gate"
+  },
+  "limits": {
+    "peakAggregateRssBytes": 8589934592,
+    "summedDefaultSeconds": null,
+    "previousSummedDefaultSeconds": 135
+  },
+  "checks": {
+    "typecheck": {
+      "exit": 0,
+      "logSha256": "b705569c9672dceb011ed991850b39ec39c11b64f9ffa6295630af03029f1e56"
+    },
+    "typecheck-scripts": {
+      "exit": 0,
+      "logSha256": "8ba4f7cc8f0d0469026b5623234baef701aa0dcc1d7001630cde8fd117c29a53"
+    },
+    "vitest": {
+      "exit": 0,
+      "files": {
+        "catalogue/run.test.ts": 23,
+        "catalogue/catalogue.process.test.ts": 17,
+        "methodLocalCatalog.test.ts": 12
+      },
+      "total": 52,
+      "logSha256": "e004df5382c654b8da56714737a1355d9dd716453afae5640550a28efbb200b9"
+    },
+    "memory": "passed",
+    "timing": "waived by integrator",
+    "identity": "passed",
+    "paidRequests": 0,
+    "savedLookDigestChanged": false,
+    "newlyAcceptedWorse": 0,
+    "incrementalProductDetailDamagePixels": 0
+  },
+  "summedDefaultSeconds": 290.57437170797493,
+  "peakDefaultAggregateRssBytes": 6081003520,
+  "brands": {
+    "mailboxes": {
+      "default": {
+        "brand": "mailboxes",
+        "mode": "default",
+        "command": [
+          "/Users/josenunez/.npm/_npx/387698761821791d/node_modules/node/bin/node",
+          "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/node_modules/vite-node/vite-node.mjs",
+          "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/scripts/catalogue/cli.ts",
+          "--listings",
+          "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/mailboxes/listings.json",
+          "--assets",
+          "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/mailboxes/assets",
+          "--spec",
+          "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/mailboxes/spec.json",
+          "--out",
+          "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/mailboxes/default",
+          "--local-only",
+          "--on-error",
+          "report-and-continue"
+        ],
+        "exit": 0,
+        "node": "24.20.0",
+        "revision": "257820befea88d9752797fb231bc7a5089653911",
+        "sourceHashes": {
+          "scripts/catalogue/args.ts": "58230a45cd7da0b977490fc231677f77549abfe7c1f901e0eabc4c0e26c07631",
+          "scripts/catalogue/run.ts": "b7fc475a55c50cc9b4c3f26e303e6da40e90641f196bcc31cb2b61b60a4e1e49"
+        },
+        "wallSeconds": 97.22035333298845,
+        "sampleIntervalSeconds": 0.1,
+        "sampleCount": 780,
+        "peakAggregateRssBytes": 5329387520,
+        "peakSample": {
+          "seconds": 89.37011329102097,
+          "rss": 5329387520,
+          "processes": {
+            "93952": 273399808,
+            "93927": 813268992,
+            "93929": 37814272,
+            "93962": 217333760,
+            "93963": 147718144,
+            "93964": 82116608,
+            "93969": 99237888,
+            "93970": 1226539008,
+            "93943": 1505165312,
+            "93944": 926793728
+          }
+        },
+        "remainingTrackedProcesses": [],
+        "startupLog": [
+          "Editor sessions: 1; requested auto; available CPUs 18; free bytes 18552078336; startup 3.786 s."
+        ],
+        "policy": {
+          "network": "loopback outbound only",
+          "writeRoots": [
+            "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/mailboxes/default",
+            "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/browser-tmp",
+            "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/node_modules/.cache",
+            "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/node_modules/.vite-temp"
+          ],
+          "enforcedBy": "sandbox-exec"
+        },
+        "sessions": 1,
+        "parity": {
+          "rows": 43,
+          "outputFiles": 43,
+          "sourceFilesRehashed": 43,
+          "providerRequests": 0,
+          "providerSpend": 0,
+          "toneSha256": {
+            "tone-plan.json": "1740be869e817ea52a7459c53147dc559304c1c81ac52948fd84aa4daab4cd4f",
+            "tone-references.json": "c8cd53dda9c4ab270cb185683517db1431b07f16f0bc5c23f8a1d976145c724d"
+          },
+          "journalOrderIdentical": true,
+          "rowsEqualExcludingTimingsMs": true,
+          "rowBindings": [
+            {
+              "listingId": "mailboxes-01",
+              "sourceSha256": "1abf8dfcac19185ac402eac1172b9e7e331dc5827e528bf52bd6782688ed1e20",
+              "outputSha256": [
+                "070fa953f7add612713c914ae7da8642e7ec59a5ec58f9a53fbc9ea2f8e57fb4"
+              ],
+              "decisionSha256": "a146264347dc30c62440e950cb9b77070d682c2c7219c90acdff1280e11ef8f9"
+            },
+            {
+              "listingId": "mailboxes-02",
+              "sourceSha256": "459683b9a246f2bd0c91cd07083f1ae1b69a67298a41e939f3cbdb41e7e4142b",
+              "outputSha256": [
+                "a96d5b145e44cc7ceb7e84dc92fcafeb639126c7caa888504ba5d4f58b61f527"
+              ],
+              "decisionSha256": "47991d8bd3498c92d7ba477bcbe0d089f592518f4cbe01e6df7eca668fbed91f"
+            },
+            {
+              "listingId": "mailboxes-03",
+              "sourceSha256": "9d2194a642870723267a5f281a2ad07b613cdb8cb7ea74928ee0f28cafef6a23",
+              "outputSha256": [
+                "961ff24fdd3e72787486e769898dc821e1aeb2f221aa8e11ef6579c44f5246da"
+              ],
+              "decisionSha256": "07f50863a38d7b6ee2a45bdbcfcbb8e7b3e038e08bcd590a471c04cf9f54b24d"
+            },
+            {
+              "listingId": "mailboxes-04",
+              "sourceSha256": "810fa9b19c198780384fd81c550d3460e337ef8ef8139cab59667378d79dc706",
+              "outputSha256": [
+                "e3d69f77833ba236308448456e020a0db2a0faf419d94f83c5d54b2c578db228"
+              ],
+              "decisionSha256": "9d37887a68d473c3c8b2290567eef69bb2f89e28d1f31c8bdce409746a29110b"
+            },
+            {
+              "listingId": "mailboxes-05",
+              "sourceSha256": "46d9277b5455bb28d435c5af0bf3acf97b4fba8195c251921d374eaacb30b04f",
+              "outputSha256": [
+                "c9bfd4a6ef6023a897a59a586353a29d8fed6ba0803380001492a9efa29d61d8"
+              ],
+              "decisionSha256": "ec1fc399af0d5ef95ec75551d4b76f33213add37f4eab4ff77f7ddb90824162a"
+            },
+            {
+              "listingId": "mailboxes-06",
+              "sourceSha256": "b60298ef74b2c33df0bd135d441e1ebaa82554689c61917ca0fa1fc3fb4aa200",
+              "outputSha256": [
+                "1a99de01eb8d7af977ad27d6565ca5b34ecf4d47f2fa0fa3ba0a4c20486da1e8"
+              ],
+              "decisionSha256": "ebb9f170a0add7c3359f2d1aa6d5312a61eaae21e15711ad6c78dab8ffebf94c"
+            },
+            {
+              "listingId": "mailboxes-07",
+              "sourceSha256": "6576203d3d5fe26a3380a8822a550ff4293746f604e74d18e9c3fe6d6a43a10d",
+              "outputSha256": [
+                "851d6c52682f326db5def20ea8beb6ebf98a06990a0b5ffdecc02a4657898b70"
+              ],
+              "decisionSha256": "2c0a0cc47e9c8c6d0a20a0c42a8b23f4fa31d05ef82996a7a28d3ad422ffca37"
+            },
+            {
+              "listingId": "mailboxes-08",
+              "sourceSha256": "6d1683138c31bc6650d75b82b3431796e6f48b897315bcc201e822acc84b900b",
+              "outputSha256": [
+                "7bf67bb688d083aa63c7196d248f222209ea3d933c3bbf3325a074f21fda4989"
+              ],
+              "decisionSha256": "758c213867c01a869aa71dfc4995c0389be7e579c762e90e269f1a3a9f57ed81"
+            },
+            {
+              "listingId": "mailboxes-09",
+              "sourceSha256": "b63ed74e03607176408d505a4a5595d3efc284b5c68eb8fd24a16a1a9288604d",
+              "outputSha256": [
+                "3c26954721bd95ea348b22c1208b1ff6fe91b0396d8ca0224fac9186bc0f0bd0"
+              ],
+              "decisionSha256": "1119048046e3cc192d8b173d59eb0e30b6842367a8903e7e35a1190c547337b4"
+            },
+            {
+              "listingId": "mailboxes-10",
+              "sourceSha256": "d731414a3726a2648224d9e9e7a8963e12eacf24e183dc86647f2f10f3562c8a",
+              "outputSha256": [
+                "2847ed6dee1bf7359312533e870dd1885c26b63b88fab9acc0e226e332bffdf0"
+              ],
+              "decisionSha256": "c01d50f125afbf2c343036f77127d17005b2473ba6c0ba2ab1136e24ced38d96"
+            },
+            {
+              "listingId": "mailboxes-11",
+              "sourceSha256": "59dafdd52b39e0b2e7d50d0f7e4e78add6c46ef0bbb02591fc841604318b1736",
+              "outputSha256": [
+                "ccb483df78d4bb583411bfe1866fbfb3afbbf2ba1592354dca3718b1a51b4d47"
+              ],
+              "decisionSha256": "d0945098722d34206bd8782821945e4d1680a331489147b8861a20d001fab8d1"
+            },
+            {
+              "listingId": "mailboxes-12",
+              "sourceSha256": "541ef023e7d1f0ecdee44919e0ba9145ade305d39a5243edec21b956b706e05d",
+              "outputSha256": [
+                "82292333e8e3541fded0911728b447a7d2c9ae69754545e1363cdff44ca6a2b7"
+              ],
+              "decisionSha256": "71567c0d4de6017d9663b0efd8f2b4620aa0030d7c883ebbff47c1bb3d6aeb9b"
+            },
+            {
+              "listingId": "mailboxes-13",
+              "sourceSha256": "74f78372c19350bcaf69c2d9005927f3d8c9818eb42e1bae6d5f582a85636731",
+              "outputSha256": [
+                "c9cafc6cc4ff46080c701cd840d390591b786c513405ed51e844f2f3b5146cb2"
+              ],
+              "decisionSha256": "0078b98be6f1a98f8ece0da261685004c373c735d6f8dd58129e51f2fa3d63c4"
+            },
+            {
+              "listingId": "mailboxes-14",
+              "sourceSha256": "57f88ba3b38349dc676b27a00bdb4755c0317632a64b76f69c8a935156a91f9c",
+              "outputSha256": [
+                "c2e42b9ec2f928eebb64fe4b373a0f0a41c331a88d33cb0d5f666cac37d7f09f"
+              ],
+              "decisionSha256": "6528482ba36ab5ea7a77075617d211aa42042f5909507a09e875c3bc2de93c82"
+            },
+            {
+              "listingId": "mailboxes-15",
+              "sourceSha256": "52e61086a46331fdc0e150895a7cfdf870029692efe138547abbed25cbee3571",
+              "outputSha256": [
+                "68fe652cf2734674727ac81682a0ecccf47e0690b6b6ea1714a19c45e9c36671"
+              ],
+              "decisionSha256": "cba769f96e2be69009d622dcee75bb0a8babf26e413874c7e520459fc52ecbab"
+            },
+            {
+              "listingId": "mailboxes-16",
+              "sourceSha256": "a1ed24efb1c92045e174901ba0883fc4bf8f4043440d8f76cebcaf5556b502d9",
+              "outputSha256": [
+                "f6c3c13fd4b7d22fcaf09e7180f5d6baf979c45ca63a09d4a68cc2b194502d70"
+              ],
+              "decisionSha256": "fcba82fd089bc19eb0647dc155bedeac7f5288728b912df15c33eed8be6dbaf1"
+            },
+            {
+              "listingId": "mailboxes-17",
+              "sourceSha256": "bfcd784ec052b94de3d15213a0dd56c3a24c0a80d6248b09ada425d39b7f074d",
+              "outputSha256": [
+                "1d3277cff492b9883d4ee7e112d898df24eff9969268c8fdb4673c7f4e5cadee"
+              ],
+              "decisionSha256": "a431a2950787c8ddbfee16201acc56b437c26c8cbfd847977553faa3013acd0a"
+            },
+            {
+              "listingId": "mailboxes-18",
+              "sourceSha256": "509f387667dbd73ac4235c8cfc209780d56efef028e91758a0efc0cbeeb10763",
+              "outputSha256": [
+                "26677ca1b6074b7500e14287eeca1bee27b48d9cd07e1ef523c0249dc6fb6661"
+              ],
+              "decisionSha256": "2dc2579d1ec501f3d223a3bb5a771095306157b33333c31c2ccfa3083c3a212f"
+            },
+            {
+              "listingId": "mailboxes-19",
+              "sourceSha256": "0e44eb84a11ab7c7192906eab317d7b0308f737815dc97cecd164c3225d2a5a6",
+              "outputSha256": [
+                "37051ccdaaea7a1bb211e1842dcedfe39c7ae2617448cb5e4a3059c09f5f955f"
+              ],
+              "decisionSha256": "3f6d11ecf922fb9d9dae75f96c5d135272862a4e83250abb1546ca52f240586f"
+            },
+            {
+              "listingId": "mailboxes-20",
+              "sourceSha256": "fe0817b8b20ce3cafbf712d835811a6f35f87872c26e1d0dbd2deb3ccc9095a9",
+              "outputSha256": [
+                "3718419d00c07f58d9e4cbb6d96dce50ea99541b30f199988546005244ee6a41"
+              ],
+              "decisionSha256": "5d5eaffdf57c30d1d1d06b1e89f303dbfc0e8c7db434aeb4f3c75bd25154c0cb"
+            },
+            {
+              "listingId": "mailboxes-21",
+              "sourceSha256": "ef1a7fbd1c02ba7b8798658268ed31217cb4dac0deea5135ed0c6e95b5832a0b",
+              "outputSha256": [
+                "408c816eb03a81a3b87dd6b3e589844ad0cae349a30f574558e2224268c4412c"
+              ],
+              "decisionSha256": "f4c54b349aaf919633a11c1e1cbc66bd9686a31f8550cc509366a1a2475d5afc"
+            },
+            {
+              "listingId": "mailboxes-22",
+              "sourceSha256": "97c7ca6ff84ec9816d0328ff3893a96d62c32bd31b759333686fa505d397bf03",
+              "outputSha256": [
+                "1dfe3e005d06355703f6ddd5521c2925d6bad00aa8c40e9ea07e0b223db3f83d"
+              ],
+              "decisionSha256": "774e71e1e7be2663a42b5970f72b9bd6ee46cfe419fa5848ea495c840bd7e69f"
+            },
+            {
+              "listingId": "mailboxes-23",
+              "sourceSha256": "6ef97aa2318bbf6cb6809725ff6bfa9bbccf067d64c58b431ded2efce0818926",
+              "outputSha256": [
+                "1629c889d3a07e967bf814b4c72e5d077a42b1d988145cc6e231c0e29f314b76"
+              ],
+              "decisionSha256": "63af3efac37e3057fdd2b947b639c0bbeab379bcf19dc86d9e372fc63e520500"
+            },
+            {
+              "listingId": "mailboxes-24",
+              "sourceSha256": "2ff0e36401f2d5bccfa9334465456b0a0ba40e37d465291fcf09cceda4615abc",
+              "outputSha256": [
+                "7a2940646898feb0b88f88c8d0f8f25ce5c0082896fdde1e68ab9e4298747cff"
+              ],
+              "decisionSha256": "872600f768f70beb5237754caabbd2f4375dd4584877dbb97d2484a282aa5161"
+            },
+            {
+              "listingId": "mailboxes-25",
+              "sourceSha256": "4f6f4e07990a165eaf410e07d839003b09b5c3a0ad8ba54bff33d057fad62ac4",
+              "outputSha256": [
+                "acbc31b9c72a7daf3399514250e819865e6240c581e55ef1a0a9c9038a147114"
+              ],
+              "decisionSha256": "081856227f3b4d4f1cd85586a292993c26ca7806157486c7523b0ca7fb4b7eb8"
+            },
+            {
+              "listingId": "mailboxes-26",
+              "sourceSha256": "541ef023e7d1f0ecdee44919e0ba9145ade305d39a5243edec21b956b706e05d",
+              "outputSha256": [
+                "82292333e8e3541fded0911728b447a7d2c9ae69754545e1363cdff44ca6a2b7"
+              ],
+              "decisionSha256": "407a15e6d261b5677d82d42ab6b2ecc65becccba07e712f2f9725b54d0771f02"
+            },
+            {
+              "listingId": "mailboxes-27",
+              "sourceSha256": "a1874284eac1a6f026f1d7a404441964a0ea9fe7e31f6640f297aeed73ba576e",
+              "outputSha256": [
+                "1533792bbfb804e8b2c4e05f243e94fbe66a9015bbd2529d21a3560068ae6b93"
+              ],
+              "decisionSha256": "266899f8750663005558986a540f3ecf5818e3f2d611b0190fc954f8a666b1f2"
+            },
+            {
+              "listingId": "mailboxes-28",
+              "sourceSha256": "9fed2d81677712fbecc93e825c80346eda89d4cb3357a3579452d156b62f6aa1",
+              "outputSha256": [
+                "f87e1a49dbc2ce9f0c26cbcf2ec32a187a0d6f5ca06c42375895a117877a3c8d"
+              ],
+              "decisionSha256": "dfcd84c176015b5d04d6310da34660825792a004fc972aa10d934a3877945745"
+            },
+            {
+              "listingId": "mailboxes-29",
+              "sourceSha256": "02a482177a1cf3b73fe3d3774069ab12430c740721e450696a8fe3f5cd1b6ef1",
+              "outputSha256": [
+                "3c24687387fa7203c4313ccd6e323b74626d60c8d46081fdca6ebcc5d90b0907"
+              ],
+              "decisionSha256": "bb659296f6e421b41da3a0aa8500715a4e98b07a1bd5976171ef2610486beb61"
+            },
+            {
+              "listingId": "mailboxes-30",
+              "sourceSha256": "5411636c6c8d0e2759a6409789fb2042ee867cb3da52e87b6849c35f90542923",
+              "outputSha256": [
+                "f019d69bdf481ee0f0fac252b6c2aec034f44d10d1612fa723264634a1018bf3"
+              ],
+              "decisionSha256": "146157a51cc211505a2f58bd88f4e13b4341e7016fc00115d2b5bd740edf734c"
+            },
+            {
+              "listingId": "mailboxes-31",
+              "sourceSha256": "a848adc8ab69f1616c6fa77182bb039eec984c91d932710c09fa27468905084c",
+              "outputSha256": [
+                "6285d6d39089fa193baaf5a42b55993f9ba2e249b1e4e0808eade02b488f2c22"
+              ],
+              "decisionSha256": "e7a9dd78d400acad278f07d4598c6a788dddc16503ae8961a3b20f1f3e7c29a1"
+            },
+            {
+              "listingId": "mailboxes-32",
+              "sourceSha256": "6d07a2e7dc19372ac47fe670753be282d91e37dfa4f177d138a4a344c6145057",
+              "outputSha256": [
+                "2340b19396d5fc531dae74a5efab42a060d8d472b45f0532be97db7364c889d2"
+              ],
+              "decisionSha256": "25512424d9d77e9f0503d5393576d4ea653751586da6025a95b2e81ef479580f"
+            },
+            {
+              "listingId": "mailboxes-33",
+              "sourceSha256": "1e829025da5638649a956b8d0649d9c89b9c9f27e8a486cd7444177e3c24e9b4",
+              "outputSha256": [
+                "cdc9323facece6d9b9a3fbfb6ff36b4f4a8324f32e9cea5e92ec820b7e0e1662"
+              ],
+              "decisionSha256": "04ef17d445247d909585c5c70abc57aae72135cdfdcb8858a82c6b85bc1bee9c"
+            },
+            {
+              "listingId": "mailboxes-34",
+              "sourceSha256": "e2702a87be18d4c7c802c69d5b0d7338ed68377aaee29d8a169cb4b6cda4342d",
+              "outputSha256": [
+                "0955d0ebfabb30c665de9edd9c68d6587b6e7f864dccd3506af05dfe7bb4d43c"
+              ],
+              "decisionSha256": "b62b5ee3e7b29657d620168e3535f185e7aa18410e24197a1c57b56aeb1e0d17"
+            },
+            {
+              "listingId": "mailboxes-35",
+              "sourceSha256": "bdd67531c39192e76d70a48e0cf33f950cda4aa492f7cc14dc1b620f0958a2bb",
+              "outputSha256": [
+                "9fb16d95c9e5b7b86c94ea1975c6eda3e0b5cc1481abe94dd4577872887cb2ad"
+              ],
+              "decisionSha256": "0dc10c6757a43a6e42f76dcf5eeca7a97bdf298dad4249351c987023ae0549da"
+            },
+            {
+              "listingId": "mailboxes-36",
+              "sourceSha256": "b80d792786ea8ae8e1d9ed4f359c82e01b67a46c36daaf2f63c15a09efecc482",
+              "outputSha256": [
+                "7cbc5bc8ef216cec89ea85800b3e1bed18426cad19a8643e8f6d6e647cc225d1"
+              ],
+              "decisionSha256": "70a24b15c2ae35c9a51a2a056437a6894217df0a56e97b69fa82fd199fc693c6"
+            },
+            {
+              "listingId": "mailboxes-37",
+              "sourceSha256": "58eca112461f318aed30462cae0f33b8a70e0df53e610f052b2be9b31450ce95",
+              "outputSha256": [
+                "5ca39ef22399f4a9a701b674b48e67f68bd47d71ceb233a66218f4f887e2272a"
+              ],
+              "decisionSha256": "f128a48363ebceb723bb44f529a47b3af1a5bf1f821cd8924d545dfabf693120"
+            },
+            {
+              "listingId": "mailboxes-38",
+              "sourceSha256": "fc6fc008b59e9887f828d921186f4556e93cfbe1be3307f990eb50cda6fa5d88",
+              "outputSha256": [
+                "298ef409018a4a162c18568fc3c408e6c2e34d3be759e4914a709b4b6cd2d95b"
+              ],
+              "decisionSha256": "b5c0bf2fa24f0415a37a88bc521037495c54b7d5b927cc3b28aa727e6018d5f6"
+            },
+            {
+              "listingId": "mailboxes-39",
+              "sourceSha256": "ed5de041c3ae652350d281ca3c261e5a4a49263cc8f24ceac1e6a0c62463c568",
+              "outputSha256": [
+                "ecc29ccdf4188b401f2ff84c38be2ce50361d62bf4ecc8eecafb53b5c6c4735a"
+              ],
+              "decisionSha256": "b062e858fb9d11ce57d7b308dff6ab64dcb7b10bb611d4da4677da5bd40960a8"
+            },
+            {
+              "listingId": "mailboxes-40",
+              "sourceSha256": "bdabcefef7989161e1bbf72633c9a94926afa32c22153cb324e26f5c1590008c",
+              "outputSha256": [
+                "d010e0e30895b02077e9021206c06e62165939ddc338d8fb6f996df4dea72435"
+              ],
+              "decisionSha256": "9dfe929cd244572ece297c7a7cec1379cb61fadf283fa4e2a6db255d5faadca5"
+            },
+            {
+              "listingId": "mailboxes-41",
+              "sourceSha256": "aaf08181a29ea8e463a9d8137936a06b95ac52148eafa1dae1a818a61732fb0a",
+              "outputSha256": [
+                "9c384666f116f8e4eeaf11a4a70d2f80f4355d330afcfd0709cc887f1b0900fa"
+              ],
+              "decisionSha256": "3a364a236c5c121be0e91212e7a83496f0dc4fbf6070a7cfad1056ab53d18253"
+            },
+            {
+              "listingId": "mailboxes-42",
+              "sourceSha256": "1de1b733f1a7530e70952060633808cb32a5d0e84121866e656eab7fef44d294",
+              "outputSha256": [
+                "c53d69197688d8c4f31b5f0254ab0be5409a30d5a4713dbca5789e440db1535b"
+              ],
+              "decisionSha256": "8b64046ee8877337b63cc3229d2c655fd6770eb8069b0c23fbacf8a392ea471e"
+            },
+            {
+              "listingId": "mailboxes-43",
+              "sourceSha256": "06013cea4344478155d00a702279d9ee834dd3811556428fc030b8dd2c41de58",
+              "outputSha256": [
+                "d02b15793ad63edd6c6ef232c0333db36af6c3da5e62cf3add9b417e18eff98b"
+              ],
+              "decisionSha256": "434b3f10c5d653f8f789ae46da143a5c41de8c5375a57eeb9395ea69806108cd"
+            }
+          ]
+        }
+      },
+      "2": {
+        "brand": "mailboxes",
+        "mode": "2",
+        "command": [
+          "/Users/josenunez/.npm/_npx/387698761821791d/node_modules/node/bin/node",
+          "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/node_modules/vite-node/vite-node.mjs",
+          "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/scripts/catalogue/cli.ts",
+          "--listings",
+          "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/mailboxes/listings.json",
+          "--assets",
+          "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/mailboxes/assets",
+          "--spec",
+          "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/mailboxes/spec.json",
+          "--out",
+          "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/mailboxes/2",
+          "--local-only",
+          "--on-error",
+          "report-and-continue",
+          "--concurrency",
+          "2"
+        ],
+        "exit": 0,
+        "node": "24.20.0",
+        "revision": "ec34848f037f4ed6441ecba24e6b478ad5088991",
+        "sourceHashes": {
+          "scripts/catalogue/args.ts": "9b990059b86d9d62295fc154cbed06a9dfb73e34aaf7078298412fad83c12a27",
+          "scripts/catalogue/run.ts": "20689351a7c81523cac64dfb6248d5a93a183243f15d59d26443543b7f3c4905"
+        },
+        "wallSeconds": 66.67891754105221,
+        "sampleIntervalSeconds": 0.1,
+        "sampleCount": 530,
+        "peakAggregateRssBytes": 9082290176,
+        "peakSample": {
+          "seconds": 57.9188950000098,
+          "rss": 9082290176,
+          "processes": {
+            "90884": 1084735488,
+            "90885": 1244446720,
+            "90886": 927875072,
+            "90887": 907034624,
+            "90897": 220774400,
+            "90898": 280068096,
+            "90913": 212467712,
+            "90914": 212336640,
+            "90915": 139083776,
+            "90916": 131153920,
+            "90917": 81657856,
+            "90919": 81805312,
+            "90927": 100810752,
+            "90928": 100859904,
+            "90929": 1273839616,
+            "90930": 1157890048,
+            "90867": 887930880,
+            "90869": 37519360
+          }
+        },
+        "remainingTrackedProcesses": [],
+        "startupLog": [
+          "Editor sessions: 2; requested 2; available CPUs 18; free bytes 13830111232; startup 4.422 s."
+        ],
+        "policy": {
+          "network": "loopback outbound only",
+          "writeRoots": [
+            "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/mailboxes/2",
+            "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/browser-tmp",
+            "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/node_modules/.cache",
+            "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/node_modules/.vite-temp"
+          ],
+          "enforcedBy": "sandbox-exec"
+        },
+        "sessions": 2,
+        "parity": {
+          "rows": 43,
+          "outputFiles": 43,
+          "sourceFilesRehashed": 43,
+          "providerRequests": 0,
+          "providerSpend": 0,
+          "toneSha256": {
+            "tone-plan.json": "1740be869e817ea52a7459c53147dc559304c1c81ac52948fd84aa4daab4cd4f",
+            "tone-references.json": "c8cd53dda9c4ab270cb185683517db1431b07f16f0bc5c23f8a1d976145c724d"
+          },
+          "journalOrderIdentical": true,
+          "rowsEqualExcludingTimingsMs": true,
+          "rowBindingsMatchDefault": true
+        }
+      }
+    },
+    "lockers": {
+      "default": {
+        "brand": "lockers",
+        "mode": "default",
+        "command": [
+          "/Users/josenunez/.npm/_npx/387698761821791d/node_modules/node/bin/node",
+          "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/node_modules/vite-node/vite-node.mjs",
+          "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/scripts/catalogue/cli.ts",
+          "--listings",
+          "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/lockers/listings.json",
+          "--assets",
+          "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/lockers/assets",
+          "--spec",
+          "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/lockers/spec.json",
+          "--out",
+          "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/lockers/default",
+          "--local-only",
+          "--on-error",
+          "report-and-continue"
+        ],
+        "exit": 0,
+        "node": "24.20.0",
+        "revision": "257820befea88d9752797fb231bc7a5089653911",
+        "sourceHashes": {
+          "scripts/catalogue/args.ts": "58230a45cd7da0b977490fc231677f77549abfe7c1f901e0eabc4c0e26c07631",
+          "scripts/catalogue/run.ts": "b7fc475a55c50cc9b4c3f26e303e6da40e90641f196bcc31cb2b61b60a4e1e49"
+        },
+        "wallSeconds": 193.35401837498648,
+        "sampleIntervalSeconds": 0.1,
+        "sampleCount": 1554,
+        "peakAggregateRssBytes": 6081003520,
+        "peakSample": {
+          "seconds": 181.30622495897114,
+          "rss": 6081003520,
+          "processes": {
+            "94949": 940998656,
+            "94951": 38453248,
+            "94984": 238944256,
+            "94985": 178683904,
+            "94986": 82116608,
+            "94991": 101466112,
+            "94992": 1386135552,
+            "94965": 1924628480,
+            "94966": 905035776,
+            "94974": 284540928
+          }
+        },
+        "remainingTrackedProcesses": [],
+        "startupLog": [
+          "Editor sessions: 1; requested auto; available CPUs 18; free bytes 18309431296; startup 3.943 s."
+        ],
+        "policy": {
+          "network": "loopback outbound only",
+          "writeRoots": [
+            "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/lockers/default",
+            "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/browser-tmp",
+            "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/node_modules/.cache",
+            "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/node_modules/.vite-temp"
+          ],
+          "enforcedBy": "sandbox-exec"
+        },
+        "sessions": 1,
+        "parity": {
+          "rows": 99,
+          "outputFiles": 99,
+          "sourceFilesRehashed": 99,
+          "providerRequests": 0,
+          "providerSpend": 0,
+          "toneSha256": {
+            "tone-plan.json": "d8ebf683700885ba31a28460f19acea0538030daad25d61c719e95fa422b29f8",
+            "tone-references.json": "0e5077c7b1ba6a5f6deb3a3ef83006f6b23d1b527a5231968f20b418f2f7c044"
+          },
+          "journalOrderIdentical": true,
+          "rowsEqualExcludingTimingsMs": true,
+          "rowBindings": [
+            {
+              "listingId": "lockers-01",
+              "sourceSha256": "35baecaf01359d83fac953cd1e6eef306c48cb9fca8efb8b33ae855c137fe8fc",
+              "outputSha256": [
+                "dd9a1dd7227ada9cdacb47a1bed48c26168c89cef0ce5849709ab4f28b3ecbc2"
+              ],
+              "decisionSha256": "c8e4ee892c88964bcd427cae3d39c944ec0daef4e5f0de34dc1fadc33f8e4d46"
+            },
+            {
+              "listingId": "lockers-02",
+              "sourceSha256": "c6b5104b20df446e4a3ca4756204ead7350039bf635b8de846f366f35995e264",
+              "outputSha256": [
+                "d49386ee1d9a6407d8ccae1575143dc1612def7ceb71ad2438a0c371743c132a"
+              ],
+              "decisionSha256": "a8e5c571b41092d06192efeae447fc47b597a086dd46250dee130d8af507b065"
+            },
+            {
+              "listingId": "lockers-03",
+              "sourceSha256": "36a545f0db44a77ea6dbb0babde57befd0efa1779847d39a11c6e9179c365565",
+              "outputSha256": [
+                "86942df6dae16c07989f6b4db016a96eb7a887159443dcba2b5f61bbfe675801"
+              ],
+              "decisionSha256": "a60bcbedbed154377d887466045b18150b58e25d4488e7c0a05b90fbacced5ee"
+            },
+            {
+              "listingId": "lockers-05",
+              "sourceSha256": "2c8cc9ac884c343e1f93f2e3cf50de60534a8849d0559ff3e46fd33940085b82",
+              "outputSha256": [
+                "fb8d85d1fa569ae1cdd08010a28a620f61a52bff031414ad56d7f9cd6958fd5a"
+              ],
+              "decisionSha256": "d48c0b66db009b632e9ed3c209549dd56c64bbaae263ea0c23ef46ebc6ead95a"
+            },
+            {
+              "listingId": "lockers-06",
+              "sourceSha256": "15f933c34a024441f1ee93ed1bbc9af1f33e6b9b47b40389746874f549d7c982",
+              "outputSha256": [
+                "40df161ae48b4514470e710a9e1009a0c110f4bfa8710c0a461c92e1afec16b7"
+              ],
+              "decisionSha256": "a548aa4cd03cc3840d6473c4813e776854a72dda667b778d5918369166657cd4"
+            },
+            {
+              "listingId": "lockers-07",
+              "sourceSha256": "f5c007edc17038e2ad0d49c5a76508dcdfd8e865c8e0c23ca2c7c65c0d734151",
+              "outputSha256": [
+                "94329b322a05f0d8108232e7f905b0607fceb95dec195c64a7f090ea143ebb43"
+              ],
+              "decisionSha256": "9be89956b90b1ac8138cab31a9573f29bac661a5c1a1487e5eb7361cdc0cb976"
+            },
+            {
+              "listingId": "lockers-08",
+              "sourceSha256": "acd5a73e7dc572a975dfcf00fd6660e50b5d5c1951d6d57cbe0010b124633e2c",
+              "outputSha256": [
+                "fa0266210e083944ed48b1ae6a9b4804af677e924dac8e464680ba2c9096744e"
+              ],
+              "decisionSha256": "d96e0853b39d753808ef83c31fb8c16a2f286449a17d2b713cbc270ab954d248"
+            },
+            {
+              "listingId": "lockers-09",
+              "sourceSha256": "a1e000b68e03219c11b11e86ea7a3890d0b9849ca7f104fbdb301af873775bce",
+              "outputSha256": [
+                "24719909f0b16a5eecc0bd43439d0a659d2313023489bd7cdf38baa0f0483aab"
+              ],
+              "decisionSha256": "bf254c2a60d7d7fb8a6df5aa9b08a3e5d6ed684cee70dd1e9f3c1c3fca79c2e1"
+            },
+            {
+              "listingId": "lockers-10",
+              "sourceSha256": "bac6a0fbf577f5c91ff4d5758a513367720f64a77b3ee524ed68daebd8f0628f",
+              "outputSha256": [
+                "f0a090a4f1176aca889fa016617495aee3b1c5a8830a7de0d451b4a6852620b0"
+              ],
+              "decisionSha256": "a7356723c54f1b3339f9823dfbc7b508a7f8ccf71e1a315273ef6cdc87b393fc"
+            },
+            {
+              "listingId": "lockers-20",
+              "sourceSha256": "704e6b7c83cb5a4f363a21c9db19480f95ff0fadaa0a585d4d4abcf46e9f85ea",
+              "outputSha256": [
+                "830780cfd102ab4f7160d15592c962cb34f043b4b1fe650becdb1654ef2ffd0d"
+              ],
+              "decisionSha256": "089cdafb6bd63ab6949f212e6ab28e1a96930a0113386635c60760cf3a05aa5a"
+            },
+            {
+              "listingId": "lockers-21",
+              "sourceSha256": "7e817f4fb262c5c8a6c926acdf738617dcbfb70a8b1af155ad335f030e25b288",
+              "outputSha256": [
+                "3c128e2b84fd08c61c82e0157f75ab11b223b2918e50389d4bdfe69d4463942b"
+              ],
+              "decisionSha256": "454f0e229023a2bdb36193591fc1086c6fb685c56758e6ddde368a94176cf502"
+            },
+            {
+              "listingId": "lockers-23",
+              "sourceSha256": "18fddf9c70b6ec37c88272820dc97ebc30d88ab04d60f11d068cf5391f2395b9",
+              "outputSha256": [
+                "d433a3a86c08e0096f883d169e61fd86e158c59421f90189a3fef4ebd35073e5"
+              ],
+              "decisionSha256": "6d797bdc4363f55d8a0333ae6266deb8c739b8663ea94bf29d99cc8e2d64ca82"
+            },
+            {
+              "listingId": "lockers-29",
+              "sourceSha256": "efd7fa42c18e390ce07cfb05e2796294f2219ad2effb4bf17f1f26ba1eb6fbef",
+              "outputSha256": [
+                "51862b82bb07c9fe3cf2213ac10fda090cb0f5b3f7d31583db3b6f4d2bf9eee9"
+              ],
+              "decisionSha256": "0fbe3326e05a5faf6fd2d63456e00d64a7ed76faee2fe5f87a6161ab7c4fb450"
+            },
+            {
+              "listingId": "lockers-30",
+              "sourceSha256": "a2c9c902e58699fdc45fe0157f6d7b493438c83263852ebd7ff8d4cb1a291a3d",
+              "outputSha256": [
+                "5486b191c97d46d8dac8a5c43c220eed225429ff35e210089e2525fa8c94caef"
+              ],
+              "decisionSha256": "f4381d4e9171f97b2ffb0e13c87b01859a743e217afb2741cac517a204578474"
+            },
+            {
+              "listingId": "lockers-31",
+              "sourceSha256": "b4f52c72f47bca723f6103a3833c9a2e169f6e0817896026a5599d4a4fdf6341",
+              "outputSha256": [
+                "563ec36454e49c445d5db643a0ba2d4805358ff6e5012ff4223efcfeba0b81c3"
+              ],
+              "decisionSha256": "d05e39358ae28359e35d6735165b65fe942ac655ad8d313ea6bd69e382d06b94"
+            },
+            {
+              "listingId": "lockers-32",
+              "sourceSha256": "46ed16591d924b64735a122e31b99f9ec848365eb5d982cb0ee1ddbc618de7c2",
+              "outputSha256": [
+                "2abc1439791b382f46e87b647cdb340dbcfe3efd7e760c4ebe096c635304e9fd"
+              ],
+              "decisionSha256": "4475c64ede5116d72b0acf53b5790f0f8862e174688a8e1b0b5c105c9ed524a2"
+            },
+            {
+              "listingId": "lockers-33",
+              "sourceSha256": "3e73d00b582a353e86f5358a21cd078290dab7046e2c58c1e2da5cd6dfe1d83a",
+              "outputSha256": [
+                "10f6a32b64937e1fab22cfab13dcc3fdee2de513e74a35b084c1d6ece87c431b"
+              ],
+              "decisionSha256": "673103589597825a161536ce2229bf0c17e9c343adf2a8f67da2b53f86f733cd"
+            },
+            {
+              "listingId": "lockers-34",
+              "sourceSha256": "fa61362a606c08b17873f94129ae27bde30f6110cbf81c5a3449e23acfc80758",
+              "outputSha256": [
+                "6e954bfe20d8cb71fb2677147db080a4b19076ceec1cd4941bd723c4514cb2c3"
+              ],
+              "decisionSha256": "fd708abca2b7a1e088ed6d30c795774f94ecc5d4d5cfc338566ed3d5643407cb"
+            },
+            {
+              "listingId": "lockers-46",
+              "sourceSha256": "9e57dba88c4796da1dc72447d089510181ae250daeb3df830bd192c71bc2b8e1",
+              "outputSha256": [
+                "4cc1f3ee3bc6e439fd4d4a0f12d9bd9162cd12bc5cd1df9e64c4560612e7ac2c"
+              ],
+              "decisionSha256": "fa00903439f8e3bb320fb515e5c54ff24c5bf401ee2b4e8637f2b0299e3da929"
+            },
+            {
+              "listingId": "lockers-47",
+              "sourceSha256": "2959129d00884f4ac68983b48f4c155952c23e64a0d3c46b7a9c7794688ad066",
+              "outputSha256": [
+                "82fe62b61f26c6010a7c55ae15c2ab37613db8376a62ec0f14dc50832d08e963"
+              ],
+              "decisionSha256": "cd8f474e84351c75ee85e0ac0574a1aa0451ad4875589e5320e9727e031f36db"
+            },
+            {
+              "listingId": "lockers-48",
+              "sourceSha256": "18ef098e34837e0f367cc1adac38950c1697e8da54afc88bb53e823171caee90",
+              "outputSha256": [
+                "bbb53c56ae3f025066e404a57cff0cc35e0dfeb17c418a4288761e00138295f6"
+              ],
+              "decisionSha256": "3f17f602da777fc9e264b26d9f1e2c3e8e4971486cbcdd76c00b174658fa8b55"
+            },
+            {
+              "listingId": "lockers-49",
+              "sourceSha256": "f10eb533d859d684d4cf2b1293ce0b69c6d02fa68df598e50c0ac81ba0e5c49a",
+              "outputSha256": [
+                "7abf4f7826e51e3da65f56f29c1ec00a6f03a982b662fe234567aacee0b655ed"
+              ],
+              "decisionSha256": "526d2f63779b4f1e291dd56eb3f67597e4fb64c6a668037e3d4e9acd7c4e021b"
+            },
+            {
+              "listingId": "lockers-50",
+              "sourceSha256": "7167b8d5b5713e3a9732b3396c7ebda721226efa774f3d545e62c943636c1ad0",
+              "outputSha256": [
+                "d8d1eb92ee67226064f7a3748b5f23f9572e0069c076c8a8dfae24ca348221f7"
+              ],
+              "decisionSha256": "70325cd35658feab6c7619cd7ba4dec2511d7a2ecfef7afa21281fb99ca42d1f"
+            },
+            {
+              "listingId": "lockers-54",
+              "sourceSha256": "5f57db2176df3fe17531fd25e6c8056aead876a881dc3a414aa362844f8952b6",
+              "outputSha256": [
+                "3633f3bf3f7a4ebbc130a948bf23ac932c9460d1260c74216c98b01f83671f54"
+              ],
+              "decisionSha256": "364222ea0eb9c92ab85ff6c20b7ec72225bcf7493839bd0fe80f38fff75e2bcb"
+            },
+            {
+              "listingId": "lockers-55",
+              "sourceSha256": "c9f98c90c38cb456ce53b032f0448db8cf366308413392925069ff1dc8feb341",
+              "outputSha256": [
+                "2758e61df9d40edb1504e30abb6a67c398511027db8eef5579d667205e758127"
+              ],
+              "decisionSha256": "2ffe1f26d1737ff9ba8757f2ac98ca744c11d5b178ad502bfaf4c3e40b26951e"
+            },
+            {
+              "listingId": "lockers-56",
+              "sourceSha256": "787d6a1c39f7488c08edce3cfc625cd72ec2e25f56f896c3887879ff4db17c8c",
+              "outputSha256": [
+                "2c2355fee24460e40c6e21bc7c91754e81237e307ebf1416d33f6e8b3f7b5673"
+              ],
+              "decisionSha256": "c129047d4877f7130f8f08ee2e631d5e734770403bfbc20eac74830cad7faa34"
+            },
+            {
+              "listingId": "lockers-57",
+              "sourceSha256": "26222582e50e6e16cb312bf66200032af25f64f42d43fbc4d14e0058e6e590e0",
+              "outputSha256": [
+                "e1432a1d8645afc6bb8290f47fa832a78eadc1b86241508eef152df87d6aff55"
+              ],
+              "decisionSha256": "10abbf8da0f3d846d7f0c5754b815da827ba93e3da45dff2eb60bf90fe081b8f"
+            },
+            {
+              "listingId": "lockers-58",
+              "sourceSha256": "e0688ba1fabaf620c93e751b4abb8bc77fe5a5594b29b225f05ebc6927fa5415",
+              "outputSha256": [
+                "04147909c1830897b4d950f35557d919243c7b89d4c8e51c661e5548612933b6"
+              ],
+              "decisionSha256": "1c962a864803450ccf144ada5b5207548a303999cf727bbc651651f6deeb4f21"
+            },
+            {
+              "listingId": "lockers-63",
+              "sourceSha256": "c53e6320a54c630ae081149fba0b293940e39fedeb2c7d50d3db6f6700487e13",
+              "outputSha256": [
+                "0c1b22fe99959f84d9cb39f5ee6efea273f37a80c60630847b6fbde403e695ec"
+              ],
+              "decisionSha256": "f03191a82887a9d37cb56967b9121bff991d0f337e22c8d98817acbb2672ff9d"
+            },
+            {
+              "listingId": "lockers-64",
+              "sourceSha256": "9dabdcdb1917045910e16d4f4a239bcac274b277c1e6588bf880f656b4d080d1",
+              "outputSha256": [
+                "2b114a8516dc9d8dd756ed599fb1aaf2c4533cde92712eb0d56edb5afd91b5c5"
+              ],
+              "decisionSha256": "84c0472852eee023447aa8d649df1a56dbdb4daae8f9ea15563202f1ceb31e79"
+            },
+            {
+              "listingId": "lockers-65",
+              "sourceSha256": "c9545b3fa8b3f4ea914a905697d004aa6445316f78e74ef743f101c691db0215",
+              "outputSha256": [
+                "d48d8748fdd3a1df903618f5872d2c5fcaf72b4f8d1ed840325041e05a019dc5"
+              ],
+              "decisionSha256": "de9f8d6a433d71c48c15513866b41a4b52be72acb7a6ae260d8c560dd890a334"
+            },
+            {
+              "listingId": "lockers-71",
+              "sourceSha256": "a507cee8e8f1a49f986fddfc1688e778ff49779075d3c9f358558fe1593edce7",
+              "outputSha256": [
+                "178e005a35bd9f52926d6a9218a92627783685e7fd1ba59add2391860a88536e"
+              ],
+              "decisionSha256": "dbc2b4a1d5691fa47d40528567b8eb91b5ef062a7a2449b4205db0274fc45e00"
+            },
+            {
+              "listingId": "lockers-73",
+              "sourceSha256": "d231535acb125006159824d79d69e64fe7479406dbd0d78532339929d511f1b7",
+              "outputSha256": [
+                "8f338262b09e51178dbf7f208d63bc5bf1602053082fffe15ea318d3f30a42ce"
+              ],
+              "decisionSha256": "c037b8475d02f1396de1c6e72b2ec2eb6d367aa5fe108c149d5963fc0d65aa0a"
+            },
+            {
+              "listingId": "lockers-74",
+              "sourceSha256": "f4d84967bbedabff3572c7980881b1f54bf25b47a2824273a020120f9ea10c1d",
+              "outputSha256": [
+                "9ba43bb48f63699d3262587c38def97dc6c0e22d0b28e435a257678c03ea46bb"
+              ],
+              "decisionSha256": "59e253a9160d9d669c8218c3e303fc1e65bf70792daaa49933e3024c9f31b59e"
+            },
+            {
+              "listingId": "lockers-75",
+              "sourceSha256": "a1afaa7e6dad5ca75ba6a23f80fc971d261a2816ef74cfd4e2b3ac02a4840bf8",
+              "outputSha256": [
+                "d46762a572470c9216f497d4f569c92305d7919bab24fea1f7db85732239cc96"
+              ],
+              "decisionSha256": "b21697c39c604283defaebe0f0203d5676a18fbd0e17caa5dbe9d03f3b9b0de8"
+            },
+            {
+              "listingId": "lockers-76",
+              "sourceSha256": "edb5d6e45115a50fd3c1a14d4eac77cce8b91e4075c9762c889b48e6d4d906f2",
+              "outputSha256": [
+                "7d9db2332cf8a739e26417bb262ff2f2085f9749c2a476cf61e876c5c5818780"
+              ],
+              "decisionSha256": "432534a5a2597e800eb7c9b7fb2e6de5efadc4a3a1974fb7dee9620cbd3f3e19"
+            },
+            {
+              "listingId": "lockers-77",
+              "sourceSha256": "2f911ecad608fedc8b43eda6e541e31242fd6abce5e00c8a856c9decdbbaa3d2",
+              "outputSha256": [
+                "915ab341c021ef1c2ce2c4e0327df6f82d47b5d2bf2c1f95110d4261249d3e9e"
+              ],
+              "decisionSha256": "3cf2659f56af03cc909a9b8dab1d006842c2b6a6cc90262e727d52a4f0e8d20d"
+            },
+            {
+              "listingId": "lockers-78",
+              "sourceSha256": "f5bfa8b4a1ef7173c39796c142b6420a3feffd0cc05d7ddeb8fb9d9de51ef8be",
+              "outputSha256": [
+                "31dc9874be23b5b010fb5d9b03eb74409d73e641af3e1c88822ea71828533fa4"
+              ],
+              "decisionSha256": "48e2e3142eaddebcae594e118f45fbab1d921b669cb14357ebecb39b858bbe60"
+            },
+            {
+              "listingId": "lockers-79",
+              "sourceSha256": "599b6cf12d2fcd2c09b0517b1c8ec2ccfa6bca9ccef5fa343af027ac5c42dc0d",
+              "outputSha256": [
+                "b4d1e87450725250d01508fef0ced4927c4faf4c9afae81bbf165062d57d4212"
+              ],
+              "decisionSha256": "bc8829b017ec96a1e5e7853fea1d00f17884d13e6dd085ae39473fabb29ceb6a"
+            },
+            {
+              "listingId": "lockers-04",
+              "sourceSha256": "134ef847b31ae3e5c9fe629da1514919c56e56afa651c5fb913333c44c9fe1be",
+              "outputSha256": [
+                "74b2560b378b93451b207cfc9ffc259ef51f8f12a2cc3b2512f540a27e98d814"
+              ],
+              "decisionSha256": "a416f19844183ce678f536de94282ecc9d16eb04d50996a7a65a6c7f2a4d6828"
+            },
+            {
+              "listingId": "lockers-11",
+              "sourceSha256": "5ddf4aff9a092fbf22a361746d5274edc1daaa9bd3c775454d065ba5ddba129d",
+              "outputSha256": [
+                "7555b7dd9a0abe13767d334f5b934542b98a466c99e3d8977beadafcfd947aef"
+              ],
+              "decisionSha256": "776cb4d98c22422b518c1b26e962482ed65dd882f9109ffb1e76a0e915eeabfa"
+            },
+            {
+              "listingId": "lockers-12",
+              "sourceSha256": "1b5973a121ef74c9095a805a648337589cbdf2144ee5aaef1c160b12dbde6ca7",
+              "outputSha256": [
+                "9c0af41bcb250790cf1982fa987ddb26b27c11197fea8627de8c7a9fdc3c054b"
+              ],
+              "decisionSha256": "fe6a6e5f8de39f39af650f7f77bca405572a2835598e6a9617fb7f06c135ab46"
+            },
+            {
+              "listingId": "lockers-13",
+              "sourceSha256": "df9431ca0add3e2ffb2dfec6671a065f6cfd2bb15d11ca7e1751c5bb469c1869",
+              "outputSha256": [
+                "32a4f5e53da25edf2be98c80a64f497e0d35130559fa9078d8cff71d8a403cbe"
+              ],
+              "decisionSha256": "4802d3e7e5162fa181d78a1f15c459dfc82a5c9bd9ac584dba334da7ab081bd9"
+            },
+            {
+              "listingId": "lockers-14",
+              "sourceSha256": "e091061078b0361c8713c7d8825106a926c26d648e1ab472a4d112bf49550eb3",
+              "outputSha256": [
+                "14a998981e2b9102d05537162d900a0e89d49c8813a7c16a125f47b4ddd6c93d"
+              ],
+              "decisionSha256": "fcf3da10c79b19dd756346a4dc45528919d90463f62d5ae53f6ddf1228d86b52"
+            },
+            {
+              "listingId": "lockers-15",
+              "sourceSha256": "29e02a707ba7d59dded06b14d403f662253da755b53628518430e60c37936842",
+              "outputSha256": [
+                "f890bc9a99beecccafff406cdc30f6cd4b02d154eb91843de61b77a14bb2e82e"
+              ],
+              "decisionSha256": "01f31f8732f9a692bb51478cce57fb3999b100324fa3205554c6ebd495bae14e"
+            },
+            {
+              "listingId": "lockers-16",
+              "sourceSha256": "1432981703444abd452cd1720dc3016781d23fd6ecf01eb5e0f83caa3c555f28",
+              "outputSha256": [
+                "52f9fbbb1129e47274c06e82a74ae4ee849fd4f5227906e8452fc9945ebc7f7d"
+              ],
+              "decisionSha256": "584562a7901d17a263b88aa61e20fece1b6901920a9e9e7d97150e09a516a20e"
+            },
+            {
+              "listingId": "lockers-17",
+              "sourceSha256": "00182d09797435f71499075c8b95b719d7aa61eace26da4c28561858625bef9e",
+              "outputSha256": [
+                "e81bdd2da170cd0237719c5e5b39d854a57a863a50a8231116ae9952ea07e429"
+              ],
+              "decisionSha256": "03a0f8ef8c0615ae2fb7096a83708c58f10b4385a8548a307747f9754d131554"
+            },
+            {
+              "listingId": "lockers-18",
+              "sourceSha256": "325c739658f1cd516ef4c4328253b4a7ff2ee0727f09f37a95c0bddb6daa2b39",
+              "outputSha256": [
+                "27015d2f77d4fbdac70e9b7368829051155c27e68386c328135418c65ce48185"
+              ],
+              "decisionSha256": "d257a5ec089e71a68b7ce5799eb9a9160f8e947e3624e37edca3fe6f98e96a6f"
+            },
+            {
+              "listingId": "lockers-19",
+              "sourceSha256": "83d7a7932b390fc870d8524c0cde60450957cdd76711bbfee3fdf51e98dbee76",
+              "outputSha256": [
+                "2b10a0e500445008279e709cc5ab5277105ed07820b5344dc46040975f0398b6"
+              ],
+              "decisionSha256": "f72041580e415c6d184c59c5e75665dba11acd79c5faa18cbc59041f5c138f3a"
+            },
+            {
+              "listingId": "lockers-22",
+              "sourceSha256": "7b45fb3a7a53ee466d663155ecd828f8030eeb9ef31a8ff848e52d8c9c8471b1",
+              "outputSha256": [
+                "32c1f48460ff741f029d12cbd2e1c41a7cb6447996bc66698fdd9126955ffd73"
+              ],
+              "decisionSha256": "ae1c5ba4e8a39fecec8ee4e2af047e7fb50c54c561389d12c897b23695fdb072"
+            },
+            {
+              "listingId": "lockers-24",
+              "sourceSha256": "00182d09797435f71499075c8b95b719d7aa61eace26da4c28561858625bef9e",
+              "outputSha256": [
+                "e81bdd2da170cd0237719c5e5b39d854a57a863a50a8231116ae9952ea07e429"
+              ],
+              "decisionSha256": "b6f0669b1847677600f24c15cbae3d2dc27e37d0efe78268aa3e88d5cf48efa2"
+            },
+            {
+              "listingId": "lockers-25",
+              "sourceSha256": "43f659b809e45b96998a6f65d60f241e7f8d9019c5405286f133e25e9b4b9c9a",
+              "outputSha256": [
+                "8759edb2a589bcb5717d44157be32bd837831e8bcf0d44d3017899137e4e113c"
+              ],
+              "decisionSha256": "f77da44b8d60114ef29a30c9eea1fa5bad671cece04ddf95cc3746581c4eb6e4"
+            },
+            {
+              "listingId": "lockers-26",
+              "sourceSha256": "e4a78f927f767996f0ea6c38146ecccc1687c7bed392a76dbd5d84c2f6782db8",
+              "outputSha256": [
+                "22a74d69814c557a5133f482efbef8e97fcc9a0e8b5ba3822bd4e11c43fb877e"
+              ],
+              "decisionSha256": "b61fd7d8af3e5551a9c477d2cf0fc89f32c12f4539a332c0661183f90f3e9c8f"
+            },
+            {
+              "listingId": "lockers-27",
+              "sourceSha256": "e44f5bd09af4de10bfd006ced7b99e2f2e4e14c04d9d70f1f01d12e1ba856f2a",
+              "outputSha256": [
+                "0f686b9b879986b967a794b7a5fbadaa134c16ee541c4d20933c8ac78fdd2617"
+              ],
+              "decisionSha256": "1e5d0dc0386c6a970352181ddaf4a5558f875ac100dfe5a9fcaee1eaa367bf34"
+            },
+            {
+              "listingId": "lockers-28",
+              "sourceSha256": "45cff615632d0f597b0a7ed595dc55eba7c88f546286491e750fd71853427922",
+              "outputSha256": [
+                "91fc02ce6c83ae0b4b81c5caaa88746eb570a058ea34b86a47d67f75505c5204"
+              ],
+              "decisionSha256": "3e08e5acc6800e0e7b203832f860bd7aba805339af2f61e68601e929ca700da5"
+            },
+            {
+              "listingId": "lockers-35",
+              "sourceSha256": "18f0b5a64a9cac20f1b69b1815d363ba9edb47211e8561cb17f0d45c615b4420",
+              "outputSha256": [
+                "c40ad7635a0ed7d086af2ba14628954973cc4f702abb59efeba4837f93df5ba0"
+              ],
+              "decisionSha256": "42fe85ccdf9115cd55b017eceaf51219841eb129ee2912f3f254aa625e28d2ee"
+            },
+            {
+              "listingId": "lockers-36",
+              "sourceSha256": "425b7fa07b415747017748516fa87b0456749cd4a537de91c0b8947f4f221482",
+              "outputSha256": [
+                "ef131b1d0d705e2231651f58e91e488b31c5ad8eebe7f01d26d7734cbe17c5b8"
+              ],
+              "decisionSha256": "d56e2b202a11fe267c73f78862c3cd22e4f2675ba2fa7c65563f4b427fabae16"
+            },
+            {
+              "listingId": "lockers-37",
+              "sourceSha256": "0af704ecaef7fe92bf4be731585f7263f69b2c13099424c142b4b97838f2005f",
+              "outputSha256": [
+                "4420e59a944e9f3aeeff229d25c4ea32ce7a59c3fecfdbfce751f2e3668f8e26"
+              ],
+              "decisionSha256": "b3f8b86b917a21ff86e6a5c414ce7bcc56f434b8002931b7a24dd53302bfaede"
+            },
+            {
+              "listingId": "lockers-38",
+              "sourceSha256": "ba9975750b81f93941a8b6286745aa24a408955a30fbd47289e89a752a9a836b",
+              "outputSha256": [
+                "5f3c0a810c242f327632073041d2bc7f944759c7600774933b05a44ad9e7a6ef"
+              ],
+              "decisionSha256": "691a624ef3593475e35f0944691d44f0393e6d9f3dfc029388f2b8d2d556c4f4"
+            },
+            {
+              "listingId": "lockers-39",
+              "sourceSha256": "3f497711829c166ef86437f8ccf617f37a1fdf309c129ddb58df127062213f59",
+              "outputSha256": [
+                "6039feeeeec87eca08783b2a90bc912c64000cf04e3dee3c5caea957bbea8f1b"
+              ],
+              "decisionSha256": "e2d8b77a055cc3cc60f8e8dc8dfc3bd2865f5b79ee4f99585e762ea5ee53022b"
+            },
+            {
+              "listingId": "lockers-40",
+              "sourceSha256": "61854623aae810a9e98336093a1a45ac3ac3b6a42b06eb39915cf1c349b31a1f",
+              "outputSha256": [
+                "ee8da3b007f4054e40df0f6823d2bb9068be832fb0b95be5dbf926aed947cf10"
+              ],
+              "decisionSha256": "1d9d497414eea1ba23cf2d75ac524042ba4caf748606d6bcfbac040a96d79510"
+            },
+            {
+              "listingId": "lockers-41",
+              "sourceSha256": "80320f697b42df55f31ad33d9ef5d28ff90621be8bd605debedb8db5a2cdafe0",
+              "outputSha256": [
+                "b146587badae370b78ac5c3046ece03dc30b5eadee78dc35acfaf7d7deb8c7e9"
+              ],
+              "decisionSha256": "589461cb877e9d660abcdcbddb09a45e84c18f2a6e7cec18dd0bdb284a7a8f89"
+            },
+            {
+              "listingId": "lockers-42",
+              "sourceSha256": "86984c926d4e80300632e9b2b737cd4519acab2636d2f806a13444a2f988cafa",
+              "outputSha256": [
+                "2e48caf89bb00dc21de447c2c2374d44588d99172147b5a2714a3342602819e4"
+              ],
+              "decisionSha256": "54b032679d86e75f5f2be4b181b9d7bf04e088947030194cb18f6578ab772eb1"
+            },
+            {
+              "listingId": "lockers-43",
+              "sourceSha256": "e7a42909deba3aa882d971de4d61fa1d7b489fe7ad403503c2b1d8f220d3dbb1",
+              "outputSha256": [
+                "621d3ae6c8bbe0606851fefc80bca04c41261177189202af80645704eea32834"
+              ],
+              "decisionSha256": "28dfed1937af6b52c04964d16ea8834d4b0c13428f849df6bd7068ae5d7c7e6a"
+            },
+            {
+              "listingId": "lockers-44",
+              "sourceSha256": "aba8769f39454d424b5fbdbf0127155a4427f4b461354a029b45d619b331d9e7",
+              "outputSha256": [
+                "e2b90ba29163dbec3baefbb20ee1b1776c613e288f987b06dfc21c592d535761"
+              ],
+              "decisionSha256": "c2974682d9f00dd5d937eb15d74edd871cb99883d90959da5616a9df5c719830"
+            },
+            {
+              "listingId": "lockers-45",
+              "sourceSha256": "c02279f8da585e304e89a7d7134b709927833e88ff01b79f163d40a8f84043b5",
+              "outputSha256": [
+                "9fefcfa84ffc171f76dc6c4692f6aaf7a188e320f1a63538b7b6f6e8e8f3aae3"
+              ],
+              "decisionSha256": "7bc78a5ea73f542122023a68847dd94c2d3e5fdbb9aad0e71616ec0c041c07a8"
+            },
+            {
+              "listingId": "lockers-51",
+              "sourceSha256": "20e105f8831682009d46571ab1f5bb9aab679c6ae7883980e660e35c18b45f34",
+              "outputSha256": [
+                "e0a54a8b126f31e5f3729d636c7f06647ade70c95fef3bdf5c7fc158caa78d68"
+              ],
+              "decisionSha256": "64c73182723a19f0e092e43a6c843162c402a78089eb5bc9704e024c157d98c9"
+            },
+            {
+              "listingId": "lockers-52",
+              "sourceSha256": "bd1586979535e5015b894adb35aee36e86c08bfcd543c72df5943f04a652e65e",
+              "outputSha256": [
+                "7b422bab8a52cfc99e457de464f099124e5532958ba3807c94e1afb409c1dc9d"
+              ],
+              "decisionSha256": "56b24a77d4d49b0c4326b95c2a09b9ccb843c60f7b904e6b908b4975eacd6a8d"
+            },
+            {
+              "listingId": "lockers-53",
+              "sourceSha256": "8c93c2ca162c2bcc70adbf1fac4348f469ce9b451fc62c07f6128c5da7547188",
+              "outputSha256": [
+                "fa88b71cb6055d3711cecac6c8fc8fe4881e2ef79231394d50bcb8b2ee123922"
+              ],
+              "decisionSha256": "6e43a70098f67d7d6af738dedbb95d18bc3715ed2e6b43a6fd9dd063c84cc3ae"
+            },
+            {
+              "listingId": "lockers-59",
+              "sourceSha256": "b64a44f4753617d34d23e01845f495d015924cfe876c2355b65f3093a1ecd16b",
+              "outputSha256": [
+                "33327abcc2cec8a1842cfafe056c11017e4137268d0d87627df72c144cd3714a"
+              ],
+              "decisionSha256": "03c1805683a3c937f883b20acf334278fa6e33ffa47eedd99c7476db58cfa372"
+            },
+            {
+              "listingId": "lockers-60",
+              "sourceSha256": "3f4ab7334001d5f095f2ac0fc6fa3744bec7f9ae15c25629a8538c04fbac4103",
+              "outputSha256": [
+                "85f2307d5fd8abc2cd59ef62e388dda3480c66287d817dc78e93f5900d01064c"
+              ],
+              "decisionSha256": "0b2fe9d53d452226c119c78199134b3bb6b95b8721a1867b946c972aef4e0b68"
+            },
+            {
+              "listingId": "lockers-61",
+              "sourceSha256": "c211449e9cd99d071a4d25e1ee2ab82b0df31d70ac907cb321de85646f63f785",
+              "outputSha256": [
+                "cf2cb9a1ae635c19a8fb4ee977ee908396a494a9850a9ea94b966973955098f5"
+              ],
+              "decisionSha256": "8d1a6f072fe61044fb4309794431819d394a26226e3c7fc9ac2306d7b1c29366"
+            },
+            {
+              "listingId": "lockers-62",
+              "sourceSha256": "cec45072c0ea328342203d9d393adb5ea17c4fff2a54b1f1fd67693fc7b154e2",
+              "outputSha256": [
+                "4aedb2bcf7f0b23fd02f50f26e7cdcdcc8a0eb4c4b73d3cf8e763e592acb27c7"
+              ],
+              "decisionSha256": "ece9ba6acc3ecf6cc39e5cc30ffc6aeefc4c4130e361b32d00af8e07f571595e"
+            },
+            {
+              "listingId": "lockers-66",
+              "sourceSha256": "e2d07ac13dd85aa0109dbc4d3a79a46d93d550cd88e2dc2c56458da307a2e8c8",
+              "outputSha256": [
+                "5adef94688f427f367c4daf9c5c0a514391af6fa7ef75c86617738c4af2858aa"
+              ],
+              "decisionSha256": "2b7b9dc40cf381dd23b94ff51bd516fc1d38b4dfcf33c9453d48c16701cc21c1"
+            },
+            {
+              "listingId": "lockers-67",
+              "sourceSha256": "2c790adf593f20108187c7958cb2361a17cf21cbf4423679f8dce413632ed8c0",
+              "outputSha256": [
+                "a772b16df52681c33a07e405421083bc4f2ff4961559e8a5a11c2916d7fb8c9c"
+              ],
+              "decisionSha256": "aadd6c7db6431e59bbead20938523c5c7a6fc4c5ec3a1e60b2e994ca61571a8d"
+            },
+            {
+              "listingId": "lockers-68",
+              "sourceSha256": "7d0a722107a7a689f5f34baa6e4416499bd7cbb5b420b1219ae8e0d5c947baf0",
+              "outputSha256": [
+                "7121b7143786a227e175cc59c3bba7e6d34368999c73fd136a90eae34370569b"
+              ],
+              "decisionSha256": "a0fc2a277874640cd24421c33ed3302565882f280360a3695f7f7114a4e32617"
+            },
+            {
+              "listingId": "lockers-69",
+              "sourceSha256": "e17f4376e9395093fd47d53f2915d99385f5b772c83295c9e22f82dbc3560e62",
+              "outputSha256": [
+                "e83fea6c3b6e2afee3893defc83e3050fd372eb1974e7344e77ceed8930de257"
+              ],
+              "decisionSha256": "977206c28c8f79d1401c0981733dfed61b39405bb2f1097ec712648a5f5c16cc"
+            },
+            {
+              "listingId": "lockers-70",
+              "sourceSha256": "469859e10f30fcf19fe9c9b32688f5ae53c027f00f611863b9a8f963f372a651",
+              "outputSha256": [
+                "6f92f5a7c16d875387ac610fc9389d0152d3abe2037b9eee31ffe7356b76fe66"
+              ],
+              "decisionSha256": "06e1e9b83a0d77bbccc736b1d006d2b651cf6135c4bc7324d4fc3f6419477224"
+            },
+            {
+              "listingId": "lockers-72",
+              "sourceSha256": "d42fb6e12a9331a792e8674abe2e891b42401dac8321cecb65f373a036bd3790",
+              "outputSha256": [
+                "f2bb2fdda529b2efc9cdf4a265cbb0a8e77f738f3a29200912db74485f4a5880"
+              ],
+              "decisionSha256": "a610b94563adf61f8ecf87d5346702eec8e168524c2a3694f96a89b6f8f8d9ac"
+            },
+            {
+              "listingId": "lockers-80",
+              "sourceSha256": "d81a6efabee6c13944409d0b2cca04d7ad2ee0da2f83b30f5e33c47ecf198e56",
+              "outputSha256": [
+                "03e234232e95356e32b72cc905f41b11577416adc117ad0c841b03f9c053a27c"
+              ],
+              "decisionSha256": "a0a7a97fe596d0ac4ce8017be62983a500519122c6be64e8e3a2ec279caeb579"
+            },
+            {
+              "listingId": "lockers-81",
+              "sourceSha256": "73a12f4c0e1362cd3d14c992d34d50e5aa1764f7f72265658cf754c700c08ebb",
+              "outputSha256": [
+                "21d197ce2c94d3ff926ba3637bbbbdba6982d4a24a31281a97f60edc90b5c08f"
+              ],
+              "decisionSha256": "7359c65dca089b7654dd17bf99bac626da51175aaa8984ac79fa9731e3c854a9"
+            },
+            {
+              "listingId": "lockers-82",
+              "sourceSha256": "b8f66d1d942b35451e5bf0e376e84cdd5509557b87c605d89714aa6ef031a7f2",
+              "outputSha256": [
+                "23624372b17672f4b973a567d1720c77038225935edfc4cb93f2e1258b1d86cb"
+              ],
+              "decisionSha256": "10d556a8c92fbba54b9eb4895581d5ba604e0d6719db891be1ae713261afc8dc"
+            },
+            {
+              "listingId": "lockers-83",
+              "sourceSha256": "7a253af142c449d008cbe160ef8514ae0f9e8b997507dd6ad1f369d097464dab",
+              "outputSha256": [
+                "9e9752ec6eb072e4d7b135c309031276a0c4cd7b1df5cd2094a463ae326e9458"
+              ],
+              "decisionSha256": "88febcd64143fa1076f6f0241f820e7256c6ef963ac849964fd5b904993e5d1b"
+            },
+            {
+              "listingId": "lockers-84",
+              "sourceSha256": "2b5354198887b00b7f226cf067d9d02ee3e18934702d996876efc0d4433435ad",
+              "outputSha256": [
+                "e4c5cd401119179b3b7134dc2e2ac634e38a95562ae711e9cf1257c7e9930fd4"
+              ],
+              "decisionSha256": "0ac8e9b283901ccc73feede12032aea9edede7f85d52d537cab505fea9a4cca4"
+            },
+            {
+              "listingId": "lockers-85",
+              "sourceSha256": "0d577cf96f8d5823a9e5df4ef938fb1d63e63bc908b5d2453c4c31414e3d7f6a",
+              "outputSha256": [
+                "aa36941df4294c025f358e068bf02fcd50876239f2a9af2b5b4b5a35d00cd04f"
+              ],
+              "decisionSha256": "6a61748956ad281ad939da6ad46af4fef474d24bbdcfdbc6cb3e4ad53f2d8a15"
+            },
+            {
+              "listingId": "lockers-86",
+              "sourceSha256": "81aaabcd8f810bb51ad9edc13b4a3158e724b6292c7864fe568555c9eddb1cd4",
+              "outputSha256": [
+                "906138b0ff37c983d91b215af8a696180bc35f68149b3cc26dadc485ce1a3859"
+              ],
+              "decisionSha256": "2fe3f34d3c51646a79d27a58c3e99103bfb5d6c9f0bdae444c5f0a25a44e61d1"
+            },
+            {
+              "listingId": "lockers-87",
+              "sourceSha256": "248465e3346ce21de3b4612c9de9ba8642b59f79870009731df44dfcc18e768d",
+              "outputSha256": [
+                "89e6437513254389092317177675db5ef7f60e0166fc41062c66d28bfaaf21d1"
+              ],
+              "decisionSha256": "bcf84876c0937ae9d75860bef3072d9ac8f93f44448bee8a686941084072dc09"
+            },
+            {
+              "listingId": "lockers-88",
+              "sourceSha256": "25383276db9985e31f98e01268d4a103a81ec75d3615ebc997dfbaf412624a61",
+              "outputSha256": [
+                "5912a3099bef6f99136cef5cd35b8e6f17bb3c7f2e639af653b5f8b82c15ee16"
+              ],
+              "decisionSha256": "8870c51b9e6d38508d91d440360f9ef89a4627dde17af540a8d62deb266f724c"
+            },
+            {
+              "listingId": "lockers-89",
+              "sourceSha256": "9d2e9b96888e5c87f6e9beed7a33f54be114631db3d7a7351942b18a9333358c",
+              "outputSha256": [
+                "d8f03c57cb4bc42044194e8c760a1af47e0d8777a53f3563d9935038b6238b33"
+              ],
+              "decisionSha256": "41b746c304a9f98b409bc175bb83e6ee1e6f900eacca71dce03b45d09768c4ca"
+            },
+            {
+              "listingId": "lockers-90",
+              "sourceSha256": "8761b4c4acedf6d5ece296152f4b7b5bcbaf95a322dfec05e961fa00409db6d4",
+              "outputSha256": [
+                "2f063f16baf573316b46631f60438c2f9d2687ef2ec69d31f2940ba6d469fa24"
+              ],
+              "decisionSha256": "7a4080a354939077d4c968e53cc277407f9a8c7386759b2cbb6db5c83ca4fcf2"
+            },
+            {
+              "listingId": "lockers-91",
+              "sourceSha256": "2918c543c86fa899f29ba78a293db2ab7215dcbdb1636742636c6c3c0f0e4154",
+              "outputSha256": [
+                "c312879d5a521bbdf1713c4a3fa2f0c2f096e0e033291c2f070af1eb12a6a323"
+              ],
+              "decisionSha256": "734d15c7ca6c82bbd46e9aa95b621faafd5534339b7ab1f9da20314c58e56ccf"
+            },
+            {
+              "listingId": "lockers-92",
+              "sourceSha256": "a3a5e9c2538395d437f589abcc834ba4042699a4e1f0740ee4502bd4bae1682f",
+              "outputSha256": [
+                "954d767db0277fb579ae0f41475e1fa899ded005fca15742f7833cfdda5a6bfb"
+              ],
+              "decisionSha256": "0108476de548656a838499d23f0329c73a6f3b7a5386febdd748e5bd764b112f"
+            },
+            {
+              "listingId": "lockers-93",
+              "sourceSha256": "78a144b77682d60bff63d82ca133a2eadda9243a833c2bf4064e75103177e014",
+              "outputSha256": [
+                "c1ba1c6d38348d204d65725a264579e84cbbeced7a10c9da19f1c35137573afc"
+              ],
+              "decisionSha256": "4d67077a2da57875b35dc4023e81609962090505d6da335cac6af231588f19e4"
+            },
+            {
+              "listingId": "lockers-94",
+              "sourceSha256": "39474006cd43f89df07e2b390e8e3cb8450b8f83c30a95eb51d01a6286bac660",
+              "outputSha256": [
+                "f76959f7858d5a5741da55ba1ab2f4dab9043a35c7015202d392b70271638b69"
+              ],
+              "decisionSha256": "eac1b6a8064174ff0c124c23a9bddab5a6898a22a09977da8968393ef9c463e9"
+            },
+            {
+              "listingId": "lockers-95",
+              "sourceSha256": "8bb0445bf6f28350203d28cf7d9cf3594c259f15db44f3126b3f059d996795df",
+              "outputSha256": [
+                "c0f61a5e3b6133de8b978658349757f5c997c90590d81d289ac19234f8e73392"
+              ],
+              "decisionSha256": "2a40a1b7c42e81b1783e4b9211d75be1acb4e92548c781d1bb95369cf32217d3"
+            },
+            {
+              "listingId": "lockers-96",
+              "sourceSha256": "9781ec88d503e1f09ca869af41bd27bcc7667fa56638efd59cd8595744b2de53",
+              "outputSha256": [
+                "19d983eea6482d998cddf737d41d0a339e4ea2eba536eb728e9d63500e305415"
+              ],
+              "decisionSha256": "baede55ffafececeb8dd1b77d14620199a53fc9952c2d6f3c1837b5e42143e03"
+            },
+            {
+              "listingId": "lockers-97",
+              "sourceSha256": "ad3256c06ad58888cfad02172ba133a53f468164c0673a9676f745b07c5b3560",
+              "outputSha256": [
+                "fdac64f66345039c4eb1c29539f2982b890d343d6b8ad0951ea06e57b75b7dd3"
+              ],
+              "decisionSha256": "f5e6ec5600d3ca02f7f0c37065dbba1579edf61fb58c3b4f5b5afb06ab8366fe"
+            },
+            {
+              "listingId": "lockers-98",
+              "sourceSha256": "504b6926d8c43279be97c1a4a8a4752e381b21ba9ea8ab8c8eaef155b9e0786e",
+              "outputSha256": [
+                "0d3b9dfae0d4ec26052e2064d987095f9e37d3434b30c28d77aa5efc0a5d5eec"
+              ],
+              "decisionSha256": "ce502eb37e2a32b9ef3d3677a2d1f67869011f18024bf50ae54f8f0b122d2454"
+            },
+            {
+              "listingId": "lockers-99",
+              "sourceSha256": "876da99520199e6aff27f7c2ce12075bc49282b79286e89350354b735536bc64",
+              "outputSha256": [
+                "67159e1d52e12b1865c259437bcb46dc37d4422e66bf0eacdf344b85aaca2cdb"
+              ],
+              "decisionSha256": "c89a5dbc73df94e68162914c94b4f7ec0b96184238a89d3e93da49648681b84f"
+            }
+          ]
+        }
+      },
+      "2": {
+        "brand": "lockers",
+        "mode": "2",
+        "command": [
+          "/Users/josenunez/.npm/_npx/387698761821791d/node_modules/node/bin/node",
+          "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/node_modules/vite-node/vite-node.mjs",
+          "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/scripts/catalogue/cli.ts",
+          "--listings",
+          "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/lockers/listings.json",
+          "--assets",
+          "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/lockers/assets",
+          "--spec",
+          "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/lockers/spec.json",
+          "--out",
+          "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/lockers/2",
+          "--local-only",
+          "--on-error",
+          "report-and-continue",
+          "--concurrency",
+          "2"
+        ],
+        "exit": 0,
+        "node": "24.20.0",
+        "revision": "ec34848f037f4ed6441ecba24e6b478ad5088991",
+        "sourceHashes": {
+          "scripts/catalogue/args.ts": "9b990059b86d9d62295fc154cbed06a9dfb73e34aaf7078298412fad83c12a27",
+          "scripts/catalogue/run.ts": "20689351a7c81523cac64dfb6248d5a93a183243f15d59d26443543b7f3c4905"
+        },
+        "wallSeconds": 134.37161304202164,
+        "sampleIntervalSeconds": 0.1,
+        "sampleCount": 1072,
+        "peakAggregateRssBytes": 9841917952,
+        "peakSample": {
+          "seconds": 118.58201970800292,
+          "rss": 9841917952,
+          "processes": {
+            "91650": 991117312,
+            "91652": 37355520,
+            "91666": 1391132672,
+            "91667": 1276903424,
+            "91668": 917700608,
+            "91669": 944750592,
+            "91678": 281755648,
+            "91679": 282198016,
+            "91694": 227295232,
+            "91695": 156450816,
+            "91696": 227229696,
+            "91697": 156155904,
+            "91698": 82165760,
+            "91701": 82083840,
+            "91707": 99139584,
+            "91708": 1288765440,
+            "91710": 99303424,
+            "91711": 1300414464
+          }
+        },
+        "remainingTrackedProcesses": [],
+        "startupLog": [
+          "Editor sessions: 2; requested 2; available CPUs 18; free bytes 18701680640; startup 4.187 s."
+        ],
+        "policy": {
+          "network": "loopback outbound only",
+          "writeRoots": [
+            "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/lockers/2",
+            "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/.tmp/prepar1r-gate/browser-tmp",
+            "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/node_modules/.cache",
+            "/Users/josenunez/.gimpshop-worktrees/cx-prepar1r/node_modules/.vite-temp"
+          ],
+          "enforcedBy": "sandbox-exec"
+        },
+        "sessions": 2,
+        "parity": {
+          "rows": 99,
+          "outputFiles": 99,
+          "sourceFilesRehashed": 99,
+          "providerRequests": 0,
+          "providerSpend": 0,
+          "toneSha256": {
+            "tone-plan.json": "d8ebf683700885ba31a28460f19acea0538030daad25d61c719e95fa422b29f8",
+            "tone-references.json": "0e5077c7b1ba6a5f6deb3a3ef83006f6b23d1b527a5231968f20b418f2f7c044"
+          },
+          "journalOrderIdentical": true,
+          "rowsEqualExcludingTimingsMs": true,
+          "rowBindingsMatchDefault": true
+        }
+      }
+    }
+  },
+  "priorQualification": {
+    "revision": "ec34848f037f4ed6441ecba24e6b478ad5088991",
+    "gateReceiptSha256": "1bc733f4be261736b4110f5b038fa77bd6d53f4cc3245787949e549710d7231c",
+    "automaticSessions": 4,
+    "summedSeconds": 169.56351375003578,
+    "peakAggregateRssBytes": 17897816064,
+    "crashResume": {
+      "durableRowsAtKill": 5,
+      "rowsAfterResume": 43,
+      "semanticManifestEqual": true,
+      "rerunForSalvage": false
+    }
+  },
+  "measurement": {
+    "harnessSha256": "5fd786697d9de77960d27892de6443a5219823df1b9ec840c1c70542e52476e2",
+    "processSampling": "Summed simultaneous RSS of Prepare CLI and observed descendants, using ps with a 0.1 s sleep between samples. Includes shared pages and startup.",
+    "execution": "One browser slot for each serial brand pair, with elapsed time excluding the npm wrapper, staging and verification.",
+    "largestInputPixels": 2682000,
+    "comparison": "Both modes use prior listings in the same order, census spec, and source bytes independently checked against the census SHA-256. Complete manifest parity excludes row timingsMs. Both prior and new output files are independently hashed."
+  }
+}

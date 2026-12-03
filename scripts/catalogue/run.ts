@@ -1,4 +1,5 @@
 import { mkdir, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { availableParallelism, freemem } from 'node:os';
 import { basename, extname, join, relative } from 'node:path';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { isRecord } from '@/lib/guards';
@@ -18,7 +19,8 @@ import { decodeSource } from '../marketplaceBatch/decode';
 import { encodeOutput, redecode } from '../marketplaceBatch/exportImage';
 import { SEGMENTATION_REVISION } from '../marketplaceBatch/segmentation';
 import { crop } from '../studioAssets/images';
-import type { Options, RoleCatalogueOptions } from './args';
+import { prepareConcurrency, type Options, type RoleCatalogueOptions } from './args';
+import { superviseBatch } from './batchSupervisor';
 import { startSupervisedCatalogueEditorSession, type CatalogueEditorSession } from './editorSession';
 import { canonical, cpuSeparationImplementation, decodedToneCaptureIdentity, hash, listingRenderDigest, parseListings, planImages, selectImages, shouldResume, type CatalogueRenderIdentity, type Listing, type PlannedImage } from './identity';
 import { heroSpecWarnings, mergeHeroSpec, readHeroSpec, type HeroSpecReport } from './heroSpec';
@@ -863,6 +865,8 @@ export async function runCatalogue(
     }));
     return result;
   }
+  const requestedConcurrency = prepareConcurrency(options.concurrency);
+  const parallelism = availableParallelism(), freeBytes = freemem();
   const hero = options.hero ? await readHeroSpec(options.hero) : null;
   const specFile = options.spec ? await batchInput(options.spec) : hero?.source;
   if (!specFile) throw new CatalogueUsageError('--spec or --hero is required');
@@ -992,7 +996,8 @@ export async function runCatalogue(
 
   await mkdir(root, { recursive: true });
   const release = await batchLock(root);
-  let editorSession: CatalogueEditorSession | null = null;
+  const sessions: CatalogueEditorSession[] = [];
+  let primaryFailure = false;
   const markGuard = createPrepareMarkGuard(planned.length);
   try {
     if (!await checkMarker()) await batchJson(root, 'catalogue.json', { schema: REVISION, assets });
@@ -1010,9 +1015,19 @@ export async function runCatalogue(
     let skipped = 0;
     const durableSnapshots = new Set<string>();
 
-    const needsEditor = spec.stages.separation === 'editor' || (spec.stages.tone === 'match' && !options.hardwareTone);
+    const needsEditor = (selected.length > 0 || spec.stages.tone === 'match')
+      && (spec.stages.separation === 'editor' || (spec.stages.tone === 'match' && !options.hardwareTone));
+    const concurrency = needsEditor && spec.stages.separation !== 'marketplace-cpu'
+      ? Math.max(1, Math.min(requestedConcurrency, spec.stages.tone === 'match' ? planned.length : selected.length)) : 1;
+    const affinity = new Map<string, number>();
     if (needsEditor) {
-      editorSession = await startSupervisedCatalogueEditorSession();
+      const startupStart = performance.now();
+      const started = await Promise.allSettled(Array.from({ length: concurrency }, async (_, index) => {
+        sessions[index] = await startSupervisedCatalogueEditorSession();
+      }));
+      const failed = started.find(result => result.status === 'rejected');
+      if (failed?.status === 'rejected') throw failed.reason;
+      log(`Editor sessions: ${concurrency}; requested ${options.concurrency ?? 'auto'}; available CPUs ${parallelism}; free bytes ${freeBytes}; startup ${((performance.now() - startupStart) / 1000).toFixed(3)} s.`);
     }
 
     const toneAdjustments = new Map<string, ImageToneAdjustment>();
@@ -1040,7 +1055,10 @@ export async function runCatalogue(
       return changed;
     };
     const approvalReport = () => viewFile?.schema
-      ? { comparableViewsSchema: viewFile.schema, comparableViewApprovals: Object.fromEntries(toneApprovals) } : {};
+      ? { comparableViewsSchema: viewFile.schema, comparableViewApprovals: Object.fromEntries(planned.flatMap(item => {
+        const approval = toneApprovals.get(item.id);
+        return approval ? [[item.id, approval]] : [];
+      })) } : {};
     const captureIdentities = new Map<string, string>();
     const captureIdentityFor = (bytes: Uint8Array, sourceSha256: string) => {
       const cached = captureIdentities.get(sourceSha256);
@@ -1064,23 +1082,32 @@ export async function runCatalogue(
     let markGuardMs = performance.now() - markGuardStart;
     let markGuardChecks = 0;
     const NOT_CLEANED: CleanSourceResult = { bytes: null, cleanedSha256: null, finding: null, findings: [] };
-    const cleanMark = async (source: Buffer | null, path: string): Promise<CleanSourceResult> => {
-      if (!source || !supportsMarkGuard(path)) return NOT_CLEANED;
-      const start = performance.now();
-      const result = await markGuard.cleanSource(source);
-      markGuardChecks++;
-      markGuardMs += performance.now() - start;
-      return result;
+    let cleaning: Promise<unknown> = Promise.resolve();
+    const cleanMark = (source: Buffer | null, path: string): Promise<CleanSourceResult> => {
+      if (!source || !supportsMarkGuard(path)) return Promise.resolve(NOT_CLEANED);
+      // The set guard owns one fallback decoder; no two photos may use it simultaneously.
+      const next = cleaning.then(async () => {
+        const start = performance.now();
+        const result = await markGuard.cleanSource(source);
+        markGuardChecks++;
+        markGuardMs += performance.now() - start;
+        return result;
+      });
+      cleaning = next.catch(() => undefined);
+      return next;
     };
     // Tone planning cleans each source once; row processing takes that result back while the file is unchanged.
     const MAX_HELD_CLEANED_BYTES = 256 * 1024 ** 2;
-    const plannedCleans = new Map<string, { sourceSha256: string; result: CleanSourceResult }>();
+    const plannedCleans = new Map<string, { sourceSha256: string; result: CleanSourceResult; retainedBytes: number }>();
     let heldCleanedBytes = 0;
     const cleanForTone = async (item: PlannedImage, source: Buffer, sourceSha256: string) => {
       const result = await cleanMark(source, item.image.path);
-      const size = result.bytes?.byteLength ?? 0;
+      const prior = plannedCleans.get(item.id);
+      if (prior) { heldCleanedBytes -= prior.retainedBytes; plannedCleans.delete(item.id); }
+      const buffers = new Set([result.bytes?.buffer, result.grownMask?.buffer]);
+      const size = [...buffers].reduce((total, buffer) => total + (buffer?.byteLength ?? 0), 0);
       if (heldCleanedBytes + size <= MAX_HELD_CLEANED_BYTES) {
-        plannedCleans.set(item.id, { sourceSha256, result });
+        plannedCleans.set(item.id, { sourceSha256, result, retainedBytes: size });
         heldCleanedBytes += size;
       }
       // Tone planning reads pre-fallback pixels so a newly cleaned photo cannot move its group's shared tone target.
@@ -1095,7 +1122,7 @@ export async function runCatalogue(
       const kept = plannedCleans.get(item.id);
       if (kept) {
         plannedCleans.delete(item.id);
-        heldCleanedBytes -= kept.result.bytes?.byteLength ?? 0;
+        heldCleanedBytes -= kept.retainedBytes;
         if (kept.sourceSha256 === sourceSha256) return kept.result;
       }
       return cleanMark(source, item.image.path);
@@ -1103,8 +1130,9 @@ export async function runCatalogue(
 
     let eligiblePairs = 0;
     if (options.hardwareTone) {
-      const samples: AnchorToneSample[] = [];
-      for (const item of planned) {
+      const samples = await superviseBatch(planned, concurrency, async (item, _index, worker) => {
+        affinity.set(item.id, worker);
+        const editorSession = sessions[worker];
         const start = performance.now();
         const loaded = await sourceFor(assets, item);
         const approval = bindToneSource(item, loaded.sourceSha256);
@@ -1131,9 +1159,9 @@ export async function runCatalogue(
             }
           }
         }
-        samples.push({ ...evidence, id: item.id, ...sampleLabels(item, approval), ...(captureIdentity ? { captureIdentity } : {}) });
         tonePassMs.set(item.id, performance.now() - start);
-      }
+        return { ...evidence, id: item.id, ...sampleLabels(item, approval), ...(captureIdentity ? { captureIdentity } : {}) } satisfies AnchorToneSample;
+      });
       const changed = await recheckToneSources();
       const plan = planAnchorToneMatch(samples.filter(sample => !changed.has(sample.id)));
       eligiblePairs = plan.eligibleComparablePairs;
@@ -1149,15 +1177,16 @@ export async function runCatalogue(
           .map(({ captureIdentity: _captureIdentity, ...sample }) => [sample.id, sample])),
         adjustments: Object.fromEntries(plan.adjustments),
       });
-    } else if (spec.stages.tone === 'match' && editorSession) {
-      const samples: ProductToneSample[] = [];
-      for (const item of planned) {
+    } else if (spec.stages.tone === 'match' && needsEditor) {
+      const analyzedSamples = await superviseBatch(planned, concurrency, async (item, _index, worker): Promise<ProductToneSample | null> => {
+        affinity.set(item.id, worker);
+        const editorSession = sessions[worker]!;
         const ext = extname(item.image.path).toLowerCase();
-        if (!['.png', '.jpg', '.jpeg'].includes(ext)) continue;
+        if (!['.png', '.jpg', '.jpeg'].includes(ext)) return null;
         const loaded = await sourceFor(assets, item);
         const approval = bindToneSource(item, loaded.sourceSha256);
         if (views) toneSourceHashes.set(item.id, loaded.sourceSha256);
-        if (!loaded.source || loaded.sourceError || !loaded.sourceSha256) continue;
+        if (!loaded.source || loaded.sourceError || !loaded.sourceSha256) return null;
         const tAnalyze0 = performance.now();
         const effective = await cleanForTone(item, loaded.source, loaded.sourceSha256);
         try {
@@ -1166,14 +1195,16 @@ export async function runCatalogue(
             fileName: effective.fileName,
             cacheKey: effective.sha256,
           });
-          samples.push({ ...analyzed.toneSample, id: item.id, ...sampleLabels(item, approval),
-            captureIdentity: captureIdentityFor(effective.bytes, effective.sha256) });
           toneSourceHashes.set(item.id, loaded.sourceSha256);
           tonePassMs.set(item.id, performance.now() - tAnalyze0);
+          return { ...analyzed.toneSample, id: item.id, ...sampleLabels(item, approval),
+            captureIdentity: captureIdentityFor(effective.bytes, effective.sha256) };
         } catch {
           // Corrupt or unreadable sources fail cleanly in processRow with row-scoped exceptions.
+          return null;
         }
-      }
+      });
+      const samples = analyzedSamples.filter((sample): sample is ProductToneSample => sample !== null);
       const changed = await recheckToneSources();
       const measured = samples.filter(sample => !changed.has(sample.id));
       const plan = planSetToneMatch(measured, { scope: options.toneScope });
@@ -1229,7 +1260,9 @@ export async function runCatalogue(
     };
 
 
-    for (const item of selected) {
+    type Completion = { item: PlannedImage; row: ImageRow; sourceSha256: string | null; reused: boolean; unchanged: boolean };
+    const previousRows = new Map(rows);
+    const processItem = async (item: PlannedImage, editorSession: CatalogueEditorSession | null): Promise<Completion> => {
       const start = performance.now();
       const loaded = await sourceFor(assets, item);
       const { source, sourceError, sourceSha256 } = loaded;
@@ -1248,13 +1281,12 @@ export async function runCatalogue(
       }
       const itemToneAdj = toneAdjustments.get(item.id) ?? null;
       const identity = identify(item, loaded, itemToneAdj, approval, cleaned.cleanedSha256);
-      const previous = rows.get(item.id);
+      const previous = previousRows.get(item.id);
       let row = await recoverAttempt(root, item.id, async completed => completed.evidenceDirectory !== previous?.evidenceDirectory
         && completed.fingerprint === identity.fingerprint && hasCurrentMarkFindings(completed) && canReuse(item, identity, completed));
       if (!row && previous && hasCurrentMarkFindings(previous) && await canReuse(item, identity, previous)) {
         if (previous.fingerprint === identity.fingerprint) {
-          skipped++;
-          continue;
+          return { item, row: previous, sourceSha256, reused: true, unchanged: true };
         }
         row = {
           ...previous, ...identity,
@@ -1262,8 +1294,8 @@ export async function runCatalogue(
           renderOrigin: previous.renderOrigin ?? { fingerprint: previous.fingerprint, listingSnapshotSha256: previous.listingSnapshotSha256 },
         };
       }
-      if (row) skipped++;
-      else {
+      const reused = row !== null && row !== undefined;
+      if (!row) {
         row = rowFor(item, identity, sourceSha256, spec);
         if (approval) {
           row.comparableViewApproval = approval;
@@ -1279,6 +1311,11 @@ export async function runCatalogue(
         row.timingsMs.total = performance.now() - start + preToneMs;
         if (row.evidenceDirectory) await batchJson(root, join(row.evidenceDirectory, 'row.json'), row);
       }
+      return { item, row, sourceSha256, reused, unchanged: false };
+    };
+    const publish = async ({ item, row, sourceSha256, reused, unchanged }: Completion): Promise<void> => {
+      if (reused) skipped++;
+      if (unchanged) return;
       if (!durableSnapshots.has(row.listingSnapshotSha256)) {
         await batchJson(root, 'listing-' + row.listingSnapshotSha256 + '.json', item.listing);
         durableSnapshots.add(row.listingSnapshotSha256);
@@ -1292,7 +1329,47 @@ export async function runCatalogue(
       rows.set(item.id, row);
       const verdictTag = row.approvedForRelease ? ' (PASS)' : row.status === 'held' ? ' (HELD)' : '';
       log(`${item.listing.id} image ${item.index + 1}: ${row.status}${verdictTag}; ${row.outputs.length} outputs; ${row.exceptions.length} exceptions`);
+    };
+
+    if (concurrency === 1) {
+      // The serial escape and CPU checkpoints publish each row before admitting the next source.
+      for (const item of selected) await publish(await processItem(item, sessions[0] ?? null));
+    } else {
+      // Slots preserve journal order without making a worker wait for an earlier photo on another session.
+      type Outcome = { completion: Completion } | { stopped: true };
+      const slots = selected.map(() => {
+        let resolve!: (outcome: Outcome) => void;
+        const promise = new Promise<Outcome>(accept => { resolve = accept; });
+        return { promise, resolve };
+      });
+      let failed = false;
+      let failure: unknown;
+      const fail = (error: unknown) => { if (!failed) { failed = true; failure = error; } };
+      const publication = (async () => {
+        for (const slot of slots) {
+          const outcome = await slot.promise;
+          if ('stopped' in outcome) break;
+          await publish(outcome.completion);
+        }
+      })().catch(fail);
+      const queues = Array.from({ length: concurrency }, (_, worker) => ({ worker, items: [] as { item: PlannedImage; index: number }[] }));
+      selected.forEach((item, index) => {
+        const worker = affinity.get(item.id) ?? index % concurrency;
+        queues[worker]!.items.push({ item, index });
+      });
+      await superviseBatch(queues, concurrency, async queue => {
+        for (const { item, index } of queue.items) {
+          if (failed) break;
+          try { slots[index]!.resolve({ completion: await processItem(item, sessions[queue.worker] ?? null) }); }
+          catch (error) { fail(error); slots[index]!.resolve({ stopped: true }); break; }
+        }
+      });
+      for (const slot of slots) slot.resolve({ stopped: true });
+      await publication;
+      if (failed) throw failure;
     }
+    plannedCleans.clear();
+    heldCleanedBytes = 0;
 
     // A partial resume still republishes retained rows in the manifest.
     const selectedIds = new Set(selected.map(item => item.id));
@@ -1372,11 +1449,17 @@ export async function runCatalogue(
     }));
     log(`Manifest: ${join(root, 'manifest.json')}\nSummary: ${join(root, 'summary.md')}\n${exceptions.length} exceptions.${options.onError === 'fail' ? '' : ' Exit 0 under report-and-continue.'}`);
     return result;
+  } catch (error) {
+    primaryFailure = true;
+    throw error;
   } finally {
-    try {
-      await Promise.all([editorSession?.close(), markGuard.close()]);
-    } finally {
-      await release();
+    const closed = await Promise.allSettled([...sessions.map(session => Promise.resolve().then(() => session.close())),
+      Promise.resolve().then(() => markGuard.close())]);
+    const cleanupErrors = closed.flatMap(result => result.status === 'rejected' ? [result.reason as unknown] : []);
+    try { await release(); } catch (error) { cleanupErrors.push(error); }
+    if (cleanupErrors.length) {
+      if (primaryFailure) log('Catalogue cleanup failed: ' + cleanupErrors.map(message).join('; '));
+      else throw new AggregateError(cleanupErrors, 'Catalogue cleanup failed');
     }
   }
 }
