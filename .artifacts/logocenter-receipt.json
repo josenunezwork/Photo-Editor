@@ -740,5 +740,31 @@
       "enlargementHolds": 28,
       "holdCount": 67
     }
+  },
+  "checks": {
+    "typecheckExit": 0,
+    "scriptsTypecheckExit": 0,
+    "laneSpecs": {
+      "filesPassed": 3,
+      "testsPassed": 82,
+      "todo": 1
+    },
+    "runtimeAndWorkerSpecs": {
+      "filesPassed": 212,
+      "filesSkipped": 1,
+      "testsPassed": 2911,
+      "testsSkipped": 6
+    },
+    "packing": {
+      "testsPassed": 11,
+      "testsSkipped": 14
+    },
+    "offlineCatalogueEvaluator": {
+      "photos": 3,
+      "written": 3,
+      "held": 0,
+      "spendMicros": 0,
+      "calls": 0
+    }
   }
 }
