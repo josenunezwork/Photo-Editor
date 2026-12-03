@@ -1591,8 +1591,10 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     const contactY = baseline !== undefined && frame && subject?.alpha && !sourceClipped && subject.confidence >= 0.95
       ? measureProductContactY(mask, source, box) : null;
     const contact = baseline !== undefined && contactY !== null ? { fraction: baseline, contactY } : undefined;
+    const preferVerticalClearance = reservedMark !== null
+      && (markCleared || (logosPolicy === 'keep' && !matchesLegacyLocalMethodCatalog(artifact)));
     let framingOptions: LocalMethodFramingOptions | undefined = reservedMark || whenTooSmall !== 'needs-check' || contact
-      ? { reservedMark, maxEnlargement, whenTooSmall, sourceBox: box, ...(markCleared && reservedMark ? { preferVerticalClearance: true } : {}),
+      ? { reservedMark, maxEnlargement, whenTooSmall, sourceBox: box, ...(preferVerticalClearance ? { preferVerticalClearance } : {}),
           ...(contact ? { baseline: contact } : {}) }
       : undefined;
     const originalTransform = framingOptions
