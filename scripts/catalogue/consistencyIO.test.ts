@@ -1,3 +1,4 @@
+import { MARK_FRAME_REASON } from './consistencyMarks';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -249,7 +250,7 @@ it('requires mark review before the hardware-tone early return', async () => {
     return { ...plan, adjustments: new Map([...plan.adjustments].map(([id, adjustment]) => [id, { ...adjustment, abstainReason: null, conflictFlags: [] }])) };
   });
   const reasons = ['vendor mark touches product: kept in frame for review',
-    'vendor mark framing would clip non-mark content: baseline frame kept for review',
+    MARK_FRAME_REASON,
     ...['does-not-fit', 'overlaps-product', 'full-frame-resample'].map(reason => 'vendor mark cannot stay at source scale: ' + reason)];
   const request = vi.spyOn(PersistentPhotoWorker.prototype, 'request')
     .mockImplementation(work => worker(work as Parameters<typeof worker>[0]));
@@ -396,7 +397,7 @@ it('triages detached side-content clipping from the actual worker and retains ba
     const manifest = JSON.parse(await readFile(join(out, 'manifest.json'), 'utf8'));
     const triage = JSON.parse(await readFile(join(out, 'triage.json'), 'utf8'));
     for (const row of manifest.rows) {
-      expect(row.withheld).toContain('vendor mark framing would clip non-mark content: baseline frame kept for review');
+      expect(row.withheld).toContain(MARK_FRAME_REASON);
       expect(row.marks[0]).toMatchObject({ applied: false, outcome: 'clips-content', frameCheck: { newlyClippedPixels: 120 } });
       expect(triage.rows.find((item: { photo: string }) => item.photo === row.path).status).toBe('review');
     }

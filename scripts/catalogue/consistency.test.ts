@@ -1,3 +1,4 @@
+import { MARK_FRAME_REASON } from './consistencyMarks';
 import { createHash } from 'node:crypto';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { describe, expect, it } from 'vitest';
@@ -312,7 +313,7 @@ describe('native vendor marks in catalogue Fix', () => {
     const result = runMarked(source, undefined, matte);
     expect(matte.sweep?.rawSubject?.[301 * 600 + 472]).toBe(255);
     expect(matte.sweep?.closedSubject?.[301 * 600 + 472]).toBe(0);
-    expect(result.withheld).toContain('vendor mark framing would clip non-mark content: baseline frame kept for review');
+    expect(result.withheld).toContain(MARK_FRAME_REASON);
     expect(result.operations.transform).toEqual(baseline.operations.transform);
     expect(pngHash(result)).toBe(pngHash(baseline));
     expect(result.marks?.[0]).toMatchObject({ applied: false, outcome: 'clips-content', frameCheck: { newlyClippedPixels: 120 } });
