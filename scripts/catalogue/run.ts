@@ -1331,41 +1331,45 @@ export async function runCatalogue(
       log(`${item.listing.id} image ${item.index + 1}: ${row.status}${verdictTag}; ${row.outputs.length} outputs; ${row.exceptions.length} exceptions`);
     };
 
-    // Slots preserve journal order without making a worker wait for an earlier photo on another session.
-    type Outcome = { completion: Completion } | { stopped: true };
-    const slots = selected.map(() => {
-      let resolve!: (outcome: Outcome) => void;
-      const promise = new Promise<Outcome>(accept => { resolve = accept; });
-      return { promise, resolve };
-    });
-    let failed = false;
-    let failure: unknown;
-    const fail = (error: unknown) => { if (!failed) { failed = true; failure = error; } };
-    const publication = (async () => {
-      for (const slot of slots) {
-        const outcome = await slot.promise;
-        if ('stopped' in outcome) break;
-        await publish(outcome.completion);
-      }
-    })().catch(fail);
-    const queues = Array.from({ length: concurrency }, (_, worker) => ({ worker, items: [] as { item: PlannedImage; index: number }[] }));
-    const plannedIndices = new Map(planned.map((item, index) => [item.id, index]));
-    selected.forEach((item, index) => {
-      const worker = affinity.get(item.id) ?? plannedIndices.get(item.id)! % concurrency;
-      queues[worker]!.items.push({ item, index });
-    });
-    await superviseBatch(queues, concurrency, async queue => {
-      for (const { item, index } of queue.items) {
-        if (failed) break;
-        try { slots[index]!.resolve({ completion: await processItem(item, sessions[queue.worker] ?? null) }); }
-        catch (error) { fail(error); slots[index]!.resolve({ stopped: true }); break; }
-      }
-    });
-    for (const slot of slots) slot.resolve({ stopped: true });
-    await publication;
+    if (concurrency === 1) {
+      // The serial escape and CPU checkpoints publish each row before admitting the next source.
+      for (const item of selected) await publish(await processItem(item, sessions[0] ?? null));
+    } else {
+      // Slots preserve journal order without making a worker wait for an earlier photo on another session.
+      type Outcome = { completion: Completion } | { stopped: true };
+      const slots = selected.map(() => {
+        let resolve!: (outcome: Outcome) => void;
+        const promise = new Promise<Outcome>(accept => { resolve = accept; });
+        return { promise, resolve };
+      });
+      let failed = false;
+      let failure: unknown;
+      const fail = (error: unknown) => { if (!failed) { failed = true; failure = error; } };
+      const publication = (async () => {
+        for (const slot of slots) {
+          const outcome = await slot.promise;
+          if ('stopped' in outcome) break;
+          await publish(outcome.completion);
+        }
+      })().catch(fail);
+      const queues = Array.from({ length: concurrency }, (_, worker) => ({ worker, items: [] as { item: PlannedImage; index: number }[] }));
+      selected.forEach((item, index) => {
+        const worker = affinity.get(item.id) ?? index % concurrency;
+        queues[worker]!.items.push({ item, index });
+      });
+      await superviseBatch(queues, concurrency, async queue => {
+        for (const { item, index } of queue.items) {
+          if (failed) break;
+          try { slots[index]!.resolve({ completion: await processItem(item, sessions[queue.worker] ?? null) }); }
+          catch (error) { fail(error); slots[index]!.resolve({ stopped: true }); break; }
+        }
+      });
+      for (const slot of slots) slot.resolve({ stopped: true });
+      await publication;
+      if (failed) throw failure;
+    }
     plannedCleans.clear();
     heldCleanedBytes = 0;
-    if (failed) throw failure;
 
     // A partial resume still republishes retained rows in the manifest.
     const selectedIds = new Set(selected.map(item => item.id));

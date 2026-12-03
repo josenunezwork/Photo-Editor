@@ -909,3 +909,73 @@ it.each([{ only: [] }, { only: ['parallel-1.png'] }])('parallel prepare keeps CP
     expect({ rows, peak }).toEqual({ rows: only.length || 6, peak: 1 });
   } finally { vi.restoreAllMocks(); await rm(root, { recursive: true, force: true }); }
 }, 30_000);
+
+it('parallel prepare balances a sparse no-tone selection across sessions', async () => {
+  const root = refuseHeldOutPath(await mkdtemp('.tmp/catalogue-parallel-sparse-'));
+  try {
+    const options = await parallelFixture(root);
+    const spec = JSON.parse(await readFile(options.spec, 'utf8'));
+    await writeFile(options.spec, JSON.stringify({ ...spec, stages: { separation: 'editor', tone: 'none' } }));
+    const sessions = parallelSessions(false);
+    const result = (await runCatalogue({ ...options, concurrency: 2,
+      only: ['parallel-0.png', 'parallel-2.png', 'parallel-4.png'] }, () => {}))!;
+    expect(result.rows.flatMap(row => row.outputs)).toHaveLength(3);
+    expect(new Set(sessions.rendered.map(row => row.session)).size).toBe(2);
+  } finally { vi.restoreAllMocks(); await rm(root, { recursive: true, force: true }); }
+}, 30_000);
+
+it('parallel prepare serial escape stops before admitting another row on publication failure', async () => {
+  const root = refuseHeldOutPath(await mkdtemp('.tmp/catalogue-parallel-serial-stop-'));
+  try {
+    const options = await parallelFixture(root);
+    const sessions = parallelSessions(false);
+    vi.spyOn(BatchJournal.prototype, 'append').mockRejectedValue(new Error('publication failed'));
+    await expect(runCatalogue(options, () => {})).rejects.toThrow('publication failed');
+    expect(sessions.rendered).toHaveLength(1);
+  } finally { vi.restoreAllMocks(); await rm(root, { recursive: true, force: true }); }
+}, 30_000);
+
+it('parallel prepare drains an active worker after a fatal row error without publishing beyond the hole', async () => {
+  const root = refuseHeldOutPath(await mkdtemp('.tmp/catalogue-parallel-fatal-'));
+  let releaseOther = () => {};
+  try {
+    const options = await parallelFixture(root);
+    const sessions = parallelSessions(false);
+    const first = hash(await readFile(join(options.assets, 'parallel-0.png')));
+    const second = hash(await readFile(join(options.assets, 'parallel-1.png')));
+    let announceOther!: () => void;
+    const otherStarted = new Promise<void>(resolve => { announceOther = resolve; });
+    let announceFatal!: () => void;
+    const fatalReached = new Promise<void>(resolve => { announceFatal = resolve; });
+    const otherReleased = new Promise<void>(resolve => { releaseOther = resolve; });
+    const tone = builtinStages.tone.get('match')!;
+    const original = tone.run;
+    const stage = vi.spyOn(tone, 'run').mockImplementation(async (source, context) => {
+      if (context.sourceSha256 === first) {
+        await otherStarted;
+        announceFatal();
+        throw Object.assign(new Error('synthetic disk full'), { code: 'ENOSPC' });
+      }
+      if (context.sourceSha256 === second) { announceOther(); await otherReleased; }
+      return original(source, context);
+    });
+    let settled = false;
+    const pending = runCatalogue({ ...options, concurrency: 3 }, () => {}).finally(() => { settled = true; });
+    const rejected = expect(pending).rejects.toThrow('synthetic disk full');
+    await fatalReached;
+    await new Promise<void>(resolve => setImmediate(resolve));
+    expect(settled).toBe(false);
+    expect(sessions.closed).toEqual([]);
+    releaseOther();
+    await rejected;
+    expect(sessions.closed.sort()).toEqual([0, 1, 2]);
+    const journal = await readFile(join(options.out, 'rows.ndjson'), 'utf8').catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') throw error;
+      return '';
+    });
+    expect(journal).toBe('');
+    stage.mockRestore();
+    const resumed = (await runCatalogue({ ...options, concurrency: 3, resume: true }, () => {}))!;
+    expect(resumed.rows.flatMap(row => row.outputs)).toHaveLength(6);
+  } finally { releaseOther(); vi.restoreAllMocks(); await rm(root, { recursive: true, force: true }); }
+}, 30_000);
