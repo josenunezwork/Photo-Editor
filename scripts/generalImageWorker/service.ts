@@ -171,6 +171,7 @@ export interface GeneralImageComputeRunner {
   available(): Promise<boolean>;
   experiment(request: GeneralImageExperimentRequest, signal: AbortSignal): Promise<GeneralImageExperimentOutcome>;
   withLayerSourceSession?<T>(taskId: string, signal: AbortSignal, work: (experiment: GeneralImageComputeRunner['experiment']) => Promise<T>): Promise<T>;
+  releaseTask?(taskId: string): Promise<void>;
   cancel(taskId: string): Promise<void>;
   drain?(): Promise<void>;
 }
@@ -736,6 +737,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       available: () => rawRunner.available(),
       experiment: (request, signal) => runSandbox(signal, () => pool.run('docker', signal, () => timeImageWorkerPhase('sandbox', () => rawRunner.experiment(request, signal)))),
       cancel: taskId => rawRunner.cancel(taskId),
+      releaseTask: rawRunner.releaseTask?.bind(rawRunner),
       qualifiedPythonTools: rawRunner.qualifiedPythonTools?.bind(rawRunner),
       drain: rawRunner.drain?.bind(rawRunner),
     },
@@ -813,6 +815,10 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
   const backgroundRetirements=new Set<Promise<void>>();
   let journalCleanupError:unknown;
   const quarantine=()=>{closing=true;for(const operation of operations)operation.controller.abort();};
+  async function releaseLayerSourceTask(id: string): Promise<void> {
+    try { await options.runner.releaseTask?.(id); }
+    catch (error) { journalCleanupError ??= error; quarantine(); throw error; }
+  }
   let samRecovery: Promise<void> | null = null;
   let recoverSam = false;
   rawSam?.onRecoveryNeeded?.(() => {
@@ -870,6 +876,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       const results = await Promise.allSettled(nonDetached.map(settleOperation));
       const failed = results.find(result => result.status === 'rejected');
       if (failed?.status === 'rejected') throw failed.reason;
+      await releaseLayerSourceTask(id);
       await flushRetired(id);
     })();
     await drain;
@@ -879,6 +886,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
     if(grant?.revoked)idleRetirements.add(id);
     if(!idleRetirements.has(id)||!scheduler.isTaskIdle(id)||[...operations].some(operation=>operation.taskId===id&&!operation.detachedPaidSettlement&&operation!==settling))return;
     if(grant){retireGrant(grant);grants.delete(id);}wholePhotoGrants.delete(id);idleRetirements.delete(id);
+    await releaseLayerSourceTask(id);
     if(collection?.hasTask(id))await collection.retireTask(id,new AbortController().signal);
   };
   const trackRetirement=(id:string):void=>{
@@ -1787,6 +1795,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         operation.taskId = parsed.taskId;
         const grant = liveGrant(parsed.taskId);
         if (!grant && (revokedUnknown.has(parsed.taskId) || ordinaryTaskIds.has(parsed.taskId) || collection?.hasTask(parsed.taskId))) {
+          await releaseLayerSourceTask(parsed.taskId);
           send(response, 409, { code: 'task-unavailable' }, origin); return;
         }
         if (grant) armTaskDeadline(grant);
@@ -1807,9 +1816,13 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           ? await runSandbox(controller.signal, () => pool.run('docker', controller.signal,
             () => timeImageWorkerPhase('sandbox', () => rawRunner.withLayerSourceSession!(parsed.taskId, controller.signal, runSource))))
           : await runSource(options.runner.experiment);
-        if (beforeDeadline()) {
-          if (result.kind === 'pixels') cacheOutput(result.pixels, response);
-          await sendPacketOrJson(request, response, 200, result, origin);
+        try {
+          if (beforeDeadline()) {
+            if (result.kind === 'pixels') cacheOutput(result.pixels, response);
+            await sendPacketOrJson(request, response, 200, result, origin);
+          }
+        } finally {
+          if (controller.signal.aborted || closing) await releaseLayerSourceTask(parsed.taskId);
         }
         return;
       }

@@ -1,20 +1,26 @@
-import { GENERAL_IMAGE_MATTING_HELPER_REVISION as revision } from './pythonToolContext';
+import { GENERAL_IMAGE_MATTING_HELPER_REVISION as revision, GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION } from './pythonToolContext';
 import { GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
+import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { EventEmitter } from 'node:events';
+import { createServer } from 'node:net';
 import { PassThrough } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GeneralImageDockerRunner, type GeneralImageSpawn } from './dockerRunner';
 import { requestReceipts, withWorkerRequestReceipt, workerRequestId } from './requestReceipt';
+import { createGeneralImageWorkerService } from './service';
 import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation } from '@/lib/automation/generalImage/methodProtocol';
 import type { GeneralImageMethodDefinition, GeneralImageMethodInvocation } from '@/lib/automation/generalImage/methodTypes';
 vi.mock('node:fs/promises', () => ({ stat: vi.fn(async () => ({ isSocket: () => true })) }));
 const image = 'sha256:' + 'a'.repeat(64); const container = 'b'.repeat(64);
 const input = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 0, program: 'def edit(images, context): pass', assets: [{ id: 'source', role: 'source' as const, name: 'Photo', width: 1, height: 1, rgbaBase64: 'AAAAAA==' }] };
 const config = () => ({ Image: image, Config: { User: '65534:65534', Entrypoint: ['python'], Cmd: ['/opt/gimpshop/bootstrap.py'] }, NetworkSettings: { Networks: {} }, Mounts: [], HostConfig: { NetworkMode: 'none', ReadonlyRootfs: true, PidsLimit: 32, Memory: 536870912, MemorySwap: 536870912, NanoCpus: 1000000000, Privileged: false, CapDrop: ['ALL'], CapAdd: [], Binds: [], Devices: [], SecurityOpt: ['no-new-privileges', 'seccomp=builtin'], PidMode: '', IpcMode: 'private', UTSMode: '', Tmpfs: { '/tmp': 'rw,noexec,nosuid,size=67108864' } } });
-function fakeDocker(options: { holdCreate?: boolean; holdStart?: boolean; holdRemoval?: boolean; failedRemoval?: boolean; badConfig?: boolean; flood?: boolean; startOutput?: string; startCode?: number; startStderr?: string; oom?: boolean; transientCreate?: boolean; framed?: boolean; frameDelayMs?: number } = {}) {
-  const calls: string[][] = []; const inputs: string[] = []; let created: ReturnType<GeneralImageSpawn> | null = null; let started: ReturnType<GeneralImageSpawn> | null = null;
+function fakeDocker(options: { holdCreate?: boolean; holdStart?: boolean; holdRemoval?: boolean; failedRemoval?: boolean; badConfig?: boolean; flood?: boolean; startOutput?: string; startCode?: number; startStderr?: string; oom?: boolean; transientCreate?: boolean; framed?: boolean; frameDelayMs?: number;
+  memTotal?: number; firstFrame?: 'stalled' | 'oom' | 'flood'; refusal?: { stage: 'execute' | 'runtime'; code: 'program-error' | 'resource-limit'; exceptionClass: string };
+} = {}) {
+  const calls: string[][] = []; const inputs: string[] = []; let created: ReturnType<GeneralImageSpawn> | null = null;
   const frames: Array<{ header: unknown; pixels: Buffer }> = [];
-  let entrypoint = ['/opt/gimpshop/bootstrap.py'];
+  const containers = new Map<string, { entrypoint: string[]; limit: number; attached?: ReturnType<GeneralImageSpawn> }>();
+  const oomIds = new Set<string>();
   let createAttempts = 0;
   const finish = (child: ReturnType<GeneralImageSpawn>, output = '', code = 0) => { child.stdout.emit('data', Buffer.from(output)); child.emit('close', code); };
   const spawn: GeneralImageSpawn = (_command, args) => {
@@ -25,31 +31,56 @@ function fakeDocker(options: { holdCreate?: boolean; holdStart?: boolean; holdRe
     calls.push([...args]); const command = args.slice(2).join(' ');
     if (command.startsWith('start ')) child.stdin.on('data', chunk => inputs.push(String(chunk)));
     queueMicrotask(() => {
-      if (command.startsWith('info ')) finish(child, JSON.stringify({ OSType: 'linux', MemoryLimit: true, PidsLimit: true, CpuCfsQuota: true }));
+      const id = args.at(-1)!;
+      const active = containers.get(id);
+      if (command.startsWith('info ')) finish(child, JSON.stringify({ OSType: 'linux', MemoryLimit: true, PidsLimit: true, CpuCfsQuota: true, MemTotal: options.memTotal }));
       else if (command.startsWith('image inspect ')) finish(child, image);
       else if (command.startsWith('create ')) {
         created = child;
-        entrypoint = args.slice(args.indexOf(image) + 1);
         createAttempts++;
-        if (!options.holdCreate) finish(child, container, options.transientCreate && createAttempts === 1 ? 1 : 0);
+        const nextId = createAttempts === 1 ? container : createAttempts.toString(16).padStart(64, '0');
+        const failed = options.transientCreate && createAttempts === 1;
+        if (!failed) containers.set(nextId, { entrypoint: args.slice(args.indexOf(image) + 1), limit: Number(args[args.indexOf('--memory') + 1]) });
+        if (!options.holdCreate) finish(child, nextId, failed ? 1 : 0);
       }
-      else if (command.startsWith('container inspect --format')) finish(child, JSON.stringify({ OOMKilled: options.oom ?? false, ExitCode: 137 }));
-      else if (command.startsWith('container inspect')) { const value = config(); value.Config.Cmd = entrypoint; if (options.badConfig) value.HostConfig.NetworkMode = 'host'; finish(child, JSON.stringify([value])); }
+      else if (command.startsWith('container inspect --format')) finish(child, JSON.stringify({ OOMKilled: options.oom || oomIds.has(id), ExitCode: 137 }));
+      else if (command.startsWith('container inspect') && active) {
+        const value = config();
+        value.Config.Cmd = active.entrypoint;
+        value.HostConfig.Memory = value.HostConfig.MemorySwap = active.limit;
+        if (options.badConfig) value.HostConfig.NetworkMode = 'host';
+        finish(child, JSON.stringify([value]));
+      }
       else if (command.startsWith('start ')) {
-        started = child;
+        if (!active) { finish(child, '', 1); return; }
+        active.attached = child;
         if (options.startStderr) child.stderr.emit('data', Buffer.from(options.startStderr));
-        if (options.framed && entrypoint[0] === '-u') {
+        if (options.framed && active.entrypoint[0] === '-u') {
           let pending = Buffer.alloc(0);
           child.stdin.on('data', (chunk: Buffer) => {
             pending = Buffer.concat([pending, chunk]);
             const headerLength = pending.length >= 4 ? pending.readUInt32BE() : null;
-            if (headerLength === null || pending.length < 4 + headerLength + 4) return;
-            const header = JSON.parse(pending.subarray(4, 4 + headerLength).toString()) as unknown;
-            const pixels = pending.subarray(4 + headerLength, 8 + headerLength);
+            if (headerLength === null || pending.length < 4 + headerLength) return;
+            const header = JSON.parse(pending.subarray(4, 4 + headerLength).toString()) as { assets: Array<{ width: number; height: number }> };
+            const end = 4 + headerLength + header.assets.reduce((size, asset) => size + asset.width * asset.height * 4, 0);
+            if (pending.length < end) return;
+            const source = header.assets[0]!;
+            const pixels = pending.subarray(4 + headerLength, 4 + headerLength + source.width * source.height * 4);
             frames.push({ header, pixels });
-            pending = pending.subarray(8 + headerLength);
+            pending = pending.subarray(end);
+            if (frames.length === 1 && options.firstFrame) {
+              if (options.firstFrame === 'oom') {
+                oomIds.add(id);
+                stdout.end();
+                child.emit('close', 137);
+              } else if (options.firstFrame === 'flood') child.stderr.write(Buffer.alloc(25 * 1024 * 1024));
+              return;
+            }
             const answer = JSON.stringify({
-              outcome: { kind: 'candidate', pixels: { width: 1, height: 1, rgbaBase64: pixels.toString('base64') }, report: { summary: 'ok', measurements: {} } },
+              outcome: options.refusal
+                ? { kind: 'refused', diagnostic: { ...options.refusal, programLine: null } }
+                : { kind: 'candidate', pixels: { width: source.width, height: source.height, rgbaBase64: pixels.toString('base64') },
+                  report: { summary: 'ok', measurements: {} } },
               peakMemoryBytes: 42,
             }) + '\n';
             if (options.frameDelayMs) setTimeout(() => { if (!stdout.writableEnded) stdout.write(answer); }, options.frameDelayMs);
@@ -60,14 +91,20 @@ function fakeDocker(options: { holdCreate?: boolean; holdStart?: boolean; holdRe
         } else if (options.flood) child.stderr.emit('data', Buffer.alloc(25 * 1024 * 1024));
         else if (!options.holdStart) finish(child, options.startOutput ?? JSON.stringify({ kind: 'candidate', pixels: { width: 1, height: 1, rgbaBase64: 'AAAAAA==' }, report: { summary: 'ok', measurements: {} } }), options.startCode ?? 0);
       } else if (command.startsWith('rm ')) {
+        if (!options.failedRemoval) containers.delete(id);
         if (!options.holdRemoval) finish(child, '', options.failedRemoval ? 1 : 0);
-        if (started) finish(started, '', 137);
+        if (active?.attached) active.attached.kill();
       }
-      else if (command.startsWith('ps ')) finish(child, options.failedRemoval && !command.includes('label=') ? container : '');
+      else if (command.startsWith('ps ')) finish(child, id.startsWith('id=') && containers.has(id.slice(3)) ? id.slice(3) : '');
       else finish(child, '', 1);
     }); return child;
   };
-  return { spawn, calls, inputs, frames, finishCreate: () => { if (created) finish(created, container); } };
+  return { spawn, calls, inputs, frames, containers, commands: (verb: string) => calls.filter(call => call[2] === verb),
+    finishCreate: () => { if (created) finish(created, container); } };
+}
+function runSource(runner: GeneralImageDockerRunner, taskId = input.taskId, program = input.program) {
+  const { signal } = new AbortController();
+  return runner.withLayerSourceSession(taskId, signal, run => run({ ...input, taskId, program }, signal));
 }
 afterEach(() => vi.useRealTimers());
 describe('isolated Docker lifecycle', () => {
@@ -230,7 +267,7 @@ describe('isolated Docker lifecycle', () => {
       expect(JSON.stringify(receipts)).not.toContain(privateValue);
     }
   });
-  it('streams two distinct raw frames in one verified container and uses a fresh container for the next request', async () => {
+  it('streams distinct raw frames and reuses the verified container for the next request from the same task', async () => {
     const fake = fakeDocker({ framed: true });
     const runner = new GeneralImageDockerRunner({ spawn: fake.spawn });
     const signal = new AbortController().signal;
@@ -243,8 +280,13 @@ describe('isolated Docker lifecycle', () => {
     for (const frame of fake.frames) expect(JSON.stringify(frame.header)).not.toContain('rgbaBase64');
     expect(fake.calls.filter(call => call[2] === 'start')).toHaveLength(1);
     await runner.withLayerSourceSession(input.taskId, signal, run => run(input, signal));
-    expect(fake.calls.filter(call => call[2] === 'start')).toHaveLength(2);
-    expect(fake.calls.filter(call => call[2] === 'rm')).toHaveLength(2);
+    expect(fake.commands('create')).toHaveLength(1);
+    expect(fake.commands('container')).toHaveLength(1);
+    expect(fake.commands('start')).toHaveLength(1);
+    expect(fake.commands('rm')).toHaveLength(0);
+    await runner.releaseTask(input.taskId);
+    expect(fake.commands('rm')).toHaveLength(1);
+    expect(fake.calls.at(-1)).toContain(`id=${container}`);
   });
   it('finishes a worker-owned frame that exceeds the planner experiment limit', async () => {
     vi.useFakeTimers();
@@ -255,7 +297,208 @@ describe('isolated Docker lifecycle', () => {
     await vi.advanceTimersByTimeAsync(32_000);
     await expect(pending).resolves.toMatchObject({ kind: 'candidate' });
     expect(fake.frames).toHaveLength(1);
-    expect(fake.calls.filter(call => call[2] === 'rm')).toHaveLength(1);
+    expect(fake.commands('rm')).toHaveLength(0);
+    await runner.releaseTask(input.taskId);
+    expect(fake.commands('rm')).toHaveLength(1);
+  });
+  it('isolates tasks and proves only the cancelled task is removed', async () => {
+    const fake = fakeDocker({ framed: true });
+    const runner = new GeneralImageDockerRunner({ spawn: fake.spawn });
+    await runSource(runner, 'task-a');
+    await runSource(runner, 'task-b');
+    expect(fake.commands('create')).toHaveLength(2);
+    expect(fake.commands('rm')).toHaveLength(0);
+    await runner.cancel('task-a');
+    expect(fake.commands('rm').map(call => call.at(-1))).toEqual([container]);
+    expect(fake.calls.at(-1)).toContain(`id=${container}`);
+    await runSource(runner, 'task-b');
+    expect(fake.commands('create')).toHaveLength(2);
+    await runSource(runner, 'task-a');
+    expect(fake.commands('create')).toHaveLength(3);
+    await runner.drain();
+  });
+  it('releases the warm container before acknowledging Stop and rejects the revoked source request', async () => {
+    const fake = fakeDocker({ framed: true });
+    const runner = new GeneralImageDockerRunner({
+      spawn: fake.spawn, pythonToolQualification: { imageId: image, revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION },
+    });
+    await runner.available();
+    const release = vi.spyOn(runner, 'releaseTask');
+    const cancel = vi.spyOn(runner, 'cancel');
+    const port = await new Promise<number>((resolve, reject) => {
+      const socket = createServer().once('error', reject).listen(0, '127.0.0.1', () => {
+        const address = socket.address();
+        socket.close(error => error ? reject(error) : resolve(typeof address === 'object' && address ? address.port : 0));
+      });
+    });
+    const origin = 'http://127.0.0.1:5173', token = 'e'.repeat(64);
+    const service = createGeneralImageWorkerService({ origin, token, port, runner,
+      backend: { status: async () => candidateFixtureStatus, propose: vi.fn(), imageEdit: vi.fn() },
+    });
+    const post = (route: string, body: unknown) => fetch(`http://127.0.0.1:${port}/v1/${route}`, {
+      method: 'POST', headers: { Origin: origin, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const body = { version: GENERAL_IMAGE_PROTOCOL, taskId: input.taskId, kind: 'remove-mark',
+      crop: { width: 1, height: 1, rgbaBase64: '/////w==' }, alpha8Base64: '/w==', inpaintQualified: false, ventGuard: false };
+    await service.listen();
+    try {
+      const result = await post('layer-source', body);
+      expect(result.status).toBe(200);
+      await expect(result.json()).resolves.toMatchObject({ kind: 'pixels' });
+      expect(fake.containers.size).toBe(1);
+
+      const stopped = await post('cancel', { taskId: input.taskId });
+      expect(stopped.status).toBe(200);
+      await expect(stopped.json()).resolves.toEqual({ cancelled: true });
+      expect(release).toHaveBeenCalledExactlyOnceWith(input.taskId);
+      expect(cancel).not.toHaveBeenCalled();
+      expect(fake.containers.size).toBe(0);
+      expect(fake.calls.at(-1)).toContain(`id=${container}`);
+
+      const revoked = await post('layer-source', body);
+      expect(revoked.status).toBe(409);
+      await expect(revoked.json()).resolves.toEqual({ code: 'task-unavailable' });
+      expect(release).toHaveBeenCalledTimes(2);
+      expect(fake.frames).toHaveLength(1);
+    } finally {
+      await service.close();
+    }
+  });
+  it('drains parked and active containers with a Docker absence check for every container', async () => {
+    const fake = fakeDocker({ framed: true });
+    const runner = new GeneralImageDockerRunner({ spawn: fake.spawn });
+    await runSource(runner, 'task-a');
+    await runSource(runner, 'task-b');
+    const { signal } = new AbortController();
+    let finish!: () => void;
+    const gate = new Promise<void>(resolve => { finish = resolve; });
+    const active = runner.withLayerSourceSession('task-c', signal, async run => {
+      await run({ ...input, taskId: 'task-c' }, signal);
+      await gate;
+    });
+    await vi.waitFor(() => expect(fake.frames).toHaveLength(3));
+    const ids = [...fake.containers.keys()];
+    expect(ids).toHaveLength(3);
+    const draining = runner.drain();
+    finish();
+    await Promise.all([draining, active]);
+    for (const id of ids) expect(fake.commands('ps').some(call => call.includes(`id=${id}`))).toBe(true);
+    expect(fake.containers.size).toBe(0);
+  });
+  it('keeps one-shot experiments separate from the attached layer-source container', async () => {
+    const fake = fakeDocker({ framed: true });
+    const runner = new GeneralImageDockerRunner({ spawn: fake.spawn, maxConcurrentJobs: 1 });
+    await runSource(runner);
+    for (let i = 0; i < 2; i++) {
+      await expect(runner.experiment(input, new AbortController().signal)).resolves.toMatchObject({ kind: 'candidate' });
+    }
+    await runSource(runner);
+    expect(fake.commands('create')).toHaveLength(3);
+    expect(fake.commands('create').slice(1).map(call => call.at(-1))).toEqual(Array(2).fill('/opt/gimpshop/bootstrap.py'));
+    expect(fake.commands('rm')).toHaveLength(2);
+    expect([...fake.containers.keys()]).toEqual([container]);
+    await runner.drain();
+  });
+  it.each([1, 3])('admits new work when the idle cap is full at %i and evicts the oldest', async cap => {
+    const fake = fakeDocker({ framed: true });
+    const runner = new GeneralImageDockerRunner({ spawn: fake.spawn, maxConcurrentJobs: cap });
+    for (let i = 0; i <= cap; i++) await runSource(runner, `task-${i}`);
+    await vi.waitFor(() => expect(fake.commands('rm').map(call => call.at(-1))).toEqual([container]));
+    expect(runner.idleStats()).toEqual({ current: cap, peak: cap, max: cap });
+    await runner.drain();
+  });
+  it('expires idle containers after 20 seconds without waiting for further work', async () => {
+    vi.useFakeTimers();
+    const fake = fakeDocker({ framed: true });
+    const runner = new GeneralImageDockerRunner({ spawn: fake.spawn });
+    await runSource(runner);
+    await vi.advanceTimersByTimeAsync(19_999);
+    expect(fake.commands('rm')).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fake.commands('rm')).toHaveLength(1);
+    expect(fake.calls.at(-1)).toContain(`id=${container}`);
+    await runSource(runner);
+    expect(fake.commands('create')).toHaveLength(2);
+    await runner.drain();
+  });
+  it('keys attached containers by the effective memory limit', async () => {
+    const fake = fakeDocker({ framed: true, memTotal: 8 * 1024 ** 3 });
+    const runner = new GeneralImageDockerRunner({ spawn: fake.spawn });
+    const heavy = `${input.program}\n# inpaint_local_region`;
+    for (let i = 0; i < 2; i++) {
+      await runSource(runner);
+      await runSource(runner, input.taskId, heavy);
+    }
+    expect(fake.commands('create').map(call => call[call.indexOf('--memory') + 1])).toEqual(['536870912', '1073741824']);
+    await runner.drain();
+  });
+  it.each(['stalled', 'oom', 'flood'] as const)('creates a fresh container after a %s frame', async firstFrame => {
+    vi.useFakeTimers();
+    const fake = fakeDocker({ framed: true, firstFrame });
+    const runner = new GeneralImageDockerRunner({ spawn: fake.spawn });
+    const pending = runSource(runner).catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(90_000);
+    if (firstFrame === 'stalled') expect(await pending).toMatchObject({ diagnostic: { code: 'deadline' } });
+    else if (firstFrame === 'oom') expect(await pending).toMatchObject({ diagnostic: { exceptionClass: 'MemoryError' } });
+    else expect(await pending).toMatchObject({ name: 'GeneralImageRuntimeUnavailableError' });
+    expect(fake.commands('rm')).toHaveLength(1);
+    await expect(runSource(runner)).resolves.toMatchObject({ kind: 'candidate' });
+    expect(fake.commands('create')).toHaveLength(2);
+    expect(fake.commands('rm')).toHaveLength(1);
+    await runner.drain();
+  });
+  it('recycles at 32 frames even when a later frame belongs to the same request', async () => {
+    const fake = fakeDocker({ framed: true });
+    const runner = new GeneralImageDockerRunner({ spawn: fake.spawn });
+    const { signal } = new AbortController();
+    for (let i = 0; i < 31; i++) await runSource(runner);
+    expect(fake.commands('create')).toHaveLength(1);
+    await runner.withLayerSourceSession(input.taskId, signal, async run => {
+      await run(input, signal);
+      expect(fake.commands('rm')).toHaveLength(1);
+      await run(input, signal);
+    });
+    expect(fake.commands('create')).toHaveLength(2);
+    expect(fake.frames).toHaveLength(33);
+    await runner.drain();
+  });
+  it('logs both requests and counts zero Docker processes for leased reuse', async () => {
+    const fake = fakeDocker({ framed: true });
+    const runner = new GeneralImageDockerRunner({ spawn: fake.spawn });
+    const receipts: unknown[] = [];
+    const capture = (receipt: unknown) => { receipts.push(receipt); };
+    requestReceipts.subscribe(capture);
+    try {
+      for (let i = 0; i < 2; i++) await withWorkerRequestReceipt(workerRequestId(null), () => runSource(runner), () => 200);
+      expect(receipts).toEqual([3, 0].map(dockerProcesses => expect.objectContaining({
+        sandbox: [expect.objectContaining({ cause: 'ok', dockerProcesses, peakMemoryBytes: 42 })],
+      })));
+    } finally {
+      requestReceipts.unsubscribe(capture);
+      await runner.drain();
+    }
+  });
+  it('quarantines when a parked container cannot be proved gone', async () => {
+    const fake = fakeDocker({ framed: true, failedRemoval: true });
+    const runner = new GeneralImageDockerRunner({ spawn: fake.spawn });
+    await runSource(runner);
+    await expect(runner.releaseTask(input.taskId)).rejects.toThrow('uncertain');
+    expect(fake.commands('rm')).toHaveLength(2);
+    await expect(runner.cancel(input.taskId)).rejects.toThrow('uncertain');
+    await expect(runner.drain()).rejects.toThrow('reconciliation');
+    await expect(runner.available()).resolves.toBe(false);
+  });
+  it.each([
+    { stage: 'execute', code: 'program-error', exceptionClass: 'ValueError', creates: 1 },
+    { stage: 'execute', code: 'resource-limit', exceptionClass: 'MemoryError', creates: 2 },
+    { stage: 'runtime', code: 'program-error', exceptionClass: 'ValueError', creates: 2 },
+  ] as const)('only parks a clean program-error ($stage, $exceptionClass)', async ({ creates, ...refusal }) => {
+    const fake = fakeDocker({ framed: true, refusal });
+    const runner = new GeneralImageDockerRunner({ spawn: fake.spawn });
+    for (let i = 0; i < 2; i++) await expect(runSource(runner)).resolves.toMatchObject({ kind: 'refused', diagnostic: refusal });
+    expect(fake.commands('create')).toHaveLength(creates);
+    await runner.drain();
   });
   it('removes a stalled frame at the caller deadline without consuming the frame allowance', async () => {
     vi.useFakeTimers();
