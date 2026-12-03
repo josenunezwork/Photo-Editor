@@ -1,0 +1,210 @@
+{
+ "lane": "sliver1e",
+ "status": "pass",
+ "spendMicros": 0,
+ "bank": {
+  "path": "/Users/josenunez/.gimpshop-worktrees/cx-drepair/.tmp/drepair/bank",
+  "sha256": "79f1ad42d24099328350d68696608f277cd53fd2a0278ac0bea429ed76ce6d9e",
+  "cases": 168
+ },
+ "script": "scripts/engine-eval/rehearseDamageRepair.ts (run only, measuredOnly arm)",
+ "baseRevision": "c9bb95ae9d20a14622f425053807c6c2bebb5425",
+ "laneRevision": "fc441e25197e8a1922fd63623bea413eb8d15188",
+ "mainArm": "same worktree and script with damageDetectors.ts from the base revision",
+ "measuredOnly": {
+  "meanTruthMaeAfter": {
+   "main": 22.610749462728442,
+   "lane": 21.759414112469102
+  },
+  "meanAuthorizedMaeAfter": {
+   "main": 1.5032731028246495,
+   "lane": 1.4882856718048043
+  },
+  "improvedCaseCount": {
+   "main": 141,
+   "lane": 142
+  },
+  "worsenedCaseCount": {
+   "main": 0,
+   "lane": 0
+  },
+  "changedOutsideCollarPx": {
+   "main": 0,
+   "lane": 0
+  },
+  "shamChangedPixels": {
+   "main": 0,
+   "lane": 0
+  },
+  "outsideAuthorizedMaxDelta": {
+   "main": 0,
+   "lane": 0
+  },
+  "protectedMaxDelta": {
+   "main": 0,
+   "lane": 0
+  },
+  "alphaMaxDelta": {
+   "main": 0,
+   "lane": 0
+  },
+  "keepPreviewMismatches": {
+   "main": 0,
+   "lane": 0
+  },
+  "reached": {
+   "main": 168,
+   "lane": 168
+  },
+  "measuredFlagged": {
+   "main": 36,
+   "lane": 35
+  },
+  "measuredTruePositives": {
+   "main": 19,
+   "lane": 19
+  },
+  "measuredFalsePositiveShams": {
+   "main": 0,
+   "lane": 0
+  }
+ },
+ "defectiveMae": {
+  "fit": {
+   "main": 23.1865,
+   "lane": 22.2919
+  },
+  "test": {
+   "main": 22.035,
+   "lane": 21.2269
+  },
+  "chroma": {
+   "main": 17.5021,
+   "lane": 12.5438
+  }
+ },
+ "checks": {
+  "shamChangedPixels": true,
+  "outsideAuthorizedMaxDelta": true,
+  "protectedMaxDelta": true,
+  "alphaMaxDelta": true,
+  "keepPreviewMismatches": true,
+  "worsenedCaseCount": true,
+  "reached": true,
+  "outsideCollar": true,
+  "defectRegressions": true,
+  "authorizedRegressions": true,
+  "fit": true,
+  "test": true,
+  "chroma": true
+ },
+ "perCaseDefectMaeWorseThanMainBy0_25": 0,
+ "perCaseAuthorizedMaeWorseThanMain": 0,
+ "changedCases": [
+  "fit-vendor-01-chroma-sliver-ghost",
+  "fit-vendor-02-chroma-sliver-ghost",
+  "fit-vendor-02-wiped-grain-and-rim-halo",
+  "fit-vendor-03-chroma-sliver-ghost",
+  "fit-vendor-05-chroma-sliver-ghost",
+  "fit-vendor-06-chroma-sliver-ghost",
+  "test-vendor-02-chroma-sliver-ghost",
+  "test-vendor-03-chroma-sliver-ghost",
+  "test-vendor-04-chroma-sliver-ghost",
+  "test-vendor-05-chroma-sliver-ghost",
+  "test-vendor-06-chroma-sliver-ghost",
+  "fit-native-01-chroma-sliver-ghost",
+  "fit-native-02-chroma-sliver-ghost",
+  "fit-native-03-chroma-sliver-ghost",
+  "fit-native-04-chroma-sliver-ghost",
+  "fit-native-05-chroma-sliver-ghost",
+  "fit-native-06-chroma-sliver-ghost",
+  "test-native-01-chroma-sliver-ghost",
+  "test-native-02-chroma-sliver-ghost",
+  "test-native-05-chroma-sliver-ghost",
+  "test-native-06-chroma-sliver-ghost"
+ ],
+ "statusChanges": [
+  {
+   "case": "fit-vendor-02-wiped-grain-and-rim-halo",
+   "main": "cannot-meet (seam finding left)",
+   "lane": "completed",
+   "insideRgbMae": {
+    "main": 14.1291,
+    "lane": 10.5367
+   }
+  }
+ ],
+ "shadedBranchReach": {
+  "cases": 168,
+  "invocations": 168,
+  "reached": {
+   "cases": 52,
+   "pixels": 2785
+  },
+  "accepted": {
+   "cases": 21,
+   "pixels": 1069
+  },
+  "continuationRejected": {
+   "cases": 2,
+   "pixels": 7
+  },
+  "reachedByFamily": {
+   "chroma-sliver-ghost": 22,
+   "erased-and-duplicated-hardware": 7,
+   "wiped-grain-and-rim-halo": 7,
+   "knockout-shadow-cloud": 3,
+   "broken-rail-and-junction": 5,
+   "silhouette-notch-and-seam-step": 3,
+   "clean-sham": 5
+  },
+  "continuationRejectedCases": [
+   "test-vendor-04-wiped-grain-and-rim-halo",
+   "fit-native-01-chroma-sliver-ghost"
+  ],
+  "acceptedShams": []
+ },
+ "projectionsNotGated": {
+  "overallDefectiveMae": 19.8,
+  "chromaSliverGhostMae": 12.6
+ },
+ "strips": "/Users/josenunez/.gimpshop-tools/paid-receipts/sliver1e/strips (outside git)",
+ "tests": {
+  "damageDetectors.test.ts": "24/24",
+  "surgicalRepair.test.ts": "10/10",
+  "ablations": {
+   "continuationGuardOff": "4 adversary tests fail",
+   "wideRadiusAt36": "wide-donor positive fails",
+   "baseRevisionDetector": "12 new tests fail"
+  }
+ },
+ "guards": {
+  "typecheck": 0,
+  "typecheckScripts": 0,
+  "packing": "11 passed, 14 skipped",
+  "neighbours": "456 cells, 0 failing",
+  "censusControlsOnly": {
+   "predicates": 1099,
+   "fireOnOrdinary": 472,
+   "neverFire": 554,
+   "unexercised": 174,
+   "coreFlowNonVacuous": "24/24"
+  }
+ },
+ "liveCheck": {
+  "ran": false,
+  "spendMicros": 0,
+  "reason": "runInterleavedAb.ts always runs a codex-cli default-route smoke turn before a live pass; it failed with usageLimitExceeded (Codex quota until Dec 8) before any planner or image call, although the arms used the agy-cli gemini-4-neon-low planner",
+  "arms": {
+   "A": "c9bb95ae9d20a14622f425053807c6c2bebb5425",
+   "B": "fc441e25197e8a1922fd63623bea413eb8d15188"
+  },
+  "tasks": [
+   "C03",
+   "C04",
+   "C05",
+   "C11"
+  ],
+  "receipts": "/Users/josenunez/.gimpshop-tools/paid-receipts/sliver1e/"
+ }
+}
