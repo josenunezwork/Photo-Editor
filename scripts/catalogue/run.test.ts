@@ -13,8 +13,8 @@ import * as framing from './presentationFrameProgram';
 import * as prepareMarkGuard from './prepareMarkGuard';
 import type { ImageRow } from './report';
 import { runCatalogue } from './run';
-import { builtinStages } from './stages';
-import { parseArgs } from './args';
+import { builtinStages, StageFailure } from './stages';
+import { parseArgs, prepareConcurrency } from './args';
 import { SRGB_PROFILE } from '@/lib/image/documentColorSettings';
 import { checkMarketplaceImage, MARKETPLACE_PROFILES } from '@/lib/marketplace';
 import { frameSubjectOnBackground } from '@/lib/selection/subjectBackgroundFill';
@@ -26,7 +26,7 @@ const fixturePath = (name: string) => batchInput(join(fixtures, name));
 async function catalogueFixture(root: string, ids: string[], imagesPerListing = Infinity) {
   const options = {
     listings: join(root, 'listings.json'), assets: join(root, 'assets'), spec: join(root, 'spec.json'),
-    out: join(root, 'out'), resume: false, dryRun: false, only: [], shard: null,
+    out: join(root, 'out'), resume: false, dryRun: false, only: [], shard: null, concurrency: 1,
   };
   const listings = parseListings(JSON.parse(await readFile(await fixturePath('listings.json'), 'utf8')))
     .filter(listing => ids.includes(listing.id))
@@ -668,27 +668,31 @@ function parallelSessions(reverse: boolean, failName?: string) {
   const rendered: { name: string; session: number }[] = [];
   const closed: number[] = [], completed: string[] = [];
   let created = 0, active = 0, peak = 0;
-  const waiting: (() => void)[] = [];
-  const rendezvous = async () => {
+  const settled: string[] = [];
+  const waiting: { name: string; resolve: () => void }[] = [];
+  const rendezvous = async (name: string) => {
     if (!reverse || created !== 3) return;
     await new Promise<void>(resolve => {
-      waiting.push(resolve);
-      if (waiting.length === 3) for (const release of waiting.splice(0).reverse()) release();
+      waiting.push({ name, resolve });
+      if (waiting.length === 3) {
+        const group = waiting.splice(0).sort((a, b) => b.name.localeCompare(a.name));
+        queueMicrotask(() => { for (const entry of group) entry.resolve(); });
+      }
     });
   };
   vi.spyOn(editorSession, 'verifyHeadlessEditorAvailable').mockResolvedValue();
   vi.spyOn(editorSession, 'startSupervisedCatalogueEditorSession').mockImplementation(async () => {
     const session = created++;
     let busy = false;
-    const invoke = async <T>(fn: () => Promise<T>): Promise<T> => {
+    const invoke = async <T>(name: string, fn: () => Promise<T>): Promise<T> => {
       expect(busy).toBe(false);
       busy = true; active++; peak = Math.max(peak, active);
-      try { await rendezvous(); return await fn(); }
+      try { const result = await fn(); await rendezvous(name); settled.push(name); return result; }
       finally { busy = false; active--; }
     };
     return {
       startupMs: 0,
-      analyzeSource: input => invoke(async () => {
+      analyzeSource: input => invoke(input.fileName, async () => {
         analysis.set(input.cacheKey, session);
         names.set(input.cacheKey, input.fileName);
         return { width: 320, height: 320, originalWidth: 320, originalHeight: 320,
@@ -699,9 +703,9 @@ function parallelSessions(reverse: boolean, failName?: string) {
           ...(input.hardwareTone ? { anchorEvidence: NO_HARDWARE_EVIDENCE } : {}),
           timingsMs: { decodeMs: 0, cutoutMs: 0 } };
       }),
-      renderCandidate: input => invoke(async () => {
+      renderCandidate: input => invoke(names.get(input.cacheKey) ?? input.cacheKey, async () => {
         rendered.push({ name: input.cacheKey, session });
-        if (names.get(input.cacheKey) === failName) throw new Error('row-scoped synthetic render failure');
+        if (failName && names.get(input.cacheKey) === failName) throw new Error('row-scoped synthetic render failure');
         const result = await parallelFrame(input);
         completed.push(input.fileName);
         return result;
@@ -709,25 +713,35 @@ function parallelSessions(reverse: boolean, failName?: string) {
       close: async () => { closed.push(session); },
     };
   });
-  return { analysis, rendered, closed, completed, stats: () => ({ created, peak }) };
+  return { analysis, rendered, closed, completed, settled, stats: () => ({ created, peak }) };
 }
 
 it.each([false, true])('parallel prepare preserves artifacts and affinity under reversed completion (hardware %s)', async hardware => {
   const root = refuseHeldOutPath(await mkdtemp('.tmp/catalogue-parallel-'));
   try {
-    const options = await parallelFixture(root);
+    const originalOptions = await parallelFixture(root);
+    const comparableViewsPath = join(root, 'views.json');
+    const listings = JSON.parse(await readFile(originalOptions.listings, 'utf8')) as { listings: Listing[] };
+    const labels = await Promise.all(listings.listings.map(async listing => ({ path: listing.images[0]!.path,
+      view: 'front', finish: 'blue', sourceSha256: hash(await readFile(join(originalOptions.assets, listing.images[0]!.path))) })));
+    await writeFile(comparableViewsPath, JSON.stringify({ schema: 'catalogue-comparable-views-v1', labels }));
+    const options = { ...originalOptions, comparableViewsPath };
     const clock = () => vi.spyOn(performance, 'now').mockReturnValue(100);
     clock();
     const serial = parallelSessions(false);
-    await runCatalogue({ ...options, concurrency: 1, ...(hardware ? { hardwareTone: true as const } : {}) }, () => {});
+    const serialManifest = (await runCatalogue({ ...options, concurrency: 1, ...(hardware ? { hardwareTone: true as const } : {}) }, () => {}))!;
+    expect(serialManifest.rows.flatMap(row => row.outputs)).toHaveLength(6);
     expect(serial.rendered).toHaveLength(6);
     const artifacts = ['manifest.json', 'tone-plan.json', 'tone-references.json', 'rows.ndjson'];
     const before = await Promise.all(artifacts.map(name => readFile(join(options.out, name))));
+    expect(before[3]!.toString().trim().split('\n').map(line => (JSON.parse(line) as { key: string }).key))
+      .toEqual(serialManifest.rows.map(row => row.imageId));
     vi.restoreAllMocks(); clock();
     const parallel = parallelSessions(true);
     const out = join(root, 'parallel');
     await runCatalogue({ ...options, out, concurrency: 3, ...(hardware ? { hardwareTone: true as const } : {}) }, () => {});
     expect(parallel.stats()).toEqual({ created: 3, peak: 3 });
+    expect(parallel.settled.slice(0, 3)).toEqual(['parallel-2.png', 'parallel-1.png', 'parallel-0.png']);
     expect(parallel.closed.sort()).toEqual([0, 1, 2]);
     expect(parallel.rendered).toHaveLength(6);
     for (const render of parallel.rendered) expect(render.session).toBe(parallel.analysis.get(render.name));
@@ -747,7 +761,7 @@ it('parallel prepare continues after a row-scoped failure and resumes a durable 
     const sessions = parallelSessions(false, 'parallel-1.png');
     const append = BatchJournal.prototype.append;
     let appends = 0;
-    const journal = vi.spyOn(BatchJournal.prototype, 'append').mockImplementation(async function (row) {
+    const journal = vi.spyOn(BatchJournal.prototype, 'append').mockImplementation(async function (this: BatchJournal<unknown>, row) {
       if (appends++ === 2) throw new Error('simulated publication interruption');
       await append.call(this, row);
     });
@@ -771,3 +785,127 @@ it('prepare concurrency accepts integers 1 through 8 and rejects invalid values'
   expect(() => parseArgs([...args, '--concurrency'])).toThrow();
   expect(() => parseArgs([...args, '--concurrency', '2', '--concurrency', '3'])).toThrow();
 });
+
+it('prepare concurrency resource defaults and direct API validation precede writes', async () => {
+  expect(prepareConcurrency(undefined, 8, 16 * 1024 ** 3)).toBe(4);
+  expect(prepareConcurrency(undefined, 3, 16 * 1024 ** 3)).toBe(2);
+  expect(prepareConcurrency(undefined, 8, 5 * 1024 ** 3)).toBe(2);
+  expect(prepareConcurrency(undefined, 1, 16 * 1024 ** 3)).toBe(1);
+  expect(prepareConcurrency(undefined, 8, 1024 ** 3)).toBe(1);
+  expect(prepareConcurrency(8, 1, 0)).toBe(8);
+  for (const concurrency of [0, 9, 1.5, NaN, Infinity, -1]) {
+    await expect(runCatalogue({ listings: 'missing', assets: 'missing', spec: 'missing', out: 'missing',
+      resume: false, dryRun: false, only: [], shard: null, concurrency }, () => {})).rejects.toThrow('--concurrency');
+  }
+});
+
+it('parallel prepare closes late successful startups and preserves the primary failure', async () => {
+  const root = refuseHeldOutPath(await mkdtemp('.tmp/catalogue-parallel-start-'));
+  try {
+    const options = await parallelFixture(root);
+    vi.spyOn(editorSession, 'verifyHeadlessEditorAvailable').mockResolvedValue();
+    const closed: number[] = [];
+    let starts = 0;
+    vi.spyOn(editorSession, 'startSupervisedCatalogueEditorSession').mockImplementation(async () => {
+      const index = starts++;
+      if (index === 1) throw new Error('startup failure');
+      await new Promise<void>(resolve => setImmediate(resolve));
+      return { startupMs: 0,
+        analyzeSource: async () => { throw new Error('must not analyze after failed startup'); },
+        renderCandidate: async () => { throw new Error('must not render after failed startup'); },
+        close: async () => { closed.push(index); if (index === 0) throw new Error('close failure'); } };
+    });
+    const logs: string[] = [];
+    await expect(runCatalogue({ ...options, concurrency: 3 }, line => logs.push(line))).rejects.toThrow('startup failure');
+    expect(starts).toBe(3);
+    expect(closed.sort()).toEqual([0, 2]);
+    expect(logs).toContain('Catalogue cleanup failed: close failure');
+    // A new invocation can acquire the released output lock.
+    await expect(runCatalogue({ ...options, concurrency: 3, resume: true }, () => {})).resolves.toMatchObject({ rows: expect.any(Array) });
+  } finally { vi.restoreAllMocks(); await rm(root, { recursive: true, force: true }); }
+});
+
+it('parallel prepare preserves affinity on a non-prefix selection and serializes the shared cleaner', async () => {
+  const root = refuseHeldOutPath(await mkdtemp('.tmp/catalogue-parallel-selection-'));
+  try {
+    const options = await parallelFixture(root);
+    const sessions = parallelSessions(false);
+    const createGuard = prepareMarkGuard.createPrepareMarkGuard;
+    let cleans = 0, active = 0, peak = 0, learned = 0;
+    vi.spyOn(prepareMarkGuard, 'createPrepareMarkGuard').mockImplementation(count => {
+      const guard = createGuard(count);
+      return { ...guard,
+        learn: async sources => { learned++; await guard.learn(sources); },
+        cleanSource: async bytes => {
+          cleans++; active++; peak = Math.max(peak, active);
+          try { await new Promise<void>(resolve => setImmediate(resolve)); return await guard.cleanSource(bytes); }
+          finally { active--; }
+        } };
+    });
+    const result = (await runCatalogue({ ...options, concurrency: 3, only: ['parallel-1.png', 'parallel-4.png', 'parallel-5.png'] }, () => {}))!;
+    expect(sessions.stats().created).toBe(3);
+    expect(result.rows).toHaveLength(3);
+    expect(sessions.analysis.size).toBe(6);
+    expect(sessions.rendered).toHaveLength(3);
+    for (const row of sessions.rendered) expect(row.session).toBe(sessions.analysis.get(row.name));
+    expect({ learned, cleans, peak }).toEqual({ learned: 1, cleans: 6, peak: 1 });
+  } finally { vi.restoreAllMocks(); await rm(root, { recursive: true, force: true }); }
+});
+
+it.each([1, 3])('parallel prepare resumes a successful durable prefix byte-identically at concurrency %s', async concurrency => {
+  const root = refuseHeldOutPath(await mkdtemp('.tmp/catalogue-parallel-exact-resume-'));
+  try {
+    const options = await parallelFixture(root);
+    vi.spyOn(performance, 'now').mockReturnValue(100);
+    parallelSessions(false);
+    await runCatalogue(options, () => {});
+    const baseline = await readFile(join(options.out, 'manifest.json'));
+    const append = BatchJournal.prototype.append;
+    let appends = 0;
+    const journal = vi.spyOn(BatchJournal.prototype, 'append').mockImplementation(async function (this: BatchJournal<unknown>, row) {
+      if (appends++ === 2) throw new Error('simulated publication interruption');
+      await append.call(this, row);
+    });
+    const out = join(root, 'interrupted');
+    await expect(runCatalogue({ ...options, out, concurrency: 3 }, () => {})).rejects.toThrow('simulated publication interruption');
+    journal.mockRestore();
+    await runCatalogue({ ...options, out, concurrency, resume: true }, () => {});
+    expect(await readFile(join(out, 'manifest.json'))).toEqual(baseline);
+    for (const name of ['tone-plan.json', 'tone-references.json']) {
+      expect(await readFile(join(out, name))).toEqual(await readFile(join(options.out, name)));
+    }
+  } finally { vi.restoreAllMocks(); await rm(root, { recursive: true, force: true }); }
+}, 30_000);
+
+it('parallel prepare runs no-tone renders concurrently without creating analysis requests', async () => {
+  const root = refuseHeldOutPath(await mkdtemp('.tmp/catalogue-parallel-no-tone-'));
+  try {
+    const options = await parallelFixture(root);
+    const spec = JSON.parse(await readFile(options.spec, 'utf8'));
+    await writeFile(options.spec, JSON.stringify({ ...spec, stages: { separation: 'editor', tone: 'none' } }));
+    const sessions = parallelSessions(true);
+    const result = (await runCatalogue({ ...options, concurrency: 3 }, () => {}))!;
+    expect(sessions.stats()).toEqual({ created: 3, peak: 3 });
+    expect(sessions.analysis.size).toBe(0);
+    expect(result.rows.flatMap(row => row.outputs)).toHaveLength(6);
+  } finally { vi.restoreAllMocks(); await rm(root, { recursive: true, force: true }); }
+}, 30_000);
+
+it.each([{ only: [] }, { only: ['parallel-1.png'] }])('parallel prepare keeps CPU separation serial even with selection $only', async ({ only }) => {
+  const root = refuseHeldOutPath(await mkdtemp('.tmp/catalogue-parallel-cpu-'));
+  try {
+    const options = await parallelFixture(root);
+    const spec = JSON.parse(await readFile(options.spec, 'utf8'));
+    await writeFile(options.spec, JSON.stringify({ ...spec, stages: { separation: 'marketplace-cpu', tone: 'match' } }));
+    const sessions = parallelSessions(false);
+    let active = 0, peak = 0, rows = 0;
+    vi.spyOn(builtinStages.separation.get('marketplace-cpu')!, 'run').mockImplementation(async () => {
+      active++; rows++; peak = Math.max(peak, active);
+      try { await new Promise<void>(resolve => setImmediate(resolve)); throw new StageFailure('marketplace', 'synthetic CPU refusal', null); }
+      finally { active--; }
+    });
+    await runCatalogue({ ...options, concurrency: 3, only }, () => {});
+    expect(sessions.stats()).toEqual({ created: 1, peak: 1 });
+    expect({ rows, peak }).toEqual({ rows: only.length || 6, peak: 1 });
+  } finally { vi.restoreAllMocks(); await rm(root, { recursive: true, force: true }); }
+}, 30_000);

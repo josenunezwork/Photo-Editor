@@ -48,8 +48,8 @@ Keep these JSON inputs stable for retries: rerun the final command to reuse inta
 and retry errors, or add `--dry-run` to see each planned action first. The final output paths
 are in `summary.json` and `manifest.json`; do not collect stage thumbnails as deliverables.
 The 0.075 margin requests 85% fill on the whole product's longest axis (measured across matte
-bounds including thin straps, laces and glass rims). With `stages.separation: "editor"`, one
-reused local headless Chromium + WebGL2 editor session runs the editor's cached on-device cutout
+bounds including thin straps, laces and glass rims). With `stages.separation: "editor"`, a bounded pool of
+reused local headless Chromium + WebGL2 editor sessions runs the editor's cached on-device cutout
 and GPU edge refinement across the whole set, converts CMYK and wide-gamut ICC inputs (Adobe RGB,
 Display P3, ProPhoto RGB, ISO Coated CMYK) to sRGB automatically, normalizes product brightness
 and white balance across the set when `stages.tone: "match"` is selected, and re-opens each
@@ -71,9 +71,24 @@ npm run catalogue:prepare -- \
 Use Node 24 LTS (minimum Node 20.19), the repository's installed npm dependencies, and `python3`
 with NumPy and SciPy importable in isolated mode (`python3 -I -c "import numpy, scipy"`). The
 preflight prints each stage's requirements, status and exact remedy before creating output work.
-No container, GPU or browser is needed by this route. Optional SAM, tone backends and web delivery
+The `marketplace-cpu` separation route needs no container, GPU or browser unless ordinary tone
+matching is selected. Editor separation requires local Chromium with WebGL2. Optional SAM, tone backends and web delivery
 are separate capabilities: this command never silently selects them. In particular, the separate
 `web:delivery` pipeline requires Node major 24; a newer major does not satisfy its pin.
+
+For listing/spec preparation, `--concurrency N` selects 1–8 supervised editor sessions within
+one invocation. The automatic default is the smaller of 4, available CPU parallelism minus one,
+and free memory divided by 2 GiB, with a minimum of 1. The pool also never exceeds the number of
+photos needing that pass. Use `--concurrency 1` to run serially; explicit values override the
+automatic resource choice. The resolved count and resource inputs appear in the log.
+
+Whole-set mark learning and tone planning remain ordered. Each photo renders on the session that
+analyzed it, preserving eligibility for its cached analysis; cache eviction can still require a
+new analysis. Rows and journal records publish in input order even when photos finish out of order.
+Resume verifies the same identities and outputs at any concurrency. Concurrency changes execution
+time, not the presentation spec, image bytes or release rules. Real manifest timings can differ.
+The entire `marketplace-cpu` separation path stays serial, including with `--only`. The separate
+`--program` route does not accept this flag. Batch scheduling still uses one `browser` slot per invocation.
 
 ## Inputs
 
