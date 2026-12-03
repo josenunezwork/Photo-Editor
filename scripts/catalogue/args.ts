@@ -1,4 +1,3 @@
-import { availableParallelism, freemem } from 'node:os';
 import { resolve } from 'node:path';
 import { CatalogueUsageError } from './spec';
 import type { Selection } from './identity';
@@ -13,6 +12,7 @@ export const USAGE = `npm run catalogue:prepare -- --listings FILE --assets DIR 
 npm run catalogue:prepare -- --program FILE --assets DIR --out NEW_DIR --local-only
   [--photo FILENAME …] [--dry-run] [--resume] [--on-error report-and-continue|fail]
 Supply a spec, a hero photo, or both. Explicit spec fields win.
+Listing/spec preparation uses one editor session by default.
 Local candidate preparation; exceptions are reported with exit 0. Usage/environment errors exit 2.`;
 export function parseArgs(argv: string[]): Options {
   const values = new Map<string, string>(), flags = new Set<string>(), only: string[] = [];
@@ -65,14 +65,12 @@ export function parseArgs(argv: string[]): Options {
     only: [...new Set(only)], shard: match ? { index: Number(match[1]), count: Number(match[2]) } : null };
 }
 
-export function prepareConcurrency(requested?: number, parallelism = availableParallelism(), freeBytes = freemem()): number {
-  if (requested !== undefined) {
-    if (!Number.isInteger(requested) || requested < 1 || requested > 8) {
-      throw new CatalogueUsageError('--concurrency: expected an integer from 1 to 8');
-    }
-    return requested;
+export function prepareConcurrency(requested?: number): number {
+  if (requested === undefined) return 1;
+  if (!Number.isInteger(requested) || requested < 1 || requested > 8) {
+    throw new CatalogueUsageError('--concurrency: expected an integer from 1 to 8');
   }
-  return Math.max(1, Math.min(4, parallelism - 1, Math.floor(freeBytes / (2 * 1024 ** 3))));
+  return requested;
 }
 
 export interface RoleCatalogueOptions {

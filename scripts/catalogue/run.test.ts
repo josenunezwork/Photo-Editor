@@ -1,4 +1,5 @@
 import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { availableParallelism, freemem } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
@@ -19,6 +20,11 @@ import { SRGB_PROFILE } from '@/lib/image/documentColorSettings';
 import { checkMarketplaceImage, MARKETPLACE_PROFILES } from '@/lib/marketplace';
 import { frameSubjectOnBackground } from '@/lib/selection/subjectBackgroundFill';
 import { NO_HARDWARE_EVIDENCE } from './hardwareTone';
+
+vi.mock('node:os', async importOriginal => {
+  const os = await importOriginal<typeof import('node:os')>();
+  return { ...os, availableParallelism: vi.fn(os.availableParallelism), freemem: vi.fn(os.freemem) };
+});
 
 const fixtures = resolve('scripts/catalogue/fixtures');
 const fixturePath = (name: string) => batchInput(join(fixtures, name));
@@ -786,18 +792,35 @@ it('prepare concurrency accepts integers 1 through 8 and rejects invalid values'
   expect(() => parseArgs([...args, '--concurrency', '2', '--concurrency', '3'])).toThrow();
 });
 
-it('prepare concurrency resource defaults and direct API validation precede writes', async () => {
-  expect(prepareConcurrency(undefined, 8, 16 * 1024 ** 3)).toBe(4);
-  expect(prepareConcurrency(undefined, 3, 16 * 1024 ** 3)).toBe(2);
-  expect(prepareConcurrency(undefined, 8, 5 * 1024 ** 3)).toBe(2);
-  expect(prepareConcurrency(undefined, 1, 16 * 1024 ** 3)).toBe(1);
-  expect(prepareConcurrency(undefined, 8, 1024 ** 3)).toBe(1);
-  expect(prepareConcurrency(8, 1, 0)).toBe(8);
+it('prepare concurrency defaults to one and direct API validation precedes writes', async () => {
+  expect(prepareConcurrency()).toBe(1);
+  expect(prepareConcurrency(8)).toBe(8);
   for (const concurrency of [0, 9, 1.5, NaN, Infinity, -1]) {
     await expect(runCatalogue({ listings: 'missing', assets: 'missing', spec: 'missing', out: 'missing',
       resume: false, dryRun: false, only: [], shard: null, concurrency }, () => {})).rejects.toThrow('--concurrency');
   }
 });
+
+it('prepare without a concurrency flag uses one session for analysis and rendering', async () => {
+  const root = refuseHeldOutPath(await mkdtemp('.tmp/catalogue-default-'));
+  try {
+    const { concurrency, ...options } = await parallelFixture(root);
+    const clock = () => vi.spyOn(performance, 'now').mockReturnValue(100);
+    clock();
+    parallelSessions(false);
+    const serial = await runCatalogue({ ...options, concurrency }, () => {});
+    vi.restoreAllMocks(); clock();
+    vi.mocked(availableParallelism).mockReturnValue(32);
+    vi.mocked(freemem).mockReturnValue(64 * 1024 ** 3);
+    const sessions = parallelSessions(false);
+    const automatic = await runCatalogue({ ...options, out: join(root, 'automatic') }, () => {});
+    expect(sessions.stats()).toEqual({ created: 1, peak: 1 });
+    expect(sessions.analysis.size).toBe(6);
+    expect(sessions.rendered).toHaveLength(6);
+    expect(sessions.closed).toEqual([0]);
+    expect(automatic?.rows).toEqual(serial?.rows);
+  } finally { vi.restoreAllMocks(); await rm(root, { recursive: true, force: true }); }
+}, 30_000);
 
 it('parallel prepare closes late successful startups and preserves the primary failure', async () => {
   const root = refuseHeldOutPath(await mkdtemp('.tmp/catalogue-parallel-start-'));

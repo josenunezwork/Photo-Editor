@@ -865,8 +865,8 @@ export async function runCatalogue(
     }));
     return result;
   }
+  const requestedConcurrency = prepareConcurrency(options.concurrency);
   const parallelism = availableParallelism(), freeBytes = freemem();
-  const requestedConcurrency = prepareConcurrency(options.concurrency, parallelism, freeBytes);
   const hero = options.hero ? await readHeroSpec(options.hero) : null;
   const specFile = options.spec ? await batchInput(options.spec) : hero?.source;
   if (!specFile) throw new CatalogueUsageError('--spec or --hero is required');
