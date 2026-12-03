@@ -1,6 +1,6 @@
 import { Buffer } from 'node:buffer';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -14,6 +14,20 @@ import {
   validateHostedCiWorkflows,
   validateHostedProductionEnvironment,
 } from './check-hosted-readiness';
+
+it('prunes the synthetic photo root during ordinary Git discovery', () => {
+  const root = mkdtempSync(join(tmpdir(), 'gimpshop-git-ignore-'));
+  try {
+    mkdirSync(join(root, 'tests/fixtures/photos'), { recursive: true });
+    copyFileSync('.gitignore', join(root, '.gitignore'));
+    execFileSync('git', ['init', '-q'], { cwd: root });
+    expect(execFileSync('git', ['--no-literal-pathspecs', 'check-ignore', '--', 'tests/fixtures/photos'], {
+      cwd: root, encoding: 'utf8',
+    }).trim()).toBe('tests/fixtures/photos');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 
 it('keeps tracked and untracked secret-scan candidates outside synthetic photo fixtures', () => {
   const root = mkdtempSync(join(tmpdir(), 'gimpshop-hosted-scan-'));

@@ -36,9 +36,8 @@ dist-agentic
 __pycache__/
 
 # Local photo library for judging looks on real photographs. Images are other people's work:
-# never committed. Only the README is tracked.
-tests/fixtures/photos/*
-!tests/fixtures/photos/README.md
+# never committed. Ignore the directory so Git can prune it. Its existing README stays tracked.
+/tests/fixtures/photos/
 
 # Local photograph review output, never uploaded or committed.
 /.artifacts/photo-judge/
