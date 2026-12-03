@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "aba2de0f0e761b7fcb0f52e2e7459e87ae4ff5a8",
-  "editorRevision": "aba2de0f0e761b7fcb0f52e2e7459e87ae4ff5a8",
+  "qualifiedBase": "5d6e02a402600404d1ea84075ff4e995f6a98b41",
+  "editorRevision": "5d6e02a402600404d1ea84075ff4e995f6a98b41",
   "files": [
     {
       "path": "index.html",
@@ -1666,8 +1666,8 @@
     },
     {
       "path": "scripts/generalImageWorker/modelContract.ts",
-      "sha256": "2fdb92148f00cd8ebc191b781252e0464c6651f45a1da85a737f3bfa48f37313",
-      "bytes": 298202
+      "sha256": "50ed9cbd52a270e0e2e7e0130103610d6164d895305dad27695bd07285a3ea50",
+      "bytes": 298552
     },
     {
       "path": "scripts/generalImageWorker/modelContractTestView.ts",
@@ -5516,8 +5516,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramContract.ts",
-      "sha256": "286b91cf2e773daeb14d3f416c772baaa8b6c48f1d1892ec9fd9f5bda330c5e4",
-      "bytes": 136868
+      "sha256": "dbd6ca7c0b2d2edfce106ae53ca052a5da3744aa35573110d73d3b4249d362b1",
+      "bytes": 137449
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramCopy.ts",
@@ -6446,8 +6446,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/studioShadowRaster.ts",
-      "sha256": "5806c81cef7894c29ca57115c19b31c6a896c9ce769342abc57cd3a7734eb398",
-      "bytes": 15494
+      "sha256": "02fb7912f2e28f532959eb0858e0e28dd37133b2ede36dfbbbf2f782d9e4369f",
+      "bytes": 15524
     },
     {
       "path": "src/lib/automation/generalImage/surfaceQuadDetect.ts",
