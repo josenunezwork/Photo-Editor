@@ -1,10 +1,14 @@
 // @vitest-environment jsdom
 import { TooltipProvider } from '@/ui/primitives';
 import { createRef, useState, type ReactElement } from 'react';
-import { cleanup, fireEvent, render as renderUnwrapped, screen } from '@testing-library/react';
+import { act, cleanup, createEvent, fireEvent, render as renderUnwrapped, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ASK_HELD_SEND_MS, AskComposer, type AskComposerProps } from './AskComposer';
 import { ASK_COPY, askComposerLabel } from './askCopy';
+import { ASK_REFERENCE_ATTACHMENT_COPY, peekAskReference, resetAskReferenceAttachmentState } from './askReferenceAttachmentState';
+import { dimensionText } from '@/lib/shell/copyFormat';
+import { createBlankDocument } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
 
 function render(element: ReactElement) { return renderUnwrapped(element, { wrapper: TooltipProvider }); }
 
@@ -412,4 +416,119 @@ describe('AskComposer accessible name', () => {
 it('keeps the request composer focused on words and send', () => {
   render(<AskComposer {...props()} />);
   expect(screen.getAllByRole('button')).toHaveLength(1);
+});
+
+describe('AskComposer reference image attachment', () => {
+  const pngHeader = (width: number, height: number): BlobPart => {
+    const bytes = new Uint8Array(24);
+    bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+    new DataView(bytes.buffer).setUint32(16, width);
+    new DataView(bytes.buffer).setUint32(20, height);
+    return bytes;
+  };
+  const png = (name: string, width = 640, height = 320) => new File([pngHeader(width, height)], name, { type: 'image/png' });
+  const pill = () => document.querySelector<HTMLElement>('[data-ask-reference-pill="true"]');
+  const pills = () => document.querySelectorAll('[data-ask-reference-pill="true"]').length;
+  const fileInput = () => document.querySelector<HTMLInputElement>('input[type="file"][accept="image/*"]')!;
+  const pick = (file: File) => {
+    const input = fileInput();
+    Object.defineProperty(input, 'files', { configurable: true, value: [file] });
+    fireEvent.change(input);
+  };
+  const remove = () => fireEvent.click(screen.getByRole('button', { name: ASK_REFERENCE_ATTACHMENT_COPY.remove(pill()!.querySelector('[title]')!.getAttribute('title')!) }));
+  function dropEvent(target: Element, dataTransfer: Partial<DataTransfer>) {
+    const event = createEvent.drop(target, { dataTransfer });
+    fireEvent(target, event);
+    return event;
+  }
+
+  afterEach(() => {
+    act(() => useEditorStore.setState({ document: null }));
+    resetAskReferenceAttachmentState();
+    vi.unstubAllGlobals();
+  });
+
+  it('offers a focusable attach button and stages exactly one image from pick, paste or drop, refusing link drops without fetching', async () => {
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    render(<AskComposer {...props({ documentId: 'doc-1' })} />);
+    const button = screen.getByRole('button', { name: ASK_REFERENCE_ATTACHMENT_COPY.attach });
+    expect(button.tabIndex).toBeGreaterThanOrEqual(0);
+    button.focus();
+    expect(document.activeElement).toBe(button);
+    expect(button.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
+
+    pick(png('northwind-badge.png'));
+    await waitFor(() => expect(pill()).not.toBeNull());
+    expect(pill()!.textContent).toContain('northwind-badge.png');
+    expect(pill()!.textContent).toContain(dimensionText(640, 320));
+    expect(pills()).toBe(1);
+    remove();
+    expect(pill()).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('textbox'));
+
+    const field = screen.getByRole('textbox');
+    const textPaste = createEvent.paste(field, { clipboardData: { files: [], items: [], types: ['text/plain'], getData: () => 'warmer' } });
+    fireEvent(field, textPaste);
+    expect(textPaste.defaultPrevented).toBe(false);
+    const imagePaste = createEvent.paste(field, { clipboardData: { files: [png('pasted.png')], items: [], types: ['Files'], getData: () => '' } });
+    fireEvent(field, imagePaste);
+    expect(imagePaste.defaultPrevented).toBe(true);
+    await waitFor(() => expect(pill()?.textContent).toContain('pasted.png'));
+    expect(pills()).toBe(1);
+    remove();
+
+    const form = field.closest('form')!;
+    const drop = dropEvent(form, { files: [png('dropped.png'), png('second.png')] as unknown as FileList, items: [] as unknown as DataTransferItemList, types: ['Files'], getData: () => '' });
+    expect(drop.defaultPrevented).toBe(true);
+    await waitFor(() => expect(pill()?.textContent).toContain('dropped.png'));
+    expect(pills()).toBe(1);
+    remove();
+
+    const getData = vi.fn(() => 'https://example.com/logo.png');
+    const linkDrop = dropEvent(form, { files: [] as unknown as FileList, items: [] as unknown as DataTransferItemList, types: ['text/uri-list'], getData });
+    expect(linkDrop.defaultPrevented).toBe(true);
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    expect(pills()).toBe(0);
+    expect(getData).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('empties the attachment on any send, and a second send carries no reference', async () => {
+    const onSubmit = vi.fn();
+    const mounted = render(<AskComposer {...props({ documentId: 'doc-1', text: 'Place our logo', canSubmit: true, onSubmit })} />);
+    pick(png('northwind-badge.png'));
+    await waitFor(() => expect(pill()).not.toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(pill()).toBeNull();
+    // The first message went to an on-device route, so nothing took the hand-off before the next send.
+    expect(peekAskReference('doc-1', 'Place our logo')?.name).toBe('northwind-badge.png');
+    mounted.rerender(<AskComposer {...props({ documentId: 'doc-1', text: 'Make it brighter', canSubmit: true, onSubmit })} />);
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+    expect(onSubmit).toHaveBeenCalledTimes(2);
+    expect(peekAskReference('doc-1', 'Place our logo')).toBeNull();
+    expect(peekAskReference('doc-1', 'Make it brighter')).toBeNull();
+  });
+
+  it('drops the attachment when the open photo changes', async () => {
+    const mounted = render(<AskComposer {...props({ documentId: 'doc-1' })} />);
+    pick(png('logo.png'));
+    await waitFor(() => expect(pill()).not.toBeNull());
+    mounted.rerender(<AskComposer {...props({ documentId: 'doc-2' })} />);
+    expect(pill()).toBeNull();
+    mounted.rerender(<AskComposer {...props({ documentId: 'doc-1' })} />);
+    expect(pill()).toBeNull();
+    mounted.unmount();
+
+    const one = createBlankDocument(8, 8, 'One');
+    act(() => useEditorStore.setState({ document: one }));
+    render(<AskComposer {...props()} />);
+    pick(png('logo.png'));
+    await waitFor(() => expect(pill()).not.toBeNull());
+    act(() => useEditorStore.setState({ document: createBlankDocument(8, 8, 'Two') }));
+    expect(pill()).toBeNull();
+    act(() => useEditorStore.setState({ document: one }));
+    expect(pill()).toBeNull();
+  });
 });

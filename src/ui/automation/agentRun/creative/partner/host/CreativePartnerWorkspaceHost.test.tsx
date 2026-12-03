@@ -31,6 +31,7 @@ import { CREATIVE_PARTNER_HOST_COPY as HOST_COPY } from './creativePartnerHostCo
 import { askKeepInHistory } from './askDocumentConversations';
 import { askSourceRefusalCopy, ASK_COPY, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_REFUSAL_COPY, ASK_STARTERS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ASK_AREA_COPY } from '@/ui/automation/agentRun/creative/partner/area/askAreaCopy';
+import { ASK_REFERENCE_ATTACHMENT_COPY } from '@/ui/automation/agentRun/creative/partner/askReferenceAttachmentState';
 import { beginAskAreaPendingRequest, completeAskAreaMarkedGesture, getAskAreaRawState, resetAskAreaState } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { GENERAL_IMAGE_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCopy';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCanvasResultCopy';
@@ -621,7 +622,7 @@ describe('Ask production workspace host', () => {
       expect(root.querySelector('[data-engine-estimate]')).toBeNull();
       expect(screen.queryByRole('button', { name: ENGINE_CONNECTION_COPY.copy })).toBeNull();
       expect(visible('button').map(button => button.getAttribute('aria-label') ?? button.textContent))
-        .toEqual([ASK_COPY.showEditorPanels, ...ASK_STARTERS.filter(starter => ['enhance', 'golden-hour', 'vignette'].includes(starter.id)).map(starter => starter.label), ASK_COPY.submit, ASK_AREA_COPY.pointTool, ASK_AREA_COPY.brushTool]);
+        .toEqual([ASK_COPY.showEditorPanels, ...ASK_STARTERS.filter(starter => ['enhance', 'golden-hour', 'vignette'].includes(starter.id)).map(starter => starter.label), ASK_COPY.submit, ASK_AREA_COPY.pointTool, ASK_AREA_COPY.brushTool, ASK_REFERENCE_ATTACHMENT_COPY.attach]);
       const options = screen.getByText(ASK_COPY.moreOptions).closest('details')!;
       expect(screen.queryByRole('button', { name: ENGINE_CONNECTION_COPY.showSetup })).toBeNull();
       expect(options.querySelector('[data-general-image-candidate-options]')).toBeNull();

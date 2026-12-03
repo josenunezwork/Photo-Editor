@@ -1,0 +1,73 @@
+{
+  "implementationCommit": "570373f2a",
+  "baselineCommit": "9726d017c52df4d6ce555ed023e3234048360f3c",
+  "touchedTests": {
+    "files": 2,
+    "passed": 30,
+    "failed": 0,
+    "wallSeconds": 20.58,
+    "log": ".tmp/replayparity/final-casefold-tests.log"
+  },
+  "typecheck": {
+    "exitCode": 0,
+    "log": ".tmp/replayparity/final-casefold-types.log"
+  },
+  "typecheckScripts": {
+    "exitCode": 0,
+    "log": ".tmp/replayparity/final-casefold-script-types.log"
+  },
+  "policyFirstRun": {
+    "files": 206,
+    "passed": 2807,
+    "skipped": 5,
+    "timedOut": 2,
+    "wallSeconds": 127.07,
+    "log": ".tmp/replayparity/policy-suites.log"
+  },
+  "policyIsolatedRetries": [
+    {
+      "file": "scripts/generalImageWorker/identityGate.test.ts",
+      "passed": 25,
+      "failed": 0,
+      "wallSeconds": 33.82,
+      "log": ".tmp/replayparity/identity-isolated.log"
+    },
+    {
+      "file": "scripts/generalImageWorker/service.layerProgram.process.test.ts",
+      "passed": 36,
+      "failed": 0,
+      "wallSeconds": 116.15,
+      "log": ".tmp/replayparity/layer-program-isolated.log"
+    }
+  ],
+  "policyAssembled": {
+    "passed": 2809,
+    "skipped": 5,
+    "unresolvedFailures": 0,
+    "singleCleanFullRun": false
+  },
+  "policyRetryRuntime": {
+    "node": "24.20.0",
+    "maxWorkers": 1
+  },
+  "productSourceChanged": false,
+  "paidLiveCheck": {
+    "run": false,
+    "reason": "Only offline frozen replay and dev-only observational capture changed."
+  },
+  "browserCheck": {
+    "run": false,
+    "reason": "No user-visible product route changed."
+  },
+  "scopeTest": {
+    "nativeScales": [
+      1,
+      2
+    ],
+    "protectedProductChangedPixels": 0,
+    "metadataRemovalDetected": true,
+    "restorationPassed": true,
+    "counter": "protectedScopeEvaluatedLayers >= 1 with metadata; 0 without"
+  },
+  "logsRetainedInWorktree": true
+}

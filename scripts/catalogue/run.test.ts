@@ -7,6 +7,7 @@ import * as marketplaceDecode from '../marketplaceBatch/decode';
 import * as marketplaceEncode from '../marketplaceBatch/exportImage';
 import * as marketplaceSegmentation from '../marketplaceBatch/segmentation';
 import { BatchJournal, batchInput, refuseHeldOutPath } from './batchJournal';
+import * as editorSession from './editorSession';
 import { hash, parseListings, type Listing } from './identity';
 import * as framing from './presentationFrameProgram';
 import type { ImageRow } from './report';
@@ -319,7 +320,41 @@ it('preserves editor approval on a price edit and reruns an unchanged source whe
   }
 }, 120_000);
 
-it('holds shared vendor badges and a single diagonal overlay while preserving a clean release', async () => {
+function markGuardPhotos() {
+  const width = 256, height = 256;
+  const photo = (variant: number, options: { badge?: boolean; leg?: boolean; diagonal?: boolean }) => {
+    const data = new Uint8Array(width * height * 4).fill(255);
+    const paint = (x0: number, y0: number, w: number, h: number, rgb: readonly number[]) => {
+      for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) data.set(rgb, (y * width + x) * 4);
+    };
+    paint(88 - variant * 16, 35 + variant * 12, 80 + variant * 32, 186 - variant * 24, [36, 70, 115, 255]);
+    if (options.leg) {
+      // A pale grey leg joined to the product that reaches 3 px into the badge.
+      paint(160, 200, 56, 8, [210, 212, 215, 255]);
+      paint(205, 200, 11, 28, [210, 212, 215, 255]);
+    }
+    if (options.badge) {
+      paint(199, 225, 42, 16, [28, 40, 62, 255]);
+      for (let glyph = 0; glyph < 5; glyph++) paint(203 + 7 * glyph, 230, 3, 6, [250, 250, 250, 255]);
+    }
+    if (options.diagonal) {
+      for (let glyph = 0; glyph < 7; glyph++) paint(30 + 27 * glyph, 187 - 23 * glyph, 3, 18, [215, 25, 30, 255]);
+    }
+    return encodeRgba8Png({ width, height, data });
+  };
+  return new Map([
+    ['badge-a.png', photo(0, { badge: true })],
+    ['badge-b.png', photo(1, { badge: true })],
+    ['badge-c.png', photo(2, { badge: true })],
+    ['diagonal.png', photo(0, { diagonal: true })],
+    ['clean.png', photo(0, {})],
+    ['touching.png', photo(0, { badge: true, leg: true })],
+  ]);
+}
+
+const markExceptions = (row: ImageRow | undefined, reason: string) => row?.exceptions.filter(entry => entry.reason === reason) ?? [];
+
+it('cleans isolated vendor badges, holds a touching badge and a diagonal overlay, and keeps a clean release', async () => {
   await mkdir('.tmp', { recursive: true });
   const root = refuseHeldOutPath(await mkdtemp('.tmp/catalogue-mark-guard-'));
   try {
@@ -329,49 +364,73 @@ it('holds shared vendor badges and a single diagonal overlay while preserving a 
       ...spec, mark: null, shadow: 'keep', blockingQc: [],
       stages: { separation: 'editor', tone: 'none' },
     }));
-    const width = 256, height = 256;
-    const paths = ['badge-a.png', 'badge-b.png', 'badge-c.png', 'diagonal.png', 'clean.png'];
-    for (const [i, path] of paths.entries()) {
-      const data = new Uint8Array(width * height * 4).fill(255);
-      const paint = (x0: number, y0: number, w: number, h: number, rgb: readonly number[]) => {
-        for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) data.set(rgb, (y * width + x) * 4);
-      };
-      const variant = i < 3 ? i : 0;
-      paint(88 - variant * 16, 35 + variant * 12, 80 + variant * 32, 186 - variant * 24, [36, 70, 115, 255]);
-      if (i < 3) {
-        paint(199, 225, 42, 16, [28, 40, 62, 255]);
-        for (let glyph = 0; glyph < 5; glyph++) paint(203 + 7 * glyph, 230, 3, 6, [250, 250, 250, 255]);
-      }
-      if (path === 'diagonal.png') {
-        for (let glyph = 0; glyph < 7; glyph++) paint(30 + 27 * glyph, 187 - 23 * glyph, 3, 18, [215, 25, 30, 255]);
-      }
-      await writeFile(join(options.assets, path), encodeRgba8Png({ width, height, data }));
-    }
-    const listings = paths.map((path, i) => ({ id: 'mark-' + i, title: 'Product', images: [{ path }] }));
-    await writeListings(listings.slice(0, 3).concat(listings.slice(4)));
+    const photos = markGuardPhotos();
+    for (const [path, bytes] of photos) await writeFile(join(options.assets, path), bytes);
+    const listings = [...photos.keys()].map((path, i) => ({ id: 'mark-' + i, title: 'Product', images: [{ path }] }));
+    const setListings = listings.filter(listing => listing.images[0]!.path !== 'diagonal.png');
+    await writeListings(setListings);
     const shared = (await runCatalogue(options, () => {}))!;
-    const clean = shared.rows.find(row => row.sourceImage === 'clean.png')!;
+    const byName = (rows: ImageRow[], name: string) => rows.find(row => row.sourceImage === name)!;
+    const clean = byName(shared.rows, 'clean.png');
     expect(clean).toMatchObject({ status: 'prepared', approvedForRelease: true });
     expect(clean.outputs[0]?.sha256).toBe('f55fee1bc060a91744bb33d34594db1c0a3333e3154638b3b03379e125aec218');
-    for (const row of shared.rows.filter(row => row.sourceImage.startsWith('badge-'))) {
-      expect(row).toMatchObject({ status: 'held', approvedForRelease: false });
-      expect(row.exceptions).toContainEqual(expect.objectContaining({
-        stage: 'mark', reason: 'vendor-mark-present', blocking: true,
-      }));
+    expect(clean.exceptions.filter(entry => entry.stage === 'mark')).toEqual([]);
+    for (const name of ['badge-a.png', 'badge-b.png', 'badge-c.png']) {
+      const row = byName(shared.rows, name);
+      expect(row, name).toMatchObject({ status: 'prepared', approvedForRelease: true });
+      expect(row.sourceSha256).toBe(hash(photos.get(name)!));
+      const removed = markExceptions(row, 'vendor-mark-removed');
+      expect(removed).toEqual([expect.objectContaining({
+        stage: 'mark', blocking: false,
+        evidence: expect.objectContaining({ cleanedSha256: expect.stringMatching(/^[a-f0-9]{64}$/u), guardOutcome: 'applied' }),
+      })]);
+      const cleanedSha256 = (removed[0]!.evidence as { cleanedSha256: string }).cleanedSha256;
+      expect(cleanedSha256).not.toBe(row.sourceSha256);
+      expect(hash(await readFile(join(options.out, row.evidenceDirectory!, 'source.png')))).toBe(cleanedSha256);
+      expect(markExceptions(row, 'vendor-mark-present')).toEqual([]);
     }
-    expect(await readFile(join(options.out, 'summary.md'), 'utf8')).toContain('npm run method run --method <look>');
+    const touching = byName(shared.rows, 'touching.png');
+    expect(touching).toMatchObject({ status: 'held', approvedForRelease: false });
+    expect(markExceptions(touching, 'vendor-mark-present')).toEqual([expect.objectContaining({
+      stage: 'mark', blocking: true, evidence: expect.objectContaining({ guardOutcome: 'capability-mask-touched-product' }),
+    })]);
+    // The held photo is rendered from its original bytes, so the leg cannot have been touched.
+    expect(await readFile(join(options.out, touching.evidenceDirectory!, 'source.png'))).toEqual(Buffer.from(photos.get('touching.png')!));
+    const summaryText = await readFile(join(options.out, 'summary.md'), 'utf8');
+    expect(summaryText).toContain('npm run method run --method <look>');
+    expect(summaryText).toContain('3 vendor marks removed');
+    expect(JSON.parse(await readFile(join(options.out, 'summary.json'), 'utf8'))).toMatchObject({ released: 4, held: 1, vendorMarksRemoved: 3 });
 
+    // A partial resume keeps a release made from the cleaned source and does not record the removal twice.
+    const cleanId = setListings.find(listing => listing.images[0]!.path === 'clean.png')!.id;
+    const kept = (await runCatalogue({ ...options, resume: true, only: [cleanId] }, () => {}))!;
+    const keptBadge = byName(kept.rows, 'badge-a.png');
+    expect(keptBadge).toMatchObject({ status: 'prepared', approvedForRelease: true, outputs: byName(shared.rows, 'badge-a.png').outputs });
+    expect(markExceptions(keptBadge, 'vendor-mark-removed')).toHaveLength(1);
+    // A changed source holds the retained release again.
+    const changedSource = await decodeSource(Buffer.from(photos.get('badge-a.png')!));
+    changedSource.data[(128 * 256 + 100) * 4] = 40;
+    await writeFile(join(options.assets, 'badge-a.png'), encodeRgba8Png(changedSource));
+    const changed = (await runCatalogue({ ...options, resume: true, only: [cleanId] }, () => {}))!;
+    expect(byName(changed.rows, 'badge-a.png')).toMatchObject({ status: 'held', approvedForRelease: false });
+    expect(markExceptions(byName(changed.rows, 'badge-a.png'), 'source-mark-check-unavailable')).toEqual([expect.objectContaining({
+      stage: 'qc', blocking: true, evidence: 'source-changed-since-release',
+    })]);
+    await writeFile(join(options.assets, 'badge-a.png'), photos.get('badge-a.png')!);
+
+    // A release made before the set could learn the badge was rendered with it, so a later partial resume holds it.
     const legacyOptions = { ...options, out: join(root, 'partial') };
-    await writeListings(listings.slice(0, 1));
+    await writeListings(setListings.slice(0, 1));
     const small = (await runCatalogue(legacyOptions, () => {}))!;
     expect(small.rows[0]).toMatchObject({ status: 'prepared', approvedForRelease: true });
-    await writeListings(listings.slice(0, 3).concat(listings.slice(4)));
-    const resumed = (await runCatalogue({ ...legacyOptions, resume: true, only: ['mark-4'] }, () => {}))!;
-    const retained = resumed.rows.find(row => row.sourceImage === 'badge-a.png')!;
+    await writeListings(setListings);
+    const resumed = (await runCatalogue({ ...legacyOptions, resume: true, only: [cleanId] }, () => {}))!;
+    const retained = byName(resumed.rows, 'badge-a.png');
     expect(retained).toMatchObject({ status: 'held', approvedForRelease: false });
     expect(retained.outputs).toEqual(small.rows[0]!.outputs);
+    expect(markExceptions(retained, 'vendor-mark-present')).toEqual([expect.objectContaining({ blocking: true })]);
 
-    await writeListings(listings.slice(3, 4));
+    await writeListings(listings.filter(listing => listing.images[0]!.path === 'diagonal.png'));
     const single = (await runCatalogue({ ...options, out: join(root, 'single') }, () => {}))!;
     expect(single.rows[0]).toMatchObject({ status: 'held', approvedForRelease: false,
       exceptions: expect.arrayContaining([expect.objectContaining({
@@ -382,4 +441,52 @@ it('holds shared vendor badges and a single diagonal overlay while preserving a 
   } finally {
     await rm(root, { recursive: true, force: true });
   }
-}, 120_000);
+}, 180_000);
+
+it('analyses, renders and marks a cleaned source under one cache key', async () => {
+  await mkdir('.tmp', { recursive: true });
+  const root = refuseHeldOutPath(await mkdtemp('.tmp/catalogue-mark-key-'));
+  const sessions = vi.spyOn(editorSession, 'startSupervisedCatalogueEditorSession');
+  const analysed: string[] = [], rendered: string[] = [];
+  sessions.mockImplementation(async () => {
+    const session = await editorSession.startCatalogueEditorSession();
+    return {
+      ...session,
+      analyzeSource: request => { analysed.push(request.cacheKey); return session.analyzeSource(request); },
+      renderCandidate: request => { rendered.push(request.cacheKey); return session.renderCandidate(request); },
+      close: () => session.close(),
+    };
+  });
+  try {
+    const { options, writeListings } = await catalogueFixture(root, []);
+    const spec = JSON.parse(await readFile(options.spec, 'utf8'));
+    await writeFile(options.spec, JSON.stringify({
+      ...spec, format: 'jpeg', shadow: 'keep', blockingQc: [], sizes: [{ name: 'square', width: 256, height: 256 }],
+      framing: { rule: 'centre', margin: 0.075 },
+      mark: { file: 'shop-mark.png', anchor: 'bottom-right', opacity: 85, mode: 'relative', widthFraction: 0.16, insetFraction: 0.02, minHeightPx: 10 },
+      stages: { separation: 'editor', tone: 'match' },
+    }));
+    const photos = markGuardPhotos();
+    const names = ['badge-a.png', 'badge-b.png', 'badge-c.png', 'clean.png'];
+    for (const name of names) await writeFile(join(options.assets, name), photos.get(name)!);
+    await writeListings(names.map((path, i) => ({ id: 'key-' + i, title: 'Product', images: [{ path }] })));
+    const result = (await runCatalogue(options, () => {}))!;
+    const keys = result.rows.map(row => {
+      const removed = markExceptions(row, 'vendor-mark-removed')[0];
+      return removed ? (removed.evidence as { cleanedSha256: string }).cleanedSha256 : row.sourceSha256!;
+    });
+    expect(result.rows.filter(row => markExceptions(row, 'vendor-mark-removed').length)).toHaveLength(3);
+    expect(new Set(analysed)).toEqual(new Set(keys));
+    expect(rendered).toEqual(keys);
+    for (const row of result.rows) {
+      expect(row.exceptions.filter(entry => entry.reason.includes('binding')), row.sourceImage).toEqual([]);
+      expect(row.outputs, row.sourceImage).toHaveLength(1);
+      expect(row.outputs[0]!.evidence, row.sourceImage).toMatchObject({ markPolicy: expect.anything() });
+    }
+    expect(result.rows.some(row => (row.outputs[0]!.evidence as { markPolicy: { applied: boolean } }).markPolicy.applied
+      && markExceptions(row, 'vendor-mark-removed').length)).toBe(true);
+  } finally {
+    vi.restoreAllMocks();
+    await rm(root, { recursive: true, force: true });
+  }
+}, 180_000);

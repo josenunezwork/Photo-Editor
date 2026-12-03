@@ -243,6 +243,8 @@ export function nextStep(row: ImageRow): string {
   return 'Inspect the exception evidence directory, fix the reported stage or source, then rerun with --resume; failed rows are retried.';
 }
 
+const removedVendorMark = (entry: ExceptionRow) => entry.stage === 'mark' && entry.reason === 'vendor-mark-removed' && !entry.blocking;
+
 export function imageSummary(rows: ImageRow[], selected: number, reused: number) {
   return {
     schema: 'catalogue-summary-v1',
@@ -254,6 +256,7 @@ export function imageSummary(rows: ImageRow[], selected: number, reused: number)
     held: rows.filter(row => row.status === 'held').length,
     needsCleanSource: rows.filter(row => row.feasibilityStatus === 'needs-clean-source').length,
     errors: rows.filter(row => row.status === 'error').length,
+    vendorMarksRemoved: rows.filter(row => row.exceptions.some(removedVendorMark)).length,
     providerRequests: 0,
     providerSpend: 0,
     timeScope: 'Retained per-image wall time, including prior attempts for reused rows; not this invocation throughput.',
@@ -277,7 +280,10 @@ export function imageSummary(rows: ImageRow[], selected: number, reused: number)
 }
 
 export function summary(rows: ImageRow[], selected: number, skipped: number): string {
-  const exceptions = rows.flatMap(row => row.exceptions), grouped = new Map<string, number>(), times = new Map<string, number>();
+  // Removed marks are a record of a clean, not a reason for review, so they are counted on their own.
+  const removedMarks = rows.filter(row => row.exceptions.some(removedVendorMark)).length;
+  const exceptions = rows.flatMap(row => row.exceptions.filter(entry => !removedVendorMark(entry)));
+  const grouped = new Map<string, number>(), times = new Map<string, number>();
   for (const row of exceptions) grouped.set(row.stage + ': ' + row.reason, (grouped.get(row.stage + ': ' + row.reason) ?? 0) + 1);
   for (const row of rows) {
     for (const [stage, ms] of Object.entries(row.timingsMs)) {
@@ -293,7 +299,8 @@ export function summary(rows: ImageRow[], selected: number, skipped: number): st
   return [
     '# Catalogue preparation', '',
     `${new Set(rows.map(row => row.listingId)).size} listings; ${rows.length} image rows; ${rows.reduce((n, row) => n + row.outputs.length, 0)} candidate outputs.`,
-    `${rows.filter(row => row.status === 'prepared').length} prepared (${released} released PASS); ${rows.filter(row => row.status === 'held').length} held; ${rows.filter(row => row.status === 'error').length} errors.`,
+    `${rows.filter(row => row.status === 'prepared').length} prepared (${released} released PASS); ${rows.filter(row => row.status === 'held').length} held; ${rows.filter(row => row.status === 'error').length} errors.`
+      + (removedMarks ? ` ${removedMarks} vendor marks removed from plain corners before preparation.` : ''),
     `${selected} images selected this invocation; ${skipped} reused unchanged.`,
     releaseNote, '',
     '## Stage time', '', 'Retained row wall time, including earlier work on reused rows; not CPU time or a throughput guarantee.', '',

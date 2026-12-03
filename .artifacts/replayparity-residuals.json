@@ -1,0 +1,116 @@
+[
+  {
+    "key": "C03-87a01c4ff01b5522",
+    "working": [
+      1000,
+      1000
+    ],
+    "native": [
+      1000,
+      1000
+    ],
+    "residual": 4475,
+    "layers": [
+      {
+        "id": "usto-cleanup",
+        "source": {
+          "op": "remove-mark",
+          "params": {
+            "left": 2280,
+            "top": 2990,
+            "right": 7210,
+            "bottom": 7070
+          }
+        },
+        "detail": "none",
+        "roi": {
+          "x": 220,
+          "y": 291,
+          "width": 507,
+          "height": 425
+        },
+        "roiResidual": 4475,
+        "alphaResidual": 4475,
+        "coreResidual": 4475
+      }
+    ],
+    "rankPicks": [
+      {
+        "turnIndex": 2,
+        "layerId": "usto-cleanup",
+        "winner": "A",
+        "winnerSourceKind": "inpaint:donor",
+        "ranking": [
+          "A",
+          "B"
+        ],
+        "candidateLabels": [
+          "A",
+          "B"
+        ],
+        "candidateSourceKinds": {
+          "A": "inpaint:donor",
+          "B": "op:remove-mark"
+        },
+        "reason": "A leaves fewer blocky artifacts and cleaner seams than B, but red fragments still trace the diagonal stroke across the bronze doors near plates 3 and 4."
+      }
+    ]
+  },
+  {
+    "key": "C09-89f51c393f25cc6d",
+    "working": [
+      1000,
+      1000
+    ],
+    "native": [
+      1000,
+      1000
+    ],
+    "residual": 5407,
+    "layers": [
+      {
+        "id": "remove-overlay",
+        "source": {
+          "op": "remove-mark",
+          "params": {
+            "left": 2980,
+            "top": 2410,
+            "right": 7000,
+            "bottom": 5850
+          }
+        },
+        "detail": "none",
+        "roi": {
+          "x": 286,
+          "y": 229,
+          "width": 426,
+          "height": 368
+        },
+        "roiResidual": 5407,
+        "alphaResidual": 5407,
+        "coreResidual": 5407
+      }
+    ],
+    "rankPicks": [
+      {
+        "turnIndex": 2,
+        "layerId": "remove-overlay",
+        "winner": "A",
+        "winnerSourceKind": "inpaint:lama",
+        "ranking": [
+          "A",
+          "B"
+        ],
+        "candidateLabels": [
+          "A",
+          "B"
+        ],
+        "candidateSourceKinds": {
+          "A": "inpaint:lama",
+          "B": "op:remove-mark"
+        },
+        "reason": "A blends the gray panel more naturally and leaves a cleaner cabinet edge than B. The mail slot and plates remain intact, but prominent red lettering and shadow are still visible on the right."
+      }
+    ]
+  }
+]

@@ -8,6 +8,8 @@
  * per arm, and --sam-python, --sam-checkpoint and --sam-code-root. Live sends DEV drafts, sources,
  * and masks to the configured model routes. Image edits require an explicit --budget-micros cap
  * and the shared benchmark scheduler. Use --require-ties for a same-revision smoke.
+ * --judge-workers 1..4 (default 3) judges pairs in parallel; --judge-during-engine also starts judging each
+ * finished pass while later passes run (at most two at once, refused with an agy-cli planner).
  * See interleavedAb.md for inputs, evidence and the pre-live procedure.
  */
 import { createHash } from 'node:crypto';
@@ -25,12 +27,17 @@ import { sealAbInputs } from './interleavedAbWorkerEntry';
 import { pairAttemptNumericScore, preferenceToNumeric } from './pairwiseJudge';
 import { loadRemovalRouteTasks } from './removalTasks';
 import { developmentPath } from './removalPhysicsBank';
+import { pairedPowerLabel } from './score';
 import { CENSUS_DEV_TASK_FILE, evalTaskSplit, FRAMING_ROUTE_TASKS } from './taskSets';
 import { loadEvalTaskSelection, nearMissPath, resolveEvalPhotoPath, verifyEvalTaskFixtures } from './tasks';
 import { EVAL_TASK_SETS, type EvalBox, type EvalTaskDefinition } from './types';
 
 const ARM_NAMES = ['A', 'B', 'C'] as const;
 const PAIRWISE_SCORING = 'order-balanced-continuous-v1';
+const DEFAULT_JUDGE_WORKERS = 3;
+const MAX_JUDGE_WORKERS = 4;
+// While engine passes still run, judging shares the machine and the judge account with them.
+const MAX_OVERLAP_JUDGE_WORKERS = 2;
 type RubricEvidence = 'preservation-only' | 'target-and-preservation-crops';
 
 export function interleaveAbPasses(arms: readonly ArmName[], passes: number) {
@@ -65,16 +72,21 @@ export function parseAbOptions(args: readonly string[]) {
     'budget-micros': { type: 'string' }, 'require-ties': { type: 'boolean' },
     'stop-on-provider-refusal': { type: 'boolean' },
     'planner-provider': { type: 'string' }, 'planner-model': { type: 'string' },
+    'judge-workers': { type: 'string' }, 'judge-during-engine': { type: 'boolean' },
   } });
+  const rawJudgeWorkers = values['judge-workers'] ?? String(DEFAULT_JUDGE_WORKERS);
+  const judgeWorkers = /^[0-9]+$/.test(rawJudgeWorkers) ? Number(rawJudgeWorkers) : Number.NaN;
+  assertJudgeWorkers(judgeWorkers);
   if (values.rerender) {
-    if (!values.out || values.live || values['dry-run'] || values.arm?.length || values.saved?.length || values['rubric-target-crops']) {
+    if (!values.out || values.live || values['dry-run'] || values.arm?.length || values.saved?.length || values['rubric-target-crops']
+      || values['judge-during-engine']) {
       throw new Error('Specify --rerender <archived report dir> --out <new directory> [--tasks <file>] on its own.');
     }
     if (values['census-dev']) values.tasks = CENSUS_DEV_TASK_FILE;
     return {
       values, arms: new Map<string, string>(), names: [] as ArmName[], passes: 0,
       schedule: [] as ReturnType<typeof interleaveAbPasses>, saved: new Map<string, string>(),
-      images: new Map<string, string>(), budget: 0, planner: resolveAbPlanner(),
+      images: new Map<string, string>(), budget: 0, planner: resolveAbPlanner(), judgeWorkers, judgeDuringEngine: false,
     };
   }
   const arms = bindings(values.arm, ARM_NAMES, '--arm');
@@ -103,7 +115,18 @@ export function parseAbOptions(args: readonly string[]) {
     throw new Error('Dry runs require one --saved per pass. Local images are optional with --verify-workers and cannot be built in dry runs.');
   }
   const planner = resolveAbPlanner(values['planner-provider'], values['planner-model']);
-  return { values, arms, names, passes, schedule, saved, images, budget, planner };
+  const judgeDuringEngine = !!values['judge-during-engine'];
+  // The planner and critic share one provider; an agy-cli engine would compete with the agy-cli judge for its quota.
+  if (judgeDuringEngine && planner.provider === 'agy-cli') {
+    throw new Error('--judge-during-engine cannot be used when the planner or critic uses agy-cli.');
+  }
+  return { values, arms, names, passes, schedule, saved, images, budget, planner, judgeWorkers, judgeDuringEngine };
+}
+
+function assertJudgeWorkers(workers: number) {
+  if (!Number.isSafeInteger(workers) || workers < 1 || workers > MAX_JUDGE_WORKERS) {
+    throw new Error(`Invalid --judge-workers value. Specify an integer from 1 to ${MAX_JUDGE_WORKERS}.`);
+  }
 }
 
 function chooseTasks(all: readonly EvalTaskDefinition[], only: string | undefined) {
@@ -390,12 +413,10 @@ function intervalText(metric: ReturnType<typeof abIntervals>) {
 }
 
 export function liveComparisonLine(estimate: NonNullable<ReturnType<typeof abIntervals>['estimate']>, label = 'Rubric') {
-  if (!estimate.interval || estimate.detectableDifference === null) return null;
+  const power = pairedPowerLabel(estimate);
+  if (!power || !estimate.interval || estimate.detectableDifference === null) return null;
   const [low, high] = estimate.interval;
-  const mde = estimate.detectableDifference;
-  const power = Math.abs(estimate.difference) < mde ? 'below MDE'
-    : low <= 0 && high >= 0 ? 'inconclusive' : 'resolved';
-  return `${label} ${estimate.difference.toFixed(4)} (90% CI [${low.toFixed(4)}, ${high.toFixed(4)}], MDE ${mde.toFixed(4)}, ${power})`;
+  return `${label} ${estimate.difference.toFixed(4)} (90% CI [${low.toFixed(4)}, ${high.toFixed(4)}], MDE ${estimate.detectableDifference.toFixed(4)}, ${power})`;
 }
 
 function pairwiseSummaryLine(metric: ReturnType<typeof abIntervals>, label: string, delivery?: number) {
@@ -628,6 +649,129 @@ export async function rerenderInterleavedAbReport(input: {
   return { outDir, markdown, comparisons, rows };
 }
 
+export interface AbJudgeJob {
+  readonly id: string;
+  readonly pass: number;
+  readonly left: AbRun;
+  readonly right: AbRun;
+}
+
+/** Lists pair jobs in report order: arm pair, then pass, then request. */
+export function buildAbJudgeJobs(
+  names: readonly ArmName[], passList: readonly number[], passRuns: ReadonlyMap<string, ReadonlyMap<string, AbRun>>,
+): AbJudgeJob[] {
+  const jobs: AbJudgeJob[] = [];
+  for (const [index, left] of names.entries()) {
+    for (const right of names.slice(index + 1)) {
+      for (const pass of passList) {
+        const leftRuns = passRuns.get(`${left}${pass}`)!;
+        const rightRuns = passRuns.get(`${right}${pass}`)!;
+        for (const [key, leftRun] of leftRuns) {
+          jobs.push({ id: `${left}${right}-p${pass}-${key.replace('#', '-photo-')}`, pass, left: leftRun, right: rightRuns.get(key)! });
+        }
+      }
+    }
+  }
+  return jobs;
+}
+
+export interface AbJudgeContext {
+  readonly getJudge?: () => Promise<CalibrationJudge>;
+  readonly evidence: string;
+  readonly signal: AbortSignal;
+  readonly rubricTargetCrops?: boolean;
+}
+
+/**
+ * Scores queued pair jobs with at most `limit` running at once. Each pair writes only files prefixed by its own id
+ * and results are keyed by id, so completion order cannot change the report. The first failure stops every sibling
+ * and no queued job starts after it.
+ */
+export function createAbJudgePool(input: AbJudgeContext & { readonly limit: number }) {
+  assertJudgeWorkers(input.limit);
+  let limit = input.limit;
+  const pending: AbJudgeJob[] = [];
+  const seen = new Set<string>();
+  const results = new Map<string, AbReportRow>();
+  const active = new Set<Promise<void>>();
+  const stop = new AbortController();
+  const jobSignal = AbortSignal.any([input.signal, stop.signal]);
+  let failed = false;
+  let failure: unknown = null;
+  const score = async (job: AbJudgeJob): Promise<AbReportRow> => {
+    const scored = await scoreAbPair({ id: job.id, pass: job.pass, left: job.left, right: job.right, getJudge: input.getJudge,
+      out: input.evidence, signal: jobSignal, rubricTargetCrops: input.rubricTargetCrops });
+    const [leftTargetPx, rightTargetPx] = await Promise.all([targetBoxChangedPxFromRun(job.left), targetBoxChangedPxFromRun(job.right)]);
+    return { ...scored, targetBoxChangedPx: { left: leftTargetPx, right: rightTargetPx } };
+  };
+  const pump = () => {
+    while (!jobSignal.aborted && active.size < limit && pending.length) {
+      const job = pending.shift()!;
+      const task: Promise<void> = score(job).then(row => { results.set(job.id, row); }, (error: unknown) => {
+        if (!failed) {
+          failed = true;
+          failure = error;
+          stop.abort(error);
+        }
+      }).finally(() => {
+        active.delete(task);
+        pump();
+      });
+      active.add(task);
+    }
+  };
+  const settle = async () => {
+    while (active.size) await Promise.allSettled([...active]);
+  };
+  return {
+    /** Queues jobs not queued before. */
+    enqueue(jobs: readonly AbJudgeJob[]) {
+      for (const job of jobs) {
+        if (seen.has(job.id)) continue;
+        seen.add(job.id);
+        pending.push(job);
+      }
+      pump();
+    },
+    throwIfFailed() {
+      if (failed) throw failure;
+    },
+    /** Raises the bound to `finalLimit`, waits for every queued job and returns rows keyed by job id. */
+    async finish(finalLimit = limit) {
+      assertJudgeWorkers(finalLimit);
+      limit = finalLimit;
+      pump();
+      await settle();
+      if (failed) throw failure;
+      input.signal.throwIfAborted();
+      return results as ReadonlyMap<string, AbReportRow>;
+    },
+    /** Cancels queued and running jobs and resolves once every running job has settled. */
+    async abortAndSettle(reason: unknown) {
+      pending.length = 0;
+      stop.abort(reason);
+      await settle();
+    },
+  };
+}
+
+export async function judgeAbPairs(
+  input: AbJudgeContext & {
+    readonly names: readonly ArmName[];
+    readonly passes: number;
+    readonly passRuns: ReadonlyMap<string, ReadonlyMap<string, AbRun>>;
+    readonly workers: number;
+  },
+  pool = createAbJudgePool({ ...input, limit: input.workers }),
+): Promise<AbReportRow[]> {
+  assertJudgeWorkers(input.workers);
+  input.signal.throwIfAborted();
+  const jobs = buildAbJudgeJobs(input.names, Array.from({ length: input.passes }, (_, index) => index + 1), input.passRuns);
+  pool.enqueue(jobs);
+  const results = await pool.finish(input.workers);
+  return jobs.map(job => results.get(job.id)!);
+}
+
 export function abReportOutcome(rows: readonly Pick<AbPairResult, 'same' | 'incomplete'>[], live: boolean, expectTies: boolean) {
   const ties = rows.filter(row => row.same).length;
   const incomplete = rows.some(row => row.incomplete);
@@ -640,7 +784,7 @@ export function abReportOutcome(rows: readonly Pick<AbPairResult, 'same' | 'inco
 }
 
 export async function runInterleavedAb(args: readonly string[], signal: AbortSignal) {
-  const { values, arms, names, passes, schedule, saved, images, budget, planner } = parseAbOptions(args);
+  const { values, arms, names, passes, schedule, saved, images, budget, planner, judgeWorkers, judgeDuringEngine } = parseAbOptions(args);
   if (values.rerender) {
     const rerendered = await rerenderInterleavedAbReport({
       sourceDir: values.rerender,
@@ -710,6 +854,13 @@ export async function runInterleavedAb(args: readonly string[], signal: AbortSig
   if (inputPlan) await writeFile(inputPlan, JSON.stringify(fixturePlan) + '\n', { mode: 0o600 });
   let closeError: unknown = null;
   let hasCloseError = false;
+  let judge: Promise<CalibrationJudge> | undefined;
+  const getJudge = live && !expectTies ? () => judge ??= openCalibrationJudge('agy-cli', signal, 'medium') : undefined;
+  const judgePool = createAbJudgePool({
+    getJudge, evidence, signal, rubricTargetCrops,
+    limit: judgeDuringEngine ? Math.min(MAX_OVERLAP_JUDGE_WORKERS, judgeWorkers) : judgeWorkers,
+  });
+  let enginePassesDone = false;
   try {
     if (live || values['verify-workers']) {
       for (const name of names) {
@@ -766,8 +917,14 @@ export async function runInterleavedAb(args: readonly string[], signal: AbortSig
       assertMatchingTrials(expected ?? passRuns.values().next().value ?? trial, trial, step.id);
       passRuns.set(step.id, trial);
       order.push(step.id);
+      if (judgeDuringEngine) {
+        judgePool.throwIfFailed();
+        if (names.every(arm => passRuns.has(`${arm}${step.pass}`))) judgePool.enqueue(buildAbJudgeJobs(names, [step.pass], passRuns));
+      }
     }
+    enginePassesDone = true;
   } finally {
+    if (!enginePassesDone) await judgePool.abortAndSettle(new Error('Engine passes stopped before judging finished.'));
     const outcomes = await Promise.allSettled([...workers.values()].map(worker => worker.close()));
     for (const outcome of outcomes) {
       if (outcome.status === 'rejected' && !hasCloseError) {
@@ -776,28 +933,11 @@ export async function runInterleavedAb(args: readonly string[], signal: AbortSig
       }
     }
   }
-  if (hasCloseError) throw closeError;
-  let judge: Promise<CalibrationJudge> | undefined;
-  const getJudge = live && !expectTies ? () => judge ??= openCalibrationJudge('agy-cli', signal, 'medium') : undefined;
-  const rows: AbReportRow[] = [];
-  for (const [index, left] of names.entries()) {
-    for (const right of names.slice(index + 1)) {
-      for (let pass = 1; pass <= passes; pass++) {
-        const leftRuns = passRuns.get(`${left}${pass}`)!;
-        const rightRuns = passRuns.get(`${right}${pass}`)!;
-        for (const [key, leftRun] of leftRuns) {
-          const rightRun = rightRuns.get(key)!;
-          const id = `${left}${right}-p${pass}-${key.replace('#', '-photo-')}`;
-          const scored = await scoreAbPair({ id, pass, left: leftRun, right: rightRun, getJudge, out: evidence, signal, rubricTargetCrops });
-          const [leftTargetPx, rightTargetPx] = await Promise.all([
-            targetBoxChangedPxFromRun(leftRun),
-            targetBoxChangedPxFromRun(rightRun),
-          ]);
-          rows.push({ ...scored, targetBoxChangedPx: { left: leftTargetPx, right: rightTargetPx } });
-        }
-      }
-    }
+  if (hasCloseError) {
+    await judgePool.abortAndSettle(closeError);
+    throw closeError;
   }
+  const rows = await judgeAbPairs({ names, passes, passRuns, getJudge, evidence, signal, rubricTargetCrops, workers: judgeWorkers }, judgePool);
 
   const { complete, verdict } = abReportOutcome(rows, live, expectTies);
   await writeReport(out, {

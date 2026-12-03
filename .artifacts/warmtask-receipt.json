@@ -1,0 +1,100 @@
+{
+  "verdict": "pass",
+  "route": "host-authored layer-source frames through GeneralImageDockerRunner.withLayerSourceSession (default Ask and catalogue route once the installed image has the framed transport)",
+  "baseSha": "c9bb95ae9 (origin/main, merged)",
+  "replay": "rehearseFrozenSolver on cx-abrun3/.tmp/abrun3-codex-capture, ranking off, 512 MiB, interleaved A1 B1 A2 B2 after warm-up passes",
+  "dockerImage": "gimpshop/general-image-worker:cx-rankstruct-main-9726d017c (built from main runtime; the installed :1 tag predates run_framed and falls back to one-shot containers)",
+  "cases": 24,
+  "everyCandidateAndNativeShaIdentical": 24,
+  "acceptedWorse": 0,
+  "outsideWriteChanges": 0,
+  "detailDamageChanges": 0,
+  "hardCheckChanges": 0,
+  "dockerCreates": {
+    "A1": 86,
+    "B1": 24,
+    "A2": 86,
+    "B2": 24
+  },
+  "dockerCreateReduction": 0.7209,
+  "leftoverContainersAfterEachPass": {
+    "A1": 0,
+    "B1": 0,
+    "A2": 0,
+    "B2": 0
+  },
+  "peakIdleContainers": 3,
+  "peakSandboxMemoryBytes": 278642688,
+  "passWallMs": {
+    "A1": 486414,
+    "B1": 445701,
+    "A2": 360082,
+    "B2": 334869
+  },
+  "caseSavingMsA2vsB2": {
+    "all": {
+      "mean": 1051,
+      "ci90": [
+        410,
+        1693
+      ]
+    },
+    "C01_C10": {
+      "mean": 2017,
+      "ci90": [
+        603,
+        3431
+      ]
+    },
+    "C11_C24": {
+      "mean": 362,
+      "ci90": [
+        323,
+        400
+      ]
+    }
+  },
+  "caseSavingMsBothPairs": {
+    "mean": 1362,
+    "ci90": [
+      -219,
+      2944
+    ]
+  },
+  "latencyFlags": {
+    "flagged": [
+      "C07-1a0474919b9f4e86"
+    ],
+    "focusedRepeatC07Ms": {
+      "main": [
+        52977,
+        83546,
+        46484
+      ],
+      "branch": [
+        47690,
+        45818,
+        55734
+      ]
+    },
+    "focusedRepeatC05Ms": {
+      "main": [
+        41268,
+        40776,
+        41560
+      ],
+      "branch": [
+        40583,
+        46080,
+        49634
+      ]
+    },
+    "note": "single slow B1 sample; main reached 83.5 s on the same case in the repeat; host load average 25-28 throughout"
+  },
+  "judgeCalls": 0,
+  "modelCalls": 0,
+  "paidImageCalls": 0,
+  "providerSpendMicros": 0,
+  "defaultLiveResultChanged": false,
+  "rawFiles": "~/.gimpshop-tools/paid-receipts/warmtask/gate/"
+}

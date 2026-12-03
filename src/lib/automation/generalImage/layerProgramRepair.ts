@@ -2,7 +2,7 @@ import { encodeLinear } from '@/lib/marketplace/color';
 import { sliceDestinationRoi } from './detailTransfer';
 import { buildDamageSourceExclusion, detectDamage, dilateDamageMask, rgbDistance } from './damageDetectors';
 import { computeRasterDigest, LayerSourceRefusedError, type LayerProgramExecutionResult } from './layerProgramRunner';
-import { padPixelRect, previewNativeRoi, retainNativeRoi } from './nativeRoiExecution';
+import { NATIVE_ROI_MAX_PIXELS, padPixelRect, previewNativeRoi, retainNativeRoi } from './nativeRoiExecution';
 import { computePhotoPhysicsProfile } from './photoPhysicsProfile';
 import { isRemovalRequest } from './removalRequest';
 import { classifyCompetitionKind } from './sources/compete';
@@ -1292,6 +1292,7 @@ function damageBounds(mask: Uint8Array, roi: PixelRect): PixelRect | null {
 }
 
 export const FALLBACK_TRACE_PREFIX = '$fallback:';
+const WORKING_SURGICAL_ROI_MAX_PIXELS = 1_048_576;
 
 export type ScopedFallbackResult =
   | Readonly<{ outcome: 'not-applicable' }>
@@ -1323,7 +1324,8 @@ function prepareRemovalWitnessContext(
   if (native && !retained) return null;
   const roi = retained?.roi ?? patch.roi;
   const size = retained?.sourceSize ?? { width: raster.width, height: raster.height };
-  if (roi.width * roi.height > 262_144) return null;
+  const maxRoiPixels = native ? NATIVE_ROI_MAX_PIXELS : WORKING_SURGICAL_ROI_MAX_PIXELS;
+  if (roi.width * roi.height > maxRoiPixels) return null;
   const markCore = resolveGroundedMark(layer.where, atlas, native ? 'native-roi' : 'working', roi);
   if (!markCore?.some(Boolean)) return null;
   const shape = { width: roi.width, height: roi.height };
@@ -1377,12 +1379,10 @@ export async function repairLayerProgramDraft(
   const input = { source, draft: crop, authorizedWriteMask: allowed, markCore, sourceExclusion, sigmaFlat };
   const repaired = repairSurgicalDamage(input);
   if (!repaired.triggered) return null;
-  const nativeRollback = native && repaired.remaining.length > 0;
   const paid = repaired.paidRepair ? {
     roi, sourceSize: size, workingRoi: patch.roi, workingSource,
-    checkpoint: nativeRollback ? crop : repaired.raster, evidence: repaired.paidRepair,
+    checkpoint: repaired.raster, evidence: repaired.paidRepair,
   } : undefined;
-  if (nativeRollback) return paid ? { layerId: layer.id, execution, remaining: null, paid } : null;
   const finding = repaired.remaining[0];
   const remainingMask = !native && finding
     ? surgicalWriteMask(finding.defectSubMask, allowed, roi.width, roi.height) : null;
@@ -1394,14 +1394,21 @@ export async function repairLayerProgramDraft(
     ...(repaired.hardwareInventory ? { hardwareInventory: repaired.hardwareInventory } : {}),
     ...(repaired.throughInkRecoveredPixels ? { throughInkRecoveredPixels: repaired.throughInkRecoveredPixels } : {}),
   };
-  if (repaired.raster === crop) return { ...result, execution };
-
-  const nativeRoi = retainNativeRoi(size, roi, crop.data, repaired.raster, repaired.repairedMask);
-  const preview = native
-    ? previewNativeRoi({ ...patch.roi, roi: patch.roi, data: sliceDestinationRoi(raster, patch.roi) }, nativeRoi, raster, patch.alpha)
-    : repaired.raster;
-  return { ...result, execution: await appendSurgicalPatch(execution, patch.section, patch.roi, preview,
-    native ? new Uint8Array(patch.alpha.length) : repaired.repairedMask, nativeRoi, `$surgical:${layer.id}`) };
+  let next = execution;
+  if (repaired.raster !== crop) {
+    const nativeRoi = retainNativeRoi(size, roi, crop.data, repaired.raster, repaired.repairedMask);
+    const preview = native
+      ? previewNativeRoi({ ...patch.roi, roi: patch.roi, data: sliceDestinationRoi(raster, patch.roi) }, nativeRoi, raster, patch.alpha)
+      : repaired.raster;
+    next = await appendSurgicalPatch(execution, patch.section, patch.roi, preview,
+      native ? new Uint8Array(patch.alpha.length) : repaired.repairedMask, nativeRoi, `$surgical:${layer.id}`);
+  }
+  if (next !== execution) return { ...result, execution: next };
+  // An unresolved native finding has no working scope. Without a retained local write or paid
+  // evidence, a surgery result would suppress the removal fallback without providing a repair.
+  if (native && finding && !paid) return null;
+  // Nothing local was retained, so a paid repair starts from the draft Keep will replay.
+  return { ...result, ...(paid ? { paid: { ...paid, checkpoint: crop } } : {}), execution };
 }
 
 /**

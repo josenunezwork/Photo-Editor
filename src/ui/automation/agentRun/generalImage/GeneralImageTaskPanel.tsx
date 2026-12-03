@@ -45,6 +45,7 @@ import { Dialog } from '@/ui/primitives/Dialog';
 import { useFocusHandoffs } from '@/ui/automation/agentRun/workspace/focusHandoff';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ASK_AREA_COPY } from '@/ui/automation/agentRun/creative/partner/area/askAreaCopy';
+import { peekAskReference, takeAskReference } from '@/ui/automation/agentRun/creative/partner/askReferenceAttachmentState';
 import { acquireAskAreaEngineOverlay, beginAskAreaPendingRequest, cancelAskAreaPendingRequest, clearAskMarkedArea, setAskAreaToolMode, subscribeAskAreaPendingRequestComplete, toggleAskAreaToolMode, useActiveAskArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { GeneralImageRecovery, GeneralImageRequestContext } from './GeneralImageRecovery';
 import { GENERAL_IMAGE_RECOVERY_COPY as RECOVERY_COPY } from './generalImageRecoveryCopy';
@@ -285,7 +286,11 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   const paidExpressRequiresDisclosure = Boolean(
     expressSetup !== null && expressSetup.allowImageServices && expressSetup.maxImageCostMicros > 0,
   );
-  const reviewExpressAtSendCard = reviewBeforeSend || paidExpressRequiresDisclosure;
+  // An image attached to the Ask message that opened this panel joins as one reference, read once at mount. It always
+  // stops at the Send card, so the person sees it listed (unticked for any image service) before anything is sent.
+  const [askReferencePending] = useState(() => !collectionHandoff && !autoStartLocalUpscale && !localFrameCapture && initialGoal.trim() !== ''
+    && peekAskReference(useEditorStore.getState().document?.id ?? null, initialGoal) !== null);
+  const reviewExpressAtSendCard = reviewBeforeSend || paidExpressRequiresDisclosure || askReferencePending;
   const [expressActive, setExpressActive] = useState(expressSetup !== null && !reviewExpressAtSendCard);
   const expressStep = useRef<'pair' | 'capture' | 'start' | 'done'>('pair');
   // ADR 0097: the connection kept for this tab, or a token offered by the worker's own link, prefills pairing and checks
@@ -300,7 +305,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     && initialGoal.trim() !== ''
     && (
       (confirmFromAsk && !express && (offeredAddress !== null || (reviewExpressAtSendCard && expressSetup !== null)))
-      || (express && paidExpressRequiresDisclosure)
+      || (express && (paidExpressRequiresDisclosure || askReferencePending && expressSetup !== null))
     ),
   );
   const [cardPhotoUrl, setCardPhotoUrl] = useState<string | null>(null);
@@ -335,7 +340,8 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   const [expressNotice, setExpressNotice] = useState<string | null>(null);
   const [maxModelCostMicros, setMaxModelCostMicros] = useState(expressSetup?.maxModelCostMicros ?? DEFAULT_MODEL_ALLOWANCE_MICROS);
   const [allowance, setAllowance] = useState<number | null>(null);
-  const [loadingAsset, setLoadingAsset] = useState(false);
+  // Busy from the first render while an attached reference is read, so Send cannot outrun it.
+  const [loadingAsset, setLoadingAsset] = useState(askReferencePending);
   const [direction, setDirection] = useState('');
   const [upscaleFollowUpNotice, setUpscaleFollowUpNotice] = useState<string | null>(null);
   const [questionReferences, setQuestionReferences] = useState<Readonly<{ taskId: string; revision: number; assets: readonly GeneralImageAsset[] }> | null>(null);
@@ -843,6 +849,41 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
       if (mounted.current) setLoadingAsset(false);
     }
   }
+  /**
+   * The Ask attachment joins this request only: unlike a reference added here it is never remembered for the project
+   * and never ticked for the image service.
+   */
+  async function adoptAskReference(file: File) {
+    setLoadingAsset(true);
+    try {
+      const asset = await readAsset(file, 'reference');
+      if (!mounted.current) return;
+      if (!asset) { setError(COPY.decodeFailed); return; }
+      setAssets(previous => previous.length >= MAX_ASSETS
+        || previous.filter(item => item.role === 'reference').length >= GENERAL_IMAGE_APPROVED_REFERENCE_LIMITS.maxCount
+        ? previous : [...previous, asset]);
+      setError(null);
+    } catch {
+      if (mounted.current) setError(COPY.decodeFailed);
+    } finally {
+      if (mounted.current) setLoadingAsset(false);
+    }
+  }
+  const adoptedAskReference = useRef(false);
+  // Deferred one tick and cancelled by cleanup, so a development double-mount takes the attachment exactly once.
+  useEffect(() => {
+    if (!askReferencePending || adoptedAskReference.current) return undefined;
+    const timer = window.setTimeout(() => {
+      if (!mounted.current || adoptedAskReference.current) return;
+      adoptedAskReference.current = true;
+      const taken = takeAskReference(useEditorStore.getState().document?.id ?? null, initialGoal);
+      if (taken) void adoptAskReference(taken.file);
+      else setLoadingAsset(false);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  // Once per panel; each request from Ask mounts its own panel.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   async function capturePhoto(selection: 'ignore' | 'editable' | 'protected') {
     if (loadingAsset || (assets.length >= MAX_ASSETS && !assets.some(asset => asset.role === 'source'))) return;
     const request = new AbortController();
@@ -1236,6 +1277,8 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     servedContinueGoal.current = continueGoal.id;
     const text = continueGoal.goal.trim();
     if (!text) return;
+    // A kept task's follow-up cannot take a new image, so a message with one opens a fresh request that adopts it.
+    if (onContinueDeclined && peekAskReference(useEditorStore.getState().document?.id ?? null, text) !== null) { onContinueDeclined(text); return; }
     if (!continueGoal.send) { setDirection(text); return; }
     const controller = state.controller;
     const followupSession = generalImageFollowups(controller);

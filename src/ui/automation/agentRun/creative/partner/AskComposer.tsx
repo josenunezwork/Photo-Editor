@@ -1,11 +1,14 @@
 import { Tooltip, TooltipProvider } from '@/ui/primitives';
-import { ArrowUp, X } from 'lucide-react';
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
+import { ArrowUp, ImagePlus, X } from 'lucide-react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type ReactNode, type Ref } from 'react';
 import { CREATIVE_ASSIGNMENT_LIMITS_V1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { ASK_SHORT_CHROME } from './AskWorkspaceFrame';
 import { askKeyTitle } from '@/lib/shell/askKeys';
 import { shortcutDisplayLabel } from '@/lib/shell/keymap';
 import { ASK_CONTROL_CLASS, ASK_COPY, ASK_PRIMARY_CLASS, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, askCharacterCount, askComposerLabel } from './askCopy';
+import { dimensionText } from '@/lib/shell/copyFormat';
+import { useEditorStore } from '@/state/editorStore';
+import { ASK_REFERENCE_ATTACHMENT_COPY, clearAskReference, handoffAskReferenceOnSubmit, readAskReferenceImageDimensions, stageAskReference, useStagedAskReference } from './askReferenceAttachmentState';
 
 export interface AskComposerProps {
   readonly text: string;
@@ -32,6 +35,21 @@ export interface AskComposerProps {
    * goes out once sending is available again, as long as the words are unchanged and the wait stays short.
    */
   readonly holdSendWhileReloading?: boolean;
+  /**
+   * The photo a reference image is attached for. Left out, it is the open document; null offers no attachment.
+   */
+  readonly documentId?: string | null;
+}
+
+/** The first image file the person handed over; text, links and other files are never read. */
+function firstImageFile(transfer: Pick<DataTransfer, 'files' | 'items'> | null | undefined): File | null {
+  for (const file of Array.from(transfer?.files ?? [])) if (file.type.startsWith('image/')) return file;
+  for (const item of Array.from(transfer?.items ?? [])) {
+    if (item.kind !== 'file' || !item.type.startsWith('image/')) continue;
+    const file = item.getAsFile();
+    if (file) return file;
+  }
+  return null;
 }
 
 /** A held send expires so a late recovery never sends words the person has moved on from. */
@@ -39,10 +57,60 @@ export const ASK_HELD_SEND_MS = 5000;
 
 /** This component never becomes read-only merely because work is pending. */
 export function AskComposer({ text, continuation, requestHistory, requestSessionId, submitLabel, canSubmit, disabledReason, reasonId, onChange, onSubmit,
-  onClear, composing: compositionActive, onCompositionChange, inputRef, primary = true, estimate, areaControls, areaTools, holdSendWhileReloading = false }: AskComposerProps) {
+  onClear, composing: compositionActive, onCompositionChange, inputRef, primary = true, estimate, areaControls, areaTools, holdSendWhileReloading = false, documentId }: AskComposerProps) {
   const id = useId();
   const composing = useRef(false);
   const fieldRef = useRef<HTMLTextAreaElement | null>(null);
+  const openDocumentId = useEditorStore(state => state.document?.id ?? null);
+  const attachDocumentId = documentId === undefined ? openDocumentId : documentId;
+  const attached = useStagedAskReference(attachDocumentId);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  // Reading an image's size is asynchronous; a send, a removal or another photo in the meantime wins over it.
+  const attachSequence = useRef(0);
+  const attachDocument = useRef(attachDocumentId);
+  attachDocument.current = attachDocumentId;
+  const previousAttachDocument = useRef(attachDocumentId);
+  useEffect(() => {
+    const previous = previousAttachDocument.current;
+    previousAttachDocument.current = attachDocumentId;
+    if (previous !== null && previous !== attachDocumentId) { attachSequence.current += 1; clearAskReference(previous); }
+  }, [attachDocumentId]);
+  const attachImage = (file: File | null) => {
+    const target = attachDocumentId;
+    if (!file || target === null || composing.current || compositionActive || !file.type.startsWith('image/')) return;
+    const sequence = ++attachSequence.current;
+    void readAskReferenceImageDimensions(file).then(size => {
+      if (!size || attachSequence.current !== sequence || attachDocument.current !== target) return;
+      stageAskReference(target, { file, name: file.name || 'image', width: size.width, height: size.height });
+    });
+  };
+  const removeAttachment = () => {
+    attachSequence.current += 1;
+    if (attachDocumentId !== null) clearAskReference(attachDocumentId);
+    fieldRef.current?.focus({ preventScroll: true });
+  };
+  const pasteImage = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    if (attachDocumentId === null) return;
+    const data = event.clipboardData;
+    // Copying from a spreadsheet or a document also puts a picture of it on the clipboard; words win there.
+    if (Array.from(data?.types ?? []).includes('text/plain') && (data?.getData('text/plain') ?? '').length > 0) return;
+    const file = firstImageFile(data);
+    if (!file) return;
+    event.preventDefault();
+    attachImage(file);
+  };
+  // Over the composer a drop is an attachment, never a new document and never a link to fetch.
+  const dragOver = (event: DragEvent<HTMLFormElement>) => {
+    if (attachDocumentId === null) return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  const dropImage = (event: DragEvent<HTMLFormElement>) => {
+    if (attachDocumentId === null) return;
+    event.preventDefault();
+    event.stopPropagation();
+    attachImage(firstImageFile(event.dataTransfer));
+  };
   const recalled = useRef<{ index: number; text: string } | null>(null);
   const requestCount = requestHistory.length;
   const latestRequest = requestHistory[requestCount - 1];
@@ -71,6 +139,8 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     heldSend.current = null;
     recalled.current = null;
     setSent(true);
+    attachSequence.current += 1;
+    handoffAskReferenceOnSubmit(attachDocumentId, text);
     onSubmit();
     fieldRef.current?.focus({ preventScroll: true });
   };
@@ -85,7 +155,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
   const describedReason = reasonId ?? (disabledReason ? `${id}-reason` : null);
   const sendReason = compositionActive ? ASK_REQUEST_DRAFT_REFUSAL_COPY.composing : disabledReason ?? (!text.trim() ? ASK_COPY.writeRequest : !canSubmit ? ASK_REFUSAL_COPY.busy : null);
   return <form className={`grid min-w-0 grid-cols-[minmax(0,1fr)] shrink-0 gap-2 border-t border-border bg-panel px-3 pt-3 [padding-bottom:max(0.75rem,env(safe-area-inset-bottom))] ${ASK_SHORT_CHROME.stackGap} ${ASK_SHORT_CHROME.padTop}`}
-    onSubmit={(event) => { event.preventDefault(); submit(); }}>
+    onSubmit={(event) => { event.preventDefault(); submit(); }} onDragOver={dragOver} onDrop={dropImage}>
     {/* The label keeps naming the field for assistive technology at every height; a
         short viewport just stops spending a visible line on it, and the placeholder
         carries the same words. The textarea also carries the SAME sentence as its
@@ -94,11 +164,20 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
         this surface, and the field may never be the anonymous control. */}
     <label className={`text-[13px] font-medium text-primary ${ASK_SHORT_CHROME.hideLine}`} htmlFor={id}>{askComposerLabel(continuation)}</label>
     {areaControls ?? null}
+    {attached ? <div className="flex min-w-0" data-ask-reference-pill-row="true">
+      <span data-ask-reference-pill="true" className="inline-flex min-h-6 min-w-0 max-w-full items-center gap-1.5 rounded-full border border-border bg-panel-raised py-0.5 pl-2.5 pr-1 text-[12px] leading-4 text-primary">
+        <span className="min-w-0 truncate font-medium" title={attached.name}>{attached.name}</span>
+        {attached.width > 0 && attached.height > 0 ? <span className="numeric shrink-0 text-[11px] text-secondary">{dimensionText(attached.width, attached.height)}</span> : null}
+        <button type="button" data-ask-reference-remove="true" aria-label={ASK_REFERENCE_ATTACHMENT_COPY.remove(attached.name)} title={ASK_REFERENCE_ATTACHMENT_COPY.remove(attached.name)}
+          disabled={compositionActive} onClick={() => { if (!composing.current) removeAttachment(); }}
+          className="focus-ring ask-focus-ring inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-secondary hover:bg-hover hover:text-primary disabled:opacity-50"><X size={12} aria-hidden="true" /></button>
+      </span>
+    </div> : null}
     <div className="relative" data-ask-composer-row="true">
     <textarea id={id} ref={bindInput} rows={1} data-ask-composer="true" data-creative-session-composer="true" aria-label={askComposerLabel(continuation)}
       className={`focus-ring ask-focus-ring min-h-[54px] max-h-[122px] w-full resize-none overflow-y-auto rounded border border-control bg-input pl-3 pr-16 py-4 text-[13px] leading-5 text-primary placeholder:text-muted`}
       aria-describedby={[showHint ? `${id}-hint` : null, describedReason].filter(Boolean).join(' ') || undefined}
-      maxLength={CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters} value={text}
+      maxLength={CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters} value={text} onPaste={pasteImage}
       placeholder={ASK_COPY.composerExample}
       onChange={(event) => { recalled.current = null; onChange(event.currentTarget.value); }}
       onCompositionStart={() => { composing.current = true; onCompositionChange(true); }}
@@ -145,8 +224,15 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
       <p id={showHint ? `${id}-hint` : undefined} aria-hidden={!showHint || undefined}
         className="min-h-[1.5em] min-w-0 flex-1 truncate text-[11px] leading-4 text-muted">{showHint ? ASK_COPY.shortcut : null}</p>
       {text.length >= CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters - 200 ? <span aria-hidden="true" className="numeric shrink-0 text-[11px] text-muted">{askCharacterCount(text.length, CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters)}</span> : null}
-      <div className={`flex h-8 shrink-0 items-center justify-end gap-1 ${areaTools ? '' : 'w-8'}`}>
+      <div className={`flex h-8 shrink-0 items-center justify-end gap-1 ${areaTools || attachDocumentId !== null ? '' : 'w-8'}`}>
         {areaTools ?? null}
+        {attachDocumentId !== null ? <>
+          <input ref={fileInputRef} type="file" accept="image/*" tabIndex={-1} aria-hidden="true" className="sr-only"
+            onChange={event => { const file = event.currentTarget.files?.[0] ?? null; event.currentTarget.value = ''; attachImage(file); }} />
+          <button type="button" data-ask-attach-reference="true" aria-label={ASK_REFERENCE_ATTACHMENT_COPY.attach} title={ASK_REFERENCE_ATTACHMENT_COPY.attachTooltip}
+            className="focus-ring ask-focus-ring inline-flex h-8 w-8 items-center justify-center rounded text-secondary hover:bg-hover disabled:opacity-50"
+            disabled={compositionActive} onClick={() => { if (!composing.current) fileInputRef.current?.click(); }}><ImagePlus size={14} aria-hidden="true" /></button>
+        </> : null}
         {text.length > 0 ? <button className="focus-ring inline-flex h-8 w-8 items-center justify-center rounded text-secondary hover:bg-hover disabled:opacity-50"
           type="button" aria-label={ASK_COPY.clearUnsentWords} title={ASK_COPY.clearUnsentWords} disabled={compositionActive}
           onClick={event => { if (!composing.current) onClear(event.currentTarget); }}><X size={14} aria-hidden="true" /></button> : null}
