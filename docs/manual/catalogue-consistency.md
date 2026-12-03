@@ -4,8 +4,10 @@ Default grouping follows [ADR 0155](../adr/0155-catalogue-tone-within-product-gr
 SKU file names such as `ABC123_1.jpg` and `ABC123_2.jpg` take precedence, followed by the
 relative parent folder. Other files at the input root are measured individually.
 The commands leave originals untouched and run offline. Ordinary 8-bit sRGB PNG and JPEG files
-use the Node decoder. CMYK JPEGs, LUT-based ICC profiles and 16-bit PNGs use the installed local
-Chromium colour-managed decoder.
+use the Node decoder. CMYK JPEGs with an embedded ICC profile use local Python 3 with
+Pillow and LittleCMS, with all image data passed in memory over pipes. RGB LUT-based
+ICC profiles and 16-bit PNGs use the installed local Chromium colour-managed decoder.
+Create a fresh consistency report before fixing CMYK photos previously measured with Chromium.
 
 ```sh
 npm run catalogue:consistency -- --input /catalogue/products --out /catalogue/review \

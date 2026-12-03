@@ -53,7 +53,8 @@ decoding images, starting workers or creating output. `planned` means a file
 passed these prechecks. Its contents and the look’s image checks are evaluated in
 the real run. Supply the same optional flags on both commands.
 
-The run reads PNG, JPEG and WebP. Symlinks, unsupported files and photos that fail
+The run reads PNG, JPEG and WebP. CMYK JPEGs need an embedded ICC profile and
+local Python 3 with Pillow and LittleCMS. Symlinks, unsupported files and photos that fail
 checks get `needs-check` rows and processing continues. The command uploads no
 photos and sends no provider requests. A look that needs a subject can use the
 installed local SAM runtime. The optional local IS-Net fallback can download its
