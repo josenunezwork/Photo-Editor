@@ -33,6 +33,7 @@ import { askSourceRefusalCopy, ASK_COPY, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS
 import { ASK_AREA_COPY } from '@/ui/automation/agentRun/creative/partner/area/askAreaCopy';
 import { beginAskAreaPendingRequest, completeAskAreaMarkedGesture, getAskAreaRawState, resetAskAreaState } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { GENERAL_IMAGE_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCopy';
+import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCanvasResultCopy';
 import { GENERAL_IMAGE_SETUP_COPY } from '@/ui/automation/agentRun/generalImage/generalImageSetupCopy';
 import type { CreativeAssignmentInputContextV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { DemonstrationWorkspaceControllerV1 } from '@/ui/automation/agentRun/creative/partner/demonstration/demonstrationWorkspaceController';
@@ -40,6 +41,7 @@ import { demonstrationWorkspaceFixtureV1 } from '@/ui/automation/agentRun/creati
 import { TASTE_COPY } from '@/ui/automation/agentRun/creative/partner/taste/tasteCopy';
 import { DEMONSTRATION_RANGE_COPY } from '@/ui/automation/agentRun/creative/partner/demonstration/demonstrationRangeCopy';
 import { FOLLOW_THIS_EDIT_COPY } from '@/ui/automation/agentRun/creative/partner/demonstration/followThisEditCopy';
+import type { GeneralImageTaskHostProps } from '@/ui/automation/agentRun/generalImage/GeneralImageTaskHost';
 import type { EngineConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import type { AskDraft, AskProgressiveDisplay } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import { seriesDraftManifestFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
@@ -61,12 +63,17 @@ const actions = vi.hoisted(() => ({ createCreativePartnerSession: vi.fn(), openF
   generalImage: { capture: vi.fn(async () => null) } }));
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useCanvasActions: () => actions }));
 vi.mock('@/ui/automation/agentRun/generalImage/GeneralImageTaskHost', () => ({
-  GeneralImageTaskHost: ({ initialGoal, express, revealAddress, reviewBeforeSend }: { initialGoal: string; express?: boolean; revealAddress?: boolean; reviewBeforeSend?: boolean }) =>
-    <div data-testid="engine-task" data-express={String(!!express)} data-reveal-address={String(!!revealAddress)} data-review-before-send={String(!!reviewBeforeSend)}>{initialGoal}</div>,
+  GeneralImageTaskHost: ({ initialGoal, express, revealAddress, reviewBeforeSend, onComplete, continueGoal }: GeneralImageTaskHostProps) =>
+    <div data-testid="engine-task" data-continue-goal={continueGoal ? JSON.stringify(continueGoal) : ""} data-express={String(!!express)} data-reveal-address={String(!!revealAddress)} data-review-before-send={String(!!reviewBeforeSend)}>{initialGoal}{engineEntry.exposeKeep ? <button onClick={() => {
+      const history = useEditorStore.getState().history;
+      const before = { undo: [...history.undoStack], redo: [...history.redoStack] };
+      commitAskTestLayer();
+      onComplete?.({ outcome: 'kept', before, layerId: useEditorStore.getState().activeLayerId! });
+    }}>Keep engine test result</button> : null}</div>,
 }));
 
 // The real entry, with every express and open request the host hands it recorded.
-const engineEntry = vi.hoisted(() => ({ express: new Set<number>(), open: new Set<number>() }));
+const engineEntry = vi.hoisted(() => ({ express: new Set<number>(), open: new Set<number>(), exposeKeep: false }));
 vi.mock('@/ui/automation/agentRun/generalImage/GeneralImageTaskEntry', async importOriginal => {
   const actual = await importOriginal<typeof import('@/ui/automation/agentRun/generalImage/GeneralImageTaskEntry')>();
   return { GeneralImageTaskEntry: (props: Parameters<typeof actual.GeneralImageTaskEntry>[0]) => {
@@ -117,7 +124,7 @@ afterEach(() => {
   useProjectContextHandoffStore.setState({ pending: null, assignmentOccupied: false });
   useAskWorkspaceDraftStore.setState({ pending: null, composerOccupied: false });
   vi.clearAllMocks();
-  engineEntry.express.clear(); engineEntry.open.clear();
+  engineEntry.express.clear(); engineEntry.open.clear(); engineEntry.exposeKeep = false;
   engineConnection.state = { phase: 'found', worker: null };
   useEditorStore.setState({ document: null, hubOpen: false });
   // Each test's photo starts at its own History baseline; Keeps from another test are not beneath it.
@@ -3322,4 +3329,139 @@ it('keeps Editor Ask scoped to This Photo even when a project tile left a 1-phot
   expect(within(header).queryByText(ASK_SET_REVIEW_COPY.selectionScopeHint(project.name, 1))).toBeNull();
   expect(rendered.container.querySelector('[data-ask-set-start]')).toBeNull();
   expect(rendered.container.querySelector('[data-ask-project-set-hint]')).toBeNull();
+});
+
+
+it.each([false, true])('typed undo removes a non-upscale Engine Keep (later manual layer: %s)', async laterLayer => {
+  const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
+  const { dispatch } = sessionFixture();
+  engineEntry.exposeKeep = true;
+  const photo = createBlankDocument(9, 5, 'Product');
+  act(() => {
+    useEditorStore.setState({ document: photo });
+    generalImageSessionSetup.set({ pairingAddress: 'pair', sharePreviews: true, maxModelCostMicros: 900_000, pace: 'until-accepted', allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null });
+  });
+  try {
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
+    // An earlier on-device turn puts Ask's thread on screen, where its own Kept row would show beside the engine's.
+    const first = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+    fireEvent.change(first, { target: { value: 'Warmer' } });
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+    await waitFor(() => expect(dispatch).toHaveBeenCalledTimes(1));
+    const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+    fireEvent.change(composer, { target: { value: 'Put it on a beach' } });
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Keep engine test result' }));
+    expect(useEditorStore.getState().document!.layers).toHaveLength(2);
+    // One Kept row with one Undo: the engine's own receipt, not a second copy from Ask.
+    expect(document.querySelectorAll('[data-general-image-completion="kept"]')).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: RESULT_COPY.undo })).toHaveLength(1);
+    expect(document.querySelector('[data-ask-kept-undo]')).toBeNull();
+    const engineLayer = useEditorStore.getState().activeLayerId;
+    if (laterLayer) act(() => useEditorStore.getState().addLayer({ name: 'Manual' }));
+    const box = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+    fireEvent.change(box, { target: { value: 'undo that' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    if (laterLayer) {
+      expect(useEditorStore.getState().document!.layers.some(layer => layer.id === engineLayer)).toBe(true);
+      expect(useEditorStore.getState().document!.layers).toHaveLength(3);
+    } else {
+      await waitFor(() => expect(useEditorStore.getState().document!.layers).toHaveLength(1));
+      expect(useEditorStore.getState().document!.layers).toEqual(photo.layers);
+      expect(await screen.findByText(ASK_COPY.replyUndone)).toBeTruthy();
+      // Ask's reply is the one "Undone." line; the engine's receipt does not repeat it.
+      expect(document.querySelector('[data-general-image-completion]')).toBeNull();
+    }
+  } finally { generalImageSessionSetup.clear(); }
+});
+
+
+it.each([true, false])('routes Ask follow-ups to its live Engine Keep (setup: %s)', async remembered => {
+  const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
+  sessionFixture();
+  engineEntry.exposeKeep = true;
+  act(() => {
+    useEditorStore.setState({ document: createBlankDocument(9, 5, 'Product') });
+    generalImageSessionSetup.set({ pairingAddress: 'pair', sharePreviews: true, maxModelCostMicros: 900_000, pace: 'until-accepted', allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null });
+  });
+  try {
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
+    const submit = async (words: string) => {
+      const box = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+      fireEvent.change(box, { target: { value: words } });
+      fireEvent.keyDown(box, { key: 'Enter' });
+    };
+    await submit('Put it on a beach');
+    const host = await screen.findByTestId('engine-task');
+    fireEvent.click(screen.getByRole('button', { name: 'Keep engine test result' }));
+    if (!remembered) act(() => generalImageSessionSetup.clear());
+    await submit('Make the logo smaller');
+    await waitFor(() => expect(host.dataset.continueGoal).toBe(JSON.stringify({ id: 1, goal: 'Make the logo smaller', send: remembered })));
+    expect(host.closest('[hidden]')).toBeNull();
+    expect(screen.getByTestId('engine-task')).toBe(host);
+    expect(engineEntry.express.size).toBe(1);
+    expect(engineEntry.open.size).toBe(0);
+  } finally { generalImageSessionSetup.clear(); }
+});
+
+
+it('keeps an on-device follow-up local after a live Engine Keep', async () => {
+  const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
+  const { dispatch } = sessionFixture();
+  engineEntry.exposeKeep = true;
+  act(() => {
+    useEditorStore.setState({ document: createBlankDocument(9, 5, 'Product') });
+    generalImageSessionSetup.set({ pairingAddress: 'pair', sharePreviews: true, maxModelCostMicros: 900_000, pace: 'until-accepted', allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null });
+  });
+  try {
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
+    const submit = async (words: string) => {
+      const box = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+      fireEvent.change(box, { target: { value: words } });
+      fireEvent.keyDown(box, { key: 'Enter' });
+    };
+    await submit('Put it on a beach');
+    const host = await screen.findByTestId('engine-task');
+    fireEvent.click(screen.getByRole('button', { name: 'Keep engine test result' }));
+    await submit('Warmer');
+    await waitFor(() => expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'submit', text: 'Warmer' })));
+    expect(host.dataset.continueGoal).toBe('');
+    expect(host.closest('[hidden]')).not.toBeNull();
+    expect(engineEntry.express.size).toBe(1);
+  } finally { generalImageSessionSetup.clear(); }
+});
+
+
+it('undoes only the newer Ask Keep after an Engine Keep', async () => {
+  const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
+  const live = liveSessionFixture();
+  act(() => live.publish(unboundView()));
+  engineEntry.exposeKeep = true;
+  act(() => {
+    useEditorStore.setState({ document: createBlankDocument(9, 5, 'Product') });
+    generalImageSessionSetup.set({ pairingAddress: 'pair', sharePreviews: true, maxModelCostMicros: 900_000, pace: 'until-accepted', allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null });
+  });
+  try {
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
+    const box = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+    fireEvent.change(box, { target: { value: 'Put it on a beach' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Keep engine test result' }));
+    const engineLayers = useEditorStore.getState().document!.layers;
+    const draft = await creativeAssignmentCheckedViewFixtureV1();
+    vi.mocked(live.session.keep).mockImplementation(async review => {
+      const historyCommand = commitAskTestLayer();
+      live.publish({ ...draft, viewRevision: draft.viewRevision + 1, execution: 'idle', decision: null,
+        publication: 'committed', publicationReview: null, displayedFrame: null, currentDraft: null,
+        presentation: 'live-document', announcement: { id: 'native-kept', code: 'committed' } });
+      return { code: 'committed', reviewId: review.reviewId, branchId: review.branchId, anchor: {} as never, historyCommand };
+    });
+    act(() => live.publish(draft));
+    fireEvent.click(await screen.findByRole('button', { name: ASK_COPY.keep }));
+    await waitFor(() => expect(useEditorStore.getState().document!.layers).toHaveLength(3));
+    const composer = await screen.findByRole('textbox');
+    fireEvent.change(composer, { target: { value: 'undo that' } });
+    fireEvent.keyDown(composer, { key: 'Enter' });
+    await waitFor(() => expect(useEditorStore.getState().document!.layers).toEqual(engineLayers));
+  } finally { generalImageSessionSetup.clear(); }
 });

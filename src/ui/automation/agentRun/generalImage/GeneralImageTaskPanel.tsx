@@ -96,6 +96,8 @@ import { GENERAL_IMAGE_FEASIBILITY_COPY } from '@/lib/automation/generalImage/fe
 
 export interface GeneralImageTaskPanelProps {
   readonly initialGoal: string;
+  readonly continueGoal?: Readonly<{ id: number; goal: string; send: boolean }> | null;
+  readonly onContinueDeclined?: (goal: string) => void;
   readonly initialPairingAddress?: string;
   /** Pair, capture and start with the page session's remembered setup instead of showing the form. */
   readonly express?: boolean;
@@ -208,7 +210,8 @@ function writeTaskDetailsOpen(open: boolean): void {
 
 // ── 2. Task panel ────────────────────────────────────────
 
-export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '', express = false, revealAddress = false, collectionHandoff = null, onBackToCollection, projectId: initialProjectId = null, projects = [], onClose, onComplete, onTryOnDevice, onRepeatInProject, onEditCollection, pairWorker, readAsset, captureCurrentPhoto, createLocalUpscaleController, autoStartLocalUpscale = false, localFrameCapture, onLocalUpscaleChange, confirmFromAsk = false, reviewBeforeSend = false, previewPhoto, renderQuickVersion, countRememberedEdits, clearProjectRememberedEdits }: GeneralImageTaskPanelProps) {
+export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDeclined, initialPairingAddress = '', express = false, revealAddress = false, collectionHandoff = null, onBackToCollection, projectId: initialProjectId = null, projects = [], onClose, onComplete, onTryOnDevice, onRepeatInProject, onEditCollection, pairWorker, readAsset, captureCurrentPhoto, createLocalUpscaleController, autoStartLocalUpscale = false, localFrameCapture, onLocalUpscaleChange, confirmFromAsk = false, reviewBeforeSend = false, previewPhoto, renderQuickVersion, countRememberedEdits, clearProjectRememberedEdits }: GeneralImageTaskPanelProps) {
+  const servedContinueGoal = useRef<number | null>(null);
   const [dismissed, setDismissed] = useState(false);
   const [collectionContextActive, setCollectionContextActive] = useState(true);
   // The working view is the image, one status line and the actions; everything else is one remembered disclosure.
@@ -1228,6 +1231,28 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       setLiveAnnouncement(outcome === 'started' ? COPY.directionStartedNotice : outcome === 'replaced' ? COPY.directionReplacedNotice : COPY.directionQueuedNotice);
     }
   }
+  useEffect(() => {
+    if (!continueGoal || servedContinueGoal.current === continueGoal.id) return;
+    servedContinueGoal.current = continueGoal.id;
+    const text = continueGoal.goal.trim();
+    if (!text) return;
+    if (!continueGoal.send) { setDirection(text); return; }
+    const controller = state.controller;
+    const followupSession = generalImageFollowups(controller);
+    const current = controller?.getSnapshot();
+    const followup = followupSession?.snapshot();
+    const minimumModelCost = state.worker?.modelRouting.routine.maxCostMicrosPerCall ?? 1;
+    if (!followupSession || !followup || followup.count === 0 || followup.busy || current?.phase !== 'published'
+      || followup.remainingModelCostMicros < minimumModelCost || continuationDisabledReason !== null
+      || allowImageServices && imageService && !generalImageCandidateCostFits(1, imageService.maxCostMicrosPerCall, followup.remainingImageCostMicros)) {
+      onContinueDeclined?.(text);
+      return;
+    }
+    setDirection('');
+    void followupSession.send(text);
+  // Each request id owns one send against the mounted task's current allowance and publication.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [continueGoal]);
   async function resume(text: string | null) {
     const controller = state.controller;
     if (!controller || state.view?.transitionPending) return;

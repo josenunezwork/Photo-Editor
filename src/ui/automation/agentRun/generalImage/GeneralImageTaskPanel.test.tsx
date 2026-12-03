@@ -15,6 +15,7 @@ import type { OpenCollectionIndividualSourceResult } from '@/lib/automation/gene
 import { GENERAL_IMAGE_COLLECTION_INDIVIDUAL_COPY as INDIVIDUAL_COPY, collectionIndividualRequestGoal } from './generalImageCollectionIndividualCopy';
 import type { OpenCollectionLearningSourceResult } from '@/lib/automation/generalImage/collection/collectionLearningTypes';
 import { GENERAL_IMAGE_COLLECTION_LEARNING_COPY as LEARNING_COPY, collectionLearningRequestGoal } from './generalImageCollectionLearningCopy';
+import { createGeneralImageFollowupController, generalImageFollowups } from '@/automationRuntime/generalImage/generalImageFollowupController';
 import { GeneralImageTaskPanel } from './GeneralImageTaskPanel';
 import { GENERAL_IMAGE_FAILURE_CARD_COPY as FAILURE_COPY } from './generalImageFailureCardCopy';
 import * as exportFiles from '@/lib/export/encode';
@@ -2218,4 +2219,71 @@ it('defers background Enhanced upgrade while hovering Keep, switches cleanly on 
     workspace.remove();
     act(() => useEditorStore.setState({ document: null }));
   }
+});
+
+
+describe('kept Ask continuation', () => {
+  it.each(['send', 'draft', 'model-spent', 'image-spent'] as const)('serves one continuation: %s', async mode => {
+    const photo = createBlankDocument(1, 1, 'Photo');
+    act(() => { useEditorStore.setState({ document: photo }); useEditorStore.getState().clearHistory(); });
+    const binding = { documentId: photo.id, revision: 1, generation: 1 };
+    const original = { ...source, rgbaBase64: 'AAAA/w==' };
+    const edited = { ...source, rgbaBase64: '/wAA/w==' };
+    const start = vi.fn();
+    const create = vi.fn(() => {
+      const task = liveController(idle);
+      task.controller.start = vi.fn(async input => {
+        start(input);
+        task.setView({ ...idle, taskId: 'kept-test', source: original, phase: 'ready', goal: input.goal,
+          modelCostMicros: mode === 'model-spent' ? 900_000 : 0,
+          imageCostMicros: mode === 'image-spent' ? 250_000 : 0,
+          candidates: [{ ...candidate, pixels: edited }], selectedCandidateId: candidate.id });
+      });
+      task.controller.keep = vi.fn(async () => {
+        useEditorStore.getState().addLayer({ name: 'Engine result' });
+        return { status: 'published' as const, historyEntryId: 'keep', layerId: useEditorStore.getState().activeLayerId!, form: 'replacement' as const, binding, sourceKey: 'kept' };
+      });
+      return task.controller;
+    });
+    const wrapper = createGeneralImageFollowupController(create, {
+      capture: vi.fn(async () => ({ asset: edited, binding: { ...binding, revision: 2 }, sourceKey: 'kept' })),
+      publish: vi.fn(async publication => {
+        useEditorStore.getState().addLayer({ name: 'Engine result' });
+        return { status: 'published' as const, historyEntryId: 'keep', layerId: useEditorStore.getState().activeLayerId!, form: publication.form, binding, sourceKey: 'kept' };
+      }),
+    }, worker.modelRouting.routine.maxCostMicrosPerCall);
+    await wrapper.start({ goal: 'Replace the logo', assets: [original], binding, sourceKey: 'original', sharePreviews: true,
+      maxModelCostMicros: 900_000, maxImageCostMicros: 250_000 });
+    const followups = generalImageFollowups(wrapper)!;
+    const send = vi.spyOn(followups, 'send');
+    const onContinueDeclined = vi.fn();
+    const props = { initialGoal: 'Replace the logo', onClose: vi.fn(), pairWorker: vi.fn(async () => ({ controller: wrapper, status: mode === 'image-spent' ? serviceWorker : worker })),
+      readAsset: vi.fn(async () => original), captureCurrentPhoto: vi.fn(async () => ({ asset: original, binding, sourceKey: 'original' })), onContinueDeclined };
+    const { rerender } = render(<TooltipProvider><GeneralImageTaskPanel {...props} /></TooltipProvider>);
+    fireEvent.change(screen.getByLabelText(SETUP_COPY.pairingAddress), { target: { value: 'pair' } });
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
+    fireEvent.click(await screen.findByRole('button', { name: COPY.keep }));
+    await waitFor(() => expect(wrapper.getSnapshot().phase).toBe('published'));
+    expect(followups.snapshot().count).toBe(1);
+    const previousPasses = start.mock.calls.length;
+    const previousCreates = create.mock.calls.length;
+    const continueGoal = { id: 1, goal: 'Make the logo smaller', send: mode !== 'draft' };
+    rerender(<TooltipProvider><GeneralImageTaskPanel {...props} continueGoal={continueGoal} /></TooltipProvider>);
+    if (mode === 'send') {
+      await waitFor(() => expect(send).toHaveBeenCalledExactlyOnceWith(continueGoal.goal));
+      expect(onContinueDeclined).not.toHaveBeenCalled();
+      expect(document.querySelector('[data-general-image-send-card]')).toBeNull();
+    } else {
+      if (mode === 'draft') {
+        expect((document.getElementById('general-image-direction') as HTMLInputElement).value).toBe(continueGoal.goal);
+        expect(onContinueDeclined).not.toHaveBeenCalled();
+      } else expect(onContinueDeclined).toHaveBeenCalledExactlyOnceWith(continueGoal.goal);
+      expect(send).not.toHaveBeenCalled();
+      expect(start).toHaveBeenCalledTimes(previousPasses);
+      expect(create).toHaveBeenCalledTimes(previousCreates);
+    }
+    rerender(<TooltipProvider><GeneralImageTaskPanel {...props} continueGoal={{ ...continueGoal }} /></TooltipProvider>);
+    expect(send).toHaveBeenCalledTimes(mode === 'send' ? 1 : 0);
+    wrapper.dispose();
+  });
 });
