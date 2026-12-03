@@ -154,7 +154,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/engine/ops/presets.ts',
 ] as const;
 // Saved Looks bind source decoding and rendering so proof from different input pixels cannot qualify an output.
-export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = 'b4ebe0a755314318088f2b113af1e9d344535c5ac4245b4980d264fc54405278';
+export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = '085ba612bc8f2a8d6c7b48a8d2ca26b696d4f9f43837b3bff3c053dc78777c53';
 const LEGACY_IMPLEMENTATION_DIGEST = 'a67441a9fa44cdf9e23867eec8d1cf1ac85ffff0b5dbcdd0ee4fa5862f1cb679';
 const LEGACY_REFERENCE_TONE_DESCRIPTION = 'Frozen comparable-product or neutral-reference target, source-bound evidence, bounded EV and native effect nodes.';
 const LEGACY_SHADOW_DESCRIPTION = 'Retain grounded contact shadow or remove it; no invented shadow.';

@@ -68,9 +68,14 @@ export interface MethodRunRow {
   readonly fallback?: CatalogueFramingFallback;
   readonly outputWidth?: number;
   readonly outputHeight?: number;
-  /** Fraction of the output spanned by the product's limiting axis after a keep-size retry. */
+  /** Fraction of the output spanned by the product's limiting axis when kept at native size. */
   readonly outputFill?: number;
+  readonly keptOwnSize?: true;
   readonly processingMs?: number;
+}
+
+function countOwnSizeWrites(rows: readonly MethodRunRow[]) {
+  return rows.filter(row => row.status === 'written' && row.keptOwnSize === true).length;
 }
 
 const RETRYABLE_METHOD_FAILURES = new Set([
@@ -300,8 +305,11 @@ export async function openCompletedMethodRun(options: Pick<MethodRunOptions, 'in
   const rows = entries.map(source => previous.get(source)!);
   const written = rows.filter(row => row.status === 'written').length;
   const needsCheck = rows.length - written;
+  const ownSizeCountMatches = receipt.keptOwnSize === undefined
+    ? rows.every(row => row.keptOwnSize === undefined)
+    : receipt.keptOwnSize === countOwnSizeWrites(rows);
   if (receipt.count !== rows.length || receipt.written !== written || receipt.needsCheck !== needsCheck
-    || JSON.stringify(receipt.rows) !== JSON.stringify(rows)) {
+    || !ownSizeCountMatches || JSON.stringify(receipt.rows) !== JSON.stringify(rows)) {
     throw new Error('The method receipt does not match its journal.');
   }
   return {
@@ -332,7 +340,7 @@ function thresholdDistance(result: MethodWorkResult, invocation: Awaited<ReturnT
   return distance;
 }
 async function methodReportArtifacts(input: string, destination: string,
-  receipt: { readonly methodDigest: string; readonly rows: readonly MethodRunRow[] }, target: Size) {
+  receipt: { readonly methodDigest: string; readonly rows: readonly MethodRunRow[]; readonly keptOwnSize: number }, target: Size) {
   const { legacyMethodContactSheet, methodContactSheet } = await import('./proofSheet');
   const { methodDigest, rows } = receipt;
   // Resume verifies exact report bytes against the journal, including reports written before this advice was available.
@@ -340,11 +348,16 @@ async function methodReportArtifacts(input: string, destination: string,
     methodExceptionReport(methodDigest, rows, target, 'before-margin-review'),
     methodExceptionReport(methodDigest, rows, target, 'before-local-review'),
     methodExceptionReport(methodDigest, rows, undefined, 'before-local-review')];
+  const receiptVersions = [jsonBytes(receipt)];
+  // Old receipts witness the same journal rows but predate the own-size total.
+  if (rows.every(row => row.keptOwnSize === undefined)) {
+    receiptVersions.push(jsonBytes({ ...receipt, keptOwnSize: undefined }));
+  }
   return {
     'exceptions.json': [...reports.map(jsonBytes), jsonBytes(legacyMethodExceptionReport(methodDigest, rows))],
     'needs-check.html': [...reports.map(report => methodContactSheet(rows, report, input, destination)), legacyMethodContactSheet(rows)]
       .map(html => new TextEncoder().encode(html)),
-    'receipt.json': [jsonBytes(receipt)],
+    'receipt.json': receiptVersions,
   };
 }
 
@@ -762,6 +775,7 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
       count: failedRows.length,
       written: 0,
       needsCheck: failedRows.length,
+      keptOwnSize: 0,
       rows: failedRows,
     };
     await directory(destination);
@@ -824,7 +838,7 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
     ...(options.baseline !== undefined ? { baseline: options.baseline } : {}),
     brandMarks: brandMarksReceipt, localOnly: true, providerRequests: 0, providerSpend: 0, count: rows.length,
     written: rows.filter(row => row.status === 'written').length,
-    needsCheck: rows.filter(row => row.status === 'needs-check').length, rows,
+    needsCheck: rows.filter(row => row.status === 'needs-check').length, keptOwnSize: countOwnSizeWrites(rows), rows,
   });
 
   if (reports.size) {
@@ -925,11 +939,13 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
         outputs.push({ path: outputPath, sha256: output.sha256, verified: true });
       }
       await verifyMethodOriginal(path, photo.sourceSha256, maximumBytes);
+      const published = result.status === 'checks-passed' && outputs.length === 2;
       row = { source, sourceSha256, originalUnchanged, status: result.status === 'checks-passed' ? 'written' : 'needs-check',
         failures: [...result.receipt.failures], outputs, execution, thresholdDistance: photo.distance,
         ...(options.sources ? { processingMs: Math.round(performance.now() - photo.started) } : {}),
-        ...(result.fallback && outputs.length === 2 ? { fallback: result.fallback, outputWidth: result.outputWidth, outputHeight: result.outputHeight,
-          ...(result.outputFill !== undefined ? { outputFill: result.outputFill } : {}) } : {}),
+        ...(result.fallback && outputs.length === 2 ? { fallback: result.fallback, outputWidth: result.outputWidth, outputHeight: result.outputHeight } : {}),
+        ...(published && result.outputFill !== undefined ? { outputFill: result.outputFill } : {}),
+        ...(published && result.keptOwnSize ? { keptOwnSize: result.keptOwnSize } : {}),
       };
     } catch (error) {
       if (sourceSha256) {

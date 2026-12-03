@@ -1,7 +1,9 @@
 import { expect, it } from 'vitest';
 import { wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
-import type { Rect } from '@/lib/marketplace/types';
-import { alignApprovedBaseline, measureProductContactY, overlapsMarkClearance, planLocalMethodLayout } from './methodLocalFraming';
+import type { Rect, Size } from '@/lib/marketplace/types';
+import { planLayout, type LayoutTransform } from '@/lib/marketplace/layout';
+import { alignApprovedBaseline, isLocalMethodMarginAdjusted, measureLocalMethodPlacement, measureProductContactY,
+  overlapsMarkClearance, planLocalMethodLayout, type LocalMethodFramingOptions } from './methodLocalFraming';
 
 const source = { width: 240, height: 200 }, canvas = { width: 1000, height: 1000 }, margin = 0.08;
 function matteFrom(rects: readonly Rect[]) {
@@ -117,4 +119,202 @@ it('prefers vertical clearance at the scale floor and falls back below it', () =
     expect(planLocalMethodLayout(box, canvas, canvas, 0.075, undefined, { reservedMark, preferVerticalClearance: true }))
       .toEqual(planLocalMethodLayout(box, canvas, canvas, 0.075, undefined, { reservedMark }));
   }
+});
+
+// Freeze the previous band's selection so over-cap, tie and null results retain their qualified framing.
+interface ClippedEdges {
+  readonly left: boolean;
+  readonly right: boolean;
+  readonly top: boolean;
+  readonly bottom: boolean;
+}
+
+function originalMarkClearanceGap(canvas: Size): number {
+  return Math.max(4, Math.round(Math.min(canvas.width, canvas.height) * 0.012));
+}
+
+function originalMarkClearanceZone(mark: Rect, canvas: Size) {
+  const gap = originalMarkClearanceGap(canvas);
+  return {
+    left: Math.max(0, mark.x - gap),
+    top: Math.max(0, mark.y - gap),
+    right: Math.min(canvas.width, mark.x + mark.width + gap),
+    bottom: Math.min(canvas.height, mark.y + mark.height + gap),
+  };
+}
+
+function originalOverlapsMarkClearance(
+  placedBox: LayoutTransform['placedBox'],
+  mark: Rect,
+  canvas: Size,
+): boolean {
+  const zone = originalMarkClearanceZone(mark, canvas);
+  return placedBox.left < zone.right - 1e-6 && placedBox.right > zone.left + 1e-6
+    && placedBox.top < zone.bottom - 1e-6 && placedBox.bottom > zone.top + 1e-6;
+}
+
+function originalFullMarginBand(canvas: Size, margin: number, clipped?: ClippedEdges): Rect {
+  if (!clipped) {
+    return { x: canvas.width * margin, y: canvas.height * margin, width: canvas.width * (1 - 2 * margin), height: canvas.height * (1 - 2 * margin) };
+  }
+  const x0 = clipped.left ? 0 : canvas.width * margin;
+  const x1 = clipped.right ? canvas.width : canvas.width * (1 - margin);
+  const y0 = clipped.top ? 0 : canvas.height * margin;
+  const y1 = clipped.bottom ? canvas.height : canvas.height * (1 - margin);
+  return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
+}
+
+function originalPlaceSubjectInBand(
+  box: Rect,
+  canvas: Size,
+  band: Rect,
+  clipped: ClippedEdges | undefined,
+  maxEnlargement: number,
+  keepSize: boolean,
+  forceNative = false,
+): { readonly transform: LayoutTransform; readonly band: Rect; readonly clampedToNative: boolean } | null {
+  if (band.width <= 1 || band.height <= 1) return null;
+  const idealScale = Math.min(band.width / box.width, band.height / box.height);
+  const clampedToNative = keepSize && (idealScale > maxEnlargement + 1e-6 || (forceNative && idealScale > 1 + 1e-6));
+  const scale = clampedToNative ? 1 : idealScale;
+  const width = box.width * scale, height = box.height * scale;
+  if (width > band.width + 1e-5 || height > band.height + 1e-5) return null;
+  if (!clipped) {
+    const left = band.x + (band.width - width) / 2, top = band.y + (band.height - height) / 2;
+    return {
+      band,
+      clampedToNative,
+      transform: { scale, translateX: left - box.x * scale, translateY: top - box.y * scale, canvas, mode: 'centre',
+        placedBox: { left, top, right: left + width, bottom: top + height } },
+    };
+  }
+  const { left, right, top, bottom } = clipped;
+  const xEdges = Number(left) + Number(right), yEdges = Number(top) + Number(bottom);
+  if ((!xEdges && !yEdges) || xEdges + yEdges > 2) return null;
+  if ((xEdges === 2 && Math.abs(width - band.width) > 1e-6) || (yEdges === 2 && Math.abs(height - band.height) > 1e-6)) return null;
+  const x = left ? band.x : right ? band.x + band.width - width : band.x + (band.width - width) / 2;
+  const y = top ? band.y : bottom ? band.y + band.height - height : band.y + (band.height - height) / 2;
+  return {
+    band,
+    clampedToNative,
+    transform: { scale, translateX: x - box.x * scale, translateY: y - box.y * scale, canvas, mode: 'centre',
+      placedBox: { left: x, top: y, right: right ? band.x + band.width : x + width, bottom: bottom ? band.y + band.height : y + height } },
+  };
+}
+
+function originalBandSelection(box: Rect, source: Size, canvas: Size, margin: number, clipped?: ClippedEdges, options?: LocalMethodFramingOptions) {
+  const maxEnlargement = options?.maxEnlargement ?? 1;
+  const keepSize = options?.whenTooSmall === 'keep-size';
+  const fullBand = originalFullMarginBand(canvas, margin, clipped);
+  const full = !clipped && !options?.reservedMark && (!keepSize || (1 - 2 * margin) * Math.min(canvas.width / box.width, canvas.height / box.height) <= maxEnlargement + 1e-6)
+    ? { transform: planLayout(box, source, { fill: { min: null, targetMin: 0, targetMax: 1, layoutTarget: 1 - 2 * margin }, exportCanvas: canvas }), band: fullBand, clampedToNative: false }
+    : originalPlaceSubjectInBand(box, canvas, fullBand, clipped, maxEnlargement, keepSize);
+  if (!full || !options?.reservedMark || options.useFullBand) return full;
+  const mark = options.reservedMark;
+  if (!originalOverlapsMarkClearance(full.transform.placedBox, mark, canvas)) return full;
+
+  const zone = originalMarkClearanceZone(mark, canvas);
+  const isBottom = mark.y + mark.height / 2 >= canvas.height / 2;
+  const isRight = mark.x + mark.width / 2 >= canvas.width / 2;
+  let vPlaced: NonNullable<ReturnType<typeof originalPlaceSubjectInBand>> | null = null;
+  let hPlaced: NonNullable<ReturnType<typeof originalPlaceSubjectInBand>> | null = null;
+  if (isBottom ? !clipped?.bottom : !clipped?.top) {
+    const vBand: Rect = isBottom
+      ? { x: fullBand.x, y: fullBand.y, width: fullBand.width, height: zone.top - fullBand.y }
+      : { x: fullBand.x, y: zone.bottom, width: fullBand.width, height: fullBand.y + fullBand.height - zone.bottom };
+    const placed = originalPlaceSubjectInBand(box, canvas, vBand, clipped, maxEnlargement, keepSize, full.clampedToNative);
+    if (placed && placed.transform.scale >= full.transform.scale * 0.75 && !originalOverlapsMarkClearance(placed.transform.placedBox, mark, canvas)) {
+      vPlaced = placed;
+    }
+  }
+  if (isRight ? !clipped?.right : !clipped?.left) {
+    const hBand: Rect = isRight
+      ? { x: fullBand.x, y: fullBand.y, width: zone.left - fullBand.x, height: fullBand.height }
+      : { x: zone.right, y: fullBand.y, width: fullBand.x + fullBand.width - zone.right, height: fullBand.height };
+    const placed = originalPlaceSubjectInBand(box, canvas, hBand, clipped, maxEnlargement, keepSize, full.clampedToNative);
+    if (placed && placed.transform.scale >= full.transform.scale * 0.75 && !originalOverlapsMarkClearance(placed.transform.placedBox, mark, canvas)) {
+      hPlaced = placed;
+    }
+  }
+  if (vPlaced && hPlaced) {
+    if (options?.preferVerticalClearance) {
+      return vPlaced.transform.scale >= hPlaced.transform.scale * 0.90 ? vPlaced : hPlaced;
+    }
+    const candidates = [vPlaced, hPlaced];
+    candidates.sort((a, b) => (b.transform.scale - a.transform.scale) || (b.band.width * b.band.height - a.band.width * a.band.height));
+    return candidates[0]!;
+  }
+  return vPlaced ?? hPlaced ?? full;
+}
+
+const mailbox32 = { x: 266, y: 149, width: 500, height: 678 };
+const mailboxMark = { x: 754, y: 928, width: 227, height: 53 };
+const keepSize = { reservedMark: mailboxMark, maxEnlargement: 1.25, whenTooSmall: 'keep-size' as const };
+
+it('uses the larger within-cap vertical needs-check placement for mailbox 32', () => {
+  const options = { ...keepSize, preferVerticalClearance: true };
+  const plain = planLocalMethodLayout(mailbox32, canvas, canvas, 0.075, undefined, { ...options, whenTooSmall: 'needs-check' });
+  expect(plain?.scale).toBeCloseTo(841 / 678, 10);
+  expect(planLocalMethodLayout(mailbox32, canvas, canvas, 0.075, undefined, options)).toEqual(plain);
+  expect(isLocalMethodMarginAdjusted(mailbox32, canvas, canvas, 0.075, undefined, options)).toBe(false);
+});
+
+it('measures the former native mailbox 32 placement as underfilled on the vertical route', () => {
+  const oldBox = { x: 250, y: 161, width: 500, height: 678 };
+  const options = { ...keepSize, sourceBox: mailbox32, preferVerticalClearance: true };
+  expect(measureLocalMethodPlacement(oldBox, canvas, 0.075, undefined, options).fillError).toBeGreaterThan(0.1);
+});
+
+it('keeps the original mailbox 32 placement when scale-first clearance exceeds the cap', () => {
+  const plain = planLocalMethodLayout(mailbox32, canvas, canvas, 0.075, undefined, { ...keepSize, whenTooSmall: 'needs-check' });
+  expect(plain?.scale).toBeCloseTo(850 / 678, 10);
+  expect(planLocalMethodLayout(mailbox32, canvas, canvas, 0.075, undefined, keepSize)?.scale).toBe(1);
+  expect(isLocalMethodMarginAdjusted(mailbox32, canvas, canvas, 0.075, undefined, keepSize)).toBe(true);
+});
+
+it('uses every strictly larger within-cap needs-check placement and otherwise preserves keep-size', () => {
+  let withinCap = 0, overCap = 0, improved = 0, preserved = 0;
+  const sizes = [300, 400, 500, 600, 700, 800, 900];
+  const boxes = sizes.flatMap(width => sizes.map(height => ({ x: (1000 - width) / 2, y: (1000 - height) / 2, width, height })));
+  const marks = [19, 754].flatMap(x => [19, 928].map(y => ({ x, y, width: 227, height: 53 })));
+  const check = (box: Rect, options: LocalMethodFramingOptions, clipped?: ClippedEdges) => {
+    const original = originalBandSelection(box, canvas, canvas, 0.075, clipped, options);
+    const plain = originalBandSelection(box, canvas, canvas, 0.075, clipped, { ...options, whenTooSmall: 'needs-check' });
+    const inside = plain !== null && plain.transform.scale <= (options.maxEnlargement ?? 1) + 1e-6;
+    if (inside) withinCap++;
+    else if (plain) overCap++;
+    const usePlain = original && plain && inside && plain.transform.scale > original.transform.scale + 1e-6;
+    if (usePlain) improved++;
+    else preserved++;
+    const expected = usePlain ? plain : original;
+    const actual = planLocalMethodLayout(box, canvas, canvas, 0.075, clipped, options);
+    expect(actual).toEqual(expected?.transform ?? null);
+    expect(isLocalMethodMarginAdjusted(box, canvas, canvas, 0.075, clipped, options)).toBe(expected?.clampedToNative === true);
+    if (actual && plain && inside) expect(actual.scale + 1e-6).toBeGreaterThanOrEqual(plain.transform.scale);
+    if (usePlain && options.reservedMark) expect(overlapsMarkClearance(actual!.placedBox, options.reservedMark, canvas)).toBe(false);
+  };
+  for (const box of [...boxes, mailbox32]) for (const reservedMark of marks) {
+    for (const maxEnlargement of [1, 1.25, 1.5]) for (const preferVerticalClearance of [false, true]) {
+      check(box, { ...keepSize, reservedMark, maxEnlargement, preferVerticalClearance });
+    }
+  }
+  check(mailbox32, { ...keepSize, reservedMark: null });
+  check(mailbox32, { ...keepSize, preferVerticalClearance: true, useFullBand: true });
+  check(mailbox32, { ...keepSize, preferVerticalClearance: true }, { left: true, top: false, right: false, bottom: false });
+  check(mailbox32, keepSize, { left: true, top: true, right: true, bottom: false });
+  console.info('Keep-size framing grid', { withinCap, overCap, improved, preserved });
+  expect(withinCap + overCap).toBe(1203);
+  expect(improved).toBeGreaterThan(0);
+  expect(preserved).toBeGreaterThan(0);
+  expect(overCap).toBeGreaterThan(0);
+});
+
+it.each([
+  [{ x: 184, y: 95, width: 647, height: 636 }, { left: 176.5, top: 182, right: 823.5, bottom: 818 }],
+  [{ x: 134, y: 223, width: 630, height: 582 }, { left: 185, top: 209, right: 815, bottom: 791 }],
+  [{ x: 216, y: 226, width: 546, height: 528 }, { left: 227, top: 236, right: 773, bottom: 764 }],
+])('retains native framing for a below-cap-floor mailbox geometry %j', (box, placedBox) => {
+  const options = { ...keepSize, preferVerticalClearance: true };
+  expect(planLocalMethodLayout(box, canvas, canvas, 0.075, undefined, options)).toMatchObject({ scale: 1, placedBox });
+  expect(isLocalMethodMarginAdjusted(box, canvas, canvas, 0.075, undefined, options)).toBe(true);
 });
