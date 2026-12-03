@@ -81,7 +81,7 @@ import {
   type LayerProgramStartingProgramInfo,
   type LayerProgramWireScene,
 } from '@/lib/automation/generalImage/layerProgramContract';
-import { adaptResolveMatteForRunner, createSceneModelQueryResolver, measureLayerProgramExecution, runLayerProgramFlow, type LayerProgramFlowGroundingQuestion, type LayerProgramLocalVariant, type ReplayLayerProgramLocalVariant } from './layerProgramFlow';
+import { resolveBevelRimExclusion, adaptResolveMatteForRunner, createSceneModelQueryResolver, measureLayerProgramExecution, runLayerProgramFlow, type LayerProgramFlowGroundingQuestion, type LayerProgramLocalVariant, type ReplayLayerProgramLocalVariant } from './layerProgramFlow';
 import { GENERAL_IMAGE_REMOVAL_MAX_CROP } from '@/lib/automation/generalImage/operationRemoval';
 import { GENERAL_IMAGE_OPERATION_PREVIEW_EDGE } from '@/lib/automation/generalImage/operationRegistry';
 import { renderGeneralImagePreviewFromBytes } from '@/lib/automation/generalImage/pixels';
@@ -1854,12 +1854,13 @@ export function createGeneralImageProgramTask<RequestToken>(
           }
           return paidPatchCache.run({ sourceSha256, recipient: paidPatchRecipient, source, crop, alpha, ring, isCurrent: steerIsCurrent });
         },
-        { cacheKey: runSourceFn.cacheKey },
+        { cacheKey: runSourceFn.cacheKey, workerDonorAvailable: runSourceFn.workerDonorAvailable },
       );
       let execution: LayerProgramExecutionResult;
       try {
         execution = await executeLayerProgram({
           program: steered,
+          bevelRimExclusion: resolveBevelRimExclusion(steered, activeSession.scene, activeSession.atlas, resolveSessionPersonMask(), undefined),
           atlas: activeSession.atlas,
           cache: activeSession.cache,
           target: 'preview',

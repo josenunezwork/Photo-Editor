@@ -6,6 +6,34 @@ import { createGeneralImageProgramWorkerSources } from './generalImageProgramWor
 
 type Dispatch = NonNullable<GeneralImageWorkerPort['runLayerSource']>;
 
+it.each([[true, true], [true, false], [false, true]])(
+  'advertises the dispatched donor in execution and competition (port %s, capability %s)',
+  async (hasPort, advertised) => {
+    const size = { width: 8, height: 8 };
+    const crop = { ...size, roi: { x: 0, y: 0, ...size }, data: new Uint8Array(8 * 8 * 4).fill(255) };
+    const alpha = new Uint8Array(8 * 8);
+    alpha[27] = 255;
+    const ring = computeRing(alpha, size.width, size.height, 2);
+    const pixels = encodeGeneralImagePixels(8, 8, crop.data)!;
+    const dispatch = vi.fn<Dispatch>(async () => ({ kind: 'pixels', pixels, summary: 'Local patch.', measurements: {} }));
+    const render = createGeneralImageProgramWorkerSources({
+      status: vi.fn(), propose: vi.fn(), experiment: vi.fn(), imageEdit: vi.fn(), cancel: vi.fn(),
+      runLayerSource: hasPort ? dispatch : undefined,
+    }, {
+      source: { id: 'photo', name: 'Photo', role: 'source', ...pixels },
+      workingBytes: crop.data, nativeSize: size, assets: [], layerSources: advertised ? ['donor'] : [],
+      sceneModel: null, taskId: 'local-donor', signal: new AbortController().signal, dispatchGenerativeSource: vi.fn(),
+    });
+    const available = hasPort && advertised;
+    for (const runner of [render, render.forCompetition!()]) {
+      expect(runner.workerDonorAvailable).toBe(available);
+      const patch = await runner({ inpaint: 'donor' }, crop, alpha, ring);
+      expect(patch.deviceDonorReplay).toBe(available ? undefined : true);
+    }
+    expect(dispatch.mock.calls.map(([request]) => request.kind)).toEqual(available ? ['donor'] : []);
+  },
+);
+
 it('shares local worker promises across plain and competition renders, without crossing request or abort boundaries', async () => {
   const size = { width: 32, height: 24 };
   const roi = { x: 0, y: 0, ...size };

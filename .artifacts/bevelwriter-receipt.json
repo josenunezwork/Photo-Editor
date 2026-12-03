@@ -1,0 +1,264 @@
+{
+  "verdict": "READY",
+  "offlineVerdict": "READY worker-only rim admission passed deterministic quality and exclusion gates",
+  "sourceCommit": "7a0ca5a44ab0ced0d4ac741be1afd996c4292231",
+  "baseline": "b1e5c6f0960bc8452e47259707a17860d2fb4c3c",
+  "equivalentMainForLocalReplay": "5a40cd6a0705f88c95608c0e45df0587a237e2c1",
+  "supersedes": "5984571e7bef25f364800c6dadaec10ff98bbb75",
+  "arms": {
+    "device": {
+      "rows": 85,
+      "rendered": 80,
+      "refused": 0,
+      "nonfiringIdentical": 80,
+      "byteIdentical": 80,
+      "changedOutputs": 0,
+      "reach": {
+        "predicate": 118,
+        "competitionAdmission": 0,
+        "runnerAdmission": 0
+      },
+      "reachedPredicateRows": 59,
+      "acceptedWorse": [],
+      "baselineRimWrites": 0,
+      "rimWrites": 0,
+      "protectedWrites": 0,
+      "callerPersonWrites": 0,
+      "outsideBevelWrites": 0,
+      "baselineOutsideBevelWrites": 0,
+      "changedCases": [],
+      "baselineReceiptSha256": "02c7e51cd0dcf6644964a03cf3fc135ebc136a78e860dcfe819252d4eb22edde",
+      "candidateReceiptSha256": "029291bbc811dcd55d474cf8a3a76e2d2f76d1ca60b386823fdd7f50e1cf2ede",
+      "native50": {
+        "beforeTruthError": 160032,
+        "afterTruthError": 160032,
+        "workingRgbaSha256": "fb8b5a26377add8083929b8739f97764297bd3f76d5ac431bd10124b7268ea71"
+      }
+    },
+    "fill": {
+      "rows": 85,
+      "rendered": 80,
+      "refused": 0,
+      "nonfiringIdentical": 80,
+      "byteIdentical": 80,
+      "changedOutputs": 0,
+      "reach": {
+        "predicate": 60,
+        "competitionAdmission": 0,
+        "runnerAdmission": 0
+      },
+      "reachedPredicateRows": 59,
+      "acceptedWorse": [],
+      "baselineRimWrites": 3656,
+      "rimWrites": 3656,
+      "protectedWrites": 0,
+      "callerPersonWrites": 0,
+      "outsideBevelWrites": 39451,
+      "baselineOutsideBevelWrites": 39451,
+      "changedCases": [],
+      "baselineReceiptSha256": "616ad5a1014bbfb9a6e61aeab1a1a253ec5d6eeae81f16c400346ede0ac79cd4",
+      "candidateReceiptSha256": "692f8d22b147646f32bda8c28881e36491907a43d1b2c829ddc6e7361d10ce6e"
+    },
+    "worker": {
+      "rows": 85,
+      "rendered": 63,
+      "refused": 17,
+      "nonfiringIdentical": 59,
+      "byteIdentical": 59,
+      "changedOutputs": 4,
+      "reach": {
+        "predicate": 114,
+        "competitionAdmission": 5,
+        "runnerAdmission": 5
+      },
+      "reachedPredicateRows": 57,
+      "acceptedWorse": [],
+      "baselineRimWrites": 0,
+      "rimWrites": 3142,
+      "protectedWrites": 0,
+      "callerPersonWrites": 0,
+      "outsideBevelWrites": 0,
+      "baselineOutsideBevelWrites": 0,
+      "changedCases": [
+        {
+          "id": "replay/badge-23",
+          "beforeError": 35673,
+          "afterError": 19444,
+          "rimPixels": 357,
+          "rimWrites": 330,
+          "beforeSha256": "49defd885813c438eec929b63ab6ac2eed78d16ec6228231a4d38e9ab3c78b33",
+          "afterSha256": "24920686e46478d42fd7e640d780f6e61e34e2d89bc90e736cddedeb1cbe0c01"
+        },
+        {
+          "id": "replay/emboss-bevel-40",
+          "beforeError": 69699,
+          "afterError": 25968,
+          "rimPixels": 1178,
+          "rimWrites": 1134,
+          "beforeSha256": "e56fd11d086afce8dd6eb2a2fa8824e8c86ed4e39c44b8a02f351eb537ca92f3",
+          "afterSha256": "90644181de8ac89b201473e1b630ca8e68a0ffca69d00f417fee371251431cf8"
+        },
+        {
+          "id": "replay/native-52",
+          "beforeError": 18123,
+          "afterError": 12024,
+          "rimPixels": 516,
+          "rimWrites": 431,
+          "beforeSha256": "c36ff762446941d99078cfb29ab566a5e429e6792cbe4a229f54e092ed1bfa91",
+          "afterSha256": "6be3601330adac8c0bfed2c792d38d187a0cb8c95cb84616ce79d99c12e76893"
+        },
+        {
+          "id": "census5/R02/sticker-removal",
+          "beforeError": null,
+          "afterError": null,
+          "rimPixels": 1256,
+          "rimWrites": 1247,
+          "beforeSha256": "166d10bc8a994c83d661de1f3cba18f512b15bdd080e86bae20418fc7f7b7f98",
+          "afterSha256": "a790d488fb2152bfd1ae903e111d53231c56ac747e37e806f945ede296247a69"
+        }
+      ],
+      "baselineReceiptSha256": "62efd07af2ab70d7bb6f757e7f9d93f254dbce9fe2a1759352694b4a25b61dcf",
+      "candidateReceiptSha256": "f8314bfea2bd96dc75cdbb6cb126b0e066ebf01fabce143e411eab5bd5e4d55e"
+    }
+  },
+  "native50Keep": {
+    "byteIdentical": true,
+    "size": [
+      4000,
+      4000
+    ],
+    "pngSha256": "2c987d334fe067e2c2e591435e8ce1c007d8dd6dfcfff43f3b0c3b87edbf62da"
+  },
+  "verification": {
+    "typecheck": "passed",
+    "typecheckScripts": "passed",
+    "focused": {
+      "filesPassed": 6,
+      "testsPassed": 190
+    },
+    "runtimeWorker": {
+      "filesPassed": 210,
+      "filesSkipped": 1,
+      "testsPassed": 2871,
+      "testsSkipped": 6
+    },
+    "packing": {
+      "passed": 11,
+      "filtered": 14,
+      "deltaChars": 0,
+      "minimumHeadroomChars": 1500
+    },
+    "localCatalog": {
+      "passed": 10,
+      "digestChanged": false
+    },
+    "negativeControl": {
+      "guardRemovedDeviceRegressionFailed": true,
+      "guardRestoredAndFocusedPassed": true
+    },
+    "personCache": {
+      "cell": 1523,
+      "before": 138,
+      "after": 138,
+      "hits": 1
+    },
+    "nativePerson": {
+      "projectedProtectedPixels": 2484,
+      "writes": 0,
+      "deviceColdKeepDifferentBytes": 0
+    },
+    "browser": {
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "port": 61061,
+      "nativeSize": [
+        4000,
+        4000
+      ],
+      "cases": 2,
+      "mouseAndKeyboard": true,
+      "errors": []
+    }
+  },
+  "defaultAskSmoke": {
+    "state": "completed",
+    "task": "R02",
+    "hardSpendCapMicros": 500000,
+    "perCallProofHoldMicros": 250000,
+    "paidCallMax": 1,
+    "offlineManifestDryRun": "passed",
+    "fixtureSha256": "46d9277b5455bb28d435c5af0bf3acf97b4fba8195c251921d374eaacb30b04f",
+    "manifestSha256": "673a6d159397ff710eb24324b134d9cae58af4e254ef08db080af3ca584162ee",
+    "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/bevelwriter2/live-r02-dispatch",
+    "startupFailures": [
+      {
+        "job": "69a6f0b314664977a4882c0cf1c4bfef",
+        "exit": 1,
+        "point": "worker readiness, before task dispatch",
+        "reason": "requested compute slots conflicted with active host pool",
+        "paidCalls": 0,
+        "settledMicros": 0,
+        "heldMicros": 0,
+        "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/bevelwriter2/live-r02/startup-attempt"
+      }
+    ],
+    "budgetLedger": "/Users/josenunez/.gimpshop-tools/paid-receipts/bevelwriter2/live-r02/budget-ledger.json",
+    "job": "eee5afc56ee2432fbcb5dccdc49192d7",
+    "exit": 0,
+    "executedCommit": "7b5f51aa45dc713b88824b55cddfe80cca0da3d7",
+    "sourceKind": "inpaint:donor",
+    "workerAdvertisedQualifiedTools": true,
+    "workerImage": "sha256:840975610e5ef29a32bd768720bf15a7dffc1679c454a6b55811b7c39d3d20bc",
+    "offlineWorkerImage": "sha256:c9d481983ae17c88ff0bac523c65329a63cf32a0ae33dec555eeedbd0eedb2df",
+    "firstDraftMs": 11807,
+    "totalMs": 27661,
+    "phase": "partial",
+    "terminalReason": "planner-complete",
+    "deliveryBasis": "best-effort",
+    "humanKeepPath": "published",
+    "programmaticKeep": "invalid",
+    "modelCalls": 4,
+    "paidCalls": 0,
+    "settledMicros": 0,
+    "heldMicros": 0,
+    "sourceSha256": "b35dd978a06b96535b85e41dae97696370384b6242e7aba2fa59d52b3d98f009",
+    "authoredAlphaSha256": "3012bf1715e5e40659b852026cc01c207369f1d8eb6b7f379628ca7013688b69",
+    "authoredPixels": 9760,
+    "offlineAuthoredPixels": 9718,
+    "detectedRimPixels": 1254,
+    "retainedRimPixels": 1254,
+    "actualRimWrites": 28,
+    "outsideAuthoredMatteAndMeasuredRimWrites": 0,
+    "capturedProtectedMasks": 2,
+    "capturedPersonPixels": 0,
+    "protectedWrites": 0,
+    "personWrites": 0,
+    "outcome": "Live worker path admitted the rim and delivered a partial draft. The stronger offline R02 cleanup did not reproduce.",
+    "evidenceHashes": {
+      "live-pixel-measurement.json": "4fb90b0d4f038c0ec3c82ca71fa217fb343237e52d7ff1546fa2b2fb3cb03404",
+      "saved-census-pixel-control.json": "f596191233afc8ec336ccdc1c5f9ac40fc8af6e6f0a99899d5271a97fd7d4399",
+      "runs/R02.json": "c3b6ce272270f634c14d6c567dba12e31cad7c8acbadcafd6a14f948b05e5dfd",
+      "runs/R02/result.png": "07dced5a8c61389af2ed0ed14bdfc9bcf9cbdbb1a8bf10b72226913e90195ed0",
+      "scheduler/stdout.log": "efd7937028391e99ad939669c6f4ec49f16aa3e0fe68960236f5c1f880641402"
+    }
+  },
+  "spendDollarsBeforeSmoke": 0,
+  "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/bevelwriter2/offline-91995caa",
+  "evidenceHashes": {
+    "comparison.json": "f3996b8ef1633340320060e10157db7d5e5ef0390eacc180b2a6c2dabdfefddf",
+    "device-candidate.json": "029291bbc811dcd55d474cf8a3a76e2d2f76d1ca60b386823fdd7f50e1cf2ede",
+    "fill-candidate.json": "692f8d22b147646f32bda8c28881e36491907a43d1b2c829ddc6e7361d10ce6e",
+    "worker-candidate.json": "f8314bfea2bd96dc75cdbb6cb126b0e066ebf01fabce143e411eab5bd5e4d55e",
+    "browser.json": "bd90330b6c5c7f8e5fc728b2e16d653e34ce519422ab3e802cbdb7f39c38653d",
+    "focused-final-restored.log": "d30aaae3b77ea1f897ad17587270312f2994fabbdd850b5176d4f04629e506fa",
+    "runtime-worker-merged.log": "d4a63c3597aa8f5036c0debec84004bd3c4c29677b89fb97f45c7c14f45fbac1",
+    "packing-merged.log": "6f25b60b8d41383be3ef99e6a9916e5d0d656c119f7850d1470672a73999d719",
+    "typecheck-verified.log": "b705569c9672dceb011ed991850b39ec39c11b64f9ffa6295630af03029f1e56",
+    "typecheck-scripts-verified.log": "8ba4f7cc8f0d0469026b5623234baef701aa0dcc1d7001630cde8fd117c29a53",
+    "break-device-admission.log": "ed934d1bdd8b4dc5b082c4bda1ed8ee40c6d99b5dcde510047ef97522611d8d4",
+    "default-dry-final.log": "27ebeefbcbdc1f31c4cadbb084a823f5e1351ddbfbe3fb3a549501cdab91ff2e"
+  },
+  "spendDollars": 0
+}

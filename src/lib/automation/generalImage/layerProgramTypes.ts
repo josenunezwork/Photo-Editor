@@ -655,6 +655,8 @@ export type RunSourceFn = {
   ): RgbCrop | Promise<RgbCrop>;
   /** Source read state that can change pixels without changing the destination matte. */
   readonly cacheKey?: (source: Source) => string | undefined;
+  /** Donor inpaint dispatches to the paired worker on this runner. */
+  readonly workerDonorAvailable?: boolean;
   /** Creates a source runner whose shared work belongs to one competition and its Stop signal. */
   readonly forCompetition?: (signal?: AbortSignal) => RunSourceFn;
 };

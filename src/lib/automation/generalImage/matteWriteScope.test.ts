@@ -11,7 +11,7 @@ import type {
 } from './layerProgramTypes';
 import { markCollarProtectedParts } from './markCollarRepair';
 import { projectWriteScope } from './matteExpr';
-import { layerWriteScope, paidMarkWriteScope, protectedMarkWriteScope, reliableEdgeProtectedMask } from './matteWriteScope';
+import { excludeBevelPerson, admitsDonorBevelRim, admitBevelRim, projectBevelRimToNative, layerWriteScope, paidMarkWriteScope, protectedMarkWriteScope, reliableEdgeProtectedMask } from './matteWriteScope';
 
 interface SyntheticPart {
   readonly id: string;
@@ -427,4 +427,82 @@ it.each([1, 4, 3.25])('protects enclosed corner artwork and touching detail with
   expect(allowed).toEqual(expected);
   expect(allowed[0]).toBe(0);
   expect(allowed.some(v => v === 255)).toBe(true);
+});
+
+
+describe('proven bevel write admission', () => {
+  it('admits only exterior band pixels with full exclusion permission', () => {
+    const limit = Uint8Array.of(255, 0, 0, 0, 0, 0);
+    const bevel = new Uint8Array(6).fill(255);
+    const authored = Uint8Array.of(255, 0, 0, 0, 1, 0);
+    const band = Uint8Array.of(0, 255, 255, 255, 255, 0);
+    const exclusions = Uint8Array.of(255, 255, 0, 128, 255, 255);
+    expect([...admitBevelRim(limit, bevel, authored, band, exclusions)]).toEqual([255, 255, 0, 0, 0, 0]);
+    expect([...limit]).toEqual([255, 0, 0, 0, 0, 0]);
+    expect(admitBevelRim(limit, bevel, authored, band, new Uint8Array(6))).toBe(limit);
+    expect(admitBevelRim(limit, bevel.subarray(1), authored, band, exclusions)).toBe(limit);
+  });
+
+  it('projects only the working rim coverage at 3x and fractional native scales', () => {
+    const roi = { x: 1, y: 1, width: 2, height: 2 };
+    const rim = Uint8Array.of(255, 0, 0, 255);
+    const size = { width: 4, height: 4 };
+    const nativeRoi = { x: 0, y: 0, width: 12, height: 12 };
+    const projected = projectBevelRimToNative(rim, roi, size, nativeRoi, nativeRoi);
+    expect(projected.filter(Boolean)).toHaveLength(18);
+    for (let y = 0; y < 12; y++) for (let x = 0; x < 12; x++) {
+      expect(projected[y * 12 + x]).toBe((x >= 3 && x < 6 && y >= 3 && y < 6)
+        || (x >= 6 && x < 9 && y >= 6 && y < 9) ? 255 : 0);
+    }
+    expect(projectBevelRimToNative(rim, roi, size, roi, size)).toEqual(rim);
+    const fractional = { x: 0, y: 0, width: 6, height: 6 };
+    expect(projectBevelRimToNative(rim, roi, size, fractional, fractional).filter(Boolean)).toHaveLength(5);
+    expect(projectBevelRimToNative(rim.subarray(1), roi, size, nativeRoi, nativeRoi).some(Boolean)).toBe(false);
+  });
+
+  it('omits only the exact mark bound and preserves protected parts, protect and permission at both grids', () => {
+    const size = { width: 20, height: 20 };
+    const atlas = makeSyntheticAtlas(size, [
+      { id: 'mark', kind: 'mark', rect: { x: 7, y: 7, width: 6, height: 6 } },
+      { id: 'product', kind: 'product', rect: { x: 0, y: 0, width: 20, height: 20 } },
+      { id: 'lock', kind: 'hardware', edgeProtected: true, rect: { x: 5, y: 5, width: 2, height: 10 } },
+      { id: 'seam', kind: 'product-subpart', rect: { x: 10, y: 0, width: 3, height: 20 } },
+    ], { width: 60, height: 60 });
+    const { layer, program } = makeProgram({ inpaint: 'donor' }, { protect: { part: 'seam' } });
+    const permission = new Uint8Array(400).fill(255);
+    permission[5 * 20 + 8] = 0;
+    const beforePaid = paidMarkWriteScope(program, layer, atlas, [{ alpha: permission, size }]);
+    const exclusions = layerWriteScope(program, layer, {}, atlas, { alpha: permission, size }, layer.where, { includeMark: false })!;
+    for (const scale of [1, 3]) {
+      const grid = scale === 1 ? 'working' : 'native-roi';
+      const roi = { x: 0, y: 0, width: 20 * scale, height: 20 * scale };
+      const allowed = exclusions(grid, roi);
+      expect(pixelAt(allowed, roi, 8 * scale, 6 * scale)).toBe(255);
+      expect(pixelAt(allowed, roi, 6 * scale, 8 * scale)).toBe(0);
+      expect(pixelAt(allowed, roi, 11 * scale, 6 * scale)).toBe(0);
+      expect(pixelAt(allowed, roi, 8 * scale, 5 * scale)).toBe(0);
+      expect(beforePaid(grid, roi).filter(Boolean)).toHaveLength(319 * scale * scale);
+      expect(pixelAt(beforePaid(grid, roi), roi, scale, scale)).toBe(255);
+    }
+  });
+});
+
+
+it('excludes every native pixel that overlaps a caller person at fractional scale', () => {
+  const exclusion = { personMask: new Uint8Array([255, 0]), targetsPerson: () => false };
+  const allowed = new Uint8Array([255, 255, 255]);
+  expect(excludeBevelPerson(allowed, exclusion, { part: 'mark' }, { width: 2, height: 1 },
+    { width: 3, height: 1 }, { x: 0, y: 0, width: 3, height: 1 })).toEqual(new Uint8Array([0, 0, 255]));
+});
+
+it('admits only worker donor pre-frame exclusions', () => {
+  const context = { personMask: null, targetsPerson: () => false };
+  expect(admitsDonorBevelRim({ inpaint: 'donor' }, 'pre', null, true, context)).toBe(true);
+  expect(admitsDonorBevelRim({ inpaint: 'donor' }, 'pre', null, false, context)).toBe(false);
+  expect(admitsDonorBevelRim({ inpaint: 'donor' }, 'pre', null, undefined, context)).toBe(false);
+  expect(admitsDonorBevelRim({ inpaint: 'donor' }, 'pre', null, true)).toBe(false);
+  expect(admitsDonorBevelRim({ inpaint: 'donor' }, 'post', null, true, context)).toBe(false);
+  expect(admitsDonorBevelRim({ inpaint: 'donor' }, 'pre', {}, true, context)).toBe(false);
+  expect(admitsDonorBevelRim({ fill: 'match-ring' }, 'pre', null, true, context)).toBe(false);
+  expect(admitsDonorBevelRim({ inpaint: 'lama' }, 'pre', null, true, context)).toBe(false);
 });

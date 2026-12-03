@@ -138,16 +138,19 @@ function memoizeWorkerSources(dispatch: WorkerDispatch): WorkerDispatch {
 export function createGeneralImageProgramWorkerSources(worker: GeneralImageWorkerPort, input: ProgramWorkerSources): RunSourceFn {
   const { sceneModel } = input;
   const dispatch = worker.runLayerSource && memoizeWorkerSources(worker.runLayerSource.bind(worker));
+  const workerDonorAvailable = Boolean(dispatch && input.layerSources.includes('donor'));
   const run: RunSourceFn = (src, crop, matte, ring, stage, renderSignal = input.signal) =>
     workerSourcesForStage(dispatch, input, stage, renderSignal)(src, crop, matte, ring);
   return Object.assign(run, {
+    workerDonorAvailable,
     forCompetition(signal = input.signal): RunSourceFn {
-      return (src, crop, matte, ring, stage) =>
+      const compete: RunSourceFn = (src, crop, matte, ring, stage) =>
         workerSourcesForStage(dispatch, input, stage, signal, false)(src, crop, matte, ring);
+      return Object.assign(compete, { workerDonorAvailable });
     },
     ...(sceneModel ? {
       cacheKey: (src: Parameters<RunSourceFn>[0]) =>
-        (dispatch && input.layerSources.includes('donor') && 'inpaint' in src && src.inpaint === 'donor')
+        (workerDonorAvailable && 'inpaint' in src && src.inpaint === 'donor')
         || ('asset' in src && src.fit === 'contain')
           ? donorReadCacheKey(sceneModel)
           : undefined,
