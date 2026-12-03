@@ -184,10 +184,10 @@ describe('named paint recolour regressions', () => {
   });
 
   it.each([
-    ['#0000ff', [0, 0, 255]],
-    ['rgb(35, 48, 90)', [35, 48, 90]],
-    ['RAL 6005', [47, 69, 56]],
-  ] as const)('sends an exact hex swatch to the worker within the authored matte (%s)', async (swatch, rgb) => {
+    ['exact hex', '#0000ff', [0, 0, 255]],
+    ['rgb()', 'rgb(35, 48, 90)', [35, 48, 90]],
+    ['RAL', 'RAL 6005', [47, 69, 56]],
+  ] as const)('sends an %s swatch to the worker within the authored matte', async (_, swatch, rgb) => {
     const image = crop();
     const recolorTarget = requestedRecolorTarget(`Make this locker ${swatch}.`)!;
     const stage = { raster: image, atlas, grid: 'working' as const, frame: null, recolorTarget };
@@ -197,14 +197,15 @@ describe('named paint recolour regressions', () => {
     const runSource = vi.fn<RunSourceFn>(() => patch);
     const [red, green, blue] = rgb;
     const openMatte = { ...matte, edge: 'open' as const };
-    const result = await renderLayerSource(layer.source, image, openMatte, stage, runSource, image, 'none');
+    const source = { op: 'recolor-surface' as const, params: { red: 18, green: 24, blue: 70, targetRgb: [18, 24, 70] } };
+    const result = await renderLayerSource(source, image, openMatte, stage, runSource, image, 'none');
     expect(runSource).toHaveBeenCalledExactlyOnceWith({
-      ...layer.source, params: { ...layer.source.params, red, green, blue },
+      ...source, params: { red, green, blue, targetRgb: rgb },
     }, image, openMatte.alpha, openMatte.band, stage);
     expect(result.patch).toBe(patch);
     expect(result.raster.data).toEqual(patch.data);
     expect(result.nativeReplay).toBeUndefined();
-    expect(layerSourceVerificationMatte(layer.source, openMatte, recolorTarget)).toBe(openMatte);
+    expect(layerSourceVerificationMatte(source, openMatte, recolorTarget)).toBe(openMatte);
   });
 
   it.each([
