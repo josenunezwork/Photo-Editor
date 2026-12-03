@@ -7,10 +7,11 @@ import { inflateSync } from 'node:zlib';
 import { PNG } from 'pngjs';
 import { expect, it, vi } from 'vitest';
 import { adaptResolveMatteForRunner } from '@/automationRuntime/generalImage/layerProgramFlow';
+import { groundLayerProgramQueries } from '@/lib/automation/generalImage/layerProgramGrounding';
 import { parseLayerProgram } from '@/lib/automation/generalImage/layerProgramContract';
 import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from '@/lib/automation/generalImage/layerProgramKeep';
 import { createLayerRenderCache, executeLayerProgram } from '@/lib/automation/generalImage/layerProgramRunner';
-import type { PartAtlas, PartRef, Raster } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { LayerProgram, PartAtlas, PartRef, Raster } from '@/lib/automation/generalImage/layerProgramTypes';
 import { evaluateProgramMeasuredChecks } from '@/lib/automation/generalImage/measuredVerification';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { buildTier0SceneModel } from '@/lib/automation/generalImage/sceneModel';
@@ -66,6 +67,14 @@ for (const [archive, turn, empty] of [
     const mattes = program.pre.map(layer => ({ layerId: layer.id,
       matte: resolveMatte(layer.where, layer.protect, atlas, 'working') }));
     const measured = evaluateProgramMeasuredChecks({ program, before: source, after: execution.raster, mattes });
+    const groundQuery = vi.fn((entry: LayerProgram['queries'][number]) => ({ kind: 'resolved' as const,
+      id: entry.id, reliable: true, box: { left: 0, top: 0, right: 10000, bottom: 10000 } }));
+    const grounding = await groundLayerProgramQueries(program, groundQuery, new AbortController().signal,
+      undefined, undefined, false, atlas);
+    console.info('P02_PROTECT_GROUNDING', JSON.stringify({ archive, resolverCalls: groundQuery.mock.calls.length,
+      missingProtects: grounding.protectOnlyMissingIds }));
+    expect(grounding.protectOnlyMissingIds).toEqual(empty ? ['fine-markings'] : []);
+
     console.info('P02_REPLAY', JSON.stringify({ archive, resolveMatteCalls: resolveMatte.mock.calls.length,
       measurementCalls: 1, emptyMattes: mattes.filter(entry => !entry.matte.alpha.some(Boolean)).length,
       changedPixels: execution.traces.map(trace => trace.changedPixels), steps: operation.programSteps!.length,

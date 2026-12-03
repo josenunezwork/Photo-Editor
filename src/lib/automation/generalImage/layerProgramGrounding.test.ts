@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { resolveMatte } from './matteExpr';
 import type { LayerProgram, PartAtlas } from './layerProgramTypes';
 import {
@@ -161,3 +161,35 @@ it('retains union uncertainty when the evaluator forwards the fifth matte argume
   expect(forwarded.unconfirmedLayerIds).toEqual(['l-door']);
   expect(dropped.unconfirmedLayerIds).toEqual([]);
 });
+
+
+it.each(['empty', 'useful remainder', 'below overlap floor', 'target query', 'compound protect', 'count one', 'mixed sibling'] as const)(
+  'scope-sized protect classification preserves %s', async scenario => {
+    const size = { width: 10, height: 10 };
+    const full = new Uint8Array(100).fill(255);
+    const large = full.slice(); large.fill(0, scenario === 'below overlap floor' ? 80 : 90);
+    const target = full.slice(); target.fill(0, 50);
+    const protection = scenario === 'empty' || scenario === 'target query' || scenario === 'compound protect'
+      || scenario === 'count one' ? full : large;
+    const getMask = vi.fn<PartAtlas['getMask']>(ref => 'part' in ref && ref.part === 'details' ? protection
+      : 'pick' in ref && ref.pick === 2 ? target : full);
+    const atlas: PartAtlas = { workingSize: size, nativeSize: size, isReliable: () => true,
+      listParts: () => ['details'], listPicks: () => [1, 2], getMask };
+    const scoped: LayerProgram = { ...program, intent: [], post: [],
+      queries: [{ id: 'details', query: { kind: 'find', noun: 'small fittings',
+        count: scenario === 'count one' ? 'one' : 'all', within: { pick: 1 } } }],
+      pre: [{ id: 'edit', kind: 'adjust', where: scenario === 'target query' ? { part: 'details' }
+        : scenario === 'below overlap floor' || scenario === 'mixed sibling' ? { pick: 2 } : { pick: 1 },
+        protect: scenario === 'compound protect' ? { not: { part: 'details' } } : { part: 'details' },
+        node: { type: 'exposure', params: { exposure: 0.5 } } },
+      ...(scenario === 'mixed sibling' ? [{ id: 'sibling', kind: 'adjust' as const, where: { pick: 1 },
+        protect: { part: 'details' }, node: { type: 'exposure' as const, params: { exposure: 0.5 } } }] : [])],
+    };
+    const result = await groundLayerProgramQueries(scoped,
+      entry => ({ kind: 'resolved', id: entry.id, reliable: true, box: { left: 0, top: 0, right: 10000, bottom: 10000 } }),
+      new AbortController().signal, undefined, undefined, false, atlas);
+    expect(result.protectOnlyMissingIds).toEqual(scenario === 'empty' ? ['details'] : []);
+    if (scenario === 'empty' || scenario === 'useful remainder' || scenario === 'below overlap floor') expect(getMask).toHaveBeenCalled();
+    console.info('PROTECT_SCOPE_GUARD', JSON.stringify({ scenario, atlasReads: getMask.mock.calls.length,
+      retry: result.protectOnlyMissingIds.length }));
+  });
