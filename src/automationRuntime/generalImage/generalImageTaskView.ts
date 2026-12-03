@@ -58,6 +58,7 @@ export function snapshotGeneralImageTaskView(view: GeneralImageTaskView): Genera
   return Object.freeze({
     ...view,
     journal: Object.freeze([...view.journal]),
+    ...(view.paidRescueTrace === undefined ? {} : { paidRescueTrace: Object.freeze([...view.paidRescueTrace]) }),
     ...(view.methods === undefined
       ? {}
       : {

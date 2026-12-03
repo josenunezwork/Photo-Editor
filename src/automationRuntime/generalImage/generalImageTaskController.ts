@@ -1480,7 +1480,7 @@ export function createGeneralImageTaskController(
           set({
             taskId: makeTaskId(), source, phase: 'planning', transitionPending: false, question: null,
             candidates: Object.freeze([]), selectedCandidateId: null, incumbentCandidateId: null,
-            layerProgram: null, layerProgramVerdict: null, groundingQuestion: null, regions: [], regionPreviews: [],
+            layerProgram: null, layerProgramVerdict: null, paidRescueTrace: undefined, groundingQuestion: null, regions: [], regionPreviews: [],
           });
           void begin();
         } finally {

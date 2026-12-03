@@ -695,7 +695,88 @@ export interface GeneralImageStopSettlement {
   readonly overage?: Readonly<{ reportedMicros: number; heldMicros: number }>;
 }
 export interface GeneralImageHumanOptionFailure { readonly option: number; readonly kind: GeneralImageImageServiceFailureKind; readonly dispatch: GeneralImageDispatchState }
+export const PAID_RESCUE_TRACE_LIMIT = 24;
+
+export const PAID_MARK_WITNESS_METRICS = [
+  'productPixels', 'pixels', 'outsideFootprintPixels', 'outsideMatchingColour', 'chromaOnProduct',
+  'footprintPrecision', 'coreSupport', 'chromaHits', 'productCoverage', 'touchedComponents', 'cutComponents',
+] as const;
+
+export const PAID_MARK_PIXEL_REASONS = [
+  'missing-mask', 'no-chroma-witness', 'empty-mask', 'host-paint', 'footprint-precision',
+  'core-support', 'cut-component', 'product-coverage',
+] as const;
+export type PaidMarkPixelReason = typeof PAID_MARK_PIXEL_REASONS[number];
+
+export const PAID_MARK_ELIGIBILITY_REASONS = [
+  ...PAID_MARK_PIXEL_REASONS, 'unsupported-layer', 'person-request', 'not-mark-removal',
+  'person-protection', 'unsupported-where', 'missing-product', 'not-margin-mark', 'margin-on-product',
+  'not-find', 'no-requested-colour', 'people-unconfirmed', 'eligible',
+] as const;
+export type PaidMarkEligibilityReason = typeof PAID_MARK_ELIGIBILITY_REASONS[number];
+
+export const PAID_RESCUE_NOT_EVALUATED = [
+  'recipe-replay', 'local-removal-not-preferred', 'generative-unavailable', 'no-unconfirmed-layers',
+] as const;
+export const PAID_RESCUE_MEMBERSHIPS = ['not-removal', 'removal-not-member', 'member'] as const;
+export type PaidRescueMembership = typeof PAID_RESCUE_MEMBERSHIPS[number];
+export const PAID_RESCUE_OTHER_LAYER_REASONS = ['skipped-grounding', 'not-evaluated', 'grounding-confirmed'] as const;
+export type PaidRescueLayerReason = PaidMarkEligibilityReason | typeof PAID_RESCUE_OTHER_LAYER_REASONS[number];
+
+export interface PaidRescuePrerequisites {
+  readonly candidateWasPaid: boolean;
+  readonly resumedLocal: boolean;
+  readonly evaluatingRepair: boolean;
+  readonly fastFailed: boolean;
+  readonly activeOpenMemoryCandidate: boolean;
+  readonly prefersLocalRemoval: boolean;
+  readonly generativeEditAvailable: boolean;
+  readonly questions: number;
+  readonly groundingDoubts: number;
+  readonly hasPaidBlockingUnconfirmedLayers: boolean;
+  readonly unconfirmedQueryLayers: number;
+  readonly unconfirmedMatteLayers: number;
+  readonly capacityAvailable?: boolean;
+}
+export type PaidRescueOperand = Exclude<keyof PaidRescuePrerequisites, 'unconfirmedQueryLayers' | 'unconfirmedMatteLayers'>;
+
+export type PaidRescueTraceEvent = Readonly<{ pass: number }> & (
+  | Readonly<{
+      kind: 'eligibility';
+      evaluated: boolean;
+      notEvaluated?: typeof PAID_RESCUE_NOT_EVALUATED[number];
+      unconfirmedLayerIds: readonly string[];
+      skippedLayerIds: readonly string[];
+      blocking: boolean;
+      eligibleLayerIds: readonly string[];
+      reports: readonly Readonly<import('./markGroundingConfirmation').PaidMarkEligibilityReport & { id: string }>[];
+    }>
+  | Readonly<{
+      kind: 'prerequisites';
+      operands: PaidRescuePrerequisites;
+      firstFailing: PaidRescueOperand | null;
+      reframe: boolean;
+      layers: readonly Readonly<{
+        id: string;
+        section: 'pre' | 'post';
+        membershipSingle: PaidRescueMembership;
+        membershipUnion: PaidRescueMembership;
+        eligibilityReason: PaidRescueLayerReason;
+      }>[];
+    }>
+  | Readonly<{
+      kind: 'comparison';
+      capacityAvailable: boolean;
+      canCompareCleanPlate: boolean;
+      removalEvidence: boolean;
+      unionEvidence: boolean;
+      admitted: boolean;
+    }>
+);
+
 export interface GeneralImageTaskView {
+  readonly paidRescueTrace?: readonly PaidRescueTraceEvent[];
+
   readonly localAlternatives?: Readonly<{ winnerId: string; loading: boolean }>;
   /** The required photo check for the selected draft. */ readonly selectedKeepCheck?: 'pending' | 'failed'; readonly layerProgram?: import('./layerProgramTypes').LayerProgram | null; readonly layerProgramVerdict?: import('./layerProgramTypes').Verdict | null; readonly steerEpoch?: number; readonly groundingQuestion?: GeneralImageGroundingQuestion | null; readonly roundTrajectory?: GeneralImageRoundTrajectory; readonly sentApprovedReferenceDigests?: readonly string[]; readonly spendSnapshot?: GeneralImageSpendLedgerSnapshot | null; readonly ledgerState?: GeneralImageSpendLedgerHealth; readonly ledgerMessage?: string | null; readonly priorSpendUnknown?: boolean; readonly imageReceipts?: readonly GeneralImageImageReceipt[]; readonly imageHeldMicros?: number; readonly imageUnconfirmedMicros?: number; readonly unconfirmedHolds?: readonly GeneralImageSpendCallEntry[]; readonly stopSettlement?: GeneralImageStopSettlement | null; readonly pendingPaidTurn?: Readonly<{ readonly remainingImages: number; readonly pausedProposalImages: number | null }> | null; readonly imageServiceFailure?: import('@/lib/automation/generalImage/errors').GeneralImageServiceFailureReason | null; /** Display-only progressive frame while an image edit is running; never keepable, never in History, never stored. */ readonly partialPreview?: GeneralImagePartialPreview | null; /** Host-only publication readiness while an admitted image batch remains unsettled. */ readonly imageVariantsPending?: boolean; /** Counts and the worker's computed per-image price bound from the last settled human-choice batch; display only. */ readonly humanCandidateBatch?: Readonly<{ requested: number; ready: number; sent?: number; failures?: readonly GeneralImageHumanOptionFailure[]; imageBoundMicros?: number }>; readonly humanCandidates?: boolean; readonly diagnosticCandidates?: readonly GeneralImageDiagnosticCandidateRecord[]; readonly diagnosticCandidatePreviews?: readonly GeneralImageDiagnosticCandidatePreviewTriplet[]; readonly diagnosticCandidateTarget?: GeneralImageDiagnosticCandidateTarget | null; readonly criteriaRevisions?: readonly GeneralImageCriteriaRevisionHistory[]; readonly diagnosticRasters?: readonly GeneralImageDiagnosticRasterRecord[]; readonly diagnosticRasterPreviews?: readonly GeneralImageDiagnosticRasterPreviewPair[]; readonly methods?: readonly GeneralImageMethodView[]; readonly taskId: string | null; readonly assignmentId: string | null; readonly step: number; readonly requirements: readonly GeneralImageRequirement[]; readonly steps: readonly GeneralImageStep[]; readonly source: GeneralImageAsset | null; readonly canContinue: boolean; readonly canProceed: boolean; readonly transitionPending: boolean; readonly phase: GeneralImageTaskPhase; readonly pace: GeneralImagePace; readonly holdRequested: boolean; readonly holdPoint: GeneralImageHoldPoint | null; readonly pendingDirection: Readonly<{ text: string; queuedAt: number }> | null; readonly activeRequest: GeneralImageActiveRequest | null; readonly startedAt: number | null; readonly deadlineAt: number | null; readonly tasks: readonly GeneralImageTaskSummary[]; readonly notice: GeneralImageTaskNotice | null; readonly activeRequirementIds: readonly string[]; readonly intentRevision: number; readonly goal: string; readonly journal: readonly GeneralImageTaskJournalEntry[]; readonly observations: readonly GeneralImageObservation[]; readonly candidates: readonly GeneralImageCandidate[]; readonly selectedCandidateId: string | null; readonly incumbentCandidateId: string | null; readonly attempts: readonly GeneralImageAttempt[]; /** Historical attempts since model acceptance; not authority. */ readonly noProgressStreak: number; readonly question: Readonly<{ text: string; options: readonly string[]; needsArea?: boolean; canAuthorizeWholePhoto?: boolean; detail?: string }> | null; readonly wholePhotoAuthorized?: import('./editScope').GeneralImageWholePhotoFlag | null; readonly summary: string; readonly unmet: readonly string[]; readonly experiments: number; readonly inspections: number; readonly inspectionLimit?: GeneralImageOrdinaryInspectionLimit; readonly modelCalls: number; readonly imageCostMicros: number; readonly modelCostMicros: number; readonly modelAllowanceMicros: number; readonly modelReceipts: readonly GeneralImageModelReceipt[]; readonly error: string | null; /** Why the latest terminal phase was reached; null while the task runs. */ readonly terminalReason?: GeneralImageTaskTerminalReason | null; /** The closed cause of a refused model turn behind the latest stop, which selects the next-step advice; null while the task runs. */ readonly modelRefusalCause?: GeneralImageModelRefusalCause | null; /** The delivered candidate and its basis; null while running or when nothing was delivered. */ readonly delivery?: GeneralImageDelivery | null; readonly regions?: readonly GeneralImageRegionReference[]; /** Local-only overlays for UI review; model requests remain share-gated. */ readonly regionPreviews?: readonly GeneralImagePreview[]; readonly regionCapabilities?: readonly GeneralImageRegionCapability[] }
 export interface GeneralImageGroundingQuestion {

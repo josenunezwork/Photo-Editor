@@ -1,4 +1,4 @@
-import type { GeneralImagePreview, GeneralImagePublication, GeneralImageRoundTrajectory } from '@/lib/automation/generalImage/types';
+import type { GeneralImagePreview, GeneralImagePublication, GeneralImageRoundTrajectory, PaidRescueOperand, PaidRescueTraceEvent } from '@/lib/automation/generalImage/types';
 import type { GeneralImageUpstreamFailureReason } from '@/lib/automation/generalImage/types';
 import type { PartAtlasPartMeta, ReframeSpec } from '@/lib/automation/generalImage/layerProgramTypes';
 import type { EvalFollowupDelta, EvalMeasure, EvalMeasureResult } from './measures';
@@ -501,6 +501,9 @@ export interface EvalTaskRunRecord {
   readonly plannerTurns: readonly RecordedPlannerTurn[];
   readonly layerProgram?: RecordedLayerProgramSummary;
   readonly layerProgramVerdict?: RecordedLayerProgramVerdict;
+  readonly paidRescueTrace?: readonly PaidRescueTraceEvent[];
+  readonly paidRescueApplicabilitySummary?: 'no-removal-layers' | 'removal-not-member' | 'admitted'
+    | `member-blocked:${PaidRescueOperand | 'canCompareCleanPlate' | 'rescueAdmission' | 'removalEvidence'}`;
   readonly capturedReplay?: RecordedFrozenReplayCapture;
   readonly layerProgramKeep?: GeneralImagePublication['status'];
   readonly layerProgramProgrammaticKeep?: GeneralImagePublication['status'];
