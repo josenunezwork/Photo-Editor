@@ -386,3 +386,50 @@ describe('matteExpr and resolveMatte', () => {
     expect(matte.alpha[5 * w + 5]).toBe(0);
   });
 });
+
+describe('protected corner artwork', () => {
+  const size = { width: 40, height: 40 };
+  const mark = { part: 'corner-mark:bottom-right' };
+  const box = makeRectMask(40, 40, 20, 20, 38, 38);
+  const outer = makeRectMask(40, 40, 24, 24, 35, 35);
+  const inner = makeRectMask(40, 40, 27, 27, 32, 32);
+  const ink = outer.map((v, i) => inner[i] ? 0 : v);
+  const product = makeRectMask(40, 40, 4, 4, 16, 36);
+  const backdrop = product.map(v => 255 - v);
+  const parts = [
+    { id: 'product', kind: 'product', pick: 1 },
+    { id: 'backdrop', kind: 'backdrop', pick: 2 },
+    { id: mark.part, kind: 'logo', pick: 3 },
+  ].map(p => ({ ...p, reliable: true, label: p.id, box: { left: 0, top: 0, right: 10000, bottom: 10000 },
+    coverage: 0.5, dominantRgb: [255, 255, 255] as const }));
+  function atlasAt(scale: number): PartAtlas {
+    const base = makeTestAtlas(40, 40, { product, backdrop, [mark.part]: box }, scale);
+    return { ...base, getPartMeta: ref => parts.find(p => 'part' in ref ? p.id === ref.part : p.pick === ref.pick) ?? null,
+      listPartMeta: () => parts, listEdgeProtectedParts: () => [mark.part],
+      getMarkCore: (_ref, grid, roi) => makeTestAtlas(40, 40, { ink }, scale).getMask({ part: 'ink' }, grid, roi) };
+  }
+  it.each([1, 4])('recolours the plate and preserves enclosed artwork at scale %i', async scale => {
+    const atlas = atlasAt(scale);
+    const source: Raster = { ...size, data: new Uint8Array(40 * 40 * 4).fill(255) };
+    for (let i = 0; i < ink.length; i++) if (ink[i] || product[i]) source.data.set([20, 40, 110, 255], i * 4);
+    const program: LayerProgram = { programId: 'ring', sourceSha256: 'a'.repeat(64), steerEpoch: 0,
+      intent: [], queries: [], attempts: [], reframe: null, post: [], pre: [{ id: 'fill', kind: 'patch',
+        where: { part: 'backdrop' }, protect: { union: [{ part: 'product' }, mark] }, source: { fill: [238, 238, 238] }, detail: 'none' }] };
+    const result = await executeLayerProgram({ program, atlas, workingSource: source, target: 'preview',
+      cache: createLayerRenderCache(), resolveMatte: adaptResolveMatteForRunner(), runSource });
+    expect(Array.from(result.raster.data.slice((21 * 40 + 21) * 4, (21 * 40 + 21) * 4 + 4))).toEqual([238, 238, 238, 255]);
+    for (let i = 0; i < outer.length; i++) if (outer[i] || product[i]) {
+      expect(result.raster.data.subarray(i * 4, i * 4 + 4)).toEqual(source.data.subarray(i * 4, i * 4 + 4));
+    }
+    const protection = adaptResolveMatteForRunner()(program.pre[0]!.where, program.pre[0]!.protect, atlas, 'working').silhouetteProtection;
+    expect(protection).toBeDefined();
+    const roi = { x: 29 * scale, y: 26 * scale, width: 9 * scale, height: 9 * scale };
+    const cropped = protection!('native-roi', roi)!;
+    expect(cropped[(28 * scale - roi.y) * roi.width + 30 * scale - roi.x]).toBe(255);
+    expect(cropped[(28 * scale - roi.y) * roi.width + 37 * scale - roi.x]).toBe(0);
+  });
+  it('keeps the full box when removing a corner mark', () => {
+    expect(resolveMatte(mark, undefined, atlasAt(1), 'working').alpha).toEqual(box);
+    expect(adaptResolveMatteForRunner()(mark, undefined, atlasAt(1), 'working').silhouetteProtection).toBeUndefined();
+  });
+});
