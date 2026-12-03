@@ -30,6 +30,7 @@ import { exactMatteScope } from '@/lib/automation/generalImage/matteWriteScope';
 import { renderRetainedOperationPreviewTone, renderRetainedOperationRaster } from '@/lib/automation/generalImage/operationPlanRunner';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { proposeLayerCandidates, runLayerCompetition } from '@/lib/automation/generalImage/sources/compete';
+import { describeSourceKind } from '@/lib/automation/generalImage/sources/types';
 import type { GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { downsampleWholePhotoRgba } from '@/lib/automation/generalImage/wholePhotoScale';
 import { GENERAL_IMAGE_DOCKER_LIMITS } from '../generalImageWorker/dockerRunner';
@@ -54,6 +55,8 @@ export function askTierDockerMemoryLimit(): string {
   return `${mib}m`;
 }
 
+export type FrozenSolverRankingMode = 'source' | 'captured' | 'off';
+
 export interface FrozenSolverCliOptions {
   readonly captureDir: string;
   readonly dockerImage: string;
@@ -62,7 +65,7 @@ export interface FrozenSolverCliOptions {
   readonly outDir: string | null;
   readonly tasksFile: string | null;
   readonly only: readonly string[] | null;
-  readonly ranking: 'captured' | 'off';
+  readonly ranking: FrozenSolverRankingMode;
 }
 
 export function parseFrozenSolverArgs(args: readonly string[]): FrozenSolverCliOptions {
@@ -81,8 +84,8 @@ export function parseFrozenSolverArgs(args: readonly string[]): FrozenSolverCliO
   });
   if (!values.capture) throw new Error('Supply --capture <receipt directory>.');
   if (!values['docker-image']) throw new Error('Supply --docker-image <tag or sha256 id>.');
-  const ranking = values.ranking === 'off' ? 'off' : values.ranking === 'captured' ? 'captured' : null;
-  if (!ranking) throw new Error('Invalid --ranking value. Use captured or off.');
+  const ranking = values.ranking === 'source' ? 'source' : values.ranking === 'off' ? 'off' : values.ranking === 'captured' ? 'captured' : null;
+  if (!ranking) throw new Error('Invalid --ranking value. Use source, captured, or off.');
   const memory = values.memory ?? askTierDockerMemoryLimit();
   if (!/^[1-9][0-9]*[mg]$/i.test(memory)) throw new Error(`Invalid --memory value: ${memory}`);
   const only = values.only
@@ -108,7 +111,14 @@ export interface FrozenSubsetDiff {
   readonly maxDelta: number;
 }
 
-export interface FrozenCaseResult {
+interface FrozenReplayCounters {
+  readonly competitionsRun: number;
+  readonly sourcesForcedFromProgram: number;
+  readonly stalePicksIgnored: number;
+}
+
+export interface FrozenCaseResult extends FrozenReplayCounters {
+  readonly programTurnIndex: number;
   readonly runKey: string;
   readonly taskId: string;
   readonly sha256: string;
@@ -132,11 +142,12 @@ export interface FrozenCaseResult {
   readonly recolorWorkerCalls: number;
 }
 
-export interface FrozenReplayReport {
+export interface FrozenReplayReport extends FrozenReplayCounters {
+  readonly modeBanner: string;
   readonly captureDir: string;
   readonly dockerImageId: string;
   readonly memory: string;
-  readonly ranking: 'captured' | 'off';
+  readonly ranking: FrozenSolverRankingMode;
   readonly wallMs: number;
   readonly judgeCalls: 0;
   readonly modelCalls: 0;
@@ -280,6 +291,7 @@ interface LoadedCapturedCase {
   readonly workingSource: RgbaImage;
   readonly capturedResult: RgbaImage | null;
   readonly program: LayerProgram;
+  readonly programTurnIndex: number;
   readonly mattesByLayerId: ReadonlyMap<string, Readonly<{
     meta: RecordedLayerMatteCapture;
     fullWorkingAlpha: Uint8Array;
@@ -288,12 +300,14 @@ interface LoadedCapturedCase {
   readonly rankPicks: readonly RecordedCompetitionRankPick[];
 }
 
-async function loadCapturedProgram(captureDir: string, runKey: string, record: EvalTaskRunRecord): Promise<LayerProgram> {
+async function loadCapturedProgram(captureDir: string, runKey: string, record: EvalTaskRunRecord): Promise<{ program: LayerProgram; turnIndex: number }> {
   const candidates = record.capturedReplay?.programs ?? [];
   let chosenFile: string | null = null;
+  let turnIndex = Math.max(0, ...candidates.map(entry => entry.turnIndex));
   const finalEntry = candidates.find(entry => entry.mode === 'final');
   if (finalEntry) {
     chosenFile = join(captureDir, finalEntry.file);
+    turnIndex = finalEntry.turnIndex || turnIndex;
   } else if (candidates.length > 0) {
     const sorted = [...candidates].sort((a, b) => a.turnIndex - b.turnIndex);
     chosenFile = join(captureDir, sorted.at(-1)!.file);
@@ -301,6 +315,7 @@ async function loadCapturedProgram(captureDir: string, runKey: string, record: E
     const programsDir = join(captureDir, 'runs', runKey, 'programs');
     assertDevPath(programsDir);
     const files = await readdir(programsDir).catch(() => [] as string[]);
+    turnIndex = Math.max(0, ...files.filter(file => /^\d+\.json$/.test(file)).map(file => Number(file.slice(0, -5))));
     if (files.includes('final.json')) {
       chosenFile = join(programsDir, 'final.json');
     } else {
@@ -316,7 +331,7 @@ async function loadCapturedProgram(captureDir: string, runKey: string, record: E
   const raw: unknown = JSON.parse(await readFile(verified!, 'utf8'));
   const parsed = parseLayerProgram(raw) ?? parseLayerProgram(normalizeCapturedPicks(raw));
   if (!parsed) throw new Error(`Captured LayerProgram for ${runKey} failed LayerProgram parser validation.`);
-  return parsed;
+  return { program: parsed, turnIndex };
 }
 
 function normalizeCapturedPicks(program: unknown): unknown {
@@ -360,7 +375,7 @@ async function loadCapturedCase(
       };
   const resultPath = record.resultFile ? await regularDevFile(join(captureDir, record.resultFile), true) : null;
   const capturedResult = resultPath ? await readImageRgba(resultPath) : null;
-  const program = await loadCapturedProgram(captureDir, runKey, record);
+  const { program, turnIndex: programTurnIndex } = await loadCapturedProgram(captureDir, runKey, record);
 
   const mattesByLayerId = new Map<string, { meta: RecordedLayerMatteCapture; fullWorkingAlpha: Uint8Array; resolved: ResolvedMatte }>();
   const recordedMattes = record.capturedReplay?.mattes ?? [];
@@ -440,6 +455,7 @@ async function loadCapturedCase(
     workingSource,
     capturedResult,
     program,
+    programTurnIndex,
     mattesByLayerId,
     rankPicks: record.capturedReplay?.rankPicks ?? [],
   };
@@ -625,7 +641,7 @@ async function applyNativeKeepFromExecution(
 export async function replayFrozenCase(input: {
   readonly loaded: LoadedCapturedCase;
   readonly worker: GeneralImageWorkerPort;
-  readonly ranking: 'captured' | 'off';
+  readonly ranking: FrozenSolverRankingMode;
   readonly evaluationTargetBoxes?: readonly EvalBox[];
   readonly signal: AbortSignal;
   readonly hooks?: FrozenSolverReplayHooks;
@@ -664,14 +680,27 @@ export async function replayFrozenCase(input: {
       });
 
   const forcedRankPicks: Record<string, string> = {};
-  const capturedWinners = new Map<string, { layer: Layer; sourceKind: string }>();
-  const resolveLayer = async (layer: Layer, refusedSourceKind?: string): Promise<Layer> => {
+  let competitionsRun = 0;
+  let sourcesForcedFromProgram = 0;
+  let stalePicksIgnored = 0;
+  const capturedWinners = new Map<string, { layer: Layer; sourceKind: string; baseRaster: Raster }>();
+  const resolveLayer = async (layer: Layer, baseRaster: Raster, refusedSourceKind?: string): Promise<Layer> => {
     if (!isRemovalPatchLayer(layer)) return layer;
     const capturedMatte = mattesByLayerId.get(layer.id)?.resolved;
-    const pick = [...rankPicks].reverse().find(entry => entry.layerId === layer.id || entry.layerId === null);
+    if (!refusedSourceKind && ranking === 'source') {
+      const sourceKind = describeSourceKind(layer.source);
+      sourcesForcedFromProgram++;
+      forcedRankPicks[layer.id] = sourceKind;
+      capturedWinners.set(layer.id, { layer, sourceKind, baseRaster });
+      return layer;
+    }
+    const matchingPicks = rankPicks.filter(entry => entry.layerId === layer.id || entry.layerId === null);
+    const freshPicks = matchingPicks.filter(entry => entry.turnIndex >= loaded.programTurnIndex);
+    if (!refusedSourceKind && ranking === 'captured') stalePicksIgnored += matchingPicks.length - freshPicks.length;
+    const pick = freshPicks.at(-1);
     if (!refusedSourceKind && ranking === 'captured' && pick?.winnerSourceKind) {
       forcedRankPicks[layer.id] = pick.winnerSourceKind;
-      capturedWinners.set(layer.id, { layer, sourceKind: pick.winnerSourceKind });
+      capturedWinners.set(layer.id, { layer, sourceKind: pick.winnerSourceKind, baseRaster });
       return { ...layer, source: sourceFromKind(pick.winnerSourceKind, layer.source) };
     }
     if (!capturedMatte?.roi.width || !capturedMatte.roi.height || !worker.runLayerSource) return layer;
@@ -682,10 +711,11 @@ export async function replayFrozenCase(input: {
       ...(refusedSourceKind ? { refusedSourceKinds: new Set([refusedSourceKind]) } : {}),
     });
     const replayRank = ranking === 'captured' && refusedSourceKind && pick ? pick : undefined;
+    competitionsRun++;
     const competition = await runLayerCompetition({
       layer,
       intent: program.intent.find(item => item.layerId === layer.id)?.say ?? record.prompt,
-      baseRaster: workingSource,
+      baseRaster,
       matte: capturedMatte,
       runSource,
       proposals,
@@ -709,42 +739,53 @@ export async function replayFrozenCase(input: {
     });
     if (!competition) return layer;
     forcedRankPicks[layer.id] = competition.winner.proposal.sourceKind;
-    return { ...layer, source: competition.winner.proposal.source };
-  };
-  const resolveLayerList = async (layers: readonly Layer[]): Promise<Layer[]> => {
-    const resolved: Layer[] = [];
-    for (const layer of layers) resolved.push(await resolveLayer(layer));
-    return resolved;
-  };
-
-  let replayedProgram: LayerProgram = {
-    ...program,
-    pre: await resolveLayerList(program.pre),
-    post: await resolveLayerList(program.post),
+    return { ...layer, source: competition.winner.proposal.source, detail: competition.winner.proposal.detail };
   };
   const cache = createLayerRenderCache();
-  let execution: Awaited<ReturnType<typeof executeLayerProgram>>;
-  for (;;) {
-    try {
-      execution = await executeLayerProgram({
-        program: replayedProgram, recolorGoal: () => record.prompt, atlas, target: 'preview',
-        workingSource, nativeSource, cache, resolveMatte, runSource, signal,
-      });
-      break;
-    } catch (error) {
-      if (!(error instanceof LayerSourceRefusedError)) throw error;
-      const captured = capturedWinners.get(error.layerId);
-      if (!captured) throw error;
-      capturedWinners.delete(error.layerId);
-      delete forcedRankPicks[error.layerId];
-      // Use the refusal from the actual stage and matte. Probing a working crop can
-      // disagree with the native ROI or a raster already edited by a previous layer.
-      const fallback = await resolveLayer(captured.layer, captured.sourceKind);
-      if (forcedRankPicks[error.layerId] === undefined) throw error;
-      const replace = (layer: Layer) => layer.id === error.layerId ? fallback : layer;
-      replayedProgram = { ...replayedProgram, pre: replayedProgram.pre.map(replace), post: replayedProgram.post.map(replace) };
+  const executeWithFallback = async (initial: LayerProgram) => {
+    let current = initial;
+    for (;;) {
+      try {
+        const execution = await executeLayerProgram({
+          program: current, recolorGoal: () => record.prompt, atlas, target: 'preview',
+          workingSource, nativeSource, cache, resolveMatte, runSource, signal,
+        });
+        return { execution, program: current };
+      } catch (error) {
+        if (!(error instanceof LayerSourceRefusedError)) throw error;
+        const captured = capturedWinners.get(error.layerId);
+        if (!captured) throw error;
+        capturedWinners.delete(error.layerId);
+        delete forcedRankPicks[error.layerId];
+        // Retry against the actual preceding raster after the selected source refuses.
+        const fallback = await resolveLayer(captured.layer, captured.baseRaster, captured.sourceKind);
+        if (forcedRankPicks[error.layerId] === undefined) throw error;
+        const replace = (layer: Layer) => layer.id === error.layerId ? fallback : layer;
+        current = { ...current, pre: current.pre.map(replace), post: current.post.map(replace) };
+      }
+    }
+  };
+  let replayedProgram: LayerProgram = { ...program, pre: [], reframe: null, post: [] };
+  let currentBase: Raster = workingSource;
+  // Cached prefix renders give every competition the same base its layer will edit.
+  for (const section of ['pre', 'post'] as const) {
+    if (section === 'post') {
+      replayedProgram = { ...replayedProgram, reframe: program.reframe };
+      if (program.reframe) {
+        const prefix = await executeWithFallback(replayedProgram);
+        replayedProgram = prefix.program;
+        currentBase = prefix.execution.raster;
+      }
+    }
+    for (const layer of program[section]) {
+      const resolved = await resolveLayer(layer, currentBase);
+      replayedProgram = { ...replayedProgram, [section]: [...replayedProgram[section], resolved] };
+      const prefix = await executeWithFallback(replayedProgram);
+      replayedProgram = prefix.program;
+      currentBase = prefix.execution.raster;
     }
   }
+  const { execution } = await executeWithFallback(replayedProgram);
 
   const nativeResult = await applyNativeKeepFromExecution(nativeSource, execution);
   const sha256 = rehearsalRasterDigest(nativeResult);
@@ -802,6 +843,8 @@ export async function replayFrozenCase(input: {
     image: nativeResult,
     result: {
       runKey,
+      programTurnIndex: loaded.programTurnIndex,
+      competitionsRun, sourcesForcedFromProgram, stalePicksIgnored,
       taskId: record.taskId,
       sha256,
       width: nativeResult.width,
@@ -821,7 +864,7 @@ export async function rehearseFrozenSolver(input: {
   readonly worker: GeneralImageWorkerPort;
   readonly dockerImageId: string;
   readonly memory: string;
-  readonly ranking: 'captured' | 'off';
+  readonly ranking: FrozenSolverRankingMode;
   readonly outDir?: string | null;
   readonly tasksFile?: string | null;
   readonly only?: readonly string[] | null;
@@ -890,6 +933,10 @@ export async function rehearseFrozenSolver(input: {
     dockerImageId: input.dockerImageId,
     memory: input.memory,
     ranking: input.ranking,
+    modeBanner: `Frozen replay: ${input.ranking}`,
+    competitionsRun: cases.reduce((sum, item) => sum + item.competitionsRun, 0),
+    sourcesForcedFromProgram: cases.reduce((sum, item) => sum + item.sourcesForcedFromProgram, 0),
+    stalePicksIgnored: cases.reduce((sum, item) => sum + item.stalePicksIgnored, 0),
     wallMs: Math.round(performance.now() - totalStart),
     judgeCalls: 0,
     modelCalls: 0,

@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
+import * as competition from '@/lib/automation/generalImage/sources/compete';
 import type { LayerProgram, MatteExpr } from '@/lib/automation/generalImage/layerProgramTypes';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import type { GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
@@ -22,6 +23,7 @@ import type { EvalTaskRunRecord } from './types';
 
 const tempDirs: string[] = [];
 afterEach(async () => {
+  vi.restoreAllMocks();
   await Promise.all(tempDirs.splice(0).map(dir => rm(dir, { recursive: true, force: true })));
 });
 
@@ -524,3 +526,76 @@ it.each(['full', 'roi', 'resized'] as const)('preserves recorded ROI without pad
   if (shape === 'resized') expect(crops[0]).toBeGreaterThan(24);
   else expect(crops[0]).toBe(24);
 });
+
+
+function replayTestProgram(): LayerProgram {
+  return {
+    programId: 'replay', sourceSha256: createHash('sha256').update(makeGradientWithMark(64, 64).data).digest('hex'),
+    steerEpoch: 0, intent: [], queries: [], attempts: [], reframe: null, post: [],
+    pre: [{ id: 'mark', kind: 'patch', where: { part: 'mark' },
+      source: { op: 'remove-mark', params: { left: 3750, top: 3750, right: 6250, bottom: 6250, inpaintQualified: false } }, detail: 'none' }],
+  };
+}
+
+it('accepts source ranking and rejects unknown ranking', () => {
+  const args = ['--capture', '/tmp/dev', '--docker-image', 'test', '--ranking'];
+  expect(parseFrozenSolverArgs([...args, 'source']).ranking).toBe('source');
+  expect(() => parseFrozenSolverArgs([...args, 'unknown'])).toThrow(/ranking/);
+});
+
+it.each(['source', 'captured'] as const)('ignores a stale lama pick in %s mode', async ranking => {
+  const captureDir = await makeTempDir('eval-frozen-stale-');
+  const program = replayTestProgram();
+  await writeCapturedRun(captureDir, 'stale', {
+    nativeWidth: 64, nativeHeight: 64, workingWidth: 64, workingHeight: 64,
+    program, matteLayerId: 'mark', matteRect: { x: 24, y: 24, width: 16, height: 16 }, winnerSourceKind: 'inpaint:lama',
+  });
+  const receiptPath = join(captureDir, 'runs/stale.json');
+  const receipt = JSON.parse(await readFile(receiptPath, 'utf8'));
+  receipt.capturedReplay.programs.push({ turnIndex: 4, mode: 'repair', file: 'runs/stale/programs/1.json' },
+    { turnIndex: 0, mode: 'final', file: 'runs/stale/programs/1.json' });
+  await writeFile(receiptPath, JSON.stringify(receipt));
+  const compete = vi.spyOn(competition, 'runLayerCompetition').mockResolvedValue(null);
+  const sources: unknown[] = [];
+  const report = await rehearseFrozenSolver({
+    captureDir, worker: { ...makeNoopOfflineWorker(), runLayerSource: vi.fn() }, dockerImageId: 'test', memory: '512m', ranking,
+    signal: new AbortController().signal,
+    hooks: { createRunSource: () => (source, crop) => { sources.push(source); return crop; } },
+  });
+  expect(sources).toEqual([program.pre[0]!.kind === 'patch' ? program.pre[0]!.source : null]);
+  expect(report.cases[0]?.programTurnIndex).toBe(4);
+  expect(report.competitionsRun).toBe(ranking === 'source' ? 0 : 1);
+  expect(report.sourcesForcedFromProgram).toBe(ranking === 'source' ? 1 : 0);
+  expect(report.stalePicksIgnored).toBe(ranking === 'captured' ? 1 : 0);
+  expect(compete).toHaveBeenCalledTimes(ranking === 'source' ? 0 : 1);
+});
+
+it.each(['captured', 'off'] as const)('uses the preceding raster for layer 2 recompetition in %s mode', async ranking => {
+  const captureDir = await makeTempDir('eval-frozen-sequence-');
+  const first = replayTestProgram().pre[0]!;
+  const program = { ...replayTestProgram(), pre: [first, { ...first, id: 'second' }] };
+  await writeCapturedRun(captureDir, 'sequence', {
+    nativeWidth: 64, nativeHeight: 64, workingWidth: 64, workingHeight: 64,
+    program, matteLayerId: 'mark', matteRect: { x: 24, y: 24, width: 16, height: 16 },
+  });
+  const receiptPath = join(captureDir, 'runs/sequence.json');
+  const receipt = JSON.parse(await readFile(receiptPath, 'utf8'));
+  receipt.capturedReplay.rankPicks = [];
+  receipt.capturedReplay.mattes.push({ ...receipt.capturedReplay.mattes[0], layerId: 'second' });
+  await writeFile(receiptPath, JSON.stringify(receipt));
+  const compete = vi.spyOn(competition, 'runLayerCompetition').mockResolvedValue(null);
+  const report = await rehearseFrozenSolver({
+    captureDir, worker: { ...makeNoopOfflineWorker(), runLayerSource: vi.fn() }, dockerImageId: 'test', memory: '512m', ranking,
+    signal: new AbortController().signal,
+    hooks: { createRunSource: () => (_source, crop) => {
+      const data = crop.data.slice();
+      for (let i = 0; i < data.length; i += 4) data.set([10, 200, 10, 255], i);
+      return { ...crop, data };
+    } },
+  });
+  expect(compete).toHaveBeenCalledTimes(2);
+  expect(Array.from(compete.mock.calls[1]![0].baseRaster.data.slice((28 * 64 + 28) * 4, (28 * 64 + 28) * 4 + 4)))
+    .toEqual([10, 200, 10, 255]);
+  expect(report.competitionsRun).toBe(2);
+});
+
