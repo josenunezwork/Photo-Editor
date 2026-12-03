@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "14f3b499c9be6459f214cbcee443c2843386aa46",
-  "editorRevision": "14f3b499c9be6459f214cbcee443c2843386aa46",
+  "qualifiedBase": "59de3e48f05c0f44878a0eb3a38e4005c5e7e43b",
+  "editorRevision": "59de3e48f05c0f44878a0eb3a38e4005c5e7e43b",
   "files": [
     {
       "path": "index.html",
@@ -11521,13 +11521,13 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageFailureCard.tsx",
-      "sha256": "4d84cb24c9ff6f806cd0b952d5ff09bcbb60e74eebaaa1c8e513e92e90768f4a",
-      "bytes": 2953
+      "sha256": "6e90cfb0f1f4530d2aed28c7185872aaf2a7ef41e783f385a29b81009b4543e2",
+      "bytes": 3553
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageFollowups.tsx",
-      "sha256": "8c56c02cb9bd67a75ad7b9793b4494398ea28e07cfbfd4c73c24bed2bff86eb2",
-      "bytes": 3266
+      "sha256": "d8ddff9182033f8cae1ff15bbd294706beffe2659dfb13a24c5731baa0beaf1c",
+      "bytes": 3638
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageInspectorDialog.tsx",
@@ -11636,8 +11636,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageTaskPanel.tsx",
-      "sha256": "d9f48b528a05bf5acb2dbb758ef93c8b347704844ac83b59160b55f4b657cff8",
-      "bytes": 192846
+      "sha256": "4a7c858bb2c1cc6b8729bef79b2cbc88ccb96581124c6fa04b90c9e56cf17e00",
+      "bytes": 193440
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageWorkerCaps.tsx",

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
+import { prepareBrandMark, type BrandMarkPlacementKind } from '@/lib/automation/generalImage/logoPlacement';
 import { encodeReplacementMarkPng } from '@/lib/automation/generalImage/methodBrandMarks';
 import type { LocalProjectReferenceTone } from '@/lib/automation/generalImage/methodLocalRunner';
 import {
@@ -18,9 +19,11 @@ import {
   validHandBuiltBackground,
 } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import {
+  decodeReplacementLogoFile,
   defaultReplacementSizeForLogo,
   replacementMarkPlacementIssue,
 } from '@/ui/projects/project-methods-lazy/projectMethodBrandMarkUi';
+import { PROJECT_METHODS_COPY } from '@/ui/projects/project-methods-lazy/projectMethodsCopy';
 import type { Size } from '@/lib/marketplace/types';
 import type { DecodeResult } from '../marketplaceBatch/decode';
 import { readRegularMethodFile } from './methodFileIO';
@@ -41,6 +44,7 @@ interface CreateMethodFileOptions {
   logoCorner?: string;
   logoWidth?: string;
   logoInset?: string;
+  logoPlacement?: string;
 }
 
 const MARK_LIMITS = GENERAL_IMAGE_METHOD_MARK_LIMITS;
@@ -62,14 +66,27 @@ function parseCorner(value: string | undefined): GeneralImageMethodLogoCorner {
   throw new Error('--logo-corner must be top-left, top-right, bottom-left or bottom-right.');
 }
 
-async function resolveLogos(options: CreateMethodFileOptions, target: Size): Promise<GeneralImageMethodLogos> {
+function parsePlacement(value: string | undefined): 'legacy' | BrandMarkPlacementKind | undefined {
+  if (value === undefined || value === 'legacy' || value === 'canvas-anchor' || value === 'surface-quad') return value;
+  throw new Error('--logo-placement must be legacy, canvas-anchor or surface-quad.');
+}
+
+interface ResolvedLogos {
+  readonly logos: GeneralImageMethodLogos;
+  /** True when an opaque logo stayed on legacy placement because no placement was requested. */
+  readonly opaqueLogoKeptLegacy?: true;
+}
+
+async function resolveLogos(options: CreateMethodFileOptions, target: Size): Promise<ResolvedLogos> {
   if (options.removeLogo && options.replacement) throw new Error('Choose --remove-logo or --replace-logo.');
   if (!options.replacement) {
-    if (options.logoCorner !== undefined || options.logoWidth !== undefined || options.logoInset !== undefined) {
+    if (options.logoCorner !== undefined || options.logoWidth !== undefined || options.logoInset !== undefined
+      || options.logoPlacement !== undefined) {
       throw new Error('Logo placement options require --replace-logo.');
     }
-    return { policy: options.removeLogo ? 'remove' : 'keep' };
+    return { logos: { policy: options.removeLogo ? 'remove' : 'keep' } };
   }
+  const requested = parsePlacement(options.logoPlacement);
   const corner = parseCorner(options.logoCorner);
   const width = boundedNumber(options.logoWidth, '--logo-width', MARK_LIMITS.minSizeFraction, MARK_LIMITS.maxSizeFraction);
   const inset = boundedNumber(options.logoInset, '--logo-inset', 0, MARK_LIMITS.maxInsetFraction) ?? MARK_LIMITS.defaultInsetFraction;
@@ -82,18 +99,36 @@ async function resolveLogos(options: CreateMethodFileOptions, target: Size): Pro
     throw new Error(`The logo must be at most ${MARK_LIMITS.maxDimension} pixels on each edge.`);
   }
   const pixels = await decodePngPixels(bytes);
-  const mark = await encodeReplacementMarkPng({
-    width: pixels.width,
-    height: pixels.height,
-    rgba: pixels.data,
-    corner,
-    size: width ?? defaultReplacementSizeForLogo(pixels.width, pixels.height, target),
-    inset,
+  // Authored transparency means the file's edges are padding, not artwork, so the ink is what gets placed.
+  // An opaque badge's fill may be artwork, so it is only keyed out when someone asks for a measured placement.
+  const transparent = pixels.data.some((value, index) => index % 4 === 3 && value < 255);
+  const placement = requested === 'legacy' ? undefined : requested ?? (transparent ? 'canvas-anchor' : undefined);
+  if (!placement) {
+    const mark = await encodeReplacementMarkPng({
+      width: pixels.width,
+      height: pixels.height,
+      rgba: pixels.data,
+      corner,
+      size: width ?? defaultReplacementSizeForLogo(pixels.width, pixels.height, target),
+      inset,
+    });
+    if (replacementMarkPlacementIssue(mark, target)) {
+      throw new Error('The logo will not fit that canvas at the chosen width and inset.');
+    }
+    return { logos: { policy: 'replace', mark }, ...(requested === undefined ? { opaqueLogoKeptLegacy: true as const } : {}) };
+  }
+  // The editor's logo intake keys, trims and sizes measured placements, so both surfaces store the same mark.
+  const decoded = await decodeReplacementLogoFile(new File([Uint8Array.from(bytes)], 'logo.png', { type: 'image/png' }), {
+    corner, placement, ...(width !== undefined ? { size: width } : {}), inset, targetSize: target,
   });
-  if (replacementMarkPlacementIssue(mark, target)) {
+  if (!decoded.ok) throw new Error(decoded.message);
+  // The runner places the trimmed ink, so the fit is checked at that size rather than the padded file's.
+  const ink = prepareBrandMark({ width: decoded.pixels.width, height: decoded.pixels.height, data: decoded.pixels.rgba });
+  if (!ink) throw new Error(PROJECT_METHODS_COPY.logoMatteError);
+  if (replacementMarkPlacementIssue({ ...decoded.mark, width: ink.width, height: ink.height }, target)) {
     throw new Error('The logo will not fit that canvas at the chosen width and inset.');
   }
-  return { policy: 'replace', mark };
+  return { logos: { policy: 'replace', mark: decoded.mark } };
 }
 
 async function resolveReferenceTone(path: string): Promise<LocalProjectReferenceTone> {
@@ -143,7 +178,7 @@ export async function createMethodFile(options: CreateMethodFileOptions) {
   }
   const keepSizeMinFill = boundedNumber(options.keepSizeMinFill, '--keep-size-min-fill',
     MARK_LIMITS.minKeepSizeMinFill, MARK_LIMITS.maxKeepSizeMinFill);
-  const logos = await resolveLogos(options, size);
+  const { logos, opaqueLogoKeptLegacy } = await resolveLogos(options, size);
   const referenceTone = options.referencePhoto === undefined ? undefined : await resolveReferenceTone(options.referencePhoto);
   const { definition, contentDigest } = await handBuiltMethodVersion({
     name, request: '', size, margin, background, shadow, maxEnlargement, whenTooSmall, keepSizeMinFill, logos, referenceTone,
@@ -151,6 +186,7 @@ export async function createMethodFile(options: CreateMethodFileOptions) {
   await writeFile(options.file, JSON.stringify(definition, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
   return {
     file: options.file, methodDigest: contentDigest,
+    ...(opaqueLogoKeptLegacy ? { opaqueLogoKeptLegacy } : {}),
     ...(referenceTone ? { referenceTone: {
       luminance: referenceTone.tone.luminance,
       whiteBalance: referenceTone.tone.linearRgb ? 'measured' : 'exposure-only',
