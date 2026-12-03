@@ -52,3 +52,28 @@ Decisions: corrected card and gap-ranked file guards override the plan. No frame
 22. Stale allowance or released turn slot admits excess spend: caught by real worker-ledger sync, cap/allowance boundary tests and terminal second failure checks; release a turn slot only at admitted retry.
 
 Plan correction: the ledger must persist empty-reply evidence to reject a retry after a non-empty actual settlement. The lane-specific instruction defers ADR/changelog/index/PLAN edits to the integrator.
+
+# Item 5 pre-mortem
+
+The implementation starts at `6fc24667d` after the Item 1 merge. The lane covers one protect-only grounding repair before the first executable draft with a zero-spend offline gate.
+
+1. The all-skipped prerequisite keeps working photos off the repair path. An unchanged-input control and the C11–C24 census check already-deliverable work.
+2. The replay exercises the production flow using saved C08 B1 Turn-1 input. Deterministic planner and grounder doubles drive the retry, and the request is checked against the wire contract.
+3. The named capture census counts how often the repair could run. Tests cover already-grounded drafts, target and mixed misses, and ambiguity. The card identifies 56 canaries.
+4. Preview and native checks cover overlapping product details and marks. A repair that changes write expressions or sources, drops protect, or leaves a grounding miss stops before execution.
+5. The experiment covers one behavior and its planner guidance. Raw-mask capture is deferred.
+6. The pass bars are deterministic recovery, zero damaged pixels, and zero accepted-worse in replay. Live delivery and rubric figures remain predictions.
+7. Existing reply admission handles refusal and invalid replies. Rejected repairs return the original cannot-meet outcome.
+8. Fixed inputs and equality checks keep evaluation independent of judge noise.
+9. One optional planner turn bounds the added work. Live seconds are unmeasured. The repair adds no worker operation or larger packed program.
+10. A committed receipt records the verdict, provenance, and measured limits.
+11. Replay opens only named development captures and refuses paths containing holdout or heldout. It does not walk fixture folders or engine-baselines.
+12. Tests assert the exact plan and repair call sequence, exercise re-grounding, and compare protected pixels through preview and native Keep.
+13. The lane stays on Item 5. Capture tooling, product documentation, and live smokes are deferred.
+14. The browser check uses an ephemeral private port, strictPort, and one Chromium worker. The server is stopped afterward.
+15. The lane produces no paid artifacts. Existing captures are read only.
+16. Replay exercises the layer-program flow used by Ask with offline doubles. The change is TypeScript only.
+17. App and script typechecks must pass before READY.
+18. Explicit-path staging keeps derived pictures and masks out of commits.
+19. The implementation and test pin lists are checked for overlap with the changed files.
+20. The required test scopes are inspected for prohibited photo-folder listings before execution.

@@ -1,4 +1,5 @@
 import { GENERAL_IMAGE_PAID_JOURNAL_COPY as PAID_JOURNAL } from './generalImagePaidJournalCopy';
+import { ModelAdmissionError } from './generalImageModelTurns';
 import { boundedRepairDelta, PAID_SURGICAL_REPAIR_RUNG } from '@/lib/automation/generalImage/surgicalRepair';
 import { describeSurgicalDefect } from '@/lib/automation/generalImage/paidPatchPrompt';
 import { isStructuralRemovalFill } from '@/lib/automation/generalImage/structuralRemovalFill';
@@ -45,6 +46,7 @@ import {
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY, layerProgramPartialDraftNote } from '@/lib/automation/generalImage/layerProgramCopy';
 import {
   applyPointDisambiguation,
+  applyProtectGroundingRepair,
   confirmLayerProgramMattes,
   filterSkippedLayers,
   formatGroundingQuestion,
@@ -1305,6 +1307,33 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     });
   };
   let askedGrounding = false;
+  let groundingRepairUsed = false;
+  let protectGroundingRetry: Readonly<{
+    candidate: LayerProgram;
+    originalDoubts: readonly Doubt[];
+    resolvedIds: ReadonlySet<string>;
+  }> | null = null;
+  const cannotGroundProgram = (doubts: readonly Doubt[]): LayerProgramFlowOutcome => {
+    if (startingProgramActive) {
+      recordStartingProgramFailure(doubts[0]?.note ?? 'Near-match starting program missed required grounding parts.');
+    }
+    const retained = retainDraft(doubts[0]?.note ?? COPY.partialDraftUnconfirmedArea, true);
+    if (retained) return retained;
+    const verdict: Verdict = { state: 'partial', doubts };
+    onVerdict?.(verdict);
+    return Object.freeze({
+      status: 'cannot-meet' as const,
+      program: bestProgram,
+      execution: bestExecution,
+      verdict,
+      reason: doubts[0]?.note ?? 'All planned layers were skipped because their target or protected parts could not be grounded.',
+      deliverBestDraft: bestExecution !== null,
+      groundingUnresolved: true,
+      modelCalls,
+      reviewCalls,
+      repairSteps,
+    });
+  };
   let groundingDraftReview: Verdict | null = null;
   const confirmedPicks = new Map<string, PartRef>();
   const competedLayerIds = new Set<string>();
@@ -1712,13 +1741,20 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       const mayAskPerson = !replayingRecipe && pace !== 'until-complete' && (!sharePreviews || input.allowSharedGroundingQuestion);
       const goalForLayer = (id: string) => steeredLayerIds.has(id) ? input.steerDirection ?? undefined
         : (activeOpenMemoryCandidate && !replayingRecipe) || retainedLayerIds.has(id) ? undefined : input.goal;
-      const queryGrounding = await groundLayerProgramQueries(program, groundQuery, signal, goalForLayer,
-        (id, layers, framed) => retainedQueryIds.has(id) && atlas.isReliable({ part: id })
-          && layers.every(layer => retainedLayerIds.has(layer.id)) && (!framed || !steeredLayerIds.has('reframe')),
+      const groundingProgram = protectGroundingRetry?.candidate ?? program;
+      const queryGrounding = await groundLayerProgramQueries(groundingProgram, groundQuery, signal, goalForLayer,
+        (id, layers, framed) => Boolean(protectGroundingRetry?.resolvedIds.has(id) && atlas.isReliable({ part: id }))
+          || retainedQueryIds.has(id) && atlas.isReliable({ part: id })
+            && layers.every(layer => retainedLayerIds.has(layer.id)) && (!framed || !steeredLayerIds.has('reframe')),
         mayAskPerson);
       const groundHalted = checkLive(program);
       if (groundHalted) return groundHalted;
 
+      if (protectGroundingRetry && (queryGrounding.missingIds.length || queryGrounding.ambiguous
+        || queryGrounding.unconfirmedLayerIds.length
+        || queryGrounding.resolvedIds.some(id => !atlas.isReliable({ part: id })))) {
+        return cannotGroundProgram(protectGroundingRetry.originalDoubts);
+      }
       const localAmbiguity = sharePreviews
         ? queryGrounding.ambiguities.find(ambiguity => ambiguity.overflow)
         : queryGrounding.ambiguous;
@@ -1735,9 +1771,13 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         });
       }
       const matteGrounding = confirmLayerProgramMattes(
-        program, atlas, baseResolveMatte, queryGrounding.skippedLayerIds,
-        replayingRecipe ? confirmedRecipeGrounding(program, atlas, goal) : confirmedPicks, goalForLayer, retainedLayerIds,
+        groundingProgram, atlas, baseResolveMatte, queryGrounding.skippedLayerIds,
+        replayingRecipe ? confirmedRecipeGrounding(groundingProgram, atlas, goal) : confirmedPicks, goalForLayer, retainedLayerIds,
       );
+      if (protectGroundingRetry && (matteGrounding.skippedLayerIds.length || matteGrounding.unconfirmedLayerIds.length)) {
+        return cannotGroundProgram(protectGroundingRetry.originalDoubts);
+      }
+      protectGroundingRetry = null;
       if (matteGrounding.program !== program) {
         program = matteGrounding.program;
         onProgram?.(program);
@@ -1883,9 +1923,6 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             continue;
           }
         }
-        if (startingProgramActive) {
-          recordStartingProgramFailure(grounding.doubts[0]?.note ?? 'Near-match starting program missed required grounding parts.');
-        }
         if (activeOpenMemoryCandidate) {
           activeOpenMemoryCandidate = false;
           input.onOpenProgramFallback?.(grounding.doubts[0]?.note ?? 'Exact-match memory program missed required grounding parts.');
@@ -1908,22 +1945,62 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           bestProgram = program;
           continue;
         }
-        const retained = retainDraft(grounding.doubts[0]?.note ?? COPY.partialDraftUnconfirmedArea, true);
-        if (retained) return retained;
-        const skipVerdict: Verdict = { state: 'partial', doubts: grounding.doubts };
-        onVerdict?.(skipVerdict);
-        return Object.freeze({
-          status: 'cannot-meet' as const,
-          program: bestProgram,
-          execution: bestExecution,
-          verdict: skipVerdict,
-          reason: grounding.doubts[0]?.note ?? 'All planned layers were skipped because their target or protected parts could not be grounded.',
-          deliverBestDraft: bestExecution !== null,
-          groundingUnresolved: true,
-          modelCalls,
-          reviewCalls,
-          repairSteps,
-        });
+        const missingProtects = queryGrounding.protectOnlyMissingIds;
+        if (bestExecution === null && !input.existingProgram && !askedGrounding && !groundingRepairUsed
+          && missingProtects.length > 0 && missingProtects.length === queryGrounding.missingIds.length
+          && !queryGrounding.ambiguous && !queryGrounding.skipReframe && !queryGrounding.nonProtectSkippedLayerIds.length
+          && !queryGrounding.unconfirmedLayerIds.length && !matteGrounding.skippedLayerIds.length) {
+          const doubt = grounding.doubts[0]!;
+          const targetLayerId = doubt.layerId;
+          const { maxReasonChars, maxNounChars } = GENERAL_IMAGE_LAYER_PROGRAM_LIMITS;
+          const { frozenLayerIds, replayLayerIds } = partitionProgramAroundLayer(program, targetLayerId);
+          const context: GeneralImageLayerProgramContext = Object.freeze({
+            mode: 'repair',
+            scene,
+            ...(narrowAdjustSubset ? { narrowAdjustSubset: true as const } : {}),
+            refusedRungs: collectRefusedRungs(program, false, targetLayerId),
+            currentProgram: program,
+            repair: Object.freeze({
+              targetLayerId,
+              doubt: toWireDoubt({ ...doubt, note: COPY.protectGroundingRepairNote(doubt.note, missingProtects, maxReasonChars, maxNounChars) }),
+              triedRungs: Object.freeze([]),
+              frozenLayerIds,
+              replayLayerIds,
+            }),
+          });
+          groundingRepairUsed = true;
+          repairSteps += 1;
+          modelCalls += 1;
+          onPhase?.('experimenting', COPY.protectGroundingRepairStatus);
+          let reply: GeneralImageProposal | null = null;
+          try {
+            reply = await propose(context, null, signal);
+          } catch (error) {
+            const halted = checkLive(program);
+            if (halted) return halted;
+            const noRepairAllowance = error instanceof ModelAdmissionError
+              && (error.reason === 'model-call-limit' || error.reason === 'repair-limit' || error.reason === 'model-allowance');
+            if (!(error instanceof GeneralImageModelTurnError) && !noRepairAllowance) throw error;
+          }
+          const halted = checkLive(program);
+          if (halted) return halted;
+          const parsed = parseGeneralImageLayerProgramReply(reply);
+          if (parsed?.kind === 'layer-program-repair' && generalImageLayerProgramReplyAllowed(parsed, context, false)) {
+            const candidate = applyProtectGroundingRepair(program, parsed, missingProtects, atlas.listParts());
+            if (candidate && parseLayerProgram(candidate)) {
+              const rung = 'model:repair-protect-grounding';
+              protectGroundingRetry = {
+                candidate: recordLayerProgramAttempt(candidate, {
+                  attemptId: nextAttemptId(), layerId: targetLayerId, rung, sourceKind: rung, outcome: 'applied', costMicros: 0,
+                }),
+                originalDoubts: grounding.doubts,
+                resolvedIds: new Set(queryGrounding.resolvedIds),
+              };
+              continue;
+            }
+          }
+        }
+        return cannotGroundProgram(grounding.doubts);
       }
 
       if (activeProgram.reframe?.kind === 'crop') {

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, type GeneralImageQualityReviewContext, type GeneralImageQualityFinding, type GeneralImageQualityEvidence } from '@/lib/automation/generalImage/qualityEvidenceTypes';
 import { validateGeneralImageQualityEvidence } from '@/lib/automation/generalImage/qualityEvidenceProtocol';
 import type { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
+import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
 import { bindVerifiedPartialApplicationReview, type RegisteredOutputPartialApplication } from './workingInputReview';
 import { nativeAdjustmentProposalAllowed } from './nativeAdjustmentPlanner';
 import { isRecord } from '@/lib/guards';
@@ -44,7 +45,10 @@ describe('provider-neutral admitted model contract', () => {
     expect(prepared.previews).toEqual([]);
     const match = prepareGeneralImageModelContract({ ...attached, goal: 'Make this look like the attached photo.' }, true);
     const logo = prepareGeneralImageModelContract({ ...attached, goal: 'Replace the old logo with the attached artwork.' }, true);
-    expect(createHash('sha256').update(logo.instructions).digest('hex')).toBe('39162e26135edcb9d52bea6f2848c1cf0d526de2fa5830c26030f64867542108');
+    const protectGuidance = ` ${COPY.protectNounGuidance}`;
+    expect(logo.instructions.endsWith(protectGuidance)).toBe(true);
+    expect(createHash('sha256').update(logo.instructions.slice(0, -protectGuidance.length)).digest('hex'))
+      .toBe('39162e26135edcb9d52bea6f2848c1cf0d526de2fa5830c26030f64867542108');
     expect(createHash('sha256').update(JSON.stringify(match.schema)).digest('hex')).toBe('43821fb01ed60da4e66cc6c1a7eb4783918350d2fd423847e995634d62b36d7f');
     expect(Buffer.byteLength(JSON.stringify(match.schema))).toBe(11975);
     expect(match.instructions).toContain('artwork to place or a look or framing to match');

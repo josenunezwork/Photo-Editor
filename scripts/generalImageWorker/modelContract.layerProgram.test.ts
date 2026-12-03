@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { GeneralImageLayerProgramContext, LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramContract';
+import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
 import { GENERAL_IMAGE_SCENE_OVERLAY_ASSET_ID } from '@/lib/automation/generalImage/layerProgramOverlay';
 import { parseGeneralImageModelRequest } from '@/lib/automation/generalImage/protocol';
 import { GENERAL_IMAGE_OPERATION_PREVIEW_EDGE } from '@/lib/automation/generalImage/operationRegistry';
@@ -127,6 +128,13 @@ describe('modelContract LayerProgram integration', () => {
     expect(JSON.parse(repair.schemaText).$defs).toEqual(JSON.parse(plan.schemaText).$defs);
     expect(repair.promptBlocks[2]).toMatchObject({ text: repair.stableMetadata });
     expect(repair.promptBlocks[3]).toMatchObject({ text: expect.stringContaining('Copy targetLayerId from repair.targetLayerId.') });
+  });
+
+  it.each(['plan', 'repair', 'diff'] as const)('gives %s turns positive, concrete protect-noun guidance', mode => {
+    const request = projectAgyRequest(makeRequest({ mode, scene, refusedRungs: [] }));
+    expect(request.promptBlocks[3]).toMatchObject({
+      text: expect.stringContaining(COPY.protectNounGuidance),
+    });
   });
 
   it('keeps the ACP visual review schema fixed while binding each request to its own layer IDs', () => {

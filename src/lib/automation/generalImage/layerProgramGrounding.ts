@@ -3,7 +3,7 @@ import { primaryGroundingRef, replaceGroundingRef } from './groundingConfirmatio
 import { isRemovalRequest } from './removalRequest';
 import { collectMatteRefs, mapMattePartRefs } from './matteExpr';
 import { planLayerFrameExpansion, reframeLayerProgramAtlas } from './layerProgramRunner';
-import type { LayerProgramPointCandidate } from './layerProgramContract';
+import type { GeneralImageLayerProgramRepairReply, LayerProgramPointCandidate } from './layerProgramContract';
 import type { SceneModel, ScenePart } from './sceneModelTypes';
 import type { GeneralImageGroundingAnswer, GeneralImageGroundingQuestion } from './types';
 import type {
@@ -63,6 +63,8 @@ export interface GroundingResult {
   readonly skipReframe: boolean;
   readonly missingIds: readonly PartId[];
   readonly skippedLayerIds: readonly string[];
+  readonly protectOnlyMissingIds: readonly PartId[];
+  readonly nonProtectSkippedLayerIds: readonly string[];
   readonly doubts: readonly Doubt[];
 }
 
@@ -79,6 +81,66 @@ function exprReferencesPart(expr: MatteExpr, partId: PartId): boolean {
 
 function layerReferencesPart(layer: Layer, partId: PartId): boolean {
   return exprReferencesPart(layer.where, partId) || (layer.protect !== undefined && exprReferencesPart(layer.protect, partId));
+}
+
+function queryScope(query: PartQuery): PartRef | undefined {
+  return 'within' in query ? query.within : 'inside' in query ? query.inside : undefined;
+}
+
+/** Admit only noun edits and the corresponding reference renames, keeping the original program as the write authority. */
+export function applyProtectGroundingRepair(
+  program: LayerProgram,
+  reply: GeneralImageLayerProgramRepairReply,
+  missingIds: readonly PartId[],
+  reservedPartIds: readonly PartId[],
+): LayerProgram | null {
+  const layers = [...program.pre, ...program.post];
+  const target = layers.find(layer => layer.id === reply.targetLayerId);
+  const [replacement] = reply.replacementLayers;
+  if (!target?.protect || !replacement?.protect || reply.replacementLayers.length !== 1 || reply.reframe !== null) return null;
+
+  // A fresh ID must replace the same leaf of the protect expression on every sibling layer.
+  const originalRefs = collectMatteRefs(target.protect);
+  const replacementRefs = collectMatteRefs(replacement.protect);
+  const renames = new Map<PartId, PartId>();
+  const missing = new Set(missingIds);
+  for (const [index, ref] of originalRefs.entries()) {
+    const next = replacementRefs[index];
+    if ('part' in ref && missing.has(ref.part) && next && 'part' in next) {
+      renames.set(ref.part, next.part);
+    }
+  }
+  const rebind = (layer: Layer): Layer => layer.protect ? Object.freeze({
+    ...layer,
+    protect: mapMattePartRefs(layer.protect, ref => {
+      const renamed = 'part' in ref ? renames.get(ref.part) : undefined;
+      return renamed ? { part: renamed } : ref;
+    }),
+  }) : layer;
+  if (JSON.stringify(rebind(target)) !== JSON.stringify(replacement)) return null;
+
+  const oldById = new Map(program.queries.map(entry => [entry.id, entry.query]));
+  const repairedById = new Map(reply.queries.map(entry => [entry.id, entry]));
+  const used = new Set<PartId>();
+  const updated = new Map<PartId, NamedPartQuery>();
+  if (reply.queries.length !== missing.size) return null;
+  for (const id of missing) {
+    const nextId = renames.get(id) ?? id;
+    if (used.has(nextId) || (nextId !== id && (oldById.has(nextId) || reservedPartIds.includes(nextId)))) return null;
+    const old = oldById.get(id);
+    const next = repairedById.get(nextId);
+    if (old?.kind !== 'find' || next?.query.kind !== 'find' || old.noun === next.query.noun
+      || /\b(?:except|excluding|without|not|no)\b/iu.test(next.query.noun)
+      || JSON.stringify({ ...old, noun: next.query.noun }) !== JSON.stringify(next.query)) return null;
+    used.add(nextId);
+    updated.set(id, next);
+  }
+  return Object.freeze({
+    ...program,
+    pre: Object.freeze(program.pre.map(rebind)),
+    post: Object.freeze(program.post.map(rebind)),
+    queries: Object.freeze(program.queries.map(entry => updated.get(entry.id) ?? entry)),
+  });
 }
 
 function queryNoun(query: PartQuery): string {
@@ -121,6 +183,12 @@ export async function groundLayerProgramQueries(
   const ambiguities: Extract<GroundedQueryOutcome, { kind: 'ambiguous' }>[] = [];
   const ungrounded = new Set<PartId>();
   const allLayers = [...program.pre, ...program.post];
+  const scopeIds = new Set(program.queries.flatMap(({ query }) => {
+    const scope = queryScope(query);
+    return scope && 'part' in scope ? [scope.part] : [];
+  }));
+  const protectOnlyMissingIds: PartId[] = [];
+  const nonProtectSkippedLayerIds = new Set<string>();
   let skipReframe = false;
   for (const entry of program.queries) {
     signal.throwIfAborted();
@@ -149,8 +217,9 @@ export async function groundLayerProgramQueries(
       && ('inpaint' in soleTarget.source || ('op' in soleTarget.source
         && ['remove-mark', 'remove-corner-mark'].includes(soleTarget.source.op)))
       && isRemovalRequest(layerGoal ?? intent ?? '');
-    const scope = 'within' in entry.query ? entry.query.within : 'inside' in entry.query ? entry.query.inside : undefined;
-    const outcome = scope && 'part' in scope && ungrounded.has(scope.part)
+    const scope = queryScope(entry.query);
+    const cascadeSkipped = scope && 'part' in scope && ungrounded.has(scope.part);
+    const outcome = cascadeSkipped
       ? { kind: 'missing' as const, id: entry.id, noun: queryNoun(entry.query), reason: COPY.groundingUnresolved(queryNoun(entry.query)) }
       : await resolver(entry, signal, {
         intent, goal: layerGoal,
@@ -166,6 +235,13 @@ export async function groundLayerProgramQueries(
     ungrounded.add(entry.id);
     if (outcome.kind === 'ambiguous') ambiguities.push(outcome);
     else missingIds.push(outcome.id);
+    if (outcome.kind === 'missing' && entry.query.kind === 'find' && !cascadeSkipped && !framed
+      && !scopeIds.has(entry.id) && affected.length > 0
+      && affected.every(layer => !exprReferencesPart(layer.where, entry.id))) {
+      protectOnlyMissingIds.push(entry.id);
+    } else {
+      for (const layer of affected) nonProtectSkippedLayerIds.add(layer.id);
+    }
     if (framed) skipReframe = true;
     for (const layer of affected) skippedLayerIds.add(layer.id);
     if (affected.length > 0 || framed || outcome.kind === 'missing') {
@@ -183,6 +259,8 @@ export async function groundLayerProgramQueries(
     skipReframe,
     missingIds: Object.freeze(missingIds),
     skippedLayerIds: Object.freeze([...skippedLayerIds]),
+    protectOnlyMissingIds: Object.freeze(protectOnlyMissingIds),
+    nonProtectSkippedLayerIds: Object.freeze([...nonProtectSkippedLayerIds]),
     doubts: Object.freeze(doubts),
   });
 }
