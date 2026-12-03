@@ -1,0 +1,27 @@
+{
+  "mode": "offline-fixture",
+  "workerDiagnosticEvents": 2,
+  "evaluatorDiagnosticEvents": 2,
+  "receipts": [
+    {
+      "task": "K01",
+      "diagnostics": [
+        {
+          "path": "proposal.reframe.expand",
+          "reason": "incompatible-fields"
+        }
+      ],
+      "phase": "ready"
+    },
+    {
+      "task": "K02",
+      "diagnostics": [
+        {
+          "path": "proposal.reframe.expand",
+          "reason": "incompatible-fields"
+        }
+      ],
+      "phase": "ready"
+    }
+  ]
+}

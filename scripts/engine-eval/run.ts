@@ -1,3 +1,4 @@
+import { formatGeneralImageProposalDiagnostic } from '@/lib/automation/generalImage/proposalDiagnostic';
 import { GENERAL_IMAGE_HOST_PYTHON_HEADER, GENERAL_IMAGE_HOST_PYTHON_SHA256 } from '../generalImageWorker/pythonPreludes';
 import { runDefaultRouteLayerProgramSmoke } from './defaultRouteSmoke';
 import { assertEvalHostPythonIdentity } from './hostPythonIdentity';
@@ -225,7 +226,8 @@ export function formatModelTurnError(error: unknown): string {
   }
   if (error instanceof GeneralImageModelTurnError) {
     const tags = [error.reason, ...(error.refusalCause ? [error.refusalCause] : [])].join('/');
-    return error.detail ? `${tags}: ${error.detail}` : tags;
+    const detail = error.diagnostic ? formatGeneralImageProposalDiagnostic(error.diagnostic) : error.detail;
+    return detail ? `${tags}: ${detail}` : tags;
   }
   return error instanceof Error ? error.message : String(error);
 }
@@ -1973,6 +1975,9 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
                 });
               }
             }
+            for (const diagnostic of turn.receipt.proposalDiagnostics ?? []) {
+              process.stderr.write(`[eval] ${runKey} model-proposal-repaired ${formatGeneralImageProposalDiagnostic(diagnostic)}\n`);
+            }
             plannerTurns.push({
               turnIndex,
               role: request.role,
@@ -1980,6 +1985,7 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
               startedAtMs: t0,
               durationMs: relMs() - t0,
               provider: routeProvider,
+              ...(turn.receipt.proposalDiagnostics ? { proposalDiagnostics: turn.receipt.proposalDiagnostics } : {}),
               model: turn.receipt.model ?? null,
               usage: turn.receipt.usage ? { ...turn.receipt.usage } : null,
               proposalKind: p.kind,
@@ -2053,6 +2059,9 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
           } catch (error) {
             const routeProvider = status.modelRouting[request.routing.route].provider ?? status.provider;
             const receipt = error instanceof GeneralImageModelTurnError ? error.receipt : null;
+            if (error instanceof GeneralImageModelTurnError && error.diagnostic) {
+              process.stderr.write(`[eval] ${runKey} model-turn-refused ${formatModelTurnError(error)}\n`);
+            }
             plannerTurns.push({
               turnIndex,
               role: request.role,
@@ -2060,6 +2069,7 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
               startedAtMs: t0,
               durationMs: relMs() - t0,
               provider: routeProvider,
+              ...(receipt?.proposalDiagnostics ? { proposalDiagnostics: receipt.proposalDiagnostics } : {}),
               model: receipt?.model ?? null,
               usage: receipt?.usage ? { ...receipt.usage } : null,
               proposalKind: null,
@@ -2078,6 +2088,7 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
               targetRegionId: null,
               maskAssetId: null,
               inspectViewsCount: 0,
+              ...(error instanceof GeneralImageModelTurnError && error.diagnostic ? { proposalDiagnostic: error.diagnostic } : {}),
               error: formatModelTurnError(error),
             });
             throw error;
@@ -4867,7 +4878,7 @@ async function executeEval(
                 ? `${record.judge.overallPass ? 'PASS' : 'FAIL'} (${record.judge.checks.filter(c => c.pass).length}/${record.judge.checks.length})`
                 : 'none';
               process.stdout.write(
-                `[eval] ${slotTag(slot)}<<< Finished ${record.runKey}: phase=${record.finalPhase} time=${(record.totalMs / 1000).toFixed(1)}s calls=${record.paidImageCalls} spend=$${imgUsd}+judge$${judgeUsd} judge=${judgeLabel}\n`,
+                `[eval] ${slotTag(slot)}<<< Finished ${record.runKey}: phase=${record.finalPhase} reason=${record.terminalReason ?? 'none'} time=${(record.totalMs / 1000).toFixed(1)}s calls=${record.paidImageCalls} spend=$${imgUsd}+judge$${judgeUsd} judge=${judgeLabel}\n`,
               );
             }
             const quotaBlock = detectAgyQuotaBlock(record);

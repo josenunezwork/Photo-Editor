@@ -1,3 +1,4 @@
+import type { GeneralImageProposalDiagnostic } from '@/lib/automation/generalImage/proposalDiagnostic';
 import { runWorkerRaster } from './computePool';
 /**
  * Pinned Antigravity CLI (`agy`) planner/critic backend: the same status/propose surface as the Codex and Claude CLI
@@ -268,7 +269,7 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
       if (inFlight >= policy.maxConcurrentModelCalls) throw new GeneralImageModelTurnError('provider-refused');
       const routeTimeoutMs = route === 'repair' ? Math.min(turnTimeoutMs, repairTurnTimeoutMs) : turnTimeoutMs;
       const deadline = performance.now() + Math.min(routeTimeoutMs, deadlineAt === undefined ? routeTimeoutMs : deadlineAt - Date.now());
-      const hold: GeneralImageModelReceipt = { taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: policy.policyId, route, model, reservedMicros, usage: null };
+      let hold: GeneralImageModelReceipt = { taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: policy.policyId, route, model, reservedMicros, usage: null };
       let processReceipt: AgyProcessReceipt | null = null;
       let stream: AgyCliStreamDiagnostic | null = null;
       let usage: GeneralImageModelUsage | null = null;
@@ -293,6 +294,7 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
         let currentPromptBlocks: readonly AgyPromptBlock[] = projected.promptBlocks;
         let invalidJsonRetries = 0;
         let invalidProposalRetries = 0;
+        const proposalDiagnostics: GeneralImageProposalDiagnostic[] = [];
         let inactivityRetries = 0;
         let protocolErrorRetries = 0;
         for (;;) {
@@ -362,6 +364,10 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
           const admission = admitAgyStream(result.stdout, request, policy.maxInputTokens, policy.maxOutputTokens, result.expectedIds);
           stream = admission.diagnostic;
           usage = admission.usage;
+          if (admission.error?.diagnostic) {
+            proposalDiagnostics.push(admission.error.diagnostic);
+            hold = { ...hold, proposalDiagnostics: Object.freeze([...proposalDiagnostics]) };
+          }
           const receipt: GeneralImageModelReceipt = { ...hold, usage };
           if (admission.error || admission.proposal === null) {
             const error = admission.error ?? new GeneralImageModelTurnError('invalid-proposal');

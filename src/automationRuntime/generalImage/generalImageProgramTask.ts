@@ -1,3 +1,4 @@
+import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { GENERAL_IMAGE_PAID_JOURNAL_COPY as PAID_JOURNAL } from './generalImagePaidJournalCopy';
 import { paidMarkSourceScope } from '@/lib/automation/generalImage/paidMarkFootprint';
 import { classifyPatchFeasibility, countPatchFeasibility } from '@/lib/automation/generalImage/feasibilityClassifier';
@@ -2351,7 +2352,8 @@ export function createGeneralImageProgramTask<RequestToken>(
       });
     } catch (error) {
       if (!current()) return;
-      const reason = error instanceof ModelAdmissionError ? error.reason : 'provider-unavailable';
+      const reason = error instanceof ModelAdmissionError ? error.reason
+        : error instanceof GeneralImageModelTurnError && error.reason === 'invalid-proposal' ? 'invalid-proposal' : 'provider-unavailable';
       if (repairStarted || (latestCandidate && !(error instanceof WholePhotoScopeRequiredError))) {
         if (await deliverRetainedDraft(reason, undefined, error instanceof ModelAdmissionError ? error.refusalCause : null) || !current()) return;
       }
@@ -2377,8 +2379,8 @@ export function createGeneralImageProgramTask<RequestToken>(
       }
       ports.fail(
         runEpoch,
-        'provider-unavailable',
-        error instanceof Error ? error.message : MODEL_COPY.providerUnavailable,
+        reason,
+        reason === 'invalid-proposal' ? MODEL_COPY.invalidProposal : error instanceof Error ? error.message : MODEL_COPY.providerUnavailable,
         latestCandidate ? 'partial' : 'failed',
       );
       return;

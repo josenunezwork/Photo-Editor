@@ -1,0 +1,54 @@
+{
+  "validatorCalls": 4,
+  "firstRejected": 2,
+  "retryAccepted": 2,
+  "unchangedAdmission": true,
+  "rows": [
+    {
+      "task": "K01",
+      "attempt": "first",
+      "file": "caf0a567-e761-48d3-bc08-8aeb17f60fd9.json",
+      "sha256": "e0f36c958e0822306f59edbc58f063500dcd1b531b27b24d9c24f9d70e92f7ac",
+      "admitted": false,
+      "diagnostic": {
+        "path": "proposal.reframe.expand",
+        "reason": "incompatible-fields"
+      },
+      "detail": "layer-program-plan proposal does not parse (reframe.expand incompatible with subject, dimensions, square or margins)",
+      "baselineDetail": "reframe invalid"
+    },
+    {
+      "task": "K01",
+      "attempt": "retry",
+      "file": "c7e41c07-881e-4695-8bb4-1814e5d3a8f9.json",
+      "sha256": "34282f8aa8eed78bff82e46c8a84fdae089e3d79de527c06dab0c4fa1cf859ff",
+      "admitted": true,
+      "diagnostic": null,
+      "detail": null,
+      "baselineDetail": null
+    },
+    {
+      "task": "K02",
+      "attempt": "first",
+      "file": "3a282bd5-7ddf-4183-95b7-470f4a6b51ab.json",
+      "sha256": "2f11b0d8aa057373345c1c7ff69ad7c724513b911fba638472201172145690be",
+      "admitted": false,
+      "diagnostic": {
+        "path": "proposal.reframe.expand",
+        "reason": "incompatible-fields"
+      },
+      "detail": "layer-program-plan proposal does not parse (reframe.expand incompatible with subject, dimensions, square or margins)",
+      "baselineDetail": "reframe invalid"
+    },
+    {
+      "task": "K02",
+      "attempt": "retry",
+      "file": "08fc06df-d564-409f-82e2-460085e25e8e.json",
+      "sha256": "77b12d3d13b8f149cfedb57810a55757a2c8a20c6822884b336fbfa3cc294dfd",
+      "admitted": true,
+      "diagnostic": null,
+      "detail": null,
+      "baselineDetail": null
+    }
+  ]
+}

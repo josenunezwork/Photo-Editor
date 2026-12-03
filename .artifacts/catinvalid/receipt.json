@@ -1,0 +1,121 @@
+{
+  "sourceCommits": [
+    "32d547c2f",
+    "4b266b72a",
+    "b9956a09c"
+  ],
+  "baseline": "bdaa4cb977f34e02ba90eeae20141ea9869e4f7e",
+  "status": "ready",
+  "liveImageSpendMicros": 0,
+  "checks": {
+    "typecheck": 0,
+    "typecheckScripts": 0,
+    "diagnosticTests": 128,
+    "controllerPanelTests": 177,
+    "runtimeWorkerFilesPassed": 206,
+    "runtimeWorkerTestsPassed": 2845,
+    "runtimeWorkerTestsSkipped": 5,
+    "packingPassed": 11,
+    "packingSkipped": 14,
+    "activeCaptureTestsPassed": 48,
+    "capturedSyntheticReplies": 35,
+    "privacyMutationCaught": true,
+    "baselinePrograms": 17,
+    "baselineTasks": 10,
+    "candidateParserCalls": 34,
+    "baselineByteIdentical": true,
+    "combinedFilesPassed": 210,
+    "combinedTestsPassed": 2924,
+    "retryTestsPassed": 80,
+    "recoveredReceiptPrivacyMutationCaught": true,
+    "rawLiveValidatorCalls": 4,
+    "rawLiveFirstRepliesRejected": 2,
+    "rawLiveRetriesAccepted": 2,
+    "evaluatorRecoveredDiagnosticEvents": 2
+  },
+  "browser": {
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "plannerCalls": 1,
+    "terminalReason": "invalid-proposal",
+    "recoveryText": "The model returned an edit plan the editor could not use.\n\nChange the Request\nDownload Diagnostic",
+    "keyboardAction": "Change the Request",
+    "errors": []
+  },
+  "addedModelCalls": 0,
+  "addedPackedWorkerBytes": 0,
+  "live": {
+    "tasks": [
+      "K01",
+      "K02"
+    ],
+    "budgetMicros": 1000000,
+    "perEditCeilingMicros": 500000,
+    "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/catinvalid/catinvalid-live1",
+    "submitted": true,
+    "schedulerJob": "803f01f8de574ecf957731871d0dd3e7",
+    "exitCode": 0,
+    "sourceRevision": "9d5653f4387ac1abd7029ba088b47090a8c1fa6d",
+    "settledMicros": 0,
+    "heldMicros": 0,
+    "imageCalls": 0,
+    "plannerRawReplies": 4,
+    "criticRawReplies": 2,
+    "readyDrafts": 2,
+    "nativeVisualVerdicts": {
+      "K01": "fixed",
+      "K02": "fixed"
+    },
+    "route": {
+      "planner": "codex-cli/gpt-6.2-sol",
+      "critic": "codex-cli/gpt-6.2-sol",
+      "imageService": "openai/gpt-image-2.6-sunburst"
+    },
+    "trials": [
+      {
+        "taskId": "K01",
+        "firstDraftMs": 11007,
+        "finalMs": 15296,
+        "finalPhase": "ready",
+        "terminalReason": "accepted",
+        "sourceWidth": 1000,
+        "sourceHeight": 1000,
+        "resultWidth": 1000,
+        "resultHeight": 1000,
+        "paidImageCalls": 0,
+        "settledImageMicros": 0
+      },
+      {
+        "taskId": "K02",
+        "firstDraftMs": 9229,
+        "finalMs": 13180,
+        "finalPhase": "ready",
+        "terminalReason": "accepted",
+        "sourceWidth": 1000,
+        "sourceHeight": 1000,
+        "resultWidth": 1174,
+        "resultHeight": 1174,
+        "paidImageCalls": 0,
+        "settledImageMicros": 0
+      }
+    ]
+  },
+  "notVerified": [
+    "52-case rendering replay",
+    "held-out qualification",
+    "live browser Keep and Undo",
+    "12 MP photography",
+    "full integrator gate"
+  ],
+  "verifiedSource": "b9956a09c",
+  "rootCause": {
+    "field": "proposal.reframe.expand",
+    "reason": "incompatible-fields",
+    "firstTurnConflicts": 2,
+    "existingRetryRecovered": 2,
+    "validationLoosened": false,
+    "historicalCensusRawRepliesAvailable": false
+  }
+}

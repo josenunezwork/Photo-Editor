@@ -319,6 +319,7 @@ describe('Agy CLI planner/critic backend with injected process results', () => {
       .mockResolvedValueOnce(success(stream(finish)));
     const recovered = await backend().propose(request, signal());
     expect(recovered.proposal).toEqual(finish.proposal);
+    expect(recovered.receipt).toMatchObject({ proposalDiagnostics: [{ path: 'proposal', reason: 'invalid-structure' }] });
     expect(runAgyCliProcess).toHaveBeenCalledTimes(2);
     const firstBlocks = vi.mocked(runAgyCliProcess).mock.calls[0]![0].promptBlocks;
     const retryBlocks = vi.mocked(runAgyCliProcess).mock.calls[1]![0].promptBlocks;

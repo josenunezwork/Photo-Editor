@@ -274,6 +274,16 @@ describe('paired image worker transport', () => {
     await expect(createGeneralImageWorkerClient(uri).propose(request, new AbortController().signal)).rejects.toMatchObject({ name: 'GeneralImageUnsentModelRequestError' });
     expect(fetcher).not.toHaveBeenCalled();
   });
+  it('retains a bounded proposal diagnostic across HTTP', async () => {
+    vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+    const diagnostic = { path: 'proposal.reframe.margin', reason: 'invalid-value' };
+    const fetcher = vi.fn(async () => Response.json({ code: 'model-turn-refused', reason: 'invalid-proposal', receipt: null, diagnostic }, { status: 422 }));
+    vi.stubGlobal('fetch', fetcher);
+    await expect(createGeneralImageWorkerClient(uri).propose({} as GeneralImageModelRequest, new AbortController().signal))
+      .rejects.toMatchObject({ reason: 'invalid-proposal', diagnostic });
+    expect(fetcher).toHaveBeenCalledOnce();
+  });
+
   it('retains the receipt when an older worker returns a retired region proposal', async () => {
     vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
     const receipt = { taskId: 'task-1', intentEpoch: 0, policyId: policy.policyId, route: 'routine', model: 'configured', reservedMicros: 5000, usage: null };

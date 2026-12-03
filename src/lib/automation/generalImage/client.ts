@@ -1,3 +1,4 @@
+import { parseGeneralImageProposalDiagnostic } from './proposalDiagnostic';
 import { generalImageOperationReplyAllowed, isMeasuredGlassPaneCount, resolveGeneralImageTypedFamilyAllowlist } from './operationRegistry';
 import { describeLayerProgramRejection, parseGeneralImageLayerProgramContext, parseLayerProgram, generalImageLayerProgramReplyAllowed } from './layerProgramContract';
 import {
@@ -152,11 +153,13 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
       throw new GeneralImageWorkerHttpError(status, code);
     }
     // Exact keys: an unknown key or an unknown cause makes the body an unrecognised refusal, never a guessed one.
-    const refusal = readExactDataRecord(value, { required: ['code', 'reason'], optional: ['receipt', 'cause'] });
+    const refusal = readExactDataRecord(value, { required: ['code', 'reason'], optional: ['receipt', 'cause', 'diagnostic'] });
     if (refusal && refusal.code === 'model-turn-refused' && typeof refusal.reason === 'string' && ['output-incomplete', 'invalid-json', 'invalid-proposal', 'wrong-role', 'provider-refused'].includes(refusal.reason) && (!Object.hasOwn(refusal, 'cause') || isGeneralImageModelRefusalCause(refusal.cause))) {
+      const diagnostic = parseGeneralImageProposalDiagnostic(refusal.diagnostic);
+      if (Object.hasOwn(refusal, 'diagnostic') && (!diagnostic || refusal.reason !== 'invalid-proposal')) throw new GeneralImageWorkerHttpError(status, 'model-turn-refused');
       const receipt = parseGeneralImageModelReceipt(refusal.receipt);
       if (refusal.receipt !== undefined && refusal.receipt !== null && receipt === null) throw new GeneralImageModelTurnError('invalid-model-receipt');
-      throw new GeneralImageModelTurnError(refusal.reason as GeneralImageModelTurnFailureReason, receipt, null, isGeneralImageModelRefusalCause(refusal.cause) ? refusal.cause : null);
+      throw new GeneralImageModelTurnError(refusal.reason as GeneralImageModelTurnFailureReason, receipt, null, isGeneralImageModelRefusalCause(refusal.cause) ? refusal.cause : null, diagnostic);
     }
     if (isExactDataRecord(value) && (value.code === 'model-budget-exhausted' || value.code === 'model-repair-limit-reached' || value.code === 'routing-policy-changed' || value.code === 'model-provider-unavailable')) throw new GeneralImageModelTurnError(value.code);
     const failure = parseGeneralImageImageServiceFailure(value);
