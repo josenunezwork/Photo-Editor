@@ -31,8 +31,7 @@ export async function readOverlayFits(receipt: string, asset: (name: string) => 
 
 const pixelBytes = (image: RgbaImage) => Buffer.from(image.data.buffer, image.data.byteOffset, image.data.byteLength);
 
-/** Registers old receipts which preserve the crop bytes but do not record the crop's source origin. */
-export function registerOverlayCrop(source: RgbaImage, crop: RgbaImage): EvalBox | null {
+function exactOverlayCrop(source: RgbaImage, crop: RgbaImage): EvalBox | null | undefined {
   const maxX = source.width - crop.width;
   const maxY = source.height - crop.height;
   const sourceBytes = pixelBytes(source);
@@ -40,7 +39,7 @@ export function registerOverlayCrop(source: RgbaImage, crop: RgbaImage): EvalBox
   const rowLength = crop.width * 4;
   const row = Math.floor(crop.height / 2);
   const marker = cropBytes.subarray(row * rowLength, (row + 1) * rowLength);
-  let match: EvalBox | null = null;
+  let match: EvalBox | undefined;
   for (let start = sourceBytes.indexOf(marker, row * source.width * 4); start >= 0; start = sourceBytes.indexOf(marker, start + 4)) {
     if (start % 4) {
       start -= start % 4;
@@ -60,6 +59,134 @@ export function registerOverlayCrop(source: RgbaImage, crop: RgbaImage): EvalBox
     match = { x, y, width: crop.width, height: crop.height };
   }
   return match;
+}
+
+const ANCHOR_SPAN = 12;
+const MAX_ANCHOR_HITS = 200;
+const MAX_ORIGINS = 2_000;
+
+function sampleOffsets(length: number, limit: number) {
+  const count = Math.min(length, limit);
+  return Array.from({ length: count }, (_, i) => count === 1 ? 0 : Math.round(i * (length - 1) / (count - 1)));
+}
+
+function maskChannel(crop: RgbaImage, mask?: RgbaImage): number | null {
+  if (!mask || mask.width !== crop.width || mask.height !== crop.height) return null;
+  // Archived masks store strength in grayscale with opaque alpha. Other masks encode strength in alpha.
+  for (let i = 3; i < mask.data.length; i += 4) {
+    if (mask.data[i] !== 255) return 3;
+  }
+  return 0;
+}
+
+function overlayAnchorOrigins(source: RgbaImage, crop: RgbaImage, strength: Uint8Array) {
+  const sourceBytes = pixelBytes(source);
+  const cropBytes = pixelBytes(crop);
+  const maxX = source.width - crop.width;
+  const maxY = source.height - crop.height;
+  const span = Math.min(ANCHOR_SPAN, crop.width);
+  const lastColumn = crop.width - span;
+  const maskedRows: number[] = [];
+  for (let y = 0; y < crop.height; y++) {
+    if (strength.subarray(y * crop.width, (y + 1) * crop.width).some(value => value > 0)) maskedRows.push(y);
+  }
+  const rows = new Set([...sampleOffsets(crop.height, 7), ...sampleOffsets(maskedRows.length, 7).map(i => maskedRows[i]!)]);
+  const origins = new Set<number>();
+  for (const y of rows) {
+    const maskedColumns: number[] = [];
+    for (let x = 0; x < crop.width; x++) {
+      if (strength[y * crop.width + x]) maskedColumns.push(x);
+    }
+    const columns = new Set([
+      ...sampleOffsets(lastColumn + 1, 11),
+      ...sampleOffsets(maskedColumns.length, 5).map(i => Math.max(0, Math.min(lastColumn, maskedColumns[i]! - Math.floor(span / 2)))),
+    ]);
+    const anchors = [...columns].map(x => {
+      const start = (y * crop.width + x) * 4;
+      const marker = cropBytes.subarray(start, start + span * 4);
+      const distinct = new Set<number>();
+      for (let offset = 0; offset < marker.length; offset += 4) distinct.add(marker.readUInt32LE(offset));
+      return { x, marker, diversity: distinct.size };
+    }).filter(anchor => anchor.diversity > 1).sort((a, b) => b.diversity - a.diversity);
+    // Flat spans and repeated stripes can exhaust the search budget before a distinctive anchor runs.
+    for (const anchor of anchors) {
+      const hits: number[] = [];
+      for (let start = sourceBytes.indexOf(anchor.marker, y * source.width * 4);
+        start >= 0; start = sourceBytes.indexOf(anchor.marker, start + 1)) {
+        if (start % 4 !== 0) continue;
+        const pixel = start / 4;
+        const oy = Math.floor(pixel / source.width) - y;
+        if (oy > maxY) break;
+        const ox = pixel % source.width - anchor.x;
+        if (ox < 0 || ox > maxX) continue;
+        hits.push(oy * source.width + ox);
+        if (hits.length > MAX_ANCHOR_HITS) break;
+      }
+      if (hits.length > MAX_ANCHOR_HITS) continue;
+      for (const hit of hits) {
+        origins.add(hit);
+        if (origins.size === MAX_ORIGINS) return origins;
+      }
+    }
+  }
+  return origins;
+}
+
+/** Registers saved crops against the source, including crops from later layers with edited margins. */
+export function registerOverlayCrop(source: RgbaImage, crop: RgbaImage, mask?: RgbaImage): EvalBox | null {
+  const { width, height } = crop;
+  if (width <= 0 || height <= 0 || width > source.width || height > source.height) return null;
+  const exact = exactOverlayCrop(source, crop);
+  if (exact !== undefined) return exact;
+
+  const channel = maskChannel(crop, mask);
+  const strength = new Uint8Array(width * height);
+  let coreSize = 0;
+  if (mask && channel !== null) {
+    for (let i = 0; i < strength.length; i++) {
+      const value = mask.data[i * 4 + channel]!;
+      strength[i] = value;
+      if (value > 127) coreSize++;
+    }
+  }
+  const origins = overlayAnchorOrigins(source, crop, strength);
+  // A truncated search cannot establish the gap to the runner-up.
+  if (!origins.size || origins.size === MAX_ORIGINS) return null;
+  const aligned = source.data.byteOffset % 4 === 0 && crop.data.byteOffset % 4 === 0;
+  const sourcePixels = aligned ? new Uint32Array(source.data.buffer, source.data.byteOffset, source.width * source.height) : null;
+  const cropPixels = aligned ? new Uint32Array(crop.data.buffer, crop.data.byteOffset, strength.length) : null;
+  const sourceBytes = pixelBytes(source);
+  const cropBytes = pixelBytes(crop);
+  let best: { x: number; y: number; full: number; core: number } | null = null;
+  let secondFull = 0;
+  for (const origin of origins) {
+    const x = origin % source.width;
+    const y = Math.floor(origin / source.width);
+    let full = 0;
+    let core = 0;
+    for (let row = 0; row < height; row++) {
+      const offset = origin + row * source.width;
+      const cropOffset = row * width;
+      for (let col = 0; col < width; col++) {
+        const i = cropOffset + col;
+        const j = offset + col;
+        const equal = sourcePixels && cropPixels ? sourcePixels[j] === cropPixels[i]
+          : sourceBytes.readUInt32LE(j * 4) === cropBytes.readUInt32LE(i * 4);
+        if (!equal) continue;
+        full++;
+        if (strength[i]! > 127) core++;
+      }
+    }
+    if (!best || full > best.full || (full === best.full && core > best.core)) {
+      secondFull = best?.full ?? 0;
+      best = { x, y, full, core };
+    } else {
+      secondFull = Math.max(secondFull, full);
+    }
+  }
+  if (!best || best.full < 0.35 * strength.length || best.full - secondFull < 0.15 * strength.length
+    || (coreSize ? best.core < 0.50 * coreSize : best.full < 0.50 * strength.length)) return null;
+  return { x: best.x, y: best.y, width, height };
 }
 
 export function overlayGradientStrip(fit: OverlayFit, left: RgbaImage, right: RgbaImage, box: EvalBox) {

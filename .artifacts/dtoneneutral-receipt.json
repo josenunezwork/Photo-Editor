@@ -1,0 +1,590 @@
+{
+  "verdict": "pass",
+  "route": "--tone-anchors=hardware",
+  "promotion": "hold",
+  "baseSha": "9726d017c52df4d6ce555ed023e3234048360f3c",
+  "candidateSha": "12aba3c30947210246427dd8e8cde779d6c37f77",
+  "developmentSourceDimensions": [
+    1000,
+    1000
+  ],
+  "identicalInputBindings": 33,
+  "identicalLegacyAnchorAndWhiteBalanceRows": 33,
+  "identicalHardwareOutputs": 31,
+  "newClippedPixels": 0,
+  "newlyChangedExteriorPixels": 0,
+  "changedAlphaPixels": 0,
+  "acceptedWorseRows": 0,
+  "paidImageCalls": 0,
+  "providerSpendMicros": 0,
+  "defaultLiveResultChanged": false,
+  "cohorts": {
+    "A": {
+      "rows": 11,
+      "matchedInputs": 11,
+      "changedOutputs": 2,
+      "guardedNewExposure": 0,
+      "defaultToneIdentityRows": 11,
+      "failedChecks": [],
+      "mainDefault": {
+        "evMae": 0.28,
+        "evMax": 0.56,
+        "deP50": 5.784584,
+        "deP90": 9.447799,
+        "lightnessMae": 5.01537,
+        "lightnessMax": 10.254061,
+        "hueMax": 3.423446,
+        "newClippedPixels": 907,
+        "exteriorChanged": 0,
+        "alphaChanged": 0,
+        "nativeClippingReceipt": 0,
+        "controlsFullAbstained": 0,
+        "controlsExposureAbstained": 0,
+        "unexpectedAbstained": 0,
+        "exposureAbstained": 0,
+        "wbAbstained": 0,
+        "neutralHardwareAnchoredCount": 0,
+        "neutralHardwareEligibleCount": 0,
+        "neutralHardwareMatchedCount": 0
+      },
+      "mainHardware": {
+        "evMae": 0.203967,
+        "evMax": 0.519148,
+        "deP50": 2.50391,
+        "deP90": 7.904987,
+        "lightnessMae": 3.511584,
+        "lightnessMax": 8.700604,
+        "hueMax": 1.944154,
+        "newClippedPixels": 0,
+        "exteriorChanged": 0,
+        "alphaChanged": 0,
+        "nativeClippingReceipt": 0,
+        "controlsFullAbstained": 0,
+        "controlsExposureAbstained": 0,
+        "unexpectedAbstained": 1,
+        "exposureAbstained": 6,
+        "wbAbstained": 1,
+        "neutralHardwareAnchoredCount": 0,
+        "neutralHardwareEligibleCount": 0,
+        "neutralHardwareMatchedCount": 0
+      },
+      "candidate": {
+        "evMae": 0.136694,
+        "evMax": 0.557707,
+        "deP50": 1.218115,
+        "deP90": 6.963065,
+        "lightnessMae": 2.306529,
+        "lightnessMax": 8.138035,
+        "hueMax": 1.944154,
+        "newClippedPixels": 0,
+        "exteriorChanged": 0,
+        "alphaChanged": 0,
+        "nativeClippingReceipt": 0,
+        "controlsFullAbstained": 0,
+        "controlsExposureAbstained": 0,
+        "unexpectedAbstained": 1,
+        "exposureAbstained": 3,
+        "wbAbstained": 1,
+        "neutralHardwareAnchoredCount": 3,
+        "neutralHardwareEligibleCount": 3,
+        "neutralHardwareMatchedCount": 3
+      },
+      "measurements": ".tmp/dtoneneutral-paired/{main,candidate}/A/comparison.json",
+      "inputSha256": {
+        "01-61362GY-A_f1.jpg": "1ba64f47936efd04f7bbbd5924c7306d126eaf58368ff35fc8d9ddb62b584bf6",
+        "02-62362TN-A_f.jpg": "33c06ad97cd742eec2121c0b2158ebc3782fdcabd7b75ad6fc27d32b25b094e7",
+        "03-63362BL-A_f1.jpg": "a85ba83e9faa6beb0f36af4c13c5210f5508526d2d66777e7b5adf453a57ceb4",
+        "07-51365GY-A_f.jpg": "5e6d3925027a20ef1a1cdca1178bbe5e23a586c644d1868ca65e70c7026e6bc7",
+        "08-52365TN-A_f1.jpg": "ca1fe7ed9e9e455d37bf54d3b21f18a5836b4aca63cc045b710020d0d76a2529",
+        "09-53365BL-A_f1.jpg": "707a4abd69b74bd8ffd9aa2d22de4bb213ba83137e337098fab4ef249401d498",
+        "10-54368TN-A_f.jpg": "1f72de43f242632feb5cb674a09ff7fc80512328990cb87141abe5c177205834",
+        "30-42368RO_f.jpg": "9fdaf8db5180a1b29ecc1484e44eec6bb1b1b8812001c6fb83226abca581a7d1",
+        "34-46368WF_f.jpg": "70be6bf8f49cb3646f544a3f4ec77e25b7444c568ec25c3582f43a430feb22fe",
+        "64-18-23364BLU_f.jpg": "47c6779f3fe97d2b1d62ed6f741e7b16facce57ba2a75f094b4724f7a834be80",
+        "74-61368gy-u_f.jpg": "efa30be51ab7a758347d4c77d72fdcb66e29cd889e585d2f86631f016d2684fe"
+      },
+      "changed": [
+        {
+          "file": "01-61362GY-A_f1.jpg",
+          "ev": {
+            "mainDefault": 0,
+            "mainHardware": 0,
+            "candidate": 0.519137
+          },
+          "lightnessError": {
+            "mainDefault": 8.636673,
+            "mainHardware": 8.700604,
+            "candidate": 1.09193
+          },
+          "outputSha256": {
+            "mainDefault": "f5d9fb3b11f57e2ac8c4ffd5dbc2875004b8b092f6dfeb5518e93e4548dbe22c",
+            "mainHardware": "7a645701b477dd2903e78eb550371f20e5e84bcce49f1388e8015df8b50fed16",
+            "candidate": "02c1382554124e4eabe1f913163225db6db3a155550bf6cdcc19e60d7176fd7f"
+          }
+        },
+        {
+          "file": "07-51365GY-A_f.jpg",
+          "ev": {
+            "mainDefault": 0,
+            "mainHardware": 0,
+            "candidate": -0.282293
+          },
+          "lightnessError": {
+            "mainDefault": 6.741441,
+            "mainHardware": 6.739558,
+            "candidate": 1.09263
+          },
+          "outputSha256": {
+            "mainDefault": "493351cf62c6676492f604413e7a1be07a5a39f2a2aadb24ed7fd21c3fa57d7a",
+            "mainHardware": "aec9ede1c1988d6d0ab9ae9bf61e9fc1f917c76fb349f00b12cb6f96b8e55ce2",
+            "candidate": "713008dcec5faa63456a37a62c4345a2530073b76cbed347461576c294511dc6"
+          }
+        }
+      ]
+    },
+    "B": {
+      "rows": 10,
+      "matchedInputs": 10,
+      "changedOutputs": 0,
+      "guardedNewExposure": 0,
+      "defaultToneIdentityRows": 10,
+      "failedChecks": [],
+      "mainDefault": {
+        "evMae": 0.288333,
+        "evMax": 0.465,
+        "deP50": 5.630996,
+        "deP90": 8.431932,
+        "lightnessMae": 2.954058,
+        "lightnessMax": 6.369805,
+        "hueMax": 4.62018,
+        "newClippedPixels": 1,
+        "exteriorChanged": 0,
+        "alphaChanged": 0,
+        "nativeClippingReceipt": 0,
+        "controlsFullAbstained": 0,
+        "controlsExposureAbstained": 0,
+        "unexpectedAbstained": 0,
+        "exposureAbstained": 0,
+        "wbAbstained": 0,
+        "neutralHardwareAnchoredCount": 0,
+        "neutralHardwareEligibleCount": 0,
+        "neutralHardwareMatchedCount": 0
+      },
+      "mainHardware": {
+        "evMae": 0.171598,
+        "evMax": 0.478725,
+        "deP50": 1.957599,
+        "deP90": 6.03389,
+        "lightnessMae": 2.565242,
+        "lightnessMax": 6.47324,
+        "hueMax": 2.921174,
+        "newClippedPixels": 0,
+        "exteriorChanged": 0,
+        "alphaChanged": 0,
+        "nativeClippingReceipt": 0,
+        "controlsFullAbstained": 4,
+        "controlsExposureAbstained": 4,
+        "unexpectedAbstained": 0,
+        "exposureAbstained": 6,
+        "wbAbstained": 4,
+        "neutralHardwareAnchoredCount": 0,
+        "neutralHardwareEligibleCount": 0,
+        "neutralHardwareMatchedCount": 0
+      },
+      "candidate": {
+        "evMae": 0.171598,
+        "evMax": 0.478725,
+        "deP50": 1.957599,
+        "deP90": 6.03389,
+        "lightnessMae": 2.565242,
+        "lightnessMax": 6.47324,
+        "hueMax": 2.921174,
+        "newClippedPixels": 0,
+        "exteriorChanged": 0,
+        "alphaChanged": 0,
+        "nativeClippingReceipt": 0,
+        "controlsFullAbstained": 4,
+        "controlsExposureAbstained": 4,
+        "unexpectedAbstained": 0,
+        "exposureAbstained": 6,
+        "wbAbstained": 4,
+        "neutralHardwareAnchoredCount": 1,
+        "neutralHardwareEligibleCount": 1,
+        "neutralHardwareMatchedCount": 0
+      },
+      "measurements": ".tmp/dtoneneutral-paired/{main,candidate}/B/comparison.json",
+      "inputSha256": {
+        "28-custom-door-engraving-regular-for-green-cluster-box-unit-and.jpg": "b9113d71343beb0692288b1b6380de75132e2de632e1629a3f858cc22708ba7d",
+        "29-replacement-parcel-locker-door-and-tenant-lock-for-cluster-b.jpg": "8e1f9e887adc7e9b65c826efbddb67ed01f5c44c5fe3e03ce17f8901d6cb8664",
+        "30-replacement-parcel-locker-door-and-tenant-lock-for-standard-.jpg": "f641aa1b2e10d931ae654d3c00a6d4dbcf510ed08554e287881c320a27ac7797",
+        "31-custom-door-engraving-regular-for-black-cluster-box-unit-and.jpg": "6d6ccb0de5925051db487e878fa9f82b161e9dcdf6473150928e53c8045fb47a",
+        "33-replacement-door-and-lock-standard-b-size-for-cluster-box-un.jpg": "ce0c44a5e34754825399b75411961931fb0c3f27d8a87a384529edd5a4061169",
+        "34-replacement-door-with-resettable-combination-lock-standard-a.jpg": "fb760c1a3c688b70ef07b7d5d61999a3dd76ec137aa2d707ecbd978b07fc4a8d",
+        "40-spreader-2-wide-for-roadside-mailbox-and-mail-chest.jpg": "a2916f1951be395683272be545d8a64439ffe46f4cb598225f040b1bdfe0db28",
+        "41-spreader-5-wide-with-2-supporting-arms-for-rural-mailboxes-a.jpg": "a6265e2d80be6cf2845eafa3914a434bc9e9247952ff4c4b60f5877462c425a6",
+        "42-arm-kit-replacement-for-deluxe-post-for-2-roadside-mailboxes.jpg": "f3f9c4ae618033c13b05bdfd5da72c337b5cbfe4f962661dae3c1af8de410711",
+        "43-pedestal-for-5-door-high-surface-mounted-cell-phone-lockers.jpg": "8207f9e749e9d3339208cf795847890dc8cf04bffbf0b9488481a7cba00a1a91"
+      },
+      "changed": []
+    },
+    "C": {
+      "rows": 6,
+      "matchedInputs": 6,
+      "changedOutputs": 0,
+      "guardedNewExposure": 0,
+      "defaultToneIdentityRows": 6,
+      "failedChecks": [],
+      "mainDefault": {
+        "evMae": 0.186483,
+        "evMax": 0.422159,
+        "deP50": 4.69646,
+        "deP90": 6.795988,
+        "lightnessMae": 3.067159,
+        "lightnessMax": 5.482067,
+        "hueMax": 3.423446,
+        "newClippedPixels": 105169,
+        "exteriorChanged": 0,
+        "alphaChanged": 0,
+        "nativeClippingReceipt": 0,
+        "controlsFullAbstained": 0,
+        "controlsExposureAbstained": 0,
+        "unexpectedAbstained": 0,
+        "exposureAbstained": 0,
+        "wbAbstained": 0,
+        "neutralHardwareAnchoredCount": 0,
+        "neutralHardwareEligibleCount": 0,
+        "neutralHardwareMatchedCount": 0
+      },
+      "mainHardware": {
+        "evMae": 0.020018,
+        "evMax": 0.057384,
+        "deP50": 0.591633,
+        "deP90": 1.105524,
+        "lightnessMae": 0.650126,
+        "lightnessMax": 1.18187,
+        "hueMax": 1.06674,
+        "newClippedPixels": 0,
+        "exteriorChanged": 0,
+        "alphaChanged": 0,
+        "nativeClippingReceipt": 0,
+        "controlsFullAbstained": 0,
+        "controlsExposureAbstained": 0,
+        "unexpectedAbstained": 0,
+        "exposureAbstained": 0,
+        "wbAbstained": 0,
+        "neutralHardwareAnchoredCount": 0,
+        "neutralHardwareEligibleCount": 0,
+        "neutralHardwareMatchedCount": 0
+      },
+      "candidate": {
+        "evMae": 0.020018,
+        "evMax": 0.057384,
+        "deP50": 0.591633,
+        "deP90": 1.105524,
+        "lightnessMae": 0.650126,
+        "lightnessMax": 1.18187,
+        "hueMax": 1.06674,
+        "newClippedPixels": 0,
+        "exteriorChanged": 0,
+        "alphaChanged": 0,
+        "nativeClippingReceipt": 0,
+        "controlsFullAbstained": 0,
+        "controlsExposureAbstained": 0,
+        "unexpectedAbstained": 0,
+        "exposureAbstained": 0,
+        "wbAbstained": 0,
+        "neutralHardwareAnchoredCount": 1,
+        "neutralHardwareEligibleCount": 1,
+        "neutralHardwareMatchedCount": 0
+      },
+      "measurements": ".tmp/dtoneneutral-paired/{main,candidate}/C/comparison.json",
+      "inputSha256": {
+        "01-61362GY-A_f1.jpg": "f91b275ba2e274811f72b8b219ea888ae8efa263598016973163c03c40fdfeca",
+        "02-62362TN-A_f.jpg": "58f5fd23c34e79ddca6c1dfb5ec83490018d74490b94a326e96af13fc1324621",
+        "03-63362BL-A_f1.jpg": "89cc4f5f62e82cc118ac22794bcdbe834174e937da3e7360ca444a8bbfee5813",
+        "30-42368RO_f.jpg": "e69e6e7f2082e6697580c8b33d0236abf41b23018a9ffb9e16425995cb480ccc",
+        "34-46368WF_f.jpg": "d16c43ea78e962377be9bb4b035e322dfda72cd8879fc8d3b1e50617a6607f35",
+        "64-18-23364BLU_f.jpg": "62ba691be7a49ccd1e8f6015e8e6144477255479e53f888433f3370fa7652660"
+      },
+      "changed": []
+    },
+    "CleanMulti": {
+      "rows": 6,
+      "matchedInputs": 6,
+      "changedOutputs": 0,
+      "guardedNewExposure": 0,
+      "defaultToneIdentityRows": 6,
+      "failedChecks": [],
+      "mainDefault": {
+        "evMae": 0,
+        "evMax": 0,
+        "deP50": 0,
+        "deP90": 0,
+        "lightnessMae": 0,
+        "lightnessMax": 0,
+        "hueMax": 0,
+        "newClippedPixels": 1,
+        "exteriorChanged": 0,
+        "alphaChanged": 0,
+        "nativeClippingReceipt": 0,
+        "controlsFullAbstained": 0,
+        "controlsExposureAbstained": 0,
+        "unexpectedAbstained": 0,
+        "exposureAbstained": 0,
+        "wbAbstained": 0,
+        "neutralHardwareAnchoredCount": 0,
+        "neutralHardwareEligibleCount": 0,
+        "neutralHardwareMatchedCount": 0
+      },
+      "mainHardware": {
+        "evMae": 0,
+        "evMax": 0,
+        "deP50": 0.269487,
+        "deP90": 1.927192,
+        "lightnessMae": 0.059879,
+        "lightnessMax": 0.23629,
+        "hueMax": 1.046212,
+        "newClippedPixels": 0,
+        "exteriorChanged": 0,
+        "alphaChanged": 0,
+        "nativeClippingReceipt": 0,
+        "controlsFullAbstained": 0,
+        "controlsExposureAbstained": 0,
+        "unexpectedAbstained": 0,
+        "exposureAbstained": 6,
+        "wbAbstained": 0,
+        "neutralHardwareAnchoredCount": 0,
+        "neutralHardwareEligibleCount": 0,
+        "neutralHardwareMatchedCount": 0
+      },
+      "candidate": {
+        "evMae": 0,
+        "evMax": 0,
+        "deP50": 0.269487,
+        "deP90": 1.927192,
+        "lightnessMae": 0.059879,
+        "lightnessMax": 0.23629,
+        "hueMax": 1.046212,
+        "newClippedPixels": 0,
+        "exteriorChanged": 0,
+        "alphaChanged": 0,
+        "nativeClippingReceipt": 0,
+        "controlsFullAbstained": 0,
+        "controlsExposureAbstained": 0,
+        "unexpectedAbstained": 0,
+        "exposureAbstained": 3,
+        "wbAbstained": 0,
+        "neutralHardwareAnchoredCount": 3,
+        "neutralHardwareEligibleCount": 3,
+        "neutralHardwareMatchedCount": 3
+      },
+      "measurements": ".tmp/dtoneneutral-paired/{main,candidate}/CleanMulti/comparison.json",
+      "inputSha256": {
+        "01-61362GY-A_f1.jpg": "a50ee1c83e634f7db09d5cd5e9f9cc74baea0115b9d09535983de9177b27b90d",
+        "02-62362TN-A_f.jpg": "265e508576f9fb927cf534b1b2bd2fb69b909202109fc7bae53fce47e95283e6",
+        "07-51365GY-A_f.jpg": "380f058a6f5f964eee4f49d83ad3085c527be67111efab08cf33840185f71875",
+        "30-42368RO_f.jpg": "6b929329c9f91eebad905225b1cd82d5eaace45b365f8cb69adeb7d3cb6fcd80",
+        "34-46368WF_f.jpg": "8ae95ba069bdfd83444bb4f7a3634d4b0164eb0c4da86f064dd7dc0cf15c310b",
+        "74-61368gy-u_f.jpg": "a2699ec4f861357c18ae2dc289f21527017adf626505121ebf0bef0876912cb5"
+      },
+      "changed": [],
+      "undrifted": [
+        {
+          "file": "01-61362GY-A_f1.jpg",
+          "ev": {
+            "mainDefault": 0,
+            "mainHardware": 0,
+            "candidate": 0
+          },
+          "lightnessError": {
+            "mainDefault": 0,
+            "mainHardware": 0,
+            "candidate": 0
+          },
+          "addedAbsEv": 0,
+          "addedLightnessError": 0,
+          "identicalHardwareOutput": true
+        },
+        {
+          "file": "02-62362TN-A_f.jpg",
+          "ev": {
+            "mainDefault": 0,
+            "mainHardware": 0,
+            "candidate": 0
+          },
+          "lightnessError": {
+            "mainDefault": 0,
+            "mainHardware": 0.122984,
+            "candidate": 0.122984
+          },
+          "addedAbsEv": 0,
+          "addedLightnessError": 0,
+          "identicalHardwareOutput": true
+        },
+        {
+          "file": "07-51365GY-A_f.jpg",
+          "ev": {
+            "mainDefault": 0,
+            "mainHardware": 0,
+            "candidate": 0
+          },
+          "lightnessError": {
+            "mainDefault": 0,
+            "mainHardware": 0,
+            "candidate": 0
+          },
+          "addedAbsEv": 0,
+          "addedLightnessError": 0,
+          "identicalHardwareOutput": true
+        },
+        {
+          "file": "30-42368RO_f.jpg",
+          "ev": {
+            "mainDefault": 0,
+            "mainHardware": 0,
+            "candidate": 0
+          },
+          "lightnessError": {
+            "mainDefault": 0,
+            "mainHardware": 0.23629,
+            "candidate": 0.23629
+          },
+          "addedAbsEv": 0,
+          "addedLightnessError": 0,
+          "identicalHardwareOutput": true
+        },
+        {
+          "file": "34-46368WF_f.jpg",
+          "ev": {
+            "mainDefault": 0,
+            "mainHardware": 0,
+            "candidate": 0
+          },
+          "lightnessError": {
+            "mainDefault": 0,
+            "mainHardware": 0,
+            "candidate": 0
+          },
+          "addedAbsEv": 0,
+          "addedLightnessError": 0,
+          "identicalHardwareOutput": true
+        },
+        {
+          "file": "74-61368gy-u_f.jpg",
+          "ev": {
+            "mainDefault": 0,
+            "mainHardware": 0,
+            "candidate": 0
+          },
+          "lightnessError": {
+            "mainDefault": 0,
+            "mainHardware": 0,
+            "candidate": 0
+          },
+          "addedAbsEv": 0,
+          "addedLightnessError": 0,
+          "identicalHardwareOutput": true
+        }
+      ]
+    }
+  },
+  "browser": {
+    "viewport": [
+      1440,
+      900
+    ],
+    "keyboardOpenedDetails": true,
+    "mouseOpenedNative": true,
+    "checked": [
+      {
+        "name": "01-61362GY-A_f1.png",
+        "changed": true,
+        "dimensions": [
+          [
+            1000,
+            1000
+          ],
+          [
+            1000,
+            1000
+          ]
+        ]
+      },
+      {
+        "name": "07-51365GY-A_f.png",
+        "changed": true,
+        "dimensions": [
+          [
+            1000,
+            1000
+          ],
+          [
+            1000,
+            1000
+          ]
+        ]
+      },
+      {
+        "name": "74-61368gy-u_f.png",
+        "changed": false,
+        "dimensions": [
+          [
+            1000,
+            1000
+          ],
+          [
+            1000,
+            1000
+          ]
+        ]
+      }
+    ],
+    "detailReview": "The two changed rows retained the visible vents, handle cups, door seams, feet and detached logo. Row 74 had identical output hashes.",
+    "screenshotDirectory": ".tmp/dtoneneutral-paired/visual"
+  },
+  "verification": {
+    "failingFirst": {
+      "testsFailed": 6,
+      "testsPassed": 22
+    },
+    "hueEdgeFailingFirst": {
+      "testsFailed": 1
+    },
+    "touchedTests": {
+      "filesPassed": 4,
+      "testsPassed": 31
+    },
+    "typecheck": 0,
+    "typecheckScripts": 0,
+    "packingGuard": {
+      "filesPassed": 2,
+      "testsPassed": 11,
+      "testsSkippedByFilter": 14
+    },
+    "askPlanDigestsIdentical": 3,
+    "savedLookDigestsIdentical": 30,
+    "roleProgramDigestsIdentical": 30,
+    "roleProgramTimeoutsInConcurrentRun": 2,
+    "roleProgramFocusedOutlierRetryPassed": 1,
+    "roleProgramStockDeadlineMs": 90000,
+    "roleProgramStockDeadlineExceededOnBaseAndCandidate": true,
+    "roleProgramIdentityMeasurement": {
+      "timeoutMs": 240000,
+      "durationMs": 164448,
+      "testsPassed": 1
+    },
+    "noFlagAndWholeSetCliDigestsEqualToBase": 8,
+    "historicalCliPinStillFailsOnBaseAndCandidate": true,
+    "historicalCliPinFile": "scripts/catalogue/fixtures/marketplace-baseline-digests.json",
+    "cli": {
+      "fix-default": "23fe73369cf90b851059f1153066dad9eed901438da540fb36dfae456f0ebd47",
+      "fix-whole-set": "ae3a85cf7ecb3d5928dc2e2563de926cca2cab2e5cb25af7d9b0a735f4de2768",
+      "prepare-default-match": "072d3d923f0b6794a7be339a61de69c1d6c21b5e699ec77c9f88f4d8414fcee4",
+      "prepare-default-none": "70a1868ebb5646ba8c93f046453a80001041526683012de1b7abc783f92ce46d",
+      "prepare-whole-set-match": "75e0b6540384e7cf25e5a9563165ffc223b5571b256a1937a7abd9c17f885ce1",
+      "prepare-whole-set-none": "70a1868ebb5646ba8c93f046453a80001041526683012de1b7abc783f92ce46d",
+      "report-default": "70c57f2506bbedabf39051c9e3d9adb84f8252398a6e981d2df18e0b21bb3cbd",
+      "report-whole-set": "1035b75a5ab5e816133428114d1b8dbdbba17dd87d366980bcb15acff1cc1dab"
+    }
+  }
+}
