@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 import { decodeRgba8Png } from '@/lib/image/pngDecoder';
 import { generalImageFramePreviewSize } from './framing';
+import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from './layerProgramCopy';
 import type {
   Layer,
   LayerProgram,
@@ -403,6 +404,37 @@ describe('evaluateProgramMeasuredChecks deterministic fast-fails', () => {
       mattes: [{ layerId: 'p1', matte: coarseMatte }],
     });
     expect(coarseResult.fastFailed).toBe(false);
+  });
+
+  it.each([true, false])('rejects an empty edit area when the entire result is unchanged (reliable: %s)', reliable => {
+    const source = solidRaster(8, 8, [100, 110, 120]);
+    const matte: ResolvedMatte = { roi: { x: 0, y: 0, width: 0, height: 0 },
+      alpha: new Uint8Array(), band: new Uint8Array(), reliable };
+    const program = makeProgram({ pre: [{ id: 'empty', kind: 'adjust', where: { part: 'target' },
+      protect: { part: 'target' }, node: { type: 'exposure', params: { exposure: 1 } } }] });
+    const result = evaluateProgramMeasuredChecks({ program, before: source, after: source,
+      mattes: [{ layerId: 'empty', matte }] });
+    expect(result.fastFailed).toBe(true);
+    expect(result.doubts).toContainEqual({ layerId: 'empty', primitive: 'edit-effect', about: 'what',
+      from: 'measured', gating: true, box: null, note: COPY.emptyEditArea });
+  });
+
+  it('retains a useful other edit or geometry when an individual edit area is empty', () => {
+    const source = solidRaster(8, 8, [100, 110, 120]);
+    const matte: ResolvedMatte = { roi: { x: 0, y: 0, width: 0, height: 0 },
+      alpha: new Uint8Array(), band: new Uint8Array(), reliable: true };
+    const empty = { id: 'empty', kind: 'adjust' as const, where: { part: 'target' },
+      node: { type: 'exposure' as const, params: { exposure: 1 } } };
+    const changed = solidRaster(8, 8, [120, 130, 140]);
+    const mixed = evaluateProgramMeasuredChecks({ program: makeProgram({ pre: [empty,
+      { ...empty, id: 'useful', where: { part: 'whole-photo' } }] }), before: source, after: changed,
+      mattes: [{ layerId: 'empty', matte }, { layerId: 'useful', matte: rectMatte(8, 8, 0, 0, 8, 8) }] });
+    expect(mixed.fastFailed).toBe(false);
+    expect(mixed.doubts.some(doubt => doubt.layerId === 'empty')).toBe(false);
+    const framed = evaluateProgramMeasuredChecks({ program: makeProgram({ pre: [empty],
+      reframe: { kind: 'upscale', scale: 2, width: 16, height: 16 } }), before: source, after: source,
+      preReframe: source, mattes: [{ layerId: 'empty', matte }] });
+    expect(framed.doubts.some(doubt => doubt.note === COPY.emptyEditArea)).toBe(false);
   });
 
   it('reports wrong dimensions, margins, padding, and residual tilt without vetoing the draft', () => {
