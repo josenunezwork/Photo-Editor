@@ -10,6 +10,7 @@ import type {
   RenderCandidateResponse,
   RenderCandidateSizeResult,
 } from './editorRuntime';
+import { ANALYSIS_CACHE_ENV_VAR } from './analysisCache';
 import type { ImageToneAdjustment } from './toneMatch';
 import type { PresentationMarkBinding } from './presentationFrameProgram';
 
@@ -187,10 +188,10 @@ export async function startCatalogueEditorSession(): Promise<CatalogueEditorSess
     });
     page = await context.newPage();
     await page.goto(new URL('/catalogue-editor.html', origin).href);
-    await page.evaluate(async () => {
+    await page.evaluate(async cacheMb => {
       const mod = await (0, eval)('import("/scripts/catalogue/editorRuntime.ts")') as typeof import('./editorRuntime');
-      await mod.warmCatalogueEditor();
-    });
+      await mod.warmCatalogueEditor(cacheMb);
+    }, process.env[ANALYSIS_CACHE_ENV_VAR]);
   } catch (error) {
     await browser?.close();
     await server.close();
