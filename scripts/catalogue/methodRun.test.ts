@@ -656,6 +656,40 @@ it('verifies earlier reports on resume without rewriting them or appending a dup
   await expect(runMethodFiles({ ...options, resume: true })).rejects.toThrow('existing-output-hash-mismatch');
 });
 
+it('resumes a saved run whose report predates local review advice', async () => {
+  const fixture = await setup();
+  const { methodContactSheet } = await import('./proofSheet');
+  const reason = 'mark-not-on-plain-background';
+  const execute = vi.fn(async (work: Parameters<typeof executeMethodWork>[0]) => {
+    const result = await executeMethodWork(work);
+    return { status: 'needs-check' as const, outputs: [], receipt: { ...result.receipt, failures: [reason] } };
+  });
+  const receipt = await runMethodFiles({ ...fixture, execute });
+  const report = methodExceptionReport(receipt.methodDigest, receipt.rows);
+  const prior = { ...report,
+    exceptions: report.exceptions.map(exception => ({ ...exception, recommendedNextStep: null })),
+    groups: report.groups.map(group => ({ ...group, recommendedNextStep: null })),
+  };
+  const exceptionsPath = join(fixture.out, 'exceptions.json');
+  const sheetPath = join(fixture.out, 'needs-check.html');
+  const exceptions = JSON.stringify(prior, null, 2) + '\n';
+  const sheet = methodContactSheet(receipt.rows, prior, fixture.input, fixture.out);
+  expect(await readFile(exceptionsPath, 'utf8')).not.toBe(exceptions);
+  expect(await readFile(sheetPath, 'utf8')).not.toBe(sheet);
+  await writeFile(exceptionsPath, exceptions);
+  await writeFile(sheetPath, sheet);
+
+  execute.mockClear();
+  await writeFile(exceptionsPath, exceptions + '\n');
+  await expect(runMethodFiles({ ...fixture, execute, resume: true })).rejects.toThrow('A report does not match the journal');
+  expect(execute).not.toHaveBeenCalled();
+  await writeFile(exceptionsPath, exceptions);
+  expect(await runMethodFiles({ ...fixture, execute, resume: true })).toEqual(receipt);
+  expect(execute).not.toHaveBeenCalled();
+  expect(await readFile(exceptionsPath, 'utf8')).toBe(exceptions);
+  expect(await readFile(sheetPath, 'utf8')).toBe(sheet);
+});
+
 it('retries a hold when a local subject model was unavailable', async () => {
   const fixture = await setup();
   const execute = vi.fn(async (work: Parameters<typeof executeMethodWork>[0]) => {

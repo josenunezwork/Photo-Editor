@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { parseSpec } from './spec';
 import { imageSummary, METHOD_EXCEPTION_ACTION_TEXT, methodExceptionReport, nextStep, summary, type ImageRow } from './report';
+import { escalateMethodRun } from './methodEscalate';
 import type { MethodRunRow } from './methodRun';
 
 function row(status: ImageRow['status'], reason = ''): ImageRow {
@@ -63,6 +64,39 @@ it('groups actual refusal causes separately from unavailable checks and retains 
   ]);
   expect(report.exceptions[2]).toMatchObject({ check: 'more-than-one-product', value: null,
     failures: ['source-enlargement-required', 'more-than-one-product'] });
+});
+
+const localReviewHolds = [
+  ['mark-not-on-plain-background', 'review-mark'],
+  ['detached-ink-islands', 'unseparable-scene'],
+  ['mask covers 0.976 of the frame (> 0.85)', 'unseparable-scene'],
+  ['mask covers 0.0000 of the frame (< 0.002)', 'unseparable-scene'],
+] as const;
+
+function heldRow(reason: string, index: number): MethodRunRow {
+  return { source: `product-${index}.png`, status: 'needs-check', sourceSha256: 'a'.repeat(64),
+    originalUnchanged: true, failures: [reason], outputs: [] };
+}
+
+it.each([
+  ...localReviewHolds,
+  ['margin-text', 'manual-crop'],
+  ['overlay-text', 'engine-overlay-text'],
+  ['zzz-new', null],
+] as const)('reports advice for %s', (reason, recommendedNextStep) => {
+  const report = methodExceptionReport('digest', [heldRow(reason, 0)]);
+  expect(report.exceptions).toMatchObject([{ reason, recommendedNextStep }]);
+  expect(report.groups).toMatchObject([{ reason, recommendedNextStep, count: 1, photos: ['product-0.png'] }]);
+});
+
+it('plans zero engine tasks for holds that need local review', async () => {
+  const rows = localReviewHolds.map(([reason], index) => heldRow(reason, index));
+  const { plan, groups, queue } = await escalateMethodRun({ input: 'in', out: 'out',
+    method: 'local.look.json', receipt: { methodDigest: 'digest', rows }, perPhotoCapMicros: 410_000, yes: false });
+  expect(groups.map(group => group.recommendedNextStep).sort())
+    .toEqual(localReviewHolds.map(([, step]) => step).sort());
+  expect(plan).toBeNull();
+  expect(queue).toBeNull();
 });
 
 it('groups enlargement holds by the advice that applies to their source dimensions', () => {
