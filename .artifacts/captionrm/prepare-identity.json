@@ -1,0 +1,1154 @@
+[
+  {
+    "brand": "mailboxes",
+    "count": 43,
+    "released": 32,
+    "identicalToPrior": 43,
+    "rows": [
+      {
+        "source": "01-custom-door-engraving-black-filled-for-aluminum-4c-horizonta.jpg",
+        "sourceSha256": "1abf8dfcac19185ac402eac1172b9e7e331dc5827e528bf52bd6782688ed1e20",
+        "approvedForRelease": true,
+        "outputSha256": "070fa953f7add612713c914ae7da8642e7ec59a5ec58f9a53fbc9ea2f8e57fb4",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "02-recessed-mounted-4c-horizontal-mailbox-6-door-high-unit-23-7.jpg",
+        "sourceSha256": "459683b9a246f2bd0c91cd07083f1ae1b69a67298a41e939f3cbdb41e7e4142b",
+        "approvedForRelease": false,
+        "outputSha256": "a96d5b145e44cc7ceb7e84dc92fcafeb639126c7caa888504ba5d4f58b61f527",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "03-surface-mounted-4c-horizontal-mailbox-unit-includes-3706d-cc.jpg",
+        "sourceSha256": "9d2194a642870723267a5f281a2ad07b613cdb8cb7ea74928ee0f28cafef6a23",
+        "approvedForRelease": false,
+        "outputSha256": "961ff24fdd3e72787486e769898dc821e1aeb2f221aa8e11ef6579c44f5246da",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "04-free-standing-4c-horizontal-mailbox-unit-includes-3716s-czfu.jpg",
+        "sourceSha256": "810fa9b19c198780384fd81c550d3460e337ef8ef8139cab59667378d79dc706",
+        "approvedForRelease": false,
+        "outputSha256": "e3d69f77833ba236308448456e020a0db2a0faf419d94f83c5d54b2c578db228",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "05-vertical-mailbox-3-doors-surface-mounted-usps-access.jpg",
+        "sourceSha256": "46d9277b5455bb28d435c5af0bf3acf97b4fba8195c251921d374eaacb30b04f",
+        "approvedForRelease": true,
+        "outputSha256": "c9bfd4a6ef6023a897a59a586353a29d8fed6ba0803380001492a9efa29d61d8",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "06-traditional-mailbox-decorative-vertical-style.jpg",
+        "sourceSha256": "b60298ef74b2c33df0bd135d441e1ebaa82554689c61917ca0fa1fc3fb4aa200",
+        "approvedForRelease": true,
+        "outputSha256": "1a99de01eb8d7af977ad27d6565ca5b34ecf4d47f2fa0fa3ba0a4c20486da1e8",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "07-rear-cover-locking-for-aluminum-mailbox-standard-system-with.jpg",
+        "sourceSha256": "6576203d3d5fe26a3380a8822a550ff4293746f604e74d18e9c3fe6d6a43a10d",
+        "approvedForRelease": true,
+        "outputSha256": "851d6c52682f326db5def20ea8beb6ebf98a06990a0b5ffdecc02a4657898b70",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "08-custom-plexiglass-window-for-receptacle.jpg",
+        "sourceSha256": "6d1683138c31bc6650d75b82b3431796e6f48b897315bcc201e822acc84b900b",
+        "approvedForRelease": true,
+        "outputSha256": "7bf67bb688d083aa63c7196d248f222209ea3d933c3bbf3325a074f21fda4989",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "09-deluxe-mailbox-post-2-sided-for-3-mailboxes-in-ground-mounte.jpg",
+        "sourceSha256": "b63ed74e03607176408d505a4a5595d3efc284b5c68eb8fd24a16a1a9288604d",
+        "approvedForRelease": true,
+        "outputSha256": "3c26954721bd95ea348b22c1208b1ff6fe91b0396d8ca0224fac9186bc0f0bd0",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "10-standard-pedestal-bolt-mounted-for-roadside-mailbox-and-mail.jpg",
+        "sourceSha256": "d731414a3726a2648224d9e9e7a8963e12eacf24e183dc86647f2f10f3562c8a",
+        "approvedForRelease": true,
+        "outputSha256": "2847ed6dee1bf7359312533e870dd1885c26b63b88fab9acc0e226e332bffdf0",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "11-flexible-grommet-for-cell-phone-charging-cables-factory-inst.jpg",
+        "sourceSha256": "59dafdd52b39e0b2e7d50d0f7e4e78add6c46ef0bbb02591fc841604318b1736",
+        "approvedForRelease": false,
+        "outputSha256": "ccb483df78d4bb583411bfe1866fbfb3afbbf2ba1592354dca3718b1a51b4d47",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "12-expansion-wedge-anchor-mounting-kit-to-install-courier-box-t.jpg",
+        "sourceSha256": "541ef023e7d1f0ecdee44919e0ba9145ade305d39a5243edec21b956b706e05d",
+        "approvedForRelease": false,
+        "outputSha256": "82292333e8e3541fded0911728b447a7d2c9ae69754545e1363cdff44ca6a2b7",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "13-vertical-mailbox-6-doors-recessed-mounted-usps-access.jpg",
+        "sourceSha256": "74f78372c19350bcaf69c2d9005927f3d8c9818eb42e1bae6d5f582a85636731",
+        "approvedForRelease": true,
+        "outputSha256": "c9cafc6cc4ff46080c701cd840d390591b786c513405ed51e844f2f3b5146cb2",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "14-thumb-latch-for-aluminum-mailbox-door.jpg",
+        "sourceSha256": "57f88ba3b38349dc676b27a00bdb4755c0317632a64b76f69c8a935156a91f9c",
+        "approvedForRelease": true,
+        "outputSha256": "c2e42b9ec2f928eebb64fe4b373a0f0a41c331a88d33cb0d5f666cac37d7f09f",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "15-4b-horizontal-mailbox-5-door-high-unit-15-a-doors-14-usable-.jpg",
+        "sourceSha256": "52e61086a46331fdc0e150895a7cfdf870029692efe138547abbed25cbee3571",
+        "approvedForRelease": true,
+        "outputSha256": "68fe652cf2734674727ac81682a0ecccf47e0690b6b6ea1714a19c45e9c36671",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "16-4b-horizontal-mailbox-7-door-high-unit-21-a-doors-rear-loadi.jpg",
+        "sourceSha256": "a1ed24efb1c92045e174901ba0883fc4bf8f4043440d8f76cebcaf5556b502d9",
+        "approvedForRelease": true,
+        "outputSha256": "f6c3c13fd4b7d22fcaf09e7180f5d6baf979c45ca63a09d4a68cc2b194502d70",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "17-4b-horizontal-mailbox-6-door-high-unit-30-a-doors-rear-loadi.jpg",
+        "sourceSha256": "bfcd784ec052b94de3d15213a0dd56c3a24c0a80d6248b09ada425d39b7f074d",
+        "approvedForRelease": true,
+        "outputSha256": "1d3277cff492b9883d4ee7e112d898df24eff9969268c8fdb4673c7f4e5cadee",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "18-aluminum-mailbox-6-doors-standard-system.jpg",
+        "sourceSha256": "509f387667dbd73ac4235c8cfc209780d56efef028e91758a0efc0cbeeb10763",
+        "approvedForRelease": true,
+        "outputSha256": "26677ca1b6074b7500e14287eeca1bee27b48d9cd07e1ef523c0249dc6fb6661",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "19-regency-decorative-cbu-includes-cbu-pedestal-cbu-top-and-ped.jpg",
+        "sourceSha256": "0e44eb84a11ab7c7192906eab317d7b0308f737815dc97cecd164c3225d2a5a6",
+        "approvedForRelease": true,
+        "outputSha256": "37051ccdaaea7a1bb211e1842dcedfe39c7ae2617448cb5e4a3059c09f5f955f",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "20-thumb-latch-for-4b-horizontal-mailbox-door.jpg",
+        "sourceSha256": "fe0817b8b20ce3cafbf712d835811a6f35f87872c26e1d0dbd2deb3ccc9095a9",
+        "approvedForRelease": true,
+        "outputSha256": "3718419d00c07f58d9e4cbb6d96dce50ea99541b30f199988546005244ee6a41",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "21-4c-horizontal-mailbox-enclosure-for-11-door-high-unit-single.jpg",
+        "sourceSha256": "ef1a7fbd1c02ba7b8798658268ed31217cb4dac0deea5135ed0c6e95b5832a0b",
+        "approvedForRelease": true,
+        "outputSha256": "408c816eb03a81a3b87dd6b3e589844ad0cae349a30f574558e2224268c4412c",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "22-thumb-latch-option-for-mail-house.jpg",
+        "sourceSha256": "97c7ca6ff84ec9816d0328ff3893a96d62c32bd31b759333686fa505d397bf03",
+        "approvedForRelease": true,
+        "outputSha256": "1dfe3e005d06355703f6ddd5521c2925d6bad00aa8c40e9ea07e0b223db3f83d",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "23-aluminum-mailbox-1-door-rack-ladder-system.jpg",
+        "sourceSha256": "6ef97aa2318bbf6cb6809725ff6bfa9bbccf067d64c58b431ded2efce0818926",
+        "approvedForRelease": true,
+        "outputSha256": "1629c889d3a07e967bf814b4c72e5d077a42b1d988145cc6e231c0e29f314b76",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "24-tenant-parcel-lock-cylinder-for-outdoor-parcel-locker-door-w.jpg",
+        "sourceSha256": "2ff0e36401f2d5bccfa9334465456b0a0ba40e37d465291fcf09cceda4615abc",
+        "approvedForRelease": true,
+        "outputSha256": "7a2940646898feb0b88f88c8d0f8f25ce5c0082896fdde1e68ab9e4298747cff",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "25-replacement-pedestal-for-cbu-3305-cbu-3308-and-cbu-3312.jpg",
+        "sourceSha256": "4f6f4e07990a165eaf410e07d839003b09b5c3a0ad8ba54bff33d057fad62ac4",
+        "approvedForRelease": true,
+        "outputSha256": "acbc31b9c72a7daf3399514250e819865e6240c581e55ef1a0a9c9038a147114",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "26-expansion-wedge-anchor-pedestal-mounting-kit-to-install-pede.jpg",
+        "sourceSha256": "541ef023e7d1f0ecdee44919e0ba9145ade305d39a5243edec21b956b706e05d",
+        "approvedForRelease": false,
+        "outputSha256": "82292333e8e3541fded0911728b447a7d2c9ae69754545e1363cdff44ca6a2b7",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "27-free-standing-enclosure-for-19158-16-and-19158-20-recessed-m.jpg",
+        "sourceSha256": "a1874284eac1a6f026f1d7a404441964a0ea9fe7e31f6640f297aeed73ba576e",
+        "approvedForRelease": true,
+        "outputSha256": "1533792bbfb804e8b2c4e05f243e94fbe66a9015bbd2529d21a3560068ae6b93",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "28-custom-door-engraving-regular-for-green-cluster-box-unit-and.jpg",
+        "sourceSha256": "9fed2d81677712fbecc93e825c80346eda89d4cb3357a3579452d156b62f6aa1",
+        "approvedForRelease": true,
+        "outputSha256": "f87e1a49dbc2ce9f0c26cbcf2ec32a187a0d6f5ca06c42375895a117877a3c8d",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "29-replacement-parcel-locker-door-and-tenant-lock-for-cluster-b.jpg",
+        "sourceSha256": "02a482177a1cf3b73fe3d3774069ab12430c740721e450696a8fe3f5cd1b6ef1",
+        "approvedForRelease": true,
+        "outputSha256": "3c24687387fa7203c4313ccd6e323b74626d60c8d46081fdca6ebcc5d90b0907",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "30-replacement-parcel-locker-door-and-tenant-lock-for-standard-.jpg",
+        "sourceSha256": "5411636c6c8d0e2759a6409789fb2042ee867cb3da52e87b6849c35f90542923",
+        "approvedForRelease": true,
+        "outputSha256": "f019d69bdf481ee0f0fac252b6c2aec034f44d10d1612fa723264634a1018bf3",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "31-custom-door-engraving-regular-for-black-cluster-box-unit-and.jpg",
+        "sourceSha256": "a848adc8ab69f1616c6fa77182bb039eec984c91d932710c09fa27468905084c",
+        "approvedForRelease": true,
+        "outputSha256": "6285d6d39089fa193baaf5a42b55993f9ba2e249b1e4e0808eade02b488f2c22",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "32-cell-phone-storage-locker-with-front-access-panel-5-door-hig.jpg",
+        "sourceSha256": "6d07a2e7dc19372ac47fe670753be282d91e37dfa4f177d138a4a344c6145057",
+        "approvedForRelease": true,
+        "outputSha256": "2340b19396d5fc531dae74a5efab42a060d8d472b45f0532be97db7364c889d2",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "33-replacement-door-and-lock-standard-b-size-for-cluster-box-un.jpg",
+        "sourceSha256": "1e829025da5638649a956b8d0649d9c89b9c9f27e8a486cd7444177e3c24e9b4",
+        "approvedForRelease": true,
+        "outputSha256": "cdc9323facece6d9b9a3fbfb6ff36b4f4a8324f32e9cea5e92ec820b7e0e1662",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "34-replacement-door-with-resettable-combination-lock-standard-a.jpg",
+        "sourceSha256": "e2702a87be18d4c7c802c69d5b0d7338ed68377aaee29d8a169cb4b6cda4342d",
+        "approvedForRelease": true,
+        "outputSha256": "0955d0ebfabb30c665de9edd9c68d6587b6e7f864dccd3506af05dfe7bb4d43c",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "35-custom-window-engraving-on-clear-plastic-window-for-mail-ban.jpg",
+        "sourceSha256": "bdd67531c39192e76d70a48e0cf33f950cda4aa492f7cc14dc1b620f0958a2bb",
+        "approvedForRelease": true,
+        "outputSha256": "9fb16d95c9e5b7b86c94ea1975c6eda3e0b5cc1481abe94dd4577872887cb2ad",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "36-numbers-self-adhesive-sheet-of-100-for-4b-horizontal-mailbox.jpg",
+        "sourceSha256": "b80d792786ea8ae8e1d9ed4f359c82e01b67a46c36daaf2f63c15a09efecc482",
+        "approvedForRelease": false,
+        "outputSha256": "7cbc5bc8ef216cec89ea85800b3e1bed18426cad19a8643e8f6d6e647cc225d1",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "37-cluster-box-unit-pedestal-base-cover.jpg",
+        "sourceSha256": "58eca112461f318aed30462cae0f33b8a70e0df53e610f052b2be9b31450ce95",
+        "approvedForRelease": true,
+        "outputSha256": "5ca39ef22399f4a9a701b674b48e67f68bd47d71ceb233a66218f4f887e2272a",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "38-recessed-mounted-4c-horizontal-mailbox-11-door-high-unit-41-.jpg",
+        "sourceSha256": "fc6fc008b59e9887f828d921186f4556e93cfbe1be3307f990eb50cda6fa5d88",
+        "approvedForRelease": false,
+        "outputSha256": "298ef409018a4a162c18568fc3c408e6c2e34d3be759e4914a709b4b6cd2d95b",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "39-custom-maximum-height-recessed-mounted-4c-horizontal-mailbox.jpg",
+        "sourceSha256": "ed5de041c3ae652350d281ca3c261e5a4a49263cc8f24ceac1e6a0c62463c568",
+        "approvedForRelease": false,
+        "outputSha256": "ecc29ccdf4188b401f2ff84c38be2ce50361d62bf4ecc8eecafb53b5c6c4735a",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "40-spreader-2-wide-for-roadside-mailbox-and-mail-chest.jpg",
+        "sourceSha256": "bdabcefef7989161e1bbf72633c9a94926afa32c22153cb324e26f5c1590008c",
+        "approvedForRelease": false,
+        "outputSha256": "d010e0e30895b02077e9021206c06e62165939ddc338d8fb6f996df4dea72435",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "41-spreader-5-wide-with-2-supporting-arms-for-rural-mailboxes-a.jpg",
+        "sourceSha256": "aaf08181a29ea8e463a9d8137936a06b95ac52148eafa1dae1a818a61732fb0a",
+        "approvedForRelease": false,
+        "outputSha256": "9c384666f116f8e4eeaf11a4a70d2f80f4355d330afcfd0709cc887f1b0900fa",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "42-arm-kit-replacement-for-deluxe-post-for-2-roadside-mailboxes.jpg",
+        "sourceSha256": "1de1b733f1a7530e70952060633808cb32a5d0e84121866e656eab7fef44d294",
+        "approvedForRelease": true,
+        "outputSha256": "c53d69197688d8c4f31b5f0254ab0be5409a30d5a4713dbca5789e440db1535b",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "43-pedestal-for-5-door-high-surface-mounted-cell-phone-lockers.jpg",
+        "sourceSha256": "06013cea4344478155d00a702279d9ee834dd3811556428fc030b8dd2c41de58",
+        "approvedForRelease": true,
+        "outputSha256": "d02b15793ad63edd6c6ef232c0333db36af6c3da5e62cf3add9b417e18eff98b",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      }
+    ]
+  },
+  {
+    "brand": "lockers",
+    "count": 99,
+    "released": 33,
+    "identicalToPrior": 99,
+    "rows": [
+      {
+        "source": "01-61362GY-A_f1.jpg",
+        "sourceSha256": "35baecaf01359d83fac953cd1e6eef306c48cb9fca8efb8b33ae855c137fe8fc",
+        "approvedForRelease": true,
+        "outputSha256": "dd9a1dd7227ada9cdacb47a1bed48c26168c89cef0ce5849709ab4f28b3ecbc2",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "02-62362TN-A_f.jpg",
+        "sourceSha256": "c6b5104b20df446e4a3ca4756204ead7350039bf635b8de846f366f35995e264",
+        "approvedForRelease": true,
+        "outputSha256": "d49386ee1d9a6407d8ccae1575143dc1612def7ceb71ad2438a0c371743c132a",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "03-63362BL-A_f1.jpg",
+        "sourceSha256": "36a545f0db44a77ea6dbb0babde57befd0efa1779847d39a11c6e9179c365565",
+        "approvedForRelease": true,
+        "outputSha256": "86942df6dae16c07989f6b4db016a96eb7a887159443dcba2b5f61bbfe675801",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "04-FourTierStdMetal_blu.jpg",
+        "sourceSha256": "134ef847b31ae3e5c9fe629da1514919c56e56afa651c5fb913333c44c9fe1be",
+        "approvedForRelease": false,
+        "outputSha256": "74b2560b378b93451b207cfc9ffc259ef51f8f12a2cc3b2512f540a27e98d814",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "05-66362GY-A_f.jpg",
+        "sourceSha256": "2c8cc9ac884c343e1f93f2e3cf50de60534a8849d0559ff3e46fd33940085b82",
+        "approvedForRelease": true,
+        "outputSha256": "fb8d85d1fa569ae1cdd08010a28a620f61a52bff031414ad56d7f9cd6958fd5a",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "06-66016TN-A_f.jpg",
+        "sourceSha256": "15f933c34a024441f1ee93ed1bbc9af1f33e6b9b47b40389746874f549d7c982",
+        "approvedForRelease": false,
+        "outputSha256": "40df161ae48b4514470e710a9e1009a0c110f4bfa8710c0a461c92e1afec16b7",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "07-51365GY-A_f.jpg",
+        "sourceSha256": "f5c007edc17038e2ad0d49c5a76508dcdfd8e865c8e0c23ca2c7c65c0d734151",
+        "approvedForRelease": true,
+        "outputSha256": "94329b322a05f0d8108232e7f905b0607fceb95dec195c64a7f090ea143ebb43",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "08-52365TN-A_f1.jpg",
+        "sourceSha256": "acd5a73e7dc572a975dfcf00fd6660e50b5d5c1951d6d57cbe0010b124633e2c",
+        "approvedForRelease": true,
+        "outputSha256": "fa0266210e083944ed48b1ae6a9b4804af677e924dac8e464680ba2c9096744e",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "09-53365BL-A_f1.jpg",
+        "sourceSha256": "a1e000b68e03219c11b11e86ea7a3890d0b9849ca7f104fbdb301af873775bce",
+        "approvedForRelease": true,
+        "outputSha256": "24719909f0b16a5eecc0bd43439d0a659d2313023489bd7cdf38baa0f0483aab",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "10-54368TN-A_f.jpg",
+        "sourceSha256": "bac6a0fbf577f5c91ff4d5758a513367720f64a77b3ee524ed68daebd8f0628f",
+        "approvedForRelease": true,
+        "outputSha256": "f0a090a4f1176aca889fa016617495aee3b1c5a8830a7de0d451b4a6852620b0",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "11-18-single_tier.jpg",
+        "sourceSha256": "5ddf4aff9a092fbf22a361746d5274edc1daaa9bd3c775454d065ba5ddba129d",
+        "approvedForRelease": false,
+        "outputSha256": "7555b7dd9a0abe13767d334f5b934542b98a466c99e3d8977beadafcfd947aef",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "12-18-double_tier.jpg",
+        "sourceSha256": "1b5973a121ef74c9095a805a648337589cbdf2144ee5aaef1c160b12dbde6ca7",
+        "approvedForRelease": false,
+        "outputSha256": "9c0af41bcb250790cf1982fa987ddb26b27c11197fea8627de8c7a9fdc3c054b",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "13-18-triple_tier.jpg",
+        "sourceSha256": "df9431ca0add3e2ffb2dfec6671a065f6cfd2bb15d11ca7e1751c5bb469c1869",
+        "approvedForRelease": false,
+        "outputSha256": "32a4f5e53da25edf2be98c80a64f497e0d35130559fa9078d8cff71d8a403cbe",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "14-18-four_tier.jpg",
+        "sourceSha256": "e091061078b0361c8713c7d8825106a926c26d648e1ab472a4d112bf49550eb3",
+        "approvedForRelease": false,
+        "outputSha256": "14a998981e2b9102d05537162d900a0e89d49c8813a7c16a125f47b4ddd6c93d",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "15-VentedBox_Blue2.jpg",
+        "sourceSha256": "29e02a707ba7d59dded06b14d403f662253da755b53628518430e60c37936842",
+        "approvedForRelease": false,
+        "outputSha256": "f890bc9a99beecccafff406cdc30f6cd4b02d154eb91843de61b77a14bb2e82e",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "16-EW_Vented_15_Gray2.jpg",
+        "sourceSha256": "1432981703444abd452cd1720dc3016781d23fd6ecf01eb5e0f83caa3c555f28",
+        "approvedForRelease": false,
+        "outputSha256": "52f9fbbb1129e47274c06e82a74ae4ee849fd4f5227906e8452fc9945ebc7f7d",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "17-72024BL-U_f1.jpg",
+        "sourceSha256": "00182d09797435f71499075c8b95b719d7aa61eace26da4c28561858625bef9e",
+        "approvedForRelease": false,
+        "outputSha256": "e81bdd2da170cd0237719c5e5b39d854a57a863a50a8231116ae9952ea07e429",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "18-LockerOptions6.jpg",
+        "sourceSha256": "325c739658f1cd516ef4c4328253b4a7ff2ee0727f09f37a95c0bddb6daa2b39",
+        "approvedForRelease": false,
+        "outputSha256": "27015d2f77d4fbdac70e9b7368829051155c27e68386c328135418c65ce48185",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "19-Bench_types.jpg",
+        "sourceSha256": "83d7a7932b390fc870d8524c0cde60450957cdd76711bbfee3fdf51e98dbee76",
+        "approvedForRelease": false,
+        "outputSha256": "2b10a0e500445008279e709cc5ab5277105ed07820b5344dc46040975f0398b6",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "20-S-61362GY-A_f3.jpg",
+        "sourceSha256": "704e6b7c83cb5a4f363a21c9db19480f95ff0fadaa0a585d4d4abcf46e9f85ea",
+        "approvedForRelease": true,
+        "outputSha256": "830780cfd102ab4f7160d15592c962cb34f043b4b1fe650becdb1654ef2ffd0d",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "21-S-51368TN-A_f.jpg",
+        "sourceSha256": "7e817f4fb262c5c8a6c926acdf738617dcbfb70a8b1af155ad335f030e25b288",
+        "approvedForRelease": true,
+        "outputSha256": "3c128e2b84fd08c61c82e0157f75ab11b223b2918e50389d4bdfe69d4463942b",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "22-OpenAccess_G11.jpg",
+        "sourceSha256": "7b45fb3a7a53ee466d663155ecd828f8030eeb9ef31a8ff848e52d8c9c8471b1",
+        "approvedForRelease": false,
+        "outputSha256": "32c1f48460ff741f029d12cbd2e1c41a7cb6447996bc66698fdd9126955ffd73",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "23-71024TN-A_f.jpg",
+        "sourceSha256": "18fddf9c70b6ec37c88272820dc97ebc30d88ab04d60f11d068cf5391f2395b9",
+        "approvedForRelease": true,
+        "outputSha256": "d433a3a86c08e0096f883d169e61fd86e158c59421f90189a3fef4ebd35073e5",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "24-72024BL-U_f3.jpg",
+        "sourceSha256": "00182d09797435f71499075c8b95b719d7aa61eace26da4c28561858625bef9e",
+        "approvedForRelease": false,
+        "outputSha256": "e81bdd2da170cd0237719c5e5b39d854a57a863a50a8231116ae9952ea07e429",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "25-open_access_options.jpg",
+        "sourceSha256": "43f659b809e45b96998a6f65d60f241e7f8d9019c5405286f133e25e9b4b9c9a",
+        "approvedForRelease": false,
+        "outputSha256": "8759edb2a589bcb5717d44157be32bd837831e8bcf0d44d3017899137e4e113c",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "26-Metal_AlumBench_BM_FS.jpg",
+        "sourceSha256": "e4a78f927f767996f0ea6c38146ecccc1687c7bed392a76dbd5d84c2f6782db8",
+        "approvedForRelease": false,
+        "outputSha256": "22a74d69814c557a5133f482efbef8e97fcc9a0e8b5ba3822bd4e11c43fb877e",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "27-Wood_Benches_BM_FS.jpg",
+        "sourceSha256": "e44f5bd09af4de10bfd006ced7b99e2f2e4e14c04d9d70f1f01d12e1ba856f2a",
+        "approvedForRelease": false,
+        "outputSha256": "0f686b9b879986b967a794b7a5fbadaa134c16ee541c4d20933c8ac78fdd2617",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "28-ADA_locker_benches1.jpg",
+        "sourceSha256": "45cff615632d0f597b0a7ed595dc55eba7c88f546286491e750fd71853427922",
+        "approvedForRelease": false,
+        "outputSha256": "91fc02ce6c83ae0b4b81c5caaa88746eb570a058ea34b86a47d67f75505c5204",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "29-41361SW_f.jpg",
+        "sourceSha256": "efd7fa42c18e390ce07cfb05e2796294f2219ad2effb4bf17f1f26ba1eb6fbef",
+        "approvedForRelease": true,
+        "outputSha256": "51862b82bb07c9fe3cf2213ac10fda090cb0f5b3f7d31583db3b6f4d2bf9eee9",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "30-42368RO_f.jpg",
+        "sourceSha256": "a2c9c902e58699fdc45fe0157f6d7b493438c83263852ebd7ff8d4cb1a291a3d",
+        "approvedForRelease": true,
+        "outputSha256": "5486b191c97d46d8dac8a5c43c220eed225429ff35e210089e2525fa8c94caef",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "31-47361ST-BE_ff.jpg",
+        "sourceSha256": "b4f52c72f47bca723f6103a3833c9a2e169f6e0817896026a5599d4a4fdf6341",
+        "approvedForRelease": false,
+        "outputSha256": "563ec36454e49c445d5db643a0ba2d4805358ff6e5012ff4223efcfeba0b81c3",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "32-43368WF_f.jpg",
+        "sourceSha256": "46ed16591d924b64735a122e31b99f9ec848365eb5d982cb0ee1ddbc618de7c2",
+        "approvedForRelease": true,
+        "outputSha256": "2abc1439791b382f46e87b647cdb340dbcfe3efd7e760c4ebe096c635304e9fd",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "33-44368ST_f.jpg",
+        "sourceSha256": "3e73d00b582a353e86f5358a21cd078290dab7046e2c58c1e2da5cd6dfe1d83a",
+        "approvedForRelease": true,
+        "outputSha256": "10f6a32b64937e1fab22cfab13dcc3fdee2de513e74a35b084c1d6ece87c431b",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "34-46368WF_f.jpg",
+        "sourceSha256": "fa61362a606c08b17873f94129ae27bde30f6110cbf81c5a3449e23acfc80758",
+        "approvedForRelease": true,
+        "outputSha256": "6e954bfe20d8cb71fb2677147db080a4b19076ceec1cd4941bd723c4514cb2c3",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "35-singletier_gry1.jpg",
+        "sourceSha256": "18f0b5a64a9cac20f1b69b1815d363ba9edb47211e8561cb17f0d45c615b4420",
+        "approvedForRelease": false,
+        "outputSha256": "c40ad7635a0ed7d086af2ba14628954973cc4f702abb59efeba4837f93df5ba0",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "36-designer_blu2tier.jpg",
+        "sourceSha256": "425b7fa07b415747017748516fa87b0456749cd4a537de91c0b8947f4f221482",
+        "approvedForRelease": false,
+        "outputSha256": "ef131b1d0d705e2231651f58e91e488b31c5ad8eebe7f01d26d7734cbe17c5b8",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "37-designer_mahsstyle.jpg",
+        "sourceSha256": "0af704ecaef7fe92bf4be731585f7263f69b2c13099424c142b4b97838f2005f",
+        "approvedForRelease": false,
+        "outputSha256": "4420e59a944e9f3aeeff229d25c4ea32ce7a59c3fecfdbfce751f2e3668f8e26",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "38-designer_cherry3tier1.jpg",
+        "sourceSha256": "ba9975750b81f93941a8b6286745aa24a408955a30fbd47289e89a752a9a836b",
+        "approvedForRelease": false,
+        "outputSha256": "5f3c0a810c242f327632073041d2bc7f944759c7600774933b05a44ad9e7a6ef",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "39-DesignerFourTier.jpg",
+        "sourceSha256": "3f497711829c166ef86437f8ccf617f37a1fdf309c129ddb58df127062213f59",
+        "approvedForRelease": false,
+        "outputSha256": "6039feeeeec87eca08783b2a90bc912c64000cf04e3dee3c5caea957bbea8f1b",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "40-designer_maple8tier1.jpg",
+        "sourceSha256": "61854623aae810a9e98336093a1a45ac3ac3b6a42b06eb39915cf1c349b31a1f",
+        "approvedForRelease": false,
+        "outputSha256": "ee8da3b007f4054e40df0f6823d2bb9068be832fb0b95be5dbf926aed947cf10",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "41-openaccess_18gry1.jpg",
+        "sourceSha256": "80320f697b42df55f31ad33d9ef5d28ff90621be8bd605debedb8db5a2cdafe0",
+        "approvedForRelease": false,
+        "outputSha256": "b146587badae370b78ac5c3046ece03dc30b5eadee78dc35acfaf7d7deb8c7e9",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "42-openaccess_24che1.jpg",
+        "sourceSha256": "86984c926d4e80300632e9b2b737cd4519acab2636d2f806a13444a2f988cafa",
+        "approvedForRelease": false,
+        "outputSha256": "2e48caf89bb00dc21de447c2c2374d44588d99172147b5a2714a3342602819e4",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "43-Surface-Mounte-Cell-Phone-Lockers21.jpg",
+        "sourceSha256": "e7a42909deba3aa882d971de4d61fa1d7b489fe7ad403503c2b1d8f220d3dbb1",
+        "approvedForRelease": false,
+        "outputSha256": "621d3ae6c8bbe0606851fefc80bca04c41261177189202af80645704eea32834",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "44-Recessed-Mounted-Cell-Phone-Lockers21.jpg",
+        "sourceSha256": "aba8769f39454d424b5fbdbf0127155a4427f4b461354a029b45d619b331d9e7",
+        "approvedForRelease": false,
+        "outputSha256": "e2b90ba29163dbec3baefbb20ee1b1776c613e288f987b06dfc21c592d535761",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "45-Cell-Phone-Locker-Enclosures21.jpg",
+        "sourceSha256": "c02279f8da585e304e89a7d7134b709927833e88ff01b79f163d40a8f84043b5",
+        "approvedForRelease": false,
+        "outputSha256": "9fefcfa84ffc171f76dc6c4692f6aaf7a188e320f1a63538b7b6f6e8e8f3aae3",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "46-CustomCellPhoneLockers.jpg",
+        "sourceSha256": "9e57dba88c4796da1dc72447d089510181ae250daeb3df830bd192c71bc2b8e1",
+        "approvedForRelease": false,
+        "outputSha256": "4cc1f3ee3bc6e439fd4d4a0f12d9bd9162cd12bc5cd1df9e64c4560612e7ac2c",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "47-CellPhoneLockerLocks.jpg",
+        "sourceSha256": "2959129d00884f4ac68983b48f4c155952c23e64a0d3c46b7a9c7794688ad066",
+        "approvedForRelease": false,
+        "outputSha256": "82fe62b61f26c6010a7c55ae15c2ab37613db8376a62ec0f14dc50832d08e963",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "48-Surface.jpg",
+        "sourceSha256": "18ef098e34837e0f367cc1adac38950c1697e8da54afc88bb53e823171caee90",
+        "approvedForRelease": false,
+        "outputSha256": "bbb53c56ae3f025066e404a57cff0cc35e0dfeb17c418a4288761e00138295f6",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "49-Recess.jpg",
+        "sourceSha256": "f10eb533d859d684d4cf2b1293ce0b69c6d02fa68df598e50c0ac81ba0e5c49a",
+        "approvedForRelease": false,
+        "outputSha256": "7abf4f7826e51e3da65f56f29c1ec00a6f03a982b662fe234567aacee0b655ed",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "50-FreeStanding.jpg",
+        "sourceSha256": "7167b8d5b5713e3a9732b3396c7ebda721226efa774f3d545e62c943636c1ad0",
+        "approvedForRelease": false,
+        "outputSha256": "d8d1eb92ee67226064f7a3748b5f23f9572e0069c076c8a8dfae24ca348221f7",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "51-41368.jpg",
+        "sourceSha256": "20e105f8831682009d46571ab1f5bb9aab679c6ae7883980e660e35c18b45f34",
+        "approvedForRelease": false,
+        "outputSha256": "e0a54a8b126f31e5f3729d636c7f06647ade70c95fef3bdf5c7fc158caa78d68",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "52-15-42361.jpg",
+        "sourceSha256": "bd1586979535e5015b894adb35aee36e86c08bfcd543c72df5943f04a652e65e",
+        "approvedForRelease": false,
+        "outputSha256": "7b422bab8a52cfc99e457de464f099124e5532958ba3807c94e1afb409c1dc9d",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "53-18-43361.jpg",
+        "sourceSha256": "8c93c2ca162c2bcc70adbf1fac4348f469ce9b451fc62c07f6128c5da7547188",
+        "approvedForRelease": false,
+        "outputSha256": "fa88b71cb6055d3711cecac6c8fc8fe4881e2ef79231394d50bcb8b2ee123922",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "54-High_School-Double_Std.jpg",
+        "sourceSha256": "5f57db2176df3fe17531fd25e6c8056aead876a881dc3a414aa362844f8952b6",
+        "approvedForRelease": false,
+        "outputSha256": "3633f3bf3f7a4ebbc130a948bf23ac932c9460d1260c74216c98b01f83671f54",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "55-24_22_Gear_Metal_blue.jpg",
+        "sourceSha256": "c9f98c90c38cb456ce53b032f0448db8cf366308413392925069ff1dc8feb341",
+        "approvedForRelease": false,
+        "outputSha256": "2758e61df9d40edb1504e30abb6a67c398511027db8eef5579d667205e758127",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "56-DesignerWoodLockers.jpg",
+        "sourceSha256": "787d6a1c39f7488c08edce3cfc625cd72ec2e25f56f896c3887879ff4db17c8c",
+        "approvedForRelease": false,
+        "outputSha256": "2c2355fee24460e40c6e21bc7c91754e81237e307ebf1416d33f6e8b3f7b5673",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "57-12_wide_Double_Tier.jpg",
+        "sourceSha256": "26222582e50e6e16cb312bf66200032af25f64f42d43fbc4d14e0058e6e590e0",
+        "approvedForRelease": false,
+        "outputSha256": "e1432a1d8645afc6bb8290f47fa832a78eadc1b86241508eef152df87d6aff55",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "58-SurfaceMounted_CellPhone.jpg",
+        "sourceSha256": "e0688ba1fabaf620c93e751b4abb8bc77fe5a5594b29b225f05ebc6927fa5415",
+        "approvedForRelease": false,
+        "outputSha256": "04147909c1830897b4d950f35557d919243c7b89d4c8e51c661e5548612933b6",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "59-High_School_3_Tier.jpg",
+        "sourceSha256": "b64a44f4753617d34d23e01845f495d015924cfe876c2355b65f3093a1ecd16b",
+        "approvedForRelease": false,
+        "outputSha256": "33327abcc2cec8a1842cfafe056c11017e4137268d0d87627df72c144cd3714a",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "60-Business_Lockers2.jpg",
+        "sourceSha256": "3f4ab7334001d5f095f2ac0fc6fa3744bec7f9ae15c25629a8538c04fbac4103",
+        "approvedForRelease": false,
+        "outputSha256": "85f2307d5fd8abc2cd59ef62e388dda3480c66287d817dc78e93f5900d01064c",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "61-AllLocks.jpg",
+        "sourceSha256": "c211449e9cd99d071a4d25e1ee2ab82b0df31d70ac907cb321de85646f63f785",
+        "approvedForRelease": false,
+        "outputSha256": "cf2cb9a1ae635c19a8fb4ee977ee908396a494a9850a9ea94b966973955098f5",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "62-s-66368GY-U1.jpg",
+        "sourceSha256": "cec45072c0ea328342203d9d393adb5ea17c4fff2a54b1f1fd67693fc7b154e2",
+        "approvedForRelease": false,
+        "outputSha256": "4aedb2bcf7f0b23fd02f50f26e7cdcdcc8a0eb4c4b73d3cf8e763e592acb27c7",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "63-S-54368TN-A_f3.jpg",
+        "sourceSha256": "c53e6320a54c630ae081149fba0b293940e39fedeb2c7d50d3db6f6700487e13",
+        "approvedForRelease": true,
+        "outputSha256": "0c1b22fe99959f84d9cb39f5ee6efea273f37a80c60630847b6fbde403e695ec",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "64-18-23364BLU_f.jpg",
+        "sourceSha256": "9dabdcdb1917045910e16d4f4a239bcac274b277c1e6588bf880f656b4d080d1",
+        "approvedForRelease": false,
+        "outputSha256": "2b114a8516dc9d8dd756ed599fb1aaf2c4533cde92712eb0d56edb5afd91b5c5",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "65-18-43361RO_f.jpg",
+        "sourceSha256": "c9545b3fa8b3f4ea914a905697d004aa6445316f78e74ef743f101c691db0215",
+        "approvedForRelease": true,
+        "outputSha256": "d48d8748fdd3a1df903618f5872d2c5fcaf72b4f8d1ed840325041e05a019dc5",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "66-DesignerGearLockers_24D.jpg",
+        "sourceSha256": "e2d07ac13dd85aa0109dbc4d3a79a46d93d550cd88e2dc2c56458da307a2e8c8",
+        "approvedForRelease": false,
+        "outputSha256": "5adef94688f427f367c4daf9c5c0a514391af6fa7ef75c86617738c4af2858aa",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "67-band-room-1.jpg",
+        "sourceSha256": "2c790adf593f20108187c7958cb2361a17cf21cbf4423679f8dce413632ed8c0",
+        "approvedForRelease": false,
+        "outputSha256": "a772b16df52681c33a07e405421083bc4f2ff4961559e8a5a11c2916d7fb8c9c",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "68-Band-room-3.jpg",
+        "sourceSha256": "7d0a722107a7a689f5f34baa6e4416499bd7cbb5b420b1219ae8e0d5c947baf0",
+        "approvedForRelease": false,
+        "outputSha256": "7121b7143786a227e175cc59c3bba7e6d34368999c73fd136a90eae34370569b",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "69-Band_lockers_DesignerGear.jpg",
+        "sourceSha256": "e17f4376e9395093fd47d53f2915d99385f5b772c83295c9e22f82dbc3560e62",
+        "approvedForRelease": false,
+        "outputSha256": "e83fea6c3b6e2afee3893defc83e3050fd372eb1974e7344e77ceed8930de257",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "70-Locker-Room_v5.jpg",
+        "sourceSha256": "469859e10f30fcf19fe9c9b32688f5ae53c027f00f611863b9a8f963f372a651",
+        "approvedForRelease": false,
+        "outputSha256": "6f92f5a7c16d875387ac610fc9389d0152d3abe2037b9eee31ffe7356b76fe66",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "71-WoodLockers_Premier_FogLockers.jpg",
+        "sourceSha256": "a507cee8e8f1a49f986fddfc1688e778ff49779075d3c9f358558fe1593edce7",
+        "approvedForRelease": false,
+        "outputSha256": "178e005a35bd9f52926d6a9218a92627783685e7fd1ba59add2391860a88536e",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "72-Country_Club_2.jpg",
+        "sourceSha256": "d42fb6e12a9331a792e8674abe2e891b42401dac8321cecb65f373a036bd3790",
+        "approvedForRelease": false,
+        "outputSha256": "f2bb2fdda529b2efc9cdf4a265cbb0a8e77f738f3a29200912db74485f4a5880",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "73-92368BLU-A_Featured.png",
+        "sourceSha256": "d231535acb125006159824d79d69e64fe7479406dbd0d78532339929d511f1b7",
+        "approvedForRelease": true,
+        "outputSha256": "8f338262b09e51178dbf7f208d63bc5bf1602053082fffe15ea318d3f30a42ce",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "74-61368gy-u_f.jpg",
+        "sourceSha256": "f4d84967bbedabff3572c7980881b1f54bf25b47a2824273a020120f9ea10c1d",
+        "approvedForRelease": true,
+        "outputSha256": "9ba43bb48f63699d3262587c38def97dc6c0e22d0b28e435a257678c03ea46bb",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "75-62365gy-u_f.jpg",
+        "sourceSha256": "a1afaa7e6dad5ca75ba6a23f80fc971d261a2816ef74cfd4e2b3ac02a4840bf8",
+        "approvedForRelease": true,
+        "outputSha256": "d46762a572470c9216f497d4f569c92305d7919bab24fea1f7db85732239cc96",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "76-63362gy-u_f.jpg",
+        "sourceSha256": "edb5d6e45115a50fd3c1a14d4eac77cce8b91e4075c9762c889b48e6d4d906f2",
+        "approvedForRelease": true,
+        "outputSha256": "7d9db2332cf8a739e26417bb262ff2f2085f9749c2a476cf61e876c5c5818780",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "77-64358gy-u_f.jpg",
+        "sourceSha256": "2f911ecad608fedc8b43eda6e541e31242fd6abce5e00c8a856c9decdbbaa3d2",
+        "approvedForRelease": true,
+        "outputSha256": "915ab341c021ef1c2ce2c4e0327df6f82d47b5d2bf2c1f95110d4261249d3e9e",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "78-66165gy-u_f.jpg",
+        "sourceSha256": "f5bfa8b4a1ef7173c39796c142b6420a3feffd0cc05d7ddeb8fb9d9de51ef8be",
+        "approvedForRelease": true,
+        "outputSha256": "31dc9874be23b5b010fb5d9b03eb74409d73e641af3e1c88822ea71828533fa4",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "79-92368gy-u_f2.jpg",
+        "sourceSha256": "599b6cf12d2fcd2c09b0517b1c8ec2ccfa6bca9ccef5fa343af027ac5c42dc0d",
+        "approvedForRelease": true,
+        "outputSha256": "b4d1e87450725250d01508fef0ced4927c4faf4c9afae81bbf165062d57d4212",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "80-designer-single-tier-3wide-31365gry_f.jpg",
+        "sourceSha256": "d81a6efabee6c13944409d0b2cca04d7ad2ee0da2f83b30f5e33c47ecf198e56",
+        "approvedForRelease": false,
+        "outputSha256": "03e234232e95356e32b72cc905f41b11577416adc117ad0c841b03f9c053a27c",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "81-designer-single-tier-3wide-31355gry_f.jpg",
+        "sourceSha256": "73a12f4c0e1362cd3d14c992d34d50e5aa1764f7f72265658cf754c700c08ebb",
+        "approvedForRelease": false,
+        "outputSha256": "21d197ce2c94d3ff926ba3637bbbbdba6982d4a24a31281a97f60edc90b5c08f",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "82-designer-double-tier-3wide-32365gry_f.jpg",
+        "sourceSha256": "b8f66d1d942b35451e5bf0e376e84cdd5509557b87c605d89714aa6ef031a7f2",
+        "approvedForRelease": false,
+        "outputSha256": "23624372b17672f4b973a567d1720c77038225935edfc4cb93f2e1258b1d86cb",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "83-designer-double-tier-3wide-32355gry_f.jpg",
+        "sourceSha256": "7a253af142c449d008cbe160ef8514ae0f9e8b997507dd6ad1f369d097464dab",
+        "approvedForRelease": false,
+        "outputSha256": "9e9752ec6eb072e4d7b135c309031276a0c4cd7b1df5cd2094a463ae326e9458",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "84-designer-double-tier-s-style-3wide-37365gry_f.jpg",
+        "sourceSha256": "2b5354198887b00b7f226cf067d9d02ee3e18934702d996876efc0d4433435ad",
+        "approvedForRelease": false,
+        "outputSha256": "e4c5cd401119179b3b7134dc2e2ac634e38a95562ae711e9cf1257c7e9930fd4",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "85-designer-double-tier-s-style-3wide-37355gry_f.jpg",
+        "sourceSha256": "0d577cf96f8d5823a9e5df4ef938fb1d63e63bc908b5d2453c4c31414e3d7f6a",
+        "approvedForRelease": false,
+        "outputSha256": "aa36941df4294c025f358e068bf02fcd50876239f2a9af2b5b4b5a35d00cd04f",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "86-designer-triple-tier-3wide-33365gry_f.jpg",
+        "sourceSha256": "81aaabcd8f810bb51ad9edc13b4a3158e724b6292c7864fe568555c9eddb1cd4",
+        "approvedForRelease": false,
+        "outputSha256": "906138b0ff37c983d91b215af8a696180bc35f68149b3cc26dadc485ce1a3859",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "87-designer-triple-tier-3wide-33355gry_f.jpg",
+        "sourceSha256": "248465e3346ce21de3b4612c9de9ba8642b59f79870009731df44dfcc18e768d",
+        "approvedForRelease": false,
+        "outputSha256": "89e6437513254389092317177675db5ef7f60e0166fc41062c66d28bfaaf21d1",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "88-designer-four-tier-3wide-34365gry_f.jpg",
+        "sourceSha256": "25383276db9985e31f98e01268d4a103a81ec75d3615ebc997dfbaf412624a61",
+        "approvedForRelease": false,
+        "outputSha256": "5912a3099bef6f99136cef5cd35b8e6f17bb3c7f2e639af653b5f8b82c15ee16",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "89-designer-four-tier-3wide-34355gry_f.jpg",
+        "sourceSha256": "9d2e9b96888e5c87f6e9beed7a33f54be114631db3d7a7351942b18a9333358c",
+        "approvedForRelease": false,
+        "outputSha256": "d8f03c57cb4bc42044194e8c760a1af47e0d8777a53f3563d9935038b6238b33",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "90-designer-six-tier-box-3wide-36365gry_f.jpg",
+        "sourceSha256": "8761b4c4acedf6d5ece296152f4b7b5bcbaf95a322dfec05e961fa00409db6d4",
+        "approvedForRelease": false,
+        "outputSha256": "2f063f16baf573316b46631f60438c2f9d2687ef2ec69d31f2940ba6d469fa24",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "91-designer-five-tier-box-3wide-35355gry_f.jpg",
+        "sourceSha256": "2918c543c86fa899f29ba78a293db2ab7215dcbdb1636742636c6c3c0f0e4154",
+        "approvedForRelease": false,
+        "outputSha256": "c312879d5a521bbdf1713c4a3fa2f0c2f096e0e033291c2f070af1eb12a6a323",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "92-vented-single-tier-3wide-71368gy-u_f.jpg",
+        "sourceSha256": "a3a5e9c2538395d437f589abcc834ba4042699a4e1f0740ee4502bd4bae1682f",
+        "approvedForRelease": true,
+        "outputSha256": "954d767db0277fb579ae0f41475e1fa899ded005fca15742f7833cfdda5a6bfb",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "93-vented-single-tier-3wide-71352tn-u_f.jpg",
+        "sourceSha256": "78a144b77682d60bff63d82ca133a2eadda9243a833c2bf4064e75103177e014",
+        "approvedForRelease": true,
+        "outputSha256": "c1ba1c6d38348d204d65725a264579e84cbbeced7a10c9da19f1c35137573afc",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "94-vented-double-tier-3wide-72365gy-u_f.jpg",
+        "sourceSha256": "39474006cd43f89df07e2b390e8e3cb8450b8f83c30a95eb51d01a6286bac660",
+        "approvedForRelease": true,
+        "outputSha256": "f76959f7858d5a5741da55ba1ab2f4dab9043a35c7015202d392b70271638b69",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "95-vented-double-tier-3wide-72358tn-u_f.jpg",
+        "sourceSha256": "8bb0445bf6f28350203d28cf7d9cf3594c259f15db44f3126b3f059d996795df",
+        "approvedForRelease": true,
+        "outputSha256": "c0f61a5e3b6133de8b978658349757f5c997c90590d81d289ac19234f8e73392",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "96-vented-triple-tier-3wide-73362gy-u_f.jpg",
+        "sourceSha256": "9781ec88d503e1f09ca869af41bd27bcc7667fa56638efd59cd8595744b2de53",
+        "approvedForRelease": true,
+        "outputSha256": "19d983eea6482d998cddf737d41d0a339e4ea2eba536eb728e9d63500e305415",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "97-vented-triple-tier-3wide-73355tn-u_f.jpg",
+        "sourceSha256": "ad3256c06ad58888cfad02172ba133a53f468164c0673a9676f745b07c5b3560",
+        "approvedForRelease": true,
+        "outputSha256": "fdac64f66345039c4eb1c29539f2982b890d343d6b8ad0951ea06e57b75b7dd3",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "98-vented-four-tier-3wide-74368gy-u_f.jpg",
+        "sourceSha256": "504b6926d8c43279be97c1a4a8a4752e381b21ba9ea8ab8c8eaef155b9e0786e",
+        "approvedForRelease": true,
+        "outputSha256": "0d3b9dfae0d4ec26052e2064d987095f9e37d3434b30c28d77aa5efc0a5d5eec",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      },
+      {
+        "source": "99-vented-six-tier-box-3wide-76365gy-u_f.jpg",
+        "sourceSha256": "876da99520199e6aff27f7c2ce12075bc49282b79286e89350354b735536bc64",
+        "approvedForRelease": true,
+        "outputSha256": "67159e1d52e12b1865c259437bcb46dc37d4422e66bf0eacdf344b85aaca2cdb",
+        "matchesPriorOutput": true,
+        "matchesPriorRelease": true
+      }
+    ]
+  }
+]

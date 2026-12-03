@@ -1,0 +1,486 @@
+{
+  "brand": "lockers",
+  "actualErasures": 12,
+  "results": [
+    {
+      "source": "80-designer-single-tier-3wide-31365gry_f.jpg",
+      "sourceSha256": "d81a6efabee6c13944409d0b2cca04d7ad2ee0da2f83b30f5e33c47ecf198e56",
+      "width": 1000,
+      "height": 1000,
+      "changedPixels": 22563,
+      "productChangedPixels": 0,
+      "outsideCaptionChangedPixels": 0,
+      "paddedProductOverlap": 0,
+      "productMaskSha256": "c945adff2eef47d3f4ee5cd65775ac9b53d93df46efdf236faa84dcd971120e2",
+      "maskProvenance": "union of independently segmented largest native product components before and after erasure",
+      "paddedEraseProductOverlap": 0,
+      "paddingPixels": 2,
+      "captionBoxes": [
+        {
+          "x": 30,
+          "y": 189,
+          "width": 275,
+          "height": 199
+        },
+        {
+          "x": 21,
+          "y": 596,
+          "width": 275,
+          "height": 253
+        }
+      ],
+      "changeBox": {
+        "x": 37,
+        "y": 208,
+        "width": 250,
+        "height": 624
+      },
+      "beforePixelHash": "340f36eb740a07a027be19d1f43ca9a5cec6725ba0a6718297e9896858dba422",
+      "afterPixelHash": "3561a803b6c005b65ebb2ccce5a273cd01ea7fd5dfa5fb2a93eb843910b078ae",
+      "beforePath": "/Users/josenunez/.gimpshop-worktrees/cx-captionrm/.tmp/captionrm/lockers/visual/80-before.png",
+      "afterPath": "/Users/josenunez/.gimpshop-worktrees/cx-captionrm/.tmp/captionrm/lockers/visual/80-after.png",
+      "finalPath": "/Users/josenunez/.gimpshop-worktrees/cx-captionrm/.tmp/captionrm/lockers/release-default/0055-80-designer-single-tier-3wide-31365gry_f.jpg-result.png",
+      "visualVerdict": "accept: native caption gone; product unchanged; finished catalogue image clean"
+    },
+    {
+      "source": "81-designer-single-tier-3wide-31355gry_f.jpg",
+      "sourceSha256": "73a12f4c0e1362cd3d14c992d34d50e5aa1764f7f72265658cf754c700c08ebb",
+      "width": 1000,
+      "height": 1000,
+      "changedPixels": 21860,
+      "productChangedPixels": 0,
+      "outsideCaptionChangedPixels": 0,
+      "paddedProductOverlap": 0,
+      "productMaskSha256": "067d46658b8ad4a154749f5e2a80877e8e3bf93add9df16fa8814c395a1b3ac2",
+      "maskProvenance": "union of independently segmented largest native product components before and after erasure",
+      "paddedEraseProductOverlap": 0,
+      "paddingPixels": 2,
+      "captionBoxes": [
+        {
+          "x": 29,
+          "y": 189,
+          "width": 276,
+          "height": 199
+        },
+        {
+          "x": 21,
+          "y": 596,
+          "width": 275,
+          "height": 253
+        }
+      ],
+      "changeBox": {
+        "x": 38,
+        "y": 208,
+        "width": 249,
+        "height": 624
+      },
+      "beforePixelHash": "b2234d672924166de617772dcfefd9db9df90ac154f8c99c8ef3e7306ba7166e",
+      "afterPixelHash": "8133f4c21f9023b519f9cc985ed7e34ac398d51c39c044968a30c63a2f065376",
+      "beforePath": "/Users/josenunez/.gimpshop-worktrees/cx-captionrm/.tmp/captionrm/lockers/visual/81-before.png",
+      "afterPath": "/Users/josenunez/.gimpshop-worktrees/cx-captionrm/.tmp/captionrm/lockers/visual/81-after.png",
+      "finalPath": "/Users/josenunez/.gimpshop-worktrees/cx-captionrm/.tmp/captionrm/lockers/release-default/0056-81-designer-single-tier-3wide-31355gry_f.jpg-result.png",
+      "visualVerdict": "accept: native caption gone; product unchanged; finished catalogue image clean"
+    },
+    {
+      "source": "82-designer-double-tier-3wide-32365gry_f.jpg",
+      "sourceSha256": "b8f66d1d942b35451e5bf0e376e84cdd5509557b87c605d89714aa6ef031a7f2",
+      "width": 1000,
+      "height": 1000,
+      "changedPixels": 21854,
+      "productChangedPixels": 0,
+      "outsideCaptionChangedPixels": 0,
+      "paddedProductOverlap": 0,
+      "productMaskSha256": "52aa477093d8131f91e0aa9369d72f3ea15bbef020b3a29ecd569933255aa9f9",
+      "maskProvenance": "union of independently segmented largest native product components before and after erasure",
+      "paddedEraseProductOverlap": 0,
+      "paddingPixels": 2,
+      "captionBoxes": [
+        {
+          "x": 29,
+          "y": 189,
+          "width": 276,
+          "height": 199
+        },
+        {
+          "x": 21,
+          "y": 596,
+          "width": 275,
+          "height": 253
+        }
+      ],
+      "changeBox": {
+        "x": 38,
+        "y": 208,
+        "width": 249,
+        "height": 624
+      },
+      "beforePixelHash": "f99f0205b43cd2989264095ab55a29cd2acbc745d7655d9ef65e095202dd2129",
+      "afterPixelHash": "8faf11788d4b1b5d27afcca19f3f856797211394d3628509312dad44bd0ee096",
+      "beforePath": "/Users/josenunez/.gimpshop-worktrees/cx-captionrm/.tmp/captionrm/lockers/visual/82-before.png",
+      "afterPath": "/Users/josenunez/.gimpshop-worktrees/cx-captionrm/.tmp/captionrm/lockers/visual/82-after.png",
+      "finalPath": "/Users/josenunez/.gimpshop-worktrees/cx-captionrm/.tmp/captionrm/lockers/release-default/0057-82-designer-double-tier-3wide-32365gry_f.jpg-result.png",
+      "visualVerdict": "accept: native caption gone; product unchanged; finished catalogue image clean"
+    },
+    {
+      "source": "83-designer-double-tier-3wide-32355gry_f.jpg",
+      "sourceSha256": "7a253af142c449d008cbe160ef8514ae0f9e8b997507dd6ad1f369d097464dab",
+      "width": 1000,
+      "height": 1000,
+      "changedPixels": 21860,
+      "productChangedPixels": 0,
+      "outsideCaptionChangedPixels": 0,
+      "paddedProductOverlap": 0,
+      "productMaskSha256": "8530c419782447a2eaae71317fb7a4ad25b284d26b008812c69d400934cc7f69",
+      "maskProvenance": "union of independently segmented largest native product components before and after erasure",
+      "paddedEraseProductOverlap": 0,
+      "paddingPixels": 2,
+      "captionBoxes": [
+        {
+          "x": 29,
+          "y": 189,
+          "width": 276,
+          "height": 199
+        },
+        {
+          "x": 21,
+          "y": 596,
+          "width": 275,
+          "height": 253
+        }
+      ],
+      "changeBox": {
+        "x": 38,
+        "y": 208,
+        "width": 249,
+        "height": 624
+      },
+      "beforePixelHash": "1879254d7be634c039702fd3e4cde0596bb2ad5799644ebae21c7d5ac2ce7b20",
+      "afterPixelHash": "f342c7b5283b784886fe00807c8079669fbde144f11118186db1e740b2158e27",
+      "beforePath": "/Users/josenunez/.gimpshop-worktrees/cx-captionrm/.tmp/captionrm/lockers/visual/83-before.png",
+      "afterPath": "/Users/josenunez/.gimpshop-worktrees/cx-captionrm/.tmp/captionrm/lockers/visual/83-after.png",
+      "finalPath": "/Users/josenunez/.gimpshop-worktrees/cx-captionrm/.tmp/captionrm/lockers/release-default/0058-83-designer-double-tier-3wide-32355gry_f.jpg-result.png",
+      "visualVerdict": "accept: native caption gone; product unchanged; finished catalogue image clean"
+    },
+    {
+      "source": "84-designer-double-tier-s-style-3wide-37365gry_f.jpg",
+      "sourceSha256": "2b5354198887b00b7f226cf067d9d02ee3e18934702d996876efc0d4433435ad",
+      "width": 1000,
+      "height": 1000,
+      "changedPixels": 21854,
+      "productChangedPixels": 0,
+      "outsideCaptionChangedPixels": 0,
+      "paddedProductOverlap": 0,
+      "productMaskSha256": "4d7d4dd0b6ed943c26b8f205eb2ad9d237efc0ce0e740f98df2fbafc8b75968e",
+      "maskProvenance": "union of independently segmented largest native product components before and after erasure",
+      "paddedEraseProductOverlap": 0,
+      "paddingPixels": 2,
+      "captionBoxes": [
+        {
+          "x": 29,
+          "y": 189,
+          "width": 276,
+          "height": 199
+        },
+        {
+          "x": 21,
+          "y": 596,
+          "width": 275,
+          "height": 253
+        }
+      ],
+      "changeBox": {
+        "x": 38,
+        "y": 208,
+        "width": 249,
+        "height": 624
+      },
+      "beforePixelHash": "ee6a221bef05db5bd0d7ce4494d77ecac2eea47199e5811c15516bde23a9d628",
+      "afterPixelHash": "7c4e1c48ce520f354a53360a60c4635c9d36ac6a76caaa9ee71d19bcec75d333",
+      "beforePath": "/Users/josenunez/.gimpshop-worktrees/cx-captionrm/.tmp/captionrm/lockers/visual/84-before.png",
+      "afterPath": "/Users/josenunez/.gimpshop-worktrees/cx-captionrm/.tmp/captionrm/lockers/visual/84-after.png",
+      "finalPath": "/Users/josenunez/.gimpshop-worktrees/cx-captionrm/.tmp/captionrm/lockers/release-default/0059-84-designer-double-tier-s-style-3wide-37365gry_f.jpg-result.png",
+      "visualVerdict": "accept: native caption gone; product unchanged; finished catalogue image clean"
+    },
+    {
+      "source": "85-designer-double-tier-s-style-3wide-37355gry_f.jpg",
+      "sourceSha256": "0d577cf96f8d5823a9e5df4ef938fb1d63e63bc908b5d2453c4c31414e3d7f6a",
+      "width": 1000,
+      "height": 1000,
+      "changedPixels": 21860,
+      "productChangedPixels": 0,
+      "outsideCaptionChangedPixels": 0,
+      "paddedProductOverlap": 0,
+      "productMaskSha256": "98dba1f0fc0601ac8031eba15cc1aa6b48f3e39ffa57491c8ba98b07d7d4131d",
+      "maskProvenance": "union of independently segmented largest native product components before and after erasure",
+      "paddedEraseProductOverlap": 0,
+      "paddingPixels": 2,
+      "captionBoxes": [
+        {
+          "x": 29,
+          "y": 189,
+          "width": 276,
+          "height": 199
+        },
+        {
+          "x": 21,
+          "y": 596,
+          "width": 275,
+          "height": 253
+        }
+      ],
+      "changeBox": {
+        "x": 38,
+        "y": 208,
+        "width": 249,
+        "height": 624
+      },
+      "beforePixelHash": "cc235aa48bba71d9ca62939f410e4083e8344ea2a0d3bb6df91e4bd41bfba5f9",
+      "afterPixelHash": "3726f1497d55d9d9cf19179658d606aae71db12358263d748cd74e69c64dd063",
+      "beforePath": "/Users/josenunez/.gimpshop-worktrees/cx-captionrm/.tmp/captionrm/lockers/visual/85-before.png",
+      "afterPath": "/Users/josenunez/.gimpshop-worktrees/cx-captionrm/.tmp/captionrm/lockers/visual/85-after.png",
+      "finalPath": "/Users/josenunez/.gimpshop-worktrees/cx-captionrm/.tmp/captionrm/lockers/release-default/0060-85-designer-double-tier-s-style-3wide-37355gry_f.jpg-result.png",
+      "visualVerdict": "accept: native caption gone; product unchanged; finished catalogue image clean"
+    },
+    {
+      "source": "86-designer-triple-tier-3wide-33365gry_f.jpg",
+      "sourceSha256": "81aaabcd8f810bb51ad9edc13b4a3158e724b6292c7864fe568555c9eddb1cd4",
+      "width": 1000,
+      "height": 1000,
+      "changedPixels": 21854,
+      "productChangedPixels": 0,
+      "outsideCaptionChangedPixels": 0,
+      "paddedProductOverlap": 0,
+      "productMaskSha256": "951a5ef2da02b8e53feffc59143025875994b46d527341ca286843dd5872f37e",
+      "maskProvenance": "union of independently segmented largest native product components before and after erasure",
+      "paddedEraseProductOverlap": 0,
+      "paddingPixels": 2,
+      "captionBoxes": [
+        {
+          "x": 29,
+          "y": 189,
+          "width": 276,
+          "height": 199
+        },
+        {
+          "x": 21,
+          "y": 596,
+          "width": 275,
+          "height": 253
+        }
+      ],
+      "changeBox": {
+        "x": 38,
+        "y": 208,
+        "width": 249,
+        "height": 624
+      },
+      "beforePixelHash": "56233696c921ce7683c99311b03f46b4e1ef81ff25998e545eafc7c71fbb7b30",
+      "afterPixelHash": "80c52d7972ea8c1ebf5b7bd35a37fc2736362b980b067f9f6531323a3c801a34",
+      "beforePath": "/Users/josenunez/.gimpshop-worktrees/cx-captionrm/.tmp/captionrm/lockers/visual/86-before.png",
+      "afterPath": "/Users/josenunez/.gimpshop-worktrees/cx-captionrm/.tmp/captionrm/lockers/visual/86-after.png",
+      "finalPath": "/Users/josenunez/.gimpshop-worktrees/cx-captionrm/.tmp/captionrm/lockers/release-default/0061-86-designer-triple-tier-3wide-33365gry_f.jpg-result.png",
+      "visualVerdict": "accept: native caption gone; product unchanged; finished catalogue image clean"
+    },
+    {
+      "source": "87-designer-triple-tier-3wide-33355gry_f.jpg",
+      "sourceSha256": "248465e3346ce21de3b4612c9de9ba8642b59f79870009731df44dfcc18e768d",
+      "width": 1000,
+      "height": 1000,
+      "changedPixels": 21860,
+      "productChangedPixels": 0,
+      "outsideCaptionChangedPixels": 0,
+      "paddedProductOverlap": 0,
+      "productMaskSha256": "24694e423974b1c77c2cf8a3c0c80d4f411805fb5713c588b6e01ddba10ea3be",
+      "maskProvenance": "union of independently segmented largest native product components before and after erasure",
+      "paddedEraseProductOverlap": 0,
+      "paddingPixels": 2,
+      "captionBoxes": [
+        {
+          "x": 29,
+          "y": 189,
+          "width": 276,
+          "height": 199
+        },
+        {
+          "x": 21,
+          "y": 596,
+          "width": 275,
+          "height": 253
+        }
+      ],
+      "changeBox": {
+        "x": 38,
+        "y": 208,
+        "width": 249,
+        "height": 624
+      },
+      "beforePixelHash": "ea7c29b84130f357ca38ef62b2cd81984552fe9b58bd2068312d182625ef1819",
+      "afterPixelHash": "409c1b78c63fe1f37ab6e7c211c167f10cf00cb52266fe24964d3293e796e344",
+      "beforePath": "/Users/josenunez/.gimpshop-worktrees/cx-captionrm/.tmp/captionrm/lockers/visual/87-before.png",
+      "afterPath": "/Users/josenunez/.gimpshop-worktrees/cx-captionrm/.tmp/captionrm/lockers/visual/87-after.png",
+      "finalPath": "/Users/josenunez/.gimpshop-worktrees/cx-captionrm/.tmp/captionrm/lockers/release-default/0062-87-designer-triple-tier-3wide-33355gry_f.jpg-result.png",
+      "visualVerdict": "accept: native caption gone; product unchanged; finished catalogue image clean"
+    },
+    {
+      "source": "88-designer-four-tier-3wide-34365gry_f.jpg",
+      "sourceSha256": "25383276db9985e31f98e01268d4a103a81ec75d3615ebc997dfbaf412624a61",
+      "width": 1000,
+      "height": 1000,
+      "changedPixels": 21854,
+      "productChangedPixels": 0,
+      "outsideCaptionChangedPixels": 0,
+      "paddedProductOverlap": 0,
+      "productMaskSha256": "2c0d1ac19596e678a507876b831c589be4997602bff65923d8132fb21733ad3f",
+      "maskProvenance": "union of independently segmented largest native product components before and after erasure",
+      "paddedEraseProductOverlap": 0,
+      "paddingPixels": 2,
+      "captionBoxes": [
+        {
+          "x": 29,
+          "y": 189,
+          "width": 276,
+          "height": 199
+        },
+        {
+          "x": 21,
+          "y": 596,
+          "width": 275,
+          "height": 253
+        }
+      ],
+      "changeBox": {
+        "x": 38,
+        "y": 208,
+        "width": 249,
+        "height": 624
+      },
+      "beforePixelHash": "1479b49b144cb601155bf435a0471ac8d9107e75e5cb632dbfdbd79cbd0c6fa9",
+      "afterPixelHash": "3f0720d4866c82f66cea2654ce58b01d2859737da8de6adf82565e7a7ddcb8c6",
+      "beforePath": "/Users/josenunez/.gimpshop-worktrees/cx-captionrm/.tmp/captionrm/lockers/visual/88-before.png",
+      "afterPath": "/Users/josenunez/.gimpshop-worktrees/cx-captionrm/.tmp/captionrm/lockers/visual/88-after.png",
+      "finalPath": "/Users/josenunez/.gimpshop-worktrees/cx-captionrm/.tmp/captionrm/lockers/release-default/0063-88-designer-four-tier-3wide-34365gry_f.jpg-result.png",
+      "visualVerdict": "accept: native caption gone; product unchanged; finished catalogue image clean"
+    },
+    {
+      "source": "89-designer-four-tier-3wide-34355gry_f.jpg",
+      "sourceSha256": "9d2e9b96888e5c87f6e9beed7a33f54be114631db3d7a7351942b18a9333358c",
+      "width": 1000,
+      "height": 1000,
+      "changedPixels": 21860,
+      "productChangedPixels": 0,
+      "outsideCaptionChangedPixels": 0,
+      "paddedProductOverlap": 0,
+      "productMaskSha256": "cba28d91d92d4ec015477caa5a7a3818714492f5fec20fa9b530a632297cf28e",
+      "maskProvenance": "union of independently segmented largest native product components before and after erasure",
+      "paddedEraseProductOverlap": 0,
+      "paddingPixels": 2,
+      "captionBoxes": [
+        {
+          "x": 29,
+          "y": 189,
+          "width": 276,
+          "height": 199
+        },
+        {
+          "x": 21,
+          "y": 596,
+          "width": 275,
+          "height": 253
+        }
+      ],
+      "changeBox": {
+        "x": 38,
+        "y": 208,
+        "width": 249,
+        "height": 624
+      },
+      "beforePixelHash": "c81d667b1de5b87fe499f9255c12699552671adfcb25f2dfa4d244bba24618c7",
+      "afterPixelHash": "eb9322ee4a754a722167c76e054a312bb039f1a52b1a4b138595cf494fcb6f20",
+      "beforePath": "/Users/josenunez/.gimpshop-worktrees/cx-captionrm/.tmp/captionrm/lockers/visual/89-before.png",
+      "afterPath": "/Users/josenunez/.gimpshop-worktrees/cx-captionrm/.tmp/captionrm/lockers/visual/89-after.png",
+      "finalPath": "/Users/josenunez/.gimpshop-worktrees/cx-captionrm/.tmp/captionrm/lockers/release-default/0064-89-designer-four-tier-3wide-34355gry_f.jpg-result.png",
+      "visualVerdict": "accept: native caption gone; product unchanged; finished catalogue image clean"
+    },
+    {
+      "source": "90-designer-six-tier-box-3wide-36365gry_f.jpg",
+      "sourceSha256": "8761b4c4acedf6d5ece296152f4b7b5bcbaf95a322dfec05e961fa00409db6d4",
+      "width": 1000,
+      "height": 1000,
+      "changedPixels": 21854,
+      "productChangedPixels": 0,
+      "outsideCaptionChangedPixels": 0,
+      "paddedProductOverlap": 0,
+      "productMaskSha256": "99d02b5911aba3488a4bae537091e8ce7ab17c390e790960e082c431a4dfa76b",
+      "maskProvenance": "union of independently segmented largest native product components before and after erasure",
+      "paddedEraseProductOverlap": 0,
+      "paddingPixels": 2,
+      "captionBoxes": [
+        {
+          "x": 29,
+          "y": 189,
+          "width": 276,
+          "height": 199
+        },
+        {
+          "x": 21,
+          "y": 596,
+          "width": 275,
+          "height": 253
+        }
+      ],
+      "changeBox": {
+        "x": 38,
+        "y": 208,
+        "width": 249,
+        "height": 624
+      },
+      "beforePixelHash": "567a3d8d70dd278f1b169db1021082d9488109e4cc5a2bc91cb0d50c444bdc67",
+      "afterPixelHash": "699cab087fe7b71b348030feb0a5c163fd8aef8fc974d41d7ead9357cf7cfc7b",
+      "beforePath": "/Users/josenunez/.gimpshop-worktrees/cx-captionrm/.tmp/captionrm/lockers/visual/90-before.png",
+      "afterPath": "/Users/josenunez/.gimpshop-worktrees/cx-captionrm/.tmp/captionrm/lockers/visual/90-after.png",
+      "finalPath": "/Users/josenunez/.gimpshop-worktrees/cx-captionrm/.tmp/captionrm/lockers/release-default/0065-90-designer-six-tier-box-3wide-36365gry_f.jpg-result.png",
+      "visualVerdict": "accept: native caption gone; product unchanged; finished catalogue image clean"
+    },
+    {
+      "source": "91-designer-five-tier-box-3wide-35355gry_f.jpg",
+      "sourceSha256": "2918c543c86fa899f29ba78a293db2ab7215dcbdb1636742636c6c3c0f0e4154",
+      "width": 1000,
+      "height": 1000,
+      "changedPixels": 21860,
+      "productChangedPixels": 0,
+      "outsideCaptionChangedPixels": 0,
+      "paddedProductOverlap": 0,
+      "productMaskSha256": "1b5eba191ffec6ae101b0775945c822bd1071251acf53ef58c4d9e340867edfb",
+      "maskProvenance": "union of independently segmented largest native product components before and after erasure",
+      "paddedEraseProductOverlap": 0,
+      "paddingPixels": 2,
+      "captionBoxes": [
+        {
+          "x": 29,
+          "y": 189,
+          "width": 276,
+          "height": 199
+        },
+        {
+          "x": 21,
+          "y": 596,
+          "width": 275,
+          "height": 253
+        }
+      ],
+      "changeBox": {
+        "x": 38,
+        "y": 208,
+        "width": 249,
+        "height": 624
+      },
+      "beforePixelHash": "6da1a6b071c220e66390d6a33cc93736614f0a7f67dc00c68b535f7a4f487c6a",
+      "afterPixelHash": "0a9faed1bf1b769e7e5f9e31582b40faa4f350c7f0f85c5f904419d6423c8a50",
+      "beforePath": "/Users/josenunez/.gimpshop-worktrees/cx-captionrm/.tmp/captionrm/lockers/visual/91-before.png",
+      "afterPath": "/Users/josenunez/.gimpshop-worktrees/cx-captionrm/.tmp/captionrm/lockers/visual/91-after.png",
+      "finalPath": "/Users/josenunez/.gimpshop-worktrees/cx-captionrm/.tmp/captionrm/lockers/release-default/0066-91-designer-five-tier-box-3wide-35355gry_f.jpg-result.png",
+      "visualVerdict": "accept: native caption gone; product unchanged; finished catalogue image clean"
+    }
+  ]
+}

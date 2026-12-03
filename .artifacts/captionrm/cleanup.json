@@ -1,0 +1,14 @@
+{
+  "originalStagingHashesRechecked": 142,
+  "removedPhotoStaging": [
+    ".tmp/captionrm/mailboxes",
+    ".tmp/captionrm/lockers",
+    ".tmp/captionrm/review"
+  ],
+  "visualEvidence": "Native review completed before removal; committed browser/native receipts retain hashes and numeric findings.",
+  "rawLogs": ".tmp/captionrm/logs",
+  "browserStopped": true,
+  "viteStopped": true,
+  "providerRequests": 0,
+  "spend": 0
+}

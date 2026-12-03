@@ -1,0 +1,16 @@
+[
+  {
+    "command": "npm run typecheck",
+    "exitCode": 0,
+    "seconds": 4.006284250004683,
+    "log": ".tmp/captionrm/logs/typecheck-final.log",
+    "sha256": "b705569c9672dceb011ed991850b39ec39c11b64f9ffa6295630af03029f1e56"
+  },
+  {
+    "command": "npm run typecheck:scripts",
+    "exitCode": 0,
+    "seconds": 2.901907499996014,
+    "log": ".tmp/captionrm/logs/typecheck-scripts-final.log",
+    "sha256": "8ba4f7cc8f0d0469026b5623234baef701aa0dcc1d7001630cde8fd117c29a53"
+  }
+]
