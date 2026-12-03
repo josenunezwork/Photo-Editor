@@ -27,6 +27,7 @@ import { sealAbInputs } from './interleavedAbWorkerEntry';
 import { pairAttemptNumericScore, preferenceToNumeric } from './pairwiseJudge';
 import { loadRemovalRouteTasks } from './removalTasks';
 import { developmentPath } from './removalPhysicsBank';
+import { pairedPowerLabel } from './score';
 import { CENSUS_DEV_TASK_FILE, evalTaskSplit, FRAMING_ROUTE_TASKS } from './taskSets';
 import { loadEvalTaskSelection, nearMissPath, resolveEvalPhotoPath, verifyEvalTaskFixtures } from './tasks';
 import { EVAL_TASK_SETS, type EvalBox, type EvalTaskDefinition } from './types';
@@ -412,12 +413,10 @@ function intervalText(metric: ReturnType<typeof abIntervals>) {
 }
 
 export function liveComparisonLine(estimate: NonNullable<ReturnType<typeof abIntervals>['estimate']>, label = 'Rubric') {
-  if (!estimate.interval || estimate.detectableDifference === null) return null;
+  const power = pairedPowerLabel(estimate);
+  if (!power || !estimate.interval || estimate.detectableDifference === null) return null;
   const [low, high] = estimate.interval;
-  const mde = estimate.detectableDifference;
-  const power = Math.abs(estimate.difference) < mde ? 'below MDE'
-    : low <= 0 && high >= 0 ? 'inconclusive' : 'resolved';
-  return `${label} ${estimate.difference.toFixed(4)} (90% CI [${low.toFixed(4)}, ${high.toFixed(4)}], MDE ${mde.toFixed(4)}, ${power})`;
+  return `${label} ${estimate.difference.toFixed(4)} (90% CI [${low.toFixed(4)}, ${high.toFixed(4)}], MDE ${estimate.detectableDifference.toFixed(4)}, ${power})`;
 }
 
 function pairwiseSummaryLine(metric: ReturnType<typeof abIntervals>, label: string, delivery?: number) {
