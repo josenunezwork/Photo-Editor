@@ -160,7 +160,10 @@ function stripDurationMs(value: unknown): unknown {
 
 test('bounds judge concurrency to the worker count and cuts the judge tail to at most 40% at three workers', async () => {
   const root = await directory();
-  const passRuns = await poolRuns(root, ['A', 'B'], 2, ['t1', 't2', 't3'], distinctDraft);
+  // One side undelivered: each pair makes one 200 ms judge call and almost no in-process image work, so the
+  // timing measures the pool's scheduling rather than single-threaded sheet rendering.
+  const passRuns = await poolRuns(root, ['A', 'B'], 2, ['t1', 't2', 't3'],
+    (armIndex, pass, taskIndex) => armIndex === 0 ? distinctDraft(armIndex, pass, taskIndex) : null);
   const timed = async (workers: number) => {
     const evidence = await directory();
     const mock = poolJudge(() => 200);
@@ -173,7 +176,7 @@ test('bounds judge concurrency to the worker count and cuts the judge tail to at
   expect(one.peak).toBe(1);
   expect(three.peak).toBe(3);
   expect([one.rows.length, three.rows.length]).toEqual([6, 6]);
-  expect([one.calls, three.calls]).toEqual([48, 48]);
+  expect([one.calls, three.calls]).toEqual([6, 6]);
   expect([one.opens, three.opens]).toEqual([1, 1]);
   expect(three.wallMs).toBeLessThanOrEqual(one.wallMs * 0.4);
   console.log(`[judge pool] wall ${Math.round(one.wallMs)} ms at 1 worker, ${Math.round(three.wallMs)} ms at 3 (${(three.wallMs / one.wallMs).toFixed(3)})`);
