@@ -16,7 +16,7 @@ import { groundCatalogueRemoval, runCatalogueRemoval, unpackCohortSupport } from
 import { cohortMaskPython, resolveLocalRemovalWorker, startCatalogueWorker } from './cohortMaskIO';
 import { finishCleanPlate, prepareCleanPlate, registerCleanPlate } from './generatedCleanPlate';
 import { cleanPlateDigest } from './generatedCleanPlateReview';
-import { cleanPlateSpendCap, openCleanPlateLedger } from './generatedCleanPlateSpend';
+import { cleanPlateSpendCap, openCleanPlateLedger, isRetryableCleanPlateEmptyReply } from './generatedCleanPlateSpend';
 import { projectCatalogueFootprint, reviewCatalogueDraft } from './shopReadyRubric';
 
 type Stage = 'sibling' | 'cohort' | 'clean-plate';
@@ -162,15 +162,34 @@ async function reviewSibling(out: string, row: MaskRow, sibling: SiblingRow | un
     evidence: { nativeRingP90, noiseFloor, native: nativeReview.final, preview: previewReview.final } };
 }
 
-async function tryCleanPlate(id: string, { ground, support, atlas, matte }: Removal,
+export async function tryCleanPlate(id: string, { ground, support, atlas, matte }: {
+  ground: Pick<Removal['ground'], 'native' | 'working'>;
+  support: Pick<Removal['support'], 'ink' | 'protectedPixels' | 'footprint'>;
+  atlas: Pick<Removal['atlas'], 'limit' | 'work' | 'workProtected'>;
+  matte: Removal['matte'];
+},
   ledger: () => Promise<SpendLedger>): Promise<Attempt> {
   const { native, working } = ground;
   const plan = prepareCleanPlate(native, atlas.limit, support);
   if (!plan) return { reason: 'no-admitted-clean-plate-crop' };
-  const call = await (await ledger()).generate(id, plan.quote, plan.payload);
-  if (!call) return { reason: 'clean-plate-reservation-denied' };
-  const { micros, status, durationMs, reply } = call;
-  const spend = { micros, status, durationMs };
+  const opened = await ledger();
+  const first = await opened.generate(id, plan.quote, plan.payload);
+  if (!first) return { reason: 'clean-plate-reservation-denied' };
+  const firstSpend = { micros: first.micros, status: first.status, durationMs: first.durationMs };
+  let call = first;
+  let spend: typeof firstSpend & { attempts?: readonly typeof firstSpend[]; retryDenied?: 'cap-or-ledger' } = firstSpend;
+  if (isRetryableCleanPlateEmptyReply(first.reply, plan.quote)) {
+    const retry = await opened.generate(id, plan.quote, plan.payload, undefined, { attempt: 2 });
+    if (retry) {
+      call = retry;
+      const retrySpend = { micros: retry.micros, status: retry.status, durationMs: retry.durationMs };
+      spend = { micros: first.micros + retry.micros, status: retry.status,
+        durationMs: first.durationMs + retry.durationMs, attempts: [firstSpend, retrySpend] };
+    } else {
+      spend = { ...firstSpend, retryDenied: 'cap-or-ledger' };
+    }
+  }
+  const { reply } = call;
   if (!reply?.ok || !reply.mimeType || !reply.imageBase64) return { reason: 'clean-plate-provider-refused', evidence: spend };
   try {
     const returned = await decodePilotCandidateImage(Buffer.from(reply.imageBase64, 'base64'), reply.mimeType);

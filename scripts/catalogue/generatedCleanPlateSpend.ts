@@ -1,4 +1,5 @@
 import { open, readFile } from 'node:fs/promises';
+import { isAllowedEmptyImageFinishReason } from '@/lib/automation/generalImage/paidActionDisclosure';
 import {
   invokeSingleCallViaAiKeys, SINGLE_CALL_ABORT_MICROS, type SingleCallPayload, type SingleCallReply,
 } from '../engine-eval/imggenCoreFlowPilot';
@@ -7,8 +8,17 @@ const HARD_CAP = 3_000_000;
 type Entry = {
   readonly event: 'reserved' | 'settled'; readonly id: string; readonly micros: number;
   readonly spendCapMicros: number; readonly timestamp: string; readonly status?: string;
+  readonly attempt?: 1 | 2; readonly verifiedEmptyReply?: true;
   readonly usage?: Readonly<Record<string, number>> | null; readonly durationMs?: number;
 };
+
+export function isRetryableCleanPlateEmptyReply(reply: SingleCallReply | undefined, quote: number): boolean {
+  return reply !== undefined && reply.ok === false
+    && !reply.fatalBillingOrAuth && reply.errorClass === 'invalid-envelope'
+    && reply.costStatus === 'actual' && Number.isSafeInteger(reply.chargedMicros)
+    && reply.chargedMicros > 0 && reply.chargedMicros <= quote
+    && isAllowedEmptyImageFinishReason(reply.finishReason);
+}
 
 export function cleanPlateSpendCap(raw: string | undefined): number {
   if (!raw || !/^\d(?:\.\d{1,6})?$/u.test(raw)) throw new Error('Gemini clean plates require an explicit --spend-cap in USD, up to $3.');
@@ -33,23 +43,38 @@ export async function openCleanPlateLedger(path: string, cap: number) {
 
 async function loadLedger(path: string, cap: number, append: (entry: Entry) => Promise<void>, close: () => Promise<void>) {
   const entries = (await readFile(path, 'utf8')).split('\n').filter(Boolean).map(line => JSON.parse(line) as Entry);
-  const opened = new Map<string, number>();
-  const attempted = new Set<string>();
+  const opened = new Map<string, { micros: number; attempt: 1 | 2 }>();
+  const history = new Map<string, { attempts: 1 | 2; status?: string; micros?: number; verifiedEmptyReply?: true }>();
+  let reservations = 0;
   let settled = 0;
   let stopped = false;
 
+  const admits = (id: string, micros: number, attempt: 1 | 2) => {
+    if (opened.size || stopped || settled + micros > cap) return false;
+    const previous = history.get(id);
+    return attempt === 1 ? previous === undefined : previous?.attempts === 1
+      && previous.status === 'actual' && previous.micros !== undefined && previous.micros > 0
+      && previous.verifiedEmptyReply === true;
+  };
   const apply = (entry: Entry) => {
     if (entry.spendCapMicros !== cap || !/^v2-catalogue-mask-\d{4}$/u.test(entry.id)
-      || !Number.isSafeInteger(entry.micros) || entry.micros < 0) throw new Error('Invalid clean-plate ledger entry or changed cap.');
+      || !Number.isSafeInteger(entry.micros) || entry.micros < 0
+      || (entry.attempt !== undefined && entry.attempt !== 1 && entry.attempt !== 2)) {
+      throw new Error('Invalid clean-plate ledger entry or changed cap.');
+    }
     const { id, micros } = entry;
-    if (entry.event === 'reserved' && micros > 0 && !opened.size && !attempted.has(id) && !stopped && settled + micros <= cap) {
-      opened.set(id, micros);
-      attempted.add(id);
-    } else if (entry.event === 'settled' && opened.has(id)) {
-      stopped ||= micros > opened.get(id)! || micros > SINGLE_CALL_ABORT_MICROS || entry.status === 'transport-unknown'
+    const attempt = entry.attempt ?? 1;
+    const held = opened.get(id);
+    if (entry.event === 'reserved' && micros > 0 && admits(id, micros, attempt)) {
+      opened.set(id, { micros, attempt });
+      history.set(id, { attempts: attempt });
+      reservations += 1;
+    } else if (entry.event === 'settled' && held && attempt === held.attempt) {
+      stopped ||= micros > held.micros || micros > SINGLE_CALL_ABORT_MICROS || entry.status === 'transport-unknown'
         || entry.status === 'provider-fatal' || settled + micros > cap;
       opened.delete(id);
       settled += micros;
+      history.set(id, { attempts: attempt, status: entry.status, micros, verifiedEmptyReply: entry.verifiedEmptyReply });
     } else {
       throw new Error('Invalid clean-plate reservation sequence.');
     }
@@ -57,17 +82,20 @@ async function loadLedger(path: string, cap: number, append: (entry: Entry) => P
   for (const entry of entries) apply(entry);
 
   const snapshot = () => ({ capMicros: cap, settledMicros: settled,
-    openReservedMicros: [...opened.values()].reduce((a, b) => a + b, 0), attempted: attempted.size, stopped });
+    openReservedMicros: [...opened.values()].reduce((a, b) => a + b.micros, 0), attempted: reservations, stopped });
   return {
     snapshot, close,
     async generate(id: string, quote: number, payload: SingleCallPayload,
-      dispatch: (payload: SingleCallPayload) => Promise<SingleCallReply> = request => invokeSingleCallViaAiKeys('gemini', request)) {
-      if (opened.size || stopped || attempted.has(id) || settled + quote > cap) return null;
+      dispatch: (payload: SingleCallPayload) => Promise<SingleCallReply> = request => invokeSingleCallViaAiKeys('gemini', request),
+      options?: { readonly attempt?: 1 | 2 }) {
+      const attempt = options?.attempt ?? 1;
+      if (attempt !== 1 && attempt !== 2) throw new Error('Invalid clean-plate request or reservation.');
+      if (!admits(id, quote, attempt)) return null;
       if (payload.provider !== 'gemini' || payload.imageSize !== '1K' || !Number.isSafeInteger(quote) || quote < 1) {
         throw new Error('Invalid clean-plate request or reservation.');
       }
       const record = async (details: Omit<Entry, 'id' | 'spendCapMicros' | 'timestamp'>) => {
-        const entry = { ...details, id, spendCapMicros: cap, timestamp: new Date().toISOString() };
+        const entry = { ...details, ...(attempt === 2 ? { attempt } : {}), id, spendCapMicros: cap, timestamp: new Date().toISOString() };
         apply(entry);
         await append(entry);
       };
@@ -88,7 +116,8 @@ async function loadLedger(path: string, cap: number, append: (entry: Entry) => P
       const status = !reply ? 'transport-unknown' : reply.fatalBillingOrAuth ? 'provider-fatal' : priced ? 'actual'
         : confirmedNoCharge ? 'no-charge-reported' : 'upper-bound';
       const durationMs = Math.round(performance.now() - started);
-      await record({ event: 'settled', micros, status, usage: reply?.reportedUsage, durationMs });
+      await record({ event: 'settled', micros, status, usage: reply?.reportedUsage, durationMs,
+        ...(isRetryableCleanPlateEmptyReply(reply, quote) ? { verifiedEmptyReply: true as const } : {}) });
       return { reply, micros, status, durationMs };
     },
   };
