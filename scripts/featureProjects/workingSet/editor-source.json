@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "51742adc5065c567d09438b2365cb6239fe6b484",
-  "editorRevision": "51742adc5065c567d09438b2365cb6239fe6b484",
+  "qualifiedBase": "ab5af8194abc8ee70dda2e1e40f845b21085d0c8",
+  "editorRevision": "ab5af8194abc8ee70dda2e1e40f845b21085d0c8",
   "files": [
     {
       "path": "index.html",
@@ -2820,14 +2820,19 @@
       "bytes": 3892
     },
     {
+      "path": "src/automationRuntime/generalImage/generalImagePaidJournalCopy.ts",
+      "sha256": "6e523ae21e416a8549cdd16b13682505b9fec791639010e8fd41b3cef6e15f1c",
+      "bytes": 954
+    },
+    {
       "path": "src/automationRuntime/generalImage/generalImagePreparedReference.ts",
       "sha256": "6da915ab96f5eb978d14d2237959b9054910bc09b8b3c3f68c013fc2bc1597ea",
       "bytes": 7000
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramTask.ts",
-      "sha256": "6ee4d48e541c5d702bbabf1ab80abfe3d67e05690ba78547d7bfbe78d695a91e",
-      "bytes": 136224
+      "sha256": "5297b740d97b10edd99004c29f8daabed6077f537643209e88b6b2351d884b56",
+      "bytes": 136895
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramWorkerSources.ts",
@@ -2926,8 +2931,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.ts",
-      "sha256": "75e90119a266b935e6f6dc998b4d1272d694a0d0007fc176e5fb54ade0a791c8",
-      "bytes": 194928
+      "sha256": "d78c12b6dc23b19322815f683796e07159bd9d21354fdfc406fff4d404bef112",
+      "bytes": 216049
     },
     {
       "path": "src/automationRuntime/generalImage/paidPatchCache.ts",
@@ -5646,8 +5651,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/matteWriteScope.ts",
-      "sha256": "b94ded453a7dafc3d0ecdf86c44ff1ba23f5a3029d48a5223731d659615d2b46",
-      "bytes": 13904
+      "sha256": "e238a1be9cac30b778b3f7566159ab1b8d849121b4adb9db4fb912a8f616e56a",
+      "bytes": 15448
     },
     {
       "path": "src/lib/automation/generalImage/measuredVerification.ts",
@@ -6016,8 +6021,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/paidMarkFootprint.ts",
-      "sha256": "8b70e16c35f9c9beaf425164d8df958bc368567dcb3abf894048f13625f0ccd8",
-      "bytes": 6413
+      "sha256": "5b47b81f23fb617c9723312a32d16e88025dd86a7d59d607ae5e4cfcc22e0838",
+      "bytes": 6820
     },
     {
       "path": "src/lib/automation/generalImage/paidPatchPrompt.ts",
