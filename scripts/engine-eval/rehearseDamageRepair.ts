@@ -29,6 +29,7 @@ import {
 import { runSourceWithContext } from '@/lib/automation/generalImage/sources/runSource';
 import type { GenerativeSourceRequest } from '@/lib/automation/generalImage/sources/types';
 import { boundedRepairDelta, PAID_SURGICAL_REPAIR_RUNG, repairSurgicalDamage } from '@/lib/automation/generalImage/surgicalRepair';
+import { downsampleWholePhotoRgba } from '@/lib/automation/generalImage/wholePhotoScale';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageServiceResult } from '@/lib/automation/generalImage/types';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
@@ -242,17 +243,76 @@ function findingBox(mask: Uint8Array, { width, height }: Raster): NormRect {
   };
 }
 
-function atlasFor(item: RepairCase, parts: Map<string, Uint8Array>): PartAtlas {
-  const size = { width: item.source.width, height: item.source.height };
+const NATIVE_SCALE_FACTOR = 4;
+
+function upsamplePlane(data: Uint8Array, width: number, height: number, channels: number): Uint8Array {
+  const scale = NATIVE_SCALE_FACTOR;
+  const rowBytes = width * scale * channels;
+  const out = new Uint8Array(rowBytes * height * scale);
+  for (let y = 0; y < height; y++) {
+    const rowStart = y * scale * rowBytes;
+    for (let x = 0; x < width * scale; x++) {
+      const source = (y * width + Math.floor(x / scale)) * channels;
+      for (let c = 0; c < channels; c++) out[rowStart + x * channels + c] = data[source + c]!;
+    }
+    for (let dy = 1; dy < scale; dy++) out.copyWithin(rowStart + dy * rowBytes, rowStart, rowStart + rowBytes);
+  }
+  return out;
+}
+
+function scaleCase(item: RepairCase): RepairCase {
+  const { width, height } = item.source;
+  const raster = ({ data }: Raster): Raster => ({
+    width: width * NATIVE_SCALE_FACTOR, height: height * NATIVE_SCALE_FACTOR,
+    data: upsamplePlane(data, width, height, 4),
+  });
+  const mask = (alpha: Uint8Array) => upsamplePlane(alpha, width, height, 1);
   return {
-    workingSize: size, nativeSize: size,
-    getMask(ref, _grid, roi) {
+    row: item.row, source: raster(item.source), truth: raster(item.truth), draft: raster(item.draft),
+    overlay: mask(item.overlay), authorized: mask(item.authorized), protected: mask(item.protected),
+    defect: mask(item.defect), repairCollar: mask(item.repairCollar),
+  };
+}
+
+function atlasFor(item: RepairCase, parts: Map<string, Uint8Array>, nativeItem: RepairCase): PartAtlas {
+  const { width, height } = item.source;
+  const workingSize = { width, height };
+  const nativeSize = { width: nativeItem.source.width, height: nativeItem.source.height };
+  const nativeScale = nativeItem !== item;
+  const nativeParts = new WeakMap<Uint8Array, Uint8Array>([
+    [item.authorized, nativeItem.authorized], [item.protected, nativeItem.protected],
+  ]);
+  const nativeMask = (alpha: Uint8Array) => {
+    const cached = nativeParts.get(alpha);
+    if (cached) return cached;
+    const scaled = upsamplePlane(alpha, width, height, 1);
+    nativeParts.set(alpha, scaled);
+    return scaled;
+  };
+  return {
+    workingSize, nativeSize,
+    getMask(ref, grid, roi) {
       const alpha = 'part' in ref ? parts.get(ref.part) : undefined;
-      return alpha ? (roi ? projectWriteScope(alpha, size, size, roi) : alpha) : null;
+      if (!alpha) return null;
+      const native = nativeScale && grid === 'native-roi';
+      const size = native ? nativeSize : workingSize;
+      const mask = native ? nativeMask(alpha) : alpha;
+      return roi ? projectWriteScope(mask, size, size, roi) : mask;
     },
-    getMarkCore(_ref, _grid, roi = { x: 0, y: 0, ...size }) {
-      return projectWriteScope(item.overlay, size, size, roi);
+    getMarkCore(_ref, grid, roi) {
+      const native = grid === 'native-roi';
+      const size = native ? nativeSize : workingSize;
+      const overlay = native ? nativeItem.overlay : item.overlay;
+      return roi ? projectWriteScope(overlay, size, size, roi) : overlay.slice();
     },
+    ...(nativeScale ? {
+      getPartMeta: ref => 'part' in ref && ref.part === 'target' ? {
+        id: 'target', kind: 'mark', label: 'Printed mark',
+        box: findingBox(item.authorized, item.source),
+        coverage: item.authorized.reduce((sum, value) => sum + Number(Boolean(value)), 0) / (width * height),
+        dominantRgb: [220, 36, 24], reliable: true, nativeMarkGrounded: true,
+      } : null,
+    } : {}),
     isReliable: ref => 'part' in ref && parts.has(ref.part),
     listPicks: () => [], listParts: () => [...parts.keys()],
   };
@@ -994,13 +1054,14 @@ function composeHorizontalStrip(panels: readonly Raster[]): Raster {
   return { width, height, data };
 }
 
-async function replay(
+export async function replayRepairCase(
   item: RepairCase,
   supplyFindings: boolean,
   surgical?: 'local' | 'mock' | 'oracle-upper-bound' | 'live',
   live?: LiveSurgicalContext,
   captureRasters = false,
   contextFrame: DevelopmentContextFrame | null = null,
+  options: Readonly<{ nativeScale?: boolean }> = {},
 ) {
   const { row, source, draft } = item;
   const before = compareRepair(item, draft);
@@ -1014,7 +1075,9 @@ async function replay(
   const program: LayerProgram = {
     programId: row.id, sourceSha256, steerEpoch: 0,
     intent: [{ id: 'remove-mark', layerId, say: request }],
-    queries: [], reframe: null, post: [], attempts: [],
+    // The fixture supplies the result of this grounding query, including its native mask.
+    queries: options.nativeScale ? [{ id: 'target', query: { kind: 'find', noun: 'printed mark', count: 'one' } }] : [],
+    reframe: null, post: [], attempts: [],
     pre: [{
       id: layerId, kind: 'patch', where: { part: 'target' }, protect: { part: 'protected-neighbour' },
       source: { op: 'remove-mark', params: {} }, detail: 'none',
@@ -1035,15 +1098,23 @@ async function replay(
   let oracleRanks = 0;
   // Assigned inside the dispatch callback, so keep the declared type instead of the narrowed `null`.
   let lastLiveEntry = null as LiveSpendLedgerEntry | null;
-  let lastCandidateCrop: RgbCrop | null = null;
+  let lastCandidateCrop = null as RgbCrop | null;
   const unexpectedOracleRequests: string[] = [];
   const parts = new Map([['target', item.authorized], ['protected-neighbour', item.protected]]);
-  const atlas = atlasFor(item, parts);
+  const nativeItem = options.nativeScale ? scaleCase(item) : item;
+  const atlas = atlasFor(item, parts, nativeItem);
   const surgicalDispatchesProvider = surgical === 'mock' || surgical === 'oracle-upper-bound' || surgical === 'live';
 
   const runSource: RunSourceFn = (repairSource, crop, alpha, ring, stage) => {
     if ('op' in repairSource && repairSource.op === 'remove-mark') {
       seedCalls++;
+      if (options.nativeScale && stage?.grid === 'native-roi') {
+        const window = stage.raster;
+        if (!('roi' in window)) throw new Error('Native repair seed is missing the padded window origin.');
+        const { roi: windowRoi } = window as RgbCrop;
+        const nativeRoi = { ...crop.roi, x: windowRoi.x + crop.roi.x, y: windowRoi.y + crop.roi.y };
+        return { ...crop, data: sliceDestinationRoi(nativeItem.draft, nativeRoi) };
+      }
       return { ...crop, data: sliceDestinationRoi(draft, crop.roi) };
     }
     if ('generative' in repairSource) {
@@ -1093,9 +1164,9 @@ async function replay(
 
   const outcome = await runLayerProgramFlow({
     programId: row.id, sourceSha256, goal: request, existingProgram: program,
-    workingSource: source, nativeSource: source,
+    workingSource: source, nativeSource: nativeItem.source,
     scene: {
-      working: size, native: size, backdrop: 'uncertain', subject: null, tilt: null,
+      working: size, native: atlas.nativeSize, backdrop: 'uncertain', subject: null, tilt: null,
       corners: [], parts: [], logoReference: false, upscale: false, inpaintDonorAvailable: true,
       ...(surgical ? { markRemoval: true, generativeEditAvailable: true } : {}),
     },
@@ -1103,6 +1174,7 @@ async function replay(
     atlas,
     pace: 'until-complete', imageServicesAllowed: surgicalDispatchesProvider, sharePreviews: supplyFindings || Boolean(surgical),
     ...(surgical ? {
+      allowPaidRemoval: ({ canOverride }) => !canOverride,
       checkPaidPatchPeople: async () => true,
       rankLayerCandidates: async () => {
         const winner = ++oracleRanks === 1 ? 'B' as const : 'A' as const;
@@ -1110,7 +1182,7 @@ async function replay(
       },
     } : {}),
     competitionConfig: { enabledKinds: { removal: false } },
-    writePermissionMask: { alpha: item.authorized, size }, steerEpoch: 0,
+    writePermissionMask: { alpha: nativeItem.authorized, size: atlas.nativeSize }, steerEpoch: 0,
     isSteerEpochCurrent: () => true, signal, runSource,
     groundQuery: entry => {
       let alpha = parts.get(entry.id);
@@ -1177,24 +1249,34 @@ async function replay(
       doubts: 'verdict' in outcome ? outcome.verdict.doubts : [],
     })}`);
   }
-  const collar = item.repairCollar;
-  const after = compareRepair(item, outcome.execution.raster, collar);
-  const steps = buildLayerProgramOperationRaster(outcome.execution).programSteps ?? [];
-  const published = await renderNativeLayerProgramPublication(source, steps, signal, item.authorized);
-  const keep = compareRepair(item, published.after, collar);
-  const keepMatchesPreview = sha256(published.after.data) === sha256(outcome.execution.raster.data);
+  const { execution } = outcome;
+  const after = compareRepair(item, execution.raster);
+  const steps = buildLayerProgramOperationRaster(execution).programSteps ?? [];
+  const published = await renderNativeLayerProgramPublication(nativeItem.source, steps, signal, nativeItem.authorized);
+  const keep = compareRepair(nativeItem, published.after);
+  const nativeRoi = execution.retainedPatches.find(patch => patch.layerId === layerId)?.nativeRoi;
+  const nativeReached = nativeRoi !== undefined && (nativeRoi.sourceSize.width !== size.width || nativeRoi.sourceSize.height !== size.height);
+  const keepPreview = options.nativeScale
+    ? downsampleWholePhotoRgba(published.after.data, published.after.width, published.after.height, size.width, size.height)
+    : published.after.data;
+  // Preview rounds each retained native operation to sRGB before the next one applies its linear delta.
+  const keepMatchesPreview = keepPreview.every((byte, i) =>
+    Math.abs(byte - execution.raster.data[i]!) <= (options.nativeScale && i % 4 !== 3 ? 1 : 0));
   const attemptList = [...attempts.values()];
   const surgicalAccepted = attemptList.some(attempt =>
     attempt.rung === PAID_SURGICAL_REPAIR_RUNG && attempt.outcome === 'applied');
   const rejectedDiagnosis = (surgical === 'live' || surgical === 'mock') && oracleCalls > 0 && !surgicalAccepted
-    ? diagnoseSurgicalRejection(item, lastCandidateCrop, lastLiveEntry)
+    ? nativeReached && lastLiveEntry?.status === 'ok'
+      ? { diagnosis: { stage: 'post-check', reason: 'native-candidate-not-retained' }, rawCandidateRaster: null }
+      : diagnoseSurgicalRejection(item, lastCandidateCrop, lastLiveEntry)
     : null;
   return {
     row: {
       caseId: row.id, id: row.id, family: row.family, ...row.scene, before, after, keep, keepMatchesPreview,
+      nativeReached, nativeRoiPixels: nativeReached ? nativeRoi.roi.width * nativeRoi.roi.height : 0,
       reviewReached, fixtureFindings, gatingFindings, localReviewChecks, simulatedModelTurns, localSources,
       rolledBack, attempts: attemptList, status: outcome.status, firstMeasuredFindings: [...firstMeasuredFindings],
-      oracleCalls, oracleRanks, outputSha256: sha256(outcome.execution.raster.data),
+      oracleCalls, oracleRanks, outputSha256: sha256(execution.raster.data), keepSha256: sha256(published.after.data),
       ...((surgical === 'live' || surgical === 'mock') && oracleCalls > 0 ? {
         liveDispatch: {
           accepted: surgicalAccepted,
@@ -1205,13 +1287,13 @@ async function replay(
       } : {}),
     },
     ...(captureRasters ? {
-      finalRaster: outcome.execution.raster,
+      finalRaster: execution.raster,
       rejectedCandidateRaster: rejectedDiagnosis?.rawCandidateRaster ?? null,
     } : {}),
   };
 }
 
-type Result = Awaited<ReturnType<typeof replay>>['row'];
+type Result = Awaited<ReturnType<typeof replayRepairCase>>['row'];
 const mean = (values: readonly number[]) => values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : 0;
 
 function summarize(rows: readonly Result[]) {
@@ -1247,6 +1329,7 @@ function summarize(rows: readonly Result[]) {
     : null;
   return {
     cases: rows.length, defective: defective.length, shams: sham.length,
+    nativeReachedCases: rows.filter(row => row.nativeReached).length,
     meanTruthMaeBefore: before, meanTruthMaeAfter: after, relativeMaeReductionPct: before > 0 ? 100 * (before - after) / before : 0,
     meanAuthorizedMaeBefore: mean(defective.map(row => row.before.authorizedRgbMae)),
     meanAuthorizedMaeAfter: mean(defective.map(row => row.after.authorizedRgbMae)),
@@ -1296,6 +1379,7 @@ export async function runDamageRepairRehearsal(options: Readonly<{
   bankDirectory: string;
   cases?: readonly string[];
   surgicalMode: 'none' | 'mock' | 'oracle-upper-bound' | 'live';
+  nativeScale?: boolean;
   live?: LiveSurgicalContext;
   photoRoot?: string;
   cropsDir?: string;
@@ -1343,14 +1427,17 @@ export async function runDamageRepairRehearsal(options: Readonly<{
     const contextFrame = needsPhotoContext && resolvedPhotoRoot
       ? await loadDevelopmentContextFrame(resolvedPhotoRoot, row.scene, bank.roiSize[0], bank.roiSize[1], contextCache)
       : null;
-    const localRun = await replay(item, false, surgical ? 'local' : undefined, undefined, Boolean(resolvedCropsDir), null);
-    const paidRun = await replay(
+    const localRun = await replayRepairCase(
+      item, false, surgical ? 'local' : undefined, undefined, Boolean(resolvedCropsDir), null, options,
+    );
+    const paidRun = await replayRepairCase(
       item,
       !surgical,
       options.surgicalMode === 'none' ? undefined : options.surgicalMode,
       activeLive,
       Boolean(resolvedCropsDir),
       contextFrame,
+      options,
     );
     measuredRows.push(localRun.row);
     rows.push(paidRun.row);
@@ -1390,6 +1477,7 @@ export async function runDamageRepairRehearsal(options: Readonly<{
     paidCalls: ledger ? ledger.entries.filter(entry => entry.dispatch === 'sent' || entry.dispatch === 'unknown').length : 0,
     settledSpendMicros: ledger?.settledMicros ?? 0,
     surgicalMode: options.surgicalMode,
+    nativeScale: Boolean(options.nativeScale),
     surgicalMock: options.surgicalMode === 'mock',
     surgicalOracleUpperBound: options.surgicalMode === 'oracle-upper-bound',
     surgicalLive: options.surgicalMode === 'live',
@@ -1412,6 +1500,7 @@ async function main() {
       cases: { type: 'string' },
       'photo-root': { type: 'string' },
       'surgical-mock': { type: 'boolean' },
+      'native-scale': { type: 'boolean' },
       'surgical-oracle-upper-bound': { type: 'boolean' },
       'surgical-oracle': { type: 'boolean' },
       'surgical-live': { type: 'boolean' },
@@ -1458,6 +1547,7 @@ async function main() {
     bankDirectory: values.bank,
     cases: caseIds,
     surgicalMode,
+    nativeScale: values['native-scale'],
     live,
     photoRoot: values['photo-root'],
     cropsDir: values['crops-dir'],
