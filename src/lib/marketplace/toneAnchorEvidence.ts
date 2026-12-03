@@ -3,7 +3,7 @@ import { compactHardware } from './toneCompactHardware';
 import { dilate, erode, labelComponents, type MaskComponent } from './morphology';
 
 export type ToneRgb = readonly [number, number, number];
-export type ToneAnchorKind = 'backdrop' | 'hardware' | 'compact-hardware' | 'glint';
+export type ToneAnchorKind = 'backdrop' | 'hardware' | 'compact-hardware' | 'neutral-hardware' | 'glint';
 export interface ToneAnchor {
   readonly kind: ToneAnchorKind;
   readonly pixels: number;
@@ -257,6 +257,31 @@ export function extractToneAnchors(input: AnchorInput, diagnose?: (data: ToneAnc
     const trimmed = rgbMedian(rgba, metal, i => lum[i]! >= lo && lum[i]! <= hi);
     anchors.push({ kind: 'hardware', pixels: hardwareY.length, luminance: luma(trimmed.linear),
       neutralRgb: meanOne(trimmed.linear), canExp: (bodySat >= 0.22 || bodyY < 0.14) && hi >= 0.26, canWb: true });
+  }
+
+  if (neutralBody && bodyY <= 0.65) {
+    const fixtures = new Set(blobs.components.filter(part => {
+      const { width: w, height: h } = part.box;
+      const longest = Math.max(w, h);
+      return accepted.has(part.id) && longest <= 0.15 * short && Math.min(w, h) / longest >= 0.45;
+    }).map(part => part.id));
+    if (fixtures.size) {
+      // A compact fixture can witness exposure on grey paint, where seams can dominate the broad hardware sample.
+      const mask = new Uint8Array(metal.length);
+      const values: number[] = [];
+      for (let i = 0; i < metal.length; i++) {
+        if (!metal[i] || !fixtures.has(blobs.labels[i]!)) continue;
+        mask[i] = 1;
+        values.push(lum[i]!);
+      }
+      if (values.length >= minHardware) {
+        values.sort((a, b) => a - b);
+        const lo = percentileSorted(values, 0.4), hi = percentileSorted(values, 0.9);
+        const trimmed = rgbMedian(rgba, mask, i => lum[i]! >= lo && lum[i]! <= hi);
+        anchors.push({ kind: 'neutral-hardware', pixels: values.length, luminance: luma(trimmed.linear),
+          neutralRgb: meanOne(trimmed.linear), canExp: hi >= 0.20, canWb: true });
+      }
+    }
   }
 
   let compact: Uint8Array | null = null;

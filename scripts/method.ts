@@ -20,7 +20,8 @@ const usage = [
   'Create options',
   '  --margin FRACTION      Margin on each side of the limiting axis (0.05–0.45, default 0.075).',
   '  --background #RRGGBB  Background colour (default #ffffff).',
-  '  --shadow keep|remove  Contact shadow policy (default keep).',
+  '  --shadow keep|remove|add  Contact shadow policy (default keep).',
+  '  --reference-photo FILE  Match exposure and white balance to this photo of the same product or colourway; different colourways change product colour.',
   '  --max-enlargement N   Maximum product scale (1–1.5, default 1.25).',
   '  --when-too-small needs-check|keep-size  Hold or keep native product scale if the Look would enlarge it too much.',
   '  --keep-size-min-fill FRACTION  Minimum share of the margin-allotted span (0.1–1, default 0.5).',
@@ -131,7 +132,7 @@ async function main() {
   if (subcommand === 'create') {
     const flags = parseFlags(args, [
       '--file', '--name', '--size', '--margin', '--background', '--shadow', '--max-enlargement',
-      '--when-too-small', '--keep-size-min-fill',
+      '--reference-photo', '--when-too-small', '--keep-size-min-fill',
       '--replace-logo', '--logo-corner', '--logo-width', '--logo-inset',
     ], ['--remove-logo']);
     const { createMethodFile } = await import('./catalogue/methodCreate');
@@ -142,6 +143,7 @@ async function main() {
       margin: flags.get('--margin'),
       background: flags.get('--background'),
       shadow: flags.get('--shadow'),
+      referencePhoto: flags.get('--reference-photo'),
       maxEnlargement: flags.get('--max-enlargement'),
       whenTooSmall: flags.get('--when-too-small'),
       keepSizeMinFill: flags.get('--keep-size-min-fill'),
@@ -151,6 +153,10 @@ async function main() {
       logoWidth: flags.get('--logo-width'),
       logoInset: flags.get('--logo-inset'),
     });
+    if (result.referenceTone) {
+      const { PROJECT_REFERENCE_MAX_EV } = await import('@/lib/automation/generalImage/methodRecipeTypes');
+      console.error(`Warning: --reference-photo equalises product brightness toward the reference (up to ${PROJECT_REFERENCE_MAX_EV} EV). Use it only on photos of the same product or colourway.`);
+    }
     console.log(JSON.stringify({ type: 'created-look', ...result }));
     return;
   }
