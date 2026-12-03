@@ -1,6 +1,6 @@
 # Tight sticker mask salvage
 
-Status **offline verified**. The default-route live check is pending.
+Status **ready**. The tight-seed retry passed the offline gates and the default-route smoke confirmed the existing padded path.
 
 ## Pre-mortem
 
@@ -51,3 +51,13 @@ Digit pruning is deferred as Neon directed. Before that part is tried again, spl
 ## Live smoke scope
 
 One natural-language request on the archived development `badge-24` marked panel with the Codex CLI planner and OpenAI image service, a USD 1.00 ledger cap, the normal USD 0.50 reservation, and at most one image call. The request gives no seed or approved box. Record the delivered program, masks, draft and ledger so the actual seed can be checked after return. This is a route check. One case gives no paired quality interval or detectable difference, and the fixed-seed gains above do not quantify default-route quality. No held-out inputs were accessed.
+
+## Default-route smoke result
+
+Scheduler job `4ac6bfd0c96f472aae7e46d9a21a7e69`, revision `0afd379d4`, exited 0. The engine advertised Codex CLI `gpt-6.2-sol` and OpenAI `gpt-image-2.6-sunburst`. The first draft arrived at 8.99 s. The run ended at 35.10 s in `partial` with a best-effort draft and five model turns. There were zero image calls, zero open reservations and USD 0.00 settled under the USD 1.00 cap and USD 0.50 hold. The evaluator published via its human Keep path after programmatic Keep declined the unaccepted draft.
+
+The actual planner chose a `find` query and a 91 × 49 px box, one pixel of padding on each side of the 89 × 47 px sticker. The saved source and both queries were replayed through the extractor and scene grounding against archived main `9726d017c` and the retry. Both mask/core pairs and both resolved part masks/cores were byte-identical. The direct sticker probe executed the extractor but did not reach the retry. The direct number-tag probe reached the retry and fell through. Neither accepted it. The resolved sticker took the earlier chromatic-mark path in scene replay.
+
+The first draft and published image each had zero writes outside the planted seed and zero writes on the visible number tag. The published image left 65 planted pixels unchanged, including the visible red remnant beside the tag. The critic also flagged a tonal step on the background graphic. The first draft left four planted pixels unchanged. These are byte counts, separate from removal quality. The smoke verifies the ordinary padded path with the paid service available. The tight-seed benefit remains established by fixed-seed replay, without a live retry acceptance or a held-out quality claim. One unpaired case has no rubric interval or detectable difference.
+
+The permanent run archive is `~/.gimpshop-tools/paid-receipts/markmaskr/live-0afd379d4/`. It contains the trial, programs, result, preview crops, evaluator ledger, replay digests, scheduler logs and worker receipts. No paid provider response was generated. The evaluator stopped its managed engine and the worktree-local worker receipts were archived and cleaned up.
