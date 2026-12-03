@@ -6,6 +6,9 @@ import { createLayerRenderCache, executeLayerProgram } from './layerProgramRunne
 import type { Layer, LayerProgram, MatteExpr, PartAtlas, PartRef, PixelRect, Raster, RgbCrop } from './layerProgramTypes';
 import {
   collectMatteRefs,
+  backdropComplementProductRef,
+  protectedPartMask,
+  cornerProtectionCounts,
   backdropBridgeWriteScope,
   compositeThroughMatte,
   computeHolesOf,
@@ -15,6 +18,7 @@ import {
   normalizeMatteExpr,
   parseMatteExpr,
   resolveMatte,
+  silhouetteProtection,
 } from './matteExpr';
 import { encodeGeneralImagePixels } from './pixels';
 import { buildTier0SceneModel } from './sceneModel';
@@ -384,5 +388,149 @@ describe('matteExpr and resolveMatte', () => {
     expect(matte.reliable).toBe(true);
     expect(matte.alpha[60 * w + 60]).toBe(255);
     expect(matte.alpha[5 * w + 5]).toBe(0);
+  });
+});
+
+describe('protected corner artwork', () => {
+  const size = { width: 40, height: 40 };
+  const mark = { part: 'corner-mark:bottom-right' };
+  const box = makeRectMask(40, 40, 20, 20, 38, 38);
+  const outer = makeRectMask(40, 40, 24, 24, 35, 35);
+  const inner = makeRectMask(40, 40, 27, 27, 32, 32);
+  const ink = outer.map((v, i) => inner[i] ? 0 : v);
+  const product = makeRectMask(40, 40, 4, 4, 16, 36);
+  const backdrop = product.map(v => 255 - v);
+  const parts = [
+    { id: 'product', kind: 'product', pick: 1 },
+    { id: 'backdrop', kind: 'backdrop', pick: 2 },
+    { id: mark.part, kind: 'logo', pick: 3 },
+  ].map(p => ({ ...p, reliable: true, label: p.id, box: { left: 0, top: 0, right: 10000, bottom: 10000 },
+    coverage: 0.5, dominantRgb: [255, 255, 255] as const }));
+  function atlasAt(scale: number): PartAtlas {
+    const base = makeTestAtlas(40, 40, { product, backdrop, [mark.part]: box }, scale);
+    return { ...base, getPartMeta: ref => parts.find(p => 'part' in ref ? p.id === ref.part : p.pick === ref.pick) ?? null,
+      listPartMeta: () => parts, listEdgeProtectedParts: () => [mark.part],
+      getMarkCore: (_ref, grid, roi) => makeTestAtlas(40, 40, { ink }, scale).getMask({ part: 'ink' }, grid, roi) };
+  }
+  it.each([1, 4])('recolours the plate and preserves enclosed artwork at scale %i', async scale => {
+    const atlas = atlasAt(scale);
+    const source: Raster = { ...size, data: new Uint8Array(40 * 40 * 4).fill(255) };
+    for (let i = 0; i < ink.length; i++) if (ink[i] || product[i]) source.data.set([20, 40, 110, 255], i * 4);
+    const program: LayerProgram = { programId: 'ring', sourceSha256: 'a'.repeat(64), steerEpoch: 0,
+      intent: [], queries: [], attempts: [], reframe: null, post: [], pre: [{ id: 'fill', kind: 'patch',
+        where: { part: 'backdrop' }, protect: { union: [{ part: 'product' }, mark] }, source: { fill: [238, 238, 238] }, detail: 'none' }] };
+    const result = await executeLayerProgram({ program, atlas, workingSource: source, target: 'preview',
+      cache: createLayerRenderCache(), resolveMatte: adaptResolveMatteForRunner(), runSource });
+    expect(Array.from(result.raster.data.slice((21 * 40 + 21) * 4, (21 * 40 + 21) * 4 + 4))).toEqual([238, 238, 238, 255]);
+    for (let i = 0; i < outer.length; i++) if (outer[i] || product[i]) {
+      expect(result.raster.data.subarray(i * 4, i * 4 + 4)).toEqual(source.data.subarray(i * 4, i * 4 + 4));
+    }
+    const protection = adaptResolveMatteForRunner()(program.pre[0]!.where, program.pre[0]!.protect, atlas, 'working').silhouetteProtection;
+    expect(protection).toBeDefined();
+    const roi = { x: 29 * scale, y: 26 * scale, width: 9 * scale, height: 9 * scale };
+    const cropped = protection!('native-roi', roi)!;
+    expect(cropped[(28 * scale - roi.y) * roi.width + 30 * scale - roi.x]).toBe(255);
+    expect(cropped[(28 * scale - roi.y) * roi.width + 37 * scale - roi.x]).toBe(0);
+  });
+  it('attaches only to the complete reliable backdrop or its own ring union', () => {
+    const atlas = atlasAt(1);
+    const before = cornerProtectionCounts().backdropAttachCalls;
+    for (const where of [{ part: 'backdrop' }, { pick: 2 },
+      { union: [{ pick: 2 }, { ring: { part: 'backdrop' }, px: 4 }] }] as MatteExpr[]) {
+      expect(backdropComplementProductRef(where, atlas)).toEqual({ part: 'product' });
+    }
+    for (const where of [{ part: 'product' }, mark, { not: { part: 'backdrop' } },
+      { ring: { part: 'backdrop' }, px: 4 }, { union: [{ part: 'backdrop' }, mark] },
+      { minus: [{ part: 'backdrop' }, mark] }, { union: [] }] as MatteExpr[]) {
+      expect(backdropComplementProductRef(where, atlas)).toBeNull();
+    }
+    expect(backdropComplementProductRef({ part: 'backdrop' }, { ...atlas, isReliable: () => false })).toBeNull();
+    expect(backdropComplementProductRef({ part: 'backdrop' }, { ...atlas,
+      getMask: (ref, grid, roi) => 'part' in ref && ref.part === 'backdrop' ? new Uint8Array(1600).fill(255) : atlas.getMask(ref, grid, roi),
+    })).toBeNull();
+    expect(cornerProtectionCounts().backdropAttachCalls - before).toBe(3);
+    console.info('backdrop eligibility', { attached: 3, rejected: 9 });
+  });
+  it('keeps whole-box protection without mark evidence or a corner-logo identity', () => {
+    const atlas = atlasAt(1);
+    for (const candidate of [{ ...atlas, getMarkCore: () => null }, { ...atlas, getMarkCore: () => new Uint8Array(2) },
+      { ...atlas, getPartMeta: (ref: PartRef) => { const meta = atlas.getPartMeta!(ref); return meta ? { ...meta, kind: 'label' } : null; } }]) {
+      expect(protectedPartMask(candidate, mark, 'working')).toEqual(box);
+    }
+  });
+  it('keeps the full box when removing a corner mark', () => {
+    expect(resolveMatte(mark, undefined, atlasAt(1), 'working').alpha).toEqual(box);
+    expect(adaptResolveMatteForRunner()(mark, undefined, atlasAt(1), 'working').silhouetteProtection).toBeUndefined();
+  });
+});
+
+
+describe('backdrop shadow protection during program execution', () => {
+  const size = { width: 48, height: 48 };
+  const productRef = { part: 'product' };
+  const product = makeRectMask(48, 48, 12, 8, 36, 24);
+  const shadow = makeRectMask(48, 48, 12, 28, 36, 34);
+  const roi = { x: 0, y: 0, ...size };
+  const fill: Layer = { id: 'backdrop', kind: 'patch', where: { part: 'backdrop' },
+    protect: productRef, source: { fill: [238, 238, 238] }, detail: 'none' };
+  function fixture(kind: 'contact-shadow' | 'cast-shadow') {
+    const backdrop = product.map((value, i) => 255 - Math.max(value, kind === 'cast-shadow' ? shadow[i]! : 0));
+    const base = makeTestAtlas(48, 48, { product, backdrop, [kind]: shadow });
+    const parts = ['product', 'backdrop', kind].map(id => ({ id, kind: id, label: id, reliable: true,
+      box: { left: 0, top: 0, right: 10000, bottom: 10000 }, coverage: 0.2, dominantRgb: [128, 128, 128] as const }));
+    const atlas: PartAtlas = { ...base, listPartMeta: () => parts, listEdgeProtectedParts: () => [kind],
+      getPartMeta: ref => parts.find(p => 'part' in ref && ref.part === p.id) ?? null };
+    const source: Raster = { ...size, data: new Uint8Array(48 * 48 * 4) };
+    for (let i = 0; i < product.length; i++) source.data.set(product[i] ? [40, 60, 80, 255]
+      : shadow[i] ? [128, 130, 132, 255] : [255, 255, 255, 255], i * 4);
+    return { atlas, source };
+  }
+  async function render(kind: 'contact-shadow' | 'cast-shadow', pre: readonly Layer[], legacy = false) {
+    const { atlas, source } = fixture(kind);
+    const resolve = adaptResolveMatteForRunner();
+    const program: LayerProgram = { programId: 'shadow-protection', sourceSha256: 'a'.repeat(64),
+      steerEpoch: 0, intent: [], queries: [], attempts: [], reframe: null, post: [], pre };
+    return executeLayerProgram({ program, atlas, workingSource: source, target: 'preview',
+      cache: createLayerRenderCache(), runSource, resolveMatte: (where, protect, a, grid) => {
+        const matte = resolve(where, protect, a, grid);
+        return legacy ? { ...matte, silhouetteProtection: silhouetteProtection(a, protect, productRef) } : matte;
+      } });
+  }
+  function expectShadowPixels(after: Raster, expected: Raster | readonly number[]) {
+    for (let i = 0; i < shadow.length; i++) if (shadow[i]) {
+      const pixel = Array.from(after.data.subarray(i * 4, i * 4 + 4));
+      expect(pixel).toEqual('data' in expected ? Array.from(expected.data.subarray(i * 4, i * 4 + 4)) : expected);
+    }
+  }
+  it('excludes implicit contact shadows from the protection mask and fills their pixels', async () => {
+    const { atlas } = fixture('contact-shadow');
+    const matte = adaptResolveMatteForRunner()(fill.where, fill.protect, atlas, 'working');
+    expect(matte.silhouetteProtection).toBeDefined();
+    const mask = matte.silhouetteProtection!('working', roi)!;
+    expect.soft(mask.filter((value, i) => shadow[i] && value).length).toBe(0);
+    expectShadowPixels((await render('contact-shadow', [fill])).raster, [238, 238, 238, 255]);
+  });
+  it('keeps explicitly protected contact shadows byte-identical to the source', async () => {
+    const { source } = fixture('contact-shadow');
+    const layer: Layer = { ...fill, protect: { union: [productRef, { part: 'contact-shadow' }] } };
+    expectShadowPixels((await render('contact-shadow', [layer])).raster, source);
+  });
+  it.each(['contact-shadow', 'cast-shadow'] as const)('keeps the negated-product %s route byte-identical', async kind => {
+    const layer: Layer = { ...fill, where: { not: productRef } };
+    const result = await render(kind, [layer]);
+    const beforeFix = await render(kind, [layer], true);
+    expect(result.raster.data).toEqual(beforeFix.raster.data);
+    expectShadowPixels(result.raster, fixture(kind).source);
+  });
+  it('does not restore a cast shadow removed by an earlier layer', async () => {
+    const removal: Layer = { id: 'remove-shadow', kind: 'patch', where: { part: 'cast-shadow' },
+      source: { fill: [255, 255, 255] }, detail: 'none' };
+    const { atlas } = fixture('cast-shadow');
+    const matte = adaptResolveMatteForRunner()(fill.where, fill.protect, atlas, 'working');
+    expect(matte.silhouetteProtection).toBeDefined();
+    const mask = matte.silhouetteProtection!('working', roi)!;
+    expect.soft(mask.filter((value, i) => shadow[i] && value).length).toBe(0);
+    const result = await render('cast-shadow', [removal, fill]);
+    expectShadowPixels(result.raster, [255, 255, 255, 255]);
   });
 });

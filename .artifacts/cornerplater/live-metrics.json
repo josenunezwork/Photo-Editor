@@ -1,0 +1,17 @@
+{
+  "plate": 0,
+  "halo": 157,
+  "contactWhite": 1,
+  "coreDelta": 0,
+  "inkDelta": 0,
+  "holesDelta": 0,
+  "width": 1000,
+  "height": 1000,
+  "backgroundCornerRgba": [
+    238,
+    238,
+    238,
+    255
+  ],
+  "sha256": "d137a0102813e604fa53149738fca1b12afd264d6bb7ef24a6815d92e4c90fb9"
+}

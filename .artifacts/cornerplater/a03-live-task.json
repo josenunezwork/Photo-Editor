@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "defaultPhotoRoot": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers-1000",
+  "tasks": [
+    {
+      "id": "A03",
+      "status": "frontier",
+      "split": "dev",
+      "category": "background",
+      "photoPaths": [
+        "29-41361SW_f.jpg"
+      ],
+      "prompt": "Replace the white backdrop with a flat light gray (#eeeeee). Keep the wood locker, handles, and bottom-right logo unchanged.",
+      "approvedArea": "engine-finds-it",
+      "paidCallCap": 4,
+      "cropBoxes": [
+        {
+          "label": "whole-photo",
+          "x": 0,
+          "y": 0,
+          "width": 1000,
+          "height": 1000
+        },
+        {
+          "label": "base-and-logo",
+          "x": 600,
+          "y": 830,
+          "width": 400,
+          "height": 170
+        }
+      ],
+      "rubric": [
+        {
+          "id": "backdrop",
+          "check": "The backdrop is flat light gray, including the area around the corner logo."
+        },
+        {
+          "id": "edge",
+          "check": "The locker edge and base have no white contact strip, restored shadow, or bright halo."
+        },
+        {
+          "id": "preserved",
+          "check": "The wood locker, handles, bottom-right logo artwork and original framing remain intact."
+        }
+      ]
+    }
+  ]
+}

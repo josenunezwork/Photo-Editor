@@ -1,6 +1,6 @@
 import type { Size } from '@/lib/marketplace/types';
 import type { Layer, LayerProgram, MatteExpr, MatteWriteScope, PartAtlas, PartRef, PixelRect, Raster, ResolvedMatte, Source } from './layerProgramTypes';
-import { backdropBridgeWriteScope, collectMatteRefs, extractMatteCrop, matteWriteScope, projectWriteScope, resolveMatte } from './matteExpr';
+import { backdropBridgeWriteScope, isProtectedCornerMarkRef, protectedPartMask, collectMatteRefs, extractMatteCrop, matteWriteScope, projectWriteScope, resolveMatte } from './matteExpr';
 
 /** A write can use at most the coverage admitted by every applicable scope. */
 export function limitWriteAlpha(alpha: Uint8Array, allowed: Uint8Array): Uint8Array {
@@ -164,7 +164,7 @@ export function protectedMarkWriteScope(
   for (const id of new Set([...protectedIds, ...products])) {
     if (targetIds.has(id)) continue;
     const ref = { part: id };
-    const part = atlas.getMask(ref, 'working');
+    const part = protectedIds.has(id) ? protectedPartMask(atlas, ref, 'working') : atlas.getMask(ref, 'working');
     if (!part || part.length !== size.width * size.height || !atlas.isReliable(ref)) {
       if (requireProtectedMasks && protectedIds.has(id)) return (_grid, roi) => new Uint8Array(roi.width * roi.height);
       continue;
@@ -182,7 +182,13 @@ export function protectedMarkWriteScope(
       hostSurface = overlap >= Math.max(HOST_SURFACE_MIN_OVERLAP_PX, targetPixels * HOST_SURFACE_MIN_OVERLAP_RATIO);
     }
     if (!sameFootprint && !containsMark && !hostSurface
-      && !(options?.excludeReliableEdgeProtected === false && protectedIds.has(id))) scopes.push(exactMatteScope(ref, atlas, true));
+      && !(options?.excludeReliableEdgeProtected === false && protectedIds.has(id))) {
+      if (protectedIds.has(id) && isProtectedCornerMarkRef(atlas, ref)) {
+        const allowed = part.map(value => value ? 0 : 255);
+        scopes.push((grid, roi, output) => projectWriteScope(allowed, size,
+          output ?? (grid === 'working' ? size : atlas.nativeSize), roi));
+      } else scopes.push(exactMatteScope(ref, atlas, true));
+    }
   }
   return scopes.length ? combineScopes(scopes) : undefined;
 }
@@ -196,7 +202,7 @@ export function reliableEdgeProtectedMask(where: MatteExpr, atlas: PartAtlas, ro
   for (const id of atlas.listEdgeProtectedParts?.() ?? []) {
     if (ids.has(id)) continue;
     const ref = { part: id };
-    const mask = atlas.getMask(ref, 'working');
+    const mask = protectedPartMask(atlas, ref, 'working');
     if (!atlas.isReliable(ref) || mask?.length !== atlas.workingSize.width * atlas.workingSize.height) return null;
     const kind = atlas.getPartMeta?.(ref)?.kind;
     if ((kind === 'label' || kind === 'text') && mask.every((value, i) => Boolean(value) === Boolean(target.alpha[i]))) continue;

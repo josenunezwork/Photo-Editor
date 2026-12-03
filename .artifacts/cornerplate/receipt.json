@@ -1,0 +1,253 @@
+{
+  "status": "blocked",
+  "reason": "Backdrop silhouette attachment regresses a qualified saved Look and restores a white contact strip on A03.",
+  "baseline": "c92001e3ad5cae629fa44158d745f974e37e2741",
+  "sourceCommit": "19c3946b12edcac96d42a8e8f192215123a2d86b",
+  "commits": [
+    "6c4f48623",
+    "19c3946b1"
+  ],
+  "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/cornerplate/offline-c92001e3a-1",
+  "imageSpendMicros": 0,
+  "liveSubmitted": false,
+  "baselineMetrics": {
+    "A03": {
+      "task": "A03",
+      "metrics": {
+        "plate": 6470,
+        "halo": 2246,
+        "coreDelta": 0,
+        "inkDelta": 0,
+        "holesDelta": 0,
+        "contactWhite": 1,
+        "sha256": "f028324ae2bf9e9fc97bc313265acd113aa3911db8a27913942197c64104900c"
+      },
+      "negated": {
+        "plate": 6470,
+        "halo": 4106,
+        "coreDelta": 0,
+        "inkDelta": 0,
+        "holesDelta": 0,
+        "contactWhite": 2764,
+        "sha256": "57dcac63702f6c84da93259d54ce1bbe8374ce39821b37ca88337a466ae83760"
+      }
+    },
+    "A01": {
+      "task": "A01",
+      "metrics": {
+        "plate": 7074,
+        "halo": 6372,
+        "coreDelta": 0,
+        "inkDelta": 0,
+        "holesDelta": 0,
+        "contactWhite": 527,
+        "sha256": "fa0caf750fd5892816a2bb2b0a9faecbbbccaebd5b68720f0ecf5f978a9415a1"
+      },
+      "negated": null
+    },
+    "P01": {
+      "task": "P01",
+      "metrics": {
+        "plate": 4967,
+        "halo": 4044,
+        "coreDelta": 224936,
+        "inkDelta": 0,
+        "holesDelta": 0,
+        "contactWhite": 1698,
+        "sha256": "0e75dbbe257cc42327ceaf241024bb1f008c11af373982dd5838be50f1c98f0a"
+      },
+      "negated": null
+    }
+  },
+  "candidateMetrics": {
+    "A03": {
+      "task": "A03",
+      "metrics": {
+        "plate": 0,
+        "halo": 263,
+        "coreDelta": 0,
+        "inkDelta": 0,
+        "holesDelta": 0,
+        "contactWhite": 2764,
+        "outsideWrites": 0,
+        "sha256": "9f6c0bcad8549a0b40fad416907fa3a18f0fdea92f036b58f4e62303beaf1582"
+      },
+      "negated": {
+        "plate": 0,
+        "halo": 706,
+        "coreDelta": 0,
+        "inkDelta": 0,
+        "holesDelta": 0,
+        "contactWhite": 2764,
+        "outsideWrites": 0,
+        "sha256": "ac498144c75c6d154c2c99e8bc9fc083cebde5c5e9272543fec93ceb10f3648f"
+      }
+    },
+    "A01": {
+      "task": "A01",
+      "metrics": {
+        "plate": 7074,
+        "halo": 6372,
+        "coreDelta": 0,
+        "inkDelta": 0,
+        "holesDelta": 0,
+        "contactWhite": 527,
+        "outsideWrites": 0,
+        "sha256": "fa0caf750fd5892816a2bb2b0a9faecbbbccaebd5b68720f0ecf5f978a9415a1"
+      },
+      "negated": null
+    },
+    "P01": {
+      "task": "P01",
+      "metrics": {
+        "plate": 4967,
+        "halo": 4044,
+        "coreDelta": 224936,
+        "inkDelta": 0,
+        "holesDelta": 0,
+        "contactWhite": 1698,
+        "outsideWrites": 0,
+        "sha256": "0e75dbbe257cc42327ceaf241024bb1f008c11af373982dd5838be50f1c98f0a"
+      },
+      "negated": null
+    }
+  },
+  "plateOnlyMetrics": {
+    "A03": {
+      "task": "A03",
+      "metrics": {
+        "plate": 0,
+        "halo": 2246,
+        "coreDelta": 0,
+        "inkDelta": 0,
+        "holesDelta": 0,
+        "contactWhite": 1,
+        "sha256": "cc6e3deca8f0c5103aab50bdacf41febf314c12c062896c08a2a749177d61843"
+      },
+      "negated": {
+        "plate": 0,
+        "halo": 4106,
+        "coreDelta": 0,
+        "inkDelta": 0,
+        "holesDelta": 0,
+        "contactWhite": 2764,
+        "sha256": "51075a14ad86ca8edfccda8653f93c585ee473f167f104b6278ce2e0d22b59a3"
+      }
+    },
+    "A01": {
+      "task": "A01",
+      "metrics": {
+        "plate": 7074,
+        "halo": 6372,
+        "coreDelta": 0,
+        "inkDelta": 0,
+        "holesDelta": 0,
+        "contactWhite": 527,
+        "sha256": "fa0caf750fd5892816a2bb2b0a9faecbbbccaebd5b68720f0ecf5f978a9415a1"
+      },
+      "negated": null
+    },
+    "P01": {
+      "task": "P01",
+      "metrics": {
+        "plate": 4967,
+        "halo": 4044,
+        "coreDelta": 224936,
+        "inkDelta": 0,
+        "holesDelta": 0,
+        "contactWhite": 1698,
+        "sha256": "0e75dbbe257cc42327ceaf241024bb1f008c11af373982dd5838be50f1c98f0a"
+      },
+      "negated": null
+    }
+  },
+  "gate": {
+    "typecheck": 0,
+    "typecheckScripts": 0,
+    "targetedFiles": 5,
+    "targetedPassed": 67,
+    "finalReplayPassed": 3,
+    "policyFilesPassed": 205,
+    "policyFilesFailed": 1,
+    "policyTestsPassed": 2844,
+    "policyTestsFailed": 1,
+    "policyTestsSkipped": 5,
+    "packingPassed": 11,
+    "packingSkipped": 14,
+    "acceptedWorseZero": false,
+    "nonBackdropControlsByteIdentical": [
+      "A01",
+      "P01"
+    ],
+    "a03OutsideWrites": 0,
+    "a03ProductCoreDamage": 0,
+    "a03InkDamage": 0,
+    "a03EnclosedArtworkDamage": 0
+  },
+  "failedSpec": {
+    "file": "scripts/generalImageWorker/service.planInputs.process.test.ts",
+    "line": 258,
+    "expected": "ready",
+    "actual": "partial",
+    "candidateAlone": {
+      "passed": 1,
+      "failed": 1
+    },
+    "baselineAlone": {
+      "passed": 2,
+      "failed": 0
+    },
+    "plateOnly": {
+      "passed": 2,
+      "failed": 0
+    },
+    "finding": "Measured minimum subject margin is 6 px instead of the requested 13 px (\u00b14 px)."
+  },
+  "mutationTests": {
+    "rawMarkCore": {
+      "failed": 2,
+      "symptom": "enclosed white changes from 255 to 238"
+    },
+    "zeroCoreLock": {
+      "failed": 2,
+      "nativeCoreChangedPixels": 768
+    }
+  },
+  "counters": {
+    "a03HolesPathCalls": 5,
+    "a03HolesComputed": 1,
+    "a03BackdropAttachments": 1,
+    "a03CoreLockCalls": 2,
+    "syntheticBackdropAccepted": 3,
+    "syntheticBackdropRejected": 9
+  },
+  "browser": {
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "errors": [],
+    "clicks": 3,
+    "keyboardActions": 1,
+    "surface": "deterministic saved-output comparison; not editor Keep/Undo",
+    "photo": {
+      "width": 1000,
+      "height": 1000
+    }
+  },
+  "addedModelCalls": 0,
+  "latencyMeasured": false,
+  "newPackedWorkerBytes": 0,
+  "notVerified": [
+    "52-case replay",
+    "fresh held-out qualification",
+    "12 MP photo appearance",
+    "editor browser Keep/Undo",
+    "default-route live behavior",
+    "full integrator gate"
+  ],
+  "decisions": [
+    "Project inverted protection with projectWriteScope to retain fractional footprint coverage.",
+    "No shadow semantics changed: exact plan forbids dropping contact-shadow; combined card remains unqualified."
+  ]
+}
