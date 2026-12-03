@@ -1201,6 +1201,8 @@ function selectContainedSolidBodyFromLocal(
   const keptIds = new Set<number>();
   let adversarialRejected = 0;
   let borderRejectedPixels = 0;
+  let retryId = 0;
+  let retryOverlap = 0;
 
   for (const component of components) {
     if (component.pixels < 128) {
@@ -1230,14 +1232,19 @@ function selectContainedSolidBodyFromLocal(
     const fits = retryMaxPixels === undefined
       ? !borderFailed && borderHits / component.pixels <= 0.05
       : borderHits === 0 && fillRatio >= 0.85 && component.pixels <= retryMaxPixels;
-    if (overlapsStroke && fits) {
-      keptIds.add(component.id);
-    } else {
+    if (!overlapsStroke || !fits) {
       adversarialRejected++;
       if (overlapsStroke && borderFailed) borderRejectedPixels = Math.max(borderRejectedPixels, component.pixels);
+    } else if (retryMaxPixels === undefined) {
+      keptIds.add(component.id);
+    } else if (twinOverlap > retryOverlap) {
+      retryId = component.id;
+      retryOverlap = twinOverlap;
     }
   }
 
+  // The retry's size bound applies to the whole accepted body, so keep a single component.
+  if (retryOverlap > 0) keptIds.add(retryId);
   if (keptIds.size === 0) return { result: null, borderRejectedPixels };
   const keptLocal = new Uint8Array(bw * bh);
   for (let i = 0; i < keptLocal.length; i++) {
@@ -1315,21 +1322,34 @@ export function extractContainedSolidBodyCore(
   ringPad?: number,
 ): ContainedSolidBodyResult | null {
   if (box.width < 3 || box.height < 3 || totalCompPixels <= 0) return null;
+  return selectSolidBody(compCore, twinCore, width, height, box, totalCompPixels, source, ringPad).result;
+}
+
+function selectSolidBody(
+  compCore: Uint8Array,
+  twinCore: Uint8Array,
+  width: number,
+  height: number,
+  box: ScenePixelBox,
+  totalCompPixels: number,
+  source?: RgbaImage,
+  ringPad?: number,
+): { readonly result: ContainedSolidBodyResult | null; readonly novelRejected: number; readonly contrastRejected: number } {
+  let novelRejected = 0;
   if (source) {
     const novelLocal = buildSurroundNovelLocalMask(source, box, ringPad ?? solidBodyRingPad(box));
-    const { result } = selectContainedSolidBodyFromLocal(novelLocal, twinCore, width, height, box, 128, true);
-    if (result) return result;
+    const novel = selectContainedSolidBodyFromLocal(novelLocal, twinCore, width, height, box, 128, true);
+    if (novel.result) return { result: novel.result, novelRejected: 0, contrastRejected: 0 };
+    novelRejected = novel.borderRejectedPixels;
   }
-  return selectContrastSolidBody(compCore, twinCore, width, height, box, totalCompPixels).result;
+  const contrast = selectContrastSolidBody(compCore, twinCore, width, height, box, totalCompPixels);
+  return { result: contrast.result, novelRejected, contrastRejected: contrast.borderRejectedPixels };
 }
 
 export interface SurroundContrastMarkCounters {
   executedCount: number;
   tightSeedReached: number;
   tightSeedTriggered: number;
-  chromaticPruneReached: number;
-  chromaticPruneTriggered: number;
-  chromaticPrunedPixels: number;
 }
 
 /**
@@ -1567,7 +1587,8 @@ export function extractSurroundContrastMarkMask(
         if (!protectedPixels || protectedPixels[index]! < 128) core[index] = body.core[index]!;
       }
     }
-    const rebuilt = buildScopedMask(core, 2, protectedPixels);
+    // At a tight seed, the extra collar can overwrite product detail visible outside a rounded corner.
+    const rebuilt = buildScopedMask(core, 0, protectedPixels);
     if (rebuilt && counters) counters.tightSeedTriggered++;
     return rebuilt;
   };
@@ -1577,13 +1598,10 @@ export function extractSurroundContrastMarkMask(
       return { mask: twinRail.alpha, core: twinRail.core, bounds: twinRail.bounds };
     }
     if (compFlooded) {
-      const novelLocal = buildSurroundNovelLocalMask(source, box, ringPad);
-      const novel = selectContainedSolidBodyFromLocal(novelLocal, twinRail.core, width, height, box, 128, true);
-      if (novel.result) return buildScopedMask(novel.result.core, 2);
-      const contrast = selectContrastSolidBody(comp.core, twinRail.core, width, height, box, compStats!.pixels);
-      if (contrast.result) return buildScopedMask(contrast.result.core, 2);
-      if (novel.borderRejectedPixels || contrast.borderRejectedPixels) {
-        const retried = retrySolidBody(twinRail.core, novel.borderRejectedPixels, contrast.borderRejectedPixels);
+      const solid = selectSolidBody(comp.core, twinRail.core, width, height, box, compStats!.pixels, source, ringPad);
+      if (solid.result) return buildScopedMask(solid.result.core, 2);
+      if (solid.novelRejected || solid.contrastRejected) {
+        const retried = retrySolidBody(twinRail.core, solid.novelRejected, solid.contrastRejected);
         if (retried) return retried;
       }
       return { mask: twinRail.alpha, core: twinRail.core, bounds: twinRail.bounds };
