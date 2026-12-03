@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "1882d5fbb03ad9edbceab44d312727c0b9a96f52",
-  "editorRevision": "1882d5fbb03ad9edbceab44d312727c0b9a96f52",
+  "qualifiedBase": "cd23ca47234c50bc34efedb0e99a0245b6a01c1d",
+  "editorRevision": "cd23ca47234c50bc34efedb0e99a0245b6a01c1d",
   "files": [
     {
       "path": "index.html",
@@ -2660,6 +2660,11 @@
       "bytes": 35722
     },
     {
+      "path": "src/automationRuntime/generalImage/catalogueFramePlacement.ts",
+      "sha256": "ca2f0fd757feccd64aaa71372ec876ca91c0c1470432954e21b21bcf6faa43d6",
+      "bytes": 3870
+    },
+    {
       "path": "src/automationRuntime/generalImage/generalImageActiveItemSlots.ts",
       "sha256": "7c15ab29c1ecf6302c12f5912f0074868f2d800a4115b4946482c4ad7d4c0d54",
       "bytes": 1215
@@ -2931,8 +2936,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.ts",
-      "sha256": "ed5721694252448fa854fdc0eee37abc6cdcea66b832f55e86554f9d26ee52c8",
-      "bytes": 234127
+      "sha256": "0354be5be9525d9fe816aaa18fed6c80522bccc926c6248bc9416592abb51f90",
+      "bytes": 234643
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.unionPaid.fixture.ts",
