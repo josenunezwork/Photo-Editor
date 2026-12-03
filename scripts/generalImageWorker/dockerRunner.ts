@@ -182,7 +182,7 @@ export class GeneralImageDockerRunner {
   private readonly spawn: GeneralImageSpawn;
   private readonly jobs = new Map<string, RunningJob>();
   private readonly idle = new Map<string, IdleLayerSource>();
-  private readonly recycling = new Map<RunningJob, Promise<void>>();
+  private readonly recycling = new Map<RunningJob, Promise<number | null>>();
   private peakIdle = 0;
   private initialization: Promise<void> | null = null;
   private resolvedImage: string | null = null;
@@ -277,11 +277,9 @@ export class GeneralImageDockerRunner {
     const { job, channel, limit } = attached;
     this.jobs.delete(job.name);
     const key = `${job.taskId}:${limit}`;
-    // Concurrent source requests can finish with the same key. Keep the existing lease available.
-    if (this.idle.has(key)) {
-      this.recycleIdle(attached);
-      return;
-    }
+    // Concurrent requests can finish with the same key. Keep the recently used container.
+    const previous = this.takeIdle(key);
+    if (previous) this.recycleIdle(previous);
     if (this.idle.size >= this.maxIdleContainers) {
       const oldest = this.idle.keys().next().value!;
       this.recycleIdle(this.takeIdle(oldest)!);
@@ -323,6 +321,7 @@ export class GeneralImageDockerRunner {
     let attached = null as AttachedLayerSource | null;
     let deadline: ReturnType<typeof setTimeout> | undefined;
     let timedOut = false;
+    let cancelled = false;
     let canReuse = false;
     let ranFrame = false;
     let peakMemoryBytes: number | null = null;
@@ -344,7 +343,7 @@ export class GeneralImageDockerRunner {
     };
     const checkActive = () => {
       signal.throwIfAborted();
-      if (job?.cancelled) throw new GeneralImageExperimentCancelledError();
+      if (cancelled || job?.cancelled) throw new GeneralImageExperimentCancelledError();
       if (this.quarantined) throw new GeneralImageRuntimeUnavailableError();
     };
     const finishJob = (finished: RunningJob) => {
@@ -364,6 +363,7 @@ export class GeneralImageDockerRunner {
         leaseStderrStart = 0;
         if (finished.cleanupError) cause = 'cleanup-uncertain';
         else if (finished.cancelled && !timedOut && cause !== 'output-limit') cause = 'cancelled';
+        cancelled ||= finished.cancelled;
         finishJob(finished);
         job = null;
         attached = null;
@@ -378,7 +378,7 @@ export class GeneralImageDockerRunner {
         leaseStderrStart = warm.channel.stderrBytes();
         this.jobs.set(job.name, job);
         warm.channel.onLimit(onLimit);
-        return 'gimpshop-binary-v1';
+        return { lease: warm, greeting: 'gimpshop-binary-v1' };
       }
       const trial = this.addJob(taskId);
       job = trial;
@@ -400,11 +400,12 @@ export class GeneralImageDockerRunner {
       checkActive();
       dockerProcesses++;
       const child = this.spawn(this.dockerCommand, ['--host', `unix://${this.dockerSocket}`, 'start', '--attach', '--interactive', trial.containerId]);
-      attached = { job: trial, channel: openFramedChannel(child, onLimit), limit, frames: 0 };
+      const lease = { job: trial, channel: openFramedChannel(child, onLimit), limit, frames: 0 };
+      attached = lease;
       arm(CLI_TIMEOUT);
       const greeting = await attached.channel.next();
       clearTimeout(deadline);
-      return greeting;
+      return { lease, greeting };
     };
     const run: RunExperiment = async (value, requestSignal) => {
       const request = parseGeneralImageExperimentRequest(value);
@@ -419,13 +420,11 @@ export class GeneralImageDockerRunner {
       const limit = pixels >= 2_097_152 || request.program.includes('inpaint_local_region')
         ? this.heavyMemoryBytes : GENERAL_IMAGE_DOCKER_LIMITS.memoryBytes;
       if (attached && (attached.limit !== limit || !canReuse || attached.channel.isClosed())) {
-        const previous = job;
         await recycle();
-        if (previous?.cancelled) throw new GeneralImageExperimentCancelledError();
         checkActive();
       }
       if (!attached) {
-        const greeting = await attach(limit);
+        const { lease, greeting } = await attach(limit);
         if (timedOut) {
           cause = 'deadline';
           return { kind: 'refused', diagnostic: { stage: 'runtime', code: 'deadline', exceptionClass: null, programLine: null } };
@@ -434,16 +433,19 @@ export class GeneralImageDockerRunner {
         if (greeting === 'gimpshop-legacy') {
           cause = 'legacy-transport';
           this.legacyImage = true;
-          await this.cleanup(job!);
-          finishJob(job!);
+          await this.cleanup(lease.job);
+          finishJob(lease.job);
+          dockerProcesses += lease.job.cleanupProcesses;
           job = null;
-          await attached?.channel.close();
+          await lease.channel.close();
+          stderrBytes += lease.channel.stderrBytes();
           attached = null;
           return await this.experiment(request, signal);
         }
-        if (greeting !== 'gimpshop-binary-v1' || !attached || attached.channel.isClosed()) {
+        if (greeting !== 'gimpshop-binary-v1' || lease.channel.isClosed()) {
           throw new GeneralImageRuntimeUnavailableError();
         }
+        attached = lease;
       }
       const lease = attached;
       // The service limits the entire fill. A worker-owned tile gets the local compute

@@ -463,6 +463,25 @@ describe('isolated Docker lifecycle', () => {
     expect(fake.frames).toHaveLength(33);
     await runner.drain();
   });
+  it('does not restart a session cancelled while its 32nd frame container is being removed', async () => {
+    vi.useFakeTimers();
+    const fake = fakeDocker({ framed: true, holdRemoval: true });
+    const runner = new GeneralImageDockerRunner({ spawn: fake.spawn });
+    const { signal } = new AbortController();
+    for (let i = 0; i < 31; i++) await runSource(runner);
+    const pending = runner.withLayerSourceSession(input.taskId, signal, async run => {
+      await run(input, signal);
+      await run(input, signal);
+    });
+    const refuses = expect(pending).rejects.toMatchObject({ name: 'GeneralImageExperimentCancelledError' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fake.commands('rm')).toHaveLength(1);
+    const stopped = runner.cancel(input.taskId);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await Promise.all([stopped, refuses]);
+    expect(fake.commands('create')).toHaveLength(1);
+    expect(fake.containers.size).toBe(0);
+  });
   it('logs both requests and counts zero Docker processes for leased reuse', async () => {
     const fake = fakeDocker({ framed: true });
     const runner = new GeneralImageDockerRunner({ spawn: fake.spawn });
