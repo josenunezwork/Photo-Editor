@@ -1,5 +1,6 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { classifyCriticVerdict } from './criticVerdict';
 import type { EvalCliProcessObservation } from './processObservation';
 import { evalTaskSet } from './taskSets';
 import { loadEvalTaskSelection } from './tasks';
@@ -94,11 +95,11 @@ export function summarizeFailures(receipts: readonly EvalTaskRunRecord[], log: s
   };
 }
 
-function summarizeAgreement(trials: readonly Trial[]) {
+export function summarizeAgreement(trials: readonly Pick<Trial, 'receipt'>[]) {
   const judgedReady = trials.filter(({ receipt }) => ready(receipt) && judge(receipt));
   const reviewed = judgedReady.flatMap(({ receipt }) => {
-    const turn = receipt!.plannerTurns.filter(turn => turn.role === 'critic' && turn.verdict != null).at(-1);
-    return turn ? [{ accepted: turn.verdict === 'accept', passed: judge(receipt)!.overallPass }] : [];
+    const verdict = classifyCriticVerdict(receipt!);
+    return verdict === 'none' ? [] : [{ accepted: verdict === 'accept', passed: judge(receipt)!.overallPass }];
   });
   return {
     readyAndPassed: judgedReady.filter(({ receipt }) => judge(receipt)?.overallPass).length,
