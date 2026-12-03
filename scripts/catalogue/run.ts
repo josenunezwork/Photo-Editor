@@ -22,7 +22,7 @@ import type { Options, RoleCatalogueOptions } from './args';
 import { startSupervisedCatalogueEditorSession, type CatalogueEditorSession } from './editorSession';
 import { canonical, cpuSeparationImplementation, decodedToneCaptureIdentity, hash, listingRenderDigest, parseListings, planImages, selectImages, shouldResume, type CatalogueRenderIdentity, type Listing, type PlannedImage } from './identity';
 import { heroSpecWarnings, mergeHeroSpec, readHeroSpec, type HeroSpecReport } from './heroSpec';
-import { createPrepareMarkGuard, isPrepareMarkFinding, type PrepareMarkFinding } from './prepareMarkGuard';
+import { createPrepareMarkGuard, isPrepareMarkFinding, PREPARE_MARK_CLEAN_REVISION, type CleanSourceResult, type PrepareMarkFinding } from './prepareMarkGuard';
 import { preflight } from './preflight';
 import { consistency, imageSummary, manifestCsv, summary, type ExceptionRow, type ImageRow, type Manifest, type OutputRow } from './report';
 import { CatalogueUsageError, parseSpec, reviewsAspectVariantsSeparately, type PresentationSpec } from './spec';
@@ -78,6 +78,7 @@ function identityFor(
   spec: PresentationSpec, specSha256: string, listingRenderSha256: string,
   profile: { toneMode: string; toneLabels: { productGroup: string | null; comparableView?: string | null } | null; markSize: { width: number; height: number } | null; comparableViewApproval?: ComparableViewApproval },
   toneAdjustment: ImageToneAdjustment | null,
+  cleanedSourceSha256: string | null = null,
 ): CatalogueRenderIdentity {
   const separationRevision = spec.stages.separation !== 'editor' ? SEGMENTATION_REVISION
     : spec.mark && spec.mark.mode !== 'relative' && reviewsAspectVariantsSeparately(spec)
@@ -92,6 +93,8 @@ function identityFor(
     ...(spec.mark && (spec.mark.mode === 'relative'
       || (spec.stages.separation === 'editor' && reviewsAspectVariantsSeparately(spec)))
       ? { markClearance: 'artwork-alpha-v1' } : {}),
+    // Absent for uncleaned rows, so their fingerprints and exact resumes stay as they were.
+    ...(cleanedSourceSha256 ? { markCleanRevision: PREPARE_MARK_CLEAN_REVISION, cleanedSourceSha256 } : {}),
     sourceSha256,
     sourceError,
     specSha256,
@@ -323,6 +326,15 @@ function rowOcclusionCrop(assets: string, row: ImageRow): TriageOcclusionCrop | 
   };
 }
 
+/** The cleaned-source digest a row was rendered from, when its corner vendor mark was removed. */
+function cleanedSourceOf(row: ImageRow): string | null {
+  const removed = row.exceptions.find(entry => entry.stage === 'mark' && entry.reason === 'vendor-mark-removed' && !entry.blocking);
+  return removed && isRecord(removed.evidence) && typeof removed.evidence.cleanedSha256 === 'string' ? removed.evidence.cleanedSha256 : null;
+}
+
+const markFindingKey = (findings: readonly { stage: string; reason: string; blocking: boolean; evidence: unknown }[]) =>
+  canonical(findings.map(({ stage, reason, blocking, evidence }) => ({ stage, reason, blocking, evidence })));
+
 function exception(row: ImageRow, stage: string, reason: string, evidence: unknown, blocking = true): void {
   row.exceptions.push({ imageId: row.imageId, listingId: row.listingId, sourceImage: row.sourceImage, stage, reason, blocking, evidence });
 }
@@ -428,6 +440,7 @@ async function processRow(
   toneAdjustment: ImageToneAdjustment | null,
   cpuCheckpoint: StageContext['cpuCheckpoint'],
   sourceMarkFindings: readonly PrepareMarkFinding[],
+  cleanedSourceSha256: string | null,
 ): Promise<void> {
   const itemFeasibility = parseFeasibilityMetadata(item.image);
   const itemHardwareAudit = parseHardwareAuditMetadata(item.image);
@@ -455,7 +468,8 @@ async function processRow(
   const candidateAttempt = join(candidateRoot, attempt);
   await batchJson(work, 'attempt.json', { fingerprint: row.fingerprint });
   await mkdir(candidateAttempt);
-  const sourceFile = join(work, 'source' + extname(item.image.path).toLowerCase());
+  // A cleaned source is an in-memory PNG whatever the original format was.
+  const sourceFile = join(work, 'source' + (cleanedSourceSha256 ? '.png' : extname(item.image.path).toLowerCase()));
   await writeFile(sourceFile, source, { flag: 'wx' });
   let markFile: string | null = null;
   if (markBytes) {
@@ -472,6 +486,7 @@ async function processRow(
     spec: row.presentationSpec,
     markFile,
     sourceSha256: row.sourceSha256,
+    cleanedSourceSha256,
     editorSession,
     markSize,
     toneAdjustment,
@@ -501,7 +516,7 @@ async function processRow(
     if (!['.png', '.jpg', '.jpeg'].includes(extname(item.image.path).toLowerCase())) {
       throw new StageFailure('source', 'unsupported-extension', { supported: ['png', 'jpg', 'jpeg'] });
     }
-    for (const finding of sourceMarkFindings) exception(row, finding.stage, finding.reason, finding.evidence);
+    for (const finding of sourceMarkFindings) exception(row, finding.stage, finding.reason, finding.evidence, finding.blocking);
     const tone = builtinStages.tone.get(row.presentationSpec.stages.tone)!;
     const separation = builtinStages.separation.get(row.presentationSpec.stages.separation)!;
     const toned = await timed('tone', () => tone.run(sourceFile, context));
@@ -894,11 +909,11 @@ export async function runCatalogue(
   const toneMode = spec.stages.tone !== 'match' ? 'none' : options.hardwareTone ? 'hardware' : options.toneScope ?? 'product-groups';
   const legacyExact = RENDER_REVISION === 1 && toneMode === 'none';
   const identify = (item: PlannedImage, loaded: Awaited<ReturnType<typeof sourceFor>>, toneAdjustment: ImageToneAdjustment | null,
-    approval?: ComparableViewApproval) =>
+    approval?: ComparableViewApproval, cleanedSourceSha256: string | null = null) =>
     identityFor(item, loaded, spec, specSha256, listingRenderDigests.get(item.listing.id)!, {
       toneMode, toneLabels: toneMode === 'none' ? null : sampleLabels(item, approval), markSize,
       ...(approval ? { comparableViewApproval: approval } : {}),
-    }, toneAdjustment);
+    }, toneAdjustment, cleanedSourceSha256);
   const canReuse = async (item: PlannedImage, identity: CatalogueRenderIdentity, row: ImageRow | undefined): Promise<boolean> => {
     if (!row || !shouldResume(options.resume, options.only, item.listing.id, identity, row, legacyExact)) return false;
     if (!Array.isArray(row.outputs) || !row.outputs.length) return false;
@@ -958,7 +973,9 @@ export async function runCatalogue(
     for (const item of selected) {
       const source = await sourceFor(assets, item), previous = saved.find(row => row.imageId === item.id);
       const approval = verifyComparableView(views?.get(item.image.path), source.sourceSha256);
-      const reuse = toneMode === 'none' && previous && await canReuse(item, identify(item, source, null), previous);
+      // Dry runs do not decode; a release made from a cleaned copy of this exact file is checked under its recorded key.
+      const recordedClean = previous && previous.sourceSha256 === source.sourceSha256 ? cleanedSourceOf(previous) : null;
+      const reuse = toneMode === 'none' && previous && await canReuse(item, identify(item, source, null, undefined, recordedClean), previous);
       log(JSON.stringify({
         listingId: item.listing.id,
         imageId: item.id,
@@ -1034,6 +1051,54 @@ export async function runCatalogue(
       captureIdentities.set(sourceSha256, identity);
       return identity;
     };
+    // Learn the set's corner marks before tone planning, so tone samples and analyses read the cleaned sources.
+    const markGuardStart = performance.now();
+    const supportsMarkGuard = (path: string) => /\.(png|jpe?g)$/iu.test(path);
+    await markGuard.learn((async function* () {
+      for (const item of planned) {
+        if (!supportsMarkGuard(item.image.path)) continue;
+        const { source } = await sourceFor(assets, item);
+        if (source) yield source;
+      }
+    })());
+    let markGuardMs = performance.now() - markGuardStart;
+    let markGuardChecks = 0;
+    const NOT_CLEANED: CleanSourceResult = { bytes: null, cleanedSha256: null, finding: null, findings: [] };
+    const cleanMark = async (source: Buffer | null, path: string): Promise<CleanSourceResult> => {
+      if (!source || !supportsMarkGuard(path)) return NOT_CLEANED;
+      const start = performance.now();
+      const result = await markGuard.cleanSource(source);
+      markGuardChecks++;
+      markGuardMs += performance.now() - start;
+      return result;
+    };
+    // Tone planning cleans each source once; row processing takes that result back while the file is unchanged.
+    const MAX_HELD_CLEANED_BYTES = 256 * 1024 ** 2;
+    const plannedCleans = new Map<string, { sourceSha256: string; result: CleanSourceResult }>();
+    let heldCleanedBytes = 0;
+    const cleanForTone = async (item: PlannedImage, source: Buffer, sourceSha256: string) => {
+      const result = await cleanMark(source, item.image.path);
+      const size = result.bytes?.byteLength ?? 0;
+      if (heldCleanedBytes + size <= MAX_HELD_CLEANED_BYTES) {
+        plannedCleans.set(item.id, { sourceSha256, result });
+        heldCleanedBytes += size;
+      }
+      return {
+        bytes: result.bytes ?? source,
+        sha256: result.cleanedSha256 ?? sourceSha256,
+        fileName: result.bytes ? basename(item.image.path).replace(/\.[^.]+$/u, '') + '.png' : basename(item.image.path),
+      };
+    };
+    const cleanForRow = async (item: PlannedImage, source: Buffer | null, sourceSha256: string | null) => {
+      const kept = plannedCleans.get(item.id);
+      if (kept) {
+        plannedCleans.delete(item.id);
+        heldCleanedBytes -= kept.result.bytes?.byteLength ?? 0;
+        if (kept.sourceSha256 === sourceSha256) return kept.result;
+      }
+      return cleanMark(source, item.image.path);
+    };
+
     let eligiblePairs = 0;
     if (options.hardwareTone) {
       const samples: AnchorToneSample[] = [];
@@ -1045,21 +1110,22 @@ export async function runCatalogue(
         let evidence = NO_HARDWARE_EVIDENCE;
         let captureIdentity: string | undefined;
         if (loaded.source && loaded.sourceSha256 && /\.(png|jpe?g)$/iu.test(item.image.path)) {
+          const effective = await cleanForTone(item, loaded.source, loaded.sourceSha256);
           if (editorSession) {
             try {
-              const analyzed = await editorSession.analyzeSource({ bytes: loaded.source, fileName: basename(item.image.path),
-                cacheKey: loaded.sourceSha256, hardwareTone: true });
+              const analyzed = await editorSession.analyzeSource({ bytes: effective.bytes, fileName: effective.fileName,
+                cacheKey: effective.sha256, hardwareTone: true });
               evidence = analyzed.anchorEvidence ?? NO_HARDWARE_EVIDENCE;
-              captureIdentity = captureIdentityFor(loaded.source, loaded.sourceSha256);
+              captureIdentity = captureIdentityFor(effective.bytes, effective.sha256);
             } catch {
               // Row processing reports undecodable images and failed cutouts.
             }
           } else {
-            const decoded = decodeSource(loaded.source);
+            const decoded = decodeSource(effective.bytes);
             if (decoded.ok) {
               evidence = measureHardwareTone(decoded.source);
-              captureIdentity = captureIdentities.get(loaded.sourceSha256) ?? decodedToneCaptureIdentity(decoded.source);
-              captureIdentities.set(loaded.sourceSha256, captureIdentity);
+              captureIdentity = captureIdentities.get(effective.sha256) ?? decodedToneCaptureIdentity(decoded.source);
+              captureIdentities.set(effective.sha256, captureIdentity);
             }
           }
         }
@@ -1091,14 +1157,15 @@ export async function runCatalogue(
         if (views) toneSourceHashes.set(item.id, loaded.sourceSha256);
         if (!loaded.source || loaded.sourceError || !loaded.sourceSha256) continue;
         const tAnalyze0 = performance.now();
+        const effective = await cleanForTone(item, loaded.source, loaded.sourceSha256);
         try {
           const analyzed = await editorSession.analyzeSource({
-            bytes: loaded.source,
-            fileName: basename(item.image.path),
-            cacheKey: loaded.sourceSha256,
+            bytes: effective.bytes,
+            fileName: effective.fileName,
+            cacheKey: effective.sha256,
           });
           samples.push({ ...analyzed.toneSample, id: item.id, ...sampleLabels(item, approval),
-            captureIdentity: captureIdentityFor(loaded.source, loaded.sourceSha256) });
+            captureIdentity: captureIdentityFor(effective.bytes, effective.sha256) });
           toneSourceHashes.set(item.id, loaded.sourceSha256);
           tonePassMs.set(item.id, performance.now() - tAnalyze0);
         } catch {
@@ -1159,34 +1226,15 @@ export async function runCatalogue(
       await atomic(root, 'summary.json', imageSummary(currentRows(), selected.length, skipped));
     };
 
-    const markGuardStart = performance.now();
-    const supportsMarkGuard = (path: string) => /\.(png|jpe?g)$/iu.test(path);
-    await markGuard.learn((async function* () {
-      for (const item of planned) {
-        if (!supportsMarkGuard(item.image.path)) continue;
-        const { source } = await sourceFor(assets, item);
-        if (source) yield source;
-      }
-    })());
-    let markGuardMs = performance.now() - markGuardStart;
-    let markGuardChecks = 0;
-    const inspectMark = async (source: Buffer | null, path: string) => {
-      if (!source || !supportsMarkGuard(path)) return [];
-      const start = performance.now();
-      const findings = await markGuard.inspect(source);
-      markGuardChecks++;
-      markGuardMs += performance.now() - start;
-      return findings;
-    };
 
     for (const item of selected) {
       const start = performance.now();
       const loaded = await sourceFor(assets, item);
       const { source, sourceError, sourceSha256 } = loaded;
-      const markFindings = await inspectMark(source, item.image.path);
-      const expectedMarkFindings = canonical(markFindings);
-      const hasCurrentMarkFindings = (row: ImageRow) => canonical(row.exceptions.filter(isPrepareMarkFinding)
-        .map(({ stage, reason, evidence }) => ({ stage, reason, evidence }))) === expectedMarkFindings;
+      const cleaned = await cleanForRow(item, source, sourceSha256);
+      const markFindings = cleaned.findings;
+      const expectedMarkFindings = markFindingKey(markFindings);
+      const hasCurrentMarkFindings = (row: ImageRow) => markFindingKey(row.exceptions.filter(isPrepareMarkFinding)) === expectedMarkFindings;
       let approval = toneApprovals.get(item.id) ?? bindToneSource(item, sourceSha256);
       if (toneSourceHashes.has(item.id) && sourceSha256 !== toneSourceHashes.get(item.id)) {
         if (!approval) {
@@ -1197,7 +1245,7 @@ export async function runCatalogue(
         toneAdjustments.delete(item.id);
       }
       const itemToneAdj = toneAdjustments.get(item.id) ?? null;
-      const identity = identify(item, loaded, itemToneAdj, approval);
+      const identity = identify(item, loaded, itemToneAdj, approval, cleaned.cleanedSha256);
       const previous = rows.get(item.id);
       let row = await recoverAttempt(root, item.id, async completed => completed.evidenceDirectory !== previous?.evidenceDirectory
         && completed.fingerprint === identity.fingerprint && hasCurrentMarkFindings(completed) && canReuse(item, identity, completed));
@@ -1222,7 +1270,10 @@ export async function runCatalogue(
         }
         const preToneMs = tonePassMs.get(item.id) ?? 0;
         if (preToneMs > 0) row.timingsMs.tone = preToneMs;
-        await processRow(item, row, source, sourceError, root, markBytes, ready.mark, markBinding, editorSession, itemToneAdj, cpuCheckpoint, markFindings);
+        // The row keeps the original file digest; only the rendered source is the cleaned copy.
+        const rendered = cleaned.bytes ? Buffer.from(cleaned.bytes.buffer, cleaned.bytes.byteOffset, cleaned.bytes.byteLength) : source;
+        await processRow(item, row, rendered, sourceError, root, markBytes, ready.mark, markBinding, editorSession, itemToneAdj, cpuCheckpoint,
+          markFindings, cleaned.cleanedSha256);
         row.timingsMs.total = performance.now() - start + preToneMs;
         if (row.evidenceDirectory) await batchJson(root, join(row.evidenceDirectory, 'row.json'), row);
       }
@@ -1247,11 +1298,19 @@ export async function runCatalogue(
       const row = rows.get(item.id);
       if (selectedIds.has(item.id) || !row?.approvedForRelease) continue;
       const { source, sourceSha256 } = await sourceFor(assets, item);
-      const findings = sourceSha256 === row.sourceSha256
-        ? await inspectMark(source, item.image.path)
-        : [{ stage: 'qc', reason: 'source-mark-check-unavailable', evidence: 'source-changed-since-release' }];
-      if (!findings.length) continue;
-      for (const finding of findings) exception(row, finding.stage, finding.reason, finding.evidence);
+      let findings: readonly PrepareMarkFinding[];
+      if (sourceSha256 !== row.sourceSha256) {
+        findings = [{ stage: 'qc', reason: 'source-mark-check-unavailable', blocking: true, evidence: 'source-changed-since-release' }];
+      } else {
+        const cleaned = await cleanMark(source, item.image.path);
+        if (!cleaned.findings.length || (cleaned.cleanedSha256 && cleanedSourceOf(row) === cleaned.cleanedSha256)) continue;
+        // A release rendered before this clean still shows the mark, so it is held rather than relabelled.
+        findings = cleaned.cleanedSha256
+          ? [{ ...cleaned.finding!, reason: 'vendor-mark-present', blocking: true,
+            evidence: { ...(isRecord(cleaned.finding!.evidence) ? cleaned.finding!.evidence : {}), retained: 'output-predates-clean' } }]
+          : cleaned.findings;
+      }
+      for (const finding of findings) exception(row, finding.stage, finding.reason, finding.evidence, finding.blocking);
       row.status = 'held';
       row.approvedForRelease = false;
       row.tierVerdicts = { marketplaceCard: 'held', strictNative: 'held' };
