@@ -1903,7 +1903,7 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     expect(noMark.receipt.outputPixelDigest).toBe('faa1bad48e1d1c155ad7b928437c8cd78e6a00303d3f8a1e0a1eca9ad5c03b77');
     expect(legacyMark.receipt.outputPixelDigest).toBe('c583b442267cd7a94a3f7bea81bf28a5adacd86d495476e5fb2ca0924869c313');
 
-    // Under logos: replace on an UNMARKED photo from a set that learned a logo, main's scale-first band still applies.
+    // A replacement added to an unmarked photo uses the scale-first band.
     const unmarkedEvidence = await buildLocalMethodMarkEvidence(unmarkedTall, markSet);
     const resReplaceUnmarked = await runLocalMethod(mk({ policy: 'replace', mark: replacementMark }), { ...unmarkedTall, markEvidence: unmarkedEvidence });
     expect(resReplaceUnmarked.status).toBe('checks-passed');
@@ -1912,7 +1912,7 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
       expect(centerX).toBeLessThan(150);
     }
 
-    // Under logos: replace on a MARKED photo (verified mark actually cleared), vertical clearance keeps horizontal centring.
+    // Clearing a verified mark before replacement still prefers vertical clearance.
     const resReplaceMarked = await runLocalMethod(mk({ policy: 'replace', mark: replacementMark }), { ...markedTall, markEvidence });
     expect(resReplaceMarked.status).toBe('checks-passed');
     if (resReplaceMarked.status === 'checks-passed') {
@@ -1920,7 +1920,47 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
       expect(Math.abs(centerX - 160)).toBeLessThanOrEqual(1);
     }
 
-  });
+    // Matching logo ink at the product edge still belongs to the product.
+    const ink = [20, 88, 156, 255];
+    const neighbour = { ...markedTall, rgba: original.slice() };
+    for (let y = 268; y < 280; y++) {
+      for (let x = 252; x < 260; x++) neighbour.rgba.set(ink, (y * 320 + x) * 4);
+    }
+    const enlargeFixture = (source: LocalMethodSource) => {
+      const width = source.width * 3, height = source.height * 3;
+      const rgba = new Uint8Array(width * height * 4);
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          const offset = (Math.floor(y / 3) * source.width + Math.floor(x / 3)) * 4;
+          rgba.set(source.rgba.subarray(offset, offset + 4), (y * width + x) * 4);
+        }
+      }
+      return { ...source, width, height, rgba };
+    };
+    const native = enlargeFixture(neighbour);
+    const nativeMarks = learnBrandMarks(samples.map(enlargeFixture));
+    const input = { ...native, markEvidence: await buildLocalMethodMarkEvidence(native, nativeMarks) };
+    const method = { ...current, artifact: { ...current.artifact, targetProfile: {
+      ...current.artifact.targetProfile, width: native.width, height: native.height,
+    } } };
+    const review = await runLocalMethod(method, input, {}, undefined, undefined, 'review');
+    if (review.status !== 'review-draft') throw new Error(`${review.status}: ${review.receipt.failures.join(', ')}`);
+    const kept = await finishLocalMethodReview(
+      review.candidate, review.receipt, method.artifact.checks as Parameters<typeof finishLocalMethodReview>[2], {},
+    );
+    if (kept.status !== 'checks-passed') throw new Error(kept.receipt.failures.join(', '));
+    expect(review.candidate.preview.width).toBeLessThan(kept.candidate.preview.width);
+    for (const candidate of [review.candidate, kept.candidate]) {
+      const { transform, preview } = candidate;
+      expect((transform.placedBox.left + transform.placedBox.right) / 2).toBeCloseTo(native.width / 2);
+      expect(candidate.mask[823 * native.width + 766]).toBe(255);
+      const previewScale = preview.width / native.width;
+      const x = Math.floor((766.5 * transform.scale + transform.translateX) * previewScale);
+      const y = Math.floor((823.5 * transform.scale + transform.translateY) * previewScale);
+      const offset = (y * preview.width + x) * 4;
+      expect([...preview.rgba.subarray(offset, offset + 4)]).toEqual(ink);
+    }
+  }, 15_000);
 
   it('pins real-photo exports for both explicit and implicit logo keep', async () => {
     const base = await whiteMethod();
