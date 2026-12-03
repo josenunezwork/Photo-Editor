@@ -654,6 +654,24 @@ describe('deterministic post-draft layer repair', () => {
     }
   });
 
+  it('returns null on the native grid when an unresolved non-paid finding leaves no local write', async () => {
+    const fixture = removalDraft();
+    const { execution, atlas } = await retainedRemovalDraft(fixture, true);
+    const originalRepair = surgeryModule.repairSurgicalDamage;
+    const spy = vi.spyOn(surgeryModule, 'repairSurgicalDamage').mockImplementationOnce(input => {
+      const result = originalRepair(input, { propose: () => null });
+      const finding = result.remaining[0] ?? { defectSubMask: input.authorizedWriteMask.slice() };
+      return { ...result, raster: input.draft, remaining: [finding] as typeof result.remaining, paidRepair: undefined };
+    });
+    try {
+      const result = await repairLayerProgramDraft(fixture.program, execution, atlas, [{ alpha: fixture.mask, size: fixture.size }]);
+      expect(spy).toHaveBeenCalledOnce();
+      expect(result).toBeNull();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('publishes byte-identical clean pixels when the native draft has no remaining findings', async () => {
     const fixture = removalDraft();
     const { execution, atlas } = await retainedRemovalDraft(fixture, true);

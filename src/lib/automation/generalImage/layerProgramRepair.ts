@@ -1394,16 +1394,21 @@ export async function repairLayerProgramDraft(
     ...(repaired.hardwareInventory ? { hardwareInventory: repaired.hardwareInventory } : {}),
     ...(repaired.throughInkRecoveredPixels ? { throughInkRecoveredPixels: repaired.throughInkRecoveredPixels } : {}),
   };
-  // An unresolved native finding has no working scope. Without a local write or paid evidence,
-  // a surgery result would suppress the removal fallback without providing a repair.
-  if (repaired.raster === crop) return native && finding && !paid ? null : { ...result, execution };
-
-  const nativeRoi = retainNativeRoi(size, roi, crop.data, repaired.raster, repaired.repairedMask);
-  const preview = native
-    ? previewNativeRoi({ ...patch.roi, roi: patch.roi, data: sliceDestinationRoi(raster, patch.roi) }, nativeRoi, raster, patch.alpha)
-    : repaired.raster;
-  return { ...result, execution: await appendSurgicalPatch(execution, patch.section, patch.roi, preview,
-    native ? new Uint8Array(patch.alpha.length) : repaired.repairedMask, nativeRoi, `$surgical:${layer.id}`) };
+  let next = execution;
+  if (repaired.raster !== crop) {
+    const nativeRoi = retainNativeRoi(size, roi, crop.data, repaired.raster, repaired.repairedMask);
+    const preview = native
+      ? previewNativeRoi({ ...patch.roi, roi: patch.roi, data: sliceDestinationRoi(raster, patch.roi) }, nativeRoi, raster, patch.alpha)
+      : repaired.raster;
+    next = await appendSurgicalPatch(execution, patch.section, patch.roi, preview,
+      native ? new Uint8Array(patch.alpha.length) : repaired.repairedMask, nativeRoi, `$surgical:${layer.id}`);
+  }
+  if (next !== execution) return { ...result, execution: next };
+  // An unresolved native finding has no working scope. Without a retained local write or paid
+  // evidence, a surgery result would suppress the removal fallback without providing a repair.
+  if (native && finding && !paid) return null;
+  // Nothing local was retained, so a paid repair starts from the draft Keep will replay.
+  return { ...result, ...(paid ? { paid: { ...paid, checkpoint: crop } } : {}), execution };
 }
 
 /**
@@ -1531,17 +1536,14 @@ async function appendSurgicalPatch(
   }
   const next = { ...raster, data };
   const outputDigest = await computeRasterDigest(next);
-  const changedPixels = nativeRoi.writes.reduce((count, value) => count + Number(Boolean(value)), 0);
-  const native = nativeRoi.sourceSize.width !== raster.width || nativeRoi.sourceSize.height !== raster.height;
-  // A real native write can round to zero on the preview grid and still needs to replay on Keep.
-  if (outputDigest === execution.outputDigest && (!native || !changedPixels)) return execution;
+  if (outputDigest === execution.outputDigest) return execution;
   // Synthetic trace IDs never go on the wire or replace the planned layer.
   return {
     ...execution, raster: next, outputDigest,
     traces: [...execution.traces, {
       layerId, section, kind: 'patch', parentDigest: execution.outputDigest, outputDigest,
       layerHash: outputDigest, roi: previewRoi, fromCache: false, matteReliable: true,
-      changedPixels, outsideMatteMaxDelta: 0,
+      changedPixels: nativeRoi.writes.reduce((count, value) => count + Number(Boolean(value)), 0), outsideMatteMaxDelta: 0,
     }],
     retainedPatches: [...execution.retainedPatches, {
       layerId, section, roi: previewRoi, sourceSize: { width: raster.width, height: raster.height }, patch: preview, workingSource: null,
