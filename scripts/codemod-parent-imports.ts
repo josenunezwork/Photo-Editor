@@ -1,5 +1,6 @@
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { basename, posix, relative, resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { lstatSync, readFileSync, writeFileSync } from 'node:fs';
+import { basename, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import ts from 'typescript';
@@ -175,15 +176,26 @@ export function rewriteParentImportSpecifiers(
   return { changes, retained, source: rewritten };
 }
 
-function sourceFiles(directory: string): string[] {
-  if (!existsSync(directory)) return [];
-  const files: string[] = [];
-  for (const entry of readdirSync(directory, { withFileTypes: true })) {
-    const path = resolve(directory, entry.name);
-    if (entry.isDirectory()) files.push(...sourceFiles(path));
-    else if (entry.isFile() && /\.(?:ts|tsx)$/u.test(entry.name)) files.push(path);
+function sourceFiles(repositoryRoot: string): string[] {
+  // The index supplies candidates without opening any directories in the working tree.
+  const paths = execFileSync('git', [
+    '--no-literal-pathspecs', 'ls-files', '--cached', '--deduplicate', '-z', '--',
+    ...CODEMOD_ROOTS.flatMap(root => [`:(glob)${root}/**/*.ts`, `:(glob)${root}/**/*.tsx`]),
+    ':(exclude,glob,icase)tests/fixtures/photos/**',
+  ], { cwd: repositoryRoot, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+  const directories = new Map<string, boolean>([['.', true]]);
+  function isWorkingDirectory(path: string): boolean {
+    const previous = directories.get(path);
+    if (previous !== undefined) return previous;
+    const present = isWorkingDirectory(posix.dirname(path))
+      && lstatSync(resolve(repositoryRoot, path), { throwIfNoEntry: false })?.isDirectory() === true;
+    directories.set(path, present);
+    return present;
   }
-  return files.sort(compareText);
+  // Staged paths can have been deleted or replaced by a symlink in the working copy.
+  const files = paths.split('\0').filter(path => path && isWorkingDirectory(posix.dirname(path))
+    && lstatSync(resolve(repositoryRoot, path), { throwIfNoEntry: false })?.isFile());
+  return CODEMOD_ROOTS.flatMap(root => files.filter(path => path.startsWith(`${root}/`)).sort(compareText));
 }
 
 export function runParentImportCodemod(options: RunOptions): ParentImportCodemodSummary {
@@ -191,10 +203,8 @@ export function runParentImportCodemod(options: RunOptions): ParentImportCodemod
   const retained: ParentImportRetention[] = [];
   let changedFiles = 0;
 
-  const absolutePaths = CODEMOD_ROOTS.flatMap((root) =>
-    sourceFiles(resolve(options.repositoryRoot, root)));
-  for (const absolutePath of absolutePaths) {
-    const sourcePath = relative(options.repositoryRoot, absolutePath).replace(/\\/gu, '/');
+  for (const sourcePath of sourceFiles(options.repositoryRoot)) {
+    const absolutePath = resolve(options.repositoryRoot, sourcePath);
     const source = readFileSync(absolutePath, 'utf8');
     const rewrite = rewriteParentImportSpecifiers(source, sourcePath);
     for (const item of rewrite.retained) {

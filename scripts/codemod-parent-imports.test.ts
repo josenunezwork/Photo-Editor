@@ -1,10 +1,11 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { ESLint } from 'eslint';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   isCliInvocation,
@@ -14,6 +15,16 @@ import {
 } from './codemod-parent-imports';
 
 const repositoryRoot = fileURLToPath(new URL('../', import.meta.url));
+
+vi.mock('node:fs', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs')>();
+  return { ...fs, readdirSync: vi.fn(fs.readdirSync) };
+});
+
+function stageSources(root: string, ...paths: string[]): void {
+  execFileSync('git', ['init', '-q'], { cwd: root });
+  execFileSync('git', ['add', '--', ...paths], { cwd: root });
+}
 
 describe('parent-import codemod', () => {
   it('rewrites static, dynamic, export, and type specifiers without touching other bytes', () => {
@@ -126,6 +137,7 @@ describe('parent-import codemod', () => {
     writeFileSync(fixturePath, original, 'utf8');
 
     try {
+      stageSources(repositoryRoot, 'src/feature/nested/subject.ts');
       const checkLines: string[] = [];
       expect(main(['--check'], (line) => checkLines.push(line), repositoryRoot)).toBe(1);
       expect(checkLines).toEqual([
@@ -168,6 +180,7 @@ describe('parent-import codemod', () => {
     writeFileSync(configBootstrapPath, configBootstrapSource, 'utf8');
 
     try {
+      stageSources(repositoryRoot, 'scripts/nested/subject.ts', 'scripts/local-ai-companion-plugin.ts', 'tests/unit/subject.ts');
       const lines: string[] = [];
       expect(main([], (line) => lines.push(line), repositoryRoot)).toBe(0);
       expect(readFileSync(resolve(scriptDirectory, 'subject.ts'), 'utf8')).toBe(
@@ -185,6 +198,39 @@ describe('parent-import codemod', () => {
       ]));
     } finally {
       rmSync(repositoryRoot, { force: true, recursive: true });
+    }
+  });
+
+  it('uses tracked sources without opening synthetic photo directories', () => {
+    const root = mkdtempSync(resolve(tmpdir(), 'gimpshop-parent-import-fixture-'));
+    const tracked = 'tests/unit/tracked.tsx';
+    const untracked = 'tests/unit/untracked.ts';
+    const fixture = 'tests/fixtures/photos/heldout/fixture.ts';
+    try {
+      mkdirSync(resolve(root, 'tests/unit'), { recursive: true });
+      mkdirSync(resolve(root, 'tests/fixtures/photos/heldout'), { recursive: true });
+      writeFileSync(resolve(root, tracked), "export * from '../../src/model';\n");
+      writeFileSync(resolve(root, untracked), "export * from '../../src/model';\n");
+      const fixtureSource = "export * from '../../../../src/model';\n";
+      writeFileSync(resolve(root, fixture), fixtureSource);
+      stageSources(root, tracked, fixture);
+      // The index supplies names, while the check inspects the current working copy.
+      writeFileSync(resolve(root, tracked), "export * from '../../src/engine';\n");
+
+      vi.mocked(readdirSync).mockClear();
+      const lines: string[] = [];
+      expect(main(['--check'], (line) => lines.push(line), root)).toBe(1);
+      expect(vi.mocked(readdirSync)).not.toHaveBeenCalled();
+      expect(lines).toEqual([
+        'tests/unit/tracked.tsx:1:16 ../../src/engine -> @/engine',
+        'Found 1 parent-relative import specifiers into src/ in 1 files.',
+      ]);
+      expect(main([], () => undefined, root)).toBe(0);
+      expect(readFileSync(resolve(root, tracked), 'utf8')).toBe("export * from '@/engine';\n");
+      expect(readFileSync(resolve(root, fixture), 'utf8')).toBe(fixtureSource);
+      expect(readFileSync(resolve(root, untracked), 'utf8')).toBe("export * from '../../src/model';\n");
+    } finally {
+      rmSync(root, { force: true, recursive: true });
     }
   });
 });
