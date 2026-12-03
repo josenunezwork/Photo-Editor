@@ -2,6 +2,7 @@ import { paidPatchPrompt } from '@/lib/automation/generalImage/paidPatchPrompt';
 import * as jpeg from 'jpeg-js';
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
+import * as flowModule from '@/automationRuntime/generalImage/layerProgramFlow';
 import { runLayerProgramFlow } from '@/automationRuntime/generalImage/layerProgramFlow';
 import { sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
 import type { LayerProgram, PartAtlas, Raster, RgbCrop, RunSourceFn } from '@/lib/automation/generalImage/layerProgramTypes';
@@ -622,10 +623,21 @@ describe('rehearseDamageRepair live Gemini adapter mode', () => {
 
   it('dispatches one crop-only surgical request under --surgical-mock on the native grid', async () => {
     const live = await createHonestMockGeminiSurgicalContext(new AbortController().signal);
-    const { row } = await replayRepairCase(makeRailCase(true), false, 'mock', live, false, railContextFrame(), { nativeScale: true });
-    expect(row).toMatchObject({ nativeReached: true, oracleCalls: 1 });
-    expect(live.ledger.entries).toHaveLength(1);
-    expect(live.ledger.entries[0]?.status).toBe('ok');
+    const flow = vi.spyOn(flowModule, 'runLayerProgramFlow');
+    try {
+      const { row } = await replayRepairCase(makeRailCase(true), false, 'mock', live, false, railContextFrame(), { nativeScale: true });
+      expect(row).toMatchObject({ nativeReached: true, oracleCalls: 1 });
+      expect(live.ledger.entries).toHaveLength(1);
+      expect(live.ledger.entries[0]?.status).toBe('ok');
+      // Surgical dispatch arrives with the plain layer id and no override; a whole-layer
+      // clean plate needs an override, which the replay cannot score and must hold.
+      const allow = flow.mock.calls[0]![0].allowPaidRemoval!;
+      const target = { layerId: 'fixture-removal', roi: { x: 0, y: 0, width: 1, height: 1 }, core: new Uint8Array(1), alpha: new Uint8Array(1) };
+      expect(allow({ ...target, canOverride: false })).toBe(true);
+      expect(allow({ ...target, canOverride: true })).toBe(false);
+    } finally {
+      flow.mockRestore();
+    }
   });
 
   it('honest mock reads only the dispatched input image, never truth, and detects mark-contaminated inputs', async () => {
