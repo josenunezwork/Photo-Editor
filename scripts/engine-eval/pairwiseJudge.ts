@@ -200,9 +200,23 @@ function parseVote(answer: string): { winner: Slot; reason: string } {
   return { winner: vote.winner, reason: vote.reason };
 }
 
+export function preferenceToNumeric(preference: PairPreference): -1 | 0 | 1 {
+  return preference === 'left' ? -1 : preference === 'right' ? 1 : 0;
+}
+
+export function pairAttemptNumericScore(attempt: {
+  readonly basis?: string;
+  readonly votes: readonly { readonly preference: PairPreference | null }[];
+}): number | null {
+  if (attempt.basis === 'identical') return 0;
+  const [ab, ba] = attempt.votes;
+  if (attempt.votes.length !== 2 || !ab?.preference || !ba?.preference) return null;
+  return (preferenceToNumeric(ab.preference) + preferenceToNumeric(ba.preference)) / 2;
+}
+
 export async function judgePairwise(prepared: ReturnType<typeof preparePairwise>, dispatch: PairDispatch, signal: AbortSignal) {
-  if (prepared.kind === 'identical') return { preference: 'tie', basis: 'identical', votes: [] } as const;
-  if (prepared.kind !== 'compare') return { preference: null, basis: prepared.kind, votes: [] } as const;
+  if (prepared.kind === 'identical') return { preference: 'tie', basis: 'identical', numericScore: 0, votes: [] } as const;
+  if (prepared.kind !== 'compare') return { preference: null, basis: prepared.kind, numericScore: null, votes: [] } as const;
   const votes = [];
   for (const order of ['AB', 'BA'] as const) {
     signal.throwIfAborted();
@@ -222,7 +236,8 @@ export async function judgePairwise(prepared: ReturnType<typeof preparePairwise>
     votes.push({ order, vote, preference, error, usage, durationMs: Math.round(performance.now() - started) });
   }
   const [ab, ba] = votes;
-  if (!ab!.preference || !ba!.preference) return { preference: null, basis: 'incomplete', votes } as const;
-  if (ab!.preference !== ba!.preference) return { preference: null, basis: 'split', votes } as const;
-  return { preference: ab!.preference, basis: 'agreement', votes } as const;
+  const numericScore = pairAttemptNumericScore({ votes });
+  if (numericScore === null) return { preference: null, basis: 'incomplete', numericScore, votes } as const;
+  if (ab!.preference !== ba!.preference) return { preference: null, basis: 'split', numericScore, votes } as const;
+  return { preference: ab!.preference!, basis: 'agreement', numericScore, votes } as const;
 }
