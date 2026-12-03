@@ -1,5 +1,5 @@
 import {
-  applyLayerBlend, atlasCoversReliablePersonHalf, isLocalPersonRemovalSource, maskCoversPersonHalf, patchBlendDetail,
+  applyLayerBlend, atlasCoversReliablePersonHalf, limitLocalRemovalWrites, isLocalPersonRemovalSource, maskCoversPersonHalf, patchBlendDetail,
 } from '@/lib/automation/generalImage/layerProgramRunner';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
 import { isStructuralRemovalFill } from '@/lib/automation/generalImage/structuralRemovalFill';
@@ -10,8 +10,8 @@ import { requestedRecolorTarget, type RecolorTarget } from '@/lib/automation/gen
 import { comparableProductFacts } from '@/lib/automation/generalImage/productReviewRanking';
 import { layerSourceVerificationMatte, renderLayerSource, type CompositedLayerSource } from './layerSourceComposite';
 import { detectOpenBevelRim } from './bevelRimCleanup';
-import { computeRing, DEFAULT_MATTE_BAND_PX, resolveMatte } from '@/lib/automation/generalImage/matteExpr';
-import { constrainMatteWrites, limitWriteAlpha } from '@/lib/automation/generalImage/matteWriteScope';
+import { computeRing, DEFAULT_MATTE_BAND_PX, projectWriteScope, resolveMatte } from '@/lib/automation/generalImage/matteExpr';
+import { admitBevelRim, constrainMatteWrites, groundedMarkWriteScope, protectedMarkWriteScope, limitWriteAlpha } from '@/lib/automation/generalImage/matteWriteScope';
 import type { Size } from '@/lib/marketplace/types';
 import type {
   CandidateLabel,
@@ -547,10 +547,35 @@ async function renderCompetingSources(
         const settings = physicalRecolorSettings(proposal.source, swatch, Boolean(input.matte.edge));
         const scope = settings && stage && physicalRecolorWriteScope(input.layer, stage.atlas, settings.protectHardware);
         const removal = input.localRemovalScope?.(proposal.source);
-        const limit = removal ? removal.limit : input.writeLimit?.(proposal.source);
+        let limit = removal ? removal.limit : input.writeLimit?.(proposal.source);
         let matte = removal?.matte ?? input.matte;
         if (scope && stage) matte = { ...matte, alpha: limitWriteAlpha(matte.alpha, scope(stage.grid, matte.roi)) };
         const structural = 'fill' in proposal.source && isStructuralRemovalFill(proposal.source.fill);
+        if (removal && limit && stage && !stage.frame?.nativeExpansion && matte.edge === 'open' && !structural
+          && classifyCompetitionKind(proposal.source) === 'removal') {
+          const bevel = detectOpenBevelRim(rgbCrop, matte.alpha, matte.band);
+          if (bevel) {
+            let exclusions = input.writeLimit?.(proposal.source) ?? new Uint8Array(limit.length).fill(255);
+            const host = 'op' in proposal.source && ['remove-mark', 'remove-corner-mark'].includes(proposal.source.op);
+            for (const bound of [groundedMarkWriteScope(input.layer.where, input.layer.protect, stage.atlas, false),
+              protectedMarkWriteScope(input.layer.where, stage.atlas, false, { admitHostSurface: host })]) {
+              if (bound) exclusions = limitWriteAlpha(exclusions, bound(stage.grid, matte.roi));
+            }
+            if (input.userPermissionMask) {
+              const user = input.userPermissionMask;
+              exclusions = limitWriteAlpha(exclusions, projectWriteScope(user.alpha, user.size, input.baseRaster, matte.roi)
+                .map(value => value === 255 ? 255 : 0));
+            }
+            if (input.personMask && !input.targetsPerson) {
+              exclusions = exclusions.map((value, i) => sampleResolvedMatteBuffer(input.personMask!, input.matte.roi,
+                matte.roi.x + i % matte.roi.width, matte.roi.y + Math.floor(i / matte.roi.width),
+                input.baseRaster.width, input.baseRaster.height) > 0 ? 0 : value);
+            }
+            exclusions = limitLocalRemovalWrites({ ...input.layer, source: proposal.source }, matte,
+              input.baseRaster, exclusions, input.userPermissionMask).limit ?? new Uint8Array(limit.length);
+            limit = admitBevelRim(limit, bevel, input.structuralExclusion ?? input.matte.alpha, matte.band, exclusions);
+          }
+        }
         const asset = 'asset' in proposal.source;
         const assetScopeLimit = asset && matte.writeScope
           ? matte.writeScope(stage?.grid ?? 'working', matte.roi, undefined, false)
@@ -574,7 +599,9 @@ async function renderCompetingSources(
         // Rank the reconstructed surface before synthesis can make it look like preserved texture.
         const scoringProposal = proposal.sourceKind === 'fill:match-ring' && proposal.detail === 'match-grain'
           ? { ...proposal, detail: 'none' as const } : proposal;
-        const native = input.renderNative ? await input.renderNative(scoringProposal, matte, runSource, limit) : null;
+        const expandedRim = removal && limit !== removal.limit;
+        const native = input.renderNative && !expandedRim
+          ? await input.renderNative(scoringProposal, matte, runSource, limit) : null;
         const layer = { ...input.layer, source: proposal.source, detail: scoringProposal.detail };
         const composited = native ?? await renderLayerSource(proposal.source, rgbCrop, matte, stage, runSource, input.baseRaster, patchBlendDetail(layer),
           undefined, input.structuralExclusion ?? input.matte.alpha);

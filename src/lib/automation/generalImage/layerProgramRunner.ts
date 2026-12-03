@@ -15,6 +15,7 @@ import { applyExteriorRingGrain, resampleRgbaCatmullRom } from './detailTransfer
 import type { BlendSpec } from './blendSpec';
 import { screenedPoissonBlend } from './screenedPoissonBlend';
 import { computePhotoPhysicsProfile } from './photoPhysicsProfile';
+import { detectOpenBevelRim } from './sources/bevelRimCleanup';
 import { renderLayerSource, type CompositedLayerSource } from './sources/layerSourceComposite';
 import {
   generalImageFrameMarginPixels,
@@ -36,7 +37,7 @@ import { copyLayerEdgeReplay, decontaminateMatteRim } from './matteEdge';
 import { physicalRecolorSettings, physicalRecolorWriteScope, resolveProgramRecolorTargets } from './recolorLayer';
 import type { RecolorTarget } from './targetColorResolver';
 import { collectMatteRefs, computeRing, DEFAULT_MATTE_BAND_PX, extractMatteCrop, matteWriteScope, projectWriteScope, resolveGroundedMark } from './matteExpr';
-import { admitsSoftWithin, conservativeWritePermission, constrainMatteWrites, exactMatteScope, layerWriteScope, limitWriteAlpha, paidMarkWriteScope } from './matteWriteScope';
+import { admitBevelRim, projectBevelRimToNative, admitsSoftWithin, conservativeWritePermission, constrainMatteWrites, exactMatteScope, layerWriteScope, limitWriteAlpha, paidMarkWriteScope } from './matteWriteScope';
 import { canSnapRetainedMask } from './nativeMaskReplay';
 import { isRemovalRequest } from './removalRequest';
 import { hasMeasuredMarkCollar, limitMarkCollar, resolveLayerMatte } from './markCollarRepair';
@@ -1185,10 +1186,28 @@ interface NativeLayerRoi {
   readonly matte: ResolvedMatte;
 }
 
+export interface WorkingBevelRim {
+  readonly rim: Uint8Array;
+  readonly roi: PixelRect;
+  readonly workingSize: Size;
+}
+
+function expandNativeBevelMatte(
+  matte: ResolvedMatte, bevel: WorkingBevelRim, size: Size, exclusions: Uint8Array, authored = matte.alpha,
+): ResolvedMatte {
+  const rim = projectBevelRimToNative(bevel.rim, bevel.roi, bevel.workingSize, matte.roi, size);
+  const alpha = admitBevelRim(matte.alpha, rim, authored, matte.band, exclusions);
+  if (alpha === matte.alpha) return matte;
+  const scale = Math.max(1, size.width / bevel.workingSize.width, size.height / bevel.workingSize.height);
+  return { ...matte, alpha, edge: undefined,
+    band: computeRing(alpha, matte.roi.width, matte.roi.height, Math.round(DEFAULT_MATTE_BAND_PX * scale)) };
+}
+
 export function resolveNativeLayerRoi(
   program: LayerProgram, layer: Extract<Layer, { kind: 'patch' }>, atlas: PartAtlas, resolveMatte: ResolveMatteFn,
   writePermission: LayerProgramRunnerDeps['userPermissionMask'], permission: LayerProgramRunnerDeps['userPermissionMask'],
   goal: string | undefined,
+  workingBevel?: WorkingBevelRim | null,
 ): ResolvedMatte | null {
   if (program.reframe || hasMeasuredMarkCollar(layer) || layer.over !== undefined
     || !('part' in layer.where || 'pick' in layer.where) || !atlas.getPartMeta?.(layer.where)?.nativeMarkGrounded
@@ -1204,6 +1223,13 @@ export function resolveNativeLayerRoi(
     allowed = limitWriteAlpha(allowed, selected.map(value => value === 255 ? 255 : 0));
   }
   if (!allowed) return null;
+  if (workingBevel && markTarget && resolved.edge === 'open') {
+    const bounds = layerWriteScope(program, layer, resolved, atlas, writePermission, markTarget, { includeMark: false });
+    let exclusions = bounds?.('native-roi', resolved.roi) ?? new Uint8Array(allowed.length).fill(255);
+    if (permission) exclusions = limitWriteAlpha(exclusions,
+      projectWriteScope(permission.alpha, permission.size, atlas.nativeSize, resolved.roi).map(value => value === 255 ? 255 : 0));
+    return expandNativeBevelMatte({ ...resolved, alpha: limitWriteAlpha(resolved.alpha, allowed) }, workingBevel, atlas.nativeSize, exclusions, resolved.alpha);
+  }
   const alpha = limitWriteAlpha(resolved.alpha, allowed);
   return alpha.some(Boolean) ? { ...resolved, alpha } : null;
 }
@@ -1287,6 +1313,7 @@ export async function renderNativeLayerRoi(
   layer: Extract<Layer, { kind: 'patch' }>, native: NativeLayerRoi, working: Raster, workingMatte: ResolvedMatte,
   atlas: PartAtlas, runSource: RunSourceFn, limit?: Uint8Array, signal?: AbortSignal,
   structuralConstraint?: StructuralLineProtectionConstraint | null,
+  workingBevel?: WorkingBevelRim | null,
 ): Promise<CompositedLayerSource | null> {
   const { window, matte } = native;
   const { roi } = matte;
@@ -1328,7 +1355,9 @@ export async function renderNativeLayerRoi(
       refined = sliceRgbCrop(blended, local.roi);
     }
     const nativeRoi = retainNativeRoi(atlas.nativeSize, roi, nativeCrop.data, refined, nativeLimit);
-    const alpha = limit ? limitWriteAlpha(workingMatte.alpha, limit) : workingMatte.alpha;
+    const previewAlpha = workingBevel && limit
+      ? admitBevelRim(workingMatte.alpha, workingBevel.rim, workingMatte.alpha, workingMatte.band, limit) : workingMatte.alpha;
+    const alpha = limit ? limitWriteAlpha(previewAlpha, limit) : previewAlpha;
     const patch = previewNativeRoi(sliceRgbCrop(working, workingMatte.roi), nativeRoi, working, alpha);
     const data = working.data.slice();
     const rowBytes = patch.width * 4;
@@ -1510,7 +1539,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       const structuralConstraint = (removalSource || Boolean(markTarget))
         ? layerStructuralLineConstraint(program, layer, input.steerDirection)
         : null;
-      const writeLimit = structuralConstraint
+      let writeLimit = structuralConstraint
         ? excludeProtectedStructuralLines(
           baseWriteLimit ?? permittedMatte.alpha.map(value => value > 0 ? 255 : 0),
           permittedMatte.roi,
@@ -1530,7 +1559,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       const clampedEffectiveAlpha = effectiveLimit ? limitWriteAlpha(permittedMatte.alpha, effectiveLimit) : null;
       const assetScopeNarrowed = Boolean(assetPatch && clampedEffectiveAlpha
         && clampedEffectiveAlpha.some((value, i) => value !== permittedMatte.alpha[i]));
-      const effectiveMatte = clampedEffectiveAlpha
+      let effectiveMatte = clampedEffectiveAlpha
         ? {
             ...permittedMatte,
             alpha: clampedEffectiveAlpha,
@@ -1539,6 +1568,52 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
               : {}),
           }
         : permittedMatte;
+      let workingBevel: WorkingBevelRim | null = null;
+      const bevelScope = markTarget && layer.kind === 'patch' && !paidScope && !generative && !structural
+        && !extension && !frame?.nativeExpansion && !measuredCollar && effectiveMatte.edge === 'open'
+        ? layerWriteScope(program, layer, matte, sectionAtlas, writePermission, markTarget, { includeMark: false }) : undefined;
+      if (markTarget && layer.kind === 'patch' && writeLimit && !paidScope && !generative && !structural
+        && !extension && !frame?.nativeExpansion && !measuredCollar && effectiveMatte.edge === 'open'
+        && (matteGrid === 'working' || section === 'pre' && traces.length === 0)) {
+        const workingRaster = matteGrid === 'working' ? current : input.workingSource;
+        const onWorkingGrid = workingRaster.width === sectionAtlas.workingSize.width
+          && workingRaster.height === sectionAtlas.workingSize.height;
+        const authored = matteGrid === 'working' ? matte
+          : resolveLayerMatte(layer, resolveMatte, sectionAtlas, 'working');
+        let workingMatte = effectiveMatte;
+        if (matteGrid !== 'working') {
+          const bound = layerWriteScope(program, layer, authored, sectionAtlas, writePermission, markTarget);
+          const local = limitLocalRemovalWrites(layer, authored, workingRaster, bound?.('working', authored.roi), permission);
+          let allowed = local.limit;
+          if (allowed && structuralConstraint) allowed = excludeProtectedStructuralLines(allowed, authored.roi, workingRaster, structuralConstraint);
+          workingMatte = allowed ? { ...authored, alpha: limitWriteAlpha(authored.alpha, allowed) } : authored;
+        }
+        const bevel = onWorkingGrid && workingMatte.edge === 'open'
+          ? detectOpenBevelRim(sliceRgbCrop(workingRaster, workingMatte.roi), workingMatte.alpha, workingMatte.band) : null;
+        if (bevel) {
+          const rawRim = bevel.map((value, i) => value >= 128 && !authored.alpha[i] && workingMatte.band[i] ? 255 : 0);
+          const projected = matteGrid === 'working' ? rawRim
+            : projectBevelRimToNative(rawRim, workingMatte.roi, workingRaster, effectiveMatte.roi, current);
+          let exclusions = bevelScope?.(matteGrid, effectiveMatte.roi) ?? new Uint8Array(writeLimit.length).fill(255);
+          if (permission) exclusions = limitWriteAlpha(exclusions,
+            projectWriteScope(permission.alpha, permission.size, current, effectiveMatte.roi)
+              .map(value => value === 255 ? 255 : 0));
+          if (productLimit) exclusions = limitWriteAlpha(exclusions, productLimit);
+          if (structuralConstraint) exclusions = excludeProtectedStructuralLines(exclusions, effectiveMatte.roi, current, structuralConstraint);
+          if (structuralConstraint && !productLimit
+            && !layerWriteScope(program, layer, matte, sectionAtlas, writePermission)) {
+            exclusions = limitWriteAlpha(exclusions, permittedMatte.alpha.map(value => value > 0 ? 255 : 0));
+          }
+          if (surface) exclusions = excludeContinuousSurface(exclusions, effectiveMatte.roi, current, surface);
+          const expanded = admitBevelRim(writeLimit, projected, matte.alpha, effectiveMatte.band, exclusions);
+          if (expanded !== writeLimit) {
+            workingBevel = { roi: workingMatte.roi, workingSize: { width: workingRaster.width, height: workingRaster.height },
+              rim: matteGrid === 'working' ? rawRim.map((value, i) => expanded[i] === 255 ? value : 0) : rawRim };
+            writeLimit = expanded;
+            if (matteGrid !== 'working') effectiveMatte = expandNativeBevelMatte(effectiveMatte, workingBevel, current, exclusions, matte.alpha);
+          }
+        }
+      }
       const groupedTargets = target === 'preview' && layer.kind === 'patch'
         && (removalSource || ('fill' in layer.source && layer.source.fill === 'match-ring'))
         ? resolveGroundedMarkTargets(markTarget ?? layer.where, sectionAtlas) : [];
@@ -1577,7 +1652,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         } : nativeWriteLimit && surface
           ? (roi: PixelRect, raster: Raster) => excludeContinuousSurface(nativeWriteLimit(roi, raster), roi, raster, surface)
           : nativeWriteLimit;
-      const basePatchWriteLimit = structuralConstraint
+      const originalPatchWriteLimit = structuralConstraint
         ? (roi: PixelRect, raster: Raster) => {
           const allowed = rawBasePatchWriteLimit
             ? rawBasePatchWriteLimit(roi, raster)
@@ -1585,8 +1660,41 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
           return excludeProtectedStructuralLines(allowed, roi, raster, structuralConstraint);
         }
         : rawBasePatchWriteLimit;
+      const nativeBevelExclusions = (roi: PixelRect, output: Size) => {
+        const nativeFrame = nativeFrameFor(output);
+        const nativeAtlas = nativeFrame ? reframeLayerProgramAtlas(atlas, nativeFrame, 'native-roi', output) : atlas;
+        const nativePermission = nativeFrame
+          ? reframeLayerProgramPermission(sourcePermission, nativeFrame, output, true) : sourcePermission;
+        const nativeUser = nativeFrame
+          ? reframeLayerProgramPermission(input.userPermissionMask, nativeFrame, output, true) : input.userPermissionMask;
+        const nativeMatte = nativeFrame ? resolveLayerMatte(layer, resolveMatte, nativeAtlas, 'native-roi') : matte;
+        const bounds = layerWriteScope(program, layer, nativeMatte,
+          nativeAtlas, nativePermission, markTarget, { includeMark: false });
+        let allowed = bounds?.('native-roi', roi, output, false) ?? new Uint8Array(roi.width * roi.height).fill(255);
+        if (nativeUser) allowed = limitWriteAlpha(allowed,
+          projectWriteScope(nativeUser.alpha, nativeUser.size, output, roi).map(value => value === 255 ? 255 : 0));
+        if (protectedProduct) allowed = limitWriteAlpha(allowed, protectedProduct.writeLimit(roi, output));
+        return allowed;
+      };
+      const retainedBevelFor = (alpha: Uint8Array): WorkingBevelRim | null => {
+        if (!workingBevel) return null;
+        const coverage = matteGrid === 'working' ? alpha : projectBevelRimToNative(alpha, effectiveMatte.roi,
+          sectionAtlas.nativeSize, workingBevel.roi, workingBevel.workingSize);
+        return { ...workingBevel, rim: workingBevel.rim.map((value, i) => coverage[i]! >= 128 ? value : 0) };
+      };
+      const nativeBevelLimit = (bevel: WorkingBevelRim, roi: PixelRect, raster: Raster) => {
+        const base = originalPatchWriteLimit?.(roi, raster) ?? new Uint8Array(roi.width * roi.height).fill(255);
+        const rim = projectBevelRimToNative(bevel.rim, bevel.roi, bevel.workingSize, roi, raster);
+        let exclusions = nativeBevelExclusions(roi, raster);
+        if (surface) exclusions = excludeContinuousSurface(exclusions, roi, raster, surface);
+        if (structuralConstraint) exclusions = excludeProtectedStructuralLines(exclusions, roi, raster, structuralConstraint);
+        return admitBevelRim(base, rim, new Uint8Array(rim.length), rim, exclusions);
+      };
       const scopedNativeLimit = (alpha: Uint8Array) => {
-        if (!paidScope) return basePatchWriteLimit;
+        if (!paidScope) {
+          const retained = retainedBevelFor(alpha);
+          return retained ? (roi: PixelRect, raster: Raster) => nativeBevelLimit(retained, roi, raster) : originalPatchWriteLimit;
+        }
         const permission = new Uint8Array(current.width * current.height);
         const { x, y, width, height } = paidScope.roi;
         for (let row = 0; row < height; row++) {
@@ -1595,9 +1703,31 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         const workingSize = { width: current.width, height: current.height };
         return (roi: PixelRect, raster: Raster) => {
           const paidNative = projectWriteScope(permission, workingSize, raster, roi);
-          const original = basePatchWriteLimit?.(roi, raster);
+          const original = originalPatchWriteLimit?.(roi, raster);
           return original ? limitWriteAlpha(paidNative, original) : paidNative;
         };
+      };
+      const bindNativeMatte = (replay: LayerEdgeReplay | undefined, alpha: Uint8Array): LayerEdgeReplay | undefined => {
+        const retained = retainedBevelFor(alpha);
+        if (replay?.kind === 'surface-asset' || replay?.kind === 'flat-asset' || replay?.kind === 'match-ring' || replay?.kind === 'device-donor') {
+          // Resolve the layer matte directly on the native grid during Keep so
+          // panel perspective and surrounding ring samples match cold native execution.
+          const resolveNativeMatte = (output: Size): ResolvedMatte | null => {
+            const nativeFrame = nativeFrameFor(output);
+            const nativeAtlas = nativeFrame ? reframeLayerProgramAtlas(atlas, nativeFrame, 'native-roi', output) : atlas;
+            if (nativeAtlas.nativeSize.width !== output.width || nativeAtlas.nativeSize.height !== output.height) return null;
+            const nativeUser = nativeFrame
+              ? reframeLayerProgramPermission(input.userPermissionMask, nativeFrame, output) : input.userPermissionMask;
+            const resolved = resolveLayerMatte(layer, resolveMatte, nativeAtlas, 'native-roi');
+            const clamped = clampMatteToUserMask(resolved, output, nativeUser);
+            return retained?.rim.some(Boolean) ? expandNativeBevelMatte(clamped, retained, output,
+              nativeBevelExclusions(clamped.roi, output), resolved.alpha) : clamped;
+          };
+          replay = replay.kind === 'surface-asset' || replay.kind === 'flat-asset'
+            ? { ...replay, resolveNativeMatte }
+            : { ...replay, limitAlphaByWriteLimit: Boolean(measuredCollar || markTarget), resolveNativeMatte };
+        }
+        return replay;
       };
       const excludeDetailMask = generativeDetailExclusion(layer, sectionAtlas, matteGrid, effectiveMatte, intentEntry?.say);
       const matteDigest = await computeMatteDigest(effectiveMatte, paidScope?.alpha ?? writeLimit, excludeDetailMask);
@@ -1662,7 +1792,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       let native: NativeLayerRoi | undefined;
       if (!cached && !input.cacheOnly && target === 'preview' && section === 'pre' && traces.length === 0
         && layer.kind === 'patch' && !protectedProduct && (input.nativeSource || input.readNativeRoi)) {
-        const resolved = resolveNativeLayerRoi(program, layer, sectionAtlas, resolveMatte, writePermission, permission, input.goal);
+        const resolved = resolveNativeLayerRoi(program, layer, sectionAtlas, resolveMatte, writePermission, permission, input.goal, workingBevel);
         native = (resolved && await readNativeLayerRoi(resolved, sectionAtlas.nativeSize, input.nativeSource, input.readNativeRoi, sectionAtlas.workingSize)) ?? undefined;
         if (native) {
           const key = await computeRasterDigest(native.window);
@@ -1699,7 +1829,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
             patch: cached.patch,
             workingSource: cached.patch.width === workingCrop.width && cached.patch.height === workingCrop.height ? workingCrop : null,
             alpha,
-            nativeReplay: cached.nativeReplay,
+            nativeReplay: workingBevel ? bindNativeMatte(cached.nativeReplay, alpha) : cached.nativeReplay,
             blend: layer.blend,
             nativeRoi: cached.nativeRoi,
             ...(nativeProtection ? { nativeProtection } : {}),
@@ -1798,7 +1928,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         let composited: CompositedLayerSource;
         try {
           const onNative = native && await renderNativeLayerRoi(layer, native, current, effectiveMatte,
-            sectionAtlas, runSource, writeLimit, signal, structuralConstraint);
+            sectionAtlas, runSource, writeLimit, signal, structuralConstraint, workingBevel);
           if (isStale()) return false;
           if (onNative) {
             composited = onNative;
@@ -1842,22 +1972,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         const patchWriteLimit = scopedNativeLimit(retainedAlpha);
         nativeReplay = composited.nativeReplay;
         nativeRoi = composited.nativeRoi;
-        if (nativeReplay?.kind === 'surface-asset' || nativeReplay?.kind === 'flat-asset' || nativeReplay?.kind === 'match-ring' || nativeReplay?.kind === 'device-donor') {
-          // Resolve the layer matte directly on the native grid during Keep so
-          // panel perspective and surrounding ring samples match cold native execution.
-          const resolveNativeMatte = (output: Size): ResolvedMatte | null => {
-            const nativeFrame = nativeFrameFor(output);
-            const nativeAtlas = nativeFrame ? reframeLayerProgramAtlas(atlas, nativeFrame, 'native-roi', output) : atlas;
-            if (nativeAtlas.nativeSize.width !== output.width || nativeAtlas.nativeSize.height !== output.height) return null;
-            const nativeUser = nativeFrame
-              ? reframeLayerProgramPermission(input.userPermissionMask, nativeFrame, output) : input.userPermissionMask;
-            const resolved = resolveLayerMatte(layer, resolveMatte, nativeAtlas, 'native-roi');
-            return clampMatteToUserMask(resolved, output, nativeUser);
-          };
-          nativeReplay = nativeReplay.kind === 'surface-asset' || nativeReplay.kind === 'flat-asset'
-            ? { ...nativeReplay, resolveNativeMatte }
-            : { ...nativeReplay, limitAlphaByWriteLimit: Boolean(measuredCollar || markTarget), resolveNativeMatte };
-        }
+        nativeReplay = bindNativeMatte(nativeReplay, retainedAlpha);
         const targetCoverage = measureTargets(next);
         retainedPatches.push(Object.freeze({
           section,
@@ -1883,7 +1998,9 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
 
       if (cacheable) {
         cache.set(parentDigest, layerHash, { raster: next,
-          ...(retainedPatch ? { patch: retainedPatch, patchAlpha: retainedAlpha, nativeReplay, nativeRoi } : {}),
+          ...(retainedPatch ? { patch: retainedPatch, patchAlpha: retainedAlpha,
+            nativeReplay: workingBevel && (nativeReplay?.kind === 'match-ring' || nativeReplay?.kind === 'device-donor')
+              ? { kind: nativeReplay.kind } : nativeReplay, nativeRoi } : {}),
           ...(placedAssetBox ? { placedAssetBox } : {}) });
       }
       const outputDigest = await computeRasterDigest(next);
