@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "2f2f28a13d4e95899ca4fb04214ade62462f7f7f",
-  "editorRevision": "2f2f28a13d4e95899ca4fb04214ade62462f7f7f",
+  "qualifiedBase": "a7cc716f1b03d960bb80a83cbe10b071f6adc43f",
+  "editorRevision": "a7cc716f1b03d960bb80a83cbe10b071f6adc43f",
   "files": [
     {
       "path": "index.html",
@@ -2931,8 +2931,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.ts",
-      "sha256": "3b0d5f53290cda522ad676e2bd8fe1ef04a64a4cc4b72b30e2b1cd16c6dec3fe",
-      "bytes": 227763
+      "sha256": "c532fcebae9e32a4934e458269a454af85e25cdba71adfb04d98736fb73396e6",
+      "bytes": 228812
     },
     {
       "path": "src/automationRuntime/generalImage/paidPatchCache.ts",
@@ -5526,8 +5526,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramGrounding.ts",
-      "sha256": "9aaedf77189910995889ed6e42ceabcd8ee7e70ef3a355be9cdf5131efc61cae",
-      "bytes": 21395
+      "sha256": "de9f90f95ca952321eac665e6b65144a8ffdd6ef3999cedb24cd835f9611eebe",
+      "bytes": 22170
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramKeep.ts",
@@ -5623,6 +5623,11 @@
       "path": "src/lib/automation/generalImage/markCollarRepair.ts",
       "sha256": "c950b018022f8c228dc14ad0ac5d67da87cf5c8b7c9105c1825139b409c4dfaf",
       "bytes": 17607
+    },
+    {
+      "path": "src/lib/automation/generalImage/markGroundingConfirmation.ts",
+      "sha256": "4568df050774af607f11f06f381802c389e916cde0c44f9ebf445420bb05508d",
+      "bytes": 12005
     },
     {
       "path": "src/lib/automation/generalImage/markSegmentGrounding.ts",
@@ -5731,7 +5736,7 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "8f0438f60a92621742799fe84679f78a41504dc5823fccaf263f0d920c32e60f",
+      "sha256": "ddc67c374ac061a4dbc2342044cb8805b31a3f15143b7a5801c18549f6f3ca5a",
       "bytes": 14482
     },
     {
@@ -6281,8 +6286,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sceneModelBuilder.ts",
-      "sha256": "1d0e5f904c3633a725b77cb7e11b7849f2e3d9c3d25bf32a34acbe51df68304a",
-      "bytes": 149534
+      "sha256": "2802e0b180ce06dd5f8d3db6b79c0828f691adbdcfc6a07a019479daa760897f",
+      "bytes": 152282
     },
     {
       "path": "src/lib/automation/generalImage/sceneModelProtocol.ts",
@@ -6291,8 +6296,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sceneModelTypes.ts",
-      "sha256": "50d06b14c2862f03764140f6ea8c85b7b3e8a4a8a9cc373daa492aae92a91aac",
-      "bytes": 15103
+      "sha256": "8539ca8ea68bb12dea77a0d30a2080af2dd473b28ac3f856539eedc770646d3a",
+      "bytes": 15293
     },
     {
       "path": "src/lib/automation/generalImage/sceneSamProtocol.ts",
@@ -8781,8 +8786,8 @@
     },
     {
       "path": "src/lib/library/projectPhotoPrepStore.ts",
-      "sha256": "604489cb63abd062a825ecadd6a1c44223d9cfc2795585eac0841e279e1db5fd",
-      "bytes": 15922
+      "sha256": "0272c65f98d467c3eb17c5d532c5e00362287f1d262d733e69f001cbed1171e0",
+      "bytes": 16553
     },
     {
       "path": "src/lib/library/projectPhotoPrepSubject.ts",
@@ -16646,8 +16651,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodBrandMarks.ts",
-      "sha256": "36c088bbf5646bc13152b5e20e882696f7db09c8fd6bfc1222aec0bfe43a6b28",
-      "bytes": 14076
+      "sha256": "61b1596ae6e4672a3393f28633cc69925afb8842a7ccc701f7c0fe8710cfc385",
+      "bytes": 16116
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodBrandMarks.worker.ts",

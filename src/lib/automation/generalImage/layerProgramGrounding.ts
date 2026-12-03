@@ -57,6 +57,7 @@ export type PartQueryResolver = (
 
 export interface GroundingResult {
   readonly resolvedIds: readonly PartId[];
+  readonly unconfirmedQueryIds: readonly PartId[];
   readonly unconfirmedLayerIds: readonly string[];
   readonly ambiguous: Extract<GroundedQueryOutcome, { kind: 'ambiguous' }> | null;
   readonly ambiguities: readonly Extract<GroundedQueryOutcome, { kind: 'ambiguous' }>[];
@@ -77,6 +78,17 @@ function exprReferencesPart(expr: MatteExpr, partId: PartId): boolean {
   if ('ring' in expr) return exprReferencesPart(expr.ring, partId);
   if ('holesOf' in expr) return exprReferencesPart(expr.holesOf, partId);
   return exprReferencesPart(expr.not, partId);
+}
+
+/** Separates protection-only uncertainty without changing the grounding flags used by review and recipes. */
+export function partitionLayerUnconfirmedQueries(layer: Layer, queryIds: readonly PartId[]) {
+  const whereQueryIds: PartId[] = [];
+  const protectOnlyQueryIds: PartId[] = [];
+  for (const id of new Set(queryIds)) {
+    if (exprReferencesPart(layer.where, id)) whereQueryIds.push(id);
+    else if (layer.protect && exprReferencesPart(layer.protect, id)) protectOnlyQueryIds.push(id);
+  }
+  return { whereQueryIds, protectOnlyQueryIds };
 }
 
 function layerReferencesPart(layer: Layer, partId: PartId): boolean {
@@ -176,6 +188,7 @@ export async function groundLayerProgramQueries(
   mayAskPerson = false,
 ): Promise<GroundingResult> {
   const resolvedIds: PartId[] = [];
+  const unconfirmedQueryIds: PartId[] = [];
   const missingIds: PartId[] = [];
   const unconfirmedLayerIds = new Set<string>();
   const skippedLayerIds = new Set<string>();
@@ -229,6 +242,7 @@ export async function groundLayerProgramQueries(
       });
     if (outcome.kind === 'resolved') {
       resolvedIds.push(outcome.id);
+      if (outcome.unconfirmed) unconfirmedQueryIds.push(outcome.id);
       if (outcome.unconfirmed) for (const layer of affected) unconfirmedLayerIds.add(layer.id);
       continue;
     }
@@ -253,6 +267,7 @@ export async function groundLayerProgramQueries(
 
   return Object.freeze({
     resolvedIds: Object.freeze(resolvedIds),
+    unconfirmedQueryIds: Object.freeze(unconfirmedQueryIds),
     unconfirmedLayerIds: Object.freeze([...unconfirmedLayerIds]),
     ambiguous: ambiguities[0] ?? null,
     ambiguities,

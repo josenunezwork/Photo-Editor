@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import type { LayerProgram } from './layerProgramTypes';
+import { resolveMatte } from './matteExpr';
+import type { LayerProgram, PartAtlas } from './layerProgramTypes';
 import {
   applyPointDisambiguation,
+  confirmLayerProgramMattes,
   filterSkippedLayers,
   formatGroundingQuestion,
   groundLayerProgramQueries,
   parseGroundingAnswerPick,
+  partitionLayerUnconfirmedQueries,
 } from './layerProgramGrounding';
 
 const program: LayerProgram = {
@@ -124,4 +127,37 @@ describe('layerProgramGrounding', () => {
     const filtered = filterSkippedLayers(program, res.skippedLayerIds);
     expect(filtered.pre.map(l => l.id)).toEqual(['l-door']);
   });
+});
+
+
+it('partitions unconfirmed where and protect queries without changing layer flags', async () => {
+  const layer = { ...program.pre[0]!, where: { minus: [{ union: [{ part: 'where' }, { part: 'both' }] }, { part: 'minus' }] },
+    protect: { union: [{ part: 'both' }, { part: 'protect' }] } } as const;
+  const input: LayerProgram = { ...program, pre: [layer], queries: ['where', 'both', 'protect', 'minus', 'confirmed'].map(id =>
+    ({ id, query: { kind: 'find', noun: 'red text', count: 'all' } })) };
+  const result = await groundLayerProgramQueries(input, entry => ({ kind: 'resolved', id: entry.id, reliable: true,
+    box: { left: 0, top: 0, right: 10000, bottom: 10000 }, ...(entry.id !== 'confirmed' ? { unconfirmed: true } : {}) }),
+  new AbortController().signal);
+  expect(result.unconfirmedLayerIds).toEqual(['l-door']);
+  expect(result.unconfirmedQueryIds).toEqual(['where', 'both', 'protect', 'minus']);
+  expect(partitionLayerUnconfirmedQueries(layer, [...result.unconfirmedQueryIds, 'protect'])).toEqual({
+    whereQueryIds: ['where', 'both', 'minus'], protectOnlyQueryIds: ['protect'],
+  });
+});
+
+it('retains union uncertainty when the evaluator forwards the fifth matte argument', () => {
+  const alpha = new Uint8Array(64).fill(255);
+  const atlas: PartAtlas = {
+    workingSize: { width: 8, height: 8 }, nativeSize: { width: 8, height: 8 },
+    isReliable: () => true, listParts: () => ['door'], listPicks: () => [6], getMask: () => alpha,
+    getPartMeta: ref => ({ id: 'part' in ref ? ref.part : String(ref.pick), kind: 'mark', label: 'red words', reliable: true,
+      coverage: 1, box: { left: 0, top: 0, right: 10000, bottom: 10000 }, dominantRgb: [220, 35, 35] }),
+  };
+  const union: LayerProgram = { ...program, pre: [{ ...program.pre[0]!, where: { union: [{ part: 'door' }, { pick: 6 }] } }], post: [] };
+  const forwarded = confirmLayerProgramMattes(union, atlas,
+    (where, protect, parts, grid, confirmation) => resolveMatte(where, protect, parts, grid, confirmation), [], new Map(), 'Remove the red words.');
+  const dropped = confirmLayerProgramMattes(union, atlas,
+    (where, protect, parts, grid) => resolveMatte(where, protect, parts, grid), [], new Map(), 'Remove the red words.');
+  expect(forwarded.unconfirmedLayerIds).toEqual(['l-door']);
+  expect(dropped.unconfirmedLayerIds).toEqual([]);
 });

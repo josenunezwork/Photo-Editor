@@ -2542,8 +2542,8 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
   let keepingLayerProgram: GeneralImageCandidate | null = null;
   let keptLayerProgramImage: RgbaImage | null = null;
   const controllerTaskTimeoutMs = evalTaskTimeoutMs(input.taskTimeoutSec);
-  const observingResolveMatte: ResolveMatteFn = (where, protect, atlas, grid) => {
-    const resolved = resolveMatte(where, protect, atlas, grid);
+  const observingResolveMatte: ResolveMatteFn = (where, protect, atlas, grid, confirmation) => {
+    const resolved = resolveMatte(where, protect, atlas, grid, confirmation);
     if (captureFrozenReplay && grid === 'working') {
       if (atlas.workingSize.width === workingWidth && atlas.workingSize.height === workingHeight) observedWorkingAtlas = atlas;
       observedWorkingMattes.set(JSON.stringify([where, protect ?? null]), {

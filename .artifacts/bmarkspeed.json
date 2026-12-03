@@ -1,0 +1,296 @@
+{
+  "baselineCommit": "4d79c39574ef89ea73cf5fa6729748e03b2cb831",
+  "implementationCommit": "c79e137d5fa440bad2748e7cc4c73383dfdf2086",
+  "node": "v26.12.1",
+  "paidSpendUsd": 0,
+  "typecheckExit": 0,
+  "typecheckScriptsExit": 0,
+  "focusedFilesPassed": 5,
+  "focusedTestsPassed": 61,
+  "existingAssertionsChanged": 0,
+  "synthetic": {
+    "coldGetFileCallsFor40": {
+      "main": 80,
+      "branch": 40
+    },
+    "peakConcurrentHandleReadsInReverseOrderCase": 8,
+    "prefetchedDecodesWhileFirstAddPending": 4,
+    "serialParityPhotos": [
+      40,
+      256
+    ],
+    "serialParitySetDifferences": 0,
+    "unreadableDeniedOrThrowing": 2,
+    "unreadableResultCacheHits": 0
+  },
+  "browser": {
+    "viewport": [
+      1440,
+      900
+    ],
+    "agenticBuild": false,
+    "runsPerArmPerSourceKind": 3,
+    "photosPerRun": 40,
+    "orderedPhotoContentSha256": "577cf66b21e7a809eace94f9d1ca25e44451e0884a9e3ebcf82282b5610631c8",
+    "developmentPaths": [
+      "tests/fixtures/photos/smb/lockers-task-files.json",
+      "tests/fixtures/photos/smb/lockers-1000",
+      "tests/fixtures/photos/smb/mailboxes"
+    ],
+    "stage": "Use One Size for 40 Photos to 3 of 3 sample checks finished",
+    "readsThroughLearningScope": "Page-wide, including concurrent photo preparation",
+    "setDifferencesBetweenArms": 0,
+    "pageErrorsInCompletedRuns": 0,
+    "results": {
+      "snapshot": {
+        "brandMarkSetSha256": "a835037fce8830b2ab2b1b81a563c14883b72e71c6fb11fe808210de1a45ed5c",
+        "templateIds": [
+          "mark-1-bottom-right",
+          "mark-2-bottom-right",
+          "mark-3-bottom-right",
+          "mark-4-bottom-right"
+        ],
+        "workerAdditionsPerColdRun": 40,
+        "workerAdditionsPerWarmRun": 0,
+        "unreadablePerColdRun": 0,
+        "trials": {
+          "main": {
+            "cold": {
+              "stageMs": [
+                3559,
+                3605,
+                3667
+              ],
+              "learningMs": [
+                1304,
+                1276,
+                1311
+              ],
+              "sampleStartMs": [
+                1306,
+                1277,
+                1313
+              ],
+              "readsThroughLearning": [
+                0,
+                0,
+                0
+              ]
+            },
+            "warm": {
+              "stageMs": [
+                2242,
+                2300,
+                2307
+              ],
+              "sampleStartMs": [
+                16,
+                10,
+                11
+              ],
+              "readsThroughLearning": [
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          "branch": {
+            "cold": {
+              "stageMs": [
+                3375,
+                3405,
+                3399
+              ],
+              "learningMs": [
+                1066,
+                1058,
+                1061
+              ],
+              "sampleStartMs": [
+                1067,
+                1060,
+                1063
+              ],
+              "readsThroughLearning": [
+                0,
+                0,
+                0
+              ]
+            },
+            "warm": {
+              "stageMs": [
+                2223,
+                2322,
+                2341
+              ],
+              "sampleStartMs": [
+                12,
+                12,
+                12
+              ],
+              "readsThroughLearning": [
+                0,
+                0,
+                0
+              ]
+            }
+          }
+        },
+        "medians": {
+          "main": {
+            "cold": {
+              "stageMs": 3605,
+              "learningMs": 1304,
+              "sampleStartMs": 1306,
+              "readsThroughLearning": 0
+            },
+            "warm": {
+              "stageMs": 2300,
+              "sampleStartMs": 11,
+              "readsThroughLearning": 0
+            }
+          },
+          "branch": {
+            "cold": {
+              "stageMs": 3399,
+              "learningMs": 1061,
+              "sampleStartMs": 1063,
+              "readsThroughLearning": 0
+            },
+            "warm": {
+              "stageMs": 2322,
+              "sampleStartMs": 12,
+              "readsThroughLearning": 0
+            }
+          }
+        },
+        "screenshot": ".tmp/bmarkspeed/snapshot-stage2.png"
+      },
+      "linked": {
+        "brandMarkSetSha256": "37e2f0c91f57716c1544f0b3630bd67af6445f08af740b187e9445f6e9eeba49",
+        "templateIds": [
+          "mark-1-bottom-right",
+          "mark-2-bottom-right",
+          "mark-3-bottom-right"
+        ],
+        "workerAdditionsPerColdRun": 40,
+        "workerAdditionsPerWarmRun": 0,
+        "unreadablePerColdRun": 0,
+        "trials": {
+          "main": {
+            "cold": {
+              "stageMs": [
+                3070,
+                2897,
+                3094
+              ],
+              "learningMs": [
+                738,
+                708,
+                708
+              ],
+              "sampleStartMs": [
+                740,
+                709,
+                709
+              ],
+              "readsThroughLearning": [
+                92,
+                87,
+                88
+              ]
+            },
+            "warm": {
+              "stageMs": [
+                2233,
+                2501,
+                2434
+              ],
+              "sampleStartMs": [
+                27,
+                30,
+                28
+              ],
+              "readsThroughLearning": [
+                40,
+                40,
+                40
+              ]
+            }
+          },
+          "branch": {
+            "cold": {
+              "stageMs": [
+                2863,
+                2880,
+                3012
+              ],
+              "learningMs": [
+                538,
+                566,
+                561
+              ],
+              "sampleStartMs": [
+                540,
+                567,
+                563
+              ],
+              "readsThroughLearning": [
+                44,
+                48,
+                50
+              ]
+            },
+            "warm": {
+              "stageMs": [
+                2342,
+                2365,
+                2513
+              ],
+              "sampleStartMs": [
+                19,
+                15,
+                16
+              ],
+              "readsThroughLearning": [
+                40,
+                40,
+                40
+              ]
+            }
+          }
+        },
+        "medians": {
+          "main": {
+            "cold": {
+              "stageMs": 3070,
+              "learningMs": 708,
+              "sampleStartMs": 709,
+              "readsThroughLearning": 88
+            },
+            "warm": {
+              "stageMs": 2434,
+              "sampleStartMs": 28,
+              "readsThroughLearning": 40
+            }
+          },
+          "branch": {
+            "cold": {
+              "stageMs": 2880,
+              "learningMs": 561,
+              "sampleStartMs": 563,
+              "readsThroughLearning": 48
+            },
+            "warm": {
+              "stageMs": 2365,
+              "sampleStartMs": 16,
+              "readsThroughLearning": 40
+            }
+          }
+        },
+        "screenshot": ".tmp/bmarkspeed/linked-stage2.png"
+      }
+    }
+  }
+}

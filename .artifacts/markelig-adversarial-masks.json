@@ -1,0 +1,31 @@
+{
+  "grid": { "width": 1000, "height": 1000 },
+  "authoredFrom": "Named development source photographs viewed at 1:1; rectangles enclose product details, never inferred from eligibility results.",
+  "cases": [
+    { "case": "C06", "id": "upper-number", "rect": [532, 260, 35, 35] },
+    { "case": "C06", "id": "upper-lock", "rect": [447, 265, 25, 28] },
+    { "case": "C06", "id": "mail-slot", "rect": [445, 310, 213, 27] },
+    { "case": "C06", "id": "us-mail-plate", "rect": [516, 385, 72, 46] },
+    { "case": "C06", "id": "lower-lock", "rect": [465, 515, 27, 31] },
+    { "case": "C06", "id": "parcel-tag", "rect": [531, 522, 37, 38] },
+    { "case": "C07", "id": "door-tag-3", "rect": [566, 263, 20, 29] },
+    { "case": "C07", "id": "door-3-lock", "rect": [521, 265, 17, 26] },
+    { "case": "C07", "id": "us-mail-plate", "rect": [558, 440, 38, 43] },
+    { "case": "C07", "id": "mail-slot", "rect": [528, 373, 96, 20] },
+    { "case": "C07", "id": "parcel-tag-1P", "rect": [566, 624, 21, 31] },
+    { "case": "C10", "id": "door-tag-3", "rect": [506, 167, 28, 24] },
+    { "case": "C10", "id": "door-tag-7", "rect": [505, 400, 29, 30] },
+    { "case": "C10", "id": "door-7-lock", "rect": [444, 402, 26, 28] },
+    { "case": "C10", "id": "us-mail-plate", "rect": [490, 357, 60, 29] },
+    { "case": "C10", "id": "mail-slot", "rect": [450, 327, 147, 17] },
+    { "case": "C08", "id": "door-tag-3", "rect": [422, 268, 30, 30] },
+    { "case": "C08", "id": "door-tag-7", "rect": [619, 161, 29, 29] },
+    { "case": "C08", "id": "door-tag-9", "rect": [620, 268, 28, 31] },
+    { "case": "C08", "id": "door-tag-5", "rect": [422, 373, 31, 30] },
+    { "case": "C08", "id": "door-tag-6", "rect": [422, 428, 31, 28] },
+    { "case": "C09", "id": "door-tag-2", "rect": [522, 301, 37, 34] },
+    { "case": "C09", "id": "door-tag-3", "rect": [520, 510, 41, 37] },
+    { "case": "C09", "id": "us-mail-plate", "rect": [503, 431, 78, 49] }
+  ],
+  "note": "C07 has door tags 1–4 and 1P, not a door 7. Its 1P tag is included; tag 7 is covered on C10 and C08."
+}

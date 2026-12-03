@@ -111,14 +111,29 @@ function witnessMatches(ref: LibraryDocumentRef, witness: MethodSampleWitness): 
     && witness.originalByteDigest === ref.sourceByteHash;
 }
 
-async function verifyHandleUnchanged(ref: LibraryDocumentRef, witness: MethodSampleWitness): Promise<boolean> {
+export interface ProjectPhotoFileCheck {
+  readonly file: File;
+  readonly digest: string | null;
+}
+
+function matchesFileRevision(file: File, witness: MethodSampleWitness): boolean {
+  return witness.revision === `file:${file.lastModified}:${file.size}`;
+}
+
+async function verifyHandleUnchanged(ref: LibraryDocumentRef, witness: MethodSampleWitness,
+  checkedFiles?: ReadonlyMap<LibraryDocumentRef, ProjectPhotoFileCheck>): Promise<boolean> {
   if (ref.source.kind !== 'handle') return true;
+  if (checkedFiles) {
+    const checked = checkedFiles.get(ref);
+    return checked !== undefined && matchesFileRevision(checked.file, witness)
+      && checked.digest === witness.originalByteDigest;
+  }
   const { handle } = ref.source;
   try {
     if (await handle.queryPermission?.({ mode: 'read' }) !== 'granted') return false;
     const file = await handle.getFile();
     // File size and timestamp short-circuit obvious replacements. The original-file hash also catches same-size rewrites.
-    if (witness.revision !== `file:${file.lastModified}:${file.size}`) return false;
+    if (!matchesFileRevision(file, witness)) return false;
     return await sha256Bytes(new Uint8Array(await file.arrayBuffer())) === witness.originalByteDigest;
   } catch { return false; }
 }
@@ -213,6 +228,7 @@ export interface PhotoPrepReadOptions {
   readonly brandSummary?: boolean;
   readonly mattes?: boolean;
   readonly signal?: AbortSignal;
+  readonly checkedFiles?: ReadonlyMap<LibraryDocumentRef, ProjectPhotoFileCheck>;
 }
 
 /** Snapshot hits read only disposable storage. Linked hits must still prove the original file bytes. */
@@ -257,7 +273,9 @@ export async function readValidPhotoPreps(
     const results = new Map<string, ProjectPhotoPreparation>();
     for (const entry of rows) {
       if (signal?.aborted) return new Map();
-      if (entry && await verifyHandleUnchanged(entry.ref, entry.prep.witness)) results.set(entry.ref.id, entry.prep);
+      if (entry && await verifyHandleUnchanged(entry.ref, entry.prep.witness, options.checkedFiles)) {
+        results.set(entry.ref.id, entry.prep);
+      }
     }
     return signal?.aborted ? new Map() : results;
   } catch { return new Map(); }
