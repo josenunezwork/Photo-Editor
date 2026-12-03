@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
-import { readdir, readFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
+import { readSmbLockerPhotoNames, smbMailboxPhotoNames } from '@/../tests/runner/smb-development-photo-files';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import jpeg from 'jpeg-js';
@@ -1225,7 +1226,7 @@ describe('brandMarks set-level detector and fail-closed safety rules', () => {
         return { width: dec.width, height: dec.height, rgba: new Uint8Array(dec.data.buffer, dec.data.byteOffset, dec.data.byteLength) };
       };
       const lockerDir = join(smbRoot, 'lockers');
-      const lockerFiles = (await readdir(lockerDir)).filter(f => /\.(jpe?g|png)$/i.test(f)).sort();
+      const lockerFiles = await readSmbLockerPhotoNames(smbRoot);
       const lockers = await Promise.all(lockerFiles.map(async name => ({ name, raster: await loadRaster(join(lockerDir, name)) })));
       const allLearner = createBrandMarkLearner();
       for (const l of lockers) allLearner.add(l.raster);
@@ -1258,9 +1259,8 @@ describe('brandMarks set-level detector and fail-closed safety rules', () => {
       expect(totalPlain).toBeGreaterThanOrEqual(82);
 
       const mbDir = join(smbRoot, 'mailboxes');
-      const mbFiles = (await readdir(mbDir)).filter(f => /\.(jpe?g|png)$/i.test(f)).sort();
       const mbLearner = createBrandMarkLearner();
-      for (const name of mbFiles) mbLearner.add(await loadRaster(join(mbDir, name)));
+      for (const name of smbMailboxPhotoNames) mbLearner.add(await loadRaster(join(mbDir, name)));
       const mbSet = mbLearner.finish();
       expect(mbSet.templates).toHaveLength(1);
       expect(mbSet.templates[0]!.members).toBe(41);

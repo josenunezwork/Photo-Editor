@@ -1,5 +1,6 @@
 import { existsSync, renameSync, symlinkSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { smbMailboxPhotoNames } from '../tests/runner/smb-development-photo-files';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PNG } from 'pngjs';
@@ -830,13 +831,10 @@ describe.skipIf(!HAS_SMB_FIXTURES)('capability authoring on real SMB shop photos
     readonly raw: readonly CapabilityNamedPhoto[];
     readonly unique: readonly CapabilityNamedPhoto[];
   }> {
-    const files = (await readdir(SMB_MAILBOXES_DIR))
-      .filter((name) => /\.(jpe?g|png)$/iu.test(name))
-      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
     const raw: CapabilityNamedPhoto[] = [];
     const unique: CapabilityNamedPhoto[] = [];
     const seenDigests = new Set<string>();
-    for (const file of files) {
+    for (const file of smbMailboxPhotoNames) {
       const bytes = await readFile(join(SMB_MAILBOXES_DIR, file));
       const dec = decodeSource(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength));
       if (!dec.ok) throw new Error(`Failed to decode SMB photo '${file}': ${dec.reason}`);

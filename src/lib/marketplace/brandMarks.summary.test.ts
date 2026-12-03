@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
-import { readdir, readFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
+import { readSmbLockerPhotoNames, smbMailboxPhotoNames } from '@/../tests/runner/smb-development-photo-files';
 import { join } from 'node:path';
 import jpeg from 'jpeg-js';
 import { describe, expect, it } from 'vitest';
@@ -11,11 +12,13 @@ async function shopPhotos(): Promise<BrandMarkRaster[]> {
   const shop = ['tests/fixtures/photos/smb', '/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb']
     .find(path => existsSync(join(path, 'mailboxes')) && existsSync(join(path, 'lockers')));
   if (!shop) return [];
-  const paths = async (folder: string, start: number, end: number) =>
-    (await readdir(join(shop, folder))).filter(name => /\.jpe?g$/i.test(name)).sort().slice(start, end)
-      .map(name => join(shop, folder, name));
+  const lockers = (await readSmbLockerPhotoNames(shop)).filter(name => /\.jpe?g$/i.test(name));
+  const paths = [
+    ...smbMailboxPhotoNames.slice(4, 30).map(name => join(shop, 'mailboxes', name)),
+    ...lockers.slice(57, 73).map(name => join(shop, 'lockers', name)),
+  ];
   const photos = [];
-  for (const path of [...await paths('mailboxes', 4, 30), ...await paths('lockers', 57, 73)]) {
+  for (const path of paths) {
     const { width, height, data } = jpeg.decode(await readFile(path), { useTArray: true });
     photos.push({ width, height, rgba: data });
   }

@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
-import { readFile, readdir } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
+import { readSmbLockerPhotoNames } from '@/../tests/runner/smb-development-photo-files';
 import { join, resolve } from 'node:path';
 import jpeg from 'jpeg-js';
 import * as pngDecoder from '@/lib/image/pngDecoder';
@@ -1631,7 +1632,7 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
       const dec = jpeg.decode(await readFile(join(lockersDir, file)), { useTArray: true, maxResolutionInMP: 100 });
       return { width: dec.width, height: dec.height, rgba: new Uint8Array(dec.data.buffer, dec.data.byteOffset, dec.data.byteLength) };
     };
-    const files = (await readdir(lockersDir)).filter(f => f.endsWith('.jpg')).sort();
+    const files = (await readSmbLockerPhotoNames(join(lockersDir, '..'))).filter(f => f.endsWith('.jpg'));
     const imgs = new Map<string, { width: number; height: number; rgba: Uint8Array }>();
     // Learn from the locker catalogue (first 25 JPEGs + target photos with corner badges include enough distinct witnesses).
     const targets = ['10-54368TN-A_f.jpg', '17-72024BL-U_f1.jpg', '77-64358gy-u_f.jpg', '78-66165gy-u_f.jpg'];
@@ -1908,7 +1909,7 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
         const d = jpeg.decode(buf, { useTArray: true, maxResolutionInMP: 100 });
         return { width: d.width, height: d.height, rgba: new Uint8Array(d.data.buffer, d.data.byteOffset, d.data.byteLength) };
       };
-      const allFiles = (await readdir(lockersDir)).filter(f => /\.(jpg|png)$/i.test(f)).sort();
+      const allFiles = (await readSmbLockerPhotoNames(join(lockersDir, '..'))).filter(f => /\.(jpg|png)$/i.test(f));
       const loaded = new Map<string, { width: number; height: number; rgba: Uint8Array }>();
       for (const f of allFiles) {
         const upgraded = f !== '64-18-23364BLU_f.jpg' && existsSync(join(lockers1000Dir, f))
