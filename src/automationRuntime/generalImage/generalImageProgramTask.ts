@@ -1854,7 +1854,7 @@ export function createGeneralImageProgramTask<RequestToken>(
           }
           return paidPatchCache.run({ sourceSha256, recipient: paidPatchRecipient, source, crop, alpha, ring, isCurrent: steerIsCurrent });
         },
-        { cacheKey: runSourceFn.cacheKey },
+        { cacheKey: runSourceFn.cacheKey, workerDonorAvailable: runSourceFn.workerDonorAvailable },
       );
       let execution: LayerProgramExecutionResult;
       try {

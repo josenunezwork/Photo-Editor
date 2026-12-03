@@ -554,7 +554,8 @@ async function renderCompetingSources(
         if (scope && stage) matte = { ...matte, alpha: limitWriteAlpha(matte.alpha, scope(stage.grid, matte.roi)) };
         const structural = 'fill' in proposal.source && isStructuralRemovalFill(proposal.source.fill);
         if (removal && limit && stage && matte.edge === 'open'
-          && admitsDonorBevelRim(proposal.source, input.section ?? 'pre', stage.frame, input.bevelRimExclusion)) {
+          && admitsDonorBevelRim(proposal.source, input.section ?? 'pre', stage.frame,
+            competitionSource.workerDonorAvailable, input.bevelRimExclusion)) {
           const bevel = detectOpenBevelRim(rgbCrop, matte.alpha, matte.band);
           if (bevel) {
             let exclusions = input.writeLimit?.(proposal.source) ?? new Uint8Array(limit.length).fill(255);

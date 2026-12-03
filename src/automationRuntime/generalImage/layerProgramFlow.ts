@@ -1112,8 +1112,12 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   };
   const runSource = Object.assign(guardSource(sourcePort), {
     cacheKey: sourcePort.cacheKey,
+    workerDonorAvailable: sourcePort.workerDonorAvailable,
     forCompetition: sourcePort.forCompetition
-      ? (competitionSignal?: AbortSignal) => guardSource(sourcePort.forCompetition!(competitionSignal))
+      ? (competitionSignal?: AbortSignal) => {
+          const port = sourcePort.forCompetition!(competitionSignal);
+          return Object.assign(guardSource(port), { workerDonorAvailable: port.workerDonorAvailable });
+        }
       : undefined,
   });
   const cache = input.cache ?? createLayerRenderCache();
@@ -2531,10 +2535,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                   ...(!activeProgram.reframe && !grounding ? { nativeSource, readNativeRoi } : {}),
                   resolveMatte,
                   // Prefix replay has no reframe step, so carry the section transform into its Sources.
-                  runSource: Object.assign<RunSourceFn, Pick<RunSourceFn, 'cacheKey'>>(
+                  runSource: Object.assign<RunSourceFn, Pick<RunSourceFn, 'cacheKey' | 'workerDonorAvailable'>>(
                     (source, crop, alpha, band, prefixStage, renderSignal) =>
                       runSource(source, crop, alpha, band, prefixStage && { ...prefixStage, frame }, renderSignal),
-                    { cacheKey: runSource.cacheKey },
+                    { cacheKey: runSource.cacheKey, workerDonorAvailable: runSource.workerDonorAvailable },
                   ),
                   readToneReference: input.readToneReference,
                   userPermissionMask: sectionPermissionMask,

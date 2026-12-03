@@ -7,11 +7,12 @@ export interface BevelRimExclusion {
   readonly targetsPerson: (where: MatteExpr) => boolean;
 }
 
-/** Only donor removal before framing can widen a write scope with caller exclusions. */
+/** Only the worker donor is qualified to widen the mark scope onto the rim. */
 export function admitsDonorBevelRim(
-  source: Source, section: 'pre' | 'post', frame: unknown, exclusion?: BevelRimExclusion,
+  source: Source, section: 'pre' | 'post', frame: unknown,
+  workerDonorAvailable: boolean | undefined, exclusion?: BevelRimExclusion,
 ): boolean {
-  return exclusion !== undefined && section === 'pre' && frame === null
+  return workerDonorAvailable === true && exclusion !== undefined && section === 'pre' && frame === null
     && 'inpaint' in source && source.inpaint === 'donor';
 }
 

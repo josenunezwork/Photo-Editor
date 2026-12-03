@@ -1572,13 +1572,12 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
           }
         : permittedMatte;
       let workingBevel: WorkingBevelRim | null = null;
-      const bevelScope = markTarget && layer.kind === 'patch' && !paidScope && !generative && !structural
+      const canAdmitBevel = markTarget && layer.kind === 'patch' && !paidScope && !generative && !structural
         && !extension && !measuredCollar && effectiveMatte.edge === 'open'
-        && admitsDonorBevelRim(layer.source, section, frame, input.bevelRimExclusion)
+        && admitsDonorBevelRim(layer.source, section, frame, runSource.workerDonorAvailable, input.bevelRimExclusion);
+      const bevelScope = canAdmitBevel
         ? layerWriteScope(program, layer, matte, sectionAtlas, writePermission, markTarget, { includeMark: false }) : undefined;
-      if (markTarget && layer.kind === 'patch' && writeLimit && !paidScope && !generative && !structural
-        && !extension && !measuredCollar && effectiveMatte.edge === 'open'
-        && admitsDonorBevelRim(layer.source, section, frame, input.bevelRimExclusion)
+      if (canAdmitBevel && writeLimit
         && (matteGrid === 'working' || section === 'pre' && traces.length === 0)) {
         const workingRaster = matteGrid === 'working' ? current : input.workingSource;
         const onWorkingGrid = workingRaster.width === sectionAtlas.workingSize.width

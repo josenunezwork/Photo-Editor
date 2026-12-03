@@ -495,11 +495,14 @@ it('excludes every native pixel that overlaps a caller person at fractional scal
     { width: 3, height: 1 }, { x: 0, y: 0, width: 3, height: 1 })).toEqual(new Uint8Array([0, 0, 255]));
 });
 
-it('admits only explicit donor pre-frame exclusions', () => {
+it('admits only worker donor pre-frame exclusions', () => {
   const context = { personMask: null, targetsPerson: () => false };
-  expect(admitsDonorBevelRim({ inpaint: 'donor' }, 'pre', null, context)).toBe(true);
-  expect(admitsDonorBevelRim({ inpaint: 'donor' }, 'pre', null)).toBe(false);
-  expect(admitsDonorBevelRim({ inpaint: 'donor' }, 'post', null, context)).toBe(false);
-  expect(admitsDonorBevelRim({ inpaint: 'donor' }, 'pre', {}, context)).toBe(false);
-  expect(admitsDonorBevelRim({ fill: 'match-ring' }, 'pre', null, context)).toBe(false);
+  expect(admitsDonorBevelRim({ inpaint: 'donor' }, 'pre', null, true, context)).toBe(true);
+  expect(admitsDonorBevelRim({ inpaint: 'donor' }, 'pre', null, false, context)).toBe(false);
+  expect(admitsDonorBevelRim({ inpaint: 'donor' }, 'pre', null, undefined, context)).toBe(false);
+  expect(admitsDonorBevelRim({ inpaint: 'donor' }, 'pre', null, true)).toBe(false);
+  expect(admitsDonorBevelRim({ inpaint: 'donor' }, 'post', null, true, context)).toBe(false);
+  expect(admitsDonorBevelRim({ inpaint: 'donor' }, 'pre', {}, true, context)).toBe(false);
+  expect(admitsDonorBevelRim({ fill: 'match-ring' }, 'pre', null, true, context)).toBe(false);
+  expect(admitsDonorBevelRim({ inpaint: 'lama' }, 'pre', null, true, context)).toBe(false);
 });

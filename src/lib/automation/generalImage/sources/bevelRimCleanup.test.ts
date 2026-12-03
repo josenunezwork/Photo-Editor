@@ -26,6 +26,14 @@ beforeEach(() => {
   for (const key of Object.keys(reach)) delete reach[key];
   const admit = writeScopes.admitBevelRim;
   const exclude = writeScopes.excludeBevelPerson;
+  const eligible = writeScopes.admitsDonorBevelRim;
+  vi.spyOn(writeScopes, 'admitsDonorBevelRim').mockImplementation((...args) => {
+    const allowed = eligible(...args);
+    const path = new Error().stack?.includes('renderNext') ? 'competition' : 'execution';
+    const key = `${path}:${allowed ? 'eligible' : 'ineligible'}`;
+    reach[key] = (reach[key] ?? 0) + 1;
+    return allowed;
+  });
   const count = () => {
     const stack = new Error().stack ?? '';
     for (const name of ['renderNext', 'runLayerList', 'resolveNativeLayerRoi', 'nativeBevelExclusions', 'resolveNativeMatte']) {
@@ -219,7 +227,8 @@ function makeBevelWriteFixture() {
     for (let i = 0; i < mask.length; i++) if (mask[i]) data.set([171, 171, 171, 255], i * 4);
     return { ...src, data };
   };
-  return { crop, matte, bevel, excluded, nativeSize, atlas, layer, program, limit, narrowed, solver };
+  return { crop, matte, bevel, excluded, nativeSize, atlas, layer, program, limit, narrowed,
+    solver: Object.assign(solver, { workerDonorAvailable: true }) };
 }
 
 it('admits the detected local rim through competition and native Keep without crossing exclusions', async () => {
@@ -275,33 +284,24 @@ it('admits the detected local rim through competition and native Keep without cr
     expect.soft(nativeProtectedWrites).toBe(0);
     expect(nativeWritten / (available * 9)).toBeGreaterThanOrEqual(0.95);
   }
-  for (const fallback of [false, true]) {
-    const specialized: RunSourceFn = async (source, c, alpha, band, stage) => {
-      if (fallback && alpha.some((value, i) => value && !matte.alpha[i])) {
-        throw new SourceUnavailableError('inpaint:donor', 'Synthetic failed rim solve');
-      }
-      return { ...await solver(source, c, alpha, band, stage), deviceDonorReplay: true };
-    };
-    const replayCache = createLayerRenderCache();
-    for (const cached of [false, true]) {
-      const execution = await executeLayerProgram({ bevelRimExclusion: { personMask: null, targetsPerson: () => false }, program, atlas, target: 'preview', workingSource: crop,
-        cache: replayCache, runSource: specialized, resolveMatte: resolve });
-      expect(execution.cacheHits).toBe(cached ? 1 : 0);
-      const patch = execution.retainedPatches[0]!;
-      const replay = patch.nativeReplay;
-      expect(replay?.kind).toBe('device-donor');
-      if (replay?.kind !== 'device-donor') throw new Error('Missing native donor replay');
-      const resolved = replay.resolveNativeMatte!(nativeSize)!;
-      let rimAdmitted = 0;
-      const bound = patch.nativeWriteLimit!(resolved.roi, native);
-      for (let y = 0; y < native.height; y++) for (let x = 0; x < native.width; x++) {
-        const i = Math.floor(y / 3) * crop.width + Math.floor(x / 3), ni = y * native.width + x;
-        if (detected[i] && !matte.alpha[i] && !excluded[i] && resolved.alpha[ni] && bound[ni]) rimAdmitted++;
-        if (excluded[i]) expect(bound[ni]).toBe(0);
-      }
-      console.log(JSON.stringify({ path: 'device-donor native replay', cached, fallback, rimAdmitted }));
-      expect(rimAdmitted).toBe(fallback ? 0 : available * 9);
-      if (!fallback) expect(resolved.edge).toBeUndefined();
+  const refusingRim: RunSourceFn = async (...args) => {
+    if (args[2].some((value, i) => value && !matte.alpha[i])) {
+      throw new SourceUnavailableError('inpaint:donor', 'Synthetic failed rim solve');
+    }
+    return solver(...args);
+  };
+  const fallbackCache = createLayerRenderCache();
+  for (const cached of [false, true]) {
+    const execution = await executeLayerProgram({
+      bevelRimExclusion: { personMask: null, targetsPerson: () => false }, program, atlas, target: 'preview',
+      workingSource: crop, cache: fallbackCache,
+      runSource: Object.assign(refusingRim, { workerDonorAvailable: true }), resolveMatte: resolve,
+    });
+    expect(execution.cacheHits).toBe(cached ? 1 : 0);
+    const kept = renderLayerProgramPublication(native, buildLayerProgramOperationRaster(execution).programSteps!).after;
+    for (let i = 0; i < native.width * native.height; i++) {
+      const working = Math.floor(i / native.width / 3) * crop.width + Math.floor(i % native.width / 3);
+      if (!matte.alpha[working]) expect(kept.data[i * 4]).toBe(native.data[i * 4]);
     }
   }
   const cold = await executeLayerProgram({ bevelRimExclusion: { personMask: null, targetsPerson: () => false }, program, atlas, target: 'native-keep', workingSource: crop,
@@ -401,30 +401,14 @@ it('preserves the caller person on native Keep, cold native, native replay and d
   const cold = await executeLayerProgram({ program, atlas, target: 'native-keep', workingSource: crop,
     nativeSource: native, cache: createLayerRenderCache(), runSource: solver, resolveMatte: resolve, bevelRimExclusion: exclusion });
   check(cold.raster, 'cold native person');
-  for (const replay of [false, true]) {
-    const cache = createLayerRenderCache();
-    const runSource: RunSourceFn = async (...args) => ({ ...await solver(...args), ...(replay ? { deviceDonorReplay: true } : {}) });
-    for (const cached of [false, true]) {
-      const result = await executeLayerProgram({ program, atlas, target: 'preview', workingSource: crop,
-        cache, runSource, resolveMatte: resolve, bevelRimExclusion: exclusion });
-      expect(result.cacheHits).toBe(cached ? 1 : 0);
-      const patch = result.retainedPatches[0]!;
-      if (replay) {
-        const descriptor = patch.nativeReplay;
-        if (descriptor?.kind !== 'device-donor') throw new Error('Missing donor replay');
-        const resolved = descriptor.resolveNativeMatte!(nativeSize)!;
-        const bound = patch.nativeWriteLimit!(resolved.roi, native);
-        let protectedAdmission = 0;
-        for (let i = 0; i < nativePerson.length; i++) if (nativePerson[i] && (resolved.alpha[i] || bound[i])) protectedAdmission++;
-        console.log(JSON.stringify({ path: 'bound donor native person', cached, protectedAdmission }));
-        expect.soft(protectedAdmission).toBe(0);
-      } else {
-        const kept = renderLayerProgramPublication(native, buildLayerProgramOperationRaster(result).programSteps!).after;
-        check(kept, `native person cache ${cached}`);
-        // Compare the protected pixels exactly; interpolation elsewhere belongs to the retained-patch renderer.
-        for (let i = 0; i < nativePerson.length; i++) if (nativePerson[i]) expect(kept.data[i * 4]).toBe(cold.raster.data[i * 4]);
-      }
-    }
+  const cache = createLayerRenderCache();
+  for (const cached of [false, true]) {
+    const result = await executeLayerProgram({ program, atlas, target: 'preview', workingSource: crop,
+      cache, runSource: solver, resolveMatte: resolve, bevelRimExclusion: exclusion });
+    expect(result.cacheHits).toBe(cached ? 1 : 0);
+    const kept = renderLayerProgramPublication(native, buildLayerProgramOperationRaster(result).programSteps!).after;
+    check(kept, `native person cache ${cached}`);
+    for (let i = 0; i < nativePerson.length; i++) if (nativePerson[i]) expect(kept.data[i * 4]).toBe(cold.raster.data[i * 4]);
   }
   const groundedAtlas: PartAtlas = { ...atlas, getPartMeta: ref => 'part' in ref && ref.part === 'mark'
     ? { id: 'mark', kind: 'mark', nativeMarkGrounded: true, label: 'Mark', box: { left: 0, top: 0, right: 10000, bottom: 10000 }, coverage: 0.5, dominantRgb: [171, 171, 171], reliable: true } : null };
@@ -434,12 +418,21 @@ it('preserves the caller person on native Keep, cold native, native replay and d
   check(keptWindow, 'donor preview with native source falls back to retained patch');
   const deviceSource: RunSourceFn = (source, image, alpha, ring, stage) =>
     inpaintSourcePlugin.execute(source, image, alpha, ring, { fullPhoto: stage?.raster });
+  const deviceInput = { program, atlas, workingSource: crop, runSource: deviceSource, resolveMatte: resolve };
   const devicePreview = await executeLayerProgram({ program, atlas, target: 'preview', workingSource: crop,
     cache: createLayerRenderCache(), runSource: deviceSource, resolveMatte: resolve, bevelRimExclusion: exclusion });
   const deviceKeep = await renderNativeLayerProgramPublication(native,
     buildLayerProgramOperationRaster(devicePreview).programSteps!, AbortSignal.timeout(30_000));
   const deviceCold = await executeLayerProgram({ program, atlas, target: 'native-keep', workingSource: crop,
     nativeSource: native, cache: createLayerRenderCache(), runSource: deviceSource, resolveMatte: resolve, bevelRimExclusion: exclusion });
+  const deviceControl = await executeLayerProgram({
+    ...deviceInput, target: 'preview', cache: createLayerRenderCache(),
+  });
+  expect(devicePreview.retainedPatches[0]?.nativeReplay?.kind).toBe('device-donor');
+  const controlKeep = await renderNativeLayerProgramPublication(native,
+    buildLayerProgramOperationRaster(deviceControl).programSteps!, AbortSignal.timeout(30_000));
+  expect(devicePreview.raster.data).toEqual(deviceControl.raster.data);
+  expect(deviceKeep.after.data).toEqual(controlKeep.after.data);
   check(deviceKeep.after, 'production device donor native Keep');
   check(deviceCold.raster, 'production device donor cold native');
   let nativeDifferences = 0;
@@ -451,11 +444,17 @@ it('preserves the caller person on native Keep, cold native, native replay and d
     resolve, undefined, undefined, undefined, { rim: detected, roi: matte.roi, workingSize: crop }, exclusion)!;
   expect(windowMatte).not.toBeNull();
   for (let i = 0; i < nativePerson.length; i++) if (nativePerson[i]) expect(windowMatte.alpha[i]).toBe(0);
-  for (const path of ['runLayerList', 'resolveNativeLayerRoi', 'nativeBevelExclusions', 'resolveNativeMatte']) expect(reach[path]).toBeGreaterThan(0);
+  for (const path of ['runLayerList', 'resolveNativeLayerRoi', 'nativeBevelExclusions']) {
+    expect(reach[path], path).toBeGreaterThan(0);
+  }
+  expect(reach.resolveNativeMatte ?? 0).toBe(0);
 });
 
-it.each(['no-context', 'fill', 'post', 'post-prefix'] as const)('keeps main write limits and bytes for %s', async control => {
-  const { crop, matte, atlas, layer, program, limit, narrowed, solver } = makeBevelWriteFixture();
+it.each(['no-context', 'fill', 'post', 'post-prefix', 'device-donor'] as const)('keeps main write limits and bytes for %s', async control => {
+  const { crop, matte, atlas, layer, program, limit, narrowed, solver: workerSolver } = makeBevelWriteFixture();
+  const solver: RunSourceFn = control === 'device-donor'
+    ? (source, image, alpha, ring, stage) => inpaintSourcePlugin.execute(source, image, alpha, ring, { fullPhoto: stage?.raster })
+    : workerSolver;
   const controlledLayer = control === 'fill' ? { ...layer, source: { fill: 'match-ring' as const } } : layer;
   const post = control === 'post' || control === 'post-prefix';
   const frame = control === 'post' ? applyLayerPhotoResize(crop, crop, crop)!.frame : null;
@@ -479,6 +478,10 @@ it.each(['no-context', 'fill', 'post', 'post-prefix'] as const)('keeps main writ
     cache: createLayerRenderCache(), runSource: solver, retainedReframe: () => frame!, resolveMatte: () => matte });
   expect(executed.raster.data).toEqual(withoutContext.raster.data);
   if (control !== 'fill') expect(executed.raster.data).toEqual(baseline.data);
+  expect(reach['competition:ineligible']).toBe(1);
+  expect(reach['execution:ineligible'] ?? 0).toBe(control === 'fill' ? 0 : 2);
+  expect(reach.renderNext ?? 0).toBe(0);
+  expect(reach.runLayerList ?? 0).toBe(0);
 });
 
 
@@ -531,6 +534,8 @@ it('retains an auto-people-only exclusion through Ask preview and program steeri
   const after = steered.candidates.find(candidate => candidate.id === steered.selectedCandidateId)!;
   expect(decodeGeneralImagePixels(after.pixels)![protectedCell * 4]).toBe(crop.data[protectedCell * 4]);
   expect(decodeGeneralImagePixels(after.pixels)).toEqual(decodeGeneralImagePixels(selected.pixels));
+  expect(reach['competition:eligible']).toBeGreaterThan(0);
+  expect(reach['execution:eligible']).toBeGreaterThan(1);
   expect(propose.mock.calls.length).toBe(calls);
   expect(canvas.publish).not.toHaveBeenCalled();
 });
