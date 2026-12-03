@@ -268,14 +268,15 @@ function witnessesInkSliver(input: DamageInput, p: number, candidates: Uint8Arra
 /** A stroke seen outside the mark in both images is photographed detail, even outside the write matte. */
 function hasProductContinuation(
   input: DamageInput, component: readonly number[], candidates: Uint8Array, axes: Int8Array, reference: Raster,
+  scratch: { readonly visited: Uint32Array; stamp: number },
 ): boolean {
   const { source, draft, markCore } = input;
   const { width, height } = draft;
   const substrate = new Float64Array(3), pixel = new Float64Array(3), outside = new Float64Array(3);
   const rasters = [source, draft];
-  const visited = new Uint32Array(markCore.length);
+  const { visited } = scratch;
   const queue = new Int32Array((DAMAGE_CORROBORATION_RADIUS * 2 + 1) ** 2);
-  let stamp = 0, anchorX = 0, anchorY = 0, ca = 0, cb = 0, chroma = 0;
+  let anchorX = 0, anchorY = 0, ca = 0, cb = 0, chroma = 0;
   const aligned = (x: number, y: number): boolean => {
     if (x < 0 || x >= width || y < 0 || y >= height
       || Math.abs(x - anchorX) + Math.abs(y - anchorY) > DAMAGE_CORROBORATION_RADIUS) return false;
@@ -291,7 +292,7 @@ function hasProductContinuation(
   };
   const supported = (x: number, y: number): boolean => {
     if (!aligned(x, y)) return false;
-    stamp++;
+    const stamp = ++scratch.stamp;
     let count = 1;
     queue[0] = y * width + x;
     visited[queue[0]!] = stamp;
@@ -344,7 +345,7 @@ function detectShadedResidualInkSlivers(
   input: DamageInput, noise: number, flatCandidates: Uint8Array, mask: Uint8Array,
   reference: Raster, referenceMask: Uint8Array, enforceContinuationGuard = true,
 ): ShadedSliverTelemetry {
-  const { source, draft, markCore, authorizedWriteMask } = input;
+  const { source, draft, markCore, sourceExclusion, authorizedWriteMask } = input;
   const { width, height } = draft, size = width * height;
   const isolated: Raster = { width, height, data: new Uint8Array(size * 4) };
   const inferred = new Uint8Array(size), witnessed = new Uint8Array(size), axes = new Int8Array(size).fill(-1);
@@ -352,7 +353,8 @@ function detectShadedResidualInkSlivers(
   let reached = 0, accepted = 0, continuationRejected = 0;
   for (let p = 0; p < size; p++) {
     const i = p * 4;
-    if (!markCore[p] || mask[p] || authorizedWriteMask[p] !== 255
+    // Photographed pixels and pixels another family already explained keep their reference.
+    if (!markCore[p] || !sourceExclusion[p] || referenceMask[p] || mask[p] || authorizedWriteMask[p] !== 255
       || source.data[i + 3] !== 255 || draft.data[i + 3] !== 255) continue;
     if (!estimateSubstrate(input, p, isolated.data, DAMAGE_WIDE_DONOR_SEARCH_RADIUS)) continue;
     const sourceStep = rgbDistance(source.data, i, isolated.data, i), draftStep = rgbDistance(draft.data, i, isolated.data, i);
@@ -377,6 +379,7 @@ function detectShadedResidualInkSlivers(
     if (axes[p]! >= 0) witnessed[p] = 255;
   }
   const visited = new Uint8Array(size);
+  const continuationScratch = { visited: new Uint32Array(size), stamp: 0 };
   for (let start = 0; start < size; start++) {
     if (!witnessed[start] || visited[start]) continue;
     const component = [start];
@@ -394,7 +397,7 @@ function detectShadedResidualInkSlivers(
       }
     }
     if (component.length < MIN_COMPONENT_SUPPORT && !touchesFlat) continue;
-    if (enforceContinuationGuard && hasProductContinuation(input, component, witnessed, axes, isolated)) {
+    if (enforceContinuationGuard && hasProductContinuation(input, component, witnessed, axes, isolated, continuationScratch)) {
       continuationRejected += component.length;
       continue;
     }
