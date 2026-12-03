@@ -7,10 +7,10 @@ import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyn
 import { Cloud, FolderInput, FolderKanban, FolderPlus } from 'lucide-react';
 
 import {
-  DIRECTORY_SCAN_MAX_DEPTH,
+  PROJECT_DIRECTORY_SCAN_MAX_DEPTH,
   getHandleFromDataTransferItem,
-  listOpenableFilesInDirectory,
   pickDirectory,
+  scanOpenableFilesInDirectory,
   supportsDirectoryPicker,
 } from '@/lib/platform/fsAccess';
 import type { IngestSource, IngestSummary } from '@/lib/library/bulkIngest';
@@ -39,7 +39,7 @@ import { usedProjectColorTags } from '@/ui/projects/projectColor';
 import { BrowserRefreshButton, RemoteProjectActions } from '@/ui/projects/SyncControls';
 import { CLOUD_PROJECT_CONTENT_UNAVAILABLE_LABEL } from '@/ui/projects/syncCopy';
 import { filterProjectsByColor, sortProjects, type ProjectSortOrder } from '@/ui/projects/browserModel';
-import { DROP_SOURCE_READ_FAILED, PROJECT_FOLDER_SCAN_MAX_FILES, folderScanLimitNotice, folderScanWasTruncated } from '@/ui/projects/folderScanCopy';
+import { DROP_SOURCE_READ_FAILED, PROJECT_FOLDER_SCAN_MAX_FILES, folderScanDepthNotice, folderScanLimitNotice, folderScanWasTruncated } from '@/ui/projects/folderScanCopy';
 import { libraryLoadErrorCanRetry, PROJECTS_SECTION_COPY } from './projectsSectionCopy';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { useProjectImportResults } from '@/ui/projects/useProjectImportResults';
@@ -422,6 +422,7 @@ export function ProjectsSection() {
     const sources: IngestSource[] = [];
     const handledNames = new Set<string>();
     let scanned = 0;
+    let skippedDirectoriesAtMaxDepth = 0;
     let resolvingSources = true;
     try {
       if (handlePromises.length > 0) {
@@ -440,8 +441,8 @@ export function ProjectsSection() {
               // Unreadable handle — the plain-File fallback below may still cover it.
             }
           } else if (handle.kind === 'directory') {
-            const entries = await listOpenableFilesInDirectory(handle, isIngestableFileName, {
-              maxDepth: DIRECTORY_SCAN_MAX_DEPTH,
+            const scan = await scanOpenableFilesInDirectory(handle, isIngestableFileName, {
+              maxDepth: PROJECT_DIRECTORY_SCAN_MAX_DEPTH,
               maxFiles: PROJECT_FOLDER_SCAN_MAX_FILES,
               signal: request.controller.signal,
               onProgress: (found) => {
@@ -452,12 +453,14 @@ export function ProjectsSection() {
               },
             }).catch(() => null);
             if (!isCurrentIngest(request) || request.controller.signal.aborted) return;
-            if (entries === null) {
+            if (scan === null) {
               const published = publishImportResult(request.resultTicket, { kind: 'incomplete', resolvedTotal: null, stopped: false,
                 reason: PROJECT_IMPORT_RESULT_COPY.preparationFailed, scanLimitReached: request.scanLimitReached });
               if (!published) projectImportFeedback(() => actions?.showToast(DROP_SOURCE_READ_FAILED, 'error'));
               return;
             }
+            const { entries } = scan;
+            skippedDirectoriesAtMaxDepth += scan.skippedDirectoriesAtMaxDepth;
             // The walk stops at the cap without enumerating what is past it, so
             // the ingest summary cannot report those files even as skipped.
             if (folderScanWasTruncated(entries.length, PROJECT_FOLDER_SCAN_MAX_FILES)) {
@@ -481,6 +484,9 @@ export function ProjectsSection() {
       }
 
       if (!isCurrentIngest(request) || request.controller.signal.aborted) return;
+      if (skippedDirectoriesAtMaxDepth > 0) {
+        projectImportFeedback(() => actions?.showToast(folderScanDepthNotice(skippedDirectoriesAtMaxDepth, PROJECT_DIRECTORY_SCAN_MAX_DEPTH), 'info'));
+      }
       if (sources.length === 0) {
         const published = publishImportResult(request.resultTicket, { kind: 'incomplete', resolvedTotal: 0, stopped: false,
           reason: PROJECT_IMPORT_RESULT_COPY.noSources, scanLimitReached: request.scanLimitReached });
@@ -548,10 +554,13 @@ export function ProjectsSection() {
       const directory = await pickDirectory();
       if (!directory) return;
       const { isIngestableFileName: canIngest } = await import('@/lib/library/bulkIngest');
-      const entries = await listOpenableFilesInDirectory(directory, canIngest, {
-        maxDepth: DIRECTORY_SCAN_MAX_DEPTH,
+      const { entries, skippedDirectoriesAtMaxDepth } = await scanOpenableFilesInDirectory(directory, canIngest, {
+        maxDepth: PROJECT_DIRECTORY_SCAN_MAX_DEPTH,
         maxFiles: PROJECT_FOLDER_SCAN_MAX_FILES,
       });
+      if (skippedDirectoriesAtMaxDepth > 0) {
+        projectImportFeedback(() => actions.showToast(folderScanDepthNotice(skippedDirectoriesAtMaxDepth, PROJECT_DIRECTORY_SCAN_MAX_DEPTH), 'info'));
+      }
       if (entries.length === 0) {
         projectImportFeedback(() => actions.showToast(PROJECTS_SECTION_COPY.importFolderEmpty, 'info'));
         return;

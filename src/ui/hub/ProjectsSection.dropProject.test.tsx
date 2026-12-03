@@ -53,6 +53,7 @@ vi.mock('@/ui/canvas/CanvasActionsContext', async (importOriginal) => ({
 import { discardIngestedSnapshots, ingestFilesToProject } from '@/lib/library/bulkIngest';
 import { LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE, MAX_LIBRARY_PROJECT_DOCUMENTS } from '@/lib/library/libraryDb';
 import { readProjectGridView } from '@/ui/projects/projectGridViewState';
+import { folderScanDepthNotice } from '@/ui/projects/folderScanCopy';
 import { requestDropProject, takeDropProjectRequest } from './hubDropProject';
 import { ProjectsSection } from './ProjectsSection';
 import { PROJECTS_SECTION_COPY } from './projectsSectionCopy';
@@ -124,13 +125,26 @@ afterEach(() => {
 });
 
 describe('importing a folder from Projects', () => {
-  it('creates one named project with all 200 linked photos and offers a separate way to open tabs', async () => {
-    const files = photos(200);
+  it('creates one named project with nested linked photos and offers a separate way to open tabs', async () => {
+    const files = photos(201);
     const handles = files.map(file => ({ kind: 'file', name: file.name, getFile: async () => file }));
+    const readSkipped = vi.fn();
+    let nested: { kind: string; name: string; values: () => AsyncIterable<unknown> } = {
+      kind: 'directory', name: 'seven', values: readSkipped,
+    };
+    for (let depth = 6; depth >= 2; depth -= 1) {
+      const child = nested;
+      const entries = depth === 3 ? [handles[200]!, child] : [child];
+      nested = {
+        kind: 'directory', name: depth.toString(),
+        async *values() { yield* entries; },
+      };
+    }
     const picker = vi.fn(async () => ({
       name: 'Spring catalogue',
       async *values() {
-        yield* handles;
+        yield* handles.slice(0, 200);
+        yield nested;
         yield { kind: 'file', name: 'inventory.csv', getFile: vi.fn() };
       },
     }));
@@ -148,6 +162,9 @@ describe('importing a folder from Projects', () => {
     await waitFor(() => expect(created).toHaveLength(1));
     expect(created[0]).toMatchObject({ name: 'Spring catalogue', documents: staged });
     expect(ingest.mock.calls[0]?.[0]).toEqual(files.map((file, index) => ({ file, handle: handles[index] })));
+    expect(readSkipped).not.toHaveBeenCalled();
+    expect(showToast.mock.calls.filter(([message]) => message === folderScanDepthNotice(1, 6)))
+      .toEqual([[folderScanDepthNotice(1, 6), 'info']]);
     expect(openFolderPicker).not.toHaveBeenCalled();
     expect(openFileList).not.toHaveBeenCalled();
     await screen.findByText('Spring catalogue', { selector: '[data-testid="detail"]' });

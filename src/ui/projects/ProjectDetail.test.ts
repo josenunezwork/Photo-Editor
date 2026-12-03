@@ -125,7 +125,9 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     expect(PROJECT_DETAIL_SOURCE).not.toMatch(/maxFiles:\s*200/u);
     expect(PROJECT_DETAIL_SOURCE).not.toMatch(/maxDepth:\s*2\b/u);
     expect(PROJECT_DETAIL_SOURCE.match(/maxFiles: PROJECT_FOLDER_SCAN_MAX_FILES/g)).toHaveLength(2);
-    expect(PROJECT_DETAIL_SOURCE).toContain('maxDepth: DIRECTORY_SCAN_MAX_DEPTH');
+    expect(PROJECT_DETAIL_SOURCE.match(/maxDepth: PROJECT_DIRECTORY_SCAN_MAX_DEPTH/gu)).toHaveLength(2);
+    expect(PROJECT_DETAIL_SOURCE.match(/scanOpenableFilesInDirectory\(/gu)).toHaveLength(2);
+    expect(PROJECT_DETAIL_SOURCE.match(/folderScanDepthNotice\(skippedDirectoriesAtMaxDepth, PROJECT_DIRECTORY_SCAN_MAX_DEPTH\)/gu)).toHaveLength(2);
     // The tooltip is derived, so it cannot promise "every image" again.
     expect(PROJECT_DETAIL_SOURCE).toMatch(/\{canPickFolder \? \(\s*<Tooltip content=\{ingestBusy \? PROJECT_DETAIL_COPY\.addFolderIngestBusy : addFolderTooltip\(\)\}/u);
     expect(PROJECT_DETAIL_SOURCE).not.toContain('Add every image in a folder');

@@ -36,6 +36,7 @@ import {
   FileHandleWriteError,
   isFsAccessAbort,
   listOpenableFilesInDirectory,
+  scanOpenableFilesInDirectory,
   pickDirectory,
   pickOpenFile,
   supportsDirectoryPicker,
@@ -127,8 +128,8 @@ import { createSelectionFromMask, type Selection } from '@/model/Selection';
 import type { SavedSelection } from '@/model/SavedSelection';
 import type { EmptyCanvasSampleTourItem } from '@/lib/shell/emptyCanvas';
 import { ensureSnapshotMaskLayerResource } from '@/ui/canvas/snapshot/snapshotLayerHydration';
-import { folderScanLimitNotice, folderScanWasTruncated } from '@/ui/projects/folderScanCopy';
-import { hubDropRoutesToProject, requestDropProject } from '@/ui/hub/hubDropProject';
+import { folderScanDepthNotice, folderScanLimitNotice, folderScanWasTruncated } from '@/ui/projects/folderScanCopy';
+import { dropFolderScanOptions, hubDropRoutesToProject, requestDropProject } from '@/ui/hub/hubDropProject';
 import {
   liveSessionIsTransientDocument,
 } from '@/ui/canvas/pixelOps/spatialContentAwareFill';
@@ -3749,6 +3750,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     // Read with the intent, before any await: the route belongs to where the
     // person dropped, not to where the hub is once the handles resolve.
     const hubOpenAtDrop = useEditorStore.getState().hubOpen;
+    const scanOptions = dropFolderScanOptions(hubOpenAtDrop);
     const dropHandles = handlePromises.length > 0 ? await Promise.all(handlePromises) : [];
     const hasDirectory = dropHandles.some((handle) => handle?.kind === 'directory');
     const openable: Array<{ file: File; handle: FileSystemFileHandle | null }> = [];
@@ -3756,6 +3758,17 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     let folderCount = 0;
     let looseCount = 0;
     let scanTruncated = false;
+    let skippedDirectoriesAtMaxDepth = 0;
+
+    const appendDroppedFolder = async (handle: FileSystemDirectoryHandle) => {
+      folderCount += 1;
+      const scan = await scanOpenableFilesInDirectory(handle, isOpenableFileName, scanOptions).catch(() => null);
+      if (scan === null) return;
+      const { entries } = scan;
+      if (folderScanWasTruncated(entries.length, scanOptions.maxFiles)) scanTruncated = true;
+      skippedDirectoriesAtMaxDepth += scan.skippedDirectoriesAtMaxDepth;
+      for (const entry of entries) openable.push({ file: entry.file, handle: entry.handle });
+    };
 
     if (!hasDirectory) {
       looseCount = files.length;
@@ -3770,10 +3783,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       for (let index = 0; index < files.length; index += 1) {
         const handle = dropHandles[index] ?? null;
         if (handle?.kind === 'directory') {
-          folderCount += 1;
-          const entries = await listOpenableFilesInDirectory(handle, isOpenableFileName).catch(() => []);
-          if (folderScanWasTruncated(entries.length)) scanTruncated = true;
-          for (const entry of entries) openable.push({ file: entry.file, handle: entry.handle });
+          await appendDroppedFolder(handle);
         } else {
           looseCount += 1;
           const file = files[index]!;
@@ -3786,10 +3796,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       let fileIndex = 0;
       for (const handle of dropHandles) {
         if (handle?.kind === 'directory') {
-          folderCount += 1;
-          const entries = await listOpenableFilesInDirectory(handle, isOpenableFileName).catch(() => []);
-          if (folderScanWasTruncated(entries.length)) scanTruncated = true;
-          for (const entry of entries) openable.push({ file: entry.file, handle: entry.handle });
+          await appendDroppedFolder(handle);
         } else {
           looseCount += 1;
           const file = files[fileIndex] ?? (handle?.kind === 'file' ? await handle.getFile().catch(() => undefined) : undefined);
@@ -3810,7 +3817,10 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
 
     const routesToProject = hubDropRoutesToProject(hubOpenAtDrop, openable.map((entry) => entry.file.name));
     if (scanTruncated) {
-      showToast(folderScanLimitNotice(routesToProject ? 'ingest' : 'tabs'), 'info');
+      showToast(folderScanLimitNotice(hubOpenAtDrop ? 'ingest' : 'tabs', scanOptions.maxFiles), 'info');
+    }
+    if (hubOpenAtDrop && skippedDirectoriesAtMaxDepth > 0) {
+      showToast(folderScanDepthNotice(skippedDirectoriesAtMaxDepth, scanOptions.maxDepth), 'info');
     }
 
     if (openable.length === 0) {
