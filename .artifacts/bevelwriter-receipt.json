@@ -1,5 +1,5 @@
 {
-  "verdict": "PENDING capped default Ask smoke",
+  "verdict": "READY",
   "offlineVerdict": "READY worker-only rim admission passed deterministic quality and exclusion gates",
   "sourceCommit": "7a0ca5a44ab0ced0d4ac741be1afd996c4292231",
   "baseline": "b1e5c6f0960bc8452e47259707a17860d2fb4c3c",
@@ -183,7 +183,7 @@
     }
   },
   "defaultAskSmoke": {
-    "state": "pending",
+    "state": "completed",
     "task": "R02",
     "hardSpendCapMicros": 500000,
     "perCallProofHoldMicros": 250000,
@@ -204,7 +204,45 @@
         "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/bevelwriter2/live-r02/startup-attempt"
       }
     ],
-    "budgetLedger": "/Users/josenunez/.gimpshop-tools/paid-receipts/bevelwriter2/live-r02/budget-ledger.json"
+    "budgetLedger": "/Users/josenunez/.gimpshop-tools/paid-receipts/bevelwriter2/live-r02/budget-ledger.json",
+    "job": "eee5afc56ee2432fbcb5dccdc49192d7",
+    "exit": 0,
+    "executedCommit": "7b5f51aa45dc713b88824b55cddfe80cca0da3d7",
+    "sourceKind": "inpaint:donor",
+    "workerAdvertisedQualifiedTools": true,
+    "workerImage": "sha256:840975610e5ef29a32bd768720bf15a7dffc1679c454a6b55811b7c39d3d20bc",
+    "offlineWorkerImage": "sha256:c9d481983ae17c88ff0bac523c65329a63cf32a0ae33dec555eeedbd0eedb2df",
+    "firstDraftMs": 11807,
+    "totalMs": 27661,
+    "phase": "partial",
+    "terminalReason": "planner-complete",
+    "deliveryBasis": "best-effort",
+    "humanKeepPath": "published",
+    "programmaticKeep": "invalid",
+    "modelCalls": 4,
+    "paidCalls": 0,
+    "settledMicros": 0,
+    "heldMicros": 0,
+    "sourceSha256": "b35dd978a06b96535b85e41dae97696370384b6242e7aba2fa59d52b3d98f009",
+    "authoredAlphaSha256": "3012bf1715e5e40659b852026cc01c207369f1d8eb6b7f379628ca7013688b69",
+    "authoredPixels": 9760,
+    "offlineAuthoredPixels": 9718,
+    "detectedRimPixels": 1254,
+    "retainedRimPixels": 1254,
+    "actualRimWrites": 28,
+    "outsideAuthoredMatteAndMeasuredRimWrites": 0,
+    "capturedProtectedMasks": 2,
+    "capturedPersonPixels": 0,
+    "protectedWrites": 0,
+    "personWrites": 0,
+    "outcome": "Live worker path admitted the rim and delivered a partial draft. The stronger offline R02 cleanup did not reproduce.",
+    "evidenceHashes": {
+      "live-pixel-measurement.json": "4fb90b0d4f038c0ec3c82ca71fa217fb343237e52d7ff1546fa2b2fb3cb03404",
+      "saved-census-pixel-control.json": "f596191233afc8ec336ccdc1c5f9ac40fc8af6e6f0a99899d5271a97fd7d4399",
+      "runs/R02.json": "c3b6ce272270f634c14d6c567dba12e31cad7c8acbadcafd6a14f948b05e5dfd",
+      "runs/R02/result.png": "07dced5a8c61389af2ed0ed14bdfc9bcf9cbdbb1a8bf10b72226913e90195ed0",
+      "scheduler/stdout.log": "efd7937028391e99ad939669c6f4ec49f16aa3e0fe68960236f5c1f880641402"
+    }
   },
   "spendDollarsBeforeSmoke": 0,
   "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/bevelwriter2/offline-91995caa",
@@ -221,5 +259,6 @@
     "typecheck-scripts-verified.log": "8ba4f7cc8f0d0469026b5623234baef701aa0dcc1d7001630cde8fd117c29a53",
     "break-device-admission.log": "ed934d1bdd8b4dc5b082c4bda1ed8ee40c6d99b5dcde510047ef97522611d8d4",
     "default-dry-final.log": "27ebeefbcbdc1f31c4cadbb084a823f5e1351ddbfbe3fb3a549501cdab91ff2e"
-  }
+  },
+  "spendDollars": 0
 }

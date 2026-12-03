@@ -1,4 +1,4 @@
-PENDING capped default Ask smoke. The offline salvage passed.
+READY. Offline salvage passed and default Ask reached the worker donor and retained the measured rim.
 
 ## Pre-mortem
 
@@ -66,16 +66,24 @@ Native-50's device truth error is **160,032 on both revisions**, replacing the i
 
 **Keep the saved-Look and catalogue contract.** Catalogue and saved-Look callers provide no rim exclusion opt-in, and their implementation pins pass as-is. Default Ask with the configured qualified worker is the applicable live route.
 
-## Default route and remaining evidence
+## Default Ask smoke
 
 The configured Ask worker has installed Python tool qualification, so `availableWorkerLayerSources` can advertise `donor` on normal LayerProgram requests. The saved R02 default Ask plan already selected an open-edge donor source, and its authored mask reaches the worker path in this replay. The saved plan establishes reachability. The provider used for that archived donor solve was not independently identified from the saved plan alone.
 
-Use one fresh dev R02 request with its original photo and prompt, the qualifier inherited from normal settings, one OpenAI image-call maximum, a $0.25 proof reservation and a **$0.50 aggregate cap**. The exact manifest passed the zero-spend evaluator dry run and is retained with the offline evidence. The live smoke checks routing and delivery on this one case. A single smoke supplies no rubric-gain estimate.
+The scheduled smoke used one fresh dev R02 request with the original photo and prompt, normal worker qualification, one allowed image call, a $0.25 proof reservation and a $0.50 aggregate cap. The exact manifest passed the zero-spend evaluator dry run first.
 
-Scheduler job `69a6f0b314664977a4882c0cf1c4bfef` failed before pairing because the explicit one-slot worker limit conflicted with the active host compute pool. No task reached Ask and the original ledger has zero entries, settled charges and open reservations. The recovered launch inherits the existing pool limit, retains one evaluation worker and uses the same empty capped ledger. No product settings or worker pool state were changed.
+Job `69a6f0b314664977a4882c0cf1c4bfef` failed before pairing because the explicit one-slot worker limit conflicted with the active host compute pool. It made zero requests. Job `eee5afc56ee2432fbcb5dccdc49192d7` inherited the pool limit and ran the one trial against the same ledger. It exited 0 with **zero image calls, $0 settled and $0 held**.
+
+Ask selected the paired-worker donor over match-ring. The first draft appeared in **11.807 s** and the request finished in **27.661 s**. The final draft was **partial**, and the evaluator's human Keep path published it. Programmatic Keep returned invalid for this unaccepted draft. In the archived 1,000 × 1,000 result I saw the same faint rectangular outline called out by the critic. The ribs, lock and door seams remained visible.
+
+The live authored matte covered 9,760 pixels and the reconstructed detector found 1,254 rim pixels. All 1,254 were present in the retained matte, while **28 changed** in the published result. There were zero writes beyond the authored matte and measured rim and zero writes in either captured protected mask. The live scene contained no person pixels, so person-safety evidence comes from the offline neighbour tests.
+
+The saved census5 replay had the same source pixels, a 9,718-pixel authored matte and a different qualified sandbox image. Its original main and worker outputs again measured **0** and **1,247** rim writes on that saved mask. The live smoke confirms routing and scope. It did not reproduce the offline R02 cleanup, and there is no paired live main result from which to measure a gain.
+
+## Remaining evidence
 
 The native ROI window still excludes donor sources at `nativeRoiExecution.ts:51`. The test reaches that exclusion helper through a supported remove-mark window and exercises the actual worker donor through retained native Keep and cold native execution. Any proof spec requiring production donor to enter a native window needs to name retained donor Keep instead. No spec file was edited.
 
-Fresh held-out agreement, full interactive editor Ask/Keep/Undo, integrator-only fixture readers, lint, pins, build and landing gates remain unverified by this lane. The offline evidence and photo-derived artifacts are private under `~/.gimpshop-tools/paid-receipts/bevelwriter2/offline-91995caa/`. The managed live evaluator writes directly under `~/.gimpshop-tools/paid-receipts/bevelwriter2/live-r02-dispatch/`. Nothing was pushed.
+Fresh held-out agreement, full interactive editor Ask/Keep/Undo, integrator-only fixture readers, lint, pins, build and landing gates remain unverified by this lane. The offline evidence and photo-derived artifacts are private under `~/.gimpshop-tools/paid-receipts/bevelwriter2/offline-91995caa/`. The live output, scheduler receipts and managed worker state are archived under `~/.gimpshop-tools/paid-receipts/bevelwriter2/live-r02-dispatch/`. The worker stopped and its port is closed. No provider response was generated and nothing was pushed.
 
 Co-Authored-By: Codex <noreply@openai.com>
