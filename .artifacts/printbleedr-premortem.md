@@ -1,6 +1,6 @@
 # Pre-mortem and offline qualification
 
-Implementation: `b8759c5195983b747da24afd3aa408e020e6932a`. Live default-route verification is pending; this is not a READY receipt.
+Implementation: `b8759c5195983b747da24afd3aa408e020e6932a`. Live default-route execution reached the renderer, but person-identity rejection prevented delivery. This is not a READY receipt.
 
 1. Existing good photos change: caught by exact original-main raster comparison on 184 bank rows and 32 unprinted real-photo fit rows. All are identical.
 2. Offline proof misses the changed step: caught by `getSubstrateChromaCounts` around `replayContainAssetCrop`, followed by `assetSourcePlugin.execute` cold execution. Tuna reaches `measureSurfaceLight` twice per fit pair, once per measured call; the default live route must separately report its activation count.
@@ -35,3 +35,13 @@ Same-chroma print outlines are rejected by median-centred plane residuals before
 Actual pre-mortem findings: failures 1 and 3 reproduced in the inherited material probes, failure 6 reproduced as main spread 74, and a same-chroma contour blind spot caused the remaining bleed. The first luma-rejection attempt still had synthetic MAE 3.576 because residual spread was measured around zero; centring it on the median fixed that regression before qualification. Live task validation also caught a two-check rubric before any provider execution; it was corrected to the required three checks.
 
 The original card's absolute spread bar and source line references are superseded by the integrator ruling and this receipt. No ADR, CHANGELOG, PLAN, index or original external lane brief was edited; the integrator records those decisions. `projectMethodShare.test.ts`, `methodLocalCapabilityParity.test.ts`, lint/import walks, build, pins, gate and verify:quick remain integrator-only. No held-out qualification or broad live-quality score was run. The legacy 52-case replay census was not rerun; the specified insertion bank exercises this renderer's actual default paths and reports 700 measurements.
+
+## Final live outcome
+
+Job `5496bd7201f04aedb492e70a20655683` exited 0 after 18.025 seconds, with task phase `partial` and no accepted result. Codex CLI Sol planned the exact requested box and `fit: contain`; the revised renderer activated once (bypassed 0), and the critic rated it clean. The candidate passed its hard checks and measured maxOutsideMaskDelta 0. The interior working-grid spread is 2 (p05 249, p95 251); this is a 1672 x 1672 preview from the same 16 MP photo, using the equivalent 50 x 20 uniform white reference.
+
+The delivery gate rejected `person-identity`, with notes “edited area includes a person”, “visible seam inside the person region”, “edges damaged” and “facial features shifted” (dE p95 10.947, SSIM 0.8488). The photo shows a printed illustrated figure under the requested rectangle. This suggests a target-classification conflict; no baseline live run establishes whether this rejection is a regression. The guard was not bypassed or changed. No accepted result means live Keep is unverified, despite successful deterministic Keep/cold proofs offline.
+
+Total across all three jobs: 2 subscription model calls, 0 paid image calls, $0 settled and $0 held against the $1.00 cap. The worker was stopped and its port closed. All raw evaluator outputs, bench logs, candidate images and measurements remain under `~/.gimpshop-tools/paid-receipts/printbleedr/`. No photo-derived image is committed.
+
+Two integration follow-ups remain: reserve reference pixels in whole-photo request sizing, and investigate delivery-gate targeting for replacement of printed figures while retaining protection for real people. The source and offline evidence are complete; the lane is BLOCKED on accepted default-route delivery. The successful process exit is not reported as product success.

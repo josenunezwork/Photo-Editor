@@ -1,5 +1,5 @@
 {
-  "verdict": "offline-qualified-live-pending",
+  "verdict": "offline-qualified-live-delivery-blocked",
   "candidateRevision": "b8759c5195983b747da24afd3aa408e020e6932a",
   "baselineRevision": "abcf7debcc807f76f09073df00bff5c3d2ceea6e",
   "supersedes": {
@@ -2009,13 +2009,23 @@
     "serverStopped": true
   },
   "live": {
-    "status": "pending",
+    "status": "renderer-exercised-delivery-blocked",
     "route": "default Codex CLI planner, OpenAI image generation available",
     "capUsd": 1,
     "perCallReservationUsd": 0.5,
     "paidCallCap": 1,
     "settledStopUsd": 0.5,
-    "configurationValidated": true
+    "configurationValidated": true,
+    "job": "5496bd7201f04aedb492e70a20655683",
+    "reached": 1,
+    "bypassed": 0,
+    "modelCalls": 2,
+    "paidCalls": 0,
+    "settledUsd": 0,
+    "heldUsd": 0,
+    "workingSpread": 2,
+    "deliveryFailure": "person-identity",
+    "detailReceipt": ".artifacts/printbleedr-live-status.json"
   },
   "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/printbleedr/",
   "logs": {
