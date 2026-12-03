@@ -4,6 +4,8 @@ import { readFile } from 'node:fs/promises';
 import { isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readImageRgba } from './imageIo';
+import type { EvalMeasure } from './measures';
+import builtinTasks from './tasks.json';
 import { ADDITIONAL_EVAL_TASKS, evalTaskSet, evalTaskSplit, HOLDOUT_FIXTURE_PREFIX } from './taskSets';
 import { EVAL_TASK_SETS, type EvalApprovedArea, type EvalBox, type EvalCropBox, type EvalRubricCheck, type EvalSplitSelection, type EvalTaskDefinition, type EvalTaskFile, type EvalTaskSet } from './types';
 
@@ -87,6 +89,84 @@ function parseRubric(value: unknown, taskId: string): readonly EvalRubricCheck[]
   }));
 }
 
+function parseRgb(value: unknown, field: string): readonly [number, number, number] {
+  if (!Array.isArray(value) || value.length !== 3) throw new Error(`${field} must be an RGB tuple.`);
+  const [red, green, blue] = value.map((channel: unknown) => {
+    if (typeof channel !== 'number' || !Number.isInteger(channel) || channel < 0 || channel > 255) {
+      throw new Error(`${field} must have integer channels from 0 to 255.`);
+    }
+    return channel;
+  });
+  return Object.freeze([red!, green!, blue!]);
+}
+
+function parseMeasures(value: unknown, taskId: string, crops: readonly EvalCropBox[]): readonly EvalMeasure[] {
+  const field = `Task ${taskId}.measures`;
+  if (!Array.isArray(value) || !value.length) throw new Error(`${field} must be a non-empty array.`);
+  const seen = new Set<string>();
+  return Object.freeze(value.map((measure, index) => {
+    const label = `${field}[${index}]`;
+    if (!isRecord(measure) || typeof measure.id !== 'string' || !measure.id.trim()) {
+      throw new Error(`${label} must have a non-empty id.`);
+    }
+    const id = measure.id.trim();
+    if (seen.has(id)) throw new Error(`${field} has duplicate id "${id}".`);
+    seen.add(id);
+    const { full, zero } = measure;
+    if (typeof full !== 'number' || typeof zero !== 'number' || !Number.isFinite(full) || !Number.isFinite(zero) || zero <= full) {
+      throw new Error(`${label} requires finite thresholds with zero greater than full.`);
+    }
+    const readCrop = () => {
+      const crop = crops.find(candidate => candidate.label === measure.crop);
+      if (!crop) throw new Error(`${label}.crop must name a crop box on the task.`);
+      return crop.label;
+    };
+    const base = { id, full, zero };
+    const { kind } = measure;
+    switch (kind) {
+      case 'outside':
+        return Object.freeze({ ...base, kind });
+      case 'size': {
+        const { width, height } = measure;
+        if (typeof width !== 'number' || typeof height !== 'number'
+          || !Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1) {
+          throw new Error(`${label}.width and .height must be positive integers.`);
+        }
+        return Object.freeze({ ...base, kind, width, height });
+      }
+      case 'margin': {
+        const { inset } = measure;
+        if (typeof inset !== 'number' || !Number.isFinite(inset) || inset <= 0) {
+          throw new Error(`${label}.inset must be positive and finite.`);
+        }
+        return Object.freeze({ ...base, kind, inset });
+      }
+      case 'white':
+        return Object.freeze({ ...base, kind, ...(measure.crop !== undefined ? { crop: readCrop() } : {}) });
+      case 'overlay': {
+        const { tolerance } = measure;
+        if (typeof tolerance !== 'number' || !Number.isFinite(tolerance) || tolerance < 0) {
+          throw new Error(`${label}.tolerance must be non-negative and finite.`);
+        }
+        return Object.freeze({ ...base, kind, crop: readCrop(), color: parseRgb(measure.color, `${label}.color`), tolerance });
+      }
+      case 'edge':
+        return Object.freeze({ ...base, kind, crop: readCrop() });
+      case 'color':
+        return Object.freeze({ ...base, kind, crop: readCrop(), target: parseRgb(measure.target, `${label}.target`) });
+      case 'tone': {
+        const { target } = measure;
+        if (typeof target !== 'number' || !Number.isFinite(target) || target < 0 || target > 255) {
+          throw new Error(`${label}.target must be from 0 to 255.`);
+        }
+        return Object.freeze({ ...base, kind, crop: readCrop(), target });
+      }
+      default:
+        throw new Error(`${label} has an invalid measure kind "${String(kind)}".`);
+    }
+  }));
+}
+
 /** Validates raw JSON parsed from tasks.json; rejects malformed tasks before any engine work starts. */
 export function parseEvalTaskFile(raw: unknown): EvalTaskFile {
   if (!isRecord(raw)) throw new Error('Task file must be a JSON object.');
@@ -150,6 +230,7 @@ export function parseEvalTaskFile(raw: unknown): EvalTaskFile {
       throw new Error(`Task ${item.id}: cropBoxes must be a non-empty array.`);
     }
     const cropBoxes = Object.freeze(item.cropBoxes.map((b, i) => parseCropBox(b, `Task ${item.id}.cropBoxes[${i}]`)));
+    const measures = item.measures === undefined ? undefined : parseMeasures(item.measures, item.id, cropBoxes);
     const preservationCrops = item.preservationCrops === undefined
       ? undefined
       : parsePreservationCrops(item.preservationCrops, item.id);
@@ -173,6 +254,7 @@ export function parseEvalTaskFile(raw: unknown): EvalTaskFile {
       ...(preservationCrops ? { preservationCrops } : {}),
       paidCallCap: item.paidCallCap,
       rubric,
+      ...(measures ? { measures } : {}),
       ...(notes !== undefined ? { notes } : {}),
     });
   });
@@ -189,7 +271,8 @@ export async function loadEvalTasks(filePath: string): Promise<EvalTaskFile> {
   return parseEvalTaskFile(raw);
 }
 
-const WORKTREE_PHOTO_ROOT = fileURLToPath(new URL('../../tests/fixtures/photos/smb/', import.meta.url));
+const RELATIVE_PHOTO_ROOT = 'tests/fixtures/photos/smb';
+const WORKTREE_PHOTO_ROOT = fileURLToPath(new URL(`../../${RELATIVE_PHOTO_ROOT}/`, import.meta.url));
 
 export function resolveEvalPhotoPath(
   photoPath: string,
@@ -205,6 +288,11 @@ export function resolveEvalPhotoPath(
     const defaultPath = resolve(defaultPhotoRoot, photoPath);
     if (existsSync(defaultPath)) return defaultPath;
     return worktreePath;
+  }
+  if (defaultPhotoRoot === RELATIVE_PHOTO_ROOT) {
+    // Detached evaluator arms omit the gitignored photos. Use the configured shared fixture root when needed.
+    const worktreePath = resolve(worktreePhotoRoot, photoPath);
+    return existsSync(worktreePath) ? worktreePath : resolve(builtinTasks.defaultPhotoRoot, photoPath);
   }
   return resolve(defaultPhotoRoot, photoPath);
 }
