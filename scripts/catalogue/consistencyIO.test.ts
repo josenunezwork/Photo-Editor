@@ -115,15 +115,24 @@ it('uses the folder evidence rule in report, fix, and stale-approval target reco
     await mkdir(join(input, 'white'), { recursive: true });
     await mkdir(join(input, 'studio'));
     for (const [path, subject, backdrop] of [
-      ['white/a.png', 85, 255], ['white/b.png', 166, 255], ['white/c.png', 125, 255],
+      ['white/a.png', 85, 255], ['white/b.png', 166, 255],
       ['studio/a.png', 85, 228], ['studio/b.png', 166, 202],
       ['ABC123_1.png', 85, 255], ['ABC123_2.png', 166, 255],
     ] as const) {
       await writeFile(join(input, path), encodeRgba8Png(photo(subject, backdrop)));
     }
+    const textured = photo(125);
+    for (let y = 0; y < size.height; y++) for (let x = 0; x < size.width; x++) {
+      const tone = (x + y) % 2 === 0 ? 60 : 170;
+      textured.data.set([tone, tone, tone, 255], (y * size.width + x) * 4);
+    }
+    await writeFile(join(input, 'white/c.png'), encodeRgba8Png(textured));
     await expect(reportCatalogue(input, join(root, 'report'), policy)).resolves.toMatchObject({ sets: 3, errors: 0 });
     const report = JSON.parse(await readFile(reportPath, 'utf8'));
-    expect(report.sets['folder:white']).toMatchObject({ exposure: null, exposureReason: TONE_KEPT_FOLDER_UNVERIFIED, images: 3 });
+    expect(report.rows).toContainEqual(expect.objectContaining({ path: 'white/c.png', measurement: expect.objectContaining({
+      clippedBackdrop: false, neutralReference: false, exposureBasis: 'frame', exposure: expect.any(Number),
+    }) }));
+    expect(report.sets['folder:white']).toMatchObject({ exposure: null, exposureReason: TONE_KEPT_FOLDER_UNVERIFIED, images: 2, frameImages: 1 });
     for (const id of ['folder:studio', 'sku:abc123']) {
       expect(report.sets[id].exposure).toEqual(expect.any(Number));
       expect(report.sets[id]).not.toHaveProperty('exposureReason');

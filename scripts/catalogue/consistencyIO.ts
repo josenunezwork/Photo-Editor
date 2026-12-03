@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readdir } from 'node:fs/promises';
+import { availableParallelism } from 'node:os';
 import { dirname, extname, isAbsolute, join, relative, sep } from 'node:path';
 import { isRecord } from '@/lib/guards';
 import { mixedToneGroups, subjectToneGroup } from '@/lib/marketplace/toneMatch';
@@ -14,12 +15,15 @@ import { parseSpec, type PresentationSpec } from './spec';
 import { canonical, decodedToneCaptureIdentity, isDecodedToneCaptureIdentity } from './identity';
 import { batchDigest, batchInput, batchJson, batchOutputRoot, batchRead, batchWrite, refuseHeldOutPath, withBatchJournal, type BatchJournal } from './batchJournal';
 import { directory } from './storage';
-import { PersistentPhotoWorker } from './batchSupervisor';
+import { PersistentPhotoWorker, superviseBatch } from './batchSupervisor';
 import { writeBatchTriage } from './batchTriage';
 import { approvalReason, COMPARABLE_VIEW_SCHEMA, effectiveComparableView, isComparableViewApproval, isComparableViewKey,
   readComparableViews, recheckComparableView, verifyComparableView, type ComparableViewApproval } from './comparableViews';
 
 const SCHEMA = 'catalogue-consistency-v1';
+const defaultConcurrency = Math.max(1, Math.min(4, availableParallelism() - 1));
+// Keep run-dependent timings and process memory in the journal and performance sidecar.
+const localTriage = { providerRequests: 0, providerSpend: 0, omitHostPeakRss: true };
 export const COVERAGE = [
   'catalogue:prepare already conducts marketplace separation, exact sizes, optional marks, source hashes, resume, exceptions and candidate set geometry/background summaries.',
   'marketplace:batch already supplies PNG/JPEG decoding with orientation, alpha/plain-background cutouts, linear-light resampling, marketplace QC and contact sheets.',
@@ -248,7 +252,7 @@ function targetOptionsForProduct(product: string, scope?: ToneScope) {
 }
 
 export async function reportCatalogue(inputPath: string, outPath: string, policy: ConsistencyPolicy, toneScope: ToneScope = 'product-groups', hardware = false, resume = false, comparableViewsPath?: string,
-  presentation?: { source: string; spec: PresentationSpec; evidence: HeroSpecReport }) {
+  presentation?: { source: string; spec: PresentationSpec; evidence: HeroSpecReport }, concurrency = defaultConcurrency) {
   validatePolicy(policy, !!presentation);
   if (hardware && toneScope === 'whole-set') throw new Error('Hardware anchors cannot be combined with whole-set tone');
   if (comparableViewsPath && toneScope === 'whole-set') throw new Error('Comparable views cannot be combined with whole-set tone');
@@ -260,24 +264,27 @@ export async function reportCatalogue(inputPath: string, outPath: string, policy
   if (presentation && inside(out, presentation.source)) throw new Error('Output must be separate from the hero');
   return withBatchJournal<WorkResult, { images: number; sets: number; flags: number; errors: number; out: string; comparableViews?: { eligiblePairs: number } }>(
     out, { stage: 'consistency-measure-v1', input }, resume, async journal => {
-    const worker = new PersistentPhotoWorker<Work, WorkerResult>('consistency');
+    const workers = Array.from({ length: Math.min(concurrency, files.length) }, () => new PersistentPhotoWorker<Work, WorkerResult>('consistency'));
     try {
       await directory(join(out, 'previews'));
       await directory(join(out, 'images'));
       const numbers = photoNumbers(journal, files.map(file => file.path));
       const rows: SourceRow[] = [], costs: Cost[] = [];
-      for (const item of files) {
+      const receipts = await superviseBatch(files, concurrency, async (item, _, slot) => {
         const label = views?.get(item.path.split(sep).join('/'));
         const source = join(input, item.path), start = performance.now();
         const digest = await batchRead(source).then(hash, () => null);
-        const row = await journalWork(journal, worker, item.path, 'measure', { source, expectedHash: digest ?? undefined, out, id: numbers.get(item.path)!, policy, ...(presentation ? { spec: presentation.spec } : {}), measureCapture: true, ...(hardware ? { measureAnchors: true } : {}) });
+        const row = await journalWork(journal, workers[slot]!, item.path, 'measure', { source, expectedHash: digest ?? undefined, out, id: numbers.get(item.path)!, policy, ...(presentation ? { spec: presentation.spec } : {}), measureCapture: true, ...(hardware ? { measureAnchors: true } : {}) });
+        return { item, label, digest, row, processWallMs: performance.now() - start };
+      });
+      for (const { item, label, digest, row, processWallMs } of receipts) {
         const result = row.result;
         const approval = verifyComparableView(label, result?.sha256 ?? digest);
         const file = label === undefined ? item : { ...item, comparableView: effectiveComparableView(label, approval),
           ...(approval ? { comparableViewApproval: approval } : {}) };
         if (result) {
           rows.push({ ...file, sha256: result.sha256, captureIdentity: result.captureIdentity, measurement: result.measurement, error: null, preview: result.preview, ...(result.anchorEvidence ? { anchorEvidence: result.anchorEvidence } : {}) });
-          costs.push({ path: file.path, wallMs: result.wallMs, processWallMs: performance.now() - start, peakRssMiB: result.peakRssMiB,
+          costs.push({ path: file.path, wallMs: result.wallMs, processWallMs, peakRssMiB: result.peakRssMiB,
             ...(result.anchorAnalysisMs === undefined ? {} : { anchorAnalysisMs: result.anchorAnalysisMs }) });
         } else rows.push({ ...file, sha256: digest ?? '', measurement: null, error: legacyWorkerError(row.reason), preview: null });
       }
@@ -327,8 +334,6 @@ export async function reportCatalogue(inputPath: string, outPath: string, policy
       await batchJson(out, 'report.json', report);
       await batchJson(out, 'tone-references.json', toneReferences);
       await batchWrite(out, 'contact-sheet.html', contactSheet(report));
-      await batchJson(out, 'performance.json', { scope: 'Persistent local worker; wallMs covers image work, processWallMs includes IPC, peakRssMiB is the worker high-water mark', images: costs });
-      const journalRows = new Map([...journal.rows()].map(row => [row.key, row]));
       await writeBatchTriage(out, 'Catalogue Consistency', report.rows.map(row => {
         const viewReason = approvalReason(row.comparableViewApproval);
         return {
@@ -336,12 +341,13 @@ export async function reportCatalogue(inputPath: string, outPath: string, policy
           status: row.error ? 'failed' : row.flags.length || viewReason ? 'review' : 'completed',
           stage: 'measure', action: row.error ? 'Measurement failed' : 'Measured the original',
           reasons: row.error ? [row.error] : [...(viewReason ? [viewReason] : []), ...row.flags.map(flag => flag.reason ?? flag.metric)],
-          severity: flagSeverity(row.flags), durationMs: journalRows.get(row.path)?.durationMs,
+          severity: flagSeverity(row.flags),
         };
-      }));
+      }), localTriage);
+      await batchJson(out, 'performance.json', { scope: 'Persistent local worker; wallMs covers image work, processWallMs includes IPC, peakRssMiB is the worker high-water mark', hostPeakRssMiB: process.resourceUsage().maxRSS / 1024, images: costs });
       return { images: rows.length, sets: Object.keys(sets).length, flags: report.rows.reduce((n, r) => n + r.flags.length, 0), errors: rows.filter(r => r.error).length, out, ...(views ? { comparableViews: { eligiblePairs: pairs } } : {}) };
     } finally {
-      await worker.close();
+      await Promise.all(workers.map(worker => worker.close()));
     }
   });
 }
@@ -395,7 +401,7 @@ function parseReport(value: unknown): Report {
   }
   return report;
 }
-export async function fixCatalogue(reportPath: string, outPath: string, resume = false) {
+export async function fixCatalogue(reportPath: string, outPath: string, resume = false, concurrency = defaultConcurrency) {
   const reportBytes = await batchRead(reportPath);
   const report = parseReport(JSON.parse(reportBytes.toString('utf8'))), input = await batchInput(report.input);
   const available = new Map((await sources(input, report.toneScope)).map(file => [file.path, file.product]));
@@ -439,27 +445,33 @@ export async function fixCatalogue(reportPath: string, outPath: string, resume =
   if (inside(out, await batchInput(reportPath))) throw new Error('Output must be separate from the report');
   return withBatchJournal<WorkResult, { images: number; fully: number; backgroundConsistent: number; skipped: number; fixed: number; withheld: number; partial: number; out: string; comparableViews?: { eligiblePairs: number; subjectCorrections: number } }>(
     out, { stage: 'consistency-fix-v1', input }, resume, async journal => {
-    const worker = new PersistentPhotoWorker<Work, WorkerResult>('consistency');
+    const workers = Array.from({ length: Math.min(concurrency, report.rows.length) }, () => new PersistentPhotoWorker<Work, WorkerResult>('consistency'));
     try {
       await directory(join(out, 'previews'));
       await directory(join(out, 'images'));
       const results = new Map<string, WorkResult>(), failures = new Map<string, string>(), rows: unknown[] = [], costs: Cost[] = [];
       const numbers = photoNumbers(journal, report.rows.map(row => row.path));
-      for (const row of report.rows) {
+      const receipts = await superviseBatch(report.rows, concurrency, async (row, _, slot) => {
+        if (stale.has(row.path)) return null;
+        const start = performance.now();
+        const target = targets.get(row.path) ?? report.sets[row.product]!;
+        const receipt = await journalWork(journal, workers[slot]!, row.path, 'correct', { source: join(input, row.path), expectedHash: row.sha256, out, id: numbers.get(row.path)!, policy: report.policy, target, backdropTarget: report.backdropTarget, ...(report.spec ? { spec: report.spec } : {}), ...(plan ? { anchorAdjustment: plan.adjustments.get(row.path) } : {}) });
+        return { target, receipt, processWallMs: performance.now() - start };
+      });
+      for (const [index, row] of report.rows.entries()) {
         const view = () => ({
           ...(row.comparableView !== undefined ? { comparableView: row.comparableView } : {}),
           ...(row.comparableViewApproval ? { comparableViewApproval: row.comparableViewApproval,
             comparableViewReason: approvalReason(row.comparableViewApproval) } : {}),
         });
-        if (stale.has(row.path)) {
+        const measured = receipts[index];
+        if (!measured) {
           const error = row.error!;
           failures.set(row.path, error);
           rows.push({ path: row.path, product: row.product, ...view(), sourceSha256: row.sha256, output: null, status: 'skipped', withheld: [error], error });
           continue;
         }
-        const start = performance.now();
-        const target = targets.get(row.path) ?? report.sets[row.product]!;
-        const receipt = await journalWork(journal, worker, row.path, 'correct', { source: join(input, row.path), expectedHash: row.sha256, out, id: numbers.get(row.path)!, policy: report.policy, target, backdropTarget: report.backdropTarget, ...(report.spec ? { spec: report.spec } : {}), ...(plan ? { anchorAdjustment: plan.adjustments.get(row.path) } : {}) });
+        const { target, receipt, processWallMs } = measured;
         const result = receipt.result;
         if (result) {
           results.set(row.path, result);
@@ -469,7 +481,7 @@ export async function fixCatalogue(reportPath: string, outPath: string, resume =
           const afterTarget = result.grades?.background.applied ? { ...target, whiteBalance: [0, 0] } : target;
           rows.push({ path: row.path, product: row.product, ...view(), sourceSha256: row.sha256, output: result.output, outputSha256: result.outputSha256, status: result.status, confidence: result.grades, operations: result.operations, withheld: result.withheld, beforeFlags: plan ? [] : findings(result.measurement, target, report.policy, report.spec), afterFlags: result.after ? (plan ? [] : findings(result.after, afterTarget, report.policy, report.spec)) : null,
             ...(row.anchorAdjustment ? { anchorEvidence: row.anchorEvidence, anchorAdjustment: row.anchorAdjustment, newClippedPixels: result.newClippedPixels } : {}) });
-          costs.push({ path: row.path, wallMs: result.wallMs, processWallMs: performance.now() - start, peakRssMiB: result.peakRssMiB });
+          costs.push({ path: row.path, wallMs: result.wallMs, processWallMs, peakRssMiB: result.peakRssMiB });
         } else {
           const error = legacyWorkerError(receipt.reason);
           if (row.comparableViewApproval?.status === 'verified' && receipt.reason?.includes('Source hash changed since report')) {
@@ -494,8 +506,6 @@ export async function fixCatalogue(reportPath: string, outPath: string, resume =
       const comparableViews = targets.size ? { eligiblePairs: plan?.eligibleComparablePairs ?? eligiblePairs, subjectCorrections } : undefined;
       await batchJson(out, 'manifest.json', { schema: 'catalogue-consistency-fix-v1', reportSha256: hash(reportBytes), policy: report.policy, localOnly: true, providerRequests: 0, rows, ...(report.spec ? { spec: report.spec } : {}), ...(plan ? { toneAnchors: hardwareToneReceipt(plan, newClippedPixels) } : {}), ...(comparableViews ? { comparableViews } : {}) });
       await batchWrite(out, 'contact-sheet.html', contactSheet(report, results, rows, failures));
-      await batchJson(out, 'performance.json', { scope: 'Persistent local worker; wallMs covers image work, processWallMs includes IPC, peakRssMiB is the worker high-water mark', images: costs });
-      const journalRows = new Map([...journal.rows()].map(row => [row.key, row]));
       await writeBatchTriage(out, 'Catalogue Corrections', report.rows.map(row => {
         const result = results.get(row.path);
         const afterFlags = result?.after ? findings(result.after, targets.get(row.path) ?? report.sets[row.product]!, report.policy, report.spec) : row.flags;
@@ -505,12 +515,13 @@ export async function fixCatalogue(reportPath: string, outPath: string, resume =
           status: reason ? 'failed' : !result?.output ? 'abstained' : result.status !== 'corrected-fully' || afterFlags.length ? 'review' : 'completed',
           stage: 'correct', action: result?.operations?.mode ?? (result?.output ? 'Corrected tone' : 'No candidate'),
           reasons: reason ? [reason] : [...(result?.withheld ?? []), ...afterFlags.map(flag => flag.reason ?? flag.metric)],
-          severity: flagSeverity(afterFlags), durationMs: journalRows.get(row.path)?.durationMs,
+          severity: flagSeverity(afterFlags),
         };
-      }));
+      }), localTriage);
+      await batchJson(out, 'performance.json', { scope: 'Persistent local worker; wallMs covers image work, processWallMs includes IPC, peakRssMiB is the worker high-water mark', hostPeakRssMiB: process.resourceUsage().maxRSS / 1024, images: costs });
       return { images: rows.length, fully: [...results.values()].filter(r => r.status === 'corrected-fully').length, backgroundConsistent: [...results.values()].filter(r => backgroundMatches(r, report.spec)).length, skipped: rows.length - [...results.values()].filter(r => r.output).length, fixed: [...results.values()].filter(r => r.output).length, withheld: rows.length - [...results.values()].filter(r => r.output).length, partial: [...results.values()].filter(r => r.status === 'corrected-partly').length, out, ...(comparableViews ? { comparableViews } : {}) };
     } finally {
-      await worker.close();
+      await Promise.all(workers.map(worker => worker.close()));
     }
   });
 }

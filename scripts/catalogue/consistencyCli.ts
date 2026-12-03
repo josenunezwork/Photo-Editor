@@ -2,8 +2,8 @@ import { batchWrite } from './batchJournal';
 import { heroSpecWarnings, mergeHeroSpec, readHeroSpec } from './heroSpec';
 import { fixCatalogue, reportCatalogue, worker } from './consistencyIO';
 
-export const CONSISTENCY_USAGE = `npm run catalogue:consistency -- --input DIR --out NEW_DIR [--hero FILE] [--width 1200 --height 1200 --margin 0.075] [--tone-scope=whole-set | --tone-anchors=hardware] [--comparable-views FILE]
-npm run catalogue:fix -- --report REPORT_DIR/report.json --out NEW_DIR
+export const CONSISTENCY_USAGE = `npm run catalogue:consistency -- --input DIR --out NEW_DIR [--hero FILE] [--width 1200 --height 1200 --margin 0.075] [--tone-scope=whole-set | --tone-anchors=hardware] [--comparable-views FILE] [--concurrency N]
+npm run catalogue:fix -- --report REPORT_DIR/report.json --out NEW_DIR [--concurrency N]
 npm run catalogue:fix -- --input DIR --out NEW_DIR --remove-shared-overlay
 npm run catalogue:fix -- --input DIR --out NEW_DIR --remove-shared-overlay --text-census FILE --text-artwork LABELS --cohort-mask-engine IMAGE --class-cascade [--paid --spend-cap USD]
 npm run catalogue:fix -- --generated-clean-plate=preflight|pilot|continue --input MAILBOXES --batch MASK_BANK --local-replay LOCAL_PAIRS --out REVIEW_DIR
@@ -13,6 +13,7 @@ Groups use product subfolders or filenames such as SKU_1.jpg and SKU_2.jpg; PNG/
 Comparable views use a JSON array of { "path": "SKU_1.jpg", "view": "front", "finish": "matte" } rows with paths relative to DIR.
 Report: measured JSON, HTML contact sheet, per-image time and peak RSS.
 Fix: bounded local corrections, new PNG files, exact manifest, before/after sheet.
+--concurrency N uses 1–16 local workers for report and fix (default: one fewer than available CPUs, bounded to 1–4).
 Shared overlay removal takes PNG/JPEG files directly in DIR. It uses repeated bottom-right artwork,
 writes native-size PNGs for removals and copies abstentions byte-for-byte into images/.
 For cohort-mask removal, --ghost-suppression requires --rail-extrusion and six distinct aligned scenes.
@@ -75,7 +76,7 @@ async function main() {
       continue;
     }
     const value = argv[++i];
-    if (!['--input', '--report', '--out', '--width', '--height', '--margin', '--hero', '--comparable-views', '--text-census', '--text-artwork', '--cohort-mask-engine', '--spend-cap'].includes(key) || options.has(key) || !value || value.startsWith('--')) throw new Error('Unknown, repeated or missing argument: ' + key);
+    if (!['--input', '--report', '--out', '--width', '--height', '--margin', '--hero', '--comparable-views', '--text-census', '--text-artwork', '--cohort-mask-engine', '--spend-cap', '--concurrency'].includes(key) || options.has(key) || !value || value.startsWith('--')) throw new Error('Unknown, repeated or missing argument: ' + key);
     options.set(key, value);
   }
   if (wholeSet && toneAnchors === 'hardware') throw new Error('Hardware anchors cannot be combined with whole-set tone');
@@ -131,8 +132,8 @@ async function main() {
     return;
   }
   if (options.has('--report')) {
-    if (options.size !== 2 || wholeSet || toneAnchors) throw new Error('Fix accepts only --report and --out; target policy comes from report');
-    const result = await fixCatalogue(options.get('--report')!, out, resume);
+    if (options.size !== (options.has('--concurrency') ? 3 : 2) || wholeSet || toneAnchors) throw new Error('Fix accepts --report, --out and optional --concurrency; target policy comes from report');
+    const result = await fixCatalogue(options.get('--report')!, out, resume, concurrencyFrom(options));
     process.stdout.write(JSON.stringify(result) + '\n');
     if (onError !== 'report-and-continue' && (result.withheld || result.partial)) process.exitCode = 2;
   } else {
@@ -153,9 +154,16 @@ async function main() {
       toneAnchors === 'hardware', resume, options.get('--comparable-views'), hero && spec ? {
         source: hero.source, spec,
         evidence: { sourceSha256: hero.sourceSha256, facts: hero.facts, derivedSpec: hero.spec, warnings: heroSpecWarnings(spec, hero.facts) },
-      } : undefined);
+      } : undefined, concurrencyFrom(options));
     process.stdout.write(JSON.stringify(result) + '\n');
     if (onError !== 'report-and-continue' && result.errors) process.exitCode = 2;
   }
+}
+function concurrencyFrom(options: ReadonlyMap<string, string>): number | undefined {
+  const value = options.get('--concurrency');
+  if (value === undefined) return undefined;
+  const count = Number(value);
+  if (!/^\d+$/u.test(value) || count < 1 || count > 16) throw new Error('--concurrency must be an integer from 1 to 16');
+  return count;
 }
 main().catch(error => { process.stderr.write(String(error) + '\n'); process.exitCode = 1; });

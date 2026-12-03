@@ -48,6 +48,20 @@ describe('catalogue source consistency and correction', () => {
     expect(setTarget([a, b], 'whole-set', options)).toEqual(setTarget([a, b], 'whole-set'));
   });
 
+  it('requires unclipped subject or neutral evidence even when a folder contains a textured frame', () => {
+    const clipped = [85, 125, 166].map(value => measure(photo([255, 255, 255], [value, value, value])));
+    const neutral = measure(photo([228, 228, 228], [150, 150, 150]));
+    const textured = { ...neutral, clippedBackdrop: false, neutralReference: false, whiteBalance: null, exposureBasis: 'frame' } as const;
+    const mixed = [...clipped, textured];
+    const options = { exposureEvidence: 'required' } as const;
+    expect(setTarget(mixed, 'product-groups', options)).toMatchObject({
+      exposure: null, exposureReason: TONE_KEPT_FOLDER_UNVERIFIED, frameImages: 1, images: 3,
+    });
+    expect(setTarget([...mixed, neutral], 'product-groups', options)).toEqual(setTarget([...mixed, neutral]));
+    const subject = { ...neutral, neutralReference: false, whiteBalance: null };
+    expect(setTarget([...mixed, subject], 'product-groups', options)).toEqual(setTarget([...mixed, subject]));
+  });
+
   it('measures the same masked exposure across phases while retaining the legacy correction policy', () => {
     const width = 1024, height = 256;
     for (const phase of [0, 1]) {
