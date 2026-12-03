@@ -5,10 +5,12 @@ import {
   DAMAGE_KINDS,
   DAMAGE_SHADOW_SEARCH_RADIUS,
   detectDamage,
+  detectShadedResidualInkSliversForTestOnly,
   dilateDamageMask,
   type DamageInput,
   type DamageKind,
 } from './damageDetectors';
+import { boundedRepairDelta, repairSurgicalDamage } from './surgicalRepair';
 import type { Raster } from './layerProgramTypes';
 
 const width = 44;
@@ -199,5 +201,178 @@ describe('post-draft damage evidence', () => {
     expect(occluded?.defectSubMask[at(33, 28)]).toBe(255);
     expect(report.referenceMask[at(32, 22)]).toBe(255);
     expect(report.reference.data[at(32, 22) * 4]).toBeLessThan(40);
+  });
+});
+
+
+function shadedFixture(product = false, wide = false): DamageInput & { truth: Raster } {
+  const w = 96, h = 96;
+  const truth: Raster = { width: w, height: h, data: new Uint8Array(w * h * 4).fill(255) };
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const v = Math.min(250, 80 + Math.round((wide ? 2.3 : product ? 1.5 : 2.5) * x));
+    truth.data.set([v, v, v], (y * w + x) * 4);
+  }
+  const source = { ...truth, data: truth.data.slice() };
+  const draft = { ...truth, data: truth.data.slice() };
+  const markCore = new Uint8Array(w * h);
+  const minY = wide ? 8 : 20, maxY = wide ? 84 : 44;
+  for (let y = minY; y <= maxY; y++) for (let x = product ? 32 : 28; x <= (product ? 33 : 38); x++) {
+    const p = y * w + x;
+    markCore[p] = 255;
+    source.data.set([220, 40, 36], p * 4);
+  }
+  for (let y = product ? 6 : wide ? 44 : 24; y <= (product ? 68 : wide ? 52 : 36); y++) {
+    for (let x = 32; x <= (product || wide ? 33 : 34); x++) {
+      const p = y * w + x, v = truth.data[p * 4]!;
+      const rgb = product ? [v + 12, v - 15, v - 16]
+        : [220, 40, 36].map(c => Math.round(v * (x === 34 ? 0.84 : 0.7) + c * (x === 34 ? 0.16 : 0.3)));
+      draft.data.set(rgb, p * 4);
+      if (product) {
+        truth.data.set(rgb, p * 4);
+        if (!markCore[p]) source.data.set(rgb, p * 4);
+      }
+    }
+  }
+  return { source, draft, truth, markCore, sourceExclusion: markCore.slice(),
+    authorizedWriteMask: new Uint8Array(w * h).fill(255), sigmaFlat: 1 };
+}
+
+function errorOnChangedPixels(input: ReturnType<typeof shadedFixture>, raster: Raster): number {
+  let error = 0;
+  for (let i = 0; i < raster.data.length; i += 4) {
+    if (input.draft.data[i] === input.truth.data[i] && input.draft.data[i + 1] === input.truth.data[i + 1]
+      && input.draft.data[i + 2] === input.truth.data[i + 2]) continue;
+    for (let c = 0; c < 3; c++) error += Math.abs(raster.data[i + c]! - input.truth.data[i + c]!);
+  }
+  return error;
+}
+
+describe('shaded residual ink', () => {
+  it.each([false, true])('witness-repairs a shaded sliver with wide donors=%s', wide => {
+    const input = shadedFixture(false, wide);
+    const report = detectDamage(input);
+    expect(report.findings.some(f => f.kind === 'residual-ink-sliver')).toBe(true);
+    expect(report.shadedSliver?.reached).toBeGreaterThan(0);
+    expect(report.shadedSliver?.accepted).toBeGreaterThan(0);
+    expect(report.shadedSliver?.continuationRejected).toBe(0);
+    console.info('shaded positive', { wide, ...report.shadedSliver });
+    const repaired = repairSurgicalDamage(input);
+    expect(repaired.rollbacks).toBe(0);
+    expect(boundedRepairDelta(input.draft, repaired.raster, input.authorizedWriteMask)?.peak).toBeGreaterThan(0);
+    expect(errorOnChangedPixels(input, repaired.raster)).toBeLessThan(errorOnChangedPixels(input, input.draft) * 0.2);
+    for (let p = 0; p < input.markCore.length; p++) {
+      expect(repaired.raster.data[p * 4 + 3]).toBe(255);
+      if (!input.markCore[p]) expect(repaired.raster.data.subarray(p * 4, p * 4 + 4))
+        .toEqual(input.draft.data.subarray(p * 4, p * 4 + 4));
+    }
+  });
+
+  it('preserves a faint product stripe continuing outside the mark', () => {
+    const input = shadedFixture(true);
+    const report = detectDamage(input);
+    expect(report.findings.filter(f => f.kind === 'residual-ink-sliver')).toEqual([]);
+    expect(report.shadedSliver?.reached).toBeGreaterThan(0);
+    expect(report.shadedSliver?.continuationRejected).toBeGreaterThan(0);
+    expect(report.shadedSliver?.accepted).toBe(0);
+    const ablation = detectShadedResidualInkSliversForTestOnly(input, false);
+    expect(ablation.telemetry.accepted).toBeGreaterThan(0);
+    console.info('shaded product continuation', { guarded: report.shadedSliver, ablation: ablation.telemetry });
+    expect(repairSurgicalDamage(input).raster.data).toEqual(input.draft.data);
+  });
+
+  it('keeps the existing flat sliver output byte-identical', () => {
+    const input = fixture('residual-ink-sliver');
+    const report = detectDamage(input);
+    const sliver = report.findings.find(f => f.kind === 'residual-ink-sliver')!;
+    expect(sliver.pixels).toBe(5);
+    expect(report.shadedSliver?.accepted).toBe(0);
+    expect(detectDamage(fixture('clean')).shadedSliver?.reached).toBe(0);
+    const expectedMask = new Uint8Array(width * height);
+    for (let y = 14; y <= 18; y++) expectedMask[y * width + 9] = 255;
+    expect(sliver.defectSubMask).toEqual(expectedMask);
+    expect(repairSurgicalDamage(input).raster.data).toEqual(fixture('clean').draft.data);
+  });
+});
+
+
+describe('shaded continuation boundaries', () => {
+  it.each(['source', 'draft', 'both'] as const)('accepts residue when outside continuation is absent from %s', absent => {
+    const input = shadedFixture(true);
+    for (let p = 0; p < input.markCore.length; p++) {
+      if (input.markCore[p]) continue;
+      const x = p % input.source.width, v = Math.min(250, 80 + Math.round(1.5 * x));
+      if (absent !== 'draft') input.source.data.set([v, v, v], p * 4);
+      if (absent !== 'source') input.draft.data.set([v, v, v], p * 4);
+    }
+    const report = detectDamage(input);
+    expect(report.shadedSliver?.reached).toBeGreaterThan(0);
+    expect(report.shadedSliver?.accepted).toBeGreaterThan(0);
+    expect(report.shadedSliver?.continuationRejected).toBe(0);
+  });
+
+  it('reads product continuation beyond the authorized matte without writing it', () => {
+    const input = shadedFixture(true);
+    input.authorizedWriteMask.fill(0);
+    for (let y = 20; y <= 44; y++) for (let x = 28; x <= 38; x++) input.authorizedWriteMask[y * 96 + x] = 255;
+    const report = detectDamage(input);
+    expect(report.shadedSliver?.continuationRejected).toBeGreaterThan(0);
+    expect(repairSurgicalDamage(input).raster.data).toEqual(input.draft.data);
+  });
+
+  it('never authorizes a protected or translucent sliver pixel', () => {
+    const input = shadedFixture();
+    const protectedPixel = 28 * 96 + 32, translucentPixel = 29 * 96 + 33;
+    input.authorizedWriteMask[protectedPixel] = 0;
+    input.draft.data[translucentPixel * 4 + 3] = 100;
+    const report = detectDamage(input);
+    expect(report.shadedSliver?.reached).toBeGreaterThan(0);
+    for (const finding of report.findings) {
+      expect(finding.defectSubMask[protectedPixel]).toBe(0);
+      expect(finding.defectSubMask[translucentPixel]).toBe(0);
+    }
+    const result = repairSurgicalDamage(input).raster;
+    for (const p of [protectedPixel, translucentPixel]) expect(result.data.subarray(p * 4, p * 4 + 4))
+      .toEqual(input.draft.data.subarray(p * 4, p * 4 + 4));
+  });
+});
+
+
+describe('continuation geometry', () => {
+  it.each([false, true])('preserves a stroke across an ink gap with transposed=%s', transpose => {
+    const input = shadedFixture(true);
+    for (let y = 20; y < 23; y++) for (let x = 32; x <= 33; x++) {
+      const v = 80 + Math.round(1.5 * x);
+      input.draft.data.set([v, v, v], (y * 96 + x) * 4);
+    }
+    if (transpose) {
+      for (const raster of [input.source, input.draft, input.truth]) {
+        const before = raster.data.slice();
+        for (let y = 0; y < 96; y++) for (let x = 0; x < 96; x++) {
+          raster.data.set(before.subarray((y * 96 + x) * 4, (y * 96 + x) * 4 + 4), (x * 96 + y) * 4);
+        }
+      }
+      for (const mask of [input.markCore, input.sourceExclusion]) {
+        const before = mask.slice();
+        for (let y = 0; y < 96; y++) for (let x = 0; x < 96; x++) mask[x * 96 + y] = before[y * 96 + x]!;
+      }
+    }
+    const report = detectDamage(input);
+    expect(report.shadedSliver?.reached).toBeGreaterThan(0);
+    expect(report.shadedSliver?.continuationRejected).toBeGreaterThan(0);
+    expect(repairSurgicalDamage(input).raster.data).toEqual(input.draft.data);
+  });
+
+  it('does not jump across clean background to an unrelated red feature', () => {
+    const input = shadedFixture(true);
+    for (let y = 6; y <= 54; y++) for (let x = 32; x <= 33; x++) {
+      const p = y * 96 + x;
+      if (input.markCore[p]) continue;
+      const v = 80 + Math.round(1.5 * x);
+      input.source.data.set([v, v, v], p * 4);
+      input.draft.data.set([v, v, v], p * 4);
+    }
+    const report = detectDamage(input);
+    expect(report.shadedSliver?.accepted).toBeGreaterThan(0);
+    expect(report.shadedSliver?.continuationRejected).toBe(0);
   });
 });
