@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "fdaa2d7f0489631c7d7591776d55d4d900b138fc",
-  "editorRevision": "fdaa2d7f0489631c7d7591776d55d4d900b138fc",
+  "qualifiedBase": "fe64a3fba9ba5a3f4d17f445ebde1cbf55cf4b55",
+  "editorRevision": "fe64a3fba9ba5a3f4d17f445ebde1cbf55cf4b55",
   "files": [
     {
       "path": "index.html",
@@ -2931,8 +2931,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.ts",
-      "sha256": "64c22a4dac0d0d001fbe7c081a52558af3ed36f7ae9f52252f40536b13fe0422",
-      "bytes": 230078
+      "sha256": "dcb33ebb7e2979603b31eef067cbfe37150ca7d99977fe88483383c1cb775592",
+      "bytes": 230085
     },
     {
       "path": "src/automationRuntime/generalImage/paidPatchCache.ts",
@@ -5521,13 +5521,13 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramCopy.ts",
-      "sha256": "ac48fd80409dc1deb781e7e6637d94fc602a70f785c402bbf7580bb35f995114",
-      "bytes": 7813
+      "sha256": "db27f3474f2616759dd00f2c6ff514cc4b229d6594b3f7fd12c3c052056e1dc7",
+      "bytes": 8107
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramGrounding.ts",
-      "sha256": "de9f90f95ca952321eac665e6b65144a8ffdd6ef3999cedb24cd835f9611eebe",
-      "bytes": 22170
+      "sha256": "f8ada4f68ed8b9fa5056ba556b93340fa4135e10d7b5976c94b324b5ab4c121b",
+      "bytes": 23859
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramKeep.ts",
@@ -5661,8 +5661,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/measuredVerification.ts",
-      "sha256": "faa0feae9a3baf15752eb0185aa4de3749d4a4e3ed3dc02d35e269b2624fd988",
-      "bytes": 91187
+      "sha256": "bc1ad8276c60de5d343a853017a64f8f4aa9e2052ff2ef12eb4917e4772bfc65",
+      "bytes": 91579
     },
     {
       "path": "src/lib/automation/generalImage/methodAuthoringLimits.ts",
