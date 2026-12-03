@@ -54,6 +54,13 @@ it('documents machine output, dry-run, and verification on resume in run help', 
   expect(result.stdout).toMatch(/--dry-run .*without decoding/i);
   expect(result.stdout).toMatch(/--resume .*verif/i);
   expect(result.stdout).toContain('--keep-captions');
+  expect(result.stdout).toContain('--catalogue-release');
+});
+
+it('rejects catalogue release with layer-program before reading a Look', async () => {
+  const result = await cli(['run', '--catalogue-release', '--layer-program']);
+  expect(result.code).not.toBe(0);
+  expect(result.stderr).toContain('--catalogue-release cannot be combined with --layer-program');
 });
 
 it('reports a recursive dry-run without decoding photos, starting work, or creating the output directory', async () => {

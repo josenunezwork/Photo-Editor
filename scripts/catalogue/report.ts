@@ -45,6 +45,8 @@ export const METHOD_EXCEPTION_ACTION_TEXT: Readonly<Record<MethodExceptionNextSt
 
 export const METHOD_MARGIN_REVIEW_TITLE = 'Review Margin Marks';
 export const METHOD_LOGO_VISIBILITY_REASON = 'replacement-logo-low-contrast';
+export const METHOD_LOGO_UNSAFE_REASON = 'logo kept: removal unsafe';
+export const METHOD_LOGO_NOT_NATIVE_REASON = 'logo kept: not native (held)';
 
 const STEPS_BY_REASON = new Map<string, MethodExceptionNextStep>([
   ['source-enlargement-required', 'smaller-frame'],
@@ -107,14 +109,18 @@ export function methodExceptionReport(methodDigest: string, rows: readonly Metho
       const failed = methodExceptionFromReceipt(row.source, row.execution, row.failures);
       const reasons = methodFailureReasons(row.failures);
       const refusal = reasons.find(token => token && token !== 'source-enlargement-required') ?? reasons[0] ?? failed.check;
-      const reason = row.holdReason === LIFESTYLE_SOURCE_HOLD && STEPS_BY_REASON.get(refusal) !== 'engine-overlay-text'
-        ? row.holdReason : refusal;
+      const reason = refusal === 'logo-kept-not-native' ? METHOD_LOGO_NOT_NATIVE_REASON
+        : row.holdReason === LIFESTYLE_SOURCE_HOLD && STEPS_BY_REASON.get(refusal) !== 'engine-overlay-text'
+          ? row.holdReason : refusal;
       // Early refusals leave every required check unavailable. Show the refusal as the check in that case.
       exception = { ...failed, check: failed.value === null ? reason : failed.check, reason,
         failures: row.failures, recommendedNextStep: reason === LIFESTYLE_SOURCE_HOLD ? 'keep-lifestyle-source'
           : methodExceptionNextStep(reason, row.execution, target, adviceVersion) };
     } else {
-      exception = replacementLogoException(row);
+      exception = isRecord(row.execution) && isRecord(row.execution.catalogueLogo) && row.execution.catalogueLogo.status === 'kept-unsafe'
+        ? { photo: row.source, check: METHOD_LOGO_UNSAFE_REASON, reason: METHOD_LOGO_UNSAFE_REASON, value: null,
+            failures: [], recommendedNextStep: null, advisory: true }
+        : replacementLogoException(row);
     }
     if (!exception) continue;
     exceptions.push(exception);

@@ -308,3 +308,10 @@ describe('catalogueSetSummary', () => {
     expect(syncedOutliers[0]?.severity).toBe('escalate');
   });
 });
+
+it('measures unchanged corner residual math through the exported checker', async () => {
+  const { measureCornerMarkResidual } = await import('./catalogueSetSummary');
+  const data = new Uint8Array(100 * 100 * 4).fill(255);
+  data.set([232, 232, 232, 255], 0);
+  expect(measureCornerMarkResidual({ width: 100, height: 100, data }, [255, 255, 255])).toBe(0.0204);
+});

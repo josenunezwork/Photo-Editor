@@ -41,6 +41,7 @@ const usage = [
   '',
   'Run options',
   '  --layer-program        Apply a v6 look or a saved .role-method.json to one folder.',
+  '  --catalogue-release    Retry unsafe logo removal with a native kept logo.',
   '                         A role method streams local PNGs, supports --resume, and uses --jobs 1.',
   '                         Its --proof-sheet writes HTML and --escalate records a local review queue.',
   '  --json                 Write one summary JSON object to stdout. Progress goes to stderr.',
@@ -269,7 +270,10 @@ async function main() {
   const flags = parseFlags(args, [
     '--method', '--in', '--out', '--parameters', '--jobs', '--mattes', '--subject-map', '--brand-marks', '--baseline',
     '--proof-sheet', '--image-cost-micros', '--save-brand-marks', '--sources',
-  ], ['--resume', '--dry-run', '--json', '--allow-smaller', '--escalate', '--yes', '--layer-program', '--keep-captions']);
+  ], ['--resume', '--dry-run', '--json', '--allow-smaller', '--escalate', '--yes', '--layer-program', '--keep-captions', '--catalogue-release']);
+  if (flags.has('--catalogue-release') && flags.has('--layer-program')) {
+    throw usageError('--catalogue-release cannot be combined with --layer-program.');
+  }
   if (flags.has('--sources') && flags.has('--layer-program')) {
     throw usageError('--sources cannot be combined with --layer-program.');
   }
@@ -305,6 +309,7 @@ async function main() {
   const options: MethodRunOptions = {
     method, input, out, parameters, resume: flags.has('--resume'), allowSmaller: flags.has('--allow-smaller'),
     keepCaptions: flags.has('--keep-captions'),
+    catalogueRelease: flags.has('--catalogue-release'),
     ...(flags.has('--sources') ? { sources: await readSources(requiredFlag(flags, '--sources')) } : {}),
     ...(flags.has('--jobs') ? { jobs: Number(flags.get('--jobs')) } : {}),
     ...(flags.has('--mattes') ? { mattes: flags.get('--mattes')! } : {}),

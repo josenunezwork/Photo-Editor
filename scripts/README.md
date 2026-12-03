@@ -236,7 +236,7 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 ## Local CSV graphics production
 
 Follow the [catalogue batch runbook](../docs/manual/catalogue.md) to run Prepare, pass its held
-originals to Method with the keep-logo policy, and report the remaining holds.
+originals to Method with `create --remove-logo` and `run --catalogue-release`, and report the remaining holds.
 
 | Script | Alias | Purpose |
 |---|---|---|

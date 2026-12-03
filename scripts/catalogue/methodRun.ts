@@ -40,6 +40,7 @@ export interface MethodRunOptions {
   readonly method: unknown; readonly input: string; readonly out: string; readonly parameters?: LocalMethodParameters;
   readonly resume?: boolean; readonly jobs?: number; readonly allowSmaller?: boolean;
   readonly keepCaptions?: boolean;
+  readonly catalogueRelease?: boolean;
   /** Approved output-height fraction for a run of the same product role and view. */
   readonly baseline?: number;
   /** An ordered collection of paths relative to input. Omit to enumerate the input directory. */
@@ -811,6 +812,8 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
       )))
     : undefined;
   const binding = { schema: 'local-method-journal-v1', methodDigest: invocation.methodDigest,
+    ...(options.catalogueRelease ? { catalogueRelease: { revision: 1, logos: invocation.method.artifact.logos?.policy ?? 'keep',
+      fallback: 'keep-native-only' } } : {}),
     ...(recurringCaptions ? { recurringCaptions: recurringCaptions.receipt } : {}),
     parameters: Object.fromEntries(Object.entries(invocation.parameters).sort(([a], [b]) => a.localeCompare(b))), input,
     ...(options.sources ? { sources: entries } : {}),
@@ -878,6 +881,7 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
   const rows: MethodRunRow[] = new Array(entries.length);
   const run = {
     method: invocation.method,
+    ...(options.catalogueRelease ? { catalogueRelease: true } : {}),
     ...(captionMethod ? { captionMethod } : {}),
     roleProgram,
     ...(options.captureProgram ? { captureProgram: true } : {}),

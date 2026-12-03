@@ -4,6 +4,18 @@ import { imageSummary, METHOD_EXCEPTION_ACTION_TEXT, methodExceptionReport, next
 import { escalateMethodRun } from './methodEscalate';
 import type { MethodRunRow } from './methodRun';
 import { LIFESTYLE_SOURCE_ACTION, LIFESTYLE_SOURCE_HOLD, LIFESTYLE_SOURCE_TITLE } from './lifestyleSource';
+import { METHOD_LOGO_UNSAFE_REASON, METHOD_LOGO_NOT_NATIVE_REASON } from './report';
+
+it('separates a native kept logo advisory from a held non-native logo', () => {
+  const base = { sourceSha256: 'a'.repeat(64), originalUnchanged: true, outputs: [] };
+  const report = methodExceptionReport('digest', [
+    { ...base, source: 'native.png', status: 'written', failures: [], execution: { catalogueLogo: { status: 'kept-unsafe' } } },
+    { ...base, source: 'scaled.png', status: 'needs-check', failures: ['logo-kept-not-native'], execution: { catalogueLogo: { status: 'kept-not-native' } } },
+  ]);
+  expect(report.groups.map(group => group.reason).sort()).toEqual([METHOD_LOGO_UNSAFE_REASON, METHOD_LOGO_NOT_NATIVE_REASON].sort());
+  expect(report.exceptions[0]?.advisory).toBe(true);
+  expect(report.exceptions[1]?.advisory).toBeUndefined();
+});
 
 function row(status: ImageRow['status'], reason = ''): ImageRow {
   return { imageId: 'image-1', listingId: 'sku-1', sourceImage: 'input.jpg', originalFilename: 'input.jpg', imageOrder: 1,
