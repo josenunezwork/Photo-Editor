@@ -1,0 +1,360 @@
+{
+  "status": "BLOCKED",
+  "reason": "Caller person-mask exclusion is absent from final runner inputs; repair requires guarded layerProgramFlow.ts.",
+  "baseline": "2e0c00145",
+  "implementationCommits": [
+    "82a85158d",
+    "a33ddd9e5"
+  ],
+  "spendDollars": 0,
+  "paidJobSubmitted": false,
+  "defaultLiveRouteQualified": false,
+  "zeroDollarGatePassed": false,
+  "changedSourceFiles": [
+    "src/lib/automation/generalImage/layerProgramRunner.ts",
+    "src/lib/automation/generalImage/matteWriteScope.test.ts",
+    "src/lib/automation/generalImage/matteWriteScope.ts",
+    "src/lib/automation/generalImage/sources/bevelRimCleanup.test.ts",
+    "src/lib/automation/generalImage/sources/compete.ts"
+  ],
+  "sourceHashes": {
+    "src/lib/automation/generalImage/layerProgramRunner.ts": "8be32df45de9a7621786513262d749e1b4bc66dbc1e8eb2e653501661de1f54b",
+    "src/lib/automation/generalImage/matteWriteScope.test.ts": "0b660645bd9417af9da482e44cb4558c20024cbc6bb180947a5f86e7e8bca53f",
+    "src/lib/automation/generalImage/matteWriteScope.ts": "896d0ff11d4de23bb8de0db9fb472e66ba0046688e5b293da981860f1d5a6dca",
+    "src/lib/automation/generalImage/sources/bevelRimCleanup.test.ts": "fd2108576a57b7b7a464ed74091b536c558312430ca40924f03eb29cdd05dc18",
+    "src/lib/automation/generalImage/sources/compete.ts": "4525d1cd54e6ec66bcfedb61c459688a9e213e408d709d732f2613de8fbc6d68"
+  },
+  "checks": {
+    "typecheck": "pass",
+    "typecheckScripts": "pass",
+    "ownedTests": {
+      "filesPassed": 4,
+      "filesFailed": 1,
+      "passed": 175,
+      "failed": 1
+    },
+    "requiredPolicyFolders": {
+      "filesPassed": 207,
+      "passed": 2851,
+      "skipped": 5
+    },
+    "packing": {
+      "filesPassed": 2,
+      "passed": 11,
+      "filteredOrSkipped": 14,
+      "programCharactersAdded": 0
+    },
+    "savedLookCatalog": {
+      "passed": 10,
+      "digestChanged": false
+    }
+  },
+  "personRegression": {
+    "baseline": {
+      "cacheHits": 1,
+      "before": 138,
+      "after": 138
+    },
+    "candidate": {
+      "cacheHits": 0,
+      "before": 138,
+      "after": 171
+    }
+  },
+  "replay": {
+    "rows": 85,
+    "rendered": 80,
+    "openHelperMeasurementsNotProductionGuardCounters": 59,
+    "changedOutputs": 5,
+    "identicalRenderedOutputs": 75,
+    "outsideBevelWrites": 0,
+    "capturedProtectedWrites": 0,
+    "ringFillStandInAcceptedWorse": 2
+  },
+  "worker": {
+    "memory": "512m",
+    "providerCalls": 0,
+    "plantedDelivered": 3,
+    "pairedRefusals": 1,
+    "acceptedWorseAmongPlantedDelivered": 0,
+    "r02RimPixels": 1256,
+    "r02RimWritesBaseline": 0,
+    "r02RimWritesCandidate": 1247,
+    "outsideBevelWrites": 0,
+    "capturedProtectedWrites": 0
+  },
+  "evidenceArchive": "/Users/josenunez/.gimpshop-tools/paid-receipts/bevelwrite",
+  "evidenceFiles": [
+    {
+      "name": "baseline-native-50-keep.png",
+      "sha256": "f9b5e8da47484ec8f70eff9cec62572ad84dd606dce17ae0d00a12f551194968"
+    },
+    {
+      "name": "baseline-native-52-keep.png",
+      "sha256": "3edfd9a723cfff91469268a0e172e966e17fe61bbc356ef5314de9ec478e279a"
+    },
+    {
+      "name": "break-exclusions.log",
+      "sha256": "ed60c5926b06389ba448b2030f14a68865333641559c6247e6266313de465ac4"
+    },
+    {
+      "name": "break-native-exclusions.log",
+      "sha256": "1116fa7947159dd3e693970c3cb8de011590cff51322a017ddaee769ea20106c"
+    },
+    {
+      "name": "browser.json",
+      "sha256": "56caa86e675816c5af80a42ea40b3ce15d4ee058fe8202a15243abda52842951"
+    },
+    {
+      "name": "browser.log",
+      "sha256": "c2f6a246effb19239a9c9c878f4770302119bc2b2168f28dadd56008bac56f47"
+    },
+    {
+      "name": "candidate-native-50-keep.png",
+      "sha256": "24b2bb2e6ff5ded798ae56042534695b3394f40077f5089ec6d39d7256ad1cdd"
+    },
+    {
+      "name": "candidate-native-52-keep.png",
+      "sha256": "b301febaa73baf905c936b5d7d79d74a815178893365636451f67a3d284e677e"
+    },
+    {
+      "name": "card-test.log",
+      "sha256": "3a1d57e6de8c53620a01134fe5a85a59a59b19a9c7961c07d42e059e6ed27f56"
+    },
+    {
+      "name": "failing-first.log",
+      "sha256": "5034b8cd1404f147b39ea6346e59fd3140dff86584b2e4f50b4187e6f0f98937"
+    },
+    {
+      "name": "initial-integration.log",
+      "sha256": "59fd022f9eb9c2fafc7ff725b6dbea93cb573c36737bfce9e59d241a655259c0"
+    },
+    {
+      "name": "integration-red.log",
+      "sha256": "47c0c6f7184b9d561ea4d3f0070482519d76e74b10e7c57f1bbbe9bd6579b6e7"
+    },
+    {
+      "name": "native-50-browser.png",
+      "sha256": "c7d9211d961f440880d7ce83d7c213c9ac7366dd1eb077865c7ecb1226ab29d8"
+    },
+    {
+      "name": "native-52-browser.png",
+      "sha256": "09ff8e6fb189c63150cee0b1ff030d94ac3ed7702d903e05f29cd9690f3aab41"
+    },
+    {
+      "name": "native-baseline.json",
+      "sha256": "862eac822dd3d96f0b73ef8144f350a346f1260d43ea5002b03254e01852775e"
+    },
+    {
+      "name": "native-baseline.log",
+      "sha256": "1523c11a6c4fb60a00e21f0bc9a1511a59229e986b6058d0e6b4588ee2faa544"
+    },
+    {
+      "name": "native-branches.log",
+      "sha256": "3f8e191438d827a7c8ac9868d9a30281853827d9e2069ee099f90dc225f95918"
+    },
+    {
+      "name": "native-candidate.json",
+      "sha256": "d3016cbcf5bcb1d979c81fe4e980df178417adaa0626ddcffec17462d8d47265"
+    },
+    {
+      "name": "native-candidate.log",
+      "sha256": "d5fbc742d34c5a1ae08a784845820f2c950bf59f3134eba3f1540716eae782ba"
+    },
+    {
+      "name": "native-controls.log",
+      "sha256": "371401479761cff94bcbd5d8549944d2f62175afffb3a1d0e5a6222fe2abe957"
+    },
+    {
+      "name": "native-test.log",
+      "sha256": "4e078c0fd39165851b83415eac3cfdddf3e4165fda3d5b3cc72c54c62e98b9f6"
+    },
+    {
+      "name": "native-test2.log",
+      "sha256": "e0c9273ab5467fc202b30dcbe0c270d196bcf8a4833b13bbdb568c441eb8bce4"
+    },
+    {
+      "name": "owned-tests-final.log",
+      "sha256": "5a13523b88bb072d6c0bcbd96dfeec59c143407c709b460ed1f27e3bc9ecfbc9"
+    },
+    {
+      "name": "owned-tests-final2.log",
+      "sha256": "3f4c2a9b59ba21cf5ecf6ec9fedca789f3fb1af17db480f9d162ee9e7cc12716"
+    },
+    {
+      "name": "owned-tests.log",
+      "sha256": "f0d792bd881e9a746b01e8d4609f5a41f6cea283ce8ddb9e2f7fbb2005d44a8b"
+    },
+    {
+      "name": "packing.log",
+      "sha256": "f43172fd32cb76a6ddd3326d308865b3c1308f63e8b5573cc07c79a59eee5b44"
+    },
+    {
+      "name": "person-guard-red.log",
+      "sha256": "ee63ee28bdf8e97f4c209ad6eba0fae1ad7ce8f876e2b97ee49d03d5768f1a0c"
+    },
+    {
+      "name": "person-isolated-baseline.log",
+      "sha256": "5705f6d34f977b0a9d4e19bb2954eb5673bb5527b90d1e25afa668bf154afb30"
+    },
+    {
+      "name": "person-isolated-candidate.log",
+      "sha256": "a4335ff31c99beb473b735faff508cbdd91e5b2a5c6722b8ff7044733d905d16"
+    },
+    {
+      "name": "policy-folders-final2.log",
+      "sha256": "9d7a24fcf098ad76ebf8e7e1912f392f32b5a7e83f891ee53188edb0ac198012"
+    },
+    {
+      "name": "policy-folders.log",
+      "sha256": "66eea56357dc3b63b5d1f7ee073f43ae1b35ebced137992a88e4dd8b5fa6a8b8"
+    },
+    {
+      "name": "prepare-bank.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "r02-baseline.png",
+      "sha256": "87d0bf74ba51b052c957ce370f692df51a6ef8409c8296de9ca62c103f7bc9fb"
+    },
+    {
+      "name": "r02-current.json",
+      "sha256": "dc6b871877746b2552739ee5c1490130732738b03591a8f52900e83d4836c189"
+    },
+    {
+      "name": "r02-current.png",
+      "sha256": "053722d1dbdd9ebe79a3194acbb4a53f57d6c44529133a93694f5a7d2e0d6fab"
+    },
+    {
+      "name": "replay.log",
+      "sha256": "2ccf968a9ad4e45d06b410b92f03504dc7a89a3b31dfc6db68f0815c9a34b676"
+    },
+    {
+      "name": "replay.ts",
+      "sha256": "e2308a54b15c1f056200ca8e409a8de6f0ad324eda7a48bc962b6f4e9e91fe75"
+    },
+    {
+      "name": "replay2.log",
+      "sha256": "da05c66bf4d9d609534d747ad0ad8c8f46d405877c4580c1f5c653e16c2c8077"
+    },
+    {
+      "name": "replay3.log",
+      "sha256": "f7d261f60d927862b9bd8a580bf48058e28545aae78d553cec00fa7db43a3686"
+    },
+    {
+      "name": "replay4.log",
+      "sha256": "3516bb88c88b1cfb6c75c1fe18d3011d41a633762f52b3b32c1b44f514510231"
+    },
+    {
+      "name": "replay5.log",
+      "sha256": "99acf815dfc56c214e03e4163b06a231c4f331c7ed82704909650d889cf2893f"
+    },
+    {
+      "name": "replay6.log",
+      "sha256": "6f4905360675051d4df81c56c161c97e3f6708c73537b0637628e991fd4e278d"
+    },
+    {
+      "name": "sweep-baseline.json",
+      "sha256": "03644fd2a227b69ed099bb26ad21fd23ec2807725c86282c9814043b938412b6"
+    },
+    {
+      "name": "sweep-baseline.log",
+      "sha256": "1b41b3b81ad7c2c0ab4226360d19e5f6bae08953856efef99c5bce6857a04a7a"
+    },
+    {
+      "name": "sweep-candidate.json",
+      "sha256": "9eb7de389f637dcb3c65aa4f83e24259e9a5bdd8003352dc9aa18a8b7e365433"
+    },
+    {
+      "name": "sweep-candidate.log",
+      "sha256": "97094031f57bf5a569cf0d8d12b5272418430607aa8c03f6ad55d9aa669a3030"
+    },
+    {
+      "name": "sweep.config.mts",
+      "sha256": "41ca73769aadfdbe8035ca43b5d49c651bacc2110881dfceff03a652740f0413"
+    },
+    {
+      "name": "sweep.ts",
+      "sha256": "4a63bcd0672e519add7eb800ebe56a7db548aa098ac46f6abfe4a6b62538903f"
+    },
+    {
+      "name": "tests.log",
+      "sha256": "2e0009c1bcdd1dfaf2146be4d8341f1151efd076fa9a32b9455db2dadb23f5d6"
+    },
+    {
+      "name": "three-files.log",
+      "sha256": "4837321f2f572ccf9b29b0ace79f51d768948aa573665d4afa0066217fbbb941"
+    },
+    {
+      "name": "typecheck-final.log",
+      "sha256": "b705569c9672dceb011ed991850b39ec39c11b64f9ffa6295630af03029f1e56"
+    },
+    {
+      "name": "typecheck-final2.log",
+      "sha256": "b705569c9672dceb011ed991850b39ec39c11b64f9ffa6295630af03029f1e56"
+    },
+    {
+      "name": "typecheck-scripts-final.log",
+      "sha256": "8ba4f7cc8f0d0469026b5623234baef701aa0dcc1d7001630cde8fd117c29a53"
+    },
+    {
+      "name": "typecheck-scripts-final2.log",
+      "sha256": "8ba4f7cc8f0d0469026b5623234baef701aa0dcc1d7001630cde8fd117c29a53"
+    },
+    {
+      "name": "typecheck-scripts.log",
+      "sha256": "8ba4f7cc8f0d0469026b5623234baef701aa0dcc1d7001630cde8fd117c29a53"
+    },
+    {
+      "name": "typecheck.log",
+      "sha256": "c1840c11c530852aa8917e9460cd57fc803cd9cf93ecd06a99009583d512c60b"
+    },
+    {
+      "name": "typecheck2.log",
+      "sha256": "6f8e687c79851339465a599b6c7240e23f3f19cfb9ebc5e5052ec7a9142c596f"
+    },
+    {
+      "name": "typecheck3.log",
+      "sha256": "b705569c9672dceb011ed991850b39ec39c11b64f9ffa6295630af03029f1e56"
+    },
+    {
+      "name": "typecheck4.log",
+      "sha256": "b705569c9672dceb011ed991850b39ec39c11b64f9ffa6295630af03029f1e56"
+    },
+    {
+      "name": "typecheck5.log",
+      "sha256": "b705569c9672dceb011ed991850b39ec39c11b64f9ffa6295630af03029f1e56"
+    },
+    {
+      "name": "visual.html",
+      "sha256": "321619afb9312afecce3e0a45b4970015fcc1e88d3bb18bdbe9b9a398772347b"
+    },
+    {
+      "name": "worker-baseline.json",
+      "sha256": "7693607c1405e8f0eea5dc4333c6a0c2213e4edb840d8afdb5d9cdc32a7513f9"
+    },
+    {
+      "name": "worker-baseline.log",
+      "sha256": "8e40fbe7e060921720e424488c84e4a36cb915e9058d388c73d6163b358f653a"
+    },
+    {
+      "name": "worker-candidate.json",
+      "sha256": "38141627ba0476ba2aafed2d923136f0475f2a534141ae9d218691fc179d0e66"
+    },
+    {
+      "name": "worker-candidate.log",
+      "sha256": "ad89c2c924c7d7c9ced67d2172e3de77f6190f727740ded55efd7a0b7b336010"
+    }
+  ],
+  "limitations": [
+    "No live planner route",
+    "Person exclusion regression remains enabled and failing",
+    "Prefix frame-context mismatch is review-only",
+    "Ring-fill native visual is not worker donor visual",
+    "No full Ask UI or Keep/Undo browser check",
+    "No synthetic photometric bar proof",
+    "No held-out evaluation",
+    "No exact production guard census instrumentation",
+    "No latency qualification"
+  ]
+}
