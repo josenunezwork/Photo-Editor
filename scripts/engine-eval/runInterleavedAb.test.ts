@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { PNG } from 'pngjs';
@@ -5,7 +6,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { GENERAL_IMAGE_HOST_PYTHON_SHA256 } from '../generalImageWorker/pythonPreludes';
 import { type CalibrationJudge } from './calibrationJudge';
 import { cropRgba, writePngRgba, type RgbaImage } from './imageIo';
-import { armRevision, prepareArmScratch, prepareArmTempDir, signalDetachedGroup, verifyArmPacking } from './interleavedAbArms';
+import { armRevision, prepareArmScratch, prepareArmTempDir, signalDetachedGroup, verifyArmPacking, type ArmName } from './interleavedAbArms';
 import { overlayGradientStrip, registerOverlayCrop } from './interleavedAbEvidence';
 import { abTiming, extractProviderRefusal, scoreAbPair, type AbRun } from './interleavedAbScore';
 import { probeArmPrograms } from './interleavedAbWorkerEntry';
@@ -14,10 +15,13 @@ import {
   abReportOutcome,
   abTaskCohort,
   assertMatchingTrials,
+  buildAbJudgeJobs,
   buildAbPassArgs,
   countTargetBoxChangedPx,
+  createAbJudgePool,
   formatAbReport,
   interleaveAbPasses,
+  judgeAbPairs,
   liveComparisonLine,
   parseAbOptions,
   rerenderInterleavedAbReport,
@@ -76,7 +80,228 @@ test('puts the interval and detectable difference on the same live score line', 
   expect(liveComparisonLine({ difference: .02, interval: [-.01, .03], detectableDifference: .05, photos: 8 }))
     .toBe('Rubric 0.0200 (90% CI [-0.0100, 0.0300], MDE 0.0500, below MDE)');
   expect(liveComparisonLine({ difference: .02, interval: null, detectableDifference: null, photos: 1 })).toBeNull();
+  expect(liveComparisonLine({ difference: .06, interval: [-.01, .09], detectableDifference: .05, photos: 8 }, 'Pairwise'))
+    .toBe('Pairwise 0.0600 (90% CI [-0.0100, 0.0900], MDE 0.0500, inconclusive)');
+  expect(liveComparisonLine({ difference: -.06, interval: [-.09, -.02], detectableDifference: .05, photos: 8 }))
+    .toBe('Rubric -0.0600 (90% CI [-0.0900, -0.0200], MDE 0.0500, resolved)');
 });
+
+const poolTask = (id: string): EvalTaskDefinition => ({ ...task, id });
+
+async function poolRuns(
+  root: string, names: readonly ArmName[], passes: number, taskIds: readonly string[],
+  draftFor: (armIndex: number, pass: number, taskIndex: number) => RgbaImage | null,
+) {
+  const passRuns = new Map<string, Map<string, AbRun>>();
+  for (const [armIndex, arm] of names.entries()) {
+    for (let pass = 1; pass <= passes; pass++) {
+      const runs = new Map<string, AbRun>();
+      for (const [taskIndex, id] of taskIds.entries()) {
+        const made = await run(root, `${arm}${pass}-${id}`, image((x, y) => x * 5 + y + taskIndex * 9), draftFor(armIndex, pass, taskIndex), false);
+        runs.set(`${id}#1`, { ...made, key: `${id}#1`, task: poolTask(id) });
+      }
+      passRuns.set(`${arm}${pass}`, runs);
+    }
+  }
+  return passRuns;
+}
+
+const distinctDraft = (armIndex: number, pass: number, taskIndex: number) =>
+  image((x, y) => (x * (4 + armIndex) + y * (pass + 1) + taskIndex * 11) % 256);
+
+function abortableDelay(ms: number, abort: AbortSignal) {
+  return new Promise<void>((done, fail) => {
+    if (abort.aborted) { fail(abort.reason); return; }
+    const timer = setTimeout(() => { abort.removeEventListener('abort', stop); done(); }, ms);
+    const stop = () => { clearTimeout(timer); fail(abort.reason); };
+    abort.addEventListener('abort', stop, { once: true });
+  });
+}
+
+const evidenceHash = (evidence: Parameters<CalibrationJudge['dispatch']>[0]) =>
+  createHash('sha256').update(evidence.prompt).update(evidence.images[0]?.bytes ?? new Uint8Array()).digest();
+
+// Verdicts depend only on the evidence, so call order across workers cannot change an answer.
+function contentAnswer(evidence: Parameters<CalibrationJudge['dispatch']>[0]) {
+  const byte = evidenceHash(evidence)[0]!;
+  if (evidence.images[0]?.name === 'comparison.png') {
+    return JSON.stringify({ winner: (['A', 'B', 'TIE'] as const)[byte % 3], reason: 'Compared the evidence.' });
+  }
+  return JSON.stringify({ checks: [{ id: 'clear', label: byte % 2 ? 'pass' : 'fail', reason: 'Checked the caption.' }] });
+}
+
+function poolJudge(delayFor: (evidence: Parameters<CalibrationJudge['dispatch']>[0]) => number) {
+  const state = { inFlight: 0, peak: 0, calls: 0, opens: 0 };
+  const dispatch: CalibrationJudge['dispatch'] = async (evidence, turnSignal) => {
+    turnSignal.throwIfAborted();
+    state.calls++;
+    state.inFlight++;
+    state.peak = Math.max(state.peak, state.inFlight);
+    try {
+      await abortableDelay(delayFor(evidence), turnSignal);
+      return contentAnswer(evidence);
+    } finally {
+      state.inFlight--;
+    }
+  };
+  const judge: CalibrationJudge = { family: 'agy-cli', model: 'gemini-4-neon-medium', executableProfile: 'fixture', dispatch };
+  let opened: Promise<CalibrationJudge> | undefined;
+  const getJudge = () => opened ??= (state.opens++, Promise.resolve(judge));
+  return { state, getJudge };
+}
+
+function stripDurationMs(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(stripDurationMs);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).filter(([key]) => key !== 'durationMs').map(([key, item]) => [key, stripDurationMs(item)]));
+  }
+  return value;
+}
+
+test('bounds judge concurrency to the worker count and cuts the judge tail to at most 40% at three workers', async () => {
+  const root = await directory();
+  const passRuns = await poolRuns(root, ['A', 'B'], 2, ['t1', 't2', 't3'], distinctDraft);
+  const timed = async (workers: number) => {
+    const evidence = await directory();
+    const mock = poolJudge(() => 200);
+    const start = performance.now();
+    const rows = await judgeAbPairs({ names: ['A', 'B'], passes: 2, passRuns, getJudge: mock.getJudge, evidence, signal, workers });
+    return { rows, wallMs: performance.now() - start, ...mock.state };
+  };
+  const one = await timed(1);
+  const three = await timed(3);
+  expect(one.peak).toBe(1);
+  expect(three.peak).toBe(3);
+  expect([one.rows.length, three.rows.length]).toEqual([6, 6]);
+  expect([one.calls, three.calls]).toEqual([48, 48]);
+  expect([one.opens, three.opens]).toEqual([1, 1]);
+  expect(three.wallMs).toBeLessThanOrEqual(one.wallMs * 0.4);
+  console.log(`[judge pool] wall ${Math.round(one.wallMs)} ms at 1 worker, ${Math.round(three.wallMs)} ms at 3 (${(three.wallMs / one.wallMs).toFixed(3)})`);
+}, 60_000);
+
+test('keeps rows identical to one worker, in canonical order, when judge delays finish out of order', async () => {
+  const root = await directory();
+  const draftFor = (armIndex: number, pass: number, taskIndex: number) => {
+    if (armIndex === 1 && pass === 2 && taskIndex === 1) return null;
+    return distinctDraft(taskIndex === 0 && armIndex === 2 ? 0 : armIndex, pass, taskIndex);
+  };
+  const names = ['A', 'B', 'C'] as const;
+  const passRuns = await poolRuns(root, names, 2, ['t1', 't2'], draftFor);
+  const delay = (evidence: Parameters<CalibrationJudge['dispatch']>[0]) => 5 + evidenceHash(evidence)[1]! % 56;
+  const rowsAt = async (workers: number) => judgeAbPairs({
+    names, passes: 2, passRuns, getJudge: poolJudge(delay).getJudge, evidence: await directory(), signal, workers,
+  });
+  const serial = await rowsAt(1);
+  const pooled = await rowsAt(3);
+  expect(pooled.map(row => row.id)).toEqual([
+    'AB-p1-t1-photo-1', 'AB-p1-t2-photo-1', 'AB-p2-t1-photo-1', 'AB-p2-t2-photo-1',
+    'AC-p1-t1-photo-1', 'AC-p1-t2-photo-1', 'AC-p2-t1-photo-1', 'AC-p2-t2-photo-1',
+    'BC-p1-t1-photo-1', 'BC-p1-t2-photo-1', 'BC-p2-t1-photo-1', 'BC-p2-t2-photo-1',
+  ]);
+  const bases = pooled.map(row => row.pairwiseBasis);
+  expect(bases.filter(basis => basis === 'identical')).toHaveLength(2);
+  expect(bases.filter(basis => basis === 'delivery')).toHaveLength(2);
+  expect(bases.filter(basis => basis === 'agreement' || basis === 'abstain')).toHaveLength(8);
+  expect(stripDurationMs(pooled)).toEqual(stripDurationMs(serial));
+}, 60_000);
+
+test('stops the judge pool on a source mismatch without unhandled rejections or new dispatches', async () => {
+  const root = await directory();
+  const passRuns = await poolRuns(root, ['A', 'B'], 3, ['t1', 't2', 't3'], distinctDraft);
+  const broken = passRuns.get('B1')!.get('t2#1')!;
+  const wrongSource = join(root, 'wrong-source.png');
+  await writePngRgba(wrongSource, image((x, y) => 200 - x - y));
+  passRuns.get('B1')!.set('t2#1', { ...broken, files: { ...broken.files, source: wrongSource } });
+  const unhandled: unknown[] = [];
+  const collect = (reason: unknown) => { unhandled.push(reason); };
+  process.on('unhandledRejection', collect);
+  let abortedAt: number | null = null;
+  let realAfterAbort = 0;
+  const realDispatches = new Set<string>();
+  const judge: CalibrationJudge = {
+    family: 'agy-cli', model: 'gemini-4-neon-medium', executableProfile: 'fixture',
+    async dispatch(evidence, turnSignal) {
+      turnSignal.throwIfAborted();
+      if (abortedAt !== null) realAfterAbort++;
+      realDispatches.add(evidenceHash(evidence).toString('hex'));
+      turnSignal.addEventListener('abort', () => { abortedAt ??= performance.now(); }, { once: true });
+      await abortableDelay(150, turnSignal);
+      return contentAnswer(evidence);
+    },
+  };
+  try {
+    await expect(judgeAbPairs({
+      names: ['A', 'B'], passes: 3, passRuns, getJudge: async () => judge, evidence: await directory(), signal, workers: 3,
+    })).rejects.toThrow(/Unmatched requests or source bytes for AB-p1-t2-photo-1/);
+    await new Promise(done => setTimeout(done, 25));
+    expect(unhandled).toEqual([]);
+    expect(realAfterAbort).toBe(0);
+    // Only the two sibling jobs already running may have reached the judge; the queued ones never start.
+    expect(realDispatches.size).toBeLessThanOrEqual(2);
+  } finally {
+    process.off('unhandledRejection', collect);
+  }
+});
+
+test('validates --judge-workers as an integer from 1 to 4 and defaults to 3', () => {
+  const base = ['--arm', 'A=HEAD', '--arm', 'B=main', '--passes', '1', '--out', '.tmp/report', '--dry-run', '--saved', 'A1=/a', '--saved', 'B1=/b'];
+  expect(parseAbOptions(base).judgeWorkers).toBe(3);
+  for (const workers of [1, 2, 3, 4]) expect(parseAbOptions([...base, '--judge-workers', String(workers)]).judgeWorkers).toBe(workers);
+  for (const bad of ['0', '5', 'x', '-1', '1.5', '', ' 2', '02x']) {
+    expect(() => parseAbOptions([...base, `--judge-workers=${bad}`]), bad).toThrow('--judge-workers');
+  }
+  expect(() => parseAbOptions(['--rerender', '/a', '--out', '/b', '--judge-workers', '0'])).toThrow('--judge-workers');
+  expect(() => parseAbOptions(['--rerender', '/a', '--out', '/b', '--judge-during-engine'])).toThrow('--rerender');
+});
+
+test('overlaps pass judging only with a codex-cli planner, starts pass 1 while pass 2 runs, and holds two in flight', async () => {
+  const live = [
+    '--arm', 'A=HEAD', '--arm', 'B=HEAD', '--passes', '2', '--live', '--census-dev', '--out', '.tmp/live-overlap', '--budget-micros', '0',
+    '--image', 'A=img-a', '--image', 'B=img-b', '--sam-python', '/bin/true', '--sam-checkpoint', '/tmp/sam.pt', '--sam-code-root', '/tmp/sam',
+  ];
+  expect(parseAbOptions(live).judgeDuringEngine).toBe(false);
+  expect(parseAbOptions([...live, '--judge-during-engine']).judgeDuringEngine).toBe(true);
+  expect(() => parseAbOptions([...live, '--planner-provider', 'agy-cli', '--judge-during-engine'])).toThrow('agy-cli');
+
+  const root = await directory();
+  const names = ['A', 'B'] as const;
+  const passRuns = await poolRuns(root, names, 2, ['t1', 't2', 't3', 't4'], distinctDraft);
+  const mock = poolJudge(() => 40);
+  const evidence = await directory();
+  const pool = createAbJudgePool({ getJudge: mock.getJudge, evidence, signal, limit: 2 });
+  pool.enqueue(buildAbJudgeJobs(names, [1], passRuns));
+  // Pass 2 is still "running": hold it until pass-1 judging is visibly under way.
+  while (mock.state.peak < 2) await new Promise(done => setTimeout(done, 5));
+  await new Promise(done => setTimeout(done, 50));
+  const startedBeforePass2 = mock.state.calls;
+  const peakDuringEngine = mock.state.peak;
+  const overlapped = await judgeAbPairs({ names, passes: 2, passRuns, getJudge: mock.getJudge, evidence, signal, workers: 3 }, pool);
+  const serial = await judgeAbPairs({ names, passes: 2, passRuns, getJudge: poolJudge(() => 1).getJudge, evidence: await directory(), signal, workers: 1 });
+  expect(startedBeforePass2).toBeGreaterThan(0);
+  expect(peakDuringEngine).toBe(2);
+  expect(mock.state.peak).toBeLessThanOrEqual(3);
+  expect(stripDurationMs(overlapped)).toEqual(stripDurationMs(serial));
+
+  const unhandled: unknown[] = [];
+  const collect = (reason: unknown) => { unhandled.push(reason); };
+  process.on('unhandledRejection', collect);
+  try {
+    const slow = poolJudge(() => 5_000);
+    const stopped = createAbJudgePool({ getJudge: slow.getJudge, evidence: await directory(), signal, limit: 2 });
+    stopped.enqueue(buildAbJudgeJobs(names, [1, 2], passRuns));
+    while (slow.state.inFlight < 2) await new Promise(done => setTimeout(done, 5));
+    const callsAtAbort = slow.state.calls;
+    const started = performance.now();
+    await stopped.abortAndSettle(new Error('engine boom'));
+    expect(performance.now() - started).toBeLessThan(1_000);
+    expect(slow.state.inFlight).toBe(0);
+    await new Promise(done => setTimeout(done, 25));
+    expect(slow.state.calls).toBe(callsAtAbort);
+    expect(unhandled).toEqual([]);
+  } finally {
+    process.off('unhandledRejection', collect);
+  }
+}, 60_000);
 
 test('requires a bound archive for every dry pass and rejects spend without live mode', () => {
   const args = ['--arm', 'A=HEAD', '--arm', 'B=main', '--passes', '1', '--out', '.tmp/report'];
