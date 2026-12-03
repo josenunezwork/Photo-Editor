@@ -4,6 +4,7 @@ import type { Doubt } from './layerProgramTypes';
 /** User-facing plain-language copy for the LayerProgram flow and Ask intent/doubt panel. */
 export const GENERAL_IMAGE_LAYER_PROGRAM_COPY = /*#__PURE__*/ Object.freeze({
   protectNounGuidance: 'Keep protect find nouns short (at most 120 characters), concrete and positive. Name visible objects with no negation or “excluding” clauses. SAM cannot exclude.',
+  protectGroundingRepairStatus: 'Looking again for what needs to stay unchanged…',
   protectGroundingRepairNote: (note: string, ids: readonly string[], limit: number, nounLimit: number): string => {
     const instruction = `Rephrase the missing protect find nouns as concrete visible objects (at most ${nounLimit} characters, no “excluding” or negation). Keep layer IDs, sources, where, protect structure, and query count, within and near. Reuse the query ID or supply a fresh ID.`;
     const queries = ` Missing protect IDs: ${ids.join(', ')}.`;

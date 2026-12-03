@@ -1,4 +1,5 @@
 import { GENERAL_IMAGE_PAID_JOURNAL_COPY as PAID_JOURNAL } from './generalImagePaidJournalCopy';
+import { ModelAdmissionError } from './generalImageModelTurns';
 import { boundedRepairDelta, PAID_SURGICAL_REPAIR_RUNG } from '@/lib/automation/generalImage/surgicalRepair';
 import { describeSurgicalDefect } from '@/lib/automation/generalImage/paidPatchPrompt';
 import { isStructuralRemovalFill } from '@/lib/automation/generalImage/structuralRemovalFill';
@@ -54,7 +55,6 @@ import {
   type PartQueryResolver,
   type SceneGroundingChoice,
 } from '@/lib/automation/generalImage/layerProgramGrounding';
-import { ModelAdmissionError } from './generalImageModelTurns';
 import {
   COMPETITION_ALT_RUNG_PREFIX,
   applyHostRepairStep,
@@ -1971,7 +1971,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           groundingRepairUsed = true;
           repairSteps += 1;
           modelCalls += 1;
-          onPhase?.('experimenting', COPY.repairingStatus);
+          onPhase?.('experimenting', COPY.protectGroundingRepairStatus);
           let reply: GeneralImageProposal | null = null;
           try {
             reply = await propose(context, null, signal);

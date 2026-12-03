@@ -149,19 +149,20 @@ describe('Turn-1 protect grounding repair', () => {
           ...layer,
           ...(scenario === 'drop protect' ? {} : { protect: { part } }),
           ...(scenario === 'change write scope' ? { where: { part: 'whole-photo' } } : {}),
-          ...(scenario === 'introduce paid source' ? { source: { generative: { prompt: 'Replace the area.' } } } : {}),
+          ...(scenario === 'introduce paid source' ? { source: { generative: { prompt: 'Replace the area.', refs: [] } } } : {}),
         }],
         reframe: null, summary: 'Find the fittings.',
       };
     });
     const execute = vi.fn(runSource);
-    const onDraft = vi.fn();
+    const onDraftArrived = vi.fn();
+    const onPhase = vi.fn();
     const missingReason = 'Could not find the requested part.';
     const outcome = await runLayerProgramFlow({
       programId: 'protect-repair', sourceSha256: 'a'.repeat(64), workingSource: source, scene: baseScene,
       atlas, pace: 'until-complete', sharePreviews: false, imageServicesAllowed: scenario === 'introduce paid source',
       steerEpoch: 0, isSteerEpochCurrent: () => true, signal: new AbortController().signal,
-      propose, onDraft, runSource: execute,
+      propose, onDraftArrived, onPhase, runSource: execute,
       groundQuery: (entry, signal) => {
         const noun = 'noun' in entry.query ? entry.query.noun : '';
         const originalProtect = entry.id === 'hardware' && noun.includes('excluding');
@@ -180,11 +181,12 @@ describe('Turn-1 protect grounding repair', () => {
     });
     expect(propose.mock.calls.map(([context]) => context.mode)).toEqual(calls === 2 ? ['plan', 'repair'] : ['plan']);
     expect(outcome).toMatchObject({ status, modelCalls: calls, repairSteps: calls - 1 });
+    expect(onPhase.mock.calls.filter(([, summary]) => summary === COPY.protectGroundingRepairStatus)).toHaveLength(calls - 1);
     if (status === 'cannot-meet') {
       expect(outcome).toMatchObject({ groundingUnresolved: true, execution: null, verdict: { state: 'partial' } });
       if (calls === 2) expect(outcome).toMatchObject({ reason: missingReason, program: { queries: protectPlan.queries } });
       expect(execute).not.toHaveBeenCalled();
-      expect(onDraft).not.toHaveBeenCalled();
+      expect(onDraftArrived).not.toHaveBeenCalled();
     } else {
       expect(outcome).toMatchObject({ execution: { raster: expect.anything() } });
       expect(execute).toHaveBeenCalled();
