@@ -4,6 +4,7 @@ import { srgbToLinearChannel, linearToSrgbChannel } from '@/lib/color/color';
 import { alphaBoundingBox, planLayout, type LayoutTransform } from '@/lib/marketplace/layout';
 import { cleanProductComponents, preserveProductInteriors, productBackground, separatePlainProduct } from '@/lib/marketplace/productSeparation';
 import { cutoutBorderStatistics, removeEnclosedBackground, preserveAttachedCutoutParts } from '@/lib/marketplace/cutoutDetails';
+import { TIER_THRESHOLDS } from '@/lib/marketplace/qualification';
 import { resampleComposite } from '@/lib/marketplace/resample';
 import { maskSanity } from '@/lib/marketplace/subject';
 import type { Rect } from '@/lib/marketplace/types';
@@ -15,6 +16,8 @@ import { checkConsistencyFrame, MARK_FRAME_REASON, excludeMarkBoxes, paddedMarkB
 import { CLIPPED_BACKDROP, TONE_KEPT_NO_PEERS, backdropToneTarget, planBackdropToneCorrection, type ToneScope, type ToneTarget } from './toneMatch';
 
 export const WB_KEPT_NO_REFERENCE = 'White balance unchanged: no neutral source or set reference';
+export const CONSISTENCY_ENLARGEMENT_MAX = TIER_THRESHOLDS.marketplaceCard.enlargementMax;
+export const CONSISTENCY_CLEAN_SOURCE_SUFFIX = '(needs-clean-source)';
 export const EVIDENCE_ONLY_TONE_REASONS: ReadonlySet<string> = new Set([
   CLIPPED_BACKDROP,
   WB_KEPT_NO_REFERENCE,
@@ -806,6 +809,7 @@ export function correct(source: DecodedSource, target: SetTarget, policy: Consis
       foreground[i * 4 + 3] = full ? 0 : 255;
     }
   }
+  const enlargement = transform.scale;
   const grades: Record<'background' | 'framing' | 'whiteBalance' | 'exposure' | 'size', CorrectionGrade> = {
     background: full
       ? { confidence: 'high', applied: true, reason: 'Admitted source alpha or high-confidence plain-background cutout with local detail recovery' }
@@ -824,7 +828,9 @@ export function correct(source: DecodedSource, target: SetTarget, policy: Consis
       reason: exposureAvailable
         ? (frame ? 'Full-frame luminance matched only to other full frames; bounded to 0.25 EV with neutral highlights protected' : 'Subject luminance matched to product-set median; bounded to 0.5 EV' + (protectBackground ? '; pixels near the measured neutral backdrop protected' : ''))
         : (frame ? TONE_KEPT_NO_PEERS : target.exposureReason ?? TONE_KEPT_NO_PEERS) },
-    size: { confidence: 'high', applied: true, reason: backgroundApplied ? 'Exact target dimensions on white background' : 'Exact target dimensions; aspect preserved with measured plain-background padding, otherwise white padding' },
+    size: enlargement > CONSISTENCY_ENLARGEMENT_MAX
+      ? { confidence: 'high', applied: false, reason: `Source too small: ${enlargement.toFixed(2)}x enlargement exceeds ${CONSISTENCY_ENLARGEMENT_MAX.toFixed(2)}x ${CONSISTENCY_CLEAN_SOURCE_SUFFIX}` }
+      : { confidence: 'high', applied: true, reason: backgroundApplied ? 'Exact target dimensions on white background' : 'Exact target dimensions; aspect preserved with measured plain-background padding, otherwise white padding' },
   };
   const withheld = Object.values(grades).filter(grade => !grade.applied).map(grade => grade.reason);
   for (const item of prepared?.evidence ?? []) if (item.reason && !withheld.includes(item.reason)) withheld.push(item.reason);
@@ -874,6 +880,7 @@ export function correct(source: DecodedSource, target: SetTarget, policy: Consis
       exposureBackgroundProtection: protectBackground ? { unchangedDistance: 12, fullCorrectionDistance: 48, interpolation: 'smoothstep' } : null,
       clippedChannels,
       transform,
+      enlargement,
       sourceBox: box,
       separation: measurement.separation,
       mode,

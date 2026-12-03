@@ -31,6 +31,7 @@ vi.mock('@playwright/test', () => ({
 
 const size = { width: 64, height: 64 };
 const policy = { width: 80, height: 100, margin: 0.1 };
+const inCapPolicy = { width: 50, height: 60, margin: 0.1 };
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -299,7 +300,7 @@ it('uses the folder evidence rule in report, fix, and stale-approval target reco
       textured.data.set([tone, tone, tone, 255], (y * size.width + x) * 4);
     }
     await writeFile(join(input, 'white/c.png'), encodeRgba8Png(textured));
-    await expect(reportCatalogue(input, join(root, 'report'), policy)).resolves.toMatchObject({ sets: 3, errors: 0, unverifiedFolders: 1 });
+    await expect(reportCatalogue(input, join(root, 'report'), inCapPolicy)).resolves.toMatchObject({ sets: 3, errors: 0, unverifiedFolders: 1 });
     const report = JSON.parse(await readFile(reportPath, 'utf8'));
     expect(report.rows).toContainEqual(expect.objectContaining({ path: 'white/c.png', measurement: expect.objectContaining({
       clippedBackdrop: false, neutralReference: false, exposureBasis: 'frame', exposure: expect.any(Number),
@@ -341,7 +342,7 @@ it('uses the folder evidence rule in report, fix, and stale-approval target reco
       labels: [{ path: labelledPath, view: 'front', finish: 'matte', sourceSha256: labelDigest }],
     }));
     const approvedRoot = join(root, 'approved');
-    await reportCatalogue(input, approvedRoot, policy, 'product-groups', false, false, labels);
+    await reportCatalogue(input, approvedRoot, inCapPolicy, 'product-groups', false, false, labels);
     await writeFile(join(input, labelledPath), encodeRgba8Png(photo(130)));
     setTarget.mockClear();
     await fixCatalogue(join(approvedRoot, 'report.json'), join(root, 'stale'));
@@ -376,7 +377,7 @@ it('requires review for layout grades, hero or unknown withholds, and measurable
   try {
     await mkdir(input);
     for (const name of variants) await writeFile(join(input, name), encodeRgba8Png(photo(80)));
-    await reportCatalogue(input, report, policy);
+    await reportCatalogue(input, report, inCapPolicy);
     await expect(fixCatalogue(join(report, 'report.json'), fix)).resolves.toMatchObject({
       fixed: variants.length, partial: variants.length, needsReview: 6, toneKept: 1, skipped: 0,
     });

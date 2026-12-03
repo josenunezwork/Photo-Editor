@@ -30,6 +30,7 @@ async function fixture(background = [255, 255, 255]) {
   return { root, input };
 }
 const policy = { width: 80, height: 100, margin: 0.1 };
+const inCapSize = ['--width', '50', '--height', '60'];
 
 async function consistencyCli(args: string[], code = 0) {
   const result = await promisify(execFile)(process.execPath,
@@ -71,7 +72,7 @@ it('exits zero for white studio candidates while retaining their partial correct
   const report = join(root, 'report'), fixed = join(root, 'fixed');
   try {
     await rename(join(input, 'product-b', '1.png'), join(input, 'SKU_1.png'));
-    const measure = await consistencyCli(['--input', input, '--out', report, '--width', '80', '--height', '100']);
+    const measure = await consistencyCli(['--input', input, '--out', report, ...inCapSize]);
     const fix = await consistencyCli(['--report', join(report, 'report.json'), '--out', fixed]);
     expect(JSON.parse(measure.stdout)).toMatchObject({ images: 3, errors: 0, unverifiedViews: 0, unverifiedFolders: 1 });
     expect(JSON.parse(measure.stdout).flags).toBeGreaterThan(0);
@@ -98,7 +99,7 @@ it('exits two for a view approval mismatch even when a candidate is written', as
     await writeFile(mapping, JSON.stringify({ schema: 'catalogue-comparable-views-v1', labels: [
       { path, view: 'front', finish: 'matte', sourceSha256: otherHash },
     ] }));
-    const reportArgs = ['--input', input, '--out', report, '--width', '80', '--height', '100', '--comparable-views', mapping];
+    const reportArgs = ['--input', input, '--out', report, ...inCapSize, '--comparable-views', mapping];
     const fixArgs = ['--report', join(report, 'report.json'), '--out', fix];
     for (const [args, summary] of [
       [reportArgs, { errors: 0, unverifiedViews: 1, unverifiedFolders: 1 }],
@@ -526,7 +527,7 @@ it('continues past corrupt images and reports withheld rather than inventing a s
     await writeFile(views, JSON.stringify({ schema: 'catalogue-comparable-views-v1', labels: [
       { path: 'product-b/bad.png', view: 'front', finish: 'matte' },
     ] }));
-    const reportArgs = ['--input', input, '--out', report, '--width', '80', '--height', '100', '--comparable-views', views];
+    const reportArgs = ['--input', input, '--out', report, ...inCapSize, '--comparable-views', views];
     const fixArgs = ['--report', join(report, 'report.json'), '--out', fix];
     const measured = await consistencyCli(reportArgs, 2);
     const corrected = await consistencyCli(fixArgs, 2);
