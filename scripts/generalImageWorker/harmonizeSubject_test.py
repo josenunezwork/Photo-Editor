@@ -32,6 +32,22 @@ def scene(seed=0):
 
 
 class HarmonizeTest(unittest.TestCase):
+    def test_spatial_fit_on_an_unclipped_scene_ring(self):
+        side = 120
+        level = np.linspace(70, 185, side, dtype=np.uint8)
+        img = np.full((side, side, 4), 255, np.uint8)
+        img[..., :3] = level[None, :, None]
+        inside = np.zeros((side, side), bool)
+        inside[30:90, 35:85] = True
+        img[inside, :3] = (128, 130, 136)
+        writable = inside.copy()
+        writable[56:63, 79:85] = False
+        result = harmonize(img, inside, edit_mask=writable, fill_holes=False)
+        self.assertEqual(result["counters"]["reached"], 1)
+        self.assertEqual(result["counters"]["spatialTriggered"], 1)
+        np.testing.assert_array_equal(result["pixels"][~writable], img[~writable])
+        np.testing.assert_array_equal(result["pixels"][..., 3], img[..., 3])
+
     def test_a_moves_subject_toward_scene_and_keeps_everything_else(self):
         img, inside = scene()
         img[..., 3] = np.arange(SIZE, dtype=np.uint8)[:, None] | 1  # uneven alpha must survive byte for byte

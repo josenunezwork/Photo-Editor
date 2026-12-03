@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "fe64a3fba9ba5a3f4d17f445ebde1cbf55cf4b55",
-  "editorRevision": "fe64a3fba9ba5a3f4d17f445ebde1cbf55cf4b55",
+  "qualifiedBase": "1882d5fbb03ad9edbceab44d312727c0b9a96f52",
+  "editorRevision": "1882d5fbb03ad9edbceab44d312727c0b9a96f52",
   "files": [
     {
       "path": "index.html",
@@ -1551,13 +1551,13 @@
     },
     {
       "path": "scripts/generalImageWorker/harmonizeSubject.py",
-      "sha256": "b9dddefb9842e6f61023b47eec7a1b33dc58ae8ab3234e4a1f56bd0d1e0ffc25",
-      "bytes": 36536
+      "sha256": "d7859216ff1cdbdf0ed80902480cfad0e24d73cc36b5c52e31f6fe1cc58393db",
+      "bytes": 36550
     },
     {
       "path": "scripts/generalImageWorker/harmonizeSubject_test.py",
-      "sha256": "805bac3fbec64e2df98d10850da76a041f953d0c7e6aa25b36c7adeb5a303287",
-      "bytes": 15453
+      "sha256": "b7bf75010b62702d68ccd8fe50219d998ea6dd152edbf66a8c107a3cea644698",
+      "bytes": 16250
     },
     {
       "path": "scripts/generalImageWorker/identityGate.ts",
@@ -2831,8 +2831,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramTask.ts",
-      "sha256": "810d2e7adaa9d67f6aa9144cc0633219fe78b2dab5460953d360f27c1dedb354",
-      "bytes": 138386
+      "sha256": "7ebc89f8425b3c5d5c2842fa25562c4d88b2dc573655a0d1cc0d184aaed53ff8",
+      "bytes": 139030
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramWorkerSources.ts",
@@ -2886,8 +2886,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageTaskController.ts",
-      "sha256": "5c083ca7783db6689105d9714410425e7e3534b09485356588222455cd101965",
-      "bytes": 81567
+      "sha256": "07531b3206ab1dc09124e5228c8ad96036c23007a0221fb7e676b5279fc0e13c",
+      "bytes": 81595
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageTaskDelivery.ts",
@@ -2911,8 +2911,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageTaskView.ts",
-      "sha256": "9bc1a78506caaaab46f96d40395ea0089bac6cf6b699d5588ee2a5a935dfb3fa",
-      "bytes": 5452
+      "sha256": "298495b8b085ae8dfe8f065a7278215eba291c0f7b846a581a21921779303d3b",
+      "bytes": 5566
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageWorkerDeliveryGate.ts",
@@ -2931,8 +2931,13 @@
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.ts",
-      "sha256": "dcb33ebb7e2979603b31eef067cbfe37150ca7d99977fe88483383c1cb775592",
-      "bytes": 230085
+      "sha256": "ed5721694252448fa854fdc0eee37abc6cdcea66b832f55e86554f9d26ee52c8",
+      "bytes": 234127
+    },
+    {
+      "path": "src/automationRuntime/generalImage/layerProgramFlow.unionPaid.fixture.ts",
+      "sha256": "0807f3d808515bf5420d95822483be7534d67f8a42ee76a64d11dcb6ae25984d",
+      "bytes": 6095
     },
     {
       "path": "src/automationRuntime/generalImage/paidPatchCache.ts",
@@ -5626,8 +5631,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/markGroundingConfirmation.ts",
-      "sha256": "4568df050774af607f11f06f381802c389e916cde0c44f9ebf445420bb05508d",
-      "bytes": 12005
+      "sha256": "5e5d2d9da71e27970ab9edf8b359f6c49f2adbea08bfd88e00cf25cc7a491e67",
+      "bytes": 12227
     },
     {
       "path": "src/lib/automation/generalImage/markSegmentGrounding.ts",
@@ -6035,6 +6040,11 @@
       "bytes": 15274
     },
     {
+      "path": "src/lib/automation/generalImage/paidRescueApplicability.ts",
+      "sha256": "0dac54afe2e0834009a6d530420131196ea975bfff9cb1f22b3ab22777dc95d4",
+      "bytes": 1797
+    },
+    {
       "path": "src/lib/automation/generalImage/partialApplicationDiagnostics.ts",
       "sha256": "a593a3c64ca385478f91e6ace6660bd94fee019bb7331af5b29fc3fb92d49dd3",
       "bytes": 38326
@@ -6156,8 +6166,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/protocol.ts",
-      "sha256": "102a622782923b383350f4495dde2e4e3c55192b9796aa1432071bafd92fd755",
-      "bytes": 135691
+      "sha256": "b459038d457de7389863e9e5d5246abaf5da0e3b3dc5afa1f28c30cb88d4d244",
+      "bytes": 135746
     },
     {
       "path": "src/lib/automation/generalImage/qualityEvidenceClient.ts",
@@ -6476,8 +6486,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/types.ts",
-      "sha256": "3587a46615862b9b0bdb09bdb6ad9c560f27a87cfb7636bd5294083f8e35e9bc",
-      "bytes": 74123
+      "sha256": "06d57b7c3d329e7ed4fe671ed777fd0e29e2d87142fc35005453068bd42dc0a8",
+      "bytes": 77568
     },
     {
       "path": "src/lib/automation/generalImage/upscale.ts",

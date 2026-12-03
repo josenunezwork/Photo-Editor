@@ -1,0 +1,233 @@
+{
+  "schedulerJob": "5fc73e95a3d14ffebb5e5948ae429e11",
+  "schedulerExit": 0,
+  "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/a01ground/a01-default-84c9a2f63",
+  "liveRevision": "f0a520caffff44fe44c07fb78f139c319dec0bb7",
+  "taskId": "A01",
+  "route": "default Ask with qualified SAM and the OpenAI image service available",
+  "observedVisualVerdict": "partial",
+  "observation": "At 1:1 the retained draft has soft shadows under the four front feet, white gaps along the front contact edges, and no useful shadow under either rear foot. The ground-composite repair has faint changes below the rail without useful contact under the feet.",
+  "trial": {
+    "finalPhase": "partial",
+    "terminalReason": "planner-complete",
+    "firstDraftMs": 5557,
+    "firstResultMs": 6028,
+    "totalMs": 21840,
+    "selectedCandidateId": "candidate-1",
+    "layerProgramKeep": "published",
+    "layerProgramProgrammaticKeep": "invalid",
+    "paidImageCalls": 0,
+    "heldImageMicros": 0,
+    "settledImageMicros": 0
+  },
+  "attempts": [
+    {
+      "attemptId": "att-1",
+      "layerId": "contact-shadow",
+      "rung": "host:adjust-matte:ring-expand",
+      "sourceKind": "source:op:studio-shadow",
+      "outcome": "superseded",
+      "reason": "The repair leaves the same pixels at full size."
+    },
+    {
+      "attemptId": "att-2",
+      "layerId": "contact-shadow",
+      "rung": "model:repair-layer",
+      "sourceKind": "source:op:ground-composite",
+      "outcome": "superseded",
+      "reason": "The repair did not improve the reviewed draft."
+    }
+  ],
+  "budget": {
+    "budgetMicros": 500000,
+    "settledMicros": 0,
+    "heldMicros": 0,
+    "entries": []
+  },
+  "modelTurnReservations": 4,
+  "exactLivePacketReplay512MiB": {
+    "baseline": {
+      "arm": "baseline",
+      "packed": 20703,
+      "image": "sha256:54a043bec2142f2e2cfac7f89516ec32c7aaf94645534e650722957c01e98de6",
+      "packetSha256": "6112a8185bd71234db981be42a22350219c1e29b627da1b1f4a87d49f2cf2e02",
+      "kind": "refused",
+      "sourceKind": "op:ground-composite",
+      "reason": "Worker source refused (execute:program-error:other)."
+    },
+    "candidate": {
+      "arm": "candidate",
+      "packed": 20701,
+      "image": "sha256:414f14d84190c617891192c7ed92661be5fcd058f79b1e736992ee969bbceaed",
+      "packetSha256": "6112a8185bd71234db981be42a22350219c1e29b627da1b1f4a87d49f2cf2e02",
+      "kind": "pixels",
+      "rgbaSha256": "dbe77176792b0a9ddcff799f5ebb52221deb51a1580b19cccfdf6910af4d4937",
+      "liveRgbaSha256": "dbe77176792b0a9ddcff799f5ebb52221deb51a1580b19cccfdf6910af4d4937",
+      "measurements": {
+        "groundApplied": 1,
+        "floorPixels": 55563,
+        "shadowPixels": 98,
+        "defringePixels": 0,
+        "defringeLinePixels": 0,
+        "roomLightInferred": 1,
+        "castPixels": 100
+      }
+    }
+  },
+  "maskWitness": {
+    "capturedProductPixels": 393829,
+    "workerSubjectPixels": 3624,
+    "workerSubjectWithinCapturedProduct": 3624
+  },
+  "pixels": {
+    "sourceSize": [
+      1000,
+      1000
+    ],
+    "cropXYWH": [
+      220,
+      715,
+      540,
+      260
+    ],
+    "hashes": {
+      "source": {
+        "png": "a50ee1c83e634f7db09d5cd5e9f9cc74baea0115b9d09535983de9177b27b90d",
+        "rgba": "2013b099b75ee11ef20f8d00af2fc01de676bbf1c935b04fa1f34c8b52faa490"
+      },
+      "census6": {
+        "png": "f13150c8350fce58873b3e21f3bc4ad43d8c107b1e745566aaafd2fc9e173119",
+        "rgba": "e2afbbc14fbc0a32d005cd590e45ac1a610434fe30d1f8705919a10c373aa743"
+      },
+      "retained": {
+        "png": "f13150c8350fce58873b3e21f3bc4ad43d8c107b1e745566aaafd2fc9e173119",
+        "rgba": "e2afbbc14fbc0a32d005cd590e45ac1a610434fe30d1f8705919a10c373aa743"
+      },
+      "repair": {
+        "png": "f313c4082c45b1a4de1a7b859a199ca8db7feb507e8e48375068842d7d814146",
+        "rgba": "c0f54814a8240455db397e83e4edef6ced6fef0ad262f4d127b282f6a1d9e977"
+      }
+    },
+    "counts": {
+      "census6": {
+        "changedPixels": 5939,
+        "changedWithinFeetCrop": 3917,
+        "productMatteChanged": 0,
+        "logoMatteChanged": 0,
+        "alphaChanged": 0,
+        "boundsYx": [
+          [
+            922,
+            331
+          ],
+          [
+            999,
+            733
+          ]
+        ]
+      },
+      "retained": {
+        "changedPixels": 5939,
+        "changedWithinFeetCrop": 3917,
+        "productMatteChanged": 0,
+        "logoMatteChanged": 0,
+        "alphaChanged": 0,
+        "boundsYx": [
+          [
+            922,
+            331
+          ],
+          [
+            999,
+            733
+          ]
+        ]
+      },
+      "repair": {
+        "changedPixels": 59,
+        "changedWithinFeetCrop": 59,
+        "productMatteChanged": 0,
+        "logoMatteChanged": 0,
+        "alphaChanged": 0,
+        "boundsYx": [
+          [
+            885,
+            432
+          ],
+          [
+            924,
+            699
+          ]
+        ]
+      }
+    }
+  },
+  "browser": {
+    "viewport": [
+      1440,
+      900
+    ],
+    "dpr": 1,
+    "shots": [
+      {
+        "name": "repair",
+        "rendered": [
+          {
+            "cssWidth": 540,
+            "cssHeight": 260,
+            "naturalWidth": 540,
+            "naturalHeight": 260
+          },
+          {
+            "cssWidth": 540,
+            "cssHeight": 260,
+            "naturalWidth": 540,
+            "naturalHeight": 260
+          }
+        ]
+      },
+      {
+        "name": "census6",
+        "rendered": [
+          {
+            "cssWidth": 540,
+            "cssHeight": 260,
+            "naturalWidth": 540,
+            "naturalHeight": 260
+          },
+          {
+            "cssWidth": 540,
+            "cssHeight": 260,
+            "naturalWidth": 540,
+            "naturalHeight": 260
+          }
+        ]
+      },
+      {
+        "name": "retained",
+        "rendered": [
+          {
+            "cssWidth": 540,
+            "cssHeight": 260,
+            "naturalWidth": 540,
+            "naturalHeight": 260
+          },
+          {
+            "cssWidth": 540,
+            "cssHeight": 260,
+            "naturalWidth": 540,
+            "naturalHeight": 260
+          }
+        ]
+      }
+    ],
+    "scope": "Compare saved crops using mouse and keyboard in Chromium. In-app Keep and Undo were outside the browser check."
+  },
+  "comparisonCrop": "/Users/josenunez/.gimpshop-tools/paid-receipts/a01ground/a01-default-84c9a2f63/review/full-feet-1to1.png",
+  "comparisonCropSha256": "d3b31f4b69bffe65d245a794167f23ab392f78c41ab74d2566a5e61a29af3b5f",
+  "qualificationLimits": [
+    "One development image trial. Visual score interval and smallest detectable difference unavailable.",
+    "Census6 and census5 stored the superseded failed attempts without the replacement packet.",
+    "No fresh held-out access and no 52-case removal replay. The removal bank has no ground-composite dispatch."
+  ]
+}

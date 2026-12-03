@@ -1,0 +1,153 @@
+{
+  "base": "c3a0db04fcd839ecfff02c1ff3327c0870ebfeaa",
+  "implementation": "e8c6c07683ca5c93cac9d940d6b0add323f1e1e9",
+  "testedRevision": "057e12b8564332b7235cf91403a141d96001c828",
+  "paidImageCalls": 0,
+  "modelCalls": 0,
+  "spendMicros": 0,
+  "failingFirstFiles": 3,
+  "adversarialCells": {
+    "reachedEligibility": 9,
+    "eligible": 0,
+    "setsIdenticalToBase": 9
+  },
+  "flowTests": {
+    "testsPassed": 30,
+    "unionFilterCells": 11,
+    "singleEvidenceCases": 4,
+    "staleFlowWrites": 0,
+    "staleTaskWrites": 0,
+    "maxRetainedEvents": 24
+  },
+  "census6": {
+    "archiveRevision": "c3a0db04f",
+    "peopleClearance": "assumed-clear",
+    "localSource": "stub",
+    "casePairs": 10,
+    "eligibilityEvents": 20,
+    "prerequisiteEvents": 18,
+    "requiredReasonsMatched": 7,
+    "cases": {
+      "C06": {
+        "reasons": {
+          "remove-top": "cut-component",
+          "remove-second": "eligible",
+          "remove-third": "cut-component",
+          "remove-bottom": "cut-component"
+        },
+        "applicability": "member-blocked:fastFailed"
+      },
+      "C02": {
+        "reasons": {
+          "engraving-repair": "not-mark-removal"
+        },
+        "applicability": "member-blocked:fastFailed"
+      },
+      "C01": {
+        "reasons": {
+          "note-cleanup": "not-mark-removal"
+        },
+        "applicability": "removal-not-member"
+      },
+      "R02": {
+        "reasons": {
+          "sticker-removal": "no-requested-colour"
+        },
+        "applicability": "removal-not-member"
+      },
+      "A01": {
+        "reasons": {
+          "contact-shadow": "not-mark-removal"
+        },
+        "applicability": "no-removal-layers"
+      },
+      "A03": {
+        "reasons": {
+          "gray-backdrop": "not-mark-removal",
+          "gray-backdrop_over_2": "not-mark-removal"
+        },
+        "applicability": "removal-not-member"
+      },
+      "P01": {
+        "reasons": {
+          "chrome-highlights": "unsupported-layer"
+        },
+        "applicability": "no-removal-layers"
+      },
+      "P02": {
+        "reasons": {
+          "front-cleanup": "unsupported-layer"
+        },
+        "applicability": "no-removal-layers"
+      },
+      "K01": {
+        "reasons": {},
+        "applicability": "no-removal-layers"
+      },
+      "K02": {
+        "reasons": {},
+        "applicability": "no-removal-layers"
+      }
+    }
+  },
+  "landingIdentity": {
+    "mode": "landing",
+    "workerImage": "sha256:54a043bec2142f2e2cfac7f89516ec32c7aaf94645534e650722957c01e98de6",
+    "removalCases": 94,
+    "matchedPixelOutputs": 94,
+    "nativeKeepCases": 1,
+    "unexpectedDifferences": 0,
+    "allowedDifferences": 0,
+    "acceptedWorseIntroduced": 0,
+    "outsideWritesIntroduced": 0,
+    "productDetailDamageIntroduced": 0,
+    "receiptSha256": "30bb60660eaf9869eb9d3cb575e04aa2c3818daad54d1e2741d84d98ad716c8b",
+    "wallSeconds": 353.97
+  },
+  "checks": {
+    "protectedLineRanges": 6,
+    "eligibilityEvaluatorJavaScriptDifferences": 0,
+    "runtime": {
+      "filesPassed": 54,
+      "passed": 821,
+      "skipped": 5
+    },
+    "worker": {
+      "filesPassed": 157,
+      "passed": 2081,
+      "skipped": 1,
+      "maxWorkers": 2
+    },
+    "workerInitialRun": {
+      "passed": 2080,
+      "failed": 1,
+      "skipped": 1,
+      "isolatedBasePassed": 1,
+      "isolatedCandidatePassed": 1
+    },
+    "packingAndWire": {
+      "passed": 11,
+      "snapshotUpdates": 0
+    },
+    "savedLookPin": {
+      "passed": 10,
+      "pinChanges": 0
+    },
+    "verifyQuickScoped": {
+      "typechecksPassed": 2,
+      "lintPassed": true,
+      "testsPassed": 30
+    },
+    "relatedTestsSinceBase": {
+      "maxWorkers": 4,
+      "filesPassed": 1308,
+      "filesSkipped": 4,
+      "passed": 17562,
+      "skipped": 43,
+      "todo": 1,
+      "failed": 0,
+      "wallSeconds": 980.43
+    }
+  },
+  "liveQualification": "next-scheduled-census"
+}

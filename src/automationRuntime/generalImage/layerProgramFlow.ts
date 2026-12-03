@@ -1,5 +1,6 @@
 import { planCatalogueFramePlacement } from './catalogueFramePlacement';
-import { findPaidEligibleConfirmedLayerIds } from '@/lib/automation/generalImage/markGroundingConfirmation';
+import { evaluatePaidEligibleMarks } from '@/lib/automation/generalImage/markGroundingConfirmation';
+import { classifyPaidRescueMembership, firstFailingOperand } from '@/lib/automation/generalImage/paidRescueApplicability';
 import { GENERAL_IMAGE_PAID_JOURNAL_COPY as PAID_JOURNAL } from './generalImagePaidJournalCopy';
 import { ModelAdmissionError } from './generalImageModelTurns';
 import { boundedRepairDelta, PAID_SURGICAL_REPAIR_RUNG } from '@/lib/automation/generalImage/surgicalRepair';
@@ -184,7 +185,7 @@ import {
 } from '@/lib/automation/generalImage/reviewContract';
 import { buildLayerProgramOperationRaster, renderNativeLayerProgramPublication } from '@/lib/automation/generalImage/layerProgramKeep';
 import type { Size } from '@/lib/marketplace/types';
-import type { GeneralImageActivityEvent, GeneralImageGroundingQuestion, GeneralImagePace, GeneralImageProposal, GeneralImageTaskPhase } from '@/lib/automation/generalImage/types';
+import type { GeneralImageActivityEvent, GeneralImageGroundingQuestion, GeneralImagePace, GeneralImageProposal, GeneralImageTaskPhase, PaidRescueLayerReason, PaidRescueTraceEvent } from '@/lib/automation/generalImage/types';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Flow contracts and measurements — Define stage ports and verify the source and output grids.
@@ -599,6 +600,7 @@ export interface LayerProgramFlowInput {
   /** Live callbacks for controller/Ask state updates (never write History). */
   readonly onPhase?: (phase: GeneralImageTaskPhase, summary: string) => void;
   readonly onProgram?: (program: LayerProgram) => void;
+  readonly onPaidRescueTrace?: (event: PaidRescueTraceEvent) => void;
   readonly onJournal?: (stage: 'experiment', text: string, event?: GeneralImageActivityEvent) => void;
   readonly onRepairStarted?: () => void;
   readonly onRepairRolledBack?: (execution: LayerProgramExecutionResult) => void;
@@ -1839,6 +1841,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     return Object.freeze({ ...remaining, intent: Object.freeze(remaining.intent.filter(item => !omitted.has(item.layerId))) });
   };
 
+  const { onPaidRescueTrace } = input;
+  let paidRescuePass = 0;
+
   // ── 3. Ground, render, and review ──────────────────────────────────────────
   // Actionable visual findings can guide repair even when calibration leaves delivery advisory.
   for (;;) {
@@ -1922,18 +1927,32 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       const allUnconfirmedLayerIds = [...new Set([
         ...queryGrounding.unconfirmedLayerIds, ...matteGrounding.unconfirmedLayerIds,
       ])];
-      const paidEligibleConfirmedLayerIds = !replayingRecipe && prefersLocalRemoval
+      const { eligibleLayerIds: paidEligibleConfirmedLayerIds, reports: paidEligibilityReports } = !replayingRecipe && prefersLocalRemoval
         && scene.generativeEditAvailable === true && allUnconfirmedLayerIds.length
-        ? await findPaidEligibleConfirmedLayerIds({
+        ? await evaluatePaidEligibleMarks({
           program, candidateLayerIds: allUnconfirmedLayerIds.filter(id => !grounding.skippedLayerIds.includes(id)),
           unconfirmedQueryIds: queryGrounding.unconfirmedQueryIds, goalForLayer, workingSource, atlas,
           sceneModel: input.sceneModel, signal,
           clearsPeople: (masks, probeSignal) => input.sceneModel?.markClearsPeople(masks, probeSignal)
             ?? Promise.resolve(false),
-        }) : new Set<string>();
+        }) : { eligibleLayerIds: new Set<string>(), reports: null };
       const paidEligibilityHalted = checkLive(program);
       if (paidEligibilityHalted) return paidEligibilityHalted;
       const hasPaidBlockingUnconfirmedLayers = allUnconfirmedLayerIds.some(id => !paidEligibleConfirmedLayerIds.has(id));
+      if (onPaidRescueTrace) {
+        const notEvaluated = replayingRecipe ? 'recipe-replay'
+          : !prefersLocalRemoval ? 'local-removal-not-preferred'
+            : scene.generativeEditAvailable !== true ? 'generative-unavailable' : 'no-unconfirmed-layers';
+        onPaidRescueTrace({
+          kind: 'eligibility', pass: ++paidRescuePass, evaluated: paidEligibilityReports !== null,
+          ...(paidEligibilityReports === null ? { notEvaluated } : {}),
+          unconfirmedLayerIds: allUnconfirmedLayerIds,
+          skippedLayerIds: allUnconfirmedLayerIds.filter(id => grounding.skippedLayerIds.includes(id)),
+          blocking: hasPaidBlockingUnconfirmedLayers,
+          eligibleLayerIds: [...paidEligibleConfirmedLayerIds],
+          reports: paidEligibilityReports ? [...paidEligibilityReports].map(([id, report]) => ({ id, ...report })) : [],
+        });
+      }
       const questions: ReviewGroundingQuestion[] = [];
       const addQuestion = (queryId: string, layerId: string, noun: string, candidates: ReviewGroundingQuestion['candidates']) => {
         const { maxGroundingQuestions, maxPointCandidates, maxReasonChars, maxSceneParts } = GENERAL_IMAGE_LAYER_PROGRAM_LIMITS;
@@ -3338,6 +3357,36 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         const derivedLayerChecks = [...activeProgram.pre, ...activeProgram.post].flatMap(layer => deriveChecksFn(layer));
         const openChecks = derivedLayerChecks.length > 0 || activeProgram.reframe !== null ? measured.openChecks : [];
 
+        let reachedCapacity = false;
+        if (onPaidRescueTrace) {
+          const operands = {
+            candidateWasPaid, resumedLocal, evaluatingRepair, fastFailed: measured.fastFailed,
+            activeOpenMemoryCandidate, prefersLocalRemoval, generativeEditAvailable: scene.generativeEditAvailable === true,
+            questions: questions.length, groundingDoubts: grounding.doubts.length, hasPaidBlockingUnconfirmedLayers,
+            unconfirmedQueryLayers: queryGrounding.unconfirmedLayerIds.length,
+            unconfirmedMatteLayers: matteGrounding.unconfirmedLayerIds.length,
+          };
+          const firstFailing = firstFailingOperand(operands);
+          reachedCapacity = firstFailing === null;
+          const traceLayers = (section: 'pre' | 'post') => [
+            ...activeProgram[section],
+            ...groundingProgram[section].filter(layer => allUnconfirmedLayerIds.includes(layer.id)
+              && !activeProgram[section].some(active => active.id === layer.id)),
+          ].map(layer => {
+            const eligibilityReason: PaidRescueLayerReason = paidEligibilityReports?.get(layer.id)?.reason
+              ?? (grounding.skippedLayerIds.includes(layer.id) ? 'skipped-grounding'
+                : allUnconfirmedLayerIds.includes(layer.id) ? 'not-evaluated' : 'grounding-confirmed');
+            return {
+              id: layer.id, section,
+              membershipSingle: classifyPaidRescueMembership(layer, attemptedRemovalUnmix, 'single'),
+              membershipUnion: classifyPaidRescueMembership(layer, attemptedRemovalUnmix, 'union'),
+              eligibilityReason,
+            };
+          });
+          onPaidRescueTrace({ kind: 'prerequisites', pass: paidRescuePass, operands, firstFailing,
+            reframe: activeProgram.reframe !== null, layers: [...traceLayers('pre'), ...traceLayers('post')] });
+        }
+
         if (!candidateWasPaid && !resumedLocal && !evaluatingRepair && !measured.fastFailed
           && !activeOpenMemoryCandidate && prefersLocalRemoval && scene.generativeEditAvailable === true
           && !questions.length && !grounding.doubts.length
@@ -3380,6 +3429,12 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           }
           const canCompareCleanPlate = !input.rankLayerCandidates
             || (sharePreviews && input.hasPaidComparisonCapacity?.() !== false);
+          let hadRemovalEvidence = false;
+          let hadUnionEvidence = false;
+          const reportComparison = onPaidRescueTrace && (() => onPaidRescueTrace({
+            kind: 'comparison', pass: paidRescuePass, capacityAvailable: true, canCompareCleanPlate,
+            removalEvidence: hadRemovalEvidence, unionEvidence: hadUnionEvidence, admitted: pendingPaidRepair !== null,
+          }));
           const unionSections = new Set<'pre' | 'post'>();
           for (const layer of canCompareCleanPlate ? [...activeProgram.pre, ...activeProgram.post] : []) {
             if (candidateWasPaid) break;
@@ -3393,7 +3448,12 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             evidence ??= await removalEvidence(layer, activeProgram, execution);
             const halted = checkLive(program);
             if (halted) return halted;
+            if (onPaidRescueTrace && evidence) {
+              if (evidence.memberLayerIds) hadUnionEvidence = true;
+              else hadRemovalEvidence = true;
+            }
             if (feasibilityHeld) {
+              reportComparison?.();
               const retainedVerdict = withProductReviewConcerns(synthesizeVerdict({
                 measuredDoubts: initialMeasuredDoubts, reviewDoubts: [], cannotMeet: true,
               }), measured.productFacts);
@@ -3434,7 +3494,11 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             input.onRepairStarted?.();
             break;
           }
+          reportComparison?.();
           if (pendingPaidRepair) continue;
+        } else if (onPaidRescueTrace && reachedCapacity) {
+          onPaidRescueTrace({ kind: 'comparison', pass: paidRescuePass, capacityAvailable: false,
+            canCompareCleanPlate: false, removalEvidence: false, unionEvidence: false, admitted: false });
         }
 
         let reviewedThisPass: ReadonlyMap<string, ReviewedGrounding> = new Map();
