@@ -9,6 +9,7 @@ import { spawn as nodeSpawn, type ChildProcessWithoutNullStreams } from 'node:ch
 import { stat } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 import { isRecord } from '@/lib/guards';
+import { GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY } from '@/lib/automation/generalImage/layerSourceProtocol';
 import { parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest } from '@/lib/automation/generalImage/protocol';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageExperimentOutcome, type GeneralImageExperimentRequest } from '@/lib/automation/generalImage/types';
 
@@ -18,14 +19,45 @@ export const GENERAL_IMAGE_DOCKER_LIMITS = Object.freeze({ cpuCount: 1, memoryBy
 const LABEL_KEY = 'gimpshop.general-image-worker';
 const CLI_TIMEOUT = 10_000;
 const LAYER_SOURCE_FRAME_TIMEOUT = 90_000;
+const MAX_LAYER_SOURCE_FRAMES = 32;
+const LAYER_SOURCE_IDLE_MS = 20_000;
 const BOOTSTRAP = '/opt/gimpshop/bootstrap.py';
 // Locate the feature inside the pinned image so already-installed images can keep serving.
+// A warm container serves later requests of the same task, so each frame clears its scratch
+// files. The sweep never raises: a failed delete must not turn a finished frame into a refusal.
+// The matting cache is a copy of the read-only image seed and stays for the next frame.
 const FRAMED_ENTRYPOINT = [
-  'import sys',
+  'import gc, os, shutil, sys',
   'sys.path.insert(0, "/opt/gimpshop")',
   'import bootstrap',
   'run = getattr(bootstrap, "run_framed", None)',
-  'run() if run is not None else print("gimpshop-legacy", flush=True)',
+  'if run is None:',
+  '    print("gimpshop-legacy", flush=True)',
+  'else:',
+  '    execute = bootstrap.main',
+  '    def run_frame(request):',
+  '        try:',
+  '            return execute(request)',
+  '        finally:',
+  '            sweep()',
+  '            gc.collect()',
+  '    def sweep():',
+  '        try:',
+  '            entries = list(os.scandir("/tmp"))',
+  '        except OSError:',
+  '            return',
+  '        for entry in entries:',
+  '            if entry.name == "gimpshop-numba-cache":',
+  '                continue',
+  '            try:',
+  '                if entry.is_dir(follow_symlinks=False):',
+  '                    shutil.rmtree(entry.path, ignore_errors=True)',
+  '                else:',
+  '                    os.unlink(entry.path)',
+  '            except OSError:',
+  '                pass',
+  '    bootstrap.main = run_frame',
+  '    run()',
 ].join('\n');
 const MAX_FRAME_HEADER_BYTES = 192 * 1024;
 type RunExperiment = (request: GeneralImageExperimentRequest, signal: AbortSignal) => Promise<GeneralImageExperimentOutcome>;
@@ -45,30 +77,43 @@ function* frameExperiment(request: GeneralImageExperimentRequest, program: strin
   for (const asset of request.assets) yield Buffer.from(asset.rgbaBase64, 'base64');
 }
 
-function openFramedChannel(child: ChildProcessWithoutNullStreams, onLimit: () => void) {
+function openFramedChannel(child: ChildProcessWithoutNullStreams, limitHandler: () => void) {
   let size = 0;
   let exceeded = false;
   let stderrBytes = 0;
   let exitCode: number | null = null;
+  let stopped = false;
+  let onLimit = limitHandler;
+  let onClose: (() => void) | null = null;
+  const reachLimit = () => {
+    if (exceeded) return;
+    exceeded = true;
+    onLimit();
+  };
   child.stdout.on('data', (chunk: Buffer) => {
-    const newline = chunk.lastIndexOf(10);
-    if (size + (newline < 0 ? chunk.length : newline) > GENERAL_IMAGE_DOCKER_LIMITS.outputBytes) {
-      exceeded = true;
-      onLimit();
+    let offset = 0;
+    for (let newline = chunk.indexOf(10); newline >= 0; newline = chunk.indexOf(10, offset)) {
+      if (size + newline - offset > GENERAL_IMAGE_DOCKER_LIMITS.outputBytes) reachLimit();
+      size = 0;
+      offset = newline + 1;
     }
-    size = newline < 0 ? size + chunk.length : chunk.length - newline - 1;
+    size += chunk.length - offset;
+    if (size > GENERAL_IMAGE_DOCKER_LIMITS.outputBytes) reachLimit();
   });
   child.stderr.on('data', (chunk: Buffer) => {
     stderrBytes += chunk.length;
-    if (stderrBytes > GENERAL_IMAGE_DOCKER_LIMITS.outputBytes) {
-      exceeded = true;
-      onLimit();
-    }
+    if (stderrBytes > GENERAL_IMAGE_DOCKER_LIMITS.outputBytes) reachLimit();
   });
   child.stdin.on('error', () => {});
   const closed = new Promise<void>(resolve => {
-    child.once('error', () => resolve());
-    child.once('close', code => { exitCode = code; resolve(); });
+    const finish = () => {
+      if (stopped) return;
+      stopped = true;
+      resolve();
+      onClose?.();
+    };
+    child.once('error', finish);
+    child.once('close', code => { exitCode = code; finish(); });
   });
   const reader = createInterface({ input: child.stdout });
   const replies = reader[Symbol.asyncIterator]();
@@ -94,6 +139,9 @@ function openFramedChannel(child: ChildProcessWithoutNullStreams, onLimit: () =>
     kill: () => { child.kill('SIGKILL'); },
     async exit(): Promise<number | null> { await closed; return exitCode; },
     stderrBytes: () => stderrBytes,
+    isClosed: () => stopped,
+    onLimit: (handler: () => void) => { onLimit = handler; },
+    onClose: (handler: (() => void) | null) => { onClose = handler; },
   };
 }
 export type GeneralImageSpawn = (command: string, arguments_: readonly string[]) => ChildProcessWithoutNullStreams;
@@ -117,6 +165,17 @@ interface RunningJob {
   cleanupError: Error | null;
   cleanupProcesses: number;
 }
+interface AttachedLayerSource {
+  readonly job: RunningJob;
+  readonly channel: ReturnType<typeof openFramedChannel>;
+  readonly limit: number;
+  frames: number;
+}
+interface IdleLayerSource {
+  readonly key: string;
+  readonly attached: AttachedLayerSource;
+  readonly expiry: ReturnType<typeof setTimeout>;
+}
 interface CommandResult {
   readonly stdout: string;
   readonly code: number | null;
@@ -136,6 +195,9 @@ export class GeneralImageDockerRunner {
   private readonly image: string;
   private readonly spawn: GeneralImageSpawn;
   private readonly jobs = new Map<string, RunningJob>();
+  private readonly idle = new Map<string, IdleLayerSource>();
+  private readonly recycling = new Map<RunningJob, Promise<number | null>>();
+  private peakIdle = 0;
   private initialization: Promise<void> | null = null;
   private resolvedImage: string | null = null;
   private quarantined = false;
@@ -143,6 +205,7 @@ export class GeneralImageDockerRunner {
   private heavyMemoryBytes = GENERAL_IMAGE_DOCKER_LIMITS.memoryBytes;
   private readonly pythonToolQualification: GeneralImagePythonToolQualification | null;
   private readonly label: string;
+  private readonly maxIdleContainers: number;
   readonly maxConcurrentJobs: number;
   private readonly onReconciled: (() => void) | undefined;
   constructor(options: GeneralImageDockerRunnerOptions = {}) {
@@ -154,6 +217,7 @@ export class GeneralImageDockerRunner {
       throw new RangeError('Invalid concurrent container limit.');
     }
     this.maxConcurrentJobs = maxConcurrentJobs;
+    this.maxIdleContainers = Math.min(GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY, maxConcurrentJobs);
     this.onReconciled = options.onReconciled;
     this.pythonToolQualification = options.pythonToolQualification === undefined ? null : parseGeneralImagePythonToolQualification(options.pythonToolQualification);
     if (options.pythonToolQualification !== undefined && !this.pythonToolQualification) throw new TypeError('Invalid Python tool qualification.');
@@ -199,27 +263,167 @@ export class GeneralImageDockerRunner {
     }
   }
 
-  /** Reuses only trusted layer-source programs, with one container per HTTP request. */
+  idleStats(): Readonly<{ current: number; peak: number; max: number }> {
+    return { current: this.idle.size, peak: this.peakIdle, max: this.maxIdleContainers };
+  }
+
+  /** Takes the most recently parked container for a task and memory limit. */
+  private leaseIdle(key: string): AttachedLayerSource | undefined {
+    const name = [...this.idle].reverse().find(([, entry]) => entry.key === key)?.[0];
+    return name === undefined ? undefined : this.takeIdle(name);
+  }
+
+  private takeIdle(name: string): AttachedLayerSource | undefined {
+    const entry = this.idle.get(name);
+    if (!entry) return undefined;
+    this.idle.delete(name);
+    clearTimeout(entry.expiry);
+    entry.attached.channel.onClose(null);
+    return entry.attached;
+  }
+
+  private recycleIdle(attached: AttachedLayerSource): void {
+    const { job, channel } = attached;
+    channel.onLimit(() => {});
+    const done = this.closeLayerSource(job, channel).finally(() => {
+      job.settle();
+      this.recycling.delete(job);
+    });
+    this.recycling.set(job, done);
+    void done.catch(() => undefined);
+  }
+
+  private parkIdle(attached: AttachedLayerSource): void {
+    const { job, channel, limit } = attached;
+    this.jobs.delete(job.name);
+    // Sources of one task render in parallel, so a task may park several containers.
+    // The pool is ordered by park time and the oldest container makes room.
+    while (this.idle.size >= this.maxIdleContainers) {
+      const oldest = this.idle.keys().next().value!;
+      this.recycleIdle(this.takeIdle(oldest)!);
+    }
+    const expire = () => {
+      const expired = this.takeIdle(job.name);
+      if (expired) this.recycleIdle(expired);
+    };
+    const expiry = setTimeout(expire, LAYER_SOURCE_IDLE_MS);
+    expiry.unref();
+    this.idle.set(job.name, { key: `${job.taskId}:${limit}`, attached, expiry });
+    this.peakIdle = Math.max(this.peakIdle, this.idle.size);
+    channel.onLimit(expire);
+    channel.onClose(expire);
+  }
+
+  private async closeLayerSource(job: RunningJob, channel?: AttachedLayerSource['channel']): Promise<number | null> {
+    if (!channel) {
+      await this.cleanup(job);
+      return null;
+    }
+    const closed = channel.close();
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    const grace = new Promise<void>(resolve => { timeout = setTimeout(resolve, 500); });
+    try {
+      if (!job.cancelled) await Promise.race([closed, grace]);
+    } finally {
+      clearTimeout(timeout);
+      if (!channel.isClosed()) channel.kill();
+      await this.cleanup(job);
+    }
+    return await closed;
+  }
+
+  /** Leases a verified framed sandbox only for host-authored layer sources. */
   async withLayerSourceSession<T>(taskId: string, signal: AbortSignal, work: (run: RunExperiment) => Promise<T>): Promise<T> {
     if (this.legacyImage) return await work(this.experiment.bind(this));
-    let job: RunningJob | undefined;
-    let measuredJob: RunningJob | undefined;
-    let channel: ReturnType<typeof openFramedChannel> | undefined;
+    let job = null as RunningJob | null;
+    let attached = null as AttachedLayerSource | null;
     let deadline: ReturnType<typeof setTimeout> | undefined;
     let timedOut = false;
+    let cancelled = false;
+    let canReuse = false;
+    let ranFrame = false;
     let peakMemoryBytes: number | null = null;
     let exitCode: number | null = null;
     let cause: SandboxExit = 'runtime-unavailable';
     let dockerProcesses = 0;
+    let stderrBytes = 0;
+    let leaseStderrStart = 0;
     const revoke = () => {
       if (!job) return;
       job.cancelled = true;
-      channel?.kill();
+      attached?.channel.kill();
       if (job.containerId) void this.cleanup(job).catch(() => undefined);
     };
+    const onLimit = () => { cause = 'output-limit'; revoke(); };
     const arm = (ms: number) => {
       clearTimeout(deadline);
       deadline = setTimeout(() => { timedOut = true; revoke(); }, ms);
+    };
+    const checkActive = () => {
+      signal.throwIfAborted();
+      if (cancelled || job?.cancelled) throw new GeneralImageExperimentCancelledError();
+      if (this.quarantined) throw new GeneralImageRuntimeUnavailableError();
+    };
+    const finishJob = (finished: RunningJob) => {
+      if (!finished.cleanupError && !this.quarantined) this.jobs.delete(finished.name);
+      finished.settle();
+    };
+    const recycle = async () => {
+      const finished = job;
+      if (!finished) return;
+      const channel = attached?.channel;
+      try {
+        const code = await timeImageWorkerPhase('docker-cleanup', () => this.closeLayerSource(finished, channel));
+        exitCode ??= code;
+      } finally {
+        dockerProcesses += finished.cleanupProcesses;
+        stderrBytes += (channel?.stderrBytes() ?? 0) - leaseStderrStart;
+        leaseStderrStart = 0;
+        if (finished.cleanupError) cause = 'cleanup-uncertain';
+        else if (finished.cancelled && !timedOut && cause !== 'output-limit') cause = 'cancelled';
+        cancelled ||= finished.cancelled;
+        finishJob(finished);
+        job = null;
+        attached = null;
+      }
+    };
+    const attach = async (limit: number) => {
+      if (this.jobs.size >= this.maxConcurrentJobs) throw new GeneralImageRuntimeUnavailableError();
+      const warm = this.leaseIdle(`${taskId}:${limit}`);
+      if (warm) {
+        job = warm.job;
+        attached = warm;
+        leaseStderrStart = warm.channel.stderrBytes();
+        this.jobs.set(job.name, job);
+        warm.channel.onLimit(onLimit);
+        return { lease: warm, greeting: 'gimpshop-binary-v1' };
+      }
+      const trial = this.addJob(taskId);
+      job = trial;
+      const image = this.resolvedImage!;
+      const entrypoint = ['-u', '-c', FRAMED_ENTRYPOINT];
+      trial.created = true;
+      try {
+        dockerProcesses++;
+        const created = await timeImageWorkerPhase('docker-create', () => this.command(this.createArguments(trial.name, image, limit, entrypoint)));
+        trial.containerId = created.stdout.trim();
+        if (!/^[a-f0-9]{64}$/.test(trial.containerId)) throw new Error('Docker did not return a valid container identity.');
+      } catch (error) {
+        if (!(error instanceof DockerCommandError && error.causeCode === 'exit')) this.quarantined = true;
+        throw new GeneralImageRuntimeUnavailableError();
+      }
+      checkActive();
+      dockerProcesses++;
+      await this.verifyContainer(trial.containerId, image, limit, entrypoint);
+      checkActive();
+      dockerProcesses++;
+      const child = this.spawn(this.dockerCommand, ['--host', `unix://${this.dockerSocket}`, 'start', '--attach', '--interactive', trial.containerId]);
+      const lease = { job: trial, channel: openFramedChannel(child, onLimit), limit, frames: 0 };
+      attached = lease;
+      arm(CLI_TIMEOUT);
+      const greeting = await attached.channel.next();
+      clearTimeout(deadline);
+      return { lease, greeting };
     };
     const run: RunExperiment = async (value, requestSignal) => {
       const request = parseGeneralImageExperimentRequest(value);
@@ -228,75 +432,66 @@ export class GeneralImageDockerRunner {
       }
       const prepared = prepareGeneralImageProgram(request.program);
       if (!prepared) return { kind: 'refused', diagnostic: { stage: 'compile', code: 'resource-limit', exceptionClass: null, programLine: null } };
-      if (!channel) {
-        if (!(await this.available()) || this.jobs.size >= this.maxConcurrentJobs) throw new GeneralImageRuntimeUnavailableError();
-        signal.throwIfAborted();
-        const trial = this.addJob(taskId);
-        job = trial;
-        measuredJob = trial;
-        const image = this.resolvedImage!;
-        const pixels = request.assets.reduce((sum, asset) => sum + asset.width * asset.height, 0);
-        const limit = pixels >= 2_097_152 || request.program.includes('inpaint_local_region')
-          ? this.heavyMemoryBytes : GENERAL_IMAGE_DOCKER_LIMITS.memoryBytes;
-        const entrypoint = ['-u', '-c', FRAMED_ENTRYPOINT];
-        trial.created = true;
-        try {
-          dockerProcesses++;
-          const created = await timeImageWorkerPhase('docker-create', () => this.command(this.createArguments(trial.name, image, limit, entrypoint)));
-          trial.containerId = created.stdout.trim();
-          if (!/^[a-f0-9]{64}$/.test(trial.containerId)) throw new Error('Docker did not return a valid container identity.');
-        } catch (error) {
-          if (!(error instanceof DockerCommandError && error.causeCode === 'exit')) this.quarantined = true;
-          throw new GeneralImageRuntimeUnavailableError();
+      if (!(await this.available())) throw new GeneralImageRuntimeUnavailableError();
+      checkActive();
+      const pixels = request.assets.reduce((sum, asset) => sum + asset.width * asset.height, 0);
+      const limit = pixels >= 2_097_152 || request.program.includes('inpaint_local_region')
+        ? this.heavyMemoryBytes : GENERAL_IMAGE_DOCKER_LIMITS.memoryBytes;
+      if (attached && (attached.limit !== limit || !canReuse || attached.channel.isClosed())) {
+        await recycle();
+        checkActive();
+      }
+      if (!attached) {
+        const { lease, greeting } = await attach(limit);
+        if (timedOut) {
+          cause = 'deadline';
+          return { kind: 'refused', diagnostic: { stage: 'runtime', code: 'deadline', exceptionClass: null, programLine: null } };
         }
-        signal.throwIfAborted();
-        dockerProcesses++;
-        await this.verifyContainer(trial.containerId, image, limit, entrypoint);
-        signal.throwIfAborted();
-        dockerProcesses++;
-        const child = this.spawn(this.dockerCommand, ['--host', `unix://${this.dockerSocket}`, 'start', '--attach', '--interactive', trial.containerId]);
-        channel = openFramedChannel(child, revoke);
-        arm(CLI_TIMEOUT);
-        const greeting = await channel.next();
-        clearTimeout(deadline);
-        signal.throwIfAborted();
+        checkActive();
         if (greeting === 'gimpshop-legacy') {
           cause = 'legacy-transport';
           this.legacyImage = true;
-          await this.cleanup(trial);
-          finishJob(trial);
-          job = undefined;
+          await this.cleanup(lease.job);
+          finishJob(lease.job);
+          dockerProcesses += lease.job.cleanupProcesses;
+          job = null;
+          await lease.channel.close();
+          stderrBytes += lease.channel.stderrBytes();
+          attached = null;
           return await this.experiment(request, signal);
         }
-        if (greeting !== 'gimpshop-binary-v1') {
-          if (timedOut) {
-            cause = 'deadline';
-            return { kind: 'refused', diagnostic: { stage: 'runtime', code: 'deadline', exceptionClass: null, programLine: null } };
-          }
+        if (greeting !== 'gimpshop-binary-v1' || lease.channel.isClosed()) {
           throw new GeneralImageRuntimeUnavailableError();
         }
+        attached = lease;
       }
+      const lease = attached;
       // The service limits the entire fill. A worker-owned tile gets the local compute
       // allowance even when a shared host makes the model slower than a planner experiment.
       arm(LAYER_SOURCE_FRAME_TIMEOUT);
+      canReuse = false;
+      ranFrame = true;
+      lease.frames++;
       try {
-        const attached = channel;
         const line = await timeImageWorkerPhase('docker-execute', async () => {
-          await attached.send(frameExperiment(request, prepared.program));
-          return await attached.next();
+          await lease.channel.send(frameExperiment(request, prepared.program));
+          return await lease.channel.next();
         });
-        signal.throwIfAborted();
+        if (timedOut) throw new GeneralImageRuntimeUnavailableError();
+        checkActive();
         if (line === undefined) {
-          exitCode = await attached.exit();
+          exitCode = await lease.channel.exit();
           throw new GeneralImageRuntimeUnavailableError();
         }
         const record: unknown = JSON.parse(line);
         const parsed = isRecord(record) ? parseGeneralImageExperimentOutcome(record.outcome) : null;
         if (!parsed || (parsed.kind === 'candidate' && parsed.frame)) throw new GeneralImageRuntimeUnavailableError();
         if (isRecord(record) && typeof record.peakMemoryBytes === 'number' && Number.isSafeInteger(record.peakMemoryBytes)
-          && record.peakMemoryBytes >= 0 && record.peakMemoryBytes <= this.heavyMemoryBytes) peakMemoryBytes = record.peakMemoryBytes;
+          && record.peakMemoryBytes >= 0) peakMemoryBytes = Math.max(peakMemoryBytes ?? 0, record.peakMemoryBytes);
         cause = parsed.kind !== 'refused' ? 'ok'
           : parsed.diagnostic.exceptionClass === 'MemoryError' ? 'python-memory-error' : 'program-error';
+        canReuse = parsed.kind !== 'refused' || (cause === 'program-error' && parsed.diagnostic.stage !== 'runtime'
+          && parsed.diagnostic.code !== 'resource-limit' && parsed.diagnostic.code !== 'deadline');
         return parsed.kind === 'refused' && prepared.lineOffset !== 0 ? {
           ...parsed, diagnostic: { ...parsed.diagnostic, programLine: programLineWithoutPrelude(parsed.diagnostic.programLine, prepared.lineOffset) },
         } : parsed;
@@ -307,9 +502,10 @@ export class GeneralImageDockerRunner {
           return { kind: 'refused', diagnostic: { stage: 'execute', code: 'deadline', exceptionClass: null, programLine: null } };
         }
         if (error instanceof DockerCommandError && error.causeCode === 'output-limit') cause = 'output-limit';
-        else if (job?.containerId && !job.cancelled) {
+        else if (lease.job.containerId && !lease.job.cancelled) {
+          cause = 'runtime-unavailable';
           dockerProcesses++;
-          const state = await this.containerExit(job.containerId);
+          const state = await this.containerExit(lease.job.containerId);
           if (state?.oom) {
             cause = 'oom-killed';
             exitCode = state.code;
@@ -317,37 +513,30 @@ export class GeneralImageDockerRunner {
           }
         }
         throw new GeneralImageRuntimeUnavailableError();
-      } finally { clearTimeout(deadline); }
-    };
-    const finishJob = (finished: RunningJob) => {
-      if (!finished.cleanupError && !this.quarantined) this.jobs.delete(finished.name);
-      finished.settle();
+      } finally {
+        clearTimeout(deadline);
+        if (lease.frames >= MAX_LAYER_SOURCE_FRAMES) {
+          await recycle();
+        }
+      }
     };
     signal.addEventListener('abort', revoke, { once: true });
+    let completed = false;
     try {
-      return await work((request, requestSignal) => this.legacyImage ? this.experiment(request, requestSignal) : run(request, requestSignal));
+      const result = await work((request, requestSignal) => this.legacyImage ? this.experiment(request, requestSignal) : run(request, requestSignal));
+      completed = true;
+      return result;
     } finally {
       clearTimeout(deadline);
-      signal.removeEventListener('abort', revoke);
       if (signal.aborted) cause = 'cancelled';
-      const attached = channel as ReturnType<typeof openFramedChannel> | undefined;
-      const finished = job as RunningJob | undefined;
-      const measured = measuredJob as RunningJob | undefined;
       try {
-        if (finished) await timeImageWorkerPhase('docker-cleanup', async () => {
-          if (attached && !finished.cancelled) {
-            // EOF lets the sandbox exit normally; a broken stdio session still has a
-            // bounded grace period and must be removed before this permit is returned.
-            const timeout = setTimeout(revoke, 500);
-            try { exitCode ??= await attached.close(); } finally { clearTimeout(timeout); }
-          }
-          await this.cleanup(finished);
-        });
+        if (completed && canReuse && attached && !signal.aborted && !attached.job.cancelled
+            && !this.quarantined && !attached.channel.isClosed()) this.parkIdle(attached);
+        else await recycle();
       } finally {
-        if (attached && !finished?.cleanupError) await attached.close();
-        if (dockerProcesses > 0) recordWorkerSandbox({ cause: finished?.cleanupError ? 'cleanup-uncertain' : cause,
-          exitCode, peakMemoryBytes, stderrBytes: attached?.stderrBytes() ?? 0, dockerProcesses: dockerProcesses + (measured?.cleanupProcesses ?? 0) });
-        if (finished) finishJob(finished);
+        signal.removeEventListener('abort', revoke);
+        if (ranFrame || dockerProcesses > 0) recordWorkerSandbox({ cause, exitCode, peakMemoryBytes,
+          stderrBytes: stderrBytes + ((attached?.channel.stderrBytes() ?? 0) - leaseStderrStart), dockerProcesses });
       }
     }
   }
@@ -466,19 +655,34 @@ export class GeneralImageDockerRunner {
       }
     }
   }
+  async releaseTask(taskId: string): Promise<void> {
+    for (const [name, { attached }] of [...this.idle]) {
+      if (attached.job.taskId === taskId) this.recycleIdle(this.takeIdle(name)!);
+    }
+    const pending = [...this.recycling].filter(([job]) => job.taskId === taskId).map(([, done]) => done);
+    const results = await Promise.allSettled(pending);
+    if (results.some(result => result.status === 'rejected') || this.quarantined) {
+      throw new WorkerComputeCleanupUncertainError('Container cleanup is uncertain; restart the worker to reconcile it.');
+    }
+  }
   async cancel(taskId: string): Promise<void> {
     const matching = [...this.jobs.values()].filter(job => job.taskId === taskId);
-    if (matching.length === 0) return;
     for (const job of matching) {
       job.cancelled = true;
       if (job.containerId) void this.cleanup(job).catch(() => undefined);
     }
-    await Promise.all(matching.map(job => job.settled));
-    if (matching.some(job => job.cleanupError !== null) || this.quarantined) throw new Error('Container cleanup is uncertain; restart the worker to reconcile it.');
+    const results = await Promise.allSettled([...matching.map(job => job.settled), this.releaseTask(taskId)]);
+    if (results.some(result => result.status === 'rejected') || matching.some(job => job.cleanupError !== null) || this.quarantined) {
+      throw new Error('Container cleanup is uncertain; restart the worker to reconcile it.');
+    }
   }
   async drain(): Promise<void> {
-    const taskIds = [...new Set([...this.jobs.values()].map(job => job.taskId))];
-    const results = await Promise.allSettled(taskIds.map(id => this.cancel(id)));
+    const taskIds = new Set([
+      ...[...this.jobs.values()].map(job => job.taskId),
+      ...[...this.idle.values()].map(({ attached }) => attached.job.taskId),
+      ...[...this.recycling.keys()].map(job => job.taskId),
+    ]);
+    const results = await Promise.allSettled([...taskIds].map(id => this.cancel(id)));
     if (results.some(result => result.status === 'rejected') || this.quarantined) throw new Error('Container cleanup requires reconciliation.');
   }
   private cleanup(job: RunningJob): Promise<void> {
