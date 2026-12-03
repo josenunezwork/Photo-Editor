@@ -11,7 +11,7 @@ const empty: CachedRenderAnalysis = {
   width: 1000,
   height: 1000,
   colorProfile: {
-    byteLength: 0, colorSpace: null, fingerprint: null, name: null, pcs: null, source: 'declared-srgb', version: null,
+    byteLength: 0, colorSpace: null, fingerprint: null, name: 'sRGB', pcs: null, source: 'declared-srgb', version: null,
   },
   cutoutMethod: 'none',
   seed: null,

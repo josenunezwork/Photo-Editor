@@ -13,7 +13,7 @@ import { MARKETPLACE_PROFILES } from '@/lib/marketplace/profiles';
 import { measureMaxSourceEdgeContact, measureSourceObjectEnvelope, type SourceObjectEnvelope } from '@/lib/marketplace/qualification';
 import type { MarketplaceReportOutput } from '@/lib/marketplace/report';
 import { canonicalPresetHash, SHADOW_PRESETS } from '@/lib/marketplace/shadowPresets';
-import { maskSanity, measureSourceSubject } from '@/lib/marketplace/subject';
+import { maskSanity, measureSourceSubject, type SourceSubjectEvidence } from '@/lib/marketplace/subject';
 import type { Rect, Size } from '@/lib/marketplace/types';
 import {
   frameSubjectOnBackground,
