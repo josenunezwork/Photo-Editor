@@ -753,7 +753,17 @@
       "filesPassed": 212,
       "filesSkipped": 1,
       "testsPassed": 2911,
-      "testsSkipped": 6
+      "testsSkipped": 6,
+      "byFolder": {
+        "src/automationRuntime/generalImage": {
+          "testsPassed": 828,
+          "testsSkipped": 5
+        },
+        "scripts/generalImageWorker": {
+          "testsPassed": 2083,
+          "testsSkipped": 1
+        }
+      }
     },
     "packing": {
       "testsPassed": 11,
@@ -766,5 +776,89 @@
       "spendMicros": 0,
       "calls": 0
     }
+  },
+  "liveDefault": {
+    "benchJob": "e86f39eff25d4739bd2854194e58d7e5",
+    "revision": "d5994cbe58780a66aa51391b24bc8cec8d298610",
+    "exit": 0,
+    "planner": "codex-cli",
+    "plannerModel": "gpt-6.2-sol",
+    "authorCalls": 1,
+    "authoringMs": 33980,
+    "imageService": "openai/gpt-image-2.6-sunburst",
+    "imageReservationMicros": 500000,
+    "imageCalls": 0,
+    "shadow": "remove",
+    "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/logocenter/20261203T173538Z-d5994cbe58780a66aa51391b24bc8cec8d298610",
+    "written": 3,
+    "held": 0,
+    "budget": {
+      "budgetMicros": 1000000,
+      "settledMicros": 0,
+      "heldMicros": 0,
+      "entries": []
+    },
+    "rows": [
+      {
+        "photo": "06",
+        "sourceSha256": "b60298ef74b2c33df0bd135d441e1ebaa82554689c61917ca0fa1fc3fb4aa200",
+        "pngSha256": "79dad7dc7e3d8a67d6f233deda5651ee8cbc945bfd76b763b2108963d0879e32",
+        "referencePngSha256": "4ede27c303257cc21788fbbf185546492c7328999351619d330a86bc6a7b528f",
+        "oldFraming": {
+          "cx": -9.149999999999999,
+          "cy": 0,
+          "fill": 85
+        },
+        "liveFraming": {
+          "cx": 0,
+          "cy": -0.45000000000000284,
+          "fill": 84.1
+        },
+        "sameMask": true,
+        "strongInk": 5034,
+        "inkChanged": 0,
+        "matchedCandidatePng": true
+      },
+      {
+        "photo": "16",
+        "sourceSha256": "a1ed24efb1c92045e174901ba0883fc4bf8f4043440d8f76cebcaf5556b502d9",
+        "pngSha256": "6ac34c9a6b6114180203c7be155578cbd27083626675d1c8053ff15a74420e88",
+        "referencePngSha256": "2afe7082443bf84bdcdb14bec06b8a8dc8e59e1dc5ded1702861c3130542192f",
+        "oldFraming": {
+          "cx": -9.149999999999999,
+          "cy": 0,
+          "fill": 85
+        },
+        "liveFraming": {
+          "cx": 0,
+          "cy": -0.45000000000000284,
+          "fill": 84.1
+        },
+        "sameMask": true,
+        "strongInk": 5034,
+        "inkChanged": 0,
+        "matchedCandidatePng": true
+      },
+      {
+        "photo": "30",
+        "sourceSha256": "5411636c6c8d0e2759a6409789fb2042ee867cb3da52e87b6849c35f90542923",
+        "pngSha256": "c3cdff235150435037f546743b9956d837251e7801ac37dd09f2085cd3107f59",
+        "referencePngSha256": "6649c772b4d184aee4e34e4146f60dd7c560ed8e6bcfdaa4787bb0a82aa73269",
+        "oldFraming": {
+          "cx": -9.149999999999999,
+          "cy": 0,
+          "fill": 85
+        },
+        "liveFraming": {
+          "cx": 0,
+          "cy": -0.45000000000000284,
+          "fill": 84.1
+        },
+        "sameMask": true,
+        "strongInk": 5034,
+        "inkChanged": 0,
+        "matchedCandidatePng": true
+      }
+    ]
   }
 }
