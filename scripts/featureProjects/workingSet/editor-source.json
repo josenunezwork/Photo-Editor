@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "dec5834bb6a961b8ffc55757ce89f40e60efad52",
-  "editorRevision": "dec5834bb6a961b8ffc55757ce89f40e60efad52",
+  "qualifiedBase": "38daacc95e68e63c81389a5db511b98cfacda70c",
+  "editorRevision": "38daacc95e68e63c81389a5db511b98cfacda70c",
   "files": [
     {
       "path": "index.html",
@@ -746,8 +746,8 @@
     },
     {
       "path": "scripts/chunk-policy.ts",
-      "sha256": "3af020bf7faaafa81ac783676d59b8a2995ea7683c7731529e95a1bc863fb9bb",
-      "bytes": 59107
+      "sha256": "fce33ea4d43359c75e0353442af7735df92f38327a476162012d8c43be085bdb",
+      "bytes": 59129
     },
     {
       "path": "scripts/ci-unit-gate.ts",
@@ -901,8 +901,8 @@
     },
     {
       "path": "scripts/gate.mjs",
-      "sha256": "ae88102a0bc77cc69f87094e5ed806577074d277ce263cc3ac4d4514f418792a",
-      "bytes": 51388
+      "sha256": "46ecb3f9751c0d9aff5ca5f0f0124f5b103ebd9f4eb5feccb32aabf2b2a3fd8b",
+      "bytes": 51719
     },
     {
       "path": "scripts/gemini-work-judge-cli.ts",
@@ -17366,8 +17366,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "7614f3203ecc37096656253179726ced48f159cd0e066de4a6ce5cf3c834c51e",
-      "bytes": 137459
+      "sha256": "e6a369a0dd4f613f7aa1f6fb4b8fa615cc5781f49606aa78d5b215f7101d5b7e",
+      "bytes": 138182
     }
   ]
 }
