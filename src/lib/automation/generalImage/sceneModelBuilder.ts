@@ -1373,9 +1373,12 @@ class SceneModelImpl implements SceneModel {
       const aliases = kindAliases[token];
       if (aliases) for (const k of aliases) matchedKinds.add(k);
     }
+    const namesMark = /\b(?:texts?|words?|letters?|lettering|glyphs?|characters?|engravings?|marks?|overlays?|logos?|stamps?|watermarks?|captions?|badges?|stickers?)\b|\blabel\s+ink\b/iu.test(noun);
     const matches: ScenePart[] = [];
     for (const part of this.parts.values()) {
       if (part.unreliable) continue;
+      // Shared colour or connective words do not make cached text evidence for product structure.
+      if (part.kind === 'text' && !namesMark) continue;
       const hay = `${part.name} ${part.label} ${part.kind}`.toLowerCase();
       if (matchedKinds.has(part.kind) || ((!confirmation || !matchedKinds.size) && tokens.some(t => hay.includes(t)))) {
         matches.push(part);
