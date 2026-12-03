@@ -517,6 +517,72 @@ export function getSubstrateChromaCounts(): Readonly<typeof substrateChromaCount
   return { ...substrateChromaCounts };
 }
 
+type SurfaceInk = { inverse: NonNullable<ReturnType<typeof invertHomography>>; asset: RgbaImage };
+
+function hasInterleavedPrint(source: RgbaImage, box: BrandMarkBox, valid: Float32Array, ink: SurfaceInk): boolean {
+  const { x, y, width, height } = box;
+  const red = new Float32Array(valid.length).fill(-1);
+  const green = new Float32Array(valid.length);
+  const h = ink.inverse;
+  let count = 0, sr = 0, sg = 0, rr = 0, rg = 0, gg = 0;
+  for (let v = 0; v < height; v++) for (let u = 0; u < width; u++) {
+    const i = v * width + u;
+    if (!valid[i]) continue;
+    const px = x + u + 0.5, py = y + v + 0.5;
+    const w = h[6] * px + h[7] * py + h[8];
+    const a = (h[0] * px + h[1] * py + h[2]) / w;
+    const b = (h[3] * px + h[4] * py + h[5]) / w;
+    if (w <= 0 || a < 0 || a >= 1 || b < 0 || b >= 1) continue;
+    const alpha = ink.asset.data[(Math.floor(b * ink.asset.height) * ink.asset.width
+      + Math.floor(a * ink.asset.width)) * 4 + 3]!;
+    if (alpha < 128) continue;
+    const p = ((y + v) * source.width + x + u) * 4;
+    const r = SRGB8_TO_LINEAR[source.data[p]!]!;
+    const g = SRGB8_TO_LINEAR[source.data[p + 1]!]!;
+    const sum = r + g + SRGB8_TO_LINEAR[source.data[p + 2]!]!;
+    // Near-black quantization is not reliable evidence of a second print colour.
+    if (sum < 0.03) continue;
+    const cr = r / sum, cg = g / sum;
+    red[i] = cr;
+    green[i] = cg;
+    count++;
+    sr += cr; sg += cg; rr += cr * cr; rg += cr * cg; gg += cg * cg;
+  }
+  if (count < 64) return false;
+  const vr = rr / count - (sr / count) ** 2;
+  const vg = gg / count - (sg / count) ** 2;
+  const cov = rg / count - sr * sg / (count * count);
+  const minorVariance = (vr + vg - Math.hypot(vr - vg, 2 * cov)) / 2;
+  // Shading one material, including its transition to neutral hardware, follows
+  // one chroma axis. Require independent colour variation before removing detail.
+  if (minorVariance < 0.02 ** 2) return false;
+  for (const horizontal of [true, false]) {
+    const lines = horizontal ? height : width;
+    const length = horizontal ? width : height;
+    let eligible = 0, repeated = 0;
+    for (let line = 0; line < lines; line++) {
+      let previousRed = -1, previousGreen = 0, changes = 0, samples = 0;
+      for (let step = 0; step < length; step++) {
+        const i = horizontal ? line * width + step : step * width + line;
+        if (red[i]! < 0) { previousRed = -1; continue; }
+        samples++;
+        if (previousRed < 0 || Math.hypot(red[i]! - previousRed, green[i]! - previousGreen) >= 0.09) {
+          if (previousRed >= 0) changes++;
+          previousRed = red[i]!;
+          previousGreen = green[i]!;
+        }
+      }
+      if (samples >= 8) {
+        eligible++;
+        if (changes >= 4) repeated++;
+      }
+    }
+    // A few broad joins are material boundaries, not interleaved printed marks.
+    if (eligible >= 8 && repeated / eligible >= 0.25) return true;
+  }
+  return false;
+}
+
 function measureSubstrateInliers(source: RgbaImage, box: BrandMarkBox, valid: Float32Array, count: number) {
   const red = new Float32Array(count);
   const green = new Float32Array(count);
@@ -603,7 +669,8 @@ function measureSurfaceLight(
   source: RgbaImage,
   box: BrandMarkBox,
   allowed: Uint8Array,
-  panelCorners?: QuadCorners,
+  panelCorners: QuadCorners | undefined,
+  ink: SurfaceInk,
 ) {
   const { x, y, width, height } = box;
   const valid = new Float32Array(width * height);
@@ -650,7 +717,7 @@ function measureSurfaceLight(
   const panelHeight = edges && maxV >= minV ? maxV - minV + 1 : height;
   const lightSigma = Math.max(2, Math.min(panelWidth, panelHeight) / 24);
   const substrate = count >= 64 ? measureSubstrateInliers(source, box, valid, count) : null;
-  if (substrate && substrate.count / count < 0.85) {
+  if (substrate && substrate.count >= 64 && substrate.count / count < 0.85 && hasInterleavedPrint(source, box, valid, ink)) {
     substrateChromaCounts.reached++;
     const inliers = substrate.mask;
     let inlierSum = 0;
@@ -658,8 +725,31 @@ function measureSurfaceLight(
       if (inliers[i]) inlierSum += observed[i]!;
       else observed[i] = 0;
     }
-    const reference = substrate.count ? inlierSum / substrate.count : 0;
-    const plane = fitSubstratePlane(observed, inliers, width, height, substrate.count, reference);
+    let reference = substrate.count ? inlierSum / substrate.count : 0;
+    let plane = fitSubstratePlane(observed, inliers, width, height, substrate.count, reference);
+    // Chroma alone admits dark outlines printed in the substrate's hue. Reject
+    // their robust plane residual before either light or grain can transfer them.
+    const residuals = new Float32Array(substrate.count);
+    let sample = 0;
+    for (let i = 0; i < inliers.length; i++) {
+      if (inliers[i]) residuals[sample++] = observed[i]! - plane(i % width, Math.floor(i / width));
+    }
+    const medianResidual = residuals.sort()[substrate.count >> 1]!;
+    for (let i = 0; i < residuals.length; i++) residuals[i] = Math.abs(residuals[i]! - medianResidual);
+    const tolerance = 3 * Math.max(0.005, 1.4826 * residuals.sort()[substrate.count >> 1]!);
+    let retained = 0;
+    inlierSum = 0;
+    for (let i = 0; i < inliers.length; i++) {
+      if (inliers[i] && Math.abs(observed[i]! - plane(i % width, Math.floor(i / width)) - medianResidual) > tolerance) {
+        inliers[i] = 0;
+        observed[i] = 0;
+      }
+      if (inliers[i]) { retained++; inlierSum += observed[i]!; }
+    }
+    if (retained) {
+      reference = inlierSum / retained;
+      plane = fitSubstratePlane(observed, inliers, width, height, retained, reference);
+    }
     const smooth = gaussianBlurSeparable(observed, width, height, lightSigma);
     const density = gaussianBlurSeparable(inliers, width, height, lightSigma);
     const fine = gaussianBlurSeparable(observed, width, height, 1);
@@ -938,7 +1028,7 @@ export function paintBrandMark(
     || panel.y + panel.height > source.height || x0 < panel.x || y0 < panel.y
     || x1 > panel.x + panel.width || y1 > panel.y + panel.height)) return null;
   const surface = panel && options.allowed
-    ? measureSurfaceLight(source, panel, options.allowed, options.surface?.panelCorners)
+    ? measureSurfaceLight(source, panel, options.allowed, options.surface?.panelCorners, { inverse, asset })
     : null;
   const ringGrain = surface && panel && options.allowed && options.surface?.ring
     ? measureRingGrain(source, options.surface.ring, options.allowed, panel)

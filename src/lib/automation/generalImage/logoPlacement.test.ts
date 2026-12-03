@@ -95,6 +95,30 @@ describe('substrate light under placed artwork', () => {
     expect(getSubstrateChromaCounts()).toEqual({ ...before, reached: before.reached + 1 });
   });
 
+  it('excludes same-chroma dark print contours from substrate light and grain', () => {
+    const clean = stripedPanel();
+    const marked = stripedPanel();
+    for (let y = 0; y < marked.height; y++) for (let x = 0; x < marked.width; x++) {
+      if (x % 6 === 2) marked.data.fill(encodeLinear(0.04), (y * marked.width + x) * 4, (y * marked.width + x) * 4 + 3);
+    }
+    const panel = { x: 0, y: 0, width: clean.width, height: clean.height };
+    const ink = flat(40, 20, [180, 180, 180, 255]);
+    const render = (source: RgbaImage) => paintBrandMark(source, ink,
+      { kind: 'surface-quad', corners: brandMarkBoxCorners(panel) }, {
+        allowed: new Uint8Array(source.width * source.height).fill(255), surface: { finish: 'print', panel },
+      })!;
+    const before = getSubstrateChromaCounts();
+    const expected = render(clean), actual = render(marked);
+    let error = 0, count = 0;
+    for (let y = 8; y < 72; y++) for (let x = 8; x < 152; x++) {
+      error += Math.abs(expected.data[(y * 160 + x) * 4]! - actual.data[(y * 160 + x) * 4]!);
+      count++;
+    }
+    console.log('same-chroma contour error', error / count);
+    expect(error / count).toBeLessThan(2);
+    expect(getSubstrateChromaCounts()).toEqual({ ...before, reached: before.reached + 2 });
+  });
+
   it.each([
     ['grey ribbing and seam', 'c8443005321345362c9d4be2003bb052f455b2fae5d6f08a807a8cdbed9b61ab'],
     ['mailbox grey', '0af833721ac68a5915959d06fe5696b0bd6b4105bbf56231d2f4d49ec897ad97'],
@@ -117,6 +141,31 @@ describe('substrate light under placed artwork', () => {
     expect(rasterDigest(output)).toBe(digest);
     expect(getSubstrateChromaCounts()).toEqual({ ...before, bypassed: before.bypassed + 1 });
   });
+
+  it.each(['material boundary', 'hardware on wood', 'print outside ink', 'print behind transparent ink'])(
+    'does not infer print from %s', kind => {
+      const source = kind.startsWith('print') ? stripedPanel() : flat(160, 80, [190, 140, 90, 255]);
+      const panel = { x: 0, y: 0, width: 160, height: 80 };
+      const asset = flat(40, 20, [250, 250, 250, 255]);
+      let inkBox = panel;
+      if (kind.startsWith('print')) {
+        draw(source, 0, 0, 80, 80, [180, 180, 180, 255]);
+        if (kind === 'print outside ink') inkBox = { x: 0, y: 0, width: 80, height: 80 };
+        else draw(asset, 20, 0, 20, 20, [250, 250, 250, 0]);
+      } else if (kind === 'hardware on wood') {
+        draw(source, 40, 12, 72, 52, [80, 80, 80, 255]);
+        draw(source, 45, 16, 62, 44, [210, 210, 210, 255]);
+      } else {
+        draw(source, 60, 0, 100, 80, [70, 120, 190, 255]);
+        draw(source, 110, 0, 50, 80, [190, 60, 65, 255]);
+      }
+      const before = getSubstrateChromaCounts();
+      expect(paintBrandMark(source, asset, { kind: 'surface-quad', corners: brandMarkBoxCorners(inkBox) }, {
+        allowed: new Uint8Array(160 * 80).fill(255), surface: { finish: 'print', panel },
+      })).not.toBeNull();
+      expect(getSubstrateChromaCounts()).toEqual({ ...before, bypassed: before.bypassed + 1 });
+    },
+  );
 
   it('keeps the saved Look ink layer and printed render byte-identical', () => {
     const source = stripedPanel();
