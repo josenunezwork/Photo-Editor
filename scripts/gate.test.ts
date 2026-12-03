@@ -694,7 +694,8 @@ describe('package.json as shared infrastructure', () => {
     const pinsBase = manifest({ pins: 'node scripts/pins.mjs', 'automation:check': 'node b.mjs' });
     expect(manifestChange(pinsBase, withPins, ['pins'], file => sources[file] ?? '')).toBe('package.json script automation:check changed');
     expect(manifestChange(pinsBase, withPins, [], file => sources[file] ?? '')).toBeNull();
-    expect(invokedScriptReferences().has('method')).toBe(false);
+    // A test checking displayed command guidance is conservatively treated as a reference.
+    expect(invokedScriptReferences().has('method')).toBe(true);
     // A script the base reached and the edit detached still changed what runs.
     expect(manifestChange(base, manifest({ verify: 'npm run build' }), [])).toBe('package.json script verify changed');
   });
@@ -720,6 +721,16 @@ describe('package.json as shared infrastructure', () => {
     const parsed = JSON.parse(real) as { scripts: Record<string, string> };
     expect(manifestChange(real, JSON.stringify({ ...parsed, scripts: { ...parsed.scripts, 'zz:people-only-alias': 'echo hi' } }), references)).toBeNull();
     expect(manifestChange(real, JSON.stringify({ ...parsed, scripts: { ...parsed.scripts, typecheck: 'tsc --noEmit --pretty' } }), references)).toBe('package.json script typecheck changed');
+  });
+  it('scans test sources and excludes fixture data from script reference discovery', () => {
+    const root = temporaryRoot();
+    mkdirSync(resolve(root, 'tests/unit'), { recursive: true });
+    mkdirSync(resolve(root, 'tests/fixtures'), { recursive: true });
+    writeFileSync(resolve(root, 'tests/unit/example.test.ts'), "expect(copy).toContain('npm run displayed-command');");
+    writeFileSync(resolve(root, 'tests/fixtures/data.ts'), "'npm run fixture-only-command'");
+    const references = invokedScriptReferences(root);
+    expect(references.has('displayed-command')).toBe(true);
+    expect(references.has('fixture-only-command')).toBe(false);
   });
   it('gives a scoped plan for an alias-only diff and all units for a dependency change against the merge base', () => {
     const root = temporaryRoot();
