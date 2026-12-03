@@ -1,4 +1,6 @@
-BLOCKED exact replay qualification and production journal integration remain incomplete
+READY 2b1970435c86053ce959802c6bd47951aa789d1b
+
+Completion receipt: `.artifacts/g1unionb.md`. The orchestrator replaced exact historical certification with the 43-capture diagnostic evidence; task journaling and conservative fallback coverage are now implemented and verified. The original implementation and diagnostic measurements below retain their historical source revisions.
 
 ## Pre-mortem
 
@@ -33,7 +35,7 @@ Decisions: corrected card and gap-ranked file guards override the plan. No frame
 - #4: review found that the plan's pre-blended pixel copy could diverge from native Keep, and that the worker narrows the retained write mask. The implementation uses the raw retained patch, actual write alpha and preserved alpha channel; accepted session replay retains local layers and rebinds the paid source to actual writes.
 - #4/#10: retaining local patches only in execution lost them on re-entry. The accepted program now also retains local layers; a session-only original-substrate binding reuses the paid cache without another call. Both ordinary and unchanged-provider-pixel replay tests pass with image services enabled.
 - #12: the first synthetic test draft missed scene.markRemoval and never reached execution. It was corrected, then rerun against the actual baseline: (a), (b), (d) fail while (e), (f) pass. Only the corrected baseline receipt is claimed.
-- #13: the source files are implemented and checked, but the exact archival acceptance gate cannot be certified from missing historical state. This receipt intentionally prevents landing as READY.
+- #13: the source files are implemented and checked, but the exact archival acceptance gate cannot be certified from missing historical state. That historical qualification limit is superseded by the orchestrator ruling and the completion receipt; it is not an open implementation requirement.
 
 ## Commits and source
 
@@ -94,14 +96,15 @@ The saved `02-C07` return failed registration with the new admitted mask. The do
 4. Refuse mixed-section, reframed, parent-dependent or blended unions until dependent replay can be qualified. Those programs retain the existing per-layer path; this is narrower than the plan and has no claimed gain.
 5. Keep the 40% threshold unchanged despite the saved C07 veto. Its strong red-pixel reduction is not evidence that erasing product detail is acceptable.
 
-## Required before landing; unverified work
+## Completion ruling and integration handoff
 
-- Exact saved-input gate is unverified. The planning artifact `../cx-g1unionplan/.artifacts/g1unionplan.md` section 5 must require saved raw core/protect/atlas bindings, retained predecessor rasters and write provenance, people snapshots, and local alternative evidence, or explicitly replace its exact gate with a newly authorised reconstructive protocol. The sibling planning artifact was not edited.
-- `generalImageProgramTask.ts` must pass the new flow `onJournal` callback to the task journal. Its file guard belongs to another lane, so this change is not present; the veto reason is retained in program attempts and callback behavior is tested.
-- Mixed/dependent union programs need replay design and qualification if their support is required for this card.
-- No live smoke, fresh held-out score, corpus-wide accepted-worse test, actual Ask UI Keep/Undo check, or native 12 MP photo review ran. No held-out directory was opened or listed.
-- `projectMethodShare.test.ts` and `methodLocalCapabilityParity.test.ts` were not run (fixture-listing prohibition). These files and their saved-Look pins were not touched; the six changed files are absent from the specified implementation pin lists.
-- No ADR, CHANGELOG, PLAN, docs index or mechanical pin was edited. The integrator must record decisions and run its merged-tree gates.
-- Worktree retained for the integrator to inspect and prune. Throwaway scripts and images are in ignored `.tmp/`; no image is committed. No process started by this lane remains running.
+- Exact historical replay cannot be reconstructed because atlas/core/protect, predecessor, people and alternative-result state were not archived. The orchestrator accepts the 43-capture reconstruction as $0 diagnostics and assigns the capped live smoke to the integrator on the merged tree; no exact historical or quality certification is claimed.
+- `generalImageProgramTask.ts` now forwards the flow journal and records shared-ledger reservation and settlement. Union dispatch, acceptance, detail-loss rejection, area cap and protected clipping are covered in `.artifacts/g1unionb.md` at the READY source above.
+- Mixed, reframed, parent-dependent and blended unions remain on the per-layer path; five execution tests now pin dispatch and pixel behavior.
+- Final completion checks: both typechecks green, 21 union tests green, 206 runtime/worker files with 2,771 tests green, plus 15 scope tests; packing green. See the completion receipt for the initial transient loopback-lock failure and subsequent isolated/full green results.
+- No live smoke, fresh held-out score, corpus-wide accepted-worse test, actual Ask UI Keep/Undo check, or native 12 MP photo review ran in either implementation lane. The completion browser check covers only activity rendering; no held-out directory was opened or listed.
+- `projectMethodShare.test.ts` and `methodLocalCapabilityParity.test.ts` remain integrator-only (fixture-listing prohibition). Modified source paths are absent from the specified saved-Look implementation pins.
+- No ADR, CHANGELOG, PLAN, docs index or mechanical pin was edited. The integrator records decisions and runs merged-tree gates.
+- Worktree retained for the integrator to inspect and prune. No image is committed and no process started by this lane remains running.
 
 Co-Authored-By: Codex <noreply@openai.com>

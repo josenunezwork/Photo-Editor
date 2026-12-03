@@ -1,8 +1,8 @@
 {
   "sourceRevision": "9325ab53ef8ccad6cea1ebbe3a3d65e3731530c7",
-  "landingQualified": false,
+  "landingQualified": true,
   "moneySpentMicros": 0,
-  "reason": "Exact saved-input gate not established: captures omit historical atlas/core/protect, predecessor pixels, local alternatives and people snapshots. Reconstructed diagnostics are not exact historical dispatch counts.",
+  "reason": "Orchestrator accepts the existing 43-capture reconstruction as diagnostic evidence; exact historical dispatch certification is impossible from archived state. Task journaling and conservative fallback are completed at qualificationRevision; merged-tree capped live smoke belongs to the integrator. sourceRevision and sourceSha256 below retain the original diagnostic provenance.",
   "sourceSha256": {
     "src/automationRuntime/generalImage/layerProgramFlow.ts": "b49d51088094f478ca846a5450c90d7a673740e27ca1add13ed47bc8a2195daf",
     "src/automationRuntime/generalImage/layerProgramFlow.unionPaid.test.ts": "66eab21e3ab2778588956c8241f69af67691417a0038d881873bef6bb5b21dc3",
@@ -870,7 +870,20 @@
     "Only one saved provider return replayed; zero accepted-worse applies only to that rejected return",
     "No 12 MP photograph qualification",
     "Mixed, reframe, over and blended union programs decline to existing per-layer path",
-    "Production onJournal caller outside file guard not wired",
     "Frozen worker replay, full baseline identity and native 12 MP photo checks not run"
-  ]
+  ],
+  "priorQualification": {
+    "landingQualified": false,
+    "reason": "Exact saved-input gate not established: captures omit historical atlas/core/protect, predecessor pixels, local alternatives and people snapshots. Reconstructed diagnostics are not exact historical dispatch counts.",
+    "limits": [
+      "No target-gone or live-quality claim",
+      "Only one saved provider return replayed; zero accepted-worse applies only to that rejected return",
+      "No 12 MP photograph qualification",
+      "Mixed, reframe, over and blended union programs decline to existing per-layer path",
+      "Production onJournal caller outside file guard not wired",
+      "Frozen worker replay, full baseline identity and native 12 MP photo checks not run"
+    ]
+  },
+  "qualificationRevision": "2b1970435c86053ce959802c6bd47951aa789d1b",
+  "qualificationReceipt": ".artifacts/g1unionb.json"
 }
