@@ -43,6 +43,17 @@ import {
 import { GEMINI_SURGICAL_FOCUS_LIMITS, measureGeminiFocusWindowAnchors } from '../generalImageWorker/geminiFrameMapping';
 import { ImageServiceFailure } from '../generalImageWorker/imageServiceFailure';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Damage Bank and Repair Measurements — Development-case admission, damage metrics, repair collars, and scaled cases.
+//   2. Replay Grounding and Masks — Scene atlas and stroke coverage for deterministic replay.
+//   3. Surgical Receipts and Spend Limits — Crop and rejection records, reservation types, and the live ledger.
+//   4. Surgical Context and Dispatch — Development context crops, deterministic mock context, and live surgical requests.
+//   5. Surgical Rejection Diagnosis — Repair metrics and evidence for explaining rejected candidates.
+//   6. Case Replay — Repair execution and optional crop strips.
+//   7. Rehearsal Summary and CLI — Aggregate results, artifact paths, and command-line execution.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+
+// ── 1. Damage Bank and Repair Measurements ─────────────────────────────────────
 const findingPrimitives = {
   'chroma-sliver-ghost': 'edit-effect',
   'knockout-shadow-cloud': 'surface',
@@ -274,6 +285,7 @@ function scaleCase(item: RepairCase): RepairCase {
   };
 }
 
+// ── 2. Replay Grounding and Masks ──────────────────────────────────────────────
 function atlasFor(item: RepairCase, parts: Map<string, Uint8Array>, nativeItem: RepairCase): PartAtlas {
   const { width, height } = item.source;
   const workingSize = { width, height };
@@ -327,6 +339,7 @@ function strokeMask(near: NormRect, { width, height }: Raster): Uint8Array {
   return alpha;
 }
 
+// ── 3. Surgical Receipts and Spend Limits ──────────────────────────────────────
 export const DEFAULT_LIVE_SPEND_CAP_MICROS = 1_000_000;
 export const LIVE_CALL_RESERVATION_MICROS = 120_000;
 export const LIVE_SINGLE_CALL_ABORT_MICROS = 500_000;
@@ -423,6 +436,7 @@ export function createLiveSpendLedger(
   };
 }
 
+// ── 4. Surgical Context and Dispatch ───────────────────────────────────────────
 export const DEFAULT_DEVELOPMENT_PHOTO_ROOT = '/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos';
 const CONTEXT_FRAME_TARGET_EDGE = 1000;
 const PYTHON_SRGB_CROP_SCRIPT = [
@@ -782,6 +796,7 @@ export async function dispatchLiveGeminiSurgicalCrop(
   }
 }
 
+// ── 5. Surgical Rejection Diagnosis ────────────────────────────────────────────
 function defectRgbMae(raster: Raster, truth: Raster, defect: Uint8Array): number {
   let sum = 0;
   let count = 0;
@@ -1038,6 +1053,7 @@ export function diagnoseSurgicalRejection(
   };
 }
 
+// ── 6. Case Replay ─────────────────────────────────────────────────────────────
 function composeHorizontalStrip(panels: readonly Raster[]): Raster {
   const height = panels[0]!.height;
   const width = panels.reduce((sum, panel) => sum + panel.width, 0);
@@ -1293,6 +1309,7 @@ export async function replayRepairCase(
   };
 }
 
+// ── 7. Rehearsal Summary and CLI ───────────────────────────────────────────────
 type Result = Awaited<ReturnType<typeof replayRepairCase>>['row'];
 const mean = (values: readonly number[]) => values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : 0;
 

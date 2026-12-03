@@ -87,6 +87,17 @@ import {
   type PilotRegistrationTaskClass,
 } from './imggenPilotRegistration';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Pilot Configuration and Path Admission — Provider models, case families, development-only paths, and command-line options.
+//   2. Spending and Provider Invocation — Reservation ledger and isolated provider command setup.
+//   3. Case Routing and Carrier Preparation — Local-preference routing, request payloads, and bounded carrier crops.
+//   4. Return Pipeline — Registration, compositing, and quality measurements for returned images.
+//   5. Development and Smoke Cases — Dry-run carriers, development banks, and synthetic smoke inputs.
+//   6. Provider Requests and Local Alternatives — Escalation, provider transport and usage parsing, and local asset or clean-plate generation.
+//   7. Pilot Orchestration and CLI — Receipts, case execution, and the direct command-line entry point.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+
+// ── 1. Pilot Configuration and Path Admission ──────────────────────────────────
 const execFile = promisify(execFileCallback);
 
 export type PilotProvider = 'gemini' | 'openai';
@@ -413,6 +424,7 @@ export function parsePilotCliArgs(argv: readonly string[]): PilotCliOptions {
   });
 }
 
+// ── 2. Spending and Provider Invocation ────────────────────────────────────────
 export interface SpendLedgerSnapshot {
   readonly spendCapMicros: number;
   readonly settledMicros: number;
@@ -621,6 +633,7 @@ export function sanitizedOrchestratorEnv(baseEnv: NodeJS.ProcessEnv = process.en
   return clean;
 }
 
+// ── 3. Case Routing and Carrier Preparation ────────────────────────────────────
 export interface PilotCase {
   readonly id: string;
   readonly bank: PilotBankName;
@@ -883,6 +896,7 @@ export function preparePilotCarrier(
   };
 }
 
+// ── 4. Return Pipeline ─────────────────────────────────────────────────────────
 function rgbMae(a: Raster, b: Raster, mask: Uint8Array): number {
   let sum = 0;
   let count = 0;
@@ -1400,6 +1414,7 @@ export function applyCoreFlowReturnPipeline(input: Readonly<{
     finalRaster: rejectedReason === null ? finalRaster : localComparison,
   };
 }
+// ── 5. Development and Smoke Cases ─────────────────────────────────────────────
 
 /** Deterministic offline carrier stub for dry-run verification: returns a mildly shifted crop that exercises alignment and B13. */
 function dryRunCarrierCandidate(pilotCase: PilotCase, plan: PreparedCarrierPlan): Uint8Array {
@@ -1710,6 +1725,7 @@ export function buildOfflineSmokeCases(): PilotCase[] {
   ];
 }
 
+// ── 6. Provider Requests and Local Alternatives ────────────────────────────────
 function shouldEscalateCase(pilotCase: PilotCase): boolean {
   if (pilotCase.isCleanSham) return false;
   return pilotCase.defectMask.some(Boolean);
@@ -2067,6 +2083,7 @@ function buildLocalCleanPlateForMarkReplace(
   return { width, height, data: clamped.data };
 }
 
+// ── 7. Pilot Orchestration and CLI ─────────────────────────────────────────────
 export interface PilotCaseReceipt {
   readonly id: string;
   readonly bank: PilotBankName;

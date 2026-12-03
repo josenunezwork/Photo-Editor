@@ -87,6 +87,16 @@ import {
 import { renderLocalBackground } from './methodLocalPixels';
 import { applyOperationsPreviewRgba } from './methodLocalOperations';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Saved Look Inputs, Plans, and Receipts — Source evidence, reference tone, proof payloads, and run results.
+//   2. Brand-Mark Evidence and Rendering — Retained and replacement marks, placement clearance, and preview compositing.
+//   3. Editable Look Rendering — Grounding atlas, editable layer program, tone, and contact-shadow rendering.
+//   4. Deferred Review and Raster Checks — Bounded review frames and completion of raster checks at application size.
+//   5. Capability Binding — Reconstructs capability definitions and verifies their saved source digests.
+//   6. Local Look Execution — Runs the recipe against measured source evidence and returns its result and receipt.
+// Search for "── N." to jump. Readers that parse this file as text: methodLocalCatalog.test.ts.
+
+// ── 1. Saved Look Inputs, Plans, and Receipts ──────────────────────────────────
 const canonicalStableJson = (value: unknown) => stableJson(value, { maxDepth: 24, maxNodes: 12000, maxStringCodeUnits: 150000, maxUtf8Bytes: 200000 });
 
 export interface LocalMethodSource {
@@ -324,6 +334,7 @@ export interface LocalMethodReviewDraft {
   readonly receipt: LocalMethodReceipt;
 }
 
+// ── 2. Brand-Mark Evidence and Rendering ───────────────────────────────────────
 function cloneMarkEvidence(raw: LocalMethodMarkEvidence | undefined): LocalMethodMarkEvidence | undefined {
   if (raw === undefined || !raw || typeof raw !== 'object') return raw;
   const mark = raw.mark && typeof raw.mark === 'object'
@@ -602,6 +613,7 @@ function compositeLogoOverPreview(previewRgba: Uint8Array, previewWidth: number,
   return out;
 }
 
+// ── 3. Editable Look Rendering ─────────────────────────────────────────────────
 function methodProgramAtlas(width: number, height: number, masks: ReadonlyMap<string, Uint8Array>): PartAtlas {
   const size = { width, height };
   const parts = [...masks.keys()];
@@ -889,6 +901,7 @@ function renderLocalMethodFrame(candidate: LocalMethodRasterCandidate, cleanSour
   return shadow === 'add' ? { ...rendered, addedShadowAlpha: synthesizeLocalContactShadow(rendered, candidate, cleanSource) } : rendered;
 }
 
+// ── 4. Deferred Review and Raster Checks ───────────────────────────────────────
 export function localMethodReviewSize({ width, height }: Size): Size {
   const scale = Math.min(1, LOCAL_METHOD_REVIEW_EDGE / Math.max(width, height));
   return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
@@ -1027,6 +1040,7 @@ export async function finishLocalMethodReview(candidate: LocalMethodCandidate, r
     ...full, shadowAlpha, preview: { width: rendered.width, height: rendered.height, rgba },
   } };
 }
+// ── 5. Capability Binding ──────────────────────────────────────────────────────
 
 /**
  * Constructs a strict `CapabilityDefinition` from a saved look's capability binding so the browser
@@ -1086,6 +1100,7 @@ export async function buildCapabilityDefinitionFromBinding(
   return definition;
 }
 
+// ── 6. Local Look Execution ────────────────────────────────────────────────────
 type CapabilityExecResult =
   | { readonly ok: true; readonly result: CapabilityValidatedResult }
   | { readonly ok: false; readonly reason: string };

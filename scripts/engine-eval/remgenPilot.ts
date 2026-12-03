@@ -91,6 +91,17 @@ import {
   type RehearsalObservation,
 } from './rehearseStructuredRemoval';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Pilot Limits and Receipt Types — Budget and trigger limits, split records, and pilot report shapes.
+//   2. Oracle Input and Evaluation Helpers — CSV split assignment, mask conversion, and split metrics.
+//   3. Baseline and Validation Stages — Local baseline removal, sham controls, and trigger validation.
+//   4. Generated Return and Native Replay — Registration, blending, native replay, and crop evidence.
+//   5. Carrier Preparation and Paid Pilot — Carrier quotes, bounded preparation, and live case orchestration.
+//   6. Saved-Result Audits and Replays — Registration fits, saved-case comparisons, and crop replay.
+//   7. CLI Stage Dispatch — Argument handling and direct entry-point routing.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+
+// ── 1. Pilot Limits and Receipt Types ──────────────────────────────────────────
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 export const REMGEN_HARD_MAX_CAP_USD = 1.50;
 export const REMGEN_IRREDUCIBLE_FLOOR = 7.40;
@@ -248,6 +259,7 @@ export interface RemgenPilotReport {
   readonly cases: readonly RemgenPilotCaseResult[];
 }
 
+// ── 2. Oracle Input and Evaluation Helpers ─────────────────────────────────────
 function sha256Hex(bytes: Uint8Array): string {
   return createHash('sha256').update(bytes).digest('hex');
 }
@@ -476,6 +488,7 @@ export function computeSplitMetrics(
   });
 }
 
+// ── 3. Baseline and Validation Stages ──────────────────────────────────────────
 async function runBaselineStage(options: {
   banksDir: string;
   baselineDir: string;
@@ -863,6 +876,7 @@ async function runValidateStage(options: {
   }
 }
 
+// ── 4. Generated Return and Native Replay ──────────────────────────────────────
 export interface RemgenG06PipelineInput {
   readonly before: Raster;
   readonly local: Raster;
@@ -1141,6 +1155,7 @@ async function writeAcceptedCropSheet(
   await writePngRgba(path, { width: roi.width, height: totalHeight, data: sheet });
 }
 
+// ── 5. Carrier Preparation and Paid Pilot ──────────────────────────────────────
 export interface RunRemgenPilotOptions {
   readonly mode: 'dry-run' | 'live';
   readonly baselineDir: string;
@@ -1848,6 +1863,7 @@ export async function runRemgenPilot(options: RunRemgenPilotOptions): Promise<Re
   return report;
 }
 
+// ── 6. Saved-Result Audits and Replays ─────────────────────────────────────────
 export interface FitSanityCaseRow {
   readonly id: string;
   readonly bank: string;
@@ -2500,6 +2516,7 @@ async function runReplayCropsStage(options: {
   console.log(`Replay diagnostic crops written: ${written} -> ${diagCropsDir} (rawDir=${rawDir})`);
 }
 
+// ── 7. CLI Stage Dispatch ──────────────────────────────────────────────────────
 async function main(): Promise<void> {
   const { values } = parseArgs({
     options: {

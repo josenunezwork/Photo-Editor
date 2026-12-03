@@ -32,6 +32,17 @@ import { GENERAL_IMAGE_HOST_PYTHON_SHA256, prepareGeneralImageProgram } from '..
 import { GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, qualifiedGeneralImagePythonTools } from '../generalImageWorker/pythonToolContext';
 import type { GeneralImageComputeRunner } from '../generalImageWorker/service';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Inputs and Development Path Admission — Route families, manifest validation, and case packet loading.
+//   2. Grounding and Execution Counters — Reference masks, grounding atlas, and measured route dispatch.
+//   3. Placement and Mark-Replace Scoring — Placement error, write spill, encoded ink, and the mark-replace verdict.
+//   4. Perspective Replay — Perspective placement execution and output measurements.
+//   5. Default-Route Replay — Retained-raster checks, route observation, and the Ask path.
+//   6. Replay Dispatch and Legacy Cases — Direct execution and scoring for the remaining insertion families.
+//   7. Summary and CLI — Per-family summaries, rehearsal arguments, and entry-point dispatch.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+
+// ── 1. Inputs and Development Path Admission ───────────────────────────────────
 const exec = promisify(execFile);
 const digest = (data: Uint8Array) => createHash('sha256').update(data).digest('hex');
 const perspective = 'perspective-insertion';
@@ -196,6 +207,7 @@ function openPacket(packet: Buffer, item: Item, size: Size) {
     optionalMask: (name: string) => Object.hasOwn(item.layout, name) ? bytes(name, pixels) : null,
   };
 }
+// ── 2. Grounding and Execution Counters ────────────────────────────────────────
 type Packet = ReturnType<typeof openPacket>;
 
 function cropMask(mask: Uint8Array, width: number, roi?: PixelRect): Uint8Array {
@@ -313,6 +325,7 @@ function localGroundSource(source: RgbaImage, taskId: string, signal: AbortSigna
   });
 }
 
+// ── 3. Placement and Mark-Replace Scoring ──────────────────────────────────────
 function percentile95(values: number[]): number | null {
   if (!values.length) return null;
   values.sort((a, b) => a - b);
@@ -775,6 +788,7 @@ export function evaluateMarkReplaceGate(
   };
 }
 
+// ── 4. Perspective Replay ──────────────────────────────────────────────────────
 async function replayPerspective(item: Item, packet: Packet, size: Size, assetSize: Size, inspectPrefix?: string) {
   const source = packet.raster('source');
   const truth = packet.raster('truth');
@@ -906,6 +920,7 @@ async function replayPerspective(item: Item, packet: Packet, size: Size, assetSi
   }
 }
 
+// ── 5. Default-Route Replay ────────────────────────────────────────────────────
 function maxRasterDelta(a: RgbaImage, b: RgbaImage): number {
   if (a.width !== b.width || a.height !== b.height || a.data.length !== b.data.length) {
     throw new Error('Cannot compare rasters with mismatched dimensions.');
@@ -1354,6 +1369,7 @@ export async function replayDefaultRoute(
   }
 }
 
+// ── 6. Replay Dispatch and Legacy Cases ────────────────────────────────────────
 async function replay(item: Item, packet: Packet, size: Size, assetSize: Size, route: Route, inspectPrefix?: string) {
   if (route === perspective) return replayPerspective(item, packet, size, assetSize, inspectPrefix);
   if (route === 'ask-default' || route === 'catalogue-default') {
@@ -1457,6 +1473,7 @@ async function replay(item: Item, packet: Packet, size: Size, assetSize: Size, r
   }
 }
 
+// ── 7. Summary and CLI ─────────────────────────────────────────────────────────
 type Result = Awaited<ReturnType<typeof replay>>;
 type Row = Result & Pick<Item, 'id' | 'family' | 'split' | 'regime' | 'sourceSha256'> & {
   route: Route; edit?: Item['parameters']['edit'];

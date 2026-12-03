@@ -9,6 +9,11 @@ import { localMethodCatalogForArtifact } from './methodLocalCompatibility';
 
 // Only these exact source revisions retain the hashes used by existing looks and journals.
 const equivalentSourceRevisions = new Map<string, { qualified: string; equivalent: string }>([
+  ['src/lib/automation/generalImage/methodLocalRunner.ts', {
+    // Section map comments leave Look execution and admission unchanged.
+    qualified: '0218647d9393fe4a3cb861c71966aa8c488dd8b0ef4101410eebe3763c1dca22',
+    equivalent: 'aa9fb69ed2a642a9ccbb014ced6c6e5e75b1a911581ce494e628976edb95144c',
+  }],
   ['src/lib/automation/core/exactData.ts', {
     // Only delivery-gate requests opt into ignored keys. Saved Look parsers still require exact keys.
     qualified: '6c9ca8157f82efa0ea6c45b60ebac85d3a3decc0c61e9bd7595fd8d8480e96fd',
