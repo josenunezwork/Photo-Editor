@@ -80,3 +80,5 @@ One P02 default-route request, hard cap $0.50 enforced by the existing evaluator
 
 The scheduler command pins the final receipt commit and calls `.tmp/p02keep/benchmark.sh` directly. Its exit trap copies the entire output/raw responses to `~/.gimpshop-tools/paid-receipts/p02keep/p02keep-live/` with `cp -cR`. Final READY/BLOCKED awaits that result and review; this report intentionally remains BLOCKED meanwhile.
 
+
+Initial scheduler job `18ca45d92e6a4e33bd9e9a528d67093c` exited 2 at the clean pinned-worktree check because submission supplied the wrong full revision. No output bundle was created, and neither the keys launcher nor provider execution was reached; the corrected submission reads HEAD directly from Git. This is a launcher correction, not a second live request.
