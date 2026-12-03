@@ -711,6 +711,7 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     // say WHICH family moved the aggregate.
     expect(emittedRootFor('agent-run')).toBe('agent-lazy');
     expect(emittedRootFor('agent-run-contracts')).toBe('agent-lazy');
+    expect(emittedRootFor('agent-ask-export')).toBe('agent-lazy');
     expect(emittedRootFor('agent-brief')).toBe('agent-brief-lazy');
     expect(emittedRootFor('agent-learn')).toBe('agent-learn-lazy');
     expect(emittedRootFor('design-delivery')).toBe('design-delivery-lazy');
@@ -1074,7 +1075,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/layerProgramCopy.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/localFrameRequest.ts': ['agent-run', 'agent-image-task'],
   'src/lib/automation/generalImage/logoPlacement.ts': ['agent-image-kernels', 'agent-image-task'],
-  'src/lib/automation/generalImage/logoPlacementCopy.ts': ['agent-image-kernels', 'agent-image-task'],
+  'src/lib/automation/generalImage/logoPlacementCopy.ts': ['agent-run-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/markCollarRepair.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/markedSpotHeal.ts': ['agent-ask-draft', 'agent-image-task'],
   'src/lib/automation/generalImage/markedSpotHealContract.ts': ['AutomationRoot', 'agent-image-task'],
@@ -1123,6 +1124,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/nativeRoiExecution.ts': ['agent-image-kernels', 'agent-image-task'],
   'src/lib/automation/generalImage/neutralOverlayGrounding.ts': ['agent-image-kernels', 'agent-image-task'],
   'src/lib/automation/generalImage/operationRemoval.ts': ['agent-pixel-math', 'agent-image-task'],
+  'src/lib/automation/generalImage/overlayBridgeClosure.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/overlayStrokeFootprint.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/paidPatchPrompt.ts': ['agent-image-kernels', 'agent-image-task'],
   'src/lib/automation/generalImage/partialApplicationDiagnostics.ts': ['agent-pixel-math', 'agent-image-task'],
@@ -1151,6 +1153,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/sources/silhouetteFacetPartition.ts': ['agent-image-kernels', 'agent-image-task'],
   'src/lib/automation/generalImage/sources/types.ts': ['agent-image-kernels', 'agent-image-task'],
   'src/lib/automation/generalImage/structuralLineProtection.ts': ['agent-image-kernels', 'agent-image-task'],
+  'src/lib/automation/generalImage/structuralRemovalFill.ts': ['agent-pixel-math', 'agent-image-task'],
   'src/lib/automation/generalImage/surfaceQuadDetect.ts': ['agent-image-kernels', 'agent-image-task'],
   'src/lib/automation/generalImage/surgicalRepair.ts': ['agent-image-kernels', 'agent-image-task'],
   'src/lib/automation/generalImage/targetColorResolver.ts': ['agent-image-kernels', 'agent-image-task'],
@@ -1239,11 +1242,13 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/creative/partner/askCanvasExtension.ts': ['canvas-extension', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/askSetCompare.ts': ['ask-set-compare', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/askSetProgress.ts': ['agent-ask-set', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/askSetProjectLookCopy.ts': ['agent-run', 'agent-run-contracts'],
+  'src/ui/automation/agentRun/creative/partner/askSetProjectLookCopy.ts': ['agent-run-contracts', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/askSetProjectRevert.ts': ['agent-ask-set', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/askSetRecipe.ts': ['agent-ask-replay', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/askSetStorage.ts': ['agent-ask-set', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/askSetToProjectLook.ts': ['agent-ask-set', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/host/AskProjectExport.tsx': ['agent-ask-export', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/host/askProjectExportFile.ts': ['agent-ask-export', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/regions/reviewed-areas-lazy/ReviewedAreasReview.tsx': ['agent-reviewed-areas', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/regions/reviewed-areas-lazy/reviewedAreaPreview.ts': ['agent-reviewed-areas', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/useAskSetController.ts': ['agent-ask-set', 'agent-run'],
@@ -1807,8 +1812,8 @@ describe('vite.config.ts worker-build output route', () => {
     { command: 'build', mode: 'production' },
   ).worker?.rollupOptions?.output ?? {};
 
-  it('keeps overlay measurement in the pixel worker’s numerical dependency graph', () => {
-    for (const file of ['overlayStrokeFootprint']) {
+  it('keeps overlay measurement and matte helpers in the pixel worker’s numerical dependency graph', () => {
+    for (const file of ['overlayStrokeFootprint', 'overlayBridgeClosure', 'structuralRemovalFill']) {
       expect(manualChunkForPinnedSource(`/project/src/lib/automation/generalImage/${file}.ts`)).toBe('agent-pixel-math');
     }
   });

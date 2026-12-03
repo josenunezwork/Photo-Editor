@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { adaptResolveMatteForRunner } from '@/automationRuntime/generalImage/layerProgramFlow';
 import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from './layerProgramKeep';
+import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from './layerProgramCopy';
 import { createLayerRenderCache, executeLayerProgram } from './layerProgramRunner';
 import type { Layer, LayerProgram, MatteExpr, PartAtlas, PartRef, PixelRect, Raster, RgbCrop } from './layerProgramTypes';
 import {
   collectMatteRefs,
+  backdropBridgeWriteScope,
   compositeThroughMatte,
   computeHolesOf,
   computeRing,
@@ -114,8 +116,18 @@ describe('backdrop protection during program execution', () => {
 
   it.each(['person', 'hardware'])('does not use %s as removal evidence or bridge across its pixels', async kind => {
     const baseline = await execute(atlasWith(carved, 1));
-    const onlyExcluded = await execute(atlasWith(carved, 1, kind), [removal, fill]);
-    expect(onlyExcluded.raster.data).toEqual(baseline.raster.data);
+    const atlas = atlasWith(carved, 1, kind);
+    const program: LayerProgram = {
+      programId: 'excluded-evidence', sourceSha256: '0'.repeat(64), steerEpoch: 0, queries: [],
+      pre: [removal, fill], reframe: null, post: [], intent: [], attempts: [],
+    };
+    expect(backdropBridgeWriteScope(program, fill, atlas)).toBeUndefined();
+    if (kind === 'person') {
+      await expect(execute(atlas, [removal, fill])).rejects.toThrow(COPY.localPersonRemovalRefused);
+    } else {
+      const onlyExcluded = await execute(atlas, [removal, fill]);
+      expect(onlyExcluded.raster.data).toEqual(baseline.raster.data);
+    }
     const adjacent = await execute(atlasWith(carved, 1, 'text', kind));
     expect(adjacent.raster.data).toEqual(baseline.raster.data);
   });

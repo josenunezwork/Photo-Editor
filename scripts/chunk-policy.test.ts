@@ -52,6 +52,7 @@ describe('isAgentRunOnDemandChunkName', () => {
       'agent-reviewed-areas',
       'agent-ask-draft',
       'agent-ask-replay',
+      'agent-ask-export',
       'agent-preparation-shared',
       'agent-pixel-math',
       'agent-set-pixels',

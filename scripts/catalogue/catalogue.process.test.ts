@@ -319,8 +319,10 @@ it('conducts six survey listings through actual shipped stages, with corruption,
   });
   const corrupt = a.rows.find(row => row.sourceImage.endsWith('SKU-020__03.png'))!;
   expect(corrupt.status).toBe('error');
-  expect(corrupt.exceptions[0]?.stage).toBe('marketplace');
-  expect(corrupt.exceptions[0]?.evidence).toBeTruthy();
+  expect(corrupt.exceptions).toEqual(expect.arrayContaining([
+    expect.objectContaining({ stage: 'qc', reason: 'source-mark-check-unavailable', blocking: true, evidence: expect.anything() }),
+    expect.objectContaining({ stage: 'marketplace', blocking: true, evidence: expect.anything() }),
+  ]));
   const details = JSON.parse(await readFile(join(first, 'summary.json'), 'utf8')) as { errors: number; rows: { imageId: string; elapsedMs: number; reasons: unknown[]; nextStep: string }[] };
   expect(details.errors).toBe(1);
   expect(details.rows).toHaveLength(a.rows.length);

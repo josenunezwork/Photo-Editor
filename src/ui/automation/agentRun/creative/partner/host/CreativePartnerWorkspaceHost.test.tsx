@@ -65,7 +65,7 @@ const actions = vi.hoisted(() => ({ createCreativePartnerSession: vi.fn(), openF
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useCanvasActions: () => actions }));
 vi.mock('@/ui/automation/agentRun/generalImage/GeneralImageTaskHost', () => ({
   GeneralImageTaskHost: ({ initialGoal, express, revealAddress, reviewBeforeSend, onComplete, continueGoal }: GeneralImageTaskHostProps) =>
-    <div data-testid="engine-task" data-continue-goal={continueGoal ? JSON.stringify(continueGoal) : ""} data-express={String(!!express)} data-reveal-address={String(!!revealAddress)} data-review-before-send={String(!!reviewBeforeSend)}>{initialGoal}{engineEntry.exposeKeep ? <button onClick={() => {
+    <div data-testid="engine-task" data-continue-goal={continueGoal ? JSON.stringify(continueGoal) : ''} data-express={String(!!express)} data-reveal-address={String(!!revealAddress)} data-review-before-send={String(!!reviewBeforeSend)}>{initialGoal}{engineEntry.exposeKeep ? <button onClick={() => {
       const history = useEditorStore.getState().history;
       const before = { undo: [...history.undoStack], redo: [...history.redoStack] };
       commitAskTestLayer();

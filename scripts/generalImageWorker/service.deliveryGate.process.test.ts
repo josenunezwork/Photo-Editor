@@ -243,9 +243,15 @@ describe('delivery gate HTTP capability', () => {
     }));
     const client = new AbortController();
     if (timeout) {
+      // Expire the client deadline after the worker enters preparation, even when HTTP is slow.
+      const deadline = new AbortController();
+      const timeoutSignal = vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(deadline.signal);
       const gate = createGeneralImageWorkerDeliveryGate(worker, { timeoutMs: 20 });
       const pending = gate({ pixels: source } as GeneralImageCandidate, { taskId: 'task', intentEpoch: 0, source: liveTask().asset, target: null, signal: client.signal });
+      expect(timeoutSignal).toHaveBeenCalledWith(20);
+      timeoutSignal.mockRestore();
       await entered;
+      deadline.abort(new DOMException('Delivery gate deadline expired', 'TimeoutError'));
       expect(await pending).toMatchObject({ pass: false });
     } else {
       const pending = worker.prepareDeliveryGate!(prepare, client.signal);

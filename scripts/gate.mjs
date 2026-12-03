@@ -322,10 +322,16 @@ export function invokedScriptReferences(root = ROOT) {
   const names = new Set();
   const isTest = (/** @type {string} */ file) => /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(file);
   const listed = (/** @type {string} */ folder) => existsSync(resolve(root, folder)) ? listFiles(root, folder) : [];
+  const testSources = existsSync(resolve(root, 'tests'))
+    ? readdirSync(resolve(root, 'tests'), { withFileTypes: true }).flatMap(entry => {
+      if (entry.name === 'fixtures') return [];
+      const path = `tests/${entry.name}`;
+      return entry.isDirectory() ? listFiles(root, path) : entry.isFile() ? [path] : [];
+    }) : [];
   const sources = [
     ...readdirSync(root).filter(name => /^(?:vitest|vite)[\w.-]*\.[cm]?[jt]s$/.test(name)),
     ...listed('scripts').filter(file => isTest(file) || /^scripts\/(?:gate|refresh-pins)[.-]/.test(file)),
-    ...listed('tests'), ...listed('src').filter(file => isTest(file) || file.startsWith('src/test/')),
+    ...testSources, ...listed('src').filter(file => isTest(file) || file.startsWith('src/test/')),
   ].filter(file => /\.[cm]?[jt]sx?$/.test(file));
   for (const file of sources) for (const name of npmScriptReferences(readFileSync(resolve(root, file), 'utf8'))) names.add(name);
   return names;

@@ -504,6 +504,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-pixel-math', match: 'exact', path: 'src/lib/automation/generalImage/markCollarRepair.ts' },
   { chunk: 'agent-pixel-math', match: 'exact', path: 'src/lib/automation/generalImage/matteWriteScope.ts' },
   { chunk: 'agent-pixel-math', match: 'exact', path: 'src/lib/automation/generalImage/matteExpr.ts' },
+  { chunk: 'agent-pixel-math', match: 'exact', path: 'src/lib/automation/generalImage/overlayBridgeClosure.ts' },
+  { chunk: 'agent-pixel-math', match: 'exact', path: 'src/lib/automation/generalImage/structuralRemovalFill.ts' },
   { chunk: 'agent-pixel-math', match: 'exact', path: 'src/lib/automation/generalImage/framing.ts' },
   { chunk: 'agent-pixel-math', match: 'exact', path: 'src/lib/automation/generalImage/operationRemoval.ts' },
   { chunk: 'agent-pixel-math', match: 'exact', path: 'src/lib/automation/generalImage/groundingConfirmation.ts' },
@@ -518,7 +520,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/lib/automation/generalImage/generativeHallucination.ts',
     'src/lib/automation/generalImage/layerProgramAdjustments.ts',
     'src/lib/automation/generalImage/logoPlacement.ts',
-    'src/lib/automation/generalImage/logoPlacementCopy.ts',
     'src/lib/automation/generalImage/matteEdge.ts',
     'src/lib/automation/generalImage/nativeMarkGrounding.ts',
     'src/lib/automation/generalImage/nativeMaskReplay.ts',
@@ -545,6 +546,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/lib/automation/generalImage/targetColorResolver.ts',
     'src/lib/automation/generalImage/throughInkHardware.ts',
   ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'agent-image-kernels', match: 'exact', path })),
+  // Project review reads this copy at module scope. A separate chunk orders it after the kernel constants.
+  { chunk: 'agent-run-contracts', match: 'exact', path: 'src/lib/automation/generalImage/logoPlacementCopy.ts' },
   { chunk: 'agent-ask-draft', match: 'exact', path: 'src/ui/canvas/agent/askMarkedSpotCanvas.ts' },
   { chunk: 'agent-ask-draft', match: 'exact', path: 'src/lib/automation/generalImage/markedSpotHeal.ts' },
   { chunk: 'agent-ask-draft', match: 'exact', path: 'src/ui/automation/agentRun/generalImage/GeneralImageWorkerCaps.tsx' },
@@ -562,6 +565,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskSetRuntime.tsx' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/useAskSetController.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskSetReviewSurface.tsx' },
+  { chunk: 'agent-run-contracts', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetProjectLookCopy.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetProgress.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetStorage.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetProjectRevert.ts' },
@@ -1209,6 +1213,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // Draft-only controls load when Ask has a draft, after the workspace opens.
   { chunk: 'agent-ask-draft', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskStrength.tsx' },
   { chunk: 'agent-ask-draft', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskBeforePreview.tsx' },
+  // The workspace imports project export only after a matching request.
+  { chunk: 'agent-ask-export', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/host/AskProjectExport.tsx' },
+  { chunk: 'agent-ask-export', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/host/askProjectExportFile.ts' },
   // Ask renders these controls and reads their state before the image task is opened.
   // Colocate these dependencies so mounting Ask does not load the image task.
   ...([
@@ -1339,7 +1346,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // cycle without adding an editor boot dependency or a new on-demand root.
   { chunk: 'agent-run-contracts', match: 'exact', path: 'src/lib/automation/agent/run/agentRunLimits.ts' },
   { chunk: 'agent-run-contracts', match: 'exact', path: 'src/lib/automation/agent/capability/agentToolNames.ts' },
-  { chunk: 'agent-run-contracts', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetProjectLookCopy.ts' },
   // cr-bytes B4: with the automation runtime and the minted-step replayer
   // reaching it through `await import()`, every remaining static importer of
   // the exact-store command graph is an `agent-lazy/` chunk — but Rollup, left
