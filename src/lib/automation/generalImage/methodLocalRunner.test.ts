@@ -4402,4 +4402,33 @@ describe('per-foot Look contact', () => {
       expect(contact, `foot at ${left}`).toBeGreaterThan(0);
     }
   });
+
+  it('keeps the shadow of a detached part that rests between the feet', async () => {
+    const width = 440, height = 500;
+    const source = product(width, height);
+    source.rgba.fill(0);
+    const feet = [[50, 70, 440], [150, 170, 425], [250, 270, 405], [350, 370, 390]];
+    for (let y = 40; y <= 440; y++) for (let x = 50; x < 370; x++) {
+      const detached = x >= 95 && x <= 104 && y >= 428;
+      if (y <= 340 || detached || feet.some(([left, right, bottom]) => x >= left! && x < right! && y <= bottom!)) {
+        source.rgba.set([70, 90, 110, 255], (y * width + x) * 4);
+      }
+    }
+    // A faint strap joins the part to the first foot, so it is one object but its own solid component.
+    for (let x = 70; x < 95; x++) source.rgba.set([70, 90, 110, 90], (434 * width + x) * 4);
+    const method = await whiteMethod();
+    Object.assign(method.artifact.targetProfile, { width, height, shadow: 'add' });
+    Object.assign(method.artifact.helpers.find(h => h.op === 'shadow')!, { preserve: false });
+    const result = await runLocalMethod(method, source);
+    if (result.status !== 'checks-passed') throw new Error(JSON.stringify(result.receipt.failures));
+    const { shadowAlpha, transform, preview } = result.candidate;
+    let beneath = 0;
+    const y0 = Math.ceil(441 * transform.scale + transform.translateY);
+    for (let y = y0; y < y0 + 4; y++) {
+      for (let x = Math.ceil(95 * transform.scale + transform.translateX); x < Math.floor(105 * transform.scale + transform.translateX); x++) {
+        if (shadowAlpha?.[y * preview.width + x]) beneath++;
+      }
+    }
+    expect(beneath).toBeGreaterThan(0);
+  });
 });

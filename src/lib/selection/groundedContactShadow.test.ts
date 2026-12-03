@@ -36,6 +36,17 @@ describe('grounded support tracing', () => {
     expect(result.multiSupportComponents).toBe(1);
     expect([...result.byComponentId.values()][0]!.segments.map(s => s.bottom)).toEqual([97, 97]);
   });
+  it('needs the raised span to stand between two kept supports', () => {
+    // A notch beside the base is dropped evidence; the two kept spans are one base with a small step.
+    const width = 140, height = 230, alpha = new Float32Array(width * height);
+    const bottoms = [100, 80, 110, 200, 203];
+    for (let x = 10; x < 130; x++) for (let y = 10; y <= bottoms[Math.floor((x - 10) / 24)]!; y++) alpha[y * width + x] = 1;
+    const result = traceAlphaBaseSupports(alpha, width, height);
+    const support = [...result.byComponentId.values()][0]!;
+    expect(support.segments.length).toBe(2);
+    expect(support.rejectedBridges).toBeGreaterThan(0);
+    expect(result.multiSupportComponents).toBe(0);
+  });
   it('integrates the horizontal Gaussian symmetrically', () => {
     expect(erfApprox(0)).toBeCloseTo(0, 7);
     expect(Math.abs(erfApprox(1) - 0.84270079)).toBeLessThan(1.5e-7);

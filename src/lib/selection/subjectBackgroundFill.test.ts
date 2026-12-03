@@ -626,6 +626,73 @@ describe('per-foot rebuilt contact', () => {
   });
 });
 
+describe('per-foot rebuilt contact boundaries', () => {
+  const legged = (width: number, height: number, feet: readonly (readonly [number, number, number])[], railBottom: number,
+    footBottomAt: (foot: readonly [number, number, number], x: number) => number = foot => foot[2]) => {
+    const alpha = new Float32Array(width * height);
+    const left = feet[0]![0], right = feet[feet.length - 1]![1];
+    for (let x = left; x < right; x++) {
+      const foot = feet.find(([a, z]) => x >= a && x < z);
+      const bottom = foot ? footBottomAt(foot, x) : railBottom;
+      for (let y = 40; y <= bottom; y++) alpha[y * width + x] = 1;
+    }
+    return alpha;
+  };
+
+  it('keeps the floor midway between close feet clear', () => {
+    const width = 300, height = 500;
+    const feet = [[60, 80, 440], [110, 130, 440], [160, 180, 440]] as const;
+    const alpha = legged(width, height, feet, 400);
+    const stats = { multiSupportComponents: 0 };
+    const field = buildRebuiltShadowField(alpha, width, height, 1, true, stats);
+    expect(stats.multiSupportComponents).toBe(1);
+    for (const middle of [95, 145]) {
+      for (let y = 0; y < height; y++) expect(field[y * width + middle], `x ${middle} y ${y}`).toBe(0);
+    }
+  });
+
+  it('lays the shadow beside a rounded foot on the floor, not up its side', () => {
+    const width = 440, height = 500;
+    const feet = [[50, 70, 440], [150, 170, 425], [250, 270, 405], [350, 370, 390]] as const;
+    // Each foot is lowest at its centre and rises seven pixels toward its edges, as a turned or receding foot does.
+    const alpha = legged(width, height, feet, 340, ([a, z, bottom], x) => bottom - Math.round(7 * Math.abs(x + 0.5 - (a + z) / 2) / ((z - a) / 2)));
+    const stats = { multiSupportComponents: 0 };
+    const field = buildRebuiltShadowField(alpha, width, height, 1, true, stats);
+    expect(stats.multiSupportComponents).toBe(1);
+    let raised = 0;
+    for (const [a, z, bottom] of feet) {
+      for (let x = 0; x < width; x++) {
+        if (x >= a && x < z) continue;
+        const nearest = feet.reduce((best, foot) => Math.min(best, Math.abs(x - foot[0]), Math.abs(x - (foot[1] - 1))), Infinity);
+        if (nearest !== Math.min(Math.abs(x - a), Math.abs(x - (z - 1)))) continue;
+        for (let y = 0; y < bottom - 3; y++) if (field[y * width + x]! > 0) raised++;
+      }
+    }
+    expect(raised).toBe(0);
+  });
+
+  it('gives a detached part beside the feet the shadow it has on its own', () => {
+    const width = 440, height = 500;
+    const feet = [[50, 70, 440], [150, 170, 425], [250, 270, 405], [350, 370, 390]] as const;
+    const base = legged(width, height, feet, 340);
+    // A separate cabinet standing just right of the last foot; it is taller, so it is met first in scan order.
+    const block = new Float32Array(width * height);
+    for (let y = 20; y <= 392; y++) for (let x = 375; x < 420; x++) block[y * width + x] = 1;
+    const both = Float32Array.from(base, (value, i) => Math.max(value, block[i]!));
+    const together = buildRebuiltShadowField(both, width, height, 1, true);
+    const alone = buildRebuiltShadowField(block, width, height, 1, true);
+    const legs = buildRebuiltShadowField(base, width, height, 1, true);
+    let overlap = 0;
+    for (let i = 0; i < together.length; i++) {
+      // Each part on its own would also shade where the other part stands; those pixels are product here.
+      if (both[i]! >= 0.5) continue;
+      if (alone[i]! > 0 && legs[i]! > 0) overlap++;
+      expect(together[i], `pixel ${i}`).toBe(Math.max(alone[i]!, legs[i]!));
+    }
+    expect(overlap).toBeGreaterThan(0);
+  });
+});
+
 // Frozen arithmetic from 9726d017c proves that single-support shadows keep their exact pixels.
 function baselineShadowField(
   alpha: Float32Array,
