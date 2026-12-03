@@ -1,6 +1,7 @@
+import { readFileSync, realpathSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
-import type { LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramContract';
+import { parseGeneralImageLayerProgramContext, parseLayerProgram, type LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramContract';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
 import { GENERAL_IMAGE_DONOR_PHASE_REFUSAL } from '@/lib/automation/generalImage/layerSourceProtocol';
 import type {
@@ -95,6 +96,211 @@ const baseScene: LayerProgramWireScene = {
     { pick: 2, id: 'badge', kind: 'mark', label: 'Corner badge', box: { left: 7187, top: 7187, right: 9375, bottom: 9375 }, reliable: true },
   ],
 };
+
+const protectPlan = {
+  kind: 'layer-program-plan',
+  queries: [
+    { id: 'mark', query: { kind: 'find', noun: 'sticker', count: 'one' } },
+    { id: 'hardware', query: { kind: 'find', noun: 'metal door fittings excluding the stickers', count: 'all' } },
+  ],
+  intent: [{ id: 'i-edit', layerId: 'edit', say: 'Fill the sticker area and preserve the fittings.' }],
+  pre: [{ id: 'edit', kind: 'patch', where: { part: 'mark' }, protect: { part: 'hardware' }, source: { fill: [80, 80, 80] }, detail: 'none' }],
+  reframe: null, post: [], summary: 'Fill the sticker area.',
+} as const;
+
+describe('Turn-1 protect grounding repair', () => {
+  it.each([
+    ['rephrase', 2, 'completed'],
+    ['rename', 2, 'completed'],
+    ['drop protect', 2, 'cannot-meet'],
+    ['change write scope', 2, 'cannot-meet'],
+    ['widen query scope', 2, 'cannot-meet'],
+    ['still missing', 2, 'cannot-meet'],
+    ['becomes ambiguous', 2, 'cannot-meet'],
+    ['introduce paid source', 2, 'cannot-meet'],
+    ['repair budget exhausted', 2, 'cannot-meet'],
+    ['protect ambiguous', 1, 'cannot-meet'],
+    ['missing target', 1, 'cannot-meet'],
+    ['both missing', 1, 'cannot-meet'],
+    ['already grounded', 1, 'completed'],
+  ])('%s uses %i planner turns and ends %s', async (scenario, calls, status) => {
+    const source = makeSolidRaster(64, 64, 120, 120, 120);
+    const tag = makeBoxMask(64, 64, 23, 14, 28, 21);
+    const mark = makeBoxMask(64, 64, 11, 8, 29, 22);
+    const atlas = {
+      ...makeAtlas(64, 64, { mark, hardware: tag, 'door-fittings': tag }, {}),
+      listParts: () => ['mark', 'hardware'],
+    };
+    const propose = vi.fn<import('./layerProgramFlow').LayerProgramFlowInput['propose']>(async context => {
+      if (context.mode === 'plan') return protectPlan;
+      expect(context.mode).toBe('repair');
+      if (scenario === 'repair budget exhausted') throw new ModelAdmissionError('No repair calls remain.', 'repair-limit');
+      expect(parseGeneralImageLayerProgramContext(context)).not.toBeNull();
+      expect(context.repair?.doubt.note).toContain('Could not find the requested part.');
+      expect(context.repair?.doubt.note).toMatch(/120.*excluding/);
+      expect(context.refusedRungs).toContain('source:generative');
+      const { protect: _protect, ...layer } = protectPlan.pre[0];
+      const part = scenario === 'rename' ? 'door-fittings' : 'hardware';
+      return {
+        kind: 'layer-program-repair', targetLayerId: 'edit',
+        queries: [{ id: part, query: { ...protectPlan.queries[1].query, noun: 'metal door fittings',
+          ...(scenario === 'widen query scope' ? { count: 'one' as const } : {}) } }],
+        replacementLayers: [{
+          ...layer,
+          ...(scenario === 'drop protect' ? {} : { protect: { part } }),
+          ...(scenario === 'change write scope' ? { where: { part: 'whole-photo' } } : {}),
+          ...(scenario === 'introduce paid source' ? { source: { generative: { prompt: 'Replace the area.' } } } : {}),
+        }],
+        reframe: null, summary: 'Find the fittings.',
+      };
+    });
+    const execute = vi.fn(runSource);
+    const onDraft = vi.fn();
+    const missingReason = 'Could not find the requested part.';
+    const outcome = await runLayerProgramFlow({
+      programId: 'protect-repair', sourceSha256: 'a'.repeat(64), workingSource: source, scene: baseScene,
+      atlas, pace: 'until-complete', sharePreviews: false, imageServicesAllowed: scenario === 'introduce paid source',
+      steerEpoch: 0, isSteerEpochCurrent: () => true, signal: new AbortController().signal,
+      propose, onDraft, runSource: execute,
+      groundQuery: (entry, signal) => {
+        const noun = 'noun' in entry.query ? entry.query.noun : '';
+        const originalProtect = entry.id === 'hardware' && noun.includes('excluding');
+        if ((scenario === 'protect ambiguous' && originalProtect)
+          || (scenario === 'becomes ambiguous' && !originalProtect && entry.id === 'hardware')) {
+          return { kind: 'ambiguous', id: entry.id, query: entry.query, noun, candidates: [] };
+        }
+        if ((entry.id === 'mark' && (scenario === 'missing target' || scenario === 'both missing'))
+          || (originalProtect && scenario !== 'already grounded' && scenario !== 'missing target')
+          || (entry.id === 'hardware' && scenario === 'still missing')) {
+          return { kind: 'missing', id: entry.id, query: entry.query, noun, reason: missingReason };
+        }
+        return okGroundQuery(entry, signal);
+      },
+      review: async () => ({ state: 'clean', doubts: [] }),
+    });
+    expect(propose.mock.calls.map(([context]) => context.mode)).toEqual(calls === 2 ? ['plan', 'repair'] : ['plan']);
+    expect(outcome).toMatchObject({ status, modelCalls: calls, repairSteps: calls - 1 });
+    if (status === 'cannot-meet') {
+      expect(outcome).toMatchObject({ groundingUnresolved: true, execution: null, verdict: { state: 'partial' } });
+      if (calls === 2) expect(outcome).toMatchObject({ reason: missingReason, program: { queries: protectPlan.queries } });
+      expect(execute).not.toHaveBeenCalled();
+      expect(onDraft).not.toHaveBeenCalled();
+    } else {
+      expect(outcome).toMatchObject({ execution: { raster: expect.anything() } });
+      expect(execute).toHaveBeenCalled();
+      if (outcome.status !== 'completed') throw new Error('Expected a completed draft.');
+      expect(outcome.execution.raster.data).toEqual(paintBox(
+        paintBox(source, 11, 8, 29, 22, 80, 80, 80), 23, 14, 28, 21, 120, 120, 120,
+      ).data);
+    }
+  });
+});
+
+const c08ReplayPath = process.env.G5GROUND_C08_REPLAY;
+describe.runIf(Boolean(c08ReplayPath))('C08 B1 saved protect grounding replay', () => {
+  it.each(['direct', 'rephrase', 'rename', 'drop', 'partial'] as const)('%s', async variant => {
+    const path = c08ReplayPath!;
+    if (/holdout|heldout/iu.test(path) || !path.endsWith('/C08-4286d2668e812a75/programs/1.json')) {
+      throw new Error('Expected the named development capture.');
+    }
+    const physicalPath = realpathSync(path);
+    if (/holdout|heldout/iu.test(physicalPath)) throw new Error('Expected a development capture.');
+    const captured = parseLayerProgram(JSON.parse(readFileSync(physicalPath, 'utf8')));
+    if (!captured) throw new Error('Saved C08 program is invalid.');
+    const protection = captured.queries.find(entry => entry.id === 'tag-glyphs')?.query;
+    if (protection?.kind !== 'find') throw new Error('Saved C08 has no protect find.');
+    expect(protection.noun).toHaveLength(120);
+    expect(protection.noun).toContain('excluding');
+    expect(captured.pre.map(layer => layer.protect)).toEqual(Array(3).fill({ part: 'tag-glyphs' }));
+    const shortNoun = 'black numbered tags';
+    const part = variant === 'rename' ? 'numbered-tags' : 'tag-glyphs';
+    const repairedQuery = { id: part, query: { ...protection, noun: shortNoun } };
+    const secondProtect = { id: 'other-tags', query: { ...protection, noun: 'parcel labels excluding the printing' } };
+    const size = { width: 100, height: 100 };
+    const nativeSize = { width: 200, height: 200 };
+    const marks = [[37, 24, 70, 33], [39, 36, 68, 46], [33, 49, 74, 59]] as const;
+    const tags = [[46, 26, 51, 29], [46, 39, 51, 43], [46, 51, 51, 55]] as const;
+    const raster = (scale: number, value: number) => {
+      let image = makeSolidRaster(100 * scale, 100 * scale, 210, 210, 210);
+      for (const [x0, y0, x1, y1] of marks) image = paintBox(image, x0 * scale, y0 * scale, x1 * scale, y1 * scale, value, value, value);
+      for (const [x0, y0, x1, y1] of tags) image = paintBox(image, x0 * scale, y0 * scale, x1 * scale, y1 * scale, 37, 37, 37);
+      return image;
+    };
+    const source = raster(1, 90);
+    const native = raster(2, 90);
+    const markMasks = marks.map(([x0, y0, x1, y1]) => makeBoxMask(100, 100, x0, y0, x1, y1));
+    const tagMasks = tags.map(([x0, y0, x1, y1]) => makeBoxMask(100, 100, x0, y0, x1, y1));
+    const protectMask = markMasks[0]!.map((_value, i) => tagMasks.some(mask => mask[i] === 255) ? 255 : 0);
+    const masks = new Map([
+      ...captured.queries.slice(0, 3).map((entry, index) => [entry.id, markMasks[index]!] as const),
+      ['tag-glyphs', protectMask] as const,
+    ]);
+    const atlas: PartAtlas = {
+      workingSize: size, nativeSize,
+      listPicks: () => [1],
+      listParts: () => [...masks.keys()],
+      isReliable: ref => 'pick' in ref || masks.has(ref.part),
+      getMask(ref, grid, roi) {
+        const output = grid === 'working' ? size : nativeSize;
+        const mask = 'pick' in ref ? new Uint8Array(10_000).fill(255) : masks.get(ref.part);
+        return mask ? projectWriteScope(mask, size, output, roi ?? { x: 0, y: 0, ...output }) : null;
+      },
+    };
+    const propose = vi.fn<import('./layerProgramFlow').LayerProgramFlowInput['propose']>(async context => {
+      if (context.mode === 'plan') {
+        return {
+          kind: 'layer-program-plan', intent: captured.intent, reframe: captured.reframe, post: captured.post, summary: 'Replay.',
+          pre: captured.pre.map((layer, i) => variant === 'partial' && i === 2 ? { ...layer, protect: { part: 'other-tags' } } : layer),
+          queries: variant === 'partial' ? [...captured.queries, secondProtect]
+            : captured.queries.map(entry => variant === 'direct' && entry.id === part ? repairedQuery : entry),
+        };
+      }
+      expect(context.mode).toBe('repair');
+      expect(parseGeneralImageLayerProgramContext(context)).not.toBeNull();
+      expect(context.repair).toMatchObject({ targetLayerId: 'custom', frozenLayerIds: [], replayLayerIds: ['colors', 'available'] });
+      const { protect: _protect, ...target } = captured.pre[0]!;
+      return {
+        kind: 'layer-program-repair', targetLayerId: 'custom', reframe: null, summary: 'Find the numbered tags.',
+        queries: variant === 'partial' ? [repairedQuery, { ...secondProtect, query: { ...secondProtect.query, noun: 'parcel labels' } }] : [repairedQuery],
+        replacementLayers: [{ ...target, ...(variant === 'drop' ? {} : { protect: { part } }) }],
+      };
+    });
+    const execute = vi.fn<RunSourceFn>((operation, crop) => {
+      expect(operation).not.toHaveProperty('generative');
+      return { ...crop, data: crop.data.map((_value, i) => i % 4 === 3 ? 255 : 210) };
+    });
+    const outcome = await runLayerProgramFlow({
+      programId: captured.programId, sourceSha256: captured.sourceSha256, steerEpoch: captured.steerEpoch,
+      workingSource: source, nativeSource: native, scene: { ...baseScene, working: size, native: nativeSize, markRemoval: true },
+      atlas, pace: 'until-complete', sharePreviews: false, imageServicesAllowed: false,
+      isSteerEpochCurrent: () => true, signal: new AbortController().signal, propose, runSource: execute,
+      review: async () => ({ state: 'clean', doubts: [] }),
+      groundQuery: (entry, signal) => {
+        const noun = 'noun' in entry.query ? entry.query.noun : '';
+        if (noun.length >= 120 || /excluding|parcel labels/iu.test(noun)) {
+          return { kind: 'missing', id: entry.id, query: entry.query, noun, reason: 'No numbered tags found.' };
+        }
+        if (noun === shortNoun) masks.set(entry.id, protectMask);
+        return okGroundQuery(entry, signal);
+      },
+    });
+    expect(propose.mock.calls.map(([context]) => context.mode)).toEqual(variant === 'direct' ? ['plan'] : ['plan', 'repair']);
+    expect(outcome).toMatchObject({ modelCalls: variant === 'direct' ? 1 : 2, repairSteps: variant === 'direct' ? 0 : 1 });
+    if (variant === 'drop' || variant === 'partial') {
+      expect(outcome).toMatchObject({ status: 'cannot-meet', groundingUnresolved: true, execution: null, reason: 'No numbered tags found.' });
+      expect(execute).not.toHaveBeenCalled();
+    } else {
+      if (outcome.status !== 'completed') throw new Error(`Expected delivery, got ${outcome.status}.`);
+      expect(outcome.execution.traces.map(trace => trace.layerId)).toEqual(['custom', 'colors', 'available']);
+      expect(outcome.program.pre.map(layer => layer.protect)).toEqual(Array(3).fill({ part }));
+      expect(outcome.program.queries.map(entry => entry.id)).toEqual(['custom-ink', 'colors-ink', 'available-ink', part]);
+      expect(Buffer.from(outcome.execution.raster.data).equals(raster(1, 210).data)).toBe(true);
+      const steps = buildLayerProgramOperationRaster(outcome.execution).programSteps!;
+      const kept = renderLayerProgramPublication(native, steps).after;
+      expect(Buffer.from(kept.data).equals(raster(2, 210).data)).toBe(true);
+    }
+  });
+});
 
 it.each([[9, 10], [31, 34], [33, 34]])('keeps scene ambiguity with picks %i and %i', async (first, second) => {
   const pixels = operationTestPhoto(true);
