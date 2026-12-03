@@ -91,6 +91,14 @@ There is no fresh provider return, no opacity verdict, and no accepted draft. Se
 
 Permanent archives are /Users/josenunez/.gimpshop-tools/paid-receipts/openaialpha2/live.TQgi49 and live.yGb8uJ. Prelive logs and the corrected diagnostic are in prelive/openaialpha2. Both temporary evaluation directories were removed after successful copy-on-write archival. Scheduler logs are archived alongside them. No photo-derived image was committed.
 
+## Direct provider check
+
+The ignored harness at `.tmp/openaialpha3/proof.ts` uses the same OpenAI adapter and model, `gpt-image-2.6-sunburst`, with an explicit 64 × 64 rectangle at (428, 691) in `02-recessed-mounted-4c-horizontal-mailbox-6-door-high-unit-23-7.jpg`. It asks for one gray square on the white background and uses one high-quality PNG response. Only the explicit development source is opened and its hash is verified before dispatch.
+
+The zero-spend rehearsal observed one `background=opaque` multipart request at the actual adapter fetch boundary. The synthetic return exercised raw PNG decoding and one registration check. It had zero non-opaque pixels, changed 4,096 pixels inside the rectangle, changed zero pixels outside the rectangle and preserved every source alpha byte. The adapter took 424 ms in this rehearsal. A wrong recipient and a reservation above the hard cap were rejected locally. A mock background-parameter rejection was distinguished from a model error. No photos remain in the rehearsal directory.
+
+The live harness uses the existing evaluator ledger with a $0.25 aggregate cap and a $0.25 reservation before dispatch. It holds the full amount for an uncertain charge and permits a second call only after a field-specific uncharged rejection. The archive directory is private. The adapter writes the carrier, mask and raw return directly there, along with the ledger and a numeric receipt. The live result is pending.
+
 ## Decisions and remaining work
 
 Keep registration thresholds unchanged: normalized A02 still has excessive textured-edge error. Grounding, carrier-frame prompts, and planner availability are separate from the PNG decode correction and remain outside this lane.

@@ -162,6 +162,34 @@
       "workerStopped": true
     }
   ],
+  "directProviderProof": {
+    "status": "rehearsed; live dispatch pending",
+    "route": "createOpenAIImageService direct edit with the configured default model; no Ask planner",
+    "model": "gpt-image-2.6-sunburst",
+    "developmentPhoto": "02-recessed-mounted-4c-horizontal-mailbox-6-door-high-unit-23-7.jpg",
+    "sourceSha256": "459683b9a246f2bd0c91cd07083f1ae1b69a67298a41e939f3cbdb41e7e4142b",
+    "sourceSize": [1000, 1000],
+    "mask": {"x": 428, "y": 691, "width": 64, "height": 64},
+    "maximumCalls": 2,
+    "capMicros": 250000,
+    "proofHoldMicros": 250000,
+    "minimumFreeBytes": 3221225472,
+    "proofSourceSha256": "47b7e286399ee51f5202c988adb58417d0a94937feedbf7e33d0d8ce640c646b",
+    "proofBundleSha256": "1354e43b2c356d3887d3eea889c1805d8fc4851d0c1978dbc7bf9ab2018a2ff9",
+    "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/openaialpha3",
+    "rehearsal": {
+      "networkCalls": 0,
+      "multipartRequestsObserved": 1,
+      "background": "opaque",
+      "rawNonOpaquePixels": 0,
+      "registrationChecks": 1,
+      "registrationAccepted": true,
+      "insideChangedPixels": 4096,
+      "outsideChangedPixels": 0,
+      "alphaChangedPixels": 0,
+      "adapterElapsedMs": 424
+    }
+  },
   "liveTotals": {
     "scheduledAttempts": 2,
     "paidCalls": 0,
