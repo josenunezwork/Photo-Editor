@@ -1,0 +1,44 @@
+[
+  {
+    "commandSeconds": 21.7390839579748,
+    "arm": "verified",
+    "brand": "mailboxes",
+    "stage": "fix",
+    "command": [
+      "npm",
+      "run",
+      "catalogue:fix",
+      "--",
+      "--report",
+      "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/final/mailboxes/consistency/report.json",
+      "--out",
+      "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/final/mailboxes/fix"
+    ],
+    "exit": 2,
+    "wallIncludingSlot": 21.845453332993202,
+    "writes": 755,
+    "outsideAttempts": 0,
+    "freeBytes": 17138573312
+  },
+  {
+    "commandSeconds": 28.900770084001124,
+    "arm": "verified",
+    "brand": "lockers",
+    "stage": "fix",
+    "command": [
+      "npm",
+      "run",
+      "catalogue:fix",
+      "--",
+      "--report",
+      "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/final/lockers/consistency/report.json",
+      "--out",
+      "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/final/lockers/fix"
+    ],
+    "exit": 2,
+    "wallIncludingSlot": 29.001054666005075,
+    "writes": 1682,
+    "outsideAttempts": 0,
+    "freeBytes": 17103192064
+  }
+]

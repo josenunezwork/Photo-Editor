@@ -1,0 +1,46 @@
+[
+  {
+    "arm": "baseline",
+    "brand": "lockers",
+    "stage": "fix",
+    "command": [
+      "npm",
+      "run",
+      "catalogue:fix",
+      "--",
+      "--report",
+      "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/baseline/lockers/consistency/report.json",
+      "--out",
+      "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/timing/baseline/lockers/fix"
+    ],
+    "exit": 2,
+    "commandSeconds": 22.047177790955175,
+    "wallIncludingSlot": 22.127297875005752,
+    "writes": 1682,
+    "outsideAttempts": 0,
+    "repeatedPngDifferences": 0,
+    "rows": 98
+  },
+  {
+    "arm": "final",
+    "brand": "lockers",
+    "stage": "fix",
+    "command": [
+      "npm",
+      "run",
+      "catalogue:fix",
+      "--",
+      "--report",
+      "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/final/lockers/consistency/report.json",
+      "--out",
+      "/Users/josenunez/.gimpshop-worktrees/cx-fixmarkr/.tmp/fixmarkr/timing/final/lockers/fix"
+    ],
+    "exit": 2,
+    "commandSeconds": 28.714213958999608,
+    "wallIncludingSlot": 28.79619379201904,
+    "writes": 1682,
+    "outsideAttempts": 0,
+    "repeatedPngDifferences": 0,
+    "rows": 98
+  }
+]

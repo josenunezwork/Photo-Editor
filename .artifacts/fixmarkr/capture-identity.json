@@ -1,0 +1,888 @@
+{
+  "pixels": 126000000,
+  "differences": 0,
+  "receipts": [
+    {
+      "brand": "mailboxes",
+      "id": "01",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-001-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "mailboxes",
+      "id": "01",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-001-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "mailboxes",
+      "id": "03",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-002-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "mailboxes",
+      "id": "03",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-002-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "mailboxes",
+      "id": "10",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-003-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "mailboxes",
+      "id": "10",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-003-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "mailboxes",
+      "id": "12",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-004-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "mailboxes",
+      "id": "12",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-004-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "mailboxes",
+      "id": "13",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-005-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "mailboxes",
+      "id": "13",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-005-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "mailboxes",
+      "id": "14",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-006-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "mailboxes",
+      "id": "14",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-006-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "mailboxes",
+      "id": "19",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-007-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "mailboxes",
+      "id": "19",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-007-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "mailboxes",
+      "id": "20",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-008-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "mailboxes",
+      "id": "20",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-008-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "mailboxes",
+      "id": "21",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-009-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "mailboxes",
+      "id": "21",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-009-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "mailboxes",
+      "id": "22",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-010-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "mailboxes",
+      "id": "22",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-010-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "mailboxes",
+      "id": "23",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-011-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "mailboxes",
+      "id": "23",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-011-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "mailboxes",
+      "id": "24",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-012-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "mailboxes",
+      "id": "24",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-012-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "mailboxes",
+      "id": "25",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-013-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "mailboxes",
+      "id": "25",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-013-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "mailboxes",
+      "id": "26",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-014-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "mailboxes",
+      "id": "26",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-014-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "mailboxes",
+      "id": "27",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-015-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "mailboxes",
+      "id": "27",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-015-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "mailboxes",
+      "id": "28",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-016-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "mailboxes",
+      "id": "28",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-016-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "mailboxes",
+      "id": "31",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-017-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "mailboxes",
+      "id": "31",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-017-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "mailboxes",
+      "id": "33",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-018-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "mailboxes",
+      "id": "33",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-018-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "mailboxes",
+      "id": "34",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-019-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "mailboxes",
+      "id": "34",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-019-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "mailboxes",
+      "id": "35",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-020-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "mailboxes",
+      "id": "35",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-020-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "mailboxes",
+      "id": "37",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-021-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "mailboxes",
+      "id": "37",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-021-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "mailboxes",
+      "id": "40",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-022-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "mailboxes",
+      "id": "40",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-022-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "mailboxes",
+      "id": "41",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-023-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "mailboxes",
+      "id": "41",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-023-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "mailboxes",
+      "id": "42",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-024-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "mailboxes",
+      "id": "42",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-024-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "02",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-025-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "02",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-025-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "06",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-026-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "06",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-026-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "07",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-027-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "07",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-027-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "22",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-028-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "22",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-028-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "27",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-029-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "27",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-029-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "31",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-030-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "31",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-030-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "34",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-031-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "34",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-031-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "43",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-032-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "43",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-032-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "44",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-033-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "44",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-033-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "45",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-034-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "45",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-034-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "46",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-035-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "46",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-035-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "47",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-036-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "47",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-036-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "56",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-037-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "56",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-037-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "57",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-038-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "57",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-038-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "58",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-039-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "58",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-039-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "66",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-040-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "66",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-040-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "73",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-041-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "73",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-041-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "74",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-042-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "74",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-042-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "75",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-043-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "75",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-043-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "76",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-044-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "76",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-044-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "77",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-045-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "77",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-045-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "78",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-046-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "78",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-046-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "80",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-047-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "80",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-047-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "81",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-048-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "81",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-048-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "82",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-049-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "82",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-049-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "83",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-050-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "83",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-050-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "84",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-051-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "84",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-051-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "85",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-052-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "85",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-052-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "86",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-053-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "86",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-053-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "87",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-054-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "87",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-054-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "88",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-055-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "88",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-055-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "89",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-056-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "89",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-056-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "90",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-057-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "90",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-057-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "91",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-058-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "91",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-058-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "92",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-059-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "92",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-059-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "94",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-060-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "94",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-060-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "96",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-061-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "96",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-061-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "98",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-062-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "98",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-062-baseline.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "99",
+      "arm": "candidate",
+      "screenshot": ".tmp/fixmarkr/browser/row-063-candidate.png",
+      "differingPixels": 0
+    },
+    {
+      "brand": "lockers",
+      "id": "99",
+      "arm": "baseline",
+      "screenshot": ".tmp/fixmarkr/browser/row-063-baseline.png",
+      "differingPixels": 0
+    }
+  ]
+}
