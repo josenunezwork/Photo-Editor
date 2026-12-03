@@ -8,7 +8,7 @@ const FIELDS = new Set([
   'box', 'native', 'rotationDegrees', 'scale', 'exposure', 'contrast', 'brightness', 'saturation',
   'temperature', 'tint', 'amount', 'radius', 'strength',
 ]);
-const REASONS = ['invalid-value', 'invalid-structure', 'not-allowed'] as const;
+const REASONS = ['invalid-value', 'invalid-structure', 'not-allowed', 'incompatible-fields'] as const;
 export interface GeneralImageProposalDiagnostic {
   readonly path: string;
   readonly reason: typeof REASONS[number];
@@ -33,7 +33,8 @@ export function proposalDiagnosticFromDetail(detail: string | null): GeneralImag
   const match = detail && /^layer-program-[a-z-]+ proposal does not parse \(([^ ]+) (.+)\)$/.exec(detail);
   const diagnostic = match && parseGeneralImageProposalDiagnostic({
     path: `proposal.${match[1]}`,
-    reason: /unknown|missing|object|array|keys/.test(match[2]!) ? 'invalid-structure' : 'invalid-value',
+    reason: /incompatible/.test(match[2]!) ? 'incompatible-fields'
+      : /unknown|missing|object|array|keys/.test(match[2]!) ? 'invalid-structure' : 'invalid-value',
   });
   return diagnostic || Object.freeze({ path: 'proposal', reason: detail?.includes('does not parse') ? 'invalid-structure' : 'not-allowed' });
 }

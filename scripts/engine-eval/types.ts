@@ -109,6 +109,7 @@ export interface RecordedProviderUsageSummary extends RecordedModelUsage {
 }
 
 export interface RecordedPlannerTurn {
+  readonly proposalDiagnostics?: readonly import('@/lib/automation/generalImage/proposalDiagnostic').GeneralImageProposalDiagnostic[];
   readonly proposalDiagnostic?: import('@/lib/automation/generalImage/proposalDiagnostic').GeneralImageProposalDiagnostic;
   readonly turnIndex: number;
   readonly role: 'planner' | 'critic';

@@ -2482,6 +2482,9 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
             const reviewedPolicy=await routingPolicy(opSignal);
             if (!reviewedPolicy || grant.modelPolicy!==JSON.stringify(reviewedPolicy.policy) || (!localContinuation||reviewedPolicy.imageService!==null)&&JSON.stringify(grant.imageService)!==JSON.stringify(reviewedPolicy.imageService) || !beforeDeadline(grant) || liveGrant(parsed.taskId)!==grant) { grant.working?.revoke(); send(response,409,{code:'working-input-unavailable'},origin); return; }
           }
+          for (const diagnostic of receipt.proposalDiagnostics ?? []) {
+            process.stderr.write(`model-proposal-repaired ${formatGeneralImageProposalDiagnostic(diagnostic)}\n`);
+          }
           if (child) await child.reviewed({ proposal, receipt });
           else if (!grant.assignmentSpendLimits) grant.modelCost -= ceiling - receipt.reservedMicros;
           const reviewOutcome=workingReview&&pendingWorkingReview?pendingWorkingReview.registry.settleReviewOutcome(workingReview,{proposal,receipt},opSignal):null;

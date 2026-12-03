@@ -1,3 +1,4 @@
+import type { GeneralImageProposalDiagnostic } from '@/lib/automation/generalImage/proposalDiagnostic';
 import { runWorkerRaster } from './computePool';
 /**
  * Pinned Codex CLI planner/critic backend: the same status/propose surface as the Gemini backend, served by the local
@@ -155,7 +156,7 @@ export function createCodexCliGeneralImageProviderBackend(options: CodexCliGener
       if (!Number.isSafeInteger(request.maxModelCostMicros) || request.maxModelCostMicros < reservedMicros) throw new UnsentModelTurnError('provider-refused', null, 'codex-cli:allowance', 'allowance-exhausted');
       if (inFlight >= policy.maxConcurrentModelCalls) throw new UnsentModelTurnError('provider-refused');
       const deadline = performance.now() + Math.min(turnTimeoutMs, deadlineAt === undefined ? turnTimeoutMs : deadlineAt - Date.now());
-      const hold: GeneralImageModelReceipt = { taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: policy.policyId, route, model, reservedMicros, usage: null };
+      let hold: GeneralImageModelReceipt = { taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: policy.policyId, route, model, reservedMicros, usage: null };
       let process: CodexCliTurnDiagnostic['process'] = null, stream: CodexCliStreamDiagnostic | null = null;
       const appServerFailures: CodexCliTurnDiagnostic['appServerFailures'][number][] = [];
       const trackAppServerFailure = ({ failure, protocolFailure, dispatched }: CodexAppServerReceipt) => {
@@ -180,6 +181,7 @@ export function createCodexCliGeneralImageProviderBackend(options: CodexCliGener
         }
         let currentPrompt = projected.prompt;
         let invalidProposalRetries = 0;
+        const proposalDiagnostics: GeneralImageProposalDiagnostic[] = [];
         let inactivityRetries = 0;
         let useExec = false;
         let restartAllowed = true;
@@ -255,6 +257,10 @@ export function createCodexCliGeneralImageProviderBackend(options: CodexCliGener
           stage = 'admission';
           const admission = admitCodexStream(result.stdout, result.lastMessage, request, { execReconnectNotices: useExec });
           stream = admission.diagnostic; usage = admission.usage;
+          if (admission.error?.diagnostic) {
+            proposalDiagnostics.push(admission.error.diagnostic);
+            hold = { ...hold, proposalDiagnostics: Object.freeze([...proposalDiagnostics]) };
+          }
           const receipt: GeneralImageModelReceipt = { ...hold, usage };
           if (admission.error || admission.proposal === null) {
             const error = admission.error ?? new GeneralImageModelTurnError('invalid-proposal');

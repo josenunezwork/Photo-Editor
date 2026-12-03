@@ -1975,6 +1975,9 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
                 });
               }
             }
+            for (const diagnostic of turn.receipt.proposalDiagnostics ?? []) {
+              process.stderr.write(`[eval] ${runKey} model-proposal-repaired ${formatGeneralImageProposalDiagnostic(diagnostic)}\n`);
+            }
             plannerTurns.push({
               turnIndex,
               role: request.role,
@@ -1982,6 +1985,7 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
               startedAtMs: t0,
               durationMs: relMs() - t0,
               provider: routeProvider,
+              ...(turn.receipt.proposalDiagnostics ? { proposalDiagnostics: turn.receipt.proposalDiagnostics } : {}),
               model: turn.receipt.model ?? null,
               usage: turn.receipt.usage ? { ...turn.receipt.usage } : null,
               proposalKind: p.kind,
@@ -2065,6 +2069,7 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
               startedAtMs: t0,
               durationMs: relMs() - t0,
               provider: routeProvider,
+              ...(receipt?.proposalDiagnostics ? { proposalDiagnostics: receipt.proposalDiagnostics } : {}),
               model: receipt?.model ?? null,
               usage: receipt?.usage ? { ...receipt.usage } : null,
               proposalKind: null,

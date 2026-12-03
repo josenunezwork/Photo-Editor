@@ -1144,6 +1144,23 @@ describe('worker HTTP LayerProgram contract', () => {
     expect(propose).not.toHaveBeenCalled();
   });
 
+  it('retains recovered proposal diagnostics in a successful HTTP receipt', async () => {
+    const diagnostic = { path: 'proposal.reframe.expand', reason: 'invalid-value' } as const;
+    const { baseUrl, propose } = await startService(async request => {
+      const result = generalImageTestTurn(request, { kind: 'layer-program-plan', queries: [], pre: [], post: [],
+        intent: [{ id: 'frame', layerId: 'reframe', say: 'Frame the product.' }], summary: 'Frame the product.',
+        reframe: { kind: 'frame', width: 800, height: 800, square: true, margin: 0.1, marginPixels: null, padding: 'auto' } });
+      return { ...result, receipt: { ...result.receipt, proposalDiagnostics: [diagnostic] } };
+    });
+    const response = await fetch(`${baseUrl}/v1/turn`, {
+      method: 'POST', headers: { Authorization: `Bearer ${token}`, Origin: origin, 'Content-Type': 'application/json' },
+      body: JSON.stringify(baseRequest),
+    });
+    expect(propose).toHaveBeenCalledOnce();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ receipt: { proposalDiagnostics: [diagnostic] } });
+  });
+
   it('returns a field-only diagnostic when the planner rejects a malformed frame', async () => {
     const { baseUrl, propose } = await startService(async request => {
       validateGeneralImageModelProposal({ proposal: {

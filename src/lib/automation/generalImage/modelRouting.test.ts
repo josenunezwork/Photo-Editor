@@ -126,6 +126,16 @@ describe('model routing wire contracts', () => {
     expect(receiptMatchesRouteProvider({ provider: 'openai' }, policy, 'routine')).toBe(true);
     expect(receiptMatchesRouteProvider({ provider: 'gemini' }, policy, 'routine')).toBe(false);
   });
+  it('retains only bounded contract diagnostics on model receipts', () => {
+    const proposalDiagnostics = [{ path: 'proposal.reframe.expand', reason: 'invalid-value' }];
+    expect(parseGeneralImageModelReceipt({ ...receipt, proposalDiagnostics })).toEqual({ ...receipt, proposalDiagnostics });
+    for (const invalid of [[], Array(3).fill(proposalDiagnostics[0]), [{ path: 'proposal.secretKey', reason: 'invalid-value' }], [{ path: 'proposal', reason: 'PRIVATE' }]]) {
+      expect(parseGeneralImageModelReceipt({ ...receipt, proposalDiagnostics: invalid })).toBeNull();
+    }
+    expect(parseGeneralImageModelReceipt({ ...receipt, proposalDiagnostics, reservedMicros: -1 })).toBeNull();
+    expect(parseGeneralImageModelReceipt({ ...receipt, proposalDiagnostics, usage: { ...receipt.usage, estimatedCostMicros: 50000 } })).toBeNull();
+  });
+
   it('rejects malformed receipts and extra authority in a model turn', () => {
     expect(parseGeneralImageModelReceipt(receipt)).toEqual(receipt);
     expect(parseGeneralImageModelReceipt({ ...receipt, usage: { ...receipt.usage, cachedInputTokens: 40 } })).toBeNull();

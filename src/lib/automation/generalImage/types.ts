@@ -202,6 +202,7 @@ export interface GeneralImageModelUsage {
   readonly estimatedCostMicros: number;
 }
 export interface GeneralImageModelReceipt {
+  readonly proposalDiagnostics?: readonly import('./proposalDiagnostic').GeneralImageProposalDiagnostic[];
   readonly taskId: string;
   readonly intentEpoch: number;
   readonly policyId: string;
