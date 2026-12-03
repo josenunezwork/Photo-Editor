@@ -22,3 +22,9 @@
 20. Tests enumerate fixtures. Use the archive's explicitly named development records and omit the two fixture-walking tests.
 21. A live run spends more than allowed. Submit the benchmark command once through the scheduler with a 500,000-microdollar cap.
 22. A general gate enumerates fixture directories. Run the packing guard as a scoped check and leave the full gate to integration.
+
+## Live reach and retry
+
+The first scheduled check published both requests at zero image spend. K01's first draft exactly reproduced the off-center census output. Its accepted edit came from model repair. Ask always installs a retained-frame lookup, even when the lookup has no frame for the current plan. The original replay omitted that lookup and missed the live reach failure.
+
+The replay now provides the real lookup shape and failed before the guard correction. Both exact first replies from the first scheduled run qualify after the correction. The next wrapper verifies the first ledger contains no charges, reservations or entries before opening the second run under the same $0.50 lane allowance. It archives the managed worker receipts along with the images and evaluator records.

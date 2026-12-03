@@ -58,6 +58,7 @@ async function replay(program: LayerProgram, atlas: PartAtlas, workingSource: Ra
   const outcome = await runLayerProgramFlow({
     programId: program.programId, sourceSha256: program.sourceSha256, existingProgram: program,
     goal, workingSource, nativeSource, atlas, resolveMatte, runSource,
+    retainedReframe: () => undefined,
     scene: { native: nativeSource, working: workingSource, backdrop: 'plain',
       subject, tilt: null, corners: [], logoReference: false, upscale: false, parts: [] },
     pace: 'until-complete', sharePreviews: true, imageServicesAllowed: false,
@@ -206,3 +207,27 @@ it('copies an edge-touching logo and its same-colour neighbour on the working an
   expect(digest(grouped.execution.raster.data)).toBe(digest(grouped.baseline.raster.data));
   expect(digest(grouped.native.data)).toBe(digest(grouped.baselineNative.data));
 });
+
+for (const id of ['K01', 'K02'] as const) {
+  it(`replays the live ${id} first plan through Ask's retained-frame lookup`, async context => {
+    const root = join(homedir(), '.gimpshop-tools/paid-receipts/k01frame/k01frame-25d322a527/eval/runs', id);
+    const sourcePath = join(root, 'source.png');
+    if (!existsSync(sourcePath)) { context.skip(); return; }
+    const source = readPng(sourcePath);
+    const { prompt } = JSON.parse(readDevelopmentFile(`${root}.json`).toString()) as { prompt: string };
+    const program = parseLayerProgram(JSON.parse(readDevelopmentFile(join(root, 'programs', '1.json')).toString()))!;
+    expect(digest(source.data)).toBe(program.sourceSha256);
+    const atlas = savedAtlas(source, join(root, 'scene', 'atlas-meta.json'));
+    const { baseline, execution, native } = await replay(program, atlas, source, source, prompt);
+    const expand = execution.reframeFrame!.nativeExpansion;
+    expect(expand).toBeDefined();
+    expect(Math.abs(centreOffset(atlas, execution))).toBeLessThan(Math.abs(centreOffset(atlas, baseline)));
+    expect(Math.abs(centreOffset(atlas, execution))).toBeLessThanOrEqual(0.5);
+    unchangedPlacement(source, native, expand!.left, expand!.top);
+    if (id === 'K02') {
+      expect(digest(native.data)).toBe(digest(readPng(join(archive, 'K02', 'result.png')).data));
+    }
+    console.info('CATALOGUE_FRAME_LIVE_PLAN', JSON.stringify({ id, expand, native: [native.width, native.height],
+      nativeDigest: digest(native.data) }));
+  }, 30_000);
+}

@@ -2051,10 +2051,11 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
 
       let activeProgram = filterSkippedLayers(program, grounding.skippedLayerIds);
       if (queryGrounding.skipReframe) activeProgram = { ...activeProgram, reframe: null };
-      if (!activeOpenMemoryCandidate && !input.retainedReframe && !userPermissionMask && !input.writePermissionMask
+      const admittedReframe = activeProgram.reframe;
+      if (admittedReframe && !activeOpenMemoryCandidate && !userPermissionMask && !input.writePermissionMask
         && !program.pre.length && !program.post.length) {
         const placement = planCatalogueFramePlacement(activeProgram, input.goal, atlas);
-        if (placement) activeProgram = { ...activeProgram, reframe: placement };
+        if (placement && !input.retainedReframe?.(admittedReframe)) activeProgram = { ...activeProgram, reframe: placement };
       }
       const hadPlannedWork = program.pre.length > 0 || program.reframe !== null || program.post.length > 0;
       const hasExecutableWork = activeProgram.pre.length > 0 || activeProgram.reframe !== null || activeProgram.post.length > 0;
