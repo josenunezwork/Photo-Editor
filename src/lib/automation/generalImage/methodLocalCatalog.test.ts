@@ -171,7 +171,8 @@ const additionalPinnedSources = [
   // Re-armed after a14e90722: it only adds measureFlatSurfaceShading, called by sources/assetSource renderFlatAssetCrop;
   // no saved-Look file reaches it, and the brand-mark paths methodLocalRunner and methodLocalSubject use are unchanged.
   // The substrate chroma gate also stays outside the saved-Look printed path, which supplies no surface.
-  ['src/lib/automation/generalImage/logoPlacement.ts', 'b402a6c7caa9e58b73e1325a32be9a19ccc79946da32df0aebc9fa9e6b327d6b'],
+  // The section map changes the raw source hash while TypeScript emits the same JavaScript with comments removed.
+  ['src/lib/automation/generalImage/logoPlacement.ts', 'fff1b4462a01ac91fa348ed75ad5ae2614011eb77a27c317ad0db0172e211e4b'],
   ['src/lib/automation/generalImage/detailTransfer.ts', '654995a9b97fda9ebe8758f4ed4bcee3383a31a3b603b027bcf668a9675fbb6d'],
   ['src/lib/homography.ts', 'a5d73c1643853803193c2b2ae85bb6614268da92fdc2b1e815fe2305e6278954'],
   ['src/lib/automation/generalImage/methodHandBuiltLimits.ts', '5876262299bd343cf3727621e6aca4f541b8d0b858186472417ed84dc3e2738e'],

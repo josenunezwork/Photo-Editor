@@ -10,6 +10,19 @@ import { decodeGeneralImagePixels, encodeGeneralImagePixels } from './pixels';
 import { detectImageSurfacePanel } from './surfaceQuadDetect';
 import type { GeneralImagePixels } from './types';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Placement Geometry — Canvas anchors, retained corner insets, and perspective slot fit.
+//   2. Asset and Ink Preparation — Matte removal, component admission, and transparent asset bounds.
+//   3. Ink and Panel Geometry — Ink envelopes, panel edge fitting, and artwork inset.
+//   4. Sampling and Surface Shading — Projected sampling, print detection, illumination, and grain.
+//   5. Mark Painting — Map the asset onto the destination and composite within the permitted pixels.
+//   6. Clean Plate Projection and Verification — Project replacement artwork and compare its gradients.
+//   7. Corner Mark Replacement — Detect detached marks, rebuild the surface, and render replacements or layers.
+// Search for "── N." to jump. Readers that parse this file as text: methodLocalCatalog.test.ts.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Placement Geometry ────────────────────────────────────────────────────
+
 export { detectImageSurfacePanel } from './surfaceQuadDetect';
 
 export type BrandMarkPlacement =
@@ -81,6 +94,8 @@ export function fitBrandMarkToSlot(
   if (!topLeft || !topRight || !bottomRight || !bottomLeft) return { kind: 'invalid' };
   return { kind: 'fit', corners: [topLeft, topRight, bottomRight, bottomLeft] };
 }
+
+// ── 2. Asset and Ink Preparation ─────────────────────────────────────────────
 
 function median(values: number[]): number {
   values.sort((a, b) => a - b);
@@ -202,6 +217,8 @@ export function prepareBrandMarkPixels(pixels: GeneralImagePixels | undefined): 
   const asset = pixels && data && prepareBrandMark({ ...pixels, data });
   return asset ? encodeGeneralImagePixels(asset.width, asset.height, asset.data) : null;
 }
+
+// ── 3. Ink and Panel Geometry ─────────────────────────────────────────────────
 
 function cross(a: Point, b: Point, c: Point): number {
   return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
@@ -415,6 +432,8 @@ export function fitSurfaceArtwork(asset: Size, corners: QuadCorners, insetPx: nu
   const d = applyHomography(project, { x, y: 1 - y });
   return a && b && c && d ? [a, b, c, d] : null;
 }
+
+// ── 4. Sampling and Surface Shading ───────────────────────────────────────────
 
 function cubicWeight(index: number, t: number): number {
   const d = Math.abs(index - t);
@@ -990,6 +1009,8 @@ function measureRingGrain(
   return grain;
 }
 
+// ── 5. Mark Painting ─────────────────────────────────────────────────────────
+
 /** Projected ink only. The original destination alpha remains authoritative. */
 export function paintBrandMark(
   source: RgbaImage, asset: RgbaImage, placement: BrandMarkPlacement,
@@ -1121,6 +1142,8 @@ export function paintBrandMark(
   }
   return applied ? { width: source.width, height: source.height, data } : null;
 }
+
+// ── 6. Clean Plate Projection and Verification ───────────────────────────────
 
 export interface ProjectReplacementMarkOptions {
   readonly cleanPlate: RgbaImage;
@@ -1298,6 +1321,8 @@ export function measurePlacedArtworkGradientCorrelation(input: {
   const correlation = denA > 0 && denB > 0 ? num / Math.sqrt(denA * denB) : 0;
   return { correlation, sampleCount, strokePixels };
 }
+
+// ── 7. Corner Mark Replacement ────────────────────────────────────────────────
 
 export interface DetectedBrandMark {
   readonly grid: Size;
