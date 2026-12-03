@@ -84,6 +84,7 @@ for (const task of ['A03', 'A01', 'P01']) it(`replays frozen ${task} through the
   if (task === 'A03') {
     expect(cornerProtectionCounts().holesPathCalls).toBeGreaterThan(countsBefore.holesPathCalls);
     expect(cornerProtectionCounts().backdropAttachCalls).toBeGreaterThan(countsBefore.backdropAttachCalls);
+    expect(metrics.contactWhite).toBeLessThanOrEqual(1);
     expect(metrics.plate).toBeLessThanOrEqual(50);
     expect(metrics.halo).toBeLessThanOrEqual(400);
     expect(metrics.coreDelta).toBe(0);
@@ -93,7 +94,7 @@ for (const task of ['A03', 'A01', 'P01']) it(`replays frozen ${task} through the
     expect(negated!.halo).toBeLessThan(4071);
     expect(negated!.coreDelta).toBe(0);
   } else {
-    const baseline = task === 'A01' ? 'fa0caf750fd5892816a2bb2b0a9faecbbbccaebd5b68720f0ecf5f978a9415a1'
+    const baseline = task === 'A01' ? 'e2afbbc14fbc0a32d005cd590e45ac1a610434fe30d1f8705919a10c373aa743'
       : '0e75dbbe257cc42327ceaf241024bb1f008c11af373982dd5838be50f1c98f0a';
     expect(metrics.sha256).toBe(baseline);
     expect(metrics.inkDelta).toBe(0);
