@@ -1179,6 +1179,11 @@ function buildSurroundNovelLocalMask(
   return novel;
 }
 
+interface ContainedSolidBodySelection {
+  readonly result: ContainedSolidBodyResult | null;
+  readonly borderRejectedPixels: number;
+}
+
 function selectContainedSolidBodyFromLocal(
   local: Uint8Array,
   twinCore: Uint8Array,
@@ -1187,13 +1192,15 @@ function selectContainedSolidBodyFromLocal(
   box: ScenePixelBox,
   minComponentPixels: number,
   fillEnclosedHoles: boolean,
-): ContainedSolidBodyResult | null {
+  retryMaxPixels?: number,
+): ContainedSolidBodySelection {
   const { x: x0, y: y0, width: bw, height: bh } = box;
   const { components, labels } = labelComponents(local, bw, bh, 8);
   const perim = Math.max(1, 2 * (bw + bh));
   const boxArea = bw * bh;
   const keptIds = new Set<number>();
   let adversarialRejected = 0;
+  let borderRejectedPixels = 0;
 
   for (const component of components) {
     if (component.pixels < 128) {
@@ -1218,19 +1225,20 @@ function selectContainedSolidBodyFromLocal(
       }
     }
     const uncovered = component.pixels - twinOverlap;
-    if (
-      borderHits / perim <= 0.08
-      && borderHits / component.pixels <= 0.05
-      && twinOverlap >= 16
-      && uncovered >= Math.max(64, component.pixels * 0.25)
-    ) {
+    const overlapsStroke = twinOverlap >= 16 && uncovered >= Math.max(64, component.pixels * 0.25);
+    const borderFailed = borderHits / perim > 0.08;
+    const fits = retryMaxPixels === undefined
+      ? !borderFailed && borderHits / component.pixels <= 0.05
+      : borderHits === 0 && fillRatio >= 0.85 && component.pixels <= retryMaxPixels;
+    if (overlapsStroke && fits) {
       keptIds.add(component.id);
     } else {
       adversarialRejected++;
+      if (overlapsStroke && borderFailed) borderRejectedPixels = Math.max(borderRejectedPixels, component.pixels);
     }
   }
 
-  if (keptIds.size === 0) return null;
+  if (keptIds.size === 0) return { result: null, borderRejectedPixels };
   const keptLocal = new Uint8Array(bw * bh);
   for (let i = 0; i < keptLocal.length; i++) {
     if (keptIds.has(labels[i]!)) keptLocal[i] = 255;
@@ -1252,13 +1260,40 @@ function selectContainedSolidBodyFromLocal(
     }
   }
   return {
-    core,
-    stats: {
-      reached: components.length,
-      triggered: keptIds.size,
-      adversarialRejected,
+    result: {
+      core,
+      stats: {
+        reached: components.length,
+        triggered: keptIds.size,
+        adversarialRejected,
+      },
     },
+    borderRejectedPixels: 0,
   };
+}
+
+function selectContrastSolidBody(
+  compCore: Uint8Array,
+  twinCore: Uint8Array,
+  width: number,
+  height: number,
+  box: ScenePixelBox,
+  totalCompPixels: number,
+  retryMaxPixels?: number,
+): ContainedSolidBodySelection {
+  const { x: x0, y: y0, width: bw, height: bh } = box;
+  const local = new Uint8Array(bw * bh);
+  for (let y = 0; y < bh; y++) {
+    const start = (y0 + y) * width + x0;
+    for (let x = 0; x < bw; x++) {
+      if (compCore[start + x]! >= 128) local[y * bw + x] = 1;
+    }
+  }
+  return selectContainedSolidBodyFromLocal(local, twinCore, width, height, box, totalCompPixels * 0.40, false, retryMaxPixels);
+}
+
+function solidBodyRingPad(box: ScenePixelBox): number {
+  return Math.max(8, Math.min(20, Math.round(Math.min(box.width, box.height) * 0.25)));
 }
 
 /**
@@ -1279,23 +1314,22 @@ export function extractContainedSolidBodyCore(
   source?: RgbaImage,
   ringPad?: number,
 ): ContainedSolidBodyResult | null {
-  const { x: x0, y: y0, width: bw, height: bh } = box;
-  if (bw < 3 || bh < 3 || totalCompPixels <= 0) return null;
+  if (box.width < 3 || box.height < 3 || totalCompPixels <= 0) return null;
   if (source) {
-    const pad = ringPad ?? Math.max(8, Math.min(20, Math.round(Math.min(bw, bh) * 0.25)));
-    const novelLocal = buildSurroundNovelLocalMask(source, box, pad);
-    const novelResult = selectContainedSolidBodyFromLocal(novelLocal, twinCore, width, height, box, 128, true);
-    if (novelResult) return novelResult;
+    const novelLocal = buildSurroundNovelLocalMask(source, box, ringPad ?? solidBodyRingPad(box));
+    const { result } = selectContainedSolidBodyFromLocal(novelLocal, twinCore, width, height, box, 128, true);
+    if (result) return result;
   }
-  const local = new Uint8Array(bw * bh);
-  for (let y = 0; y < bh; y++) {
-    const srcRow = (y0 + y) * width + x0;
-    const dstRow = y * bw;
-    for (let x = 0; x < bw; x++) {
-      if (compCore[srcRow + x]! >= 128) local[dstRow + x] = 1;
-    }
-  }
-  return selectContainedSolidBodyFromLocal(local, twinCore, width, height, box, totalCompPixels * 0.40, false);
+  return selectContrastSolidBody(compCore, twinCore, width, height, box, totalCompPixels).result;
+}
+
+export interface SurroundContrastMarkCounters {
+  executedCount: number;
+  tightSeedReached: number;
+  tightSeedTriggered: number;
+  chromaticPruneReached: number;
+  chromaticPruneTriggered: number;
+  chromaticPrunedPixels: number;
 }
 
 /**
@@ -1307,7 +1341,9 @@ export function extractContainedSolidBodyCore(
 export function extractSurroundContrastMarkMask(
   source: RgbaImage,
   seedBox: ScenePixelBox,
+  counters?: SurroundContrastMarkCounters,
 ): { readonly mask: Uint8Array; readonly core: Uint8Array; readonly bounds: ScenePixelBox } | null {
+  if (counters) counters.executedCount++;
   const { width, height, data } = source;
   const x0 = Math.max(0, seedBox.x);
   const y0 = Math.max(0, seedBox.y);
@@ -1318,7 +1354,7 @@ export function extractSurroundContrastMarkMask(
   if (bw < 3 || bh < 3) return null;
 
   const box: ScenePixelBox = { x: x0, y: y0, width: bw, height: bh };
-  const ringPad = Math.max(8, Math.min(20, Math.round(Math.min(bw, bh) * 0.25)));
+  const ringPad = solidBodyRingPad(box);
   const rx0 = Math.max(0, x0 - ringPad);
   const ry0 = Math.max(0, y0 - ringPad);
   const rx1 = Math.min(width, x1 + ringPad);
@@ -1422,13 +1458,17 @@ export function extractSurroundContrastMarkMask(
     && compStats.borderRatio > 0.16
     && (!twinRail || twinCorePixels >= compStats.pixels * 0.4);
 
-  const buildScopedMask = (rawCore: Uint8Array, collarPx: number): { readonly mask: Uint8Array; readonly core: Uint8Array; readonly bounds: ScenePixelBox } | null => {
+  const buildScopedMask = (
+    rawCore: Uint8Array,
+    collarPx: number,
+    protectedPixels = protectedLineMask,
+  ): { readonly mask: Uint8Array; readonly core: Uint8Array; readonly bounds: ScenePixelBox } | null => {
     const boxPerm = new Uint8Array(width * height);
     for (let y = y0; y < y1; y++) {
       const row = y * width;
-      if (protectedLineMask) {
+      if (protectedPixels) {
         for (let x = x0; x < x1; x++) {
-          if (protectedLineMask[row + x]! < 128) boxPerm[row + x] = 255;
+          if (protectedPixels[row + x]! < 128) boxPerm[row + x] = 255;
         }
       } else {
         boxPerm.fill(255, row + x0, row + x1);
@@ -1453,7 +1493,7 @@ export function extractSurroundContrastMarkMask(
           for (let dx = -collarPx; dx <= collarPx; dx++) {
             const nx = x + dx;
             if (nx < x0 || nx >= x1) continue;
-            if (protectedLineMask && protectedLineMask[nRow + nx]! >= 128) continue;
+            if (protectedPixels && protectedPixels[nRow + nx]! >= 128) continue;
             mask[nRow + nx] = 255;
             if (nx < minX) minX = nx;
             if (nx > maxX) maxX = nx;
@@ -1466,23 +1506,85 @@ export function extractSurroundContrastMarkMask(
     return maxX >= 0 ? { mask, core, bounds: { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 } } : null;
   };
 
+  const retrySolidBody = (twinCore: Uint8Array, novelRejected: number, contrastRejected: number) => {
+    if (counters) counters.tightSeedReached++;
+    const grow = Math.min(4, Math.floor(ringPad / 2));
+    const left = Math.max(0, x0 - grow);
+    const top = Math.max(0, y0 - grow);
+    const right = Math.min(width, x1 + grow);
+    const bottom = Math.min(height, y1 + grow);
+    const grownBox = { x: left, y: top, width: right - left, height: bottom - top };
+    if (grownBox.width === bw && grownBox.height === bh) return null;
+
+    const grownLines = detectStraightStructuralLines(source, grownBox, {
+      requireTwoSidedExterior: true,
+      requireIntactAcrossRoi: true,
+      marginPx: 1,
+    });
+    const protectedPixels = grownLines.protectedPixels > 0 ? grownLines.mask : protectedLineMask;
+    if (protectedPixels && protectedLineMask && protectedPixels !== protectedLineMask) {
+      for (let y = top; y < bottom; y++) {
+        for (let x = left; x < right; x++) {
+          const index = y * width + x;
+          if (protectedLineMask[index]! >= 128) protectedPixels[index] = 255;
+        }
+      }
+    }
+
+    let body: ContainedSolidBodyResult | null = null;
+    if (novelRejected > 0) {
+      const local = buildSurroundNovelLocalMask(source, grownBox, solidBodyRingPad(grownBox));
+      if (protectedPixels) {
+        for (let y = top; y < bottom; y++) {
+          for (let x = left; x < right; x++) {
+            if (protectedPixels[y * width + x]! >= 128) local[(y - top) * grownBox.width + x - left] = 0;
+          }
+        }
+      }
+      body = selectContainedSolidBodyFromLocal(local, twinCore, width, height, grownBox, 128, true, novelRejected * 1.15).result;
+    }
+    if (!body && contrastRejected > 0) {
+      const grown = extractMarkComponentMask(source, grownBox, 14);
+      if (grown) {
+        let pixels = 0;
+        for (let y = top; y < bottom; y++) {
+          for (let x = left; x < right; x++) {
+            const index = y * width + x;
+            if (protectedPixels && protectedPixels[index]! >= 128) grown.core[index] = 0;
+            if (grown.core[index]! >= 128) pixels++;
+          }
+        }
+        body = selectContrastSolidBody(grown.core, twinCore, width, height, grownBox, pixels, contrastRejected * 1.15).result;
+      }
+    }
+    if (!body) return null;
+
+    // The grown box supplies evidence for the retry. The edit stays inside the original seed.
+    const core = new Uint8Array(width * height);
+    for (let y = y0; y < y1; y++) {
+      for (let x = x0; x < x1; x++) {
+        const index = y * width + x;
+        if (!protectedPixels || protectedPixels[index]! < 128) core[index] = body.core[index]!;
+      }
+    }
+    const rebuilt = buildScopedMask(core, 2, protectedPixels);
+    if (rebuilt && counters) counters.tightSeedTriggered++;
+    return rebuilt;
+  };
+
   if (twinRail) {
     if (!comp) {
       return { mask: twinRail.alpha, core: twinRail.core, bounds: twinRail.bounds };
     }
     if (compFlooded) {
-      const solidBody = extractContainedSolidBodyCore(
-        comp.core,
-        twinRail.core,
-        width,
-        height,
-        box,
-        compStats!.pixels,
-        source,
-        ringPad,
-      );
-      if (solidBody) {
-        return buildScopedMask(solidBody.core, 2);
+      const novelLocal = buildSurroundNovelLocalMask(source, box, ringPad);
+      const novel = selectContainedSolidBodyFromLocal(novelLocal, twinRail.core, width, height, box, 128, true);
+      if (novel.result) return buildScopedMask(novel.result.core, 2);
+      const contrast = selectContrastSolidBody(comp.core, twinRail.core, width, height, box, compStats!.pixels);
+      if (contrast.result) return buildScopedMask(contrast.result.core, 2);
+      if (novel.borderRejectedPixels || contrast.borderRejectedPixels) {
+        const retried = retrySolidBody(twinRail.core, novel.borderRejectedPixels, contrast.borderRejectedPixels);
+        if (retried) return retried;
       }
       return { mask: twinRail.alpha, core: twinRail.core, bounds: twinRail.bounds };
     }
