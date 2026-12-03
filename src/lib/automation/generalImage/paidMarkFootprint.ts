@@ -2,6 +2,8 @@ import type { PixelRect, Source } from './layerProgramTypes';
 import { dilateSquare } from './criticCoverageKernel';
 import { computeHolesOf } from './matteExpr';
 
+export const PAID_MARK_MAX_PROTECTED_CLIP_RATIO = 0.15;
+
 const ANTIALIAS_COLLAR_PX = 4;
 const MAX_PINHOLE_EDGE_PX = 3;
 const CARDINAL = [[-1, 0], [1, 0], [0, -1], [0, 1]] as const;
@@ -14,6 +16,7 @@ interface PaidMarkFootprintInput {
   readonly source: Uint8Array;
   readonly permission: Uint8Array;
   readonly protectedPixels?: Uint8Array;
+  readonly protectedClipAllowed?: Uint8Array;
 }
 
 export interface PaidMarkFootprint {
@@ -22,14 +25,16 @@ export interface PaidMarkFootprint {
   readonly collarPixels: number;
   /** A clipped fitted footprint cannot be repaired by sending a wider mask. */
   readonly clippedMarkPixels: number;
+  readonly protectedClippedPixels: number;
 }
 
 /** Completes small enclosed segmentation gaps and an antialias collar within host-owned permission. */
 export function completePaidMarkFootprint(input: PaidMarkFootprintInput): PaidMarkFootprint {
-  const { width, height, fittedMark, source, permission, protectedPixels } = input;
+  const { width, height, fittedMark, source, permission, protectedPixels, protectedClipAllowed } = input;
   const count = width * height;
   if (!Number.isSafeInteger(width) || width < 1 || !Number.isSafeInteger(height) || height < 1
-    || source.length !== count * 4 || fittedMark.length !== count || permission.length !== count || (protectedPixels && protectedPixels.length !== count)) {
+    || source.length !== count * 4 || fittedMark.length !== count || permission.length !== count || (protectedPixels && protectedPixels.length !== count)
+    || (protectedClipAllowed && protectedClipAllowed.length !== count)) {
     throw new RangeError('Paid mark masks must share the same source grid.');
   }
 
@@ -123,11 +128,16 @@ export function completePaidMarkFootprint(input: PaidMarkFootprintInput): PaidMa
   const nearby = dilateSquare(fittedMark, width, height, ANTIALIAS_COLLAR_PX);
   const alpha = new Uint8Array(count);
   let clippedMarkPixels = 0;
+  let protectedClippedPixels = 0;
   let filledHolePixels = 0;
   let collarPixels = 0;
   for (let i = 0; i < count; i++) {
     if (!permission[i] || protectedPixels?.[i]) {
       if (fittedMark[i]) clippedMarkPixels++;
+      continue;
+    }
+    if (protectedClipAllowed?.[i]) {
+      if (fittedMark[i]) protectedClippedPixels++;
       continue;
     }
     if (closed[i]) {
@@ -138,7 +148,7 @@ export function completePaidMarkFootprint(input: PaidMarkFootprintInput): PaidMa
       collarPixels++;
     }
   }
-  return { alpha, clippedMarkPixels, filledHolePixels, collarPixels };
+  return { alpha, clippedMarkPixels, protectedClippedPixels, filledHolePixels, collarPixels };
 }
 
 interface ScopedPaidMark {

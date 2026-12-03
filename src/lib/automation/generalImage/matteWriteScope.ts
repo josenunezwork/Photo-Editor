@@ -128,8 +128,10 @@ const HOST_SURFACE_MIN_OVERLAP_PX = 64;
 const HOST_SURFACE_MIN_OVERLAP_RATIO = 0.25;
 
 export interface ProtectedMarkWriteScopeOptions {
-  /** Admits a product surface substantially overlapped by a straddling mark for unmix-based removal only. */
+  /** Admits a product surface substantially overlapped by a straddling mark for grounded mark removal. */
   readonly admitHostSurface?: boolean;
+  /** Defers reliable detail exclusion to the partial-footprint classifier, never to a renderer. */
+  readonly excludeReliableEdgeProtected?: boolean;
 }
 
 function isRemoveMarkLayer(layer: Layer): boolean {
@@ -179,9 +181,29 @@ export function protectedMarkWriteScope(
       }
       hostSurface = overlap >= Math.max(HOST_SURFACE_MIN_OVERLAP_PX, targetPixels * HOST_SURFACE_MIN_OVERLAP_RATIO);
     }
-    if (!sameFootprint && !containsMark && !hostSurface) scopes.push(exactMatteScope(ref, atlas, true));
+    if (!sameFootprint && !containsMark && !hostSurface
+      && !(options?.excludeReliableEdgeProtected === false && protectedIds.has(id))) scopes.push(exactMatteScope(ref, atlas, true));
   }
   return scopes.length ? combineScopes(scopes) : undefined;
+}
+
+/** Reliable detail is classified separately from hard permission, but is always excluded from paid writes. */
+export function reliableEdgeProtectedMask(where: MatteExpr, atlas: PartAtlas, roi: PixelRect): Uint8Array | null {
+  const target = resolveMatte(where, undefined, atlas, 'working');
+  if (!target.reliable) return null;
+  const ids = new Set(collectMatteRefs(where).map(ref => atlas.getPartMeta?.(ref)?.id ?? ('part' in ref ? ref.part : undefined)));
+  const result = new Uint8Array(roi.width * roi.height);
+  for (const id of atlas.listEdgeProtectedParts?.() ?? []) {
+    if (ids.has(id)) continue;
+    const ref = { part: id };
+    const mask = atlas.getMask(ref, 'working');
+    if (!atlas.isReliable(ref) || mask?.length !== atlas.workingSize.width * atlas.workingSize.height) return null;
+    const kind = atlas.getPartMeta?.(ref)?.kind;
+    if ((kind === 'label' || kind === 'text') && mask.every((value, i) => Boolean(value) === Boolean(target.alpha[i]))) continue;
+    const projected = projectWriteScope(mask, atlas.workingSize, atlas.workingSize, roi);
+    for (let i = 0; i < result.length; i++) result[i] = Math.max(result[i]!, projected[i]!);
+  }
+  return result;
 }
 
 /** A touch-up stays inside every retained parent bound, even when its own target is wider. */
@@ -242,11 +264,12 @@ export function layerWriteScope(
 export function paidMarkWriteScope(
   program: LayerProgram, layer: Layer, atlas: PartAtlas,
   permissions: readonly (Readonly<{ alpha: Uint8Array; size: Size }> | null | undefined)[],
+  options?: Pick<ProtectedMarkWriteScopeOptions, 'excludeReliableEdgeProtected'>,
 ): MatteWriteScope {
   const bounds = [
     layerWriteScope(program, layer, { writeScope: matteWriteScope(layer.where, atlas) }, atlas),
     groundedMarkWriteScope(layer.where, layer.protect, atlas, false),
-    protectedMarkWriteScope(layer.where, atlas, true),
+    protectedMarkWriteScope(layer.where, atlas, true, { admitHostSurface: true, ...options }),
     ...permissions.flatMap(permission => permission ? [
       ((grid, roi, output) => projectWriteScope(permission.alpha, permission.size,
         output ?? (grid === 'working' ? atlas.workingSize : atlas.nativeSize), roi)) satisfies MatteWriteScope,

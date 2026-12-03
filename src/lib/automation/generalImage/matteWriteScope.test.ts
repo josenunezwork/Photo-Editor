@@ -11,7 +11,7 @@ import type {
 } from './layerProgramTypes';
 import { markCollarProtectedParts } from './markCollarRepair';
 import { matteWriteScope, projectWriteScope } from './matteExpr';
-import { layerWriteScope, paidMarkWriteScope, protectedMarkWriteScope } from './matteWriteScope';
+import { layerWriteScope, paidMarkWriteScope, protectedMarkWriteScope, reliableEdgeProtectedMask } from './matteWriteScope';
 
 interface SyntheticPart {
   readonly id: string;
@@ -318,7 +318,7 @@ describe('protectedMarkWriteScope and layerWriteScope host-surface admission', (
     expect(pixelAt(nativeAllowed, nativeRoi, 97, 40)).toBe(0);
   });
 
-  it('(g) keeps paidMarkWriteScope output byte-identical to main', () => {
+  it('(g) admits the paid host surface while excluding protected detail', () => {
     const atlas = makeSyntheticAtlas(working, [
       { id: 'mark', kind: 'mark', rect: { x: 10, y: 10, width: 40, height: 25 } },
       { id: 'product', kind: 'product', rect: { x: 10, y: 0, width: 34, height: 100 } },
@@ -333,17 +333,8 @@ describe('protectedMarkWriteScope and layerWriteScope host-surface admission', (
     ] as const) {
       const { program, layer } = makeProgram(source);
       const paid = paidMarkWriteScope(program, layer, atlas, [permission])('working', fullRoi);
-      // Compare against exact pre-change baseline semantics: layerWriteScope without markTarget,
-      // protectedMarkWriteScope(..., true) without admitHostSurface, and permission.
-      const baseWrite = matteWriteScope(layer.where, atlas)?.('working', fullRoi);
-      const baseProtected = protectedMarkWriteScope(layer.where, atlas, true)!('working', fullRoi);
-      const expected = new Uint8Array(fullRoi.width * fullRoi.height);
-      for (let i = 0; i < expected.length; i++) {
-        expected[i] = Math.min(baseWrite?.[i] ?? 255, baseProtected[i]!, permission.alpha[i]!);
-      }
-      expect(paid).toEqual(expected);
-      // On the straddling product P, paidMarkWriteScope still subtracts P.
-      expect(pixelAt(paid, fullRoi, 20, 20)).toBe(0);
+      expect(pixelAt(paid, fullRoi, 24, 20)).toBe(255);
+      expect(pixelAt(paid, fullRoi, 17, 17)).toBe(0);
       expect(pixelAt(paid, fullRoi, 46, 20)).toBe(255);
     }
   });
@@ -391,5 +382,22 @@ describe('protectedMarkWriteScope and layerWriteScope host-surface admission', (
       rmOverLama.program, rmOverLama.layer, {}, atlas, undefined, rmOverLama.layer.where,
     )!('working', fullRoi);
     expect(pixelAt(rmOverLamaAllowed, fullRoi, 20, 20)).toBe(0);
+  });
+});
+
+
+describe('paid detail classification', () => {
+  it('defers only reliable edge detail and fails closed when its mask is missing', () => {
+    const size = { width: 100, height: 100 };
+    const roi = { x: 0, y: 0, ...size };
+    for (const missingMask of [false, true]) {
+      const atlas = makeSyntheticAtlas(size, [
+        { id: 'mark', kind: 'mark', rect: { x: 10, y: 10, width: 40, height: 25 } },
+        { id: 'digit', kind: 'hardware', rect: { x: 20, y: 20, width: 4, height: 4 }, edgeProtected: true, missingMask },
+      ]);
+      const mask = reliableEdgeProtectedMask({ part: 'mark' }, atlas, roi);
+      if (missingMask) expect(mask).toBeNull();
+      else { expect(mask?.[20 * 100 + 20]).toBe(255); expect(mask?.[10 * 100 + 10]).toBe(0); }
+    }
   });
 });

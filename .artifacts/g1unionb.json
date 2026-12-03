@@ -1,0 +1,90 @@
+{
+  "sourceRevision": "2b1970435c86053ce959802c6bd47951aa789d1b",
+  "baseRevision": "8dd938674",
+  "landingQualified": true,
+  "moneySpentMicros": 0,
+  "providerCalls": 0,
+  "historicalDiagnosticReceipt": ".artifacts/g1union.json",
+  "sourceSha256": {
+    "src/automationRuntime/generalImage/generalImageProgramTask.ts": "5297b740d97b10edd99004c29f8daabed6077f537643209e88b6b2351d884b56",
+    "src/automationRuntime/generalImage/layerProgramFlow.ts": "d78c12b6dc23b19322815f683796e07159bd9d21354fdfc406fff4d404bef112",
+    "src/automationRuntime/generalImage/generalImagePaidJournalCopy.ts": "6e523ae21e416a8549cdd16b13682505b9fec791639010e8fd41b3cef6e15f1c",
+    "src/automationRuntime/generalImage/layerProgramFlow.unionPaid.test.ts": "35caa5d71c6170b80e79bdeae881d0dc8d3db8d7305f58c33dc0ad0dcf700687"
+  },
+  "verification": {
+    "typecheck": 0,
+    "typecheckScripts": 0,
+    "focusedUnionTestsPassed": 21,
+    "runtime": {
+      "filesPassed": 53,
+      "testsPassed": 741
+    },
+    "worker": {
+      "filesPassed": 153,
+      "testsPassed": 2030
+    },
+    "scope": {
+      "filesPassed": 2,
+      "testsPassed": 15
+    },
+    "combined": {
+      "filesPassed": 208,
+      "testsPassed": 2786,
+      "seconds": 119.88
+    },
+    "packing": {
+      "filesPassed": 2,
+      "testsPassed": 11,
+      "testsSkipped": 14,
+      "minimumAssertedHeadroomCharacters": 1500
+    },
+    "finalTestsOnBaseline": {
+      "failed": 4,
+      "passed": 5,
+      "skipped": 12
+    },
+    "initialFullRun": {
+      "filesPassed": 207,
+      "filesFailed": 1,
+      "testsPassed": 2785,
+      "testsFailed": 1,
+      "failure": "imageReservationLedger loopback writer ready vs locked; isolated 16/16 and final combined rerun passed"
+    }
+  },
+  "reached": {
+    "taskUnionDispatches": 2,
+    "taskAccepted": 1,
+    "taskDetailRejected": 1,
+    "taskReservedMicrosPerCase": 150000,
+    "taskSettledMicrosPerCase": 48000,
+    "flowAreaVeto": 1,
+    "flowProtectedClipVeto": 1,
+    "fallbackCases": 5,
+    "fallbackPerLayerDispatchesPerCase": 1
+  },
+  "browser": {
+    "width": 1440,
+    "height": 900,
+    "entries": 10,
+    "keyboardExpansion": true,
+    "mouseInspection": true,
+    "pageErrors": 0,
+    "scope": "production activity component with synthetic entries; not full Ask or photo quality"
+  },
+  "evidence": {
+    ".tmp/g1unionb/baseline-final-tests.log": "8579f720d8e028fb0db8bde31e252fc89e727b5930545225c045625df435d0a5",
+    ".tmp/g1unionb/focused-final.log": "5bf1e1d0ccdd52c7b521f2ff72bce504ca93fa05fbcbef3beefd741600331869",
+    ".tmp/g1unionb/required-folders.log": "03ab88f5c5c73edf30129bcbfbc8cc0873e560a5a43727b93b1579139aab7071",
+    ".tmp/g1unionb/required-folders-final.log": "fe7b6a6291f69e57b3c1991c01adc319f70df105712ee069ae78fd86da39d247",
+    ".tmp/g1unionb/typecheck-final.log": "b705569c9672dceb011ed991850b39ec39c11b64f9ffa6295630af03029f1e56",
+    ".tmp/g1unionb/typecheck-scripts-final.log": "8ba4f7cc8f0d0469026b5623234baef701aa0dcc1d7001630cde8fd117c29a53",
+    ".tmp/g1unionb/packing.log": "eb394f92790101d846303585ad2861823d08b8627f42138eba8189179900ee58",
+    ".tmp/g1unionb/browser.json": "8b02978d22d10bfe20f81d096679fa4519b6e4484098df10da7f6afa07ae42b9"
+  },
+  "limits": [
+    "43 historical captures remain diagnostics, not exact certification",
+    "No live, paid, held-out or 12MP quality run",
+    "Integrator owns capped merged-tree smoke and landing gates"
+  ],
+  "nodeVersion": "26.12.1"
+}
