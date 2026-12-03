@@ -55,17 +55,36 @@ export function traceComponentBaseSupports(labels: Int32Array, partId: number, b
     deepest = Math.max(deepest, bottom);
   }
   const segments: GroundedSupportSegment[] = [];
-  let rejectedBridges = 0;
+  const bridges: GroundedSupportSegment[] = [];
   for (const segment of raw) {
     let left = -1, right = -1;
     for (const other of raw) {
       if (other.end <= segment.start) left = Math.max(left, other.bottom);
       if (other.start >= segment.end) right = Math.max(right, other.bottom);
     }
-    if (Math.min(left, right) - segment.bottom > maxStep) rejectedBridges++;
+    if (Math.min(left, right) - segment.bottom > maxStep) bridges.push(segment);
     else if (deepest - segment.bottom <= scale * 0.18) segments.push(segment);
   }
-  return { segments, rejectedBridges, multiSupport: segments.length >= 2 && rejectedBridges >= 1, deepest, scale };
+  // Only a raised span standing between two kept supports shows the silhouette rests on separate feet;
+  // a dropped span elsewhere on the contour says nothing about the supports that remain.
+  const spanned = bridges.some(bridge =>
+    segments.some(segment => segment.end <= bridge.start) && segments.some(segment => segment.start >= bridge.end));
+  return { segments, rejectedBridges: bridges.length, multiSupport: segments.length >= 2 && spanned, deepest, scale };
+}
+
+const GAP_REACH_SHARE = 0.35;
+
+/**
+ * How far a foot's shadow may spread toward its neighbour: a fixed share of the gap, so shadows of
+ * adjacent supports never meet across the open floor between them, however close the feet stand.
+ */
+export function supportReachLimits(segments: readonly GroundedSupportSegment[], index: number): { left: number; right: number } {
+  const segment = segments[index]!;
+  const previous = segments[index - 1], following = segments[index + 1];
+  return {
+    left: previous ? Math.max(0, Math.floor((segment.start - previous.end) * GAP_REACH_SHARE)) : Number.POSITIVE_INFINITY,
+    right: following ? Math.max(0, Math.floor((following.start - segment.end) * GAP_REACH_SHARE)) : Number.POSITIVE_INFINITY,
+  };
 }
 
 export function traceAlphaBaseSupports(alpha: Float32Array, width: number, height: number) {

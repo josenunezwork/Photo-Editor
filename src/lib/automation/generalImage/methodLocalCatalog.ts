@@ -153,7 +153,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/engine/ops/presets.ts',
 ] as const;
 // Saved Looks bind the per-support shadow renderer so older shadow proofs require fresh qualification.
-export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = '23f02dfd17c66edd82e87787f0bb7dbc84dd9e69c09c0f988d6e00594340cbf3';
+export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = '1dd685ad40a3887b15d757c81fd347ec7a68b1946c2fea5a6c8138405a8b4afb';
 const LEGACY_IMPLEMENTATION_DIGEST = 'a67441a9fa44cdf9e23867eec8d1cf1ac85ffff0b5dbcdd0ee4fa5862f1cb679';
 const LEGACY_REFERENCE_TONE_DESCRIPTION = 'Frozen comparable-product or neutral-reference target, source-bound evidence, bounded EV and native effect nodes.';
 const LEGACY_SHADOW_DESCRIPTION = 'Retain grounded contact shadow or remove it; no invented shadow.';
