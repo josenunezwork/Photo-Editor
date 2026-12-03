@@ -1,0 +1,36 @@
+[vitest] Using original forks: isolated threads require a qualified serial CLI run.
+
+ RUN  v3.2.7 /Users/josenunez/.gimpshop-worktrees/cx-p02keep
+
+stdout | src/lib/automation/generalImage/measuredVerification.test.ts > photo-calibrated removal scoring > retains subpixel textured shifts in the authorized ring and keeps all preservation checks exact
+ring calibration: reached=576 triggered=128 adversarialRejected=1
+
+stdout | src/lib/automation/generalImage/measuredVerification.test.ts > photo-calibrated removal scoring > finds a sub-level smooth seam and a same-chroma residual over a coloured clean ring
+removal cone: reached=1024 triggered=64 adversarialRejected=64
+
+stdout | src/lib/automation/generalImage/measuredVerification.test.ts > photo-calibrated removal scoring > removes photographic noise from the speckle penalty without hiding impulses
+speckle calibration: reached=900 triggered=196 adversarialRejected=196
+
+ ✓ src/lib/automation/generalImage/measuredVerification.test.ts (27 tests) 196ms
+stdout | src/automationRuntime/generalImage/generalImageTaskController.emptyMatte.test.ts > an empty protected draft reaches repair without becoming keepable (repaired: false)
+EMPTY_MATTE_FLOW {"repaired":false,"repairCalls":1,"publications":0}
+
+stdout | src/automationRuntime/generalImage/generalImageTaskController.emptyMatte.test.ts > an empty protected draft reaches repair without becoming keepable (repaired: true)
+EMPTY_MATTE_FLOW {"repaired":true,"repairCalls":1,"publications":1}
+
+ ✓ src/automationRuntime/generalImage/generalImageTaskController.emptyMatte.test.ts (2 tests) 94ms
+stdout | scripts/engine-eval/p02KeepReplay.test.ts > checks saved P02 publication and progressive parity from census5/census5-bdaa4cb97
+P02_REPLAY {"archive":"census5/census5-bdaa4cb97","resolveMatteCalls":4,"measurementCalls":1,"emptyMattes":0,"changedPixels":[110208,11628],"steps":2,"source":"50901bc9e7c83776f261f6fed1221fda428c98513788479c83622a2c55a2d7c7","progressive":"e7cd33f9beacca612d946ab66af79ca14cc6dac26f0ea0a42997327ffce07473","preview":"e7cd33f9beacca612d946ab66af79ca14cc6dac26f0ea0a42997327ffce07473","keep":"e7cd33f9beacca612d946ab66af79ca14cc6dac26f0ea0a42997327ffce07473","fastFailed":false}
+
+stdout | scripts/engine-eval/p02KeepReplay.test.ts > checks saved P02 publication and progressive parity from census6/census6-c3a0db04f
+P02_REPLAY {"archive":"census6/census6-c3a0db04f","resolveMatteCalls":2,"measurementCalls":1,"emptyMattes":1,"changedPixels":[0],"steps":0,"source":"50901bc9e7c83776f261f6fed1221fda428c98513788479c83622a2c55a2d7c7","progressive":"50901bc9e7c83776f261f6fed1221fda428c98513788479c83622a2c55a2d7c7","preview":"50901bc9e7c83776f261f6fed1221fda428c98513788479c83622a2c55a2d7c7","keep":"50901bc9e7c83776f261f6fed1221fda428c98513788479c83622a2c55a2d7c7","fastFailed":true}
+
+ ✓ scripts/engine-eval/p02KeepReplay.test.ts (2 tests) 1461ms
+   ✓ checks saved P02 publication and progressive parity from census5/census5-bdaa4cb97  868ms
+   ✓ checks saved P02 publication and progressive parity from census6/census6-c3a0db04f  593ms
+
+ Test Files  3 passed (3)
+      Tests  31 passed (31)
+   Start at  07:12:41
+   Duration  2.75s (transform 1.76s, setup 35ms, collect 3.12s, tests 1.75s, environment 0ms, prepare 71ms)
+

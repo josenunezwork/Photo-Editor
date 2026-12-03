@@ -1045,6 +1045,14 @@ export function evaluateProgramMeasuredChecks(
       if (entry) {
         const effect = measureLayerEffectPresent(stageBefore, stageAfter, entry.matte);
         layerEffects[layer.id] = effect;
+        // An empty target has no operation to Keep. Use effect repair, not automatic area expansion.
+        if (effect.mattePixels === 0 && isUnchangedOutput()) {
+          markFail(checkId, {
+            layerId: layer.id, primitive: 'edit-effect', about: 'what', box: null,
+            from: 'measured', gating: true, note: COPY.emptyEditArea,
+          });
+          continue;
+        }
         const unedited = entry.targetCoverage?.filter(target => target.changedPixels === 0);
         if (unedited?.length && (effect.changedPixels > 0 || !isUnchangedOutput())) {
           let visibleMiss = false;

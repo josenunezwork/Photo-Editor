@@ -1,7 +1,7 @@
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from './layerProgramCopy';
 import { primaryGroundingRef, replaceGroundingRef } from './groundingConfirmation';
 import { isRemovalRequest } from './removalRequest';
-import { collectMatteRefs, mapMattePartRefs } from './matteExpr';
+import { collectMatteRefs, mapMattePartRefs, resolveMatte } from './matteExpr';
 import { planLayerFrameExpansion, reframeLayerProgramAtlas } from './layerProgramRunner';
 import type { GeneralImageLayerProgramRepairReply, LayerProgramPointCandidate } from './layerProgramContract';
 import type { SceneModel, ScenePart } from './sceneModelTypes';
@@ -173,6 +173,29 @@ function goalForGrounding(goal: GroundingGoal | undefined, layerId: string): str
   return typeof goal === 'function' ? goal(layerId) : goal;
 }
 
+function protectionConsumesScope(entry: NamedPartQuery, affected: readonly Layer[], atlas: PartAtlas): boolean {
+  const query = entry.query;
+  if (query.kind !== 'find' || query.count !== 'all' || !query.within || !affected.length
+    || affected.some(layer => !layer.protect || !('part' in layer.protect) || layer.protect.part !== entry.id)) return false;
+  const protection = atlas.getMask({ part: entry.id }, 'working');
+  const scope = atlas.getMask(query.within, 'working');
+  const pixels = atlas.workingSize.width * atlas.workingSize.height;
+  if (!protection || !scope || protection.length !== pixels || scope.length !== pixels) return false;
+  let intersection = 0;
+  let union = 0;
+  for (let i = 0; i < pixels; i++) {
+    intersection += Math.min(protection[i]!, scope[i]!);
+    union += Math.max(protection[i]!, scope[i]!);
+  }
+  if (!union || intersection / union < 0.9) return false;
+  // A large protection is valid when it leaves a useful target. Retry only an entirely consumed edit.
+  return affected.every(layer => {
+    const target = resolveMatte(layer.where, undefined, atlas, 'working');
+    const remaining = resolveMatte(layer.where, layer.protect, atlas, 'working');
+    return target.reliable && remaining.reliable && target.alpha.some(Boolean) && !remaining.alpha.some(Boolean);
+  });
+}
+
 /**
  * Evaluates every `PartQuery` in a `LayerProgram` at $0 before rendering (§3.3).
  * - Resolved queries register in the atlas.
@@ -186,6 +209,7 @@ export async function groundLayerProgramQueries(
   goal?: GroundingGoal,
   reuseQuery?: (id: PartId, layers: readonly Layer[], framed: boolean) => boolean,
   mayAskPerson = false,
+  atlas?: PartAtlas,
 ): Promise<GroundingResult> {
   const resolvedIds: PartId[] = [];
   const unconfirmedQueryIds: PartId[] = [];
@@ -232,7 +256,7 @@ export async function groundLayerProgramQueries(
       && isRemovalRequest(layerGoal ?? intent ?? '');
     const scope = queryScope(entry.query);
     const cascadeSkipped = scope && 'part' in scope && ungrounded.has(scope.part);
-    const outcome = cascadeSkipped
+    let outcome = cascadeSkipped
       ? { kind: 'missing' as const, id: entry.id, noun: queryNoun(entry.query), reason: COPY.groundingUnresolved(queryNoun(entry.query)) }
       : await resolver(entry, signal, {
         intent, goal: layerGoal,
@@ -240,6 +264,11 @@ export async function groundLayerProgramQueries(
         ...(nativeMarkRemoval ? { nativeMarkRemoval: true as const } : {}),
         ...(entry.query.kind === 'find' && hasExternalWriteScope ? { hasExternalWriteScope: true as const } : {}),
       });
+    if (outcome.kind === 'resolved' && atlas && !framed && !scopeIds.has(entry.id)
+      && affected.every(layer => !exprReferencesPart(layer.where, entry.id))
+      && protectionConsumesScope(entry, affected, atlas)) {
+      outcome = { kind: 'missing', id: entry.id, noun: queryNoun(entry.query), reason: COPY.protectFillsScope };
+    }
     if (outcome.kind === 'resolved') {
       resolvedIds.push(outcome.id);
       if (outcome.unconfirmed) unconfirmedQueryIds.push(outcome.id);

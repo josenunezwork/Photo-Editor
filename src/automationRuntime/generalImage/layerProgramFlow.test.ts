@@ -198,6 +198,61 @@ describe('Turn-1 protect grounding repair', () => {
   });
 });
 
+describe('Scope-filling protect query repair', () => {
+  it.each(['rephrase', 'still whole', 'drop protect', 'change scope', 'already grounded'] as const)('%s', async scenario => {
+    const source = makeSolidRaster(64, 64, 120, 120, 120);
+    const mark = makeBoxMask(64, 64, 11, 8, 29, 22);
+    const detail = makeBoxMask(64, 64, 23, 14, 28, 21);
+    let protection = scenario === 'already grounded' ? detail : mark;
+    const atlas: PartAtlas = { ...makeAtlas(64, 64, { mark }, {}),
+      getMask: ref => 'part' in ref && ref.part === 'hardware' ? protection : mark };
+    const plan = { ...protectPlan, queries: [protectPlan.queries[0],
+      { id: 'hardware', query: { kind: 'find' as const, noun: 'door fittings', count: 'all' as const, within: { part: 'mark' } } }] };
+    const propose = vi.fn<import('./layerProgramFlow').LayerProgramFlowInput['propose']>(async context => {
+      if (context.mode === 'plan') return plan;
+      expect(context.repair?.doubt.note).toContain(COPY.protectFillsScope);
+      const { protect: _protect, ...unprotected } = plan.pre[0];
+      return { kind: 'layer-program-repair', targetLayerId: 'edit',
+        queries: [{ id: 'hardware', query: { ...plan.queries[1]!.query, noun: 'small metal handles' } }],
+        replacementLayers: [{ ...(scenario === 'drop protect' ? unprotected : plan.pre[0]),
+          ...(scenario === 'change scope' ? { where: { part: 'whole-photo' } } : {}) }],
+        reframe: null, summary: 'Find the small fittings.' };
+    });
+    const groundQuery = vi.fn<PartQueryResolver>((entry, signal) => {
+      if (entry.id === 'hardware' && entry.query.kind === 'find' && entry.query.noun === 'small metal handles') {
+        protection = scenario === 'still whole' ? mark : detail;
+      }
+      return okGroundQuery(entry, signal);
+    });
+    const onDraftArrived = vi.fn();
+    const partials: Uint8Array[] = [];
+    const outcome = await runLayerProgramFlow({
+      programId: 'protect-scope', sourceSha256: 'a'.repeat(64), workingSource: source, scene: baseScene,
+      atlas, pace: 'until-complete', sharePreviews: false, imageServicesAllowed: false,
+      steerEpoch: 0, isSteerEpochCurrent: () => true, signal: new AbortController().signal,
+      propose, groundQuery, onDraftArrived,
+      onPartialPreview: frame => { partials.push(decodeGeneralImagePixels(frame.pixels)!); },
+      runSource, review: async () => ({ state: 'clean', doubts: [] }),
+    });
+    expect(propose).toHaveBeenCalledTimes(scenario === 'already grounded' ? 1 : 2);
+    if (scenario === 'rephrase' || scenario === 'already grounded') {
+      expect(outcome.status).toBe('completed');
+      if (outcome.status !== 'completed') throw new Error('Expected repaired draft');
+      const expected = paintBox(paintBox(source, 11, 8, 29, 22, 80, 80, 80), 23, 14, 28, 21, 120, 120, 120);
+      expect(outcome.execution.raster.data).toEqual(expected.data);
+      const operation = buildLayerProgramOperationRaster(outcome.execution, 0, source);
+      expect(renderLayerProgramPublication(source, operation.programSteps!).after.data).toEqual(expected.data);
+      expect(partials.at(-1)).toEqual(expected.data);
+    } else {
+      expect(outcome).toMatchObject({ status: 'cannot-meet', execution: null, groundingUnresolved: true });
+      expect(onDraftArrived).not.toHaveBeenCalled();
+      expect(partials).toHaveLength(0);
+    }
+    console.info('PROTECT_SCOPE_FLOW', JSON.stringify({ scenario, resolverCalls: groundQuery.mock.calls.length,
+      modelCalls: propose.mock.calls.length, status: outcome.status }));
+  });
+});
+
 const c08ReplayPath = process.env.G5GROUND_C08_REPLAY;
 describe.runIf(Boolean(c08ReplayPath))('C08 B1 saved protect grounding replay', () => {
   it.each(['direct', 'rephrase', 'rename', 'drop', 'partial'] as const)('%s', async variant => {

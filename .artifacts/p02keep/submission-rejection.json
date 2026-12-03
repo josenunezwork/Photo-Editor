@@ -1,0 +1,8 @@
+{
+  "job": "18ca45d92e6a4e33bd9e9a528d67093c",
+  "exit": 2,
+  "stderr": "Benchmark requires the clean pinned p02keep worktree.",
+  "bundleCreated": false,
+  "providerDispatch": false,
+  "reason": "Submission supplied an incorrect full revision. Launcher rejected it before bundle creation and key launcher invocation."
+}

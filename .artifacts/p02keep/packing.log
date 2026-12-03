@@ -1,0 +1,16 @@
+
+> gimpshop-web@0.0.0 engine:guards
+> sh scripts/engine-eval/engineGuards.sh packing
+
+[vitest] Using original forks: isolated threads require a qualified serial CLI run.
+
+ RUN  v3.2.7 /Users/josenunez/.gimpshop-worktrees/cx-p02keep
+
+ ✓ scripts/generalImageWorker/workerPacking.test.ts (4 tests) 85ms
+ ✓ scripts/generalImageWorker/service.deliveryGate.process.test.ts (21 tests | 14 skipped) 73ms
+
+ Test Files  2 passed (2)
+      Tests  11 passed | 14 skipped (25)
+   Start at  07:18:07
+   Duration  2.40s (transform 1.63s, setup 21ms, collect 2.94s, tests 158ms, environment 0ms, prepare 49ms)
+

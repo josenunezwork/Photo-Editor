@@ -1,0 +1,27 @@
+[vitest] Using original forks: isolated threads require a qualified serial CLI run.
+
+ RUN  v3.2.7 /Users/josenunez/.gimpshop-worktrees/cx-p02keep
+
+stdout | scripts/engine-eval/p02KeepReplay.test.ts > checks saved P02 publication and progressive parity from census5/census5-bdaa4cb97
+P02_PROTECT_GROUNDING {"archive":"census5/census5-bdaa4cb97","resolverCalls":2,"missingProtects":[]}
+P02_REPLAY {"archive":"census5/census5-bdaa4cb97","resolveMatteCalls":4,"measurementCalls":1,"emptyMattes":0,"changedPixels":[110208,11628],"steps":2,"source":"50901bc9e7c83776f261f6fed1221fda428c98513788479c83622a2c55a2d7c7","progressive":"e7cd33f9beacca612d946ab66af79ca14cc6dac26f0ea0a42997327ffce07473","preview":"e7cd33f9beacca612d946ab66af79ca14cc6dac26f0ea0a42997327ffce07473","keep":"e7cd33f9beacca612d946ab66af79ca14cc6dac26f0ea0a42997327ffce07473","fastFailed":false}
+
+stdout | scripts/engine-eval/p02KeepReplay.test.ts > checks saved P02 publication and progressive parity from census6/census6-c3a0db04f
+P02_PROTECT_GROUNDING {"archive":"census6/census6-c3a0db04f","resolverCalls":2,"missingProtects":["fine-markings"]}
+P02_REPLAY {"archive":"census6/census6-c3a0db04f","resolveMatteCalls":2,"measurementCalls":1,"emptyMattes":1,"changedPixels":[0],"steps":0,"source":"50901bc9e7c83776f261f6fed1221fda428c98513788479c83622a2c55a2d7c7","progressive":"50901bc9e7c83776f261f6fed1221fda428c98513788479c83622a2c55a2d7c7","preview":"50901bc9e7c83776f261f6fed1221fda428c98513788479c83622a2c55a2d7c7","keep":"50901bc9e7c83776f261f6fed1221fda428c98513788479c83622a2c55a2d7c7","fastFailed":true}
+
+stdout | scripts/engine-eval/p02KeepReplay.test.ts > checks saved P02 publication and progressive parity from p02keep/p02keep-live
+P02_PROTECT_GROUNDING {"archive":"p02keep/p02keep-live","resolverCalls":1,"missingProtects":[]}
+P02_REPLAY {"archive":"p02keep/p02keep-live","resolveMatteCalls":4,"measurementCalls":1,"emptyMattes":0,"changedPixels":[62609,100652],"steps":2,"source":"50901bc9e7c83776f261f6fed1221fda428c98513788479c83622a2c55a2d7c7","progressive":"ad1daa381e5c245bd06c02426c98b0657a097f258f138d82d90746515133ebdd","preview":"ad1daa381e5c245bd06c02426c98b0657a097f258f138d82d90746515133ebdd","keep":"ad1daa381e5c245bd06c02426c98b0657a097f258f138d82d90746515133ebdd","fastFailed":false}
+P02_RETAINED_NATIVE {"steps":2,"nativeDigest":"2c72709449778e6de631bacaa919a6bde0e3844ee1b935568c41e0620569fcbf","savedKeepDigest":"2c72709449778e6de631bacaa919a6bde0e3844ee1b935568c41e0620569fcbf"}
+
+ ✓ scripts/engine-eval/p02KeepReplay.test.ts (3 tests) 2588ms
+   ✓ checks saved P02 publication and progressive parity from census5/census5-bdaa4cb97  966ms
+   ✓ checks saved P02 publication and progressive parity from census6/census6-c3a0db04f  636ms
+   ✓ checks saved P02 publication and progressive parity from p02keep/p02keep-live  986ms
+
+ Test Files  1 passed (1)
+      Tests  3 passed (3)
+   Start at  07:41:55
+   Duration  4.13s (transform 986ms, setup 11ms, collect 1.30s, tests 2.59s, environment 0ms, prepare 28ms)
+

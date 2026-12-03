@@ -1,0 +1,15 @@
+{
+  "sourceRevision": "12f62c88d731e0a52229ad8e5d7f49adc4eaf227",
+  "hashes": {
+    "source": "50901bc9e7c83776f261f6fed1221fda428c98513788479c83622a2c55a2d7c7",
+    "candidate1": "b52c7e4a51b53960ed21fcedd7977d6d706143d536ce7b5b0c0fc38af27870de",
+    "candidate2": "2c72709449778e6de631bacaa919a6bde0e3844ee1b935568c41e0620569fcbf",
+    "keep": "2c72709449778e6de631bacaa919a6bde0e3844ee1b935568c41e0620569fcbf"
+  },
+  "changedPixels": 72352,
+  "width": 1000,
+  "height": 1000,
+  "selectedCandidateMatchesNativeKeep": true,
+  "progressiveCaptured": false,
+  "comparison": "source left; native Keep right; exact 410 x 380 crop from task brief"
+}

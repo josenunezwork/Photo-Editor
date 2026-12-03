@@ -1,0 +1,32 @@
+[vitest] Using original forks: isolated threads require a qualified serial CLI run.
+
+ RUN  v3.2.7 /Users/josenunez/.gimpshop-worktrees/cx-p02keep
+
+ ❯ src/automationRuntime/generalImage/generalImageTaskController.emptyMatte.test.ts (2 tests | 2 failed) 27ms
+   × an empty protected draft reaches repair without becoming keepable (repaired: false) 24ms
+     → {"phase":"ready","summary":"Ready to keep","reason":"accepted","program":{"programId":"lp-17320cdd-a0e1-4795-a388-3bf7f6edc45f","sourceSha256":"a3fb787bf4000431a057447faba130fc1c8aa6825b3fab662780d1cb4a898f81","steerEpoch":0,"intent":[{"id":"lighten-intent","say":"Lighten the photo while preserving the left panel.","layerId":"lighten"}],"queries":[],"pre":[{"id":"lighten","kind":"adjust","where":{"pick":2},"protect":{"pick":2},"node":{"type":"exposure","params":{"exposure":0.5}}}],"reframe":null,"post":[],"attempts":[]},"verdict":{"state":"clean","doubts":[]}}: expected "spy" to be called 2 times, but got 1 times
+   × an empty protected draft reaches repair without becoming keepable (repaired: true) 3ms
+     → {"phase":"ready","summary":"Ready to keep","reason":"accepted","program":{"programId":"lp-81640931-3328-4d2e-ae83-aa0ddf85367d","sourceSha256":"a3fb787bf4000431a057447faba130fc1c8aa6825b3fab662780d1cb4a898f81","steerEpoch":0,"intent":[{"id":"lighten-intent","say":"Lighten the photo while preserving the left panel.","layerId":"lighten"}],"queries":[],"pre":[{"id":"lighten","kind":"adjust","where":{"pick":2},"protect":{"pick":2},"node":{"type":"exposure","params":{"exposure":0.5}}}],"reframe":null,"post":[],"attempts":[]},"verdict":{"state":"clean","doubts":[]}}: expected "spy" to be called 2 times, but got 1 times
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/automationRuntime/generalImage/generalImageTaskController.emptyMatte.test.ts > an empty protected draft reaches repair without becoming keepable (repaired: false)
+AssertionError: {"phase":"ready","summary":"Ready to keep","reason":"accepted","program":{"programId":"lp-17320cdd-a0e1-4795-a388-3bf7f6edc45f","sourceSha256":"a3fb787bf4000431a057447faba130fc1c8aa6825b3fab662780d1cb4a898f81","steerEpoch":0,"intent":[{"id":"lighten-intent","say":"Lighten the photo while preserving the left panel.","layerId":"lighten"}],"queries":[],"pre":[{"id":"lighten","kind":"adjust","where":{"pick":2},"protect":{"pick":2},"node":{"type":"exposure","params":{"exposure":0.5}}}],"reframe":null,"post":[],"attempts":[]},"verdict":{"state":"clean","doubts":[]}}: expected "spy" to be called 2 times, but got 1 times
+ ❯ src/automationRuntime/generalImage/generalImageTaskController.emptyMatte.test.ts:69:273
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  src/automationRuntime/generalImage/generalImageTaskController.emptyMatte.test.ts > an empty protected draft reaches repair without becoming keepable (repaired: true)
+AssertionError: {"phase":"ready","summary":"Ready to keep","reason":"accepted","program":{"programId":"lp-81640931-3328-4d2e-ae83-aa0ddf85367d","sourceSha256":"a3fb787bf4000431a057447faba130fc1c8aa6825b3fab662780d1cb4a898f81","steerEpoch":0,"intent":[{"id":"lighten-intent","say":"Lighten the photo while preserving the left panel.","layerId":"lighten"}],"queries":[],"pre":[{"id":"lighten","kind":"adjust","where":{"pick":2},"protect":{"pick":2},"node":{"type":"exposure","params":{"exposure":0.5}}}],"reframe":null,"post":[],"attempts":[]},"verdict":{"state":"clean","doubts":[]}}: expected "spy" to be called 2 times, but got 1 times
+ ❯ src/automationRuntime/generalImage/generalImageTaskController.emptyMatte.test.ts:69:273
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed (2)
+   Start at  07:17:39
+   Duration  2.06s (transform 1.39s, setup 11ms, collect 1.80s, tests 27ms, environment 0ms, prepare 28ms)
+

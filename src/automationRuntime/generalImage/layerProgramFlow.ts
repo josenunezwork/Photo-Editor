@@ -1871,7 +1871,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         (id, layers, framed) => Boolean(protectGroundingRetry?.resolvedIds.has(id) && atlas.isReliable({ part: id }))
           || retainedQueryIds.has(id) && atlas.isReliable({ part: id })
             && layers.every(layer => retainedLayerIds.has(layer.id)) && (!framed || !steeredLayerIds.has('reframe')),
-        mayAskPerson);
+        mayAskPerson, atlas);
       const groundHalted = checkLive(program);
       if (groundHalted) return groundHalted;
 

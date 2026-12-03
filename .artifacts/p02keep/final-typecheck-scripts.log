@@ -1,0 +1,4 @@
+
+> gimpshop-web@0.0.0 typecheck:scripts
+> tsc -p tsconfig.scripts.json
+

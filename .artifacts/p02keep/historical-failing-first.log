@@ -1,0 +1,41 @@
+
+ RUN  v3.2.7 /Users/josenunez/.gimpshop-worktrees/cx-p02keep
+
+stdout | scripts/engine-eval/p02KeepReplay.test.ts > checks saved P02 publication and progressive parity from census5/census5-bdaa4cb97
+P02_REPLAY {"archive":"census5/census5-bdaa4cb97","resolveMatteCalls":4,"measurementCalls":1,"emptyMattes":0,"changedPixels":[110208,11628],"steps":2,"source":"50901bc9e7c83776f261f6fed1221fda428c98513788479c83622a2c55a2d7c7","progressive":"e7cd33f9beacca612d946ab66af79ca14cc6dac26f0ea0a42997327ffce07473","preview":"e7cd33f9beacca612d946ab66af79ca14cc6dac26f0ea0a42997327ffce07473","keep":"e7cd33f9beacca612d946ab66af79ca14cc6dac26f0ea0a42997327ffce07473","fastFailed":false}
+
+stdout | scripts/engine-eval/p02KeepReplay.test.ts > checks saved P02 publication and progressive parity from census6/census6-c3a0db04f
+P02_REPLAY {"archive":"census6/census6-c3a0db04f","resolveMatteCalls":2,"measurementCalls":1,"emptyMattes":1,"changedPixels":[0],"steps":0,"source":"50901bc9e7c83776f261f6fed1221fda428c98513788479c83622a2c55a2d7c7","progressive":"50901bc9e7c83776f261f6fed1221fda428c98513788479c83622a2c55a2d7c7","preview":"50901bc9e7c83776f261f6fed1221fda428c98513788479c83622a2c55a2d7c7","keep":"50901bc9e7c83776f261f6fed1221fda428c98513788479c83622a2c55a2d7c7","fastFailed":false}
+
+ ❯ scripts/engine-eval/p02KeepReplay.test.ts (2 tests | 1 failed) 1609ms
+   ✓ checks saved P02 publication and progressive parity from census5/census5-bdaa4cb97  987ms
+   × checks saved P02 publication and progressive parity from census6/census6-c3a0db04f 621ms
+     → expected false to be true // Object.is equality
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  scripts/engine-eval/p02KeepReplay.test.ts > checks saved P02 publication and progressive parity from census6/census6-c3a0db04f
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ scripts/engine-eval/p02KeepReplay.test.ts:81:35
+     79|       expect(digest(execution.raster.data)).toBe(digest(source.data));
+     80|       expect(operation.programSteps).toHaveLength(0);
+     81|       expect(measured.fastFailed).toBe(true);
+       |                                   ^
+     82|       expect(measured.doubts).toContainEqual(expect.objectContaining({
+     83|         layerId: 'front-cleanup', primitive: 'edit-effect', about: 'wh…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 1 passed (2)
+   Start at  07:14:09
+   Duration  3.09s (transform 1.01s, setup 0ms, collect 1.35s, tests 1.61s, environment 0ms, prepare 22ms)
+

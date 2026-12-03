@@ -1,0 +1,254 @@
+[vitest] Using original forks: isolated threads require a qualified serial CLI run.
+
+ RUN  v3.2.7 /Users/josenunez/.gimpshop-worktrees/cx-p02keep
+
+stdout | src/automationRuntime/generalImage/layerProgramFlow.test.ts > Scope-filling protect query repair > already grounded
+PROTECT_SCOPE_FLOW {"scenario":"already grounded","resolverCalls":2,"modelCalls":1,"status":"completed"}
+
+ ❯ src/automationRuntime/generalImage/layerProgramFlow.test.ts (180 tests | 4 failed | 175 skipped) 75ms
+   ↓ Turn-1 protect grounding repair > rephrase uses 2 planner turns and ends completed
+   ↓ Turn-1 protect grounding repair > rename uses 2 planner turns and ends completed
+   ↓ Turn-1 protect grounding repair > drop protect uses 2 planner turns and ends cannot-meet
+   ↓ Turn-1 protect grounding repair > change write scope uses 2 planner turns and ends cannot-meet
+   ↓ Turn-1 protect grounding repair > widen query scope uses 2 planner turns and ends cannot-meet
+   ↓ Turn-1 protect grounding repair > still missing uses 2 planner turns and ends cannot-meet
+   ↓ Turn-1 protect grounding repair > becomes ambiguous uses 2 planner turns and ends cannot-meet
+   ↓ Turn-1 protect grounding repair > introduce paid source uses 2 planner turns and ends cannot-meet
+   ↓ Turn-1 protect grounding repair > repair budget exhausted uses 2 planner turns and ends cannot-meet
+   ↓ Turn-1 protect grounding repair > protect ambiguous uses 1 planner turns and ends cannot-meet
+   ↓ Turn-1 protect grounding repair > missing target uses 1 planner turns and ends cannot-meet
+   ↓ Turn-1 protect grounding repair > both missing uses 1 planner turns and ends cannot-meet
+   ↓ Turn-1 protect grounding repair > already grounded uses 1 planner turns and ends completed
+   × Scope-filling protect query repair > rephrase 23ms
+     → expected 'There is no editable area left after …' to contain 'The protected details cover the entir…'
+   × Scope-filling protect query repair > still whole 2ms
+     → expected 'There is no editable area left after …' to contain 'The protected details cover the entir…'
+   × Scope-filling protect query repair > drop protect 2ms
+     → expected 'There is no editable area left after …' to contain 'The protected details cover the entir…'
+   × Scope-filling protect query repair > change scope 2ms
+     → expected 'There is no editable area left after …' to contain 'The protected details cover the entir…'
+   ✓ Scope-filling protect query repair > already grounded 45ms
+   ↓ C08 B1 saved protect grounding replay > direct
+   ↓ C08 B1 saved protect grounding replay > rephrase
+   ↓ C08 B1 saved protect grounding replay > rename
+   ↓ C08 B1 saved protect grounding replay > drop
+   ↓ C08 B1 saved protect grounding replay > partial
+   ↓ keeps scene ambiguity with picks 9 and 10
+   ↓ keeps scene ambiguity with picks 31 and 34
+   ↓ keeps scene ambiguity with picks 33 and 34
+   ↓ runLayerProgramFlow > measures a post-resize patch on the 'protected boundary'
+   ↓ runLayerProgramFlow > measures a post-resize patch on the 'adjacent background'
+   ↓ runLayerProgramFlow > measures a post-resize patch on the 'explicit person edit'
+   ↓ runLayerProgramFlow > rejects post-resize competition candidates before offering a draft for Keep
+   ↓ runLayerProgramFlow > overlaps warmup with planning only with preview sharing (true)
+   ↓ runLayerProgramFlow > overlaps warmup with planning only with preview sharing (false)
+   ↓ runLayerProgramFlow > runs the selective crop planner reply with padding=refuse
+   ↓ runLayerProgramFlow > runs the selective crop planner reply with padding=auto
+   ↓ runLayerProgramFlow > attaches a measured backdrop warning after a product adjustment and keeps it after a clean reply
+   ↓ runLayerProgramFlow > fully erases 'red sticker' on the first pass at 200 × 200
+   ↓ runLayerProgramFlow > fully erases 'red sticker' on the first pass at 400 × 400
+   ↓ runLayerProgramFlow > fully erases 'red sticker' on the first pass at 201 × 203
+   ↓ runLayerProgramFlow > fully erases 'one-pixel stroke' on the first pass at 200 × 200
+   ↓ runLayerProgramFlow > fully erases 'one-pixel stroke' on the first pass at 400 × 400
+   ↓ runLayerProgramFlow > fully erases 'one-pixel stroke' on the first pass at 201 × 203
+   ↓ runLayerProgramFlow > fully erases 'stroke against same-colour trim' on the first pass at 200 × 200
+   ↓ runLayerProgramFlow > fully erases 'stroke against same-colour trim' on the first pass at 400 × 400
+   ↓ runLayerProgramFlow > fully erases 'stroke against same-colour trim' on the first pass at 201 × 203
+   ↓ runLayerProgramFlow > fully erases 'typed mark removal' on the first pass at 200 × 200
+   ↓ runLayerProgramFlow > fully erases 'typed mark removal' on the first pass at 400 × 400
+   ↓ runLayerProgramFlow > fully erases 'typed mark removal' on the first pass at 201 × 203
+   ↓ runLayerProgramFlow > fully erases 'typed corner mark removal' on the first pass at 200 × 200
+   ↓ runLayerProgramFlow > fully erases 'typed corner mark removal' on the first pass at 400 × 400
+   ↓ runLayerProgramFlow > fully erases 'typed corner mark removal' on the first pass at 201 × 203
+   ↓ runLayerProgramFlow > preserves the donor boundary during ordinary repairs for fringe
+   ↓ runLayerProgramFlow > preserves the donor boundary during ordinary repairs for target label
+   ↓ runLayerProgramFlow > preserves the donor boundary during ordinary repairs for collateral
+   ↓ runLayerProgramFlow > preserves the donor boundary during ordinary repairs for outside scope
+   ↓ runLayerProgramFlow > preserves the donor boundary during ordinary repairs for explicit protection
+   ↓ runLayerProgramFlow > preserves the donor boundary during ordinary repairs for protected part
+   ↓ runLayerProgramFlow > preserves the donor boundary during ordinary repairs for connected trim
+   ↓ runLayerProgramFlow > preserves the excluded product trim at preview and native Keep for minus
+   ↓ runLayerProgramFlow > preserves the excluded product trim at preview and native Keep for intersect
+   ↓ runLayerProgramFlow > preserves the excluded product trim at preview and native Keep for protected-detail
+   ↓ runLayerProgramFlow > reviews planner-produced framing with 'none'
+   ↓ runLayerProgramFlow > reviews planner-produced framing with 'missing bounds'
+   ↓ runLayerProgramFlow > reviews planner-produced framing with 'extra clause'
+   ↓ runLayerProgramFlow > reviews planner-produced framing with 'large enlargement'
+   ↓ runLayerProgramFlow > reviews planner-produced framing with 'disconnected piece'
+   ↓ runLayerProgramFlow > reviews planner-produced framing with 'cast shadow'
+   ↓ runLayerProgramFlow > reviews planner-produced framing with 'zero margins'
+   ↓ runLayerProgramFlow > reviews planner-produced framing with 'studio gradient'
+   ↓ runLayerProgramFlow > reviews planner-produced framing with 'longest side'
+   ↓ runLayerProgramFlow > requires current subject bounds before offering an auto-padding replay (true)
+   ↓ runLayerProgramFlow > requires current subject bounds before offering an auto-padding replay (false)
+   ↓ runLayerProgramFlow > checks that replaying +0.8 EV preserves highlight detail on a product at 80/255
+   ↓ runLayerProgramFlow > checks that replaying +0.8 EV preserves highlight detail on a product at 225/255
+   ↓ runLayerProgramFlow > replays a checked recipe before any model call when passes
+   ↓ runLayerProgramFlow > replays a checked recipe before any model call when measured check fails
+   ↓ runLayerProgramFlow > replays a checked recipe before any model call when delivery check fails
+   ↓ runLayerProgramFlow > keeps a remembered draft accepted despite a device concern (sharePreviews: true)
+   ↓ runLayerProgramFlow > keeps a remembered draft accepted despite a device concern (sharePreviews: false)
+   ↓ runLayerProgramFlow > recovers a refused removal Source and keeps independent edits (fill available: true)
+   ↓ runLayerProgramFlow > recovers a refused removal Source and keeps independent edits (fill available: false)
+   ↓ runLayerProgramFlow > reuses the visual finding when a real host repair renders identical pixels
+   ↓ runLayerProgramFlow > reviews and rolls back a repair which only changes pixels outside the finding
+   ↓ runLayerProgramFlow > checks source reversion before staging or reviewing a repair (mark removal: true)
+   ↓ runLayerProgramFlow > checks source reversion before staging or reviewing a repair (mark removal: false)
+   ↓ runLayerProgramFlow > reuses an earlier raster review after a better intermediate draft and keeps the better draft
+   ↓ runLayerProgramFlow > reviews a native-size repair when both reframe previews have identical pixels
+   ↓ runLayerProgramFlow > compares retained detail at native size before classifying identical previews
+   ↓ runLayerProgramFlow > keeps a draft after a local refusal without measured escalation evidence (true)
+   ↓ runLayerProgramFlow > keeps a draft after a local refusal without measured escalation evidence (false)
+   ↓ runLayerProgramFlow > retains an untouched gating finding after a deterministic replacement
+   ↓ runLayerProgramFlow > retains an untouched gating finding after a reviewed patch replacement
+   ↓ runLayerProgramFlow > accounts for related findings in one repair assessment (infeasible)
+   ↓ runLayerProgramFlow > accounts for related findings in one repair assessment (distinct operation)
+   ↓ runLayerProgramFlow > accounts for related findings in one repair assessment (unadmitted operation)
+   ↓ runLayerProgramFlow > accounts for related findings in one repair assessment (ungrounded operation before independent fix)
+   ↓ runLayerProgramFlow > keeps a checked draft if a later repair Source is refused and cannot be replaced
+   ↓ runLayerProgramFlow > delivers keepable draft on arrival before async Review completes and fences late review by steerEpoch
+   ↓ runLayerProgramFlow > proves on seeded forgeries that error to truth strictly falls after repair and never rises
+   ↓ runLayerProgramFlow > offers a person a choice without photo sharing and batches a numbered grounding choice with sharing
+   ↓ runLayerProgramFlow > withholds unresolved layers instead of picking the first candidate (share=true)
+   ↓ runLayerProgramFlow > withholds unresolved layers instead of picking the first candidate (share=false)
+   ↓ runLayerProgramFlow > batches grounding with a checked independent edit and propagates admission failures (false)
+   ↓ runLayerProgramFlow > batches grounding with a checked independent edit and propagates admission failures (true)
+   ↓ runLayerProgramFlow > keeps a draft with a specific note when a protected-detail finding can’t be repaired
+   ↓ runLayerProgramFlow > keeps a draft with a specific note when a surface finding can’t be repaired
+   ↓ runLayerProgramFlow > keeps a draft with a specific note when a seam finding can’t be repaired
+   ↓ runLayerProgramFlow > keeps a draft with a specific note when a edit-effect finding can’t be repaired
+   ↓ runLayerProgramFlow > completes high-MP downscaled reframes (2400x2400) cleanly by passing requestedOutputSize into measured checks
+   ↓ runLayerProgramFlow > withholds person-mask violations and delivers a reframe with a skipped pre-layer as advice
+   ↓ runLayerProgramFlow > repairs a failed visual finding without making it a delivery gate (provider available)
+   ↓ runLayerProgramFlow > repairs a failed visual finding without making it a delivery gate (provider off)
+   ↓ runLayerProgramFlow > repairs a failed visual finding without making it a delivery gate (local repair declined)
+   ↓ runLayerProgramFlow > refuses an unprotected loose selection for Remove the sticker behind the chair, keeping the chair unchanged.
+   ↓ runLayerProgramFlow > refuses an unprotected loose selection for Remove the sticker behind the chair without changing the chair.
+   ↓ runLayerProgramFlow > retains the complete advisory draft after repair by gating review
+   ↓ runLayerProgramFlow > retains the complete advisory draft after repair by missing query
+   ↓ runLayerProgramFlow > retains the complete advisory draft after repair by review error
+   ↓ runLayerProgramFlow > retains the complete advisory draft after repair by incomplete review
+   ↓ runLayerProgramFlow > retains the complete advisory draft after repair by fewer gating doubts
+   ↓ runLayerProgramFlow > keeps uncalibrated non-generative review findings advisory (look) with 0 auto repairs, then runs repair when person chooses it
+   ↓ runLayerProgramFlow > caches the bounded fallback after phase refusal and retains its Keep coverage
+   ↓ runLayerProgramFlow > reuses scoped removal contenders for a terminal alternative
+   ↓ runLayerProgramFlow > reuses scoped removal contenders for a deferred alternative
+   ↓ runLayerProgramFlow > ranks the native draft on the working photo and retains the same winner for Keep
+   ↓ runLayerProgramFlow > keeps a decisive measured contender without a ranking call and preserves alternate Keep scope
+   ↓ runLayerProgramFlow > keeps alternate named recolour drafts bound to their swatch and the approved area
+   ↓ runLayerProgramFlow > runs exact-match openProgram at 0 Plan calls and falls back cleanly to Plan when a measured check fails
+   ↓ runLayerProgramFlow > keeps ranking active on an openProgram memory candidate without retiring it after a clean review
+   ↓ runLayerProgramFlow > escalates past a skipped mark-stroke touch-up on soft seams without re-reviewing cached identical pixels
+   ↓ runLayerProgramFlow > calls onStartingProgramFailed and falls back to fresh Plan when a near-match diff fails admission
+   ↓ runLayerProgramFlow > verifies post-reframe adjustments on the reframed grid without false outside-matte violations after upscale
+   ↓ runLayerProgramFlow > escalates a gating review doubt to the ranked competition runner-up Source at $0 and attaches reframe crops on upscale
+   ↓ scopes a follow-up to the new layer without retargeting the earlier door
+   ↓ does not dispatch a paid first proposal for Recolor the cabinet blue.
+   ↓ does not dispatch a paid first proposal for Remove the logo.
+   ↓ does not dispatch a paid first proposal for Replace the badge.
+   ↓ does not dispatch a paid first proposal for Brighten the photo.
+   ↓ does not dispatch a paid first proposal for Frame the product.
+   ↓ does not dispatch a paid first proposal for Cut out the studio background.
+   ↓ does not dispatch a paid first proposal for Make the background white.
+   ↓ measured paid removal before review > keeps a local draft available while evaluating clean local
+   ↓ measured paid removal before review > keeps a local draft available while evaluating rescue
+   ↓ measured paid removal before review > keeps a local draft available while evaluating competed rescue
+   ↓ measured paid removal before review > keeps a local draft available while evaluating clean runner-up
+   ↓ measured paid removal before review > keeps a local draft available while evaluating review split
+   ↓ measured paid removal before review > keeps a local draft available while evaluating paid disabled
+   ↓ measured paid removal before review > keeps a local draft available while evaluating invented detail
+   ↓ measured paid removal before review > keeps a local draft available while evaluating redrawn plaque
+   ↓ measured paid removal before review > keeps a local draft available while evaluating paint out
+   ↓ measured paid removal before review > keeps a local draft available while evaluating hide
+   ↓ measured paid removal before review > keeps a local draft available while evaluating query fence
+   ↓ measured paid removal before review > keeps a local draft available while evaluating no person proof
+   ↓ measured paid removal before review > keeps a local draft available while evaluating person overlap
+   ↓ measured paid removal before review > keeps a local draft available while evaluating allowance exhausted
+   ↓ measured paid removal before review > keeps a local draft available while evaluating no comparison allowance
+   ↓ measured paid removal before review > keeps a local draft available while evaluating stop on arrival
+   ↓ measured paid removal before review > keeps a local draft available while evaluating needs clean source
+   ↓ blocks both initial paid sources for Paint out the red sticker on the door.
+   ↓ blocks both initial paid sources for Hide the watermark
+   ↓ blocks both initial paid sources for Cover up the promo badge
+   ↓ blocks both initial paid sources for Wipe the painted lettering
+   ↓ blocks both initial paid sources for Make the cabinet navy blue
+   ↓ blocks both initial paid sources for Add a natural shadow
+   ↓ escalates only substrate recovery with clean-plate when a removal layer precedes an asset layer
+   ↓ retains a safe draft with an unresolved surgical finding and skips unscoped repair
+   ↓ keeps the incumbent draft when a non-surgical removal fallback harms, and applies it strictly inside the collar when it improves
+   ↓ draft-first competition and deferred pairwise ranking > (a) fires onDraftArrived with rankingPending before a blocked rank stub resolves
+   ↓ draft-first competition and deferred pairwise ranking > (b) confirmed swap emits a second arrival and re-renders downstream layers through cache without re-running prefix or swapped source
+   ↓ draft-first competition and deferred pairwise ranking > (c) steer before swap emits no second arrival and runs no review
+   ↓ draft-first competition and deferred pairwise ranking > (c) abort before swap emits no second arrival and runs no review
+   ↓ draft-first competition and deferred pairwise ranking > (d) when the physical leader is confirmed, emits one arrival and matches synchronous outputDigest, reviewCalls, and externalPhase
+   ↓ draft-first competition and deferred pairwise ranking > (e) with sharePreviews=false, rankLayerCandidates is never called and arrival is not rankingPending
+   ↓ delta review on reviewed unconfirmed grounding > uses the delta review when an unconfirmed find-grounded layer keeps its queries, where and alpha after a clean grounding review
+   ↓ delta review on reviewed unconfirmed grounding > runs a full review with grounding targets on the first review
+   ↓ delta review on reviewed unconfirmed grounding > falls back to a full review when the grounded part alpha changes
+   ↓ delta review on reviewed unconfirmed grounding > falls back to a full review when a query referenced by the unconfirmed layer changes
+   ↓ delta review on reviewed unconfirmed grounding > falls back to a full review when layer.where changes on the unconfirmed layer
+   ↓ delta review on reviewed unconfirmed grounding > falls back to a full review when the reviewed verdict doubted where the layer is
+   ↓ delta review on reviewed unconfirmed grounding > falls back to a full review when the reviewed verdict doubted protected detail on the layer
+   ↓ delta review on reviewed unconfirmed grounding > records the specific admission reason when a repair turn is refused on the device
+stdout | scripts/engine-eval/p02KeepReplay.test.ts > checks saved P02 publication and progressive parity from census5/census5-bdaa4cb97
+P02_PROTECT_GROUNDING {"archive":"census5/census5-bdaa4cb97","resolverCalls":2,"missingProtects":[]}
+P02_REPLAY {"archive":"census5/census5-bdaa4cb97","resolveMatteCalls":4,"measurementCalls":1,"emptyMattes":0,"changedPixels":[110208,11628],"steps":2,"source":"50901bc9e7c83776f261f6fed1221fda428c98513788479c83622a2c55a2d7c7","progressive":"e7cd33f9beacca612d946ab66af79ca14cc6dac26f0ea0a42997327ffce07473","preview":"e7cd33f9beacca612d946ab66af79ca14cc6dac26f0ea0a42997327ffce07473","keep":"e7cd33f9beacca612d946ab66af79ca14cc6dac26f0ea0a42997327ffce07473","fastFailed":false}
+
+stdout | scripts/engine-eval/p02KeepReplay.test.ts > checks saved P02 publication and progressive parity from census6/census6-c3a0db04f
+P02_PROTECT_GROUNDING {"archive":"census6/census6-c3a0db04f","resolverCalls":2,"missingProtects":[]}
+
+ ❯ scripts/engine-eval/p02KeepReplay.test.ts (2 tests | 1 failed) 1472ms
+   ✓ checks saved P02 publication and progressive parity from census5/census5-bdaa4cb97  866ms
+   × checks saved P02 publication and progressive parity from census6/census6-c3a0db04f 606ms
+     → expected [] to deeply equal [ 'fine-markings' ]
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 5 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  scripts/engine-eval/p02KeepReplay.test.ts > checks saved P02 publication and progressive parity from census6/census6-c3a0db04f
+AssertionError: expected [] to deeply equal [ 'fine-markings' ]
+
+- Expected
++ Received
+
+- [
+-   "fine-markings",
+- ]
++ []
+
+ ❯ scripts/engine-eval/p02KeepReplay.test.ts:76:45
+     74|     console.info('P02_PROTECT_GROUNDING', JSON.stringify({ archive, re…
+     75|       missingProtects: grounding.protectOnlyMissingIds }));
+     76|     expect(grounding.protectOnlyMissingIds).toEqual(empty ? ['fine-mar…
+       |                                             ^
+     77| 
+     78|     console.info('P02_REPLAY', JSON.stringify({ archive, resolveMatteC…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/5]⎯
+
+ FAIL  src/automationRuntime/generalImage/layerProgramFlow.test.ts > Scope-filling protect query repair > rephrase
+ FAIL  src/automationRuntime/generalImage/layerProgramFlow.test.ts > Scope-filling protect query repair > still whole
+ FAIL  src/automationRuntime/generalImage/layerProgramFlow.test.ts > Scope-filling protect query repair > drop protect
+ FAIL  src/automationRuntime/generalImage/layerProgramFlow.test.ts > Scope-filling protect query repair > change scope
+AssertionError: expected 'There is no editable area left after …' to contain 'The protected details cover the entir…'
+
+Expected: "The protected details cover the entire edit area. Find those details more precisely, keeping the same scope."
+Received: "There is no editable area left after applying the selection and protection. Check which parts should change and which should stay unchanged."
+
+ ❯ src/automationRuntime/generalImage/layerProgramFlow.test.ts:213:42
+    211|     const propose = vi.fn<import('./layerProgramFlow').LayerProgramFlo…
+    212|       if (context.mode === 'plan') return plan;
+    213|       expect(context.repair?.doubt.note).toContain(COPY.protectFillsSc…
+       |                                          ^
+    214|       const { protect: _protect, ...unprotected } = plan.pre[0];
+    215|       return { kind: 'layer-program-repair', targetLayerId: 'edit',
+ ❯ runLayerProgramFlow src/automationRuntime/generalImage/layerProgramFlow.ts:4027:29
+ ❯ src/automationRuntime/generalImage/layerProgramFlow.test.ts:229:21
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/5]⎯
+
+
+ Test Files  2 failed (2)
+      Tests  5 failed | 2 passed | 175 skipped (182)
+   Start at  07:33:27
+   Duration  2.64s (transform 1.13s, setup 23ms, collect 1.89s, tests 1.55s, environment 0ms, prepare 51ms)
+

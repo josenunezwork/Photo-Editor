@@ -58,6 +58,8 @@ export const GENERAL_IMAGE_LAYER_PROGRAM_COPY = /*#__PURE__*/ Object.freeze({
     `${countNoun(count, 'remembered edit')} ${standalone ? 'on this device' : 'for this project'}`,
   clearRememberedEdits: 'Clear remembered edits',
   groundingStatus: 'Finding the parts to edit…',
+  protectFillsScope: 'The protected details cover the entire edit area. Find those details more precisely, keeping the same scope.',
+  emptyEditArea: 'There is no editable area left after applying the selection and protection. Check which parts should change and which should stay unchanged.',
   groundingDraftLook: 'Check the newly selected area before keeping this draft.',
   renderingStatus: 'Rendering the draft…',
   cropCannotFit: 'The selected area and its margins won’t fit this aspect ratio. Allow padding with the backdrop or choose another crop.',

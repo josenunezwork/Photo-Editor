@@ -1,0 +1,17 @@
+[vitest] Using original forks: isolated threads require a qualified serial CLI run.
+
+ RUN  v3.2.7 /Users/josenunez/.gimpshop-worktrees/cx-p02keep
+
+stdout | src/automationRuntime/generalImage/generalImageTaskController.emptyMatte.test.ts > an empty protected draft reaches repair without becoming keepable (repaired: false)
+EMPTY_MATTE_FLOW {"repaired":false,"repairCalls":1,"publications":0}
+
+stdout | src/automationRuntime/generalImage/generalImageTaskController.emptyMatte.test.ts > an empty protected draft reaches repair without becoming keepable (repaired: true)
+EMPTY_MATTE_FLOW {"repaired":true,"repairCalls":1,"publications":1}
+
+ ✓ src/automationRuntime/generalImage/generalImageTaskController.emptyMatte.test.ts (2 tests) 90ms
+
+ Test Files  1 passed (1)
+      Tests  2 passed (2)
+   Start at  07:18:08
+   Duration  2.24s (transform 1.45s, setup 12ms, collect 1.91s, tests 90ms, environment 0ms, prepare 28ms)
+
