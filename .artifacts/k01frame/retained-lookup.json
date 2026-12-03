@@ -1,0 +1,123 @@
+{
+  "revision": "075be46693af3fb6e53a648c321c2e5cde254c4f",
+  "firstLiveJob": "2149b94f37474b37bafba4f33ad536d5",
+  "firstLiveArchive": "/Users/josenunez/.gimpshop-tools/paid-receipts/k01frame/k01frame-25d322a527",
+  "firstLive": {
+    "K01": {
+      "nativeSize": [
+        1000,
+        1000
+      ],
+      "rawRgbaSha256": "1ad74d8d515db17ae816897e8e91052a08e474551e08b8f4d6e505fa72dbcd9e",
+      "sourceRgbaSha256": "b1474e99cd282d99a2c31b183c841828e2f74fbd3776e6ad3a5697f39c578c8c",
+      "identicalToCensusResult": false,
+      "nativeSourcePixelsIdentical": false,
+      "firstCandidateSize": [
+        1000,
+        1000
+      ],
+      "firstCandidateMatchesKeep": false,
+      "horizontalProductOffsetPx": -0.3966597077244387,
+      "topMarginPercent": 11.920668058455114,
+      "bottomMarginPercent": 12.0,
+      "logoFullyInFrame": true,
+      "programmaticKeep": "published",
+      "finalPhase": "ready",
+      "firstDraftMs": 4707,
+      "paidImageCalls": 0,
+      "settledImageMicros": 0
+    },
+    "K02": {
+      "nativeSize": [
+        1174,
+        1174
+      ],
+      "rawRgbaSha256": "86ffd9f0412bcfc1f47152431d97475c62400acbead533092bac735833ab0e26",
+      "sourceRgbaSha256": "475c78a14b36ab2609edb4c7acdd715d97933692f7e431d4ce2f46744c86dbb8",
+      "identicalToCensusResult": true,
+      "nativeSourcePixelsIdentical": true,
+      "firstCandidateSize": [
+        1000,
+        1000
+      ],
+      "firstCandidateMatchesKeep": false,
+      "horizontalProductOffsetPx": 0.0,
+      "topMarginPercent": 12.010221465076661,
+      "bottomMarginPercent": 12.010221465076661,
+      "logoFullyInFrame": true,
+      "programmaticKeep": "published",
+      "finalPhase": "ready",
+      "firstDraftMs": 4692,
+      "paidImageCalls": 0,
+      "settledImageMicros": 0
+    }
+  },
+  "firstLiveLedger": {
+    "budgetMicros": 500000,
+    "settledMicros": 0,
+    "heldMicros": 0,
+    "entries": []
+  },
+  "firstLiveK01ReachedPlacement": false,
+  "firstLiveK01FirstDraftRgbaSha256": "d9909aa533972e8c1f2c22e7c7496b7fc8e350b61285edd027a9a8886f56125b",
+  "firstLiveK01FinalRequiredModelRepair": true,
+  "callbackRegressionBeforeFix": {
+    "testsFailed": 3,
+    "testsPassed": 3
+  },
+  "typecheck": "passed",
+  "typecheckScripts": "passed",
+  "focused": {
+    "testsPassed": 18,
+    "filesPassed": 2
+  },
+  "packing": {
+    "testsPassed": 11,
+    "testsSkipped": 14,
+    "minimumAssertedHeadroomCharacters": 1500
+  },
+  "policy": {
+    "scripts/generalImageWorker": {
+      "filesPassed": 157,
+      "filesSkipped": 1,
+      "testsPassed": 2081,
+      "testsSkipped": 1
+    },
+    "src/automationRuntime/generalImage": {
+      "filesPassed": 54,
+      "filesSkipped": 0,
+      "testsPassed": 798,
+      "testsSkipped": 5
+    }
+  },
+  "replayedFirstLivePlans": [
+    {
+      "id": "K01",
+      "expand": {
+        "left": 128,
+        "top": 137,
+        "right": 134,
+        "bottom": 125
+      },
+      "native": [
+        1262,
+        1262
+      ],
+      "nativeDigest": "5365f0ce02a9fb90553b14bfe0c868dac9be360bc79cc795389afa2b38942d2d"
+    },
+    {
+      "id": "K02",
+      "expand": {
+        "left": 87,
+        "top": 82,
+        "right": 87,
+        "bottom": 92
+      },
+      "native": [
+        1174,
+        1174
+      ],
+      "nativeDigest": "86ffd9f0412bcfc1f47152431d97475c62400acbead533092bac735833ab0e26"
+    }
+  ]
+}
