@@ -161,6 +161,20 @@ describe('witnessed corner-clear fast path', () => {
     }
   });
 
+  it('falls through when the write limit clips the corner matte', async () => {
+    const fixture = cornerCompetitionFixture();
+    const { input } = fixture;
+    const limit = input.matte.alpha.slice();
+    const fenced = (269 - input.matte.roi.y) * input.matte.roi.width + 245 - input.matte.roi.x;
+    expect(limit[fenced]).toBe(255);
+    limit[fenced] = 0;
+    const result = await runLayerCompetition({ ...input, writeLimit: () => limit });
+    expect(result?.fastPathTaken).toBe(false);
+    expect(fixture.calls()).toEqual({ baselineCalls: 1, workerCalls: 3 });
+    const offset = (269 * input.baseRaster.width + 245) * 4;
+    expect(result!.winner.raster.data.slice(offset, offset + 4)).toEqual(input.baseRaster.data.slice(offset, offset + 4));
+  });
+
   it('keeps full competition when there is no witness', async () => {
     const fixture = cornerCompetitionFixture();
     expect((await runLayerCompetition({ ...fixture.input, cornerRepairWitness: undefined }))?.fastPathTaken).toBe(false);

@@ -10,7 +10,7 @@ import { requestedRecolorTarget, type RecolorTarget } from '@/lib/automation/gen
 import { comparableProductFacts } from '@/lib/automation/generalImage/productReviewRanking';
 import { layerSourceVerificationMatte, renderLayerSource, type CompositedLayerSource } from './layerSourceComposite';
 import { detectOpenBevelRim } from './bevelRimCleanup';
-import { computeRing, DEFAULT_MATTE_BAND_PX } from '@/lib/automation/generalImage/matteExpr';
+import { computeRing, DEFAULT_MATTE_BAND_PX, resolveMatte } from '@/lib/automation/generalImage/matteExpr';
 import { constrainMatteWrites, limitWriteAlpha } from '@/lib/automation/generalImage/matteWriteScope';
 import type { Size } from '@/lib/marketplace/types';
 import type {
@@ -31,6 +31,7 @@ import type {
 } from '@/lib/automation/generalImage/layerProgramTypes';
 import {
   measureSeamDiscontinuity,
+  sampleResolvedMatteBuffer,
   scoreLayerCandidate,
   type CandidateCompetitionKind,
   type CandidateMeasuredScore,
@@ -506,6 +507,8 @@ type CandidateRender =
   | { refused: RefusedLayerCandidate }
   | { error: unknown };
 
+type CompletedCandidateRender = Extract<CandidateRender, { composited: CompositedLayerSource }>;
+
 function blocksLocalPersonCandidate(
   input: RunLayerCompetitionInput, source: Source, matte: ResolvedMatte, limit?: Uint8Array,
 ): boolean {
@@ -515,7 +518,10 @@ function blocksLocalPersonCandidate(
     || (personMask != null && maskCoversPersonHalf(personMask, baseRaster, matte.roi, matte.alpha, limit));
 }
 
-async function renderCompetingSources(input: RunLayerCompetitionInput, rgbCrop: RgbCrop, swatch: RecolorTarget | null): Promise<readonly CandidateRender[]> {
+async function renderCompetingSources(
+  input: RunLayerCompetitionInput, rgbCrop: RgbCrop, swatch: RecolorTarget | null,
+  tryCornerBaseline?: (render: CompletedCandidateRender) => Promise<boolean>,
+): Promise<readonly CandidateRender[]> {
   if (input.signal?.aborted) return [];
   const proposals = input.proposals.filter(proposal => isOnDeviceSource(proposal.source));
   const stage = input.stage ? { ...input.stage, raster: input.baseRaster, recolorTarget: swatch } : undefined;
@@ -533,7 +539,7 @@ async function renderCompetingSources(input: RunLayerCompetitionInput, rgbCrop: 
   let next = 0;
   let failed = false;
 
-  async function renderNext() {
+  async function renderNext(baselineOnly = false) {
     while (next < proposals.length && !failed && !input.signal?.aborted) {
       const index = next++;
       const proposal = proposals[index]!;
@@ -586,6 +592,7 @@ async function renderCompetingSources(input: RunLayerCompetitionInput, rgbCrop: 
           failed = true;
         }
       }
+      if (baselineOnly) return;
       if (needsSurfaceEvidence && index === 0) {
         const probe = results[index]!;
         // Shading variants only apply when the first render fitted a plane. Corner swaps and
@@ -595,8 +602,84 @@ async function renderCompetingSources(input: RunLayerCompetitionInput, rgbCrop: 
     }
   }
 
-  await Promise.all(Array.from({ length: Math.min(capacity, proposals.length) }, renderNext));
+  const first = proposals[0];
+  if (tryCornerBaseline && first?.label === 'A' && first.source === input.layer.source) {
+    await renderNext(true);
+    const baseline = results[0];
+    if (input.signal?.aborted || (baseline && 'composited' in baseline && await tryCornerBaseline(baseline))) return results;
+  }
+  await Promise.all(Array.from({ length: Math.min(capacity, proposals.length - next) }, () => renderNext()));
   return results;
+}
+
+function hasUniformCornerPerimeter(raster: Raster, box: PixelRect): boolean {
+  const channels: [number[], number[], number[]] = [[], [], []];
+  const sample = (x: number, y: number) => {
+    if (x < 0 || y < 0 || x >= raster.width || y >= raster.height) return true;
+    const offset = (y * raster.width + x) * 4;
+    if (raster.data[offset + 3] !== 255) return false;
+    channels[0].push(raster.data[offset]!);
+    channels[1].push(raster.data[offset + 1]!);
+    channels[2].push(raster.data[offset + 2]!);
+    return true;
+  };
+  const right = box.x + box.width, bottom = box.y + box.height;
+  for (let x = box.x; x < right; x++) if (!sample(x, box.y - 1) || !sample(x, bottom)) return false;
+  for (let y = box.y; y < bottom; y++) if (!sample(box.x - 1, y) || !sample(right, y)) return false;
+  // Use the backdrop tolerance from repairGeneralImageCorner so a touching edge requires competition.
+  return channels.every(values => {
+    values.sort((a, b) => a - b);
+    const median = values[Math.floor(values.length / 2)];
+    return median !== undefined && median - values[0]! <= 18 && values[values.length - 1]! - median <= 18;
+  });
+}
+
+function acceptsCornerBaseline(
+  input: RunLayerCompetitionInput, candidate: RenderedLayerCandidate, box: PixelRect, qualityMatte: ResolvedMatte,
+): boolean {
+  const { score, raster: after, writeScope: { matte, limit } } = candidate;
+  const before = input.baseRaster;
+  const { width, height } = before;
+  const right = box.x + box.width, bottom = box.y + box.height;
+  // A working-grid witness cannot attest to a Source rendered separately on a native ROI.
+  if (candidate.nativeRoi || !score.passedHardChecks || !matte.reliable
+    || score.targetCoverage?.some(target => target.changedPixels < target.admittedPixels)
+    || score.ringMatch?.residualInkChroma?.residualPixels
+    || after.width !== width || after.height !== height
+    || box.x < 0 || box.y < 0 || right > width || bottom > height || box.width <= 0 || box.height <= 0
+    || !hasUniformCornerPerimeter(before, box)) return false;
+  if (measureOuterMarkInk(before, after, qualityMatte, traceOuterMarkInk(before, qualityMatte)).residualPixels > 0) return false;
+
+  const protect = input.layer.protect;
+  if (protect && !input.stage) return false;
+  const protectedMatte = protect && input.stage
+    ? resolveMatte(protect, undefined, input.stage.atlas, input.stage.grid) : null;
+  if (protectedMatte && !protectedMatte.reliable) return false;
+  const sample = (mask: Uint8Array, roi: PixelRect, x: number, y: number) =>
+    sampleResolvedMatteBuffer(mask, roi, x, y, width, height);
+  for (let y = box.y; y < bottom; y++) {
+    for (let x = box.x; x < right; x++) {
+      if (protectedMatte && sample(protectedMatte.alpha, protectedMatte.roi, x, y) > 0) return false;
+      if (limit && sample(input.matte.alpha, input.matte.roi, x, y) > 0 && sample(limit, matte.roi, x, y) === 0) return false;
+    }
+  }
+  const permission = input.userPermissionMask;
+  if (permission && (permission.size.width !== width || permission.size.height !== height
+    || permission.alpha.length !== width * height)) return false;
+  const person = input.personMask;
+  let changed = false;
+  for (let i = 0; i < width * height; i++) {
+    const o = i * 4;
+    if (before.data[o] === after.data[o] && before.data[o + 1] === after.data[o + 1]
+      && before.data[o + 2] === after.data[o + 2] && before.data[o + 3] === after.data[o + 3]) continue;
+    const x = i % width, y = Math.floor(i / width);
+    if (x < box.x || x >= right || y < box.y || y >= bottom
+      || (limit && sample(limit, matte.roi, x, y) === 0)
+      || (permission && !permission.alpha[i])
+      || (person && sample(person, input.matte.roi, x, y) > 0)) return false;
+    changed = true;
+  }
+  return changed;
 }
 
 async function competeStructuralFill(
@@ -899,7 +982,60 @@ export async function runLayerCompetition(
         band: computeRing(bevelAlpha, rgbCrop.width, rgbCrop.height, DEFAULT_MATTE_BAND_PX),
       }
     : undefined;
-  const results = await renderCompetingSources(input, rgbCrop, swatch);
+  const makeCandidate = (
+    result: CompletedCandidateRender, proposal = result.proposal, composite = result.composited, boundedFill = false,
+  ): RenderedLayerCandidate => {
+    const { matte, limit, localRemoval, targetLab } = result;
+    const constrained = !boundedFill && (limit || localRemoval)
+      ? constrainMatteWrites(input.baseRaster, composite.raster, input.matte.roi, limit, localRemoval)
+      : composite.raster;
+    const raster = input.layer.blend && !composite.nativeRoi
+      ? applyLayerBlend(input.baseRaster, constrained, matte.roi, limitWriteAlpha(matte.alpha, composite.alpha), input.layer.blend, limit)
+      : constrained;
+    return Object.freeze({
+      proposal,
+      raster,
+      crop: composite.patch,
+      alpha: composite.alpha,
+      nativeReplay: composite.nativeReplay,
+      nativeRoi: composite.nativeRoi,
+      writeScope: { matte, limit },
+      ...(boundedFill ? { preserveCoverage: true as const } : {}),
+      score: scoreLayerCandidate({
+        kind: 'asset' in proposal.source ? 'cutout' : kind,
+        before: input.baseRaster,
+        after: raster,
+        matte: layerSourceVerificationMatte(proposal.source, matte, swatch),
+        ...(bevelQualityMatte && !boundedFill ? { qualityMatte: bevelQualityMatte } : {}),
+        groundedMarkTargets: input.groundedMarkTargets,
+        writeLimit: limit,
+        targetRgb: recolorReviewTarget(proposal.source, swatch),
+        targetLab,
+        personMask: input.personMask,
+        targetsPerson: input.targetsPerson,
+        userPermissionMask: input.userPermissionMask,
+      }),
+    });
+  };
+  const structuralFill = async (winner: RenderedLayerCandidate | undefined) => {
+    const seam = await competeStructuralFill(input, rgbCrop, winner, 'continue-seam');
+    const rail = await competeStructuralFill(input, rgbCrop, seam ?? winner, 'extrude-rail');
+    return rail ?? seam;
+  };
+  let probedBaseline = null as { render: CompletedCandidateRender; candidate: RenderedLayerCandidate } | null;
+  let fastPathTaken = false;
+  const witness = input.cornerRepairWitness;
+  const results = await renderCompetingSources(input, rgbCrop, swatch,
+    witness && 'op' in input.layer.source && input.layer.source.op === 'remove-corner-mark'
+      ? async render => {
+          const candidate = makeCandidate(render);
+          probedBaseline = { render, candidate };
+          if (!acceptsCornerBaseline(input, candidate, witness.box, bevelQualityMatte ?? input.matte)) return false;
+          // A viable continuation still needs the normal removal ranking and recovery path.
+          fastPathTaken = !(await structuralFill(candidate));
+          return fastPathTaken;
+        }
+      : undefined);
   if (input.signal?.aborted) return null;
   const phaseConflict = kind === 'removal' && results.some(result =>
     'refused' in result && result.refused.sourceKind === 'inpaint:donor'
@@ -912,7 +1048,7 @@ export async function runLayerCompetition(
       continue;
     }
     let { proposal, composited } = result;
-    const { matte, limit, localRemoval, targetLab } = result;
+    const { limit } = result;
     const boundedFill = phaseConflict && proposal.sourceKind === 'fill:match-ring';
     if (boundedFill) {
       const crop = sliceCrop(input.baseRaster, input.matte.roi);
@@ -928,46 +1064,15 @@ export async function runLayerCompetition(
       composited = await renderLayerSource(proposal.source, crop, fillMatte, undefined, () => fill.crop, input.baseRaster, 'none');
       if (input.signal?.aborted) return null;
     }
-    const makeCandidate = (proposal: ProposedLayerCandidate, composite: CompositedLayerSource): RenderedLayerCandidate => {
-      const constrained = !boundedFill && (limit || localRemoval)
-        ? constrainMatteWrites(input.baseRaster, composite.raster, input.matte.roi, limit, localRemoval)
-        : composite.raster;
-      const raster = input.layer.blend && !composite.nativeRoi
-        ? applyLayerBlend(input.baseRaster, constrained, matte.roi, limitWriteAlpha(matte.alpha, composite.alpha), input.layer.blend, limit)
-        : constrained;
-      return Object.freeze({
-        proposal,
-        raster,
-        crop: composite.patch,
-        alpha: composite.alpha,
-        nativeReplay: composite.nativeReplay,
-        nativeRoi: composite.nativeRoi,
-        writeScope: { matte, limit },
-        ...(boundedFill ? { preserveCoverage: true as const } : {}),
-        score: scoreLayerCandidate({
-          kind: 'asset' in proposal.source ? 'cutout' : kind,
-          before: input.baseRaster,
-          after: raster,
-          matte: layerSourceVerificationMatte(proposal.source, matte, swatch),
-          ...(bevelQualityMatte && !boundedFill ? { qualityMatte: bevelQualityMatte } : {}),
-          groundedMarkTargets: input.groundedMarkTargets,
-          writeLimit: limit,
-          targetRgb: recolorReviewTarget(proposal.source, swatch),
-          targetLab,
-          personMask: input.personMask,
-          targetsPerson: input.targetsPerson,
-          userPermissionMask: input.userPermissionMask,
-        }),
-      });
-    };
     const deferGrain = proposal.sourceKind === 'fill:match-ring' && proposal.detail === 'match-grain';
-    const candidate = makeCandidate(deferGrain ? Object.freeze({ ...proposal, detail: 'none' }) : proposal, composited);
+    const candidate = probedBaseline?.render === result ? probedBaseline.candidate
+      : makeCandidate(result, deferGrain ? Object.freeze({ ...proposal, detail: 'none' }) : proposal, composited, boundedFill);
     const finish = composited.withMatchedGrain;
     if (deferGrain && finish && candidate.score.passedHardChecks) {
       let finished: RenderedLayerCandidate | undefined;
       grainFinishes.set(candidate, () => {
         if (finished) return finished;
-        const grained = makeCandidate(proposal, finish());
+        const grained = makeCandidate(result, proposal, finish(), boundedFill);
         finished = grained.score.passedHardChecks ? grained : candidate;
         return finished;
       });
@@ -978,8 +1083,8 @@ export async function runLayerCompetition(
   const passing = rendered.filter(c => c.score.passedHardChecks);
   const pool = passing.length > 0 ? passing : rendered;
 
-  const noiseFloor = computePhotoPhysicsProfile(input.baseRaster).sigmaFlat ?? 0;
-  const physical = rankPhysicalCandidates(input, pool, kind, noiseFloor, bevelQualityMatte);
+  const physical = fastPathTaken ? { ranked: [], witnesses: 0 }
+    : rankPhysicalCandidates(input, pool, kind, computePhotoPhysicsProfile(input.baseRaster).sigmaFlat ?? 0, bevelQualityMatte);
   const finalists: PhysicalCandidate[] = [];
   // Deduplicate after scoring, so every candidate is measured and a duplicate cannot crowd out a challenger.
   for (const entry of physical.ranked) {
@@ -988,14 +1093,12 @@ export async function runLayerCompetition(
     if (finalists.length === 2) break;
   }
   const [leader, challenger] = finalists;
-  let winner = leader?.candidate;
+  let winner = fastPathTaken ? rendered[0] : leader?.candidate;
   let structuralWinner = false;
 
-  if (kind === 'removal') {
-    const seam = await competeStructuralFill(input, rgbCrop, winner, 'continue-seam');
-    const rail = await competeStructuralFill(input, rgbCrop, seam ?? winner, 'extrude-rail');
+  if (kind === 'removal' && !fastPathTaken) {
+    const continuation = await structuralFill(winner);
     if (input.signal?.aborted) return null;
-    const continuation = rail ?? seam;
     const recovery = continuation ?? (!winner?.score.passedHardChecks && input.smoothSurface
       ? await recoverSmoothSurface(input, rgbCrop, flatDeclined) : undefined);
     if (input.signal?.aborted) return null;
@@ -1017,7 +1120,7 @@ export async function runLayerCompetition(
     return Object.freeze({
       layerId: input.layer.id,
       kind,
-      fastPathTaken: false,
+      fastPathTaken,
       winner,
       candidates: winner === chosenWinner ? frozenCandidates
         : Object.freeze(frozenCandidates.map(candidate => candidate === chosenWinner ? winner : candidate)),
