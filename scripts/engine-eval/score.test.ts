@@ -12,8 +12,9 @@ import {
   summarizeLayerProgramForReceipt, summarizeLayerProgramVerdictForReceipt,
 } from './run';
 import {
-  BENCH_COHORT_REVISION, bootstrapPhotoDifferences, compareRubricScores, formatFamilyScores, formatPairedRubricScores,
-  matchesBaselineProtocol, parseScoreBaseline, rubricReceiptDigest, scoreRefusalSummary, scoreRubricReceipts,
+  BENCH_COHORT_REVISION, bootstrapPhotoDifferences, compareRubricScores, DETECTABLE_DIFFERENCE_MULTIPLIER,
+  detectableDifferenceMultiplier, formatFamilyScores, formatPairedRubricScores, matchesBaselineProtocol, pairedPowerLabel,
+  parseScoreBaseline, photoDifferenceStats, rubricReceiptDigest, scoreRefusalSummary, scoreRubricReceipts,
   summarizeCohortScores, summarizeFamilyScores, type RubricObservation,
 } from './score';
 import {
@@ -345,12 +346,88 @@ it('bootstraps whole photos with deterministic percentile bounds and variance', 
   expect(summary.difference).toBeCloseTo(0.35);
   expect(summary.interval?.[0]).toBeCloseTo(0.24);
   expect(summary.interval?.[1]).toBeCloseTo(1.6 / 3);
-  expect(summary.detectableDifference).toBeCloseTo(Math.sqrt(0.155 * 3 / 2) / 4 * 2.4865, 5);
+  expect(summary.detectableDifference).toBeCloseTo(Math.sqrt(0.155 * 3 / 2) / 4 * 3.980646, 5);
   expect(bootstrapPhotoDifferences(new Map([...photos].reverse()))).toEqual(summary);
   const zero = { weightedSum: 0, weight: 1 };
   expect(bootstrapPhotoDifferences(new Map([['a', zero], ['b', zero]])))
     .toEqual({ difference: 0, photos: 2, interval: [0, 0], detectableDifference: 0 });
   expect(bootstrapPhotoDifferences(new Map([['a', zero]]))).toMatchObject({ photos: 1, interval: null, detectableDifference: null });
+});
+
+it('computes Student-t detectable-difference multipliers by photo count and keeps the normal constant', () => {
+  expect(DETECTABLE_DIFFERENCE_MULTIPLIER).toBe(1.644853627 + 0.841621234);
+  expect(DETECTABLE_DIFFERENCE_MULTIPLIER).toBeCloseTo(2.4865, 4);
+  const clusters = (deltas: readonly number[]) => new Map(deltas.map((delta, index) => [`p${index}`, { weightedSum: delta, weight: 1 }]));
+  for (const [deltas, expected] of [
+    [[0.1, 0.3, -0.2, 0.5, 0, 0.4], 2.9346],
+    [[0.1, 0.3, -0.2, 0.5, 0, 0.4, 0.2, -0.1, 0.6, 0.25], 2.7165],
+  ] as const) {
+    const estimate = bootstrapPhotoDifferences(clusters(deltas))!;
+    const stats = photoDifferenceStats([...clusters(deltas).values()])!;
+    expect(Math.abs(estimate.detectableDifference! / stats.standardError! - expected)).toBeLessThan(1e-3);
+  }
+  expect(Math.abs(detectableDifferenceMultiplier(6) - 2.9346)).toBeLessThan(1e-3);
+  expect(Math.abs(detectableDifferenceMultiplier(10) - 2.7165)).toBeLessThan(1e-3);
+  expect(detectableDifferenceMultiplier(24)).toBeCloseTo(2.5714, 4);
+  const interpolated = detectableDifferenceMultiplier(51);
+  expect(interpolated).toBeLessThan(detectableDifferenceMultiplier(41));
+  expect(interpolated).toBeGreaterThan(detectableDifferenceMultiplier(61));
+  expect(Math.abs(interpolated - 2.5248)).toBeLessThan(1e-3);
+  expect(detectableDifferenceMultiplier(122)).toBe(DETECTABLE_DIFFERENCE_MULTIPLIER);
+  expect(() => detectableDifferenceMultiplier(1)).toThrow(RangeError);
+});
+
+it('reads the six-photo hardten pairwise estimate as below MDE under the Student-t multiplier', () => {
+  const standardError = 0.5408255 / 2.4864748;
+  const estimate = { difference: 0.6153846, photos: 6, interval: [0.2, 0.875] as const };
+  expect(pairedPowerLabel({ ...estimate, detectableDifference: standardError * DETECTABLE_DIFFERENCE_MULTIPLIER })).toBe('resolved');
+  const studentT = standardError * detectableDifferenceMultiplier(6);
+  expect(studentT).toBeCloseTo(0.6383, 4);
+  expect(pairedPowerLabel({ ...estimate, detectableDifference: studentT })).toBe('below MDE');
+  expect(pairedPowerLabel({ difference: 0.7, interval: [-0.1, 0.9], detectableDifference: 0.5 })).toBe('inconclusive');
+  expect(pairedPowerLabel({ difference: -0.7, interval: [-0.9, -0.1], detectableDifference: 0.5 })).toBe('resolved');
+  expect(pairedPowerLabel({ difference: 0, interval: [0, 0], detectableDifference: 0 })).toBe('inconclusive');
+  expect(pairedPowerLabel({ difference: 0.7, interval: null, detectableDifference: null })).toBeNull();
+  expect(pairedPowerLabel({ difference: 0.7, interval: [0.1, 0.9], detectableDifference: null })).toBeNull();
+  expect(pairedPowerLabel(null)).toBeNull();
+});
+
+it('withholds a win or loss verdict when the paired difference is below the detectable difference', async () => {
+  const { tasks } = await loadEvalTaskSelection(resolve('scripts/engine-eval/tasks.json'), ['hard']);
+  const opts = parseCliArgs(['--out', '/tmp/eval']);
+  const items = planEvalQueueItems(
+    Array.from({ length: 10 }, (_, index) => ({ ...tasks[0]!, id: `mde-${index}`, photoPaths: [`photo-${index}.jpg`] })),
+    opts,
+  );
+  const observation = (rubric: number): RubricObservation => ({ rubric, delivered: true, judged: true, pass: false });
+  const baseline = new Map(items.map(item => [item.runKey, observation(0.5)]));
+  const verdictFor = (deltas: readonly number[]) => {
+    const candidate = new Map(items.map((item, index) => [item.runKey, observation(0.5 + deltas[index]!)]));
+    const comparisons = compareRubricScores(items, baseline, candidate);
+    expect(comparisons[0]!.allRequests!.photos).toBe(10);
+    return { comparison: comparisons[0]!, formatted: formatPairedRubricScores(comparisons) };
+  };
+
+  const subMde = [0, 0, 0, 0, 0, 0, 0, 0.5, 0.5, 0.5];
+  for (const sign of [1, -1]) {
+    const { comparison, formatted } = verdictFor(subMde.map(delta => sign * delta));
+    const { difference, interval, detectableDifference } = comparison.allRequests!;
+    expect(difference).toBeCloseTo(sign * 0.15);
+    // The bootstrap interval excludes zero, so the interval alone would have called this a result.
+    expect(sign > 0 ? interval![0] > 0 : interval![1] < 0).toBe(true);
+    expect(detectableDifference).toBeCloseTo(0.2075, 3);
+    expect(formatted).toContain('**Verdict** Below MDE: do not call a win or loss.');
+    expect(formatted).not.toContain(sign > 0 ? 'Improvement detected' : 'Regression detected');
+    expect(formatted).toContain(`90% interval [${interval![0].toFixed(4)}, ${interval![1].toFixed(4)}]`);
+    expect(formatted).toContain(`difference at 80% power from observed paired variance is ${detectableDifference!.toFixed(4)}`);
+  }
+
+  const aboveMde = [0.2, 0.2, 0.2, 0.4, 0.4, 0.4, 0.4, 0.4, 0.6, 0.6];
+  expect(verdictFor(aboveMde.map(delta => delta / 2)).formatted).toContain('**Verdict** Improvement detected.');
+  expect(verdictFor(aboveMde.map(delta => -delta / 2)).formatted).toContain('**Verdict** Regression detected.');
+  expect(verdictFor(subMde.map(() => 0)).formatted).toContain('**Verdict** Inconclusive.');
+  const [single] = compareRubricScores(items.slice(0, 1), baseline, new Map([[items[0]!.runKey, observation(0.9)]]));
+  expect(formatPairedRubricScores([single!])).toContain('**Verdict** Insufficient photo pairs.');
 });
 
 it('counts catalogue photos individually while giving the catalogue one task weight in the paired score', async () => {

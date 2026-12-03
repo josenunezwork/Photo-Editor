@@ -1,0 +1,164 @@
+import { createHash } from 'node:crypto';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import jpeg from 'jpeg-js';
+import { chromium } from '@playwright/test';
+import { afterEach, expect, it, vi } from 'vitest';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { TONE_KEPT_FOLDER_UNVERIFIED } from '@/lib/marketplace/toneMatch';
+import { decodeSource } from '../marketplaceBatch/decode';
+import { PersistentPhotoWorker } from './batchSupervisor';
+import * as consistency from './consistency';
+import { fixCatalogue, reportCatalogue, worker } from './consistencyIO';
+
+const browser = vi.hoisted(() => ({ origin: '', close: vi.fn() }));
+vi.mock('@playwright/test', () => ({
+  chromium: { launch: vi.fn(async () => ({
+    close: browser.close,
+    newContext: async () => ({
+      route: vi.fn(),
+      newPage: async () => ({
+        goto: async (url: string) => { browser.origin = new URL(url).origin; },
+        evaluate: async (run: (value: unknown) => unknown, value: unknown) => run(value),
+      }),
+    }),
+  })) },
+}));
+
+const size = { width: 64, height: 64 };
+const policy = { width: 80, height: 100, margin: 0.1 };
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  vi.clearAllMocks();
+});
+
+function photo(subject: number, backdrop = 255) {
+  const data = new Uint8Array(size.width * size.height * 4);
+  for (let y = 0; y < size.height; y++) {
+    for (let x = 0; x < size.width; x++) {
+      const v = x >= 12 && x < 40 && y >= 15 && y < 45 ? subject : backdrop;
+      data.set([v, v, v, 255], (y * size.width + x) * 4);
+    }
+  }
+  return { ...size, data };
+}
+
+function cmykWithProfile(rgb: Uint8Array): Uint8Array {
+  const raw = Buffer.from(rgb);
+  const icc = Buffer.alloc(132);
+  icc.writeUInt32BE(132, 0);
+  icc[8] = 2;
+  icc.write('mntr', 12);
+  icc.write('CMYK', 16);
+  icc.write('Lab ', 20);
+  icc.write('acsp', 36);
+  const payload = Buffer.concat([Buffer.from('ICC_PROFILE\0\x01\x01', 'binary'), icc]);
+  const segment = Buffer.alloc(4 + payload.length);
+  segment[0] = 0xff;
+  segment[1] = 0xe2;
+  segment.writeUInt16BE(2 + payload.length, 2);
+  payload.copy(segment, 4);
+  const sof = raw.findIndex((value, i) => value === 0xff && raw[i + 1] === 0xc0);
+  raw[sof + 9] = 4;
+  return Buffer.concat([raw.subarray(0, 2), segment, raw.subarray(2)]);
+}
+
+it('measures a CMYK JPEG through the local colour decoder and closes Chromium', async () => {
+  const image = photo(85);
+  const bytes = cmykWithProfile(jpeg.encode(image, 100).data);
+  expect(decodeSource(bytes)).toMatchObject({ ok: false, reason: expect.stringMatching(/^cmyk-icc-requires-browser:/) });
+  const root = await mkdtemp(join(tmpdir(), 'consistency-cmyk-'));
+  const fetchOriginal = globalThis.fetch;
+  vi.stubGlobal('fetch', (url: string, options?: RequestInit) => fetchOriginal(new URL(url, browser.origin), options));
+  vi.stubGlobal('createImageBitmap', async () => ({ ...size, close: vi.fn() }));
+  vi.stubGlobal('OffscreenCanvas', class {
+    getContext() { return { drawImage: vi.fn(), getImageData: () => ({ data: image.data }) }; }
+  });
+  try {
+    const source = join(root, 'photo.jpg');
+    await writeFile(source, bytes);
+    const { result } = await worker({ source, out: root, id: '000001', policy });
+    expect(result.measurement).toMatchObject({ ...size, clippedBackdrop: true, exposureBasis: 'subject' });
+    expect(chromium.launch).toHaveBeenCalledOnce();
+    expect(browser.close).toHaveBeenCalledOnce();
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it('measures RGB JPEGs and verifies the encoded PNG without launching Chromium', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'consistency-rgb-'));
+  try {
+    const source = join(root, 'photo.jpg');
+    await writeFile(source, jpeg.encode(photo(85), 100).data);
+    const { result } = await worker({ source, out: root, id: '000001', policy, target: consistency.setTarget([]) });
+    expect(result.measurement).toMatchObject(size);
+    expect(result.outputSha256).toMatch(/^[a-f0-9]{64}$/);
+    expect(result.after).toMatchObject({ width: policy.width, height: policy.height });
+    expect(chromium.launch).not.toHaveBeenCalled();
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it('uses the folder evidence rule in report, fix, and stale-approval target recomputation', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'consistency-folder-'));
+  const input = join(root, 'input');
+  const reportPath = join(root, 'report', 'report.json');
+  const fixRoot = join(root, 'fix');
+  vi.spyOn(PersistentPhotoWorker.prototype, 'request')
+    .mockImplementation(work => worker(work as Parameters<typeof worker>[0]));
+  const setTarget = vi.spyOn(consistency, 'setTarget');
+  try {
+    await mkdir(join(input, 'white'), { recursive: true });
+    await mkdir(join(input, 'studio'));
+    for (const [path, subject, backdrop] of [
+      ['white/a.png', 85, 255], ['white/b.png', 166, 255], ['white/c.png', 125, 255],
+      ['studio/a.png', 85, 228], ['studio/b.png', 166, 202],
+      ['ABC123_1.png', 85, 255], ['ABC123_2.png', 166, 255],
+    ] as const) {
+      await writeFile(join(input, path), encodeRgba8Png(photo(subject, backdrop)));
+    }
+    await expect(reportCatalogue(input, join(root, 'report'), policy)).resolves.toMatchObject({ sets: 3, errors: 0 });
+    const report = JSON.parse(await readFile(reportPath, 'utf8'));
+    expect(report.sets['folder:white']).toMatchObject({ exposure: null, exposureReason: TONE_KEPT_FOLDER_UNVERIFIED, images: 3 });
+    for (const id of ['folder:studio', 'sku:abc123']) {
+      expect(report.sets[id].exposure).toEqual(expect.any(Number));
+      expect(report.sets[id]).not.toHaveProperty('exposureReason');
+    }
+
+    await fixCatalogue(reportPath, fixRoot);
+    const fixed = JSON.parse(await readFile(join(fixRoot, 'manifest.json'), 'utf8'));
+    expect(fixed.rows.filter((row: { product: string }) => row.product === 'folder:white')).toHaveLength(3);
+    expect(fixed.rows).toEqual(expect.arrayContaining([
+      expect.objectContaining({ path: 'white/a.png', operations: expect.objectContaining({ exposureEv: 0 }), withheld: expect.arrayContaining([TONE_KEPT_FOLDER_UNVERIFIED]) }),
+      expect.objectContaining({ path: 'studio/a.png', operations: expect.objectContaining({ exposureEv: 0.5 }) }),
+      expect.objectContaining({ path: 'ABC123_1.png', operations: expect.objectContaining({ exposureEv: 0.5 }) }),
+    ]));
+
+    const invalid = join(root, 'invalid.json');
+    await writeFile(invalid, JSON.stringify({ ...report, sets: {
+      ...report.sets, 'folder:white': { ...report.sets['folder:white'], exposureReason: 42 },
+    } }));
+    await expect(fixCatalogue(invalid, join(root, 'invalid-fix'))).rejects.toThrow('Invalid exposure reason');
+
+    const labelledPath = 'white/c.png';
+    const labelDigest = createHash('sha256').update(await readFile(join(input, labelledPath))).digest('hex');
+    const labels = join(root, 'views.json');
+    await writeFile(labels, JSON.stringify({ schema: 'catalogue-comparable-views-v1',
+      labels: [{ path: labelledPath, view: 'front', finish: 'matte', sourceSha256: labelDigest }],
+    }));
+    const approvedRoot = join(root, 'approved');
+    await reportCatalogue(input, approvedRoot, policy, 'product-groups', false, false, labels);
+    await writeFile(join(input, labelledPath), encodeRgba8Png(photo(130)));
+    setTarget.mockClear();
+    await fixCatalogue(join(approvedRoot, 'report.json'), join(root, 'stale'));
+    expect(setTarget.mock.results.map(result => result.value)).toContainEqual(
+      expect.objectContaining({ exposure: null, exposureReason: TONE_KEPT_FOLDER_UNVERIFIED, images: 2 }),
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

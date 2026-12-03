@@ -1,0 +1,95 @@
+{
+  "verdict": "pass",
+  "route": "catalogue:consistency/fix default (product-groups); catalogue:prepare with opt-in stages.tone=match",
+  "baseSha": "9726d017c52df4d6ce555ed023e3234048360f3c",
+  "candidateSha": "16164dd69 (product code), replayed before merging origin/main; prepare re-run on merge 2db767ff9 byte-identical",
+  "inputs": 97,
+  "maxSourcePixels": 2682000,
+  "stagingSource": "dbatch 97-photo staging by explicit paths from batch-manifest.json (.tmp/tonefolder-proof/inputs.json)",
+  "gates": {
+    "report": true,
+    "fix": true,
+    "prepare": true,
+    "sourceIdentity": true,
+    "outputIdentity": true,
+    "localOnly": true
+  },
+  "exitCodes": {
+    "main": {
+      "report": 2,
+      "fix": 2,
+      "prepare": 0
+    },
+    "branch": {
+      "report": 0,
+      "fix": 2,
+      "prepare": 0
+    }
+  },
+  "branchPrepareFirstRun": {
+    "exit": 143,
+    "note": "completed and wrote its manifest, then idled at shutdown and was killed; rerun on the merged tree exited 0 with all 97 outputs and the tone plan byte-identical to the first run"
+  },
+  "report": {
+    "errors": [
+      1,
+      0
+    ],
+    "sets": [
+      13,
+      13
+    ],
+    "abstainedSets": [
+      "folder:lockers-50000-seethrough",
+      "folder:lockers-60000-standard",
+      "folder:lockers-70000-vented",
+      "folder:lockers-cellphone",
+      "folder:mailboxes-4b-horizontal",
+      "folder:mailboxes-4c-horizontal",
+      "folder:mailboxes-cbu",
+      "folder:mailboxes-rural-posts",
+      "folder:mailboxes-vertical-alu"
+    ],
+    "targetsChangedOutsideAbstainedSets": 0
+  },
+  "fix": {
+    "allClippedFolderRowsWithNonzeroEv": {
+      "main": 62,
+      "branch": 0
+    },
+    "rowsShiftedAtLeast0_25Ev": 34,
+    "maxAbsEvRemoved": 0.5,
+    "changedOutputs": 63,
+    "changedOutputsAllowed": 63,
+    "unexpectedChangedOutputs": 0,
+    "geometryOrBackgroundOpChanges": 0,
+    "lostOutputs": 0,
+    "increasedClippingRows": 0,
+    "cmykRescued": [
+      "lockers-specialty/59-High_School_3_Tier.jpg"
+    ]
+  },
+  "prepare": {
+    "affectedRows": 35,
+    "expectedAffectedRows": 35,
+    "affectedBecameIdentity": 35,
+    "unexpectedChanges": 0,
+    "releaseRegressions": 0,
+    "released": [
+      0,
+      0
+    ]
+  },
+  "affectedRowsSameSkuAsAPeer": 0,
+  "affectedRowsSameSkuMethod": "every file in the nine abstained folders has a distinct product slug in its file name",
+  "acceptedWorseRows": 0,
+  "writesOutsideTarget": 0,
+  "productDetailDamageRows": 0,
+  "sourceFilesChanged": 0,
+  "outputHashMismatches": 0,
+  "providerRequests": 0,
+  "providerSpendMicros": 0,
+  "paidImageCalls": 0,
+  "defaultLiveResultChanged": false,
+  "unmeasured": "this staging has no folder that really holds views of one product, so the one-product-folder regression cannot be measured"
+}

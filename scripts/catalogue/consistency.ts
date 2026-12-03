@@ -8,6 +8,7 @@ import { resampleComposite } from '@/lib/marketplace/resample';
 import { maskSanity } from '@/lib/marketplace/subject';
 import type { Rect } from '@/lib/marketplace/types';
 import { measureToneQuantiles, toneLuminanceDiffers } from '@/lib/marketplace/toneSampling';
+import { TONE_KEPT_FOLDER_UNVERIFIED } from '@/lib/marketplace/toneMatch';
 import type { DecodedSource } from '../marketplaceBatch/decode';
 import type { PresentationSpec } from './spec';
 import { CLIPPED_BACKDROP, TONE_KEPT_NO_PEERS, backdropToneTarget, planBackdropToneCorrection, type ToneScope, type ToneTarget } from './toneMatch';
@@ -22,7 +23,15 @@ export interface Measurement {
   exposureBasis?: 'subject' | 'frame';
   clippedBackdrop?: boolean;
 }
-export interface SetTarget { exposure: number | null; whiteBalance: number[] | null; images: number; frameExposure?: number | null; frameImages?: number; scope?: ToneScope }
+export interface SetTarget {
+  exposure: number | null;
+  whiteBalance: number[] | null;
+  images: number;
+  frameExposure?: number | null;
+  frameImages?: number;
+  scope?: ToneScope;
+  exposureReason?: string;
+}
 export interface Finding { metric: string; measured: number | number[] | null; target: number | number[] | null; tolerance: number; reason?: string }
 export interface CorrectionGrade {
   confidence: 'high' | 'medium' | 'low' | 'unavailable';
@@ -509,18 +518,25 @@ export function measure(source: DecodedSource, matte: CutoutCandidate = cutout(s
     separation, reasons: matte.reasons };
 }
 /** Receives one product's views, or every image when the caller explicitly requests whole-set matching. */
-export function setTarget(items: Measurement[], scope: ToneScope = 'product-groups'): SetTarget {
+export function setTarget(
+  items: Measurement[],
+  scope: ToneScope = 'product-groups',
+  options?: { exposureEvidence?: 'required' },
+): SetTarget {
   const exposures = items.flatMap(m => m.exposure === null || m.exposureBasis === 'frame' ? [] : [m.exposure]);
   const frame = items.flatMap(m => m.exposureBasis === 'frame' && m.exposure !== null ? [m.exposure] : []);
   const wb = items.flatMap(m => m.whiteBalance && (scope === 'whole-set' || !m.clippedBackdrop) ? [m.whiteBalance] : []);
   const minPeers = scope === 'whole-set' ? 1 : 2;
+  const unverifiedClipped = scope === 'product-groups' && options?.exposureEvidence === 'required'
+    && exposures.length >= minPeers && items.every(item => item.clippedBackdrop === true);
   return {
-    exposure: exposures.length >= minPeers ? median(exposures) : null,
+    exposure: exposures.length >= minPeers && !unverifiedClipped ? median(exposures) : null,
     whiteBalance: wb.length >= minPeers ? [median(wb.map(v => v[0]!)), median(wb.map(v => v[1]!))] : null,
     images: exposures.length,
     frameExposure: scope === 'whole-set' && frame.length ? median(frame) : null,
     frameImages: frame.length,
     scope,
+    ...(unverifiedClipped ? { exposureReason: TONE_KEPT_FOLDER_UNVERIFIED } : {}),
   };
 }
 
@@ -562,7 +578,8 @@ export function findings(m: Measurement, target: SetTarget, policy: ConsistencyP
   if (m.whiteBalance) add('neutral-cast', m.whiteBalance, [0, 0], 0.04, m.whiteBalance.some(v => Math.abs(v) > 0.04));
   const exposureTarget = m.exposureBasis === 'frame' ? target.frameExposure ?? null : target.exposure;
   if (m.exposure !== null && exposureTarget !== null) add('exposure-against-set', m.exposure, exposureTarget, 0.2, Math.abs(m.exposure - exposureTarget) > 0.2);
-  else flags.push({ metric: 'exposure-unmeasurable', measured: null, target: null, tolerance: 0, reason: target.scope === 'product-groups' ? TONE_KEPT_NO_PEERS : undefined });
+  else flags.push({ metric: 'exposure-unmeasurable', measured: null, target: null, tolerance: 0,
+    reason: target.scope === 'product-groups' ? (m.exposureBasis === 'frame' ? TONE_KEPT_NO_PEERS : target.exposureReason ?? TONE_KEPT_NO_PEERS) : undefined });
   return flags;
 }
 
@@ -738,7 +755,10 @@ export function correct(source: DecodedSource, target: SetTarget, policy: Consis
           : { confidence: 'low', applied: false, reason: 'Full frame retained on normalized white background: subject touches source border' })
         : { confidence: measurement.subject ? 'medium' : 'unavailable', applied: cropped, reason: cropped ? 'Subject bounds support a crop; original edges and background retained' : 'Full frame fitted without cropping; subject bounds or safe crop unavailable' },
     whiteBalance: { confidence: balance ? 'medium' : 'unavailable', applied: balance, reason: balance ? 'Pale neutral reference matched to product-set median in linear light' : measurement.clippedBackdrop && target.scope === 'product-groups' ? CLIPPED_BACKDROP : 'White balance unchanged: no neutral source or set reference' },
-    exposure: { confidence: exposureAvailable ? frame ? 'low' : backgroundApplied ? 'medium' : 'low' : 'unavailable', applied: exposureAvailable, reason: exposureAvailable ? (frame ? 'Full-frame luminance matched only to other full frames; bounded to 0.25 EV with neutral highlights protected' : 'Subject luminance matched to product-set median; bounded to 0.5 EV' + (protectBackground ? '; pixels near the measured neutral backdrop protected' : '')) : TONE_KEPT_NO_PEERS },
+    exposure: { confidence: exposureAvailable ? frame ? 'low' : backgroundApplied ? 'medium' : 'low' : 'unavailable', applied: exposureAvailable,
+      reason: exposureAvailable
+        ? (frame ? 'Full-frame luminance matched only to other full frames; bounded to 0.25 EV with neutral highlights protected' : 'Subject luminance matched to product-set median; bounded to 0.5 EV' + (protectBackground ? '; pixels near the measured neutral backdrop protected' : ''))
+        : (frame ? TONE_KEPT_NO_PEERS : target.exposureReason ?? TONE_KEPT_NO_PEERS) },
     size: { confidence: 'high', applied: true, reason: backgroundApplied ? 'Exact target dimensions on white background' : 'Exact target dimensions; aspect preserved with measured plain-background padding, otherwise white padding' },
   };
   const withheld = Object.values(grades).filter(grade => !grade.applied).map(grade => grade.reason);

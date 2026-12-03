@@ -11,20 +11,9 @@ import {
   type GeneralImageModelServiceTier,
   type GeneralImagePlannerProvider,
 } from '../generalImageWorker/launcherBackend';
-import type { CriticJudgeAgreement, CriticVerdictKind } from './compare';
+import { classifyCriticVerdict, computeCriticJudgeAgreement, type CriticJudgeAgreement } from './criticVerdict';
 import { DEFAULT_EVAL_CONCURRENCY, MAX_EVAL_CONCURRENCY } from './run';
 import type { EvalTaskRunRecord } from './types';
-
-function computeCriticJudgeAgreement(input: {
-  readonly phase: string;
-  readonly criticVerdict: CriticVerdictKind;
-  readonly judge: EvalTaskRunRecord['judge'];
-}): CriticJudgeAgreement {
-  if (!input.judge) return input.phase === 'unsupported' ? 'n/a-unsupported' : 'n/a-no-critic';
-  if (input.criticVerdict === 'none') return 'n/a-no-critic';
-  if (input.criticVerdict === 'accept') return input.judge.overallPass ? 'both-pass' : 'critic-false-accept';
-  return input.judge.overallPass ? 'critic-false-revise' : 'both-fail';
-}
 
 export interface MatrixPlannerConfig {
   readonly id: string;
@@ -357,16 +346,9 @@ export function aggregateConfigMetrics(input: {
       bumpFailure(record.terminalReason ?? record.finalPhase);
     }
 
-    const critiques = criticTurns.filter(t => t.verdict !== null);
-    const lastCritique = critiques[critiques.length - 1] ?? null;
-    const criticVerdict: CriticVerdictKind = lastCritique?.verdict === 'accept'
-      ? 'accept'
-      : lastCritique?.verdict === 'revise'
-        ? 'revise'
-        : 'none';
     const agreement = computeCriticJudgeAgreement({
       phase: record.finalPhase,
-      criticVerdict,
+      criticVerdict: classifyCriticVerdict(record),
       judge: record.judge,
     });
     criticJudgeCounts[agreement] += 1;

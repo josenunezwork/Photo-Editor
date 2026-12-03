@@ -290,16 +290,53 @@ export function summarizeFamilyScores(
   }).sort((a, b) => COHORT_ORDER.indexOf(a.cohort) - COHORT_ORDER.indexOf(b.cohort) || a.family.localeCompare(b.family));
 }
 
-interface PairedEstimate {
+export interface PairedEstimate {
   readonly difference: number;
   readonly photos: number;
   readonly interval: readonly [number, number] | null;
   readonly detectableDifference: number | null;
 }
 
+export type PairedPowerLabel = 'below MDE' | 'inconclusive' | 'resolved';
+
 const BOOTSTRAP_SAMPLES = 10_000;
 // Normal approximation for 80% power at a two-sided 10% significance level.
 export const DETECTABLE_DIFFERENCE_MULTIPLIER = 1.644853627 + 0.841621234;
+
+// t(0.95, df) + t(0.80, df). With six to ten photos the normal value understates the detectable
+// difference by 9-18%, enough to call noise a resolved win.
+const STUDENT_T_MULTIPLIERS: readonly (readonly [df: number, multiplier: number])[] = [
+  [1, 7.690133], [2, 3.980646], [3, 3.331836], [4, 3.072811], [5, 2.934592], [6, 2.848884], [7, 2.790608],
+  [8, 2.748438], [9, 2.716517], [10, 2.691519], [11, 2.671415], [12, 2.654897], [13, 2.641085], [14, 2.629365],
+  [15, 2.619295], [16, 2.610551], [17, 2.602886], [18, 2.596112], [19, 2.590083], [20, 2.584683], [21, 2.579817],
+  [22, 2.575410], [23, 2.571401], [24, 2.567738], [25, 2.564377], [26, 2.561283], [27, 2.558426], [28, 2.555778],
+  [29, 2.553319], [30, 2.551028], [40, 2.534551], [60, 2.518302], [120, 2.502278],
+];
+
+/** Detectable-difference multiplier for a paired estimate over `photos` clusters (df = photos - 1). */
+export function detectableDifferenceMultiplier(photos: number): number {
+  if (!Number.isFinite(photos) || photos < 2) throw new RangeError('detectableDifferenceMultiplier requires at least 2 photos.');
+  const df = photos - 1;
+  const last = STUDENT_T_MULTIPLIERS[STUDENT_T_MULTIPLIERS.length - 1]!;
+  if (df > last[0]) return DETECTABLE_DIFFERENCE_MULTIPLIER;
+  const hiIndex = STUDENT_T_MULTIPLIERS.findIndex(([knot]) => knot >= df);
+  const [dfHi, mHi] = STUDENT_T_MULTIPLIERS[hiIndex]!;
+  if (dfHi === df || hiIndex === 0) return mHi;
+  const [dfLo, mLo] = STUDENT_T_MULTIPLIERS[hiIndex - 1]!;
+  // The quantiles are close to linear in 1/df, which keeps the gap knots within 3e-5 of exact.
+  const weight = (1 / df - 1 / dfLo) / (1 / dfHi - 1 / dfLo);
+  return mLo + weight * (mHi - mLo);
+}
+
+/** Whether a paired estimate is large enough to read, and if so whether its interval settles the sign. */
+export function pairedPowerLabel(
+  estimate: Pick<PairedEstimate, 'difference' | 'interval' | 'detectableDifference'> | null | undefined,
+): PairedPowerLabel | null {
+  if (!estimate?.interval || estimate.detectableDifference === null) return null;
+  const [low, high] = estimate.interval;
+  if (Math.abs(estimate.difference) < estimate.detectableDifference) return 'below MDE';
+  return low <= 0 && high >= 0 ? 'inconclusive' : 'resolved';
+}
 
 export interface PhotoDifference {
   weightedSum: number;
@@ -341,7 +378,7 @@ export function bootstrapPhotoDifferences(byPhoto: ReadonlyMap<string, PhotoDiff
     difference,
     photos,
     interval: [samples[Math.floor((samples.length - 1) * 0.05)]!, samples[Math.ceil((samples.length - 1) * 0.95)]!],
-    detectableDifference: standardError * DETECTABLE_DIFFERENCE_MULTIPLIER,
+    detectableDifference: standardError * detectableDifferenceMultiplier(photos),
   };
 }
 
@@ -415,8 +452,11 @@ export function formatPairedRubricScores(comparisons: ReturnType<typeof compareR
     : 'unavailable';
   return comparisons.map(row => {
     const bounds = row.allRequests?.interval;
-    const verdict = !bounds ? 'Insufficient photo pairs'
-      : bounds[0] > 0 ? 'Improvement detected' : bounds[1] < 0 ? 'Regression detected' : 'Inconclusive';
+    const power = pairedPowerLabel(row.allRequests);
+    const verdict = !bounds || power === null ? 'Insufficient photo pairs'
+      : power === 'below MDE' ? 'Below MDE: do not call a win or loss'
+        : power === 'resolved' && bounds[0] > 0 ? 'Improvement detected'
+          : power === 'resolved' && bounds[1] < 0 ? 'Regression detected' : 'Inconclusive';
     return [
       `### ${row.cohort} paired rubric (${row.matched}/${row.planned} photo trials paired)`,
       '| Arm | All requests | Delivered only |',

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DecodedSource } from '../marketplaceBatch/decode';
 import { SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
+import { TONE_KEPT_FOLDER_UNVERIFIED } from '@/lib/marketplace/toneMatch';
 import { consistencyBackdropTarget, correct, cutout, findings, measure, setTarget, summarizeMeasurements, validatePolicy } from './consistency';
 
 const policy = { width: 100, height: 80, margin: 0.1 };
@@ -11,6 +12,42 @@ function photo(background = [250, 244, 240], colour = [100, 60, 40], x0 = 15): D
   return { width, height, rgba, orientation: 1, format: 'png', alphaInput: false };
 }
 describe('catalogue source consistency and correction', () => {
+  it('reports why clipped folder exposure is withheld and keeps product detail at identity', () => {
+    const white = [255, 255, 255], source = photo(white, [88, 85, 80]);
+    for (let x = 37; x < 45; x++) {
+      source.rgba.set([190, 188, 184, 255], (39 * source.width + x) * 4);
+      source.rgba.set([55, 53, 51, 255], (40 * source.width + x) * 4);
+    }
+    const items = [measure(source), measure(photo(white, [166, 169, 173]))];
+    const baseline = setTarget(items);
+    const options = { exposureEvidence: 'required' } as const;
+    const target = setTarget(items, 'product-groups', options);
+    expect(baseline).toEqual({
+      exposure: (items[0]!.exposure! + items[1]!.exposure!) / 2,
+      images: 2, whiteBalance: null, frameExposure: null, frameImages: 0, scope: 'product-groups',
+    });
+    expect(Math.abs(correct(source, baseline, policy).operations.exposureEv)).toBe(0.5);
+    expect(target).toEqual({ ...baseline, exposure: null, exposureReason: TONE_KEPT_FOLDER_UNVERIFIED });
+    expect(findings(items[0]!, target, policy)).toContainEqual(expect.objectContaining({ metric: 'exposure-unmeasurable', reason: TONE_KEPT_FOLDER_UNVERIFIED }));
+    const fixed = correct(source, target, policy);
+    expect(fixed.operations.exposureEv).toBe(0);
+    expect(fixed.grades.exposure).toEqual({ applied: false, confidence: 'unavailable', reason: TONE_KEPT_FOLDER_UNVERIFIED });
+    expect(fixed.withheld).toContain(TONE_KEPT_FOLDER_UNVERIFIED);
+    expect(fixed.image?.rgba).toEqual(correct(source, { ...baseline, exposure: null }, policy).image?.rgba);
+  });
+
+  it('reserves the folder reason for all-clipped product groups with multiple subject measurements', () => {
+    const white = [255, 255, 255];
+    const a = measure(photo(white, [85, 85, 85]));
+    const b = measure(photo(white, [166, 166, 166]));
+    const neutral = measure(photo([228, 228, 228], [150, 150, 150]));
+    const options = { exposureEvidence: 'required' } as const;
+    for (const items of [[a, neutral], [a, b, { ...neutral, exposure: null }], [a]]) {
+      expect(setTarget(items, 'product-groups', options)).toEqual(setTarget(items));
+    }
+    expect(setTarget([a, b], 'whole-set', options)).toEqual(setTarget([a, b], 'whole-set'));
+  });
+
   it('measures the same masked exposure across phases while retaining the legacy correction policy', () => {
     const width = 1024, height = 256;
     for (const phase of [0, 1]) {
