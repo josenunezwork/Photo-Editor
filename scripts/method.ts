@@ -28,7 +28,11 @@ const usage = [
   '  --replace-logo PNG    Replace learned marks with a still sRGB PNG (at most 1024 px per edge).',
   '  --remove-logo         Remove learned marks without adding a replacement.',
   '  --logo-corner CORNER  top-left, top-right, bottom-left or bottom-right (default bottom-right).',
-  '  --logo-width FRACTION Replacement width relative to canvas width (0.05–0.35).',
+  '  --logo-placement legacy|canvas-anchor|surface-quad  How the replacement is placed. A PNG with transparent pixels',
+  '                         defaults to canvas-anchor; a fully opaque PNG stays on legacy so a filled badge keeps its fill.',
+  '                         surface-quad follows the verified old mark and holds the photo when there is none.',
+  '  --logo-width FRACTION Replacement width (0.05–0.35): of the canvas width under legacy, or of the shorter edge',
+  '                         applied to the trimmed ink under canvas-anchor.',
   '  --logo-inset FRACTION Distance from both edges (0–0.15, default 0.02).',
   '',
   'Run options',
@@ -133,7 +137,7 @@ async function main() {
     const flags = parseFlags(args, [
       '--file', '--name', '--size', '--margin', '--background', '--shadow', '--max-enlargement',
       '--reference-photo', '--when-too-small', '--keep-size-min-fill',
-      '--replace-logo', '--logo-corner', '--logo-width', '--logo-inset',
+      '--replace-logo', '--logo-corner', '--logo-width', '--logo-inset', '--logo-placement',
     ], ['--remove-logo']);
     const { createMethodFile } = await import('./catalogue/methodCreate');
     const result = await createMethodFile({
@@ -152,12 +156,17 @@ async function main() {
       logoCorner: flags.get('--logo-corner'),
       logoWidth: flags.get('--logo-width'),
       logoInset: flags.get('--logo-inset'),
+      logoPlacement: flags.get('--logo-placement'),
     });
+    const { opaqueLogoKeptLegacy, ...created } = result;
+    if (opaqueLogoKeptLegacy) {
+      console.error('Note: the replacement logo has no transparent pixels, so it keeps legacy placement with its background; pass --logo-placement canvas-anchor to key out a solid background.');
+    }
     if (result.referenceTone) {
       const { PROJECT_REFERENCE_MAX_EV } = await import('@/lib/automation/generalImage/methodRecipeTypes');
       console.error(`Warning: --reference-photo equalises product brightness toward the reference (up to ${PROJECT_REFERENCE_MAX_EV} EV). Use it only on photos of the same product or colourway.`);
     }
-    console.log(JSON.stringify({ type: 'created-look', ...result }));
+    console.log(JSON.stringify({ type: 'created-look', ...created }));
     return;
   }
   if (subcommand === 'proof-sheet') {
