@@ -1,0 +1,59 @@
+[vitest] Using original forks: isolated threads require a qualified serial CLI run.
+
+ RUN  v3.2.7 /Users/josenunez/.gimpshop-worktrees/cx-p02keep
+
+stdout | src/lib/automation/generalImage/layerProgramGrounding.test.ts > scope-sized protect classification preserves empty
+PROTECT_SCOPE_GUARD {"scenario":"empty","atlasReads":5,"retry":1}
+
+stdout | src/lib/automation/generalImage/layerProgramGrounding.test.ts > scope-sized protect classification preserves useful remainder
+PROTECT_SCOPE_GUARD {"scenario":"useful remainder","atlasReads":5,"retry":0}
+
+stdout | src/lib/automation/generalImage/layerProgramGrounding.test.ts > scope-sized protect classification preserves below overlap floor
+PROTECT_SCOPE_GUARD {"scenario":"below overlap floor","atlasReads":2,"retry":0}
+
+stdout | src/lib/automation/generalImage/layerProgramGrounding.test.ts > scope-sized protect classification preserves target query
+PROTECT_SCOPE_GUARD {"scenario":"target query","atlasReads":0,"retry":0}
+
+stdout | src/lib/automation/generalImage/layerProgramGrounding.test.ts > scope-sized protect classification preserves compound protect
+PROTECT_SCOPE_GUARD {"scenario":"compound protect","atlasReads":0,"retry":0}
+
+stdout | src/lib/automation/generalImage/layerProgramGrounding.test.ts > scope-sized protect classification preserves count one
+PROTECT_SCOPE_GUARD {"scenario":"count one","atlasReads":0,"retry":0}
+
+stdout | src/lib/automation/generalImage/layerProgramGrounding.test.ts > scope-sized protect classification preserves mixed sibling
+PROTECT_SCOPE_GUARD {"scenario":"mixed sibling","atlasReads":8,"retry":0}
+
+ ✓ src/lib/automation/generalImage/layerProgramGrounding.test.ts (14 tests | 7 skipped) 3ms
+stdout | src/automationRuntime/generalImage/layerProgramFlow.test.ts > Scope-filling protect query repair > rephrase
+PROTECT_SCOPE_FLOW {"scenario":"rephrase","resolverCalls":3,"modelCalls":2,"status":"completed"}
+
+stdout | src/automationRuntime/generalImage/layerProgramFlow.test.ts > Scope-filling protect query repair > still whole
+PROTECT_SCOPE_FLOW {"scenario":"still whole","resolverCalls":3,"modelCalls":2,"status":"cannot-meet"}
+
+stdout | src/automationRuntime/generalImage/layerProgramFlow.test.ts > Scope-filling protect query repair > drop protect
+PROTECT_SCOPE_FLOW {"scenario":"drop protect","resolverCalls":2,"modelCalls":2,"status":"cannot-meet"}
+
+stdout | src/automationRuntime/generalImage/layerProgramFlow.test.ts > Scope-filling protect query repair > change scope
+PROTECT_SCOPE_FLOW {"scenario":"change scope","resolverCalls":2,"modelCalls":2,"status":"cannot-meet"}
+
+stdout | src/automationRuntime/generalImage/layerProgramFlow.test.ts > Scope-filling protect query repair > already grounded
+PROTECT_SCOPE_FLOW {"scenario":"already grounded","resolverCalls":2,"modelCalls":1,"status":"completed"}
+
+ ✓ src/automationRuntime/generalImage/layerProgramFlow.test.ts (180 tests | 175 skipped) 101ms
+stdout | scripts/engine-eval/p02KeepReplay.test.ts > checks saved P02 publication and progressive parity from census5/census5-bdaa4cb97
+P02_PROTECT_GROUNDING {"archive":"census5/census5-bdaa4cb97","resolverCalls":2,"missingProtects":[]}
+P02_REPLAY {"archive":"census5/census5-bdaa4cb97","resolveMatteCalls":4,"measurementCalls":1,"emptyMattes":0,"changedPixels":[110208,11628],"steps":2,"source":"50901bc9e7c83776f261f6fed1221fda428c98513788479c83622a2c55a2d7c7","progressive":"e7cd33f9beacca612d946ab66af79ca14cc6dac26f0ea0a42997327ffce07473","preview":"e7cd33f9beacca612d946ab66af79ca14cc6dac26f0ea0a42997327ffce07473","keep":"e7cd33f9beacca612d946ab66af79ca14cc6dac26f0ea0a42997327ffce07473","fastFailed":false}
+
+stdout | scripts/engine-eval/p02KeepReplay.test.ts > checks saved P02 publication and progressive parity from census6/census6-c3a0db04f
+P02_PROTECT_GROUNDING {"archive":"census6/census6-c3a0db04f","resolverCalls":2,"missingProtects":["fine-markings"]}
+P02_REPLAY {"archive":"census6/census6-c3a0db04f","resolveMatteCalls":2,"measurementCalls":1,"emptyMattes":1,"changedPixels":[0],"steps":0,"source":"50901bc9e7c83776f261f6fed1221fda428c98513788479c83622a2c55a2d7c7","progressive":"50901bc9e7c83776f261f6fed1221fda428c98513788479c83622a2c55a2d7c7","preview":"50901bc9e7c83776f261f6fed1221fda428c98513788479c83622a2c55a2d7c7","keep":"50901bc9e7c83776f261f6fed1221fda428c98513788479c83622a2c55a2d7c7","fastFailed":true}
+
+ ✓ scripts/engine-eval/p02KeepReplay.test.ts (2 tests) 1505ms
+   ✓ checks saved P02 publication and progressive parity from census5/census5-bdaa4cb97  865ms
+   ✓ checks saved P02 publication and progressive parity from census6/census6-c3a0db04f  640ms
+
+ Test Files  3 passed (3)
+      Tests  14 passed | 182 skipped (196)
+   Start at  07:30:48
+   Duration  2.73s (transform 1.24s, setup 36ms, collect 2.68s, tests 1.61s, environment 0ms, prepare 83ms)
+

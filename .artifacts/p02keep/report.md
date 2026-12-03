@@ -26,6 +26,10 @@ Scope: one deterministic cause of P02 preview/candidate/native Keep disagreement
 20/22. Forbidden fixture walks: prohibited tests and lint/gate are integrator-only; test selection is checked for fixture readdir loaders.
 21. Uncontrolled spend: prevented by scheduler submission with the stricter $0.50 task cap, existing ledger holds and single-edit abort unchanged.
 
+### Orchestrator refinement pre-mortem (before implementation)
+
+Saved evidence agrees with the hint: `fine-markings` is a `count: all` find within `locker-front`; the masks are exactly equal. Extend the same empty-edit fix upstream to the existing constrained protect retry, not a generic effect repair that could alter the adjustment. A near-full protection is legitimate when useful pixels remain; a regression must prove it is unchanged. Restrict the new classification to direct protect-only count-all finds with a within scope, weighted mask IoU at least 0.9, and a nonempty target wholly consumed by that protection on every affected layer. Do not apply it to target queries, compound protections or unrelated mixed edits. Tests must exercise the saved P02 masks, successful rephrase, repeated full-scope failure, refusal to drop protection/change write scope, and a 90%-overlap protection that leaves valid pixels. Existing safety tests and the original empty-output fallback remain required. No provider/hold/route changes; at most the existing bounded protect repair turn replaces the ineffective draft and later repair.
+
 ## Investigation and the contradictory premise
 
 The saved P02 census6 result did not improve progressively. At bdaa4cb97 and c3a0db04f, the saved program and atlas produce the same progressive, final preview and native-reconstructed RGBA as the damaged source: `50901bc9e7c83776f261f6fed1221fda428c98513788479c83622a2c55a2d7c7`.
@@ -82,3 +86,22 @@ The scheduler command pins the final receipt commit and calls `.tmp/p02keep/benc
 
 
 Initial scheduler job `18ca45d92e6a4e33bd9e9a528d67093c` exited 2 at the clean pinned-worktree check because submission supplied the wrong full revision. No output bundle was created, and neither the keys launcher nor provider execution was reached; the corrected submission reads HEAD directly from Git. This is a launcher correction, not a second live request.
+
+
+## Orchestrator refinement result
+
+Implementation commit: `2110d6f4e`.
+
+The upstream fix now detects a direct protect-only `count: all` query whose weighted-mask IoU against its `within` scope is at least 0.9 AND whose protection completely consumes every affected nonempty target. `protectionConsumesScope` in `layerProgramGrounding.ts` classifies that result as missing; `layerProgramFlow.ts` supplies the atlas so the existing constrained protect retry runs. That retry only permits a changed noun and corresponding query-ID rename; it refuses dropped protection, new write scope, changed source, query scope/count changes and failed re-grounding. The original empty-output effect check remains the final no-op safeguard.
+
+The hint agrees exactly with the named census6 masks. Applying IoU alone was deliberately avoided: the new seven-case matrix includes 90%-overlap protection with a useful remainder and a mixed sibling; both retain the original behavior. Target queries, compound protection, count-one queries and overlap below the floor also remain unchanged. This is not a new segmenter and does not promise that the model can always find the fine details.
+
+Latest full run includes both mandated folders plus the grounding, saved P02 and capability tests: **214 files passed / 1 skipped; 2,905 tests passed / 6 skipped; 65.21 seconds**. The mandated folders alone account for **2,879 passed / 6 skipped** (five new flow cases); the three extra files contribute 26 passing tests. Method capability pins still pass unchanged. Both typechecks pass.
+
+Non-vacuous reach evidence: saved P02 invokes the resolver twice in each archive; only census6 yields `missingProtects: [fine-markings]`. The seven guard cases log actual atlas read counts; only the empty consumed-target case requests retry. Five flow cases log two initial resolver calls and, when re-grounded, a third; successful rephrase and already-grounded paths match the exact same expected progressive and native bytes. Failed rephrase, dropped protection and changed scope produce no preview or candidate.
+
+The final 1440 x 900 browser check uses the actual panel/controller with a count-all protect query and a local resolver returning the scope mask. It reaches the constrained repair and then visibly reports the unresolved protected details, with zero Keep buttons and no page errors. Screenshot: `~/.gimpshop-tools/paid-receipts/p02keep/browser-protect-scope.png`; browser and server stopped. The existing generic unsupported banner noted above is not used on this scoped-grounding outcome.
+
+Decisions: preserve legitimate large protection by requiring complete target consumption in addition to high scope overlap. Retry identification within the existing authority-preserving protect repair rather than changing the requested operation or widening its permitted area.
+
+The upstream guard was deliberately disabled after the full run: the saved census6 assertion and four repair-path cases failed (5 failed / 2 passed). Restoring the exact bytes returned all seven selected cases to passing; packing again passes 11 tests with 14 excluded by its filter. These checks ablate upstream retry independently of the original downstream empty-output safeguard.

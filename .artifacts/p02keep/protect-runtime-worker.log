@@ -1,0 +1,849 @@
+[vitest] Using original forks: isolated threads require a qualified serial CLI run.
+
+ RUN  v3.2.7 /Users/josenunez/.gimpshop-worktrees/cx-p02keep
+
+ ✓ scripts/generalImageWorker/collateralGate.test.ts (34 tests) 1431ms
+   ✓ collateral gate s_smear (texture loss) and g_edge_shift (measurement only) > ignores a changed component below 0.1% of the frame and down-weights one with under 2000 textured pixels  479ms
+ ✓ scripts/generalImageWorker/geminiVariantRanker.test.ts (14 tests) 1413ms
+   ✓ Gemini variant ranker > adds native edge tiles for downscaled views and drops them when the count is over bound  642ms
+   ✓ Gemini variant ranker > adds a native tile over each candidate's change cluster away from the targets, clear of the edge tiles  355ms
+   ✓ Gemini variant ranker > falls back from change tiles to the edge tiles alone before dropping every tile  346ms
+stdout | scripts/generalImageWorker/service.layerSource.process.test.ts > keeps a local first plan and dispatches regional holds through the loopback worker (gemini)
+loopback gemini: reached=15 triggered=13 adversarialRejected=2
+
+stdout | scripts/generalImageWorker/geminiImageService.test.ts > Gemini scope-specific pricing > admits an explicitly cropped low edit with a 1K carrier and bounded output
+Gemini regional cap 1K: reached=2 triggered=2 adversarialRejected=1 quoteMicros=135024
+
+stdout | scripts/generalImageWorker/service.layerSource.process.test.ts > keeps a local first plan and dispatches regional holds through the loopback worker (openai)
+loopback openai: reached=15 triggered=13 adversarialRejected=2
+
+model-turn-refused invalid-proposal: proposal: not-allowed
+ ✓ scripts/generalImageWorker/localCritic.test.ts (26 tests) 1380ms
+   ✓ local critic at draft size > measures a 3.8 MP result on a sampled copy, crops at full resolution and stays fast  809ms
+stdout | scripts/generalImageWorker/geminiImageService.test.ts > Gemini scope-specific pricing > admits an explicitly cropped high edit with a 2K carrier and bounded output
+Gemini regional cap 2K: reached=2 triggered=2 adversarialRejected=1 quoteMicros=164208
+
+ ✓ src/automationRuntime/generalImage/layerProgramFlow.markCollar.test.ts (54 tests) 2148ms
+stdout | scripts/generalImageWorker/geminiImageService.test.ts > Gemini scope-specific pricing > enforces the full $1.50 floor before a 2K full-frame request can dispatch
+Gemini full-frame cap: reached=2 triggered=2 adversarialRejected=1
+
+ ✓ scripts/generalImageWorker/workingInputRegistry.findingScoped.test.ts (8 tests) 3007ms
+   ✓ finding-scoped REPAIR through the working-input registry > property: 200 random masks, permissions and boxes admit only support inside padded boxes and permission, and preserve the parent outside them  2798ms
+stdout | scripts/generalImageWorker/geminiImageService.focusWindow.test.ts > Gemini focus window edits > decodes a nearby admitted JPEG canvas for crop-only and preserves native permission
+Gemini crop JPEG admission { reached: 3, triggered: 1, adversarialRejected: 2 }
+
+ ✓ scripts/generalImageWorker/geminiImageService.registration.test.ts (4 tests) 3973ms
+   ✓ Gemini carrier global registration and resampled alignment reference > accepts a 1000x1000 -> 1024x1024 -> 1000x1000 high-contrast studio recolor without false double-bilinear rejection  1246ms
+   ✓ Gemini carrier global registration and resampled alignment reference > registers a shifted and slightly scaled focus-window reply, records measurements, and keeps 0 outside changes  805ms
+   ✓ Gemini carrier global registration and resampled alignment reference > still rejects rotated (4 deg) and oversized-scale (8%) replies instead of warping them to fit  1297ms
+   ✓ Gemini carrier global registration and resampled alignment reference > registers a one-sided corner-crop sub-pixel translation cleanly even when an adjacent unmasked tagline is erased  625ms
+stdout | scripts/generalImageWorker/composePaidCarrierResult.test.ts > integrates contour-colour seams and restores spectral grain with 0 outside delta (undefined)
+composePaidCarrierResult local-physics sandwich {
+  reached: 256,
+  triggered: 256,
+  adversarialRejected: 1,
+  beforeSeamP95: 20,
+  afterSeamP95: 3,
+  beforeGrainErr: 1,
+  afterGrainErr: 0.034
+}
+
+ ✓ scripts/generalImageWorker/engineSmoke.test.ts (8 tests) 5133ms
+   ✓ exposes a one-shot npm engine flag that bypasses even an invalid saved settings file  2448ms
+   ✓ reports FAIL with a nonzero exit when the replay transport breaks, without printing the thrown diagnostic  2636ms
+stdout | scripts/generalImageWorker/composePaidCarrierResult.test.ts > integrates contour-colour seams and restores spectral grain with 0 outside delta (paste-harmonize)
+composePaidCarrierResult local-physics sandwich {
+  reached: 256,
+  triggered: 256,
+  adversarialRejected: 1,
+  beforeSeamP95: 20,
+  afterSeamP95: 3,
+  beforeGrainErr: 1,
+  afterGrainErr: 0.034
+}
+
+stdout | scripts/generalImageWorker/geminiImageService.test.ts > Gemini scope-specific pricing > selects task-aware thinking_level, input ordering, and matching regional quote across all patch kinds
+Gemini task-aware thinking_level & order: reached=7 medium=3 minimal=4 textFirst=2 imageFirst=5
+
+stdout | scripts/generalImageWorker/geminiImageService.test.ts > Gemini scope-specific pricing > admits thirteen $0.15 holds under a $2.00 ledger ceiling and refuses the fourteenth
+Gemini ledger capacity: reached=28 triggered=14 adversarialRejected=14
+
+stdout | scripts/generalImageWorker/composePaidCarrierResult.test.ts > uses edge-stopped standard Poisson on removal without dark hardware halo bleed or thin-stroke ink re-blending
+composePaidCarrierResult hardware edge-stop { reached: 256, triggered: 214, adversarialRejected: 40, haloP95: 5 }
+
+ ✓ scripts/generalImageWorker/generativeDriftCorrection.test.ts (13 tests) 2011ms
+   ✓ generative drift correction > fits drift on local means, so transport blur of fine texture neither reads as drift nor inflates contrast  334ms
+   ✓ generative drift correction > does not undo an intended recolor edit inside the area under ring-referenced drift limits  360ms
+ ✓ src/automationRuntime/generalImage/generalImageTaskController.localFrame.test.ts (37 tests) 6298ms
+   ✓ local photo framing > honours literal pixel margins on a rectangular frame (sharing=false)  834ms
+   ✓ local photo framing > honours literal pixel margins on a rectangular frame (sharing=true)  1067ms
+   ✓ local photo framing > keeps the model path available when the local enlargement limit prevents the requested margins  558ms
+   ✓ local photo framing > keeps the existing route for Center the product. Resize to 240 × 200 px with 20 px margins. (busy=true, area=false)  740ms
+ ✓ scripts/generalImageWorker/provider.spending.test.ts (21 tests) 3864ms
+   ✓ settles at the trusted request quote when usage is absent  370ms
+   ✓ reconciles every token class including cached text and image input to actual spend  351ms
+   ✓ settles at the trusted request quote for malformed usage {"input_tokens":1500,"output_tokens":-1,"total_tokens":2500,"input_tokens_details":{"text_tokens":500,"image_tokens":1000,"cached_tokens":300,"cached_tokens_details":{"text_tokens":100,"image_tokens":200}}}  333ms
+stdout | src/automationRuntime/generalImage/generalImageAssetSteer.test.ts > placed-graphic steering on the device > re-renders a moved graphic locally and refuses a box moved onto an obstacle without writing outside the matte
+asset steer re-render 46.2 ms at 400x300
+
+ ✓ scripts/generalImageWorker/claudeCliProcess.test.ts (12 tests) 5643ms
+   ✓ owned Claude CLI process transport with local fake executables > escalates a TERM-resistant process within the shared deadline  4525ms
+   ✓ opts into nonzero terminal diagnostics while preserving discarded stdout and legacy result shapes  476ms
+model-turn-refused invalid-json
+model-turn-refused invalid-json
+model-turn-refused invalid-json
+model-turn-refused provider-refused: the model request failed with HTTP 401
+ ✓ scripts/generalImageWorker/service.process.test.ts (113 tests) 2561ms
+ ✓ scripts/generalImageWorker/geminiImageService.originalDetail.test.ts (6 tests) 1441ms
+   ✓ experimental single ORIGINAL native detail Gemini adapter > keeps the common target/mask envelope and restoration, appends exactly one native PNG with derived mapping  1170ms
+ ✓ scripts/generalImageWorker/openAIImageService.paidReturn.test.ts (7 tests) 5067ms
+   ✓ routes 'aligned truth' through registration, ring calibration, spill checking and pixel lock  779ms
+   ✓ routes 'two-pixel carrier shift' through registration, ring calibration, spill checking and pixel lock  801ms
+   ✓ routes 'mild exposure drift' through registration, ring calibration, spill checking and pixel lock  733ms
+   ✓ routes 'tampered exterior neighbour' through registration, ring calibration, spill checking and pixel lock  568ms
+   ✓ executes the crop-only removal check with invented detail=false  749ms
+   ✓ executes the crop-only removal check with invented detail=true  734ms
+   ✓ sends carrier-sized clean-plate positive prompts on OpenAI cropOnly without double-wrapping and rejects invalid patchKind  701ms
+ ✓ scripts/generalImageWorker/codexCliProcess.test.ts (15 tests) 9578ms
+   ✓ Codex process owner > collects a hanging version child before returning on deadline  305ms
+   ✓ Codex process owner > caps version collection at five seconds even with a long caller deadline  5014ms
+   ✓ Codex process owner > collects the process group on deadline  1514ms
+   ✓ Codex process owner > defaults the inactivity watchdog to 120 s, aborts a silent hung turn, and lets a slow-streaming turn finish  1183ms
+ ✓ scripts/generalImageWorker/composePaidCarrierResult.test.ts (11 tests) 9140ms
+   ✓ rejects a dark spill wider than the inward blend  332ms
+   ✓ requires distant agreement before accepting one louver period as a translation  346ms
+   ✓ integrates contour-colour seams and restores spectral grain with 0 outside delta (undefined)  306ms
+   ✓ uses edge-stopped standard Poisson on removal without dark hardware halo bleed or thin-stroke ink re-blending  387ms
+   ✓ omits the 2 px inward feather for clean-plate so a 4 px stroke at the mask edge leaves no rim, whether or not Poisson runs  3726ms
+   ✓ omits the 2 px inward feather for remove so a 4 px stroke at the mask edge leaves no rim, whether or not Poisson runs  2958ms
+   ✓ keeps the 2 px inward feather for composite-relight and keeps Ask spill verdicts for clean-plate  351ms
+ ✓ scripts/generalImageWorker/codexAppServerProcess.test.ts (17 tests) 5104ms
+   ✓ Codex app-server lifecycle > collects and restarts the failed process once, retaining only the sanitized RPC category  350ms
+   ✓ Codex app-server lifecycle > discards a turn with tool-call and collects its app server  350ms
+   ✓ Codex app-server lifecycle > interrupts Stop without collecting the concurrently running slot  336ms
+   ✓ Codex app-server lifecycle > collects a silent turn within the inactivity budget  1044ms
+   ✓ Codex app-server lifecycle > classifies a strict-schema 400 as schema-rejected without falling back to codex exec  307ms
+ ✓ scripts/generalImageWorker/sam31Runner.test.ts (18 tests) 14041ms
+   ✓ SAM 3.1 native runner lifecycle > allows a Stop after three crash replacements but refuses a fourth crash replacement  12015ms
+   ✓ SAM 3.1 native runner lifecycle > replaces a SIGKILLed IPC child on the next request  1170ms
+   ✓ SAM 3.1 native runner lifecycle > reads a twelve-mask text answer larger than the request bound in one line  801ms
+ ✓ scripts/generalImageWorker/service.sceneSam.process.test.ts (7 tests) 1879ms
+   ✓ Tier-1 SAM grounding through controller -> /v1/sam/scene-query -> sceneModelWorkerAdapter > grounds a generative matte over HTTP and fences protected or stopped pixels (none)  362ms
+   ✓ Tier-1 SAM grounding through controller -> /v1/sam/scene-query -> sceneModelWorkerAdapter > grounds a generative matte over HTTP and fences protected or stopped pixels (unavailable)  364ms
+   ✓ Tier-1 SAM grounding through controller -> /v1/sam/scene-query -> sceneModelWorkerAdapter > uses worker Plan and Keep to admit memory, then runs exact Open and near-match Plan diff on new photos  440ms
+ ✓ scripts/generalImageWorker/agyCliProcess.test.ts (13 tests) 13458ms
+   ✓ Agy process owner > collects an aborted process and kills the entire process group on deadline  1525ms
+   ✓ Agy process owner > refuses oversized stdout and classifies auth/quota failures on protocol errors  853ms
+   ✓ Agy warm ACP server runner > sends session/cancel during an active prompt and respawns after a protocol error  305ms
+   ✓ Agy warm ACP server runner > respawns the warm server when a turn hangs during session/close  3896ms
+   ✓ Agy warm ACP server runner > defaults the inactivity watchdog to 120 s, aborts a silent hung turn, and lets a slow-streaming turn finish  1158ms
+   ✓ Agy warm ACP server runner > returns within 50 ms of the final result frame on both warm-server and single-turn paths without waiting for teardown  308ms
+   ✓ Agy warm ACP server runner > reaps the entire warm server process group when aborted during session/new or on a hung session/close  4374ms
+ ✓ scripts/generalImageWorker/collectionJournal.test.ts (29 tests) 13881ms
+   ✓ durable collection authority journal > retains all 500 task and member tombstones after terminal retirement  9956ms
+ ✓ scripts/generalImageWorker/geminiImageService.collateralGate.test.ts (11 tests) 14732ms
+   ✓ Gemini collateral gate report > reports collateral outside the cited box without changing pixels, and stays silent when off  2795ms
+   ✓ Gemini task regions (research-only full-region gate) > ignores and measures task regions whose size does not match the frame  3781ms
+   ✓ Gemini task regions (research-only full-region gate) > flags a product re-grade with taskRegions through the v1 mean-shift metric  3926ms
+   ✓ Gemini task regions (research-only full-region gate) > skips the gate, never evaluating against the paste mask, when there are no rects, prompt boxes or regions  3524ms
+   ✓ mask composition goldens > keeps structural pixel goldens and records restoration revision 3 and detail guard revision 2  573ms
+stdout | src/automationRuntime/generalImage/generalImageTaskController.spend.policy.test.ts > real person-mask crop retry: empty then success
+Empty-reply empty then success: floor=2 dispatches=2 ledgerReadsAfterFirst=2
+
+stdout | src/automationRuntime/generalImage/generalImageAssetSteer.test.ts > placed-graphic steering on the device > keeps native Keep equal to a cold native render of a steered placement on a 12 MP photo
+asset steer 12 MP keepVsColdMaxDelta=0
+
+ ✓ src/automationRuntime/generalImage/generalImageAssetSteer.test.ts (3 tests) 7979ms
+   ✓ placed-graphic steering on the device > keeps native Keep equal to a cold native render of a steered placement on a 12 MP photo  7520ms
+stdout | src/automationRuntime/generalImage/generalImageTaskController.spend.policy.test.ts > real person-mask crop retry: two empties
+Empty-reply two empties: floor=2 dispatches=2 ledgerReadsAfterFirst=2
+
+stdout | src/automationRuntime/generalImage/generalImageTaskController.spend.policy.test.ts > real person-mask crop retry: allowance short
+Empty-reply allowance short: floor=2 dispatches=1 ledgerReadsAfterFirst=2
+
+stdout | src/automationRuntime/generalImage/generalImageTaskController.spend.policy.test.ts > real person-mask crop retry: safety
+Empty-reply safety: floor=2 dispatches=1 ledgerReadsAfterFirst=1
+
+ ✓ src/automationRuntime/generalImage/generalImageCollectionController.test.ts (35 tests) 2366ms
+stdout | src/automationRuntime/generalImage/generalImageTaskController.spend.policy.test.ts > real person-mask crop retry: worker short
+Empty-reply worker short: floor=2 dispatches=1 ledgerReadsAfterFirst=2
+
+stdout | scripts/generalImageWorker/generativeDetailRestoration.test.ts > restores missing exterior grain for every no-source intent without copying the covered subject
+restoreGenerativeDetail reached=4 triggered=4 adversarialRejected=2720
+
+stdout | src/automationRuntime/generalImage/generalImageTaskController.spend.policy.test.ts > real person-mask crop retry: worker blocked
+Empty-reply worker blocked: floor=2 dispatches=1 ledgerReadsAfterFirst=2
+
+stdout | scripts/generalImageWorker/generativeDetailRestoration.test.ts > retains removal grain through paid carrier admission and inward lock without a provider call
+paid carrier reached=1 triggered=38 adversarialRejected=49152
+
+stdout | scripts/generalImageWorker/generativeDetailRestoration.test.ts > routes contour-colour seam refinement for relight, harmonize and repair while keeping removal and add on standard Poisson
+contourIntent reached=9 triggered=4 adversarialRejected=5
+
+stdout | src/automationRuntime/generalImage/generalImageTaskController.spend.policy.test.ts > real person-mask crop retry: worker unreachable
+Empty-reply worker unreachable: floor=2 dispatches=1 ledgerReadsAfterFirst=2
+
+ ✓ src/automationRuntime/generalImage/layerProgramFlow.groupedRemoval.test.ts (3 tests) 6891ms
+   ✓ routes the retained development candidate A through grounding, competition, and Keep  3050ms
+   ✓ routes the retained development candidate B through grounding, competition, and Keep  3777ms
+ ✓ src/automationRuntime/generalImage/generalImageTaskController.layerProgram.test.ts (38 tests) 7514ms
+   ✓ generalImageTaskController LayerProgram integration > offers and executes the automatic perspective crop through the typed planner wire  358ms
+   ✓ generalImageTaskController LayerProgram integration > binds the captured reference to the offline tone plan (clarification=false)  510ms
+   ✓ generalImageTaskController LayerProgram integration > sends review evidence matched to the edit footprint (whole photo=true)  1097ms
+   ✓ generalImageTaskController LayerProgram integration > binds Ask choices to the scene and intent, preserving preview and native Keep across overflow  3567ms
+   ✓ generalImageTaskController LayerProgram integration > advertises worker recolor-surface/ground-composite without legacy localSkills and pads worker source context crops  444ms
+stdout | src/automationRuntime/generalImage/generalImageTaskController.spend.policy.test.ts > real person-mask crop retry: shared remaining short
+Empty-reply shared remaining short: floor=2 dispatches=1 ledgerReadsAfterFirst=2
+
+stdout | scripts/generalImageWorker/layerSourceExecutor.test.ts > worker LaMa tiling > fills a wide connected mark in native-size windows and locks exterior and alpha
+LaMa reached=2 triggered=2
+
+stdout | scripts/generalImageWorker/layerSourceExecutor.test.ts > worker LaMa tiling > refuses a completely masked image before starting Python
+LaMa adversarialRejected=1
+
+stdout | src/automationRuntime/generalImage/generalImageTaskController.spend.policy.test.ts > real person-mask crop retry: shared image bucket short
+Empty-reply shared image bucket short: floor=2 dispatches=1 ledgerReadsAfterFirst=2
+
+stdout | src/automationRuntime/generalImage/generalImageTaskController.spend.policy.test.ts > real person-mask crop retry: task cap short
+Empty-reply task cap short: floor=2 dispatches=1 ledgerReadsAfterFirst=2
+
+ ✓ src/automationRuntime/generalImage/generalImageTaskController.spend.policy.test.ts (48 tests) 6188ms
+   ✓ real person-mask crop retry: empty then success  754ms
+   ✓ real person-mask crop retry: two empties  484ms
+   ✓ real person-mask crop retry: allowance short  463ms
+   ✓ real person-mask crop retry: safety  408ms
+   ✓ real person-mask crop retry: worker short  501ms
+   ✓ real person-mask crop retry: worker blocked  378ms
+   ✓ real person-mask crop retry: worker unreachable  525ms
+   ✓ real person-mask crop retry: shared image bucket short  666ms
+   ✓ real person-mask crop retry: task cap short  446ms
+ ✓ scripts/generalImageWorker/geminiImageService.liteModel.test.ts (6 tests) 3868ms
+   ✓ Gemini image model option > keeps the default model, revision and body when the default is named explicitly  1341ms
+   ✓ Gemini image model option > gives Lite its own model, revision suffix and hold, and otherwise the same full-frame body  1504ms
+   ✓ Gemini image model option > keeps Lite to the ten aspect ratios every Gemini 3 image model documents  1019ms
+stdout | scripts/generalImageWorker/layerSourceExecutor.test.ts > retains a measured colour-line repair and casts only with a protected room reference
+ground worker evidence {
+  reached: 2,
+  triggered: 1,
+  adversarialRejected: 1,
+  defringeLinePixels: 330,
+  castPixels: 422
+}
+
+stdout | scripts/generalImageWorker/geminiImageService.focusWindow.test.ts > Gemini dynamic 2K full-frame service and approved reference gate > uses an adaptive Goldilocks window for surgical-repair while keeping non-surgical regional crops byte-identical
+Gemini surgical Goldilocks focus window {
+  reached: 5,
+  triggered: 2,
+  adversarialRejected: 4,
+  texturedCrop: '256x256',
+  sparseCrop: '256x382'
+}
+
+ ✓ scripts/generalImageWorker/geminiImageService.focusWindow.test.ts (15 tests) 19573ms
+   ✓ Gemini focus window edits > runs the crop-only return guards with invented detail=false  915ms
+   ✓ Gemini focus window edits > runs the crop-only return guards with invented detail=true  863ms
+   ✓ Gemini focus window edits > decodes a nearby admitted JPEG canvas for crop-only and preserves native permission  1306ms
+   ✓ Gemini focus window edits > sends only the magnified window on the same carrier with a crop disclosure, in one call  826ms
+   ✓ Gemini focus window edits > sends the whole frame for the same small mask when the option is off  1070ms
+   ✓ Gemini focus window edits > recolors a thin strip, keeps every byte outside the window and the mask, and preserves alpha  4911ms
+   ✓ Gemini focus window edits > keeps the full-frame body and result byte-identical for a large mask  3139ms
+   ✓ Gemini focus window edits > keeps the full-frame body and result byte-identical for no mask  726ms
+   ✓ Gemini dynamic 2K full-frame service and approved reference gate > sends zero reference bytes when approvedReference is absent, attaches only when disclosed, and fails closed if undisclosed  1549ms
+   ✓ Gemini dynamic 2K full-frame service and approved reference gate > re-frames clean-plate positive prompts to exact carrier dimensions on cropOnly and fails closed on invalid patchKind  1691ms
+   ✓ Gemini dynamic 2K full-frame service and approved reference gate > uses an adaptive Goldilocks window for surgical-repair while keeping non-surgical regional crops byte-identical  2234ms
+ ✓ scripts/generalImageWorker/collectionBroker.test.ts (52 tests) 976ms
+stdout | scripts/generalImageWorker/geminiFrameMapping.test.ts > Gemini full-frame mapping > global translation and scale registration > recovers regional shifts and scales on sparse-sector studio-white and periodic crops while rejecting rotated or overscaled replies
+regional multi-scale registration { reached: 6, recovered: 6, adversarialRejected: 3 }
+
+ ✓ scripts/generalImageWorker/geminiFrameMapping.test.ts (16 tests) 7156ms
+   ✓ Gemini full-frame mapping > global translation and scale registration > recovers multi-pixel translation and sub-pixel shifts so the registered frame passes alignment  355ms
+   ✓ Gemini full-frame mapping > global translation and scale registration > recovers combined global scale drift (+2.5%) and translation with mild exposure drift  362ms
+   ✓ Gemini full-frame mapping > global translation and scale registration > recovers a sub-coarse-step regional shift and scale on a patterned 256x256 crop  621ms
+   ✓ Gemini full-frame mapping > global translation and scale registration > recovers regional shifts and scales on sparse-sector studio-white and periodic crops while rejecting rotated or overscaled replies  5667ms
+stdout | scripts/generalImageWorker/generativeDetailRestoration.test.ts > restores spectral grain on small (<1024 px) masked repair patches with PhotoPhysicsProfile.sigmaFlat and zero ghosting
+smallPatchGrain reached=936 triggered=759 adversarialRejected=64600
+
+ ✓ scripts/generalImageWorker/generativeDetailRestoration.test.ts (27 tests) 6874ms
+   ✓ generative detail restoration > returns exact source detail where the re-render only softened it, deterministically  376ms
+   ✓ generative detail restoration > never touches pixels outside mask permission or source alpha and never changes alpha  659ms
+   ✓ keeps every distant native pixel exact for an unmasked local removal despite full-frame softening and colour drift  411ms
+   ✓ matches source-ring camera grain only where generated pixels replaced source detail  740ms
+   ✓ intent-class and removed-target protection > never reintroduces source structure inside the target mask for removal, uniform-fill, and recolor intents while preserving outside texture  369ms
+   ✓ intent-class and removed-target protection > never reintroduces flat source cutout detail inside the target mask for interior-recess, glass, and relighting intents  603ms
+   ✓ restores missing exterior grain for every no-source intent without copying the covered subject  359ms
+   ✓ retains removal grain through paid carrier admission and inward lock without a provider call  531ms
+   ✓ restores spectral grain on small (<1024 px) masked repair patches with PhotoPhysicsProfile.sigmaFlat and zero ghosting  2217ms
+ ✓ scripts/generalImageWorker/samMaskCleanup.test.ts (17 tests) 784ms
+ ✓ scripts/generalImageWorker/deliveryGate.test.ts (37 tests) 1933ms
+   ✓ worker delivery identity gate > admits a small 40 px-tall person below the product minArea fraction and catches local damage on it  731ms
+ ✓ src/automationRuntime/generalImage/generalImageTaskController.perspectiveCompound.test.ts (17 tests) 6354ms
+   ✓ compound perspective planning > replays and publishes 'Straighten the verticals and brighten…' as one ordered edit  750ms
+   ✓ compound perspective planning > replays and publishes 'Brighten the photo, then straighten t…' as one ordered edit  1028ms
+   ✓ compound perspective planning > replays and publishes 'Straighten the verticals, then crop t…' as one ordered edit  360ms
+   ✓ compound perspective planning > lets follow-ups retain and then remove perspective without reasserting the initial compound  1909ms
+   ✓ compound perspective planning > admits an explicit replacement compound using the follow-up dimensions  647ms
+   ✓ compound perspective planning > keeps the existing draft when a follow-up diff adds a regional edit to retained perspective  384ms
+   ✓ compound perspective planning > does not substitute the old crop for an explicit full-view correction  465ms
+   ✓ compound perspective planning > preserves the standalone preview and native raster from main  437ms
+stdout | scripts/generalImageWorker/layerSourceExecutor.test.ts > admits a 16 MP masked source through bounded helper calls and blends the overlap in linear light
+Full helper reached=3 triggered=3 adversarialRejected=1 totalPixels=16000000 maxPixelsErrors=0 seconds=1.685
+
+ ✓ scripts/generalImageWorker/geminiImageService.test.ts (50 tests) 21152ms
+   ✓ Gemini scope-specific pricing > admits an explicitly cropped high edit with a 2K carrier and bounded output  669ms
+   ✓ Gemini scope-specific pricing > enforces the full $1.50 floor before a 2K full-frame request can dispatch  400ms
+   ✓ Gemini scope-specific pricing > selects task-aware thinking_level, input ordering, and matching regional quote across all patch kinds  2777ms
+   ✓ uses the isolated 2K identity, centered carrier and exact protected source crop  3032ms
+   ✓ reports exact-fit geometry with unit source-rectangle fraction  444ms
+   ✓ re-injects source texture the model softened under its edit after detail restoration  934ms
+   ✓ uses the documented exact '4:1' carrier without resampling and rejects off-table geometry  737ms
+   ✓ uses the documented exact '1:4' carrier without resampling and rejects off-table geometry  1164ms
+   ✓ Gemini drift correction on the paste-back > applies ring-referenced low-frequency drift correction on the padded carrier by default and supports measure-only mode  1637ms
+   ✓ Gemini drift correction on the paste-back > applies ring-referenced low-frequency drift correction on the full-frame carrier by default and supports measure-only mode  3221ms
+   ✓ Ruling 7: settles Gemini no-usage failures honestly ($0 on 400/5xx per docs, published 1-image price on no-image errors, full quote when an image was returned or body is unparseable)  481ms
+   ✓ books reported usage on Ask cropOnly HTTP 200 no-image replies and keeps the upper-bound quote (never $0) when usage is missing or malformed  2808ms
+stdout | scripts/generalImageWorker/layerSourceExecutor.test.ts > splits an admitted three-asset source before it can exceed the experiment pixel budget
+Worker asset budget reached=2 triggered=2 adversarialRejected=1
+
+ ✓ scripts/generalImageWorker/layerSourceExecutor.test.ts (8 tests) 3961ms
+   ✓ worker LaMa tiling > fills a wide connected mark in native-size windows and locks exterior and alpha  949ms
+   ✓ retains a measured colour-line repair and casts only with a protected room reference  1118ms
+   ✓ admits a 16 MP masked source through bounded helper calls and blends the overlap in linear light  1690ms
+model-turn-refused invalid-proposal: proposal: not-allowed
+model-turn-refused invalid-proposal: proposal: not-allowed
+ ✓ scripts/generalImageWorker/openAIImageService.test.ts (27 tests) 7695ms
+   ✓ standalone OpenAI Images v1 service > requests an opaque carrier with unchanged pricing for gpt-image-2.5-sunburst  336ms
+   ✓ standalone OpenAI Images v1 service > requests an opaque carrier with unchanged pricing for gpt-image-2.6-sunburst  512ms
+   ✓ standalone OpenAI Images v1 service > admits the right extension of a 12 MP portrait through OpenAI raster preparation  706ms
+   ✓ standalone OpenAI Images v1 service > distinguishes OpenAI HTTP 429 code insufficient_quota  328ms
+   ✓ standalone OpenAI Images v1 service > sends the source first, the transparent edit mask separately, and the approved references in disclosed order  341ms
+   ✓ standalone OpenAI Images v1 service > prices explicit low quality below high while preserving the per-call ceiling  660ms
+   ✓ standalone OpenAI Images v1 service > keeps the reservation estimate if a completed provider image arrives after Stop  611ms
+   ✓ standalone OpenAI Images v1 service > rejects undisclosed references and mismatched digests before any send  444ms
+   ✓ standalone OpenAI Images v1 service > uses reported usage and published rates to settle the shared reservation  369ms
+   ✓ standalone OpenAI Images v1 service > makes one request and classifies 404 as 'model-unavailable'  344ms
+ ✓ scripts/generalImageWorker/pythonPreludes.test.ts (14 tests) 1356ms
+   ✓ host-shipped Python helper preludes > round-trips base85 encoding and executes the packed 4-helper prelude cleanly in Python 3  1212ms
+ ✓ scripts/generalImageWorker/samBankRegularity.test.ts (9 tests) 818ms
+ ✓ scripts/generalImageWorker/provider.partialStream.test.ts (4 tests) 1958ms
+   ✓ OpenAI imageEdit SSE partial image streaming > requests partial_images when a listener is supplied, restores protected mask pixels on each partial, and returns the completed image  817ms
+   ✓ OpenAI imageEdit SSE partial image streaming > uses OpenAI native n=3 batch JSON without SSE stream flags on multi-candidate requests  551ms
+   ✓ keeps source geometry in partial tone previews as well as the completed image  387ms
+stdout | scripts/generalImageWorker/service.partialStream.process.test.ts > worker service /v1/image-edit NDJSON partial streaming > delivers SSE partials through the loopback worker to the controller before the completed image
+[image stream +393 ms] Provider request stream=true partial_images=2 (1024 × 1024)
+
+stdout | scripts/generalImageWorker/service.partialStream.process.test.ts > worker service /v1/image-edit NDJSON partial streaming > delivers SSE partials through the loopback worker to the controller before the completed image
+[image stream +609 ms] Fake SSE emitted partial 0
+
+ ✓ src/automationRuntime/generalImage/generalImageChangeAtlas.test.ts (10 tests) 801ms
+stdout | scripts/generalImageWorker/service.partialStream.process.test.ts > worker service /v1/image-edit NDJSON partial streaming > delivers SSE partials through the loopback worker to the controller before the completed image
+[image stream +690 ms] Provider decoded partial 0
+
+stdout | scripts/generalImageWorker/service.partialStream.process.test.ts > worker service /v1/image-edit NDJSON partial streaming > delivers SSE partials through the loopback worker to the controller before the completed image
+[image stream +690 ms] Worker HTTP 200 application/x-ndjson; charset=utf-8 (request application/json)
+
+stdout | scripts/generalImageWorker/service.partialStream.process.test.ts > worker service /v1/image-edit NDJSON partial streaming > delivers SSE partials through the loopback worker to the controller before the completed image
+[image stream +691 ms] Client parsed partial 0
+[image stream +691 ms] Controller snapshot partial 0
+
+stdout | scripts/generalImageWorker/service.partialStream.process.test.ts > worker service /v1/image-edit NDJSON partial streaming > delivers SSE partials through the loopback worker to the controller before the completed image
+[image stream +742 ms] Controller saw partial 0 before more provider bytes: true
+
+stdout | scripts/generalImageWorker/service.partialStream.process.test.ts > worker service /v1/image-edit NDJSON partial streaming > delivers SSE partials through the loopback worker to the controller before the completed image
+[image stream +838 ms] Fake SSE emitted partial 1
+
+stdout | scripts/generalImageWorker/service.partialStream.process.test.ts > worker service /v1/image-edit NDJSON partial streaming > delivers SSE partials through the loopback worker to the controller before the completed image
+[image stream +882 ms] Provider decoded partial 1
+
+stdout | scripts/generalImageWorker/service.partialStream.process.test.ts > worker service /v1/image-edit NDJSON partial streaming > delivers SSE partials through the loopback worker to the controller before the completed image
+[image stream +883 ms] Client parsed partial 1
+[image stream +883 ms] Controller snapshot partial 1
+
+stdout | scripts/generalImageWorker/service.partialStream.process.test.ts > worker service /v1/image-edit NDJSON partial streaming > delivers SSE partials through the loopback worker to the controller before the completed image
+[image stream +1036 ms] Fake SSE emitted completed
+
+stdout | scripts/generalImageWorker/service.partialStream.process.test.ts > worker service /v1/image-edit NDJSON partial streaming > delivers SSE partials through the loopback worker to the controller before the completed image
+[image stream +1119 ms] Controller settled ready with 1 candidate
+
+ ✓ scripts/generalImageWorker/service.partialStream.process.test.ts (3 tests) 1497ms
+   ✓ worker service /v1/image-edit NDJSON partial streaming > settles a billed no-image failure once and makes an explicit retry take a new hold  300ms
+   ✓ worker service /v1/image-edit NDJSON partial streaming > delivers SSE partials through the loopback worker to the controller before the completed image  1120ms
+ ✓ scripts/generalImageWorker/paidImageCall.test.ts (13 tests) 1298ms
+   ✓ PaidImageCallRunner (Rulings 3, 6, 7) > OpenAI settles only a delivered image when failed or invalid replies lack valid usage  1073ms
+ ✓ scripts/generalImageWorker/localDetailGuard.test.ts (11 tests) 689ms
+ ✓ scripts/generalImageWorker/provider.collectionSample.test.ts (10 tests) 524ms
+ ✓ scripts/generalImageWorker/geminiJpegDecode.test.ts (5 tests) 518ms
+   ✓ decodes only the exact opt-in 2K carrier without relaxing the default profile  491ms
+ ✓ scripts/generalImageWorker/identityGate.test.ts (25 tests) 24769ms
+   ✓ identity gate > gives the exact same verdict across six complexions (very dark to very pale), grayscale, and blue-tinted sources without classifying skin by colour  415ms
+   ✓ identity gate > passes uniform whole-photo edits (B&W, warm, cool, brighten, contrast) derived from scene pixels and fails when local person damage or edge smear is added on top  747ms
+   ✓ identity gate > never skips a small 40 px-tall person under erosion: checks the whole small region with relative shift and carries a plain note  749ms
+   ✓ identity gate > judges each person against their local surroundings ring: passes gradients, vignettes, 56% grayscale on neutral wall, background-only blue, and regional surroundings greying while failing distant-background shifts and holding unchecked full-frame edits  776ms
+   ✓ identity gate > evaluates large images above the bounded working size with matching verdicts for uniform edits, local person damage, and small people  6952ms
+   ✓ identity gate > evaluates small people (24 px, 40 px / 248 px, and 64 px tall) uneroded at native resolution on large photos without downscaling them  13688ms
+ ✓ scripts/generalImageWorker/overviewSheet.test.ts (6 tests) 757ms
+ ✓ scripts/generalImageWorker/service.methodAuthoring.process.test.ts (12 tests) 1156ms
+stdout | scripts/generalImageWorker/geminiFrameMapping.studioWhite.test.ts > recovers narrow studio-white rims with independent axis scaling and large translations
+registerGeminiCarrierFrame studio-white {
+  reached: 20,
+  triggered: 20,
+  worstTexturedMeanResidual: 0.7304712207463631
+}
+
+ ✓ scripts/generalImageWorker/provider.test.ts (78 tests) 7924ms
+   ✓ general image provider backend > settles at the request quote as an upper-bound receipt without usage and sends only source plus mask  544ms
+   ✓ general image provider backend > keeps the image service output in same-dimension straight RGBA form  343ms
+   ✓ general image provider backend > pads the previously rejected 912 × 608 carrier to a documented minimum without resampling  849ms
+   ✓ general image provider backend > admits a portrait on an unscaled documented carrier  972ms
+   ✓ general image provider backend > pads an unusually wide but admissible source when no standard canvas fits  423ms
+   ✓ general image provider backend > inverts local mask direction and restores every protected local pixel exactly  858ms
+   ✓ general image provider backend > uses a high-quality PNG focus-window crop for small masked regions and restores strictly inside the mask  1790ms
+   ✓ requests three native image edits in one provider call and returns all three bounded outputs  926ms
+stdout | scripts/engine-eval/p02KeepReplay.test.ts > checks saved P02 publication and progressive parity from census5/census5-bdaa4cb97
+P02_PROTECT_GROUNDING {"archive":"census5/census5-bdaa4cb97","resolverCalls":2,"missingProtects":[]}
+P02_REPLAY {"archive":"census5/census5-bdaa4cb97","resolveMatteCalls":4,"measurementCalls":1,"emptyMattes":0,"changedPixels":[110208,11628],"steps":2,"source":"50901bc9e7c83776f261f6fed1221fda428c98513788479c83622a2c55a2d7c7","progressive":"e7cd33f9beacca612d946ab66af79ca14cc6dac26f0ea0a42997327ffce07473","preview":"e7cd33f9beacca612d946ab66af79ca14cc6dac26f0ea0a42997327ffce07473","keep":"e7cd33f9beacca612d946ab66af79ca14cc6dac26f0ea0a42997327ffce07473","fastFailed":false}
+
+ ✓ scripts/generalImageWorker/service.stopSettlement.process.test.ts (16 tests) 1720ms
+ ✓ scripts/generalImageWorker/service.capabilityAuthoring.process.test.ts (6 tests) 734ms
+   ✓ stages opted-in thumbnails using filenames accepted by the Codex CLI runner  366ms
+ ✓ scripts/generalImageWorker/imageEditBestOf.savedArms.test.ts (5 tests) 759ms
+model-turn-refused provider-refused: codex-cli:process:setup
+ ✓ scripts/generalImageWorker/workingInputRegistry.test.ts (20 tests) 394ms
+ ✓ scripts/generalImageWorker/service.concurrentSpend.policy.test.ts (8 tests) 687ms
+ ✓ src/automationRuntime/generalImage/generalImageRecipeLifecycle.test.ts (10 tests) 747ms
+   ✓ keeps a sample-proven catalogue Look on the ordinary open-program path  391ms
+ ✓ scripts/generalImageWorker/personOverlapLock.test.ts (1 test) 594ms
+   ✓ person overlap exclusion on recorded locker-bank geometry > excludes the overlapping worker sleeve from the editable region by construction so every person pixel stays bit-identical  593ms
+ ✓ src/automationRuntime/generalImage/generalImageProgramWorkerSources.paidRemoval.test.ts (5 tests) 5233ms
+   ✓ Ask production paid-removal route (worker sources + removalFloorTrigger + clean-plate + selector) > triggers on structured louver collapse, dispatches one G06 clean-plate draft, and selects it without a model ranker  1254ms
+   ✓ Ask production paid-removal route (worker sources + removalFloorTrigger + clean-plate + selector) > rejects a worse clean-plate draft via the fixed selector and stays byte-identical to local  943ms
+   ✓ Ask production paid-removal route (worker sources + removalFloorTrigger + clean-plate + selector) > refuses cleanly when the spending cap is zero or provider refuses allowance, staying byte-identical to local  1366ms
+   ✓ Ask production paid-removal route (worker sources + removalFloorTrigger + clean-plate + selector) > does not trigger on a uniform surface and stays byte-identical to paid-off with zero provider calls  1047ms
+   ✓ Ask production paid-removal route (worker sources + removalFloorTrigger + clean-plate + selector) > still fires the removal-floor trigger when an open-edge matte admits edge writes into its band  623ms
+ ✓ src/automationRuntime/generalImage/generalImageProgramWorkerSources.markRemoval.test.ts (14 tests) 5688ms
+   ✓ isolates one-pixel changes to writable alpha, target box, source and padded context  421ms
+   ✓ does not retry a refusal on a 1300 × 1200 'working' frame  1543ms
+   ✓ does not retry a refusal on a 800 × 800 'native-roi' frame  2320ms
+ ✓ scripts/generalImageWorker/sceneModelWorkerAdapter.test.ts (3 tests) 302ms
+ ✓ scripts/generalImageWorker/service.personRegionPolicy.process.test.ts (8 tests) 585ms
+ ✓ src/automationRuntime/generalImage/generalImageMethodPreparation.test.ts (12 tests) 436ms
+stdout | scripts/generalImageWorker/openAIImageAlpha.test.ts > OpenAI straight-alpha carrier decode > flags an empty transparent addition using the existing measured critic check
+empty addition: 1 adapter normalization, 1 existing critic flag; no new refusal guard
+
+stdout | src/automationRuntime/generalImage/generalImageProgramWorkerSources.markReplace.test.ts > generalImageProgramWorkerSources Ask mark-replace Sandwich Mode A wiring > routes single-layer Ask mark-replace through executeMarkReplaceSandwich at $0 with exact Keep-vs-cold-native parity
+ask markReplace local reached=2 localWins=2 paidCalls=0 keepVsColdMaxDelta=0
+
+ ✓ scripts/generalImageWorker/geminiFocusWindow.test.ts (12 tests) 4454ms
+   ✓ Gemini focus window planning > always contains the mask box inside the frame and enforces area, margin and 1.25x gain limits  1396ms
+   ✓ Gemini focus window transport > pastes only under (mask ∩ window) and visible alpha, never moving alpha or bytes outside the window  2789ms
+ ✓ scripts/generalImageWorker/providerRouting.test.ts (18 tests) 413ms
+stdout | scripts/engine-eval/p02KeepReplay.test.ts > checks saved P02 publication and progressive parity from census6/census6-c3a0db04f
+P02_PROTECT_GROUNDING {"archive":"census6/census6-c3a0db04f","resolverCalls":2,"missingProtects":["fine-markings"]}
+P02_REPLAY {"archive":"census6/census6-c3a0db04f","resolveMatteCalls":2,"measurementCalls":1,"emptyMattes":1,"changedPixels":[0],"steps":0,"source":"50901bc9e7c83776f261f6fed1221fda428c98513788479c83622a2c55a2d7c7","progressive":"50901bc9e7c83776f261f6fed1221fda428c98513788479c83622a2c55a2d7c7","preview":"50901bc9e7c83776f261f6fed1221fda428c98513788479c83622a2c55a2d7c7","keep":"50901bc9e7c83776f261f6fed1221fda428c98513788479c83622a2c55a2d7c7","fastFailed":true}
+
+ ✓ scripts/engine-eval/p02KeepReplay.test.ts (2 tests) 6171ms
+   ✓ checks saved P02 publication and progressive parity from census5/census5-bdaa4cb97  3614ms
+   ✓ checks saved P02 publication and progressive parity from census6/census6-c3a0db04f  2556ms
+stdout | scripts/generalImageWorker/geminiImageService.outbound.test.ts > Gemini outbound request bytes > admits one host-verified samePhotoReference as Image 3 on cropOnly inside the regional bound and rejects cross-photo or tampered digests fail-closed with 0 network calls
+samePhotoReference outbound guard reached=11 admitted=2 rejected=9 bound=135093->136590
+
+ ✓ scripts/generalImageWorker/geminiImageService.outbound.test.ts (2 tests) 3085ms
+   ✓ Gemini outbound request bytes > keeps the padded and full-frame request bodies byte-identical for fixed requests  1579ms
+   ✓ Gemini outbound request bytes > admits one host-verified samePhotoReference as Image 3 on cropOnly inside the regional bound and rejects cross-photo or tampered digests fail-closed with 0 network calls  1505ms
+ ✓ scripts/generalImageWorker/workingInputRegistry.repair.test.ts (13 tests) 247ms
+stdout | src/automationRuntime/generalImage/generalImageProgramWorkerSources.markReplace.test.ts > generalImageProgramWorkerSources Ask mark-replace Sandwich Mode A wiring > enforces consent, competition, and person guards on clean-plate escalation and skips when an earlier layer removed the mark
+ask markReplace guards reached=5 triggered=4 adversarialRejected=3 paidCleanPlate=1
+
+ ✓ src/automationRuntime/generalImage/generalImageProgramWorkerSources.markReplace.test.ts (3 tests) 4944ms
+   ✓ generalImageProgramWorkerSources Ask mark-replace Sandwich Mode A wiring > places the one attached reference when the planner names it by its file name instead of its asset id  701ms
+   ✓ generalImageProgramWorkerSources Ask mark-replace Sandwich Mode A wiring > routes single-layer Ask mark-replace through executeMarkReplaceSandwich at $0 with exact Keep-vs-cold-native parity  3834ms
+   ✓ generalImageProgramWorkerSources Ask mark-replace Sandwich Mode A wiring > enforces consent, competition, and person guards on clean-plate escalation and skips when an earlier layer removed the mark  409ms
+ ✓ scripts/generalImageWorker/service.editScopeGuard.process.test.ts (12 tests) 311ms
+ ✓ scripts/generalImageWorker/service.supportSet.process.test.ts (7 tests) 306ms
+ ✓ scripts/generalImageWorker/modelContract.regionMasks.test.ts (4 tests) 251ms
+stdout | scripts/generalImageWorker/openAIImageAlpha.test.ts > OpenAI straight-alpha carrier decode > flattens invisible RGB before composition, streaming=false
+alpha adapter path: 2 decoded frames
+
+ ✓ scripts/generalImageWorker/modelContract.regionRadius.test.ts (5 tests) 451ms
+ ✓ src/automationRuntime/generalImage/generalImageFiniteMethod.reference.test.ts (8 tests) 389ms
+ ✓ scripts/generalImageWorker/supportSetPreparation.test.ts (11 tests) 237ms
+ ✓ scripts/generalImageWorker/service.wholePhotoRegionScope.process.test.ts (4 tests) 221ms
+ ✓ scripts/generalImageWorker/methodAuthoring.test.ts (17 tests) 200ms
+stdout | scripts/generalImageWorker/openAIImageAlpha.test.ts > OpenAI straight-alpha carrier decode > flattens invisible RGB before composition, streaming=true
+alpha adapter path: 4 decoded frames
+
+ ✓ scripts/generalImageWorker/openAIImageAlpha.test.ts (3 tests) 2731ms
+   ✓ OpenAI straight-alpha carrier decode > flags an empty transparent addition using the existing measured critic check  883ms
+   ✓ OpenAI straight-alpha carrier decode > flattens invisible RGB before composition, streaming=false  1014ms
+   ✓ OpenAI straight-alpha carrier decode > flattens invisible RGB before composition, streaming=true  833ms
+ ✓ scripts/generalImageWorker/claudeCliProvider.test.ts (24 tests) 271ms
+stdout | src/automationRuntime/generalImage/generalImageProgramWorkerSources.compositeGenerative.test.ts > generalImageProgramWorkerSources Sandwich Mode B composite-relight integration > escalates failed local composites with locked subject-interior registration anchors and fuses via Sandwich Mode B
+composite worker competition reached=1 triggered=1 adversarialRejected=1
+
+stdout | scripts/generalImageWorker/imageEditBestOf.mix.test.ts > best-of ranking passes and edge defects > with a first-shown ranker, two passes break the tie by collateral and the first-shown arm wins about half the time
+first-shown win rate: rankOrders 1 180/180, rankOrders 2 91/180
+
+ ✓ scripts/generalImageWorker/imageEditBestOf.mix.test.ts (42 tests) 280ms
+ ✓ scripts/generalImageWorker/modelContract.layerProgram.test.ts (22 tests) 2230ms
+   ✓ modelContract LayerProgram integration > tells the planner an attached artwork is already on the device and how to place it  311ms
+ ✓ src/automationRuntime/generalImage/generalImageFollowupController.test.ts (26 tests) 467ms
+stdout | src/automationRuntime/generalImage/generalImageProgramWorkerSources.compositeGenerative.test.ts > generalImageProgramWorkerSources Sandwich Mode B composite-relight integration > escalates failed local composites with locked subject-interior registration anchors and fuses via Sandwich Mode B
+workerSources composite-relight {
+  reached: 1,
+  triggered: 1,
+  registrationAnchorCount: 2552,
+  interiorHfNcc: 0.99874,
+  floorShadowPixels: 1948
+}
+
+ ✓ src/automationRuntime/generalImage/layerProgramFlow.unionPaid.test.ts (24 tests) 3360ms
+   ✓ (b) keeps protected detail and all outside-alpha pixels identical to the local draft at preview and Keep  352ms
+   ✓ (d) rejects erased recovered glyphs before a paid-preferring comparison can accept them  356ms
+   ✓ journals the real task union dispatch, reservation, settlement and decision  314ms
+ ✓ scripts/generalImageWorker/launcherBackend.test.ts (31 tests) 601ms
+stdout | scripts/generalImageWorker/geminiFrameMapping.studioWhite.test.ts > refuses rotated and mismatched scenes through composition
+composePaidCarrierResult studio-white adversaries { reached: 4, adversarialRejected: 4 }
+
+stdout | scripts/generalImageWorker/compositeQuality.test.ts > composite inspection > uses weak, continuous attenuation on an unclipped sweep without accepting a flat or speckled floor
+composite sweep checks { reached: 3, triggered: 1, adversarialRejected: 2 }
+
+ ✓ scripts/generalImageWorker/compositeQuality.test.ts (12 tests) 1240ms
+   ✓ composite inspection > detects a new pale cuff rim even with every person pixel intact and blends it into the surrounding floor  687ms
+ ✓ scripts/generalImageWorker/workingInputRegistry.currentRegion.test.ts (8 tests) 164ms
+stdout | src/automationRuntime/generalImage/generalImageProgramWorkerSources.compositeGenerative.test.ts > generalImageProgramWorkerSources Sandwich Mode B composite-relight integration > falls back cleanly to the local result on provider refusal or adversarial misaligned output, and respects compositeSubject lock
+workerSources composite-relight fallbacks { reached: 3, triggered: 1, adversarialRejected: 2 }
+
+ ✓ src/automationRuntime/generalImage/generalImageProgramWorkerSources.compositeGenerative.test.ts (3 tests) 1420ms
+   ✓ generalImageProgramWorkerSources Sandwich Mode B composite-relight integration > stays strictly local ($0) when allowCompositeRelight is omitted or when local output is already grounded  481ms
+   ✓ generalImageProgramWorkerSources Sandwich Mode B composite-relight integration > escalates failed local composites with locked subject-interior registration anchors and fuses via Sandwich Mode B  482ms
+   ✓ generalImageProgramWorkerSources Sandwich Mode B composite-relight integration > falls back cleanly to the local result on provider refusal or adversarial misaligned output, and respects compositeSubject lock  457ms
+ ✓ scripts/generalImageWorker/service.binaryTransport.process.test.ts (2 tests) 103ms
+ ✓ scripts/generalImageWorker/agyCliProtocol.test.ts (11 tests) 177ms
+ ✓ scripts/generalImageWorker/modelContract.regionLabel.test.ts (5 tests) 278ms
+ ✓ scripts/generalImageWorker/modelContract.localizedPairs.test.ts (5 tests) 164ms
+ ✓ scripts/generalImageWorker/paidResponseArchive.test.ts (7 tests) 2031ms
+   ✓ archives an exact paid image before the adapter rejects its dimensions, without response text or credentials  318ms
+   ✓ preserves accepted adapter output and outbound bytes with streaming=false  897ms
+   ✓ preserves accepted adapter output and outbound bytes with streaming=true  620ms
+ ✓ scripts/generalImageWorker/claudeCliProtocol.test.ts (61 tests) 261ms
+ ✓ scripts/generalImageWorker/modelContract.currentRegionInput.test.ts (8 tests) 202ms
+ ✓ scripts/generalImageWorker/collectionSampleSelectionModelContract.test.ts (5 tests) 159ms
+ ✓ src/automationRuntime/generalImage/layerProgramFlow.structuralLineProtection.test.ts (2 tests) 1417ms
+   ✓ layerProgramFlow structural line protection > protects an adjacent door gap line on first pass, on follow-up protect diff, on intent-only diff, and at 2x native Keep  1416ms
+ ✓ scripts/generalImageWorker/modelContract.localRepairInput.test.ts (14 tests) 172ms
+ ✓ scripts/generalImageWorker/computePool.test.ts (3 tests) 300ms
+ ✓ scripts/generalImageWorker/workingInputRegistry.nativeBase.test.ts (6 tests) 230ms
+stdout | scripts/generalImageWorker/geminiFrameMapping.studioWhite.test.ts > composes a registered edit with exact protected bytes and catches an outside pixel mutation
+registered edit pixel lock { reached: 4, triggered: 2, adversarialRejected: 2 }
+
+ ✓ scripts/generalImageWorker/provider.reasoningEffort.test.ts (7 tests) 293ms
+stdout | src/automationRuntime/generalImage/paidPatchCache.test.ts > session paid patches > returns two zero-dispatch copies after one checked result
+Paid patch memo reached=3 triggered=2 adversarialRejected=1 { hitMs: [ 0.35095799999999144, 8.21791700000017 ] }
+
+ ✓ scripts/generalImageWorker/service.escalation.policy.test.ts (5 tests) 1625ms
+   ✓ binds the outbound image disclosure before dispatch and records success  778ms
+   ✓ binds the outbound image disclosure before dispatch and records failure  425ms
+   ✓ binds the outbound image disclosure before dispatch and records wrong-model  372ms
+stdout | src/automationRuntime/generalImage/paidPatchCache.test.ts > session paid patches > refuses a miss when the source, scope, prompt, reference or recipient changes
+Paid patch cache isolation reached=9 triggered=9 adversarialRejected=9
+
+stdout | src/automationRuntime/generalImage/paidPatchCache.test.ts > session paid patches > settles a superseded request without making its pixels reusable
+Paid patch epoch reached=2 triggered=2 adversarialRejected=2
+
+ ✓ src/automationRuntime/generalImage/paidPatchCache.test.ts (3 tests) 1371ms
+   ✓ session paid patches > returns two zero-dispatch copies after one checked result  1307ms
+ ✓ scripts/generalImageWorker/workingInputRegistry.continuation.test.ts (7 tests) 225ms
+ ✓ scripts/generalImageWorker/methodRegionPreparation.test.ts (18 tests) 292ms
+ ✓ scripts/generalImageWorker/modelContract.endGame.test.ts (2 tests) 282ms
+ ✓ scripts/generalImageWorker/imageReservationLedger.test.ts (16 tests) 200ms
+ ✓ scripts/generalImageWorker/colorMath.process.test.ts (1 test) 248ms
+ ✓ scripts/generalImageWorker/replayService.test.ts (5 tests) 254ms
+ ✓ scripts/generalImageWorker/service.photoWarmup.process.test.ts (4 tests) 126ms
+ ✓ scripts/generalImageWorker/workingInputRegistry.localRepair.test.ts (4 tests) 68ms
+stdout | scripts/generalImageWorker/geminiFrameMapping.studioWhite.test.ts > refuses a plausible translation supported by texture on just one side
+one-sided registration evidence { reached: 1, adversarialRejected: 1 }
+
+ ✓ scripts/generalImageWorker/geminiFrameMapping.studioWhite.test.ts (5 tests) 20785ms
+   ✓ recovers narrow studio-white rims with independent axis scaling and large translations  13397ms
+   ✓ refuses rotated and mismatched scenes through composition  4854ms
+   ✓ composes a registered edit with exact protected bytes and catches an outside pixel mutation  1244ms
+   ✓ refuses a plausible translation supported by texture on just one side  1082ms
+ ✓ scripts/generalImageWorker/modelContract.cacheLayout.test.ts (4 tests) 69ms
+ ✓ src/automationRuntime/generalImage/generalImageTaskController.localAreaFallback.policy.test.ts (18 tests) 222ms
+ ✓ scripts/generalImageWorker/modelContract.priorFindings.test.ts (6 tests) 55ms
+ ✓ scripts/generalImageWorker/dockerRunner.test.ts (40 tests) 361ms
+ ✓ scripts/generalImageWorker/modelContract.fullResolution.test.ts (5 tests) 178ms
+stdout | src/automationRuntime/generalImage/generalImageProgramTask.test.ts > delivers the same first local draft with image services on or off ('Remove this sticker')
+Turn 1 brush: reached=2 triggered=2 adversarialRejected=1 paidCalls=0 sourceUnavailable=0 firstDraftMs=11/8 (on/off)
+
+stdout | src/automationRuntime/generalImage/generalImageProgramTask.test.ts > delivers the same first local draft with image services on or off ('Recolor locker navy')
+Turn 1 none: reached=2 triggered=2 adversarialRejected=1 paidCalls=0 sourceUnavailable=0 firstDraftMs=7/4 (on/off)
+
+stdout | src/automationRuntime/generalImage/generalImageProgramTask.test.ts > delivers the same first local draft with image services on or off ('Recolor the selected panel navy')
+Turn 1 canonical: reached=2 triggered=2 adversarialRejected=1 paidCalls=0 sourceUnavailable=0 firstDraftMs=4/8 (on/off)
+
+stdout | src/automationRuntime/generalImage/generalImageProgramTask.test.ts > delivers the same first local draft with image services on or off ('Add a little contrast to the panel')
+Turn 1 brush: reached=2 triggered=2 adversarialRejected=1 paidCalls=0 sourceUnavailable=0 firstDraftMs=4/73 (on/off)
+
+stdout | src/automationRuntime/generalImage/generalImageProgramTask.test.ts > delivers the same first local draft with image services on or off ('Add 2.5% saturation across the panel')
+Turn 1 none: reached=2 triggered=2 adversarialRejected=1 paidCalls=0 sourceUnavailable=0 firstDraftMs=6/8 (on/off)
+
+stdout | src/automationRuntime/generalImage/generalImageProgramTask.test.ts > holds only the regional bound through dispatchGenerativeSource ('gemini-image-jpeg-full-frame-auto-v4')
+dispatchGenerativeSource gemini/150000: reached=15 triggered=13 adversarialRejected=2
+
+stdout | src/automationRuntime/generalImage/generalImageProgramTask.test.ts > holds only the regional bound through dispatchGenerativeSource ('openai-image-png-v5')
+dispatchGenerativeSource openai/150000: reached=15 triggered=13 adversarialRejected=2
+
+stdout | src/automationRuntime/generalImage/generalImageProgramTask.test.ts > holds only the regional bound through dispatchGenerativeSource ('gemini-image-jpeg-full-frame-2k-v4')
+dispatchGenerativeSource gemini/200000: reached=12 triggered=10 adversarialRejected=2
+
+ ✓ scripts/generalImageWorker/imageEditBestOf.test.ts (28 tests) 93ms
+ ✓ src/automationRuntime/generalImage/generalImageMethods.supportSet.test.ts (5 tests) 106ms
+ ✓ src/automationRuntime/generalImage/generalImageProgramTask.test.ts (17 tests) 744ms
+   ✓ retains the local draft and requires a clean-source override for eligible scope (protected = false)  322ms
+ ✓ scripts/generalImageWorker/serviceMethodPreparation.test.ts (4 tests) 265ms
+ ✓ src/automationRuntime/generalImage/generalImageCollectionItemRunner.test.ts (12 tests) 76ms
+ ✓ scripts/generalImageWorker/dockerRunner.concurrency.test.ts (2 tests) 106ms
+ ✓ scripts/generalImageWorker/workingInputRegistry.regressedRepair.test.ts (2 tests) 24ms
+ ✓ scripts/generalImageWorker/modelContract.prune.test.ts (3 tests) 240ms
+ ✓ scripts/generalImageWorker/service.deliveryGate.process.test.ts (21 tests) 983ms
+ ✓ src/automationRuntime/generalImage/generalImageTaskController.upscale.test.ts (10 tests) 212ms
+ ✓ scripts/generalImageWorker/paidFocusWindow.test.ts (4 tests) 206ms
+ ✓ scripts/generalImageWorker/glassPaneCount.test.ts (6 tests) 133ms
+ ✓ src/automationRuntime/generalImage/generalImageFiniteMethod.test.ts (7 tests) 21ms
+ ✓ scripts/generalImageWorker/modelContract.imageEditPreference.test.ts (3 tests) 90ms
+ ✓ src/automationRuntime/generalImage/generalImageTaskController.wholePhotoRegion.policy.test.ts (6 tests) 435ms
+   ✓ App controller + Canvas host whole-photo region scope (>= 90% engine region) > 5th-review reproduction: a >= 90% engine-derived area kept with a whole-photo click never carries into the next turn without a fresh click, and re-registering on top of an engine key never upgrades it to person  318ms
+stdout | scripts/generalImageWorker/service.planInputs.process.test.ts > LayerProgram Plan inputs (numbered overlay, qualifiedMethods, Open v6 0-token compile) > compiles a qualified v6 method hit at Open to a LayerProgram and delivers a draft at 0 Plan model calls
+saved-Look backdrop protection {"before":{"holesPathCalls":0,"holesComputed":0,"backdropAttachCalls":0,"coreLockCalls":0,"shadowRefsFiltered":0,"backdropProtectionPixelsByKind":{}},"after":{"holesPathCalls":0,"holesComputed":0,"backdropAttachCalls":1,"coreLockCalls":1,"shadowRefsFiltered":1,"backdropProtectionPixelsByKind":{}},"phase":"ready","margins":{"ok":true,"observedMargins":{"left":18,"top":12,"right":18,"bottom":12},"subjectBox":{"x":18,"y":12,"width":92,"height":104},"note":"Measured subject margins (L 18, T 12, R 18, B 12 px) fit the framing spec."}}
+
+ ✓ scripts/generalImageWorker/service.planInputs.process.test.ts (2 tests) 712ms
+   ✓ LayerProgram Plan inputs (numbered overlay, qualifiedMethods, Open v6 0-token compile) > attaches numbered-parts overlay preview and ranked scene.qualifiedMethods to Plan requests through the HTTP worker  500ms
+ ✓ src/automationRuntime/generalImage/generalImageCollectionReference.test.ts (3 tests) 71ms
+stdout | scripts/generalImageWorker/strictSchema.contract.test.ts > strict structured-output schema guard across all worker schemas > audits every LayerProgram mode (plan, startingProgram diff, diff, repair, repair-findings, point, review, rank) plus Codex compaction and Gemini conversion
+LayerProgram schema inventory {"sizes":[{"name":"plan:false","bytes":26510,"compactedBytes":25819},{"name":"plan:true","bytes":26823,"compactedBytes":26132},{"name":"plan-narrow:false","bytes":21492,"compactedBytes":20801},{"name":"plan-narrow:true","bytes":21805,"compactedBytes":21114},{"name":"plan-starting:false","bytes":26672,"compactedBytes":25981},{"name":"plan-starting:true","bytes":26985,"compactedBytes":26294},{"name":"diff:false","bytes":26659,"compactedBytes":25968},{"name":"diff:true","bytes":26972,"compactedBytes":26281},{"name":"repair:false","bytes":26014,"compactedBytes":25323},{"name":"repair:true","bytes":26327,"compactedBytes":25636},{"name":"repair-findings:false","bytes":26189,"compactedBytes":25498},{"name":"repair-findings:true","bytes":26502,"compactedBytes":25811},{"name":"point:false","bytes":808,"compactedBytes":808},{"name":"point:true","bytes":808,"compactedBytes":808},{"name":"point-empty:false","bytes":766,"compactedBytes":766},{"name":"point-empty:true","bytes":766,"compactedBytes":766},{"name":"review:false","bytes":882,"compactedBytes":882},{"name":"review:true","bytes":882,"compactedBytes":882},{"name":"review-delta-grounding:false","bytes":1431,"compactedBytes":1431},{"name":"review-delta-grounding:true","bytes":1431,"compactedBytes":1431},{"name":"review-rank:false","bytes":1025,"compactedBytes":1025},{"name":"review-rank:true","bytes":1025,"compactedBytes":1025}],"compactedMaximum":26294,"frameExpandHits":12}
+
+ ✓ scripts/generalImageWorker/modelContract.findingContinuity.test.ts (3 tests) 118ms
+stdout | scripts/generalImageWorker/paidPatchPrompt.test.ts > paidPatchPrompt and Gemini wire matrix > checks all seven kinds, five carrier sizes and fifteen inputs with and without reference evidence
+paidPatchPrompt matrix: attempted=525 refused=40 serialized=970
+
+ ✓ scripts/generalImageWorker/codexCliProvider.test.ts (50 tests) 370ms
+ ✓ scripts/generalImageWorker/paidPatchPrompt.test.ts (16 tests) 195ms
+ ✓ scripts/generalImageWorker/strictSchema.contract.test.ts (3 tests) 423ms
+   ✓ strict structured-output schema guard across all worker schemas > audits non-LayerProgram strict schemas sent to OpenAI / Codex / Gemini (operationPlan, legacy planner/critic, collection repair/sample, variant selection, method & capability authoring)  342ms
+ ✓ src/automationRuntime/generalImage/generalImageProgramWorkerSources.groundComposite.test.ts (1 test) 196ms
+stdout | scripts/generalImageWorker/reframeSchemaReplay.contract.test.ts > catalogue framing planner replay > validates K01 first against the compacted Codex schema
+Compacted framing replay: K01 first rejected
+
+ ✓ scripts/generalImageWorker/modelContract.test.ts (63 tests) 420ms
+stdout | scripts/generalImageWorker/reframeSchemaReplay.contract.test.ts > catalogue framing planner replay > validates K02 first against the compacted Codex schema
+Compacted framing replay: K02 first rejected
+
+stdout | scripts/generalImageWorker/reframeSchemaReplay.contract.test.ts > catalogue framing planner replay > validates K01 retry against the compacted Codex schema
+Compacted framing replay: K01 retry admitted
+
+stdout | scripts/generalImageWorker/reframeSchemaReplay.contract.test.ts > catalogue framing planner replay > validates K02 retry against the compacted Codex schema
+Compacted framing replay: K02 retry admitted
+
+ ✓ scripts/generalImageWorker/geminiProvider.test.ts (20 tests) 452ms
+stdout | scripts/generalImageWorker/reframeSchemaReplay.contract.test.ts > catalogue framing planner replay > keeps all logo pixels when framing the product and logo together
+Framing executor and native publication {"cabinetOnlyLogoInside":false,"unionLogoInside":true,"counts":[{"productDetailDamage":0,"outsideWrites":0},{"productDetailDamage":0,"outsideWrites":0}]}
+
+ ✓ src/automationRuntime/generalImage/layerProgramGuards.policy.test.ts (5 tests) 147ms
+ ✓ scripts/generalImageWorker/reframeSchemaReplay.contract.test.ts (5 tests) 314ms
+ ✓ scripts/generalImageWorker/modelContract.overlayPlateReview.test.ts (7 tests) 56ms
+stdout | src/automationRuntime/generalImage/layerProgramFlow.test.ts > Scope-filling protect query repair > rephrase
+PROTECT_SCOPE_FLOW {"scenario":"rephrase","resolverCalls":3,"modelCalls":2,"status":"completed"}
+
+stdout | src/automationRuntime/generalImage/layerProgramFlow.test.ts > Scope-filling protect query repair > still whole
+PROTECT_SCOPE_FLOW {"scenario":"still whole","resolverCalls":3,"modelCalls":2,"status":"cannot-meet"}
+
+stdout | src/automationRuntime/generalImage/layerProgramFlow.test.ts > Scope-filling protect query repair > drop protect
+PROTECT_SCOPE_FLOW {"scenario":"drop protect","resolverCalls":2,"modelCalls":2,"status":"cannot-meet"}
+
+stdout | src/automationRuntime/generalImage/layerProgramFlow.test.ts > Scope-filling protect query repair > change scope
+PROTECT_SCOPE_FLOW {"scenario":"change scope","resolverCalls":2,"modelCalls":2,"status":"cannot-meet"}
+
+stdout | src/automationRuntime/generalImage/layerProgramFlow.test.ts > Scope-filling protect query repair > already grounded
+PROTECT_SCOPE_FLOW {"scenario":"already grounded","resolverCalls":2,"modelCalls":1,"status":"completed"}
+
+ ✓ scripts/generalImageWorker/provider.collectionRepair.test.ts (8 tests) 27ms
+ ✓ scripts/generalImageWorker/samRegionCheck.test.ts (8 tests) 48ms
+ ✓ scripts/generalImageWorker/qualification/harness.test.ts (8 tests) 16ms
+stdout | src/automationRuntime/generalImage/generalImageProgramWorkerSources.test.ts > shares local worker promises across plain and competition renders, without crossing request or abort boundaries
+memoizeWorkerSources duplicate requests=3 workerCalls=1 duplicateWorkerCalls=0
+
+stdout | src/automationRuntime/generalImage/generalImageProgramWorkerSources.test.ts > shares local worker promises across plain and competition renders, without crossing request or abort boundaries
+memoizeWorkerSources isolation reached=6 triggered=5 adversarialRejected=1
+
+stdout | src/automationRuntime/generalImage/generalImageProgramWorkerSources.test.ts > leaves the paid source port unavailable to competition even when there is no local worker
+worker competition paid port reached=2 triggered=1 adversarialRejected=1
+
+ ✓ src/automationRuntime/generalImage/generalImageProgramWorkerSources.test.ts (5 tests) 89ms
+stdout | src/automationRuntime/generalImage/generalImageTaskController.emptyMatte.test.ts > an empty protected draft reaches repair without becoming keepable (repaired: false)
+EMPTY_MATTE_FLOW {"repaired":false,"repairCalls":1,"publications":0}
+
+ ✓ scripts/generalImageWorker/workerPacking.test.ts (4 tests) 287ms
+ ✓ src/automationRuntime/generalImage/generalImageWorkerDeliveryGate.test.ts (16 tests) 49ms
+ ✓ src/lib/automation/generalImage/methodLocalCatalog.test.ts (10 tests) 60ms
+ ✓ scripts/generalImageWorker/methodAuthoringCli.test.ts (2 tests) 51ms
+ ✓ src/automationRuntime/generalImage/generalImageTaskController.approvedReference.policy.test.ts (9 tests) 189ms
+ ✓ scripts/generalImageWorker/collectionReferenceRegistry.test.ts (6 tests) 64ms
+ ✓ scripts/generalImageWorker/agyCliProvider.test.ts (14 tests) 179ms
+ ✓ src/automationRuntime/generalImage/generalImageBestEffortDelivery.test.ts (27 tests) 9ms
+ ✓ scripts/generalImageWorker/provider.refusalCause.test.ts (17 tests) 222ms
+ ✓ src/automationRuntime/generalImage/generalImageServiceAvailability.test.ts (6 tests) 17ms
+stdout | src/automationRuntime/generalImage/generalImageTaskController.emptyMatte.test.ts > an empty protected draft reaches repair without becoming keepable (repaired: true)
+EMPTY_MATTE_FLOW {"repaired":true,"repairCalls":1,"publications":1}
+
+ ✓ src/automationRuntime/generalImage/generalImageTaskController.emptyMatte.test.ts (2 tests) 376ms
+ ✓ src/automationRuntime/generalImage/generalImageMethods.test.ts (18 tests) 37ms
+ ✓ scripts/generalImageWorker/geminiProviderRouting.test.ts (9 tests) 12ms
+ ✓ scripts/generalImageWorker/pairing.test.ts (5 tests) 11ms
+ ✓ scripts/generalImageWorker/service.approvedReference.process.test.ts (2 tests) 152ms
+ ✓ src/automationRuntime/generalImage/generalImageFiniteReview.quality.test.ts (4 tests) 14ms
+ ✓ scripts/generalImageWorker/modelContract.preservationProjection.test.ts (17 tests) 83ms
+ ✓ src/automationRuntime/generalImage/generalImageCollectionNumericRepair.test.ts (5 tests) 26ms
+ ✓ scripts/generalImageWorker/serviceScheduler.test.ts (18 tests) 7ms
+ ✓ src/automationRuntime/generalImage/generalImageMethodSupportSetIntake.test.ts (2 tests) 73ms
+ ✓ scripts/generalImageWorker/collectionRepair.test.ts (3 tests) 7ms
+ ✓ scripts/generalImageWorker/engineSettings.test.ts (37 tests) 36ms
+ ✓ scripts/generalImageWorker/methodExecution.test.ts (4 tests) 12ms
+ ✓ scripts/generalImageWorker/hybridBackend.test.ts (2 tests) 5ms
+ ✓ scripts/generalImageWorker/deliveryGate.maskCleanup.test.ts (1 test) 4ms
+ ✓ scripts/generalImageWorker/service.region.process.test.ts (4 tests) 13ms
+ ✓ scripts/generalImageWorker/methodSchema.test.ts (4 tests) 8ms
+ ✓ scripts/generalImageWorker/workingInputReview.qualitySource.test.ts (3 tests) 22ms
+ ✓ scripts/generalImageWorker/discoveryRefusal.test.ts (14 tests) 4ms
+ ✓ src/automationRuntime/generalImage/generalImageProgramWorkerSources.upscale.test.ts (2 tests) 6ms
+ ✓ scripts/generalImageWorker/taskRegionRegistry.test.ts (14 tests) 9ms
+stdout | scripts/generalImageWorker/imageProviderFallback.test.ts > ordered image provider dispatch > admits lower crop holds only for the exact approved recipient, including after fallback
+provider fallback reached=10 triggered=3 adversarialRejected=7
+
+ ✓ scripts/generalImageWorker/imageProviderFallback.test.ts (7 tests) 7ms
+ ✓ scripts/generalImageWorker/qualification/fixtures.test.ts (2 tests) 3ms
+ ✓ src/automationRuntime/generalImage/generalImageFollowup.test.ts (44 tests) 5ms
+ ✓ scripts/generalImageWorker/nativeReadiness.test.ts (3 tests) 3ms
+ ✓ scripts/generalImageWorker/launcherCredentials.test.ts (33 tests) 7ms
+ ✓ src/automationRuntime/generalImage/generalImageRememberedProgram.test.ts (7 tests) 4ms
+ ✓ scripts/generalImageWorker/removedWorkerFlags.test.ts (5 tests) 3ms
+ ✓ src/automationRuntime/generalImage/generalImageQualityReviewCopy.test.ts (7 tests) 7ms
+ ✓ scripts/generalImageWorker/samSelectionAdapter.test.ts (4 tests) 2ms
+ ✓ scripts/generalImageWorker/imagePrices.test.ts (47 tests) 5ms
+ ✓ scripts/generalImageWorker/methodPreparedReference.test.ts (5 tests) 3ms
+ ✓ src/automationRuntime/generalImage/generalImagePhotoWarmup.test.ts (2 tests) 9ms
+ ✓ src/automationRuntime/generalImage/generalImageRegionState.test.ts (5 tests) 2ms
+ ✓ src/automationRuntime/generalImage/generalImageDeadlineReserve.test.ts (8 tests) 2ms
+ ✓ src/automationRuntime/generalImage/generalImageProgress.test.ts (3 tests) 2ms
+ ✓ scripts/generalImageWorker/mixedBackend.test.ts (6 tests) 4ms
+stdout | src/lib/automation/generalImage/layerProgramGrounding.test.ts > scope-sized protect classification preserves empty
+PROTECT_SCOPE_GUARD {"scenario":"empty","atlasReads":5,"retry":1}
+
+stdout | src/lib/automation/generalImage/layerProgramGrounding.test.ts > scope-sized protect classification preserves useful remainder
+PROTECT_SCOPE_GUARD {"scenario":"useful remainder","atlasReads":5,"retry":0}
+
+stdout | src/lib/automation/generalImage/layerProgramGrounding.test.ts > scope-sized protect classification preserves below overlap floor
+PROTECT_SCOPE_GUARD {"scenario":"below overlap floor","atlasReads":2,"retry":0}
+
+stdout | src/lib/automation/generalImage/layerProgramGrounding.test.ts > scope-sized protect classification preserves target query
+PROTECT_SCOPE_GUARD {"scenario":"target query","atlasReads":0,"retry":0}
+
+stdout | src/lib/automation/generalImage/layerProgramGrounding.test.ts > scope-sized protect classification preserves compound protect
+PROTECT_SCOPE_GUARD {"scenario":"compound protect","atlasReads":0,"retry":0}
+
+stdout | src/lib/automation/generalImage/layerProgramGrounding.test.ts > scope-sized protect classification preserves count one
+PROTECT_SCOPE_GUARD {"scenario":"count one","atlasReads":0,"retry":0}
+
+stdout | src/lib/automation/generalImage/layerProgramGrounding.test.ts > scope-sized protect classification preserves mixed sibling
+PROTECT_SCOPE_GUARD {"scenario":"mixed sibling","atlasReads":8,"retry":0}
+
+ ✓ src/lib/automation/generalImage/layerProgramGrounding.test.ts (14 tests) 7ms
+ ✓ src/automationRuntime/generalImage/generalImageDeliveryQueue.test.ts (2 tests) 2ms
+ ✓ scripts/generalImageWorker/modelObservedCost.test.ts (5 tests) 2ms
+ ✓ scripts/generalImageWorker/qualification/liveBudget.test.ts (2 tests) 2ms
+ ✓ scripts/generalImageWorker/targetBoxes.test.ts (3 tests) 2ms
+ ✓ scripts/generalImageWorker/workingImagePreservation.test.ts (4 tests) 1ms
+ ✓ scripts/generalImageWorker/service.test.ts (1 test) 4ms
+ ✓ scripts/generalImageWorker/imageServiceFailure.test.ts (9 tests) 3ms
+ ✓ scripts/generalImageWorker/providerAlpha.test.ts (3 tests) 2ms
+ ✓ src/automationRuntime/generalImage/generalImageActiveItemSlots.test.ts (1 test) 3ms
+ ✓ scripts/generalImageWorker/collectionRepairModelContract.test.ts (4 tests) 59ms
+ ✓ scripts/generalImageWorker/preparedReferenceAssets.test.ts (3 tests) 3ms
+ ✓ src/automationRuntime/generalImage/generalImageGenerativeReview.test.ts (3 tests) 2ms
+ ✓ src/automationRuntime/generalImage/generalImageAssignmentCoordinator.test.ts (1 test) 2ms
+ ✓ src/automationRuntime/generalImage/layerProgramFindings.test.ts (5 tests) 2ms
+ ✓ scripts/generalImageWorker/liveTask.test.ts (12 tests) 4ms
+ ↓ scripts/generalImageWorker/openAIImageAlpha.saved.test.ts (1 test | 1 skipped)
+model-turn-refused invalid-proposal: proposal: not-allowed
+stdout | src/automationRuntime/generalImage/layerProgramFlow.test.ts > runLayerProgramFlow > ranks the native draft on the working photo and retains the same winner for Keep
+Native competition reached=2 triggered=2 with one bounded native read
+
+ ✓ scripts/generalImageWorker/service.programMemoryAndCompetition.process.test.ts (10 tests) 40761ms
+   ✓ real loopback worker path: program memory safety, slider steering safety, and competition gaps > enforces program memory admission safety end-to-end: refuses look-verdict admission, requires 2 distinct photos before 0-plan-token reuse, keeps earlier intent wording local, adapts scene-normalised tone/backdrop, and retires bad memory  580ms
+   ✓ real loopback worker path: program memory safety, slider steering safety, and competition gaps > enforces adversarial scenes over loopback: two captions never widen to a union, and a different backdrop colour adapts to photo 2  354ms
+   ✓ real loopback worker path: program memory safety, slider steering safety, and competition gaps > checks rank admission and box localization with clean  7792ms
+   ✓ real loopback worker path: program memory safety, slider steering safety, and competition gaps > checks rank admission and box localization with skipped  7252ms
+   ✓ real loopback worker path: program memory safety, slider steering safety, and competition gaps > checks rank admission and box localization with unboxed  12237ms
+   ✓ real loopback worker path: program memory safety, slider steering safety, and competition gaps > checks rank admission and box localization with control flaw  10185ms
+   ✓ real loopback worker path: program memory safety, slider steering safety, and competition gaps > checks rank admission and box localization with protected crossover  2196ms
+stdout | src/automationRuntime/generalImage/layerProgramFlow.test.ts > measured paid removal before review > keeps a local draft available while evaluating rescue
+Paid removal and parametric steering reached=3 triggered=1 cacheHits=2 adversarialRejected=1
+
+stdout | src/automationRuntime/generalImage/layerProgramFlow.test.ts > measured paid removal before review > keeps a local draft available while evaluating clean runner-up
+Local alternative veto reached=1 triggered=1 adversarialRejected=1
+
+ ✓ scripts/generalImageWorker/service.layerSource.process.test.ts (27 tests) 42070ms
+   ✓ grounding receipt replays through the worker > 'H07' reaches a draft and shows the unconfirmed target in ordinary review  7421ms
+   ✓ grounding receipt replays through the worker > 'H09' reaches a draft and shows the unconfirmed target in ordinary review  4886ms
+   ✓ worker /v1/layer-source real loopback execution & refusal routing > isolates and drains a running fill after socket drop  983ms
+   ✓ worker /v1/layer-source real loopback execution & refusal routing > isolates and drains a running fill after explicit Stop  986ms
+   ✓ worker /v1/layer-source real loopback execution & refusal routing > grounds a rimmed subject when floor surrounds it: false  840ms
+   ✓ worker /v1/layer-source real loopback execution & refusal routing > grounds a rimmed subject when floor surrounds it: true  572ms
+   ✓ worker /v1/layer-source real loopback execution & refusal routing > executes full-photo donorInpaint.py through /v1/layer-source on a >12 px periodic mark with 0 outside-matte delta  2195ms
+   ✓ worker /v1/layer-source real loopback execution & refusal routing > excludes a grounded competing sticker through the real donor wire and preserves protected pixels at native Keep  998ms
+   ✓ worker /v1/layer-source real loopback execution & refusal routing > runs the real causal donor in removal competition when the exterior repeats=false  468ms
+   ✓ worker /v1/layer-source real loopback execution & refusal routing > runs the real causal donor in removal competition when the exterior repeats=true  807ms
+   ✓ worker /v1/layer-source real loopback execution & refusal routing > carries a packed periodic phase refusal over the existing layer-source response  365ms
+   ✓ worker /v1/layer-source real loopback execution & refusal routing > preserves outside pixels during recolour (reframed=false, named=false)  3095ms
+   ✓ worker /v1/layer-source real loopback execution & refusal routing > preserves outside pixels during recolour (reframed=true, named=false)  6381ms
+   ✓ worker /v1/layer-source real loopback execution & refusal routing > preserves outside pixels during recolour (reframed=false, named=true)  2619ms
+   ✓ worker /v1/layer-source real loopback execution & refusal routing > preserves outside pixels during recolour (reframed=true, named=true)  3811ms
+   ✓ worker /v1/layer-source real loopback execution & refusal routing > returns the measured absence of a mark as a refusal without a source draft  618ms
+   ✓ worker /v1/layer-source real loopback execution & refusal routing > removes a faint mark beside matching print without writing through the native scope edge  474ms
+   ✓ worker /v1/layer-source real loopback execution & refusal routing > executes real measuredMarkRemoval.py (op:remove-mark) and ground-composite (op:ground-composite) via /v1/layer-source  797ms
+   ✓ worker /v1/layer-source real loopback execution & refusal routing > keeps the physical winner after a real-worker comparison flips and attaches a concrete look fix  2605ms
+stdout | src/automationRuntime/generalImage/layerProgramFlow.test.ts > measured paid removal before review > keeps a local draft available while evaluating needs clean source
+Paid removal feasibility reached=1 classP=0 classE=0 classH=1 dispatches=0
+
+stdout | src/automationRuntime/generalImage/layerProgramFlow.test.ts > escalates only substrate recovery with clean-plate when a removal layer precedes an asset layer
+LayerProgram mark-replace clean-plate reached=1 triggered=1 adversarialRejected=0
+
+ ✓ src/automationRuntime/generalImage/layerProgramFlow.test.ts (180 tests | 5 skipped) 9852ms
+   ✓ keeps scene ambiguity with picks 9 and 10  616ms
+   ✓ keeps scene ambiguity with picks 31 and 34  316ms
+   ✓ runLayerProgramFlow > reviews planner-produced framing with 'large enlargement'  897ms
+   ✓ runLayerProgramFlow > reviews planner-produced framing with 'longest side'  354ms
+   ✓ runLayerProgramFlow > reviews a native-size repair when both reframe previews have identical pixels  837ms
+   ✓ runLayerProgramFlow > completes high-MP downscaled reframes (2400x2400) cleanly by passing requestedOutputSize into measured checks  774ms
+   ✓ measured paid removal before review > keeps a local draft available while evaluating rescue  706ms
+   ✓ measured paid removal before review > keeps a local draft available while evaluating query fence  599ms
+model-proposal-repaired proposal.reframe.expand: invalid-value
+model-turn-refused invalid-proposal: proposal.reframe.margin: invalid-value
+model-turn-refused invalid-proposal: proposal: not-allowed
+ ✓ scripts/generalImageWorker/service.layerProgram.process.test.ts (38 tests) 61621ms
+   ✓ worker HTTP LayerProgram contract > delivers the checked draft when the repair ends with deadline  10008ms
+   ✓ worker HTTP LayerProgram contract > edits an unkept local frame through the worker and continues from its kept dimensions  931ms
+   ✓ worker HTTP LayerProgram contract > keeps and undoes 'patch-only' at native size through the worker and canvas host  3056ms
+   ✓ worker HTTP LayerProgram contract > keeps and undoes 'whole-photo adjust then generative pa…' at native size through the worker and canvas host  19814ms
+   ✓ worker HTTP LayerProgram contract > keeps and undoes 'patch then adjust' at native size through the worker and canvas host  4913ms
+   ✓ worker HTTP LayerProgram contract > keeps and undoes 'reframe and post patch' at native size through the worker and canvas host  6137ms
+   ✓ worker HTTP LayerProgram contract > keeps and undoes 'user-masked reframe' at native size through the worker and canvas host  5340ms
+   ✓ worker HTTP LayerProgram contract > dispatches a framed extension at 4000 × 3000 (+0 left, 305 right, +0 below) with exact native Keep and Undo  3544ms
+   ✓ worker HTTP LayerProgram contract > dispatches a framed extension at 4000 × 3000 (+0 left, 30 right, +0 below) with exact native Keep and Undo  3299ms
+   ✓ worker HTTP LayerProgram contract > dispatches a framed extension at 3000 × 4000 (+0 left, 300 right, +0 below) with exact native Keep and Undo  3336ms
+   ✓ worker HTTP LayerProgram contract > checks the production target before the calibrated protect-ring review (wrong pick: false)  398ms
+
+ Test Files  214 passed | 1 skipped (215)
+      Tests  2905 passed | 6 skipped (2911)
+   Start at  07:31:13
+   Duration  65.21s (transform 7.22s, setup 4.53s, collect 115.93s, tests 530.88s, environment 14ms, prepare 9.17s)
+
