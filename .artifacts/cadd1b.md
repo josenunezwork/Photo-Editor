@@ -41,6 +41,18 @@ The five real comparisons showed visible floor shadows and no visibly worse resu
 - `npm run engine:guards -- packing` passed 11 with 14 filtered out. This covers the wire and worker packing and runs zero studio-shadow raster calls.
 - `src/automationRuntime/generalImage` plus `scripts/generalImageWorker` passed 2,837 tests in 206 files, with five skips.
 - Chromium rendered the paired A01 crop at 100% in the editor at 1440 × 900, with the Ask pane open and mouse and keyboard input to set zoom. This checks the appearance of the rendered pixels. The live check separately exercises Ask's default planner.
-- The live A01 check is pending. The optional rear-foot follow-up and fresh held-out qualification are outside this receipt.
+- Browser Keep and Undo for live Ask were outside this receipt. The optional rear-foot follow-up and fresh held-out qualification were outside the executed scope.
 
 Permanent 1:1 crops, browser capture, and replay sources live under [offline-a31d47eb7](/Users/josenunez/.gimpshop-tools/paid-receipts/whiteshadow/offline-a31d47eb7).
+
+## Live A01 on the default route
+
+Scheduler job `f3d4d5aae0df464fad5da0e522ac507f` ran revision `c53b3634994ebc4767cbc24a9889a407a1c1bce8`. The first submitted job exited 0 before entering the evaluator and left empty logs and no ledger. A missing-output-argument probe reproduced the no-op and confirmed the evaluator starts with `vite-node --script`. The retried job exited 0 with one delivered trial and a settled and held balance of $0.00 under the $0.50 cap.
+
+Codex CLI (`gpt-6.2-sol`) selected the same `op:studio-shadow` at strength 0.5 with top-front light. OpenAI image generation was enabled. The run used three planner and review turns and made zero paid image calls. First progressive draft arrived at 4.959 seconds and the run ended at 16.884 seconds. It published a 1,000 × 1,000 result via the evaluator's simulated human confirmation after programmatic Keep returned `invalid`.
+
+The live source, product mask and permission matte match the saved census5 inputs. The published raster matches the offline candidate byte for byte. Native changes rose from 21 to 5,939 pixels and max drop from 3 to 44 levels. The bottom row drops by up to 6 levels. Product, corner-mark box, outside-matte and image alpha writes are all zero.
+
+The native crop shows a visible shadow where the census5 floor looked unchanged. The live result remained `partial`. A white rim is still visible between several feet and their shadows, and the rear feet lack contact. The reviewer identified both issues. One recovery left the same pixels, and the worker refused the proposed ground-composite repair. This run demonstrates default-route delivery and a visible floor change on A01. It supplies no formal visual rubric estimate or photo-cluster interval.
+
+[Live native 1:1 crop](/Users/josenunez/.gimpshop-tools/paid-receipts/whiteshadow/live-a01-c53b36349/A01-native-1to1.png) · [Evaluator receipt](/Users/josenunez/.gimpshop-tools/paid-receipts/whiteshadow/live-a01-c53b36349/runs/A01.json) · [Spend ledger](/Users/josenunez/.gimpshop-tools/paid-receipts/whiteshadow/live-a01-c53b36349/budget-ledger.json)

@@ -454,7 +454,7 @@
   },
   "packingOperationsAdded": 0,
   "modelCallsAdded": 0,
-  "status": "offline-pass",
+  "status": "verified",
   "implementation": "a31d47eb7b4070f39c5d186d9cb17e176a4d5caa",
   "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/whiteshadow/offline-a31d47eb7",
   "archivedContradictions": {
@@ -526,11 +526,89 @@
     "route": "Opened the paired 1:1 saved-raster comparison in the editor with Ask visible and set editor zoom using mouse and keyboard."
   },
   "live": {
-    "status": "pending",
-    "task": "A01",
-    "trials": 1,
-    "budgetMicros": 500000,
-    "plannerProvider": "codex-cli",
-    "imageProvider": "openai"
+    "job": "f3d4d5aae0df464fad5da0e522ac507f",
+    "priorEntryNoopJob": "080ab17e34f04b299f4d1c719c257c40",
+    "revision": "c53b3634994ebc4767cbc24a9889a407a1c1bce8",
+    "route": {
+      "planner": "codex-cli",
+      "plannerModel": "gpt-6.2-sol",
+      "imageService": "openai",
+      "imageModel": "gpt-image-2.6-sunburst",
+      "layer": "op:studio-shadow",
+      "params": {
+        "light": "top-front",
+        "strength": 0.5
+      }
+    },
+    "delivery": {
+      "draftMs": 4959,
+      "totalMs": 16884,
+      "phase": "partial",
+      "keep": "published",
+      "programmaticKeep": "invalid",
+      "basis": "best-effort",
+      "modelCalls": 3,
+      "criticDoubts": 6,
+      "paidImageCalls": 0,
+      "native": [
+        1000,
+        1000
+      ]
+    },
+    "budget": {
+      "budgetMicros": 500000,
+      "settledMicros": 0,
+      "heldMicros": 0,
+      "entries": []
+    },
+    "pixelComparison": {
+      "sourceMatched": true,
+      "sourceRgbaSha256": "2013b099b75ee11ef20f8d00af2fc01de676bbf1c935b04fa1f34c8b52faa490",
+      "sameProductMask": true,
+      "sameAllowedMatte": true,
+      "cornerBox": [
+        738,
+        907,
+        995,
+        1000
+      ],
+      "mainCensus5": {
+        "changed": 21,
+        "maxDrop": 3,
+        "maxIncrease": 0,
+        "bottomMaxDrop": 0,
+        "productWrites": 0,
+        "cornerBoxWrites": 0,
+        "outsideMatteWrites": 0,
+        "alphaWrites": 0,
+        "cropChanged": 21,
+        "rgbaSha256": "fa0caf750fd5892816a2bb2b0a9faecbbbccaebd5b68720f0ecf5f978a9415a1"
+      },
+      "liveCandidate": {
+        "changed": 5939,
+        "maxDrop": 44,
+        "maxIncrease": 0,
+        "bottomMaxDrop": 6,
+        "productWrites": 0,
+        "cornerBoxWrites": 0,
+        "outsideMatteWrites": 0,
+        "alphaWrites": 0,
+        "cropChanged": 5939,
+        "rgbaSha256": "e2afbbc14fbc0a32d005cd590e45ac1a610434fe30d1f8705919a10c373aa743"
+      }
+    },
+    "nativeCrop": "/Users/josenunez/.gimpshop-tools/paid-receipts/whiteshadow/live-a01-c53b36349/A01-native-1to1.png",
+    "cropRect": [
+      250,
+      870,
+      996,
+      1000
+    ],
+    "cropSha256": "6797dbb665771b47ed430e7e8a2b68cfb5ae8a07bd40f78fa7579aaa11fe994c",
+    "status": "delivered-partial",
+    "matchesOfflineRaster": true,
+    "floorUnchanged": false,
+    "judgeRuns": 0,
+    "visualVerdict": "visible shadow with residual white rims and missing rear-foot contact"
   }
 }
