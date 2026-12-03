@@ -32,6 +32,32 @@ GROUPS = {
     "diagonal-multi-surface": [("mailboxes", n, .50, .53) for n in (3, 17)]
     + [("lockers-1000", n, .50, .52) for n in (1, 5)],
 }
+# The task numbers refer to these recorded development files. New files in the bank cannot change a case.
+PHOTO_FILES = {
+    ("lockers", 59): "59-High_School_3_Tier.jpg",
+    ("lockers", 60): "60-Business_Lockers2.jpg",
+    ("lockers", 72): "72-Country_Club_2.jpg",
+    ("lockers", 92): "92-vented-single-tier-3wide-71368gy-u_f.jpg",
+    ("lockers", 97): "97-vented-triple-tier-3wide-73355tn-u_f.jpg",
+    ("lockers-1000", 1): "01-61362GY-A_f1.jpg",
+    ("lockers-1000", 2): "02-62362TN-A_f.jpg",
+    ("lockers-1000", 5): "05-66362GY-A_f.jpg",
+    ("lockers-1000", 6): "06-66016TN-A_f.jpg",
+    ("lockers-1000", 20): "20-S-61362GY-A_f3.jpg",
+    ("lockers-1000", 29): "29-41361SW_f.jpg",
+    ("lockers-1000", 31): "31-47361ST-BE_ff.jpg",
+    ("mailboxes", 2): "02-recessed-mounted-4c-horizontal-mailbox-6-door-high-unit-23-7.jpg",
+    ("mailboxes", 3): "03-surface-mounted-4c-horizontal-mailbox-unit-includes-3706d-cc.jpg",
+    ("mailboxes", 5): "05-vertical-mailbox-3-doors-surface-mounted-usps-access.jpg",
+    ("mailboxes", 6): "06-traditional-mailbox-decorative-vertical-style.jpg",
+    ("mailboxes", 13): "13-vertical-mailbox-6-doors-recessed-mounted-usps-access.jpg",
+    ("mailboxes", 15): "15-4b-horizontal-mailbox-5-door-high-unit-15-a-doors-14-usable-.jpg",
+    ("mailboxes", 16): "16-4b-horizontal-mailbox-7-door-high-unit-21-a-doors-rear-loadi.jpg",
+    ("mailboxes", 17): "17-4b-horizontal-mailbox-6-door-high-unit-30-a-doors-rear-loadi.jpg",
+    ("mailboxes", 18): "18-aluminum-mailbox-6-doors-standard-system.jpg",
+    ("mailboxes", 23): "23-aluminum-mailbox-1-door-rack-ladder-system.jpg",
+    ("mailboxes", 24): "24-tenant-parcel-lock-cylinder-for-outdoor-parcel-locker-door-w.jpg",
+}
 JPEG_GROUPS = ("shadow", "wide", "tight-shadow-stack", "diagonal-multi-surface")
 STORES = (
     "eatfishwife.com/albacore-tuna-with-soy-ginger-1-pack-1.jpg",
@@ -43,7 +69,7 @@ STORES = (
 
 def dev_path(path):
     def require_dev(candidate):
-        if any(re.fullmatch(r"held[-_]?out|holdout(?:[-_]?fixtures)?", p, re.I) for p in candidate.parts):
+        if re.search(r"hold[-_]?out|held[-_]?out", str(candidate), re.I):
             raise ValueError("The rehearsal requires a development photo path.")
         return candidate
 
@@ -148,8 +174,8 @@ def prepare(root, out, *, oracle_capture=None, safe_path=dev_path):
     cases = []
     for group, specs in GROUPS.items():
         for folder, number, x, y in specs:
-            path, = sorted(safe_path(root / "smb" / folder).glob(f"{number:02d}-*"))
-            cases.append((group, safe_path(path), x, y))
+            path = safe_path(root / "smb" / folder / PHOTO_FILES[folder, number])
+            cases.append((group, path, x, y))
     cases.extend(("native", safe_path(root / "stores" / p), .5, .52) for p in STORES)
     receipts = []
     for index, (group, path, fx, fy) in enumerate(cases):
