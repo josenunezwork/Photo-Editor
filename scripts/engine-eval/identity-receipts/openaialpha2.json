@@ -1,5 +1,5 @@
 {
-  "status": "awaiting-live-check",
+  "status": "BLOCKED default-route provider execution unverified",
   "baseline": "2e0c00145",
   "implementation": "7b4fea944",
   "commits": [
@@ -110,12 +110,13 @@
     "Regression tests fail on original transparent decode.",
     "Four old provider expectations ignored fractional alpha; originals pass at baseline and new expectations pass after correction.",
     "Dry-run port 0 rejected before work; dynamic free port retry completed.",
-    "The default A02 route stopped at existing grounding before dispatch; a zero exit does not prove the provider path."
+    "The default A02 route stopped at existing grounding before dispatch; a zero exit does not prove the provider path.",
+    "Second default-route task returned planner-unsupported before any image call. No live opacity or acceptance result exists."
   ],
   "limits": [
     "Private archive census is 1/1 named OpenAI raw return, not all historical calls.",
-    "Source A02 is 1000x1000; no 12MP appearance qualification yet.",
-    "Live opacity/acceptance and browser Keep/Undo pending.",
+    "Source A02 is 1000x1000; 12MP appearance not verified.",
+    "Live opacity/acceptance, browser Keep/Undo, and native Keep remain unverified: neither run delivered an image.",
     "At the 32-measurement protocol cap, providerAlphaPixels takes one slot from the existing nonreserved tail.",
     "No model-quality improvement or held-out generalization claim.",
     "projectMethodShare.test.ts and methodLocalCapabilityParity.test.ts are integrator-only; not run.",
@@ -128,7 +129,8 @@
     "capMicros": 500000,
     "proofHoldMicros": 250000,
     "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/openaialpha2",
-    "minimumFreeBytes": 2147483648
+    "minimumFreeBytes": 2147483648,
+    "status": "closed without paid dispatch; no further retries in this lane"
   },
   "liveAttempts": [
     {
@@ -144,6 +146,28 @@
       "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/openaialpha2/live.TQgi49",
       "workerPort": 52352,
       "workerStopped": true
+    },
+    {
+      "job": "a42978d54190490e87f425b030c2a5f6",
+      "exit": 0,
+      "task": "OPAQUE01",
+      "phase": "unsupported",
+      "paidCalls": 0,
+      "settledMicros": 0,
+      "heldMicros": 0,
+      "resultFile": null,
+      "reason": "Planner returned layer-program-cannot-meet: available non-generative layers cannot draw a new sunflower; no artwork supplied.",
+      "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/openaialpha2/live.yGb8uJ",
+      "workerPort": 52584,
+      "workerStopped": true
     }
-  ]
+  ],
+  "liveTotals": {
+    "scheduledAttempts": 2,
+    "paidCalls": 0,
+    "settledMicros": 0,
+    "heldMicros": 0,
+    "deliveredDrafts": 0,
+    "rawProviderReturns": 0
+  }
 }
