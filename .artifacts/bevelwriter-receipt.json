@@ -191,7 +191,20 @@
     "offlineManifestDryRun": "passed",
     "fixtureSha256": "46d9277b5455bb28d435c5af0bf3acf97b4fba8195c251921d374eaacb30b04f",
     "manifestSha256": "673a6d159397ff710eb24324b134d9cae58af4e254ef08db080af3ca584162ee",
-    "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/bevelwriter2/live-r02"
+    "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/bevelwriter2/live-r02-dispatch",
+    "startupFailures": [
+      {
+        "job": "69a6f0b314664977a4882c0cf1c4bfef",
+        "exit": 1,
+        "point": "worker readiness, before task dispatch",
+        "reason": "requested compute slots conflicted with active host pool",
+        "paidCalls": 0,
+        "settledMicros": 0,
+        "heldMicros": 0,
+        "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/bevelwriter2/live-r02/startup-attempt"
+      }
+    ],
+    "budgetLedger": "/Users/josenunez/.gimpshop-tools/paid-receipts/bevelwriter2/live-r02/budget-ledger.json"
   },
   "spendDollarsBeforeSmoke": 0,
   "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/bevelwriter2/offline-91995caa",
