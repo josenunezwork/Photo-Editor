@@ -1,0 +1,120 @@
+{
+  "testedRevision": "48e442b2ed3915d4da91c30319993b60d18c003b",
+  "defaultRoute": {
+    "plannerAndCritic": "codex-cli/gpt-6.2-sol",
+    "imageProvider": "openai/gpt-image-2.6-sunburst",
+    "laneBudgetMicros": 500000
+  },
+  "jobs": [
+    {
+      "jobId": "2149b94f37474b37bafba4f33ad536d5",
+      "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/k01frame/k01frame-25d322a527",
+      "ledger": {
+        "budgetMicros": 500000,
+        "settledMicros": 0,
+        "heldMicros": 0,
+        "entries": []
+      },
+      "exit": 0
+    },
+    {
+      "jobId": "28c39426296042be85702607f5d82919",
+      "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/k01frame/k01frame-48e442b2ed",
+      "ledger": {
+        "budgetMicros": 500000,
+        "settledMicros": 0,
+        "heldMicros": 0,
+        "entries": []
+      },
+      "exit": 0
+    }
+  ],
+  "results": {
+    "K01": {
+      "nativeSize": [
+        1262,
+        1262
+      ],
+      "rawRgbaSha256": "5365f0ce02a9fb90553b14bfe0c868dac9be360bc79cc795389afa2b38942d2d",
+      "sourceRgbaSha256": "b1474e99cd282d99a2c31b183c841828e2f74fbd3776e6ad3a5697f39c578c8c",
+      "identicalToCensusResult": false,
+      "nativeSourcePixelsIdentical": true,
+      "firstCandidateSize": [
+        1262,
+        1262
+      ],
+      "firstCandidateMatchesKeep": true,
+      "horizontalProductOffsetPx": 0.0,
+      "topMarginPercent": 12.044374009508717,
+      "bottomMarginPercent": 11.96513470681458,
+      "logoFullyInFrame": true,
+      "programmaticKeep": "invalid",
+      "finalPhase": "partial",
+      "firstDraftMs": 5185,
+      "paidImageCalls": 0,
+      "settledImageMicros": 0
+    },
+    "K02": {
+      "nativeSize": [
+        1174,
+        1174
+      ],
+      "rawRgbaSha256": "86ffd9f0412bcfc1f47152431d97475c62400acbead533092bac735833ab0e26",
+      "sourceRgbaSha256": "475c78a14b36ab2609edb4c7acdd715d97933692f7e431d4ce2f46744c86dbb8",
+      "identicalToCensusResult": true,
+      "nativeSourcePixelsIdentical": true,
+      "firstCandidateSize": [
+        1000,
+        1000
+      ],
+      "firstCandidateMatchesKeep": false,
+      "horizontalProductOffsetPx": 0.0,
+      "topMarginPercent": 12.010221465076661,
+      "bottomMarginPercent": 12.010221465076661,
+      "logoFullyInFrame": true,
+      "programmaticKeep": "published",
+      "finalPhase": "ready",
+      "firstDraftMs": 5032,
+      "paidImageCalls": 0,
+      "settledImageMicros": 0
+    }
+  },
+  "browser": {
+    "K01": {
+      "actualZoomPercent": 100,
+      "fitZoomPercent": 47,
+      "viewport": [
+        1440,
+        900
+      ]
+    },
+    "K02": {
+      "actualZoomPercent": 100,
+      "fitZoomPercent": 51,
+      "viewport": [
+        1440,
+        900
+      ]
+    }
+  },
+  "oneToOneReview": {
+    "K01": "pass",
+    "K02": "pass"
+  },
+  "K01LivePlacement": {
+    "firstModelSubject": "product and detached logo",
+    "localFrameUsed": true,
+    "criticStatus": "partial",
+    "confirmedKeep": "published"
+  },
+  "K02LivePlacement": {
+    "firstPlannedMargin": 0.15,
+    "requestedMargin": 0.12,
+    "localFrameUsed": false,
+    "repair": "explicit native padding",
+    "criticStatus": "clean",
+    "programmaticKeep": "published"
+  },
+  "browserKeepUndoVerified": false,
+  "largestSourcePixels": 1000000
+}

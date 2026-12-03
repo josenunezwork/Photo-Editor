@@ -1,3 +1,4 @@
+import { planCatalogueFramePlacement } from './catalogueFramePlacement';
 import { evaluatePaidEligibleMarks } from '@/lib/automation/generalImage/markGroundingConfirmation';
 import { classifyPaidRescueMembership, firstFailingOperand } from '@/lib/automation/generalImage/paidRescueApplicability';
 import { GENERAL_IMAGE_PAID_JOURNAL_COPY as PAID_JOURNAL } from './generalImagePaidJournalCopy';
@@ -2069,6 +2070,12 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
 
       let activeProgram = filterSkippedLayers(program, grounding.skippedLayerIds);
       if (queryGrounding.skipReframe) activeProgram = { ...activeProgram, reframe: null };
+      const admittedReframe = activeProgram.reframe;
+      if (admittedReframe && !activeOpenMemoryCandidate && !userPermissionMask && !input.writePermissionMask
+        && !program.pre.length && !program.post.length) {
+        const placement = planCatalogueFramePlacement(activeProgram, input.goal, atlas);
+        if (placement && !input.retainedReframe?.(admittedReframe)) activeProgram = { ...activeProgram, reframe: placement };
+      }
       const hadPlannedWork = program.pre.length > 0 || program.reframe !== null || program.post.length > 0;
       const hasExecutableWork = activeProgram.pre.length > 0 || activeProgram.reframe !== null || activeProgram.post.length > 0;
       if (hadPlannedWork && !hasExecutableWork) {
