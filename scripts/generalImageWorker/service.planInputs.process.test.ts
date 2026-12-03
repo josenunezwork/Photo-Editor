@@ -1,9 +1,11 @@
 import { createServer } from 'node:net';
+import { cornerProtectionCounts } from '@/lib/automation/generalImage/matteExpr';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
 import { createGeneralImageWorkerClient } from '@/lib/automation/generalImage/client';
 import { GENERAL_IMAGE_SCENE_OVERLAY_ASSET_ID } from '@/lib/automation/generalImage/layerProgramOverlay';
-import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { measureFrameMarginsCheck } from '@/lib/automation/generalImage/measuredVerification';
+import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import type {
   GeneralImageAsset,
   GeneralImageCanvasPort,
@@ -197,6 +199,7 @@ describe('LayerProgram Plan inputs (numbered overlay, qualifiedMethods, Open v6 
 
   it('compiles a qualified v6 method hit at Open to a LayerProgram and delivers a draft at 0 Plan model calls', async () => {
     const source = makeStudioPhoto(96, 96);
+    const protectionBefore = cornerProtectionCounts();
     const v6Method = await handBuiltMethodVersion({
       name: 'Catalogue White Square',
       request: '128 x 128 white square with 10% margin and clean white backdrop',
@@ -264,6 +267,19 @@ describe('LayerProgram Plan inputs (numbered overlay, qualifiedMethods, Open v6 
     expect(selected).toBeDefined();
     expect(selected!.pixels.width).toBe(128);
     expect(selected!.pixels.height).toBe(128);
+    const reframe = view.layerProgram?.reframe;
+    expect(reframe?.kind).toBe('frame');
+    if (reframe?.kind !== 'frame') throw new Error('Saved Look did not retain its frame.');
+    const margins = measureFrameMarginsCheck({ width: selected!.pixels.width, height: selected!.pixels.height,
+      data: decodeGeneralImagePixels(selected!.pixels)! }, reframe);
+    expect(margins.ok).toBe(true);
+    expect(margins.observedMargins).not.toBeNull();
+    const minimum = Math.min(...Object.values(margins.observedMargins!));
+    expect(minimum).toBeGreaterThanOrEqual(9);
+    expect(minimum).toBeLessThanOrEqual(17);
+    expect(cornerProtectionCounts().shadowRefsFiltered).toBeGreaterThan(protectionBefore.shadowRefsFiltered);
+    console.info('saved-Look backdrop protection', JSON.stringify({ before: protectionBefore,
+      after: cornerProtectionCounts(), phase: view.phase, margins }));
 
     changedSizeRequested = true;
     await controller.start({ ...task, goal: 'Apply the Catalogue White Square look at 160 × 160 px.', sourceKey: 'source-key-resized-look' });

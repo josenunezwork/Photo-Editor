@@ -79,11 +79,21 @@ for (const task of ['A03', 'A01', 'P01']) it(`replays frozen ${task} through the
   }
   const negated = task === 'A03' ? measure((await render({ ...program!, pre: [{ id: 'negated', kind: 'patch',
     where: { not: { part: 'product' } }, protect: { part: 'product' }, source: { fill: [238, 238, 238] }, detail: 'none' }] })).raster) : null;
-  console.info(JSON.stringify({ task, metrics, negated, counters: cornerProtectionCounts() }));
-  if (process.env.CORNERPLATE_RECEIPT_DIR) writeFileSync(outputFile(process.env.CORNERPLATE_RECEIPT_DIR, `${task}.json`), JSON.stringify({ task, metrics, negated }, null, 2));
+  const after = cornerProtectionCounts();
+  const counters = { holesPathCalls: after.holesPathCalls - countsBefore.holesPathCalls,
+    holesComputed: after.holesComputed - countsBefore.holesComputed,
+    backdropAttachCalls: after.backdropAttachCalls - countsBefore.backdropAttachCalls,
+    coreLockCalls: after.coreLockCalls - countsBefore.coreLockCalls,
+    shadowRefsFiltered: after.shadowRefsFiltered - countsBefore.shadowRefsFiltered,
+    backdropProtectionPixelsByKind: Object.fromEntries(Object.entries(after.backdropProtectionPixelsByKind)
+      .map(([kind, pixels]) => [kind, pixels - (countsBefore.backdropProtectionPixelsByKind[kind] ?? 0)])
+      .filter(([, pixels]) => pixels !== 0)) };
+  console.info(JSON.stringify({ task, metrics, negated, counters }));
+  if (process.env.CORNERPLATE_RECEIPT_DIR) writeFileSync(outputFile(process.env.CORNERPLATE_RECEIPT_DIR, `${task}.json`), JSON.stringify({ task, metrics, negated, counters }, null, 2));
   if (task === 'A03') {
     expect(cornerProtectionCounts().holesPathCalls).toBeGreaterThan(countsBefore.holesPathCalls);
     expect(cornerProtectionCounts().backdropAttachCalls).toBeGreaterThan(countsBefore.backdropAttachCalls);
+    expect(counters.shadowRefsFiltered).toBeGreaterThan(0);
     expect(metrics.contactWhite).toBeLessThanOrEqual(1);
     expect(metrics.plate).toBeLessThanOrEqual(50);
     expect(metrics.halo).toBeLessThanOrEqual(400);

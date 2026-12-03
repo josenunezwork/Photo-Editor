@@ -168,8 +168,11 @@ function exprUsesGlobalInversion(expr: MatteExpr | undefined): boolean {
 }
 
 const cornerArtworkCache = new WeakMap<PartAtlas, Map<string, Uint8Array | null>>();
-const protectionCounts = { holesPathCalls: 0, holesComputed: 0, backdropAttachCalls: 0, coreLockCalls: 0 };
-export function cornerProtectionCounts(): Readonly<typeof protectionCounts> { return { ...protectionCounts }; }
+const protectionCounts = { holesPathCalls: 0, holesComputed: 0, backdropAttachCalls: 0, coreLockCalls: 0,
+  shadowRefsFiltered: 0, backdropProtectionPixelsByKind: {} as Record<string, number> };
+export function cornerProtectionCounts(): Readonly<typeof protectionCounts> {
+  return { ...protectionCounts, backdropProtectionPixelsByKind: { ...protectionCounts.backdropProtectionPixelsByKind } };
+}
 
 export function isProtectedCornerMarkRef(atlas: PartAtlas, ref: PartRef): boolean {
   const part = atlas.getPartMeta?.(ref);
@@ -598,9 +601,18 @@ function hasSubtraction(expr: MatteExpr): boolean {
 
 /** Resolve every protected part in crop coordinates, including subpixel coverage. */
 export function silhouetteProtection(
-  atlas: PartAtlas, protect: MatteExpr | undefined, productRef?: PartRef,
+  atlas: PartAtlas, protect: MatteExpr | undefined, productRef?: PartRef, fillsShadows = false,
 ): NonNullable<ResolvedMatte['silhouetteProtection']> {
-  const refs = atlas.listEdgeProtectedParts?.().map(part => ({ part })) ?? [];
+  const refs = (atlas.listEdgeProtectedParts?.().map(part => ({ part })) ?? []).filter(ref => {
+    const kind = atlas.getPartMeta?.(ref)?.kind;
+    // Backdrop fills cover contact bands; implicit protection must not restore their source pixels.
+    // Explicit protect expressions below still preserve shadows the person chose to retain.
+    if (fillsShadows && (kind === 'cast-shadow' || kind === 'contact-shadow')) {
+      protectionCounts.shadowRefsFiltered++;
+      return false;
+    }
+    return true;
+  });
   return (grid, roi) => {
     const length = roi.width * roi.height;
     let protectedPixels: Uint8Array | null = null;
@@ -612,6 +624,14 @@ export function silhouetteProtection(
     for (const ref of refs) {
       const mask = protectedPartMask(atlas, ref, grid, roi);
       if (!mask || mask.length !== length) return new Uint8Array(length).fill(255);
+      if (fillsShadows) {
+        let pixels = 0;
+        for (const value of mask) if (value) pixels++;
+        if (pixels) {
+          const kind = atlas.getPartMeta?.(ref)?.kind ?? 'unknown';
+          protectionCounts.backdropProtectionPixelsByKind[kind] = (protectionCounts.backdropProtectionPixelsByKind[kind] ?? 0) + pixels;
+        }
+      }
       if (!protectedPixels) protectedPixels = mask.slice();
       else for (let i = 0; i < length; i++) protectedPixels[i] = Math.max(protectedPixels[i]!, mask[i]!);
     }

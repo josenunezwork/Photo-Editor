@@ -623,7 +623,7 @@ export function adaptResolveMatteForRunner(baseResolveMatte: ResolveMatteFn = de
     const productRef = groundedProduct ? ref : grid === 'working' && resolved.reliable
       ? backdropComplementProductRef(where, atlas) : null;
     const matte = grid === 'working' && resolved.reliable && productRef
-      ? { ...resolved, silhouetteProtection: silhouetteProtection(atlas, protect, productRef) }
+      ? { ...resolved, silhouetteProtection: silhouetteProtection(atlas, protect, productRef, !groundedProduct) }
       : resolved;
     const expectedRoiLen = matte.roi.width * matte.roi.height;
     if (matte.alpha.length === expectedRoiLen && matte.band.length === expectedRoiLen) {
