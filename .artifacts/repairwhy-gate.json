@@ -1,0 +1,35 @@
+{
+  "lane": "repairwhy",
+  "verdict": "pass",
+  "spendMicros": 0,
+  "frozenReplay": {
+    "tool": "scripts/engine-eval/rehearseFrozenSolver.ts",
+    "capture": "~/.gimpshop-tools/paid-receipts/abrun3/abrun3-codex-capture",
+    "dockerImage": "gimpshop/general-image-worker:cx-abrun3-lama-38b718e2b",
+    "memory": "512m",
+    "cases": 24,
+    "mainArm": "merge base 52fc872b5 source for the three changed files",
+    "nativeShaChanges": 0,
+    "metricsChanges": 0,
+    "forcedRankPickChanges": 0,
+    "modelCalls": 0,
+    "judgeCalls": 0,
+    "paidCalls": 0,
+    "reaches": "neither runLayerProgramFlow nor the admission check; a no-change control only",
+    "reports": [
+      "~/.gimpshop-tools/paid-receipts/repairwhy/rw-frozen-main/report.json",
+      "~/.gimpshop-tools/paid-receipts/repairwhy/rw-frozen-branch/report.json"
+    ]
+  },
+  "admissionParity": {
+    "method": "every generalImageLayerProgramReplyAllowed call in 11 suites wrapped to run with and without onRejection",
+    "calls": 388,
+    "booleanDifferences": 0,
+    "reasonsOnAdmitted": 0,
+    "parseableRepairRejections": 70,
+    "parseableRepairRejectionsWithoutReason": 0,
+    "receipt": "~/.gimpshop-tools/paid-receipts/repairwhy/parity.jsonl"
+  },
+  "neighbourAudit": { "cells": 456, "failingCells": 0 },
+  "liveCheck": "not run in the lane; the card assigns it to the integrator after merge on the Codex subscription"
+}
