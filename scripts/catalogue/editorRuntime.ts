@@ -384,6 +384,7 @@ async function computeWorkingAnalysisForDocument(
 
   const workingAlpha = outcome.alpha;
   const cutoutMethod = outcome.method;
+  const hasFace = Boolean(outcome.faceGrid);
   const details = outcome.details ?? null;
   const rawSeed = outcome.seedAlpha;
 
@@ -422,14 +423,15 @@ async function computeWorkingAnalysisForDocument(
 
   const review = reviewCatalogueSegmentation({
     method: cutoutMethod,
-    matteConfidence: assessSubjectMatteConfidenceV1({ width: workingW, height: workingH, rgba: workingRgba, subjectAlpha: workingAlpha, method: cutoutMethod, hasFace: Boolean(outcome.faceGrid) }),
+    matteConfidence: assessSubjectMatteConfidenceV1({ width: workingW, height: workingH, rgba: workingRgba, subjectAlpha: workingAlpha, method: cutoutMethod, hasFace }),
     sanity,
     sourceBorderContact,
     featureless,
     hasSweep: sweep !== null,
     contrast: subjectEv.contrast,
     busyScene,
-    hasPerson,
+    // The selected portrait can carry a face grid even when the wider portrait evidence is weak.
+    hasPerson: hasPerson || (cutoutMethod === 'portrait' && hasFace),
   });
 
   const toneSample = measureProductToneSample({

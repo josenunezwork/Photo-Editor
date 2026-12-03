@@ -45,6 +45,8 @@ it('records room-scene evidence alongside an existing person cutout hold', () =>
   });
   expect(reviewCatalogueSegmentation({ ...room, method: 'plain-background', hasSweep: true }))
     .not.toHaveProperty('holdReason');
+  expect(reviewCatalogueSegmentation({ ...room, featureless: true }))
+    .not.toHaveProperty('holdReason');
 });
 
 it('flags multi-product scenes explicitly as needs-a-check:more-than-one-product', () => {
