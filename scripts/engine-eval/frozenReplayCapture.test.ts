@@ -166,7 +166,7 @@ it('captures plan and repair LayerProgram JSON, executed layer mattes, and criti
             source: { fill: [180, 180, 180] },
             detail: 'none',
           }, {
-            id: 'patch-fill.authored', kind: 'patch', where: { part: 'whole-photo' },
+            id: 'patch-fill.Authored', kind: 'patch', where: { part: 'whole-photo' },
             source: { fill: [90, 90, 90] }, detail: 'none',
           }],
           reframe: null,
@@ -265,7 +265,7 @@ it('captures plan and repair LayerProgram JSON, executed layer mattes, and criti
   expect(devReceipt.capturedReplay?.programTurnIndex).toBe(repairEntry!.turnIndex);
   const authored = devReceipt.capturedReplay?.mattes.find(matte => matte.layerId === 'patch-fill');
   const paths = devReceipt.capturedReplay!.mattes.flatMap(matte => [matte.file, matte.authoredFile!]);
-  expect(new Set(paths).size).toBe(paths.length);
+  expect(new Set(paths.map(path => path.toLowerCase())).size).toBe(paths.length);
   expect(authored?.authoredFile).toBe('runs/dev-repair-capture/mattes/patch-fill.authored.authored.png');
   const authoredImage = await readImageRgba(join(out, authored!.authoredFile!));
   expect([authoredImage.width, authoredImage.height]).toEqual([48, 48]);

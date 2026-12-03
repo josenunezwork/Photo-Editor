@@ -574,7 +574,7 @@ it.each(['source', 'captured'] as const)('ignores a stale lama pick in %s mode',
 it.each(['captured', 'off'] as const)('uses the preceding raster for layer 2 recompetition in %s mode', async ranking => {
   const captureDir = await makeTempDir('eval-frozen-sequence-');
   const first = replayTestProgram().pre[0]!;
-  const program = { ...replayTestProgram(), pre: [first, { ...first, id: 'mark.authored' }] };
+  const program = { ...replayTestProgram(), pre: [first, { ...first, id: 'mark.Authored' }] };
   await writeCapturedRun(captureDir, 'sequence', {
     nativeWidth: 64, nativeHeight: 64, workingWidth: 64, workingHeight: 64,
     program, matteLayerId: 'mark', matteRect: { x: 24, y: 24, width: 16, height: 16 },
@@ -582,10 +582,10 @@ it.each(['captured', 'off'] as const)('uses the preceding raster for layer 2 rec
   const receiptPath = join(captureDir, 'runs/sequence.json');
   const receipt = JSON.parse(await readFile(receiptPath, 'utf8'));
   receipt.capturedReplay.rankPicks = [];
-  receipt.capturedReplay.mattes.push({ ...receipt.capturedReplay.mattes[0], layerId: 'mark.authored', file: 'runs/sequence/mattes/mark.authored.png' });
+  receipt.capturedReplay.mattes.push({ ...receipt.capturedReplay.mattes[0], layerId: 'mark.Authored', file: 'runs/sequence/mattes/mark.Authored.png' });
   const secondMask = new Uint8Array(64 * 64);
   for (let y = 30; y < 34; y++) for (let x = 30; x < 34; x++) secondMask[y * 64 + x] = 255;
-  await writePngRgba(join(captureDir, 'runs/sequence/mattes/mark.authored.png'), alpha8ToRgba(64, 64, secondMask));
+  await writePngRgba(join(captureDir, 'runs/sequence/mattes/mark.Authored.png'), alpha8ToRgba(64, 64, secondMask));
   await writeFile(receiptPath, JSON.stringify(receipt));
   const compete = vi.spyOn(competition, 'runLayerCompetition').mockResolvedValue(null);
   const report = await rehearseFrozenSolver({

@@ -495,8 +495,8 @@ async function loadCapturedCase(
     ...program.pre.map(layer => ({ section: 'pre' as const, layer })),
     ...program.post.map(layer => ({ section: 'post' as const, layer })),
   ];
-  const executionFiles = new Set(allLayers.map(({ layer }) => resolve(captureDir,
-    recordedMattes.find(item => item.layerId === layer.id)?.file ?? `runs/${runKey}/mattes/${layer.id}.png`)));
+  const executionFiles = new Set(allLayers.map(({ layer }) => resolve(join(captureDir,
+    recordedMattes.find(item => item.layerId === layer.id)?.file ?? `runs/${runKey}/mattes/${layer.id}.png`)).toLowerCase()));
   for (const { section, layer } of allLayers) {
     const meta = recordedMattes.find(item => item.layerId === layer.id);
     const mattePath = meta
@@ -506,8 +506,8 @@ async function loadCapturedCase(
     const png = await readImageRgba(mattePath);
     const { fullWorkingAlpha, resolved } = resolveCapturedMatte(png, workingWidth, workingHeight, meta, ringWidthPx);
     const roi = resolved.roi;
-    const authoredFile = resolve(captureDir, meta?.authoredFile ?? `runs/${runKey}/mattes/${layer.id}.authored.png`);
-    const authoredPath = !meta?.authoredFile && executionFiles.has(authoredFile)
+    const authoredFile = join(captureDir, meta?.authoredFile ?? `runs/${runKey}/mattes/${layer.id}.authored.png`);
+    const authoredPath = !meta?.authoredFile && executionFiles.has(resolve(authoredFile).toLowerCase())
       ? null : await regularDevFile(authoredFile, true);
     const authoredResolved = authoredPath ? resolveCapturedMatte(await readImageRgba(authoredPath),
       workingWidth, workingHeight, meta ? { ...meta, roi: meta.authoredRoi ?? meta.roi } : undefined, ringWidthPx).resolved : undefined;

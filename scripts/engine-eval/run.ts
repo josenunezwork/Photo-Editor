@@ -2884,7 +2884,7 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
         ...finalProgram.pre.map(layer => ({ section: 'pre' as const, layer })),
         ...finalProgram.post.map(layer => ({ section: 'post' as const, layer })),
       ];
-      const reservedMatteFiles = new Set(layers.map(({ layer }) => `${layer.id}.png`));
+      const reservedMatteFiles = new Set(layers.map(({ layer }) => `${layer.id}.png`.toLowerCase()));
       for (const { section, layer } of layers) {
         const observed = observedWorkingMattes.get(JSON.stringify([layer.where, layer.protect ?? null]));
         let fullAlpha: Uint8Array | null = null;
@@ -2931,8 +2931,8 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
         let authoredFile: string | undefined;
         if (observed) {
           let filename = `${layer.id}.authored.png`;
-          while (reservedMatteFiles.has(filename)) filename = `${filename.slice(0, -4)}.authored.png`;
-          reservedMatteFiles.add(filename);
+          while (reservedMatteFiles.has(filename.toLowerCase())) filename = `${filename.slice(0, -4)}.authored.png`;
+          reservedMatteFiles.add(filename.toLowerCase());
           authoredFile = `runs/${runKey}/mattes/${filename}`;
           const authoredTarget = assertCaptureFileInsideRunDir(runDir, 'mattes', filename);
           await writePngRgba(authoredTarget, alpha8ToRgba(workingWidth, workingHeight,
