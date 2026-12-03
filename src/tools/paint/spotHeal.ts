@@ -13,11 +13,16 @@ export interface SpotHealImage {
   data: ArrayLike<number>;
 }
 
+export interface SpotHealScoreStats {
+  signedGradientReached: number;
+}
+
 export interface SpotHealSearchOptions {
   /** Radius of the painted spot in source pixels. */
   radius: number;
   /** Maximum source-centre distance from the operator click. */
   maxSearchRadius?: number;
+  stats?: SpotHealScoreStats;
 }
 
 export interface SpotHealSource {
@@ -165,6 +170,7 @@ export function findSpotHealSource(
   const exclusion = radius * 2 + 1;
   const searchLimit = Math.max(exclusion, Math.min(SPOT_HEAL_AUTOMATIC_MAX_SEARCH_RADIUS, Math.round(options.maxSearchRadius ?? radius * 6)));
 
+  if (options.stats) options.stats.signedGradientReached = 0;
   if (!inBounds(targetX, targetY, image.width, image.height, sampleRadius)) return null;
 
   let best: SpotHealSource | null = null;
@@ -173,6 +179,8 @@ export function findSpotHealSource(
   // deterministic stride, then the winner is still validated pixel-for-pixel.
   const scoreStride = Math.max(1, Math.ceil(sampleRadius / 12));
   const maxCandidates = SPOT_HEAL_MAX_CANDIDATES;
+  const rowStride = image.width * 4;
+  let signedGradientReached = 0;
   const footprintIsOpaque = (candidateX: number, candidateY: number): boolean => {
     // The square includes the complete brush footprint *and* every Poisson
     // boundary sample. Literal 255 avoids semi-transparent source leakage.
@@ -188,10 +196,14 @@ export function findSpotHealSource(
     let count = 0;
     let targetEnergy = 0;
     let sourceEnergy = 0;
+    let gradientMismatch = 0;
     let sourceR = 0;
     let sourceG = 0;
     let sourceB = 0;
     for (let oy = -sampleRadius; oy <= sampleRadius; oy += scoreStride) {
+      // Use a backward difference on the bottom row to stay inside the
+      // admitted donor footprint without dropping the edge's gradient.
+      const verticalStride = oy === sampleRadius ? -rowStride : rowStride;
       for (let ox = -sampleRadius; ox <= sampleRadius; ox += scoreStride) {
         // The painted footprint is intentionally excluded: evaluate only its
         // surrounding tone/texture, never the defect itself.
@@ -206,12 +218,20 @@ export function findSpotHealSource(
         sourceR += image.data[sourceIndex] ?? 0;
         sourceG += image.data[sourceIndex + 1] ?? 0;
         sourceB += image.data[sourceIndex + 2] ?? 0;
-        // Adjacent differences measure texture independently of the patch's tone.
+        // Signed differences distinguish an aligned edge from one that is
+        // shifted or has reversed contrast, even when both have the same energy.
         for (let c = 0; c < 3; c += 1) {
           const ti = targetIndex + c;
           const si = sourceIndex + c;
-          targetEnergy += ((image.data[ti] ?? 0) - (image.data[ti + 4] ?? image.data[ti] ?? 0)) ** 2;
-          sourceEnergy += ((image.data[si] ?? 0) - (image.data[si + 4] ?? image.data[si] ?? 0)) ** 2;
+          const targetValue = image.data[ti] ?? 0;
+          const sourceValue = image.data[si] ?? 0;
+          const targetDx = targetValue - (image.data[ti + 4] ?? targetValue);
+          const sourceDx = sourceValue - (image.data[si + 4] ?? sourceValue);
+          const targetDy = targetValue - (image.data[ti + verticalStride] ?? targetValue);
+          const sourceDy = sourceValue - (image.data[si + verticalStride] ?? sourceValue);
+          targetEnergy += targetDx ** 2;
+          sourceEnergy += sourceDx ** 2;
+          gradientMismatch += (targetDx - sourceDx) ** 2 + (targetDy - sourceDy) ** 2;
         }
         count += 1;
       }
@@ -241,7 +261,9 @@ export function findSpotHealSource(
     const boundaryVariance = sourceEnergy / count;
     const excessContrast = Math.max(0, contrast / interiorCount - boundaryVariance * 8 - 100);
     const interiorRoughness = (Math.sqrt(interiorEnergy / interiorCount) - Math.sqrt(targetEnergy / count)) ** 2;
-    return sum / count + roughness * 4 + interiorRoughness * 2 + excessContrast;
+    if (gradientMismatch > 0) signedGradientReached++;
+    const signedGradientCost = (gradientMismatch / count) * 1.35;
+    return sum / count + signedGradientCost + roughness * 4 + interiorRoughness * 2 + excessContrast;
   };
 
   // Stratified golden-angle points cover the *entire* admitted annulus within
@@ -259,5 +281,6 @@ export function findSpotHealSource(
     // alpha scan for candidates that could become the next incumbent.
     if (improves && footprintIsOpaque(candidateX, candidateY)) best = { x: candidateX, y: candidateY, score };
   }
+  if (options.stats) options.stats.signedGradientReached = signedGradientReached;
   return best;
 }
