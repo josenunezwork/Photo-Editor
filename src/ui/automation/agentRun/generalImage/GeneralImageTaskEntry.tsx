@@ -40,9 +40,11 @@ type TaskOpenRequest = Readonly<{ goal: string; localUpscale?: true; localFrameC
 type TaskRequest = TaskOpenRequest & Readonly<{ key: string; express: boolean; confirm?: boolean }>;
 
 /** A gesture owns the optional import, preserving Ask if the task code cannot load. */
-export function GeneralImageTaskEntry({ initialGoal, actions, projectId, projects, onOpenChange, onTryOnDevice, onKept, renderQuickVersion, expressRequest = null, openRequest = null, continueRequest = null }: Omit<HostProps, 'continueGoal' | 'onContinueDeclined' | 'onClose' | 'onComplete' | 'express' | 'revealAddress' | 'confirmFromAsk' | 'reviewBeforeSend' | 'autoStartLocalUpscale' | 'localFrameCapture' | 'onLocalUpscaleChange'> & Readonly<{ onOpenChange?: (open: boolean, onDevice?: true) => void; onKept?: (result: Extract<GeneralImageTaskCompletion, { outcome: 'kept' }>) => void;
+export function GeneralImageTaskEntry({ initialGoal, actions, projectId, projects, onOpenChange, onTryOnDevice, onKept, renderQuickVersion, expressRequest = null, openRequest = null, continueRequest = null, undoAnswered = false }: Omit<HostProps, 'continueGoal' | 'onContinueDeclined' | 'onClose' | 'onComplete' | 'express' | 'revealAddress' | 'confirmFromAsk' | 'reviewBeforeSend' | 'autoStartLocalUpscale' | 'localFrameCapture' | 'onLocalUpscaleChange'> & Readonly<{ onOpenChange?: (open: boolean, onDevice?: true) => void; onKept?: (result: Extract<GeneralImageTaskCompletion, { outcome: 'kept' }>) => void;
   /** A follow-up from Ask reuses the kept task only while its History command still owns the photo. */
   continueRequest?: Readonly<{ id: number; goal: string }> | null;
+  /** Ask's thread already answered a typed Undo of this Keep, so a second "Undone." line here would repeat it. */
+  undoAnswered?: boolean;
   /** A first request sent from Ask's own box while a setup is remembered; a new `id` is a new request. */
   expressRequest?: Readonly<{ id: number; goal: string }> | null;
   /**
@@ -218,7 +220,7 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
       else if (retryHasFocus && (document.activeElement === focused || document.activeElement === document.body)) restoreFocus.current = true;
     });
   }
-  const notice = completion && !scopeChanged ? <p ref={completionNotice} role="status" data-general-image-completion={completion.outcome} className="flex items-center gap-2 px-1 py-2 text-[12px] text-secondary">
+  const notice = completion && !scopeChanged && !(completionUndone && undoAnswered) ? <p ref={completionNotice} role="status" data-general-image-completion={completion.outcome} className="flex items-center gap-2 px-1 py-2 text-[12px] text-secondary">
     {completion.outcome === 'kept' ? completionUndone ? COPY.keptUndone : RESULT_COPY.kept : RESULT_COPY.discarded}
     {completion.outcome === 'kept' && keptUndo.available ? <><span aria-hidden="true">·</span><button type="button" className={ASK_CONTROL_CLASS} onClick={keptUndo.undo}>{RESULT_COPY.undo}</button></> : null}
     {completion.outcome === 'kept' && !completionUndone && !completion.upscale && !completion.localFrame ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => open()}>{COPY.refineKept}</button> : null}

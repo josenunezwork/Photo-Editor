@@ -3369,6 +3369,8 @@ it.each([false, true])('typed undo removes a non-upscale Engine Keep (later manu
       await waitFor(() => expect(useEditorStore.getState().document!.layers).toHaveLength(1));
       expect(useEditorStore.getState().document!.layers).toEqual(photo.layers);
       expect(await screen.findByText(ASK_COPY.replyUndone)).toBeTruthy();
+      // Ask's reply is the one "Undone." line; the engine's receipt does not repeat it.
+      expect(document.querySelector('[data-general-image-completion]')).toBeNull();
     }
   } finally { generalImageSessionSetup.clear(); }
 });
