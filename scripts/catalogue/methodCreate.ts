@@ -178,7 +178,8 @@ export async function createMethodFile(options: CreateMethodFileOptions) {
     throw new Error('--when-too-small must be needs-check or keep-size.');
   }
   const keepSizeMinFill = boundedNumber(options.keepSizeMinFill, '--keep-size-min-fill',
-    MARK_LIMITS.minKeepSizeMinFill, MARK_LIMITS.maxKeepSizeMinFill);
+    MARK_LIMITS.minKeepSizeMinFill, MARK_LIMITS.maxKeepSizeMinFill)
+    ?? (whenTooSmall === 'keep-size' ? 0.9 : undefined);
   const { logos, opaqueLogoKeptLegacy } = await resolveLogos(options, size);
   const referenceTone = options.referencePhoto === undefined ? undefined : await resolveReferenceTone(options.referencePhoto);
   const marginText = options.leaveOutMarginMarks === undefined ? undefined

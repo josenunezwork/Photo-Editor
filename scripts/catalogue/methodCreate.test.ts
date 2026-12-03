@@ -494,15 +494,16 @@ it.each([
   const root = dirname(file), input = join(root, 'in'), out = join(root, 'out');
   await mkdir(input);
   const source = paintedPng(1000, 1000, (x, y) => x >= 216 && x < 762 && y >= 226 && y < 754
-    ? [70, 90, 110, 255] : [255, 255, 255, 255]);
+    ? [70, 90, 110, 255] : [0, 0, 0, 0]);
   await writeFile(join(input, 'product.png'), source);
   await promisify(execFile)(process.execPath, ['./node_modules/vite-node/vite-node.mjs', 'scripts/method.ts',
     'create', '--file', file, '--name', 'Shop', '--size', '1000x1000', '--when-too-small', 'keep-size', ...flag],
   { env: { PATH: process.env.PATH }, timeout: 15_000 });
   const method: unknown = JSON.parse(await readFile(file, 'utf8'));
-  expect(method).toMatchObject({ artifact: { whenTooSmall: 'keep-size', keepSizeMinFill: floor } });
   const result = await runMethodFiles({ input, out, method, sources: ['product.png'], brandMarks: 'off', execute: executeMethodWork });
+  if (!written) expect((await readdir(out)).filter(path => /\.(png|gimpshop)$/.test(path))).toEqual([]);
   expect(result).toMatchObject({ written, keptOwnSize: written });
+  expect(method).toMatchObject({ artifact: { whenTooSmall: 'keep-size', keepSizeMinFill: floor } });
   if (written) {
     expect(result.rows[0]).toMatchObject({ outputFill: expect.closeTo(0.546, 3), keptOwnSize: true,
       execution: { derived: { transform: { scale: 1 }, marginAdjusted: true } } });
@@ -510,7 +511,6 @@ it.each([
   } else {
     expect(result.rows[0]).toMatchObject({ status: 'needs-check', failures: ['source-enlargement-required'], outputs: [],
       execution: { keepSizeEligible: false } });
-    expect((await readdir(out)).filter(path => /\.(png|gimpshop)$/.test(path))).toEqual([]);
   }
 }, 25_000);
 

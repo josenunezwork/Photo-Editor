@@ -302,6 +302,7 @@ it('uses every strictly larger within-cap needs-check placement and otherwise pr
   check(mailbox32, { ...keepSize, preferVerticalClearance: true, useFullBand: true });
   check(mailbox32, { ...keepSize, preferVerticalClearance: true }, { left: true, top: false, right: false, bottom: false });
   check(mailbox32, keepSize, { left: true, top: true, right: true, bottom: false });
+  console.info('Keep-size framing grid', { withinCap, overCap, improved, preserved });
   expect(withinCap + overCap).toBe(1203);
   expect(improved).toBeGreaterThan(0);
   expect(preserved).toBeGreaterThan(0);

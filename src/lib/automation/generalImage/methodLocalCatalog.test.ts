@@ -215,6 +215,7 @@ describe('installed local helper and check identities', () => {
     { runner: 'pre-centred kept-logo framing', implementationDigest: 'ccd3b3f8709969bacd39d2d43bc8621149ec6a40f890f66ff08d0c11a55692dd', op: 'frame-subject' },
     { runner: 'pre-keep-size catalogue retry', implementationDigest: '07849d219c63df1b672c7fb45eb7682c086ac0dc76a3b5945999cadc69cdeebb', op: 'frame-subject' },
     { runner: 'Chromium CMYK intake', implementationDigest: '2509844f7a230636d082cb36c7581e33225c2431e33808f9caac19709dd69e14', op: 'frame-subject' },
+    { runner: 'earlier keep-size band selection', implementationDigest: 'b4ebe0a755314318088f2b113af1e9d344535c5ac4245b4980d264fc54405278', op: 'frame-subject' },
   ] as const)('requires fresh qualification of Looks bound to $runner', async ({ implementationDigest, op }) => {
     const catalog = await localMethodCatalog();
     const helper = await localMethodIdentity(op);

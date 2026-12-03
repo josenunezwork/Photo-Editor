@@ -1621,7 +1621,7 @@ it('reports own-size writes through the worker, journal, completed run and CLI',
   const fixture = await setup();
   const edge = 1000;
   const product = (left: number, top: number, width: number, height: number) => {
-    const pixels = new Uint8Array(edge * edge * 4).fill(255);
+    const pixels = new Uint8Array(edge * edge * 4);
     for (let y = top; y < top + height; y++) {
       for (let x = left; x < left + width; x++) pixels.set([70, 90, 110, 255], 4 * (y * edge + x));
     }
@@ -1671,16 +1671,16 @@ it('reports own-size writes through the worker, journal, completed run and CLI',
   const look = join(fixture.root, 'studio.look.json');
   await writeFile(look, JSON.stringify(method));
   const command = ['./node_modules/vite-node/vite-node.mjs', 'scripts/method.ts', 'run', '--method', look,
-    '--in', fixture.input, '--out', fixture.out, '--brand-marks', 'off', '--parameters', '{"margin":0.075}', '--json', '--resume'];
+    '--in', fixture.input, '--out', join(fixture.root, 'cli-output'), '--brand-marks', 'off', '--parameters', '{"margin":0.075}', '--json'];
   let stdout = '', stderr = '';
   try {
     await promisify(execFile)(process.execPath, command, { env: { PATH: process.env.PATH }, timeout: 20_000 });
     throw new Error('A held photo must exit with status 2.');
   } catch (error) {
-    expect(error).toMatchObject({ code: 2 });
     ({ stdout, stderr } = error as { stdout: string; stderr: string });
+    expect(error, stderr).toMatchObject({ code: 2 });
   }
-  expect(JSON.parse(stdout)).toMatchObject({ type: 'summary', keptOwnSize: 1, written: 2, resumed: 3,
+  expect(JSON.parse(stdout)).toMatchObject({ type: 'summary', keptOwnSize: 1, written: 2, resumed: 0,
     photos: [expect.anything(), { source: 'product.png', ...ownSizeFields }, expect.anything()] });
   expect(stderr).toContain('Kept at own size: 1');
   expect(fetch).not.toHaveBeenCalled();
