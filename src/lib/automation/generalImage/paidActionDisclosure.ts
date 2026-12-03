@@ -15,7 +15,7 @@ export function isAllowedEmptyImageFinishReason(reason: string | undefined): boo
   return reason === undefined || EMPTY_IMAGE_FINISH_REASONS.has(reason);
 }
 
-export function isVerifiedEmptyImageReply(error: unknown): error is GeneralImageImageServiceError {
+export function isVerifiedEmptyImageReply(error: unknown): boolean {
   if (!(error instanceof GeneralImageImageServiceError)) return false;
   const { receipt, diagnostic } = error;
   return error.dispatch === 'sent'
