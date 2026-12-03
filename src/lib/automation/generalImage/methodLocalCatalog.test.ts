@@ -110,7 +110,7 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
     // Explicit source lists also scope archive verification; selected photos run the same per-photo code.
     // Versioned review advice is derived from recorded rows after rendering and hold decisions.
     qualified: '1c7925eb4e43ea3be88c822da2354932d2d536210cd9f67e76bd1d3b243fc618',
-    equivalent: '1004beb9eb2c9221a36a649ac0b2caeafb0569adef493ac46d315ee58f22b692',
+    equivalent: 'ed7a821d8ff73677d7e425efd09c63ff1cf4e63a741af2852bb4ffbfcecc3edc',
   }],
   ['scripts/catalogue/methodWorker.ts', {
     qualified: 'ebef7b89dd1fc22d567fe783de0de985d2633a6856f89c819ff9480adfbc4629',

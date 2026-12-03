@@ -337,6 +337,7 @@ async function methodReportArtifacts(input: string, destination: string,
   const { methodDigest, rows } = receipt;
   // Resume verifies exact report bytes against the journal, including reports written before this advice was available.
   const reports = [methodExceptionReport(methodDigest, rows, target),
+    methodExceptionReport(methodDigest, rows, target, 'before-margin-review'),
     methodExceptionReport(methodDigest, rows, target, 'before-local-review'),
     methodExceptionReport(methodDigest, rows, undefined, 'before-local-review')];
   return {

@@ -13,7 +13,7 @@ import type { PresentationSpec } from './spec';
 import type { ComparableViewApproval } from './comparableViews';
 
 export type MethodExceptionNextStep = 'smaller-frame' | 'keep-size' | 'engine-overlay-text' | 'manual-crop'
-  | 'multi-product' | 'unseparable-scene' | 'review-logo-contrast' | 'review-mark';
+  | 'multi-product' | 'unseparable-scene' | 'review-logo-contrast' | 'review-mark' | 'review-margin-marks';
 
 export interface MethodRunException extends MethodException {
   readonly reason: string;
@@ -38,14 +38,16 @@ export const METHOD_EXCEPTION_ACTION_TEXT: Readonly<Record<MethodExceptionNextSt
   'unseparable-scene': 'Review the product outline or use a clearer photo.',
   'review-logo-contrast': 'Part of the replacement logo blends into the background. Review it on the finished image.',
   'review-mark': 'A shop logo sits on the product or on a busy background. Review it, or remove it by hand.',
+  'review-margin-marks': 'Text sits beside the product. If it repeats across photos, run `method margin-marks --in <folder>` and approve only captions that carry no ordering information or disclaimers. Otherwise crop by hand.',
 };
 
+export const METHOD_MARGIN_REVIEW_TITLE = 'Review Margin Marks';
 export const METHOD_LOGO_VISIBILITY_REASON = 'replacement-logo-low-contrast';
 
 const STEPS_BY_REASON = new Map<string, MethodExceptionNextStep>([
   ['source-enlargement-required', 'smaller-frame'],
   ['overlay-text', 'engine-overlay-text'], ['possible-overlay-text', 'engine-overlay-text'],
-  ['margin-text', 'manual-crop'], ['adjacent-text-or-marks', 'manual-crop'], ['edge-text-or-marks', 'manual-crop'],
+  ['margin-text', 'review-margin-marks'], ['adjacent-text-or-marks', 'manual-crop'], ['edge-text-or-marks', 'manual-crop'],
   ['cropped-at-source-frame', 'manual-crop'], ['mark-overlap', 'manual-crop'],
   ['subject-fill', 'manual-crop'], ['subject-position', 'manual-crop'],
   ['more-than-one-product', 'multi-product'], ['incomplete-pair', 'multi-product'],
@@ -77,7 +79,7 @@ function replacementLogoException(row: MethodRunRow): MethodRunException | null 
     value: lowContrastFraction, failures: [], recommendedNextStep: 'review-logo-contrast', advisory: true };
 }
 
-type MethodAdviceVersion = 'current' | 'before-local-review';
+type MethodAdviceVersion = 'current' | 'before-margin-review' | 'before-local-review';
 
 function methodExceptionNextStep(reason: string, execution: unknown, target: Size | undefined,
   adviceVersion: MethodAdviceVersion): MethodExceptionNextStep | null {
@@ -85,7 +87,8 @@ function methodExceptionNextStep(reason: string, execution: unknown, target: Siz
     const { width, height } = execution.source;
     if (typeof width === 'number' && typeof height === 'number' && width >= target.width && height >= target.height) return 'keep-size';
   }
-  if (adviceVersion === 'current') {
+  if (adviceVersion !== 'current' && reason === 'margin-text') return 'manual-crop';
+  if (adviceVersion !== 'before-local-review') {
     if (reason === 'mark-not-on-plain-background') return 'review-mark';
     if (reason === 'detached-ink-islands' || reason.startsWith('mask covers ')) return 'unseparable-scene';
   }

@@ -56,7 +56,7 @@ it('groups actual refusal causes separately from unavailable checks and retains 
   expect(report.groups).toEqual([
     { reason: 'decode-failed', count: 1, photos: ['corrupt.png'], recommendedNextStep: null },
     { reason: 'edge-text-or-marks', count: 1, photos: ['edge.png'], recommendedNextStep: 'manual-crop' },
-    { reason: 'margin-text', count: 1, photos: ['caption.png'], recommendedNextStep: 'manual-crop' },
+    { reason: 'margin-text', count: 1, photos: ['caption.png'], recommendedNextStep: 'review-margin-marks' },
     { reason: 'more-than-one-product', count: 2, photos: ['four-locks.png', 'mixed.png'], recommendedNextStep: 'multi-product' },
     { reason: 'not-separated', count: 1, photos: ['busy.png'], recommendedNextStep: 'unseparable-scene' },
     { reason: 'overlay-text', count: 1, photos: ['stamp.png'], recommendedNextStep: 'engine-overlay-text' },
@@ -73,6 +73,12 @@ const localReviewHolds = [
   ['mask covers 0.0000 of the frame (< 0.002)', 'unseparable-scene'],
 ] as const;
 
+const textReviewHolds = [
+  ['margin-text', 'review-margin-marks'],
+  ['adjacent-text-or-marks', 'manual-crop'],
+  ['edge-text-or-marks', 'manual-crop'],
+] as const;
+
 function heldRow(reason: string, index: number): MethodRunRow {
   return { source: `product-${index}.png`, status: 'needs-check', sourceSha256: 'a'.repeat(64),
     originalUnchanged: true, failures: [reason], outputs: [] };
@@ -80,8 +86,9 @@ function heldRow(reason: string, index: number): MethodRunRow {
 
 it.each([
   ...localReviewHolds,
-  ['margin-text', 'manual-crop'],
+  ...textReviewHolds,
   ['overlay-text', 'engine-overlay-text'],
+  ['possible-overlay-text', 'engine-overlay-text'],
   ['zzz-new', null],
 ] as const)('reports advice for %s', (reason, recommendedNextStep) => {
   const report = methodExceptionReport('digest', [heldRow(reason, 0)]);
@@ -89,12 +96,23 @@ it.each([
   expect(report.groups).toMatchObject([{ reason, recommendedNextStep, count: 1, photos: ['product-0.png'] }]);
 });
 
-it('plans zero engine tasks for holds that need local review', async () => {
-  const rows = localReviewHolds.map(([reason], index) => heldRow(reason, index));
+it('directs margin review to discovery with an explicit content check before approval', () => {
+  const { recommendedNextStep } = methodExceptionReport('digest', [heldRow('margin-text', 0)]).exceptions[0]!;
+  expect(recommendedNextStep).not.toBeNull();
+  const advice = METHOD_EXCEPTION_ACTION_TEXT[recommendedNextStep!];
+  expect(advice).toContain('If it repeats across photos, run `method margin-marks --in <folder>`');
+  expect(advice).toContain('approve only captions that carry no ordering information or disclaimers');
+  expect(advice).toContain('Otherwise crop by hand.');
+  expect(advice).not.toMatch(/--approve-ids|--yes|auto.?approv|approv\w* by default/iu);
+});
+
+it.each([false, true])('plans zero engine tasks for holds that need local review (confirmed: %s)', async yes => {
+  const holds = [...localReviewHolds, ...textReviewHolds];
+  const rows = holds.map(([reason], index) => heldRow(reason, index));
   const { plan, groups, queue } = await escalateMethodRun({ input: 'in', out: 'out',
-    method: 'local.look.json', receipt: { methodDigest: 'digest', rows }, perPhotoCapMicros: 410_000, yes: false });
+    method: 'local.look.json', receipt: { methodDigest: 'digest', rows }, perPhotoCapMicros: 410_000, yes });
   expect(groups.map(group => group.recommendedNextStep).sort())
-    .toEqual(localReviewHolds.map(([, step]) => step).sort());
+    .toEqual(holds.map(([, step]) => step).sort());
   expect(plan).toBeNull();
   expect(queue).toBeNull();
 });

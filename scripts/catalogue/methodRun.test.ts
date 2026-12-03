@@ -28,7 +28,7 @@ import * as layerProgramRunner from '@/lib/automation/generalImage/layerProgramR
 import { compileMethodV6ToRoleProgram } from '@/lib/automation/generalImage/roleProgram';
 import { executeMethodWork, methodWorkerCount } from './methodWorker';
 import { assertMethodDestination, planMethodFiles, runMethodFiles, runRoleProgramMethodFiles, verifyMethodOriginal, writeVerified } from './methodRun';
-import { METHOD_EXCEPTION_ACTION_TEXT, METHOD_LOGO_VISIBILITY_REASON, methodExceptionReport } from './report';
+import { METHOD_EXCEPTION_ACTION_TEXT, METHOD_LOGO_VISIBILITY_REASON, METHOD_MARGIN_REVIEW_TITLE, methodExceptionReport } from './report';
 import { applyOrientation, decodeSourceSrgb } from '../marketplaceBatch/decode';
 
 const roots: string[] = [];
@@ -688,6 +688,87 @@ it('resumes a saved run whose report predates local review advice', async () => 
   expect(execute).not.toHaveBeenCalled();
   expect(await readFile(exceptionsPath, 'utf8')).toBe(exceptions);
   expect(await readFile(sheetPath, 'utf8')).toBe(sheet);
+});
+
+it('publishes grouped margin review advice while leaving the photo held', async () => {
+  const fixture = await setup();
+  const fetch = vi.fn(() => { throw new Error('No network'); }); vi.stubGlobal('fetch', fetch);
+  const execute = vi.fn(async (work: Parameters<typeof executeMethodWork>[0]) => {
+    const result = await executeMethodWork(work);
+    return { status: 'needs-check' as const, outputs: [], receipt: { ...result.receipt, failures: ['margin-text'] } };
+  });
+  const receipt = await runMethodFiles({ ...fixture, execute });
+  expect(receipt).toMatchObject({ written: 0, needsCheck: 1, providerRequests: 0, providerSpend: 0,
+    rows: [{ status: 'needs-check', originalUnchanged: true, failures: ['margin-text'], outputs: [] }] });
+  expect(execute).toHaveBeenCalledOnce();
+  expect(fetch).not.toHaveBeenCalled();
+  const report = JSON.parse(await readFile(join(fixture.out, 'exceptions.json'), 'utf8'));
+  const sheet = await readFile(join(fixture.out, 'needs-check.html'), 'utf8');
+  expect(sheet).toContain(`<h2>${METHOD_MARGIN_REVIEW_TITLE} (1)</h2>`);
+  expect(report).toMatchObject({ methodDigest: receipt.methodDigest, count: 1,
+    exceptions: [{ reason: 'margin-text', recommendedNextStep: 'review-margin-marks' }],
+    groups: [{ reason: 'margin-text', recommendedNextStep: 'review-margin-marks', count: 1, photos: ['product.png'] }] });
+  expect(sheet).toContain(METHOD_EXCEPTION_ACTION_TEXT['review-margin-marks'].replace('<folder>', '&lt;folder&gt;'));
+  expect(sheet).not.toContain('<folder>');
+});
+
+it('renders margin advice beside manual crops and engine overlay advice', async () => {
+  const { methodContactSheet } = await import('./proofSheet');
+  const holds = ['margin-text', 'edge-text-or-marks', 'adjacent-text-or-marks', 'overlay-text'];
+  const rows = holds.map(reason => ({ source: `${reason} & more.png`, status: 'needs-check' as const,
+    sourceSha256: 'a'.repeat(64), originalUnchanged: true, failures: [reason], outputs: [] }));
+  const report = methodExceptionReport('digest', rows);
+  const sheet = methodContactSheet(rows, report, '/in', '/out');
+  expect(report.count).toBe(4);
+  expect(sheet.match(/<h2>[^<]+<\/h2>/g)).toEqual([
+    '<h2>adjacent-text-or-marks (1)</h2>', '<h2>edge-text-or-marks (1)</h2>',
+    `<h2>${METHOD_MARGIN_REVIEW_TITLE} (1)</h2>`, '<h2>overlay-text (1)</h2>',
+  ]);
+  expect(sheet.split(METHOD_EXCEPTION_ACTION_TEXT['manual-crop'])).toHaveLength(3);
+  expect(sheet).toContain(METHOD_EXCEPTION_ACTION_TEXT['engine-overlay-text']);
+  expect(sheet).toContain('margin-text &amp; more.png');
+  expect(sheet).toContain('../in/margin-text%20%26%20more.png');
+  expect(sheet).not.toMatch(/<(?:button|form|script)\b/iu);
+});
+
+it.each(['before-margin-review', 'before-local-review'] as const)('resumes mixed review reports from %s', async version => {
+  const fixture = await setup();
+  await writeFile(join(fixture.input, 'second.png'), fixture.bytes);
+  const { methodContactSheet } = await import('./proofSheet');
+  const hold = (reason: string) => async (work: Parameters<typeof executeMethodWork>[0]) => {
+    const result = await executeMethodWork(work);
+    return { status: 'needs-check' as const, outputs: [], receipt: { ...result.receipt, failures: [reason] } };
+  };
+  const execute = vi.fn(hold('margin-text')).mockImplementationOnce(hold('mark-not-on-plain-background'));
+  const receipt = await runMethodFiles({ ...fixture, execute });
+  expect(receipt.rows.map(row => row.failures)).toEqual([['mark-not-on-plain-background'], ['margin-text']]);
+  const report = methodExceptionReport(receipt.methodDigest, receipt.rows);
+  const earlierStep = (reason: string) => {
+    if (reason === 'margin-text') return 'manual-crop' as const;
+    return version === 'before-margin-review' ? 'review-mark' as const : null;
+  };
+  const prior = { ...report,
+    exceptions: report.exceptions.map(exception => ({ ...exception, recommendedNextStep: earlierStep(exception.reason) })),
+    groups: report.groups.map(group => ({ ...group, recommendedNextStep: earlierStep(group.reason) })),
+  };
+  const exceptions = JSON.stringify(prior, null, 2) + '\n';
+  const sheet = methodContactSheet(receipt.rows, prior, fixture.input, fixture.out);
+  const exceptionsPath = join(fixture.out, 'exceptions.json');
+  const sheetPath = join(fixture.out, 'needs-check.html');
+  const journalPath = join(fixture.out, 'rows.ndjson');
+  const journal = await readFile(journalPath, 'utf8');
+  await writeFile(sheetPath, sheet);
+  await writeFile(exceptionsPath, exceptions + '\n');
+  execute.mockClear();
+  await expect(runMethodFiles({ ...fixture, execute, resume: true })).rejects.toThrow('A report does not match the journal');
+  await writeFile(exceptionsPath, exceptions.replace('manual-crop', 'engine-overlay-text'));
+  await expect(runMethodFiles({ ...fixture, execute, resume: true })).rejects.toThrow('A report does not match the journal');
+  await writeFile(exceptionsPath, exceptions);
+  expect(await runMethodFiles({ ...fixture, execute, resume: true })).toEqual(receipt);
+  expect(execute).not.toHaveBeenCalled();
+  expect(await readFile(exceptionsPath, 'utf8')).toBe(exceptions);
+  expect(await readFile(sheetPath, 'utf8')).toBe(sheet);
+  expect(await readFile(journalPath, 'utf8')).toBe(journal);
 });
 
 it('retries a hold when a local subject model was unavailable', async () => {
