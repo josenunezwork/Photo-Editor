@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "59de3e48f05c0f44878a0eb3a38e4005c5e7e43b",
-  "editorRevision": "59de3e48f05c0f44878a0eb3a38e4005c5e7e43b",
+  "qualifiedBase": "f405616496f3be2c77ca2ca9a7830bae61bddb4f",
+  "editorRevision": "f405616496f3be2c77ca2ca9a7830bae61bddb4f",
   "files": [
     {
       "path": "index.html",
@@ -1666,8 +1666,8 @@
     },
     {
       "path": "scripts/generalImageWorker/modelContract.ts",
-      "sha256": "80f70ceed80847edde91a9f0e24384bf62d7d39b19cafbe92e3c2adfa7e090b0",
-      "bytes": 298063
+      "sha256": "2fdb92148f00cd8ebc191b781252e0464c6651f45a1da85a737f3bfa48f37313",
+      "bytes": 298202
     },
     {
       "path": "scripts/generalImageWorker/modelContractTestView.ts",
@@ -2931,8 +2931,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.ts",
-      "sha256": "32bca62cef1b8cf351a6f070836488c5ed4a195ca1c0ae50e6362d2ae4e0328f",
-      "bytes": 222909
+      "sha256": "f9dd7ecec741147ece39449e45810031ca46f24f3a9596d85d7aaa10937d654b",
+      "bytes": 227560
     },
     {
       "path": "src/automationRuntime/generalImage/paidPatchCache.ts",
@@ -5516,8 +5516,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramContract.ts",
-      "sha256": "60be27c9203464242612519585269694336b2555dc952f292a958e4626e387bb",
-      "bytes": 131378
+      "sha256": "409fcce4dc9080b65ec7f3f24274ffa185c0856016b6bc4a4b8d606b5c2839f9",
+      "bytes": 135355
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramCopy.ts",
