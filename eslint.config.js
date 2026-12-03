@@ -101,6 +101,7 @@ export default tseslint.config(
       'node_modules/**',
       'playwright-report/**',
       'test-results/**',
+      'tests/fixtures/photos/',
       '.artifacts/coverage/**',
       '.artifacts/playwright-report/**',
       '.artifacts/test-results/**',

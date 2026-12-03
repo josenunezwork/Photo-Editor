@@ -24,7 +24,7 @@
  * seven rules and why rule 4 may never be widened to inline tags; the fixtures
  * that pin each rule are in `check-comment-conventions.test.ts`.
  */
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 const ROOT = join(import.meta.dirname ?? __dirname, '..');
@@ -400,10 +400,10 @@ export function collectCommentViolations(
 }
 
 function walk(dir: string, out: string[] = []): string[] {
-  for (const name of readdirSync(dir)) {
-    const full = join(dir, name);
-    if (statSync(full).isDirectory()) walk(full, out);
-    else if (SCANNED_EXTENSIONS.test(name) && !TEST_FILE.test(name)) out.push(full);
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) walk(full, out);
+    else if (entry.isFile() && SCANNED_EXTENSIONS.test(entry.name) && !TEST_FILE.test(entry.name)) out.push(full);
   }
   return out;
 }

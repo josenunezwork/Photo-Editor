@@ -4,6 +4,10 @@ import { describe, expect, it } from 'vitest';
 const eslint = new ESLint({ cwd: process.cwd() });
 
 describe('retained evidence lint boundary', () => {
+  it('excludes synthetic photo fixtures from lint discovery', async () => {
+    expect(await eslint.isPathIgnored('tests/fixtures/photos/heldout/metadata.ts')).toBe(true);
+  });
+
   it('excludes archived mutation fixtures and preparation copies', async () => {
     expect(await eslint.isPathIgnored('.artifacts/retained/example/mutations/src/ui/Probe.tsx')).toBe(true);
     expect(await eslint.isPathIgnored('.artifacts/retained/example/prepared/scripts/probe.ts')).toBe(true);

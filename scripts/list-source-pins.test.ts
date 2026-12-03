@@ -1,9 +1,10 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   buildSourcePinInventory,
@@ -24,6 +25,11 @@ const repositoryRoot = fileURLToPath(new URL('../', import.meta.url));
 const A_DIGEST = 'a'.repeat(64);
 const B_DIGEST = 'b'.repeat(64);
 const C_DIGEST = 'c'.repeat(64);
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs/promises')>();
+  return { ...fs, readdir: vi.fn(fs.readdir) };
+});
 
 describe('source-pin parsers', () => {
   it('parses all SHA tables, including a computed evidence path', () => {
@@ -447,6 +453,32 @@ describe('source-pin inventory adapters', () => {
     ].join('\n'));
     return root;
   };
+
+  it('prunes synthetic photo fixtures before finding source readers', async () => {
+    const root = createFixture();
+    const photos = resolve(root, 'tests/fixtures/photos');
+    const unit = resolve(root, 'tests/unit');
+    try {
+      mkdirSync(resolve(photos, 'heldout'), { recursive: true });
+      mkdirSync(unit);
+      writeFileSync(resolve(photos, 'heldout/fixture.test.ts'),
+        "readFileSync(new URL('../../../../src/target.ts', import.meta.url), 'utf8');");
+      writeFileSync(resolve(unit, 'actual.test.ts'),
+        "readFileSync(new URL('../../src/target.ts', import.meta.url), 'utf8');");
+
+      vi.mocked(readdir).mockClear();
+      const inventory = await buildSourcePinInventory(root);
+      const scanned = vi.mocked(readdir).mock.calls.map(([path]) => path);
+      expect(scanned).toContain(unit);
+      expect(scanned.filter(path => String(path) === photos || String(path).startsWith(`${photos}/`)))
+        .toEqual([]);
+      const target = inventory.entries.find(entry => entry.path === 'src/target.ts');
+      expect(target?.dependents.filter(dependent => dependent.startsWith('source-reader:')))
+        .toEqual(['source-reader:tests/unit/actual.test.ts']);
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
 
   it('attributes a one-hop source-test helper to exact direct test consumers', async () => {
     const root = createFixture();

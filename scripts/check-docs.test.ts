@@ -1,9 +1,9 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 import {
   documentationCompletenessRequired,
@@ -24,6 +24,11 @@ import {
 import { DOCUMENTATION_INDEXES } from './check-docs-indexes';
 
 const repoRoot = fileURLToPath(new URL('../', import.meta.url));
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs/promises')>();
+  return { ...fs, readdir: vi.fn(fs.readdir) };
+});
 
 let agentsSource = '';
 let actualDirectories: string[] = [];
@@ -165,6 +170,23 @@ describe('the catalog pattern', () => {
 });
 
 describe('Markdown link-check inventory', () => {
+  it('rejects local photo fixture links before checking path components', async () => {
+    const fixtureRoot = await mkdtemp(join(tmpdir(), 'gimpshop-doc-link-'));
+    try {
+      const photos = join(fixtureRoot, 'tests/fixtures/photos');
+      await mkdir(join(photos, 'heldout'), { recursive: true });
+      await writeFile(join(photos, 'heldout/synthetic.jpg'), '');
+
+      vi.mocked(readdir).mockClear();
+      const result = await checkMarkdownReferences(fixtureRoot, 'AGENTS.md',
+        '[fixture](tests/fixtures/photos/heldout/synthetic.jpg)').catch((error: unknown) => error);
+      expect(vi.mocked(readdir)).not.toHaveBeenCalled();
+      expect(result).toEqual(new Error('Documentation target points inside local photo fixtures.'));
+    } finally {
+      await rm(fixtureRoot, { force: true, recursive: true });
+    }
+  });
+
   it('includes every maintained root guide and derives index coverage from the index catalog', () => {
     expect(MAINTAINED_ROOT_GUIDES).toEqual([
       'AGENTS.md',

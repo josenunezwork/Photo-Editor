@@ -9,5 +9,5 @@
     "paths": { "@/*": ["src/*"], "/src/*": ["src/*"] }
   },
   "include": ["scripts", "tests", "experiments", "vite.config.ts", "vitest.config.ts", "vitest.*.config.ts", "src/types", "src/vite-env.d.ts"],
-  "exclude": ["node_modules", "dist", "dist-agentic"]
+  "exclude": ["node_modules", "dist", "dist-agentic", "tests/fixtures/photos"]
 }
