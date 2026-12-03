@@ -1,4 +1,5 @@
-import { readExactDataRecord } from '@/lib/automation/core/exactData';
+import { parseGeneralImageProposalDiagnostic, type GeneralImageProposalDiagnostic } from './proposalDiagnostic';
+import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import { GENERAL_IMAGE_MODEL_CALL_CAP_BOUNDS, GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA } from './types';
 import type {
   GeneralImageModelCallCapacityCapability,
@@ -151,8 +152,16 @@ export function parseGeneralImageModelRoutingPolicy(value: unknown): GeneralImag
 }
 
 export function parseGeneralImageModelReceipt(value: unknown): GeneralImageModelReceipt | null {
-  const v = readExactDataRecord(value, { required: ['taskId', 'intentEpoch', 'policyId', 'route', 'model', 'reservedMicros', 'usage'], optional: ['provider'] });
+  const v = readExactDataRecord(value, { required: ['taskId', 'intentEpoch', 'policyId', 'route', 'model', 'reservedMicros', 'usage'], optional: ['provider', 'proposalDiagnostics'] });
   if (!v || !id(v.taskId) || !integer(v.intentEpoch, Number.MAX_SAFE_INTEGER) || !digest(v.policyId) || (v.route !== 'routine' && v.route !== 'repair' && v.route !== 'critic' && v.route !== 'expert-critic') || !model(v.model) || !integer(v.reservedMicros, 100_000_000) || !v.reservedMicros) return null;
+  let proposalDiagnostics: readonly GeneralImageProposalDiagnostic[] | undefined;
+  if (Object.hasOwn(v, 'proposalDiagnostics')) {
+    const rows = readDenseDataArray(v.proposalDiagnostics, 2);
+    if (!rows?.length) return null;
+    const parsed = rows.map(parseGeneralImageProposalDiagnostic);
+    if (parsed.some(item => item === null)) return null;
+    proposalDiagnostics = Object.freeze(parsed as GeneralImageProposalDiagnostic[]);
+  }
   let provider: GeneralImagePlannerProviderId | undefined;
   if (Object.hasOwn(v, 'provider')) {
     if (!isGeneralImagePlannerProviderId(v.provider)) return null;
@@ -169,7 +178,7 @@ export function parseGeneralImageModelReceipt(value: unknown): GeneralImageModel
     if (!integer(u.inputTokens, inputCap) || !integer(u.outputTokens, outputCap) || !integer(u.cachedInputTokens, inputCap) || !integer(u.cacheWriteTokens, inputCap) || u.cachedInputTokens + u.cacheWriteTokens > u.inputTokens) return null;
     usage = { inputTokens: u.inputTokens, outputTokens: u.outputTokens, cachedInputTokens: u.cachedInputTokens, cacheWriteTokens: u.cacheWriteTokens, estimatedCostMicros: u.estimatedCostMicros };
   }
-  return { taskId: v.taskId, intentEpoch: v.intentEpoch, policyId: v.policyId, route: v.route, ...(provider !== undefined ? { provider } : {}), model: v.model, reservedMicros: v.reservedMicros, usage };
+  return { taskId: v.taskId, intentEpoch: v.intentEpoch, policyId: v.policyId, route: v.route, ...(provider !== undefined ? { provider } : {}), model: v.model, reservedMicros: v.reservedMicros, usage, ...(proposalDiagnostics ? { proposalDiagnostics } : {}) };
 }
 
 /** Advisory capacity includes the next call and uses its route ceiling, not estimated usage or an external runner cap. */

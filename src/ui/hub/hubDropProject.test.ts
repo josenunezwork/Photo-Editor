@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   DROP_PROJECT_MIN_PHOTOS,
+  dropFolderScanOptions,
   dropProjectName,
   hubDropRoutesToProject,
   isDropProjectPhotoName,
@@ -13,6 +14,11 @@ import {
 } from './hubDropProject';
 
 describe('hub drop routing', () => {
+  it('uses project folder scan limits only for drops on the open hub', () => {
+    expect(dropFolderScanOptions(true)).toEqual({ maxDepth: 6, maxFiles: 5_000 });
+    expect(dropFolderScanOptions(false)).toEqual({ maxDepth: 2, maxFiles: 200 });
+  });
+
   it('sends two or more photos dropped on the open hub to a new project', () => {
     expect(DROP_PROJECT_MIN_PHOTOS).toBe(2);
     expect(hubDropRoutesToProject(true, ['a.jpg', 'b.JPEG', 'c.png', 'd.webp', 'e.jpg'])).toBe(true);

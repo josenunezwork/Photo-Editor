@@ -23,6 +23,14 @@ import {
 import { isFreshHoldout } from './taskSets';
 import { loadEvalTaskSelection, parseEvalTaskSets } from './tasks';
 
+it('formats rejected proposal fields for evaluator receipts and CLI output without raw text', () => {
+  const error = new GeneralImageModelTurnError('invalid-proposal', null,
+    'layer-program-plan proposal does not parse (reframe.margin out of range 0..0.49)');
+  expect(formatModelTurnError(error)).toBe('invalid-proposal: proposal.reframe.margin: invalid-value');
+  expect(formatModelTurnError(new GeneralImageModelTurnError('invalid-proposal', null, 'PRIVATE')))
+    .toBe('invalid-proposal: proposal: not-allowed');
+});
+
 it('records the structural validation reason of an unsent model request', () => {
   const detail = 'pre[0].protect exceeds matte depth 3.';
   expect(formatModelTurnError(new GeneralImageUnsentModelRequestError('invalid-request', detail))).toBe(`invalid-request: ${detail}`);

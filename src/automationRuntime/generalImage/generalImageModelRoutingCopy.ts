@@ -7,6 +7,7 @@ export const GENERAL_IMAGE_MODEL_ROUTING_COPY = Object.freeze({
   allowance: 'The model allowance cannot cover the next request.',
   policyChanged: 'The paired model routing policy changed during this assignment.',
   providerUnavailable: 'The selected model was unavailable or refused the request.',
+  invalidProposal: 'The model returned an edit plan the editor could not use. Try the request again.',
   invalidReceipt: 'The model request returned an invalid routing receipt.',
   /** Why a refused model turn stopped the task, one plain sentence per closed cause; the panel adds the next step. */
   refusal: Object.freeze({

@@ -27,7 +27,7 @@ export function boundCollectionSelectionModelResult(value:unknown,manifest:Gener
 }
 /** Known costs survive token-limit rejection and never authorize a sample choice. */
 export function observedCollectionSelectionCost(value:unknown,manifest:GeneralImageCollectionManifest,selectionId:string):number|null {
-  const receipt=readExactDataRecord(value,{required:['taskId','intentEpoch','policyId','route','model','reservedMicros','usage'],optional:['provider']}),selection=manifest.canaryPolicy,policy=manifest.routingPolicy;
+  const receipt=readExactDataRecord(value,{required:['taskId','intentEpoch','policyId','route','model','reservedMicros','usage'],optional:['provider','proposalDiagnostics']}),selection=manifest.canaryPolicy,policy=manifest.routingPolicy;
   if(!receipt||selection.kind!=='sample-trial'||selection.routingPolicyId!==policy.policyId||selection.model!==policy.routine.model||selection.modelCeilingMicros!==policy.routine.maxCostMicrosPerCall||receipt.taskId!==selectionId||receipt.intentEpoch!==0||receipt.policyId!==selection.routingPolicyId||receipt.route!=='routine'||receipt.model!==selection.model||receipt.reservedMicros!==selection.modelCeilingMicros)return null;
   return observedGeneralImageModelCost(value,{taskId:selectionId,intentEpoch:0,routing:{route:'routine',reason:'routine'}},policy,selection.modelCeilingMicros);
 }

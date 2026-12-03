@@ -1,3 +1,4 @@
+import { proposalDiagnosticFromDetail, type GeneralImageProposalDiagnostic } from './proposalDiagnostic';
 import { parseGeneralImageProviderRefusal, type GeneralImageProviderRefusal } from './imageProviderRefusal';
 import { parseGeneralImageImageReceipt } from './imageReceipt';
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
@@ -55,6 +56,7 @@ export function generalImageModelRefusalCauseForStatus(status: number | null): G
 
 /** A closed provider outcome permits one bounded repair without exposing provider text. */
 export class GeneralImageModelTurnError extends Error {
+  readonly diagnostic: GeneralImageProposalDiagnostic | null;
   readonly reason: GeneralImageModelTurnFailureReason;
   readonly receipt: GeneralImageModelReceipt | null;
   /** Operator diagnostic naming the failed structural check; never carries provider text. */
@@ -62,10 +64,11 @@ export class GeneralImageModelTurnError extends Error {
   /** The person-facing cause when the source knows it; named apart from `Error.cause`. */
   readonly refusalCause: GeneralImageModelRefusalCause | null;
 
-  constructor(reason: GeneralImageModelTurnFailureReason, receipt: GeneralImageModelReceipt | null = null, detail: string | null = null, refusalCause: GeneralImageModelRefusalCause | null = null) {
+  constructor(reason: GeneralImageModelTurnFailureReason, receipt: GeneralImageModelReceipt | null = null, detail: string | null = null, refusalCause: GeneralImageModelRefusalCause | null = null, diagnostic?: GeneralImageProposalDiagnostic | null) {
     super('The model response could not be used.');
     this.name = 'GeneralImageModelTurnError';
     this.reason = reason;
+    this.diagnostic = reason === 'invalid-proposal' ? diagnostic ?? proposalDiagnosticFromDetail(detail) : null;
     this.receipt = receipt;
     this.detail = detail;
     this.refusalCause = refusalCause;

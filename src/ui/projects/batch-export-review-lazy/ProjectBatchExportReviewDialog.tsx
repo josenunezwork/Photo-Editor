@@ -36,7 +36,7 @@ import {
 } from '@/ui/primitives/dialogLayout';
 import { PROJECT_BATCH_EXPORT_COPY } from '@/ui/projects/projectBatchExportCopy';
 import { projectExportOriginalHandle } from '@/ui/projects/projectEditExport';
-import { earlierVersionCount } from '@/ui/projects/projectPhotoCardMeta';
+import { earlierVersionCount, projectPhotoProductLabel } from '@/ui/projects/projectPhotoCardMeta';
 import type { ProjectPhotoLookStatus } from '@/ui/projects/useProjectPhotoLookStates';
 
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
@@ -186,9 +186,24 @@ export function ProjectBatchExportReviewDialog({
     return { kept, edited, needsCheck, withoutOriginal, distinctOriginal, unsavedPhotos };
   }, [activeDocuments, lookStates, unsavedPhotoIds]);
   const canChooseSource = !lookName && activeScope?.id !== 'kept' && appearance.distinctOriginal;
+  const usesSavedAppearance = !canChooseSource || draft.sourceChoice === 'edited';
+  const showDimensions = draft.longEdgePreset === 'full' && usesSavedAppearance;
+  const dimensionBuckets = useMemo(() => {
+    const buckets = new Map<string, { width: number; height: number; count: number }>();
+    if (showDimensions) {
+      for (const { width, height } of activeDocuments) {
+        const key = `${width}:${height}`;
+        const bucket = buckets.get(key);
+        if (bucket) bucket.count += 1;
+        else buckets.set(key, { width, height, count: 1 });
+      }
+    }
+    return [...buckets.values()].sort((left, right) => right.count - left.count);
+  }, [activeDocuments, showDimensions]);
+  const mixedDimensions = dimensionBuckets.length > 1 ? COPY.mixedDimensions(dimensionBuckets) : null;
   const unchanged = count - appearance.kept - appearance.edited;
   const warnUnchanged = (appearance.kept > 0 || noFinishedPhotos) && unchanged > 0
-    && (!canChooseSource || draft.sourceChoice === 'edited');
+    && usesSavedAppearance;
   const offerKeptOnly = warnUnchanged
     && (activeScope?.id === 'all' || activeScope?.id === 'shown')
     && keptScope.documents.length > 0 && keptScope.documents.length === count - unchanged;
@@ -217,17 +232,26 @@ export function ProjectBatchExportReviewDialog({
     () => planConfiguredBatchExportNames(activeDocuments, projectName, normalizeBatchExportSettings(draft), resume),
     [activeDocuments, draft, projectName, resume],
   );
-  const previewExample = useMemo(() => {
-    if (draft.namingPattern === 'sku') {
-      const matchedIndex = activeDocuments.findIndex(
-        (doc) => Boolean(doc.product?.sku?.trim() || doc.product?.handle?.trim()),
-      );
-      if (matchedIndex >= 0 && previewNames[matchedIndex]) {
-        return previewNames[matchedIndex];
-      }
+  const usesSkuNaming = draft.namingPattern === 'sku';
+  const showSkuCoverage = usesSkuNaming || draft.includeExportListCsv === true;
+  const skuCoverage = useMemo(() => {
+    let matched = 0;
+    let firstMatch = -1;
+    if (showSkuCoverage) {
+      activeDocuments.forEach((photo, index) => {
+        if (projectPhotoProductLabel(photo)) {
+          if (matched === 0) firstMatch = index;
+          matched += 1;
+        }
+      });
     }
-    return previewNames[0];
-  }, [activeDocuments, draft.namingPattern, previewNames]);
+    return { matched, unmatched: activeDocuments.length - matched, firstMatch };
+  }, [activeDocuments, showSkuCoverage]);
+  const { matched, unmatched, firstMatch } = skuCoverage;
+  const previewExample = (usesSkuNaming ? previewNames[firstMatch] : undefined) ?? previewNames[0];
+  const skuHelp = showSkuCoverage && unmatched > 0
+    ? (usesSkuNaming ? COPY.skuCoverage : COPY.csvSkuCoverage)(matched, unmatched)
+    : usesSkuNaming ? COPY.skuNamingHelp : '';
 
   const supportsQuality = batchExportFormatSupportsQuality(draft.format);
   const square = draft.longEdgePreset === 'square';
@@ -345,7 +369,7 @@ export function ProjectBatchExportReviewDialog({
       surfaceWidthClass="w-[min(640px,calc(100vw-2rem))]"
       title={scopeOptions?.length ? COPY.projectTitle : lookName ? COPY.lookTitle : COPY.title}
     >
-      <div className="mt-3 grid gap-3 text-[12px] text-primary">
+      <div className={`mt-3 grid ${mixedDimensions ? 'gap-2.5' : 'gap-3'} text-[12px] text-primary`}>
         {folderError ? <p role="alert" className="text-secondary">{folderError}</p> : null}
         {resumeFolder ? <p className="text-[11px] text-secondary">{COPY.resumeFolderHelp}</p> : null}
         {activeScope && scopeOptions?.length ? (
@@ -400,12 +424,12 @@ export function ProjectBatchExportReviewDialog({
             />
           </div>
         ) : null}
-        {!canChooseSource || draft.sourceChoice === 'edited'
+        {usesSavedAppearance
           ? <p className="-mt-1 text-[11px] text-secondary">{COPY.savedAppearanceHelp}</p>
           : appearance.withoutOriginal > 0
             ? <p className="-mt-1 text-[11px] text-secondary">{COPY.originalFallback(appearance.withoutOriginal)}</p>
             : null}
-        {appearance.unsavedPhotos.length > 0 && (!canChooseSource || draft.sourceChoice === 'edited') && (
+        {appearance.unsavedPhotos.length > 0 && usesSavedAppearance && (
           <div className="rounded border border-border bg-input px-2.5 py-2 text-[11px] text-secondary" aria-live="polite">
             <p className="font-medium text-primary">{COPY.unsavedPhotos(appearance.unsavedPhotos.length)}</p>
             <ul className="mt-1 list-disc space-y-0.5 pl-4" role="list">
@@ -486,6 +510,9 @@ export function ProjectBatchExportReviewDialog({
         ) : null}
         {draft.longEdgePreset !== 'full' ? (
           <p id={`${formId}-size-help`} className="-mt-1 text-[11px] text-secondary">{square ? COPY.squareHelp : COPY.longEdgeHelp}</p>
+        ) : null}
+        {mixedDimensions ? (
+          <p className="-mt-1 text-[11px] text-secondary">{mixedDimensions}</p>
         ) : null}
 
         <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
@@ -569,9 +596,7 @@ export function ProjectBatchExportReviewDialog({
               options={namingSelectOptions}
               value={draft.namingPattern}
             />
-            {draft.namingPattern === 'sku' ? (
-              <p className="text-[11px] text-secondary">{COPY.skuNamingHelp}</p>
-            ) : null}
+            <p aria-live="polite" className={skuHelp ? 'text-[11px] text-secondary' : 'sr-only'}>{skuHelp}</p>
           </div>
           <div className="grid gap-1">
             <label className="text-[11px] font-medium text-secondary" htmlFor={`${formId}-suffix`}>

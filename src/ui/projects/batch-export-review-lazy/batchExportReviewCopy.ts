@@ -4,7 +4,19 @@ import type {
   BatchExportLongEdgePreset,
   BatchExportNamingPattern,
 } from '@/lib/library/batchExportSettings';
-import { countNoun } from '@/lib/shell/copyFormat';
+import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
+
+interface DimensionBucket {
+  readonly width: number;
+  readonly height: number;
+  readonly count: number;
+}
+
+function noSkuMatches(count: number): string {
+  return count === 1
+    ? 'This photo has no matched SKU or handle.'
+    : `None of these ${countNoun(count, 'photo')} have a matched SKU or handle.`;
+}
 
 export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   title: 'Export Selected Photos',
@@ -52,6 +64,13 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   squareEdgeLabel: 'Square side (px)',
   longEdgeHelp: 'Smaller photos keep their original dimensions without upscaling.',
   squareHelp: 'Centers each photo in a square and pads smaller photos at their original size.',
+  mixedDimensions: (buckets: readonly DimensionBucket[]) => {
+    const sizes = buckets.slice(0, 3).map(({ width, height, count }) =>
+      `${count} at ${dimensionText(width, height)}`);
+    const otherPhotos = buckets.slice(3).reduce((total, bucket) => total + bucket.count, 0);
+    if (otherPhotos > 0) sizes.push(countNoun(otherPhotos, 'photo at another size', 'photos at other sizes'));
+    return ['Full-size exports', ...sizes].join(' · ');
+  },
   qualityLabel: 'Quality',
   qualityValue: (quality: number) => `${quality.toString()}%`,
   losslessNote: 'PNG exports lossless pixels without compression loss.',
@@ -73,6 +92,12 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
     'prefix-seq': 'Custom prefix + sequence — prefix_001.ext',
   } satisfies Record<BatchExportNamingPattern, string>,
   skuNamingHelp: 'Uses each photo’s matched SKU (adding _2, _3 in product list order), or its photo name when unmatched.',
+  skuCoverage: (matched: number, unmatched: number) => matched === 0
+    ? `${noSkuMatches(unmatched)} Export will use photo names.`
+    : `${matched} matched · ${unmatched} will use photo names`,
+  csvSkuCoverage: (matched: number, unmatched: number) => matched === 0
+    ? noSkuMatches(unmatched)
+    : `${matched} of ${countNoun(matched + unmatched, 'photo')} matched to a SKU or handle.`,
   includeExportListLabel: 'Also write a list (CSV) of what was exported',
   includeExportListHelp: 'Includes file name, SKU, and pixel size.',
   prefixLabel: 'Custom prefix',

@@ -186,3 +186,8 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0177 | [Image Sets Share One Approved Allowance](0177-image-sets-share-one-approved-allowance.md) |
 | 0178 | [Prepare Project Photos Off-Thread and Publish in Order](0178-prepare-project-photos-off-thread-and-publish-in-order.md) |
 | 0179 | [Engine v3: One Layer Program and Legacy Loop Deletion](0179-engine-v3-unified-layer-program.md) |
+| 0180 | [Mark Collar Requires Outline Evidence](0180-mark-collar-requires-outline-evidence.md) |
+| 0181 | [Offer Paid Image Generation by Default](0181-paid-image-generation-default.md) |
+| 0182 | [Keep Native Partial Surgical Repair](0182-keep-native-partial-surgical-repair.md) |
+| 0183 | [Prepare Cleans Plain-Corner Vendor Marks](0183-prepare-clean-plain-corner-vendor-marks.md) |
+| 0184 | [Per-Task Container Reuse for Host-Authored Layer Sources](0184-per-task-warm-layer-source-container.md) — draft |

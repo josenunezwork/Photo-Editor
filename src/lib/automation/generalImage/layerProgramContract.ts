@@ -1333,6 +1333,29 @@ function parseRepairOperation(value: Record<string, unknown>): LayerProgramRepai
   return { queries, replacementLayers: Object.freeze(replacementLayers as Layer[]), reframe };
 }
 
+function describeReframeRejection(value: unknown): string {
+  const prefix = 'reframe';
+  if (!isExactDataRecord(value)) return `${prefix} invalid object`;
+  if (value.kind !== 'frame') return `${prefix} invalid`;
+  const required = ['kind', 'width', 'height', 'square', 'margin', 'marginPixels', 'padding'];
+  for (const field of required) if (!Object.hasOwn(value, field)) return `${prefix}.${field} missing`;
+  const v = readExactDataRecord(value, { required, optional: ['subject', 'expand'] });
+  if (!v) return `${prefix} has unknown keys`;
+  for (const field of ['width', 'height'] as const) {
+    if (!safeInt(v[field], 0, MAX_PROJECT_DIMENSION)) return `${prefix}.${field} invalid`;
+  }
+  if (typeof v.square !== 'boolean') return `${prefix}.square invalid`;
+  if (v.margin !== null && !finiteNum(v.margin, 0, 0.49)) return `${prefix}.margin out of range 0..0.49`;
+  if (v.marginPixels !== null && !safeInt(v.marginPixels, 0, MAX_PROJECT_DIMENSION)) return `${prefix}.marginPixels invalid`;
+  if (v.subject != null && !parseMatteExpr(v.subject)) return `${prefix}.subject invalid`;
+  if (v.padding !== 'auto' && v.padding !== 'transparent' && !parseRgb(v.padding)) return `${prefix}.padding invalid`;
+  if (v.expand != null) {
+    if (!parseFrameExpansion(v.expand)) return `${prefix}.expand invalid`;
+    return `${prefix}.expand incompatible with subject, dimensions, square or margins`;
+  }
+  return `${prefix} invalid`;
+}
+
 export function describeLayerProgramReplyRejection(value: unknown): string | null {
   if (!isExactDataRecord(value)) return 'reply must be a plain object';
   if (typeof value.kind !== 'string') return 'kind missing';
@@ -1383,7 +1406,7 @@ export function describeLayerProgramReplyRejection(value: unknown): string | nul
       if (!parseNamedPartQueries(v.queries)) return 'queries invalid';
       const layerErr = describeLayerList('replacementLayers', v.replacementLayers, LIMIT.maxReplacementLayers);
       if (layerErr) return layerErr;
-      if (v.reframe !== null && !parseReframeSpec(v.reframe)) return 'reframe invalid';
+      if (v.reframe !== null && !parseReframeSpec(v.reframe)) return describeReframeRejection(v.reframe);
       return null;
     }
     case 'layer-program-repair-findings': {
@@ -1406,7 +1429,7 @@ export function describeLayerProgramReplyRejection(value: unknown): string | nul
           if (!parseNamedPartQueries(op.queries)) return `decisions[${i}].operation.queries invalid`;
           const layerErr = describeLayerList(`decisions[${i}].operation.replacementLayers`, op.replacementLayers, LIMIT.maxReplacementLayers);
           if (layerErr) return layerErr;
-          if (op.reframe !== null && !parseReframeSpec(op.reframe)) return `decisions[${i}].operation.reframe invalid`;
+          if (op.reframe !== null && !parseReframeSpec(op.reframe)) return `decisions[${i}].operation.${describeReframeRejection(op.reframe)}`;
         } else {
           return `decisions[${i}].decision invalid`;
         }
@@ -1421,7 +1444,7 @@ export function describeLayerProgramReplyRejection(value: unknown): string | nul
       if (!parseNamedPartQueries(v.queries)) return 'queries invalid';
       const preErr = describeLayerList('pre', v.pre, LIMIT.maxPreLayers);
       if (preErr) return preErr;
-      if (v.reframe !== null && !parseReframeSpec(v.reframe)) return 'reframe invalid';
+      if (v.reframe !== null && !parseReframeSpec(v.reframe)) return describeReframeRejection(v.reframe);
       return describeLayerList('post', v.post, LIMIT.maxPostLayers);
     }
     case 'layer-program-diff': {
@@ -1434,7 +1457,7 @@ export function describeLayerProgramReplyRejection(value: unknown): string | nul
       if (!parseNamedPartQueries(v.queries)) return 'queries invalid';
       const preErr = describeLayerList('upsertPre', v.upsertPre, LIMIT.maxPreLayers);
       if (preErr) return preErr;
-      if (v.reframe !== null && !parseReframeSpec(v.reframe)) return 'reframe invalid';
+      if (v.reframe !== null && !parseReframeSpec(v.reframe)) return describeReframeRejection(v.reframe);
       return describeLayerList('upsertPost', v.upsertPost, LIMIT.maxPostLayers);
     }
     default:

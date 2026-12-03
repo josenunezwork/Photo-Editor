@@ -1,4 +1,4 @@
-# ADR 0182 — Prepare Cleans Plain-Corner Vendor Marks
+# ADR 0183 — Prepare Cleans Plain-Corner Vendor Marks
 
 Status — Accepted. Decided by the planning session under the owner's delegation on 2026-12-02. Amends the hold added in commit c083c0a42 (hold catalogue releases with source marks or overlay text).
 

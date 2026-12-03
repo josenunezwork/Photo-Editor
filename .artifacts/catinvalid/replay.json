@@ -1,0 +1,95 @@
+{
+  "baseline": "bdaa4cb977f34e02ba90eeae20141ea9869e4f7e",
+  "tasks": 10,
+  "savedPrograms": 17,
+  "candidateAdmissionCalls": 34,
+  "rejectedValidCases": 0,
+  "byteIdentical": true,
+  "rows": [
+    {
+      "task": "C02-d6e0bfc55d457a0a",
+      "file": "runs/C02-d6e0bfc55d457a0a/programs/1.json",
+      "sha256": "8868d284bb83ba9e70307860051f477c4028143349f51115a435cf29c3a25133"
+    },
+    {
+      "task": "R02",
+      "file": "runs/R02/programs/1.json",
+      "sha256": "3b90656d96fc5fe67e90f18349ca44468d85cb0f686d5c3c1de924d5811e79de"
+    },
+    {
+      "task": "R02",
+      "file": "runs/R02/programs/5.json",
+      "sha256": "0f7bbe9c53901b75626b8931f4023f66dea32d53102e7aec38c707decf239b5e"
+    },
+    {
+      "task": "C01-b225078b27f99a85",
+      "file": "runs/C01-b225078b27f99a85/programs/1.json",
+      "sha256": "98c88957f8df9373bb712d27ac701a7754e37caa4ba7f1d76e4f48b7b79ac6c9"
+    },
+    {
+      "task": "C01-b225078b27f99a85",
+      "file": "runs/C01-b225078b27f99a85/programs/7.json",
+      "sha256": "503bfb672c799032eb6b88b89cb93a415b8062ef8b96b6e051ee17e19f96f602"
+    },
+    {
+      "task": "C06-7057d29c76aa2d5d",
+      "file": "runs/C06-7057d29c76aa2d5d/programs/1.json",
+      "sha256": "cde72f5be8a6a905f1d3941fd9d0a08b25d55b4e1e4bf0244fd94c95a17de998"
+    },
+    {
+      "task": "C06-7057d29c76aa2d5d",
+      "file": "runs/C06-7057d29c76aa2d5d/programs/9.json",
+      "sha256": "07b8eb9af1990fc5d19f8dcda899624d93993ed63ab631a33d97d85c7e8cb89e"
+    },
+    {
+      "task": "A01",
+      "file": "runs/A01/programs/1.json",
+      "sha256": "f123025da53f642a23f7294b889f09c49e466a29801d70bb7810afddf0c88301"
+    },
+    {
+      "task": "A01",
+      "file": "runs/A01/programs/3.json",
+      "sha256": "17911f3eb970b863ab04e52522badd358e8eca6b72aa731479b22071096ef5d5"
+    },
+    {
+      "task": "A02",
+      "file": "runs/A02/programs/1.json",
+      "sha256": "7c87ddcc8c7cac8325f341c528e3ebcaf23fed224bffa8fad9c3f13ddc50b39e"
+    },
+    {
+      "task": "A03",
+      "file": "runs/A03/programs/1.json",
+      "sha256": "77053b289ff5e679de5787fd9a4536421a2808d8977c19566b9af1bada5b7063"
+    },
+    {
+      "task": "A03",
+      "file": "runs/A03/programs/4.json",
+      "sha256": "7dd278f9e517f3755ff1452c07ee3be6c958d6a86103d330da401aa7fb1bac93"
+    },
+    {
+      "task": "P01",
+      "file": "runs/P01/programs/1.json",
+      "sha256": "bb9bcf2a655a460d8d613d1113ba25b9368f94b70257c5c920ee99fde865d164"
+    },
+    {
+      "task": "P02",
+      "file": "runs/P02/programs/1.json",
+      "sha256": "9e21878d5a7f3fe9e640cf8966d78b079a729a5409f234be45aebba70e0480ac"
+    },
+    {
+      "task": "P02",
+      "file": "runs/P02/programs/4.json",
+      "sha256": "1dc7ae41445b02e0d3f9a174593b0081fe8182d236fcd75634a03a83cac794ad"
+    },
+    {
+      "task": "P03",
+      "file": "runs/P03/programs/1.json",
+      "sha256": "ab0dc73f3fd5bd8d22fa716f9c9309f45621cbc2d0d4dd1464f86417c6d54cc8"
+    },
+    {
+      "task": "P03",
+      "file": "runs/P03/programs/6.json",
+      "sha256": "3cba7dc160852c532f364c661e8e7f8bcf686cdf6d121a63e3f02737958cc39e"
+    }
+  ]
+}

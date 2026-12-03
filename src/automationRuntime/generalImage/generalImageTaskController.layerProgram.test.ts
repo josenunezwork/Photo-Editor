@@ -1,5 +1,5 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
-import { GeneralImageImageServiceError } from '@/lib/automation/generalImage/errors';
+import { GeneralImageImageServiceError, GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import type { LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramContract';
 import type { Doubt, PartAtlas, ReframeSpec, RunSourceFn, Verdict } from '@/lib/automation/generalImage/layerProgramTypes';
 import * as framingRaster from '@/lib/automation/generalImage/framingRaster';
@@ -55,6 +55,27 @@ it('packs source, previous draft and repair once each at 1:1', async () => {
 });
 
 describe('generalImageTaskController LayerProgram integration', () => {
+  it('reports invalid first proposals as invalid-proposal without publishing', async () => {
+    const size = { width: 64, height: 64 };
+    const scene: LayerProgramWireScene = { native: size, working: size, backdrop: 'plain', subject: null,
+      tilt: null, corners: [], logoReference: false, upscale: false, parts: [] };
+    const atlas: PartAtlas = { nativeSize: size, workingSize: size, getMask: () => null,
+      isReliable: () => false, listPicks: () => [], listParts: () => [] };
+    const propose = vi.fn<GeneralImageWorkerPort['propose']>(async () => { throw new GeneralImageModelTurnError('invalid-proposal'); });
+    const publish = vi.fn();
+    const controller = createGeneralImageTaskController({
+      status: async () => ({ ...candidateFixtureStatus, layerProgram: true }), propose,
+      experiment: vi.fn(), imageEdit: vi.fn(), cancel: vi.fn(async () => {}),
+    }, { capture: vi.fn(), publish }, { layerProgramHooks: { buildSceneAndAtlas: () => ({ scene, atlas }) } });
+    onTestFinished(() => controller.dispose());
+    await controller.start({ goal: 'Remove the badge and center the product.', requireInitialPlan: true, assets: [makeSourceAsset(64, 64)],
+      binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: 'source-key',
+      sharePreviews: true, maxImageCostMicros: 0, maxModelCostMicros: 400_000 });
+    expect(propose, JSON.stringify(controller.getSnapshot())).toHaveBeenCalledOnce();
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'failed', terminalReason: 'invalid-proposal' });
+    expect(publish).not.toHaveBeenCalled();
+  });
+
   it.each([
     { edit: 'global tone', failures: ['person-identity'], measured: [], delivered: true },
     { edit: 'global tone', failures: [], measured: [], delivered: true },

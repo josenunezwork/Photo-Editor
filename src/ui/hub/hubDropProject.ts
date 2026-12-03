@@ -1,4 +1,6 @@
+import { MAX_LIBRARY_PROJECT_DOCUMENTS } from '@/lib/library/libraryDb';
 import { availableProjectName, reserveProjectName } from '@/lib/library/projectNames';
+import { DIRECTORY_SCAN_MAX_DEPTH, DIRECTORY_SCAN_MAX_FILES, PROJECT_DIRECTORY_SCAN_MAX_DEPTH } from '@/lib/platform/fsAccess';
 
 /**
  * Several photos dropped on the open Project Hub become one new project instead of one editor tab each.
@@ -10,6 +12,13 @@ import { availableProjectName, reserveProjectName } from '@/lib/library/projectN
 export const DROP_PROJECT_MIN_PHOTOS = 2;
 
 const PHOTO_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.webp'] as const;
+
+/** Choose scan bounds at the drop, before the folder's contents determine the route. */
+export function dropFolderScanOptions(hubOpenAtDrop: boolean) {
+  return hubOpenAtDrop
+    ? { maxDepth: PROJECT_DIRECTORY_SCAN_MAX_DEPTH, maxFiles: MAX_LIBRARY_PROJECT_DOCUMENTS }
+    : { maxDepth: DIRECTORY_SCAN_MAX_DEPTH, maxFiles: DIRECTORY_SCAN_MAX_FILES };
+}
 
 /**
  * A flat photo the project import reads as a raster. Layered documents (PSD, OpenRaster, GIMPshop

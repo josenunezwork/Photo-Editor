@@ -76,6 +76,19 @@ function makeRequest(
 }
 
 describe('modelContract LayerProgram integration', () => {
+  it('names a rejected frame field without retaining the proposed value', () => {
+    const request = makeRequest({ mode: 'plan', scene, refusedRungs: [] });
+    const answer = { proposal: {
+      kind: 'layer-program-plan', queries: [], pre: [], post: [], summary: 'Frame the product.',
+      intent: [{ id: 'frame', layerId: 'reframe', say: 'Frame the product.' }],
+      reframe: { kind: 'frame', width: 0, height: 0, square: true,
+        margin: 'data:image/png;base64,PRIVATE', marginPixels: null, padding: 'auto' },
+    } };
+    expect(() => validateGeneralImageModelProposal(answer, request)).toThrow(expect.objectContaining({
+      reason: 'invalid-proposal', diagnostic: { path: 'proposal.reframe.margin', reason: 'invalid-value' },
+    }));
+  });
+
   it('advertises and admits a deterministic studio shadow without an image service', () => {
     const request = makeRequest({ mode: 'plan', scene, refusedRungs: [] }, {
       goal: 'Give the product a soft studio shadow.', previews: [],

@@ -262,6 +262,7 @@ describe('Codex CLI planner/critic backend with injected process results', () =>
       .mockResolvedValueOnce(success(stream(finish)));
     const result = await backend().propose(request, signal());
     expect(result.proposal).toEqual(finish.proposal);
+    expect(result.receipt).toMatchObject({ proposalDiagnostics: [{ path: 'proposal', reason: 'invalid-structure' }] });
     expect(runCodexCliProcess).toHaveBeenCalledTimes(2);
     const firstPrompt = vi.mocked(runCodexCliProcess).mock.calls[0]![0].prompt;
     const retryPrompt = vi.mocked(runCodexCliProcess).mock.calls[1]![0].prompt;
@@ -270,6 +271,49 @@ describe('Codex CLI planner/critic backend with injected process results', () =>
     expect(firstPrompt).not.toContain('finish proposal does not parse');
     expect(retryPrompt).toContain('finish proposal does not parse');
   });
+  it.each([
+    {
+      name: 'fixed square and subject with expansion',
+      rejected: { width: 1000, height: 1000, square: true, margin: null, marginPixels: null,
+        subject: { pick: 1 }, expand: { left: 128, top: 137, right: 134, bottom: 125 } },
+      repaired: { width: 0, height: 0, square: true, margin: 0.12, marginPixels: 0, subject: { pick: 1 }, expand: null },
+    },
+    {
+      name: 'square switch with explicit expansion',
+      rejected: { width: 0, height: 0, square: true, margin: null, marginPixels: null,
+        subject: null, expand: { left: 87, top: 82, right: 87, bottom: 92 } },
+      repaired: { width: 0, height: 0, square: false, margin: null, marginPixels: null,
+        subject: null, expand: { left: 87, top: 82, right: 87, bottom: 92 } },
+    },
+  ])('replays the captured first-turn frame conflict: $name', async ({ rejected, repaired }) => {
+    const size = { width: 1000, height: 1000 };
+    const frameRequest: GeneralImageModelRequest = {
+      ...request, planAllowed: false, goal: 'Center the product in a square frame while retaining its logo.',
+      assets: [{ ...request.assets[0]!, ...size }],
+      layerProgram: { mode: 'plan', refusedRungs: [], scene: {
+        native: size, working: size, backdrop: 'plain', subject: { x: 200, y: 50, width: 500, height: 850 },
+        tilt: null, corners: ['bottom-right'], logoReference: false, upscale: false,
+        parts: [{ pick: 1, id: 'subject', kind: 'product', label: 'Product', reliable: true,
+          box: { left: 2000, top: 500, right: 7000, bottom: 9000 } }],
+      } },
+    };
+    const plan = (frame: typeof rejected | typeof repaired) => ({ proposal: {
+      kind: 'layer-program-plan', queries: [], pre: [], post: [], summary: frameRequest.goal,
+      intent: [{ id: 'frame', layerId: 'reframe', say: frameRequest.goal }],
+      reframe: { kind: 'frame', ...frame, padding: [255, 255, 255] },
+    } });
+    vi.mocked(runCodexCliProcess).mockResolvedValueOnce(success(stream(plan(rejected))))
+      .mockResolvedValueOnce(success(stream(plan(repaired))));
+    const result = await backend().propose(frameRequest, signal());
+    expect(runCodexCliProcess).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(runCodexCliProcess).mock.calls[1]![0].prompt)
+      .toContain('reframe.expand incompatible with subject, dimensions, square or margins');
+    expect(result.proposal.kind).toBe('layer-program-plan');
+    expect(result.receipt.proposalDiagnostics).toEqual([{ path: 'proposal.reframe.expand', reason: 'incompatible-fields' }]);
+    expect(parseGeneralImageModelReceipt(result.receipt)).toEqual(result.receipt);
+    expect(result.receipt.usage?.estimatedCostMicros).toBe(0);
+  });
+
   it('asks the planner to move a rejected studio shadow before framing and admits that retry', async () => {
     const size = { width: 101, height: 107 };
     const studioRequest: GeneralImageModelRequest = {
@@ -298,6 +342,15 @@ describe('Codex CLI planner/critic backend with injected process results', () =>
     expect(vi.mocked(runCodexCliProcess).mock.calls[1]![0].prompt)
       .toMatch(/studio-shadow.*before reframe.*\bpre\b/);
   });
+  it('retains the first rejection when its repair process fails before admission', async () => {
+    vi.mocked(runCodexCliProcess)
+      .mockResolvedValueOnce(success(stream({ proposal: { ...finish.proposal, summary: '' } })))
+      .mockResolvedValueOnce({ stdout: new Uint8Array(), lastMessage: new Uint8Array(), receipt: { ...processReceipt, exitCode: 1 } });
+    await expect(backend().propose(request, signal())).rejects.toMatchObject({ reason: 'provider-refused',
+      receipt: { proposalDiagnostics: [{ path: 'proposal', reason: 'invalid-structure' }] } });
+    expect(runCodexCliProcess).toHaveBeenCalledTimes(2);
+  });
+
   it('returns a repairable shared-validator refusal with the turn receipt after the invalid-proposal retry also fails', async () => {
     const invalid = success(stream({ proposal: { ...finish.proposal, summary: '' } }));
     vi.mocked(runCodexCliProcess).mockResolvedValueOnce(invalid).mockResolvedValueOnce(invalid);
