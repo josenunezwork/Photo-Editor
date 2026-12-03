@@ -1,5 +1,6 @@
 import { expect, it, onTestFinished, vi } from 'vitest';
 import type { Layer, LayerProgram, NamedPartQuery } from '@/lib/automation/generalImage/layerProgramTypes';
+import { SourceUnavailableError } from '@/lib/automation/generalImage/sources';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { buildTier0SceneModel } from '@/lib/automation/generalImage/sceneModel';
 import type { PaidRescueTraceEvent } from '@/lib/automation/generalImage/types';
@@ -262,22 +263,59 @@ it('keeps the checked recipe fallback identical with tracing enabled', async () 
   expect(await replay(true)).toEqual(await replay(false));
 });
 
+it.each(['donor', 'after-unmix-refusal', 'blended'] as const)(
+  'matches single-layer evidence and ranking for %s', async mode => {
+    const f = createFixture('single');
+    const events: PaidRescueTraceEvent[] = [];
+    const rankLayerCandidates = vi.fn(f.flowInput.rankLayerCandidates!);
+    await runLayerProgramFlow({ ...f.flowInput, rankLayerCandidates, onPaidRescueTrace: event => events.push(event),
+      propose: async (...args) => {
+        const reply = await f.flowInput.propose(...args);
+        if (reply?.kind !== 'layer-program-plan') return reply;
+        const layer = patch('s1');
+        return { ...reply, pre: [mode === 'donor' ? { ...layer, source: { inpaint: 'donor' } }
+          : mode === 'blended' ? { ...layer, blend: { grainMatch: true } } : layer] };
+      },
+      runSource: (source, ...args) => {
+        if (mode === 'after-unmix-refusal' && 'op' in source && source.op === 'remove-mark') {
+          throw new SourceUnavailableError('op:remove-mark', 'Unmix refused in the fixture.');
+        }
+        return f.flowInput.runSource!(source, ...args);
+      },
+    });
+    const shouldCompare = mode !== 'donor';
+    const prerequisite = events.find(event => event.kind === 'prerequisites');
+    expect(prerequisite?.layers[0]?.membershipSingle).toBe(shouldCompare ? 'member' : 'removal-not-member');
+    expect(events.find(event => event.kind === 'comparison')).toMatchObject({ removalEvidence: shouldCompare, unionEvidence: false });
+    expect(f.dispatch).toHaveBeenCalledTimes(shouldCompare ? 1 : 0);
+    expect(rankLayerCandidates.mock.calls.length > 0).toBe(shouldCompare);
+  },
+);
+
+const unionCandidate = patch('s2');
+const donorCandidate = { ...unionCandidate, source: { inpaint: 'donor' } } as const;
 it.each([
-  [{ op: 'remove-mark', params: {} }, false, {}, true],
-  [{ inpaint: 'donor' }, false, {}, false],
-  [{ inpaint: 'donor' }, true, {}, true],
-  [{ inpaint: 'donor' }, true, { over: 's1' }, false],
-  [{ op: 'remove-mark', params: {} }, false, { blend: { grainMatch: true } }, false],
-  [{ op: 'studio-shadow', params: {} }, false, {}, false],
-  [{ fill: [135, 135, 135] }, false, {}, false],
-] as const)('matches the union filter on executed footprints (%#)', async (source, attempted, options, included) => {
-  const f = createFixture();
-  await runLayerProgramFlow(f.flowInput);
-  if (!f.local) throw new Error('Expected local execution');
-  const layers = [patch('s1'), { ...patch('s2'), ...options, source }, patch('s3')];
-  const attemptedRemovalUnmix = new Set(attempted ? ['s2'] : []);
-  const actual = buildUnionRemovalTriggerData({ layers, execution: f.local, workingSource: f.source,
-    atlas: f.flowInput.atlas, section: 'pre', attemptedRemovalUnmix });
-  expect(actual?.memberLayerIds.includes('s2') ?? false).toBe(included);
-  expect(classifyPaidRescueMembership(layers[1]!, attemptedRemovalUnmix, 'union') === 'member').toBe(included);
-});
+  [unionCandidate, false, true],
+  [donorCandidate, false, false],
+  [donorCandidate, true, true],
+  [{ ...donorCandidate, over: 's1' }, false, false],
+  [{ ...donorCandidate, over: 's1' }, true, false],
+  [{ ...unionCandidate, blend: { grainMatch: true } }, false, false],
+  [{ ...unionCandidate, source: { op: 'studio-shadow', params: {} } }, false, false],
+  [{ ...unionCandidate, source: { fill: [135, 135, 135] } }, false, false],
+  [{ id: 's2', kind: 'adjust', where: unionCandidate.where, node: { type: 'exposure', params: {} } }, false, false],
+  [{ ...unionCandidate, where: { part: 'frame-extension' } }, true, false],
+  [{ ...unionCandidate, source: { op: 'remove-corner-mark', params: {} } }, false, true],
+] as const satisfies readonly (readonly [Layer, boolean, boolean])[])(
+  'matches the union filter on executed footprints (%#)', async (layer, attempted, included) => {
+    const f = createFixture();
+    await runLayerProgramFlow(f.flowInput);
+    if (!f.local) throw new Error('Expected local execution');
+    const layers = [patch('s1'), layer, patch('s3')];
+    const attemptedRemovalUnmix = new Set(attempted ? ['s2'] : []);
+    const actual = buildUnionRemovalTriggerData({ layers, execution: f.local, workingSource: f.source,
+      atlas: f.flowInput.atlas, section: 'pre', attemptedRemovalUnmix });
+    expect(actual?.memberLayerIds.includes('s2') ?? false).toBe(included);
+    expect(classifyPaidRescueMembership(layer, attemptedRemovalUnmix, 'union') === 'member').toBe(included);
+  },
+);
