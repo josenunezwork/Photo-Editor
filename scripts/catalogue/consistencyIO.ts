@@ -5,7 +5,7 @@ import { isRecord } from '@/lib/guards';
 import { mixedToneGroups, subjectToneGroup } from '@/lib/marketplace/toneMatch';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { distinctToneCaptures, toneReferenceCounts } from '@/lib/marketplace/toneMatch';
-import { decodeSource } from '../marketplaceBatch/decode';
+import { decodeSource, decodeSourceSrgb } from '../marketplaceBatch/decode';
 import { consistencyBackdropTarget, correct, cutout, findings, measure, setTarget, summarizeMeasurements, thumbnail, validatePolicy, type ConsistencyPolicy, type Measurement, type SetTarget } from './consistency';
 import { countNewClipping, planAnchorToneMatch, productToneGroup, type AnchorToneAdjustment, type ToneAnchorEvidence, type ToneScope, type ToneTarget } from './toneMatch';
 import { hardwareToneReceipt, isAnchorEvidence, measureHardwareTone, NO_HARDWARE_EVIDENCE, renderHardwareTone } from './hardwareTone';
@@ -39,7 +39,7 @@ type WorkerResult = { result: WorkResult; files: { path: string; bytes: Uint8Arr
 export async function worker(work: Work): Promise<WorkerResult> {
   const start = performance.now(), bytes = await batchRead(work.source), sha256 = hash(bytes);
   if (work.expectedHash && sha256 !== work.expectedHash) throw new Error('Source hash changed since report');
-  const decoded = decodeSource(bytes);
+  const decoded = await decodeSourceSrgb(bytes);
   if (!decoded.ok) throw new Error(decoded.reason);
   const source = decoded.source, matte = cutout(source);
   const includeGroundline = work.spec?.framing.baseline !== undefined;
@@ -241,6 +241,12 @@ function comparableTargets(rows: readonly SourceRow[], sets: Record<string, SetT
   return { targets, mixed, eligiblePairs };
 }
 
+function targetOptionsForProduct(product: string, scope?: ToneScope) {
+  return scope === 'product-groups' && product.startsWith('folder:')
+    ? { exposureEvidence: 'required' as const }
+    : undefined;
+}
+
 export async function reportCatalogue(inputPath: string, outPath: string, policy: ConsistencyPolicy, toneScope: ToneScope = 'product-groups', hardware = false, resume = false, comparableViewsPath?: string,
   presentation?: { source: string; spec: PresentationSpec; evidence: HeroSpecReport }) {
   validatePolicy(policy, !!presentation);
@@ -289,7 +295,8 @@ export async function reportCatalogue(inputPath: string, outPath: string, policy
       const captures = rows.map(row => ({ ...row, id: row.path }));
       const measured = captures.flatMap(row => row.measurement ? [{ ...row, measurement: row.measurement }] : []);
       const sets: Record<string, SetTarget> = Object.fromEntries([...new Set(rows.map(r => r.product))].map(product => [product,
-        setTarget(distinctToneCaptures(measured.filter(row => row.product === product)).map(row => row.measurement), toneScope)]));
+        setTarget(distinctToneCaptures(measured.filter(row => row.product === product)).map(row => row.measurement),
+          toneScope, targetOptionsForProduct(product, toneScope))]));
       const { targets, mixed, eligiblePairs } = comparableTargets(rows, sets);
       for (const product of mixed) sets[product] = { ...sets[product]!, exposure: null };
       const backdropTarget = !hardware && toneScope === 'product-groups'
@@ -370,6 +377,7 @@ function parseReport(value: unknown): Report {
     if (value.comparableViewsSchema && typeof row.comparableView === 'string' && !approval) throw new Error('Missing comparable view approval');
     const target = value.sets[row.product];
     if (!isRecord(target) || !Number.isSafeInteger(target.images) || Number(target.images) < 0 || (target.exposure !== null && (typeof target.exposure !== 'number' || !Number.isFinite(target.exposure) || target.exposure < -16 || target.exposure > 0))) throw new Error('Invalid set target');
+    if (target.exposureReason !== undefined && typeof target.exposureReason !== 'string') throw new Error('Invalid exposure reason');
     if (target.whiteBalance !== null && (!Array.isArray(target.whiteBalance) || target.whiteBalance.length !== 2 || target.whiteBalance.some(value => typeof value !== 'number' || !Number.isFinite(value) || Math.abs(value) > 2))) throw new Error('Invalid white balance target');
     if (target.frameExposure !== undefined && target.frameExposure !== null && (typeof target.frameExposure !== 'number' || !Number.isFinite(target.frameExposure) || target.frameExposure < -16 || target.frameExposure > 0)) throw new Error('Invalid frame exposure target');
     if (target.frameImages !== undefined && (!Number.isSafeInteger(target.frameImages) || Number(target.frameImages) < 0)) throw new Error('Invalid frame image count');
@@ -415,7 +423,8 @@ export async function fixCatalogue(reportPath: string, outPath: string, resume =
     const measured = report.rows.flatMap(row => row.measurement ? [{ id: row.path, ...row, measurement: row.measurement }] : []);
     for (const product of new Set(report.rows.filter(row => stale.has(row.path)).map(row => row.product))) {
       report.sets[product] = {
-        ...setTarget(distinctToneCaptures(measured.filter(row => row.product === product)).map(row => row.measurement), report.toneScope),
+        ...setTarget(distinctToneCaptures(measured.filter(row => row.product === product)).map(row => row.measurement),
+          report.toneScope, targetOptionsForProduct(product, report.toneScope)),
         exposure: null,
       };
     }

@@ -127,9 +127,9 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
     equivalent: '2138eed5bff13dcfe9e127cf24762bba18ddff803431f7d778cc997768952f0b',
   }],
   ['src/lib/marketplace/toneMatch.ts', {
-    // Qualified unlabelled samples still match the correction and raster digests in toneMatch.test.ts.
+    // Look-facing exports retain their qualified behaviour. toneMatch.test.ts pins correction and raster digests.
     qualified: '186162d8f02afd0bcb5ad1d554d7a64d79e52fae8c299ed367b91803fe243eb9',
-    equivalent: '28aa5b2f39cca9be8f896267c43f5592649e4f0209544dc6a56601aa5826e1fd',
+    equivalent: '9e1f280eeac7c59f8b611425f4b4b747f5f08f5f928ea04a74225e2a59def9d1',
   }],
   ['src/lib/marketplace/plainBackgroundCutout.ts', {
     // Studio illumination adds separate fit and verification helpers without changing the qualified cutout.

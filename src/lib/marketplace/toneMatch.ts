@@ -6,6 +6,8 @@ type Rgb = readonly [number, number, number];
 export type ToneScope = 'product-groups' | 'whole-set';
 export const TONE_KEPT_NO_PEERS = 'tone kept: no comparable photos';
 export const CLIPPED_BACKDROP = 'backdrop kept: clipped white carries no colour cast';
+export const TONE_KEPT_FOLDER_UNVERIFIED =
+  'tone kept: folder not confirmed as one product and clipped white backdrops give no exposure evidence; use SKU file names, --comparable-views or --tone-anchors=hardware';
 
 /** A directory is a product label when supplied relative to the catalogue root. */
 export function productToneGroup(path: string): string | null {
@@ -109,6 +111,7 @@ type ToneBounds = {
   readonly maxWbGainDelta?: number;
   readonly matchWhiteBalance?: boolean;
   readonly scope?: ToneScope;
+  readonly onFolderAbstain?: (groupId: string) => void;
 };
 
 export interface ToneShaderControls {
@@ -387,9 +390,15 @@ export function planSetToneMatch(samples: readonly ProductToneSample[], bounds: 
   const eligible = samples.filter(sample => !sample.excludeFromTargets);
   const backdropRefs = distinctToneCaptures(eligible.filter(sample => sample.neutralSource === 'backdrop' && sample.backdropRgb));
   const subjectRefs = new Map<string, ProductToneSample[]>();
-  for (const sample of eligible) {
+  const foldersWithEvidence = new Set<string>();
+  for (const sample of samples) {
     const key = subjectToneGroup(sample, mixed);
-    if (!key || sample.includeInSetMedian === false || !lightable(sample)) continue;
+    if (!key) continue;
+    const hasSubject = lightable(sample);
+    if (key.startsWith('folder:') && (sample.neutralSource === 'backdrop' || (hasSubject && sample.clippedBackdrop !== true))) {
+      foldersWithEvidence.add(key);
+    }
+    if (sample.excludeFromTargets || sample.includeInSetMedian === false || !hasSubject) continue;
     const group = subjectRefs.get(key) ?? [];
     group.push(sample);
     subjectRefs.set(key, group);
@@ -397,6 +406,7 @@ export function planSetToneMatch(samples: readonly ProductToneSample[], bounds: 
 
   const groups = new Map<string, ToneTarget>();
   const groupNeutrals = new Map<string, Rgb>();
+  const unverifiedFolders = new Set<string>();
   for (const [id, rows] of subjectRefs) {
     const group = distinctToneCaptures(rows);
     if (group.length < 2) continue;
@@ -408,6 +418,10 @@ export function planSetToneMatch(samples: readonly ProductToneSample[], bounds: 
       targetNeutralPoint: neutral ?? identityGains(),
       referenceCount: group.length,
     });
+    if (id.startsWith('folder:') && !foldersWithEvidence.has(id)) {
+      unverifiedFolders.add(id);
+      bounds.onFolderAbstain?.(id);
+    }
   }
 
   const backdropTarget = backdropToneTarget(backdropRefs.map(sample => sample.backdropRgb!));
@@ -415,7 +429,9 @@ export function planSetToneMatch(samples: readonly ProductToneSample[], bounds: 
   for (const sample of samples) {
     const key = subjectToneGroup(sample, mixed);
     const group = key ? groups.get(key) : null;
-    const matchSubject = group?.targetLuminance != null && lightable(sample);
+    const hasPeerGroup = group?.targetLuminance != null && lightable(sample);
+    const unverifiedFolder = hasPeerGroup && key !== null && unverifiedFolders.has(key);
+    const matchSubject = hasPeerGroup && !unverifiedFolder;
     const subject = matchSubject
       ? planCorrection(sample.subjectLuminance!, group.targetLuminance!, sample.subjectNeutralPoint ?? null, groupNeutrals.get(key!) ?? null, bounds)
       : { exposureEv: 0, wbGains: identityGains(), identity: true };
@@ -423,7 +439,8 @@ export function planSetToneMatch(samples: readonly ProductToneSample[], bounds: 
       ? planBackdropToneCorrection(sample.backdropRgb, backdropTarget, bounds)
       : undefined;
     const notes: string[] = [];
-    if (!matchSubject) notes.push(TONE_KEPT_NO_PEERS);
+    if (unverifiedFolder) notes.push(TONE_KEPT_FOLDER_UNVERIFIED);
+    else if (!matchSubject) notes.push(TONE_KEPT_NO_PEERS);
     if (sample.clippedBackdrop) notes.push(CLIPPED_BACKDROP);
     adjustments.set(sample.id, { id: sample.id, ...subject, regional: true, ...(backdrop ? { backdrop } : {}), notes });
   }
