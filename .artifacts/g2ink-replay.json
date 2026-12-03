@@ -1,0 +1,2168 @@
+{
+  "base": "38e122b7375899c2ce09edd4f81f98810c90f07a",
+  "implementation": "e0680ef01",
+  "verdict": "blocked",
+  "paidCalls": 0,
+  "workerMiB": 512,
+  "cpus": 1,
+  "replay": {
+    "saved": 134,
+    "refused": 44,
+    "groups": {
+      "C03": {
+        "calls": 4,
+        "changedCalls": 4,
+        "red35Before": 6874,
+        "red35After": 5164,
+        "protectedBefore": 5831,
+        "protectedAfter": 4121,
+        "savedMethodMismatch": 0
+      },
+      "C04": {
+        "calls": 6,
+        "changedCalls": 5,
+        "red35Before": 6984,
+        "red35After": 2419,
+        "protectedBefore": 5663,
+        "protectedAfter": 1096,
+        "savedMethodMismatch": 0
+      },
+      "C05": {
+        "calls": 7,
+        "changedCalls": 7,
+        "red35Before": 15782,
+        "red35After": 3011,
+        "protectedBefore": 14020,
+        "protectedAfter": 1249,
+        "savedMethodMismatch": 0
+      },
+      "C06": {
+        "calls": 39,
+        "changedCalls": 18,
+        "red35Before": 709,
+        "red35After": 90,
+        "protectedBefore": 619,
+        "protectedAfter": 0,
+        "savedMethodMismatch": 0
+      },
+      "C07": {
+        "calls": 37,
+        "changedCalls": 2,
+        "red35Before": 54,
+        "red35After": 0,
+        "protectedBefore": 54,
+        "protectedAfter": 0,
+        "savedMethodMismatch": 0
+      },
+      "C09": {
+        "calls": 17,
+        "changedCalls": 0,
+        "red35Before": 185,
+        "red35After": 185,
+        "protectedBefore": 0,
+        "protectedAfter": 0,
+        "savedMethodMismatch": 0
+      },
+      "C10": {
+        "calls": 24,
+        "changedCalls": 0,
+        "red35Before": 0,
+        "red35After": 0,
+        "protectedBefore": 0,
+        "protectedAfter": 0,
+        "savedMethodMismatch": 0
+      }
+    },
+    "outside": [],
+    "worse": [],
+    "changedWithSameRed": [],
+    "refusalRecovered": [
+      {
+        "key": "B1-C06-10",
+        "window": [
+          348,
+          496,
+          379,
+          202
+        ],
+        "cropMatch": 0.978408526868518,
+        "mae": 1.503,
+        "sec": 1.3449
+      },
+      {
+        "key": "B1-C06-13",
+        "window": [
+          348,
+          496,
+          379,
+          202
+        ],
+        "cropMatch": 0.978408526868518,
+        "mae": 1.503,
+        "sec": 1.4192
+      },
+      {
+        "key": "B1-C07-1",
+        "window": [
+          284,
+          179,
+          442,
+          215
+        ],
+        "cropMatch": 1.0,
+        "mae": 2.377,
+        "sec": 2.8588
+      },
+      {
+        "key": "B1-C07-4",
+        "window": [
+          284,
+          179,
+          442,
+          215
+        ],
+        "cropMatch": 1.0,
+        "mae": 2.377,
+        "sec": 2.0694
+      },
+      {
+        "key": "B1-C07-5",
+        "window": [
+          284,
+          179,
+          442,
+          215
+        ],
+        "cropMatch": 1.0,
+        "mae": 2.377,
+        "sec": 1.5481
+      },
+      {
+        "key": "B1-C07-6",
+        "window": [
+          284,
+          179,
+          442,
+          215
+        ],
+        "cropMatch": 1.0,
+        "mae": 2.377,
+        "sec": 1.5198
+      },
+      {
+        "key": "B2-C06-10",
+        "window": [
+          342,
+          492,
+          393,
+          208
+        ],
+        "cropMatch": 0.9311631434723038,
+        "mae": 1.509,
+        "sec": 3.6754
+      },
+      {
+        "key": "B2-C06-13",
+        "window": [
+          342,
+          492,
+          393,
+          208
+        ],
+        "cropMatch": 0.9311631434723038,
+        "mae": 1.509,
+        "sec": 5.0678
+      },
+      {
+        "key": "B2-C07-1",
+        "window": [
+          283,
+          181,
+          442,
+          213
+        ],
+        "cropMatch": 1.0,
+        "mae": 2.377,
+        "sec": 4.3902
+      },
+      {
+        "key": "B2-C07-4",
+        "window": [
+          283,
+          181,
+          442,
+          213
+        ],
+        "cropMatch": 1.0,
+        "mae": 2.377,
+        "sec": 5.0899
+      },
+      {
+        "key": "B3-C06-10",
+        "window": [
+          348,
+          496,
+          379,
+          202
+        ],
+        "cropMatch": 0.9777293032733353,
+        "mae": 1.509,
+        "sec": 1.3445
+      },
+      {
+        "key": "B3-C06-13",
+        "window": [
+          348,
+          496,
+          379,
+          202
+        ],
+        "cropMatch": 0.9777293032733353,
+        "mae": 1.509,
+        "sec": 1.3129
+      }
+    ],
+    "retryTimeMax": 7.4869,
+    "visual": {
+      "C03": {
+        "id": "B1-C03-5",
+        "artifact": "/Users/josenunez/.gimpshop-tools/paid-receipts/g2ink/e0680ef01/visual/C03.png"
+      },
+      "C04": {
+        "id": "A2-C04-1",
+        "artifact": "/Users/josenunez/.gimpshop-tools/paid-receipts/g2ink/e0680ef01/visual/C04.png"
+      },
+      "C05": {
+        "id": "A3-C05-1",
+        "artifact": "/Users/josenunez/.gimpshop-tools/paid-receipts/g2ink/e0680ef01/visual/C05.png"
+      },
+      "C06": {
+        "id": "B2-C06-10",
+        "artifact": "/Users/josenunez/.gimpshop-tools/paid-receipts/g2ink/e0680ef01/visual/C06.png"
+      },
+      "C07": {
+        "id": "B1-C07-1",
+        "artifact": "/Users/josenunez/.gimpshop-tools/paid-receipts/g2ink/e0680ef01/visual/C07.png"
+      },
+      "T4": {
+        "id": "T4",
+        "artifact": "/Users/josenunez/.gimpshop-tools/paid-receipts/g2ink/e0680ef01/visual/T4.png"
+      },
+      "T5-grounded": {
+        "id": "T5-grounded",
+        "artifact": "/Users/josenunez/.gimpshop-tools/paid-receipts/g2ink/e0680ef01/visual/T5-grounded.png"
+      }
+    }
+  },
+  "retry": {
+    "retry": [
+      {
+        "key": "A3-C09-4",
+        "repeatOf": null,
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 0.0275,
+        "cpuSeconds": 0.0324,
+        "outside": 0
+      },
+      {
+        "key": "B1-C06-10",
+        "repeatOf": null,
+        "method": 2,
+        "mae": 1.503,
+        "wallSeconds": 1.9793,
+        "cpuSeconds": 1.332,
+        "outside": 0
+      },
+      {
+        "key": "B1-C06-13",
+        "repeatOf": "B1-C06-10",
+        "method": 2,
+        "mae": 1.503,
+        "wallSeconds": 1.9793,
+        "cpuSeconds": 1.332,
+        "outside": 0
+      },
+      {
+        "key": "B1-C07-1",
+        "repeatOf": null,
+        "method": 2,
+        "mae": 2.377,
+        "wallSeconds": 2.402,
+        "cpuSeconds": 1.5916,
+        "outside": 0
+      },
+      {
+        "key": "B1-C07-4",
+        "repeatOf": null,
+        "method": 2,
+        "mae": 2.377,
+        "wallSeconds": 2.336,
+        "cpuSeconds": 1.4924,
+        "outside": 0
+      },
+      {
+        "key": "B1-C07-5",
+        "repeatOf": "B1-C07-1",
+        "method": 2,
+        "mae": 2.377,
+        "wallSeconds": 2.402,
+        "cpuSeconds": 1.5916,
+        "outside": 0
+      },
+      {
+        "key": "B1-C07-6",
+        "repeatOf": "B1-C07-4",
+        "method": 2,
+        "mae": 2.377,
+        "wallSeconds": 2.336,
+        "cpuSeconds": 1.4924,
+        "outside": 0
+      },
+      {
+        "key": "B1-C10-2",
+        "repeatOf": null,
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 0.3633,
+        "cpuSeconds": 0.2799,
+        "outside": 0
+      },
+      {
+        "key": "B1-C10-5",
+        "repeatOf": "B1-C10-2",
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 0.3633,
+        "cpuSeconds": 0.2799,
+        "outside": 0
+      },
+      {
+        "key": "B2-C03-1",
+        "repeatOf": null,
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 4.2284,
+        "cpuSeconds": 2.4746,
+        "outside": 0
+      },
+      {
+        "key": "B2-C03-4",
+        "repeatOf": null,
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 4.4871,
+        "cpuSeconds": 2.3646,
+        "outside": 0
+      },
+      {
+        "key": "B2-C03-6",
+        "repeatOf": "B2-C03-1",
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 4.2284,
+        "cpuSeconds": 2.4746,
+        "outside": 0
+      },
+      {
+        "key": "B2-C03-7",
+        "repeatOf": "B2-C03-4",
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 4.4871,
+        "cpuSeconds": 2.3646,
+        "outside": 0
+      },
+      {
+        "key": "B2-C06-10",
+        "repeatOf": null,
+        "method": 2,
+        "mae": 1.509,
+        "wallSeconds": 3.533,
+        "cpuSeconds": 2.1595,
+        "outside": 0
+      },
+      {
+        "key": "B2-C06-13",
+        "repeatOf": "B2-C06-10",
+        "method": 2,
+        "mae": 1.509,
+        "wallSeconds": 3.533,
+        "cpuSeconds": 2.1595,
+        "outside": 0
+      },
+      {
+        "key": "B2-C06-19",
+        "repeatOf": null,
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 0.144,
+        "cpuSeconds": 0.0793,
+        "outside": 0
+      },
+      {
+        "key": "B2-C06-20",
+        "repeatOf": "B2-C06-19",
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 0.144,
+        "cpuSeconds": 0.0793,
+        "outside": 0
+      },
+      {
+        "key": "B2-C06-21",
+        "repeatOf": "B2-C06-19",
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 0.144,
+        "cpuSeconds": 0.0793,
+        "outside": 0
+      },
+      {
+        "key": "B2-C06-22",
+        "repeatOf": "B2-C06-19",
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 0.144,
+        "cpuSeconds": 0.0793,
+        "outside": 0
+      },
+      {
+        "key": "B2-C06-23",
+        "repeatOf": "B2-C06-19",
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 0.144,
+        "cpuSeconds": 0.0793,
+        "outside": 0
+      },
+      {
+        "key": "B2-C06-24",
+        "repeatOf": "B2-C06-19",
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 0.144,
+        "cpuSeconds": 0.0793,
+        "outside": 0
+      },
+      {
+        "key": "B2-C06-25",
+        "repeatOf": null,
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 0.1356,
+        "cpuSeconds": 0.073,
+        "outside": 0
+      },
+      {
+        "key": "B2-C06-26",
+        "repeatOf": "B2-C06-19",
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 0.144,
+        "cpuSeconds": 0.0793,
+        "outside": 0
+      },
+      {
+        "key": "B2-C06-27",
+        "repeatOf": "B2-C06-25",
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 0.1356,
+        "cpuSeconds": 0.073,
+        "outside": 0
+      },
+      {
+        "key": "B2-C07-1",
+        "repeatOf": null,
+        "method": 2,
+        "mae": 2.377,
+        "wallSeconds": 3.1839,
+        "cpuSeconds": 1.6791,
+        "outside": 0
+      },
+      {
+        "key": "B2-C07-4",
+        "repeatOf": "B2-C07-1",
+        "method": 2,
+        "mae": 2.377,
+        "wallSeconds": 3.1839,
+        "cpuSeconds": 1.6791,
+        "outside": 0
+      },
+      {
+        "key": "B2-C08-1",
+        "repeatOf": null,
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 0.0582,
+        "cpuSeconds": 0.0338,
+        "outside": 0
+      },
+      {
+        "key": "B2-C08-4",
+        "repeatOf": "B2-C08-1",
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 0.0582,
+        "cpuSeconds": 0.0338,
+        "outside": 0
+      },
+      {
+        "key": "B2-C08-5",
+        "repeatOf": null,
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 0.0714,
+        "cpuSeconds": 0.0413,
+        "outside": 0
+      },
+      {
+        "key": "B2-C08-8",
+        "repeatOf": "B2-C08-5",
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 0.0714,
+        "cpuSeconds": 0.0413,
+        "outside": 0
+      },
+      {
+        "key": "B2-C08-9",
+        "repeatOf": null,
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 0.0532,
+        "cpuSeconds": 0.0323,
+        "outside": 0
+      },
+      {
+        "key": "B2-C08-12",
+        "repeatOf": "B2-C08-9",
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 0.0532,
+        "cpuSeconds": 0.0323,
+        "outside": 0
+      },
+      {
+        "key": "B2-C10-2",
+        "repeatOf": null,
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 0.6051,
+        "cpuSeconds": 0.309,
+        "outside": 0
+      },
+      {
+        "key": "B2-C10-5",
+        "repeatOf": "B2-C10-2",
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 0.6051,
+        "cpuSeconds": 0.309,
+        "outside": 0
+      },
+      {
+        "key": "B3-C06-10",
+        "repeatOf": null,
+        "method": 2,
+        "mae": 1.509,
+        "wallSeconds": 1.6526,
+        "cpuSeconds": 1.4135,
+        "outside": 0
+      },
+      {
+        "key": "B3-C06-13",
+        "repeatOf": "B3-C06-10",
+        "method": 2,
+        "mae": 1.509,
+        "wallSeconds": 1.6526,
+        "cpuSeconds": 1.4135,
+        "outside": 0
+      },
+      {
+        "key": "B3-C08-1",
+        "repeatOf": null,
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 0.8042,
+        "cpuSeconds": 0.4071,
+        "outside": 0
+      },
+      {
+        "key": "B3-C08-4",
+        "repeatOf": "B3-C08-1",
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 0.8042,
+        "cpuSeconds": 0.4071,
+        "outside": 0
+      },
+      {
+        "key": "B3-C08-5",
+        "repeatOf": null,
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 0.7775,
+        "cpuSeconds": 0.3936,
+        "outside": 0
+      },
+      {
+        "key": "B3-C08-8",
+        "repeatOf": "B3-C08-5",
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 0.7775,
+        "cpuSeconds": 0.3936,
+        "outside": 0
+      },
+      {
+        "key": "B3-C08-9",
+        "repeatOf": null,
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 1.0107,
+        "cpuSeconds": 0.5102,
+        "outside": 0
+      },
+      {
+        "key": "B3-C08-12",
+        "repeatOf": "B3-C08-9",
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 1.0107,
+        "cpuSeconds": 0.5102,
+        "outside": 0
+      },
+      {
+        "key": "B3-C10-2",
+        "repeatOf": null,
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 0.5973,
+        "cpuSeconds": 0.313,
+        "outside": 0
+      },
+      {
+        "key": "B3-C10-5",
+        "repeatOf": "B3-C10-2",
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 0.5973,
+        "cpuSeconds": 0.313,
+        "outside": 0
+      }
+    ],
+    "retry-repeat": [
+      {
+        "key": "A3-C09-4",
+        "repeatOf": null,
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 0.035,
+        "cpuSeconds": 0.0415,
+        "outside": 0
+      },
+      {
+        "key": "B1-C06-10",
+        "repeatOf": null,
+        "method": 2,
+        "mae": 1.503,
+        "wallSeconds": 1.4935,
+        "cpuSeconds": 1.4851,
+        "outside": 0
+      },
+      {
+        "key": "B1-C06-13",
+        "repeatOf": "B1-C06-10",
+        "method": 2,
+        "mae": 1.503,
+        "wallSeconds": 1.4935,
+        "cpuSeconds": 1.4851,
+        "outside": 0
+      },
+      {
+        "key": "B1-C07-1",
+        "repeatOf": null,
+        "method": 2,
+        "mae": 2.377,
+        "wallSeconds": 1.7425,
+        "cpuSeconds": 1.7257,
+        "outside": 0
+      },
+      {
+        "key": "B1-C07-4",
+        "repeatOf": null,
+        "method": 2,
+        "mae": 2.377,
+        "wallSeconds": 1.645,
+        "cpuSeconds": 1.6487,
+        "outside": 0
+      },
+      {
+        "key": "B1-C07-5",
+        "repeatOf": "B1-C07-1",
+        "method": 2,
+        "mae": 2.377,
+        "wallSeconds": 1.7425,
+        "cpuSeconds": 1.7257,
+        "outside": 0
+      },
+      {
+        "key": "B1-C07-6",
+        "repeatOf": "B1-C07-4",
+        "method": 2,
+        "mae": 2.377,
+        "wallSeconds": 1.645,
+        "cpuSeconds": 1.6487,
+        "outside": 0
+      },
+      {
+        "key": "B1-C10-2",
+        "repeatOf": null,
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 0.2946,
+        "cpuSeconds": 0.3002,
+        "outside": 0
+      },
+      {
+        "key": "B1-C10-5",
+        "repeatOf": "B1-C10-2",
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 0.2946,
+        "cpuSeconds": 0.3002,
+        "outside": 0
+      },
+      {
+        "key": "B2-C03-1",
+        "repeatOf": null,
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 1.7063,
+        "cpuSeconds": 1.7132,
+        "outside": 0
+      },
+      {
+        "key": "B2-C03-4",
+        "repeatOf": null,
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 1.7393,
+        "cpuSeconds": 1.7457,
+        "outside": 0
+      },
+      {
+        "key": "B2-C03-6",
+        "repeatOf": "B2-C03-1",
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 1.7063,
+        "cpuSeconds": 1.7132,
+        "outside": 0
+      },
+      {
+        "key": "B2-C03-7",
+        "repeatOf": "B2-C03-4",
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 1.7393,
+        "cpuSeconds": 1.7457,
+        "outside": 0
+      },
+      {
+        "key": "B2-C06-10",
+        "repeatOf": null,
+        "method": 2,
+        "mae": 1.509,
+        "wallSeconds": 1.4378,
+        "cpuSeconds": 1.4327,
+        "outside": 0
+      },
+      {
+        "key": "B2-C06-13",
+        "repeatOf": "B2-C06-10",
+        "method": 2,
+        "mae": 1.509,
+        "wallSeconds": 1.4378,
+        "cpuSeconds": 1.4327,
+        "outside": 0
+      },
+      {
+        "key": "B2-C06-19",
+        "repeatOf": null,
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 0.0671,
+        "cpuSeconds": 0.0726,
+        "outside": 0
+      },
+      {
+        "key": "B2-C06-20",
+        "repeatOf": "B2-C06-19",
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 0.0671,
+        "cpuSeconds": 0.0726,
+        "outside": 0
+      },
+      {
+        "key": "B2-C06-21",
+        "repeatOf": "B2-C06-19",
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 0.0671,
+        "cpuSeconds": 0.0726,
+        "outside": 0
+      },
+      {
+        "key": "B2-C06-22",
+        "repeatOf": "B2-C06-19",
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 0.0671,
+        "cpuSeconds": 0.0726,
+        "outside": 0
+      },
+      {
+        "key": "B2-C06-23",
+        "repeatOf": "B2-C06-19",
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 0.0671,
+        "cpuSeconds": 0.0726,
+        "outside": 0
+      },
+      {
+        "key": "B2-C06-24",
+        "repeatOf": "B2-C06-19",
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 0.0671,
+        "cpuSeconds": 0.0726,
+        "outside": 0
+      },
+      {
+        "key": "B2-C06-25",
+        "repeatOf": null,
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 0.0627,
+        "cpuSeconds": 0.0687,
+        "outside": 0
+      },
+      {
+        "key": "B2-C06-26",
+        "repeatOf": "B2-C06-19",
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 0.0671,
+        "cpuSeconds": 0.0726,
+        "outside": 0
+      },
+      {
+        "key": "B2-C06-27",
+        "repeatOf": "B2-C06-25",
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 0.0627,
+        "cpuSeconds": 0.0687,
+        "outside": 0
+      },
+      {
+        "key": "B2-C07-1",
+        "repeatOf": null,
+        "method": 2,
+        "mae": 2.377,
+        "wallSeconds": 1.597,
+        "cpuSeconds": 1.6029,
+        "outside": 0
+      },
+      {
+        "key": "B2-C07-4",
+        "repeatOf": "B2-C07-1",
+        "method": 2,
+        "mae": 2.377,
+        "wallSeconds": 1.597,
+        "cpuSeconds": 1.6029,
+        "outside": 0
+      },
+      {
+        "key": "B2-C08-1",
+        "repeatOf": null,
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 0.0341,
+        "cpuSeconds": 0.0407,
+        "outside": 0
+      },
+      {
+        "key": "B2-C08-4",
+        "repeatOf": "B2-C08-1",
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 0.0341,
+        "cpuSeconds": 0.0407,
+        "outside": 0
+      },
+      {
+        "key": "B2-C08-5",
+        "repeatOf": null,
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 0.0473,
+        "cpuSeconds": 0.0538,
+        "outside": 0
+      },
+      {
+        "key": "B2-C08-8",
+        "repeatOf": "B2-C08-5",
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 0.0473,
+        "cpuSeconds": 0.0538,
+        "outside": 0
+      },
+      {
+        "key": "B2-C08-9",
+        "repeatOf": null,
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 0.0362,
+        "cpuSeconds": 0.0425,
+        "outside": 0
+      },
+      {
+        "key": "B2-C08-12",
+        "repeatOf": "B2-C08-9",
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 0.0362,
+        "cpuSeconds": 0.0425,
+        "outside": 0
+      },
+      {
+        "key": "B2-C10-2",
+        "repeatOf": null,
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 0.3297,
+        "cpuSeconds": 0.3323,
+        "outside": 0
+      },
+      {
+        "key": "B2-C10-5",
+        "repeatOf": "B2-C10-2",
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 0.3297,
+        "cpuSeconds": 0.3323,
+        "outside": 0
+      },
+      {
+        "key": "B3-C06-10",
+        "repeatOf": null,
+        "method": 2,
+        "mae": 1.509,
+        "wallSeconds": 1.4778,
+        "cpuSeconds": 1.4845,
+        "outside": 0
+      },
+      {
+        "key": "B3-C06-13",
+        "repeatOf": "B3-C06-10",
+        "method": 2,
+        "mae": 1.509,
+        "wallSeconds": 1.4778,
+        "cpuSeconds": 1.4845,
+        "outside": 0
+      },
+      {
+        "key": "B3-C08-1",
+        "repeatOf": null,
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 0.5264,
+        "cpuSeconds": 0.5274,
+        "outside": 0
+      },
+      {
+        "key": "B3-C08-4",
+        "repeatOf": "B3-C08-1",
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 0.5264,
+        "cpuSeconds": 0.5274,
+        "outside": 0
+      },
+      {
+        "key": "B3-C08-5",
+        "repeatOf": null,
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 0.4676,
+        "cpuSeconds": 0.4631,
+        "outside": 0
+      },
+      {
+        "key": "B3-C08-8",
+        "repeatOf": "B3-C08-5",
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 0.4676,
+        "cpuSeconds": 0.4631,
+        "outside": 0
+      },
+      {
+        "key": "B3-C08-9",
+        "repeatOf": null,
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 0.5721,
+        "cpuSeconds": 0.5759,
+        "outside": 0
+      },
+      {
+        "key": "B3-C08-12",
+        "repeatOf": "B3-C08-9",
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 0.5721,
+        "cpuSeconds": 0.5759,
+        "outside": 0
+      },
+      {
+        "key": "B3-C10-2",
+        "repeatOf": null,
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 0.3808,
+        "cpuSeconds": 0.3872,
+        "outside": 0
+      },
+      {
+        "key": "B3-C10-5",
+        "repeatOf": "B3-C10-2",
+        "method": 0,
+        "mae": null,
+        "wallSeconds": 0.3808,
+        "cpuSeconds": 0.3872,
+        "outside": 0
+      }
+    ]
+  },
+  "frozen": {
+    "B1": [
+      {
+        "task": "C01",
+        "roiChanged": 29554,
+        "outsideBoxChanged": 0,
+        "red35": 37,
+        "liveEq": false,
+        "sha256": "c52a953be3dc946d8701e074929cfc2dc68dce40bc641919d20fa300952a678c"
+      },
+      {
+        "task": "C02",
+        "roiChanged": 9627,
+        "outsideBoxChanged": 0,
+        "red35": 0,
+        "liveEq": false,
+        "sha256": "3200351db5b0872c6ba9602992ecc16ac5be2fe7ddd00af5b5753b39681debb8"
+      },
+      {
+        "task": "C03",
+        "roiChanged": 41286,
+        "outsideBoxChanged": 0,
+        "red35": 4638,
+        "liveEq": false,
+        "sha256": "e1b938fd9379ee0461fe1ee9d3b2d2227be67d79627133e252d765fb2f3fbbfb"
+      },
+      {
+        "task": "C04",
+        "roiChanged": 70473,
+        "outsideBoxChanged": 0,
+        "red35": 4122,
+        "liveEq": false,
+        "sha256": "692952df45ba5478fbeb59e1472b8ce2065e3669924565a0d40b419e4b047dc8"
+      },
+      {
+        "task": "C05",
+        "roiChanged": 71179,
+        "outsideBoxChanged": 0,
+        "red35": 3143,
+        "liveEq": false,
+        "sha256": "1d1ab85f3191cc277e4b9b13653d6b67be3d0792c7bd2432d62f30906f056fba"
+      },
+      {
+        "task": "C06",
+        "roiChanged": 100259,
+        "outsideBoxChanged": 0,
+        "red35": 262,
+        "liveEq": false,
+        "sha256": "84ba4116a12f7ae0606df766a27dc0ef05d759103319ff1511ba700d1e218346"
+      },
+      {
+        "task": "C07",
+        "roiChanged": 47380,
+        "outsideBoxChanged": 0,
+        "red35": 10310,
+        "liveEq": false,
+        "sha256": "8e75a36989ba3fcefb02fca11bf02586087985a56a66cb4bd1e431dbb91484a1"
+      },
+      {
+        "task": "C08",
+        "roiChanged": 0,
+        "outsideBoxChanged": 0,
+        "red35": 32499,
+        "liveEq": null,
+        "sha256": "3cb01ddfb04d99a79ab55d19de0465a695bdd91372e1ded1aa17400340894d64"
+      },
+      {
+        "task": "C09",
+        "roiChanged": 49041,
+        "outsideBoxChanged": 0,
+        "red35": 8616,
+        "liveEq": false,
+        "sha256": "60b461680a1983bebc2ae36ae2e0b00ee142030202a81156fbe27f05e3cada7d"
+      },
+      {
+        "task": "C10",
+        "roiChanged": 47520,
+        "outsideBoxChanged": 0,
+        "red35": 8402,
+        "liveEq": false,
+        "sha256": "7077f4664e57cfb46cec2223cfd0b9d4d5c4eb11aa36a23c93d32e26528d9106"
+      }
+    ],
+    "B2": [
+      {
+        "task": "C01",
+        "roiChanged": 28650,
+        "outsideBoxChanged": 0,
+        "red35": 37,
+        "liveEq": false,
+        "sha256": "b2dc2b39180a1fa19ccb52b32897668562902c32a9771067fd6a9fee22cf75a1"
+      },
+      {
+        "task": "C02",
+        "roiChanged": 9602,
+        "outsideBoxChanged": 0,
+        "red35": 0,
+        "liveEq": false,
+        "sha256": "92a12645393aa244efa374a50f6400c04e4e71608fe845dcd745afa32182a6c1"
+      },
+      {
+        "task": "C03",
+        "roiChanged": 2871,
+        "outsideBoxChanged": 0,
+        "red35": 44932,
+        "liveEq": false,
+        "sha256": "76d7b40f52f8b81c6d7d906da724526fbd187f6c18cf5381683a4510ec931cbd"
+      },
+      {
+        "task": "C04",
+        "roiChanged": 99540,
+        "outsideBoxChanged": 0,
+        "red35": 575,
+        "liveEq": false,
+        "sha256": "421fdaa6980c6ca847dd342ecb9d3e29ed80efba1dc0e33178201d6d6c3298bf"
+      },
+      {
+        "task": "C05",
+        "roiChanged": 71129,
+        "outsideBoxChanged": 0,
+        "red35": 3231,
+        "liveEq": false,
+        "sha256": "b0e3cef0baf3132cf1dab499d0b9e11dada6fa33652ac92b83563c60f8d08844"
+      },
+      {
+        "task": "C06",
+        "roiChanged": 115520,
+        "outsideBoxChanged": 0,
+        "red35": 0,
+        "liveEq": false,
+        "sha256": "72aedf7d4c951d9228a68ede71f20b7b1bcc8d0fd080651da5ef09318914edda"
+      },
+      {
+        "task": "C07",
+        "roiChanged": 55071,
+        "outsideBoxChanged": 0,
+        "red35": 10310,
+        "liveEq": false,
+        "sha256": "bed7b62d851bf9e9d60aa8452e0fb58876bb5f9ed57a20ba15b613861d140d70"
+      },
+      {
+        "task": "C08",
+        "roiChanged": 0,
+        "outsideBoxChanged": 0,
+        "red35": 32499,
+        "liveEq": false,
+        "sha256": "3cb01ddfb04d99a79ab55d19de0465a695bdd91372e1ded1aa17400340894d64"
+      },
+      {
+        "task": "C09",
+        "roiChanged": 21937,
+        "outsideBoxChanged": 0,
+        "red35": 22840,
+        "liveEq": false,
+        "sha256": "67a0dede3b8e452dadd3df8e6f69f9084d0c99182096df41613d049de3d12593"
+      },
+      {
+        "task": "C10",
+        "roiChanged": 47424,
+        "outsideBoxChanged": 0,
+        "red35": 8402,
+        "liveEq": false,
+        "sha256": "9ca2dca973028c0a5ff9ae7de886e58815292c3e9c7c9bc60133d7a71ca46f95"
+      }
+    ],
+    "B3": [
+      {
+        "task": "C01",
+        "roiChanged": 29480,
+        "outsideBoxChanged": 0,
+        "red35": 37,
+        "liveEq": false,
+        "sha256": "ac1e8b96ce9ab5fd856f33508df68f8910445aebda0f1ad1114b4966671eed52"
+      },
+      {
+        "task": "C02",
+        "roiChanged": 0,
+        "outsideBoxChanged": 0,
+        "red35": 0,
+        "liveEq": false,
+        "sha256": "5bb53d1907b5ed7557b935f080232b21cb80c0aae35451c7aba6321c8669c9c1"
+      },
+      {
+        "task": "C03",
+        "roiChanged": 42014,
+        "outsideBoxChanged": 0,
+        "red35": 4080,
+        "liveEq": false,
+        "sha256": "8ec4b40c53a1be257eea9f0e4d1d60588229dc1c3e2ff7d4ae833950250c0bd1"
+      },
+      {
+        "task": "C04",
+        "roiChanged": 84680,
+        "outsideBoxChanged": 0,
+        "red35": 1324,
+        "liveEq": false,
+        "sha256": "0418a33f50347a30c49e872d70b26983c926269e5e68c5a69e04032f67d44b39"
+      },
+      {
+        "task": "C05",
+        "roiChanged": 71652,
+        "outsideBoxChanged": 0,
+        "red35": 3086,
+        "liveEq": false,
+        "sha256": "95e5b76e76e3ce8cee7d0bff665e063988ae423ddb6995767caaa221771da15b"
+      },
+      {
+        "task": "C06",
+        "roiChanged": 100157,
+        "outsideBoxChanged": 0,
+        "red35": 277,
+        "liveEq": false,
+        "sha256": "a3bda918010ec97825818644934a9bdc28501b4d47ea70a32cde89970494362c"
+      },
+      {
+        "task": "C07",
+        "roiChanged": 64796,
+        "outsideBoxChanged": 0,
+        "red35": 0,
+        "liveEq": false,
+        "sha256": "a5ea4839450b8ca562c176f36e74f6b0dca072a4ab3f91d90e2616be07a10eff"
+      },
+      {
+        "task": "C08",
+        "roiChanged": 0,
+        "outsideBoxChanged": 0,
+        "red35": 32499,
+        "liveEq": false,
+        "sha256": "3cb01ddfb04d99a79ab55d19de0465a695bdd91372e1ded1aa17400340894d64"
+      },
+      {
+        "task": "C09",
+        "roiChanged": 48326,
+        "outsideBoxChanged": 0,
+        "red35": 24133,
+        "liveEq": false,
+        "sha256": "711ded51241a51d10e8ab58aa329e215bf909a6b89ab9406019a6b8eb9e5daef"
+      },
+      {
+        "task": "C10",
+        "roiChanged": 47567,
+        "outsideBoxChanged": 0,
+        "red35": 8402,
+        "liveEq": false,
+        "sha256": "9d84d1136734648f354798d76f2e4fa14ab8a3b0871874093fe58e764a38c10a"
+      }
+    ],
+    "abrun3-main": [
+      {
+        "task": "C01",
+        "roiChanged": 28655,
+        "outsideBoxChanged": 0,
+        "red35": 37,
+        "liveEq": false,
+        "sha256": "61bde8eff643b93fe05c500e8ac2bbb07a55c1156e9fa1921018f1168e89aba7"
+      },
+      {
+        "task": "C02",
+        "roiChanged": 9750,
+        "outsideBoxChanged": 0,
+        "red35": 0,
+        "liveEq": false,
+        "sha256": "cb64fbe011d72b170bf95d3f5287f0665b5246a0436d36c7b19da0d5eddf2e9a"
+      },
+      {
+        "task": "C03",
+        "roiChanged": 41759,
+        "outsideBoxChanged": 0,
+        "red35": 4285,
+        "liveEq": false,
+        "sha256": "73bb8d67b4aaadd12fdbbc253a6be6ef58e4a50c518796c9cae87247fbf71e8f"
+      },
+      {
+        "task": "C04",
+        "roiChanged": 69450,
+        "outsideBoxChanged": 0,
+        "red35": 5157,
+        "liveEq": false,
+        "sha256": "3d72de65a8c82ab812084b166e14a06567195a7242eb3af2cd771ad87a682f1c"
+      },
+      {
+        "task": "C05",
+        "roiChanged": 69273,
+        "outsideBoxChanged": 0,
+        "red35": 5189,
+        "liveEq": false,
+        "sha256": "fc5650d869cde5f36ab5aeec3c6b1c6700d936711f0626b9c1c294eaae472e65"
+      },
+      {
+        "task": "C06",
+        "roiChanged": 100143,
+        "outsideBoxChanged": 0,
+        "red35": 2745,
+        "liveEq": false,
+        "sha256": "892fc9f6725dcf5f383a21f284e819108a6941d6c1de8600635e672aeacda0c1"
+      },
+      {
+        "task": "C07",
+        "roiChanged": 69549,
+        "outsideBoxChanged": 0,
+        "red35": 0,
+        "liveEq": false,
+        "sha256": "294648917e13185facb172805e5870db70c3f267b219d83f077437d5519f217a"
+      },
+      {
+        "task": "C08",
+        "roiChanged": 178,
+        "outsideBoxChanged": 0,
+        "red35": 32499,
+        "liveEq": true,
+        "sha256": "eb1c222f65939cb5f5c11837d1a142a029a1ee5e43029f86e06a2a8899c26dd3"
+      },
+      {
+        "task": "C09",
+        "roiChanged": 57889,
+        "outsideBoxChanged": 0,
+        "red35": 22423,
+        "liveEq": false,
+        "sha256": "cd1ae105236aac6e412dab1b132f15444e6e0498d0ad6861f483848157cd7345"
+      },
+      {
+        "task": "C10",
+        "roiChanged": 47880,
+        "outsideBoxChanged": 0,
+        "red35": 8402,
+        "liveEq": false,
+        "sha256": "9ec5b662fba9335956221f6d7566edc30d1ff759990c0ec8d729fc548bc0c216"
+      },
+      {
+        "task": "C11",
+        "roiChanged": 11366,
+        "outsideBoxChanged": 289,
+        "red35": 0,
+        "liveEq": true,
+        "sha256": "4fe22e40df777b3717310aea0b984cf41aa9970f3f86a871b4d7626b3d8dd8bc"
+      },
+      {
+        "task": "C12",
+        "roiChanged": 11366,
+        "outsideBoxChanged": 289,
+        "red35": 0,
+        "liveEq": true,
+        "sha256": "31175094f88f2d35aa36d5c2a346119d17148fb4f391e905eb158077bbf90615"
+      },
+      {
+        "task": "C13",
+        "roiChanged": 11366,
+        "outsideBoxChanged": 289,
+        "red35": 0,
+        "liveEq": true,
+        "sha256": "db76449d300ed3f3d38e262cf2e5bdc3b15b63a2d6722cb104367ca1624c27e7"
+      },
+      {
+        "task": "C14",
+        "roiChanged": 11366,
+        "outsideBoxChanged": 289,
+        "red35": 0,
+        "liveEq": true,
+        "sha256": "c878fbb517710615b14c28f7ee6ee5cc71e6f4c94bfb686f7c563bf2b15afdab"
+      },
+      {
+        "task": "C15",
+        "roiChanged": 11366,
+        "outsideBoxChanged": 289,
+        "red35": 0,
+        "liveEq": true,
+        "sha256": "f7f9656892ff5110b70a523026ba773e103cace31cadbcee223520447be44d14"
+      },
+      {
+        "task": "C16",
+        "roiChanged": 11366,
+        "outsideBoxChanged": 289,
+        "red35": 0,
+        "liveEq": true,
+        "sha256": "e68f3f72bfebefc179ffb2ac679b09218ba852a39635e28485277656d685407d"
+      },
+      {
+        "task": "C17",
+        "roiChanged": 11366,
+        "outsideBoxChanged": 289,
+        "red35": 0,
+        "liveEq": true,
+        "sha256": "22db21f2f2f37d5415ec84e3e04f06965af523ce19623c93a56700c05733c64e"
+      },
+      {
+        "task": "C18",
+        "roiChanged": 11366,
+        "outsideBoxChanged": 289,
+        "red35": 0,
+        "liveEq": true,
+        "sha256": "fc2bb7abf35cb5e59ca99aff50b0cb08f28e586c701e0e4c40bc001dca7643a4"
+      },
+      {
+        "task": "C19",
+        "roiChanged": 11366,
+        "outsideBoxChanged": 289,
+        "red35": 0,
+        "liveEq": true,
+        "sha256": "b3d78ccfd9f10b476bec6e80a9fb48906d8842161fb1ab28bd55cce8cc0581a7"
+      },
+      {
+        "task": "C20",
+        "roiChanged": 11366,
+        "outsideBoxChanged": 289,
+        "red35": 0,
+        "liveEq": true,
+        "sha256": "7f251ef5f2674cf477e7c5cb7b85940e9bb9929ec2500d23d7aa9d934c3a01aa"
+      },
+      {
+        "task": "C21",
+        "roiChanged": 11366,
+        "outsideBoxChanged": 289,
+        "red35": 0,
+        "liveEq": true,
+        "sha256": "38ef1231d433d1372c6eddd827e12633baa0113eeb9ad8264d2dd128329f4878"
+      },
+      {
+        "task": "C22",
+        "roiChanged": 11366,
+        "outsideBoxChanged": 289,
+        "red35": 0,
+        "liveEq": true,
+        "sha256": "0c41d60fd6c49408c4b8f08eb678d239a7a1b89e1b8aaa164e74f07d29b973c5"
+      },
+      {
+        "task": "C23",
+        "roiChanged": 11366,
+        "outsideBoxChanged": 289,
+        "red35": 0,
+        "liveEq": true,
+        "sha256": "c727aa75c32a1b71d0361d62ac5a882d463380b9eb37381f5500c5fab99de2ee"
+      },
+      {
+        "task": "C24",
+        "roiChanged": 11366,
+        "outsideBoxChanged": 289,
+        "red35": 0,
+        "liveEq": true,
+        "sha256": "85571091b20e2f5fb77f20f836720b6f67a3de9733d745f874ef8f16bad8625b"
+      }
+    ],
+    "abrun3": [
+      {
+        "task": "C01",
+        "roiChanged": 28655,
+        "outsideBoxChanged": 0,
+        "red35": 37,
+        "liveEq": false,
+        "sha256": "61bde8eff643b93fe05c500e8ac2bbb07a55c1156e9fa1921018f1168e89aba7"
+      },
+      {
+        "task": "C02",
+        "roiChanged": 9750,
+        "outsideBoxChanged": 0,
+        "red35": 0,
+        "liveEq": false,
+        "sha256": "cb64fbe011d72b170bf95d3f5287f0665b5246a0436d36c7b19da0d5eddf2e9a"
+      },
+      {
+        "task": "C03",
+        "roiChanged": 41759,
+        "outsideBoxChanged": 0,
+        "red35": 4285,
+        "liveEq": false,
+        "sha256": "73bb8d67b4aaadd12fdbbc253a6be6ef58e4a50c518796c9cae87247fbf71e8f"
+      },
+      {
+        "task": "C04",
+        "roiChanged": 70518,
+        "outsideBoxChanged": 0,
+        "red35": 4089,
+        "liveEq": false,
+        "sha256": "23f58d8dc8dd4c11f37bba82d964b20d456e099e5dc3c7ca09355ba5096e0a38"
+      },
+      {
+        "task": "C05",
+        "roiChanged": 71061,
+        "outsideBoxChanged": 0,
+        "red35": 3401,
+        "liveEq": false,
+        "sha256": "7a780b762ca1b641f66ad225c130ff5f32059648d08cf0e448c5d38399cc28c3"
+      },
+      {
+        "task": "C06",
+        "roiChanged": 100157,
+        "outsideBoxChanged": 0,
+        "red35": 2731,
+        "liveEq": false,
+        "sha256": "05784afff3940fc59c3a6564b10c49e8daed5040e2ac29ff53648b9cb7d09eb5"
+      },
+      {
+        "task": "C07",
+        "roiChanged": 69549,
+        "outsideBoxChanged": 0,
+        "red35": 0,
+        "liveEq": false,
+        "sha256": "294648917e13185facb172805e5870db70c3f267b219d83f077437d5519f217a"
+      },
+      {
+        "task": "C08",
+        "roiChanged": 178,
+        "outsideBoxChanged": 0,
+        "red35": 32499,
+        "liveEq": true,
+        "sha256": "eb1c222f65939cb5f5c11837d1a142a029a1ee5e43029f86e06a2a8899c26dd3"
+      },
+      {
+        "task": "C09",
+        "roiChanged": 57889,
+        "outsideBoxChanged": 0,
+        "red35": 22423,
+        "liveEq": false,
+        "sha256": "cd1ae105236aac6e412dab1b132f15444e6e0498d0ad6861f483848157cd7345"
+      },
+      {
+        "task": "C10",
+        "roiChanged": 47880,
+        "outsideBoxChanged": 0,
+        "red35": 8402,
+        "liveEq": false,
+        "sha256": "9ec5b662fba9335956221f6d7566edc30d1ff759990c0ec8d729fc548bc0c216"
+      },
+      {
+        "task": "C11",
+        "roiChanged": 11366,
+        "outsideBoxChanged": 289,
+        "red35": 0,
+        "liveEq": true,
+        "sha256": "4fe22e40df777b3717310aea0b984cf41aa9970f3f86a871b4d7626b3d8dd8bc"
+      },
+      {
+        "task": "C12",
+        "roiChanged": 11366,
+        "outsideBoxChanged": 289,
+        "red35": 0,
+        "liveEq": true,
+        "sha256": "31175094f88f2d35aa36d5c2a346119d17148fb4f391e905eb158077bbf90615"
+      },
+      {
+        "task": "C13",
+        "roiChanged": 11366,
+        "outsideBoxChanged": 289,
+        "red35": 0,
+        "liveEq": true,
+        "sha256": "db76449d300ed3f3d38e262cf2e5bdc3b15b63a2d6722cb104367ca1624c27e7"
+      },
+      {
+        "task": "C14",
+        "roiChanged": 11366,
+        "outsideBoxChanged": 289,
+        "red35": 0,
+        "liveEq": true,
+        "sha256": "c878fbb517710615b14c28f7ee6ee5cc71e6f4c94bfb686f7c563bf2b15afdab"
+      },
+      {
+        "task": "C15",
+        "roiChanged": 11366,
+        "outsideBoxChanged": 289,
+        "red35": 0,
+        "liveEq": true,
+        "sha256": "f7f9656892ff5110b70a523026ba773e103cace31cadbcee223520447be44d14"
+      },
+      {
+        "task": "C16",
+        "roiChanged": 11366,
+        "outsideBoxChanged": 289,
+        "red35": 0,
+        "liveEq": true,
+        "sha256": "e68f3f72bfebefc179ffb2ac679b09218ba852a39635e28485277656d685407d"
+      },
+      {
+        "task": "C17",
+        "roiChanged": 11366,
+        "outsideBoxChanged": 289,
+        "red35": 0,
+        "liveEq": true,
+        "sha256": "22db21f2f2f37d5415ec84e3e04f06965af523ce19623c93a56700c05733c64e"
+      },
+      {
+        "task": "C18",
+        "roiChanged": 11366,
+        "outsideBoxChanged": 289,
+        "red35": 0,
+        "liveEq": true,
+        "sha256": "fc2bb7abf35cb5e59ca99aff50b0cb08f28e586c701e0e4c40bc001dca7643a4"
+      },
+      {
+        "task": "C19",
+        "roiChanged": 11366,
+        "outsideBoxChanged": 289,
+        "red35": 0,
+        "liveEq": true,
+        "sha256": "b3d78ccfd9f10b476bec6e80a9fb48906d8842161fb1ab28bd55cce8cc0581a7"
+      },
+      {
+        "task": "C20",
+        "roiChanged": 11366,
+        "outsideBoxChanged": 289,
+        "red35": 0,
+        "liveEq": true,
+        "sha256": "7f251ef5f2674cf477e7c5cb7b85940e9bb9929ec2500d23d7aa9d934c3a01aa"
+      },
+      {
+        "task": "C21",
+        "roiChanged": 11366,
+        "outsideBoxChanged": 289,
+        "red35": 0,
+        "liveEq": true,
+        "sha256": "38ef1231d433d1372c6eddd827e12633baa0113eeb9ad8264d2dd128329f4878"
+      },
+      {
+        "task": "C22",
+        "roiChanged": 11366,
+        "outsideBoxChanged": 289,
+        "red35": 0,
+        "liveEq": true,
+        "sha256": "0c41d60fd6c49408c4b8f08eb678d239a7a1b89e1b8aaa164e74f07d29b973c5"
+      },
+      {
+        "task": "C23",
+        "roiChanged": 11366,
+        "outsideBoxChanged": 289,
+        "red35": 0,
+        "liveEq": true,
+        "sha256": "c727aa75c32a1b71d0361d62ac5a882d463380b9eb37381f5500c5fab99de2ee"
+      },
+      {
+        "task": "C24",
+        "roiChanged": 11366,
+        "outsideBoxChanged": 289,
+        "red35": 0,
+        "liveEq": true,
+        "sha256": "85571091b20e2f5fb77f20f836720b6f67a3de9733d745f874ef8f16bad8625b"
+      }
+    ]
+  },
+  "catalogue": [
+    {
+      "id": "v2-saved-c04",
+      "route": "main",
+      "changed": 0,
+      "outside": 0,
+      "alpha": 0,
+      "notRedReduction": 0,
+      "redIncrease": 0,
+      "baseStats": {
+        "wallSeconds": 235.42945824999998,
+        "substitutions": 0,
+        "candidates": 3,
+        "workerCalls": [
+          "remove-mark",
+          "remove-mark",
+          "donor",
+          "donor",
+          "lama",
+          "lama"
+        ],
+        "hardChecks": true,
+        "route": "op:remove-mark",
+        "previewAudits": 0,
+        "nativeAudits": 0,
+        "nativeReplays": 0,
+        "previewOutsideWrites": 0,
+        "nativeOutsideWrites": 0,
+        "excludedDonorRequests": 0,
+        "donorPhaseRefusals": 2,
+        "removalMethods": {
+          "2": 2
+        }
+      },
+      "fixedStats": {
+        "wallSeconds": 98.16609662500001,
+        "substitutions": 0,
+        "candidates": 3,
+        "workerCalls": [
+          "remove-mark",
+          "remove-mark",
+          "donor",
+          "donor",
+          "lama",
+          "lama"
+        ],
+        "hardChecks": true,
+        "route": "op:remove-mark",
+        "previewAudits": 0,
+        "nativeAudits": 0,
+        "nativeReplays": 0,
+        "previewOutsideWrites": 0,
+        "nativeOutsideWrites": 0,
+        "excludedDonorRequests": 0,
+        "donorPhaseRefusals": 2,
+        "removalMethods": {
+          "2": 2
+        }
+      }
+    },
+    {
+      "id": "v2-saved-c04",
+      "route": "cohort",
+      "changed": 455,
+      "outside": 0,
+      "alpha": 0,
+      "notRedReduction": 0,
+      "redIncrease": 0,
+      "baseStats": {
+        "wallSeconds": 78.67694066699998,
+        "substitutions": 1,
+        "candidates": 2,
+        "workerCalls": [
+          "remove-mark",
+          "donor",
+          "donor",
+          "lama"
+        ],
+        "hardChecks": true,
+        "route": "op:remove-mark",
+        "previewAudits": 2,
+        "nativeAudits": 2,
+        "nativeReplays": 0,
+        "previewOutsideWrites": 0,
+        "nativeOutsideWrites": 0,
+        "excludedDonorRequests": 2,
+        "donorPhaseRefusals": 2,
+        "removalMethods": {
+          "2": 1
+        }
+      },
+      "fixedStats": {
+        "wallSeconds": 40.682503249999996,
+        "substitutions": 1,
+        "candidates": 2,
+        "workerCalls": [
+          "remove-mark",
+          "donor",
+          "donor",
+          "lama"
+        ],
+        "hardChecks": true,
+        "route": "op:remove-mark",
+        "previewAudits": 2,
+        "nativeAudits": 2,
+        "nativeReplays": 0,
+        "previewOutsideWrites": 0,
+        "nativeOutsideWrites": 0,
+        "excludedDonorRequests": 2,
+        "donorPhaseRefusals": 2,
+        "removalMethods": {
+          "2": 1
+        }
+      }
+    },
+    {
+      "id": "v2-saved-c05",
+      "route": "main",
+      "changed": 187,
+      "outside": 0,
+      "alpha": 0,
+      "notRedReduction": 0,
+      "redIncrease": 0,
+      "baseStats": {
+        "wallSeconds": 166.073369542,
+        "substitutions": 0,
+        "candidates": 3,
+        "workerCalls": [
+          "remove-mark",
+          "remove-mark",
+          "donor",
+          "donor",
+          "lama",
+          "lama"
+        ],
+        "hardChecks": true,
+        "route": "op:remove-mark",
+        "previewAudits": 0,
+        "nativeAudits": 0,
+        "nativeReplays": 0,
+        "previewOutsideWrites": 0,
+        "nativeOutsideWrites": 0,
+        "excludedDonorRequests": 2,
+        "donorPhaseRefusals": 2,
+        "removalMethods": {
+          "2": 2
+        }
+      },
+      "fixedStats": {
+        "wallSeconds": 99.524764959,
+        "substitutions": 0,
+        "candidates": 3,
+        "workerCalls": [
+          "remove-mark",
+          "remove-mark",
+          "donor",
+          "donor",
+          "lama",
+          "lama"
+        ],
+        "hardChecks": true,
+        "route": "op:remove-mark",
+        "previewAudits": 0,
+        "nativeAudits": 0,
+        "nativeReplays": 0,
+        "previewOutsideWrites": 0,
+        "nativeOutsideWrites": 0,
+        "excludedDonorRequests": 2,
+        "donorPhaseRefusals": 2,
+        "removalMethods": {
+          "2": 2
+        }
+      }
+    },
+    {
+      "id": "v2-saved-c05",
+      "route": "cohort",
+      "changed": 322,
+      "outside": 0,
+      "alpha": 0,
+      "notRedReduction": 0,
+      "redIncrease": 0,
+      "baseStats": {
+        "wallSeconds": 95.85757529199996,
+        "substitutions": 1,
+        "candidates": 2,
+        "workerCalls": [
+          "remove-mark",
+          "donor",
+          "donor",
+          "lama"
+        ],
+        "hardChecks": true,
+        "route": "op:remove-mark",
+        "previewAudits": 2,
+        "nativeAudits": 2,
+        "nativeReplays": 0,
+        "previewOutsideWrites": 0,
+        "nativeOutsideWrites": 0,
+        "excludedDonorRequests": 2,
+        "donorPhaseRefusals": 2,
+        "removalMethods": {
+          "2": 1
+        }
+      },
+      "fixedStats": {
+        "wallSeconds": 39.02249954100002,
+        "substitutions": 1,
+        "candidates": 2,
+        "workerCalls": [
+          "remove-mark",
+          "donor",
+          "donor",
+          "lama"
+        ],
+        "hardChecks": true,
+        "route": "op:remove-mark",
+        "previewAudits": 2,
+        "nativeAudits": 2,
+        "nativeReplays": 0,
+        "previewOutsideWrites": 0,
+        "nativeOutsideWrites": 0,
+        "excludedDonorRequests": 2,
+        "donorPhaseRefusals": 2,
+        "removalMethods": {
+          "2": 1
+        }
+      }
+    },
+    {
+      "id": "v2-saved-t5",
+      "route": "main",
+      "changed": 370,
+      "outside": 0,
+      "alpha": 0,
+      "notRedReduction": 0,
+      "redIncrease": 0,
+      "baseStats": {
+        "wallSeconds": 173.25138216699997,
+        "substitutions": 0,
+        "candidates": 3,
+        "workerCalls": [
+          "remove-mark",
+          "remove-mark",
+          "donor",
+          "donor",
+          "lama",
+          "lama"
+        ],
+        "hardChecks": true,
+        "route": "op:remove-mark",
+        "previewAudits": 0,
+        "nativeAudits": 0,
+        "nativeReplays": 0,
+        "previewOutsideWrites": 0,
+        "nativeOutsideWrites": 0,
+        "excludedDonorRequests": 2,
+        "donorPhaseRefusals": 2,
+        "removalMethods": {
+          "2": 2
+        }
+      },
+      "fixedStats": {
+        "wallSeconds": 123.186918167,
+        "substitutions": 0,
+        "candidates": 3,
+        "workerCalls": [
+          "remove-mark",
+          "remove-mark",
+          "donor",
+          "donor",
+          "lama",
+          "lama"
+        ],
+        "hardChecks": true,
+        "route": "op:remove-mark",
+        "previewAudits": 0,
+        "nativeAudits": 0,
+        "nativeReplays": 0,
+        "previewOutsideWrites": 0,
+        "nativeOutsideWrites": 0,
+        "excludedDonorRequests": 2,
+        "donorPhaseRefusals": 2,
+        "removalMethods": {
+          "2": 2
+        }
+      }
+    },
+    {
+      "id": "v2-saved-t5",
+      "route": "cohort",
+      "changed": 0,
+      "outside": 0,
+      "alpha": 0,
+      "notRedReduction": 0,
+      "redIncrease": 0,
+      "baseStats": {
+        "wallSeconds": 215.45335325000005,
+        "substitutions": 1,
+        "candidates": 3,
+        "workerCalls": [
+          "remove-mark",
+          "remove-mark",
+          "donor",
+          "donor",
+          "lama",
+          "lama"
+        ],
+        "hardChecks": true,
+        "route": "inpaint:lama",
+        "previewAudits": 3,
+        "nativeAudits": 3,
+        "nativeReplays": 0,
+        "previewOutsideWrites": 0,
+        "nativeOutsideWrites": 0,
+        "excludedDonorRequests": 2,
+        "donorPhaseRefusals": 2,
+        "removalMethods": {
+          "2": 2
+        }
+      },
+      "fixedStats": {
+        "wallSeconds": 95.38980170900003,
+        "substitutions": 1,
+        "candidates": 3,
+        "workerCalls": [
+          "remove-mark",
+          "remove-mark",
+          "donor",
+          "donor",
+          "lama",
+          "lama"
+        ],
+        "hardChecks": true,
+        "route": "inpaint:lama",
+        "previewAudits": 3,
+        "nativeAudits": 3,
+        "nativeReplays": 0,
+        "previewOutsideWrites": 0,
+        "nativeOutsideWrites": 0,
+        "excludedDonorRequests": 2,
+        "donorPhaseRefusals": 2,
+        "removalMethods": {
+          "2": 2
+        }
+      }
+    }
+  ],
+  "neighbours": [
+    {
+      "id": "v2-red-print-1",
+      "protected": 4,
+      "changed": 19156,
+      "wallSeconds": 13.852629333000001,
+      "substitutions": 1,
+      "candidates": 2,
+      "workerCalls": [
+        "remove-mark",
+        "remove-mark",
+        "donor",
+        "donor",
+        "lama",
+        "lama"
+      ],
+      "hardChecks": true,
+      "route": "inpaint:lama",
+      "previewAudits": 2,
+      "nativeAudits": 2,
+      "nativeReplays": 0,
+      "previewOutsideWrites": 0,
+      "nativeOutsideWrites": 0,
+      "excludedDonorRequests": 2,
+      "donorPhaseRefusals": 2,
+      "removalMethods": {
+        "2": 2
+      }
+    },
+    {
+      "id": "v2-red-print-3",
+      "protected": 8,
+      "changed": 28076,
+      "wallSeconds": 37.288179417,
+      "substitutions": 1,
+      "candidates": 2,
+      "workerCalls": [
+        "remove-mark",
+        "remove-mark",
+        "donor",
+        "donor",
+        "lama",
+        "lama"
+      ],
+      "hardChecks": true,
+      "route": "op:remove-mark",
+      "previewAudits": 2,
+      "nativeAudits": 2,
+      "nativeReplays": 0,
+      "previewOutsideWrites": 0,
+      "nativeOutsideWrites": 0,
+      "excludedDonorRequests": 2,
+      "donorPhaseRefusals": 2,
+      "removalMethods": {
+        "3": 2
+      }
+    }
+  ],
+  "nativeGuard": {
+    "base": {
+      "case": "v2-red-print-2",
+      "protectedPixels": 4,
+      "changedPrint": 0,
+      "candidates": 1,
+      "previewAudits": 1,
+      "nativeAudits": 1,
+      "nativeReplays": 1
+    },
+    "fix": {
+      "case": "v2-red-print-2",
+      "protectedPixels": 4,
+      "changedPrint": 0,
+      "candidates": 1,
+      "previewAudits": 1,
+      "nativeAudits": 1,
+      "nativeReplays": 1
+    }
+  },
+  "browser": {
+    "viewport": [
+      1440,
+      900
+    ],
+    "offOrigin": 0,
+    "sizes": [
+      {
+        "name": "C04",
+        "width": 1326,
+        "height": 442,
+        "naturalWidth": 1326,
+        "naturalHeight": 442
+      },
+      {
+        "name": "C05",
+        "width": 1326,
+        "height": 442,
+        "naturalWidth": 1326,
+        "naturalHeight": 442
+      },
+      {
+        "name": "C06",
+        "width": 948,
+        "height": 132,
+        "naturalWidth": 948,
+        "naturalHeight": 132
+      },
+      {
+        "name": "C07",
+        "width": 1092,
+        "height": 137,
+        "naturalWidth": 1092,
+        "naturalHeight": 137
+      },
+      {
+        "name": "T4",
+        "width": 1326,
+        "height": 442,
+        "naturalWidth": 1326,
+        "naturalHeight": 442
+      },
+      {
+        "name": "native-16MP",
+        "width": 1326,
+        "height": 142,
+        "naturalWidth": 1326,
+        "naturalHeight": 142
+      }
+    ]
+  }
+}
