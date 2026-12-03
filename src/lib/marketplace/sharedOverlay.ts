@@ -4,6 +4,8 @@ import type { RgbCrop } from '@/lib/automation/generalImage/layerProgramTypes';
 export const MIN_SHARED_OVERLAY_PHOTOS = 6;
 const MIN_CORRELATION = 0.90;
 const SHIFT = 2;
+const WIDE_SHIFT = 8;
+const WIDE_STRIDE = 2;
 const CHANNELS = [0, 1, 2] as const;
 type Rgb = [number, number, number];
 type Offset = { dx: number; dy: number };
@@ -120,24 +122,49 @@ type Match = Offset & { correlation: number };
 function edgeCorrelation(a: OverlaySample, b: OverlaySample, dx: number, dy: number): number {
   if (a.edges.length < 8) return 0;
   let aa = 0, bb = 0, ab = 0;
+  const maxX = b.crop.width - 1, maxY = b.crop.height - 1;
   for (const edge of a.edges) {
-    const other = gradient(b.crop, edge.x + dx, edge.y + dy);
-    const power = dot(other, other);
     // Cap high-contrast contributions before NCC so artwork detail still matters beside a strong border.
     const weight = 1 / Math.max(1, edge.power / 6400);
     aa += weight * edge.power;
+    const x = edge.x + dx, y = edge.y + dy;
+    // Keep clipped edges in the anchor energy so matching only a fragment lowers the score.
+    if (x < 0 || x >= maxX || y < 0 || y >= maxY) continue;
+    const other = gradient(b.crop, x, y);
+    const power = dot(other, other);
     bb += weight * power;
     ab += weight * dot(edge.vector, other);
   }
-  return bb > 0 ? Math.min(1, ab / Math.sqrt(aa * bb)) : 0;
+  return aa > 0 && bb > 0 ? Math.min(1, ab / Math.sqrt(aa * bb)) : 0;
 }
 
-function match(a: OverlaySample, b: OverlaySample): Match {
+function match(a: OverlaySample, b: OverlaySample, onWideSearch?: () => void): Match {
+  if (a.edges.length < 8) return { dx: 0, dy: 0, correlation: 0 };
   let best = { dx: 0, dy: 0, correlation: edgeCorrelation(a, b, 0, 0) };
   if (best.correlation > .995) return best;
   for (let dy = -SHIFT; dy <= SHIFT; dy++) {
     for (let dx = -SHIFT; dx <= SHIFT; dx++) {
       if (dx === 0 && dy === 0) continue;
+      const correlation = edgeCorrelation(a, b, dx, dy);
+      if (correlation > best.correlation) best = { dx, dy, correlation };
+    }
+  }
+  if (best.correlation >= MIN_CORRELATION) return best;
+
+  onWideSearch?.();
+  // Refine around the best wide offset even when its coarse score trails the narrow match.
+  let coarse: Match = { dx: 0, dy: 0, correlation: -Infinity };
+  for (let dy = -WIDE_SHIFT; dy <= WIDE_SHIFT; dy += WIDE_STRIDE) {
+    for (let dx = -WIDE_SHIFT; dx <= WIDE_SHIFT; dx += WIDE_STRIDE) {
+      if (Math.abs(dx) <= SHIFT && Math.abs(dy) <= SHIFT) continue;
+      const correlation = edgeCorrelation(a, b, dx, dy);
+      if (correlation > coarse.correlation) coarse = { dx, dy, correlation };
+    }
+  }
+  if (coarse.correlation > best.correlation) best = coarse;
+  for (let dy = Math.max(-WIDE_SHIFT, coarse.dy - 1); dy <= Math.min(WIDE_SHIFT, coarse.dy + 1); dy++) {
+    for (let dx = Math.max(-WIDE_SHIFT, coarse.dx - 1); dx <= Math.min(WIDE_SHIFT, coarse.dx + 1); dx++) {
+      if ((dx === coarse.dx && dy === coarse.dy) || (Math.abs(dx) <= SHIFT && Math.abs(dy) <= SHIFT)) continue;
       const correlation = edgeCorrelation(a, b, dx, dy);
       if (correlation > best.correlation) best = { dx, dy, correlation };
     }
@@ -330,7 +357,11 @@ function fitPhoto(estimate: OverlayEstimate, member: Member): OverlayFit {
   return { ...fit, status, opacityScale, residual };
 }
 
-export function planSharedOverlays(samples: readonly OverlaySample[]) {
+export interface PlanSharedOverlaysOptions {
+  readonly onWideSearch?: () => void;
+}
+
+export function planSharedOverlays(samples: readonly OverlaySample[], options?: PlanSharedOverlaysOptions) {
   const groups = new Map<string, OverlaySample[]>();
   for (const sample of samples) {
     const { roi } = sample.crop, key = `${roi.x + roi.width},${roi.y + roi.height}`;
@@ -350,7 +381,7 @@ export function planSharedOverlays(samples: readonly OverlaySample[]) {
     const candidates = group.map(anchor => ({
       anchor,
       members: group.flatMap(sample => {
-        const found = sample === anchor ? { dx: 0, dy: 0, correlation: 1 } : match(anchor, sample);
+        const found = sample === anchor ? { dx: 0, dy: 0, correlation: 1 } : match(anchor, sample, options?.onWideSearch);
         return found.correlation >= MIN_CORRELATION ? [{ sample, match: found }] : [];
       }),
     })).sort((a, b) => new Set(b.members.map(m => m.sample.scene)).size - new Set(a.members.map(m => m.sample.scene)).size);
