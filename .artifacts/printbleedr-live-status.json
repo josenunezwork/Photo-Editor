@@ -18,5 +18,19 @@
   "productCodeChangedAfterOfflineQualification": false,
   "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/printbleedr/",
   "retryConfigurationWritten": true,
-  "retrySetupRecovery": "Small durable writes succeeded after the initial ENOSPC; corrected arguments saved atomically."
+  "retrySetupRecovery": "Small durable writes succeeded after the initial ENOSPC; corrected arguments saved atomically.",
+  "secondAttempt": {
+    "job": "be4086308d15451ebaa7ad9d9f441e35",
+    "processExitCode": 0,
+    "taskPhase": "failed",
+    "terminalReason": "internal",
+    "providerCalls": 0,
+    "rendererReached": 0,
+    "rendererBypassed": 0,
+    "settledUsd": 0,
+    "heldUsd": 0,
+    "cause": "Task input exceeds maxTotalPixels: source+mask+retained source+220x88 reference = 8406112 > 8388608. Reproduced with validateGeneralImageTaskInput."
+  },
+  "nextAttempt": "Same 16MP photo, target and uniform white artwork at 50x20 (same 2.5 aspect and every RGBA byte), which admits under the unchanged cap. This is a route check; offline comparison retains original 220x88 artwork.",
+  "integratorFollowup": "planWholePhotoScale/evaluator must reserve attached-reference pixels before sizing source/mask/retained source. This pre-existing admission issue is not repaired in the print-rendering change."
 }
