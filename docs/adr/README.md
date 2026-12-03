@@ -193,3 +193,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0184 | [Per-Task Container Reuse for Host-Authored Layer Sources](0184-per-task-warm-layer-source-container.md) — draft |
 | 0185 | [Exit Codes and Summary Counts for Catalogue Consistency and Fix](0185-catalogue-consistency-exit-codes.md) |
 | 0186 | [Corner Vendor Logos Across the Catalogue Flow](0186-catalogue-corner-vendor-logo-policy.md) |
+| 0187 | [Prepare Then Method Is the Catalogue Release Route](0187-catalogue-prepare-then-method.md) |

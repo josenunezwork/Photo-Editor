@@ -235,7 +235,8 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 
 ## Local CSV graphics production
 
-The local listing-folder conductor is documented in [catalogue preparation](../docs/manual/catalogue.md).
+Follow the [catalogue batch runbook](../docs/manual/catalogue.md) to run Prepare, pass its held
+originals to Method with the keep-logo policy, and report the remaining holds.
 
 | Script | Alias | Purpose |
 |---|---|---|

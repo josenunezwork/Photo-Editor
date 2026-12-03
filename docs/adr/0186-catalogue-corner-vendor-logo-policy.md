@@ -11,3 +11,6 @@ Status — Accepted. On 2026-12-03, the owner was asked whether `catalogue:prepa
 ## Batch measurement
 
 Count a clean removal at Prepare as right. For a remaining logo in a downstream output, count resampling or movement as wrong. Compare the retained ink at native size and its position relative to the original corner. A review fallback is subject to the same scoring rule.
+
+[ADR 0187](0187-catalogue-prepare-then-method.md) adopts Prepare followed by Method on Prepare-held
+rows as the default release route and records how each release is counted.

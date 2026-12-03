@@ -5,12 +5,22 @@ import { automationAgentKit, automationManifestPayload } from './agentKit';
 describe('headless coding-agent kit', () => {
   it('generates a whole short rules file and advertises only installed catalogue entry', () => {
     expect(Buffer.byteLength(headlessRules(false))).toBeLessThan(16_000);
+    expect(Buffer.byteLength(headlessRules(true))).toBeLessThan(16_000);
     expect(headlessRules(false)).toContain('This checkout has no catalogue:prepare npm script.');
     expect(headlessRules(false)).not.toContain('npm run catalogue:prepare --');
     expect(headlessRules(true)).toContain('npm run catalogue:prepare -- --help');
     expect(headlessRules(true)).toContain('npm run catalogue:consistency -- --input DIR --out NEW_DIR');
     expect(headlessRules(true)).toContain('npm run catalogue:fix -- --report NEW_DIR/report.json --out OTHER_NEW_DIR');
     expect(automationAgentKit('2026-01-01T00:00:00.000Z', true).files.find(file => file.path === 'AGENT_RULES.md')?.content).toBe(headlessRules(true));
+  });
+
+  it('sends the catalogue agent through Prepare, held-source Method and review in order', () => {
+    const rules = headlessRules(true);
+    expect(rules).toContain('follow docs/manual/catalogue.md');
+    expect(rules).toMatch(/Run Prepare first[\s\S]*Then run Method with the keep-logo policy/);
+    expect(rules).toMatch(/paths held by Prepare, using --sources @FILE\.json\. Report the remaining holds/);
+    expect(rules).toContain('- Optional catalogue correction');
+    expect(headlessRules(false)).not.toContain('--sources @FILE.json');
   });
 
   it('ships both launch recipes with the same task and a bounded supervisor', () => {
