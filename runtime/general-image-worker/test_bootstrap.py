@@ -49,6 +49,18 @@ class ExperimentInputTests(unittest.TestCase):
         result = self.experiment(program, assets=[permitted], openFindingBoxes=[finding], verifiedCleanBoxes=[clean])
         self.assertEqual(result["kind"], "observation", result)
 
+    def test_execution_reports_unavailable_attribute_without_exception_text(self):
+        program = """def edit(images, context):
+    raise AttributeError('private attribute details')
+"""
+        self.assertEqual(self.experiment(program), {
+            "kind": "refused",
+            "diagnostic": {
+                "stage": "execute", "code": "attribute-unavailable",
+                "exceptionClass": "AttributeError", "programLine": 2,
+            },
+        })
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -9,7 +9,7 @@ import { alphaBoundingBox } from '@/lib/marketplace/layout';
 import { sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
 import { layerSourceNeedsTiles, renderFeatheredSourceTiles } from '@/lib/automation/generalImage/layerSourceTiling';
 import { decodeGeneralImageBytes, decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageExperimentRequest, type GeneralImagePixels } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageExperimentDiagnostic, type GeneralImageExperimentRequest, type GeneralImagePixels } from '@/lib/automation/generalImage/types';
 import { measuredMarkRemovalProgram, packedDonorInpaintSource } from './pythonPreludes';
 import { GENERAL_IMAGE_INPAINT_HELPER_REVISION, GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, type GeneralImageQualifiedPythonTools } from './pythonToolContext';
 import type { GeneralImageComputeRunner } from './service';
@@ -108,6 +108,10 @@ function refused(kind: GeneralImageLayerSourceRequest['kind'], reason: string): 
     sourceKind: describeWireSourceKind(kind),
     reason,
   });
+}
+
+function experimentRefusalReason({ stage, code, exceptionClass }: GeneralImageExperimentDiagnostic): string {
+  return `Worker source refused (${stage}:${code}${exceptionClass ? `:${exceptionClass}` : ''}).`;
 }
 
 function buildRecolorProgram(req: Extract<GeneralImageLayerSourceRequest, { kind: 'recolor-surface' }>): string {
@@ -334,6 +338,9 @@ async function executeTiledExperiment(
       return { ...asset, ...pixels };
     });
     const outcome = await runner.experiment({ ...request, assets }, signal);
+    if (kind === 'ground-composite' && outcome.kind === 'refused') {
+      throw new Error(experimentRefusalReason(outcome.diagnostic));
+    }
     if (outcome.kind !== 'candidate') throw new Error('A helper tile produced no candidate pixels.');
     const data = decodeGeneralImagePixels(outcome.pixels);
     if (!data) throw new Error('Invalid helper tile response.');
@@ -443,7 +450,7 @@ export async function executeWorkerLayerSource(
 
   if (outcome.kind !== 'candidate') {
     const reason = outcome.kind === 'refused'
-      ? `Worker source refused (${outcome.diagnostic.stage}:${outcome.diagnostic.code}${outcome.diagnostic.exceptionClass ? `:${outcome.diagnostic.exceptionClass}` : ''}).`
+      ? experimentRefusalReason(outcome.diagnostic)
       : outcome.report.summary || 'Worker source produced no candidate pixels.';
     return refused(request.kind, reason);
   }

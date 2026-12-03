@@ -45,6 +45,11 @@ describe('general image protocol', () => {
     expect(parseGeneralImageExperimentOutcome({ kind: 'candidate', pixels: source, report: { ...report, measurements: { x: Infinity } } })).toBeNull();
     expect(parseGeneralImageExperimentOutcome({ kind: 'refused', diagnostic: { stage: 'execute', code: 'program-error', exceptionClass: 'other', programLine: 0, detail: 'leak' } })).toBeNull();
   });
+  it('admits the unavailable attribute code without exception text', () => {
+    const diagnostic = { stage: 'execute', code: 'attribute-unavailable', exceptionClass: 'AttributeError', programLine: 2 };
+    expect(parseGeneralImageExperimentOutcome({ kind: 'refused', diagnostic })).toEqual({ kind: 'refused', diagnostic });
+    expect(parseGeneralImageExperimentOutcome({ kind: 'refused', diagnostic: { ...diagnostic, message: 'private details' } })).toBeNull();
+  });
   it('rejects evidence reports without sharing and critic journals with any author history', () => {
     const request = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, role: 'planner' as const, routingPolicyId: 'a'.repeat(64), routing: { route: 'routine' as const, reason: 'routine' as const }, maxModelCostMicros: 5_000_000, planAllowed: true, goal: 'Repair', assets: [{ id: 'source', name: 'Photo', role: 'source' as const, width: 1, height: 1 }], journal: [], previews: [], feedback: '', previousProgram: null, shareEvidence: false, remainingExperiments: 8, remainingInspections: 4, observations: [{ sequence: 1, report: { summary: 'Local detail.', measurements: {} } }], userDirections: [], imageServicesAllowed: false, maxImageCostMicros: 0, requirements: [{ id: 'req-1', text: 'Repair', status: 'open' as const }], step: 1 };
     expect(parseGeneralImageModelRequest(request)).toBeNull();

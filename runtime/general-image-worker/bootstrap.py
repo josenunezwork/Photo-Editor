@@ -18,7 +18,7 @@ MAX_PROGRAM_CHARS = 32_768
 MAX_PIXELS = 4_194_304
 MAX_FRAME_HEADER = 192 * 1024
 KEY = re.compile(r"^[a-zA-Z0-9 _-]{1,80}$")
-EXCEPTION_CLASSES = {"SyntaxError", "ImportError", "ModuleNotFoundError", "NameError", "TypeError", "ValueError", "IndexError", "KeyError", "MemoryError", "OverflowError"}
+EXCEPTION_CLASSES = {"SyntaxError", "ImportError", "ModuleNotFoundError", "NameError", "TypeError", "ValueError", "IndexError", "KeyError", "MemoryError", "OverflowError", "AttributeError"}
 
 
 def refuse(message: str) -> None:
@@ -52,6 +52,8 @@ def diagnostic(error: Exception, stage: str, program: str) -> dict[str, Any]:
         code = "resource-limit"
     elif stage == "result":
         code = "invalid-result"
+    elif isinstance(error, AttributeError):
+        code = "attribute-unavailable"
     return {"kind": "refused", "diagnostic": {"stage": stage, "code": code, "exceptionClass": exception_class(error), "programLine": program_line(error, program)}}
 
 

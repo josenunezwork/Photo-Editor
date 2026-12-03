@@ -111,7 +111,7 @@ def _hrm_fit_spatial_field(rgb, ring, inside, core, match):
     rx = max(0.5 * float(sx_idx.max() - sx_idx.min()), 1.0)
     u_r = (rx_idx.astype(_hrm_np.float64) - cx) / rx
     v_r = (ry_idx.astype(_hrm_np.float64) - cy) / ry
-    if float(u_r.ptp()) < 0.8 and float(v_r.ptp()) < 0.8:
+    if float(_hrm_np.ptp(u_r)) < 0.8 and float(_hrm_np.ptp(v_r)) < 0.8:
         return None
     lin_r = _hrm_lin(rgb[ry_idx, rx_idx])
     log_r = _hrm_np.log(_hrm_np.maximum(lin_r, 0.02))
