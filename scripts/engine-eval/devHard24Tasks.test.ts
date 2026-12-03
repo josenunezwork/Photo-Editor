@@ -115,7 +115,7 @@ describe('devHard24 task file', () => {
     }
     for (const { set: _set, ...task } of ADDITIONAL_EVAL_TASKS.filter(task => everydayIds.includes(task.id))) {
       expect(raw.tasks.find(candidate => candidate.id === task.id)).toEqual(task);
-      // In manifests, evaluation target boxes are geometry-only; the named crop boxes keep their labels.
+      // The parser keeps the evaluation target geometry and preserves labels on the named crop boxes.
       expect(lookup(task.id)).toEqual(parseEvalTaskFile({ version: 1, defaultPhotoRoot: photoRoot, tasks: [task] }).tasks[0]);
     }
     for (const task of parseEvalTaskFile(census).tasks.slice(0, 10)) {

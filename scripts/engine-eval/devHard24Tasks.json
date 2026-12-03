@@ -439,11 +439,11 @@
       "prompt": "Place the black adapter on a clean pure white #FFFFFF background at native 4000 × 4000 resolution. Remove the warm off-white studio backdrop and drop shadow while keeping the matte black texture, end caps, and debossed “STUDIO NEAT” lettering crisp and unchanged.",
       "approvedArea": "engine-finds-it",
       "cropBoxes": [
-        {"label":"studio-neat-engraving","x":1160,"y":1850,"width":920,"height":260},
+        {"label":"studio-neat-engraving","x":1160,"y":1890,"width":920,"height":175},
         {"label":"left-end-cap","x":920,"y":1820,"width":300,"height":320}
       ],
       "preservationCrops": [
-        {"label":"studio-neat-engraving","x":1160,"y":1850,"width":920,"height":260},
+        {"label":"studio-neat-engraving","x":1160,"y":1890,"width":920,"height":175},
         {"label":"left-end-cap","x":920,"y":1820,"width":300,"height":320}
       ],
       "paidCallCap": 1,
