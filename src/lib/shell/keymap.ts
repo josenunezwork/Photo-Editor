@@ -23,6 +23,15 @@ import { HEAL_AUTOMATIC_MAX_DIAMETER, HEAL_MAX_DIAMETER, healEffectiveDiameter }
 import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN } from '@/lib/shell/toolStatus';
 import { EXPORT_IMAGE_COPY } from './exportImageCopy';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Shortcut Contracts and Bindings — Platform-aware labels, tool shortcuts, and primary chord ownership.
+//   2. Shortcut Help and Search — Help rows, categorized shortcuts, search aliases, and accessible chord labels.
+//   3. Shortcut Boundaries and Scope — Dialog and focus boundaries, history chords, and Hub eligibility.
+//   4. Global Editor Dispatch — Keyboard listener and ordered dispatch to editor actions.
+//   5. Tool, Layer, and Brush Key Helpers — Tool cycling, layer navigation, opacity, and brush adjustments.
+// Search for "── N." to jump. Readers that parse this file as text: src/model/toolRegistry.contract.test.ts.
+
+// ── 1. Shortcut Contracts and Bindings ─────────────────────────────────────────
 export type ShortcutPlatform = 'mac' | 'other';
 
 /**
@@ -229,6 +238,7 @@ PRIMARY_SEARCH_SHORTCUT_VALUES.delete(PASTE_OR_PLACE_SHORTCUT);
  */
 export { TOOL_LABELS } from '@/model/toolRegistry';
 
+// ── 2. Shortcut Help and Search ────────────────────────────────────────────────
 export interface ShortcutHelpRow {
   action: string;
   shortcut: string;
@@ -587,6 +597,7 @@ function shortcutRowMatches(
   ));
 }
 
+// ── 3. Shortcut Boundaries and Scope ───────────────────────────────────────────
 interface KeymapDialogs {
   toggleCommandPalette: () => void;
   toggleShortcuts: () => void;
@@ -830,6 +841,7 @@ export function editorKeymapAllowedInHub(event: HubKeymapEvent, canSaveProjectPh
   return false;
 }
 
+// ── 4. Global Editor Dispatch ──────────────────────────────────────────────────
 export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: KeymapDialogs): void {
   // Canvas gateway updates replace the callbacks while a key can still be held.
   // Only leaving the keymap, not refreshing its listeners, ends that hold.
@@ -1381,6 +1393,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
     };
   }, [actions, dialogs]);
 }
+// ── 5. Tool, Layer, and Brush Key Helpers ──────────────────────────────────────
 
 /**
  * The tool a bare key selects. Dispatch itself lives in the registry, which owns every tool's

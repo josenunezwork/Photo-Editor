@@ -80,6 +80,17 @@ import type {
 } from './layerProgramTypes';
 import type { GeneralImagePixels } from './types';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Execution Contracts and Source Refusals — Partial previews, layer traces, retained layers, and renderer dependencies.
+//   2. Atlas Reframing and Renderer Inputs — Maps grounding and permissions across frame changes and defines the execution inputs.
+//   3. Layer Identity and Render Cache — Suffix replay eligibility, raster and matte hashes, and cache lifecycle.
+//   4. Frame Geometry and Raster Transforms — Crop and matte helpers, reframing plans, and photo resize.
+//   5. Generative Scope and Local Write Limits — Protected regions, mark footprints, and limits on removal writes.
+//   6. Native Region Blending — Native-resolution crops, blend detail, and bounded raster updates.
+//   7. Program Execution and Partial Delivery — The ordered layer loop, fenced preview publication, and renderer entry point.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+
+// ── 1. Execution Contracts and Source Refusals ─────────────────────────────────
 export interface LayerProgramPartialFrame {
   readonly layerId: string;
   readonly steerEpoch: number;
@@ -261,6 +272,7 @@ export interface LayerProgramRunnerDeps {
   readonly isSteerEpochCurrent?: (epoch: number) => boolean;
 }
 
+// ── 2. Atlas Reframing and Renderer Inputs ─────────────────────────────────────
 export function reframeLayerProgramAtlas(atlas: PartAtlas, frame: GeneralImageRetainedFrame, inputGrid: MatteGrid, size = frame.transform.output): PartAtlas {
   const inputSize = inputGrid === 'working' ? atlas.workingSize : atlas.nativeSize;
   const warped = new Map<string, Uint8Array | null>();
@@ -387,6 +399,7 @@ export interface ExecuteLayerProgramInput extends LayerProgramRunnerDeps {
   readonly observeAssetPlacement?: { readonly layerId: string; readonly record: (before: Raster, box: NormRect) => void };
 }
 
+// ── 3. Layer Identity and Render Cache ─────────────────────────────────────────
 export function independentLayerProgramSuffix(program: LayerProgram, layerId: string) {
   const preIndex = program.pre.findIndex(layer => layer.id === layerId);
   const postIndex = program.post.findIndex(layer => layer.id === layerId);
@@ -522,6 +535,7 @@ export function createLayerRenderCache(maxEntries = 32): LayerRenderCache & Read
   });
 }
 
+// ── 4. Frame Geometry and Raster Transforms ────────────────────────────────────
 function sliceRgbCrop(raster: Raster, roi: PixelRect): RgbCrop {
   const data = new Uint8Array(roi.width * roi.height * 4);
   const rowBytes = roi.width * 4;
@@ -831,6 +845,7 @@ export function planLayerReframeFrame(
     : planLayerSubjectFrame(source, reframe, subjectMatte, target, native).frame;
 }
 
+// ── 5. Generative Scope and Local Write Limits ─────────────────────────────────
 function isGenerativePatch(layer: Layer): layer is Extract<Layer, { kind: 'patch' }> & { source: Extract<Source, { generative: unknown }> } {
   return layer.kind === 'patch' && 'generative' in layer.source;
 }
@@ -1164,6 +1179,7 @@ export function limitLocalRemovalWrites(
   return { limit: surface ? excludeContinuousSurface(selected, matte.roi, raster, surface) : selected, surface };
 }
 
+// ── 6. Native Region Blending ──────────────────────────────────────────────────
 interface NativeLayerRoi {
   readonly window: RgbCrop;
   readonly matte: ResolvedMatte;
@@ -1326,6 +1342,7 @@ export async function renderNativeLayerRoi(
   const withGrain = rendered.withMatchedGrain;
   return withGrain ? { ...finalize(rendered), withMatchedGrain: () => finalize(withGrain()) } : finalize(rendered);
 }
+// ── 7. Program Execution and Partial Delivery ──────────────────────────────────
 
 /**
  * Executes a `LayerProgram` (`pre` -> optional `reframe` -> `post`) with `(parentDigest, layerHash)` caching,

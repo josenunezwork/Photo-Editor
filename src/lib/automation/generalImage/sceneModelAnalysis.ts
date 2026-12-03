@@ -25,6 +25,16 @@ import {
   type SceneTiltGeometry,
 } from './sceneModelTypes';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Scene Bounds and Surface Analysis — Converts coordinate spaces and measures part extents and periodic surfaces.
+//   2. Straighten and Perspective Geometry — Downsamples the photo and measures dominant axes and perspective divergence.
+//   3. Scene Relations — Builds relations from part geometry and overlap.
+//   4. Product and Mark Mask Extraction — Extracts mark components, isolates product support, and refines ROI masks.
+//   5. Hardware, Holes, and Detached Marks — Finds attached hardware, interior voids, and marks outside the main subject.
+//   6. Surround-Contrast Solid Bodies — Estimates background color novelty and admits enclosed mark components.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+
+// ── 1. Scene Bounds and Surface Analysis ───────────────────────────────────────
 const STRAIGHTEN_SAMPLE_EDGE = 512;
 const PERSPECTIVE_DIVERGENCE_THRESHOLD_DEG = 1.5;
 
@@ -333,6 +343,7 @@ export function analyzePartSurface(
   });
 }
 
+// ── 2. Straighten and Perspective Geometry ─────────────────────────────────────
 function downsampleForStraighten(source: RgbaImage): RgbaImage {
   const ratio = Math.min(1, STRAIGHTEN_SAMPLE_EDGE / Math.max(source.width, source.height));
   if (ratio >= 1) return source;
@@ -493,6 +504,7 @@ export function measureSceneGeometry(
   });
 }
 
+// ── 3. Scene Relations ─────────────────────────────────────────────────────────
 function boxesOverlap(a: ScenePixelBox, b: ScenePixelBox, pad = 0): boolean {
   return a.x - pad < b.x + b.width && a.x + a.width + pad > b.x
     && a.y - pad < b.y + b.height && a.y + a.height + pad > b.y;
@@ -643,6 +655,7 @@ export function deriveSceneRelations(parts: readonly ScenePart[], working: Size,
   }
   return Object.freeze(relations);
 }
+// ── 4. Product and Mark Mask Extraction ────────────────────────────────────────
 
 /**
  * Extracts tight foreground mark components inside a box relative to the box's surrounding ring.
@@ -907,6 +920,7 @@ export function refineMaskToNativeRoi(
   }
   return out;
 }
+// ── 5. Hardware, Holes, and Detached Marks ─────────────────────────────────────
 
 /**
  * Classical `auto-hardware` detector inside an enclosing part mask: finds neutral metallic handles,
@@ -1073,6 +1087,7 @@ export function extractDetachedMarginMarks(
   return Object.freeze(results);
 }
 
+// ── 6. Surround-Contrast Solid Bodies ──────────────────────────────────────────
 export interface ContainedSolidBodyResult {
   readonly core: Uint8Array;
   readonly stats: {

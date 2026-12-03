@@ -3,6 +3,15 @@ import { dimensionText } from '@/lib/shell/copyFormat';
 import type { Raster } from './layerProgramTypes';
 import { computePhotoPhysicsProfile, type PhotoPhysicsProfile } from './photoPhysicsProfile';
 import { screenedPoissonBlend } from './screenedPoissonBlend';
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Grounding Limits and Data Contracts — Registration thresholds, masks, raster inputs, and diagnostic records.
+//   2. Grounding Zones and Registration Anchors — Distance transforms classify pixels and identify stable exterior anchors.
+//   3. Candidate Registration — Linear-light resampling and alignment check that a returned raster matches the source.
+//   4. Grounding Deficit Measurement — Measures whether the source composite needs additional grounding.
+//   5. Grounding Fusion — Exterior drift and zone constraints bound contact, rim, and irradiance changes.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+
+// ── 1. Grounding Limits and Data Contracts ─────────────────────────────────────
 
 /** Subject coverage threshold (`>= 0.95`) defining the opaque product interior before erosion. */
 export const COMPOSITE_SUBJECT_CORE_ALPHA = 242;
@@ -145,6 +154,7 @@ export interface FuseCompositeGenerativeGroundingResult {
   }>;
 }
 
+// ── 2. Grounding Zones and Registration Anchors ────────────────────────────────
 function assertMaskSize(width: number, height: number, length: number, label: string): void {
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0) {
     throw new RangeError(`Invalid composite dimensions ${dimensionText(width, height)}.`);
@@ -484,6 +494,7 @@ export function countCompositeRegistrationAnchors(
   return collectCleanAnchorIndices(sourceRgba, registrationEditableMask, width, height, minCleanDist, minGradient).length;
 }
 
+// ── 3. Candidate Registration ──────────────────────────────────────────────────
 function buildLinearRgb(rgba: Uint8Array): Float32Array {
   const count = rgba.length >> 2;
   const out = new Float32Array(count * 3);
@@ -1007,6 +1018,7 @@ export function registerCompositeCandidate(
   });
 }
 
+// ── 4. Grounding Deficit Measurement ───────────────────────────────────────────
 function percentile(values: number[], q: number): number {
   if (values.length === 0) return 0;
   const sorted = values.slice().sort((a, b) => a - b);
@@ -1148,6 +1160,7 @@ export function assessCompositeGroundingDeficit(input: Readonly<{
   });
 }
 
+// ── 5. Grounding Fusion ────────────────────────────────────────────────────────
 function estimateExteriorLinearDrift(
   srcLin: Float32Array,
   genLin: Float32Array,

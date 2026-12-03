@@ -47,6 +47,16 @@ import {
 } from './roleProgramTypes';
 import type { SceneModel } from './sceneModelTypes';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Memory Budgets and Scene Signatures — Storage limits, recognized vocabulary, and roles extracted from the scene.
+//   2. Request and Program Goal Shapes — Extracts comparable framing, tone, color, and requested actions.
+//   3. Retrieval Matching and Replay Qualification — Compares scope, ranks similar entries, and checks replay eligibility and retirement.
+//   4. Snapshot Parsing and Serialization — Validates scene, goal, and entry data at the storage boundary.
+//   5. Memory Admission and Retrieval Contracts — Input types, replay evidence, and the store interface.
+//   6. Memory Store and Local Persistence — Admission, deduplication, retrieval, invalidation, and browser storage.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+
+// ── 1. Memory Budgets and Scene Signatures ─────────────────────────────────────
 export const PROGRAM_MEMORY_LIMITS = /*#__PURE__*/ Object.freeze({
   maxEntries: 64,
   minQualifiedPhotos: 2,
@@ -201,6 +211,7 @@ export function extractSceneSignature(
   });
 }
 
+// ── 2. Request and Program Goal Shapes ─────────────────────────────────────────
 function parseHexRgb(text: string): Rgb | null {
   const m = /#([0-9a-f]{6})\b/i.exec(text);
   if (!m) return null;
@@ -560,6 +571,7 @@ function deriveSceneSignatureFromRoleProgram(program: RoleProgram): ProgramScene
   });
 }
 
+// ── 3. Retrieval Matching and Replay Qualification ─────────────────────────────
 function backdropsCompatible(a: ProgramSceneSignature['backdrop'], b: ProgramSceneSignature['backdrop']): boolean {
   if (a === b) return true;
   if ((a === 'scene' && b === 'uncertain') || (a === 'uncertain' && b === 'scene')) return true;
@@ -826,6 +838,7 @@ function shouldRetire(entry: Pick<ProgramMemoryEntry, 'consecutiveFailures' | 'f
   return entry.consecutiveFailures >= PROGRAM_MEMORY_LIMITS.maxConsecutiveFailuresBeforeRetire
     || (entry.failureCount >= PROGRAM_MEMORY_LIMITS.minTotalFailuresBeforeRetire && entry.failureCount > entry.successCount);
 }
+// ── 4. Snapshot Parsing and Serialization ──────────────────────────────────────
 
 // ── Strict Serialization & Parsing (on-device only) ──────────────────────────
 
@@ -993,6 +1006,7 @@ export function parseProgramMemorySnapshot(raw: unknown): ProgramMemorySnapshot 
 export function serializeProgramMemorySnapshot(snapshot: ProgramMemorySnapshot): string {
   return canonicalStableJson(snapshot, MEMORY_JSON_BUDGET);
 }
+// ── 5. Memory Admission and Retrieval Contracts ────────────────────────────────
 
 // ── Unified Program Memory Store (kept programs + catalogue methods) ─────────
 
@@ -1083,6 +1097,7 @@ export interface ProgramMemoryStore {
   snapshot(): ProgramMemorySnapshot;
 }
 
+// ── 6. Memory Store and Local Persistence ──────────────────────────────────────
 export function createProgramMemoryStore(
   initial?: ProgramMemorySnapshot | readonly ProgramMemoryEntry[],
   onChange?: (snapshot: ProgramMemorySnapshot) => void,

@@ -1,6 +1,17 @@
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import type { PixelRect, Raster } from './layerProgramTypes';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Recovery Contracts and Limits — Opacity fits, hardware islands, inventory results, and processing bounds.
+//   2. Raster, Gradient, and Mask Primitives — Linear color, filtering, distance, morphology, and component helpers.
+//   3. Blind Ink, Opacity, and Substrate Recovery — Estimates ink and opacity, inverts the observed blend, and forms ink-independent gradients.
+//   4. FFT Template Matching — Frequency transforms and normalized, optionally masked correlation.
+//   5. Clean Hardware and Periodic Lattice — Detects clean-side centroids and fits a periodic inventory model.
+//   6. Hardware Inventory Audit — Matches expected hardware against observed evidence and tracks uncertain sites.
+//   7. Recovery Proposal — Returns a bounded candidate using the fitted ink and inventory evidence.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+
+// ── 1. Recovery Contracts and Limits ───────────────────────────────────────────
 export interface ThroughInkOpacityFit {
   readonly valid: boolean;
   readonly alphaScalar: number;
@@ -104,6 +115,7 @@ const DEFAULT_ERASURE_RATIO = 0.45;
 const DEFAULT_NCC_THRESHOLD = 0.78;
 const MAX_THROUGH_INK_PIXELS = 262_144;
 
+// ── 2. Raster, Gradient, and Mask Primitives ───────────────────────────────────
 function clamp(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v;
 }
@@ -559,6 +571,7 @@ function nearestCleanSubstrate(rgb: Float32Array, unknown: Uint8Array, width: nu
   }
   return out;
 }
+// ── 3. Blind Ink, Opacity, and Substrate Recovery ──────────────────────────────
 
 /**
  * Estimate translucent ink colour and peak opacity blindly from (source, draft, overlayMask)
@@ -1235,6 +1248,7 @@ export function computeInkNullspaceGradient(
   }
   return mag;
 }
+// ── 4. FFT Template Matching ───────────────────────────────────────────────────
 
 // --- Separable radix-2 2D FFT for exact ZNCC donor-clone detection ---
 
@@ -1527,6 +1541,7 @@ export function fftMaskedZnccBestMatch(
   }
   return { ncc: bestNcc > -1 ? bestNcc : 0, donorBox: { x: bestX, y: bestY, width: tw, height: th } };
 }
+// ── 5. Clean Hardware and Periodic Lattice ─────────────────────────────────────
 
 /** Detect compact high-contrast hardware centroids outside excludedMask. */
 export function detectCleanHardwareCentroids(
@@ -1753,6 +1768,7 @@ export function fitPeriodicHardwareLattice(
     extraSites,
   };
 }
+// ── 6. Hardware Inventory Audit ────────────────────────────────────────────────
 
 /**
  * Audit a removal draft for erased through-ink hardware/structure islands, ZNCC-confirmed
@@ -2314,6 +2330,7 @@ export function auditHardwareInventory(input: ThroughInkHardwareInput): Hardware
     },
   };
 }
+// ── 7. Recovery Proposal ───────────────────────────────────────────────────────
 
 /**
  * Build a local recovery candidate from an inventory audit: restore confirmed erased through-ink

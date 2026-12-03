@@ -46,6 +46,17 @@ import { normalizeMatteExpr, projectWriteScope, resolveGroundedMark } from './ma
 import { MARK_COLLAR_RUNG } from './markCollarRepair';
 
 import { NORM_RECT_GRID, normRectToPixelRect, pixelRectToNormRect, REFRAME_LAYER_ID } from './measuredVerification';
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Repair Context and Attempt Lineage — Repair alternatives, layer scope, and previously tried rungs.
+//   2. Deterministic and Competition Rungs — Local source changes, adjustment nudges, and alternate-candidate selection.
+//   3. Repair Selection and Classification — Chooses and classifies the next rung against the current evidence.
+//   4. Attempt Records and Program Edits — Records outcomes and applies or splices validated repair diffs.
+//   5. Targeted Follow-Ups and Doubt Resolution — Parses parametric changes and turns review findings into concrete actions.
+//   6. Scoped Draft Repair and Removal Fallback — Builds removal witnesses and bounds local and fallback repair to the affected area.
+//   7. Surgical Patch Staging and Admission — Prepares a scoped request, stages its result, and compares it against the draft.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+
+// ── 1. Repair Context and Attempt Lineage ──────────────────────────────────────
 
 /** Passing, distinct non-winning candidate retained from per-layer competition for $0 repair escalation. */
 export interface CompetitionAlternative {
@@ -166,6 +177,7 @@ export function triedRungsForLayer(program: LayerProgram, layerId: string): Read
   return tried;
 }
 
+// ── 2. Deterministic and Competition Rungs ─────────────────────────────────────
 const MAX_LOCAL_TOUCHUP_AREA_FRACTION = 0.45;
 
 /** True when `box` covers a genuinely localized area (<= 45% of the frame) suitable for an `over` touch-up rather than a full redo. */
@@ -391,6 +403,7 @@ function hasAppliedCompetitionAlternative(program: LayerProgram, layerId: string
       && !refusedRungs.has(attempt.rung),
   );
 }
+// ── 3. Repair Selection and Classification ─────────────────────────────────────
 
 /**
  * Monotonic, layer-scoped, host-first repair ladder (§1.8) with optional competition runner-up alternatives.
@@ -672,6 +685,7 @@ export function classifyRepairRung(step: RepairStep): RepairRungCategory {
   if (step.rung.startsWith(COMPETITION_ALT_RUNG_PREFIX)) return 'competition-alternative';
   return 'source-redo';
 }
+// ── 4. Attempt Records and Program Edits ───────────────────────────────────────
 
 /** Appends a monotonic `Attempt` record without mutating the input program. */
 export function recordLayerProgramAttempt(program: LayerProgram, attempt: Attempt): LayerProgram {
@@ -933,6 +947,7 @@ export function applyLayerProgramDiff(
   });
 }
 
+// ── 5. Targeted Follow-Ups and Doubt Resolution ────────────────────────────────
 const clamp = (value: number, min: number, max: number) => Math.round(Math.max(min, Math.min(max, value)) * 100) / 100;
 
 /**
@@ -1253,6 +1268,7 @@ export function resolveRepairActionForDoubt(
   });
 }
 
+// ── 6. Scoped Draft Repair and Removal Fallback ────────────────────────────────
 
 export interface SurgicalLayerScope {
   readonly roi: PixelRect;
@@ -1524,6 +1540,7 @@ export async function repairRemovalFallbackDraft(input: Readonly<{
   return { outcome: 'applied', execution: nextExecution, changedPixels, ...(workingScope ? { scope: workingScope } : {}) };
 }
 
+// ── 7. Surgical Patch Staging and Admission ────────────────────────────────────
 async function appendSurgicalPatch(
   execution: LayerProgramExecutionResult, section: 'pre' | 'post', previewRoi: PixelRect, preview: Raster,
   alpha: Uint8Array, nativeRoi: ReturnType<typeof retainNativeRoi>, layerId: string,

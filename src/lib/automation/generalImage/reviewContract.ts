@@ -40,6 +40,18 @@ import {
   normRectToPixelRect,
   pixelRectToNormRect,
 } from './measuredVerification';
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Review Vocabulary and Layer Eligibility — Primitive and layer kinds, calibration bars, and review skip rules.
+//   2. Review Prompts and Model Findings — Builds review inputs and validates returned defects.
+//   3. Control Subtraction and Evidence Crops — Measures affected regions and removes findings also present in the control.
+//   4. Calibration and Primitive Gates — Calibration tables and criteria for admitting findings by layer kind.
+//   5. Doubt and Verdict Handling — Converts findings to doubts, merges repair evidence, and prepares outcomes.
+//   6. Draft Review Transport — Calls the reviewer and produces a verdict from bounded evidence.
+//   7. Candidate Contact Sheets — Labels and crops comparable previews around areas of disagreement.
+//   8. Candidate Ranking and Concrete Fixes — Ranking payloads, response admission, and repair actions for findings.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+
+// ── 1. Review Vocabulary and Layer Eligibility ─────────────────────────────────
 
 /** Six-primitive review and calibration vocabulary (§3 / D4). */
 export const REVIEW_PRIMITIVES: readonly Primitive[] = Object.freeze([
@@ -137,6 +149,7 @@ export function shouldSkipReview(program: LayerProgram, openChecks: readonly Che
   return isDeterministicOnlyProgram(program) && openChecks.every(check => check.deterministic);
 }
 
+// ── 2. Review Prompts and Model Findings ───────────────────────────────────────
 export interface ReviewCropDescriptor {
   readonly id: string;
   readonly layerId: string;
@@ -370,6 +383,7 @@ export function parseReviewModelResponse(
   return Object.freeze(parsed);
 }
 
+// ── 3. Control Subtraction and Evidence Crops ──────────────────────────────────
 export type ControlSubtractionReason =
   | 'model-preexisting'
   | 'matches-control'
@@ -522,6 +536,7 @@ export function subtractControlFlaws(
 
   return Object.freeze({ kept: Object.freeze(kept), dropped: Object.freeze(dropped) });
 }
+// ── 4. Calibration and Primitive Gates ─────────────────────────────────────────
 
 /** Precision/recall calibration record for one primitive or `(primitive × layerKind)` cell (D4). */
 export interface PrimitiveCalibrationMetrics {
@@ -915,6 +930,7 @@ export function isPrimitiveGatingForKind(
     reason: `Cleared D4 bars (${layerKind}/${primitive}).`,
   });
 }
+// ── 5. Doubt and Verdict Handling ──────────────────────────────────────────────
 
 /** Converts non-passing reviewer findings into calibration-gated `Doubt` entries. */
 export function reviewFindingsToDoubts(
@@ -1038,6 +1054,7 @@ export function verdictToExternalOutcome(
   return Object.freeze({ phase: 'keepable-with-doubts' as const, exitCode: 2 as const });
 }
 
+// ── 6. Draft Review Transport ──────────────────────────────────────────────────
 export type ReviewModelTransport = (payload: ReviewPromptPayload) => Promise<unknown>;
 
 export interface ReviewDraftOptions {
@@ -1133,6 +1150,7 @@ export function createReviewer(
 ): ReviewDraftFn {
   return (overview, crops, intent) => reviewDraft(overview, crops, intent, transport, options);
 }
+// ── 7. Candidate Contact Sheets ────────────────────────────────────────────────
 
 // ── Single-call contact-sheet candidate ranking & concrete `'look'` fixes ──
 
@@ -1408,6 +1426,7 @@ export function buildCandidateContactSheet(input: Readonly<{
   });
 }
 
+// ── 8. Candidate Ranking and Concrete Fixes ────────────────────────────────────
 export interface CandidateRankPromptPayload {
   readonly instructions: string;
   readonly layerId: string;
