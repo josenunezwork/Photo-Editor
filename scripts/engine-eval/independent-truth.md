@@ -4,6 +4,44 @@
 
 Use `--census-dev` with `runInterleavedAb.ts` to select the 24 frequency-sampled catalogue requests. The existing development manifests and removal requests remain available through the original flags. The census selection uses 24 distinct products and the take proportions from the owner catalogue census. It uses the recorded target boxes for evaluation and leaves target discovery to the engine. All 24 requests have a zero paid image-call cap.
 
+Select **canary14** in an interleaved run with `--census-dev --only C11,C12,C13,C14,C15,C16,C17,C18,C19,C20,C21,C22,C23,C24 --passes 1`. Keep the full `--census-dev --passes 3` run weekly.
+
+### devHard24
+
+Prepare the marked inputs with `replayMarkRemoval.py prepare --photo-root <shared SMB photo root> --out <removal directory>`. The 20 file-backed tasks use the checkout's `tests/fixtures/photos/smb` when available and the shared root from `tasks.json` in detached arms. The four R tasks come from the prepared `--removal-dev` directory with the marks already applied.
+
+```sh
+npx --no-install vite-node --script scripts/engine-eval/runInterleavedAb.ts \
+  --live --tasks scripts/engine-eval/devHard24Tasks.json --removal-dev "$REMOVAL_DIR" \
+  --only C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,T11,T12,E05,E06,E09,E14,N21,N22,N23,N24,R02,R04,R07,R11 \
+  --arm "A=$REV_A" --arm "B=$REV_B" --image "A=$IMAGE_A" --image "B=$IMAGE_B" \
+  --sam-python "$SAM_PYTHON" --sam-checkpoint "$SAM_CHECKPOINT" --sam-code-root "$SAM_CODE_ROOT" \
+  --budget-micros 0 --passes 3 --out .tmp/ab-devhard24
+```
+
+Use revisions that both include JSON measure loading so the arms seal the same task definitions. Defined measures for delivered trials appear in each pass's `evaluation.json`. The A/B verdict continues to use the paired rubric. Estimate the smallest detectable difference after measuring three repeat passes.
+
+For the first native-size live check, use a zero-image-budget probe and record wall time and any 512 MiB worker out-of-memory failure per task. The interleaved driver uses the evaluator's 300-second default timeout. Give the standalone probe an explicit timeout so slow native delivery can be distinguished from the memory limit.
+
+```sh
+VITE_AGENTIC_BUILD=true npx --no-install vite-node --script scripts/engine-eval/run.ts \
+  --tasks scripts/engine-eval/devHard24Tasks.json --set hard --split dev \
+  --only N21-studioneat-pen-recolor,N22-studioneat-adapter-white,N23-fishwife-sardines-white,N24-fishwife-tuna-white \
+  --planner-provider codex-cli --budget-micros 0 --image-provider none --skip-judge \
+  --task-timeout-sec 600 --docker-image "$PROBE_IMAGE" --out .tmp/devhard24-native-probe
+```
+
+Recompute saved readings for zero cost with one `--archive` per pass. Add `--json` for numeric receipts, `--source-self` to measure each input against itself, or `--removal-dev "$REMOVAL_DIR" --only <IDs>` to select the registered marked tasks alongside file-backed tasks. Each archive is a single pass with `runs/<taskId>/source.png` and, for delivered trials, `result.png`.
+
+```sh
+npx --no-install vite-node --script scripts/engine-eval/scoreSavedMeasures.ts \
+  --tasks scripts/engine-eval/devHard24Tasks.json --archive "$PASS_A1" --archive "$PASS_B1"
+```
+
+The calibration replay used passes A1–A3 and B1–B3 under `~/.gimpshop-tools/paid-receipts/hardten/ab-c01-c10`. C03 A2, A3 and B2 matched the 10.57% source residue and scored 0.000, while A1 reached 0.98%. C08 B2 matched the 0.68% source residue and scored 0.000, B3 reached 0.15%, and B1 had no saved result. C07 B3 reached 0.00422% residue (0.00% at display precision) against 1.63–1.64% in the other passes.
+
+The 59 saved deliveries had 0 changed pixels outside the target boxes, 0 changed pixels across 71 protected-crop comparisons, and 0.00% edge change across all 59 wordmarks. Source-self scored 0.000 on all ten C overlays and 1.000 on all 29 preservation readings across the 24 tasks. The four native store files matched their recorded dimensions and SHA-256 digests.
+
 ## Offline truth
 
 The independent bank has 168 cases on 24 photo sources. Fit and test contain 12 distinct sources each. Each half covers six mark families and an unmarked sham on white, studio, and textured surfaces at both 1 MP and native 12+ MP. The generator opens six named real photographs and draws the other sources procedurally. No fixtures directory is scanned.
