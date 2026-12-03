@@ -109,7 +109,8 @@
   "actualFailures": [
     "Regression tests fail on original transparent decode.",
     "Four old provider expectations ignored fractional alpha; originals pass at baseline and new expectations pass after correction.",
-    "Dry-run port 0 rejected before work; dynamic free port retry completed."
+    "Dry-run port 0 rejected before work; dynamic free port retry completed.",
+    "The default A02 route stopped at existing grounding before dispatch; a zero exit does not prove the provider path."
   ],
   "limits": [
     "Private archive census is 1/1 named OpenAI raw return, not all historical calls.",
@@ -122,11 +123,27 @@
   ],
   "livePlan": {
     "route": "default Codex CLI planner and OpenAI image service",
-    "task": "A02",
+    "task": "OPAQUE01",
     "maximumCalls": 1,
     "capMicros": 500000,
     "proofHoldMicros": 250000,
     "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/openaialpha2",
     "minimumFreeBytes": 2147483648
-  }
+  },
+  "liveAttempts": [
+    {
+      "job": "94a440651c04431e95b60fbd9733e7cf",
+      "exit": 0,
+      "task": "A02",
+      "phase": "partial",
+      "paidCalls": 0,
+      "settledMicros": 0,
+      "heldMicros": 0,
+      "resultFile": null,
+      "reason": "No grounded part matched upper-right white margin above the mailbox door.",
+      "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/openaialpha2/live.TQgi49",
+      "workerPort": 52352,
+      "workerStopped": true
+    }
+  ]
 }
