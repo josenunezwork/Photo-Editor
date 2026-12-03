@@ -1,0 +1,182 @@
+{
+  "numPassedTests": 2851,
+  "numFailedTests": 0,
+  "numPendingTests": 5,
+  "numTotalTests": 2856,
+  "skips": [
+    {
+      "file": "src/automationRuntime/generalImage/layerProgramFlow.test.ts",
+      "name": "C08 B1 saved protect grounding replay direct",
+      "status": "skipped"
+    },
+    {
+      "file": "src/automationRuntime/generalImage/layerProgramFlow.test.ts",
+      "name": "C08 B1 saved protect grounding replay rephrase",
+      "status": "skipped"
+    },
+    {
+      "file": "src/automationRuntime/generalImage/layerProgramFlow.test.ts",
+      "name": "C08 B1 saved protect grounding replay rename",
+      "status": "skipped"
+    },
+    {
+      "file": "src/automationRuntime/generalImage/layerProgramFlow.test.ts",
+      "name": "C08 B1 saved protect grounding replay drop",
+      "status": "skipped"
+    },
+    {
+      "file": "src/automationRuntime/generalImage/layerProgramFlow.test.ts",
+      "name": "C08 B1 saved protect grounding replay partial",
+      "status": "skipped"
+    }
+  ],
+  "baseline": "3ce8f6c961811d68b33ec9b627e6408f4547b2f5",
+  "replays": [
+    {
+      "task": "A03",
+      "metrics": {
+        "plate": 0,
+        "halo": 157,
+        "coreDelta": 0,
+        "inkDelta": 0,
+        "holesDelta": 0,
+        "contactWhite": 1,
+        "outsideWrites": 0,
+        "sha256": "d137a0102813e604fa53149738fca1b12afd264d6bb7ef24a6815d92e4c90fb9"
+      },
+      "negated": {
+        "plate": 0,
+        "halo": 706,
+        "coreDelta": 0,
+        "inkDelta": 0,
+        "holesDelta": 0,
+        "contactWhite": 2764,
+        "outsideWrites": 0,
+        "sha256": "ac498144c75c6d154c2c99e8bc9fc083cebde5c5e9272543fec93ceb10f3648f"
+      },
+      "counters": {
+        "holesPathCalls": 5,
+        "holesComputed": 1,
+        "backdropAttachCalls": 1,
+        "coreLockCalls": 2,
+        "shadowRefsFiltered": 1,
+        "backdropProtectionPixelsByKind": {
+          "logo": 12430
+        }
+      }
+    },
+    {
+      "task": "A01",
+      "metrics": {
+        "plate": 7074,
+        "halo": 6372,
+        "coreDelta": 0,
+        "inkDelta": 0,
+        "holesDelta": 0,
+        "contactWhite": 20,
+        "outsideWrites": 0,
+        "sha256": "e2afbbc14fbc0a32d005cd590e45ac1a610434fe30d1f8705919a10c373aa743"
+      },
+      "negated": null,
+      "counters": {
+        "holesPathCalls": 2,
+        "holesComputed": 1,
+        "backdropAttachCalls": 1,
+        "coreLockCalls": 0,
+        "shadowRefsFiltered": 1,
+        "backdropProtectionPixelsByKind": {}
+      }
+    },
+    {
+      "task": "P01",
+      "metrics": {
+        "plate": 4967,
+        "halo": 4044,
+        "coreDelta": 224936,
+        "inkDelta": 0,
+        "holesDelta": 0,
+        "contactWhite": 1698,
+        "outsideWrites": 0,
+        "sha256": "0e75dbbe257cc42327ceaf241024bb1f008c11af373982dd5838be50f1c98f0a"
+      },
+      "negated": null,
+      "counters": {
+        "holesPathCalls": 1,
+        "holesComputed": 1,
+        "backdropAttachCalls": 0,
+        "coreLockCalls": 0,
+        "shadowRefsFiltered": 0,
+        "backdropProtectionPixelsByKind": {}
+      }
+    }
+  ],
+  "savedLook": {
+    "mainPassed": 2,
+    "candidatePassed": 2,
+    "phase": "ready",
+    "observedMargins": {
+      "left": 18,
+      "top": 12,
+      "right": 18,
+      "bottom": 12
+    },
+    "subjectBox": {
+      "x": 18,
+      "y": 12,
+      "width": 92,
+      "height": 104
+    },
+    "shadowRefsFiltered": 1,
+    "backdropAttachCalls": 1,
+    "coreLockCalls": 1,
+    "backdropProtectionPixelsByKind": {}
+  },
+  "focused": {
+    "passed": 69,
+    "failed": 0,
+    "skipped": 0
+  },
+  "mutation": {
+    "forcedFillsShadowsFalse": {
+      "failed": 2,
+      "passed": 3,
+      "filteredOut": 20
+    },
+    "restored": {
+      "matteExprPassed": 25,
+      "methodLocalCatalogPassed": 10
+    }
+  },
+  "typecheck": 0,
+  "typecheckScripts": 0,
+  "packing": {
+    "passed": 11,
+    "failed": 0,
+    "filteredOut": 14,
+    "minimumHeadroomCharacters": 1500,
+    "addedPackedWorkerCharacters": 0
+  },
+  "status": "offline-qualified-live-pending",
+  "imageSpendMicros": 0,
+  "liveSubmitted": false,
+  "noBroaderQualityClaim": true,
+  "sourceCommit": "09a03ae22",
+  "testCommit": "be921fd5a",
+  "mergeCommit": "c707c79eb",
+  "mainHashes": {
+    "A01": "e2afbbc14fbc0a32d005cd590e45ac1a610434fe30d1f8705919a10c373aa743",
+    "P01": "0e75dbbe257cc42327ceaf241024bb1f008c11af373982dd5838be50f1c98f0a"
+  },
+  "sourceHashes": {
+    "src/lib/automation/generalImage/matteExpr.ts": "1591c4361b6f04ca5d7890ddd62daf2a1328fdc36c8e8f0a73ff988474462082",
+    "src/automationRuntime/generalImage/layerProgramFlow.ts": "3b0d5f53290cda522ad676e2bd8fe1ef04a64a4cc4b72b30e2b1cd16c6dec3fe",
+    "src/lib/automation/generalImage/matteWriteScope.ts": "b6ee50cfb97768de450f4a97b81e9f54dbb757299d6d98113db48c355c79ba1b"
+  },
+  "liveHarnessDryRun": {
+    "passed": true,
+    "trials": 1,
+    "phase": "ready",
+    "spendMicros": 0,
+    "node": "24.20.0"
+  }
+}
