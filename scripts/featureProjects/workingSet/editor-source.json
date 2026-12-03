@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c83fbb3a404dc819cf17496c7965f9c2715524df",
-  "editorRevision": "c83fbb3a404dc819cf17496c7965f9c2715524df",
+  "qualifiedBase": "cd72f32ff79d9a8c0d0546c2343a6a8f4e50c9d8",
+  "editorRevision": "cd72f32ff79d9a8c0d0546c2343a6a8f4e50c9d8",
   "files": [
     {
       "path": "index.html",
@@ -706,8 +706,8 @@
     },
     {
       "path": "scripts/check-comment-conventions.ts",
-      "sha256": "32c25befc951a2340c2efc7a948c3b661ad6e17fbe27b78d2454041f387be401",
-      "bytes": 18142
+      "sha256": "aa4397fbc8a28466283c7f30140e1ea0bc18bcf08027425b06a7493734fa4730",
+      "bytes": 18185
     },
     {
       "path": "scripts/check-docs-indexes.ts",
@@ -716,13 +716,13 @@
     },
     {
       "path": "scripts/check-docs.ts",
-      "sha256": "7cd6efa511bdff287bdc2fda20c2cd2a3abfa4648a376e79c02dbcd17bc88a1d",
-      "bytes": 54068
+      "sha256": "1636f63f3a5f4f5b19c78959fdd834ca48224546c9457c9b53bdb8e428fdfd7d",
+      "bytes": 54239
     },
     {
       "path": "scripts/check-hosted-readiness.ts",
-      "sha256": "e272c1eb183dcb08608bf314f4dfb2fd41ccc2885f4fd6dec6493ce2b4ceee11",
-      "bytes": 19121
+      "sha256": "e7cc7aa8da3088c8502ae6175325c9896f89e99aabc9527c4b1ff784d5cd81a3",
+      "bytes": 19333
     },
     {
       "path": "scripts/check-section-maps.ts",
@@ -736,8 +736,8 @@
     },
     {
       "path": "scripts/check-ui-contract.ts",
-      "sha256": "313ad74c6313332bc0fcfd64f2c8cc848d878b9774c844aae9fadd5fca98983e",
-      "bytes": 85290
+      "sha256": "b85c7d0601fc17a2acd81f24dd679a9ae0dcb690225ede6604d865a88f401c5a",
+      "bytes": 85388
     },
     {
       "path": "scripts/check-vendor-bundle-digest.ts",
@@ -761,8 +761,8 @@
     },
     {
       "path": "scripts/codemod-parent-imports.ts",
-      "sha256": "8734fa7304ab182193097160201a63c84c62a3c78999a8c89b862f130ec80bab",
-      "bytes": 9978
+      "sha256": "5ec858a3d2169bfc5d8828dac26c81e2c758cf71c04d36e97cca7ae8bdd5f7a2",
+      "bytes": 10762
     },
     {
       "path": "scripts/configure-hosted-runtime.ts",
@@ -901,8 +901,8 @@
     },
     {
       "path": "scripts/gate.mjs",
-      "sha256": "46ecb3f9751c0d9aff5ca5f0f0124f5b103ebd9f4eb5feccb32aabf2b2a3fd8b",
-      "bytes": 51719
+      "sha256": "fc1207d5af132ce21dd8ee3751655781681840504248612434af19902410d2b3",
+      "bytes": 51823
     },
     {
       "path": "scripts/gemini-work-judge-cli.ts",
@@ -1976,8 +1976,8 @@
     },
     {
       "path": "scripts/list-source-pins.ts",
-      "sha256": "c8d0ef85ccaadcf39a31602cde9577de42d6579e8b8ae37539a3ad7ce9c006f4",
-      "bytes": 118699
+      "sha256": "03ecc55cda07088645392611e9c6da87a9a62eb94bd36fa00a2cfa8010b6874c",
+      "bytes": 118974
     },
     {
       "path": "scripts/local-ai-companion-plugin.ts",
