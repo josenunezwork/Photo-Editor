@@ -1,0 +1,294 @@
+{
+  "verdict": "BLOCKED device donor acceptedWorse=1 on replay/native-50",
+  "sourceCommit": "995f6d9bee36c2be91b1e7b0148962438f5980e0",
+  "baseline": "b1e5c6f0960bc8452e47259707a17860d2fb4c3c",
+  "arms": {
+    "worker": {
+      "rows": 85,
+      "rendered": 63,
+      "refused": 17,
+      "renderedFires": 4,
+      "reach": {
+        "competitionAdmission": 5,
+        "runnerAdmission": 5
+      },
+      "nonfiringIdentical": 59,
+      "changedOutputs": 4,
+      "acceptedWorse": [],
+      "baselineRimWrites": 0,
+      "rimWrites": 3142,
+      "protectedWrites": 0,
+      "callerPersonWrites": 0,
+      "outsideBevelWrites": 0,
+      "changedCases": [
+        {
+          "id": "replay/badge-23",
+          "beforeError": 35673,
+          "afterError": 19444,
+          "rimPixels": 357,
+          "rimWrites": 330
+        },
+        {
+          "id": "replay/emboss-bevel-40",
+          "beforeError": 69699,
+          "afterError": 25968,
+          "rimPixels": 1178,
+          "rimWrites": 1134
+        },
+        {
+          "id": "replay/native-52",
+          "beforeError": 18123,
+          "afterError": 12024,
+          "rimPixels": 516,
+          "rimWrites": 431
+        },
+        {
+          "id": "census5/R02/sticker-removal",
+          "beforeError": null,
+          "afterError": null,
+          "rimPixels": 1256,
+          "rimWrites": 1247
+        }
+      ],
+      "baselineReceipt": "worker-main.json",
+      "candidateReceipt": "worker-candidate.json"
+    },
+    "device": {
+      "rows": 85,
+      "rendered": 80,
+      "refused": 0,
+      "renderedFires": 5,
+      "reach": {
+        "competitionAdmission": 5,
+        "runnerAdmission": 5
+      },
+      "nonfiringIdentical": 75,
+      "changedOutputs": 5,
+      "acceptedWorse": [
+        {
+          "id": "replay/native-50",
+          "before": 160032,
+          "after": 164884
+        }
+      ],
+      "baselineRimWrites": 0,
+      "rimWrites": 3634,
+      "protectedWrites": 0,
+      "callerPersonWrites": 0,
+      "outsideBevelWrites": 0,
+      "changedCases": [
+        {
+          "id": "replay/badge-23",
+          "beforeError": 37236,
+          "afterError": 21339,
+          "rimPixels": 357,
+          "rimWrites": 344
+        },
+        {
+          "id": "replay/emboss-bevel-40",
+          "beforeError": 67908,
+          "afterError": 22881,
+          "rimPixels": 1178,
+          "rimWrites": 1133
+        },
+        {
+          "id": "replay/native-50",
+          "beforeError": 160032,
+          "afterError": 164884,
+          "rimPixels": 504,
+          "rimWrites": 444
+        },
+        {
+          "id": "replay/native-52",
+          "beforeError": 18573,
+          "afterError": 12505,
+          "rimPixels": 516,
+          "rimWrites": 458
+        },
+        {
+          "id": "census5/R02/sticker-removal",
+          "beforeError": null,
+          "afterError": null,
+          "rimPixels": 1256,
+          "rimWrites": 1255
+        }
+      ],
+      "baselineReceipt": "device-main.json",
+      "candidateReceipt": "device-candidate-instrumented.json"
+    },
+    "fill": {
+      "rows": 85,
+      "rendered": 80,
+      "refused": 0,
+      "renderedFires": 0,
+      "reach": {},
+      "nonfiringIdentical": 80,
+      "changedOutputs": 0,
+      "acceptedWorse": [],
+      "baselineRimWrites": 3656,
+      "rimWrites": 3656,
+      "protectedWrites": 0,
+      "callerPersonWrites": 0,
+      "outsideBevelWrites": 39451,
+      "changedCases": [],
+      "baselineReceipt": "fill-main.json",
+      "candidateReceipt": "fill-candidate.json"
+    },
+    "standin": {
+      "rows": 85,
+      "rendered": 80,
+      "refused": 0,
+      "renderedFires": 5,
+      "reach": {
+        "competitionAdmission": 5,
+        "runnerAdmission": 5
+      },
+      "nonfiringIdentical": 75,
+      "changedOutputs": 5,
+      "acceptedWorse": [
+        {
+          "id": "replay/native-50",
+          "before": 115792,
+          "after": 132208
+        },
+        {
+          "id": "replay/native-52",
+          "before": 109354,
+          "after": 125779
+        }
+      ],
+      "baselineRimWrites": 0,
+      "rimWrites": 3656,
+      "protectedWrites": 0,
+      "callerPersonWrites": 0,
+      "outsideBevelWrites": 0,
+      "changedCases": [
+        {
+          "id": "replay/badge-23",
+          "beforeError": 38107,
+          "afterError": 22742,
+          "rimPixels": 357,
+          "rimWrites": 344
+        },
+        {
+          "id": "replay/emboss-bevel-40",
+          "beforeError": 62847,
+          "afterError": 10266,
+          "rimPixels": 1178,
+          "rimWrites": 1147
+        },
+        {
+          "id": "replay/native-50",
+          "beforeError": 115792,
+          "afterError": 132208,
+          "rimPixels": 504,
+          "rimWrites": 397
+        },
+        {
+          "id": "replay/native-52",
+          "beforeError": 109354,
+          "afterError": 125779,
+          "rimPixels": 516,
+          "rimWrites": 516
+        },
+        {
+          "id": "census5/R02/sticker-removal",
+          "beforeError": null,
+          "afterError": null,
+          "rimPixels": 1256,
+          "rimWrites": 1252
+        }
+      ],
+      "baselineReceipt": "standin-main.json",
+      "candidateReceipt": "standin-candidate.json"
+    }
+  },
+  "r02": {
+    "route": "production worker donor; Docker 512m / one CPU / no network",
+    "competitionDelivered": true,
+    "roi": {
+      "x": 449,
+      "y": 220,
+      "width": 168,
+      "height": 94
+    },
+    "rim": 1256,
+    "writes": 1247,
+    "admitted": 1256,
+    "outside": 0,
+    "protectedWrites": 0,
+    "runnerDifferences": 0,
+    "sourceCalls": 3,
+    "baselineWrites": 0,
+    "interiorDifferences": 0,
+    "residuals": {
+      "definition": "Mean absolute Sobel luma gradient along authored contour normals; d=1..3 top,bottom,sides; d=5..10 far",
+      "baseline": [
+        7.817120759386852,
+        13.659947958001705,
+        20.07307868237535,
+        9.321863653460511
+      ],
+      "candidate": [
+        2.1783323392910887,
+        1.899858167660184,
+        26.15814855598275,
+        9.342231839779114
+      ]
+    }
+  },
+  "browser": {
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "nativeSize": [
+      4000,
+      4000
+    ],
+    "mouseAndKeyboard": true,
+    "errors": [],
+    "port": 57228
+  },
+  "checks": {
+    "typecheck": "pass",
+    "typecheckScripts": "pass",
+    "focused": {
+      "files": 4,
+      "passed": 105
+    },
+    "runtimeWorker": {
+      "files": 207,
+      "passed": 2854,
+      "skipped": 5
+    },
+    "packing": {
+      "passed": 11,
+      "filtered": 14,
+      "deltaChars": 0,
+      "minimumHeadroomChars": 1500
+    },
+    "localCatalog": {
+      "passed": 10,
+      "digestChanged": false
+    },
+    "nativeDeviceParityDifferentBytes": 0,
+    "nativeProjectedPersonPixels": 2484,
+    "nativePersonWrites": 0,
+    "spendDollars": 0
+  },
+  "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/bevelwrite/bevelwriter-995f6d9be",
+  "evidenceHashes": {
+    "restored.log": "9938cd79bc0d4ea714fe7291382d589c6ea64b968c89854f77babf655c1baba0",
+    "runtime-worker.log": "21f390d45b2588a77dc2db4dfe021ad010e8dca4a7db7bb99861f2104366bbfc",
+    "packing.log": "ec6c0b863c527c0745e08bf97a682e86e746e0ea2d4582ec6bc75c9b9a2a3083",
+    "typecheck-final.log": "b705569c9672dceb011ed991850b39ec39c11b64f9ffa6295630af03029f1e56",
+    "typecheck-scripts-final.log": "8ba4f7cc8f0d0469026b5623234baef701aa0dcc1d7001630cde8fd117c29a53",
+    "before.log": "77941c9a1f156ae0d2f8777bfcc2b62cdf90772f4f012c03ce4a19cf1e13fb2e",
+    "extended-before.log": "a692ac545990f6110f1845e2c7be19311bacf67c28a1feed1fe585cefd7dd5ca",
+    "break-runner-person.log": "4f119616a4f7b8d0c258d1c4fcf64c15386dc31a0fbe4dba6d28d2bd634d884b",
+    "break-native-person.log": "afee0130c03358f47e4b2713056e6ebce09e841b7e75ca986b9208cc422fb63d",
+    "break-steer-context.log": "ba54f87a93b9d09a2c6882691555467a803554300f1c84ce5748c8a8370eecdc",
+    "rounding-before.log": "8e4f7f6c0a00ec2c1c2698d36a3d85308b363cbc4be32da48664971f87acee0e"
+  }
+}
