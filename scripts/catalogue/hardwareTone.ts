@@ -42,9 +42,11 @@ export function isAnchorEvidence(value: unknown): value is ToneAnchorEvidence {
   if (value.frameKind !== 'product' || !Array.isArray(value.bodyRgb) || value.bodyRgb.length !== 3 || !value.bodyRgb.every(unit)) return false;
   const kinds = new Set<string>();
   for (const anchor of value.anchors) {
-    if (!isRecord(anchor) || (anchor.kind !== 'backdrop' && anchor.kind !== 'hardware' && anchor.kind !== 'compact-hardware' && anchor.kind !== 'glint')
+    if (!isRecord(anchor) || (anchor.kind !== 'backdrop' && anchor.kind !== 'hardware' && anchor.kind !== 'compact-hardware'
+      && anchor.kind !== 'neutral-hardware' && anchor.kind !== 'glint')
       || kinds.has(anchor.kind) || anchor.canWb !== true || typeof anchor.canExp !== 'boolean'
-      || (anchor.kind !== 'hardware' && anchor.canExp !== (anchor.kind === 'backdrop' || anchor.kind === 'compact-hardware'))
+      || (anchor.kind !== 'hardware' && anchor.kind !== 'neutral-hardware'
+        && anchor.canExp !== (anchor.kind === 'backdrop' || anchor.kind === 'compact-hardware'))
       || !Number.isSafeInteger(anchor.pixels) || !positive(anchor.pixels, 360_000) || !positive(anchor.luminance, 1)
       || !Array.isArray(anchor.neutralRgb) || anchor.neutralRgb.length !== 3 || !anchor.neutralRgb.every(channel => positive(channel, 3))) return false;
     kinds.add(anchor.kind);
