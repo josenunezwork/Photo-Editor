@@ -1,3 +1,5 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -71,6 +73,18 @@ it('plans one engine request per overlay at the per-photo cap and queues only ov
   });
   expect(queue.requests[1]).not.toHaveProperty('failureBoxes');
   expect(queue.requests[1]).toMatchObject({ then: { command: 'method run', sources: ['d.png'] } });
+  expect(confirmed.followUpHint).toMatch(/--save-brand-marks.*--brand-marks/);
+  const method = join(out, 'local.look.json');
+  await writeFile(method, JSON.stringify(await localMethodFixture()));
+  await writeFile(join(input, 'c.png'), await readFile(join(input, 'a.png')));
+  const { command, sources } = queue.requests[0].then as { command: string; sources: string[] };
+  const list = join(out, 'follow-up.json');
+  await writeFile(list, JSON.stringify(sources));
+  const { stdout } = await promisify(execFile)(process.execPath, [
+    'node_modules/vite-node/vite-node.mjs', 'scripts/method.ts', command.split(' ')[1]!,
+    '--method', method, '--in', input, '--out', join(out, 'follow-up'), '--dry-run', '--sources', '@' + list,
+  ]);
+  expect(JSON.parse(stdout)).toMatchObject({ count: 1, photos: [{ source: 'c.png' }], providerRequests: 0 });
   const legacyQueue = { ...queue, requests: queue.requests.map(
     ({ photo, check }: { photo: string; check: string }) => ({ photo, check })) };
   expect(readMethodReviewQueue(queue)).toMatchObject({ requests: [

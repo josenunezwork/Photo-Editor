@@ -21,6 +21,7 @@ export interface MethodEscalationOutcome {
   readonly groups: readonly MethodExceptionGroup[];
   /** The queue file written for the engine, or null when the plan was only reported. */
   readonly queue: string | null;
+  readonly followUpHint?: string;
 }
 
 /**
@@ -32,7 +33,9 @@ export async function escalateMethodRun(options: MethodEscalationOptions): Promi
   const { exceptions, groups } = methodExceptionReport(options.receipt.methodDigest, options.receipt.rows, options.target);
   const plan = planMethodEscalation(exceptions.filter(exception => exception.recommendedNextStep === 'engine-overlay-text'),
     options.perPhotoCapMicros);
-  if (!plan || !options.yes) return { plan, groups, queue: null };
+  if (!plan) return { plan, groups, queue: null };
+  const followUpHint = 'Save shared corner marks on the full set with --save-brand-marks first, then reuse them with --brand-marks FILE when running a cleaned photo with --sources.';
+  if (!options.yes) return { plan, groups, queue: null, followUpHint };
   const { methodDigest, rows } = options.receipt;
   const input = resolve(options.input);
   const method = resolve(options.method);
@@ -58,5 +61,5 @@ export async function escalateMethodRun(options: MethodEscalationOptions): Promi
   const path = join(resolve(options.out), 'engine-queue.json');
   // Exclusive create: a second confirmation never silently replaces a queue someone may already be working through.
   await writeVerified(path, bytes, createHash('sha256').update(bytes).digest('hex'));
-  return { plan, groups, queue: path };
+  return { plan, groups, queue: path, followUpHint };
 }
