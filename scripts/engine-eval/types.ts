@@ -1,6 +1,6 @@
 import type { GeneralImagePreview, GeneralImagePublication, GeneralImageRoundTrajectory } from '@/lib/automation/generalImage/types';
 import type { GeneralImageUpstreamFailureReason } from '@/lib/automation/generalImage/types';
-import type { ReframeSpec } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { PartAtlasPartMeta, ReframeSpec } from '@/lib/automation/generalImage/layerProgramTypes';
 import type { EvalFollowupDelta, EvalMeasure, EvalMeasureResult } from './measures';
 
 export interface EvalBox {
@@ -364,6 +364,8 @@ export interface RecordedLayerProgramTurnCapture {
 }
 
 export interface RecordedLayerMatteCapture {
+  readonly authoredFile?: string;
+  readonly authoredRoi?: EvalBox;
   readonly layerId: string;
   readonly section: 'pre' | 'post';
   readonly file: string;
@@ -384,7 +386,26 @@ export interface RecordedCompetitionRankPick {
   readonly reason: string;
 }
 
+export interface RecordedFrozenAtlasMask {
+  readonly encoding: 'deflate-alpha8-base64';
+  readonly width: number;
+  readonly height: number;
+  readonly byteLength: number;
+  readonly data: string;
+}
+
+export interface RecordedFrozenAtlasMeta {
+  readonly schemaVersion: 1;
+  readonly workingSize: Readonly<{ width: number; height: number }>;
+  readonly listPartMeta: readonly PartAtlasPartMeta[];
+  readonly listEdgeProtectedParts: readonly string[];
+  readonly partMasks: Readonly<Record<string, RecordedFrozenAtlasMask>>;
+  readonly omittedMaskPartIds?: readonly string[];
+}
+
 export interface RecordedFrozenReplayCapture {
+  readonly programTurnIndex?: number;
+  readonly atlasMetaFile?: string;
   readonly programs: readonly RecordedLayerProgramTurnCapture[];
   readonly mattes: readonly RecordedLayerMatteCapture[];
   readonly rankPicks: readonly RecordedCompetitionRankPick[];

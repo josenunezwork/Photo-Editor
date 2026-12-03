@@ -259,6 +259,15 @@ it('captures plan and repair LayerProgram JSON, executed layer mattes, and criti
   expect(repairProgram!.pre[0]?.kind === 'patch' && 'fill' in repairProgram!.pre[0].source ? repairProgram!.pre[0].source.fill : null)
     .toEqual([110, 110, 110]);
   expect(devReceipt.capturedReplay?.mattes.some(matte => matte.layerId === 'patch-fill')).toBe(true);
+  expect(devReceipt.capturedReplay?.programTurnIndex).toBe(repairEntry!.turnIndex);
+  const authored = devReceipt.capturedReplay?.mattes.find(matte => matte.layerId === 'patch-fill');
+  expect(authored?.authoredFile).toBe('runs/dev-repair-capture/mattes/patch-fill.authored.png');
+  const authoredImage = await readImageRgba(join(out, authored!.authoredFile!));
+  expect([authoredImage.width, authoredImage.height]).toEqual([48, 48]);
+  expect(devReceipt.capturedReplay?.atlasMetaFile).toBe('runs/dev-repair-capture/scene/atlas-meta.json');
+  const atlas = JSON.parse(await readFile(join(out, devReceipt.capturedReplay!.atlasMetaFile!), 'utf8'));
+  expect(atlas).toMatchObject({ schemaVersion: 1, workingSize: { width: 48, height: 48 } });
+  expect(Array.isArray(atlas.listPartMeta)).toBe(true);
 
   // Held-out tasks must never write replay capture files under programs/ or mattes/.
   repaired = false;
@@ -297,4 +306,5 @@ it('captures plan and repair LayerProgram JSON, executed layer mattes, and criti
   expect(heldoutReceipt.capturedReplay).toBeUndefined();
   await expect(access(join(out, 'runs/heldout-no-capture/programs'))).rejects.toMatchObject({ code: 'ENOENT' });
   await expect(access(join(out, 'runs/heldout-no-capture/mattes'))).rejects.toMatchObject({ code: 'ENOENT' });
+  await expect(access(join(out, 'runs/heldout-no-capture/scene'))).rejects.toMatchObject({ code: 'ENOENT' });
 }, 30_000);

@@ -9,7 +9,7 @@ import {
 import { verifyGeneralImageFrameKeep, type GeneralImageRetainedFrame } from '@/lib/automation/generalImage/framing';
 import { parseLayerProgram } from '@/lib/automation/generalImage/layerProgramContract';
 import { resolveMatte } from '@/lib/automation/generalImage/matteExpr';
-import type { Layer, LayerProgram, ResolvedMatte, ResolveMatteFn, Source, Verdict } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { Layer, LayerProgram, PartAtlas, ResolvedMatte, ResolveMatteFn, Source, Verdict } from '@/lib/automation/generalImage/layerProgramTypes';
 import { generalImageRetainedFrameMatte, renderGeneralImageFrame } from '@/lib/automation/generalImage/framingRaster';
 import { sliceRgbaRect } from '@/lib/automation/generalImage/areaEdit';
 import { generalImageUpscaleRequestForSource, verifyGeneralImageUpscaleKeep } from '@/lib/automation/generalImage/upscale';
@@ -21,6 +21,7 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { deflateSync } from 'node:zlib';
 import { setTimeout as delay } from 'node:timers/promises';
 import { MAX_WORKER_COMPUTE_SLOTS } from '../generalImageWorker/computePool';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
@@ -155,6 +156,8 @@ import type {
   RecordedDeliveryGateCall,
   RecordedExperimentCall,
   RecordedFrozenReplayCapture,
+  RecordedFrozenAtlasMeta,
+  RecordedFrozenAtlasMask,
   RecordedImageEditCall,
   RecordedImagePricingBasis,
   RecordedLayerMatteCapture,
@@ -466,7 +469,7 @@ export function parseCompetitionRankInstructions(instructions: string | null | u
   return { layerId, candidateSourceKinds };
 }
 
-function assertCaptureFileInsideRunDir(runDir: string, subdir: 'programs' | 'mattes', filename: string): string {
+function assertCaptureFileInsideRunDir(runDir: string, subdir: 'programs' | 'mattes' | 'scene', filename: string): string {
   if (!SAFE_CAPTURE_SEGMENT.test(filename) || filename === '.' || filename === '..' || filename.includes('..')) {
     throw new Error(`Invalid replay capture filename: ${filename}`);
   }
@@ -499,6 +502,43 @@ export function expandRoiMaskToFullFrame(
     }
   }
   return full;
+}
+
+export const FROZEN_ATLAS_MASK_LIMITS = {
+  maxParts: 32, maxCompressedBytesPerPart: 131_072, maxTotalCompressedBytes: 524_288,
+} as const;
+
+/** Preserve actual working-grid protections; omitted masks stay explicitly unknown. */
+export function serializeFrozenAtlasMeta(atlas: PartAtlas): RecordedFrozenAtlasMeta {
+  const listPartMeta = [...(atlas.listPartMeta?.() ?? [])];
+  const listEdgeProtectedParts = [...(atlas.listEdgeProtectedParts?.() ?? [])];
+  const partMasks: Record<string, RecordedFrozenAtlasMask> = Object.create(null);
+  const omittedMaskPartIds: string[] = [];
+  const ids = new Set([...listEdgeProtectedParts,
+    ...listPartMeta.filter(part => part.kind === 'product' || part.kind === 'product-subpart').map(part => part.id)]);
+  let total = 0;
+  for (const id of ids) {
+    if (Object.keys(partMasks).length >= FROZEN_ATLAS_MASK_LIMITS.maxParts) {
+      omittedMaskPartIds.push(id);
+      continue;
+    }
+    const mask = atlas.getMask({ part: id }, 'working');
+    if (!mask || mask.length !== atlas.workingSize.width * atlas.workingSize.height) {
+      omittedMaskPartIds.push(id);
+      continue;
+    }
+    const compressed = deflateSync(mask);
+    if (compressed.byteLength > FROZEN_ATLAS_MASK_LIMITS.maxCompressedBytesPerPart
+      || total + compressed.byteLength > FROZEN_ATLAS_MASK_LIMITS.maxTotalCompressedBytes) {
+      omittedMaskPartIds.push(id);
+      continue;
+    }
+    total += compressed.byteLength;
+    partMasks[id] = { encoding: 'deflate-alpha8-base64', ...atlas.workingSize,
+      byteLength: compressed.byteLength, data: compressed.toString('base64') };
+  }
+  return { schemaVersion: 1, workingSize: atlas.workingSize, listPartMeta, listEdgeProtectedParts,
+    partMasks, omittedMaskPartIds };
 }
 
 export { resizeAlpha8Bilinear } from './imageIo';
@@ -1767,6 +1807,7 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
   const captureFrozenReplay = evalTaskSplit(task) === 'dev';
   const capturedPrograms = new Map<number, { mode: 'plan' | 'repair' | 'diff' | 'final'; program: LayerProgram }>();
   const capturedRankPicks: RecordedCompetitionRankPick[] = [];
+  let observedWorkingAtlas = null as PartAtlas | null;
   const observedWorkingMattes = new Map<string, ResolvedMatte>();
   let pendingProgramTurn = null as { turnIndex: number; mode: 'plan' | 'repair' | 'diff' } | null;
   let lastObservedProgram = null as LayerProgram | null;
@@ -2496,6 +2537,7 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
   const observingResolveMatte: ResolveMatteFn = (where, protect, atlas, grid) => {
     const resolved = resolveMatte(where, protect, atlas, grid);
     if (captureFrozenReplay && grid === 'working') {
+      if (atlas.workingSize.width === workingWidth && atlas.workingSize.height === workingHeight) observedWorkingAtlas = atlas;
       observedWorkingMattes.set(JSON.stringify([where, protect ?? null]), {
         ...resolved,
         alpha: resolved.alpha.slice(),
@@ -2794,6 +2836,8 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
 
   let capturedReplay: RecordedFrozenReplayCapture | undefined;
   if (captureFrozenReplay) {
+    let programTurnIndex = 0;
+    let atlasMetaFile: string | undefined;
     const recordedPrograms: RecordedLayerProgramTurnCapture[] = [];
     const recordedMattes: RecordedLayerMatteCapture[] = [];
     if (capturedPrograms.size > 0 || view.layerProgram) {
@@ -2808,6 +2852,7 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
         const serialized = `${JSON.stringify(validated, null, 2)}\n`;
         await writeFile(target, serialized, 'utf8');
         lastSerialized = serialized;
+        programTurnIndex = turnIndex;
         recordedPrograms.push({
           turnIndex,
           mode: entry.mode,
@@ -2822,7 +2867,7 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
             const target = assertCaptureFileInsideRunDir(runDir, 'programs', 'final.json');
             await writeFile(target, serializedFinal, 'utf8');
             recordedPrograms.push({
-              turnIndex: 0,
+              turnIndex: pendingProgramTurn?.turnIndex ?? programTurnIndex,
               mode: 'final',
               file: `runs/${runKey}/programs/final.json`,
             });
@@ -2830,6 +2875,7 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
         }
       }
     }
+    programTurnIndex = pendingProgramTurn?.turnIndex ?? programTurnIndex;
     const finalProgram = view.layerProgram;
     if (finalProgram) {
       const mattesDir = join(runDir, 'mattes');
@@ -2884,7 +2930,13 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
         await mkdir(mattesDir, { recursive: true });
         const target = assertCaptureFileInsideRunDir(runDir, 'mattes', `${layer.id}.png`);
         await writePngRgba(target, alpha8ToRgba(workingWidth, workingHeight, fullAlpha));
+        if (observed) {
+          const authoredTarget = assertCaptureFileInsideRunDir(runDir, 'mattes', `${layer.id}.authored.png`);
+          await writePngRgba(authoredTarget, alpha8ToRgba(workingWidth, workingHeight,
+            expandRoiMaskToFullFrame(workingWidth, workingHeight, observed.roi, observed.alpha)));
+        }
         recordedMattes.push({
+          ...(observed ? { authoredFile: `runs/${runKey}/mattes/${layer.id}.authored.png`, authoredRoi: observed.roi } : {}),
           layerId: layer.id,
           section,
           file: `runs/${runKey}/mattes/${layer.id}.png`,
@@ -2895,8 +2947,16 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
         });
       }
     }
+    if (observedWorkingAtlas) {
+      const target = assertCaptureFileInsideRunDir(runDir, 'scene', 'atlas-meta.json');
+      await mkdir(dirname(target), { recursive: true });
+      await writeFile(target, `${JSON.stringify(serializeFrozenAtlasMeta(observedWorkingAtlas), null, 2)}\n`, 'utf8');
+      atlasMetaFile = `runs/${runKey}/scene/atlas-meta.json`;
+    }
     if (recordedPrograms.length > 0 || recordedMattes.length > 0 || capturedRankPicks.length > 0) {
       capturedReplay = {
+        programTurnIndex,
+        ...(atlasMetaFile ? { atlasMetaFile } : {}),
         programs: recordedPrograms,
         mattes: recordedMattes,
         rankPicks: capturedRankPicks,
