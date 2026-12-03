@@ -19,8 +19,15 @@ describe('every folder scan states its bound', () => {
     expect(PROJECTS_SECTION).toContain('folderScanWasTruncated(entries.length, PROJECT_FOLDER_SCAN_MAX_FILES)');
     expect(PROJECTS_SECTION).toContain("folderScanLimitNotice('ingest', PROJECT_FOLDER_SCAN_MAX_FILES)");
     expect(PROJECTS_SECTION).toContain('maxFiles: PROJECT_FOLDER_SCAN_MAX_FILES');
-    expect(PROJECTS_SECTION).toContain('maxDepth: DIRECTORY_SCAN_MAX_DEPTH');
+    expect(PROJECTS_SECTION.match(/maxDepth: PROJECT_DIRECTORY_SCAN_MAX_DEPTH/gu)).toHaveLength(2);
+    expect(PROJECTS_SECTION.match(/folderScanDepthNotice\(skippedDirectoriesAtMaxDepth, PROJECT_DIRECTORY_SCAN_MAX_DEPTH\)/gu)).toHaveLength(2);
     expect(PROJECTS_SECTION).not.toMatch(/maxFiles:\s*200/u);
+  });
+
+  it('uses the limits for where the drop started and reports against that cap', () => {
+    expect(DOCUMENT_IO).toContain('dropFolderScanOptions(hubOpenAtDrop)');
+    expect(DOCUMENT_IO).toContain('folderScanWasTruncated(entries.length, scanOptions.maxFiles)');
+    expect(DOCUMENT_IO).toContain('folderScanDepthNotice(skippedDirectoriesAtMaxDepth, scanOptions.maxDepth)');
   });
 
   it('notices a truncated tab import, with its own sentence', () => {

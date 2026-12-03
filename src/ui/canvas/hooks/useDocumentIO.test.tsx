@@ -22,7 +22,7 @@ import { createEmptyDocumentTab, estimateDocumentSessionBytes, MAX_DOCUMENT_TABS
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { takeDropProjectRequest } from '@/ui/hub/hubDropProject';
-import { folderScanLimitNotice } from '@/ui/projects/folderScanCopy';
+import { folderScanDepthNotice, folderScanLimitNotice } from '@/ui/projects/folderScanCopy';
 import { createHistoryState } from '@/state/history';
 import { documentsSharePublishedLineage, editorDocumentSessionsEqual, useEditorStore, type EditorDocumentSession, type LayerResourceBridge } from '@/state/editorStore';
 import { IDBFactory } from 'fake-indexeddb';
@@ -2401,6 +2401,38 @@ describe('hub drop of several photos', () => {
     await result.current.handleCanvasDrop([new File([], 'Solo')], [Promise.resolve(singlePhotoFolder)]);
     expect(openImage).toHaveBeenCalledTimes(1);
     expect(takeDropProjectRequest()).toBeNull();
+  });
+
+  it.each(['start', 'projects'] as const)('routes all 300 folder photos dropped on %s to one project', async (section) => {
+    useEditorStore.getState().setHubOpen(true);
+    useLibraryStore.setState({ hubSection: section });
+    const { result, openImage, showToast } = renderDropHook();
+    const files = photos(300);
+    const fileHandles = files.map((file) => ({ kind: 'file', name: file.name, getFile: async () => file }));
+    const readSkipped = vi.fn();
+    const makeFolder = (name: string, entries: readonly unknown[]) => ({
+      kind: 'directory', name, async *values() { yield* entries; },
+    });
+    const seven = { kind: 'directory', name: 'seven', values: readSkipped };
+    const six = makeFolder('six', [seven]);
+    const five = makeFolder('five', [six]);
+    const four = makeFolder('four', [five]);
+    const three = makeFolder('three', [...fileHandles.slice(250), four]);
+    const folder = makeFolder('Catalogue', [
+      ...fileHandles.slice(0, 250), makeFolder('two', [three]),
+    ]) as unknown as FileSystemDirectoryHandle;
+    const transferFiles = section === 'start' ? [new File([], folder.name)] : [];
+
+    await result.current.handleCanvasDrop(transferFiles, [Promise.resolve(folder)]);
+
+    const request = takeDropProjectRequest();
+    expect(request?.files).toHaveLength(300);
+    expect(request?.files).toEqual(files);
+    expect(request?.handles).toEqual(fileHandles);
+    expect(request?.omitted).toBe(0);
+    expect(openImage).not.toHaveBeenCalled();
+    expect(readSkipped).not.toHaveBeenCalled();
+    expect(showToast.mock.calls).toEqual([[folderScanDepthNotice(1, 6), 'info']]);
   });
 
   it('resolves dropped folders and loose files together before choosing the route and preserves every file handle', async () => {

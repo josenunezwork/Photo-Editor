@@ -42,6 +42,9 @@ export interface DirectoryScanOptions {
  */
 export const DIRECTORY_SCAN_MAX_DEPTH = 2;
 
+/** Depth cap for scans that import into a Library project. */
+export const PROJECT_DIRECTORY_SCAN_MAX_DEPTH = 6;
+
 /** Default file cap used when scanning a folder to open editor tabs. */
 export const DIRECTORY_SCAN_MAX_FILES = 200;
 
@@ -192,24 +195,39 @@ export async function pickDirectory(
 }
 
 /**
- * Recursively enumerate a picked directory, returning every file whose name
- * passes `isOpenable`, bounded by `maxDepth` (1 = direct children) and
- * `maxFiles`. Sub-directories are descended while depth < maxDepth. Returns an
- * empty array when the handle cannot be iterated (e.g. unsupported).
+ * List matching files from a bounded directory scan. Call the scanner directly
+ * when the caller needs to report skipped subfolders.
  */
 export async function listOpenableFilesInDirectory(
   directory: FileSystemDirectoryHandle,
   isOpenable: (fileName: string) => boolean,
   options: DirectoryScanOptions = {},
 ): Promise<OpenableFile[]> {
+  const { entries } = await scanOpenableFilesInDirectory(directory, isOpenable, options);
+  return entries;
+}
+
+export interface DirectoryScanResult {
+  entries: OpenableFile[];
+  /** Subfolders encountered but not entered at the depth limit. */
+  skippedDirectoriesAtMaxDepth: number;
+}
+
+/** Enumerate matching files within the file and depth caps, starting at depth one. */
+export async function scanOpenableFilesInDirectory(
+  directory: FileSystemDirectoryHandle,
+  isOpenable: (fileName: string) => boolean,
+  options: DirectoryScanOptions = {},
+): Promise<DirectoryScanResult> {
   const maxDepth = Math.max(1, options.maxDepth ?? DEFAULT_MAX_DEPTH);
   const maxFiles = Math.max(0, options.maxFiles ?? DEFAULT_MAX_FILES);
   const { onProgress, signal } = options;
   const collected: OpenableFile[] = [];
+  let skippedDirectoriesAtMaxDepth = 0;
 
   signal?.throwIfAborted();
   if (maxFiles === 0 || typeof directory.values !== 'function') {
-    return collected;
+    return { entries: collected, skippedDirectoriesAtMaxDepth };
   }
 
   let sliceEntries = 0;
@@ -235,8 +253,12 @@ export async function listOpenableFilesInDirectory(
           signal?.throwIfAborted();
           collected.push({ file, handle: entry, path });
         }
-      } else if (entry.kind === 'directory' && depth < maxDepth) {
-        await visit(entry, depth + 1, path);
+      } else if (entry.kind === 'directory') {
+        if (depth < maxDepth) {
+          await visit(entry, depth + 1, path);
+        } else {
+          skippedDirectoriesAtMaxDepth += 1;
+        }
       }
 
       if (collected.length >= maxFiles) return;
@@ -258,7 +280,7 @@ export async function listOpenableFilesInDirectory(
   reportProgress();
   signal?.throwIfAborted();
 
-  return collected;
+  return { entries: collected, skippedDirectoriesAtMaxDepth };
 }
 
 /**

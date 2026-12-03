@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest';
 import {
   DIRECTORY_SCAN_MAX_DEPTH,
   DIRECTORY_SCAN_MAX_FILES,
+  PROJECT_DIRECTORY_SCAN_MAX_DEPTH,
   listOpenableFilesInDirectory,
+  scanOpenableFilesInDirectory,
 } from './fsAccess';
 
 // Three components used to repeat `{ maxDepth: 2, maxFiles: 200 }` as literals
@@ -106,5 +108,25 @@ describe('the exported directory-scan caps', () => {
 
     expect(DIRECTORY_SCAN_MAX_DEPTH).toBe(2);
     expect(files.map((entry) => entry.path)).toEqual(['top.png', 'level-2/mid.png']);
+  });
+
+  it('finds eight project photos through depth six and counts the unentered depth-seven folder', async () => {
+    const depthSeven = dirHandle('seven', [fileHandle('hidden.png')]);
+    const depthSix = dirHandle('six', [fileHandle('six.png'), depthSeven]);
+    const depthFive = dirHandle('five', [depthSix]);
+    const depthFour = dirHandle('four', [fileHandle('four.png'), depthFive]);
+    const depthThree = dirHandle('three', [fileHandle('three-a.png'), fileHandle('three-b.png'), depthFour]);
+    const depthTwo = dirHandle('two', [fileHandle('two-a.png'), fileHandle('two-b.png'), depthThree]);
+    const root = dirHandle('root', [fileHandle('one-a.png'), fileHandle('one-b.png'), depthTwo]);
+
+    const tabEntries = await listOpenableFilesInDirectory(root, isOpenable);
+    expect(tabEntries).toHaveLength(4);
+    expect(PROJECT_DIRECTORY_SCAN_MAX_DEPTH).toBe(6);
+    const scan = await scanOpenableFilesInDirectory(root, isOpenable, { maxDepth: PROJECT_DIRECTORY_SCAN_MAX_DEPTH });
+    expect(scan.entries.map((entry) => entry.path)).toEqual([
+      ...tabEntries.map((entry) => entry.path),
+      'two/three/three-a.png', 'two/three/three-b.png', 'two/three/four/four.png', 'two/three/four/five/six/six.png',
+    ]);
+    expect(scan.skippedDirectoriesAtMaxDepth).toBe(1);
   });
 });

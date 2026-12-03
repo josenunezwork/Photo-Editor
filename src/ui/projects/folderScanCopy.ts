@@ -30,8 +30,7 @@ export function projectIngestScanning(found: number): string {
  * Whether a directory scan stopped at its cap rather than reaching the end of
  * the folder.
  *
- * `listOpenableFilesInDirectory` returns a plain array, so a caller cannot tell
- * a complete scan from a truncated one; the files past the cap are never
+ * The scan does not look past the file cap, so any remaining files are never
  * enumerated, so they are not even counted as "skipped" in the ingest summary.
  * Hitting the cap exactly is the one case a length test cannot distinguish, so
  * the notice states the reached limit without claiming that more files exist.
@@ -55,6 +54,10 @@ export function folderScanLimitNotice(
   return kind === 'ingest'
     ? `The folder scan reached the limit of ${count}.`
     : `Opened the first ${count} from that folder.`;
+}
+
+export function folderScanDepthNotice(skipped: number, maxDepth: number): string {
+  return `Skipped ${countNoun(skipped, 'subfolder')} past the ${maxDepth.toString()}-level scan limit.`;
 }
 
 /** The "Add folder…" tooltip, which states the bound the walk enforces. */
