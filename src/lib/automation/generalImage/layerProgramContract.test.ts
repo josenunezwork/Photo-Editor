@@ -1111,3 +1111,134 @@ describe('layerProgramContract', () => {
     expect(parseSource({ asset: 'logo', fit: 'mark', box: { left: 6000, top: 1000, right: 4000, bottom: 2000 } })).toBeNull();
   });
 });
+
+describe('repair admission rejection reasons', () => {
+  const layer = { id: 'paint', kind: 'patch', source: { inpaint: 'lama' }, where: { pick: 1 }, detail: 'none' } as const;
+  const later = { ...layer, id: 'later', where: { pick: 3 } } as const;
+  const currentProgram: LayerProgram = {
+    programId: 'repair', sourceSha256: 'b'.repeat(64), steerEpoch: 0,
+    intent: [{ id: 'remove', layerId: 'paint', say: 'Remove the mark.' }],
+    queries: [{ id: 'shared', query: { kind: 'find', noun: 'Cabinet door', count: 'one' } }],
+    pre: [layer, later], post: [], reframe: null, attempts: [],
+  };
+  const doubt: Doubt = { layerId: 'paint', primitive: 'surface', about: 'what', box: null,
+    from: 'review', gating: true, note: 'Disrupted texture.' };
+  const first = { findingId: 'f1', targetLayerId: 'paint', doubt };
+  const second = { findingId: 'f2', targetLayerId: 'later', doubt: { ...doubt, layerId: 'later' } };
+  const single: GeneralImageLayerProgramContext = {
+    ...planContext, mode: 'repair', currentProgram,
+    repair: { targetLayerId: 'paint', doubt, openFindingId: 'f1', triedRungs: [], frozenLayerIds: [], replayLayerIds: ['later'] },
+  };
+  const grouped: GeneralImageLayerProgramContext = { ...single, repair: { ...single.repair!, openFindings: [first, second] } };
+  // Provider prose that must never be echoed into a rejection reason.
+  const PROSE = 'PROVIDER-PROSE-7f3a';
+  const cannot = { findingId: 'f1', decision: 'cannot', reason: `${PROSE} reason` };
+  const fix = { findingId: 'f2', decision: 'fix-with-operation',
+    operation: { queries: [], reframe: null, replacementLayers: [{ ...later, source: { fill: 'match-ring' } }] } };
+  const groupedReply = { kind: 'layer-program-repair-findings', summary: `${PROSE} summary`, decisions: [cannot, fix] };
+  const repairReply = (replacementLayers: readonly unknown[], extra: Record<string, unknown> = {}) => ({
+    kind: 'layer-program-repair', targetLayerId: 'paint', replacementLayers, reframe: null, queries: [],
+    summary: `${PROSE} summary`, ...extra,
+  });
+  const fresh = { ...layer, where: { pick: 3 } } as const;
+  const withFix = (operation: Record<string, unknown>) => ({ ...groupedReply, decisions: [cannot, { ...fix, operation: { ...fix.operation, ...operation } }] });
+
+  type Case = Readonly<{ name: string; reply: unknown; context: GeneralImageLayerProgramContext; paid?: boolean; reason: string }>;
+  const cases: readonly Case[] = [
+    { name: 'grouped decision count', context: grouped, reply: { ...groupedReply, decisions: [cannot] },
+      reason: 'decision count does not match open findings' },
+    { name: 'grouped reply kind', context: grouped, reply: repairReply([fresh]),
+      reason: 'expected layer-program-repair-findings for open findings' },
+    { name: 'grouped reply outside grouped repair', context: single, reply: { ...groupedReply },
+      reason: 'grouped repair is not allowed in this mode' },
+    { name: 'grouped unknown finding', context: grouped, reply: { ...groupedReply, decisions: [cannot, { ...fix, findingId: 'unknown' }] },
+      reason: 'unknown findingId in decisions' },
+    { name: 'grouped changed existing query', context: grouped,
+      reply: withFix({ queries: [{ id: 'shared', query: { kind: 'find', noun: 'Label', count: 'one' } }] }),
+      reason: 'changed existing query shared; use a fresh query id' },
+    { name: 'grouped frozen layer id', context: grouped, reply: withFix({ replacementLayers: [layer] }),
+      reason: 'replacement reuses frozen layer id' },
+    { name: 'replay layer id', context: single, reply: repairReply([{ ...later, source: { fill: 'match-ring' } }]),
+      reason: 'replacement reuses replay layer id' },
+    { name: 'identical replacement', context: single, reply: repairReply([layer]),
+      reason: 'replacement is identical to the current layer' },
+    { name: 'refused source', context: { ...single, refusedRungs: ['source:inpaint:lama'] }, reply: repairReply([fresh]),
+      reason: 'source inpaint:lama refused or unavailable for this layer' },
+    { name: 'generative without image services', context: single,
+      reply: repairReply([{ ...fresh, source: { generative: { prompt: `${PROSE} prompt`, refs: [] } } }]),
+      reason: 'source generative refused or unavailable for this layer' },
+    { name: 'unknown part', context: single, reply: repairReply([{ ...fresh, where: { part: 'missing_part' } }]),
+      reason: 'unknown part missing_part' },
+    { name: 'unknown pick in a query', context: single,
+      reply: repairReply([fresh], { queries: [{ id: 'q_new', query: { kind: 'find', noun: `${PROSE} noun`, count: 'one', within: { pick: 9 } } }] }),
+      reason: 'unknown pick 9' },
+    { name: 'target mismatch', context: single, reply: { ...repairReply([fresh]), targetLayerId: 'later' },
+      reason: 'targetLayerId does not match the requested repair target' },
+    { name: 'empty repair', context: single, reply: repairReply([]),
+      reason: 'repair must supply replacementLayers or reframe' },
+    { name: 'repair outside repair mode', context: { ...single, mode: 'plan' }, reply: repairReply([fresh]),
+      reason: 'repair is not allowed in this mode' },
+    { name: 'duplicate replacement id', context: single,
+      reply: repairReply([{ ...fresh, id: 'n1' }, { ...fresh, id: 'n1', where: { pick: 2 } }]),
+      reason: 'duplicate replacement layer id' },
+    { name: 'disallowed adjust op', context: { ...single, narrowAdjustSubset: true },
+      reply: repairReply([{ id: 'paint', kind: 'adjust', where: { pick: 1 }, node: { type: 'clarity', params: { amount: 0.25, radius: 12 } } }]),
+      reason: 'adjust op clarity is not allowed for this request' },
+  ];
+
+  it.each(cases)('names the structural cause of a $name rejection', ({ reply, context, paid, reason }) => {
+    const reasons: string[] = [];
+    expect(generalImageLayerProgramReplyAllowed(parseGeneralImageLayerProgramReply(reply)!, context, paid ?? false, value => reasons.push(value))).toBe(false);
+    expect(reasons).toEqual([reason]);
+    expect(reasons.join(' ')).not.toContain(PROSE);
+  });
+
+  it('keeps every admission boolean whether or not a rejection callback is given', () => {
+    const admitted = [
+      { reply: groupedReply, context: grouped },
+      { reply: repairReply([fresh]), context: single },
+      { reply: repairReply([{ ...fresh, source: { generative: { prompt: 'Rebuild.', refs: [] } } }]), context: single, paid: true },
+    ];
+    for (const { reply, context, paid } of [...admitted, ...cases]) {
+      const parsed = parseGeneralImageLayerProgramReply(reply);
+      expect(parsed).not.toBeNull();
+      const silent = generalImageLayerProgramReplyAllowed(parsed!, context, paid ?? false);
+      const reasons: string[] = [];
+      expect(generalImageLayerProgramReplyAllowed(parsed!, context, paid ?? false, value => reasons.push(value))).toBe(silent);
+      expect(silent).toBe(admitted.some(entry => entry.reply === reply));
+      if (silent) expect(reasons).toEqual([]);
+    }
+  });
+
+  it('requires a non-empty grouped repair summary and cannot reason in the wire schema', () => {
+    for (const compact of [false, true]) {
+      const schema = generalImageLayerProgramSchema(grouped, false, compact) as { anyOf?: unknown[]; properties?: Record<string, unknown> };
+      const text = JSON.stringify(schema);
+      const findings = JSON.parse(text, (_key, value) => value) as unknown;
+      const branches: Record<string, unknown>[] = [];
+      const visit = (node: unknown) => {
+        if (Array.isArray(node)) { node.forEach(visit); return; }
+        if (!node || typeof node !== 'object') return;
+        const record = node as Record<string, unknown>;
+        const kind = (record.properties as Record<string, { enum?: unknown[] }> | undefined)?.kind;
+        if (kind?.enum?.includes('layer-program-repair-findings')) branches.push(record);
+        Object.values(record).forEach(visit);
+      };
+      visit(findings);
+      expect(branches).toHaveLength(1);
+      const properties = branches[0]!.properties as Record<string, Record<string, unknown>>;
+      expect(properties.summary).toMatchObject({ type: 'string', minLength: 1 });
+      const items = (properties.decisions as { items: { anyOf: { properties: Record<string, Record<string, unknown>> }[] } }).items.anyOf;
+      const cannotBranch = items.find(item => (item.properties.decision as { enum: string[] }).enum.includes('cannot'))!;
+      expect(cannotBranch.properties.reason).toMatchObject({ type: 'string', minLength: 1 });
+      expect(text.length).toBeLessThan(48 * 1024);
+    }
+  });
+
+  it('names a duplicated findingId before the generic decisions fallback', () => {
+    expect(describeLayerProgramReplyRejection({ ...groupedReply, decisions: [cannot, { ...cannot }] }))
+      .toBe('decisions[1].findingId duplicated');
+    expect(describeLayerProgramReplyRejection({ ...groupedReply, decisions: [{ ...cannot, extra: true }, fix] }))
+      .toBe('decisions invalid');
+  });
+});

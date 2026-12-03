@@ -318,6 +318,46 @@ describe('Codex CLI planner/critic backend with injected process results', () =>
     await expect(backend().propose(request, signal(), Date.now() + 4_500)).rejects.toMatchObject({ reason: 'invalid-proposal' });
     expect(runCodexCliProcess).toHaveBeenCalledTimes(1);
   });
+  it('feeds back the specific layer-program repair rejection on retry instead of the generic capability text', async () => {
+    const size = { width: 120, height: 90 };
+    const paint = { id: 'paint', kind: 'patch', source: { inpaint: 'lama' }, where: { pick: 1 }, detail: 'none' };
+    const later = { ...paint, id: 'later', where: { pick: 2 } };
+    const doubt = { layerId: 'paint', primitive: 'surface', about: 'what', box: null, from: 'review', gating: true, note: 'Disrupted texture.' };
+    const repairRequest = {
+      ...request, planAllowed: false, goal: 'Remove the marks.', assets: [{ ...request.assets[0]!, ...size }],
+      layerProgram: { mode: 'repair', refusedRungs: [], scene: {
+        native: size, working: size, backdrop: 'plain', subject: null, tilt: null, corners: [], logoReference: false, upscale: false,
+        inpaintLamaAvailable: true,
+        parts: [
+          { pick: 1, id: 'door', kind: 'product', label: 'Door', reliable: true, box: { left: 0, top: 0, right: 5000, bottom: 10_000 } },
+          { pick: 2, id: 'panel', kind: 'product', label: 'Panel', reliable: true, box: { left: 5000, top: 0, right: 10_000, bottom: 10_000 } },
+        ],
+      }, currentProgram: {
+        programId: 'repair', sourceSha256: 'b'.repeat(64), steerEpoch: 0, attempts: [], reframe: null, post: [],
+        intent: [{ id: 'remove', layerId: 'paint', say: 'Remove the mark.' }],
+        queries: [{ id: 'shared', query: { kind: 'find', noun: 'Cabinet door', count: 'one' } }],
+        pre: [paint, later],
+      }, repair: {
+        targetLayerId: 'paint', doubt, openFindingId: 'f1', triedRungs: [], frozenLayerIds: [], replayLayerIds: ['later'],
+        openFindings: [{ findingId: 'f1', targetLayerId: 'paint', doubt }, { findingId: 'f2', targetLayerId: 'later', doubt: { ...doubt, layerId: 'later' } }],
+      } },
+    } as unknown as GeneralImageModelRequest;
+    const cannot = { findingId: 'f1', decision: 'cannot', reason: 'The detail is missing.' };
+    const operation = { reframe: null, replacementLayers: [{ ...later, source: { fill: 'match-ring' } }] };
+    const changed = { kind: 'layer-program-repair-findings', summary: 'Repair the panel.', decisions: [cannot, {
+      findingId: 'f2', decision: 'fix-with-operation',
+      operation: { ...operation, queries: [{ id: 'shared', query: { kind: 'find', noun: 'Label', count: 'one' } }] },
+    }] };
+    const corrected = { ...changed, decisions: [cannot, { findingId: 'f2', decision: 'fix-with-operation', operation: { ...operation, queries: [] } }] };
+    vi.mocked(runCodexCliProcess)
+      .mockResolvedValueOnce(success(stream({ proposal: changed })))
+      .mockResolvedValueOnce(success(stream({ proposal: corrected })));
+    await expect(backend().propose(repairRequest, signal())).resolves.toMatchObject({ proposal: corrected });
+    expect(runCodexCliProcess).toHaveBeenCalledTimes(2);
+    const retryPrompt = vi.mocked(runCodexCliProcess).mock.calls[1]![0].prompt;
+    expect(retryPrompt).toContain('changed existing query shared; use a fresh query id');
+    expect(retryPrompt).not.toContain("is not allowed by this request's capabilities");
+  });
   it('refuses a turn whose reported usage exceeds the policy token limits', async () => {
     vi.mocked(runCodexCliProcess).mockResolvedValueOnce(success(stream(finish, MODEL, { input_tokens: 64_001, output_tokens: 1 })));
     await expect(backend().propose(request, signal())).rejects.toMatchObject({ reason: 'provider-refused', receipt: { usage: null } });

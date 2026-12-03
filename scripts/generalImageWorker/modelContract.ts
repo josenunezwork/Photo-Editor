@@ -2331,9 +2331,10 @@ export function validateGeneralImageModelProposal(value: unknown, request: Gener
   const proposal = modelProposal(reviewed, request);
   const operationAllowlist = resolveGeneralImageTypedFamilyAllowlist(request.operationScene?.enabledTypedFamilies);
   if (!generalImageOperationReplyAllowed(proposal, request.operationScene, request.goal, operationAllowlist)) throw notAllowed(proposal);
+  // The first structural reason is the failing check; the generic capability text is only for refusals without one.
   let layerRejection: string | undefined;
   if (!generalImageLayerProgramReplyAllowed(proposal, request.layerProgram, request.imageServicesAllowed,
-    reason => { layerRejection = reason; })) {
+    reason => { layerRejection ??= reason.trim() || undefined; })) {
     throw layerRejection ? new GeneralImageModelTurnError('invalid-proposal', null, layerRejection) : notAllowed(proposal);
   }
   if (request.operationScene || request.layerProgram) return proposal;

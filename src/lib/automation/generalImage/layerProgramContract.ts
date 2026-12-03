@@ -1392,9 +1392,12 @@ export function describeLayerProgramReplyRejection(value: unknown): string | nul
       if (!nonEmptyText(v.summary, LIMIT.maxSummaryChars)) return `summary must be 1..${LIMIT.maxSummaryChars} chars`;
       const rows = readDenseDataArray(v.decisions, LIMIT.maxRepairFindings);
       if (!rows?.length) return 'decisions empty or over limit';
+      const seenFindingIds = new Set<string>();
       for (let i = 0; i < rows.length; i++) {
         const row = rows[i];
         if (!isExactDataRecord(row) || !safeId(row.findingId)) return `decisions[${i}].findingId invalid`;
+        if (seenFindingIds.has(row.findingId)) return `decisions[${i}].findingId duplicated`;
+        seenFindingIds.add(row.findingId);
         if (row.decision === 'cannot') {
           if (!nonEmptyText(row.reason, LIMIT.maxReasonChars)) return `decisions[${i}].reason must be 1..${LIMIT.maxReasonChars} chars`;
         } else if (row.decision === 'fix-with-operation') {
@@ -1616,6 +1619,15 @@ function collectQueryRefs(query: PartQuery, picks: Set<number>, parts: Set<PartI
   }
 }
 
+/** Names a source by its closed kind so a refusal never repeats provider prose such as a generative prompt. */
+function sourceRejectionKind(source: Source): string {
+  if ('fill' in source) return 'fill';
+  if ('inpaint' in source) return `inpaint:${source.inpaint}`;
+  if ('asset' in source) return 'asset';
+  if ('generative' in source) return 'generative';
+  return `op:${source.op}`;
+}
+
 function sourceAdmitted(source: Source, context: GeneralImageLayerProgramContext, imageServicesAllowed: boolean): boolean {
   const { scene, refusedRungs } = context;
   if ('fill' in source) return !refusedRungs.includes('source:fill');
@@ -1654,28 +1666,38 @@ function layersAdmitted(
   knownParts: ReadonlySet<PartId>,
   context: GeneralImageLayerProgramContext,
   imageServicesAllowed: boolean,
+  onRejection?: (reason: string) => void,
 ): boolean {
+  const reject = (reason: string): false => { onRejection?.(reason); return false; };
   const allowedAdjustOps = context.narrowAdjustSubset ? LAYER_PROGRAM_TONE_ADJUST_OPS : LAYER_PROGRAM_ADJUST_OPS;
   const seen = new Set<string>(priorIds);
   for (const layer of layers) {
-    if (seen.has(layer.id)) return false;
+    if (seen.has(layer.id)) return reject('duplicate replacement layer id');
     const picks = new Set<number>();
     const parts = new Set<PartId>();
     collectMatteRefs(layer.where, picks, parts);
     if (layer.protect) collectMatteRefs(layer.protect, picks, parts);
-    for (const pick of picks) if (!knownPicks.has(pick)) return false;
-    for (const part of parts) if (!knownParts.has(part)) return false;
+    for (const pick of picks) if (!knownPicks.has(pick)) return reject(`unknown pick ${pick}`);
+    for (const part of parts) if (!knownParts.has(part)) return reject(`unknown part ${part}`);
     if (layer.kind === 'adjust') {
-      if (!(allowedAdjustOps as readonly string[]).includes(layer.node.type)) return false;
+      if (!(allowedAdjustOps as readonly string[]).includes(layer.node.type)) {
+        return reject(`adjust op ${layer.node.type} is not allowed for this request`);
+      }
     } else {
-      if (layer.over !== undefined && !seen.has(layer.over)) return false;
+      if (layer.over !== undefined && !seen.has(layer.over)) return reject('layer.over must reference an earlier layer id');
       if ('op' in layer.source && layer.source.op === 'match-reference-look'
         && (layer.detail !== 'none' || layer.over !== undefined
-          || !('part' in layer.where) || layer.where.part !== 'whole-photo')) return false;
+          || !('part' in layer.where) || layer.where.part !== 'whole-photo')) {
+        return reject('match-reference-look requires whole-photo matte, detail none, and no over layer');
+      }
       if ('part' in layer.where && (layer.where.part === 'whole-photo' || layer.where.part === 'full-frame')
         && ('inpaint' in layer.source || ('fill' in layer.source && (layer.source.fill === 'match-ring' || isStructuralRemovalFill(layer.source.fill)))
-          || ('op' in layer.source && layer.source.op === 'remove-mark'))) return false;
-      if (!sourceAdmitted(layer.source, context, imageServicesAllowed)) return false;
+          || ('op' in layer.source && layer.source.op === 'remove-mark'))) {
+        return reject('removal or inpaint source cannot target whole-photo or full-frame');
+      }
+      if (!sourceAdmitted(layer.source, context, imageServicesAllowed)) {
+        return reject(`source ${sourceRejectionKind(layer.source)} refused or unavailable for this layer`);
+      }
     }
     seen.add(layer.id);
   }
@@ -1691,9 +1713,16 @@ function postFrameSourcesAdmitted(post: readonly Layer[], reframe: ReframeSpec |
     onRejection?.('studio-shadow requires the source grid before reframe. Place the shadow in pre');
     return false;
   }
-  if (reframe && post.some(isReferenceLookLayer)) return false;
-  return !(reframe?.kind === 'frame' && reframe.expand && reframe.padding === 'transparent'
-    && post.some(layer => layer.kind === 'patch' && 'generative' in layer.source));
+  if (reframe && post.some(isReferenceLookLayer)) {
+    onRejection?.('match-reference-look cannot be placed in post with a reframe');
+    return false;
+  }
+  if (reframe?.kind === 'frame' && reframe.expand && reframe.padding === 'transparent'
+    && post.some(layer => layer.kind === 'patch' && 'generative' in layer.source)) {
+    onRejection?.('generative post layer is not allowed with transparent frame expansion');
+    return false;
+  }
+  return true;
 }
 
 function postFrameParts(parts: ReadonlySet<PartId>, reframe: ReframeSpec | null): ReadonlySet<PartId> {
@@ -1705,28 +1734,36 @@ function reframeAdmitted(
   knownPicks: ReadonlySet<number>,
   knownParts: ReadonlySet<PartId>,
   scene: LayerProgramWireScene,
+  onRejection?: (reason: string) => void,
 ): boolean {
+  const verdict = (admitted: boolean, reason: string): boolean => {
+    if (!admitted) onRejection?.(reason);
+    return admitted;
+  };
   if (reframe === null) return true;
   if (reframe.kind === 'frame') {
     if (reframe.expand) {
       const { left, top, right, bottom } = reframe.expand;
       const { width, height } = scene.native;
-      return Math.max(left, right) <= width && Math.max(top, bottom) <= height
-        && width + left + right <= MAX_PROJECT_DIMENSION && height + top + bottom <= MAX_PROJECT_DIMENSION;
+      return verdict(Math.max(left, right) <= width && Math.max(top, bottom) <= height
+        && width + left + right <= MAX_PROJECT_DIMENSION && height + top + bottom <= MAX_PROJECT_DIMENSION,
+      'frame expansion exceeds image or project dimension limits');
     }
     if (reframe.subject) {
       const picks = new Set<number>();
       const parts = new Set<PartId>();
       collectMatteRefs(reframe.subject, picks, parts);
-      for (const pick of picks) if (!knownPicks.has(pick)) return false;
-      for (const part of parts) if (!knownParts.has(part)) return false;
+      for (const pick of picks) if (!knownPicks.has(pick)) return verdict(false, `unknown pick ${pick}`);
+      for (const part of parts) if (!knownParts.has(part)) return verdict(false, `unknown part ${part}`);
     }
-    return scene.subject !== null || reframe.subject !== undefined;
+    return verdict(scene.subject !== null || reframe.subject !== undefined, 'frame reframe requires a known subject or explicit subject matte');
   }
   if (reframe.kind === 'crop') return true;
-  if (reframe.kind === 'straighten') return scene.tilt !== null || reframe.rotationDegrees !== null;
-  if (reframe.kind === 'perspective') return scene.perspective === true && !scene.hasUserMask;
-  return scene.upscale;
+  if (reframe.kind === 'straighten') {
+    return verdict(scene.tilt !== null || reframe.rotationDegrees !== null, 'straighten reframe requires detected tilt or explicit rotationDegrees');
+  }
+  if (reframe.kind === 'perspective') return verdict(scene.perspective === true && !scene.hasUserMask, 'perspective reframe is unavailable for this scene');
+  return verdict(scene.upscale, 'upscale reframe is unavailable for this scene');
 }
 
 /** Partitions layer ids into frozen upstream (`1..k-1`) and replay downstream (`k+1..n`) around `targetLayerId`. */
@@ -1772,11 +1809,17 @@ export function partitionProgramAroundLayer(
   });
 }
 
-export function doesRepairChangeExistingQuery(program: LayerProgram, operation: LayerProgramRepairOperation): boolean {
-  return operation.queries.some(query => {
+/** The id of the first existing query a repair would redefine; ids come from the current program, never the reply. */
+function changedExistingQueryId(program: LayerProgram, operation: LayerProgramRepairOperation): PartId | null {
+  for (const query of operation.queries) {
     const existing = program.queries.find(item => item.id === query.id);
-    return existing !== undefined && JSON.stringify(existing.query) !== JSON.stringify(query.query);
-  });
+    if (existing !== undefined && JSON.stringify(existing.query) !== JSON.stringify(query.query)) return existing.id;
+  }
+  return null;
+}
+
+export function doesRepairChangeExistingQuery(program: LayerProgram, operation: LayerProgramRepairOperation): boolean {
+  return changedExistingQueryId(program, operation) !== null;
 }
 
 function layerProgramFindingRepairContext(
@@ -1822,16 +1865,22 @@ export function generalImageLayerProgramReplyAllowed(
       && parseCandidateRankResponse(reply.decision, candidateLabels) !== null;
   }
 
+  // Reasons name the failing structural check from a closed set. Interpolated values are host query ids, closed
+  // source or op kinds, admitted pick numbers or validated part ids, never summaries, prompts or nouns.
+  const reject = (reason: string): false => { onRejection?.(reason); return false; };
   const openFindings = context.repair?.openFindings;
   if (openFindings || reply.kind === 'layer-program-repair-findings') {
     const program = context.currentProgram;
-    if (context.mode !== 'repair' || !program || !openFindings || reply.kind !== 'layer-program-repair-findings'
-      || reply.decisions.length !== openFindings.length) return false;
+    if (context.mode !== 'repair' || !program || !openFindings) return reject('grouped repair is not allowed in this mode');
+    if (reply.kind !== 'layer-program-repair-findings') return reject('expected layer-program-repair-findings for open findings');
+    if (reply.decisions.length !== openFindings.length) return reject('decision count does not match open findings');
     const byId = new Map(openFindings.map(finding => [finding.findingId, finding]));
     return reply.decisions.every(decision => {
       const finding = byId.get(decision.findingId);
-      if (!finding || decision.decision === 'cannot') return finding !== undefined;
-      if (doesRepairChangeExistingQuery(program, decision.operation)) return false;
+      if (!finding) return reject('unknown findingId in decisions');
+      if (decision.decision === 'cannot') return true;
+      const changedQueryId = changedExistingQueryId(program, decision.operation);
+      if (changedQueryId !== null) return reject(`changed existing query ${changedQueryId}; use a fresh query id`);
       const repair: GeneralImageLayerProgramRepairReply = {
         kind: 'layer-program-repair', targetLayerId: finding.targetLayerId, ...decision.operation, summary: reply.summary,
       };
@@ -1852,13 +1901,13 @@ export function generalImageLayerProgramReplyAllowed(
     for (const q of context.startingProgram.queries) knownParts.add(q.id);
   }
 
-  const validateQueries = (queries: readonly NamedPartQuery[]): boolean => {
+  const validateQueries = (queries: readonly NamedPartQuery[], onQueryRejection?: (reason: string) => void): boolean => {
     for (const q of queries) {
       const picks = new Set<number>();
       const parts = new Set<PartId>();
       collectQueryRefs(q.query, picks, parts);
-      for (const pick of picks) if (!knownPicks.has(pick)) return false;
-      for (const part of parts) if (!knownParts.has(part)) return false;
+      for (const pick of picks) if (!knownPicks.has(pick)) { onQueryRejection?.(`unknown pick ${pick}`); return false; }
+      for (const part of parts) if (!knownParts.has(part)) { onQueryRejection?.(`unknown part ${part}`); return false; }
       knownParts.add(q.id);
     }
     return true;
@@ -1920,15 +1969,16 @@ export function generalImageLayerProgramReplyAllowed(
   }
 
   if (reply.kind === 'layer-program-repair') {
-    if (context.mode !== 'repair' || !context.repair || !context.currentProgram) return false;
-    if (reply.targetLayerId !== context.repair.targetLayerId) return false;
-    if (reply.replacementLayers.length === 0 && reply.reframe === null) return false;
-    if (!validateQueries(reply.queries)) return false;
+    if (context.mode !== 'repair' || !context.repair || !context.currentProgram) return reject('repair is not allowed in this mode');
+    if (reply.targetLayerId !== context.repair.targetLayerId) return reject('targetLayerId does not match the requested repair target');
+    if (reply.replacementLayers.length === 0 && reply.reframe === null) return reject('repair must supply replacementLayers or reframe');
+    if (!validateQueries(reply.queries, onRejection)) return false;
     const frozenIds = new Set(context.repair.frozenLayerIds);
     // Replacement may reuse targetLayerId or introduce fresh ids not colliding with frozen/replay ids.
     const replayIds = new Set(context.repair.replayLayerIds);
     for (const layer of reply.replacementLayers) {
-      if (frozenIds.has(layer.id) || replayIds.has(layer.id)) return false;
+      if (frozenIds.has(layer.id)) return reject('replacement reuses frozen layer id');
+      if (replayIds.has(layer.id)) return reject('replacement reuses replay layer id');
     }
     const repairProgram = context.currentProgram;
     const postTarget = repairProgram.post.find(layer => layer.id === reply.targetLayerId);
@@ -1936,28 +1986,35 @@ export function generalImageLayerProgramReplyAllowed(
     if (target?.kind === 'patch' && 'op' in target.source && target.source.op === 'ground-composite'
       && reply.replacementLayers.some(layer => layer.kind === 'patch' && 'generative' in layer.source)
       && !reply.replacementLayers.some(layer => layer.id === target.id && layer.kind === 'patch'
-        && 'op' in layer.source && layer.source.op === 'ground-composite')) return false;
+        && 'op' in layer.source && layer.source.op === 'ground-composite')) {
+      return reject('generative repair of ground-composite must retain the ground-composite layer');
+    }
     if (postTarget && isFrameExtensionMatte(postTarget.where)
-      && (reply.reframe !== null || reply.replacementLayers.some(layer => !isFrameExtensionMatte(layer.where)))) return false;
+      && (reply.reframe !== null || reply.replacementLayers.some(layer => !isFrameExtensionMatte(layer.where)))) {
+      return reject('frame-extension repair must keep frame-extension matte and omit reframe');
+    }
     const reframeTarget = !target && repairProgram.reframe !== null
       && (reply.targetLayerId === '__reframe__' || reply.targetLayerId === 'reframe');
-    if (!target && !reframeTarget) return false;
+    if (!target && !reframeTarget) return reject('targetLayerId does not exist in currentProgram');
     const [replacement] = reply.replacementLayers;
     if (context.repair.openFindingId && target?.kind === 'patch' && reply.replacementLayers.length === 1
       && replacement?.kind === 'patch' && replacement.detail === target.detail && reply.queries.length === 0
       && reply.reframe === null && JSON.stringify(replacement.source) === JSON.stringify(target.source)
       && JSON.stringify(replacement.where) === JSON.stringify(target.where)
       && JSON.stringify(replacement.protect) === JSON.stringify(target.protect)
-      && sameBlendSpec(replacement.blend, target.blend)) return false;
+      && sameBlendSpec(replacement.blend, target.blend)) return reject('replacement is identical to the current layer');
     const effectiveFrame = reply.reframe ?? repairProgram.reframe;
-    if (effectiveFrame?.kind === 'perspective') return false;
-    if (effectiveFrame && repairProgram.pre.flatMap(layer => layer === target ? reply.replacementLayers : [layer]).some(isReferenceLookLayer)) return false;
+    if (effectiveFrame?.kind === 'perspective') return reject('perspective reframe cannot be modified or retained in repair');
+    if (effectiveFrame && repairProgram.pre.flatMap(layer => layer === target ? reply.replacementLayers : [layer]).some(isReferenceLookLayer)) {
+      return reject('match-reference-look cannot be combined with a reframe');
+    }
     const post = reframeTarget ? [...repairProgram.post, ...reply.replacementLayers]
       : repairProgram.post.flatMap(layer => layer === postTarget ? reply.replacementLayers : [layer]);
-    if (post.length > LIMIT.maxPostLayers || !postFrameSourcesAdmitted(post, effectiveFrame, onRejection)) return false;
+    if (post.length > LIMIT.maxPostLayers) return reject(`post layers exceed limit of ${LIMIT.maxPostLayers}`);
+    if (!postFrameSourcesAdmitted(post, effectiveFrame, onRejection)) return false;
     const repairParts = postTarget || reframeTarget ? postFrameParts(knownParts, effectiveFrame) : knownParts;
-    if (!layersAdmitted(reply.replacementLayers, frozenIds, knownPicks, repairParts, context, imageServicesAllowed)) return false;
-    if (reply.reframe !== null && !reframeAdmitted(reply.reframe, knownPicks, knownParts, context.scene)) return false;
+    if (!layersAdmitted(reply.replacementLayers, frozenIds, knownPicks, repairParts, context, imageServicesAllowed, onRejection)) return false;
+    if (reply.reframe !== null && !reframeAdmitted(reply.reframe, knownPicks, knownParts, context.scene, onRejection)) return false;
     return true;
   }
 
@@ -2493,7 +2550,7 @@ export function generalImageLayerProgramSchema(
           items: { anyOf: [
             {
               type: 'object', additionalProperties: false, required: ['findingId', 'decision', 'reason'],
-              properties: { findingId, decision: { type: 'string', enum: ['cannot'] }, reason: { type: 'string', maxLength: LIMIT.maxReasonChars } },
+              properties: { findingId, decision: { type: 'string', enum: ['cannot'] }, reason: { type: 'string', minLength: 1, maxLength: LIMIT.maxReasonChars } },
             },
             {
               type: 'object', additionalProperties: false, required: ['findingId', 'decision', 'operation'],
@@ -2512,7 +2569,7 @@ export function generalImageLayerProgramSchema(
             },
           ] },
         },
-        summary: { type: 'string', maxLength: LIMIT.maxSummaryChars },
+        summary: { type: 'string', minLength: 1, maxLength: LIMIT.maxSummaryChars },
       },
     });
   } else if (context.mode === 'repair') {
