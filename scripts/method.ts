@@ -48,7 +48,10 @@ const usage = [
   '  --mattes DIR           Use local mattes named <sha256 of source bytes>.png.',
   '  --subject-map FILE     Map input paths or SHA-256 hashes to product nouns. Hash matches take priority.',
   '  --baseline FRACTION   Align a comparable role and view in --in at this fraction of output height (0 < fraction <= 1).',
-  '  [--brand-marks auto|off] Learn shared corner marks from at least three different photos (default auto).',
+  '  [--brand-marks auto|off|FILE] Learn shared corner marks from at least three different photos (default auto),',
+  '                         skip them (off), or use a set saved by --save-brand-marks for a folder too small to learn from.',
+  '                         Every photo is still matched against the set; a photo with a different mark needs a check.',
+  '  --save-brand-marks FILE  After the run, save the marks learned here to a new file (never overwritten).',
   '  --proof-sheet FILE     Write a before/after sheet as PDF, PNG or JPEG.',
   '  --escalate --image-cost-micros N [--yes]',
   '                         Plan engine requests for eligible text overlays at the given per-photo cap in micro-dollars.',
@@ -219,7 +222,7 @@ async function main() {
   if (subcommand !== 'run') throw usageError('Choose create, run, proof-sheet, package or review-project.');
   const flags = parseFlags(args, [
     '--method', '--in', '--out', '--parameters', '--jobs', '--mattes', '--subject-map', '--brand-marks', '--baseline',
-    '--proof-sheet', '--image-cost-micros',
+    '--proof-sheet', '--image-cost-micros', '--save-brand-marks',
   ], ['--resume', '--dry-run', '--json', '--allow-smaller', '--escalate', '--yes', '--layer-program']);
   const input = requiredFlag(flags, '--in');
   const out = requiredFlag(flags, '--out');
@@ -230,7 +233,7 @@ async function main() {
   }
   const method = await readPortableMethod(methodPath);
   if (typeof method === 'object' && method !== null && 'schema' in method && method.schema === 'project-role-method-v1') {
-    if (!flags.has('--layer-program') || ['--parameters', '--mattes', '--subject-map', '--brand-marks', '--allow-smaller', '--baseline',
+    if (!flags.has('--layer-program') || ['--parameters', '--mattes', '--subject-map', '--brand-marks', '--save-brand-marks', '--allow-smaller', '--baseline',
       '--yes', '--image-cost-micros'].some(flag => flags.has(flag))
       || flags.has('--jobs') && flags.get('--jobs') !== '1') throw usageError('Use a role method with --layer-program and --jobs 1.');
     const { readProjectRoleMethod } = await import('@/lib/automation/generalImage/projectMethodSynthesis');
@@ -249,9 +252,6 @@ async function main() {
     || (!flags.has('--escalate') && (flags.has('--yes') || cap !== null))) throw usageError('Check the escalation options.');
   const parameters = parseParameters(flags.get('--parameters') ?? '{}');
   const brandMarks = flags.get('--brand-marks');
-  if (brandMarks !== undefined && brandMarks !== 'auto' && brandMarks !== 'off') {
-    throw new Error('--brand-marks accepts only "auto" or "off". Brand marks are learned from the input set (at least three different photos).');
-  }
 
   const options: MethodRunOptions = {
     method, input, out, parameters, resume: flags.has('--resume'), allowSmaller: flags.has('--allow-smaller'),
@@ -260,9 +260,10 @@ async function main() {
     ...(flags.has('--subject-map') ? { subjectMap: flags.get('--subject-map')! } : {}),
     ...(flags.has('--baseline') ? { baseline: Number(flags.get('--baseline')) } : {}),
     ...(brandMarks !== undefined ? { brandMarks } : {}),
+    ...(flags.has('--save-brand-marks') ? { saveBrandMarks: flags.get('--save-brand-marks')! } : {}),
   };
   if (flags.has('--layer-program')) {
-    if (['--resume', '--allow-smaller', '--subject-map', '--jobs', '--proof-sheet', '--escalate', '--baseline'].some(flag => flags.has(flag))) {
+    if (['--resume', '--allow-smaller', '--subject-map', '--jobs', '--proof-sheet', '--escalate', '--baseline', '--save-brand-marks'].some(flag => flags.has(flag))) {
       throw usageError('--layer-program writes its own set summary to a new folder and cannot use those options.');
     }
     const { runRoleProgramMethodFiles } = await import('./catalogue/methodRun');

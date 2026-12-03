@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { constants } from 'node:fs';
-import { mkdtemp, mkdir, open, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, open, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -27,7 +27,7 @@ import * as methodWorker from './methodWorker';
 import * as layerProgramRunner from '@/lib/automation/generalImage/layerProgramRunner';
 import { compileMethodV6ToRoleProgram } from '@/lib/automation/generalImage/roleProgram';
 import { executeMethodWork, methodWorkerCount } from './methodWorker';
-import { assertMethodDestination, runMethodFiles, runRoleProgramMethodFiles, verifyMethodOriginal, writeVerified } from './methodRun';
+import { assertMethodDestination, planMethodFiles, runMethodFiles, runRoleProgramMethodFiles, verifyMethodOriginal, writeVerified } from './methodRun';
 import { METHOD_EXCEPTION_ACTION_TEXT, METHOD_LOGO_VISIBILITY_REASON, methodExceptionReport } from './report';
 import { applyOrientation, decodeSourceSrgb } from '../marketplaceBatch/decode';
 
@@ -795,7 +795,7 @@ it('lists every unmatched subject-map key before dispatching work or writing out
   await expect(readdir(fixture.out)).rejects.toMatchObject({ code: 'ENOENT' });
 });
 
-it('round-trips a look with logos, maxEnlargement and whenTooSmall and supports auto and off --brand-marks while rejecting supplied files', async () => {
+it('round-trips a look with logos, maxEnlargement and whenTooSmall and supports auto, off and saved-file --brand-marks', async () => {
   const root = await mkdtemp(join(tmpdir(), 'local-method-marks-'));
   roots.push(root);
   const input = join(root, 'in'), outAuto = join(root, 'out-auto');
@@ -851,29 +851,32 @@ it('round-trips a look with logos, maxEnlargement and whenTooSmall and supports 
   await expect(runMethodFiles({ method: roundTripped, input, out: outAuto, jobs: 1, execute: executeMethodWork, brandMarks: 'off', resume: true }))
     .rejects.toThrow('existing-output-hash-mismatch');
 
-  // Supplied template files are rejected: marks are only learned from the run's own photos, never read from an external file.
+  // A saved set learned from at least three different photos stands in for learning; the run reads it from the file.
   expect('parseBrandMarkSet' in methodBrandMarksModule).toBe(false);
   const marksFile = join(root, 'marks.json');
-  await writeFile(marksFile, serializeBrandMarkSet(learnBrandMarks(rasters)));
-  await expect(runMethodFiles({
+  const savedSet = serializeBrandMarkSet(learnBrandMarks(rasters));
+  await writeFile(marksFile, savedSet);
+  const fileReceipt = await runMethodFiles({
     method: roundTripped,
     input,
     out: join(root, 'out-file'),
     jobs: 1,
     execute: executeMethodWork,
-    brandMarks: marksFile as 'auto' | 'off',
-  })).rejects.toThrow(/--brand-marks.*auto.*off/i);
+    brandMarks: marksFile,
+  });
+  expect(fileReceipt).toMatchObject({ count: 3, written: 3, needsCheck: 0,
+    brandMarks: { mode: 'file', source: 'marks.json', digest: hash(new TextEncoder().encode(savedSet)), photos: 3, templates: 1 } });
 
-  // CLI help documents auto|off only and notes that marks are learned from the input set (at least three different photos).
+  // CLI help documents the saved-file form and notes that marks are learned from at least three different photos.
   const execFileAsync = promisify(execFile);
   const helpResult = await execFileAsync(process.execPath, [
     './node_modules/vite-node/vite-node.mjs',
     'scripts/method.ts',
     '--help',
   ], { cwd: process.cwd() });
-  expect(helpResult.stdout).toContain('--brand-marks auto|off]');
+  expect(helpResult.stdout).toContain('--brand-marks auto|off|FILE');
+  expect(helpResult.stdout).toContain('--save-brand-marks FILE');
   expect(helpResult.stdout).toContain('[--allow-smaller]');
-  expect(helpResult.stdout).not.toContain('auto|off|FILE');
   expect(helpResult.stdout).toMatch(/at least three different photos/i);
 
   // A look WITHOUT a `logos` field still learns marks by default on the CLI (`keep` behaviour), while `--brand-marks off` opts out and records `off` in receipt.json.
@@ -905,6 +908,186 @@ it('round-trips a look with logos, maxEnlargement and whenTooSmall and supports 
   expect(offReceipt).toMatchObject({ count: 3, written: 0, needsCheck: 3 });
   expect(offReceipt.rows.every(r => r.failures.includes('more-than-one-product'))).toBe(true);
 });
+
+/** Paints one product on white with an optional bottom-right corner badge. */
+function shopPhoto(product: { x: number; y: number; pw: number; ph: number; rgb: readonly [number, number, number] }, badge: 'shop' | 'other' | null) {
+  const w = 600, h = 600, rgba = new Uint8Array(w * h * 4).fill(255);
+  for (let y = product.y; y < product.y + product.ph; y++) {
+    for (let x = product.x; x < product.x + product.pw; x++) rgba.set([...product.rgb, 255], (y * w + x) * 4);
+  }
+  for (let y = h - 54; y < h - 14; y++) {
+    for (let x = w - 138; x < w - 14; x++) {
+      const rx = x - (w - 138), ry = y - (h - 54);
+      if (badge === 'shop') {
+        const border = rx < 3 || rx >= 121 || ry < 3 || ry >= 37;
+        const letter = ry >= 10 && ry < 30 && ((rx >= 14 && rx < 34) || (rx >= 46 && rx < 68) || (rx >= 80 && rx < 106));
+        if (border || letter) rgba.set([36, 72, 132, 255], (y * w + x) * 4);
+      } else if (badge === 'other' && ry >= 6 && ry < 34 && rx >= 30 && rx < 124) {
+        rgba.set([214, 120, 24, 255], (y * w + x) * 4);
+      }
+    }
+  }
+  return encodeRgba8Png({ width: w, height: h, data: rgba });
+}
+
+/** Three photos sharing the shop badge, single-photo SKU folders with the same or a different badge, and a replace Look. */
+async function savedMarkFixture() {
+  const root = await mkdtemp(join(tmpdir(), 'local-method-saved-marks-'));
+  roots.push(root);
+  const folders = { learn: join(root, 'learn'), sku: join(root, 'sku-1'), other: join(root, 'sku-2') };
+  await Promise.all(Object.values(folders).map(folder => mkdir(folder)));
+  await writeFile(join(folders.learn, 'locker-1.png'), shopPhoto({ x: 160, y: 60, pw: 280, ph: 460, rgb: [64, 82, 108] }, 'shop'));
+  await writeFile(join(folders.learn, 'locker-2.png'), shopPhoto({ x: 110, y: 65, pw: 310, ph: 450, rgb: [128, 76, 62] }, 'shop'));
+  await writeFile(join(folders.learn, 'locker-3.png'), shopPhoto({ x: 190, y: 50, pw: 240, ph: 440, rgb: [54, 114, 78] }, 'shop'));
+  const skuBytes = Buffer.from(shopPhoto({ x: 140, y: 70, pw: 300, ph: 430, rgb: [92, 60, 120] }, 'shop'));
+  const otherBytes = Buffer.from(shopPhoto({ x: 170, y: 55, pw: 260, ph: 450, rgb: [70, 110, 120] }, 'other'));
+  await writeFile(join(folders.sku, 'mailbox.png'), skuBytes);
+  await writeFile(join(folders.other, 'mailbox.png'), otherBytes);
+  const logo = new Uint8Array(80 * 20 * 4);
+  for (let y = 4; y < 16; y++) for (let x = 4; x < 76; x++) logo.set([20, 42, 74, 255], (y * 80 + x) * 4);
+  const mark = await methodBrandMarksModule.encodeReplacementMarkPng({ width: 80, height: 20, rgba: logo, corner: 'bottom-right', size: 0.2 });
+  const base = await localMethodFixture();
+  const method = { ...base, artifact: { ...base.artifact,
+    targetProfile: { ...base.artifact.targetProfile, width: 1000, height: 1000 },
+    logos: { policy: 'replace' as const, mark }, maxEnlargement: 1.25, whenTooSmall: 'keep-size' as const } };
+  return { root, folders, method, skuBytes, otherBytes, marks: join(root, 'shop-marks.json') };
+}
+
+const ENOENT = { code: 'ENOENT' };
+
+it('saves marks learned on three photos and imports them on a one-photo folder without learning there', async () => {
+  const fixture = await savedMarkFixture();
+  const run = (input: string, out: string, extra: Partial<Parameters<typeof runMethodFiles>[0]> = {}) =>
+    runMethodFiles({ method: fixture.method, input, out: join(fixture.root, out), jobs: 1, execute: executeMethodWork, ...extra });
+
+  const learned = await run(fixture.folders.learn, 'out-learn', { saveBrandMarks: fixture.marks });
+  expect(learned).toMatchObject({ count: 3, written: 3, needsCheck: 0, brandMarks: { mode: 'auto', photos: 3, templates: 1 } });
+  const savedBytes = await readFile(fixture.marks);
+  expect((await stat(fixture.marks)).mode & 0o777).toBe(0o600);
+  const saved = methodBrandMarksModule.deserializeBrandMarkSet(savedBytes.toString('utf8'))!;
+  expect(saved).toMatchObject({ photos: 3, templates: [expect.objectContaining({ witnesses: 3 })] });
+  expect(savedBytes.toString('utf8')).toBe(serializeBrandMarkSet(saved));
+
+  // Saving never replaces a file, and only a learned set with shared marks can be saved; each refusal happens before --out exists.
+  await expect(run(fixture.folders.learn, 'out-again', { saveBrandMarks: fixture.marks })).rejects.toThrow(/never overwritten/);
+  await expect(readdir(join(fixture.root, 'out-again'))).rejects.toMatchObject(ENOENT);
+  expect(await readFile(fixture.marks)).toEqual(savedBytes);
+  const fresh = join(fixture.root, 'fresh-marks.json');
+  await expect(run(fixture.folders.sku, 'out-too-few', { saveBrandMarks: fresh })).rejects.toThrow(/--save-brand-marks.*no shared marks/);
+  await expect(run(fixture.folders.learn, 'out-off', { saveBrandMarks: fresh, brandMarks: 'off' })).rejects.toThrow(/--save-brand-marks.*--brand-marks auto/);
+  await expect(run(fixture.folders.learn, 'out-file', { saveBrandMarks: fresh, brandMarks: fixture.marks })).rejects.toThrow(/--save-brand-marks.*--brand-marks auto/);
+  await expect(run(fixture.folders.learn, 'out-inside', { saveBrandMarks: join(fixture.folders.learn, 'marks.json') })).rejects.toThrow(/outside the input and output/);
+  for (const out of ['out-too-few', 'out-off', 'out-file', 'out-inside']) await expect(readdir(join(fixture.root, out))).rejects.toMatchObject(ENOENT);
+  await expect(readFile(fresh)).rejects.toMatchObject(ENOENT);
+
+  const learner = vi.spyOn(methodBrandMarksModule, 'createBrandMarkLearner');
+  try {
+    const imported = await run(fixture.folders.sku, 'out-sku', { brandMarks: fixture.marks });
+    expect(learner).not.toHaveBeenCalled();
+    expect(imported).toMatchObject({ count: 1, written: 1, needsCheck: 0, providerRequests: 0, providerSpend: 0,
+      brandMarks: { mode: 'file', source: 'shop-marks.json', digest: hash(savedBytes), photos: 3, templates: 1 } });
+    expect((imported.rows[0]!.execution as { derived?: { markAction?: string } }).derived?.markAction).toBe('replaced');
+    const receiptText = await readFile(join(fixture.root, 'out-sku', 'receipt.json'), 'utf8');
+    expect(receiptText).not.toContain(fixture.root);
+    const png = await decodeRgba8Png(await readFile(join(fixture.root, 'out-sku', '0001-mailbox.png-result.png')));
+    // The shop badge's blue is gone and the replacement's navy fills its 72 × 12 ink share of the 200 × 50 logo box.
+    let oldBlue = 0, newNavy = 0;
+    for (let y = 850; y < 1000; y++) for (let x = 700; x < 1000; x++) {
+      const o = (y * 1000 + x) * 4, [r, g, b] = [png.data[o]!, png.data[o + 1]!, png.data[o + 2]!];
+      if (Math.abs(r - 36) < 12 && Math.abs(g - 72) < 12 && Math.abs(b - 132) < 12) oldBlue++;
+      if (r === 20 && g === 42 && b === 74) newNavy++;
+    }
+    expect(oldBlue).toBe(0);
+    expect(newNavy).toBeGreaterThan(4500);
+    expect(await readFile(join(fixture.folders.sku, 'mailbox.png'))).toEqual(fixture.skuBytes);
+  } finally {
+    learner.mockRestore();
+  }
+}, 90_000);
+
+it('holds a photo whose corner mark differs from an imported set and writes no product pixels', async () => {
+  const fixture = await savedMarkFixture();
+  await runMethodFiles({ method: fixture.method, input: fixture.folders.learn, out: join(fixture.root, 'out-learn'),
+    jobs: 1, execute: executeMethodWork, saveBrandMarks: fixture.marks });
+  const out = join(fixture.root, 'out-other');
+  const receipt = await runMethodFiles({ method: fixture.method, input: fixture.folders.other, out, jobs: 1,
+    execute: executeMethodWork, brandMarks: fixture.marks });
+  expect(receipt).toMatchObject({ count: 1, written: 0, needsCheck: 1, providerRequests: 0, providerSpend: 0 });
+  // The set does not explain the other badge, so it stays a separate object next to the product and the photo is held.
+  expect(receipt.rows[0]).toMatchObject({ status: 'needs-check', failures: ['more-than-one-product'], outputs: [], originalUnchanged: true });
+  expect((await readdir(out, { recursive: true })).filter(path => /\.(png|gimpshop)$/.test(path))).toEqual([]);
+  expect(await readFile(join(fixture.folders.other, 'mailbox.png'))).toEqual(fixture.otherBytes);
+}, 90_000);
+
+it('rejects malformed, altered, under-witnessed, oversized and symlinked mark files before any work or output', async () => {
+  const fixture = await savedMarkFixture();
+  await runMethodFiles({ method: fixture.method, input: fixture.folders.learn, out: join(fixture.root, 'out-learn'),
+    jobs: 1, execute: executeMethodWork, saveBrandMarks: fixture.marks });
+  const text = await readFile(fixture.marks, 'utf8');
+  const set = methodBrandMarksModule.deserializeBrandMarkSet(text)!;
+  const cases: Record<string, string | Uint8Array> = {
+    'broken.json': '{broken',
+    'duplicate-key.json': text.replace('{', '{"photos":3,'),
+    'pretty.json': JSON.stringify(JSON.parse(text), null, 2),
+    'wrong-schema.json': text.replace('brand-mark-set-v1', 'brand-mark-set-v0'),
+    'truncated-patch.json': text.replace(/"patchInkBase64":"[A-Za-z0-9+/]{8}/, '"patchInkBase64":"'),
+    'empty.json': serializeBrandMarkSet({ photos: 3, templates: [] }),
+    'two-photos.json': serializeBrandMarkSet({ ...set, photos: 2 }),
+    'two-witnesses.json': serializeBrandMarkSet({ ...set, templates: set.templates.map(template => ({ ...template, witnesses: 2 })) }),
+    'oversized.json': new Uint8Array(2_500_001).fill(0x20),
+  };
+  for (const [name, bytes] of Object.entries(cases)) await writeFile(join(fixture.root, name), bytes);
+  await symlink(fixture.marks, join(fixture.root, 'linked.json'));
+  for (const name of [...Object.keys(cases), 'linked.json']) {
+    const execute = vi.fn(executeMethodWork);
+    const out = join(fixture.root, `out-${name}`);
+    const options = { method: fixture.method, input: fixture.folders.sku, out, jobs: 1, execute, brandMarks: join(fixture.root, name) };
+    await expect(runMethodFiles(options), name).rejects.toThrow(/--brand-marks/);
+    await expect(planMethodFiles(options), name).rejects.toThrow(/--brand-marks/);
+    expect(execute, name).not.toHaveBeenCalled();
+    await expect(readdir(out), name).rejects.toMatchObject(ENOENT);
+  }
+}, 90_000);
+
+it('refuses to resume when the imported mark set or mark mode changes', async () => {
+  const fixture = await savedMarkFixture();
+  await runMethodFiles({ method: fixture.method, input: fixture.folders.learn, out: join(fixture.root, 'out-learn'),
+    jobs: 1, execute: executeMethodWork, saveBrandMarks: fixture.marks });
+  const set = methodBrandMarksModule.deserializeBrandMarkSet(await readFile(fixture.marks, 'utf8'))!;
+  const otherMarks = join(fixture.root, 'other-marks.json');
+  await writeFile(otherMarks, serializeBrandMarkSet({ ...set, templates: set.templates.map(template => ({ ...template, witnesses: 4 })) }));
+  const out = join(fixture.root, 'out-sku');
+  const options = { method: fixture.method, input: fixture.folders.sku, out, jobs: 1, brandMarks: fixture.marks };
+  const first = await runMethodFiles({ ...options, execute: executeMethodWork });
+  const before = await Promise.all(['run.json', 'rows.ndjson', 'receipt.json'].map(name => readFile(join(out, name))));
+  const execute = vi.fn(executeMethodWork);
+  await expect(runMethodFiles({ ...options, execute, resume: true })).resolves.toEqual(first);
+  for (const brandMarks of [otherMarks, 'auto', 'off'] as const) {
+    // The bound set is checked before the journal or any report is read.
+    await expect(runMethodFiles({ ...options, execute, resume: true, brandMarks }), brandMarks)
+      .rejects.toThrow('existing-output-hash-mismatch: The look, settings or prepared inputs changed');
+  }
+  expect(execute).not.toHaveBeenCalled();
+  expect(await Promise.all(['run.json', 'rows.ndjson', 'receipt.json'].map(name => readFile(join(out, name))))).toEqual(before);
+}, 90_000);
+
+it('validates a saved mark file and a save path in a CLI dry run without writing either', async () => {
+  const fixture = await savedMarkFixture();
+  await runMethodFiles({ method: fixture.method, input: fixture.folders.learn, out: join(fixture.root, 'out-learn'),
+    jobs: 1, execute: executeMethodWork, saveBrandMarks: fixture.marks });
+  const look = join(fixture.root, 'shop.look.json');
+  await writeFile(look, JSON.stringify(fixture.method));
+  const cli = (args: readonly string[]) => promisify(execFile)(process.execPath, ['./node_modules/vite-node/vite-node.mjs', 'scripts/method.ts',
+    'run', '--method', look, ...args], { env: { PATH: process.env.PATH, GIMPSHOP_LOCAL_OBJECT_MODEL: 'off' }, timeout: 30_000 });
+  const plan = await cli(['--in', fixture.folders.sku, '--out', join(fixture.root, 'plan-sku'), '--dry-run', '--brand-marks', fixture.marks]);
+  expect(JSON.parse(plan.stdout)).toMatchObject({ type: 'dry-run', count: 1, planned: 1, providerRequests: 0 });
+  const save = join(fixture.root, 'next-marks.json');
+  await cli(['--in', fixture.folders.learn, '--out', join(fixture.root, 'plan-learn'), '--dry-run', '--save-brand-marks', save]);
+  await expect(readFile(save)).rejects.toMatchObject(ENOENT);
+  await expect(cli(['--in', fixture.folders.sku, '--out', join(fixture.root, 'plan-bad'), '--dry-run', '--brand-marks', look]))
+    .rejects.toMatchObject({ code: 1, stderr: expect.stringContaining('--brand-marks') });
+  for (const out of ['plan-sku', 'plan-learn', 'plan-bad']) await expect(readdir(join(fixture.root, out))).rejects.toMatchObject(ENOENT);
+}, 90_000);
 
 it('tells the person in plain words when the CLI is given an earlier-version method file and does not run it', async () => {
   const { execFile } = await import('node:child_process');
