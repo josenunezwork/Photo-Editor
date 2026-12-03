@@ -54,15 +54,15 @@ const { ProjectMethodReview } = await import('./ProjectMethodReview');
 
 const project = { id: 'p', name: 'P', createdAt: 1, updatedAt: 1, documents: ['a', 'b', 'c'].map(id => ({ id, title: `Photo ${id}`, width: 10, height: 10,
   layerCount: 1, thumbnail: null, addedAt: 1, source: { kind: 'snapshot', tileDocumentId: `t-${id}` } })) } as LibraryProject;
-const item = (ordinal: number, status: string, extra: object = {}) => ({ jobId: 'job', ordinal, attachmentId: `m:${ordinal}`, documentRefId: ['a', 'b', 'c'][ordinal],
+const item = (ordinal: number, status: string, extra: object = {}) => ({ jobId: 'job', ordinal, attachmentId: `m:${ordinal}`, documentRefId: ['a', 'b', 'c', 'd', 'e', 'f'][ordinal],
   status, startedAt: 1, endedAt: 2, exportCount: 0, skipReason: null, ...extra });
 
 const completedJob = (id: string) => ({ id, status: 'succeeded', lease: null, updatedAt: 1, plan: { projectMethod: { targets: [] } } }) as unknown as AutomationJobRecord;
-async function capacityJob(ordinals: readonly number[] = [0, 2], look?: GeneralImageMethodVersion) {
+async function capacityJob(ordinals: readonly number[] = [0, 2], look?: GeneralImageMethodVersion, reviewProject = project) {
   const version = look ?? await sampleTestVersion();
   for (const ordinal of ordinals) items.value[ordinal] = item(ordinal, 'succeeded', { methodResult: {} });
   const job = { ...completedJob('job'), plan: { projectMethod: {
-    versionJson: JSON.stringify(version), targets: project.documents.map(ref => ({ documentRefId: ref.id })),
+    versionJson: JSON.stringify(version), targets: reviewProject.documents.map(ref => ({ documentRefId: ref.id })),
   } } } as unknown as AutomationJobRecord;
   useAutomationJobsStore.setState({ jobs: [job] });
   return job;
@@ -129,6 +129,14 @@ const renderReview = (props: Partial<ComponentProps<typeof ProjectMethodReview>>
   return within(footer);
 };
 
+const photoCard = (id: string) => within(screen.getByRole('heading', { name: `Photo ${id}` }).closest('li')!);
+
+function largerProject(...ids: string[]): LibraryProject {
+  return { ...project, documents: [...project.documents, ...ids.map(id => ({
+    ...project.documents[0]!, id, title: `Photo ${id}`, source: { kind: 'snapshot' as const, tileDocumentId: `t-${id}` },
+  }))] };
+}
+
 beforeEach(() => {
   listItems.mockClear();
   listItemsSince.mockClear();
@@ -162,6 +170,122 @@ it('groups results in order and Keep All Ready requests only the prepared ordina
   await waitFor(() => expect(keep).toHaveBeenCalledTimes(1));
   expect(keep.mock.calls[0]![1]).toEqual([0, 2]);
   expect(fetchSpy).not.toHaveBeenCalled();
+});
+
+it.each([
+  { bytes: 200, initialCount: 5 },
+  { bytes: 120, initialCount: 3 },
+])('keeps only unheld rows with $bytes storage bytes', async ({ bytes, initialCount }) => {
+  const fivePhotos = largerProject('d', 'e');
+  await capacityJob([0, 1, 2, 3, 4], undefined, fivePhotos);
+  vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(bytes);
+  const footer = renderReview({ project: fivePhotos });
+  await footer.findByRole('button', { name: COPY.keepPassing(initialCount) });
+  if (initialCount === 3) expect(footer.getByText(COPY.bulkStorageFit(3, 5))).toBeTruthy();
+
+  for (const id of ['b', 'd']) {
+    fireEvent.click(photoCard(id).getByRole('button', { name: REVIEW_COPY.hold }));
+    expect(photoCard(id).getByRole('button', { name: REVIEW_COPY.held }).getAttribute('aria-pressed')).toBe('true');
+  }
+  expect(footer.queryByText(COPY.bulkStorageFit(3, 5))).toBeNull();
+  expect(footer.queryByText(COPY.bulkStorageFit(3, 4))).toBeNull();
+  fireEvent.click(footer.getByRole('button', { name: COPY.keepPassing(3) }));
+  await waitFor(() => expect(keep).toHaveBeenCalledExactlyOnceWith('job', [0, 2, 4], expect.anything(), expect.any(Function),
+    'ready-only', expect.any(AbortSignal), expect.any(Function)));
+});
+
+it('toggles Hold without publishing and allows an explicit card Keep while held', async () => {
+  await capacityJob([0]);
+  vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(100);
+  const footer = renderReview();
+  await footer.findByRole('button', { name: COPY.keepPassing(1) });
+  const card = photoCard('a');
+  fireEvent.click(card.getByRole('button', { name: REVIEW_COPY.hold }));
+  expect(footer.queryByRole('button', { name: COPY.keepPassing(1) })).toBeNull();
+  fireEvent.click(card.getByRole('button', { name: REVIEW_COPY.held }));
+  expect(footer.getByRole('button', { name: COPY.keepPassing(1) })).toBeTruthy();
+  fireEvent.click(card.getByRole('button', { name: REVIEW_COPY.hold }));
+  expect(keep).not.toHaveBeenCalled();
+  expect(undo).not.toHaveBeenCalled();
+  expect(ports.publish).not.toHaveBeenCalled();
+  expect(ports.undo).not.toHaveBeenCalled();
+
+  keep.mockImplementationOnce(async () => {
+    items.value[0] = item(0, 'succeeded', { methodResult: {}, methodKeep: { state: 'kept' } });
+    return ['kept'];
+  });
+  fireEvent.click(card.getByRole('button', { name: COPY.keep }));
+  await screen.findByRole('region', { name: COPY.keptSection(1) });
+  expect(keep).toHaveBeenCalledExactlyOnceWith('job', [0], expect.anything(), expect.any(Function),
+    'card', expect.any(AbortSignal), expect.any(Function));
+  expect(photoCard('a').queryByRole('button', { name: REVIEW_COPY.held })).toBeNull();
+});
+
+it('forgets a Hold when the row leaves Ready and when Review switches jobs', async () => {
+  const job = await capacityJob([0]);
+  items.value[2] = item(2, 'skipped', { needsCheck: true });
+  const props = { actions: null, footerHost: null, onDone: vi.fn(), project };
+  const review = render(<ProjectMethodReview {...props} jobId="job" />);
+  await screen.findByRole('region', { name: COPY.readySection(1) });
+  fireEvent.click(photoCard('a').getByRole('button', { name: REVIEW_COPY.hold }));
+
+  const updateRow = (next: ReturnType<typeof item>, updatedAt: number) => {
+    items.value[0] = next;
+    act(() => useAutomationJobsStore.setState({ jobs: [{ ...job, updatedAt }] }));
+  };
+  updateRow(item(0, 'skipped', { needsCheck: true }), 2);
+  await screen.findByRole('region', { name: COPY.checksSection(3) });
+  updateRow(item(0, 'succeeded', { methodResult: {} }), 3);
+  await screen.findByRole('region', { name: COPY.readySection(1) });
+  expect(photoCard('a').getByRole('button', { name: REVIEW_COPY.hold }).getAttribute('aria-pressed')).toBe('false');
+
+  fireEvent.click(photoCard('a').getByRole('button', { name: REVIEW_COPY.hold }));
+  act(() => useAutomationJobsStore.setState({ jobs: [{ ...job, id: 'next-job' }] }));
+  review.rerender(<ProjectMethodReview {...props} jobId="next-job" />);
+  await screen.findByRole('region', { name: COPY.readySection(1) });
+  expect(photoCard('a').getByRole('button', { name: REVIEW_COPY.hold }).getAttribute('aria-pressed')).toBe('false');
+});
+
+it('renders the review sections in navigation order and returns focus to the next check card', async () => {
+  const sixPhotos = largerProject('d', 'e', 'f');
+  await capacityJob([0, 3, 4], undefined, sixPhotos);
+  items.value[1] = item(1, 'skipped', { needsCheck: true });
+  items.value[2] = item(2, 'skipped', { needsCheck: true });
+  items.value[3] = item(3, 'succeeded', { methodResult: {}, methodKeep: { state: 'kept' } });
+  items.value[4] = item(4, 'succeeded', { methodResult: {}, methodKeep: { state: 'undone', operationId: 'keep-e' } });
+  items.value[5] = item(5, 'succeeded', { methodResult: {} });
+  renderReview({ project: sixPhotos, initialSection: 'checks', focusAfterRefId: 'b' });
+  const nav = await screen.findByRole('navigation', { name: REVIEW_COPY.navigation });
+  const sectionIds = ['method-review-prepared', 'method-review-checks', 'method-review-kept', 'method-review-undone'];
+  expect(within(nav).getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(sectionIds.map(id => `#${id}`));
+  const headings = screen.getAllByRole('heading').map(heading => heading.id).filter(id => sectionIds.includes(id));
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Photo c' }).closest('li')));
+  expect(headings).toEqual(sectionIds);
+});
+
+it('steps through Ready cards with J/K and leaves editable targets and modifiers alone', async () => {
+  renderReview();
+  const first = (await screen.findByRole('heading', { name: 'Photo a' })).closest('li')!;
+  const second = screen.getByRole('heading', { name: 'Photo c' }).closest('li')!;
+  const scroll = vi.fn();
+  second.scrollIntoView = scroll;
+  first.focus();
+  for (const modifier of [{ altKey: true }, { ctrlKey: true }, { metaKey: true }, { shiftKey: true }]) {
+    expect(fireEvent.keyDown(first, { key: 'j', ...modifier })).toBe(true);
+    expect(document.activeElement).toBe(first);
+  }
+  const input = document.createElement('input');
+  first.append(input);
+  input.focus();
+  expect(fireEvent.keyDown(input, { key: 'j' })).toBe(true);
+  expect(document.activeElement).toBe(input);
+  expect(fireEvent.keyDown(first, { key: 'j' })).toBe(false);
+  expect(document.activeElement).toBe(second);
+  expect(scroll).toHaveBeenCalledWith({ block: 'nearest' });
+  fireEvent.keyDown(second, { key: 'j' });
+  expect(document.activeElement).toBe(second);
+  expect(fireEvent.keyDown(second, { key: 'k' })).toBe(false);
+  expect(document.activeElement).toBe(first);
 });
 
 it('reports the original bulk selection and reveals the photo that failed its full-size check', async () => {
@@ -855,7 +979,7 @@ it('switches an entire section to Logo Detail, including cards that load after t
   expect(second.getByRole('button', { name: COPY.whole }).getAttribute('aria-pressed')).toBe('true');
 });
 
-it('never presents the original thumbnail as a prepared result while its preview loads', async () => {
+it('shows the thumbnail in Before only while the prepared result loads', async () => {
   let finish!: (record: null) => void;
   candidate.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
   const withThumbnail = { ...project, documents: project.documents.map(ref => ({ ...ref, thumbnail: 'data:image/png;base64,iVBORw0KGgo=' })) };
@@ -863,7 +987,8 @@ it('never presents the original thumbnail as a prepared result while its preview
   const title = await screen.findByRole('heading', { name: 'Photo a' });
   const card = within(title.closest('li')!);
   expect(card.getByText(COPY.loadingPreview)).toBeTruthy();
-  expect(card.queryByRole('img')).toBeNull();
+  expect(card.getByRole('img', { name: `Photo a ${COPY.before}` }).getAttribute('src')).toBe(withThumbnail.documents[0]!.thumbnail);
+  expect(card.queryByRole('img', { name: `Photo a ${COPY.after}` })).toBeNull();
   finish(null);
   expect(await card.findByText(COPY.previewUnavailable)).toBeTruthy();
 });

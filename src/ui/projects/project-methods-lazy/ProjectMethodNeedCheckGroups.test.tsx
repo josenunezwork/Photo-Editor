@@ -205,8 +205,36 @@ describe('ProjectMethodNeedCheckGroups', () => {
     const draftImg = await screen.findByRole('img', { name: `Photo draft-photo ${COPY.resultDraft}` });
     const card = within(draftImg.closest('li')!);
     expect(card.getByText(COPY.resultDraft)).toBeTruthy();
-    expect(card.queryByText(COPY.original)).toBeNull();
+    expect(card.queryByRole('img', { name: 'Photo draft-photo' })).toBeNull();
     expect(readCandidate).toHaveBeenCalledExactlyOnceWith('job-draft', 0);
+  });
+
+  it('switches a check card between Original and Draft without reading its candidate again', async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const project = makeProject(['a']);
+    const readCandidate = vi.fn().mockResolvedValue({
+      candidate: { preview: { width: 2, height: 2, rgba: new Uint8Array(16).fill(220) } },
+    });
+    render(<ProjectMethodNeedCheckGroups busy={false} connected={false} jobId="job-1" project={project}
+      readCandidate={readCandidate} rows={[row(0, 'a', { hasCandidate: true })]} terminal />);
+
+    const imageName = `Photo a ${REVIEW_COPY.draft}`;
+    const draft = await screen.findByRole('img', { name: imageName });
+    const card = within(draft.closest('li')!);
+    const original = card.getByRole('button', { name: REVIEW_COPY.original });
+    const draftButton = card.getByRole('button', { name: REVIEW_COPY.draft });
+    expect(draftButton.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(original);
+    expect(original.getAttribute('aria-pressed')).toBe('true');
+    expect(draftButton.getAttribute('aria-pressed')).toBe('false');
+    expect(card.getByRole('img', { name: 'Photo a' }).getAttribute('src')).toBe(THUMB);
+    expect(card.queryByRole('img', { name: imageName })).toBeNull();
+    fireEvent.click(draftButton);
+    expect(draftButton.getAttribute('aria-pressed')).toBe('true');
+    expect(original.getAttribute('aria-pressed')).toBe('false');
+    expect(card.getByRole('img', { name: imageName })).toBeTruthy();
+    expect(card.queryByRole('img', { name: 'Photo a' })).toBeNull();
+    expect(readCandidate).toHaveBeenCalledExactlyOnceWith('job-1', 0);
   });
 
   it('calls out with each group’s exact photo ids for Try Again and Select in Project, and explains groups under 3', () => {
