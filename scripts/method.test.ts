@@ -53,6 +53,7 @@ it('documents machine output, dry-run, and verification on resume in run help', 
   expect(result.stdout).toMatch(/--json .*stdout/i);
   expect(result.stdout).toMatch(/--dry-run .*without decoding/i);
   expect(result.stdout).toMatch(/--resume .*verif/i);
+  expect(result.stdout).toContain('--keep-captions');
 });
 
 it('reports a recursive dry-run without decoding photos, starting work, or creating the output directory', async () => {

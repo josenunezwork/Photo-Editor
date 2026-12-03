@@ -1,0 +1,1248 @@
+{
+  "brand": "mailboxes",
+  "compare": "unchanged execution versus default policy using the same freshly qualified Look",
+  "sources": 43,
+  "providerRequests": 0,
+  "spend": 0,
+  "timings": [
+    {
+      "arm": "control",
+      "seconds": 50.606772666999994
+    },
+    {
+      "arm": "default",
+      "seconds": 61.84833320800001
+    }
+  ],
+  "changed": [],
+  "rows": [
+    {
+      "source": "01-custom-door-engraving-black-filled-for-aluminum-4c-horizonta.jpg",
+      "sha256": "1abf8dfcac19185ac402eac1172b9e7e331dc5827e528bf52bd6782688ed1e20",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0001-01-custom-door-engraving-black-filled-for-aluminum-4c-horizonta.jpg-result.png",
+          "sha256": "3fe8f43c7fa47b029174b29d5a203d96846d0866fe0bff768ef00e3fa6733a4e",
+          "verified": true
+        },
+        {
+          "path": "0001-01-custom-door-engraving-black-filled-for-aluminum-4c-horizonta.jpg-result.gimpshop",
+          "sha256": "1e553adb0db3884639a112d59cba30f74513f9f770d71d1311453e746787c026",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0001-01-custom-door-engraving-black-filled-for-aluminum-4c-horizonta.jpg-result.png",
+          "sha256": "3fe8f43c7fa47b029174b29d5a203d96846d0866fe0bff768ef00e3fa6733a4e",
+          "verified": true
+        },
+        {
+          "path": "0001-01-custom-door-engraving-black-filled-for-aluminum-4c-horizonta.jpg-result.gimpshop",
+          "sha256": "1e553adb0db3884639a112d59cba30f74513f9f770d71d1311453e746787c026",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "02-recessed-mounted-4c-horizontal-mailbox-6-door-high-unit-23-7.jpg",
+      "sha256": "459683b9a246f2bd0c91cd07083f1ae1b69a67298a41e939f3cbdb41e7e4142b",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "possible-overlay-text"
+      ],
+      "afterFailures": [
+        "possible-overlay-text"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "03-surface-mounted-4c-horizontal-mailbox-unit-includes-3706d-cc.jpg",
+      "sha256": "9d2194a642870723267a5f281a2ad07b613cdb8cb7ea74928ee0f28cafef6a23",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "overlay-text"
+      ],
+      "afterFailures": [
+        "overlay-text"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "04-free-standing-4c-horizontal-mailbox-unit-includes-3716s-czfu.jpg",
+      "sha256": "810fa9b19c198780384fd81c550d3460e337ef8ef8139cab59667378d79dc706",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "overlay-text"
+      ],
+      "afterFailures": [
+        "overlay-text"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "05-vertical-mailbox-3-doors-surface-mounted-usps-access.jpg",
+      "sha256": "46d9277b5455bb28d435c5af0bf3acf97b4fba8195c251921d374eaacb30b04f",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0005-05-vertical-mailbox-3-doors-surface-mounted-usps-access.jpg-result.png",
+          "sha256": "db40bb32ae1a20c3df9f60cff185ae37593365af5bac4ef02152e350626f3b43",
+          "verified": true
+        },
+        {
+          "path": "0005-05-vertical-mailbox-3-doors-surface-mounted-usps-access.jpg-result.gimpshop",
+          "sha256": "529c483851c6eeec536cc4162c30d43c0c743b9aa00b8064e379e694e540da88",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0005-05-vertical-mailbox-3-doors-surface-mounted-usps-access.jpg-result.png",
+          "sha256": "db40bb32ae1a20c3df9f60cff185ae37593365af5bac4ef02152e350626f3b43",
+          "verified": true
+        },
+        {
+          "path": "0005-05-vertical-mailbox-3-doors-surface-mounted-usps-access.jpg-result.gimpshop",
+          "sha256": "529c483851c6eeec536cc4162c30d43c0c743b9aa00b8064e379e694e540da88",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "06-traditional-mailbox-decorative-vertical-style.jpg",
+      "sha256": "b60298ef74b2c33df0bd135d441e1ebaa82554689c61917ca0fa1fc3fb4aa200",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0006-06-traditional-mailbox-decorative-vertical-style.jpg-result.png",
+          "sha256": "66f8bbdee72e3f4545b3da8397966ba164a89ecf67e815a133e6efa4b3ee71b2",
+          "verified": true
+        },
+        {
+          "path": "0006-06-traditional-mailbox-decorative-vertical-style.jpg-result.gimpshop",
+          "sha256": "5bb68dff8b23f840416005ee9ceee3b7ac9a372d334b430c34001c345f782e7a",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0006-06-traditional-mailbox-decorative-vertical-style.jpg-result.png",
+          "sha256": "66f8bbdee72e3f4545b3da8397966ba164a89ecf67e815a133e6efa4b3ee71b2",
+          "verified": true
+        },
+        {
+          "path": "0006-06-traditional-mailbox-decorative-vertical-style.jpg-result.gimpshop",
+          "sha256": "5bb68dff8b23f840416005ee9ceee3b7ac9a372d334b430c34001c345f782e7a",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "07-rear-cover-locking-for-aluminum-mailbox-standard-system-with.jpg",
+      "sha256": "6576203d3d5fe26a3380a8822a550ff4293746f604e74d18e9c3fe6d6a43a10d",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0007-07-rear-cover-locking-for-aluminum-mailbox-standard-system-with.jpg-result.png",
+          "sha256": "2c27716dc31bacda0c59723b5f181311f91f83a08ea96ef5c79d4ec31162fa05",
+          "verified": true
+        },
+        {
+          "path": "0007-07-rear-cover-locking-for-aluminum-mailbox-standard-system-with.jpg-result.gimpshop",
+          "sha256": "f85e01c7b8ba5dd24c98ecd5a56f7d918ba6480bdfc923bd573fd6df77c7c3ab",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0007-07-rear-cover-locking-for-aluminum-mailbox-standard-system-with.jpg-result.png",
+          "sha256": "2c27716dc31bacda0c59723b5f181311f91f83a08ea96ef5c79d4ec31162fa05",
+          "verified": true
+        },
+        {
+          "path": "0007-07-rear-cover-locking-for-aluminum-mailbox-standard-system-with.jpg-result.gimpshop",
+          "sha256": "f85e01c7b8ba5dd24c98ecd5a56f7d918ba6480bdfc923bd573fd6df77c7c3ab",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "08-custom-plexiglass-window-for-receptacle.jpg",
+      "sha256": "6d1683138c31bc6650d75b82b3431796e6f48b897315bcc201e822acc84b900b",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0008-08-custom-plexiglass-window-for-receptacle.jpg-result.png",
+          "sha256": "241811843c467e5a79faec642db96ddacbc4b307be171150ada11aba3abaec56",
+          "verified": true
+        },
+        {
+          "path": "0008-08-custom-plexiglass-window-for-receptacle.jpg-result.gimpshop",
+          "sha256": "63be0322f8a94e6e1293de72588ddf375c232e2326246a1b3e119cc30f70442a",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0008-08-custom-plexiglass-window-for-receptacle.jpg-result.png",
+          "sha256": "241811843c467e5a79faec642db96ddacbc4b307be171150ada11aba3abaec56",
+          "verified": true
+        },
+        {
+          "path": "0008-08-custom-plexiglass-window-for-receptacle.jpg-result.gimpshop",
+          "sha256": "63be0322f8a94e6e1293de72588ddf375c232e2326246a1b3e119cc30f70442a",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "09-deluxe-mailbox-post-2-sided-for-3-mailboxes-in-ground-mounte.jpg",
+      "sha256": "b63ed74e03607176408d505a4a5595d3efc284b5c68eb8fd24a16a1a9288604d",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0009-09-deluxe-mailbox-post-2-sided-for-3-mailboxes-in-ground-mounte.jpg-result.png",
+          "sha256": "c39f987d44d3c898be2899a7f946c66640e7d891eadb2471eaf92e916859051c",
+          "verified": true
+        },
+        {
+          "path": "0009-09-deluxe-mailbox-post-2-sided-for-3-mailboxes-in-ground-mounte.jpg-result.gimpshop",
+          "sha256": "d105bfd576c1639f02e23636e51672250ff9abb9aa0b593cfb34ca22587b7ae2",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0009-09-deluxe-mailbox-post-2-sided-for-3-mailboxes-in-ground-mounte.jpg-result.png",
+          "sha256": "c39f987d44d3c898be2899a7f946c66640e7d891eadb2471eaf92e916859051c",
+          "verified": true
+        },
+        {
+          "path": "0009-09-deluxe-mailbox-post-2-sided-for-3-mailboxes-in-ground-mounte.jpg-result.gimpshop",
+          "sha256": "d105bfd576c1639f02e23636e51672250ff9abb9aa0b593cfb34ca22587b7ae2",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "10-standard-pedestal-bolt-mounted-for-roadside-mailbox-and-mail.jpg",
+      "sha256": "d731414a3726a2648224d9e9e7a8963e12eacf24e183dc86647f2f10f3562c8a",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0010-10-standard-pedestal-bolt-mounted-for-roadside-mailbox-and-mail.jpg-result.png",
+          "sha256": "e077764980540c13946dd969877e344738dcbbf91ce3e6f9c8ba7cff4fc7eb9f",
+          "verified": true
+        },
+        {
+          "path": "0010-10-standard-pedestal-bolt-mounted-for-roadside-mailbox-and-mail.jpg-result.gimpshop",
+          "sha256": "53e85681eeb386dbf7b3f5e0f4f1e92ad62b72693ec93b9df42afe3c410f4f4e",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0010-10-standard-pedestal-bolt-mounted-for-roadside-mailbox-and-mail.jpg-result.png",
+          "sha256": "e077764980540c13946dd969877e344738dcbbf91ce3e6f9c8ba7cff4fc7eb9f",
+          "verified": true
+        },
+        {
+          "path": "0010-10-standard-pedestal-bolt-mounted-for-roadside-mailbox-and-mail.jpg-result.gimpshop",
+          "sha256": "53e85681eeb386dbf7b3f5e0f4f1e92ad62b72693ec93b9df42afe3c410f4f4e",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "11-flexible-grommet-for-cell-phone-charging-cables-factory-inst.jpg",
+      "sha256": "59dafdd52b39e0b2e7d50d0f7e4e78add6c46ef0bbb02591fc841604318b1736",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "overlay-text"
+      ],
+      "afterFailures": [
+        "overlay-text"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "12-expansion-wedge-anchor-mounting-kit-to-install-courier-box-t.jpg",
+      "sha256": "541ef023e7d1f0ecdee44919e0ba9145ade305d39a5243edec21b956b706e05d",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "more-than-one-product"
+      ],
+      "afterFailures": [
+        "more-than-one-product"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "13-vertical-mailbox-6-doors-recessed-mounted-usps-access.jpg",
+      "sha256": "74f78372c19350bcaf69c2d9005927f3d8c9818eb42e1bae6d5f582a85636731",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0013-13-vertical-mailbox-6-doors-recessed-mounted-usps-access.jpg-result.png",
+          "sha256": "67e22ff17ffd601d3e567a944b18d371abf13eea686c85e3de349510d153674d",
+          "verified": true
+        },
+        {
+          "path": "0013-13-vertical-mailbox-6-doors-recessed-mounted-usps-access.jpg-result.gimpshop",
+          "sha256": "afa2a9847a434386fd5fce6375fc8a7828fc0326674da017595f85b6ac4477fc",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0013-13-vertical-mailbox-6-doors-recessed-mounted-usps-access.jpg-result.png",
+          "sha256": "67e22ff17ffd601d3e567a944b18d371abf13eea686c85e3de349510d153674d",
+          "verified": true
+        },
+        {
+          "path": "0013-13-vertical-mailbox-6-doors-recessed-mounted-usps-access.jpg-result.gimpshop",
+          "sha256": "afa2a9847a434386fd5fce6375fc8a7828fc0326674da017595f85b6ac4477fc",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "14-thumb-latch-for-aluminum-mailbox-door.jpg",
+      "sha256": "57f88ba3b38349dc676b27a00bdb4755c0317632a64b76f69c8a935156a91f9c",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0014-14-thumb-latch-for-aluminum-mailbox-door.jpg-result.png",
+          "sha256": "be98d266313d0b04181e8b994971f919a81a54460322dd6fc685228268987b5d",
+          "verified": true
+        },
+        {
+          "path": "0014-14-thumb-latch-for-aluminum-mailbox-door.jpg-result.gimpshop",
+          "sha256": "2d351b500a0c35ebfc5e89cd9b4e0a846f7776e8129a08062869bb7d25a7182f",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0014-14-thumb-latch-for-aluminum-mailbox-door.jpg-result.png",
+          "sha256": "be98d266313d0b04181e8b994971f919a81a54460322dd6fc685228268987b5d",
+          "verified": true
+        },
+        {
+          "path": "0014-14-thumb-latch-for-aluminum-mailbox-door.jpg-result.gimpshop",
+          "sha256": "2d351b500a0c35ebfc5e89cd9b4e0a846f7776e8129a08062869bb7d25a7182f",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "15-4b-horizontal-mailbox-5-door-high-unit-15-a-doors-14-usable-.jpg",
+      "sha256": "52e61086a46331fdc0e150895a7cfdf870029692efe138547abbed25cbee3571",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0015-15-4b-horizontal-mailbox-5-door-high-unit-15-a-doors-14-usable-.jpg-result.png",
+          "sha256": "668098581ecb7eeb2f79e5f69e070d72faabf38e59aaa730e2bbcbb9cbb0a591",
+          "verified": true
+        },
+        {
+          "path": "0015-15-4b-horizontal-mailbox-5-door-high-unit-15-a-doors-14-usable-.jpg-result.gimpshop",
+          "sha256": "6c881e522ecc1ba7715a8c67c626696f73bb79190ca638c2a57c2a21f1163134",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0015-15-4b-horizontal-mailbox-5-door-high-unit-15-a-doors-14-usable-.jpg-result.png",
+          "sha256": "668098581ecb7eeb2f79e5f69e070d72faabf38e59aaa730e2bbcbb9cbb0a591",
+          "verified": true
+        },
+        {
+          "path": "0015-15-4b-horizontal-mailbox-5-door-high-unit-15-a-doors-14-usable-.jpg-result.gimpshop",
+          "sha256": "6c881e522ecc1ba7715a8c67c626696f73bb79190ca638c2a57c2a21f1163134",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "16-4b-horizontal-mailbox-7-door-high-unit-21-a-doors-rear-loadi.jpg",
+      "sha256": "a1ed24efb1c92045e174901ba0883fc4bf8f4043440d8f76cebcaf5556b502d9",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0016-16-4b-horizontal-mailbox-7-door-high-unit-21-a-doors-rear-loadi.jpg-result.png",
+          "sha256": "6e1a05946aff7652fa5b9a363bb1186d83b5cdfd1149afe8637f537d91c7d8cb",
+          "verified": true
+        },
+        {
+          "path": "0016-16-4b-horizontal-mailbox-7-door-high-unit-21-a-doors-rear-loadi.jpg-result.gimpshop",
+          "sha256": "04207c0165fd6e64db0b2215cc65e6f9a537fb0d1cf7fa8a58d1e729f03e6529",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0016-16-4b-horizontal-mailbox-7-door-high-unit-21-a-doors-rear-loadi.jpg-result.png",
+          "sha256": "6e1a05946aff7652fa5b9a363bb1186d83b5cdfd1149afe8637f537d91c7d8cb",
+          "verified": true
+        },
+        {
+          "path": "0016-16-4b-horizontal-mailbox-7-door-high-unit-21-a-doors-rear-loadi.jpg-result.gimpshop",
+          "sha256": "04207c0165fd6e64db0b2215cc65e6f9a537fb0d1cf7fa8a58d1e729f03e6529",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "17-4b-horizontal-mailbox-6-door-high-unit-30-a-doors-rear-loadi.jpg",
+      "sha256": "bfcd784ec052b94de3d15213a0dd56c3a24c0a80d6248b09ada425d39b7f074d",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "source-enlargement-required"
+      ],
+      "afterFailures": [
+        "source-enlargement-required"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "18-aluminum-mailbox-6-doors-standard-system.jpg",
+      "sha256": "509f387667dbd73ac4235c8cfc209780d56efef028e91758a0efc0cbeeb10763",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0018-18-aluminum-mailbox-6-doors-standard-system.jpg-result.png",
+          "sha256": "c633eabd7d28ff78a6a850029d1375e5542ab4a2c24d1ed65d8bff739ff3c376",
+          "verified": true
+        },
+        {
+          "path": "0018-18-aluminum-mailbox-6-doors-standard-system.jpg-result.gimpshop",
+          "sha256": "5066dcc6c2c32012f5980ada00fbef2a019f58cb03bd1e0daa1a091cfab248eb",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0018-18-aluminum-mailbox-6-doors-standard-system.jpg-result.png",
+          "sha256": "c633eabd7d28ff78a6a850029d1375e5542ab4a2c24d1ed65d8bff739ff3c376",
+          "verified": true
+        },
+        {
+          "path": "0018-18-aluminum-mailbox-6-doors-standard-system.jpg-result.gimpshop",
+          "sha256": "5066dcc6c2c32012f5980ada00fbef2a019f58cb03bd1e0daa1a091cfab248eb",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "19-regency-decorative-cbu-includes-cbu-pedestal-cbu-top-and-ped.jpg",
+      "sha256": "0e44eb84a11ab7c7192906eab317d7b0308f737815dc97cecd164c3225d2a5a6",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0019-19-regency-decorative-cbu-includes-cbu-pedestal-cbu-top-and-ped.jpg-result.png",
+          "sha256": "8b9a5eafb3ffb8689d83a8ae23735e34a5760653fe2eb146d49a53860193e269",
+          "verified": true
+        },
+        {
+          "path": "0019-19-regency-decorative-cbu-includes-cbu-pedestal-cbu-top-and-ped.jpg-result.gimpshop",
+          "sha256": "051e7e34591f0e28cab1b7c48e3ef2f7c0aa117acd8861967b1c73dde7800a97",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0019-19-regency-decorative-cbu-includes-cbu-pedestal-cbu-top-and-ped.jpg-result.png",
+          "sha256": "8b9a5eafb3ffb8689d83a8ae23735e34a5760653fe2eb146d49a53860193e269",
+          "verified": true
+        },
+        {
+          "path": "0019-19-regency-decorative-cbu-includes-cbu-pedestal-cbu-top-and-ped.jpg-result.gimpshop",
+          "sha256": "051e7e34591f0e28cab1b7c48e3ef2f7c0aa117acd8861967b1c73dde7800a97",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "20-thumb-latch-for-4b-horizontal-mailbox-door.jpg",
+      "sha256": "fe0817b8b20ce3cafbf712d835811a6f35f87872c26e1d0dbd2deb3ccc9095a9",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "source-enlargement-required"
+      ],
+      "afterFailures": [
+        "source-enlargement-required"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "21-4c-horizontal-mailbox-enclosure-for-11-door-high-unit-single.jpg",
+      "sha256": "ef1a7fbd1c02ba7b8798658268ed31217cb4dac0deea5135ed0c6e95b5832a0b",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0021-21-4c-horizontal-mailbox-enclosure-for-11-door-high-unit-single.jpg-result.png",
+          "sha256": "8bdcfb399540fa7d4ba3e5bf8fdb9ef93747fa781e1ab587d86f891902a7cde6",
+          "verified": true
+        },
+        {
+          "path": "0021-21-4c-horizontal-mailbox-enclosure-for-11-door-high-unit-single.jpg-result.gimpshop",
+          "sha256": "7e0c992e3291f0529c5506a9ecdaf68aae79be7703418c4c7782edc72f730e4a",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0021-21-4c-horizontal-mailbox-enclosure-for-11-door-high-unit-single.jpg-result.png",
+          "sha256": "8bdcfb399540fa7d4ba3e5bf8fdb9ef93747fa781e1ab587d86f891902a7cde6",
+          "verified": true
+        },
+        {
+          "path": "0021-21-4c-horizontal-mailbox-enclosure-for-11-door-high-unit-single.jpg-result.gimpshop",
+          "sha256": "7e0c992e3291f0529c5506a9ecdaf68aae79be7703418c4c7782edc72f730e4a",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "22-thumb-latch-option-for-mail-house.jpg",
+      "sha256": "97c7ca6ff84ec9816d0328ff3893a96d62c32bd31b759333686fa505d397bf03",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0022-22-thumb-latch-option-for-mail-house.jpg-result.png",
+          "sha256": "73c3c200a709b3607ea6bab4aff4121e13749627d93de7ae53d3ab75707bad90",
+          "verified": true
+        },
+        {
+          "path": "0022-22-thumb-latch-option-for-mail-house.jpg-result.gimpshop",
+          "sha256": "e0055011cb347c84b2d7148c8cc42b18572e5972cd6e65f9981d3efa16565eb7",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0022-22-thumb-latch-option-for-mail-house.jpg-result.png",
+          "sha256": "73c3c200a709b3607ea6bab4aff4121e13749627d93de7ae53d3ab75707bad90",
+          "verified": true
+        },
+        {
+          "path": "0022-22-thumb-latch-option-for-mail-house.jpg-result.gimpshop",
+          "sha256": "e0055011cb347c84b2d7148c8cc42b18572e5972cd6e65f9981d3efa16565eb7",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "23-aluminum-mailbox-1-door-rack-ladder-system.jpg",
+      "sha256": "6ef97aa2318bbf6cb6809725ff6bfa9bbccf067d64c58b431ded2efce0818926",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0023-23-aluminum-mailbox-1-door-rack-ladder-system.jpg-result.png",
+          "sha256": "7a05fc898253929cba1f2000763259b4002042670b9c6ced85d8e10ce12d1927",
+          "verified": true
+        },
+        {
+          "path": "0023-23-aluminum-mailbox-1-door-rack-ladder-system.jpg-result.gimpshop",
+          "sha256": "ca88384ab27bf5589d2f0ce60ba29ad932a0b8dc49b57540d9a9e0cc2acf5298",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0023-23-aluminum-mailbox-1-door-rack-ladder-system.jpg-result.png",
+          "sha256": "7a05fc898253929cba1f2000763259b4002042670b9c6ced85d8e10ce12d1927",
+          "verified": true
+        },
+        {
+          "path": "0023-23-aluminum-mailbox-1-door-rack-ladder-system.jpg-result.gimpshop",
+          "sha256": "ca88384ab27bf5589d2f0ce60ba29ad932a0b8dc49b57540d9a9e0cc2acf5298",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "24-tenant-parcel-lock-cylinder-for-outdoor-parcel-locker-door-w.jpg",
+      "sha256": "2ff0e36401f2d5bccfa9334465456b0a0ba40e37d465291fcf09cceda4615abc",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "source-enlargement-required"
+      ],
+      "afterFailures": [
+        "source-enlargement-required"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "25-replacement-pedestal-for-cbu-3305-cbu-3308-and-cbu-3312.jpg",
+      "sha256": "4f6f4e07990a165eaf410e07d839003b09b5c3a0ad8ba54bff33d057fad62ac4",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0025-25-replacement-pedestal-for-cbu-3305-cbu-3308-and-cbu-3312.jpg-result.png",
+          "sha256": "f3c788cf5e6eac8b57bf961c3901558dce0b114d83a9adf6640aa131d5ff2b44",
+          "verified": true
+        },
+        {
+          "path": "0025-25-replacement-pedestal-for-cbu-3305-cbu-3308-and-cbu-3312.jpg-result.gimpshop",
+          "sha256": "7d0da3c6fdd414b3f5a61ee8da2be426ce7435e91a740b9bac3682923637ff6e",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0025-25-replacement-pedestal-for-cbu-3305-cbu-3308-and-cbu-3312.jpg-result.png",
+          "sha256": "f3c788cf5e6eac8b57bf961c3901558dce0b114d83a9adf6640aa131d5ff2b44",
+          "verified": true
+        },
+        {
+          "path": "0025-25-replacement-pedestal-for-cbu-3305-cbu-3308-and-cbu-3312.jpg-result.gimpshop",
+          "sha256": "7d0da3c6fdd414b3f5a61ee8da2be426ce7435e91a740b9bac3682923637ff6e",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "26-expansion-wedge-anchor-pedestal-mounting-kit-to-install-pede.jpg",
+      "sha256": "541ef023e7d1f0ecdee44919e0ba9145ade305d39a5243edec21b956b706e05d",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "more-than-one-product"
+      ],
+      "afterFailures": [
+        "more-than-one-product"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "27-free-standing-enclosure-for-19158-16-and-19158-20-recessed-m.jpg",
+      "sha256": "a1874284eac1a6f026f1d7a404441964a0ea9fe7e31f6640f297aeed73ba576e",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0027-27-free-standing-enclosure-for-19158-16-and-19158-20-recessed-m.jpg-result.png",
+          "sha256": "0d08e4f4bd8312faf7ebb66f4e6da19bc8398ba10fab535f0fc6e6b69dd04e89",
+          "verified": true
+        },
+        {
+          "path": "0027-27-free-standing-enclosure-for-19158-16-and-19158-20-recessed-m.jpg-result.gimpshop",
+          "sha256": "2eb26a7e6cf289de1f679a4044af76677472b0a63452e5b4c14a4e24b364c767",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0027-27-free-standing-enclosure-for-19158-16-and-19158-20-recessed-m.jpg-result.png",
+          "sha256": "0d08e4f4bd8312faf7ebb66f4e6da19bc8398ba10fab535f0fc6e6b69dd04e89",
+          "verified": true
+        },
+        {
+          "path": "0027-27-free-standing-enclosure-for-19158-16-and-19158-20-recessed-m.jpg-result.gimpshop",
+          "sha256": "2eb26a7e6cf289de1f679a4044af76677472b0a63452e5b4c14a4e24b364c767",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "28-custom-door-engraving-regular-for-green-cluster-box-unit-and.jpg",
+      "sha256": "9fed2d81677712fbecc93e825c80346eda89d4cb3357a3579452d156b62f6aa1",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0028-28-custom-door-engraving-regular-for-green-cluster-box-unit-and.jpg-result.png",
+          "sha256": "2bcc512a56ecdaeda1a7b40901a56c48cf329e8f32a4f744da8152e6837af55a",
+          "verified": true
+        },
+        {
+          "path": "0028-28-custom-door-engraving-regular-for-green-cluster-box-unit-and.jpg-result.gimpshop",
+          "sha256": "c356aa766e80295bbef982460049a1dfad1f0333c7fe93b16743b6b7d99c450e",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0028-28-custom-door-engraving-regular-for-green-cluster-box-unit-and.jpg-result.png",
+          "sha256": "2bcc512a56ecdaeda1a7b40901a56c48cf329e8f32a4f744da8152e6837af55a",
+          "verified": true
+        },
+        {
+          "path": "0028-28-custom-door-engraving-regular-for-green-cluster-box-unit-and.jpg-result.gimpshop",
+          "sha256": "c356aa766e80295bbef982460049a1dfad1f0333c7fe93b16743b6b7d99c450e",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "29-replacement-parcel-locker-door-and-tenant-lock-for-cluster-b.jpg",
+      "sha256": "02a482177a1cf3b73fe3d3774069ab12430c740721e450696a8fe3f5cd1b6ef1",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0029-29-replacement-parcel-locker-door-and-tenant-lock-for-cluster-b.jpg-result.png",
+          "sha256": "637a9221ecb59dad3e80706bda293402e246418b9d00c58f5f3195eaaac75078",
+          "verified": true
+        },
+        {
+          "path": "0029-29-replacement-parcel-locker-door-and-tenant-lock-for-cluster-b.jpg-result.gimpshop",
+          "sha256": "1981f2e651bf479f82ce32e40a7edee82144e708475a975fda8202b0100af45a",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0029-29-replacement-parcel-locker-door-and-tenant-lock-for-cluster-b.jpg-result.png",
+          "sha256": "637a9221ecb59dad3e80706bda293402e246418b9d00c58f5f3195eaaac75078",
+          "verified": true
+        },
+        {
+          "path": "0029-29-replacement-parcel-locker-door-and-tenant-lock-for-cluster-b.jpg-result.gimpshop",
+          "sha256": "1981f2e651bf479f82ce32e40a7edee82144e708475a975fda8202b0100af45a",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "30-replacement-parcel-locker-door-and-tenant-lock-for-standard-.jpg",
+      "sha256": "5411636c6c8d0e2759a6409789fb2042ee867cb3da52e87b6849c35f90542923",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0030-30-replacement-parcel-locker-door-and-tenant-lock-for-standard-.jpg-result.png",
+          "sha256": "f2bd8b73c0a3bcf76ab43b0522e319fe6408fee047b653c3fc93bcaa624145f7",
+          "verified": true
+        },
+        {
+          "path": "0030-30-replacement-parcel-locker-door-and-tenant-lock-for-standard-.jpg-result.gimpshop",
+          "sha256": "d8b7f72820fad5336b7a1f2a6bd8009b76658173db7b6d2f41091ded24f4d7b1",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0030-30-replacement-parcel-locker-door-and-tenant-lock-for-standard-.jpg-result.png",
+          "sha256": "f2bd8b73c0a3bcf76ab43b0522e319fe6408fee047b653c3fc93bcaa624145f7",
+          "verified": true
+        },
+        {
+          "path": "0030-30-replacement-parcel-locker-door-and-tenant-lock-for-standard-.jpg-result.gimpshop",
+          "sha256": "d8b7f72820fad5336b7a1f2a6bd8009b76658173db7b6d2f41091ded24f4d7b1",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "31-custom-door-engraving-regular-for-black-cluster-box-unit-and.jpg",
+      "sha256": "a848adc8ab69f1616c6fa77182bb039eec984c91d932710c09fa27468905084c",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0031-31-custom-door-engraving-regular-for-black-cluster-box-unit-and.jpg-result.png",
+          "sha256": "16ea292fd5e9f954bab2b9da0485194a2dd60af5eb17ca54e61785002be96713",
+          "verified": true
+        },
+        {
+          "path": "0031-31-custom-door-engraving-regular-for-black-cluster-box-unit-and.jpg-result.gimpshop",
+          "sha256": "029f1174c79248931fbadd9803e5c5db5271247f08582214dcbb5b7bbd6d4ea5",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0031-31-custom-door-engraving-regular-for-black-cluster-box-unit-and.jpg-result.png",
+          "sha256": "16ea292fd5e9f954bab2b9da0485194a2dd60af5eb17ca54e61785002be96713",
+          "verified": true
+        },
+        {
+          "path": "0031-31-custom-door-engraving-regular-for-black-cluster-box-unit-and.jpg-result.gimpshop",
+          "sha256": "029f1174c79248931fbadd9803e5c5db5271247f08582214dcbb5b7bbd6d4ea5",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "32-cell-phone-storage-locker-with-front-access-panel-5-door-hig.jpg",
+      "sha256": "6d07a2e7dc19372ac47fe670753be282d91e37dfa4f177d138a4a344c6145057",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0032-32-cell-phone-storage-locker-with-front-access-panel-5-door-hig.jpg-result.png",
+          "sha256": "666ce0aa8957df0ca4621dfe0ad4403e20b6d2f6a0512e940fe1019ee7ef99c9",
+          "verified": true
+        },
+        {
+          "path": "0032-32-cell-phone-storage-locker-with-front-access-panel-5-door-hig.jpg-result.gimpshop",
+          "sha256": "5059811cd805a6ca4b7578e528d62c2a829df641c138364f3c25a834973c0393",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0032-32-cell-phone-storage-locker-with-front-access-panel-5-door-hig.jpg-result.png",
+          "sha256": "666ce0aa8957df0ca4621dfe0ad4403e20b6d2f6a0512e940fe1019ee7ef99c9",
+          "verified": true
+        },
+        {
+          "path": "0032-32-cell-phone-storage-locker-with-front-access-panel-5-door-hig.jpg-result.gimpshop",
+          "sha256": "5059811cd805a6ca4b7578e528d62c2a829df641c138364f3c25a834973c0393",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "33-replacement-door-and-lock-standard-b-size-for-cluster-box-un.jpg",
+      "sha256": "1e829025da5638649a956b8d0649d9c89b9c9f27e8a486cd7444177e3c24e9b4",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0033-33-replacement-door-and-lock-standard-b-size-for-cluster-box-un.jpg-result.png",
+          "sha256": "6374c11a78d0d6394abe9bc9bc47a340bb7e2e826e4b3ae3c617c23d4aacf8e4",
+          "verified": true
+        },
+        {
+          "path": "0033-33-replacement-door-and-lock-standard-b-size-for-cluster-box-un.jpg-result.gimpshop",
+          "sha256": "54e94caac8f30633f017caa2dd1b931a57c095cc14567d84e0a5fa3af7dec82d",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0033-33-replacement-door-and-lock-standard-b-size-for-cluster-box-un.jpg-result.png",
+          "sha256": "6374c11a78d0d6394abe9bc9bc47a340bb7e2e826e4b3ae3c617c23d4aacf8e4",
+          "verified": true
+        },
+        {
+          "path": "0033-33-replacement-door-and-lock-standard-b-size-for-cluster-box-un.jpg-result.gimpshop",
+          "sha256": "54e94caac8f30633f017caa2dd1b931a57c095cc14567d84e0a5fa3af7dec82d",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "34-replacement-door-with-resettable-combination-lock-standard-a.jpg",
+      "sha256": "e2702a87be18d4c7c802c69d5b0d7338ed68377aaee29d8a169cb4b6cda4342d",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0034-34-replacement-door-with-resettable-combination-lock-standard-a.jpg-result.png",
+          "sha256": "243decae0055ed86f4acbf7b76b80c2142180647ea12e9b360e6cfb2c0b6e9a3",
+          "verified": true
+        },
+        {
+          "path": "0034-34-replacement-door-with-resettable-combination-lock-standard-a.jpg-result.gimpshop",
+          "sha256": "e6964a7fe9a69c82cc551a5053492b85e1420fd5a6fee57a51288587d78e26f7",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0034-34-replacement-door-with-resettable-combination-lock-standard-a.jpg-result.png",
+          "sha256": "243decae0055ed86f4acbf7b76b80c2142180647ea12e9b360e6cfb2c0b6e9a3",
+          "verified": true
+        },
+        {
+          "path": "0034-34-replacement-door-with-resettable-combination-lock-standard-a.jpg-result.gimpshop",
+          "sha256": "e6964a7fe9a69c82cc551a5053492b85e1420fd5a6fee57a51288587d78e26f7",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "35-custom-window-engraving-on-clear-plastic-window-for-mail-ban.jpg",
+      "sha256": "bdd67531c39192e76d70a48e0cf33f950cda4aa492f7cc14dc1b620f0958a2bb",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0035-35-custom-window-engraving-on-clear-plastic-window-for-mail-ban.jpg-result.png",
+          "sha256": "0f906310381fbceb89c3bdeb1f3cdc2cf7e5379b939c5d977c547ceabac600db",
+          "verified": true
+        },
+        {
+          "path": "0035-35-custom-window-engraving-on-clear-plastic-window-for-mail-ban.jpg-result.gimpshop",
+          "sha256": "7d7561723017f9d02a20804896fa43ef3b0703cc7ae163755d32bae7567825c1",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0035-35-custom-window-engraving-on-clear-plastic-window-for-mail-ban.jpg-result.png",
+          "sha256": "0f906310381fbceb89c3bdeb1f3cdc2cf7e5379b939c5d977c547ceabac600db",
+          "verified": true
+        },
+        {
+          "path": "0035-35-custom-window-engraving-on-clear-plastic-window-for-mail-ban.jpg-result.gimpshop",
+          "sha256": "7d7561723017f9d02a20804896fa43ef3b0703cc7ae163755d32bae7567825c1",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "36-numbers-self-adhesive-sheet-of-100-for-4b-horizontal-mailbox.jpg",
+      "sha256": "b80d792786ea8ae8e1d9ed4f359c82e01b67a46c36daaf2f63c15a09efecc482",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "no-subject"
+      ],
+      "afterFailures": [
+        "no-subject"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "37-cluster-box-unit-pedestal-base-cover.jpg",
+      "sha256": "58eca112461f318aed30462cae0f33b8a70e0df53e610f052b2be9b31450ce95",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0037-37-cluster-box-unit-pedestal-base-cover.jpg-result.png",
+          "sha256": "f51a2763043d9916fbc2887a2a4c73a457af0191981ad8a7bd72197bd805c1e2",
+          "verified": true
+        },
+        {
+          "path": "0037-37-cluster-box-unit-pedestal-base-cover.jpg-result.gimpshop",
+          "sha256": "89619868c8d6b55e1b6e383e1cad778d445c175e62bdcdc81a2ca44c2458bc77",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0037-37-cluster-box-unit-pedestal-base-cover.jpg-result.png",
+          "sha256": "f51a2763043d9916fbc2887a2a4c73a457af0191981ad8a7bd72197bd805c1e2",
+          "verified": true
+        },
+        {
+          "path": "0037-37-cluster-box-unit-pedestal-base-cover.jpg-result.gimpshop",
+          "sha256": "89619868c8d6b55e1b6e383e1cad778d445c175e62bdcdc81a2ca44c2458bc77",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "38-recessed-mounted-4c-horizontal-mailbox-11-door-high-unit-41-.jpg",
+      "sha256": "fc6fc008b59e9887f828d921186f4556e93cfbe1be3307f990eb50cda6fa5d88",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "overlay-text"
+      ],
+      "afterFailures": [
+        "overlay-text"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "39-custom-maximum-height-recessed-mounted-4c-horizontal-mailbox.jpg",
+      "sha256": "ed5de041c3ae652350d281ca3c261e5a4a49263cc8f24ceac1e6a0c62463c568",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "overlay-text"
+      ],
+      "afterFailures": [
+        "overlay-text"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "40-spreader-2-wide-for-roadside-mailbox-and-mail-chest.jpg",
+      "sha256": "bdabcefef7989161e1bbf72633c9a94926afa32c22153cb324e26f5c1590008c",
+      "changed": false,
+      "before": "needs-check",
+      "after": "needs-check",
+      "beforeFailures": [
+        "more-than-one-product"
+      ],
+      "afterFailures": [
+        "more-than-one-product"
+      ],
+      "beforeOutputs": [],
+      "afterOutputs": [],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "41-spreader-5-wide-with-2-supporting-arms-for-rural-mailboxes-a.jpg",
+      "sha256": "aaf08181a29ea8e463a9d8137936a06b95ac52148eafa1dae1a818a61732fb0a",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0041-41-spreader-5-wide-with-2-supporting-arms-for-rural-mailboxes-a.jpg-result.png",
+          "sha256": "ae2b660f980c65b84508fcbeb0c7a13d6294c49a62075c71ba892e3bd05ae6e1",
+          "verified": true
+        },
+        {
+          "path": "0041-41-spreader-5-wide-with-2-supporting-arms-for-rural-mailboxes-a.jpg-result.gimpshop",
+          "sha256": "6da66695674eef235fd10057b430ffa346778c242082c7204344d54aea6ba4e7",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0041-41-spreader-5-wide-with-2-supporting-arms-for-rural-mailboxes-a.jpg-result.png",
+          "sha256": "ae2b660f980c65b84508fcbeb0c7a13d6294c49a62075c71ba892e3bd05ae6e1",
+          "verified": true
+        },
+        {
+          "path": "0041-41-spreader-5-wide-with-2-supporting-arms-for-rural-mailboxes-a.jpg-result.gimpshop",
+          "sha256": "6da66695674eef235fd10057b430ffa346778c242082c7204344d54aea6ba4e7",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": false
+    },
+    {
+      "source": "42-arm-kit-replacement-for-deluxe-post-for-2-roadside-mailboxes.jpg",
+      "sha256": "1de1b733f1a7530e70952060633808cb32a5d0e84121866e656eab7fef44d294",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0042-42-arm-kit-replacement-for-deluxe-post-for-2-roadside-mailboxes.jpg-result.png",
+          "sha256": "2d63a1e8a3c18815fc45dad3412cb354280d6aa5f363acf7aa94a45d30f17c0b",
+          "verified": true
+        },
+        {
+          "path": "0042-42-arm-kit-replacement-for-deluxe-post-for-2-roadside-mailboxes.jpg-result.gimpshop",
+          "sha256": "9180c4891964fb87dc3108bdb884c952ebec49d88553a93a299f76e64bdedf1c",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0042-42-arm-kit-replacement-for-deluxe-post-for-2-roadside-mailboxes.jpg-result.png",
+          "sha256": "2d63a1e8a3c18815fc45dad3412cb354280d6aa5f363acf7aa94a45d30f17c0b",
+          "verified": true
+        },
+        {
+          "path": "0042-42-arm-kit-replacement-for-deluxe-post-for-2-roadside-mailboxes.jpg-result.gimpshop",
+          "sha256": "9180c4891964fb87dc3108bdb884c952ebec49d88553a93a299f76e64bdedf1c",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    },
+    {
+      "source": "43-pedestal-for-5-door-high-surface-mounted-cell-phone-lockers.jpg",
+      "sha256": "06013cea4344478155d00a702279d9ee834dd3811556428fc030b8dd2c41de58",
+      "changed": false,
+      "before": "written",
+      "after": "written",
+      "beforeFailures": [],
+      "afterFailures": [],
+      "beforeOutputs": [
+        {
+          "path": "0043-43-pedestal-for-5-door-high-surface-mounted-cell-phone-lockers.jpg-result.png",
+          "sha256": "32861c76fea2baecbba41b20f33cba9a458662ff119369304e7a80eff453cabb",
+          "verified": true
+        },
+        {
+          "path": "0043-43-pedestal-for-5-door-high-surface-mounted-cell-phone-lockers.jpg-result.gimpshop",
+          "sha256": "23497623072aea2478fa5bd329c56230d1e12509a9c1fd70dda45f43cadc1d26",
+          "verified": true
+        }
+      ],
+      "afterOutputs": [
+        {
+          "path": "0043-43-pedestal-for-5-door-high-surface-mounted-cell-phone-lockers.jpg-result.png",
+          "sha256": "32861c76fea2baecbba41b20f33cba9a458662ff119369304e7a80eff453cabb",
+          "verified": true
+        },
+        {
+          "path": "0043-43-pedestal-for-5-door-high-surface-mounted-cell-phone-lockers.jpg-result.gimpshop",
+          "sha256": "23497623072aea2478fa5bd329c56230d1e12509a9c1fd70dda45f43cadc1d26",
+          "verified": true
+        }
+      ],
+      "historicalPrepareRelease": true
+    }
+  ]
+}

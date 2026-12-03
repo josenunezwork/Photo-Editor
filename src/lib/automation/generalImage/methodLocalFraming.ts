@@ -329,7 +329,7 @@ function placeSubjectInBand(
   };
 }
 
-function chooseSubjectBand(box: Rect, source: Size, canvas: Size, margin: number, clipped?: ClippedEdges, options?: LocalMethodFramingOptions) {
+function selectSubjectBand(box: Rect, source: Size, canvas: Size, margin: number, clipped?: ClippedEdges, options?: LocalMethodFramingOptions) {
   const maxEnlargement = options?.maxEnlargement ?? 1;
   const keepSize = options?.whenTooSmall === 'keep-size';
   const fullBand = fullMarginBand(canvas, margin, clipped);
@@ -373,6 +373,16 @@ function chooseSubjectBand(box: Rect, source: Size, canvas: Size, margin: number
     return candidates[0]!;
   }
   return vPlaced ?? hPlaced ?? full;
+}
+
+function chooseSubjectBand(box: Rect, source: Size, canvas: Size, margin: number, clipped?: ClippedEdges, options?: LocalMethodFramingOptions) {
+  const kept = selectSubjectBand(box, source, canvas, margin, clipped, options);
+  if (!kept || options?.whenTooSmall !== 'keep-size') return kept;
+  // A clearance band can fit a larger product within the cap even when the full band triggers native size.
+  const plain = selectSubjectBand(box, source, canvas, margin, clipped, { ...options, whenTooSmall: 'needs-check' });
+  const maxEnlargement = options.maxEnlargement ?? 1;
+  return plain && plain.transform.scale <= maxEnlargement + 1e-6 && plain.transform.scale > kept.transform.scale + 1e-6
+    ? plain : kept;
 }
 
 export function planLocalMethodLayout(box: Rect, source: Size, canvas: Size, margin: number, clipped?: ClippedEdges, options?: LocalMethodFramingOptions): LayoutTransform | null {

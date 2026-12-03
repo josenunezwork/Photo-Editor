@@ -17,6 +17,7 @@ import { decodeSourceSrgb, startBrowserColorDecoder, type BrowserColorDecoder } 
 
 interface MethodWorkContext {
   readonly method: unknown;
+  readonly captionMethod?: unknown;
   readonly roleProgram?: RoleProgram;
   readonly captureProgram?: boolean;
   readonly parameters: LocalMethodParameters;
@@ -32,7 +33,7 @@ export interface MethodPhoto {
 }
 export interface MethodWork extends MethodWorkContext, MethodPhoto {}
 
-export async function executeMethodWork(work: MethodWork, colorDecoder?: () => Promise<BrowserColorDecoder>,
+async function executeMethodWorkInner(work: MethodWork, colorDecoder?: () => Promise<BrowserColorDecoder>,
   subjectSupport?: () => Promise<CatalogueSubjectSupport>,
   capabilitySessions?: () => Promise<ReadonlyMap<string, LocalMethodCapabilitySessionHandle> | undefined>) {
   const { matteDirectory: _matteDirectory, ...input } = work;
@@ -49,8 +50,9 @@ export async function executeMethodWork(work: MethodWork, colorDecoder?: () => P
   const candidate = result.status === 'checks-passed' ? result.candidate : 'draft' in result ? result.draft : undefined;
   const { framingFallback } = result;
   const method = framingFallback?.method ?? work.method as Parameters<typeof encodeLocalMethodOutputs>[1];
+  const keptOwnSize = !!candidate && 'derived' in result.receipt && result.receipt.derived?.marginAdjusted === true;
   const box = candidate?.transform.placedBox;
-  const outputFill = framingFallback?.kind === 'keep-size' && candidate && box
+  const outputFill = (keptOwnSize || framingFallback?.kind === 'keep-size') && candidate && box
     ? Math.max((box.right - box.left) / candidate.width, (box.bottom - box.top) / candidate.height)
     : undefined;
   return { status: result.status, receipt: result.receipt,
@@ -58,8 +60,22 @@ export async function executeMethodWork(work: MethodWork, colorDecoder?: () => P
     ...(work.captureProgram && candidate && capturedProgram ? { captured: { ...capturedProgram, source: candidate.source, subjectMask: candidate.mask,
       raster: { width: candidate.preview.width, height: candidate.preview.height, data: candidate.preview.rgba },
       scale: candidate.transform.scale } } : {}),
-    ...(framingFallback && candidate ? { fallback: framingFallback.kind, outputWidth: candidate.width, outputHeight: candidate.height,
-      ...(outputFill !== undefined ? { outputFill } : {}) } : {}) };
+    ...(framingFallback && candidate ? { fallback: framingFallback.kind, outputWidth: candidate.width, outputHeight: candidate.height } : {}),
+    ...(outputFill !== undefined ? { outputFill } : {}),
+    ...(keptOwnSize ? { keptOwnSize: true as const } : {}) };
+}
+export async function executeMethodWork(work: MethodWork, colorDecoder?: () => Promise<BrowserColorDecoder>,
+  subjectSupport?: () => Promise<CatalogueSubjectSupport>,
+  capabilitySessions?: () => Promise<ReadonlyMap<string, LocalMethodCapabilitySessionHandle> | undefined>) {
+  const result = await executeMethodWorkInner(work, colorDecoder, subjectSupport, capabilitySessions);
+  if (work.captionMethod && result.status === 'needs-check' && result.receipt.failures.length === 1
+    && result.receipt.failures[0] === 'margin-text') {
+    const { captionMethod, roleProgram: _roleProgram, ...original } = work;
+    // Recompile the caption Look so the exported editable method and its pixel operations agree.
+    const retry = await executeMethodWorkInner({ ...original, method: captionMethod }, colorDecoder, subjectSupport, capabilitySessions);
+    if (retry.status === 'checks-passed' && 'derived' in retry.receipt && retry.receipt.derived?.marginTextLeftOut) return retry;
+  }
+  return result;
 }
 export type MethodWorkResult = Awaited<ReturnType<typeof executeMethodWork>>;
 

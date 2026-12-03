@@ -193,3 +193,8 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0184 | [Per-Task Container Reuse for Host-Authored Layer Sources](0184-per-task-warm-layer-source-container.md) — draft |
 | 0185 | [Exit Codes and Summary Counts for Catalogue Consistency and Fix](0185-catalogue-consistency-exit-codes.md) |
 | 0186 | [Corner Vendor Logos Across the Catalogue Flow](0186-catalogue-corner-vendor-logo-policy.md) |
+| 0187 | [Prepare Then Method Is the Catalogue Release Route](0187-catalogue-prepare-then-method.md) |
+| 0188 | [Studio Shadows on Clipped White Floors](0188-studio-shadows-on-clipped-white-floors.md) — draft |
+| 0189 | [Centre Products Above Kept Corner Logos](0189-centre-products-above-kept-corner-logos.md) |
+
+| 0190 | [Remove Recurring Catalogue Margin Captions by Default](0190-catalogue-recurring-margin-captions.md) |

@@ -1,0 +1,8 @@
+{
+  "baseline": "3d571c0ed",
+  "function": "executeMethodWork",
+  "controlFunction": "executeMethodWorkInner",
+  "bodyAndSignatureByteIdenticalAfterRename": true,
+  "sha256": "062dfc65a4d141b1bebdf391514ac90bc7114156186944dbf5e9af9d47704d74",
+  "control": "keepCaptions disables discovery and captionMethod; the original execution function runs unchanged. Paired runs share a freshly qualified Look so capability digest metadata is identical."
+}

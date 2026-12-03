@@ -27,7 +27,7 @@ import * as methodWorker from './methodWorker';
 import * as layerProgramRunner from '@/lib/automation/generalImage/layerProgramRunner';
 import { compileMethodV6ToRoleProgram } from '@/lib/automation/generalImage/roleProgram';
 import { executeMethodWork, methodWorkerCount } from './methodWorker';
-import { assertMethodDestination, planMethodFiles, runMethodFiles, runRoleProgramMethodFiles, verifyMethodOriginal, writeVerified } from './methodRun';
+import { assertMethodDestination, openCompletedMethodRun, planMethodFiles, runMethodFiles, runRoleProgramMethodFiles, verifyMethodOriginal, writeVerified } from './methodRun';
 import { METHOD_EXCEPTION_ACTION_TEXT, METHOD_LOGO_VISIBILITY_REASON, METHOD_MARGIN_REVIEW_TITLE, methodExceptionReport } from './report';
 import { applyOrientation, decodeSourceSrgb } from '../marketplaceBatch/decode';
 
@@ -1616,3 +1616,91 @@ it('executes saved capabilities (including photo-and-set-summary) through the No
     setSandbox.mockRestore();
   }
 }, 60_000);
+
+it('reports own-size writes through the worker, journal, completed run and CLI', async () => {
+  const fixture = await setup();
+  const edge = 1000;
+  const product = (left: number, top: number, width: number, height: number) => {
+    const pixels = new Uint8Array(edge * edge * 4);
+    for (let y = top; y < top + height; y++) {
+      for (let x = left; x < left + width; x++) pixels.set([70, 90, 110, 255], 4 * (y * edge + x));
+    }
+    return encodeRgba8Png({ width: edge, height: edge, data: pixels });
+  };
+  const ownSize = product(216, 226, 546, 528);
+  await writeFile(join(fixture.input, 'product.png'), ownSize);
+  await writeFile(join(fixture.input, 'ordinary.png'), product(100, 100, 800, 800));
+  await writeFile(join(fixture.input, 'tiny.png'), product(300, 300, 400, 400));
+  const method = { ...fixture.method, artifact: { ...fixture.method.artifact,
+    whenTooSmall: 'keep-size' as const, keepSizeMinFill: 0.5,
+    targetProfile: { ...fixture.method.artifact.targetProfile, width: edge, height: edge },
+  } };
+  const fetch = vi.fn(() => { throw new Error('No network'); });
+  vi.stubGlobal('fetch', fetch);
+  const work = await executeMethodWork({ method, bytes: ownSize, parameters: { margin: 0.075 } });
+  const ownSizeFields = { keptOwnSize: true, outputFill: expect.closeTo(0.546, 3) };
+  const framing = { derived: { transform: { scale: 1 }, marginAdjusted: true } };
+  expect(work).toMatchObject({ status: 'checks-passed', receipt: framing, ...ownSizeFields });
+  expect(work).not.toHaveProperty('fallback');
+
+  const options = { ...fixture, method, parameters: { margin: 0.075 }, brandMarks: 'off' as const };
+  const first = await runMethodFiles(options);
+  expect(first).toMatchObject({ written: 2, needsCheck: 1, keptOwnSize: 1, providerRequests: 0, providerSpend: 0 });
+  const [ordinary, native, held] = first.rows;
+  expect(ordinary).toMatchObject({ source: 'ordinary.png', status: 'written' });
+  expect(ordinary).not.toHaveProperty('keptOwnSize');
+  expect(held).toMatchObject({ source: 'tiny.png', status: 'needs-check', outputs: [] });
+  expect(held).not.toHaveProperty('keptOwnSize');
+  expect(native).toMatchObject({ source: 'product.png', sourceSha256: hash(ownSize), originalUnchanged: true,
+    status: 'written', execution: framing, ...ownSizeFields });
+  expect(native).not.toHaveProperty('fallback');
+  expect(native!.outputs).toHaveLength(2);
+  for (const output of native!.outputs) expect(hash(await readFile(join(fixture.out, output.path)))).toBe(output.sha256);
+
+  const journal = await readFile(join(fixture.out, 'rows.ndjson'), 'utf8');
+  expect(journal.trimEnd().split('\n').map(line => JSON.parse(line))).toEqual(first.rows);
+  const receiptPath = join(fixture.out, 'receipt.json');
+  expect(JSON.parse(await readFile(receiptPath, 'utf8'))).toEqual(first);
+  expect((await openCompletedMethodRun(options)).rows).toEqual(first.rows);
+
+  const execute = vi.fn(executeMethodWork);
+  expect(await runMethodFiles({ ...options, execute, resume: true })).toEqual(first);
+  expect(execute).not.toHaveBeenCalled();
+  expect(await readFile(join(fixture.out, 'rows.ndjson'), 'utf8')).toBe(journal);
+  expect(await readFile(join(fixture.input, 'product.png'))).toEqual(Buffer.from(ownSize));
+  const look = join(fixture.root, 'studio.look.json');
+  await writeFile(look, JSON.stringify(method));
+  const command = ['./node_modules/vite-node/vite-node.mjs', 'scripts/method.ts', 'run', '--method', look,
+    '--in', fixture.input, '--out', join(fixture.root, 'cli-output'), '--brand-marks', 'off', '--parameters', '{"margin":0.075}', '--json'];
+  let stdout = '', stderr = '';
+  try {
+    await promisify(execFile)(process.execPath, command, { env: { PATH: process.env.PATH }, timeout: 20_000 });
+    throw new Error('A held photo must exit with status 2.');
+  } catch (error) {
+    ({ stdout, stderr } = error as { stdout: string; stderr: string });
+    expect(error, stderr).toMatchObject({ code: 2 });
+  }
+  expect(JSON.parse(stdout)).toMatchObject({ type: 'summary', keptOwnSize: 1, written: 2, resumed: 0,
+    photos: [expect.anything(), { source: 'product.png', ...ownSizeFields }, expect.anything()] });
+  expect(stderr).toContain('Kept at own size: 1');
+  expect(fetch).not.toHaveBeenCalled();
+
+  for (const keptOwnSize of [0, undefined]) {
+    await writeFile(receiptPath, JSON.stringify({ ...first, keptOwnSize }, null, 2) + '\n');
+    await expect(openCompletedMethodRun(options)).rejects.toThrow('The method receipt does not match its journal.');
+    await expect(runMethodFiles({ ...options, execute, resume: true })).rejects.toThrow('A report does not match the journal');
+  }
+}, 35_000);
+
+it('resumes and opens a legacy receipt without an own-size count', async () => {
+  const fixture = await setup();
+  const first = await runMethodFiles(fixture);
+  const receiptPath = join(fixture.out, 'receipt.json');
+  const legacy = JSON.stringify({ ...first, keptOwnSize: undefined }, null, 2) + '\n';
+  await writeFile(receiptPath, legacy);
+  expect((await openCompletedMethodRun(fixture)).rows).toEqual(first.rows);
+  const execute = vi.fn(executeMethodWork);
+  expect(await runMethodFiles({ ...fixture, execute, resume: true })).toMatchObject({ rows: first.rows, keptOwnSize: 0 });
+  expect(execute).not.toHaveBeenCalled();
+  expect(await readFile(receiptPath, 'utf8')).toBe(legacy);
+});

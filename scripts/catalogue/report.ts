@@ -38,7 +38,7 @@ export const METHOD_EXCEPTION_ACTION_TEXT: Readonly<Record<MethodExceptionNextSt
   'unseparable-scene': 'Review the product outline or use a clearer photo.',
   'review-logo-contrast': 'Part of the replacement logo blends into the background. Review it on the finished image.',
   'review-mark': 'A shop logo sits on the product or on a busy background. Review it, or remove it by hand.',
-  'review-margin-marks': 'Text sits beside the product. If it repeats across photos, run `method margin-marks --in <folder>` and approve only captions that carry no ordering information or disclaimers. Otherwise crop by hand.',
+  'review-margin-marks': 'Text beside the product still needs review. Recurring detached captions are removed by default when the margin checks pass. Run `method margin-marks --in <folder>` to review other captions, or crop by hand.',
 };
 
 export const METHOD_MARGIN_REVIEW_TITLE = 'Review Margin Marks';

@@ -1,0 +1,240 @@
+{
+  "logs": [
+    {
+      "path": ".tmp/captionrm/logs/browser.log",
+      "sha256": "8f1e597e05bbf7227ffb2ab31c87aa6e3e9379521209599e4d445b2e017a48ed",
+      "summary": []
+    },
+    {
+      "path": ".tmp/captionrm/logs/caption-tests.log",
+      "sha256": "0220748c4b4caa1171d9220e694c37cebb15cc587136cac45d3c21adf18da73f",
+      "summary": [
+        "Test Files  1 failed (1)",
+        "Tests  1 failed | 2 passed (3)",
+        "Start at  13:10:00",
+        "Duration  6.67s (transform 1.51s, setup 11ms, collect 1.70s, tests 4.73s, environment 0ms, prepare 25ms)"
+      ]
+    },
+    {
+      "path": ".tmp/captionrm/logs/caption-tests2.log",
+      "sha256": "299574c9a7f00bd7d9c47b4de10a62849daecd644818eafa93133539a704f1a6",
+      "summary": [
+        "Test Files  1 failed (1)",
+        "Tests  1 failed | 2 passed (3)",
+        "Start at  13:10:40",
+        "Duration  8.45s (transform 1.75s, setup 13ms, collect 2.05s, tests 6.14s, environment 0ms, prepare 32ms)"
+      ]
+    },
+    {
+      "path": ".tmp/captionrm/logs/caption-tests3.log",
+      "sha256": "7902cc5817655fb863960accaf7aa05410f052272a6e596bfd6e61e5ffcb217c",
+      "summary": [
+        "Test Files  1 failed (1)",
+        "Tests  1 failed | 2 passed (3)",
+        "Start at  13:11:13",
+        "Duration  7.89s (transform 1.60s, setup 12ms, collect 1.84s, tests 5.80s, environment 0ms, prepare 30ms)"
+      ]
+    },
+    {
+      "path": ".tmp/captionrm/logs/caption-tests4.log",
+      "sha256": "2139ebb92008ca99004d86e5b2c9c242351acaa91bd730db759b99c0c01d7b6b",
+      "summary": [
+        "Test Files  1 passed (1)",
+        "Tests  5 passed (5)",
+        "Start at  13:12:12",
+        "Duration  12.42s (transform 1.42s, setup 11ms, collect 1.58s, tests 10.62s, environment 0ms, prepare 28ms)"
+      ]
+    },
+    {
+      "path": ".tmp/captionrm/logs/engine-copy-baseline.log",
+      "sha256": "0e67420893ee76ccf9b15bed1d5c4c813f1277102e8e00772bc12e71c620d42d",
+      "summary": [
+        "Test Files  1 failed (1)",
+        "Tests  1 failed | 6 passed (7)",
+        "Start at  13:20:36",
+        "Duration  1.25s (transform 730ms, setup 12ms, collect 986ms, tests 5ms, environment 0ms, prepare 31ms)"
+      ]
+    },
+    {
+      "path": ".tmp/captionrm/logs/engine-copy-fixed.log",
+      "sha256": "688a4ffb889a69cc2fd171785a8787888de96518c52d9c169b7f3baa8fa70590",
+      "summary": [
+        "Test Files  1 passed (1)",
+        "Tests  7 passed (7)",
+        "Start at  13:21:19",
+        "Duration  1.06s (transform 631ms, setup 12ms, collect 831ms, tests 3ms, environment 0ms, prepare 25ms)"
+      ]
+    },
+    {
+      "path": ".tmp/captionrm/logs/engine-policy.log",
+      "sha256": "579bd4a96ffedc0c3a1182cec97c89f295142e2e2c216352d9a99714d4add604",
+      "summary": [
+        "Test Files  1 failed | 211 passed | 1 skipped (213)",
+        "Tests  1 failed | 2910 passed | 6 skipped (2917)",
+        "Start at  13:19:02",
+        "Duration  68.99s (transform 7.75s, setup 3.56s, collect 122.05s, tests 598.53s, environment 30ms, prepare 8.68s)"
+      ]
+    },
+    {
+      "path": ".tmp/captionrm/logs/failing-first.log",
+      "sha256": "ff0136c9a2ceaa36d1809ba0b57670d9d3293e6245e6a7265c0410dc63d99af5",
+      "summary": [
+        "Test Files  1 failed (1)",
+        "Tests  2 failed | 1 passed (3)",
+        "Start at  13:09:13",
+        "Duration  5.74s (transform 2.27s, setup 111ms, collect 2.74s, tests 2.48s, environment 0ms, prepare 58ms)"
+      ]
+    },
+    {
+      "path": ".tmp/captionrm/logs/final-focused.log",
+      "sha256": "ee069c957c68f0368e38a4cf91f35dce74532e86b1b7c056f54b435f3c478bd2",
+      "summary": [
+        "Test Files  6 passed (6)",
+        "Tests  109 passed (109)",
+        "Start at  13:14:08",
+        "Duration  68.73s (transform 2.40s, setup 73ms, collect 7.10s, tests 102.54s, environment 0ms, prepare 166ms)"
+      ]
+    },
+    {
+      "path": ".tmp/captionrm/logs/final-policy.log",
+      "sha256": "a71f338faaf14cd1aad3902fa08d622b8df66017ac95496c4dd8be35817a6cb3",
+      "summary": [
+        "Test Files  3 passed (3)",
+        "Tests  29 passed (29)",
+        "Start at  13:18:53",
+        "Duration  46.45s (transform 1.65s, setup 36ms, collect 1.93s, tests 72.36s, environment 0ms, prepare 79ms)"
+      ]
+    },
+    {
+      "path": ".tmp/captionrm/logs/focused.log",
+      "sha256": "1514a7bb7bda421e0124c1e03088fa61e927a3149accdbc9db0ad22264ecc3d8",
+      "summary": [
+        "Test Files  3 failed | 1 passed (4)",
+        "Tests  4 failed | 77 passed (81)",
+        "Start at  13:10:19",
+        "Duration  67.68s (transform 2.11s, setup 53ms, collect 5.04s, tests 76.57s, environment 0ms, prepare 108ms)"
+      ]
+    },
+    {
+      "path": ".tmp/captionrm/logs/native-diagnostic.log",
+      "sha256": "4d6cf3ec09d57649e44230f0fd13c47ff03bce655bd75cb5d89e6b5498f4f806",
+      "summary": []
+    },
+    {
+      "path": ".tmp/captionrm/logs/native-lockers-final.log",
+      "sha256": "7a9f1dcba59777b71a1d9fa3a5b2bb57e8dd33d45e2b811f98986c90f7ad0edc",
+      "summary": []
+    },
+    {
+      "path": ".tmp/captionrm/logs/native-lockers.log",
+      "sha256": "4a48005371dfa7665048c37ef25a44dcb5e38902e65baaf005b523497a020892",
+      "summary": []
+    },
+    {
+      "path": ".tmp/captionrm/logs/pin-check.log",
+      "sha256": "38994bac56af349a1f07621b000527fe1c3ddd5cfe915597ae60b1a4fef99678",
+      "summary": [
+        "Test Files  2 failed | 1 passed (3)",
+        "Tests  3 failed | 33 passed (36)",
+        "Start at  13:12:55",
+        "Duration  12.20s (transform 1.50s, setup 35ms, collect 3.07s, tests 10.47s, environment 0ms, prepare 75ms)"
+      ]
+    },
+    {
+      "path": ".tmp/captionrm/logs/prepare-lockers.log",
+      "sha256": "9d6742941c18cb3a5335d4ccbd94bfca8d25ff02b7e37d4810899843bf19796b",
+      "summary": []
+    },
+    {
+      "path": ".tmp/captionrm/logs/prepare-mailboxes.log",
+      "sha256": "8004e46cc841ffa72d5d5ce537b25ed19619cec57310b5e5c6ff2bd25b2e7568",
+      "summary": []
+    },
+    {
+      "path": ".tmp/captionrm/logs/release-lockers.log",
+      "sha256": "dd1aee33d7c70b331d61f7a76fa2ecf001b031a1577a76f0b390b54a72c5578e",
+      "summary": []
+    },
+    {
+      "path": ".tmp/captionrm/logs/release-mailboxes.log",
+      "sha256": "8834e73231bc3c6a27c0eeb75b9fa8a22f877e6a07aa6a67b63f0744f0667d07",
+      "summary": []
+    },
+    {
+      "path": ".tmp/captionrm/logs/replay-lockers.log",
+      "sha256": "0f8c658652a058a11bbd79e52dfafe67c8428adb93769def1148aea6d4ea16fe",
+      "summary": []
+    },
+    {
+      "path": ".tmp/captionrm/logs/replay-mailboxes.log",
+      "sha256": "8a9450a9113fc2022befc42b32ef86626bce8ec448872b7be85f1c69b5032379",
+      "summary": []
+    },
+    {
+      "path": ".tmp/captionrm/logs/restored-guards.log",
+      "sha256": "52fba82e6f70cfccfd9a34b213fb2271e22103aeb10ea95803cf5cd9e0d42427",
+      "summary": [
+        "Test Files  2 passed (2)",
+        "Tests  21 passed (21)",
+        "Start at  13:22:22",
+        "Duration  23.10s (transform 1.48s, setup 24ms, collect 1.67s, tests 21.23s, environment 0ms, prepare 49ms)"
+      ]
+    },
+    {
+      "path": ".tmp/captionrm/logs/resume-guard-mutation.log",
+      "sha256": "cc4bdf2bf696d7b0b63f28a8159b133fae85bb7d0f757ce3b12ea097f82bebed",
+      "summary": [
+        "Test Files  1 failed (1)",
+        "Tests  1 failed | 6 skipped (7)",
+        "Start at  13:21:32",
+        "Duration  4.30s (transform 1.36s, setup 12ms, collect 1.65s, tests 2.42s, environment 0ms, prepare 26ms)"
+      ]
+    },
+    {
+      "path": ".tmp/captionrm/logs/streaming-tests.log",
+      "sha256": "3a240379b14ee8b21572d93a61ffdb0de1110083f7d215cb89640b17f5fa4584",
+      "summary": [
+        "Test Files  1 failed | 1 passed (2)",
+        "Tests  1 failed | 19 passed (20)",
+        "Start at  13:16:07",
+        "Duration  12.93s (transform 1.43s, setup 23ms, collect 1.60s, tests 11.14s, environment 0ms, prepare 54ms)"
+      ]
+    },
+    {
+      "path": ".tmp/captionrm/logs/typecheck-final.log",
+      "sha256": "b705569c9672dceb011ed991850b39ec39c11b64f9ffa6295630af03029f1e56",
+      "summary": []
+    },
+    {
+      "path": ".tmp/captionrm/logs/typecheck-scripts-final.log",
+      "sha256": "8ba4f7cc8f0d0469026b5623234baef701aa0dcc1d7001630cde8fd117c29a53",
+      "summary": []
+    },
+    {
+      "path": ".tmp/captionrm/logs/typecheck-scripts.log",
+      "sha256": "8ba4f7cc8f0d0469026b5623234baef701aa0dcc1d7001630cde8fd117c29a53",
+      "summary": []
+    },
+    {
+      "path": ".tmp/captionrm/logs/typecheck.log",
+      "sha256": "b705569c9672dceb011ed991850b39ec39c11b64f9ffa6295630af03029f1e56",
+      "summary": []
+    }
+  ],
+  "focusedAssembled": {
+    "files": 6,
+    "passed": 111,
+    "failed": 0
+  },
+  "engineAssembled": {
+    "filesPassed": 212,
+    "filesSkipped": 1,
+    "testsPassed": 2911,
+    "testsSkipped": 6,
+    "testsFailed": 0
+  },
+  "engineBaselineFailure": "generalImageQualityReviewCopy.test.ts: old catalogue prose contains review candidates; reproduced against initial HEAD manual and fixed without changing the assertion.",
+  "guardMutation": "Removing recurringCaptions from the journal binding makes the resume opt-out test fail; restored guard passes.",
+  "providerRequests": 0,
+  "providerSpend": 0
+}

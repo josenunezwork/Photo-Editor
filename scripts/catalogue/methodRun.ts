@@ -22,6 +22,7 @@ import { openCatalogueSubjectSupport, reportMethodExecutionError, type Catalogue
 import { assertMethodSubjectAdmission, methodSubjectAdmission, MethodSubjectAdmissionError, readMethodSubjectAdmission, STALE_METHOD_FILE } from './methodSubjectAdmission';
 import { createMethodWorker, methodWorkerCount, prepareMethodSetPhoto, type MethodWork, type MethodWorkResult } from './methodWorker';
 import { runOrderedMethodBatch } from './methodBatch';
+import { learnRecurringCatalogueCaptions } from './methodRecurringCaptions';
 import { readRegularMethodFile as readOriginal } from './methodFileIO';
 import { assertNewBrandMarkSavePath, readBrandMarkFile, savableBrandMarkSetIssue, writeBrandMarkFile } from './methodBrandMarkFile';
 import { legacyMethodExceptionReport, methodExceptionReport } from './report';
@@ -37,6 +38,7 @@ const isSupportedInput = (name: string) => ['.png', '.jpg', '.jpeg', '.webp'].in
 export interface MethodRunOptions {
   readonly method: unknown; readonly input: string; readonly out: string; readonly parameters?: LocalMethodParameters;
   readonly resume?: boolean; readonly jobs?: number; readonly allowSmaller?: boolean;
+  readonly keepCaptions?: boolean;
   /** Approved output-height fraction for a run of the same product role and view. */
   readonly baseline?: number;
   /** An ordered collection of paths relative to input. Omit to enumerate the input directory. */
@@ -68,9 +70,14 @@ export interface MethodRunRow {
   readonly fallback?: CatalogueFramingFallback;
   readonly outputWidth?: number;
   readonly outputHeight?: number;
-  /** Fraction of the output spanned by the product's limiting axis after a keep-size retry. */
+  /** Fraction of the output spanned by the product's limiting axis when kept at native size. */
   readonly outputFill?: number;
+  readonly keptOwnSize?: true;
   readonly processingMs?: number;
+}
+
+function countOwnSizeWrites(rows: readonly MethodRunRow[]) {
+  return rows.filter(row => row.status === 'written' && row.keptOwnSize === true).length;
 }
 
 const RETRYABLE_METHOD_FAILURES = new Set([
@@ -300,8 +307,11 @@ export async function openCompletedMethodRun(options: Pick<MethodRunOptions, 'in
   const rows = entries.map(source => previous.get(source)!);
   const written = rows.filter(row => row.status === 'written').length;
   const needsCheck = rows.length - written;
+  const ownSizeCountMatches = receipt.keptOwnSize === undefined
+    ? rows.every(row => row.keptOwnSize === undefined)
+    : receipt.keptOwnSize === countOwnSizeWrites(rows);
   if (receipt.count !== rows.length || receipt.written !== written || receipt.needsCheck !== needsCheck
-    || JSON.stringify(receipt.rows) !== JSON.stringify(rows)) {
+    || !ownSizeCountMatches || JSON.stringify(receipt.rows) !== JSON.stringify(rows)) {
     throw new Error('The method receipt does not match its journal.');
   }
   return {
@@ -332,7 +342,7 @@ function thresholdDistance(result: MethodWorkResult, invocation: Awaited<ReturnT
   return distance;
 }
 async function methodReportArtifacts(input: string, destination: string,
-  receipt: { readonly methodDigest: string; readonly rows: readonly MethodRunRow[] }, target: Size) {
+  receipt: { readonly methodDigest: string; readonly rows: readonly MethodRunRow[]; readonly keptOwnSize: number }, target: Size) {
   const { legacyMethodContactSheet, methodContactSheet } = await import('./proofSheet');
   const { methodDigest, rows } = receipt;
   // Resume verifies exact report bytes against the journal, including reports written before this advice was available.
@@ -340,11 +350,16 @@ async function methodReportArtifacts(input: string, destination: string,
     methodExceptionReport(methodDigest, rows, target, 'before-margin-review'),
     methodExceptionReport(methodDigest, rows, target, 'before-local-review'),
     methodExceptionReport(methodDigest, rows, undefined, 'before-local-review')];
+  const receiptVersions = [jsonBytes(receipt)];
+  // Old receipts witness the same journal rows but predate the own-size total.
+  if (rows.every(row => row.keptOwnSize === undefined)) {
+    receiptVersions.push(jsonBytes({ ...receipt, keptOwnSize: undefined }));
+  }
   return {
     'exceptions.json': [...reports.map(jsonBytes), jsonBytes(legacyMethodExceptionReport(methodDigest, rows))],
     'needs-check.html': [...reports.map(report => methodContactSheet(rows, report, input, destination)), legacyMethodContactSheet(rows)]
       .map(html => new TextEncoder().encode(html)),
-    'receipt.json': [jsonBytes(receipt)],
+    'receipt.json': receiptVersions,
   };
 }
 
@@ -762,6 +777,7 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
       count: failedRows.length,
       written: 0,
       needsCheck: failedRows.length,
+      keptOwnSize: 0,
       rows: failedRows,
     };
     await directory(destination);
@@ -772,6 +788,10 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
   }
   const { setRasters } = preparedSet;
   const markSet = importedMarks?.markSet ?? preparedSet.markSet;
+  const recurringCaptions = !options.keepCaptions && invocation.method.artifact.marginText === undefined
+    ? await learnRecurringCatalogueCaptions(input, entries, maximumBytes, markSet, options.signal) : null;
+  const captionMethod = recurringCaptions?.setting ? { ...invocation.method,
+    artifact: { ...invocation.method.artifact, marginText: recurringCaptions.setting } } : undefined;
   const brandMarksDigest = importedMarks?.digest ?? (markSet && hash(new TextEncoder().encode(serializeBrandMarkSet(markSet))));
   const unsavable = saveMarksPath && savableBrandMarkSetIssue(markSet);
   if (unsavable) throw new Error(`--save-brand-marks needs marks shared by at least ${BRAND_MARK_RULES.minimumWitnesses} different photos, but ${unsavable}.`);
@@ -784,6 +804,7 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
       )))
     : undefined;
   const binding = { schema: 'local-method-journal-v1', methodDigest: invocation.methodDigest,
+    ...(recurringCaptions ? { recurringCaptions: recurringCaptions.receipt } : {}),
     parameters: Object.fromEntries(Object.entries(invocation.parameters).sort(([a], [b]) => a.localeCompare(b))), input,
     ...(options.sources ? { sources: entries } : {}),
     ...(options.allowSmaller ? { allowSmaller: true } : {}),
@@ -824,7 +845,7 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
     ...(options.baseline !== undefined ? { baseline: options.baseline } : {}),
     brandMarks: brandMarksReceipt, localOnly: true, providerRequests: 0, providerSpend: 0, count: rows.length,
     written: rows.filter(row => row.status === 'written').length,
-    needsCheck: rows.filter(row => row.status === 'needs-check').length, rows,
+    needsCheck: rows.filter(row => row.status === 'needs-check').length, keptOwnSize: countOwnSizeWrites(rows), rows,
   });
 
   if (reports.size) {
@@ -849,6 +870,7 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
   const rows: MethodRunRow[] = new Array(entries.length);
   const run = {
     method: invocation.method,
+    ...(captionMethod ? { captionMethod } : {}),
     roleProgram,
     ...(options.captureProgram ? { captureProgram: true } : {}),
     parameters: invocation.parameters,
@@ -925,11 +947,13 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
         outputs.push({ path: outputPath, sha256: output.sha256, verified: true });
       }
       await verifyMethodOriginal(path, photo.sourceSha256, maximumBytes);
+      const published = result.status === 'checks-passed' && outputs.length === 2;
       row = { source, sourceSha256, originalUnchanged, status: result.status === 'checks-passed' ? 'written' : 'needs-check',
         failures: [...result.receipt.failures], outputs, execution, thresholdDistance: photo.distance,
         ...(options.sources ? { processingMs: Math.round(performance.now() - photo.started) } : {}),
-        ...(result.fallback && outputs.length === 2 ? { fallback: result.fallback, outputWidth: result.outputWidth, outputHeight: result.outputHeight,
-          ...(result.outputFill !== undefined ? { outputFill: result.outputFill } : {}) } : {}),
+        ...(result.fallback && outputs.length === 2 ? { fallback: result.fallback, outputWidth: result.outputWidth, outputHeight: result.outputHeight } : {}),
+        ...(published && result.outputFill !== undefined ? { outputFill: result.outputFill } : {}),
+        ...(published && result.keptOwnSize ? { keptOwnSize: result.keptOwnSize } : {}),
       };
     } catch (error) {
       if (sourceSha256) {

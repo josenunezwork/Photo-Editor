@@ -485,3 +485,39 @@ it('uses only reviewed margin marks, leaves touching captions held, and preserve
     await rm(root, { recursive: true, force: true });
   }
 });
+
+it.each([
+  { flag: [] as string[], floor: 0.9, written: 0 },
+  { flag: ['--keep-size-min-fill', '0.5'], floor: 0.5, written: 1 },
+])('applies the CLI-authored keep-size floor $floor before publishing a photo', async ({ flag, floor, written }) => {
+  const { file } = await options();
+  const root = dirname(file), input = join(root, 'in'), out = join(root, 'out');
+  await mkdir(input);
+  const source = paintedPng(1000, 1000, (x, y) => x >= 216 && x < 762 && y >= 226 && y < 754
+    ? [70, 90, 110, 255] : [0, 0, 0, 0]);
+  await writeFile(join(input, 'product.png'), source);
+  await promisify(execFile)(process.execPath, ['./node_modules/vite-node/vite-node.mjs', 'scripts/method.ts',
+    'create', '--file', file, '--name', 'Shop', '--size', '1000x1000', '--when-too-small', 'keep-size', ...flag],
+  { env: { PATH: process.env.PATH }, timeout: 15_000 });
+  const method: unknown = JSON.parse(await readFile(file, 'utf8'));
+  const result = await runMethodFiles({ input, out, method, sources: ['product.png'], brandMarks: 'off', execute: executeMethodWork });
+  if (!written) expect((await readdir(out)).filter(path => /\.(png|gimpshop)$/.test(path))).toEqual([]);
+  expect(result).toMatchObject({ written, keptOwnSize: written });
+  expect(method).toMatchObject({ artifact: { whenTooSmall: 'keep-size', keepSizeMinFill: floor } });
+  if (written) {
+    expect(result.rows[0]).toMatchObject({ outputFill: expect.closeTo(0.546, 3), keptOwnSize: true,
+      execution: { derived: { transform: { scale: 1 }, marginAdjusted: true } } });
+    expect(result.rows[0]?.outputs).toHaveLength(2);
+  } else {
+    expect(result.rows[0]).toMatchObject({ status: 'needs-check', failures: ['source-enlargement-required'], outputs: [],
+      execution: { keepSizeEligible: false } });
+  }
+}, 25_000);
+
+it('leaves the floor unset when the CLI creates a needs-check Look without a floor', async () => {
+  const input = await options();
+  await createMethodFile({ ...input, whenTooSmall: 'needs-check' });
+  const { artifact } = JSON.parse(await readFile(input.file, 'utf8'));
+  expect(artifact).toMatchObject({ whenTooSmall: 'needs-check' });
+  expect(artifact).not.toHaveProperty('keepSizeMinFill');
+});

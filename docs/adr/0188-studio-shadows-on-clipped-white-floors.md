@@ -1,4 +1,4 @@
-# Studio shadows on clipped white floors
+# ADR 0188 — Studio Shadows on Clipped White Floors
 
 Draft decision by the planning session under the owner's delegation. The studio-shadow renderer retires the high-key exposure headroom introduced in `cad57bffc` and applies attenuation to the displayed floor luminance. This preserves visible contact and cast shadows on clipped studio sweeps. Gap columns clip above the nearest support and native Keep scales the pixel bounds to the working grid.
 

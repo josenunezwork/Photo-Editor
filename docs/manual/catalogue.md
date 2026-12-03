@@ -5,7 +5,20 @@ staged output images, a listing manifest and an exception ledger. It runs unatte
 device, makes zero provider requests and spends zero provider money. It never follows listing URLs,
 scrapes links, downloads a model, changes an editor document, or publishes to a shop.
 
-## Batch quickstart: local folder to 2000 px square JPEGs
+The default release route starts with Prepare, runs Method with the keep-logo policy on the
+originals Prepare held, and reports the remaining holds for a person. Use `catalogue:fix` for a
+separately requested correction job. [ADR 0187](../adr/0187-catalogue-prepare-then-method.md)
+records the decision.
+
+Method removes recurring detached margin captions by default, including ordering and optional-part
+disclaimers, only when the existing plain-margin and product-clearance checks pass. It learns a
+template from at least three distinct source photographs in the selected set; duplicates do not
+supply extra witnesses. Overlays, ambiguous marks, product contact and unmatched text still hold.
+Use `method run --keep-captions` or a Look with `marginText: "check"` to keep the prior review policy.
+Explicitly approved margin templates remain an explicit Look setting.
+[ADR 0190](../adr/0190-catalogue-recurring-margin-captions.md) records this default.
+
+## Batch quickstart for a local folder
 
 Run from this checkout with its npm dependencies installed. Set `PHOTO_INPUT` to a flat folder
 of product PNG/JPEG originals. The private work directory must be outside that folder; outputs
@@ -47,34 +60,108 @@ cat "$BATCH_WORK/prepared/summary.md"
 Keep these JSON inputs stable for retries: rerun the final command to reuse intact output images
 and retry errors, or add `--dry-run` to see each planned action first. The final output paths
 are in `summary.json` and `manifest.json`; do not collect stage thumbnails as deliverables.
-The 0.075 margin requests 85% fill on the whole product's longest axis (measured across matte
-bounds including thin straps, laces and glass rims). With `stages.separation: "editor"`, a bounded pool of
-reused local headless Chromium + WebGL2 editor sessions runs the editor's cached on-device cutout
+This example asks Prepare for 2000 px square JPEGs. The 0.075 margin requests 85% fill on the
+whole product's longest axis (measured across matte bounds including thin straps, laces and glass
+rims). With `stages.separation: "editor"`, the quickstart uses one reused local headless
+Chromium + WebGL2 editor session to run the editor's cached on-device cutout
 and GPU edge refinement across the whole set, converts CMYK and wide-gamut ICC inputs (Adobe RGB,
 Display P3, ProPhoto RGB, ISO Coated CMYK) to sRGB automatically, normalizes product brightness
 and white balance across the set when `stages.tone: "match"` is selected, and re-opens each
 written JPEG/PNG to verify border purity, matte-to-source coverage sanity (catching label-only
 shrinkage), edge-band halo freedom, framing, dimensions and 8-bit sRGB container headers. Images
 that pass post-encoding qualification are marked `approvedForRelease: true` (`PASS` in
-`summary.json`); only real failures are `held` (`approvedForRelease: false`) with the failed check
-name and measured number. Exit 0 means a report was completed, even with held or errored rows.
+`summary.json`). Exit 0 means a report was completed, even with held or errored rows.
+Continue with the held-source handoff after Prepare completes successfully.
+
+## Run Method on the originals Prepare held
+
+Use the same `PHOTO_INPUT` as Prepare's `--assets` and keep the originals unchanged between runs.
+Use `manifest.json` from the completed Prepare run. It identifies each row by listing and image
+ID and gives the original path as `sourceImage`. Take the paths with `status: "held"` and
+`approvedForRelease: false`. If several rows share an original, pass its path once. A source
+already approved by Prepare is excluded, and its other listing rows can still need review.
+Keep `error` rows and any unapproved `prepared` rows in the review report.
+
+```sh
+node --input-type=module <<'JS'
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join, posix } from 'node:path';
+
+const work = process.env.BATCH_WORK;
+const manifest = JSON.parse(readFileSync(join(work, 'prepared', 'manifest.json'), 'utf8'));
+if (manifest.schema !== 'catalogue-manifest-v1' || !manifest.rows.every(row => row.complete === true)) {
+  throw new Error('Use the completed Prepare manifest.');
+}
+const sourcePath = row => posix.normalize(row.sourceImage);
+const released = new Set(manifest.rows.filter(row => row.approvedForRelease === true).map(sourcePath));
+const held = manifest.rows
+  .filter(row => row.status === 'held' && row.approvedForRelease === false)
+  .map(sourcePath)
+  .filter(path => !released.has(path));
+writeFileSync(join(work, 'prepare-held-sources.json'), JSON.stringify([...new Set(held)], null, 2) + '\n');
+JS
+```
+
+If the list is empty, skip Method and report the Prepare results. Otherwise use an ordinary
+on-device Saved Look with `artifact.logos.policy` set to `"keep"`. For the quickstart above, the
+following creates a new Look with matching size, background, margin and shadow. Method's output
+is a PNG and an editable project for each written photo.
+
+```sh
+npm --silent run method -- create --file "$BATCH_WORK/keep-logo.look.json" \
+  --name "Catalogue fallback" --size 2000x2000 --background "#ffffff" --margin 0.075 --shadow keep
+
+npm --silent run method -- run --method "$BATCH_WORK/keep-logo.look.json" \
+  --in "$PHOTO_INPUT" --out "$BATCH_WORK/method" \
+  --sources "@$BATCH_WORK/prepare-held-sources.json" --json \
+  > "$BATCH_WORK/method-summary.json" 2> "$BATCH_WORK/method-progress.log"
+```
+
+For a different presentation, use its approved settings with a keep-logo Look. Creating a Look
+without `--remove-logo` or `--replace-logo` uses the keep policy. The JSON list is limited to
+1 MB and contains paths relative to `--in`. Use regular original files. For larger sets, use
+disjoint source lists and separate Method output directories. See the [Saved Look CLI guide](saved-look-cli.md)
+for model availability and how to reuse an existing brand-mark file when a subset is too small
+to learn shared marks.
+
+## Report the release and the remaining holds
+
+- **Prepare releases.** Use the output paths on rows with `approvedForRelease: true` in
+  Prepare's manifest.
+- **Method releases.** Use the `written` rows in Method's `receipt.json`. Its `source` is relative
+  to the same original folder as Prepare's `sourceImage`. Exit 2 is a partial run and retains the
+  successful rows. Read stderr for exit 1 and treat the unfinished handoff as unresolved.
+- **Holds for review.** List each remaining photo and its listing and image IDs, with the reasons
+  from Prepare's `exceptions.json` and, when attempted, Method's `exceptions.json`. Include
+  Prepare errors and unapproved rows that did not enter Method. Record the manifest status
+  when a row has no exception reason. Keep images awaiting review with their evidence.
+
+Count and charge each photo once, at the route that released it. Attribute stage measurements
+to the route that ran those stages. When scoring a kept logo, inspect the native mark and its
+inset under [ADR 0186](../adr/0186-catalogue-corner-vendor-logo-policy.md).
+
+## Prepare from existing listings
+
+Set `PHOTO_INPUT` to the assets directory and `BATCH_WORK` to a private work directory outside
+it. Supply your saved listing metadata and presentation spec, then use the same held-source
+handoff and reporting steps.
 
 ```sh
 npm run catalogue:prepare -- \
   --listings /shop/scrape/listings.json \
-  --assets /shop/scrape \
+  --assets "$PHOTO_INPUT" \
   --spec /shop/shop-presentation.json \
-  --out /shop/prepared/november \
+  --out "$BATCH_WORK/prepared" \
   --local-only --on-error report-and-continue
 ```
 
 Use Node 24 LTS (minimum Node 20.19), the repository's installed npm dependencies, and `python3`
 with NumPy and SciPy importable in isolated mode (`python3 -I -c "import numpy, scipy"`). The
 preflight prints each stage's requirements, status and exact remedy before creating output work.
+The `editor` stage used in the quickstart requires local Chromium with WebGL2.
 The `marketplace-cpu` separation route needs no container, GPU or browser unless ordinary tone
-matching is selected. Editor separation requires local Chromium with WebGL2. Optional SAM, tone backends and web delivery
-are separate capabilities: this command never silently selects them. In particular, the separate
-`web:delivery` pipeline requires Node major 24; a newer major does not satisfy its pin.
+matching is selected. Optional SAM, tone backends and web delivery are separate capabilities.
+Prepare never selects them automatically. The `web:delivery` pipeline requires Node major 24.
 
 For listing/spec preparation, `--concurrency N` selects 1–8 supervised editor sessions within
 one invocation. The default is one session, so omitting the flag runs serially. The pool never

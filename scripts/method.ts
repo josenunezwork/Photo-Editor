@@ -26,7 +26,8 @@ const usage = [
   '  --reference-photo FILE  Match exposure and white balance to this photo of the same product or colourway; different colourways change product colour.',
   '  --max-enlargement N   Maximum product scale (1–1.5, default 1.25).',
   '  --when-too-small needs-check|keep-size  Hold or keep native product scale if the Look would enlarge it too much.',
-  '  --keep-size-min-fill FRACTION  Minimum share of the margin-allotted span (0.1–1, default 0.5).',
+  '  --keep-size-min-fill FRACTION  Minimum share of the margin-allotted span (0.1–1, 0.9 for a new keep-size Look).',
+  '  --keep-captions             Keep recurring margin captions held during method run.',
   '  --leave-out-margin-marks FILE  Use only marks approved with method margin-marks.',
   '  --replace-logo PNG    Replace learned marks with a still sRGB PNG (at most 1024 px per edge).',
   '  --remove-logo         Remove learned marks without adding a replacement.',
@@ -153,8 +154,9 @@ function photoSummary(row: MethodRunRow) {
     status: row.status,
     reason: row.failures[0] ?? null,
     outputPath: hasPair ? png.path : null,
-    ...(row.fallback ? { fallback: row.fallback, outputWidth: row.outputWidth, outputHeight: row.outputHeight,
-      ...(row.outputFill !== undefined ? { outputFill: row.outputFill } : {}) } : {}),
+    ...(row.fallback ? { fallback: row.fallback, outputWidth: row.outputWidth, outputHeight: row.outputHeight } : {}),
+    ...(row.outputFill !== undefined ? { outputFill: row.outputFill } : {}),
+    ...(row.keptOwnSize ? { keptOwnSize: row.keptOwnSize } : {}),
   };
 }
 
@@ -267,7 +269,7 @@ async function main() {
   const flags = parseFlags(args, [
     '--method', '--in', '--out', '--parameters', '--jobs', '--mattes', '--subject-map', '--brand-marks', '--baseline',
     '--proof-sheet', '--image-cost-micros', '--save-brand-marks', '--sources',
-  ], ['--resume', '--dry-run', '--json', '--allow-smaller', '--escalate', '--yes', '--layer-program']);
+  ], ['--resume', '--dry-run', '--json', '--allow-smaller', '--escalate', '--yes', '--layer-program', '--keep-captions']);
   if (flags.has('--sources') && flags.has('--layer-program')) {
     throw usageError('--sources cannot be combined with --layer-program.');
   }
@@ -281,7 +283,7 @@ async function main() {
   const method = await readPortableMethod(methodPath);
   if (typeof method === 'object' && method !== null && 'schema' in method && method.schema === 'project-role-method-v1') {
     if (!flags.has('--layer-program') || ['--parameters', '--mattes', '--subject-map', '--brand-marks', '--save-brand-marks', '--allow-smaller', '--baseline',
-      '--yes', '--image-cost-micros'].some(flag => flags.has(flag))
+      '--yes', '--image-cost-micros', '--keep-captions'].some(flag => flags.has(flag))
       || flags.has('--jobs') && flags.get('--jobs') !== '1') throw usageError('Use a role method with --layer-program and --jobs 1.');
     const { readProjectRoleMethod } = await import('@/lib/automation/generalImage/projectMethodSynthesis');
     const verified = await readProjectRoleMethod(method);
@@ -302,6 +304,7 @@ async function main() {
 
   const options: MethodRunOptions = {
     method, input, out, parameters, resume: flags.has('--resume'), allowSmaller: flags.has('--allow-smaller'),
+    keepCaptions: flags.has('--keep-captions'),
     ...(flags.has('--sources') ? { sources: await readSources(requiredFlag(flags, '--sources')) } : {}),
     ...(flags.has('--jobs') ? { jobs: Number(flags.get('--jobs')) } : {}),
     ...(flags.has('--mattes') ? { mattes: flags.get('--mattes')! } : {}),
@@ -311,7 +314,7 @@ async function main() {
     ...(flags.has('--save-brand-marks') ? { saveBrandMarks: flags.get('--save-brand-marks')! } : {}),
   };
   if (flags.has('--layer-program')) {
-    if (['--resume', '--allow-smaller', '--subject-map', '--jobs', '--proof-sheet', '--escalate', '--baseline', '--save-brand-marks'].some(flag => flags.has(flag))) {
+    if (['--resume', '--allow-smaller', '--subject-map', '--jobs', '--proof-sheet', '--escalate', '--baseline', '--save-brand-marks', '--keep-captions'].some(flag => flags.has(flag))) {
       throw usageError('--layer-program writes its own set summary to a new folder and cannot use those options.');
     }
     const { runRoleProgramMethodFiles } = await import('./catalogue/methodRun');
@@ -351,8 +354,9 @@ async function main() {
     },
   });
   const totals = { methodDigest: receipt.methodDigest, count: receipt.count, written: receipt.written,
-    needsCheck: receipt.needsCheck, brandMarks: receipt.brandMarks, providerRequests: 0, providerSpend: 0 };
-  if (!json) console.log(JSON.stringify(totals));
+    needsCheck: receipt.needsCheck, keptOwnSize: receipt.keptOwnSize, brandMarks: receipt.brandMarks, providerRequests: 0, providerSpend: 0 };
+  if (json) console.error(`Kept at own size: ${receipt.keptOwnSize}`);
+  else console.log(JSON.stringify(totals));
 
   let proofSheet;
   if (flags.has('--proof-sheet')) {
