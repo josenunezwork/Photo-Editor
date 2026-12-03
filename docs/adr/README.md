@@ -192,3 +192,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0183 | [Prepare Cleans Plain-Corner Vendor Marks](0183-prepare-clean-plain-corner-vendor-marks.md) |
 | 0184 | [Per-Task Container Reuse for Host-Authored Layer Sources](0184-per-task-warm-layer-source-container.md) — draft |
 | 0185 | [Exit Codes and Summary Counts for Catalogue Consistency and Fix](0185-catalogue-consistency-exit-codes.md) |
+| 0186 | [Corner Vendor Logos Across the Catalogue Flow](0186-catalogue-corner-vendor-logo-policy.md) |
