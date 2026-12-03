@@ -721,6 +721,23 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
     expect((await runLocalMethod(strictKeepSize, tiny)).receipt.failures).toEqual(['source-enlargement-required']);
   });
 
+  it('holds native framing below the stored fill floor before rendering an output', async () => {
+    const source = studioProductWithCornerMark({
+      width: 1000, height: 1000, productBox: { x: 216, y: 226, w: 546, h: 528 }, withMark: false,
+    });
+    const base = await whiteMethod();
+    const method = { ...base, artifact: { ...base.artifact, whenTooSmall: 'keep-size' as const,
+      targetProfile: { ...base.artifact.targetProfile, width: 1000, height: 1000 },
+      helpers: base.artifact.helpers.map(helper => helper.op === 'frame-subject' ? { ...helper, margin: 0.075 } : helper),
+    } };
+    const relaxed = await runLocalMethod(method, source);
+    expect(relaxed).toMatchObject({ status: 'checks-passed', receipt: { derived: { marginAdjusted: true, transform: { scale: 1 } } } });
+    const strict = await runLocalMethod({ ...method, artifact: { ...method.artifact, keepSizeMinFill: 0.9 } }, source);
+    expect(strict).toMatchObject({ status: 'needs-check', receipt: { failures: ['source-enlargement-required'], keepSizeEligible: false } });
+    expect(strict).not.toHaveProperty('candidate');
+    expect(strict).not.toHaveProperty('draft');
+  });
+
   it('refuses unclipped multi-product studio photos instead of passing two separated items as one', async () => {
     const twoBenches = studioProductWithCornerMark({
       width: 240,
