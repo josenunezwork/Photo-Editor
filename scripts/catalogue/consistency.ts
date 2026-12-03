@@ -11,7 +11,7 @@ import { measureToneQuantiles, toneLuminanceDiffers } from '@/lib/marketplace/to
 import { TONE_KEPT_FOLDER_UNVERIFIED } from '@/lib/marketplace/toneMatch';
 import type { DecodedSource } from '../marketplaceBatch/decode';
 import type { PresentationSpec } from './spec';
-import { excludeMarkBoxes, paddedMarkBox, pasteConsistencyMarks, planConsistencyMarks, prepareConsistencyMarks, type ConsistencyMark } from './consistencyMarks';
+import { checkConsistencyFrame, MARK_FRAME_REASON, excludeMarkBoxes, paddedMarkBox, pasteConsistencyMarks, planConsistencyMarks, prepareConsistencyMarks, type ConsistencyMark } from './consistencyMarks';
 import { CLIPPED_BACKDROP, TONE_KEPT_NO_PEERS, backdropToneTarget, planBackdropToneCorrection, type ToneScope, type ToneTarget } from './toneMatch';
 
 export const WB_KEPT_NO_REFERENCE = 'White balance unchanged: no neutral source or set reference';
@@ -611,31 +611,11 @@ export function findings(m: Measurement, target: SetTarget, policy: ConsistencyP
   return flags;
 }
 
-export function correct(source: DecodedSource, target: SetTarget, policy: ConsistencyPolicy, matte: CutoutCandidate = cutout(source), measurement = measure(source, matte), backdropTarget?: ToneTarget | null, spec?: PresentationSpec, marks: readonly ConsistencyMark[] = []) {
-  validatePolicy(policy, !!spec);
-  const prepared = marks.length ? prepareConsistencyMarks(source, matte.alpha, marks, matte.sweep?.closedSubject, matte.usable, matte.sweep?.rawSubject) : null;
-  if (prepared?.admitted) {
-    const product = matte.usable || matte.boundsUsable ? alphaBoundingBox(prepared.productAlpha, source, 128) : null;
-    measurement = { ...measurement, subject: product ? { ...measurement.subject, ...subjectGeometry(product, source) } : null };
-  }
+function planConsistencyFrame(source: DecodedSource, policy: ConsistencyPolicy, matte: CutoutCandidate,
+  measurement: Measurement, spec?: PresentationSpec, productAlpha = matte.alpha) {
   const full = matte.usable && measurement.subject !== null;
   const sweep = !full && measurement.subject !== null && (matte.boundsUsable ?? true) ? matte.sweep ?? null : null;
   const plainField = sweep !== null;
-  const backgroundApplied = full || plainField;
-  const frame = measurement.exposureBasis === 'frame';
-  const exposureTarget = frame ? target.frameExposure ?? null : target.exposure;
-  const exposureImages = frame ? target.frameImages ?? 0 : target.images;
-  const balance = measurement.neutralReference && target.whiteBalance !== null
-    && !(target.scope === 'product-groups' && measurement.clippedBackdrop);
-  const bg = measurement.background.rgb.map(v => linear[v]!);
-  const desired = balance ? [2 ** target.whiteBalance![0]!, 1, 2 ** target.whiteBalance![1]!] : [1, 1, 1];
-  const normalizer = bg.reduce((sum, v) => sum + v, 0) / desired.reduce((sum, v) => sum + v, 0);
-  const gains = balance ? bg.map((v, c) => desired[c]! * normalizer / v) : [1, 1, 1];
-  const exposureAvailable = exposureImages >= 2 && measurement.exposure !== null && exposureTarget !== null;
-  const requestedEv = exposureAvailable ? exposureTarget - measurement.exposure! : 0;
-  const limit = frame ? 0.25 : 0.5;
-  const exposureEv = Math.max(-limit, Math.min(limit, requestedEv));
-  const exposureFactor = 2 ** exposureEv;
   const box = measurement.subject?.box ?? { x: 0, y: 0, width: source.width, height: source.height };
 
   let transform = planLayout(box, source, { fill: { min: null, targetMin: 0, targetMax: 1, layoutTarget: measurement.subject ? 1 - 2 * policy.margin : 1 }, exportCanvas: { width: policy.width, height: policy.height } });
@@ -660,11 +640,52 @@ export function correct(source: DecodedSource, target: SetTarget, policy: Consis
   let baseline: BaselineEvidence | undefined;
   if (fraction !== undefined) {
     const clipped = clippedBox(box, source);
-    const contactY = full && !clipped ? measureProductContactY(prepared?.admitted ? prepared.productAlpha : matte.alpha, source, box) : null;
+    const contactY = full && !clipped ? measureProductContactY(productAlpha, source, box) : null;
     const placement = alignApprovedBaseline(transform, fraction, contactY, policy.margin, null, clipped);
     transform = placement.transform;
     baseline = placement.evidence;
   }
+  return { full, sweep, plainField, box, transform, cropped, baseline };
+}
+
+export function correct(source: DecodedSource, target: SetTarget, policy: ConsistencyPolicy, matte: CutoutCandidate = cutout(source), measurement = measure(source, matte), backdropTarget?: ToneTarget | null, spec?: PresentationSpec, marks: readonly ConsistencyMark[] = []) {
+  validatePolicy(policy, !!spec);
+  const originalMeasurement = measurement;
+  const prepared = marks.length ? prepareConsistencyMarks(source, matte.alpha, marks, matte.sweep?.closedSubject, matte.usable, matte.sweep?.rawSubject) : null;
+  if (prepared?.admitted) {
+    const product = matte.usable || matte.boundsUsable ? alphaBoundingBox(prepared.productAlpha, source, 128) : null;
+    measurement = { ...measurement, subject: product ? { ...measurement.subject, ...subjectGeometry(product, source) } : null };
+  }
+  let framing = planConsistencyFrame(source, policy, matte, measurement, spec, prepared?.admitted ? prepared.productAlpha : matte.alpha);
+  if (prepared?.admitted) {
+    const originalFrame = planConsistencyFrame(source, policy, matte, originalMeasurement, spec);
+    const check = checkConsistencyFrame(source, matte, prepared, originalFrame.transform, framing.transform, originalMeasurement.background.rgb);
+    for (const item of prepared.evidence) item.frameCheck = check;
+    if (check.newlyClippedPixels > 0) {
+      framing = originalFrame;
+      measurement = originalMeasurement;
+      prepared.admitted = false;
+      for (const item of prepared.evidence) {
+        item.outcome = 'clips-content'; item.applied = false; item.reason = MARK_FRAME_REASON;
+      }
+    }
+  }
+  const { full, sweep, plainField, box, transform, cropped, baseline } = framing;
+  const backgroundApplied = full || plainField;
+  const frame = measurement.exposureBasis === 'frame';
+  const exposureTarget = frame ? target.frameExposure ?? null : target.exposure;
+  const exposureImages = frame ? target.frameImages ?? 0 : target.images;
+  const balance = measurement.neutralReference && target.whiteBalance !== null
+    && !(target.scope === 'product-groups' && measurement.clippedBackdrop);
+  const bg = measurement.background.rgb.map(v => linear[v]!);
+  const desired = balance ? [2 ** target.whiteBalance![0]!, 1, 2 ** target.whiteBalance![1]!] : [1, 1, 1];
+  const normalizer = bg.reduce((sum, v) => sum + v, 0) / desired.reduce((sum, v) => sum + v, 0);
+  const gains = balance ? bg.map((v, c) => desired[c]! * normalizer / v) : [1, 1, 1];
+  const exposureAvailable = exposureImages >= 2 && measurement.exposure !== null && exposureTarget !== null;
+  const requestedEv = exposureAvailable ? exposureTarget - measurement.exposure! : 0;
+  const limit = frame ? 0.25 : 0.5;
+  const exposureEv = Math.max(-limit, Math.min(limit, requestedEv));
+  const exposureFactor = 2 ** exposureEv;
   const placeMarks = prepared ? planConsistencyMarks(prepared, transform, !cropped) : false;
   const heroBackground = full && spec ? parseHexBackgroundColor(spec.background) : null;
   const alpha = full ? (placeMarks ? matte.alpha.slice() : matte.alpha) : Uint8Array.from({ length: source.width * source.height }, (_, i) => source.rgba[i * 4 + 3]!);
@@ -675,7 +696,7 @@ export function correct(source: DecodedSource, target: SetTarget, policy: Consis
   const backdropScale = 2 ** (backdropTone?.exposureEv ?? 0);
   let clippedChannels = 0;
 
-  if (plainField) {
+  if (sweep) {
     const { width, height, rgba } = source;
     const { gw, grid, x0T, x1T, fxT, y0T, y1T, fyT, cleanSweep, sweepShadow, dist3, noiseSigma, sweepThreshold, touchesBorder } = sweep;
     const deadband = Math.max(2.5, Math.min(5, noiseSigma * 1.5));
@@ -823,7 +844,7 @@ export function correct(source: DecodedSource, target: SetTarget, policy: Consis
   }, false) : null;
   const image = renderedHero ? { rgba: renderedHero.rgba, alpha: renderedHero.alpha, size: transform.canvas }
     : empty ? null : resampleComposite({ foreground: { ...source, data: foreground }, alpha: Float32Array.from(alpha, v => v / 255), transform });
-  const analysisSource = plainField ? sweep.analysisAlpha : placeMarks && prepared ? prepared.productAlpha : null;
+  const analysisSource = sweep ? sweep.analysisAlpha : placeMarks && prepared ? prepared.productAlpha : null;
   const analysisAlpha = empty || !analysisSource ? null
     : Uint8Array.from(resampleComposite({ foreground: { ...source, data: foreground }, alpha: Float32Array.from(placeMarks ? excludeMarkBoxes(analysisSource, source, marks.map(mark => mark.box)) : analysisSource, v => v / 255), transform }).alpha, v => Math.round(v * 255));
   const padding = !backgroundApplied && measurement.background.uniformFraction >= 0.85

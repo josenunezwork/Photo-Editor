@@ -315,7 +315,8 @@ describe('native vendor marks in catalogue Fix', () => {
     expect(result.withheld).toContain('vendor mark framing would clip non-mark content: baseline frame kept for review');
     expect(result.operations.transform).toEqual(baseline.operations.transform);
     expect(pngHash(result)).toBe(pngHash(baseline));
-    expect(result.marks?.[0]).toMatchObject({ applied: false, outcome: 'clips-content' });
+    expect(result.marks?.[0]).toMatchObject({ applied: false, outcome: 'clips-content', frameCheck: { newlyClippedPixels: 120 } });
+    expect(result.marks?.[0]?.frameCheck?.checkedPixels).toBeGreaterThan(120);
   });
 
   it('centres a 600px sweep product and preserves every native ink byte', () => {
@@ -533,4 +534,61 @@ it('allows real frame-clipped mark fringe when an exterior fill remains', async 
   source.rgba.set([251, 251, 251, 255], (575 * 600 + 489) * 4);
   const matte = cutout(source);
   expect(prepareConsistencyMarks(source, matte.alpha, [mark], matte.sweep?.closedSubject, matte.usable, matte.sweep?.rawSubject).admitted).toBe(true);
+});
+
+
+describe('non-mark foreground frame containment', () => {
+  it('checks every edge, fractional clipping, partial baseline visibility and low-alpha content', async () => {
+    const { checkConsistencyFrame, prepareConsistencyMarks } = await import('./consistencyMarks');
+    const source = markedPlate(), matte = cutout(source);
+    const prepared = prepareConsistencyMarks(source, matte.alpha, [testMark], matte.sweep?.closedSubject, false, matte.sweep?.rawSubject);
+    expect(prepared.admitted).toBe(true);
+    const transform = (translateX = 0, translateY = 0) => ({ scale: 1, translateX, translateY,
+      canvas: { width: 600, height: 600 }, mode: 'centre' as const, placedBox: { left: 180, top: 180, right: 420, bottom: 420 } });
+    let reached = 0;
+    for (const [x, y, tx, ty] of [[0, 300, -0.01, 0], [599, 300, 0.01, 0], [300, 0, 0, -0.01], [300, 599, 0, 0.01]]) {
+      const alpha = new Uint8Array(600 * 600); alpha[y! * 600 + x!] = 1;
+      const evidence = checkConsistencyFrame(source, { alpha, usable: true }, prepared, transform(), transform(tx, ty), [255, 255, 255]);
+      expect(evidence).toEqual({ checkedPixels: 1, newlyClippedPixels: 1 }); reached++;
+    }
+    const alpha = new Uint8Array(600 * 600); alpha[300 * 600] = 255;
+    expect(checkConsistencyFrame(source, { alpha, usable: true }, prepared, transform(-0.5), transform(-0.75), [255, 255, 255]))
+      .toEqual({ checkedPixels: 1, newlyClippedPixels: 1 }); reached++;
+    expect(checkConsistencyFrame(source, { alpha, usable: true }, prepared, transform(-1), transform(-2), [255, 255, 255]))
+      .toEqual({ checkedPixels: 0, newlyClippedPixels: 0 }); reached++;
+    expect(checkConsistencyFrame(source, { alpha, usable: true }, prepared, transform(-0.5), transform(-0.25), [255, 255, 255]))
+      .toEqual({ checkedPixels: 1, newlyClippedPixels: 0 }); reached++;
+    alpha.fill(0); alpha[550 * 600 + 470] = 255;
+    expect(checkConsistencyFrame(source, { alpha, usable: true }, prepared, transform(), transform(200), [255, 255, 255]))
+      .toEqual({ checkedPixels: 0, newlyClippedPixels: 0 }); reached++;
+    expect(reached).toBe(8);
+  });
+
+  it('distinguishes uncleaned foreground from uncertain sweep field pixels', async () => {
+    const { checkConsistencyFrame, prepareConsistencyMarks } = await import('./consistencyMarks');
+    const source = markedPlate(), matte = cutout(source);
+    const prepared = prepareConsistencyMarks(source, matte.alpha, [testMark], matte.sweep?.closedSubject, false, matte.sweep?.rawSubject);
+    const alpha = new Uint8Array(600 * 600), rawSubject = alpha.slice(); alpha[300 * 600 + 599] = 64;
+    const before = { scale: 1, translateX: 0, translateY: 0, canvas: { width: 600, height: 600 }, mode: 'centre' as const,
+      placedBox: { left: 180, top: 180, right: 420, bottom: 420 } };
+    const sweep = { alpha, usable: false, sweep: { rawSubject } }, after = { ...before, translateX: 0.01 };
+    expect(checkConsistencyFrame(source, sweep, prepared, before, after, [255, 255, 255]))
+      .toEqual({ checkedPixels: 0, newlyClippedPixels: 0 });
+    rawSubject[300 * 600 + 599] = 255;
+    expect(checkConsistencyFrame(source, sweep, prepared, before, after, [255, 255, 255]))
+      .toEqual({ checkedPixels: 1, newlyClippedPixels: 1 });
+  });
+
+  it('protects retained bounds-route content even when the cleaned alpha omits it', async () => {
+    const { checkConsistencyFrame, prepareConsistencyMarks } = await import('./consistencyMarks');
+    const source = markedPlate(), matte = cutout(source);
+    const prepared = prepareConsistencyMarks(source, matte.alpha, [testMark], matte.sweep?.closedSubject, false, matte.sweep?.rawSubject);
+    source.rgba.set([200, 200, 200, 255], (300 * 600 + 599) * 4);
+    const before = { scale: 1, translateX: 0, translateY: 0, canvas: { width: 600, height: 600 }, mode: 'centre' as const,
+      placedBox: { left: 180, top: 180, right: 420, bottom: 420 } };
+    const result = checkConsistencyFrame(source, { alpha: new Uint8Array(600 * 600), usable: false }, prepared, before,
+      { ...before, translateX: 0.01 }, [255, 255, 255]);
+    expect(result.checkedPixels).toBe(57601);
+    expect(result.newlyClippedPixels).toBe(1);
+  });
 });

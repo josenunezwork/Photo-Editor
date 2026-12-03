@@ -397,7 +397,7 @@ it('triages detached side-content clipping from the actual worker and retains ba
     const triage = JSON.parse(await readFile(join(out, 'triage.json'), 'utf8'));
     for (const row of manifest.rows) {
       expect(row.withheld).toContain('vendor mark framing would clip non-mark content: baseline frame kept for review');
-      expect(row.marks[0]).toMatchObject({ applied: false, outcome: 'clips-content' });
+      expect(row.marks[0]).toMatchObject({ applied: false, outcome: 'clips-content', frameCheck: { newlyClippedPixels: 120 } });
       expect(triage.rows.find((item: { photo: string }) => item.photo === row.path).status).toBe('review');
     }
     for (const [work] of request.mock.calls) {

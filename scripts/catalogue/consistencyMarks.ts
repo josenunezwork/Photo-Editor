@@ -2,10 +2,11 @@ import { findBrandMark, proposeDetachedCornerMarks, type BrandMarkBox, type Bran
 import { alphaBoundingBox, type LayoutTransform } from '@/lib/marketplace/layout';
 import { labelComponents } from '@/lib/marketplace/morphology';
 
-export const CONSISTENCY_MARK_POLICY = 'native-corner-marks-v1';
+export const CONSISTENCY_MARK_POLICY = 'native-corner-marks-v2';
+export const MARK_FRAME_REASON = 'vendor mark framing would clip non-mark content: baseline frame kept for review';
 export const MARK_TOUCH_REASON = 'vendor mark touches product: kept in frame for review';
 export const MARK_PLACEMENT_PREFIX = 'vendor mark cannot stay at source scale: ';
-export const isConsistencyMarkReason = (reason: string): boolean => reason === MARK_TOUCH_REASON || reason.startsWith(MARK_PLACEMENT_PREFIX);
+export const isConsistencyMarkReason = (reason: string): boolean => reason === MARK_FRAME_REASON || reason === MARK_TOUCH_REASON || reason.startsWith(MARK_PLACEMENT_PREFIX);
 export interface ConsistencyMark {
   readonly box: BrandMarkBox;
   readonly corner: BrandMarkCorner;
@@ -15,7 +16,7 @@ export interface ConsistencyMark {
   readonly ink?: Uint8Array;
   readonly unsafe?: boolean;
 }
-type Placement = 'withheld' | 'placed' | 'touches-product' | 'does-not-fit' | 'overlaps-product' | 'full-frame-resample';
+type Placement = 'withheld' | 'placed' | 'touches-product' | 'does-not-fit' | 'overlaps-product' | 'full-frame-resample' | 'clips-content';
 export interface ConsistencyMarkEvidence {
   box: BrandMarkBox;
   paddedBox: BrandMarkBox;
@@ -29,6 +30,7 @@ export interface ConsistencyMarkEvidence {
   applied: boolean;
   reason: string | null;
   diagnostic?: string;
+  frameCheck?: { checkedPixels: number; newlyClippedPixels: number };
 }
 export interface PreparedConsistencyMarks {
   marks: readonly ConsistencyMark[];
@@ -199,4 +201,38 @@ export function pasteConsistencyMarks(rgba: Uint8Array, width: number, prepared:
       if (layer[from + 3]) rgba.set(layer.subarray(from, from + 4), to);
     }
   }
+}
+
+
+/** Compare visible pixel footprints before component cleanup can discard detached captions or parts. */
+export function checkConsistencyFrame(source: BrandMarkRaster,
+  matte: { alpha: Uint8Array; usable: boolean; sweep?: { rawSubject?: Uint8Array } | null },
+  prepared: PreparedConsistencyMarks, baseline: LayoutTransform, candidate: LayoutTransform, backgroundRgb: readonly number[],
+): { checkedPixels: number; newlyClippedPixels: number } {
+  const visible = (t: LayoutTransform) => ({ left: -t.translateX / t.scale, top: -t.translateY / t.scale,
+    right: (t.canvas.width - t.translateX) / t.scale, bottom: (t.canvas.height - t.translateY) / t.scale });
+  const before = visible(baseline), after = visible(candidate);
+  let checkedPixels = 0, newlyClippedPixels = 0;
+  const raw = matte.sweep?.rawSubject;
+  for (let y = 0; y < source.height; y++) for (let x = 0; x < source.width; x++) {
+    const i = y * source.width + x;
+    if (!source.rgba[i * 4 + 3]) continue;
+    const p = i * 4;
+    // Sweep analysis alpha also includes uncertain field/shadow pixels; rawSubject retains detached foreground before cleanup.
+    const retained = raw ? raw[i] : matte.alpha[i]
+      || (!matte.usable && Math.max(Math.abs(source.rgba[p]! - backgroundRgb[0]!),
+        Math.abs(source.rgba[p + 1]! - backgroundRgb[1]!), Math.abs(source.rgba[p + 2]! - backgroundRgb[2]!)) > 3);
+    if (!retained) continue;
+    let markPixel = false;
+    for (const { paddedBox: b } of prepared.evidence) {
+      if (x >= b.x && x < b.x + b.width && y >= b.y && y < b.y + b.height) { markPixel = true; break; }
+    }
+    if (markPixel) continue;
+    const left = Math.max(x, before.left), top = Math.max(y, before.top);
+    const right = Math.min(x + 1, before.right), bottom = Math.min(y + 1, before.bottom);
+    if (left >= right || top >= bottom) continue;
+    checkedPixels++;
+    if (left < after.left || top < after.top || right > after.right || bottom > after.bottom) newlyClippedPixels++;
+  }
+  return { checkedPixels, newlyClippedPixels };
 }
