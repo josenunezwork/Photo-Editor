@@ -1,0 +1,38 @@
+{
+  "firstDraftMs": 9893,
+  "finalMs": 24037,
+  "totalMs": 24403,
+  "finalPhase": "ready",
+  "terminalReason": "accepted",
+  "plannerProvider": "codex-cli",
+  "plannerModel": "gpt-6.2-sol",
+  "criticProvider": "codex-cli",
+  "criticModel": "gpt-6.2-sol",
+  "imageProvider": "openai",
+  "imageModel": "gpt-image-2.6-sunburst",
+  "paidImageCalls": 0,
+  "settledImageMicros": 0,
+  "heldImageMicros": 0,
+  "modelCalls": 3,
+  "layerProgramKeep": "published",
+  "layerProgramProgrammaticKeep": "published",
+  "error": null,
+  "job": "30e132def9c4405ea3aed7db254410ae",
+  "sourceRevision": "12f62c88d731e0a52229ad8e5d7f49adc4eaf227",
+  "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/p02keep/p02keep-live",
+  "guardHits": {
+    "emptyEditAreaHits": 0,
+    "protectScopeHits": 0,
+    "phase": "ready"
+  },
+  "ledger": {
+    "budgetMicros": 500000,
+    "settledMicros": 0,
+    "heldMicros": 0,
+    "entries": []
+  },
+  "humanKeepAttempted": false,
+  "visualVerdict": "Subtle smoothing; visible residual blockiness and stair-step seams. No full restoration or causal quality-gain claim.",
+  "qualityImageSize": "1000 x 1000; named saved real P02 photo, no 12 MP qualification",
+  "rawProgressiveFrameCaptured": false
+}

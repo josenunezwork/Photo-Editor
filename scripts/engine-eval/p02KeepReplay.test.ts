@@ -25,6 +25,7 @@ function readDevelopmentFile(path: string) {
 for (const [archive, turn, empty] of [
   ['census5/census5-bdaa4cb97', 4, false],
   ['census6/census6-c3a0db04f', 3, true],
+  ['p02keep/p02keep-live', 1, false],
 ] as const) {
   it(`checks saved P02 publication and progressive parity from ${archive}`, async context => {
     const root = join(homedir(), '.gimpshop-tools/paid-receipts', archive, 'eval/runs/P02');
@@ -83,6 +84,25 @@ for (const [archive, turn, empty] of [
     expect(resolveMatte).toHaveBeenCalled();
     expect(partials.at(-1)).toBe(digest(execution.raster.data));
     expect(digest(kept.after.data)).toBe(digest(execution.raster.data));
+    if (archive === 'p02keep/p02keep-live') {
+      const savedKeep = PNG.sync.read(read('result.png'));
+      const receipt = JSON.parse(readDevelopmentFile(`${root}.json`).toString()) as {
+        capturedReplay: { mattes: { layerId: string; roi: { x: number; y: number; width: number; height: number } }[] };
+      };
+      // Publication masks retain live adjustment refinements that the atlas alone does not record.
+      const capturedSteps = operation.programSteps!.map(step => {
+        if (step.kind !== 'adjust') return step;
+        const saved = receipt.capturedReplay.mattes.find(entry => entry.layerId === step.adjustment.id)!;
+        const png = PNG.sync.read(read(`mattes/${saved.layerId}.png`));
+        const mask = new Uint8Array(png.width * png.height);
+        for (let i = 0; i < mask.length; i++) mask[i] = png.data[i * 4]!;
+        return { ...step, adjustment: { ...step.adjustment, roi: saved.roi, mask } };
+      });
+      const nativeDigest = digest(renderLayerProgramPublication(source, capturedSteps).after.data);
+      expect(nativeDigest).toBe(digest(savedKeep.data));
+      console.info('P02_RETAINED_NATIVE', JSON.stringify({ steps: capturedSteps.length, nativeDigest,
+        savedKeepDigest: digest(savedKeep.data) }));
+    }
     if (empty) {
       expect(digest(masks.get('locker-front')!)).toBe(digest(masks.get('fine-markings')!));
       expect(digest(execution.raster.data)).toBe(digest(source.data));

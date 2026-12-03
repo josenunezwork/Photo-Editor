@@ -1,4 +1,4 @@
-BLOCKED live check pending
+READY 2110d6f4e
 
 ## Pre-mortem (written before code or runs)
 
@@ -76,13 +76,13 @@ The supplied 54-program identity bank was not located via explicit known prepare
 
 Item 12 caught a real design hazard during development: classifying the empty target as `about: where` invoked automatic ring expansion and fabricated a changed draft. The controller regression exposed it; the committed change uses effect repair and never takes that expansion path. Item 2 also mattered: source/atlas/program replay disproved the assumed improved preview; no pixels were recovered by the fix.
 
-No held-out directory was listed or read. No paid call has run in this turn. No photo-derived file is committed. No ADR, changelog, PLAN, pin, lint, build or full landing gate was produced. No source/spec file remains knowingly broken; the generic unsupported-request banner still suggests text/image tools even for this empty adjustment, a separate existing copy issue.
+No held-out directory was listed or read. At the offline gate no paid call had run; the subsequent live receipt below settles image spend at zero. No photo-derived file is committed. No ADR, changelog, PLAN, pin, lint, build or full landing gate was produced. No source/spec file remains knowingly broken; the generic unsupported-request banner still suggests text/image tools even for this empty adjustment, a separate existing copy issue.
 
 ## Live handoff
 
 One P02 default-route request, hard cap $0.50 enforced by the existing evaluator reservation ledger, no altered hold or retry policy. Planner/critic use the same `codex-cli/gpt-6.2-sol` route as census6; OpenAI image service remains available by the shipping default. The observer records empty-area guard hits without changing routing. This one request is a routing/Keep smoke, not a statistical quality experiment; no confidence interval or quality gain is asserted.
 
-The scheduler command pins the final receipt commit and calls `.tmp/p02keep/benchmark.sh` directly. Its exit trap copies the entire output/raw responses to `~/.gimpshop-tools/paid-receipts/p02keep/p02keep-live/` with `cp -cR`. Final READY/BLOCKED awaits that result and review; this report intentionally remains BLOCKED meanwhile.
+The scheduler command pins the final receipt commit and calls `.tmp/p02keep/benchmark.sh` directly. Its exit trap copies the entire output/raw responses to `~/.gimpshop-tools/paid-receipts/p02keep/p02keep-live/` with `cp -cR`. The subsequent result and review are recorded below; the launch was initially held pending that evidence.
 
 
 Initial scheduler job `18ca45d92e6a4e33bd9e9a528d67093c` exited 2 at the clean pinned-worktree check because submission supplied the wrong full revision. No output bundle was created, and neither the keys launcher nor provider execution was reached; the corrected submission reads HEAD directly from Git. This is a launcher correction, not a second live request.
@@ -105,3 +105,20 @@ The final 1440 x 900 browser check uses the actual panel/controller with a count
 Decisions: preserve legitimate large protection by requiring complete target consumption in addition to high scope overlap. Retry identification within the existing authority-preserving protect repair rather than changing the requested operation or widening its permitted area.
 
 The upstream guard was deliberately disabled after the full run: the saved census6 assertion and four repair-path cases failed (5 failed / 2 passed). Restoring the exact bytes returned all seven selected cases to passing; packing again passes 11 tests with 14 excluded by its filter. These checks ablate upstream retry independently of the original downstream empty-output safeguard.
+
+
+## Final live result and acceptance scope
+
+**READY for integration of the empty-protect retry and empty-output safeguard.** Product commits are `ace2920c1` and `2110d6f4e`; the live source revision is `12f62c88d731e0a52229ad8e5d7f49adc4eaf227`. Only replay tests and receipts changed after that live source.
+
+Scheduler job `30e132def9c4405ea3aed7db254410ae` exited 0. One fresh P02 default-route request reached ready/accepted; programmatic Keep published and the evaluator saved the native result. The evaluator did not need a separate human Keep attempt (that path is covered by the native controller tests). First progressive draft: **9.893 s**, final ready: **24.037 s**, total: **24.403 s**. Three subscription model turns; **zero image calls, $0 settled, $0 held**, $0.50 ledger cap. The engine and both private browser server ports are closed.
+
+The new plan used clarity plus Gaussian blur and no protect query. Consequently **emptyEditAreaHits=0 and protectScopeHits=0**. This live check proves default-route delivery and publication, not live activation of the repaired case or a causal quality gain. Saved census6 replay and the guard ablations exercise the repaired case; saved census5 is the unchanged control.
+
+The selected candidate and native Keep are byte-identical (RGBA SHA-256 `2c72709449778e6de631bacaa919a6bde0e3844ee1b935568c41e0620569fcbf`) and differ from the source at **72,352 of 1,000,000 pixels**. The third explicit saved-program test now independently reconstructs native Keep from the captured adjustment masks and matches that same hash. Its ordinary program/atlas replay has internally identical progressive/preview/native pixels, but differs from the live output because the atlas alone does not record the retained adjustment mask refinements. An initial assertion treating atlas-only replay as the complete live publication failed; replay was corrected to use the actual captured publication masks. No production code was changed to make that comparison pass. The live progressive frame itself was not archived; progressive-to-Keep parity is asserted in offline execution and repaired-flow tests, not falsely claimed from a missing live frame.
+
+Whole-image and exact 410 x 380 crop inspection show subtle smoothing with residual blockiness and stepped seams. Framing and visible door/lock structure remain recognizable. This is not a full restoration claim, a rubric score or a statistically measured gain. Only the explicitly named saved real 1000 x 1000 P02 image was used; no 12 MP image-quality qualification or held-out inspection was performed.
+
+Permanent archive: `~/.gimpshop-tools/paid-receipts/p02keep/p02keep-live/`. The raw engine journal and reservations are retained separately at `engine-56042/`; comparison image is `live-source-left-keep-right.png` (source left, Keep right), alongside the browser screenshots. All were retained outside Git, and the benchmark archive was copied with `cp -cR` and compared byte-for-byte by its exit trap. The final numeric receipts are `live-summary.json` and `live-pixel-receipt.json`. No provider image reply exists because no image call occurred.
+
+Final additional replay: **3/3 passed**; scripts typecheck rerun after adding the captured-live case. No existing specification needs repair. The integrator still owns lint, pins, build and landing gates, the forbidden fixture-walking tests, and broader identity/quality qualification. No push was performed.
