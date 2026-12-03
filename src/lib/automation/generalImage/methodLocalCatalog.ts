@@ -122,6 +122,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/selection/subjectMask.ts',
   'src/lib/selection/subjectMattePreparation.ts',
   'src/lib/selection/subjectBackgroundFill.ts',
+  'src/lib/selection/groundedContactShadow.ts',
   'src/tools/select/fuzzy.ts',
   'src/lib/marketplace/layout.ts',
   'src/lib/marketplace/brandMarks.ts',
@@ -151,8 +152,8 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/engine/ops/registry.ts',
   'src/engine/ops/presets.ts',
 ] as const;
-// A catalogue retry can render a saved Look at native scale on the requested canvas after an enlargement-only hold.
-export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = '1f7a2fe814c03610d4385c44db29760ec3cd667005aa33ddb39dc01386d06973';
+// Saved Looks bind the per-support shadow renderer so older shadow proofs require fresh qualification.
+export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = '1dd685ad40a3887b15d757c81fd347ec7a68b1946c2fea5a6c8138405a8b4afb';
 const LEGACY_IMPLEMENTATION_DIGEST = 'a67441a9fa44cdf9e23867eec8d1cf1ac85ffff0b5dbcdd0ee4fa5862f1cb679';
 const LEGACY_REFERENCE_TONE_DESCRIPTION = 'Frozen comparable-product or neutral-reference target, source-bound evidence, bounded EV and native effect nodes.';
 const LEGACY_SHADOW_DESCRIPTION = 'Retain grounded contact shadow or remove it; no invented shadow.';

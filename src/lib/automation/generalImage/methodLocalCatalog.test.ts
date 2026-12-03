@@ -136,11 +136,7 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
     qualified: 'af1ee0e0afecfa20a299daf28f27ec2907d289e355ff47f74b2f5594b87732eb',
     equivalent: '58748614b859c81878c9b56bf11b7346061dbc81827f103a2fbc8933ae8d766f',
   }],
-  ['src/lib/selection/subjectBackgroundFill.ts', {
-    // Opaque interior preservation and attached cast-shadow compositing are opt-in; saved Look framing is unchanged.
-    qualified: 'fb367664ce7d0ecee2e2c9bde4afc736917eb07481294fd30f82eebd0cc71938',
-    equivalent: '502f09d2a59edb125286eb07b6d754b11d9f1beed28f9cd08d87e22e88817545',
-  }],
+
   ['src/lib/automation/generalImage/methodLocalFraming.ts', {
     // Baseline approval and proved outline clearance preserve the qualified default framing path.
     qualified: '52cfc3208a08c41d3e065fe9834a0a878c6e0eecfdd5b4ba6c864d714c2491fa',
@@ -184,6 +180,7 @@ const digestFile = async (file: string) => createHash('sha256').update(await rea
 
 describe('installed local helper and check identities', () => {
   it('binds capability digests to the actual source algorithms, so stale proofs cannot survive helper changes', async () => {
+    expect(LOCAL_METHOD_IMPLEMENTATION_FILES).toContain('src/lib/selection/groundedContactShadow.ts');
     for (const [file, digest] of additionalPinnedSources) expect(await digestFile(file), file).toBe(digest);
     const files = await Promise.all(LOCAL_METHOD_IMPLEMENTATION_FILES.map(async file => {
       const actual = await digestFile(file);
@@ -199,6 +196,7 @@ describe('installed local helper and check identities', () => {
   });
 
   it.each([
+    { runner: 'pre-grounded contact shadow', implementationDigest: '1f7a2fe814c03610d4385c44db29760ec3cd667005aa33ddb39dc01386d06973', op: 'shadow' },
     { runner: 'pre-recovery SAM', implementationDigest: '9677061fe691fbf8d7b8e990aa688b10c7da5b9cebcf7f5c4d3b106368128ec1', op: 'subject-evidence' },
     { runner: 'earlier logo clearance', implementationDigest: 'ae75d6b0d4a8eee96c71361ff098a02cc8d770376e70714d6e82bfef0ede8c56', op: 'frame-subject' },
     { runner: 'earlier encoded-mark verdict', implementationDigest: 'a1a3831aa0719d3111000eba3b1f782e2fedc105339fe589319c6e1101a91453', op: 'frame-subject' },

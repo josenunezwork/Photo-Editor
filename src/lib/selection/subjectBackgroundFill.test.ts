@@ -8,10 +8,13 @@ import { askSetFrameLayout } from '@/lib/automation/generalImage/methodLocalFram
 import { renderLocalBackground } from '@/lib/automation/generalImage/methodLocalPixels';
 import { deriveLocalSubjectEvidence, localMethodWorkingSource, STUDIO_GLASS_SUBJECT_ROUTE } from '@/lib/automation/generalImage/methodLocalSubject';
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
+import { labelComponents } from '@/lib/marketplace/morphology';
+import { traceAlphaBaseSupports } from './groundedContactShadow';
 import { estimateStudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
 import { nearestBackgroundColourLabel, resolveBackgroundColourName } from './subjectBackgroundColours';
 import {
   addSubjectContactShadow,
+  buildRebuiltShadowField,
   extractGroundedContactShadowAlpha8,
   tightenSubjectEdgeSpill,
   upsampleAlpha8Bilinear,
@@ -588,4 +591,213 @@ describe('subjectBackgroundFill', () => {
       }
     }
   }, 30_000);
+});
+
+
+describe('per-foot rebuilt contact', () => {
+  it('grounds all perspective feet without shadow across their raised rail', () => {
+    const width = 440, height = 500;
+    const alpha = new Uint8Array(width * height);
+    const rgba = new Uint8Array(width * height * 4).fill(255);
+    const feet = [[50, 70, 440], [150, 170, 425], [250, 270, 405], [350, 370, 390]];
+    for (let y = 40; y <= 440; y++) for (let x = 50; x < 370; x++) {
+      if (y <= 340 || feet.some(([left, right, bottom]) => x >= left! && x < right! && y <= bottom!)) {
+        alpha[y * width + x] = 255;
+        rgba.set([70, 90, 110, 255], (y * width + x) * 4);
+      }
+    }
+    const result = addSubjectContactShadow(width, height, rgba, alpha, 1);
+    for (const [left, right, bottom] of feet) {
+      let contact = 0;
+      for (let y = bottom! + 1; y <= bottom! + 5; y++) for (let x = left!; x < right!; x++) {
+        if (result[(y * width + x) * 4]! < 255) contact++;
+      }
+      expect(contact, `foot at ${left}`).toBeGreaterThan(0);
+    }
+    let productWrites = 0, gapWrites = 0;
+    for (let i = 0; i < alpha.length; i++) {
+      const changed = result[i * 4] !== rgba[i * 4];
+      if (alpha[i] === 255 && changed) productWrites++;
+      const x = i % width;
+      if (changed && feet.every(([left, right]) => x < left! - 20 || x >= right! + 20)) gapWrites++;
+    }
+    expect(productWrites).toBe(0);
+    expect(gapWrites).toBe(0);
+  });
+});
+
+describe('per-foot rebuilt contact boundaries', () => {
+  const legged = (width: number, height: number, feet: readonly (readonly [number, number, number])[], railBottom: number,
+    footBottomAt: (foot: readonly [number, number, number], x: number) => number = foot => foot[2]) => {
+    const alpha = new Float32Array(width * height);
+    const left = feet[0]![0], right = feet[feet.length - 1]![1];
+    for (let x = left; x < right; x++) {
+      const foot = feet.find(([a, z]) => x >= a && x < z);
+      const bottom = foot ? footBottomAt(foot, x) : railBottom;
+      for (let y = 40; y <= bottom; y++) alpha[y * width + x] = 1;
+    }
+    return alpha;
+  };
+
+  it('keeps the floor midway between close feet clear', () => {
+    const width = 300, height = 500;
+    const feet = [[60, 80, 440], [110, 130, 440], [160, 180, 440]] as const;
+    const alpha = legged(width, height, feet, 400);
+    const stats = { multiSupportComponents: 0 };
+    const field = buildRebuiltShadowField(alpha, width, height, 1, true, stats);
+    expect(stats.multiSupportComponents).toBe(1);
+    for (const middle of [95, 145]) {
+      for (let y = 0; y < height; y++) expect(field[y * width + middle], `x ${middle} y ${y}`).toBe(0);
+    }
+  });
+
+  it('lays the shadow beside a rounded foot on the floor, not up its side', () => {
+    const width = 440, height = 500;
+    const feet = [[50, 70, 440], [150, 170, 425], [250, 270, 405], [350, 370, 390]] as const;
+    // Each foot is lowest at its centre and rises seven pixels toward its edges, as a turned or receding foot does.
+    const alpha = legged(width, height, feet, 340, ([a, z, bottom], x) => bottom - Math.round(7 * Math.abs(x + 0.5 - (a + z) / 2) / ((z - a) / 2)));
+    const stats = { multiSupportComponents: 0 };
+    const field = buildRebuiltShadowField(alpha, width, height, 1, true, stats);
+    expect(stats.multiSupportComponents).toBe(1);
+    let raised = 0;
+    for (const [a, z, bottom] of feet) {
+      for (let x = 0; x < width; x++) {
+        if (x >= a && x < z) continue;
+        const nearest = feet.reduce((best, foot) => Math.min(best, Math.abs(x - foot[0]), Math.abs(x - (foot[1] - 1))), Infinity);
+        if (nearest !== Math.min(Math.abs(x - a), Math.abs(x - (z - 1)))) continue;
+        for (let y = 0; y < bottom - 3; y++) if (field[y * width + x]! > 0) raised++;
+      }
+    }
+    expect(raised).toBe(0);
+  });
+
+  it('gives a detached part beside the feet the shadow it has on its own', () => {
+    const width = 440, height = 500;
+    const feet = [[50, 70, 440], [150, 170, 425], [250, 270, 405], [350, 370, 390]] as const;
+    const base = legged(width, height, feet, 340);
+    // A separate cabinet standing just right of the last foot; it is taller, so it is met first in scan order.
+    const block = new Float32Array(width * height);
+    for (let y = 20; y <= 392; y++) for (let x = 375; x < 420; x++) block[y * width + x] = 1;
+    const both = Float32Array.from(base, (value, i) => Math.max(value, block[i]!));
+    const together = buildRebuiltShadowField(both, width, height, 1, true);
+    const alone = buildRebuiltShadowField(block, width, height, 1, true);
+    const legs = buildRebuiltShadowField(base, width, height, 1, true);
+    let overlap = 0;
+    for (let i = 0; i < together.length; i++) {
+      // Each part on its own would also shade where the other part stands; those pixels are product here.
+      if (both[i]! >= 0.5) continue;
+      if (alone[i]! > 0 && legs[i]! > 0) overlap++;
+      expect(together[i], `pixel ${i}`).toBe(Math.max(alone[i]!, legs[i]!));
+    }
+    expect(overlap).toBeGreaterThan(0);
+  });
+});
+
+// Frozen arithmetic from 9726d017c proves that single-support shadows keep their exact pixels.
+function baselineShadowField(
+  alpha: Float32Array,
+  width: number,
+  height: number,
+  shadowStrength = 1,
+  allowNearBottom = false,
+): Float32Array {
+  const peak = Math.max(0.05, Math.min(0.65, 0.26 * (Number.isFinite(shadowStrength) ? shadowStrength : 1)));
+  const n = width * height;
+  const half = new Uint8Array(n);
+  for (let i = 0; i < n; i += 1) if (alpha[i]! >= 0.5) half[i] = 1;
+  const { labels, components } = labelComponents(half, width, height, 8);
+  const darkening = new Float32Array(n);
+  if (components.length === 0) return darkening;
+  const maxPixels = components.reduce((best, part) => Math.max(best, part.pixels), 0);
+  const borderBand = Math.max(8, Math.round(Math.min(width, height) * 0.045));
+  const bottomSkipBand = allowNearBottom ? Math.min(borderBand, 4) : borderBand;
+
+  for (const part of components) {
+    if (part.pixels < maxPixels * 0.02) continue;
+    const bottom = part.box.y + part.box.height - 1;
+    if (bottom >= height - bottomSkipBand) continue;
+    const slabHeight = Math.max(3, Math.round(part.box.height * 0.035));
+    const slabTop = Math.max(part.box.y, bottom - slabHeight);
+    let minCol = width, maxCol = -1;
+    for (let y = slabTop; y <= bottom; y += 1) {
+      for (let x = part.box.x; x < part.box.x + part.box.width; x += 1) {
+        if (labels[y * width + x] === part.id) {
+          if (x < minCol) minCol = x;
+          if (x > maxCol) maxCol = x;
+        }
+      }
+    }
+    if (maxCol < minCol) continue;
+    const soft = Math.max(4, Math.min(48, part.box.height * 0.016));
+    const reachX = Math.ceil(soft * 3.2), reachY = Math.ceil(soft * 2.2);
+    const y0 = Math.max(borderBand, Math.floor(slabTop - soft));
+    const y1 = Math.min(height - 1 - (allowNearBottom ? 0 : borderBand), bottom + reachY);
+    const x0 = Math.max(borderBand, minCol - reachX), x1 = Math.min(width - 1 - borderBand, maxCol + reachX);
+    const cx = (minCol + maxCol) / 2, halfSpan = Math.max(2, (maxCol - minCol) / 2);
+    for (let y = y0; y <= y1; y += 1) {
+      const climb = y < slabTop ? Math.max(0, 1 - (slabTop - y) / soft) : 1;
+      const dy = (y - bottom) / soft;
+      for (let x = x0; x <= x1; x += 1) {
+        const i = y * width + x;
+        if (alpha[i]! >= 0.5) continue;
+        const dx = Math.max(0, Math.abs(x - cx) - halfSpan * 0.85) / (soft * 1.6);
+        const d2 = dx * dx + dy * dy;
+        const val = peak * Math.exp(-0.5 * d2) * climb * (1 - alpha[i]!);
+        if (val > darkening[i]!) darkening[i] = val;
+      }
+    }
+  }
+  return darkening;
+}
+
+
+describe('grounded shadow preservation', () => {
+  it.each(['flush', 'diagonal', 'pedestal'])('keeps the frozen field byte-identical for %s', shape => {
+    const width = 440, height = 500;
+    const alpha = new Float32Array(width * height);
+    for (let x = 50; x < 370; x++) {
+      const bottom = shape === 'diagonal' ? 390 + Math.floor(x / 10) : shape === 'pedestal' && (x < 200 || x >= 220) ? 330 : 440;
+      for (let y = 40; y <= bottom; y++) alpha[y * width + x] = 1;
+    }
+    const stats = { multiSupportComponents: -1 };
+    const result = buildRebuiltShadowField(alpha, width, height, 1, true, stats);
+    expect(stats.multiSupportComponents).toBe(0);
+    expect(new Uint8Array(result.buffer)).toEqual(new Uint8Array(baselineShadowField(alpha, width, height, 1, true).buffer));
+  });
+  it.each([1, 2])('preserves protected product and outside pixels at scale %s', scale => {
+    const width = 440 * scale, height = 500 * scale;
+    const alpha = new Uint8Array(width * height), rgba = new Uint8Array(width * height * 4).fill(255);
+    for (let y = 40 * scale; y <= 440 * scale; y++) for (let x = 50 * scale; x < 370 * scale; x++) {
+      const sx = x / scale, sy = y / scale;
+      const on = sy <= 340 || (sx < 70 && sy <= 440) || (sx >= 150 && sx < 170 && sy <= 425)
+        || (sx >= 250 && sx < 270 && sy <= 405) || (sx >= 350 && sy <= 390);
+      if (on) { alpha[y * width + x] = 255; rgba.set([55, 55, 55, 255], (y * width + x) * 4); }
+    }
+    // Thin protected neighbours touch the feet without turning the raised rail into a plinth.
+    for (let y = 430 * scale; y <= 440 * scale; y++) {
+      alpha[y * width + 70 * scale] = 255;
+      rgba.set([55, 55, 55, 255], (y * width + 70 * scale) * 4);
+    }
+    const trace = traceAlphaBaseSupports(Float32Array.from(alpha, v => v / 255), width, height);
+    expect(trace.multiSupportComponents).toBe(1);
+    const opts = { width, height, rgba, subjectAlpha: alpha, sourceHasStraightAlpha: true, allowNearBottomShadow: true };
+    const replaced = replaceSubjectBackground({ ...opts, shadow: 'rebuild' });
+    const plain = replaceSubjectBackground({ ...opts, shadow: 'none' });
+    const framed = frameSubjectOnBackground({ ...opts, shadow: 'rebuild', targetSize: { width, height }, targetFill: 0.8 });
+    const flat = frameSubjectOnBackground({ ...opts, shadow: 'none', targetSize: { width, height }, targetFill: 0.8 });
+    const ask = addSubjectContactShadow(width, height, rgba, alpha, 1);
+    let productWrites = 0, outsideWrites = 0;
+    for (let i = 0; i < alpha.length; i++) {
+      for (let c = 0; c < 4; c++) {
+        const p = i * 4 + c;
+        if (alpha[i] === 255 && ask[p] !== rgba[p]) productWrites++;
+        if (replaced.alpha[i] === 1 && replaced.rgba[p] !== plain.rgba[p]) productWrites++;
+        if (framed.alpha[i] === 1 && framed.rgba[p] !== flat.rgba[p]) productWrites++;
+        if (!replaced.shadowFootprint[i] && replaced.rgba[p] !== plain.rgba[p]) outsideWrites++;
+        if (!framed.shadowFootprint[i] && framed.rgba[p] !== flat.rgba[p]) outsideWrites++;
+      }
+    }
+    expect(productWrites).toBe(0);
+    expect(outsideWrites).toBe(0);
+  });
 });
