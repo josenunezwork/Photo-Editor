@@ -10,8 +10,12 @@ import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { parseStoredGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
 import type { GimpshopManifest } from '@/lib/project/gimpshop';
 import { handBuiltMethodVersion } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
+import { PROJECT_METHODS_COPY } from '@/ui/projects/project-methods-lazy/projectMethodsCopy';
+import { decodeRgba8Png } from '@/lib/image/pngDecoder';
+import { localMethodFixture } from '@/test/localMethodFixture';
 import { createMethodFile } from './methodCreate';
-import type { MethodRunRow } from './methodRun';
+import { runMethodFiles, type MethodRunRow } from './methodRun';
+import { executeMethodWork } from './methodWorker';
 
 it('authors an installed look with a portable replacement logo using the CLI', async () => {
   const root = await mkdtemp(join(tmpdir(), 'method-create-'));
@@ -19,7 +23,7 @@ it('authors an installed look with a portable replacement logo using the CLI', a
     const logo = join(root, 'logo.png');
     const file = join(root, 'shop.look.json');
     await writeFile(logo, encodeRgba8Png({ width: 8, height: 4, data: new Uint8Array(8 * 4 * 4).fill(255) }));
-    const { stdout } = await promisify(execFile)(process.execPath, [
+    const { stdout, stderr } = await promisify(execFile)(process.execPath, [
       './node_modules/vite-node/vite-node.mjs', 'scripts/method.ts',
       'create', '--file', file, '--name', 'Shop', '--size', '1000x1000', '--margin', '0.12',
       '--shadow', 'remove', '--max-enlargement', '1.5', '--replace-logo', logo,
@@ -36,6 +40,11 @@ it('authors an installed look with a portable replacement logo using the CLI', a
       maxEnlargement: 1.5, whenTooSmall: 'keep-size', keepSizeMinFill: 0.65,
       logos: { policy: 'replace', mark: { width: 8, height: 4, corner: 'top-left', size: 0.16, inset: 0.025 } },
     });
+    // A fully opaque logo keeps the earlier placement, so the Look is the one earlier versions wrote.
+    const mark = invocation.method.artifact.logos?.policy === 'replace' ? invocation.method.artifact.logos.mark : null;
+    expect(mark).not.toHaveProperty('placement');
+    expect(mark).not.toHaveProperty('insetX');
+    expect(stderr.trim().split('\n')).toEqual([expect.stringMatching(/no transparent pixels.*--logo-placement canvas-anchor/)]);
     await expect(createMethodFile({ file, name: 'Other', size: '1000x1000', removeLogo: false })).rejects.toThrow(/EEXIST/);
     expect(await readFile(file, 'utf8')).toBe(bytes);
   } finally {
@@ -54,11 +63,158 @@ it('fails before writing when the look would silently clamp settings or cannot p
     await expect(createMethodFile({ ...options, logoWidth: '0.15' })).rejects.toThrow('require --replace-logo');
     await expect(createMethodFile({ ...options, replacement: logo, removeLogo: true })).rejects.toThrow('Choose');
     await expect(createMethodFile({ ...options, replacement: logo, logoWidth: '0.22' })).rejects.toThrow('will not fit');
+    await expect(createMethodFile({ ...options, logoPlacement: 'canvas-anchor' })).rejects.toThrow('require --replace-logo');
+    await expect(createMethodFile({ ...options, replacement: logo, logoPlacement: 'bogus' })).rejects.toThrow('--logo-placement');
     expect(await readdir(root)).toEqual(['logo.png']);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
 });
+
+type Rgba = readonly [number, number, number, number];
+function paintedPng(width: number, height: number, paint: (x: number, y: number) => Rgba) {
+  const data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) data.set(paint(x, y), (y * width + x) * 4);
+  return encodeRgba8Png({ width, height, data });
+}
+
+/** A logo file with transparent padding around its ink, as exported from most design tools. */
+const paddedTransparentLogo = () => paintedPng(400, 100, (x, y) =>
+  x >= 121 && x < 279 && y >= 30 && y < 70 ? [18, 40, 120, 255] : [0, 0, 0, 0]);
+/** An opaque red badge whose red fill is part of the artwork. */
+const opaqueRedBadge = () => paintedPng(100, 32, (x, y) =>
+  y >= 10 && y < 22 && x >= 14 && x < 86 && (x - 14) % 12 < 8 ? [20, 30, 90, 255] : [210, 32, 32, 255]);
+/** An opaque logo with no single background colour to key out. */
+const unkeyableBadge = () => paintedPng(100, 32, x => x < 50 ? [210, 32, 32, 255] : [32, 32, 210, 255]);
+
+/** Three products on white sharing one corner badge, so the run learns a mark to replace. */
+async function badgedShopFolder(root: string) {
+  const input = join(root, 'badged');
+  await mkdir(input);
+  const w = 600, h = 600;
+  const products = [
+    { name: 'locker-1.png', x: 160, y: 60, pw: 280, ph: 460, rgb: [64, 82, 108] },
+    { name: 'locker-2.png', x: 110, y: 65, pw: 310, ph: 450, rgb: [128, 76, 62] },
+    { name: 'locker-3.png', x: 190, y: 50, pw: 240, ph: 440, rgb: [54, 114, 78] },
+  ] as const;
+  for (const p of products) {
+    await writeFile(join(input, p.name), paintedPng(w, h, (x, y) => {
+      const rx = x - (w - 138), ry = y - (h - 54);
+      if (rx >= 0 && rx < 124 && ry >= 0 && ry < 40) {
+        const border = rx < 3 || rx >= 121 || ry < 3 || ry >= 37;
+        const letter = ry >= 10 && ry < 30 && ((rx >= 14 && rx < 34) || (rx >= 46 && rx < 68) || (rx >= 80 && rx < 106));
+        if (border || letter) return [36, 72, 132, 255];
+      }
+      if (x >= p.x && x < p.x + p.pw && y >= p.y && y < p.y + p.ph) return [p.rgb[0], p.rgb[1], p.rgb[2], 255];
+      return [255, 255, 255, 255];
+    }));
+  }
+  return input;
+}
+
+/** Applies the created Look's logo through the saved-look runner and returns the first 1000 × 1000 result. */
+async function renderCreatedLogo(look: string, input: string, out: string, brandMarks: 'auto' | 'off' = 'auto') {
+  const created = JSON.parse(await readFile(look, 'utf8')) as { artifact: { logos: unknown } };
+  const base = await localMethodFixture();
+  const method = { ...base, artifact: { ...base.artifact,
+    targetProfile: { ...base.artifact.targetProfile, width: 1000, height: 1000 },
+    logos: created.artifact.logos, maxEnlargement: 1.25, whenTooSmall: 'keep-size' as const } };
+  const receipt = await runMethodFiles({ method, input, out, jobs: 1, execute: executeMethodWork, brandMarks });
+  const first = receipt.rows[0]!.outputs.find(output => output.path.endsWith('-result.png'));
+  return { receipt, png: first ? await decodeRgba8Png(await readFile(join(out, first.path))) : null };
+}
+
+/** Horizontal extent of pixels matching `ink` in the bottom-right logo zone of a 1000 × 1000 result. */
+function inkSpan(png: { width: number; data: Uint8Array }, ink: (r: number, g: number, b: number) => boolean) {
+  let minX = Infinity, maxX = -Infinity, count = 0;
+  for (let y = 880; y < 1000; y++) for (let x = 640; x < 1000; x++) {
+    const o = (y * png.width + x) * 4;
+    if (!ink(png.data[o]!, png.data[o + 1]!, png.data[o + 2]!)) continue;
+    count++; minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+  }
+  return { width: count ? maxX - minX + 1 : 0, minX, maxX, count };
+}
+const isNavy = (r: number, g: number, b: number) => b > 70 && b - r > 40 && r < 90;
+const isInk = (r: number, g: number, b: number) => 255 - Math.min(r, g, b) > 16;
+const isRed = (r: number, g: number, b: number) => r > 180 && g < 60 && b < 60;
+
+it('places a padded transparent logo by its ink, so the requested width is the logo width', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'method-create-anchor-'));
+  roots.push(root);
+  const logo = join(root, 'padded.png');
+  await writeFile(logo, paddedTransparentLogo());
+  const input = await badgedShopFolder(root);
+  const base = { name: 'Shop', size: '1000x1000', removeLogo: false, replacement: logo,
+    logoCorner: 'bottom-right', logoWidth: '0.15', logoInset: '0.02' };
+  const anchored = join(root, 'anchored.look.json'), legacy = join(root, 'legacy.look.json');
+  await createMethodFile({ ...base, file: anchored });
+  await createMethodFile({ ...base, file: legacy, logoPlacement: 'legacy' });
+  const anchoredMark = JSON.parse(await readFile(anchored, 'utf8')).artifact.logos.mark;
+  expect(anchoredMark).toMatchObject({ placement: 'canvas-anchor', width: 400, height: 100, size: 0.15 });
+  expect(JSON.parse(await readFile(legacy, 'utf8')).artifact.logos.mark).not.toHaveProperty('placement');
+
+  const placed = await renderCreatedLogo(anchored, input, join(root, 'out-anchored'));
+  expect(placed.receipt).toMatchObject({ written: 3, needsCheck: 0, providerRequests: 0, providerSpend: 0 });
+  expect(inkSpan(placed.png!, isInk)).toMatchObject({ width: 150, minX: 830, maxX: 979 });
+  const shrunk = await renderCreatedLogo(legacy, input, join(root, 'out-legacy'));
+  expect(shrunk.receipt).toMatchObject({ written: 3, needsCheck: 0 });
+  // Legacy placement scales the whole padded canvas to the width, so the visible ink is 158/400 of 150 px (59.25 px):
+  // 58 px of solid ink plus one faint resampled column on each side.
+  expect(inkSpan(shrunk.png!, isNavy).width).toBe(58);
+  expect(inkSpan(shrunk.png!, isInk).width).toBe(60);
+}, 90_000);
+
+it('keeps an opaque badge fill by default and keys or refuses it only on an explicit placement', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'method-create-opaque-'));
+  roots.push(root);
+  const badge = join(root, 'badge.png'), unkeyable = join(root, 'split.png');
+  await writeFile(badge, opaqueRedBadge());
+  await writeFile(unkeyable, unkeyableBadge());
+  const input = await badgedShopFolder(root);
+  const base = { name: 'Shop', size: '1000x1000', removeLogo: false };
+
+  const kept = join(root, 'kept.look.json');
+  await createMethodFile({ ...base, file: kept, replacement: badge });
+  expect(JSON.parse(await readFile(kept, 'utf8')).artifact.logos.mark).not.toHaveProperty('placement');
+  const keptRender = await renderCreatedLogo(kept, input, join(root, 'out-kept'));
+  expect(keptRender.receipt).toMatchObject({ written: 3, needsCheck: 0 });
+  expect(inkSpan(keptRender.png!, isRed).count).toBeGreaterThan(5000);
+
+  const keyed = join(root, 'keyed.look.json');
+  await createMethodFile({ ...base, file: keyed, replacement: badge, logoPlacement: 'canvas-anchor' });
+  expect(JSON.parse(await readFile(keyed, 'utf8')).artifact.logos.mark).toMatchObject({ placement: 'canvas-anchor' });
+  const keyedRender = await renderCreatedLogo(keyed, input, join(root, 'out-keyed'));
+  expect(keyedRender.receipt).toMatchObject({ written: 3, needsCheck: 0 });
+  // Canvas-anchor keys out the uniform red border, which is the documented cost of asking for it on an opaque badge.
+  expect(inkSpan(keyedRender.png!, isRed).count).toBe(0);
+  expect(inkSpan(keyedRender.png!, isNavy).count).toBeGreaterThan(500);
+
+  for (const logoPlacement of ['canvas-anchor', 'surface-quad']) {
+    const file = join(root, `split-${logoPlacement}.look.json`);
+    await expect(createMethodFile({ ...base, file, replacement: unkeyable, logoPlacement }))
+      .rejects.toThrow(PROJECT_METHODS_COPY.logoMatteError);
+    await expect(readFile(file)).rejects.toMatchObject({ code: 'ENOENT' });
+  }
+}, 120_000);
+
+it('holds every photo with logo-uncertain and writes nothing when surface-quad has no verified mark to follow', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'method-create-quad-'));
+  roots.push(root);
+  const logo = join(root, 'padded.png'), look = join(root, 'quad.look.json');
+  await writeFile(logo, paddedTransparentLogo());
+  await createMethodFile({ file: look, name: 'Shop', size: '1000x1000', removeLogo: false, replacement: logo, logoPlacement: 'surface-quad' });
+  expect(JSON.parse(await readFile(look, 'utf8')).artifact.logos.mark).toMatchObject({ placement: 'surface-quad' });
+  const input = join(root, 'plain'), out = join(root, 'out');
+  await mkdir(input);
+  const sourceBytes = paintedPng(600, 600, (x, y) => x >= 150 && x < 450 && y >= 80 && y < 520 ? [64, 82, 108, 255] : [255, 255, 255, 255]);
+  await writeFile(join(input, 'plain.png'), sourceBytes);
+  const { receipt } = await renderCreatedLogo(look, input, out, 'off');
+  expect(receipt).toMatchObject({ count: 1, written: 0, needsCheck: 1, providerRequests: 0, providerSpend: 0 });
+  expect(receipt.rows[0]).toMatchObject({ status: 'needs-check', outputs: [], originalUnchanged: true });
+  expect(receipt.rows[0]!.failures.join(' ')).toContain('logo-uncertain');
+  expect((await readdir(out, { recursive: true })).filter(path => /\.(png|gimpshop)$/.test(path))).toEqual([]);
+  expect((await readFile(join(input, 'plain.png'))).equals(sourceBytes)).toBe(true);
+}, 60_000);
 
 const roots: string[] = [];
 afterEach(async () => { await Promise.all(roots.splice(0).map(path => rm(path, { recursive: true, force: true }))); });
@@ -253,6 +409,8 @@ it('describes both authoring flags and the colourway scope in help', async () =>
   const { stdout } = await methodCli(['create', '--help']);
   expect(stdout).toContain('--shadow keep|remove|add');
   expect(stdout).toMatch(/--reference-photo FILE .*same product or colourway; different colourways change product colour/);
+  expect(stdout).toContain('--logo-placement legacy|canvas-anchor|surface-quad');
+  expect(stdout).toMatch(/--logo-width FRACTION .*shorter edge\s+applied to the trimmed ink under canvas-anchor/);
 }, 35_000);
 
 it('preserves the default Look and receipt when the new flags are absent', async () => {

@@ -23,6 +23,7 @@ import { assertMethodSubjectAdmission, methodSubjectAdmission, MethodSubjectAdmi
 import { createMethodWorker, methodWorkerCount, prepareMethodSetPhoto, type MethodWork, type MethodWorkResult } from './methodWorker';
 import { runOrderedMethodBatch } from './methodBatch';
 import { readRegularMethodFile as readOriginal } from './methodFileIO';
+import { assertNewBrandMarkSavePath, readBrandMarkFile, savableBrandMarkSetIssue, writeBrandMarkFile } from './methodBrandMarkFile';
 import { legacyMethodExceptionReport, methodExceptionReport } from './report';
 import type { RunRoleProgramFilesResult } from './roleProgramCatalogue';
 
@@ -45,8 +46,13 @@ export interface MethodRunOptions {
   readonly mattes?: string;
   /** JSON file mapping an original SHA-256 or an input path to a product noun. */
   readonly subjectMap?: string;
-  /** Set-level brand-mark learning mode: `'auto'` (default, learned across `--in`) or `'off'`. */
-  readonly brandMarks?: 'auto' | 'off';
+  /**
+   * Set-level brand marks: `'auto'` (default, learned across `--in`), `'off'`, or the path of a set saved with
+   * `saveBrandMarks` from at least three different photos, for folders too small to learn from.
+   */
+  readonly brandMarks?: 'auto' | 'off' | (string & {});
+  /** A new file to receive the set learned across `--in`; written once, after the run's reports. */
+  readonly saveBrandMarks?: string;
   readonly onProgress?: (progress: { readonly completed: number; readonly count: number; readonly skipped: boolean; readonly row: MethodRunRow }) => void | Promise<void>;
   readonly captureProgram?: boolean;
   readonly onWorkResult?: (row: MethodRunRow, result: MethodWorkResult | undefined) => void | Promise<void>;
@@ -457,7 +463,7 @@ async function resolveMethodPaths(options: Pick<MethodRunOptions, 'input' | 'out
   return { input, destination, existing: await exists(destination) };
 }
 
-async function resolveMethodInputs(options: MethodRunOptions, input: string) {
+async function resolveMethodInputs(options: MethodRunOptions, input: string, destination: string) {
   if (options.baseline !== undefined && !validBaselineFraction(options.baseline)) throw new Error('--baseline must be a fraction greater than 0 and at most 1.');
   const invocation = await resolveLocalMethodInvocation(options.method, options.parameters).catch(error => {
     if (error instanceof Error && error.message === LOCAL_CAPABILITY_MISMATCH) throw new Error(STALE_METHOD_FILE);
@@ -475,19 +481,23 @@ async function resolveMethodInputs(options: MethodRunOptions, input: string) {
   const maximumBytes = invocation.method.artifact.limits.bytes;
   const subjects = options.subjectMap
     ? await readSubjectMap(options.subjectMap, input, options.input, entries, maximumBytes) : undefined;
-  if (options.brandMarks !== undefined && options.brandMarks !== 'auto' && options.brandMarks !== 'off') {
-    throw new Error('--brand-marks accepts only "auto" or "off". Brand marks are learned from the input set (at least three different photos).');
+  const learnsMarks = options.brandMarks === undefined || options.brandMarks === 'auto';
+  const importedMarks = learnsMarks || options.brandMarks === 'off' ? undefined : await readBrandMarkFile(options.brandMarks!);
+  if (options.saveBrandMarks !== undefined && !learnsMarks) {
+    throw new Error('--save-brand-marks saves marks learned from this folder, so it needs --brand-marks auto.');
   }
+  const saveMarksPath = options.saveBrandMarks === undefined ? undefined
+    : await assertNewBrandMarkSavePath(options.saveBrandMarks, [input, destination]);
   const matteDirectory = options.mattes ? await realpath(options.mattes) : undefined;
   if (matteDirectory && !(await lstat(matteDirectory)).isDirectory()) throw new Error('--mattes must be a directory.');
-  return { invocation, entries, maximumBytes, subjects, matteDirectory };
+  return { invocation, entries, maximumBytes, subjects, matteDirectory, importedMarks, saveMarksPath };
 }
 
 export async function planMethodFiles(options: MethodRunOptions) {
   methodWorkerCount(options.jobs);
-  const { input, existing } = await resolveMethodPaths(options);
+  const { input, destination, existing } = await resolveMethodPaths(options);
   if (existing) throw new Error('Dry run requires a new --out directory.');
-  const { invocation, entries, maximumBytes } = await resolveMethodInputs(options, input);
+  const { invocation, entries, maximumBytes } = await resolveMethodInputs(options, input, destination);
   const photos = [];
   for (const source of entries) {
     let reason: string | null = null;
@@ -532,6 +542,10 @@ export async function runRoleProgramMethodFiles(
     parameters: invocation.parameters,
     sourceMethodDigest: invocation.methodDigest,
   });
+  // This route learns marks itself and has no way to take a saved set, so it refuses one rather than ignore it.
+  if (options.brandMarks !== undefined && options.brandMarks !== 'auto' && options.brandMarks !== 'off') {
+    throw new Error('--layer-program supports --brand-marks auto or off unless the look replaces the logo.');
+  }
   const matteDirectory = options.mattes ? await realpath(options.mattes) : undefined;
   if (matteDirectory && !(await lstat(matteDirectory)).isDirectory()) throw new Error('--mattes must be a directory.');
   return runRoleProgramCatalogueDirectory({
@@ -694,7 +708,7 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
   await subject?.close();
   // An upgraded implementation can also invalidate the saved method. Explain the run mismatch first.
   if (savedAdmission) assertMethodSubjectAdmission(savedAdmission, subjectAdmission);
-  const { invocation, entries, maximumBytes, subjects, matteDirectory } = await resolveMethodInputs(options, input);
+  const { invocation, entries, maximumBytes, subjects, matteDirectory, importedMarks, saveMarksPath } = await resolveMethodInputs(options, input, destination);
   const target = invocation.method.artifact.targetProfile;
   const { compileMethodV6ToRoleProgram } = await import('@/lib/automation/generalImage/roleProgram');
   const roleProgram = compileMethodV6ToRoleProgram(invocation.method, {
@@ -707,7 +721,7 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
     ? await readMethodJournal(destination, journalPath, input, numbers, maximumBytes)
     : { previous: new Map<string, MethodRunRow>(), reports: new Map<MethodReportName, Uint8Array>(), receiptRows: undefined, truncateTo: undefined };
   const subjectMapDigest = subjects && hash(new TextEncoder().encode(JSON.stringify([...subjects].sort(([a], [b]) => a.localeCompare(b)))));
-  const learnBrandMarks = options.brandMarks !== 'off';
+  const learnBrandMarks = options.brandMarks !== 'off' && !importedMarks;
   const setCapabilities = (invocation.method.artifact.capabilities ?? []).filter(
     binding => binding.inputKind === 'photo-and-set-summary',
   );
@@ -746,8 +760,11 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
     await publishMethodReports(destination, artifacts, reports);
     throw new Error(`Brand-mark preparation failed: ${preparationError}`);
   }
-  const { markSet, setRasters } = preparedSet;
-  const brandMarksDigest = markSet && hash(new TextEncoder().encode(serializeBrandMarkSet(markSet)));
+  const { setRasters } = preparedSet;
+  const markSet = importedMarks?.markSet ?? preparedSet.markSet;
+  const brandMarksDigest = importedMarks?.digest ?? (markSet && hash(new TextEncoder().encode(serializeBrandMarkSet(markSet))));
+  const unsavable = saveMarksPath && savableBrandMarkSetIssue(markSet);
+  if (unsavable) throw new Error(`--save-brand-marks needs marks shared by at least ${BRAND_MARK_RULES.minimumWitnesses} different photos, but ${unsavable}.`);
   const capabilitySetSummaries = await reduceRunCapabilitySet(setCapabilities, setRasters);
   const capabilitySummariesDigest = capabilitySetSummaries
     ? hash(new TextEncoder().encode(JSON.stringify(
@@ -762,7 +779,9 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
     ...(options.allowSmaller ? { allowSmaller: true } : {}),
     ...(options.baseline !== undefined ? { baseline: options.baseline } : {}),
     ...(subjectMapDigest ? { subjectMapDigest } : {}),
-    ...(options.brandMarks === 'off' ? { brandMarks: 'off' as const } : brandMarksDigest ? { brandMarksDigest } : {}),
+    ...(options.brandMarks === 'off' ? { brandMarks: 'off' as const }
+      : importedMarks ? { brandMarks: 'file' as const, brandMarksDigest }
+        : brandMarksDigest ? { brandMarksDigest } : {}),
     ...(capabilitySummariesDigest ? { capabilitySummariesDigest } : {}),
     subjectAdmission };
   const bindingBytes = new TextEncoder().encode(JSON.stringify(binding) + '\n');
@@ -778,6 +797,10 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
   const marksNotChecked = !!markSet && markSet.templates.length === 0 && markDistinctPhotos < BRAND_MARK_RULES.minimumWitnesses;
   const brandMarksReceipt = options.brandMarks === 'off'
     ? 'off' as const
+    : importedMarks ? {
+        mode: 'file' as const, source: importedMarks.source, digest: importedMarks.digest,
+        photos: importedMarks.markSet.photos, templates: importedMarks.markSet.templates.length,
+      }
     : {
         mode: 'auto' as const,
         photos: markSet!.photos,
@@ -926,5 +949,7 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
   }
   const receipt = makeReceipt(rows);
   await publishMethodReports(destination, await methodReportArtifacts(input, destination, receipt, target), reports);
+  // Saved last, so an interrupted or refused run never leaves a set behind for another folder to trust.
+  if (saveMarksPath && markSet) await writeBrandMarkFile(saveMarksPath, markSet);
   return receipt;
 }

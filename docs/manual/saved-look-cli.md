@@ -16,6 +16,17 @@ source photos. Inspect the output before using it in a catalogue. The margin is
 the space on each side of the product's limiting axis. The look may move the
 product farther from a reserved logo corner to keep the two apart.
 
+A PNG with any transparent pixels is placed by its visible ink (`canvas-anchor`):
+transparent padding is trimmed, and `--logo-width` is a share of the canvas's
+shorter edge given to that ink. A fully opaque PNG keeps `legacy` placement, where
+`--logo-width` is a share of the canvas width and the whole file, background
+included, is placed; the command prints a one-line note. Pass
+`--logo-placement canvas-anchor` to key out an opaque logo's solid background, or
+`--logo-placement legacy` to keep the padded file as drawn. `surface-quad` follows
+the shape of the verified old mark and holds the photo as `logo-uncertain` when
+there is none. A logo with no single background colour to key out is refused
+before the look is written.
+
 Use `--when-too-small keep-size` to retain native product scale when the Look would
 enlarge it past its limit. `--keep-size-min-fill` sets the minimum share of the span
 inside the requested margins, from 0.1 to 1 with a default of 0.5. The default policy
@@ -114,6 +125,28 @@ approved.
 The CLI reports what it packed. Exit 2 means the archive was written with
 exclusions. The editor reports separately what it could import from the archive.
 
+## Reuse marks on small folders
+
+A run learns old marks only from marks shared by at least three different
+photos, so a SKU folder of one or two photos cannot learn them. Learn them once
+from a larger folder of the same brand and save the set:
+
+```sh
+npm --silent run method -- run --method /shop/studio.look.json \
+  --in /shop/photos/lockers --out /shop/lockers-results --save-brand-marks /shop/lockers-marks.json --json
+
+npm --silent run method -- run --method /shop/studio.look.json \
+  --in /shop/photos/LKR-014 --out /shop/LKR-014-results --brand-marks /shop/lockers-marks.json --json
+```
+
+`--save-brand-marks` needs `--brand-marks auto`, a path outside the input and
+output folders, and a file that does not exist yet. It writes the set after the
+run's reports, readable only by you, and refuses when the folder shared no mark.
+`--brand-marks FILE` reads only a set saved this way, each mark seen on at least
+three different photos. Every photo is still matched against the set: a photo
+whose mark is not in it needs a check and nothing is written for it. The receipt
+records `{"mode":"file"}` with the file name and the set's SHA-256.
+
 ## Keep different brands in one delivery
 
 A look's replacement logo applies to the entire input folder, including nested
@@ -134,7 +167,8 @@ identifies each folder and its look digest.
 
 To continue an interrupted run, use the same command, input and output with
 `--resume`. Keep the look, parameters, auxiliary inputs, `--allow-smaller` setting, and runtime settings
-the same. The CLI verifies already journaled sources and outputs, retains their
+the same, including a `--brand-marks` file: the run is bound to the set's SHA-256.
+The CLI verifies already journaled sources and outputs, retains their
 completed verdicts and continues unfinished photos. A temporary failure, such as
 a local model being unavailable, can be retried. The receipt and review reports
 reflect the latest verified journal state. `resumed` counts the journaled

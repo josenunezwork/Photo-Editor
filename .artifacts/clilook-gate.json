@@ -1,0 +1,219 @@
+{
+  "lane": "clilook",
+  "kind": "$0 gate, main vs branch on identical inputs, real method workers, GIMPSHOP_LOCAL_OBJECT_MODEL=off",
+  "inputs": {
+    "fixtures": "scripts/catalogue/fixtures/inputs (8 files named from listings.json, copied by name)",
+    "badged": "3 synthetic 1200x1200 products sharing one corner badge",
+    "logo": "scripts/catalogue/fixtures/shop-mark.png"
+  },
+  "script": "~/.gimpshop-tools/paid-receipts/clilook/clilook-gate.ts",
+  "looks": {
+    "legacyEqualsMain": true,
+    "keepEqualsMain": true,
+    "defaultPlacement": "canvas-anchor",
+    "defaultSize": 0.22,
+    "defaultInset": [
+      0.02,
+      0.02,
+      0.02
+    ],
+    "defaultOpaqueNote": false
+  },
+  "fixtureKeep": {
+    "rows": 8,
+    "identicalRows": 8,
+    "statuses": [
+      "SKU-002__01.jpg:written",
+      "SKU-003__01.png:needs-check(not-separated)",
+      "SKU-005__01.png:written",
+      "SKU-005__02.png:written",
+      "SKU-006__01.png:needs-check(more-than-one-product)",
+      "SKU-019__01.png:written",
+      "SKU-020__01.png:written",
+      "SKU-020__03.png:needs-check(unsupported-format: not a JPEG, PNG or WebP signature)"
+    ],
+    "written": 5,
+    "receiptByteIdentical": true,
+    "runJsonByteIdentical": true,
+    "provider": [
+      0,
+      0,
+      0,
+      0
+    ]
+  },
+  "fixtureMarkLegacy": {
+    "rows": 8,
+    "identicalRows": 8,
+    "statuses": [
+      "SKU-002__01.jpg:needs-check(logo-uncertain)",
+      "SKU-003__01.png:needs-check(logo-uncertain)",
+      "SKU-005__01.png:needs-check(logo-uncertain)",
+      "SKU-005__02.png:needs-check(logo-uncertain)",
+      "SKU-006__01.png:needs-check(logo-uncertain)",
+      "SKU-019__01.png:needs-check(logo-uncertain)",
+      "SKU-020__01.png:needs-check(logo-uncertain)",
+      "SKU-020__03.png:needs-check(unsupported-format: not a JPEG, PNG or WebP signature)"
+    ],
+    "written": 0,
+    "receiptByteIdentical": true,
+    "runJsonByteIdentical": true,
+    "provider": [
+      0,
+      0,
+      0,
+      0
+    ]
+  },
+  "fixtureMarkAutoExplicit": {
+    "rows": 8,
+    "identicalRows": 8,
+    "statuses": [
+      "SKU-002__01.jpg:needs-check(logo-uncertain)",
+      "SKU-003__01.png:needs-check(logo-uncertain)",
+      "SKU-005__01.png:needs-check(logo-uncertain)",
+      "SKU-005__02.png:needs-check(logo-uncertain)",
+      "SKU-006__01.png:needs-check(logo-uncertain)",
+      "SKU-019__01.png:needs-check(logo-uncertain)",
+      "SKU-020__01.png:needs-check(logo-uncertain)",
+      "SKU-020__03.png:needs-check(unsupported-format: not a JPEG, PNG or WebP signature)"
+    ],
+    "written": 0,
+    "receiptByteIdentical": true,
+    "runJsonByteIdentical": true,
+    "provider": [
+      0,
+      0,
+      0,
+      0
+    ]
+  },
+  "fixtureInputsUnchanged": true,
+  "badgedMainVsLegacy": {
+    "rows": 3,
+    "identicalRows": 3,
+    "statuses": [
+      "locker-1.png:written",
+      "locker-2.png:written",
+      "locker-3.png:written"
+    ],
+    "written": 3,
+    "receiptByteIdentical": true,
+    "runJsonByteIdentical": true,
+    "provider": [
+      0,
+      0,
+      0,
+      0
+    ]
+  },
+  "shopMarkDefaultVsLegacy": {
+    "box": {
+      "x": 760,
+      "y": 917,
+      "width": 220,
+      "height": 63
+    },
+    "statuses": [
+      "written",
+      "written",
+      "written"
+    ],
+    "provider": [
+      0,
+      0
+    ],
+    "perPhoto": [
+      {
+        "source": "locker-1.png",
+        "status": "written",
+        "anchoredLogo": {
+          "x": 240,
+          "y": 75,
+          "width": 740,
+          "height": 905
+        },
+        "legacyLogo": {
+          "x": 240,
+          "y": 75,
+          "width": 740,
+          "height": 905
+        },
+        "maxDeltaInsideBox": 74,
+        "meanDeltaInsideBox": 2.017,
+        "p95DeltaInsideBox": 13,
+        "over16InsideBox": 336,
+        "changedInsideBox": 2654,
+        "changedOutsideBox": 0,
+        "maxDeltaOutsideBox": 0
+      },
+      {
+        "source": "locker-2.png",
+        "status": "written",
+        "anchoredLogo": {
+          "x": 206,
+          "y": 75,
+          "width": 774,
+          "height": 905
+        },
+        "legacyLogo": {
+          "x": 206,
+          "y": 75,
+          "width": 774,
+          "height": 905
+        },
+        "maxDeltaInsideBox": 74,
+        "meanDeltaInsideBox": 2.017,
+        "p95DeltaInsideBox": 13,
+        "over16InsideBox": 336,
+        "changedInsideBox": 2654,
+        "changedOutsideBox": 0,
+        "maxDeltaOutsideBox": 0
+      },
+      {
+        "source": "locker-3.png",
+        "status": "written",
+        "anchoredLogo": {
+          "x": 760,
+          "y": 917,
+          "width": 220,
+          "height": 63
+        },
+        "legacyLogo": {
+          "x": 760,
+          "y": 917,
+          "width": 220,
+          "height": 63
+        },
+        "maxDeltaInsideBox": 74,
+        "meanDeltaInsideBox": 2.017,
+        "p95DeltaInsideBox": 13,
+        "over16InsideBox": 336,
+        "changedInsideBox": 2654,
+        "changedOutsideBox": 0,
+        "maxDeltaOutsideBox": 0
+      }
+    ]
+  },
+  "badgedInputsUnchanged": true,
+  "tempRootEntries": [
+    "badged",
+    "bd-anchored",
+    "bd-mark-branch",
+    "bd-mark-main",
+    "bd-remove",
+    "fx-keep-branch",
+    "fx-keep-main",
+    "fx-mark-auto-branch",
+    "fx-mark-auto-main",
+    "fx-mark-branch",
+    "fx-mark-main",
+    "inputs",
+    "keep-branch.look.json",
+    "keep-main.look.json",
+    "mark-default.look.json",
+    "mark-legacy.look.json",
+    "mark-main.look.json",
+    "remove.look.json"
+  ]
+}
