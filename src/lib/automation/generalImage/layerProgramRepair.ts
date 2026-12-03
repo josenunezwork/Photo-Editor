@@ -2,7 +2,7 @@ import { encodeLinear } from '@/lib/marketplace/color';
 import { sliceDestinationRoi } from './detailTransfer';
 import { buildDamageSourceExclusion, detectDamage, dilateDamageMask, rgbDistance } from './damageDetectors';
 import { computeRasterDigest, LayerSourceRefusedError, type LayerProgramExecutionResult } from './layerProgramRunner';
-import { padPixelRect, previewNativeRoi, retainNativeRoi } from './nativeRoiExecution';
+import { NATIVE_ROI_MAX_PIXELS, padPixelRect, previewNativeRoi, retainNativeRoi } from './nativeRoiExecution';
 import { computePhotoPhysicsProfile } from './photoPhysicsProfile';
 import { isRemovalRequest } from './removalRequest';
 import { classifyCompetitionKind } from './sources/compete';
@@ -1292,6 +1292,7 @@ function damageBounds(mask: Uint8Array, roi: PixelRect): PixelRect | null {
 }
 
 export const FALLBACK_TRACE_PREFIX = '$fallback:';
+const WORKING_SURGICAL_ROI_MAX_PIXELS = 1_048_576;
 
 export type ScopedFallbackResult =
   | Readonly<{ outcome: 'not-applicable' }>
@@ -1323,7 +1324,8 @@ function prepareRemovalWitnessContext(
   if (native && !retained) return null;
   const roi = retained?.roi ?? patch.roi;
   const size = retained?.sourceSize ?? { width: raster.width, height: raster.height };
-  if (roi.width * roi.height > 262_144) return null;
+  const maxRoiPixels = native ? NATIVE_ROI_MAX_PIXELS : WORKING_SURGICAL_ROI_MAX_PIXELS;
+  if (roi.width * roi.height > maxRoiPixels) return null;
   const markCore = resolveGroundedMark(layer.where, atlas, native ? 'native-roi' : 'working', roi);
   if (!markCore?.some(Boolean)) return null;
   const shape = { width: roi.width, height: roi.height };
@@ -1377,12 +1379,10 @@ export async function repairLayerProgramDraft(
   const input = { source, draft: crop, authorizedWriteMask: allowed, markCore, sourceExclusion, sigmaFlat };
   const repaired = repairSurgicalDamage(input);
   if (!repaired.triggered) return null;
-  const nativeRollback = native && repaired.remaining.length > 0;
   const paid = repaired.paidRepair ? {
     roi, sourceSize: size, workingRoi: patch.roi, workingSource,
-    checkpoint: nativeRollback ? crop : repaired.raster, evidence: repaired.paidRepair,
+    checkpoint: repaired.raster, evidence: repaired.paidRepair,
   } : undefined;
-  if (nativeRollback) return paid ? { layerId: layer.id, execution, remaining: null, paid } : null;
   const finding = repaired.remaining[0];
   const remainingMask = !native && finding
     ? surgicalWriteMask(finding.defectSubMask, allowed, roi.width, roi.height) : null;
@@ -1394,7 +1394,9 @@ export async function repairLayerProgramDraft(
     ...(repaired.hardwareInventory ? { hardwareInventory: repaired.hardwareInventory } : {}),
     ...(repaired.throughInkRecoveredPixels ? { throughInkRecoveredPixels: repaired.throughInkRecoveredPixels } : {}),
   };
-  if (repaired.raster === crop) return { ...result, execution };
+  // An unresolved native finding has no working scope. Without a local write or paid evidence,
+  // a surgery result would suppress the removal fallback without providing a repair.
+  if (repaired.raster === crop) return native && finding && !paid ? null : { ...result, execution };
 
   const nativeRoi = retainNativeRoi(size, roi, crop.data, repaired.raster, repaired.repairedMask);
   const preview = native
@@ -1529,14 +1531,17 @@ async function appendSurgicalPatch(
   }
   const next = { ...raster, data };
   const outputDigest = await computeRasterDigest(next);
-  if (outputDigest === execution.outputDigest) return execution;
+  const changedPixels = nativeRoi.writes.reduce((count, value) => count + Number(Boolean(value)), 0);
+  const native = nativeRoi.sourceSize.width !== raster.width || nativeRoi.sourceSize.height !== raster.height;
+  // A real native write can round to zero on the preview grid and still needs to replay on Keep.
+  if (outputDigest === execution.outputDigest && (!native || !changedPixels)) return execution;
   // Synthetic trace IDs never go on the wire or replace the planned layer.
   return {
     ...execution, raster: next, outputDigest,
     traces: [...execution.traces, {
       layerId, section, kind: 'patch', parentDigest: execution.outputDigest, outputDigest,
       layerHash: outputDigest, roi: previewRoi, fromCache: false, matteReliable: true,
-      changedPixels: nativeRoi.writes.reduce((count, value) => count + Number(Boolean(value)), 0), outsideMatteMaxDelta: 0,
+      changedPixels, outsideMatteMaxDelta: 0,
     }],
     retainedPatches: [...execution.retainedPatches, {
       layerId, section, roi: previewRoi, sourceSize: { width: raster.width, height: raster.height }, patch: preview, workingSource: null,

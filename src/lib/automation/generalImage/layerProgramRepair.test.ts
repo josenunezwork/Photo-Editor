@@ -490,8 +490,7 @@ describe('layerProgramRepair', () => {
 });
 
 
-function removalDraft() {
-  const size = { width: 64, height: 48 };
+function removalDraft(size = { width: 64, height: 48 }) {
   const roi = { x: 0, y: 0, ...size };
   const pixel = (x: number, y: number) => y * size.width + x;
   const data = new Uint8Array(size.width * size.height * 4);
@@ -521,6 +520,41 @@ function removalDraft() {
     intent: [{ id: 'remove-intent', say: 'Remove the printed mark.', layerId: 'mark' }],
     pre: [{ id: 'mark', kind: 'patch', where: { part: 'mark' }, source: { op: 'remove-mark', params: {} }, detail: 'none' }] };
   return { size, roi, truth, source, draft, core, mask, atlas, program, pixel };
+}
+
+async function retainedRemovalDraft(fixture: ReturnType<typeof removalDraft>, native: boolean) {
+  const { size, roi, draft, source, atlas, core, mask } = fixture;
+  const working = native ? { width: 32, height: 24 } : size;
+  const workingRoi = { x: 0, y: 0, ...working };
+  const workingSource = native ? { ...working, data: new Uint8Array(working.width * working.height * 4) } : source;
+  if (native) {
+    for (let p = 0; p < workingSource.data.length; p += 4) workingSource.data.set([130, 130, 130, 255], p);
+  }
+  const initial = retainNativeRoi(size, roi, source.data, draft, mask);
+  const alpha = native ? new Uint8Array(working.width * working.height).fill(255) : mask;
+  const baseline = native ? previewNativeRoi({ ...workingSource, roi: workingRoi }, initial, working, alpha) : draft;
+  const execution: LayerProgramExecutionResult = {
+    raster: baseline, outputDigest: await computeRasterDigest(baseline), steerEpoch: 0, target: 'preview',
+    cacheHits: 0, cacheMisses: 1, reframeFromCache: false, reframeFrame: null, retainedAdjustments: [], aborted: false,
+    traces: [{ section: 'pre', layerId: 'mark', kind: 'patch', parentDigest: '', layerHash: 'base', outputDigest: 'first',
+      fromCache: false, roi: workingRoi, matteReliable: true, changedPixels: 1, outsideMatteMaxDelta: 0 }],
+    retainedPatches: [{
+      section: 'pre', layerId: 'mark', roi: workingRoi, sourceSize: working, patch: baseline, workingSource,
+      alpha, band: new Uint8Array(alpha.length), detail: 'none', nativeRoi: initial, nativeWriteLimit: () => mask,
+    }],
+  };
+  return { execution, atlas: native ? {
+    ...atlas, workingSize: working,
+    getMarkCore: (_part, grid, area = roi) => grid === 'native-roi' ? projectWriteScope(core, size, size, area) : null,
+  } satisfies PartAtlas : atlas };
+}
+
+function outsideMaxDelta(before: Raster, after: Raster, mask: Uint8Array): number {
+  let peak = 0;
+  for (let i = 0; i < before.data.length; i++) {
+    if (i % 4 === 3 || !mask[Math.floor(i / 4)]) peak = Math.max(peak, Math.abs(before.data[i]! - after.data[i]!));
+  }
+  return peak;
 }
 
 describe('deterministic post-draft layer repair', () => {
@@ -559,29 +593,9 @@ describe('deterministic post-draft layer repair', () => {
   });
 
   it('replays a retained native checkpoint without resampling a repair across the permission edge', async () => {
-    const { size, roi, truth, source, draft, core, mask, atlas, program, pixel } = removalDraft();
-    const working = { width: 32, height: 24 };
-    const workingRoi = { x: 0, y: 0, ...working };
-    const workingSource = { ...working, data: new Uint8Array(working.width * working.height * 4) };
-    for (let p = 0; p < workingSource.data.length; p += 4) workingSource.data.set([130, 130, 130, 255], p);
-    const initial = retainNativeRoi(size, roi, source.data, draft, mask);
-    const alpha = new Uint8Array(working.width * working.height).fill(255);
-    const baseline = previewNativeRoi({ ...workingSource, roi: workingRoi }, initial, working, alpha);
-    const nativeAtlas: PartAtlas = {
-      ...atlas,
-      workingSize: working,
-      getMarkCore: (_part, grid, area = roi) => grid === 'native-roi' ? projectWriteScope(core, size, size, area) : null,
-    };
-    const execution: LayerProgramExecutionResult = {
-      raster: baseline, outputDigest: await computeRasterDigest(baseline), steerEpoch: 0, target: 'preview',
-      cacheHits: 0, cacheMisses: 1, reframeFromCache: false, reframeFrame: null, retainedAdjustments: [], aborted: false,
-      traces: [{ section: 'pre', layerId: 'mark', kind: 'patch', parentDigest: '', layerHash: 'base', outputDigest: 'first',
-        fromCache: false, roi: workingRoi, matteReliable: true, changedPixels: 1, outsideMatteMaxDelta: 0 }],
-      retainedPatches: [{
-        section: 'pre', layerId: 'mark', roi: workingRoi, sourceSize: working, patch: baseline, workingSource,
-        alpha, band: new Uint8Array(alpha.length), detail: 'none', nativeRoi: initial, nativeWriteLimit: () => mask,
-      }],
-    };
+    const fixture = removalDraft();
+    const { size, truth, source, draft, mask, program, pixel } = fixture;
+    const { execution, atlas: nativeAtlas } = await retainedRemovalDraft(fixture, true);
     const signal = new AbortController().signal;
     const locked = mask.slice();
     locked[pixel(40, 20)] = 0;
@@ -594,39 +608,97 @@ describe('deterministic post-draft layer repair', () => {
     expect(native.after.data).toEqual(expected);
   });
 
-  it('returns null on a native-grid draft when unresolved non-paid defects remain', async () => {
-    const { size, roi, source, draft, core, mask, atlas, program } = removalDraft();
-    const working = { width: 32, height: 24 };
-    const workingRoi = { x: 0, y: 0, ...working };
-    const workingSource = { ...working, data: new Uint8Array(working.width * working.height * 4).fill(130) };
-    for (let i = 3; i < workingSource.data.length; i += 4) workingSource.data[i] = 255;
-    const initial = retainNativeRoi(size, roi, source.data, draft, mask);
-    const alpha = new Uint8Array(working.width * working.height).fill(255);
-    const baseline = previewNativeRoi({ ...workingSource, roi: workingRoi }, initial, working, alpha);
-    const nativeAtlas: PartAtlas = {
-      ...atlas,
-      workingSize: working,
-      getMarkCore: (_part, grid, area = roi) => grid === 'native-roi' ? projectWriteScope(core, size, size, area) : null,
-    };
-    const execution: LayerProgramExecutionResult = {
-      raster: baseline, outputDigest: await computeRasterDigest(baseline), steerEpoch: 0, target: 'preview',
-      cacheHits: 0, cacheMisses: 1, reframeFromCache: false, reframeFrame: null, retainedAdjustments: [], aborted: false,
-      traces: [{ section: 'pre', layerId: 'mark', kind: 'patch', parentDigest: '', layerHash: 'base', outputDigest: 'first',
-        fromCache: false, roi: workingRoi, matteReliable: true, changedPixels: 1, outsideMatteMaxDelta: 0 }],
-      retainedPatches: [{
-        section: 'pre', layerId: 'mark', roi: workingRoi, sourceSize: working, patch: baseline, workingSource,
-        alpha, band: new Uint8Array(alpha.length), detail: 'none', nativeRoi: initial, nativeWriteLimit: () => mask,
-      }],
-    };
-    const originalRepair = surgeryModule.repairSurgicalDamage;
-    const spy = vi.spyOn(surgeryModule, 'repairSurgicalDamage').mockImplementationOnce(input => {
-      const result = originalRepair(input, { propose: () => null });
-      return { ...result, paidRepair: undefined };
-    });
+  it('keeps a witness-verified native partial repair and passes it as the paid checkpoint', async () => {
+    const fixture = removalDraft();
+    const { size, truth, source, draft, core, mask, pixel } = fixture;
+    source.data.set(truth.data);
+    draft.data.set(truth.data);
+    core.fill(0);
+    for (let y = 20; y <= 24; y++) for (let x = 6; x < 58; x++) {
+      const p = pixel(x, y);
+      truth.data.set([28, 30, 32, 255], p * 4);
+      source.data.set([28, 30, 32, 255], p * 4);
+      if (x < 18 || x > 46 || !mask[p]) draft.data.set([28, 30, 32, 255], p * 4);
+    }
+    for (let y = 14; y <= 30; y++) for (let x = 24; x <= 40; x++) {
+      const p = pixel(x, y);
+      if (!mask[p]) continue;
+      core[p] = 255;
+      source.data.set([210, 42, 34, 255], p * 4);
+    }
+    for (let y = 33; y <= 39; y++) for (let x = 42; x <= 50; x++) {
+      draft.data.set([140, 140, 140, 255], pixel(x, y) * 4);
+    }
+    // The draft's slight colour shift leaves visible anchor pixels in the retained native write set.
+    for (let p = 0; p < mask.length; p++) {
+      if (mask[p] && draft.data[p * 4] === source.data[p * 4]) draft.data[p * 4]! += 1;
+    }
+    const { execution, atlas } = await retainedRemovalDraft(fixture, true);
+    const spy = vi.spyOn(surgeryModule, 'repairSurgicalDamage');
     try {
-      const result = await repairLayerProgramDraft(program, execution, nativeAtlas, [{ alpha: mask, size }]);
+      const result = await repairLayerProgramDraft(fixture.program, execution, atlas, [{ alpha: mask, size }]);
       expect(spy).toHaveBeenCalledOnce();
-      expect(result).toBeNull();
+      const repaired = spy.mock.results[0]!.value;
+      expect(repaired.remaining.length).toBeGreaterThan(0);
+      expect(repaired.paidRepair).toBeDefined();
+      expect(repaired.raster).not.toBe(spy.mock.calls[0]![0].draft);
+      expect(result?.remaining).toBeNull();
+      expect(result?.execution.retainedPatches.at(-1)?.layerId).toBe('$surgical:mark');
+      expect(result?.paid?.checkpoint).toBe(repaired.raster);
+      const steps = buildLayerProgramOperationRaster(result!.execution).programSteps!;
+      const kept = await renderNativeLayerProgramPublication(source, steps, new AbortController().signal, mask);
+      expect(kept.after.data).toEqual(repaired.raster.data);
+      expect(outsideMaxDelta(draft, kept.after, mask)).toBe(0);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('publishes byte-identical clean pixels when the native draft has no remaining findings', async () => {
+    const fixture = removalDraft();
+    const { execution, atlas } = await retainedRemovalDraft(fixture, true);
+    const { source, truth, mask, size } = fixture;
+    const result = await repairLayerProgramDraft(fixture.program, execution, atlas, [{ alpha: mask, size }]);
+    expect(result?.remaining).toBeNull();
+    expect(result?.paid).toBeUndefined();
+    const steps = buildLayerProgramOperationRaster(result!.execution).programSteps!;
+    const kept = await renderNativeLayerProgramPublication(source, steps, new AbortController().signal, mask);
+    expect(kept.after.data).toEqual(truth.data);
+    const { roi, alpha, workingSource } = execution.retainedPatches[0]!;
+    const expected = previewNativeRoi({ ...workingSource!, roi }, retainNativeRoi(size, fixture.roi, source.data, truth, mask), roi, alpha);
+    expect(result?.execution.raster.data).toEqual(expected.data);
+  });
+
+  it('repairs a 768x640 working window once within 1.5 seconds and preserves protected bytes', async () => {
+    const fixture = removalDraft({ width: 768, height: 640 });
+    const { execution, atlas } = await retainedRemovalDraft(fixture, false);
+    const { draft, truth, mask, size, source, program } = fixture;
+    const spy = vi.spyOn(surgeryModule, 'repairSurgicalDamage');
+    try {
+      const start = performance.now();
+      const result = await repairLayerProgramDraft(program, execution, atlas, [{ alpha: mask, size }]);
+      const elapsedMs = performance.now() - start;
+      expect(spy).toHaveBeenCalledOnce();
+      expect(result?.execution.retainedPatches.at(-1)?.layerId).toBe('$surgical:mark');
+      expect(outsideMaxDelta(draft, result!.execution.raster, mask)).toBe(0);
+      expect(result!.execution.raster.data.every((byte, i) => byte === truth.data[i])).toBe(true);
+      const steps = buildLayerProgramOperationRaster(result!.execution).programSteps!;
+      const kept = await renderNativeLayerProgramPublication(source, steps, new AbortController().signal, mask);
+      expect(outsideMaxDelta(draft, kept.after, mask)).toBe(0);
+      expect(elapsedMs).toBeLessThan(1500);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('returns null without tiling for a 1,048,577-pixel working window', async () => {
+    const fixture = removalDraft({ width: 17, height: 61_681 });
+    const { execution, atlas } = await retainedRemovalDraft(fixture, false);
+    expect(fixture.size.width * fixture.size.height).toBe(1_048_577);
+    const spy = vi.spyOn(surgeryModule, 'repairSurgicalDamage');
+    try {
+      await expect(repairLayerProgramDraft(fixture.program, execution, atlas, [])).resolves.toBeNull();
+      expect(spy).not.toHaveBeenCalled();
     } finally {
       spy.mockRestore();
     }
