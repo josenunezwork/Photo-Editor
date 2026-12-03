@@ -386,6 +386,10 @@ export interface RecordedCompetitionRankPick {
   readonly reason: string;
 }
 
+export const FROZEN_ATLAS_MASK_LIMITS = {
+  maxParts: 32, maxCompressedBytesPerPart: 131_072, maxTotalCompressedBytes: 524_288,
+} as const;
+
 export interface RecordedFrozenAtlasMask {
   readonly encoding: 'deflate-alpha8-base64';
   readonly width: number;

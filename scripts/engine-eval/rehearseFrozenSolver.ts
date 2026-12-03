@@ -8,16 +8,18 @@ import { lstat, mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/pr
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
+import { inflateSync } from 'node:zlib';
 import { createGeneralImageProgramWorkerSources } from '@/automationRuntime/generalImage/generalImageProgramWorkerSources';
 import { isRecord } from '@/lib/guards';
 import { GENERAL_IMAGE_LAYER_PROGRAM_LIMITS, parseLayerProgram } from '@/lib/automation/generalImage/layerProgramContract';
 import { buildLayerProgramOperationRaster } from '@/lib/automation/generalImage/layerProgramKeep';
-import { createLayerRenderCache, executeLayerProgram, LayerSourceRefusedError } from '@/lib/automation/generalImage/layerProgramRunner';
+import { createLayerRenderCache, executeLayerProgram, LayerSourceRefusedError, localRemovalTarget } from '@/lib/automation/generalImage/layerProgramRunner';
 import type {
   Layer,
   LayerProgram,
   MatteExpr,
   PartAtlas,
+  PartAtlasPartMeta,
   PixelRect,
   Raster,
   ResolvedMatte,
@@ -26,7 +28,7 @@ import type {
   Source,
 } from '@/lib/automation/generalImage/layerProgramTypes';
 import { computeRing, DEFAULT_MATTE_BAND_PX, projectWriteScope } from '@/lib/automation/generalImage/matteExpr';
-import { exactMatteScope } from '@/lib/automation/generalImage/matteWriteScope';
+import { exactMatteScope, layerWriteScope, protectedMarkWriteScope } from '@/lib/automation/generalImage/matteWriteScope';
 import { renderRetainedOperationPreviewTone, renderRetainedOperationRaster } from '@/lib/automation/generalImage/operationPlanRunner';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { proposeLayerCandidates, runLayerCompetition } from '@/lib/automation/generalImage/sources/compete';
@@ -40,11 +42,13 @@ import { offlineWorker, rehearsalRasterDigest, startOfflineRunner } from './rehe
 import { developmentPath } from './removalPhysicsBank';
 import { CENSUS_DEV_TASK_FILE } from './taskSets';
 import { loadEvalTaskSelection } from './tasks';
+import { FROZEN_ATLAS_MASK_LIMITS } from './types';
 import type {
   EvalBox,
   EvalTaskRunRecord,
   RecordedCompetitionRankPick,
   RecordedLayerMatteCapture,
+  RecordedFrozenAtlasMeta,
 } from './types';
 
 const execFileAsync = promisify(execFile);
@@ -112,6 +116,7 @@ export interface FrozenSubsetDiff {
 }
 
 interface FrozenReplayCounters {
+  readonly protectedScopeEvaluatedLayers: number;
   readonly competitionsRun: number;
   readonly sourcesForcedFromProgram: number;
   readonly stalePicksIgnored: number;
@@ -119,6 +124,10 @@ interface FrozenReplayCounters {
 
 export interface FrozenCaseResult extends FrozenReplayCounters {
   readonly programTurnIndex: number;
+  readonly atlasMetaPresent: boolean;
+  readonly atlasMetaMaskReads: number;
+  readonly legacyAtlasMetadataAbsent: boolean;
+  readonly layerTraces: Awaited<ReturnType<typeof executeLayerProgram>>['traces'];
   readonly runKey: string;
   readonly taskId: string;
   readonly sha256: string;
@@ -144,6 +153,8 @@ export interface FrozenCaseResult extends FrozenReplayCounters {
 
 export interface FrozenReplayReport extends FrozenReplayCounters {
   readonly modeBanner: string;
+  readonly legacyAtlasMetadataAbsent: boolean;
+  readonly legacyAtlasMetadataFlag: 'legacy: atlas metadata absent' | null;
   readonly captureDir: string;
   readonly dockerImageId: string;
   readonly memory: string;
@@ -284,7 +295,14 @@ async function regularDevFile(path: string, optional = false): Promise<string | 
   return path;
 }
 
+interface LoadedFrozenAtlasMeta {
+  readonly parts: readonly PartAtlasPartMeta[];
+  readonly edgeProtectedParts: readonly string[];
+  readonly partMasks: ReadonlyMap<string, Uint8Array>;
+}
+
 interface LoadedCapturedCase {
+  readonly atlasMeta: LoadedFrozenAtlasMeta | null;
   readonly runKey: string;
   readonly record: EvalTaskRunRecord;
   readonly nativeSource: RgbaImage;
@@ -296,6 +314,7 @@ interface LoadedCapturedCase {
     meta: RecordedLayerMatteCapture;
     fullWorkingAlpha: Uint8Array;
     resolved: ResolvedMatte;
+    authoredResolved?: ResolvedMatte;
   }>>;
   readonly rankPicks: readonly RecordedCompetitionRankPick[];
 }
@@ -303,7 +322,7 @@ interface LoadedCapturedCase {
 async function loadCapturedProgram(captureDir: string, runKey: string, record: EvalTaskRunRecord): Promise<{ program: LayerProgram; turnIndex: number }> {
   const candidates = record.capturedReplay?.programs ?? [];
   let chosenFile: string | null = null;
-  let turnIndex = Math.max(0, ...candidates.map(entry => entry.turnIndex));
+  let turnIndex = record.capturedReplay?.programTurnIndex ?? Math.max(0, ...candidates.map(entry => entry.turnIndex));
   const finalEntry = candidates.find(entry => entry.mode === 'final');
   if (finalEntry) {
     chosenFile = join(captureDir, finalEntry.file);
@@ -315,7 +334,7 @@ async function loadCapturedProgram(captureDir: string, runKey: string, record: E
     const programsDir = join(captureDir, 'runs', runKey, 'programs');
     assertDevPath(programsDir);
     const files = await readdir(programsDir).catch(() => [] as string[]);
-    turnIndex = Math.max(0, ...files.filter(file => /^\d+\.json$/.test(file)).map(file => Number(file.slice(0, -5))));
+    turnIndex = record.capturedReplay?.programTurnIndex ?? Math.max(0, ...files.filter(file => /^\d+\.json$/.test(file)).map(file => Number(file.slice(0, -5))));
     if (files.includes('final.json')) {
       chosenFile = join(programsDir, 'final.json');
     } else {
@@ -356,6 +375,99 @@ function normalizeCapturedPicks(program: unknown): unknown {
   return isRecord(program) ? { ...program, pre: normalizeLayers(program.pre), post: normalizeLayers(program.post) } : program;
 }
 
+function resolveCapturedMatte(
+  png: RgbaImage, workingWidth: number, workingHeight: number,
+  meta: RecordedLayerMatteCapture | undefined, ringWidthPx: number,
+): { fullWorkingAlpha: Uint8Array; resolved: ResolvedMatte } {
+  const decoded = decodeAlpha8FromPng(png);
+  let fullWorkingAlpha: Uint8Array;
+  let roi: PixelRect;
+  let roiAlpha: Uint8Array;
+  if (png.width === workingWidth && png.height === workingHeight) {
+    fullWorkingAlpha = decoded;
+    // Recorded ROIs already contain the context used by the live execution.
+    roi = meta?.roi ? clampRect(meta.roi, workingWidth, workingHeight)
+      : padRect(boundingBoxOfAlpha(fullWorkingAlpha, workingWidth, workingHeight), ringWidthPx, workingWidth, workingHeight);
+    roiAlpha = roi.width > 0 && roi.height > 0
+      ? sliceRoiAlpha(fullWorkingAlpha, workingWidth, workingHeight, roi)
+      : new Uint8Array(0);
+  } else if (meta && png.width === meta.roi.width && png.height === meta.roi.height) {
+    fullWorkingAlpha = new Uint8Array(workingWidth * workingHeight);
+    for (let row = 0; row < meta.roi.height; row += 1) {
+      for (let col = 0; col < meta.roi.width; col += 1) {
+        const dx = meta.roi.x + col;
+        const dy = meta.roi.y + row;
+        if (dx >= 0 && dx < workingWidth && dy >= 0 && dy < workingHeight) {
+          fullWorkingAlpha[dy * workingWidth + dx] = decoded[row * meta.roi.width + col]!;
+        }
+      }
+    }
+    roi = clampRect(meta.roi, workingWidth, workingHeight);
+    roiAlpha = roi.width > 0 && roi.height > 0
+      ? sliceRoiAlpha(fullWorkingAlpha, workingWidth, workingHeight, roi)
+      : new Uint8Array(0);
+  } else {
+    fullWorkingAlpha = resizeAlpha8Bilinear(decoded, png.width, png.height, workingWidth, workingHeight);
+    roi = padRect(boundingBoxOfAlpha(fullWorkingAlpha, workingWidth, workingHeight), ringWidthPx, workingWidth, workingHeight);
+    roiAlpha = roi.width > 0 && roi.height > 0
+      ? sliceRoiAlpha(fullWorkingAlpha, workingWidth, workingHeight, roi)
+      : new Uint8Array(0);
+  }
+  const band = roi.width > 0 && roi.height > 0
+    ? computeRing(roiAlpha, roi.width, roi.height, ringWidthPx)
+    : new Uint8Array(0);
+  const resolved: ResolvedMatte = {
+    roi,
+    alpha: roiAlpha,
+    band,
+    reliable: meta?.reliable ?? true,
+    ...(meta?.edge ? { edge: meta.edge } : {}),
+  };
+  return { fullWorkingAlpha, resolved };
+}
+
+async function loadFrozenAtlasMeta(path: string, width: number, height: number): Promise<LoadedFrozenAtlasMeta | null> {
+  const file = await regularDevFile(path, true);
+  if (!file) return null;
+  const raw: unknown = JSON.parse(await readFile(file, 'utf8'));
+  if (!isRecord(raw) || raw.schemaVersion !== 1 || !isRecord(raw.workingSize)
+    || raw.workingSize.width !== width || raw.workingSize.height !== height
+    || !Array.isArray(raw.listPartMeta) || !Array.isArray(raw.listEdgeProtectedParts)
+    || !raw.listEdgeProtectedParts.every(id => typeof id === 'string') || !isRecord(raw.partMasks)) {
+    throw new Error('Invalid frozen atlas metadata or working grid.');
+  }
+  for (const part of raw.listPartMeta) {
+    if (!isRecord(part) || typeof part.id !== 'string' || typeof part.kind !== 'string'
+      || typeof part.label !== 'string' || typeof part.reliable !== 'boolean' || !isRecord(part.box)
+      || ![part.box.left, part.box.top, part.box.right, part.box.bottom].every(value => typeof value === 'number')
+      || typeof part.coverage !== 'number' || !Array.isArray(part.dominantRgb) || part.dominantRgb.length !== 3
+      || !part.dominantRgb.every(v => typeof v === 'number')
+      || (part.pick !== undefined && (!Number.isInteger(part.pick) || Number(part.pick) < 1))) {
+      throw new Error('Invalid frozen atlas part metadata.');
+    }
+  }
+  const partMasks = new Map<string, Uint8Array>();
+  let totalBytes = 0;
+  if (Object.keys(raw.partMasks).length > FROZEN_ATLAS_MASK_LIMITS.maxParts) throw new Error('Frozen atlas exceeds mask count limit.');
+  for (const [id, entry] of Object.entries(raw.partMasks)) {
+    if (!isRecord(entry) || entry.encoding !== 'deflate-alpha8-base64' || entry.width !== width
+      || entry.height !== height || typeof entry.data !== 'string' || entry.data.length > Math.ceil(FROZEN_ATLAS_MASK_LIMITS.maxCompressedBytesPerPart / 3) * 4) {
+      throw new Error('Invalid frozen atlas mask.');
+    }
+    const compressed = Buffer.from(entry.data, 'base64');
+    totalBytes += compressed.byteLength;
+    if (entry.byteLength !== compressed.byteLength || compressed.byteLength > FROZEN_ATLAS_MASK_LIMITS.maxCompressedBytesPerPart
+      || totalBytes > FROZEN_ATLAS_MASK_LIMITS.maxTotalCompressedBytes) {
+      throw new Error('Frozen atlas exceeds compressed mask limit.');
+    }
+    const alpha = inflateSync(compressed, { maxOutputLength: width * height });
+    if (alpha.length !== width * height) throw new Error('Invalid frozen atlas mask dimensions.');
+    partMasks.set(id, new Uint8Array(alpha));
+  }
+  const meta = raw as unknown as RecordedFrozenAtlasMeta;
+  return { parts: meta.listPartMeta, edgeProtectedParts: meta.listEdgeProtectedParts, partMasks };
+}
+
 async function loadCapturedCase(
   captureDir: string,
   runKey: string,
@@ -377,7 +489,7 @@ async function loadCapturedCase(
   const capturedResult = resultPath ? await readImageRgba(resultPath) : null;
   const { program, turnIndex: programTurnIndex } = await loadCapturedProgram(captureDir, runKey, record);
 
-  const mattesByLayerId = new Map<string, { meta: RecordedLayerMatteCapture; fullWorkingAlpha: Uint8Array; resolved: ResolvedMatte }>();
+  const mattesByLayerId = new Map<string, { meta: RecordedLayerMatteCapture; fullWorkingAlpha: Uint8Array; resolved: ResolvedMatte; authoredResolved?: ResolvedMatte }>();
   const recordedMattes = record.capturedReplay?.mattes ?? [];
   const allLayers: readonly { readonly section: 'pre' | 'post'; readonly layer: Layer }[] = [
     ...program.pre.map(layer => ({ section: 'pre' as const, layer })),
@@ -390,50 +502,12 @@ async function loadCapturedCase(
       : await regularDevFile(join(captureDir, 'runs', runKey, 'mattes', `${layer.id}.png`), true);
     if (!mattePath) continue;
     const png = await readImageRgba(mattePath);
-    const decoded = decodeAlpha8FromPng(png);
-    let fullWorkingAlpha: Uint8Array;
-    let roi: PixelRect;
-    let roiAlpha: Uint8Array;
-    if (png.width === workingWidth && png.height === workingHeight) {
-      fullWorkingAlpha = decoded;
-      // Recorded ROIs already contain the context used by the live execution.
-      roi = meta?.roi ? clampRect(meta.roi, workingWidth, workingHeight)
-        : padRect(boundingBoxOfAlpha(fullWorkingAlpha, workingWidth, workingHeight), ringWidthPx, workingWidth, workingHeight);
-      roiAlpha = roi.width > 0 && roi.height > 0
-        ? sliceRoiAlpha(fullWorkingAlpha, workingWidth, workingHeight, roi)
-        : new Uint8Array(0);
-    } else if (meta && png.width === meta.roi.width && png.height === meta.roi.height) {
-      fullWorkingAlpha = new Uint8Array(workingWidth * workingHeight);
-      for (let row = 0; row < meta.roi.height; row += 1) {
-        for (let col = 0; col < meta.roi.width; col += 1) {
-          const dx = meta.roi.x + col;
-          const dy = meta.roi.y + row;
-          if (dx >= 0 && dx < workingWidth && dy >= 0 && dy < workingHeight) {
-            fullWorkingAlpha[dy * workingWidth + dx] = decoded[row * meta.roi.width + col]!;
-          }
-        }
-      }
-      roi = clampRect(meta.roi, workingWidth, workingHeight);
-      roiAlpha = roi.width > 0 && roi.height > 0
-        ? sliceRoiAlpha(fullWorkingAlpha, workingWidth, workingHeight, roi)
-        : new Uint8Array(0);
-    } else {
-      fullWorkingAlpha = resizeAlpha8Bilinear(decoded, png.width, png.height, workingWidth, workingHeight);
-      roi = padRect(boundingBoxOfAlpha(fullWorkingAlpha, workingWidth, workingHeight), ringWidthPx, workingWidth, workingHeight);
-      roiAlpha = roi.width > 0 && roi.height > 0
-        ? sliceRoiAlpha(fullWorkingAlpha, workingWidth, workingHeight, roi)
-        : new Uint8Array(0);
-    }
-    const band = roi.width > 0 && roi.height > 0
-      ? computeRing(roiAlpha, roi.width, roi.height, ringWidthPx)
-      : new Uint8Array(0);
-    const resolved: ResolvedMatte = {
-      roi,
-      alpha: roiAlpha,
-      band,
-      reliable: meta?.reliable ?? true,
-      ...(meta?.edge ? { edge: meta.edge } : {}),
-    };
+    const { fullWorkingAlpha, resolved } = resolveCapturedMatte(png, workingWidth, workingHeight, meta, ringWidthPx);
+    const roi = resolved.roi;
+    const authoredPath = await regularDevFile(join(captureDir,
+      meta?.authoredFile ?? `runs/${runKey}/mattes/${layer.id}.authored.png`), true);
+    const authoredResolved = authoredPath ? resolveCapturedMatte(await readImageRgba(authoredPath),
+      workingWidth, workingHeight, meta ? { ...meta, roi: meta.authoredRoi ?? meta.roi } : undefined, ringWidthPx).resolved : undefined;
     mattesByLayerId.set(layer.id, {
       meta: meta ?? {
         layerId: layer.id,
@@ -445,6 +519,7 @@ async function loadCapturedCase(
       },
       fullWorkingAlpha,
       resolved,
+      ...(authoredResolved ? { authoredResolved } : {}),
     });
   }
 
@@ -454,6 +529,8 @@ async function loadCapturedCase(
     nativeSource,
     workingSource,
     capturedResult,
+    atlasMeta: await loadFrozenAtlasMeta(join(captureDir,
+      record.capturedReplay?.atlasMetaFile ?? `runs/${runKey}/scene/atlas-meta.json`), workingWidth, workingHeight),
     program,
     programTurnIndex,
     mattesByLayerId,
@@ -464,8 +541,13 @@ async function loadCapturedCase(
 function buildFrozenAtlasAndResolver(
   loaded: LoadedCapturedCase,
   ringWidthPx: number,
-): { readonly atlas: PartAtlas; readonly resolveMatte: ResolveMatteFn } {
-  const { workingSource, nativeSource, program, mattesByLayerId } = loaded;
+  useAuthored: boolean,
+): { readonly atlas: PartAtlas; readonly resolveMatte: ResolveMatteFn; readonly getAtlasMetaMaskReads: () => number } {
+  const { workingSource, nativeSource, program, mattesByLayerId, atlasMeta } = loaded;
+  let atlasMetaMaskReads = 0;
+  const getAtlasMetaMaskReads = () => atlasMetaMaskReads;
+  const metaById = new Map(atlasMeta?.parts.map(part => [part.id, part]));
+  const metaByPick = new Map(atlasMeta?.parts.flatMap(part => part.pick === undefined ? [] : [[part.pick, part] as const]));
   const workingSize = { width: workingSource.width, height: workingSource.height };
   const nativeSize = { width: nativeSource.width, height: nativeSource.height };
   const matteByExpr = new Map<string, ResolvedMatte>();
@@ -494,8 +576,10 @@ function buildFrozenAtlasAndResolver(
   };
 
   for (const layer of [...program.pre, ...program.post]) {
-    const captured = mattesByLayerId.get(layer.id);
-    if (!captured) continue;
+    const entry = mattesByLayerId.get(layer.id);
+    if (!entry) continue;
+    const captured = useAuthored && entry.authoredResolved ? { ...entry, resolved: entry.authoredResolved,
+      fullWorkingAlpha: expandRoiToFull(workingSize.width, workingSize.height, entry.authoredResolved.roi, entry.authoredResolved.alpha) } : entry;
     matteByExpr.set(JSON.stringify([layer.where, layer.protect ?? null]), captured.resolved);
     const unprotectedKey = JSON.stringify([layer.where, null]);
     if (!matteByExpr.has(unprotectedKey)) {
@@ -504,7 +588,7 @@ function buildFrozenAtlasAndResolver(
     registerLeafMasks(layer.where, captured.fullWorkingAlpha);
     if (layer.kind === 'patch' && (layer.protect || ('op' in layer.source && layer.source.op === 'recolor-surface'))) {
       registerCapturedScopeCoverage(layer.where, captured.fullWorkingAlpha, false);
-      if (layer.protect) registerCapturedScopeCoverage(layer.protect, captured.fullWorkingAlpha, true);
+      if (layer.protect && !atlasMeta) registerCapturedScopeCoverage(layer.protect, captured.fullWorkingAlpha, true);
     }
   }
 
@@ -513,21 +597,30 @@ function buildFrozenAtlasAndResolver(
   const atlas: PartAtlas = {
     workingSize,
     nativeSize,
-    listParts: () => [...maskByPartId.keys()],
-    listPicks: () => [...maskByPick.keys()],
+    ...(atlasMeta ? {
+      listPartMeta: () => atlasMeta.parts,
+      getPartMeta: (ref: Parameters<PartAtlas['getMask']>[0]) => ('part' in ref ? metaById.get(ref.part) : metaByPick.get(ref.pick)) ?? null,
+      listEdgeProtectedParts: () => atlasMeta.edgeProtectedParts,
+    } : {}),
+    listParts: () => [...new Set([...maskByPartId.keys(), ...metaById.keys()])],
+    listPicks: () => [...new Set([...maskByPick.keys(), ...metaByPick.keys()])],
     getMask(ref, grid, roi) {
       if ('part' in ref && ref.part === 'whole-photo') {
         return roi ? new Uint8Array(roi.width * roi.height).fill(255) : grid === 'working' ? wholeWorking : wholeNative;
       }
-      const workingMask = 'part' in ref ? maskByPartId.get(ref.part) : maskByPick.get(ref.pick);
+      const partId = 'part' in ref ? ref.part : metaByPick.get(ref.pick)?.id;
+      const metadataMask = partId === undefined ? undefined : atlasMeta?.partMasks.get(partId);
+      if (metadataMask) atlasMetaMaskReads++;
+      const workingMask = metadataMask ?? ('part' in ref ? maskByPartId.get(ref.part) : maskByPick.get(ref.pick));
       if (!workingMask) return null;
       const size = grid === 'working' ? workingSize : nativeSize;
       if (roi) return projectWriteScope(workingMask, workingSize, size, roi);
       return grid === 'working' ? workingMask
         : resizeAlpha8Bilinear(workingMask, workingSize.width, workingSize.height, nativeSize.width, nativeSize.height);
     },
-    isReliable() {
-      return true;
+    isReliable(ref) {
+      const meta = 'part' in ref ? metaById.get(ref.part) : metaByPick.get(ref.pick);
+      return meta?.reliable ?? true;
     },
   };
 
@@ -567,7 +660,7 @@ function buildFrozenAtlasAndResolver(
     return { roi: { x: 0, y: 0, width: 0, height: 0 }, alpha: new Uint8Array(0), band: new Uint8Array(0), reliable: false };
   };
 
-  if (!capturedScopeCoverage.size) return { atlas, resolveMatte };
+  if (!capturedScopeCoverage.size) return { atlas, resolveMatte, getAtlasMetaMaskReads };
   const scopedAtlas: PartAtlas = {
     ...atlas,
     getExactMatteWriteScope(expr, exclude) {
@@ -577,7 +670,7 @@ function buildFrozenAtlasAndResolver(
         output ?? (grid === 'working' ? workingSize : nativeSize), roi);
     },
   };
-  return { atlas: scopedAtlas, resolveMatte };
+  return { atlas: scopedAtlas, resolveMatte, getAtlasMetaMaskReads };
 }
 
 function expandRoiToFull(width: number, height: number, roi: PixelRect, alpha: Uint8Array): Uint8Array {
@@ -650,7 +743,7 @@ export async function replayFrozenCase(input: {
   const { loaded, worker, ranking, evaluationTargetBoxes, signal, hooks } = input;
   const ringWidthPx = hooks?.ringWidthPx ?? DEFAULT_MATTE_BAND_PX;
   const { nativeSource, workingSource, program, mattesByLayerId, rankPicks, runKey, record } = loaded;
-  const { atlas, resolveMatte } = buildFrozenAtlasAndResolver(loaded, ringWidthPx);
+  const { atlas, resolveMatte, getAtlasMetaMaskReads } = buildFrozenAtlasAndResolver(loaded, ringWidthPx, ranking !== 'source');
 
   const encodedWorking = encodeGeneralImagePixels(workingSource.width, workingSource.height, workingSource.data);
   if (!encodedWorking) throw new Error(`Could not encode working pixels for ${runKey}.`);
@@ -686,7 +779,8 @@ export async function replayFrozenCase(input: {
   const capturedWinners = new Map<string, { layer: Layer; sourceKind: string; baseRaster: Raster }>();
   const resolveLayer = async (layer: Layer, baseRaster: Raster, refusedSourceKind?: string): Promise<Layer> => {
     if (!isRemovalPatchLayer(layer)) return layer;
-    const capturedMatte = mattesByLayerId.get(layer.id)?.resolved;
+    const capturedEntry = mattesByLayerId.get(layer.id);
+    const capturedMatte = capturedEntry?.authoredResolved ?? capturedEntry?.resolved;
     if (!refusedSourceKind && ranking === 'source') {
       const sourceKind = describeSourceKind(layer.source);
       sourcesForcedFromProgram++;
@@ -711,6 +805,11 @@ export async function replayFrozenCase(input: {
       ...(refusedSourceKind ? { refusedSourceKinds: new Set([refusedSourceKind]) } : {}),
     });
     const replayRank = ranking === 'captured' && refusedSourceKind && pick ? pick : undefined;
+    const writeLimit = (source: Source) => {
+      const selected = { ...layer, source };
+      const target = localRemovalTarget(program, selected, atlas, record.prompt);
+      return layerWriteScope(program, selected, capturedMatte, atlas, undefined, target)?.('working', capturedMatte.roi);
+    };
     competitionsRun++;
     const competition = await runLayerCompetition({
       layer,
@@ -720,6 +819,11 @@ export async function replayFrozenCase(input: {
       runSource,
       proposals,
       sharePreviews: Boolean(replayRank),
+      ...(loaded.atlasMeta ? {
+        stage: { atlas, grid: 'working' as const, frame: null, where: layer.where },
+        writeLimit,
+        localRemovalScope: (source: Source) => ({ matte: capturedMatte, limit: writeLimit(source) }),
+      } : {}),
       signal,
       ...(replayRank ? {
         rankCandidates: async req => {
@@ -788,6 +892,16 @@ export async function replayFrozenCase(input: {
   const { execution } = await executeWithFallback(replayedProgram);
 
   const nativeResult = await applyNativeKeepFromExecution(nativeSource, execution);
+  const atlasMetaMaskReads = getAtlasMetaMaskReads();
+  const protectedScopeEvaluatedLayers = loaded.atlasMeta && atlasMetaMaskReads > 0
+    ? [...replayedProgram.pre, ...replayedProgram.post].filter(layer => {
+      if (!execution.traces.some(trace => trace.layerId === layer.id && trace.matteReliable)) return false;
+      const target = localRemovalTarget(replayedProgram, layer, atlas, record.prompt);
+      return target && protectedMarkWriteScope(target, atlas, false, {
+        admitHostSurface: layer.kind === 'patch' && 'op' in layer.source
+          && ['remove-mark', 'remove-corner-mark'].includes(layer.source.op),
+      }) !== undefined;
+    }).length : 0;
   const sha256 = rehearsalRasterDigest(nativeResult);
   const capturedResultSha256 = loaded.capturedResult ? rehearsalRasterDigest(loaded.capturedResult) : null;
   const diffVsCaptured = loaded.capturedResult
@@ -844,7 +958,9 @@ export async function replayFrozenCase(input: {
     result: {
       runKey,
       programTurnIndex: loaded.programTurnIndex,
-      competitionsRun, sourcesForcedFromProgram, stalePicksIgnored,
+      competitionsRun, sourcesForcedFromProgram, stalePicksIgnored, protectedScopeEvaluatedLayers,
+      atlasMetaPresent: loaded.atlasMeta !== null, atlasMetaMaskReads,
+      legacyAtlasMetadataAbsent: loaded.atlasMeta === null, layerTraces: execution.traces,
       taskId: record.taskId,
       sha256,
       width: nativeResult.width,
@@ -928,12 +1044,16 @@ export async function rehearseFrozenSolver(input: {
     cases.push(result);
   }
 
+  const legacyAtlasMetadataAbsent = cases.some(item => item.legacyAtlasMetadataAbsent);
+  const legacyAtlasMetadataFlag = legacyAtlasMetadataAbsent ? 'legacy: atlas metadata absent' as const : null;
   const report: FrozenReplayReport = {
     captureDir,
     dockerImageId: input.dockerImageId,
     memory: input.memory,
     ranking: input.ranking,
-    modeBanner: `Frozen replay: ${input.ranking}`,
+    modeBanner: `Frozen replay: ${input.ranking}${legacyAtlasMetadataFlag ? `; ${legacyAtlasMetadataFlag}` : ''}`,
+    legacyAtlasMetadataAbsent, legacyAtlasMetadataFlag,
+    protectedScopeEvaluatedLayers: cases.reduce((sum, item) => sum + item.protectedScopeEvaluatedLayers, 0),
     competitionsRun: cases.reduce((sum, item) => sum + item.competitionsRun, 0),
     sourcesForcedFromProgram: cases.reduce((sum, item) => sum + item.sourcesForcedFromProgram, 0),
     stalePicksIgnored: cases.reduce((sum, item) => sum + item.stalePicksIgnored, 0),
@@ -986,7 +1106,7 @@ async function main() {
     });
     backend.assertHealthy();
     process.stdout.write(
-      `[frozen-solver] Replayed ${report.cases.length} case(s) at ${report.memory} in ${report.wallMs} ms (digest=${frozenReplayDigestSummary(report)}).\n`,
+      `[frozen-solver] ${report.modeBanner}. Replayed ${report.cases.length} case(s) at ${report.memory} in ${report.wallMs} ms (digest=${frozenReplayDigestSummary(report)}).\n`,
     );
     for (const item of report.cases) {
       process.stdout.write(

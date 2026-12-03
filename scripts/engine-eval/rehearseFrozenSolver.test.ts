@@ -4,21 +4,21 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import * as competition from '@/lib/automation/generalImage/sources/compete';
-import type { LayerProgram, MatteExpr } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { LayerProgram, MatteExpr, PartAtlas } from '@/lib/automation/generalImage/layerProgramTypes';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import type { GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { GENERAL_IMAGE_DOCKER_LIMITS } from '../generalImageWorker/dockerRunner';
 import { EvalBudgetTracker } from './budget';
-import { alpha8ToRgba, writePngRgba, type RgbaImage } from './imageIo';
+import { alpha8ToRgba, readImageRgba, writePngRgba, type RgbaImage } from './imageIo';
 import {
   askTierDockerMemoryLimit,
   frozenReplayDigestSummary,
   parseFrozenSolverArgs,
   rehearseFrozenSolver,
 } from './rehearseFrozenSolver';
-import { expandRoiMaskToFullFrame, runSingleTask } from './run';
+import { expandRoiMaskToFullFrame, runSingleTask, serializeFrozenAtlasMeta } from './run';
 import type { EvalTaskRunRecord } from './types';
 
 const tempDirs: string[] = [];
@@ -314,8 +314,9 @@ it.each([
   { name: 'a union', where: { union: [{ part: 'line-a' }, { union: [{ pick: 6 }, { pick: 7 }] }] } },
   { name: 'captured array picks', where: { pick: [6, 7] } as unknown as MatteExpr },
   { name: 'a refused winner', where: { pick: 1 }, winnerSourceKind: 'inpaint:donor' },
-] satisfies { name: string; where: MatteExpr; winnerSourceKind?: string }[])(
-  'replays $name through scoped mark removal', async ({ where, winnerSourceKind }) => {
+  { name: 'a refused program source', where: { pick: 1 }, winnerSourceKind: 'inpaint:donor', ranking: 'source' },
+] satisfies { name: string; where: MatteExpr; winnerSourceKind?: string; ranking?: 'source' }[])(
+  'replays $name through scoped mark removal', async ({ where, winnerSourceKind, ...options }) => {
     const captureDir = await makeTempDir('eval-frozen-remove-');
     const edge = 64;
     const working = makeGradientWithMark(edge, edge);
@@ -326,7 +327,7 @@ it.each([
       program: {
         programId: 'remove', sourceSha256: createHash('sha256').update(working.data).digest('hex'),
         pre: [{ id: 'mark', kind: 'patch', where, protect: { pick: 2 }, detail: 'none',
-          source: { op: 'remove-mark', params: { left: 3750, top: 3750, right: 5938, bottom: 6250, inpaintQualified: false } } }],
+          source: 'ranking' in options ? { inpaint: 'donor' } : { op: 'remove-mark', params: { left: 3750, top: 3750, right: 5938, bottom: 6250, inpaintQualified: false } } }],
         post: [], reframe: null, queries: [], intent: [{ id: 'i1', layerId: 'mark', say: 'Remove the red mark.' }],
         attempts: [], steerEpoch: 0,
       },
@@ -346,7 +347,7 @@ it.each([
     });
     const report = await rehearseFrozenSolver({
       captureDir, worker: { ...makeNoopOfflineWorker(), runLayerSource }, dockerImageId: 'sha256:offline-test',
-      memory: '512m', ranking: winnerSourceKind ? 'captured' : 'off', signal: new AbortController().signal,
+      memory: '512m', ranking: 'ranking' in options ? 'source' : winnerSourceKind ? 'captured' : 'off', signal: new AbortController().signal,
     });
     expect(report.cases[0]?.metrics.roi.changedGt0).toBeGreaterThan(0);
     expect(report.cases[0]?.metrics.outsideBox.changedGt0).toBe(0);
@@ -599,3 +600,96 @@ it.each(['captured', 'off'] as const)('uses the preceding raster for layer 2 rec
   expect(report.competitionsRun).toBe(2);
 });
 
+
+it.each([1, 2])('round-trips atlas masks and protects product detail at native scale %i, detecting metadata removal', async nativeScale => {
+  const captureDir = await makeTempDir('eval-frozen-atlas-');
+  const program = replayTestProgram();
+  await writeCapturedRun(captureDir, 'atlas', {
+    nativeWidth: 64 * nativeScale, nativeHeight: 64 * nativeScale, workingWidth: 64, workingHeight: 64,
+    program, matteLayerId: 'mark', matteRect: { x: 24, y: 24, width: 16, height: 16 },
+  });
+  const product = new Uint8Array(64 * 64);
+  for (let y = 26; y < 38; y++) for (let x = 37; x < 56; x++) product[y * 64 + x] = 255;
+  const atlas: PartAtlas = {
+    workingSize: { width: 64, height: 64 }, nativeSize: { width: 64, height: 64 },
+    listParts: () => ['product-box'], listPicks: () => [2], isReliable: () => true,
+    getMask: () => product,
+    listPartMeta: () => [{ id: 'product-box', pick: 2, kind: 'product', label: 'Product',
+      box: { left: 5781, top: 4063, right: 8750, bottom: 5938 }, coverage: 228 / 4096,
+      dominantRgb: [100, 100, 100], reliable: true }],
+    listEdgeProtectedParts: () => [],
+  };
+  const metadata = JSON.stringify(serializeFrozenAtlasMeta(atlas));
+  const metadataPath = join(captureDir, 'runs/atlas/scene/atlas-meta.json');
+  await mkdir(join(captureDir, 'runs/atlas/scene'));
+  await writeFile(metadataPath, metadata);
+  const run = async (name: string) => {
+    const outDir = join(captureDir, name);
+    const report = await rehearseFrozenSolver({
+      captureDir, outDir, worker: makeNoopOfflineWorker(), dockerImageId: 'test', memory: '512m', ranking: 'source',
+      signal: new AbortController().signal,
+      hooks: { createRunSource: () => (_source, crop) => {
+        const data = crop.data.slice();
+        for (let i = 0; i < data.length; i += 4) data.set([10, 200, 10, 255], i);
+        return { ...crop, data };
+      } },
+    });
+    const image = await readImageRgba(join(outDir, 'atlas.png'));
+    const original = makeGradientWithMark(64 * nativeScale, 64 * nativeScale);
+    let changedProduct = 0;
+    for (let i = 0; i < original.width * original.height; i++) if (product[
+      Math.floor(Math.floor(i / original.width) / nativeScale) * 64 + Math.floor((i % original.width) / nativeScale)]
+      && image.data.slice(i * 4, i * 4 + 4).some((v, c) => v !== original.data[i * 4 + c])) changedProduct++;
+    return { report, changedProduct };
+  };
+  const protectedRun = await run('protected');
+  expect(protectedRun.report.cases[0]?.metrics.roi.changedGt0).toBeGreaterThan(0);
+  expect(protectedRun.changedProduct).toBe(0);
+  expect(protectedRun.report.protectedScopeEvaluatedLayers).toBeGreaterThanOrEqual(1);
+  expect(protectedRun.report.cases[0]?.atlasMetaPresent).toBe(true);
+  await rm(metadataPath);
+  const legacyRun = await run('legacy');
+  expect(legacyRun.changedProduct).toBeGreaterThan(0);
+  expect(legacyRun.report.protectedScopeEvaluatedLayers).toBe(0);
+  expect(legacyRun.report.legacyAtlasMetadataAbsent).toBe(true);
+  expect(legacyRun.report.modeBanner).toContain('legacy: atlas metadata absent');
+  await writeFile(metadataPath, metadata);
+  expect((await run('restored')).changedProduct).toBe(0);
+});
+
+it('uses the authored matte for recompeting while legacy captures remain loadable', async () => {
+  const captureDir = await makeTempDir('eval-frozen-authored-');
+  await writeCapturedRun(captureDir, 'authored', {
+    nativeWidth: 64, nativeHeight: 64, workingWidth: 64, workingHeight: 64,
+    program: replayTestProgram(), matteLayerId: 'mark', matteRect: { x: 24, y: 24, width: 16, height: 16 },
+  });
+  const authored = new Uint8Array(64 * 64);
+  authored[30 * 64 + 30] = 255;
+  await writePngRgba(join(captureDir, 'runs/authored/mattes/mark.authored.png'), alpha8ToRgba(64, 64, authored));
+  const compete = vi.spyOn(competition, 'runLayerCompetition').mockResolvedValue(null);
+  const renderAlphas: number[] = [];
+  const report = await rehearseFrozenSolver({
+    captureDir, worker: { ...makeNoopOfflineWorker(), runLayerSource: vi.fn() }, dockerImageId: 'test', memory: '512m', ranking: 'off',
+    signal: new AbortController().signal,
+    hooks: { createRunSource: () => (_source, crop, alpha) => { renderAlphas.push(alpha.filter(Boolean).length); return crop; } },
+  });
+  expect(renderAlphas).toEqual([1]);
+  expect(compete.mock.calls[0]![0].matte.alpha.filter(Boolean)).toHaveLength(1);
+  expect(report.legacyAtlasMetadataAbsent).toBe(true);
+  expect(report.protectedScopeEvaluatedLayers).toBe(0);
+});
+
+
+it('caps captured atlas masks and records omitted protections', () => {
+  const ids = Array.from({ length: 34 }, (_, i) => `detail-${i}`);
+  const atlas: PartAtlas = {
+    workingSize: { width: 8, height: 8 }, nativeSize: { width: 8, height: 8 },
+    listParts: () => ids, listPicks: () => [], listEdgeProtectedParts: () => ids,
+    getMask: ref => 'part' in ref && ref.part === 'detail-0' ? null : new Uint8Array(64).fill(255),
+    isReliable: () => true,
+  };
+  const metadata = serializeFrozenAtlasMeta(atlas);
+  expect(Object.keys(metadata.partMasks)).toHaveLength(32);
+  expect(metadata.omittedMaskPartIds).toEqual(['detail-0', 'detail-33']);
+  expect(metadata.listEdgeProtectedParts).toEqual(ids);
+});

@@ -143,6 +143,7 @@ import { classifyTaskTier, DEV_TIER_BASELINE_REVISION, devTierRegistry, isSupple
 import { groupEvalDispatch, planEvalQueueItems, type EvalDispatch, type EvalQueueItem } from './evalPlan';
 import { compareFollowupMeasures, scoreEvalMeasures, type EvalMeasureResult } from './measures';
 import { loadEvalTaskSelection, nearMissPath, parseEvalTaskSets, resolveEvalPhotoPath, verifyEvalTaskFixtures } from './tasks';
+import { FROZEN_ATLAS_MASK_LIMITS } from './types';
 import type {
   BudgetLedgerSnapshot,
   EvalBox,
@@ -503,10 +504,6 @@ export function expandRoiMaskToFullFrame(
   }
   return full;
 }
-
-export const FROZEN_ATLAS_MASK_LIMITS = {
-  maxParts: 32, maxCompressedBytesPerPart: 131_072, maxTotalCompressedBytes: 524_288,
-} as const;
 
 /** Preserve actual working-grid protections; omitted masks stay explicitly unknown. */
 export function serializeFrozenAtlasMeta(atlas: PartAtlas): RecordedFrozenAtlasMeta {
