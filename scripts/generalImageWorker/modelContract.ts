@@ -1,5 +1,6 @@
 import { DEFECT_ONLY_REVIEW_INSTRUCTIONS } from '@/lib/automation/generalImage/reviewContract';
 import { generalImageSkillCards } from '@/lib/automation/generalImage/operationSkillCards';
+import { GENERAL_IMAGE_LAYER_PROGRAM_COPY } from '@/lib/automation/generalImage/layerProgramCopy';
 import {
   describeLayerProgramReplyRejection,
   generalImageLayerProgramReplyAllowed,
@@ -2183,7 +2184,8 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
           ...(lp.steer ? { steer: lp.steer } : {}),
         };
     return {
-      instructions: instructions + cropHint,
+      instructions: instructions + cropHint + (lp.mode === 'plan' || lp.mode === 'repair' || lp.mode === 'diff'
+        ? ` ${GENERAL_IMAGE_LAYER_PROGRAM_COPY.protectNounGuidance}` : ''),
       metadata: JSON.stringify(metadata),
       previews: request.shareEvidence
         ? request.previews.map(({ assetId, role, width, height, crop, dataUrl: url }) => ({
