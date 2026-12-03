@@ -56,6 +56,24 @@ async function fixtureResponse(form: FormData, editCarrier = false) {
 }
 
 describe('standalone OpenAI Images v1 service', () => {
+  it.each(['gpt-image-2.5-sunburst', 'gpt-image-2.6-sunburst'])('requests an opaque carrier with unchanged pricing for %s', async model => {
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      const form = init!.body as FormData;
+      expect(Object.fromEntries([...form.entries()].filter(([key]) => !['image[]', 'mask'].includes(key)))).toEqual({
+        model, prompt: 'The photo occupies x=511, y=511, width=2, height=1 in this edge-extended canvas. Keep that exact frame and every object position. Return a full-bleed photograph, never a border, transparency grid, letterbox or inset. Do not zoom, crop, rotate, or reframe. Apply this edit: Change the color of the first pixel.',
+        n: '1', output_format: 'png', background: 'opaque', size: '1024x1024', quality: 'high',
+      });
+      const { response } = await fixtureResponse(form);
+      const { data } = await response.json() as { data: unknown };
+      return Response.json({ data });
+    });
+    const service = createOpenAIImageService({ apiKey: 'fixture', model, maxCostMicrosPerCall: hold, fetcher });
+    const result = await service.imageEdit(request, signal);
+    expect(result.chargedMicros).toBe(74_097);
+    expect(result.costStatus).toBe('upper-bound');
+    expect(fetcher).toHaveBeenCalledOnce();
+  });
+
   it('admits the right extension of a 12 MP portrait through OpenAI raster preparation', async () => {
     const working = { width: 1448, height: 1930 };
     const oldOutput = { width: 1860, height: 2254 };

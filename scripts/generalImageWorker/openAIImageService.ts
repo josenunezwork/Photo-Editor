@@ -267,6 +267,7 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
           : `The photo occupies x=${geometry.x}, y=${geometry.y}, width=${request.source.width}, height=${request.source.height} in this edge-extended canvas. Keep that exact frame and every object position. Return a full-bleed photograph, never a border, transparency grid, letterbox or inset. Do not zoom, crop, rotate, or reframe. Apply this edit: ${request.prompt}`);
         form.set('n', String(count));
         form.set('output_format', 'png');
+        form.set('background', 'opaque');
         form.set('size', carrierWidth + 'x' + carrierHeight);
         if (requestedQuality !== 'auto') form.set('quality', requestedQuality);
         if (streamPartials) {

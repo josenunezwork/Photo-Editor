@@ -844,6 +844,7 @@ describe('general image provider backend', () => {
     expect(form.get('quality')).toBe('high');
     expect(form.get('size')).toBe('1024x1024');
     expect(form.get('output_format')).toBe('png');
+    expect(form.get('background')).toBe('opaque');
     expect(String(form.get('prompt'))).toContain('magnified crop of a larger photo');
     expect(edited.measurements.frameMappingVersion).toBe(2);
     expect(edited.measurements.sourceToCarrierScaleX).toBeGreaterThan(3.5);

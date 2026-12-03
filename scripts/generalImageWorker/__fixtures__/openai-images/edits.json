@@ -3,6 +3,7 @@
     "model": "gpt-image-2.6-sunburst",
     "n": "1",
     "output_format": "png",
+    "background": "opaque",
     "quality": "high",
     "size": "1024x1024",
     "imageNames": ["source.png", "reference-1.png", "reference-2.png"],
