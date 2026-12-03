@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "39a8aded21378edbf2fd1dfd538ad91595b47e12",
-  "editorRevision": "39a8aded21378edbf2fd1dfd538ad91595b47e12",
+  "qualifiedBase": "a250e448ddc8766427b09657650aecfd1380e864",
+  "editorRevision": "a250e448ddc8766427b09657650aecfd1380e864",
   "files": [
     {
       "path": "index.html",
@@ -2831,8 +2831,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramTask.ts",
-      "sha256": "41288d66b7962a7f36a0a1d3d6fa556d80a6912c006cbaa18cbdfffbdeb1c8d8",
-      "bytes": 137871
+      "sha256": "66903907a2807a7764f71bc8a6fb0c8d6e1a7c02bc5276a3c1504fe8971a7d30",
+      "bytes": 137917
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramWorkerSources.ts",
@@ -2931,8 +2931,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.ts",
-      "sha256": "17eb1ed7f54b508709cc343a7f72fed54c920b3bde29279a18262ddafc3bc05e",
-      "bytes": 220238
+      "sha256": "32bca62cef1b8cf351a6f070836488c5ed4a195ca1c0ae50e6362d2ae4e0328f",
+      "bytes": 222909
     },
     {
       "path": "src/automationRuntime/generalImage/paidPatchCache.ts",
@@ -6331,8 +6331,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/compete.ts",
-      "sha256": "1a65b58200f99a53c11a07a0b1e7178a6a4e886c81760c46b3654bbac4de207b",
-      "bytes": 52891
+      "sha256": "33d61835f3fb022d46cb9f7306dfedb3a0758c3107b79aa63f48e2e9d05eaf41",
+      "bytes": 58456
     },
     {
       "path": "src/lib/automation/generalImage/sources/fillSource.ts",
@@ -9016,8 +9016,8 @@
     },
     {
       "path": "src/lib/marketplace/toneMatch.ts",
-      "sha256": "28aa5b2f39cca9be8f896267c43f5592649e4f0209544dc6a56601aa5826e1fd",
-      "bytes": 24678
+      "sha256": "9e1f280eeac7c59f8b611425f4b4b747f5f08f5f928ea04a74225e2a59def9d1",
+      "bytes": 25660
     },
     {
       "path": "src/lib/marketplace/toneSampling.ts",
