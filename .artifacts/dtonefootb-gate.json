@@ -1,0 +1,825 @@
+{
+  "lane": "dtonefootb",
+  "verdict": "passed",
+  "implementationCommit": "3640a92b74cdf86eae8c6c70a0aa6f3977e90ea4",
+  "baseline": "origin/main c9bb95ae9 (frozen copies of subjectBackgroundFill.ts and methodLocalRunner.ts, identical to main apart from import specifiers and one test-only export)",
+  "gateChecker": {
+    "status": "passed",
+    "failures": [],
+    "notes": [
+      "mailbox-05 and mailbox-15: Look refused (edge-text-or-marks) on main and lane alike; framed silhouette has 0 multi-support components, so the Look runs the unchanged legacy contact scan"
+    ]
+  },
+  "checks": "legged (01,02,03,92): activation on source, rebuilt field and framed silhouette; every labelled front foot has contact on ask/replace/frame/look; 0 changed pixels in labelled gaps above min(adjacent floor)-4; 0 changed pixels within 10 px of each gap midpoint at floor level; coverage >= 80% of main. Controls (65-18, mailbox-05, mailbox-15, Smirnoff): 0 activation and byte-identical output. All routes: 0 writes on alpha==255 product pixels.",
+  "implementationSha256": {
+    "src/lib/selection/groundedContactShadow.ts": "2320ba2db4eadcbbc90a3b8620fca618b0835f7a2d8c5eae7aca006c43f51ef8",
+    "src/lib/selection/subjectBackgroundFill.ts": "0b82c25f549542dee3185c81351d562a32b10a3f2c92d89ac0eb0e761afdd829",
+    "src/lib/automation/generalImage/methodLocalRunner.ts": "0218647d9393fe4a3cb861c71966aa8c488dd8b0ef4101410eebe3763c1dca22",
+    "src/lib/automation/generalImage/methodLocalCatalog.ts": "8f0438f60a92621742799fe84679f78a41504dc5823fccaf263f0d920c32e60f"
+  },
+  "imagesOutsideGit": "~/.gimpshop-tools/paid-receipts/dtonefootb/",
+  "rows": [
+    {
+      "frameTrace": 1,
+      "name": "smb/lockers-1000/01-61362GY-A_f1.jpg",
+      "width": 1000,
+      "height": 1000,
+      "sourceSha": "35baecaf01359d83fac953cd1e6eef306c48cb9fca8efb8b33ae855c137fe8fc",
+      "maskSha": "86e74c1a4df150e865432e9210a083114f9b425a99505b0fdc586fd3292bca07",
+      "trace": 1,
+      "segments": [
+        {
+          "start": 272,
+          "end": 284,
+          "bottom": 940,
+          "min": 939
+        },
+        {
+          "start": 345,
+          "end": 367,
+          "bottom": 982,
+          "min": 975
+        },
+        {
+          "start": 457,
+          "end": 491,
+          "bottom": 964,
+          "min": 958
+        },
+        {
+          "start": 579,
+          "end": 613,
+          "bottom": 943,
+          "min": 938
+        },
+        {
+          "start": 698,
+          "end": 720,
+          "bottom": 923,
+          "min": 921
+        }
+      ],
+      "executed": 1,
+      "results": [
+        {
+          "route": "ask",
+          "baselinePixels": 12047,
+          "pixels": 11929,
+          "coverage": 0.9902050302979996,
+          "drift": 19318,
+          "productWrites": 0,
+          "hits": [
+            132,
+            204,
+            204,
+            132
+          ],
+          "midAir": 0,
+          "centerGap": 0,
+          "baselineSha": "6bfdcf1097d9f35ca39eb2a645d26f45a8a12a14d91162923bdc102c39beb713",
+          "candidateSha": "46c0579cfcf408799fd38428a7a4c864b3abf9eb0a115f2ca155482577d0a2ff"
+        },
+        {
+          "route": "replace",
+          "baselinePixels": 12044,
+          "pixels": 12016,
+          "coverage": 0.9976751909664563,
+          "drift": 19400,
+          "productWrites": 0,
+          "hits": [
+            132,
+            204,
+            204,
+            132
+          ],
+          "midAir": 0,
+          "centerGap": 0,
+          "baselineSha": "5d61a6f6ffb154bd2e288672aa25347d7578322ef79949722571c1a33160d4b7",
+          "candidateSha": "3526dd3ff295b61f633458d25d3c9f8b5ed86fdabd75757a388ad11698a95bcb"
+        },
+        {
+          "route": "frame",
+          "baselinePixels": 12111,
+          "pixels": 10037,
+          "coverage": 0.8287507224836925,
+          "drift": 17765,
+          "productWrites": 0,
+          "hits": [
+            114,
+            180,
+            174,
+            105
+          ],
+          "midAir": 0,
+          "centerGap": 0,
+          "baselineSha": "4e77b50778b6839c4cd00d81c8595bf43478b03ed9754f1d51aff45c42a6586d",
+          "candidateSha": "6cdf9b795f7089c95bfcf5607c5107237e4f8e3303d3fa3fe9152d126433dec7"
+        },
+        {
+          "route": "look",
+          "baselinePixels": 6942,
+          "pixels": 8813,
+          "coverage": 1.269518870642466,
+          "drift": 10565,
+          "productWrites": 0,
+          "hits": [
+            86,
+            156,
+            141,
+            90
+          ],
+          "midAir": 0,
+          "centerGap": 0,
+          "baselineSha": "c9f40e2134550558e1316041762451e547611b2d45bf6c6f388f64a4aa2d9a16",
+          "candidateSha": "0ba8114ad3bec537bd860899e10de303370229adfa5989e26de8237a6fe2918b",
+          "shadowBaselineSha": "8b7fef63d1a16a11348618e8e20f90d1e837aec9648747cc35f9d5eb9772f727",
+          "shadowCandidateSha": "88e2025de3deaf9963b5b0680c4380d386decc4265f3b53a2815175dcc3f27e7"
+        }
+      ],
+      "look": {
+        "logos": "remove",
+        "status": "checks-passed",
+        "failures": [],
+        "baselineStatus": "checks-passed"
+      }
+    },
+    {
+      "frameTrace": 1,
+      "name": "smb/lockers-1000/02-62362TN-A_f.jpg",
+      "width": 1000,
+      "height": 1000,
+      "sourceSha": "c6b5104b20df446e4a3ca4756204ead7350039bf635b8de846f366f35995e264",
+      "maskSha": "433229468e5eb13682d86cb85846c0d527485f9910fcdb1de3da72ba8691b325",
+      "trace": 1,
+      "segments": [
+        {
+          "start": 283,
+          "end": 294,
+          "bottom": 940,
+          "min": 939
+        },
+        {
+          "start": 355,
+          "end": 376,
+          "bottom": 982,
+          "min": 976
+        },
+        {
+          "start": 467,
+          "end": 501,
+          "bottom": 964,
+          "min": 957
+        },
+        {
+          "start": 590,
+          "end": 622,
+          "bottom": 943,
+          "min": 939
+        },
+        {
+          "start": 708,
+          "end": 729,
+          "bottom": 923,
+          "min": 920
+        }
+      ],
+      "executed": 1,
+      "results": [
+        {
+          "route": "ask",
+          "baselinePixels": 12081,
+          "pixels": 11799,
+          "coverage": 0.976657561460144,
+          "drift": 19240,
+          "productWrites": 0,
+          "hits": [
+            126,
+            204,
+            192,
+            126
+          ],
+          "midAir": 0,
+          "centerGap": 0,
+          "baselineSha": "15aa28a8f94845f73f1c3b48fe5378f1abecc0436eaa62d843c148e45c924c87",
+          "candidateSha": "e30d801e563a64fb0aba75b7634eab32ed6c26dcfb4938553914f60ba2952ceb"
+        },
+        {
+          "route": "replace",
+          "baselinePixels": 12078,
+          "pixels": 11874,
+          "coverage": 0.9831097863884749,
+          "drift": 19311,
+          "productWrites": 0,
+          "hits": [
+            126,
+            204,
+            192,
+            126
+          ],
+          "midAir": 0,
+          "centerGap": 0,
+          "baselineSha": "fef33c7e3c55342deaad32034b40db52e12935b24017deac3ffd10ae3aab8be8",
+          "candidateSha": "bd72e30acbd73a2ab7b924b39a9ef4aaf5a63656990f695e199b4f7878e745ad"
+        },
+        {
+          "route": "frame",
+          "baselinePixels": 12132,
+          "pixels": 9905,
+          "coverage": 0.8164358720738543,
+          "drift": 17746,
+          "productWrites": 0,
+          "hits": [
+            108,
+            180,
+            168,
+            100
+          ],
+          "midAir": 0,
+          "centerGap": 0,
+          "baselineSha": "fea027be6e27f1d52d1e84505178f191a3265c578917ef041a8635b4fefc05f4",
+          "candidateSha": "5a01c08892ecf98ef0e17552fac97e8106c15162fcd438867d17babb009f7c98"
+        },
+        {
+          "route": "look",
+          "baselinePixels": 6957,
+          "pixels": 8745,
+          "coverage": 1.2570073307460112,
+          "drift": 10540,
+          "productWrites": 0,
+          "hits": [
+            88,
+            158,
+            133,
+            85
+          ],
+          "midAir": 0,
+          "centerGap": 0,
+          "baselineSha": "4dd1332068fd9904b666e34ffdd9b99c2100b435aab5b853442c89f620235c26",
+          "candidateSha": "f7951df967277c50ca9f3cc4c2aa131d4b55c6094b116e641b4e83c7b4596855",
+          "shadowBaselineSha": "9277e2301b9380d9d1442b91071a4a68a6baf5ad7d11bef15ea54f0fca6815fa",
+          "shadowCandidateSha": "2e60b509c20f27975f2d75cff7f7123490b1ba09b048f6c9374afd8402946a35"
+        }
+      ],
+      "look": {
+        "logos": "remove",
+        "status": "checks-passed",
+        "failures": [],
+        "baselineStatus": "checks-passed"
+      }
+    },
+    {
+      "frameTrace": 1,
+      "name": "smb/lockers-1000/03-63362BL-A_f1.jpg",
+      "width": 1000,
+      "height": 1000,
+      "sourceSha": "36a545f0db44a77ea6dbb0babde57befd0efa1779847d39a11c6e9179c365565",
+      "maskSha": "11a3c50d182d1323e7f64e19fc75395e7de2dbd1b8734a2b3bdd199fdadd38dc",
+      "trace": 1,
+      "segments": [
+        {
+          "start": 283,
+          "end": 294,
+          "bottom": 940,
+          "min": 939
+        },
+        {
+          "start": 355,
+          "end": 376,
+          "bottom": 982,
+          "min": 976
+        },
+        {
+          "start": 467,
+          "end": 501,
+          "bottom": 964,
+          "min": 957
+        },
+        {
+          "start": 590,
+          "end": 622,
+          "bottom": 943,
+          "min": 939
+        },
+        {
+          "start": 708,
+          "end": 729,
+          "bottom": 923,
+          "min": 920
+        }
+      ],
+      "executed": 1,
+      "results": [
+        {
+          "route": "ask",
+          "baselinePixels": 12079,
+          "pixels": 11797,
+          "coverage": 0.9766536964980544,
+          "drift": 19237,
+          "productWrites": 0,
+          "hits": [
+            126,
+            204,
+            192,
+            126
+          ],
+          "midAir": 0,
+          "centerGap": 0,
+          "baselineSha": "836905c253d43a0afe8c58c4501b81275d10dc0f5814805ff697ffc5efb5cfb5",
+          "candidateSha": "e778bd1aa67d92983c4c318a6d9ee9ae383357066f9baf413c6c272aec7b51d9"
+        },
+        {
+          "route": "replace",
+          "baselinePixels": 12076,
+          "pixels": 11872,
+          "coverage": 0.9831069890692282,
+          "drift": 19308,
+          "productWrites": 0,
+          "hits": [
+            126,
+            204,
+            192,
+            126
+          ],
+          "midAir": 0,
+          "centerGap": 0,
+          "baselineSha": "9a809aec5242908a5cfa85749510be7e2439a4020e0ac2905ac2209e977398b1",
+          "candidateSha": "e9fa0d06e7fb108e50c5bf36fc4760f71a8a5786e9a045d2d74cca0eb2d2f197"
+        },
+        {
+          "route": "frame",
+          "baselinePixels": 12129,
+          "pixels": 9906,
+          "coverage": 0.8167202572347267,
+          "drift": 17744,
+          "productWrites": 0,
+          "hits": [
+            108,
+            180,
+            168,
+            99
+          ],
+          "midAir": 0,
+          "centerGap": 0,
+          "baselineSha": "0d0a68bc525b0c7a5be4683e2d4c7d4c985967332f7ee15b5022f85669d3b432",
+          "candidateSha": "79c9dde32ede700e90583b17597669f38514e70df035a3dabbcb3bf45e50e211"
+        },
+        {
+          "route": "look",
+          "baselinePixels": 6955,
+          "pixels": 8743,
+          "coverage": 1.2570812365204889,
+          "drift": 10540,
+          "productWrites": 0,
+          "hits": [
+            85,
+            157,
+            133,
+            83
+          ],
+          "midAir": 0,
+          "centerGap": 0,
+          "baselineSha": "3c7a4a37ef6541b2eff8c54bc96c359cdeab6b141ebe83ab21abb652f6e7bb70",
+          "candidateSha": "43b1e540a312cfe6ac6abc1502ab374e622760483499e7a39ec1941fa0a24296",
+          "shadowBaselineSha": "9172a531d6699115e526f4a87409b2cb9c03c7efb3fae8f704854fef9dc264b7",
+          "shadowCandidateSha": "e76e691df2d82bd90190d543dd942750a9f3baa0390e065e1b2677dc71c45956"
+        }
+      ],
+      "look": {
+        "logos": "remove",
+        "status": "checks-passed",
+        "failures": [],
+        "baselineStatus": "checks-passed"
+      }
+    },
+    {
+      "frameTrace": 1,
+      "name": "smb/lockers/92-vented-single-tier-3wide-71368gy-u_f.jpg",
+      "width": 1000,
+      "height": 1000,
+      "sourceSha": "a3a5e9c2538395d437f589abcc834ba4042699a4e1f0740ee4502bd4bae1682f",
+      "maskSha": "762051eb847ea1455d4d3680fbbf2515d722f699e503722a26cf08ed3a60fa83",
+      "trace": 1,
+      "segments": [
+        {
+          "start": 266,
+          "end": 277,
+          "bottom": 931,
+          "min": 928
+        },
+        {
+          "start": 349,
+          "end": 367,
+          "bottom": 979,
+          "min": 976
+        },
+        {
+          "start": 465,
+          "end": 497,
+          "bottom": 964,
+          "min": 959
+        },
+        {
+          "start": 592,
+          "end": 624,
+          "bottom": 944,
+          "min": 940
+        },
+        {
+          "start": 716,
+          "end": 737,
+          "bottom": 927,
+          "min": 925
+        }
+      ],
+      "executed": 1,
+      "results": [
+        {
+          "route": "ask",
+          "baselinePixels": 12975,
+          "pixels": 12072,
+          "coverage": 0.9304046242774566,
+          "drift": 20457,
+          "productWrites": 0,
+          "hits": [
+            108,
+            192,
+            192,
+            126
+          ],
+          "midAir": 0,
+          "centerGap": 0,
+          "baselineSha": "8ef9b309fa8f4d22b99086d4940aa748365849c2bce96dbd9a38033d49a01e32",
+          "candidateSha": "9a16fd97dae66ffb6df20f3c029eee276c2c4c7db1859f1329110b034c9b3793"
+        },
+        {
+          "route": "replace",
+          "baselinePixels": 12968,
+          "pixels": 12153,
+          "coverage": 0.9371529919802591,
+          "drift": 20530,
+          "productWrites": 0,
+          "hits": [
+            108,
+            192,
+            192,
+            126
+          ],
+          "midAir": 0,
+          "centerGap": 0,
+          "baselineSha": "bc430312633392659fdefb86305a1fefc3f319688209c1f6cc090f6bd47a0a57",
+          "candidateSha": "38688811d03a37b0e0e23c41f76267e54347dd4950d6b17736a9e35d994ce88a"
+        },
+        {
+          "route": "frame",
+          "baselinePixels": 12418,
+          "pixels": 10069,
+          "coverage": 0.8108391045256885,
+          "drift": 18295,
+          "productWrites": 0,
+          "hits": [
+            91,
+            168,
+            158,
+            104
+          ],
+          "midAir": 0,
+          "centerGap": 0,
+          "baselineSha": "91a55d3fc418700e66977f77e2bb70e970a61644883bcb5f3f315e63407c6ed2",
+          "candidateSha": "5bdb4f695c6892ff14f18fb1a36c7fd94f03b5f15e2cd9490ce56229f8491b64"
+        },
+        {
+          "route": "look",
+          "baselinePixels": 10242,
+          "pixels": 8736,
+          "coverage": 0.8529584065612185,
+          "drift": 11041,
+          "productWrites": 0,
+          "hits": [
+            67,
+            146,
+            129,
+            76
+          ],
+          "midAir": 0,
+          "centerGap": 0,
+          "baselineSha": "ea5491d9bcf32505e39d185c91f416f6537cdc39d4a773d1ceff2a99c9cfee6e",
+          "candidateSha": "41ffc13e4cbc9f12d7a93f12c6a9e833db39e1c035d21d6afbc21dd60d353b15",
+          "shadowBaselineSha": "d0c30bdcd20f1fd3cffdf4239d644836f9884725a496d62a80e8451c810c3bdd",
+          "shadowCandidateSha": "a0fe378cfab253502fc01f3e435128a8f3f6864ee6b13fadb7e563d84a779403"
+        }
+      ],
+      "look": {
+        "logos": "remove",
+        "status": "checks-passed",
+        "failures": [],
+        "baselineStatus": "checks-passed"
+      }
+    },
+    {
+      "frameTrace": 0,
+      "name": "smb/lockers-1000/65-18-43361RO_f.jpg",
+      "width": 1000,
+      "height": 1000,
+      "sourceSha": "c9545b3fa8b3f4ea914a905697d004aa6445316f78e74ef743f101c691db0215",
+      "maskSha": "2ee2d3bf776030ea166642efa8d1eb1471efdc85f50579e1e464619385710d5e",
+      "trace": 0,
+      "segments": [
+        {
+          "start": 189,
+          "end": 805,
+          "bottom": 977,
+          "min": 911
+        }
+      ],
+      "executed": 0,
+      "results": [
+        {
+          "route": "ask",
+          "baselinePixels": 17374,
+          "pixels": 17374,
+          "coverage": 1,
+          "drift": 0,
+          "productWrites": 0,
+          "hits": [],
+          "midAir": 0,
+          "centerGap": 0,
+          "baselineSha": "270ab4e4fefc66ae4fc8cb177a05acc602f67be3ab2cdf92bb9d68f16f5597d7",
+          "candidateSha": "270ab4e4fefc66ae4fc8cb177a05acc602f67be3ab2cdf92bb9d68f16f5597d7"
+        },
+        {
+          "route": "replace",
+          "baselinePixels": 17371,
+          "pixels": 17371,
+          "coverage": 1,
+          "drift": 0,
+          "productWrites": 0,
+          "hits": [],
+          "midAir": 0,
+          "centerGap": 0,
+          "baselineSha": "44f253ecea33d27bc5af329e4b63aaef431758e4e3e8e00306564d683d58e867",
+          "candidateSha": "44f253ecea33d27bc5af329e4b63aaef431758e4e3e8e00306564d683d58e867"
+        },
+        {
+          "route": "frame",
+          "baselinePixels": 15972,
+          "pixels": 15972,
+          "coverage": 1,
+          "drift": 0,
+          "productWrites": 0,
+          "hits": [],
+          "midAir": 0,
+          "centerGap": 0,
+          "baselineSha": "ba60098ea3cd280092693b7058927b2f372fac8ccd474d211208f3baecef4df5",
+          "candidateSha": "ba60098ea3cd280092693b7058927b2f372fac8ccd474d211208f3baecef4df5"
+        },
+        {
+          "route": "look",
+          "baselinePixels": 11727,
+          "pixels": 11727,
+          "coverage": 1,
+          "drift": 0,
+          "productWrites": 0,
+          "hits": [],
+          "midAir": 0,
+          "centerGap": 0,
+          "baselineSha": "fbc9966738ee26e6159bb0537bb02184e3cb437373408a86ed1405bdbfc75155",
+          "candidateSha": "fbc9966738ee26e6159bb0537bb02184e3cb437373408a86ed1405bdbfc75155",
+          "shadowBaselineSha": "2ba7b9441d1da5f38873a7bb180c47ec9fca695710f08af529df68774c243240",
+          "shadowCandidateSha": "2ba7b9441d1da5f38873a7bb180c47ec9fca695710f08af529df68774c243240"
+        }
+      ],
+      "look": {
+        "logos": "remove",
+        "status": "checks-passed",
+        "failures": [],
+        "baselineStatus": "checks-passed"
+      }
+    },
+    {
+      "frameTrace": 0,
+      "name": "smb/mailboxes/05-vertical-mailbox-3-doors-surface-mounted-usps-access.jpg",
+      "width": 1000,
+      "height": 1000,
+      "sourceSha": "46d9277b5455bb28d435c5af0bf3acf97b4fba8195c251921d374eaacb30b04f",
+      "maskSha": "32876245dfedae212cc26b01ed8b59b67560c2e8abebd44cd5cb7ea7ae0bfe92",
+      "trace": 0,
+      "segments": [
+        {
+          "start": 113,
+          "end": 876,
+          "bottom": 798,
+          "min": 745
+        }
+      ],
+      "executed": 0,
+      "results": [
+        {
+          "route": "ask",
+          "baselinePixels": 29558,
+          "pixels": 29558,
+          "coverage": 1,
+          "drift": 0,
+          "productWrites": 0,
+          "hits": [],
+          "midAir": 0,
+          "centerGap": 0,
+          "baselineSha": "21be51c2bca2f03469bfd2e0b7b56c5b103c5e340f4dce7232b03ccb41734912",
+          "candidateSha": "21be51c2bca2f03469bfd2e0b7b56c5b103c5e340f4dce7232b03ccb41734912"
+        },
+        {
+          "route": "replace",
+          "baselinePixels": 29554,
+          "pixels": 29554,
+          "coverage": 1,
+          "drift": 0,
+          "productWrites": 0,
+          "hits": [],
+          "midAir": 0,
+          "centerGap": 0,
+          "baselineSha": "6bdb48bab07cf0b83efd2181043dcd79fc3d6d36f72a62f9eb90d9fa86015c65",
+          "candidateSha": "6bdb48bab07cf0b83efd2181043dcd79fc3d6d36f72a62f9eb90d9fa86015c65"
+        },
+        {
+          "route": "frame",
+          "baselinePixels": 34570,
+          "pixels": 34570,
+          "coverage": 1,
+          "drift": 0,
+          "productWrites": 0,
+          "hits": [],
+          "midAir": 0,
+          "centerGap": 0,
+          "baselineSha": "52dda410c2f224f8135e8341f3f2497aa888da3069fb64a5e0fe0368e6947c13",
+          "candidateSha": "52dda410c2f224f8135e8341f3f2497aa888da3069fb64a5e0fe0368e6947c13"
+        }
+      ],
+      "look": {
+        "logos": "none",
+        "status": "needs-check",
+        "failures": [
+          "edge-text-or-marks"
+        ],
+        "baselineStatus": "needs-check"
+      }
+    },
+    {
+      "frameTrace": 0,
+      "name": "smb/mailboxes/15-4b-horizontal-mailbox-5-door-high-unit-15-a-doors-14-usable-.jpg",
+      "width": 1000,
+      "height": 1000,
+      "sourceSha": "52e61086a46331fdc0e150895a7cfdf870029692efe138547abbed25cbee3571",
+      "maskSha": "177eb00f65d56efd8162f18a184923436e7d3cf244fce98e294ec06f651167af",
+      "trace": 0,
+      "segments": [
+        {
+          "start": 202,
+          "end": 276,
+          "bottom": 740,
+          "min": 711
+        },
+        {
+          "start": 276,
+          "end": 392,
+          "bottom": 784,
+          "min": 779
+        },
+        {
+          "start": 392,
+          "end": 811,
+          "bottom": 798,
+          "min": 758
+        }
+      ],
+      "executed": 0,
+      "results": [
+        {
+          "route": "ask",
+          "baselinePixels": 15897,
+          "pixels": 15897,
+          "coverage": 1,
+          "drift": 0,
+          "productWrites": 0,
+          "hits": [],
+          "midAir": 0,
+          "centerGap": 0,
+          "baselineSha": "1f8ee9f0700923c00ce50b22e057103d5228a569946835957791f1d7026b7d27",
+          "candidateSha": "1f8ee9f0700923c00ce50b22e057103d5228a569946835957791f1d7026b7d27"
+        },
+        {
+          "route": "replace",
+          "baselinePixels": 15897,
+          "pixels": 15897,
+          "coverage": 1,
+          "drift": 0,
+          "productWrites": 0,
+          "hits": [],
+          "midAir": 0,
+          "centerGap": 0,
+          "baselineSha": "5ca6d5e4eb55a78d7a634c5640b6a090e933a3c1a04b355c24cc7bcc7888184f",
+          "candidateSha": "5ca6d5e4eb55a78d7a634c5640b6a090e933a3c1a04b355c24cc7bcc7888184f"
+        },
+        {
+          "route": "frame",
+          "baselinePixels": 18634,
+          "pixels": 18634,
+          "coverage": 1,
+          "drift": 0,
+          "productWrites": 0,
+          "hits": [],
+          "midAir": 0,
+          "centerGap": 0,
+          "baselineSha": "6789002a0e743f7de54b2eb2cd1d8fec844d4e5408830cac414b9de7e3728165",
+          "candidateSha": "6789002a0e743f7de54b2eb2cd1d8fec844d4e5408830cac414b9de7e3728165"
+        }
+      ],
+      "look": {
+        "logos": "none",
+        "status": "needs-check",
+        "failures": [
+          "edge-text-or-marks"
+        ],
+        "baselineStatus": "needs-check"
+      }
+    },
+    {
+      "frameTrace": 0,
+      "name": "open/product/smirnoff-vodka-bottle-front.jpg",
+      "width": 625,
+      "height": 1000,
+      "sourceSha": "a41ab02c7a8019681e52836613f4f9809d7e982abcab83e1d0ef2812cfc5a9ef",
+      "maskSha": "715a76ce771fc3ee3a62b8d8373c2dda238212a28f69b674c446f3a417c9e1a1",
+      "trace": 0,
+      "segments": [
+        {
+          "start": 175,
+          "end": 464,
+          "bottom": 991,
+          "min": 974
+        }
+      ],
+      "executed": 0,
+      "results": [
+        {
+          "route": "ask",
+          "baselinePixels": 7465,
+          "pixels": 7465,
+          "coverage": 1,
+          "drift": 0,
+          "productWrites": 0,
+          "hits": [],
+          "midAir": 0,
+          "centerGap": 0,
+          "baselineSha": "98cf032ad41a1839e11894c00787eacf35f3192ae8d460a9eefea080cb32673a",
+          "candidateSha": "98cf032ad41a1839e11894c00787eacf35f3192ae8d460a9eefea080cb32673a"
+        },
+        {
+          "route": "replace",
+          "baselinePixels": 7466,
+          "pixels": 7466,
+          "coverage": 1,
+          "drift": 0,
+          "productWrites": 0,
+          "hits": [],
+          "midAir": 0,
+          "centerGap": 0,
+          "baselineSha": "612eb6c56117f50e4e5831cb1c525df48b6b48a2f1e88e9b60b8013cdd748e72",
+          "candidateSha": "612eb6c56117f50e4e5831cb1c525df48b6b48a2f1e88e9b60b8013cdd748e72"
+        },
+        {
+          "route": "frame",
+          "baselinePixels": 12854,
+          "pixels": 12854,
+          "coverage": 1,
+          "drift": 0,
+          "productWrites": 0,
+          "hits": [],
+          "midAir": 0,
+          "centerGap": 0,
+          "baselineSha": "136b1773d4204bcc1ec5ce70bb5374a3bab9680ce656e60064123c167a20a041",
+          "candidateSha": "136b1773d4204bcc1ec5ce70bb5374a3bab9680ce656e60064123c167a20a041"
+        },
+        {
+          "route": "look",
+          "baselinePixels": 10245,
+          "pixels": 10245,
+          "coverage": 1,
+          "drift": 0,
+          "productWrites": 0,
+          "hits": [],
+          "midAir": 0,
+          "centerGap": 0,
+          "baselineSha": "fc505606b710497859190ff0cdaa394670ac11c962b300cc01cb9f512df1ced6",
+          "candidateSha": "fc505606b710497859190ff0cdaa394670ac11c962b300cc01cb9f512df1ced6",
+          "shadowBaselineSha": "feda9a8b746dfd5d0a0883be93797db268aeaa1a39d1e1eab8a159fb185c3122",
+          "shadowCandidateSha": "feda9a8b746dfd5d0a0883be93797db268aeaa1a39d1e1eab8a159fb185c3122"
+        }
+      ],
+      "look": {
+        "logos": "remove",
+        "status": "checks-passed",
+        "failures": [],
+        "baselineStatus": "checks-passed"
+      }
+    }
+  ]
+}

@@ -1,3 +1,5 @@
+SUPERSEDED (historical dtonefoot preflight): the orchestrator's correction made 92-vented a legged positive case; the finished lane result is in dtonefootb-report.md.
+
 BLOCKED: the required tracer activates on the corrected card's zero-activation control, 92-vented.
 
 ## Pre-mortem
