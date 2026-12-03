@@ -1,0 +1,218 @@
+{
+  "verdict": "blocked",
+  "reason": "The planned checkPaidPatchPeople adapter is weaker than the corrected extraMarkClearsPeople requirement; the exact file guards exclude exposing the strict raw-SAM probe.",
+  "preMortem": [
+    {
+      "failure": "Unrelated photos change",
+      "preventionOrTest": "Cannot happen in the retained change: all production files are byte-identical to the starting commit. The proposed eligibility implementation was withdrawn. Saved-photo output replay was not run."
+    },
+    {
+      "failure": "Offline proof misses the changed step",
+      "preventionOrTest": "Caught by the final regression running runLayerProgramFlow with real five-argument resolveMatte. Applying the proposed implementation produces exactly one paid stub dispatch; baseline produces zero."
+    },
+    {
+      "failure": "Safety guard disables ordinary marks",
+      "preventionOrTest": "The discarded candidate dispatched once for each positive synthetic union and seam case. Saved-photo eligibility and refusal rates remain unmeasured; no reach claim is made."
+    },
+    {
+      "failure": "Adversarial neighbour is admitted",
+      "preventionOrTest": "ACTUALLY HAPPENED: one low-confidence person pixel overlaps the mark; a reliable person elsewhere makes the planned adapter succeed. The retained regression catches the new paid dispatch before any paid call."
+    },
+    {
+      "failure": "Two ideas obscure causality",
+      "preventionOrTest": "Only host eligibility was implemented experimentally. The retained change is the single counterexample test; the candidate was withdrawn as a whole."
+    },
+    {
+      "failure": "A prediction becomes a pass bar",
+      "preventionOrTest": "No predicted quality or eligibility number was used as an acceptance bar."
+    },
+    {
+      "failure": "Model judgement obscures a failure",
+      "preventionOrTest": "No model was called. Dispatch and acceptance are deterministic stub observations."
+    },
+    {
+      "failure": "Noise is called a gain",
+      "preventionOrTest": "No quality gain, interval, or live score is claimed."
+    },
+    {
+      "failure": "Latency or packing fails",
+      "preventionOrTest": "Retained production growth and added latency are zero. Packing passes. Candidate latency was not qualified."
+    },
+    {
+      "failure": "Report is lost or misread",
+      "preventionOrTest": "This committed numeric receipt says blocked and must not qualify the card for landing."
+    },
+    {
+      "failure": "Held-out data is exposed",
+      "preventionOrTest": "No fixture directory was listed or traversed. Only exact development receipt JSON paths and one named saved program were read; no photo bytes or held-out paths were opened."
+    },
+    {
+      "failure": "The guard never reaches the changed path",
+      "preventionOrTest": "The same final test passes with the starting production source and fails at the zero-dispatch assertion with the proposed source. Observed changed-path dispatch count is one."
+    },
+    {
+      "failure": "The lane grows without completion",
+      "preventionOrTest": "Stopped the unsafe implementation at a reproduced specification/file-scope conflict; preserved the regression and evidence instead of claiming the unexecuted photo gates passed."
+    }
+  ],
+  "lane": "markelig",
+  "baseline": "18f34927cce1c69b42415b48d9c801be45d25ac5",
+  "testCommit": "abbe4ae6f04012d016c047058f299c6c09fcdf0b",
+  "retainedChanges": [
+    "src/automationRuntime/generalImage/layerProgramFlow.unionPaid.test.ts:347"
+  ],
+  "productionChanged": false,
+  "counterexample": {
+    "workingSize": [
+      96,
+      96
+    ],
+    "reliablePerson": {
+      "rectangle": [
+        2,
+        2,
+        8,
+        8
+      ],
+      "score": 0.95
+    },
+    "uncertainPerson": {
+      "rectangle": [
+        40,
+        32,
+        1,
+        1
+      ],
+      "score": 0.5,
+      "overlappingMarkPixels": 1
+    },
+    "minimumProtectionScore": 0.65,
+    "plannedAdapterResult": true,
+    "baselinePaidStubDispatches": 0,
+    "candidatePaidStubDispatches": 1,
+    "candidatePaidStubAccepted": true,
+    "realPaidCalls": 0,
+    "strictProbeRequiredResult": false,
+    "codeContradiction": [
+      "sceneModelBuilder.ts:1029 filters uncertain raw detections before publishing person parts.",
+      "sceneModelBuilder.ts:1033 skips the face query when a reliable person was admitted.",
+      "sceneModelBuilder.ts:1036 sets peopleChecked when any reliable person was admitted.",
+      "generalImageProgramTask.ts:2105 checkPaidPatchPeople accepts peopleChecked or a resolved auto-people query.",
+      "sceneModelBuilder.ts:1849 extraMarkClearsPeople instead probes person and face and refuses any unreliable, cleanup-guarded or low-score detection."
+    ]
+  },
+  "verification": {
+    "candidatePositiveSyntheticChecks": {
+      "unionDispatches": 1,
+      "seamDispatches": 1,
+      "testFilesPassed": 2,
+      "testsPassed": 43,
+      "qualified": false
+    },
+    "finalRegressionWithProposedSource": {
+      "exitCode": 1,
+      "failed": 1,
+      "skipped": 21,
+      "failure": "Expected zero paid stub dispatches, received one."
+    },
+    "finalPolicyFolders": {
+      "command": "slot run --class test -- npx vitest run src/automationRuntime/generalImage scripts/generalImageWorker",
+      "exitCode": 0,
+      "filesPassed": 206,
+      "testsPassed": 2838,
+      "testsSkipped": 5,
+      "seconds": 66.11,
+      "unionPaidTestsPassed": 22
+    },
+    "packing": {
+      "command": "slot run --class test -- npm run engine:guards -- packing",
+      "exitCode": 0,
+      "filesPassed": 2,
+      "testsPassed": 11,
+      "testsSkipped": 14,
+      "seconds": 3.32
+    },
+    "typecheck": {
+      "command": "npm run typecheck",
+      "exitCode": 0
+    },
+    "typecheckScripts": {
+      "command": "npm run typecheck:scripts",
+      "exitCode": 0
+    },
+    "verifyQuick": "Not run: lane instructions exclude integrator lint/gates."
+  },
+  "unexecutedGates": {
+    "g1smokeSixRuns": null,
+    "adversarialPhotoGeometry": null,
+    "hardten30AndAbrun3_24Identity": null,
+    "generalisationC03C04C05C08C09": null,
+    "acceptedWorse": null,
+    "outsideWrites": null,
+    "productDetailDamage": null,
+    "reason": "The prerequisite people-safety test failed. No zero-valued photo-quality or eligibility results are inferred from unexecuted gates."
+  },
+  "requiredPlanCorrection": {
+    "plan": "/Users/josenunez/.gimpshop-worktrees/cx-markeligplan/.artifacts/markeligplan.md, Condition 4 and Flow Integration",
+    "judge": "/Users/josenunez/.gimpshop-tools/scheduler/lanes/gc-ranked.md, GO 1 file guards",
+    "additionalFiles": [
+      "src/lib/automation/generalImage/sceneModelTypes.ts",
+      "src/lib/automation/generalImage/sceneModelBuilder.ts"
+    ],
+    "change": "Expose a separate strict mark-people clearance method on SceneModel, implemented with the raw person AND face detector outputs and the extraMarkClearsPeople refusal rules. Flow already receives SceneModel, so task wiring need not change. Do not reinterpret or modify existing peopleChecked, grounding arrays, critic outlines, fallback, or retry behavior.",
+    "tests": "Keep this mixed-confidence one-pixel regression; add missing detector, null result, unreliable/cleanup-guarded result, missing face response, low-score face beside a reliable distant person, and aborted probe tests. Re-run the two positive dispatch tests and every card gate after wiring the strict probe."
+  },
+  "decisions": [
+    "The corrected card wins over the plan: the weak paid people adapter cannot replace extraMarkClearsPeople. The unsafe production experiment is withdrawn.",
+    "No live check was submitted: the safety prerequisite failed, and the corrected card assigns the live check to the integrator after donorfix.",
+    "The plan permits 95% component coverage while the corrected card forbids any cut component. The discarded candidate used exact component coverage; this policy still needs to be preserved on resumption."
+  ],
+  "uncommittedExperiment": {
+    "trackedPatch": ".tmp/markelig/proposed-tracked.patch",
+    "newModule": ".tmp/markelig/markGroundingConfirmation.ts",
+    "newModuleTests": ".tmp/markelig/markGroundingConfirmation.test.ts",
+    "qualified": false,
+    "note": "Unsafe development evidence only; not staged or committed, not a landing candidate. The experiment also had an unresolved nullable-program closure type error before withdrawal."
+  },
+  "spendUsd": 0,
+  "modelCalls": 0,
+  "providerResponsesProduced": 0,
+  "imagesCommitted": 0,
+  "browserRun": false,
+  "photosUsed": "Only procedural test rasters; no photographic output qualification was attempted.",
+  "processesLeftRunning": 0,
+  "logs": {
+    "failing-first": {
+      "path": ".tmp/markelig/failing-first.log",
+      "sha256": "17d2eaa15a3c629ff5e2f4caa29f26fecd87f6c7f9949e3a4dcb11e6c5948778"
+    },
+    "debug4": {
+      "path": ".tmp/markelig/debug4.log",
+      "sha256": "3414be92caf10b9259110fc5d1c263360112c62d9d84a61e94b3e6355be4aa94"
+    },
+    "people-counterexample": {
+      "path": ".tmp/markelig/people-counterexample.log",
+      "sha256": "a242b58ff6c568838d7a501db57aa72f688843f9e88c9981eb7bbfe2ea92add8"
+    },
+    "final-counterexample": {
+      "path": ".tmp/markelig/final-counterexample.log",
+      "sha256": "13ce4d3e2f6af4e39a69693111aaa87cc1275024e9506128f11d836ac2f5ee1c"
+    },
+    "policy-folders": {
+      "path": ".tmp/markelig/policy-folders.log",
+      "sha256": "f61d196e2215592a97393f0c7e5ebfa86b5a3c81153763c132e03d852ace8a48"
+    },
+    "packing": {
+      "path": ".tmp/markelig/packing.log",
+      "sha256": "c6650f41fe4103b2ed39bc8fde51127ab9060c446bafcbd690ccb07f49bad173"
+    },
+    "typecheck-final": {
+      "path": ".tmp/markelig/typecheck-final.log",
+      "sha256": "b705569c9672dceb011ed991850b39ec39c11b64f9ffa6295630af03029f1e56"
+    },
+    "typecheck-scripts-final": {
+      "path": ".tmp/markelig/typecheck-scripts-final.log",
+      "sha256": "8ba4f7cc8f0d0469026b5623234baef701aa0dcc1d7001630cde8fd117c29a53"
+    }
+  }
+}
