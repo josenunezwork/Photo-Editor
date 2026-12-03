@@ -1,3 +1,4 @@
+import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, realpath, writeFile } from 'node:fs/promises';
@@ -9,6 +10,8 @@ import { readGeminiJpegGeometry } from './geminiJpegDecode';
 import type { GeneralImageImageService } from './mixedBackend';
 
 interface ArchivedImage {
+  readonly nonOpaquePixels: number | null;
+  readonly minAlpha: number | null;
   readonly file: string;
   readonly sha256: string;
   readonly bytes: number;
@@ -57,6 +60,23 @@ function imageMetadata(bytes: Buffer): Pick<ArchivedImage, 'format' | 'width' | 
   return { format: 'unknown', width: null, height: null };
 }
 
+async function alphaMetadata(bytes: Buffer, metadata: Pick<ArchivedImage, 'format' | 'width' | 'height'>): Promise<Pick<ArchivedImage, 'nonOpaquePixels' | 'minAlpha'>> {
+  if (metadata.format === 'jpeg' && metadata.width && metadata.height) return { nonOpaquePixels: 0, minAlpha: 255 };
+  // Retain malformed or unusually large images without risking the archive on an optional diagnostic decode.
+  if (metadata.format === 'png' && metadata.width && metadata.height && metadata.width * metadata.height <= 16_777_216) {
+    try {
+      const { data } = await decodePngPixels(bytes);
+      let nonOpaquePixels = 0, minAlpha = 255;
+      for (let i = 3; i < data.length; i += 4) {
+        if (data[i]! < 255) nonOpaquePixels++;
+        minAlpha = Math.min(minAlpha, data[i]!);
+      }
+      return { nonOpaquePixels, minAlpha };
+    } catch { /* Raw bytes remain archived even when diagnostic decoding fails. */ }
+  }
+  return { nonOpaquePixels: null, minAlpha: null };
+}
+
 async function receipt(archive: Archive, outcome: 'pending' | 'success' | 'failure'): Promise<void> {
   // Explicit fields exclude model text, prompts, headers and credentials from this diagnostic archive.
   await writeFile(join(archive.directory, 'receipt.json'), JSON.stringify({
@@ -84,7 +104,7 @@ export async function archivePaidProviderInputs(body: FormData | string): Promis
     const metadata = imageMetadata(bytes);
     const file = `input-${archive.inputs.length}.${metadata.format === 'unknown' ? 'bin' : metadata.format}`;
     await writeFile(join(archive.directory, file), bytes, { flag: 'wx', mode: 0o600 });
-    archive.inputs.push({ file, ...metadata, sha256: sha256(bytes), bytes: bytes.length });
+    archive.inputs.push({ file, ...metadata, ...await alphaMetadata(bytes, metadata), sha256: sha256(bytes), bytes: bytes.length });
   }
   await receipt(archive, 'pending');
 }
@@ -115,7 +135,7 @@ export async function archivePaidProviderResponse(payload: unknown): Promise<voi
     const metadata = imageMetadata(bytes);
     const file = `response-${ordinal}-${index}.${metadata.format === 'unknown' ? 'bin' : metadata.format}`;
     await writeFile(join(archive.directory, file), bytes, { flag: 'wx', mode: 0o600 });
-    archive.images.push({ file, ...metadata, sha256: sha256(bytes), bytes: bytes.length });
+    archive.images.push({ file, ...metadata, ...await alphaMetadata(bytes, metadata), sha256: sha256(bytes), bytes: bytes.length });
   }
   await receipt(archive, 'pending');
 }

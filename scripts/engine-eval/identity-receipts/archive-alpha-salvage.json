@@ -1,0 +1,40 @@
+{
+  "status": "READY archive alpha metadata only",
+  "branch": "cx/emptymarginr3-salvage",
+  "baseline": "5a40cd6a0705f88c95608c0e45df0587a237e2c1",
+  "implementation": "de2881657",
+  "productFiles": [
+    "scripts/generalImageWorker/paidResponseArchive.ts",
+    "scripts/generalImageWorker/paidResponseArchive.test.ts"
+  ],
+  "behavior": "Adds nonOpaquePixels and minAlpha to diagnostic archive image metadata after raw bytes are durable. Normal workers without archive capture, provider requests, composed pixels and publication behavior are unchanged.",
+  "mainAlreadyContains": [
+    "raw paid response capture",
+    "alpha-safe OpenAI return normalization",
+    "background=opaque request field"
+  ],
+  "checks": {
+    "typecheck": "passed",
+    "typecheckScripts": "passed",
+    "workerRuntimeAndMethodCatalog": {
+      "files": 212,
+      "passed": 2880,
+      "skipped": 5,
+      "durationSeconds": 170.24
+    },
+    "methodDigest": "unchanged, test passed"
+  },
+  "liveArchiveEvidence": {
+    "rawReturnNonOpaquePixels": 0,
+    "rawReturnMinAlpha": 255,
+    "sourceNonOpaquePixels": 0,
+    "maskNonOpaquePixels": 372834,
+    "receipt": "/Users/josenunez/.gimpshop-tools/paid-receipts/emptymarginr3/default-a02.uudd7n94/eval/paid-responses/call-65v9K3/receipt.json"
+  },
+  "permanentLogs": "/Users/josenunez/.gimpshop-tools/paid-receipts/emptymarginr3/salvage",
+  "limits": [
+    "Diagnostic metadata qualification only, no image-quality claim.",
+    "No full build, lint, pins or landing gate; integrator performs those.",
+    "No browser required for archive-only metadata."
+  ]
+}
