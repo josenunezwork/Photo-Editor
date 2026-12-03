@@ -1373,9 +1373,12 @@ class SceneModelImpl implements SceneModel {
       const aliases = kindAliases[token];
       if (aliases) for (const k of aliases) matchedKinds.add(k);
     }
+    const namesMark = /\b(?:texts?|words?|letters?|lettering|glyphs?|characters?|engravings?|marks?|overlays?|logos?|stamps?|watermarks?|captions?|badges?|stickers?)\b|\blabel\s+ink\b/iu.test(noun);
     const matches: ScenePart[] = [];
     for (const part of this.parts.values()) {
       if (part.unreliable) continue;
+      // Shared colour or connective words do not make cached text evidence for product structure.
+      if (part.kind === 'text' && !namesMark) continue;
       const hay = `${part.name} ${part.label} ${part.kind}`.toLowerCase();
       if (matchedKinds.has(part.kind) || ((!confirmation || !matchedKinds.size) && tokens.some(t => hay.includes(t)))) {
         matches.push(part);
@@ -1844,6 +1847,54 @@ class SceneModelImpl implements SceneModel {
       const protection = part.mask.resolveWorkingMask();
       return alpha.some((value, i) => value > 0 && protection[i]! > 0);
     });
+  }
+
+  private readonly markPeopleChecks = new WeakMap<AbortSignal, {
+    segmentText: NonNullable<SceneModelTools['segmentText']>;
+    detections: Promise<readonly (readonly SceneRawSegmentMask[] | null)[]>;
+  }>();
+
+  async markClearsPeople(targets: readonly Uint8Array[], signal: AbortSignal): Promise<boolean> {
+    signal.throwIfAborted();
+    const segmentText = this.tools.segmentText;
+    const { width, height } = this.workingSize;
+    if (!segmentText || !targets.length || targets.some(mask => mask.length !== width * height)) return false;
+    // Raw responses remain separate from scene protection: filtering uncertainty cannot authorize a paid edit.
+    let check = this.markPeopleChecks.get(signal);
+    if (!check || check.segmentText !== segmentText) {
+      check = { segmentText, detections: (async () => {
+        const people = await segmentText('person', signal).catch(() => null);
+        signal.throwIfAborted();
+        const faces = await segmentText('face', signal).catch(() => null);
+        signal.throwIfAborted();
+        return [people, faces];
+      })() };
+      this.markPeopleChecks.set(signal, check);
+    }
+    const responses = await check.detections;
+    signal.throwIfAborted();
+    for (const detections of responses) {
+      if (!detections) return false;
+      for (const raw of detections) {
+        if (raw.unreliable || raw.cleanupGuarded || !Number.isFinite(raw.score)
+          || raw.score < SCENE_MODEL_LIMITS.minSamPersonProtectionScore
+          || !Number.isSafeInteger(raw.width) || !Number.isSafeInteger(raw.height)
+          || raw.width <= 0 || raw.height <= 0 || raw.alpha.length !== raw.width * raw.height) return false;
+        // A thin person or face must survive a grid reduction; interpolation can drop its only occupied pixel.
+        for (let i = 0; i < raw.alpha.length; i++) {
+          if (!raw.alpha[i]) continue;
+          const x = i % raw.width, y = Math.floor(i / raw.width);
+          const right = Math.ceil((x + 1) * width / raw.width);
+          const bottom = Math.ceil((y + 1) * height / raw.height);
+          for (let yy = Math.floor(y * height / raw.height); yy < bottom; yy++) {
+            for (let xx = Math.floor(x * width / raw.width); xx < right; xx++) {
+              if (targets.some(mask => mask[yy * width + xx]! > 0)) return false;
+            }
+          }
+        }
+      }
+    }
+    return true;
   }
 
   private async extraMarkClearsPeople(
