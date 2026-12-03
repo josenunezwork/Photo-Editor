@@ -115,3 +115,36 @@ it('keeps two different looks scoped to their photo folders in one catalogue ZIP
     await rm(root, { recursive: true, force: true });
   }
 });
+
+it('reports a size histogram and refuses to publish even a partial ZIP when a selected output has the wrong size', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'method-package-size-'));
+  try {
+    const input = join(root, 'input'), file = join(root, 'catalogue.zip'), skuMap = join(root, 'sku.json');
+    const runs = join(root, 'runs.json');
+    const pixels = localMethodPixels();
+    const png = encodeRgba8Png({ ...pixels, data: pixels.rgba });
+    const method = await localMethodFixture();
+    for (const [folder, width] of [['first', 120], ['second', 119]] as const) {
+      const group = join(input, folder);
+      await mkdir(group, { recursive: true });
+      await writeFile(join(group, 'photo.png'), png);
+      await writeFile(join(group, 'ignored.png'), 'not part of the run');
+      const run = await runMethodFiles({ input: group, out: join(root, folder), brandMarks: 'off',
+        method: { ...method, artifact: { ...method.artifact, targetProfile: { ...method.artifact.targetProfile, width } } },
+        execute: executeMethodWork, sources: ['photo.png'] });
+      expect(run.written).toBe(1);
+    }
+    await writeFile(runs, JSON.stringify({ first: 'first', second: 'second' }));
+    await writeFile(skuMap, JSON.stringify({ 'first/photo.png': 'FIRST', 'second/photo.png': 'SECOND' }));
+    const options = { input, runs, file, skuMap };
+    const result = await packageMethodCatalogue(options);
+    expect(result.dimensions).toEqual({ '120x120': 1, '119x120': 1 });
+    const refused = join(root, 'refused.zip');
+    await expect(packageMethodCatalogue({ ...options, file: refused, requireTargetSize: { width: 120, height: 120 } }))
+      .rejects.toThrow(/120x120.*"119x120":1.*"120x120":1/);
+    await expect(readFile(refused)).rejects.toMatchObject({ code: 'ENOENT' });
+    expect((await readdir(root)).some(name => name.startsWith('.method-'))).toBe(false);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

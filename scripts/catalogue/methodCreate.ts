@@ -36,6 +36,7 @@ interface CreateMethodFileOptions {
   background?: string;
   shadow?: string;
   referencePhoto?: string;
+  leaveOutMarginMarks?: string;
   maxEnlargement?: string;
   whenTooSmall?: string;
   keepSizeMinFill?: string;
@@ -180,8 +181,10 @@ export async function createMethodFile(options: CreateMethodFileOptions) {
     MARK_LIMITS.minKeepSizeMinFill, MARK_LIMITS.maxKeepSizeMinFill);
   const { logos, opaqueLogoKeptLegacy } = await resolveLogos(options, size);
   const referenceTone = options.referencePhoto === undefined ? undefined : await resolveReferenceTone(options.referencePhoto);
+  const marginText = options.leaveOutMarginMarks === undefined ? undefined
+    : await (await import('./methodMarginMarks')).readMethodMarginMarks(options.leaveOutMarginMarks);
   const { definition, contentDigest } = await handBuiltMethodVersion({
-    name, request: '', size, margin, background, shadow, maxEnlargement, whenTooSmall, keepSizeMinFill, logos, referenceTone,
+    name, request: '', size, margin, background, shadow, maxEnlargement, whenTooSmall, keepSizeMinFill, logos, referenceTone, marginText,
   });
   await writeFile(options.file, JSON.stringify(definition, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
   return {

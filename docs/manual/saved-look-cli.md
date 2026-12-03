@@ -79,7 +79,18 @@ the actual dimensions and `smaller-frame` or `keep-size`. A `keep-size` row also
 to inspect each held photo. `--escalate --image-cost-micros N` plans requests for possible or
 confirmed on-product text overlays. Adding `--yes` writes `engine-queue.json` locally. Each request
 asks only for removal and carries the saved method's absolute path and digest, any failure boxes
-from the receipt, and the source to pass to `method run` after a cleaned photo is available.
+from the receipt, and a `then` entry with `command: "method run"` and an exact
+`sources` list. The queue records a plan locally. When you have a cleaned photo,
+put it under the same relative path in a separate input folder and run the Look
+with the listed sources and a fresh output folder. If the full set shares corner
+marks, save those first with `--save-brand-marks` and reuse the file with
+`--brand-marks` on the smaller follow-up.
+
+Use `--sources lockers/front.jpg,lockers/side.jpg` to select exact input paths
+in that order. For paths containing commas or larger lists, write a JSON array
+of strings and use `--sources @/shop/sources.json` (up to 1 MB). Paths are
+relative to `--in`. Use the same list and order on resume. This option applies
+to ordinary Looks and is unavailable with `--layer-program`.
 
 | Exit | Meaning |
 | --- | --- |
@@ -103,7 +114,11 @@ npm --silent run method -- package --in /shop/photos --out /shop/studio-results 
 Use the same input folder and completed run. The command rechecks source and
 output hashes and writes a ZIP containing only the written PNGs. Choose a fresh
 file outside the source and run folders. The JSON receipt maps each ZIP name
-back to its source and includes the ZIP's SHA-256. Exit 2 means the ZIP was
+back to its source, counts PNGs by their actual dimensions in `dimensions`,
+and includes the ZIP's SHA-256. Add `--require-target-size 1000x1000` when the
+delivery must be exactly that size. If any written PNG differs, the command
+prints the complete dimension histogram, exits 1, and leaves no ZIP. This is
+useful after a run with `--allow-smaller`. Exit 2 means the ZIP was
 written with the successful subset. If nothing was written or verification
 fails, exit 1 means no new ZIP was delivered.
 
@@ -146,6 +161,42 @@ run's reports, readable only by you, and refuses when the folder shared no mark.
 three different photos. Every photo is still matched against the set: a photo
 whose mark is not in it needs a check and nothing is written for it. The receipt
 records `{"mode":"file"}` with the file name and the set's SHA-256.
+
+## Leave out reviewed margin marks
+
+Use a folder of photos with repeated detached captions or graphics. If you
+saved a shared corner-mark set for these photos, add `--brand-marks FILE` to
+both proposal and approval commands so the review follows the same cleaning
+order as the Look.
+
+```sh
+npm --silent run method -- margin-marks --in /shop/captioned \
+  --out /shop/margin-proposal.json --contact-sheet /shop/margin-review.html
+```
+
+Exit 2 means the proposal and contact sheet are ready to review. Nothing has
+been approved. Open the sheet and inspect each crop and its list of source
+photos. Captions can include ordering information or disclaimers. Approve
+only the IDs whose text or graphics you want left out. Ambiguous groups
+cannot be approved. Run the same selection against the same input folder,
+using fresh paths for both outputs:
+
+```sh
+npm --silent run method -- margin-marks --in /shop/captioned \
+  --out /shop/margin-approved.json --contact-sheet /shop/margin-approved.html \
+  --approve-ids "$REVIEWED_IDS"
+
+npm --silent run method -- create --file /shop/studio-without-captions.look.json \
+  --name "Studio without captions" --size 1000x1000 \
+  --leave-out-margin-marks /shop/margin-approved.json
+```
+
+Set `REVIEWED_IDS` to the comma-separated IDs copied from the sheet. Each ID
+binds to the crop shown during review. If the approved marks exceed the Look's
+storage limit, approve fewer per Look and review the remaining photos separately.
+The Look only removes matching marks with a verified plain surround. Unseen
+marks, ambiguous marks, and marks touching the product can still leave a photo
+held for review.
 
 ## Keep different brands in one delivery
 

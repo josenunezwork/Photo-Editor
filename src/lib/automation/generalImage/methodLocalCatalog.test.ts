@@ -107,9 +107,9 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
     equivalent: '1c7ec23a8501dce08f64f01918c72c6f46fc258052da2baa7ed70ddd3dd74e49',
   }],
   ['scripts/catalogue/methodRun.ts', {
-    // Saved mark-set import and save are command-line inputs; every saved Look runs the same per-photo code.
+    // Explicit source lists also scope archive verification; selected photos run the same per-photo code.
     qualified: '1c7925eb4e43ea3be88c822da2354932d2d536210cd9f67e76bd1d3b243fc618',
-    equivalent: '075d7a666353eeb5c7fc90b54a0c5b548c66dec23d42d7f4e0783e8507fe8d10',
+    equivalent: '5e0dc2a5d2934e71aec7dff7207e626dfb6a2362978f7283ca9f870e076f91ab',
   }],
   ['scripts/catalogue/methodWorker.ts', {
     qualified: 'ebef7b89dd1fc22d567fe783de0de985d2633a6856f89c819ff9480adfbc4629',
