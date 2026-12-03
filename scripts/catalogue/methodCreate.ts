@@ -1,5 +1,7 @@
+import { createHash } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import { encodeReplacementMarkPng } from '@/lib/automation/generalImage/methodBrandMarks';
+import type { LocalProjectReferenceTone } from '@/lib/automation/generalImage/methodLocalRunner';
 import {
   GENERAL_IMAGE_METHOD_MARK_LIMITS,
   type GeneralImageMethodLogoCorner,
@@ -20,6 +22,7 @@ import {
   replacementMarkPlacementIssue,
 } from '@/ui/projects/project-methods-lazy/projectMethodBrandMarkUi';
 import type { Size } from '@/lib/marketplace/types';
+import type { DecodeResult } from '../marketplaceBatch/decode';
 import { readRegularMethodFile } from './methodFileIO';
 
 interface CreateMethodFileOptions {
@@ -29,6 +32,7 @@ interface CreateMethodFileOptions {
   margin?: string;
   background?: string;
   shadow?: string;
+  referencePhoto?: string;
   maxEnlargement?: string;
   whenTooSmall?: string;
   keepSizeMinFill?: string;
@@ -41,6 +45,7 @@ interface CreateMethodFileOptions {
 
 const MARK_LIMITS = GENERAL_IMAGE_METHOD_MARK_LIMITS;
 const MAX_LOGO_FILE_BYTES = 20 * 1024 * 1024;
+const MAX_REFERENCE_PHOTO_BYTES = 128 * 1024 * 1024;
 
 function boundedNumber(value: string | undefined, flag: string, minimum: number, maximum: number, defaultValue?: number) {
   if (value === undefined) return defaultValue;
@@ -91,6 +96,34 @@ async function resolveLogos(options: CreateMethodFileOptions, target: Size): Pro
   return { policy: 'replace', mark };
 }
 
+async function resolveReferenceTone(path: string): Promise<LocalProjectReferenceTone> {
+  const bytes = await readRegularMethodFile(path, MAX_REFERENCE_PHOTO_BYTES);
+  const { decodeSourceSrgb, BrowserColorDecoderUnavailableError } = await import('../marketplaceBatch/decode');
+  let decoded: DecodeResult;
+  try {
+    decoded = await decodeSourceSrgb(bytes);
+  } catch (error) {
+    if (error instanceof BrowserColorDecoderUnavailableError) {
+      throw new Error('--reference-photo could not be decoded because colour-managed intake is unavailable.');
+    }
+    throw error;
+  }
+  if (!decoded.ok) throw new Error(`--reference-photo could not be decoded (${decoded.reason}).`);
+
+  const { source } = decoded;
+  const originalByteDigest = createHash('sha256').update(bytes).digest('hex');
+  const { measureLocalProjectReferenceTone } = await import('@/lib/automation/generalImage/methodLocalRunner');
+  const referenceTone = await measureLocalProjectReferenceTone('reference', {
+    width: source.width, height: source.height, rgba: source.rgba,
+    identity: originalByteDigest, revision: originalByteDigest, originalByteDigest, originalByteLength: bytes.byteLength,
+    ...(source.colorProfile ? { originalProfile: source.colorProfile } : {}),
+    decoder: source.colorProfile ? 'marketplace-colour-managed-srgb-v1' : 'marketplace-srgb-v1',
+    orientation: source.orientation, profile: 'srgb',
+  });
+  if (!referenceTone) throw new Error('--reference-photo needs one whole product on a plain background.');
+  return referenceTone;
+}
+
 export async function createMethodFile(options: CreateMethodFileOptions) {
   if (!options.file.endsWith('.look.json')) throw new Error('--file must end in .look.json.');
   const name = options.name.replace(/\s+/g, ' ').trim();
@@ -102,7 +135,7 @@ export async function createMethodFile(options: CreateMethodFileOptions) {
   const background = options.background ?? HAND_BUILT_DEFAULTS.background;
   if (!validHandBuiltBackground(background)) throw new Error('--background must be a #RRGGBB colour.');
   const shadow = options.shadow ?? HAND_BUILT_DEFAULTS.shadow;
-  if (shadow !== 'keep' && shadow !== 'remove') throw new Error('--shadow must be keep or remove.');
+  if (shadow !== 'keep' && shadow !== 'remove' && shadow !== 'add') throw new Error('--shadow must be keep, remove or add.');
   const maxEnlargement = boundedNumber(options.maxEnlargement, '--max-enlargement', MARK_LIMITS.minEnlargement, MARK_LIMITS.maxEnlargement);
   const { whenTooSmall } = options;
   if (whenTooSmall !== undefined && whenTooSmall !== 'needs-check' && whenTooSmall !== 'keep-size') {
@@ -111,9 +144,16 @@ export async function createMethodFile(options: CreateMethodFileOptions) {
   const keepSizeMinFill = boundedNumber(options.keepSizeMinFill, '--keep-size-min-fill',
     MARK_LIMITS.minKeepSizeMinFill, MARK_LIMITS.maxKeepSizeMinFill);
   const logos = await resolveLogos(options, size);
+  const referenceTone = options.referencePhoto === undefined ? undefined : await resolveReferenceTone(options.referencePhoto);
   const { definition, contentDigest } = await handBuiltMethodVersion({
-    name, request: '', size, margin, background, shadow, maxEnlargement, whenTooSmall, keepSizeMinFill, logos,
+    name, request: '', size, margin, background, shadow, maxEnlargement, whenTooSmall, keepSizeMinFill, logos, referenceTone,
   });
   await writeFile(options.file, JSON.stringify(definition, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
-  return { file: options.file, methodDigest: contentDigest };
+  return {
+    file: options.file, methodDigest: contentDigest,
+    ...(referenceTone ? { referenceTone: {
+      luminance: referenceTone.tone.luminance,
+      whiteBalance: referenceTone.tone.linearRgb ? 'measured' : 'exposure-only',
+    } } : {}),
+  };
 }
