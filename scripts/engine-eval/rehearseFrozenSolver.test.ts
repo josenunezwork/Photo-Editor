@@ -76,6 +76,7 @@ async function writeCapturedRun(
     readonly program: LayerProgram;
     readonly matteLayerId: string;
     readonly matteRect: { x: number; y: number; width: number; height: number };
+    readonly matteRoi?: { x: number; y: number; width: number; height: number };
     readonly useMatteAsApprovedArea?: boolean;
     readonly prompt?: string;
     readonly winnerSourceKind?: string;
@@ -153,7 +154,7 @@ async function writeCapturedRun(
         layerId: options.matteLayerId,
         section: 'pre',
         file: `runs/${runKey}/mattes/${options.matteLayerId}.png`,
-        roi: options.matteRect,
+        roi: options.matteRoi ?? options.matteRect,
         workingSize: { width: options.workingWidth, height: options.workingHeight },
         reliable: true,
       }],
@@ -236,6 +237,7 @@ it('produces 100% identical digests on back-to-back runs and changes the digest 
     program,
     matteLayerId: 'remove-mark-layer',
     matteRect: { x: 24, y: 24, width: 16, height: 16 },
+    matteRoi: { x: 8, y: 8, width: 48, height: 48 },
     resultImage: makeGradientWithMark(128, 128),
   });
 
@@ -489,4 +491,36 @@ it('replays a runSingleTask capture directory back-to-back with 100% identical d
 it('rehearseFrozenSolver does not import run.ts CLI entry directly', async () => {
   const source = await readFile(join(process.cwd(), 'scripts/engine-eval/rehearseFrozenSolver.ts'), 'utf8');
   expect(source).not.toMatch(/from\s+['"]\.\/run['"]/);
+});
+
+
+it.each(['full', 'roi', 'resized'] as const)('preserves recorded ROI without padding for %s PNGs', async shape => {
+  const captureDir = await makeTempDir('eval-frozen-roi-');
+  const roi = { x: 20, y: 20, width: 24, height: 24 };
+  const program: LayerProgram = {
+    programId: 'roi', sourceSha256: createHash('sha256').update(makeGradientWithMark(64, 64).data).digest('hex'),
+    steerEpoch: 0, intent: [], queries: [], attempts: [], reframe: null, post: [],
+    pre: [{ id: 'mark', kind: 'patch', where: { part: 'mark' }, source: { fill: 'match-ring' }, detail: 'none' }],
+  };
+  await writeCapturedRun(captureDir, 'roi', {
+    nativeWidth: 64, nativeHeight: 64, workingWidth: 64, workingHeight: 64,
+    program, matteLayerId: 'mark', matteRect: { x: 24, y: 24, width: 16, height: 16 }, matteRoi: roi,
+  });
+  if (shape !== 'full') {
+    const edge = shape === 'roi' ? 24 : 32;
+    const mask = new Uint8Array(edge * edge);
+    for (let y = edge / 2 - 4; y < edge / 2 + 4; y++) {
+      for (let x = edge / 2 - 4; x < edge / 2 + 4; x++) mask[y * edge + x] = 255;
+    }
+    await writePngRgba(join(captureDir, 'runs/roi/mattes/mark.png'), alpha8ToRgba(edge, edge, mask));
+  }
+  const crops: number[] = [];
+  await rehearseFrozenSolver({
+    captureDir, worker: makeNoopOfflineWorker(), dockerImageId: 'test', memory: '512m', ranking: 'captured',
+    signal: new AbortController().signal,
+    hooks: { createRunSource: () => (_source, crop) => { crops.push(crop.width); return crop; } },
+  });
+  expect(crops).toHaveLength(1);
+  if (shape === 'resized') expect(crops[0]).toBeGreaterThan(24);
+  else expect(crops[0]).toBe(24);
 });

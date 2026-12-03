@@ -213,6 +213,13 @@ function sliceRoiAlpha(full: Uint8Array, fullWidth: number, fullHeight: number, 
   return out;
 }
 
+function clampRect(rect: PixelRect, width: number, height: number): PixelRect {
+  const x = Math.max(0, Math.min(width, rect.x));
+  const y = Math.max(0, Math.min(height, rect.y));
+  return { x, y, width: Math.max(0, Math.min(width, rect.x + rect.width) - x),
+    height: Math.max(0, Math.min(height, rect.y + rect.height) - y) };
+}
+
 function padRect(rect: PixelRect, padPx: number, width: number, height: number): PixelRect {
   if (rect.width <= 0 || rect.height <= 0) return rect;
   const x0 = Math.max(0, rect.x - padPx);
@@ -374,11 +381,9 @@ async function loadCapturedCase(
     let roiAlpha: Uint8Array;
     if (png.width === workingWidth && png.height === workingHeight) {
       fullWorkingAlpha = decoded;
-      const baseRoi = meta?.roi && meta.roi.width > 0 && meta.roi.height > 0
-        ? meta.roi
-        : boundingBoxOfAlpha(fullWorkingAlpha, workingWidth, workingHeight);
-      // Pad the ROI by at least the ring width so match-ring and seam solvers always see exterior surround pixels.
-      roi = padRect(baseRoi, ringWidthPx, workingWidth, workingHeight);
+      // Recorded ROIs already contain the context used by the live execution.
+      roi = meta?.roi ? clampRect(meta.roi, workingWidth, workingHeight)
+        : padRect(boundingBoxOfAlpha(fullWorkingAlpha, workingWidth, workingHeight), ringWidthPx, workingWidth, workingHeight);
       roiAlpha = roi.width > 0 && roi.height > 0
         ? sliceRoiAlpha(fullWorkingAlpha, workingWidth, workingHeight, roi)
         : new Uint8Array(0);
@@ -393,7 +398,7 @@ async function loadCapturedCase(
           }
         }
       }
-      roi = padRect(meta.roi, ringWidthPx, workingWidth, workingHeight);
+      roi = clampRect(meta.roi, workingWidth, workingHeight);
       roiAlpha = roi.width > 0 && roi.height > 0
         ? sliceRoiAlpha(fullWorkingAlpha, workingWidth, workingHeight, roi)
         : new Uint8Array(0);
