@@ -237,6 +237,7 @@ describe('template fallback', () => {
       const result = await guard.cleanSource(encodeRgba8Png(original));
       expect(primary.mock.results[0]?.value).toMatchObject({ ok: false });
       expect(result.finding).toMatchObject({ reason: 'vendor-mark-removed', evidence: { guardOutcome: 'template-fallback-applied' } });
+      expect(result).toMatchObject({ toneInput: 'original' });
       expect(result.bytes).not.toBeNull();
       const clean = decoded(result.bytes!);
       let changed = 0, outside = 0, product = 0;
@@ -298,6 +299,7 @@ describe('template fallback', () => {
         if (!outcome.ok || !outcome.applied) throw new Error('Primary fixture did not clean');
         expect(hash(result.bytes!)).toBe(hash(encodeRgba8Png({ width: photo.width, height: photo.height, data: outcome.cleanedRgba })));
         expect(result.finding?.evidence).toMatchObject({ guardOutcome: 'applied' });
+        expect(result).not.toHaveProperty('toneInput');
         expect(guard.stats()).toEqual({ reached: 0, applied: 0, refusals: {} });
       } finally { await guard.close(); }
     }

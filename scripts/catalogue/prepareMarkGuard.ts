@@ -24,6 +24,7 @@ export interface CleanSourceResult {
   /** The cleaned PNG, or null when the source is used as it is. */
   readonly bytes: Uint8Array | null;
   readonly cleanedSha256: string | null;
+  readonly toneInput?: 'original';
   /** The finding that decides the row: the removal record, or the blocking reason the row stays held. */
   readonly finding: PrepareMarkFinding | null;
   readonly findings: readonly PrepareMarkFinding[];
@@ -197,7 +198,7 @@ export function createPrepareMarkGuard(photoCount: number) {
           evidence: { ...found.markEvidence, boxes: found.boxes, maskedPixels: pixelCheck.changedPixels,
             guardOutcome: 'template-fallback-applied', primaryGuardOutcome: primaryReason, cleanedSha256 },
         };
-        return { bytes: cleanedBytes, cleanedSha256, finding, findings: [finding], grownMask: fallbackMask };
+        return { bytes: cleanedBytes, cleanedSha256, finding, findings: [finding], grownMask: fallbackMask, toneInput: 'original' };
       }
       const cleaned = { width: photo.width, height: photo.height, rgba: outcome.cleanedRgba };
       const residual = detect(cleaned);

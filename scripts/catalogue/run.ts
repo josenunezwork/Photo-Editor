@@ -1083,6 +1083,8 @@ export async function runCatalogue(
         plannedCleans.set(item.id, { sourceSha256, result });
         heldCleanedBytes += size;
       }
+      // Tone planning reads pre-fallback pixels so a newly cleaned photo cannot move its group's shared tone target.
+      if (result.toneInput === 'original') return { bytes: source, sha256: sourceSha256, fileName: basename(item.image.path) };
       return {
         bytes: result.bytes ?? source,
         sha256: result.cleanedSha256 ?? sourceSha256,

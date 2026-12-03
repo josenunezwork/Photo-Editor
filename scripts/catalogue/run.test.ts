@@ -10,6 +10,7 @@ import { BatchJournal, batchInput, refuseHeldOutPath } from './batchJournal';
 import * as editorSession from './editorSession';
 import { hash, parseListings, type Listing } from './identity';
 import * as framing from './presentationFrameProgram';
+import * as prepareMarkGuard from './prepareMarkGuard';
 import type { ImageRow } from './report';
 import { runCatalogue } from './run';
 import { builtinStages } from './stages';
@@ -485,6 +486,118 @@ it('analyses, renders and marks a cleaned source under one cache key', async () 
     }
     expect(result.rows.some(row => (row.outputs[0]!.evidence as { markPolicy: { applied: boolean } }).markPolicy.applied
       && markExceptions(row, 'vendor-mark-removed').length)).toBe(true);
+  } finally {
+    vi.restoreAllMocks();
+    await rm(root, { recursive: true, force: true });
+  }
+}, 180_000);
+
+it.each([false, true])('keeps fallback cleans out of shared tone analysis (hardware: %s)', async hardwareTone => {
+  await mkdir('.tmp', { recursive: true });
+  const root = refuseHeldOutPath(await mkdtemp('.tmp/catalogue-fallback-tone-'));
+  const analysed: Parameters<editorSession.CatalogueEditorSession['analyzeSource']>[0][] = [];
+  const rendered: Parameters<editorSession.CatalogueEditorSession['renderCandidate']>[0][] = [];
+  const photos = markGuardPhotos();
+  const original = photos.get('badge-a.png')!;
+  const originalSha = hash(original);
+  const createGuard = prepareMarkGuard.createPrepareMarkGuard;
+  let applyFallback = false;
+  let fallbackCalls = 0;
+  let cleaned = null as prepareMarkGuard.CleanSourceResult | null;
+  vi.spyOn(prepareMarkGuard, 'createPrepareMarkGuard').mockImplementation(count => {
+    const guard = createGuard(count);
+    return {
+      ...guard,
+      async cleanSource(bytes) {
+        const result = await guard.cleanSource(bytes);
+        if (hash(bytes) !== originalSha) return result;
+        expect(result.bytes).not.toBeNull();
+        if (!applyFallback) {
+          const finding: prepareMarkGuard.PrepareMarkFinding = {
+            stage: 'mark', reason: 'vendor-mark-present', blocking: true,
+            evidence: { guardOutcome: 'capability-mask-touched-product' },
+          };
+          return { bytes: null, cleanedSha256: null, finding, findings: [finding] };
+        }
+        fallbackCalls++;
+        const finding: prepareMarkGuard.PrepareMarkFinding = {
+          stage: 'mark', reason: 'vendor-mark-removed', blocking: false,
+          evidence: { guardOutcome: 'template-fallback-applied', cleanedSha256: result.cleanedSha256 },
+        };
+        const fallback: prepareMarkGuard.CleanSourceResult & { readonly toneInput: 'original' } = {
+          ...result, finding, findings: [finding], toneInput: 'original',
+        };
+        cleaned = fallback;
+        return fallback;
+      },
+    };
+  });
+  vi.spyOn(editorSession, 'startSupervisedCatalogueEditorSession').mockImplementation(async () => {
+    const session = await editorSession.startCatalogueEditorSession();
+    return {
+      ...session,
+      analyzeSource: request => { analysed.push(request); return session.analyzeSource(request); },
+      renderCandidate: request => { rendered.push(request); return session.renderCandidate(request); },
+      close: () => session.close(),
+    };
+  });
+  try {
+    const { options, writeListings } = await catalogueFixture(root, []);
+    const spec = JSON.parse(await readFile(options.spec, 'utf8'));
+    await writeFile(options.spec, JSON.stringify({
+      ...spec, format: 'jpeg', mark: null, shadow: 'keep', blockingQc: [],
+      sizes: [{ name: 'square', width: 256, height: 256 }],
+      framing: { rule: 'centre', margin: 0.075 }, stages: { separation: 'editor', tone: 'match' },
+    }));
+    const names = ['product_1.jpg', 'product_2.png', 'product_3.png', 'product_4.png'];
+    const sourceNames = ['badge-a.png', 'badge-b.png', 'badge-c.png', 'clean.png'];
+    for (const [index, name] of names.entries()) await writeFile(join(options.assets, name), photos.get(sourceNames[index]!)!);
+    await writeListings([{ id: 'tone-group', title: 'Product', images: names.map(path => ({ path })) }]);
+    const toneOptions = { ...options, ...(hardwareTone ? { hardwareTone: true as const } : {}) };
+    const before = (await runCatalogue(toneOptions, () => {}))!;
+    const beforePlan = await readFile(join(options.out, 'tone-plan.json'));
+    analysed.length = rendered.length = 0;
+    applyFallback = true;
+    const out = join(root, 'fallback');
+    const after = (await runCatalogue({ ...toneOptions, out }, () => {}))!;
+    expect(fallbackCalls).toBe(1);
+    expect(analysed).toHaveLength(names.length);
+    expect(analysed[0]!.fileName).toBe('product_1.jpg');
+    expect(analysed[0]!.cacheKey).toBe(originalSha);
+    expect(hash(analysed[0]!.bytes)).toBe(originalSha);
+    expect(Buffer.from(analysed[0]!.bytes)).toEqual(Buffer.from(original));
+    expect(await readFile(join(out, 'tone-plan.json'))).toEqual(beforePlan);
+    if (!hardwareTone) {
+      const plan = JSON.parse(beforePlan.toString());
+      expect(Object.values(plan.groups)).toEqual([expect.objectContaining({
+        targetLuminance: expect.any(Number), targetNeutralPoint: expect.anything(),
+      })]);
+      expect(Object.keys(plan.adjustments).length).toBeGreaterThan(0);
+    }
+    for (const [index, row] of after.rows.entries()) {
+      const old = before.rows[index]!;
+      expect(row.outputs).toHaveLength(1);
+      if (index === 0) {
+        expect(cleaned?.cleanedSha256).toBeTruthy();
+        expect(rendered[0]!.cacheKey).toBe(cleaned!.cleanedSha256);
+        expect(hash(rendered[0]!.bytes)).toBe(cleaned!.cleanedSha256);
+        expect(markExceptions(row, 'vendor-mark-removed')[0]!.evidence).toMatchObject({ cleanedSha256: cleaned!.cleanedSha256 });
+        expect(row.fingerprint).not.toBe(old.fingerprint);
+        expect(old.approvedForRelease).toBe(false);
+      } else {
+        expect(row.fingerprint).toBe(old.fingerprint);
+        expect(row.outputs.map(output => output.sha256)).toEqual(old.outputs.map(output => output.sha256));
+        expect(await readFile(join(out, row.outputs[0]!.path))).toEqual(await readFile(join(options.out, old.outputs[0]!.path)));
+        const removal = markExceptions(row, 'vendor-mark-removed')[0];
+        if (removal) {
+          const sha = (removal.evidence as { cleanedSha256: string }).cleanedSha256;
+          expect(analysed[index]!.cacheKey).toBe(sha);
+          expect(hash(analysed[index]!.bytes)).toBe(sha);
+          expect(sha).not.toBe(row.sourceSha256);
+        }
+      }
+    }
+    expect(after.rows.filter(row => markExceptions(row, 'vendor-mark-removed').length)).toHaveLength(3);
   } finally {
     vi.restoreAllMocks();
     await rm(root, { recursive: true, force: true });
