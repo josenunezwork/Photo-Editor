@@ -86,3 +86,11 @@ it('requires nonempty, correctly sized targets before querying', async () => {
   expect(await scene.markClearsPeople([new Uint8Array(1)], signal)).toBe(false);
   expect(segment).not.toHaveBeenCalled();
 });
+
+it('preserves a single raw protection pixel when reducing the detector grid', async () => {
+  const alpha = new Uint8Array(256 * 256);
+  alpha[128 * 256 + 128] = 1;
+  const segment = vi.fn(async () => [detection(0, 0, { width: 256, height: 256, alpha })]);
+  expect(await model(segment).markClearsPeople([mask(32, 32)], new AbortController().signal)).toBe(false);
+  expect(segment).toHaveBeenCalledTimes(2);
+});

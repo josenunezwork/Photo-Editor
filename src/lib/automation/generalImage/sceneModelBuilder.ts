@@ -1877,9 +1877,18 @@ class SceneModelImpl implements SceneModel {
           || raw.score < SCENE_MODEL_LIMITS.minSamPersonProtectionScore
           || !Number.isSafeInteger(raw.width) || !Number.isSafeInteger(raw.height)
           || raw.width <= 0 || raw.height <= 0 || raw.alpha.length !== raw.width * raw.height) return false;
-        const alpha = raw.width === width && raw.height === height ? raw.alpha
-          : upsampleAlpha8Bilinear(raw.alpha, raw.width, raw.height, width, height);
-        if (targets.some(mask => alpha.some((value, i) => value > 0 && mask[i]! > 0))) return false;
+        // A thin person or face must survive a grid reduction; interpolation can drop its only occupied pixel.
+        for (let i = 0; i < raw.alpha.length; i++) {
+          if (!raw.alpha[i]) continue;
+          const x = i % raw.width, y = Math.floor(i / raw.width);
+          const right = Math.ceil((x + 1) * width / raw.width);
+          const bottom = Math.ceil((y + 1) * height / raw.height);
+          for (let yy = Math.floor(y * height / raw.height); yy < bottom; yy++) {
+            for (let xx = Math.floor(x * width / raw.width); xx < right; xx++) {
+              if (targets.some(mask => mask[yy * width + xx]! > 0)) return false;
+            }
+          }
+        }
       }
     }
     return true;
