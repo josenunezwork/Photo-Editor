@@ -40,7 +40,7 @@ import {
 } from '@/ui/projects/project-methods-lazy/projectMethodProofSheet';
 import { decodeSource } from '../marketplaceBatch/decode';
 import type { MethodRunRow } from './methodRun';
-import { METHOD_EXCEPTION_ACTION_TEXT, type MethodExceptionGroup, type MethodRunException } from './report';
+import { METHOD_EXCEPTION_ACTION_TEXT, METHOD_MARGIN_REVIEW_TITLE, type MethodExceptionGroup, type MethodRunException } from './report';
 
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
 const htmlPath = (path: string) => path.split(sep).map(encodeURIComponent).join('/');
@@ -77,7 +77,8 @@ export function methodContactSheet(
       const reason = exception.advisory ? '' : `<p>${escapeHtml(exception.failures.join('; ') || exception.reason)}</p>`;
       return `<figure>${image}<figcaption><strong>${name}</strong>${reason}${measurement}${originalLink}</figcaption></figure>`;
     });
-    const title = group.recommendedNextStep === 'review-logo-contrast' ? 'Logo contrast' : group.reason;
+    const title = group.recommendedNextStep === 'review-margin-marks' ? METHOD_MARGIN_REVIEW_TITLE
+      : group.recommendedNextStep === 'review-logo-contrast' ? 'Logo contrast' : group.reason;
     return `<section><h2>${escapeHtml(title)} (${group.count})</h2><p>${escapeHtml(advice)}</p><div class="photos">${cards.join('')}</div></section>`;
   });
   const openingNote = report.exceptions.some(exception => exception.advisory)
