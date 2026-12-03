@@ -207,6 +207,18 @@ def printed_neighbour(spilled=False):
     return source, target | bridge, printed, np.ones_like(target), target | printed | bridge if spilled else target
 
 
+def interior_chromatic_label():
+    y, x = np.indices((300, 300))
+    base = np.where(y < 150, 50, 200)
+    source = np.full((300, 300, 4), 255, dtype=np.uint8)
+    source[..., :3] = base[..., None]
+    stroke = mask_at(rect(90, 80, 60, 140), x, y)
+    cover(source, stroke, .40 * base[stroke, None] + .60 * np.array([220, 40, 40]))
+    label = mask_at(rect(110, 138, 20, 24), x, y)
+    cover(source, label, [204, 90, 48])
+    return source, stroke & ~label, label, np.ones_like(stroke), stroke
+
+
 def glyph_with_knockout_shadow(width, height):
     y, x = np.indices((height, width))
     wx, wy = x * 300 / width, y * 300 / height
@@ -296,6 +308,10 @@ def main():
 
     rows.append(audit_rung("p11rev2/printed-lettering", "review-native", printed_neighbour(), measured))
     rows.append(audit_rung("p11rev2/printed-lettering-spilled-matte", "review-native", printed_neighbour(spilled=True), measured))
+    label = audit_rung("overlay/interior-chromatic-label", "review-native", interior_chromatic_label(), measured)
+    if not label["predicates"]["_removal_opaque_ink"]["fired"] or not label["counts"]["edited"]:
+        raise ValueError("The interior chromatic label must reach opaque-ink protection and edit the stroke.")
+    rows.append(label)
     if not args.only_reviews:
         def shadow_rung(source, mask):
             result = unmix["unmix_overlay_text"](source, mask, edit_mask=mask, allow_boundary_recovery=True)

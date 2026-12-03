@@ -512,7 +512,20 @@ function workerSourcesForStage(
         if (!encodedCrop) throw new SourceUnavailableError('op:remove-mark', 'Could not encode mark-removal crop.');
         const request = buildRequest(encodedCrop, alpha);
         const padded = { width: ctxWin.win.width, height: ctxWin.win.height, offX: ctxWin.offX, offY: ctxWin.offY };
-        return decodeWorkerCrop(await runLayerSource!(request, signal), req.rgbCrop.roi, padded);
+        const first = await runLayerSource!(request, signal);
+        // A wider backdrop can support the fit when the initial crop is too tightly framed.
+        if (first.kind === 'refused' && stage?.grid !== 'native-roi'
+          && !tooLargeForLayerWire(photo) && photo.width * photo.height <= 1_500_000
+          && (padded.width < photo.width || padded.height < photo.height)) {
+          const full = padWorkerSourceContext(req.rgbCrop.roi, req.rgbCrop.data, Math.max(photo.width, photo.height));
+          const encodedFull = encodeGeneralImagePixels(full.win.width, full.win.height, full.rgba);
+          if (encodedFull) {
+            const retry = await runLayerSource!(buildRequest(encodedFull, full.embedMask(req.alpha)), signal);
+            return decodeWorkerCrop(retry, req.rgbCrop.roi,
+              { width: full.win.width, height: full.win.height, offX: full.offX, offY: full.offY });
+          }
+        }
+        return decodeWorkerCrop(first, req.rgbCrop.roi, padded);
       }
     : undefined;
   const dispatchWorkerDonorInpaint = runLayerSource && activeWorkerLayerSources.has('donor')
