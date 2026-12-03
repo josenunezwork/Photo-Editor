@@ -77,10 +77,15 @@ are separate capabilities: this command never silently selects them. In particul
 `web:delivery` pipeline requires Node major 24; a newer major does not satisfy its pin.
 
 For listing/spec preparation, `--concurrency N` selects 1–8 supervised editor sessions within
-one invocation. The automatic default is the smaller of 4, available CPU parallelism minus one,
-and free memory divided by 2 GiB, with a minimum of 1. The pool also never exceeds the number of
-photos needing that pass. Use `--concurrency 1` to run serially; explicit values override the
-automatic resource choice. The resolved count and resource inputs appear in the log.
+one invocation. The default is one session, so omitting the flag runs serially. The pool never
+exceeds the number of photos needing that pass. The log shows the resolved session count.
+
+On the development batches, one session peaked at 4.96 GiB of aggregate resident memory for
+43 mailbox photos and 5.66 GiB for 99 locker photos. With `--concurrency 2`, those peaks rose to
+8.46 GiB and 9.17 GiB. The second session added about 3.5 GiB in each batch. Use these figures to
+budget headroom for a higher `--concurrency` on a machine with more memory, then measure a
+representative batch. The measurements include the CLI and its child processes, count shared pages
+in each process, and vary with the input photos and output sizes.
 
 Whole-set mark learning and tone planning remain ordered. Each photo renders on the session that
 analyzed it, preserving eligibility for its cached analysis; cache eviction can still require a

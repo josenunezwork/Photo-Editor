@@ -1,129 +1,67 @@
-BLOCKED: default Prepare took 169.56 s (limit 135 s) and peaked at 16.67 GiB aggregate RSS (limit 8 GiB).
+READY 257820bef
 
-# Pre-mortem (before implementation or runs)
+# Pre-mortem
 
-1. Previously correct photos change: caught by fixed-clock serial/parallel artifact tests and the exact 142-source parity gate. No image algorithm or admission threshold changes.
-2. Offline proof misses changed execution: tests invoke runCatalogue with supervised-session stubs and count actual concurrent analysis/render calls; the real catalogue replay exercises those same calls. Ask/planner/provider routes are unchanged, so a paid engine score cannot exercise this change.
-3. New guards disable ordinary work: no quality guard is added. Invalid concurrency is caught before startup; tests cover valid values and serial CPU preservation.
-4. Product/neighbour damage: no pixel operation changes; full output SHA equality in the real gate must prove zero incremental damage, including all exterior pixels. A mismatch blocks qualification.
-5. Bundled ideas hide losses: only session scheduling changes; concurrency 1 is the control, automatic default the treatment.
-6. Forecast presented as evidence: the 2.2 min/100 estimate remains a prediction; measured identical-input times and the original cohort formula are required.
-7. Model judgement fails: no model or subjective judge is introduced. Exact bytes and decisions decide parity.
-8. Noisy timing: quiet-machine window after other bank replays required; contention and process-tree RSS reported separately. No quality win claimed.
-9. Latency/memory/deadline: bounded 1–8 sessions, resource-limited default, unchanged per-photo deadlines. Startup and aggregate RSS included in real gate; no packed worker text added.
-10. Lost/misread report: commit this numeric/text receipt with verdict first in final handoff.
-11/11b–d. Held-out exposure: no fixture-root enumeration; exact receipt filenames must identify development sources; batch path guards reject holdout/heldout. Search tracked source with git grep only.
-12. Vacuous guard: assert three sessions actually run and overlap, and record analysis-to-render ownership. Baseline must fail these assertions before implementation.
-13. Oversized lane: implement one card; missing census metadata or quiet-window evidence remains an explicit qualification blocker, never a fabricated pass.
-14. Port collision: supervised sessions already request port 0; no shared fixed-port server needed for CLI scheduling.
-15. Paid artifacts lost: no paid step exercises catalogue scheduling; any real-photo outputs remain in ignored .tmp and only numerical receipts are committed.
-16. Wrong route measured: default catalogue invocation, flag omitted, is treatment; explicit concurrency 1 is control. No effect claimed for Ask or Method.
-17. Script typing fails at landing: both typecheck and typecheck:scripts required.
-18. Images accidentally committed: stage explicit code/docs/receipt paths only; generated imagery stays in ignored .tmp.
-19. Saved-Look drift: run methodLocalCatalog.test.ts; file guards win over plan if a digest repair needs a forbidden file, report exact conflict.
-20/22. Verification enumerates fixtures: do not run broad gate/verify:quick/lint:imports or projectMethodShare/methodLocalCapabilityParity. Integrator supplies aggregate proof.
-21. Paid proof bypasses $0 gate: no paid run before full deterministic gate; skip because unchanged Ask/provider route cannot exercise catalogue session scheduling.
+Recorded before implementation, tests, staging, or benchmark execution. Scope is the automatic editor-session count in catalogue Prepare. The explicit 1–8 override, runtime, and image operations are the control.
 
-Additional scheduling failures and tests:
-- Reverse completion changes tone targets/journal order: ordered result reduction and publication slots; raw artifact parity tests.
-- A second supervisor pass loses cache ownership: explicit per-session queues; affinity test including selected subsets.
-- Publication deadlocks behind a busy worker: workers resolve slots without awaiting publication; reversed completion test.
-- Failure leaves unresolved slots or workers: settle all admissions and publication, close every acquired session; startup and publication-failure tests.
-- Shared fallback decoder races: serialize cleanSource; test tracks maximum simultaneous calls.
-- Clean retention grows without release: per-entry retained byte accounting including mask buffers and removal on take.
-- Crash loses completed-but-unpublished rows: preserve row.json before ordered journal append; interruption/resume test and real-brand kill gate.
+1. Previously correct photos change. The change only bounds automatic session admission. Compare all 142 default rows with the pinned pre-parallel run, including release decisions, reasons, tiers, exact tone artifacts, journal key order, and independently rehashed output bytes.
+2. Offline tests miss the changed path. The 43-mailbox and 99-locker development inputs in the existing census receipt exercise `runCatalogue` and `prepareConcurrency` through the real local CLI. A stub integration test also counts the editor sessions actually created when the flag is left out.
+3. A guard refuses an ordinary input. No admission refusal is added for ordinary photos. Test the omitted flag with a six-photo catalogue and confirm completion. Retain the explicit range and its validation before writes.
+4. A protected neighbour changes. Preview and native Keep are outside this CLI change. Full output hash equality on the real bank detects any incremental pixel change, including at edges and alongside marks.
+5. Bundled changes conceal a loss. Only the automatic cap changes. Run explicit two first and try three only if two fits. Measure the selected default with the flag omitted.
+6. A forecast becomes a pass bar. Use the actual sampled 8 GiB aggregate RSS limit on both brands. Report wall time with the integrator's time waiver and no speed claim.
+7. Model judgement creates false evidence. This is a local CLI stage with an exact comparison and no model or scoring rubric.
+8. Timing or process sampling is misleading. Run one brand invocation at a time under the browser slot with the prior lane's pinned Node and sampled simultaneous process-tree RSS method. Record sample peak, process membership, wall time, and measured session count for each invocation.
+9. The default still exceeds memory. Reject any candidate that crosses 8 GiB on either brand, then measure the actual default in both brands. Runtime code and worker payload are unchanged. Prior serial time was 298.78 s summed, with no wall-time ceiling for this salvage.
+10. The report is lost or misread. Commit the updated verdict and numeric evidence with explicit paths and give the landing verdict first in the handoff.
+11. Held-out paths are touched. Only read exact source paths from the named development receipt and exact prior artifact files. Temporary scripts reject `holdout`, `heldout`, and `engine-baselines` in paths, check path resolution, and use tracked code searches. Never enumerate a fixture root.
+12. A green test misses the change. Count `startSupervisedCatalogueEditorSession` calls in the default-route integration test, and require the real CLI to declare the resolved and requested counts for each brand. Preserved explicit concurrency tests must still observe overlapping calls.
+13. The lane grows beyond one deliverable. Keep the work to the default, its operator documentation and receipts. Both typechecks, catalogue coverage and saved-Look pin check are required. The packed engine path does not execute this code.
+14. Browser ports collide or survive the run. Existing supervised editor sessions bind ephemeral loopback ports. The measurement harness checks process-tree cleanup after each command. No separate Vite or interactive browser instance is needed.
+15. Paid artifacts are lost. No paid request exercises this local route and no provider call is needed.
+16. Opt-in evidence is reported as default. Explicit runs only select the cap. The primary result is from actual default invocations with `--concurrency` absent.
+17. Catalogue script types fail at landing. Run `typecheck` and `typecheck:scripts` before READY.
+18. Photo-derived artifacts get committed. Stage named source copies and outputs under one private ignored `.tmp/` directory, remove it afterwards, and commit only source, docs, and numeric receipts by explicit path.
+19. The saved-Look digest drifts. Run `methodLocalCatalog.test.ts`. Compare real bytes and decisions before considering a digest repin for non-behavioural source changes.
+20. Verification walks fixtures. Use explicit test filenames and skip `projectMethodShare.test.ts` and `methodLocalCapabilityParity.test.ts`.
+21. A local proof is mistaken for a live engine proof. The actual catalogue CLI run is the affected default route, with loopback-only networking enforced. Ask and provider scoring are outside this change.
+22. A broad gate leaks fixture names. Leave `lint:imports`, `verify:quick`, and the full gate to the integrator.
 
-# Baseline and pending evidence
+# Outcome
 
-Assigned checkout cx/prepar1 was clean at entry. Planning handoff says exact batchcensus2 run.json/photos.json locations and decision-cost formula were unavailable; requested those exact paths asynchronously. No photo folders were listed. Corrected card and file guards override the plan; aggregate verify:quick remains integrator-only under the lane rules.
+Catalogue Prepare uses one editor session when `--concurrency` is omitted. The CLI help and [argument resolution](../scripts/catalogue/args.ts#L68) describe the default. [The runner](../scripts/catalogue/run.ts#L868) still accepts explicit values from 1 through 8 and passes the resolved count through the existing supervised pool. The [operator manual](../docs/manual/catalogue.md#L79) gives per-brand memory figures and the measured cost of adding a second session.
 
+| Development brand | Photos | Default, 1 session | Default peak RSS | Explicit 2 sessions | Explicit 2 peak RSS |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Mailboxes | 43 | 97.220 s | 4.963 GiB | 66.679 s | 8.459 GiB |
+| Lockers | 99 | 193.354 s | 5.663 GiB | 134.372 s | 9.166 GiB |
+| **Total or maximum** | **142** | **290.574 s** | **5.663 GiB** | **201.051 s** | **9.166 GiB** |
 
-# Outcome and implementation
+The two-session trial exceeded 8 GiB on each brand. The ruling called for skipping three if two failed. The default passed the 8 GiB gate with 2.34 GiB of headroom at the highest sampled peak. The integrator waived the 135 s cutoff. The previous automatic four-session trial reached 16.669 GiB and took 169.564 s summed. Its full original evidence remains in `ec34848f0`.
 
-Implementation revision: `91ce3852679d4e8b83df33737a25c1ee814a0928` on `cx/prepar1`; baseline `283cf55938a3a36d37dbc40e7f6b4894d22c9acc`. The implementation is complete, but this card is **not qualified for landing** under its corrected resource gates. No push or paid request occurred.
+The second session added 3.495 GiB for mailboxes and 3.503 GiB for lockers. The harness sampled the simultaneous RSS sum of the CLI and its observed descendants approximately every 125 ms, including startup and shared pages. The wall times cover the real `catalogue:prepare` entry point on Node 24.20.0 and exclude staging, verification and the npm wrapper. Each pair ran under one shared browser slot. Loopback-only networking and confined writes were enforced by `sandbox-exec`.
 
-- `scripts/catalogue/args.ts:56,68`: strict `--concurrency 1–8` parsing, direct-API validation, and resource-limited automatic default.
-- `scripts/catalogue/run.ts:1020`: bounded supervised session ownership, all-settled startup/cleanup, and resource/startup log.
-- `run.ts:1086`: serial shared mark cleaner and per-item retained-buffer accounting, including grown masks.
-- `run.ts:1133,1181`: supervised tone analyses with session affinity; results and comparable-view approvals reduced in planned order.
-- `run.ts:1263,1334`: private per-row work, explicit affinity queues, input-ordered snapshot/journal publication, fatal-error draining, and unchanged serial admission for concurrency 1 / CPU separation.
-- `scripts/catalogue/run.test.ts:719`: adversarial completion order, raw artifact parity, affinity, defaults, invalid values, row errors, startup/cleanup, subset, no-tone, CPU, publication interruption, exact resume, and fatal-row draining tests.
-- `docs/manual/catalogue.md:79`: flag/default, memory resource calculation, CPU escape, conditional cache eligibility, and persistence semantics.
-
-The mechanism benefits any catalogue whose independent editor analyses/renders dominate elapsed time. It adds no photo-specific threshold, prompt, quality rule, provider route, or image operation; Ask and saved-Look execution remain unchanged.
+Both measured modes matched the pinned pre-parallel baseline on **142/142 manifest rows**, excluding only the real `timingsMs` fields. The comparison includes statuses, release decisions, tier verdicts, reasons and output paths. All **142 output PNGs** were independently rehashed against their baseline files in each mode. Both tone files per brand and the journal key order matched exactly. Source bytes were checked against the census receipt before staging and after execution. Every invocation reported zero provider requests and zero spend.
 
 # What the pre-mortem caught
 
-1. No incremental pixel or release regression appeared: 142/142 sources matched across baseline, final serial and final default; every encoded output was independently rehashed.
-2. The replay exercised the changed `runCatalogue` path on all 142 real photos, with four supervised sessions per default brand invocation. Both tone branches also execute in two six-photo stub cases with three simultaneous requests.
-3–4. No new quality guard was added. All decisions/reasons/tiers and output bytes match, establishing zero newly accepted-worse rows and zero incremental product-detail or exterior-pixel damage.
-5–8. Only scheduling changed. The 2.2 owner min/100 prediction was not treated as a result: measured saving was 1.7022; the corrected explicit 135-second gate failed. No model rubric was used, and final serial/default runs had no other observed scheduler slot holders.
-9. **The resource failure happened:** four complete editor runtimes peaked at 15.14 / 16.67 GiB aggregate RSS. The pool is faster, but its summed 169.56 seconds also misses the 135-second requirement.
-10. Numeric receipts, process-tree RSS timelines, per-photo contention measurements and final verdict are committed in `prepar1-gate.json`.
-11/11b–d. No fixture directories were listed or walked. Sources were opened only by the exact filenames in the census receipt; all 142 original files were rehashed unchanged after execution.
-12. **A weak assertion happened:** initially a reverse-publication mutation affected both compared runs, so equality alone passed. An explicit planned-order assertion fixed that gap; deliberate reverse-publication and wrong-affinity mutations each failed both tone variants. The final test also explicitly observes reverse analysis completion.
-13. One card was implemented and measured; no second optimization was bundled to conceal the failed resource gates.
-14. Browser sessions used their existing ephemeral ports. The audit initially refused Vite scratch and Chromium native temporary writes before processing any photo; declared worktree cache paths and `MAC_CHROMIUM_TMPDIR` fixed the rehearsal without broadening writes outside this worktree. Chromium documents that macOS-specific setting in [file_util_apple.mm](https://raw.githubusercontent.com/chromium/chromium/main/base/files/file_util_apple.mm).
-15–18. No paid call, credential read, image commit, source write, or push. Real photos and generated outputs remain in ignored `.tmp/prepar1-gate`; no 12 MP source was available in the explicitly named bank (maximum 2.682 MP).
-19. The saved-Look digest test passed 12/12; no digest or qualification pin was changed.
-20–22. Fixture-enumerating and aggregate integration checks were not run. A paid engine check was not launched because the $0 gate failed and the changed catalogue path has no engine planner/provider step to exercise.
+- The prior free-memory formula used a 2 GiB divisor. The measured second session added about 3.5 GiB to the full command on both brands and pushed each beyond the resource budget.
+- The catalogue regression test with the old implementation observed four created sessions and four simultaneous requests. With the new implementation it observes one session and peak concurrency of one, six analyses, six renders, one close, and exact row equality with explicit serial. The real CLI logged `requested auto` and one active session in both default runs.
+- Staging revealed that the locker cohort draws from two development folders and that the prior listing order differs from the sorted census IDs. The harness copied only the explicitly named originals, checked their bytes, and preserved the prior listing order before either brand command ran.
+- The receipt bank's largest source is 2.682 MP. The default change has no image operation and the rehashed outputs show zero pixel differences across both brands.
 
-Independent review found two additional issues, both reproduced before correction: sparse no-tone selections could all map to one session, and concurrency 1 could admit the next row before a failed journal append settled. The final implementation fixes both; a fatal ENOSPC test additionally waits until the error is reached while another worker is blocked, verifies no early close/publication across the hole, then resumes successfully.
+# Verification and scope
 
-# $0 gate measurements
+- `npm run typecheck` and `npm run typecheck:scripts` exited 0 on Node 24.20.0.
+- The targeted Vitest run reported **3 files passed, 52 tests passed** in 359.58 s. It covered `run.test.ts` (23), `catalogue.process.test.ts` (17) and `methodLocalCatalog.test.ts` (12). The saved-Look digest stayed pinned.
+- The default regression failed against the prior code with four created sessions and four concurrent requests. Each explicit-parallel tone parity case still exercised three simultaneous requests.
 
-All commands used the exact `catalogue:prepare` script entry (`vite-node scripts/catalogue/cli.ts`), pinned Node 24.20.0, one shared `browser` slot, and loopback-only outbound networking enforced by `sandbox-exec`. The CLI and descendants could write only declared output and worktree scratch/cache paths; stdout and numeric monitor receipts were declared harness outputs. The npm wrapper itself was excluded symmetrically from timing. The baseline used an isolated import-rebased export of the pinned pre-change `run.ts` inside this worktree, never a modified main or sibling checkout.
+The real crash/resume result is inherited from the original lane. It killed the mailbox run after five durable rows and resumed to 43 matching rows. This salvage exercises resume through the catalogue tests and leaves the real SIGKILL rehearsal in the original evidence. No independent visual comparison or interactive UI review was performed for the scheduling change.
 
-The census's removed temporary listings were reconstructed as one-photo listings from its exact metadata and `prepareSpec`. This limitation did not change outputs: all 142 baseline PNG hashes also match the original census PNG hashes. The staged source bytes match every census SHA-256. The original receipt paths are in `prepar1-gate.json`.
+Fixture-enumerating tests (`projectMethodShare.test.ts` and `methodLocalCapabilityParity.test.ts`), `verify:quick`, lint, pins, build and aggregate gates are integrator-only. The engine packing guard and paid service suites have no execution path through this change. The local CLI was the live route under test. Ask, saved-Look execution, and paid providers were outside the changed path.
 
-| Brand | Pre-change serial s | Final serial s | Default (auto N=4) s | Default peak aggregate RSS | Per-photo elapsed contention median / p95 |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Mailboxes, 43 | 98.571 | 100.139 | 53.674 | 15.140 GiB | +924 / +1882 ms |
-| Lockers, 99 | 197.001 | 198.637 | 115.889 | 16.669 GiB | +1085 / +2830 ms |
-| Total | 295.571 | 298.775 | **169.564** | maximum **16.669 GiB** | per-brand distributions retained |
+# Decisions
 
-- **Identity PASS:** 142/142 rows in each final mode match baseline on all manifest fields except genuine `timingsMs`. Status, release, tier verdicts, reasons, paths and output hashes are unchanged; raw tone plan/reference files and journal key order are identical. Zero errors, provider requests, spend, newly accepted-worse rows or incremental damage.
-- **Write confinement PASS:** sandbox-enforced output/scratch boundaries, with original and staged source hash checks. Chromium's attempted persistent crash-report writes were refused; no writes outside the declared targets succeeded.
-- **Time FAIL:** 169.564 s > 135 s. No competing heavy slot holders were observed in the final serial/default window; keepsize2 and fixsrcsize had finished their replays.
-- **Memory FAIL:** 17,897,816,064 bytes > 8,589,934,592 bytes. This is the maximum simultaneous sum of CLI/worker/browser descendants, sampled about every 100 ms, including startup; it counts shared pages as RSS requires. Peak membership and full aggregate timelines are retained, not sums of unrelated lifetime maxima.
-- **Real crash/resume PASS:** SIGKILL after exactly K=5 durable mailbox rows; no tracked child remained. Three completed unpublished row attempts existed before that point. `--resume --concurrency 1` produced all 43 rows, matching uninterrupted serial decisions, hashes, raw tone files and exact journal order; only real timings differ. The fixed-clock unit tests prove raw manifest byte equality for resume at concurrency 1 and 3.
-- **Integration verification PENDING:** `verify:quick` is forbidden to this lane and no merged-tree receipt was supplied. It is not reported as passed.
+Two sessions crossed 8 GiB on both brands, so one session is the automatic default under the integrator's ruling. The measured timings are recorded under the integrator's 135 s waiver.
 
-The contention measure is default minus serial `row.timingsMs.total`, including tone and row elapsed work. It includes shared-clean waiting; dispatch/affinity waiting was not separately instrumented. All per-photo values, including negative deltas, are retained.
-
-Default startup: 5.168 s mailboxes / 5.206 s lockers. Whole-set learning plus serial clean checks: 18.805 s / 51.785 s. The hardware had 18 available CPUs and 14.72 / 15.34 billion free bytes at the respective default starts; the specified calculation correctly selected four sessions. The default was not reduced to hide the failure.
-
-# Owner time and route scope
-
-Decision-cohort all-stage owner min/100: **34.9419 → 33.2397**, a measured **1.7022** saving. The original 82-photo cohort and allocation weights are unchanged: mailbox weight 1; locker weight 0.4505699424431973, reproduced exactly from the saved per-photo Prepare proxy. Hold cost remains **26.2195 min/100**; only paired Prepare execution time was substituted.
-
-Method-only: **about 18.2 min/100**, unchanged judge estimate, not remeasured here.
-
-Prepare route wall time: **298.775 → 169.564 seconds / 142 photos** (final serial → shipped automatic default). These timings describe the default catalogue route; Ask has no effect from this change. The failed card cannot be called a qualified speedup or a route to 15 owner min/100.
-
-# Verification, visual evidence, and decisions
-
-Commands and actual summaries:
-
-- Before implementation: slot-limited `npx vitest run scripts/catalogue/run.test.ts -t 'parallel prepare|prepare concurrency' --no-file-parallelism`: **4 failed, 7 skipped**. Failures asserted one session instead of three and unsupported flag, not compiler/import errors.
-- Independent review regressions before correction: **2 failed, 19 skipped** (sparse selection and serial failure admission).
-- Final full targeted run on Node 24.20.0: `npx vitest run scripts/catalogue/run.test.ts src/lib/automation/generalImage/methodLocalCatalog.test.ts --no-file-parallelism`: **2 files passed; 34 tests passed** (22 catalogue + 12 digest), **112.80 s**. After tightening only the fatal test's synchronization, that test passed alone again (**1 passed, 21 skipped**, 2.52 s total).
-- `npm run typecheck`: PASS. `npm run typecheck:scripts`: PASS. `git diff --check`: PASS.
-- Reverse journal-order mutation: **2 failures**. Wrong-affinity mutation: **2 failures**. Both were restored before real replay and commits.
-
-Viewed the complete 1000 × 1000 default outputs for mailbox 01 (released engraving/lock), mailbox 40 (held product with retained badge), and locker 01 (released vents/handles/thin feet). Their bytes equal baseline and census outputs; this is preservation evidence, not a new visual-quality claim. No UI layout changed, so no interactive UI screenshot or retired Playwright suite was run.
-
-Decisions:
-
-1. The file guards and corrected card win: `editorSession.ts`, `batchSupervisor.ts`, image algorithms, provider policy and default resource formula remain unchanged. The integrator owns ADRs, changelog, PLAN, docs indexes, pins, lint/build and `verify:quick`.
-2. Corrected the plan's planned-index fallback to selected-index distribution only for photos with no analysis affinity, because a sparse selected set can otherwise use one session. Recorded analysis ownership still wins for every analyzed photo, independent of selection or completion order.
-3. Kept an inline serial process/publish loop whenever effective concurrency is one. This preserves the original first-failure admission boundary and CPU checkpoint behavior, while multi-session workers never wait for ordered publication.
-4. Did not change the acceptance limits, lower default N, or claim cache hits after a worker restart/eviction. The default's measured memory/time failure is an acceptance result, not an excuse to silently widen this card.
-
-# Undone, guarded scope, and handoff
-
-The card's **135 s / 8 GiB acceptance remains unsatisfied**. There is no broken test or stale saved-Look pin to waive. A follow-up needs an explicitly wider implementation card for the duplicated worker/editor hosting cost—particularly `startCatalogueEditorSession` in `editorSession.ts` and `PersistentPhotoWorker.start` in `batchSupervisor.ts`, both read-only here—or an owner-approved change to the resource contract; neither was changed. Any solution must repeat parity, resume, exact default timing and aggregate RSS gates.
-
-No spec/ADR/index was edited to relabel a failure as success. The exact outstanding specification requirements are GO 4 gates (b) ≤135 s, (c) ≤8 GiB, and integrator gate (e) `verify:quick`. No paid score was run. `projectMethodShare.test.ts`, `methodLocalCapabilityParity.test.ts`, `lint:imports`, pins, build and gate remain integrator-only under the fixture-walk/file-ownership rules. No full paid-engine suites were run because no paid-engine/consent/spend/Keep path changed.
-
-Commits: `1abc4e5ce` failing-first contract; `3b9d7f718` initial implementation/docs; `91ce38526` reviewed serial/sparse corrections. The final evidence commit follows this report. All spawned sessions/processes were stopped; scheduler test/build/browser/bench slots were empty after the last run. No push.
+The benchmark left all source photos in place and removed its staged copies and derived outputs from this worktree. The [numeric receipt](prepar1-gate.json) records the inputs, session counts, resource peaks, per-row hashes and checks. The implementation is `257820bef` and the receipt and manual are committed together on `cx/prepar1r`.
