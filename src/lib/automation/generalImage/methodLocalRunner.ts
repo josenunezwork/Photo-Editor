@@ -1,3 +1,4 @@
+import { traceAlphaBaseSupports } from '@/lib/selection/groundedContactShadow';
 import { canonicalStableJson as stableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Bytes, sha256Text } from '@/lib/automation/core/digest';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
@@ -758,15 +759,30 @@ function synthesizeLocalContactShadow(raster: Raster, candidate: LocalMethodRast
   const left = Math.max(0, Math.floor(placedBox.left));
   const right = Math.min(width, Math.ceil(placedBox.right));
   const bottom = Math.min(height - 1, Math.ceil(placedBox.bottom));
-  const top = Math.max(0, bottom - Math.max(2, Math.ceil(subjectHeight * 0.04)));
+  const supports = traceAlphaBaseSupports(alpha, width, height);
+  const multiSupport = supports.multiSupportComponents > 0;
+  const top = Math.max(0, bottom - Math.max(2, Math.ceil(subjectHeight * (multiSupport ? 0.18 : 0.04))));
   const feet = new Int32Array(width).fill(-1);
-  for (let x = left; x < right; x++) {
-    for (let y = bottom; y >= top; y--) {
-      if (alpha[y * width + x]! >= 0.5) { feet[x] = y; break; }
+  if (multiSupport) {
+    for (const trace of supports.byComponentId.values()) {
+      if (!trace.multiSupport) continue;
+      for (const segment of trace.segments) {
+        for (let x = Math.max(left, segment.start); x < Math.min(right, segment.end); x++) {
+          const y = segment.columns[x - segment.start]!;
+          if (y >= top && y <= bottom && y > feet[x]!) feet[x] = y;
+        }
+      }
+    }
+  } else {
+    for (let x = left; x < right; x++) {
+      for (let y = bottom; y >= top; y--) {
+        if (alpha[y * width + x]! >= 0.5) { feet[x] = y; break; }
+      }
     }
   }
   const sigma = Math.max(1.5, Math.min(72, subjectHeight * 0.015));
-  const horizontalReach = Math.ceil(sigma * 3.2);
+  const horizontalReach = multiSupport ? Math.ceil(sigma * 0.65 * 3) : Math.ceil(sigma * 3.2);
+  const upReach = multiSupport ? Math.min(3, Math.floor(sigma * 0.25)) : Math.floor(sigma);
   const nearestRight = new Int32Array(width);
   let next = width + horizontalReach;
   for (let x = width - 1; x >= 0; x--) {
@@ -782,11 +798,11 @@ function synthesizeLocalContactShadow(raster: Raster, candidate: LocalMethodRast
     const distance = Math.abs(x - contact);
     if (distance >= horizontalReach) continue;
     const floor = feet[contact]!;
-    const horizontalFalloff = Math.exp(-0.5 * (distance / (sigma * 1.25)) ** 2);
+    const horizontalFalloff = Math.exp(-0.5 * (distance / (sigma * (multiSupport ? 0.65 : 1.25))) ** 2);
     const sourceX = (x + 0.5 - translateX) / scale;
     const u = Math.max(0, Math.min(source.width - 1, sourceX - 0.5));
     const x0 = Math.floor(u), x1 = Math.ceil(u);
-    for (let y = Math.max(0, floor - Math.floor(sigma)); y < Math.min(height, floor + Math.ceil(sigma * 2.7)); y++) {
+    for (let y = Math.max(0, floor - upReach); y < Math.min(height, floor + Math.ceil(sigma * 2.7)); y++) {
       const i = y * width + x;
       if (alpha[i]! > 0) continue;
       const sourceY = (y + 0.5 - translateY) / scale;
@@ -797,7 +813,8 @@ function synthesizeLocalContactShadow(raster: Raster, candidate: LocalMethodRast
         if (mask[row0 + x0] || mask[row0 + x1] || mask[row1 + x0] || mask[row1 + x1]) continue;
       }
       const dy = (y - floor) / sigma;
-      const opacity = Math.round(66 * horizontalFalloff * Math.exp(-0.5 * dy * dy) * Math.min(1, 1 + dy));
+      const climb = multiSupport ? (y < floor ? Math.max(0, 1 + (y - floor) / Math.max(1, upReach)) : 1) : Math.min(1, 1 + dy);
+      const opacity = Math.round(66 * horizontalFalloff * Math.exp(-0.5 * dy * dy) * climb);
       if (opacity > 0) {
         shadow ??= new Uint8Array(width * height);
         shadow[i] = opacity;

@@ -4345,13 +4345,13 @@ describe('saved capabilities inside runLocalMethod (Ruling 3: post-subject subje
 
 
 describe('per-foot Look contact', () => {
-  it('grounds every receding foot and preserves source coverage at native size', async () => {
-    const width = 440, height = 500;
+  it.each([1, 2])('grounds every receding foot and preserves source coverage at scale %s', async scale => {
+    const width = 440 * scale, height = 500 * scale;
     const source = product(width, height);
     source.rgba.fill(0);
-    const feet = [[50, 70, 440], [150, 170, 425], [250, 270, 405], [350, 370, 390]];
-    for (let y = 40; y <= 440; y++) for (let x = 50; x < 370; x++) {
-      if (y <= 340 || feet.some(([left, right, bottom]) => x >= left! && x < right! && y <= bottom!)) {
+    const feet = [[50, 70, 440], [150, 170, 425], [250, 270, 405], [350, 370, 390]].map(foot => foot.map(value => value * scale));
+    for (let y = 40 * scale; y <= 440 * scale; y++) for (let x = 50 * scale; x < 370 * scale; x++) {
+      if (y <= 340 * scale || feet.some(([left, right, bottom]) => x >= left! && x < right! && y <= bottom!)) {
         source.rgba.set([70, 90, 110, 255], (y * width + x) * 4);
       }
     }
@@ -4361,6 +4361,35 @@ describe('per-foot Look contact', () => {
     const result = await runLocalMethod(method, source);
     if (result.status !== 'checks-passed') throw new Error(JSON.stringify(result.receipt.failures));
     const { shadowAlpha, transform, preview } = result.candidate;
+    let productWrites = 0, gapWrites = 0;
+    for (let y = 0; y < preview.height; y++) for (let x = 0; x < preview.width; x++) {
+      if (!shadowAlpha?.[y * preview.width + x]) continue;
+      const sx = (x + 0.5 - transform.translateX) / transform.scale;
+      const sy = (y + 0.5 - transform.translateY) / transform.scale;
+      if (sx >= 0 && sx < width && sy >= 0 && sy < height) {
+        const u = Math.max(0, Math.min(width - 1, sx - 0.5));
+        const v = Math.max(0, Math.min(height - 1, sy - 0.5));
+        for (const px of [Math.floor(u), Math.ceil(u)]) for (const py of [Math.floor(v), Math.ceil(v)]) {
+          if (source.rgba[(py * width + px) * 4 + 3]) productWrites++;
+        }
+      }
+      for (let k = 0; k < feet.length - 1; k++) {
+        const middle = (feet[k]![1]! + feet[k + 1]![0]!) / 2;
+        if (Math.abs(sx - middle) < 10 * scale) gapWrites++;
+      }
+    }
+    expect(productWrites).toBe(0);
+    expect(gapWrites).toBe(0);
+    if (scale === 2) {
+      const review = await runLocalMethod(method, source, {}, undefined, undefined, 'review');
+      if (review.status !== 'review-draft') throw new Error(JSON.stringify(review.receipt.failures));
+      expect(review.candidate.preview.height).toBeLessThan(height);
+      const full = await finishLocalMethodReview(review.candidate, review.receipt,
+        method.artifact.checks as Parameters<typeof finishLocalMethodReview>[2], {});
+      if (full.status !== 'checks-passed') throw new Error(JSON.stringify(full.receipt.failures));
+      expect(full.candidate.shadowAlpha).toEqual(shadowAlpha);
+      expect(full.receipt.outputPixelDigest).toBe(result.receipt.outputPixelDigest);
+    }
     expect(shadowAlpha).not.toBeNull();
     for (const [left, right, bottom] of feet) {
       let contact = 0;
