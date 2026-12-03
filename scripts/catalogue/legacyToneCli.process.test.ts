@@ -50,10 +50,14 @@ async function outputDigest(root: string, input: string, reportHash?: string, re
       const additiveManifestFields = basename(path) === 'manifest.json' && relative === ''
         ? new Set(['tierVerdicts', 'feasibilityStatus'])
         : null;
+      // The source-mark guard records its failed check for the deliberately corrupt input before marketplace decoding.
       // Execution time and the caller's temporary paths vary across machines and runs.
       const normalized = input === fixtures
         ? JSON.stringify(JSON.parse(text, (key, value: unknown) =>
-          timedFields.has(key) || additiveManifestFields?.has(key) ? undefined : value))
+          timedFields.has(key) || additiveManifestFields?.has(key) ? undefined
+            : additiveManifestFields && key === 'exceptions' && Array.isArray(value)
+              ? value.filter(entry => !(entry.stage === 'qc' && entry.reason === 'source-mark-check-unavailable'
+                && typeof entry.sourceImage === 'string' && entry.sourceImage.endsWith('SKU-020__03.png'))) : value))
         : text;
       files[path] = digest(normalized);
     }
