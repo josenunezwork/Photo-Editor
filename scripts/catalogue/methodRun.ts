@@ -335,12 +335,13 @@ async function methodReportArtifacts(input: string, destination: string,
   receipt: { readonly methodDigest: string; readonly rows: readonly MethodRunRow[] }, target: Size) {
   const { legacyMethodContactSheet, methodContactSheet } = await import('./proofSheet');
   const { methodDigest, rows } = receipt;
-  const report = methodExceptionReport(methodDigest, rows, target);
-  const priorAdvice = methodExceptionReport(methodDigest, rows);
+  // Resume verifies exact report bytes against the journal, including reports written before this advice was available.
+  const reports = [methodExceptionReport(methodDigest, rows, target),
+    methodExceptionReport(methodDigest, rows, target, 'before-local-review'),
+    methodExceptionReport(methodDigest, rows, undefined, 'before-local-review')];
   return {
-    'exceptions.json': [jsonBytes(report), jsonBytes(priorAdvice), jsonBytes(legacyMethodExceptionReport(methodDigest, rows))],
-    'needs-check.html': [methodContactSheet(rows, report, input, destination),
-      methodContactSheet(rows, priorAdvice, input, destination), legacyMethodContactSheet(rows)]
+    'exceptions.json': [...reports.map(jsonBytes), jsonBytes(legacyMethodExceptionReport(methodDigest, rows))],
+    'needs-check.html': [...reports.map(report => methodContactSheet(rows, report, input, destination)), legacyMethodContactSheet(rows)]
       .map(html => new TextEncoder().encode(html)),
     'receipt.json': [jsonBytes(receipt)],
   };
