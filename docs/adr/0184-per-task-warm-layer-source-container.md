@@ -1,4 +1,6 @@
-# Draft — Per-task container reuse for host-authored layer sources
+# ADR 0184 — Per-Task Container Reuse for Host-Authored Layer Sources
+
+Status — Draft.
 
 ## Decision
 
