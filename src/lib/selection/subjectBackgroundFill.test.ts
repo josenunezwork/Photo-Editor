@@ -589,3 +589,36 @@ describe('subjectBackgroundFill', () => {
     }
   }, 30_000);
 });
+
+
+describe('per-foot rebuilt contact', () => {
+  it('grounds all perspective feet without shadow across their raised rail', () => {
+    const width = 440, height = 500;
+    const alpha = new Uint8Array(width * height);
+    const rgba = new Uint8Array(width * height * 4).fill(255);
+    const feet = [[50, 70, 440], [150, 170, 425], [250, 270, 405], [350, 370, 390]];
+    for (let y = 40; y <= 440; y++) for (let x = 50; x < 370; x++) {
+      if (y <= 340 || feet.some(([left, right, bottom]) => x >= left! && x < right! && y <= bottom!)) {
+        alpha[y * width + x] = 255;
+        rgba.set([70, 90, 110, 255], (y * width + x) * 4);
+      }
+    }
+    const result = addSubjectContactShadow(width, height, rgba, alpha, 1);
+    for (const [left, right, bottom] of feet) {
+      let contact = 0;
+      for (let y = bottom! + 1; y <= bottom! + 5; y++) for (let x = left!; x < right!; x++) {
+        if (result[(y * width + x) * 4]! < 255) contact++;
+      }
+      expect(contact, `foot at ${left}`).toBeGreaterThan(0);
+    }
+    let productWrites = 0, gapWrites = 0;
+    for (let i = 0; i < alpha.length; i++) {
+      const changed = result[i * 4] !== rgba[i * 4];
+      if (alpha[i] === 255 && changed) productWrites++;
+      const x = i % width;
+      if (changed && feet.every(([left, right]) => x < left! - 20 || x >= right! + 20)) gapWrites++;
+    }
+    expect(productWrites).toBe(0);
+    expect(gapWrites).toBe(0);
+  });
+});

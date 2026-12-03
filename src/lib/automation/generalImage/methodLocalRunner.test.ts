@@ -4342,3 +4342,35 @@ describe('saved capabilities inside runLocalMethod (Ruling 3: post-subject subje
     });
   }, 30_000);
 });
+
+
+describe('per-foot Look contact', () => {
+  it('grounds every receding foot and preserves source coverage at native size', async () => {
+    const width = 440, height = 500;
+    const source = product(width, height);
+    source.rgba.fill(0);
+    const feet = [[50, 70, 440], [150, 170, 425], [250, 270, 405], [350, 370, 390]];
+    for (let y = 40; y <= 440; y++) for (let x = 50; x < 370; x++) {
+      if (y <= 340 || feet.some(([left, right, bottom]) => x >= left! && x < right! && y <= bottom!)) {
+        source.rgba.set([70, 90, 110, 255], (y * width + x) * 4);
+      }
+    }
+    const method = await whiteMethod();
+    Object.assign(method.artifact.targetProfile, { width, height, shadow: 'add' });
+    Object.assign(method.artifact.helpers.find(h => h.op === 'shadow')!, { preserve: false });
+    const result = await runLocalMethod(method, source);
+    if (result.status !== 'checks-passed') throw new Error(JSON.stringify(result.receipt.failures));
+    const { shadowAlpha, transform, preview } = result.candidate;
+    expect(shadowAlpha).not.toBeNull();
+    for (const [left, right, bottom] of feet) {
+      let contact = 0;
+      const y0 = Math.ceil((bottom! + 1) * transform.scale + transform.translateY);
+      for (let y = y0; y < y0 + 5; y++) {
+        for (let x = Math.ceil(left! * transform.scale + transform.translateX); x < Math.floor(right! * transform.scale + transform.translateX); x++) {
+          if (shadowAlpha![y * preview.width + x]) contact++;
+        }
+      }
+      expect(contact, `foot at ${left}`).toBeGreaterThan(0);
+    }
+  });
+});
