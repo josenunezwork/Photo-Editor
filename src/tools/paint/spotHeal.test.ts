@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { applySpotHealPatches, copySpotHealRegion, solveMarkedSpotHeal } from '@/lib/automation/generalImage/markedSpotHeal';
+
 import { findSpotHealSource, largestFittingHealDiameter, spotHealAutomaticSearchPlan, spotHealDabRect, spotHealSearchHasRoom, spotHealSearchRect, spotHealSourceRegionIsOpaque, SPOT_HEAL_AUTOMATIC_MAX_RADIUS, SPOT_HEAL_MAX_CANDIDATES } from './spotHeal';
 
 function image(width: number, height: number, fill: (x: number, y: number) => readonly [number, number, number, number]) {
@@ -183,4 +185,165 @@ it('keeps textured sources ahead of a smooth interior with an equally matching b
   expect(found).not.toBeNull();
   const i = (found!.y * 260 + found!.x) * 4;
   expect(Math.abs(pixels.data[i]! - pixels.data[i + 4]!)).toBe(20);
+});
+
+const dabCenter = { x: 120, y: 120 };
+const scratch = [242, 86, 58, 255] as const;
+const speck = [245, 40, 40, 255] as const;
+const ground = [48, 148, 72, 255] as const;
+
+function horizontalGroove() {
+  const truth = image(240, 240, (_x, y) => {
+    if (y < dabCenter.y) return [182, 180, 176, 255];
+    if (y <= dabCenter.y + 1) return [55, 58, 62, 255];
+    return [170, 168, 164, 255];
+  });
+  const damaged = image(240, 240, (x, y) => {
+    if (Math.abs(x - dabCenter.x) <= 3 && Math.abs(y - dabCenter.y) <= 5) return scratch;
+    const i = (y * truth.width + x) * 4;
+    return [truth.data[i]!, truth.data[i + 1]!, truth.data[i + 2]!, 255];
+  });
+  return { truth, damaged };
+}
+
+function verticalBevel() {
+  const truth = image(240, 240, (x) => {
+    if (x === 119 || x === 120) return [156, 130, 104, 255];
+    if (x === 121) return [252, 248, 232, 255];
+    return [210, 182, 150, 255];
+  });
+  const damaged = { ...truth, data: truth.data.slice() };
+  for (let y = 115; y <= 125; y += 1) for (let x = 117; x <= 123; x += 1) {
+    if (Math.hypot(x - dabCenter.x, y - dabCenter.y) <= 5.5) damaged.data.set(scratch, (y * truth.width + x) * 4);
+  }
+  return { truth, damaged };
+}
+
+function healDab(
+  damaged: ReturnType<typeof image>,
+  radius: number,
+  coverageAt = (_x: number, _y: number) => 1,
+) {
+  const { width, height, data } = damaged;
+  const result = solveMarkedSpotHeal({
+    size: { width, height },
+    points: [{ ...dabCenter, radius }],
+    coverageAt,
+    readRegion: rect => copySpotHealRegion(data, width, rect),
+  });
+  expect(result.components).toMatchObject([{ status: 'changed', sourceCandidates: 128 }]);
+  expect(result.patches).not.toBeNull();
+  const healed = Uint8Array.from(data);
+  applySpotHealPatches(healed, { x: 0, y: 0, w: width, h: height }, result.patches!);
+
+  const sampled: number[] = [];
+  let outsideChanges = 0;
+  let alphaChanges = 0;
+  for (let i = 0; i < healed.length; i += 4) {
+    const x = (i / 4) % width;
+    const y = Math.floor(i / 4 / width);
+    if (healed[i + 3] !== data[i + 3]) alphaChanges++;
+    if (Math.hypot(x - dabCenter.x, y - dabCenter.y) < radius && coverageAt(x, y) > 0) sampled.push(i);
+    else if (healed[i] !== data[i] || healed[i + 1] !== data[i + 1] || healed[i + 2] !== data[i + 2]) outsideChanges++;
+  }
+  expect(outsideChanges).toBe(0);
+  expect(alphaChanges).toBe(0);
+  return { healed, sampled };
+}
+
+function dabMae({ healed, sampled }: ReturnType<typeof healDab>, truth: ArrayLike<number>) {
+  let error = 0;
+  for (const i of sampled) for (let c = 0; c < 3; c += 1) error += Math.abs(healed[i + c]! - truth[i + c]!);
+  return error / (sampled.length * 3);
+}
+
+function distanceRgb(data: ArrayLike<number>, index: number, color: readonly number[]) {
+  return Math.hypot(data[index]! - color[0]!, data[index + 1]! - color[1]!, data[index + 2]! - color[2]!);
+}
+
+function signedGradientReach(pixels: ReturnType<typeof image>, radius: number) {
+  const stats = { signedGradientReached: 0 };
+  const options = { radius, stats };
+  const source = findSpotHealSource(pixels, dabCenter, options);
+  expect(source).not.toBeNull();
+  return { source, reached: stats.signedGradientReached };
+}
+
+describe('signed ring-gradient Spot Heal scoring', () => {
+  it('preserves an admitted horizontal groove across a scratch', () => {
+    const { truth, damaged } = horizontalGroove();
+    expect(dabMae(healDab(damaged, 10), truth.data)).toBeLessThanOrEqual(1);
+  });
+
+  it('locks onto a beveled vertical seam without a lateral jog', () => {
+    const { truth, damaged } = verticalBevel();
+    for (const radius of [10, 12]) {
+      expect.soft(dabMae(healDab(damaged, radius), truth.data)).toBeLessThanOrEqual(3);
+    }
+  });
+
+  it('avoids copying a sibling speck on the aligned groove donor', () => {
+    const { damaged } = horizontalGroove();
+    for (let y = 116; y <= 124; y += 1) for (let x = 73; x <= 81; x += 1) {
+      if (Math.hypot(x - 77, y - 120) <= 4) damaged.data.set(speck, (y * damaged.width + x) * 4);
+    }
+    const { healed, sampled } = healDab(damaged, 10);
+    expect(sampled.filter(i => distanceRgb(healed, i, speck) <= 40)).toHaveLength(0);
+    expect(signedGradientReach(damaged, 10).reached).toBeGreaterThan(0);
+  });
+
+  it('keeps ground color off a printed outline', () => {
+    const outline = [20, 20, 22, 255] as const;
+    const truth = image(240, 240, x => x < 117 ? ground : x < 123 ? outline : [205, 46, 42, 255]);
+    const damaged = { ...truth, data: truth.data.slice() };
+    for (let y = 116; y <= 124; y += 1) for (let x = 118; x <= 122; x += 1) {
+      damaged.data.set([235, 235, 235, 255], (y * truth.width + x) * 4);
+    }
+    const result = healDab(damaged, 10);
+    expect(dabMae(result, truth.data)).toBeLessThanOrEqual(11.90);
+    expect(result.sampled.filter(i => truth.data[i] === outline[0] && distanceRgb(result.healed, i, ground) <= 40)).toHaveLength(0);
+    expect(signedGradientReach(damaged, 10).reached).toBeGreaterThan(0);
+  });
+
+  it('keeps the flat-field donor and healed bytes identical to main', () => {
+    const flat = [140, 145, 150, 255] as const;
+    const truth = image(240, 240, () => flat);
+    const damaged = image(240, 240, (x, y) => Math.hypot(x - dabCenter.x, y - dabCenter.y) <= 4
+      ? [230, 230, 230, 255] : flat);
+    expect(signedGradientReach(damaged, 12)).toEqual({ source: { x: 145, y: 120, score: 0 }, reached: 0 });
+    const { healed } = healDab(damaged, 12);
+    expect(Buffer.compare(healed, Uint8Array.from(truth.data))).toBe(0);
+  });
+
+  it('reaches the signed-gradient term on both seam orientations', () => {
+    expect.soft(signedGradientReach(horizontalGroove().damaged, 10).reached).toBeGreaterThan(0);
+    expect.soft(signedGradientReach(verticalBevel().damaged, 10).reached).toBeGreaterThan(0);
+  });
+
+  it('preserves touching pixels with the scratch color outside explicit coverage', () => {
+    const { damaged } = verticalBevel();
+    const rightOfCoverage = dabCenter.x + 3;
+    damaged.data.set(scratch, (dabCenter.y * damaged.width + rightOfCoverage) * 4);
+    healDab(damaged, 10, x => x < rightOfCoverage ? 1 : 0);
+    expect(signedGradientReach(damaged, 10).reached).toBeGreaterThan(0);
+  });
+
+  it('keeps gradient reads within the admitted rows of the target and source', () => {
+    const width = 240;
+    // At radius 12 the stride lands on the last row of the 15 px ring.
+    const rowAfterRing = dabCenter.y + 16;
+    let readsAfterRing = 0;
+    const data = new Proxy({ length: width * width * 4 } as ArrayLike<number>, {
+      get(array, key) {
+        if (key === 'length') return array.length;
+        const index = Number(key);
+        if (Math.floor(index / 4 / width) === rowAfterRing) readsAfterRing++;
+        return index % 4 === 3 ? 255 : 140;
+      },
+    });
+    const source = findSpotHealSource({ width, height: width, data }, dabCenter, { radius: 12 },
+      (x, y) => x === 145 && y === dabCenter.y);
+    expect(source).toEqual({ x: 145, y: 120, score: 0 });
+    expect(readsAfterRing).toBe(0);
+  });
 });
