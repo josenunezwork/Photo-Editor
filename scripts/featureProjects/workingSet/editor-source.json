@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "a250e448ddc8766427b09657650aecfd1380e864",
-  "editorRevision": "a250e448ddc8766427b09657650aecfd1380e864",
+  "qualifiedBase": "068a09a486750183b7474aa2481eb947be2d6f5e",
+  "editorRevision": "068a09a486750183b7474aa2481eb947be2d6f5e",
   "files": [
     {
       "path": "index.html",
@@ -6316,8 +6316,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/assetSource.ts",
-      "sha256": "2ddb7156c80f22b14378d72749f92a231e7d02c67fd3ebff8686237a8d9c3aef",
-      "bytes": 48193
+      "sha256": "aad049e606fa172c5bfbb4c345dcfaa53b082063a7a3ba799c78b866ad163bf2",
+      "bytes": 52989
     },
     {
       "path": "src/lib/automation/generalImage/sources/bevelRimCleanup.ts",
