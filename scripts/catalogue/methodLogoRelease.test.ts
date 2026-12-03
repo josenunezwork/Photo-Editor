@@ -270,3 +270,18 @@ it.each(['ink', 'inset'] as const)('holds a native-size fallback with changed %s
   if (attack === 'ink') expect(result.receipt.catalogueLogo?.inkMismatches).toBe(1);
   else expect(result.receipt.catalogueLogo?.sameCornerAndInset).toBe(false);
 });
+
+it('does not bypass upstream validation when source ink touches a real product edge', async () => {
+  const input = await fixture('remove');
+  const source = photo(0);
+  for (let x = 179; x <= 190; x++) source.rgba.set([62, 78, 98, 255], (199 * 240 + x) * 4);
+  for (let y = 199; y < 218; y++) source.rgba.set([62, 78, 98, 255], (y * 240 + 190) * 4);
+  const bytes = encodeRgba8Png({ ...source, data: source.rgba });
+  const before = hash(bytes);
+  const result = await executeMethodWork({ ...input, bytes, catalogueRelease: true });
+  expect(result.status).toBe('needs-check');
+  expect(result.receipt.failures).toEqual(['invalid-mark-evidence']);
+  expect(result.receipt.catalogueLogo).toBeUndefined();
+  expect(result.outputs).toEqual([]);
+  expect(hash(bytes)).toBe(before);
+});
