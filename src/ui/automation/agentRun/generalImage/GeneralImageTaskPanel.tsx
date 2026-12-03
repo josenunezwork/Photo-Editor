@@ -2298,7 +2298,9 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                 onTryOnDevice={() => { const draftGoal = view.goal.trim() || goal.trim(); revokeCapture(); state.controller?.stop(); onTryOnDevice?.(draftGoal); }}
                 onNewRequest={requestNewAssignment}
                 onKeepAndFinish={canKeepAndFinish && selected ? tool => void keepCandidate(isCurrentGeneralImageReview(selected, view) ? undefined : 'human', tool) : undefined}
-                checkHistory={view.notice?.kind === 'publication-uncertain' ? COPY.checkHistory : undefined} /> : null}
+                checkHistory={view.notice?.kind === 'publication-uncertain' ? COPY.checkHistory : undefined}
+                diagnosticInDetails={view.phase === 'partial' && Boolean(view.layerProgram) && !view.modelRefusalCause
+                  && view.notice === null && taskError === null && selected?.hardChecks === 'passed'} /> : null}
               {view.notice?.kind === 'needs-clean-source' && view.notice.imageBoundMicros > 0 && allowImageServices && imageService
                 && (view.phase === 'ready' || view.phase === 'partial') ? (
                   <div className="grid gap-1">

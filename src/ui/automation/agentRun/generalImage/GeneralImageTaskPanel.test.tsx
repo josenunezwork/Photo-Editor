@@ -2352,4 +2352,45 @@ describe('a layer-program draft', () => {
     await waitFor(() => expect(screen.queryByRole('group', { name: FOLLOWUP_COPY.steps })).toBeNull());
     expect(session().selected).toBe(1);
   });
+
+  describe('a keepable partial layer-program draft', () => {
+    const gating: Doubt = { ...doubt, gating: true };
+    const partial = (overrides: Partial<GeneralImageTaskView> = {}, selectedOverrides: Partial<GeneralImageCandidate> = {}): GeneralImageTaskView => {
+      const retained: GeneralImageCandidate = { ...draft, review: 'revise', reviewSummary: 'Edge still visible', ...selectedOverrides };
+      return { ...idle, taskId: 'task-1', phase: 'partial', source, goal: 'Center the locker', candidates: [retained], selectedCandidateId: retained.id,
+        layerProgram: program, layerProgramVerdict: { state: 'partial', doubts: [gating] }, summary: LAYER_PROGRAM_COPY.partialDraftUnfinished,
+        delivery: { candidateId: retained.id, basis: 'best-effort', source: 'controller', stopReason: 'cannot-meet', gate: { pass: true, failures: [], measured: [] }, rank: [] },
+        ...overrides };
+    };
+    async function withDocument(run: () => Promise<void>) {
+      const before = useEditorStore.getState();
+      act(() => useEditorStore.setState({ document: createBlankDocument(32, 24, 'Photo') }));
+      try { await run(); } finally { act(() => useEditorStore.setState({ document: before.document })); }
+    }
+
+    it('keeps the partial sentence, Keep and both Keep-and-Finish buttons in view and tucks only the diagnostic away', () => withDocument(async () => {
+      await pairTask(controller(partial()));
+      const recovery = screen.getByRole('region', { name: FAILURE_COPY.title });
+      expect(within(recovery).getByRole('status').textContent).toBe(LAYER_PROGRAM_COPY.partialDraftUnfinished);
+      for (const label of [FAILURE_COPY.keepAndHeal, FAILURE_COPY.keepAndClone]) expect(within(recovery).getByRole('button', { name: label }).closest('details')).toBeNull();
+      expect(screen.getByRole<HTMLButtonElement>('button', { name: COPY.keep }).disabled).toBe(false);
+      const disclosure = recovery.querySelector<HTMLDetailsElement>('[data-general-image-diagnostic-disclosure="true"]');
+      expect(disclosure).not.toBeNull();
+      expect(disclosure!.open).toBe(false);
+      expect(within(disclosure!).getByRole('button', { name: FAILURE_COPY.download, hidden: true })).toBeTruthy();
+    }));
+
+    it.each([
+      ['a model refusal', { modelRefusalCause: 'provider-rejected' as const }, {}],
+      ['a notice', { notice: { kind: 'worker-changed' as const, text: 'changed' } }, {}],
+      ['a task error', { error: 'worker error' }, {}],
+      ['failed hard checks', {}, { hardChecks: 'failed' as const }],
+      ['no layer program', { layerProgram: undefined }, {}],
+    ] as const)('leaves Download Diagnostic in view with %s', (_label, overrides, selectedOverrides) => withDocument(async () => {
+      await pairTask(controller(partial(overrides, selectedOverrides)));
+      const recovery = screen.getByRole('region', { name: FAILURE_COPY.title });
+      expect(within(recovery).getByRole('button', { name: FAILURE_COPY.download }).closest('details')).toBeNull();
+      expect(recovery.querySelector('[data-general-image-diagnostic-disclosure]')).toBeNull();
+    }));
+  });
 });
