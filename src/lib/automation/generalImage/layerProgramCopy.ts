@@ -8,6 +8,7 @@ export const GENERAL_IMAGE_LAYER_PROGRAM_COPY = /*#__PURE__*/ Object.freeze({
   verdictClean: 'Ready to keep',
   verdictLook: 'Have a look before keeping',
   protectedContentUnresolved: 'I couldn’t separate what you want to keep from the area to edit.',
+  localPersonRemovalRefused: 'I can’t remove a person with a local fill because it would leave a flat silhouette.',
   lookExplanation: 'An advisory check flagged something worth inspecting. Keep this draft as it is or choose a fix below.',
   repairDoubtAction: 'Try fixing this',
   /** A fix that puts in the next-best version this device already made and checked; each label says what differs. */

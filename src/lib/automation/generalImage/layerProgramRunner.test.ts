@@ -5,13 +5,16 @@ import { measureOutsideMatteMaxDelta } from './detailTransfer';
 import { generalImageFrameMarginPixels, generalImageFramePreviewSize } from './framing';
 import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import { parseLayerProgram } from './layerProgramContract';
+import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from './layerProgramCopy';
 import {
+  LayerSourceRefusedError,
   applyLayerBlend,
   applyLayerPhotoResize,
   applyLayerReframe,
   createLayerProgramRenderer,
   renderNativeLayerRoi,
   createLayerRenderCache,
+  computeRasterDigest,
   emitFencedPartialPreview,
   executeLayerProgram,
   independentLayerProgramSuffix,
@@ -38,6 +41,7 @@ import type {
   Raster,
   ResolveMatteFn,
   RunSourceFn,
+  Source,
 } from './layerProgramTypes';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from './pixels';
 import { createLargeDocumentHost } from '@/test/generalImageNativeCanvasFixture';
@@ -297,6 +301,128 @@ function makeTestAtlas(size: { width: number; height: number }, parts: Readonly<
     listParts: () => pickList,
   };
 }
+
+describe('local fills over detected people', () => {
+  function personPatch(width: number, patchSource: Source = { fill: 'match-ring' }, reliable = true) {
+    const workingSource = makePhoto(64, 64);
+    const size = { width: 64, height: 64 };
+    const person = { x: 20, y: 20, width: 20, height: 20 };
+    const untypedAtlas = makeTestAtlas(size, { person, target: { ...person, width } });
+    const atlas: PartAtlas = {
+      ...untypedAtlas,
+      getMask(ref, grid, roi) {
+        const mask = untypedAtlas.getMask(ref, grid);
+        if (!mask || !roi) return mask;
+        const crop = new Uint8Array(roi.width * roi.height);
+        for (let row = 0; row < roi.height; row++) {
+          const start = (roi.y + row) * size.width + roi.x;
+          crop.set(mask.subarray(start, start + roi.width), row * roi.width);
+        }
+        return crop;
+      },
+      listPartMeta: () => [{
+        id: 'person', kind: 'person', label: 'person', reliable,
+        coverage: 400 / (64 * 64), dominantRgb: [70, 85, 100],
+        box: { left: 3125, top: 3125, right: 6250, bottom: 6250 },
+      }],
+    };
+    const program: LayerProgram = {
+      programId: 'person-cover', sourceSha256: 'a'.repeat(64), steerEpoch: 0,
+      pre: [{ id: 'patch', kind: 'patch', where: { part: 'target' }, source: patchSource, detail: 'none' }],
+      post: [], reframe: null, intent: [], queries: [], attempts: [],
+    };
+    const render = vi.fn<RunSourceFn>((_source, crop) => ({
+      ...crop, data: new Uint8Array(crop.data.length).fill(180),
+    }));
+    return { workingSource, atlas, cache: createLayerRenderCache(), resolveMatte: adaptResolveMatteForRunner(), runSource: render, program };
+  }
+
+  it.each([
+    ['preview', 20, { fill: 'match-ring' }, 'fill:match-ring'],
+    ['preview', 10, { fill: 'match-ring' }, 'fill:match-ring'],
+    ['native-keep', 20, { fill: 'match-ring' }, 'fill:match-ring'],
+    ['preview', 20, { inpaint: 'donor' }, 'inpaint:donor'],
+    ['preview', 20, { inpaint: 'lama' }, 'inpaint:lama'],
+    ['preview', 20, { op: 'remove-mark', params: {} }, 'op:remove-mark'],
+    ['preview', 20, { op: 'remove-corner-mark', params: {} }, 'op:remove-corner-mark'],
+    ['preview', 20, { fill: 'continue-seam' }, 'fill:continue-seam'],
+    ['preview', 20, { fill: 'extrude-rail' }, 'fill:extrude-rail'],
+  ] as const)('refuses %s with a %i-wide person overlap and %j before rendering', async (target, width, patchSource, sourceKind) => {
+    const input = personPatch(width, patchSource);
+    const before = input.workingSource.data.slice();
+    const digest = await computeRasterDigest(input.workingSource);
+    const error = await executeLayerProgram({ ...input, target }).then(() => null, (error: unknown) => error);
+    expect(error).toBeInstanceOf(LayerSourceRefusedError);
+    expect(error).toMatchObject({ layerId: 'patch', sourceKind, message: COPY.localPersonRemovalRefused });
+    expect(input.runSource).not.toHaveBeenCalled();
+    expect(input.workingSource.data).toEqual(before);
+    expect(await computeRasterDigest(input.workingSource)).toBe(digest);
+  });
+
+  it.each([
+    ['30% of the person', personPatch(6)],
+    ['an unreliable detection', personPatch(20, { fill: 'match-ring' }, false)],
+    ['a generative source', personPatch(20, { generative: { prompt: 'Restore the background', refs: [] } })],
+    ['a solid fill', personPatch(20, { fill: [40, 80, 160] })],
+  ] as const)('renders %s', async (_label, input) => {
+    const execution = await executeLayerProgram({ ...input, target: 'preview' });
+    expect(execution.traces[0]?.changedPixels).toBeGreaterThan(0);
+  });
+
+  it('checks writable coverage after applying the user’s limit', async () => {
+    const input = personPatch(20);
+    const size = { width: 64, height: 64 };
+    const alpha = rectMask(64, 64, { x: 20, y: 20, width: 6, height: 20 });
+    const execution = await executeLayerProgram({ ...input, target: 'preview', writePermissionMask: { size, alpha } });
+    expect(execution.traces[0]?.changedPixels).toBe(120);
+    expect(measureOutsideMatteMaxDelta(input.workingSource, execution.raster, { ...size, x: 0, y: 0 }, alpha)).toBe(0);
+  });
+
+  it('checks the native preview window against the full native person mask', async () => {
+    const input = personPatch(6);
+    const nativeSource = makePhoto(128, 128);
+    const nativeRoi = { x: 40, y: 40, width: 24, height: 40 };
+    const workingRoi = { x: 20, y: 20, width: 6, height: 20 };
+    const atlas: PartAtlas = {
+      ...input.atlas,
+      nativeSize: { width: nativeSource.width, height: nativeSource.height },
+      getMask(ref, grid, roi) {
+        if (grid === 'native-roi' && 'part' in ref && ref.part === 'person') {
+          return rectMask(128, 128, { ...nativeRoi, width: 40 });
+        }
+        return input.atlas.getMask(ref, grid, roi);
+      },
+    };
+    const matte = (roi: PixelRect) => ({
+      roi, alpha: new Uint8Array(roi.width * roi.height).fill(255),
+      band: new Uint8Array(roi.width * roi.height), reliable: true,
+    });
+    const layer = input.program.pre[0]!;
+    if (layer.kind !== 'patch') throw new Error('Expected a patch fixture.');
+    const native = {
+      window: { ...nativeSource, roi: { x: 0, y: 0, width: nativeSource.width, height: nativeSource.height } },
+      matte: matte(nativeRoi),
+    };
+    await expect(renderNativeLayerRoi(layer, native, input.workingSource, matte(workingRoi), atlas, input.runSource))
+      .rejects.toBeInstanceOf(LayerSourceRefusedError);
+    expect(input.runSource).not.toHaveBeenCalled();
+  });
+
+  it('does not replay a cached fill after reliable person evidence arrives', async () => {
+    const input = personPatch(20);
+    const preview = { ...input, target: 'preview' as const };
+    const unknownPerson = { ...input.atlas, listPartMeta: () => [] };
+    const oldDraft = await executeLayerProgram({ ...preview, atlas: unknownPerson });
+    expect(oldDraft.traces[0]?.changedPixels).toBeGreaterThan(0);
+    const cachedDraft = await executeLayerProgram({ ...preview, atlas: unknownPerson, cacheOnly: true });
+    expect(cachedDraft.traces[0]?.fromCache).toBe(true);
+    input.runSource.mockClear();
+    const onPartialPreview = vi.fn();
+    await expect(executeLayerProgram({ ...preview, cacheOnly: true, onPartialPreview })).rejects.toBeInstanceOf(LayerSourceRefusedError);
+    expect(onPartialPreview).not.toHaveBeenCalled();
+    expect(input.runSource).not.toHaveBeenCalled();
+  });
+});
 
 function evalExprMask(expr: MatteExpr, atlas: PartAtlas): Uint8Array {
   const { width, height } = atlas.workingSize;

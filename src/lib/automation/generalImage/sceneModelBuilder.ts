@@ -138,6 +138,12 @@ const OWNERSHIP_PRIORITY: Readonly<Record<ScenePartKind, number>> = Object.freez
   backdrop: 10,
 });
 
+function scopedFindKind(withinPart: ScenePart | null): 'custom' | 'product-subpart' {
+  return !withinPart || withinPart.kind === 'floor' || withinPart.kind === 'wall' || withinPart.kind === 'backdrop'
+    ? 'custom'
+    : 'product-subpart';
+}
+
 /** Deterministic 256-bit fingerprint for synchronous Tier-0 caching when no precomputed SHA-256 is supplied. */
 function fastFingerprintHex(bytes: Uint8Array): string {
   let h0 = 0x811c9dc5;
@@ -1761,7 +1767,7 @@ class SceneModelImpl implements SceneModel {
       // Protected parts cannot serve as alternate targets or as peers that confirm a target's attributes.
       if (extra && this.isProtectedAliasMark(alpha, raw.label)) continue;
       add(`${id}:cand:${index}`, alpha, {
-        kind: withinPart ? 'product-subpart' : 'custom', label: raw.label ?? noun,
+        kind: scopedFindKind(withinPart), label: raw.label ?? noun,
         tier: 1, confidence: raw.score, scoreKind: raw.scoreKind, provenance: 'tier1-sam',
         ...(!raw.alreadyGrown ? { markCore: alpha } : {}),
         ...(withinPart ? { parentName: withinPart.name } : {}),
@@ -2069,7 +2075,7 @@ class SceneModelImpl implements SceneModel {
                 if (useTextCandidate || this.boxOverlapFraction(boxResolved.alpha, nearBox) >= 0.2) {
                   const part = makePart({
                     name: id,
-                    kind: withinPart ? 'product-subpart' : 'custom',
+                    kind: scopedFindKind(withinPart),
                     label: query.noun,
                     tier: 1,
                     alpha: chosenAlpha,
@@ -2150,7 +2156,7 @@ class SceneModelImpl implements SceneModel {
             ? selected.map((entry, index) => this.markTarget(`${id}:${index}`, entry.alpha)) : [];
           const primary = makePart({
             name: id,
-            kind: withinPart ? 'product-subpart' : 'custom',
+            kind: scopedFindKind(withinPart),
             label: query.noun,
             tier: 1,
             alpha: union,
@@ -2169,7 +2175,7 @@ class SceneModelImpl implements SceneModel {
               const entry = selected[i]!;
               const inst = makePart({
                 name: `${id}:${i}`,
-                kind: withinPart ? 'product-subpart' : 'custom',
+                kind: scopedFindKind(withinPart),
                 label: `${query.noun} ${i + 1}`,
                 tier: 1,
                 alpha: entry.alpha,
@@ -2210,7 +2216,7 @@ class SceneModelImpl implements SceneModel {
       if (boxResolved) {
         const part = makePart({
           name: id,
-          kind: withinPart ? 'product-subpart' : 'custom',
+          kind: scopedFindKind(withinPart),
           label: query.noun,
           tier: 1,
           alpha: boxResolved.alpha,

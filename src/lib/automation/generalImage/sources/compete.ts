@@ -1,4 +1,7 @@
-import { applyLayerBlend, patchBlendDetail } from '@/lib/automation/generalImage/layerProgramRunner';
+import {
+  applyLayerBlend, atlasCoversReliablePersonHalf, isLocalPersonRemovalSource, maskCoversPersonHalf, patchBlendDetail,
+} from '@/lib/automation/generalImage/layerProgramRunner';
+import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
 import { isStructuralRemovalFill } from '@/lib/automation/generalImage/structuralRemovalFill';
 import { measureProductReview } from '@/lib/automation/generalImage/productReviewMeasurements';
 import { recolorReviewTarget, resolveProductReviewRegion } from '@/lib/automation/generalImage/productReviewRegion';
@@ -9,6 +12,7 @@ import { layerSourceVerificationMatte, renderLayerSource, type CompositedLayerSo
 import { detectOpenBevelRim } from './bevelRimCleanup';
 import { computeRing, DEFAULT_MATTE_BAND_PX } from '@/lib/automation/generalImage/matteExpr';
 import { constrainMatteWrites, limitWriteAlpha } from '@/lib/automation/generalImage/matteWriteScope';
+import type { Size } from '@/lib/marketplace/types';
 import type {
   CandidateLabel,
   CandidateRankDecision,
@@ -249,6 +253,9 @@ export interface ProposeCandidatesOptions {
   readonly planCandidates?: readonly Source[];
   readonly prioritizeMeasuredRemoval?: boolean;
   readonly maxCandidates?: number;
+  readonly personMask?: Uint8Array | null;
+  readonly matte?: Pick<ResolvedMatte, 'roi' | 'alpha'>;
+  readonly frameSize?: Size;
 }
 
 /**
@@ -261,6 +268,8 @@ export function proposeLayerCandidates(
 ): readonly ProposedLayerCandidate[] {
   const kind = classifyCompetitionKind(layer.source);
   if (!kind) return Object.freeze([]);
+  const blocksLocalRemoval = options.personMask && options.matte
+    && maskCoversPersonHalf(options.personMask, options.frameSize, options.matte.roi, options.matte.alpha);
   const cap = Math.max(2, Math.min(CANDIDATE_LABELS.length, Math.floor(options.maxCandidates ?? 4)));
   const refused = options.refusedSourceKinds ?? new Set<string>();
   const seen = new Set<string>();
@@ -269,6 +278,7 @@ export function proposeLayerCandidates(
   const pushCandidate = (idSuffix: string, source: Source, rationale: string, detail: DetailTransferMode = layer.detail) => {
     if (out.length >= cap) return;
     if (!isOnDeviceSource(source)) return;
+    if (blocksLocalRemoval && isLocalPersonRemovalSource(source)) return;
     if ('asset' in layer.source) {
       if (!('asset' in source) || source.asset !== layer.source.asset || source.fit !== layer.source.fit
         || (source.fit !== 'contain' && source.fit !== 'mark')) return;
@@ -494,6 +504,15 @@ type CandidateRender =
   | { refused: RefusedLayerCandidate }
   | { error: unknown };
 
+function blocksLocalPersonCandidate(
+  input: RunLayerCompetitionInput, source: Source, matte: ResolvedMatte, limit?: Uint8Array,
+): boolean {
+  if (!isLocalPersonRemovalSource(source)) return false;
+  const { stage, baseRaster, personMask } = input;
+  return (stage != null && atlasCoversReliablePersonHalf(stage.atlas, stage.grid, baseRaster, matte, limit))
+    || (personMask != null && maskCoversPersonHalf(personMask, baseRaster, matte.roi, matte.alpha, limit));
+}
+
 async function renderCompetingSources(input: RunLayerCompetitionInput, rgbCrop: RgbCrop, swatch: RecolorTarget | null): Promise<readonly CandidateRender[]> {
   if (input.signal?.aborted) return [];
   const proposals = input.proposals.filter(proposal => isOnDeviceSource(proposal.source));
@@ -541,6 +560,9 @@ async function renderCompetingSources(input: RunLayerCompetitionInput, rgbCrop: 
         if (removal && limit && !matte.alpha.some(Boolean)) {
           throw new SourceUnavailableError(proposal.sourceKind, 'The mark has no writable pixels.');
         }
+        if (blocksLocalPersonCandidate(input, proposal.source, matte, limit)) {
+          throw new SourceUnavailableError(proposal.sourceKind, COPY.localPersonRemovalRefused);
+        }
         // Rank the reconstructed surface before synthesis can make it look like preserved texture.
         const scoringProposal = proposal.sourceKind === 'fill:match-ring' && proposal.detail === 'match-grain'
           ? { ...proposal, detail: 'none' as const } : proposal;
@@ -586,6 +608,7 @@ async function competeStructuralFill(
   const removal = input.localRemovalScope?.(source);
   const limit = removal ? removal.limit : input.writeLimit?.(source);
   const matte = removal?.matte ?? (limit ? { ...input.matte, alpha: limitWriteAlpha(input.matte.alpha, limit) } : input.matte);
+  if (blocksLocalPersonCandidate(input, source, matte, limit)) return;
   let composited: CompositedLayerSource;
   try {
     composited = await renderLayerSource(source, crop, matte, undefined, runLocalSource, baseRaster, 'none', undefined,
@@ -635,6 +658,7 @@ async function recoverSmoothSurface(
   const source = { fill: 'match-ring' } as const;
   const limit = input.writeLimit?.(source);
   if (!smoothSurface || !matte.reliable || !limit || signal?.aborted) return;
+  if (blocksLocalPersonCandidate(input, source, matte, limit)) return;
   const excluded = input.structuralExclusion ?? matte.alpha;
   if (excluded.length !== matte.alpha.length || matte.alpha.some((value, i) => value && !excluded[i])) return;
   // A full candidate list can omit match-ring. Keep its exact-flat witness ahead of smooth recovery.
