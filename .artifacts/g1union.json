@@ -1,0 +1,876 @@
+{
+  "sourceRevision": "9325ab53ef8ccad6cea1ebbe3a3d65e3731530c7",
+  "landingQualified": false,
+  "moneySpentMicros": 0,
+  "reason": "Exact saved-input gate not established: captures omit historical atlas/core/protect, predecessor pixels, local alternatives and people snapshots. Reconstructed diagnostics are not exact historical dispatch counts.",
+  "sourceSha256": {
+    "src/automationRuntime/generalImage/layerProgramFlow.ts": "b49d51088094f478ca846a5450c90d7a673740e27ca1add13ed47bc8a2195daf",
+    "src/automationRuntime/generalImage/layerProgramFlow.unionPaid.test.ts": "66eab21e3ab2778588956c8241f69af67691417a0038d881873bef6bb5b21dc3",
+    "src/lib/automation/generalImage/matteWriteScope.ts": "e238a1be9cac30b778b3f7566159ab1b8d849121b4adb9db4fb912a8f616e56a",
+    "src/lib/automation/generalImage/matteWriteScope.test.ts": "00062cb91998560ffc9d33bdfe5662500fd31de6bacd0372dc6e59e55bef53cd",
+    "src/lib/automation/generalImage/paidMarkFootprint.ts": "5b47b81f23fb617c9723312a32d16e88025dd86a7d59d607ae5e4cfcc22e0838",
+    "src/lib/automation/generalImage/paidMarkFootprint.test.ts": "ee10ab15964203c596a081861b5093d97fcf7b17486784381536c6d2ced81441"
+  },
+  "verification": {
+    "requiredFoldersPlusScopeTests": {
+      "filesPassed": 208,
+      "testsPassed": 2777,
+      "seconds": 77.33
+    },
+    "focusedFinal": {
+      "filesPassed": 1,
+      "testsPassed": 12
+    },
+    "typecheck": 0,
+    "typecheckScripts": 0,
+    "packing": {
+      "filesPassed": 2,
+      "testsPassed": 11,
+      "testsSkipped": 14
+    },
+    "validBaseline": {
+      "failed": 3,
+      "passed": 2,
+      "skipped": 5
+    },
+    "protectionDisabled": {
+      "failed": 1,
+      "skipped": 9
+    },
+    "vetoDisabled": {
+      "failed": 1,
+      "skipped": 9
+    },
+    "restored": {
+      "passed": 5,
+      "skipped": 5
+    }
+  },
+  "reconstructedReplay": {
+    "spend": 0,
+    "rows": [
+      {
+        "pass": "B1",
+        "id": "C01-b225078b27f99a85",
+        "qualification": "unverified reconstruction: predecessor pixels, original atlas and people snapshot not captured",
+        "missing": [],
+        "sections": [
+          {
+            "section": "pre",
+            "evidence": false
+          },
+          {
+            "section": "post",
+            "evidence": false
+          }
+        ]
+      },
+      {
+        "pass": "B1",
+        "id": "C02-d6e0bfc55d457a0a",
+        "qualification": "unverified reconstruction: predecessor pixels, original atlas and people snapshot not captured",
+        "missing": [],
+        "sections": [
+          {
+            "section": "pre",
+            "evidence": false
+          },
+          {
+            "section": "post",
+            "evidence": false
+          }
+        ]
+      },
+      {
+        "pass": "B1",
+        "id": "C03-87a01c4ff01b5522",
+        "qualification": "unverified reconstruction: predecessor pixels, original atlas and people snapshot not captured",
+        "missing": [],
+        "sections": [
+          {
+            "section": "pre",
+            "evidence": false
+          },
+          {
+            "section": "post",
+            "evidence": false
+          }
+        ]
+      },
+      {
+        "pass": "B1",
+        "id": "C04-454b385c1c85d864",
+        "qualification": "unverified reconstruction: predecessor pixels, original atlas and people snapshot not captured",
+        "missing": [],
+        "sections": [
+          {
+            "section": "pre",
+            "evidence": false
+          },
+          {
+            "section": "post",
+            "evidence": false
+          }
+        ]
+      },
+      {
+        "pass": "B1",
+        "id": "C05-01ce020c1039dd48",
+        "qualification": "unverified reconstruction: predecessor pixels, original atlas and people snapshot not captured",
+        "missing": [],
+        "sections": [
+          {
+            "section": "pre",
+            "evidence": false
+          },
+          {
+            "section": "post",
+            "evidence": false
+          }
+        ]
+      },
+      {
+        "pass": "B1",
+        "id": "C06-7057d29c76aa2d5d",
+        "qualification": "unverified reconstruction: predecessor pixels, original atlas and people snapshot not captured",
+        "missing": [],
+        "sections": [
+          {
+            "section": "pre",
+            "evidence": true,
+            "trigger": true,
+            "reasons": [
+              "dense-shadow-over-structure"
+            ],
+            "core": 54594,
+            "clipped": 0,
+            "protectedClipped": 0,
+            "canOverride": true,
+            "areaCapped": true
+          },
+          {
+            "section": "post",
+            "evidence": false
+          }
+        ]
+      },
+      {
+        "pass": "B1",
+        "id": "C07-1a0474919b9f4e86",
+        "qualification": "unverified reconstruction: predecessor pixels, original atlas and people snapshot not captured",
+        "missing": [],
+        "sections": [
+          {
+            "section": "pre",
+            "evidence": true,
+            "trigger": true,
+            "reasons": [
+              "dense-shadow-over-structure"
+            ],
+            "core": 31985,
+            "clipped": 0,
+            "protectedClipped": 0,
+            "canOverride": true,
+            "areaCapped": false
+          },
+          {
+            "section": "post",
+            "evidence": false
+          }
+        ]
+      },
+      {
+        "pass": "B1",
+        "id": "C09-89f51c393f25cc6d",
+        "qualification": "unverified reconstruction: predecessor pixels, original atlas and people snapshot not captured",
+        "missing": [],
+        "sections": [
+          {
+            "section": "pre",
+            "evidence": true,
+            "trigger": true,
+            "reasons": [
+              "occluded-hardware-or-structure",
+              "dense-shadow-over-structure"
+            ],
+            "core": 31711,
+            "clipped": 8417,
+            "protectedClipped": 0,
+            "canOverride": false,
+            "areaCapped": false
+          },
+          {
+            "section": "post",
+            "evidence": false
+          }
+        ]
+      },
+      {
+        "pass": "B1",
+        "id": "C10-4253b553219d30fa",
+        "qualification": "unverified reconstruction: predecessor pixels, original atlas and people snapshot not captured",
+        "missing": [],
+        "sections": [
+          {
+            "section": "pre",
+            "evidence": true,
+            "trigger": true,
+            "reasons": [
+              "dense-shadow-over-structure"
+            ],
+            "core": 58488,
+            "clipped": 0,
+            "protectedClipped": 0,
+            "canOverride": true,
+            "areaCapped": false
+          },
+          {
+            "section": "post",
+            "evidence": false
+          }
+        ]
+      },
+      {
+        "pass": "B2",
+        "id": "C01-b225078b27f99a85",
+        "qualification": "unverified reconstruction: predecessor pixels, original atlas and people snapshot not captured",
+        "missing": [],
+        "sections": [
+          {
+            "section": "pre",
+            "evidence": false
+          },
+          {
+            "section": "post",
+            "evidence": false
+          }
+        ]
+      },
+      {
+        "pass": "B2",
+        "id": "C02-d6e0bfc55d457a0a",
+        "qualification": "unverified reconstruction: predecessor pixels, original atlas and people snapshot not captured",
+        "missing": [],
+        "sections": [
+          {
+            "section": "pre",
+            "evidence": false
+          },
+          {
+            "section": "post",
+            "evidence": false
+          }
+        ]
+      },
+      {
+        "pass": "B2",
+        "id": "C03-87a01c4ff01b5522",
+        "qualification": "unverified reconstruction: predecessor pixels, original atlas and people snapshot not captured",
+        "missing": [],
+        "sections": [
+          {
+            "section": "pre",
+            "evidence": false
+          },
+          {
+            "section": "post",
+            "evidence": false
+          }
+        ]
+      },
+      {
+        "pass": "B2",
+        "id": "C04-454b385c1c85d864",
+        "qualification": "unverified reconstruction: predecessor pixels, original atlas and people snapshot not captured",
+        "missing": [],
+        "sections": [
+          {
+            "section": "pre",
+            "evidence": false
+          },
+          {
+            "section": "post",
+            "evidence": false
+          }
+        ]
+      },
+      {
+        "pass": "B2",
+        "id": "C05-01ce020c1039dd48",
+        "qualification": "unverified reconstruction: predecessor pixels, original atlas and people snapshot not captured",
+        "missing": [],
+        "sections": [
+          {
+            "section": "pre",
+            "evidence": false
+          },
+          {
+            "section": "post",
+            "evidence": false
+          }
+        ]
+      },
+      {
+        "pass": "B2",
+        "id": "C06-7057d29c76aa2d5d",
+        "qualification": "unverified reconstruction: predecessor pixels, original atlas and people snapshot not captured",
+        "missing": [],
+        "sections": [
+          {
+            "section": "pre",
+            "evidence": true,
+            "trigger": true,
+            "reasons": [
+              "dense-shadow-over-structure"
+            ],
+            "core": 113404,
+            "clipped": 0,
+            "protectedClipped": 0,
+            "canOverride": true,
+            "areaCapped": true
+          },
+          {
+            "section": "post",
+            "evidence": false
+          }
+        ]
+      },
+      {
+        "pass": "B2",
+        "id": "C07-1a0474919b9f4e86",
+        "qualification": "unverified reconstruction: predecessor pixels, original atlas and people snapshot not captured",
+        "missing": [],
+        "sections": [
+          {
+            "section": "pre",
+            "evidence": false
+          },
+          {
+            "section": "post",
+            "evidence": false
+          }
+        ]
+      },
+      {
+        "pass": "B2",
+        "id": "C08-4286d2668e812a75",
+        "qualification": "unverified reconstruction: predecessor pixels, original atlas and people snapshot not captured",
+        "missing": [],
+        "sections": [
+          {
+            "section": "pre",
+            "evidence": false
+          },
+          {
+            "section": "post",
+            "evidence": false
+          }
+        ]
+      },
+      {
+        "pass": "B2",
+        "id": "C09-89f51c393f25cc6d",
+        "qualification": "unverified reconstruction: predecessor pixels, original atlas and people snapshot not captured",
+        "missing": [],
+        "sections": [
+          {
+            "section": "pre",
+            "evidence": false
+          },
+          {
+            "section": "post",
+            "evidence": false
+          }
+        ]
+      },
+      {
+        "pass": "B2",
+        "id": "C10-4253b553219d30fa",
+        "qualification": "unverified reconstruction: predecessor pixels, original atlas and people snapshot not captured",
+        "missing": [],
+        "sections": [
+          {
+            "section": "pre",
+            "evidence": true,
+            "trigger": true,
+            "reasons": [
+              "dense-shadow-over-structure"
+            ],
+            "core": 61311,
+            "clipped": 0,
+            "protectedClipped": 0,
+            "canOverride": true,
+            "areaCapped": false
+          },
+          {
+            "section": "post",
+            "evidence": false
+          }
+        ]
+      },
+      {
+        "pass": "B3",
+        "id": "C01-b225078b27f99a85",
+        "qualification": "unverified reconstruction: predecessor pixels, original atlas and people snapshot not captured",
+        "missing": [],
+        "sections": [
+          {
+            "section": "pre",
+            "evidence": false
+          },
+          {
+            "section": "post",
+            "evidence": false
+          }
+        ]
+      },
+      {
+        "pass": "B3",
+        "id": "C02-d6e0bfc55d457a0a",
+        "qualification": "unverified reconstruction: predecessor pixels, original atlas and people snapshot not captured",
+        "missing": [],
+        "sections": [
+          {
+            "section": "pre",
+            "evidence": false
+          },
+          {
+            "section": "post",
+            "evidence": false
+          }
+        ]
+      },
+      {
+        "pass": "B3",
+        "id": "C03-87a01c4ff01b5522",
+        "qualification": "unverified reconstruction: predecessor pixels, original atlas and people snapshot not captured",
+        "missing": [],
+        "sections": [
+          {
+            "section": "pre",
+            "evidence": false
+          },
+          {
+            "section": "post",
+            "evidence": false
+          }
+        ]
+      },
+      {
+        "pass": "B3",
+        "id": "C04-454b385c1c85d864",
+        "qualification": "unverified reconstruction: predecessor pixels, original atlas and people snapshot not captured",
+        "missing": [],
+        "sections": [
+          {
+            "section": "pre",
+            "evidence": false
+          },
+          {
+            "section": "post",
+            "evidence": false
+          }
+        ]
+      },
+      {
+        "pass": "B3",
+        "id": "C05-01ce020c1039dd48",
+        "qualification": "unverified reconstruction: predecessor pixels, original atlas and people snapshot not captured",
+        "missing": [],
+        "sections": [
+          {
+            "section": "pre",
+            "evidence": false
+          },
+          {
+            "section": "post",
+            "evidence": false
+          }
+        ]
+      },
+      {
+        "pass": "B3",
+        "id": "C06-7057d29c76aa2d5d",
+        "qualification": "unverified reconstruction: predecessor pixels, original atlas and people snapshot not captured",
+        "missing": [],
+        "sections": [
+          {
+            "section": "pre",
+            "evidence": true,
+            "trigger": true,
+            "reasons": [
+              "dense-shadow-over-structure"
+            ],
+            "core": 54594,
+            "clipped": 0,
+            "protectedClipped": 0,
+            "canOverride": true,
+            "areaCapped": true
+          },
+          {
+            "section": "post",
+            "evidence": false
+          }
+        ]
+      },
+      {
+        "pass": "B3",
+        "id": "C07-1a0474919b9f4e86",
+        "qualification": "unverified reconstruction: predecessor pixels, original atlas and people snapshot not captured",
+        "missing": [],
+        "sections": [
+          {
+            "section": "pre",
+            "evidence": false
+          },
+          {
+            "section": "post",
+            "evidence": false
+          }
+        ]
+      },
+      {
+        "pass": "B3",
+        "id": "C08-4286d2668e812a75",
+        "qualification": "unverified reconstruction: predecessor pixels, original atlas and people snapshot not captured",
+        "missing": [],
+        "sections": [
+          {
+            "section": "pre",
+            "evidence": true,
+            "trigger": true,
+            "reasons": [
+              "occluded-hardware-or-structure",
+              "periodic-surround-structure",
+              "dense-shadow-over-structure"
+            ],
+            "core": 69252,
+            "clipped": 6002,
+            "protectedClipped": 0,
+            "canOverride": false,
+            "areaCapped": false
+          },
+          {
+            "section": "post",
+            "evidence": false
+          }
+        ]
+      },
+      {
+        "pass": "B3",
+        "id": "C09-89f51c393f25cc6d",
+        "qualification": "unverified reconstruction: predecessor pixels, original atlas and people snapshot not captured",
+        "missing": [],
+        "sections": [
+          {
+            "section": "pre",
+            "evidence": false
+          },
+          {
+            "section": "post",
+            "evidence": false
+          }
+        ]
+      },
+      {
+        "pass": "B3",
+        "id": "C10-4253b553219d30fa",
+        "qualification": "unverified reconstruction: predecessor pixels, original atlas and people snapshot not captured",
+        "missing": [],
+        "sections": [
+          {
+            "section": "pre",
+            "evidence": true,
+            "trigger": true,
+            "reasons": [
+              "dense-shadow-over-structure"
+            ],
+            "core": 58514,
+            "clipped": 0,
+            "protectedClipped": 0,
+            "canOverride": true,
+            "areaCapped": false
+          },
+          {
+            "section": "post",
+            "evidence": false
+          }
+        ]
+      },
+      {
+        "pass": "canary",
+        "id": "C11-7c60f17b5319e290",
+        "qualification": "unverified reconstruction: predecessor pixels, original atlas and people snapshot not captured",
+        "missing": [],
+        "sections": [
+          {
+            "section": "pre",
+            "evidence": false
+          },
+          {
+            "section": "post",
+            "evidence": false
+          }
+        ]
+      },
+      {
+        "pass": "canary",
+        "id": "C12-94fb554575aabd92",
+        "qualification": "unverified reconstruction: predecessor pixels, original atlas and people snapshot not captured",
+        "missing": [],
+        "sections": [
+          {
+            "section": "pre",
+            "evidence": false
+          },
+          {
+            "section": "post",
+            "evidence": false
+          }
+        ]
+      },
+      {
+        "pass": "canary",
+        "id": "C13-f80431490f14511d",
+        "qualification": "unverified reconstruction: predecessor pixels, original atlas and people snapshot not captured",
+        "missing": [],
+        "sections": [
+          {
+            "section": "pre",
+            "evidence": false
+          },
+          {
+            "section": "post",
+            "evidence": false
+          }
+        ]
+      },
+      {
+        "pass": "canary",
+        "id": "C14-5ed4480d5be969d0",
+        "qualification": "unverified reconstruction: predecessor pixels, original atlas and people snapshot not captured",
+        "missing": [],
+        "sections": [
+          {
+            "section": "pre",
+            "evidence": false
+          },
+          {
+            "section": "post",
+            "evidence": false
+          }
+        ]
+      },
+      {
+        "pass": "canary",
+        "id": "C15-68765a768faa1452",
+        "qualification": "unverified reconstruction: predecessor pixels, original atlas and people snapshot not captured",
+        "missing": [],
+        "sections": [
+          {
+            "section": "pre",
+            "evidence": false
+          },
+          {
+            "section": "post",
+            "evidence": false
+          }
+        ]
+      },
+      {
+        "pass": "canary",
+        "id": "C16-645f294935a175f6",
+        "qualification": "unverified reconstruction: predecessor pixels, original atlas and people snapshot not captured",
+        "missing": [],
+        "sections": [
+          {
+            "section": "pre",
+            "evidence": false
+          },
+          {
+            "section": "post",
+            "evidence": false
+          }
+        ]
+      },
+      {
+        "pass": "canary",
+        "id": "C17-429e2773d47ca767",
+        "qualification": "unverified reconstruction: predecessor pixels, original atlas and people snapshot not captured",
+        "missing": [],
+        "sections": [
+          {
+            "section": "pre",
+            "evidence": false
+          },
+          {
+            "section": "post",
+            "evidence": false
+          }
+        ]
+      },
+      {
+        "pass": "canary",
+        "id": "C18-cb7b7e07b1a6ba88",
+        "qualification": "unverified reconstruction: predecessor pixels, original atlas and people snapshot not captured",
+        "missing": [],
+        "sections": [
+          {
+            "section": "pre",
+            "evidence": false
+          },
+          {
+            "section": "post",
+            "evidence": false
+          }
+        ]
+      },
+      {
+        "pass": "canary",
+        "id": "C19-90b43d9877bd1c97",
+        "qualification": "unverified reconstruction: predecessor pixels, original atlas and people snapshot not captured",
+        "missing": [],
+        "sections": [
+          {
+            "section": "pre",
+            "evidence": false
+          },
+          {
+            "section": "post",
+            "evidence": false
+          }
+        ]
+      },
+      {
+        "pass": "canary",
+        "id": "C20-74fca4467ee3ebe9",
+        "qualification": "unverified reconstruction: predecessor pixels, original atlas and people snapshot not captured",
+        "missing": [],
+        "sections": [
+          {
+            "section": "pre",
+            "evidence": false
+          },
+          {
+            "section": "post",
+            "evidence": false
+          }
+        ]
+      },
+      {
+        "pass": "canary",
+        "id": "C21-e6eb043fd68fc1b4",
+        "qualification": "unverified reconstruction: predecessor pixels, original atlas and people snapshot not captured",
+        "missing": [],
+        "sections": [
+          {
+            "section": "pre",
+            "evidence": false
+          },
+          {
+            "section": "post",
+            "evidence": false
+          }
+        ]
+      },
+      {
+        "pass": "canary",
+        "id": "C22-1e8441781adf6620",
+        "qualification": "unverified reconstruction: predecessor pixels, original atlas and people snapshot not captured",
+        "missing": [],
+        "sections": [
+          {
+            "section": "pre",
+            "evidence": false
+          },
+          {
+            "section": "post",
+            "evidence": false
+          }
+        ]
+      },
+      {
+        "pass": "canary",
+        "id": "C23-20e2f83f9d086d8a",
+        "qualification": "unverified reconstruction: predecessor pixels, original atlas and people snapshot not captured",
+        "missing": [],
+        "sections": [
+          {
+            "section": "pre",
+            "evidence": false
+          },
+          {
+            "section": "post",
+            "evidence": false
+          }
+        ]
+      },
+      {
+        "pass": "canary",
+        "id": "C24-48bd8b56338a1380",
+        "qualification": "unverified reconstruction: predecessor pixels, original atlas and people snapshot not captured",
+        "missing": [],
+        "sections": [
+          {
+            "section": "pre",
+            "evidence": false
+          },
+          {
+            "section": "post",
+            "evidence": false
+          }
+        ]
+      }
+    ]
+  },
+  "savedC07": {
+    "calls": 1,
+    "moneySpent": 0,
+    "qualification": "reconstructed admission, historical transport mask only",
+    "red35": {
+      "source": 32402,
+      "local": 10543,
+      "composite": 99
+    },
+    "outsideMaxAbsDelta": 0,
+    "wordmarkMaxAbsDelta": 0,
+    "protectedDeltas": [
+      {
+        "id": "contact-shadow",
+        "maxAbsDelta": 0
+      },
+      {
+        "id": "corner-mark:bottom-right",
+        "maxAbsDelta": 0
+      }
+    ],
+    "veto": {
+      "recoveredPixels": 3229,
+      "localRecoveredEnergy": 134797.9095557404,
+      "paidRetainedEnergy": 28126.97853238739,
+      "removedFraction": 0.7913396533738042,
+      "vetoed": true
+    }
+  },
+  "browser": {
+    "viewport": [
+      1440,
+      900
+    ],
+    "photoSize": [
+      1000,
+      1000
+    ],
+    "surface": "diagnostic 1:1 replay inspector, not Ask UI",
+    "mouseAndKeyboard": true,
+    "serverStopped": true
+  },
+  "limits": [
+    "No target-gone or live-quality claim",
+    "Only one saved provider return replayed; zero accepted-worse applies only to that rejected return",
+    "No 12 MP photograph qualification",
+    "Mixed, reframe, over and blended union programs decline to existing per-layer path",
+    "Production onJournal caller outside file guard not wired",
+    "Frozen worker replay, full baseline identity and native 12 MP photo checks not run"
+  ]
+}
