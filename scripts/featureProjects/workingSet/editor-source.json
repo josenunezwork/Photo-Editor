@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "3064250523c64604bbb2a68cb6579817e4e83d36",
-  "editorRevision": "3064250523c64604bbb2a68cb6579817e4e83d36",
+  "qualifiedBase": "02f268dfa370413099c9670d72cb6cfabc69b8a0",
+  "editorRevision": "02f268dfa370413099c9670d72cb6cfabc69b8a0",
   "files": [
     {
       "path": "index.html",
@@ -5746,8 +5746,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "ddc67c374ac061a4dbc2342044cb8805b31a3f15143b7a5801c18549f6f3ca5a",
-      "bytes": 14482
+      "sha256": "42a8f678971f9e901a0d7ec02f4663c97ee73c59abbeb93209cb4d8655ff877d",
+      "bytes": 14474
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCompatibility.ts",
@@ -5756,8 +5756,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalFraming.ts",
-      "sha256": "1224ba7d25eb6bdea73475cdb5fbf16ca79d3ce0779cb35dbed8137869aae4c5",
-      "bytes": 24148
+      "sha256": "d9463df62e268ae406c4d29921fadabbf67e8e76569ed0deb198c082882b5073",
+      "bytes": 24016
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalMarginTextTestFixtures.ts",
@@ -5776,8 +5776,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalRunner.ts",
-      "sha256": "aa9fb69ed2a642a9ccbb014ced6c6e5e75b1a911581ce494e628976edb95144c",
-      "bytes": 106433
+      "sha256": "79b07a3b43e808eb0cc32979fc1d8adb4efbba0bd06962c6613421bf45219a32",
+      "bytes": 106579
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalSam.ts",
