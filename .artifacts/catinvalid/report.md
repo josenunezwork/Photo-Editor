@@ -1,4 +1,4 @@
-BLOCKED K01/K02 raw planner replay and live draft verdicts pending
+READY b9956a09c
 
 ## Pre-mortem
 
@@ -27,46 +27,59 @@ Written before code changes or runs. Baseline: clean cx/catinvalid at bdaa4cb977
 21. Spending: keys launcher only; shared settled-plus-reserved ledger with $1.00 cap; scheduler bench-submit owns the slot. No live run until $0 checks pass.
 22. Repository-wide walkers: no lint:imports, gate, build or pins in this lane.
 
-## Evidence
+## What changed
 
-- Observability commit: `32d547c2f`. Terminal-label commit: `4b266b72a`.
-- `scripts/generalImageWorker/service.ts:2514` sends a closed diagnostic with the refusal; `src/lib/automation/generalImage/client.ts:156` validates and retains it. `src/lib/automation/generalImage/proposalDiagnostic.ts:15` permits only named contract fields, bounded indices and three closed reason codes. Raw values, unrecognized keys and arbitrary provider text never enter this diagnostic.
-- `src/lib/automation/generalImage/layerProgramContract.ts:1336` identifies frame width, height, square, margin, marginPixels, subject, padding and expansion failures. Other existing layer diagnostic paths are projected when recognized; unsupported diagnostic detail falls back to the proposal root rather than leaking text. Admission itself is unchanged.
-- `scripts/engine-eval/run.ts:2058` prints the diagnostic and records `proposalDiagnostic` in the rejected turn; the final CLI line includes the terminal reason. Existing receipt usage/accounting is retained.
-- `src/automationRuntime/generalImage/generalImageProgramTask.ts:2354` classifies a rejected proposal separately, including retained-draft failure outcomes. `src/ui/automation/agentRun/generalImage/generalImageRecoveryCopy.ts:84` gives the recovery panel an accurate sentence.
+- `32d547c2f`: field-specific, bounded proposal diagnostics across the worker, client, evaluator receipt and CLI. `src/lib/automation/generalImage/layerProgramContract.ts:1336` now names invalid frame fields and the incompatible expansion controls. Admission rules are unchanged.
+- `4b266b72a`: `src/automationRuntime/generalImage/generalImageProgramTask.ts:2354` reports `invalid-proposal` instead of `provider-unavailable`, including retained-draft outcomes. `src/ui/automation/agentRun/generalImage/generalImageRecoveryCopy.ts:84` supplies the accurate recovery sentence.
+- `b9956a09c`: recovered validation failures survive in successful receipts, and also survive a later repair-process failure. `scripts/generalImageWorker/codexCliProvider.ts:260` and the corresponding Antigravity adapter retain at most two diagnostics; `src/lib/automation/generalImage/modelRouting.ts:154` validates them; `scripts/engine-eval/run.ts:1978` prints and records them. Accounting readers accept the same bounded metadata while preserving identity, reservation and observed-cost checks.
+- `src/lib/automation/generalImage/proposalDiagnostic.ts:15` permits only named contract fields, bounded array indices, at most 192 path characters, and four closed reason codes. Unrecognized detail falls back to the proposal root; no raw values, arbitrary field names, images or provider text are copied into normal diagnostics.
 
-### Failing-first and exercised paths
+## Root cause and fix
 
-The synthetic malformed frame failed first at the actual `validateGeneralImageModelProposal` call, lacking a field diagnostic. The client test failed first because the new field was rejected by the old HTTP refusal parser. The corrected controller fixture called the planner exactly once and failed first with `provider-unavailable`, then passed with `invalid-proposal`; no publication occurred. The worker HTTP regression calls the real validator once, returns 422, and retains `proposal.reframe.margin / invalid-value` without the synthetic private value.
+Both requests reproduced the same first-turn failure during the new default-route live check. K01 combined `reframe.expand` with fixed dimensions, `square: true` and a subject; K02 combined expansion with `square: true`. The structural schema can express these fields together, but the semantic validator correctly requires explicit expansion to use zero dimensions, no subject or margins, and `square: false`.
 
-The initial controller fixture accidentally took the local framing path and called the planner zero times; it was corrected before claiming evidence. The scratch raw-response capture initially hit a local variable named `process`; the active capture test caught it before live dispatch. Importing the Node process module explicitly fixed it. These are pre-mortem classes 2 and 12, caught at $0.
+The first-turn retry already existed. Its old feedback only said `reframe invalid`, which did not identify the conflicting controls. The new feedback says `reframe.expand incompatible with subject, dimensions, square or margins`; the existing bounded retry then produced an admissible plan for both requests. This is a general repair-feedback fix for conflicting framing/expansion controls, with no new retry, broadened permission, relaxed validator or global prompt/schema change. Valid first proposals use the same prompt, schema, parser and executor as before.
 
-Removing the diagnostic field-name allowlist made the privacy test fail. The original implementation was restored, and the test passed again.
+The four raw live planner replies were replayed at $0: both initial replies still fail validation, and both corrected replies are admitted identically by the baseline and candidate parsers. Two provider regression cases reproduce the captured frame shapes, execute the actual admission/retry code, check the corrective feedback, and retain the diagnostic. See [live-replay.json](live-replay.json).
 
-### Checks
+The historical census raw replies were not retained, so their exact original field values cannot be proved. Its `eval.log:35` and `eval.log:38` did retain `reframe invalid`, contrary to the report's claim that no failing field was recorded; the structured evaluator records had discarded even that coarse detail.
 
-- `npm run typecheck`: exit 0.
-- `npm run typecheck:scripts`: exit 0; repeated after the final CLI logging edit.
-- Targeted diagnostic/HTTP/evaluator tests: **5 files, 128 passed**.
-- Controller/panel tests: **2 files, 177 passed**.
-- Required full `src/automationRuntime/generalImage` and `scripts/generalImageWorker`: **206 files, 2840 passed, 5 skipped** (68.42 s).
-- `npm run engine:guards -- packing`: **2 files, 11 passed, 14 skipped**. No packed worker code was changed, so added packed bytes are zero and existing headroom is unchanged. No additional model call was introduced.
-- Active raw-reply capture preflight: **2 files, 48 passed**, with **35** synthetic responses retained with replay request contexts. This exercises capture before validation, including the existing retry path.
-- Saved census replay: **10 other tasks, 17 saved programs, 34 candidate parser calls**, all accepted and byte-identical to the original `bdaa4cb97` parser. The baseline loader was checked against the original generic frame error, while the candidate produced the new field-specific error. See `replay.json`.
-- Offline evaluator setup smoke: K01 and K02 both `ready / accepted`, no image calls. This uses the evaluator's fake planner and is not live planner or visual evidence.
-- Real Chromium at **1440 × 900**: mouse-driven Connect, visible new recovery sentence, keyboard activation of Change the Request, zero page errors, actual controller planner count 1. Synthetic pixels only; no photo appearance changed in this slice. Browser and Vite server stopped.
-- No touched path appears in the saved-Look implementation pins. No re-pin or digest change is needed.
+## Live default-route result
 
-### Archive findings and remaining work
+Scheduler job `803f01f8de574ecf957731871d0dd3e7` exited **0** at revision `9d5653f43`, which contains the final repair-feedback behavior. Planner and critic: **codex-cli / gpt-6.2-sol**, fast tier. Image service offered: **openai / gpt-image-2.6-sunburst**. The worker used the census image at its production 512 MiB memory limit. The keys launcher supplied credentials; the lane did not read them.
 
-The original `census5` report said the retained records did not identify a failing field. Its `eval.log:35` and `eval.log:38` actually name `reframe invalid` for K01 and K02. The evaluator turn receipts discard that detail. No raw planner reply was retained in the named archive, so the exact rejected subfield/value remains unproven.
+| Task | First draft | Final state | Native output | 1:1 verdict |
+| --- | ---: | --- | --- | --- |
+| K01 | 11.007 s | ready / accepted | 1000 × 1000 | **Fixed.** Cabinet centered with roughly 12% white margin above and below. Full cabinet and logo remain visible; seams, vents and hardware remain intact after expected uniform downscaling. |
+| K02 | 9.229 s | ready / accepted | 1174 × 1174 | **Fixed.** Cabinet centered; measured top and bottom subject margins are each 12.01%. All source RGBA bytes, including the logo and hardware, are preserved exactly inside the expanded canvas. |
 
-A one-pass live default-route check is prepared for K01 and K02, using the same sources, task wording, Codex planner/critic and OpenAI image route as census5. It retains every raw planner reply before validation, including retries, and every successful raw image response. The keys launcher supplies credentials without this lane reading them. A shared settled-plus-reserved ledger enforces the $1.00 lane cap and the existing $0.50 per-edit ceiling. The scheduler owns dispatch; no live run has been started directly.
+Each task used one existing validation retry before its first draft, then one critic call. The archive has four raw planner replies and two critic replies. **Image calls: 0; settled spend: $0.00; held spend: $0.00; hard lane cap: $1.00.** No additional paid run was needed. This is a two-request delivery smoke check, not a comparative quality or latency estimate; no rubric gain, confidence interval or detectable effect is claimed.
 
-The catalogue root cause, both live drafts and their 1:1 verdicts remain open until that job returns. No quality gain or latency improvement is claimed. No 52-case rendering replay or held-out qualification was run; packing and the 17 saved census programs establish the stated admission evidence only. No production build, lint, pins, gate or prohibited fixture-folder tests were run. No spec repair was required, and no ADR/CHANGELOG/PLAN/index was changed.
+The named source photos are 1000 × 1000, not 12 MP. Full outputs plus native 1:1 top/edge and feet/logo crops were inspected. See [visual-review.json](visual-review.json) for permanent crop paths. All raw replies, images, worker receipts, crops and scheduler receipt are archived under `/Users/josenunez/.gimpshop-tools/paid-receipts/catinvalid/catinvalid-live1/`.
+
+The later `b9956a09c` change only preserves diagnostics in receipts; it leaves the live-tested prompt, corrective feedback, admission and rendering unchanged. Its recovered-diagnostic path was verified with the captured response shapes and a $0 real worker/client/evaluator roundtrip: two worker events, two evaluator CLI events and two structured evaluator receipts. This fixture is explicitly offline, not another live planner result. See [evaluator-diagnostics.json](evaluator-diagnostics.json).
+
+## Verification and exercised paths
+
+- Both `npm run typecheck` and `npm run typecheck:scripts`: **exit 0** on final source.
+- Required complete `src/automationRuntime/generalImage` and `scripts/generalImageWorker` folders: **206 files, 2845 passed, 5 skipped**. With four additional touched contract/evaluator test files, the final run reports **210 files, 2924 passed, 5 skipped**.
+- `npm run engine:guards -- packing`: **11 passed, 14 skipped** across two files. Added packed worker bytes: **0**; existing packing headroom is unchanged. Added model calls: **0**; diagnostic formatting overhead was not separately timed.
+- Saved census replay: **10 other tasks, 17 saved programs, 34 candidate parser calls**, all accepted and byte-identical to `bdaa4cb97`. The baseline loader was checked against its old frame error before comparing outputs. See [replay.json](replay.json).
+- Root-cause replay: **4 actual saved live replies**, two initial conflicts rejected and two corrected plans accepted identically to baseline. Provider tests exercise both captured conflicts and the existing first-turn retry.
+- Targeted final retry/privacy/accounting run: **5 files, 80 passed**.
+- The initial synthetic malformed-frame test failed without the diagnostic; the client test failed without transport support; the controller test called the planner once and failed with the old `provider-unavailable` label. Recovered-receipt tests failed before history retention, including the case where the retry process fails before admission.
+- Removing the field-name allowlist made both diagnostic and recovered-receipt privacy checks fail. Restoring it returned them to green. Accounting regression tests preserve zero settled cost, observed cost above the reservation, and rejection of malformed diagnostics.
+- Real Chromium at **1440 × 900**: mouse-driven Connect, correct recovery sentence, keyboard activation of Change the Request, zero page errors and one actual controller planner call. Synthetic pixels were used for this failure-state UI check. The browser and private Vite server were stopped.
+- No touched path appears in the saved-Look implementation pins; no re-pin or digest change is needed. No dependency was added.
+
+## Pre-mortem outcomes and limits
+
+Classes 2 and 12 were caught at $0: the initial controller fixture accidentally used local framing and never called the planner, and the first raw-capture helper referenced a shadowed `process` variable. Both were corrected before live dispatch. The live run exposed another observability gap: a successful retry hid the initial rejection. The final receipt extension and explicit worker/evaluator event counts close it. A new accounting regression test also caught the strict cost reader rejecting that new metadata; both cost readers now accept only the same validated extension, without changing cost checks.
+
+No held-out folder was listed or opened. No 52-case rendering replay, held-out qualification, 12 MP visual check, live browser Keep/Undo check, production build, lint, pins or full gate was run. These remain unclaimed; the integrator owns the landing checks. The prohibited fixture-enumerating tests were not run. No spec file needed repair, and no ADR, CHANGELOG, PLAN or docs index was edited. There is no remaining implementation work for the bounded diagnostic/first-turn recovery fix. Broad schema redesign and broader visual qualification are outside this proof.
 
 ## Decisions
 
-Invalid proposals receive their own terminal reason and recovery sentence. This is an additive outcome label; it does not change consent, admission, spending, publication or Keep.
+Keep the existing strict frame admission and its single repair retry, but explain the actual conflicting controls to that retry. This confines changed behavior to measured invalid proposals and preserves successful saved inputs.
 
-Normal diagnostics retain a closed field path and reason instead of arbitrary provider text. Raw reply capture is confined to the authorized, ignored live-check harness and permanent private archive.
+Use the distinct `invalid-proposal` terminal label and retain closed diagnostics even when repair succeeds. Raw reply capture stays in the authorized ignored harness and permanent archive; normal receipts never copy raw response text.
