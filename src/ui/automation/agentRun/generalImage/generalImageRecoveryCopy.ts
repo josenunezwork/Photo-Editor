@@ -81,6 +81,7 @@ export const GENERAL_IMAGE_RECOVERY_COPY = {
  * error text can contain provider details, so the activity view omits failure summaries.
  */
 export const GENERAL_IMAGE_FAILURE_CAUSE_COPY: Readonly<Partial<Record<GeneralImageTaskTerminalReason, string>>> = Object.freeze({
+  'invalid-proposal': 'The model returned an edit plan the editor could not use.',
   'provider-unavailable': 'The engine or its model service did not return a usable answer.',
   'model-allowance': 'The spending limit could not cover the next model request.',
   'model-call-limit': 'This request used all of its model calls.',

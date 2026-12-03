@@ -1021,6 +1021,7 @@ describe('GeneralImageTaskPanel', () => {
   });
 
   it.each([
+    ['failed', 'invalid-proposal', GENERAL_IMAGE_FAILURE_CAUSE_COPY['invalid-proposal']],
     ['failed', 'invalid-receipt', GENERAL_IMAGE_FAILURE_CAUSE_COPY['invalid-receipt']],
     ['expired', 'expired', RESULT_COPY.timeExpired],
     ['unsupported', 'planner-unsupported', RESULT_COPY.unsupportedWithoutImageService],
