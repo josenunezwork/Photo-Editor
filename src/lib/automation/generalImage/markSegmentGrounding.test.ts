@@ -3,6 +3,7 @@ import { parseExtraMarkAttributes } from './groundingConfirmation';
 import { markDetectorPrompts } from './markSegmentGrounding';
 import { encodeGeneralImagePixels } from './pixels';
 import { buildTier0SceneModel, pixelBoxToNormalizedBox, type SceneModelTools } from './sceneModel';
+import type { ScenePartKind } from './sceneModelTypes';
 
 const width = 200;
 const height = 200;
@@ -34,6 +35,48 @@ function scene(tools: SceneModelTools = {}, ink: readonly number[] = [225, 12, 1
 function findMark(model: ReturnType<typeof scene>, noun: string, count: 'one' | 'all' = 'one') {
   return model.groundPartQuery('stamp', { kind: 'find', noun, count }, undefined, { goal: `Remove the ${noun}.` });
 }
+
+describe.each([
+  [null, 'custom'],
+  ['floor', 'custom'],
+  ['wall', 'custom'],
+  ['backdrop', 'custom'],
+  ...(['custom', 'text', 'product', 'product-subpart', 'hardware', 'label', 'logo', 'person', 'glass-pane', 'occluder'] as const)
+    .map(kind => [kind, 'product-subpart'] as const),
+] satisfies readonly (readonly [ScenePartKind | null, ScenePartKind])[])('finds scoped within %s', (parentKind, expectedKind) => {
+  it.each([
+    { site: 'attribute confirmation', noun: 'top handle', masks: [lower, target], prompt: 'handle', box: false },
+    { site: 'near disambiguation', noun: 'scuff', masks: [rectangle(32, 32, 140, 140)], prompt: 'scuff', box: true },
+    { site: 'primary text match', noun: 'scuff', masks: [target], prompt: 'scuff', box: false },
+    { site: 'text instances', noun: 'scuff', masks: [target, lower], prompt: 'scuff', box: false, all: true },
+    { site: 'box fallback after a text miss', noun: 'scuff', masks: [], prompt: 'scuff', box: true },
+  ])('preserves the correct part kind through $site', async ({ noun, masks, prompt, box, all }) => {
+    const segmentText = vi.fn(async (text: string) => {
+      if (text === 'fixture boundary') return [detection(rectangle(10, 10, 180, 180), 0.98)];
+      return text === prompt ? masks.map(mask => detection(mask, 0.93)) : [];
+    });
+    const segmentBox = vi.fn(async () => [detection(target, 0.91)]);
+    const model = scene({ segmentText, segmentBox });
+    if (parentKind) {
+      const parent = await model.groundPartQuery('test-parent', { kind: 'find', noun: 'fixture boundary', count: 'one' });
+      expect(parent.status).toBe('resolved');
+      model.registerPart({ ...model.getPart('test-parent')!, label: 'Parent', kind: parentKind });
+    }
+    const result = await model.groundPartQuery('scuff', {
+      kind: 'find', noun, count: all ? 'all' : 'one',
+      ...(parentKind ? { within: { part: 'test-parent' } } : {}),
+      ...(box ? { near } : {}),
+    }, undefined, { goal: `Remove the ${noun}.` });
+    expect(result.status).toBe('resolved');
+    if (noun === 'top handle') expect(result).not.toHaveProperty('unconfirmed', true);
+    expect(segmentText).toHaveBeenCalledWith(prompt, expect.any(AbortSignal));
+    expect(segmentBox).toHaveBeenCalledTimes(box ? 1 : 0);
+    expect(model.getPart('scuff')?.mask.resolveWorkingMask())
+      .toEqual(all ? target.map((value, index) => value || lower[index]!) : target);
+    const ids = all ? ['scuff', 'scuff:0', 'scuff:1'] : ['scuff'];
+    expect(ids.map(id => model.getPart(id)?.kind)).toEqual(ids.map(() => expectedKind));
+  });
+});
 
 describe('mark segmentation grounding', () => {
   it.each([{}, { segmentText: async () => [] }])('leaves an unscoped printed logo alone after a detector miss (%j)', async tools => {
