@@ -1,0 +1,2759 @@
+{
+  "summary": {
+    "accounted": 142,
+    "prepareWritten": 65,
+    "methodWritten": 14,
+    "controlMethodWritten": 14,
+    "held": 63,
+    "removed": 14,
+    "unsafeWritten": 0,
+    "unexpectedHolds": [],
+    "alphaViolations": [],
+    "residuals": [
+      [
+        "mailboxes",
+        "41",
+        0
+      ],
+      [
+        "lockers",
+        "06",
+        0
+      ],
+      [
+        "lockers",
+        "80",
+        0
+      ],
+      [
+        "lockers",
+        "81",
+        0
+      ],
+      [
+        "lockers",
+        "82",
+        0
+      ],
+      [
+        "lockers",
+        "83",
+        0
+      ],
+      [
+        "lockers",
+        "84",
+        0
+      ],
+      [
+        "lockers",
+        "85",
+        0
+      ],
+      [
+        "lockers",
+        "86",
+        0
+      ],
+      [
+        "lockers",
+        "87",
+        0
+      ],
+      [
+        "lockers",
+        "88",
+        0
+      ],
+      [
+        "lockers",
+        "89",
+        0
+      ],
+      [
+        "lockers",
+        "90",
+        0
+      ],
+      [
+        "lockers",
+        "91",
+        0
+      ]
+    ],
+    "retryTriggers": [
+      [
+        "lockers",
+        "18",
+        {
+          "refusal": "mark-not-on-plain-background",
+          "status": "retry-held"
+        }
+      ],
+      [
+        "lockers",
+        "66",
+        {
+          "refusal": "mark-overlap",
+          "status": "retry-held"
+        }
+      ]
+    ],
+    "changed": [
+      [
+        "mailboxes",
+        "41"
+      ],
+      [
+        "lockers",
+        "06"
+      ],
+      [
+        "lockers",
+        "80"
+      ],
+      [
+        "lockers",
+        "81"
+      ],
+      [
+        "lockers",
+        "82"
+      ],
+      [
+        "lockers",
+        "83"
+      ],
+      [
+        "lockers",
+        "84"
+      ],
+      [
+        "lockers",
+        "85"
+      ],
+      [
+        "lockers",
+        "86"
+      ],
+      [
+        "lockers",
+        "87"
+      ],
+      [
+        "lockers",
+        "88"
+      ],
+      [
+        "lockers",
+        "89"
+      ],
+      [
+        "lockers",
+        "90"
+      ],
+      [
+        "lockers",
+        "91"
+      ]
+    ],
+    "sourceHashChanges": 0,
+    "retryHeld": 2,
+    "unsafeHeld": 0,
+    "retryTriggerCounts": {
+      "mark-not-on-plain-background": 1,
+      "mark-overlap": 1
+    },
+    "newResidualRefusals": 0,
+    "residualChecksWithReceipts": 14,
+    "verifiedOutputRootEscapes": 0,
+    "visualReviewed": 14,
+    "acceptedWorse": 0,
+    "providerRequests": 0,
+    "providerSpend": 0,
+    "baselineCensus": {
+      "prepareWritten": 65,
+      "methodWritten": 14,
+      "totalReleased": 79,
+      "held": 63
+    },
+    "namedControls": [
+      {
+        "brand": "lockers",
+        "id": "10",
+        "route": "prepare",
+        "written": true,
+        "controlWritten": true
+      },
+      {
+        "brand": "lockers",
+        "id": "80",
+        "route": "method",
+        "written": true,
+        "controlWritten": true
+      },
+      {
+        "brand": "lockers",
+        "id": "82",
+        "route": "method",
+        "written": true,
+        "controlWritten": true
+      },
+      {
+        "brand": "lockers",
+        "id": "84",
+        "route": "method",
+        "written": true,
+        "controlWritten": true
+      },
+      {
+        "brand": "lockers",
+        "id": "86",
+        "route": "method",
+        "written": true,
+        "controlWritten": true
+      },
+      {
+        "brand": "lockers",
+        "id": "88",
+        "route": "method",
+        "written": true,
+        "controlWritten": true
+      },
+      {
+        "brand": "lockers",
+        "id": "90",
+        "route": "method",
+        "written": true,
+        "controlWritten": true
+      }
+    ]
+  },
+  "commands": [
+    {
+      "name": "mailboxes-prepare",
+      "command": [
+        "npm",
+        "run",
+        "catalogue:prepare",
+        "--",
+        "--listings",
+        "/Users/josenunez/.gimpshop-worktrees/cx-methodlogor/.tmp/methodlogor/replay/mailboxes/listings.json",
+        "--assets",
+        "/Users/josenunez/.gimpshop-worktrees/cx-methodlogor/.tmp/methodlogor/replay/mailboxes/inputs",
+        "--spec",
+        "/Users/josenunez/.gimpshop-worktrees/cx-methodlogor/.tmp/methodlogor/replay/mailboxes/spec.json",
+        "--out",
+        "/Users/josenunez/.gimpshop-worktrees/cx-methodlogor/.tmp/methodlogor/replay/mailboxes/prepare",
+        "--local-only",
+        "--on-error",
+        "report-and-continue",
+        "--resume"
+      ],
+      "exit": 0,
+      "seconds": 137.57986903190613
+    },
+    {
+      "name": "mailboxes-create-keep",
+      "command": [
+        "npm",
+        "--silent",
+        "run",
+        "method",
+        "--",
+        "create",
+        "--file",
+        "/Users/josenunez/.gimpshop-worktrees/cx-methodlogor/.tmp/methodlogor/replay/mailboxes/keep.look.json",
+        "--name",
+        "Catalogue fallback",
+        "--size",
+        "1000x1000",
+        "--background",
+        "#ffffff",
+        "--margin",
+        "0.075",
+        "--shadow",
+        "keep"
+      ],
+      "exit": 0,
+      "seconds": 1.5181121826171875
+    },
+    {
+      "name": "mailboxes-method-keep",
+      "command": [
+        "npm",
+        "--silent",
+        "run",
+        "method",
+        "--",
+        "run",
+        "--method",
+        "/Users/josenunez/.gimpshop-worktrees/cx-methodlogor/.tmp/methodlogor/replay/mailboxes/keep.look.json",
+        "--in",
+        "/Users/josenunez/.gimpshop-worktrees/cx-methodlogor/.tmp/methodlogor/replay/mailboxes/inputs",
+        "--out",
+        "/Users/josenunez/.gimpshop-worktrees/cx-methodlogor/.tmp/methodlogor/replay/mailboxes/keep",
+        "--sources",
+        "@/Users/josenunez/.gimpshop-worktrees/cx-methodlogor/.tmp/methodlogor/replay/mailboxes/prepare-held-sources.json",
+        "--jobs",
+        "1",
+        "--json"
+      ],
+      "exit": 2,
+      "seconds": 17.3040189743042
+    },
+    {
+      "name": "mailboxes-create-remove",
+      "command": [
+        "npm",
+        "--silent",
+        "run",
+        "method",
+        "--",
+        "create",
+        "--file",
+        "/Users/josenunez/.gimpshop-worktrees/cx-methodlogor/.tmp/methodlogor/replay/mailboxes/remove.look.json",
+        "--name",
+        "Catalogue fallback",
+        "--size",
+        "1000x1000",
+        "--background",
+        "#ffffff",
+        "--margin",
+        "0.075",
+        "--shadow",
+        "keep",
+        "--remove-logo"
+      ],
+      "exit": 0,
+      "seconds": 1.6489479541778564
+    },
+    {
+      "name": "mailboxes-method-remove",
+      "command": [
+        "npm",
+        "--silent",
+        "run",
+        "method",
+        "--",
+        "run",
+        "--method",
+        "/Users/josenunez/.gimpshop-worktrees/cx-methodlogor/.tmp/methodlogor/replay/mailboxes/remove.look.json",
+        "--in",
+        "/Users/josenunez/.gimpshop-worktrees/cx-methodlogor/.tmp/methodlogor/replay/mailboxes/inputs",
+        "--out",
+        "/Users/josenunez/.gimpshop-worktrees/cx-methodlogor/.tmp/methodlogor/replay/mailboxes/remove",
+        "--sources",
+        "@/Users/josenunez/.gimpshop-worktrees/cx-methodlogor/.tmp/methodlogor/replay/mailboxes/prepare-held-sources.json",
+        "--jobs",
+        "1",
+        "--json",
+        "--catalogue-release"
+      ],
+      "exit": 2,
+      "seconds": 17.0699360370636
+    },
+    {
+      "name": "lockers-prepare",
+      "command": [
+        "npm",
+        "run",
+        "catalogue:prepare",
+        "--",
+        "--listings",
+        "/Users/josenunez/.gimpshop-worktrees/cx-methodlogor/.tmp/methodlogor/replay/lockers/listings.json",
+        "--assets",
+        "/Users/josenunez/.gimpshop-worktrees/cx-methodlogor/.tmp/methodlogor/replay/lockers/inputs",
+        "--spec",
+        "/Users/josenunez/.gimpshop-worktrees/cx-methodlogor/.tmp/methodlogor/replay/lockers/spec.json",
+        "--out",
+        "/Users/josenunez/.gimpshop-worktrees/cx-methodlogor/.tmp/methodlogor/replay/lockers/prepare",
+        "--local-only",
+        "--on-error",
+        "report-and-continue",
+        "--resume"
+      ],
+      "exit": 0,
+      "seconds": 186.67741703987122
+    },
+    {
+      "name": "lockers-create-keep",
+      "command": [
+        "npm",
+        "--silent",
+        "run",
+        "method",
+        "--",
+        "create",
+        "--file",
+        "/Users/josenunez/.gimpshop-worktrees/cx-methodlogor/.tmp/methodlogor/replay/lockers/keep.look.json",
+        "--name",
+        "Catalogue fallback",
+        "--size",
+        "1000x1000",
+        "--background",
+        "#ffffff",
+        "--margin",
+        "0.075",
+        "--shadow",
+        "keep"
+      ],
+      "exit": 0,
+      "seconds": 1.3054702281951904
+    },
+    {
+      "name": "lockers-method-keep",
+      "command": [
+        "npm",
+        "--silent",
+        "run",
+        "method",
+        "--",
+        "run",
+        "--method",
+        "/Users/josenunez/.gimpshop-worktrees/cx-methodlogor/.tmp/methodlogor/replay/lockers/keep.look.json",
+        "--in",
+        "/Users/josenunez/.gimpshop-worktrees/cx-methodlogor/.tmp/methodlogor/replay/lockers/inputs",
+        "--out",
+        "/Users/josenunez/.gimpshop-worktrees/cx-methodlogor/.tmp/methodlogor/replay/lockers/keep",
+        "--sources",
+        "@/Users/josenunez/.gimpshop-worktrees/cx-methodlogor/.tmp/methodlogor/replay/lockers/prepare-held-sources.json",
+        "--jobs",
+        "1",
+        "--json"
+      ],
+      "exit": 2,
+      "seconds": 113.23060989379883
+    },
+    {
+      "name": "lockers-create-remove",
+      "command": [
+        "npm",
+        "--silent",
+        "run",
+        "method",
+        "--",
+        "create",
+        "--file",
+        "/Users/josenunez/.gimpshop-worktrees/cx-methodlogor/.tmp/methodlogor/replay/lockers/remove.look.json",
+        "--name",
+        "Catalogue fallback",
+        "--size",
+        "1000x1000",
+        "--background",
+        "#ffffff",
+        "--margin",
+        "0.075",
+        "--shadow",
+        "keep",
+        "--remove-logo"
+      ],
+      "exit": 0,
+      "seconds": 1.3092899322509766
+    },
+    {
+      "name": "lockers-method-remove",
+      "command": [
+        "npm",
+        "--silent",
+        "run",
+        "method",
+        "--",
+        "run",
+        "--method",
+        "/Users/josenunez/.gimpshop-worktrees/cx-methodlogor/.tmp/methodlogor/replay/lockers/remove.look.json",
+        "--in",
+        "/Users/josenunez/.gimpshop-worktrees/cx-methodlogor/.tmp/methodlogor/replay/lockers/inputs",
+        "--out",
+        "/Users/josenunez/.gimpshop-worktrees/cx-methodlogor/.tmp/methodlogor/replay/lockers/remove",
+        "--sources",
+        "@/Users/josenunez/.gimpshop-worktrees/cx-methodlogor/.tmp/methodlogor/replay/lockers/prepare-held-sources.json",
+        "--jobs",
+        "1",
+        "--json",
+        "--catalogue-release"
+      ],
+      "exit": 2,
+      "seconds": 114.91736006736755
+    }
+  ],
+  "rows": [
+    {
+      "brand": "mailboxes",
+      "id": "01",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/01-custom-door-engraving-black-filled-for-aluminum-4c-horizonta.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "mailboxes",
+      "id": "02",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/02-recessed-mounted-4c-horizontal-mailbox-6-door-high-unit-23-7.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "possible-overlay-text"
+      ],
+      "controlFailures": [
+        "possible-overlay-text"
+      ]
+    },
+    {
+      "brand": "mailboxes",
+      "id": "03",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/03-surface-mounted-4c-horizontal-mailbox-unit-includes-3706d-cc.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "overlay-text"
+      ],
+      "controlFailures": [
+        "overlay-text"
+      ]
+    },
+    {
+      "brand": "mailboxes",
+      "id": "04",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/04-free-standing-4c-horizontal-mailbox-unit-includes-3716s-czfu.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "overlay-text"
+      ],
+      "controlFailures": [
+        "overlay-text"
+      ]
+    },
+    {
+      "brand": "mailboxes",
+      "id": "05",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/05-vertical-mailbox-3-doors-surface-mounted-usps-access.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "mailboxes",
+      "id": "06",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/06-traditional-mailbox-decorative-vertical-style.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "mailboxes",
+      "id": "07",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/07-rear-cover-locking-for-aluminum-mailbox-standard-system-with.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "mailboxes",
+      "id": "08",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/08-custom-plexiglass-window-for-receptacle.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "mailboxes",
+      "id": "09",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/09-deluxe-mailbox-post-2-sided-for-3-mailboxes-in-ground-mounte.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "mailboxes",
+      "id": "10",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/10-standard-pedestal-bolt-mounted-for-roadside-mailbox-and-mail.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "mailboxes",
+      "id": "11",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/11-flexible-grommet-for-cell-phone-charging-cables-factory-inst.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "overlay-text"
+      ],
+      "controlFailures": [
+        "overlay-text"
+      ]
+    },
+    {
+      "brand": "mailboxes",
+      "id": "12",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/12-expansion-wedge-anchor-mounting-kit-to-install-courier-box-t.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "more-than-one-product"
+      ],
+      "controlFailures": [
+        "more-than-one-product"
+      ]
+    },
+    {
+      "brand": "mailboxes",
+      "id": "13",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/13-vertical-mailbox-6-doors-recessed-mounted-usps-access.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "mailboxes",
+      "id": "14",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/14-thumb-latch-for-aluminum-mailbox-door.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "mailboxes",
+      "id": "15",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/15-4b-horizontal-mailbox-5-door-high-unit-15-a-doors-14-usable-.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "mailboxes",
+      "id": "16",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/16-4b-horizontal-mailbox-7-door-high-unit-21-a-doors-rear-loadi.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "mailboxes",
+      "id": "17",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/17-4b-horizontal-mailbox-6-door-high-unit-30-a-doors-rear-loadi.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "mailboxes",
+      "id": "18",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/18-aluminum-mailbox-6-doors-standard-system.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "mailboxes",
+      "id": "19",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/19-regency-decorative-cbu-includes-cbu-pedestal-cbu-top-and-ped.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "mailboxes",
+      "id": "20",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/20-thumb-latch-for-4b-horizontal-mailbox-door.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "mailboxes",
+      "id": "21",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/21-4c-horizontal-mailbox-enclosure-for-11-door-high-unit-single.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "mailboxes",
+      "id": "22",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/22-thumb-latch-option-for-mail-house.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "mailboxes",
+      "id": "23",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/23-aluminum-mailbox-1-door-rack-ladder-system.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "mailboxes",
+      "id": "24",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/24-tenant-parcel-lock-cylinder-for-outdoor-parcel-locker-door-w.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "mailboxes",
+      "id": "25",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/25-replacement-pedestal-for-cbu-3305-cbu-3308-and-cbu-3312.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "mailboxes",
+      "id": "26",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/26-expansion-wedge-anchor-pedestal-mounting-kit-to-install-pede.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "more-than-one-product"
+      ],
+      "controlFailures": [
+        "more-than-one-product"
+      ]
+    },
+    {
+      "brand": "mailboxes",
+      "id": "27",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/27-free-standing-enclosure-for-19158-16-and-19158-20-recessed-m.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "mailboxes",
+      "id": "28",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/28-custom-door-engraving-regular-for-green-cluster-box-unit-and.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "mailboxes",
+      "id": "29",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/29-replacement-parcel-locker-door-and-tenant-lock-for-cluster-b.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "mailboxes",
+      "id": "30",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/30-replacement-parcel-locker-door-and-tenant-lock-for-standard-.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "mailboxes",
+      "id": "31",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/31-custom-door-engraving-regular-for-black-cluster-box-unit-and.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "mailboxes",
+      "id": "32",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/32-cell-phone-storage-locker-with-front-access-panel-5-door-hig.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "mailboxes",
+      "id": "33",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/33-replacement-door-and-lock-standard-b-size-for-cluster-box-un.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "mailboxes",
+      "id": "34",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/34-replacement-door-with-resettable-combination-lock-standard-a.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "mailboxes",
+      "id": "35",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/35-custom-window-engraving-on-clear-plastic-window-for-mail-ban.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "mailboxes",
+      "id": "36",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/36-numbers-self-adhesive-sheet-of-100-for-4b-horizontal-mailbox.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "no-subject"
+      ],
+      "controlFailures": [
+        "no-subject"
+      ]
+    },
+    {
+      "brand": "mailboxes",
+      "id": "37",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/37-cluster-box-unit-pedestal-base-cover.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "mailboxes",
+      "id": "38",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/38-recessed-mounted-4c-horizontal-mailbox-11-door-high-unit-41-.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "overlay-text"
+      ],
+      "controlFailures": [
+        "overlay-text"
+      ]
+    },
+    {
+      "brand": "mailboxes",
+      "id": "39",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/39-custom-maximum-height-recessed-mounted-4c-horizontal-mailbox.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "overlay-text"
+      ],
+      "controlFailures": [
+        "overlay-text"
+      ]
+    },
+    {
+      "brand": "mailboxes",
+      "id": "40",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/40-spreader-2-wide-for-roadside-mailbox-and-mail-chest.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "more-than-one-product"
+      ],
+      "controlFailures": [
+        "more-than-one-product"
+      ]
+    },
+    {
+      "brand": "mailboxes",
+      "id": "41",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/41-spreader-5-wide-with-2-supporting-arms-for-rural-mailboxes-a.jpg",
+      "route": "method",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "failures": [],
+      "controlFailures": [],
+      "action": "removed",
+      "removal": {
+        "cornerResidual": 0
+      },
+      "controlPng": "0011-41-spreader-5-wide-with-2-supporting-arms-for-rural-mailboxes-a.jpg-result.png",
+      "releasePng": "0011-41-spreader-5-wide-with-2-supporting-arms-for-rural-mailboxes-a.jpg-result.png",
+      "rasterEqual": false,
+      "maskEqual": true,
+      "transformEqual": false,
+      "sourceEqual": true,
+      "alphaDiff": 0,
+      "outsideMarkDiff": 0,
+      "productDiff": 0,
+      "markBox": {
+        "x": 754,
+        "y": 928,
+        "width": 227,
+        "height": 53
+      },
+      "dimensions": {
+        "width": 1000,
+        "height": 1000
+      },
+      "residualRecheck": 0,
+      "residualCheckMs": 1.5024580000001606,
+      "framing": {
+        "check": "framing",
+        "passed": true,
+        "value": 0.85,
+        "limit": "segmentation=ok, fill=0.850+-0.035, centre<=0.025, sourceBorder<=0.025, outputClipped=0",
+        "detail": "fill=0.850,centreOffset=0.000,sourceBorder=0.000,outputClipped=0"
+      },
+      "visualReview": {
+        "atNativeOutputSize": true,
+        "verdict": "accept",
+        "notes": "Corner logo removed cleanly; product structure retained. Existing remove-policy reframing is acceptable."
+      }
+    },
+    {
+      "brand": "mailboxes",
+      "id": "42",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/42-arm-kit-replacement-for-deluxe-post-for-2-roadside-mailboxes.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "mailboxes",
+      "id": "43",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/mailboxes/43-pedestal-for-5-door-high-surface-mounted-cell-phone-lockers.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "lockers",
+      "id": "01",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers-1000/01-61362GY-A_f1.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "lockers",
+      "id": "02",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers-1000/02-62362TN-A_f.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "lockers",
+      "id": "03",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers-1000/03-63362BL-A_f1.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "lockers",
+      "id": "04",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/04-FourTierStdMetal_blu.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "source-enlargement-required"
+      ],
+      "controlFailures": [
+        "source-enlargement-required"
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "05",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers-1000/05-66362GY-A_f.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "lockers",
+      "id": "06",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers-1000/06-66016TN-A_f.jpg",
+      "route": "method",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "failures": [],
+      "controlFailures": [],
+      "action": "removed",
+      "removal": {
+        "cornerResidual": 0
+      },
+      "controlPng": "0002-06-66016TN-A_f.jpg-result.png",
+      "releasePng": "0002-06-66016TN-A_f.jpg-result.png",
+      "rasterEqual": false,
+      "maskEqual": true,
+      "transformEqual": false,
+      "sourceEqual": true,
+      "alphaDiff": 0,
+      "outsideMarkDiff": 0,
+      "productDiff": 0,
+      "markBox": {
+        "x": 743,
+        "y": 912,
+        "width": 247,
+        "height": 81
+      },
+      "dimensions": {
+        "width": 1000,
+        "height": 1000
+      },
+      "residualRecheck": 0,
+      "residualCheckMs": 1.1430829999999332,
+      "framing": {
+        "check": "framing",
+        "passed": true,
+        "value": 0.851,
+        "limit": "segmentation=ok, fill=0.850+-0.035, centre<=0.025, sourceBorder<=0.025, outputClipped=0",
+        "detail": "fill=0.851,centreOffset=0.001,sourceBorder=0.000,outputClipped=0"
+      },
+      "visualReview": {
+        "atNativeOutputSize": true,
+        "verdict": "accept",
+        "notes": "Corner logo removed cleanly; product structure retained. Existing remove-policy reframing is acceptable."
+      }
+    },
+    {
+      "brand": "lockers",
+      "id": "07",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers-1000/07-51365GY-A_f.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "lockers",
+      "id": "08",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers-1000/08-52365TN-A_f1.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "lockers",
+      "id": "09",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers-1000/09-53365BL-A_f1.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "lockers",
+      "id": "10",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers-1000/10-54368TN-A_f.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "lockers",
+      "id": "11",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/11-18-single_tier.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "source-enlargement-required"
+      ],
+      "controlFailures": [
+        "source-enlargement-required"
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "12",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/12-18-double_tier.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "source-enlargement-required"
+      ],
+      "controlFailures": [
+        "source-enlargement-required"
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "13",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/13-18-triple_tier.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "source-enlargement-required"
+      ],
+      "controlFailures": [
+        "source-enlargement-required"
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "14",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/14-18-four_tier.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "source-enlargement-required"
+      ],
+      "controlFailures": [
+        "source-enlargement-required"
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "15",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/15-VentedBox_Blue2.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "not-separated"
+      ],
+      "controlFailures": [
+        "not-separated"
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "16",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/16-EW_Vented_15_Gray2.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "source-enlargement-required"
+      ],
+      "controlFailures": [
+        "source-enlargement-required"
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "17",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/17-72024BL-U_f1.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "source-enlargement-required"
+      ],
+      "controlFailures": [
+        "source-enlargement-required"
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "18",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/18-LockerOptions6.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "mark-not-on-plain-background"
+      ],
+      "controlFailures": [
+        "mark-not-on-plain-background"
+      ],
+      "logo": {
+        "refusal": "mark-not-on-plain-background",
+        "status": "retry-held"
+      }
+    },
+    {
+      "brand": "lockers",
+      "id": "19",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/19-Bench_types.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "not-separated"
+      ],
+      "controlFailures": [
+        "not-separated"
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "20",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers-1000/20-S-61362GY-A_f3.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "lockers",
+      "id": "21",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers-1000/21-S-51368TN-A_f.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "lockers",
+      "id": "22",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/22-OpenAccess_G11.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "source-enlargement-required"
+      ],
+      "controlFailures": [
+        "source-enlargement-required"
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "23",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers-1000/23-71024TN-A_f.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "lockers",
+      "id": "24",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/24-72024BL-U_f3.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "source-enlargement-required"
+      ],
+      "controlFailures": [
+        "source-enlargement-required"
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "25",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/25-open_access_options.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "more-than-one-product"
+      ],
+      "controlFailures": [
+        "more-than-one-product"
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "26",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/26-Metal_AlumBench_BM_FS.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "more-than-one-product"
+      ],
+      "controlFailures": [
+        "more-than-one-product"
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "27",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/27-Wood_Benches_BM_FS.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "more-than-one-product"
+      ],
+      "controlFailures": [
+        "more-than-one-product"
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "28",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/28-ADA_locker_benches1.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "more-than-one-product"
+      ],
+      "controlFailures": [
+        "more-than-one-product"
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "29",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers-1000/29-41361SW_f.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "lockers",
+      "id": "30",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers-1000/30-42368RO_f.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "lockers",
+      "id": "31",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/31-47361ST-BE_ff.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "edge-text-or-marks"
+      ],
+      "controlFailures": [
+        "edge-text-or-marks"
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "32",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers-1000/32-43368WF_f.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "lockers",
+      "id": "33",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers-1000/33-44368ST_f.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "lockers",
+      "id": "34",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers-1000/34-46368WF_f.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "lockers",
+      "id": "35",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/35-singletier_gry1.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "source-enlargement-required"
+      ],
+      "controlFailures": [
+        "source-enlargement-required"
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "36",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/36-designer_blu2tier.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "source-enlargement-required"
+      ],
+      "controlFailures": [
+        "source-enlargement-required"
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "37",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/37-designer_mahsstyle.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "source-enlargement-required"
+      ],
+      "controlFailures": [
+        "source-enlargement-required"
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "38",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/38-designer_cherry3tier1.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "source-enlargement-required"
+      ],
+      "controlFailures": [
+        "source-enlargement-required"
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "39",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/39-DesignerFourTier.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "source-enlargement-required"
+      ],
+      "controlFailures": [
+        "source-enlargement-required"
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "40",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/40-designer_maple8tier1.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "source-enlargement-required"
+      ],
+      "controlFailures": [
+        "source-enlargement-required"
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "41",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/41-openaccess_18gry1.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "source-enlargement-required"
+      ],
+      "controlFailures": [
+        "source-enlargement-required"
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "42",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/42-openaccess_24che1.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "source-enlargement-required"
+      ],
+      "controlFailures": [
+        "source-enlargement-required"
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "43",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/43-Surface-Mounte-Cell-Phone-Lockers21.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "source-enlargement-required"
+      ],
+      "controlFailures": [
+        "source-enlargement-required"
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "44",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/44-Recessed-Mounted-Cell-Phone-Lockers21.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "source-enlargement-required"
+      ],
+      "controlFailures": [
+        "source-enlargement-required"
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "45",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/45-Cell-Phone-Locker-Enclosures21.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "source-enlargement-required"
+      ],
+      "controlFailures": [
+        "source-enlargement-required"
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "46",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers-1000/46-CustomCellPhoneLockers.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "not-separated; model-unsure"
+      ],
+      "controlFailures": [
+        "not-separated; model-unsure"
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "47",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers-1000/47-CellPhoneLockerLocks.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "more-than-one-product"
+      ],
+      "controlFailures": [
+        "more-than-one-product"
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "48",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/48-Surface.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "margin-text"
+      ],
+      "controlFailures": [
+        "margin-text"
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "49",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/49-Recess.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "margin-text"
+      ],
+      "controlFailures": [
+        "margin-text"
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "50",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/50-FreeStanding.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "not-separated; model-unsure"
+      ],
+      "controlFailures": [
+        "not-separated; model-unsure"
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "51",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/51-41368.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "source-enlargement-required"
+      ],
+      "controlFailures": [
+        "source-enlargement-required"
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "52",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/52-15-42361.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "source-enlargement-required"
+      ],
+      "controlFailures": [
+        "source-enlargement-required"
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "53",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/53-18-43361.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "source-enlargement-required"
+      ],
+      "controlFailures": [
+        "source-enlargement-required"
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "54",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/54-High_School-Double_Std.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "source-enlargement-required"
+      ],
+      "controlFailures": [
+        "source-enlargement-required"
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "55",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/55-24_22_Gear_Metal_blue.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "source-enlargement-required"
+      ],
+      "controlFailures": [
+        "source-enlargement-required"
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "56",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/56-DesignerWoodLockers.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "source-enlargement-required"
+      ],
+      "controlFailures": [
+        "source-enlargement-required"
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "57",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/57-12_wide_Double_Tier.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "source-enlargement-required"
+      ],
+      "controlFailures": [
+        "source-enlargement-required"
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "58",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/58-SurfaceMounted_CellPhone.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "source-enlargement-required"
+      ],
+      "controlFailures": [
+        "source-enlargement-required"
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "59",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/59-High_School_3_Tier.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "more-than-one-product"
+      ],
+      "controlFailures": [
+        "more-than-one-product"
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "60",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/60-Business_Lockers2.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "more-than-one-product"
+      ],
+      "controlFailures": [
+        "more-than-one-product"
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "61",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/61-AllLocks.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "more-than-one-product"
+      ],
+      "controlFailures": [
+        "more-than-one-product"
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "62",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/62-s-66368GY-U1.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "source-enlargement-required"
+      ],
+      "controlFailures": [
+        "source-enlargement-required"
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "63",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers-1000/63-S-54368TN-A_f3.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "lockers",
+      "id": "64",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers-1000/64-18-23364BLU_f.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "margin-text"
+      ],
+      "controlFailures": [
+        "margin-text"
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "65",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers-1000/65-18-43361RO_f.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "lockers",
+      "id": "66",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/66-DesignerGearLockers_24D.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "source-enlargement-required"
+      ],
+      "controlFailures": [
+        "source-enlargement-required"
+      ],
+      "logo": {
+        "refusal": "mark-overlap",
+        "status": "retry-held"
+      }
+    },
+    {
+      "brand": "lockers",
+      "id": "67",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/67-band-room-1.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "not-separated"
+      ],
+      "controlFailures": [
+        "not-separated"
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "68",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/68-Band-room-3.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "not-separated"
+      ],
+      "controlFailures": [
+        "not-separated"
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "69",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/69-Band_lockers_DesignerGear.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "more-than-one-product"
+      ],
+      "controlFailures": [
+        "more-than-one-product"
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "70",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/70-Locker-Room_v5.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "no-subject"
+      ],
+      "controlFailures": [
+        "no-subject"
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "71",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/71-WoodLockers_Premier_FogLockers.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "more-than-one-product"
+      ],
+      "controlFailures": [
+        "more-than-one-product"
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "72",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/72-Country_Club_2.jpg",
+      "route": "method",
+      "written": false,
+      "controlWritten": false,
+      "unchanged": true,
+      "failures": [
+        "more-than-one-product"
+      ],
+      "controlFailures": [
+        "more-than-one-product"
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "73",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers-1000/73-92368BLU-A_Featured.png",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "lockers",
+      "id": "74",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers-1000/74-61368gy-u_f.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "lockers",
+      "id": "75",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers-1000/75-62365gy-u_f.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "lockers",
+      "id": "76",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers-1000/76-63362gy-u_f.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "lockers",
+      "id": "77",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers-1000/77-64358gy-u_f.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "lockers",
+      "id": "78",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers-1000/78-66165gy-u_f.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "lockers",
+      "id": "79",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers-1000/79-92368gy-u_f2.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "lockers",
+      "id": "80",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/80-designer-single-tier-3wide-31365gry_f.jpg",
+      "route": "method",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "failures": [],
+      "controlFailures": [],
+      "action": "removed",
+      "removal": {
+        "cornerResidual": 0
+      },
+      "controlPng": "0055-80-designer-single-tier-3wide-31365gry_f.jpg-result.png",
+      "releasePng": "0055-80-designer-single-tier-3wide-31365gry_f.jpg-result.png",
+      "rasterEqual": false,
+      "maskEqual": true,
+      "transformEqual": false,
+      "sourceEqual": true,
+      "alphaDiff": 0,
+      "outsideMarkDiff": 0,
+      "productDiff": 0,
+      "markBox": {
+        "x": 25,
+        "y": 884,
+        "width": 247,
+        "height": 83
+      },
+      "dimensions": {
+        "width": 1000,
+        "height": 1000
+      },
+      "residualRecheck": 0,
+      "residualCheckMs": 2.152208000000428,
+      "framing": {
+        "check": "framing",
+        "passed": true,
+        "value": 0.85,
+        "limit": "segmentation=ok, fill=0.850+-0.035, centre<=0.025, sourceBorder<=0.025, outputClipped=0",
+        "detail": "fill=0.850,centreOffset=0.000,sourceBorder=0.000,outputClipped=0"
+      },
+      "visualReview": {
+        "atNativeOutputSize": true,
+        "verdict": "accept",
+        "notes": "Corner logo removed cleanly; product structure retained. Existing remove-policy reframing is acceptable."
+      }
+    },
+    {
+      "brand": "lockers",
+      "id": "81",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/81-designer-single-tier-3wide-31355gry_f.jpg",
+      "route": "method",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "failures": [],
+      "controlFailures": [],
+      "action": "removed",
+      "removal": {
+        "cornerResidual": 0
+      },
+      "controlPng": "0056-81-designer-single-tier-3wide-31355gry_f.jpg-result.png",
+      "releasePng": "0056-81-designer-single-tier-3wide-31355gry_f.jpg-result.png",
+      "rasterEqual": false,
+      "maskEqual": true,
+      "transformEqual": false,
+      "sourceEqual": true,
+      "alphaDiff": 0,
+      "outsideMarkDiff": 0,
+      "productDiff": 0,
+      "markBox": {
+        "x": 25,
+        "y": 885,
+        "width": 247,
+        "height": 81
+      },
+      "dimensions": {
+        "width": 1000,
+        "height": 1000
+      },
+      "residualRecheck": 0,
+      "residualCheckMs": 0.3008330000002388,
+      "framing": {
+        "check": "framing",
+        "passed": true,
+        "value": 0.85,
+        "limit": "segmentation=ok, fill=0.850+-0.035, centre<=0.025, sourceBorder<=0.025, outputClipped=0",
+        "detail": "fill=0.850,centreOffset=0.000,sourceBorder=0.000,outputClipped=0"
+      },
+      "visualReview": {
+        "atNativeOutputSize": true,
+        "verdict": "accept",
+        "notes": "Corner logo removed cleanly; product structure retained. Existing remove-policy reframing is acceptable."
+      }
+    },
+    {
+      "brand": "lockers",
+      "id": "82",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/82-designer-double-tier-3wide-32365gry_f.jpg",
+      "route": "method",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "failures": [],
+      "controlFailures": [],
+      "action": "removed",
+      "removal": {
+        "cornerResidual": 0
+      },
+      "controlPng": "0057-82-designer-double-tier-3wide-32365gry_f.jpg-result.png",
+      "releasePng": "0057-82-designer-double-tier-3wide-32365gry_f.jpg-result.png",
+      "rasterEqual": false,
+      "maskEqual": true,
+      "transformEqual": false,
+      "sourceEqual": true,
+      "alphaDiff": 0,
+      "outsideMarkDiff": 0,
+      "productDiff": 0,
+      "markBox": {
+        "x": 25,
+        "y": 885,
+        "width": 247,
+        "height": 81
+      },
+      "dimensions": {
+        "width": 1000,
+        "height": 1000
+      },
+      "residualRecheck": 0,
+      "residualCheckMs": 0.2991250000004584,
+      "framing": {
+        "check": "framing",
+        "passed": true,
+        "value": 0.85,
+        "limit": "segmentation=ok, fill=0.850+-0.035, centre<=0.025, sourceBorder<=0.025, outputClipped=0",
+        "detail": "fill=0.850,centreOffset=0.000,sourceBorder=0.000,outputClipped=0"
+      },
+      "visualReview": {
+        "atNativeOutputSize": true,
+        "verdict": "accept",
+        "notes": "Corner logo removed cleanly; product structure retained. Existing remove-policy reframing is acceptable."
+      }
+    },
+    {
+      "brand": "lockers",
+      "id": "83",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/83-designer-double-tier-3wide-32355gry_f.jpg",
+      "route": "method",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "failures": [],
+      "controlFailures": [],
+      "action": "removed",
+      "removal": {
+        "cornerResidual": 0
+      },
+      "controlPng": "0058-83-designer-double-tier-3wide-32355gry_f.jpg-result.png",
+      "releasePng": "0058-83-designer-double-tier-3wide-32355gry_f.jpg-result.png",
+      "rasterEqual": false,
+      "maskEqual": true,
+      "transformEqual": false,
+      "sourceEqual": true,
+      "alphaDiff": 0,
+      "outsideMarkDiff": 0,
+      "productDiff": 0,
+      "markBox": {
+        "x": 25,
+        "y": 885,
+        "width": 247,
+        "height": 81
+      },
+      "dimensions": {
+        "width": 1000,
+        "height": 1000
+      },
+      "residualRecheck": 0,
+      "residualCheckMs": 0.2849999999998545,
+      "framing": {
+        "check": "framing",
+        "passed": true,
+        "value": 0.85,
+        "limit": "segmentation=ok, fill=0.850+-0.035, centre<=0.025, sourceBorder<=0.025, outputClipped=0",
+        "detail": "fill=0.850,centreOffset=0.000,sourceBorder=0.000,outputClipped=0"
+      },
+      "visualReview": {
+        "atNativeOutputSize": true,
+        "verdict": "accept",
+        "notes": "Corner logo removed cleanly; product structure retained. Existing remove-policy reframing is acceptable."
+      }
+    },
+    {
+      "brand": "lockers",
+      "id": "84",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/84-designer-double-tier-s-style-3wide-37365gry_f.jpg",
+      "route": "method",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "failures": [],
+      "controlFailures": [],
+      "action": "removed",
+      "removal": {
+        "cornerResidual": 0
+      },
+      "controlPng": "0059-84-designer-double-tier-s-style-3wide-37365gry_f.jpg-result.png",
+      "releasePng": "0059-84-designer-double-tier-s-style-3wide-37365gry_f.jpg-result.png",
+      "rasterEqual": false,
+      "maskEqual": true,
+      "transformEqual": false,
+      "sourceEqual": true,
+      "alphaDiff": 0,
+      "outsideMarkDiff": 0,
+      "productDiff": 0,
+      "markBox": {
+        "x": 25,
+        "y": 885,
+        "width": 247,
+        "height": 81
+      },
+      "dimensions": {
+        "width": 1000,
+        "height": 1000
+      },
+      "residualRecheck": 0,
+      "residualCheckMs": 0.3314589999999953,
+      "framing": {
+        "check": "framing",
+        "passed": true,
+        "value": 0.85,
+        "limit": "segmentation=ok, fill=0.850+-0.035, centre<=0.025, sourceBorder<=0.025, outputClipped=0",
+        "detail": "fill=0.850,centreOffset=0.000,sourceBorder=0.000,outputClipped=0"
+      },
+      "visualReview": {
+        "atNativeOutputSize": true,
+        "verdict": "accept",
+        "notes": "Corner logo removed cleanly; product structure retained. Existing remove-policy reframing is acceptable."
+      }
+    },
+    {
+      "brand": "lockers",
+      "id": "85",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/85-designer-double-tier-s-style-3wide-37355gry_f.jpg",
+      "route": "method",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "failures": [],
+      "controlFailures": [],
+      "action": "removed",
+      "removal": {
+        "cornerResidual": 0
+      },
+      "controlPng": "0060-85-designer-double-tier-s-style-3wide-37355gry_f.jpg-result.png",
+      "releasePng": "0060-85-designer-double-tier-s-style-3wide-37355gry_f.jpg-result.png",
+      "rasterEqual": false,
+      "maskEqual": true,
+      "transformEqual": false,
+      "sourceEqual": true,
+      "alphaDiff": 0,
+      "outsideMarkDiff": 0,
+      "productDiff": 0,
+      "markBox": {
+        "x": 25,
+        "y": 885,
+        "width": 247,
+        "height": 81
+      },
+      "dimensions": {
+        "width": 1000,
+        "height": 1000
+      },
+      "residualRecheck": 0,
+      "residualCheckMs": 0.27212499999950523,
+      "framing": {
+        "check": "framing",
+        "passed": true,
+        "value": 0.85,
+        "limit": "segmentation=ok, fill=0.850+-0.035, centre<=0.025, sourceBorder<=0.025, outputClipped=0",
+        "detail": "fill=0.850,centreOffset=0.000,sourceBorder=0.000,outputClipped=0"
+      },
+      "visualReview": {
+        "atNativeOutputSize": true,
+        "verdict": "accept",
+        "notes": "Corner logo removed cleanly; product structure retained. Existing remove-policy reframing is acceptable."
+      }
+    },
+    {
+      "brand": "lockers",
+      "id": "86",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/86-designer-triple-tier-3wide-33365gry_f.jpg",
+      "route": "method",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "failures": [],
+      "controlFailures": [],
+      "action": "removed",
+      "removal": {
+        "cornerResidual": 0
+      },
+      "controlPng": "0061-86-designer-triple-tier-3wide-33365gry_f.jpg-result.png",
+      "releasePng": "0061-86-designer-triple-tier-3wide-33365gry_f.jpg-result.png",
+      "rasterEqual": false,
+      "maskEqual": true,
+      "transformEqual": false,
+      "sourceEqual": true,
+      "alphaDiff": 0,
+      "outsideMarkDiff": 0,
+      "productDiff": 0,
+      "markBox": {
+        "x": 25,
+        "y": 885,
+        "width": 247,
+        "height": 81
+      },
+      "dimensions": {
+        "width": 1000,
+        "height": 1000
+      },
+      "residualRecheck": 0,
+      "residualCheckMs": 0.27925000000141154,
+      "framing": {
+        "check": "framing",
+        "passed": true,
+        "value": 0.85,
+        "limit": "segmentation=ok, fill=0.850+-0.035, centre<=0.025, sourceBorder<=0.025, outputClipped=0",
+        "detail": "fill=0.850,centreOffset=0.000,sourceBorder=0.000,outputClipped=0"
+      },
+      "visualReview": {
+        "atNativeOutputSize": true,
+        "verdict": "accept",
+        "notes": "Corner logo removed cleanly; product structure retained. Existing remove-policy reframing is acceptable."
+      }
+    },
+    {
+      "brand": "lockers",
+      "id": "87",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/87-designer-triple-tier-3wide-33355gry_f.jpg",
+      "route": "method",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "failures": [],
+      "controlFailures": [],
+      "action": "removed",
+      "removal": {
+        "cornerResidual": 0
+      },
+      "controlPng": "0062-87-designer-triple-tier-3wide-33355gry_f.jpg-result.png",
+      "releasePng": "0062-87-designer-triple-tier-3wide-33355gry_f.jpg-result.png",
+      "rasterEqual": false,
+      "maskEqual": true,
+      "transformEqual": false,
+      "sourceEqual": true,
+      "alphaDiff": 0,
+      "outsideMarkDiff": 0,
+      "productDiff": 0,
+      "markBox": {
+        "x": 25,
+        "y": 885,
+        "width": 247,
+        "height": 81
+      },
+      "dimensions": {
+        "width": 1000,
+        "height": 1000
+      },
+      "residualRecheck": 0,
+      "residualCheckMs": 0.26224999999976717,
+      "framing": {
+        "check": "framing",
+        "passed": true,
+        "value": 0.85,
+        "limit": "segmentation=ok, fill=0.850+-0.035, centre<=0.025, sourceBorder<=0.025, outputClipped=0",
+        "detail": "fill=0.850,centreOffset=0.000,sourceBorder=0.000,outputClipped=0"
+      },
+      "visualReview": {
+        "atNativeOutputSize": true,
+        "verdict": "accept",
+        "notes": "Corner logo removed cleanly; product structure retained. Existing remove-policy reframing is acceptable."
+      }
+    },
+    {
+      "brand": "lockers",
+      "id": "88",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/88-designer-four-tier-3wide-34365gry_f.jpg",
+      "route": "method",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "failures": [],
+      "controlFailures": [],
+      "action": "removed",
+      "removal": {
+        "cornerResidual": 0
+      },
+      "controlPng": "0063-88-designer-four-tier-3wide-34365gry_f.jpg-result.png",
+      "releasePng": "0063-88-designer-four-tier-3wide-34365gry_f.jpg-result.png",
+      "rasterEqual": false,
+      "maskEqual": true,
+      "transformEqual": false,
+      "sourceEqual": true,
+      "alphaDiff": 0,
+      "outsideMarkDiff": 0,
+      "productDiff": 0,
+      "markBox": {
+        "x": 25,
+        "y": 885,
+        "width": 247,
+        "height": 81
+      },
+      "dimensions": {
+        "width": 1000,
+        "height": 1000
+      },
+      "residualRecheck": 0,
+      "residualCheckMs": 0.2794590000012249,
+      "framing": {
+        "check": "framing",
+        "passed": true,
+        "value": 0.85,
+        "limit": "segmentation=ok, fill=0.850+-0.035, centre<=0.025, sourceBorder<=0.025, outputClipped=0",
+        "detail": "fill=0.850,centreOffset=0.000,sourceBorder=0.000,outputClipped=0"
+      },
+      "visualReview": {
+        "atNativeOutputSize": true,
+        "verdict": "accept",
+        "notes": "Corner logo removed cleanly; product structure retained. Existing remove-policy reframing is acceptable."
+      }
+    },
+    {
+      "brand": "lockers",
+      "id": "89",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/89-designer-four-tier-3wide-34355gry_f.jpg",
+      "route": "method",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "failures": [],
+      "controlFailures": [],
+      "action": "removed",
+      "removal": {
+        "cornerResidual": 0
+      },
+      "controlPng": "0064-89-designer-four-tier-3wide-34355gry_f.jpg-result.png",
+      "releasePng": "0064-89-designer-four-tier-3wide-34355gry_f.jpg-result.png",
+      "rasterEqual": false,
+      "maskEqual": true,
+      "transformEqual": false,
+      "sourceEqual": true,
+      "alphaDiff": 0,
+      "outsideMarkDiff": 0,
+      "productDiff": 0,
+      "markBox": {
+        "x": 25,
+        "y": 885,
+        "width": 247,
+        "height": 81
+      },
+      "dimensions": {
+        "width": 1000,
+        "height": 1000
+      },
+      "residualRecheck": 0,
+      "residualCheckMs": 0.2552079999986745,
+      "framing": {
+        "check": "framing",
+        "passed": true,
+        "value": 0.85,
+        "limit": "segmentation=ok, fill=0.850+-0.035, centre<=0.025, sourceBorder<=0.025, outputClipped=0",
+        "detail": "fill=0.850,centreOffset=0.000,sourceBorder=0.000,outputClipped=0"
+      },
+      "visualReview": {
+        "atNativeOutputSize": true,
+        "verdict": "accept",
+        "notes": "Corner logo removed cleanly; product structure retained. Existing remove-policy reframing is acceptable."
+      }
+    },
+    {
+      "brand": "lockers",
+      "id": "90",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/90-designer-six-tier-box-3wide-36365gry_f.jpg",
+      "route": "method",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "failures": [],
+      "controlFailures": [],
+      "action": "removed",
+      "removal": {
+        "cornerResidual": 0
+      },
+      "controlPng": "0065-90-designer-six-tier-box-3wide-36365gry_f.jpg-result.png",
+      "releasePng": "0065-90-designer-six-tier-box-3wide-36365gry_f.jpg-result.png",
+      "rasterEqual": false,
+      "maskEqual": true,
+      "transformEqual": false,
+      "sourceEqual": true,
+      "alphaDiff": 0,
+      "outsideMarkDiff": 0,
+      "productDiff": 0,
+      "markBox": {
+        "x": 25,
+        "y": 885,
+        "width": 247,
+        "height": 81
+      },
+      "dimensions": {
+        "width": 1000,
+        "height": 1000
+      },
+      "residualRecheck": 0,
+      "residualCheckMs": 0.25720799999908195,
+      "framing": {
+        "check": "framing",
+        "passed": true,
+        "value": 0.85,
+        "limit": "segmentation=ok, fill=0.850+-0.035, centre<=0.025, sourceBorder<=0.025, outputClipped=0",
+        "detail": "fill=0.850,centreOffset=0.000,sourceBorder=0.000,outputClipped=0"
+      },
+      "visualReview": {
+        "atNativeOutputSize": true,
+        "verdict": "accept",
+        "notes": "Corner logo removed cleanly; product structure retained. Existing remove-policy reframing is acceptable."
+      }
+    },
+    {
+      "brand": "lockers",
+      "id": "91",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/91-designer-five-tier-box-3wide-35355gry_f.jpg",
+      "route": "method",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "failures": [],
+      "controlFailures": [],
+      "action": "removed",
+      "removal": {
+        "cornerResidual": 0
+      },
+      "controlPng": "0066-91-designer-five-tier-box-3wide-35355gry_f.jpg-result.png",
+      "releasePng": "0066-91-designer-five-tier-box-3wide-35355gry_f.jpg-result.png",
+      "rasterEqual": false,
+      "maskEqual": true,
+      "transformEqual": false,
+      "sourceEqual": true,
+      "alphaDiff": 0,
+      "outsideMarkDiff": 0,
+      "productDiff": 0,
+      "markBox": {
+        "x": 25,
+        "y": 885,
+        "width": 247,
+        "height": 81
+      },
+      "dimensions": {
+        "width": 1000,
+        "height": 1000
+      },
+      "residualRecheck": 0,
+      "residualCheckMs": 0.27449999999953434,
+      "framing": {
+        "check": "framing",
+        "passed": true,
+        "value": 0.85,
+        "limit": "segmentation=ok, fill=0.850+-0.035, centre<=0.025, sourceBorder<=0.025, outputClipped=0",
+        "detail": "fill=0.850,centreOffset=0.000,sourceBorder=0.000,outputClipped=0"
+      },
+      "visualReview": {
+        "atNativeOutputSize": true,
+        "verdict": "accept",
+        "notes": "Corner logo removed cleanly; product structure retained. Existing remove-policy reframing is acceptable."
+      }
+    },
+    {
+      "brand": "lockers",
+      "id": "92",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/92-vented-single-tier-3wide-71368gy-u_f.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "lockers",
+      "id": "93",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/93-vented-single-tier-3wide-71352tn-u_f.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "lockers",
+      "id": "94",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/94-vented-double-tier-3wide-72365gy-u_f.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "lockers",
+      "id": "95",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/95-vented-double-tier-3wide-72358tn-u_f.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "lockers",
+      "id": "96",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/96-vented-triple-tier-3wide-73362gy-u_f.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "lockers",
+      "id": "97",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/97-vented-triple-tier-3wide-73355tn-u_f.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "lockers",
+      "id": "98",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/98-vented-four-tier-3wide-74368gy-u_f.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    },
+    {
+      "brand": "lockers",
+      "id": "99",
+      "source": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers/99-vented-six-tier-box-3wide-76365gy-u_f.jpg",
+      "route": "prepare",
+      "written": true,
+      "controlWritten": true,
+      "unchanged": true,
+      "sharedPrepareOutputs": true
+    }
+  ],
+  "evidenceRoot": "/Users/josenunez/.gimpshop-tools/paid-receipts/methodlogor/d75c473ee/methodlogor",
+  "interpretation": "Same 142 development inputs; existing explicit-keep control versus documented remove-plus-catalogue-release route. No held-out or Ask-provider claim."
+}
