@@ -96,13 +96,13 @@ it.each([
   expect(report.groups).toMatchObject([{ reason, recommendedNextStep, count: 1, photos: ['product-0.png'] }]);
 });
 
-it('directs margin review to discovery with an explicit content check before approval', () => {
+it('explains the default caption policy and directs remaining holds to review', () => {
   const { recommendedNextStep } = methodExceptionReport('digest', [heldRow('margin-text', 0)]).exceptions[0]!;
   expect(recommendedNextStep).not.toBeNull();
   const advice = METHOD_EXCEPTION_ACTION_TEXT[recommendedNextStep!];
-  expect(advice).toContain('If it repeats across photos, run `method margin-marks --in <folder>`');
-  expect(advice).toContain('approve only captions that carry no ordering information or disclaimers');
-  expect(advice).toContain('Otherwise crop by hand.');
+  expect(advice).toContain('Run `method margin-marks --in <folder>`');
+  expect(advice).toContain('Recurring detached captions are removed by default');
+  expect(advice).toContain('or crop by hand.');
   expect(advice).not.toMatch(/--approve-ids|--yes|auto.?approv|approv\w* by default/iu);
 });
 

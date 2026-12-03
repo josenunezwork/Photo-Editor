@@ -17,6 +17,7 @@ import { decodeSourceSrgb, startBrowserColorDecoder, type BrowserColorDecoder } 
 
 interface MethodWorkContext {
   readonly method: unknown;
+  readonly captionMethod?: unknown;
   readonly roleProgram?: RoleProgram;
   readonly captureProgram?: boolean;
   readonly parameters: LocalMethodParameters;
@@ -32,7 +33,7 @@ export interface MethodPhoto {
 }
 export interface MethodWork extends MethodWorkContext, MethodPhoto {}
 
-export async function executeMethodWork(work: MethodWork, colorDecoder?: () => Promise<BrowserColorDecoder>,
+async function executeMethodWorkInner(work: MethodWork, colorDecoder?: () => Promise<BrowserColorDecoder>,
   subjectSupport?: () => Promise<CatalogueSubjectSupport>,
   capabilitySessions?: () => Promise<ReadonlyMap<string, LocalMethodCapabilitySessionHandle> | undefined>) {
   const { matteDirectory: _matteDirectory, ...input } = work;
@@ -62,6 +63,19 @@ export async function executeMethodWork(work: MethodWork, colorDecoder?: () => P
     ...(framingFallback && candidate ? { fallback: framingFallback.kind, outputWidth: candidate.width, outputHeight: candidate.height } : {}),
     ...(outputFill !== undefined ? { outputFill } : {}),
     ...(keptOwnSize ? { keptOwnSize: true as const } : {}) };
+}
+export async function executeMethodWork(work: MethodWork, colorDecoder?: () => Promise<BrowserColorDecoder>,
+  subjectSupport?: () => Promise<CatalogueSubjectSupport>,
+  capabilitySessions?: () => Promise<ReadonlyMap<string, LocalMethodCapabilitySessionHandle> | undefined>) {
+  const result = await executeMethodWorkInner(work, colorDecoder, subjectSupport, capabilitySessions);
+  if (work.captionMethod && result.status === 'needs-check' && result.receipt.failures.length === 1
+    && result.receipt.failures[0] === 'margin-text') {
+    const { captionMethod, roleProgram: _roleProgram, ...original } = work;
+    // Recompile the caption Look so the exported editable method and its pixel operations agree.
+    const retry = await executeMethodWorkInner({ ...original, method: captionMethod }, colorDecoder, subjectSupport, capabilitySessions);
+    if (retry.status === 'checks-passed' && 'derived' in retry.receipt && retry.receipt.derived?.marginTextLeftOut) return retry;
+  }
+  return result;
 }
 export type MethodWorkResult = Awaited<ReturnType<typeof executeMethodWork>>;
 
