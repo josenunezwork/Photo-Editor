@@ -1,15 +1,15 @@
 import {
-  analyzePhotoForBrandMarks, createBrandMarkLearner, detectOverlayText, downscaleForBrandMarkLearning,
+  analyzePhotoForBrandMarks, buildLocalMethodMarkEvidence, createBrandMarkLearner, detectOverlayText, downscaleForBrandMarkLearning,
   type BrandMarkSet,
 } from '@/lib/automation/generalImage/methodBrandMarks';
-import { applyCapabilityExclusionMask } from '@/lib/automation/generalImage/methodLocalSubject';
+import { applyCapabilityExclusionMask, validateLocalMethodMarkEvidence, type ValidatedLocalMethodMark } from '@/lib/automation/generalImage/methodLocalSubject';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { proposeDetachedCornerMarks, type BrandMarkBox, type BrandMarkRaster } from '@/lib/marketplace/brandMarks';
 import { decodeSource, decodeSourceSrgb, startBrowserColorDecoder } from '../marketplaceBatch/decode';
 import { hash } from './identity';
 
 // Bound into the render fingerprint of every row prepared from a cleaned source.
-export const PREPARE_MARK_CLEAN_REVISION = 'prepare-mark-clean-v1';
+export const PREPARE_MARK_CLEAN_REVISION = 'prepare-mark-clean-v2';
 // The mark boxes are the ink bounds; the padding takes in the antialiased edge.
 const MARK_MASK_PADDING_PX = 2;
 
@@ -48,10 +48,56 @@ function markMask(photo: BrandMarkRaster, boxes: readonly BrandMarkBox[]): Uint8
   return mask;
 }
 
+function boxInsidePadded(inner: BrandMarkBox, outer: BrandMarkBox): boolean {
+  return inner.x >= outer.x - MARK_MASK_PADDING_PX && inner.y >= outer.y - MARK_MASK_PADDING_PX
+    && inner.x + inner.width <= outer.x + outer.width + MARK_MASK_PADDING_PX
+    && inner.y + inner.height <= outer.y + outer.height + MARK_MASK_PADDING_PX;
+}
+
+type TemplatePixelCheck = { readonly ok: true; readonly changedPixels: number }
+  | { readonly ok: false; readonly detail: string };
+
+// Template validation proves the ink; this independent check protects nearby product detail at native resolution.
+function verifyTemplateFallbackPixels(photo: BrandMarkRaster, mark: ValidatedLocalMethodMark, mask: Uint8Array): TemplatePixelCheck {
+  const { width, height, rgba } = photo;
+  const { cleanedRgba, box, ink, fillRgb } = mark;
+  const count = width * height;
+  if (!cleanedRgba || cleanedRgba.length !== count * 4 || rgba.length !== count * 4
+    || mask.length !== count || ink.length !== box.width * box.height) return { ok: false, detail: 'invalid-buffer-length' };
+  const changed = new Uint8Array(count);
+  const indices: number[] = [];
+  for (let i = 0; i < count; i++) {
+    const p = i * 4;
+    if (rgba[p] === cleanedRgba[p] && rgba[p + 1] === cleanedRgba[p + 1]
+      && rgba[p + 2] === cleanedRgba[p + 2] && rgba[p + 3] === cleanedRgba[p + 3]) continue;
+    if (!mask[i]) return { ok: false, detail: 'outside-learned-mask' };
+    changed[i] = 1;
+    indices.push(i);
+  }
+  if (!indices.length) return { ok: false, detail: 'no-changed-pixels' };
+  for (const i of indices) {
+    const x = i % width, y = Math.floor(i / width);
+    for (let ny = Math.max(0, y - 3); ny <= Math.min(height - 1, y + 3); ny++) {
+      for (let nx = Math.max(0, x - 3); nx <= Math.min(width - 1, x + 3); nx++) {
+        const ni = ny * width + nx, p = ni * 4;
+        if (changed[ni]) continue;
+        if (nx >= box.x && nx < box.x + box.width && ny >= box.y && ny < box.y + box.height
+          && ink[(ny - box.y) * box.width + nx - box.x]) continue;
+        if (rgba[p + 3]! >= 250 && Math.max(Math.abs(rgba[p]! - fillRgb[0]),
+          Math.abs(rgba[p + 1]! - fillRgb[1]), Math.abs(rgba[p + 2]! - fillRgb[2])) <= 14) continue;
+        return { ok: false, detail: 'neighborhood-product-contact' };
+      }
+    }
+  }
+  return { ok: true, changedPixels: indices.length };
+}
+
 export function createPrepareMarkGuard(photoCount: number) {
   const learner = photoCount >= 3 ? createBrandMarkLearner({ maxEdge: null }) : null;
   let decoder: ReturnType<typeof startBrowserColorDecoder> | undefined;
   let marks: BrandMarkSet | null = null;
+  let fallbackReached = 0, fallbackApplied = 0;
+  const fallbackRefusals: Record<string, number> = {};
   async function decode(bytes: Uint8Array) {
     const direct = decodeSource(bytes);
     if (direct.ok || !/requires-browser|16-bit-unsupported/u.test(direct.reason)) return direct;
@@ -67,7 +113,7 @@ export function createPrepareMarkGuard(photoCount: number) {
       ...(detached.length ? { detached } : {}),
     };
     const boxes = [...(learned ? [learned.box] : []), ...detached.map(item => item.box)];
-    return { overlay, boxes, markEvidence };
+    return { overlay, learned, detached, boxes, markEvidence };
   }
   function findings({ overlay, boxes, markEvidence }: ReturnType<typeof detect>, extra: Record<string, unknown> = {}): PrepareMarkFinding[] {
     const found: PrepareMarkFinding[] = [];
@@ -76,6 +122,7 @@ export function createPrepareMarkGuard(photoCount: number) {
     return found;
   }
   return {
+    stats() { return { reached: fallbackReached, applied: fallbackApplied, refusals: { ...fallbackRefusals } }; },
     async learn(loadSources: AsyncIterable<Uint8Array>) {
       if (!learner) return;
       for await (const bytes of loadSources) {
@@ -90,9 +137,9 @@ export function createPrepareMarkGuard(photoCount: number) {
       return findings(detect(result.source));
     },
     /**
-     * Erases corner vendor marks only where the host exclusion guard proves they sit on plain backdrop away from the
-     * product, and only when the cleaned raster then shows no learned, detached or overlay mark at all. Anything else
-     * returns the blocking findings the photo is held for.
+     * Erases corner vendor marks only where the exclusion guard or a template with an independent neighbourhood
+     * check proves they sit on plain backdrop away from the product. The cleaned raster must show no learned, detached
+     * or overlay mark at all. Anything else returns the blocking findings the photo is held for.
      */
     async cleanSource(bytes: Uint8Array): Promise<CleanSourceResult> {
       const result = await decode(bytes);
@@ -110,8 +157,47 @@ export function createPrepareMarkGuard(photoCount: number) {
       }
       const outcome = applyCapabilityExclusionMask(photo, markMask(photo, found.boxes));
       if (!outcome.ok || !outcome.applied) {
-        const held = findings(found, { boxes: found.boxes, guardOutcome: outcome.ok ? 'not-applied' : outcome.reason });
-        return { bytes: null, cleanedSha256: null, finding: held[0]!, findings: held };
+        const primaryReason = outcome.ok ? 'not-applied' : outcome.reason;
+        const learned = found.learned;
+        if (outcome.ok || (primaryReason !== 'capability-mask-touched-product' && primaryReason !== 'capability-mask-not-on-plain-background')
+          || !marks || !learned || !found.detached.every(item => boxInsidePadded(item.box, learned.box))) {
+          const held = findings(found, { boxes: found.boxes, guardOutcome: primaryReason });
+          return { bytes: null, cleanedSha256: null, finding: held[0]!, findings: held };
+        }
+        fallbackReached++;
+        const refuse = (reason: string, guardOutcome: string = primaryReason, extra: Record<string, unknown> = {}): CleanSourceResult => {
+          fallbackRefusals[reason] = (fallbackRefusals[reason] ?? 0) + 1;
+          const held = findings(found, { boxes: found.boxes, guardOutcome, primaryGuardOutcome: primaryReason, templateFallbackRefusal: reason, ...extra });
+          return { bytes: null, cleanedSha256: null, finding: held[0]!, findings: held };
+        };
+        const digest = hash(photo.rgba);
+        const raw = await buildLocalMethodMarkEvidence(photo, marks, digest);
+        if (!raw?.mark) return refuse('no-mark-evidence');
+        const validated = validateLocalMethodMarkEvidence(photo, digest, raw);
+        if (!validated.ok) return refuse(validated.reason);
+        if (validated.overlayText !== null) return refuse('overlay-text');
+        if (raw.mark.touchesProduct !== false) return refuse('touches-product');
+        const mark = validated.mark;
+        if (!mark?.cleanedRgba) return refuse(!mark ? 'no-validated-mark' : mark.hasUnexplainedInk ? 'unexplained-ink'
+          : !mark.onPlainBackground ? 'not-on-plain-background' : 'no-cleaned-rgba');
+        const fallbackMask = markMask(photo, [learned.box]);
+        const pixelCheck = verifyTemplateFallbackPixels(photo, mark, fallbackMask);
+        if (!pixelCheck.ok) return refuse('template-fallback-product-contact', 'template-fallback-product-contact', { templateFallbackDetail: pixelCheck.detail });
+        const cleaned = { width: photo.width, height: photo.height, rgba: mark.cleanedRgba };
+        const residual = detect(cleaned);
+        if (residual.boxes.length || residual.overlay) return refuse('residual-after-clean', 'residual-after-clean', {
+          maskedPixels: pixelCheck.changedPixels,
+          residual: { ...residual.markEvidence, ...(residual.overlay ? { overlay: residual.overlay } : {}) },
+        });
+        const cleanedBytes = encodeRgba8Png({ width: cleaned.width, height: cleaned.height, data: cleaned.rgba });
+        const cleanedSha256 = hash(cleanedBytes);
+        fallbackApplied++;
+        const finding: PrepareMarkFinding = {
+          stage: 'mark', reason: 'vendor-mark-removed', blocking: false,
+          evidence: { ...found.markEvidence, boxes: found.boxes, maskedPixels: pixelCheck.changedPixels,
+            guardOutcome: 'template-fallback-applied', primaryGuardOutcome: primaryReason, cleanedSha256 },
+        };
+        return { bytes: cleanedBytes, cleanedSha256, finding, findings: [finding], grownMask: fallbackMask };
       }
       const cleaned = { width: photo.width, height: photo.height, rgba: outcome.cleanedRgba };
       const residual = detect(cleaned);
