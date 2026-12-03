@@ -1,0 +1,49 @@
+{
+  "status": "passed",
+  "revision": "927a90b9c",
+  "route": "default Ask/LayerProgram route via scripts/engine-eval/run.ts",
+  "planner": "agy-cli gemini-4-neon-low (planner and critic; Codex CLI planner out of quota)",
+  "imageService": "openai, $0.50 hold per call, lane cap $1.00",
+  "spentMicros": 0,
+  "receipts": "/Users/josenunez/.gimpshop-tools/paid-receipts/cornerfast/927a90b9c-default",
+  "replayBase": "c9bb95ae9d20a14622f425053807c6c2bebb5425",
+  "runs": [
+    {
+      "runKey": "C11-7c60f17b5319e290",
+      "finalPhase": "ready",
+      "terminalReason": "accepted",
+      "firstDraftMs": 12093,
+      "totalMs": 19895,
+      "paidImageCalls": 0,
+      "settledImageMicros": 0,
+      "plannedSource": "op:remove-corner-mark",
+      "replayFastPathTaken": true,
+      "replayWorkerCalls": {
+        "main": 3,
+        "branch": 0
+      },
+      "deliveredEqualsReplayWinner": true,
+      "winnerSha": "87d2d94aa0568db36f423f9862e2885819851a2978bd64f6361601a4c8384097",
+      "outsideWrites": 0
+    },
+    {
+      "runKey": "C17-429e2773d47ca767",
+      "finalPhase": "ready",
+      "terminalReason": "accepted",
+      "firstDraftMs": 12061,
+      "totalMs": 20727,
+      "paidImageCalls": 0,
+      "settledImageMicros": 0,
+      "plannedSource": "op:remove-corner-mark",
+      "replayFastPathTaken": true,
+      "replayWorkerCalls": {
+        "main": 3,
+        "branch": 0
+      },
+      "deliveredEqualsReplayWinner": true,
+      "winnerSha": "a76bf9b66b38e6eb268ba8c7417a266850a8c7073c3378c9235917111ad2deee",
+      "outsideWrites": 0
+    }
+  ],
+  "note": "Live receipts do not expose fastPathTaken; it is shown by replaying the captured live program and matte through main and this branch, and the delivered result.png matches the replayed winner byte for byte."
+}
