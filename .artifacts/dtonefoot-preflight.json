@@ -1,0 +1,285 @@
+{
+  "status": "blocked",
+  "reason": "Corrected card requires zero multiSupportComponents on 92-vented; its specified tracer returns one on the native product mask.",
+  "baseline": "9726d017c52df4d6ce555ed023e3234048360f3c",
+  "scope": "Contract preflight only, not the full zero-dollar gate or an implemented product change.",
+  "paidCalls": 0,
+  "spentUsd": 0,
+  "tracedComponents": 2,
+  "results": [
+    {
+      "name": "smb/lockers/92-vented-single-tier-3wide-71368gy-u_f.jpg",
+      "width": 1000,
+      "height": 1000,
+      "sourceSha256": "a3a5e9c2538395d437f589abcc834ba4042699a4e1f0740ee4502bd4bae1682f",
+      "sourceRgbaSha256": "e385c64e7b16122be9f111850c7d27774d0898f7f1f5cb306406d72be3e0534c",
+      "maskSha256": "762051eb847ea1455d4d3680fbbf2515d722f699e503722a26cf08ed3a60fa83",
+      "maskSource": "buildTier0SceneModel.toPartAtlas.getMask(product,native-roi,full frame)",
+      "productReliable": true,
+      "traces": [
+        {
+          "id": 1,
+          "pixels": 410874,
+          "box": {
+            "x": 263,
+            "y": 22,
+            "width": 474,
+            "height": 958
+          },
+          "scale": 474,
+          "depth": 6,
+          "maxStep": 7,
+          "minWidth": 11,
+          "deepest": 979,
+          "raw": [
+            {
+              "start": 266,
+              "end": 277,
+              "bottom": 931
+            },
+            {
+              "start": 277,
+              "end": 349,
+              "bottom": 900
+            },
+            {
+              "start": 349,
+              "end": 367,
+              "bottom": 979
+            },
+            {
+              "start": 367,
+              "end": 465,
+              "bottom": 904
+            },
+            {
+              "start": 465,
+              "end": 497,
+              "bottom": 964
+            },
+            {
+              "start": 497,
+              "end": 592,
+              "bottom": 887
+            },
+            {
+              "start": 592,
+              "end": 624,
+              "bottom": 944
+            },
+            {
+              "start": 625,
+              "end": 641,
+              "bottom": 871
+            },
+            {
+              "start": 641,
+              "end": 656,
+              "bottom": 888
+            },
+            {
+              "start": 656,
+              "end": 716,
+              "bottom": 868
+            },
+            {
+              "start": 716,
+              "end": 737,
+              "bottom": 927
+            }
+          ],
+          "correctedCard": {
+            "kept": [
+              {
+                "start": 266,
+                "end": 277,
+                "bottom": 931
+              },
+              {
+                "start": 349,
+                "end": 367,
+                "bottom": 979
+              },
+              {
+                "start": 465,
+                "end": 497,
+                "bottom": 964
+              },
+              {
+                "start": 592,
+                "end": 624,
+                "bottom": 944
+              },
+              {
+                "start": 716,
+                "end": 737,
+                "bottom": 927
+              }
+            ],
+            "rejected": [
+              {
+                "start": 277,
+                "end": 349,
+                "bottom": 900
+              },
+              {
+                "start": 367,
+                "end": 465,
+                "bottom": 904
+              },
+              {
+                "start": 497,
+                "end": 592,
+                "bottom": 887
+              },
+              {
+                "start": 625,
+                "end": 641,
+                "bottom": 871
+              },
+              {
+                "start": 641,
+                "end": 656,
+                "bottom": 888
+              },
+              {
+                "start": 656,
+                "end": 716,
+                "bottom": 868
+              }
+            ],
+            "multiSupport": true
+          },
+          "plan": {
+            "kept": [
+              {
+                "start": 266,
+                "end": 277,
+                "bottom": 931
+              },
+              {
+                "start": 349,
+                "end": 367,
+                "bottom": 979
+              },
+              {
+                "start": 465,
+                "end": 497,
+                "bottom": 964
+              },
+              {
+                "start": 592,
+                "end": 624,
+                "bottom": 944
+              },
+              {
+                "start": 716,
+                "end": 737,
+                "bottom": 927
+              }
+            ],
+            "rejected": [
+              {
+                "start": 277,
+                "end": 349,
+                "bottom": 900
+              },
+              {
+                "start": 367,
+                "end": 465,
+                "bottom": 904
+              },
+              {
+                "start": 497,
+                "end": 592,
+                "bottom": 887
+              },
+              {
+                "start": 625,
+                "end": 641,
+                "bottom": 871
+              },
+              {
+                "start": 641,
+                "end": 656,
+                "bottom": 888
+              },
+              {
+                "start": 656,
+                "end": 716,
+                "bottom": 868
+              }
+            ],
+            "multiSupport": true
+          }
+        }
+      ],
+      "multiSupportComponents": 1,
+      "plannedMultiSupportComponents": 1
+    },
+    {
+      "name": "smb/lockers-1000/65-18-43361RO_f.jpg",
+      "width": 1000,
+      "height": 1000,
+      "sourceSha256": "c9545b3fa8b3f4ea914a905697d004aa6445316f78e74ef743f101c691db0215",
+      "sourceRgbaSha256": "b91aacd87630f5fec6b4e9b22fdd493c0a0cc44056a2aa4db7823c4b2a7ef2eb",
+      "maskSha256": "2ee2d3bf776030ea166642efa8d1eb1471efdc85f50579e1e464619385710d5e",
+      "maskSource": "buildTier0SceneModel.toPartAtlas.getMask(product,native-roi,full frame)",
+      "productReliable": true,
+      "traces": [
+        {
+          "id": 1,
+          "pixels": 568956,
+          "box": {
+            "x": 189,
+            "y": 13,
+            "width": 617,
+            "height": 965
+          },
+          "scale": 617,
+          "depth": 7,
+          "maxStep": 9,
+          "minWidth": 15,
+          "deepest": 977,
+          "raw": [
+            {
+              "start": 189,
+              "end": 805,
+              "bottom": 977
+            }
+          ],
+          "correctedCard": {
+            "kept": [
+              {
+                "start": 189,
+                "end": 805,
+                "bottom": 977
+              }
+            ],
+            "rejected": [],
+            "multiSupport": false
+          },
+          "plan": {
+            "kept": [
+              {
+                "start": 189,
+                "end": 805,
+                "bottom": 977
+              }
+            ],
+            "rejected": [],
+            "multiSupport": false
+          }
+        }
+      ],
+      "multiSupportComponents": 0,
+      "plannedMultiSupportComponents": 0
+    }
+  ],
+  "diagnosticScriptSha256": "aa5177b4a76b6145fcccfb4955f5f7fa9702bf60793eb64affb81827b013c689",
+  "command": "slot run --class test -- node node_modules/vite-node/vite-node.mjs --script .tmp/dtonefoot-preflight.ts",
+  "exitCode": 2,
+  "productionFilesChanged": 0,
+  "fullZeroDollarGatePassed": false,
+  "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/dtonefoot/"
+}
