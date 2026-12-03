@@ -2,6 +2,30 @@ import type { Size } from '@/lib/marketplace/types';
 import type { Layer, LayerProgram, MatteExpr, MatteWriteScope, PartAtlas, PartRef, PixelRect, Raster, ResolvedMatte, Source } from './layerProgramTypes';
 import { backdropBridgeWriteScope, isProtectedCornerMarkRef, protectedPartMask, collectMatteRefs, extractMatteCrop, matteWriteScope, projectWriteScope, resolveMatte } from './matteExpr';
 
+export interface BevelRimExclusion {
+  readonly personMask: Uint8Array | null;
+  readonly targetsPerson: (where: MatteExpr) => boolean;
+}
+
+/** Only donor removal before framing can widen a write scope with caller exclusions. */
+export function admitsDonorBevelRim(
+  source: Source, section: 'pre' | 'post', frame: unknown, exclusion?: BevelRimExclusion,
+): boolean {
+  return exclusion !== undefined && section === 'pre' && frame === null
+    && 'inpaint' in source && source.inpaint === 'donor';
+}
+
+/** Any covered native pixel remains excluded, including fractional projected coverage. */
+export function excludeBevelPerson(
+  allowed: Uint8Array, exclusion: BevelRimExclusion | undefined, where: MatteExpr,
+  working: Size, output: Size, roi: PixelRect,
+): Uint8Array {
+  if (!exclusion?.personMask || exclusion.targetsPerson(where)) return allowed;
+  const outsidePerson = exclusion.personMask.map(value => value > 0 ? 0 : 255);
+  const permission = projectWriteScope(outsidePerson, working, output, roi);
+  return allowed.map((value, i) => permission[i] === 255 ? value : 0);
+}
+
 /** A write can use at most the coverage admitted by every applicable scope. */
 export function limitWriteAlpha(alpha: Uint8Array, allowed: Uint8Array): Uint8Array {
   return alpha.map((value, i) => Math.min(value, allowed[i] ?? 0));

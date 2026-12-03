@@ -11,7 +11,7 @@ import { comparableProductFacts } from '@/lib/automation/generalImage/productRev
 import { layerSourceVerificationMatte, renderLayerSource, type CompositedLayerSource } from './layerSourceComposite';
 import { detectOpenBevelRim } from './bevelRimCleanup';
 import { computeRing, DEFAULT_MATTE_BAND_PX, projectWriteScope, resolveMatte } from '@/lib/automation/generalImage/matteExpr';
-import { admitBevelRim, constrainMatteWrites, groundedMarkWriteScope, protectedMarkWriteScope, limitWriteAlpha } from '@/lib/automation/generalImage/matteWriteScope';
+import { admitsDonorBevelRim, type BevelRimExclusion, admitBevelRim, constrainMatteWrites, groundedMarkWriteScope, protectedMarkWriteScope, limitWriteAlpha } from '@/lib/automation/generalImage/matteWriteScope';
 import type { Size } from '@/lib/marketplace/types';
 import type {
   CandidateLabel,
@@ -481,6 +481,8 @@ export interface RunLayerCompetitionInput {
   /** When true, return the physical leader plus pending `finalists` without invoking `rankCandidates`. */
   readonly deferRanking?: boolean;
   readonly personMask?: Uint8Array | null;
+  readonly bevelRimExclusion?: BevelRimExclusion;
+  readonly section?: 'pre' | 'post';
   readonly targetsPerson?: boolean;
   readonly userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Readonly<{ width: number; height: number }> }> | null;
   readonly writeLimit?: (source: Source) => Uint8Array | undefined;
@@ -551,8 +553,8 @@ async function renderCompetingSources(
         let matte = removal?.matte ?? input.matte;
         if (scope && stage) matte = { ...matte, alpha: limitWriteAlpha(matte.alpha, scope(stage.grid, matte.roi)) };
         const structural = 'fill' in proposal.source && isStructuralRemovalFill(proposal.source.fill);
-        if (removal && limit && stage && !stage.frame?.nativeExpansion && matte.edge === 'open' && !structural
-          && classifyCompetitionKind(proposal.source) === 'removal') {
+        if (removal && limit && stage && matte.edge === 'open'
+          && admitsDonorBevelRim(proposal.source, input.section ?? 'pre', stage.frame, input.bevelRimExclusion)) {
           const bevel = detectOpenBevelRim(rgbCrop, matte.alpha, matte.band);
           if (bevel) {
             let exclusions = input.writeLimit?.(proposal.source) ?? new Uint8Array(limit.length).fill(255);
@@ -566,8 +568,8 @@ async function renderCompetingSources(
               exclusions = limitWriteAlpha(exclusions, projectWriteScope(user.alpha, user.size, input.baseRaster, matte.roi)
                 .map(value => value === 255 ? 255 : 0));
             }
-            if (input.personMask && !input.targetsPerson) {
-              exclusions = exclusions.map((value, i) => sampleResolvedMatteBuffer(input.personMask!, input.matte.roi,
+            if (input.bevelRimExclusion?.personMask && !input.bevelRimExclusion.targetsPerson(input.layer.where)) {
+              exclusions = exclusions.map((value, i) => sampleResolvedMatteBuffer(input.bevelRimExclusion!.personMask!, input.matte.roi,
                 matte.roi.x + i % matte.roi.width, matte.roi.y + Math.floor(i / matte.roi.width),
                 input.baseRaster.width, input.baseRaster.height) > 0 ? 0 : value);
             }

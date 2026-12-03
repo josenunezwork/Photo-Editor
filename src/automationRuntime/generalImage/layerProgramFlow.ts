@@ -746,6 +746,25 @@ function resolveEffectivePersonMask(
   return union;
 }
 
+export function resolveBevelRimExclusion(
+  program: LayerProgram, scene: LayerProgramWireScene, atlas: PartAtlas,
+  basePersonMask?: Uint8Array | null, resolveDynamicPersonMask?: () => Uint8Array | null,
+) {
+  const ids = new Set<string>(scene.parts.filter(part => part.kind === 'person').map(part => part.id));
+  const picks = new Set<number>(scene.parts
+    .filter((part): part is typeof part & { readonly pick: number } => part.kind === 'person' && part.pick !== undefined)
+    .map(part => part.pick));
+  for (const query of program.queries) {
+    if (query.query.kind === 'auto-people') ids.add(query.id);
+  }
+  return {
+    personMask: resolveEffectivePersonMask(program, scene, atlas, basePersonMask, resolveDynamicPersonMask),
+    targetsPerson: (where: MatteExpr) => matteExprTargetsPerson(where, ids, picks),
+    ids,
+    picks,
+  };
+}
+
 function resolveVerificationMattes(
   program: LayerProgram,
   layers: readonly import('@/lib/automation/generalImage/layerProgramTypes').Layer[],
@@ -2245,26 +2264,14 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         && ![...activeProgram.pre, ...activeProgram.post].some(layer => layer.kind === 'patch' && 'generative' in layer.source);
       const hasEligiblePreCompete = activeProgram.pre.some(isCompeteEligibleLayer);
       const hasEligiblePostCompete = activeProgram.post.some(isCompeteEligibleLayer);
+      let bevelRimExclusion = null as ReturnType<typeof resolveBevelRimExclusion> | null;
+      const getBevelRimExclusion = () => bevelRimExclusion ??= resolveBevelRimExclusion(
+        activeProgram, scene, atlas, personMask, input.resolvePersonMask,
+      );
       if (hasEligiblePreCompete || hasEligiblePostCompete) {
         onPhase?.('experimenting', COPY.renderingStatus);
-        const effectivePersonMaskForCompete = resolveEffectivePersonMask(
-          activeProgram,
-          scene,
-          atlas,
-          personMask,
-          input.resolvePersonMask,
-        );
-        const personPartIdsForCompete = new Set<string>(
-          scene.parts.filter(part => part.kind === 'person').map(part => part.id),
-        );
-        const personPicksForCompete = new Set<number>(
-          scene.parts
-            .filter((part): part is typeof part & { readonly pick: number } => part.kind === 'person' && part.pick !== undefined)
-            .map(part => part.pick),
-        );
-        for (const q of activeProgram.queries) {
-          if (q.query.kind === 'auto-people') personPartIdsForCompete.add(q.id);
-        }
+        const { personMask: effectivePersonMaskForCompete, ids: personPartIdsForCompete,
+          picks: personPicksForCompete } = getBevelRimExclusion();
 
         const runCompetitionSection = async (
           section: 'pre' | 'post',
@@ -2384,6 +2391,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                     deferRanking: defer,
                     personMask: sectionPersonMask && sectionPersonMask.length === base.width * base.height ? sectionPersonMask : null,
                     targetsPerson: matteExprTargetsPerson(layer.where, personPartIdsForCompete, personPicksForCompete),
+                    bevelRimExclusion: section === 'pre' ? getBevelRimExclusion() : undefined,
                     userPermissionMask: sectionPermissionMask,
                     writeLimit,
                     localRemovalScope,
@@ -2509,6 +2517,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             if (hasLaterCompete) {
               try {
                 const stepExec = await executeLayerProgram({
+                  bevelRimExclusion: section === 'pre' ? getBevelRimExclusion() : undefined,
                   program: section === 'pre'
                     ? Object.freeze({ ...activeProgram, pre: Object.freeze([...prefixLayers]), reframe: null, post: Object.freeze([]) })
                     : Object.freeze({ ...activeProgram, pre: Object.freeze([]), reframe: null, post: Object.freeze([...prefixLayers]) }),
@@ -2562,6 +2571,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           if (activeProgram.reframe !== null || (activeProgram.pre.length > 0 && !hasEligiblePreCompete)) {
             try {
               const preReframeExec = await executeLayerProgram({
+                bevelRimExclusion: getBevelRimExclusion(),
                 program: Object.freeze({ ...activeProgram, post: Object.freeze([]) }),
                 atlas,
                 cache,
@@ -2614,6 +2624,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       } else {
         try {
           execution = await executeLayerProgram({
+            bevelRimExclusion: getBevelRimExclusion(),
             program: activeProgram,
             atlas,
             // An unreviewed paid render must not seed the session layer cache.
@@ -3086,6 +3097,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             let variant: LayerProgramExecutionResult;
             try {
               variant = await executeLayerProgram({
+                bevelRimExclusion: getBevelRimExclusion(),
                 program: variantProgram, atlas, cache: variantCache, target: 'preview', cacheOnly: true,
                 cacheOnlyRecolorLayerId: cached ? undefined : layerId,
                 replaySuffixAfter: replaySuffix ? layerId : undefined,
@@ -3161,6 +3173,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
               let nextBase: Raster | null = null;
               try {
                 const prefixExec = await executeLayerProgram({
+                  bevelRimExclusion: getBevelRimExclusion(),
                   program: prefixProgram,
                   atlas,
                   cache,
@@ -3249,6 +3262,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             if (reRenderHalted) return reRenderHalted;
             try {
               const rankedExecution = await executeLayerProgram({
+                bevelRimExclusion: getBevelRimExclusion(),
                 program: activeProgram,
                 atlas,
                 cache,

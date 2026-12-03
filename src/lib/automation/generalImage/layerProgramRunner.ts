@@ -37,7 +37,7 @@ import { copyLayerEdgeReplay, decontaminateMatteRim } from './matteEdge';
 import { physicalRecolorSettings, physicalRecolorWriteScope, resolveProgramRecolorTargets } from './recolorLayer';
 import type { RecolorTarget } from './targetColorResolver';
 import { collectMatteRefs, computeRing, DEFAULT_MATTE_BAND_PX, extractMatteCrop, matteWriteScope, projectWriteScope, resolveGroundedMark } from './matteExpr';
-import { admitBevelRim, projectBevelRimToNative, admitsSoftWithin, conservativeWritePermission, constrainMatteWrites, exactMatteScope, layerWriteScope, limitWriteAlpha, paidMarkWriteScope } from './matteWriteScope';
+import { admitsDonorBevelRim, excludeBevelPerson, type BevelRimExclusion, admitBevelRim, projectBevelRimToNative, admitsSoftWithin, conservativeWritePermission, constrainMatteWrites, exactMatteScope, layerWriteScope, limitWriteAlpha, paidMarkWriteScope } from './matteWriteScope';
 import { canSnapRetainedMask } from './nativeMaskReplay';
 import { isRemovalRequest } from './removalRequest';
 import { hasMeasuredMarkCollar, limitMarkCollar, resolveLayerMatte } from './markCollarRepair';
@@ -389,6 +389,7 @@ export function reframeLayerProgramPermission(
 }
 
 export interface ExecuteLayerProgramInput extends LayerProgramRunnerDeps {
+  readonly bevelRimExclusion?: BevelRimExclusion;
   readonly program: LayerProgram;
   readonly atlas: PartAtlas;
   readonly cache: LayerRenderCache;
@@ -1208,6 +1209,7 @@ export function resolveNativeLayerRoi(
   writePermission: LayerProgramRunnerDeps['userPermissionMask'], permission: LayerProgramRunnerDeps['userPermissionMask'],
   goal: string | undefined,
   workingBevel?: WorkingBevelRim | null,
+  bevelRimExclusion?: BevelRimExclusion,
 ): ResolvedMatte | null {
   if (program.reframe || hasMeasuredMarkCollar(layer) || layer.over !== undefined
     || !('part' in layer.where || 'pick' in layer.where) || !atlas.getPartMeta?.(layer.where)?.nativeMarkGrounded
@@ -1228,6 +1230,7 @@ export function resolveNativeLayerRoi(
     let exclusions = bounds?.('native-roi', resolved.roi) ?? new Uint8Array(allowed.length).fill(255);
     if (permission) exclusions = limitWriteAlpha(exclusions,
       projectWriteScope(permission.alpha, permission.size, atlas.nativeSize, resolved.roi).map(value => value === 255 ? 255 : 0));
+    exclusions = excludeBevelPerson(exclusions, bevelRimExclusion, layer.where, atlas.workingSize, atlas.nativeSize, resolved.roi);
     return expandNativeBevelMatte({ ...resolved, alpha: limitWriteAlpha(resolved.alpha, allowed) }, workingBevel, atlas.nativeSize, exclusions, resolved.alpha);
   }
   const alpha = limitWriteAlpha(resolved.alpha, allowed);
@@ -1570,10 +1573,12 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         : permittedMatte;
       let workingBevel: WorkingBevelRim | null = null;
       const bevelScope = markTarget && layer.kind === 'patch' && !paidScope && !generative && !structural
-        && !extension && !frame?.nativeExpansion && !measuredCollar && effectiveMatte.edge === 'open'
+        && !extension && !measuredCollar && effectiveMatte.edge === 'open'
+        && admitsDonorBevelRim(layer.source, section, frame, input.bevelRimExclusion)
         ? layerWriteScope(program, layer, matte, sectionAtlas, writePermission, markTarget, { includeMark: false }) : undefined;
       if (markTarget && layer.kind === 'patch' && writeLimit && !paidScope && !generative && !structural
-        && !extension && !frame?.nativeExpansion && !measuredCollar && effectiveMatte.edge === 'open'
+        && !extension && !measuredCollar && effectiveMatte.edge === 'open'
+        && admitsDonorBevelRim(layer.source, section, frame, input.bevelRimExclusion)
         && (matteGrid === 'working' || section === 'pre' && traces.length === 0)) {
         const workingRaster = matteGrid === 'working' ? current : input.workingSource;
         const onWorkingGrid = workingRaster.width === sectionAtlas.workingSize.width
@@ -1605,6 +1610,8 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
             exclusions = limitWriteAlpha(exclusions, permittedMatte.alpha.map(value => value > 0 ? 255 : 0));
           }
           if (surface) exclusions = excludeContinuousSurface(exclusions, effectiveMatte.roi, current, surface);
+          exclusions = excludeBevelPerson(exclusions, input.bevelRimExclusion, layer.where,
+            sectionAtlas.workingSize, current, effectiveMatte.roi);
           const expanded = admitBevelRim(writeLimit, projected, matte.alpha, effectiveMatte.band, exclusions);
           if (expanded !== writeLimit) {
             workingBevel = { roi: workingMatte.roi, workingSize: { width: workingRaster.width, height: workingRaster.height },
@@ -1674,7 +1681,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         if (nativeUser) allowed = limitWriteAlpha(allowed,
           projectWriteScope(nativeUser.alpha, nativeUser.size, output, roi).map(value => value === 255 ? 255 : 0));
         if (protectedProduct) allowed = limitWriteAlpha(allowed, protectedProduct.writeLimit(roi, output));
-        return allowed;
+        return excludeBevelPerson(allowed, input.bevelRimExclusion, layer.where, atlas.workingSize, output, roi);
       };
       const retainedBevelFor = (alpha: Uint8Array): WorkingBevelRim | null => {
         if (!workingBevel) return null;
@@ -1792,7 +1799,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       let native: NativeLayerRoi | undefined;
       if (!cached && !input.cacheOnly && target === 'preview' && section === 'pre' && traces.length === 0
         && layer.kind === 'patch' && !protectedProduct && (input.nativeSource || input.readNativeRoi)) {
-        const resolved = resolveNativeLayerRoi(program, layer, sectionAtlas, resolveMatte, writePermission, permission, input.goal, workingBevel);
+        const resolved = resolveNativeLayerRoi(program, layer, sectionAtlas, resolveMatte, writePermission, permission, input.goal, workingBevel, input.bevelRimExclusion);
         native = (resolved && await readNativeLayerRoi(resolved, sectionAtlas.nativeSize, input.nativeSource, input.readNativeRoi, sectionAtlas.workingSize)) ?? undefined;
         if (native) {
           const key = await computeRasterDigest(native.window);

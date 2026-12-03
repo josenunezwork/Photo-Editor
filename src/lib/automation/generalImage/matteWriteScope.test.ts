@@ -11,7 +11,7 @@ import type {
 } from './layerProgramTypes';
 import { markCollarProtectedParts } from './markCollarRepair';
 import { projectWriteScope } from './matteExpr';
-import { admitBevelRim, projectBevelRimToNative, layerWriteScope, paidMarkWriteScope, protectedMarkWriteScope, reliableEdgeProtectedMask } from './matteWriteScope';
+import { excludeBevelPerson, admitsDonorBevelRim, admitBevelRim, projectBevelRimToNative, layerWriteScope, paidMarkWriteScope, protectedMarkWriteScope, reliableEdgeProtectedMask } from './matteWriteScope';
 
 interface SyntheticPart {
   readonly id: string;
@@ -485,4 +485,21 @@ describe('proven bevel write admission', () => {
       expect(pixelAt(beforePaid(grid, roi), roi, scale, scale)).toBe(255);
     }
   });
+});
+
+
+it('excludes every native pixel that overlaps a caller person at fractional scale', () => {
+  const exclusion = { personMask: new Uint8Array([255, 0]), targetsPerson: () => false };
+  const allowed = new Uint8Array([255, 255, 255]);
+  expect(excludeBevelPerson(allowed, exclusion, { part: 'mark' }, { width: 2, height: 1 },
+    { width: 3, height: 1 }, { x: 0, y: 0, width: 3, height: 1 })).toEqual(new Uint8Array([0, 0, 255]));
+});
+
+it('admits only explicit donor pre-frame exclusions', () => {
+  const context = { personMask: null, targetsPerson: () => false };
+  expect(admitsDonorBevelRim({ inpaint: 'donor' }, 'pre', null, context)).toBe(true);
+  expect(admitsDonorBevelRim({ inpaint: 'donor' }, 'pre', null)).toBe(false);
+  expect(admitsDonorBevelRim({ inpaint: 'donor' }, 'post', null, context)).toBe(false);
+  expect(admitsDonorBevelRim({ inpaint: 'donor' }, 'pre', {}, context)).toBe(false);
+  expect(admitsDonorBevelRim({ fill: 'match-ring' }, 'pre', null, context)).toBe(false);
 });

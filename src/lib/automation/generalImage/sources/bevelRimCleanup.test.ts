@@ -1,16 +1,44 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { computeRing, DEFAULT_MATTE_BAND_PX } from '@/lib/automation/generalImage/matteExpr';
 import type { ResolvedMatte, RgbCrop, RunSourceFn } from '@/lib/automation/generalImage/layerProgramTypes';
 import { applyRetainedMaskedPatch } from '@/lib/automation/generalImage/operationPlanRunner';
 import { detectOpenBevelRim } from './bevelRimCleanup';
 import { runLayerCompetition } from './compete';
-import { executeLayerProgram, createLayerRenderCache, computeMatteDigest, computeLayerHash, computeRasterDigest } from '@/lib/automation/generalImage/layerProgramRunner';
+import { executeLayerProgram, applyLayerPhotoResize, resolveNativeLayerRoi, createLayerRenderCache, computeMatteDigest, computeLayerHash, computeRasterDigest } from '@/lib/automation/generalImage/layerProgramRunner';
+import * as writeScopes from '@/lib/automation/generalImage/matteWriteScope';
+import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
+import { resolveBevelRimExclusion } from '@/automationRuntime/generalImage/layerProgramFlow';
+import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
+import { generalImageTestTurn } from '@/test/generalImageModelFixture';
+import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import type { GeneralImageAsset, GeneralImageCanvasPort, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import { parseLayer, parseGeneralImageLayerProgramReply, type LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramContract';
 import { layerWriteScope, limitWriteAlpha, constrainMatteWrites } from '@/lib/automation/generalImage/matteWriteScope';
 import { projectWriteScope } from '@/lib/automation/generalImage/matteExpr';
 import type { LayerProgram, PartAtlas, Raster, ResolveMatteFn } from '@/lib/automation/generalImage/layerProgramTypes';
-import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from '@/lib/automation/generalImage/layerProgramKeep';
+import { buildLayerProgramOperationRaster, renderNativeLayerProgramPublication, renderLayerProgramPublication } from '@/lib/automation/generalImage/layerProgramKeep';
+import { inpaintSourcePlugin } from './inpaintSource';
 import { SourceUnavailableError } from './types';
 import { renderLayerSource } from './layerSourceComposite';
+
+const reach: Record<string, number> = {};
+beforeEach(() => {
+  for (const key of Object.keys(reach)) delete reach[key];
+  const admit = writeScopes.admitBevelRim;
+  const exclude = writeScopes.excludeBevelPerson;
+  const count = () => {
+    const stack = new Error().stack ?? '';
+    for (const name of ['renderNext', 'runLayerList', 'resolveNativeLayerRoi', 'nativeBevelExclusions', 'resolveNativeMatte']) {
+      if (stack.includes(name)) reach[name] = (reach[name] ?? 0) + 1;
+    }
+  };
+  vi.spyOn(writeScopes, 'admitBevelRim').mockImplementation((...args) => { count(); return admit(...args); });
+  vi.spyOn(writeScopes, 'excludeBevelPerson').mockImplementation((...args) => { count(); return exclude(...args); });
+});
+afterEach(() => {
+  console.log(JSON.stringify({ bevelPathReach: reach }));
+  vi.restoreAllMocks();
+});
 
 function makeRibbedStickerScene(options: {
   readonly withSticker: boolean;
@@ -196,7 +224,7 @@ function makeBevelWriteFixture() {
 
 it('admits the detected local rim through competition and native Keep without crossing exclusions', async () => {
   const { crop, matte, bevel, excluded, nativeSize, atlas, layer, program, limit, narrowed, solver } = makeBevelWriteFixture();
-  const result = await runLayerCompetition({ layer, intent: 'Remove the sticker.', baseRaster: crop, matte, sharePreviews: false,
+  const result = await runLayerCompetition({ bevelRimExclusion: { personMask: null, targetsPerson: () => false }, layer, intent: 'Remove the sticker.', baseRaster: crop, matte, sharePreviews: false,
     stage: { atlas, grid: 'working', frame: null, where: layer.where }, runSource: solver,
     proposals: [{ id: 'donor', label: 'A', source: layer.source, detail: 'none', sourceKind: 'inpaint:donor', rationale: 'baseline' }],
     localRemovalScope: () => ({ matte: narrowed, limit }),
@@ -230,7 +258,7 @@ it('admits the detected local rim through competition and native Keep without cr
     return { ...matte, roi, alpha, band: computeRing(alpha, roi.width, roi.height, DEFAULT_MATTE_BAND_PX * 3) };
   };
   for (const cached of [false, true]) {
-    const execution = await executeLayerProgram({ program, atlas, target: 'preview', workingSource: crop,
+    const execution = await executeLayerProgram({ bevelRimExclusion: { personMask: null, targetsPerson: () => false }, program, atlas, target: 'preview', workingSource: crop,
       cache: cached ? cache : createLayerRenderCache(), runSource: solver,
       resolveMatte: resolve });
     expect(execution.cacheHits).toBe(cached ? 1 : 0);
@@ -256,7 +284,7 @@ it('admits the detected local rim through competition and native Keep without cr
     };
     const replayCache = createLayerRenderCache();
     for (const cached of [false, true]) {
-      const execution = await executeLayerProgram({ program, atlas, target: 'preview', workingSource: crop,
+      const execution = await executeLayerProgram({ bevelRimExclusion: { personMask: null, targetsPerson: () => false }, program, atlas, target: 'preview', workingSource: crop,
         cache: replayCache, runSource: specialized, resolveMatte: resolve });
       expect(execution.cacheHits).toBe(cached ? 1 : 0);
       const patch = execution.retainedPatches[0]!;
@@ -276,7 +304,7 @@ it('admits the detected local rim through competition and native Keep without cr
       if (!fallback) expect(resolved.edge).toBeUndefined();
     }
   }
-  const cold = await executeLayerProgram({ program, atlas, target: 'native-keep', workingSource: crop,
+  const cold = await executeLayerProgram({ bevelRimExclusion: { personMask: null, targetsPerson: () => false }, program, atlas, target: 'native-keep', workingSource: crop,
     nativeSource: native, cache: createLayerRenderCache(), runSource: solver, resolveMatte: resolve });
   let coldProtectedWrites = 0, coldRimWrites = 0;
   for (let y = 0; y < native.height; y++) for (let x = 0; x < native.width; x++) {
@@ -298,7 +326,7 @@ it('admits the detected local rim through competition and native Keep without cr
     const bound = layerWriteScope(program, layer, controlled, atlas, undefined, layer.where)!('working', matte.roi);
     const narrowedControl = { ...controlled, alpha: limitWriteAlpha(controlled.alpha, bound) };
     const generic = layerWriteScope(program, layer, controlled, atlas)?.('working', matte.roi);
-    const result = await runLayerCompetition({ layer, intent: 'Remove the sticker.', baseRaster: scene.crop,
+    const result = await runLayerCompetition({ bevelRimExclusion: { personMask: null, targetsPerson: () => false }, layer, intent: 'Remove the sticker.', baseRaster: scene.crop,
       matte: controlled, sharePreviews: false, stage: { atlas, grid: 'working', frame: null, where: layer.where },
       proposals: [{ id: 'donor', label: 'A', source: layer.source, detail: 'none', sourceKind: 'inpaint:donor', rationale: 'control' }],
       runSource: solver, localRemovalScope: () => ({ matte: narrowedControl, limit: bound }), writeLimit: () => generic });
@@ -321,7 +349,7 @@ it('preserves a caller person mask when executing a cached removal competition w
   expect(protectedCell).toBeGreaterThanOrEqual(0);
   const personMask = new Uint8Array(matte.alpha.length);
   personMask[protectedCell] = 255;
-  const personCandidate = (await runLayerCompetition({ layer, intent: 'Remove the sticker.', baseRaster: crop,
+  const personCandidate = (await runLayerCompetition({ bevelRimExclusion: { personMask, targetsPerson: () => false }, layer, intent: 'Remove the sticker.', baseRaster: crop,
     matte, sharePreviews: false, stage: { atlas, grid: 'working', frame: null, where: layer.where },
     proposals: [{ id: 'donor', label: 'A', source: layer.source, detail: 'none', sourceKind: 'inpaint:donor', rationale: 'person exclusion' }],
     runSource: solver, personMask, targetsPerson: false,
@@ -331,10 +359,178 @@ it('preserves a caller person mask when executing a cached removal competition w
   personCache.set(await computeRasterDigest(crop), computeLayerHash(layer,
     await computeMatteDigest(personCandidate.writeScope.matte, personCandidate.writeScope.limit), 'preview'),
   { raster: personCandidate.raster, patch: personCandidate.crop, patchAlpha: personCandidate.alpha });
-  const personExecution = await executeLayerProgram({ program, atlas, target: 'preview', workingSource: crop,
+  const personExecution = await executeLayerProgram({ bevelRimExclusion: { personMask, targetsPerson: () => false }, program, atlas, target: 'preview', workingSource: crop,
     cache: personCache, runSource: solver, resolveMatte: () => matte });
   console.log(JSON.stringify({ path: 'caller person mask through competition cache', protectedCell,
     cacheHits: personExecution.cacheHits, before: crop.data[protectedCell * 4], after: personExecution.raster.data[protectedCell * 4] }));
   expect(personExecution.raster.data[protectedCell * 4]).toBe(crop.data[protectedCell * 4]);
+  expect(personExecution.cacheHits).toBe(1);
+  const cold = await executeLayerProgram({ program, atlas, target: 'preview', workingSource: crop,
+    cache: createLayerRenderCache(), runSource: solver, resolveMatte: () => matte,
+    bevelRimExclusion: { personMask, targetsPerson: () => false } });
+  expect(cold.raster.data).toEqual(personExecution.raster.data);
 
+});
+
+
+it('preserves the caller person on native Keep, cold native, native replay and defensive native-window exclusions', async () => {
+  const { crop, matte, excluded, atlas, layer, program, nativeSize, solver } = makeBevelWriteFixture();
+  const detected = detectOpenBevelRim(crop, matte.alpha, matte.band)!;
+  const personMask = detected.map((value, i) => value && !matte.alpha[i] && !excluded[i] ? 255 : 0);
+  // Protect only one side so positive rim admission still exercises every native boundary.
+  for (let i = 0; i < personMask.length; i++) if (i % crop.width > 20) personMask[i] = 0;
+  const nativePerson = projectWriteScope(personMask, crop, nativeSize, { x: 0, y: 0, ...nativeSize });
+  const native: Raster = { ...nativeSize, data: new Uint8Array(nativeSize.width * nativeSize.height * 4) };
+  for (let y = 0; y < native.height; y++) for (let x = 0; x < native.width; x++) {
+    const p = (Math.floor(y / 3) * crop.width + Math.floor(x / 3)) * 4;
+    native.data.set(crop.data.subarray(p, p + 4), (y * native.width + x) * 4);
+  }
+  const resolve: ResolveMatteFn = (_where, _protect, _atlas, grid) => {
+    if (grid === 'working') return matte;
+    const roi = { x: 0, y: 0, ...nativeSize };
+    const alpha = projectWriteScope(matte.alpha, crop, nativeSize, roi);
+    return { ...matte, roi, alpha, band: computeRing(alpha, roi.width, roi.height, DEFAULT_MATTE_BAND_PX * 3) };
+  };
+  const exclusion = { personMask, targetsPerson: () => false };
+  const check = (after: Raster, path: string) => {
+    let changed = 0;
+    for (let i = 0; i < nativePerson.length; i++) if (nativePerson[i] && native.data[i * 4] !== after.data[i * 4]) changed++;
+    console.log(JSON.stringify({ path, protectedPixels: nativePerson.filter(Boolean).length, changed }));
+    expect.soft(changed).toBe(0);
+  };
+  const cold = await executeLayerProgram({ program, atlas, target: 'native-keep', workingSource: crop,
+    nativeSource: native, cache: createLayerRenderCache(), runSource: solver, resolveMatte: resolve, bevelRimExclusion: exclusion });
+  check(cold.raster, 'cold native person');
+  for (const replay of [false, true]) {
+    const cache = createLayerRenderCache();
+    const runSource: RunSourceFn = async (...args) => ({ ...await solver(...args), ...(replay ? { deviceDonorReplay: true } : {}) });
+    for (const cached of [false, true]) {
+      const result = await executeLayerProgram({ program, atlas, target: 'preview', workingSource: crop,
+        cache, runSource, resolveMatte: resolve, bevelRimExclusion: exclusion });
+      expect(result.cacheHits).toBe(cached ? 1 : 0);
+      const patch = result.retainedPatches[0]!;
+      if (replay) {
+        const descriptor = patch.nativeReplay;
+        if (descriptor?.kind !== 'device-donor') throw new Error('Missing donor replay');
+        const resolved = descriptor.resolveNativeMatte!(nativeSize)!;
+        const bound = patch.nativeWriteLimit!(resolved.roi, native);
+        let protectedAdmission = 0;
+        for (let i = 0; i < nativePerson.length; i++) if (nativePerson[i] && (resolved.alpha[i] || bound[i])) protectedAdmission++;
+        console.log(JSON.stringify({ path: 'bound donor native person', cached, protectedAdmission }));
+        expect.soft(protectedAdmission).toBe(0);
+      } else {
+        const kept = renderLayerProgramPublication(native, buildLayerProgramOperationRaster(result).programSteps!).after;
+        check(kept, `native person cache ${cached}`);
+        // Compare the protected pixels exactly; interpolation elsewhere belongs to the retained-patch renderer.
+        for (let i = 0; i < nativePerson.length; i++) if (nativePerson[i]) expect(kept.data[i * 4]).toBe(cold.raster.data[i * 4]);
+      }
+    }
+  }
+  const groundedAtlas: PartAtlas = { ...atlas, getPartMeta: ref => 'part' in ref && ref.part === 'mark'
+    ? { id: 'mark', kind: 'mark', nativeMarkGrounded: true, label: 'Mark', box: { left: 0, top: 0, right: 10000, bottom: 10000 }, coverage: 0.5, dominantRgb: [171, 171, 171], reliable: true } : null };
+  const window = await executeLayerProgram({ program, atlas: groundedAtlas, target: 'preview', workingSource: crop,
+    nativeSource: native, cache: createLayerRenderCache(), runSource: solver, resolveMatte: resolve, bevelRimExclusion: exclusion });
+  const keptWindow = renderLayerProgramPublication(native, buildLayerProgramOperationRaster(window).programSteps!).after;
+  check(keptWindow, 'donor preview with native source falls back to retained patch');
+  const deviceSource: RunSourceFn = (source, image, alpha, ring, stage) =>
+    inpaintSourcePlugin.execute(source, image, alpha, ring, { fullPhoto: stage?.raster });
+  const devicePreview = await executeLayerProgram({ program, atlas, target: 'preview', workingSource: crop,
+    cache: createLayerRenderCache(), runSource: deviceSource, resolveMatte: resolve, bevelRimExclusion: exclusion });
+  const deviceKeep = await renderNativeLayerProgramPublication(native,
+    buildLayerProgramOperationRaster(devicePreview).programSteps!, AbortSignal.timeout(30_000));
+  const deviceCold = await executeLayerProgram({ program, atlas, target: 'native-keep', workingSource: crop,
+    nativeSource: native, cache: createLayerRenderCache(), runSource: deviceSource, resolveMatte: resolve, bevelRimExclusion: exclusion });
+  check(deviceKeep.after, 'production device donor native Keep');
+  check(deviceCold.raster, 'production device donor cold native');
+  let nativeDifferences = 0;
+  for (let i = 0; i < native.data.length; i++) if (deviceKeep.after.data[i] !== deviceCold.raster.data[i]) nativeDifferences++;
+  console.log(JSON.stringify({ path: 'production device native parity', nativeDifferences }));
+  expect(nativeDifferences).toBe(0);
+  // Donor sources cannot execute native windows; exercise the defensive helper explicitly.
+  const windowMatte = resolveNativeLayerRoi(program, { ...layer, source: { op: 'remove-mark', params: {} } }, groundedAtlas,
+    resolve, undefined, undefined, undefined, { rim: detected, roi: matte.roi, workingSize: crop }, exclusion)!;
+  expect(windowMatte).not.toBeNull();
+  for (let i = 0; i < nativePerson.length; i++) if (nativePerson[i]) expect(windowMatte.alpha[i]).toBe(0);
+  for (const path of ['runLayerList', 'resolveNativeLayerRoi', 'nativeBevelExclusions', 'resolveNativeMatte']) expect(reach[path]).toBeGreaterThan(0);
+});
+
+it.each(['no-context', 'fill', 'post', 'post-prefix'] as const)('keeps main write limits and bytes for %s', async control => {
+  const { crop, matte, atlas, layer, program, limit, narrowed, solver } = makeBevelWriteFixture();
+  const controlledLayer = control === 'fill' ? { ...layer, source: { fill: 'match-ring' as const } } : layer;
+  const post = control === 'post' || control === 'post-prefix';
+  const frame = control === 'post' ? applyLayerPhotoResize(crop, crop, crop)!.frame : null;
+  const controlledProgram: LayerProgram = { ...program, pre: post ? [] : [controlledLayer], post: post ? [controlledLayer] : [],
+    reframe: frame ? { kind: 'frame', width: crop.width, height: crop.height, square: false, margin: null, marginPixels: null, padding: 'transparent' } : null };
+  const context = control === 'no-context' ? undefined : { personMask: null, targetsPerson: () => false };
+  const result = await runLayerCompetition({ layer: controlledLayer, section: post ? 'post' : 'pre',
+    bevelRimExclusion: context, intent: 'Remove the sticker.', baseRaster: crop, matte, sharePreviews: false,
+    stage: { atlas, grid: 'working', frame, where: layer.where }, runSource: solver,
+    proposals: [{ id: 'control', label: 'A', source: controlledLayer.source, detail: 'none',
+      sourceKind: control === 'fill' ? 'fill:match-ring' : 'inpaint:donor', rationale: 'control' }],
+    localRemovalScope: () => ({ matte: narrowed, limit }), writeLimit: () => undefined });
+  const raw = await renderLayerSource(controlledLayer.source, crop, narrowed,
+    { raster: crop, atlas, grid: 'working', frame: null, where: layer.where }, solver, crop, 'none');
+  const baseline = constrainMatteWrites(crop, raw.raster, matte.roi, limit, true);
+  expect.soft(result!.candidates[0]!.writeScope.limit).toEqual(limit);
+  expect.soft(result!.candidates[0]!.raster.data).toEqual(baseline.data);
+  const executed = await executeLayerProgram({ program: controlledProgram, atlas, target: 'preview', workingSource: crop,
+    cache: createLayerRenderCache(), runSource: solver, retainedReframe: () => frame!, resolveMatte: () => matte, bevelRimExclusion: context });
+  const withoutContext = await executeLayerProgram({ program: controlledProgram, atlas, target: 'preview', workingSource: crop,
+    cache: createLayerRenderCache(), runSource: solver, retainedReframe: () => frame!, resolveMatte: () => matte });
+  expect(executed.raster.data).toEqual(withoutContext.raster.data);
+  if (control !== 'fill') expect(executed.raster.data).toEqual(baseline.data);
+});
+
+
+it('retains an auto-people-only exclusion through Ask preview and program steering', async () => {
+  const { crop, matte, atlas: originalAtlas, layer, solver } = makeBevelWriteFixture();
+  const personMask = new Uint8Array(matte.alpha.length);
+  const protectedCell = 1523;
+  personMask[protectedCell] = 255;
+  const atlas: PartAtlas = { ...originalAtlas, nativeSize: crop,
+    listParts: () => [...originalAtlas.listParts(), 'people-query'],
+    getMask: (ref, grid, roi) => 'part' in ref && ref.part === 'people-query'
+      ? projectWriteScope(personMask, crop, crop, roi ?? matte.roi) : originalAtlas.getMask(ref, grid, roi) };
+  const wire: LayerProgramWireScene = { native: crop, working: crop, backdrop: 'plain', subject: matte.roi,
+    tilt: null, corners: [], logoReference: false, upscale: false, inpaintDonorAvailable: true,
+    parts: [{ id: 'mark', pick: 1, kind: 'mark', label: 'Sticker', reliable: true, box: { left: 0, top: 0, right: 10000, bottom: 10000 } }] };
+  const source: GeneralImageAsset = { id: 'source', name: 'Photo', role: 'source', ...encodeGeneralImagePixels(crop.width, crop.height, crop.data)! };
+  const queries = [{ id: 'people-query', query: { kind: 'auto-people' as const } }];
+  const adjust = { id: 'tone', kind: 'adjust' as const, where: layer.where,
+    node: { type: 'exposure' as const, opacity: 0, params: { exposure: 0, blackLevel: 0 } } };
+  expect(parseLayer(layer)).not.toBeNull();
+  expect(parseLayer(adjust)).not.toBeNull();
+  const propose = vi.fn<GeneralImageWorkerPort['propose']>(async req => {
+    const reply = { kind: 'layer-program-plan' as const, queries, pre: [layer, adjust], reframe: null, post: [],
+      intent: [{ id: 'remove', layerId: layer.id, say: 'Remove the sticker.' }], summary: 'Remove the sticker.' };
+    expect(parseGeneralImageLayerProgramReply(reply)).not.toBeNull();
+    return generalImageTestTurn(req, reply);
+  });
+  const binding = { documentId: 'doc', revision: 1, generation: 1 };
+  const canvas = { publish: vi.fn(), capture: vi.fn() } as unknown as GeneralImageCanvasPort;
+  const worker: GeneralImageWorkerPort = { status: async () => ({ ...candidateFixtureStatus, layerProgram: true }),
+    propose, experiment: vi.fn(), imageEdit: vi.fn(), cancel: vi.fn(async () => {}) };
+  const controller = createGeneralImageTaskController(worker, canvas, { layerProgramHooks: {
+    buildSceneAndAtlas: () => ({ scene: wire, atlas }),
+    groundQuery: async entry => ({ kind: 'resolved', id: entry.id, reliable: true, box: { left: 0, top: 0, right: 10000, bottom: 10000 } }),
+    resolveMatte: () => matte,
+    runSource: solver,
+    review: async () => ({ state: 'clean', doubts: [] }),
+  } });
+  onTestFinished(() => controller.dispose());
+  await controller.start({ goal: 'Remove the sticker.', assets: [source], binding, sharePreviews: false,
+    requireInitialPlan: true, sourceKey: 'source', maxImageCostMicros: 0, maxModelCostMicros: 1_200_000 });
+  const first = controller.getSnapshot();
+  expect(first.phase, first.error ?? first.summary ?? undefined).toBe('ready');
+  const selected = first.candidates.find(candidate => candidate.id === first.selectedCandidateId)!;
+  expect(decodeGeneralImagePixels(selected.pixels)![protectedCell * 4]).toBe(crop.data[protectedCell * 4]);
+  expect(resolveBevelRimExclusion(first.layerProgram!, wire, atlas).personMask?.[protectedCell]).toBe(255);
+  const calls = propose.mock.calls.length;
+  expect(await controller.steerLayerProgram!({ kind: 'adjust-opacity', layerId: 'tone', opacity: 0.5 })).toBe(true);
+  const steered = controller.getSnapshot();
+  const after = steered.candidates.find(candidate => candidate.id === steered.selectedCandidateId)!;
+  expect(decodeGeneralImagePixels(after.pixels)![protectedCell * 4]).toBe(crop.data[protectedCell * 4]);
+  expect(decodeGeneralImagePixels(after.pixels)).toEqual(decodeGeneralImagePixels(selected.pixels));
+  expect(propose.mock.calls.length).toBe(calls);
+  expect(canvas.publish).not.toHaveBeenCalled();
 });
