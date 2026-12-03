@@ -1,3 +1,4 @@
+import { GENERAL_IMAGE_PAID_JOURNAL_COPY as PAID_JOURNAL } from './generalImagePaidJournalCopy';
 import { paidMarkSourceScope } from '@/lib/automation/generalImage/paidMarkFootprint';
 import { classifyPatchFeasibility, countPatchFeasibility } from '@/lib/automation/generalImage/feasibilityClassifier';
 import { GENERAL_IMAGE_FEASIBILITY_COPY } from '@/lib/automation/generalImage/feasibilityCopy';
@@ -107,6 +108,7 @@ import {
   type GeneralImageDelivery,
   type GeneralImageDeliveryGateResult,
   type GeneralImageJournalEntry,
+  type GeneralImageActivityEvent,
   type GeneralImageMeasurement,
   type GeneralImageModelRequest,
   type GeneralImageRequirement,
@@ -321,7 +323,7 @@ interface ProgramTaskPorts<RequestToken> {
   readonly beginRequest: (kind: 'image-edit', extra: { reservedMicros: number }) => RequestToken;
   readonly endRequest: (request: RequestToken) => void;
   readonly set: (next: Partial<GeneralImageTaskView>) => void;
-  readonly journal: (kind: GeneralImageJournalEntry['stage'], text: string, candidateId?: string, measurement?: GeneralImageMeasurement) => void;
+  readonly journal: (kind: GeneralImageJournalEntry['stage'], text: string, candidateId?: string, measurement?: GeneralImageMeasurement, event?: GeneralImageActivityEvent) => void;
   readonly endDeadline: () => void;
   readonly recordTask: (outcome: GeneralImageTaskPhase) => void;
   readonly abortWorker: () => void;
@@ -1054,9 +1056,14 @@ export function createGeneralImageProgramTask<RequestToken>(
         {
           signal,
           live: () => ports.live(runEpoch),
-          begin: reservedMicros => ports.beginRequest('image-edit', { reservedMicros }),
+          begin: reservedMicros => {
+            const request = ports.beginRequest('image-edit', { reservedMicros });
+            if (current()) ports.journal('experiment', PAID_JOURNAL.reserved(reservedMicros), undefined, undefined, 'image-edit-reserved');
+            return request;
+          },
           end: ports.endRequest,
           onDelivered: service => {
+            if (current()) ports.journal('experiment', PAID_JOURNAL.settled(service.chargedMicros, service.costStatus, serviceCeiling), undefined, undefined, 'observation');
             lastGenerativeApprovedDigests = approvedReferenceDigests;
             const sliceResultCrop = (fullPixels: GeneralImagePixels): import('@/lib/automation/generalImage/layerProgramTypes').RgbCrop => {
               const decoded = decodeGeneralImagePixels(fullPixels);
@@ -2050,6 +2057,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         initialGenerativeAdmission: canDispatchInitialGenerative,
         paidPatchCache,
         paidPatchRecipient,
+        onJournal: (stage, text, event) => { if (current()) ports.journal(stage, text, undefined, undefined, event); },
         allowPaidRemoval: target => {
           if (!current()) return false;
           const { roi, alpha, core } = target;

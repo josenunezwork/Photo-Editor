@@ -1,4 +1,4 @@
-import { expect, it, vi } from 'vitest';
+import { expect, it, onTestFinished, vi } from 'vitest';
 import type { Layer, LayerProgram, PartAtlas, Raster } from '@/lib/automation/generalImage/layerProgramTypes';
 import type { LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramContract';
 import type { LayerProgramExecutionResult } from '@/lib/automation/generalImage/layerProgramRunner';
@@ -6,8 +6,18 @@ import { evaluateGeneratedVsLocalDraft } from '@/lib/automation/generalImage/sou
 import { computeRing, projectWriteScope } from '@/lib/automation/generalImage/matteExpr';
 import { paidMarkSourceScope } from '@/lib/automation/generalImage/paidMarkFootprint';
 import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from '@/lib/automation/generalImage/layerProgramKeep';
+import { GENERAL_IMAGE_PAID_JOURNAL_COPY as PAID_JOURNAL } from './generalImagePaidJournalCopy';
 import { createPaidPatchCache } from './paidPatchCache';
 import { runLayerProgramFlow, exceedsUnionProductAreaCap, resolvePaidMarkAdmission, compositePaidPatchOverLocal, evaluatePaidDetailRetentionVeto, PAID_DETAIL_RETENTION_MAX_REMOVED_FRACTION } from './layerProgramFlow';
+
+import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { buildTier0SceneModel } from '@/lib/automation/generalImage/sceneModel';
+import type { GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
+import { generalImageTestTurn } from '@/test/generalImageModelFixture';
+import * as flowModule from './layerProgramFlow';
+import * as workerSources from './generalImageProgramWorkerSources';
+import { createGeneralImageTaskController } from './generalImageTaskController';
 
 const size = { width: 96, height: 96 };
 function solid(tone: number): Raster {
@@ -20,8 +30,10 @@ function rect(x: number, y: number, w: number, h: number) {
   for (let yy = y; yy < y + h; yy++) mask.fill(255, yy * size.width + x, yy * size.width + x + w);
   return mask;
 }
-async function fixture(mode: 'union' | 'clean' | 'protect' | 'detail' | 'single' | 'veto' | 'untouched' = 'union') {
+function createFixture(mode: 'union' | 'clean' | 'protect' | 'detail' | 'single' | 'veto' | 'untouched' | 'area' | 'clip' = 'union') {
   const masks: Record<string, Uint8Array> = { s1: rect(32, 30, 32, 10), s2: rect(32, 42, 32, 10), s3: rect(32, 54, 32, 10), digit: rect(35, 28, 3, 4), label: rect(67, 43, 2, 5) };
+  if (mode === 'clip') masks.digit = rect(32, 30, 16, 10);
+  if (mode === 'area') masks.product = rect(32, 30, 32, 34);
   const ids = mode === 'single' ? ['s1'] : ['s1', 's2', 's3'];
   const source = solid(135);
   for (const id of ids) for (let i = 0; i < masks[id]!.length; i++) if (masks[id]![i]) source.data.set([18, 28, 28, 255], i * 4);
@@ -36,7 +48,9 @@ async function fixture(mode: 'union' | 'clean' | 'protect' | 'detail' | 'single'
       return mask ? roi ? projectWriteScope(mask, size, size, roi) : mask : null;
     },
     isReliable: () => true, listParts: () => Object.keys(masks), listPicks: () => [],
-    listEdgeProtectedParts: () => mode === 'detail' ? ['digit', 'label'] : [],
+    ...(mode === 'area' ? { listPartMeta: () => [{ id: 'product', kind: 'product' as const, label: 'Product',
+      box: { left: 3300, top: 3000, right: 6700, bottom: 6700 }, coverage: 0.12, dominantRgb: [135, 135, 135] as const, reliable: true }] } : {}),
+    listEdgeProtectedParts: () => mode === 'detail' || mode === 'clip' ? ['digit', 'label'] : [],
   };
   const layers: Layer[] = ids.map(id => ({ id, kind: 'patch', where: { part: id }, detail: 'none',
     ...(mode === 'protect' ? { protect: { part: 'digit' } } : {}),
@@ -81,8 +95,12 @@ async function fixture(mode: 'union' | 'clean' | 'protect' | 'detail' | 'single'
       return { ...crop, data };
     },
   };
-  const result = await runLayerProgramFlow(flowInput);
-  return { result, dispatch, scope, local, source, masks, admission, journal, rankCalls, flowInput };
+  return { dispatch, get scope() { return scope; }, get local() { return local; }, source, masks, admission, journal, get rankCalls() { return rankCalls; }, flowInput };
+}
+async function fixture(mode?: Parameters<typeof createFixture>[0]) {
+  const f = createFixture(mode);
+  const result = await runLayerProgramFlow(f.flowInput);
+  return { ...f, result };
 }
 it('(a) dispatches exactly one paid union after overlapping sibling removals', async () => {
   const f = await fixture();
@@ -135,7 +153,7 @@ it('(d) rejects erased recovered glyphs before a paid-preferring comparison can 
   expect(selection.winner).toBe('paid');
   expect(f.result.execution.raster.data).toEqual(f.local.raster.data);
   expect(f.result.program.attempts.some(a => a.outcome === 'superseded' && a.reason?.includes('detail-retention veto'))).toBe(true);
-  expect(f.journal).toHaveBeenCalledOnce();
+  expect(f.journal.mock.calls.filter(([, text]) => text.includes('detail-retention veto'))).toHaveLength(1);
   expect(f.rankCalls).toBe(0);
 });
 
@@ -165,7 +183,6 @@ it('caps broad reliable products and preserves fractional-alpha Keep semantics',
   expect(combined.data[(20 * 96 + 21) * 4]).toBeGreaterThan(65);
   expect(combined.data[(20 * 96 + 21) * 4]).toBeLessThan(255);
 });
-
 it.each(['detail', 'untouched'] as const)('replays retained %s with the paid cache and no new image call', async mode => {
   const f = await fixture(mode);
   if (f.result.status !== 'completed') throw new Error('Expected completion');
@@ -174,6 +191,7 @@ it.each(['detail', 'untouched'] as const)('replays retained %s with the paid cac
     imageServicesAllowed: true, sharePreviews: false,
   });
   expect(f.dispatch).toHaveBeenCalledOnce();
+  expect(f.journal.mock.calls.filter(([, text]) => text === PAID_JOURNAL.unionDispatch(3))).toHaveLength(1);
   expect(replay.status).toBe('completed');
   if (replay.status !== 'completed') throw new Error('Expected replay');
   expect(replay.execution.raster.data).toEqual(output);
@@ -207,4 +225,120 @@ it('admits exactly fifteen percent protected clipping and never reclassifies har
   const permission = core.slice(); permission[0] = 0;
   const admission = resolvePaidMarkAdmission({ program, layer, atlas, roi, core, alpha: core, before, permissions: [{ alpha: permission, size }] });
   expect(admission).toMatchObject({ protectedClippedPixels: 14, clippedMarkPixels: 1, canOverride: false });
+});
+
+it.each(['union', 'veto'] as const)('journals the real task %s dispatch, reservation, settlement and decision', async mode => {
+  const f = createFixture(mode);
+  const source = { id: 'source', name: 'Synthetic panel', role: 'source' as const,
+    ...encodeGeneralImagePixels(size.width, size.height, f.source.data)! };
+  const sceneModel = buildTier0SceneModel({ pixels: source, nativeSize: size,
+    documentRevision: 'union-journal', tools: { segmentText: async () => [] } })!;
+  const realFlow = flowModule.runLayerProgramFlow;
+  const flow = vi.spyOn(flowModule, 'runLayerProgramFlow').mockImplementation(input => realFlow({ ...input,
+    competitionConfig: f.flowInput.competitionConfig, rankLayerCandidates: f.flowInput.rankLayerCandidates,
+  }));
+  onTestFinished(() => flow.mockRestore());
+  const sources = vi.spyOn(workerSources, 'createGeneralImageProgramWorkerSources').mockImplementation((_worker, ports) =>
+    (operation, crop, alpha, band, context, signal) => 'generative' in operation
+      ? ports.dispatchGenerativeSource({ prompt: operation.generative.prompt, refs: [], rgbCrop: crop, alpha,
+          ring: band, cropOnly: true, patchKind: 'clean-plate' }, null)
+      : f.flowInput.runSource!(operation, crop, alpha, band, context, signal));
+  onTestFinished(() => sources.mockRestore());
+  const propose = vi.fn<GeneralImageWorkerPort['propose']>(async request => {
+    const reply = request.layerProgram?.mode === 'plan'
+      ? await f.flowInput.propose(request.layerProgram, null, new AbortController().signal)
+      : { kind: 'layer-program-review' as const, findings: [], summary: 'Reviewed.' };
+    if (!reply) throw new Error('Expected fixture plan');
+    return generalImageTestTurn(request, reply);
+  });
+  let atDispatch = null as ReturnType<typeof controller.getSnapshot> | null;
+  const imageEdit = vi.fn<GeneralImageWorkerPort['imageEdit']>(async request => {
+    atDispatch = controller.getSnapshot();
+    return { pixels: encodeGeneralImagePixels(size.width, size.height, solid(135).data)!, summary: 'Clean surface.',
+      measurements: {}, reservedMicros: request.maxCostMicros, chargedMicros: 48_000, costStatus: 'actual' };
+  });
+  const publish = vi.fn();
+  const controller = createGeneralImageTaskController({
+    status: async () => ({ ...candidateFixtureStatus, layerCandidateRanking: true,
+      imageService: { provider: 'gemini', model: 'gemini-nano-banana-2.1',
+        executionRevision: 'gemini-image-jpeg-full-frame-auto-v4', maxCostMicrosPerCall: 1_500_000 } }),
+    propose, imageEdit, experiment: vi.fn(), cancel: vi.fn(),
+  }, { capture: vi.fn(), publish }, { layerProgramHooks: {
+    buildSceneAndAtlas: () => ({ scene: f.flowInput.scene, atlas: f.flowInput.atlas, sceneModel }),
+    review: async () => ({ state: 'clean', doubts: [] }),
+  } });
+  onTestFinished(() => controller.dispose());
+  await controller.start({ goal: f.flowInput.goal!, assets: [source],
+    binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: 'synthetic',
+    sharePreviews: true, requireInitialPlan: true, maxImageCostMicros: 500_000, maxModelCostMicros: 5_000_000 });
+  const snapshot = controller.getSnapshot();
+  expect(imageEdit, JSON.stringify(snapshot.journal)).toHaveBeenCalledOnce();
+  expect(atDispatch?.imageHeldMicros).toBe(150_000);
+  expect(atDispatch?.activeRequest).toMatchObject({ kind: 'image-edit', reservedMicros: 150_000 });
+  expect(snapshot.imageHeldMicros).toBe(0);
+  expect(snapshot.imageReceipts).toMatchObject([{ reservedMicros: 150_000, chargedMicros: 48_000, costStatus: 'actual' }]);
+  const summaries = snapshot.journal.map(row => row.summary);
+  expect(atDispatch?.journal.filter(row => row.summary === PAID_JOURNAL.reserved(150_000))).toMatchObject([{ event: 'image-edit-reserved' }]);
+  expect(summaries.filter(text => text === PAID_JOURNAL.unionDispatch(3))).toHaveLength(1);
+  expect(summaries.filter(text => text === PAID_JOURNAL.settled(48_000, 'actual', 150_000))).toHaveLength(1);
+  expect(summaries.indexOf(PAID_JOURNAL.reserved(150_000))).toBeLessThan(summaries.indexOf(PAID_JOURNAL.settled(48_000, 'actual', 150_000)));
+  expect(summaries.filter(text => mode === 'veto' ? text.startsWith(PAID_JOURNAL.unionRejected('')) : text === PAID_JOURNAL.unionAccepted)).toHaveLength(1);
+  if (mode === 'veto') {
+    expect(snapshot.journal.filter(row => row.summary.includes('detail-retention veto'))).toMatchObject([{ event: 'refused' }]);
+    expect(snapshot.layerProgram?.attempts.some(attempt => attempt.outcome === 'superseded' && attempt.reason?.includes('detail-retention veto'))).toBe(true);
+  } else {
+    expect(snapshot.journal.filter(row => row.summary === PAID_JOURNAL.unionAccepted)).toMatchObject([{ event: 'incumbent' }]);
+  }
+  expect(snapshot.journal.filter(row => row.summary === PAID_JOURNAL.settled(48_000, 'actual', 150_000))).toMatchObject([{ event: 'observation' }]);
+  expect(publish).not.toHaveBeenCalled();
+});
+
+it.each([['area', 'area cap'], ['clip', 'protected clipping']] as const)('journals the %s union veto before any paid dispatch', async (mode, reason) => {
+  const f = await fixture(mode);
+  expect(f.dispatch).not.toHaveBeenCalled();
+  expect(f.journal.mock.calls.filter(([, text]) => text.includes('Paid union rejected') && text.includes(reason))).toHaveLength(1);
+});
+
+it.each(['mixed', 'sections', 'reframed', 'parent-dependent', 'blended'] as const)('keeps %s programs on the per-layer path', async variant => {
+  const f = createFixture();
+  const propose = f.flowInput.propose;
+  const source = f.flowInput.runSource!;
+  const paidScopes: unknown[] = [];
+  let localLayers = 0;
+  const result = await runLayerProgramFlow({ ...f.flowInput,
+    propose: async (...args) => {
+      const reply = await propose(...args);
+      if (!reply || reply.kind !== 'layer-program-plan') return reply;
+      const pre = [...reply.pre];
+      const second = pre[1]!;
+      if (second.kind !== 'patch') throw new Error('Expected removal patch');
+      if (variant === 'parent-dependent') pre[1] = { ...second, over: 's1' };
+      if (variant === 'blended') pre[1] = { ...second, blend: { grainMatch: true } };
+      if (variant === 'mixed') pre.push({ id: 'other', kind: 'patch', where: { part: 's3' }, detail: 'none', source: { fill: [135, 135, 135] } });
+      return { ...reply, pre,
+        ...(variant === 'mixed' ? { intent: [...reply.intent, { id: 'i-other', layerId: 'other', say: 'Retain the label.' }] } : {}),
+        ...(variant === 'sections' ? { post: [pre.pop()!] } : {}),
+        ...(variant === 'reframed' ? { reframe: { kind: 'frame', ...size, square: false, margin: null, marginPixels: null, padding: 'transparent' } as const } : {}),
+      };
+    },
+    runSource: (operation, crop, alpha, ring, context, signal) => {
+      if ('generative' in operation) {
+        paidScopes.push(context?.where);
+        return source(operation, crop, alpha, ring, context, signal);
+      }
+      localLayers++;
+      // Only the first mark needs repair; the other layers leave their source unchanged.
+      if (context?.where && 'part' in context.where && context.where.part === 's1') return source(operation, crop, alpha, ring, context, signal);
+      return { ...crop, data: crop.data.slice() };
+    },
+  });
+  expect(result.status, JSON.stringify({ status: result.status, reason: 'reason' in result ? result.reason : null, localLayers, paidScopes })).toBe('completed');
+  expect(localLayers).toBeGreaterThanOrEqual(3);
+  expect(paidScopes).toEqual([{ part: 's1' }]);
+  if (result.status !== 'completed') throw new Error('Expected per-layer completion');
+  const expected = f.source.data.slice();
+  for (let i = 0; i < f.masks.s1!.length; i++) if (f.masks.s1![i]) expected.set([135, 135, 135, 255], i * 4);
+  const raster = variant === 'reframed' ? result.execution.preReframeRaster! : result.execution.raster;
+  expect(raster.data).toEqual(expected);
+  expect(f.journal.mock.calls.some(([, text]) => text.includes('Paid union'))).toBe(false);
 });

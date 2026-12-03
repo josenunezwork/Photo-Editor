@@ -1,3 +1,4 @@
+import { GENERAL_IMAGE_PAID_JOURNAL_COPY as PAID_JOURNAL } from './generalImagePaidJournalCopy';
 import { boundedRepairDelta, PAID_SURGICAL_REPAIR_RUNG } from '@/lib/automation/generalImage/surgicalRepair';
 import { describeSurgicalDefect } from '@/lib/automation/generalImage/paidPatchPrompt';
 import { isStructuralRemovalFill } from '@/lib/automation/generalImage/structuralRemovalFill';
@@ -176,7 +177,7 @@ import {
 } from '@/lib/automation/generalImage/reviewContract';
 import { buildLayerProgramOperationRaster, renderNativeLayerProgramPublication } from '@/lib/automation/generalImage/layerProgramKeep';
 import type { Size } from '@/lib/marketplace/types';
-import type { GeneralImageGroundingQuestion, GeneralImagePace, GeneralImageProposal, GeneralImageTaskPhase } from '@/lib/automation/generalImage/types';
+import type { GeneralImageActivityEvent, GeneralImageGroundingQuestion, GeneralImagePace, GeneralImageProposal, GeneralImageTaskPhase } from '@/lib/automation/generalImage/types';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Flow contracts and measurements — Define stage ports and verify the source and output grids.
@@ -540,7 +541,7 @@ export interface LayerProgramFlowInput {
   /** Live callbacks for controller/Ask state updates (never write History). */
   readonly onPhase?: (phase: GeneralImageTaskPhase, summary: string) => void;
   readonly onProgram?: (program: LayerProgram) => void;
-  readonly onJournal?: (stage: 'experiment', text: string) => void;
+  readonly onJournal?: (stage: 'experiment', text: string, event?: GeneralImageActivityEvent) => void;
   readonly onRepairStarted?: () => void;
   readonly onRepairRolledBack?: (execution: LayerProgramExecutionResult) => void;
   readonly onBestReviewedDraft?: (execution: LayerProgramExecutionResult, restored: boolean) => void;
@@ -977,7 +978,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         if (admitted) paidRemovalSubstrates.set(source, { sourceSha256, crop: { ...crop, data: crop.data.slice() }, alpha: alpha.slice(), ring: ring.slice() });
         return paidCache.run({ sourceSha256, recipient, source, ...replay,
           isCurrent: () => isLive() && renderSignal?.aborted !== true },
-        admitted ? () => port(source, crop, alpha, ring, stage, renderSignal) : undefined);
+        admitted ? () => {
+          if (pendingPaidRepair?.memberLayerIds) input.onJournal?.('experiment', PAID_JOURNAL.unionDispatch(pendingPaidRepair.memberLayerIds.length), 'observation');
+          return port(source, crop, alpha, ring, stage, renderSignal);
+        } : undefined);
       }
       if (!initialImageServicesAllowed) {
         throw new SourceUnavailableError('source:generative', 'This edit needs a measured on-device draft first.');
@@ -1541,7 +1545,17 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     const admission = resolvePaidMarkAdmission({ program: local, layer: evidence.layer, atlas, roi: evidence.roi,
       core: evidence.core, alpha: evidence.matte.alpha, before: workingSource,
       permissions: [input.writePermissionMask, userPermissionMask], people: input.resolvePersonMask?.() ?? personMask });
-    if (!admission || exceedsUnionProductAreaCap(atlas, evidence.roi, admission.admittedAlpha)) return null;
+    if (!admission) {
+      input.onJournal?.('experiment', PAID_JOURNAL.unionRejected(PAID_JOURNAL.unresolvedClipping), 'refused');
+      return null;
+    }
+    if (exceedsUnionProductAreaCap(atlas, evidence.roi, admission.admittedAlpha)) {
+      input.onJournal?.('experiment', PAID_JOURNAL.unionRejected(PAID_JOURNAL.areaCap), 'refused');
+      return null;
+    }
+    if (!admission.canOverride) {
+      input.onJournal?.('experiment', PAID_JOURNAL.unionRejected(PAID_JOURNAL.clipping(admission.protectedClippedPixels, admission.clippedMarkPixels)), 'refused');
+    }
     if (input.allowPaidRemoval?.({ layerId: evidence.layer.id, roi: evidence.roi, core: evidence.core,
       alpha: admission.canOverride ? admission.admittedAlpha : evidence.core, canOverride: admission.canOverride }) === false) {
       feasibilityHeld = true;
@@ -1610,6 +1624,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   };
   const restorePaidIncumbent = (current: LayerProgram, reason: string): LayerProgram => {
     const pending = pendingPaidRepair!;
+    if (pending.memberLayerIds) input.onJournal?.('experiment', PAID_JOURNAL.unionRejected(reason), 'refused');
     paidCache.discard(pending.source);
     pendingPaidRepair = null;
     admittedPaidSource = null;
@@ -2604,7 +2619,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           if (comparison.winner === 'local') {
             const reason = detail.vetoed ? `The paid detail-retention veto preserved recovered structure (${Math.round(detail.removedFraction * 100)}% removed).`
               : 'The paid patch did not improve the checked removal.';
-            if (detail.vetoed) input.onJournal?.('experiment', reason);
+            if (detail.vetoed && !evidence.memberLayerIds) input.onJournal?.('experiment', reason, 'refused');
             program = restorePaidIncumbent(program, reason);
             continue;
           }
@@ -2635,6 +2650,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           const afterComposite = checkLive(program);
           if (afterComposite) return afterComposite;
           paidCache.accept(evidence.source);
+          if (evidence.memberLayerIds) input.onJournal?.('experiment', PAID_JOURNAL.unionAccepted, 'incumbent');
           pendingPaidRepair = null;
           onProgram?.(program);
         }
