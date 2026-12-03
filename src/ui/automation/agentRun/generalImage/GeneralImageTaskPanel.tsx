@@ -1863,7 +1863,10 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   const failureHelp = view ? generalImageFailureHelp(view, { selected, canRetry, canRetryExpired, lostWorkerConnection, canTryOnDevice: Boolean(onTryOnDevice) && !activeCollectionHandoff, withoutImageService: !allowImageServices }) : null;
   const canKeepAndFinish = !!editorDocument && !revisionHandoff && !activeCollectionHandoff
     && !resultSwapPending && view !== null && canFinishPartial(view, selected);
-  const retryRecipient = state.worker?.runtime === 'ready' && state.worker.providerReady ? `${state.worker.provider} / ${state.worker.model}` : null;
+  // One element, mounted in exactly one of two places below depending on whether the draft has a layer program.
+  const followupsSection = followups && view && !['needs-input', 'stopped', 'expired', 'failed'].includes(view.phase)
+    ? <GeneralImageFollowups keptUndone={keptUndone} session={followups} framed={selected?.frame !== undefined} paidHoldSummary={followupHoldSummary} /> : null;
+  const retryRecipient =state.worker?.runtime === 'ready' && state.worker.providerReady ? `${state.worker.provider} / ${state.worker.model}` : null;
   // ADR 0092: what Start disclosed, said again beside Try Again, with the choices it will repeat.
   const retryDisclosure = canRetry || canRetryExpired ? [RECOVERY_COPY.retrySharing(retryRecipient), sharePreviews ? SETUP_COPY.visualEvidenceOn : SETUP_COPY.visualEvidenceOff,
     allowImageServices ? SETUP_COPY.imageServicesOn : SETUP_COPY.imageServicesOff, imageHoldCopy, `${SETUP_COPY.modelAllowance(generalImageModelMoney(maxModelCostMicros))}.`].filter(Boolean).join(' ') : null;
@@ -2124,7 +2127,8 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
           ) : null}
           {view?.taskId ? (
             <>
-              {followups && !['needs-input', 'stopped', 'expired', 'failed'].includes(view.phase) ? <GeneralImageFollowups keptUndone={keptUndone} session={followups} framed={selected?.frame !== undefined} paidHoldSummary={followupHoldSummary} /> : null}
+              {/* A layer-program draft shows its own Fine-tune controls first; its follow-ups mount after them. */}
+              {view.layerProgram ? null : followupsSection}
               {view.humanCandidates && selected ? <div className="hidden lg:block"><GeneralImageCandidateNotes cost={state.worker?.imageService?.maxCostMicrosPerCall} /></div> : null}
               {view.phase === 'needs-input' && question ? (
                 <section ref={focus.bind('question')} tabIndex={-1} aria-labelledby={`${questionId}-heading`} className="grid gap-2 rounded border border-accent-muted bg-accent-surface p-3">
@@ -2217,6 +2221,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                 steeringDisabled={loadingAsset || pairing || starting || !!view.transitionPending || view.phase === 'publishing' || view.phase === 'published'}
                 assetPlacements={selected?.assetPlacements}
               /> : null}
+              {view.layerProgram ? followupsSection : null}
               {upscaleAdvice ? <p data-general-image-upscale-advice="true" role="status" className="text-[12px] leading-5 text-secondary">{upscaleAdvice}</p> : null}
               {view.humanCandidates && view.humanCandidateBatch?.failures?.length && view.notice?.kind !== 'image-provider-refused' && !ACTIVE.has(view.phase) ? <GeneralImageFailedOptions failures={view.humanCandidateBatch.failures} cost={state.worker?.imageService?.maxCostMicrosPerCall} remaining={(allowance ?? 0) - view.imageCostMicros} busy={!!view.transitionPending} onRetry={option => void state.controller?.retryFailedOption?.(option)} /> : null}
               {retryOpen && (view.phase === 'ready' || view.phase === 'partial') && selected ? <GeneralImageRetry busy={view.transitionPending || resultSwapPending} imageHoldNotice={canvasCorrectionHoldSummary ?? imageHoldCopy} blockedReason={continuationDisabledReason} onCorrection={text => { sendDirection(text); setRetryOpen(false); }} /> : null}

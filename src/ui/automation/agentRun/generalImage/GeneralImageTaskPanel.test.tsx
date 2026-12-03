@@ -31,6 +31,8 @@ import { GENERAL_IMAGE_METHODS_COPY as METHODS_COPY } from './generalImageMethod
 import { GENERAL_IMAGE_FAILURE_CAUSE_COPY, GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN, GENERAL_IMAGE_RECOVERY_COPY as RECOVERY_COPY } from './generalImageRecoveryCopy';
 import { COLLECTION_COPY } from './collection/collectionCopy';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
+import type { Doubt, LayerProgram } from '@/lib/automation/generalImage/layerProgramTypes';
+import { GENERAL_IMAGE_FOLLOWUP_COPY as FOLLOWUP_COPY } from '@/automationRuntime/generalImage/generalImageFollowupCopy';
 
 const methodStore = vi.hoisted(() => ({ listProjectMethods: vi.fn(), saveProjectMethod: vi.fn(), deleteProjectMethod: vi.fn() }));
 vi.mock('@/lib/automation/generalImage/methodLibrary', () => methodStore);
@@ -2285,5 +2287,69 @@ describe('kept Ask continuation', () => {
     rerender(<TooltipProvider><GeneralImageTaskPanel {...props} continueGoal={{ ...continueGoal }} /></TooltipProvider>);
     expect(send).toHaveBeenCalledTimes(mode === 'send' ? 1 : 0);
     wrapper.dispose();
+  });
+});
+
+describe('a layer-program draft', () => {
+  const program: LayerProgram = {
+    programId: 'prog-panel-1', sourceSha256: 'a'.repeat(64), steerEpoch: 0,
+    intent: [{ id: 'i-1', say: 'Center the locker in a square frame.', layerId: 'reframe' }],
+    queries: [], pre: [], post: [], attempts: [],
+    reframe: { kind: 'frame', width: 1000, height: 1000, square: true, margin: 0.08, marginPixels: null, padding: [255, 255, 255] },
+  };
+  const doubt: Doubt = { layerId: 'reframe', primitive: 'seam', about: 'what', box: { left: 7800, top: 8200, right: 9400, bottom: 9600 }, from: 'review', gating: false, note: 'A faint shadow remains near the right edge.' };
+  const draft: GeneralImageCandidate = { ...candidate, layerProgram: true, review: 'accepted', reviewRevision: 0 };
+  const following = (a: Element, b: Element) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+
+  async function startWithFollowups(view: GeneralImageTaskView) {
+    const live = liveController(idle);
+    const task = createGeneralImageFollowupController(() => live.controller, { capture: vi.fn(), publish: vi.fn() });
+    await pairTask(task);
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
+    await waitFor(() => expect(screen.getByRole('button', { name: COPY.start }).hasAttribute('disabled')).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: COPY.start }));
+    await waitFor(() => expect(live.controller.start).toHaveBeenCalledTimes(1));
+    act(() => live.setView(view));
+    return task;
+  }
+
+  it('puts Fine-tune and the doubts above the follow-ups so the draft controls come first', async () => {
+    await startWithFollowups({ ...idle, taskId: 'task-1', phase: 'ready', source, goal: 'Center the locker',
+      candidates: [draft], selectedCandidateId: draft.id, layerProgram: program, layerProgramVerdict: { state: 'look', doubts: [doubt] } });
+    const followups = document.querySelectorAll('[data-general-image-followups="true"]');
+    expect(followups).toHaveLength(1);
+    for (const marker of ['layer-program-panel', 'doubts-list', 'steer-controls']) {
+      const element = document.querySelector(`[data-general-image-${marker}="true"]`);
+      expect(element, marker).not.toBeNull();
+      expect(following(element!, followups[0]!), marker).toBe(true);
+    }
+  });
+
+  it('keeps the follow-ups above the result headline for a draft without a layer program', async () => {
+    await startWithFollowups({ ...idle, taskId: 'task-1', phase: 'ready', source, goal: 'Center the locker',
+      candidates: [{ ...candidate, review: 'accepted', reviewRevision: 0 }], selectedCandidateId: candidate.id });
+    const followups = document.querySelectorAll('[data-general-image-followups="true"]');
+    expect(followups).toHaveLength(1);
+    const headline = document.querySelector('[data-general-image-result-headline]');
+    expect(headline).not.toBeNull();
+    expect(following(followups[0]!, headline!)).toBe(true);
+  });
+
+  it('after a typed undo on the lone first step, offers Step 1 back and restores the draft', async () => {
+    const task = await startWithFollowups({ ...idle, taskId: 'task-1', phase: 'ready', source, goal: 'Center the locker',
+      candidates: [draft], selectedCandidateId: draft.id, layerProgram: program, layerProgramVerdict: { state: 'clean', doubts: [] } });
+    const session = () => generalImageFollowups(task)!.snapshot();
+    expect(session()).toMatchObject({ count: 1, selected: 1 });
+    expect(screen.queryByRole('group', { name: FOLLOWUP_COPY.steps })).toBeNull();
+    expect(screen.queryByRole('button', { name: FOLLOWUP_COPY.undo })).toBeNull();
+    const direction = screen.getByLabelText(ACTION_COPY.direction) as HTMLInputElement;
+    fireEvent.change(direction, { target: { value: 'undo that' } });
+    await act(async () => { fireEvent.submit(direction.closest('form')!); });
+    const group = await screen.findByRole('group', { name: FOLLOWUP_COPY.steps });
+    expect(session().selected).toBe(0);
+    expect(within(group).getByRole('button', { name: FOLLOWUP_COPY.original }).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(within(group).getByRole('button', { name: FOLLOWUP_COPY.step(1) }));
+    await waitFor(() => expect(screen.queryByRole('group', { name: FOLLOWUP_COPY.steps })).toBeNull());
+    expect(session().selected).toBe(1);
   });
 });
