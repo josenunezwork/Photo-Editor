@@ -21,12 +21,12 @@ It removes residual registered ink, blends seams, and checks the hardware before
 Registered cohort removal supports --tone-harmonisation with --cohort-mask-engine IMAGE.
 Hardware mode corrects tone on the source grid and preserves source framing and dimensions.
 Destinations must be separate from originals. Use --resume to verify and continue a run.
-Use --on-error report-and-continue to treat review and skipped rows as success for report and fix.
+Use --on-error report-and-continue to treat review, skipped and clean-source rows as success for report and fix.
 Class cascade processes exactly the census files and tries registered siblings before local removal.
 Only --class-cascade --paid and generated clean-plate pilot and continuation contact Gemini. They require --spend-cap USD (maximum $3).
 The default review set is the fixed 48. --review-set FILE may select other registered photos graded shopReady: false.
 Continuation requires --review FILE with eight { id, sha256, shopReady, note } verdicts. Keep writes a separate native PNG.
-Report and fix exit 0 when no rows need attention, 2 for skipped or review rows, and 1 for usage or fatal errors.`;
+Report and fix exit 0 when no rows need attention, 2 for skipped, review or clean-source rows, and 1 for usage or fatal errors.`;
 async function main() {
   const argv = process.argv.slice(2);
   if (argv.includes('--help')) { process.stdout.write(CONSISTENCY_USAGE + '\n'); return; }
@@ -135,7 +135,7 @@ async function main() {
     if (options.size !== (options.has('--concurrency') ? 3 : 2) || wholeSet || toneAnchors) throw new Error('Fix accepts --report, --out and optional --concurrency; target policy comes from report');
     const result = await fixCatalogue(options.get('--report')!, out, resume, concurrencyFrom(options));
     process.stdout.write(JSON.stringify(result) + '\n');
-    if (onError !== 'report-and-continue' && (result.skipped || result.needsReview)) process.exitCode = 2;
+    if (onError !== 'report-and-continue' && (result.skipped || result.needsReview || result.needsCleanSource)) process.exitCode = 2;
   } else {
     if (!options.has('--input')) throw new Error('--input required');
     const heroPath = options.get('--hero');

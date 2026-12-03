@@ -8,7 +8,7 @@ import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { distinctToneCaptures, mixedToneGroups, subjectToneGroup, TONE_KEPT_FOLDER_UNVERIFIED, toneReferenceCounts } from '@/lib/marketplace/toneMatch';
 import { decodeSource, decodeSourceSrgb, startBrowserColorDecoder, type DecodeResult } from '../marketplaceBatch/decode';
 import { CONSISTENCY_MARK_POLICY, detectConsistencyMarks, isConsistencyMarkReason, pasteConsistencyMarks, planConsistencyMarks, prepareConsistencyMarks, type ConsistencyMarkEvidence } from './consistencyMarks';
-import { consistencyBackdropTarget, correct, cutout, EVIDENCE_ONLY_TONE_REASONS, findings, measure, setTarget, summarizeMeasurements, thumbnail, validatePolicy, type ConsistencyPolicy, type Finding, type Measurement, type SetTarget } from './consistency';
+import { CONSISTENCY_CLEAN_SOURCE_SUFFIX, CONSISTENCY_ENLARGEMENT_MAX, consistencyBackdropTarget, correct, cutout, EVIDENCE_ONLY_TONE_REASONS, findings, measure, setTarget, summarizeMeasurements, thumbnail, validatePolicy, type ConsistencyPolicy, type Finding, type Measurement, type SetTarget } from './consistency';
 import { countNewClipping, planAnchorToneMatch, productToneGroup, type AnchorToneAdjustment, type ToneAnchorEvidence, type ToneScope, type ToneTarget } from './toneMatch';
 import { hardwareToneReceipt, isAnchorEvidence, measureHardwareTone, NO_HARDWARE_EVIDENCE, renderHardwareTone } from './hardwareTone';
 import type { HeroSpecReport } from './heroSpec';
@@ -127,7 +127,11 @@ async function sources(root: string, scope?: ToneScope): Promise<{ path: string;
   return result;
 }
 async function journalWork(journal: BatchJournal<WorkResult>, worker: PersistentPhotoWorker<Work, WorkerResult>, key: string, stage: string, work: Work) {
-  const config = batchDigest({ ...work, markSet: undefined, source: undefined, out: undefined, expectedHash: undefined });
+  const config = batchDigest({
+    ...work, markSet: undefined, source: undefined, out: undefined, expectedHash: undefined,
+    // Pre-ceiling candidates need a new size grade when Fix resumes.
+    ...(work.target && !work.anchorAdjustment ? { sizeGradeEnlargementMax: CONSISTENCY_ENLARGEMENT_MAX } : {}),
+  });
   return journal.run(key, work.expectedHash ?? null, config, stage, async () => {
     const { result, files } = await worker.request(work).catch((error: unknown) => {
       // The worker sends error text over IPC. Restore the fatal classification before journaling.
@@ -507,7 +511,7 @@ export async function fixCatalogue(reportPath: string, outPath: string, resume =
   let newClippedPixels = 0;
   const out = await batchOutputRoot(outPath, input);
   if (inside(out, await batchInput(reportPath))) throw new Error('Output must be separate from the report');
-  return withBatchJournal<WorkResult, { images: number; fully: number; backgroundConsistent: number; skipped: number; fixed: number; withheld: number; partial: number; toneKept: number; needsReview: number; unverifiedFolders: number; out: string; comparableViews?: { eligiblePairs: number; subjectCorrections: number } }>(
+  return withBatchJournal<WorkResult, { images: number; fully: number; backgroundConsistent: number; skipped: number; fixed: number; withheld: number; partial: number; toneKept: number; needsReview: number; needsCleanSource: number; unverifiedFolders: number; out: string; comparableViews?: { eligiblePairs: number; subjectCorrections: number } }>(
     out, { stage: 'consistency-fix-v1', input }, resume, async journal => {
     const markLearning = await learnConsistencyMarks(report.rows.filter(row => !stale.has(row.path)), input);
     const workers = Array.from({ length: Math.min(concurrency, report.rows.length) }, () => new PersistentPhotoWorker<Work, WorkerResult>('consistency'));
@@ -576,12 +580,15 @@ export async function fixCatalogue(reportPath: string, outPath: string, resume =
       await batchWrite(out, 'contact-sheet.html', contactSheet(report, results, rows, failures));
       const triage = report.rows.map((row): TriagePhoto => {
         const result = results.get(row.path);
+        const size = result?.grades?.size;
+        const needsCleanSource = size?.applied === false && size.reason.endsWith(CONSISTENCY_CLEAN_SOURCE_SUFFIX);
         const afterFlags = outputFindings.get(row.path) ?? row.flags;
         const reason = failures.get(row.path);
         const viewReason = approvalReason(row.comparableViewApproval);
         return {
           photo: row.path, before: join(input, row.path), after: result?.output ? join(out, result.output) : undefined,
-          status: reason ? 'failed' : !result?.output ? 'abstained' : rowNeedsReview(row, result, afterFlags, report) ? 'review' : 'completed',
+          status: reason ? 'failed' : !result?.output ? 'abstained' : needsCleanSource ? 'needs-clean-source'
+            : rowNeedsReview(row, result, afterFlags, report) ? 'review' : 'completed',
           stage: 'correct', action: result?.operations?.mode ?? (result?.output ? 'Corrected tone' : 'No candidate'),
           reasons: reason ? [reason] : [...(result?.withheld ?? []), ...(viewReason ? [viewReason] : []),
             ...(row.anchorAdjustment?.conflictFlags ?? []), ...afterFlags.map(flag => flag.reason ?? flag.metric)],
@@ -597,6 +604,7 @@ export async function fixCatalogue(reportPath: string, outPath: string, resume =
         fully: corrections.filter(result => result.status === 'corrected-fully').length,
         toneKept: triage.filter(row => row.status === 'completed' && results.get(row.photo)?.status === 'corrected-partly').length,
         needsReview: triage.filter(row => row.status === 'review').length,
+        needsCleanSource: triage.filter(row => row.status === 'needs-clean-source').length,
         skipped, withheld: skipped, partial: corrections.filter(result => result.status === 'corrected-partly').length,
         backgroundConsistent: corrections.filter(result => backgroundMatches(result, report.spec)).length,
         unverifiedFolders: countUnverifiedFolders(report.sets), out, ...(comparableViews ? { comparableViews } : {}) };
