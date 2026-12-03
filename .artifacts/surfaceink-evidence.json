@@ -1,749 +1,12 @@
 {
-  "verdict": "blocked",
-  "reason": "Both isolated changes violate the per-photo quality gate; illumination also violates surface-add MAE and mailbox ghost gates, and local grain fails TEST improvement targets.",
-  "baselineRevision": "bd433bca0989d97fe938a38929ae066c66635390",
+  "verdict": "ready",
+  "item": "local clean-plate grain restored only where the replacement ink leaves the plate visible",
+  "baselineRevision": "35dc0a490 (origin/main c9bb95ae9 merged)",
   "bankSha256": "37b2d2cd7db608d19e569a515d676811cb307c569afb357687c438ffe2df7c23",
-  "retainedProductChanges": false,
   "paidCalls": 0,
   "spendUsd": 0,
-  "rawRehearsalCaveat": "Experiments used --allow-dirty; raw runners label these main because HEAD did not move. These are rejected experiments, not commit-bound landing receipts.",
-  "illumination": {
-    "baseline": "bd433bca0989d97fe938a38929ae066c66635390",
-    "candidateReportedHead": "bd433bca0989d97fe938a38929ae066c66635390",
-    "bankSha256": "37b2d2cd7db608d19e569a515d676811cb307c569afb357687c438ffe2df7c23",
-    "rows": 184,
-    "changedRows": [
-      [
-        "00-default-surface-graphic-add-0",
-        "ask-default"
-      ],
-      [
-        "00-default-surface-graphic-add-0",
-        "catalogue-default"
-      ],
-      [
-        "00-default-surface-graphic-add-1",
-        "ask-default"
-      ],
-      [
-        "00-default-surface-graphic-add-1",
-        "catalogue-default"
-      ],
-      [
-        "00-default-surface-graphic-add-2",
-        "ask-default"
-      ],
-      [
-        "00-default-surface-graphic-add-2",
-        "catalogue-default"
-      ],
-      [
-        "00-default-surface-graphic-add-3",
-        "ask-default"
-      ],
-      [
-        "00-default-surface-graphic-add-3",
-        "catalogue-default"
-      ],
-      [
-        "00-default-mark-replace-0",
-        "ask-default"
-      ],
-      [
-        "00-default-mark-replace-0",
-        "catalogue-default"
-      ],
-      [
-        "00-default-mark-replace-1",
-        "ask-default"
-      ],
-      [
-        "00-default-mark-replace-1",
-        "catalogue-default"
-      ],
-      [
-        "00-default-mark-replace-2",
-        "ask-default"
-      ],
-      [
-        "00-default-mark-replace-2",
-        "catalogue-default"
-      ],
-      [
-        "00-default-mark-replace-3",
-        "ask-default"
-      ],
-      [
-        "00-default-mark-replace-3",
-        "catalogue-default"
-      ],
-      [
-        "01-default-surface-graphic-add-0",
-        "ask-default"
-      ],
-      [
-        "01-default-surface-graphic-add-0",
-        "catalogue-default"
-      ],
-      [
-        "01-default-surface-graphic-add-1",
-        "ask-default"
-      ],
-      [
-        "01-default-surface-graphic-add-1",
-        "catalogue-default"
-      ],
-      [
-        "01-default-surface-graphic-add-2",
-        "ask-default"
-      ],
-      [
-        "01-default-surface-graphic-add-2",
-        "catalogue-default"
-      ],
-      [
-        "01-default-mark-replace-0",
-        "ask-default"
-      ],
-      [
-        "01-default-mark-replace-0",
-        "catalogue-default"
-      ],
-      [
-        "01-default-mark-replace-1",
-        "ask-default"
-      ],
-      [
-        "01-default-mark-replace-1",
-        "catalogue-default"
-      ],
-      [
-        "01-default-mark-replace-2",
-        "ask-default"
-      ],
-      [
-        "01-default-mark-replace-2",
-        "catalogue-default"
-      ],
-      [
-        "02-default-surface-graphic-add-0",
-        "ask-default"
-      ],
-      [
-        "02-default-surface-graphic-add-0",
-        "catalogue-default"
-      ],
-      [
-        "02-default-surface-graphic-add-1",
-        "ask-default"
-      ],
-      [
-        "02-default-surface-graphic-add-1",
-        "catalogue-default"
-      ],
-      [
-        "02-default-surface-graphic-add-2",
-        "ask-default"
-      ],
-      [
-        "02-default-surface-graphic-add-2",
-        "catalogue-default"
-      ],
-      [
-        "02-default-mark-replace-0",
-        "ask-default"
-      ],
-      [
-        "02-default-mark-replace-0",
-        "catalogue-default"
-      ],
-      [
-        "02-default-mark-replace-1",
-        "ask-default"
-      ],
-      [
-        "02-default-mark-replace-1",
-        "catalogue-default"
-      ],
-      [
-        "02-default-mark-replace-2",
-        "ask-default"
-      ],
-      [
-        "02-default-mark-replace-2",
-        "catalogue-default"
-      ],
-      [
-        "03-default-surface-graphic-add-0",
-        "ask-default"
-      ],
-      [
-        "03-default-surface-graphic-add-0",
-        "catalogue-default"
-      ],
-      [
-        "03-default-surface-graphic-add-2",
-        "ask-default"
-      ],
-      [
-        "03-default-surface-graphic-add-2",
-        "catalogue-default"
-      ],
-      [
-        "03-default-surface-graphic-add-3",
-        "ask-default"
-      ],
-      [
-        "03-default-surface-graphic-add-3",
-        "catalogue-default"
-      ],
-      [
-        "03-default-mark-replace-0",
-        "ask-default"
-      ],
-      [
-        "03-default-mark-replace-0",
-        "catalogue-default"
-      ],
-      [
-        "03-default-mark-replace-1",
-        "ask-default"
-      ],
-      [
-        "03-default-mark-replace-1",
-        "catalogue-default"
-      ],
-      [
-        "03-default-mark-replace-2",
-        "ask-default"
-      ],
-      [
-        "03-default-mark-replace-2",
-        "catalogue-default"
-      ],
-      [
-        "03-default-mark-replace-3",
-        "ask-default"
-      ],
-      [
-        "03-default-mark-replace-3",
-        "catalogue-default"
-      ],
-      [
-        "04-default-surface-graphic-add-0",
-        "ask-default"
-      ],
-      [
-        "04-default-surface-graphic-add-0",
-        "catalogue-default"
-      ],
-      [
-        "04-default-surface-graphic-add-1",
-        "ask-default"
-      ],
-      [
-        "04-default-surface-graphic-add-1",
-        "catalogue-default"
-      ],
-      [
-        "04-default-surface-graphic-add-2",
-        "ask-default"
-      ],
-      [
-        "04-default-surface-graphic-add-2",
-        "catalogue-default"
-      ],
-      [
-        "04-default-mark-replace-0",
-        "ask-default"
-      ],
-      [
-        "04-default-mark-replace-0",
-        "catalogue-default"
-      ],
-      [
-        "04-default-mark-replace-1",
-        "ask-default"
-      ],
-      [
-        "04-default-mark-replace-1",
-        "catalogue-default"
-      ],
-      [
-        "04-default-mark-replace-2",
-        "ask-default"
-      ],
-      [
-        "04-default-mark-replace-2",
-        "catalogue-default"
-      ],
-      [
-        "05-default-surface-graphic-add-0",
-        "ask-default"
-      ],
-      [
-        "05-default-surface-graphic-add-0",
-        "catalogue-default"
-      ],
-      [
-        "05-default-surface-graphic-add-1",
-        "ask-default"
-      ],
-      [
-        "05-default-surface-graphic-add-1",
-        "catalogue-default"
-      ],
-      [
-        "05-default-surface-graphic-add-2",
-        "ask-default"
-      ],
-      [
-        "05-default-surface-graphic-add-2",
-        "catalogue-default"
-      ],
-      [
-        "05-default-mark-replace-0",
-        "ask-default"
-      ],
-      [
-        "05-default-mark-replace-0",
-        "catalogue-default"
-      ],
-      [
-        "05-default-mark-replace-1",
-        "ask-default"
-      ],
-      [
-        "05-default-mark-replace-1",
-        "catalogue-default"
-      ],
-      [
-        "05-default-mark-replace-2",
-        "ask-default"
-      ],
-      [
-        "05-default-mark-replace-2",
-        "catalogue-default"
-      ],
-      [
-        "06-default-surface-graphic-add-0",
-        "ask-default"
-      ],
-      [
-        "06-default-surface-graphic-add-0",
-        "catalogue-default"
-      ],
-      [
-        "06-default-surface-graphic-add-1",
-        "ask-default"
-      ],
-      [
-        "06-default-surface-graphic-add-1",
-        "catalogue-default"
-      ],
-      [
-        "06-default-surface-graphic-add-2",
-        "ask-default"
-      ],
-      [
-        "06-default-surface-graphic-add-2",
-        "catalogue-default"
-      ],
-      [
-        "06-default-surface-graphic-add-3",
-        "ask-default"
-      ],
-      [
-        "06-default-surface-graphic-add-3",
-        "catalogue-default"
-      ],
-      [
-        "06-default-mark-replace-0",
-        "ask-default"
-      ],
-      [
-        "06-default-mark-replace-0",
-        "catalogue-default"
-      ],
-      [
-        "06-default-mark-replace-1",
-        "ask-default"
-      ],
-      [
-        "06-default-mark-replace-1",
-        "catalogue-default"
-      ],
-      [
-        "06-default-mark-replace-2",
-        "ask-default"
-      ],
-      [
-        "06-default-mark-replace-2",
-        "catalogue-default"
-      ],
-      [
-        "06-default-mark-replace-3",
-        "ask-default"
-      ],
-      [
-        "06-default-mark-replace-3",
-        "catalogue-default"
-      ],
-      [
-        "07-default-surface-graphic-add-0",
-        "ask-default"
-      ],
-      [
-        "07-default-surface-graphic-add-0",
-        "catalogue-default"
-      ],
-      [
-        "07-default-surface-graphic-add-1",
-        "ask-default"
-      ],
-      [
-        "07-default-surface-graphic-add-1",
-        "catalogue-default"
-      ],
-      [
-        "07-default-surface-graphic-add-2",
-        "ask-default"
-      ],
-      [
-        "07-default-surface-graphic-add-2",
-        "catalogue-default"
-      ],
-      [
-        "07-default-mark-replace-0",
-        "ask-default"
-      ],
-      [
-        "07-default-mark-replace-0",
-        "catalogue-default"
-      ],
-      [
-        "07-default-mark-replace-1",
-        "ask-default"
-      ],
-      [
-        "07-default-mark-replace-1",
-        "catalogue-default"
-      ],
-      [
-        "07-default-mark-replace-2",
-        "ask-default"
-      ],
-      [
-        "07-default-mark-replace-2",
-        "catalogue-default"
-      ],
-      [
-        "08-default-surface-graphic-add-0",
-        "ask-default"
-      ],
-      [
-        "08-default-surface-graphic-add-0",
-        "catalogue-default"
-      ],
-      [
-        "08-default-surface-graphic-add-1",
-        "ask-default"
-      ],
-      [
-        "08-default-surface-graphic-add-1",
-        "catalogue-default"
-      ],
-      [
-        "08-default-surface-graphic-add-2",
-        "ask-default"
-      ],
-      [
-        "08-default-surface-graphic-add-2",
-        "catalogue-default"
-      ],
-      [
-        "08-default-mark-replace-0",
-        "ask-default"
-      ],
-      [
-        "08-default-mark-replace-0",
-        "catalogue-default"
-      ],
-      [
-        "08-default-mark-replace-1",
-        "ask-default"
-      ],
-      [
-        "08-default-mark-replace-1",
-        "catalogue-default"
-      ],
-      [
-        "08-default-mark-replace-2",
-        "ask-default"
-      ],
-      [
-        "08-default-mark-replace-2",
-        "catalogue-default"
-      ],
-      [
-        "09-default-surface-graphic-add-0",
-        "ask-default"
-      ],
-      [
-        "09-default-surface-graphic-add-0",
-        "catalogue-default"
-      ],
-      [
-        "09-default-surface-graphic-add-1",
-        "ask-default"
-      ],
-      [
-        "09-default-surface-graphic-add-1",
-        "catalogue-default"
-      ],
-      [
-        "09-default-surface-graphic-add-2",
-        "ask-default"
-      ],
-      [
-        "09-default-surface-graphic-add-2",
-        "catalogue-default"
-      ],
-      [
-        "09-default-surface-graphic-add-3",
-        "ask-default"
-      ],
-      [
-        "09-default-surface-graphic-add-3",
-        "catalogue-default"
-      ],
-      [
-        "09-default-mark-replace-0",
-        "ask-default"
-      ],
-      [
-        "09-default-mark-replace-0",
-        "catalogue-default"
-      ],
-      [
-        "09-default-mark-replace-1",
-        "ask-default"
-      ],
-      [
-        "09-default-mark-replace-1",
-        "catalogue-default"
-      ],
-      [
-        "09-default-mark-replace-2",
-        "ask-default"
-      ],
-      [
-        "09-default-mark-replace-2",
-        "catalogue-default"
-      ],
-      [
-        "09-default-mark-replace-3",
-        "ask-default"
-      ],
-      [
-        "09-default-mark-replace-3",
-        "catalogue-default"
-      ],
-      [
-        "10-default-surface-graphic-add-0",
-        "ask-default"
-      ],
-      [
-        "10-default-surface-graphic-add-0",
-        "catalogue-default"
-      ],
-      [
-        "10-default-surface-graphic-add-1",
-        "ask-default"
-      ],
-      [
-        "10-default-surface-graphic-add-1",
-        "catalogue-default"
-      ],
-      [
-        "10-default-surface-graphic-add-2",
-        "ask-default"
-      ],
-      [
-        "10-default-surface-graphic-add-2",
-        "catalogue-default"
-      ],
-      [
-        "10-default-mark-replace-0",
-        "ask-default"
-      ],
-      [
-        "10-default-mark-replace-0",
-        "catalogue-default"
-      ],
-      [
-        "10-default-mark-replace-1",
-        "ask-default"
-      ],
-      [
-        "10-default-mark-replace-1",
-        "catalogue-default"
-      ],
-      [
-        "10-default-mark-replace-2",
-        "ask-default"
-      ],
-      [
-        "10-default-mark-replace-2",
-        "catalogue-default"
-      ],
-      [
-        "11-default-surface-graphic-add-2",
-        "ask-default"
-      ],
-      [
-        "11-default-surface-graphic-add-2",
-        "catalogue-default"
-      ],
-      [
-        "11-default-mark-replace-0",
-        "ask-default"
-      ],
-      [
-        "11-default-mark-replace-0",
-        "catalogue-default"
-      ],
-      [
-        "11-default-mark-replace-1",
-        "ask-default"
-      ],
-      [
-        "11-default-mark-replace-1",
-        "catalogue-default"
-      ],
-      [
-        "11-default-mark-replace-2",
-        "ask-default"
-      ],
-      [
-        "11-default-mark-replace-2",
-        "catalogue-default"
-      ]
-    ],
-    "acceptedWorse": [],
-    "subjectRisesAbove015": [
-      [
-        "08-default-mark-replace-0",
-        "ask-default",
-        0.16686125851501044
-      ],
-      [
-        "08-default-mark-replace-0",
-        "catalogue-default",
-        0.16686125851501044
-      ]
-    ],
-    "subjectCrossingsAbove2": [],
-    "maxSubjectP95Rise": 0.16686125851501044,
-    "summary": [
-      {
-        "split": "fit",
-        "family": "flat-control",
-        "nativeMae": 1.6467091401180696,
-        "surfaceDetected": 0,
-        "markReplacePassCount": null,
-        "oldOnlyPassCount": null,
-        "maxOutside": 0,
-        "maxProtected": 0,
-        "keepVsColdExactMatches": 6,
-        "baselineNativeMae": 1.6467091401180696,
-        "nativeMaeDelta": 0.0
-      },
-      {
-        "split": "fit",
-        "family": "mark-replace",
-        "nativeMae": 0.8769532469342618,
-        "surfaceDetected": 20,
-        "markReplacePassCount": 16,
-        "oldOnlyPassCount": 16,
-        "maxOutside": 0,
-        "maxProtected": 0,
-        "keepVsColdExactMatches": 20,
-        "baselineNativeMae": 0.8163011306307772,
-        "nativeMaeDelta": 0.06065211630348455
-      },
-      {
-        "split": "fit",
-        "family": "surface-graphic-add",
-        "nativeMae": 0.547569202840922,
-        "surfaceDetected": 20,
-        "markReplacePassCount": null,
-        "oldOnlyPassCount": null,
-        "maxOutside": 0,
-        "maxProtected": 0,
-        "keepVsColdExactMatches": 20,
-        "baselineNativeMae": 0.35559665562590975,
-        "nativeMaeDelta": 0.19197254721501228
-      },
-      {
-        "split": "test",
-        "family": "flat-control",
-        "nativeMae": 1.2813584793208266,
-        "surfaceDetected": 0,
-        "markReplacePassCount": null,
-        "oldOnlyPassCount": null,
-        "maxOutside": 0,
-        "maxProtected": 0,
-        "keepVsColdExactMatches": 6,
-        "baselineNativeMae": 1.2813584793208266,
-        "nativeMaeDelta": 0.0
-      },
-      {
-        "split": "test",
-        "family": "mark-replace",
-        "nativeMae": 2.386617574079121,
-        "surfaceDetected": 18,
-        "markReplacePassCount": 17,
-        "oldOnlyPassCount": 18,
-        "maxOutside": 0,
-        "maxProtected": 0,
-        "keepVsColdExactMatches": 20,
-        "baselineNativeMae": 2.3943009552423353,
-        "nativeMaeDelta": -0.007683381163214431
-      },
-      {
-        "split": "test",
-        "family": "surface-graphic-add",
-        "nativeMae": 1.5103861282809505,
-        "surfaceDetected": 17,
-        "markReplacePassCount": null,
-        "oldOnlyPassCount": null,
-        "maxOutside": 0,
-        "maxProtected": 0,
-        "keepVsColdExactMatches": 20,
-        "baselineNativeMae": 1.437459787159834,
-        "nativeMaeDelta": 0.07292634112111651
-      }
-    ],
-    "executionCounters": {
-      "askCases": 92,
-      "askMarkReplaceDiagnostics": 40,
-      "askRetainedSurfaceReplay": 78,
-      "askSurfaceNative": 37,
-      "askSandwichSurfaceNative": 38,
-      "askSandwichFlatNative": 2,
-      "askFlatFallback": 15,
-      "catalogueCases": 92,
-      "catalogueSurfaceNative": 37,
-      "catalogueSandwichSurfaceNative": 38,
-      "catalogueSandwichFlatNative": 2,
-      "catalogueFlatFallback": 15
-    }
-  },
-  "localGrain": {
-    "baseline": "bd433bca0989d97fe938a38929ae066c66635390",
-    "candidateReportedHead": "bd433bca0989d97fe938a38929ae066c66635390",
-    "bankSha256": "37b2d2cd7db608d19e569a515d676811cb307c569afb357687c438ffe2df7c23",
+  "liveCheck": "skipped: deterministic step after all model and paid decisions; default Ask with the worker uses remove-mark, untouched",
+  "gate": {
     "rows": 184,
     "changedRows": [
       [
@@ -804,118 +67,246 @@
       ]
     ],
     "acceptedWorse": [],
-    "subjectRisesAbove015": [
+    "gains": [
       [
-        "00-default-mark-replace-2",
-        "ask-default",
-        0.543781492942634
+        "02-default-mark-replace-1",
+        "ask-default"
       ],
       [
-        "00-default-mark-replace-2",
-        "catalogue-default",
-        0.5849420664086539
+        "02-default-mark-replace-1",
+        "catalogue-default"
       ],
       [
-        "02-default-mark-replace-0",
-        "ask-default",
-        0.21296579851811082
+        "07-default-mark-replace-0",
+        "ask-default"
       ],
       [
-        "02-default-mark-replace-0",
-        "catalogue-default",
-        0.2116627772605555
+        "07-default-mark-replace-0",
+        "catalogue-default"
       ],
       [
-        "05-default-mark-replace-1",
-        "ask-default",
-        0.15879424719821789
+        "07-default-mark-replace-1",
+        "ask-default"
       ],
       [
-        "05-default-mark-replace-1",
-        "catalogue-default",
-        0.15478712737747924
+        "07-default-mark-replace-1",
+        "catalogue-default"
+      ],
+      [
+        "07-default-mark-replace-2",
+        "ask-default"
+      ],
+      [
+        "07-default-mark-replace-2",
+        "catalogue-default"
       ]
     ],
-    "subjectCrossingsAbove2": [],
-    "maxSubjectP95Rise": 0.5849420664086539,
-    "summary": [
+    "subjectRisesAbove015": [],
+    "maxSubjectP95RiseOnPassingRows": 0.004299297531402901,
+    "table": [
       {
         "split": "fit",
         "family": "flat-control",
-        "nativeMae": 1.6467091401180696,
+        "route": "ask-default",
         "surfaceDetected": 0,
         "markReplacePassCount": null,
         "oldOnlyPassCount": null,
         "maxOutside": 0,
         "maxProtected": 0,
         "keepVsColdExactMatches": 6,
-        "baselineNativeMae": 1.6467091401180696,
-        "nativeMaeDelta": 0.0
+        "nativeMae": [
+          1.6467091401180696,
+          1.6467091401180696
+        ],
+        "markReplacePassBefore": null,
+        "oldOnlyPassBefore": null
+      },
+      {
+        "split": "fit",
+        "family": "flat-control",
+        "route": "catalogue-default",
+        "surfaceDetected": 0,
+        "markReplacePassCount": null,
+        "oldOnlyPassCount": null,
+        "maxOutside": 0,
+        "maxProtected": 0,
+        "keepVsColdExactMatches": 6,
+        "nativeMae": [
+          1.6467091401180696,
+          1.6467091401180696
+        ],
+        "markReplacePassBefore": null,
+        "oldOnlyPassBefore": null
       },
       {
         "split": "fit",
         "family": "mark-replace",
-        "nativeMae": 0.8679962809155931,
+        "route": "ask-default",
         "surfaceDetected": 20,
         "markReplacePassCount": 20,
         "oldOnlyPassCount": 20,
         "maxOutside": 0,
         "maxProtected": 0,
         "keepVsColdExactMatches": 20,
-        "baselineNativeMae": 0.8163011306307772,
-        "nativeMaeDelta": 0.05169515028481586
+        "nativeMae": [
+          0.8163011306307772,
+          0.8299989624928139
+        ],
+        "markReplacePassBefore": 16,
+        "oldOnlyPassBefore": 16
+      },
+      {
+        "split": "fit",
+        "family": "mark-replace",
+        "route": "catalogue-default",
+        "surfaceDetected": 20,
+        "markReplacePassCount": 20,
+        "oldOnlyPassCount": 20,
+        "maxOutside": 0,
+        "maxProtected": 0,
+        "keepVsColdExactMatches": 20,
+        "nativeMae": [
+          0.8163011306307772,
+          0.8324978134014536
+        ],
+        "markReplacePassBefore": 16,
+        "oldOnlyPassBefore": 16
       },
       {
         "split": "fit",
         "family": "surface-graphic-add",
-        "nativeMae": 0.35559665562590975,
+        "route": "ask-default",
         "surfaceDetected": 20,
         "markReplacePassCount": null,
         "oldOnlyPassCount": null,
         "maxOutside": 0,
         "maxProtected": 0,
         "keepVsColdExactMatches": 20,
-        "baselineNativeMae": 0.35559665562590975,
-        "nativeMaeDelta": 0.0
+        "nativeMae": [
+          0.35559665562590975,
+          0.35559665562590975
+        ],
+        "markReplacePassBefore": null,
+        "oldOnlyPassBefore": null
+      },
+      {
+        "split": "fit",
+        "family": "surface-graphic-add",
+        "route": "catalogue-default",
+        "surfaceDetected": 20,
+        "markReplacePassCount": null,
+        "oldOnlyPassCount": null,
+        "maxOutside": 0,
+        "maxProtected": 0,
+        "keepVsColdExactMatches": 20,
+        "nativeMae": [
+          0.35559665562590975,
+          0.35559665562590975
+        ],
+        "markReplacePassBefore": null,
+        "oldOnlyPassBefore": null
       },
       {
         "split": "test",
         "family": "flat-control",
-        "nativeMae": 1.2813584793208266,
+        "route": "ask-default",
         "surfaceDetected": 0,
         "markReplacePassCount": null,
         "oldOnlyPassCount": null,
         "maxOutside": 0,
         "maxProtected": 0,
         "keepVsColdExactMatches": 6,
-        "baselineNativeMae": 1.2813584793208266,
-        "nativeMaeDelta": 0.0
+        "nativeMae": [
+          1.2813584793208266,
+          1.2813584793208266
+        ],
+        "markReplacePassBefore": null,
+        "oldOnlyPassBefore": null
+      },
+      {
+        "split": "test",
+        "family": "flat-control",
+        "route": "catalogue-default",
+        "surfaceDetected": 0,
+        "markReplacePassCount": null,
+        "oldOnlyPassCount": null,
+        "maxOutside": 0,
+        "maxProtected": 0,
+        "keepVsColdExactMatches": 6,
+        "nativeMae": [
+          1.2813584793208266,
+          1.2813584793208266
+        ],
+        "markReplacePassBefore": null,
+        "oldOnlyPassBefore": null
       },
       {
         "split": "test",
         "family": "mark-replace",
-        "nativeMae": 2.4023872307169736,
+        "route": "ask-default",
         "surfaceDetected": 18,
         "markReplacePassCount": 17,
         "oldOnlyPassCount": 18,
         "maxOutside": 0,
         "maxProtected": 0,
         "keepVsColdExactMatches": 20,
-        "baselineNativeMae": 2.3943009552423353,
-        "nativeMaeDelta": 0.00808627547463825
+        "nativeMae": [
+          2.394270239330372,
+          2.3965521928301876
+        ],
+        "markReplacePassBefore": 17,
+        "oldOnlyPassBefore": 18
+      },
+      {
+        "split": "test",
+        "family": "mark-replace",
+        "route": "catalogue-default",
+        "surfaceDetected": 18,
+        "markReplacePassCount": 17,
+        "oldOnlyPassCount": 18,
+        "maxOutside": 0,
+        "maxProtected": 0,
+        "keepVsColdExactMatches": 20,
+        "nativeMae": [
+          2.3943009552423353,
+          2.3961708039322116
+        ],
+        "markReplacePassBefore": 17,
+        "oldOnlyPassBefore": 18
       },
       {
         "split": "test",
         "family": "surface-graphic-add",
-        "nativeMae": 1.437459787159834,
+        "route": "ask-default",
         "surfaceDetected": 17,
         "markReplacePassCount": null,
         "oldOnlyPassCount": null,
         "maxOutside": 0,
         "maxProtected": 0,
         "keepVsColdExactMatches": 20,
-        "baselineNativeMae": 1.437459787159834,
-        "nativeMaeDelta": 0.0
+        "nativeMae": [
+          1.437459787159834,
+          1.437459787159834
+        ],
+        "markReplacePassBefore": null,
+        "oldOnlyPassBefore": null
+      },
+      {
+        "split": "test",
+        "family": "surface-graphic-add",
+        "route": "catalogue-default",
+        "surfaceDetected": 17,
+        "markReplacePassCount": null,
+        "oldOnlyPassCount": null,
+        "maxOutside": 0,
+        "maxProtected": 0,
+        "keepVsColdExactMatches": 20,
+        "nativeMae": [
+          1.437459787159834,
+          1.437459787159834
+        ],
+        "markReplacePassBefore": null,
+        "oldOnlyPassBefore": null
       }
     ],
     "executionCounters": {
@@ -933,84 +324,1355 @@
       "catalogueFlatFallback": 15,
       "localPlateGrainChecks": 80,
       "localPlateGrainRestored": 14
+    },
+    "markReplaceGateCalls": {
+      "reached": 80,
+      "subjectPassed": 76,
+      "subjectUnoccludedPassed": 76,
+      "oldOnlyPassed": 76,
+      "combinedPassed": 74,
+      "unoccludedCombinedPassed": 74,
+      "rejected": 6
     }
   },
-  "realOpaqueInk": {
-    "reason": "Exclude the bilinear half-texel coverage fringe: ceil(max(projected_width/asset_width, projected_height/asset_height)/2)+1. The prior all-changed-pixel metric includes translucent edge pixels and is not opaque-ink error.",
-    "rows": [
-      {
-        "phase": "baseline",
-        "route": "fit:mark",
-        "opaqueInsetPx": 7,
-        "opaquePixels": 62280,
-        "opaqueP95": 92.0
-      },
-      {
-        "phase": "illumination",
-        "route": "fit:mark",
-        "opaqueInsetPx": 7,
-        "opaquePixels": 62280,
-        "opaqueP95": 0.0
+  "changedRowDetail": [
+    {
+      "id": "00-default-mark-replace-2",
+      "route": "ask-default",
+      "passBefore": true,
+      "passAfter": true,
+      "subjectP95": [
+        0.9834252751249836,
+        0.9834252751249836
+      ],
+      "subjectOverlapP95": [
+        1.0875105887478307,
+        1.0875105887478307
+      ],
+      "oldOnlyRgbMae": [
+        1.8372265480163144,
+        2.2332220986281053
+      ],
+      "oldOnlyGrainRatioError": [
+        null,
+        null
+      ]
+    },
+    {
+      "id": "00-default-mark-replace-2",
+      "route": "catalogue-default",
+      "passBefore": true,
+      "passAfter": true,
+      "subjectP95": [
+        0.9834252751249836,
+        0.9834252751249836
+      ],
+      "subjectOverlapP95": [
+        1.0875105887478307,
+        1.0875105887478307
+      ],
+      "oldOnlyRgbMae": [
+        1.8372265480163144,
+        2.25101965146459
+      ],
+      "oldOnlyGrainRatioError": [
+        null,
+        null
+      ]
+    },
+    {
+      "id": "02-default-mark-replace-0",
+      "route": "ask-default",
+      "passBefore": true,
+      "passAfter": true,
+      "subjectP95": [
+        1.1038238113314378,
+        1.1040349626187356
+      ],
+      "subjectOverlapP95": [
+        1.2374761954752582,
+        1.2374761954752582
+      ],
+      "oldOnlyRgbMae": [
+        1.2793723689246077,
+        1.6000765403750479
+      ],
+      "oldOnlyGrainRatioError": [
+        0.47857785010135956,
+        0.01155878582171832
+      ]
+    },
+    {
+      "id": "02-default-mark-replace-0",
+      "route": "catalogue-default",
+      "passBefore": true,
+      "passAfter": true,
+      "subjectP95": [
+        1.1038238113314378,
+        1.1081231088628407
+      ],
+      "subjectOverlapP95": [
+        1.2374761954752582,
+        1.2374761954752582
+      ],
+      "oldOnlyRgbMae": [
+        1.2793723689246077,
+        1.63681592039801
+      ],
+      "oldOnlyGrainRatioError": [
+        0.47857785010135956,
+        0.007203732549885933
+      ]
+    },
+    {
+      "id": "02-default-mark-replace-1",
+      "route": "ask-default",
+      "passBefore": false,
+      "passAfter": true,
+      "subjectP95": [
+        0.8664525019862473,
+        0.873933402065428
+      ],
+      "subjectOverlapP95": [
+        0.9060009943508436,
+        0.9307242839315529
+      ],
+      "oldOnlyRgbMae": [
+        1.2927072927072927,
+        1.6167166167166167
+      ],
+      "oldOnlyGrainRatioError": [
+        0.875906168951522,
+        1.2243733758188213e-05
+      ]
+    },
+    {
+      "id": "02-default-mark-replace-1",
+      "route": "catalogue-default",
+      "passBefore": false,
+      "passAfter": true,
+      "subjectP95": [
+        0.8664525019862473,
+        0.8725588437947913
+      ],
+      "subjectOverlapP95": [
+        0.9060009943508436,
+        0.9307242839315529
+      ],
+      "oldOnlyRgbMae": [
+        1.2927072927072927,
+        1.7006327006327007
+      ],
+      "oldOnlyGrainRatioError": [
+        0.875906168951522,
+        0.03166373433312586
+      ]
+    },
+    {
+      "id": "05-default-mark-replace-1",
+      "route": "ask-default",
+      "passBefore": true,
+      "passAfter": true,
+      "subjectP95": [
+        0.7365337430638506,
+        0.7389494893051637
+      ],
+      "subjectOverlapP95": [
+        0.7365337430638506,
+        0.7365337430638506
+      ],
+      "oldOnlyRgbMae": [
+        1.0249469214437368,
+        1.5408704883227176
+      ],
+      "oldOnlyGrainRatioError": [
+        null,
+        null
+      ]
+    },
+    {
+      "id": "05-default-mark-replace-1",
+      "route": "catalogue-default",
+      "passBefore": true,
+      "passAfter": true,
+      "subjectP95": [
+        0.7365337430638506,
+        0.7389494893051637
+      ],
+      "subjectOverlapP95": [
+        0.7365337430638506,
+        0.7365337430638506
+      ],
+      "oldOnlyRgbMae": [
+        1.0249469214437368,
+        1.4585987261146496
+      ],
+      "oldOnlyGrainRatioError": [
+        null,
+        null
+      ]
+    },
+    {
+      "id": "07-default-mark-replace-0",
+      "route": "ask-default",
+      "passBefore": false,
+      "passAfter": true,
+      "subjectP95": [
+        0.9745602244989244,
+        0.9790064081160319
+      ],
+      "subjectOverlapP95": [
+        0.9673952883971679,
+        0.9777905354962674
+      ],
+      "oldOnlyRgbMae": [
+        1.7352112676056337,
+        2.015023474178404
+      ],
+      "oldOnlyGrainRatioError": [
+        0.7409782363119173,
+        0.01205443022155106
+      ]
+    },
+    {
+      "id": "07-default-mark-replace-0",
+      "route": "catalogue-default",
+      "passBefore": false,
+      "passAfter": true,
+      "subjectP95": [
+        0.9745602244989244,
+        0.9803479768506621
+      ],
+      "subjectOverlapP95": [
+        0.9673952883971679,
+        0.9789399990416651
+      ],
+      "oldOnlyRgbMae": [
+        1.7352112676056337,
+        2.0488262910798123
+      ],
+      "oldOnlyGrainRatioError": [
+        0.7409782363119173,
+        0.01726109948441723
+      ]
+    },
+    {
+      "id": "07-default-mark-replace-1",
+      "route": "ask-default",
+      "passBefore": false,
+      "passAfter": true,
+      "subjectP95": [
+        0.9219671697177149,
+        0.9279465493313672
+      ],
+      "subjectOverlapP95": [
+        1.0490013140857235,
+        1.0605116971738469
+      ],
+      "oldOnlyRgbMae": [
+        1.6890829694323144,
+        1.996797671033479
+      ],
+      "oldOnlyGrainRatioError": [
+        0.7289020203808245,
+        0.09863691411744402
+      ]
+    },
+    {
+      "id": "07-default-mark-replace-1",
+      "route": "catalogue-default",
+      "passBefore": false,
+      "passAfter": true,
+      "subjectP95": [
+        0.9219671697177149,
+        0.9308535483484008
+      ],
+      "subjectOverlapP95": [
+        1.0490013140857235,
+        1.0640797982832038
+      ],
+      "oldOnlyRgbMae": [
+        1.6890829694323144,
+        2.050655021834061
+      ],
+      "oldOnlyGrainRatioError": [
+        0.7289020203808245,
+        0.07114229638094294
+      ]
+    },
+    {
+      "id": "07-default-mark-replace-2",
+      "route": "ask-default",
+      "passBefore": false,
+      "passAfter": true,
+      "subjectP95": [
+        1.0416330216358252,
+        1.0487197480261696
+      ],
+      "subjectOverlapP95": [
+        1.0575941534154363,
+        1.0870436392118952
+      ],
+      "oldOnlyRgbMae": [
+        1.8213301849665486,
+        2.0550964187327825
+      ],
+      "oldOnlyGrainRatioError": [
+        0.715556498094902,
+        0.005608415057371641
+      ]
+    },
+    {
+      "id": "07-default-mark-replace-2",
+      "route": "catalogue-default",
+      "passBefore": false,
+      "passAfter": true,
+      "subjectP95": [
+        1.0416330216358252,
+        1.046192507796325
+      ],
+      "subjectOverlapP95": [
+        1.0575941534154363,
+        1.0655358149630378
+      ],
+      "oldOnlyRgbMae": [
+        1.8213301849665486,
+        2.1389216843762298
+      ],
+      "oldOnlyGrainRatioError": [
+        0.715556498094902,
+        0.046080101060828715
+      ]
+    }
+  ],
+  "tests": {
+    "assetSource.test.ts": "27/27",
+    "methodLocalCatalog+rehearseInsertionBlend+assetSource": "41/41 (3 files)",
+    "policyFolders": "206 files passed; 2809 passed, 5 skipped of 2814",
+    "typecheck": "pass",
+    "typecheck:scripts": "pass",
+    "commentsCheck": "clean"
+  },
+  "breakAndRestore": {
+    "inkExclusionRemoved": "visible-only test failed: 1532 ink channel values changed",
+    "allowedClampRemoved": "clamp test failed: 138 outside pixels, 30 two pixels outside",
+    "restored": "all pass"
+  },
+  "archive": "~/.gimpshop-tools/paid-receipts/surfaceink/opus-visible-grain",
+  "rejectedExperiments": {
+    "reason": "Earlier isolated experiments: illumination fit and grain written into the plate before placement. Both were rejected by the per-photo gate; kept as history.",
+    "baselineRevision": "bd433bca0989d97fe938a38929ae066c66635390",
+    "bankSha256": "37b2d2cd7db608d19e569a515d676811cb307c569afb357687c438ffe2df7c23",
+    "retainedProductChanges": false,
+    "paidCalls": 0,
+    "spendUsd": 0,
+    "rawRehearsalCaveat": "Experiments used --allow-dirty; raw runners label these main because HEAD did not move. These are rejected experiments, not commit-bound landing receipts.",
+    "illumination": {
+      "baseline": "bd433bca0989d97fe938a38929ae066c66635390",
+      "candidateReportedHead": "bd433bca0989d97fe938a38929ae066c66635390",
+      "bankSha256": "37b2d2cd7db608d19e569a515d676811cb307c569afb357687c438ffe2df7c23",
+      "rows": 184,
+      "changedRows": [
+        [
+          "00-default-surface-graphic-add-0",
+          "ask-default"
+        ],
+        [
+          "00-default-surface-graphic-add-0",
+          "catalogue-default"
+        ],
+        [
+          "00-default-surface-graphic-add-1",
+          "ask-default"
+        ],
+        [
+          "00-default-surface-graphic-add-1",
+          "catalogue-default"
+        ],
+        [
+          "00-default-surface-graphic-add-2",
+          "ask-default"
+        ],
+        [
+          "00-default-surface-graphic-add-2",
+          "catalogue-default"
+        ],
+        [
+          "00-default-surface-graphic-add-3",
+          "ask-default"
+        ],
+        [
+          "00-default-surface-graphic-add-3",
+          "catalogue-default"
+        ],
+        [
+          "00-default-mark-replace-0",
+          "ask-default"
+        ],
+        [
+          "00-default-mark-replace-0",
+          "catalogue-default"
+        ],
+        [
+          "00-default-mark-replace-1",
+          "ask-default"
+        ],
+        [
+          "00-default-mark-replace-1",
+          "catalogue-default"
+        ],
+        [
+          "00-default-mark-replace-2",
+          "ask-default"
+        ],
+        [
+          "00-default-mark-replace-2",
+          "catalogue-default"
+        ],
+        [
+          "00-default-mark-replace-3",
+          "ask-default"
+        ],
+        [
+          "00-default-mark-replace-3",
+          "catalogue-default"
+        ],
+        [
+          "01-default-surface-graphic-add-0",
+          "ask-default"
+        ],
+        [
+          "01-default-surface-graphic-add-0",
+          "catalogue-default"
+        ],
+        [
+          "01-default-surface-graphic-add-1",
+          "ask-default"
+        ],
+        [
+          "01-default-surface-graphic-add-1",
+          "catalogue-default"
+        ],
+        [
+          "01-default-surface-graphic-add-2",
+          "ask-default"
+        ],
+        [
+          "01-default-surface-graphic-add-2",
+          "catalogue-default"
+        ],
+        [
+          "01-default-mark-replace-0",
+          "ask-default"
+        ],
+        [
+          "01-default-mark-replace-0",
+          "catalogue-default"
+        ],
+        [
+          "01-default-mark-replace-1",
+          "ask-default"
+        ],
+        [
+          "01-default-mark-replace-1",
+          "catalogue-default"
+        ],
+        [
+          "01-default-mark-replace-2",
+          "ask-default"
+        ],
+        [
+          "01-default-mark-replace-2",
+          "catalogue-default"
+        ],
+        [
+          "02-default-surface-graphic-add-0",
+          "ask-default"
+        ],
+        [
+          "02-default-surface-graphic-add-0",
+          "catalogue-default"
+        ],
+        [
+          "02-default-surface-graphic-add-1",
+          "ask-default"
+        ],
+        [
+          "02-default-surface-graphic-add-1",
+          "catalogue-default"
+        ],
+        [
+          "02-default-surface-graphic-add-2",
+          "ask-default"
+        ],
+        [
+          "02-default-surface-graphic-add-2",
+          "catalogue-default"
+        ],
+        [
+          "02-default-mark-replace-0",
+          "ask-default"
+        ],
+        [
+          "02-default-mark-replace-0",
+          "catalogue-default"
+        ],
+        [
+          "02-default-mark-replace-1",
+          "ask-default"
+        ],
+        [
+          "02-default-mark-replace-1",
+          "catalogue-default"
+        ],
+        [
+          "02-default-mark-replace-2",
+          "ask-default"
+        ],
+        [
+          "02-default-mark-replace-2",
+          "catalogue-default"
+        ],
+        [
+          "03-default-surface-graphic-add-0",
+          "ask-default"
+        ],
+        [
+          "03-default-surface-graphic-add-0",
+          "catalogue-default"
+        ],
+        [
+          "03-default-surface-graphic-add-2",
+          "ask-default"
+        ],
+        [
+          "03-default-surface-graphic-add-2",
+          "catalogue-default"
+        ],
+        [
+          "03-default-surface-graphic-add-3",
+          "ask-default"
+        ],
+        [
+          "03-default-surface-graphic-add-3",
+          "catalogue-default"
+        ],
+        [
+          "03-default-mark-replace-0",
+          "ask-default"
+        ],
+        [
+          "03-default-mark-replace-0",
+          "catalogue-default"
+        ],
+        [
+          "03-default-mark-replace-1",
+          "ask-default"
+        ],
+        [
+          "03-default-mark-replace-1",
+          "catalogue-default"
+        ],
+        [
+          "03-default-mark-replace-2",
+          "ask-default"
+        ],
+        [
+          "03-default-mark-replace-2",
+          "catalogue-default"
+        ],
+        [
+          "03-default-mark-replace-3",
+          "ask-default"
+        ],
+        [
+          "03-default-mark-replace-3",
+          "catalogue-default"
+        ],
+        [
+          "04-default-surface-graphic-add-0",
+          "ask-default"
+        ],
+        [
+          "04-default-surface-graphic-add-0",
+          "catalogue-default"
+        ],
+        [
+          "04-default-surface-graphic-add-1",
+          "ask-default"
+        ],
+        [
+          "04-default-surface-graphic-add-1",
+          "catalogue-default"
+        ],
+        [
+          "04-default-surface-graphic-add-2",
+          "ask-default"
+        ],
+        [
+          "04-default-surface-graphic-add-2",
+          "catalogue-default"
+        ],
+        [
+          "04-default-mark-replace-0",
+          "ask-default"
+        ],
+        [
+          "04-default-mark-replace-0",
+          "catalogue-default"
+        ],
+        [
+          "04-default-mark-replace-1",
+          "ask-default"
+        ],
+        [
+          "04-default-mark-replace-1",
+          "catalogue-default"
+        ],
+        [
+          "04-default-mark-replace-2",
+          "ask-default"
+        ],
+        [
+          "04-default-mark-replace-2",
+          "catalogue-default"
+        ],
+        [
+          "05-default-surface-graphic-add-0",
+          "ask-default"
+        ],
+        [
+          "05-default-surface-graphic-add-0",
+          "catalogue-default"
+        ],
+        [
+          "05-default-surface-graphic-add-1",
+          "ask-default"
+        ],
+        [
+          "05-default-surface-graphic-add-1",
+          "catalogue-default"
+        ],
+        [
+          "05-default-surface-graphic-add-2",
+          "ask-default"
+        ],
+        [
+          "05-default-surface-graphic-add-2",
+          "catalogue-default"
+        ],
+        [
+          "05-default-mark-replace-0",
+          "ask-default"
+        ],
+        [
+          "05-default-mark-replace-0",
+          "catalogue-default"
+        ],
+        [
+          "05-default-mark-replace-1",
+          "ask-default"
+        ],
+        [
+          "05-default-mark-replace-1",
+          "catalogue-default"
+        ],
+        [
+          "05-default-mark-replace-2",
+          "ask-default"
+        ],
+        [
+          "05-default-mark-replace-2",
+          "catalogue-default"
+        ],
+        [
+          "06-default-surface-graphic-add-0",
+          "ask-default"
+        ],
+        [
+          "06-default-surface-graphic-add-0",
+          "catalogue-default"
+        ],
+        [
+          "06-default-surface-graphic-add-1",
+          "ask-default"
+        ],
+        [
+          "06-default-surface-graphic-add-1",
+          "catalogue-default"
+        ],
+        [
+          "06-default-surface-graphic-add-2",
+          "ask-default"
+        ],
+        [
+          "06-default-surface-graphic-add-2",
+          "catalogue-default"
+        ],
+        [
+          "06-default-surface-graphic-add-3",
+          "ask-default"
+        ],
+        [
+          "06-default-surface-graphic-add-3",
+          "catalogue-default"
+        ],
+        [
+          "06-default-mark-replace-0",
+          "ask-default"
+        ],
+        [
+          "06-default-mark-replace-0",
+          "catalogue-default"
+        ],
+        [
+          "06-default-mark-replace-1",
+          "ask-default"
+        ],
+        [
+          "06-default-mark-replace-1",
+          "catalogue-default"
+        ],
+        [
+          "06-default-mark-replace-2",
+          "ask-default"
+        ],
+        [
+          "06-default-mark-replace-2",
+          "catalogue-default"
+        ],
+        [
+          "06-default-mark-replace-3",
+          "ask-default"
+        ],
+        [
+          "06-default-mark-replace-3",
+          "catalogue-default"
+        ],
+        [
+          "07-default-surface-graphic-add-0",
+          "ask-default"
+        ],
+        [
+          "07-default-surface-graphic-add-0",
+          "catalogue-default"
+        ],
+        [
+          "07-default-surface-graphic-add-1",
+          "ask-default"
+        ],
+        [
+          "07-default-surface-graphic-add-1",
+          "catalogue-default"
+        ],
+        [
+          "07-default-surface-graphic-add-2",
+          "ask-default"
+        ],
+        [
+          "07-default-surface-graphic-add-2",
+          "catalogue-default"
+        ],
+        [
+          "07-default-mark-replace-0",
+          "ask-default"
+        ],
+        [
+          "07-default-mark-replace-0",
+          "catalogue-default"
+        ],
+        [
+          "07-default-mark-replace-1",
+          "ask-default"
+        ],
+        [
+          "07-default-mark-replace-1",
+          "catalogue-default"
+        ],
+        [
+          "07-default-mark-replace-2",
+          "ask-default"
+        ],
+        [
+          "07-default-mark-replace-2",
+          "catalogue-default"
+        ],
+        [
+          "08-default-surface-graphic-add-0",
+          "ask-default"
+        ],
+        [
+          "08-default-surface-graphic-add-0",
+          "catalogue-default"
+        ],
+        [
+          "08-default-surface-graphic-add-1",
+          "ask-default"
+        ],
+        [
+          "08-default-surface-graphic-add-1",
+          "catalogue-default"
+        ],
+        [
+          "08-default-surface-graphic-add-2",
+          "ask-default"
+        ],
+        [
+          "08-default-surface-graphic-add-2",
+          "catalogue-default"
+        ],
+        [
+          "08-default-mark-replace-0",
+          "ask-default"
+        ],
+        [
+          "08-default-mark-replace-0",
+          "catalogue-default"
+        ],
+        [
+          "08-default-mark-replace-1",
+          "ask-default"
+        ],
+        [
+          "08-default-mark-replace-1",
+          "catalogue-default"
+        ],
+        [
+          "08-default-mark-replace-2",
+          "ask-default"
+        ],
+        [
+          "08-default-mark-replace-2",
+          "catalogue-default"
+        ],
+        [
+          "09-default-surface-graphic-add-0",
+          "ask-default"
+        ],
+        [
+          "09-default-surface-graphic-add-0",
+          "catalogue-default"
+        ],
+        [
+          "09-default-surface-graphic-add-1",
+          "ask-default"
+        ],
+        [
+          "09-default-surface-graphic-add-1",
+          "catalogue-default"
+        ],
+        [
+          "09-default-surface-graphic-add-2",
+          "ask-default"
+        ],
+        [
+          "09-default-surface-graphic-add-2",
+          "catalogue-default"
+        ],
+        [
+          "09-default-surface-graphic-add-3",
+          "ask-default"
+        ],
+        [
+          "09-default-surface-graphic-add-3",
+          "catalogue-default"
+        ],
+        [
+          "09-default-mark-replace-0",
+          "ask-default"
+        ],
+        [
+          "09-default-mark-replace-0",
+          "catalogue-default"
+        ],
+        [
+          "09-default-mark-replace-1",
+          "ask-default"
+        ],
+        [
+          "09-default-mark-replace-1",
+          "catalogue-default"
+        ],
+        [
+          "09-default-mark-replace-2",
+          "ask-default"
+        ],
+        [
+          "09-default-mark-replace-2",
+          "catalogue-default"
+        ],
+        [
+          "09-default-mark-replace-3",
+          "ask-default"
+        ],
+        [
+          "09-default-mark-replace-3",
+          "catalogue-default"
+        ],
+        [
+          "10-default-surface-graphic-add-0",
+          "ask-default"
+        ],
+        [
+          "10-default-surface-graphic-add-0",
+          "catalogue-default"
+        ],
+        [
+          "10-default-surface-graphic-add-1",
+          "ask-default"
+        ],
+        [
+          "10-default-surface-graphic-add-1",
+          "catalogue-default"
+        ],
+        [
+          "10-default-surface-graphic-add-2",
+          "ask-default"
+        ],
+        [
+          "10-default-surface-graphic-add-2",
+          "catalogue-default"
+        ],
+        [
+          "10-default-mark-replace-0",
+          "ask-default"
+        ],
+        [
+          "10-default-mark-replace-0",
+          "catalogue-default"
+        ],
+        [
+          "10-default-mark-replace-1",
+          "ask-default"
+        ],
+        [
+          "10-default-mark-replace-1",
+          "catalogue-default"
+        ],
+        [
+          "10-default-mark-replace-2",
+          "ask-default"
+        ],
+        [
+          "10-default-mark-replace-2",
+          "catalogue-default"
+        ],
+        [
+          "11-default-surface-graphic-add-2",
+          "ask-default"
+        ],
+        [
+          "11-default-surface-graphic-add-2",
+          "catalogue-default"
+        ],
+        [
+          "11-default-mark-replace-0",
+          "ask-default"
+        ],
+        [
+          "11-default-mark-replace-0",
+          "catalogue-default"
+        ],
+        [
+          "11-default-mark-replace-1",
+          "ask-default"
+        ],
+        [
+          "11-default-mark-replace-1",
+          "catalogue-default"
+        ],
+        [
+          "11-default-mark-replace-2",
+          "ask-default"
+        ],
+        [
+          "11-default-mark-replace-2",
+          "catalogue-default"
+        ]
+      ],
+      "acceptedWorse": [],
+      "subjectRisesAbove015": [
+        [
+          "08-default-mark-replace-0",
+          "ask-default",
+          0.16686125851501044
+        ],
+        [
+          "08-default-mark-replace-0",
+          "catalogue-default",
+          0.16686125851501044
+        ]
+      ],
+      "subjectCrossingsAbove2": [],
+      "maxSubjectP95Rise": 0.16686125851501044,
+      "summary": [
+        {
+          "split": "fit",
+          "family": "flat-control",
+          "nativeMae": 1.6467091401180696,
+          "surfaceDetected": 0,
+          "markReplacePassCount": null,
+          "oldOnlyPassCount": null,
+          "maxOutside": 0,
+          "maxProtected": 0,
+          "keepVsColdExactMatches": 6,
+          "baselineNativeMae": 1.6467091401180696,
+          "nativeMaeDelta": 0.0
+        },
+        {
+          "split": "fit",
+          "family": "mark-replace",
+          "nativeMae": 0.8769532469342618,
+          "surfaceDetected": 20,
+          "markReplacePassCount": 16,
+          "oldOnlyPassCount": 16,
+          "maxOutside": 0,
+          "maxProtected": 0,
+          "keepVsColdExactMatches": 20,
+          "baselineNativeMae": 0.8163011306307772,
+          "nativeMaeDelta": 0.06065211630348455
+        },
+        {
+          "split": "fit",
+          "family": "surface-graphic-add",
+          "nativeMae": 0.547569202840922,
+          "surfaceDetected": 20,
+          "markReplacePassCount": null,
+          "oldOnlyPassCount": null,
+          "maxOutside": 0,
+          "maxProtected": 0,
+          "keepVsColdExactMatches": 20,
+          "baselineNativeMae": 0.35559665562590975,
+          "nativeMaeDelta": 0.19197254721501228
+        },
+        {
+          "split": "test",
+          "family": "flat-control",
+          "nativeMae": 1.2813584793208266,
+          "surfaceDetected": 0,
+          "markReplacePassCount": null,
+          "oldOnlyPassCount": null,
+          "maxOutside": 0,
+          "maxProtected": 0,
+          "keepVsColdExactMatches": 6,
+          "baselineNativeMae": 1.2813584793208266,
+          "nativeMaeDelta": 0.0
+        },
+        {
+          "split": "test",
+          "family": "mark-replace",
+          "nativeMae": 2.386617574079121,
+          "surfaceDetected": 18,
+          "markReplacePassCount": 17,
+          "oldOnlyPassCount": 18,
+          "maxOutside": 0,
+          "maxProtected": 0,
+          "keepVsColdExactMatches": 20,
+          "baselineNativeMae": 2.3943009552423353,
+          "nativeMaeDelta": -0.007683381163214431
+        },
+        {
+          "split": "test",
+          "family": "surface-graphic-add",
+          "nativeMae": 1.5103861282809505,
+          "surfaceDetected": 17,
+          "markReplacePassCount": null,
+          "oldOnlyPassCount": null,
+          "maxOutside": 0,
+          "maxProtected": 0,
+          "keepVsColdExactMatches": 20,
+          "baselineNativeMae": 1.437459787159834,
+          "nativeMaeDelta": 0.07292634112111651
+        }
+      ],
+      "executionCounters": {
+        "askCases": 92,
+        "askMarkReplaceDiagnostics": 40,
+        "askRetainedSurfaceReplay": 78,
+        "askSurfaceNative": 37,
+        "askSandwichSurfaceNative": 38,
+        "askSandwichFlatNative": 2,
+        "askFlatFallback": 15,
+        "catalogueCases": 92,
+        "catalogueSurfaceNative": 37,
+        "catalogueSandwichSurfaceNative": 38,
+        "catalogueSandwichFlatNative": 2,
+        "catalogueFlatFallback": 15
       }
-    ]
-  },
-  "mailboxGhost": {
-    "baseline": 19.522112083333326,
-    "illumination": 12.0706316666666,
-    "requiredMax": 1.5,
-    "crop": [
-      300,
-      400,
-      400,
-      340
-    ],
-    "sourceDimensions": [
-      1000,
-      1000
-    ],
-    "measurement": "BT.709 mean over y=[130,210), seam x=[129,132), compared with the mean of x=[120,123) and [138,141)."
-  },
-  "boundaryMutation": {
-    "intactOutside": 0,
-    "brokenOutside": 138,
-    "intactTwoPixelsOutside": 0,
-    "brokenTwoPixelsOutside": 30
-  },
-  "sourceSnapshots": {
-    "logoPlacement.baseline.ts": "ecb52be384724420d2fff0da16261eded1e6a3c650261ae8c212aed608018388",
-    "logoPlacement.candidate.ts": "4a998ab87069afb792b223ef48c35225fe69fd6d501c87b8f7f49350423e7df2",
-    "assetSource.prebreak.txt": "7eacbc2978f5d10b927b905c68ce693e0d4e0ee34e3f5be68cde9087ac52d96f"
-  },
-  "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/surfaceink",
-  "testEvidence": {
+    },
     "localGrain": {
-      "passed": 26,
-      "failed": 0
+      "baseline": "bd433bca0989d97fe938a38929ae066c66635390",
+      "candidateReportedHead": "bd433bca0989d97fe938a38929ae066c66635390",
+      "bankSha256": "37b2d2cd7db608d19e569a515d676811cb307c569afb357687c438ffe2df7c23",
+      "rows": 184,
+      "changedRows": [
+        [
+          "00-default-mark-replace-2",
+          "ask-default"
+        ],
+        [
+          "00-default-mark-replace-2",
+          "catalogue-default"
+        ],
+        [
+          "02-default-mark-replace-0",
+          "ask-default"
+        ],
+        [
+          "02-default-mark-replace-0",
+          "catalogue-default"
+        ],
+        [
+          "02-default-mark-replace-1",
+          "ask-default"
+        ],
+        [
+          "02-default-mark-replace-1",
+          "catalogue-default"
+        ],
+        [
+          "05-default-mark-replace-1",
+          "ask-default"
+        ],
+        [
+          "05-default-mark-replace-1",
+          "catalogue-default"
+        ],
+        [
+          "07-default-mark-replace-0",
+          "ask-default"
+        ],
+        [
+          "07-default-mark-replace-0",
+          "catalogue-default"
+        ],
+        [
+          "07-default-mark-replace-1",
+          "ask-default"
+        ],
+        [
+          "07-default-mark-replace-1",
+          "catalogue-default"
+        ],
+        [
+          "07-default-mark-replace-2",
+          "ask-default"
+        ],
+        [
+          "07-default-mark-replace-2",
+          "catalogue-default"
+        ]
+      ],
+      "acceptedWorse": [],
+      "subjectRisesAbove015": [
+        [
+          "00-default-mark-replace-2",
+          "ask-default",
+          0.543781492942634
+        ],
+        [
+          "00-default-mark-replace-2",
+          "catalogue-default",
+          0.5849420664086539
+        ],
+        [
+          "02-default-mark-replace-0",
+          "ask-default",
+          0.21296579851811082
+        ],
+        [
+          "02-default-mark-replace-0",
+          "catalogue-default",
+          0.2116627772605555
+        ],
+        [
+          "05-default-mark-replace-1",
+          "ask-default",
+          0.15879424719821789
+        ],
+        [
+          "05-default-mark-replace-1",
+          "catalogue-default",
+          0.15478712737747924
+        ]
+      ],
+      "subjectCrossingsAbove2": [],
+      "maxSubjectP95Rise": 0.5849420664086539,
+      "summary": [
+        {
+          "split": "fit",
+          "family": "flat-control",
+          "nativeMae": 1.6467091401180696,
+          "surfaceDetected": 0,
+          "markReplacePassCount": null,
+          "oldOnlyPassCount": null,
+          "maxOutside": 0,
+          "maxProtected": 0,
+          "keepVsColdExactMatches": 6,
+          "baselineNativeMae": 1.6467091401180696,
+          "nativeMaeDelta": 0.0
+        },
+        {
+          "split": "fit",
+          "family": "mark-replace",
+          "nativeMae": 0.8679962809155931,
+          "surfaceDetected": 20,
+          "markReplacePassCount": 20,
+          "oldOnlyPassCount": 20,
+          "maxOutside": 0,
+          "maxProtected": 0,
+          "keepVsColdExactMatches": 20,
+          "baselineNativeMae": 0.8163011306307772,
+          "nativeMaeDelta": 0.05169515028481586
+        },
+        {
+          "split": "fit",
+          "family": "surface-graphic-add",
+          "nativeMae": 0.35559665562590975,
+          "surfaceDetected": 20,
+          "markReplacePassCount": null,
+          "oldOnlyPassCount": null,
+          "maxOutside": 0,
+          "maxProtected": 0,
+          "keepVsColdExactMatches": 20,
+          "baselineNativeMae": 0.35559665562590975,
+          "nativeMaeDelta": 0.0
+        },
+        {
+          "split": "test",
+          "family": "flat-control",
+          "nativeMae": 1.2813584793208266,
+          "surfaceDetected": 0,
+          "markReplacePassCount": null,
+          "oldOnlyPassCount": null,
+          "maxOutside": 0,
+          "maxProtected": 0,
+          "keepVsColdExactMatches": 6,
+          "baselineNativeMae": 1.2813584793208266,
+          "nativeMaeDelta": 0.0
+        },
+        {
+          "split": "test",
+          "family": "mark-replace",
+          "nativeMae": 2.4023872307169736,
+          "surfaceDetected": 18,
+          "markReplacePassCount": 17,
+          "oldOnlyPassCount": 18,
+          "maxOutside": 0,
+          "maxProtected": 0,
+          "keepVsColdExactMatches": 20,
+          "baselineNativeMae": 2.3943009552423353,
+          "nativeMaeDelta": 0.00808627547463825
+        },
+        {
+          "split": "test",
+          "family": "surface-graphic-add",
+          "nativeMae": 1.437459787159834,
+          "surfaceDetected": 17,
+          "markReplacePassCount": null,
+          "oldOnlyPassCount": null,
+          "maxOutside": 0,
+          "maxProtected": 0,
+          "keepVsColdExactMatches": 20,
+          "baselineNativeMae": 1.437459787159834,
+          "nativeMaeDelta": 0.0
+        }
+      ],
+      "executionCounters": {
+        "askCases": 92,
+        "askMarkReplaceDiagnostics": 40,
+        "askRetainedSurfaceReplay": 78,
+        "askSurfaceNative": 37,
+        "askSandwichSurfaceNative": 38,
+        "askSandwichFlatNative": 2,
+        "askFlatFallback": 15,
+        "catalogueCases": 92,
+        "catalogueSurfaceNative": 37,
+        "catalogueSandwichSurfaceNative": 38,
+        "catalogueSandwichFlatNative": 2,
+        "catalogueFlatFallback": 15,
+        "localPlateGrainChecks": 80,
+        "localPlateGrainRestored": 14
+      }
     },
-    "logoCatalogRehearsal": {
-      "passed": 42,
-      "failed": 0
+    "realOpaqueInk": {
+      "reason": "Exclude the bilinear half-texel coverage fringe: ceil(max(projected_width/asset_width, projected_height/asset_height)/2)+1. The prior all-changed-pixel metric includes translucent edge pixels and is not opaque-ink error.",
+      "rows": [
+        {
+          "phase": "baseline",
+          "route": "fit:mark",
+          "opaqueInsetPx": 7,
+          "opaquePixels": 62280,
+          "opaqueP95": 92.0
+        },
+        {
+          "phase": "illumination",
+          "route": "fit:mark",
+          "opaqueInsetPx": 7,
+          "opaquePixels": 62280,
+          "opaqueP95": 0.0
+        }
+      ]
     },
-    "packing": {
-      "passed": 11,
-      "skipped": 14,
-      "failed": 0
+    "mailboxGhost": {
+      "baseline": 19.522112083333326,
+      "illumination": 12.0706316666666,
+      "requiredMax": 1.5,
+      "crop": [
+        300,
+        400,
+        400,
+        340
+      ],
+      "sourceDimensions": [
+        1000,
+        1000
+      ],
+      "measurement": "BT.709 mean over y=[130,210), seam x=[129,132), compared with the mean of x=[120,123) and [138,141)."
     },
-    "runtimeWorkerSweep": {
-      "files": 206,
-      "passed": 2808,
-      "failed": 1,
-      "skipped": 5
+    "boundaryMutation": {
+      "intactOutside": 0,
+      "brokenOutside": 138,
+      "intactTwoPixelsOutside": 0,
+      "brokenTwoPixelsOutside": 30
     },
-    "settlementIsolatedCandidate": {
-      "passed": 16,
-      "failed": 0
+    "sourceSnapshots": {
+      "logoPlacement.baseline.ts": "ecb52be384724420d2fff0da16261eded1e6a3c650261ae8c212aed608018388",
+      "logoPlacement.candidate.ts": "4a998ab87069afb792b223ef48c35225fe69fd6d501c87b8f7f49350423e7df2",
+      "assetSource.prebreak.txt": "7eacbc2978f5d10b927b905c68ce693e0d4e0ee34e3f5be68cde9087ac52d96f"
     },
-    "typecheck": "passed",
-    "typecheckScripts": "passed",
-    "settlementIsolatedBaseline": {
-      "passed": 16,
-      "failed": 0
-    }
+    "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/surfaceink",
+    "testEvidence": {
+      "localGrain": {
+        "passed": 26,
+        "failed": 0
+      },
+      "logoCatalogRehearsal": {
+        "passed": 42,
+        "failed": 0
+      },
+      "packing": {
+        "passed": 11,
+        "skipped": 14,
+        "failed": 0
+      },
+      "runtimeWorkerSweep": {
+        "files": 206,
+        "passed": 2808,
+        "failed": 1,
+        "skipped": 5
+      },
+      "settlementIsolatedCandidate": {
+        "passed": 16,
+        "failed": 0
+      },
+      "typecheck": "passed",
+      "typecheckScripts": "passed",
+      "settlementIsolatedBaseline": {
+        "passed": 16,
+        "failed": 0
+      }
+    },
+    "experimentVerdict": "rejected"
   }
 }
