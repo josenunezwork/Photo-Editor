@@ -1,4 +1,5 @@
 import { assertSourceFrame } from './paidCarrierFrameCheck';
+import { archivePaidProviderInputs, archivePaidProviderResponse } from './paidResponseArchive';
 import { runWorkerRaster } from './computePool';
 import { GEMINI_IMAGE_MAX_OUTPUT_TOKENS, GEMINI_REGIONAL_LOW_MAX_OUTPUT_TOKENS, geminiImageActualCost, geminiImageCostBound, geminiImagePublishedPrice, geminiNoImageActualCost, geminiRegional2KCostBound, geminiRegionalLowCostBound } from './imagePrices';
 import { createHash, randomBytes } from 'node:crypto';
@@ -1157,6 +1158,9 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
         outboundBytes: Buffer.byteLength(body),
       };
       const pricingReceipt: GeneralImageImageReceipt = Object.freeze({ chargedMicros: boundMicros, costStatus: 'upper-bound', reservedMicros, disclosure });
+      try { await archivePaidProviderInputs(body); }
+      catch { throw new ImageServiceFailure('input', 'notSent', 'The evaluator could not archive the image input.'); }
+      if (signal.aborted) throw new ImageServiceFailure('unknown', 'notSent');
       const upstreamAbort = new AbortController();
       const timeoutTimer = setTimeout(() => { upstreamAbort.abort(); }, Math.min(requestTimeoutMs, cropOnly ? 90_000 : Infinity));
       timeoutTimer.unref?.();
@@ -1222,6 +1226,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
           const generationBlocked = typeof code === 'string' && GEMINI_GENERATION_BLOCK_CODES.has(code);
           const failure = new ImageServiceFailure(generationBlocked ? 'content' : baseFailure.kind, 'sent', baseFailure.message, undefined, undefined, errorReceipt);
           if (response.status === 429 && (code === 'quota_exceeded' || typeof code !== 'string' && error?.status === 'RESOURCE_EXHAUSTED')) markImageQuotaRefusal(failure);
+          await archivePaidProviderResponse(errorPayload).catch(() => undefined);
           throw attachAdapterSettlementEvidence(failure, errEvidence);
         }
         try {
@@ -1287,6 +1292,8 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
           settlementEvidence,
         );
       };
+      try { await archivePaidProviderResponse(payload); }
+      catch (error) { throw wrapPostResponseError(error); }
       // An already-sent Gemini call cannot be cancelled upstream; settle reported usage (or request pricing bound) and discard pixels.
       if (signal.aborted) throw stoppedFailure();
       const bindingFailure = () => attachAdapterSettlementEvidence(

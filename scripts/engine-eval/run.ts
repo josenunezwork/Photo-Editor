@@ -1150,6 +1150,7 @@ async function startManagedEngine(options: {
   readonly port: number;
   readonly slotIndex?: number;
   readonly privateScratch?: string;
+  readonly paidResponseArchive?: string;
   readonly concurrency?: number;
   readonly dryRun: boolean;
   readonly maxActiveTasks?: number;
@@ -1204,6 +1205,7 @@ async function startManagedEngine(options: {
     env: options.dryRun
       ? { PATH: process.env.PATH, TMPDIR: tempDir, VITE_AGENTIC_BUILD: 'true' }
       : { ...process.env, PATH: workerPath, TMPDIR: tempDir,
+        GENERAL_IMAGE_EVAL_PAID_ARCHIVE: options.paidResponseArchive ?? '',
         ...(options.evaluateLocalSkills ? { GENERAL_IMAGE_EVALUATE_LOCAL_SKILLS: '1' } : {}),
         ...(options.enabledTypedFamilies?.length ? { GENERAL_IMAGE_ENABLED_TYPED_FAMILIES: options.enabledTypedFamilies.join(',') } : {}) },
     detached: true,
@@ -4501,6 +4503,7 @@ async function executeEval(
             port: workerPorts[slot]!,
             slotIndex: slot,
             privateScratch,
+            ...(options.split === 'dev' && !roots.heldout ? { paidResponseArchive: join(roots.dev, 'paid-responses') } : {}),
             concurrency: options.concurrency,
             dryRun: options.dryRun,
             ...(options.inFlight === null ? {} : { maxActiveTasks: options.inFlight }),

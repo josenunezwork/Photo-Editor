@@ -1,4 +1,5 @@
 import { assertSourceFrame } from './paidCarrierFrameCheck';
+import { archivePaidProviderInputs, archivePaidProviderResponse } from './paidResponseArchive';
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { setImmediate } from 'node:timers/promises';
@@ -388,6 +389,9 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
         quotedMicros: quotes.reduce((total, quote) => total + quote, 0),
       }, signal);
     }
+    try { await archivePaidProviderInputs(form); }
+    catch { throw new ImageServiceFailure('input', 'notSent', 'The evaluator could not archive the image input.'); }
+    if (signal.aborted) throw new ImageServiceFailure('unknown', 'notSent');
     const upstreamAbort = new AbortController();
     const upstreamTimer = setTimeout(() => upstreamAbort.abort(), Math.min(options.requestTimeoutMs ?? 300_000, request.cropOnly ? 90_000 : Infinity));
     upstreamTimer.unref?.();
@@ -413,6 +417,7 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
       if (quotaRefusal) markImageQuotaRefusal(failure);
       attachAdapterSettlementEvidence(failure, evidences[0]!);
       attachAdapterBatchSettlementEvidence(failure, evidences);
+      await archivePaidProviderResponse(errPayload).catch(() => undefined);
       throw failure;
     }
     let hasProviderImage = false;
@@ -448,10 +453,12 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
             const error = isRecord(event.error) ? event.error : event;
             const errorUsage = event.usage ?? error.usage;
             if (errorUsage !== undefined) receiveUsage(errorUsage, emittedPartials.size);
+            await archivePaidProviderResponse(event);
             if (isModerationError(error)) throw new ImageServiceFailure('content', 'sent');
             throw new ImageServiceFailure('unknown', 'sent', 'The image service stream failed.', undefined, 'upstream-temporary');
           }
           if (event.type === 'image_edit.partial_image') {
+            await archivePaidProviderResponse(event);
             if (!finiteInteger(event.partial_image_index, 0, OPENAI_PARTIAL_IMAGE_COUNT - 1) || !validString(event.b64_json, MAX_IMAGE_PROVIDER_RESPONSE_BYTES, 1)) return;
             hasProviderImage = true;
             emittedPartials.add(event.partial_image_index);
@@ -473,6 +480,7 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
           }
           if (event.type === 'image_edit.completed') {
             receiveUsage(event.usage, emittedPartials.size);
+            await archivePaidProviderResponse(event);
             if (!validString(event.b64_json, MAX_IMAGE_PROVIDER_RESPONSE_BYTES, 1)) throw new ImageServiceFailure('invalid', 'sent', 'The image service did not return a same-dimension PNG result.');
             completedB64 = event.b64_json;
           }
@@ -499,6 +507,7 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
       } else {
         const payload = await boundedOpenAIJson(response, MAX_IMAGE_PROVIDER_RESPONSE_BYTES * count);
         if (isRecord(payload)) receiveUsage(payload.usage, 0);
+        await archivePaidProviderResponse(payload);
         if (!isRecord(payload) || !Array.isArray(payload.data) || payload.data.length !== count) throw new ImageServiceFailure('invalid', 'sent');
         rawImages = payload.data.map((data: unknown) => isRecord(data) && validString(data.b64_json, MAX_IMAGE_PROVIDER_RESPONSE_BYTES, 1)
           ? providerPngBytes(data.b64_json, carrierWidth, carrierHeight)
