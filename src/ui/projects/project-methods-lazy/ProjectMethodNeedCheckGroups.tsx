@@ -292,7 +292,7 @@ export function ProjectMethodNeedCheckGroups({
   const [pointCutoutOrdinal, setPointCutoutOrdinal] = useState<number | null>(null);
   const previousCheckIndex = useRef(-1);
   const [drafts, setDrafts] = useState<ReadonlyMap<number, RgbaPixels | null>>(() => new Map());
-  const [cardViewMode, setCardViewMode] = useState<ReadonlyMap<number, 'original' | 'mask'>>(() => new Map());
+  const [cardViewMode, setCardViewMode] = useState<ReadonlyMap<number, 'original' | 'draft' | 'mask'>>(() => new Map());
   const [maskPreviews, setMaskPreviews] = useState<ReadonlyMap<string, MaskPreviewEntry>>(() => new Map());
   const maskPreviewOrderRef = useRef<string[]>([]);
   const mountedRef = useRef(true);
@@ -599,7 +599,9 @@ export function ProjectMethodNeedCheckGroups({
     const scale = group.kind === 'would-enlarge' ? canvasEnlargement(originalSize, target) : null;
     const originalLabel = originalSize ? COPY.checkOriginalSize(originalSize.width, originalSize.height) : COPY.original;
     const inspectableMask = terminal ? inspectableMaskForRow(row) : null;
-    const activeView = inspectableMask && cardViewMode.get(row.ordinal) === 'mask' ? 'mask' : 'original';
+    const preferredView = cardViewMode.get(row.ordinal);
+    const activeView = inspectableMask && preferredView === 'mask' ? 'mask'
+      : draft && preferredView !== 'original' ? 'draft' : 'original';
     const maskCacheKey = inspectableMask ? `${row.ordinal}:${inspectableMask.binding.capabilityId}` : '';
     const maskEntry = maskCacheKey ? maskPreviews.get(maskCacheKey) : undefined;
     const markNotFound = Boolean(row.failure?.failures.includes('mark-not-found'));
@@ -624,11 +626,11 @@ export function ProjectMethodNeedCheckGroups({
       >
         <h4 className="truncate text-[12px] font-medium text-primary" title={title}>{title}</h4>
         <figure className="grid min-w-0 grid-cols-1 gap-1">
-          {inspectableMask ? (
+          {!pointCutoutOpen && (draft || inspectableMask) ? (
             <div
               aria-label={COPY.viewLabel(title)}
               className="flex flex-wrap items-center gap-1"
-              data-project-method-mask-toggle={row.documentRefId}
+              data-project-method-mask-toggle={inspectableMask ? row.documentRefId : undefined}
               role="group"
             >
               <button
@@ -637,20 +639,28 @@ export function ProjectMethodNeedCheckGroups({
                 onClick={() => setCardViewMode(current => new Map(current).set(row.ordinal, 'original'))}
                 type="button"
               >
-                {draft ? COPY.resultDraft : COPY.cardMaskViewOriginal}
+                {REVIEW_COPY.original}
               </button>
-              <button
+              {draft ? <button
+                aria-pressed={activeView === 'draft'}
+                className={`${TOGGLE} min-h-6 px-2 text-[11px]`}
+                onClick={() => setCardViewMode(current => new Map(current).set(row.ordinal, 'draft'))}
+                type="button"
+              >
+                {REVIEW_COPY.draft}
+              </button> : null}
+              {inspectableMask ? <button
                 aria-pressed={activeView === 'mask'}
                 className={`${TOGGLE} min-h-6 px-2 text-[11px]`}
                 onClick={() => requestCardMaskPreview(row, inspectableMask.binding, inspectableMask.includeProductOverlap)}
                 type="button"
               >
                 {inspectableMask.toggleLabel}
-              </button>
+              </button> : null}
             </div>
           ) : (
             <figcaption className="text-[11px] text-secondary">
-              {draft && !pointCutoutOpen ? COPY.resultDraft : originalLabel}
+              {originalLabel}
             </figcaption>
           )}
           {canPointCutout ? <button
@@ -679,14 +689,14 @@ export function ProjectMethodNeedCheckGroups({
                 </span>
               )}
             </div>
-          ) : draft ? (
+          ) : activeView === 'draft' && draft ? (
             <div className={FRAME}>
-              <RgbaView className="max-h-full max-w-full object-contain" label={`${title} ${COPY.resultDraft}`} pixels={draft} />
+              <RgbaView className="max-h-full max-w-full object-contain" label={`${title} ${REVIEW_COPY.draft}`} pixels={draft} />
             </div>
           ) : (
             <OriginalThumbnail photo={ref} title={title} />
           )}
-          {activeView === 'mask' && inspectableMask && maskEntry?.status === 'ready' ? (
+          {!pointCutoutOpen && activeView === 'mask' && inspectableMask && maskEntry?.status === 'ready' ? (
             <ProjectMethodMaskLegend
               photoId={row.documentRefId}
               showOverlap={inspectableMask.includeProductOverlap || maskEntry.hasProductOverlap}

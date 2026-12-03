@@ -378,7 +378,8 @@ function stageTimes(rows: readonly TriagePhoto[]) {
 }
 
 export async function writeBatchTriage(root: string, title: string, rows: readonly TriagePhoto[],
-  accounting = { providerRequests: 0, providerSpend: 0 }): Promise<void> {
+  { omitHostPeakRss = false, ...accounting }: { providerRequests: number; providerSpend: number; omitHostPeakRss?: boolean }
+    = { providerRequests: 0, providerSpend: 0 }): Promise<void> {
   await directory(join(root, '.batch-thumbnails'));
   const groups = STATUS.map(({ status, name }) => ({ name, status, rows: rows.filter(row => row.status === status).sort(rank) }));
   const cleanSourceGroup = groups.find(group => group.status === 'needs-clean-source')!;
@@ -419,7 +420,7 @@ export async function writeBatchTriage(root: string, title: string, rows: readon
     thumbnail: { width: WIDTH, height: HEIGHT, crop: 'none', fit: 'contain' },
     counts: Object.fromEntries(groups.map(group => [group.status, group.rows.length])),
     ...(cleanSourceCsv !== null ? { cleanSourceCsv: './clean-source-requests.csv', cleanSourceRequests } : {}),
-    hostPeakRssMiB: process.resourceUsage().maxRSS / 1024,
+    ...(omitHostPeakRss ? {} : { hostPeakRssMiB: process.resourceUsage().maxRSS / 1024 }),
     stageTimes: stageTimes(rows), reasonCounts,
     rows: reportRows,
   };

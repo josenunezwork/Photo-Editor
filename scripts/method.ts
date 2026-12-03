@@ -6,12 +6,14 @@ import {
   GENERAL_IMAGE_METHOD_PORTABLE_FILE_MAX_BYTES,
 } from '@/lib/automation/generalImage/methodJsonBudgets';
 import type { LocalMethodParameters } from '@/lib/automation/generalImage/methodInvocation';
+import { readRegularMethodFile } from './catalogue/methodFileIO';
 import type { MethodRunOptions, MethodRunRow } from './catalogue/methodRun';
 
 const usage = [
   'npm --silent run method -- create --file FILE.look.json --name NAME --size WIDTHxHEIGHT [options]',
+  'npm --silent run method -- margin-marks --in DIR --out FILE.json --contact-sheet FILE.html [--approve-ids ID,ID] [--brand-marks FILE]',
   'npm --silent run method -- run --method FILE --in DIR --out DIR [options]',
-  'npm --silent run method -- package --in DIR (--out RUN_DIR | --runs FILE) --file CATALOGUE.zip --sku-map FILE',
+  'npm --silent run method -- package --in DIR (--out RUN_DIR | --runs FILE) --file CATALOGUE.zip --sku-map FILE [--require-target-size WIDTHxHEIGHT]',
   'npm --silent run method -- review-project --in DIR (--out RUN_DIR | --runs FILE) --file PROJECT.gimpshoproj --name NAME',
   'npm --silent run method -- proof-sheet --method FILE --in DIR --out DIR --file FILE [--photos written|all] [--pairs-per-page 6|12]',
   '',
@@ -25,6 +27,7 @@ const usage = [
   '  --max-enlargement N   Maximum product scale (1–1.5, default 1.25).',
   '  --when-too-small needs-check|keep-size  Hold or keep native product scale if the Look would enlarge it too much.',
   '  --keep-size-min-fill FRACTION  Minimum share of the margin-allotted span (0.1–1, default 0.5).',
+  '  --leave-out-margin-marks FILE  Use only marks approved with method margin-marks.',
   '  --replace-logo PNG    Replace learned marks with a still sRGB PNG (at most 1024 px per edge).',
   '  --remove-logo         Remove learned marks without adding a replacement.',
   '  --logo-corner CORNER  top-left, top-right, bottom-left or bottom-right (default bottom-right).',
@@ -43,6 +46,7 @@ const usage = [
   '  --dry-run              List inputs and validate settings without decoding photos or writing files. Prints JSON.',
   '  --resume               Verify journaled sources and outputs, then continue unfinished photos.',
   '  [--allow-smaller]      After an enlargement-only hold, try a smaller frame or keep the product at native scale.',
+  '  --sources PATH,PATH|@FILE.json  Run only these exact paths relative to --in. JSON lists are limited to 1 MB.',
   '  --parameters JSON      Override the look’s bounded scalar parameters.',
   '  --jobs N               Limit worker slots (1–32). Defaults to the available CPU and memory capacity.',
   '  --mattes DIR           Use local mattes named <sha256 of source bytes>.png.',
@@ -64,6 +68,7 @@ const usage = [
   'Without --json, stdout streams JSON lines for photo progress and totals.',
   'Exit 0 for all written or planned, 2 for photos that need a check, and 1 for invalid or fatal runs.',
   'Package takes a JSON object from exact receipt source paths to unique SKUs. It includes written PNGs only.',
+  'Package reports a dimension histogram. --require-target-size refuses the ZIP if any written PNG differs.',
   'A package with held photos exits 2 and still writes the verified ZIP. Zero written photos produce no ZIP.',
   'Review-project packages editable results, held drafts, and originals for held photos without drafts.',
   'For separate looks, --runs maps direct child photo folders to completed run directories.',
@@ -104,6 +109,29 @@ async function readPortableMethod(path: string): Promise<unknown> {
   return JSON.parse(text);
 }
 
+async function readSources(value: string): Promise<readonly string[]> {
+  if (!value.startsWith('@')) return value.split(',');
+  const bytes = await readRegularMethodFile(value.slice(1), 1024 * 1024).catch(() => {
+    throw usageError('--sources @FILE requires a regular JSON file of at most 1 MB.');
+  });
+  const sources: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+  if (!Array.isArray(sources) || !sources.every(source => typeof source === 'string')) {
+    throw usageError('--sources @FILE requires a JSON array of paths.');
+  }
+  return sources;
+}
+
+function parsePackageSize(value: string | undefined) {
+  if (value === undefined) return undefined;
+  const match = /^(\d+)x(\d+)$/u.exec(value);
+  const width = Number(match?.[1]);
+  const height = Number(match?.[2]);
+  if (![width, height].every(edge => Number.isSafeInteger(edge) && edge > 0 && edge <= 16384)) {
+    throw usageError('--require-target-size needs WIDTHxHEIGHT with edges from 1 to 16384 pixels.');
+  }
+  return { width, height };
+}
+
 function parseParameters(text: string): LocalMethodParameters {
   const message = 'Parameters must be a scalar JSON object.';
   if (!hasNoDuplicateJsonKeys(text, 4)) throw new Error(message);
@@ -139,7 +167,7 @@ async function main() {
   if (subcommand === 'create') {
     const flags = parseFlags(args, [
       '--file', '--name', '--size', '--margin', '--background', '--shadow', '--max-enlargement',
-      '--reference-photo', '--when-too-small', '--keep-size-min-fill',
+      '--reference-photo', '--when-too-small', '--keep-size-min-fill', '--leave-out-margin-marks',
       '--replace-logo', '--logo-corner', '--logo-width', '--logo-inset', '--logo-placement',
     ], ['--remove-logo']);
     const { createMethodFile } = await import('./catalogue/methodCreate');
@@ -151,6 +179,7 @@ async function main() {
       background: flags.get('--background'),
       shadow: flags.get('--shadow'),
       referencePhoto: flags.get('--reference-photo'),
+      leaveOutMarginMarks: flags.get('--leave-out-margin-marks'),
       maxEnlargement: flags.get('--max-enlargement'),
       whenTooSmall: flags.get('--when-too-small'),
       keepSizeMinFill: flags.get('--keep-size-min-fill'),
@@ -172,6 +201,20 @@ async function main() {
     console.log(JSON.stringify({ type: 'created-look', ...created }));
     return;
   }
+  if (subcommand === 'margin-marks') {
+    const flags = parseFlags(args, ['--in', '--out', '--contact-sheet', '--approve-ids', '--brand-marks']);
+    const { writeMethodMarginMarks } = await import('./catalogue/methodMarginMarks');
+    const { exitCode, ...result } = await writeMethodMarginMarks({
+      input: requiredFlag(flags, '--in'),
+      out: requiredFlag(flags, '--out'),
+      contactSheet: requiredFlag(flags, '--contact-sheet'),
+      approveIds: flags.get('--approve-ids')?.split(','),
+      brandMarks: flags.get('--brand-marks'),
+    });
+    console.log(JSON.stringify({ type: 'margin-marks', ...result }));
+    process.exitCode = exitCode;
+    return;
+  }
   if (subcommand === 'proof-sheet') {
     const flags = parseFlags(args, ['--method', '--in', '--out', '--file', '--photos', '--pairs-per-page']);
     const pairs = flags.has('--pairs-per-page') ? Number(flags.get('--pairs-per-page')) : 12;
@@ -191,7 +234,7 @@ async function main() {
     return;
   }
   if (subcommand === 'package') {
-    const flags = parseFlags(args, ['--in', '--out', '--runs', '--file', '--sku-map']);
+    const flags = parseFlags(args, ['--in', '--out', '--runs', '--file', '--sku-map', '--require-target-size']);
     const { packageMethodCatalogue } = await import('./catalogue/methodPackage');
     const result = await packageMethodCatalogue({
       input: requiredFlag(flags, '--in'),
@@ -199,6 +242,7 @@ async function main() {
       runs: flags.get('--runs'),
       file: requiredFlag(flags, '--file'),
       skuMap: requiredFlag(flags, '--sku-map'),
+      requireTargetSize: parsePackageSize(flags.get('--require-target-size')),
     });
     console.log(JSON.stringify({ type: 'catalogue-package', ...result }));
     process.exitCode = result.needsCheck ? 2 : 0;
@@ -219,11 +263,14 @@ async function main() {
     return;
   }
 
-  if (subcommand !== 'run') throw usageError('Choose create, run, proof-sheet, package or review-project.');
+  if (subcommand !== 'run') throw usageError('Choose create, margin-marks, run, proof-sheet, package or review-project.');
   const flags = parseFlags(args, [
     '--method', '--in', '--out', '--parameters', '--jobs', '--mattes', '--subject-map', '--brand-marks', '--baseline',
-    '--proof-sheet', '--image-cost-micros', '--save-brand-marks',
+    '--proof-sheet', '--image-cost-micros', '--save-brand-marks', '--sources',
   ], ['--resume', '--dry-run', '--json', '--allow-smaller', '--escalate', '--yes', '--layer-program']);
+  if (flags.has('--sources') && flags.has('--layer-program')) {
+    throw usageError('--sources cannot be combined with --layer-program.');
+  }
   const input = requiredFlag(flags, '--in');
   const out = requiredFlag(flags, '--out');
   const methodPath = requiredFlag(flags, '--method');
@@ -255,6 +302,7 @@ async function main() {
 
   const options: MethodRunOptions = {
     method, input, out, parameters, resume: flags.has('--resume'), allowSmaller: flags.has('--allow-smaller'),
+    ...(flags.has('--sources') ? { sources: await readSources(requiredFlag(flags, '--sources')) } : {}),
     ...(flags.has('--jobs') ? { jobs: Number(flags.get('--jobs')) } : {}),
     ...(flags.has('--mattes') ? { mattes: flags.get('--mattes')! } : {}),
     ...(flags.has('--subject-map') ? { subjectMap: flags.get('--subject-map')! } : {}),
@@ -320,9 +368,10 @@ async function main() {
     const { parseStoredGeneralImageMethodDefinition } = await import('@/lib/automation/generalImage/methodProtocol');
     const parsed = parseStoredGeneralImageMethodDefinition(method);
     const target = parsed?.schema === 'general-image-method-v6' ? parsed.artifact.targetProfile : undefined;
-    const { plan, groups, queue } = await escalateMethodRun({ input, out, receipt, method: methodPath, target, perPhotoCapMicros: cap!, yes: flags.has('--yes') });
+    const { plan, groups, queue, followUpHint } = await escalateMethodRun({ input, out, receipt, method: methodPath, target, perPhotoCapMicros: cap!, yes: flags.has('--yes') });
     escalationPlan = { type: 'escalation-plan', recipient: 'engine', photos: plan?.requests.length ?? 0,
       perPhotoCapMicros: cap, totalCapMicros: plan?.totalCapMicros ?? 0, requests: plan?.requests ?? [], groups, sent: 0, queue,
+      ...(followUpHint ? { followUpHint } : {}),
       ...(plan && !queue ? { next: 'Add --yes to write engine-queue.json.' } : {}) };
     if (!json) console.log(JSON.stringify(escalationPlan));
   }

@@ -11,7 +11,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { CanvasActionsProvider, useCanvasActionsRegistry, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
 import { projectCardProgressCopy, projectCardStopLabel } from '@/ui/projects/projectCardCopy';
-import { projectIngestScanning } from '@/ui/projects/folderScanCopy';
+import { folderScanDepthNotice, projectIngestScanning } from '@/ui/projects/folderScanCopy';
 
 vi.mock('@/ui/projects/SyncControls', () => ({
   BrowserRefreshButton: () => null,
@@ -107,6 +107,33 @@ afterEach(() => {
 });
 
 describe('Project card import ownership', () => {
+  it('imports a depth-three photo and says once that a deeper subfolder was skipped', async () => {
+    const file = new File(['pixels'], 'nested.png');
+    const handle = { kind: 'file', name: file.name, getFile: async () => file };
+    const readSkipped = vi.fn();
+    let directory = { kind: 'directory', name: 'seven', values: readSkipped };
+    for (let depth = 6; depth >= 1; depth -= 1) {
+      const child = directory;
+      const entries = depth === 3 ? [handle, child] : [child];
+      directory = {
+        kind: 'directory', name: depth.toString(),
+        values: vi.fn(async function* () { yield* entries; }),
+      };
+    }
+    getHandle.mockResolvedValueOnce(directory as unknown as FileSystemDirectoryHandle);
+    ingest.mockResolvedValueOnce(summary());
+    const showToast = vi.fn();
+    renderProjects({ showToast } as unknown as CanvasActions);
+
+    dropFile('first', 'folder');
+
+    await waitFor(() => expect(ingest).toHaveBeenCalledTimes(1));
+    expect(ingest.mock.calls[0]?.[0]).toEqual([{ file, handle }]);
+    expect(readSkipped).not.toHaveBeenCalled();
+    expect(showToast.mock.calls.filter(([message]) => message === folderScanDepthNotice(1, 6)))
+      .toEqual([[folderScanDepthNotice(1, 6), 'info']]);
+  });
+
   it('adds all 1,200 folder photos dropped on an existing card', async () => {
     let resumeRead!: () => void;
     const reading = new Promise<void>((resolve) => { resumeRead = resolve; });

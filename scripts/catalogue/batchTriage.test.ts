@@ -258,6 +258,7 @@ it('publishes an offline, escaped contact sheet ordered by status and measured s
     const document = await readFile(join(root, 'triage.html'), 'utf8');
     const report = JSON.parse(await readFile(join(root, 'triage.json'), 'utf8'));
     expect(report.rows.map((entry: TriagePhoto) => entry.photo)).toEqual(['failed.jpg', 'severe.jpg', 'mild.jpg', 'done.jpg']);
+    expect(report.hostPeakRssMiB).toBeGreaterThan(0);
     expect(report.counts).toEqual({ failed: 1, 'needs-clean-source': 0, review: 2, abstained: 0, completed: 1 });
     expect(report.stageTimes.layout).toEqual({ count: 4, p50Ms: 2, p95Ms: 8, maxMs: 8 });
     expect(document).toContain('Margins &lt;script&gt;');

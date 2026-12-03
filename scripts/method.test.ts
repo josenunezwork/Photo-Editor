@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { access, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -87,4 +87,40 @@ it('writes a single JSON summary with verified output paths on partial failure',
     ],
   });
   await expect(access(join(out, summary.photos[1].outputPath))).resolves.toBeUndefined();
+});
+
+it('runs only the two named photos and reads a JSON source list for dry runs', async () => {
+  const { input, run } = await setup();
+  const second = 'product/other.png';
+  await writeFile(join(input, second), await readFile(join(input, 'product/good.png')));
+  const list = join(input, 'sources.json');
+  const sources = [second, 'product/good.png'];
+  await writeFile(list, JSON.stringify(sources));
+  const plan = await run('--dry-run', '--sources', '@' + list);
+  expect(plan.code, plan.stderr).toBe(0);
+  expect(JSON.parse(plan.stdout).photos.map((photo: { source: string }) => photo.source)).toEqual(sources);
+  const result = await run('--json', '--jobs', '1', '--sources', sources.join(','));
+  expect(result.code, result.stderr).toBe(0);
+  expect(JSON.parse(result.stdout)).toMatchObject({ count: 2, written: 2, photos: sources.map(source => ({ source })) });
+});
+
+it.each([
+  [['--sources', '../outside.png'], /Invalid method source path/],
+  [['--sources', 'broken.png,broken.png'], /Invalid method source set/],
+  [['--sources', 'broken.png', '--layer-program'], /--sources cannot be combined with --layer-program/],
+])('refuses unsafe or incompatible source arguments %j', async (flags, message) => {
+  const { out, run } = await setup();
+  const result = await run('--dry-run', ...flags);
+  expect(result.code).toBe(1);
+  expect(result.stderr).toMatch(message);
+  await expect(access(out)).rejects.toMatchObject({ code: 'ENOENT' });
+});
+
+it('rejects a source JSON file above 1 MB before parsing it', async () => {
+  const { input, run } = await setup();
+  const list = join(input, 'sources.json');
+  await writeFile(list, JSON.stringify(['broken.png']) + ' '.repeat(1024 * 1024));
+  const result = await run('--dry-run', '--sources', '@' + list);
+  expect(result.code).toBe(1);
+  expect(result.stderr).toMatch(/--sources.*1 MB/);
 });

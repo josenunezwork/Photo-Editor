@@ -38,11 +38,11 @@ import { ArrowLeft, ChevronDown, ChevronRight, Copy, Download, ExternalLink, Eye
 import { downloadBlob } from '@/lib/export/encode';
 import type { Document as EditorDocument } from '@/model/Document';
 import {
-  DIRECTORY_SCAN_MAX_DEPTH,
+  PROJECT_DIRECTORY_SCAN_MAX_DEPTH,
   ensureReadPermission,
-  listOpenableFilesInDirectory,
   pickDirectory,
   pickOpenFiles,
+  scanOpenableFilesInDirectory,
   supportsDirectoryPicker,
   supportsFileSystemAccess,
   getHandleFromDataTransferItem,
@@ -114,6 +114,7 @@ import {
   PROJECT_INGEST_STOP_TOOLTIP,
   PROJECT_INGEST_STOPPING,
   addFolderTooltip,
+  folderScanDepthNotice,
   folderScanLimitNotice,
   folderScanWasTruncated,
   projectIngestAdding,
@@ -1602,13 +1603,16 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       if (!directory || !isCurrentIngest(owner) || owner.controller.signal.aborted) return;
       const { isIngestableFileName } = await import('@/lib/library/bulkIngest');
       if (!isCurrentIngest(owner) || owner.controller.signal.aborted) return;
-      const entries = await listOpenableFilesInDirectory(directory, isIngestableFileName, {
-        maxDepth: DIRECTORY_SCAN_MAX_DEPTH,
+      const { entries, skippedDirectoriesAtMaxDepth } = await scanOpenableFilesInDirectory(directory, isIngestableFileName, {
+        maxDepth: PROJECT_DIRECTORY_SCAN_MAX_DEPTH,
         maxFiles: PROJECT_FOLDER_SCAN_MAX_FILES,
         signal: owner.controller.signal,
         onProgress: (found) => reportFolderScanProgress(owner, found),
       });
       if (!isCurrentIngest(owner) || owner.controller.signal.aborted) return;
+      if (skippedDirectoriesAtMaxDepth > 0) {
+        projectImportFeedback(() => actions?.showToast(folderScanDepthNotice(skippedDirectoriesAtMaxDepth, PROJECT_DIRECTORY_SCAN_MAX_DEPTH), 'info'));
+      }
       if (entries.length === 0) {
         const published = importResults?.publish(owner.resultTicket, { kind: 'incomplete', resolvedTotal: 0, stopped: false,
           reason: PROJECT_IMPORT_RESULT_COPY.noSources, scanLimitReached: false }) ?? false;
@@ -1659,8 +1663,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         return;
       }
       void resolveDropSources(files, handlePromises, owner.controller.signal, (found) => reportFolderScanProgress(owner, found)).then(
-        ({ sources, truncated }) => {
+        ({ sources, truncated, skippedDirectoriesAtMaxDepth }) => {
           if (!isCurrentIngest(owner) || owner.controller.signal.aborted) return;
+          if (skippedDirectoriesAtMaxDepth > 0) {
+            projectImportFeedback(() => actions?.showToast(folderScanDepthNotice(skippedDirectoriesAtMaxDepth, PROJECT_DIRECTORY_SCAN_MAX_DEPTH), 'info'));
+          }
           if (sources.length === 0) {
             try {
               if (hasFilePayload) {
@@ -3148,7 +3155,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   );
 }
 
-/** Dropped ingest sources, plus whether a dropped folder hit the scan cap. */
+/** Dropped ingest sources and any folder scan limits encountered. */
 export interface ResolvedDropSources {
   sources: IngestSource[];
   /**
@@ -3156,13 +3163,14 @@ export interface ResolvedDropSources {
    * past it were never enumerated and the ingest summary cannot mention them.
    */
   truncated: boolean;
+  skippedDirectoriesAtMaxDepth: number;
 }
 
 /**
  * Turns dropped files + their (async) handle promises into ingest sources. On
  * Chromium at least one `getAsFileSystemHandle()` resolves: build handle sources
  * from files and enumerate any dropped directories (bounded by
- * `DIRECTORY_SCAN_MAX_DEPTH` / `PROJECT_FOLDER_SCAN_MAX_FILES`). On Safari/Firefox
+ * `PROJECT_DIRECTORY_SCAN_MAX_DEPTH` / `PROJECT_FOLDER_SCAN_MAX_FILES`). On Safari/Firefox
  * every handle is null, so fall back to plain-File snapshot sources. Stale file
  * handles are skipped rather than aborting the batch.
  */
@@ -3185,11 +3193,12 @@ async function resolveDropSources(
 
   if (fileHandles.length === 0 && dirHandles.length === 0) {
     // No File System Access handles (Safari/Firefox) → snapshot path per file.
-    return { sources: files.map((file) => ({ file })), truncated: false };
+    return { sources: files.map((file) => ({ file })), truncated: false, skippedDirectoriesAtMaxDepth: 0 };
   }
 
   const sources: IngestSource[] = [];
   let truncated = false;
+  let skippedDirectoriesAtMaxDepth = 0;
 
   for (const handle of fileHandles) {
     signal.throwIfAborted();
@@ -3204,12 +3213,14 @@ async function resolveDropSources(
     const { isIngestableFileName } = await import('@/lib/library/bulkIngest');
     let scanned = 0;
     for (const dir of dirHandles) {
-      const entries = await listOpenableFilesInDirectory(dir, isIngestableFileName, {
-        maxDepth: DIRECTORY_SCAN_MAX_DEPTH,
+      const scan = await scanOpenableFilesInDirectory(dir, isIngestableFileName, {
+        maxDepth: PROJECT_DIRECTORY_SCAN_MAX_DEPTH,
         maxFiles: PROJECT_FOLDER_SCAN_MAX_FILES,
         signal,
         onProgress: (found) => onProgress(scanned + found),
       });
+      const { entries } = scan;
+      skippedDirectoriesAtMaxDepth += scan.skippedDirectoriesAtMaxDepth;
       scanned += entries.length;
       truncated = truncated || folderScanWasTruncated(entries.length, PROJECT_FOLDER_SCAN_MAX_FILES);
       for (const entry of entries) {
@@ -3218,7 +3229,7 @@ async function resolveDropSources(
     }
   }
 
-  return { sources, truncated };
+  return { sources, truncated, skippedDirectoriesAtMaxDepth };
 }
 
 // ── 5. Summary Primitive ──────────────────────────────────────────────────────

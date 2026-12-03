@@ -2379,19 +2379,38 @@ function buildLayerSchema(
 
 function buildReframeSchema(scene: LayerProgramWireScene, matteSchema = MATTE_EXPR_SCHEMA): Record<string, unknown> {
   const variants: Record<string, unknown>[] = [{ type: 'null' }];
+  const frameRequired = ['kind', 'width', 'height', 'square', 'margin', 'marginPixels', 'padding'];
+  const frameKind = { type: 'string', enum: ['frame'] };
+  const framePadding = { anyOf: [RGB_SCHEMA, { type: 'string', enum: ['transparent', 'auto'] }] };
   variants.push({
     type: 'object',
     additionalProperties: false,
-    required: ['kind', 'width', 'height', 'square', 'margin', 'marginPixels', 'padding'],
+    required: frameRequired,
     properties: {
-      kind: { type: 'string', enum: ['frame'] },
+      kind: frameKind,
       width: { type: 'integer', minimum: 0, maximum: MAX_PROJECT_DIMENSION },
       height: { type: 'integer', minimum: 0, maximum: MAX_PROJECT_DIMENSION },
       square: { type: 'boolean' },
       margin: { anyOf: [{ type: 'null' }, { type: 'number', minimum: 0, maximum: 0.49 }] },
       marginPixels: { anyOf: [{ type: 'null' }, { type: 'integer', minimum: 0, maximum: MAX_PROJECT_DIMENSION }] },
       subject: { anyOf: [{ type: 'null' }, matteSchema] },
-      padding: { anyOf: [RGB_SCHEMA, { type: 'string', enum: ['transparent', 'auto'] }] },
+      padding: framePadding,
+      expand: { type: 'null' },
+    },
+  });
+  variants.push({
+    type: 'object',
+    additionalProperties: false,
+    required: [...frameRequired, 'expand'],
+    properties: {
+      kind: frameKind,
+      width: { type: 'integer', enum: [0] },
+      height: { type: 'integer', enum: [0] },
+      square: { type: 'boolean', enum: [false] },
+      margin: { type: 'null' },
+      marginPixels: { type: 'null' },
+      subject: { type: 'null' },
+      padding: framePadding,
       expand: {
         type: 'object',
         additionalProperties: false,

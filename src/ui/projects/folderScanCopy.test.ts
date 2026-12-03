@@ -5,6 +5,7 @@ import { DIRECTORY_SCAN_MAX_FILES } from '@/lib/platform/fsAccess';
 import {
   PROJECT_FOLDER_SCAN_MAX_FILES,
   addFolderTooltip,
+  folderScanDepthNotice,
   folderScanLimitNotice,
   folderScanWasTruncated,
   importFolderTooltip,
@@ -24,6 +25,13 @@ describe('folderScanWasTruncated', () => {
     expect(PROJECT_FOLDER_SCAN_MAX_FILES).toBe(5_000);
     expect(folderScanWasTruncated(1_200, PROJECT_FOLDER_SCAN_MAX_FILES)).toBe(false);
     expect(folderScanWasTruncated(5_000, PROJECT_FOLDER_SCAN_MAX_FILES)).toBe(true);
+  });
+});
+
+describe('folderScanDepthNotice', () => {
+  it('reports skipped subfolders and the depth limit in a complete sentence', () => {
+    expect(folderScanDepthNotice(1, 6)).toBe('Skipped 1 subfolder past the 6-level scan limit.');
+    expect(folderScanDepthNotice(2, 6)).toBe('Skipped 2 subfolders past the 6-level scan limit.');
   });
 });
 
