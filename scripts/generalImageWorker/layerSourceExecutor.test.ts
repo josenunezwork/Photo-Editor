@@ -107,6 +107,27 @@ it('runs measured edge cleanup after harmonizing the subject and adding floor co
   expect(program).toContain('rim["residualAfter"] < rim["residualBefore"]');
 });
 
+it.each([48, 1700])('retains the ground-composite diagnostic on a %i px source', async side => {
+  const sample = fixture(side, side, (x, y) => x >= 8 && x < 36 && y >= 8 && y < 36);
+  const floor = new Uint8Array(sample.alpha.length);
+  floor.fill(255, 36 * side, 48 * side);
+  const experiment = vi.fn<GeneralImageComputeRunner['experiment']>(async () => ({
+    kind: 'refused',
+    diagnostic: { stage: 'execute', code: 'attribute-unavailable', exceptionClass: 'AttributeError', programLine: 10 },
+  }));
+  const result = await executeWorkerLayerSource({
+    version: GENERAL_IMAGE_PROTOCOL, taskId: 'ground-composite-refusal', kind: 'ground-composite', crop: sample.request.crop,
+    subjectAlpha8Base64: sample.request.alpha8Base64, floorAlpha8Base64: bytesToBase64(floor),
+    harmonize: 0.65, contact: 0.5,
+  }, { ...sample.runner, experiment }, AbortSignal.timeout(15_000));
+  expect(experiment).toHaveBeenCalledTimes(1);
+  expect(experiment.mock.calls[0]![0].assets[0]!.width).toBeLessThanOrEqual(1024 + 128);
+  expect(result).toEqual({
+    kind: 'refused', sourceKind: 'op:ground-composite',
+    reason: 'Worker source refused (execute:attribute-unavailable:AttributeError).',
+  });
+}, 15_000);
+
 it('retains a measured colour-line repair and casts only with a protected room reference', async () => {
   const width = 136, height = 100;
   const sample = fixture(width, height, (x, y) => x >= 15 && x < 51 && y >= 20 && y < 62);

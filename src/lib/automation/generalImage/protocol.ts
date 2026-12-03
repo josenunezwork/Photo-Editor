@@ -837,7 +837,10 @@ export function parseGeneralImageProgramReport(value: unknown): GeneralImageProg
 export function parseGeneralImageExperimentDiagnostic(value: unknown): GeneralImageExperimentDiagnostic | null {
   const v = readExactDataRecord(value, { required: ['stage', 'code', 'exceptionClass', 'programLine'] });
   const programLine = v?.programLine;
-  if (!v || !['compile', 'execute', 'result', 'runtime'].includes(String(v.stage)) || !['syntax-error', 'import-unavailable', 'program-error', 'invalid-result', 'deadline', 'resource-limit', 'runtime-unavailable', 'post-edit-unmix-requires-plates'].includes(String(v.code)) || !['SyntaxError', 'ImportError', 'ModuleNotFoundError', 'NameError', 'TypeError', 'ValueError', 'IndexError', 'KeyError', 'MemoryError', 'OverflowError', 'other', null].includes(v.exceptionClass as null) || !(programLine === null || (typeof programLine === 'number' && Number.isSafeInteger(programLine) && programLine > 0 && programLine <= LIMIT.maxProgramCharacters))) return null;
+  if (!v || !['compile', 'execute', 'result', 'runtime'].includes(String(v.stage))
+    || !['syntax-error', 'import-unavailable', 'program-error', 'attribute-unavailable', 'invalid-result', 'deadline', 'resource-limit', 'runtime-unavailable', 'post-edit-unmix-requires-plates'].includes(String(v.code))
+    || !['SyntaxError', 'ImportError', 'ModuleNotFoundError', 'NameError', 'TypeError', 'ValueError', 'IndexError', 'KeyError', 'MemoryError', 'OverflowError', 'AttributeError', 'other', null].includes(v.exceptionClass as null)
+    || !(programLine === null || (typeof programLine === 'number' && Number.isSafeInteger(programLine) && programLine > 0 && programLine <= LIMIT.maxProgramCharacters))) return null;
   return { stage: v.stage as GeneralImageExperimentDiagnostic['stage'], code: v.code as GeneralImageExperimentDiagnostic['code'], exceptionClass: v.exceptionClass as GeneralImageExperimentDiagnostic['exceptionClass'], programLine };
 }
 function observation(value: unknown): GeneralImageObservation | null {
