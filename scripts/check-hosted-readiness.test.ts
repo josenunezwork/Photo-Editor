@@ -1,15 +1,36 @@
 import { Buffer } from 'node:buffer';
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import {
   type Environment,
   containsRepositorySecret,
   exposesServerOnlySecret,
+  hostedSecretScanFiles,
   validateBrowserSupabaseKey,
   validateHostedCiWorkflows,
   validateHostedProductionEnvironment,
 } from './check-hosted-readiness';
+
+it('keeps tracked and untracked secret-scan candidates outside synthetic photo fixtures', () => {
+  const root = mkdtempSync(join(tmpdir(), 'gimpshop-hosted-scan-'));
+  try {
+    mkdirSync(join(root, 'tests/fixtures/photos/heldout'), { recursive: true });
+    writeFileSync(join(root, 'tests/fixtures/photos/README.md'), 'synthetic fixture');
+    writeFileSync(join(root, 'tests/fixtures/photos/heldout/sidecar.ts'), 'synthetic fixture');
+    writeFileSync(join(root, 'tracked.ts'), 'export {};');
+    writeFileSync(join(root, 'untracked.ts'), 'export {};');
+    execFileSync('git', ['init', '-q'], { cwd: root });
+    execFileSync('git', ['add', '--', 'tracked.ts', 'tests/fixtures/photos/README.md'], { cwd: root });
+
+    expect(hostedSecretScanFiles(root).sort()).toEqual(['tracked.ts', 'untracked.ts']);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 
 // Built from parts so the literal never matches the repository secret scanner
 // that runs over this tracked test file during `npm run hosted:check`.

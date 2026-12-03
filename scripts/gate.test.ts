@@ -92,8 +92,9 @@ describe('test inventory', () => {
     const unit = resolve(root, 'tests/unit');
     mkdirSync(resolve(photos, 'heldout'), { recursive: true });
     mkdirSync(unit, { recursive: true });
-    writeFileSync(resolve(photos, 'heldout/fixture.ts'), '// npm run fixture-only');
-    writeFileSync(resolve(unit, 'actual.test.ts'), '// npm run source-check');
+    const npmRun = ['npm', 'run'].join(' ');
+    writeFileSync(resolve(photos, 'heldout/fixture.ts'), `// ${npmRun} fixture-only`);
+    writeFileSync(resolve(unit, 'actual.test.ts'), `// ${npmRun} source-check`);
 
     vi.mocked(readdirSync).mockClear();
     const references = invokedScriptReferences(root);
