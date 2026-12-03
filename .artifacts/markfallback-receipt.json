@@ -1,0 +1,256 @@
+{
+  "schema": "markfallback-receipt-v1",
+  "status": "blocked",
+  "implementationCommit": "ad4cdd558",
+  "baselineCommit": "499895ea3b7def6a32a68f7f10068eb0541b602b",
+  "reason": "Two non-fallback output JPEGs change through tone-group coupling; the card requires byte identity and keeps run.ts read-only except for resume repairs.",
+  "summary": {
+    "route": "catalogue:prepare --local-only, editor separation, tone match",
+    "providerRequests": 0,
+    "providerSpend": 0,
+    "releasedMain": 56,
+    "releasedBranch": 63,
+    "newlyClean": 15,
+    "newlyHeld": 0,
+    "primaryIdentity": 57,
+    "unchangedIdentity": 80,
+    "sourceIdentity": 82,
+    "unchangedExpected": 82,
+    "unexpectedDiffs": [
+      "lockers-specialty/73-92368BLU-A_Featured.png",
+      "lockers-specialty/79-92368gy-u_f2.jpg"
+    ],
+    "outsideMask": 0,
+    "templateFallback": {
+      "reached": 16,
+      "applied": 15,
+      "refusals": {
+        "template-fallback-product-contact": 1
+      }
+    },
+    "reinspectVendorFindings": 0,
+    "overlayCount": 16,
+    "overlayReleased": 0,
+    "freeStandingHeld": true,
+    "assetsUnchanged": 97,
+    "rowShaBound": 97,
+    "evidenceSourceBindings": 97,
+    "photoDimensions": {
+      "1000x1000": 83,
+      "320x320": 6,
+      "525x639": 3,
+      "800x528": 1,
+      "543x1000": 1,
+      "1775x1087": 1,
+      "1742x1067": 1,
+      "2000x1341": 1
+    },
+    "tonePlanIdentical": false
+  },
+  "baselineCleaned": 58,
+  "branchCleaned": 73,
+  "primarySourceIdentity": 58,
+  "unchangedUncleanedJpegIdentity": 23,
+  "unchangedUncleanedCount": 24,
+  "newlyReleased": [
+    "mailboxes-rural-posts/40-spreader-2-wide-for-roadside-mailbox-and-mail-chest.jpg",
+    "lockers-60000-standard/78-66165gy-u_f.jpg",
+    "lockers-50000-seethrough/08-52365TN-A_f1.jpg",
+    "lockers-50000-seethrough/09-53365BL-A_f1.jpg",
+    "lockers-50000-seethrough/63-S-54368TN-A_f3.jpg",
+    "lockers-70000-vented/92-vented-single-tier-3wide-71368gy-u_f.jpg",
+    "lockers-40000-wood-designer/65-18-43361RO_f.jpg"
+  ],
+  "fallbackOutcomes": [
+    {
+      "photo": "12-expansion-wedge-anchor-mounting-kit-to-install-courier-box-t.jpg",
+      "guardOutcome": "template-fallback-applied",
+      "refusal": null
+    },
+    {
+      "photo": "26-expansion-wedge-anchor-pedestal-mounting-kit-to-install-pede.jpg",
+      "guardOutcome": "template-fallback-applied",
+      "refusal": null
+    },
+    {
+      "photo": "36-numbers-self-adhesive-sheet-of-100-for-4b-horizontal-mailbox.jpg",
+      "guardOutcome": "capability-mask-touched-product",
+      "refusal": "detached-box-outside-learned-padding"
+    },
+    {
+      "photo": "40-spreader-2-wide-for-roadside-mailbox-and-mail-chest.jpg",
+      "guardOutcome": "template-fallback-applied",
+      "refusal": null
+    },
+    {
+      "photo": "08-52365TN-A_f1.jpg",
+      "guardOutcome": "template-fallback-applied",
+      "refusal": null
+    },
+    {
+      "photo": "09-53365BL-A_f1.jpg",
+      "guardOutcome": "template-fallback-applied",
+      "refusal": null
+    },
+    {
+      "photo": "31-47361ST-BE_ff.jpg",
+      "guardOutcome": "template-fallback-product-contact",
+      "refusal": "template-fallback-product-contact"
+    },
+    {
+      "photo": "47-CellPhoneLockerLocks.jpg",
+      "guardOutcome": "template-fallback-applied",
+      "refusal": null
+    },
+    {
+      "photo": "50-FreeStanding.jpg",
+      "guardOutcome": "capability-mask-touched-product",
+      "refusal": "no-learned-mark"
+    },
+    {
+      "photo": "54-High_School-Double_Std.jpg",
+      "guardOutcome": "template-fallback-applied",
+      "refusal": null
+    },
+    {
+      "photo": "55-24_22_Gear_Metal_blue.jpg",
+      "guardOutcome": "template-fallback-applied",
+      "refusal": null
+    },
+    {
+      "photo": "56-DesignerWoodLockers.jpg",
+      "guardOutcome": "template-fallback-applied",
+      "refusal": null
+    },
+    {
+      "photo": "57-12_wide_Double_Tier.jpg",
+      "guardOutcome": "template-fallback-applied",
+      "refusal": null
+    },
+    {
+      "photo": "58-SurfaceMounted_CellPhone.jpg",
+      "guardOutcome": "template-fallback-applied",
+      "refusal": null
+    },
+    {
+      "photo": "63-S-54368TN-A_f3.jpg",
+      "guardOutcome": "template-fallback-applied",
+      "refusal": null
+    },
+    {
+      "photo": "65-18-43361RO_f.jpg",
+      "guardOutcome": "template-fallback-applied",
+      "refusal": null
+    },
+    {
+      "photo": "78-66165gy-u_f.jpg",
+      "guardOutcome": "template-fallback-applied",
+      "refusal": null
+    },
+    {
+      "photo": "92-vented-single-tier-3wide-71368gy-u_f.jpg",
+      "guardOutcome": "template-fallback-applied",
+      "refusal": null
+    }
+  ],
+  "collateralOutputDiffs": [
+    {
+      "source": "lockers-specialty/73-92368BLU-A_Featured.png",
+      "changedOutputPixels": 329393,
+      "maxChannelDelta": 11,
+      "meanAbsoluteChannelDelta": 0.24489133333333335,
+      "baselineOutputSha256": "747d2e5fa0b565defc5901c6f76e75c36da831470b891e72a0810d69935083b0",
+      "branchOutputSha256": "fe5a2481cd59f48ffd30564d2bc574649a0cdb0e3b0ea3e8c667e892febb89c8"
+    },
+    {
+      "source": "lockers-specialty/79-92368gy-u_f2.jpg",
+      "changedOutputPixels": 56470,
+      "maxChannelDelta": 6,
+      "meanAbsoluteChannelDelta": 0.059955666666666664,
+      "baselineOutputSha256": "7353b227873959f5f0553dd945d188e929e753a2a896e35ef12a4d9fccfccfcd",
+      "branchOutputSha256": "af5d6b8445782b59e8ce4626770a4810ed67ace56d9d2247df42cbd98a6a10b4"
+    }
+  ],
+  "checks": {
+    "typecheck": {
+      "exitCode": 0
+    },
+    "typecheckScripts": {
+      "exitCode": 0
+    },
+    "unitTests": {
+      "file": "scripts/catalogue/prepareMarkGuard.test.ts",
+      "passed": 18,
+      "failed": 0,
+      "durationSeconds": 32.53
+    },
+    "failingFirstCorrected": {
+      "failed": 10,
+      "passed": 0,
+      "skipped": 7,
+      "exitCode": 1
+    },
+    "neighborhoodBypassed": {
+      "failed": 2,
+      "passed": 8,
+      "skipped": 7,
+      "exitCode": 1,
+      "failedCases": [
+        "two pixel gap",
+        "one changed pixel outside learned mask"
+      ]
+    },
+    "restored": {
+      "passed": 17,
+      "failed": 0,
+      "exitCode": 0
+    },
+    "diffCheck": {
+      "exitCode": 0
+    }
+  },
+  "visual": {
+    "nativePairsInspected": 15,
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "pageErrors": 0,
+    "mouseAndKeyboard": true,
+    "productEdgeDamageObserved": 0,
+    "specificEdges": [
+      "92 right edge",
+      "65 plinth"
+    ],
+    "caveat": "Faint background traces remain in some cleaned regions despite zero detector findings. No claim of artifact-free removal.",
+    "ordinary12MP": false,
+    "largestNamedInputPixels": 2682000
+  },
+  "timing": {
+    "baselineMarkGuardSeconds": 84.263,
+    "branchMarkGuardSeconds": 53.284,
+    "note": "Shared-machine runs; not a latency improvement claim or isolated added-cost measurement. No worker packing change or Ask call was added."
+  },
+  "paidCheck": {
+    "run": false,
+    "providerRequests": 0,
+    "spendUsd": 0,
+    "reason": "The changed catalogue command requires local-only and has no provider route; a paid Ask run cannot exercise it. The strict zero-dollar gate also fails."
+  },
+  "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/markfallback/gate-ad4cdd558",
+  "commands": [
+    "npm run typecheck",
+    "npm run typecheck:scripts",
+    "~/.gimpshop-tools/scheduler/slot run --class test -- npx vitest run scripts/catalogue/prepareMarkGuard.test.ts",
+    "~/.gimpshop-tools/scheduler/slot run --class browser -- npm run catalogue:prepare -- --listings .tmp/markfallback-gate/inputs/listings.json --assets .tmp/markfallback-gate/inputs/assets --spec .tmp/markfallback-gate/inputs/spec-1000-mark.json --out .tmp/markfallback-gate/out-branch --local-only --on-error report-and-continue"
+  ],
+  "baselineMethod": "Exact original prepareMarkGuard.ts from baseline commit, imported through a Vite resolver alias for run.ts; no baseline tree edits. Relevant baseline sources matched origin/main. Full source and alias config are archived.",
+  "unverified": [
+    "fresh held-out photos (forbidden to this lane)",
+    "12 MP images (none among named inputs)",
+    "Ask/Keep/Undo (unaffected)",
+    "full worker/runtime suites (no paid path edit)",
+    "lint/pins/build/gate/verify:quick (integrator-only)"
+  ],
+  "nextChange": "In run.ts cleanForTone, retain the primary-path tone analysis input for fallback-only cleans while caching the fallback cleaned bytes for cleanForRow. This needs the integrator to expand the read-only file guard, followed by a new identical-input gate; do not relax the identity bar or special-case photos."
+}

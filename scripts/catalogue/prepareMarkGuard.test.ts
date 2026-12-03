@@ -1,9 +1,14 @@
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as markEvidence from '@/lib/automation/generalImage/methodBrandMarks';
 import * as localSubject from '@/lib/automation/generalImage/methodLocalSubject';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodeSource } from '../marketplaceBatch/decode';
 import { hash } from './identity';
-import { createPrepareMarkGuard } from './prepareMarkGuard';
+import { runCatalogue } from './run';
+import { refuseHeldOutPath } from './batchJournal';
+import { createPrepareMarkGuard, PREPARE_MARK_CLEAN_REVISION } from './prepareMarkGuard';
 
 function productWithOutlinedArtwork(separateClusters: boolean) {
   const width = 320, height = 280;
@@ -176,5 +181,215 @@ describe('cleanSource', () => {
       bytes: null, cleanedSha256: null, finding: null, findings: [],
     });
     await guard.close();
+  });
+});
+
+interface CataloguePhotoOptions {
+  readonly gap?: number;
+  readonly gradient?: boolean;
+  readonly diagonal?: boolean;
+  readonly extraCorner?: boolean;
+}
+
+function cataloguePhoto(variant: number, options: CataloguePhotoOptions = {}) {
+  const width = 1000, height = 1000;
+  const data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const fill = options.gradient ? 200 + Math.round(52 * x / width) : 252;
+    data.set([fill, fill, fill, 255], (y * width + x) * 4);
+  }
+  const paint = (x0: number, y0: number, w: number, h: number, rgb: readonly number[]) => {
+    for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) data.set(rgb, (y * width + x) * 4);
+  };
+  paint(240 - variant * 40, 120 + variant * 35, 480 + variant * 50, 550 - variant * 40, [36, 70, 115, 255]);
+  if (options.gap !== undefined) {
+    paint(650, 600, 234, 24, [70, 82, 98, 255]);
+    paint(860, 600, 24, 320 - options.gap, [70, 82, 98, 255]);
+  }
+  const badge = (x: number) => {
+    paint(x, 920, 120, 40, [28, 40, 62, 255]);
+    for (let glyph = 0; glyph < 5; glyph++) paint(x + 12 + glyph * 20, 926, 12, 28, [250, 250, 250, 255]);
+  };
+  badge(840);
+  if (options.extraCorner) badge(40);
+  if (options.diagonal) for (let glyph = 0; glyph < 7; glyph++) {
+    paint(120 + 105 * glyph, 730 - 90 * glyph, 12, 70, [215, 25, 30, 255]);
+  }
+  return { width, height, data };
+}
+
+async function catalogueGuard() {
+  const guard = createPrepareMarkGuard(3);
+  await guard.learn((async function* () {
+    for (let i = 0; i < 3; i++) yield encodeRgba8Png(cataloguePhoto(i));
+  })());
+  return guard;
+}
+
+describe('template fallback', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('cleans a learned badge six pixels from a leg, with zero writes outside the padded box', async () => {
+    const primary = vi.spyOn(localSubject, 'applyCapabilityExclusionMask');
+    const guard = await catalogueGuard();
+    try {
+      const original = cataloguePhoto(0, { gap: 6 });
+      const result = await guard.cleanSource(encodeRgba8Png(original));
+      expect(primary.mock.results[0]?.value).toMatchObject({ ok: false });
+      expect(result.finding).toMatchObject({ reason: 'vendor-mark-removed', evidence: { guardOutcome: 'template-fallback-applied' } });
+      expect(result).toMatchObject({ toneInput: 'original' });
+      expect(result.bytes).not.toBeNull();
+      const clean = decoded(result.bytes!);
+      let changed = 0, outside = 0, product = 0;
+      for (let i = 0; i < original.width * original.height; i++) {
+        if (!clean.rgba.subarray(i * 4, i * 4 + 4).some((v, c) => v !== original.data[i * 4 + c])) continue;
+        changed++;
+        const x = i % 1000, y = Math.floor(i / 1000);
+        if (!result.grownMask?.[i] || x < 838 || x >= 962 || y < 918 || y >= 962) outside++;
+        if (y < 914) product++;
+      }
+      expect(changed).toBeGreaterThan(0);
+      expect({ outside, product }).toEqual({ outside: 0, product: 0 });
+      expect(result.cleanedSha256).toBe(hash(result.bytes!));
+      expect(guard.stats()).toMatchObject({ reached: 1, applied: 1 });
+      await expect(guard.inspect(result.bytes!)).resolves.toEqual([]);
+    } finally { await guard.close(); }
+  });
+
+  it.each([
+    ['touching foot', { gap: 0 }],
+    ['two pixel gap', { gap: 2 }],
+    ['gradient', { gap: 6, gradient: true }],
+    ['overlay', { gap: 6, diagonal: true }],
+    ['outside detached box', { gap: 6, extraCorner: true }],
+  ] as const)('holds %s without publishing any pixels', async (name, options) => {
+    const validation = vi.spyOn(localSubject, 'validateLocalMethodMarkEvidence');
+    const guard = await catalogueGuard();
+    try {
+      const bytes = encodeRgba8Png(cataloguePhoto(0, options));
+      const before = hash(bytes);
+      const result = await guard.cleanSource(bytes);
+      expect(result.bytes === null).toBe(true);
+      expect(result.cleanedSha256).toBeNull();
+      expect(result.finding?.blocking).toBe(true);
+      expect(hash(bytes)).toBe(before);
+      expect(guard.stats().applied).toBe(0);
+      if (name === 'two pixel gap') {
+        expect(validation.mock.results[0]?.value).toMatchObject({ ok: true, mark: { cleanedRgba: expect.any(Uint8Array) } });
+        expect(result.finding?.evidence).toMatchObject({ guardOutcome: 'template-fallback-product-contact' });
+        expect(guard.stats().reached).toBe(1);
+      }
+      if (name === 'overlay' || name === 'outside detached box') expect(guard.stats().reached).toBe(0);
+    } finally { await guard.close(); }
+  });
+
+  it('keeps primary-cleaned PNG bytes identical without entering the fallback', async () => {
+    const primary = vi.spyOn(localSubject, 'applyCapabilityExclusionMask');
+    const build = vi.spyOn(markEvidence, 'buildLocalMethodMarkEvidence');
+    const validate = vi.spyOn(localSubject, 'validateLocalMethodMarkEvidence');
+    for (const [guard, photo] of [
+      [await catalogueGuard(), cataloguePhoto(0)],
+      [await learnedGuard('large'), studioPhoto(1, { badge: 'large' })],
+    ] as const) {
+      try {
+        primary.mockClear();
+        const result = await guard.cleanSource(encodeRgba8Png(photo));
+        const outcome = primary.mock.results[0]?.value as ReturnType<typeof localSubject.applyCapabilityExclusionMask>;
+        expect(outcome.ok && outcome.applied).toBe(true);
+        if (!outcome.ok || !outcome.applied) throw new Error('Primary fixture did not clean');
+        expect(hash(result.bytes!)).toBe(hash(encodeRgba8Png({ width: photo.width, height: photo.height, data: outcome.cleanedRgba })));
+        expect(result.finding?.evidence).toMatchObject({ guardOutcome: 'applied' });
+        expect(result).not.toHaveProperty('toneInput');
+        expect(guard.stats()).toEqual({ reached: 0, applied: 0, refusals: {} });
+      } finally { await guard.close(); }
+    }
+    expect(build).not.toHaveBeenCalled();
+    expect(validate).not.toHaveBeenCalled();
+  });
+
+  it('rejects an otherwise validated clean that writes one pixel outside the learned mask', async () => {
+    const validate = localSubject.validateLocalMethodMarkEvidence;
+    vi.spyOn(localSubject, 'validateLocalMethodMarkEvidence').mockImplementation((...args) => {
+      const result = validate(...args);
+      if (result.ok && result.mark?.cleanedRgba) {
+        const cleanedRgba = result.mark.cleanedRgba.slice();
+        cleanedRgba[0] = 0;
+        return { ...result, mark: { ...result.mark, cleanedRgba } };
+      }
+      return result;
+    });
+    const guard = await catalogueGuard();
+    try {
+      const result = await guard.cleanSource(encodeRgba8Png(cataloguePhoto(0, { gap: 6 })));
+      expect(result.bytes === null).toBe(true);
+      expect(result.finding?.evidence).toMatchObject({ guardOutcome: 'template-fallback-product-contact', templateFallbackDetail: 'outside-learned-mask' });
+      expect(guard.stats()).toMatchObject({ reached: 1, applied: 0 });
+    } finally { await guard.close(); }
+  });
+
+  it('holds a partial template clean when a residual mark remains', async () => {
+    const validate = localSubject.validateLocalMethodMarkEvidence;
+    vi.spyOn(localSubject, 'validateLocalMethodMarkEvidence').mockImplementation((...args) => {
+      const result = validate(...args);
+      if (result.ok && result.mark?.cleanedRgba) {
+        const cleanedRgba = args[0].rgba.slice();
+        // One real ink pixel clears while the rest of the badge survives for the residual detector.
+        const at = (920 * 1000 + 840) * 4;
+        cleanedRgba.set(result.mark.cleanedRgba.subarray(at, at + 4), at);
+        return { ...result, mark: { ...result.mark, cleanedRgba } };
+      }
+      return result;
+    });
+    const guard = await catalogueGuard();
+    try {
+      const result = await guard.cleanSource(encodeRgba8Png(cataloguePhoto(0, { gap: 6 })));
+      expect(result.bytes === null).toBe(true);
+      expect(result.finding?.evidence).toMatchObject({ guardOutcome: 'residual-after-clean' });
+      expect(guard.stats()).toEqual({ reached: 1, applied: 0, refusals: { 'residual-after-clean': 1 } });
+    } finally { await guard.close(); }
+  });
+
+  it('re-evaluates a v1 held source on resume under v2', async () => {
+    await mkdir('.tmp', { recursive: true });
+    const root = refuseHeldOutPath(await mkdtemp('.tmp/markfallback-resume-'));
+    const options = {
+      listings: join(root, 'listings.json'), assets: join(root, 'assets'), spec: join(root, 'spec.json'),
+      out: join(root, 'out'), resume: false, dryRun: false, only: [], shard: null,
+    };
+    try {
+      await mkdir(options.assets);
+      const names = ['witness-0.png', 'witness-1.png', 'witness-2.png', 'near-leg.png'];
+      for (const [index, name] of names.entries()) {
+        await writeFile(join(options.assets, name), encodeRgba8Png(cataloguePhoto(index % 3, index === 3 ? { gap: 6 } : {})));
+      }
+      await writeFile(options.listings, JSON.stringify({ listings: names.map((name, index) => ({
+        id: 'product-' + index, title: 'Product', images: [{ path: name }],
+      })) }));
+      await writeFile(options.spec, JSON.stringify({
+        version: 1, background: '#ffffff', shadow: 'keep', sizes: [{ name: 'square', width: 1000, height: 1000 }],
+        format: 'png', quality: 95, framing: { rule: 'centre', margin: 0.075 }, mark: null,
+        filename: '{listingId}-{n}.{ext}', blockingQc: [], stages: { separation: 'editor', tone: 'none' },
+      }));
+      // Suppress only the new fallback to retain a held source with the original v1 cleaner's pixels.
+      const build = vi.spyOn(markEvidence, 'buildLocalMethodMarkEvidence').mockResolvedValue(undefined);
+      const first = (await runCatalogue(options, () => {}))!;
+      build.mockRestore();
+      const held = first.rows.find(row => row.sourceImage === 'near-leg.png')!;
+      expect(held).toMatchObject({ status: 'held', approvedForRelease: false });
+      expect(held.exceptions).toContainEqual(expect.objectContaining({ reason: 'vendor-mark-present' }));
+      const second = (await runCatalogue({ ...options, resume: true }, () => {}))!;
+      const clean = second.rows.find(row => row.sourceImage === 'near-leg.png')!;
+      expect(clean).toMatchObject({ status: 'prepared', approvedForRelease: true });
+      const removed = clean.exceptions.find(entry => entry.reason === 'vendor-mark-removed')!;
+      expect(removed.evidence).toMatchObject({ guardOutcome: 'template-fallback-applied' });
+      expect(clean.exceptions.some(entry => entry.reason === 'vendor-mark-present')).toBe(false);
+      expect(clean.fingerprint).not.toBe(held.fingerprint);
+      expect(hash(await readFile(join(options.out, clean.evidenceDirectory!, 'source.png'))))
+        .toBe((removed.evidence as { cleanedSha256: string }).cleanedSha256);
+    } finally { await rm(root, { recursive: true, force: true }); }
+  }, 120_000);
+
+  it('changes the prepared-source identity revision for v1 holds', () => {
+    expect(PREPARE_MARK_CLEAN_REVISION).toBe('prepare-mark-clean-v2');
   });
 });

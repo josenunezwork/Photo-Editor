@@ -1,0 +1,338 @@
+{
+  "schema": "markfallback2-receipt-v1",
+  "status": "ready",
+  "implementationCommit": "111adbd397c18ce8528c77f9e1480bc358015442",
+  "startingCommit": "a17038103575f3461c5ad0b4ffc646d16bd6e360",
+  "sourceHashes": {
+    "scripts/catalogue/prepareMarkGuard.ts": "6c5fb243839c5f9b69c549886b0a1317667c47f52ace8008e9495d0cb7b264a8",
+    "scripts/catalogue/run.ts": "68cc7747970857b7440bc50024e6ac9b89bed730daed1aa887cdb09a88c285fd",
+    "scripts/catalogue/prepareMarkGuard.test.ts": "d2768d7f37bf23d31d55070511266b94a46809c71a665edf00d0df3d518a6c98",
+    "scripts/catalogue/run.test.ts": "cfcef0710f078864c0b9baee1aa28fd2c8bc13346a38341e17eeb0a98fcdb9fb"
+  },
+  "fallbackPixelVerifierUnchanged": true,
+  "revisionUnchanged": "prepare-mark-clean-v2",
+  "baselineCommit": "499895ea3b7def6a32a68f7f10068eb0541b602b",
+  "baselineArchive": "/Users/josenunez/.gimpshop-tools/paid-receipts/markfallback/gate-ad4cdd558",
+  "preMortem": [
+    {
+      "risk": "Collateral shared-tone changes",
+      "control": "Original bytes, hash and filename for fallback tone input; exact main tone-plan and 82-output identity",
+      "outcome": "Starting-source regression reproduced; fixed gate passes"
+    },
+    {
+      "risk": "Offline test bypasses changed path",
+      "control": "Real catalogue editor analyzeSource seam on match and hardware; real 97-photo CLI gate",
+      "outcome": "Two run-level cases execute the split; 15 real marker results"
+    },
+    {
+      "risk": "Guard disables ordinary cleaning",
+      "control": "Exact reached/applied/refusal counts and unchanged primary PNGs",
+      "outcome": "16/15/1 and 58/58"
+    },
+    {
+      "risk": "Product neighbor or outside-mask damage",
+      "control": "Unchanged pixel verifier, all 18 guard tests, native replay and visual crops",
+      "outcome": "0 outside-mask writes; no observed edge damage"
+    },
+    {
+      "risk": "Multiple ideas confound attribution",
+      "control": "One marker and tone-input split only",
+      "outcome": "No cleaner or planner algorithm changed"
+    },
+    {
+      "risk": "Predictions treated as evidence",
+      "control": "Exact archived main and prior-branch comparisons on identical input hashes",
+      "outcome": "All fixed bars pass"
+    },
+    {
+      "risk": "Unreliable model judging",
+      "control": "No provider or model judge on this local-only route",
+      "outcome": "0 provider calls"
+    },
+    {
+      "risk": "Noisy scores",
+      "control": "Byte comparisons and deterministic counts",
+      "outcome": "Tone plan and unchanged outputs match exactly"
+    },
+    {
+      "risk": "Latency or packed-worker limits",
+      "control": "No added call, scan, or worker program; constant-time marker check",
+      "outcome": "CLI completed in 228.545 seconds; isolated added latency not measured"
+    },
+    {
+      "risk": "Lost verdict or receipts",
+      "control": "Verdict-first handoff, committed numeric receipt and permanent archive",
+      "outcome": "ready"
+    },
+    {
+      "risk": "Held-out data access",
+      "control": "Exact named input paths only; forbidden-path rejection; no fixture-root enumeration",
+      "outcome": "No held-out paths opened or listed"
+    },
+    {
+      "risk": "Vacuous green test",
+      "control": "Nonempty tone group assertion, analysis counts, marker count and failing-first run",
+      "outcome": "Initial synthetic filenames produced an empty group; assertion caught it and SKU filenames corrected it"
+    },
+    {
+      "risk": "Lane scope grows",
+      "control": "Four permitted source/test files and one numeric receipt",
+      "outcome": "One item delivered"
+    },
+    {
+      "risk": "Primary cleans lose cleaned tone input",
+      "control": "Both tone-branch tests assert primary cleaned bytes/hash; dedicated primary-clean preservation tests",
+      "outcome": "Primary behavior passes before and after"
+    }
+  ],
+  "gate": {
+    "status": "ready",
+    "summary": {
+      "route": "catalogue:prepare --local-only, editor separation, tone match",
+      "providerRequests": 0,
+      "providerSpend": 0,
+      "releasedMain": 56,
+      "releasedBranch": 63,
+      "newlyClean": 15,
+      "newlyHeld": 0,
+      "primaryIdentity": 58,
+      "unchangedIdentity": 82,
+      "sourceIdentity": 82,
+      "unchangedExpected": 82,
+      "unexpectedDiffs": [],
+      "outsideMask": 0,
+      "templateFallback": {
+        "reached": 16,
+        "applied": 15,
+        "refusals": {
+          "template-fallback-product-contact": 1
+        }
+      },
+      "originalToneInputs": 15,
+      "reinspectVendorFindings": 0,
+      "overlayCount": 16,
+      "overlayReleased": 0,
+      "freeStandingHeld": true,
+      "assetsUnchanged": 97,
+      "rowShaBound": 97,
+      "evidenceSourceBindings": 97,
+      "photoDimensions": {
+        "1000x1000": 83,
+        "320x320": 6,
+        "525x639": 3,
+        "800x528": 1,
+        "543x1000": 1,
+        "1775x1087": 1,
+        "1742x1067": 1,
+        "2000x1341": 1
+      },
+      "tonePlanIdentical": true
+    },
+    "newlyReleased": [
+      "lockers-40000-wood-designer/65-18-43361RO_f.jpg",
+      "lockers-50000-seethrough/08-52365TN-A_f1.jpg",
+      "lockers-50000-seethrough/09-53365BL-A_f1.jpg",
+      "lockers-50000-seethrough/63-S-54368TN-A_f3.jpg",
+      "lockers-60000-standard/78-66165gy-u_f.jpg",
+      "lockers-70000-vented/92-vented-single-tier-3wide-71368gy-u_f.jpg",
+      "mailboxes-rural-posts/40-spreader-2-wide-for-roadside-mailbox-and-mail-chest.jpg"
+    ],
+    "primarySourceIdentity": 58,
+    "uncleanedCount": 24,
+    "uncleanedIdentity": 24,
+    "explicitIdentity": [
+      {
+        "source": "lockers-specialty/73-92368BLU-A_Featured.png",
+        "identical": true
+      },
+      {
+        "source": "lockers-specialty/79-92368gy-u_f2.jpg",
+        "identical": true
+      }
+    ],
+    "refusal": [
+      {
+        "name": "31-47361ST-BE_ff.jpg",
+        "reason": "template-fallback-product-contact"
+      }
+    ],
+    "failures": []
+  },
+  "tonePlanSha256": "576aea6eabbe96a00fa2863ea6eb5d6baa15bb6243fe451b8457f0933d7ec7e4",
+  "checks": {
+    "typecheck": {
+      "exitCode": 0
+    },
+    "typecheckScripts": {
+      "exitCode": 0
+    },
+    "unitTests": {
+      "passed": 35,
+      "failed": 0,
+      "files": 3,
+      "durationSeconds": 120.87,
+      "byFile": {
+        "scripts/catalogue/run.test.ts": 7,
+        "scripts/catalogue/prepareMarkGuard.test.ts": 18,
+        "src/lib/automation/generalImage/methodLocalCatalog.test.ts": 10
+      }
+    },
+    "failingFirst": {
+      "sourceCommit": "a17038103",
+      "failed": 3,
+      "passed": 1,
+      "skipped": 21,
+      "durationSeconds": 27.34,
+      "exitCode": 1,
+      "note": "Both fallback tone branches and real fallback marker fail; primary-clean preservation already passes on baseline."
+    },
+    "savedLookDigest": {
+      "passed": true,
+      "pinChanged": false
+    },
+    "intermediateIssues": [
+      "Test hardwareTone must be true or omitted, not boolean; corrected and scripts typecheck rerun green.",
+      "Initial run-level fixture had no path-based tone group; nonempty-group assertion caught it, SKU names corrected, full suite rerun green."
+    ],
+    "pixelVerifierMutationRepeated": false
+  },
+  "commandReceipts": [
+    {
+      "step": "guard-replay",
+      "command": [
+        "npx",
+        "vite-node",
+        ".tmp/markfallback-gate/replay.ts"
+      ],
+      "exitCode": 0,
+      "seconds": 134.86
+    },
+    {
+      "step": "catalogue",
+      "command": [
+        "npm",
+        "run",
+        "catalogue:prepare",
+        "--",
+        "--listings",
+        ".tmp/markfallback-gate/inputs/listings.json",
+        "--assets",
+        ".tmp/markfallback-gate/inputs/assets",
+        "--spec",
+        ".tmp/markfallback-gate/inputs/spec-1000-mark.json",
+        "--out",
+        ".tmp/markfallback-gate/out-branch",
+        "--local-only",
+        "--on-error",
+        "report-and-continue"
+      ],
+      "exitCode": 0,
+      "seconds": 228.545
+    },
+    {
+      "step": "verification",
+      "command": [
+        "npx",
+        "vite-node",
+        ".tmp/markfallback-gate/verify.ts"
+      ],
+      "exitCode": 0,
+      "seconds": 24.442
+    }
+  ],
+  "visual": {
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "seen": [
+      {
+        "width": 706,
+        "height": 238,
+        "naturalWidth": 706,
+        "naturalHeight": 238,
+        "src": "01-40-spreader-2-wide-for-roadside-mailbox-and-mail-chest-corner.png"
+      },
+      {
+        "width": 706,
+        "height": 238,
+        "naturalWidth": 706,
+        "naturalHeight": 238,
+        "src": "02-78-66165gy-u_f-corner.png"
+      },
+      {
+        "width": 706,
+        "height": 238,
+        "naturalWidth": 706,
+        "naturalHeight": 238,
+        "src": "03-08-52365TN-A_f1-corner.png"
+      },
+      {
+        "width": 706,
+        "height": 238,
+        "naturalWidth": 706,
+        "naturalHeight": 238,
+        "src": "04-09-53365BL-A_f1-corner.png"
+      },
+      {
+        "width": 706,
+        "height": 238,
+        "naturalWidth": 706,
+        "naturalHeight": 238,
+        "src": "05-63-S-54368TN-A_f3-corner.png"
+      },
+      {
+        "width": 708,
+        "height": 245,
+        "naturalWidth": 708,
+        "naturalHeight": 245,
+        "src": "06-92-vented-single-tier-3wide-71368gy-u_f-corner.png"
+      },
+      {
+        "width": 632,
+        "height": 229,
+        "naturalWidth": 632,
+        "naturalHeight": 229,
+        "src": "07-65-18-43361RO_f-corner.png"
+      }
+    ],
+    "errors": [],
+    "mouseAndKeyboard": true,
+    "nativePairsInspected": 7,
+    "toneGroupOverviewsInspected": 7,
+    "specificEdges": [
+      "92 right edge",
+      "65 plinth"
+    ],
+    "productEdgeDamageObserved": 0,
+    "toneVerdict": "No obvious tone mismatch with group peers; different material finishes remain distinct. Qualitative overview only, not an additional acceptance gate.",
+    "caveat": "Faint background traces remain in some cleaned corners; no artifact-free claim.",
+    "ordinary12MP": false,
+    "largestNamedInputPixels": 2682000,
+    "serverStopped": true,
+    "port": 61323
+  },
+  "paidCheck": {
+    "run": false,
+    "providerRequests": 0,
+    "spendUsd": 0,
+    "reason": "Local-only catalogue route has no provider path and does not affect Ask; brief explicitly skips live check."
+  },
+  "decisions": [
+    "ADR 0182 condition 1 is amended to admit the template-verified fallback. The integrator records this existing fallback decision; its pixel verifier remains unchanged.",
+    "Tone planning reads pre-fallback pixels for fallback-cleaned rows, so a newly cleaned photo never moves a shared group tone target. Rendering retains the cached cleaned PNG and cleaned identity while primary cleans keep their existing tone inputs."
+  ],
+  "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/markfallback2/111adbd39",
+  "crops": "/Users/josenunez/.gimpshop-tools/paid-receipts/markfallback2/111adbd39/gate/crops",
+  "specRepairsRequired": [],
+  "unverified": [
+    "12 MP photographs: none in the named inputs",
+    "Fresh held-out photos: forbidden to this lane",
+    "Ask/Keep/Undo and paid runtime/worker suites: unaffected by this catalogue-only change",
+    "Integrator-only build, lint, pins, gate, verify:quick and fixture-enumerating projectMethodShare/methodLocalCapabilityParity tests"
+  ],
+  "integrationRemaining": [
+    "Record the two decisions and any ADR/changelog/PLAN changes once on the merged tree",
+    "Run integrator-only checks"
+  ]
+}
