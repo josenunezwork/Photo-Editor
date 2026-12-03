@@ -39,7 +39,7 @@ it('archives an exact paid image before the adapter rejects its dimensions, with
   const receiptText = await readFile(join(dir, 'receipt.json'), 'utf8');
   const receipt = JSON.parse(receiptText);
   expect(receipt).toMatchObject({ provider: 'openai', outcome: 'failure', responses: 1,
-    images: [{ file: 'response-0-0.png', format: 'png', width: 3, height: 2, bytes: raw.length }] });
+    images: [{ file: 'response-0-0.png', format: 'png', width: 3, height: 2, bytes: raw.length, nonOpaquePixels: 0, minAlpha: 255 }] });
   expect(await readFile(join(dir, 'response-0-0.png'))).toEqual(raw);
   expect(receiptText).not.toContain('SECRET');
   const files = await readdir(dir);
@@ -144,4 +144,18 @@ it('rejects held-out paths before dispatch and isolates concurrent paid calls', 
   const receipts = await Promise.all(calls.map(async call => JSON.parse(await readFile(join(root, call, 'receipt.json'), 'utf8'))));
   expect(new Set(receipts.map(row => row.taskSha256)).size).toBe(2);
   expect(receipts.every(row => row.responses === 1 && row.outcome === 'failure')).toBe(true);
+});
+
+it('records alpha on exact archived PNG bytes, including masks, without losing malformed returns', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'paid-alpha-archive-')); roots.push(root);
+  const raw = Buffer.from(encodeRgba8Png({ width: 3, height: 1, data: Uint8Array.of(1, 2, 3, 255, 4, 5, 6, 0, 7, 8, 9, 128) }));
+  const base = { status: vi.fn(), imageEdit: vi.fn(async () => {
+    await archivePaidProviderResponse({ data: [{ b64_json: raw.toString('base64') }, { b64_json: Buffer.from('bad image').toString('base64') }] });
+    throw new Error('fixture refusal');
+  }) };
+  await expect(withPaidResponseArchive(base, root, 'openai').imageEdit(request, new AbortController().signal)).rejects.toThrow('fixture refusal');
+  const [call] = await readdir(root);
+  const receipt = JSON.parse(await readFile(join(root, call!, 'receipt.json'), 'utf8'));
+  expect(receipt.images).toMatchObject([{ nonOpaquePixels: 2, minAlpha: 0 }, { nonOpaquePixels: null, minAlpha: null }]);
+  expect(await readFile(join(root, call!, 'response-0-0.png'))).toEqual(raw);
 });
