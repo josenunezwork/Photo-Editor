@@ -682,7 +682,7 @@ function run(photo, std, summary) {
     }
   });
 
-  it.skipIf(!HAS_SMB_CMYK_LOCKER)('decodes CMYK JPEG (59-High_School_3_Tier.jpg) via lazy sRGB colour decoder and closes it cleanly in finally', async () => {
+  it.skipIf(!HAS_SMB_CMYK_LOCKER)('decodes the profiled CMYK locker photo without temporary files', async () => {
     const work = await mkdtemp(join(tmpdir(), 'gimpshop-capauthor-cmyk-'));
     const privateTmp = join(work, 'private-tmp');
     const previousTmpdir = process.env.TMPDIR;
@@ -704,7 +704,6 @@ function run(photo, std, summary) {
       expect(cmykPhoto!.width).toBeGreaterThan(100);
       expect(cmykPhoto!.height).toBeGreaterThan(100);
       expect(cmykPhoto!.rgba.byteLength).toBe(cmykPhoto!.width * cmykPhoto!.height * 4);
-      // Browser decoder cleaned up its temp profile directory on close().
       expect(await readdir(privateTmp)).toEqual([]);
     } finally {
       if (previousTmpdir === undefined) delete process.env.TMPDIR;
@@ -713,7 +712,8 @@ function run(photo, std, summary) {
     }
   }, 30_000);
 
-  it('documents the CMYK loopback HTTP listener and transient Chromium profile in CLI help, including with --work', () => {
+  it('documents pipe-only CMYK intake and the separate Chromium fallback in CLI help', () => {
+    expect(CAPABILITY_AUTHOR_HELP).toMatch(/CMYK.*Pillow.*pipes/);
     expect(CAPABILITY_AUTHOR_HELP).toMatch(/127\.0\.0\.1|loopback/i);
     expect(CAPABILITY_AUTHOR_HELP).toMatch(/chromium.*profile|transient.*profile/i);
     expect(CAPABILITY_AUTHOR_HELP).toMatch(/--work/);

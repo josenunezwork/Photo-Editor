@@ -77,7 +77,7 @@ describe('marketplace batch decoding', () => {
     expect(decodeSource(cmyk)).toEqual({ ok: false, reason: expect.stringMatching(/^cmyk-unsupported/) });
     expect(decodeSource(new Uint8Array([1, 2, 3, 4]))).toEqual({ ok: false, reason: expect.stringMatching(/^unsupported-format/) });
   });
-  it('converts embedded wide-gamut RGB ICC profiles to sRGB and delegates ICC-tagged CMYK JPEGs to the colour decoder', async () => {
+  it('converts embedded wide-gamut RGB ICC profiles to sRGB without the browser decoder', async () => {
     const tag = (sig: string, body: Buffer): { sig: string; buf: Buffer } => ({ sig, buf: body });
     const xyzTag = (x: number, y: number, z: number): Buffer => {
       const b = Buffer.alloc(20); b.write('XYZ ', 0, 'ascii');
@@ -94,12 +94,12 @@ describe('marketplace batch decoding', () => {
       b.write('desc', 0, 'ascii'); b.writeUInt32BE(n, 8); b.write(name + '\0', 12, 'ascii');
       return b;
     };
-    const buildIcc = (space: 'RGB ' | 'CMYK', pcs: 'XYZ ' | 'Lab ', entries: { sig: string; buf: Buffer }[]): Buffer => {
+    const buildIcc = (entries: { sig: string; buf: Buffer }[]): Buffer => {
       let offset = 132 + entries.length * 12;
       const placed = entries.map(e => { const at = offset; offset += (e.buf.length + 3) & ~3; return { ...e, at }; });
       const out = Buffer.alloc(offset);
       out.writeUInt32BE(offset, 0); out[8] = 2; out.write('mntr', 12, 'ascii');
-      out.write(space, 16, 'ascii'); out.write(pcs, 20, 'ascii'); out.write('acsp', 36, 'ascii');
+      out.write('RGB XYZ ', 16, 'ascii'); out.write('acsp', 36, 'ascii');
       out.writeInt32BE(Math.round(0.9642 * 65536), 68); out.writeInt32BE(65536, 72); out.writeInt32BE(Math.round(0.8249 * 65536), 76);
       out.writeUInt32BE(placed.length, 128);
       placed.forEach((p, idx) => {
@@ -117,7 +117,7 @@ describe('marketplace batch decoding', () => {
       return seg;
     };
     // Adobe RGB (1998) primaries in D50 PCS.
-    const adobeIcc = buildIcc('RGB ', 'XYZ ', [
+    const adobeIcc = buildIcc([
       tag('desc', descTag('Adobe RGB (1998)')),
       tag('wtpt', xyzTag(0.9642, 1.0, 0.8249)),
       tag('rXYZ', xyzTag(0.60974, 0.31111, 0.01947)),
@@ -138,24 +138,8 @@ describe('marketplace batch decoding', () => {
       expect(adobeDecoded.source.rgba[0]!).toBeGreaterThan(untaggedDecoded.source.rgba[0]! + 12);
     }
 
-    // 4-component CMYK JPEG carrying an embedded CMYK ICC profile routes through decodeSourceSrgb.
-    const cmykIcc = buildIcc('CMYK', 'Lab ', [tag('desc', descTag('ISO Coated v2 (ECI)'))]);
-    const cmykJpg = Buffer.concat([rawJpg.subarray(0, 2), app2(cmykIcc), rawJpg.subarray(2)]);
-    const sof = cmykJpg.findIndex((value, index) => value === 0xff && cmykJpg[index + 1] === 0xc0);
-    cmykJpg[sof + 9] = 4;
-    let delegated = 0;
-    const cmykDecoded = await decodeSourceSrgb(new Uint8Array(cmykJpg), async () => ({
-      decodeToSrgb: async () => {
-        delegated += 1;
-        return {
-          ok: true,
-          source: { format: 'jpeg', width: 8, height: 8, rgba: solid(8, 8, [252, 254, 255]), orientation: 1, alphaInput: false, colorProfile: 'ISO Coated v2 (ECI)' },
-        };
-      },
-      close: async () => undefined,
-    }));
-    expect(delegated).toBe(1);
-    expect(cmykDecoded).toMatchObject({ ok: true, source: { colorProfile: 'ISO Coated v2 (ECI)' } });
+    await expect(decodeSourceSrgb(taggedAdobeJpg, async () => { throw new Error('Browser launch forbidden'); }))
+      .resolves.toEqual(adobeDecoded);
   });
 });
 

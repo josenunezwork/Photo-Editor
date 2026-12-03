@@ -1,14 +1,18 @@
 // Source decoding for the marketplace batch CLI. Pure JS (jpeg-js, pngjs) handles standard sRGB
 // and matrix/shaper wide-gamut ICC profiles (Adobe RGB, Display P3, ProPhoto RGB) directly;
-// 4-component CMYK JPEGs and LUT-based ICC profiles convert to sRGB through headless Chromium's
-// colour-managed skcms pipeline when decodeSourceSrgb is used.
+// Profiled CMYK JPEGs use the local Pillow/LittleCMS codec over pipes. Other browser-only inputs
+// convert to sRGB through Chromium's skcms pipeline when decodeSourceSrgb is used.
+import { execFile, spawnSync } from 'node:child_process';
 import { createServer as createHttpServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
+import { pipeline } from 'node:stream/promises';
+import { promisify } from 'node:util';
 import jpeg from 'jpeg-js';
 import { PNG } from 'pngjs';
 
 import { extractColorProfileFromBytes } from '@/lib/image/colorProfile';
 import { parseCaptureMetadata } from '@/lib/library/captureMetadata';
+import { resolveIsolatedPython } from '../gate/pythonRuntime.mjs';
 import { inspectEmbeddedColorTransform } from './iccConvert';
 
 export interface DecodedSource {
@@ -34,6 +38,8 @@ export interface BrowserColorDecoder {
 
 const MAX_PIXELS = 64_000_000;
 const PIXEL_TRANSFER_CHUNK_BYTES = 1024 * 1024;
+const CMYK_ICC_NEEDS_MANAGED_DECODE = 'cmyk-icc-requires-managed-decode: ';
+const exec = promisify(execFile);
 
 export function sniffFormat(bytes: Uint8Array): 'jpeg' | 'png' | 'webp' | null {
   if (bytes.length > 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'jpeg';
@@ -117,7 +123,7 @@ export function decodeSource(bytes: Uint8Array): DecodeResult {
       if (!extracted.data) {
         return { ok: false, reason: 'cmyk-unsupported: 4-component JPEG (CMYK/YCCK) has no embedded ICC profile' };
       }
-      return { ok: false, reason: 'cmyk-icc-requires-browser: ' + extracted.summary.name };
+      return { ok: false, reason: CMYK_ICC_NEEDS_MANAGED_DECODE + extracted.summary.name };
     }
     const icc = inspectEmbeddedColorTransform(bytes);
     if (icc.kind === 'browser-required') {
@@ -175,8 +181,73 @@ export function decodeSource(bytes: Uint8Array): DecodeResult {
 
 export class BrowserColorDecoderUnavailableError extends Error {}
 
+const CMYK_CONVERSION = `
+import io, struct, sys
+from PIL import Image, ImageCms
+
+limit = int(sys.argv[1])
+Image.MAX_IMAGE_PIXELS = limit
+with Image.open(io.BytesIO(sys.stdin.buffer.read()), formats=['JPEG']) as image:
+    width, height = image.size
+    profile = image.info.get('icc_profile')
+    if image.mode != 'CMYK' or not profile or width * height > limit:
+        raise ValueError('Expected a profiled CMYK JPEG within the pixel limit')
+    transform = ImageCms.buildTransform(
+        ImageCms.ImageCmsProfile(io.BytesIO(profile)), ImageCms.createProfile('sRGB'), 'CMYK', 'RGB'
+    )
+    output = sys.stdout.buffer
+    output.write(struct.pack('>II', width, height))
+    for top in range(0, height, 64):
+        strip = image.crop((0, top, width, min(top + 64, height)))
+        output.write(ImageCms.applyTransform(strip, transform).convert('RGBA').tobytes())
+`;
+
+let cmykPython: string | undefined;
+
+async function decodeProfiledCmykJpeg(bytes: Uint8Array, profileName: string): Promise<DecodeResult> {
+  const env = { PATH: process.env.PATH ?? '' };
+  try {
+    cmykPython ??= resolveIsolatedPython({
+      useCache: false,
+      probe(candidate) {
+        const probe = spawnSync(candidate, ['-I', '-B', '-c', 'from PIL import ImageCms; import sys; print(sys.executable)'], {
+          env, encoding: 'utf8', timeout: 5_000,
+        });
+        return probe.status === 0 ? probe.stdout.trim() || null : null;
+      },
+    });
+  } catch {
+    return { ok: false, reason: 'cmyk-decoder-unavailable: requires local Python 3 with Pillow and LittleCMS' };
+  }
+
+  // Isolated Python ignores user configuration and -B prevents codec imports from writing bytecode.
+  // Pipes keep both the original JPEG and its converted pixels out of transient files.
+  let output: Buffer;
+  try {
+    const child = exec(cmykPython, ['-I', '-B', '-c', CMYK_CONVERSION, String(MAX_PIXELS)], {
+      env, encoding: 'buffer', maxBuffer: 8 + MAX_PIXELS * 4, timeout: 120_000,
+    });
+    const [{ stdout }] = await Promise.all([child, pipeline([bytes], child.child.stdin!)]);
+    output = stdout;
+  } catch {
+    return { ok: false, reason: 'decode-failed: CMYK JPEG or ICC conversion failed' };
+  }
+  const frame = jpegHeader(bytes);
+  if (!frame || output.length !== 8 + frame.width * frame.height * 4
+    || output.readUInt32BE(0) !== frame.width || output.readUInt32BE(4) !== frame.height) {
+    return { ok: false, reason: 'decode-failed: invalid CMYK pixel buffer' };
+  }
+  const rgba = new Uint8Array(output.buffer, output.byteOffset + 8, output.length - 8);
+  const orientation = parseCaptureMetadata(bytes.subarray(0, Math.min(bytes.length, 256 * 1024)))?.orientation ?? 1;
+  return {
+    ok: true,
+    source: { format: 'jpeg', ...applyOrientation(rgba, frame.width, frame.height, orientation),
+      orientation, alphaInput: false, colorProfile: profileName },
+  };
+}
+
 /**
- * Starts a reusable offline Chromium colour-managed decoder (`skcms`) for CMYK JPEGs, WebP,
+ * Starts a reusable offline Chromium colour-managed decoder (`skcms`) for WebP,
  * LUT-based ICC profiles and 16-bit PNGs, transferring binary pixel buffers over loopback HTTP.
  */
 export async function startBrowserColorDecoder(): Promise<BrowserColorDecoder> {
@@ -344,8 +415,8 @@ export async function startBrowserColorDecoder(): Promise<BrowserColorDecoder> {
 }
 
 /**
- * Colour-managed source admission: converts RGB matrix ICC profiles in process and delegates
- * CMYK JPEGs, WebP, LUT-based ICC profiles and 16-bit PNGs to the shared headless Chromium decoder.
+ * Colour-managed source admission: converts RGB matrix ICC profiles in process, decodes profiled
+ * CMYK JPEGs over pipes and delegates WebP, RGB LUT profiles and 16-bit PNGs to Chromium.
  */
 export async function decodeSourceSrgb(
   bytes: Uint8Array,
@@ -353,10 +424,12 @@ export async function decodeSourceSrgb(
 ): Promise<DecodeResult> {
   const direct = decodeSource(bytes);
   if (direct.ok) return direct;
+  if (direct.reason.startsWith(CMYK_ICC_NEEDS_MANAGED_DECODE)) {
+    return decodeProfiledCmykJpeg(bytes, direct.reason.slice(CMYK_ICC_NEEDS_MANAGED_DECODE.length));
+  }
   const format = sniffFormat(bytes);
   const needsBrowser = format !== null && (
-    format === 'webp' || direct.reason.startsWith('cmyk-icc-requires-browser:')
-    || direct.reason.startsWith('icc-lut-requires-browser:')
+    format === 'webp' || direct.reason.startsWith('icc-lut-requires-browser:')
     || direct.reason.startsWith('16-bit-unsupported:')
   );
   if (!needsBrowser || !format) return direct;

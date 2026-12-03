@@ -115,6 +115,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'scripts/catalogue/methodWorker.ts',
   'scripts/generalImageWorker/sam31Runner.ts',
   'scripts/generalImageWorker/samCleanup.ts',
+  'scripts/gate/pythonRuntime.mjs',
   'scripts/marketplaceBatch/decode.ts',
   'scripts/marketplaceBatch/iccConvert.ts',
   'scripts/marketplaceBatch/liteRtNode.ts',
@@ -152,8 +153,8 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/engine/ops/registry.ts',
   'src/engine/ops/presets.ts',
 ] as const;
-// Saved Looks bind the framing policy so existing proofs cannot qualify a different placement.
-export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = '2509844f7a230636d082cb36c7581e33225c2431e33808f9caac19709dd69e14';
+// Saved Looks bind source decoding and rendering so proof from different input pixels cannot qualify an output.
+export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = 'b4ebe0a755314318088f2b113af1e9d344535c5ac4245b4980d264fc54405278';
 const LEGACY_IMPLEMENTATION_DIGEST = 'a67441a9fa44cdf9e23867eec8d1cf1ac85ffff0b5dbcdd0ee4fa5862f1cb679';
 const LEGACY_REFERENCE_TONE_DESCRIPTION = 'Frozen comparable-product or neutral-reference target, source-bound evidence, bounded EV and native effect nodes.';
 const LEGACY_SHADOW_DESCRIPTION = 'Retain grounded contact shadow or remove it; no invented shadow.';

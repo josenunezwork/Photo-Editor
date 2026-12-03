@@ -16,7 +16,8 @@ The one-command catalogue entry is npm run catalogue:prepare -- --help; follow i
   Then npm run catalogue:fix -- --report NEW_DIR/report.json --out OTHER_NEW_DIR
   writes deterministic local PNG candidates and an exact manifest. Read
   docs/manual/catalogue-consistency.md for target size/margins, source hashes,
-  withheld corrections and exit 0/2/1. No network, model or Python is used.
+  withheld corrections and exit 0/2/1. The commands run offline. Profiled CMYK JPEGs
+  use local Python 3 with Pillow and LittleCMS.
 - graphics:pack: approved local PNG/JPEG masters to exact sizes on white, full
   frame, no crop/upscale. Read docs/GRAPHICS_PACK.md for the manifest and limits.
 - marketplace:batch: product segmentation, layout and marketplace checks. Read

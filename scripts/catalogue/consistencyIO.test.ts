@@ -7,7 +7,7 @@ import { chromium } from '@playwright/test';
 import { afterEach, expect, it, vi } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { TONE_KEPT_FOLDER_UNVERIFIED } from '@/lib/marketplace/toneMatch';
-import { decodeSource } from '../marketplaceBatch/decode';
+import { decodeSource, decodeSourceSrgb } from '../marketplaceBatch/decode';
 import { PersistentPhotoWorker } from './batchSupervisor';
 import * as consistency from './consistency';
 import { fixCatalogue, reportCatalogue, worker } from './consistencyIO';
@@ -34,42 +34,88 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-function photo(subject: number, backdrop = 255) {
+function photo(subject: number | [number, number, number], backdrop = 255) {
   const data = new Uint8Array(size.width * size.height * 4);
   for (let y = 0; y < size.height; y++) {
     for (let x = 0; x < size.width; x++) {
-      const v = x >= 12 && x < 40 && y >= 15 && y < 45 ? subject : backdrop;
-      data.set([v, v, v, 255], (y * size.width + x) * 4);
+      const value = x >= 12 && x < 40 && y >= 15 && y < 45 ? subject : backdrop;
+      data.set(typeof value === 'number' ? [value, value, value, 255] : [...value, 255], (y * size.width + x) * 4);
     }
   }
   return { ...size, data };
 }
 
-function cmykWithProfile(rgb: Uint8Array): Uint8Array {
-  const raw = Buffer.from(rgb);
-  const icc = Buffer.alloc(132);
-  icc.writeUInt32BE(132, 0);
-  icc[8] = 2;
-  icc.write('mntr', 12);
-  icc.write('CMYK', 16);
-  icc.write('Lab ', 20);
-  icc.write('acsp', 36);
-  const payload = Buffer.concat([Buffer.from('ICC_PROFILE\0\x01\x01', 'binary'), icc]);
-  const segment = Buffer.alloc(4 + payload.length);
-  segment[0] = 0xff;
-  segment[1] = 0xe2;
-  segment.writeUInt16BE(2 + payload.length, 2);
-  payload.copy(segment, 4);
-  const sof = raw.findIndex((value, i) => value === 0xff && raw[i + 1] === 0xc0);
-  raw[sof + 9] = 4;
-  return Buffer.concat([raw.subarray(0, 2), segment, raw.subarray(2)]);
+function syntheticCmykJpeg(): Buffer {
+  // This 16 × 8 white/cyan test image has EXIF orientation 6 and a synthetic
+  // CMYK-to-Lab LUT that deliberately maps cyan to orange.
+  return Buffer.from([
+    '/9j/7gAOQWRvYmUAZAAAAAAA/+EAIkV4aWYAAE1NACoAAAAIAAEBEgADAAAAAQAGAAAAAAAA/+IBUElDQ19QUk9GSUxFAAEBAAAB',
+    'QAAAAAACEAAAcHJ0ckNNWUtMYWIgB+oAAQABAAAAAAAAYWNzcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPbWAAEAAAAA',
+    '0y0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABQTJCMAAAAJAAAACwbWZ0MgAAAAAE',
+    'AwIAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAIAAgAA//8AAP//AAD//wAA////AIAAgADMOIAAgAD/AIAA',
+    'cGDMOIAAcGD/AGx4gADMOGx4gAD/AGx4cGDMOGx4cGChQKE0nUxueKE0nUyhQKE0jaxueKE0jayhQI2snUxueI2snUyhQI2sjaxu',
+    'eI2sjawAAP//AAD//wAA////2wBDAAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB',
+    'AQEBAQEBAQEBAQH/wAAUCAAIABAEQxEATREAWREASxEA/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgED',
+    'AwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdI',
+    'SUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW',
+    '19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/9oADgRDAE0AWQBLAAA/AP7+K/v4r+/iv7+K/wAAeiiiv//Z',
+  ].join(''), 'base64');
 }
 
-it('measures a CMYK JPEG through the local colour decoder and closes Chromium', async () => {
-  const image = photo(85);
-  const bytes = cmykWithProfile(jpeg.encode(image, 100).data);
-  expect(decodeSource(bytes)).toMatchObject({ ok: false, reason: expect.stringMatching(/^cmyk-icc-requires-browser:/) });
+it('measures profiled CMYK without starting a browser and applies the ICC and EXIF data', async () => {
   const root = await mkdtemp(join(tmpdir(), 'consistency-cmyk-'));
+  const launch = vi.mocked(chromium.launch);
+  const defaultLaunch = launch.getMockImplementation()!;
+  launch.mockRejectedValue(new Error('Browser launch forbidden'));
+  try {
+    const bytes = syntheticCmykJpeg();
+    const source = join(root, 'photo.jpg');
+    await writeFile(source, bytes);
+    const decoded = await decodeSourceSrgb(bytes);
+    expect(decoded).toMatchObject({ ok: true, source: { width: 8, height: 16, orientation: 6, alphaInput: false, colorProfile: expect.any(String) } });
+    if (!decoded.ok) throw new Error(decoded.reason);
+    const { rgba, width } = decoded.source;
+    expect([...rgba.subarray(0, 4)]).toEqual([255, 255, 255, 255]);
+    const orange = (12 * width + 4) * 4;
+    const [red, green, blue, alpha] = rgba.subarray(orange, orange + 4);
+    expect(red).toBeGreaterThan(190);
+    expect(green).toBeGreaterThan(60);
+    expect(green).toBeLessThan(110);
+    expect(blue).toBeLessThan(25);
+    expect(alpha).toBe(255);
+    const { result } = await worker({ source, out: root, id: '000001', policy });
+    expect(result.measurement).toMatchObject({ width: 8, height: 16 });
+    expect(result.sha256).toBe(createHash('sha256').update(bytes).digest('hex'));
+    expect(await readFile(source)).toEqual(bytes);
+    expect(chromium.launch).not.toHaveBeenCalled();
+  } finally {
+    launch.mockImplementation(defaultLaunch);
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it('refuses CMYK without an ICC profile', async () => {
+  const tagged = syntheticCmykJpeg();
+  const marker = tagged.indexOf(Buffer.from([0xff, 0xe2]));
+  const bytes = Buffer.concat([tagged.subarray(0, marker), tagged.subarray(marker + 2 + tagged.readUInt16BE(marker + 2))]);
+  const direct = decodeSource(bytes);
+  expect(direct).toMatchObject({ ok: false, reason: expect.stringMatching(/^cmyk-unsupported:/) });
+  await expect(decodeSourceSrgb(bytes)).resolves.toEqual(direct);
+  expect(chromium.launch).not.toHaveBeenCalled();
+});
+
+it('rejects a truncated profiled CMYK scan without falling back to Chromium', async () => {
+  const bytes = syntheticCmykJpeg();
+  await expect(decodeSourceSrgb(bytes.subarray(0, bytes.length - 20))).resolves.toEqual({
+    ok: false, reason: 'decode-failed: CMYK JPEG or ICC conversion failed',
+  });
+  expect(chromium.launch).not.toHaveBeenCalled();
+});
+
+it('measures a WebP through the local colour decoder and closes Chromium', async () => {
+  const image = photo(85);
+  const bytes = Buffer.from('RIFF0000WEBPpayload');
+  const root = await mkdtemp(join(tmpdir(), 'consistency-webp-'));
   const fetchOriginal = globalThis.fetch;
   vi.stubGlobal('fetch', (url: string, options?: RequestInit) => fetchOriginal(new URL(url, browser.origin), options));
   vi.stubGlobal('createImageBitmap', async () => ({ ...size, close: vi.fn() }));
@@ -77,7 +123,7 @@ it('measures a CMYK JPEG through the local colour decoder and closes Chromium', 
     getContext() { return { drawImage: vi.fn(), getImageData: () => ({ data: image.data }) }; }
   });
   try {
-    const source = join(root, 'photo.jpg');
+    const source = join(root, 'photo.webp');
     await writeFile(source, bytes);
     const { result } = await worker({ source, out: root, id: '000001', policy });
     expect(result.measurement).toMatchObject({ ...size, clippedBackdrop: true, exposureBasis: 'subject' });
@@ -92,10 +138,16 @@ it('measures RGB JPEGs and verifies the encoded PNG without launching Chromium',
   const root = await mkdtemp(join(tmpdir(), 'consistency-rgb-'));
   try {
     const source = join(root, 'photo.jpg');
-    await writeFile(source, jpeg.encode(photo(85), 100).data);
+    const bytes = jpeg.encode(photo([85, 111, 129]), 100).data;
+    await writeFile(source, bytes);
+    const decoded = await decodeSourceSrgb(bytes);
+    if (!decoded.ok) throw new Error(decoded.reason);
+    const digest = (data: Uint8Array) => createHash('sha256').update(data).digest('hex');
+    expect(digest(bytes)).toBe('aa5d9972fb5fdbd1894895d3248190e57f9b0dc454e418a6232481a3072214a5');
+    expect(digest(decoded.source.rgba)).toBe('3a2081cf537c4c591c5303c372888c68bf71c7ee30a37df6e79d7e4152f1ccd0');
     const { result } = await worker({ source, out: root, id: '000001', policy, target: consistency.setTarget([]) });
     expect(result.measurement).toMatchObject(size);
-    expect(result.outputSha256).toMatch(/^[a-f0-9]{64}$/);
+    expect(result.outputSha256).toBe('1f6f958cfbaa6847109622323e4b9b13a21083ad4589ca53c3992067b4e94254');
     expect(result.after).toMatchObject({ width: policy.width, height: policy.height });
     expect(chromium.launch).not.toHaveBeenCalled();
   } finally {

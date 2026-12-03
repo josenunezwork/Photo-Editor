@@ -3,8 +3,8 @@
  * a folder of photos using a scripted author read from a JSON file of candidate programs.
  *
  * Performs zero external network calls and reads zero provider keys. Directly decodable sRGB PNGs
- * and JPEGs decode strictly in-process; inputs requiring browser colour conversion (such as CMYK or
- * non-sRGB ICC JPEGs) lazily start a local headless Chromium decoder over a `127.0.0.1` loopback
+ * and JPEGs decode in process. Profiled CMYK JPEGs use local Pillow/LittleCMS over pipes. RGB
+ * LUT profiles lazily start a local headless Chromium decoder over a `127.0.0.1` loopback
  * HTTP listener (all non-loopback requests aborted) using a transient Chromium profile under the OS
  * temp directory that is closed and removed in `finally`, including when `--work` is supplied. Files
  * named explicitly on the command line (`--candidates`, `--task`) are the caller's own choice and
@@ -146,7 +146,8 @@ export const CAPABILITY_AUTHOR_HELP = [
   '  - With --work <empty-dir>: the sandbox uses that existing empty real directory (outside --photos and distinct from --out\'s parent) and creates no sandbox directories.',
   '  - Without --work: the sandbox uses a temporary directory under the OS temp directory (created and removed by the sandbox).',
   '  - Directly decodable sRGB PNGs/JPEGs decode in-process with no sockets or browser processes.',
-  '  - Colour-managed fallback inputs (such as CMYK or non-sRGB ICC JPEGs) lazily launch a local headless Chromium decoder using a 127.0.0.1 loopback HTTP listener (external requests aborted) and a transient Chromium profile under the OS temp directory (removed on teardown), including when --work is supplied.',
+  '  - Profiled CMYK JPEGs use local Python 3 with Pillow and LittleCMS over pipes, with no temporary files.',
+  '  - Other colour-managed fallback inputs lazily launch a local headless Chromium decoder using a 127.0.0.1 loopback HTTP listener (external requests aborted) and a transient Chromium profile under the OS temp directory (removed on teardown), including when --work is supplied.',
 ].join('\n');
 
 export interface CapabilityAuthorCliIo {
