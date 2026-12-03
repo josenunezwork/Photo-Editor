@@ -1,5 +1,8 @@
 # Compare and normalize a product catalogue locally
 
+Use this optional correction route when a batch calls for a consistency report or Fix candidates.
+For a catalogue release, follow [Prepare then Method](catalogue.md).
+
 Default grouping follows [ADR 0155](../adr/0155-catalogue-tone-within-product-groups.md).
 SKU file names such as `ABC123_1.jpg` and `ABC123_2.jpg` take precedence, followed by the
 relative parent folder. Other files at the input root are measured individually.
