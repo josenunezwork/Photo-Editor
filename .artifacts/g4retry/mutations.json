@@ -1,0 +1,212 @@
+[
+  {
+    "name": "dispatch",
+    "exit": 1,
+    "summary": [
+      "\u23af\u23af\u23af\u23af\u23af\u23af\u23af Failed Tests 2 \u23af\u23af\u23af\u23af\u23af\u23af\u23af",
+      "Test Files  1 failed (1)",
+      "Tests  2 failed | 54 passed (56)"
+    ],
+    "originalSha256": "4df7a8d54162455e90d7965cf557a73d747126925f689dca27fdd2596cbf2d95"
+  },
+  {
+    "name": "kind",
+    "exit": 1,
+    "summary": [
+      "\u23af\u23af\u23af\u23af\u23af\u23af\u23af Failed Tests 4 \u23af\u23af\u23af\u23af\u23af\u23af\u23af",
+      "Test Files  1 failed (1)",
+      "Tests  4 failed | 52 passed (56)"
+    ],
+    "originalSha256": "4df7a8d54162455e90d7965cf557a73d747126925f689dca27fdd2596cbf2d95"
+  },
+  {
+    "name": "reason",
+    "exit": 1,
+    "summary": [
+      "\u23af\u23af\u23af\u23af\u23af\u23af\u23af Failed Tests 1 \u23af\u23af\u23af\u23af\u23af\u23af\u23af",
+      "Test Files  1 failed (1)",
+      "Tests  1 failed | 55 passed (56)"
+    ],
+    "originalSha256": "4df7a8d54162455e90d7965cf557a73d747126925f689dca27fdd2596cbf2d95"
+  },
+  {
+    "name": "refusal",
+    "exit": 1,
+    "summary": [
+      "\u23af\u23af\u23af\u23af\u23af\u23af\u23af Failed Tests 1 \u23af\u23af\u23af\u23af\u23af\u23af\u23af",
+      "Test Files  1 failed (1)",
+      "Tests  1 failed | 55 passed (56)"
+    ],
+    "originalSha256": "4df7a8d54162455e90d7965cf557a73d747126925f689dca27fdd2596cbf2d95"
+  },
+  {
+    "name": "upstream",
+    "exit": 1,
+    "summary": [
+      "\u23af\u23af\u23af\u23af\u23af\u23af\u23af Failed Tests 1 \u23af\u23af\u23af\u23af\u23af\u23af\u23af",
+      "Test Files  1 failed (1)",
+      "Tests  1 failed | 55 passed (56)"
+    ],
+    "originalSha256": "4df7a8d54162455e90d7965cf557a73d747126925f689dca27fdd2596cbf2d95"
+  },
+  {
+    "name": "actual",
+    "exit": 1,
+    "summary": [
+      "\u23af\u23af\u23af\u23af\u23af\u23af\u23af Failed Tests 2 \u23af\u23af\u23af\u23af\u23af\u23af\u23af",
+      "Test Files  1 failed (1)",
+      "Tests  2 failed | 54 passed (56)"
+    ],
+    "originalSha256": "4df7a8d54162455e90d7965cf557a73d747126925f689dca27fdd2596cbf2d95"
+  },
+  {
+    "name": "usage-status",
+    "exit": 1,
+    "summary": [
+      "\u23af\u23af\u23af\u23af\u23af\u23af\u23af Failed Tests 2 \u23af\u23af\u23af\u23af\u23af\u23af\u23af",
+      "Test Files  1 failed (1)",
+      "Tests  2 failed | 54 passed (56)"
+    ],
+    "originalSha256": "4df7a8d54162455e90d7965cf557a73d747126925f689dca27fdd2596cbf2d95"
+  },
+  {
+    "name": "safe-charge",
+    "exit": 1,
+    "summary": [
+      "\u23af\u23af\u23af\u23af\u23af\u23af\u23af Failed Tests 1 \u23af\u23af\u23af\u23af\u23af\u23af\u23af",
+      "Test Files  1 failed (1)",
+      "Tests  1 failed | 55 passed (56)"
+    ],
+    "originalSha256": "4df7a8d54162455e90d7965cf557a73d747126925f689dca27fdd2596cbf2d95"
+  },
+  {
+    "name": "positive-charge",
+    "exit": 1,
+    "summary": [
+      "\u23af\u23af\u23af\u23af\u23af\u23af\u23af Failed Tests 2 \u23af\u23af\u23af\u23af\u23af\u23af\u23af",
+      "Test Files  1 failed (1)",
+      "Tests  2 failed | 54 passed (56)"
+    ],
+    "originalSha256": "4df7a8d54162455e90d7965cf557a73d747126925f689dca27fdd2596cbf2d95"
+  },
+  {
+    "name": "safe-reservation",
+    "exit": 1,
+    "summary": [
+      "\u23af\u23af\u23af\u23af\u23af\u23af\u23af Failed Tests 1 \u23af\u23af\u23af\u23af\u23af\u23af\u23af",
+      "Test Files  1 failed (1)",
+      "Tests  1 failed | 55 passed (56)"
+    ],
+    "originalSha256": "4df7a8d54162455e90d7965cf557a73d747126925f689dca27fdd2596cbf2d95"
+  },
+  {
+    "name": "within-reservation",
+    "exit": 1,
+    "summary": [
+      "\u23af\u23af\u23af\u23af\u23af\u23af\u23af Failed Tests 1 \u23af\u23af\u23af\u23af\u23af\u23af\u23af",
+      "Test Files  1 failed (1)",
+      "Tests  1 failed | 55 passed (56)"
+    ],
+    "originalSha256": "4df7a8d54162455e90d7965cf557a73d747126925f689dca27fdd2596cbf2d95"
+  },
+  {
+    "name": "zero-output",
+    "exit": 1,
+    "summary": [
+      "\u23af\u23af\u23af\u23af\u23af\u23af\u23af Failed Tests 2 \u23af\u23af\u23af\u23af\u23af\u23af\u23af",
+      "Test Files  1 failed (1)",
+      "Tests  2 failed | 54 passed (56)"
+    ],
+    "originalSha256": "4df7a8d54162455e90d7965cf557a73d747126925f689dca27fdd2596cbf2d95"
+  },
+  {
+    "name": "diagnostic",
+    "exit": 1,
+    "summary": [
+      "\u23af\u23af\u23af\u23af\u23af\u23af\u23af Failed Tests 1 \u23af\u23af\u23af\u23af\u23af\u23af\u23af",
+      "Test Files  1 failed (1)",
+      "Tests  1 failed | 55 passed (56)"
+    ],
+    "originalSha256": "4df7a8d54162455e90d7965cf557a73d747126925f689dca27fdd2596cbf2d95"
+  },
+  {
+    "name": "finish-reason",
+    "exit": 1,
+    "summary": [
+      "\u23af\u23af\u23af\u23af\u23af\u23af Failed Tests 19 \u23af\u23af\u23af\u23af\u23af\u23af\u23af",
+      "Test Files  1 failed (1)",
+      "Tests  19 failed | 37 passed (56)"
+    ],
+    "originalSha256": "4df7a8d54162455e90d7965cf557a73d747126925f689dca27fdd2596cbf2d95"
+  },
+  {
+    "name": "one-retry",
+    "exit": 1,
+    "summary": [
+      "\u23af\u23af\u23af\u23af\u23af\u23af\u23af Failed Tests 1 \u23af\u23af\u23af\u23af\u23af\u23af\u23af",
+      "Test Files  1 failed (1)",
+      "Tests  1 failed | 18 passed (19)"
+    ],
+    "originalSha256": "e59d134c536b202e44bf6ed9237b779a0087b823ad5810fd5cc4fde3b813638a"
+  },
+  {
+    "name": "actual-settle",
+    "exit": 1,
+    "summary": [
+      "\u23af\u23af\u23af\u23af\u23af\u23af\u23af Failed Tests 1 \u23af\u23af\u23af\u23af\u23af\u23af\u23af",
+      "Test Files  1 failed (1)",
+      "Tests  1 failed | 18 passed (19)"
+    ],
+    "originalSha256": "e59d134c536b202e44bf6ed9237b779a0087b823ad5810fd5cc4fde3b813638a"
+  },
+  {
+    "name": "positive-settle",
+    "exit": 1,
+    "summary": [
+      "\u23af\u23af\u23af\u23af\u23af\u23af\u23af Failed Tests 1 \u23af\u23af\u23af\u23af\u23af\u23af\u23af",
+      "Test Files  1 failed (1)",
+      "Tests  1 failed | 18 passed (19)"
+    ],
+    "originalSha256": "e59d134c536b202e44bf6ed9237b779a0087b823ad5810fd5cc4fde3b813638a"
+  },
+  {
+    "name": "empty-settle",
+    "exit": 1,
+    "summary": [
+      "\u23af\u23af\u23af\u23af\u23af\u23af\u23af Failed Tests 4 \u23af\u23af\u23af\u23af\u23af\u23af\u23af",
+      "Test Files  1 failed (1)",
+      "Tests  4 failed | 15 passed (19)"
+    ],
+    "originalSha256": "e59d134c536b202e44bf6ed9237b779a0087b823ad5810fd5cc4fde3b813638a"
+  },
+  {
+    "name": "cap",
+    "exit": 1,
+    "summary": [
+      "\u23af\u23af\u23af\u23af\u23af\u23af\u23af Failed Tests 2 \u23af\u23af\u23af\u23af\u23af\u23af\u23af",
+      "Test Files  1 failed (1)",
+      "Tests  2 failed | 17 passed (19)"
+    ],
+    "originalSha256": "e59d134c536b202e44bf6ed9237b779a0087b823ad5810fd5cc4fde3b813638a"
+  },
+  {
+    "name": "retry-budget",
+    "exit": 1,
+    "summary": [
+      "\u23af\u23af\u23af\u23af\u23af\u23af\u23af Failed Tests 1 \u23af\u23af\u23af\u23af\u23af\u23af\u23af",
+      "Test Files  1 failed (1)",
+      "Tests  1 failed | 47 passed (48)"
+    ],
+    "originalSha256": "41288d66b7962a7f36a0a1d3d6fa556d80a6912c006cbaa18cbdfffbdeb1c8d8"
+  },
+  {
+    "name": "worker-ledger",
+    "exit": 1,
+    "summary": [
+      "\u23af\u23af\u23af\u23af\u23af\u23af\u23af Failed Tests 6 \u23af\u23af\u23af\u23af\u23af\u23af\u23af",
+      "Test Files  1 failed (1)",
+      "Tests  6 failed | 42 passed (48)"
+    ],
+    "originalSha256": "41288d66b7962a7f36a0a1d3d6fa556d80a6912c006cbaa18cbdfffbdeb1c8d8"
+  }
+]
