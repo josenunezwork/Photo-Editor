@@ -125,6 +125,53 @@ it('proposes grain matching for match-ring and leaves the donor unmodified', () 
   expect(proposals.find(proposal => proposal.sourceKind === 'inpaint:donor')?.detail).toBe('none');
 });
 
+describe('local removal competition over detected people', () => {
+  const layer = { id: 'person-region', kind: 'patch', where: { part: 'target' },
+    source: { fill: 'match-ring' }, detail: 'none' } as const;
+  const available = { inpaintDonorAvailable: true, inpaintLamaAvailable: true, markRemovalAvailable: true };
+
+  it.each([
+    [10, 10, true], [5, 10, true], [3, 10, false],
+    [10, 20, true], [5, 20, true], [3, 20, false],
+  ] as const)('tests %i writable pixels of a 10-pixel person on a %i-pixel grid', (writable, frameWidth, blocked) => {
+    const roi = { x: 4, y: 0, width: 10, height: 1 };
+    const alpha = new Uint8Array(10).fill(255, 0, writable);
+    const personMask = new Uint8Array(frameWidth);
+    const offset = frameWidth === 10 ? 0 : roi.x;
+    personMask.fill(255, offset, offset + 10);
+    const options = {
+      ...available, personMask, matte: { roi, alpha },
+      ...(frameWidth === 10 ? {} : { frameSize: { width: frameWidth, height: 1 } }),
+    };
+    for (const source of [layer.source, { inpaint: 'donor' }, { op: 'remove-mark', params: {} }] as const) {
+      const candidateLayer = { ...layer, source };
+      const expected = blocked ? [] : proposeLayerCandidates(candidateLayer, available);
+      if (!blocked) expect(expected.length).toBeGreaterThan(1);
+      expect(proposeLayerCandidates(candidateLayer, options)).toEqual(expected);
+    }
+    const groundLayer = { ...layer, source: { op: 'ground-composite', params: {} } } as const;
+    expect(proposeLayerCandidates(groundLayer, options)).toEqual(proposeLayerCandidates(groundLayer, available));
+  });
+
+  it('blocks already proposed sources and local recovery before rendering', async () => {
+    const { marked, matte } = smoothSurfaceFixture();
+    const proposals = proposeLayerCandidates(layer, available);
+    const render = vi.fn(runSource);
+    const renderNative = vi.fn(async () => null);
+    const smoothEvidence = vi.fn();
+    expect(proposals.length).toBeGreaterThan(1);
+    await expect(runLayerCompetition({
+      layer, proposals, matte, baseRaster: marked, runSource: render, personMask: matte.alpha,
+      targetsPerson: true, intent: 'Remove the person.', sharePreviews: false,
+      writeLimit: () => matte.alpha, renderNative,
+      smoothSurface: { evidence: smoothEvidence, confirmNative: () => true },
+    })).resolves.toBeNull();
+    expect(render).not.toHaveBeenCalled();
+    expect(renderNative).not.toHaveBeenCalled();
+    expect(smoothEvidence).not.toHaveBeenCalled();
+  });
+});
+
 function keepSurface(
   native: Raster, matte: ResolvedMatte, candidate: RenderedLayerCandidate, limit?: Uint8Array, user?: Uint8Array,
 ) {

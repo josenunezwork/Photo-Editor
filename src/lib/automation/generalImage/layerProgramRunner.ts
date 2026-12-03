@@ -31,7 +31,7 @@ import { groundedCropMarks, planSelectiveCrop } from './selectiveCrop';
 import { assertCompositeProductBytes, bindCompositeProductPreview, isGroundCompositeLayer, resolveCompositeProduct, type CompositeProductInterior } from './compositeProductProtection';
 import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import { encodeGeneralImagePixels } from './pixels';
-import { SourceUnavailableError } from './sources/types';
+import { describeSourceKind, SourceUnavailableError } from './sources/types';
 import { copyLayerEdgeReplay, decontaminateMatteRim } from './matteEdge';
 import { physicalRecolorSettings, physicalRecolorWriteScope, resolveProgramRecolorTargets } from './recolorLayer';
 import type { RecolorTarget } from './targetColorResolver';
@@ -99,6 +99,60 @@ export class LayerSourceRefusedError extends SourceUnavailableError {
     this.name = 'LayerSourceRefusedError';
     this.layerId = layerId;
   }
+}
+
+export function isLocalPersonRemovalSource(source: Source): boolean {
+  if ('fill' in source) return source.fill === 'match-ring' || isStructuralRemovalFill(source.fill);
+  if ('inpaint' in source) return source.inpaint === 'donor' || source.inpaint === 'lama';
+  return 'op' in source && (source.op === 'remove-mark' || source.op === 'remove-corner-mark');
+}
+
+export function maskCoversPersonHalf(
+  person: Uint8Array, size: Size | undefined, roi: PixelRect, alpha: Uint8Array, limit?: Uint8Array,
+): boolean {
+  const frame = size && person.length === size.width * size.height ? size : undefined;
+  const roiPixels = roi.width * roi.height;
+  if (alpha.length !== roiPixels || (!frame && person.length !== roiPixels)) return false;
+  let covered = 0;
+  for (let y = 0; y < roi.height; y++) {
+    const fy = roi.y + y;
+    if (frame && (fy < 0 || fy >= frame.height)) continue;
+    for (let x = 0; x < roi.width; x++) {
+      const fx = roi.x + x;
+      if (frame && (fx < 0 || fx >= frame.width)) continue;
+      const i = y * roi.width + x;
+      const p = frame ? fy * frame.width + fx : i;
+      if (alpha[i] && (!limit || limit[i]) && person[p]) covered++;
+    }
+  }
+  if (covered === 0) return false;
+  // A small mark on a person can fill its own matte without covering half of the person.
+  const maxPersonPixels = covered * 2;
+  let personPixels = 0;
+  for (const value of person) {
+    if (value && ++personPixels > maxPersonPixels) return false;
+  }
+  return true;
+}
+
+export function atlasCoversReliablePersonHalf(
+  atlas: PartAtlas, grid: MatteGrid, size: Size, matte: Pick<ResolvedMatte, 'roi' | 'alpha'>, limit?: Uint8Array,
+): boolean {
+  if (!matte.alpha.length) return false;
+  const parts = atlas.listPartMeta?.() ?? atlas.listParts().map(part => atlas.getPartMeta?.({ part }));
+  const framePixels = size.width * size.height;
+  for (const part of parts) {
+    if (part?.kind !== 'person' || !part.reliable) continue;
+    const ref = { part: part.id };
+    if (!atlas.isReliable(ref)) continue;
+    let mask = atlas.getMask(ref, grid);
+    if (mask?.length !== framePixels && grid === 'native-roi'
+      && size.width === atlas.workingSize.width && size.height === atlas.workingSize.height) {
+      mask = atlas.getMask(ref, 'working');
+    }
+    if (mask?.length === framePixels && maskCoversPersonHalf(mask, size, matte.roi, matte.alpha, limit)) return true;
+  }
+  return false;
 }
 
 export interface LayerExecutionTrace {
@@ -1228,6 +1282,10 @@ export async function renderNativeLayerRoi(
     ? excludeProtectedStructuralLines(baseNativeLimit, local.roi, window, structuralConstraint)
     : baseNativeLimit;
   if (!nativeLimit.some(Boolean)) return null;
+  if (isLocalPersonRemovalSource(layer.source)
+    && atlasCoversReliablePersonHalf(atlas, 'native-roi', atlas.nativeSize, matte, nativeLimit)) {
+    throw new LayerSourceRefusedError(layer.id, describeSourceKind(layer.source), COPY.localPersonRemovalRefused);
+  }
   let rendered;
   try {
     rendered = await renderLayerSource(layer.source, nativeCrop, { ...local, roi: writeRoi, alpha: nativeLimit }, {
@@ -1571,6 +1629,11 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
           maskSize,
           ...(adjustmentWriteLimit ? { nativeWriteLimit: adjustmentWriteLimit } : {}),
         }));
+      }
+
+      if (layer.kind === 'patch' && isLocalPersonRemovalSource(layer.source)
+        && atlasCoversReliablePersonHalf(sectionAtlas, matteGrid, current, effectiveMatte, writeLimit)) {
+        throw new LayerSourceRefusedError(layer.id, describeSourceKind(layer.source), COPY.localPersonRemovalRefused);
       }
 
       // The writable backdrop does not identify the product mask or its native refinement.
