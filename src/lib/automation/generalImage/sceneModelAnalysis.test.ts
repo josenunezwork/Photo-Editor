@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { describe, expect, it } from 'vitest';
 import { adaptResolveMatteForRunner } from '@/automationRuntime/generalImage/layerProgramFlow';
 import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from './layerProgramKeep';
@@ -10,6 +12,7 @@ import {
   extractContainedSolidBodyCore,
   extractMarkComponentMask,
   extractSurroundContrastMarkMask,
+  normalizedBoxToPixelBox,
 } from './sceneModelAnalysis';
 import { fillMatchRing } from './sources/fillSource';
 
@@ -368,5 +371,162 @@ describe('extractSurroundContrastMarkMask solid-body preservation', () => {
     const seamSham = makePanel(220, 140, 120, 0, 0);
     paintRect(seamSham, 110, 0, 110, 140, [185, 185, 185]);
     expect(extractSurroundContrastMarkMask(seamSham, { x: 50, y: 35, width: 120, height: 70 })).toBeNull();
+  });
+});
+
+function paintGlyph(
+  raster: Raster,
+  x: number,
+  y: number,
+  size: number,
+  rows: readonly string[],
+  rgb: readonly [number, number, number],
+  mask?: Uint8Array,
+): void {
+  rows.forEach((row, dy) => {
+    for (let dx = 0; dx < row.length; dx++) {
+      if (row[dx] === '#') paintRect(raster, x + dx * size, y + dy * size, size, size, rgb, mask);
+    }
+  });
+}
+
+const THREE = ['####.', '....#', '..##.', '....#', '####.'];
+
+function tightSticker(withTag: boolean, rounded = false) {
+  const raster = makePanel(240, 160, 165, 0.1, 0);
+  const box = { x: 75, y: 56, width: 89, height: 47 };
+  for (let y = 0; y < raster.height; y++) {
+    for (let x = 0; x < raster.width; x++) {
+      const diagonal = Math.abs((x % 18) - 9) + Math.abs((y % 12) - 6);
+      if (diagonal <= 5) paintRect(raster, x, y, 1, 1, diagonal === 5 ? [235, 235, 235] : [34, 34, 34]);
+    }
+  }
+  const truth = new Uint8Array(raster.width * raster.height);
+  const letters = new Uint8Array(truth.length);
+  const tag = new Uint8Array(truth.length);
+  for (let y = 0; y < box.height; y++) {
+    const inset = rounded ? Math.max(0, 6 - Math.min(y, box.height - y - 1)) : 0;
+    paintRect(raster, box.x + inset, box.y + y, box.width - 2 * inset, 1, [198, 28, 32], truth);
+  }
+  const glyphs = [
+    ['.###', '#...', '.##.', '...#', '###.'],
+    ['.##.', '#..#', '####', '#..#', '#..#'],
+    ['#...', '#...', '#...', '#...', '####'],
+    ['####', '#...', '###.', '#...', '####'],
+  ];
+  glyphs.forEach((rows, index) => paintGlyph(raster, 97 + index * 12, 74, 2, rows, [246, 246, 246], letters));
+  if (withTag) {
+    paintRect(raster, 170, 70, 14, 17, [231, 231, 231], tag);
+    paintGlyph(raster, 172, 73, 2, THREE, [24, 24, 24]);
+  }
+  if (rounded) paintRect(raster, box.x, box.y + box.height - 2, 3, 2, [34, 34, 34], tag);
+  return { raster, box, truth, letters, tag };
+}
+
+function greyStrokeOverDigits() {
+  const raster = makePanel(260, 180, 52, 0.45, 0.3);
+  const glyphs = [
+    ['.###.', '#...#', '...#.', '.##..', '#####'],
+    THREE,
+    ['#..#.', '#..#.', '#####', '...#.', '...#.'],
+  ];
+  glyphs.forEach((rows, index) => {
+    paintGlyph(raster, 83 + index * 27, 69, 4, rows, [30, 30, 30]);
+    paintGlyph(raster, 82 + index * 27, 68, 4, rows, [244, 244, 246]);
+  });
+  for (let x = 32; x < 224; x++) {
+    const y = 111 - Math.floor((x - 32) * 0.27);
+    paintRect(raster, x, y, 1, 6, [132, 132, 132]);
+  }
+  return { raster, box: { x: 28, y: 56, width: 200, height: 65 } };
+}
+
+function maskHits(mask: Uint8Array, truth: Uint8Array): number {
+  return truth.reduce((count, value, index) => count + Number(value > 0 && mask[index]! >= 128), 0);
+}
+
+function maskDigest(extracted: NonNullable<ReturnType<typeof extractSurroundContrastMarkMask>>): string {
+  return createHash('sha256').update(extracted.mask).update(extracted.core).digest('hex');
+}
+
+describe('tight-seed retry for solid marks', () => {
+  it.each([false, true])('covers a tight SALE sticker on diamond vents, with adjacent tag %s', withTag => {
+    const { raster, box, truth, letters, tag } = tightSticker(withTag);
+    const counters = { executedCount: 0, tightSeedReached: 0, tightSeedTriggered: 0 };
+    const extracted = extractSurroundContrastMarkMask(raster, box, counters)!;
+    expect(maskHits(extracted.mask, truth) / (box.width * box.height)).toBeGreaterThanOrEqual(0.98);
+    expect(maskHits(extracted.core, letters)).toBe(letters.filter(Boolean).length);
+    expect(maskHits(extracted.mask, tag)).toBe(0);
+    expect(extracted.mask.some((value, index) => value > 0 && !truth[index])).toBe(false);
+    expect(extracted.core.some((value, index) => value > 0 && !truth[index])).toBe(false);
+    expect(counters).toEqual({ executedCount: 1, tightSeedReached: 1, tightSeedTriggered: 1 });
+  });
+
+  it('keeps product detail within a rounded seed corner at preview and native Keep', async () => {
+    const { raster, box, truth, tag } = tightSticker(true, true);
+    const counters = { executedCount: 0, tightSeedReached: 0, tightSeedTriggered: 0 };
+    const extracted = extractSurroundContrastMarkMask(raster, box, counters)!;
+    expect(counters.tightSeedTriggered).toBe(1);
+    expect(maskHits(extracted.mask, truth)).toBeGreaterThanOrEqual(truth.filter(Boolean).length * 0.98);
+    expect(maskHits(extracted.mask, tag)).toBe(0);
+
+    const native = upscale2x(raster);
+    const nativeTag = new Uint8Array(native.width * native.height);
+    for (let y = 0; y < native.height; y++) {
+      for (let x = 0; x < native.width; x++) {
+        nativeTag[y * native.width + x] = tag[(y >> 1) * raster.width + (x >> 1)]!;
+      }
+    }
+    const pixels = encodeGeneralImagePixels(raster.width, raster.height, raster.data)!;
+    const scene = buildTier0SceneModel({ pixels, nativeSize: native, documentRevision: 'tight-rounded-sticker' })!;
+    const outward = pixelBoxToNormalizedBox(box, raster);
+    // Inset the fractional right and bottom edges so the round trip gives an exact seed.
+    const near = { ...outward, right: outward.right - 1, bottom: outward.bottom - 1 };
+    expect(normalizedBoxToPixelBox(near, raster)).toEqual(box);
+    const grounded = await scene.groundPartQuery('sticker', { kind: 'mark-stroke', near });
+    expect(grounded.status).toBe('resolved');
+    if (grounded.status !== 'resolved') throw new Error('Expected a resolved mark');
+    expect(grounded.parts[0]?.markCore).toEqual(extracted.core);
+
+    const program: LayerProgram = {
+      programId: 'tight-rounded-sticker',
+      sourceSha256: 'd'.repeat(64),
+      steerEpoch: 0,
+      attempts: [],
+      queries: [],
+      reframe: null,
+      post: [],
+      intent: [{ id: 'goal', layerId: 'remove', say: 'Remove the sticker.' }],
+      pre: [{ id: 'remove', kind: 'patch', where: { part: 'sticker' }, source: { fill: 'match-ring' }, detail: 'none' }],
+    };
+    const preview = await executeLayerProgram({
+      program, atlas: scene.toPartAtlas(native), cache: createLayerRenderCache(),
+      target: 'preview', workingSource: raster, goal: 'Remove the sticker.',
+      resolveMatte: adaptResolveMatteForRunner(),
+      runSource: (_source, crop, alpha, band) => fillMatchRing(crop, alpha, band),
+    });
+    const kept = renderLayerProgramPublication(native, buildLayerProgramOperationRaster(preview).programSteps ?? []).after;
+    expect(countChangedInMask(raster, preview.raster, truth)).toBeGreaterThan(truth.filter(Boolean).length * 0.95);
+    expect(countChangedInMask(raster, preview.raster, tag)).toBe(0);
+    expect(countChangedInMask(native, kept, nativeTag)).toBe(0);
+  });
+
+  it('retains the baseline masks for a grey stroke and stickers with margins', () => {
+    const grey = greyStrokeOverDigits();
+    const { raster, box } = tightSticker(true);
+    const marginal = createHash('sha256');
+    for (let margin = 1; margin <= 30; margin++) {
+      const expanded = {
+        x: box.x - margin, y: box.y - margin, width: box.width + 2 * margin, height: box.height + 2 * margin,
+      };
+      marginal.update(maskDigest(extractSurroundContrastMarkMask(raster, expanded)!));
+    }
+    expect([
+      maskDigest(extractSurroundContrastMarkMask(grey.raster, grey.box)!),
+      marginal.digest('hex'),
+    ]).toEqual([
+      '2a3bee9693833a6d138ee36079d57717015a574ecb7ea6105c66083972614fb8',
+      '24a34df0ac5e938fa68159627ead3c1cda11857d4f1fcc28ed9ab929e138a958',
+    ]);
   });
 });
