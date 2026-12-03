@@ -66,14 +66,19 @@ function dot(a: Gradient, b: Gradient): number {
   return a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3] + a[4] * b[4] + a[5] * b[5];
 }
 
-function gradient(crop: RgbCrop, x: number, y: number): Gradient {
+function gradient(crop: RgbCrop, x: number, y: number, vector: Gradient = [0, 0, 0, 0, 0, 0]): Gradient {
   const at = (y * crop.width + x) * 4, lower = at + crop.width * 4;
   const data = crop.data;
   const rx = data[at + 4]! - data[at]!, gx = data[at + 5]! - data[at + 1]!, bx = data[at + 6]! - data[at + 2]!;
   const ry = data[lower]! - data[at]!, gy = data[lower + 1]! - data[at + 1]!, by = data[lower + 2]! - data[at + 2]!;
   // Weight luminance and both colour-difference channels so gray and saturated artwork can both match.
-  return [.299 * rx + .587 * gx + .114 * bx, .5 * (bx - gx), .5 * (rx - gx),
-    .299 * ry + .587 * gy + .114 * by, .5 * (by - gy), .5 * (ry - gy)];
+  vector[0] = .299 * rx + .587 * gx + .114 * bx;
+  vector[1] = .5 * (bx - gx);
+  vector[2] = .5 * (rx - gx);
+  vector[3] = .299 * ry + .587 * gy + .114 * by;
+  vector[4] = .5 * (by - gy);
+  vector[5] = .5 * (ry - gy);
+  return vector;
 }
 
 function cropBackdrop(crop: RgbCrop): Rgb {
@@ -119,8 +124,7 @@ export function sampleSharedOverlay(id: string, scene: string, source: Source): 
 }
 
 type Match = Offset & { correlation: number };
-function edgeCorrelation(a: OverlaySample, b: OverlaySample, dx: number, dy: number): number {
-  if (a.edges.length < 8) return 0;
+function edgeCorrelation(a: OverlaySample, b: OverlaySample, dx: number, dy: number, other: Gradient): number {
   let aa = 0, bb = 0, ab = 0;
   const maxX = b.crop.width - 1, maxY = b.crop.height - 1;
   for (const edge of a.edges) {
@@ -130,7 +134,7 @@ function edgeCorrelation(a: OverlaySample, b: OverlaySample, dx: number, dy: num
     const x = edge.x + dx, y = edge.y + dy;
     // Keep clipped edges in the anchor energy so matching only a fragment lowers the score.
     if (x < 0 || x >= maxX || y < 0 || y >= maxY) continue;
-    const other = gradient(b.crop, x, y);
+    gradient(b.crop, x, y, other);
     const power = dot(other, other);
     bb += weight * power;
     ab += weight * dot(edge.vector, other);
@@ -140,12 +144,13 @@ function edgeCorrelation(a: OverlaySample, b: OverlaySample, dx: number, dy: num
 
 function match(a: OverlaySample, b: OverlaySample, onWideSearch?: () => void): Match {
   if (a.edges.length < 8) return { dx: 0, dy: 0, correlation: 0 };
-  let best = { dx: 0, dy: 0, correlation: edgeCorrelation(a, b, 0, 0) };
+  const other: Gradient = [0, 0, 0, 0, 0, 0];
+  let best = { dx: 0, dy: 0, correlation: edgeCorrelation(a, b, 0, 0, other) };
   if (best.correlation > .995) return best;
   for (let dy = -SHIFT; dy <= SHIFT; dy++) {
     for (let dx = -SHIFT; dx <= SHIFT; dx++) {
       if (dx === 0 && dy === 0) continue;
-      const correlation = edgeCorrelation(a, b, dx, dy);
+      const correlation = edgeCorrelation(a, b, dx, dy, other);
       if (correlation > best.correlation) best = { dx, dy, correlation };
     }
   }
@@ -157,7 +162,7 @@ function match(a: OverlaySample, b: OverlaySample, onWideSearch?: () => void): M
   for (let dy = -WIDE_SHIFT; dy <= WIDE_SHIFT; dy += WIDE_STRIDE) {
     for (let dx = -WIDE_SHIFT; dx <= WIDE_SHIFT; dx += WIDE_STRIDE) {
       if (Math.abs(dx) <= SHIFT && Math.abs(dy) <= SHIFT) continue;
-      const correlation = edgeCorrelation(a, b, dx, dy);
+      const correlation = edgeCorrelation(a, b, dx, dy, other);
       if (correlation > coarse.correlation) coarse = { dx, dy, correlation };
     }
   }
@@ -165,7 +170,7 @@ function match(a: OverlaySample, b: OverlaySample, onWideSearch?: () => void): M
   for (let dy = Math.max(-WIDE_SHIFT, coarse.dy - 1); dy <= Math.min(WIDE_SHIFT, coarse.dy + 1); dy++) {
     for (let dx = Math.max(-WIDE_SHIFT, coarse.dx - 1); dx <= Math.min(WIDE_SHIFT, coarse.dx + 1); dx++) {
       if ((dx === coarse.dx && dy === coarse.dy) || (Math.abs(dx) <= SHIFT && Math.abs(dy) <= SHIFT)) continue;
-      const correlation = edgeCorrelation(a, b, dx, dy);
+      const correlation = edgeCorrelation(a, b, dx, dy, other);
       if (correlation > best.correlation) best = { dx, dy, correlation };
     }
   }
