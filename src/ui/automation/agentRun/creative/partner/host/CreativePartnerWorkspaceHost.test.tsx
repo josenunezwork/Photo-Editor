@@ -33,6 +33,7 @@ import { askSourceRefusalCopy, ASK_COPY, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS
 import { ASK_AREA_COPY } from '@/ui/automation/agentRun/creative/partner/area/askAreaCopy';
 import { beginAskAreaPendingRequest, completeAskAreaMarkedGesture, getAskAreaRawState, resetAskAreaState } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { GENERAL_IMAGE_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCopy';
+import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCanvasResultCopy';
 import { GENERAL_IMAGE_SETUP_COPY } from '@/ui/automation/agentRun/generalImage/generalImageSetupCopy';
 import type { CreativeAssignmentInputContextV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { DemonstrationWorkspaceControllerV1 } from '@/ui/automation/agentRun/creative/partner/demonstration/demonstrationWorkspaceController';
@@ -3333,7 +3334,7 @@ it('keeps Editor Ask scoped to This Photo even when a project tile left a 1-phot
 
 it.each([false, true])('typed undo removes a non-upscale Engine Keep (later manual layer: %s)', async laterLayer => {
   const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
-  sessionFixture();
+  const { dispatch } = sessionFixture();
   engineEntry.exposeKeep = true;
   const photo = createBlankDocument(9, 5, 'Product');
   act(() => {
@@ -3342,11 +3343,20 @@ it.each([false, true])('typed undo removes a non-upscale Engine Keep (later manu
   });
   try {
     render(<CreativePartnerWorkspaceHost active presentation="column" />);
+    // An earlier on-device turn puts Ask's thread on screen, where its own Kept row would show beside the engine's.
+    const first = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+    fireEvent.change(first, { target: { value: 'Warmer' } });
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+    await waitFor(() => expect(dispatch).toHaveBeenCalledTimes(1));
     const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
     fireEvent.change(composer, { target: { value: 'Put it on a beach' } });
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
     fireEvent.click(await screen.findByRole('button', { name: 'Keep engine test result' }));
     expect(useEditorStore.getState().document!.layers).toHaveLength(2);
+    // One Kept row with one Undo: the engine's own receipt, not a second copy from Ask.
+    expect(document.querySelectorAll('[data-general-image-completion="kept"]')).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: RESULT_COPY.undo })).toHaveLength(1);
+    expect(document.querySelector('[data-ask-kept-undo]')).toBeNull();
     const engineLayer = useEditorStore.getState().activeLayerId;
     if (laterLayer) act(() => useEditorStore.getState().addLayer({ name: 'Manual' }));
     const box = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
@@ -3389,6 +3399,33 @@ it.each([true, false])('routes Ask follow-ups to its live Engine Keep (setup: %s
     expect(screen.getByTestId('engine-task')).toBe(host);
     expect(engineEntry.express.size).toBe(1);
     expect(engineEntry.open.size).toBe(0);
+  } finally { generalImageSessionSetup.clear(); }
+});
+
+
+it('keeps an on-device follow-up local after a live Engine Keep', async () => {
+  const { generalImageSessionSetup } = await import('@/ui/automation/agentRun/generalImage/generalImageSessionSetup');
+  const { dispatch } = sessionFixture();
+  engineEntry.exposeKeep = true;
+  act(() => {
+    useEditorStore.setState({ document: createBlankDocument(9, 5, 'Product') });
+    generalImageSessionSetup.set({ pairingAddress: 'pair', sharePreviews: true, maxModelCostMicros: 900_000, pace: 'until-accepted', allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null });
+  });
+  try {
+    render(<CreativePartnerWorkspaceHost active presentation="column" />);
+    const submit = async (words: string) => {
+      const box = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+      fireEvent.change(box, { target: { value: words } });
+      fireEvent.keyDown(box, { key: 'Enter' });
+    };
+    await submit('Put it on a beach');
+    const host = await screen.findByTestId('engine-task');
+    fireEvent.click(screen.getByRole('button', { name: 'Keep engine test result' }));
+    await submit('Warmer');
+    await waitFor(() => expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'submit', text: 'Warmer' })));
+    expect(host.dataset.continueGoal).toBe('');
+    expect(host.closest('[hidden]')).not.toBeNull();
+    expect(engineEntry.express.size).toBe(1);
   } finally { generalImageSessionSetup.clear(); }
 });
 
