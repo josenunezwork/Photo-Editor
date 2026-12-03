@@ -83,3 +83,13 @@ The frozen baseline modules were verified byte-equal to `18f34927c` after import
 The prepared live launcher uses the keys wrapper, Codex CLI planner/critic, default OpenAI image route, a $1.00 settled-plus-reserved ledger cap, unchanged $0.50 per-call hold, one task at a time, and the exact C06/C07/C10 files. No paid dispatch or settled charge has occurred before submission. Its trap archives all output under `/Users/josenunez/.gimpshop-tools/paid-receipts/markeligr2/`; the scheduler owns the submitted job and resumes this lane for dispatch accounting and native 1:1 verdicts.
 
 All offline workers, browser instances and private Vite servers have stopped. No pushes, dependency changes, ADRs, changelog/PLAN edits or images were committed. READY remains withheld until the required live result has been inspected.
+
+## Live attempt 1 and corrected submission
+
+Scheduler job `8071df428e0b47399319e353f65d9365` ran receipt commit `edb355974` and exited 1 during argument parsing: `--tasks is only supported with the hard set.` No worker started, no provider dispatched, no paid ledger was created and no provider image exists. Paid dispatches, settled spend and open holds are all zero; there is no live 1:1 verdict to give.
+
+The inherited launcher omitted `--set hard`; adding it selects the three explicit development tasks correctly. A subsequent offline startup check found that `--compute-slots 1` conflicts with already-running shared workers. The corrected launcher omits that override and inherits the existing shared limit, retaining `--concurrency 1`, the same $1.00 ledger cap and $0.50 per-call hold. It changes no product code or global scheduler setting.
+
+The corrected offline preflight completed C06, C07 and C10, all three ready, with 0 model calls, $0 settled and $0 held; its managed worker stopped normally. Those mock outputs prove harness readiness only and supply no live routing or photographic-quality evidence. The exact live argument parser also passes with ready-worker enforcement enabled. The failed preflight with the occupied-pool conflict and the successful retry are both retained.
+
+The product implementation and all 60-program safety/identity evidence remain unchanged. The capped live check is being resubmitted through the bench scheduler using the existing allowance; READY and native live verdicts remain pending. Updated evidence is archived under `/Users/josenunez/.gimpshop-tools/paid-receipts/markeligr2/retry-preflight/`.

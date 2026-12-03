@@ -1,6 +1,6 @@
 {
   "verdict": "blocked",
-  "reason": "Offline gate passed; capped default-route live check and native 1:1 live verdicts pending.",
+  "reason": "Offline safety gate passed. First live submission failed argument parsing with zero dispatches; corrected launcher passed offline preflight and awaits a live retry.",
   "lane": "markeligr2",
   "baseline": "18f34927cce1c69b42415b48d9c801be45d25ac5",
   "continuationBaseline": "3f6b60b73",
@@ -6394,7 +6394,7 @@
     }
   },
   "live": {
-    "submitted": false,
+    "submitted": true,
     "paidDispatches": 0,
     "settledMicros": 0,
     "authorizedCapMicros": 1000000,
@@ -6402,7 +6402,35 @@
     "confidenceInterval90": null,
     "smallestDetectableDifference": null,
     "interpretation": "Three-photo routing and safety check only; no aggregate quality claim",
-    "launcher": ".tmp/markeligr2/live.sh"
+    "launcher": ".tmp/markeligr2/live.sh",
+    "reasonNotSubmitted": null,
+    "attempts": [
+      {
+        "jobId": "8071df428e0b47399319e353f65d9365",
+        "sourceCommit": "edb3559743da1ed1939386af7e2c88f9306cf67d",
+        "exit": 1,
+        "failure": "--tasks is only supported with the hard set.",
+        "stage": "CLI argument parsing, before worker or provider startup",
+        "paidDispatches": 0,
+        "settledMicros": 0,
+        "heldMicros": 0,
+        "providerOutputs": 0
+      }
+    ],
+    "launcherCorrections": [
+      "Explicit --set hard for custom development tasks",
+      "Inherit the occupied host compute-pool limit; keep --concurrency 1"
+    ],
+    "retryPreflight": {
+      "mode": "offline mock worker",
+      "trials": 3,
+      "completed": 3,
+      "modelCalls": 0,
+      "settledMicros": 0,
+      "heldMicros": 0,
+      "exit": 0,
+      "qualityEvidence": false
+    }
   },
   "visual": {
     "nativePhotoSize": [
