@@ -38,6 +38,7 @@ async function fixture(policy: 'keep' | 'remove', withMark = true) {
     name: 'Catalogue fallback', request: '', size: { width: 240, height: 240 },
     logos: { policy }, maxEnlargement: 1.25,
   });
+  if (method.schema !== 'general-image-method-v6') throw new Error('Expected local recipe');
   const original = photos[0]!;
   return { method, markSet, bytes: encodeRgba8Png({ ...original, data: original.rgba }), parameters: {} };
 }
@@ -174,6 +175,7 @@ it('executes the removed-corner check again at native Keep after a bounded revie
   const markEvidence = await buildLocalMethodMarkEvidence(source, markSet);
   const { definition: method } = await handBuiltMethodVersion({ ...HAND_BUILT_DEFAULTS, name: 'Native removal', request: '',
     size: { width: 960, height: 960 }, logos: { policy: 'remove' }, maxEnlargement: 1.25 });
+  if (method.schema !== 'general-image-method-v6') throw new Error('Expected local recipe');
   const measure = vi.spyOn(summary, 'measureCornerMarkResidual');
   const review = await runLocalMethod(method, { ...source, markEvidence }, {}, undefined, undefined, 'review');
   expect(review.status).toBe('review-draft');
