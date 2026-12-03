@@ -679,6 +679,106 @@ class RecolorToTarget(unittest.TestCase):
         self.assertTrue((punched["pixels"][holes] == image[holes]).all(), "already-punched studio-white holes must stay untouched")
         self.assertEqual(punched["measurements"]["outerEdgeFlecks"], 0)
 
+    def test_excludes_enclosed_holes_over_shaded_off_white_backdrop(self):
+        image, panel = surface()
+        backdrop, paint, hole = (214, 213, 210), (145, 143, 140), (210, 209, 206)
+        image[~panel, :3] = backdrop
+        image[panel, :3] = paint
+        holes = np.zeros(panel.shape, bool)
+        for y, x in ((34, 51), (55, 67), (74, 89)):
+            holes[y:y + 6, x:x + 6] = True
+        rim = ndi.binary_dilation(holes, structure=np.ones((3, 3), bool)) & ~holes
+        linear = NS["_rct_linear"](np.array([paint, hole]))
+        image[rim, :3] = np.rint(NS["_rct_encode"](linear.mean(axis=0)) * 255)
+        image[holes, :3] = hole
+        image[56:58, 102:104, :3] = hole
+        target = (35, 48, 90)
+
+        for matte in (panel, panel & ~holes):
+            result = recolor(image, matte, target)
+            out, measurements = result["pixels"], result["measurements"]
+            np.testing.assert_array_equal(out[holes], image[holes])
+            np.testing.assert_array_equal(out[~panel], image[~panel])
+            self.assertFalse(np.array_equal(out[56:58, 102:104], image[56:58, 102:104]))
+            self.assertGreater(float(lab(out[rim, :3])[:, 0].min()), float(lab(np.array(target))[0]))
+            self.assertLess(float(lab(out[rim, :3])[:, 0].max()), float(lab(np.array(hole))[0]))
+            self.assertGreater(measurements["outerEdgeUnmixed"], 0)
+            self.assertLess(measurements["deltaE2000After"], 2.0)
+
+    def test_white_lettering_on_coloured_panel_keeps_current_behaviour(self):
+        image, panel = surface()
+        image[panel, :3] = (205, 78, 42)
+        letters = np.zeros(panel.shape, bool)
+        letters[42:58, 54:56] = True
+        letters[42:44, 54:64] = True
+        letters[49:51, 54:62] = True
+        image[letters, :3] = (248, 248, 246)
+        for backdrop in ((250, 250, 250), (214, 213, 210)):
+            image[~panel, :3] = backdrop
+            result = recolor(image, panel, (35, 48, 90))
+            np.testing.assert_array_equal(result["pixels"][letters], image[letters])
+            self.assertLess(result["measurements"]["deltaE2000After"], 2.0)
+        unprotected = recolor(image, panel, (35, 48, 90), keep_details=False)
+        self.assertEqual(unprotected["measurements"]["whiteHolesExcluded"], 0)
+        self.assertFalse(np.array_equal(unprotected["pixels"][letters], image[letters]))
+
+    def test_white_label_inside_hull_stays_byte_identical(self):
+        image, panel = surface()
+        image[~panel, :3] = (255, 255, 255)
+        label = np.zeros(panel.shape, bool)
+        label[48:62, 53:87] = True
+        lettering = np.zeros(panel.shape, bool)
+        lettering[53:55, 60:80] = True
+        for paint in ((165, 162, 158), (205, 110, 60)):
+            image[panel, :3] = paint
+            image[label, :3] = (246, 246, 244)
+            image[lettering, :3] = (35, 35, 35)
+            for protect, expected in ((None, label & ~lettering), (label, label)):
+                out = recolor(image, panel, (35, 48, 90), protect_mask=protect)["pixels"]
+                np.testing.assert_array_equal(out[expected], image[expected])
+
+    def test_backdrop_matching_notch_touching_diagonal_hull_is_not_a_hole(self):
+        y, x = np.indices((H, W))
+        panel = (y >= 15) & (y < 105) & (x >= y) & (x < y + 22)
+        image = np.full((H, W, 4), 255, np.uint8)
+        image[..., :3] = (214, 213, 210)
+        image[panel, :3] = (145, 143, 140)
+        notch = (y >= 44) & (y < 52) & (x >= y) & (x < y + 4)
+        image[notch, :3] = (209, 208, 205)
+        self.assertIsNone(NS["_rct_studio_white_mask"](image, panel, image[..., 3] > 0, None, 16))
+
+    def test_shaded_background_at_compact_aperture_matches_the_local_backdrop(self):
+        image, panel = surface()
+        image[~panel, :3] = (255, 255, 255)
+        image[panel, :3] = (165, 163, 160)
+        hole = np.zeros(panel.shape, bool)
+        hole[52:56, 68:72] = True
+        shade = ndi.binary_dilation(hole, structure=np.ones((3, 3), bool)) & ~hole
+        image[hole, :3] = (239, 239, 237)
+        image[shade, :3] = (226, 225, 222)
+        image[53:55, 72, :3] = (222, 226, 224)  # Seventeen codes from the local red channel.
+        shade[53:55, 72] = False
+        isolated = NS["_rct_studio_white_mask"](image, panel, image[..., 3] > 0, None, 16)
+        self.assertFalse(isolated[shade].any())
+        punched = panel & ~hole
+        white = NS["_rct_studio_white_mask"](image, punched, image[..., 3] > 0, None, 16)
+        self.assertTrue(white[shade].all())
+        self.assertFalse(white[53:55, 72].any())
+        out = recolor(image, punched, (35, 48, 90))["pixels"]
+        np.testing.assert_array_equal(out[hole | shade], image[hole | shade])
+
+        # A white label beside the aperture can throw a bright fringe onto the surrounding paint.
+        image[43:66, 76:99, :3] = (245, 245, 245)
+        white = NS["_rct_studio_white_mask"](image, punched, image[..., 3] > 0, None, 16)
+        self.assertFalse(white[52, 72])
+        self.assertTrue(white[52, 67])
+
+        # On coloured paint, the same pixels can be printed artwork; the existing colour-based protection handles them.
+        image[panel & ~hole & ~shade, :3] = (205, 78, 42)
+        white = NS["_rct_studio_white_mask"](image, panel, image[..., 3] > 0, None, 16)
+        self.assertTrue(white[hole].all())
+        self.assertFalse(white[shade].any())
+
     def test_dilates_chromatic_edge_up_to_4px_even_through_notched_mask_with_zero_source_hue_left(self):
         image = np.full((H, W, 4), 255, np.uint8)
         panel = np.zeros((H, W), bool)

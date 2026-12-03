@@ -24,7 +24,7 @@ and inflates it when a dark one turns pale; texture=1 carries the source's fine 
 import numpy as _rct_np
 from scipy import ndimage as _rct_ndi
 
-RECOLOR_TO_TARGET_REVISION = "recolor-to-target-v11"
+RECOLOR_TO_TARGET_REVISION = "recolor-to-target-v12"
 _rct_MAX_PIXELS = 4_194_304
 _rct_MIN_PIXELS = 16
 _rct_SAMPLE = 200_000
@@ -37,6 +37,8 @@ _rct_BAND_BLOCK = 65_536
 # reaches up to _rct_WHITE_OUTER_GROW px over the full object height without crossing any white gap.
 _rct_WHITE_L, _rct_WHITE_C, _rct_WHITE_SURF_L = 90.0, 8.0, 88.0
 _rct_WHITE_RIM_L, _rct_WHITE_RIM_C, _rct_WHITE_OUTER_GROW = 96.0, 4.5, 12
+_rct_BACKDROP_DELTA, _rct_BACKDROP_MIN_L, _rct_HOLE_MIN_PIXELS = 16, 75.0, 6
+_rct_COMPACT_APERTURE_MAX_PIXELS = 100
 # How saturated a pixel is as a fraction of the surface's own saturation (0 neutral, 1 the surface's median). Below the
 # first value a pixel is a neutral detail on the surface, above the second it is the surface. Measured on a real product
 # photo, shade and highlights spread the surface from about 0.5 to 2, while labels, numerals and locks sit under 0.3
@@ -314,9 +316,58 @@ def _rct_thin_specular_seams(enclosed_white):
     return seams
 
 
+def _rct_backdrop_match(rgb, backdrop):
+    match = _rct_np.ones(rgb.shape[:-1], bool)
+    for channel, value in enumerate(backdrop):
+        match &= rgb[..., channel] >= value - _rct_BACKDROP_DELTA
+        match &= rgb[..., channel] <= value + _rct_BACKDROP_DELTA
+    return match
+
+
+def _rct_enclosed_components(candidates, hull, structure):
+    labels, _ = _rct_ndi.label(candidates, structure=structure)
+    sizes = _rct_np.bincount(labels.ravel())
+    border = ~_rct_ndi.binary_erosion(hull, structure=structure)
+    sizes[labels[border]] = 0
+    sizes[0] = 0
+    return labels, sizes
+
+
+def _rct_shaded_aperture_backdrop(rgb, white, hull, given, square):
+    # A compact aperture can show locally shaded backdrop that no longer matches the exterior sample.
+    # Require the same channel tolerance to an adjoining backdrop pixel; the next mixed rim stays eligible for unmixing.
+    labels, sizes = _rct_enclosed_components(white & hull, hull, square)
+    compact = (sizes >= _rct_HOLE_MIN_PIXELS) & (sizes <= _rct_COMPACT_APERTURE_MAX_PIXELS)
+    ids = _rct_np.flatnonzero(compact)
+    if not ids.size:
+        return
+    # A matte opening or nearby repeated apertures support the backdrop reading. An isolated glint can be a fitting.
+    core = compact[labels]
+    clusters, cluster_count = _rct_ndi.label(
+        _rct_ndi.binary_dilation(core, structure=square, iterations=_rct_OUTER_RADIUS), structure=square)
+    group = _rct_ndi.maximum(clusters, labels=labels, index=ids)
+    repeated = _rct_np.bincount(group, minlength=cluster_count + 1)[group] > 1
+    open_pixels = _rct_np.bincount(labels[core & ~given], minlength=sizes.size)
+    compact[ids] = repeated | (2 * open_pixels[ids] >= sizes[ids])
+    core = compact[labels]
+    # Highlights next to a broad white detail belong to its existing edge treatment.
+    broad_white = (sizes > _rct_COMPACT_APERTURE_MAX_PIXELS)[labels]
+    near_detail = _rct_ndi.binary_dilation(broad_white, structure=square, iterations=_rct_OUTER_RADIUS)
+    y, x = _rct_np.nonzero(_rct_ndi.binary_dilation(core, structure=square) & hull & ~white & ~near_detail)
+    samples = rgb[y, x]
+    light, a, b = _rct_lab(samples).T
+    neutral = (light > _rct_WHITE_SURF_L) & (_rct_np.hypot(a, b) < _rct_WHITE_RIM_C)
+    y, x, samples = y[neutral], x[neutral], samples[neutral].astype(_rct_np.int16)
+    matches = _rct_np.zeros(y.size, bool)
+    for dy, dx in ((-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)):
+        ny = _rct_np.clip(y + dy, 0, hull.shape[0] - 1)
+        nx = _rct_np.clip(x + dx, 0, hull.shape[1] - 1)
+        matches |= core[ny, nx] & (_rct_np.abs(samples - rgb[ny, nx]).max(axis=-1) <= _rct_BACKDROP_DELTA)
+    white[y[matches], x[matches]] = True
+
+
 def _rct_studio_white_mask(image, given, visible, kept, pad):
-    """Detects a studio-white backdrop (L* > 90, C* < 8 on >= 50% of visible exterior pixels) when the masked surface
-    itself is not white, and returns a boolean HxW mask of studio-white pixels inside the mask's padded bbox."""
+    """Keep white studio backdrop and enclosed apertures that show a shaded neutral backdrop."""
     flat_rgb = image[..., :3].reshape(-1, 3)
     outside = _rct_np.flatnonzero((~given & visible).ravel())
     inside_mask = given & visible if kept is None else given & visible & ~kept
@@ -324,26 +375,65 @@ def _rct_studio_white_mask(image, given, visible, kept, pad):
     if outside.size < _rct_MIN_PIXELS or inside.size < _rct_MIN_PIXELS:
         return None
     out_lab = _rct_lab(flat_rgb[outside[:: max(1, outside.size // _rct_SAMPLE)]])
-    if float(((out_lab[:, 0] > _rct_WHITE_L) & (_rct_np.hypot(out_lab[:, 1], out_lab[:, 2]) < _rct_WHITE_C)).mean()) < 0.5:
-        return None
-    in_lab = _rct_lab(flat_rgb[inside[:: max(1, inside.size // _rct_SAMPLE)]])
-    if float(_rct_np.median(in_lab[:, 0])) > _rct_WHITE_SURF_L and float(_rct_np.median(_rct_np.hypot(in_lab[:, 1], in_lab[:, 2]))) < _rct_WHITE_C:
+    studio_white = float(((out_lab[:, 0] > _rct_WHITE_L) & (_rct_np.hypot(out_lab[:, 1], out_lab[:, 2]) < _rct_WHITE_C)).mean()) >= 0.5
+    in_sample = flat_rgb[inside[:: max(1, inside.size // _rct_SAMPLE)]]
+    in_lab = _rct_lab(in_sample)
+    neutral_surface = float(_rct_np.median(_rct_np.hypot(in_lab[:, 1], in_lab[:, 2]))) < _rct_WHITE_C
+    if neutral_surface and float(_rct_np.median(in_lab[:, 0])) > _rct_WHITE_SURF_L:
         return None
     height, width = given.shape
     rows, cols = _rct_np.flatnonzero(given.any(axis=1)), _rct_np.flatnonzero(given.any(axis=0))
-    y0, y1 = max(0, int(rows[0]) - pad), min(height, int(rows[-1]) + pad + 1)
-    x0, x1 = max(0, int(cols[0]) - pad), min(width, int(cols[-1]) + pad + 1)
+    top, bottom = int(rows[0]), int(rows[-1]) + 1
+    left, right = int(cols[0]), int(cols[-1]) + 1
+    y0, y1 = max(0, top - pad), min(height, bottom + pad)
+    x0, x1 = max(0, left - pad), min(width, right + pad)
+    box = _rct_np.s_[top:bottom, left:right]
+    padded = _rct_np.s_[y0:y1, x0:x1]
+    in_padded = _rct_np.s_[top-y0:bottom-y0, left-x0:right-x0]
+    hull = _rct_ndi.binary_fill_holes(given[box]) & visible[box]
+    square = _rct_np.ones((3, 3), bool)
     white_bg = _rct_np.zeros((height, width), bool)
-    step = max(1, _rct_BLOCK // max(1, x1 - x0))
-    for r in range(y0, y1, step):
-        r1 = min(y1, r + step)
-        slab = _rct_lab(image[r:r1, x0:x1, :3])
-        white_bg[r:r1, x0:x1] = (slab[..., 0] > _rct_WHITE_L) & (_rct_np.hypot(slab[..., 1], slab[..., 2]) < _rct_WHITE_C) & visible[r:r1, x0:x1]
+    if studio_white:
+        step = max(1, _rct_BLOCK // max(1, x1 - x0))
+        for r in range(y0, y1, step):
+            r1 = min(y1, r + step)
+            slab = _rct_lab(image[r:r1, x0:x1, :3])
+            white_bg[r:r1, x0:x1] = (slab[..., 0] > _rct_WHITE_L) & (_rct_np.hypot(slab[..., 1], slab[..., 2]) < _rct_WHITE_C) & visible[r:r1, x0:x1]
+
+    # Sample only outside the filled hull so apertures already cut from the matte cannot set the exterior colour.
+    exterior = ~given[padded] & visible[padded]
+    exterior[in_padded] &= ~hull
+    exterior_indices = _rct_np.flatnonzero(exterior)
+    if exterior_indices.size >= _rct_MIN_PIXELS:
+        sample = exterior_indices[::max(1, exterior_indices.size // _rct_SAMPLE)]
+        rgb = image[padded][..., :3]
+        exterior_sample = rgb[sample // rgb.shape[1], sample % rgb.shape[1]]
+        backdrop = _rct_np.rint(_rct_np.median(exterior_sample, axis=0)).astype(_rct_np.int16)
+        light, a, b = _rct_lab(backdrop.astype(_rct_np.uint8))
+        distinct = _rct_np.max(_rct_np.abs(_rct_np.median(in_sample, axis=0) - backdrop)) > _rct_BACKDROP_DELTA
+        if distinct and light >= _rct_BACKDROP_MIN_L and _rct_np.hypot(a, b) < _rct_WHITE_C:
+            if _rct_backdrop_match(exterior_sample, backdrop).mean() >= 0.5:
+                matches = hull & _rct_backdrop_match(image[box][..., :3], backdrop)
+                labels, sizes = _rct_enclosed_components(matches, hull, square)
+                holes = (sizes >= _rct_HOLE_MIN_PIXELS)[labels]
+                if holes.any():
+                    white_bg[box] |= holes
+                    if not studio_white:
+                        # Give the existing contour-growth guard a wall on the shaded backdrop as well.
+                        white_bg[padded] |= exterior & _rct_backdrop_match(rgb, backdrop)
+    if not studio_white and not white_bg.any():
+        return None
     if kept is not None:
         white_bg &= ~kept
     seams = _rct_thin_specular_seams(_rct_ndi.binary_fill_holes(given) & white_bg)
     if seams is not None:
         white_bg &= ~seams
+    if studio_white and neutral_surface:
+        aperture_hull = hull if kept is None else hull & ~_rct_ndi.binary_dilation(
+            kept[box], structure=square, iterations=_rct_OUTER_RADIUS)
+        if seams is not None:
+            aperture_hull = aperture_hull & ~seams[box]
+        _rct_shaded_aperture_backdrop(image[box][..., :3], white_bg[box], aperture_hull, given[box], square)
     if int((inside_mask & ~white_bg).sum()) < _rct_MIN_PIXELS:
         return None
     return white_bg
@@ -936,8 +1026,8 @@ def recolor_to_target(image_rgba, edit_mask, target_srgb, *, match_lightness=Tru
     texture (0-1, default 1): the share of the surface's fine texture (lightness above a 5 px low-pass) kept at the
     source's own L* amplitude rather than the shading ratio's, inside the region from 3 px in; textureRatio reports
     the result's texture over the source's (1 is the source's). texture=0 is recolor-to-target-v7 exactly.
-    exclude_white_holes (default True): on studio-white backdrops (L* > 90, C* < 8), excludes studio-white holes inside
-    the product mask from recolouring (unless the surface itself is white) and guards edge growth against white backdrop.
+    exclude_white_holes (default True): preserves studio-white holes and enclosed apertures matching a shaded neutral
+    backdrop, and guards edge growth against the backdrop when the surface has a distinct colour.
     protect_hardware (default True): preserves compact specular fittings with recessed shadows. On near-neutral paint,
     follows the fitting's change in lightness against the local paint gradient. The rim's mixed pixels carry
     the new paint colour in proportion to their local paint coverage, preserving the metal beneath.
