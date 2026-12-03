@@ -1,4 +1,4 @@
-BLOCKED default-route provider execution unverified
+PASS direct OpenAI opaque PNG and registration verified
 
 ## Pre-mortem
 
@@ -23,6 +23,8 @@ The direct provider check is a single wire and registration diagnostic. The prec
 17. Static checks miss the lane. Require both typechecks, the worker and runtime suites, and the saved-Look digest before READY. Rehearse the ignored harness directly.
 18. A secret or photo enters git. The keys tool supplies the credential to the service process, the harness observes only approved multipart fields and sanitized response evidence, and tracked edits are limited to source if a fallback is needed and numeric reports.
 19. A retry bypasses the cap or changes the production hold. Use the existing persistent evaluator ledger at $0.25, reserve before fetch, count attempts across processes, retain uncertain charges and stop on any settlement above the lane ceiling. Neither the app hold nor the existing $0.50 overage stop changes.
+
+The initial Vitest directory filter failed to restrict discovery. The run was stopped and replaced by an explicit include list. The live request reached OpenAI, passed registration, and settled within the first reservation.
 
 ### Original alpha change
 
@@ -78,7 +80,7 @@ npm run engine:guards -- packing passed 11 tests, with 14 unrelated filtered tes
 
 Production code has not changed since these checks. No full build, lint, pins, gate, or retired browser suite ran. projectMethodShare.test.ts and methodLocalCapabilityParity.test.ts remain integrator-only because they walk photo folders.
 
-## Default-route live results
+## Earlier end-to-end Ask attempts
 
 Both runs used Codex CLI Sol planning and the configured OpenAI GPT Image 2.6 service, one paid-call limit, a $0.25 proof hold and the same $0.50 aggregate cap. No oracle or opt-in image route was substituted.
 
@@ -87,7 +89,7 @@ Both runs used Codex CLI Sol planning and the configured OpenAI GPT Image 2.6 se
 | 94a440651c04431e95b60fbd9733e7cf | A02, badge in white margin | Partial: no grounded part matched the requested margin | 0 | $0 / $0 |
 | a42978d54190490e87f425b030c2a5f6 | OPAQUE01, sunflower on door | Unsupported: planner claimed available non-generative layers could not draw the flower | 0 | $0 / $0 |
 
-There is no fresh provider return, no opacity verdict, and no accepted draft. Service readiness is not provider execution proof. The managed workers stopped; ports 52352 and 52584 had no listeners on inspection.
+Neither Ask attempt returned a provider image or delivered a draft. The managed workers stopped, and ports 52352 and 52584 had no listeners on inspection.
 
 Permanent archives are /Users/josenunez/.gimpshop-tools/paid-receipts/openaialpha2/live.TQgi49 and live.yGb8uJ. Prelive logs and the corrected diagnostic are in prelive/openaialpha2. Both temporary evaluation directories were removed after successful copy-on-write archival. Scheduler logs are archived alongside them. No photo-derived image was committed.
 
@@ -99,7 +101,11 @@ The zero-spend rehearsal observed one `background=opaque` multipart request at t
 
 Both repository typechecks and the standalone harness typecheck passed. The worker and runtime folders plus `methodLocalCatalog.test.ts` passed in 91.40 s with **212 files, 2,876 passed and five skipped**. The saved A02 test reached the adapter, alpha normalization and registration once each. The packing check passed 11 tests across two files and skipped 14 unrelated cases. The first Vitest run ignored the directory filter in its serial projects and began running unrelated source tests. It was stopped and excluded from the totals. Its output exposed no held-out path, though it did not provide a complete read trace. The replacement configuration restricted discovery to the requested files.
 
-The live harness uses the existing evaluator ledger with a $0.25 aggregate cap and a $0.25 reservation before dispatch. It holds the full amount for an uncertain charge and permits a second call only after a field-specific uncharged rejection. The archive directory is private. The adapter writes the carrier, mask and raw return directly there, along with the ledger and a numeric receipt. The live result is pending.
+Scheduler job `0a1dca38cdb847248a6a410b87faf7e3` exited 0 at `801a01af9`. One direct `createOpenAIImageService` call sent `background=opaque` and got **HTTP 200**. OpenAI returned a 1,024 × 1,024 RGB PNG with **0 of 1,048,576 pixels below alpha 255**, confirmed by a separate decode of the archived PNG. The production adapter recorded one registration check and **accepted** the result. The composed frame changed 4,095 pixels inside the 64 × 64 rectangle and zero outside it. All source alpha bytes were preserved.
+
+The adapter took 35.413 s, with response headers at 34.645 s. The evaluator reserved $0.25 before dispatch, settled **$0.061352** based on reported usage, and closed with $0 held. The worktree and archive filesystems had 5,170,524,160 bytes free at the preflight check. Acceptance required no retry.
+
+The private archive at `/Users/josenunez/.gimpshop-tools/paid-receipts/openaialpha3/` holds the carrier, mask and raw PNG with their SHA-256 digests, the harness source, ledger, run receipt and scheduler output. The raw PNG's SHA-256 is `82e07b3d9e211286e2e2cb2b8aee468a2f842e3722e24dd36defa7b4471d2ecc`. The adapter wrote the live images directly to this archive.
 
 ## Decisions and remaining work
 
@@ -107,6 +113,6 @@ Keep registration thresholds unchanged: normalized A02 still has excessive textu
 
 Use the existing measured critic flag for a no-op addition; do not add a new refusal. At the existing 32-measurement wire cap, the new alpha count consumes one slot from the nonreserved measurement tail; below the cap the existing measurements are unchanged.
 
-The required successful default-route paid edit is undone because both requests stopped before dispatch. Browser Keep/Undo, native Keep, 12 MP appearance and held-out generalization were not verified; the named A02 photo is only 1000 by 1000 and neither live run produced a draft to inspect. No spec file requires repair, and no failing test remains to hand off. The next owner is the default-route planner/grounding lane; this lane makes no product-code change to bypass it.
+Retain `background=opaque` for the tested default model. The provider accepted the field and returned a candidate that passed registration, so a model-specific omission was unnecessary.
 
-The worktree retains untracked .artifacts/image-engine runtime state generated by the managed evaluator; it was neither read for credentials nor committed. No lane-started background process remains, and nothing was pushed.
+The direct check leaves live coverage of `gpt-image-2.5-sunburst`, end-to-end Ask and catalogue routing, browser and native Keep/Undo, 12 MP appearance and held-out generalization unverified. No spec repair is required. The lane made no product-code change and started no browser or server for this proof.

@@ -1,5 +1,5 @@
 {
-  "status": "BLOCKED default-route provider execution unverified",
+  "status": "PASS direct OpenAI opaque PNG and registration verified",
   "baseline": "2e0c00145",
   "implementation": "7b4fea944",
   "commits": [
@@ -111,15 +111,16 @@
     "Four old provider expectations ignored fractional alpha; originals pass at baseline and new expectations pass after correction.",
     "Dry-run port 0 rejected before work; dynamic free port retry completed.",
     "The default A02 route stopped at existing grounding before dispatch; a zero exit does not prove the provider path.",
-    "Second default-route task returned planner-unsupported before any image call. No live opacity or acceptance result exists."
+    "Second default-route task returned planner-unsupported before any image call.",
+    "The first direct-proof test command ignored its directory filter. The interrupted run supplied no evidence; the restricted rerun passed."
   ],
   "limits": [
     "Private archive census is 1/1 named OpenAI raw return, not all historical calls.",
     "Source A02 is 1000x1000; 12MP appearance not verified.",
-    "Live opacity/acceptance, browser Keep/Undo, and native Keep remain unverified: neither run delivered an image.",
+    "Live opacity and registration were verified for one direct default-model call on one 1000x1000 development photo. Full Ask and catalogue routing, browser Keep/Undo, and native Keep remain unverified.",
     "At the 32-measurement protocol cap, providerAlphaPixels takes one slot from the existing nonreserved tail.",
     "No model-quality improvement or held-out generalization claim.",
-    "projectMethodShare.test.ts and methodLocalCapabilityParity.test.ts are integrator-only; not run.",
+    "The restricted direct-proof test configuration excluded projectMethodShare.test.ts and methodLocalCapabilityParity.test.ts. Neither is part of the lane evidence.",
     "No build, lint, pins, or landing gate run."
   ],
   "livePlan": {
@@ -163,7 +164,7 @@
     }
   ],
   "directProviderProof": {
-    "status": "rehearsed; live dispatch pending",
+    "status": "verified",
     "route": "createOpenAIImageService direct edit with the configured default model; no Ask planner",
     "model": "gpt-image-2.6-sunburst",
     "developmentPhoto": "02-recessed-mounted-4c-horizontal-mailbox-6-door-high-unit-23-7.jpg",
@@ -196,14 +197,45 @@
       "outsideChangedPixels": 0,
       "alphaChangedPixels": 0,
       "adapterElapsedMs": 424
+    },
+    "result": {
+      "sourceRevision": "801a01af9",
+      "job": "0a1dca38cdb847248a6a410b87faf7e3",
+      "exit": 0,
+      "executionRevision": "openai-image-png-v6",
+      "paidCalls": 1,
+      "httpStatus": 200,
+      "background": "opaque",
+      "backgroundRejected": false,
+      "quality": "high",
+      "rawSize": [1024, 1024],
+      "rawPngColorType": "RGB",
+      "rawNonOpaquePixels": 0,
+      "rawPixels": 1048576,
+      "adapterAlphaPixels": 0,
+      "registrationChecks": 1,
+      "registrationAccepted": true,
+      "insideChangedPixels": 4095,
+      "outsideChangedPixels": 0,
+      "alphaChangedPixels": 0,
+      "settledMicros": 61352,
+      "heldMicros": 0,
+      "costStatus": "actual",
+      "responseHeadersMs": 34645,
+      "adapterElapsedMs": 35413,
+      "freeBytesBeforeDispatch": 5170524160,
+      "rawSha256": "82e07b3d9e211286e2e2cb2b8aee468a2f842e3722e24dd36defa7b4471d2ecc",
+      "rawPath": "/Users/josenunez/.gimpshop-tools/paid-receipts/openaialpha3/attempt-1/provider/call-H9dL6h/response-0-0.png",
+      "archiveReceipt": "/Users/josenunez/.gimpshop-tools/paid-receipts/openaialpha3/attempt-1/provider/call-H9dL6h/receipt.json"
     }
   },
   "liveTotals": {
-    "scheduledAttempts": 2,
-    "paidCalls": 0,
-    "settledMicros": 0,
+    "scheduledAttempts": 3,
+    "paidCalls": 1,
+    "settledMicros": 61352,
     "heldMicros": 0,
     "deliveredDrafts": 0,
-    "rawProviderReturns": 0
+    "rawProviderReturns": 1,
+    "registeredAdapterCandidates": 1
   }
 }
