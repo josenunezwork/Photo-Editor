@@ -48,9 +48,9 @@ describe('provider-neutral admitted model contract', () => {
     const protectGuidance = ` ${COPY.protectNounGuidance}`;
     expect(logo.instructions.endsWith(protectGuidance)).toBe(true);
     expect(createHash('sha256').update(logo.instructions.slice(0, -protectGuidance.length)).digest('hex'))
-      .toBe('39162e26135edcb9d52bea6f2848c1cf0d526de2fa5830c26030f64867542108');
-    expect(createHash('sha256').update(JSON.stringify(match.schema)).digest('hex')).toBe('43821fb01ed60da4e66cc6c1a7eb4783918350d2fd423847e995634d62b36d7f');
-    expect(Buffer.byteLength(JSON.stringify(match.schema))).toBe(11975);
+      .toBe('857304c74a15714901dafbcca6b69465ae6f2708c72c748695190432014b6713');
+    expect(createHash('sha256').update(JSON.stringify(match.schema)).digest('hex')).toBe('03541e7f9a37f2995b9ad391dc7f2efdc56ed2461075736a35300b41a73abc7e');
+    expect(Buffer.byteLength(JSON.stringify(match.schema))).toBe(12561);
     expect(match.instructions).toContain('artwork to place or a look or framing to match');
     expect(match.instructions).not.toContain('Place it with a patch whose source is {asset:"logo"}');
     const preserve = prepareGeneralImageModelContract({ ...attached, goal: 'Match the attached photo. Do not replace the old logo.' }, true);

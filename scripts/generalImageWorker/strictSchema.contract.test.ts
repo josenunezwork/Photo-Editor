@@ -8,6 +8,7 @@ import {
 import type { Doubt, LayerProgram } from '@/lib/automation/generalImage/layerProgramTypes';
 import { generalImageOperationPlanSchema, type GeneralImageOperationScene } from '@/lib/automation/generalImage/operationRegistry';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
+import { isRecord } from '@/lib/guards';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { CAPABILITY_AUTHORING_SCHEMA } from './capabilityAuthoringProvider';
 import { compactCodexOutputSchema } from './codexCliOutputSchema';
@@ -78,7 +79,9 @@ function auditStrictSchema(root: unknown, label: string): StrictWalkStats {
         for (const key of keys) {
           if (!required.includes(key)) violations.push(`${path}.${key} missing from required`);
           if (key === 'asset' && 'fit' in props) sawAssetPatch = true;
-          if (key === 'expand' && 'padding' in props) sawFrameExpand = true;
+          if (key === 'expand' && 'padding' in props && required.includes('expand') && isRecord(props.square)
+            && props.square.type === 'boolean' && Array.isArray(props.square.enum)
+            && props.square.enum.length === 1 && props.square.enum[0] === false) sawFrameExpand = true;
         }
         for (const reqKey of required) {
           if (typeof reqKey !== 'string' || !(reqKey in props)) {
@@ -179,6 +182,14 @@ function makeBaseRequest(overrides: Partial<GeneralImageModelRequest> = {}): Gen
 }
 
 describe('strict structured-output schema guard across all worker schemas', () => {
+  it('guides the default planner to include the kept corner logo in a subject frame', () => {
+    const request = makeBaseRequest({ layerProgram: { mode: 'plan', scene: fullScene, refusedRungs: [] } });
+    const { instructions } = prepareGeneralImageModelContract(request);
+    expect(instructions).toMatch(/square=true, margin as a fraction, width=height=0, marginPixels=null, expand=null/);
+    expect(instructions).toMatch(/union of the product pick and any kept corner logo/);
+    expect(instructions).toMatch(/expand only for fixed pixel padding with square=false and no subject or margin/);
+  });
+
   it('audits every LayerProgram mode (plan, startingProgram diff, diff, repair, repair-findings, point, review, rank) plus Codex compaction and Gemini conversion', () => {
     const contexts: readonly [string, GeneralImageLayerProgramContext][] = [
       ['plan', { mode: 'plan', scene: fullScene, refusedRungs: [] }],
@@ -204,6 +215,8 @@ describe('strict structured-output schema guard across all worker schemas', () =
     let totalObjects = 0;
     let assetPatchHits = 0;
     let frameExpandHits = 0;
+    let compactedMaximum = 0;
+    const sizes: { name: string; bytes: number; compactedBytes: number }[] = [];
     const allViolations: string[] = [];
 
     for (const [name, ctx] of contexts) {
@@ -218,7 +231,11 @@ describe('strict structured-output schema guard across all worker schemas', () =
         if (stats.sawFrameExpand) frameExpandHits += 1;
         allViolations.push(...stats.violations);
 
-        const compacted = JSON.parse(compactCodexOutputSchema(schema, serialized)) as unknown;
+        const compactedText = compactCodexOutputSchema(schema, serialized);
+        const compactedBytes = Buffer.byteLength(compactedText);
+        compactedMaximum = Math.max(compactedMaximum, compactedBytes);
+        sizes.push({ name: `${name}:${String(imageServicesAllowed)}`, bytes: Buffer.byteLength(serialized), compactedBytes });
+        const compacted = JSON.parse(compactedText) as unknown;
         allViolations.push(...auditStrictSchema(compacted, `${name}:${String(imageServicesAllowed)}:codex`).violations);
 
         // Verify Gemini's OpenAPI converter resolves every $ref cleanly without throwing.
@@ -228,6 +245,8 @@ describe('strict structured-output schema guard across all worker schemas', () =
       }
     }
 
+    console.info('LayerProgram schema inventory', JSON.stringify({ sizes, compactedMaximum, frameExpandHits }));
+    expect(sizes).toHaveLength(22);
     expect(allViolations).toEqual([]);
     // Prove the guard actually exercised asset-patch, frame-expand, and hundreds of strict object nodes.
     expect(totalObjects).toBeGreaterThan(200);
