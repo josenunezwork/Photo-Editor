@@ -8,6 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { expect, it, vi } from 'vitest';
 import { PNG } from 'pngjs';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { TONE_KEPT_FOLDER_UNVERIFIED } from '@/lib/marketplace/toneMatch';
 import { PersistentPhotoWorker } from './batchSupervisor';
 import { reportCatalogue, fixCatalogue, worker } from './consistencyIO';
 
@@ -29,6 +30,65 @@ async function fixture(background = [255, 255, 255]) {
   return { root, input };
 }
 const policy = { width: 80, height: 100, margin: 0.1 };
+
+async function consistencyCli(args: string[], code = 0) {
+  const result = await promisify(execFile)(process.execPath,
+    ['node_modules/vite-node/vite-node.mjs', 'scripts/catalogue/consistencyCli.ts', ...args], { timeout: 75_000 })
+    .then(result => ({ ...result, code: 0 }), (error: { code: number; stdout: string; stderr: string }) => error);
+  expect(result.code, result.stderr || result.stdout).toBe(code);
+  return result;
+}
+
+it('exits zero for white studio candidates while retaining their partial correction and folder evidence', async () => {
+  const { root, input } = await fixture();
+  const report = join(root, 'report'), fixed = join(root, 'fixed');
+  try {
+    await rename(join(input, 'product-b', '1.png'), join(input, 'SKU_1.png'));
+    const measure = await consistencyCli(['--input', input, '--out', report, '--width', '80', '--height', '100']);
+    const fix = await consistencyCli(['--report', join(report, 'report.json'), '--out', fixed]);
+    expect(JSON.parse(measure.stdout)).toMatchObject({ images: 3, errors: 0, unverifiedViews: 0, unverifiedFolders: 1 });
+    expect(JSON.parse(measure.stdout).flags).toBeGreaterThan(0);
+    expect(JSON.parse(fix.stdout)).toMatchObject({ images: 3, fixed: 3, fully: 0, partial: 3, skipped: 0,
+      withheld: 0, toneKept: 3, needsReview: 0, unverifiedFolders: 1 });
+    const manifest = JSON.parse(await readFile(join(fixed, 'manifest.json'), 'utf8'));
+    expect(manifest.rows).toEqual([
+      expect.objectContaining({ path: 'SKU_1.png', status: 'corrected-partly', withheld: expect.arrayContaining(['tone kept: no comparable photos']) }),
+      ...['1.png', '2.png'].map(path => expect.objectContaining({ path: 'product-a/' + path, status: 'corrected-partly',
+        withheld: expect.arrayContaining([TONE_KEPT_FOLDER_UNVERIFIED]) })),
+    ]);
+    expect(JSON.parse(await readFile(join(fixed, 'triage.json'), 'utf8')).counts).toMatchObject({ completed: 3, review: 0 });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}, 120_000);
+
+it('exits two for a view approval mismatch even when a candidate is written', async () => {
+  const { root, input } = await fixture();
+  const report = join(root, 'report'), mapping = join(root, 'views.json'), fix = join(root, 'fix');
+  try {
+    const path = 'product-a/1.png';
+    const otherHash = createHash('sha256').update(await readFile(join(input, 'product-a/2.png'))).digest('hex');
+    await writeFile(mapping, JSON.stringify({ schema: 'catalogue-comparable-views-v1', labels: [
+      { path, view: 'front', finish: 'matte', sourceSha256: otherHash },
+    ] }));
+    const reportArgs = ['--input', input, '--out', report, '--width', '80', '--height', '100', '--comparable-views', mapping];
+    const fixArgs = ['--report', join(report, 'report.json'), '--out', fix];
+    for (const [args, summary] of [
+      [reportArgs, { errors: 0, unverifiedViews: 1, unverifiedFolders: 1 }],
+      [fixArgs, { fixed: 3, skipped: 0, needsReview: 1, toneKept: 2, unverifiedFolders: 1 }],
+    ] as const) {
+      const fail = await consistencyCli([...args, '--on-error', 'fail'], 2);
+      const continued = await consistencyCli([...args, '--resume', '--on-error', 'report-and-continue']);
+      expect(JSON.parse(fail.stdout)).toMatchObject(summary);
+      expect(continued.stdout).toBe(fail.stdout);
+    }
+    const triage = JSON.parse(await readFile(join(fix, 'triage.json'), 'utf8'));
+    expect(triage.counts).toMatchObject({ completed: 2, review: 1 });
+    expect(triage.rows).toContainEqual(expect.objectContaining({ photo: path, status: 'review' }));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}, 120_000);
 
 function expectClosedWorkers(count: number) {
   const children = vi.mocked(spawn).mock.results.filter(result => result.type === 'return').map(result => result.value);
@@ -421,6 +481,10 @@ it('fails closed before output on stale source hashes, escaping symlinks and nes
   expect(await readdir(root)).not.toContain('invalid-out');
   await writeFile(join(input, 'product-a/1.png'), 'changed');
   await expect(fixCatalogue(join(report, 'report.json'), join(root, 'stale'))).rejects.toThrow('Source changed');
+  const stale = await consistencyCli(['--report', join(report, 'report.json'), '--out', join(root, 'stale'),
+    '--on-error', 'report-and-continue'], 1);
+  expect(stale.stdout).toBe('');
+  expect(stale.stderr).toContain('Source changed');
   expect(await readdir(root)).not.toContain('stale');
   await expect(reportCatalogue(input, join(input, 'nested'), policy)).rejects.toThrow('Output must be separate');
   await symlink(join(root, 'report'), join(input, 'escape'));
@@ -428,10 +492,29 @@ it('fails closed before output on stale source hashes, escaping symlinks and nes
 }, 120000);
 it('continues past corrupt images and reports withheld rather than inventing a successful fix', async () => {
   const { root, input } = await fixture();
-  await writeFile(join(input, 'product-b/bad.png'), 'invalid');
-  const report = join(root, 'report');
-  expect(await reportCatalogue(input, report, policy)).toMatchObject({ images: 4, errors: 1 });
-  expect(await fixCatalogue(join(report, 'report.json'), join(root, 'fix'))).toMatchObject({ fixed: 3, withheld: 1 });
+  const report = join(root, 'report'), fix = join(root, 'fix'), views = join(root, 'views.json');
+  try {
+    await writeFile(join(input, 'product-b/bad.png'), 'invalid');
+    await writeFile(join(input, 'empty.png'), encodeRgba8Png({ width: 64, height: 64, data: new Uint8Array(64 * 64 * 4) }));
+    await writeFile(views, JSON.stringify({ schema: 'catalogue-comparable-views-v1', labels: [
+      { path: 'product-b/bad.png', view: 'front', finish: 'matte' },
+    ] }));
+    const reportArgs = ['--input', input, '--out', report, '--width', '80', '--height', '100', '--comparable-views', views];
+    const fixArgs = ['--report', join(report, 'report.json'), '--out', fix];
+    const measured = await consistencyCli(reportArgs, 2);
+    const corrected = await consistencyCli(fixArgs, 2);
+    expect(JSON.parse(measured.stdout)).toMatchObject({ images: 5, errors: 1, unverifiedViews: 0 });
+    const measurements = JSON.parse(await readFile(join(report, 'report.json'), 'utf8'));
+    expect(measurements.rows).toContainEqual(expect.objectContaining({ path: 'product-b/bad.png', error: expect.any(String),
+      comparableViewApproval: expect.objectContaining({ status: 'missing-digest' }) }));
+    expect(JSON.parse(corrected.stdout)).toMatchObject({ fixed: 3, skipped: 2, withheld: 2, needsReview: 0, toneKept: 3 });
+    expect(JSON.parse(await readFile(join(fix, 'triage.json'), 'utf8')).counts).toMatchObject({ failed: 1, abstained: 1, review: 0 });
+    for (const [args, stdout] of [[reportArgs, measured.stdout], [fixArgs, corrected.stdout]] as const) {
+      expect((await consistencyCli([...args, '--resume', '--on-error', 'report-and-continue'])).stdout).toBe(stdout);
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 }, 120000);
 
 it('writes graded partial candidates for uncertain products and lifestyle sets, with explicit skip reasons', async () => {

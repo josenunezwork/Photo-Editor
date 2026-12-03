@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import jpeg from 'jpeg-js';
 import { chromium } from '@playwright/test';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -127,7 +127,7 @@ it('uses the folder evidence rule in report, fix, and stale-approval target reco
       textured.data.set([tone, tone, tone, 255], (y * size.width + x) * 4);
     }
     await writeFile(join(input, 'white/c.png'), encodeRgba8Png(textured));
-    await expect(reportCatalogue(input, join(root, 'report'), policy)).resolves.toMatchObject({ sets: 3, errors: 0 });
+    await expect(reportCatalogue(input, join(root, 'report'), policy)).resolves.toMatchObject({ sets: 3, errors: 0, unverifiedFolders: 1 });
     const report = JSON.parse(await readFile(reportPath, 'utf8'));
     expect(report.rows).toContainEqual(expect.objectContaining({ path: 'white/c.png', measurement: expect.objectContaining({
       clippedBackdrop: false, neutralReference: false, exposureBasis: 'frame', exposure: expect.any(Number),
@@ -138,14 +138,23 @@ it('uses the folder evidence rule in report, fix, and stale-approval target reco
       expect(report.sets[id]).not.toHaveProperty('exposureReason');
     }
 
-    await fixCatalogue(reportPath, fixRoot);
+    const summary = await fixCatalogue(reportPath, fixRoot);
     const fixed = JSON.parse(await readFile(join(fixRoot, 'manifest.json'), 'utf8'));
     expect(fixed.rows.filter((row: { product: string }) => row.product === 'folder:white')).toHaveLength(3);
     expect(fixed.rows).toEqual(expect.arrayContaining([
       expect.objectContaining({ path: 'white/a.png', operations: expect.objectContaining({ exposureEv: 0 }), withheld: expect.arrayContaining([TONE_KEPT_FOLDER_UNVERIFIED]) }),
-      expect.objectContaining({ path: 'studio/a.png', operations: expect.objectContaining({ exposureEv: 0.5 }) }),
+      expect.objectContaining({ path: 'studio/a.png', operations: expect.objectContaining({ exposureEv: 0.5 }),
+        withheld: expect.arrayContaining(['Exposure match limited to 0.5 EV']) }),
       expect.objectContaining({ path: 'ABC123_1.png', operations: expect.objectContaining({ exposureEv: 0.5 }) }),
     ]));
+    const triage = JSON.parse(await readFile(join(fixRoot, 'triage.json'), 'utf8'));
+    expect(triage.rows).toEqual(expect.arrayContaining([
+      expect.objectContaining({ photo: 'white/a.png', status: 'completed' }),
+      expect.objectContaining({ photo: 'white/b.png', status: 'completed' }),
+      expect.objectContaining({ photo: 'white/c.png', status: 'review' }),
+      expect.objectContaining({ photo: 'studio/a.png', status: 'review' }),
+    ]));
+    expect(summary).toMatchObject({ unverifiedFolders: 1, needsReview: triage.counts.review });
 
     const invalid = join(root, 'invalid.json');
     await writeFile(invalid, JSON.stringify({ ...report, sets: {
@@ -167,6 +176,63 @@ it('uses the folder evidence rule in report, fix, and stale-approval target reco
     expect(setTarget.mock.results.map(result => result.value)).toContainEqual(
       expect.objectContaining({ exposure: null, exposureReason: TONE_KEPT_FOLDER_UNVERIFIED, images: 2 }),
     );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it('requires review for layout grades, hero or unknown withholds, and measurable output residuals', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'consistency-review-'));
+  const input = join(root, 'input'), report = join(root, 'report'), fix = join(root, 'fix');
+  const variants = ['retained.png', 'border.png', 'size.png', 'hero.png', 'unknown.png', 'residual.png', 'tone.png'];
+  vi.spyOn(PersistentPhotoWorker.prototype, 'request').mockImplementation(async work => {
+    const input = work as Parameters<typeof worker>[0];
+    const output = await worker(input);
+    const { result } = output;
+    if (result.grades && result.after) {
+      const caseName = basename(input.source);
+      if (caseName === 'retained.png') result.grades.background.applied = false;
+      if (caseName === 'border.png') result.grades.framing.applied = false;
+      if (caseName === 'size.png') result.grades.size.applied = false;
+      if (caseName === 'hero.png') result.withheld.push('Hero baseline clamped');
+      if (caseName === 'unknown.png') result.withheld.push('A new correction could not be applied');
+      if (caseName === 'residual.png') result.after.width -= 1;
+      if (caseName === 'tone.png') result.withheld.push('White balance unchanged: no neutral source or set reference');
+    }
+    return output;
+  });
+  try {
+    await mkdir(input);
+    for (const name of variants) await writeFile(join(input, name), encodeRgba8Png(photo(80)));
+    await reportCatalogue(input, report, policy);
+    await expect(fixCatalogue(join(report, 'report.json'), fix)).resolves.toMatchObject({
+      fixed: variants.length, partial: variants.length, needsReview: 6, toneKept: 1, skipped: 0,
+    });
+    const triage = JSON.parse(await readFile(join(fix, 'triage.json'), 'utf8'));
+    expect(triage.rows).toEqual(expect.arrayContaining(variants.map(photo =>
+      expect.objectContaining({ photo, status: photo === 'tone.png' ? 'completed' : 'review' }))));
+    const manifest = JSON.parse(await readFile(join(fix, 'manifest.json'), 'utf8'));
+    expect(manifest.rows).toContainEqual(expect.objectContaining({ path: 'residual.png', afterFlags: expect.arrayContaining([
+      expect.objectContaining({ metric: 'pixel-size' }),
+    ]) }));
+    expect(triage.rows).toContainEqual(expect.objectContaining({ photo: 'residual.png', reasons: expect.arrayContaining(['pixel-size']) }));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it('aborts when a hardware correction reports new clipping across the worker boundary', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'consistency-clipping-'));
+  const input = join(root, 'input'), report = join(root, 'report'), fix = join(root, 'fix');
+  const request = vi.spyOn(PersistentPhotoWorker.prototype, 'request')
+    .mockImplementation(work => worker(work as Parameters<typeof worker>[0]));
+  try {
+    await mkdir(input);
+    await writeFile(join(input, 'photo.png'), encodeRgba8Png(photo(80)));
+    await reportCatalogue(input, report, policy, 'product-groups', true);
+    request.mockRejectedValue(new Error('Hardware tone introduced clipping'));
+    await expect(fixCatalogue(join(report, 'report.json'), fix)).rejects.toThrow('Hardware tone introduced clipping');
+    await expect(readFile(join(fix, 'manifest.json'))).rejects.toMatchObject({ code: 'ENOENT' });
   } finally {
     await rm(root, { recursive: true, force: true });
   }
