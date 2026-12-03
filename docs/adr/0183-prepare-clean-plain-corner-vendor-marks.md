@@ -11,3 +11,5 @@ On the batch's $0 replay, released photos went from 1 to 56. Of the 58 cleaned r
 Revisit if a released photo shows a mark residue or a filled corner that covers product detail, or if the exclusion guard changes.
 
 See [the mark guard](../../scripts/catalogue/prepareMarkGuard.ts), [the prepare run](../../scripts/catalogue/run.ts) and [the exclusion guard](../../src/lib/automation/generalImage/methodLocalSubject.ts).
+
+See [ADR 0186](0186-catalogue-corner-vendor-logo-policy.md) for the owner's confirmation, downstream handling and batch scoring.
