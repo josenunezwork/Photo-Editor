@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { applySpotHealPatches, copySpotHealRegion, solveMarkedSpotHeal } from '@/lib/automation/generalImage/markedSpotHeal';
+
 import { findSpotHealSource, largestFittingHealDiameter, spotHealAutomaticSearchPlan, spotHealDabRect, spotHealSearchHasRoom, spotHealSearchRect, spotHealSourceRegionIsOpaque, SPOT_HEAL_AUTOMATIC_MAX_RADIUS, SPOT_HEAL_MAX_CANDIDATES } from './spotHeal';
 
 function image(width: number, height: number, fill: (x: number, y: number) => readonly [number, number, number, number]) {
@@ -183,4 +185,135 @@ it('keeps textured sources ahead of a smooth interior with an equally matching b
   expect(found).not.toBeNull();
   const i = (found!.y * 260 + found!.x) * 4;
   expect(Math.abs(pixels.data[i]! - pixels.data[i + 4]!)).toBe(20);
+});
+
+const ground = [175, 178, 182, 255] as const;
+const rail = [32, 34, 38, 255] as const;
+const redSpeck = [245, 40, 40, 255] as const;
+const shelfPoint = { x: 120, y: 120, radius: 14 };
+const seamPoint = { x: 120, y: 120, radius: 12 };
+
+function shelf(sibling = false) {
+  const truth = image(240, 240, (_x, y) => Math.abs(y - 120) <= 2 ? rail : ground);
+  const damaged = image(240, 240, (x, y) => {
+    if (Math.abs(x - 120) <= 3 && Math.abs(y - 120) <= 8) return [235, 235, 235, 255];
+    if (sibling && Math.hypot(x - 148, y - 120) <= 4) return redSpeck;
+    return Math.abs(y - 120) <= 2 ? rail : ground;
+  });
+  return { truth, damaged };
+}
+
+function verticalSeam() {
+  const column = (x: number): readonly [number, number, number, number] =>
+    x < 119 ? [182, 180, 174, 255] : x <= 120 ? [34, 36, 40, 255] : [156, 154, 148, 255];
+  return {
+    truth: image(240, 240, column),
+    damaged: image(240, 240, (x, y) => x >= 114 && x <= 125 && Math.abs(y - 120) <= 3
+      ? [242, 86, 58, 255] : column(x)),
+  };
+}
+
+function healDab(damaged: ReturnType<typeof image>, point: typeof shelfPoint) {
+  const { width, height, data } = damaged;
+  const result = solveMarkedSpotHeal({
+    size: { width, height },
+    points: [point],
+    coverageAt: () => 1,
+    readRegion: rect => copySpotHealRegion(data, width, rect),
+  });
+  expect(result.components[0]).toMatchObject({ status: 'changed', sourceCandidates: 128 });
+  if (!result.patches) throw new Error('The planted spot could not be healed');
+  const healed = Uint8Array.from(data);
+  applySpotHealPatches(healed, { x: 0, y: 0, w: width, h: height }, result.patches);
+  let outside = 0;
+  let alpha = 0;
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const i = (y * width + x) * 4;
+    if (healed[i + 3] !== data[i + 3]) alpha += 1;
+    if (Math.hypot(x - point.x, y - point.y) >= point.radius
+      && (healed[i] !== data[i] || healed[i + 1] !== data[i + 1] || healed[i + 2] !== data[i + 2])) outside += 1;
+  }
+  expect({ outside, alpha }).toEqual({ outside: 0, alpha: 0 });
+  return healed;
+}
+
+function mae(truth: ReturnType<typeof image>, healed: Uint8Array, included: (x: number, y: number) => boolean) {
+  let total = 0;
+  let count = 0;
+  for (let y = 0; y < truth.height; y += 1) for (let x = 0; x < truth.width; x += 1) {
+    if (!included(x, y)) continue;
+    const i = (y * truth.width + x) * 4;
+    for (let c = 0; c < 3; c += 1) total += Math.abs(healed[i + c]! - truth.data[i + c]!);
+    count += 3;
+  }
+  return total / count;
+}
+
+const inShelfBand = (x: number, y: number) => Math.abs(x - 120) <= 12 && Math.abs(y - 120) <= 2;
+
+describe('spot heal ring scoring', () => {
+  it('preserves a horizontal shelf rail across a vertical scratch', () => {
+    const { truth, damaged } = shelf();
+    expect(mae(truth, healDab(damaged, shelfPoint), inShelfBand)).toBeLessThanOrEqual(1);
+  });
+
+  it('keeps a two-pixel vertical seam aligned across a scratch', () => {
+    const { truth, damaged } = verticalSeam();
+    const healed = healDab(damaged, seamPoint);
+    expect(mae(truth, healed, (x, y) => Math.hypot(x - seamPoint.x, y - seamPoint.y) < seamPoint.radius))
+      .toBeLessThanOrEqual(3);
+  });
+
+  it('preserves the rail without copying a sibling speck 28 pixels away', () => {
+    const { truth, damaged } = shelf(true);
+    const healed = healDab(damaged, shelfPoint);
+    let copied = 0;
+    for (let y = 107; y <= 133; y += 1) for (let x = 107; x <= 133; x += 1) {
+      if (Math.hypot(x - 120, y - 120) >= shelfPoint.radius) continue;
+      const i = (y * truth.width + x) * 4;
+      if (Math.hypot(healed[i]! - redSpeck[0], healed[i + 1]! - redSpeck[1], healed[i + 2]! - redSpeck[2]) <= 40) copied += 1;
+    }
+    expect.soft(copied).toBe(0);
+    expect(mae(truth, healed, inShelfBand)).toBeLessThanOrEqual(1);
+  });
+
+  it('preserves a printed corner without bringing ground onto the outline', () => {
+    const point = { x: 117, y: 117, radius: 10 };
+    const green = [48, 148, 72, 255] as const;
+    const black = [20, 20, 22, 255] as const;
+    const corner = (x: number, y: number) => x < 114 || y < 114 ? green : x < 120 || y < 120 ? black : [205, 46, 42, 255] as const;
+    const truth = image(240, 240, corner);
+    const damaged = image(240, 240, (x, y) => Math.abs(x - point.x) <= 2 && Math.abs(y - point.y) <= 4
+      ? [235, 235, 235, 255] : corner(x, y));
+    const healed = healDab(damaged, point);
+    let groundOnOutline = 0;
+    for (let y = 108; y <= 126; y += 1) for (let x = 108; x <= 126; x += 1) {
+      if (corner(x, y) !== black || Math.hypot(x - point.x, y - point.y) >= point.radius) continue;
+      const i = (y * truth.width + x) * 4;
+      if (Math.hypot(healed[i]! - green[0], healed[i + 1]! - green[1], healed[i + 2]! - green[2]) <= 40) groundOnOutline += 1;
+    }
+    expect.soft(groundOnOutline).toBe(0);
+    expect(mae(truth, healed, (x, y) => Math.hypot(x - point.x, y - point.y) < point.radius))
+      .toBeLessThanOrEqual(30.472131147540985);
+  });
+
+  it('keeps the flat-field donor and healed bytes identical to main', () => {
+    const colour = [140, 145, 150, 255] as const;
+    const damaged = image(240, 240, (x, y) => Math.hypot(x - 120, y - 120) <= 4 ? [230, 230, 230, 255] : colour);
+    expect(findSpotHealSource(damaged, seamPoint, { radius: seamPoint.radius })).toEqual({ x: 145, y: 120, score: 0 });
+    expect(Buffer.compare(healDab(damaged, seamPoint), Uint8Array.from(image(240, 240, () => colour).data))).toBe(0);
+  });
+
+  it('reaches the new scoring terms on shelf and seam candidates', () => {
+    for (const { point, damaged } of [
+      { point: shelfPoint, damaged: shelf().damaged },
+      { point: seamPoint, damaged: verticalSeam().damaged },
+    ]) {
+      const stats = { isotropicGuardReached: 0, signedGradientReached: 0 };
+      const options = { radius: point.radius, stats };
+      expect(findSpotHealSource(damaged, point, options)).not.toBeNull();
+      expect.soft(stats.signedGradientReached).toBeGreaterThan(0);
+      if (point === shelfPoint) expect.soft(stats.isotropicGuardReached).toBeGreaterThan(0);
+    }
+  });
 });
