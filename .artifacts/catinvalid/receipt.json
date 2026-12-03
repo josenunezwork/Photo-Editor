@@ -1,0 +1,57 @@
+{
+  "sourceCommits": [
+    "32d547c2f",
+    "4b266b72a"
+  ],
+  "baseline": "bdaa4cb977f34e02ba90eeae20141ea9869e4f7e",
+  "status": "blocked-live-root-cause",
+  "liveImageSpendMicros": 0,
+  "checks": {
+    "typecheck": 0,
+    "typecheckScripts": 0,
+    "diagnosticTests": 128,
+    "controllerPanelTests": 177,
+    "runtimeWorkerFilesPassed": 206,
+    "runtimeWorkerTestsPassed": 2840,
+    "runtimeWorkerTestsSkipped": 5,
+    "packingPassed": 11,
+    "packingSkipped": 14,
+    "activeCaptureTestsPassed": 48,
+    "capturedSyntheticReplies": 35,
+    "privacyMutationCaught": true,
+    "baselinePrograms": 17,
+    "baselineTasks": 10,
+    "candidateParserCalls": 34,
+    "baselineByteIdentical": true
+  },
+  "browser": {
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "plannerCalls": 1,
+    "terminalReason": "invalid-proposal",
+    "recoveryText": "The model returned an edit plan the editor could not use.\n\nChange the Request\nDownload Diagnostic",
+    "keyboardAction": "Change the Request",
+    "errors": []
+  },
+  "addedModelCalls": 0,
+  "addedPackedWorkerBytes": 0,
+  "live": {
+    "tasks": [
+      "K01",
+      "K02"
+    ],
+    "budgetMicros": 1000000,
+    "perEditCeilingMicros": 500000,
+    "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/catinvalid/catinvalid-live1",
+    "submitted": false
+  },
+  "notVerified": [
+    "catalogue root cause",
+    "live drafts",
+    "1:1 visual verdicts",
+    "52-case rendering replay",
+    "held-out qualification"
+  ]
+}
