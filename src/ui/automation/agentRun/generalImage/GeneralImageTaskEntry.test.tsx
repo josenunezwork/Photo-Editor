@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { useEffect } from 'react';
+import type { GeneralImageTaskHostProps } from './GeneralImageTaskHost';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
@@ -30,14 +32,17 @@ function setConnection(state: EngineConnection) {
   for (const listener of connection.listeners) listener();
 }
 
+const hostMounts = vi.hoisted(() => ({ count: 0 }));
 vi.mock('./GeneralImageTaskHost', () => ({
-  GeneralImageTaskHost: ({ initialGoal, express, autoStartLocalUpscale, revealAddress, confirmFromAsk, reviewBeforeSend, onClose, onComplete }: { initialGoal: string; express?: boolean; autoStartLocalUpscale?: boolean; revealAddress?: boolean; confirmFromAsk?: boolean; reviewBeforeSend?: boolean; onClose: () => void; onComplete?: (result: GeneralImageTaskCompletion) => void }) =>
-    <div data-testid="task-host" data-express={String(!!express)} data-local-upscale={String(!!autoStartLocalUpscale)} data-reveal-address={String(!!revealAddress)} data-confirm={String(!!confirmFromAsk)} data-review-before-send={String(!!reviewBeforeSend)}><section tabIndex={-1} data-general-image-send-card={confirmFromAsk ? 'true' : undefined}><textarea defaultValue={initialGoal} /></section><button type="button" onClick={onClose}>close</button><button type="button" onClick={() => onComplete?.({ outcome: 'discarded' })}>discard</button><button type="button" onClick={() => {
+  GeneralImageTaskHost: ({ initialGoal, express, autoStartLocalUpscale, revealAddress, confirmFromAsk, reviewBeforeSend, onClose, onComplete, continueGoal, onContinueDeclined }: GeneralImageTaskHostProps) => {
+    useEffect(() => { hostMounts.count++; }, []);
+    return <div data-testid="task-host" data-continue-goal={continueGoal ? JSON.stringify(continueGoal) : ''} data-express={String(!!express)} data-local-upscale={String(!!autoStartLocalUpscale)} data-reveal-address={String(!!revealAddress)} data-confirm={String(!!confirmFromAsk)} data-review-before-send={String(!!reviewBeforeSend)}><section tabIndex={-1} data-general-image-send-card={confirmFromAsk ? 'true' : undefined}><textarea defaultValue={initialGoal} /></section><button type="button" onClick={onClose}>close</button><button type="button" onClick={() => onContinueDeclined?.('Declined goal')}>decline-continue</button><button type="button" onClick={() => onComplete?.({ outcome: 'discarded' })}>discard</button><button type="button" onClick={() => {
       const history = useEditorStore.getState().history;
       const before = { undo: [...history.undoStack], redo: [...history.redoStack] };
       useEditorStore.getState().addLayer({ name: 'Engine result' });
-      onComplete?.({ outcome: 'kept', before, layerId: useEditorStore.getState().activeLayerId! });
-    }}>keep</button></div>,
+      onComplete?.({ outcome: 'kept', before, layerId: useEditorStore.getState().activeLayerId!, ...(autoStartLocalUpscale ? { upscale: true } : {}) });
+    }}>keep</button></div>;
+  },
 }));
 
 const setup = { pairingAddress: 'pair', sharePreviews: true, maxModelCostMicros: 900_000, pace: 'until-accepted' as const, allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null };
@@ -45,6 +50,8 @@ const base = { initialGoal: 'Draft words', actions: null, projectId: null, proje
 
 afterEach(() => {
   cleanup();
+  hostMounts.count = 0;
+  useEditorStore.getState().clearHistory();
   generalImageSessionSetup.clear();
   setConnection({ phase: 'checking', worker: null });
   connection.connect.mockReset();
@@ -312,4 +319,75 @@ it('does not contact or warm a remembered engine while Ask is open without an en
     expect(fetcher).not.toHaveBeenCalled();
     expect(capture).not.toHaveBeenCalled();
   } finally { vi.unstubAllGlobals(); }
+});
+
+
+describe('kept request continuation', () => {
+  const goal = 'Make the logo smaller';
+  it.each([true, false])('reuses the same Host once, with remembered setup: %s', async remembered => {
+    act(() => { useEditorStore.setState({ document: createBlankDocument(8, 8, 'Photo') }); generalImageSessionSetup.set(setup); });
+    const openRequest = { id: 1, goal: 'Replace the logo' };
+    const onOpenChange = vi.fn();
+    const props = { ...base, openRequest, onOpenChange };
+    const { rerender } = render(<GeneralImageTaskEntry {...props} />);
+    const host = await screen.findByTestId('task-host');
+    fireEvent.click(screen.getByRole('button', { name: 'keep' }));
+    if (!remembered) act(() => generalImageSessionSetup.clear());
+    const continueRequest = { id: 1, goal };
+    rerender(<GeneralImageTaskEntry {...props} continueRequest={continueRequest} />);
+    expect(screen.getByTestId('task-host')).toBe(host);
+    expect(host.closest('[hidden]')).toBeNull();
+    expect(host.dataset.continueGoal).toBe(JSON.stringify({ id: 1, goal, send: remembered }));
+    expect(host.querySelector('textarea')!.value).toBe(openRequest.goal);
+    expect(hostMounts.count).toBe(1);
+    expect(onOpenChange).toHaveBeenLastCalledWith(true);
+    onOpenChange.mockClear();
+    rerender(<GeneralImageTaskEntry {...props} continueRequest={{ ...continueRequest }} />);
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(hostMounts.count).toBe(1);
+  });
+
+  it.each(['unavailable', 'scope', 'upscale', 'localFrame'] as const)('opens a fresh request for %s', async variant => {
+    act(() => { useEditorStore.setState({ document: createBlankDocument(8, 8, 'Photo') }); generalImageSessionSetup.set(setup); });
+    const localFrameCapture = { binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, asset: { id: 'source', name: 'Photo', role: 'source' as const, width: 1, height: 1, rgbaBase64: 'AAAAAA==' } };
+    const openRequest = { id: 1, goal: 'Replace the logo', ...(variant === 'upscale' ? { localUpscale: true as const } : {}), ...(variant === 'localFrame' ? { localFrameCapture } : {}) };
+    const props = { ...base, openRequest, projectId: 'alpha' };
+    const { rerender } = render(<GeneralImageTaskEntry {...props} />);
+    await screen.findByTestId('task-host');
+    fireEvent.click(screen.getByRole('button', { name: 'keep' }));
+    if (variant === 'unavailable') act(() => useEditorStore.getState().addLayer({ name: 'Manual' }));
+    rerender(<GeneralImageTaskEntry {...props} projectId={variant === 'scope' ? 'beta' : 'alpha'} continueRequest={{ id: 1, goal }} />);
+    await waitFor(() => expect(hostMounts.count).toBe(2));
+    const host = screen.getByTestId('task-host');
+    expect(host.dataset.continueGoal).toBe('');
+    expect(host.querySelector('textarea')!.value).toBe(goal);
+  });
+
+  it('holds continuation behind reconnect', async () => {
+    act(() => { useEditorStore.setState({ document: createBlankDocument(8, 8, 'Photo') }); generalImageSessionSetup.set(setup); });
+    const props = { ...base, openRequest: { id: 1, goal: 'Replace the logo' } };
+    const { rerender } = render(<GeneralImageTaskEntry {...props} />);
+    const host = await screen.findByTestId('task-host');
+    fireEvent.click(screen.getByRole('button', { name: 'keep' }));
+    act(() => setConnection({ phase: 'interrupted', worker: null, needsReconnect: true }));
+    rerender(<GeneralImageTaskEntry {...props} continueRequest={{ id: 1, goal }} />);
+    expect(host.closest('[hidden]')).not.toBeNull();
+    expect(host.dataset.continueGoal).toBe('');
+    expect(screen.getByText(SETUP_COPY.requestQuote(goal))).toBeTruthy();
+    expect(hostMounts.count).toBe(1);
+  });
+
+  it('replaces the visible Host when continuation is declined', async () => {
+    act(() => { useEditorStore.setState({ document: createBlankDocument(8, 8, 'Photo') }); generalImageSessionSetup.set(setup); });
+    const props = { ...base, openRequest: { id: 1, goal: 'Replace the logo' } };
+    const { rerender } = render(<GeneralImageTaskEntry {...props} />);
+    await screen.findByTestId('task-host');
+    fireEvent.click(screen.getByRole('button', { name: 'keep' }));
+    rerender(<GeneralImageTaskEntry {...props} continueRequest={{ id: 1, goal }} />);
+    fireEvent.click(screen.getByRole('button', { name: 'decline-continue' }));
+    await waitFor(() => expect(hostMounts.count).toBe(2));
+    const host = screen.getByTestId('task-host');
+    expect(host.dataset.continueGoal).toBe('');
+    expect(host.querySelector('textarea')!.value).toBe('Declined goal');
+  });
 });

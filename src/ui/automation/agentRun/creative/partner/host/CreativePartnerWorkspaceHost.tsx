@@ -491,6 +491,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const [connectionGoal, setConnectionGoal] = useState<string | null>(null);
   useEffect(() => {
     setEngineSetupRequest(0);
+    setEngineKeepState(null);
+    setEngineContinueRequest(null);
     setConnectionGoal(null);
     if (!generalImageTasksAvailable || generalImageConnection.get().phase !== 'connected') {
       setGeneralImageOpen(false);
@@ -500,6 +502,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const [engineRequest, setEngineRequest] = useState<Readonly<{ id: number; goal: string }> | null>(null);
   // The words Ask's engine reply carries into the engine's ordinary (non-express) panel; a new id opens it again.
   const [engineOpenRequest, setEngineOpenRequest] = useState<Readonly<{ id: number; goal: string; localUpscale?: true; localFrameCapture?: GeneralImageCapture }> | null>(null);
+  const [engineContinueRequest, setEngineContinueRequest] = useState<Readonly<{ id: number; goal: string }> | null>(null);
+  const [engineKeepState, setEngineKeepState] = useState<Readonly<{ continuable: boolean }> | null>(null);
   const localFrameAttempt = useRef<AbortController | null>(null);
   useEffect(() => () => localFrameAttempt.current?.abort(), []);
   const [seriesRuntime, setSeriesRuntime] = useState<CreativePartnerSeriesRuntimeV1 | null>(null);
@@ -1075,6 +1079,12 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   );
   // MAGIC1 A1 item 3: Undo beside "Kept." is the editor's own Undo of the one command the Keep added (MAGIC1 E4's hook).
   const keptUndo = useGeneralImageKeptUndo(conversation.keptUndo);
+  const liveEngineKeep = engineKeepState?.continuable === true && keptUndo.available;
+  const engineKeepAdmitted = engineKeepState !== null && keptUndo.available;
+  const askKeptUndoAvailable = keptUndo.available && !engineKeepAdmitted;
+  useEffect(() => {
+    if (!keptUndo.available && engineKeepState !== null) setEngineKeepState(null);
+  }, [keptUndo.available, engineKeepState]);
   // After that Undo, Ask continues from the restored photo (Continue From This Photo's own admission) and says so.
   const [undone, setUndone] = useState(false);
   const undoHistory = useEditorStore(state => state.history);
@@ -1166,7 +1176,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (!live || !keptUndo.available) return false;
     if (live.refersToKeep?.(text)) return true;
     const currentView = live.client.getView();
-    return (currentView.brief === null || currentView.publication === 'committed')
+    return (currentView.brief === null || currentView.publication === 'committed' || engineKeepAdmitted)
       && currentView.currentDraft === null
       && creativeAssignmentFollowUpV1(text)?.kind === 'undo';
   };
@@ -1294,6 +1304,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       if (submitted) setMessages(current => retainAskReply(current, COPY.actionFailed, false));
     };
     let outcome: ReturnType<typeof keptUndo.undoOutcome> | null = null;
+    setEngineKeepState(null);
     try { outcome = keptUndo.undoOutcome(); } catch { /* reported below */ }
     if (submitted) {
       consumeSubmittedKeepUndoWords(submitted.input, submitted.generation);
@@ -1745,12 +1756,13 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       return { code: 'accepted' as const };
     }
     const dispatchUsualRequest = () => {
-      if (generalImageTasksAvailable && input.type === 'submit' && view?.brief === null && !generalImageOpen && (generalImageSessionSetup.get() !== null || generalImageSessionSetup.getOffer() !== null)
+      if (generalImageTasksAvailable && input.type === 'submit' && (view?.brief === null || liveEngineKeep && view?.currentDraft === null) && !generalImageOpen && (liveEngineKeep || generalImageSessionSetup.get() !== null || generalImageSessionSetup.getOffer() !== null)
         // The engine keeps the photo's size, so an extension would be paid for and then refused; Ask answers it on the device.
         && !onDeviceServes(input.text) && imageEngineFallbackKind(input.text) !== 'extension'
         // Retouch starts on the device. The optional engine gets its own explicit send review.
         && !readRetouchRemoveTarget(input.text)) {
-        if (generalImageSessionSetup.get()) setEngineRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: input.text }));
+        if (liveEngineKeep) setEngineContinueRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: input.text }));
+        else if (generalImageSessionSetup.get()) setEngineRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: input.text }));
         else setEngineOpenRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: input.text }));
         changeDraft({ text: '', context: null });
         return;
@@ -2079,6 +2091,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         }
         // History may have trimmed an earlier Keep while publishing this one.
         const restorable = askKeepInHistory(undoStack.slice(0, -1)) ? null : live.peekRestorableKeep?.() ?? null;
+        setEngineKeepState(null);
         keptUndo.admitCommand(outcome.historyCommand, keptDocument.activeLayerId, { restorable, requests: keptRequests });
       } else {
         keptUndo.retire();
@@ -2181,7 +2194,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         onKeep={async review => { await keepPhotoDraft(review); }}
         onApplyToOtherPhotos={setLook && askSetLook.receipt === currentDocumentRevision ? askSetLook.open : undefined}
         photo={photoPorts}
-        keptUndo={keptUndo.available || undone ? { available: keptUndo.available, undone, onUndo: () => { undoKeep(true); } } : null} presentation={presentation} activeBody={generalImageOpen ? 'conversation' : body} onBodyChange={navigateBody} taskWorkspaceActive={generalImageOpen}
+        keptUndo={askKeptUndoAvailable || undone ? { available: askKeptUndoAvailable, undone, onUndo: () => { undoKeep(true); } } : null} presentation={presentation} activeBody={generalImageOpen ? 'conversation' : body} onBodyChange={navigateBody} taskWorkspaceActive={generalImageOpen}
         hideEditorPanels={hubOpen && projectScopeId !== null}
         onShowEditorPanels={() => {
           if (!useAgentWorkspaceStore.getState().sharedRowAvailable) draftReplacement.retireReview();
@@ -2229,9 +2242,11 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           engineStatus: generalImageTasksAvailable && !engineNeedsReconnect && !(generalImageOpen && localUpscaleOpen) && (engineSetupRequest === 0 || generalImageOpen) ? <GeneralImageConnectionStatus compact={generalImageOpen} setupRequest={engineSetupRequest} active={active} working={connection.working === true} onConnected={() => { if (connectionGoal !== null || engineWordsPending) openEngine(connectionGoal ?? draft.text); }} /> : null,
           engineEstimate: generalImageTasksAvailable && !engineNeedsReconnect && !(generalImageOpen && localUpscaleOpen) && connection.phase === 'connected' && (estimate.minutes !== null || estimate.costMicros !== null) && (engineWordsPending || draft.text.trim().length === 0) ? <div data-engine-estimate="true" className="text-[11px] leading-4 text-secondary"><span className="inline-block rounded-full border border-border px-2 py-1">{ENGINE_CONNECTION_COPY.estimate(estimate.minutes, engineSetup?.allowImageServices ? null : estimate.costMicros)}</span>{engineSetup && estimate.costMicros !== null && estimate.costMicros > engineSetup.maxModelCostMicros + engineSetup.maxImageCostMicros ? <p>{ENGINE_CONNECTION_COPY.exceeds}</p> : null}</div> : null,
           selectedAreaAction: session ? <AskSelectedAreaAction session={session} isCurrent={() => sessionRef.current === session} onInput={onInput} /> : null, workspaceSwitch: <>{!generalImageTasksAvailable && import.meta.env.DEV ? <p data-general-image-engine="absent" className="mb-3 border-b border-border pb-3 text-[12px] leading-5 text-secondary">{COPY.engineAbsent}</p> : null}{generalImageTasksAvailable ? <GeneralImageTaskEntry onKept={result => {
-            if (result.upscale) keptUndo.admit(result.before, result.layerId);
+            const admitted = keptUndo.admit(result.before, result.layerId);
+            setEngineKeepState(admitted ? { continuable: !result.upscale } : null);
+            setUndone(false);
             changeDraft({ text: '', context: null });
-          }} renderQuickVersion={renderQuickVersion} initialGoal={connectionGoal ?? draft.text} expressRequest={engineRequest} openRequest={engineOpenRequest} actions={actions} projectId={consumedProjectId && libraryProjects.some(project => project.id === consumedProjectId && project.deletedAt === undefined) ? consumedProjectId : null} projects={libraryProjects.map(({ id, name, createdAt }) => ({ id, name, createdAt }))} onOpenChange={changeGeneralImageOpen} onTryOnDevice={goalText => { setGeneralImageOpen(false); setBody('conversation'); changeDraft({ text: goalText, context: sessionRef.current?.client.getView().inputContext ?? null }); window.requestAnimationFrame(() => composerRef.current?.focus()); }} /> : null}</>, context: session ? <>{pendingContext && <section className="space-y-2 rounded border border-border p-3">
+          }} renderQuickVersion={renderQuickVersion} initialGoal={connectionGoal ?? draft.text} continueRequest={engineContinueRequest} expressRequest={engineRequest} openRequest={engineOpenRequest} actions={actions} projectId={consumedProjectId && libraryProjects.some(project => project.id === consumedProjectId && project.deletedAt === undefined) ? consumedProjectId : null} projects={libraryProjects.map(({ id, name, createdAt }) => ({ id, name, createdAt }))} onOpenChange={changeGeneralImageOpen} onTryOnDevice={goalText => { setGeneralImageOpen(false); setBody('conversation'); changeDraft({ text: goalText, context: sessionRef.current?.client.getView().inputContext ?? null }); window.requestAnimationFrame(() => composerRef.current?.focus()); }} /> : null}</>, context: session ? <>{pendingContext && <section className="space-y-2 rounded border border-border p-3">
           <p className="text-[12px] text-secondary">{assignmentOccupied ? COPY.contextQueued : COPY.contextReady}</p>
           <button type="button" className={ASK_CONTROL_CLASS} disabled={assignmentOccupied} onClick={() => {
             const claimed = claimProjectContextHandoffV1(pendingContext.id); if (claimed) setContextHandoff(claimed);
