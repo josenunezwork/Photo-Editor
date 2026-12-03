@@ -16,13 +16,15 @@ import { applyExteriorRingGrain } from '@/lib/automation/generalImage/detailTran
 import { applyLayerBlend, createLayerRenderCache, executeLayerProgram } from '@/lib/automation/generalImage/layerProgramRunner';
 import type { Layer, LayerProgram, PartAtlas, PixelRect, Raster, ResolvedMatte, RgbCrop } from '@/lib/automation/generalImage/layerProgramTypes';
 import { decontaminateMatteRim } from '@/lib/automation/generalImage/matteEdge';
-import { computeRing } from '@/lib/automation/generalImage/matteExpr';
+import { computeRing, matteWriteScope } from '@/lib/automation/generalImage/matteExpr';
+import { protectedMarkWriteScope } from '@/lib/automation/generalImage/matteWriteScope';
 import { canExecuteNativeRoi, replayNativeRoi, retainNativeRoi } from '@/lib/automation/generalImage/nativeRoiExecution';
 import { detectNeutralOverlayStrokes } from '@/lib/automation/generalImage/neutralOverlayGrounding';
 import { completeOverlayStrokes } from '@/lib/automation/generalImage/overlayStrokeFootprint';
 import { bracketDiamond, bracketSlotOrder } from '@/lib/automation/generalImage/perceptualBracket';
 import { computePhotoPhysicsProfile, photoGradientTolerance } from '@/lib/automation/generalImage/photoPhysicsProfile';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { buildTier0SceneModel } from '@/lib/automation/generalImage/sceneModel';
 import { screenedPoissonBlend } from '@/lib/automation/generalImage/screenedPoissonBlend';
 import { executeMarkReplaceSandwich } from '@/lib/automation/generalImage/sources/assetSource';
 import { proposeLayerCandidates, runLayerCompetition } from '@/lib/automation/generalImage/sources/compete';
@@ -844,6 +846,56 @@ export async function measureAskMarkReplaceReachability(): Promise<AskMarkReplac
   };
 }
 
+async function measureFloorScopedScuffCensus() {
+  const size = { width: 200, height: 200 };
+  const roi = { x: 0, y: 0, ...size };
+  function detection(x: number, y: number, width: number, height: number) {
+    const alpha = new Uint8Array(size.width * size.height);
+    for (let row = y; row < y + height; row++) {
+      alpha.fill(255, row * size.width + x, row * size.width + x + width);
+    }
+    return { ...size, alpha, score: 0.95, scoreKind: 'detector-confidence' as const };
+  }
+  const scuffs = [detection(30, 140, 24, 16), detection(120, 150, 24, 16)];
+  const masks = new Map([
+    ['floor fixture', [detection(10, 120, 180, 75)]],
+    ['product fixture', [detection(52, 10, 52, 145)]],
+    ['floor scuff', scuffs],
+    ['door tag', [detection(54, 140, 24, 15)]],
+  ]);
+  const raster = makeRaster(size.width, size.height, () => [120, 123, 128, 255]);
+  const model = buildTier0SceneModel({
+    pixels: encodeGeneralImagePixels(size.width, size.height, raster.data)!,
+    nativeSize: size,
+    documentRevision: 'floor-scuff-census',
+    tools: { segmentText: async noun => masks.get(noun) ?? [] },
+  })!;
+  for (const kind of ['floor', 'product'] as const) {
+    const name = `${kind}-fixture`;
+    await model.groundPartQuery(name, { kind: 'find', noun: `${kind} fixture`, count: 'one' });
+    const part = model.getPart(name);
+    if (!part) throw new Error(`Missing ${kind} census fixture.`);
+    model.registerPart({ ...part, kind });
+  }
+  const where = { part: 'floor-scuff' };
+  const sibling = { part: 'door-tag' };
+  await model.groundPartQuery(where.part, { kind: 'find', noun: 'floor scuff', count: 'all', within: { part: 'floor-fixture' } });
+  await model.groundPartQuery(sibling.part, { kind: 'find', noun: 'door tag', count: 'one', within: { part: 'product-fixture' } });
+  const floorPrimaryKind = model.getPart(where.part)?.kind;
+  const floorInstanceKinds = scuffs.map((_, index) => model.getPart(`${where.part}:${index}`)?.kind);
+  const siblingKind = model.getPart(sibling.part)?.kind;
+  const atlas = model.toPartAtlas();
+  const scoped = matteWriteScope(where, atlas)?.('working', roi);
+  const protectedWrites = protectedMarkWriteScope(where, atlas)?.('working', roi);
+  const tag = atlas.getMask(sibling, 'working');
+  const siblingProtected = Boolean(tag?.some((value, i) => value && scoped?.[i])
+    && protectedWrites && !tag.some((value, i) => value && protectedWrites[i])
+    && scuffs.every(({ alpha }) => alpha.some((value, i) => value && scoped?.[i] && protectedWrites[i])));
+  const allowed = floorPrimaryKind === 'custom' && floorInstanceKinds.every(kind => kind === 'custom')
+    && siblingKind === 'product-subpart' && siblingProtected;
+  return { allowed, detail: { floorPrimaryKind, floorInstanceKinds, siblingKind, siblingProtected } };
+}
+
 export const coreFlowCensusCases: readonly Wave4CensusCase[] = [
   {
     id: 'coreflow/all-guards-oracle',
@@ -873,5 +925,11 @@ export const coreFlowCensusCases: readonly Wave4CensusCase[] = [
       const reachability = await measureAskMarkReplaceReachability();
       return { allowed: reachability.reached > 0, detail: reachability };
     },
+  },
+  {
+    id: 'coreflow/floor-scoped-scuff-custom-kind',
+    bank: 'oracle',
+    expected: true,
+    run: measureFloorScopedScuffCensus,
   },
 ];
