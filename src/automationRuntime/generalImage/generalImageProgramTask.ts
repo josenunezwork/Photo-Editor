@@ -2062,6 +2062,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         },
         goal: ports.view().goal,
         scene: activeSession.scene,
+        sceneModel: activeSession.sceneModel,
         atlas: activeSession.atlas,
         cache: activeSession.cache,
         pace: ports.view().pace,
