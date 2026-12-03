@@ -104,17 +104,17 @@ async function fixture(mode?: Parameters<typeof createFixture>[0]) {
 }
 it('(a) dispatches exactly one paid union after overlapping sibling removals', async () => {
   const f = await fixture();
-  expect(f.dispatch, JSON.stringify({status: f.result.status, reason: "reason" in f.result ? f.result.reason : null, program: f.result.program, admission: f.admission.mock.calls})).toHaveBeenCalledTimes(1);
+  expect(f.dispatch, JSON.stringify({status: f.result.status, reason: 'reason' in f.result ? f.result.reason : null, program: f.result.program, admission: f.admission.mock.calls})).toHaveBeenCalledTimes(1);
   expect(f.scope).toBeDefined();
   expect(f.result.status).toBe('completed');
   if (f.result.status !== 'completed') throw new Error('Expected completed');
-  expect(f.result.program.pre.filter(layer => layer.kind === "patch" && "generative" in layer.source)).toHaveLength(1);
+  expect(f.result.program.pre.filter(layer => layer.kind === 'patch' && 'generative' in layer.source)).toHaveLength(1);
   expect(f.result.program.pre.at(-1)!.where).toEqual({ union: [{ part: 's1' }, { part: 's2' }, { part: 's3' }] });
   expect(f.result.execution.raster.data[(35 * 96 + 40) * 4]).toBe(135);
 });
 it('(b) keeps protected detail and all outside-alpha pixels identical to the local draft at preview and Keep', async () => {
   const f = await fixture('detail');
-  expect(f.dispatch, JSON.stringify({status: f.result.status, reason: "reason" in f.result ? f.result.reason : null, program: f.result.program, admission: f.admission.mock.calls})).toHaveBeenCalledTimes(1);
+  expect(f.dispatch, JSON.stringify({status: f.result.status, reason: 'reason' in f.result ? f.result.reason : null, program: f.result.program, admission: f.admission.mock.calls})).toHaveBeenCalledTimes(1);
   if (f.result.status !== 'completed' || !f.local || !f.scope) throw new Error('Expected paid and local results');
   const alpha = new Uint8Array(96 * 96);
   for (let y = 0; y < f.scope.roi.height; y++) for (let x = 0; x < f.scope.roi.width; x++) alpha[(y + f.scope.roi.y) * 96 + x + f.scope.roi.x] = f.scope.alpha[y * f.scope.roi.width + x]!;

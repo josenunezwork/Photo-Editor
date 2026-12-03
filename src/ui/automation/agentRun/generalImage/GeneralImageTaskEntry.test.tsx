@@ -7,7 +7,6 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from './generalImageCanvasResultCopy';
-import type { GeneralImageTaskCompletion } from './generalImageTaskCompletion';
 import { GeneralImageTaskEntry } from './GeneralImageTaskEntry';
 import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy';

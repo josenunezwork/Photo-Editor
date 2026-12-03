@@ -10,7 +10,7 @@ import type {
   Source,
 } from './layerProgramTypes';
 import { markCollarProtectedParts } from './markCollarRepair';
-import { matteWriteScope, projectWriteScope } from './matteExpr';
+import { projectWriteScope } from './matteExpr';
 import { layerWriteScope, paidMarkWriteScope, protectedMarkWriteScope, reliableEdgeProtectedMask } from './matteWriteScope';
 
 interface SyntheticPart {
