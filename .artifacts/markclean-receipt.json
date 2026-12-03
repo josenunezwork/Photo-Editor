@@ -1,0 +1,70 @@
+{
+ "schema": "markclean-gate-v1",
+ "status": "passed",
+ "route": "catalogue:prepare --local-only (default prepare route; no provider route exists)",
+ "inputs": {
+  "spec": ".tmp/markclean-gate/inputs/spec-1000-mark.json (copied from cx-dbatch)",
+  "photos": 97,
+  "manifest": "~/.gimpshop-tools/paid-receipts/dbatch/receipts/batch-manifest.json"
+ },
+ "summary": {
+  "providerRequests": 0,
+  "providerSpend": 0,
+  "releasedMain": 1,
+  "releasedBranch": 56,
+  "refusedTouched": 15,
+  "refusedNotPlain": 3,
+  "refusedHeld": 18,
+  "otherMarkOutcomes": 0,
+  "overlayRows": 16,
+  "overlayReleased": 0,
+  "cleanedRows": 58,
+  "cleanedReleased": 55,
+  "cleanedMarkOnly": 22,
+  "cleanedMarkOnlyReleased": 22,
+  "cleanedHeldReasons": [
+   {
+    "source": "mailboxes-rural-posts/41-spreader-5-wide-with-2-supporting-arms-for-rural-mailboxes-a.jpg",
+    "mainBlocking": "vendor-mark-present; segmentation:fail; qualification:coverage(encodedRatio=1.099,sourceRatio=0.797,spanRatio=0.999); qualification:framing(segmentation=subject-matte-needs-check,fill=0.850,centreOffset=0.000,sourceBorder=0.000,outputClipped=0)",
+    "branchBlocking": "qualification:coverage(encodedRatio=1.081,sourceRatio=0.817,spanRatio=0.997)"
+   },
+   {
+    "source": "lockers-60000-standard/06-66016TN-A_f.jpg",
+    "mainBlocking": "vendor-mark-present; qualification:coverage(encodedRatio=1.057,sourceRatio=0.609,spanRatio=0.998)",
+    "branchBlocking": "qualification:coverage(encodedRatio=1.037,sourceRatio=0.603,spanRatio=0.997)"
+   },
+   {
+    "source": "lockers-cellphone/46-CustomCellPhoneLockers.jpg",
+    "mainBlocking": "vendor-mark-present; segmentation:fail; qualification:framing(segmentation=subject-matte-needs-check,fill=0.850,centreOffset=0.000,sourceBorder=0.000,outputClipped=0)",
+    "branchBlocking": "segmentation:fail; qualification:framing(segmentation=subject-matte-needs-check,fill=0.852,centreOffset=0.000,sourceBorder=0.000,outputClipped=0)"
+   }
+  ],
+  "outsideMaskPixels": 0,
+  "cleanedChecked": 58,
+  "assetsUnchanged": 97,
+  "rowShaBound": 97,
+  "reinspectedOutputs": 56,
+  "reinspectVendorFindings": 0,
+  "noMarkRowsOutputChanged": 0,
+  "newlyHeld": 0,
+  "cutoutHitsCleaned": 58,
+  "cutoutHitsUncleaned": 39,
+  "uncleanedRows": 39
+ },
+ "refusalsIncludingOverlayRowsGuardOnly": {
+  "touchedProduct": 17,
+  "notOnPlain": 4,
+  "note": "15+3 among rows offered to the guard; the 14 overlay+mark rows are never offered, and the guard alone refuses 2 touched + 1 not-on-plain of them"
+ },
+ "reinspection": "56/56 released outputs: 0 learned, 0 overlay, 0 non-bottom-right findings; the single bottom-right detached box is identical in all 56 (820,934,160,46) = the shop presentation mark plate",
+ "cropSheets": {
+  "dir": "~/.gimpshop-tools/paid-receipts/markclean/crops",
+  "counts": {
+   "released": 14,
+   "refused": 4,
+   "cleanedHeld": 3
+  }
+ },
+ "ablationTable": "~/.gimpshop-tools/paid-receipts/markclean/ablation.md",
+ "providerSpend": 0
+}
