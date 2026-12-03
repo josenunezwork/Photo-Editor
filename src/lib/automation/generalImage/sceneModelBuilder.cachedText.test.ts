@@ -49,8 +49,9 @@ describe('cached text query kind', () => {
     expect(scene.getPart('label')?.parentName).toBeUndefined();
   });
 
-  it.each(['text', 'word', 'lettering', 'overlay', 'watermark', 'stamp', 'logo', 'sticker', 'label ink'])
-  ('retains a cached text match for an explicit %s query', async mark => {
+  it.each([
+    'text', 'word', 'lettering', 'overlay', 'watermark', 'stamp', 'logo', 'sticker', 'label ink',
+  ])('retains a cached text match for an explicit %s query', async mark => {
     const { scene, matcher } = await cachedTextScene();
     const result = await scene.groundPartQuery('mark', { kind: 'find', noun: `${mark} and its shadow`, count: 'one' });
     expect(matcher).toHaveBeenCalled();
