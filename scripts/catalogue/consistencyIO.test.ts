@@ -10,6 +10,7 @@ import { TONE_KEPT_FOLDER_UNVERIFIED } from '@/lib/marketplace/toneMatch';
 import { decodeSource } from '../marketplaceBatch/decode';
 import { PersistentPhotoWorker } from './batchSupervisor';
 import * as consistency from './consistency';
+import * as toneMatch from './toneMatch';
 import { fixCatalogue, reportCatalogue, worker } from './consistencyIO';
 
 const browser = vi.hoisted(() => ({ origin: '', close: vi.fn() }));
@@ -236,4 +237,35 @@ it('aborts when a hardware correction reports new clipping across the worker bou
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+
+it('requires mark review before the hardware-tone early return', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'consistency-mark-review-'));
+  const input = join(root, 'input'), report = join(root, 'report');
+  const originalPlan = toneMatch.planAnchorToneMatch;
+  vi.spyOn(toneMatch, 'planAnchorToneMatch').mockImplementation((...args) => {
+    const plan = originalPlan(...args);
+    for (const adjustment of plan.adjustments.values()) { adjustment.abstainReason = null; adjustment.conflictFlags = []; }
+    return plan;
+  });
+  const reasons = ['vendor mark touches product: kept in frame for review',
+    ...['does-not-fit', 'overlaps-product', 'full-frame-resample'].map(reason => 'vendor mark cannot stay at source scale: ' + reason)];
+  const request = vi.spyOn(PersistentPhotoWorker.prototype, 'request')
+    .mockImplementation(work => worker(work as Parameters<typeof worker>[0]));
+  try {
+    await mkdir(input);
+    await writeFile(join(input, 'photo.png'), encodeRgba8Png(photo(80)));
+    await reportCatalogue(input, report, policy, 'product-groups', true);
+    for (const [i, reason] of reasons.entries()) {
+      request.mockImplementation(async work => {
+        const result = await worker(work as Parameters<typeof worker>[0]);
+        result.result.withheld = [reason];
+        return result;
+      });
+      const out = join(root, 'fix-' + i);
+      expect.soft((await fixCatalogue(join(report, 'report.json'), out)).needsReview).toBe(1);
+      expect.soft(JSON.parse(await readFile(join(out, 'triage.json'), 'utf8')).rows[0].status).toBe('review');
+    }
+  } finally { await rm(root, { recursive: true, force: true }); }
 });

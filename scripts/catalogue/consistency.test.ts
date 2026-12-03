@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { describe, expect, it } from 'vitest';
 import type { DecodedSource } from '../marketplaceBatch/decode';
 import { SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
@@ -277,4 +279,64 @@ describe('catalogue source consistency and correction', () => {
     expect([...result.image!.rgba.slice(0, 4)]).toEqual([255, 255, 255, 255]);
   });
 
+});
+
+
+type TestMark = { box: { x: number; y: number; width: number; height: number }; corner: 'bottom-right'; backgroundRgb: readonly [number, number, number]; provenance: 'detached' };
+const testMark: TestMark = { box: { x: 470, y: 550, width: 110, height: 30 }, corner: 'bottom-right', backgroundRgb: [255, 255, 255], provenance: 'detached' };
+function markedPlate(touch = false) {
+  const width = 600, height = 600, rgba = new Uint8Array(width * height * 4).fill(255);
+  for (let y = 180; y < 420; y++) for (let x = 180; x < 420; x++) rgba.set([70, 85, 100, 255], (y * width + x) * 4);
+  for (let y = 550; y < 580; y++) for (let x = 470; x < 580; x++) {
+    if (y < 555 || y >= 575 || x % 18 < 9) rgba.set([35, 65, 95, 255], (y * width + x) * 4);
+  }
+  if (touch) for (let y = 419; y <= 550; y++) for (let x = 419; x <= 472; x++) rgba.set([70, 85, 100, 255], (y * width + x) * 4);
+  return { width, height, rgba, orientation: 1, format: 'png', alphaInput: false } as DecodedSource;
+}
+const markedCorrect = correct as (...args: [DecodedSource, ReturnType<typeof setTarget>, typeof policy, ReturnType<typeof cutout>, ReturnType<typeof measure>, undefined, undefined, readonly TestMark[]]) => ReturnType<typeof correct>;
+function runMarked(source = markedPlate(), output = { width: 1000, height: 1000, margin: 0.1 }, matte = cutout(source)) {
+  const measurement = measure(source, matte), target = setTarget([measurement, measurement]);
+  return markedCorrect(source, target, output, matte, measurement, undefined, undefined, [testMark]);
+}
+const pngHash = (result: ReturnType<typeof correct>) => createHash('sha256').update(encodeRgba8Png({ ...result.image!.size, data: result.image!.rgba })).digest('hex');
+
+describe('native vendor marks in catalogue Fix', () => {
+  it('centres a 600px sweep product and preserves every native ink byte', () => {
+    const source = markedPlate(), result = runMarked(source), t = result.operations.transform;
+    expect.soft((300 * t.scale + t.translateX) / 1000).toBeCloseTo(0.5, 2);
+    expect.soft((300 * t.scale + t.translateY) / 1000).toBeCloseTo(0.5, 2);
+    let differing = 0;
+    for (let y = 550; y < 580; y++) for (let x = 470; x < 580; x++) {
+      const from = (y * 600 + x) * 4, to = ((y + 400) * 1000 + x + 400) * 4;
+      if (Math.min(...source.rgba.subarray(from, from + 3)) <= 220 && !source.rgba.subarray(from, from + 4).every((v, c) => v === result.image!.rgba[to + c])) differing++;
+    }
+    expect(differing).toBe(0);
+  });
+
+  it('keeps touching-mark PNG bytes while requiring review', () => {
+    const source = markedPlate(true), matte = cutout(source), m = measure(source, matte);
+    const baseline = correct(source, setTarget([m, m]), { width: 1000, height: 1000, margin: 0.1 }, matte, m);
+    const result = runMarked(source);
+    expect(pngHash(result)).toBe(pngHash(baseline));
+    expect(result.withheld).toContain('vendor mark touches product: kept in frame for review');
+  });
+
+  it('refuses native overlap without shifting the product', () => {
+    const result = runMarked(markedPlate(), { width: 300, height: 300, margin: 0.025 });
+    expect(result.withheld).toContain('vendor mark cannot stay at source scale: overlaps-product');
+    const t = result.operations.transform;
+    expect(300 * t.scale + t.translateX).toBe(150);
+    expect(300 * t.scale + t.translateY).toBe(150);
+  });
+
+  it('refuses full-frame resampling', () => {
+    const source = markedPlate(), matte = { ...cutout(source), usable: false, boundsUsable: false, sweep: null };
+    expect(runMarked(source, { width: 1000, height: 1000, margin: 0.1 }, matte).withheld)
+      .toContain('vendor mark cannot stay at source scale: full-frame-resample');
+  });
+
+  it('refuses a mark that cannot fit without resizing it', () => {
+    expect(runMarked(markedPlate(), { width: 100, height: 100, margin: 0.1 }).withheld)
+      .toContain('vendor mark cannot stay at source scale: does-not-fit');
+  });
 });
