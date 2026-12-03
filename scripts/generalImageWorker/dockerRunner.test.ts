@@ -408,6 +408,19 @@ describe('isolated Docker lifecycle', () => {
     expect(runner.idleStats()).toEqual({ current: cap, peak: cap, max: cap });
     await runner.drain();
   });
+  it('keeps every container of a task that renders sources in parallel warm for its next round', async () => {
+    const fake = fakeDocker({ framed: true });
+    const runner = new GeneralImageDockerRunner({ spawn: fake.spawn, maxConcurrentJobs: 3 });
+    for (let round = 0; round < 2; round++) {
+      await expect(Promise.all(Array.from({ length: 3 }, () => runSource(runner)))).resolves.toHaveLength(3);
+    }
+    expect(fake.commands('create')).toHaveLength(3);
+    expect(fake.commands('rm')).toHaveLength(0);
+    expect(runner.idleStats()).toEqual({ current: 3, peak: 3, max: 3 });
+    await runner.releaseTask(input.taskId);
+    expect(fake.commands('rm')).toHaveLength(3);
+    expect(fake.containers.size).toBe(0);
+  });
   it('expires idle containers after 20 seconds without waiting for further work', async () => {
     vi.useFakeTimers();
     const fake = fakeDocker({ framed: true });

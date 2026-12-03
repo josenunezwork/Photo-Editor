@@ -23,6 +23,9 @@ const MAX_LAYER_SOURCE_FRAMES = 32;
 const LAYER_SOURCE_IDLE_MS = 20_000;
 const BOOTSTRAP = '/opt/gimpshop/bootstrap.py';
 // Locate the feature inside the pinned image so already-installed images can keep serving.
+// A warm container serves later requests of the same task, so each frame clears its scratch
+// files. The sweep never raises: a failed delete must not turn a finished frame into a refusal.
+// The matting cache is a copy of the read-only image seed and stays for the next frame.
 const FRAMED_ENTRYPOINT = [
   'import gc, os, shutil, sys',
   'sys.path.insert(0, "/opt/gimpshop")',
@@ -36,13 +39,23 @@ const FRAMED_ENTRYPOINT = [
   '        try:',
   '            return execute(request)',
   '        finally:',
-  '            with os.scandir("/tmp") as entries:',
-  '                for entry in entries:',
-  '                    if entry.is_dir(follow_symlinks=False):',
-  '                        shutil.rmtree(entry.path)',
-  '                    else:',
-  '                        os.unlink(entry.path)',
+  '            sweep()',
   '            gc.collect()',
+  '    def sweep():',
+  '        try:',
+  '            entries = list(os.scandir("/tmp"))',
+  '        except OSError:',
+  '            return',
+  '        for entry in entries:',
+  '            if entry.name == "gimpshop-numba-cache":',
+  '                continue',
+  '            try:',
+  '                if entry.is_dir(follow_symlinks=False):',
+  '                    shutil.rmtree(entry.path, ignore_errors=True)',
+  '                else:',
+  '                    os.unlink(entry.path)',
+  '            except OSError:',
+  '                pass',
   '    bootstrap.main = run_frame',
   '    run()',
 ].join('\n');
@@ -159,6 +172,7 @@ interface AttachedLayerSource {
   frames: number;
 }
 interface IdleLayerSource {
+  readonly key: string;
   readonly attached: AttachedLayerSource;
   readonly expiry: ReturnType<typeof setTimeout>;
 }
@@ -253,10 +267,16 @@ export class GeneralImageDockerRunner {
     return { current: this.idle.size, peak: this.peakIdle, max: this.maxIdleContainers };
   }
 
-  private takeIdle(key: string): AttachedLayerSource | undefined {
-    const entry = this.idle.get(key);
+  /** Takes the most recently parked container for a task and memory limit. */
+  private leaseIdle(key: string): AttachedLayerSource | undefined {
+    const name = [...this.idle].reverse().find(([, entry]) => entry.key === key)?.[0];
+    return name === undefined ? undefined : this.takeIdle(name);
+  }
+
+  private takeIdle(name: string): AttachedLayerSource | undefined {
+    const entry = this.idle.get(name);
     if (!entry) return undefined;
-    this.idle.delete(key);
+    this.idle.delete(name);
     clearTimeout(entry.expiry);
     entry.attached.channel.onClose(null);
     return entry.attached;
@@ -276,21 +296,19 @@ export class GeneralImageDockerRunner {
   private parkIdle(attached: AttachedLayerSource): void {
     const { job, channel, limit } = attached;
     this.jobs.delete(job.name);
-    const key = `${job.taskId}:${limit}`;
-    // Concurrent requests can finish with the same key. Keep the recently used container.
-    const previous = this.takeIdle(key);
-    if (previous) this.recycleIdle(previous);
-    if (this.idle.size >= this.maxIdleContainers) {
+    // Sources of one task render in parallel, so a task may park several containers.
+    // The pool is ordered by park time and the oldest container makes room.
+    while (this.idle.size >= this.maxIdleContainers) {
       const oldest = this.idle.keys().next().value!;
       this.recycleIdle(this.takeIdle(oldest)!);
     }
     const expire = () => {
-      const expired = this.takeIdle(key);
+      const expired = this.takeIdle(job.name);
       if (expired) this.recycleIdle(expired);
     };
     const expiry = setTimeout(expire, LAYER_SOURCE_IDLE_MS);
     expiry.unref();
-    this.idle.set(key, { attached, expiry });
+    this.idle.set(job.name, { key: `${job.taskId}:${limit}`, attached, expiry });
     this.peakIdle = Math.max(this.peakIdle, this.idle.size);
     channel.onLimit(expire);
     channel.onClose(expire);
@@ -371,7 +389,7 @@ export class GeneralImageDockerRunner {
     };
     const attach = async (limit: number) => {
       if (this.jobs.size >= this.maxConcurrentJobs) throw new GeneralImageRuntimeUnavailableError();
-      const warm = this.takeIdle(`${taskId}:${limit}`);
+      const warm = this.leaseIdle(`${taskId}:${limit}`);
       if (warm) {
         job = warm.job;
         attached = warm;
@@ -638,8 +656,8 @@ export class GeneralImageDockerRunner {
     }
   }
   async releaseTask(taskId: string): Promise<void> {
-    for (const [key, { attached }] of this.idle) {
-      if (attached.job.taskId === taskId) this.recycleIdle(this.takeIdle(key)!);
+    for (const [name, { attached }] of [...this.idle]) {
+      if (attached.job.taskId === taskId) this.recycleIdle(this.takeIdle(name)!);
     }
     const pending = [...this.recycling].filter(([job]) => job.taskId === taskId).map(([, done]) => done);
     const results = await Promise.allSettled(pending);
