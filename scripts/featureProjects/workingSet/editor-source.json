@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "ab5af8194abc8ee70dda2e1e40f845b21085d0c8",
-  "editorRevision": "ab5af8194abc8ee70dda2e1e40f845b21085d0c8",
+  "qualifiedBase": "ebfd0e2d62d2bbac9c1d496fe3ac191bf3b3b536",
+  "editorRevision": "ebfd0e2d62d2bbac9c1d496fe3ac191bf3b3b536",
   "files": [
     {
       "path": "index.html",
@@ -1741,7 +1741,7 @@
     },
     {
       "path": "scripts/generalImageWorker/pythonPreludes.ts",
-      "sha256": "73ae27a87517472c55f78e966ca47d59b0f71308bd3d797a8a0ef7d7d27bd4e1",
+      "sha256": "718dd9adc67fcdfd27de2fa82ba035d65164204bee80b46a54ac1a3440959fc6",
       "bytes": 19935
     },
     {
@@ -1781,13 +1781,13 @@
     },
     {
       "path": "scripts/generalImageWorker/recolorToTarget.py",
-      "sha256": "c5ded5748a8d93f0e71f7b97b3a81ae8a2e119e643135eeab2f61a255e54b732",
-      "bytes": 94610
+      "sha256": "e73a8bd4662c5d14f49c4b8a7d7f0a7cc99ba8d55a4224621e656497f60edd30",
+      "bytes": 99632
     },
     {
       "path": "scripts/generalImageWorker/recolorToTarget_test.py",
-      "sha256": "5143bf0050d950f35300542becc0b1c5d81e929bd4d798e16e803b54567d017f",
-      "bytes": 65005
+      "sha256": "b391f77788a497aeca6755ccea6563b42283265f990f3df7ea1d44f05271b529",
+      "bytes": 70392
     },
     {
       "path": "scripts/generalImageWorker/refineMaskEdges.py",
@@ -6361,8 +6361,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/layerSourceComposite.ts",
-      "sha256": "84309318849b25e040561f7f38c9336f4045d48690be2dc1272a8372f054833f",
-      "bytes": 20938
+      "sha256": "a755a7fa2dc9f00114cd1e08a7d8cdde3850c5a9db3a14029f741f2676dbe6b9",
+      "bytes": 21030
     },
     {
       "path": "src/lib/automation/generalImage/sources/opSource.ts",
