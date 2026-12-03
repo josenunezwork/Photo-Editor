@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "2f2f28a13d4e95899ca4fb04214ade62462f7f7f",
-  "editorRevision": "2f2f28a13d4e95899ca4fb04214ade62462f7f7f",
+  "qualifiedBase": "45a9804ebdfad4761369aed138a434f6e47b0c8a",
+  "editorRevision": "45a9804ebdfad4761369aed138a434f6e47b0c8a",
   "files": [
     {
       "path": "index.html",
@@ -5731,7 +5731,7 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "8f0438f60a92621742799fe84679f78a41504dc5823fccaf263f0d920c32e60f",
+      "sha256": "ddc67c374ac061a4dbc2342044cb8805b31a3f15143b7a5801c18549f6f3ca5a",
       "bytes": 14482
     },
     {
@@ -8781,8 +8781,8 @@
     },
     {
       "path": "src/lib/library/projectPhotoPrepStore.ts",
-      "sha256": "604489cb63abd062a825ecadd6a1c44223d9cfc2795585eac0841e279e1db5fd",
-      "bytes": 15922
+      "sha256": "0272c65f98d467c3eb17c5d532c5e00362287f1d262d733e69f001cbed1171e0",
+      "bytes": 16553
     },
     {
       "path": "src/lib/library/projectPhotoPrepSubject.ts",
@@ -16646,8 +16646,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodBrandMarks.ts",
-      "sha256": "36c088bbf5646bc13152b5e20e882696f7db09c8fd6bfc1222aec0bfe43a6b28",
-      "bytes": 14076
+      "sha256": "61b1596ae6e4672a3393f28633cc69925afb8842a7ccc701f7c0fe8710cfc385",
+      "bytes": 16116
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodBrandMarks.worker.ts",
