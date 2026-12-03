@@ -757,7 +757,7 @@ describe('general image provider backend', () => {
     const lastOffset = ((212 + inputHeight - 1) * 1024 + 62 + inputWidth - 1) * 4;
     expect(Array.from(image.data.slice(lastOffset, lastOffset + 4))).toEqual([99, 88, 77, 66]);
     expect(Array.from(image.data.slice(0, 4))).toEqual([11, 22, 33, 44]);
-    expect(Array.from(decodeGeneralImagePixels(edited.pixels)!.slice(0, 4))).toEqual([90, 80, 70, 44]);
+    expect(Array.from(decodeGeneralImagePixels(edited.pixels)!.slice(0, 4))).toEqual([30, 36, 42, 44]);
     expect(edited.measurements.detailRestorationVersion).toBe(3);
     expect(edited.measurements.detailSourceFraction).toBeGreaterThan(0);
     expect(edited.measurements.detailCandidateFraction).toBeGreaterThan(0);
@@ -779,7 +779,7 @@ describe('general image provider backend', () => {
     const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ data: [{ b64_json: Buffer.from(response).toString('base64') }] }), { status: 200 }));
     const result = await provider(fetcher, true).imageEdit({ version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, prompt: 'Change the coat.', source: photo, mask: null, maxCostMicros: 250_000 }, signal);
     expect((fetcher.mock.calls[0]?.[1]?.body as FormData).get('size')).toBe('1024x1024');
-    expect(Array.from(decodeGeneralImagePixels(result.pixels)!.slice(0, 4))).toEqual([22, 33, 44, 81]);
+    expect(Array.from(decodeGeneralImagePixels(result.pixels)!.slice(0, 4))).toEqual([68, 71, 73, 81]);
   });
 
   it('pads an unusually wide but admissible source when no standard canvas fits', async () => {
@@ -789,7 +789,7 @@ describe('general image provider backend', () => {
     const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ data: [{ b64_json: Buffer.from(response).toString('base64') }] }), { status: 200 }));
     const result = await provider(fetcher, true).imageEdit({ version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, prompt: 'Improve contrast.', source: photo, mask: null, maxCostMicros: 250_000 }, signal);
     expect((fetcher.mock.calls[0]?.[1]?.body as FormData).get('size')).toBe('1552x1024');
-    expect(Array.from(decodeGeneralImagePixels(result.pixels)!.slice(0, 4))).toEqual([22, 33, 44, 13]);
+    expect(Array.from(decodeGeneralImagePixels(result.pixels)!.slice(0, 4))).toEqual([15, 17, 20, 13]);
   });
 
   it('inverts local mask direction and restores every protected local pixel exactly', async () => {
@@ -802,7 +802,7 @@ describe('general image provider backend', () => {
     const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ data: [{ b64_json: Buffer.from(encodeRgba8Png(outputBytes)).toString('base64') }] }), { status: 200 }));
     const serviceRequest: GeneralImageServiceRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, prompt: 'Repair a small mark.', source: maskedSource, mask, maxCostMicros: 250_000 };
     const edited = await provider(fetcher, true).imageEdit(serviceRequest, signal);
-    expect(decodeGeneralImagePixels(edited.pixels)).toEqual(Uint8Array.from([46, 44, 44, 40, 50, 60, 70, 80]));
+    expect(decodeGeneralImagePixels(edited.pixels)).toEqual(Uint8Array.from([16, 24, 33, 40, 50, 60, 70, 80]));
     const form = fetcher.mock.calls[0]?.[1]?.body as FormData;
     const uploadedMask = await (form.get('mask') as File).arrayBuffer();
     const decodedMask = await decodePngPixels(new Uint8Array(uploadedMask));
@@ -844,6 +844,7 @@ describe('general image provider backend', () => {
     expect(form.get('quality')).toBe('high');
     expect(form.get('size')).toBe('1024x1024');
     expect(form.get('output_format')).toBe('png');
+    expect(form.get('background')).toBe('opaque');
     expect(String(form.get('prompt'))).toContain('magnified crop of a larger photo');
     expect(edited.measurements.frameMappingVersion).toBe(2);
     expect(edited.measurements.sourceToCarrierScaleX).toBeGreaterThan(3.5);

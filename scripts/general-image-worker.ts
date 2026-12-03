@@ -56,7 +56,9 @@ const dockerIdentity = createHash('sha256').update(dockerSocket).digest('hex');
 const computePool = openHostWorkerComputePool(`engine-${port}-${dockerIdentity}`, computeSlots);
 const runner = new GeneralImageDockerRunner({ maxConcurrentJobs: computePool.slots, onReconciled: () => computePool.reconcileDocker(), dockerSocket, ...(port === 48732 ? {} : { namespace: `engine-${port}` }), ...(dockerImage === null ? {} : { image: dockerImage }), ...(pythonToolQualification ? { pythonToolQualification } : {}) });
 const backendEnvironment = await generalImageLauncherCredentials(credentialSource, backendConfiguration, process.env);
-const backend = createGeneralImageLauncherBackend(backendConfiguration, backendEnvironment, workerId);
+const backend = createGeneralImageLauncherBackend(backendConfiguration, {
+  ...backendEnvironment, GENERAL_IMAGE_EVAL_PAID_ARCHIVE: process.env.GENERAL_IMAGE_EVAL_PAID_ARCHIVE,
+}, workerId);
 const sam31 = sam31Python && sam31Checkpoint && sam31CodeRoot ? new Sam31Runner({ python: sam31Python, checkpoint: sam31Checkpoint, codeRoot: sam31CodeRoot, onChildStarted: pid => computePool.noteSamChild(pid) }) : undefined;
 const stateDirectory = port === 48732
   ? join(homedir(), 'Library', 'Application Support', 'GIMPshop Web')
