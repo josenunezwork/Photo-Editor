@@ -177,6 +177,14 @@
     "proofSourceSha256": "47b7e286399ee51f5202c988adb58417d0a94937feedbf7e33d0d8ce640c646b",
     "proofBundleSha256": "1354e43b2c356d3887d3eea889c1805d8fc4851d0c1978dbc7bf9ab2018a2ff9",
     "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/openaialpha3",
+    "preliveChecks": {
+      "typecheck": "passed",
+      "typecheckScripts": "passed",
+      "harnessTypecheck": "passed",
+      "workerRuntimeAndMethodCatalog": {"files": 212, "passed": 2876, "skipped": 5, "durationSeconds": 91.4},
+      "packing": {"files": 2, "passed": 11, "skipped": 14, "minimumHeadroomCharacters": 1500},
+      "initialVitestRun": "Stopped after the serial project configuration ignored the directory filter. No held-out path was observed in its output; none of its results are used."
+    },
     "rehearsal": {
       "networkCalls": 0,
       "multipartRequestsObserved": 1,
