@@ -1,0 +1,235 @@
+{
+  "status": "ready",
+  "source": "21e5bb3e6",
+  "runRevision": "a205e988b",
+  "schedulerJob": "12e31d660d6f4bb2895d05d04454fd71",
+  "schedulerExit": 0,
+  "firstSchedulerAttempt": {
+    "id": "16f4a7b39bf7487b9954b751c024a7d1",
+    "exit": 0,
+    "evaluatorEntered": false,
+    "providerDispatches": 0,
+    "cause": "Vite Node invocation omitted --script."
+  },
+  "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/reframefix/default-live2",
+  "route": {
+    "planner": "codex-cli/gpt-6.2-sol",
+    "critic": "codex-cli/gpt-6.2-sol",
+    "serviceTier": "fast",
+    "imageProvider": "openai/gpt-image-2.6-sunburst",
+    "sam31Ready": true,
+    "workerMemoryMiB": 512,
+    "workerImageId": "sha256:c9d481983ae17c88ff0bac523c65329a63cf32a0ae33dec555eeedbd0eedb2df"
+  },
+  "budgetMicros": 1000000,
+  "perImageCeilingMicros": 500000,
+  "settledMicros": 0,
+  "heldMicros": 0,
+  "rawPlannerResponses": 4,
+  "rawCriticResponses": 4,
+  "paidImageResponses": 0,
+  "trials": [
+    {
+      "task": "K01",
+      "firstDraftMs": 5351,
+      "catinvalidFirstDraftMs": 11007,
+      "firstDraftDeltaMs": -5656,
+      "finalMs": 17433,
+      "catinvalidFinalMs": 15296,
+      "finalDeltaMs": 2137,
+      "firstAttemptInvalidProposals": 0,
+      "modelCalls": 4,
+      "visualRepairTurns": 1,
+      "finalPhase": "ready",
+      "terminalReason": "accepted",
+      "sourceSize": [
+        1000,
+        1000
+      ],
+      "resultSize": [
+        1000,
+        1000
+      ],
+      "frames": {
+        "plan": {
+          "imageServicesAllowed": true,
+          "frame": {
+            "kind": "frame",
+            "width": 0,
+            "height": 0,
+            "square": true,
+            "margin": 0.14,
+            "marginPixels": null,
+            "subject": {
+              "union": [
+                {
+                  "pick": 1
+                },
+                {
+                  "pick": 5
+                }
+              ]
+            },
+            "padding": [
+              255,
+              255,
+              255
+            ],
+            "expand": null
+          }
+        },
+        "repair": {
+          "imageServicesAllowed": false,
+          "frame": {
+            "kind": "frame",
+            "width": 0,
+            "height": 0,
+            "square": true,
+            "margin": 0.12,
+            "marginPixels": null,
+            "subject": {
+              "pick": 1
+            },
+            "padding": [
+              255,
+              255,
+              255
+            ],
+            "expand": null
+          }
+        }
+      },
+      "programmaticKeep": "published",
+      "wholeLogoInsideFinalFrame": true,
+      "catinvalidResultByteIdentical": true,
+      "resultSha256": "13152f0f002605da0715eea7cfa41a661666161408ee077b8813919b8d13be8e",
+      "paidImageCalls": 0,
+      "rawPlannerFiles": [
+        "fb5f4377-e842-4c0d-88e5-08ec19a50f9d.json",
+        "f33b5aa7-14aa-4e7a-ac54-017d3da68195.json"
+      ],
+      "nativePhotoReview": [
+        "live-review/K01-source-logo-1to1.png",
+        "live-review/K01-result-logo-1to1.png"
+      ],
+      "browserScreenshot": "live-review/K01-editor-1440.png"
+    },
+    {
+      "task": "K02",
+      "firstDraftMs": 4837,
+      "catinvalidFirstDraftMs": 9229,
+      "firstDraftDeltaMs": -4392,
+      "finalMs": 15469,
+      "catinvalidFinalMs": 13180,
+      "finalDeltaMs": 2289,
+      "firstAttemptInvalidProposals": 0,
+      "modelCalls": 4,
+      "visualRepairTurns": 1,
+      "finalPhase": "ready",
+      "terminalReason": "accepted",
+      "sourceSize": [
+        1000,
+        1000
+      ],
+      "resultSize": [
+        1174,
+        1174
+      ],
+      "frames": {
+        "plan": {
+          "imageServicesAllowed": true,
+          "frame": {
+            "kind": "frame",
+            "width": 0,
+            "height": 0,
+            "square": true,
+            "margin": 0.12,
+            "marginPixels": null,
+            "subject": {
+              "union": [
+                {
+                  "pick": 1
+                },
+                {
+                  "pick": 5
+                }
+              ]
+            },
+            "padding": [
+              255,
+              255,
+              255
+            ],
+            "expand": null
+          }
+        },
+        "repair": {
+          "imageServicesAllowed": false,
+          "frame": {
+            "kind": "frame",
+            "width": 0,
+            "height": 0,
+            "square": false,
+            "margin": null,
+            "marginPixels": null,
+            "subject": null,
+            "padding": [
+              255,
+              255,
+              255
+            ],
+            "expand": {
+              "left": 87,
+              "top": 82,
+              "right": 87,
+              "bottom": 92
+            }
+          }
+        }
+      },
+      "programmaticKeep": "published",
+      "wholeLogoInsideFinalFrame": true,
+      "catinvalidResultByteIdentical": true,
+      "resultSha256": "972f2681364fdd5374a086ab0c62da0bc9950659883d972407f2a173de4a0464",
+      "paidImageCalls": 0,
+      "rawPlannerFiles": [
+        "0742cb51-994e-489e-81f4-cdc2deca4c1c.json",
+        "045347de-1c39-4b2b-aa44-bf650aea0133.json"
+      ],
+      "nativePhotoReview": [
+        "live-review/K02-source-logo-1to1.png",
+        "live-review/K02-result-logo-1to1.png"
+      ],
+      "browserScreenshot": "live-review/K02-editor-1440.png"
+    }
+  ],
+  "acceptedWorseComparedWithCatinvalid": 0,
+  "k02RegisteredSourcePixelsChanged": 0,
+  "browser": {
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "files": [
+      {
+        "task": "K01",
+        "width": 1000,
+        "height": 1000,
+        "input": "mouse"
+      },
+      {
+        "task": "K02",
+        "width": 1174,
+        "height": 1174,
+        "input": "keyboard"
+      }
+    ],
+    "errors": []
+  },
+  "limits": [
+    "Two development photos at 1 megapixel each.",
+    "Latency observations are historical comparisons across revisions; no inferential estimate.",
+    "The browser check opened the delivered PNGs. Browser Ask-to-Keep and Undo were not exercised.",
+    "No fresh held-out or broad rubric qualification."
+  ]
+}
