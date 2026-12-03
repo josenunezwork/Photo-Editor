@@ -202,6 +202,16 @@ export async function prepareCatalogueMethod(input: CatalogueMethodInput): Promi
           } else if (kind === 'smaller-frame') {
             // A later check can reveal a separate problem once the photo fits the frame.
             result = { status: retry.status, receipt: retry.receipt };
+            // The smaller frame can still need enlargement; a product that fills it well enough is kept at native scale.
+            if (size && retry.status === 'needs-check' && retry.receipt.failures.length === 1
+              && retry.receipt.failures[0] === 'source-enlargement-required' && retry.receipt.keepSizeEligible === true) {
+              const keepSizeMethod = parseStoredGeneralImageMethodDefinition({ ...parsedMethod,
+                artifact: { ...artifact, targetProfile: { ...target, ...size }, whenTooSmall: 'keep-size' } });
+              const keepSize = keepSizeMethod ? await run(keepSizeMethod) : null;
+              if (keepSizeMethod && keepSize?.status === 'checks-passed') {
+                result = { ...keepSize, framingFallback: { kind: 'keep-size', method: keepSizeMethod } };
+              }
+            }
           }
         }
       }

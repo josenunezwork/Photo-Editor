@@ -97,3 +97,120 @@ describe('catalogue enlargement fallback', () => {
     }
   });
 });
+
+describe('catalogue keep-size after a smaller frame', () => {
+  afterEach(() => vi.restoreAllMocks());
+  const squarePhoto = (edge: number, product: number) => {
+    const data = new Uint8Array(edge * edge * 4).fill(255);
+    const start = (edge - product) / 2;
+    for (let y = start; y < start + product; y++) {
+      for (let x = start; x < start + product; x++) data.set([70, 90, 110, 255], 4 * (y * edge + x));
+    }
+    return encodeRgba8Png({ width: edge, height: edge, data });
+  };
+  const look1200 = async () => {
+    const { definition } = await handBuiltMethodVersion({
+      ...HAND_BUILT_DEFAULTS, name: 'Square studio 1200', request: '', size: { width: 1200, height: 1200 }, margin: 0.075,
+    });
+    if (definition.schema !== 'general-image-method-v6') throw new Error('Expected a local Look.');
+    return definition;
+  };
+  const isKeepSize = (method: unknown) => (method as { artifact?: { whenTooSmall?: string } }).artifact?.whenTooSmall === 'keep-size';
+  type RunResult = Awaited<ReturnType<typeof runner.runLocalMethod>>;
+  // Delegates every run to the real runner except the numbered call, so one stage's verdict can be replaced.
+  const replaceRun = (callIndex: number, replace: (real: RunResult) => RunResult) => {
+    const real = runner.runLocalMethod;
+    let calls = 0;
+    return vi.spyOn(runner, 'runLocalMethod').mockImplementation(async (...args) => {
+      const result = await real(...args);
+      return calls++ === callIndex ? replace(result) : result;
+    });
+  };
+
+  it('writes a small product on a small photo at native scale on the smaller frame', async () => {
+    const method = await look1200();
+    const bytes = squarePhoto(1000, 590);
+    const run = vi.spyOn(runner, 'runLocalMethod');
+    const result = await prepareCatalogueMethod({ method, bytes, allowSmaller: true });
+    expect(run).toHaveBeenCalledTimes(3);
+    expect(run.mock.calls.filter(([m]) => isKeepSize(m))).toHaveLength(1);
+    expect(result).toMatchObject({
+      status: 'checks-passed',
+      framingFallback: { kind: 'keep-size', method: { artifact: { whenTooSmall: 'keep-size', targetProfile: { width: 1000, height: 1000 } } } },
+      candidate: { width: 1000, height: 1000, transform: { scale: 1 } },
+    });
+    if (result.status !== 'checks-passed') throw new Error('Missing keep-size candidate.');
+    vi.restoreAllMocks();
+    const control = await prepareCatalogueMethod({ bytes, method: { ...method, artifact: {
+      ...method.artifact, targetProfile: { ...method.artifact.targetProfile, width: 1000, height: 1000 }, whenTooSmall: 'keep-size',
+    } } });
+    expect(result.candidate).toEqual(control.status === 'checks-passed' ? control.candidate : undefined);
+    expect(result.receipt).toEqual(control.receipt);
+  });
+
+  it('leaves a run without --allow-smaller on the first verdict', async () => {
+    const method = await look1200();
+    const bytes = squarePhoto(1000, 590), original = bytes.slice();
+    const run = vi.spyOn(runner, 'runLocalMethod');
+    const result = await prepareCatalogueMethod({ method, bytes });
+    expect(run).toHaveBeenCalledOnce();
+    expect(result).toMatchObject({ status: 'needs-check', receipt: { failures: ['source-enlargement-required'], keepSizeEligible: true } });
+    expect(result).not.toHaveProperty('candidate');
+    expect(result).not.toHaveProperty('framingFallback');
+    expect(await prepareCatalogueMethod({ method, bytes, allowSmaller: false })).toEqual(result);
+    expect(bytes).toEqual(original);
+  });
+
+  it.each([
+    { name: 'a second failure', failures: ['source-enlargement-required', 'margin-text'], keepSizeEligible: true },
+    { name: 'a different failure', failures: ['margin-text'], keepSizeEligible: true },
+    { name: 'no keep-size eligibility', failures: ['source-enlargement-required'], keepSizeEligible: false },
+  ])('keeps the smaller-frame verdict when the retry fails with $name', async ({ failures, keepSizeEligible }) => {
+    const method = await look1200();
+    const run = replaceRun(1, real => ({ status: 'needs-check', receipt: { ...real.receipt, failures, keepSizeEligible } }));
+    const result = await prepareCatalogueMethod({ method, bytes: squarePhoto(1000, 590), allowSmaller: true });
+    expect(run).toHaveBeenCalledTimes(2);
+    const retry = await run.mock.results[1]!.value as RunResult;
+    expect(result).toEqual({ status: 'needs-check', receipt: retry.receipt });
+  });
+
+  it('keeps the smaller-frame verdict for a product too small to keep at native scale', async () => {
+    const method = await look1200();
+    const run = vi.spyOn(runner, 'runLocalMethod');
+    const result = await prepareCatalogueMethod({ method, bytes: squarePhoto(1000, 300), allowSmaller: true });
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(run.mock.calls.filter(([m]) => isKeepSize(m))).toHaveLength(0);
+    expect(result).toMatchObject({ status: 'needs-check', receipt: { failures: ['source-enlargement-required'], keepSizeEligible: false } });
+    expect(result).not.toHaveProperty('framingFallback');
+  });
+
+  it('keeps the smaller-frame verdict when the keep-size attempt fails', async () => {
+    const method = await look1200();
+    const run = replaceRun(2, real => ({ status: 'needs-check', receipt: { ...real.receipt, failures: ['background-evenness: 9.0'] } }));
+    const result = await prepareCatalogueMethod({ method, bytes: squarePhoto(1000, 590), allowSmaller: true });
+    expect(run).toHaveBeenCalledTimes(3);
+    const retry = await run.mock.results[1]!.value as RunResult;
+    expect(retry.receipt.failures).toEqual(['source-enlargement-required']);
+    expect(result).toEqual({ status: 'needs-check', receipt: retry.receipt });
+  });
+
+  it.each([
+    { edge: 1200, product: 1000, calls: 1, kind: undefined },
+    { edge: 1000, product: 800, calls: 2, kind: 'smaller-frame' },
+  ])('adds no run when the $edge px photo passes on pass $calls', async ({ edge, product, calls, kind }) => {
+    const method = await look1200();
+    const bytes = squarePhoto(edge, product);
+    const run = vi.spyOn(runner, 'runLocalMethod');
+    const result = await prepareCatalogueMethod({ method, bytes, allowSmaller: true });
+    expect(run).toHaveBeenCalledTimes(calls);
+    expect(result.status).toBe('checks-passed');
+    expect(result.framingFallback?.kind).toBe(kind);
+    vi.restoreAllMocks();
+    const control = await prepareCatalogueMethod({ bytes, method: { ...method, artifact: {
+      ...method.artifact, targetProfile: { ...method.artifact.targetProfile, width: edge, height: edge },
+    } } });
+    if (result.status !== 'checks-passed' || control.status !== 'checks-passed') throw new Error('Missing candidate.');
+    expect(result.candidate).toEqual(control.candidate);
+    expect(result.receipt).toEqual(control.receipt);
+  });
+});

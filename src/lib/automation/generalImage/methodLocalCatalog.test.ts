@@ -97,8 +97,9 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
     equivalent: 'cdfa5c0fee4f259f2d71c3b975ed8f04e1d4b5e271da1d8f671f1e9031d8f4c2',
   }],
   ['scripts/catalogue/localMethod.ts', {
-    qualified: '9302d7e6977854779cb2634e0fccddb8f76a93c63e7f6b1751829c399530af06',
-    equivalent: '5a49e2a101acea83aea76c67aa66ba8beb9d7f0116999df3ceed05b189b166cd',
+    // Only the opt-in --allow-smaller run changes: it can keep a product at native scale on the smaller frame.
+    qualified: '6a75aff746705b4d97b1faa6595f5494f60f6c4cded6e5702c1a1c214f5dc4a5',
+    equivalent: '1c7ec23a8501dce08f64f01918c72c6f46fc258052da2baa7ed70ddd3dd74e49',
   }],
   ['scripts/catalogue/methodRun.ts', {
     qualified: 'bc748a3f3d70f49b49a60349b87b8dc7869691761ec0b0526bc53b1ed11b7418',
