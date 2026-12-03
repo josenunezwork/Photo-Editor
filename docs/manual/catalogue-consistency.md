@@ -1,10 +1,11 @@
 # Compare and normalize a product catalogue locally
 
-Group PNG/JPEG photographs into one folder per product. Nested directories are supported: the
-relative parent directory is the product ID. Files directly under the input root form one `root`
-set. The commands never infer product identity from filenames or call a network/model service.
-Originals stay untouched. These commands need only the installed Node/npm dependencies; no
-Python, browser, native image library, provider account or additional download is required.
+Default grouping follows [ADR 0155](../adr/0155-catalogue-tone-within-product-groups.md).
+SKU file names such as `ABC123_1.jpg` and `ABC123_2.jpg` take precedence, followed by the
+relative parent folder. Other files at the input root are measured individually.
+The commands leave originals untouched and run offline. Ordinary 8-bit sRGB PNG and JPEG files
+use the Node decoder. CMYK JPEGs, LUT-based ICC profiles and 16-bit PNGs use the installed local
+Chromium colour-managed decoder.
 
 ```sh
 npm run catalogue:consistency -- --input /catalogue/products --out /catalogue/review \
@@ -91,6 +92,12 @@ have a plain border, all channels ≥ 160 and a channel range ≤ 30. Product co
 as a grey card. Source alpha has no inferred neutral reference. Unavailable white balance,
 exposure or subject measurements are explicit flags, not zero-valued passes. Transparent inputs
 have no background samples; the border triplet in that case is unused storage colour.
+
+When a set is grouped by folder alone and every measured backdrop is clipped white, the report
+explains why subject exposure is withheld, and the fix leaves exposure and white balance alone.
+This also applies to a folder that really contains views of one product. Use SKU file names or
+`--comparable-views` to confirm which photos can be matched. `--tone-anchors=hardware` can use
+measurable hardware instead of the backdrop.
 
 The layout policy supports 16–4000 px per side, at most 8 MP total, and margins 0.025–0.4.
 The margin is a minimum per side on the subject's limiting axis; differently shaped products
