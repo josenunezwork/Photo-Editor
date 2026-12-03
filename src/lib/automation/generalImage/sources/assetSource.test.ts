@@ -13,10 +13,19 @@ import { ASSET_BOX_OUTSIDE_PART_COPY } from '@/lib/automation/generalImage/logoP
 import { computeRing } from '@/lib/automation/generalImage/matteExpr';
 import { renderNativeAssetInspectionRect } from '@/lib/automation/generalImage/operationPlanRunner';
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
-import { executeMarkReplaceSandwich, replayContainAssetCrop } from './assetSource';
+import {
+  executeMarkReplaceSandwich,
+  replayContainAssetCrop,
+  replayLocalMarkReplaceCrop,
+  restoreLocalCleanPlateGrain,
+  restoreVisibleCleanPlateGrain,
+} from './assetSource';
 import { proposeLayerCandidates, runLayerCompetition } from './compete';
+import { fillMatchRing } from './fillSource';
+import * as generatedDraftSelection from './generatedDraftSelection';
+import * as paidPatchCompetition from './paidPatchCompetition';
 import { runSource, runSourceWithContext } from './runSource';
-import { SourceUnavailableError, type GenerativeSourceRequest } from './types';
+import { clampCropToMatte, SourceUnavailableError, type GenerativeSourceRequest } from './types';
 
 function panel(scale = 1) {
   const width = Math.round(112 * scale), height = Math.round(88 * scale);
@@ -36,6 +45,189 @@ function panel(scale = 1) {
 }
 
 const operation = { asset: 'supplied-graphic', fit: 'contain' } as const;
+
+function grainPlate(ratio: number, amplitude = 5) {
+  const width = 160, height = 128;
+  const data = new Uint8Array(width * height * 4), plate = new Uint8Array(data.length);
+  const oldMark = new Uint8Array(width * height), allowed = new Uint8Array(width * height).fill(255);
+  let state = 1747;
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    const noise = ((state / 0x100000000) * 2 - 1) * amplitude;
+    const i = y * width + x;
+    oldMark[i] = x >= 52 && x < 108 && y >= 44 && y < 84 ? 255 : 0;
+    const value = Math.round(150 + noise), smooth = Math.round(150 + noise * (oldMark[i] ? ratio : 1));
+    data.set([value, value, value, 255], i * 4);
+    plate.set([smooth, smooth, smooth, 255], i * 4);
+  }
+  const roi = { x: 0, y: 0, width, height };
+  return { source: { width, height, roi, data }, plate: { width, height, roi, data: plate }, oldMark, allowed };
+}
+
+function interiorGrain(crop: RgbCrop, mask: Uint8Array) {
+  let energy = 0, count = 0;
+  const w = crop.width;
+  for (let y = 1; y < crop.height - 1; y++) for (let x = 1; x < w - 1; x++) {
+    const i = y * w + x;
+    if (![i, i - 1, i + 1, i - w, i + w].every(p => mask[p])) continue;
+    const residual = crop.data[i * 4]! - (crop.data[(i - 1) * 4]! + crop.data[(i + 1) * 4]!
+      + crop.data[(i - w) * 4]! + crop.data[(i + w) * 4]!) / 4;
+    energy += residual * residual; count++;
+  }
+  return Math.sqrt(energy / count);
+}
+
+function visibleGrainPixels(crop: RgbCrop, plate: RgbCrop, oldMark: Uint8Array) {
+  let count = 0;
+  for (let i = 0; i < oldMark.length; i++) {
+    const p = i * 4;
+    const grey = crop.data[p] === crop.data[p + 1] && crop.data[p] === crop.data[p + 2];
+    if (oldMark[i] && grey && crop.data[p] !== plate.data[p]) count++;
+  }
+  return count;
+}
+
+it('restores grain only on plate pixels the replacement ink leaves visible', () => {
+  const f = grainPlate(0.15);
+  const grained = restoreLocalCleanPlateGrain(f.source, f.plate, f.oldMark, f.allowed);
+  const placed = f.plate.data.slice();
+  const ink = new Uint8Array(f.oldMark.length);
+  for (let y = 56; y < 72; y++) for (let x = 64; x < 96; x++) {
+    ink[y * 160 + x] = 1;
+    placed.set([144, 65, 28, 255], (y * 160 + x) * 4);
+  }
+  const before = placed.slice();
+  const output = restoreVisibleCleanPlateGrain(f.source, f.plate, placed, f.oldMark, f.allowed);
+  expect(placed).toEqual(before);
+  let inkChanged = 0, visibleRestored = 0, visibleMismatch = 0, outside = 0;
+  for (let i = 0; i < f.oldMark.length; i++) for (let c = 0; c < 4; c++) {
+    const p = i * 4 + c;
+    if (ink[i]) { if (output[p] !== placed[p]) inkChanged++; continue; }
+    if (!f.oldMark[i]) { if (output[p] !== placed[p]) outside++; continue; }
+    if (output[p] !== grained.data[p]) visibleMismatch++;
+    if (output[p] !== placed[p]) visibleRestored++;
+  }
+  expect(inkChanged).toBe(0);
+  expect(outside).toBe(0);
+  expect(visibleMismatch).toBe(0);
+  expect(visibleRestored).toBeGreaterThan(1000);
+  const sufficient = grainPlate(0.66);
+  const untouched = sufficient.plate.data.slice();
+  expect(restoreVisibleCleanPlateGrain(sufficient.source, sufficient.plate, untouched, sufficient.oldMark, sufficient.allowed))
+    .toBe(untouched);
+});
+
+it('restores only measurably deficient local plate grain without exterior writes or mutation', () => {
+  const f = grainPlate(0.15), original = f.plate.data.slice();
+  const before = interiorGrain(f.plate, f.oldMark) / interiorGrain(f.source, f.oldMark);
+  const result = restoreLocalCleanPlateGrain(f.source, f.plate, f.oldMark, f.allowed);
+  const after = interiorGrain(result, f.oldMark) / interiorGrain(f.source, f.oldMark);
+  expect(before).toBeGreaterThan(0.1); expect(before).toBeLessThan(0.2);
+  expect(after).toBeGreaterThanOrEqual(0.8); expect(after).toBeLessThanOrEqual(1.2);
+  expect(f.plate.data).toEqual(original);
+  let outside = 0;
+  for (let i = 0; i < f.oldMark.length; i++) for (let c = 0; c < 4; c++) {
+    if (!f.oldMark[i] && result.data[i * 4 + c] !== original[i * 4 + c]) outside++;
+  }
+  expect(outside).toBe(0);
+  console.log(`restoreLocalCleanPlateGrain reached=1 changed=1 ratio=${before}→${after} outside=${outside}`);
+});
+
+it.each([{ ratio: 0.66, amplitude: 5 }, { ratio: 0, amplitude: 0.4 }])('leaves sufficient or absent grain byte-identical (%o)', ({ ratio, amplitude }) => {
+  const f = grainPlate(ratio, amplitude);
+  expect(restoreLocalCleanPlateGrain(f.source, f.plate, f.oldMark, f.allowed)).toBe(f.plate);
+});
+
+it('clamps restored grain when oldMark extends two pixels beyond effectiveAllowed', () => {
+  const f = grainPlate(0.15);
+  for (let y = 0; y < f.source.height; y++) f.allowed.fill(0, y * f.source.width + 104, (y + 1) * f.source.width);
+  const result = restoreLocalCleanPlateGrain(f.source, f.plate, f.oldMark, f.allowed);
+  let inside = 0, outside = 0, twoPixelsOutside = 0;
+  for (let i = 0; i < f.oldMark.length; i++) {
+    if (result.data[i * 4] === f.plate.data[i * 4]) continue;
+    if (f.allowed[i]) inside++; else outside++;
+    if (i % f.source.width === 106) twoPixelsOutside++;
+  }
+  console.log(`restoreLocalCleanPlateGrain boundary reached=1 inside=${inside} outside=${outside} twoPixelsOutside=${twoPixelsOutside}`);
+  expect(inside).toBeGreaterThan(0);
+  expect(outside).toBe(0); expect(twoPixelsOutside).toBe(0);
+});
+
+it.each(['donor', 'match-ring'] as const)('replays restored local grain identically for %s', async localMethod => {
+  const f = grainPlate(0.15);
+  for (let i = 0; i < f.oldMark.length; i++) if (f.oldMark[i]) f.source.data.set([210, 38, 32, 255], i * 4);
+  const asset = wideGraphic(), ring = computeRing(f.allowed, 160, 128, 8);
+  const live = await executeMarkReplaceSandwich({
+    rgbCrop: f.source, asset, allowed: f.allowed, ring,
+    markReplace: { oldMarkAlpha: f.oldMark, localMethod },
+  });
+  const cold = replayLocalMarkReplaceCrop({
+    rgbCrop: f.source, fullPhoto: f.source, asset, allowed: f.allowed, ring, oldMarkAlpha: f.oldMark, localMethod,
+  });
+  // The returned plate stays smooth (it feeds placement and ink shading); grain shows only where
+  // the plate stays visible, which on this grey fixture means grey pixels that differ from the plate.
+  expect(live.cleanPlate.data).toEqual(live.localCleanPlate.data);
+  expect(visibleGrainPixels(live.crop, live.cleanPlate, f.oldMark)).toBeGreaterThan(500);
+  expect(cold?.data).toEqual(live.crop.data);
+  console.log(`restoreLocalCleanPlateGrain replay=${localMethod} reached=2 active=2 exact=1`);
+});
+
+it('leaves worker remove-mark clean plates byte-identical', async () => {
+  const f = grainPlate(0.15), asset = graphic(), ring = computeRing(f.allowed, 160, 128, 8);
+  const result = await executeMarkReplaceSandwich({
+    rgbCrop: f.source, asset, allowed: f.allowed, ring,
+    markReplace: { oldMarkAlpha: f.oldMark, localMethod: 'remove-mark' },
+    ctx: { runWorkerMarkRemoval: async () => f.plate },
+  });
+  const expected = clampCropToMatte(f.source, f.plate, f.oldMark, { preserveAlpha: true, linearBlend: true });
+  expect(result.substrateSource).toBe('local-remove-mark');
+  expect(result.cleanPlate.data).toEqual(expected.data);
+});
+
+it.each(['local', 'paid'] as const)('passes pre-restoration plate bytes to both paid decisions (%s wins)', async winner => {
+  const f = grainPlate(0.15);
+  for (let i = 0; i < f.oldMark.length; i++) if (f.oldMark[i]) f.source.data.set([210, 38, 32, 255], i * 4);
+  const oldRing = computeRing(f.oldMark, 160, 128, 8);
+  const expected = clampCropToMatte(f.source, fillMatchRing(f.source, f.oldMark, oldRing), f.oldMark,
+    { preserveAlpha: true, linearBlend: true });
+  const needsInputs: Uint8Array[] = [], acceptInputs: Uint8Array[] = [], paidInputs: Uint8Array[] = [];
+  const original = generatedDraftSelection.evaluateGeneratedVsLocalDraft;
+  const needsSpy = vi.spyOn(paidPatchCompetition, 'measuredRemovalNeedsPaidPatch').mockImplementation(input => {
+    needsInputs.push(input.incumbent.data.slice());
+    return true;
+  });
+  const acceptSpy = vi.spyOn(generatedDraftSelection, 'evaluateGeneratedVsLocalDraft').mockImplementation(input => {
+    acceptInputs.push(input.local.data.slice()); paidInputs.push(input.generated.data.slice());
+    return { ...original(input), winner };
+  });
+  try {
+    const result = await executeMarkReplaceSandwich({
+      rgbCrop: f.source, asset: wideGraphic(), allowed: f.allowed, ring: computeRing(f.allowed, 160, 128, 8),
+      markReplace: { oldMarkAlpha: f.oldMark, localMethod: 'match-ring', allowCleanPlateEscalation: true },
+      ctx: { runGenerative: async () => f.plate },
+    });
+    expect(needsInputs).toEqual([expected.data]); expect(acceptInputs).toEqual([expected.data]);
+    expect(result.localCleanPlate.data).toEqual(expected.data);
+    if (winner === 'paid') {
+      expect(result.substrateSource).toBe('paid-clean-plate');
+      expect(result.cleanPlate.data).toEqual(paidInputs[0]);
+      expect(visibleGrainPixels(result.crop, result.cleanPlate, f.oldMark)).toBe(0);
+    } else {
+      expect(result.substrateSource).toBe('local-match-ring');
+      expect(result.cleanPlate.data).toEqual(expected.data);
+      expect(visibleGrainPixels(result.crop, result.cleanPlate, f.oldMark)).toBeGreaterThan(500);
+    }
+    console.log(`restoreLocalCleanPlateGrain decision=${winner} needsPaidReached=${needsInputs.length} acceptReached=${acceptInputs.length}`);
+  } finally { needsSpy.mockRestore(); acceptSpy.mockRestore(); }
+});
+
+/** A wide band leaves the old mark's top and bottom rows visible after contain fitting. */
+function wideGraphic() {
+  const width = 40, height = 4;
+  const data = new Uint8Array(width * height * 4);
+  for (let i = 0; i < data.length; i += 4) data.set([144, 65, 28, 255], i);
+  return { width, height, data };
+}
 
 function graphic(alpha = 255) {
   const width = 20, height = 12;

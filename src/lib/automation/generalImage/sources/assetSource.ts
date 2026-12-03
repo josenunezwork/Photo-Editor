@@ -30,7 +30,7 @@ import { computeRing, DEFAULT_MATTE_BAND_PX } from '@/lib/automation/generalImag
 import { replaceCornerInCrop } from '@/lib/automation/generalImage/operationRaster';
 import { completePaidMarkFootprint } from '@/lib/automation/generalImage/paidMarkFootprint';
 import { paidPatchPrompt } from '@/lib/automation/generalImage/paidPatchPrompt';
-import { computePhotoPhysicsProfile } from '@/lib/automation/generalImage/photoPhysicsProfile';
+import { computePhotoPhysicsProfile, encodedLuma } from '@/lib/automation/generalImage/photoPhysicsProfile';
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { maskBoundingBox } from '@/lib/automation/generalImage/sceneModelAnalysis';
 import { screenedPoissonBlend } from '@/lib/automation/generalImage/screenedPoissonBlend';
@@ -183,6 +183,83 @@ async function runLocalOldMarkRemoval(
       donorRefused: true,
     };
   }
+}
+
+/** Restores measured sensor grain only after local and paid clean-plate selection is complete. */
+export function restoreLocalCleanPlateGrain(
+  source: RgbCrop, plate: RgbCrop, oldMark: Uint8Array, effectiveAllowed: Uint8Array,
+): RgbCrop {
+  const { width, height } = source;
+  const pixels = width * height;
+  if (plate.width !== width || plate.height !== height || source.data.length !== pixels * 4
+    || plate.data.length !== pixels * 4 || oldMark.length !== pixels || effectiveAllowed.length !== pixels) return plate;
+  const mask = new Uint8Array(pixels);
+  for (let i = 0; i < pixels; i++) mask[i] = effectiveAllowed[i]! > 0 ? oldMark[i]! : 0;
+  const bounds = maskBoundingBox(mask, width, height, 1);
+  if (!bounds) return plate;
+  const ring = computeRing(mask, width, height, 8);
+  const ringResiduals: number[] = [];
+  let observedEnergy = 0, observedCount = 0;
+  const residual = (data: Uint8Array, i: number) => encodedLuma(data, i * 4)
+    - (encodedLuma(data, (i - 1) * 4) + encodedLuma(data, (i + 1) * 4)
+      + encodedLuma(data, (i - width) * 4) + encodedLuma(data, (i + width) * 4)) / 4;
+  for (let y = 1; y < height - 1; y++) for (let x = 1; x < width - 1; x++) {
+    const i = y * width + x;
+    if (mask[i] && mask[i - 1] && mask[i + 1] && mask[i - width] && mask[i + width]
+      && plate.data[i * 4 + 3] === 255 && plate.data[(i - 1) * 4 + 3] === 255
+      && plate.data[(i + 1) * 4 + 3] === 255 && plate.data[(i - width) * 4 + 3] === 255
+      && plate.data[(i + width) * 4 + 3] === 255) {
+      observedEnergy += residual(plate.data, i) ** 2;
+      observedCount++;
+    }
+    if (!ring[i] || mask[i] || mask[i - 1] || mask[i + 1] || mask[i - width] || mask[i + width]) continue;
+    if (!effectiveAllowed[i] || !effectiveAllowed[i - 1] || !effectiveAllowed[i + 1]
+      || !effectiveAllowed[i - width] || !effectiveAllowed[i + width]) continue;
+    if (source.data[i * 4 + 3] !== 255 || source.data[(i - 1) * 4 + 3] !== 255
+      || source.data[(i + 1) * 4 + 3] !== 255 || source.data[(i - width) * 4 + 3] !== 255
+      || source.data[(i + width) * 4 + 3] !== 255) continue;
+    ringResiduals.push(residual(source.data, i));
+  }
+  if (ringResiduals.length < 16 || observedCount < 16) return plate;
+  const magnitudes = ringResiduals.map(Math.abs).sort((a, b) => a - b);
+  const limit = Math.max(1.5, 3.5 * 1.4826 * magnitudes[magnitudes.length >> 1]!);
+  let expectedEnergy = 0, expectedCount = 0;
+  for (const value of ringResiduals) if (Math.abs(value) <= limit) { expectedEnergy += value * value; expectedCount++; }
+  if (expectedCount < 16) return plate;
+  const expectedRms = Math.sqrt(expectedEnergy / expectedCount);
+  if (expectedRms < 1 || Math.sqrt(observedEnergy / observedCount) / expectedRms >= 0.55) return plate;
+  const output = plate.data.slice();
+  const applied = applyExteriorRingGrain({
+    source, output, bounds, physics: computePhotoPhysicsProfile(source),
+    excludedAt: (x, y) => mask[y * width + x]! > 0 || effectiveAllowed[y * width + x]! === 0,
+    weightAt: (x, y) => mask[y * width + x]! / 255,
+  });
+  if (!applied.changedPixels) return plate;
+  return clampCropToMatte(plate, { ...plate, data: output }, mask, { preserveAlpha: true, linearBlend: true });
+}
+
+/**
+ * Restores clean-plate grain only where the replacement ink leaves the plate visible. Synthetic
+ * grain is not lighting: feeding it to the surface-light measurement under the new mark would
+ * print random noise into the ink, so placement and shading always read the smooth plate.
+ */
+export function restoreVisibleCleanPlateGrain(
+  source: RgbCrop, plate: RgbCrop, placed: Uint8Array, oldMark: Uint8Array, effectiveAllowed: Uint8Array,
+): Uint8Array {
+  if (placed.length !== plate.data.length) return placed;
+  const grained = restoreLocalCleanPlateGrain(source, plate, oldMark, effectiveAllowed);
+  if (grained === plate) return placed;
+  const output = placed.slice();
+  for (let i = 0, p = 0; i < oldMark.length; i++, p += 4) {
+    if (!oldMark[i] || !effectiveAllowed[i]) continue;
+    if (placed[p] !== plate.data[p] || placed[p + 1] !== plate.data[p + 1]
+      || placed[p + 2] !== plate.data[p + 2] || placed[p + 3] !== plate.data[p + 3]) continue;
+    output[p] = grained.data[p]!;
+    output[p + 1] = grained.data[p + 1]!;
+    output[p + 2] = grained.data[p + 2]!;
+    output[p + 3] = grained.data[p + 3]!;
+  }
+  return output;
 }
 
 function refinePaidCleanPlate(
@@ -451,9 +528,12 @@ export async function executeMarkReplaceSandwich(input: MarkReplaceSandwichInput
     throw new SourceUnavailableError('asset', 'The graphic overlaps protected pixels or has no visible ink.');
   }
 
+  const placedData = substrateSource === 'local-donor' || substrateSource === 'local-match-ring'
+    ? restoreVisibleCleanPlateGrain(rgbCrop, cleanPlate, projected.image.data, oldMarkInfo.mask, effectiveAllowed)
+    : projected.image.data;
   const finalCrop = clampCropToMatte(
     rgbCrop,
-    { width, height, roi: { ...rgbCrop.roi }, data: projected.image.data },
+    { width, height, roi: { ...rgbCrop.roi }, data: placedData },
     effectiveAllowed,
     { preserveAlpha: true, linearBlend: true },
   );
@@ -576,9 +656,12 @@ export function replayLocalMarkReplaceCrop(input: {
     shadeRange,
   });
   if (!projected) return null;
+  const placedData = oldMarkInfo.activePixels > 0
+    ? restoreVisibleCleanPlateGrain(rgbCrop, cleanPlate, projected.image.data, oldMarkInfo.mask, effectiveAllowed)
+    : projected.image.data;
   return clampCropToMatte(
     rgbCrop,
-    { width, height, roi: { ...rgbCrop.roi }, data: projected.image.data },
+    { width, height, roi: { ...rgbCrop.roi }, data: placedData },
     effectiveAllowed,
     { preserveAlpha: true, linearBlend: true },
   );
