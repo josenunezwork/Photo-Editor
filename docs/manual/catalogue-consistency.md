@@ -97,7 +97,8 @@ When a set is grouped by folder alone and every measured backdrop is clipped whi
 explains why subject exposure is withheld, and the fix leaves exposure and white balance alone.
 This also applies to a folder that really contains views of one product. Use SKU file names or
 `--comparable-views` to confirm which photos can be matched. `--tone-anchors=hardware` can use
-measurable hardware instead of the backdrop.
+measurable hardware instead of the backdrop. An explicit `--tone-scope=whole-set` uses a common
+target across products.
 
 The layout policy supports 16–4000 px per side, at most 8 MP total, and margins 0.025–0.4.
 The margin is a minimum per side on the subject's limiting axis; differently shaped products
