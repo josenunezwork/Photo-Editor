@@ -7,6 +7,7 @@ import { sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfe
 import type { LayerProgram, PartAtlas, Raster, RgbCrop, RunSourceFn } from '@/lib/automation/generalImage/layerProgramTypes';
 import { projectWriteScope } from '@/lib/automation/generalImage/matteExpr';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import * as surgeryModule from '@/lib/automation/generalImage/surgicalRepair';
 import { synthesizeVerdict } from '@/lib/automation/generalImage/reviewContract';
 import { runSourceWithContext } from '@/lib/automation/generalImage/sources/runSource';
 import { GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
@@ -26,6 +27,7 @@ import {
   LIVE_CALL_RESERVATION_MICROS,
   LIVE_SINGLE_CALL_ABORT_MICROS,
   loadDevelopmentContextFrame,
+  replayRepairCase,
   runDamageRepairRehearsal,
   synthesizeHonestSurgicalCarrier,
   type DevelopmentContextFrame,
@@ -34,7 +36,7 @@ import {
 const MODEL = 'gemini-nano-banana-2.1';
 const SECRET_KEY = 'AIzaSyFakeTestSecretNeverLogged999';
 
-function makeRailCase() {
+function makeRailCase(nativeScale = false) {
   const width = 256;
   const height = 256;
   const pixels = width * height;
@@ -46,6 +48,8 @@ function makeRailCase() {
   const protectedMask = new Uint8Array(pixels);
   const defect = new Uint8Array(pixels);
   const collar = new Uint8Array(pixels);
+  let errorSum = 0;
+  let defectPixels = 0;
 
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
@@ -54,7 +58,7 @@ function makeRailCase() {
       const baseR = 165 + ((x * 7 + y * 13) % 9) - 4;
       const baseG = 168 + ((x * 5 + y * 11) % 9) - 4;
       const baseB = 172 + ((x * 3 + y * 17) % 9) - 4;
-      const inRail = Math.abs(y - 128) <= 3;
+      const inRail = Math.abs(y - 128) <= (nativeScale ? 1 : 3);
       const rgb: [number, number, number] = inRail ? [28, 30, 34] : [baseR, baseG, baseB];
       truth.set([rgb[0], rgb[1], rgb[2], 255], o);
       source.set([rgb[0], rgb[1], rgb[2], 255], o);
@@ -78,8 +82,13 @@ function makeRailCase() {
       }
       if (inAuth && inRail && x >= 85 && x < 165) {
         draft.set([baseR, baseG, baseB, 255], o);
+        errorSum += baseR - rgb[0] + baseG - rgb[1] + baseB - rgb[2];
+        defectPixels++;
         defect[p] = 255;
         collar[p] = 255;
+      } else if (nativeScale && authorized[p] && source[o] === draft[o]) {
+        // The native checkpoint retains only changed pixels, including these rail anchors.
+        draft[o]! += 1;
       }
     }
   }
@@ -91,8 +100,8 @@ function makeRailCase() {
       scene: { split: 'test' as const, scale: 'vendor' as const },
       sha256: '0'.repeat(64),
       components: ['railBreak'],
-      insideRgbMae: 100,
-      defectPixels: 350,
+      insideRgbMae: errorSum / (defectPixels * 3),
+      defectPixels,
     },
     source: { width, height, data: source } as Raster,
     truth: { width, height, data: truth } as Raster,
@@ -103,6 +112,19 @@ function makeRailCase() {
     defect,
     repairCollar: collar,
   };
+}
+
+function railContextFrame(): DevelopmentContextFrame {
+  // Embed the 256x256 ROI into a 768x768 context frame so cropOnly=true exercises the exact product focus-window path.
+  const ctxW = 768, ctxH = 768;
+  const ctxData = new Uint8Array(ctxW * ctxH * 4);
+  for (let y = 0; y < ctxH; y++) for (let x = 0; x < ctxW; x++) {
+    const o = (y * ctxW + x) * 4;
+    const inRail = Math.abs(y - (256 + 128)) <= 3;
+    const rgb = inRail ? [28, 30, 34] : [165 + ((x * 7 + y * 13) % 9) - 4, 168 + ((x * 5 + y * 11) % 9) - 4, 172 + ((x * 3 + y * 17) % 9) - 4];
+    ctxData.set([rgb[0]!, rgb[1]!, rgb[2]!, 255], o);
+  }
+  return { width: ctxW, height: ctxH, data: ctxData, roiOffsetX: 256, roiOffsetY: 256 };
 }
 
 function makeGenerativeRequest(item: ReturnType<typeof makeRailCase>) {
@@ -582,22 +604,37 @@ describe('rehearseDamageRepair live Gemini adapter mode', () => {
     ).rejects.toThrow('development paths only');
   });
 
+  it('reaches surgical damage repair on the native grid under --native-scale', async () => {
+    const spy = vi.spyOn(surgeryModule, 'repairSurgicalDamage');
+    try {
+      const { row } = await replayRepairCase(makeRailCase(true), false, 'local', undefined, false, null, { nativeScale: true });
+      expect(spy.mock.calls.some(([{ source }]) => source.width * source.height > 262_144)).toBe(true);
+      expect(row).toMatchObject({
+        nativeReached: true,
+        keepMatchesPreview: true,
+        after: { maxOutsideDelta: 0, maxProtectedDelta: 0, maxAlphaDelta: 0 },
+        keep: { maxOutsideDelta: 0, maxProtectedDelta: 0, maxAlphaDelta: 0 },
+      });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('dispatches one crop-only surgical request under --surgical-mock on the native grid', async () => {
+    const live = await createHonestMockGeminiSurgicalContext(new AbortController().signal);
+    const { row } = await replayRepairCase(makeRailCase(true), false, 'mock', live, false, railContextFrame(), { nativeScale: true });
+    expect(row).toMatchObject({ nativeReached: true, oracleCalls: 1 });
+    expect(live.ledger.entries).toHaveLength(1);
+    expect(live.ledger.entries[0]?.status).toBe('ok');
+  });
+
   it('honest mock reads only the dispatched input image, never truth, and detects mark-contaminated inputs', async () => {
     const item = makeRailCase();
     const request = makeGenerativeRequest(item);
     const signal = new AbortController().signal;
     const honestLive = await createHonestMockGeminiSurgicalContext(signal);
 
-    // Embed the 256x256 ROI into a 768x768 context frame so cropOnly=true exercises the exact product focus-window path.
-    const ctxW = 768, ctxH = 768;
-    const ctxData = new Uint8Array(ctxW * ctxH * 4);
-    for (let y = 0; y < ctxH; y++) for (let x = 0; x < ctxW; x++) {
-      const o = (y * ctxW + x) * 4;
-      const inRail = Math.abs(y - (256 + 128)) <= 3;
-      const rgb = inRail ? [28, 30, 34] : [165 + ((x * 7 + y * 13) % 9) - 4, 168 + ((x * 5 + y * 11) % 9) - 4, 172 + ((x * 3 + y * 17) % 9) - 4];
-      ctxData.set([rgb[0]!, rgb[1]!, rgb[2]!, 255], o);
-    }
-    const contextFrame: DevelopmentContextFrame = { width: ctxW, height: ctxH, data: ctxData, roiOffsetX: 256, roiOffsetY: 256 };
+    const contextFrame = railContextFrame();
 
     // 1. Dispatch with post-local-removal checkpoint (mark absent in surround) -> reconstructs dark rail cleanly.
     const fromCheckpoint = await dispatchLiveGeminiSurgicalCrop(item, request, honestLive, signal, item.draft, contextFrame);
