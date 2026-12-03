@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -30,6 +30,7 @@ import {
 import { sampleTestProof, staleSampleTestLook } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { saveProject } from '@/lib/library/libraryDb';
 import type { LibraryProject } from '@/lib/library/types';
+import { smbMailboxPhotoNames } from '@/../tests/runner/smb-development-photo-files';
 import { localMethodPixels } from '@/test/localMethodFixture';
 import { executeMethodWork } from '@/../scripts/catalogue/methodWorker';
 import { runMethodFiles } from '@/../scripts/catalogue/methodRun';
@@ -561,10 +562,9 @@ it('defaults every real look path (new, retried stale, imported from file/projec
   ].find(dir => existsSync(join(dir, '05-vertical-mailbox-3-doors-surface-mounted-usps-access.jpg')));
   if (!mailboxDir) return;
 
-  const files = (await readdir(mailboxDir)).filter(f => f.endsWith('.jpg')).sort();
   const learner = createBrandMarkLearner();
   const decodedMap = new Map<string, { width: number; height: number; rgba: Uint8Array }>();
-  for (const f of files) {
+  for (const f of smbMailboxPhotoNames) {
     const buf = await readFile(join(mailboxDir, f));
     const d = jpeg.decode(buf, { useTArray: true, maxMemoryUsageInMB: 1024, maxResolutionInMP: 100 });
     const img = { width: d.width, height: d.height, rgba: new Uint8Array(d.data.buffer, d.data.byteOffset, d.data.byteLength) };

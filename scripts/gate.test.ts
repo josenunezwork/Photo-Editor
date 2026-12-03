@@ -1,8 +1,9 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, chmodSync, readFileSync, copyFileSync, realpathSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, chmodSync, readFileSync, copyFileSync, realpathSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import ts from 'typescript';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import qualification from '../tests/runner/dependency-qualification.json';
 import {
   unitGroups, TEST_GROUPS, assertClassified, changedFiles,
@@ -10,6 +11,11 @@ import {
   listFiles, parseOptions, planGroups, needsHostedCheck, runSteps, failureReasons, staticSteps, UNIT_GUARDS, MAX_CHANGED_FILES, unitFallback, selectUnitFiles, scopeLine, relatedCoversCorpus,
   manifestChange, packageManifestChange, invokedScriptReferences, narrowRetry,
 } from './gate.mjs';
+
+vi.mock('node:fs', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs')>();
+  return { ...fs, readdirSync: vi.fn(fs.readdirSync) };
+});
 
 // A landing gate started with a named base or re-exec exports those vars; fixtures test defaults.
 beforeEach(() => { delete process.env.GATE_BASE; delete process.env.GATE_UNIT_FILES; delete process.env.GATE_NODE_REEXECED; });
@@ -80,6 +86,38 @@ describe('gate scope', () => {
 });
 
 describe('test inventory', () => {
+  it('prunes synthetic photo fixtures before script reference discovery', () => {
+    const root = temporaryRoot();
+    const photos = resolve(root, 'tests/fixtures/photos');
+    const unit = resolve(root, 'tests/unit');
+    mkdirSync(resolve(photos, 'heldout'), { recursive: true });
+    mkdirSync(unit, { recursive: true });
+    const npmRun = ['npm', 'run'].join(' ');
+    writeFileSync(resolve(photos, 'heldout/fixture.ts'), `// ${npmRun} fixture-only`);
+    writeFileSync(resolve(unit, 'actual.test.ts'), `// ${npmRun} source-check`);
+
+    vi.mocked(readdirSync).mockClear();
+    const references = invokedScriptReferences(root);
+    expect(vi.mocked(readdirSync).mock.calls.map(([path]) => path)).toContain(unit);
+    expect(vi.mocked(readdirSync).mock.calls.filter(([path]) =>
+      String(path) === photos || String(path).startsWith(`${photos}/`))).toEqual([]);
+    expect([...references]).toEqual(['source-check']);
+  });
+
+  it('excludes synthetic photo fixtures from script typechecking', () => {
+    const root = temporaryRoot();
+    mkdirSync(resolve(root, 'tests/fixtures/photos/heldout'), { recursive: true });
+    mkdirSync(resolve(root, 'tests/unit'), { recursive: true });
+    writeFileSync(resolve(root, 'tests/fixtures/photos/heldout/fixture.ts'), 'export {};');
+    writeFileSync(resolve(root, 'tests/unit/actual.test.ts'), 'export {};');
+    const config = ts.readConfigFile('tsconfig.scripts.json', ts.sys.readFile).config;
+    copyFileSync('tsconfig.json', resolve(root, 'tsconfig.json'));
+
+    const parsed = ts.parseJsonConfigFileContent(config, ts.sys, root);
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.fileNames).toEqual([resolve(root, 'tests/unit/actual.test.ts')]);
+  });
+
   it('classifies every script test, defaults a top-level one to the editor units and refuses a new pipeline directory', () => {
     expect(() => assertClassified(listFiles())).not.toThrow();
     expect(classifyUnitTest('scripts/new-test.test.ts')).toBe('editor-unit');
@@ -133,7 +171,10 @@ it('collects branch, staged, unstaged, deleted and untracked changes against the
   writeFileSync(resolve(root, 'staged'), 'new'); git('add', 'staged');
   writeFileSync(resolve(root, 'unstaged'), 'new'); rmSync(resolve(root, 'deleted'));
   writeFileSync(resolve(root, 'untracked'), 'new');
+  mkdirSync(resolve(root, 'tests/fixtures/photos/heldout'), { recursive: true });
+  writeFileSync(resolve(root, 'tests/fixtures/photos/heldout/fixture.ts'), 'local photo metadata');
   expect(changedFiles(root)).toEqual(['branch', 'deleted', 'staged', 'unstaged', 'untracked']);
+  rmSync(resolve(root, 'tests'), { recursive: true });
   // A named base narrows the comparison to what changed since that commit; an unknown one is not trusted.
   git('add', '.'); git('commit', '-m', 'second');
   writeFileSync(resolve(root, 'later'), 'new');

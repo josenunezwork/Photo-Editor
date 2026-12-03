@@ -4,6 +4,7 @@ import base64
 import hashlib
 import json
 from pathlib import Path
+import re
 import subprocess
 from time import monotonic
 
@@ -16,15 +17,15 @@ from unmixOverlayText import refine_overlay_residue, unmix_overlay_text
 # Choose different structures (grilles, seams, handles, lettering, transparent
 # and reflective surfaces) from the development photo library.
 CASES = (
-    ("lockers/59-", 0.67, 0.52),
-    ("lockers/60-", 0.36, 0.41),
-    ("lockers/67-", 0.43, 0.52),
-    ("lockers/72-", 0.42, 0.62),
-    ("lockers/86-", 0.69, 0.35),
-    ("mailboxes/06-", 0.51, 0.57),
-    ("mailboxes/19-", 0.57, 0.38),
-    ("mailboxes/24-", 0.53, 0.58),
-    ("mailboxes/35-", 0.48, 0.45),
+    ("lockers/59-High_School_3_Tier.jpg", 0.67, 0.52),
+    ("lockers/60-Business_Lockers2.jpg", 0.36, 0.41),
+    ("lockers/67-band-room-1.jpg", 0.43, 0.52),
+    ("lockers/72-Country_Club_2.jpg", 0.42, 0.62),
+    ("lockers/86-designer-triple-tier-3wide-33365gry_f.jpg", 0.69, 0.35),
+    ("mailboxes/06-traditional-mailbox-decorative-vertical-style.jpg", 0.51, 0.57),
+    ("mailboxes/19-regency-decorative-cbu-includes-cbu-pedestal-cbu-top-and-ped.jpg", 0.57, 0.38),
+    ("mailboxes/24-tenant-parcel-lock-cylinder-for-outdoor-parcel-locker-door-w.jpg", 0.53, 0.58),
+    ("mailboxes/35-custom-window-engraving-on-clear-plastic-window-for-mail-ban.jpg", 0.48, 0.45),
 )
 PROGRAM = """
 from time import monotonic
@@ -104,6 +105,15 @@ def errors(photo, result, mask):
             "gradientMae": float(np.abs(np.concatenate((gradient_x, gradient_y))).mean())}
 
 
+def development_photo_path(path):
+    if re.search(r"hold[-_]?out|held[-_]?out", str(path), re.I):
+        raise ValueError("The LaMa qualification requires development photos.")
+    resolved = path.resolve(strict=True)
+    if re.search(r"hold[-_]?out|held[-_]?out", str(resolved), re.I):
+        raise ValueError("The LaMa qualification requires development photos.")
+    return resolved
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--photo-root", required=True, type=Path)
@@ -111,6 +121,7 @@ def main():
     parser.add_argument("--docker-context", required=True)
     parser.add_argument("--docker-image", required=True)
     args = parser.parse_args()
+    photo_root = development_photo_path(args.photo_root)
     args.out.mkdir(mode=0o700)
     docker = [
         "docker", "--context", args.docker_context, "run", "--rm", "--interactive",
@@ -127,8 +138,8 @@ def main():
         draw = ImageDraw.Draw(sheet)
         for col, title in enumerate(("Ground truth", "Marked input", "Current local route", "Big LaMa")):
             draw.text((col * cell_w + 5, 8), title, fill="black")
-        for row, (prefix, fx, fy) in enumerate(CASES):
-            path, = sorted(args.photo_root.glob(prefix + "*.jpg"))
+        for row, (photo_file, fx, fy) in enumerate(CASES):
+            path = development_photo_path(photo_root / photo_file)
             with Image.open(path) as image:
                 original = np.asarray(image.convert("RGBA"))
             h, w = original.shape[:2]

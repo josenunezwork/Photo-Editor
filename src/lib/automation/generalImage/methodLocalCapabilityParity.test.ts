@@ -1,8 +1,9 @@
 import { existsSync } from 'node:fs';
-import { readdir, readFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import jpeg from 'jpeg-js';
 import { describe, expect, it, vi } from 'vitest';
+import { readSmbLockerPhotoNames, smbMailboxPhotoNames } from '@/../tests/runner/smb-development-photo-files';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import {
   buildLocalMethodMarkEvidence,
@@ -42,8 +43,7 @@ async function loadRaster(filePath: string): Promise<BrandMarkRaster> {
   };
 }
 
-async function readSetRasters(dir: string, overrideDir?: string) {
-  const files = (await readdir(dir)).filter(f => /\.(jpe?g|png)$/i.test(f)).sort();
+async function readSetRasters(dir: string, files: readonly string[], overrideDir?: string) {
   return Promise.all(files.map(async name => {
     const useOverride = overrideDir && name !== '64-18-23364BLU_f.jpg' && existsSync(join(overrideDir, name));
     const chosenPath = useOverride ? join(overrideDir, name) : join(dir, name);
@@ -102,8 +102,9 @@ describe.skipIf(!SMB_ROOT)('Ruling 6: looks without capabilities remain byte-ide
     const look = await buildNoCapabilityLook();
     const openSpy = vi.fn();
 
-    const lockers = await readSetRasters(join(SMB_ROOT!, 'lockers'), join(SMB_ROOT!, 'lockers-1000'));
-    const mailboxes = await readSetRasters(join(SMB_ROOT!, 'mailboxes'));
+    const lockers = await readSetRasters(join(SMB_ROOT!, 'lockers'),
+      await readSmbLockerPhotoNames(SMB_ROOT!), join(SMB_ROOT!, 'lockers-1000'));
+    const mailboxes = await readSetRasters(join(SMB_ROOT!, 'mailboxes'), smbMailboxPhotoNames);
     expect(lockers.length).toBeGreaterThan(0);
     expect(mailboxes.length).toBeGreaterThan(0);
 

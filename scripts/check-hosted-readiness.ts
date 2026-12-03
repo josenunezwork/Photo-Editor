@@ -317,18 +317,23 @@ export function validateHostedCiWorkflows(ciWorkflow: string, nightlyWorkflow: s
   return errors;
 }
 
-function run(): void {
-  const deployMode = process.argv.includes('--deploy');
-  const errors: string[] = [];
-
-  const repositoryFiles = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '-z'], {
-    cwd: root,
+export function hostedSecretScanFiles(repositoryRoot: string): string[] {
+  return execFileSync('git', [
+    '--no-literal-pathspecs', 'ls-files', '--cached', '--others', '--exclude-standard',
+    '--exclude=/tests/fixtures/photos/', '-z', '--', ':(exclude,glob,icase)tests/fixtures/photos/**',
+  ], {
+    cwd: repositoryRoot,
     encoding: 'utf8',
     // The default 1 MiB buffer ends the listing (ENOBUFS) once untracked evidence folders hold a few thousand files.
     maxBuffer: 64 * 1024 * 1024,
   }).split('\0').filter(Boolean);
+}
 
-  for (const file of repositoryFiles) {
+function run(): void {
+  const deployMode = process.argv.includes('--deploy');
+  const errors: string[] = [];
+
+  for (const file of hostedSecretScanFiles(root)) {
     const path = resolve(root, file);
     try {
       const content = readFileSync(path, 'utf8');

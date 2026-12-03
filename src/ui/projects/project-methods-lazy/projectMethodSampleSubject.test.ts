@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
-import { readdir, readFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
+import { readSmbLockerPhotoNames } from '@/../tests/runner/smb-development-photo-files';
 import { join, resolve } from 'node:path';
 import jpeg from 'jpeg-js';
 import { describe, expect, it } from 'vitest';
@@ -76,7 +77,7 @@ describe('assessProjectSampleSubject with learned brand marks', () => {
 
   it('passes real locker photos carrying the SALSBURY badge when given the learned mark set', async () => {
     if (!LOCKERS_DIR) return;
-    const files = (await readdir(LOCKERS_DIR)).filter(name => /\.jpe?g$/i.test(name)).sort().slice(0, 16);
+    const files = (await readSmbLockerPhotoNames(join(LOCKERS_DIR, '..'))).filter(name => /\.jpe?g$/i.test(name)).slice(0, 16);
     const decoded = new Map<string, BrandMarkRaster>();
     const learner = createBrandMarkLearner();
     for (const name of files) {

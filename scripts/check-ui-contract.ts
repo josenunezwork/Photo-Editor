@@ -72,7 +72,7 @@
  * landed at zero). What those record are identifiers — cache keys, a GL program
  * name, mask digests, search aliases — not copy.
  */
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import ts from 'typescript';
 
@@ -219,11 +219,11 @@ export function blankComments(source: string): string {
 }
 
 function walk(dir: string, out: string[] = []): string[] {
-  for (const name of readdirSync(dir)) {
-    const full = join(dir, name);
-    if (statSync(full).isDirectory()) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) {
       walk(full, out);
-    } else if (/\.(ts|tsx|css)$/.test(name) && !/\.test\.(ts|tsx)$/.test(name)) {
+    } else if (entry.isFile() && /\.(ts|tsx|css)$/.test(entry.name) && !/\.test\.(ts|tsx)$/.test(entry.name)) {
       out.push(full);
     }
   }
@@ -1676,9 +1676,9 @@ export function collectViolations(
   return violations;
 }
 
-export function readSourceFiles(): Array<{ file: string; source: string }> {
-  return walk(SRC).map((full) => ({
-    file: relative(ROOT, full).replaceAll('\\', '/'),
+export function readSourceFiles(repositoryRoot = ROOT): Array<{ file: string; source: string }> {
+  return walk(join(repositoryRoot, 'src')).map((full) => ({
+    file: relative(repositoryRoot, full).replaceAll('\\', '/'),
     source: readFileSync(full, 'utf8'),
   }));
 }

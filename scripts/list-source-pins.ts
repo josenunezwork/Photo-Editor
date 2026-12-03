@@ -1240,6 +1240,7 @@ function importedSourceTestHelpers(
 }
 
 async function filesUnder(directory: string, repositoryPath: string): Promise<string[]> {
+  if (isPhotoFixturePath(repositoryPath)) return [];
   const files: string[] = [];
   const entries = await readdir(directory, { withFileTypes: true });
   for (const entry of entries.sort((left, right) => compareText(left.name, right.name))) {
@@ -1254,6 +1255,10 @@ async function filesUnder(directory: string, repositoryPath: string): Promise<st
   return files;
 }
 
+function isPhotoFixturePath(path: string): boolean {
+  return /^tests\/fixtures\/photos(?:\/|$)/iu.test(path);
+}
+
 interface MutableSourcePinEntry {
   readonly dependents: Set<SourcePinDependent>;
   readonly matches: Set<SourcePinMatch>;
@@ -1264,6 +1269,7 @@ function addPin(
   entries: Map<string, MutableSourcePinEntry>,
   pin: ParsedSourcePin,
 ): void {
+  if (isPhotoFixturePath(pin.path)) return;
   const existing = entries.get(pin.path) ?? {
     dependents: new Set<SourcePinDependent>(),
     matches: new Set<SourcePinMatch>(),
@@ -1385,16 +1391,16 @@ export async function buildSourcePinInventory(
 }
 
 async function exactEntryExists(repositoryRoot: string, repositoryPath: string): Promise<boolean> {
+  if (isPhotoFixturePath(repositoryPath)) return false;
   let directory = repositoryRoot;
   for (const part of repositoryPath.split('/').filter(Boolean)) {
-    let names: string[];
+    let entry;
     try {
-      names = (await readdir(directory, { withFileTypes: true }))
-        .map((entry) => entry.name);
+      entry = (await readdir(directory, { withFileTypes: true })).find(candidate => candidate.name === part);
     } catch {
       return false;
     }
-    if (!names.includes(part)) return false;
+    if (!entry || entry.isSymbolicLink()) return false;
     directory = resolveFileSystemPath(directory, part);
   }
   return true;

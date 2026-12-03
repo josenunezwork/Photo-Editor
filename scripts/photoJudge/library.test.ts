@@ -1,8 +1,39 @@
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { discoverPhotos, globMatches, readPhotoList, withLibrary } from './library';
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs/promises')>();
+  return { ...fs, readdir: vi.fn(fs.readdir) };
+});
+
+it('never discovers photos in the repository fixture tree and admits named development photos', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'photo-judge-boundary-'));
+  try {
+    const photos = join(root, 'tests/fixtures/photos');
+    await mkdir(join(photos, 'heldout'), { recursive: true });
+    await writeFile(join(photos, 'heldout/synthetic.jpg'), 'fixture');
+    await writeFile(join(photos, 'named.jpg'), 'fixture');
+    const list = join(root, 'tasks.txt');
+    await writeFile(list, 'named.jpg\n');
+
+    vi.mocked(readdir).mockClear();
+    const result = await discoverPhotos(photos).catch((error: unknown) => error);
+    expect(vi.mocked(readdir)).not.toHaveBeenCalled();
+    expect(result).toEqual(new Error('Use --list to name photos in the repository fixture tree.'));
+
+    expect(await discoverPhotos(root)).toEqual([]);
+    expect(vi.mocked(readdir).mock.calls.map(([path]) => path)).not.toContain(photos);
+    expect(await readPhotoList(photos, list)).toEqual([join(photos, 'named.jpg')]);
+    await writeFile(list, 'heldout/synthetic.jpg\n');
+    await expect(readPhotoList(photos, list)).rejects.toThrow(/held-out/u);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 it('skips empty or missing libraries without starting the browser or producing output', async () => {
   const root = await mkdtemp(join(tmpdir(), 'photo-judge-test-'));
   try {

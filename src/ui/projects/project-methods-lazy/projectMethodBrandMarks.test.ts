@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
-import { readdir, readFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
+import { readSmbLockerPhotoNames } from '@/../tests/runner/smb-development-photo-files';
 import { join, resolve } from 'node:path';
 import jpeg from 'jpeg-js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -206,7 +207,7 @@ describe('projectMethodBrandMarks shared learner', () => {
 
   it('learns the SALSBURY badge on the sixteen 320 px lockers identically across the sample and job paths', async () => {
     if (!LOCKERS_DIR) return;
-    const files = (await readdir(LOCKERS_DIR)).filter(name => /\.(jpe?g)$/i.test(name)).sort().slice(0, 16);
+    const files = (await readSmbLockerPhotoNames(join(LOCKERS_DIR, '..'))).filter(name => /\.jpe?g$/i.test(name)).slice(0, 16);
     expect(files).toHaveLength(16);
 
     const byTile = new Map<string, BrandMarkRaster>();

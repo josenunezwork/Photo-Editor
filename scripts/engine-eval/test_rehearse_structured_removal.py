@@ -1,9 +1,25 @@
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import Mock, patch
 
 import numpy as np
 from scipy import ndimage
 
-from rehearseStructuredRemoval import ghost_edge_residual, metrics, unsigned_ghost_outline
+from rehearseStructuredRemoval import ghost_edge_residual, metrics, prepare, unsigned_ghost_outline
+
+
+class RehearsalSourcesTest(unittest.TestCase):
+    def test_prepares_named_development_paths_without_listing_fixtures(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory) / "tests" / "fixtures" / "photos"
+            safe_path = Mock(side_effect=lambda path: path)
+            with patch.object(Path, "glob", side_effect=AssertionError("fixture directory listed")), \
+                    patch("rehearseStructuredRemoval.Image.open", side_effect=RuntimeError("before decoding")) as open_photo:
+                with self.assertRaisesRegex(RuntimeError, "before decoding"):
+                    prepare(root, Path(directory) / "out", safe_path=safe_path)
+            open_photo.assert_called_once_with(root / "smb/mailboxes/03-surface-mounted-4c-horizontal-mailbox-unit-includes-3706d-cc.jpg")
+            self.assertEqual(safe_path.call_count, 53)
 
 
 class GhostEdgeResidualTest(unittest.TestCase):

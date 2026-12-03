@@ -288,6 +288,9 @@ async function assertExactPath(absolutePath: string, repositoryRoot = root): Pro
   if (relativePath.startsWith('..' + sep) || relativePath === '..') {
     throw new Error('Documentation target escapes the repository: ' + absolutePath);
   }
+  if (/^tests\/fixtures\/photos(?:\/|$)/iu.test(relativePath.split(sep).join('/'))) {
+    throw new Error('Documentation target points inside local photo fixtures.');
+  }
 
   let current = repositoryRoot;
 

@@ -138,6 +138,7 @@ export function classifyUnitTest(file) {
 
 /** @param {string} [root] @param {string} [folder] @returns {string[]} */
 export function listFiles(root = ROOT, folder = 'scripts') {
+  if (/^tests\/fixtures\/photos(?:\/|$)/i.test(folder)) return [];
   const result = [];
   for (const entry of readdirSync(resolve(root, folder), { withFileTypes: true })) {
     const file = `${folder}/${entry.name}`;
@@ -242,7 +243,7 @@ export function changedFiles(root = ROOT, baseRef = process.env.GATE_BASE || 'or
   const base = git(['merge-base', 'HEAD', baseRef]);
   if (base.status !== 0 || !base.stdout.trim()) return null;
   const diff = git(['diff', '--name-only', '-z', '--no-renames', base.stdout.trim(), '--']);
-  const untracked = git(['ls-files', '--others', '--exclude-standard', '-z']);
+  const untracked = git(['ls-files', '--others', '--exclude-standard', '--exclude=/tests/fixtures/photos/', '-z']);
   if (diff.status !== 0 || untracked.status !== 0) return null;
   return [...new Set((diff.stdout + untracked.stdout).split('\0').filter(Boolean))].sort();
 }

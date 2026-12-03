@@ -1,8 +1,9 @@
 import { existsSync } from 'node:fs';
-import { readdir, readFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import jpeg from 'jpeg-js';
 import { describe, expect, it } from 'vitest';
+import { readSmbLockerPhotoNames, smbMailboxPhotoNames } from '@/../tests/runner/smb-development-photo-files';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { downsamplePixelBuffer } from '@/lib/library/projectDocuments';
 import {
@@ -26,13 +27,14 @@ const SMB_ROOT = [
 // Give the full-size corpus its own budget. The landing gate runs this file after the other checks.
 const catalogueSuite = describe.skipIf(!SMB_ROOT).sequential;
 const catalogueTimeoutMs = 480_000;
-let upgradedFixtures: ReturnType<typeof readDirRasters> | undefined;
+let upgradedFixtures: ReturnType<typeof readSetRasters> | undefined;
 let replacementFixture: Promise<GeneralImageMethodReplacementMark> | undefined;
 
-function upgradedLockers() {
+async function upgradedLockers() {
   const root = SMB_ROOT!;
   const overrides = join(root, 'lockers-1000');
-  return upgradedFixtures ??= readDirRasters(join(root, 'lockers'), existsSync(overrides) ? overrides : undefined);
+  return upgradedFixtures ??= readSetRasters(join(root, 'lockers'), await readSmbLockerPhotoNames(root),
+    existsSync(overrides) ? overrides : undefined);
 }
 
 function replacementMark() {
@@ -115,8 +117,7 @@ async function loadRaster(filePath: string): Promise<BrandMarkRaster> {
   };
 }
 
-async function readDirRasters(dir: string, overrideDir?: string) {
-  const files = (await readdir(dir)).filter(f => /\.(jpe?g|png)$/i.test(f)).sort();
+async function readSetRasters(dir: string, files: readonly string[], overrideDir?: string) {
   return Promise.all(files.map(async name => {
     const overridePath = overrideDir ? join(overrideDir, name) : null;
     const chosenPath = overridePath && existsSync(overridePath) ? overridePath : join(dir, name);
@@ -195,13 +196,13 @@ async function verifySetParity(
 
 catalogueSuite('R3 real-catalogue parity when marginText is absent or check', { timeout: catalogueTimeoutMs }, () => {
   it('keeps exact main parity on the 43 mailboxes for default and replace looks', async () => {
-    const mailboxes = await readDirRasters(join(SMB_ROOT!, 'mailboxes'));
+    const mailboxes = await readSetRasters(join(SMB_ROOT!, 'mailboxes'), smbMailboxPhotoNames);
     expect(mailboxes).toHaveLength(43);
     await verifySetParity('mailboxes-43', mailboxes, await replacementMark());
   });
 
   it('keeps exact main parity on the 99 original lockers for default and replace looks', async () => {
-    const lockers = await readDirRasters(join(SMB_ROOT!, 'lockers'));
+    const lockers = await readSetRasters(join(SMB_ROOT!, 'lockers'), await readSmbLockerPhotoNames(SMB_ROOT!));
     expect(lockers).toHaveLength(99);
     await verifySetParity('lockers-99', lockers, await replacementMark());
   });
