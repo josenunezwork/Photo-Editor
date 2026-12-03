@@ -209,19 +209,38 @@ export function pairAttemptNumericScore(attempt: {
   readonly votes: readonly { readonly preference: PairPreference | null }[];
 }): number | null {
   if (attempt.basis === 'identical') return 0;
+  if (attempt.basis === 'incomplete') return null;
   const [ab, ba] = attempt.votes;
   if (attempt.votes.length !== 2 || !ab?.preference || !ba?.preference) return null;
   return (preferenceToNumeric(ab.preference) + preferenceToNumeric(ba.preference)) / 2;
 }
 
-export async function judgePairwise(prepared: ReturnType<typeof preparePairwise>, dispatch: PairDispatch, signal: AbortSignal) {
+interface PairwiseVote {
+  readonly order: PairOrder;
+  readonly vote: ReturnType<typeof parseVote> | null;
+  readonly preference: PairPreference | null;
+  readonly error: string | null;
+  readonly usage: RecordedModelUsage | null;
+  readonly durationMs: number;
+}
+
+interface PairwiseAttempt {
+  readonly preference: PairPreference | null;
+  readonly basis: Exclude<ReturnType<typeof preparePairwise>['kind'], 'compare'> | 'incomplete' | 'split' | 'agreement';
+  readonly numericScore: number | null;
+  readonly votes: readonly PairwiseVote[];
+}
+
+export async function judgePairwise(
+  prepared: ReturnType<typeof preparePairwise>, dispatch: PairDispatch, signal: AbortSignal,
+): Promise<PairwiseAttempt> {
   if (prepared.kind === 'identical') return { preference: 'tie', basis: 'identical', numericScore: 0, votes: [] } as const;
   if (prepared.kind !== 'compare') return { preference: null, basis: prepared.kind, numericScore: null, votes: [] } as const;
-  const votes = [];
+  const votes: PairwiseVote[] = [];
   for (const order of ['AB', 'BA'] as const) {
     signal.throwIfAborted();
     const started = performance.now();
-    let usage: RecordedModelUsage | null = null;
+    let usage = null as RecordedModelUsage | null;
     let vote: ReturnType<typeof parseVote> | null = null;
     let error: string | null = null;
     try {
@@ -237,7 +256,7 @@ export async function judgePairwise(prepared: ReturnType<typeof preparePairwise>
   }
   const [ab, ba] = votes;
   const numericScore = pairAttemptNumericScore({ votes });
-  if (numericScore === null) return { preference: null, basis: 'incomplete', numericScore, votes } as const;
-  if (ab!.preference !== ba!.preference) return { preference: null, basis: 'split', numericScore, votes } as const;
-  return { preference: ab!.preference!, basis: 'agreement', numericScore, votes } as const;
+  if (numericScore === null) return { preference: null, basis: 'incomplete', numericScore, votes };
+  if (ab?.preference !== ba?.preference) return { preference: null, basis: 'split', numericScore, votes };
+  return { preference: ab!.preference, basis: 'agreement', numericScore, votes };
 }

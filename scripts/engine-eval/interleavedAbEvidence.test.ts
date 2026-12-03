@@ -63,5 +63,8 @@ test('rejects an anchor when too little of the full crop or mask core matches', 
   eraseColumns(crop, 22, 42);
   expect(registerOverlayCrop(source, crop)).toEqual(box);
   expect(registerOverlayCrop(source, crop, mask)).toBeNull();
-  expect(registerOverlayCrop(source, eraseColumns(crop, 22, 64))).toBeNull();
+  alpha.fill(0);
+  for (let y = 0; y < box.height; y++) alpha.fill(255, y * box.width, y * box.width + 16);
+  const preservedCore = alpha8ToRgba(box.width, box.height, alpha);
+  expect(registerOverlayCrop(source, eraseColumns(crop, 22, 64), preservedCore)).toBeNull();
 });

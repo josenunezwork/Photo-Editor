@@ -3,7 +3,7 @@ import { join, resolve } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { calibrationEvidence, type CalibrationJudge } from './calibrationJudge';
 import { writePngRgba, type RgbaImage } from './imageIo';
-import { scoreAbPair, type AbRun } from './interleavedAbScore';
+import { computePairwiseContinuous, scoreAbPair, type AbRun } from './interleavedAbScore';
 import type { EvalTaskDefinition, EvalTaskRunRecord } from './types';
 
 const task: EvalTaskDefinition = {
@@ -79,6 +79,17 @@ test.each(['pairwise', 'rubric'] as const)('keeps a %s transport failure incompl
   expect(result.incomplete).toBe(true);
   expect(result.pairwiseContinuous).toBe(fail === 'pairwise' ? null : 1);
   expect(result.attempts.filter(attempt => attempt.basis === 'incomplete')).toHaveLength(fail === 'pairwise' ? 1 : 0);
+});
+
+test('distinguishes delivery, identity, missing votes and split-vote averages', () => {
+  const both = { same: false, leftDelivered: true, rightDelivered: true, attempts: [] };
+  expect(computePairwiseContinuous(both)).toBeNull();
+  expect(computePairwiseContinuous({ ...both, leftDelivered: false })).toBe(1);
+  expect(computePairwiseContinuous({ ...both, rightDelivered: false })).toBe(-1);
+  expect(computePairwiseContinuous({ ...both, leftDelivered: false, rightDelivered: false })).toBe(0);
+  expect(computePairwiseContinuous({ ...both, same: true })).toBe(0);
+  expect(computePairwiseContinuous({ ...both, attempts: [{ numericScore: -0.5 }, { numericScore: 0 }, { numericScore: 1 }] })).toBeCloseTo(1 / 6);
+  expect(computePairwiseContinuous({ ...both, attempts: [{ numericScore: -0.5 }, { numericScore: null }, { numericScore: 1 }] })).toBeNull();
 });
 
 test('keeps flag-off rubric evidence byte-identical and adds one padded target pair only to the opt-in rubric', async () => {
