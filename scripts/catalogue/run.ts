@@ -26,7 +26,7 @@ import { canonical, cpuSeparationImplementation, decodedToneCaptureIdentity, has
 import { heroSpecWarnings, mergeHeroSpec, readHeroSpec, type HeroSpecReport } from './heroSpec';
 import { createPrepareMarkGuard, isPrepareMarkFinding, PREPARE_MARK_CLEAN_REVISION, type CleanSourceResult, type PrepareMarkFinding } from './prepareMarkGuard';
 import { preflight } from './preflight';
-import { consistency, imageSummary, manifestCsv, summary, type ExceptionRow, type ImageRow, type Manifest, type OutputRow } from './report';
+import { consistency, imageSummary, manifestCsv, prepareHoldGroups, summary, type ExceptionRow, type ImageRow, type Manifest, type OutputRow } from './report';
 import { CatalogueUsageError, parseSpec, reviewsAspectVariantsSeparately, type PresentationSpec } from './spec';
 import { builtinStages, encodeFinal, markFramedOutput, markOutput, RelativeMarkHold, sizeOutputs, StageFailure, type StageContext } from './stages';
 import { assetPath, atomic, candidate, directory, environmentError, inside, json, message, outputPath } from './storage';
@@ -39,6 +39,7 @@ import { approvalReason, effectiveComparableView, readComparableViewLabels, rech
 import { bindPresentationMark, packedMarkOverlapsSubject, packedMarkProductAt, presentationMarkClearance, presentationMarkOverlapsSubject,
   presentationMarkPlacement, PRESENTATION_MARK_CLEARANCE_PX, relativeMarkClearance, relativeMarkVariant, type PresentationMarkBinding } from './presentationFrameProgram';
 import { checkPresentationMarkInkClearance, presentationMarkReference, type ApprovedPresentationMark, type CheckedMarkClearance } from './presentationMarkProgram';
+import { LIFESTYLE_SOURCE_ACTION } from './lifestyleSource';
 
 const REVISION = 'catalogue-prepare-v1';
 // Bump when shared rendering, encoding or QC can change a saved candidate or verdict.
@@ -741,6 +742,7 @@ async function processRow(
       const allStrictPass = allCardPass && qualifications.every(q => q.tierVerdicts.strictNative === 'pass');
       row.status = row.outputs.length === 0 ? 'error' : !completeOutputs || hasBlocking || needsCleanSource || hardwareViolated ? 'held' : 'prepared';
       row.approvedForRelease = row.status === 'prepared' && allCardPass;
+      if (row.status === 'held' && rendered.holdReason) row.holdReason = rendered.holdReason;
       row.tierVerdicts = {
         marketplaceCard: row.approvedForRelease ? 'pass' : 'held',
         strictNative: row.approvedForRelease && allStrictPass ? 'pass' : 'held',
@@ -1247,6 +1249,7 @@ export async function runCatalogue(
         ...(heroReport ? { hero: heroReport } : {}),
         input,
         rows: selectedRows,
+        ...prepareHoldGroups(selectedRows),
         listingSnapshots,
       };
     };
@@ -1440,9 +1443,12 @@ export async function runCatalogue(
         variants: triageVariants(root, row),
         status: row.status === 'error' ? 'failed' : needsCleanSource ? 'needs-clean-source' : row.approvedForRelease ? 'completed' : 'review',
         stage: row.exceptions[0]?.stage ?? 'prepare',
-        action: needsCleanSource ? 'Request clean original' : row.status === 'held' ? 'Held for review' : row.status === 'prepared' ? 'Prepared' : 'No candidate',
-        reasons: row.exceptions.map(entry => entry.reason),
-        rowReasons: row.exceptions.filter(entry => !row.presentationSpec.sizes.some(size => exceptionSize(entry) === size.name)).map(entry => entry.reason),
+        ...(row.holdReason ? { holdReason: row.holdReason } : {}),
+        action: row.holdReason ? LIFESTYLE_SOURCE_ACTION
+          : needsCleanSource ? 'Request clean original' : row.status === 'held' ? 'Held for review' : row.status === 'prepared' ? 'Prepared' : 'No candidate',
+        reasons: [...(row.holdReason ? [row.holdReason] : []), ...row.exceptions.map(entry => entry.reason)],
+        rowReasons: [...(row.holdReason ? [row.holdReason] : []),
+          ...row.exceptions.filter(entry => !row.presentationSpec.sizes.some(size => exceptionSize(entry) === size.name)).map(entry => entry.reason)],
         severity: [row.exceptions.filter(entry => entry.blocking).length, row.marketplace?.metrics.drift.p99 ?? 0, row.exceptions.length],
         durationMs: row.timingsMs.total, timingsMs: row.timingsMs,
       };

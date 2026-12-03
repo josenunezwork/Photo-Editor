@@ -290,6 +290,7 @@ export async function startCatalogueEditorSession(): Promise<CatalogueEditorSess
           colorProfile: response.colorProfile,
           segmentationStatus: response.segmentationStatus,
           segmentationReason: response.segmentationReason,
+          ...(response.holdReason ? { holdReason: response.holdReason } : {}),
           cutoutMethod: response.cutoutMethod,
           sourceBorderContact: response.sourceBorderContact,
           sourceCutoutCoverage: response.sourceCutoutCoverage,

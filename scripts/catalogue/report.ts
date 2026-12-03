@@ -11,9 +11,10 @@ import { canonical, hash } from './identity';
 import type { MethodRunRow } from './methodRun';
 import type { PresentationSpec } from './spec';
 import type { ComparableViewApproval } from './comparableViews';
+import { LIFESTYLE_SOURCE_ACTION, LIFESTYLE_SOURCE_HOLD, LIFESTYLE_SOURCE_TITLE, lifestyleSourceGroup } from './lifestyleSource';
 
 export type MethodExceptionNextStep = 'smaller-frame' | 'keep-size' | 'engine-overlay-text' | 'manual-crop'
-  | 'multi-product' | 'unseparable-scene' | 'review-logo-contrast' | 'review-mark' | 'review-margin-marks';
+  | 'multi-product' | 'unseparable-scene' | 'review-logo-contrast' | 'review-mark' | 'review-margin-marks' | 'keep-lifestyle-source';
 
 export interface MethodRunException extends MethodException {
   readonly reason: string;
@@ -36,6 +37,7 @@ export const METHOD_EXCEPTION_ACTION_TEXT: Readonly<Record<MethodExceptionNextSt
   'manual-crop': 'Review the framing and crop by hand if needed.',
   'multi-product': 'Choose the intended product or use a photo of it on its own.',
   'unseparable-scene': 'Review the product outline or use a clearer photo.',
+  'keep-lifestyle-source': LIFESTYLE_SOURCE_ACTION,
   'review-logo-contrast': 'Part of the replacement logo blends into the background. Review it on the finished image.',
   'review-mark': 'A shop logo sits on the product or on a busy background. Review it, or remove it by hand.',
   'review-margin-marks': 'Text beside the product still needs review. Recurring detached captions are removed by default when the margin checks pass. Run `method margin-marks --in <folder>` to review other captions, or crop by hand.',
@@ -104,10 +106,13 @@ export function methodExceptionReport(methodDigest: string, rows: readonly Metho
     if (row.status === 'needs-check') {
       const failed = methodExceptionFromReceipt(row.source, row.execution, row.failures);
       const reasons = methodFailureReasons(row.failures);
-      const reason = reasons.find(token => token && token !== 'source-enlargement-required') ?? reasons[0] ?? failed.check;
+      const refusal = reasons.find(token => token && token !== 'source-enlargement-required') ?? reasons[0] ?? failed.check;
+      const reason = row.holdReason === LIFESTYLE_SOURCE_HOLD && STEPS_BY_REASON.get(refusal) !== 'engine-overlay-text'
+        ? row.holdReason : refusal;
       // Early refusals leave every required check unavailable. Show the refusal as the check in that case.
       exception = { ...failed, check: failed.value === null ? reason : failed.check, reason,
-        failures: row.failures, recommendedNextStep: methodExceptionNextStep(reason, row.execution, target, adviceVersion) };
+        failures: row.failures, recommendedNextStep: reason === LIFESTYLE_SOURCE_HOLD ? 'keep-lifestyle-source'
+          : methodExceptionNextStep(reason, row.execution, target, adviceVersion) };
     } else {
       exception = replacementLogoException(row);
     }
@@ -164,6 +169,7 @@ export interface ImageRow {
   comparableViewApproval?: ComparableViewApproval;
   presentationSpec: PresentationSpec;
   status: 'prepared' | 'held' | 'error';
+  holdReason?: typeof LIFESTYLE_SOURCE_HOLD;
   complete: boolean;
   outputs: OutputRow[];
   exceptions: ExceptionRow[];
@@ -184,6 +190,7 @@ export interface Manifest {
   hero?: HeroSpecReport;
   specSha256: string;
   rows: ImageRow[];
+  holdGroups?: readonly ReturnType<typeof lifestyleSourceGroup>[];
   input: unknown;
   listingSnapshots: Record<string, PlannedImage['listing']>;
 }
@@ -229,6 +236,7 @@ export function manifestCsv(rows: ImageRow[]): string {
 }
 
 export function nextStep(row: ImageRow): string {
+  if (isLifestyleHold(row)) return LIFESTYLE_SOURCE_ACTION;
   if (row.status !== 'error' && row.feasibilityStatus === 'needs-clean-source') {
     return 'Request a clean original from the vendor; relink it in listings, then rerun with --resume.';
   }
@@ -258,6 +266,15 @@ export function nextStep(row: ImageRow): string {
 
 const removedVendorMark = (entry: ExceptionRow) => entry.stage === 'mark' && entry.reason === 'vendor-mark-removed' && !entry.blocking;
 
+function isLifestyleHold(row: ImageRow): boolean {
+  return row.status === 'held' && !row.approvedForRelease && row.holdReason === LIFESTYLE_SOURCE_HOLD;
+}
+
+export function prepareHoldGroups(rows: readonly ImageRow[]) {
+  const photos = rows.filter(isLifestyleHold).map(row => row.sourceImage);
+  return photos.length ? { holdGroups: [lifestyleSourceGroup(photos)] } : {};
+}
+
 export function imageSummary(rows: ImageRow[], selected: number, reused: number) {
   return {
     schema: 'catalogue-summary-v1',
@@ -272,6 +289,7 @@ export function imageSummary(rows: ImageRow[], selected: number, reused: number)
     vendorMarksRemoved: rows.filter(row => row.exceptions.some(removedVendorMark)).length,
     providerRequests: 0,
     providerSpend: 0,
+    ...prepareHoldGroups(rows),
     timeScope: 'Retained per-image wall time, including prior attempts for reused rows; not this invocation throughput.',
     rows: rows.map(row => ({
       listingId: row.listingId,
@@ -280,6 +298,7 @@ export function imageSummary(rows: ImageRow[], selected: number, reused: number)
       status: row.status,
       verdict: row.approvedForRelease ? 'PASS' : row.status === 'held' ? 'HELD' : row.status === 'error' ? 'ERROR' : 'PREPARED',
       approvedForRelease: row.approvedForRelease,
+      ...(isLifestyleHold(row) ? { holdReason: row.holdReason } : {}),
       tierVerdicts: row.tierVerdicts ?? { marketplaceCard: 'held', strictNative: 'held' },
       feasibilityStatus: row.feasibilityStatus ?? 'review-touchup',
       elapsedMs: row.timingsMs.total ?? Object.values(row.timingsMs).reduce((sum, ms) => sum + ms, 0),
@@ -304,6 +323,7 @@ export function summary(rows: ImageRow[], selected: number, skipped: number): st
     }
   }
   const set = consistency(rows);
+  const report = imageSummary(rows, selected, skipped);
   const released = rows.filter(row => row.approvedForRelease).length;
   const releaseNote = released > 0
     ? `${released} PASS outputs released without review after post-encoding qualification; HELD outputs require review. No document Keep or customer publication occurred. Provider requests: 0; provider spend: 0.`
@@ -316,16 +336,20 @@ export function summary(rows: ImageRow[], selected: number, skipped: number): st
       + (removedMarks ? ` ${removedMarks} vendor marks removed from plain corners before preparation.` : ''),
     `${selected} images selected this invocation; ${skipped} reused unchanged.`,
     releaseNote, '',
+    ...(report.holdGroups ?? []).flatMap(group => [
+      '## ' + LIFESTYLE_SOURCE_TITLE, '', group.recommendedNextStep, '',
+      ...group.photos.map(photo => '- ' + photo.replaceAll('\n', ' ')), '',
+    ]),
     '## Stage time', '', 'Retained row wall time, including earlier work on reused rows; not CPU time or a throughput guarantee.', '',
     '| Stage | Seconds |', '| --- | ---: |', ...[...times].map(([stage, ms]) => `| ${stage} | ${(ms / 1000).toFixed(3)} |`), '',
     '## Per image', '', 'summary.json checkpoints status, wall time, reasons and next steps after each completed image. Reused rows retain their original times.', '',
     '| Listing | Source | Status | Seconds | Reason | Next step |', '| --- | --- | --- | ---: | --- | --- |',
-    ...imageSummary(rows, selected, skipped).rows.map(row => [
+    ...report.rows.map(row => [
       row.listingId,
       row.sourceImage,
       row.status,
       (row.elapsedMs / 1000).toFixed(3),
-      row.reasons.map(reason => reason.stage + ': ' + reason.reason).join('; ') || 'No exceptions',
+      row.holdReason ?? (row.reasons.map(reason => reason.stage + ': ' + reason.reason).join('; ') || 'No exceptions'),
       row.nextStep,
     ].map(cell => String(cell).replaceAll('|', '/').replaceAll('\n', ' ')).join(' | ')).map(row => '| ' + row + ' |'), '',
     '## Exceptions', '', ...([...grouped].map(([reason, count]) => `- ${count}: ${reason.replaceAll('\n', ' ')}`)), ...(exceptions.length ? [] : ['None.']), '',

@@ -3,17 +3,18 @@ import type { PixelBuffer } from '@/tools/select/fuzzy';
 
 interface BorderStatistics { mean: Float64Array; variance: Float64Array; sigma: number }
 
-export function cutoutBorderStatistics({ width, height, data }: PixelBuffer): BorderStatistics | null {
-  if (width < 3 || height < 3 || data.length !== width * height * 4) return null;
+export function cutoutBorderStatistics({ width, height, data }: PixelBuffer, inset = 0): BorderStatistics | null {
+  if (width - 2 * inset < 3 || height - 2 * inset < 3 || data.length !== width * height * 4) return null;
   const mean = new Float64Array(3), variance = new Float64Array(3);
-  const count = 2 * (width + height - 2);
-  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += (y === 0 || y === height - 1 ? 1 : width - 1)) {
+  const right = width - inset - 1, bottom = height - inset - 1;
+  const count = 2 * (width + height - 4 * inset - 2);
+  for (let y = inset; y <= bottom; y += 1) for (let x = inset; x <= right; x += (y === inset || y === bottom ? 1 : right - inset)) {
     const p = (y * width + x) * 4;
     if (data[p + 3] !== 255) return null;
     for (let c = 0; c < 3; c += 1) mean[c] = mean[c]! + data[p + c]! / count;
   }
   let maxDeviation = 0;
-  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += (y === 0 || y === height - 1 ? 1 : width - 1)) {
+  for (let y = inset; y <= bottom; y += 1) for (let x = inset; x <= right; x += (y === inset || y === bottom ? 1 : right - inset)) {
     const p = (y * width + x) * 4;
     for (let c = 0; c < 3; c += 1) {
       const d = data[p + c]! - mean[c]!;

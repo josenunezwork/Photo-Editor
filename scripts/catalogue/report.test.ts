@@ -3,6 +3,7 @@ import { parseSpec } from './spec';
 import { imageSummary, METHOD_EXCEPTION_ACTION_TEXT, methodExceptionReport, nextStep, summary, type ImageRow } from './report';
 import { escalateMethodRun } from './methodEscalate';
 import type { MethodRunRow } from './methodRun';
+import { LIFESTYLE_SOURCE_ACTION, LIFESTYLE_SOURCE_HOLD, LIFESTYLE_SOURCE_TITLE } from './lifestyleSource';
 
 function row(status: ImageRow['status'], reason = ''): ImageRow {
   return { imageId: 'image-1', listingId: 'sku-1', sourceImage: 'input.jpg', originalFilename: 'input.jpg', imageOrder: 1,
@@ -33,6 +34,23 @@ it('provides recovery steps for missing, oversized, corrupt and held images', ()
   expect(nextStep(row('error', 'decode-failed'))).toContain('re-export');
   expect(nextStep(row('error', 'cutout child exited'))).toContain('--resume');
   expect(nextStep(row('held', 'segmentation:fail'))).toContain('--only');
+});
+
+it('groups lifestyle holds in Prepare and Method with the same advice and retains the original findings', () => {
+  const prepare = { ...row('held', 'segmentation:fail'), holdReason: LIFESTYLE_SOURCE_HOLD } as const;
+  const released = { ...row('prepared'), sourceImage: 'released.jpg', approvedForRelease: true };
+  const report = imageSummary([prepare, released], 2, 0);
+  expect(report).toMatchObject({ held: 1, released: 1, holdGroups: [{
+    reason: LIFESTYLE_SOURCE_HOLD, count: 1, photos: ['input.jpg'], recommendedNextStep: LIFESTYLE_SOURCE_ACTION,
+  }] });
+  expect(report.rows[0]).toMatchObject({ nextStep: LIFESTYLE_SOURCE_ACTION,
+    reasons: [{ reason: 'segmentation:fail', blocking: true }] });
+  expect(summary([prepare, released], 2, 0)).toContain('## ' + LIFESTYLE_SOURCE_TITLE);
+  const method = methodExceptionReport('digest', [{ ...heldRow('not-separated', 1), holdReason: LIFESTYLE_SOURCE_HOLD }]);
+  expect(method.groups).toEqual([{
+    reason: LIFESTYLE_SOURCE_HOLD, count: 1, photos: ['product-1.png'], recommendedNextStep: 'keep-lifestyle-source',
+  }]);
+  expect(method.exceptions[0]).toMatchObject({ reason: LIFESTYLE_SOURCE_HOLD, failures: ['not-separated'] });
 });
 
 it('groups actual refusal causes separately from unavailable checks and retains secondary evidence', () => {

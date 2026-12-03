@@ -56,6 +56,7 @@ async function executeMethodWorkInner(work: MethodWork, colorDecoder?: () => Pro
     ? Math.max((box.right - box.left) / candidate.width, (box.bottom - box.top) / candidate.height)
     : undefined;
   return { status: result.status, receipt: result.receipt,
+    ...(result.holdReason ? { holdReason: result.holdReason } : {}),
     outputs: candidate && 'methodDigest' in result.receipt ? await encodeLocalMethodOutputs(candidate, method, result.receipt) : [],
     ...(work.captureProgram && candidate && capturedProgram ? { captured: { ...capturedProgram, source: candidate.source, subjectMask: candidate.mask,
       raster: { width: candidate.preview.width, height: candidate.preview.height, data: candidate.preview.rgba },

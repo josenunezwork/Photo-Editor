@@ -1,4 +1,5 @@
 import type { FaceConfidenceGridV1 } from '@/lib/automation/agent/creativePartner/regions/faceRegionMask';
+import type { BusySubjectSceneEvidence } from '@/lib/marketplace/busySceneCutout';
 import {
   computeSubjectCutout,
   warmSubjectCutoutRuntime,
@@ -33,12 +34,14 @@ self.onmessage = async ({ data }: MessageEvent<SubjectCutoutWorkerRequest | Phot
     await configureSubjectCutoutRuntime(data.wasmUrl);
     let faceGrid: FaceConfidenceGridV1 | null = null;
     let refusalReason: SubjectCutoutRefusalReason | null = null;
+    let busyScene = null as BusySubjectSceneEvidence | null;
     const result = data.kind === 'warm'
       ? (await warmSubjectCutoutRuntime(controller.signal), null)
       : await computeSubjectCutout(data.source, controller.signal, undefined, {
           retainRuntime: true,
           onFaceGrid: face => { faceGrid = face; },
           onRefusalReason: reason => { refusalReason = reason; },
+          ...(data.reportBusyScene ? { onBusyScene: scene => { busyScene = scene; } } : {}),
         });
     response = {
       id: data.id,
@@ -46,6 +49,7 @@ self.onmessage = async ({ data }: MessageEvent<SubjectCutoutWorkerRequest | Phot
       result,
       ...(faceGrid ? { faceGrid } : {}),
       ...(refusalReason ? { refusalReason } : {}),
+      ...(busyScene ? { busyScene } : {}),
     };
   } catch (error) {
     response = { id: data.id, ok: false, error: error instanceof Error ? error.message : 'subject-cutout-unavailable' };

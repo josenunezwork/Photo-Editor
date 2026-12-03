@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { reviewCatalogueSegmentation } from './segmentationReview';
+import { LIFESTYLE_SOURCE_HOLD } from './lifestyleSource';
 
 const clean = { method: 'plain-background' as const, sanity: { sane: true, reason: null, coverage: 0.3, borderContact: 0 },
   sourceBorderContact: 0, featureless: true, hasSweep: true, contrast: null };
@@ -28,8 +29,24 @@ it('keeps the existing clutter warning and studio-sweep exception for person est
   const busy = { ...clean, method: 'portrait' as const, featureless: false, hasSweep: false, contrast };
   expect(reviewCatalogueSegmentation(busy)).toEqual({
     segmentationStatus: 'uncertain', segmentationReason: 'cluttered-surroundings:grad=12.0,overlap=0.45',
+    holdReason: LIFESTYLE_SOURCE_HOLD,
   });
   expect(reviewCatalogueSegmentation({ ...busy, hasSweep: true }).segmentationStatus).toBe('ok');
+});
+
+it('records room-scene evidence alongside an existing person cutout hold', () => {
+  const room = {
+    ...clean, method: 'portrait' as const, matteConfidence: 'low' as const, featureless: false,
+    hasSweep: false, hasPerson: true,
+  };
+  expect(reviewCatalogueSegmentation(room)).toMatchObject({
+    segmentationStatus: 'uncertain', segmentationReason: 'subject-matte-needs-check',
+    holdReason: LIFESTYLE_SOURCE_HOLD,
+  });
+  expect(reviewCatalogueSegmentation({ ...room, method: 'plain-background', hasSweep: true }))
+    .not.toHaveProperty('holdReason');
+  expect(reviewCatalogueSegmentation({ ...room, featureless: true }))
+    .not.toHaveProperty('holdReason');
 });
 
 it('flags multi-product scenes explicitly as needs-a-check:more-than-one-product', () => {

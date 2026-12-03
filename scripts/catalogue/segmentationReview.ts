@@ -1,7 +1,8 @@
 import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
-import type { SubjectCutoutRefusalReason } from '@/lib/marketplace/busySceneCutout';
+import type { BusySubjectSceneEvidence, SubjectCutoutRefusalReason } from '@/lib/marketplace/busySceneCutout';
 import type { MaskSanity } from '@/lib/marketplace/maskSanity';
 import type { SourceSubjectEvidence } from '@/lib/marketplace/subject';
+import { hasLifestyleSceneEvidence, LIFESTYLE_SOURCE_HOLD } from './lifestyleSource';
 
 /** A plausible silhouette and white output cannot qualify an unreviewed image estimate. */
 export function reviewCatalogueSegmentation(input: {
@@ -13,7 +14,9 @@ export function reviewCatalogueSegmentation(input: {
   readonly hasSweep: boolean;
   readonly contrast: SourceSubjectEvidence['contrast'];
   readonly refusalReason?: SubjectCutoutRefusalReason | null;
-}): { segmentationStatus: 'ok' | 'uncertain'; segmentationReason: string | null } {
+  readonly busyScene?: BusySubjectSceneEvidence | null;
+  readonly hasPerson?: boolean;
+}): { segmentationStatus: 'ok' | 'uncertain'; segmentationReason: string | null; holdReason?: typeof LIFESTYLE_SOURCE_HOLD } {
   let reason: string | null = null;
   if (input.refusalReason === 'more-than-one-product') reason = 'needs-a-check:more-than-one-product';
   else if (input.method === 'none') reason = 'no-qualified-subject-matte';
@@ -31,5 +34,11 @@ export function reviewCatalogueSegmentation(input: {
     reason = `cluttered-surroundings:grad=${input.contrast.ringGradient.toFixed(1)},overlap=${input.contrast.colourOverlap.toFixed(2)}`;
   }
   if (reason === null && input.matteConfidence === 'low') reason = 'subject-matte-needs-check';
-  return { segmentationStatus: reason === null ? 'ok' : 'uncertain', segmentationReason: reason };
+  // The missing-matte fallback uses 1 as a QC sentinel, so it cannot establish real frame contact.
+  const frameContact = input.method === 'none' ? null : input.sourceBorderContact;
+  const lifestyle = reason !== null && input.method !== 'plain-background' && !input.hasSweep && !input.featureless
+    && (reason.startsWith('cluttered-surroundings:')
+      || hasLifestyleSceneEvidence(input.busyScene, input.hasPerson === true, frameContact));
+  return { segmentationStatus: reason === null ? 'ok' : 'uncertain', segmentationReason: reason,
+    ...(lifestyle ? { holdReason: LIFESTYLE_SOURCE_HOLD } : {}) };
 }

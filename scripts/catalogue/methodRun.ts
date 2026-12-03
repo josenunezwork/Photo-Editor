@@ -27,6 +27,7 @@ import { readRegularMethodFile as readOriginal } from './methodFileIO';
 import { assertNewBrandMarkSavePath, readBrandMarkFile, savableBrandMarkSetIssue, writeBrandMarkFile } from './methodBrandMarkFile';
 import { legacyMethodExceptionReport, methodExceptionReport } from './report';
 import type { RunRoleProgramFilesResult } from './roleProgramCatalogue';
+import { LIFESTYLE_SOURCE_HOLD, lifestyleSourceGroup } from './lifestyleSource';
 
 type RoleMethodOptions = Pick<MethodRunOptions, 'method' | 'input' | 'out' | 'parameters' | 'sources' | 'brandMarks' | 'signal' | 'mattes'>;
 type RolePhotoSummary = Omit<RunRoleProgramFilesResult['photos'][number], 'raster' | 'program'>;
@@ -64,6 +65,7 @@ export interface MethodRunOptions {
 export interface MethodRunRow {
   readonly source: string; readonly sourceSha256: string | null; readonly originalUnchanged: boolean | null;
   readonly status: 'written' | 'needs-check'; readonly failures: readonly string[];
+  readonly holdReason?: typeof LIFESTYLE_SOURCE_HOLD;
   readonly outputs: readonly { readonly path: string; readonly sha256: string; readonly verified: true }[];
   readonly execution?: unknown;
   readonly thresholdDistance?: number | null;
@@ -78,6 +80,11 @@ export interface MethodRunRow {
 
 function countOwnSizeWrites(rows: readonly MethodRunRow[]) {
   return rows.filter(row => row.status === 'written' && row.keptOwnSize === true).length;
+}
+
+function methodLifestyleHoldGroups(rows: readonly MethodRunRow[]) {
+  const photos = rows.filter(row => row.status === 'needs-check' && row.holdReason === LIFESTYLE_SOURCE_HOLD).map(row => row.source);
+  return photos.length ? { holdGroups: [lifestyleSourceGroup(photos)] } : {};
 }
 
 const RETRYABLE_METHOD_FAILURES = new Set([
@@ -846,6 +853,7 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
     brandMarks: brandMarksReceipt, localOnly: true, providerRequests: 0, providerSpend: 0, count: rows.length,
     written: rows.filter(row => row.status === 'written').length,
     needsCheck: rows.filter(row => row.status === 'needs-check').length, keptOwnSize: countOwnSizeWrites(rows), rows,
+    ...methodLifestyleHoldGroups(rows),
   });
 
   if (reports.size) {
@@ -950,6 +958,7 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
       const published = result.status === 'checks-passed' && outputs.length === 2;
       row = { source, sourceSha256, originalUnchanged, status: result.status === 'checks-passed' ? 'written' : 'needs-check',
         failures: [...result.receipt.failures], outputs, execution, thresholdDistance: photo.distance,
+        ...(result.status === 'needs-check' && result.holdReason ? { holdReason: result.holdReason } : {}),
         ...(options.sources ? { processingMs: Math.round(performance.now() - photo.started) } : {}),
         ...(result.fallback && outputs.length === 2 ? { fallback: result.fallback, outputWidth: result.outputWidth, outputHeight: result.outputHeight } : {}),
         ...(published && result.outputFill !== undefined ? { outputFill: result.outputFill } : {}),

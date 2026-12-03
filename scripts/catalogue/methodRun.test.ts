@@ -30,6 +30,7 @@ import { executeMethodWork, methodWorkerCount } from './methodWorker';
 import { assertMethodDestination, openCompletedMethodRun, planMethodFiles, runMethodFiles, runRoleProgramMethodFiles, verifyMethodOriginal, writeVerified } from './methodRun';
 import { METHOD_EXCEPTION_ACTION_TEXT, METHOD_LOGO_VISIBILITY_REASON, METHOD_MARGIN_REVIEW_TITLE, methodExceptionReport } from './report';
 import { applyOrientation, decodeSourceSrgb } from '../marketplaceBatch/decode';
+import { LIFESTYLE_SOURCE_ACTION, LIFESTYLE_SOURCE_HOLD } from './lifestyleSource';
 
 const roots: string[] = [];
 afterEach(async () => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); await Promise.all(roots.splice(0).map(path => rm(path, { recursive: true, force: true }))); });
@@ -279,6 +280,24 @@ it('keeps journaled needs-check rows when continuing an interrupted run', async 
   }));
   const journal = (await readFile(join(fixture.out, 'rows.ndjson'), 'utf8')).trimEnd().split('\n');
   expect(journal.map(line => JSON.parse(line).source)).toEqual(['a-broken.png', 'product.png']);
+});
+
+it('keeps lifestyle review grouping when reopening and resuming the Method receipt', async () => {
+  const fixture = await setup();
+  const execute: typeof executeMethodWork = async () => ({
+    status: 'needs-check', holdReason: LIFESTYLE_SOURCE_HOLD, outputs: [],
+    receipt: { originalByteDigest: hash(fixture.bytes), failures: ['more-than-one-product'] },
+  });
+  const options = { ...fixture, execute, brandMarks: 'off' as const };
+  const first = await runMethodFiles(options);
+  expect(first).toMatchObject({ written: 0, needsCheck: 1, holdGroups: [{
+    reason: LIFESTYLE_SOURCE_HOLD, photos: ['product.png'], recommendedNextStep: LIFESTYLE_SOURCE_ACTION,
+  }] });
+  expect(first.rows[0]).toMatchObject({ status: 'needs-check', failures: ['more-than-one-product'], outputs: [] });
+  expect(await readFile(join(fixture.out, 'needs-check.html'), 'utf8')).toContain(LIFESTYLE_SOURCE_ACTION);
+  const resumed = vi.fn(execute);
+  expect(await runMethodFiles({ ...options, resume: true, execute: resumed })).toEqual(first);
+  expect(resumed).not.toHaveBeenCalled();
 });
 
 it('checks journaled inputs and outputs before dispatching unfinished work on resume', async () => {
