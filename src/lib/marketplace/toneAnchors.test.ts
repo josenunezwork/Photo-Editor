@@ -305,6 +305,20 @@ describe('neutral hardware exposure', () => {
     }
   });
 
+  it('keeps legacy white balance when the new exposure would cross the paint hue guard', () => {
+    const bodyRgb: RGB = [SRGB8_TO_LINEAR[173]!, SRGB8_TO_LINEAR[189]!, SRGB8_TO_LINEAR[173]!];
+    const rows = [fixture('a', 0.4 * 2 ** -0.425, 0.48), fixture('b', 0.4, 0.48), fixture('c', 0.4, 0.48)]
+      .map((row, i): AnchorToneSample => ({ ...row, bodyRgb, anchors: [...row.anchors, {
+        kind: 'hardware', luminance: 0.4, pixels: 400, neutralRgb: i ? [1, 1, 1] : [0.94, 1, 1.06], canExp: false, canWb: true,
+      }] }));
+    const previous = planAnchorToneMatch(rows.map(row => ({ ...row, anchors: row.anchors.slice(1) }))).adjustments.get('a')!;
+    const actual = planAnchorToneMatch(rows).adjustments.get('a')!;
+    expect(actual.wbGains).toEqual(previous.wbGains);
+    expect(actual.exposureEv).toBe(previous.exposureEv);
+    expect(actual.expSources).toEqual(previous.expSources);
+    expect(actual.conflictFlags).toContain('paint-hue-guard');
+  });
+
   it('ignores body brightness, clamps a disagreeing fixture and rejects a larger mismatch', () => {
     const a = fixture('a', 0.4, 0.2), b = fixture('b', 0.4, 0.45);
     const paired = planAnchorToneMatch([a, b]).adjustments;

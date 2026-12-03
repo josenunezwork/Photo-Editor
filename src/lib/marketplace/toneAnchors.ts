@@ -132,6 +132,19 @@ function countHardwarePairs(rows: readonly { sample: ToneCapture; hardware: numb
 }
 
 export function planAnchorToneMatch(samples: readonly AnchorToneSample[], referenceId?: string) {
+  const neutralCaptures = referenceId === undefined ? distinctToneCaptures(samples.filter(sample => sample.frameKind === 'product'
+    && sample.anchors.some(anchor => anchor.kind === 'neutral-hardware' && anchor.canExp))) : [];
+  if (neutralCaptures.length < 2) return solveAnchorToneMatch(samples, referenceId);
+
+  // The hue guard depends on exposure. Preserve the gains computed without the fixture vote before testing its new exposure.
+  const legacy = solveAnchorToneMatch(samples.map(sample => ({
+    ...sample, anchors: sample.anchors.filter(anchor => anchor.kind !== 'neutral-hardware'),
+  }))).adjustments;
+  return solveAnchorToneMatch(samples, undefined, legacy);
+}
+
+function solveAnchorToneMatch(samples: readonly AnchorToneSample[], referenceId?: string,
+  legacyAdjustments?: ReadonlyMap<string, AnchorToneAdjustment>) {
   const verified = samples.filter(sample => sample.frameKind === 'product');
   const mixed = mixedToneGroups(samples);
   const scoped = (sample: AnchorToneSample) => sample.comparableView !== undefined || (sample.productGroup !== null && mixed.has(sample.productGroup));
@@ -263,18 +276,21 @@ export function planAnchorToneMatch(samples: readonly AnchorToneSample[], refere
       weight += EXP_WEIGHT[source];
     }
     const exposureEv = weight ? clamp(weighted / weight, 0.6) : 0;
-    const wbSource = row?.wb?.sources ?? [];
-    const gains = row?.gains ?? IDENTITY;
+    const legacy = legacyAdjustments?.get(sample.id);
+    const wbSource = legacy?.wbSource ?? row?.wb?.sources ?? [];
+    const gains = legacy?.wbGains ?? row?.gains ?? IDENTITY;
     // With only a material chromaticity as evidence, leave part of the perceptual hue
     // tolerance for uncertainty about the material's original tint.
     const maxHueShift = wbSource.includes('backdrop') || votes.has('hardware') || votes.has('compact-hardware')
       || votes.has('neutral-hardware') ? 4 : 2;
-    const wbGains = limitPaintHue(sample.bodyRgb, gains, exposureEv, maxHueShift);
-    if (wbGains !== gains) conflicts.push('paint-hue-guard');
+    const limited = limitPaintHue(sample.bodyRgb, gains, exposureEv, maxHueShift);
+    const keepLegacyExposure = legacy !== undefined && limited !== gains;
+    const wbGains = legacy?.wbGains ?? limited;
+    if (limited !== gains || legacy?.conflictFlags.includes('paint-hue-guard')) conflicts.push('paint-hue-guard');
     const paper = row?.tagged && paperTarget ? paperRgb(sample) : null;
     const backdrop = paper && paperTarget ? planBackdropToneCorrection(paper, paperTarget, { maxExposureEv: 0.6, maxWbGainDelta: 0.14 }) : undefined;
     const abstained = !weight && !wbSource.length && (!backdrop || backdrop.identity);
-    const adjustment: AnchorToneAdjustment = {
+    const candidate: AnchorToneAdjustment = {
       id: sample.id, regional: true, hardwareAnchors: true, exposureEv, wbGains,
       identity: exposureEv === 0 && wbGains.every(gain => gain === 1),
       ...(row?.tagged ? { independentBackdrop: true } : {}),
@@ -287,11 +303,14 @@ export function planAnchorToneMatch(samples: readonly AnchorToneSample[], refere
           : !weight ? 'no-invariant-exposure-anchor' : !wbSource.length ? 'no-neutral-wb-anchor' : null,
       conflictFlags: conflicts, excludedRegions: sample.excludedRegions ?? [],
     };
+    const adjustment = keepLegacyExposure
+      ? { ...legacy, conflictFlags: [...new Set<Conflict>([...legacy.conflictFlags, 'paint-hue-guard'])] }
+      : candidate;
     adjustments.set(sample.id, adjustment);
     if (row?.point && whiteIds.has(sample.id)) {
-      const ev = -(row.backdrop ?? row.compact ?? neutral ?? row.hardware ?? 0);
+      const ev = -(row.backdrop ?? row.compact ?? (keepLegacyExposure ? null : neutral) ?? row.hardware ?? 0);
       before.push({ rgb: rgbMap(c => 0.45 * row.point![c] * 2 ** ev), ev });
-      after.push({ rgb: rgbMap(c => 0.45 * row.point![c] * wbGains[c] * 2 ** (ev + exposureEv)), ev: ev + exposureEv });
+      after.push({ rgb: rgbMap(c => 0.45 * row.point![c] * adjustment.wbGains[c] * 2 ** (ev + adjustment.exposureEv)), ev: ev + adjustment.exposureEv });
     }
   }
   return {
