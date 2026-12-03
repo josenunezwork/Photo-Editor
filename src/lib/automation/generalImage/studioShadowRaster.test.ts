@@ -18,11 +18,26 @@ import { encodeGeneralImagePixels } from './pixels';
 import { buildTier0SceneModel } from './sceneModel';
 import { runSource } from './sources';
 
-const lockerPath = 'tests/fixtures/photos/smb/lockers/92-vented-single-tier-3wide-71368gy-u_f.jpg';
-const lockerFixture = [
-  resolve(lockerPath),
-  resolve(homedir(), 'Projects/Photo Editor', lockerPath),
-].find(path => existsSync(path));
+type Foot = { left: number; rightExclusive: number; bottom: number };
+const leggedLockers = [
+  'smb/lockers/92-vented-single-tier-3wide-71368gy-u_f.jpg',
+  'smb/lockers/95-vented-double-tier-3wide-72358tn-u_f.jpg',
+  'smb/lockers-1000/02-62362TN-A_f.jpg',
+];
+const plinthLocker = 'smb/lockers/65-18-43361RO_f.jpg';
+const lockerReceipt = JSON.parse(readFileSync(resolve(
+  'scripts/engine-eval/identity-receipts/legshadow/receipt.json',
+), 'utf8')) as { photos: { file: string; footContacts: Foot[] | null }[] };
+
+function developmentPhoto(file: string) {
+  const path = `tests/fixtures/photos/${file}`;
+  if (/holdout|heldout/i.test(path)) throw new Error('Expected a development photo.');
+  const found = [resolve(path), resolve(homedir(), 'Projects/Photo Editor', path)].find(existsSync);
+  if (!found) return undefined;
+  const canonical = realpathSync(found);
+  if (/holdout|heldout/i.test(canonical)) throw new Error('Expected a development photo.');
+  return canonical;
+}
 
 const programFixture = {
   programId: 'studio-shadow',
@@ -111,6 +126,43 @@ function checkLocks(shot: Studio, after: Raster, permission?: Uint8Array) {
   }
   expect(protectedChanges).toBe(0);
   expect(changed).toBeGreaterThan(0);
+}
+
+function rgbDrop(before: Raster, after: Raster, i: number) {
+  const p = i * 4;
+  return Math.max(
+    before.data[p]! - after.data[p]!,
+    before.data[p + 1]! - after.data[p + 1]!,
+    before.data[p + 2]! - after.data[p + 2]!,
+  );
+}
+
+function darkened(before: Raster, after: Raster, left: number, right: number, top: number, bottom: number) {
+  let count = 0;
+  let maxDrop = 0;
+  for (let y = top; y < bottom; y++) {
+    for (let x = left; x < right; x++) {
+      const drop = rgbDrop(before, after, y * before.width + x);
+      if (drop > 0) count++;
+      maxDrop = Math.max(maxDrop, drop);
+    }
+  }
+  return { count, maxDrop };
+}
+
+async function renderLocker(path: string) {
+  const { width, height, data } = jpeg.decode(readFileSync(path), { useTArray: true });
+  const raster = { width, height, data };
+  const pixels = encodeGeneralImagePixels(width, height, data)!;
+  const atlas = buildTier0SceneModel({ pixels, nativeSize: raster, documentRevision: 'studio-shadow-locker' })!.toPartAtlas();
+  const { protect: _protect, ...layer } = programFixture.pre[0]!;
+  const program = parseLayerProgram({ ...programFixture, pre: [layer] })!;
+  const draft = await executeLayerProgram({
+    program, atlas, workingSource: raster, target: 'preview',
+    resolveMatte: adaptResolveMatteForRunner(), runSource, cache: createLayerRenderCache(),
+  });
+  const kept = renderLayerProgramPublication(raster, buildLayerProgramOperationRaster(draft).programSteps!).after;
+  return { raster, atlas, outputs: [[draft.raster, 'working'], [kept, 'native-roi']] as const };
 }
 
 describe('studio shadow planner program', () => {
@@ -358,49 +410,51 @@ describe('studio shadow planner program', () => {
     }
   });
 
-  it.skipIf(!lockerFixture)('keeps real locker feet grounded without shading the air between them', async () => {
-    const path = realpathSync(lockerFixture!);
-    if (/holdout|heldout/i.test(path)) throw new Error('Expected a development photo.');
-    const { width, height, data } = jpeg.decode(readFileSync(path), { useTArray: true });
-    const raster = { width, height, data };
-    const pixels = encodeGeneralImagePixels(width, height, data)!;
-    const atlas = buildTier0SceneModel({ pixels, nativeSize: raster, documentRevision: 'studio-shadow-locker' })!.toPartAtlas();
-    const { protect: _protect, ...layer } = programFixture.pre[0]!;
-    const program = parseLayerProgram({ ...programFixture, pre: [layer] })!;
-    const draft = await executeLayerProgram({
-      program, atlas, workingSource: raster, target: 'preview',
-      resolveMatte: adaptResolveMatteForRunner(), runSource, cache: createLayerRenderCache(),
-    });
-    const kept = renderLayerProgramPublication(raster, buildLayerProgramOperationRaster(draft).programSteps!).after;
-    const feet = [
-      { left: 349, right: 367, bottom: 979 },
-      { left: 465, right: 497, bottom: 964 },
-      { left: 592, right: 624, bottom: 944 },
-      { left: 716, right: 737, bottom: 927 },
-    ];
-    for (const [result, grid] of [[draft.raster, 'working'], [kept, 'native-roi']] as const) {
-      const darkened = (left: number, right: number, top: number, bottom: number) => {
-        let count = 0;
-        for (let y = top; y < bottom; y++) {
-          for (let x = left; x < right; x++) {
-            const p = (y * width + x) * 4;
-            if (result.data[p]! < data[p]!) count++;
+  for (const file of leggedLockers) {
+    const path = developmentPhoto(file);
+    it.skipIf(!path)(`grounds the feet of ${file} without shading the air between them`, async () => {
+      const feet = lockerReceipt.photos.find(photo => photo.file === file)?.footContacts;
+      expect(feet).toHaveLength(4);
+      const { raster, atlas, outputs } = await renderLocker(path!);
+      for (const [result, grid] of outputs) {
+        let midAir = 0;
+        for (const [index, foot] of feet!.entries()) {
+          expect(darkened(raster, result, foot.left, foot.rightExclusive, foot.bottom + 1, foot.bottom + 6).count)
+            .toBeGreaterThan(0);
+          const next = feet![index + 1];
+          if (next) {
+            midAir += darkened(raster, result, foot.rightExclusive, next.left, 0, Math.min(foot.bottom, next.bottom) - 4).count;
           }
         }
-        return count;
-      };
-      let midAirDarkened = 0;
-      for (const [index, foot] of feet.entries()) {
-        expect(darkened(foot.left, foot.right, foot.bottom + 1, foot.bottom + 6)).toBeGreaterThan(0);
-        const next = feet[index + 1];
-        if (next) midAirDarkened += darkened(foot.right, next.left, 0, Math.min(foot.bottom, next.bottom) - 4);
+        expect(midAir, grid).toBe(0);
+        checkLocks({ raster, parts: {
+          product: atlas.getMask({ part: 'product' }, grid)!,
+          neighbour: new Uint8Array(0),
+        } }, result);
+        const { count, maxDrop } = darkened(raster, result, 0, raster.width, 0, raster.height);
+        expect(count, grid).toBeGreaterThanOrEqual(3000);
+        expect(maxDrop, grid).toBeGreaterThanOrEqual(30);
       }
-      expect(midAirDarkened).toBe(0);
-      checkLocks({ raster, parts: {
-        product: atlas.getMask({ part: 'product' }, grid)!,
-        neighbour: new Uint8Array(0),
-      } }, result);
+    });
+  }
+
+  const plinthPath = developmentPhoto(plinthLocker);
+  it.skipIf(!plinthPath)('preserves the dark locker plinth and the area above its base', async () => {
+    const { raster, outputs } = await renderLocker(plinthPath!);
+    let measuredColumns = 0;
+    for (let x = 55; x <= 247; x++) {
+      let base = -1;
+      for (let y = 270; y < raster.height; y++) {
+        const p = (y * raster.width + x) * 4;
+        if (Math.max(raster.data[p]!, raster.data[p + 1]!, raster.data[p + 2]!) < 60) base = y;
+      }
+      if (base < 0) continue;
+      measuredColumns++;
+      for (const [result, grid] of outputs) {
+        expect(darkened(raster, result, x, x + 1, 0, base + 1).count, grid).toBe(0);
+      }
     }
+    expect(measuredColumns).toBe(186);
   });
 
   it('widens the perspective-sheared cast penumbra linearly with distance from the base', async () => {
@@ -466,24 +520,69 @@ describe('studio shadow planner program', () => {
     expect(Math.min(afterR, result.raster.data[p + 1]!, afterB)).toBeGreaterThan(30);
   });
 
-  it('applies high-key exposure headroom on sensor-clipped pure-white studio sweeps', async () => {
-    const shot = studio(140, 140, false);
-    shot.raster.data.fill(255);
-    for (let y = 25; y <= 88; y++) {
-      for (let x = 35; x <= 105; x++) {
-        const i = y * 140 + x;
-        shot.parts.product![i] = 255;
-        shot.raster.data.set([75, 80, 90, 255], i * 4);
+  it.each([0.4, 0.5])('casts a visible shadow on a pure white sweep at strength %s', async strength => {
+    const makeSweep = (floor: number) => {
+      const shot = studio(140, 140, false);
+      for (let i = 0; i < shot.raster.data.length; i += 4) shot.raster.data.fill(floor, i, i + 3);
+      for (let y = 25; y <= 88; y++) {
+        for (let x = 35; x <= 105; x++) {
+          const i = y * 140 + x;
+          shot.parts.product![i] = 255;
+          // The lowest strip of hardware and the neighbouring mark are the same white as the floor.
+          if (y < 87) shot.raster.data.set([75, 80, 90, 255], i * 4);
+        }
       }
-    }
-    const result = await preview(shot, shot);
-    checkLocks(shot, result.raster);
+      return shot;
+    };
+    const white = makeSweep(255);
+    const nearWhite = makeSweep(250);
+    const layer = programFixture.pre[0]!;
+    const program = {
+      ...programFixture,
+      pre: [{ ...layer, source: { ...layer.source, params: { ...layer.source.params, strength } } }],
+    };
+    const bright = await preview(white, white, program);
+    const reference = await preview(nearWhite, nearWhite, program);
+    const kept = renderLayerProgramPublication(white.raster, buildLayerProgramOperationRaster(bright).programSteps!).after;
     let maxDrop = 0;
+    let maxDifference = 0;
     for (let i = 0; i < 140 * 140; i++) {
-      if (shot.parts.product![i]) continue;
-      maxDrop = Math.max(maxDrop, 255 - result.raster.data[i * 4]!);
+      const drop = rgbDrop(white.raster, bright.raster, i);
+      maxDrop = Math.max(maxDrop, drop);
+      maxDifference = Math.max(maxDifference, Math.abs(drop - rgbDrop(nearWhite.raster, reference.raster, i)));
     }
-    expect(maxDrop).toBeGreaterThan(0);
-    expect(maxDrop).toBeLessThanOrEqual(10);
+    expect(maxDrop).toBeGreaterThanOrEqual(30);
+    expect(maxDrop).toBeLessThanOrEqual(60);
+    expect(maxDifference).toBeLessThanOrEqual(3);
+    checkLocks(white, bright.raster);
+    checkLocks(white, kept);
+  });
+
+  it('preserves the shadow reach relative to image height when Keep renders at 4× resolution', async () => {
+    const makeSweep = (factor: number) => {
+      const shot = studio(1000 * factor, 1200 * factor, false);
+      for (let y = 240 * factor; y < 860 * factor; y++) {
+        const row = y * shot.raster.width;
+        shot.parts.product!.fill(255, row + 260 * factor, row + 740 * factor);
+      }
+      return shot;
+    };
+    const working = makeSweep(1);
+    const native = makeSweep(4);
+    const draft = await preview(working, native);
+    const kept = renderLayerProgramPublication(native.raster, buildLayerProgramOperationRaster(draft).programSteps!).after;
+    const reach = (before: Raster, after: Raster, factor: number) => {
+      const floorStart = 860 * factor;
+      const x = 500 * factor;
+      for (let y = before.height - 1; y >= floorStart; y--) {
+        if (rgbDrop(before, after, y * before.width + x) > 0) return (y - floorStart + 1) / before.height;
+      }
+      return 0;
+    };
+    const previewReach = reach(working.raster, draft.raster, 1);
+    const nativeReach = reach(native.raster, kept, 4);
+    expect(previewReach).toBeGreaterThan(0);
+    expect(Math.abs(nativeReach - previewReach), `preview=${previewReach}, native=${nativeReach}`)
+      .toBeLessThanOrEqual(0.002);
   });
 });
