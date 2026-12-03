@@ -1,12 +1,13 @@
 import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
 import { reviewCatalogueSegmentation } from './segmentationReview';
+import { createAnalysisCache, resolveAnalysisCacheMaxBytes, type CachedRenderAnalysis } from './analysisCache';
 import { Compositor } from '@/engine/Compositor';
 import { assessSubjectMatteConfidenceV1, isBackgroundFeaturelessV1, subjectCutoutGrid, type SubjectCutoutGrid } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
 import { openImageFile } from '@/lib/image/open';
 import type { ColorProfileSummary } from '@/lib/image/documentColorSettings';
 import { checkMarketplaceImage } from '@/lib/marketplace/checker';
-import { applyCutoutDetailMask, type CutoutDetailMask } from '@/lib/marketplace/cutoutDetails';
-import { estimateStudioSweepField, type StudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
+import { applyCutoutDetailMask } from '@/lib/marketplace/cutoutDetails';
+import { estimateStudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
 import { productBackground } from '@/lib/marketplace/productSeparation';
 import { MARKETPLACE_PROFILES } from '@/lib/marketplace/profiles';
 import { measureMaxSourceEdgeContact, measureSourceObjectEnvelope, type SourceObjectEnvelope } from '@/lib/marketplace/qualification';
@@ -127,33 +128,31 @@ export interface RenderCandidateResponse {
   };
 }
 
-interface CachedWorkingAnalysis {
-  readonly width: number;
-  readonly height: number;
+interface WorkingAnalysis extends CachedRenderAnalysis {
   readonly originalWidth: number;
   readonly originalHeight: number;
-  readonly colorProfile: ColorProfileSummary;
-  readonly workingWidth: number;
-  readonly workingHeight: number;
-  readonly workingAlpha: Uint8Array | null;
-  readonly cutoutMethod: SubjectCutoutMethod | 'alpha-input' | 'none';
-  readonly seed: Uint8Array | null;
-  readonly seedGrid: SubjectCutoutGrid | null;
-  readonly details: CutoutDetailMask | null;
-  readonly sweep: StudioSweepField | null;
-  readonly sourceEnvelope: SourceObjectEnvelope | null;
-  readonly segmentationStatus: 'ok' | 'uncertain';
-  readonly segmentationReason: string | null;
-  readonly sourceBorderContact: number;
-  readonly subjectContrast: SourceSubjectEvidence['contrast'];
   readonly toneSample: ProductToneSample;
   readonly anchorEvidence?: ToneAnchorEvidence;
 }
 
-const MAX_CACHED_ANALYSES = 32;
 let sharedCompositor: Compositor | null = null;
 let runtimeWarmed = false;
-const analysisCache = new Map<string, CachedWorkingAnalysis>();
+const analysisCache = createAnalysisCache(resolveAnalysisCacheMaxBytes());
+
+function renderAnalysis(analysis: WorkingAnalysis): CachedRenderAnalysis {
+  const {
+    width, height, colorProfile, cutoutMethod, seed, seedGrid, details, sweep, sourceEnvelope,
+    segmentationStatus, segmentationReason, sourceBorderContact, subjectContrast,
+  } = analysis;
+  return {
+    width, height, colorProfile, cutoutMethod, seed, seedGrid, details, sweep, sourceEnvelope,
+    segmentationStatus, segmentationReason, sourceBorderContact, subjectContrast,
+  };
+}
+
+export function getCatalogueAnalysisCacheStats() {
+  return analysisCache.stats();
+}
 
 function ensureCompositor(): Compositor {
   if (sharedCompositor) return sharedCompositor;
@@ -178,16 +177,6 @@ function ensureCompositor(): Compositor {
 function closeTexSource(bitmap: TexImageSource): void {
   if ('close' in bitmap && typeof bitmap.close === 'function') {
     bitmap.close();
-  }
-}
-
-function storeCachedAnalysis(key: string, value: CachedWorkingAnalysis): void {
-  analysisCache.delete(key);
-  analysisCache.set(key, value);
-  while (analysisCache.size > MAX_CACHED_ANALYSES) {
-    const oldest = analysisCache.keys().next().value;
-    if (oldest === undefined) break;
-    analysisCache.delete(oldest);
   }
 }
 
@@ -271,7 +260,7 @@ async function computeWorkingAnalysisForDocument(
   cacheKey: string,
   signal: AbortSignal,
   hardwareTone = false,
-): Promise<{ analysis: CachedWorkingAnalysis; cutoutMs: number }> {
+): Promise<{ analysis: WorkingAnalysis; cutoutMs: number }> {
   const tCutout0 = performance.now();
 
   if (openedPixels && detectAlphaInput(openedPixels.data)) {
@@ -304,15 +293,12 @@ async function computeWorkingAnalysisForDocument(
       { status: 'ok', reason: null },
       flatWorking,
     );
-    const analysis: CachedWorkingAnalysis = {
+    const analysis: WorkingAnalysis = {
       width: doc.width,
       height: doc.height,
       originalWidth,
       originalHeight,
       colorProfile,
-      workingWidth: w,
-      workingHeight: h,
-      workingAlpha,
       cutoutMethod: 'alpha-input',
       seed: workingAlpha,
       seedGrid: { width: w, height: h },
@@ -367,15 +353,12 @@ async function computeWorkingAnalysisForDocument(
       contrast: undefined,
       refusalReason,
     });
-    const analysis: CachedWorkingAnalysis = {
+    const analysis: WorkingAnalysis = {
       width: doc.width,
       height: doc.height,
       originalWidth,
       originalHeight,
       colorProfile,
-      workingWidth: workingW,
-      workingHeight: workingH,
-      workingAlpha: null,
       cutoutMethod: 'none',
       seed: null,
       seedGrid: null,
@@ -449,15 +432,12 @@ async function computeWorkingAnalysisForDocument(
     includeInSetMedian: segmentationStatus === 'ok',
   });
 
-  const analysis: CachedWorkingAnalysis = {
+  const analysis: WorkingAnalysis = {
     width: doc.width,
     height: doc.height,
     originalWidth,
     originalHeight,
     colorProfile,
-    workingWidth: workingW,
-    workingHeight: workingH,
-    workingAlpha,
     cutoutMethod,
     seed,
     seedGrid,
@@ -478,7 +458,8 @@ async function computeWorkingAnalysisForDocument(
   return { analysis, cutoutMs: performance.now() - tCutout0 };
 }
 
-export async function warmCatalogueEditor(): Promise<void> {
+export async function warmCatalogueEditor(analysisCacheMb?: string): Promise<void> {
+  analysisCache.setMaxBytes(resolveAnalysisCacheMaxBytes(analysisCacheMb));
   const compositor = ensureCompositor();
   compositor.warmSubjectCutoutGpuRefiner();
   if (!runtimeWarmed) {
@@ -506,7 +487,7 @@ export async function analyzeSourceInBrowser(request: AnalyzeSourceRequest): Pro
       controller.signal,
       request.hardwareTone,
     );
-    storeCachedAnalysis(request.cacheKey, analysis);
+    await analysisCache.put(request.cacheKey, renderAnalysis(analysis));
     return {
       width: analysis.width,
       height: analysis.height,
@@ -555,8 +536,11 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
   let compositeMs = 0;
 
   try {
-    let cached = analysisCache.get(request.cacheKey) ?? null;
-    if (!cached || cached.width !== loaded.document.width || cached.height !== loaded.document.height) {
+    const tCutout0 = performance.now();
+    let cached = await analysisCache.take(request.cacheKey, loaded.document);
+    if (cached) {
+      cutoutMs = performance.now() - tCutout0;
+    } else {
       const computed = await computeWorkingAnalysisForDocument(
         compositor,
         loaded.document,
@@ -567,9 +551,9 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
         request.cacheKey,
         controller.signal,
       );
-      cached = computed.analysis;
+      cached = renderAnalysis(computed.analysis);
       cutoutMs = computed.cutoutMs;
-      storeCachedAnalysis(request.cacheKey, cached);
+      await analysisCache.put(request.cacheKey, cached, false);
     }
 
     const { width, height } = loaded.document;

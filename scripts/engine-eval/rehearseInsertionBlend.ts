@@ -20,6 +20,7 @@ import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { parseGeneralImageExperimentRequest } from '@/lib/automation/generalImage/protocol';
 import { maskBoundingBox } from '@/lib/automation/generalImage/sceneModelAnalysis';
 import { clampCropToMatte, runSource, runSourceWithContext, SourceUnavailableError } from '@/lib/automation/generalImage/sources';
+import { restoreVisibleCleanPlateGrain } from '@/lib/automation/generalImage/sources/assetSource';
 import { fillMatchRing } from '@/lib/automation/generalImage/sources/fillSource';
 import { runDeviceDonorInpaint } from '@/lib/automation/generalImage/sources/inpaintSource';
 import type { GeneralImageAsset, GeneralImageExperimentOutcome, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
@@ -251,6 +252,7 @@ const defaultRouteCalls = {
   askSurfaceNative: 0, askSandwichSurfaceNative: 0, askSandwichFlatNative: 0, askFlatFallback: 0,
   catalogueCases: 0, catalogueSurfaceNative: 0, catalogueSandwichSurfaceNative: 0,
   catalogueSandwichFlatNative: 0, catalogueFlatFallback: 0,
+  localPlateGrainChecks: 0, localPlateGrainRestored: 0,
 };
 const markReplaceGateCalls = {
   reached: 0, subjectPassed: 0, subjectUnoccludedPassed: 0,
@@ -1018,9 +1020,14 @@ function observeDefaultRoutePlacement(input: {
         shadeRange: usedMeasuredPanel ? undefined : [0.55, 1.35],
       });
       if (projected) {
+        const placedData = activeOld > 0
+          ? restoreVisibleCleanPlateGrain(crop, cleanPlate, projected.image.data, effectiveOld, cropAlpha)
+          : projected.image.data;
+        defaultRouteCalls.localPlateGrainChecks++;
+        if (placedData !== projected.image.data) defaultRouteCalls.localPlateGrainRestored++;
         const clamped = clampCropToMatte(
           crop,
-          { width: crop.width, height: crop.height, roi: { ...crop.roi }, data: projected.image.data },
+          { width: crop.width, height: crop.height, roi: { ...crop.roi }, data: placedData },
           cropAlpha,
           { preserveAlpha: true, linearBlend: true },
         );

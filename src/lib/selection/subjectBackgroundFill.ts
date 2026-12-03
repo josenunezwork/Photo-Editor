@@ -4,6 +4,7 @@ import { labelComponents, nearestSiteIndex, squaredDistanceTransform } from '@/l
 import { sampleStudioSweepAt, type StudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
 import { resampleAxisWeights, resampleSourceOpaque } from '@/lib/marketplace/resample';
 import type { Rect, Size } from '@/lib/marketplace/types';
+import { erfApprox, supportReachLimits, traceComponentBaseSupports } from './groundedContactShadow';
 import { measureRefractiveRimProfiles, withinRefractiveRim } from './subjectMattePreparation';
 
 export { extractGroundedContactShadowAlpha8, tightenSubjectEdgeSpill, upsampleAlpha8Bilinear } from './subjectMattePreparation';
@@ -322,13 +323,19 @@ export function decontaminateSubjectForeground(input: {
   return { foreground, alpha, glassModified };
 }
 
-function buildRebuiltShadowField(
+export interface RebuiltShadowStats {
+  multiSupportComponents: number;
+}
+
+export function buildRebuiltShadowField(
   alpha: Float32Array,
   width: number,
   height: number,
   shadowStrength = 1,
   allowNearBottom = false,
+  stats?: RebuiltShadowStats,
 ): Float32Array {
+  if (stats) stats.multiSupportComponents = 0;
   const peak = Math.max(0.05, Math.min(0.65, 0.26 * (Number.isFinite(shadowStrength) ? shadowStrength : 1)));
   const n = width * height;
   const half = new Uint8Array(n);
@@ -344,6 +351,60 @@ function buildRebuiltShadowField(
     if (part.pixels < maxPixels * 0.02) continue;
     const bottom = part.box.y + part.box.height - 1;
     if (bottom >= height - bottomSkipBand) continue;
+    const trace = traceComponentBaseSupports(labels, part.id, part.box, width);
+    if (trace.multiSupport) {
+      if (stats) stats.multiSupportComponents++;
+      const soft = Math.max(4, Math.min(48, part.box.height * 0.016));
+      const sigmaX = soft;
+      const invDenom = 1 / (Math.SQRT2 * sigmaX);
+      const reachX = Math.ceil(sigmaX * 2.8), reachY = Math.ceil(soft * 2.2);
+      const sigmaUp = Math.min(1.5, soft * 0.2), upMargin = Math.ceil(sigmaUp * 2);
+      const yMax = height - 1 - (allowNearBottom ? 0 : borderBand);
+      const segments = trace.segments;
+      const bx0 = Math.max(borderBand, segments[0]!.start - reachX);
+      const bx1 = Math.min(width - 1 - borderBand, segments[segments.length - 1]!.end - 1 + reachX);
+      let by0 = height, by1 = -1;
+      for (const segment of segments) {
+        for (const floor of segment.columns) by0 = Math.min(by0, floor - upMargin);
+        by1 = Math.max(by1, segment.bottom + reachY);
+      }
+      by0 = Math.max(borderBand, by0);
+      by1 = Math.min(yMax, by1);
+      if (bx1 < bx0 || by1 < by0) continue;
+      const boxWidth = bx1 - bx0 + 1;
+      // The feet of one silhouette add up; the silhouette then meets other components by maximum, as a
+      // single-support shadow does, so a detached part keeps exactly the shadow it had.
+      const own = new Float32Array(boxWidth * (by1 - by0 + 1));
+      segments.forEach((segment, index) => {
+        const limit = supportReachLimits(segments, index);
+        const x0 = Math.max(bx0, segment.start - Math.min(reachX, limit.left));
+        const x1 = Math.min(bx1, segment.end - 1 + Math.min(reachX, limit.right));
+        for (let x = x0; x <= x1; x++) {
+          const coverage = 0.5 * (erfApprox((x + 0.5 - segment.start) * invDenom) - erfApprox((x + 0.5 - segment.end) * invDenom));
+          if (coverage <= 1e-4) continue;
+          // Beside a foot the shadow lies on the floor at the foot's lowest contact, never up its side.
+          const floor = x >= segment.start && x < segment.end ? segment.columns[x - segment.start]! : segment.bottom;
+          const y0 = Math.max(by0, Math.floor(floor - upMargin));
+          const y1 = Math.min(by1, floor + reachY);
+          for (let y = y0; y <= y1; y++) {
+            const i = y * width + x;
+            if (alpha[i]! >= 0.5) continue;
+            const dy = (y - floor) / (y < floor ? sigmaUp : soft);
+            const climb = y < floor ? Math.max(0, 1 + (y - floor) / (sigmaUp * 2)) : 1;
+            const j = (y - by0) * boxWidth + (x - bx0);
+            own[j] = Math.min(peak, own[j]! + peak * coverage * Math.exp(-0.5 * dy * dy) * climb * (1 - alpha[i]!));
+          }
+        }
+      });
+      for (let y = by0; y <= by1; y++) {
+        for (let x = bx0; x <= bx1; x++) {
+          const value = own[(y - by0) * boxWidth + (x - bx0)]!;
+          const i = y * width + x;
+          if (value > darkening[i]!) darkening[i] = value;
+        }
+      }
+      continue;
+    }
     const slabHeight = Math.max(3, Math.round(part.box.height * 0.035));
     const slabTop = Math.max(part.box.y, bottom - slabHeight);
     let minCol = width, maxCol = -1;

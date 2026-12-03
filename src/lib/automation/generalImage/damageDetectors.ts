@@ -32,7 +32,14 @@ export interface DamageFinding {
   readonly occluded?: boolean;
 }
 
+export interface ShadedSliverTelemetry {
+  readonly reached: number;
+  readonly accepted: number;
+  readonly continuationRejected: number;
+}
+
 export interface DamageInspection {
+  readonly shadedSliver?: ShadedSliverTelemetry;
   readonly findings: readonly DamageFinding[];
   readonly reference: Raster;
   readonly referenceMask: Uint8Array;
@@ -48,6 +55,7 @@ const CONE_COSINE = Math.cos(Math.PI / 10);
 export const DAMAGE_SHADOW_SEARCH_RADIUS = 18;
 export const DAMAGE_CORROBORATION_RADIUS = DAMAGE_SHADOW_SEARCH_RADIUS;
 export const DAMAGE_DONOR_SEARCH_RADIUS = DAMAGE_SHADOW_SEARCH_RADIUS * 2;
+const DAMAGE_WIDE_DONOR_SEARCH_RADIUS = DAMAGE_DONOR_SEARCH_RADIUS * 2;
 const MIN_COMPONENT_SUPPORT = 3;
 const MIN_SHADOW_CLOUD_SUPPORT = 16;
 
@@ -173,29 +181,29 @@ function valid(input: DamageInput): boolean {
 }
 
 /** Interpolate in linear light only across a pair of agreeing, independently clean donors. */
-function estimateSubstrate(input: DamageInput, p: number, output: Uint8Array): boolean {
+function estimateSubstrate(input: DamageInput, p: number, output: Uint8Array, maxRadius = DAMAGE_DONOR_SEARCH_RADIUS): boolean {
   const { source: { width, height, data }, sourceExclusion, authorizedWriteMask } = input;
   const x = p % width, y = Math.floor(p / width);
   let bestCost = Infinity, left = -1, right = -1, fraction = 0;
   for (const [dx, dy] of AXES) {
     let forward = 1, back = 1;
-    for (; forward <= DAMAGE_DONOR_SEARCH_RADIUS; forward++) {
+    for (; forward <= maxRadius; forward++) {
       const px = x + dx * forward, py = y + dy * forward;
       if (px < 0 || px >= width || py < 0 || py >= height || authorizedWriteMask[py * width + px] !== 255) {
-        forward = DAMAGE_DONOR_SEARCH_RADIUS + 1;
+        forward = maxRadius + 1;
         break;
       }
       if (!sourceExclusion[py * width + px]) break;
     }
-    for (; back <= DAMAGE_DONOR_SEARCH_RADIUS; back++) {
+    for (; back <= maxRadius; back++) {
       const px = x - dx * back, py = y - dy * back;
       if (px < 0 || px >= width || py < 0 || py >= height || authorizedWriteMask[py * width + px] !== 255) {
-        back = DAMAGE_DONOR_SEARCH_RADIUS + 1;
+        back = maxRadius + 1;
         break;
       }
       if (!sourceExclusion[py * width + px]) break;
     }
-    if (forward > DAMAGE_DONOR_SEARCH_RADIUS || back > DAMAGE_DONOR_SEARCH_RADIUS) continue;
+    if (forward > maxRadius || back > maxRadius) continue;
     const step = dy * width + dx, a = (p - step * back) * 4, b = (p + step * forward) * 4;
     if (data[a + 3] !== 255 || data[b + 3] !== 255) continue;
     const agreement = rgbDistance(data, a, data, b);
@@ -215,11 +223,12 @@ function estimateSubstrate(input: DamageInput, p: number, output: Uint8Array): b
 }
 
 /** A residual stroke must cross two nearby, matching flanks in the draft itself. */
-function witnessesInkSliver(input: DamageInput, p: number, candidates: Uint8Array, reference: Raster): boolean {
+function witnessInkSliverAxis(input: DamageInput, p: number, candidates: Uint8Array, reference: Raster, shaded = false): number {
   const { draft: { width, height, data }, authorizedWriteMask } = input;
   const x = p % width, y = Math.floor(p / width);
   const offset = p * 4;
-  for (const [dx, dy] of AXES) {
+  for (let axis = 0; axis < AXES.length; axis++) {
+    const [dx, dy] = AXES[axis]!;
     const stride = dy * width + dx;
     let left = 1, right = 1;
     while (left <= 4 && candidates[p - left * stride]) left++;
@@ -228,13 +237,187 @@ function witnessesInkSliver(input: DamageInput, p: number, candidates: Uint8Arra
       || y - left * dy < 0 || y - left * dy >= height || y + right * dy < 0 || y + right * dy >= height) continue;
     const a = p - left * stride, b = p + right * stride;
     if (authorizedWriteMask[a] !== 255 || authorizedWriteMask[b] !== 255 || data[a * 4 + 3] !== 255 || data[b * 4 + 3] !== 255) continue;
+    if (shaded) {
+      // A bounded search can stop inside a long stroke; that pixel is not a substrate flank.
+      if (candidates[a] || candidates[b]) continue;
+      const span = left + right, t = left / span;
+      if (rgbDistance(data, a * 4, data, b * 4) > Math.max(6, 2.5 * span)) continue;
+      let referenceDistance = 0, pixelDistance = 0;
+      for (let c = 0; c < 3; c++) {
+        const middle = encodeLinear(SRGB8_TO_LINEAR[data[a * 4 + c]!]! * (1 - t)
+          + SRGB8_TO_LINEAR[data[b * 4 + c]!]! * t);
+        referenceDistance += Math.abs(middle - reference.data[offset + c]!);
+        pixelDistance += Math.abs(middle - data[offset + c]!);
+      }
+      if (referenceDistance > 24 || pixelDistance < 24) continue;
+      return axis;
+    }
     if (rgbDistance(data, a * 4, data, b * 4) > 4
       || rgbDistance(data, a * 4, reference.data, offset) > 5
       || rgbDistance(data, b * 4, reference.data, offset) > 5
       || rgbDistance(data, offset, data, a * 4) < 12) continue;
+    return axis;
+  }
+  return -1;
+}
+
+function witnessesInkSliver(input: DamageInput, p: number, candidates: Uint8Array, reference: Raster): boolean {
+  return witnessInkSliverAxis(input, p, candidates, reference) >= 0;
+}
+
+/** A stroke seen outside the mark in both images is photographed detail, even outside the write matte. */
+function hasProductContinuation(
+  input: DamageInput, component: readonly number[], candidates: Uint8Array, axes: Int8Array, reference: Raster,
+  scratch: { readonly visited: Uint32Array; stamp: number },
+): boolean {
+  const { source, draft, markCore } = input;
+  const { width, height } = draft;
+  const substrate = new Float64Array(3), pixel = new Float64Array(3), outside = new Float64Array(3);
+  const rasters = [source, draft];
+  const { visited } = scratch;
+  const queue = new Int32Array((DAMAGE_CORROBORATION_RADIUS * 2 + 1) ** 2);
+  let anchorX = 0, anchorY = 0, ca = 0, cb = 0, chroma = 0;
+  const aligned = (x: number, y: number): boolean => {
+    if (x < 0 || x >= width || y < 0 || y >= height
+      || Math.abs(x - anchorX) + Math.abs(y - anchorY) > DAMAGE_CORROBORATION_RADIUS) return false;
+    const q = y * width + x, i = q * 4;
+    if (markCore[q] || source.data[i + 3] !== 255 || draft.data[i + 3] !== 255) return false;
+    for (const raster of rasters) {
+      labAt(raster.data, i, outside);
+      const a = outside[1]! - substrate[1]!, b = outside[2]! - substrate[2]!;
+      const c = Math.hypot(a, b);
+      if (c < Math.min(7, Math.max(5.5, chroma * 0.55)) || a * ca + b * cb < CONE_COSINE * c * chroma) return false;
+    }
     return true;
+  };
+  const supported = (x: number, y: number): boolean => {
+    if (!aligned(x, y)) return false;
+    const stamp = ++scratch.stamp;
+    let count = 1;
+    queue[0] = y * width + x;
+    visited[queue[0]!] = stamp;
+    for (let i = 0; i < count; i++) {
+      const q = queue[i]!, qx = q % width, qy = Math.floor(q / width);
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const nx = qx + dx, ny = qy + dy, next = ny * width + nx;
+        if (nx < 0 || nx >= width || ny < 0 || ny >= height || visited[next] === stamp) continue;
+        visited[next] = stamp;
+        if (!aligned(nx, ny)) continue;
+        queue[count++] = next;
+        if (count >= MIN_COMPONENT_SUPPORT) return true;
+      }
+    }
+    return false;
+  };
+  for (const p of component) {
+    anchorX = p % width;
+    anchorY = Math.floor(p / width);
+    labAt(reference.data, p * 4, substrate);
+    labAt(draft.data, p * 4, pixel);
+    ca = pixel[1]! - substrate[1]!;
+    cb = pixel[2]! - substrate[2]!;
+    chroma = Math.hypot(ca, cb);
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      if (supported(anchorX + dx, anchorY + dy)) return true;
+    }
+    const [dx, dy] = AXES[axes[p]!]!;
+    for (const sign of SIDES) {
+      const tx = -dy * sign, ty = dx * sign;
+      const nextX = anchorX + tx, nextY = anchorY + ty;
+      if (nextX >= 0 && nextX < width && nextY >= 0 && nextY < height && candidates[nextY * width + nextX]) continue;
+      let cleanOutsideSteps = 0;
+      for (let step = 1; step <= DAMAGE_CORROBORATION_RADIUS; step++) {
+        const x = anchorX + tx * step, y = anchorY + ty * step;
+        if (x < 0 || x >= width || y < 0 || y >= height) break;
+        if (markCore[y * width + x]) continue;
+        for (let lateral = -1; lateral <= 1; lateral++) {
+          if (supported(x + dx * lateral, y + dy * lateral)) return true;
+        }
+        if (++cleanOutsideSteps >= 2) break;
+      }
+    }
   }
   return false;
+}
+
+/** Keep the wider donor estimates private until the shaded stroke has its own flank and continuation witnesses. */
+function detectShadedResidualInkSlivers(
+  input: DamageInput, noise: number, flatCandidates: Uint8Array, mask: Uint8Array,
+  reference: Raster, referenceMask: Uint8Array, enforceContinuationGuard = true,
+): ShadedSliverTelemetry {
+  const { source, draft, markCore, sourceExclusion, authorizedWriteMask } = input;
+  const { width, height } = draft, size = width * height;
+  const isolated: Raster = { width, height, data: new Uint8Array(size * 4) };
+  const inferred = new Uint8Array(size), witnessed = new Uint8Array(size), axes = new Int8Array(size).fill(-1);
+  const substrate = new Float64Array(3), ink = new Float64Array(3), current = new Float64Array(3);
+  let reached = 0, accepted = 0, continuationRejected = 0;
+  for (let p = 0; p < size; p++) {
+    const i = p * 4;
+    // Photographed pixels and pixels another family already explained keep their reference.
+    if (!markCore[p] || !sourceExclusion[p] || referenceMask[p] || mask[p] || authorizedWriteMask[p] !== 255
+      || source.data[i + 3] !== 255 || draft.data[i + 3] !== 255) continue;
+    if (!estimateSubstrate(input, p, isolated.data, DAMAGE_WIDE_DONOR_SEARCH_RADIUS)) continue;
+    const sourceStep = rgbDistance(source.data, i, isolated.data, i), draftStep = rgbDistance(draft.data, i, isolated.data, i);
+    if (sourceStep < noise * 1.8 || draftStep < noise || draftStep >= sourceStep - noise * 0.8) continue;
+    labAt(isolated.data, i, substrate);
+    labAt(source.data, i, ink);
+    labAt(draft.data, i, current);
+    const ia = ink[1]! - substrate[1]!, ib = ink[2]! - substrate[2]!;
+    const da = current[1]! - substrate[1]!, db = current[2]! - substrate[2]!;
+    const ic = Math.hypot(ia, ib), dc = Math.hypot(da, db), ra = ia - da, rb = ib - db;
+    if (ic < 14 || dc < 9 || Math.hypot(ra, rb) < 7 || ra * da + rb * db <= 0
+      || chromaticityDistance(source.data, i, draft.data, i) < 0.03
+      || ia * da + ib * db < CONE_COSINE * ic * dc) continue;
+    inferred[p] = 255;
+    reached++;
+  }
+  if (!reached) return { reached, accepted, continuationRejected };
+  const combined = inferred.map((value, p) => value || flatCandidates[p] ? 255 : 0);
+  for (let p = 0; p < size; p++) {
+    if (!inferred[p]) continue;
+    axes[p] = witnessInkSliverAxis(input, p, combined, isolated, true);
+    if (axes[p]! >= 0) witnessed[p] = 255;
+  }
+  const visited = new Uint8Array(size);
+  const continuationScratch = { visited: new Uint32Array(size), stamp: 0 };
+  for (let start = 0; start < size; start++) {
+    if (!witnessed[start] || visited[start]) continue;
+    const component = [start];
+    visited[start] = 1;
+    let touchesFlat = false;
+    for (let index = 0; index < component.length; index++) {
+      const p = component[index]!, x = p % width, y = Math.floor(p / width);
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx, ny = y + dy, q = ny * width + nx;
+        if (nx < 0 || nx >= width || ny < 0 || ny >= height) continue;
+        if (mask[q]) touchesFlat = true;
+        if (!witnessed[q] || visited[q]) continue;
+        visited[q] = 1;
+        component.push(q);
+      }
+    }
+    if (component.length < MIN_COMPONENT_SUPPORT && !touchesFlat) continue;
+    if (enforceContinuationGuard && hasProductContinuation(input, component, witnessed, axes, isolated, continuationScratch)) {
+      continuationRejected += component.length;
+      continue;
+    }
+    for (const p of component) {
+      for (let c = 0; c < 3; c++) reference.data[p * 4 + c] = isolated.data[p * 4 + c]!;
+      referenceMask[p] = 255;
+      mask[p] = 255;
+      accepted++;
+    }
+  }
+  return { reached, accepted, continuationRejected };
+}
+
+/** Test ablation shares the production pass without exposing a bypass on detectDamage. */
+export function detectShadedResidualInkSliversForTestOnly(input: DamageInput, continuationGuard: boolean) {
+  const size = input.markCore.length, mask = new Uint8Array(size);
+  const reference = { ...input.source, data: input.source.data.slice() };
+  const telemetry = detectShadedResidualInkSlivers(input, Math.max(4, input.sigmaFlat * 2.5), new Uint8Array(size),
+    mask, reference, new Uint8Array(size), continuationGuard);
+  return { mask, telemetry };
 }
 
 function stableFamily(mask: Uint8Array, width: number, height: number, minSupport = MIN_COMPONENT_SUPPORT): number {
@@ -534,6 +717,7 @@ export function detectDamage(input: DamageInput): DamageInspection {
       else if (inferred[family]![p]) referenceMask[p] = 0;
     }
   }
+  const shadedSliver = detectShadedResidualInkSlivers(input, noise, inferred[0]!, masks[0]!, reference, referenceMask);
   const findings: DamageFinding[] = masks.flatMap((mask, index) => {
     const pixels = stableFamily(mask, width, height, index === 1 ? MIN_SHADOW_CLOUD_SUPPORT : MIN_COMPONENT_SUPPORT);
     return pixels ? [{ kind: DAMAGE_KINDS[index]!, defectSubMask: mask, pixels }] : [];
@@ -543,5 +727,5 @@ export function detectDamage(input: DamageInput): DamageInspection {
   if (occludedRailPixels > 0) {
     findings.push({ kind: 'broken-rail-or-silhouette', defectSubMask: occludedRail, pixels: occludedRailPixels, occluded: true });
   }
-  return { findings, reference, referenceMask, observedReferenceMask: clean, reached, adversarialRejected };
+  return { findings, reference, referenceMask, observedReferenceMask: clean, reached, adversarialRejected, shadedSliver };
 }

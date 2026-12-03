@@ -62,6 +62,8 @@ function getProjectProgramMemory(projectId: string | null, projects: readonly Ta
 
 export interface GeneralImageTaskHostProps {
   readonly initialGoal: string;
+  readonly continueGoal?: Readonly<{ id: number; goal: string; send: boolean }> | null;
+  readonly onContinueDeclined?: (goal: string) => void;
   /** Start from Ask's own box with the page session's remembered setup. */
   readonly express?: boolean;
   readonly autoStartLocalUpscale?: boolean;
@@ -92,7 +94,7 @@ const localOnlyWorker: GeneralImageWorkerPort = Object.freeze({
 });
 
 /** Bridges the optional UI to typed worker and canvas ports after a human gesture. */
-export function GeneralImageTaskHost({ initialGoal, express = false, autoStartLocalUpscale = false, localFrameCapture, onLocalUpscaleChange, revealAddress = false, confirmFromAsk = false, reviewBeforeSend = false, actions, projectId, projects, onClose, onComplete, onTryOnDevice, renderQuickVersion }: GeneralImageTaskHostProps) {
+export function GeneralImageTaskHost({ initialGoal, continueGoal, onContinueDeclined, express = false, autoStartLocalUpscale = false, localFrameCapture, onLocalUpscaleChange, revealAddress = false, confirmFromAsk = false, reviewBeforeSend = false, actions, projectId, projects, onClose, onComplete, onTryOnDevice, renderQuickVersion }: GeneralImageTaskHostProps) {
   useEffect(() => {
     // Loading the optional local encoder here keeps module startup out of the person's Send gesture.
     void import('@/lib/automation/generalImage/pixelPreparationClient').then(({ canPreparePixelsInWorker, preparePixelsInWorker }) => {
@@ -142,7 +144,7 @@ export function GeneralImageTaskHost({ initialGoal, express = false, autoStartLo
         parkedHandoff.current = next; setHandoff(next); setLearningPairingAddress(address);
       }).catch(() => { /* An unavailable optional adapter leaves the collection without a task handoff. */ });
     }} onClose={() => { if (!parkedHandoff.current) setCollection(null); }} /></Suspense></div> : null}
-    {!collection || handoff ? <GeneralImageTaskPanel key={panelScope} express={express && !handoff} revealAddress={revealAddress && !handoff} initialGoal={handoff ? handoff.kind !== 'develop-method' ? handoff.source.context.goal : collectionLearningRequestGoal(handoff.source.context.goal, handoff.source.context.visualRequirements) : singleGoal} initialPairingAddress={handoff ? learningPairingAddress : ''} collectionHandoff={handoff} projectId={panelProjectId} projects={projects} onClose={onClose} onComplete={onComplete} onTryOnDevice={handoff ? undefined : onTryOnDevice} onBackToCollection={handoff ? backToCollection : undefined} onEditCollection={handoff ? undefined : (pairingAddress, selectedProjectId, goal, status) => { setSingleGoal(goal); setCollection({ pairingAddress, projectId: selectedProjectId, goal, status }); }} readAsset={readGeneralImageAsset}
+    {!collection || handoff ? <GeneralImageTaskPanel key={panelScope} continueGoal={handoff ? null : continueGoal} onContinueDeclined={handoff ? undefined : onContinueDeclined} express={express && !handoff} revealAddress={revealAddress && !handoff} initialGoal={handoff ? handoff.kind !== 'develop-method' ? handoff.source.context.goal : collectionLearningRequestGoal(handoff.source.context.goal, handoff.source.context.visualRequirements) : singleGoal} initialPairingAddress={handoff ? learningPairingAddress : ''} collectionHandoff={handoff} projectId={panelProjectId} projects={projects} onClose={onClose} onComplete={onComplete} onTryOnDevice={handoff ? undefined : onTryOnDevice} onBackToCollection={handoff ? backToCollection : undefined} onEditCollection={handoff ? undefined : (pairingAddress, selectedProjectId, goal, status) => { setSingleGoal(goal); setCollection({ pairingAddress, projectId: selectedProjectId, goal, status }); }} readAsset={readGeneralImageAsset}
     onRepeatInProject={handoff ? undefined : (id, goal) => {
       requestProjectMethods(id, goal);
       const library = useLibraryStore.getState();

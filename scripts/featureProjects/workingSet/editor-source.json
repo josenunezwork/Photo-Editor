@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "a250e448ddc8766427b09657650aecfd1380e864",
-  "editorRevision": "a250e448ddc8766427b09657650aecfd1380e864",
+  "qualifiedBase": "3348de703164b8d618b6b55da4c879e588cb3ed0",
+  "editorRevision": "3348de703164b8d618b6b55da4c879e588cb3ed0",
   "files": [
     {
       "path": "index.html",
@@ -5326,8 +5326,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/damageDetectors.ts",
-      "sha256": "9bbc7235aae366da802d31d02f5d0641048a64880d4e3d3ed937b0657cbc2abd",
-      "bytes": 25820
+      "sha256": "3bae3aadbf4e683ce84bcc75bf80fbd6a20d2ba2ef8b01790872db9e943d8178",
+      "bytes": 34834
     },
     {
       "path": "src/lib/automation/generalImage/deliveryGateClient.ts",
@@ -5731,8 +5731,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "019c693dadadbdc113ee78f99b7566e732182a7ad268878ae631a69f5427d23b",
-      "bytes": 14447
+      "sha256": "8f0438f60a92621742799fe84679f78a41504dc5823fccaf263f0d920c32e60f",
+      "bytes": 14482
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCompatibility.ts",
@@ -5761,8 +5761,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalRunner.ts",
-      "sha256": "4e083c5fa2501354e7327099ea555b2159e420f84d118a236fdc84049ec36f9a",
-      "bytes": 101134
+      "sha256": "0218647d9393fe4a3cb861c71966aa8c488dd8b0ef4101410eebe3763c1dca22",
+      "bytes": 104502
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalSam.ts",
@@ -6316,8 +6316,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/assetSource.ts",
-      "sha256": "2ddb7156c80f22b14378d72749f92a231e7d02c67fd3ebff8686237a8d9c3aef",
-      "bytes": 48193
+      "sha256": "aad049e606fa172c5bfbb4c345dcfaa53b082063a7a3ba799c78b866ad163bf2",
+      "bytes": 52989
     },
     {
       "path": "src/lib/automation/generalImage/sources/bevelRimCleanup.ts",
@@ -9555,6 +9555,11 @@
       "bytes": 727
     },
     {
+      "path": "src/lib/selection/groundedContactShadow.ts",
+      "sha256": "2320ba2db4eadcbbc90a3b8620fca618b0835f7a2d8c5eae7aca006c43f51ef8",
+      "bytes": 4806
+    },
+    {
       "path": "src/lib/selection/maskSelection.ts",
       "sha256": "aae7f60a812c6c7e754ca8cc77d4d0bb74c6538a6c035050a3b31b7a5e387bb6",
       "bytes": 2897
@@ -9611,8 +9616,8 @@
     },
     {
       "path": "src/lib/selection/subjectBackgroundFill.ts",
-      "sha256": "502f09d2a59edb125286eb07b6d754b11d9f1beed28f9cd08d87e22e88817545",
-      "bytes": 46351
+      "sha256": "0b82c25f549542dee3185c81351d562a32b10a3f2c92d89ac0eb0e761afdd829",
+      "bytes": 49577
     },
     {
       "path": "src/lib/selection/subjectMask.ts",
@@ -11196,8 +11201,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.tsx",
-      "sha256": "c7456e79e722e20fcf024ecfda040e935e9fbfcb9c1a0928b221e4d391c8ac9f",
-      "bytes": 148570
+      "sha256": "e92d30746ddaad5f63a89007cecf270f9b4962b403338ebce64f9a312290da8a",
+      "bytes": 149707
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/host/askDocumentConversations.ts",
@@ -11616,18 +11621,18 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageTaskEntry.tsx",
-      "sha256": "1c373998f5edd4f01bed3b35d206c584d084fa1ad68e42cda54ff516a800e451",
-      "bytes": 15683
+      "sha256": "15291eb664f203173220b50263feaed36fa3a92f571954d7aec6ffee653ed509",
+      "bytes": 18340
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageTaskHost.tsx",
-      "sha256": "a9b8eea74cbe8e3571920d92e20041bc2cabd9cb38d390960eccbf2fbc52d31d",
-      "bytes": 15123
+      "sha256": "d66fe1660206d7e88162e36c65ce108d10549ed4b29056aad98aef7554e37c9b",
+      "bytes": 15408
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageTaskPanel.tsx",
-      "sha256": "438ecb40d7763fd5ad4f1aee9760d5e8d2454aba5cbf6270e2b57068891dc6dd",
-      "bytes": 188747
+      "sha256": "a88dcec218198e26f79b5184f3842b1c9c7935acf5eb5f69449a95d8d07fc88a",
+      "bytes": 190210
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageWorkerCaps.tsx",
