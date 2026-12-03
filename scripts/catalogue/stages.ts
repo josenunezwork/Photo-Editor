@@ -42,6 +42,8 @@ export interface StageContext {
   spec: PresentationSpec;
   markFile: string | null;
   sourceSha256?: string | null;
+  /** Digest of the in-memory source with corner vendor marks removed; the editor analyses and frames it under this key. */
+  cleanedSourceSha256?: string | null;
   editorSession?: CatalogueEditorSession | null;
   toneAdjustment?: ImageToneAdjustment | null;
   skipIntermediateMasterPng?: boolean;
@@ -146,7 +148,8 @@ export const builtinStages: StageRegistry = {
       run: async (source: string, context: StageContext): Promise<SeparationResult> => {
         const { spec, directory } = context;
         const bytes = await readFile(source);
-        const cacheKey = context.sourceSha256 ?? hash(bytes);
+        const sourceSha256 = context.sourceSha256 ?? hash(bytes);
+        const cacheKey = context.cleanedSourceSha256 ?? sourceSha256;
         const ownedSession = context.editorSession ? null : await startCatalogueEditorSession();
         const session = context.editorSession ?? ownedSession!;
         try {
@@ -163,7 +166,8 @@ export const builtinStages: StageRegistry = {
               ...(context.baseline !== undefined ? { baseline: context.baseline } : {}),
               toneAdjustment: context.toneAdjustment ?? null,
               markBinding: context.markBinding ?? null,
-              approvedCropAnchor: spec.framing.approvedCropAnchors?.[cacheKey],
+              // Crop approvals name the file a person approved, not the cleaned copy.
+              approvedCropAnchor: spec.framing.approvedCropAnchors?.[sourceSha256],
               markSize: context.markSize ?? null,
             });
           } catch (error) {
@@ -359,7 +363,7 @@ export async function markFramedOutput(
   size: RenderedSizePayload,
   approved: ApprovedPresentationMark,
   markFile: string,
-  context: Pick<StageContext, 'spec' | 'sourceSha256'>,
+  context: Pick<StageContext, 'spec' | 'sourceSha256' | 'cleanedSourceSha256'>,
   checkedClearance?: CheckedMarkClearance,
 ) {
   const output = context.spec.sizes.find(item => item.name === size.name);
@@ -378,7 +382,8 @@ export async function markFramedOutput(
   try {
     const options = { anchor: mark.anchor, inset, opacity: mark.opacity };
     const protectedAlpha = relative || size.continuation.cropAnchor || checkedClearance ? size.canvasAlpha : undefined;
-    const result = await renderFramedPresentationMark(image, approved, options, size.continuation, output, context.sourceSha256, protectedAlpha,
+    const result = await renderFramedPresentationMark(image, approved, options, size.continuation, output,
+      context.cleanedSourceSha256 ?? context.sourceSha256, protectedAlpha,
       checkedClearance);
     if (await fileIdentity(markFile) !== identity) {
       throw new StageFailure('mark', 'logo-changed', { size: size.name });
