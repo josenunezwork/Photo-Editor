@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "17050860ff7c0f2512bd585895a2a7d2f91c1d85",
-  "editorRevision": "17050860ff7c0f2512bd585895a2a7d2f91c1d85",
+  "qualifiedBase": "1882d5fbb03ad9edbceab44d312727c0b9a96f52",
+  "editorRevision": "1882d5fbb03ad9edbceab44d312727c0b9a96f52",
   "files": [
     {
       "path": "index.html",
@@ -1551,13 +1551,13 @@
     },
     {
       "path": "scripts/generalImageWorker/harmonizeSubject.py",
-      "sha256": "b9dddefb9842e6f61023b47eec7a1b33dc58ae8ab3234e4a1f56bd0d1e0ffc25",
-      "bytes": 36536
+      "sha256": "d7859216ff1cdbdf0ed80902480cfad0e24d73cc36b5c52e31f6fe1cc58393db",
+      "bytes": 36550
     },
     {
       "path": "scripts/generalImageWorker/harmonizeSubject_test.py",
-      "sha256": "805bac3fbec64e2df98d10850da76a041f953d0c7e6aa25b36c7adeb5a303287",
-      "bytes": 15453
+      "sha256": "b7bf75010b62702d68ccd8fe50219d998ea6dd152edbf66a8c107a3cea644698",
+      "bytes": 16250
     },
     {
       "path": "scripts/generalImageWorker/identityGate.ts",
@@ -6166,8 +6166,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/protocol.ts",
-      "sha256": "102a622782923b383350f4495dde2e4e3c55192b9796aa1432071bafd92fd755",
-      "bytes": 135691
+      "sha256": "b459038d457de7389863e9e5d5246abaf5da0e3b3dc5afa1f28c30cb88d4d244",
+      "bytes": 135746
     },
     {
       "path": "src/lib/automation/generalImage/qualityEvidenceClient.ts",
@@ -6486,8 +6486,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/types.ts",
-      "sha256": "f27126251c041659837d2c5a26abe20a167588afce4a1ffce3da37a0706c1815",
-      "bytes": 77523
+      "sha256": "06d57b7c3d329e7ed4fe671ed777fd0e29e2d87142fc35005453068bd42dc0a8",
+      "bytes": 77568
     },
     {
       "path": "src/lib/automation/generalImage/upscale.ts",
