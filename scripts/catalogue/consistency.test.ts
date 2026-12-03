@@ -545,6 +545,8 @@ describe('non-mark foreground frame containment', () => {
     expect(prepared.admitted).toBe(true);
     const transform = (translateX = 0, translateY = 0) => ({ scale: 1, translateX, translateY,
       canvas: { width: 600, height: 600 }, mode: 'centre' as const, placedBox: { left: 180, top: 180, right: 420, bottom: 420 } });
+    expect(checkConsistencyFrame(source, { alpha: matte.alpha, usable: true }, prepared, transform(), transform(), [255, 255, 255]))
+      .toEqual({ checkedPixels: 0, newlyClippedPixels: 0, unchangedFrame: true });
     let reached = 0;
     for (const [x, y, tx, ty] of [[0, 300, -0.01, 0], [599, 300, 0.01, 0], [300, 0, 0, -0.01], [300, 599, 0, 0.01]]) {
       const alpha = new Uint8Array(600 * 600); alpha[y! * 600 + x!] = 1;

@@ -30,7 +30,7 @@ export interface ConsistencyMarkEvidence {
   applied: boolean;
   reason: string | null;
   diagnostic?: string;
-  frameCheck?: { checkedPixels: number; newlyClippedPixels: number };
+  frameCheck?: { checkedPixels: number; newlyClippedPixels: number; unchangedFrame?: true };
 }
 export interface PreparedConsistencyMarks {
   marks: readonly ConsistencyMark[];
@@ -208,7 +208,11 @@ export function pasteConsistencyMarks(rgba: Uint8Array, width: number, prepared:
 export function checkConsistencyFrame(source: BrandMarkRaster,
   matte: { alpha: Uint8Array; usable: boolean; sweep?: { rawSubject?: Uint8Array } | null },
   prepared: PreparedConsistencyMarks, baseline: LayoutTransform, candidate: LayoutTransform, backgroundRgb: readonly number[],
-): { checkedPixels: number; newlyClippedPixels: number } {
+): { checkedPixels: number; newlyClippedPixels: number; unchangedFrame?: true } {
+  if (baseline.scale === candidate.scale && baseline.translateX === candidate.translateX && baseline.translateY === candidate.translateY
+    && baseline.canvas.width === candidate.canvas.width && baseline.canvas.height === candidate.canvas.height) {
+    return { checkedPixels: 0, newlyClippedPixels: 0, unchangedFrame: true };
+  }
   const visible = (t: LayoutTransform) => ({ left: -t.translateX / t.scale, top: -t.translateY / t.scale,
     right: (t.canvas.width - t.translateX) / t.scale, bottom: (t.canvas.height - t.translateY) / t.scale });
   const before = visible(baseline), after = visible(candidate);
