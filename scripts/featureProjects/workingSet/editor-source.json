@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "02f268dfa370413099c9670d72cb6cfabc69b8a0",
-  "editorRevision": "02f268dfa370413099c9670d72cb6cfabc69b8a0",
+  "qualifiedBase": "5c4b2b6f40ebc157047cacc6f9933edce10f2491",
+  "editorRevision": "5c4b2b6f40ebc157047cacc6f9933edce10f2491",
   "files": [
     {
       "path": "index.html",
@@ -2016,8 +2016,8 @@
     },
     {
       "path": "scripts/marketplaceBatch/decode.ts",
-      "sha256": "43304122174d3dd76bbee7ccd8781cca2b2ab2da1dd36a340a8102d63c423aee",
-      "bytes": 17336
+      "sha256": "b342c217d37746a6532224c34e14c2f8224f55ebb521b034bfcd4fbc484c012a",
+      "bytes": 20636
     },
     {
       "path": "scripts/marketplaceBatch/exportImage.ts",
@@ -3386,8 +3386,8 @@
     },
     {
       "path": "src/lib/automation/agent/agentHeadlessKit.ts",
-      "sha256": "e0fae3c3b43f8bffdef13410e92a99baa910d1aee69a72a5175c0f13d393e8aa",
-      "bytes": 11187
+      "sha256": "5b5335a0c32a25f0e61d7e1a9c170cca80b58db6403b8fe54daf7ef534647d26",
+      "bytes": 11244
     },
     {
       "path": "src/lib/automation/agent/agentImageInspection.ts",
@@ -5746,8 +5746,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "42a8f678971f9e901a0d7ec02f4663c97ee73c59abbeb93209cb4d8655ff877d",
-      "bytes": 14474
+      "sha256": "80a34bffedfa2ce078f67d64d35b9e892eb670c7db33627de8df4cc8b19e2ccc",
+      "bytes": 14527
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCompatibility.ts",
