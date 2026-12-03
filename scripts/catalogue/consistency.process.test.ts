@@ -39,6 +39,33 @@ async function consistencyCli(args: string[], code = 0) {
   return result;
 }
 
+it('exits two for clean-source requests and zero only under report-and-continue', async () => {
+  const { root, input } = await fixture();
+  const report = join(root, 'report'), output = join(root, 'fixed');
+  const measureArgs = ['--input', join(input, 'product-b')];
+  try {
+    await consistencyCli([...measureArgs, '--out', report, '--width', '80', '--height', '100']);
+    const fixArgs = ['--report', join(report, 'report.json'), '--out', output];
+    const refused = await consistencyCli(fixArgs, 2);
+    expect(JSON.parse(refused.stdout)).toMatchObject({ fixed: 1, skipped: 0, needsReview: 0, needsCleanSource: 1 });
+    const triagePath = join(output, 'triage.json'), csvPath = join(output, 'clean-source-requests.csv');
+    const triage = await readFile(triagePath, 'utf8'), csv = await readFile(csvPath, 'utf8');
+    const manifest = JSON.parse(await readFile(join(output, 'manifest.json'), 'utf8'));
+    const candidate = join(output, manifest.rows[0].output), bytes = await readFile(candidate);
+    for (const [mode, exit] of [['fail', 2], ['report-and-continue', 0]] as const) {
+      const again = await consistencyCli([...fixArgs, '--resume', '--on-error', mode], exit);
+      expect(again.stdout).toBe(refused.stdout);
+      expect(await readFile(triagePath, 'utf8')).toBe(triage);
+      expect(await readFile(csvPath, 'utf8')).toBe(csv);
+      expect(await readFile(candidate)).toEqual(bytes);
+    }
+    const allowed = join(root, 'allowed');
+    await consistencyCli([...measureArgs, '--out', allowed, '--width', '50', '--height', '50']);
+    const control = await consistencyCli(['--report', join(allowed, 'report.json'), '--out', join(root, 'allowed-fixed')]);
+    expect(JSON.parse(control.stdout)).toMatchObject({ fixed: 1, skipped: 0, needsReview: 0, needsCleanSource: 0 });
+  } finally { await rm(root, { recursive: true, force: true }); }
+}, 120_000);
+
 it('exits zero for white studio candidates while retaining their partial correction and folder evidence', async () => {
   const { root, input } = await fixture();
   const report = join(root, 'report'), fixed = join(root, 'fixed');

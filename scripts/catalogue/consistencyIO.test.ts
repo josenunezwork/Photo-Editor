@@ -9,6 +9,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { TONE_KEPT_FOLDER_UNVERIFIED } from '@/lib/marketplace/toneMatch';
 import { decodeSource, decodeSourceSrgb } from '../marketplaceBatch/decode';
+import { batchDigest } from './batchJournal';
 import { PersistentPhotoWorker } from './batchSupervisor';
 import * as consistency from './consistency';
 import * as toneMatch from './toneMatch';
@@ -46,6 +47,123 @@ function photo(subject: number | [number, number, number], backdrop = 255) {
   }
   return { ...size, data };
 }
+
+function enlargementPng(size: number, height: number) {
+  const data = new Uint8Array(size * size * 4).fill(255);
+  const top = (size - height) / 2, left = (size - 160) / 2;
+  for (let y = top; y < top + height; y++) {
+    for (let x = left; x < left + 160; x++) data.set([70, 85, 100, 255], (y * size + x) * 4);
+  }
+  return encodeRgba8Png({ width: size, height: size, data });
+}
+const marketplacePolicy = { width: 1000, height: 1000, margin: 0.075 };
+const pngDigest = async (path: string) => createHash('sha256').update(await readFile(path)).digest('hex');
+
+it('writes both candidates and exports only the small source for re-shoot', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'consistency-source-size-'));
+  const input = join(root, 'input'), report = join(root, 'measure'), fix = join(root, 'fix');
+  try {
+    await mkdir(input);
+    await writeFile(join(input, '01-small.png'), enlargementPng(320, 300));
+    await writeFile(join(input, '02-large.png'), enlargementPng(1000, 544));
+    await reportCatalogue(input, report, marketplacePolicy);
+    const summary = await fixCatalogue(join(report, 'report.json'), fix);
+    const manifest = JSON.parse(await readFile(join(fix, 'manifest.json'), 'utf8'));
+    const triage = JSON.parse(await readFile(join(fix, 'triage.json'), 'utf8'));
+    const [small, large] = manifest.rows;
+    expect.soft(await pngDigest(join(fix, small.output))).toBe('a0b1421c8710089cddc3f44ec39f7e198cc69e50945bce8d4905c0522d4cc92e');
+    expect.soft(await pngDigest(join(fix, large.output))).toBe('6a164bdbe3ff5baa75087013be2eb64e4a0824b797ae9da701472f79ad3d2f98');
+    expect.soft(summary).toMatchObject({ needsCleanSource: 1, fixed: 2, skipped: 0, needsReview: 0, toneKept: 1 });
+    expect.soft(small.operations).toMatchObject({ enlargement: small.operations.transform.scale });
+    expect.soft(large.operations).toMatchObject({ enlargement: large.operations.transform.scale });
+    expect.soft(triage.counts).toMatchObject({ 'needs-clean-source': 1, completed: 1, review: 0 });
+    expect.soft(triage.rows).toEqual([
+      expect.objectContaining({ photo: '01-small.png', status: 'needs-clean-source',
+        reasons: expect.arrayContaining(small.withheld) }),
+      expect.objectContaining({ photo: '02-large.png', status: 'completed' }),
+    ]);
+    const csv = (await readFile(join(fix, 'clean-source-requests.csv'), 'utf8')).trim().split('\n');
+    expect(csv).toHaveLength(2);
+    expect(csv[1]).toContain('"01-small.png"');
+    expect(csv[1]).toContain('(needs-clean-source)');
+    expect(csv[1]).not.toContain('02-large.png');
+  } finally { await rm(root, { recursive: true, force: true }); }
+}, 60_000);
+
+it('preserves failure, abstention and additional review reasons around the enlargement grade', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'consistency-size-precedence-'));
+  const input = join(root, 'input'), report = join(root, 'measure'), fix = join(root, 'fix');
+  const originalReasons = ['vendor mark cannot stay at source scale: overlaps-product', 'Additional view evidence'];
+  vi.spyOn(PersistentPhotoWorker.prototype, 'request').mockImplementation(async request => {
+    const work = request as Parameters<typeof worker>[0];
+    const answer = await worker(work);
+    if (!work.target) return answer;
+    const name = basename(work.source);
+    if (name === 'failed.png') throw new Error('Image worker failed after correction');
+    if (name === 'abstained.png') {
+      answer.result.output = null;
+      answer.result.status = 'skipped';
+    }
+    if (name === 'oversized.png') {
+      answer.result.withheld.push(...originalReasons);
+      answer.result.after!.width -= 1;
+    }
+    return answer;
+  });
+  try {
+    await mkdir(input);
+    for (const name of ['failed.png', 'abstained.png', 'oversized.png']) {
+      await writeFile(join(input, name), enlargementPng(320, 300));
+    }
+    await reportCatalogue(input, report, marketplacePolicy);
+    await fixCatalogue(join(report, 'report.json'), fix);
+    const triage = JSON.parse(await readFile(join(fix, 'triage.json'), 'utf8'));
+    expect(triage.rows).toEqual(expect.arrayContaining([
+      expect.objectContaining({ photo: 'failed.png', status: 'failed' }),
+      expect.objectContaining({ photo: 'abstained.png', status: 'abstained' }),
+      expect.objectContaining({ photo: 'oversized.png', status: 'needs-clean-source', reasons: expect.arrayContaining([
+        ...originalReasons, 'pixel-size', expect.stringContaining('(needs-clean-source)'),
+      ]) }),
+    ]));
+  } finally { await rm(root, { recursive: true, force: true }); }
+}, 60_000);
+
+it('recomputes corrections cached before the size policy and reuses the new work on resume', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'consistency-size-resume-'));
+  const input = join(root, 'input'), report = join(root, 'measure'), fix = join(root, 'fix');
+  const reportPath = join(report, 'report.json'), journalPath = join(fix, 'rows.ndjson');
+  const request = vi.spyOn(PersistentPhotoWorker.prototype, 'request').mockImplementation(work => worker(work as Parameters<typeof worker>[0]));
+  try {
+    await mkdir(input);
+    await writeFile(join(input, 'small.png'), enlargementPng(320, 300));
+    await reportCatalogue(input, report, marketplacePolicy);
+    request.mockClear();
+    await fixCatalogue(reportPath, fix);
+    expect(request).toHaveBeenCalledTimes(1);
+    const work = request.mock.calls[0]![0] as Parameters<typeof worker>[0];
+    const row = JSON.parse((await readFile(journalPath, 'utf8')).trim());
+    const outputPath = join(fix, row.result.output);
+    const before = await pngDigest(outputPath);
+    row.configSha256 = batchDigest({ ...work, markSet: undefined, source: undefined, out: undefined, expectedHash: undefined });
+    delete row.result.operations.enlargement;
+    row.result.grades.size = { confidence: 'high', applied: true, reason: 'Exact target dimensions on white background' };
+    row.result.withheld = row.result.withheld.filter((reason: string) => !reason.endsWith('(needs-clean-source)'));
+    row.reason = row.result.withheld.join('; ') || null;
+    await writeFile(journalPath, JSON.stringify(row) + '\n');
+    request.mockClear();
+    const first = await fixCatalogue(reportPath, fix, true);
+    expect.soft(request).toHaveBeenCalledTimes(1);
+    expect(first).toMatchObject({ needsCleanSource: 1, fixed: 1, skipped: 0 });
+    expect(await pngDigest(outputPath)).toBe(before);
+    const csvPath = join(fix, 'clean-source-requests.csv');
+    const csv = await readFile(csvPath, 'utf8');
+    expect(csv.trim().split('\n')).toHaveLength(2);
+    request.mockClear();
+    expect(await fixCatalogue(reportPath, fix, true)).toEqual(first);
+    expect(request).not.toHaveBeenCalled();
+    expect(await readFile(csvPath, 'utf8')).toBe(csv);
+  } finally { await rm(root, { recursive: true, force: true }); }
+}, 60_000);
 
 function syntheticCmykJpeg(): Buffer {
   // This 16 × 8 white/cyan test image has EXIF orientation 6 and a synthetic

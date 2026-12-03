@@ -5,9 +5,64 @@ import { describe, expect, it } from 'vitest';
 import type { DecodedSource } from '../marketplaceBatch/decode';
 import { SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import { TONE_KEPT_FOLDER_UNVERIFIED } from '@/lib/marketplace/toneMatch';
-import { consistencyBackdropTarget, correct, cutout, findings, measure, setTarget, summarizeMeasurements, validatePolicy } from './consistency';
+import { consistencyBackdropTarget, correct, cutout, findings, measure, setTarget, summarizeMeasurements, validatePolicy, type CutoutCandidate } from './consistency';
 
 const policy = { width: 100, height: 80, margin: 0.1 };
+const marketplacePolicy = { width: 1000, height: 1000, margin: 0.075 };
+function enlargementPhoto(size: number, height: number) {
+  const rgba = new Uint8Array(size * size * 4).fill(255);
+  const alpha = new Uint8Array(size * size);
+  const top = (size - height) / 2, left = (size - 120) / 2;
+  for (let y = Math.floor(top); y < Math.floor(top) + height; y++) {
+    for (let x = left; x < left + 120; x++) {
+      alpha[y * size + x] = 255;
+      rgba.set([70, 85, 100, 255], (y * size + x) * 4);
+    }
+  }
+  const source: DecodedSource = { width: size, height: size, rgba, orientation: 1, format: 'png', alphaInput: false };
+  const matte: CutoutCandidate = { alpha, foreground: rgba, route: 'rendered-output-matte', reasons: [], usable: true };
+  return { source, matte };
+}
+const rgbaHash = (rgba: Uint8Array) => createHash('sha256').update(rgba).digest('hex');
+
+describe('catalogue Fix enlargement', () => {
+  it('withholds size above the marketplace enlargement ceiling but still renders the candidate', () => {
+    const { source, matte } = enlargementPhoto(320, 300);
+    const inputHash = rgbaHash(source.rgba), matteHash = rgbaHash(matte.alpha);
+    const result = correct(source, setTarget([]), marketplacePolicy, matte);
+    const reason = 'Source too small: 2.83x enlargement exceeds 2.00x (needs-clean-source)';
+    expect(result.operations.transform.scale).toBeCloseTo(850 / 300);
+    expect(result.image?.size).toEqual({ width: 1000, height: 1000 });
+    expect.soft(rgbaHash(result.image!.rgba)).toBe('2991cd33e7cea855772c8a8f5576294b64c7aff9c610fa7939af810f70d51164');
+    expect(rgbaHash(source.rgba)).toBe(inputHash);
+    expect(rgbaHash(matte.alpha)).toBe(matteHash);
+    expect.soft(result.grades.size).toEqual({ confidence: 'high', applied: false, reason });
+    expect.soft(result.withheld).toContain(reason);
+    expect(result.operations).toMatchObject({ enlargement: result.operations.transform.scale });
+  });
+
+  it('records an allowed enlargement without changing RGBA', () => {
+    const { source, matte } = enlargementPhoto(1000, 544);
+    const result = correct(source, setTarget([]), marketplacePolicy, matte);
+    expect(result.operations.transform.scale).toBeCloseTo(1.5625, 12);
+    expect(result.grades.size.applied).toBe(true);
+    expect(result.withheld.join(' ')).not.toContain('needs-clean-source');
+    expect.soft(rgbaHash(result.image!.rgba)).toBe('a86983065ecb3db9051dbe5ab63e09d550f78e5c12d131517b70cd1055bf79a9');
+    expect(result.operations).toMatchObject({ enlargement: result.operations.transform.scale });
+  });
+
+  it('uses an exclusive enlargement ceiling before rounding the scale for display', () => {
+    const { source, matte } = enlargementPhoto(1000, 425);
+    const target = setTarget([]);
+    const exact = correct(source, target, marketplacePolicy, matte);
+    const above = correct(source, target, { ...marketplacePolicy, width: 1001, height: 1001 }, matte);
+    expect(exact.operations.transform.scale).toBe(2);
+    expect(exact.grades.size.applied).toBe(true);
+    expect(above.operations.transform.scale).toBeGreaterThan(2);
+    expect(above.grades.size).toMatchObject({ applied: false, reason: 'Source too small: 2.00x enlargement exceeds 2.00x (needs-clean-source)' });
+  });
+});
+
 function photo(background = [250, 244, 240], colour = [100, 60, 40], x0 = 15): DecodedSource {
   const width = 100, height = 80, rgba = new Uint8Array(width * height * 4);
   for (let i = 0; i < width * height; i++) rgba.set([...background, 255], i * 4);
@@ -277,6 +332,11 @@ describe('catalogue source consistency and correction', () => {
     expect(result.grades.framing.applied).toBe(false);
     expect(result.status).toBe('corrected-partly');
     expect(result.withheld).toContain('Full frame retained on normalized white background: subject touches source border');
+    // This target gives the subject-bounds layout >2x enlargement but the retained frame only 1.5x.
+    const larger = correct(hanging, setTarget([m, m]), { ...policy, width: 150, height: 150 }, matte, m);
+    expect(larger.operations.transform.scale).toBe(1.5);
+    expect(larger.operations).toMatchObject({ enlargement: 1.5 });
+    expect(larger.grades.size.applied).toBe(true);
     expect([...result.image!.rgba.slice(0, 4)]).toEqual([255, 255, 255, 255]);
   });
 
