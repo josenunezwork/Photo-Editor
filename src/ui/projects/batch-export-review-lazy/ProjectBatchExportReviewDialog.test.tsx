@@ -8,6 +8,7 @@ import { EXPORT_CODEC_COPY } from '@/lib/export/exportCodecCopy';
 import {
   BATCH_EXPORT_SETTINGS_STORAGE_KEY,
   DEFAULT_BATCH_EXPORT_SETTINGS,
+  lookBatchExportSettings,
   planConfiguredBatchExportNames,
   readRememberedBatchExportSettings,
 } from '@/lib/library/batchExportSettings';
@@ -537,7 +538,8 @@ describe('ProjectBatchExportReviewDialog', () => {
     expect(screen.getByText('67-band-room-1.jpg (+2 more files)')).toBeTruthy();
 
     await chooseSelectOption(user, COPY.namingLabel, COPY.namingPatterns.sku);
-    expect(screen.getByText(COPY.skuNamingHelp)).toBeTruthy();
+    expect(screen.getByText(COPY.skuCoverage(2, 1)).getAttribute('aria-live')).toBe('polite');
+    expect(screen.queryByText(COPY.skuNamingHelp)).toBeNull();
     expect(screen.getByText('61362GY-A.jpg (+2 more files)')).toBeTruthy();
 
     const csvCheckbox = document.querySelector<HTMLInputElement>('[data-batch-export-include-csv="true"]')!;
@@ -546,18 +548,112 @@ describe('ProjectBatchExportReviewDialog', () => {
 
     expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({
       destination: { kind: 'zip' },
-      settings: expect.objectContaining({ namingPattern: 'sku', includeExportListCsv: true }),
+      settings: { ...DEFAULT_BATCH_EXPORT_SETTINGS, namingPattern: 'sku', includeExportListCsv: true },
     }));
+  });
+
+  it('reports zero matches when SKU naming is on and ignores whitespace-only product codes', async () => {
+    const user = userEvent.setup();
+    const photos = [...docs, { ...docs[0]!, id: 'c', product: { sku: ' ', handle: '  ' } }];
+    render(<ProjectBatchExportReviewDialog
+      {...reviewScope} documents={photos} onCancel={vi.fn()} onConfirm={vi.fn()} open projectName="Catalogue"
+    />, { wrapper: TooltipPrimitive.Provider });
+
+    await chooseSelectOption(user, COPY.namingLabel, COPY.namingPatterns.sku);
+    expect(screen.getByText(COPY.skuCoverage(0, 3))).toBeTruthy();
+    expect(screen.queryByText(COPY.skuNamingHelp)).toBeNull();
+  });
+
+  it('reports SKU or handle coverage for the current scope when naming or the CSV needs it', async () => {
+    const user = userEvent.setup();
+    const matched = [
+      { ...docs[0]!, product: { sku: ' SHOES ' } },
+      { ...docs[1]!, product: { handle: ' bottle ' } },
+    ];
+    const photos = [...matched, { ...docs[0]!, id: 'c' }];
+    render(<ProjectBatchExportReviewDialog
+      {...reviewScope} documents={photos} onCancel={vi.fn()} onConfirm={vi.fn()} open projectName="Catalogue"
+      scopeOptions={[{ id: 'all', documents: photos }, { id: 'selected', documents: matched }]}
+    />, { wrapper: TooltipPrimitive.Provider });
+
+    const csv = screen.getByRole('checkbox');
+    const csvCoverage = COPY.csvSkuCoverage(2, 1);
+    const namingCoverage = COPY.skuCoverage(2, 1);
+    expect(screen.queryByText(csvCoverage)).toBeNull();
+    expect(screen.queryByText(namingCoverage)).toBeNull();
+    await user.click(csv);
+    expect(screen.getByText(csvCoverage).getAttribute('aria-live')).toBe('polite');
+    expect(screen.queryByText(namingCoverage)).toBeNull();
+
+    await chooseSelectOption(user, COPY.namingLabel, COPY.namingPatterns.sku);
+    expect(screen.getByText(namingCoverage)).toBeTruthy();
+    expect(screen.queryByText(csvCoverage)).toBeNull();
+    await chooseSelectOption(user, COPY.scopeLabel, COPY.scopeOption(PROJECT_COPY.photoScopes.selected, 2));
+    expect(screen.queryByText(namingCoverage)).toBeNull();
+    expect(screen.queryByText(csvCoverage)).toBeNull();
+    expect(screen.getByText(COPY.skuNamingHelp)).toBeTruthy();
+  });
+
+  it('shows mixed dimensions only for full-size exports of the saved appearance', async () => {
+    const user = userEvent.setup();
+    const photos = [
+      { ...docs[0]!, width: 1000, height: 1000, originalHandle },
+      { ...docs[1]!, width: 1000, height: 1000 },
+      { ...docs[0]!, id: 'c', width: 320, height: 320 },
+    ];
+    const props = {
+      ...reviewScope, onCancel: vi.fn(), onConfirm: vi.fn(), open: true, projectName: 'Catalogue',
+    };
+    const { rerender } = render(<ProjectBatchExportReviewDialog {...props} documents={photos} />,
+      { wrapper: TooltipPrimitive.Provider });
+
+    const dimensions = COPY.mixedDimensions([
+      { width: 1000, height: 1000, count: 2 },
+      { width: 320, height: 320, count: 1 },
+    ]);
+    expect(screen.getByText(dimensions)).toBeTruthy();
+    await chooseSelectOption(user, COPY.longEdgeLabel, COPY.longEdgePresets['2048']);
+    expect(screen.queryByText(dimensions)).toBeNull();
+    await chooseSelectOption(user, COPY.longEdgeLabel, COPY.longEdgePresets.square);
+    expect(screen.queryByText(dimensions)).toBeNull();
+    await chooseSelectOption(user, COPY.longEdgeLabel, COPY.longEdgePresets.full);
+    expect(screen.getByText(dimensions)).toBeTruthy();
+    await chooseSelectOption(user, COPY.sourceLabel, COPY.sourceOriginals);
+    expect(screen.queryByText(dimensions)).toBeNull();
+    await chooseSelectOption(user, COPY.sourceLabel, COPY.sourceEdited);
+    expect(screen.getByText(dimensions)).toBeTruthy();
+    rerender(<ProjectBatchExportReviewDialog {...props} documents={photos.slice(0, 2)} />);
+    expect(screen.queryByText(dimensions)).toBeNull();
+  });
+
+  it('shows the three most common dimensions and counts photos at other sizes', () => {
+    const photos = [320, 640, 1000, 800, 1000, 640, 1000, 800, 800, 1280].map((size, index) => ({
+      ...docs[0]!, id: String(index), width: size, height: size,
+    }));
+    render(<ProjectBatchExportReviewDialog
+      {...reviewScope} documents={photos} onCancel={vi.fn()} onConfirm={vi.fn()} open projectName="Catalogue"
+    />, { wrapper: TooltipPrimitive.Provider });
+
+    expect(screen.getByText(COPY.mixedDimensions([
+      { width: 1000, height: 1000, count: 3 },
+      { width: 800, height: 800, count: 3 },
+      { width: 640, height: 640, count: 2 },
+      { width: 320, height: 320, count: 1 },
+      { width: 1280, height: 1280, count: 1 },
+    ]))).toBeTruthy();
   });
 
   it('binds a named look export to its saved appearance even when originals exist', async () => {
     const onConfirm = vi.fn();
     const scope = PROJECT_COPY.lookScope('White Catalogue');
+    const initialSettings = lookBatchExportSettings(false);
+    expect(initialSettings).not.toHaveProperty('background');
     render(
       <TooltipPrimitive.Provider>
         <ProjectBatchExportReviewDialog
           lookStates={new Map([['a', 'kept'], ['b', 'kept']])}
           documents={[{ ...docs[0]!, originalHandle }, docs[1]!]}
+          initialSettings={initialSettings}
           scope={scope}
           lookName="White Catalogue"
           onCancel={vi.fn()}
@@ -574,7 +670,8 @@ describe('ProjectBatchExportReviewDialog', () => {
     expect(screen.queryByRole('combobox', { name: COPY.sourceLabel })).toBeNull();
     await userEvent.setup().click(screen.getByRole('button', { name: COPY.confirm(2) }));
     expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({
-      scope, settings: expect.objectContaining({ sourceChoice: 'edited' }),
+      scope,
+      settings: { ...DEFAULT_BATCH_EXPORT_SETTINGS, format: 'jpeg', longEdgePreset: 'full', sourceChoice: 'edited' },
     }));
   });
 
