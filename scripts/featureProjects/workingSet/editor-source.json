@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "0447d0cd4d9484a7cee3d72e3cf1522af2139dc0",
-  "editorRevision": "0447d0cd4d9484a7cee3d72e3cf1522af2139dc0",
+  "qualifiedBase": "14f3b499c9be6459f214cbcee443c2843386aa46",
+  "editorRevision": "14f3b499c9be6459f214cbcee443c2843386aa46",
   "files": [
     {
       "path": "index.html",
@@ -1471,8 +1471,8 @@
     },
     {
       "path": "scripts/generalImageWorker/dockerRunner.ts",
-      "sha256": "7480c9afd83493dc501b45848e57e8017b224a5b7505e539cae6f4962edd4ddd",
-      "bytes": 34626
+      "sha256": "c499422663741a1171f56780c399c57d3ff6ac4a14a797b9a16d5c7e0c49bb7b",
+      "bytes": 42374
     },
     {
       "path": "scripts/generalImageWorker/durableJournalDirectory.ts",
@@ -1841,8 +1841,8 @@
     },
     {
       "path": "scripts/generalImageWorker/service.ts",
-      "sha256": "e08a26b0acbc19a8f294c0857e65079803260f7b88a29b342c77a41aa30242b5",
-      "bytes": 251464
+      "sha256": "4f500aeebfece7e8d779f7239c22f371b14ba94181d3fb2b109ef2cecc53315c",
+      "bytes": 252057
     },
     {
       "path": "scripts/generalImageWorker/serviceScheduler.ts",
@@ -10696,8 +10696,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskComposer.tsx",
-      "sha256": "b3caa973ce3c5be510db1e31e21862da3a5da526b6c5dc204f5f102fbf0f5612",
-      "bytes": 9827
+      "sha256": "db9efa031c91c71dfcac51973b57906dfd3062cd9a27e0e469748c36f3f22246",
+      "bytes": 15592
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/AskConversation.tsx",
@@ -10908,6 +10908,11 @@
       "path": "src/ui/automation/agentRun/creative/partner/askPresentationTypes.ts",
       "sha256": "74953ed1ff9e5b2d55c80b0daf82d6691a6f28c4c8a518239286aa42c0b45d85",
       "bytes": 11214
+    },
+    {
+      "path": "src/ui/automation/agentRun/creative/partner/askReferenceAttachmentState.ts",
+      "sha256": "37ff06bb26469c281c3a00cd7d06bde7e72b2c52da1f69311e6f8cfbb17cbf37",
+      "bytes": 7704
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askSessionMessages.ts",
@@ -11631,8 +11636,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageTaskPanel.tsx",
-      "sha256": "a88dcec218198e26f79b5184f3842b1c9c7935acf5eb5f69449a95d8d07fc88a",
-      "bytes": 190210
+      "sha256": "d9f48b528a05bf5acb2dbb758ef93c8b347704844ac83b59160b55f4b657cff8",
+      "bytes": 192846
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageWorkerCaps.tsx",
