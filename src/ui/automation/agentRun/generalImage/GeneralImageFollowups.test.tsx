@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { GeneralImageFollowups as Followups } from '@/automationRuntime/generalImage/generalImageFollowupController';
 import { GENERAL_IMAGE_FOLLOWUP_COPY as COPY } from '@/automationRuntime/generalImage/generalImageFollowupCopy';
@@ -37,4 +37,50 @@ it('keeps textual refinement available and hides unsupported strength for a reta
   expect(screen.queryByRole('button', { name: COPY.less })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: COPY.detail }));
   expect(send).toHaveBeenCalledWith(COPY.detail);
+});
+
+function steps(count: number, selected: number, overrides: Partial<Followups> = {}): Followups {
+  return { snapshot: () => ({ count, selected, strength: 1, busy: false, notice: null, goal: 'Make the red shoes look polished', remainingModelCostMicros: 700_000, remainingImageCostMicros: 300_000 }), preview: () => null, pixels: () => null, send: vi.fn(async () => {}), select: vi.fn(), strength: vi.fn(), discard: vi.fn(), ...overrides };
+}
+
+it('hides the step strip and Undo on a lone first step and keeps the paid-hold line before the remaining chips', () => {
+  render(<GeneralImageFollowups session={steps(1, 1)} paidHoldSummary="1 image · up to $1.50 held" />);
+  expect(screen.queryByRole('group', { name: COPY.steps })).toBeNull();
+  expect(screen.queryByRole('button', { name: COPY.original })).toBeNull();
+  expect(screen.queryByRole('button', { name: COPY.step(1) })).toBeNull();
+  expect(screen.queryByRole('button', { name: COPY.undo })).toBeNull();
+  const section = document.querySelector('[data-general-image-followups="true"]')!;
+  const retry = screen.getByRole('button', { name: COPY.retry });
+  expect(screen.getByRole('button', { name: COPY.detail })).toBeTruthy();
+  expect(screen.getByRole('button', { name: COPY.less })).toBeTruthy();
+  const disclosure = section.querySelector('[data-general-image-paid-hold="followup-chips"]');
+  expect(disclosure).not.toBeNull();
+  expect(section.contains(retry)).toBe(true);
+  expect(disclosure!.compareDocumentPosition(retry) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+it('offers Step 1 back after an undo moves a lone first step to the original', () => {
+  const select = vi.fn();
+  const rendered = render(<GeneralImageFollowups session={steps(1, 1, { select })} />);
+  expect(screen.queryByRole('group', { name: COPY.steps })).toBeNull();
+  rendered.rerender(<GeneralImageFollowups session={steps(1, 0, { select })} />);
+  const group = screen.getByRole('group', { name: COPY.steps });
+  expect(within(group).getByRole('button', { name: COPY.original }).getAttribute('aria-pressed')).toBe('true');
+  const step = within(group).getByRole('button', { name: COPY.step(1) });
+  expect(step.getAttribute('aria-pressed')).toBe('false');
+  fireEvent.click(step);
+  expect(select).toHaveBeenCalledExactlyOnceWith(1);
+});
+
+it('keeps the step strip and Undo once there are two steps', () => {
+  const select = vi.fn();
+  const send = vi.fn(async () => {});
+  render(<GeneralImageFollowups session={steps(2, 2, { select, send })} />);
+  const group = screen.getByRole('group', { name: COPY.steps });
+  expect(within(group).getAllByRole('button').map(button => button.textContent)).toEqual([COPY.original, COPY.step(1), COPY.step(2)]);
+  expect(within(group).getByRole('button', { name: COPY.step(2) }).getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(within(group).getByRole('button', { name: COPY.step(1) }));
+  expect(select).toHaveBeenCalledExactlyOnceWith(1);
+  fireEvent.click(screen.getByRole('button', { name: COPY.undo }));
+  expect(send).toHaveBeenCalledExactlyOnceWith(COPY.undo);
 });

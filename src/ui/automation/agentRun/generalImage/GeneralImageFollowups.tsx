@@ -18,14 +18,18 @@ export function GeneralImageFollowups({
       : /\b(add|adjust|soften|relight|brighten)\b[^.!?;]*\b(light|lighting|sunlight|rays|beams)\b|\brelight\b/iu.test(state.goal) ? COPY.lighting : COPY.detail;
   const notice = keptUndone && state.notice === COPY.kept ? null : state.notice;
   const strengthAvailable = state.strengthAvailable ?? !framed;
-  const chips = [contextual, ...(strengthAvailable ? [COPY.less] : []), COPY.retry, COPY.undo];
+  // On a lone first step the strip and Undo only lead back to the original, so they wait; they return
+  // once there is a second step or the person has stepped back (for example by typing "undo that"),
+  // which keeps Step 1 one click away.
+  const loneStepShown = state.count < 2 && state.selected === state.count;
+  const chips = [contextual, ...(strengthAvailable ? [COPY.less] : []), COPY.retry, ...(loneStepShown ? [] : [COPY.undo])];
   return <section data-general-image-followups="true" aria-label={COPY.followup} className="grid gap-2 border-t border-border pt-2">
-    <div role="group" aria-label={COPY.steps} className="flex items-center gap-1 overflow-x-auto pb-1">
+    {loneStepShown ? null : <div role="group" aria-label={COPY.steps} className="flex items-center gap-1 overflow-x-auto pb-1">
       {Array.from({ length: state.count + 1 }, (_, index) => <span key={index} className="flex shrink-0 items-center gap-1">
         {index > 0 ? <span aria-hidden="true" className="text-secondary">{COPY.stepArrow}</span> : null}
         <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 ${state.selected === index ? 'border-action-border bg-accent-surface' : ''}`} aria-pressed={state.selected === index} disabled={state.busy} onClick={() => session.select(index)}>{index === 0 ? COPY.original : COPY.step(index)}</button>
       </span>)}
-    </div>
+    </div>}
     {strengthAvailable ? <label className="grid gap-1 text-[12px] text-primary">{COPY.strength}
       <input type="range" min={0} max={100} step={1} value={Math.round(state.strength * 100)} disabled={state.busy || state.selected === 0} onChange={event => void session.strength(Number(event.target.value) / 100)} />
     </label> : null}
