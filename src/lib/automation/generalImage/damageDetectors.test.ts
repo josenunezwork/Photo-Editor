@@ -340,7 +340,7 @@ describe('shaded continuation boundaries', () => {
 describe('continuation geometry', () => {
   it.each([false, true])('preserves a stroke across an ink gap with transposed=%s', transpose => {
     const input = shadedFixture(true);
-    for (let y = 20; y < 23; y++) for (let x = 32; x <= 33; x++) {
+    for (const y of [20, 21, 22, 42, 43, 44]) for (let x = 32; x <= 33; x++) {
       const v = 80 + Math.round(1.5 * x);
       input.draft.data.set([v, v, v], (y * 96 + x) * 4);
     }

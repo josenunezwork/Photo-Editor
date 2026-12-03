@@ -238,6 +238,8 @@ function witnessInkSliverAxis(input: DamageInput, p: number, candidates: Uint8Ar
     const a = p - left * stride, b = p + right * stride;
     if (authorizedWriteMask[a] !== 255 || authorizedWriteMask[b] !== 255 || data[a * 4 + 3] !== 255 || data[b * 4 + 3] !== 255) continue;
     if (shaded) {
+      // A bounded search can stop inside a long stroke; that pixel is not a substrate flank.
+      if (candidates[a] || candidates[b]) continue;
       const span = left + right, t = left / span;
       if (rgbDistance(data, a * 4, data, b * 4) > Math.max(6, 2.5 * span)) continue;
       let referenceDistance = 0, pixelDistance = 0;
