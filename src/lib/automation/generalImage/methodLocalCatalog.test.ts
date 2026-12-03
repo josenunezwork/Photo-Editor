@@ -107,9 +107,10 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
     equivalent: '1c7ec23a8501dce08f64f01918c72c6f46fc258052da2baa7ed70ddd3dd74e49',
   }],
   ['scripts/catalogue/methodRun.ts', {
-    // Mark-set CLI inputs and versioned advice reports leave saved Look rendering and hold decisions unchanged.
+    // Explicit source lists also scope archive verification; selected photos run the same per-photo code.
+    // Versioned review advice is derived from recorded rows after rendering and hold decisions.
     qualified: '1c7925eb4e43ea3be88c822da2354932d2d536210cd9f67e76bd1d3b243fc618',
-    equivalent: '20a0916e47fb87bb0be4a0b64f043c74b8b5383e3c61598551ca28b3eddd01e6',
+    equivalent: '1004beb9eb2c9221a36a649ac0b2caeafb0569adef493ac46d315ee58f22b692',
   }],
   ['scripts/catalogue/methodWorker.ts', {
     qualified: 'ebef7b89dd1fc22d567fe783de0de985d2633a6856f89c819ff9480adfbc4629',

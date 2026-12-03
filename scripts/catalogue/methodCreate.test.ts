@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
@@ -424,3 +424,64 @@ it('preserves the default Look and receipt when the new flags are absent', async
   expect(stdout).toBe(JSON.stringify({ type: 'created-look', file: input.file, methodDigest: contentDigest }) + '\n');
   expect(stderr).toBe('');
 }, 35_000);
+
+it('uses only reviewed margin marks, leaves touching captions held, and preserves the default Look bytes', async () => {
+  const root = await mkdtemp(join(await realpath(tmpdir()), 'method-create-margin-'));
+  try {
+    const { buildApprovedMarginTextSetting, encodeApprovedMarginMarkPng, proposeDetachedMarginMarks } =
+      await import('@/lib/automation/generalImage/methodBrandMarks');
+    const { paintRect } = await import('@/lib/automation/generalImage/methodLocalMarginTextTestFixtures');
+    const clean = new Uint8Array(600 * 600 * 4).fill(255);
+    paintRect(clean, 600, 290, 60, 240, 480, [68, 76, 88]);
+    const captioned = clean.slice();
+    for (let index = 0; index < 8; index++) {
+      const x = 36 + index * 15;
+      paintRect(captioned, 600, x, 200, 2, 18, [90, 90, 90]);
+      paintRect(captioned, 600, x, 200 + (index % 3) * 8, 10, 2, [90, 90, 90]);
+    }
+    const proposal = proposeDetachedMarginMarks({ width: 600, height: 600, rgba: captioned });
+    expect(proposal.marks).toHaveLength(1);
+    const approved = await buildApprovedMarginTextSetting([await encodeApprovedMarginMarkPng(proposal.marks[0]!.crop)]);
+    const marks = join(root, 'margin.json');
+    await writeFile(marks, JSON.stringify({ schema: 'method-margin-marks-v1', approved: approved.marks, leaveOut: approved.leaveOut }));
+    const options = { name: 'Studio', size: '600x600', removeLogo: false };
+    const defaultFile = join(root, 'plain.look.json');
+    await createMethodFile({ ...options, file: defaultFile });
+    const prior = await handBuiltMethodVersion({
+      name: options.name, request: '', size: { width: 600, height: 600 }, margin: 0.075, background: '#ffffff',
+      shadow: 'keep', logos: { policy: 'keep' },
+    });
+    expect(await readFile(defaultFile, 'utf8')).toBe(JSON.stringify(prior.definition, null, 2) + '\n');
+    const file = join(root, 'approved.look.json');
+    await createMethodFile({ ...options, file, leaveOutMarginMarks: marks });
+    const method = JSON.parse(await readFile(file, 'utf8'));
+    expect(method.artifact.marginText).toEqual(approved);
+
+    const touching = captioned.slice();
+    paintRect(touching, 600, 144, 221, 160, 10, [90, 90, 90]);
+    paintRect(touching, 600, 144, 200, 2, 22, [90, 90, 90]);
+    const input = join(root, 'in'), out = join(root, 'out');
+    await mkdir(input);
+    for (const [name, data] of [['clean', clean], ['captioned', captioned], ['touching', touching]] as const) {
+      await writeFile(join(input, name + '.png'), encodeRgba8Png({ width: 600, height: 600, data }));
+    }
+    const receipt = await runMethodFiles({ method, input, out, execute: executeMethodWork, jobs: 1, brandMarks: 'off' });
+    const [edited, reference, neighbor] = receipt.rows;
+    expect(edited).toMatchObject({ source: 'captioned.png', status: 'written', execution: { derived: { marginTextLeftOut: true } } });
+    expect(reference).toMatchObject({ source: 'clean.png', status: 'written' });
+    expect(edited!.outputs.find(output => output.path.endsWith('.png'))?.sha256)
+      .toBe(reference!.outputs.find(output => output.path.endsWith('.png'))?.sha256);
+    expect(neighbor).toMatchObject({ source: 'touching.png', status: 'needs-check', failures: ['margin-text'], outputs: [] });
+    for (const invalid of [
+      { schema: 'method-margin-marks-v1', approved: [], leaveOut: null },
+      { schema: 'method-margin-marks-v1', approved: approved.marks, leaveOut: '0'.repeat(64) },
+      { schema: 'other', approved: approved.marks, leaveOut: approved.leaveOut },
+    ]) {
+      await writeFile(marks, JSON.stringify(invalid));
+      await expect(createMethodFile({ ...options, file: join(root, 'refused.look.json'), leaveOutMarginMarks: marks }))
+        .rejects.toThrow(/margin marks/i);
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

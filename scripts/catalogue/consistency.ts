@@ -527,8 +527,10 @@ export function setTarget(
   const frame = items.flatMap(m => m.exposureBasis === 'frame' && m.exposure !== null ? [m.exposure] : []);
   const wb = items.flatMap(m => m.whiteBalance && (scope === 'whole-set' || !m.clippedBackdrop) ? [m.whiteBalance] : []);
   const minPeers = scope === 'whole-set' ? 1 : 2;
+  // Match foldersWithEvidence in src/lib/marketplace/toneMatch.ts: a textured frame alone supplies no reference.
   const unverifiedClipped = scope === 'product-groups' && options?.exposureEvidence === 'required'
-    && exposures.length >= minPeers && items.every(item => item.clippedBackdrop === true);
+    && exposures.length >= minPeers && !items.some(item => item.clippedBackdrop !== true
+      && (item.neutralReference || (item.exposure !== null && item.exposureBasis === 'subject')));
   return {
     exposure: exposures.length >= minPeers && !unverifiedClipped ? median(exposures) : null,
     whiteBalance: wb.length >= minPeers ? [median(wb.map(v => v[0]!)), median(wb.map(v => v[1]!))] : null,

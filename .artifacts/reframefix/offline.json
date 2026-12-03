@@ -1,0 +1,243 @@
+{
+  "sourceRevision": "21e5bb3e6",
+  "baseline": "499895ea3",
+  "failingFirst": {
+    "failed": 5,
+    "passed": 52,
+    "savedFirstRepliesAdmitted": 2,
+    "savedRetriesAdmitted": 2
+  },
+  "typecheckExit": 0,
+  "typecheckScriptsExit": 0,
+  "runtimeAndWorker": {
+    "files": 207,
+    "passed": 2851,
+    "skipped": 5
+  },
+  "withLayerProgramContract": {
+    "files": 208,
+    "passed": 2900,
+    "skipped": 5
+  },
+  "schema": {
+    "count": 22,
+    "maxBytes": 26985,
+    "compactedMaximum": 26294,
+    "maxAllowedBytes": 35840,
+    "frameExpandHits": 12,
+    "geminiRefCount": 0,
+    "entries": [
+      {
+        "name": "plan:false",
+        "bytes": 26510,
+        "compactedBytes": 25819,
+        "bytesDelta": 568,
+        "compactedBytesDelta": 491
+      },
+      {
+        "name": "plan:true",
+        "bytes": 26823,
+        "compactedBytes": 26132,
+        "bytesDelta": 568,
+        "compactedBytesDelta": 491
+      },
+      {
+        "name": "plan-narrow:false",
+        "bytes": 21492,
+        "compactedBytes": 20801,
+        "bytesDelta": 568,
+        "compactedBytesDelta": 491
+      },
+      {
+        "name": "plan-narrow:true",
+        "bytes": 21805,
+        "compactedBytes": 21114,
+        "bytesDelta": 568,
+        "compactedBytesDelta": 491
+      },
+      {
+        "name": "plan-starting:false",
+        "bytes": 26672,
+        "compactedBytes": 25981,
+        "bytesDelta": 568,
+        "compactedBytesDelta": 491
+      },
+      {
+        "name": "plan-starting:true",
+        "bytes": 26985,
+        "compactedBytes": 26294,
+        "bytesDelta": 568,
+        "compactedBytesDelta": 491
+      },
+      {
+        "name": "diff:false",
+        "bytes": 26659,
+        "compactedBytes": 25968,
+        "bytesDelta": 568,
+        "compactedBytesDelta": 491
+      },
+      {
+        "name": "diff:true",
+        "bytes": 26972,
+        "compactedBytes": 26281,
+        "bytesDelta": 568,
+        "compactedBytesDelta": 491
+      },
+      {
+        "name": "repair:false",
+        "bytes": 26014,
+        "compactedBytes": 25323,
+        "bytesDelta": 568,
+        "compactedBytesDelta": 491
+      },
+      {
+        "name": "repair:true",
+        "bytes": 26327,
+        "compactedBytes": 25636,
+        "bytesDelta": 568,
+        "compactedBytesDelta": 491
+      },
+      {
+        "name": "repair-findings:false",
+        "bytes": 26189,
+        "compactedBytes": 25498,
+        "bytesDelta": 568,
+        "compactedBytesDelta": 491
+      },
+      {
+        "name": "repair-findings:true",
+        "bytes": 26502,
+        "compactedBytes": 25811,
+        "bytesDelta": 568,
+        "compactedBytesDelta": 491
+      },
+      {
+        "name": "point:false",
+        "bytes": 808,
+        "compactedBytes": 808,
+        "bytesDelta": 0,
+        "compactedBytesDelta": 0
+      },
+      {
+        "name": "point:true",
+        "bytes": 808,
+        "compactedBytes": 808,
+        "bytesDelta": 0,
+        "compactedBytesDelta": 0
+      },
+      {
+        "name": "point-empty:false",
+        "bytes": 766,
+        "compactedBytes": 766,
+        "bytesDelta": 0,
+        "compactedBytesDelta": 0
+      },
+      {
+        "name": "point-empty:true",
+        "bytes": 766,
+        "compactedBytes": 766,
+        "bytesDelta": 0,
+        "compactedBytesDelta": 0
+      },
+      {
+        "name": "review:false",
+        "bytes": 882,
+        "compactedBytes": 882,
+        "bytesDelta": 0,
+        "compactedBytesDelta": 0
+      },
+      {
+        "name": "review:true",
+        "bytes": 882,
+        "compactedBytes": 882,
+        "bytesDelta": 0,
+        "compactedBytesDelta": 0
+      },
+      {
+        "name": "review-delta-grounding:false",
+        "bytes": 1431,
+        "compactedBytes": 1431,
+        "bytesDelta": 0,
+        "compactedBytesDelta": 0
+      },
+      {
+        "name": "review-delta-grounding:true",
+        "bytes": 1431,
+        "compactedBytes": 1431,
+        "bytesDelta": 0,
+        "compactedBytesDelta": 0
+      },
+      {
+        "name": "review-rank:false",
+        "bytes": 1025,
+        "compactedBytes": 1025,
+        "bytesDelta": 0,
+        "compactedBytesDelta": 0
+      },
+      {
+        "name": "review-rank:true",
+        "bytes": 1025,
+        "compactedBytes": 1025,
+        "bytesDelta": 0,
+        "compactedBytesDelta": 0
+      }
+    ]
+  },
+  "savedReplySchemaReplay": {
+    "executedChangedBranchCount": 4,
+    "firstRepliesRejected": 2,
+    "retriesAccepted": 2
+  },
+  "parseReplay": {
+    "counts": {
+      "census5": 17,
+      "hardten": 117
+    },
+    "accepted": {
+      "census5": 17,
+      "hardten": 117
+    },
+    "frames": {},
+    "comparisons": 134,
+    "byteIdentical": true,
+    "astHash": "ff1c024994f89ad30b1604ee22c9bea6aa3fee64c349c9ab31d1ab4a7f50a8f3"
+  },
+  "replayLimit": "Parse replay does not exercise planner behavior.",
+  "executor": {
+    "fixtures": 1,
+    "executeLayerProgramCalls": 2,
+    "renderLayerProgramPublicationCalls": 2,
+    "acceptedWorse": 0,
+    "cabinetOnlyLogoInside": false,
+    "unionLogoInside": true,
+    "preview": {
+      "outsideWrites": 0,
+      "productDetailDamage": 0
+    },
+    "nativePublication": {
+      "outsideWrites": 0,
+      "productDetailDamage": 0
+    }
+  },
+  "packing": {
+    "files": 2,
+    "passed": 11,
+    "skipped": 14,
+    "packedBytesDelta": 0,
+    "maxCharacters": 32768,
+    "largestSingleHelperProbe": {
+      "name": "refine_overlay_residue",
+      "characters": 21354,
+      "bytes": 61618,
+      "sha256": "ba6f7bce63cd4e4a3bc71bf49047fdd9075cc2d42569d89536b9e537f5d245bd",
+      "budget": 11414
+    }
+  },
+  "addedModelCalls": 0,
+  "addedPromptBytes": 335,
+  "capturePreflight": {
+    "testsPassed": 50,
+    "plannerRecords": 37,
+    "criticRecords": 3
+  }
+}

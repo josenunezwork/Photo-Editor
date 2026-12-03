@@ -139,14 +139,12 @@ function baseContour(alpha: Uint8Array, roi: PixelRect, sourceHeight: number) {
 
 interface FloorEnvironment {
   readonly backdrop: Rgb;
-  readonly clippedFraction: number;
   readonly ambientTint: readonly [number, number, number];
 }
 
 function sampleFloorEnvironment(image: Raster, base: NonNullable<ReturnType<typeof baseContour>>): FloorEnvironment | null {
   const samples: [number[], number[], number[]] = [[], [], []];
   const linSamples: { y: number; r: number; g: number; b: number }[] = [];
-  let clipped = 0;
   const stride = Math.max(1, Math.floor((base.last - base.first) / 40));
   for (let x = base.first; x <= base.last; x += stride) {
     if (base.raw[x]! < 0) continue;
@@ -159,7 +157,6 @@ function sampleFloorEnvironment(image: Raster, base: NonNullable<ReturnType<type
       samples[0].push(r);
       samples[1].push(g);
       samples[2].push(b);
-      if (Math.min(r, g, b) >= 253) clipped++;
       const lr = SRGB8_TO_LINEAR[r]!, lg = SRGB8_TO_LINEAR[g]!, lb = SRGB8_TO_LINEAR[b]!;
       linSamples.push({ y: LUMA_R * lr + LUMA_G * lg + LUMA_B * lb, r: lr, g: lg, b: lb });
     }
@@ -196,7 +193,7 @@ function sampleFloorEnvironment(image: Raster, base: NonNullable<ReturnType<type
       }
     }
   }
-  return { backdrop: [red, green, blue], clippedFraction: clipped / count, ambientTint };
+  return { backdrop: [red, green, blue], ambientTint };
 }
 
 /** Darkens measured floor pixels around the product's lower silhouette using a two-component linear-light shadow model. */
@@ -215,23 +212,25 @@ export function renderStudioShadowPatch(
   if (!base) throw refuse();
   const env = sampleFloorEnvironment(image, base);
   if (!env) throw refuse();
-  const { backdrop, clippedFraction, ambientTint } = env;
+  const { backdrop, ambientTint } = env;
 
   const { light, strength } = (source.params ?? {}) as { light?: string; strength?: number };
   const power = typeof strength === 'number' && Number.isFinite(strength)
     ? Math.max(0.1, Math.min(1, strength)) : GENERAL_IMAGE_STUDIO_SHADOW_DEFAULTS.strength;
-  // Two-component linear-light model: tight 0-4 px foot-contact AO plus perspective-sheared cast
+  // Two-component linear-light model: tight foot-contact AO plus perspective-sheared cast
   // shadow with distance-linear penumbra sigma(d) = sigma_0 + k*d.
   const shearX = light === 'front-left' ? 0.55 : light === 'front-right' ? -0.55 : 0;
-  const sigmaAoY = Math.max(1.4, Math.min(3.8, base.scale * 0.025));
-  const sigmaAoX = Math.max(1.8, Math.min(5.2, base.scale * 0.035));
-  const castLen = Math.max(6.5, Math.min(20.0, base.scale * 0.125));
-  const sigma0 = Math.max(1.6, Math.min(4.0, base.scale * 0.024));
+  const gridScale = grid === 'native-roi'
+    ? Math.max(1, Math.min(image.width / atlas.workingSize.width, image.height / atlas.workingSize.height))
+    : 1;
+  const sigmaAoY = Math.max(1.4 * gridScale, Math.min(3.8 * gridScale, base.scale * 0.025));
+  const sigmaAoX = Math.max(1.8 * gridScale, Math.min(5.2 * gridScale, base.scale * 0.035));
+  const castLen = Math.max(6.5 * gridScale, Math.min(20.0 * gridScale, base.scale * 0.125));
+  const sigma0 = Math.max(1.6 * gridScale, Math.min(4.0 * gridScale, base.scale * 0.024));
   const kPen = 0.28;
   const maxCastY = Math.ceil(2.6 * castLen);
   const maxSigma = sigma0 + kPen * maxCastY;
   const maxShear = Math.abs(shearX) * maxCastY;
-  const sweepEv = clippedFraction >= 0.55 ? 1 + 0.50 * Math.min(1, (clippedFraction - 0.55) / 0.25) : 1;
 
   const data = crop.data.slice();
   const { roi } = crop;
@@ -283,6 +282,8 @@ export function renderStudioShadowPatch(
       const floorWeight = Math.min(1, (BACKDROP_TOLERANCE - delta) / 8);
 
       const dy = globalY - contactBase;
+      // Above-base feathering belongs to the traced foot. In a gap it would shade the air.
+      if (floor < 0 && dy < 0) continue;
       const aboveFeather = dy < 0 ? Math.exp(-0.5 * (dy / sigmaAoY) ** 2) : 1;
       const dyPos = Math.max(0, dy - 0.5);
       const aoDistSq = dxContact * dxContact + (dyPos / sigmaAoY) ** 2;
@@ -307,10 +308,7 @@ export function renderStudioShadowPatch(
         }
       }
 
-      let combined = 1 - (1 - alphaAo) * (1 - alphaCast);
-      if (sweepEv > 1) {
-        combined = Math.max(0, 1 - sweepEv * (1 - combined));
-      }
+      const combined = 1 - (1 - alphaAo) * (1 - alphaCast);
       const eff = floorWeight * combined;
       if (eff <= 1e-4) continue;
       data[p] = encodeLinear(SRGB8_TO_LINEAR[red]! * Math.max(AMBIENT_FLOOR, 1 - eff * ambientTint[0]));

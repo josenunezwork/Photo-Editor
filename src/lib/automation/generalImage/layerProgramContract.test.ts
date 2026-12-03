@@ -1,3 +1,4 @@
+import Ajv from 'ajv';
 import { describe, expect, it } from 'vitest';
 import {
   describeLayerProgramReplyRejection,
@@ -57,6 +58,55 @@ const studioFrame: ReframeSpec = {
 };
 
 describe('layerProgramContract', () => {
+  it('offers subject framing and fixed canvas expansion as disjoint choices', () => {
+    const context = { ...planContext, scene: { ...baseScene, logoReference: true } };
+    const validate = new Ajv().compile(generalImageLayerProgramSchema(context, false));
+    const plan = (reframe: unknown, pre: readonly unknown[] = []) => ({
+      kind: 'layer-program-plan', intent: [{ id: 'frame', say: 'Frame the product.', layerId: 'reframe' }],
+      queries: [], pre, post: [], reframe, summary: 'Frame the product.',
+    });
+    const frame = {
+      kind: 'frame', width: 0, height: 0, square: false, margin: null, marginPixels: null,
+      subject: null, padding: 'auto', expand: null,
+    };
+    const expansion = { ...frame, expand: { left: 1, top: 2, right: 3, bottom: 4 } };
+    const subject = { union: [{ pick: 1 }, { pick: 3 }] };
+    const cases = [
+      ['default frame', frame, true],
+      ['square with a logo and fractional margin', { ...frame, square: true, subject, margin: 0.12 }, true],
+      ['explicit size and pixel margin', { ...frame, width: 800, height: 600, marginPixels: 20 }, true],
+      ['explicit size on one axis', { ...frame, width: 800 }, true],
+      ['fixed canvas expansion', expansion, true],
+      ['expand with explicit width', { ...expansion, width: 800 }, false],
+      ['expand with explicit height', { ...expansion, height: 600 }, false],
+      ['expand with square', { ...expansion, square: true }, false],
+      ['expand with fractional margin', { ...expansion, margin: 0 }, false],
+      ['expand with pixel margin', { ...expansion, marginPixels: 0 }, false],
+      ['expand with subject', { ...expansion, subject }, false],
+    ] as const;
+    for (const [name, reframe, accepted] of cases) {
+      expect(validate({ proposal: plan(reframe) }), name).toBe(accepted);
+      expect(parseReframeSpec(reframe) !== null, name).toBe(accepted);
+    }
+
+    const box = { left: 100, top: 100, right: 1000, bottom: 1000 };
+    const crop = { kind: 'crop', box, width: 0, height: 0, native: false, margin: 0, padding: 'refuse' };
+    const exceptions = [
+      ['crop width 0 with height > 0', plan({ ...crop, height: 500 })],
+      ['NormRect left ≥ right', plan({ ...crop, box: { ...box, left: box.right } })],
+      ['corner-inset with a box', plan(null, [{
+        id: 'logo', kind: 'patch', where: { pick: 3 }, protect: null, over: null,
+        source: { asset: 'logo', fit: 'corner-inset', box }, detail: 'none', blend: null,
+      }])],
+      ['all-zero expansion', plan({ ...expansion, expand: { left: 0, top: 0, right: 0, bottom: 0 } })],
+      ['non-ID named subject in the shared matte schema', plan({ ...frame, subject: { part: '' } })],
+    ] as const;
+    for (const [name, proposal] of exceptions) {
+      expect(validate({ proposal }), name).toBe(true);
+      expect(parseGeneralImageLayerProgramReply(proposal), name).toBeNull();
+    }
+  });
+
   it('offers the studio shadow to the planner on a plain backdrop and enforces its parameter bounds', () => {
     const plan = (params: Record<string, unknown>) => parseGeneralImageLayerProgramReply({
       kind: 'layer-program-plan', queries: [], reframe: null, post: [], summary: 'Ground the product with a soft shadow.',

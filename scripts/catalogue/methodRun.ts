@@ -288,7 +288,7 @@ export async function openCompletedMethodRun(options: Pick<MethodRunOptions, 'in
     || binding.methodDigest !== receipt.methodDigest || binding.input !== input) {
     throw new Error('The method receipt does not match this completed local run and input folder.');
   }
-  const entries = await sourceEntries(input);
+  const entries = await resolveMethodSourceEntries(input, binding.sources);
   const journalPath = join(destination, 'rows.ndjson');
   const journalInfo = await exists(journalPath);
   if (!journalInfo?.isFile() || journalInfo.size > maxMetadataBytes) throw new Error('The method journal is missing or too large.');
@@ -464,21 +464,29 @@ async function resolveMethodPaths(options: Pick<MethodRunOptions, 'input' | 'out
   return { input, destination, existing: await exists(destination) };
 }
 
+async function resolveMethodSourceEntries(input: string, sources: unknown): Promise<string[]> {
+  if (sources === undefined) return sourceEntries(input);
+  if (!Array.isArray(sources) || !sources.length || new Set(sources).size !== sources.length) {
+    throw new Error('Invalid method source set.');
+  }
+  const entries: string[] = [];
+  for (const name of sources) {
+    if (typeof name !== 'string' || !name || name.includes('\0') || isAbsolute(name)
+      || normalize(name) !== name || name.split(sep).includes('..')) throw new Error('Invalid method source path.');
+    const path = join(input, name);
+    if (await realpath(path) !== path || !(await lstat(path)).isFile()) throw new Error('Invalid method source path.');
+    entries.push(name);
+  }
+  return entries;
+}
+
 async function resolveMethodInputs(options: MethodRunOptions, input: string, destination: string) {
   if (options.baseline !== undefined && !validBaselineFraction(options.baseline)) throw new Error('--baseline must be a fraction greater than 0 and at most 1.');
   const invocation = await resolveLocalMethodInvocation(options.method, options.parameters).catch(error => {
     if (error instanceof Error && error.message === LOCAL_CAPABILITY_MISMATCH) throw new Error(STALE_METHOD_FILE);
     throw error;
   });
-  const entries = options.sources ? [...options.sources] : await sourceEntries(input);
-  if (options.sources) {
-    if (new Set(entries).size !== entries.length || !entries.length) throw new Error('Invalid method source set.');
-    for (const name of entries) {
-      const path = join(input, name);
-      if (!name || isAbsolute(name) || normalize(name) !== name || name.split(sep).includes('..')
-        || await realpath(path) !== path || !(await lstat(path)).isFile()) throw new Error('Invalid method source path.');
-    }
-  }
+  const entries = await resolveMethodSourceEntries(input, options.sources);
   const maximumBytes = invocation.method.artifact.limits.bytes;
   const subjects = options.subjectMap
     ? await readSubjectMap(options.subjectMap, input, options.input, entries, maximumBytes) : undefined;

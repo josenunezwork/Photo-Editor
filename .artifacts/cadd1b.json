@@ -1,0 +1,614 @@
+{
+  "baseline": "abcf7debcc807f76f09073df00bff5c3d2ceea6e",
+  "a01": {
+    "sourceRgbaSha256": "2013b099b75ee11ef20f8d00af2fc01de676bbf1c935b04fa1f34c8b52faa490",
+    "allowedAlphaSha256": "5c35204e6f5d8fd85004ea6dd609e4e341a143529b79567d05604cb03b8e9532",
+    "productAlphaSha256": "86e74c1a4df150e865432e9210a083114f9b425a99505b0fdc586fd3292bca07",
+    "main05": {
+      "changed": 21,
+      "maxDrop": 3,
+      "locked": 0,
+      "productAnyAlpha": 0,
+      "outside": 0,
+      "corner": 0,
+      "bottomMaxDrop": 0,
+      "ms": 54.00933299999997,
+      "sha256": "fa0caf750fd5892816a2bb2b0a9faecbbbccaebd5b68720f0ecf5f978a9415a1"
+    },
+    "candidate05": {
+      "changed": 5939,
+      "maxDrop": 44,
+      "locked": 0,
+      "productAnyAlpha": 0,
+      "outside": 0,
+      "corner": 0,
+      "bottomMaxDrop": 6,
+      "ms": 28.820458000000144,
+      "sha256": "e2afbbc14fbc0a32d005cd590e45ac1a610434fe30d1f8705919a10c373aa743"
+    },
+    "main04": {
+      "refused": "I couldn\u2019t find a clear product base and a light backdrop for the shadow.",
+      "ms": 8.834499999999935
+    },
+    "candidate04": {
+      "changed": 5582,
+      "maxDrop": 35,
+      "locked": 0,
+      "productAnyAlpha": 0,
+      "outside": 0,
+      "corner": 0,
+      "bottomMaxDrop": 5,
+      "ms": 19.164124999999785,
+      "sha256": "65a3fb50dca0f9a83904c9aab7451f30f9de4a2e47ed8303bde4386c2026f5d1"
+    },
+    "sweepRemovalOnly05": {
+      "changed": 6769,
+      "maxDrop": 44,
+      "locked": 0,
+      "productAnyAlpha": 0,
+      "outside": 0,
+      "corner": 0,
+      "bottomMaxDrop": 6,
+      "ms": 44.0097080000005,
+      "sha256": "5ff7c3281eb024535ceb8982fd11ac34b3d5f24031bfa8fdb12593fe3f517bb1"
+    },
+    "main08": {
+      "changed": 472,
+      "maxDrop": 35,
+      "locked": 0,
+      "productAnyAlpha": 0,
+      "outside": 0,
+      "corner": 0,
+      "bottomMaxDrop": 0,
+      "ms": 7.125791999999819,
+      "sha256": "bd17978f131ae61964e8fb164d6e23e43d3a4b279f51f96d41199a68b14ea0ba"
+    },
+    "candidate08": {
+      "changed": 6714,
+      "maxDrop": 71,
+      "locked": 0,
+      "productAnyAlpha": 0,
+      "outside": 0,
+      "corner": 0,
+      "bottomMaxDrop": 10,
+      "ms": 7.7369580000004134,
+      "sha256": "227484b62be560d82f367dc734b777b0aaa5a9675c7c8974c8d0d7c84b77ee78"
+    },
+    "cornerBox": {
+      "x": 738,
+      "y": 907,
+      "width": 257,
+      "height": 93
+    },
+    "crop": {
+      "rect": {
+        "x": 250,
+        "y": 870,
+        "width": 746,
+        "height": 130
+      },
+      "sha256": "6d6e61a4f7b637e89e13905e1f1c017bd5e1c22a147a5826c465655212a54885"
+    }
+  },
+  "lockers": [
+    {
+      "id": "65",
+      "file": "smb/lockers/65-18-43361RO_f.jpg",
+      "size": [
+        320,
+        320
+      ],
+      "sourceRgbaSha256": "5e5d442b58720198dbdac7d0bda7af62b21cbe263a540ebac2545aca3a1be5c4",
+      "crop": {
+        "rect": {
+          "x": 38,
+          "y": 253,
+          "width": 282,
+          "height": 67
+        },
+        "sha256": "f96f32a1325e32303bec6b5042fe731d9ff870047eeafb3f82884c790bf8c8f6"
+      },
+      "main": {
+        "changed": 335,
+        "maxDrop": 5,
+        "locked": 0,
+        "productAnyAlpha": 180,
+        "outside": 0,
+        "midAir": 0,
+        "plinth": {
+          "darkPixelsChanged": 0,
+          "writesAtOrAboveBase": 0,
+          "measuredColumns": 186
+        },
+        "sha256": "3ce1918c62b7fd7fb1c9e8a990adf25e3f7eb15df32153b2145b82c22ade617d",
+        "ms": 3.540917000000263
+      },
+      "preview": {
+        "changed": 3554,
+        "maxDrop": 46,
+        "locked": 0,
+        "productAnyAlpha": 276,
+        "outside": 0,
+        "midAir": 0,
+        "plinth": {
+          "darkPixelsChanged": 0,
+          "writesAtOrAboveBase": 0,
+          "measuredColumns": 186
+        },
+        "sha256": "35fd593a6c16f1c92e8404d24dd278ddc260a20ce2c7449b935ffb06df35383d",
+        "ms": 5.348457999999482
+      },
+      "native": {
+        "changed": 3554,
+        "maxDrop": 46,
+        "locked": 0,
+        "productAnyAlpha": 276,
+        "outside": 0,
+        "midAir": 0,
+        "plinth": {
+          "darkPixelsChanged": 0,
+          "writesAtOrAboveBase": 0,
+          "measuredColumns": 186
+        },
+        "sha256": "35fd593a6c16f1c92e8404d24dd278ddc260a20ce2c7449b935ffb06df35383d",
+        "ms": 2.595792000000074
+      },
+      "gapRemoved": {
+        "changed": 3688,
+        "maxDrop": 46,
+        "locked": 0,
+        "productAnyAlpha": 289,
+        "outside": 0,
+        "midAir": 0,
+        "plinth": {
+          "darkPixelsChanged": 0,
+          "writesAtOrAboveBase": 0,
+          "measuredColumns": 186
+        },
+        "sha256": "1d5dafe1adc29efd2d5786c20eba3dc7275bdd408f26cf08f86382f76e1c9c6b",
+        "ms": 4.121041999999761
+      }
+    },
+    {
+      "id": "92",
+      "file": "smb/lockers/92-vented-single-tier-3wide-71368gy-u_f.jpg",
+      "size": [
+        1000,
+        1000
+      ],
+      "sourceRgbaSha256": "e385c64e7b16122be9f111850c7d27774d0898f7f1f5cb306406d72be3e0534c",
+      "crop": {
+        "rect": {
+          "x": 246,
+          "y": 840,
+          "width": 511,
+          "height": 160
+        },
+        "sha256": "b46e21b063bc0e70b54855a03ab32b24c20d833bc6fb0e27872b7da36b7914cc"
+      },
+      "main": {
+        "changed": 107,
+        "maxDrop": 4,
+        "locked": 0,
+        "productAnyAlpha": 91,
+        "outside": 0,
+        "midAir": 0,
+        "feet": [
+          5,
+          8,
+          25,
+          9
+        ],
+        "sha256": "79450bd73038a53b88b7d0c5978cb77a2984e506e9f7d10b8a04f41b2e25f505",
+        "ms": 25.860499999999774
+      },
+      "preview": {
+        "changed": 5801,
+        "maxDrop": 45,
+        "locked": 0,
+        "productAnyAlpha": 211,
+        "outside": 0,
+        "midAir": 0,
+        "feet": [
+          89,
+          160,
+          159,
+          105
+        ],
+        "sha256": "b8fbace2a372734ad69c8fd18a4678022bac00770c7d2b18d5ca2bc03911e709",
+        "ms": 7.599291999999878
+      },
+      "native": {
+        "changed": 5801,
+        "maxDrop": 45,
+        "locked": 0,
+        "productAnyAlpha": 211,
+        "outside": 0,
+        "midAir": 0,
+        "feet": [
+          89,
+          160,
+          159,
+          105
+        ],
+        "sha256": "b8fbace2a372734ad69c8fd18a4678022bac00770c7d2b18d5ca2bc03911e709",
+        "ms": 10.306875000000218
+      },
+      "gapRemoved": {
+        "changed": 6664,
+        "maxDrop": 45,
+        "locked": 0,
+        "productAnyAlpha": 302,
+        "outside": 0,
+        "midAir": 230,
+        "feet": [
+          89,
+          160,
+          159,
+          105
+        ],
+        "sha256": "89348da38fd6af9255be0264db489e521f17b2f7e157fb856e70159ed104236b",
+        "ms": 20.895542000000205
+      }
+    },
+    {
+      "id": "95",
+      "file": "smb/lockers/95-vented-double-tier-3wide-72358tn-u_f.jpg",
+      "size": [
+        1000,
+        1000
+      ],
+      "sourceRgbaSha256": "9f5917c4b24e7d7ee320b77a6d7863db36a78bddd53ad9c3f859be77685ffbb8",
+      "crop": {
+        "rect": {
+          "x": 226,
+          "y": 784,
+          "width": 552,
+          "height": 171
+        },
+        "sha256": "5b0ad947b0fc0a2738a5721c93988de70c0720efc589a5b1cf03407666ed9497"
+      },
+      "main": {
+        "changed": 124,
+        "maxDrop": 5,
+        "locked": 0,
+        "productAnyAlpha": 110,
+        "outside": 0,
+        "midAir": 0,
+        "feet": [
+          3,
+          26,
+          12,
+          4
+        ],
+        "sha256": "01da6cc74f61d5bb87b48d1867bde03133759c58ec2e5cd63239846cc523c5d5",
+        "ms": 21.969082999999955
+      },
+      "preview": {
+        "changed": 6808,
+        "maxDrop": 53,
+        "locked": 0,
+        "productAnyAlpha": 216,
+        "outside": 0,
+        "midAir": 0,
+        "feet": [
+          110,
+          173,
+          160,
+          110
+        ],
+        "sha256": "768881db3bc8dcfc44b0cb8fd2a1de2308a314f52fa1d70cd1da54d333d87207",
+        "ms": 14.752208999999311
+      },
+      "native": {
+        "changed": 6808,
+        "maxDrop": 53,
+        "locked": 0,
+        "productAnyAlpha": 216,
+        "outside": 0,
+        "midAir": 0,
+        "feet": [
+          110,
+          173,
+          160,
+          110
+        ],
+        "sha256": "768881db3bc8dcfc44b0cb8fd2a1de2308a314f52fa1d70cd1da54d333d87207",
+        "ms": 9.62225000000035
+      },
+      "gapRemoved": {
+        "changed": 7778,
+        "maxDrop": 53,
+        "locked": 0,
+        "productAnyAlpha": 342,
+        "outside": 0,
+        "midAir": 235,
+        "feet": [
+          110,
+          173,
+          160,
+          110
+        ],
+        "sha256": "8458fa578911091a9553804f1fd7b4294135ca2724c1eb3be84a3a8a881ef25e",
+        "ms": 14.107208000000355
+      }
+    },
+    {
+      "id": "02",
+      "file": "smb/lockers-1000/02-62362TN-A_f.jpg",
+      "size": [
+        1000,
+        1000
+      ],
+      "sourceRgbaSha256": "2988c819b5956a27474f6f28487e3992ec88509431e0a2713a0f9996fe04f1bf",
+      "crop": {
+        "rect": {
+          "x": 263,
+          "y": 846,
+          "width": 486,
+          "height": 154
+        },
+        "sha256": "7555645a310a9235bfacee7ff8dec5f7b52c450a6e41be205bc7ea8f724bd0ae"
+      },
+      "main": {
+        "changed": 131,
+        "maxDrop": 4,
+        "locked": 0,
+        "productAnyAlpha": 111,
+        "outside": 0,
+        "midAir": 0,
+        "feet": [
+          7,
+          9,
+          22,
+          11
+        ],
+        "sha256": "0dec7ba1a5c5a3e5bba51332cbe03aca10df97e69724774f11c68424e698cc75",
+        "ms": 18.748249999998734
+      },
+      "preview": {
+        "changed": 6014,
+        "maxDrop": 46,
+        "locked": 0,
+        "productAnyAlpha": 232,
+        "outside": 0,
+        "midAir": 0,
+        "feet": [
+          105,
+          170,
+          160,
+          105
+        ],
+        "sha256": "4b06b41f2755b3cf33cf232bcaa20038c3114bb67d3f8f03930e51f0fc218ef8",
+        "ms": 14.052792000000409
+      },
+      "native": {
+        "changed": 6014,
+        "maxDrop": 46,
+        "locked": 0,
+        "productAnyAlpha": 232,
+        "outside": 0,
+        "midAir": 0,
+        "feet": [
+          105,
+          170,
+          160,
+          105
+        ],
+        "sha256": "4b06b41f2755b3cf33cf232bcaa20038c3114bb67d3f8f03930e51f0fc218ef8",
+        "ms": 8.956707999999708
+      },
+      "gapRemoved": {
+        "changed": 6939,
+        "maxDrop": 46,
+        "locked": 0,
+        "productAnyAlpha": 346,
+        "outside": 0,
+        "midAir": 283,
+        "feet": [
+          105,
+          170,
+          160,
+          105
+        ],
+        "sha256": "bc81450a8170f4385777dc8b81c130342caa8bec5bbd35f7489449ff992b8fcc",
+        "ms": 20.54333399999996
+      }
+    }
+  ],
+  "control250": {
+    "changedFromMain": 904,
+    "removedWrites": 904,
+    "changesOutsideSkipped": 0,
+    "eligibleSkipCount": 6146,
+    "noGapShaMatchesMain": true
+  },
+  "parity": {
+    "working": {
+      "px": 35,
+      "height": 1200,
+      "ms": 7.211124999999811
+    },
+    "native": {
+      "px": 142,
+      "height": 4800,
+      "ms": 111.09279100000094
+    },
+    "nativeWithoutScale": {
+      "px": 35,
+      "height": 4800,
+      "ms": 60.75720899999942
+    }
+  },
+  "renderStudioShadowPatch": {
+    "calls": 14,
+    "removedSweepPixels": 116999,
+    "gapSkips": 89309,
+    "scaledGrids": 1
+  },
+  "sweepRemovalOnly": {
+    "calls": 6,
+    "removedSweepPixels": 59833,
+    "gapSkips": 0,
+    "scaledGrids": 0
+  },
+  "packingOperationsAdded": 0,
+  "modelCallsAdded": 0,
+  "status": "verified",
+  "implementation": "a31d47eb7b4070f39c5d186d9cb17e176a4d5caa",
+  "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/whiteshadow/offline-a31d47eb7",
+  "archivedContradictions": {
+    "locker02MainChanged": 131,
+    "cardLocker02MainChanged": 130
+  },
+  "checks": {
+    "failingFirst": {
+      "files": 1,
+      "passed": 14,
+      "failed": 6
+    },
+    "gapRemoved": {
+      "files": 1,
+      "failed": 3,
+      "skipped": 17,
+      "midAir": [
+        230,
+        235,
+        283
+      ]
+    },
+    "typecheckExit": 0,
+    "typecheckScriptsExit": 0,
+    "studioShadowRasterTests": {
+      "files": 1,
+      "passed": 20,
+      "failed": 0,
+      "skipped": 0
+    },
+    "packing": {
+      "files": 2,
+      "passed": 11,
+      "failed": 0,
+      "skipped": 14,
+      "shadowRendererCalls": 0,
+      "testedMinimumHeadroomCharacters": 1500
+    },
+    "runtimeAndWorker": {
+      "files": 206,
+      "passed": 2837,
+      "failed": 0,
+      "skipped": 5
+    },
+    "removalOnlyBank": {
+      "cases": 52,
+      "shadowRendererCallsByConstruction": 0,
+      "executed": false
+    },
+    "manualCropReview": {
+      "photos": 5,
+      "acceptedWorse": 0,
+      "realPhotoMaxPixels": 1000000
+    }
+  },
+  "browser": {
+    "viewport": [
+      1440,
+      900
+    ],
+    "deviceScaleFactor": 1,
+    "dimensions": {
+      "width": 746,
+      "height": 268,
+      "zoom": 1
+    },
+    "chromium": "149.0.7827.55",
+    "pageErrors": [],
+    "route": "Opened the paired 1:1 saved-raster comparison in the editor with Ask visible and set editor zoom using mouse and keyboard."
+  },
+  "live": {
+    "job": "f3d4d5aae0df464fad5da0e522ac507f",
+    "priorEntryNoopJob": "080ab17e34f04b299f4d1c719c257c40",
+    "revision": "c53b3634994ebc4767cbc24a9889a407a1c1bce8",
+    "route": {
+      "planner": "codex-cli",
+      "plannerModel": "gpt-6.2-sol",
+      "imageService": "openai",
+      "imageModel": "gpt-image-2.6-sunburst",
+      "layer": "op:studio-shadow",
+      "params": {
+        "light": "top-front",
+        "strength": 0.5
+      }
+    },
+    "delivery": {
+      "draftMs": 4959,
+      "totalMs": 16884,
+      "phase": "partial",
+      "keep": "published",
+      "programmaticKeep": "invalid",
+      "basis": "best-effort",
+      "modelCalls": 3,
+      "criticDoubts": 6,
+      "paidImageCalls": 0,
+      "native": [
+        1000,
+        1000
+      ]
+    },
+    "budget": {
+      "budgetMicros": 500000,
+      "settledMicros": 0,
+      "heldMicros": 0,
+      "entries": []
+    },
+    "pixelComparison": {
+      "sourceMatched": true,
+      "sourceRgbaSha256": "2013b099b75ee11ef20f8d00af2fc01de676bbf1c935b04fa1f34c8b52faa490",
+      "sameProductMask": true,
+      "sameAllowedMatte": true,
+      "cornerBox": [
+        738,
+        907,
+        995,
+        1000
+      ],
+      "mainCensus5": {
+        "changed": 21,
+        "maxDrop": 3,
+        "maxIncrease": 0,
+        "bottomMaxDrop": 0,
+        "productWrites": 0,
+        "cornerBoxWrites": 0,
+        "outsideMatteWrites": 0,
+        "alphaWrites": 0,
+        "cropChanged": 21,
+        "rgbaSha256": "fa0caf750fd5892816a2bb2b0a9faecbbbccaebd5b68720f0ecf5f978a9415a1"
+      },
+      "liveCandidate": {
+        "changed": 5939,
+        "maxDrop": 44,
+        "maxIncrease": 0,
+        "bottomMaxDrop": 6,
+        "productWrites": 0,
+        "cornerBoxWrites": 0,
+        "outsideMatteWrites": 0,
+        "alphaWrites": 0,
+        "cropChanged": 5939,
+        "rgbaSha256": "e2afbbc14fbc0a32d005cd590e45ac1a610434fe30d1f8705919a10c373aa743"
+      }
+    },
+    "nativeCrop": "/Users/josenunez/.gimpshop-tools/paid-receipts/whiteshadow/live-a01-c53b36349/A01-native-1to1.png",
+    "cropRect": [
+      250,
+      870,
+      996,
+      1000
+    ],
+    "cropSha256": "6797dbb665771b47ed430e7e8a2b68cfb5ae8a07bd40f78fa7579aaa11fe994c",
+    "status": "delivered-partial",
+    "matchesOfflineRaster": true,
+    "floorUnchanged": false,
+    "judgeRuns": 0,
+    "visualVerdict": "visible shadow with residual white rims and missing rear-foot contact"
+  }
+}
