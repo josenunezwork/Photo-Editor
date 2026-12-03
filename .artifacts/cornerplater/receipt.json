@@ -156,7 +156,7 @@
     "minimumHeadroomCharacters": 1500,
     "addedPackedWorkerCharacters": 0
   },
-  "status": "offline-qualified-live-pending",
+  "status": "ready",
   "imageSpendMicros": 0,
   "liveSubmitted": true,
   "noBroaderQualityClaim": true,
@@ -189,6 +189,67 @@
       "heldMicros": 0,
       "reason": "Explicit --compute-slots 1 conflicts with the existing shared host compute limit.",
       "correction": "Omit --compute-slots and inherit the existing host pool; same budget ledger and cap."
+    },
+    {
+      "jobId": "65daa2cad2ca4313b706e2896d28e647",
+      "exit": 0,
+      "scoredRevision": "383b92377",
+      "phase": "ready",
+      "firstDraftMs": 5347,
+      "totalMs": 15060,
+      "modelCalls": 3,
+      "paidImageCalls": 0,
+      "settledMicros": 0,
+      "heldMicros": 0,
+      "judgeChecksPassed": 3,
+      "judgeChecksTotal": 3,
+      "judgeSharesCriticModel": true,
+      "nativeKeep": "published",
+      "programmaticKeep": "published",
+      "repair": "host:adjust-matte:ring-expand",
+      "outputMetrics": {
+        "plate": 0,
+        "halo": 157,
+        "contactWhite": 1,
+        "coreDelta": 0,
+        "inkDelta": 0,
+        "holesDelta": 0,
+        "width": 1000,
+        "height": 1000,
+        "backgroundCornerRgba": [
+          238,
+          238,
+          238,
+          255
+        ],
+        "sha256": "d137a0102813e604fa53149738fca1b12afd264d6bb7ef24a6815d92e4c90fb9"
+      },
+      "outputByteIdenticalToFrozenReplay": true
     }
+  ],
+  "supersedes": "cornerplate blocked receipt at 6967e9d0a",
+  "browser": {
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "errors": [],
+    "mouseClicks": 4,
+    "keyboardActivations": 1,
+    "sourceDimensions": {
+      "width": 1000,
+      "height": 1000
+    },
+    "surface": "image comparison through private Vite server; not editor Keep/Undo",
+    "browserStopped": true,
+    "viteStopped": true,
+    "visualVerdict": "Broad contact strip and rectangular logo plate absent; no restored shadow; small residual edge highlights remain."
+  },
+  "notVerified": [
+    "fresh held-out qualification",
+    "52-case census",
+    "12 MP photographic appearance",
+    "editor browser Keep/Undo",
+    "integrator build/lint/pins/gate"
   ]
 }

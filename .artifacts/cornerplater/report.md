@@ -1,11 +1,11 @@
-BLOCKED live default-route check and browser review pending; all required $0 gates passed.
+READY 09a03ae22 — all required $0 gates and the default-route live A03 smoke passed; browser output review complete.
 
 ## Pre-mortem
 
 Recorded in the conversation before implementation or test execution. The assigned checkout was clean at `6967e9d0a` on `cx/cornerplater`; initial free space was 7.5 GiB, exceeding the required 5 GB. The existing fresh continuation checkout fulfilled the requested new-branch step. `origin/main` at `3ce8f6c961811d68b33ec9b627e6408f4547b2f5` merged without conflicts (`c707c79eb`). The specified stale reviewer worktree was already absent; worktree pruning completed. A detached baseline was created inside this lane's ignored `.tmp/cornerplater-main`, with cloned, separate node_modules.
 
 1. Collateral changes are caught by independently measured origin/main A01/P01 output hashes, explicit protection tests, and negated-product byte identity.
-2. Offline coverage that misses the step is caught by frozen census5 A03/A01/P01 programs through `adaptResolveMatteForRunner`, plus the real HTTP saved-Look test. The later live check remains a smoke check, not a broad quality score.
+2. Offline coverage that misses the step is caught by frozen census5 A03/A01/P01 programs through `adaptResolveMatteForRunner`, plus the real HTTP saved-Look test. The completed live check is a smoke check, not a broad quality score.
 3. Ordinary edits being disabled cannot happen through a new admission guard: none is added. Filter/attachment counters and per-kind mask tallies show where the changed policy applies; the 52-case census is not claimed.
 4. Damage to protected neighbours is caught by the existing artwork, holes, exclusion, native ROI, fractional footprint and core tests, plus explicit-shadow preservation. The retained 4000 × 4000 Keep case is synthetic.
 5. Bundled causes are caught by changing only implicit shadow inheritance in this continuation and forcing its fourth parameter false for ablation.
@@ -17,9 +17,9 @@ Recorded in the conversation before implementation or test execution. The assign
 11. Accidental held-out access is prevented by exact named source paths and forbidden-path checks. No photo directory or engine-baseline directory was enumerated.
 12. Unreached guards are caught by A03 holes=5, attachment=1, core-lock=2, filtered-shadow=1 and saved-Look attachment=1, filtered-shadow=1. The forced-false mutation fails the contact and cast-mask tests.
 13. Scope growth is avoided by one semantic fix. The saved-Look test passed, so plate-only salvage was unnecessary.
-14. Browser port collisions will be prevented by a free port and strictPort; one browser review remains pending until the live result returns.
-15. Lost paid artifacts will be prevented by directing live output/raw response capture into the permanent cornerplate archive.
-16. Wrong-route claims are avoided: the frozen inputs came from default Ask, but replay does not prove a fresh planner chooses them. The pending live command uses the default Codex CLI planner/critic and OpenAI image generation, with no opt-in family or oracle flag.
+14. Browser port collisions will be prevented by a free port and strictPort; one browser review completed at 1440 ×900 with a free port and strictPort; browser and Vite are stopped.
+15. Lost artifacts are prevented by live output/raw response capture directed into the permanent cornerplate archive; scheduler logs, browser screenshots and numeric receipts are retained. No paid image response exists because none dispatched.
+16. Wrong-route claims are avoided: the frozen inputs came from default Ask, but replay does not prove a fresh planner chooses them. The completed live command used the default Codex CLI planner/critic and OpenAI image generation, with no opt-in family or oracle flag.
 17. Type drift is caught by both typechecks, which passed.
 18. Photo-derived bytes are kept in ignored scratch/permanent receipts and never staged.
 19. Saved-Look pin drift is caught by `methodLocalCatalog.test.ts`, 10/10 passing. None of the changed implementation files is in its source-pin lists; no re-pin or digest bump is required.
@@ -87,9 +87,21 @@ The corrected single-task harness dry run produced an actual evaluation receipt:
 
 Bench job `d3bb45e17491408fab6dfbd97d1faf4e` exited 1 before worker pairing. The explicit `--compute-slots 1` override conflicted with an occupied host pool using another limit (`computePool.ts:74`). No A03 task ran, no provider dispatch occurred, and the shared ledger has $0 settled, $0 held and no entries. The corrected command omits this flag, allowing the constructor to inherit the occupied pool's limit. Concurrency remains one task; the $1.00 ledger, source, provider routes and product code are unchanged. This shared-resource configuration failure is an additional pre-mortem outcome. Raw scheduler stdout/stderr/result are archived in `bench-startup-failure/` under the permanent evidence root.
 
-## Pending and limits
+## Live result and browser review
 
-Live A03 and real-browser output review remain pending. The first paid-capable bench submission stopped at worker startup before pairing; no task or provider request ran and spend is $0. A corrected submission is pending against the same ledger. No broad or held-out quality gain, 52-case census, 12 MP photographic judgment, or editor browser Keep/Undo is claimed; the explicitly named development photos are 1000 ×1000 and the large native tests are synthetic. No dependencies, ADR, changelog, PLAN, index or pin edits were added. Nothing was pushed.
+Corrected bench job `65daa2cad2ca4313b706e2896d28e647` exited 0 at revision `383b92377` (product implementation `09a03ae22`). Default Codex CLI planner and critic used `gpt-6.2-sol`; OpenAI `gpt-image-2.6-sunburst` was enabled. One A03 task reached ready in 15.060 s; the progressive draft arrived in 5.347 s. Three model turns ran. The first review noted thin top/base fringes, the existing `host:adjust-matte:ring-expand` repair ran, and the second review was clean. Programmatic native Keep published successfully.
+
+No paid image call dispatched. The retained $1.00 ledger has **$0 settled, $0 held, zero entries** across both submissions. The judge passed 3/3 checks, but shares the critic model; this is not independent blinded qualification or a statistical quality win.
+
+The final live raster's RGBA SHA-256 is `d137a0102813e604fa53149738fca1b12afd264d6bb7ef24a6815d92e4c90fb9`, exactly the frozen replay output. Recomputed live metrics are plate=0, halo=157, contactWhite=1, coreDelta=0, inkDelta=0, holesDelta=0. Its background corner is [238,238,238,255]. The final saved program uses the supported backdrop-plus-own-ring expression and explicit product/logo protection, exercising the intended default route.
+
+A real headless Chromium comparison ran through one private Vite server at 1440 ×900, with four mouse clicks and one keyboard activation. Full-photo and 1:1 top-edge, base and logo views showed no broad white contact strip, rectangular logo plate or restored shadow; small light edge pixels remain, consistent with the 157-pixel halo metric. Zero page errors occurred. The left pane compared the passing frozen result to the live result, and the first full view showed the original source. This was an image-comparison page, not an editor Keep/Undo interaction. Browser and server stopped; the server required an explicit final SIGTERM during cleanup and both recorded PIDs were confirmed absent.
+
+The complete live source, programs, mattes, candidate and final rasters, planner/critic and judge receipts, scheduler outputs, browser screenshots, and measurement script are retained under the permanent evidence root. No images are committed. Worker-generated runtime artifacts were moved into ignored scratch and copied to the permanent archive; no sibling artifacts were touched.
+
+## Remaining limits
+
+The assigned implementation and required verification are complete. No broad or held-out quality gain, 52-case census, 12 MP photographic judgment, or editor browser Keep/Undo is claimed; the explicitly named development photos are 1000 ×1000 and the large native tests are synthetic. The integrator still owns lint, pins, docs checks, production build and landing gates; this lane did not run them. No dependencies, ADR, changelog, PLAN, index or pin edits were added. Nothing was pushed. The old cornerplate failure receipt remains historical evidence and is superseded by this report and receipt.
 
 Permanent evidence root: `/Users/josenunez/.gimpshop-tools/paid-receipts/cornerplate/cornerplater-3ce8f6c96/`.
 
