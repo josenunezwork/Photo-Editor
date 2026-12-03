@@ -246,8 +246,7 @@ it('requires mark review before the hardware-tone early return', async () => {
   const originalPlan = toneMatch.planAnchorToneMatch;
   vi.spyOn(toneMatch, 'planAnchorToneMatch').mockImplementation((...args) => {
     const plan = originalPlan(...args);
-    for (const adjustment of plan.adjustments.values()) { adjustment.abstainReason = null; adjustment.conflictFlags = []; }
-    return plan;
+    return { ...plan, adjustments: new Map([...plan.adjustments].map(([id, adjustment]) => [id, { ...adjustment, abstainReason: null, conflictFlags: [] }])) };
   });
   const reasons = ['vendor mark touches product: kept in frame for review',
     ...['does-not-fit', 'overlaps-product', 'full-frame-resample'].map(reason => 'vendor mark cannot stay at source scale: ' + reason)];
@@ -267,5 +266,111 @@ it('requires mark review before the hardware-tone early return', async () => {
       expect.soft((await fixCatalogue(join(report, 'report.json'), out)).needsReview).toBe(1);
       expect.soft(JSON.parse(await readFile(join(out, 'triage.json'), 'utf8')).rows[0].status).toBe('review');
     }
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+it('learns only from three decoded verified sources and rejects stale learning bytes', async () => {
+  const { learnConsistencyMarks } = await import('./consistencyIO');
+  const root = await mkdtemp(join(tmpdir(), 'consistency-mark-learning-'));
+  try {
+    const rows = [];
+    for (const [i, bytes] of [encodeRgba8Png(photo(60)), encodeRgba8Png(photo(90)), new Uint8Array([0, 1, 2])].entries()) {
+      const path = i + '.png'; await writeFile(join(root, path), bytes);
+      rows.push({ path, sha256: createHash('sha256').update(bytes).digest('hex') });
+    }
+    expect(await learnConsistencyMarks(rows, root)).toMatchObject({ markSet: undefined, markLearning: { decoded: 2, identity: null } });
+    const third = encodeRgba8Png(photo(120)); await writeFile(join(root, '2.png'), third);
+    await expect(learnConsistencyMarks(rows, root)).rejects.toThrow('Source hash changed since report');
+    rows[2]!.sha256 = createHash('sha256').update(third).digest('hex');
+    const learned = await learnConsistencyMarks(rows, root);
+    expect(learned.markSet?.photos).toBe(3);
+    expect(learned.markLearning).toMatchObject({ decoded: 3, identity: expect.stringMatching(/^[a-f0-9]{64}$/) });
+    expect(await learnConsistencyMarks(rows, root)).toEqual(learned);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+it('preserves unmarked PNG bytes with an absent or empty learned cohort', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'consistency-mark-parity-'));
+  try {
+    const source = join(root, 'photo.png'); await writeFile(source, encodeRgba8Png(photo(80)));
+    const work = { source, out: root, id: '1', policy, target: consistency.setTarget([]) };
+    const baseline = await worker(work);
+    const learned = await worker({ ...work, markSet: { templates: [], photos: 3 } });
+    expect(learned.result.outputSha256).toBe(baseline.result.outputSha256);
+    expect(learned.files).toEqual(baseline.files);
+    expect(learned.result.marks).toBeUndefined();
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+function markedPhoto() {
+  const width = 600, height = 600, data = new Uint8Array(width * height * 4).fill(255);
+  for (let y = 180; y < 420; y++) for (let x = 180; x < 420; x++) data.set([70, 85, 100, 255], (y * width + x) * 4);
+  for (let y = 550; y < 580; y++) for (let x = 470; x < 580; x++) {
+    if (y < 555 || y >= 575 || x % 18 < 9) data.set([35, 65, 95, 255], (y * width + x) * 4);
+  }
+  return { width, height, data };
+}
+
+it('transports learned sets to Fix workers and records native placement with product-only remeasurement', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'consistency-mark-fix-'));
+  const input = join(root, 'input'), report = join(root, 'report'), out = join(root, 'fix');
+  const request = vi.spyOn(PersistentPhotoWorker.prototype, 'request').mockImplementation(work => worker(work as Parameters<typeof worker>[0]));
+  try {
+    await mkdir(input);
+    for (let i = 0; i < 3; i++) await writeFile(join(input, i + '.png'), encodeRgba8Png(markedPhoto()));
+    await reportCatalogue(input, report, { width: 1000, height: 1000, margin: 0.1 });
+    expect(request.mock.calls.every(([work]) => !(work as Parameters<typeof worker>[0]).markSet)).toBe(true);
+    request.mockClear();
+    const result = await fixCatalogue(join(report, 'report.json'), out);
+    expect(result).toMatchObject({ images: 3, fixed: 3, needsReview: 0 });
+    expect(request.mock.calls).toHaveLength(3);
+    expect(request.mock.calls.every(([work]) => (work as Parameters<typeof worker>[0]).markSet?.photos === 3)).toBe(true);
+    const manifest = JSON.parse(await readFile(join(out, 'manifest.json'), 'utf8'));
+    for (const row of manifest.rows) {
+      expect(row.marks).toHaveLength(1);
+      expect(row.marks[0]).toMatchObject({ outcome: 'placed', corner: 'bottom-right' });
+      expect(row.afterFlags.map((flag: consistency.Finding) => flag.metric)).not.toContain('subject-position');
+      expect(row.afterFlags.map((flag: consistency.Finding) => flag.metric)).not.toContain('subject-fill');
+    }
+    request.mockClear();
+    await fixCatalogue(join(report, 'report.json'), out, true);
+    expect(request).not.toHaveBeenCalled();
+    const journalPath = join(out, 'rows.ndjson');
+    const lines = (await readFile(journalPath, 'utf8')).trim().split('\n').map(line => ({ ...JSON.parse(line), configSha256: '0'.repeat(64) }));
+    await writeFile(journalPath, lines.map(row => JSON.stringify(row)).join('\n') + '\n');
+    await fixCatalogue(join(report, 'report.json'), out, true);
+    expect(request).toHaveBeenCalledTimes(3);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+it('keeps hardware-tone mark ink native while changing the product tone', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'consistency-mark-hardware-'));
+  try {
+    const image = markedPhoto(), source = join(root, 'photo.png');
+    await writeFile(source, encodeRgba8Png(image));
+    const anchorAdjustment: toneMatch.AnchorToneAdjustment = { id: '1', regional: true, hardwareAnchors: true,
+      exposureEv: -0.25, wbGains: [1, 1, 1], identity: false, expSources: ['hardware'], wbSource: ['hardware'],
+      exposureStatus: 'matched', wbStatus: 'matched', abstained: false, abstainReason: null, conflictFlags: [], excludedRegions: [] };
+    const work = { source, out: root, id: '1', policy, anchorAdjustment };
+    const baseline = await worker(work), output = await worker({ ...work, markSet: { templates: [], photos: 3 } });
+    const decodeOutput = (result: Awaited<ReturnType<typeof worker>>) => {
+      const decoded = decodeSource(result.files.find(file => file.path === result.result.output)!.bytes);
+      if (!decoded.ok) throw new Error(decoded.reason);
+      return decoded.source;
+    };
+    const before = decodeOutput(baseline), after = decodeOutput(output);
+    expect(output.result.marks?.[0]?.applied).toBe(true);
+    expect(after.width).toBe(600);
+    expect(after.rgba[(300 * 600 + 300) * 4]).toBeLessThan(image.data[(300 * 600 + 300) * 4]!);
+    let changedWithoutGuard = 0, changedWithGuard = 0;
+    for (let y = 550; y < 580; y++) for (let x = 470; x < 580; x++) {
+      const p = (y * 600 + x) * 4;
+      if (Math.min(...image.data.subarray(p, p + 3)) > 220) continue;
+      if (!image.data.subarray(p, p + 4).every((v, c) => v === before.rgba[p + c])) changedWithoutGuard++;
+      if (!image.data.subarray(p, p + 4).every((v, c) => v === after.rgba[p + c])) changedWithGuard++;
+    }
+    expect(changedWithoutGuard).toBeGreaterThan(0);
+    expect(changedWithGuard).toBe(0);
+    expect(output.result.after?.subject?.centre).toEqual([0.5, 0.5]);
   } finally { await rm(root, { recursive: true, force: true }); }
 });

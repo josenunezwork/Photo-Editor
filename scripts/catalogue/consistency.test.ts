@@ -340,3 +340,180 @@ describe('native vendor marks in catalogue Fix', () => {
       .toContain('vendor mark cannot stay at source scale: does-not-fit');
   });
 });
+
+describe('vendor mark neighbourhood and native-layer guards', () => {
+  it('detects detached marks only when the cohort has a learned set', async () => {
+    const { detectConsistencyMarks } = await import('./consistencyMarks');
+    const source = markedPlate();
+    expect(detectConsistencyMarks(source)).toEqual([]);
+    const marks = detectConsistencyMarks(source, { templates: [], photos: 3 });
+    expect(marks).toHaveLength(1);
+    expect(marks[0]).toMatchObject({ provenance: 'detached', corner: 'bottom-right' });
+    const result = correct(source, setTarget([]), { width: 1000, height: 1000, margin: 0.1 }, undefined, undefined, undefined, undefined, marks);
+    expect(result.marks?.map(mark => mark.outcome)).toEqual(['placed']);
+  });
+
+  it('protects small pieces, thin connections and pale closed interiors before erasure', async () => {
+    const { prepareConsistencyMarks } = await import('./consistencyMarks');
+    for (const kind of ['small-piece', 'thin-connection', 'closed-interior']) {
+      const source = markedPlate(), matte = cutout(source), before = source.rgba.slice();
+      const support = (matte.sweep?.closedSubject ?? matte.alpha).slice();
+      if (kind === 'small-piece') support[549 * 600 + 500] = 255;
+      if (kind === 'thin-connection') for (let x = 465; x < 475; x++) support[550 * 600 + x] = 255;
+      if (kind === 'closed-interior') for (let y = 540; y < 570; y++) for (let x = 450; x < 480; x++) support[y * 600 + x] = 255;
+      const prepared = prepareConsistencyMarks(source, matte.alpha, [testMark], support);
+      expect(prepared.admitted, kind).toBe(false);
+      expect(prepared.evidence[0]?.reason).toBe('vendor mark touches product: kept in frame for review');
+      expect(source.rgba).toEqual(before);
+    }
+  });
+
+  it('keeps source and matte storage unchanged on admitted rendering', () => {
+    const source = markedPlate(), matte = cutout(source), before = source.rgba.slice(), alpha = matte.alpha.slice();
+    const result = runMarked(source, undefined, matte);
+    expect(result.marks?.[0]?.outcome).toBe('placed');
+    expect(source.rgba).toEqual(before);
+    expect(matte.alpha).toEqual(alpha);
+  });
+
+  it('retains pale antialias ink and enclosed light details in all four corners', async () => {
+    const { extractNativeMarkLayer, planConsistencyMarks, prepareConsistencyMarks, pasteConsistencyMarks } = await import('./consistencyMarks');
+    for (const corner of ['top-left', 'top-right', 'bottom-left', 'bottom-right'] as const) {
+      const width = 100, height = 100, rgba = new Uint8Array(width * height * 4), alpha = new Uint8Array(width * height);
+      for (let i = 0; i < width * height; i++) rgba.set([240, 240, 240, 255], i * 4);
+      for (let y = 40; y < 60; y++) for (let x = 40; x < 60; x++) { alpha[y * width + x] = 255; rgba.set([60, 60, 60, 255], (y * width + x) * 4); }
+      const box = { x: corner.endsWith('right') ? 80 : 5, y: corner.startsWith('bottom') ? 85 : 5, width: 15, height: 10 };
+      for (let y = 1; y < 9; y++) for (let x = 1; x < 14; x++) {
+        const ink = y === 1 || y === 8 || x === 1 || x === 13;
+        rgba.set(ink ? [236, 236, 236, 255] : [240, 240, 240, 255], ((box.y + y) * width + box.x + x) * 4);
+        alpha[(box.y + y) * width + box.x + x] = 255;
+      }
+      const source = { width, height, rgba }, mark = { box, corner, backgroundRgb: [240, 240, 240] as const, provenance: 'detached' as const };
+      const layer = extractNativeMarkLayer(source, mark);
+      expect(layer[(2 * box.width + 2) * 4]).toBe(240);
+      expect(layer[(2 * box.width + 2) * 4 + 3]).toBe(255);
+      expect(layer[3]).toBe(0);
+      const prepared = prepareConsistencyMarks(source, alpha, [mark]);
+      expect(prepared.admitted).toBe(true);
+      expect(planConsistencyMarks(prepared, { scale: 1, translateX: 50, translateY: 50, canvas: { width: 200, height: 200 }, mode: 'centre', placedBox: { left: 90, top: 90, right: 110, bottom: 110 } }, false)).toBe(true);
+      const output = new Uint8Array(200 * 200 * 4).fill(255), target = prepared.evidence[0]!.targetBox!;
+      pasteConsistencyMarks(output, 200, prepared);
+      for (let y = 0; y < 200; y++) for (let x = 0; x < 200; x++) {
+        const i = (y * 200 + x) * 4;
+        if (x >= target.x + 1 && x < target.x + 14 && y >= target.y + 1 && y < target.y + 9) {
+          const sourceI = ((box.y + y - target.y) * 100 + box.x + x - target.x) * 4;
+          expect(output.subarray(i, i + 4)).toEqual(rgba.subarray(sourceI, sourceI + 4));
+        } else expect(output.subarray(i, i + 4)).toEqual(new Uint8Array([255, 255, 255, 255]));
+      }
+    }
+  });
+
+  it('keeps full-frame decisions for border-touch sweeps and uncropped bounds', () => {
+    const source = markedPlate(), original = cutout(source);
+    expect(original.sweep).toBeTruthy();
+    for (const matte of [
+      { ...original, sweep: { ...original.sweep!, touchesBorder: true } },
+      { ...original, sweep: null, usable: false, boundsUsable: true },
+    ]) {
+      const result = runMarked(source, { width: 300, height: 1000, margin: 0.4 }, matte);
+      expect(result.withheld).toContain('vendor mark cannot stay at source scale: full-frame-resample');
+    }
+  });
+});
+
+
+it('does not mistake compressed backdrop noise or closed logo whitespace for product contact', async () => {
+  const { prepareConsistencyMarks } = await import('./consistencyMarks');
+  const source = markedPlate(), matte = cutout(source);
+  source.rgba.set([249, 250, 251, 255], (548 * source.width + 480) * 4);
+  const closed = (matte.sweep?.closedSubject ?? matte.alpha).slice();
+  for (let y = 550; y < 580; y++) closed.fill(255, y * 600 + 470, y * 600 + 580);
+  const prepared = prepareConsistencyMarks(source, matte.alpha, [testMark], closed);
+  expect(prepared.admitted).toBe(true);
+});
+
+it('protects translucent cutout parts and keeps all marks unplaced when one placement fails', async () => {
+  const { prepareConsistencyMarks, planConsistencyMarks } = await import('./consistencyMarks');
+  const source = markedPlate(), matte = cutout(source), alpha = matte.alpha.slice();
+  alpha[549 * 600 + 500] = 32;
+  const protectedMark = prepareConsistencyMarks(source, alpha, [testMark], undefined, true);
+  expect(protectedMark.admitted).toBe(false);
+  expect(protectedMark.evidence[0]?.diagnostic).toBe('product-in-padding');
+  const two = [{ ...testMark }, { ...testMark, corner: 'top-left' as const, box: { x: 10, y: 10, width: 30, height: 20 } }];
+  for (let y = 10; y < 30; y++) for (let x = 10; x < 40; x++) source.rgba.set([50, 50, 50, 255], (y * 600 + x) * 4);
+  const prepared = prepareConsistencyMarks(source, cutout(source).alpha, two);
+  expect(prepared.admitted).toBe(true);
+  expect(planConsistencyMarks(prepared, { scale: 0.1, translateX: 0, translateY: 0, canvas: { width: 100, height: 100 }, mode: 'centre', placedBox: { left: 18, top: 18, right: 42, bottom: 42 } }, false)).toBe(false);
+  expect(prepared.evidence.every(mark => !mark.applied && mark.outcome !== 'placed' && mark.reason)).toBe(true);
+});
+
+it('carries antialias fringe from the removal ring and leaves destination shadows between ink intact', async () => {
+  const { prepareConsistencyMarks, planConsistencyMarks, pasteConsistencyMarks } = await import('./consistencyMarks');
+  const source = markedPlate(), matte = cutout(source);
+  source.rgba.set([245, 246, 247, 255], (549 * 600 + 480) * 4);
+  const prepared = prepareConsistencyMarks(source, matte.alpha, [testMark], matte.sweep?.closedSubject);
+  expect(prepared.admitted).toBe(true);
+  expect(planConsistencyMarks(prepared, { scale: 1, translateX: 200, translateY: 200, canvas: { width: 1000, height: 1000 }, mode: 'centre', placedBox: { left: 380, top: 380, right: 620, bottom: 620 } }, false)).toBe(true);
+  const rgba = new Uint8Array(1000 * 1000 * 4).fill(255);
+  rgba.set([230, 230, 230, 255], (948 * 1000 + 880) * 4);
+  pasteConsistencyMarks(rgba, 1000, prepared);
+  expect(Array.from(rgba.subarray((949 * 1000 + 880) * 4, (949 * 1000 + 880) * 4 + 4))).toEqual([245, 246, 247, 255]);
+  expect(Array.from(rgba.subarray((948 * 1000 + 880) * 4, (948 * 1000 + 880) * 4 + 4))).toEqual([230, 230, 230, 255]);
+});
+
+
+it('includes retained fringe in the eight-pixel destination product clearance', async () => {
+  const { prepareConsistencyMarks, planConsistencyMarks } = await import('./consistencyMarks');
+  const source = markedPlate(), matte = cutout(source);
+  source.rgba.set([245, 245, 245, 255], (560 * 600 + 469) * 4);
+  const prepared = prepareConsistencyMarks(source, matte.alpha, [testMark], matte.sweep?.closedSubject);
+  expect(prepared.admitted).toBe(true);
+  expect(planConsistencyMarks(prepared, { scale: 1, translateX: 42, translateY: 270, canvas: { width: 600, height: 600 }, mode: 'centre', placedBox: { left: 222, top: 450, right: 462, bottom: 690 } }, false)).toBe(false);
+  expect(prepared.evidence[0]?.outcome).toBe('overlaps-product');
+});
+
+it('protects an actual small coloured neighbour removed by sweep component cleanup', () => {
+  const source = markedPlate();
+  const i = 548 * 600 + 530;
+  source.rgba.set([239, 255, 255, 255], i * 4);
+  const matte = cutout(source);
+  expect(matte.sweep?.rawSubject?.[i]).toBe(255);
+  expect(matte.sweep?.closedSubject?.[i]).toBe(0);
+  const result = runMarked(source, undefined, matte);
+  expect(result.withheld).toContain('vendor mark touches product: kept in frame for review');
+  const m = measure(source, matte);
+  expect(pngHash(result)).toBe(pngHash(correct(source, setTarget([m, m]), { width: 1000, height: 1000, margin: 0.1 }, matte, m)));
+});
+
+it('refuses a local backdrop mismatch that would paste an opaque rectangle', async () => {
+  const { prepareConsistencyMarks } = await import('./consistencyMarks');
+  const source = markedPlate(), matte = cutout(source);
+  const mark = { ...testMark, backgroundRgb: [250, 250, 250] as const };
+  const result = prepareConsistencyMarks(source, matte.alpha, [mark], matte.sweep?.closedSubject);
+  expect(result.admitted).toBe(false);
+  expect(result.evidence[0]?.diagnostic).toBe('unresolved-exterior-fill');
+});
+
+it('refuses an almost-full backdrop plate and a diagonal neighbour whose bounds only cross the corner', async () => {
+  const { prepareConsistencyMarks } = await import('./consistencyMarks');
+  const source = markedPlate(), mark = { ...testMark, backgroundRgb: [250, 250, 250] as const };
+  for (let y = 548; y < 582; y++) source.rgba.set([250, 250, 250, 255], (y * 600 + 468) * 4);
+  const matte = cutout(source);
+  expect(prepareConsistencyMarks(source, matte.alpha, [mark], matte.sweep?.closedSubject).evidence[0]?.diagnostic).toBe('unresolved-exterior-fill');
+  const neighbour = markedPlate();
+  for (let y = 550; y < 555; y++) for (let x = 470; x < 475; x++) neighbour.rgba.set([255, 255, 255, 255], (y * 600 + x) * 4);
+  for (const [x, y] of [[469, 550], [470, 549]]) neighbour.rgba.set([239, 255, 255, 255], (y! * 600 + x!) * 4);
+  expect(runMarked(neighbour).marks?.[0]?.diagnostic).toBe('unexplained-component-in-padding');
+});
+
+it('allows real frame-clipped mark fringe when an exterior fill remains', async () => {
+  const { prepareConsistencyMarks } = await import('./consistencyMarks');
+  const source = markedPlate();
+  for (let y = 550; y < 580; y++) for (let x = 470; x < 580; x++) source.rgba.set([255, 255, 255, 255], (y * 600 + x) * 4);
+  const mark = { ...testMark, box: { x: 490, y: 570, width: 110, height: 30 } };
+  for (let y = 570; y < 600; y++) for (let x = 490; x < 600; x++) source.rgba.set([50, 50, 50, 255], (y * 600 + x) * 4);
+  source.rgba.set([251, 251, 251, 255], (575 * 600 + 488) * 4);
+  source.rgba.set([251, 251, 251, 255], (575 * 600 + 489) * 4);
+  const matte = cutout(source);
+  expect(prepareConsistencyMarks(source, matte.alpha, [mark], matte.sweep?.closedSubject, matte.usable, matte.sweep?.rawSubject).admitted).toBe(true);
+});
