@@ -27,7 +27,6 @@ const RUN_KEYS = [
   'C23-20e2f83f9d086d8a', 'C24-48bd8b56338a1380',
 ] as const;
 const CAPTURE = '/Users/josenunez/.gimpshop-worktrees/cx-abrun3/.tmp/abrun3-codex-capture';
-const BASE = 'bd433bca0989d97fe938a38929ae066c66635390';
 const COMPETE = 'src/lib/automation/generalImage/sources/compete.ts';
 const repo = resolve(import.meta.dirname, '../..');
 const sha = (raster: Raster) => createHash('sha256').update(raster.data).digest('hex');
@@ -159,7 +158,11 @@ async function replayCase(root: string, runKey: string, runMain: typeof runLayer
 }
 
 async function main() {
-  const { values } = parseArgs({ options: { capture: { type: 'string', default: CAPTURE }, out: { type: 'string' } } });
+  const { values } = parseArgs({ options: {
+    capture: { type: 'string', default: CAPTURE }, out: { type: 'string' }, base: { type: 'string', default: 'origin/main' },
+  } });
+  // Compare against the competition main ships today, so a later change to compete.ts on main cannot go stale here.
+  const BASE = execFileSync('git', ['merge-base', 'HEAD', values.base!], { cwd: repo, encoding: 'utf8' }).trim();
   const root = developmentPath(await realpath(developmentPath(resolve(values.capture!))));
   const report = await captureJson<{ cases: readonly { runKey: string }[] }>(root, 'report.json').catch(error => {
     if (error.code === 'ENOENT') return null;
