@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { deltaE2000Lab, srgb8ToLab } from '@/lib/automation/agent/agentColorDifference';
 import { isCurveMap } from '@/engine/ops/registry';
@@ -9,12 +10,12 @@ import type { LayerProgram, PartAtlas, Raster, Rgb } from './layerProgramTypes';
 import { resolveMatte } from './matteExpr';
 import { measureReferenceLook, planReferenceLookMatch } from './referenceLookMatch';
 
-function photo(backdrop: Rgb, paint: Rgb, metal: Rgb, width = 300, height = 300): Raster {
+function photo(backdrop: Rgb, paint: Rgb, metal: Rgb, width = 300, height = 300, hardwareHeight = 38): Raster {
   const data = new Uint8Array(width * height * 4);
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
     const sx = x * 300 / width, sy = y * 300 / height;
     const subject = sx >= 59 && sx < 241 && sy >= 59 && sy < 241;
-    const hardware = sx >= 121 && sx < 151 && sy >= 105 && sy < 143;
+    const hardware = sx >= 121 && sx < 151 && sy >= 105 && sy < 105 + hardwareHeight;
     const highlight = sx < 130 || sx >= 141;
     const rgb = hardware ? highlight ? metal : [48, 48, 48]
       : subject ? paint : backdrop;
@@ -50,6 +51,28 @@ function studioPair(width: number, height: number, reference: boolean): Raster {
 }
 
 describe('reference look match', () => {
+  it('preserves adjustment nodes and masks for existing and mid-grey product fixtures', () => {
+    const grey = photo([255, 255, 255], [165, 165, 165], [215, 215, 215], 600, 600, 26);
+    const darker = photo([255, 255, 255], [146, 146, 146], [175, 175, 175], 600, 600, 26);
+    for (const image of [grey, darker]) {
+      expect(measureReferenceLook(image)?.evidence.anchors).toContainEqual(expect.objectContaining({ kind: 'neutral-hardware' }));
+    }
+    const digest = (from: Raster, to: Raster, backdropOnly?: boolean) => {
+      const plan = planReferenceLookMatch(from, to, backdropOnly).map(({ name, node, size, mask }) => ({
+        name, node, width: size.width, height: size.height,
+        mask: createHash('sha256').update(mask).digest('hex'),
+      }));
+      return createHash('sha256').update(JSON.stringify(plan)).digest('hex');
+    };
+    expect([digest(source, reference), digest(source, reference, true), digest(grey, darker)]).toMatchInlineSnapshot(`
+      [
+        "a1026f358b90012b3b5e523e174dbf2a504318a99d1c1bd13f7a7248afe5c9df",
+        "8d6e52d0b8f6ced41f90645b66d5eda6e304cfd983afc452589624b3d72fd8b2",
+        "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      ]
+    `);
+  });
+
   it('matches a verified paper field without altering a thin product edge or enclosed paper at preview and native Keep', async () => {
     const working = studioPair(320, 290, false);
     const native = studioPair(643, 587, false);
