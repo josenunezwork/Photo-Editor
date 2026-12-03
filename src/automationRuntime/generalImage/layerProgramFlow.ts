@@ -1,3 +1,4 @@
+import { findPaidEligibleConfirmedLayerIds } from '@/lib/automation/generalImage/markGroundingConfirmation';
 import { GENERAL_IMAGE_PAID_JOURNAL_COPY as PAID_JOURNAL } from './generalImagePaidJournalCopy';
 import { ModelAdmissionError } from './generalImageModelTurns';
 import { boundedRepairDelta, PAID_SURGICAL_REPAIR_RUNG } from '@/lib/automation/generalImage/surgicalRepair';
@@ -1891,6 +1892,21 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         if (outcome) return outcome;
         continue;
       }
+      const allUnconfirmedLayerIds = [...new Set([
+        ...queryGrounding.unconfirmedLayerIds, ...matteGrounding.unconfirmedLayerIds,
+      ])];
+      const paidEligibleConfirmedLayerIds = !replayingRecipe && prefersLocalRemoval
+        && scene.generativeEditAvailable === true && allUnconfirmedLayerIds.length
+        ? await findPaidEligibleConfirmedLayerIds({
+          program, candidateLayerIds: allUnconfirmedLayerIds.filter(id => !grounding.skippedLayerIds.includes(id)),
+          unconfirmedQueryIds: queryGrounding.unconfirmedQueryIds, goalForLayer, workingSource, atlas,
+          sceneModel: input.sceneModel, signal,
+          clearsPeople: (masks, probeSignal) => input.sceneModel?.markClearsPeople(masks, probeSignal)
+            ?? Promise.resolve(false),
+        }) : new Set<string>();
+      const paidEligibilityHalted = checkLive(program);
+      if (paidEligibilityHalted) return paidEligibilityHalted;
+      const hasPaidBlockingUnconfirmedLayers = allUnconfirmedLayerIds.some(id => !paidEligibleConfirmedLayerIds.has(id));
       const questions: ReviewGroundingQuestion[] = [];
       const addQuestion = (queryId: string, layerId: string, noun: string, candidates: ReviewGroundingQuestion['candidates']) => {
         const { maxGroundingQuestions, maxPointCandidates, maxReasonChars, maxSceneParts } = GENERAL_IMAGE_LAYER_PROGRAM_LIMITS;
@@ -2115,7 +2131,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         }
       }
       if (pendingPaidRepair && (grounding.doubts.length || questions.length || queryGrounding.skipReframe
-        || queryGrounding.unconfirmedLayerIds.length || matteGrounding.unconfirmedLayerIds.length)) {
+        || hasPaidBlockingUnconfirmedLayers)) {
         program = restorePaidIncumbent(program, 'The paid patch no longer has a confirmed target.');
         continue;
       }
@@ -3297,7 +3313,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         if (!candidateWasPaid && !resumedLocal && !evaluatingRepair && !measured.fastFailed
           && !activeOpenMemoryCandidate && prefersLocalRemoval && scene.generativeEditAvailable === true
           && !questions.length && !grounding.doubts.length
-          && !queryGrounding.unconfirmedLayerIds.length && !matteGrounding.unconfirmedLayerIds.length
+          && !hasPaidBlockingUnconfirmedLayers
           && input.hasImageServiceCapacity?.() !== false) {
           const surgicalLayer = sharePreviews && input.rankLayerCandidates && input.hasPaidComparisonCapacity?.() !== false
             ? surgery?.paid && [...activeProgram.pre, ...activeProgram.post].find(layer => layer.id === surgery?.layerId)

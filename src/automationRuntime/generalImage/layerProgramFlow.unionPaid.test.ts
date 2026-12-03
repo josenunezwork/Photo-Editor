@@ -416,3 +416,96 @@ it('keeps unconfirmed marks blocked when the people check discards an overlappin
   expect(detectedPeople.every(part => part.mask.resolveWorkingMask()[32 * 96 + 40] === 0)).toBe(true);
   expect(result.status).toBe('completed');
 });
+
+it.each(['union', 'seam'] as const)('checks host-confirmed chromatic %s before paid dispatch', async mode => {
+  const f = createFixture();
+  f.masks.product = rect(24, 8, 48, 80);
+  f.masks.seam = rect(26, 8, 1, 80);
+  f.masks['6'] = rect(12, 54, 5, 5);
+  f.masks['7'] = rect(80, 54, 5, 5);
+  for (const id of ['s1', 's2', 's3', '6', '7']) for (let i = 0; i < f.masks[id]!.length; i++) {
+    if (f.masks[id]![i]) f.source.data.set(['s1', 's2', 's3'].includes(id) && Math.floor(i / 96) % 12 >= 2 && Math.floor(i / 96) % 12 <= 3 ? [18, 28, 28, 255] : [220, 35, 35, 255], i * 4);
+  }
+  const sceneModel = buildTier0SceneModel({ pixels: encodeGeneralImagePixels(96, 96, f.source.data)!, nativeSize: size,
+    documentRevision: 'chromatic', tools: { segmentText: async noun => noun === 'unused-person' ? [
+      { ...size, alpha: rect(2, 2, 8, 8), score: 0.95, scoreKind: 'detector-confidence' },
+      { ...size, alpha: rect(40, 32, 1, 1), score: 0.5, scoreKind: 'detector-confidence' },
+    ] : [] } })!;
+  const product = sceneModel.getPart('product')!;
+  const model = Object.create(sceneModel) as typeof sceneModel;
+  model.getPart = name => name === 'product' ? { ...product, unreliable: undefined,
+    bounds: { ...product.bounds, working: { x: 24, y: 8, width: 48, height: 80 } } } : sceneModel.getPart(name);
+  model.getPartByPick = pick => pick === 6 || pick === 7 ? { ...product, unreliable: undefined, provenance: 'tier0-margin-mark',
+    bounds: { ...product.bounds, working: { x: pick === 6 ? 12 : 80, y: 54, width: 5, height: 5 } } } : sceneModel.getPartByPick(pick);
+  const atlas: PartAtlas = { ...f.flowInput.atlas,
+    getMask: (ref, _grid, roi) => { const mask = f.masks['part' in ref ? ref.part : String(ref.pick)];
+      return mask ? roi ? projectWriteScope(mask, size, size, roi) : mask : null; },
+    listPicks: () => [6, 7],
+    getMarkCore: (ref, _grid, roi) => { const mask = f.masks['part' in ref ? ref.part : String(ref.pick)];
+      return mask ? roi ? projectWriteScope(mask, size, size, roi) : mask : null; },
+    listPartMeta: () => [{ id: 'product', kind: 'product', label: 'Product', reliable: true, coverage: 0.42,
+      box: { left: 2500, top: 800, right: 7500, bottom: 9200 }, dominantRgb: [135, 135, 135] }],
+    getPartMeta: ref => ({ id: 'part' in ref ? ref.part : String(ref.pick), kind: 'mark', label: 'red text', reliable: true,
+      coverage: 0.03, box: { left: 1000, top: 3000, right: 9000, bottom: 7000 }, dominantRgb: [220, 35, 35] }),
+  };
+  const result = await runLayerProgramFlow({ ...f.flowInput, atlas, sceneModel: model, resolveMatte,
+    scene: { ...f.flowInput.scene, parts: [...f.flowInput.scene.parts,
+      ...[6, 7].map(pick => ({ id: String(pick), pick, kind: 'mark' as const, label: 'red words', reliable: true,
+        box: { left: 0, top: 0, right: 10000, bottom: 10000 } }))] },
+    checkPaidPatchPeople: async () => {
+      if (sceneModel.tierState.peopleChecked) return true;
+      return (await sceneModel.groundPartQuery('__paid-patch-people__', { kind: 'auto-people' }, new AbortController().signal)).status === 'resolved';
+    },
+    goal: 'Remove the stacked red words. Keep door handles.',
+    runSource: (op, crop, ...rest) => {
+      const result = f.flowInput.runSource!(op, crop, ...rest);
+      if ('generative' in op) return result;
+      const data = crop.data.slice();
+      for (let y = 0; y < crop.height; y++) for (let x = 0; x < crop.width; x++) {
+        const i = (y + crop.roi.y) * 96 + x + crop.roi.x;
+        if (['s1', 's2', 's3', '6', '7'].some(id => f.masks[id]![i])) data.set([30, 30, 30, 255], (y * crop.width + x) * 4);
+      }
+      return { ...crop, data };
+    },
+    groundQuery: entry => ({ kind: 'resolved', id: entry.id, reliable: true, unconfirmed: true,
+      box: { left: 0, top: 0, right: 10000, bottom: 10000 } }),
+    propose: async (...args) => {
+      const reply = await f.flowInput.propose(...args);
+      if (!reply || reply.kind !== 'layer-program-plan') return reply;
+      return { ...reply, queries: [...['s1', 's2', 's3'].map(id => ({ id, query: { kind: 'find' as const, noun: 'red words', count: 'all' as const } })),
+        ...(mode === 'seam' ? [{ id: 'seam', query: { kind: 'find' as const, noun: 'door seams', count: 'all' as const } }] : [])],
+        pre: reply.pre.map(layer => ({ ...layer,
+          ...(mode === 'union' && layer.id === 's3' ? { where: { union: [{ part: 's3' }, { pick: 6 }, { pick: 7 }] } } : {}),
+          ...(mode === 'seam' ? { protect: { part: 'seam' } } : {}),
+        })),
+      };
+    },
+  });
+  expect(result.program, JSON.stringify(result)).not.toBeNull();
+  expect(f.dispatch).toHaveBeenCalledTimes(1);
+  expect(result.status).toBe('completed');
+  if (result.status !== 'completed' || !f.local || !f.scope) throw new Error('Expected a paid result and retained local draft');
+  const permission = new Uint8Array(size.width * size.height);
+  for (let y = 0; y < f.scope.roi.height; y++) for (let x = 0; x < f.scope.roi.width; x++) {
+    permission[(f.scope.roi.y + y) * size.width + f.scope.roi.x + x] = f.scope.alpha[y * f.scope.roi.width + x]!;
+  }
+  let outsidePreview = 0;
+  for (let i = 0; i < permission.length; i++) if (!permission[i]) {
+    for (let c = 0; c < 4; c++) if (result.execution.raster.data[i * 4 + c] !== f.local.raster.data[i * 4 + c]) outsidePreview++;
+  }
+  expect(outsidePreview).toBe(0);
+  const native = { width: 192, height: 192, data: new Uint8Array(192 * 192 * 4) };
+  for (let y = 0; y < native.height; y++) for (let x = 0; x < native.width; x++) {
+    const i = (Math.floor(y / 2) * size.width + Math.floor(x / 2)) * 4;
+    native.data.set(f.source.data.subarray(i, i + 4), (y * native.width + x) * 4);
+  }
+  const publish = (execution: LayerProgramExecutionResult) => renderLayerProgramPublication(native,
+    buildLayerProgramOperationRaster(execution).programSteps ?? []).after;
+  const localKeep = publish(f.local), paidKeep = publish(result.execution);
+  const nativePermission = projectWriteScope(permission, size, native, { x: 0, y: 0, width: native.width, height: native.height });
+  let outsideKeep = 0;
+  for (let i = 0; i < nativePermission.length; i++) if (!nativePermission[i]) {
+    for (let c = 0; c < 4; c++) if (paidKeep.data[i * 4 + c] !== localKeep.data[i * 4 + c]) outsideKeep++;
+  }
+  expect(outsideKeep).toBe(0);
+});

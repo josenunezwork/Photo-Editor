@@ -378,6 +378,9 @@ export interface SceneModel {
   registerPart(part: ScenePart): ScenePart;
   attachTools(tools: SceneModelTools): void;
 
+  /** Strict raw person and face clearance, separate from the filtered scene protection parts. */
+  markClearsPeople(targets: readonly Uint8Array[], signal: AbortSignal): Promise<boolean>;
+
   toPartAtlas(sourceNative?: RgbaImage, nativeSilhouetteSize?: Size): PartAtlas;
   resolvePartMask(
     partRef: ScenePartName | PartRef,

@@ -1846,6 +1846,45 @@ class SceneModelImpl implements SceneModel {
     });
   }
 
+  private readonly markPeopleChecks = new WeakMap<AbortSignal, {
+    segmentText: NonNullable<SceneModelTools['segmentText']>;
+    detections: Promise<readonly (readonly SceneRawSegmentMask[] | null)[]>;
+  }>();
+
+  async markClearsPeople(targets: readonly Uint8Array[], signal: AbortSignal): Promise<boolean> {
+    signal.throwIfAborted();
+    const segmentText = this.tools.segmentText;
+    const { width, height } = this.workingSize;
+    if (!segmentText || !targets.length || targets.some(mask => mask.length !== width * height)) return false;
+    // Raw responses remain separate from scene protection: filtering uncertainty cannot authorize a paid edit.
+    let check = this.markPeopleChecks.get(signal);
+    if (!check || check.segmentText !== segmentText) {
+      check = { segmentText, detections: (async () => {
+        const people = await segmentText('person', signal).catch(() => null);
+        signal.throwIfAborted();
+        const faces = await segmentText('face', signal).catch(() => null);
+        signal.throwIfAborted();
+        return [people, faces];
+      })() };
+      this.markPeopleChecks.set(signal, check);
+    }
+    const responses = await check.detections;
+    signal.throwIfAborted();
+    for (const detections of responses) {
+      if (!detections) return false;
+      for (const raw of detections) {
+        if (raw.unreliable || raw.cleanupGuarded || !Number.isFinite(raw.score)
+          || raw.score < SCENE_MODEL_LIMITS.minSamPersonProtectionScore
+          || !Number.isSafeInteger(raw.width) || !Number.isSafeInteger(raw.height)
+          || raw.width <= 0 || raw.height <= 0 || raw.alpha.length !== raw.width * raw.height) return false;
+        const alpha = raw.width === width && raw.height === height ? raw.alpha
+          : upsampleAlpha8Bilinear(raw.alpha, raw.width, raw.height, width, height);
+        if (targets.some(mask => alpha.some((value, i) => value > 0 && mask[i]! > 0))) return false;
+      }
+    }
+    return true;
+  }
+
   private async extraMarkClearsPeople(
     parts: readonly ScenePart[],
     textMasks: (noun: string) => Promise<readonly SceneRawSegmentMask[] | null>,
