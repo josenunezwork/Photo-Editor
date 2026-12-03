@@ -7,6 +7,7 @@ import { extractChromaStrokeMask, inferRequestedTextBadgeColour, overlayStrokeFo
 import type { TextBadgeColour } from './overlayStrokeFootprint';
 import type { LayerProgram, MatteExpr, PartAtlas, PartId, PartRef, Raster } from './layerProgramTypes';
 import type { SceneModel } from './sceneModelTypes';
+import type { PaidMarkEligibilityReason, PaidMarkPixelReason } from './types';
 
 const MARK_NOUN = /\b(?:marks?|texts?|words?|letters?|lettering|overlays?|logos?|stamps?|watermarks?|captions?|badges?|stickers?)\b/iu;
 const PERSON_NOUN = /\b(?:persons?|people|faces?|hands?|bod(?:y|ies)|workers?)\b/iu;
@@ -28,7 +29,7 @@ export interface PaidMarkEligibilityInput {
   readonly signal: AbortSignal;
 }
 export interface PaidMarkEligibilityReport {
-  readonly reason: string;
+  readonly reason: PaidMarkEligibilityReason;
   readonly positiveLeaves: number;
   readonly confirmedLeaves: number;
   readonly witnesses: Readonly<Record<string, Readonly<Record<string, number>>>>;
@@ -84,7 +85,7 @@ function markRemoval(goal: string): boolean {
     return isRemovalRequest(clause) && MARK_NOUN.test(clause);
   });
 }
-function confirmChroma(mask: Uint8Array, product: Uint8Array, source: Raster, witness: ChromaWitness, colour: TextBadgeColour, metrics: Record<string, number>): string | null {
+function confirmChroma(mask: Uint8Array, product: Uint8Array, source: Raster, witness: ChromaWitness, colour: TextBadgeColour, metrics: Record<string, number>): PaidMarkPixelReason | null {
   let productPixels = 0, outside = 0, outsideColour = 0, chromaOnProduct = 0;
   let pixels = 0, onProduct = 0, inFootprint = 0, core = 0, chroma = 0;
   const touched = new Map<number, number>();
@@ -123,7 +124,7 @@ function confirmChroma(mask: Uint8Array, product: Uint8Array, source: Raster, wi
 }
 
 /** Reports the same pixel witness used for eligibility, independently of request and people admission. */
-export function evaluateMarkPixelWitness(mask: Uint8Array, product: Uint8Array, source: Raster, colour: TextBadgeColour) {
+export function evaluateMarkPixelWitness(mask: Uint8Array, product: Uint8Array, source: Raster, colour: TextBadgeColour): { reason: PaidMarkPixelReason | null; metrics: Record<string, number> } {
   const metrics: Record<string, number> = {};
   const total = source.width * source.height;
   if (mask.length !== total || product.length !== total) return { reason: 'missing-mask', metrics };
@@ -147,7 +148,7 @@ export async function evaluatePaidEligibleMarks(input: PaidMarkEligibilityInput)
     const leaves: PartRef[] = [];
     let confirmedLeaves = 0;
     const witnesses: Record<string, Readonly<Record<string, number>>> = {};
-    const record = (reason: string) => reports.set(id, { reason, positiveLeaves: leaves.length, confirmedLeaves, witnesses });
+    const record = (reason: PaidMarkEligibilityReason) => reports.set(id, { reason, positiveLeaves: leaves.length, confirmedLeaves, witnesses });
     if (!layer || layer.kind !== 'patch' || isFrameExtensionMatte(layer.where)) { record('unsupported-layer'); continue; }
     const goal = input.goalForLayer(id) ?? '';
     const intents = program.intent.filter(item => item.layerId === id).map(item => item.say);
@@ -166,7 +167,7 @@ export async function evaluatePaidEligibleMarks(input: PaidMarkEligibilityInput)
     }
     if (!product || product.length !== total) { record('missing-product'); continue; }
     const masks: Uint8Array[] = [];
-    let reason: string | null = null;
+    let reason: PaidMarkEligibilityReason | null = null;
     for (const leaf of leaves) {
       const mask = atlas.getMask(leaf, 'working');
       if (!atlas.isReliable(leaf) || !mask || mask.length !== total || !mask.some(value => value >= 128)) { reason = 'missing-mask'; break; }

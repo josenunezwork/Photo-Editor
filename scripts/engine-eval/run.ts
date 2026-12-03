@@ -39,9 +39,17 @@ import {
   GeneralImageUnsentModelRequestError,
 } from '@/lib/automation/generalImage/errors';
 import type { GeneralImageImageVariantOutcome } from '@/lib/automation/generalImage/imageVariantTypes';
+import { GENERAL_IMAGE_LAYER_PROGRAM_LIMITS } from '@/lib/automation/generalImage/layerProgramContract';
+import { firstFailingOperand } from '@/lib/automation/generalImage/paidRescueApplicability';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import {
   GENERAL_IMAGE_LIMITS,
+  PAID_MARK_ELIGIBILITY_REASONS,
+  PAID_MARK_WITNESS_METRICS,
+  PAID_RESCUE_MEMBERSHIPS,
+  PAID_RESCUE_NOT_EVALUATED,
+  PAID_RESCUE_OTHER_LAYER_REASONS,
+  PAID_RESCUE_TRACE_LIMIT,
   type GeneralImageApprovedImageReferenceInput,
   type GeneralImageAsset,
   type GeneralImageCandidate,
@@ -50,6 +58,7 @@ import {
   type GeneralImageUpstreamFailureReason,
   type GeneralImageWorkerPort,
   type GeneralImageWorkerStatus,
+  type PaidRescueTraceEvent,
 } from '@/lib/automation/generalImage/types';
 import {
   compositeWholePhotoFullBuffer,
@@ -454,6 +463,105 @@ export function summarizeLayerProgramVerdictForReceipt(verdict: Verdict): Record
       note: doubt.note,
     })),
   };
+}
+
+const PAID_RESCUE_RECEIPT_ID = /^[a-zA-Z0-9_][a-zA-Z0-9._:-]{0,79}$/;
+const PAID_RESCUE_RECEIPT_LAYER_LIMIT =
+  GENERAL_IMAGE_LAYER_PROGRAM_LIMITS.maxPreLayers + GENERAL_IMAGE_LAYER_PROGRAM_LIMITS.maxPostLayers;
+
+function paidRescueReceiptCount(value: number): number {
+  return Number.isSafeInteger(value) && value >= 0 ? value : 0;
+}
+
+function paidRescueReceiptLayerIds(ids: readonly string[]): readonly string[] {
+  return ids.filter(id => PAID_RESCUE_RECEIPT_ID.test(id)).slice(0, PAID_RESCUE_RECEIPT_LAYER_LIMIT);
+}
+
+function paidRescueReceiptEvent(event: PaidRescueTraceEvent): PaidRescueTraceEvent {
+  const pass = paidRescueReceiptCount(event.pass);
+  switch (event.kind) {
+    case 'eligibility':
+      return {
+        kind: event.kind, pass, evaluated: event.evaluated === true, blocking: event.blocking === true,
+        ...(event.notEvaluated && PAID_RESCUE_NOT_EVALUATED.includes(event.notEvaluated) ? { notEvaluated: event.notEvaluated } : {}),
+        unconfirmedLayerIds: paidRescueReceiptLayerIds(event.unconfirmedLayerIds),
+        skippedLayerIds: paidRescueReceiptLayerIds(event.skippedLayerIds),
+        eligibleLayerIds: paidRescueReceiptLayerIds(event.eligibleLayerIds),
+        reports: event.reports
+          .filter(({ id, reason }) => PAID_RESCUE_RECEIPT_ID.test(id) && PAID_MARK_ELIGIBILITY_REASONS.includes(reason))
+          .slice(0, PAID_RESCUE_RECEIPT_LAYER_LIMIT)
+          .map(({ id, reason, positiveLeaves, confirmedLeaves, witnesses }) => ({
+            id, reason, positiveLeaves: paidRescueReceiptCount(positiveLeaves), confirmedLeaves: paidRescueReceiptCount(confirmedLeaves),
+            witnesses: Object.fromEntries(Object.entries(witnesses)
+              .filter(([queryId]) => PAID_RESCUE_RECEIPT_ID.test(queryId))
+              .slice(0, GENERAL_IMAGE_LAYER_PROGRAM_LIMITS.maxQueries)
+              .map(([queryId, metrics]) => [queryId, Object.fromEntries(PAID_MARK_WITNESS_METRICS.flatMap(key => {
+                const value = metrics[key];
+                return value !== undefined && Number.isFinite(value) ? [[key, Number(value.toFixed(4))]] : [];
+              }))])),
+          })),
+      };
+    case 'prerequisites': {
+      const fields = event.operands;
+      const operands = {
+        candidateWasPaid: fields.candidateWasPaid === true,
+        resumedLocal: fields.resumedLocal === true,
+        evaluatingRepair: fields.evaluatingRepair === true,
+        fastFailed: fields.fastFailed === true,
+        activeOpenMemoryCandidate: fields.activeOpenMemoryCandidate === true,
+        prefersLocalRemoval: fields.prefersLocalRemoval === true,
+        generativeEditAvailable: fields.generativeEditAvailable === true,
+        questions: paidRescueReceiptCount(fields.questions),
+        groundingDoubts: paidRescueReceiptCount(fields.groundingDoubts),
+        hasPaidBlockingUnconfirmedLayers: fields.hasPaidBlockingUnconfirmedLayers === true,
+        unconfirmedQueryLayers: paidRescueReceiptCount(fields.unconfirmedQueryLayers),
+        unconfirmedMatteLayers: paidRescueReceiptCount(fields.unconfirmedMatteLayers),
+      };
+      return {
+        kind: event.kind, pass, operands, firstFailing: firstFailingOperand(operands), reframe: event.reframe === true,
+        layers: event.layers.filter(layer => PAID_RESCUE_RECEIPT_ID.test(layer.id)
+          && (layer.section === 'pre' || layer.section === 'post')
+          && PAID_RESCUE_MEMBERSHIPS.includes(layer.membershipSingle) && PAID_RESCUE_MEMBERSHIPS.includes(layer.membershipUnion)
+          && [...PAID_MARK_ELIGIBILITY_REASONS, ...PAID_RESCUE_OTHER_LAYER_REASONS].some(reason => reason === layer.eligibilityReason))
+          .slice(0, PAID_RESCUE_RECEIPT_LAYER_LIMIT)
+          .map(({ id, section, membershipSingle, membershipUnion, eligibilityReason }) =>
+            ({ id, section, membershipSingle, membershipUnion, eligibilityReason })),
+      };
+    }
+    case 'comparison':
+      return {
+        kind: event.kind, pass, capacityAvailable: event.capacityAvailable === true,
+        canCompareCleanPlate: event.canCompareCleanPlate === true, removalEvidence: event.removalEvidence === true,
+        unionEvidence: event.unionEvidence === true, admitted: event.admitted === true,
+      };
+  }
+}
+
+export function summarizePaidRescueTraceForReceipt(
+  trace: GeneralImageTaskView['paidRescueTrace'],
+): Partial<Pick<EvalTaskRunRecord, 'paidRescueTrace' | 'paidRescueApplicabilitySummary'>> {
+  const paidRescueTrace = trace?.slice(-PAID_RESCUE_TRACE_LIMIT).map(paidRescueReceiptEvent);
+  if (!paidRescueTrace?.some(event => event.kind !== 'eligibility' || event.evaluated)) return {};
+  const prerequisites = paidRescueTrace.filter(event => event.kind === 'prerequisites');
+  const comparisons = new Map(paidRescueTrace.filter(event => event.kind === 'comparison').map(event => [event.pass, event]));
+  const memberPasses = prerequisites.filter(event => event.layers.some(layer => layer.membershipSingle === 'member'
+    || layer.membershipUnion === 'member'));
+  if (memberPasses.some(event => comparisons.get(event.pass)?.admitted)) {
+    return { paidRescueTrace, paidRescueApplicabilitySummary: 'admitted' };
+  }
+  const latestMemberPass = memberPasses.at(-1);
+  if (latestMemberPass) {
+    const comparison = comparisons.get(latestMemberPass.pass);
+    const blocker = latestMemberPass.firstFailing
+      ?? (comparison?.capacityAvailable === false ? 'capacityAvailable'
+        : comparison?.canCompareCleanPlate === false ? 'canCompareCleanPlate'
+          : comparison?.removalEvidence || comparison?.unionEvidence ? 'rescueAdmission' : 'removalEvidence');
+    return { paidRescueTrace, paidRescueApplicabilitySummary: `member-blocked:${blocker}` };
+  }
+  if (prerequisites.length === 0) return { paidRescueTrace };
+  const hasRemoval = prerequisites.some(event => event.layers.some(layer => layer.membershipSingle !== 'not-removal'
+    || layer.membershipUnion !== 'not-removal'));
+  return { paidRescueTrace, paidRescueApplicabilitySummary: hasRemoval ? 'removal-not-member' : 'no-removal-layers' };
 }
 
 const SAFE_CAPTURE_SEGMENT = /^[a-zA-Z0-9._-]+$/;
@@ -3195,6 +3303,7 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
     plannerTurns,
     ...(view.layerProgram ? { layerProgram: summarizeLayerProgramForReceipt(view.layerProgram) } : {}),
     ...(view.layerProgramVerdict ? { layerProgramVerdict: summarizeLayerProgramVerdictForReceipt(view.layerProgramVerdict) } : {}),
+    ...summarizePaidRescueTraceForReceipt(view.paidRescueTrace),
     ...(capturedReplay ? { capturedReplay } : {}),
     ...(layerProgramKeep ? { layerProgramKeep } : {}),
     ...(layerProgramProgrammaticKeep ? { layerProgramProgrammaticKeep } : {}),

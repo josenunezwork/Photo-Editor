@@ -102,6 +102,7 @@ import {
 import {
   GENERAL_IMAGE_LIMITS,
   GENERAL_IMAGE_PROTOCOL,
+  PAID_RESCUE_TRACE_LIMIT,
   type GeneralImageApprovedReference,
   type GeneralImageAsset,
   type GeneralImageCandidate,
@@ -121,6 +122,7 @@ import {
   type GeneralImageTaskView,
   type GeneralImageWorkerPort,
   type GeneralImageWorkerStatus,
+  type PaidRescueTraceEvent,
 } from '@/lib/automation/generalImage/types';
 import {
   generalImageDeliveryStaticIneligibility,
@@ -913,6 +915,7 @@ export function createGeneralImageProgramTask<RequestToken>(
     const retainedReframe = (reframe: NonNullable<LayerProgram['reframe']>) =>
       reframe === activeSession.localFrame?.program.reframe ? activeSession.localFrame.frame : undefined;
     const flowEpoch = activeSession.steerEpoch;
+    let paidRescueTrace: readonly PaidRescueTraceEvent[] | undefined;
     activeSession.pendingGrounding = undefined;
     const steerDirection = activeSession.pendingSteerDirection;
     activeSession.pendingSteerDirection = null;
@@ -1771,6 +1774,8 @@ export function createGeneralImageProgramTask<RequestToken>(
         incumbentCandidateId: candidate.id,
         layerProgram: prog,
         layerProgramVerdict: null,
+        // A preview can arrive between trace events for the same pass.
+        paidRescueTrace: prog.steerEpoch === flowEpoch ? paidRescueTrace : undefined,
         steerEpoch: prog.steerEpoch,
         partialPreview: null,
         groundingQuestion: null,
@@ -2050,6 +2055,7 @@ export function createGeneralImageProgramTask<RequestToken>(
     let repairStarted = forcedRepairDoubt !== null;
     let flowOutcome;
     try {
+      if (current() && ports.view().paidRescueTrace) ports.set({ paidRescueTrace: undefined });
       flowOutcome = await runLayerProgramFlow({
         programId: `lp-${ports.view().taskId}`,
         sourceSha256,
@@ -2075,6 +2081,11 @@ export function createGeneralImageProgramTask<RequestToken>(
         initialGenerativeAdmission: canDispatchInitialGenerative,
         paidPatchCache,
         paidPatchRecipient,
+        onPaidRescueTrace: event => {
+          if (!current() || activeSession.steerEpoch !== flowEpoch) return;
+          paidRescueTrace = [...(paidRescueTrace ?? []), event].slice(-PAID_RESCUE_TRACE_LIMIT);
+          ports.set({ paidRescueTrace });
+        },
         onJournal: (stage, text, event) => { if (current()) ports.journal(stage, text, undefined, undefined, event); },
         allowPaidRemoval: target => {
           if (!current()) return false;
