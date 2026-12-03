@@ -10,9 +10,9 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
 import { createGeneralImageProgramWorkerSources } from '@/automationRuntime/generalImage/generalImageProgramWorkerSources';
 import { isRecord } from '@/lib/guards';
-import { parseLayerProgram } from '@/lib/automation/generalImage/layerProgramContract';
+import { GENERAL_IMAGE_LAYER_PROGRAM_LIMITS, parseLayerProgram } from '@/lib/automation/generalImage/layerProgramContract';
 import { buildLayerProgramOperationRaster } from '@/lib/automation/generalImage/layerProgramKeep';
-import { createLayerRenderCache, executeLayerProgram } from '@/lib/automation/generalImage/layerProgramRunner';
+import { createLayerRenderCache, executeLayerProgram, LayerSourceRefusedError } from '@/lib/automation/generalImage/layerProgramRunner';
 import type {
   Layer,
   LayerProgram,
@@ -307,9 +307,31 @@ async function loadCapturedProgram(captureDir: string, runKey: string, record: E
   if (!chosenFile) throw new Error(`Run ${runKey} has no captured LayerProgram JSON.`);
   const verified = await regularDevFile(chosenFile);
   const raw: unknown = JSON.parse(await readFile(verified!, 'utf8'));
-  const parsed = parseLayerProgram(raw);
+  const parsed = parseLayerProgram(raw) ?? parseLayerProgram(normalizeCapturedPicks(raw));
   if (!parsed) throw new Error(`Captured LayerProgram for ${runKey} failed LayerProgram parser validation.`);
   return parsed;
+}
+
+function normalizeCapturedPicks(program: unknown): unknown {
+  const normalizeMatte = (expr: unknown, depth: number): unknown => {
+    if (!isRecord(expr) || depth >= GENERAL_IMAGE_LAYER_PROGRAM_LIMITS.maxMatteDepth) return expr;
+    if (Array.isArray(expr.pick) && Object.keys(expr).length === 1) {
+      return { union: expr.pick.map((pick: unknown) => ({ pick })) };
+    }
+    if (Array.isArray(expr.union)) {
+      return { ...expr, union: expr.union.map(child => normalizeMatte(child, depth + 1)) };
+    }
+    return expr;
+  };
+  const normalizeLayers = (layers: unknown) => Array.isArray(layers) ? layers.map((layer: unknown) => {
+    if (!isRecord(layer)) return layer;
+    return {
+      ...layer,
+      where: normalizeMatte(layer.where, 0),
+      ...('protect' in layer ? { protect: normalizeMatte(layer.protect, 0) } : {}),
+    };
+  }) : layers;
+  return isRecord(program) ? { ...program, pre: normalizeLayers(program.pre), post: normalizeLayers(program.post) } : program;
 }
 
 async function loadCapturedCase(
@@ -428,15 +450,25 @@ function buildFrozenAtlasAndResolver(
   const matteByExpr = new Map<string, ResolvedMatte>();
   const maskByPartId = new Map<string, Uint8Array>();
   const maskByPick = new Map<number, Uint8Array>();
+  const mergeMask = (previous: Uint8Array | undefined, alpha: Uint8Array) =>
+    previous ? previous.map((value, i) => Math.max(value, alpha[i]!)) : alpha;
+  const registerLeafMasks = (expr: MatteExpr, alpha: Uint8Array) => {
+    if ('part' in expr) {
+      maskByPartId.set(expr.part, mergeMask(maskByPartId.get(expr.part), alpha));
+    } else if ('pick' in expr) {
+      maskByPick.set(expr.pick, mergeMask(maskByPick.get(expr.pick), alpha));
+    } else if ('union' in expr) {
+      for (const child of expr.union) registerLeafMasks(child, alpha);
+    }
+  };
   // The receipt already combines authored protection with the target. Reapplying an
   // unavailable protection mask would zero the edit before either solver sees it.
-  const recolorCoverage = new Map<string, Uint8Array>();
-  const registerRecolorCoverage = (expr: MatteExpr, alpha: Uint8Array, exclude: boolean) => {
+  const capturedScopeCoverage = new Map<string, Uint8Array>();
+  const registerCapturedScopeCoverage = (expr: MatteExpr, alpha: Uint8Array, exclude: boolean) => {
     const key = JSON.stringify([expr, exclude]);
-    const previous = recolorCoverage.get(key);
-    recolorCoverage.set(key, previous ? previous.map((value, i) => Math.max(value, alpha[i]!)) : alpha);
-    if (exclude && 'union' in expr) {
-      for (const part of expr.union) registerRecolorCoverage(part, alpha, true);
+    capturedScopeCoverage.set(key, mergeMask(capturedScopeCoverage.get(key), alpha));
+    if ('union' in expr) {
+      for (const child of expr.union) registerCapturedScopeCoverage(child, alpha, exclude);
     }
   };
 
@@ -444,14 +476,14 @@ function buildFrozenAtlasAndResolver(
     const captured = mattesByLayerId.get(layer.id);
     if (!captured) continue;
     matteByExpr.set(JSON.stringify([layer.where, layer.protect ?? null]), captured.resolved);
-    if ('part' in layer.where && typeof layer.where.part === 'string') {
-      maskByPartId.set(layer.where.part, captured.fullWorkingAlpha);
-    } else if ('pick' in layer.where) {
-      maskByPick.set(layer.where.pick, captured.fullWorkingAlpha);
+    const unprotectedKey = JSON.stringify([layer.where, null]);
+    if (!matteByExpr.has(unprotectedKey)) {
+      matteByExpr.set(unprotectedKey, captured.resolved);
     }
-    if (layer.kind === 'patch' && 'op' in layer.source && layer.source.op === 'recolor-surface') {
-      registerRecolorCoverage(layer.where, captured.fullWorkingAlpha, false);
-      if (layer.protect) registerRecolorCoverage(layer.protect, captured.fullWorkingAlpha, true);
+    registerLeafMasks(layer.where, captured.fullWorkingAlpha);
+    if (layer.kind === 'patch' && (layer.protect || ('op' in layer.source && layer.source.op === 'recolor-surface'))) {
+      registerCapturedScopeCoverage(layer.where, captured.fullWorkingAlpha, false);
+      if (layer.protect) registerCapturedScopeCoverage(layer.protect, captured.fullWorkingAlpha, true);
     }
   }
 
@@ -514,17 +546,17 @@ function buildFrozenAtlasAndResolver(
     return { roi: { x: 0, y: 0, width: 0, height: 0 }, alpha: new Uint8Array(0), band: new Uint8Array(0), reliable: false };
   };
 
-  if (!recolorCoverage.size) return { atlas, resolveMatte };
-  const recolorAtlas: PartAtlas = {
+  if (!capturedScopeCoverage.size) return { atlas, resolveMatte };
+  const scopedAtlas: PartAtlas = {
     ...atlas,
     getExactMatteWriteScope(expr, exclude) {
-      const alpha = recolorCoverage.get(JSON.stringify([expr, exclude]));
+      const alpha = capturedScopeCoverage.get(JSON.stringify([expr, exclude]));
       if (!alpha) return exactMatteScope(expr, atlas, exclude);
       return (grid, roi, output) => projectWriteScope(alpha, workingSize,
         output ?? (grid === 'working' ? workingSize : nativeSize), roi);
     },
   };
-  return { atlas: recolorAtlas, resolveMatte };
+  return { atlas: scopedAtlas, resolveMatte };
 }
 
 function expandRoiToFull(width: number, height: number, roi: PixelRect, alpha: Uint8Array): Uint8Array {
@@ -627,79 +659,87 @@ export async function replayFrozenCase(input: {
       });
 
   const forcedRankPicks: Record<string, string> = {};
-  const resolveLayerList = async (layers: readonly Layer[]): Promise<Layer[]> => {
-    const resolvedLayers: Layer[] = [];
-    for (const layer of layers) {
-      if (!isRemovalPatchLayer(layer)) {
-        resolvedLayers.push(layer);
-        continue;
-      }
-      const capturedMatte = mattesByLayerId.get(layer.id)?.resolved;
-      const pick = [...rankPicks].reverse().find(entry => entry.layerId === layer.id || entry.layerId === null);
-      if (ranking === 'captured' && pick?.winnerSourceKind) {
-        forcedRankPicks[layer.id] = pick.winnerSourceKind;
-        resolvedLayers.push({ ...layer, source: sourceFromKind(pick.winnerSourceKind, layer.source) });
-        continue;
-      }
-      if (capturedMatte && capturedMatte.roi.width > 0 && capturedMatte.roi.height > 0 && worker.runLayerSource) {
-        const proposals = proposeLayerCandidates(layer, {
-          inpaintDonorAvailable: true,
-          inpaintLamaAvailable: true,
-          markRemovalAvailable: true,
-        });
-        const competition = await runLayerCompetition({
-          layer,
-          intent: program.intent.find(item => item.layerId === layer.id)?.say ?? record.prompt,
-          baseRaster: workingSource,
-          matte: capturedMatte,
-          runSource,
-          proposals,
-          sharePreviews: false,
-          signal,
-          ...(ranking === 'captured' && pick
-            ? {
-                rankCandidates: async req => {
-                  const chosen = req.candidates.find(c => c.label === pick.winner)?.label ?? req.candidates[0]!.label;
-                  return {
-                    winner: chosen,
-                    ranking: [chosen, ...req.candidates.map(c => c.label).filter(label => label !== chosen)],
-                    rejected: [],
-                    reason: `Forced to captured pick ${chosen}.`,
-                    defectBox: null,
-                  };
-                },
-              }
-            : {}),
-        });
-        if (competition) {
-          forcedRankPicks[layer.id] = competition.winner.proposal.sourceKind;
-          resolvedLayers.push({ ...layer, source: competition.winner.proposal.source });
-          continue;
-        }
-      }
-      resolvedLayers.push(layer);
+  const capturedWinners = new Map<string, { layer: Layer; sourceKind: string }>();
+  const resolveLayer = async (layer: Layer, refusedSourceKind?: string): Promise<Layer> => {
+    if (!isRemovalPatchLayer(layer)) return layer;
+    const capturedMatte = mattesByLayerId.get(layer.id)?.resolved;
+    const pick = [...rankPicks].reverse().find(entry => entry.layerId === layer.id || entry.layerId === null);
+    if (!refusedSourceKind && ranking === 'captured' && pick?.winnerSourceKind) {
+      forcedRankPicks[layer.id] = pick.winnerSourceKind;
+      capturedWinners.set(layer.id, { layer, sourceKind: pick.winnerSourceKind });
+      return { ...layer, source: sourceFromKind(pick.winnerSourceKind, layer.source) };
     }
-    return resolvedLayers;
+    if (!capturedMatte?.roi.width || !capturedMatte.roi.height || !worker.runLayerSource) return layer;
+    const proposals = proposeLayerCandidates(layer, {
+      inpaintDonorAvailable: true,
+      inpaintLamaAvailable: true,
+      markRemovalAvailable: true,
+      ...(refusedSourceKind ? { refusedSourceKinds: new Set([refusedSourceKind]) } : {}),
+    });
+    const replayRank = ranking === 'captured' && refusedSourceKind && pick ? pick : undefined;
+    const competition = await runLayerCompetition({
+      layer,
+      intent: program.intent.find(item => item.layerId === layer.id)?.say ?? record.prompt,
+      baseRaster: workingSource,
+      matte: capturedMatte,
+      runSource,
+      proposals,
+      sharePreviews: Boolean(replayRank),
+      signal,
+      ...(replayRank ? {
+        rankCandidates: async req => {
+          const preferred = replayRank.ranking
+            .map(label => req.candidates.find(c => c.sourceKind === replayRank.candidateSourceKinds[label]))
+            .find(candidate => candidate !== undefined);
+          const winner = preferred?.label ?? req.candidates[0]!.label;
+          return {
+            winner,
+            ranking: [winner, ...req.candidates.map(c => c.label).filter(label => label !== winner)],
+            rejected: [],
+            reason: 'Used the captured ranking of available sources.',
+            defectBox: null,
+          };
+        },
+      } : {}),
+    });
+    if (!competition) return layer;
+    forcedRankPicks[layer.id] = competition.winner.proposal.sourceKind;
+    return { ...layer, source: competition.winner.proposal.source };
+  };
+  const resolveLayerList = async (layers: readonly Layer[]): Promise<Layer[]> => {
+    const resolved: Layer[] = [];
+    for (const layer of layers) resolved.push(await resolveLayer(layer));
+    return resolved;
   };
 
-  const replayedProgram: LayerProgram = {
+  let replayedProgram: LayerProgram = {
     ...program,
     pre: await resolveLayerList(program.pre),
     post: await resolveLayerList(program.post),
   };
-
-  const execution = await executeLayerProgram({
-    program: replayedProgram,
-    recolorGoal: () => record.prompt,
-    atlas,
-    target: 'preview',
-    workingSource,
-    nativeSource,
-    cache: createLayerRenderCache(),
-    resolveMatte,
-    runSource,
-    signal,
-  });
+  const cache = createLayerRenderCache();
+  let execution: Awaited<ReturnType<typeof executeLayerProgram>>;
+  for (;;) {
+    try {
+      execution = await executeLayerProgram({
+        program: replayedProgram, recolorGoal: () => record.prompt, atlas, target: 'preview',
+        workingSource, nativeSource, cache, resolveMatte, runSource, signal,
+      });
+      break;
+    } catch (error) {
+      if (!(error instanceof LayerSourceRefusedError)) throw error;
+      const captured = capturedWinners.get(error.layerId);
+      if (!captured) throw error;
+      capturedWinners.delete(error.layerId);
+      delete forcedRankPicks[error.layerId];
+      // Use the refusal from the actual stage and matte. Probing a working crop can
+      // disagree with the native ROI or a raster already edited by a previous layer.
+      const fallback = await resolveLayer(captured.layer, captured.sourceKind);
+      if (forcedRankPicks[error.layerId] === undefined) throw error;
+      const replace = (layer: Layer) => layer.id === error.layerId ? fallback : layer;
+      replayedProgram = { ...replayedProgram, pre: replayedProgram.pre.map(replace), post: replayedProgram.post.map(replace) };
+    }
+  }
 
   const nativeResult = await applyNativeKeepFromExecution(nativeSource, execution);
   const sha256 = rehearsalRasterDigest(nativeResult);
