@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "ad71e6f866944d1361327dca3669dae089c30b0b",
-  "editorRevision": "ad71e6f866944d1361327dca3669dae089c30b0b",
+  "qualifiedBase": "b8cef4c49cdeaaa6ffeaa431e5c916dcf520dd99",
+  "editorRevision": "b8cef4c49cdeaaa6ffeaa431e5c916dcf520dd99",
   "files": [
     {
       "path": "index.html",
@@ -5621,8 +5621,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/logoPlacement.ts",
-      "sha256": "b402a6c7caa9e58b73e1325a32be9a19ccc79946da32df0aebc9fa9e6b327d6b",
-      "bytes": 69513
+      "sha256": "fff1b4462a01ac91fa348ed75ad5ae2614011eb77a27c317ad0db0172e211e4b",
+      "bytes": 71896
     },
     {
       "path": "src/lib/automation/generalImage/logoPlacementCopy.ts",
@@ -5746,7 +5746,7 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "80a34bffedfa2ce078f67d64d35b9e892eb670c7db33627de8df4cc8b19e2ccc",
+      "sha256": "a3f457f7edd07af527b0d42d16d042f716828aa1a905eac7f8c827436f8a2c14",
       "bytes": 14527
     },
     {
@@ -5756,8 +5756,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalFraming.ts",
-      "sha256": "d9463df62e268ae406c4d29921fadabbf67e8e76569ed0deb198c082882b5073",
-      "bytes": 24016
+      "sha256": "c4bff94cbee919362a0e9a8e945df574390fa90435603d4490a2c65c019d9145",
+      "bytes": 24732
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalMarginTextTestFixtures.ts",
