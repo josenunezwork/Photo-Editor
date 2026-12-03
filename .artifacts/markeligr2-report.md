@@ -1,4 +1,4 @@
-BLOCKED — offline gate passed; default-route live check and native 1:1 live verdicts pending.
+BLOCKED — resolver correction passes the offline gate; live union delivery and photographic quality are not qualified.
 
 ## Pre-mortem
 
@@ -93,3 +93,31 @@ The inherited launcher omitted `--set hard`; adding it selects the three explici
 The corrected offline preflight completed C06, C07 and C10, all three ready, with 0 model calls, $0 settled and $0 held; its managed worker stopped normally. Those mock outputs prove harness readiness only and supply no live routing or photographic-quality evidence. The exact live argument parser also passes with ready-worker enforcement enabled. The failed preflight with the occupied-pool conflict and the successful retry are both retained.
 
 The product implementation and all 60-program safety/identity evidence remain unchanged. The capped live check is being resubmitted through the bench scheduler using the existing allowance; READY and native live verdicts remain pending. Updated evidence is archived under `/Users/josenunez/.gimpshop-tools/paid-receipts/markeligr2/retry-preflight/`.
+
+## Final live result and 1:1 verdicts
+
+Job `413186df4f074248b8988fd630bc46b8` completed with exit 0 on `461c711e7`, using the default Codex CLI / Sol planner and OpenAI image route. All three tasks delivered local partial drafts. C06 dispatched 0 paid calls, C07 dispatched 1, and C10 dispatched 0. Total settled cost is **$0.033357**, with **$0 held**, below the **$1.00 cap**. The evaluator was configured with the unchanged $0.50 image hold; the actual bounded surgical call reserved $0.15 and settled $0.033357.
+
+The C07 attempt is `source:generative:surgical-repair` on `remove-available`, requesting a 395 × 106 repair. It is not a union clean-plate dispatch. The provider result was rejected as `misaligned-candidate` (“The result did not line up with your photo.”), and the prior local draft remained selected. There are **0 paid union clean-plate dispatches and 0 accepted paid images**. The error/usage/charge receipt is retained; the evaluator did not retain the rejected provider raster, so its appearance cannot be inspected or archived retroactively. No second paid run is justified by this deterministic receipt failure without a separate repair.
+
+At native 1:1 resolution, comparing the same source and final regions without resampling:
+
+| Case | Paid calls | Final visual verdict |
+| --- | ---: | --- |
+| C06 | 0 | **Reject.** White letter-shaped cutouts, pink fringes and gray drop shadows remain. Cabinet trim and the mail-slot surround are roughened. |
+| C07 | 1, rejected | **Reject.** “Available” remains readable as an outline. Tag 3 is readable but mottled at its edges; the lock, cavity and seams are roughened. The photo has tags 1–4 and 1P, not a tag 7. |
+| C10 | 0 | **Reject.** “Colors” and its shadow remain. Tags 3 and 7 remain identifiable, but the source's readable 9 and 10 labels become broken or lost, with repeated lock/label fragments and wavy seams. |
+
+Measured on every source/final pair: **0 changed bytes in the 247 × 64 protected corner-wordmark region**, **0 changed pixels outside the saved matte union**, and **0 changed pixels outside the evaluation target boxes**. Each final result hashes exactly to its saved `candidate-2`. These scope checks pass while detail within the allowed area fails visually; a green scope/delivery check is not a photographic-quality verdict.
+
+The live C10 planner used three `mark-stroke` queries, not the saved `find` query `door-seams`. The fresh live result therefore does not invalidate the deterministic C10 r1 resolver correction, and this unmatched live run cannot attribute its local-rendering defects to that correction. Conversely, it does not demonstrate a successful use of the newly eligible union path. All 54 saved identity programs still prove zero incremental changes on their pinned inputs.
+
+The harness recorded programmatic Keep as `invalid` and then `published` through its explicit human-mode fallback (`scripts/engine-eval/run.ts:2809`). This is harness publication evidence, not a real user's Keep/Undo interaction or automatic acceptance. The detailed receipt does not hide that distinction.
+
+## Final handoff
+
+Implementation: `611800da2`; complete offline receipt: `edb355974`; launcher failure/preflight receipt: `461c711e7`. This final report records the completed live evidence. No production code changed after `611800da2`, so the prior typechecks, unit/policy tests, mutation proof and 60-program offline gate remain the implementation's checks; no unrelated suite was rerun for a receipt-only update.
+
+**Undone and why:** successful default-route union clean-plate delivery and its quality bar remain unqualified. The only paid result was rejected before delivery; all three retained local drafts fail visual acceptance. Repairing registration/response retention and the local removal/detail defects is separate work beyond this one resolver correction. The remaining budget is not spent to repeat an unresolved failure. Fresh held-out, 12 MP photographic proof, matched live A/B and real-browser live Keep/Undo remain unverified. No statistical quality improvement is claimed.
+
+Numeric final review is archived at `/Users/josenunez/.gimpshop-tools/paid-receipts/markeligr2/final-live/live-review/verdict.json`; sources, results, candidates, masks, native comparison crops, provider error/usage receipts and worker reservation records are retained alongside it. No photo-derived artifact is committed. All lane-started workers and browser/server processes are stopped; nothing was pushed.

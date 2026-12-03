@@ -1,6 +1,6 @@
 {
   "verdict": "blocked",
-  "reason": "Offline safety gate passed. First live submission failed argument parsing with zero dispatches; corrected launcher passed offline preflight and awaits a live retry.",
+  "reason": "Resolver correction passes the full offline gate. Live check delivered 0/3 visually acceptable drafts; the one paid surgical repair was rejected for misalignment, and the union clean-plate path did not dispatch.",
   "lane": "markeligr2",
   "baseline": "18f34927cce1c69b42415b48d9c801be45d25ac5",
   "continuationBaseline": "3f6b60b73",
@@ -6395,8 +6395,8 @@
   },
   "live": {
     "submitted": true,
-    "paidDispatches": 0,
-    "settledMicros": 0,
+    "paidDispatches": 1,
+    "settledMicros": 33357,
     "authorizedCapMicros": 1000000,
     "defaultRouteQualified": false,
     "confidenceInterval90": null,
@@ -6415,6 +6415,16 @@
         "settledMicros": 0,
         "heldMicros": 0,
         "providerOutputs": 0
+      },
+      {
+        "jobId": "413186df4f074248b8988fd630bc46b8",
+        "sourceCommit": "461c711e782a36e02b6057a91768f26bdc8dc037",
+        "exit": 0,
+        "paidDispatches": 1,
+        "settledMicros": 33357,
+        "heldMicros": 0,
+        "failure": "misaligned-candidate: The result did not line up with your photo.",
+        "stage": "provider image rejected; local partial drafts retained"
       }
     ],
     "launcherCorrections": [
@@ -6430,6 +6440,199 @@
       "heldMicros": 0,
       "exit": 0,
       "qualityEvidence": false
+    },
+    "heldMicros": 0,
+    "completed": true,
+    "visualAccepted": 0,
+    "visualTotal": 3,
+    "paidUnionCleanPlateDispatches": 0,
+    "paidAccepted": 0,
+    "final": {
+      "jobId": "413186df4f074248b8988fd630bc46b8",
+      "exit": 0,
+      "sourceCommit": "461c711e782a36e02b6057a91768f26bdc8dc037",
+      "defaultRoute": true,
+      "planner": "codex-cli/gpt-6.2-sol",
+      "imageService": "openai/gpt-image-2.6-sunburst",
+      "capMicros": 1000000,
+      "settledMicros": 33357,
+      "heldMicros": 0,
+      "paidDispatches": 1,
+      "paidUnionCleanPlateDispatches": 0,
+      "paidAccepted": 0,
+      "paidFailure": "misaligned-candidate: The result did not line up with your photo.",
+      "paidActualReservationMicros": 150000,
+      "configuredImageHoldMicros": 500000,
+      "visualAccepted": 0,
+      "visualTotal": 3,
+      "rows": [
+        {
+          "caseId": "C06",
+          "runKey": "C06-7057d29c76aa2d5d__r1",
+          "sourceSize": [
+            1000,
+            1000
+          ],
+          "resultSize": [
+            1000,
+            1000
+          ],
+          "sourceSha256": "17a69cf23342a840f548eaf6272044f95e5e244cfd55474aabcb308dfa779b6b",
+          "resultSha256": "afb1ea6a016a224083b316abc6a6ab29bd75f9dee4fe9022698b008a24c255cc",
+          "matchingCandidates": [
+            "candidate-2"
+          ],
+          "cornerChecks": [
+            {
+              "label": "mailboxes-wordmark",
+              "box": {
+                "label": "mailboxes-wordmark",
+                "x": 738,
+                "y": 917,
+                "width": 247,
+                "height": 64
+              },
+              "changedPixels": 0,
+              "changedBytes": 0
+            }
+          ],
+          "totalChangedPixels": 100473,
+          "outsideSavedMatteUnionPixels": 0,
+          "outsideEvaluationBoxesPixels": 0,
+          "paidDispatches": 0,
+          "settledMicros": 0,
+          "heldMicros": 0,
+          "paidAttempts": [],
+          "imageErrors": [],
+          "finalPhase": "partial",
+          "layerProgramKeep": "published",
+          "programmaticKeep": "invalid",
+          "nativeComparison": "/Users/josenunez/.gimpshop-tools/paid-receipts/markeligr2/final-live/live-review/C06-source-left-result-right.png",
+          "nativeComparisonBox": {
+            "x": 400,
+            "y": 250,
+            "width": 300,
+            "height": 410
+          },
+          "accepted": false,
+          "verdict": "White letter-shaped cutouts, pink fringes and gray shadows remain; cabinet trim and slot surround are roughened."
+        },
+        {
+          "caseId": "C07",
+          "runKey": "C07-1a0474919b9f4e86__r1",
+          "sourceSize": [
+            1000,
+            1000
+          ],
+          "resultSize": [
+            1000,
+            1000
+          ],
+          "sourceSha256": "a6fa41441d2609fe34db1db982e2318d9ed9e7924c8af954628b1b1eaf18e340",
+          "resultSha256": "5722b2980633010e0a524fe28e25680120021bf2a92f54336364c37d0014c50d",
+          "matchingCandidates": [
+            "candidate-2"
+          ],
+          "cornerChecks": [
+            {
+              "label": "mailboxes-wordmark",
+              "box": {
+                "label": "mailboxes-wordmark",
+                "x": 738,
+                "y": 917,
+                "width": 247,
+                "height": 64
+              },
+              "changedPixels": 0,
+              "changedBytes": 0
+            }
+          ],
+          "totalChangedPixels": 63156,
+          "outsideSavedMatteUnionPixels": 0,
+          "outsideEvaluationBoxesPixels": 0,
+          "paidDispatches": 1,
+          "settledMicros": 33357,
+          "heldMicros": 0,
+          "paidAttempts": [
+            {
+              "attemptId": "att-2",
+              "layerId": "remove-available",
+              "rung": "source:generative:surgical-repair",
+              "sourceKind": "source:generative",
+              "outcome": "superseded"
+            }
+          ],
+          "imageErrors": [
+            "The result did not line up with your photo."
+          ],
+          "finalPhase": "partial",
+          "layerProgramKeep": "published",
+          "programmaticKeep": "invalid",
+          "nativeComparison": "/Users/josenunez/.gimpshop-tools/paid-receipts/markeligr2/final-live/live-review/C07-source-left-result-right.png",
+          "nativeComparisonBox": {
+            "x": 495,
+            "y": 240,
+            "width": 150,
+            "height": 255
+          },
+          "accepted": false,
+          "verdict": "Available remains legible as an outline. Tag 3 is readable but has broken/mottled edges; cavity, lock and seams are roughened. This photo has tags 1\u20134 and 1P, not tag 7."
+        },
+        {
+          "caseId": "C10",
+          "runKey": "C10-4253b553219d30fa__r1",
+          "sourceSize": [
+            1000,
+            1000
+          ],
+          "resultSize": [
+            1000,
+            1000
+          ],
+          "sourceSha256": "a80ee0203da8db581651a43105cf2a60473c2e321a3a52c110c3f88b16b14eb6",
+          "resultSha256": "697e487a189ece26e122a06eaa778e48482c1a72f57d5bc3fb9c0aa868ff40e7",
+          "matchingCandidates": [
+            "candidate-2"
+          ],
+          "cornerChecks": [
+            {
+              "label": "mailboxes-wordmark",
+              "box": {
+                "label": "mailboxes-wordmark",
+                "x": 738,
+                "y": 917,
+                "width": 247,
+                "height": 64
+              },
+              "changedPixels": 0,
+              "changedBytes": 0
+            }
+          ],
+          "totalChangedPixels": 46830,
+          "outsideSavedMatteUnionPixels": 0,
+          "outsideEvaluationBoxesPixels": 0,
+          "paidDispatches": 0,
+          "settledMicros": 0,
+          "heldMicros": 0,
+          "paidAttempts": [],
+          "imageErrors": [],
+          "finalPhase": "partial",
+          "layerProgramKeep": "published",
+          "programmaticKeep": "invalid",
+          "nativeComparison": "/Users/josenunez/.gimpshop-tools/paid-receipts/markeligr2/final-live/live-review/C10-source-left-result-right.png",
+          "nativeComparisonBox": {
+            "x": 435,
+            "y": 145,
+            "width": 180,
+            "height": 455
+          },
+          "accepted": false,
+          "verdict": "Colors and its shadow remain. Tags 3 and 7 are still identifiable, but labels 9 and 10 are broken or lost with repeated lock/label fragments and wavy seams."
+        }
+      ],
+      "rawProviderImageAvailable": false,
+      "rawProviderImageLimitation": "The evaluator retained the charged error receipt but no returned provider raster after registration rejection. No native visual judgement of that rejected image is claimed.",
+      "statistics": "No rubric win/loss, 90% interval or detectable-difference claim from this three-photo check."
     }
   },
   "visual": {
@@ -6460,12 +6663,176 @@
       "text": "Skip to canvas\nSkip to tools\nSkip to panels\nGIMPshop Web\nFile\nEdit\nImage\nLayer\nSelect\nFilter\nView\nWindow\nHelp\nAsk\nEssentials\nSearch Commands\nCmd+K\nMove\nAuto-select\nOff\nLayer\nGroup\nPosition\nX\nY\n1000 \u00d7 1000 px\n\nUp and Down or Home and End explore tools. Enter or Space chooses a tool. Escape returns to the canvas.\n\nProjects\nsource\n7.6 MB retained\n\nWhen rulers and guides are visible, drag from the top ruler for a horizontal guide or the left ruler for a vertical guide. Use the Move tool to drag an existing guide. Focus a guide to nudge it with arrow keys, hold Shift to move 10 pixels, or press Delete to remove it. Hold Alt while moving a layer to bypass guide snapping.\n\n%\n100%\nGuides\u2026\nNo unsaved changes\nHINT\nDrag the layer, or use Arrows to nudge and Shift+Arrows for 10 px.\nTool hint: Drag the layer, or use Arrows to nudge and Shift+Arrows for 10 px.\nJobs",
       "canvases": 4,
       "completed": true
-    }
+    },
+    "liveNativeVerdicts": [
+      {
+        "caseId": "C06",
+        "runKey": "C06-7057d29c76aa2d5d__r1",
+        "sourceSize": [
+          1000,
+          1000
+        ],
+        "resultSize": [
+          1000,
+          1000
+        ],
+        "sourceSha256": "17a69cf23342a840f548eaf6272044f95e5e244cfd55474aabcb308dfa779b6b",
+        "resultSha256": "afb1ea6a016a224083b316abc6a6ab29bd75f9dee4fe9022698b008a24c255cc",
+        "matchingCandidates": [
+          "candidate-2"
+        ],
+        "cornerChecks": [
+          {
+            "label": "mailboxes-wordmark",
+            "box": {
+              "label": "mailboxes-wordmark",
+              "x": 738,
+              "y": 917,
+              "width": 247,
+              "height": 64
+            },
+            "changedPixels": 0,
+            "changedBytes": 0
+          }
+        ],
+        "totalChangedPixels": 100473,
+        "outsideSavedMatteUnionPixels": 0,
+        "outsideEvaluationBoxesPixels": 0,
+        "paidDispatches": 0,
+        "settledMicros": 0,
+        "heldMicros": 0,
+        "paidAttempts": [],
+        "imageErrors": [],
+        "finalPhase": "partial",
+        "layerProgramKeep": "published",
+        "programmaticKeep": "invalid",
+        "nativeComparison": "/Users/josenunez/.gimpshop-tools/paid-receipts/markeligr2/final-live/live-review/C06-source-left-result-right.png",
+        "nativeComparisonBox": {
+          "x": 400,
+          "y": 250,
+          "width": 300,
+          "height": 410
+        },
+        "accepted": false,
+        "verdict": "White letter-shaped cutouts, pink fringes and gray shadows remain; cabinet trim and slot surround are roughened."
+      },
+      {
+        "caseId": "C07",
+        "runKey": "C07-1a0474919b9f4e86__r1",
+        "sourceSize": [
+          1000,
+          1000
+        ],
+        "resultSize": [
+          1000,
+          1000
+        ],
+        "sourceSha256": "a6fa41441d2609fe34db1db982e2318d9ed9e7924c8af954628b1b1eaf18e340",
+        "resultSha256": "5722b2980633010e0a524fe28e25680120021bf2a92f54336364c37d0014c50d",
+        "matchingCandidates": [
+          "candidate-2"
+        ],
+        "cornerChecks": [
+          {
+            "label": "mailboxes-wordmark",
+            "box": {
+              "label": "mailboxes-wordmark",
+              "x": 738,
+              "y": 917,
+              "width": 247,
+              "height": 64
+            },
+            "changedPixels": 0,
+            "changedBytes": 0
+          }
+        ],
+        "totalChangedPixels": 63156,
+        "outsideSavedMatteUnionPixels": 0,
+        "outsideEvaluationBoxesPixels": 0,
+        "paidDispatches": 1,
+        "settledMicros": 33357,
+        "heldMicros": 0,
+        "paidAttempts": [
+          {
+            "attemptId": "att-2",
+            "layerId": "remove-available",
+            "rung": "source:generative:surgical-repair",
+            "sourceKind": "source:generative",
+            "outcome": "superseded"
+          }
+        ],
+        "imageErrors": [
+          "The result did not line up with your photo."
+        ],
+        "finalPhase": "partial",
+        "layerProgramKeep": "published",
+        "programmaticKeep": "invalid",
+        "nativeComparison": "/Users/josenunez/.gimpshop-tools/paid-receipts/markeligr2/final-live/live-review/C07-source-left-result-right.png",
+        "nativeComparisonBox": {
+          "x": 495,
+          "y": 240,
+          "width": 150,
+          "height": 255
+        },
+        "accepted": false,
+        "verdict": "Available remains legible as an outline. Tag 3 is readable but has broken/mottled edges; cavity, lock and seams are roughened. This photo has tags 1\u20134 and 1P, not tag 7."
+      },
+      {
+        "caseId": "C10",
+        "runKey": "C10-4253b553219d30fa__r1",
+        "sourceSize": [
+          1000,
+          1000
+        ],
+        "resultSize": [
+          1000,
+          1000
+        ],
+        "sourceSha256": "a80ee0203da8db581651a43105cf2a60473c2e321a3a52c110c3f88b16b14eb6",
+        "resultSha256": "697e487a189ece26e122a06eaa778e48482c1a72f57d5bc3fb9c0aa868ff40e7",
+        "matchingCandidates": [
+          "candidate-2"
+        ],
+        "cornerChecks": [
+          {
+            "label": "mailboxes-wordmark",
+            "box": {
+              "label": "mailboxes-wordmark",
+              "x": 738,
+              "y": 917,
+              "width": 247,
+              "height": 64
+            },
+            "changedPixels": 0,
+            "changedBytes": 0
+          }
+        ],
+        "totalChangedPixels": 46830,
+        "outsideSavedMatteUnionPixels": 0,
+        "outsideEvaluationBoxesPixels": 0,
+        "paidDispatches": 0,
+        "settledMicros": 0,
+        "heldMicros": 0,
+        "paidAttempts": [],
+        "imageErrors": [],
+        "finalPhase": "partial",
+        "layerProgramKeep": "published",
+        "programmaticKeep": "invalid",
+        "nativeComparison": "/Users/josenunez/.gimpshop-tools/paid-receipts/markeligr2/final-live/live-review/C10-source-left-result-right.png",
+        "nativeComparisonBox": {
+          "x": 435,
+          "y": 145,
+          "width": 180,
+          "height": 455
+        },
+        "accepted": false,
+        "verdict": "Colors and its shadow remain. Tags 3 and 7 are still identifiable, but labels 9 and 10 are broken or lost with repeated lock/label fragments and wavy seams."
+      }
+    ]
   },
   "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/markeligr2/offline-611800da2",
   "specRepairNeeded": "External plan section 5 Gate 1: permit only C10 r1 matte-unconfirmed count 1 to 0 and dependent layers skipped after its false seam resolution is corrected. All 54 identity programs remain unchanged. Not edited outside assigned worktree.",
   "notRun": [
-    "paid live check pending scheduler",
     "fresh held-out qualification",
     "12 MP photograph check",
     "live Ask Keep/Undo",
@@ -6473,6 +6840,10 @@
     "lint",
     "pins",
     "full gate",
-    "fixture-enumerating method suites"
-  ]
+    "fixture-enumerating method suites",
+    "successful paid union clean-plate delivery",
+    "native inspection of rejected provider raster (not retained by evaluator)",
+    "matched live baseline A/B"
+  ],
+  "archiveFinal": "/Users/josenunez/.gimpshop-tools/paid-receipts/markeligr2/final-live"
 }
