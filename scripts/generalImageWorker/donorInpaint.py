@@ -26,6 +26,7 @@ _MAX_CONSENSUS_DONORS = 3
 _CONSENSUS_SCORE_RATIO = 1.12
 _MAX_ACCEPT_RING_MAE = 18.0
 _MAX_ACCEPT_RING_GRAD = 12.0
+_SINGLE_DONOR_FIXTURE_MIN_MAE = 8.5
 
 
 def _fft_correlate_f32(
@@ -1177,10 +1178,13 @@ def _try_rectified_donor(
         n_consensus = len(use_peers)
         crop_ys, crop_xs = np.mgrid[cy0:cy1, cx0:cx1]
         stack = []
+        first_coords = None
         for _, _, _, pdv, pdu in use_peers:
-            c_vals, c_use, _, _ = _sample_homography_shift(
+            c_vals, c_use, c_sy, c_sx = _sample_homography_shift(
                 rgb_f, invalid_bool, best_h, best_h_inv, crop_ys.ravel(), crop_xs.ravel(), pdv, pdu
             )
+            if n_consensus < 3:
+                first_coords = (c_sy.reshape(mask_crop.shape), c_sx.reshape(mask_crop.shape))
             d_crop = target_crop.copy().reshape(-1, 3)
             d_crop[c_use] = c_vals
             c_ok = np.zeros(mask_crop.size, dtype=bool)
@@ -1199,6 +1203,14 @@ def _try_rectified_donor(
             donor_crop = np.median(np.stack(aligned, axis=0), axis=0)
         else:
             donor_crop = stack[0]
+        if n_consensus < 3 and rgb_mae > _SINGLE_DONOR_FIXTURE_MIN_MAE and first_coords is not None:
+            coords = [np.clip(first_coords[0], 0.0, h - 1.0), np.clip(first_coords[1], 0.0, w - 1.0)]
+            if _donor_crop_fixture_violation(
+                donor_crop, ndimage.map_coordinates(gx_f, coords, order=1, mode="nearest"),
+                ndimage.map_coordinates(gy_f, coords, order=1, mode="nearest"),
+                gx_f[cy0:cy1, cx0:cx1], gy_f[cy0:cy1, cx0:cx1], mask_crop, ring_crop_bool,
+            ):
+                return None
         boundary_valid = clean_crop
 
     blended_crop = _harmonic_illumination_transfer(
@@ -1250,6 +1262,82 @@ def _donor_interior_penalty(
     ex_q = max(0.0, float(np.percentile(iq, 95)) - max(q_p75 * 3.0, q_p75 + 6.0))
     tail_q = max(0.0, float(np.percentile(iq, 99)) - max(q_p75 * 4.0, q_p75 + 10.0))
     return 2.5 * ex_q + 0.7 * tail_q
+
+
+def _donor_crop_fixture_violation(
+    donor_crop: np.ndarray,
+    dgx_crop: np.ndarray,
+    dgy_crop: np.ndarray,
+    tgx_crop: np.ndarray,
+    tgy_crop: np.ndarray,
+    mask_crop: np.ndarray,
+    ring_crop: np.ndarray,
+) -> bool:
+    """Reject compact donor detail without matching edge continuation at the target boundary."""
+    my, mx = np.nonzero(mask_crop)
+    ry, rx = np.nonzero(ring_crop & ~mask_crop)
+    if my.size < 12 or ry.size < 8:
+        return False
+    plane = _fit_illumination_plane(ry, rx, donor_crop[ry, rx], my, mx)
+    deviation = np.zeros(mask_crop.shape, dtype=np.float64)
+    deviation[my, mx] = np.max(np.abs(donor_crop[my, mx] - plane), axis=1)
+    mgx = ndimage.uniform_filter(np.abs(dgx_crop), size=3)
+    mgy = ndimage.uniform_filter(np.abs(dgy_crop), size=3)
+    islands = mask_crop & (deviation >= 28.0) & (mgx >= 8.0) & (mgy >= 8.0)
+    near_ring = ring_crop & ~mask_crop & ndimage.binary_dilation(mask_crop, iterations=3)
+    ring_match = near_ring & (
+        ((tgx_crop * dgx_crop > 0.0) & (np.abs(tgx_crop) >= 8.0) & (np.abs(dgx_crop) >= 8.0))
+        | ((tgy_crop * dgy_crop > 0.0) & (np.abs(tgy_crop) >= 8.0) & (np.abs(dgy_crop) >= 8.0))
+    )
+    touch_edge = ndimage.binary_dilation(ring_match, iterations=3) & mask_crop
+    labels, count = ndimage.label(islands, structure=np.ones((3, 3), dtype=bool))
+    for component in range(1, count + 1):
+        cm = labels == component
+        if int(cm.sum()) < 12:
+            continue
+        touching = cm & touch_edge
+        if np.any(touching):
+            cy, cx = np.nonzero(cm)
+            ty, tx = np.nonzero(touching)
+            y_mid = 0.5 * (float(cy.min()) + float(cy.max()))
+            x_mid = 0.5 * (float(cx.min()) + float(cx.max()))
+            two_y = ty.min() < y_mid - 1.0 and ty.max() > y_mid + 1.0 and cy.max() - cy.min() >= 4
+            two_x = tx.min() < x_mid - 1.0 and tx.max() > x_mid + 1.0 and cx.max() - cx.min() >= 4
+            # Boundary contact belongs to this component, not other hardware in the same row or column.
+            if two_y or two_x:
+                continue
+        return True
+    return False
+
+
+def _single_donor_fixture_violation(
+    rgb_f: np.ndarray,
+    gx_f: np.ndarray,
+    gy_f: np.ndarray,
+    mask_bool: np.ndarray,
+    inner_ring: np.ndarray,
+    ys_m: np.ndarray,
+    xs_m: np.ndarray,
+    dy: float,
+    dx: float,
+) -> bool:
+    ry, rx = np.nonzero(inner_ring)
+    if ys_m.size < 12 or ry.size < 8:
+        return False
+    h, w = mask_bool.shape
+    y0, y1 = max(0, min(int(ys_m.min()) - 3, int(ry.min()))), min(h, max(int(ys_m.max()) + 4, int(ry.max()) + 1))
+    x0, x1 = max(0, min(int(xs_m.min()) - 3, int(rx.min()))), min(w, max(int(xs_m.max()) + 4, int(rx.max()) + 1))
+    yy, xx = np.mgrid[y0:y1, x0:x1]
+    sy, sx = yy + dy, xx + dx
+    valid = (sy >= 0.0) & (sy <= h - 1.0) & (sx >= 0.0) & (sx <= w - 1.0)
+    coords = [np.clip(sy, 0.0, h - 1.0), np.clip(sx, 0.0, w - 1.0)]
+    donor = _sample_shifted_rgb(rgb_f, yy.ravel(), xx.ravel(), dy, dx).reshape(y1 - y0, x1 - x0, 3)
+    return _donor_crop_fixture_violation(
+        donor, ndimage.map_coordinates(gx_f, coords, order=1, mode="nearest"),
+        ndimage.map_coordinates(gy_f, coords, order=1, mode="nearest"),
+        gx_f[y0:y1, x0:x1], gy_f[y0:y1, x0:x1], mask_bool[y0:y1, x0:x1],
+        inner_ring[y0:y1, x0:x1] & valid,
+    )
 
 
 def _try_anisotropic_continuation(
@@ -1832,7 +1920,16 @@ def donor_inpaint(
                 )
                 if rect is not None:
                     return rect
-        applied = 1 if (accepted or not require_verified) else 0
+        fixture_violation = (
+            not _shift_only and len(peers) < 3 and rgb_mae > _SINGLE_DONOR_FIXTURE_MIN_MAE
+            and (accepted or not require_verified)
+            and _single_donor_fixture_violation(
+                rgb_f, gx_f, gy_f, mask_bool, inner_ring, ys_m, xs_m, dy_star, dx_star
+            )
+        )
+        if fixture_violation:
+            accepted = False
+        applied = 1 if (accepted or not require_verified) and not fixture_violation else 0
         shifts = [(dy, dx) for _, _, _, _, dy, dx, _ in peers] if len(peers) >= 3 else [(dy_star, dx_star)]
         output = _unchanged_pixels()
         if not _shift_only and applied:

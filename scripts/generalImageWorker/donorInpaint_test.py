@@ -16,7 +16,119 @@ from donorInpaint import (
 )
 
 
+def _fixture_cabinet(noise=9, shadow=25, plain=False):
+    h, w = 280, 150
+    yy, xx = np.mgrid[:h, :w]
+    rng = np.random.default_rng(17)
+    luma = 178 + 0.04 * xx + 0.02 * yy + rng.normal(0, noise, (h, w))
+    # The taller middle panel prevents global periodic consensus from hiding single-donor copying.
+    for i, y in enumerate((10, 52, 94, 136, 190, 232, 274)):
+        luma[y:y + 2, 20:132] = 65
+        if not plain and y + 30 < h:
+            luma[y + 10:y + 20, 48:65] = 40
+            luma[y + 12:y + 18, 50 + 2 * (i % 4):53 + 2 * (i % 4)] = 220
+            luma[(yy - y - 16) ** 2 + (xx - 99) ** 2 < 36] = 45
+    luma[:, 20:23] = 60
+    luma[:, 129:132] = 60
+    truth = np.full((h, w, 4), 255, np.uint8)
+    truth[..., :3] = np.clip(np.rint(luma[..., None]), 0, 255)
+    mask = (yy >= 142) & (yy < 174) & (xx >= 38) & (xx < 116) & ((yy % 12 < 6) | (xx % 29 < 3))
+    marked = truth.copy()
+    shade = ndimage.gaussian_filter(mask.astype(float), 3) * shadow
+    marked[..., :3] = np.clip(marked[..., :3].astype(float) - shade[..., None], 0, 255)
+    marked[mask, :3] = np.rint(0.6 * marked[mask, :3] + 0.4 * np.array([235, 35, 45]))
+    return marked, mask, truth
+
+
 class DonorInpaintTest(unittest.TestCase):
+    def test_refuses_high_mae_single_donor_copying_foreign_door_tag_and_lock(self):
+        marked, mask, _ = _fixture_cabinet()
+        with mock.patch.object(donor_mod, "_single_donor_fixture_violation", return_value=False):
+            unguarded = donor_inpaint(marked, mask, enable_rectification=False)
+        self.assertEqual(unguarded["measurements"]["donorApplied"], 1)
+        self.assertTrue(mask[159, 50])
+        self.assertLess(int(unguarded["pixels"][159, 50, 1]), int(marked[159, 50, 1]) - 30)
+        for verified in (True, False):
+            with self.subTest(require_verified=verified):
+                with mock.patch.object(donor_mod, "_single_donor_fixture_violation", wraps=donor_mod._single_donor_fixture_violation) as guard:
+                    result = donor_inpaint(marked, mask, enable_rectification=False, require_verified=verified)
+                self.assertEqual(guard.call_count, 1)
+                m = result["measurements"]
+                self.assertEqual(m["donorConsensusCount"], 1)
+                self.assertGreater(m["donorRingMae"], 8.5)
+                self.assertEqual(m["donorApplied"], 0, m)
+                self.assertEqual(m["donorVerified"], 0)
+                np.testing.assert_array_equal(result["pixels"], marked)
+
+    def test_allows_high_mae_single_donor_on_plain_panel_without_islands(self):
+        marked, mask, _ = _fixture_cabinet(plain=True)
+        excluded = np.ones(mask.shape, dtype=bool)
+        excluded[100:240] = False
+        result = donor_inpaint(marked, mask, donor_exclusion=excluded, enable_rectification=False)
+        m = result["measurements"]
+        self.assertEqual(m["donorConsensusCount"], 1)
+        self.assertGreater(m["donorRingMae"], 8.5)
+        self.assertEqual(m["donorApplied"], 1, m)
+        self.assertEqual(m["donorVerified"], 1)
+        np.testing.assert_array_equal(result["pixels"][~mask], marked[~mask])
+        np.testing.assert_array_equal(result["pixels"][..., 3], marked[..., 3])
+
+    def test_fixture_predicate_separates_compact_detail_from_continuous_seams(self):
+        mask = np.zeros((80, 180), dtype=bool)
+        mask[20:60, 20:60] = True
+        dist = ndimage.distance_transform_edt(~mask)
+        ring = (dist > 1) & (dist <= 12)
+        ys, xs = np.nonzero(mask)
+        yy, xx = np.mgrid[:80, :180]
+        for kind in ("plain", "speckle", "vertical", "horizontal", "diagonal", "foreign-diagonal", "lock"):
+            with self.subTest(kind=kind):
+                luma = np.full(mask.shape, 180.0, dtype=np.float32)
+                if kind == "speckle":
+                    luma[39:41, 139:141] = 25.0
+                elif kind == "vertical":
+                    luma[:, 39:42] = 25.0
+                    luma[:, 139:142] = 25.0
+                elif kind == "horizontal":
+                    luma[39:42] = 25.0
+                elif kind in ("diagonal", "foreign-diagonal"):
+                    luma[np.abs(xx - 100 - yy) <= 2] = 25.0
+                    if kind == "diagonal":
+                        luma[np.abs(xx - yy) <= 2] = 25.0
+                elif kind == "lock":
+                    luma[(yy - 40) ** 2 + (xx - 140) ** 2 < 64] = 25.0
+                rgb = np.repeat(luma[..., None], 3, axis=2)
+                gx, gy = (ndimage.sobel(luma, axis=a) / 8.0 for a in (1, 0))
+                result = donor_mod._single_donor_fixture_violation(rgb, gx, gy, mask, ring, ys, xs, 0.0, 100.0)
+                self.assertEqual(result, kind in ("lock", "foreign-diagonal"))
+
+    def test_strong_ring_and_consensus_fills_never_call_fixture_predicate(self):
+        with mock.patch.object(donor_mod, "_single_donor_fixture_violation", side_effect=AssertionError("unexpected fixture guard")) as guard:
+            self.test_aligns_three_pixel_seam_across_an_opaque_tag_beside_a_lock()
+            self.test_fractional_consensus_ignores_grounded_rgb_in_its_fill_and_illumination()
+        self.assertEqual(guard.call_count, 0)
+
+    def test_refuses_high_mae_rectified_single_donor_copying_foreign_fixture(self):
+        marked = self._build_perspective_louver_wall(a=-0.00058)
+        rng = np.random.default_rng(23)
+        marked[..., :3] = np.clip(marked[..., :3].astype(float) + rng.normal(0, 8, marked.shape[:2])[..., None], 0, 255)
+        yy, xx = np.mgrid[:marked.shape[0], :marked.shape[1]]
+        marked[(yy - 222) ** 2 + (xx - 143) ** 2 < 64, :3] = 25
+        mask = np.zeros(marked.shape[:2], dtype=bool)
+        mask[192:250, 212:278] = True
+        marked[mask, :3] = (232, 46, 52)
+        with mock.patch.object(donor_mod, "_donor_crop_fixture_violation", return_value=False):
+            unguarded = donor_inpaint(marked, mask)
+        self.assertEqual(unguarded["measurements"]["donorRectified"], 1)
+        self.assertEqual(unguarded["measurements"]["donorConsensusCount"], 1)
+        self.assertGreater(unguarded["measurements"]["donorRingMae"], 8.5)
+        with mock.patch.object(donor_mod, "_donor_crop_fixture_violation", wraps=donor_mod._donor_crop_fixture_violation) as guard:
+            result = donor_inpaint(marked, mask)
+        self.assertEqual(guard.call_count, 1)
+        self.assertEqual(result["measurements"]["donorApplied"], 0, result["measurements"])
+        self.assertEqual(result["measurements"]["donorVerified"], 0)
+        self.assertNotIn("donorRectified", result["measurements"])
+        np.testing.assert_array_equal(result["pixels"], marked)
+
     def test_fractional_donor_rejects_a_single_excluded_tap(self):
         invalid = np.zeros((8, 8), dtype=bool)
         invalid[4, 4] = True

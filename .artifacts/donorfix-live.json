@@ -1,0 +1,511 @@
+{
+  "benchJob": "cd488fbba94b4325a8ef99d6c7be9432",
+  "exit": 0,
+  "evaluatedCommit": "5e3c354c8",
+  "implementationCommit": "aea2da30a",
+  "sourceSha256": "0e9df66bdcd65da70b3532489e0f6888417babf3452c9b3bf9d057b983f172aa",
+  "cases": [
+    {
+      "case": "C06",
+      "planner": "codex-cli",
+      "plannerModel": "gpt-6.2-sol",
+      "critic": "codex-cli",
+      "criticModel": "gpt-6.2-sol",
+      "imageProvider": "openai",
+      "imageModel": "gpt-image-2.6-sunburst",
+      "phase": "partial",
+      "paidImageCalls": 0,
+      "settledImageMicros": 0,
+      "heldImageMicros": 0,
+      "sourceSize": [
+        1000,
+        1000
+      ],
+      "donorSourceSha256": "0e9df66bdcd65da70b3532489e0f6888417babf3452c9b3bf9d057b983f172aa",
+      "totalDonorAttempts": 6,
+      "refusedDonorAttempts": 2,
+      "weakSingleAccepted": 2,
+      "weakSingleAcceptedMeasurements": [
+        {
+          "donorApplied": 1,
+          "donorVerified": 1,
+          "donorRectified": 1,
+          "donorPeriodic": 0,
+          "donorConsensusCount": 1,
+          "donorShiftX": 115.25,
+          "donorShiftY": -59.5,
+          "donorRingMae": 10.016,
+          "donorRingGradMae": 1.302,
+          "donorConfidence": 0.7915
+        },
+        {
+          "donorApplied": 1,
+          "donorVerified": 1,
+          "donorConsensusCount": 1,
+          "donorShiftX": 0.25,
+          "donorShiftY": 126.5,
+          "donorRingMae": 13.088,
+          "donorRingGradMae": 1.869,
+          "donorConfidence": 0.7238
+        }
+      ],
+      "outsideTargetChangedPixels": 0,
+      "firstDraftMs": 36432,
+      "totalMs": 127827,
+      "keepRecorded": "published",
+      "programmaticKeepRecorded": "invalid",
+      "donors": [
+        {
+          "kind": "donor",
+          "roi": {
+            "x": 375,
+            "y": 166,
+            "width": 324,
+            "height": 96
+          },
+          "groundingFile": "2-donor-grounding.png",
+          "workerWriteFile": "2-donor-worker-write.png",
+          "cropFile": null,
+          "outcome": "pixels",
+          "summary": "Reconstructed masked region from an aligned same-photo donor patch.",
+          "measurements": {
+            "donorApplied": 1,
+            "donorVerified": 1,
+            "donorRectified": 1,
+            "donorPeriodic": 0,
+            "donorConsensusCount": 1,
+            "donorShiftX": 115.25,
+            "donorShiftY": -59.5,
+            "donorRingMae": 10.016,
+            "donorRingGradMae": 1.302,
+            "donorConfidence": 0.7915
+          }
+        },
+        {
+          "kind": "donor",
+          "roi": {
+            "x": 226,
+            "y": 287,
+            "width": 631,
+            "height": 122
+          },
+          "groundingFile": "5-donor-grounding.png",
+          "workerWriteFile": "5-donor-worker-write.png",
+          "cropFile": null,
+          "outcome": "pixels",
+          "summary": "Reconstructed masked region from an aligned same-photo donor patch.",
+          "measurements": {
+            "donorApplied": 1,
+            "donorVerified": 1,
+            "donorConsensusCount": 1,
+            "donorShiftX": 0.25,
+            "donorShiftY": 126.5,
+            "donorRingMae": 13.088,
+            "donorRingGradMae": 1.869,
+            "donorConfidence": 0.7238
+          }
+        },
+        {
+          "kind": "donor",
+          "roi": {
+            "x": 281,
+            "y": 413,
+            "width": 516,
+            "height": 104
+          },
+          "groundingFile": "8-donor-grounding.png",
+          "workerWriteFile": "8-donor-worker-write.png",
+          "cropFile": null,
+          "outcome": "refused",
+          "reason": "No verified same-photo donor patch was available for the masked region."
+        },
+        {
+          "kind": "donor",
+          "roi": {
+            "x": 396,
+            "y": 544,
+            "width": 283,
+            "height": 106
+          },
+          "groundingFile": "11-donor-grounding.png",
+          "workerWriteFile": "11-donor-worker-write.png",
+          "cropFile": null,
+          "outcome": "refused",
+          "reason": "No verified same-photo donor patch was available for the masked region."
+        },
+        {
+          "kind": "donor",
+          "roi": {
+            "x": 375,
+            "y": 166,
+            "width": 324,
+            "height": 96
+          },
+          "groundingFile": "24-donor-grounding.png",
+          "workerWriteFile": "24-donor-worker-write.png",
+          "cropFile": null,
+          "outcome": "pixels",
+          "summary": "Reconstructed masked region from an aligned same-photo donor patch.",
+          "measurements": {
+            "donorApplied": 1,
+            "donorVerified": 1,
+            "donorConsensusCount": 1,
+            "donorShiftX": 61.25,
+            "donorShiftY": -68.25,
+            "donorRingMae": 3.775,
+            "donorRingGradMae": 0.558,
+            "donorConfidence": 0.9199
+          }
+        },
+        {
+          "kind": "donor",
+          "roi": {
+            "x": 375,
+            "y": 166,
+            "width": 324,
+            "height": 96
+          },
+          "groundingFile": "29-donor-grounding.png",
+          "workerWriteFile": "29-donor-worker-write.png",
+          "cropFile": null,
+          "outcome": "pixels",
+          "summary": "Reconstructed masked region from an aligned same-photo donor patch.",
+          "measurements": {
+            "donorApplied": 1,
+            "donorVerified": 1,
+            "donorConsensusCount": 1,
+            "donorShiftX": 61.25,
+            "donorShiftY": -68.25,
+            "donorRingMae": 3.775,
+            "donorRingGradMae": 0.558,
+            "donorConfidence": 0.9199
+          }
+        }
+      ]
+    },
+    {
+      "case": "C07",
+      "planner": "codex-cli",
+      "plannerModel": "gpt-6.2-sol",
+      "critic": "codex-cli",
+      "criticModel": "gpt-6.2-sol",
+      "imageProvider": "openai",
+      "imageModel": "gpt-image-2.6-sunburst",
+      "phase": "partial",
+      "paidImageCalls": 0,
+      "settledImageMicros": 0,
+      "heldImageMicros": 0,
+      "sourceSize": [
+        1000,
+        1000
+      ],
+      "donorSourceSha256": "0e9df66bdcd65da70b3532489e0f6888417babf3452c9b3bf9d057b983f172aa",
+      "totalDonorAttempts": 3,
+      "refusedDonorAttempts": 1,
+      "weakSingleAccepted": 1,
+      "weakSingleAcceptedMeasurements": [
+        {
+          "donorApplied": 1,
+          "donorVerified": 1,
+          "donorConsensusCount": 1,
+          "donorShiftX": 0.5,
+          "donorShiftY": -262.25,
+          "donorRingMae": 16.419,
+          "donorRingGradMae": 1.83,
+          "donorConfidence": 0.6652
+        }
+      ],
+      "outsideTargetChangedPixels": 0,
+      "firstDraftMs": 20737,
+      "totalMs": 59498,
+      "keepRecorded": "published",
+      "programmaticKeepRecorded": "invalid",
+      "donors": [
+        {
+          "kind": "donor",
+          "roi": {
+            "x": 343,
+            "y": 228,
+            "width": 327,
+            "height": 117
+          },
+          "groundingFile": "2-donor-grounding.png",
+          "workerWriteFile": "2-donor-worker-write.png",
+          "cropFile": null,
+          "outcome": "pixels",
+          "summary": "Reconstructed masked region from an aligned same-photo donor patch.",
+          "measurements": {
+            "donorApplied": 1,
+            "donorVerified": 1,
+            "donorConsensusCount": 1,
+            "donorShiftX": 0,
+            "donorShiftY": 7,
+            "donorRingMae": 7.857,
+            "donorRingGradMae": 2.17,
+            "donorConfidence": 0.8104
+          }
+        },
+        {
+          "kind": "donor",
+          "roi": {
+            "x": 361,
+            "y": 354,
+            "width": 296,
+            "height": 115
+          },
+          "groundingFile": "7-donor-grounding.png",
+          "workerWriteFile": "7-donor-worker-write.png",
+          "cropFile": null,
+          "outcome": "refused",
+          "reason": "No verified same-photo donor patch was available for the masked region."
+        },
+        {
+          "kind": "donor",
+          "roi": {
+            "x": 292,
+            "y": 479,
+            "width": 417,
+            "height": 118
+          },
+          "groundingFile": "10-donor-grounding.png",
+          "workerWriteFile": "10-donor-worker-write.png",
+          "cropFile": null,
+          "outcome": "pixels",
+          "summary": "Reconstructed masked region from an aligned same-photo donor patch.",
+          "measurements": {
+            "donorApplied": 1,
+            "donorVerified": 1,
+            "donorConsensusCount": 1,
+            "donorShiftX": 0.5,
+            "donorShiftY": -262.25,
+            "donorRingMae": 16.419,
+            "donorRingGradMae": 1.83,
+            "donorConfidence": 0.6652
+          }
+        }
+      ]
+    },
+    {
+      "case": "C10",
+      "planner": "codex-cli",
+      "plannerModel": "gpt-6.2-sol",
+      "critic": "codex-cli",
+      "criticModel": "gpt-6.2-sol",
+      "imageProvider": "openai",
+      "imageModel": "gpt-image-2.6-sunburst",
+      "phase": "partial",
+      "paidImageCalls": 0,
+      "settledImageMicros": 0,
+      "heldImageMicros": 0,
+      "sourceSize": [
+        1000,
+        1000
+      ],
+      "donorSourceSha256": "0e9df66bdcd65da70b3532489e0f6888417babf3452c9b3bf9d057b983f172aa",
+      "totalDonorAttempts": 5,
+      "refusedDonorAttempts": 0,
+      "weakSingleAccepted": 0,
+      "weakSingleAcceptedMeasurements": [],
+      "outsideTargetChangedPixels": 0,
+      "firstDraftMs": 17186,
+      "totalMs": 144734,
+      "keepRecorded": "published",
+      "programmaticKeepRecorded": "invalid",
+      "donors": [
+        {
+          "kind": "donor",
+          "roi": {
+            "x": 354,
+            "y": 357,
+            "width": 295,
+            "height": 110
+          },
+          "groundingFile": "3-donor-grounding.png",
+          "workerWriteFile": "3-donor-worker-write.png",
+          "cropFile": null,
+          "outcome": "pixels",
+          "summary": "Reconstructed masked region from an aligned same-photo donor patch.",
+          "measurements": {
+            "donorApplied": 1,
+            "donorVerified": 1,
+            "donorConsensusCount": 3,
+            "donorShiftX": -633,
+            "donorShiftY": 575.25,
+            "donorRingMae": 0.398,
+            "donorRingGradMae": 0.133,
+            "donorConfidence": 0.9899
+          }
+        },
+        {
+          "kind": "donor",
+          "roi": {
+            "x": 287,
+            "y": 483,
+            "width": 420,
+            "height": 112
+          },
+          "groundingFile": "9-donor-grounding.png",
+          "workerWriteFile": "9-donor-worker-write.png",
+          "cropFile": null,
+          "outcome": "pixels",
+          "summary": "Reconstructed masked region from an aligned same-photo donor patch.",
+          "measurements": {
+            "donorApplied": 1,
+            "donorVerified": 1,
+            "donorConsensusCount": 3,
+            "donorShiftX": -0.25,
+            "donorShiftY": 125.25,
+            "donorRingMae": 9.398,
+            "donorRingGradMae": 1.396,
+            "donorConfidence": 0.8005
+          }
+        },
+        {
+          "kind": "donor",
+          "roi": {
+            "x": 354,
+            "y": 357,
+            "width": 295,
+            "height": 110
+          },
+          "groundingFile": "14-donor-grounding.png",
+          "workerWriteFile": "14-donor-worker-write.png",
+          "cropFile": null,
+          "outcome": "pixels",
+          "summary": "Reconstructed masked region from an aligned same-photo donor patch.",
+          "measurements": {
+            "donorApplied": 1,
+            "donorVerified": 1,
+            "donorConsensusCount": 3,
+            "donorShiftX": -633,
+            "donorShiftY": 575.25,
+            "donorRingMae": 0.398,
+            "donorRingGradMae": 0.133,
+            "donorConfidence": 0.9899
+          }
+        },
+        {
+          "kind": "donor",
+          "roi": {
+            "x": 354,
+            "y": 357,
+            "width": 295,
+            "height": 110
+          },
+          "groundingFile": "15-donor-grounding.png",
+          "workerWriteFile": "15-donor-worker-write.png",
+          "cropFile": null,
+          "outcome": "pixels",
+          "summary": "Reconstructed masked region from an aligned same-photo donor patch.",
+          "measurements": {
+            "donorApplied": 1,
+            "donorVerified": 1,
+            "donorConsensusCount": 3,
+            "donorShiftX": -633,
+            "donorShiftY": 575.25,
+            "donorRingMae": 0.398,
+            "donorRingGradMae": 0.133,
+            "donorConfidence": 0.9899
+          }
+        },
+        {
+          "kind": "donor",
+          "roi": {
+            "x": 287,
+            "y": 483,
+            "width": 420,
+            "height": 112
+          },
+          "groundingFile": "16-donor-grounding.png",
+          "workerWriteFile": "16-donor-worker-write.png",
+          "cropFile": null,
+          "outcome": "pixels",
+          "summary": "Reconstructed masked region from an aligned same-photo donor patch.",
+          "measurements": {
+            "donorApplied": 1,
+            "donorVerified": 1,
+            "donorConsensusCount": 3,
+            "donorShiftX": -0.25,
+            "donorShiftY": 125.25,
+            "donorRingMae": 9.398,
+            "donorRingGradMae": 1.396,
+            "donorConfidence": 0.8005
+          }
+        }
+      ]
+    }
+  ],
+  "budget": {
+    "budgetMicros": 1000000,
+    "settledMicros": 0,
+    "heldMicros": 0,
+    "entries": []
+  },
+  "cropDirectory": "/Users/josenunez/.gimpshop-tools/paid-receipts/donorfix/default-aea2da30a/artifacts/live-review",
+  "status": "live-smoke-complete",
+  "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/donorfix/default-aea2da30a",
+  "archiveFilesVerified": 258,
+  "c10DetailChecks": {
+    "door3-label": {
+      "box": [
+        505,
+        168,
+        538,
+        195
+      ],
+      "changedPixels": 0,
+      "maxDelta": 0
+    },
+    "door3-lock": {
+      "box": [
+        443,
+        166,
+        470,
+        194
+      ],
+      "changedPixels": 0,
+      "maxDelta": 0
+    },
+    "door7-label": {
+      "box": [
+        505,
+        400,
+        539,
+        429
+      ],
+      "changedPixels": 0,
+      "maxDelta": 0
+    },
+    "door7-lock": {
+      "box": [
+        443,
+        397,
+        471,
+        433
+      ],
+      "changedPixels": 0,
+      "maxDelta": 0
+    },
+    "corner-logo": {
+      "box": [
+        738,
+        917,
+        985,
+        981
+      ],
+      "changedPixels": 0,
+      "maxDelta": 0
+    }
+  },
+  "visualVerdict": {
+    "c10CopiedLabels": 0,
+    "c10CopiedLocks": 0,
+    "c10Labels3And7": "readable, correct, byte-identical in the named regions",
+    "c10Quality": "partial: Colors unchanged, seams and door 10 mottled",
+    "c07Quality": "partial: label 3 ragged, letter-shaped fills and broken edges",
+    "c06Quality": "partial: letter-shaped fills, silhouette and trim damage"
+  },
+  "reachQualification": "At least three accepted high-MAE single-donor calls necessarily evaluate the new predicate under the receipt-bound worker source: two C06, one C07. The three refused donor calls have no measurements, so the new guard cannot be credited for those refusals. All five C10 donor attempts use consensus-3 and bypass this guard. C10 refusal efficacy is established by the deterministic saved-input replay, not this live sample.",
+  "publicationQualification": "Receipts record layerProgramKeep=published but layerProgramProgrammaticKeep=invalid on all three; no successful live native Keep/Undo claim.",
+  "endpointStopped": true
+}
