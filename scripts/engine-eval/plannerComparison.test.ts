@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { summarizeComparisonQuality, summarizeFailures, summarizeObservedProcesses } from './plannerComparison';
+import { summarizeAgreement, summarizeComparisonQuality, summarizeFailures, summarizeObservedProcesses } from './plannerComparison';
 import type { EvalTaskRunRecord } from './types';
 
 describe('planner comparison evidence', () => {
@@ -25,6 +25,25 @@ describe('planner comparison evidence', () => {
       planned: 3, recorded: 2, ready: 2, judged: 1, passes: 0,
       meanRubric: 0.5, meanMeasured: 0.7, fullChecks: 1, measuredChecks: 2,
     });
+  });
+
+  it('counts a LayerProgram clean review with a failing judge as a critic accept the judge failed', () => {
+    const judge = (overallPass: boolean) => ({
+      error: null, overallPass, model: 'judge', summary: '', checks: [],
+      inputTokens: null, outputTokens: null, settledMicros: 0, durationMs: 10,
+    });
+    const turn = (verdict: string, proposalKind: string) => ({ role: 'critic', verdict, proposalKind }) as EvalTaskRunRecord['plannerTurns'][number];
+    const rankTurn = { ...turn('A', 'layer-program-rank'), layerProgramRank: {
+      winner: 'A', ranking: ['A', 'B'], reason: '', candidateLabels: ['A', 'B'], instructions: null,
+    } };
+    const receipt = (overrides: Partial<EvalTaskRunRecord>) =>
+      ({ finalPhase: 'ready', resultFile: 'result.png', plannerTurns: [], ...overrides }) as EvalTaskRunRecord;
+    expect(summarizeAgreement([
+      { receipt: receipt({ judge: judge(false), plannerTurns: [turn('look', 'layer-program-review'), turn('clean', 'layer-program-review')] }) },
+      { receipt: receipt({ judge: judge(false), layerProgramVerdict: { state: 'clean', doubts: [] }, plannerTurns: [rankTurn] }) },
+      { receipt: receipt({ judge: judge(true), layerProgramVerdict: { state: 'look', doubts: [] } }) },
+      { receipt: receipt({ judge: judge(true), plannerTurns: [rankTurn] }) },
+    ])).toMatchObject({ criticAcceptJudgeFail: 2, criticOtherJudgePass: 1, judgedWithCriticVerdict: 3 });
   });
 
   it('counts replacement warm processes per worker separately from initial launches and one-shot execs', () => {

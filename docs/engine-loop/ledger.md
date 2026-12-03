@@ -603,6 +603,8 @@ Replayed the dev receipts from `loopnoise2.report/main-a` and the completed `loo
 | Main A vs. itself | 0.0000 | [0.0000, 0.0000] | 0.0000 | Inconclusive |
 | Main B with a planted gain vs. Main A | +0.0329 | [+0.0021, +0.0544] | 0.0391 | Improvement detected |
 
+The scorer now withholds a win or loss below the detectable difference and uses the Student-t multiplier for df = 28 (2.5558 instead of 2.4865). The planted +0.0329 gain therefore has a detectable difference of 0.0402 and now reads "Below MDE: do not call a win or loss". It was already below the 0.0391 shown above; the earlier verdict ignored the detectable difference.
+
 For the planted gain, select alternate task IDs in sorted order, covering 15 of 30 tasks. Add 0.10 to their delivered trial rubrics up to a maximum of 1.0. This changed 31 Main B trials and preserved the original receipts. The unmodified Main B delivered 103 of 117 trials with a delivered-only mean of 0.6335. Main A delivered 110 of 117 with a mean of 0.6333. The catalogue family alarm still flagged a drop, with an interval of [−0.2417, −0.0833]. These saved runs used the earlier harness and cost $0 to rescore. New qualification still needs fresh protocol-matched runs.
 
 ### Earlier attempts

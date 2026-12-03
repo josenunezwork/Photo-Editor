@@ -742,7 +742,7 @@ describe('buildComparisonSheetsAndMetrics', () => {
       };
       const makeFullMask = () => makeSolid(255, 255, 255);
 
-      const seedRemoval = async (dir: string, resRgb: readonly [number, number, number], overallPass: boolean) => {
+      const seedRemoval = async (dir: string, resRgb: readonly [number, number, number], overallPass: boolean, layerProgram = false) => {
         await mkdir(join(dir, 'runs', 'T3-red'), { recursive: true });
         await writePngRgba(join(dir, 'runs/T3-red/source.png'), makeSolid(220, 60, 60));
         await writePngRgba(join(dir, 'runs/T3-red/result.png'), makeSolid(resRgb[0], resRgb[1], resRgb[2]));
@@ -798,12 +798,12 @@ describe('buildComparisonSheetsAndMetrics', () => {
               startedAtMs: 0,
               durationMs: 1_000,
               model: 'gpt-6.2-sol',
-              proposalKind: 'critique',
+              proposalKind: layerProgram ? 'layer-program-review' : 'critique',
               explanation: null,
               summary: overallPass ? 'clean' : 'residual red',
               prompt: null,
               program: null,
-              verdict: overallPass ? 'accept' : 'revise',
+              verdict: layerProgram ? 'clean' : overallPass ? 'accept' : 'revise',
               issues: [],
               metRequirementIds: [],
               unmetRequirementIds: [],
@@ -812,7 +812,15 @@ describe('buildComparisonSheetsAndMetrics', () => {
               inspectViewsCount: 0,
               error: null,
             },
+            ...(layerProgram ? [{
+              turnIndex: 2, role: 'critic' as const, route: 'critic', startedAtMs: 1_000, durationMs: 500, model: 'gpt-6.2-sol',
+              proposalKind: 'layer-program-rank', explanation: null, summary: null, prompt: null, program: null, verdict: 'A',
+              layerProgramRank: { winner: 'A', ranking: ['A'], reason: 'only candidate', candidateLabels: ['A'], instructions: null },
+              issues: [], metRequirementIds: [], unmetRequirementIds: [], targetRegionId: null, maskAssetId: null,
+              inspectViewsCount: 0, error: null,
+            }] : []),
           ],
+          ...(layerProgram ? { layerProgramVerdict: { state: 'clean' as const, doubts: [] } } : {}),
           regions: [],
           experiments: [],
           imageEdits: [],
@@ -861,6 +869,17 @@ describe('buildComparisonSheetsAndMetrics', () => {
       expect(combChroma!.resultMatchPct).toBe(0);
       expect(entries[0]!.baseline.criticJudgeAgreement).toBe('both-fail');
       expect(entries[0]!.combined.criticJudgeAgreement).toBe('both-pass');
+
+      // A LayerProgram run says "clean", then ranks; the judge failing it is a false accept, not "no critic".
+      const lpBaseDir = join(root, 'lp-base');
+      const lpCombDir = join(root, 'lp-comb');
+      await seedRemoval(lpBaseDir, [210, 140, 140], false, true);
+      await seedRemoval(lpCombDir, [200, 200, 200], true, true);
+      const [lpEntry] = await buildComparisonSheetsAndMetrics({
+        baselineDir: lpBaseDir, combinedDir: lpCombDir, outRoot: lpCombDir, tasksPath, combinedLabel: 'CX/ENGINE3',
+      });
+      expect(lpEntry!.baseline).toMatchObject({ criticVerdict: 'accept', criticJudgeAgreement: 'critic-false-accept' });
+      expect(lpEntry!.combined).toMatchObject({ criticVerdict: 'accept', criticJudgeAgreement: 'both-pass' });
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -1107,6 +1126,24 @@ describe('eval runner flags and planner matrix comparison', () => {
       meanCriticSecPerTurn: 2,
       failuresByCause: { 'invalid-json': 1, 'provider-unavailable': 1 },
     });
+
+    const layerProgramReview = {
+      turnIndex: 2, role: 'critic' as const, route: 'critic', startedAtMs: 4_000, durationMs: 2_000, model: 'gemini-4-neon-high',
+      proposalKind: 'layer-program-review', explanation: null, summary: null, prompt: null, program: null, verdict: 'clean',
+      issues: [], metRequirementIds: [], unmetRequirementIds: [], targetRegionId: null, maskAssetId: null, inspectViewsCount: 0, error: null,
+    };
+    const failingJudge = { ...makeRecord({}).judge!, overallPass: false };
+    const layerProgramSummary = aggregateConfigMetrics({
+      config: configA,
+      subDir: '/tmp/a',
+      records: [makeRecord({
+        layerProgramVerdict: { state: 'clean', doubts: [] },
+        plannerTurns: [layerProgramReview, { ...layerProgramReview, turnIndex: 3, proposalKind: 'layer-program-rank', verdict: 'A' }],
+        judge: failingJudge,
+      })],
+    });
+    expect(layerProgramSummary).toMatchObject({ falseAccepts: 1, criticJudgeAgreementPct: 0 });
+    expect(layerProgramSummary.criticJudgeCounts).toMatchObject({ 'critic-false-accept': 1, 'n/a-no-critic': 0 });
 
     const root = await mkdtemp(join(tmpdir(), 'engine-eval-matrix-'));
     try {
