@@ -1,0 +1,189 @@
+{
+  "lane": "prepcache",
+  "verdict": "pass",
+  "spendUsd": 0,
+  "liveCheck": "skipped: change is confined to the local catalogue:prepare browser runtime; no engine, Ask or provider path reads this cache",
+  "inputs": "97 development photos staged by explicit path from paid-receipts/dbatch/receipts/batch-manifest.json (95 unique sha256); spec = dbatch spec-1000-mark with format png; --local-only",
+  "baselines": {
+    "preMerge": "9726d017c",
+    "postMerge": "c9bb95ae9"
+  },
+  "identity": {
+    "main-a vs branch-a": "97/97",
+    "main-b vs branch-b": "97/97",
+    "main-a vs main-b": "97/97",
+    "main2-a vs branch2-a": "97/97",
+    "main2-hardware vs branch2-hardware": "97/97",
+    "note": "output PNG sha256, editor-master.png sha256, timing-stripped editor-separation.json, manifest/summary/tone-plan/tone-references all equal"
+  },
+  "wallMedianSecondsPreMerge": {
+    "main": 428.9,
+    "branch": 329.9
+  },
+  "bytesPerEntry": {
+    "mean": 23455,
+    "max": 51208,
+    "peakLiveBytes": 2216272,
+    "peakEntries": 95,
+    "rawToCompressedRatio": 0.00878,
+    "projectedPeakBytesAt500": 11664589
+  },
+  "cacheDisabledProbe": {
+    "env": "GIMPSHOP_CATALOGUE_ANALYSIS_CACHE_MB=0",
+    "photos": 4,
+    "misses": 4,
+    "refused": 8,
+    "errors": 0,
+    "candidates": 4
+  },
+  "runs": {
+    "main-a": {
+      "rows": 97,
+      "pass2CutoutUnder5ms": 2,
+      "pass2CutoutSeconds": 47.061,
+      "wallSeconds": 404.3,
+      "rendererPeakKiB": 897488,
+      "released": 1,
+      "providerRequests": 0,
+      "providerSpend": 0,
+      "cache": null
+    },
+    "main-b": {
+      "rows": 97,
+      "pass2CutoutUnder5ms": 2,
+      "pass2CutoutSeconds": 49.931,
+      "wallSeconds": 453.6,
+      "rendererPeakKiB": 984592,
+      "released": 1,
+      "providerRequests": 0,
+      "providerSpend": 0,
+      "cache": null
+    },
+    "branch-a": {
+      "rows": 97,
+      "pass2CutoutUnder5ms": 97,
+      "pass2CutoutSeconds": 0.079,
+      "wallSeconds": 348.4,
+      "rendererPeakKiB": 743264,
+      "released": 1,
+      "providerRequests": 0,
+      "providerSpend": 0,
+      "cache": {
+        "hits": 97,
+        "misses": 0,
+        "evicted": 0,
+        "refused": 0,
+        "stored": 97,
+        "peakEntries": 95,
+        "peakCompressedBytes": 2216272,
+        "totalStoredCompressedBytes": 2275176,
+        "totalStoredRawBytes": 259214859,
+        "maxStoredCompressedBytes": 51208,
+        "maxBytes": 805306368,
+        "compressedBytes": 0,
+        "rawBytes": 0,
+        "entries": 0
+      }
+    },
+    "branch-b": {
+      "rows": 97,
+      "pass2CutoutUnder5ms": 97,
+      "pass2CutoutSeconds": 0.08,
+      "wallSeconds": 311.5,
+      "rendererPeakKiB": 1030496,
+      "released": 1,
+      "providerRequests": 0,
+      "providerSpend": 0,
+      "cache": {
+        "hits": 97,
+        "misses": 0,
+        "evicted": 0,
+        "refused": 0,
+        "stored": 97,
+        "peakEntries": 95,
+        "peakCompressedBytes": 2216272,
+        "totalStoredCompressedBytes": 2275176,
+        "totalStoredRawBytes": 259214859,
+        "maxStoredCompressedBytes": 51208,
+        "maxBytes": 805306368,
+        "compressedBytes": 0,
+        "rawBytes": 0,
+        "entries": 0
+      }
+    },
+    "main2-a": {
+      "rows": 97,
+      "pass2CutoutUnder5ms": 2,
+      "pass2CutoutSeconds": 45.254,
+      "wallSeconds": 270.3,
+      "rendererPeakKiB": 1510464,
+      "released": 1,
+      "providerRequests": 0,
+      "providerSpend": 0,
+      "cache": null
+    },
+    "branch2-a": {
+      "rows": 97,
+      "pass2CutoutUnder5ms": 97,
+      "pass2CutoutSeconds": 0.077,
+      "wallSeconds": 227.0,
+      "rendererPeakKiB": 1046080,
+      "released": 1,
+      "providerRequests": 0,
+      "providerSpend": 0,
+      "cache": {
+        "hits": 97,
+        "misses": 0,
+        "evicted": 0,
+        "refused": 0,
+        "stored": 97,
+        "peakEntries": 95,
+        "peakCompressedBytes": 2216272,
+        "totalStoredCompressedBytes": 2275176,
+        "totalStoredRawBytes": 259214859,
+        "maxStoredCompressedBytes": 51208,
+        "maxBytes": 805306368,
+        "compressedBytes": 0,
+        "rawBytes": 0,
+        "entries": 0
+      }
+    },
+    "main2-hardware": {
+      "rows": 97,
+      "pass2CutoutUnder5ms": 2,
+      "pass2CutoutSeconds": 45.106,
+      "wallSeconds": 295.5,
+      "rendererPeakKiB": 1368128,
+      "released": 1,
+      "providerRequests": 0,
+      "providerSpend": 0,
+      "cache": null
+    },
+    "branch2-hardware": {
+      "rows": 97,
+      "pass2CutoutUnder5ms": 97,
+      "pass2CutoutSeconds": 0.073,
+      "wallSeconds": 250.4,
+      "rendererPeakKiB": 1281200,
+      "released": 1,
+      "providerRequests": 0,
+      "providerSpend": 0,
+      "cache": {
+        "hits": 97,
+        "misses": 0,
+        "evicted": 0,
+        "refused": 0,
+        "stored": 97,
+        "peakEntries": 95,
+        "peakCompressedBytes": 2216272,
+        "totalStoredCompressedBytes": 2275176,
+        "totalStoredRawBytes": 259214859,
+        "maxStoredCompressedBytes": 51208,
+        "maxBytes": 805306368,
+        "compressedBytes": 0,
+        "rawBytes": 0,
+        "entries": 0
+      }
+    }
+  }
+}
