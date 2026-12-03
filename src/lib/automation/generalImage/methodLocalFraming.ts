@@ -83,7 +83,7 @@ export interface LocalMethodFramingOptions {
   readonly whenTooSmall?: 'needs-check' | 'keep-size';
   /** Original subject bounds on the source grid, used by `measureLocalMethodPlacement` without reading `transform`. */
   readonly sourceBox?: Rect;
-  /** Prefer vertically clearing a reserved corner logo (keeping horizontal centring) only when a verified mark was cleared. */
+  /** Preserve horizontal centring when vertical clearance retains enough product scale. */
   readonly preferVerticalClearance?: boolean;
   readonly baseline?: { readonly fraction: number; readonly contactY: number };
   /** The runner has proved the full band clear on the native and displayed grids. */
@@ -363,8 +363,7 @@ function chooseSubjectBand(box: Rect, source: Size, canvas: Size, margin: number
       hPlaced = placed;
     }
   }
-  // Prefer vertical clearance (keeping horizontal centring) only when a verified mark was actually cleared on this
-  // photo; looks without a cleared mark keep the exact scale-first band order.
+  // When centring is preferred, trade at most 10% of the larger horizontal clearance scale for it.
   if (vPlaced && hPlaced) {
     if (options?.preferVerticalClearance) {
       return vPlaced.transform.scale >= hPlaced.transform.scale * 0.90 ? vPlaced : hPlaced;

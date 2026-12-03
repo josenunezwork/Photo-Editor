@@ -1,0 +1,864 @@
+{
+  "baseline": "816b912734aa367b4db0331d988b32232621b3ef",
+  "renderRevision": "1db16cc2088e5213a49bd57daf9737e97ab0a81c",
+  "verification": "Passed local kept-logo replay",
+  "node": "26.12.1",
+  "objectModel": "off",
+  "strongInkDefinition": "source RGBA alpha 255 and min(R,G,B) <= 220 inside the measured native mark box",
+  "sandbox": {
+    "externalNetwork": false,
+    "outsideTargetWrites": 0,
+    "writeRoot": ".tmp/logocenter",
+    "decoder": "Chromium headless shell 149.0.7827.55 over loopback when browser colour intake required"
+  },
+  "acceptedWorse": 0,
+  "productDetailDamage": 0,
+  "visualReview": {
+    "viewport": [
+      1440,
+      900
+    ],
+    "scale": 1,
+    "pairs": [
+      "mailboxes-06",
+      "mailboxes-09",
+      "mailboxes-16",
+      "mailboxes-30",
+      "mailboxes-43",
+      "lockers-10",
+      "lockers-63",
+      "lockers-65",
+      "lockers-77",
+      "lockers-93",
+      "lockers-97"
+    ],
+    "acceptedWorse": 0,
+    "captureDirectory": ".tmp/logocenter/visual/"
+  },
+  "cohorts": {
+    "mailboxes": {
+      "baseline": {
+        "written": 33,
+        "held": 10
+      },
+      "candidate": {
+        "written": 33,
+        "held": 10
+      },
+      "providerRequests": 0,
+      "providerSpend": 0,
+      "sourceChanges": 0,
+      "baselineLayoutCalls": 33,
+      "candidateLayoutCalls": 33,
+      "candidatePreferredCalls": 33,
+      "dispositionChanges": [],
+      "unchangedPngs": 28,
+      "changed": [
+        {
+          "source": "06-traditional-mailbox-decorative-vertical-style.jpg",
+          "baselineExport": {
+            "path": "0006-06-traditional-mailbox-decorative-vertical-style.jpg-result.png",
+            "sha256": "65ed337a950334ecea094d0c2faae4e916127bba195bd4d73cefec4e0b8044e3",
+            "verified": true
+          },
+          "candidateExport": {
+            "path": "0006-06-traditional-mailbox-decorative-vertical-style.jpg-result.png",
+            "sha256": "66f8bbdee72e3f4545b3da8397966ba164a89ecf67e815a133e6efa4b3ee71b2",
+            "verified": true
+          },
+          "baselineRgba": "73524000991a333fcad3f409e5545d57a2f4c974c15600fbb720bbff7ff4e4c7",
+          "candidateRgba": "273690eb2478ed70c9e094fba1583c79215c213bc0ed4cc97d8df88f8666e3df",
+          "baselinePlacement": {
+            "cx": -9.149999999999999,
+            "cy": 0,
+            "fill": 85
+          },
+          "candidatePlacement": {
+            "cx": 0,
+            "cy": -0.45000000000000284,
+            "fill": 84.1
+          },
+          "strongInk": 5034,
+          "differingSourceInk": 0,
+          "differingBaselineInk": 0,
+          "clipped": false,
+          "sameMask": true,
+          "referenceRenderer": {
+            "baseline": {
+              "status": "checks-passed",
+              "rendererCalls": 1,
+              "identicalPng": true,
+              "rasterBounds": {
+                "x": 92,
+                "y": 75,
+                "width": 632,
+                "height": 850
+              },
+              "cx": -9.200000000000003,
+              "cy": 0,
+              "fill": 85
+            },
+            "candidatePlacement": {
+              "status": "checks-passed",
+              "rendererCalls": 1,
+              "identicalPng": true,
+              "rasterBounds": {
+                "x": 187,
+                "y": 75,
+                "width": 625,
+                "height": 841
+              },
+              "cx": -0.04999999999999716,
+              "cy": -0.45000000000000284,
+              "fill": 84.1
+            }
+          }
+        },
+        {
+          "source": "09-deluxe-mailbox-post-2-sided-for-3-mailboxes-in-ground-mounte.jpg",
+          "baselineExport": {
+            "path": "0009-09-deluxe-mailbox-post-2-sided-for-3-mailboxes-in-ground-mounte.jpg-result.png",
+            "sha256": "0b1d7c42c9a2cea35d2d55ae7580eb5696d2f38009a2d64c2d4f4b5f6387629c",
+            "verified": true
+          },
+          "candidateExport": {
+            "path": "0009-09-deluxe-mailbox-post-2-sided-for-3-mailboxes-in-ground-mounte.jpg-result.png",
+            "sha256": "c39f987d44d3c898be2899a7f946c66640e7d891eadb2471eaf92e916859051c",
+            "verified": true
+          },
+          "baselineRgba": "bd2cb772047c70f6de8f99b3685784a8657674cea858f0b28a99bcd1d40265a1",
+          "candidateRgba": "bf9d6e11ff8a40edcb113cfd72ae38f7ba7f2be6f3c8b870df0e6651eeddd963",
+          "baselinePlacement": {
+            "cx": -9.149999999999999,
+            "cy": 0,
+            "fill": 85
+          },
+          "candidatePlacement": {
+            "cx": 0,
+            "cy": -0.45000000000000284,
+            "fill": 84.1
+          },
+          "strongInk": 5034,
+          "differingSourceInk": 0,
+          "differingBaselineInk": 0,
+          "clipped": false,
+          "sameMask": true,
+          "referenceRenderer": {
+            "baseline": {
+              "status": "checks-passed",
+              "rendererCalls": 1,
+              "identicalPng": true,
+              "rasterBounds": {
+                "x": 147,
+                "y": 75,
+                "width": 523,
+                "height": 850
+              },
+              "cx": -9.149999999999999,
+              "cy": 0,
+              "fill": 85
+            },
+            "candidatePlacement": {
+              "status": "checks-passed",
+              "rendererCalls": 1,
+              "identicalPng": true,
+              "rasterBounds": {
+                "x": 241,
+                "y": 75,
+                "width": 518,
+                "height": 841
+              },
+              "cx": 0,
+              "cy": -0.45000000000000284,
+              "fill": 84.1
+            }
+          }
+        },
+        {
+          "source": "16-4b-horizontal-mailbox-7-door-high-unit-21-a-doors-rear-loadi.jpg",
+          "baselineExport": {
+            "path": "0016-16-4b-horizontal-mailbox-7-door-high-unit-21-a-doors-rear-loadi.jpg-result.png",
+            "sha256": "426f6966afa351247421887a40b3421fc209faa4465eb0f0797e4fbab655e7de",
+            "verified": true
+          },
+          "candidateExport": {
+            "path": "0016-16-4b-horizontal-mailbox-7-door-high-unit-21-a-doors-rear-loadi.jpg-result.png",
+            "sha256": "6e1a05946aff7652fa5b9a363bb1186d83b5cdfd1149afe8637f537d91c7d8cb",
+            "verified": true
+          },
+          "baselineRgba": "e18c171661de69a055ca632fa07badf4ddf65b5d165572c11e44deddccd0aebb",
+          "candidateRgba": "f8d4965b0e79d628c040adb540ea4d24696ce907394da70718ab6716e4f62d47",
+          "baselinePlacement": {
+            "cx": -9.149999999999999,
+            "cy": 0,
+            "fill": 85
+          },
+          "candidatePlacement": {
+            "cx": 0,
+            "cy": -0.45000000000000284,
+            "fill": 84.1
+          },
+          "strongInk": 5034,
+          "differingSourceInk": 0,
+          "differingBaselineInk": 0,
+          "clipped": false,
+          "sameMask": true,
+          "referenceRenderer": {
+            "baseline": {
+              "status": "checks-passed",
+              "rendererCalls": 1,
+              "identicalPng": true,
+              "rasterBounds": {
+                "x": 159,
+                "y": 75,
+                "width": 499,
+                "height": 850
+              },
+              "cx": -9.149999999999999,
+              "cy": 0,
+              "fill": 85
+            },
+            "candidatePlacement": {
+              "status": "checks-passed",
+              "rendererCalls": 1,
+              "identicalPng": true,
+              "rasterBounds": {
+                "x": 253,
+                "y": 75,
+                "width": 494,
+                "height": 841
+              },
+              "cx": 0,
+              "cy": -0.45000000000000284,
+              "fill": 84.1
+            }
+          }
+        },
+        {
+          "source": "30-replacement-parcel-locker-door-and-tenant-lock-for-standard-.jpg",
+          "baselineExport": {
+            "path": "0030-30-replacement-parcel-locker-door-and-tenant-lock-for-standard-.jpg-result.png",
+            "sha256": "789c6b0abf1ce2d87ae19cd73725182ed1c3f6de93feb5daf04cffb4cd88351e",
+            "verified": true
+          },
+          "candidateExport": {
+            "path": "0030-30-replacement-parcel-locker-door-and-tenant-lock-for-standard-.jpg-result.png",
+            "sha256": "f2bd8b73c0a3bcf76ab43b0522e319fe6408fee047b653c3fc93bcaa624145f7",
+            "verified": true
+          },
+          "baselineRgba": "6f2eeaf46f6dc304dc7a951ec8d09faff9496ea28b519a72d5b1a4f4d559faf5",
+          "candidateRgba": "606a54b59f17513f816f00631deda065e35357d0057db8135355815b0a680447",
+          "baselinePlacement": {
+            "cx": -9.149999999999999,
+            "cy": 0,
+            "fill": 85
+          },
+          "candidatePlacement": {
+            "cx": 0,
+            "cy": -0.45000000000000284,
+            "fill": 84.1
+          },
+          "strongInk": 5034,
+          "differingSourceInk": 0,
+          "differingBaselineInk": 0,
+          "clipped": false,
+          "sameMask": true,
+          "referenceRenderer": {
+            "baseline": {
+              "status": "checks-passed",
+              "rendererCalls": 1,
+              "identicalPng": true,
+              "rasterBounds": {
+                "x": 135,
+                "y": 75,
+                "width": 547,
+                "height": 850
+              },
+              "cx": -9.149999999999999,
+              "cy": 0,
+              "fill": 85
+            },
+            "candidatePlacement": {
+              "status": "checks-passed",
+              "rendererCalls": 1,
+              "identicalPng": true,
+              "rasterBounds": {
+                "x": 229,
+                "y": 75,
+                "width": 542,
+                "height": 841
+              },
+              "cx": 0,
+              "cy": -0.45000000000000284,
+              "fill": 84.1
+            }
+          }
+        },
+        {
+          "source": "43-pedestal-for-5-door-high-surface-mounted-cell-phone-lockers.jpg",
+          "baselineExport": {
+            "path": "0043-43-pedestal-for-5-door-high-surface-mounted-cell-phone-lockers.jpg-result.png",
+            "sha256": "900b6b618962c5536c7d3e59b574f89ad53caaba347003b144d1e2d977124f99",
+            "verified": true
+          },
+          "candidateExport": {
+            "path": "0043-43-pedestal-for-5-door-high-surface-mounted-cell-phone-lockers.jpg-result.png",
+            "sha256": "32861c76fea2baecbba41b20f33cba9a458662ff119369304e7a80eff453cabb",
+            "verified": true
+          },
+          "baselineRgba": "6b58d5f79726165b158c3fdda773e73282bb95d86474df4f5c1916b115fddff5",
+          "candidateRgba": "0357f202217b3c16ab110f940e055e2722cfa9aad8cf9522a216a176a9eff297",
+          "baselinePlacement": {
+            "cx": -9.149999999999999,
+            "cy": 0,
+            "fill": 84.85822102425875
+          },
+          "candidatePlacement": {
+            "cx": 0,
+            "cy": -0.45000000000000284,
+            "fill": 84.1
+          },
+          "strongInk": 5034,
+          "differingSourceInk": 0,
+          "differingBaselineInk": 0,
+          "clipped": false,
+          "sameMask": true,
+          "referenceRenderer": {
+            "baseline": {
+              "status": "checks-passed",
+              "rendererCalls": 1,
+              "identicalPng": true,
+              "rasterBounds": {
+                "x": 75,
+                "y": 76,
+                "width": 667,
+                "height": 849
+              },
+              "cx": -9.149999999999999,
+              "cy": 0.04999999999999716,
+              "fill": 84.9
+            },
+            "candidatePlacement": {
+              "status": "checks-passed",
+              "rendererCalls": 1,
+              "identicalPng": true,
+              "rasterBounds": {
+                "x": 169,
+                "y": 75,
+                "width": 662,
+                "height": 841
+              },
+              "cx": 0,
+              "cy": -0.45000000000000284,
+              "fill": 84.1
+            }
+          }
+        }
+      ],
+      "enlargementHolds": 0,
+      "holdCount": 10
+    },
+    "lockers": {
+      "baseline": {
+        "written": 32,
+        "held": 67
+      },
+      "candidate": {
+        "written": 32,
+        "held": 67
+      },
+      "providerRequests": 0,
+      "providerSpend": 0,
+      "sourceChanges": 0,
+      "baselineLayoutCalls": 61,
+      "candidateLayoutCalls": 61,
+      "candidatePreferredCalls": 61,
+      "dispositionChanges": [],
+      "unchangedPngs": 26,
+      "changed": [
+        {
+          "source": "10-54368TN-A_f.jpg",
+          "baselineExport": {
+            "path": "0010-10-54368TN-A_f.jpg-result.png",
+            "sha256": "41849105ad8e3926397ab6b43bd74fb107c94bd1ddc7e84d771034df69a65a87",
+            "verified": true
+          },
+          "candidateExport": {
+            "path": "0010-10-54368TN-A_f.jpg-result.png",
+            "sha256": "b35bbae6cd38f66808a16ce8e4f98cdcf65adf4a53b4553084fbe0241102c132",
+            "verified": true
+          },
+          "baselineRgba": "719707b55d29ac00ba83bb715003c6ea432e106e4d9f21a69e3ffb524aee38d4",
+          "candidateRgba": "0d1086a2416663749888a076a2123b2618c242d28fbe34b7f3ebd62432983af6",
+          "baselinePlacement": {
+            "cx": -9.700000000000003,
+            "cy": 0,
+            "fill": 85
+          },
+          "candidatePlacement": {
+            "cx": 0,
+            "cy": -1.25,
+            "fill": 82.5
+          },
+          "strongInk": 14518,
+          "differingSourceInk": 0,
+          "differingBaselineInk": 0,
+          "clipped": false,
+          "sameMask": true,
+          "referenceRenderer": {
+            "baseline": {
+              "status": "checks-passed",
+              "rendererCalls": 1,
+              "identicalPng": true,
+              "rasterBounds": {
+                "x": 167,
+                "y": 75,
+                "width": 472,
+                "height": 850
+              },
+              "cx": -9.700000000000003,
+              "cy": 0,
+              "fill": 85
+            },
+            "candidatePlacement": {
+              "status": "checks-passed",
+              "rendererCalls": 1,
+              "identicalPng": true,
+              "rasterBounds": {
+                "x": 271,
+                "y": 75,
+                "width": 458,
+                "height": 825
+              },
+              "cx": 0,
+              "cy": -1.25,
+              "fill": 82.5
+            }
+          }
+        },
+        {
+          "source": "63-S-54368TN-A_f3.jpg",
+          "baselineExport": {
+            "path": "0063-63-S-54368TN-A_f3.jpg-result.png",
+            "sha256": "6e72bd59bdd5b4173673dd649eeaef1b1ce62bbf679e35c9a4e59cb05e6f54ba",
+            "verified": true
+          },
+          "candidateExport": {
+            "path": "0063-63-S-54368TN-A_f3.jpg-result.png",
+            "sha256": "efad8bafe5d4b82a0fb255bb3450b3d9fc69f5658e16310df105d37c3ed80cab",
+            "verified": true
+          },
+          "baselineRgba": "2c731c0c8139c549cae97e0a4d7f90f9ad35f9c71b015588442969c3b0f27841",
+          "candidateRgba": "2b05c9282be69d21243f921bb692d248d70d4de2cf2045c3d2ebd7980607dd63",
+          "baselinePlacement": {
+            "cx": -9.700000000000003,
+            "cy": 0,
+            "fill": 85
+          },
+          "candidatePlacement": {
+            "cx": 0,
+            "cy": -1.25,
+            "fill": 82.5
+          },
+          "strongInk": 14518,
+          "differingSourceInk": 0,
+          "differingBaselineInk": 0,
+          "clipped": false,
+          "sameMask": true,
+          "referenceRenderer": {
+            "baseline": {
+              "status": "checks-passed",
+              "rendererCalls": 1,
+              "identicalPng": true,
+              "rasterBounds": {
+                "x": 167,
+                "y": 75,
+                "width": 472,
+                "height": 850
+              },
+              "cx": -9.700000000000003,
+              "cy": 0,
+              "fill": 85
+            },
+            "candidatePlacement": {
+              "status": "checks-passed",
+              "rendererCalls": 1,
+              "identicalPng": true,
+              "rasterBounds": {
+                "x": 271,
+                "y": 75,
+                "width": 458,
+                "height": 825
+              },
+              "cx": 0,
+              "cy": -1.25,
+              "fill": 82.5
+            }
+          }
+        },
+        {
+          "source": "65-18-43361RO_f.jpg",
+          "baselineExport": {
+            "path": "0065-65-18-43361RO_f.jpg-result.png",
+            "sha256": "6f4839a20285f9ba6925b8628d27734ad62dcc2160379da8756550aa7a97546f",
+            "verified": true
+          },
+          "candidateExport": {
+            "path": "0065-65-18-43361RO_f.jpg-result.png",
+            "sha256": "6a38c15efaf81fc5622474d3d3fef6e31a73effbd0baca341e08557d98d3a27e",
+            "verified": true
+          },
+          "baselineRgba": "75bb1b8549ed86d4912c9db396b9468e22fba262f3a489d668322585a098d860",
+          "candidateRgba": "33751d1554e56a4636c9b7131a39df25d10908e1c2a725f20e074ddee81d95a3",
+          "baselinePlacement": {
+            "cx": -7.850000000000001,
+            "cy": 0,
+            "fill": 85
+          },
+          "candidatePlacement": {
+            "cx": 0,
+            "cy": -0.7999999999999972,
+            "fill": 83.4
+          },
+          "strongInk": 10454,
+          "differingSourceInk": 0,
+          "differingBaselineInk": 0,
+          "clipped": false,
+          "sameMask": true,
+          "referenceRenderer": {
+            "baseline": {
+              "status": "checks-passed",
+              "rendererCalls": 1,
+              "identicalPng": true,
+              "rasterBounds": {
+                "x": 149,
+                "y": 74,
+                "width": 545,
+                "height": 851
+              },
+              "cx": -7.850000000000001,
+              "cy": -0.04999999999999716,
+              "fill": 85.1
+            },
+            "candidatePlacement": {
+              "status": "checks-passed",
+              "rendererCalls": 1,
+              "identicalPng": true,
+              "rasterBounds": {
+                "x": 233,
+                "y": 74,
+                "width": 535,
+                "height": 835
+              },
+              "cx": 0.04999999999999716,
+              "cy": -0.8500000000000014,
+              "fill": 83.5
+            }
+          }
+        },
+        {
+          "source": "77-64358gy-u_f.jpg",
+          "baselineExport": {
+            "path": "0077-77-64358gy-u_f.jpg-result.png",
+            "sha256": "934744dab3a57622293c621c96ca08b8f2ef91b501a2eb277b50c8d50261e677",
+            "verified": true
+          },
+          "candidateExport": {
+            "path": "0077-77-64358gy-u_f.jpg-result.png",
+            "sha256": "f2524c7f15819e0942cf8dceebde21a67c1af338547b90966c70bbbb86c991f3",
+            "verified": true
+          },
+          "baselineRgba": "b7c870ffca4ca3e4c687c52d7aa9365566d7c2d44421fdd3c5705a88a3a31f38",
+          "candidateRgba": "66e42b4eafdbdebbf10b81ca2a870579a0f80b50573b8000edb15dea170e5e48",
+          "baselinePlacement": {
+            "cx": -9.700000000000003,
+            "cy": 0,
+            "fill": 85
+          },
+          "candidatePlacement": {
+            "cx": 7.105427357601002e-15,
+            "cy": -1.25,
+            "fill": 82.5
+          },
+          "strongInk": 14518,
+          "differingSourceInk": 0,
+          "differingBaselineInk": 0,
+          "clipped": false,
+          "sameMask": true,
+          "referenceRenderer": {
+            "baseline": {
+              "status": "checks-passed",
+              "rendererCalls": 1,
+              "identicalPng": true,
+              "rasterBounds": {
+                "x": 159,
+                "y": 75,
+                "width": 488,
+                "height": 850
+              },
+              "cx": -9.700000000000003,
+              "cy": 0,
+              "fill": 85
+            },
+            "candidatePlacement": {
+              "status": "checks-passed",
+              "rendererCalls": 1,
+              "identicalPng": true,
+              "rasterBounds": {
+                "x": 263,
+                "y": 75,
+                "width": 474,
+                "height": 825
+              },
+              "cx": 0,
+              "cy": -1.25,
+              "fill": 82.5
+            }
+          }
+        },
+        {
+          "source": "93-vented-single-tier-3wide-71352tn-u_f.jpg",
+          "baselineExport": {
+            "path": "0093-93-vented-single-tier-3wide-71352tn-u_f.jpg-result.png",
+            "sha256": "77d0ff615940eff7ee8ee89b7856ace42bccc16e92efae61a0138e3d3a492c1f",
+            "verified": true
+          },
+          "candidateExport": {
+            "path": "0093-93-vented-single-tier-3wide-71352tn-u_f.jpg-result.png",
+            "sha256": "41d5164fd9c8db1d15cc1e8bc02e3e1d9d3d290f19759530354a1fee72cf9b31",
+            "verified": true
+          },
+          "baselineRgba": "c6d3e9469003fc5fef34e4d19798f84f6e543824bfc2b26b546a8eeb47e5c4f3",
+          "candidateRgba": "b89a2577859794116467147432edec2d0918d9f11c0db56ee51858f11ceb4d85",
+          "baselinePlacement": {
+            "cx": -9.75,
+            "cy": 0,
+            "fill": 85
+          },
+          "candidatePlacement": {
+            "cx": 0,
+            "cy": -1.6000000000000014,
+            "fill": 81.8
+          },
+          "strongInk": 14509,
+          "differingSourceInk": 0,
+          "differingBaselineInk": 0,
+          "clipped": false,
+          "sameMask": true,
+          "referenceRenderer": {
+            "baseline": {
+              "status": "checks-passed",
+              "rendererCalls": 1,
+              "identicalPng": true,
+              "rasterBounds": {
+                "x": 166,
+                "y": 75,
+                "width": 473,
+                "height": 850
+              },
+              "cx": -9.75,
+              "cy": 0,
+              "fill": 85
+            },
+            "candidatePlacement": {
+              "status": "checks-passed",
+              "rendererCalls": 1,
+              "identicalPng": true,
+              "rasterBounds": {
+                "x": 273,
+                "y": 75,
+                "width": 454,
+                "height": 818
+              },
+              "cx": 0,
+              "cy": -1.6000000000000014,
+              "fill": 81.8
+            }
+          }
+        },
+        {
+          "source": "97-vented-triple-tier-3wide-73355tn-u_f.jpg",
+          "baselineExport": {
+            "path": "0097-97-vented-triple-tier-3wide-73355tn-u_f.jpg-result.png",
+            "sha256": "67ed16cad2122217f73e54bded42a44f25b6362531584c508b4f591319e6f37d",
+            "verified": true
+          },
+          "candidateExport": {
+            "path": "0097-97-vented-triple-tier-3wide-73355tn-u_f.jpg-result.png",
+            "sha256": "b1e6387c1008ccebd578224f2f83f41cf0e26df0d4dc35616fcfe7d2a046ba2d",
+            "verified": true
+          },
+          "baselineRgba": "898e87361fa5434cccfcfa6cf860f75921cc7604cfacc360e89e3d99e0c0a881",
+          "candidateRgba": "cfbfdf06418a47e164efe6c0c3394de324412d1b766ef801bfbed4dcee175702",
+          "baselinePlacement": {
+            "cx": -9.75,
+            "cy": 0,
+            "fill": 85
+          },
+          "candidatePlacement": {
+            "cx": 0,
+            "cy": -1.6000000000000014,
+            "fill": 81.8
+          },
+          "strongInk": 14509,
+          "differingSourceInk": 0,
+          "differingBaselineInk": 0,
+          "clipped": false,
+          "sameMask": true,
+          "referenceRenderer": {
+            "baseline": {
+              "status": "checks-passed",
+              "rendererCalls": 1,
+              "identicalPng": true,
+              "rasterBounds": {
+                "x": 164,
+                "y": 75,
+                "width": 477,
+                "height": 850
+              },
+              "cx": -9.75,
+              "cy": 0,
+              "fill": 85
+            },
+            "candidatePlacement": {
+              "status": "checks-passed",
+              "rendererCalls": 1,
+              "identicalPng": true,
+              "rasterBounds": {
+                "x": 270,
+                "y": 75,
+                "width": 460,
+                "height": 818
+              },
+              "cx": 0,
+              "cy": -1.6000000000000014,
+              "fill": 81.8
+            }
+          }
+        }
+      ],
+      "enlargementHolds": 28,
+      "holdCount": 67
+    }
+  },
+  "checks": {
+    "typecheckExit": 0,
+    "scriptsTypecheckExit": 0,
+    "laneSpecs": {
+      "filesPassed": 3,
+      "testsPassed": 82,
+      "todo": 1
+    },
+    "runtimeAndWorkerSpecs": {
+      "filesPassed": 212,
+      "filesSkipped": 1,
+      "testsPassed": 2911,
+      "testsSkipped": 6,
+      "byFolder": {
+        "src/automationRuntime/generalImage": {
+          "testsPassed": 828,
+          "testsSkipped": 5
+        },
+        "scripts/generalImageWorker": {
+          "testsPassed": 2083,
+          "testsSkipped": 1
+        }
+      }
+    },
+    "packing": {
+      "testsPassed": 11,
+      "testsSkipped": 14
+    },
+    "offlineCatalogueEvaluator": {
+      "photos": 3,
+      "written": 3,
+      "held": 0,
+      "spendMicros": 0,
+      "calls": 0
+    }
+  },
+  "liveDefault": {
+    "benchJob": "e86f39eff25d4739bd2854194e58d7e5",
+    "revision": "d5994cbe58780a66aa51391b24bc8cec8d298610",
+    "exit": 0,
+    "planner": "codex-cli",
+    "plannerModel": "gpt-6.2-sol",
+    "authorCalls": 1,
+    "authoringMs": 33980,
+    "imageService": "openai/gpt-image-2.6-sunburst",
+    "imageReservationMicros": 500000,
+    "imageCalls": 0,
+    "shadow": "remove",
+    "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/logocenter/20261203T173538Z-d5994cbe58780a66aa51391b24bc8cec8d298610",
+    "written": 3,
+    "held": 0,
+    "budget": {
+      "budgetMicros": 1000000,
+      "settledMicros": 0,
+      "heldMicros": 0,
+      "entries": []
+    },
+    "rows": [
+      {
+        "photo": "06",
+        "sourceSha256": "b60298ef74b2c33df0bd135d441e1ebaa82554689c61917ca0fa1fc3fb4aa200",
+        "pngSha256": "79dad7dc7e3d8a67d6f233deda5651ee8cbc945bfd76b763b2108963d0879e32",
+        "referencePngSha256": "4ede27c303257cc21788fbbf185546492c7328999351619d330a86bc6a7b528f",
+        "oldFraming": {
+          "cx": -9.149999999999999,
+          "cy": 0,
+          "fill": 85
+        },
+        "liveFraming": {
+          "cx": 0,
+          "cy": -0.45000000000000284,
+          "fill": 84.1
+        },
+        "sameMask": true,
+        "strongInk": 5034,
+        "inkChanged": 0,
+        "matchedCandidatePng": true
+      },
+      {
+        "photo": "16",
+        "sourceSha256": "a1ed24efb1c92045e174901ba0883fc4bf8f4043440d8f76cebcaf5556b502d9",
+        "pngSha256": "6ac34c9a6b6114180203c7be155578cbd27083626675d1c8053ff15a74420e88",
+        "referencePngSha256": "2afe7082443bf84bdcdb14bec06b8a8dc8e59e1dc5ded1702861c3130542192f",
+        "oldFraming": {
+          "cx": -9.149999999999999,
+          "cy": 0,
+          "fill": 85
+        },
+        "liveFraming": {
+          "cx": 0,
+          "cy": -0.45000000000000284,
+          "fill": 84.1
+        },
+        "sameMask": true,
+        "strongInk": 5034,
+        "inkChanged": 0,
+        "matchedCandidatePng": true
+      },
+      {
+        "photo": "30",
+        "sourceSha256": "5411636c6c8d0e2759a6409789fb2042ee867cb3da52e87b6849c35f90542923",
+        "pngSha256": "c3cdff235150435037f546743b9956d837251e7801ac37dd09f2085cd3107f59",
+        "referencePngSha256": "6649c772b4d184aee4e34e4146f60dd7c560ed8e6bcfdaa4787bb0a82aa73269",
+        "oldFraming": {
+          "cx": -9.149999999999999,
+          "cy": 0,
+          "fill": 85
+        },
+        "liveFraming": {
+          "cx": 0,
+          "cy": -0.45000000000000284,
+          "fill": 84.1
+        },
+        "sameMask": true,
+        "strongInk": 5034,
+        "inkChanged": 0,
+        "matchedCandidatePng": true
+      }
+    ]
+  }
+}
