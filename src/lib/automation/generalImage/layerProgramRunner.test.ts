@@ -378,6 +378,36 @@ describe('local fills over detected people', () => {
     expect(measureOutsideMatteMaxDelta(input.workingSource, execution.raster, { ...size, x: 0, y: 0 }, alpha)).toBe(0);
   });
 
+  it('checks the native preview window against the full native person mask', async () => {
+    const input = personPatch(6);
+    const nativeSource = makePhoto(128, 128);
+    const nativeRoi = { x: 40, y: 40, width: 24, height: 40 };
+    const workingRoi = { x: 20, y: 20, width: 6, height: 20 };
+    const atlas: PartAtlas = {
+      ...input.atlas,
+      nativeSize: { width: nativeSource.width, height: nativeSource.height },
+      getMask(ref, grid, roi) {
+        if (grid === 'native-roi' && 'part' in ref && ref.part === 'person') {
+          return rectMask(128, 128, { ...nativeRoi, width: 40 });
+        }
+        return input.atlas.getMask(ref, grid, roi);
+      },
+    };
+    const matte = (roi: PixelRect) => ({
+      roi, alpha: new Uint8Array(roi.width * roi.height).fill(255),
+      band: new Uint8Array(roi.width * roi.height), reliable: true,
+    });
+    const layer = input.program.pre[0]!;
+    if (layer.kind !== 'patch') throw new Error('Expected a patch fixture.');
+    const native = {
+      window: { ...nativeSource, roi: { x: 0, y: 0, width: nativeSource.width, height: nativeSource.height } },
+      matte: matte(nativeRoi),
+    };
+    await expect(renderNativeLayerRoi(layer, native, input.workingSource, matte(workingRoi), atlas, input.runSource))
+      .rejects.toBeInstanceOf(LayerSourceRefusedError);
+    expect(input.runSource).not.toHaveBeenCalled();
+  });
+
   it('does not replay a cached fill after reliable person evidence arrives', async () => {
     const input = personPatch(20);
     const preview = { ...input, target: 'preview' as const };
