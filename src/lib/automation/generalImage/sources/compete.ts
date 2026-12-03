@@ -168,6 +168,7 @@ export interface LayerCompetitionFinalists {
 }
 
 export interface LayerCompetitionResult {
+  readonly fastPathTaken: boolean;
   readonly layerId: string;
   readonly kind: CandidateCompetitionKind;
   readonly winner: RenderedLayerCandidate;
@@ -460,6 +461,7 @@ export function rastersIdenticalInRoi(a: Raster, b: Raster, roi: PixelRect): boo
 }
 
 export interface RunLayerCompetitionInput {
+  readonly cornerRepairWitness?: { readonly box: PixelRect } | null;
   readonly layer: Extract<Layer, { kind: 'patch' }>;
   readonly intent: string;
   readonly intents?: readonly LayerIntent[];
@@ -1015,6 +1017,7 @@ export async function runLayerCompetition(
     return Object.freeze({
       layerId: input.layer.id,
       kind,
+      fastPathTaken: false,
       winner,
       candidates: winner === chosenWinner ? frozenCandidates
         : Object.freeze(frozenCandidates.map(candidate => candidate === chosenWinner ? winner : candidate)),

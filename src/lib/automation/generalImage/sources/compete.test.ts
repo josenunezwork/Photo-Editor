@@ -1,8 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
+import { createHash } from 'node:crypto';
 import { applyHomography, homographyFromUnitSquare, invertHomography } from '@/lib/homography';
 import { parseSource } from '@/lib/automation/generalImage/layerProgramContract';
 import type { CandidateRankerFn, Layer, Raster, ResolvedMatte, RgbCrop, RunSourceFn, Source } from '@/lib/automation/generalImage/layerProgramTypes';
-import { computeRing } from '@/lib/automation/generalImage/matteExpr';
+import { computeRing, extractMatteCrop, resolveMatte } from '@/lib/automation/generalImage/matteExpr';
+import { padPixelRect } from '@/lib/automation/generalImage/nativeRoiExecution';
+import { operationTestPhoto } from '@/lib/automation/generalImage/operationTestFixtures';
+import { buildTier0SceneModel } from '@/lib/automation/generalImage/sceneModelBuilder';
 import { resampleRgbaCatmullRom } from '@/lib/automation/generalImage/detailTransfer';
 import { applyRetainedMaskedPatch, resampleRetainedMask } from '@/lib/automation/generalImage/operationPlanRunner';
 import { buildCandidateRankPromptPayload } from '@/lib/automation/generalImage/reviewContract';
@@ -28,6 +32,162 @@ import {
   runSourceWithContext,
   SourceUnavailableError,
 } from './index';
+
+const cornerSource = { op: 'remove-corner-mark', params: { corner: 'bottom-right' } } as const;
+const cornerLayer = {
+  id: 'corner', kind: 'patch', where: { part: 'corner-mark:bottom-right' },
+  source: cornerSource, detail: 'none',
+} as const;
+const cornerWorkers = { inpaintDonorAvailable: true, inpaintLamaAvailable: true, markRemovalAvailable: true };
+const rasterHash = (raster: Raster) => createHash('sha256').update(raster.data).digest('hex');
+
+function cornerCompetitionFixture(options: {
+  touching?: boolean;
+  outside?: boolean;
+  protect?: boolean;
+  matchRing?: boolean;
+} = {}) {
+  const pixels = operationTestPhoto(true);
+  const scene = buildTier0SceneModel({ pixels, nativeSize: pixels, documentRevision: 'corner-competition' })!;
+  const { box } = scene.getCornerRepair('bottom-right')!;
+  const baseRaster = { ...scene.source, data: scene.source.data.slice() };
+  const protectedLogo = new Uint8Array(pixels.width * pixels.height);
+  if (options.protect) {
+    for (let y = 269; y < 284; y++) protectedLogo.fill(255, y * pixels.width + 245, y * pixels.width + 250);
+  }
+  const sceneAtlas = scene.toPartAtlas();
+  const atlas = {
+    ...sceneAtlas,
+    getMask: (...args: Parameters<typeof sceneAtlas.getMask>) =>
+      'part' in args[0] && args[0].part === 'protected-logo' ? protectedLogo : sceneAtlas.getMask(...args),
+    isReliable: (ref: Parameters<typeof sceneAtlas.isReliable>[0]) =>
+      ('part' in ref && ref.part === 'protected-logo') || sceneAtlas.isReliable(ref),
+  };
+  const layer: Extract<Layer, { kind: 'patch' }> = {
+    ...cornerLayer,
+    ...(options.protect ? { protect: { part: 'protected-logo' } } : {}),
+    ...(options.matchRing ? { source: { fill: 'match-ring' } } : {}),
+  };
+  const resolved = resolveMatte(layer.where, layer.protect, atlas, 'working');
+  const roi = padPixelRect(resolved.roi, pixels, 12);
+  const matte = { ...resolved, ...extractMatteCrop(resolved, pixels, roi), roi, edge: undefined };
+  const cornerNeighbour = { x: box.x - 1, y: box.y + 2 };
+  if (options.touching) {
+    for (let y = box.y; y < box.y + box.height; y++) {
+      baseRaster.data.set([45, 68, 110], (y * pixels.width + cornerNeighbour.x) * 4);
+    }
+  }
+  const neighbourIndex = (cornerNeighbour.y - matte.roi.y) * matte.roi.width + cornerNeighbour.x - matte.roi.x;
+  if (options.outside) {
+    expect(cornerNeighbour.x).toBeGreaterThanOrEqual(matte.roi.x);
+    matte.alpha[neighbourIndex] = 255;
+  }
+  let baselineCalls = 0, workerCalls = 0;
+  const render = vi.fn<RunSourceFn>(async (source, crop, alpha, band) => {
+    if (source === layer.source) baselineCalls++;
+    else workerCalls++;
+    const result = await runSourceWithContext(layer.source, crop, alpha, band, { sceneModel: scene });
+    if (options.outside && source === layer.source) result.data[neighbourIndex * 4] = 210;
+    return result;
+  });
+  const forCompetition = vi.fn(() => render);
+  const renderNative = vi.fn(async () => null);
+  const writeLimit = vi.fn((): Uint8Array | undefined => undefined);
+  const input: RunLayerCompetitionInput = {
+    layer, intent: 'Clear the corner badge.', baseRaster, matte,
+    runSource: Object.assign(render, { forCompetition }), sharePreviews: false,
+    proposals: proposeLayerCandidates(layer, cornerWorkers),
+    stage: { atlas, grid: 'working', frame: null }, writeLimit, renderNative,
+    cornerRepairWitness: { box },
+  };
+  return { input, box, protectedLogo, forCompetition, renderNative, writeLimit,
+    calls: () => ({ baselineCalls, workerCalls }) };
+}
+
+describe('witnessed corner-clear fast path', () => {
+  it('takes the witnessed path and matches the baseline at preview and Keep size', async () => {
+    const control = cornerCompetitionFixture();
+    const main = await runLayerCompetition({ ...control.input, cornerRepairWitness: null });
+    expect(control.calls()).toEqual({ baselineCalls: 1, workerCalls: 3 });
+    const branch = cornerCompetitionFixture();
+    const fast = await runLayerCompetition(branch.input);
+    expect(branch.calls()).toEqual({ baselineCalls: 1, workerCalls: 0 });
+    expect([main, fast].filter(result => result?.fastPathTaken)).toHaveLength(1);
+    expect(fast!.candidates).toEqual([fast!.winner]);
+    expect(fast!.refused).toEqual(main!.refused);
+    expect(rasterHash(fast!.winner.raster)).toBe(rasterHash(main!.winner.raster));
+    expect(branch.forCompetition).toHaveBeenCalledTimes(1);
+    expect(branch.renderNative).toHaveBeenCalledTimes(1);
+    expect(branch.writeLimit).toHaveBeenCalledWith({ fill: 'continue-seam' });
+    expect(branch.writeLimit).toHaveBeenCalledWith({ fill: 'extrude-rail' });
+
+    const { baseRaster, matte } = branch.input;
+    const native = resampleRgbaCatmullRom(baseRaster, baseRaster.width * 2, baseRaster.height * 2);
+    const keep = (candidate: RenderedLayerCandidate) => applyRetainedMaskedPatch(native, {
+      sourceSize: baseRaster, roi: matte.roi, patch: candidate.crop,
+      mask: candidate.alpha, detail: 'none', featherPx: 0, nativeReplay: candidate.nativeReplay,
+    });
+    const kept = keep(fast!.winner)!;
+    expect(rasterHash(kept)).toBe(rasterHash(keep(main!.winner)!));
+    const { box } = branch;
+    for (let y = 0; y < native.height; y++) {
+      for (let x = 0; x < native.width; x++) {
+        if (x >= box.x * 2 && x < (box.x + box.width) * 2 && y >= box.y * 2 && y < (box.y + box.height) * 2) continue;
+        const i = (y * native.width + x) * 4;
+        if (native.data.subarray(i, i + 4).some((value, c) => value !== kept.data[i + c])) {
+          throw new Error(`Keep wrote outside the corner at ${x},${y}.`);
+        }
+      }
+    }
+  });
+
+  it.each([{ touching: true }, { outside: true }])('reuses the baseline and dispatches workers with %o', async options => {
+    const fixture = cornerCompetitionFixture(options);
+    const result = await runLayerCompetition(fixture.input);
+    expect(result?.fastPathTaken).toBe(false);
+    expect(fixture.calls()).toEqual({ baselineCalls: 1, workerCalls: 3 });
+    expect(fixture.forCompetition).toHaveBeenCalledTimes(1);
+  });
+
+  it('falls through without writing to a protected logo inside the box', async () => {
+    const fixture = cornerCompetitionFixture({ protect: true });
+    const result = await runLayerCompetition(fixture.input);
+    expect(result?.fastPathTaken).toBe(false);
+    expect(fixture.calls()).toEqual({ baselineCalls: 1, workerCalls: 3 });
+    const before = fixture.input.baseRaster.data;
+    for (const { raster } of result!.candidates) {
+      expect(fixture.protectedLogo.some((alpha, p) => alpha > 0
+        && before.subarray(p * 4, p * 4 + 4).some((value, c) => value !== raster.data[p * 4 + c]))).toBe(false);
+    }
+  });
+
+  it('keeps full competition when there is no witness', async () => {
+    const fixture = cornerCompetitionFixture();
+    expect((await runLayerCompetition({ ...fixture.input, cornerRepairWitness: undefined }))?.fastPathTaken).toBe(false);
+    expect(fixture.calls()).toEqual({ baselineCalls: 1, workerCalls: 3 });
+  });
+
+  it('preserves refusal when a person mask covers half of the writable mark', async () => {
+    const fixture = cornerCompetitionFixture();
+    const { matte } = fixture.input;
+    const personMask = matte.alpha.map((value, i) => i % matte.roi.width < matte.roi.width * 0.6 ? value : 0);
+    for (const witness of [null, fixture.input.cornerRepairWitness]) {
+      expect(await runLayerCompetition({ ...fixture.input, personMask, cornerRepairWitness: witness })).toBeNull();
+    }
+    expect(fixture.calls()).toEqual({ baselineCalls: 0, workerCalls: 0 });
+    expect(fixture.renderNative).not.toHaveBeenCalled();
+  });
+
+  it('keeps planned match-ring competition when handed a corner box', async () => {
+    const control = cornerCompetitionFixture({ matchRing: true });
+    const fixture = cornerCompetitionFixture({ matchRing: true });
+    const main = await runLayerCompetition({ ...control.input, cornerRepairWitness: null });
+    const result = await runLayerCompetition(fixture.input);
+    expect(result?.fastPathTaken).toBe(false);
+    expect(fixture.calls()).toEqual({ baselineCalls: 1, workerCalls: 3 });
+    expect(rasterHash(result!.winner.raster)).toBe(rasterHash(main!.winner.raster));
+  });
+});
 
 function makePeriodicStripedRaster(width: number, height: number): {
   readonly truth: Raster;
