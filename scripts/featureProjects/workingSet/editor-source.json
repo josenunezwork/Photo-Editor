@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "a7cc716f1b03d960bb80a83cbe10b071f6adc43f",
-  "editorRevision": "a7cc716f1b03d960bb80a83cbe10b071f6adc43f",
+  "qualifiedBase": "eca84e3136850dfce11d8a6a1362fef054e9bfae",
+  "editorRevision": "eca84e3136850dfce11d8a6a1362fef054e9bfae",
   "files": [
     {
       "path": "index.html",
@@ -921,8 +921,8 @@
     },
     {
       "path": "scripts/general-image-worker.ts",
-      "sha256": "3bb20ff8e1115196797be1a6817834b0dcd253ef3dd94eb9ce51cb9ec1ca0613",
-      "bytes": 10681
+      "sha256": "ff1d5c3d2a13a0cd03cee607d1e13d555a6d66761a260373c4ac5a4fcc7ebd5e",
+      "bytes": 10769
     },
     {
       "path": "scripts/generalImageWorker/__fixtures__/bestof-r3/s04-w17-b1/arm-1-delta.png",
@@ -1506,8 +1506,8 @@
     },
     {
       "path": "scripts/generalImageWorker/geminiImageService.ts",
-      "sha256": "e4d2c6af7e7c9af7da3422ab0c67714775eb96abbc69e7ef23ea793e1c172e14",
-      "bytes": 90863
+      "sha256": "28926ab39d6e0d705517a1baeb0f2897721d5f269e80d96c0f09d1783b6b7170",
+      "bytes": 91410
     },
     {
       "path": "scripts/generalImageWorker/geminiJpegDecode.ts",
@@ -1586,8 +1586,8 @@
     },
     {
       "path": "scripts/generalImageWorker/launcherBackend.ts",
-      "sha256": "768a15b3f3722600b6780c2a8f6e4258a7b1e69891987e2746b71b54a7be6d09",
-      "bytes": 28304
+      "sha256": "5f7bb11e174755140b473e9048a84691535acfb6a4fd6a4ff5e29bc17a85c1ad",
+      "bytes": 28586
     },
     {
       "path": "scripts/generalImageWorker/launcherCredentials.ts",

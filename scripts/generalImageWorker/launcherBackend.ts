@@ -15,6 +15,7 @@ import { CLAUDE_CLI_EFFORTS } from './claudeCliProcess';
 import { CODEX_CLI_DEFAULT_SERVICE_TIER, CODEX_CLI_EFFORTS, CODEX_CLI_SERVICE_TIERS, type CodexCliServiceTier } from './codexCliProcess';
 import { createGeminiFullFrameImageService, createGeminiOriginalReferenceImageService, GEMINI_IMAGE_MIN_RESERVATION_MICROS, GEMINI_REGIONAL_MIN_SERVICE_CEILING_MICROS } from './geminiImageService';
 import { createOpenAIImageService } from './openAIImageService';
+import { withPaidResponseArchive } from './paidResponseArchive';
 import { createGeminiVariantRanker } from './geminiVariantRanker';
 import { createImageEditBestOfService, IMAGE_EDIT_BEST_OF_MAX_ARMS } from './imageEditBestOf';
 import { createGeneralImageHybridBackend } from './hybridBackend';
@@ -313,7 +314,7 @@ function createSingleModelBackend(options: Readonly<{
 }
 
 /** Only the selected model recipient(s) receive credentials (a CLI provider receives none); image recipients are selected independently. */
-export function createGeneralImageLauncherBackend(configuration: GeneralImageLauncherBackendConfiguration, environment: Readonly<{ OPENAI_API_KEY?: string; GEMINI_API_KEY?: string; GOOGLE_API_KEY?: string }>, workerId: string, fetcher?: typeof fetch): GeneralImageWorkerBackend {
+export function createGeneralImageLauncherBackend(configuration: GeneralImageLauncherBackendConfiguration, environment: Readonly<{ OPENAI_API_KEY?: string; GEMINI_API_KEY?: string; GOOGLE_API_KEY?: string; GENERAL_IMAGE_EVAL_PAID_ARCHIVE?: string }>, workerId: string, fetcher?: typeof fetch): GeneralImageWorkerBackend {
   if (configuration.originalReference && (configuration.imageProvider !== 'gemini' || configuration.imageCost === null)) throw new Error('Original reference requires an admitted Gemini image service.');
   if (configuration.imageBestOf !== undefined && (!Number.isSafeInteger(configuration.imageBestOf) || configuration.imageBestOf < 2 || configuration.imageBestOf > IMAGE_EDIT_BEST_OF_MAX_ARMS || configuration.imageProvider !== 'gemini' || configuration.imageCost === null || configuration.originalReference)) throw new Error('Best-of image edit requires an admitted Gemini image service.');
   const turnTimeoutMs = configuration.plannerTurnTimeoutSec === undefined ? undefined : configuration.plannerTurnTimeoutSec * 1000;
@@ -393,14 +394,15 @@ export function createGeneralImageLauncherBackend(configuration: GeneralImageLau
   const imageRequestTimeout = turnTimeoutMs !== undefined && turnTimeoutMs > 300_000 ? { requestTimeoutMs: turnTimeoutMs } : {};
   const createService = (provider: GeneralImageProvider, observe?: (error: unknown) => void): GeneralImageImageService => {
     const common = { maxCostMicrosPerCall: imageCost, fetcher, ...imageRequestTimeout };
-    if (provider === 'openai') return createOpenAIImageService({ ...common, apiKey: environment.OPENAI_API_KEY ?? '', allowApprovedReferences: true });
+    const archive = (service: GeneralImageImageService) => withPaidResponseArchive(service, environment.GENERAL_IMAGE_EVAL_PAID_ARCHIVE, provider);
+    if (provider === 'openai') return archive(createOpenAIImageService({ ...common, apiKey: environment.OPENAI_API_KEY ?? '', allowApprovedReferences: true }));
     const key = environment.GEMINI_API_KEY?.trim() || environment.GOOGLE_API_KEY?.trim() || '';
     if (!key) {
       const unavailable = async (): Promise<never> => { throw new Error('Gemini image service is unavailable.'); };
       return { status: unavailable, imageEdit: unavailable };
     }
-    if (configuration.originalReference) return createGeminiOriginalReferenceImageService({ ...common, apiKey: key });
-    const base = createGeminiFullFrameImageService({ ...common, apiKey: key, imageSize: 'auto', focusWindow: 'auto', allowApprovedReference: true });
+    if (configuration.originalReference) return archive(createGeminiOriginalReferenceImageService({ ...common, apiKey: key }));
+    const base = archive(createGeminiFullFrameImageService({ ...common, apiKey: key, imageSize: 'auto', focusWindow: 'auto', allowApprovedReference: true }));
     if (configuration.imageBestOf === undefined) return base;
     const arm = observe ? {
       ...base,
