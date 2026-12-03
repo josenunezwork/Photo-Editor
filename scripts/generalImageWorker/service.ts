@@ -1,3 +1,4 @@
+import { formatGeneralImageProposalDiagnostic } from '@/lib/automation/generalImage/proposalDiagnostic';
 import { GENERAL_IMAGE_HOST_PYTHON_HEADER, GENERAL_IMAGE_HOST_PYTHON_SHA256 } from './pythonPreludes';
 import {
   type GeneralImageTypedCoverageFamily,
@@ -2510,8 +2511,9 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
             if (error.receipt !== null && receipt === null) { send(response, 502, { code: 'invalid-provider-result' }, origin); return; }
             if (receipt !== null && !child && !grant.assignmentSpendLimits) grant.modelCost -= ceiling - receipt.reservedMicros;
             // The operator's one line on why: a structural check name, never provider text or request content.
-            process.stderr.write(`model-turn-refused ${error.reason}${error.detail ? `: ${error.detail}` : ''}\n`);
-            send(response, 422, { code: 'model-turn-refused', reason: error.reason, receipt, ...(error.refusalCause === null ? {} : { cause: error.refusalCause }) }, origin);
+            const detail = error.diagnostic ? formatGeneralImageProposalDiagnostic(error.diagnostic) : error.detail;
+            process.stderr.write(`model-turn-refused ${error.reason}${detail ? `: ${detail}` : ''}\n`);
+            send(response, 422, { code: 'model-turn-refused', reason: error.reason, receipt, ...(error.diagnostic ? { diagnostic: error.diagnostic } : {}), ...(error.refusalCause === null ? {} : { cause: error.refusalCause }) }, origin);
           } else send(response, 502, { code: 'worker-failed' }, origin);
         } finally { assignmentWatch.release(); }
         return;
