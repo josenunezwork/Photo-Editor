@@ -21,6 +21,7 @@ import {
   beginAskAreaPendingRequest,
   cancelAskAreaPendingRequest,
   isAskMarkedArea,
+  resolveActiveAskArea,
   setAskAreaToolMode,
   useActiveAskArea,
 } from './area/askAreaState';
@@ -662,25 +663,34 @@ export function AskExperience(props: AskExperienceProps) {
       : refusedUnsupported ? (markRemovalRequest.supported ? ASK_COPY.markRemovalUnavailable : ASK_COPY.markRemovalScope)(retouchTarget.target)
         : currentFailure
     : null;
-  // A removal the device declined goes to the engine's review once per request, with the person's own words, when an
-  // engine is paired or offered. Requests already in the thread when Ask mounted, a decline that answers older words,
-  // and a marked-area removal (whose words name the area, not the mark) stay on the decline card.
+  // This reverses the brushed-area exclusion in 5efae0a22. The engine can review the person's words with the original
+  // brush while it still resolves for GeneralImageTaskHost's capture. Only the person's Send starts a turn.
   const requestsAtMount = useRef<ReadonlySet<string> | null>(null);
   requestsAtMount.current ??= new Set(messages.filter(message => message.role === 'user').map(message => message.id));
   const reviewedDeclines = useRef(new Set<string>());
-  const declinedRemoval = replySettled && markRemovalReply !== null && !markedAskArea && !currentRequestDrafted && !markRemovalWorking
+  const removalArea = useRef<{ key: string; mask: Float32Array | null } | null>(null);
+  const markedMask = markedAskArea ? activeAskArea.featheredMask : null;
+  const declinedRemoval = replySettled && markRemovalReply !== null && !currentRequestDrafted && !markRemovalWorking
     && (view.refusal === 'mark-removal-not-isolated' || refusedUnsupported)
     && latestMessage !== undefined && !requestsAtMount.current.has(latestMessage.id)
     && (view.brief === null || view.brief.originalText.trim() === latestMessage.text.trim());
   const onReviewDeclinedRemoval = props.onReviewDeclinedRemoval;
   useEffect(() => {
-    if (!declinedRemoval || !latestMessage) return;
-    const key = `${view.sessionId}:${latestMessage.id}`;
+    if (!latestMessage || reviewedDeclines.current.has(replyRequestKey)) return;
+    // Named removals can still parse after a brush is cleared. Keep the request's mask to catch that loss.
+    if (removalArea.current?.key !== replyRequestKey) removalArea.current = { key: replyRequestKey, mask: markedMask };
+    else removalArea.current.mask ??= markedMask;
+    if (!declinedRemoval) return;
     // Settled once, with or without an engine: pairing one later never reopens an old decline.
-    if (reviewedDeclines.current.has(key)) return;
-    reviewedDeclines.current.add(key);
+    reviewedDeclines.current.add(replyRequestKey);
+    const mask = removalArea.current.mask;
+    removalArea.current = null;
+    if (mask) {
+      const liveArea = resolveActiveAskArea(useEditorStore.getState().document);
+      if (!isAskMarkedArea(liveArea) || liveArea.featheredMask !== mask) return;
+    }
     onReviewDeclinedRemoval?.(latestMessage.text);
-  }, [declinedRemoval, latestMessage, onReviewDeclinedRemoval, view.sessionId]);
+  }, [declinedRemoval, latestMessage, markedMask, onReviewDeclinedRemoval, replyRequestKey]);
   const retouchReply = replySettled && retouchTarget && (hasRetouchTools || markRemovalReply) && !currentRequestDrafted && !markRemovalWorking
     ? [markRemovalReply,
       hasRetouchTools ? ASK_COPY.retouchTools(retouchTarget.target,

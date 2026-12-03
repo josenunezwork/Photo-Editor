@@ -271,14 +271,20 @@ describe('local mark removal', () => {
     'Please remove the logo in the bottom-right corner of the photo',
     'Remove the blue Salsbury badge in the bottom-right corner',
     'Take off the acme studio emblem in the lower right of this image',
+    'Remove the mailboxes.com logo in the bottom-right corner',
+    'Remove the Salsbury® logo in the bottom-right corner',
+    'Remove the Mailboxes™ logo in the bottom-right corner',
+    'Remove the mailboxes.com® badge in the lower-right margin',
   ])('prepares the same corner patch for “%s”', words => {
     const photo = cataloguePhoto();
+    const initial = photo.rgba.slice();
     const plain = readMarkRemovalRequest('Remove the logo in the bottom-right corner')!;
     const expected = prepareMarkRemovalPatch(photo, plain);
     expect(expected).not.toBeNull();
     const request = readMarkRemovalRequest(words);
-    expect(request).toMatchObject({ target: 'logo', corner: 'bottom-right', supported: true });
+    expect(request).toEqual({ target: 'logo', corner: 'bottom-right', cornerOnly: true, red: false, supported: true });
     expect(prepareMarkRemovalPatch(photo, request!)).toEqual(expected);
+    expect(photo.rgba).toEqual(initial);
   });
 
   it.each([
@@ -288,15 +294,39 @@ describe('local mark removal', () => {
     'Remove the top-left logo in the bottom-right corner',
     'Remove the blue logo in the bottom-right corner of the product',
     'Remove the blue logo and the badge in the bottom-right corner',
+    'Remove the Mailboxes logo',
+    'Remove the Salsbury logo',
+    'Remove the mailboxes.com logo',
+    'Remove the mailboxes. logo in the bottom-right corner',
+    'Remove the .com logo in the bottom-right corner',
+    'Remove the a..b logo in the bottom-right corner',
+    'Remove the a/b logo in the bottom-right corner',
   ])('does not turn “%s” into a whole-photo corner repair', words => {
     expect(readMarkRemovalRequest(words)?.supported ?? false).toBe(false);
+  });
+
+  it.each([
+    'Salsbury logo',
+    'mailboxes.com stamping on the key',
+    'a/b logo…',
+    'phone',
+    'power line',
+    'grey ordering note',
+  ])('leaves “%s” outside mark removal', words => {
+    expect(readMarkRemovalRequest(words)).toBeNull();
+  });
+
+  it('still recognizes an unnamed logo with trailing punctuation', () => {
+    expect(readMarkRemovalRequest('Remove the logo. ')).toEqual({
+      target: 'logo', corner: null, cornerOnly: false, red: false, supported: true,
+    });
   });
 
   it('declines a named badge that touches same-colour product hardware', () => {
     const photo = cataloguePhoto();
     photo.paint(190, 160, 255, 260, [32, 32, 32]);
     const initial = photo.rgba.slice();
-    const request = readMarkRemovalRequest('Remove the black Acme badge in the bottom-right corner')!;
+    const request = readMarkRemovalRequest('Remove the black Acme.com® badge in the bottom-right corner')!;
     expect(request.supported).toBe(true);
     expect(prepareMarkRemovalPatch(photo, request)).toBeNull();
     expect(photo.rgba).toEqual(initial);
