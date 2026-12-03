@@ -84,7 +84,8 @@ export async function renderLayerSource(
   const target = stage?.recolorTarget ?? null;
   const settings = physicalRecolorSettings(source, target, Boolean(matte.edge));
   if (settings) {
-    if (target?.kind === 'named' && 'op' in source && source.op === 'recolor-surface') {
+    // Exact swatches need the same hardware and vent protection as named paint, reversing 455b250d5.
+    if (target != null && 'op' in source && source.op === 'recolor-surface') {
       const [red, green, blue] = target.rgb;
       const params = (source.params ?? {}) as Readonly<Record<string, unknown>>;
       const workerSource = { ...source, params: {

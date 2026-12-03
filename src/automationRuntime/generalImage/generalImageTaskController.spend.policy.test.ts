@@ -1,3 +1,7 @@
+import { resolveMatte } from '@/lib/automation/generalImage/matteExpr';
+import * as removalFloor from '@/lib/automation/generalImage/sources/removalFloorTrigger';
+import { analyzePartSurface, buildScenePartBounds, buildTier0SceneModel } from '@/lib/automation/generalImage/sceneModel';
+import { createScenePartMaskHandle } from '@/lib/automation/generalImage/sceneModelBuilder';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -18,6 +22,7 @@ import {
   type GeneralImageModelRequest,
   type GeneralImagePace,
   type GeneralImageServiceResult,
+  type GeneralImageSpendCallEntry,
   type GeneralImageWorkerPort,
 } from '@/lib/automation/generalImage/types';
 import { createGeneralImageFollowupController, generalImageFollowups } from './generalImageFollowupController';
@@ -2324,4 +2329,180 @@ it.each([false, true])('keeps paid disclosure in the task receipt after ledger s
     spend.dispose();
     f.controller.dispose();
   }
+});
+
+describe('single bounded verified-empty retry through the real controller', () => {
+  const receipt = {
+    chargedMicros: 15_077, costStatus: 'actual' as const, reservedMicros: 150_000,
+    usage: { textInputTokens: 126, imageInputTokens: 2240, cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: 0 },
+  };
+  it.each([
+    ['empty then success', 3_000_000, false, false, false, 2],
+    ['two empties', 3_000_000, true, false, false, 2],
+    ['full-frame cap', 1_500_000, false, false, false, 1],
+    ['safety', 3_000_000, false, true, false, 1],
+    ['worker allowance short', 3_000_000, false, false, true, 1],
+  ] as const)('%s', async (_name, cap, twice, safety, lower, expectedCalls) => {
+    const f = makeTaskFixture({ criticVerdict: 'accept' });
+    let settled = 0;
+    let calls = 0;
+    let assignmentId = '';
+    let ledgerReadsAfterFirst = 0;
+    const ledgerCalls: GeneralImageSpendCallEntry[] = [];
+    const snapshot = () => ({ assignmentId, allowanceMicros: cap, settledMicros: settled, heldMicros: 0,
+      unconfirmedMicros: 0, remainingMicros: lower && calls > 0 ? 100_000 : cap - settled, calls: ledgerCalls });
+    f.worker.spendLedger = vi.fn<NonNullable<GeneralImageWorkerPort['spendLedger']>>(async id => {
+      if (calls === 1) ledgerReadsAfterFirst++;
+      return { version: GENERAL_IMAGE_PROTOCOL, assignment: assignmentId && id === assignmentId ? snapshot() : null, unconfirmed: [] };
+    });
+    f.worker.setSpendAllowance = vi.fn<NonNullable<GeneralImageWorkerPort['setSpendAllowance']>>(async (id) => {
+      assignmentId = id;
+      return { version: GENERAL_IMAGE_PROTOCOL, assignment: snapshot(), unconfirmed: [] };
+    });
+    vi.mocked(f.worker.imageEdit).mockImplementation(async request => {
+      calls++;
+      expect(request.maxCostMicros).toBe(1_500_000);
+      if (calls === 2) expect(ledgerReadsAfterFirst).toBeGreaterThan(0);
+      const chargedMicros = calls === 1 || twice ? 15_077 : 47_000;
+      ledgerCalls.push({ reservationId: `call-${calls}`, assignmentId, taskId: request.taskId, heldAt: 0, settledAt: 1,
+        status: 'settled', reservedMicros: request.maxCostMicros, chargedMicros, costStatus: 'actual',
+        ...(calls === 1 || twice ? { usage: receipt.usage } : {}) });
+      if (calls === 1 || twice) {
+        settled += receipt.chargedMicros;
+        throw new GeneralImageImageServiceError('invalid', 'sent', { revision: 'general-image-response-diagnostic-v1',
+          reason: 'response-envelope', finishReason: safety ? 'IMAGE_SAFETY' : 'INCOMPLETE' }, undefined,
+        { ...receipt, reservedMicros: request.maxCostMicros });
+      }
+      settled += 47_000;
+      return { pixels: editedPixels(25), summary: 'Recovered draft', measurements: {}, chargedMicros: 47_000,
+        costStatus: 'actual', reservedMicros: request.maxCostMicros };
+    });
+    try {
+      await f.controller.start({ goal: 'Use the image model to remove the red promotional text.', assets: [sourceAsset, personMask],
+        areaEdit: true, areaOrigin: 'person', binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+        sourceKey: 'src-1', sharePreviews: true, maxImageCostMicros: cap, maxModelCostMicros: 5_000_000 });
+      const view = f.controller.getSnapshot();
+      expect(calls, JSON.stringify(view.journal.map(e => e.summary))).toBe(expectedCalls);
+      expect(view.imageCostMicros).toBe(expectedCalls === 1 ? 15_077 : twice ? 30_154 : 62_077);
+      expect(view.imageReceipts).toHaveLength(expectedCalls);
+      expect(view.pendingPaidTurn?.remainingImages).toBe(0);
+      expect(view.journal.filter(e => e.summary === 'Retrying once after an empty provider reply.')).toHaveLength(expectedCalls - 1);
+      expect(f.canvas.publish).not.toHaveBeenCalled();
+      if (expectedCalls === 2 && !twice) expect(view.phase).toBe('ready');
+    } finally { f.controller.dispose(); }
+  });
+});
+
+it.each([
+  ['empty then success', 500_000, false, false, 'ready', 2],
+  ['two empties', 500_000, true, false, 'ready', 2],
+  ['allowance short', 160_000, false, false, 'ready', 1],
+  ['safety', 500_000, false, true, 'ready', 1],
+  ['worker short', 500_000, false, false, 'short', 1],
+  ['worker blocked', 500_000, false, false, 'blocked', 1],
+  ['worker unreachable', 500_000, false, false, 'unreachable', 1],
+  ['shared remaining short', 500_000, false, false, 'shared-short', 1],
+  ['shared image bucket short', 500_000, false, false, 'shared-image-short', 1],
+  ['task cap short', 160_000, false, false, 'shared-task-cap', 1],
+] as const)('real person-mask crop retry: %s', async (_name, cap, twice, safety, ledgerMode, expectedCalls) => {
+  const observedFloor = vi.spyOn(removalFloor, 'evaluateRemovalFloorTrigger');
+  const size = { width: 180, height: 180 };
+  const rgba = new Uint8Array(180 * 180 * 4);
+  const mask = new Uint8Array(rgba.length);
+  const alpha = new Uint8Array(180 * 180);
+  for (let y = 0; y < 180; y++) for (let x = 0; x < 180; x++) {
+    const i = y * 180 + x; const inside = x >= 62 && x < 118 && y >= 66 && y < 108;
+    const tone = y % 10 < 4 ? 48 : 196;
+    rgba.set(inside ? [170, 38, 22, 255] : [tone, tone, tone, 255], i * 4);
+    if (inside) { alpha[i] = 255; mask.fill(255, i * 4, i * 4 + 4); }
+  }
+  const source = { id: 'source', name: 'Panel', role: 'source' as const, ...encodeGeneralImagePixels(180, 180, rgba)! };
+  const marked = { id: 'mask', name: 'Marked panel', role: 'mask' as const, ...encodeGeneralImagePixels(180, 180, mask)! };
+  const sceneModel = buildTier0SceneModel({ pixels: source, nativeSize: size, documentRevision: 'retry', tools: { segmentText: async () => [] } })!;
+  const box = { x: 62, y: 66, width: 56, height: 42 };
+  sceneModel.registerPart({ name: 'mark', kind: 'mark', label: 'Mark', tier: 1, confidence: 0.95,
+    scoreKind: 'predicted-iou', provenance: 'tier1-mark-stroke', coverage: 56 * 42 / alpha.length,
+    bounds: buildScenePartBounds(box, size, size), surface: analyzePartSurface({ ...size, data: rgba }, alpha, box),
+    markCore: alpha, mask: createScenePartMaskHandle({ working: size, native: size, workingAlpha: alpha }) });
+  let settled = 0;
+  let assignmentId = ledgerMode.startsWith('shared') ? 'shared-retry' : '';
+  let ledgerReadsAfterFirst = 0;
+  const ledgerCalls: GeneralImageSpendCallEntry[] = [];
+  const imageEdit = vi.fn<GeneralImageWorkerPort['imageEdit']>(async request => {
+    expect(request).toMatchObject({ cropOnly: true, maxCostMicros: 150_000 });
+    if (imageEdit.mock.calls.length === 2) expect(ledgerReadsAfterFirst).toBeGreaterThan(0);
+    ledgerCalls.push({ reservationId: `call-${imageEdit.mock.calls.length}`, assignmentId, taskId: request.taskId, heldAt: 0, settledAt: 1,
+      status: 'settled', reservedMicros: request.maxCostMicros, chargedMicros: imageEdit.mock.calls.length === 1 || twice ? 15_077 : 47_000, costStatus: 'actual' });
+    if (imageEdit.mock.calls.length === 1 || twice) {
+      settled += 15_077;
+      throw new GeneralImageImageServiceError('invalid', 'sent', {
+      revision: 'general-image-response-diagnostic-v1', reason: 'response-envelope', finishReason: safety ? 'IMAGE_SAFETY' : 'INCOMPLETE',
+    }, undefined, { chargedMicros: 15_077, costStatus: 'actual', reservedMicros: 150_000,
+      usage: { textInputTokens: 126, imageInputTokens: 2240, cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: 0 } });
+    }
+    settled += 47_000;
+    const pixels = decodeGeneralImagePixels(request.source)!.slice();
+    for (let i = 0; i < alpha.length; i++) if (alpha[i]) pixels.set([130, 130, 130, 255], i * 4);
+    return { pixels: encodeGeneralImagePixels(180, 180, pixels)!, summary: 'Clean panel', measurements: {},
+      chargedMicros: 47_000, costStatus: 'actual', reservedMicros: 150_000 };
+  });
+  const worker: GeneralImageWorkerPort = {
+    status: async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'offline', runtime: 'ready', provider: 'openai',
+      model: 'planner', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: { ...geminiService, executionRevision: 'gemini-image-jpeg-full-frame-auto-v4' },
+      layerSources: ['remove-mark'], layerProgram: true }),
+    propose: async request => generalImageTestTurn(request, request.layerProgram?.mode === 'plan' ? {
+      kind: 'layer-program-plan', intent: [{ id: 'edit', layerId: 'mark', say: 'Remove the mark' }], queries: [],
+      pre: [{ id: 'mark', kind: 'patch', where: { part: 'mark' }, detail: 'none',
+        source: { op: 'remove-mark', params: { left: 3444, top: 3667, right: 6556, bottom: 6000 } } }],
+      reframe: null, post: [], summary: 'Remove the mark',
+    } : { kind: 'layer-program-review', findings: [], summary: 'Reviewed' }),
+    imageEdit, experiment: vi.fn(), cancel: vi.fn(),
+    runLayerSource: vi.fn<NonNullable<GeneralImageWorkerPort['runLayerSource']>>(async request => {
+      if (request.kind !== 'remove-mark') throw new Error('Expected removal');
+      const bytes = decodeGeneralImagePixels(request.crop)!;
+      const permitted = Buffer.from(request.alpha8Base64, 'base64');
+      for (let i = 0; i < permitted.length; i++) if (permitted[i]) bytes.set([130, 130, 130, 255], i * 4);
+      return { kind: 'pixels', pixels: encodeGeneralImagePixels(request.crop.width, request.crop.height, bytes)!, summary: 'Local draft', measurements: {} };
+    }),
+  };
+  const ledgerSnapshot = () => ({ assignmentId, allowanceMicros: cap, settledMicros: settled,
+    heldMicros: 0, unconfirmedMicros: 0, calls: ledgerCalls, remainingMicros: settled && (ledgerMode === 'short' || ledgerMode === 'shared-short') ? 100_000
+      : ledgerMode === 'shared-task-cap' ? 500_000 - settled : cap - settled,
+    remainingImageMicros: settled && ledgerMode === 'shared-image-short' ? 100_000
+      : ledgerMode === 'shared-task-cap' ? 500_000 - settled : cap - settled,
+    ...(settled && ledgerMode === 'blocked' ? { blocked: true as const } : {}) });
+  worker.spendLedger = vi.fn<NonNullable<GeneralImageWorkerPort['spendLedger']>>(async id => {
+    if (imageEdit.mock.calls.length === 1) ledgerReadsAfterFirst++;
+    if (settled && ledgerMode === 'unreachable') throw new Error('Offline ledger');
+    return { version: GENERAL_IMAGE_PROTOCOL, assignment: assignmentId && id === assignmentId ? ledgerSnapshot() : null, unconfirmed: [] };
+  });
+  worker.setSpendAllowance = vi.fn<NonNullable<GeneralImageWorkerPort['setSpendAllowance']>>(async id => {
+    assignmentId = id;
+    return { version: GENERAL_IMAGE_PROTOCOL, assignment: ledgerSnapshot(), unconfirmed: [] };
+  });
+  const controller = createGeneralImageTaskController(worker, { capture: vi.fn(), publish: vi.fn() }, {
+    layerProgramHooks: { buildSceneAndAtlas: () => ({
+      atlas: sceneModel.toPartAtlas(), sceneModel,
+      scene: { working: size, native: size, backdrop: 'plain', subject: null, tilt: null, corners: [],
+        logoReference: false, upscale: false, generativeEditAvailable: true, markRemoval: true,
+        parts: [{ id: 'mark', pick: 1, label: 'Mark', kind: 'mark', reliable: true,
+          box: { left: 3444, top: 3667, right: 6556, bottom: 6000 } }] },
+    }), resolveMatte: (where, protect, atlas, grid, context) =>
+      resolveMatte(where, protect, atlas, grid, { ...context, confirmedQuery: true }) },
+  });
+  try {
+    await controller.start({ goal: 'Remove the mark', assets: [source, marked], areaOrigin: 'person', areaEdit: true,
+      binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: 'source', sharePreviews: true,
+      ...(ledgerMode.startsWith('shared') ? { assignmentId: 'shared-retry', assignmentAllowanceMicros: cap,
+        assignmentModelAllowanceMicros: 5_000_000, assignmentTotalAllowanceMicros: 5_500_000 } : {}),
+      requireInitialPlan: true, maxImageCostMicros: cap, maxModelCostMicros: 5_000_000 });
+    const view = controller.getSnapshot();
+    expect(imageEdit.mock.calls.length, JSON.stringify({ summary: view.summary, journal: view.journal, error: view.error, attempts: view.layerProgram?.attempts, notice: view.notice, floors: observedFloor.mock.results })).toBe(expectedCalls);
+    expect(view.imageCostMicros).toBe(expectedCalls === 1 ? 15_077 : twice ? 30_154 : 62_077);
+    expect(view.imageReceipts).toHaveLength(expectedCalls);
+    expect(view.pendingPaidTurn?.remainingImages).toBe(0);
+    expect(observedFloor).toHaveBeenCalled();
+    console.info(`Empty-reply ${_name}: floor=${observedFloor.mock.calls.length} dispatches=${imageEdit.mock.calls.length} ledgerReadsAfterFirst=${ledgerReadsAfterFirst}`);
+    expect(view.journal.filter(e => e.summary === 'Retrying once after an empty provider reply.')).toHaveLength(expectedCalls - 1);
+  } finally { controller.dispose(); observedFloor.mockRestore(); }
 });

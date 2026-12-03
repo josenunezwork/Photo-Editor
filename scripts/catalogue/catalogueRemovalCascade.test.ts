@@ -291,3 +291,48 @@ cascade_candidate(out, row, dict(decision, candidateSha256=candidate_hash))
     await rm(base, { recursive: true, force: true });
   }
 }, 75_000);
+
+it.each([
+  ['empty then success', 'empty', false, 500_000, 2],
+  ['two empties', 'empty', true, 500_000, 2],
+  ['safety', 'safety', false, 500_000, 1],
+  ['upper-bound', 'upper-bound', false, 500_000, 1],
+  ['zero', 'zero', false, 500_000, 1],
+  ['cap', 'empty', false, 150_000, 1],
+] as const)('clean-plate retry: %s', async (_name, mode, twice, cap, dispatches) => {
+  const { tryCleanPlate } = await import('./catalogueRemovalCascade');
+  const { openCleanPlateLedger } = await import('./generatedCleanPlateSpend');
+  await mkdir('.tmp', { recursive: true });
+  const dir = await mkdtemp(join(process.cwd(), '.tmp', 'cascade-retry-'));
+  const ledger = await openCleanPlateLedger(join(dir, 'spend.jsonl'), cap);
+  const native: Raster = { width: 180, height: 180, data: new Uint8Array(180 * 180 * 4) };
+  const permission = new Uint8Array(180 * 180);
+  for (let y = 0; y < 180; y++) for (let x = 0; x < 180; x++) {
+    const i = y * 180 + x; const tone = y % 10 < 4 ? 48 : 196;
+    native.data.set([tone, tone, tone, 255], i * 4);
+    if (x >= 65 && x < 95 && y >= 65 && y < 95) permission[i] = 255;
+  }
+  const send = vi.fn(async (payload: SingleCallPayload) => {
+    if (send.mock.calls.length === 1 || twice) return { ok: false, errorClass: 'invalid-envelope' as const,
+      costStatus: mode === 'upper-bound' ? 'upper-bound' as const : 'actual' as const,
+      chargedMicros: mode === 'zero' ? 0 : 32_547, ...(mode === 'safety' ? { finishReason: 'IMAGE_SAFETY' } : {}) };
+    return { ok: true, mimeType: 'image/png' as const, imageBase64: payload.sourcePngBase64, chargedMicros: 51_357, costStatus: 'actual' as const };
+  });
+  const generate: typeof ledger.generate = (id, quote, payload, _dispatch, options) => ledger.generate(id, quote, payload, send, options);
+  try {
+    const result = await tryCleanPlate('v2-catalogue-mask-0534', {
+      ground: { native, working: native },
+      support: { ink: { rgb: [215, 30, 80], opacity: 0.7 }, protectedPixels: new Uint8Array(permission.length), footprint: permission },
+      atlas: { limit: permission, work: permission, workProtected: new Uint8Array(permission.length) },
+      matte: { roi: { x: 0, y: 0, width: 180, height: 180 }, alpha: permission, band: permission.map(value => value ? 0 : 255), reliable: true },
+    }, async () => ({ ...ledger, generate }));
+    expect(send).toHaveBeenCalledTimes(dispatches);
+    expect(ledger.snapshot().attempted).toBe(dispatches);
+    if (dispatches === 2) {
+      expect(ledger.snapshot().settledMicros).toBe(twice ? 65_094 : 83_904);
+      const evidence = result.evidence as { spend?: { attempts: unknown[] }; attempts?: unknown[] };
+      expect(evidence.spend?.attempts ?? evidence.attempts).toHaveLength(2);
+    }
+    if (result.draft) expect(outsideWrites(native, result.draft, permission)).toBe(0);
+  } finally { await ledger.close(); await rm(dir, { recursive: true, force: true }); }
+});

@@ -225,3 +225,87 @@ it('discards a late worker result on Stop and dispatches fresh work in a new com
   expect(next?.candidates).toHaveLength(2);
   expect(worker).toHaveBeenCalledTimes(2);
 });
+
+function croppedMark(worker: WorkerDispatch, width = 200, height = 200) {
+  const raster = { width, height, data: new Uint8Array(width * height * 4).fill(255) };
+  const roi = { x: width / 2 - 20, y: height / 2 - 20, width: 32, height: 32 };
+  const crop = { ...roi, roi, data: sliceDestinationRoi(raster, roi) };
+  const alpha = new Uint8Array(roi.width * roi.height).fill(255);
+  alpha[0] = 0;
+  const band = computeRing(alpha, roi.width, roi.height, 12);
+  const source = { id: 'photo', name: 'Photo', role: 'source' as const,
+    ...encodeGeneralImagePixels(width, height, raster.data)! };
+  const signal = new AbortController().signal;
+  const atlas = buildTier0SceneModel({ pixels: source, nativeSize: raster, documentRevision: 'photo' })!.toPartAtlas();
+  const run = createGeneralImageProgramWorkerSources({
+    status: vi.fn(), propose: vi.fn(), experiment: vi.fn(), imageEdit: vi.fn(), cancel: vi.fn(), runLayerSource: worker,
+  }, {
+    source, workingBytes: raster.data, nativeSize: raster, assets: [], layerSources: ['remove-mark', 'lama'],
+    sceneModel: null, taskId: 'task', signal, dispatchGenerativeSource: vi.fn(),
+  });
+  return {
+    roi, alpha,
+    execute: (grid: 'working' | 'native-roi' = 'working') => run({
+      op: 'remove-mark', params: { inpaintQualified: true, ventGuard: true },
+    }, crop, alpha, band, { raster, atlas, grid, frame: null }),
+  };
+}
+
+const refusedMark = { kind: 'refused', sourceKind: 'op:remove-mark', reason: 'Insufficient backdrop contrast.' } as const;
+
+it('retries a refused padded crop once with photo-sized context and returns the ROI slice', async () => {
+  const worker = vi.fn<WorkerDispatch>(async request => renderMark(request)).mockResolvedValueOnce(refusedMark);
+  const { execute, roi, alpha } = croppedMark(worker);
+  const result = await execute();
+  expect(worker).toHaveBeenCalledTimes(2);
+  const [first, retry] = worker.mock.calls.map(([request]) => request);
+  expect(first).toMatchObject({ crop: { width: 128, height: 128 }, inpaintQualified: true, ventGuard: true });
+  expect(retry).toMatchObject({ crop: { width: 200, height: 200 }, inpaintQualified: true, ventGuard: true });
+  if (retry?.kind !== 'remove-mark') throw new Error('Expected a mark-removal retry.');
+  const expectedMask = new Uint8Array(200 * 200);
+  for (let y = 0; y < roi.height; y++) {
+    expectedMask.set(alpha.subarray(y * roi.width, (y + 1) * roi.width), (roi.y + y) * 200 + roi.x);
+  }
+  expect(Buffer.from(retry.alpha8Base64, 'base64')).toEqual(Buffer.from(expectedMask));
+  expect(result.roi).toEqual(roi);
+  expect(result.data).toEqual(sliceDestinationRoi({
+    width: 200, height: 200, data: decodeGeneralImagePixels(renderMark(retry).pixels)!,
+  }, roi));
+});
+
+it('keeps the first successful padded request and output bytes', async () => {
+  const worker = vi.fn<WorkerDispatch>(async request => renderMark(request));
+  const { execute, roi, alpha } = croppedMark(worker);
+  const result = await execute();
+  expect(worker).toHaveBeenCalledOnce();
+  const [request] = worker.mock.calls[0]!;
+  expect(request).toMatchObject({ crop: { width: 128, height: 128 }, inpaintQualified: true, ventGuard: true });
+  const expected = new Uint8Array(roi.width * roi.height * 4).fill(255);
+  for (let i = 0; i < alpha.length; i++) {
+    if (alpha[i]) expected.set([130, 130, 130, 255], i * 4);
+  }
+  expect(result).toEqual({ width: roi.width, height: roi.height, roi, data: expected });
+});
+
+it.each([
+  { width: 1300, height: 1200, grid: 'working' },
+  { width: 800, height: 800, grid: 'native-roi' },
+  { width: 100, height: 100, grid: 'working' },
+] as const)('does not retry a refusal on a $width × $height $grid frame', async ({ width, height, grid }) => {
+  const worker = vi.fn<WorkerDispatch>().mockResolvedValue(refusedMark);
+  await expect(croppedMark(worker, width, height).execute(grid)).rejects.toThrow(refusedMark.reason);
+  expect(worker).toHaveBeenCalledOnce();
+});
+
+it('does not retry a transport error', async () => {
+  const timeout = new DOMException('Worker timed out', 'TimeoutError');
+  const worker = vi.fn<WorkerDispatch>().mockRejectedValue(timeout);
+  await expect(croppedMark(worker).execute()).rejects.toBe(timeout);
+  expect(worker).toHaveBeenCalledOnce();
+});
+
+it('stops after the full-frame retry refuses', async () => {
+  const worker = vi.fn<WorkerDispatch>().mockResolvedValue(refusedMark);
+  await expect(croppedMark(worker).execute()).rejects.toThrow(refusedMark.reason);
+  expect(worker).toHaveBeenCalledTimes(2);
+});

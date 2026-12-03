@@ -67,6 +67,48 @@ class MeasuredMarkRemovalTest(unittest.TestCase):
         np.testing.assert_array_equal(result["pixels"][..., 3], source[..., 3])
         return result
 
+    def test_interior_neutral_plate_is_not_opaque_ink(self):
+        y, x = np.indices((300, 300))
+        ground = np.clip(128 + (y - 150) * 2, 48, 214)
+        source = np.full((300, 300, 4), 255, dtype=np.uint8)
+        source[..., :3] = ground[..., None]
+        self.mask = (x >= 90) & (x < 150) & (y >= 80) & (y < 220)
+        pigment = np.array([220, 40, 40])
+        opacity = 0.6
+        source[self.mask, :3] = np.rint((1 - opacity) * ground[self.mask, None] + opacity * pigment)
+        fit = dict(overlayR=220, overlayG=40, overlayB=40, overlayAlpha=opacity, fitMae=1)
+        plate = np.rint((1 - opacity) * 240 + opacity * pigment)
+        for x_start, colour, protected in ((110, plate, False), (90, plate, True), (110, (204, 90, 48), True)):
+            with self.subTest(x=x_start, colour=colour):
+                label = (x >= x_start) & (x < x_start + 20) & (y >= 138) & (y < 162)
+                marked = source.copy()
+                marked[label, :3] = colour
+                ink = overlay_recovery._removal_opaque_ink(marked[..., :3], self.mask, fit)
+                self.assertEqual(int(ink[label].sum()), int(label.sum()) if protected else 0)
+                result = self.run_edit(marked)
+                output = result["pixels"]
+                if protected:
+                    np.testing.assert_array_equal(output[label], marked[label])
+                else:
+                    self.assertEqual(result["measurements"]["removalMethod"], 2)
+                    rgb = output[self.mask, :3].astype(np.int16)
+                    self.assertEqual(np.count_nonzero(rgb[:, 0] - rgb[:, 1:].max(axis=1) >= 40), 0)
+                    self.assertGreaterEqual(output[label, :3].mean(), 215)
+
+    def test_low_chroma_pigment_does_not_exempt_an_interior_plate(self):
+        y, x = np.indices((100, 100))
+        ground = np.where(y < 50, 48, 196)
+        mask = (x >= 20) & (x < 80) & (y >= 20) & (y < 80)
+        label = (x >= 40) & (x < 60) & (y >= 46) & (y < 54)
+        pigment = np.array([140, 120, 95])
+        opacity = 0.6
+        rgb = np.broadcast_to(ground[..., None], (100, 100, 3)).astype(np.uint8).copy()
+        rgb[mask] = np.rint((1 - opacity) * ground[mask, None] + opacity * pigment)
+        rgb[label] = np.rint((1 - opacity) * 242 + opacity * pigment)
+        fit = dict(overlayR=140, overlayG=120, overlayB=95, overlayAlpha=opacity, fitMae=1)
+        ink = overlay_recovery._removal_opaque_ink(rgb, mask, fit)
+        self.assertTrue(ink[label].all())
+
     def test_flat_samples_restore_the_uniform_surface(self):
         self.source[..., :3] = 212
         marked = self.source.copy()

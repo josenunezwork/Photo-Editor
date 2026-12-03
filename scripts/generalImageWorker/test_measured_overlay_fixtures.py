@@ -51,7 +51,8 @@ class MeasuredOverlayFixtureTests(unittest.TestCase):
         _, grounded_red = self.replay(source, RECOVERY / "T5-grounded-mask.png", fallback=False)
         _, tight_red = self.replay(source, RECOVERY / "T5-live-change-mask.png", fallback=False)
         self.assertEqual(grounded_red, 0)
-        self.assertEqual(tight_red, 644)
+        # The tighter matte still leaves red stroke residue after neutral plates are admitted.
+        self.assertEqual(tight_red, 996)
 
     def test_three_line_overlay_preserves_nameplate_contrast(self):
         source = FIXTURES / "T3-mailbox-text-02" / "source.png"
@@ -67,7 +68,8 @@ class MeasuredOverlayFixtureTests(unittest.TestCase):
         _, strong_red = self.replay(
             FIXTURES / "T4-mailbox-text-04" / "source.png", RECOVERY / "T4-main-change-mask.png", fallback=False,
         )
-        self.assertEqual(strong_red, 1012)
+        # Interior neutral plates can be unmixed; red residue at the matte edge still counts.
+        self.assertEqual(strong_red, 1176)
 
     def test_blue_caption_recovers_underlying_pixels(self):
         output, _ = self.replay(RECOVERY / "R12-source.png", RECOVERY / "R12-main-change-mask.png", fallback=True)

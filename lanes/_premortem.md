@@ -26,6 +26,33 @@ Base: 38e122b7375899c2ce09edd4f81f98810c90f07a. Scope: one Ask union clean-plate
 
 Decisions: corrected card and gap-ranked file guards override the plan. No frame mapping, checkpoint wire, shadow collar, planner-protect relief, threshold edits, ADR/index/changelog/pins or sibling writes. Worktree removal is deferred to the integrator because deleting the active assigned checkout conflicts with edit-only ownership and destroys the requested handoff location.
 
+## g4retry — verified empty reply retry
+
+1. Successful photos change: cannot happen because retry admission requires a failed, actually billed zero-image reply; saved successful replies must remain byte-identical.
+2. Offline proof bypasses the wire: caught by replaying named remwire JSON through the real provider parser and controller, and pc6safe through the CLI parser and ledger.
+3. Guards disable ordinary work: caught by unchanged successful response dispatch counts and existing controller/worker suites. No quality threshold changes.
+4. Product or neighbour pixels change: caught by success-output identity and outside-mask identity; retry changes dispatch admission, never composition or Keep.
+5. Bundled ideas hide failures: cannot happen because this card only adds one bounded empty-reply retry and its disclosure.
+6. Predictions become gates: cannot happen because gates use exact dispatch counts, spend arithmetic and byte equality; recovery probability is unproven.
+7. Judge bias hides damage: cannot happen because no model judge or live scoring is used; deterministic byte comparisons are the gate.
+8. Noise dominates: cannot happen because mocked responses and exact integer accounting determine results.
+9. Latency or packing limits bite: a retried call adds about 20 seconds (historical estimate); no Python payload changes. Existing deadlines still apply.
+10. Report is lost: caught by a committed numeric receipt and verdict-first handoff.
+11. Held-out data is touched: cannot happen because inputs use exact named development receipt paths only; no photo/fixture or baseline directory listing. Replay rejects holdout/heldout paths.
+12. Tests bypass changed code: caught by real controller dispatch and ledger call counters, plus exclusion-by-exclusion mutation tests.
+13. Scope cannot finish: one card, no live run, no unrelated repairs; report any incomplete gate explicitly.
+14. Browser collision: use a dynamically chosen free port and strictPort; stop the private server.
+15. Paid artifacts disappear: no paid run; replay image artifacts stay ignored under .tmp, numeric receipts alone are committed.
+16. Opt-in result is misrepresented: distinguish default Ask and catalogue cascade routes; no solver or quality gain claimed.
+17. Script types fail landing: caught by both typecheck and typecheck:scripts.
+18. Photo-derived images are committed: cannot happen because only explicit source/test/markdown paths are staged.
+19. Saved-Look pins drift: no local-method implementation file changes; check touched paths before reporting.
+20. Fixture-listing tests leak held-out names: do not run the two forbidden tests or expand the test set beyond required folders.
+21. Duplicate retry or success replay spends again: caught by attempt-2 ledger sequence tests; persist verified-empty settlement evidence, not merely an actual charge.
+22. Stale allowance or released turn slot admits excess spend: caught by real worker-ledger sync, cap/allowance boundary tests and terminal second failure checks; release a turn slot only at admitted retry.
+
+Plan correction: the ledger must persist empty-reply evidence to reject a retry after a non-empty actual settlement. The lane-specific instruction defers ADR/changelog/index/PLAN edits to the integrator.
+
 # Item 5 pre-mortem
 
 The implementation starts at `6fc24667d` after the Item 1 merge. The lane covers one protect-only grounding repair before the first executable draft with a zero-spend offline gate.

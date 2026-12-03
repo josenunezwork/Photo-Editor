@@ -1,0 +1,62 @@
+{
+  "implementation": "6385e73ee4c6b6d1b97d49ee2deb3320ab6f212f",
+  "baseline": "6fc24667d50fbb96d7ad2a6d17c883cc15245269",
+  "typecheck": {
+    "exit": 0
+  },
+  "typecheckScripts": {
+    "exit": 0
+  },
+  "requiredSuites": {
+    "files": 214,
+    "passed": 2918,
+    "failed": 1,
+    "seconds": 284.49,
+    "runtime": {
+      "files": 53,
+      "passed": 756,
+      "failed": 0
+    },
+    "worker": {
+      "files": 153,
+      "passed": 2029,
+      "failed": 1
+    },
+    "touchedAndCompatibility": {
+      "files": 8,
+      "passed": 133,
+      "failed": 0
+    }
+  },
+  "failure": "service.stopSettlement.process.test.ts: graceful shutdown: task admission HTTP 409 rather than 200",
+  "isolatedRerun": {
+    "passed": 16,
+    "failed": 0,
+    "seconds": 4.43
+  },
+  "frozenRuntimeBaselineRerun": {
+    "passed": 16,
+    "failed": 0,
+    "seconds": 4.38,
+    "failureReproduced": false
+  },
+  "restoredGuards": {
+    "files": 3,
+    "passed": 123,
+    "failed": 0,
+    "seconds": 5.66
+  },
+  "packing": {
+    "files": 2,
+    "passed": 11,
+    "skipped": 14,
+    "failed": 0
+  },
+  "mutations": {
+    "attempted": 21,
+    "detected": 21
+  },
+  "paidCalls": 0,
+  "liveCalls": 0,
+  "proof": "Assembled passing proof after one isolated rerun; initial combined command was not green."
+}

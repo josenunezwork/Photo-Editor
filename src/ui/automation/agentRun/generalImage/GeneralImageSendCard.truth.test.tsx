@@ -109,6 +109,7 @@ it('discloses whole-photo sharing when unmarked and crop-first sharing with lowe
   expect((screen.getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.sendWithPhoto }) as HTMLButtonElement).disabled).toBe(false);
   const shared = container.querySelector('details[data-general-image-shared="true"]') as HTMLElement;
   expect(within(shared).getByText(GENERAL_IMAGE_SEND_CARD_COPY.sharedImageServiceRegionalDetail('gemini / gemini-nano-banana-2.1', '$0.15', '$1.50'))).toBeTruthy();
+  expect(shared.textContent).toContain('an empty reply may retry once within your spending limit');
   counters.cropTriggered += 1;
 
   // Adversarial low allowance below the $0.15 regional hold ($0.10) still blocks Send fail-closed.

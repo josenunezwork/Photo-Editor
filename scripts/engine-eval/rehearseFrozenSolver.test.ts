@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { LayerProgram } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { LayerProgram, MatteExpr } from '@/lib/automation/generalImage/layerProgramTypes';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import type { GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
@@ -76,7 +76,9 @@ async function writeCapturedRun(
     readonly program: LayerProgram;
     readonly matteLayerId: string;
     readonly matteRect: { x: number; y: number; width: number; height: number };
+    readonly useMatteAsApprovedArea?: boolean;
     readonly prompt?: string;
+    readonly winnerSourceKind?: string;
     readonly resultImage?: RgbaImage;
   },
 ) {
@@ -115,7 +117,8 @@ async function writeCapturedRun(
     workingWidth: options.workingWidth,
     workingHeight: options.workingHeight,
     prompt: options.prompt ?? 'Remove the red mark cleanly.',
-    approvedArea: { kind: 'boxes', boxes: [{ x: 44, y: 44, width: 40, height: 40 }] },
+    approvedArea: { kind: 'boxes', boxes: [options.useMatteAsApprovedArea
+      ? options.matteRect : { x: 44, y: 44, width: 40, height: 40 }] },
     paidCallCap: 0,
     imageHoldMicrosPerCall: 500_000,
     plannerProvider: 'codex-cli',
@@ -158,10 +161,10 @@ async function writeCapturedRun(
         turnIndex: 2,
         layerId: options.matteLayerId,
         winner: 'A',
-        winnerSourceKind: 'fill:match-ring',
+        winnerSourceKind: options.winnerSourceKind ?? 'fill:match-ring',
         ranking: ['A'],
         candidateLabels: ['A'],
-        candidateSourceKinds: { A: 'fill:match-ring' },
+        candidateSourceKinds: { A: options.winnerSourceKind ?? 'fill:match-ring' },
         reason: 'Captured pick.',
       }],
     },
@@ -301,6 +304,54 @@ it('refuses heldout paths fail-closed', async () => {
     signal: new AbortController().signal,
   })).rejects.toThrow(/development paths only/i);
 });
+
+it.each([
+  { name: 'a protected mark', where: { pick: 1 } },
+  { name: 'a union', where: { union: [{ part: 'line-a' }, { union: [{ pick: 6 }, { pick: 7 }] }] } },
+  { name: 'captured array picks', where: { pick: [6, 7] } as unknown as MatteExpr },
+  { name: 'a refused winner', where: { pick: 1 }, winnerSourceKind: 'inpaint:donor' },
+] satisfies { name: string; where: MatteExpr; winnerSourceKind?: string }[])(
+  'replays $name through scoped mark removal', async ({ where, winnerSourceKind }) => {
+    const captureDir = await makeTempDir('eval-frozen-remove-');
+    const edge = 64;
+    const working = makeGradientWithMark(edge, edge);
+    await writeCapturedRun(captureDir, 'remove', {
+      nativeWidth: edge, nativeHeight: edge, workingWidth: edge, workingHeight: edge,
+      matteLayerId: 'mark', matteRect: { x: 24, y: 24, width: 14, height: 16 }, useMatteAsApprovedArea: true,
+      ...(winnerSourceKind ? { winnerSourceKind } : {}),
+      program: {
+        programId: 'remove', sourceSha256: createHash('sha256').update(working.data).digest('hex'),
+        pre: [{ id: 'mark', kind: 'patch', where, protect: { pick: 2 }, detail: 'none',
+          source: { op: 'remove-mark', params: { left: 3750, top: 3750, right: 5938, bottom: 6250, inpaintQualified: false } } }],
+        post: [], reframe: null, queries: [], intent: [{ id: 'i1', layerId: 'mark', say: 'Remove the red mark.' }],
+        attempts: [], steerEpoch: 0,
+      },
+    });
+    const runLayerSource = vi.fn<NonNullable<GeneralImageWorkerPort['runLayerSource']>>(async request => {
+      if (request.kind !== 'remove-mark') {
+        return { kind: 'refused', sourceKind: 'inpaint:' + request.kind, reason: 'No donor.' };
+      }
+      const data = decodeGeneralImagePixels(request.crop)!;
+      const alpha = Buffer.from(request.alpha8Base64, 'base64');
+      expect(alpha.filter(Boolean)).toHaveLength(14 * 16);
+      for (let i = 0; i < alpha.length; i++) {
+        if (alpha[i]) data.set([110, 118, 100, 255], i * 4);
+      }
+      return { kind: 'pixels', pixels: encodeGeneralImagePixels(request.crop.width, request.crop.height, data)!,
+        summary: 'Removed.', measurements: {} };
+    });
+    const report = await rehearseFrozenSolver({
+      captureDir, worker: { ...makeNoopOfflineWorker(), runLayerSource }, dockerImageId: 'sha256:offline-test',
+      memory: '512m', ranking: winnerSourceKind ? 'captured' : 'off', signal: new AbortController().signal,
+    });
+    expect(report.cases[0]?.metrics.roi.changedGt0).toBeGreaterThan(0);
+    expect(report.cases[0]?.metrics.outsideBox.changedGt0).toBe(0);
+    if (winnerSourceKind) {
+      expect(runLayerSource.mock.calls.filter(([request]) => request.kind === 'donor')).toHaveLength(1);
+      expect(report.cases[0]?.forcedRankPicks.mark).toBe('op:remove-mark');
+    }
+  },
+);
 
 it('replays a captured named paint request through the worker with the resolved RGB', async () => {
   const captureDir = await makeTempDir('eval-frozen-paint-');

@@ -134,7 +134,7 @@ export function generalImageServiceHoldCopy(
   const typical = typicalMicros !== null && Number.isSafeInteger(typicalMicros) && typicalMicros > 0
     ? ` (about ${generalImageMoney(typicalMicros)} so far)`
     : '';
-  return `Up to ${generalImageMoney(service.maxCostMicrosPerCall)} is held for each image; you pay what the service reports${typical}.`;
+  return `Up to ${generalImageMoney(service.maxCostMicrosPerCall)} is held for each image; you pay what the service reports${typical}. An empty reply may retry once within your spending limit.`;
 }
 
 export function generalImageAllowanceInsufficientReason(

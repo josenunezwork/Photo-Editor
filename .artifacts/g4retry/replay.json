@@ -1,0 +1,191 @@
+{
+  "controls": [
+    {
+      "sequence": [
+        "01-v2-r01-grey-grille-price-tag"
+      ],
+      "dispatched": 1,
+      "settled": 45264,
+      "receiptCharges": [
+        45264
+      ],
+      "output": "2b7651b5984e1e8f9c46231db34f2939703c2ad457563169fbaee242667ee918",
+      "outside": 0,
+      "delivered": true,
+      "phase": "ready",
+      "summary": "Ready to keep",
+      "error": null,
+      "ledgerReads": 2,
+      "retries": 0
+    },
+    {
+      "sequence": [
+        "02-emboss-bevel-40"
+      ],
+      "dispatched": 1,
+      "settled": 46892,
+      "receiptCharges": [
+        46892
+      ],
+      "output": "a482f039fdd6ee4e56789c187f02d121d852d5dd6465a09c646cd2228473db9c",
+      "outside": 0,
+      "delivered": true,
+      "phase": "ready",
+      "summary": "Ready to keep",
+      "error": null,
+      "ledgerReads": 2,
+      "retries": 0
+    },
+    {
+      "sequence": [
+        "05-periodic-27"
+      ],
+      "dispatched": 1,
+      "settled": 46644,
+      "receiptCharges": [
+        46644
+      ],
+      "output": "cfad486fab858ebbb1897b6c783232fd1dd4375ed33c1e36b61b5f7753ad7057",
+      "outside": 0,
+      "delivered": true,
+      "phase": "ready",
+      "summary": "Ready to keep",
+      "error": null,
+      "ledgerReads": 2,
+      "retries": 0
+    },
+    {
+      "sequence": [
+        "06-native-49"
+      ],
+      "dispatched": 1,
+      "settled": 48474,
+      "receiptCharges": [
+        48474
+      ],
+      "output": "09d3936d66589bb4c3e77c00045f11b935922c62b8926bc8b621c5ebdfbff721",
+      "outside": 0,
+      "delivered": true,
+      "phase": "ready",
+      "summary": "Ready to keep",
+      "error": null,
+      "ledgerReads": 2,
+      "retries": 0
+    },
+    {
+      "sequence": [
+        "07-uniform-10"
+      ],
+      "dispatched": 1,
+      "settled": 45092,
+      "receiptCharges": [
+        45092
+      ],
+      "output": "83e5004d0a045ccc15959fdd353936c4935e9b2d40c7035ce81b55a8a494c1dc",
+      "outside": 0,
+      "delivered": true,
+      "phase": "ready",
+      "summary": "Ready to keep",
+      "error": null,
+      "ledgerReads": 2,
+      "retries": 0
+    }
+  ],
+  "retried": {
+    "sequence": [
+      "04-shadow-04",
+      "05-periodic-27"
+    ],
+    "dispatched": 2,
+    "settled": 61721,
+    "receiptCharges": [
+      15077,
+      46644
+    ],
+    "output": "cfad486fab858ebbb1897b6c783232fd1dd4375ed33c1e36b61b5f7753ad7057",
+    "outside": 0,
+    "delivered": true,
+    "phase": "ready",
+    "summary": "Ready to keep",
+    "error": null,
+    "ledgerReads": 4,
+    "retries": 1
+  },
+  "rejected": [
+    {
+      "sequence": [
+        "03-v2-native-1"
+      ],
+      "dispatched": 1,
+      "settled": 0,
+      "receiptCharges": [
+        0
+      ],
+      "output": "197ed945c43222b124396606cf7ab49517b6982c2debaf7fd9a3e033c5fd2b93",
+      "outside": 0,
+      "delivered": false,
+      "phase": "unsupported",
+      "summary": "The image service could not complete the request.",
+      "error": null,
+      "ledgerReads": 2,
+      "retries": 0
+    },
+    {
+      "sequence": [
+        "08-tight-shadow-stack-38"
+      ],
+      "dispatched": 1,
+      "settled": 0,
+      "receiptCharges": [
+        0
+      ],
+      "output": "197ed945c43222b124396606cf7ab49517b6982c2debaf7fd9a3e033c5fd2b93",
+      "outside": 0,
+      "delivered": false,
+      "phase": "unsupported",
+      "summary": "The image service could not complete the request.",
+      "error": null,
+      "ledgerReads": 2,
+      "retries": 0
+    }
+  ],
+  "cli": [
+    {
+      "capMicros": 200000,
+      "settledMicros": 83904,
+      "openReservedMicros": 0,
+      "attempted": 2,
+      "stopped": false
+    },
+    {
+      "capMicros": 169326,
+      "settledMicros": 83904,
+      "openReservedMicros": 0,
+      "attempted": 2,
+      "stopped": false
+    },
+    {
+      "capMicros": 169325,
+      "settledMicros": 32547,
+      "openReservedMicros": 0,
+      "attempted": 1,
+      "stopped": false
+    }
+  ],
+  "legacySnapshot": {
+    "capMicros": 402892,
+    "settledMicros": 351027,
+    "openReservedMicros": 0,
+    "attempted": 5,
+    "stopped": false
+  },
+  "cliEvidence": "0534 envelope reconstructed from saved settlement usage and invalid-envelope result; original raw JSON was not retained. 0180 replays its recorded actual settlement and saved JPEG; modality breakdown was not retained in the historical ledger.",
+  "baselineComparison": {
+    "base": "6fc24667d50fbb96d7ad2a6d17c883cc15245269",
+    "identicalNonEmptyReplies": 5,
+    "acceptedWorse": 0,
+    "productDetailChangedBytes": 0,
+    "outsideChangedBytes": 0,
+    "mechanism": "Vite pre-load of the two frozen runtime modules; BASELINE_LOAD logged for both"
+  }
+}
