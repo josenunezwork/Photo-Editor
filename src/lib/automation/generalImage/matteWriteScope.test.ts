@@ -11,7 +11,7 @@ import type {
 } from './layerProgramTypes';
 import { markCollarProtectedParts } from './markCollarRepair';
 import { matteWriteScope, projectWriteScope } from './matteExpr';
-import { layerWriteScope, paidMarkWriteScope, protectedMarkWriteScope } from './matteWriteScope';
+import { layerWriteScope, paidMarkWriteScope, protectedMarkWriteScope, reliableEdgeProtectedMask } from './matteWriteScope';
 
 interface SyntheticPart {
   readonly id: string;
@@ -382,5 +382,22 @@ describe('protectedMarkWriteScope and layerWriteScope host-surface admission', (
       rmOverLama.program, rmOverLama.layer, {}, atlas, undefined, rmOverLama.layer.where,
     )!('working', fullRoi);
     expect(pixelAt(rmOverLamaAllowed, fullRoi, 20, 20)).toBe(0);
+  });
+});
+
+
+describe('paid detail classification', () => {
+  it('defers only reliable edge detail and fails closed when its mask is missing', () => {
+    const size = { width: 100, height: 100 };
+    const roi = { x: 0, y: 0, ...size };
+    for (const missingMask of [false, true]) {
+      const atlas = makeSyntheticAtlas(size, [
+        { id: 'mark', kind: 'mark', rect: { x: 10, y: 10, width: 40, height: 25 } },
+        { id: 'digit', kind: 'hardware', rect: { x: 20, y: 20, width: 4, height: 4 }, edgeProtected: true, missingMask },
+      ]);
+      const mask = reliableEdgeProtectedMask({ part: 'mark' }, atlas, roi);
+      if (missingMask) expect(mask).toBeNull();
+      else { expect(mask?.[20 * 100 + 20]).toBe(255); expect(mask?.[10 * 100 + 10]).toBe(0); }
+    }
   });
 });
