@@ -30,6 +30,37 @@ const program: LayerProgram = {
 };
 
 describe('layerProgramGrounding', () => {
+  it('classifies missing protect finds separately from targets, ambiguity and unresolved query scopes', async () => {
+    const query = { kind: 'find', noun: 'part', count: 'all' } as const;
+    const patch = { kind: 'patch', source: { fill: 'match-ring' }, detail: 'none' } as const;
+    const scoped: LayerProgram = {
+      ...program,
+      queries: [
+        ...['shared', 'ambiguous', 'target', 'composite', 'scope'].map(id => ({ id, query })),
+        { id: 'cascade', query: { ...query, within: { part: 'target' } } },
+        { id: 'dependent', query: { ...query, within: { part: 'scope' } } },
+      ],
+      pre: [
+        { ...patch, id: 'tag-1', where: { pick: 1 }, protect: { part: 'shared' } },
+        { ...patch, id: 'tag-2', where: { pick: 2 }, protect: { part: 'shared' } },
+        { ...patch, id: 'tag-3', where: { pick: 3 }, protect: { part: 'ambiguous' } },
+        { ...patch, id: 'mark', where: { part: 'target' } },
+        { ...patch, id: 'combo', where: { union: [{ pick: 1 }, { part: 'composite' }] }, protect: { part: 'composite' } },
+        { ...patch, id: 'cascade-edit', where: { pick: 4 }, protect: { part: 'cascade' } },
+        { ...patch, id: 'scope-edit', where: { pick: 5 }, protect: { part: 'scope' } },
+      ],
+    };
+    const result = await groundLayerProgramQueries(scoped, entry => {
+      if (entry.id === 'ambiguous') {
+        return { kind: 'ambiguous', id: entry.id, query: entry.query, noun: 'part', candidates: [] };
+      }
+      expect(entry.id).not.toMatch(/cascade|dependent/);
+      return { kind: 'missing', id: entry.id, query: entry.query, noun: 'part', reason: 'No part found.' };
+    }, new AbortController().signal);
+    expect(result.protectOnlyMissingIds).toEqual(['shared']);
+    expect(result.nonProtectSkippedLayerIds).toEqual(['tag-3', 'mark', 'combo', 'scope-edit', 'cascade-edit']);
+  });
+
   it.each([
     { protect: { part: 'cabinet' } },
     { over: 'l-door' },
