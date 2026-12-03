@@ -1,9 +1,40 @@
+import { GeneralImageImageServiceError } from './errors';
 import type { GeneralImageImageReceipt, GeneralImageTaskView } from './types';
 
 export function canAutoRetryPaidImageFailure(
   receipt: Pick<GeneralImageImageReceipt, 'usageStatus' | 'chargedMicros'> | null | undefined,
 ): boolean {
   return receipt?.usageStatus === 'not-billed-provider-docs' && receipt.chargedMicros === 0;
+}
+
+const EMPTY_IMAGE_FINISH_REASONS: ReadonlySet<string> = new Set([
+  'INCOMPLETE', 'MAX_TOKENS', 'NO_IMAGE', 'IMAGE_OTHER', 'OTHER', 'STOP', 'COMPLETED', 'UNKNOWN',
+]);
+
+export function isAllowedEmptyImageFinishReason(reason: string | undefined): boolean {
+  return reason === undefined || EMPTY_IMAGE_FINISH_REASONS.has(reason);
+}
+
+export function isVerifiedEmptyImageReply(error: unknown): boolean {
+  if (!(error instanceof GeneralImageImageServiceError)) return false;
+  const { receipt, diagnostic } = error;
+  return error.dispatch === 'sent'
+    && error.kind === 'invalid'
+    && error.reason === undefined
+    && error.imageProviderRefusal === undefined
+    && receipt !== undefined
+    && receipt.upstreamFailure === undefined
+    && receipt.costStatus === 'actual'
+    && receipt.usageStatus === undefined
+    && Number.isSafeInteger(receipt.chargedMicros)
+    && receipt.chargedMicros > 0
+    && receipt.reservedMicros !== undefined
+    && Number.isSafeInteger(receipt.reservedMicros)
+    && receipt.chargedMicros <= receipt.reservedMicros
+    && receipt.usage?.imageOutputTokens === 0
+    && diagnostic !== undefined
+    && (diagnostic.reason === 'response-envelope' || diagnostic.reason === 'image-count')
+    && isAllowedEmptyImageFinishReason(diagnostic.finishReason);
 }
 
 /**

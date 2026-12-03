@@ -140,7 +140,7 @@ import {
   type GeneralImageAreaOrigin,
 } from '@/lib/automation/generalImage/editScope';
 import { buildGeneralImagePixelLockSummary, createCanonicalApprovedRegion, enforceServiceCandidatePixelLock } from '@/lib/automation/generalImage/pixelLock';
-import { canAutoRetryPaidImageFailure } from '@/lib/automation/generalImage/paidActionDisclosure';
+import { canAutoRetryPaidImageFailure, isVerifiedEmptyImageReply } from '@/lib/automation/generalImage/paidActionDisclosure';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { createGeneralImageModelTurns, ModelAdmissionError } from './generalImageModelTurns';
 import {
@@ -1114,6 +1114,14 @@ export function createGeneralImageProgramTask<RequestToken>(
         return await attemptImageEditOnce();
       } catch (firstError) {
         const classified = firstError instanceof GeneralImageImageServiceError ? firstError : null;
+        const verifiedEmpty = isVerifiedEmptyImageReply(classified);
+        // Drain settlement sync before reusing the turn slot; a failed refresh cannot authorize another hold.
+        const refreshedLedger = verifiedEmpty ? await ports.spend.syncFromWorkerLedger() : null;
+        const emptyLedgerReady = !worker.spendLedger || (refreshedLedger !== null
+          && ports.spend.state.ledgerState === 'ready'
+          && !refreshedLedger.blocked
+          && refreshedLedger.remainingMicros >= serviceCeiling
+          && (refreshedLedger.remainingImageMicros ?? Infinity) >= serviceCeiling);
         const budgetAllowsRetry =
           status?.runtime === 'ready'
           && ports.spend.state.imageServiceBlocked === null
@@ -1139,7 +1147,9 @@ export function createGeneralImageProgramTask<RequestToken>(
           && (classified.receipt?.upstreamFailure?.httpStatus === undefined || classified.receipt.upstreamFailure.httpStatus >= 500)
           && budgetAllowsRetry
           && ports.live(runEpoch);
-        if (!canRetryTransient) {
+        const canRetryEmpty = verifiedEmpty && !isPolicyBlock && emptyLedgerReady
+          && budgetAllowsRetry && ports.live(runEpoch);
+        if (!canRetryTransient && !canRetryEmpty) {
           if (classified !== null) {
             throw new SourceUnavailableError(
               'source:generative',
@@ -1148,7 +1158,12 @@ export function createGeneralImageProgramTask<RequestToken>(
           }
           throw firstError;
         }
-        ports.journal('experiment', 'Retrying once automatically after a transient upstream failure.');
+        if (canRetryEmpty) {
+          ports.spend.releaseTurnPaidCallSlot();
+          ports.journal('experiment', 'Retrying once after an empty provider reply.');
+        } else {
+          ports.journal('experiment', 'Retrying once automatically after a transient upstream failure.');
+        }
         try {
           return await attemptImageEditOnce();
         } catch (retryError) {
