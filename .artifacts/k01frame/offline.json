@@ -1,0 +1,159 @@
+{
+  "revision": "6a0f01eefe091dd3140d23e481f1360b66c07c9c",
+  "baseline": "783d58b19f71ca307907b81bc4f6008a8f41403b",
+  "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/census6/census6-c3a0db04f",
+  "typecheck": "passed",
+  "typecheckScripts": "passed",
+  "baselineFailingFirst": {
+    "testsFailed": 2,
+    "testsPassed": 2
+  },
+  "focused": {
+    "testsPassed": 16,
+    "filesPassed": 2
+  },
+  "packing": {
+    "testsPassed": 11,
+    "testsSkipped": 14,
+    "minimumAssertedHeadroomCharacters": 1500
+  },
+  "policy": {
+    "firstRun": {
+      "testsPassed": 2878,
+      "testsSkipped": 6,
+      "testsFailed": 1,
+      "timeoutMs": 30000
+    },
+    "isolatedRetryMs": 5321,
+    "isolatedBaseFlowMs": 5832,
+    "rerunMaxWorkers": 3,
+    "folders": {
+      "scripts/generalImageWorker": {
+        "filesPassed": 157,
+        "filesSkipped": 1,
+        "testsPassed": 2081,
+        "testsSkipped": 1
+      },
+      "src/automationRuntime/generalImage": {
+        "filesPassed": 54,
+        "filesSkipped": 0,
+        "testsPassed": 798,
+        "testsSkipped": 5
+      }
+    }
+  },
+  "dryRun": {
+    "trialsReady": 2,
+    "imageCalls": 0,
+    "settledImageMicros": 0
+  },
+  "workerRemovalBank": {
+    "cases": 52,
+    "eligibleByProgramShape": 0,
+    "rerun": false
+  },
+  "addedModelCalls": 0,
+  "addedPackedWorkerCharacters": 0,
+  "censusInputs": {
+    "K01": "acd5a73e7dc572a975dfcf00fd6660e50b5d5c1951d6d57cbe0010b124633e2c",
+    "K02": "2f911ecad608fedc8b43eda6e541e31242fd6abce5e00c8a856c9decdbbaa3d2"
+  },
+  "cases": [
+    {
+      "id": "K01",
+      "turn": 1,
+      "baselineOffset": -95.38617886178862,
+      "actualOffset": 0,
+      "topMargin": 0.12044374009508718,
+      "bottomMargin": 0.11965134706814579,
+      "size": [
+        1262,
+        1262
+      ],
+      "baseline": "d9909aa533972e8c1f2c22e7c7496b7fc8e350b61285edd027a9a8886f56125b",
+      "actual": "5365f0ce02a9fb90553b14bfe0c868dac9be360bc79cc795389afa2b38942d2d",
+      "expand": {
+        "left": 128,
+        "top": 137,
+        "right": 134,
+        "bottom": 125
+      }
+    },
+    {
+      "id": "K01",
+      "turn": 3,
+      "baselineOffset": -95.38617886178862,
+      "actualOffset": 0,
+      "topMargin": 0.12044374009508718,
+      "bottomMargin": 0.11965134706814579,
+      "size": [
+        1262,
+        1262
+      ],
+      "baseline": "d9909aa533972e8c1f2c22e7c7496b7fc8e350b61285edd027a9a8886f56125b",
+      "actual": "5365f0ce02a9fb90553b14bfe0c868dac9be360bc79cc795389afa2b38942d2d",
+      "expand": {
+        "left": 128,
+        "top": 137,
+        "right": 134,
+        "bottom": 125
+      }
+    },
+    {
+      "id": "K02",
+      "turn": 1,
+      "baselineOffset": -87.31914893617022,
+      "actualOffset": -87.31914893617022,
+      "topMargin": 0.15727234042553184,
+      "bottomMargin": 0.19365531914893613,
+      "size": [
+        1000,
+        1000
+      ],
+      "baseline": "a198b2999ad1dc8391acc0592c14b06cc2ce17e3aa7432e114bbe63c9cd6ddf0",
+      "actual": "a198b2999ad1dc8391acc0592c14b06cc2ce17e3aa7432e114bbe63c9cd6ddf0"
+    },
+    {
+      "id": "K02",
+      "turn": 3,
+      "baselineOffset": 0,
+      "actualOffset": 0,
+      "topMargin": 0.12010221465076659,
+      "bottomMargin": 0.12010221465076659,
+      "size": [
+        1174,
+        1174
+      ],
+      "baseline": "86ffd9f0412bcfc1f47152431d97475c62400acbead533092bac735833ab0e26",
+      "actual": "86ffd9f0412bcfc1f47152431d97475c62400acbead533092bac735833ab0e26",
+      "expand": {
+        "left": 87,
+        "top": 82,
+        "right": 87,
+        "bottom": 92
+      }
+    }
+  ],
+  "censusCoverage": {
+    "censusCases": 12,
+    "framePrograms": 4
+  },
+  "edgeCase": {
+    "expand": {
+      "left": 203,
+      "top": 193,
+      "right": 182,
+      "bottom": 192
+    },
+    "preview": {
+      "width": 593,
+      "height": 593
+    },
+    "native": [
+      1185,
+      1185
+    ],
+    "previewDifferentPixels": 0,
+    "nativeDifferentPixels": 0
+  }
+}
