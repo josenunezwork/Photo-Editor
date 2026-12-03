@@ -1,0 +1,755 @@
+{
+  "viewport": [
+    1440,
+    900
+  ],
+  "inspectedRows": 57,
+  "acceptedWorse": 6,
+  "rows": [
+    {
+      "brand": "mailboxes",
+      "id": "01",
+      "verdict": "visually-right",
+      "reason": "Whole-image framing and native crops inspected; no new visible loss.",
+      "baselineSample": true,
+      "previousVisual": "SILENTLY_WRONG",
+      "sourceSize": [
+        1000,
+        1000
+      ]
+    },
+    {
+      "brand": "mailboxes",
+      "id": "03",
+      "verdict": "still-wrong",
+      "reason": "Existing overlay remains; native mark is correct.",
+      "baselineSample": true,
+      "previousVisual": "SILENTLY_WRONG",
+      "sourceSize": [
+        1000,
+        1000
+      ]
+    },
+    {
+      "brand": "mailboxes",
+      "id": "10",
+      "verdict": "visually-right",
+      "reason": "Whole-image framing and native crops inspected; no new visible loss.",
+      "baselineSample": true,
+      "previousVisual": "SILENTLY_WRONG",
+      "sourceSize": [
+        1000,
+        1000
+      ]
+    },
+    {
+      "brand": "mailboxes",
+      "id": "12",
+      "verdict": "visually-right",
+      "reason": "Whole-image framing and native crops inspected; no new visible loss.",
+      "baselineSample": true,
+      "previousVisual": "SILENTLY_WRONG",
+      "sourceSize": [
+        1000,
+        1000
+      ]
+    },
+    {
+      "brand": "mailboxes",
+      "id": "13",
+      "verdict": "visually-right",
+      "reason": "Whole-image framing and native crops inspected; no new visible loss.",
+      "baselineSample": true,
+      "previousVisual": "SILENTLY_WRONG",
+      "sourceSize": [
+        1000,
+        1000
+      ]
+    },
+    {
+      "brand": "mailboxes",
+      "id": "14",
+      "verdict": "visually-right",
+      "reason": "Whole-image framing and native crops inspected; no new visible loss.",
+      "baselineSample": false,
+      "previousVisual": "UNSAMPLED_PASS",
+      "sourceSize": [
+        1000,
+        1000
+      ]
+    },
+    {
+      "brand": "mailboxes",
+      "id": "19",
+      "verdict": "visually-right",
+      "reason": "Whole-image framing and native crops inspected; no new visible loss.",
+      "baselineSample": true,
+      "previousVisual": "SILENTLY_WRONG",
+      "sourceSize": [
+        1000,
+        1000
+      ]
+    },
+    {
+      "brand": "mailboxes",
+      "id": "20",
+      "verdict": "visually-right",
+      "reason": "Whole-image framing and native crops inspected; no new visible loss.",
+      "baselineSample": false,
+      "previousVisual": "UNSAMPLED_PASS",
+      "sourceSize": [
+        1000,
+        1000
+      ]
+    },
+    {
+      "brand": "mailboxes",
+      "id": "21",
+      "verdict": "visually-right",
+      "reason": "Whole-image framing and native crops inspected; no new visible loss.",
+      "baselineSample": true,
+      "previousVisual": "SILENTLY_WRONG",
+      "sourceSize": [
+        1000,
+        1000
+      ]
+    },
+    {
+      "brand": "mailboxes",
+      "id": "22",
+      "verdict": "visually-right",
+      "reason": "Whole-image framing and native crops inspected; no new visible loss.",
+      "baselineSample": true,
+      "previousVisual": "SILENTLY_WRONG",
+      "sourceSize": [
+        1000,
+        1000
+      ]
+    },
+    {
+      "brand": "mailboxes",
+      "id": "23",
+      "verdict": "visually-right",
+      "reason": "Whole-image framing and native crops inspected; no new visible loss.",
+      "baselineSample": true,
+      "previousVisual": "SILENTLY_WRONG",
+      "sourceSize": [
+        1000,
+        1000
+      ]
+    },
+    {
+      "brand": "mailboxes",
+      "id": "24",
+      "verdict": "visually-right",
+      "reason": "Whole-image framing and native crops inspected; no new visible loss.",
+      "baselineSample": true,
+      "previousVisual": "SILENTLY_WRONG",
+      "sourceSize": [
+        1000,
+        1000
+      ]
+    },
+    {
+      "brand": "mailboxes",
+      "id": "25",
+      "verdict": "visually-right",
+      "reason": "Whole-image framing and native crops inspected; no new visible loss.",
+      "baselineSample": true,
+      "previousVisual": "SILENTLY_WRONG",
+      "sourceSize": [
+        1000,
+        1000
+      ]
+    },
+    {
+      "brand": "mailboxes",
+      "id": "26",
+      "verdict": "visually-right",
+      "reason": "Whole-image framing and native crops inspected; no new visible loss.",
+      "baselineSample": false,
+      "previousVisual": "UNSAMPLED_PASS",
+      "sourceSize": [
+        1000,
+        1000
+      ]
+    },
+    {
+      "brand": "mailboxes",
+      "id": "27",
+      "verdict": "visually-right",
+      "reason": "Whole-image framing and native crops inspected; no new visible loss.",
+      "baselineSample": true,
+      "previousVisual": "SILENTLY_WRONG",
+      "sourceSize": [
+        1000,
+        1000
+      ]
+    },
+    {
+      "brand": "mailboxes",
+      "id": "28",
+      "verdict": "visually-right",
+      "reason": "Whole-image framing and native crops inspected; no new visible loss.",
+      "baselineSample": false,
+      "previousVisual": "UNSAMPLED_PASS",
+      "sourceSize": [
+        1000,
+        1000
+      ]
+    },
+    {
+      "brand": "mailboxes",
+      "id": "31",
+      "verdict": "visually-right",
+      "reason": "Whole-image framing and native crops inspected; no new visible loss.",
+      "baselineSample": true,
+      "previousVisual": "SILENTLY_WRONG",
+      "sourceSize": [
+        1000,
+        1000
+      ]
+    },
+    {
+      "brand": "mailboxes",
+      "id": "33",
+      "verdict": "visually-right",
+      "reason": "Whole-image framing and native crops inspected; no new visible loss.",
+      "baselineSample": true,
+      "previousVisual": "SILENTLY_WRONG",
+      "sourceSize": [
+        1000,
+        1000
+      ]
+    },
+    {
+      "brand": "mailboxes",
+      "id": "34",
+      "verdict": "visually-right",
+      "reason": "Whole-image framing and native crops inspected; no new visible loss.",
+      "baselineSample": true,
+      "previousVisual": "SILENTLY_WRONG",
+      "sourceSize": [
+        1000,
+        1000
+      ]
+    },
+    {
+      "brand": "mailboxes",
+      "id": "35",
+      "verdict": "visually-right",
+      "reason": "Whole-image framing and native crops inspected; no new visible loss.",
+      "baselineSample": true,
+      "previousVisual": "RIGHT",
+      "sourceSize": [
+        1000,
+        1000
+      ]
+    },
+    {
+      "brand": "mailboxes",
+      "id": "37",
+      "verdict": "visually-right",
+      "reason": "Whole-image framing and native crops inspected; no new visible loss.",
+      "baselineSample": true,
+      "previousVisual": "SILENTLY_WRONG",
+      "sourceSize": [
+        1000,
+        1000
+      ]
+    },
+    {
+      "brand": "mailboxes",
+      "id": "40",
+      "verdict": "visually-right",
+      "reason": "Whole-image framing and native crops inspected; no new visible loss.",
+      "baselineSample": true,
+      "previousVisual": "SILENTLY_WRONG",
+      "sourceSize": [
+        1000,
+        1000
+      ]
+    },
+    {
+      "brand": "mailboxes",
+      "id": "41",
+      "verdict": "visually-right",
+      "reason": "Whole-image framing and native crops inspected; no new visible loss.",
+      "baselineSample": false,
+      "previousVisual": "UNSAMPLED_PASS",
+      "sourceSize": [
+        1000,
+        1000
+      ]
+    },
+    {
+      "brand": "mailboxes",
+      "id": "42",
+      "verdict": "visually-right",
+      "reason": "Whole-image framing and native crops inspected; no new visible loss.",
+      "baselineSample": false,
+      "previousVisual": "UNSAMPLED_PASS",
+      "sourceSize": [
+        1000,
+        1000
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "02",
+      "verdict": "still-wrong",
+      "reason": "Native mark is correct; existing enlargement and visible low-resolution detail remain outside this card.",
+      "baselineSample": false,
+      "previousVisual": "UNSAMPLED_PASS",
+      "sourceSize": [
+        320,
+        320
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "06",
+      "verdict": "still-wrong",
+      "reason": "Native mark is correct; existing enlargement and visible low-resolution detail remain outside this card.",
+      "baselineSample": false,
+      "previousVisual": "UNSAMPLED_PASS",
+      "sourceSize": [
+        320,
+        320
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "07",
+      "verdict": "still-wrong",
+      "reason": "Native mark is correct; existing enlargement and visible low-resolution detail remain outside this card.",
+      "baselineSample": false,
+      "previousVisual": "UNSAMPLED_PASS",
+      "sourceSize": [
+        320,
+        320
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "22",
+      "verdict": "still-wrong",
+      "reason": "Native mark is correct; existing enlargement and visible low-resolution detail remain outside this card.",
+      "baselineSample": true,
+      "previousVisual": "SILENTLY_WRONG",
+      "sourceSize": [
+        320,
+        320
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "27",
+      "verdict": "still-wrong",
+      "reason": "Native mark is correct; existing enlargement and visible low-resolution detail remain outside this card.",
+      "baselineSample": false,
+      "previousVisual": "UNSAMPLED_PASS",
+      "sourceSize": [
+        320,
+        320
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "31",
+      "verdict": "still-wrong",
+      "reason": "Native mark is correct; existing enlargement and visible low-resolution detail remain outside this card.",
+      "baselineSample": true,
+      "previousVisual": "SILENTLY_WRONG",
+      "sourceSize": [
+        320,
+        320
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "34",
+      "verdict": "still-wrong",
+      "reason": "Native mark is correct; existing enlargement and visible low-resolution detail remain outside this card.",
+      "baselineSample": true,
+      "previousVisual": "SILENTLY_WRONG",
+      "sourceSize": [
+        320,
+        320
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "43",
+      "verdict": "still-wrong",
+      "reason": "Native mark is correct; existing enlargement and visible low-resolution detail remain outside this card.",
+      "baselineSample": false,
+      "previousVisual": "UNSAMPLED_PASS",
+      "sourceSize": [
+        320,
+        320
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "44",
+      "verdict": "still-wrong",
+      "reason": "Native mark is correct; existing enlargement and visible low-resolution detail remain outside this card.",
+      "baselineSample": true,
+      "previousVisual": "SILENTLY_WRONG",
+      "sourceSize": [
+        320,
+        320
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "45",
+      "verdict": "still-wrong",
+      "reason": "Native mark is correct; existing enlargement and visible low-resolution detail remain outside this card.",
+      "baselineSample": true,
+      "previousVisual": "SILENTLY_WRONG",
+      "sourceSize": [
+        320,
+        320
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "46",
+      "verdict": "still-wrong",
+      "reason": "Native mark is correct; existing enlargement and visible low-resolution detail remain outside this card.",
+      "baselineSample": false,
+      "previousVisual": "UNSAMPLED_PASS",
+      "sourceSize": [
+        320,
+        320
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "47",
+      "verdict": "still-wrong",
+      "reason": "Native mark is correct; existing enlargement and visible low-resolution detail remain outside this card.",
+      "baselineSample": false,
+      "previousVisual": "UNSAMPLED_PASS",
+      "sourceSize": [
+        320,
+        320
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "56",
+      "verdict": "still-wrong",
+      "reason": "Native mark is correct; existing enlargement and visible low-resolution detail remain outside this card.",
+      "baselineSample": false,
+      "previousVisual": "UNSAMPLED_PASS",
+      "sourceSize": [
+        320,
+        320
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "57",
+      "verdict": "still-wrong",
+      "reason": "Native mark is correct; existing enlargement and visible low-resolution detail remain outside this card.",
+      "baselineSample": false,
+      "previousVisual": "UNSAMPLED_PASS",
+      "sourceSize": [
+        320,
+        320
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "58",
+      "verdict": "still-wrong",
+      "reason": "Native mark is correct; existing enlargement and visible low-resolution detail remain outside this card.",
+      "baselineSample": false,
+      "previousVisual": "UNSAMPLED_PASS",
+      "sourceSize": [
+        320,
+        320
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "66",
+      "verdict": "still-wrong",
+      "reason": "Native mark is correct; existing enlargement and visible low-resolution detail remain outside this card.",
+      "baselineSample": true,
+      "previousVisual": "SILENTLY_WRONG",
+      "sourceSize": [
+        320,
+        320
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "73",
+      "verdict": "visually-right",
+      "reason": "Whole-image framing and native crops inspected; no new visible loss.",
+      "baselineSample": true,
+      "previousVisual": "RIGHT",
+      "sourceSize": [
+        543,
+        1000
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "74",
+      "verdict": "still-wrong",
+      "reason": "Native mark is correct; existing enlargement and visible low-resolution detail remain outside this card.",
+      "baselineSample": false,
+      "previousVisual": "UNSAMPLED_PASS",
+      "sourceSize": [
+        420,
+        420
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "75",
+      "verdict": "still-wrong",
+      "reason": "Native mark is correct; existing enlargement and visible low-resolution detail remain outside this card.",
+      "baselineSample": true,
+      "previousVisual": "SILENTLY_WRONG",
+      "sourceSize": [
+        420,
+        420
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "76",
+      "verdict": "still-wrong",
+      "reason": "Native mark is correct; existing enlargement and visible low-resolution detail remain outside this card.",
+      "baselineSample": true,
+      "previousVisual": "SILENTLY_WRONG",
+      "sourceSize": [
+        420,
+        420
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "77",
+      "verdict": "still-wrong",
+      "reason": "Native mark is correct; existing enlargement and visible low-resolution detail remain outside this card.",
+      "baselineSample": false,
+      "previousVisual": "UNSAMPLED_PASS",
+      "sourceSize": [
+        420,
+        420
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "78",
+      "verdict": "still-wrong",
+      "reason": "Native mark is correct; existing enlargement and visible low-resolution detail remain outside this card.",
+      "baselineSample": false,
+      "previousVisual": "UNSAMPLED_PASS",
+      "sourceSize": [
+        420,
+        420
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "80",
+      "verdict": "accepted-worse",
+      "reason": "New product-only transform clips existing side captions more than baseline.",
+      "baselineSample": true,
+      "previousVisual": "SILENTLY_WRONG",
+      "sourceSize": [
+        1000,
+        1000
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "82",
+      "verdict": "accepted-worse",
+      "reason": "New product-only transform clips existing side captions more than baseline.",
+      "baselineSample": false,
+      "previousVisual": "UNSAMPLED_PASS",
+      "sourceSize": [
+        1000,
+        1000
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "84",
+      "verdict": "accepted-worse",
+      "reason": "New product-only transform clips existing side captions more than baseline.",
+      "baselineSample": false,
+      "previousVisual": "UNSAMPLED_PASS",
+      "sourceSize": [
+        1000,
+        1000
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "86",
+      "verdict": "accepted-worse",
+      "reason": "New product-only transform clips existing side captions more than baseline.",
+      "baselineSample": true,
+      "previousVisual": "SILENTLY_WRONG",
+      "sourceSize": [
+        1000,
+        1000
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "88",
+      "verdict": "accepted-worse",
+      "reason": "New product-only transform clips existing side captions more than baseline.",
+      "baselineSample": false,
+      "previousVisual": "UNSAMPLED_PASS",
+      "sourceSize": [
+        1000,
+        1000
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "90",
+      "verdict": "accepted-worse",
+      "reason": "New product-only transform clips existing side captions more than baseline.",
+      "baselineSample": true,
+      "previousVisual": "SILENTLY_WRONG",
+      "sourceSize": [
+        1000,
+        1000
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "92",
+      "verdict": "visually-right",
+      "reason": "Whole-image framing and native crops inspected; no new visible loss.",
+      "baselineSample": false,
+      "previousVisual": "UNSAMPLED_PASS",
+      "sourceSize": [
+        1000,
+        1000
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "94",
+      "verdict": "visually-right",
+      "reason": "Whole-image framing and native crops inspected; no new visible loss.",
+      "baselineSample": false,
+      "previousVisual": "UNSAMPLED_PASS",
+      "sourceSize": [
+        1000,
+        1000
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "96",
+      "verdict": "visually-right",
+      "reason": "Whole-image framing and native crops inspected; no new visible loss.",
+      "baselineSample": true,
+      "previousVisual": "SILENTLY_WRONG",
+      "sourceSize": [
+        1000,
+        1000
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "98",
+      "verdict": "visually-right",
+      "reason": "Whole-image framing and native crops inspected; no new visible loss.",
+      "baselineSample": true,
+      "previousVisual": "SILENTLY_WRONG",
+      "sourceSize": [
+        1000,
+        1000
+      ]
+    },
+    {
+      "brand": "lockers",
+      "id": "99",
+      "verdict": "visually-right",
+      "reason": "Whole-image framing and native crops inspected; no new visible loss.",
+      "baselineSample": false,
+      "previousVisual": "UNSAMPLED_PASS",
+      "sourceSize": [
+        1000,
+        1000
+      ]
+    }
+  ],
+  "sampleSeed": 20261203,
+  "samplePerBrand": 30,
+  "overallRightFlips": {
+    "mailboxes": [
+      "01",
+      "10",
+      "12",
+      "13",
+      "19",
+      "21",
+      "22",
+      "23",
+      "24",
+      "25",
+      "27",
+      "31",
+      "33",
+      "34",
+      "37",
+      "40"
+    ],
+    "lockers": [
+      "96",
+      "98"
+    ]
+  },
+  "overallRightFlipCount": 18,
+  "markAndFramingFixesBeforeExcludingExistingUpscaleDefects": {
+    "mailboxes": [
+      "01",
+      "10",
+      "12",
+      "13",
+      "19",
+      "21",
+      "22",
+      "23",
+      "24",
+      "25",
+      "27",
+      "31",
+      "33",
+      "34",
+      "37",
+      "40"
+    ],
+    "lockers": [
+      "22",
+      "31",
+      "34",
+      "44",
+      "45",
+      "66",
+      "75",
+      "76",
+      "96",
+      "98"
+    ]
+  },
+  "sourceMegapixelsMaximum": 2.682,
+  "no12MegapixelSources": true
+}
