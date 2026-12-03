@@ -14,6 +14,7 @@ import {
   planSetToneMatch,
   productToneGroup,
   toneRegionMasks,
+  TONE_KEPT_FOLDER_UNVERIFIED,
   TONE_KEPT_NO_PEERS,
   toneAdjustmentToShaderControls,
 } from './toneMatch';
@@ -50,7 +51,80 @@ function makeSyntheticScene(options: {
   return { id: options.id, width, height, rgba, subjectAlpha, sweep };
 }
 
+function folderToneSample(id: string, foreground: number, background = 255) {
+  const scene = makeSyntheticScene({ id, bgRgb: [background, background, background], fgRgb: [foreground, foreground, foreground] });
+  return { ...measureProductToneSample(scene), productGroup: productToneGroup(id) };
+}
+
 describe('shared set tone matching', () => {
+  it('keeps subject tone for an unverified clipped-white folder and records why', () => {
+    const scenes = [85, 104, 155, 166].map((foreground, i) => {
+      const cast = i % 2 === 0 ? 2 : -2;
+      return makeSyntheticScene({
+        id: `lockers/${i}.jpg`, bgRgb: [255, 255, 255], fgRgb: [foreground + cast, foreground, foreground - cast],
+        highlightRgb: [222, 218, 212],
+      });
+    });
+    const samples = scenes.map(scene => ({ ...measureProductToneSample(scene), productGroup: productToneGroup(scene.id) }));
+    const skuControl = planSetToneMatch(samples.map(sample => ({ ...sample, productGroup: 'sku:abc123' })));
+    expect(skuControl.adjustments.get(scenes[0]!.id)?.wbGains).not.toEqual([1, 1, 1]);
+    const abstained: string[] = [];
+    const bounds = { onFolderAbstain: (group: string) => abstained.push(group) };
+    const plan = planSetToneMatch(samples, bounds);
+    expect(plan.groups.get('folder:lockers')?.referenceCount).toBe(4);
+    expect(plan.backdropTarget).toBeNull();
+    for (const { id, width, height, sweep, subjectAlpha } of scenes) {
+      const adjustment = plan.adjustments.get(id)!;
+      expect(adjustment).toMatchObject({
+        exposureEv: 0, wbGains: [1, 1, 1], identity: true, notes: [TONE_KEPT_FOLDER_UNVERIFIED, CLIPPED_BACKDROP],
+      });
+      expect(adjustment.backdrop).toBeUndefined();
+      expect(toneRegionMasks(width, height, sweep, adjustment, subjectAlpha)).toEqual({ subject: null, backdrop: null });
+      expect(toneAdjustmentToShaderControls(adjustment)).toEqual({ exposureMilliEv: 0, temperaturePermille: 0, tintPermille: 0 });
+    }
+    expect(abstained).toEqual(['folder:lockers']);
+  });
+
+  it('keeps exposure matching for SKU views, comparable views and unclipped folders', () => {
+    const samples = [
+      folderToneSample('lockers/abc123_1.jpg', 104), folderToneSample('lockers/abc123_2.jpg', 166),
+      ...[104, 166].map((foreground, i) => ({ ...folderToneSample(`labelled/${i}.jpg`, foreground), comparableView: 'front/matte' })),
+      folderToneSample('studio/1.jpg', 165, 228), folderToneSample('studio/2.jpg', 110, 202),
+    ];
+    const abstained: string[] = [];
+    const bounds = { onFolderAbstain: (group: string) => abstained.push(group) };
+    const plan = planSetToneMatch(samples, bounds);
+    expect(plan.groups.size).toBe(3);
+    for (const adjustment of plan.adjustments.values()) {
+      expect(Math.abs(adjustment.exposureEv)).toBeGreaterThanOrEqual(0.15);
+      expect(adjustment.notes).not.toContain(TONE_KEPT_FOLDER_UNVERIFIED);
+    }
+    expect(abstained).toEqual([]);
+  });
+
+  it('checks every folder member for backdrop evidence and keeps singletons on the no-peer path', () => {
+    const samples = [85, 166].map((foreground, i) => folderToneSample(`lockers/${i}.jpg`, foreground));
+    const evidence = { ...folderToneSample('lockers/3.jpg', 148, 228), subjectMeasured: false };
+    const abstained: string[] = [];
+    const bounds = { onFolderAbstain: (group: string) => abstained.push(group) };
+    expect(evidence.neutralSource).toBe('backdrop');
+    const withEvidence = planSetToneMatch([...samples, evidence], bounds);
+    expect(withEvidence.adjustments.get(samples[0]!.id)?.exposureEv).toBe(0.45);
+    const singleton = planSetToneMatch(samples.slice(0, 1), bounds);
+    expect(singleton.adjustments.get(samples[0]!.id)?.notes).toEqual([TONE_KEPT_NO_PEERS, CLIPPED_BACKDROP]);
+    expect(abstained).toEqual([]);
+  });
+
+  it('matches the qualified whole-set plan for the same clipped-white photos', async () => {
+    const samples = [85, 104, 155, 166].map((foreground, i) => folderToneSample(`lockers/${i}.jpg`, foreground));
+    const abstained: string[] = [];
+    const bounds = { scope: 'whole-set' as const, onFolderAbstain: (group: string) => abstained.push(group) };
+    const { groups, adjustments, ...summary } = planSetToneMatch(samples, bounds);
+    expect(abstained).toEqual([]);
+    await expect(digestCanonicalJson({ ...summary, groups: [...groups], adjustments: [...adjustments] }, AUTOMATION_CORE_BUDGETS.parser))
+      .resolves.toBe('fb48eef036c801f53f47c56808947455eb204d1fd607fe4a0b6f027a52454886');
+  });
+
   it.each(['product-groups', 'whole-set'] as const)('gives copies of a capture one vote in %s', scope => {
     const samples = [0.35, 0.40, 0.48].map((subjectLuminance, index) => ({
       id: `view-${index}`, captureIdentity: `capture-${index}`, productGroup: 'product',
