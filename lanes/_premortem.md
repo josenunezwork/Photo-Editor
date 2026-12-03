@@ -28,25 +28,25 @@ Decisions: corrected card and gap-ranked file guards override the plan. No frame
 
 # Item 5 pre-mortem
 
-Base: 6fc24667d, after the Item 1 merge. Scope: one protect-only grounding repair before the first executable draft, with zero live calls and zero spend in this lane.
+The implementation starts at `6fc24667d` after the Item 1 merge. The lane covers one protect-only grounding repair before the first executable draft with a zero-spend offline gate.
 
-1. Working photos change: caught by the all-skipped prerequisite, unchanged-source comparisons in replay, and the specified C11–C24 capture census.
-2. Replay misses the changed step: caught by feeding the saved C08 B1 Turn-1 program through runLayerProgramFlow with deterministic planner and grounder doubles and validating the repair context against the wire contract.
-3. Guard disables ordinary work: caught by counting repair calls on named captures and tests for an already-grounded draft, target misses, mixed misses, and ambiguity. The card specifies 56 canaries, so those take precedence over the generic 52.
-4. Adjacent product detail is overwritten: caught by overlapping product-detail and target masks at preview and native resolution. Reject dropped protect, changed write expressions or sources, and incomplete re-grounding before any source call.
-5. A bundle masks the cause: cannot happen because only grounding recovery and its planner wording are in scope. Raw-mask capture is deferred.
-6. A prediction becomes a threshold: cannot happen because the fixed gate is bounded recovery with zero damage and zero accepted-worse in replay. Live delivery and rubric figures remain predictions.
-7. A planner refusal is misread as a repair: caught by the existing reply admission and fallback to the original cannot-meet verdict. No judging/ranking experiment is involved.
-8. Noise hides loss: cannot happen because the gate uses fixed inputs, stubs, and exact pixel comparisons. No new judge calls.
-9. Latency or packing regresses: at most one extra planner turn on the eligible abort path. Added live seconds are unmeasured. No worker operation or larger packed program is introduced.
-10. Evidence is lost: caught by committing the numeric receipt and putting the verdict on the first line.
-11. Held-out data leaks: cannot happen because replay uses named development captures only. Replay tools reject paths containing holdout or heldout. No fixture folder or engine-baselines listing.
-12. A green test bypasses the repair: caught by counting plan and repair calls, exercising re-grounding, and capturing the exact protected pixels through the production flow.
-13. Oversize lane: bounded to Item 5 and narrow tests, with capture writer, live smokes and product documentation deferred.
-14. Browser collision: use a free private port, strictPort, and one headless Chromium worker for the offline-visible path. Stop the private server after the check.
-15. Paid artifacts lost: no paid or live calls, and existing captures are read only.
-16. Wrong route: exercise the production layer-program flow used by Ask and the catalogue harness with stubbed providers. No Docker rehearsal is required for the TypeScript-only change.
-17. Landing typecheck fails: require both app and script typechecks.
-18. Image leak: stage explicit TypeScript and numeric/prose receipt paths. Commit no derived pictures or masks.
-19. Saved Look digest drifts: check all touched files against implementation and test pins before READY.
-20. Required suites list fixtures: inspect loaders with git grep before the safety run. Skip explicitly prohibited fixture-listing tests.
+1. The all-skipped prerequisite keeps working photos off the repair path. An unchanged-input control and the C11–C24 census check already-deliverable work.
+2. The replay exercises the production flow using saved C08 B1 Turn-1 input. Deterministic planner and grounder doubles drive the retry, and the request is checked against the wire contract.
+3. The named capture census counts how often the repair could run. Tests cover already-grounded drafts, target and mixed misses, and ambiguity. The card identifies 56 canaries.
+4. Preview and native checks cover overlapping product details and marks. A repair that changes write expressions or sources, drops protect, or leaves a grounding miss stops before execution.
+5. The experiment covers one behavior and its planner guidance. Raw-mask capture is deferred.
+6. The pass bars are deterministic recovery, zero damaged pixels, and zero accepted-worse in replay. Live delivery and rubric figures remain predictions.
+7. Existing reply admission handles refusal and invalid replies. Rejected repairs return the original cannot-meet outcome.
+8. Fixed inputs and equality checks keep evaluation independent of judge noise.
+9. One optional planner turn bounds the added work. Live seconds are unmeasured. The repair adds no worker operation or larger packed program.
+10. A committed receipt records the verdict, provenance, and measured limits.
+11. Replay opens only named development captures and refuses paths containing holdout or heldout. It does not walk fixture folders or engine-baselines.
+12. Tests assert the exact plan and repair call sequence, exercise re-grounding, and compare protected pixels through preview and native Keep.
+13. The lane stays on Item 5. Capture tooling, product documentation, and live smokes are deferred.
+14. The browser check uses an ephemeral private port, strictPort, and one Chromium worker. The server is stopped afterward.
+15. The lane produces no paid artifacts. Existing captures are read only.
+16. Replay exercises the layer-program flow used by Ask with offline doubles. The change is TypeScript only.
+17. App and script typechecks must pass before READY.
+18. Explicit-path staging keeps derived pictures and masks out of commits.
+19. The implementation and test pin lists are checked for overlap with the changed files.
+20. The required test scopes are inspected for prohibited photo-folder listings before execution.
