@@ -4151,3 +4151,119 @@ describe('draft-first competition and deferred pairwise ranking', () => {
     expect(arrivals[0]!.rankingPending).toBeUndefined();
   });
 });
+
+describe('delta review on reviewed unconfirmed grounding', () => {
+  type Variant = 'unchanged' | 'alpha' | 'query' | 'where' | 'where-doubt' | 'detail-doubt';
+  const box = { left: 6250, top: 6250, right: 8500, bottom: 8500 };
+  const patch = { id: 'patch', kind: 'patch', where: { part: 'q_mark' }, source: { fill: [180, 180, 180] }, detail: 'none' } as const;
+  const program: LayerProgram = {
+    programId: 'unconfirmed-delta', sourceSha256: 'a'.repeat(64), steerEpoch: 0, attempts: [],
+    queries: [{ id: 'q_mark', query: { kind: 'find', noun: 'sticker', count: 'one' } }],
+    intent: [{ id: 'patch', layerId: 'patch', say: 'Match the patch with the surrounding tone.' }],
+    pre: [patch], post: [], reframe: null,
+  };
+  // The finder resolves the sticker but leaves it for the reviewer to confirm on every pass.
+  const unconfirmedGroundQuery: PartQueryResolver = entry => Object.freeze({
+    kind: 'resolved' as const, id: entry.id, reliable: true, box, unconfirmed: true as const,
+  });
+
+  async function runVariant(variant: Variant) {
+    const source = makeSolidRaster(64, 64, 220, 220, 220);
+    let markMask = makeBoxMask(64, 64, 40, 40, 54, 54);
+    // Pick 2 lies inside the sticker, so a where that adds it keeps the same alpha.
+    const inner = makeBoxMask(64, 64, 42, 42, 50, 50);
+    const atlas = { ...makeAtlas(64, 64, {}, { 2: inner }), getMask: (ref: Parameters<PartAtlas['getMask']>[0]) =>
+      'part' in ref ? (ref.part === 'q_mark' ? markMask : null) : ref.pick === 2 ? inner : null };
+    const fullTargets: (readonly string[])[] = [];
+    let fullReviewCalls = 0;
+    let deltaReviewCalls = 0;
+    const review = vi.fn<import('@/lib/automation/generalImage/layerProgramTypes').ReviewDraftFn>(
+      async (_overview, _crops, _intent, _grounding, unconfirmed, delta) => {
+        if (delta) {
+          deltaReviewCalls += 1;
+          return { state: 'clean', doubts: [] };
+        }
+        fullReviewCalls += 1;
+        fullTargets.push((unconfirmed?.targets ?? []).map(target => target.layerId));
+        if (fullReviewCalls === 1 && variant === 'alpha') markMask = makeBoxMask(64, 64, 40, 40, 55, 54);
+        if (fullReviewCalls > 1) return { state: 'clean', doubts: [] };
+        return { state: 'look', doubts: [{
+          layerId: 'patch', primitive: variant === 'detail-doubt' ? 'protected-detail' : 'seam',
+          about: variant === 'where-doubt' ? 'where' : 'what', box, from: 'review', gating: true, repairable: true,
+          note: 'The edge has a faint transition.',
+        }] };
+      },
+    );
+    const repaired = { ...patch, source: { fill: [205, 205, 205] } } as const;
+    const propose = vi.fn<import('./layerProgramFlow').LayerProgramFlowInput['propose']>(async () => ({
+      kind: 'layer-program-repair', targetLayerId: 'patch', reframe: null, summary: 'Retone the patch.',
+      queries: [{ id: 'q_mark', query: { kind: 'find', noun: 'sticker', count: 'one', near: box } }],
+      replacementLayers: [repaired],
+    }));
+    const outcome = await runLayerProgramFlow({
+      programId: program.programId, sourceSha256: program.sourceSha256, existingProgram: program,
+      workingSource: source, scene: baseScene, atlas, pace: 'until-complete', sharePreviews: true,
+      imageServicesAllowed: false, steerEpoch: 0, isSteerEpochCurrent: () => true,
+      signal: new AbortController().signal, groundQuery: unconfirmedGroundQuery, runSource, review, propose,
+      nextRepair: (current, doubt) => {
+        if (current.attempts.length) return { kind: 'cannot-meet', layerId: 'patch', reason: 'No distinct local repair.', doubt };
+        if (variant === 'query') return { kind: 'model-prompt', layerId: 'patch', mode: 'repair-layer', doubt, rung: 'model:test' };
+        return { kind: 'host-step', layerId: 'patch', action: 'retry-source', rung: 'host:test',
+          patch: variant === 'where' ? { source: repaired.source, where: { union: [{ part: 'q_mark' }, { pick: 2 }] } } : { source: repaired.source } };
+      },
+    });
+    return { outcome, fullReviewCalls, deltaReviewCalls, fullTargets, propose };
+  }
+
+  it('uses the delta review when an unconfirmed find-grounded layer keeps its queries, where and alpha after a clean grounding review', async () => {
+    const { outcome, fullReviewCalls, deltaReviewCalls, fullTargets } = await runVariant('unchanged');
+    expect(fullTargets[0]).toEqual(['patch']);
+    expect({ fullReviewCalls, deltaReviewCalls }).toEqual({ fullReviewCalls: 1, deltaReviewCalls: 1 });
+    expect(outcome).toMatchObject({ status: 'completed', verdict: { state: 'clean' } });
+  });
+
+  it('runs a full review with grounding targets on the first review', async () => {
+    const { fullTargets } = await runVariant('unchanged');
+    expect(fullTargets.length).toBeGreaterThanOrEqual(1);
+    expect(fullTargets[0]).toEqual(['patch']);
+  });
+
+  it.each([
+    ['the grounded part alpha changes', 'alpha'],
+    ['a query referenced by the unconfirmed layer changes', 'query'],
+    ['layer.where changes on the unconfirmed layer', 'where'],
+    ['the reviewed verdict doubted where the layer is', 'where-doubt'],
+    ['the reviewed verdict doubted protected detail on the layer', 'detail-doubt'],
+  ] as const)('falls back to a full review when %s', async (_label, variant) => {
+    const { fullReviewCalls, deltaReviewCalls, fullTargets, propose } = await runVariant(variant);
+    if (variant === 'query') expect(propose).toHaveBeenCalledOnce();
+    expect({ fullReviewCalls, deltaReviewCalls }).toEqual({ fullReviewCalls: 2, deltaReviewCalls: 0 });
+    expect(fullTargets[1]).toEqual(['patch']);
+  });
+
+  it('records the specific admission reason when a repair turn is refused on the device', async () => {
+    const source = makeSolidRaster(64, 64, 220, 220, 220);
+    const atlas = makeAtlas(64, 64, {}, { 2: makeBoxMask(64, 64, 40, 40, 54, 54) });
+    const local = { ...patch, where: { pick: 2 } } as const;
+    const doubt: Doubt = { layerId: 'patch', primitive: 'seam', about: 'what', box, from: 'review', gating: true,
+      repairable: true, note: 'The edge has a faint transition.' };
+    const outcome = await runLayerProgramFlow({
+      programId: program.programId, sourceSha256: program.sourceSha256,
+      existingProgram: { ...program, queries: [], pre: [local] },
+      workingSource: source, scene: baseScene, atlas, pace: 'until-complete', sharePreviews: true,
+      imageServicesAllowed: false, steerEpoch: 0, isSteerEpochCurrent: () => true,
+      signal: new AbortController().signal, groundQuery: okGroundQuery, runSource,
+      review: async () => ({ state: 'look', doubts: [doubt] }),
+      propose: async () => ({
+        kind: 'layer-program-repair', targetLayerId: 'patch', reframe: null, queries: [], summary: 'Retone the patch.',
+        replacementLayers: [{ ...local, where: { part: 'missing_part' } }],
+      }),
+      nextRepair: (current, target) => current.attempts.length
+        ? { kind: 'cannot-meet', layerId: 'patch', reason: 'No distinct local repair.', doubt: target }
+        : { kind: 'model-prompt', layerId: 'patch', mode: 'repair-layer', doubt: target, rung: 'model:test' },
+    });
+    expect(outcome.program?.attempts).toEqual(expect.arrayContaining([
+      expect.objectContaining({ outcome: 'refused', reason: 'unknown part missing_part' }),
+    ]));
+  });
+});

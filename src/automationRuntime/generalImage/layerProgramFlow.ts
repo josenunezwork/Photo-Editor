@@ -198,6 +198,56 @@ export interface LayerProgramFlowGroundingQuestion extends GeneralImageGrounding
   readonly overflow?: true;
 }
 
+/**
+ * What a full review saw of one unconfirmed layer's grounding: its grids and matte digests, its `where`, and every query
+ * it reaches through `where`, `protect` and query scopes. A later repair may use the delta review only while all of it is
+ * unchanged, since the delta review sends no grounding overlay.
+ */
+type ReviewedGrounding = Readonly<{ targets: string; where: string; queries: string }>;
+
+function programLayer(program: LayerProgram, layerId: string): Layer | undefined {
+  return program.pre.find(layer => layer.id === layerId) ?? program.post.find(layer => layer.id === layerId);
+}
+
+function layerQuerySignature(program: LayerProgram, layer: Layer): string {
+  const byId = new Map(program.queries.map(entry => [entry.id, entry]));
+  const reached = new Set<string>();
+  const queue: string[] = [];
+  const visit = (id: string) => {
+    if (!byId.has(id) || reached.has(id)) return;
+    reached.add(id);
+    queue.push(id);
+  };
+  for (const ref of [...collectMatteRefs(layer.where), ...(layer.protect ? collectMatteRefs(layer.protect) : [])]) {
+    if ('part' in ref) visit(ref.part);
+  }
+  while (queue.length) {
+    const { query } = byId.get(queue.shift()!)!;
+    const scope = query.kind === 'find' ? query.within
+      : query.kind === 'auto-hardware' || query.kind === 'interior-holes' ? query.inside : undefined;
+    if (scope && 'part' in scope) visit(scope.part);
+  }
+  return JSON.stringify([...reached].sort().map(id => byId.get(id)!));
+}
+
+async function reviewedGrounding(
+  program: LayerProgram,
+  layerIds: readonly string[],
+  targets: readonly ReviewGroundingTarget[],
+): Promise<ReadonlyMap<string, ReviewedGrounding>> {
+  const reviewed = new Map<string, ReviewedGrounding>();
+  for (const layerId of layerIds) {
+    const layer = programLayer(program, layerId);
+    const own = targets.filter(target => target.layerId === layerId);
+    if (!layer || !own.length) continue;
+    const digests = await Promise.all(own.map(async target => `${target.grid}:${await computeMatteDigest(target.matte)}`));
+    reviewed.set(layerId, Object.freeze({
+      targets: JSON.stringify(digests), where: JSON.stringify(layer.where), queries: layerQuerySignature(program, layer),
+    }));
+  }
+  return reviewed;
+}
+
 function localGroundingQuestion(
   ambiguity: Extract<GroundedQueryOutcome, { kind: 'ambiguous' }>,
   program: LayerProgram,
@@ -1325,6 +1375,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   let bestExecution: LayerProgramExecutionResult | null = null;
   let bestProgram: LayerProgram = program;
   let bestVerdict: Verdict | null = null;
+  // Grounding the review behind bestVerdict confirmed for unconfirmed layers; replaced only together with bestVerdict.
+  let bestReviewedGrounding: ReadonlyMap<string, ReviewedGrounding> = new Map();
   const fallBackFromRecipe = async (reason: string) => {
     activeOpenMemoryCandidate = false;
     input.onOpenProgramFallback?.(reason);
@@ -2878,6 +2930,34 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             }
           }
         }
+        const unconfirmedLayerIds = [...new Set([...queryGrounding.unconfirmedLayerIds, ...matteGrounding.unconfirmedLayerIds])];
+        const groundingTargets = (): ReviewGroundingTarget[] => {
+          const unconfirmed = new Set(unconfirmedLayerIds);
+          return [
+            ...mattes.filter(({ layerId, matte }) => unconfirmed.has(layerId) && matte.reliable && matte.roi.width > 0)
+              .map(({ layerId, matte }) => ({ layerId, matte, grid: 'source' as const })),
+            ...postMattes.filter(({ layerId, matte }) => unconfirmed.has(layerId) && matte.reliable && matte.roi.width > 0)
+              .map(({ layerId, matte }) => ({ layerId, matte, grid: 'reframed' as const })),
+          ];
+        };
+        // A find-grounded layer may skip a fresh grounding look only when the review behind the best verdict saw the
+        // same grounding and doubted neither where the layer is nor protected detail on it.
+        const unconfirmedGroundingStillReviewed = async (reviewedVerdict: Verdict): Promise<boolean> => {
+          if (!unconfirmedLayerIds.length) return true;
+          for (const layerId of unconfirmedLayerIds) {
+            const reviewed = bestReviewedGrounding.get(layerId);
+            const best = programLayer(bestProgram, layerId);
+            const active = programLayer(activeProgram, layerId);
+            if (!reviewed || !best || !active || reviewedVerdict.doubts.some(doubt => doubt.layerId === layerId
+              && (doubt.about === 'where' || doubt.primitive === 'protected-detail'))) return false;
+            const where = JSON.stringify(active.where);
+            const queries = layerQuerySignature(activeProgram, active);
+            if (where !== reviewed.where || where !== JSON.stringify(best.where)
+              || queries !== reviewed.queries || queries !== layerQuerySignature(bestProgram, best)) return false;
+          }
+          const current = await reviewedGrounding(activeProgram, unconfirmedLayerIds, groundingTargets());
+          return unconfirmedLayerIds.every(layerId => current.get(layerId)?.targets === bestReviewedGrounding.get(layerId)?.targets);
+        };
         if (evaluatingRepair && bestExecution && bestVerdict && lastRepairTargetDoubt && !questions.length) {
           const { raster } = execution;
           const previous = bestExecution.raster;
@@ -2897,8 +2977,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           if (repairHalted) return repairHalted;
           if (input.repairFindingFeasibility !== false && changed && target.findingId && target.from === 'review'
             && JSON.stringify(activeProgram.reframe) === JSON.stringify(bestProgram.reframe)
-            && !queryGrounding.unconfirmedLayerIds.length && !matteGrounding.unconfirmedLayerIds.length
-            && !grounding.skippedLayerIds.length && !queryGrounding.skipReframe) {
+            && !grounding.skippedLayerIds.length && !queryGrounding.skipReframe
+            && await unconfirmedGroundingStillReviewed(bestVerdict)) {
             const partition = partitionProgramAroundLayer(bestProgram, attempt?.layerId ?? target.layerId);
             const replayed = new Set([target.layerId, ...partition.replayLayerIds]);
             const tracked = { ...target, findingId: target.findingId };
@@ -3313,6 +3393,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           if (pendingPaidRepair) continue;
         }
 
+        let reviewedThisPass: ReadonlyMap<string, ReviewedGrounding> = new Map();
         // ── Review (single stateless call, skipped for deterministic-only programs or !sharePreviews) ──
         const skipModelReview = measured.fastFailed
           || !sharePreviews
@@ -3338,13 +3419,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             program,
           );
         } else {
-          const unconfirmed = new Set([...queryGrounding.unconfirmedLayerIds, ...matteGrounding.unconfirmedLayerIds]);
-          const targets: ReviewGroundingTarget[] = [
-            ...mattes.filter(({ layerId, matte }) => unconfirmed.has(layerId) && matte.reliable && matte.roi.width > 0)
-              .map(({ layerId, matte }) => ({ layerId, matte, grid: 'source' as const })),
-            ...postMattes.filter(({ layerId, matte }) => unconfirmed.has(layerId) && matte.reliable && matte.roi.width > 0)
-              .map(({ layerId, matte }) => ({ layerId, matte, grid: 'reframed' as const })),
-          ];
+          const targets = groundingTargets();
           const cached = questions.length === 0 && targets.length === 0
             ? reviewedDrafts.get(reviewKey(execution, activeProgram)) : undefined;
           const activeIds = new Set([...activeProgram.pre, ...activeProgram.post].map(layer => layer.id));
@@ -3404,7 +3479,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                 crops,
                 activeProgram.intent,
                 questions.length ? questions : undefined,
-                targets.length ? {
+                targets.length && !deltaReview ? {
                   targets,
                   reframedSource: execution.postReframeRaster ?? null,
                 } : undefined,
@@ -3431,6 +3506,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
               };
             }
             if (!questions.length && !targets.length && !reviewVerdict.reviewIncomplete) visualReview = reviewVerdict;
+            if (!reviewVerdict.reviewIncomplete) {
+              // A delta review was admitted only on identical grounding, so it keeps what the earlier full review saw.
+              reviewedThisPass = deltaReview ? bestReviewedGrounding : await reviewedGrounding(activeProgram, unconfirmedLayerIds, targets);
+            }
             const updated = applyChoices(program, reviewVerdict.groundingPicks ?? []);
             if (updated !== program) {
               const selectedQuestions = questions.filter(question =>
@@ -3510,6 +3589,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           bestExecution = execution;
           bestProgram = activeProgram;
           bestVerdict = verdict;
+          bestReviewedGrounding = reviewedThisPass;
         }
 
         if (!isLive()) return checkLive(program)!;
@@ -3934,8 +4014,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     }
 
     const parsedRepair = parseGeneralImageLayerProgramReply(repairReply);
-    if (!parsedRepair || !generalImageLayerProgramReplyAllowed(parsedRepair, repairCtx, false)) {
-      const reason = 'Repair turn did not return an admitted layer replacement.';
+    let admissionRejection: string | undefined;
+    if (!parsedRepair || !generalImageLayerProgramReplyAllowed(parsedRepair, repairCtx, false, rejection => { admissionRejection ??= rejection; })) {
+      const reason = (admissionRejection ?? 'Repair turn did not return an admitted layer replacement.')
+        .slice(0, GENERAL_IMAGE_LAYER_PROGRAM_LIMITS.maxReasonChars);
       program = recordLayerProgramAttempt(program, {
         attemptId: nextAttemptId(),
         layerId: step.layerId,
