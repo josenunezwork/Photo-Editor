@@ -119,6 +119,8 @@ import { readLocalFrameRequest, readLocalResizeRequest } from '@/lib/automation/
 import { requestedRecolorTarget } from '@/lib/automation/generalImage/targetColorResolver';
 import type { NativeMarkRead } from '@/lib/automation/generalImage/nativeMarkGrounding';
 import type { SceneModel } from '@/lib/automation/generalImage/sceneModelTypes';
+import { repairGeneralImageCorner } from '@/lib/automation/generalImage/operationRaster';
+import { GENERAL_IMAGE_OPERATION_CORNERS, type OperationCorner } from '@/lib/automation/generalImage/operationRegistry';
 import {
   classifyCompetitionKind,
   describeSourceKind,
@@ -469,6 +471,7 @@ export interface LayerProgramFlowInput {
   readonly readNativeSource?: () => Promise<Raster | null>;
   readonly readNativeRoi?: LayerProgramRunnerDeps['readNativeRoi'];
   readonly scene: LayerProgramWireScene;
+  readonly sceneModel?: SceneModel | null;
   readonly atlas: PartAtlas;
   readonly cache?: LayerRenderCache;
   readonly pace: GeneralImagePace;
@@ -900,6 +903,49 @@ function admitsInitialGenerativeSource(goal: string): boolean {
     || readLocalFrameRequest(request) !== null || readLocalResizeRequest(request) !== null
     || /^(?:paint out|hide|cover up|wipe|recolou?r|brighten|darken|adjust|tone|crop|frame|straighten|upscale|cut[ -]?out|studio[ -]cutout)\b/iu.test(request)
     || /^replace\b[^.!?]*\b(?:badge|label|logo|watermark|attached|provided)\b/iu.test(request));
+}
+
+export function resolveCornerRepairWitness({
+  layer, sceneModel, base, matteRoi, frame,
+}: {
+  readonly layer: Extract<Layer, { kind: 'patch' }>;
+  readonly sceneModel: SceneModel | null | undefined;
+  readonly base: Raster;
+  readonly matteRoi: PixelRect;
+  readonly frame: LayerProgramExecutionResult['reframeFrame'];
+}): { readonly box: PixelRect } | null {
+  if (frame || !sceneModel || !('op' in layer.source) || layer.source.op !== 'remove-corner-mark'
+    || base.width !== sceneModel.source.width || base.height !== sceneModel.source.height) return null;
+  const corner = (layer.source.params as { corner?: unknown } | undefined)?.corner;
+  if (!GENERAL_IMAGE_OPERATION_CORNERS.some(value => value === corner)) return null;
+  const repair = sceneModel.getCornerRepair(corner as OperationCorner);
+  if (!repair || repair.replacement || repair.grid.width <= 0 || repair.grid.height <= 0
+    || !repair.background.every(Number.isFinite)) return null;
+
+  // Keep these bounds aligned with opSource. Prove that the actual crop can use
+  // the scene repair before treating the operation as anything more than match-ring.
+  const scaleX = base.width / repair.grid.width, scaleY = base.height / repair.grid.height;
+  const x = Math.floor(repair.box.x * scaleX), y = Math.floor(repair.box.y * scaleY);
+  const width = Math.ceil((repair.box.x + repair.box.width) * scaleX) - x;
+  const height = Math.ceil((repair.box.y + repair.box.height) * scaleY) - y;
+  if (x < 0 || y < 0 || x + width > base.width || y + height > base.height || width <= 0 || height <= 0
+    || matteRoi.width <= 0 || matteRoi.height <= 0) return null;
+  const cropX = Math.max(0, x - matteRoi.x);
+  const cropY = Math.max(0, y - matteRoi.y);
+  const cropSize = { width: matteRoi.width, height: matteRoi.height };
+  const local = {
+    grid: cropSize,
+    background: repair.background,
+    replacement: null,
+    box: {
+      x: cropX, y: cropY,
+      width: Math.min(cropSize.width - cropX, width),
+      height: Math.min(cropSize.height - cropY, height),
+    },
+  };
+  const crop = { ...cropSize, data: sliceDestinationRoi(base, matteRoi) };
+  if (!repairGeneralImageCorner(crop, local)) return null;
+  return { box: { x, y, width, height } };
 }
 
 /**
@@ -2251,6 +2297,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                     recolorTarget: recolorTargets.get(layer.id) ?? null,
                     baseRaster: base,
                     matte: effectiveMatte,
+                    cornerRepairWitness: resolveCornerRepairWitness({
+                      layer, sceneModel: input.sceneModel, base, matteRoi: effectiveMatte.roi, frame,
+                    }),
                     groundedMarkTargets: classifyCompetitionKind(layer.source) === 'removal'
                       ? resolveGroundedMarkTargets(layer.where, sectionAtlas) : undefined,
                     structuralExclusion: rawMatte.alpha,
