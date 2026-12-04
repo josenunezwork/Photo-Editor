@@ -38,6 +38,12 @@ describe('catalogue release handoff and report', () => {
     expect(report.rows[4]?.reasons).toContain('prepare:error');
     expect(combineReleaseReport([rows[0]!], []).exitCode).toBe(0);
   });
+  it('drops stack lines so a resumed run on another dev-server port reports the same reason', () => {
+    const at = (port: number) => [prepared('a.jpg', 'held', [`Unable to decode image.\n    at img.onerror (http://127.0.0.1:${port}/open.ts:1:2)`])];
+    const first = combineReleaseReport(at(5173), [method('a.jpg', 'needs-check', ['x'])]);
+    expect(combineReleaseReport(at(5175), [method('a.jpg', 'needs-check', ['x'])])).toEqual(first);
+    expect(first.rows[0]?.reasons).toEqual(['Unable to decode image.', 'x']);
+  });
   it('refuses missing, duplicate or unsolicited Method rows instead of silently changing coverage', () => {
     const rows = [prepared('a.jpg', 'held')];
     expect(() => combineReleaseReport(rows, [])).toThrow('coverage');

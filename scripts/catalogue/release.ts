@@ -84,6 +84,12 @@ interface ReleaseRow {
   advisory?: 'logo kept: removal unsafe';
 }
 
+// Stage errors can carry a browser stack with the dev server's port, so a resumed run on another
+// port would report a different reason for the same photo; keep only the first line.
+function reasonText(reason: string): string {
+  return reason.split('\n', 1)[0]!.trim();
+}
+
 function reasonGroup(reason: string): string {
   if (reason.includes('room-scene')) return 'room-scene';
   if (reason.includes('source-enlargement-required') || reason === 'source-too-small' || reason === 'enlargement') return 'source-too-small';
@@ -107,9 +113,9 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
     const prepareReasons = [...new Set(entries.flatMap(row => [
       ...(row.holdReason ? [row.holdReason] : []), ...row.exceptions.filter(e => e.blocking).map(e => e.reason),
       ...(!row.approvedForRelease && !row.exceptions.some(e => e.blocking) ? ['prepare:' + row.status] : []),
-    ]))];
+    ].map(reasonText)))];
     const methodReasons = fallback?.status === 'needs-check'
-      ? [...new Set([...(fallback.holdReason ? [fallback.holdReason] : []), ...fallback.failures])] : [];
+      ? [...new Set([...(fallback.holdReason ? [fallback.holdReason] : []), ...fallback.failures].map(reasonText))] : [];
     const execution = written?.execution as { catalogueLogo?: { status?: string } } | undefined;
     return {
       source, status: approved || written ? 'released' : 'held', route: approved ? 'prepare' : written ? 'method' : null,
