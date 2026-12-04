@@ -18,6 +18,8 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import { PROJECT_BATCH_EXPORT_COPY as PROJECT_COPY } from '@/ui/projects/projectBatchExportCopy';
 
 import * as auditCsv from './batchExportAudit';
+import * as dimensions from './batchExportDimensions';
+import { batchExportOutputHelp, BATCH_EXPORT_DIMENSIONS_COPY as SIZE_COPY } from './batchExportDimensionsCopy';
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 import { ProjectBatchExportReviewDialog } from './ProjectBatchExportReviewDialog';
 
@@ -35,6 +37,7 @@ const listCheckbox = () => screen.getByRole<HTMLInputElement>('checkbox', {
   name: name => name.startsWith(COPY.includeExportListLabel),
 });
 const auditCheckbox = () => screen.getByRole<HTMLInputElement>('checkbox', { name: COPY.includeExportAuditLabel });
+const sizeHelp = () => document.querySelector('[id$="-size-help"]');
 const originalHandle = { kind: 'file', name: 'shoe-front.png' } as FileSystemFileHandle;
 const docs: LibraryDocumentRef[] = [
   {
@@ -367,8 +370,11 @@ describe('ProjectBatchExportReviewDialog', () => {
     await chooseSelectOption(user, COPY.longEdgeLabel, COPY.longEdgePresets.square);
     const side = screen.getByLabelText(COPY.squareEdgeLabel);
     fireEvent.change(side, { target: { value: '640' } });
-    const help = screen.getByText(COPY.squareHelp);
-    expect(side.getAttribute('aria-describedby')).toBe(help.id);
+    const help = sizeHelp();
+    expect(help?.textContent).toBe(batchExportOutputHelp(dimensions.summarizeBatchExportOutput(docs, {
+      ...DEFAULT_BATCH_EXPORT_SETTINGS, longEdgePreset: 'square', customLongEdgePx: 640,
+    }, { originalsUnknown: false }), COPY.squareHelp));
+    expect(side.getAttribute('aria-describedby')).toBe(help?.id);
     await user.click(screen.getByRole('button', { name: COPY.confirm(2) }));
     const size = { longEdgePreset: 'square', customLongEdgePx: 640 };
     expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ settings: expect.objectContaining(size) }));
@@ -756,6 +762,112 @@ describe('ProjectBatchExportReviewDialog', () => {
     expect(screen.queryByText(namingCoverage)).toBeNull();
     expect(screen.queryByText(csvCoverage)).toBeNull();
     expect(screen.getByText(COPY.skuNamingHelp)).toBeTruthy();
+  });
+
+  it('shows all 301 native dimensions and recomputes for exactly the three selected photos', async () => {
+    const user = userEvent.setup();
+    const onConfirm = vi.fn();
+    const photos = Array.from({ length: 301 }, (_, index) => ({
+      ...docs[0]!, id: String(index), width: 1000, height: 1000, ...(index < 3 ? { originalHandle } : {}),
+    }));
+    const selected = photos.slice(0, 3);
+    const scopeNames = PROJECT_COPY.photoScopes;
+    const summary = vi.spyOn(dimensions, 'summarizeBatchExportOutput');
+    try {
+      const props = { ...reviewScope, scope: scopeNames.all, documents: photos, onCancel: vi.fn(),
+        onConfirm, open: true, projectName: 'Catalogue' };
+      const { rerender } = render(<ProjectBatchExportReviewDialog {...props}
+        scopeOptions={[{ id: 'all', documents: photos }, { id: 'selected', documents: selected }]}
+      />, { wrapper: TooltipPrimitive.Provider });
+
+      expect(sizeHelp()).toBeNull();
+      expect(summary).not.toHaveBeenCalled();
+      await chooseSelectOption(user, COPY.longEdgeLabel, COPY.longEdgePresets['2048']);
+      expect(sizeHelp()?.textContent).toBe(SIZE_COPY.native(301, 1000, 1000, 2048));
+      expect(summary.mock.lastCall?.[0]).toBe(photos);
+      expect(summary.mock.lastCall?.slice(1)).toEqual([
+        expect.objectContaining({ longEdgePreset: '2048' }), { originalsUnknown: false },
+      ]);
+
+      await chooseSelectOption(user, COPY.scopeLabel, COPY.scopeOption(scopeNames.selected, 3));
+      expect(sizeHelp()?.textContent).toBe(SIZE_COPY.native(3, 1000, 1000, 2048));
+      expect(summary.mock.lastCall?.[0]).toBe(selected);
+
+      const changed = selected.map(photo => ({ ...photo, width: 900 }));
+      rerender(<ProjectBatchExportReviewDialog {...props}
+        scopeOptions={[{ id: 'all', documents: photos }, { id: 'selected', documents: changed }]}
+      />);
+      expect(sizeHelp()?.textContent).toBe(SIZE_COPY.native(3, 900, 1000, 2048));
+      expect(summary.mock.lastCall?.[0]).toBe(changed);
+      summary.mockClear();
+      await chooseSelectOption(user, COPY.longEdgeLabel, COPY.longEdgePresets.full);
+      expect(sizeHelp()).toBeNull();
+      expect(summary).not.toHaveBeenCalled();
+      expect(onConfirm).not.toHaveBeenCalled();
+    } finally {
+      summary.mockRestore();
+    }
+  });
+
+  it('updates custom and square dimensions through the existing help without exporting', async () => {
+    const user = userEvent.setup();
+    const onConfirm = vi.fn();
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    const photos = [{ ...docs[0]!, width: 3001, height: 1999 }];
+    render(<ProjectBatchExportReviewDialog
+      {...reviewScope} documents={photos} onCancel={vi.fn()} onConfirm={onConfirm} open projectName="Catalogue"
+    />, { wrapper: TooltipPrimitive.Provider });
+
+    await chooseSelectOption(user, COPY.longEdgeLabel, COPY.longEdgePresets.custom);
+    const field = screen.getByRole('spinbutton', { name: COPY.customLongEdgeLabel });
+    const helpId = field.getAttribute('aria-describedby')!;
+    expect(document.getElementById(helpId)).toBe(sizeHelp());
+    fireEvent.change(field, { target: { value: '1500' } });
+    fireEvent.blur(field);
+    const settings = { ...DEFAULT_BATCH_EXPORT_SETTINGS, longEdgePreset: 'custom', customLongEdgePx: 1500 } as const;
+    const expectedHelp = batchExportOutputHelp(dimensions.summarizeBatchExportOutput(
+      photos, settings, { originalsUnknown: false },
+    ), COPY.longEdgeHelp);
+    expect(sizeHelp()?.textContent).toBe(expectedHelp);
+
+    await chooseSelectOption(user, COPY.longEdgeLabel, COPY.longEdgePresets.square);
+    const squareHelp = batchExportOutputHelp(dimensions.summarizeBatchExportOutput(
+      photos, { ...settings, longEdgePreset: 'square' }, { originalsUnknown: false },
+    ), COPY.squareHelp);
+    expect(sizeHelp()?.textContent).toBe(squareHelp);
+    expect(screen.getByRole('spinbutton', { name: COPY.squareEdgeLabel })
+      .getAttribute('aria-describedby')).toBe(helpId);
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(window.localStorage.getItem(BATCH_EXPORT_SETTINGS_STORAGE_KEY)).toBeNull();
+  });
+
+  it('marks linked originals and invalid saved sizes unverified', async () => {
+    const user = userEvent.setup();
+    const photo = { ...docs[0]!, width: 1000, height: 1000, originalHandle };
+    const props = { ...reviewScope, onCancel: vi.fn(), onConfirm: vi.fn(), open: true, projectName: 'Catalogue' };
+    const { rerender } = render(<ProjectBatchExportReviewDialog {...props} documents={[photo]} />,
+      { wrapper: TooltipPrimitive.Provider });
+
+    await chooseSelectOption(user, COPY.longEdgeLabel, COPY.longEdgePresets['2048']);
+    expect(sizeHelp()?.textContent).toBe(SIZE_COPY.native(1, 1000, 1000, 2048));
+    await chooseSelectOption(user, COPY.sourceLabel, COPY.sourceOriginals);
+    expect(sizeHelp()?.textContent).toBe(SIZE_COPY.unverified(COPY.longEdgeHelp));
+    await chooseSelectOption(user, COPY.sourceLabel, COPY.sourceEdited);
+    rerender(<ProjectBatchExportReviewDialog {...props} documents={[photo, { ...docs[1]!, width: 0 }]} />);
+    expect(sizeHelp()?.textContent).toBe(SIZE_COPY.unverified(COPY.longEdgeHelp));
+  });
+
+  it.each(['Look', 'kept scope'])('uses the saved dimensions for a %s that forces edited output', (route) => {
+    const photos = [{ ...docs[0]!, width: 1000, height: 1000, originalHandle }];
+    render(<ProjectBatchExportReviewDialog {...reviewScope} documents={photos}
+      {...(route === 'Look' ? { lookName: 'White Catalogue' }
+        : { keptOnly: true, lookStates: new Map([['a', 'kept'] as const]) })}
+      initialSettings={{ ...DEFAULT_BATCH_EXPORT_SETTINGS, longEdgePreset: '2048', sourceChoice: 'originals' }}
+      onCancel={vi.fn()} onConfirm={vi.fn()} open projectName="Catalogue"
+    />, { wrapper: TooltipPrimitive.Provider });
+    expect(sizeHelp()?.textContent).toBe(SIZE_COPY.native(1, 1000, 1000, 2048));
   });
 
   it('shows mixed dimensions only for full-size exports of the saved appearance', async () => {

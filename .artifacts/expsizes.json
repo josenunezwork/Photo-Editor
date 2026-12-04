@@ -1,0 +1,275 @@
+{
+  "base": "9fb0ebd5c070e0f16f54e8732e77e2bfd12dec12",
+  "implementationCommits": [
+    "1ed57b8fc2e606a9697a7e80f79ebea5792a1b5d",
+    "0cc0f264d4ec0a0f22883b702a89b179bc3d6c8c"
+  ],
+  "dependencies": {
+    "expnames": "57e5f27877e86f8b9044fbdc6146924c950a251c",
+    "expaudit": "7ed1fee780babc07d664bc0cf254cd5cac8b2f1b"
+  },
+  "node": "24.20.0",
+  "tests": {
+    "baseline": {
+      "converter": 16,
+      "dialog": 46,
+      "methodLocalCatalog": 15,
+      "total": 77
+    },
+    "failingFirst": {
+      "dialog": 5,
+      "converterWiring": 1,
+      "missingPlannerModule": 1
+    },
+    "passedByFile": {
+      "batchExportDimensions": 16,
+      "convertBatchExportFile": 25,
+      "ProjectBatchExportReviewDialog": 51,
+      "methodLocalCatalog": 15
+    },
+    "passed": 107,
+    "failed": 0,
+    "skipped": 0,
+    "durationSeconds": 11.43,
+    "typecheckExit": 0,
+    "typecheckScriptsExit": 0,
+    "callThroughEvidence": {
+      "converterPlannerCalls": 1,
+      "dialogSummaryScopes": [
+        301,
+        3
+      ],
+      "dialogFullSummaryCalls": 0,
+      "encoderArgumentsCompared": 16
+    },
+    "previousSquareTest": "Updated the copy expectation to the quantified result. The field-to-help link, preference and confirmation assertions remain."
+  },
+  "replayInputs": {
+    "sourceDirectory": "/Users/josenunez/.gimpshop-worktrees/cx-pmexport/.tmp/pmexport/catalogue",
+    "sourceManifest": "tests/runner/smb-development-photo-files.ts",
+    "inputNamesAndDigestsSha256": "cef261efd063c915263a1d9491f48c745de913823bc62b7ae1b7fa6c27b06855",
+    "distinctSourceNames": 43,
+    "projectRefs": 301,
+    "matchedProducts": 294,
+    "productCsvSha256": "fa1ff1421a4a644827163f9da91b582616fabc13d8c23729c58d1402332d2e58",
+    "settings": {
+      "format": "jpeg",
+      "quality": 90,
+      "longEdgePreset": "2048",
+      "sourceChoice": "edited",
+      "namingPattern": "sku",
+      "includeExportListCsv": true,
+      "includeExportAuditCsv": false
+    },
+    "route": "Real Projects input import, product CSV match, Export Photos dialog, saved composite conversion and ZIP download."
+  },
+  "archiveComparisons": {
+    "full": {
+      "referencePath": "/Users/josenunez/.gimpshop-tools/paid-receipts/pmexport/full-301.zip",
+      "referenceSha256": "2c9d4a00e6239df5411718d3647631deee924cce8e44eaf146d00879f262f86b",
+      "candidateSha256": "2c9d4a00e6239df5411718d3647631deee924cce8e44eaf146d00879f262f86b",
+      "zipEntries": 302,
+      "predicted": 301,
+      "converted": 301,
+      "writtenCsvRows": 301,
+      "imageSha256Mismatches": 0,
+      "sofHistogram": {
+        "1000x1000": 301
+      },
+      "acceptedWorse": 0,
+      "outsideTargetWrites": 0,
+      "productPixelsChanged": 0,
+      "documentSourceHistoryJobWrites": 0,
+      "preferencesWrites": 1,
+      "localPrepCachePuts": 0,
+      "gridViewPreferenceWrites": 1,
+      "allowedRenames": {}
+    },
+    "selected": {
+      "referencePath": "/Users/josenunez/.gimpshop-tools/paid-receipts/pmexport/subset-3.zip",
+      "referenceSha256": "98af5a38be7bfe484a4f5a191601ff201bbd85e70c72f4a74bb5b8abb6a88048",
+      "candidateSha256": "c38e127d865054c27790d6bc07554dad5ff0ee129d20f484d4b842b285eec778",
+      "zipEntries": 4,
+      "predicted": 3,
+      "converted": 3,
+      "writtenCsvRows": 3,
+      "imageSha256Mismatches": 0,
+      "sofHistogram": {
+        "1000x1000": 3
+      },
+      "acceptedWorse": 0,
+      "outsideTargetWrites": 0,
+      "productPixelsChanged": 0,
+      "documentSourceHistoryJobWrites": 0,
+      "preferencesWrites": 1,
+      "localPrepCachePuts": 0,
+      "gridViewPreferenceWrites": 1,
+      "allowedRenames": {
+        "SKU-041.jpg": "SKU-041_7.jpg",
+        "SKU-042.jpg": "SKU-042_7.jpg"
+      }
+    }
+  },
+  "decodedPixelChecks": {
+    "full": {
+      "decodedPairs": 301,
+      "changedPixels": 0
+    },
+    "selected": {
+      "decodedPairs": 3,
+      "changedPixels": 0
+    },
+    "contactSheetSha256": "4b61ec4143e9d48023467b1f54c8b6fdff84313aa82c6741720855ca54b39225"
+  },
+  "browser": {
+    "port": 63475,
+    "externalRequests": [],
+    "otherLoopbackRequests": [],
+    "pageErrors": [],
+    "viewports": [
+      {
+        "width": 1440,
+        "height": 900,
+        "fullCatalogue": {
+          "scopeCount": 301,
+          "preset": "2048",
+          "initial": {
+            "footer": true,
+            "list": true,
+            "audit": true
+          },
+          "final": {
+            "footer": true,
+            "list": true,
+            "audit": true
+          },
+          "geometry": {
+            "x": 400,
+            "y": 75.328125,
+            "width": 640,
+            "height": 749.34375
+          },
+          "horizontalOverflow": false
+        },
+        "selectedSquare": {
+          "scopeCount": 3,
+          "preset": "square",
+          "initial": {
+            "footer": true,
+            "list": true,
+            "audit": true
+          },
+          "final": {
+            "footer": true,
+            "list": true,
+            "audit": true
+          },
+          "geometry": {
+            "x": 400,
+            "y": 43.90625,
+            "width": 640,
+            "height": 812.1875
+          },
+          "horizontalOverflow": false
+        },
+        "checkedSizes": [
+          301,
+          3
+        ],
+        "keyboardPreset": true,
+        "fullHelp": false,
+        "originalsChecked": false,
+        "inspection": {
+          "db": [],
+          "files": [],
+          "gridViewPreferenceWrites": 0
+        }
+      },
+      {
+        "width": 1280,
+        "height": 720,
+        "fullCatalogue": {
+          "scopeCount": 301,
+          "preset": "2048",
+          "initial": {
+            "footer": true,
+            "list": true,
+            "audit": true
+          },
+          "final": {
+            "footer": true,
+            "list": true,
+            "audit": true
+          },
+          "geometry": {
+            "x": 320,
+            "y": 12,
+            "width": 640,
+            "height": 696
+          },
+          "horizontalOverflow": false
+        },
+        "selectedSquare": {
+          "scopeCount": 3,
+          "preset": "square",
+          "initial": {
+            "footer": true,
+            "list": true,
+            "audit": false
+          },
+          "final": {
+            "footer": true,
+            "list": true,
+            "audit": true
+          },
+          "geometry": {
+            "x": 320,
+            "y": 12,
+            "width": 640,
+            "height": 696
+          },
+          "horizontalOverflow": false
+        },
+        "checkedSizes": [
+          301,
+          3
+        ],
+        "keyboardPreset": true,
+        "fullHelp": false,
+        "originalsChecked": false,
+        "inspection": {
+          "db": [],
+          "files": [],
+          "gridViewPreferenceWrites": 0
+        }
+      }
+    ],
+    "downloadEvents": [
+      "Catalogue Export Size Proof.zip",
+      "Catalogue Export Size Proof.zip"
+    ],
+    "inputs": 301,
+    "chromium": "149.0.7827.55",
+    "savedSourceKinds": [
+      "snapshot"
+    ],
+    "screenshots": {
+      "browser-1440-2048.png": "e832896337b14164fbf71a4d5935a9b18131efb3b261f585cd0fcef3dd3308be",
+      "browser-1440-square.png": "e16141ff907c245253865b033339748c08c5e180967d91bcb84338e0d41e5eeb",
+      "browser-1280-2048.png": "de2bd969d38cfb30195d01b5b3f87d4d8b7c05b001a42702b33d1dda25df9b02",
+      "browser-1280-square.png": "16a5afc4f7a1c7bfcccbcfc960779b6bf9e200683cfd094538def6b5a0693ea2"
+    },
+    "stopped": true,
+    "originalsFallback": "Covered by dialog tests. The historical browser replay used saved snapshots with no linked originals.",
+    "attempts": [
+      "The first browser script read focus before Radix moved it. The passing run waited for each keyboard focus transition.",
+      "The second browser script counted a grid-scroll preference as an export preference. The passing run counted them separately and continued to assert zero document, source, History or job writes."
+    ]
+  },
+  "liveEngine": {
+    "runs": 0,
+    "spendUsd": 0,
+    "reason": "The shared calculation is used by Projects export and cannot affect a live engine result."
+  },
+  "localEvidenceDirectory": ".tmp/expsizes"
+}

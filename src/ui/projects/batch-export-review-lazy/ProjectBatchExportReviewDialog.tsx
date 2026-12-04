@@ -41,6 +41,8 @@ import { earlierVersionCount, projectPhotoProductLabel } from '@/ui/projects/pro
 import type { ProjectPhotoLookStatus } from '@/ui/projects/useProjectPhotoLookStates';
 
 import type { BatchExportAuditContext } from './batchExportAudit';
+import { summarizeBatchExportOutput } from './batchExportDimensions';
+import { batchExportOutputHelp } from './batchExportDimensionsCopy';
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 
 const FIELD_CLASS =
@@ -207,6 +209,9 @@ export function ProjectBatchExportReviewDialog({
     return [...buckets.values()].sort((left, right) => right.count - left.count);
   }, [activeDocuments, showDimensions]);
   const mixedDimensions = dimensionBuckets.length > 1 ? COPY.mixedDimensions(dimensionBuckets) : null;
+  const outputSummary = useMemo(() => draft.longEdgePreset === 'full' ? null
+    : summarizeBatchExportOutput(activeDocuments, draft, { originalsUnknown: !usesSavedAppearance }),
+  [activeDocuments, draft, usesSavedAppearance]);
   const unchanged = count - appearance.kept - appearance.edited;
   const warnUnchanged = (appearance.kept > 0 || noFinishedPhotos) && unchanged > 0
     && usesSavedAppearance;
@@ -533,8 +538,10 @@ export function ProjectBatchExportReviewDialog({
             />
           </div>
         ) : null}
-        {draft.longEdgePreset !== 'full' ? (
-          <p id={`${formId}-size-help`} className="-mt-1 text-[11px] text-secondary">{square ? COPY.squareHelp : COPY.longEdgeHelp}</p>
+        {outputSummary ? (
+          <p id={`${formId}-size-help`} className="-mt-1 text-[11px] text-secondary">
+            {batchExportOutputHelp(outputSummary, square ? COPY.squareHelp : COPY.longEdgeHelp)}
+          </p>
         ) : null}
         {mixedDimensions ? (
           <p className="-mt-1 text-[11px] text-secondary">{mixedDimensions}</p>
