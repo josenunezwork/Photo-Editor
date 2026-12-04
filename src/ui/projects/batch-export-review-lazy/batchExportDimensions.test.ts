@@ -1,10 +1,53 @@
 import { describe, expect, it } from 'vitest';
 import { exportResizeDimensions } from '@/lib/export/exportOptions';
 import { DEFAULT_BATCH_EXPORT_SETTINGS, type BatchExportLongEdgePreset } from '@/lib/library/batchExportSettings';
+import { dimensionText } from '@/lib/shell/copyFormat';
 import { plannedBatchExportOutput, summarizeBatchExportOutput } from './batchExportDimensions';
+import { batchExportOutputHelp, BATCH_EXPORT_DIMENSIONS_COPY as COPY } from './batchExportDimensionsCopy';
+import { BATCH_EXPORT_REVIEW_COPY as REVIEW_COPY } from './batchExportReviewCopy';
 
 const settings = (longEdgePreset: BatchExportLongEdgePreset, customLongEdgePx = 2048) => ({
   ...DEFAULT_BATCH_EXPORT_SETTINGS, longEdgePreset, customLongEdgePx,
+});
+
+describe('batchExportOutputHelp', () => {
+  it('uses singular grammar and omits smaller-than text at the threshold', () => {
+    const summary = summarizeBatchExportOutput([{ width: 2048, height: 1536 }], longEdge, saved);
+    const help = batchExportOutputHelp(summary, REVIEW_COPY.longEdgeHelp);
+    expect(help).toBe(COPY.native(1, 2048, 1536, 2048));
+    expect(help).toMatch(/^1 photo stays/u);
+    expect(help).not.toContain('smaller than');
+  });
+
+  it('describes the square canvas and distinguishes reduced and padded photos', () => {
+    const summary = summarizeBatchExportOutput([nativeSize, { width: 4000, height: 3000 }], square, saved);
+    const help = batchExportOutputHelp(summary, REVIEW_COPY.squareHelp);
+    expect(help).toContain(`All 2 export at ${dimensionText(2048, 2048)}`);
+    expect(help).toContain('1 reduced, padded');
+    expect(help).toContain('photos never enlarged');
+  });
+
+  it('caps the mixed summary at three sizes and counts all the other photos', () => {
+    const summary = summarizeBatchExportOutput([
+      nativeSize, nativeSize, { width: 2048, height: 1536 }, { width: 4000, height: 3000 },
+      { width: 1200, height: 1000 }, { width: 1400, height: 1000 },
+    ], longEdge, saved);
+    const help = batchExportOutputHelp(summary, REVIEW_COPY.longEdgeHelp);
+    expect(help).toContain('6 photos export at 4 sizes');
+    expect(help).toContain(`2 at ${dimensionText(1000, 1000)}`);
+    expect(help).toContain(`2 at ${dimensionText(2048, 1536)}`);
+    expect(help).toContain(`1 at ${dimensionText(1200, 1000)}`);
+    expect(help).not.toContain(dimensionText(1400, 1000));
+    expect(help).toContain('1 photo at another size');
+    expect(help).toContain('1 reduced');
+  });
+
+  it('keeps static help for an empty scope and any unknown size', () => {
+    for (const photos of [[], [nativeSize, { width: NaN, height: 2048 }]]) {
+      const summary = summarizeBatchExportOutput(photos, longEdge, saved);
+      expect(batchExportOutputHelp(summary, REVIEW_COPY.longEdgeHelp)).toBe(COPY.unverified(REVIEW_COPY.longEdgeHelp));
+    }
+  });
 });
 const longEdge = settings('2048');
 const square = settings('square');
