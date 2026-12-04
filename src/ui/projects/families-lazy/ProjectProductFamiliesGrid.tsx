@@ -169,6 +169,44 @@ export function ProjectProductFamiliesGrid({
   const [contextPhotoId, setContextPhotoId] = useState<string | null>(null);
   const [dragPhotoId, setDragPhotoId] = useState<string | null>(null);
   const [revealPhotoId, setRevealPhotoId] = useState<string | null>(null);
+  const dragActiveRef = useRef(false);
+  const pendingShapesRef = useRef<ReadonlyMap<string, ScannedProductShape> | null>(null);
+  const dragListenersRef = useRef<(() => void) | null>(null);
+  const flushDrag = useCallback(() => {
+    dragActiveRef.current = false;
+    dragListenersRef.current?.();
+    dragListenersRef.current = null;
+    if (pendingShapesRef.current) setShapes(pendingShapesRef.current);
+    pendingShapesRef.current = null;
+    setDragPhotoId(null);
+    setDropTargetId(null);
+  }, []);
+  const startDrag = useCallback(() => {
+    dragListenersRef.current?.();
+    dragActiveRef.current = true;
+    // Window capture also sees drops outside the grid; defer until the destination handles the drop.
+    const finish = () => queueMicrotask(() => {
+      if (dragListenersRef.current === removeListeners) flushDrag();
+    });
+    const moved = (event: globalThis.MouseEvent) => { if (event.buttons === 0) flushDrag(); };
+    const removeListeners = () => {
+      window.removeEventListener('dragend', finish, true);
+      window.removeEventListener('drop', finish, true);
+      window.removeEventListener('pointermove', moved, true);
+      window.removeEventListener('mousemove', moved, true);
+    };
+    dragListenersRef.current = removeListeners;
+    window.addEventListener('dragend', finish, true);
+    window.addEventListener('drop', finish, true);
+    window.addEventListener('pointermove', moved, true);
+    window.addEventListener('mousemove', moved, true);
+  }, [flushDrag]);
+  useEffect(() => () => {
+    pendingShapesRef.current = null;
+    dragActiveRef.current = false;
+    dragListenersRef.current?.();
+    dragListenersRef.current = null;
+  }, [projectId]);
   const contextOwner = useRef<{ node: HTMLElement; x: number; y: number } | null>(null);
   const focusedNode = useRef<HTMLElement | null>(null);
   const savingRef = useRef(false);
@@ -190,6 +228,7 @@ export function ProjectProductFamiliesGrid({
   }, [projectId]);
 
   useEffect(() => {
+    pendingShapesRef.current = null;
     setShapes(initialShapes);
     const needsScan = photos.some(photo => photo.thumbnail && cachedProductShape(photo.thumbnail) === undefined);
     if (!needsScan) {
@@ -199,12 +238,14 @@ export function ProjectProductFamiliesGrid({
     const controller = new AbortController();
     void scanProjectFamilyShapes(photos, controller.signal, (partial, done, total) => {
       if (controller.signal.aborted) return;
-      setShapes(partial);
+      if (dragActiveRef.current) pendingShapesRef.current = partial;
+      else setShapes(partial);
       setScanProgress(done < total ? { done, total } : null);
     }).then(
       finalMap => {
         if (!controller.signal.aborted) {
-          setShapes(finalMap);
+          if (dragActiveRef.current) pendingShapesRef.current = finalMap;
+          else setShapes(finalMap);
           setScanProgress(null);
         }
       },
@@ -212,7 +253,10 @@ export function ProjectProductFamiliesGrid({
         if (!controller.signal.aborted) setScanProgress(null);
       },
     );
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      pendingShapesRef.current = null;
+    };
   }, [photos, initialShapes]);
 
   const activeShapes = useMemo(() => {
@@ -610,7 +654,7 @@ export function ProjectProductFamiliesGrid({
         data-project-doc-rating={(rating ?? 0).toString()}
         data-project-doc-tile={photo.id}
         draggable={!working}
-        onDragEnd={() => { setDropTargetId(null); setDragPhotoId(null); }}
+        onDragEnd={flushDrag}
         onPointerDownCapture={event => {
           if (working || (event.pointerType !== 'touch' && event.pointerType !== 'pen')) return;
           contextOwner.current = { node: event.currentTarget, x: event.clientX, y: event.clientY };
@@ -650,6 +694,7 @@ export function ProjectProductFamiliesGrid({
             return;
           }
           event.stopPropagation();
+          startDrag();
           setDragPhotoId(photo.id);
           event.dataTransfer.effectAllowed = 'move';
           event.dataTransfer.setData(FAMILY_DRAG_MIME, JSON.stringify({ projectId, refId: photo.id }));
@@ -888,7 +933,7 @@ export function ProjectProductFamiliesGrid({
       className="mt-2 space-y-3"
       style={{ overflowAnchor: 'none' }}
       data-project-families-grid="true"
-      onDropCapture={event => { if (isFamilyDrag(event)) setDragPhotoId(null); }}
+      onDropCapture={event => { if (isFamilyDrag(event)) queueMicrotask(flushDrag); }}
       onDragOver={event => {
         if (!isFamilyDrag(event)) return;
         event.preventDefault();

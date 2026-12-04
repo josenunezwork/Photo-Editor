@@ -10,6 +10,7 @@ import { ProjectProductFamiliesGrid } from './ProjectProductFamiliesGrid';
 import { PRODUCT_FAMILY_COPY as COPY } from './productFamilyCopy';
 import * as windowGeometry from './productFamilyWindow';
 import { groupProductFamilies } from './productFamilies';
+import * as familyModel from './productFamilies';
 import type { ProductShapeSignature } from './productFamilyShapes';
 import { cachedProductShape, scanProjectFamilyShapes } from './projectFamilyScan';
 
@@ -928,5 +929,109 @@ describe('famwindow', () => {
     expect(document.activeElement).toBe(tile);
   });
 
+  function dragFixture(count = 300) {
+    const fixture = setup(count, (photo, index) => ({ ...photo,
+      title: `IMG_${index.toString().padStart(4, '0')}.jpg`,
+      productFamily: index >= 200 ? { kind: 'family', id: 'destination', label: 'Destination' } : undefined,
+    }));
+    fixture.reveal('w0');
+    const source = fixture.container.querySelector<HTMLElement>('[data-product-family-tile="w0"]')!;
+    const body = source.closest('[data-product-family-body]');
+    const payload = new Map<string, string>();
+    const dataTransfer = { types: ['application/x-gimpshop-family-photo'], effectAllowed: '', dropEffect: '',
+      setData: (key: string, value: string) => payload.set(key, value), getData: (key: string) => payload.get(key) ?? '' };
+    const shapes = new Map(fixture.photos.map(photo => [photo.id, makeShape(0.6)]));
+    fireEvent.dragStart(source, { dataTransfer });
+    return { ...fixture, source, body, dataTransfer, shapes };
+  }
+
+  it('j1 preserves the native source node through partial and final scan regroups', async () => {
+    const grouping = vi.spyOn(familyModel, 'groupProductFamilies');
+    const f = dragFixture(30);
+    f.update(f.shapes, 16);
+    expect(f.source.isConnected).toBe(true);
+    expect(f.source.closest('[data-product-family-body]')).toBe(f.body);
+    expect(f.source.dataset.productFamilyTile).toBe('w0');
+    await f.finish(f.shapes);
+    expect(f.source.isConnected).toBe(true);
+    expect(f.source.closest('[data-product-family-body]')).toBe(f.body);
+    expect(grouping.mock.calls.filter(([, map]) => map?.has('w0'))).toHaveLength(0);
+    fireEvent.dragEnd(f.source, { dataTransfer: f.dataTransfer });
+    const applies = grouping.mock.calls.filter(([, map]) => map?.get('w0') === f.shapes.get('w0')).length;
+    expect(applies).toBeGreaterThan(0);
+    expect(f.container.querySelector('[data-product-family-tile="w0"]')!.closest('[data-product-family-body]')).not.toBe(f.body);
+    console.info('FAMWINDOW_BUFFERED_APPLIES', applies);
+    expect(setDocumentProductFamilyMock).not.toHaveBeenCalled();
+    expect(setDocumentsProductFamilyMock).not.toHaveBeenCalled();
+  });
+
+  it('j2 drops once onto the revealed family during a buffered scan and undoes once', async () => {
+    const f = dragFixture();
+    f.update(f.shapes, 150);
+    f.reveal('w299');
+    expect(f.source.isConnected).toBe(true);
+    const destination = screen.getByRole('region', { name: 'Destination' });
+    fireEvent.dragOver(destination, { dataTransfer: f.dataTransfer });
+    fireEvent.drop(destination, { dataTransfer: f.dataTransfer });
+    fireEvent.dragEnd(f.source, { dataTransfer: f.dataTransfer });
+    await waitFor(() => expect(setDocumentProductFamilyMock).toHaveBeenCalledTimes(1));
+    expect(setDocumentProductFamilyMock).toHaveBeenLastCalledWith('proj', 'w0', { kind: 'family', id: 'destination', label: 'Destination' });
+    expect(setDocumentsProductFamilyMock).not.toHaveBeenCalled();
+    f.reveal('w0');
+    expect(f.container.querySelector('[data-product-family-tile="w0"]')!.closest('[data-product-family-body]')).not.toBe(f.body);
+    fireEvent.click(f.container.querySelector('[data-product-family-undo]')!);
+    await waitFor(() => expect(setDocumentProductFamilyMock).toHaveBeenCalledTimes(2));
+    expect(setDocumentProductFamilyMock).toHaveBeenLastCalledWith('proj', 'w0', null);
+  });
+
+  it.each(['pointermove', 'drop', 'dragend'])('j3 flushes from window %s when the source dragend is missing', async kind => {
+    const f = dragFixture(30);
+    f.update(f.shapes, 16);
+    fireEvent.mouseMove(window, { buttons: 1 });
+    expect(f.source.isConnected).toBe(true);
+    if (kind === 'pointermove') {
+      const event = new Event('pointermove');
+      Object.defineProperty(event, 'buttons', { value: 0 });
+      fireEvent(window, event);
+    } else fireEvent(window, new Event(kind));
+    await act(async () => {});
+    expect(f.container.querySelector('[data-product-family-tile="w0"]')!.closest('[data-product-family-body]')).not.toBe(f.body);
+    expect(setDocumentProductFamilyMock).not.toHaveBeenCalled();
+  });
+
+  it('j4 discards aborted scan buffers on photos change and defers the replacement scan', async () => {
+    const f = dragFixture(30);
+    const oldScan = f.scan();
+    f.update(f.shapes, 16);
+    f.replacePhotos([...f.photos]);
+    expect(oldScan.signal.aborted).toBe(true);
+    fireEvent.mouseMove(window, { buttons: 0 });
+    expect(f.source.isConnected).toBe(true);
+    // A second drag keeps deferral active through another photos replacement.
+    fireEvent.dragStart(f.source, { dataTransfer: f.dataTransfer });
+    f.update(f.shapes, 16);
+    f.replacePhotos([...f.photos]);
+    act(() => oldScan.progress(f.shapes, 30, 30));
+    f.update(f.shapes, 20);
+    expect(f.source.isConnected).toBe(true);
+    fireEvent.mouseMove(window, { buttons: 0 });
+    expect(f.container.querySelector('[data-product-family-tile="w0"]')!.closest('[data-product-family-body]')).not.toBe(f.body);
+    expect(setDocumentProductFamilyMock).not.toHaveBeenCalled();
+    expect(setDocumentsProductFamilyMock).not.toHaveBeenCalled();
+  });
+
+  it('j5 never writes a family for a buffered scan and removes fallback listeners on project change and unmount', async () => {
+    const f = dragFixture(30);
+    f.update(f.shapes, 16);
+    f.replacePhotos([...f.photos], 'next');
+    fireEvent.mouseMove(window, { buttons: 0 });
+    expect(f.container.querySelector('[data-product-family-row]')).toBeNull();
+    f.update(f.shapes, 30);
+    expect(f.container.querySelector('[data-product-family-row]')).not.toBeNull();
+    f.unmount();
+    fireEvent.drop(window);
+    expect(setDocumentProductFamilyMock).not.toHaveBeenCalled();
+    expect(setDocumentsProductFamilyMock).not.toHaveBeenCalled();
+  });
 
 });
