@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "typecheck_exit": 0,
+  "typecheck_scripts_exit": 0,
+  "unit_files": 7,
+  "unit_passed": 178,
+  "unit_failed": 0,
+  "unit_skipped": 0,
+  "baseline_tests": 141,
+  "lost_baseline_cases": 0,
+  "review_before": 113,
+  "review_after": 115,
+  "browser": {
+    "photos": 2,
+    "viewports": 2,
+    "min_source_edge": 1000,
+    "corners_reached": 16,
+    "corners_checked": 16,
+    "max_alignment_error_px": 1.14055595759055e-05,
+    "native_byte_mismatches": 0,
+    "source_byte_changes": 0,
+    "draft_byte_changes": 0,
+    "native_byte_changes": 0,
+    "stored_head_changes": 0,
+    "history_changes": 0,
+    "interaction_network_calls": 0,
+    "stored_data_writes": 0,
+    "extra_prepared_materializations": 0,
+    "escape_inspector_closes": 2,
+    "escape_review_closes": 0,
+    "focus_returns": 2,
+    "control_calls": 0,
+    "uncaught_errors": 0,
+    "spend": 0,
+    "provider_calls": 0
+  },
+  "visual_photo_results_reviewed": 2,
+  "accepted_worse": 0,
+  "outside_document_writes": 0,
+  "product_detail_damage": 0,
+  "mutations": {
+    "detail_failed_cases": 2,
+    "cache_failed_cases": 2
+  },
+  "cache_assertions": {
+    "prepared_extra_materializations": 0,
+    "unprepared_materializations": 1,
+    "subsequent_keep_extra_materializations": 0,
+    "stale_pixel_leaks": 0,
+    "stale_title_leaks": 0
+  },
+  "policy": {
+    "runtime": {
+      "files": 55,
+      "passed": 828,
+      "failed": 0,
+      "skipped": 5
+    },
+    "worker": {
+      "files": 158,
+      "passed": 2083,
+      "failed": 0,
+      "skipped": 1
+    }
+  }
+}
