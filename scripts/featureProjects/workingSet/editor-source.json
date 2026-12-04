@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "245a32583cc80a5ad8f105d872f27aec9da20cd7",
-  "editorRevision": "245a32583cc80a5ad8f105d872f27aec9da20cd7",
+  "qualifiedBase": "f1f4dd205db25a7ac8fc85ecf6fa548b8d61da19",
+  "editorRevision": "f1f4dd205db25a7ac8fc85ecf6fa548b8d61da19",
   "files": [
     {
       "path": "index.html",
@@ -3386,8 +3386,8 @@
     },
     {
       "path": "src/lib/automation/agent/agentHeadlessKit.ts",
-      "sha256": "2ef3684b840bbf1e2f6382923d83de0eb93e01dbea42dfb7ed32c319ca2c0e31",
-      "bytes": 11820
+      "sha256": "0b135ba00db2abcef95f294629dcaa55d142ef467b10c2c71e5c20b9b486788c",
+      "bytes": 12260
     },
     {
       "path": "src/lib/automation/agent/agentImageInspection.ts",
