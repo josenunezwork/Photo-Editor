@@ -1,78 +1,103 @@
-BLOCKED — grouped Hub search requires a ProjectDetail guard amendment; native drag continuity during scan regroup remains unqualified.
+BLOCKED — actual unfiltered Hub search reveals the photo but ProjectHub moves focus to Back; its focus handoff is outside the authorized edits.
 
 ## Pre-mortem and outcome
 
-Recorded before implementation in the lane conversation. This is a partial implementation receipt, not landing approval.
+The pre-mortem was recorded in the conversation before implementation or tests. Source baseline `fc309e688` was clean on `cx/famwindowr`; the starting disk check showed 91 GiB free. Both requested implementation items are committed, but the integrated browser requirement is not met.
 
-1. Changes previously correct photos: prevented at the model boundary. Grouping, scanner, thumbnail component, source refs and image operations remain unchanged. Synthetic full-order and metadata identity assertions pass. Real-photo appearance is not qualified.
-2. Offline replay misses the changed step: the mounted React grid runs the changed layout/window functions. The final probes count 84/258 calls to `selectProductFamilyRows`; there is no planner/model step here.
-3. Guard disables ordinary inputs: no image guard added. Unmeasured views bootstrap at 96 tiles; tests cover 0/1/96/97/1000, and measured views render visible plus pinned rows. These are synthetic tests, not the engine's 52-case bank.
-4. Product pixels damaged: no pixel/Keep path changed and synthetic photo records remain identical. No real photo-derived bytes or native Keep output was inspected; zero image damage is not established by a visual comparison.
-5. Bundled ideas hide a loss: one item only, grouped-row windowing and its required interaction continuity. No engine or export change.
-6. Predictions treated as facts: the historical thresholds are distinguished from actual samples below. Timing drift occurred, and no production speedup or confidence interval is claimed.
-7. Model judgment fails: cannot arise in this lane; no model judge or paid run.
-8. Noisy measurement: occurred. Same final test geometry, but host contention and test instrumentation make successive timings vary. Raw batch samples are preserved in JSON; a stable paired browser result remains outstanding.
-9. Latency/size limit: no new provider latency or packed worker bytes. Only mounted tile render work changes. Full grouping and all family landmarks still scale with project size.
-10. Lost/misread report: verdict first; explicit source commits and this numeric receipt. This branch is not READY.
-11. Held-out exposure: no fixture/photo folder was enumerated, no held-out data was opened. Browser work used generated metadata and placeholder tiles, not a photo bank.
-12. Green guard never executes changed code: final render probes execute the window selector 84/258 times. Deliberate family writes injected into `readWindow` fail the no-write assertion; passing a mounted subset to range selection fails the full-list assertion. Both mutations were removed and the final 48 tests pass.
-13. Oversized lane: scope was held to the assigned row-window card. The unresolved source guard and native drag regroup qualification prevent a completed card; no adjacent item was attempted.
-14. Browser collision: a free port was allocated. The shared browser invocation remained queued and was terminated; the expressly authorized direct headless fallback completed and stopped Chromium and Vite.
-15–22. No paid calls/receipts or image commits; no saved-Look implementation changes. `methodLocalCatalog` passes 15/15. Both typechecks pass. Forbidden fixture-enumerating suites, lint:imports, pins and gate were not run.
+1. Previously correct photos change: cannot happen through image processing here because no image operator, scanner algorithm, grouping algorithm or stored photo field changes. The matched main/candidate probes assert identical full order, membership and serialized metadata. No photographic pixel-identity claim is made.
+2. Offline tests miss the changed step: caught by mounting the real ProjectDetail and grid, then exercising the actual Hub in Chromium. This risk **occurred**: the isolated ProjectDetail tests pass, while the Hub's later focus handoff overrides an unfiltered hit. No saved provider inputs apply to this UI-only change.
+3. A guard disables ordinary input: caught by offscreen, filtered, empty-state, late-mount, absent-hit and project-switch tests. The only new search guard skips the flat handler in grouped mode. There is no new image guard and the 52 engine replay cases are not applicable.
+4. Protected neighbour pixels change: cannot arise from this path because no pixels or Keep operation are changed. Browser data were generated metadata, not photographic evidence.
+5. Bundled ideas obscure a loss: caught by separate Item A and Item B commits and separate failing-first runs. The browser search failure is identified independently from drag continuity.
+6. Predictions become pass bars: prevented by gating render counts and identity only. Single-sample timings below are descriptive; none of the card's predicted wall times is a gate.
+7. Model judgment fails: cannot arise; no model/provider call or judge runs.
+8. Noisy measurements are overinterpreted: prevented by making no speed claim. This run has one matched synthetic sample per arm and size, no 90% interval and no smallest-detectable-difference estimate. Production performance is inconclusive until the integrator's paired experiment.
+9. Latency or size limits: no model calls, added provider seconds or packed-worker bytes. The new synchronous work is a store-hit check and a map assignment during a drag; timing samples are below. The production bundle was not built in this lane.
+10. Report is lost or misread: prevented by verdict-first committed Markdown and JSON receipts, plus per-item source SHAs. The prior famwindow JSON is preserved under `previousFamwindowReceipt`.
+11. Held-out exposure: prevented by tracked-code searches and exact named paths. No fixture/photo folder was listed, globbed, walked or opened; rules 11b–11d were followed. No held-out input influenced code or numbers.
+12. Green tests never reach changed code: caught by `FAMWINDOW_STORE_REVEALS 1`, `FAMWINDOW_BUFFERED_APPLIES 1`, and 84/258 window-selection calls. Removing progress buffering deliberately made j1 fail on `source.isConnected`; restoration precedes the final green run.
+13. Lane outgrows its budget: both bounded items are committed. Work stops at the demonstrated out-of-scope Hub handoff instead of expanding into it.
+14. Port collision: prevented by binding an ephemeral port before starting private Vite with `--strictPort`. One Chromium script ran through the browser slot; Vite and Chromium stopped in `finally`.
+15. Paid receipts lost: cannot arise; no paid calls or provider artifacts.
+16. Opt-in gains presented as defaults: prevented by labeling the matched jsdom harness and testing the actual desktop Hub. No Ask/image-engine or production speed improvement is claimed.
+17. Landing type errors: caught by both `npm run typecheck` and `npm run typecheck:scripts`, exit 0. Callback-assigned nullable test variables use explicit nullable assertions.
+18. Photo artifacts committed: prevented by retaining all screenshots under ignored `.tmp/famwindowr/`; only numeric/text receipts are committed.
+19. Saved-Look digest drift: caught by `methodLocalCatalog.test.ts`, 15/15. No digest was changed.
+20. Fixture-enumerating tests: not run. `projectMethodShare` and `methodLocalCapabilityParity` remain integrator-only and are not affected by the UI path changed here.
+21. Unintended weekly-authority spend: cannot arise; the explicit $0 brief governs, and no live engine result path changed.
+22. Repository-walking lint/gate: not run; integrator-owned.
 
-## Source and decisions
+Additional outcomes: the initial j2 fixture attempted to drag an offscreen loose tile and failed in setup; revealing that tile before drag repaired the fixture. The actual j1 baseline and mutation both failed on a disconnected source node. Chromium emitted `dragstart` but never the intercepted payload needed to hold and drop across a regroup; that attempt is not a browser pass.
 
-Baseline: `597b5afd5dff24df9fd5964ffbc9a630570c1618`, already after expnames. Candidate source: `7e47764df`.
+## Commits and changed path
 
-- `bae85de89`: failing-first render-count and End/Home tests. Baseline existing grid 9/9 plus scanner 1/1 passed; new cases then failed 3/3 as expected.
-- `1a3de48bd`: pure wrapped-row layout, selection/pins, fallback and reveal math.
-- `7e47764df`: measured family-body windowing, bounded rendering, focus/menu/drag/drop pins, reveal registration, arrows/Home/End, finding reveal, and interaction tests. The original nine test bodies and scanner test are unchanged.
+Kept inherited commits `bae85de89`, `1a3de48bd`, `7e47764df` and receipt `fc309e688`.
 
-`ProjectProductFamiliesGrid.tsx` owns layout/window state near 251, the reveal path near 351, and positioned tile rendering near 869. `productFamilyWindow.ts` owns the pure model. The grid test appends the replay/interaction coverage under `describe('famwindow')`.
+- `d30a28881` — Item A. `ProjectProductFamiliesGrid.tsx:141` reads the store hit; `:392` consumes each projected hit once and uses the existing pending reveal/focus guard. The external `onRevealChange` prop is removed. `ProductFamilyReveal` is internal to the grid; its orphaned export is removed from `productFamilyWindow.ts`.
+- `d30a28881` — `ProjectDetail.tsx:807` adds only the comment and grouped-mode return inside `scrollToHit`. Its clear, frame scheduling, flat query/scroll/reveal code and eslint-disable remain byte-identical. No fallback ref/prop edit was needed.
+- `d30a28881` — new `ProjectDetail.familyWindow.test.tsx:116` covers h1–h5 (seven parameterized cases); `ProjectProductFamiliesGrid.test.tsx:814` covers hit deduplication and projection arrival.
+- `fb2bd2ea2` — Item B. `ProjectProductFamiliesGrid.tsx:172` owns drag refs/listeners/flush; `:239` buffers progress and final maps while the drag lasts. Abort/photos changes discard pending maps; project changes/unmount remove listeners. The existing context-menu MutationObserver and re-dispatch are unchanged.
+- `fb2bd2ea2` — `ProjectProductFamiliesGrid.test.tsx:948` adds j1–j5 (seven parameterized cases): source identity, one drop/inverse Undo, zero batch/passive writes, missing dragend fallbacks and stale-buffer invalidation.
 
-**Decisions:** Keep every family landmark and the complete projection; only invoke tile rendering for selected wrapped rows. Tiles are keyed siblings within each family, rather than children of row wrappers, to preserve their DOM nodes when wrapping changes.
+Decisions: grouped search hits are revealed by the grid from the store; onRevealChange removed. The pending reveal path still refuses to steal focus once focus has moved.
 
-**Conflict with the plan:** 1024 px fits five 168 px tiles with 8 px gaps, not six; six require 1048 px. The probe retained the stated 1024 px geometry and tested the actual column boundary rather than changing tile size to obtain six.
+Scan regroups are deferred during a family drag. Photo-prop updates are not frozen; only scan maps wait for drag completion or the zero-button pointer fallback.
 
-**Guard conflict, unchanged:** the allowed ProjectDetail search-effect body cannot declare the required component-level ref or supply `onRevealChange` at the JSX invocation. An asynchronous request for those two minimal additions received no amendment during this run. No ProjectDetail line was changed and no global event/DOM workaround was introduced.
+## Verification
 
-## Measured checks
+Node **26.12.1** was used; Node 24.20.0 was not present at the standard Homebrew path checked. Both typechecks exit 0. No eslint-disable comment was removed.
 
-Node `v26.12.1` (not the requested Node 24.20.0). `npm run typecheck` and `npm run typecheck:scripts`: exit 0.
+Failing first on `fc309e688`: Item A **7 failed / 7**. Item B initially **6 failed, 1 passed, 23 skipped**; j2's setup failure is distinguished above from j1's actual remount failure. Progress-buffer mutation: **1 failed, 29 skipped**, exit 1, then restored.
 
-Final slot-limited command:
+The final test command ran through `~/.gimpshop-tools/scheduler/slot run --class test --`:
 
+```text
+npx vitest run src/ui/projects/families-lazy/ProjectProductFamiliesGrid.test.tsx src/ui/projects/families-lazy/productFamilyWindow.test.ts src/ui/projects/families-lazy/projectFamilyScan.test.tsx src/ui/projects/ProjectDetail.familyWindow.test.tsx src/ui/projects/ProjectDetail.gridWindow.test.tsx src/lib/automation/generalImage/methodLocalCatalog.test.ts
+
+✓ productFamilyWindow.test.ts (9 tests)
+✓ methodLocalCatalog.test.ts (15 tests)
+✓ projectFamilyScan.test.tsx (1 test)
+✓ ProjectDetail.familyWindow.test.tsx (7 tests)
+✓ ProjectProductFamiliesGrid.test.tsx (30 tests)
+✓ ProjectDetail.gridWindow.test.tsx (17 tests)
+Test Files  6 passed (6)
+     Tests  79 passed (79)
+  Duration  6.52s
 ```
-npx vitest run src/ui/projects/families-lazy/ProjectProductFamiliesGrid.test.tsx src/ui/projects/families-lazy/productFamilyWindow.test.ts src/ui/projects/families-lazy/projectFamilyScan.test.tsx src/lib/automation/generalImage/methodLocalCatalog.test.ts
-```
 
-4 files passed; 48 tests passed: grid 23, pure geometry 9, scan 1, catalog 15. Duration 7.16 s. `git diff --check` passed.
+The original nine grid test bodies, the scan test and the flat-grid test file remain unchanged. Neither source edit touches the paid engine, spending, consent, delivery or Keep path; those entire folders were not run.
 
-| Sample | 300 baseline | 300 candidate | 1000 baseline | 1000 candidate |
+Matched jsdom probe: main source `31172dee6128734edfc1d1728a504facd535b973` was copied by exact git path into ignored scratch space and run against the same helpers and generated metadata as candidate `fb2bd2ea2`, in the same session. The scanner/grouping helpers have no main/candidate diff. All four probe cases passed; full membership/order and serialized metadata matched, and passive writes were zero.
+
+| One synthetic sample | Main 300 | Candidate 300 | Main 1000 | Candidate 1000 |
 | --- | ---: | ---: | ---: | ---: |
-| Mounted tiles | 300 | 25 | 1000 | 25 |
-| Batch callbacks | 38 | 38 | 125 | 125 |
-| Tile renders across callbacks | 11400 | 950 | 125000 | 3125 |
-| Batch sum, ms | 1789.89 | 456.70 | 21763.34 | 1588.87 |
-| Median batch, ms | 46.67 | 11.71 | 172.56 | 12.02 |
-| Focus, ms | 51.92 | 9.55 | 205.75 | 11.32 |
+| Progress callbacks | 38 | 38 | 125 | 125 |
+| Maximum tiles after updates | 300 | 25 | 1000 | 25 |
+| Bootstrap tiles | 300 | 96 | 1000 | 96 |
+| Tile renders during scan | 11400 | 950 | 125000 | 3125 |
 | Focus tile renders | 300 | 25 | 1000 | 25 |
+| Update total, ms | 2008.29 | 224.13 | 20567.78 | 802.47 |
+| Median update, ms | 54.80 | 5.53 | 162.21 | 6.24 |
+| Focus transition, ms | 65.67 | 6.96 | 174.54 | 5.18 |
 
-Candidate bootstrap maximum: 96, separately counted. Final candidate meets the numerical ceilings in this single run; earlier candidate runs did not consistently do so. Baseline 1000 timings and both baseline focus samples exceed the historical envelope. This is a reconstructed synthetic probe, not the original pmscale experiment, and is not a statistical speedup qualification. The probe lacks the specified sticky/floating inset geometry; browser checks exercised a sticky header separately.
+These are synthetic render-work receipts, not paired production-browser timings or a speed claim. No interval was calculated from one sample. Under the corrected brief, the integrator owns production builds, at least five alternating pairs at each size, long-task and key latency measures, and 90% paired-difference intervals; overlapping intervals must be reported as **inconclusive**.
 
-Browser: one private headless Chromium script, real mouse clicks and keyboard input, at 1440×900 and 1280×720. End, Home, Shift+End selecting all 1000, square-mode change and reveal-last passed; 26/20 tiles mounted at the final positions, 2 family landmarks retained, 0 page errors and 0 external requests. Screenshots were inspected and remain in ignored `.tmp/famwindow/`; they show placeholder tiles, not real product photos. Vite and Chromium stopped. No Hub search, real-image detail or native-drag regroup proof was obtained in this browser run.
+## Real browser result and exact blocker
 
-## Preservation and remaining work
+One private Vite, port 62011, headless Chromium script; **1440 × 900 and 1280 × 720**, real mouse/keyboard activation through the actual `ProjectHub` and `ProjectDetail`. Generated metadata only; thumbnails displayed placeholders, so there is no real-photo quality claim. Browser scanner callbacks were controlled rather than an actual image-decode workload.
 
-Passive synthetic scan/focus/scroll: 0 family writes. Drag to an offscreen family: 1 expected override plus 1 inverse Undo call, no batch write; input photo JSON unchanged. Full synthetic order/membership assertions pass, including Not grouped and finding jump. New acceptance decisions, provider calls, image writes and spend: 0 by unchanged code-path scope; this does not qualify historical image results or real product-detail appearance.
+At **both sizes**:
 
-The independent review found that a native drag source can still remount when a scan moves it to a different family. Ordinary row rewrap preserves the node, both menu types reopen across tested regrouping, and focus restoration is guarded against intentional blur, but native-drag continuity across changing family membership requires its own fix/proof.
+- Unfiltered Hub search for offscreen `Product 999`: tile mounted and visible, but **focus ended on Back to all projects**.
+- Active `Product 0` title filter: filter cleared, `Product 999` mounted and focused.
+- Empty-state `no such photo` title filter: filter cleared, `Product 999` mounted and focused.
+- Zero page errors, zero external requests, zero search writes.
+- Native drag: `dragstart = 1`, intercepted payload absent, source removals 0, override writes 0. **Drag not exercised across regroup/drop**; j1–j3 are the available continuity proof, not browser success.
 
-To complete this card:
+The code contradicts the corrected brief's assumption that the grid alone can own the final focus: `src/ui/hub/ProjectHub.tsx:415–435` still schedules `back.focus({ preventScroll: true })` for document hits as well as project results. Fix the document-result handoff there so it does not supersede the grid-owned photo focus (preserving project-result navigation and flat-mode behavior), then test actual Hub activation without filters and rerun the desktop browser check. This needs an extra authorized edit outside the ProjectDetail 807–810 guard and the grid path; neither the pre-approved fallback nor changing pendingReveal's focus-protection rule repairs that parent handoff correctly.
 
-1. Amend the ProjectDetail guard to allow a project-scoped reveal/pending-hit ref near `groupedOrderRef`, `onRevealChange` registration at the grid invocation, and the existing 805–810 search dispatch. Add an actual grouped Hub-search/reset/lazy-registration test; a grid reveal-handle test is not a substitute.
-2. Prove/fix native drag continuity through cross-family regroup without freezing the full projection. Extend touch long-press/menu and multi-family scroll lifecycle coverage.
-3. Supply a named development-photo manifest for real-thumbnail/detail inspection; complete a full scroll traversal and paired browser timings on the final source under Node 24.20.0.
-4. Integrator runs pins, lint, build, bundle checks and gate. The fixture-enumerating `projectMethodShare.test.ts` and `methodLocalCapabilityParity.test.ts` were not run and are not required by this UI-only diff.
+No spec file was edited outside the worktree. The external corrected brief's unfiltered browser-focus requirement remains unmet; no tests were weakened to conceal it. Native drag payload interception also remains unqualified. No lint, pins, build, gate, full suite, production timing or paid run was performed. All started processes are stopped; no push occurred.
 
-No ADR, CHANGELOG, PLAN or docs-index edits. No push. No paid live check: this UI-only path cannot affect an image-engine result on the default Ask/catalogue route.
+Raw current numeric receipts, source hashes and the previous famwindow receipt are in `.artifacts/famwindow.json`. Local logs and generated screenshots remain under ignored `.tmp/famwindowr/`; the one browser script is named in the JSON. The prior lane report was read from `/Users/josenunez/.gimpshop-tools/scheduler/out/famwindow.last-message.md`.
+
+Co-Authored-By: Codex <noreply@openai.com>
