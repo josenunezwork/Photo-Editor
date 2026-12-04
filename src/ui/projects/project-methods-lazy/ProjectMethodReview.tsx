@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentPropsWithoutRef, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { LibraryThumbnailImage, useLibraryThumbnailVisibility } from '@/ui/projects/LibraryThumbnailImage';
-import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
+import { automationJobsDatabase, type AutomationJobControlAction } from '@/lib/automation/project/jobs/database';
 import { keepProjectMethodResults, reconcileProjectMethodKeep, reconcileProjectMethodUndo, undoProjectMethodResult, type ProjectMethodKeepOutcome,
   type ProjectMethodKeepRefusal, type ProjectMethodKeepSelection, type ProjectMethodUndoOutcome } from '@/lib/automation/project/jobs/projectMethodKeep';
 import { methodCapabilityBindingsSuperseded, requireCurrentProjectLook } from '@/lib/automation/project/jobs/projectMethodPlan';
@@ -20,7 +20,7 @@ import type { LibraryProject } from '@/lib/library/types';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
-import { projectMethodReviewIsLive, projectMethodReviewItemUnfinished, projectMethodReviewStopped } from '@/ui/projects/projectMethodReviewModel';
+import { projectMethodReviewIsLive, projectMethodReviewItemUnfinished, projectMethodReviewPaused, projectMethodReviewStopped } from '@/ui/projects/projectMethodReviewModel';
 import { isProjectPhotoConflictMessage } from '@/ui/projects/projectLinkedCopy';
 import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
 import {
@@ -55,6 +55,8 @@ import type { ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel'
 import { ProjectMethodUndoAllDialog, type ProjectMethodUndoAllPhase } from './ProjectMethodUndoAll';
 import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
 import { loadHolds, pruneHolds, setHold } from './projectMethodReviewHolds';
+import { PROJECT_METHOD_RUN_CONTROL_COPY as CONTROL_COPY } from './projectMethodRunControlCopy';
+import { useProjectMethodRunControls } from './useProjectMethodRunControls';
 
 const CARD = 'grid min-w-0 grid-cols-1 content-start gap-2 rounded border border-border bg-panel-raised p-3';
 const NONE_MARK_SET_DIGEST = '0'.repeat(64);
@@ -148,7 +150,7 @@ function stepReadyCard(event: KeyboardEvent<HTMLUListElement>) {
   focusProjectMethodResultCard(next);
 }
 
-function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusAfterRefId, onDone, onStopRun, onOpenInAsk, onOpenInEditor, onChangeSettings, onApplyAgain, onRetryChangedPhoto, onRetryStaleLook, onApplyUpdatedLook, onTurnOffStep, turningOffCapabilityId, onExportKept, onTryGroupAgain, onSelectInProject, savedMethod, onLookSaved, staleLookUnavailable, onTeachStep }: ProjectMethodReviewProps) {
+function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusAfterRefId, onDone, onOpenInAsk, onOpenInEditor, onChangeSettings, onApplyAgain, onRetryChangedPhoto, onRetryStaleLook, onApplyUpdatedLook, onTurnOffStep, turningOffCapabilityId, onExportKept, onTryGroupAgain, onSelectInProject, savedMethod, onLookSaved, staleLookUnavailable, onTeachStep }: ProjectMethodReviewProps) {
   const connected = useSyncExternalStore(generalImageConnection.subscribe, engineConnected);
   const job = useAutomationJobsStore(state => state.jobs.find(item => item.id === jobId) ?? null);
   const scope = job?.plan.projectMethod;
@@ -177,15 +179,11 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     }
     setVisibilityRevision(revision => revision + 1);
   }, []);
-  const [stopRequest, setStopRequest] = useState<'requesting' | 'failed' | null>(null);
+  const runControl = useProjectMethodRunControls(job, project);
   const runStatusRef = useRef<HTMLParagraphElement | null>(null);
-  const stoppingRun = stopRequest === 'requesting' || job?.control?.kind === 'cancel';
-  const stopRun = async (opener: HTMLButtonElement) => {
-    if (!onStopRun || stoppingRun) return;
+  const requestRunControl = (action: AutomationJobControlAction, opener: HTMLButtonElement) => {
     if (opener.ownerDocument.activeElement === opener) runStatusRef.current?.focus({ preventScroll: true });
-    setStopRequest('requesting');
-    const stopped = await onStopRun().catch(() => false);
-    setStopRequest(stopped ? null : 'failed');
+    void runControl.request(action);
   };
   const [activity, setActivity] = useState<
     | { kind: 'keep'; done: number; total: number; stopping: boolean }
@@ -262,6 +260,10 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const applyRows = useRef<{ key: string; rows: readonly ProjectMethodResultRow[] }>();
   const lastRefresh = useRef<{ terminal: boolean; updatedAt: number | undefined }>();
   const terminal = job ? !projectMethodReviewIsLive(job) : false;
+  const paused = job !== null && projectMethodReviewPaused(job);
+  const cancelling = runControl.pending === 'cancel';
+  const showPaused = paused && !cancelling;
+  const allowRerun = !paused && runControl.pending !== 'pause';
   const reviewBody = useRef<HTMLElement>(null);
   const sectionTarget = useRef<HTMLElement | null>(null);
   const reviewKeepStatus = useRef<HTMLParagraphElement>(null);
@@ -998,7 +1000,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const refs = new Map(project.documents.map(ref => [ref.id, ref]));
   const remaining = rows.filter(row => !isPrepared(row) && !row.staleLook);
   const unfinished = remaining.filter(row => projectMethodReviewItemUnfinished(row.state));
-  const checks = terminal && !stopped && !blockedByStaleLook ? remaining
+  const checks = terminal && !paused && !stopped && !blockedByStaleLook ? remaining
     : remaining.filter(row => !projectMethodReviewItemUnfinished(row.state));
   const leftToProcess = stopped ? unfinished.filter(row => refs.has(row.documentRefId)).length : 0;
   const checkOrdinals = keepSummary ? new Set(checks.filter(row => row.state === 'needs-check').map(row => row.ordinal)) : null;
@@ -1088,8 +1090,14 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     </button>
   ) : null;
   const showSmallerToggleInBanner = groupResolveNotice?.override === 'smaller-result' && smallerResultSizes.size > 0;
-  const runStatus = terminal ? stopped ? COPY.runStopped(done, total, leftToProcess) : null
-    : stoppingRun ? COPY.runStopping : total ? COPY.preparing(done, total) : COPY.starting;
+  const pausedCompleted = job?.batchSummary?.completed ?? done;
+  const runStatus = cancelling ? CONTROL_COPY.cancelling
+    : runControl.pending === 'pause' ? CONTROL_COPY.pausing
+    : runControl.pending === 'checking' ? CONTROL_COPY.checkingSources
+    : runControl.pending === 'resume' ? CONTROL_COPY.resuming
+    : showPaused ? CONTROL_COPY.pausedProgress(pausedCompleted, total, total - pausedCompleted)
+    : terminal ? stopped ? COPY.runStopped(done, total, leftToProcess) : null
+    : total ? COPY.preparing(done, total) : COPY.starting;
   const renderPreparedSection = (section: typeof sections[number]) => {
     const sectionRows = shownPrepared.filter(row => row.state === section.state);
     if (!sectionRows.length) return null;
@@ -1113,7 +1121,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
           const comparison = previews.get(row.ordinal);
           const refusal = refusals.get(row.ordinal);
           const checking = row.state === 'changed' ? awaitingCapacity(row.ordinal) : checkingUndone.has(row.ordinal);
-          const canApplyAgain = Boolean(row.undoneOperationId && onApplyAgain && refs.has(row.documentRefId)
+          const canApplyAgain = Boolean(allowRerun && row.undoneOperationId && onApplyAgain && refs.has(row.documentRefId)
             && (refusal === 'stale-source' || refusal === 'rekeep-fresh'));
           const redone = readyUndone.has(row.ordinal) && undoneEditorStates.get(row.ordinal) === 'redone';
           const storedMessage = messageForRow(messages, row);
@@ -1178,12 +1186,12 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       </ul>
     </section>;
   };
-  return <section aria-labelledby="project-method-review-title" className="grid gap-4" data-project-method-review={terminal ? 'ready' : 'running'} ref={reviewBody}>
+  return <section aria-labelledby="project-method-review-title" className="grid gap-4" data-project-method-review={showPaused ? 'paused' : terminal && !cancelling ? 'ready' : 'running'} ref={reviewBody}>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="focus-ring rounded text-[13px] font-semibold text-primary" data-project-method-step-heading id="project-method-review-title" ref={initialSection === 'progress' ? setSectionTarget : undefined} tabIndex={-1}>{COPY.reviewTitle}</h3>
       {runStatus ? <p className="focus-ring rounded text-[12px] text-secondary" ref={bindRunStatus} role="status" tabIndex={-1}>{runStatus}</p> : null}
     </div>
-    {!terminal && stopRequest === 'failed' ? <p className="text-[12px] text-secondary" role="status">{COPY.runStopFailed}</p> : null}
+    {runControl.refusal ? <p className="text-[12px] text-primary" role="status">{runControl.refusal}</p> : null}
     {/* Pull flush into DIALOG_BODY_CLASS's top p-4 padding without negative x-margins that widen the scroll grid. */}
     {(prepared.length > 0 || checks.length > 0) && !activeShowOnly ? <nav aria-label={REVIEW_COPY.navigation} className="sticky -top-4 z-10 flex flex-wrap gap-2 border-b border-border bg-panel py-2" data-project-method-review-navigation="true">
       {readySection.count > 0 ? sectionLink(readySection.id, readySection.label) : null}
@@ -1244,7 +1252,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       <p className="text-[12px] text-secondary" role="status">
         {blockedByStaleRun ? COPY.staleRun : staleBecauseStepsChanged ? COPY.staleLookSteps : COPY.staleLook}
       </p>
-      {staleBecauseStepsChanged && onApplyUpdatedLook ? (
+      {!allowRerun ? null : staleBecauseStepsChanged && onApplyUpdatedLook ? (
         <button className={PRIMARY} data-project-method-apply-updated-look="true" disabled={busy} onClick={onApplyUpdatedLook} type="button">
           {COPY.applyUpdatedLook}
         </button>
@@ -1284,7 +1292,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         onLeaveOutMarginText={(ordinals, marks) => void resolveMarginText(ordinals, marks)}
         onOpenInAsk={onOpenInAsk ? documentRefId => { if (engineConnected()) onOpenInAsk(documentRefId); } : undefined}
         onOpenInEditor={onOpenInEditor}
-        onRetryChangedPhoto={jobVersion && !staleLook && !checkingLookVersion ? onRetryChangedPhoto : undefined}
+        onRetryChangedPhoto={allowRerun && jobVersion && !staleLook && !checkingLookVersion ? onRetryChangedPhoto : undefined}
         onSelectInProject={onSelectInProject}
         onTeachStep={__AGENTIC_PROVIDERS__ && onTeachStep ? (group, opener) => onTeachStep({ group, opener, readyPhotoIds: prepared.map(row => row.documentRefId) }) : undefined}
         onTryGroupAgain={onTryGroupAgain}
@@ -1301,7 +1309,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     {pending.length ? <ul className="grid gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5">{pending.map(pendingCard)}</ul> : null}
     {footerHost ? createPortal(<div className="flex w-full flex-wrap items-center justify-between gap-3" data-project-method-review-footer="true">
       <div className="flex flex-wrap items-center gap-3">
-        {terminal && !staleLook && onChangeSettings ? <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        {allowRerun && terminal && !staleLook && onChangeSettings ? <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <button aria-describedby="method-review-rerun-help" className="focus-ring min-h-8 rounded px-1 text-[12px] text-secondary underline underline-offset-2 hover:text-primary disabled:opacity-50"
             disabled={busy} onClick={onChangeSettings} type="button">{COPY.changeSettings}</button>
           <span className="text-[11px] text-secondary" id="method-review-rerun-help">{COPY.changeSettingsHelp}</span>
@@ -1352,8 +1360,14 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         </div> : null}
       </div>
       <div className="ml-auto flex min-w-0 flex-wrap items-center gap-2">
-        {!terminal && onStopRun && job ? <button className={BUTTON} disabled={stoppingRun} onClick={event => void stopRun(event.currentTarget)}
-          type="button">{COPY.stopRun}</button> : null}
+        {job && (!terminal || paused) ? <>
+          {!cancelling ? <button className={BUTTON} disabled={runControl.pending !== null}
+            onClick={event => requestRunControl(paused ? 'resume' : 'pause', event.currentTarget)} type="button">
+            {runControl.pending === 'pause' ? CONTROL_COPY.pausing : paused ? CONTROL_COPY.resume : CONTROL_COPY.pause}
+          </button> : null}
+          <button className={BUTTON} disabled={cancelling}
+            onClick={event => requestRunControl('cancel', event.currentTarget)} type="button">{CONTROL_COPY.cancelRun}</button>
+        </> : null}
         {terminal && spaceExcluded > 0 ? <p className="text-[12px] text-secondary" role="status">{COPY.bulkStorageFit(passing.length, passing.length + spaceExcluded)}</p> : null}
         {terminal ? <p className="focus-ring rounded pr-1 text-[12px] tabular-nums text-primary" id="method-review-keep-status" ref={reviewKeepStatus} role="status" tabIndex={-1}>
           {keepStatus}
