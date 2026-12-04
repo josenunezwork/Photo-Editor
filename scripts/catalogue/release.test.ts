@@ -1,0 +1,126 @@
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ImageRow } from './report';
+import type { MethodRunRow } from './methodRun';
+import { combineReleaseReport, heldReleaseSources, parseReleaseArgs, runCatalogueRelease } from './release';
+
+const roots: string[] = [];
+afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
+const prepared = (source: string, status: ImageRow['status'], reasons: string[] = []) => ({
+  sourceImage: source, listingId: source, imageId: source, status, complete: true,
+  approvedForRelease: status === 'prepared', sourceSha256: 'a'.repeat(64),
+  outputs: status === 'prepared' ? [{ path: source, sha256: 'b'.repeat(64) }] : [],
+  exceptions: reasons.map(reason => ({ reason, blocking: true })),
+});
+const method = (source: string, status: MethodRunRow['status'], failures: string[] = [], execution?: unknown): MethodRunRow => ({
+  source, status, failures, execution, sourceSha256: 'a'.repeat(64), originalUnchanged: true,
+  outputs: status === 'written' ? [{ path: source + '.png', sha256: 'c'.repeat(64), verified: true }] : [],
+});
+
+describe('catalogue release handoff and report', () => {
+  it('passes only unique held originals, excluding already released sources and errors', () => {
+    const rows = [prepared('a.jpg', 'prepared'), prepared('./a.jpg', 'held'), prepared('b.jpg', 'held'),
+      prepared('b.jpg', 'held'), prepared('c.jpg', 'error')];
+    expect(heldReleaseSources(rows)).toEqual(['b.jpg']);
+    expect(() => heldReleaseSources([{ ...rows[0]!, complete: false }])).toThrow('completed');
+  });
+  it('counts each photo once, retains reasons and distinguishes native logo fallback from holds', () => {
+    const rows = [prepared('a.jpg', 'prepared'), prepared('b.jpg', 'held', ['mark']),
+      prepared('c.jpg', 'held', ['segmentation']), prepared('d.jpg', 'held', ['enlargement']), prepared('e.jpg', 'error')];
+    const report = combineReleaseReport(rows, [method('b.jpg', 'written', [], { catalogueLogo: { status: 'kept-unsafe' } }),
+      { ...method('c.jpg', 'needs-check', ['not-separated']), holdReason: 'room-scene:lifestyle-source' },
+      method('d.jpg', 'needs-check', ['source-enlargement-required'])]);
+    expect(report).toMatchObject({ count: 5, released: 2, held: 3, logoKeptUnsafe: 1, exitCode: 2 });
+    expect(report.holdGroups.find(group => group.reason === 'room-scene')?.photos).toEqual(['c.jpg']);
+    expect(report.holdGroups.find(group => group.reason === 'source-too-small')?.photos).toEqual(['d.jpg']);
+    expect(report.rows[1]).toMatchObject({ route: 'method', advisory: 'logo kept: removal unsafe', outputs: [{ path: 'method/b.jpg.png' }] });
+    expect(report.rows[4]?.reasons).toContain('prepare:error');
+    expect(combineReleaseReport([rows[0]!], []).exitCode).toBe(0);
+  });
+  it('refuses missing, duplicate or unsolicited Method rows instead of silently changing coverage', () => {
+    const rows = [prepared('a.jpg', 'held')];
+    expect(() => combineReleaseReport(rows, [])).toThrow('coverage');
+    expect(() => combineReleaseReport(rows, [method('b.jpg', 'written')])).toThrow('coverage');
+    expect(() => combineReleaseReport(rows, [method('a.jpg', 'written'), method('a.jpg', 'written')])).toThrow('coverage');
+  });
+  it('parses only the closed local options and refuses reserved paths', () => {
+    expect(parseReleaseArgs(['--in', 'photos', '--out', 'release'])).toEqual({ input: resolve('photos'), out: resolve('release') });
+    for (const args of [['--in', 'heldout', '--out', 'x'], ['--in', 'x', '--out', 'x', '--paid'], ['--in', 'x'],
+      ['--in', 'x', '--in', 'y', '--out', 'z']]) expect(() => parseReleaseArgs(args)).toThrow();
+  });
+});
+
+async function fixture() {
+  await mkdir('.tmp', { recursive: true });
+  const root = resolve(await mkdtemp('.tmp/release-test-')); roots.push(root);
+  const input = join(root, 'input'); await mkdir(input);
+  for (const name of ['a.jpg', 'b.jpg']) await writeFile(join(input, name), name);
+  return { root, input, out: join(root, 'out') };
+}
+
+describe('catalogue release orchestration', () => {
+  it('executes both existing stages with exact originals, stable settings and resumable reports', async () => {
+    const options = await fixture();
+    const prepare = vi.fn(async () => [prepared('a.jpg', 'prepared'), prepared('b.jpg', 'held')]);
+    const runMethod = vi.fn(async () => [method('b.jpg', 'written')]);
+    const first = await runCatalogueRelease(options, { prepare, method: runMethod });
+    expect(first.exitCode).toBe(0);
+    expect(prepare).toHaveBeenCalledTimes(1);
+    expect(prepare.mock.calls[0]).toBeDefined();
+    expect(runMethod).toHaveBeenCalledWith(expect.objectContaining({ sources: ['b.jpg'], input: options.input, resume: true, catalogueRelease: true, jobs: 1 }));
+    expect(JSON.parse(await readFile(join(options.out, 'prepare-held-sources.json'), 'utf8'))).toEqual(['b.jpg']);
+    const second = await runCatalogueRelease(options, { prepare, method: runMethod });
+    expect(second).toEqual(first);
+    expect(prepare).toHaveBeenCalledTimes(2);
+    await writeFile(join(options.input, 'a.jpg'), 'changed');
+    await expect(runCatalogueRelease(options, { prepare, method: runMethod })).rejects.toThrow('changed');
+    expect(prepare).toHaveBeenCalledTimes(2);
+  });
+  it('skips Method when Prepare releases every photo', async () => {
+    const options = await fixture();
+    const runMethod = vi.fn();
+    const report = await runCatalogueRelease(options, { prepare: async () => [prepared('a.jpg', 'prepared'), prepared('b.jpg', 'prepared')], method: runMethod });
+    expect(report.released).toBe(2); expect(runMethod).not.toHaveBeenCalled();
+  });
+  it('records a fatal interrupted handoff as exit 1 and resumes it', async () => {
+    const options = await fixture();
+    const prepare = vi.fn(async () => [prepared('a.jpg', 'prepared'), prepared('b.jpg', 'held')]);
+    const failed = await runCatalogueRelease(options, { prepare, method: async () => { throw new Error('interrupted'); } });
+    expect(failed).toMatchObject({ exitCode: 1, complete: false, released: 1, held: 1, error: 'interrupted' });
+    const resumed = await runCatalogueRelease(options, { prepare, method: async () => [method('b.jpg', 'written')] });
+    expect(resumed).toMatchObject({ exitCode: 0, complete: true, released: 2 });
+  });
+  it('writes an incomplete report when a stage returns invalid coverage', async () => {
+    const options = await fixture();
+    const runMethod = vi.fn();
+    const failed = await runCatalogueRelease(options, { prepare: async () => [{ ...prepared('a.jpg', 'prepared'), complete: false }], method: runMethod });
+    expect(failed).toMatchObject({ exitCode: 1, complete: false, count: 2, released: 0 });
+    expect(runMethod).not.toHaveBeenCalled();
+    const mismatched = await runCatalogueRelease(options, { prepare: async () => [prepared('a.jpg', 'prepared'), prepared('b.jpg', 'held')],
+      method: async () => [method('wrong.jpg', 'written')] });
+    expect(mismatched).toMatchObject({ exitCode: 1, complete: false, released: 1, held: 1 });
+  });
+  it('rejects a keep-logo Look before any stage and uses a remove-logo Look for both stage settings', async () => {
+    const options = await fixture();
+    const { createMethodFile } = await import('./methodCreate');
+    const look = join(options.root, 'custom.look.json');
+    await createMethodFile({ file: look, name: 'Custom', size: '1000x800', margin: '0.1', background: '#fafafa', shadow: 'remove', removeLogo: true });
+    const prepare = vi.fn(async () => [prepared('a.jpg', 'prepared'), prepared('b.jpg', 'prepared')]);
+    await runCatalogueRelease({ ...options, look }, { prepare, method: vi.fn() });
+    expect(JSON.parse(await readFile(join(options.out, 'spec.json'), 'utf8'))).toMatchObject({
+      sizes: [{ width: 1000, height: 800 }], background: '#fafafa', framing: { margin: 0.1 }, shadow: 'none',
+    });
+    const keepLook = join(options.root, 'keep.look.json');
+    await createMethodFile({ file: keepLook, name: 'Keep', size: '1000x800', removeLogo: false });
+    await expect(runCatalogueRelease({ ...options, look: keepLook }, { prepare, method: vi.fn() })).rejects.toThrow('logos: remove');
+    expect(prepare).toHaveBeenCalledTimes(1);
+  });
+  it('refuses overlapping destinations and fixture roots before processing', async () => {
+    const options = await fixture();
+    const prepare = vi.fn(); const runMethod = vi.fn();
+    await expect(runCatalogueRelease({ ...options, out: join(options.input, 'out') }, { prepare, method: runMethod })).rejects.toThrow('separate');
+    await expect(runCatalogueRelease({ ...options, input: resolve('tests/fixtures/photos/smb') }, { prepare, method: runMethod })).rejects.toThrow('fixture');
+    expect(prepare).not.toHaveBeenCalled();
+  });
+});

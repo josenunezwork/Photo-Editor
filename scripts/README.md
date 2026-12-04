@@ -240,6 +240,7 @@ originals to Method with `create --remove-logo` and `run --catalogue-release`, a
 
 | Script | Alias | Purpose |
 |---|---|---|
+| `catalogue/releaseCli.ts` | `catalogue:release` | `--in DIR --out DIR [--look FILE]`: resumable offline catalogue release. Runs Prepare, then Method on exact held originals; `report.json` combines released paths, grouped holds and unsafe logo-removal advisories. Exit 0 all released / 2 completed with holds / 1 invalid or incomplete. See [catalogue release](../docs/manual/catalogue.md). |
 | `catalogue/cli.ts` | `catalogue:prepare` | Local listings + assets + closed shop policy → staged candidates, listing manifest, exceptions, summary and hash-bound resume. Modules in `catalogue/` adapt the shipped marketplace, graphics and studio stages; no provider calls. |
 | `dataMerge/cli.mjs` | `data:merge` | Supported local example, prepare, run and audit commands; see [Data Merge](../docs/DATA_MERGE.md). |
 | `dataMerge/core.mjs`, `dataMerge/font.mjs`, `dataMerge/shaping.mjs`, `dataMerge/files.mjs`, `dataMerge/render.mjs`, `dataMerge/producer.mjs`, `dataMerge/example.mjs` | *(imported)* | Bounded CSV/template admission, exact local font coverage, immutable serial PNG production and original starter artwork. |
