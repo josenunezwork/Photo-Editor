@@ -21,6 +21,7 @@ import * as snapshots from '@/lib/library/projectDocuments';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from './projectMethodHandBuilt';
 import { PROJECT_METHODS_COPY as COPY, PROJECT_METHOD_MARK_REASONS, PROJECT_METHOD_NEED_CHECK_GROUPS } from './projectMethodsCopy';
 import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
+import { PROJECT_METHOD_TEACH_STEP_COPY as TEACH_COPY } from './projectMethodTeachStepCopy';
 
 const items = vi.hoisted(() => ({ value: [] as unknown[] }));
 const listItems = vi.hoisted(() => vi.fn(async () => ({ items: items.value, corruptCount: 0 })));
@@ -138,6 +139,9 @@ function largerProject(...ids: string[]): LibraryProject {
 }
 
 beforeEach(() => {
+  localStorage.removeItem(holdStorageKey());
+  ports.publish.mockClear();
+  ports.undo.mockClear();
   listItems.mockClear();
   listItemsSince.mockClear();
   candidate.mockResolvedValue(null);
@@ -149,7 +153,7 @@ beforeEach(() => {
   items.value = [item(0, 'succeeded'), item(1, 'skipped', { needsCheck: true, skipReason: 'x', methodFailureJson: JSON.stringify({ failures: ['cropped-at-source-frame'] }) }), item(2, 'succeeded')];
   useAutomationJobsStore.setState({ jobs: [completedJob('job')] });
 });
-afterEach(() => { cleanup(); document.querySelector('footer')?.remove(); engine.phase = 'absent'; vi.restoreAllMocks(); vi.unstubAllGlobals(); keep.mockReset(); undo.mockReset(); reconcileKeep.mockReset(); reconcileUndo.mockReset(); candidate.mockReset(); useAutomationJobsStore.setState({ jobs: [] }); });
+afterEach(() => { cleanup(); document.querySelectorAll('footer').forEach(footer => footer.remove()); engine.phase = 'absent'; vi.restoreAllMocks(); vi.unstubAllGlobals(); keep.mockReset(); undo.mockReset(); reconcileKeep.mockReset(); reconcileUndo.mockReset(); candidate.mockReset(); useAutomationJobsStore.setState({ jobs: [] }); });
 
 it('groups results in order and Keep All Ready requests only the prepared ordinals', async () => {
   await capacityJob();
@@ -547,7 +551,7 @@ it.each(['missing header', 'check error', 'unavailable quota'])('keeps an indivi
   expect(card.queryByText(COPY.keepOutcome['keep-storage'])).toBeNull();
   if (reason === 'unavailable quota') {
     expect(footer.queryByRole('button', { name: COPY.keepPassing(0) })).toBeNull();
-    expect(footer.getByRole('button', { name: COPY.done }).className).toBe(PRIMARY);
+    expect(footer.getByRole('button', { name: REVIEW_COPY.closeReview }).className).toBe(PRIMARY);
   } else {
     expect(footer.getByRole('button', { name: COPY.keepPassing(1) })).toBeTruthy();
   }
@@ -682,7 +686,7 @@ it.each(['stale-source', 'storage-refused', 'keep-storage', 'keep-check-unavaila
     } else if (refusal === 'redone-undo-first') expect(card.queryByRole('button', { name: COPY.applyAgain })).toBeNull();
     if (refusal === 'keep-check-unavailable') {
       expect(footer.queryByRole('button', { name: COPY.keepPassing(0) })).toBeNull();
-      expect(footer.getByRole('button', { name: COPY.done }).className).toBe(PRIMARY);
+      expect(footer.getByRole('button', { name: REVIEW_COPY.closeReview }).className).toBe(PRIMARY);
     } else {
       expect(footer.getByRole('button', { name: COPY.keepPassing(1) })).toBeTruthy();
     }
@@ -814,7 +818,7 @@ it('names the section after the kept photos once every result has been kept', as
   expect(within(kept).getAllByText(COPY.kept)).toHaveLength(2);
   await footer.findByText(COPY.keptCount(2, 2));
   expect(footer.queryByRole('button', { name: COPY.keepPassing(0) })).toBeNull();
-  expect(footer.getByRole('button', { name: COPY.done }).className).toBe(PRIMARY);
+  expect(footer.getByRole('button', { name: REVIEW_COPY.closeReview }).className).toBe(PRIMARY);
 });
 
 it('includes individually kept photos in the settled total after keeping the rest in bulk', async () => {
@@ -922,7 +926,7 @@ it('never renders a stored thumbnail that is not a bounded local image', async (
   expect(sources).toContain('data:image/png;base64,iVBORw0KGgo=');
 });
 
-it('offers Open in Editor on the card and settings and Done in the footer', async () => {
+it('offers Open in Editor on the card and settings and Close Review in the footer', async () => {
   const open = vi.fn();
   const settings = vi.fn();
   const done = vi.fn();
@@ -933,7 +937,7 @@ it('offers Open in Editor on the card and settings and Done in the footer', asyn
   expect(settings).toHaveBeenCalledTimes(1);
   expect(footer.getByText(COPY.changeSettingsHelp)).toBeTruthy();
   expect(screen.queryByRole('button', { name: COPY.rerun })).toBeNull();
-  fireEvent.click(footer.getByRole('button', { name: COPY.done }));
+  fireEvent.click(footer.getByRole('button', { name: REVIEW_COPY.closeReview }));
   expect(done).toHaveBeenCalledTimes(1);
   expect(keep).not.toHaveBeenCalled();
 });
@@ -1593,4 +1597,301 @@ it('summarizes step activity across ready and held rows in Review Results', asyn
   expect(screen.getAllByText(COPY.cardCleanedByStep('Clear top heading text'))).toHaveLength(2);
   expect(screen.getByText(COPY.heldByStepHeading('Hold kits', 1))).toBeTruthy();
   expect(screen.getByText('Kit with several separate parts.')).toBeTruthy();
+});
+
+const holdStorageKey = (scope = project) => `gimpshop.projectMethodReview.holds.v1:${scope.id}:${scope.createdAt}`;
+const storedHold = (documentRefId = 'a', jobId = 'job') => JSON.stringify({
+  v: 1, jobs: { [jobId]: [{ ordinal: 0, documentRefId }] },
+});
+
+async function twoReadyPhotos() {
+  const job = await capacityJob([0, 1]);
+  items.value[2] = item(2, 'skipped', { needsCheck: true, skipReason: 'x' });
+  vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(200);
+  return job;
+}
+
+function expectHeldA() {
+  expect(photoCard('a').getByRole('button', { name: REVIEW_COPY.held }).getAttribute('aria-pressed')).toBe('true');
+}
+
+function publishRequestedPhotos() {
+  keep.mockImplementationOnce(async (_jobId, ordinals, keepPorts, notify) => {
+    const publish = (keepPorts as typeof ports).publish;
+    const onResult = notify as (ordinal: number, outcome: ProjectMethodKeepOutcome, done: number) => Promise<void>;
+    for (const [index, ordinal] of ordinals.entries()) {
+      publish(ordinal);
+      items.value[ordinal] = item(ordinal, 'succeeded', { methodResult: {}, methodKeep: { state: 'kept' } });
+      await onResult(ordinal, 'kept', index + 1);
+    }
+    return ordinals.map(() => 'kept');
+  });
+}
+
+async function expectBulkPublishesOnlyB(button: HTMLElement) {
+  publishRequestedPhotos();
+  fireEvent.click(button);
+  await screen.findByRole('region', { name: COPY.keptSection(1) });
+  expect(keep).toHaveBeenCalledExactlyOnceWith('job', [1], expect.anything(), expect.any(Function),
+    'ready-only', expect.any(AbortSignal), expect.any(Function));
+  expect(ports.publish.mock.calls).toEqual([[1]]);
+}
+
+it('restores a manual Hold after Review unmounts', async () => {
+  await twoReadyPhotos();
+  const first = renderReview();
+  await first.findByRole('button', { name: COPY.keepPassing(2) });
+  fireEvent.click(photoCard('a').getByRole('button', { name: REVIEW_COPY.hold }));
+  cleanup();
+
+  const reopened = renderReview();
+  await screen.findByRole('region', { name: COPY.readySection(2) });
+  expectHeldA();
+  expect(reopened.getByRole('button', { name: COPY.keepPassing(1) })).toBeTruthy();
+  expect(localStorage.getItem(holdStorageKey())).toBe(storedHold());
+});
+
+it('bulk Keep after remount sends only B', async () => {
+  await twoReadyPhotos();
+  const first = renderReview();
+  await first.findByRole('button', { name: COPY.keepPassing(2) });
+  fireEvent.click(photoCard('a').getByRole('button', { name: REVIEW_COPY.hold }));
+  cleanup();
+  const reopened = renderReview();
+  await screen.findByRole('region', { name: COPY.readySection(2) });
+  await expectBulkPublishesOnlyB(await reopened.findByRole('button', { name: /Keep All Ready/ }));
+});
+
+it.each(['remounted', 'refreshed'] as const)('bulk Keep honors a Hold saved after mount in a %s Review', async lifecycle => {
+  const job = await twoReadyPhotos();
+  if (lifecycle === 'remounted') {
+    await renderReview().findByRole('button', { name: COPY.keepPassing(2) });
+    cleanup();
+  }
+  const footer = renderReview();
+  const bulk = await footer.findByRole('button', { name: COPY.keepPassing(2) });
+  localStorage.setItem(holdStorageKey(), storedHold());
+  if (lifecycle === 'refreshed') {
+    const reads = listItems.mock.calls.length;
+    await act(async () => useAutomationJobsStore.setState({ jobs: [{ ...job, updatedAt: 2 }] }));
+    expect(listItems.mock.calls.length).toBeGreaterThan(reads);
+    expect(localStorage.getItem(holdStorageKey())).toBe(storedHold());
+  }
+  expect(photoCard('a').getByRole('button', { name: REVIEW_COPY.hold }).getAttribute('aria-pressed')).toBe('false');
+  await expectBulkPublishesOnlyB(bulk);
+});
+
+it.each(['delayed', 'empty', 'failed', 'late targets'] as const)('does not erase a restored Hold during a %s row load', async scenario => {
+  const job = await twoReadyPhotos();
+  localStorage.setItem(holdStorageKey(), storedHold());
+  let resolve = null as ((result: { items: unknown[]; corruptCount: number }) => void) | null;
+  if (scenario === 'late targets') useAutomationJobsStore.setState({ jobs: [] });
+  listItems.mockImplementationOnce(() => new Promise(done => { resolve = done; }));
+  const footer = renderReview();
+
+  expect(resolve).toBeTypeOf('function');
+  expect(localStorage.getItem(holdStorageKey())).toBe(storedHold());
+  expect(footer.queryByRole('button', { name: COPY.keepPassing(2) })).toBeNull();
+  await act(async () => { resolve?.({ items: scenario === 'delayed' ? items.value : [], corruptCount: 0 }); });
+  expect(localStorage.getItem(holdStorageKey())).toBe(storedHold());
+
+  if (scenario === 'failed') {
+    listItems.mockRejectedValueOnce(new Error('Ledger unavailable'));
+    await act(async () => useAutomationJobsStore.setState({ jobs: [{ ...job, updatedAt: 2 }] }));
+    expect(localStorage.getItem(holdStorageKey())).toBe(storedHold());
+  }
+  if (scenario !== 'delayed') await act(async () => useAutomationJobsStore.setState({ jobs: [{ ...job, updatedAt: 3 }] }));
+  await screen.findByRole('region', { name: COPY.readySection(2) });
+  expectHeldA();
+  expect(footer.queryByRole('button', { name: COPY.keepPassing(2) })).toBeNull();
+  await expectBulkPublishesOnlyB(await footer.findByRole('button', { name: COPY.keepPassing(1) }));
+});
+
+it('keeps an unsaved Hold active in memory', async () => {
+  await twoReadyPhotos();
+  const footer = renderReview();
+  await footer.findByRole('button', { name: COPY.keepPassing(2) });
+  vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw new Error('Quota exceeded'); });
+  fireEvent.click(photoCard('a').getByRole('button', { name: REVIEW_COPY.hold }));
+  expectHeldA();
+  expect(footer.getByText(REVIEW_COPY.holdNotSaved).getAttribute('role')).toBe('status');
+  expect(localStorage.getItem(holdStorageKey())).toBeNull();
+  await expectBulkPublishesOnlyB(footer.getByRole('button', { name: /Keep All Ready/ }));
+});
+
+it.each(['corrupt JSON', 'invalid schema', 'read error', 'getter error', 'late read error'])('protects bulk Keep with %s and permits explicit card Keep', async failure => {
+  await twoReadyPhotos();
+  if (failure === 'corrupt JSON') localStorage.setItem(holdStorageKey(), '{');
+  if (failure === 'invalid schema') localStorage.setItem(holdStorageKey(), '{"v":2,"jobs":{}}');
+  if (failure === 'getter error') vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => { throw new Error('Unavailable'); });
+  const failRead = () => {
+    const get = localStorage.getItem;
+    vi.spyOn(localStorage, 'getItem').mockImplementation(function (this: Storage, key: string) {
+      if (key === holdStorageKey()) throw new Error('Unreadable');
+      return get.call(this, key);
+    });
+  };
+  if (failure === 'read error') failRead();
+  const footer = renderReview();
+  const bulk = await footer.findByRole('button', { name: COPY.keepPassing(2) });
+  if (failure === 'late read error') failRead();
+  else expect(footer.getByText(REVIEW_COPY.holdsUnreadable).getAttribute('role')).toBe('status');
+  fireEvent.click(bulk);
+  expect(footer.getByText(REVIEW_COPY.holdsUnreadable).getAttribute('role')).toBe('status');
+  expect(keep).not.toHaveBeenCalled();
+  expect(ports.publish).not.toHaveBeenCalled();
+  publishRequestedPhotos();
+  fireEvent.click(photoCard('a').getByRole('button', { name: COPY.keep }));
+  await screen.findByRole('region', { name: COPY.keptSection(1) });
+  expect(ports.publish.mock.calls).toEqual([[0]]);
+});
+
+it('restores Holds only for the matching job and project incarnation', async () => {
+  const job = await twoReadyPhotos();
+  localStorage.setItem(holdStorageKey(), storedHold());
+  useAutomationJobsStore.setState({ jobs: [job, { ...job, id: 'other-job' }] });
+  await renderReview({ jobId: 'other-job' }).findByRole('button', { name: COPY.keepPassing(2) });
+  expect(photoCard('a').getByRole('button', { name: REVIEW_COPY.hold })).toBeTruthy();
+  cleanup();
+  await renderReview({ project: { ...project, createdAt: 2 } }).findByRole('button', { name: COPY.keepPassing(2) });
+  expect(photoCard('a').getByRole('button', { name: REVIEW_COPY.hold })).toBeTruthy();
+  cleanup();
+  await renderReview().findByRole('button', { name: COPY.keepPassing(1) });
+  expectHeldA();
+});
+
+it('ignores a held ordinal whose target document changed', async () => {
+  await twoReadyPhotos();
+  localStorage.setItem(holdStorageKey(), storedHold('prior-ref'));
+  const footer = renderReview();
+  const bulk = await footer.findByRole('button', { name: COPY.keepPassing(2) });
+  expect(photoCard('a').getByRole('button', { name: REVIEW_COPY.hold })).toBeTruthy();
+  publishRequestedPhotos();
+  fireEvent.click(bulk);
+  await screen.findByRole('region', { name: COPY.keptSection(2) });
+  expect(keep.mock.calls[0]?.[1]).toEqual([0, 1]);
+});
+
+it.each(['refused', 'settled after unmount'] as const)('clears a saved Hold only after card Keep settles (%s)', async result => {
+  await twoReadyPhotos();
+  const footer = renderReview();
+  await footer.findByRole('button', { name: COPY.keepPassing(2) });
+  fireEvent.click(photoCard('a').getByRole('button', { name: REVIEW_COPY.hold }));
+  expect(localStorage.getItem(holdStorageKey())).toBe(storedHold());
+  let settle = null as (() => Promise<void>) | null;
+  keep.mockImplementationOnce(async (_jobId, _ordinals, keepPorts, notify) => {
+    if (result === 'refused') return ['storage-refused'];
+    await new Promise<void>(resolve => {
+      settle = async () => {
+        (keepPorts as typeof ports).publish(0);
+        const onResult = notify as (ordinal: number, outcome: ProjectMethodKeepOutcome, done: number) => Promise<void>;
+        await onResult(0, 'kept', 1);
+        resolve();
+      };
+    });
+    return ['kept'];
+  });
+  fireEvent.click(photoCard('a').getByRole('button', { name: COPY.keep }));
+  expect(keep).toHaveBeenCalledExactlyOnceWith('job', [0], expect.anything(), expect.any(Function),
+    'card', expect.any(AbortSignal), expect.any(Function));
+  if (result === 'refused') {
+    await waitFor(() => expect(photoCard('a').getByRole('button', { name: COPY.keep })).toHaveProperty('disabled', false));
+    expect(localStorage.getItem(holdStorageKey())).toBe(storedHold());
+    expect(ports.publish).not.toHaveBeenCalled();
+  } else {
+    expect(footer.getByRole('button', { name: REVIEW_COPY.closeReview })).toHaveProperty('disabled', true);
+    cleanup();
+    expect(settle).toBeTypeOf('function');
+    await act(async () => { await settle?.(); });
+    expect(ports.publish.mock.calls).toEqual([[0]]);
+    expect(localStorage.getItem(holdStorageKey())).toBe('{"v":1,"jobs":{}}');
+  }
+});
+
+it('shows full unresolved counts while filtering and labels the close action', async () => {
+  const job = await twoReadyPhotos();
+  items.value[0] = item(0, 'succeeded', { methodResult: {
+    executionJson: JSON.stringify({ derived: { transform: { canvas: { width: 16, height: 16 } } } }),
+  } });
+  const onDone = vi.fn();
+  const footer = renderReview({ onDone });
+  await footer.findByRole('button', { name: COPY.keepPassing(2) });
+  expect(footer.getByText(REVIEW_COPY.unresolvedStatus(0, 1))).toBeTruthy();
+  fireEvent.click(photoCard('b').getByRole('button', { name: REVIEW_COPY.hold }));
+  fireEvent.click(screen.getByRole('button', { name: COPY.showSmallerResults(1) }));
+  expect(screen.queryByRole('heading', { name: 'Photo b' })).toBeNull();
+  expect(footer.getByText(REVIEW_COPY.unresolvedStatus(1, 1))).toBeTruthy();
+  expect(footer.getByText(COPY.keptCount(0, 2))).toBeTruthy();
+
+  items.value[2] = item(2, 'succeeded', { methodResult: {} });
+  await act(async () => useAutomationJobsStore.setState({ jobs: [{ ...job, updatedAt: 2 }] }));
+  expect(footer.getByText(REVIEW_COPY.unresolvedStatus(1, 0))).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: COPY.undoAllShowAll }));
+  fireEvent.click(photoCard('b').getByRole('button', { name: REVIEW_COPY.held }));
+  expect(footer.getByText(REVIEW_COPY.unresolvedStatus(0, 0))).toBeTruthy();
+  expect(footer.queryByRole('button', { name: REVIEW_COPY.closeReview })).toBeNull();
+  fireEvent.click(footer.getByRole('button', { name: COPY.done }));
+  expect(onDone).toHaveBeenCalledTimes(1);
+});
+
+it('toggle, restore and close never publish or fetch', async () => {
+  await twoReadyPhotos();
+  const fetch = vi.fn();
+  vi.stubGlobal('fetch', fetch);
+  const first = renderReview();
+  await first.findByRole('button', { name: COPY.keepPassing(2) });
+  const writes = vi.spyOn(localStorage, 'setItem');
+  for (const label of [REVIEW_COPY.hold, REVIEW_COPY.held, REVIEW_COPY.hold]) {
+    fireEvent.click(photoCard('a').getByRole('button', { name: label }));
+  }
+  expect(writes.mock.calls.filter(([key]) => key === holdStorageKey())).toHaveLength(3);
+  cleanup();
+
+  const reads = vi.spyOn(localStorage, 'getItem');
+  const onDone = vi.fn();
+  const reopened = renderReview({ onDone });
+  await reopened.findByRole('button', { name: COPY.keepPassing(1) });
+  expectHeldA();
+  expect(reads.mock.calls.some(([key], index) => key === holdStorageKey() && reads.mock.results[index]?.value === storedHold())).toBe(true);
+  const close = reopened.getByRole('button', { name: REVIEW_COPY.closeReview });
+  expect(close).toHaveProperty('disabled', false);
+  fireEvent.click(close);
+  expect(onDone).toHaveBeenCalledTimes(1);
+
+  for (const action of [keep, undo, ports.publish, ports.undo, fetch]) expect(action).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['editor', 'onOpenInEditor', COPY.openInEditor],
+  ['export', 'onExportKept', COPY.exportKept],
+  ['selection', 'onSelectInProject', COPY.selectGroupInProject(1)],
+  ['Teach return', 'onTeachStep', TEACH_COPY.teachStepAction],
+] as const)('restores a Hold when the %s owner remounts Review', async (_owner, prop, label) => {
+  vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+  const reviewProject = largerProject('d', 'e', 'f');
+  await capacityJob([0, 1, 3, 4, 5], undefined, reviewProject);
+  items.value[2] = item(2, 'skipped', { needsCheck: true, skipReason: 'x' });
+  items.value[3] = item(3, 'succeeded', { methodResult: {}, methodKeep: { state: 'kept' } });
+  vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(300);
+  const exitReview = vi.fn(() => cleanup());
+  const first = renderReview({ project: reviewProject, [prop]: exitReview });
+  await first.findByRole('button', { name: COPY.keepPassing(4) });
+  fireEvent.click(photoCard('a').getByRole('button', { name: REVIEW_COPY.hold }));
+  fireEvent.click(screen.getByRole('button', { name: label }));
+  expect(exitReview).toHaveBeenCalledTimes(1);
+
+  const reopened = renderReview({ project: reviewProject });
+  await reopened.findByRole('button', { name: COPY.keepPassing(3) });
+  expectHeldA();
+  expect(localStorage.getItem(holdStorageKey())).toBe(storedHold());
+});
+
+it('restores a Hold under StrictMode without writing it a second time', async () => {
+  await twoReadyPhotos();
+  localStorage.setItem(holdStorageKey(), storedHold());
+  const writes = vi.spyOn(localStorage, 'setItem');
+  render(<StrictMode><ProjectMethodReview actions={null} footerHost={null} jobId="job" onDone={vi.fn()} project={project} /></StrictMode>);
+  await screen.findByRole('region', { name: COPY.readySection(2) });
+  expectHeldA();
+  expect(writes).not.toHaveBeenCalled();
 });
