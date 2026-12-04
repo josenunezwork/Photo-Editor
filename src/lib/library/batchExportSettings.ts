@@ -194,16 +194,37 @@ export function isTransparentLookBackground(background: string | null | undefine
   return /^#[0-9a-f]{8}$/.test(normalized) && Number.parseInt(normalized.slice(7, 9), 16) < 255;
 }
 
-/** Shop-friendly defaults when exporting photos kept from a look: native size, SKU-preserving names, JPEG on white or PNG for transparency. */
-export function lookBatchExportSettings(hasTransparency: boolean): BatchExportSettings {
+export const LOOK_EXPORT_CARRY_FIELDS = Object.freeze([
+  'namingPattern', 'customPrefix', 'customSuffix', 'includeExportListCsv',
+] as const satisfies readonly (keyof BatchExportSettings)[]);
+
+export function rememberLookExportChoices(
+  draft: BatchExportSettings,
+  previous: BatchExportSettings,
+): BatchExportSettings {
+  const { namingPattern, customPrefix, customSuffix, includeExportListCsv } = normalizeBatchExportSettings(draft);
+  const { customSuffix: _suffix, includeExportListCsv: _csv, ...previousWithoutOptionalChoices } = previous;
   return {
+    ...previousWithoutOptionalChoices,
+    namingPattern,
+    customPrefix,
+    ...(customSuffix ? { customSuffix } : {}),
+    ...(includeExportListCsv ? { includeExportListCsv } : {}),
+  };
+}
+
+/** Kept photos start at native size with remembered naming and JPEG or transparent PNG. */
+export function lookBatchExportSettings(
+  hasTransparency: boolean,
+  remembered = readRememberedBatchExportSettings(),
+): BatchExportSettings {
+  return rememberLookExportChoices(remembered, {
     ...DEFAULT_BATCH_EXPORT_SETTINGS,
     format: hasTransparency ? 'png' : 'jpeg',
     longEdgePreset: 'full',
     quality: 90,
-    namingPattern: 'title',
     sourceChoice: 'edited',
-  };
+  });
 }
 
 export const BATCH_EXPORT_LIST_FILE_NAME = 'export-list.csv';

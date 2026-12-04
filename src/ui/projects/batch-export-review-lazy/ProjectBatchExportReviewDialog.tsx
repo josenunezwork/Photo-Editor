@@ -15,6 +15,7 @@ import {
   normalizeBatchExportSettings,
   planConfiguredBatchExportNames,
   readRememberedBatchExportSettings,
+  rememberLookExportChoices,
   writeRememberedBatchExportSettings,
   type BatchExportBackground,
   type BatchExportDestination,
@@ -266,8 +267,12 @@ export function ProjectBatchExportReviewDialog({
 
   const submit = (destination: BatchExportDestination) => {
     if (!mayExport) return;
-    const saved = writeRememberedBatchExportSettings(draft);
-    const settings: BatchExportSettings = canChooseSource ? saved : { ...saved, sourceChoice: 'edited' };
+    const lookOnly = Boolean(lookName) && !scopeOptions?.length;
+    const exportSettings = lookOnly ? normalizeBatchExportSettings(draft) : writeRememberedBatchExportSettings(draft);
+    if (lookOnly) {
+      writeRememberedBatchExportSettings(rememberLookExportChoices(draft, readRememberedBatchExportSettings()));
+    }
+    const settings: BatchExportSettings = canChooseSource ? exportSettings : { ...exportSettings, sourceChoice: 'edited' };
     onConfirm({
       settings, destination, documents: activeDocuments, scope: activeLabel, names: previewNames,
       ...(activeScope?.id === 'kept' ? { keptOnly: true } : {}),
