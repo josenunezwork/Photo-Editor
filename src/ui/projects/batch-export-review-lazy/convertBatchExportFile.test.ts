@@ -5,7 +5,7 @@ import { strToU8, zipSync } from 'fflate';
 import { readExportBitmapPixels } from '@/engine/readExportBitmapPixels';
 import * as encoding from '@/lib/export/encode';
 import { encodeRgba8PngFastBytes } from '@/lib/export/pngWriter';
-import { DEFAULT_BATCH_EXPORT_SETTINGS, normalizeBatchExportSettings } from '@/lib/library/batchExportSettings';
+import { DEFAULT_BATCH_EXPORT_SETTINGS, normalizeBatchExportSettings, type BatchExportLongEdgePreset } from '@/lib/library/batchExportSettings';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { decodeRgba8Png } from '@/lib/image/pngDecoder';
 import { downsamplePixelBuffer, loadProjectDocumentComposite, loadProjectDocumentFittedComposite } from '@/lib/library/projectDocuments';
@@ -21,6 +21,7 @@ vi.mock('@/lib/library/projectDocuments', async importOriginal => ({
 
 import { exportConfiguredProjectPhotoDetailed } from './convertBatchExportFile';
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
+import * as dimensions from './batchExportDimensions';
 
 const linkedRef: LibraryDocumentRef = {
   id: 'linked', title: 'Linked photo', width: 2, height: 1, layerCount: 1, thumbnail: null, addedAt: 0,
@@ -32,6 +33,59 @@ describe('exportConfiguredProjectPhotoDetailed', () => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
+
+  it('shares the dimension planner with the preview using the decoded size', async () => {
+    const pixels = { width: 4000, height: 3000, data: new Uint8Array(4) };
+    const snapshot: LibraryDocumentRef = { ...linkedRef, source: { kind: 'snapshot', tileDocumentId: 'saved-head' } };
+    const settings = { ...DEFAULT_BATCH_EXPORT_SETTINGS, longEdgePreset: '2048' } as const;
+    vi.mocked(loadProjectDocumentComposite).mockResolvedValue(pixels);
+    vi.spyOn(encoding, 'encodePixelsToBlob').mockResolvedValue(new Blob(['jpeg']));
+    const planner = vi.spyOn(dimensions, 'plannedBatchExportOutput');
+
+    const result = await exportConfiguredProjectPhotoDetailed(snapshot, 'photo.jpg', settings, async () => null);
+
+    expect(planner).toHaveBeenCalledExactlyOnceWith(4000, 3000, settings);
+    const summary = dimensions.summarizeBatchExportOutput([pixels], settings, { originalsUnknown: false });
+    expect(summary.buckets).toEqual([{ width: result?.width, height: result?.height, count: 1 }]);
+  });
+
+  it.each([
+    { preset: 'full', width: 4000, height: 3000, output: [4000, 3000] },
+    { preset: '2048', width: 1000, height: 1000, output: [1000, 1000] },
+    { preset: '2048', width: 2048, height: 1536, output: [2048, 1536] },
+    { preset: '2048', width: 4000, height: 3000, output: [2048, 1536], resize: 2048 },
+    { preset: 'custom', width: 3001, height: 1999, output: [1500, 999], resize: 1500 },
+    { preset: 'square', width: 1000, height: 500, output: [1500, 1500], padToSquare: 1500 },
+    { preset: 'square', width: 1500, height: 1500, output: [1500, 1500], padToSquare: 1500 },
+    { preset: 'square', width: 4000, height: 3000, output: [1500, 1500], resize: 1500, padToSquare: 1500 },
+  ] satisfies { preset: BatchExportLongEdgePreset; width: number; height: number; output: number[];
+    resize?: number; padToSquare?: number }[])(
+    'preserves encoder options and measured dimensions for $preset at $width × $height',
+    async ({ preset, width, height, output, resize, padToSquare }) => {
+      const data = new Uint8ClampedArray([28, 90, 143, 255]);
+      const pixels = { width, height, data: new Uint8Array(data.buffer) };
+      const source = new File([Uint8Array.of(0xff, 0xd8, 0xff)], 'linked.jpg', { type: 'image/jpeg' });
+      const snapshot: LibraryDocumentRef = { ...linkedRef, source: { kind: 'snapshot', tileDocumentId: 'saved-head' } };
+      const settings = { ...DEFAULT_BATCH_EXPORT_SETTINGS, longEdgePreset: preset, customLongEdgePx: 1500,
+        quality: 83, background: 'white' } as const;
+      vi.mocked(loadProjectDocumentComposite).mockResolvedValue(pixels);
+      vi.spyOn(encoding, 'decodeBlobToImageData').mockResolvedValue({ width, height, data, colorSpace: 'srgb' });
+      const encode = vi.spyOn(encoding, 'encodePixelsToBlob').mockResolvedValue(new Blob(['jpeg']));
+
+      for (const ref of [snapshot, linkedRef]) {
+        const result = await exportConfiguredProjectPhotoDetailed(ref, 'export.jpg', settings, async () => source);
+        expect(result).toMatchObject({ file: { name: 'export.jpg', type: 'image/jpeg' }, width: output[0], height: output[1] });
+        expect(encode.mock.lastCall).toEqual([pixels, {
+          format: 'jpeg', quality: 0.83, matte: [255, 255, 255], flattenAlpha: true,
+          ...(resize === undefined ? {} : { resize: { mode: 'long-edge', value: resize } }),
+          ...(padToSquare === undefined ? {} : { padToSquare }),
+        }, true]);
+        expect(encode.mock.lastCall?.[0].data.buffer).toBe(data.buffer);
+        expect(await result?.file.text()).toBe('jpeg');
+      }
+      expect(encode).toHaveBeenCalledTimes(2);
+    },
+  );
 
   it('applies an explicit opaque background even on full-size PNG originals', async () => {
     const rgba = new Uint8Array([220, 20, 30, 0, 12, 34, 56, 255]);

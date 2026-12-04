@@ -1,5 +1,4 @@
 import { decodeBlobToImageData, encodePixelsToBlob, exportMimeType, type EncodeOptions, type PixelBuffer } from '@/lib/export/encode';
-import { exportResizeDimensions } from '@/lib/export/exportOptions';
 import { MAX_IMAGE_DATA_DIMENSION } from '@/lib/dimensions';
 import { PNG_SIGNATURE } from '@/lib/image/encodedDimensions';
 import { inspectPlainPngBytes } from '@/lib/image/plainPng';
@@ -11,6 +10,7 @@ import {
 import { loadProjectDocumentComposite } from '@/lib/library/projectDocuments';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { projectExportOriginalHandle, readProjectExportOriginal } from '@/ui/projects/projectEditExport';
+import { plannedBatchExportOutput } from './batchExportDimensions';
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 
 async function decodeProjectPhoto(
@@ -78,8 +78,6 @@ export async function exportConfiguredProjectPhotoDetailed(
   current: ProjectExportFence = () => true,
 ): Promise<DetailedConfiguredExportPhoto | null> {
   if (!await current()) return null;
-  const targetLongEdge = resolveBatchExportLongEdgePx(settings);
-  const squareEdge = settings.longEdgePreset === 'square' ? targetLongEdge : null;
   const original = settings.sourceChoice === 'originals' ? projectExportOriginalHandle(ref) : undefined;
   const matte: EncodeOptions['matte'] = settings.background === 'black' ? [0, 0, 0]
     : settings.background === 'white' ? [255, 255, 255] : undefined;
@@ -95,7 +93,7 @@ export async function exportConfiguredProjectPhotoDetailed(
     const signature = new Uint8Array(await sourceFile.slice(0, PNG_SIGNATURE.length).arrayBuffer());
     if (!await current()) return null;
     const png = PNG_SIGNATURE.every((byte, index) => signature[index] === byte);
-    const allowPngCopy = targetLongEdge === null && settings.format === 'png' && !matte;
+    const allowPngCopy = resolveBatchExportLongEdgePx(settings) === null && settings.format === 'png' && !matte;
     const decoded = await decodeProjectPhoto(sourceFile, signature, png, allowPngCopy).catch((error: unknown) => {
       const detail = error instanceof Error ? error.message : '';
       throw new Error(COPY.couldNotDecode(detail), { cause: error });
@@ -113,19 +111,13 @@ export async function exportConfiguredProjectPhotoDetailed(
 
   if (!pixels || !await current()) return null;
 
-  // Let the encoder resample both sources with the same linear-light filter as editor export.
-  const resize: EncodeOptions['resize'] =
-    targetLongEdge !== null && Math.max(pixels.width, pixels.height) > targetLongEdge
-      ? { mode: 'long-edge', value: targetLongEdge }
-      : undefined;
-  const { width, height } = squareEdge !== null ? { width: squareEdge, height: squareEdge }
-    : resize ? exportResizeDimensions(pixels.width, pixels.height, resize) : pixels;
+  const { resize, padToSquare, width, height } = plannedBatchExportOutput(pixels.width, pixels.height, settings);
   const encoded = await encodePixelsToBlob(
     pixels,
     {
       format: settings.format,
       ...(resize ? { resize } : {}),
-      ...(squareEdge !== null ? { padToSquare: squareEdge } : {}),
+      ...(padToSquare === undefined ? {} : { padToSquare }),
       ...(settings.format === 'png' ? {} : { quality: settings.quality / 100 }),
       ...(matte ? { matte, flattenAlpha: true } : {}),
     },
