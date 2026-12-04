@@ -1,0 +1,3 @@
+
+> gimpshop-web@0.0.0 typecheck
+> tsc -b tsconfig.app.json && tsc --noEmit -p tsconfig.tests.automation.json && tsc --noEmit -p tsconfig.tests.app.json

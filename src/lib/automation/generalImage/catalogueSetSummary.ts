@@ -159,7 +159,7 @@ function measureForegroundOnBackdrop(
 }
 
 /** Reads the unmasked corner patches so a new logo cannot hide old ink underneath it. */
-function measureCornerMarkResidual(raster: Raster, expectedBg: Rgb): number {
+export function measureCornerMarkResidual(raster: Raster, expectedBg: Rgb): number {
   const { width, height, data } = raster;
   // Measure corner residual energy in the outer 7% corner patches (where corner badges sit outside centered products).
   const cw = Math.max(4, Math.floor(width * 0.07));

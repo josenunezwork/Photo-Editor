@@ -43,6 +43,17 @@ async function setup() {
   return { root, input, out, source, bytes, jobs: 1, execute: executeMethodWork, method: await localMethodFixture() };
 }
 
+it('binds catalogue release to resume and passes the policy to the worker', async () => {
+  const fixture = await setup();
+  const execute = vi.fn(executeMethodWork);
+  const options = { ...fixture, catalogueRelease: true, execute };
+  const result = await runMethodFiles(options);
+  expect(execute).toHaveBeenCalledOnce();
+  expect(execute.mock.calls[0]?.[0].catalogueRelease).toBe(true);
+  expect(await runMethodFiles({ ...options, resume: true })).toEqual(result);
+  await expect(runMethodFiles({ ...options, catalogueRelease: false, resume: true })).rejects.toThrow('The look, settings or prepared inputs changed');
+});
+
 it('runs only an explicitly approved baseline and binds it to resumable saved-look output', async () => {
   const fixture = await setup();
   const options = { ...fixture, baseline: 0.85, brandMarks: 'off' as const };

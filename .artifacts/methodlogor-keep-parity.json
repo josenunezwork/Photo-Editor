@@ -1,0 +1,27 @@
+{
+  "baseline": "1cfe31f99",
+  "candidate": "d75c473ee",
+  "pngByteIdentical": true,
+  "identicalArchiveEntries": [
+    "layers/result.png",
+    "layers/source.png",
+    "masks/source.png",
+    "manifest.json"
+  ],
+  "changedMetadataFields": [
+    "method.json.artifact.checks[0].digest",
+    "method.json.artifact.checks[1].digest",
+    "method.json.artifact.checks[2].digest",
+    "method.json.artifact.checks[3].digest",
+    "method.json.artifact.checks[4].digest",
+    "method.json.artifact.checks[5].digest",
+    "method.json.artifact.helpers[0].digest",
+    "method.json.artifact.helpers[1].digest",
+    "method.json.artifact.helpers[2].digest",
+    "method.json.artifact.helpers[3].digest",
+    "method-receipt.json.catalogDigest",
+    "method-receipt.json.methodDigest",
+    "method-receipt.json.planDigest"
+  ],
+  "unexpectedChanges": []
+}

@@ -2,9 +2,11 @@ import { fork } from 'node:child_process';
 import { availableParallelism, freemem } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { INTERNAL_METHOD_ERROR, type LocalMethodParameters } from '@/lib/automation/generalImage/methodInvocation';
-import { downscaleForBrandMarkLearning, type BrandMarkRaster, type BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
+import { buildLocalMethodMarkEvidence, downscaleForBrandMarkLearning, type BrandMarkRaster, type BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
 import { downsampleCapabilitySetTile, openMethodCapabilitySessions } from '@/lib/automation/generalImage/methodCapabilitySessions';
-import type { LocalMethodCapabilitySessionHandle } from '@/lib/automation/generalImage/methodLocalRunner';
+import type { LocalMethodCandidate, LocalMethodCapabilitySessionHandle } from '@/lib/automation/generalImage/methodLocalRunner';
+import { validateLocalMethodMarkEvidence } from '@/lib/automation/generalImage/methodLocalSubject';
+import { sha256Bytes } from '@/lib/automation/core/digest';
 import type { RoleProgram } from '@/lib/automation/generalImage/roleProgramTypes';
 import type { CataloguePlacedMarkMeasurement } from '@/lib/automation/generalImage/catalogueSetSummary';
 import type { LayerProgram } from '@/lib/automation/generalImage/layerProgramTypes';
@@ -16,6 +18,7 @@ import { assertMethodSubjectAdmission, methodSubjectAdmission, MethodSubjectAdmi
 import { decodeSourceSrgb, startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
 
 interface MethodWorkContext {
+  readonly catalogueRelease?: boolean;
   readonly method: unknown;
   readonly captionMethod?: unknown;
   readonly roleProgram?: RoleProgram;
@@ -33,9 +36,44 @@ export interface MethodPhoto {
 }
 export interface MethodWork extends MethodWorkContext, MethodPhoto {}
 
+export interface CatalogueLogoReceipt {
+  readonly status: 'kept-unsafe' | 'kept-no-mark' | 'kept-not-native' | 'retry-held';
+  readonly refusal: string;
+  readonly removalCornerResidual?: number;
+  readonly scale?: number;
+  readonly sameCornerAndInset?: boolean;
+  readonly inkMismatches?: number;
+}
+
+async function catalogueLogoReceipt(candidate: LocalMethodCandidate, markSet: BrandMarkSet | undefined,
+  refusal: string): Promise<CatalogueLogoReceipt> {
+  const { source, logo, preview } = candidate;
+  const digest = await sha256Bytes(source.rgba);
+  const evidence = await buildLocalMethodMarkEvidence(source, markSet, digest);
+  const validated = validateLocalMethodMarkEvidence(source, digest, evidence);
+  const mark = validated.ok ? validated.mark : null;
+  if (!mark) return { status: 'kept-no-mark', refusal };
+  const scale = logo ? logo.width / mark.box.width : 0;
+  const expectedX = mark.corner.endsWith('right') ? candidate.width - source.width + mark.box.x : mark.box.x;
+  const expectedY = mark.corner.startsWith('bottom') ? candidate.height - source.height + mark.box.y : mark.box.y;
+  const sameCornerAndInset = !!logo && logo.box.x === expectedX && logo.box.y === expectedY;
+  let inkMismatches = 0;
+  for (let y = 0; y < mark.box.height; y++) for (let x = 0; x < mark.box.width; x++) {
+    if (!mark.ink[y * mark.box.width + x]) continue;
+    const sx = mark.box.x + x, sy = mark.box.y + y;
+    const dx = expectedX + x, dy = expectedY + y;
+    if (dx < 0 || dy < 0 || dx >= preview.width || dy >= preview.height) { inkMismatches++; continue; }
+    const before = (sy * source.width + sx) * 4, after = (dy * preview.width + dx) * 4;
+    if ([0, 1, 2, 3].some(c => source.rgba[before + c] !== preview.rgba[after + c])) inkMismatches++;
+  }
+  const native = !!logo && scale === 1 && logo.height === mark.box.height && sameCornerAndInset && inkMismatches === 0;
+  return { status: native ? 'kept-unsafe' : 'kept-not-native', refusal, scale, sameCornerAndInset, inkMismatches };
+}
+
 async function executeMethodWorkInner(work: MethodWork, colorDecoder?: () => Promise<BrowserColorDecoder>,
   subjectSupport?: () => Promise<CatalogueSubjectSupport>,
-  capabilitySessions?: () => Promise<ReadonlyMap<string, LocalMethodCapabilitySessionHandle> | undefined>) {
+  capabilitySessions?: () => Promise<ReadonlyMap<string, LocalMethodCapabilitySessionHandle> | undefined>,
+  logoRetry?: { readonly refusal: string; readonly removalCornerResidual?: number }) {
   const { matteDirectory: _matteDirectory, ...input } = work;
   const subject = subjectSupport ? await subjectSupport() : undefined;
   const sessions = capabilitySessions ? await capabilitySessions() : undefined;
@@ -48,6 +86,13 @@ async function executeMethodWorkInner(work: MethodWork, colorDecoder?: () => Pro
     ...(sessions ? { capabilitySessions: sessions } : {}),
   });
   const candidate = result.status === 'checks-passed' ? result.candidate : 'draft' in result ? result.draft : undefined;
+  const catalogueLogo: CatalogueLogoReceipt | undefined = logoRetry
+    ? { ...logoRetry, ...(candidate && result.status === 'checks-passed'
+      ? await catalogueLogoReceipt(candidate, work.markSet, logoRetry.refusal) : { status: 'retry-held' as const }) }
+    : undefined;
+  const heldLogo = catalogueLogo?.status === 'kept-not-native';
+  const receipt = { ...result.receipt, ...(catalogueLogo ? { catalogueLogo } : {}),
+    ...(heldLogo ? { failures: ['logo-kept-not-native'] } : {}) };
   const { framingFallback } = result;
   const method = framingFallback?.method ?? work.method as Parameters<typeof encodeLocalMethodOutputs>[1];
   const keptOwnSize = !!candidate && 'derived' in result.receipt && result.receipt.derived?.marginAdjusted === true;
@@ -55,9 +100,9 @@ async function executeMethodWorkInner(work: MethodWork, colorDecoder?: () => Pro
   const outputFill = (keptOwnSize || framingFallback?.kind === 'keep-size') && candidate && box
     ? Math.max((box.right - box.left) / candidate.width, (box.bottom - box.top) / candidate.height)
     : undefined;
-  return { status: result.status, receipt: result.receipt,
+  return { status: heldLogo ? 'needs-check' as const : result.status, receipt,
     ...(result.holdReason ? { holdReason: result.holdReason } : {}),
-    outputs: candidate && 'methodDigest' in result.receipt ? await encodeLocalMethodOutputs(candidate, method, result.receipt) : [],
+    outputs: candidate && 'methodDigest' in receipt ? await encodeLocalMethodOutputs(candidate, method, receipt) : [],
     ...(work.captureProgram && candidate && capturedProgram ? { captured: { ...capturedProgram, source: candidate.source, subjectMask: candidate.mask,
       raster: { width: candidate.preview.width, height: candidate.preview.height, data: candidate.preview.rgba },
       scale: candidate.transform.scale } } : {}),
@@ -68,16 +113,37 @@ async function executeMethodWorkInner(work: MethodWork, colorDecoder?: () => Pro
 export async function executeMethodWork(work: MethodWork, colorDecoder?: () => Promise<BrowserColorDecoder>,
   subjectSupport?: () => Promise<CatalogueSubjectSupport>,
   capabilitySessions?: () => Promise<ReadonlyMap<string, LocalMethodCapabilitySessionHandle> | undefined>) {
-  const result = await executeMethodWorkInner(work, colorDecoder, subjectSupport, capabilitySessions);
+  let result = await executeMethodWorkInner(work, colorDecoder, subjectSupport, capabilitySessions);
+  const requested = parseStoredGeneralImageMethodDefinition(work.method);
+  const releaseEnabled = work.catalogueRelease && requested?.schema === 'general-image-method-v6'
+    && requested.artifact.logos?.policy === 'remove';
+  let effectiveWork = work;
   if (work.captionMethod && result.status === 'needs-check' && result.receipt.failures.length === 1
     && result.receipt.failures[0] === 'margin-text') {
     const { captionMethod, roleProgram: _roleProgram, ...original } = work;
     // Recompile the caption Look so the exported editable method and its pixel operations agree.
     const retry = await executeMethodWorkInner({ ...original, method: captionMethod }, colorDecoder, subjectSupport, capabilitySessions);
     if (retry.status === 'checks-passed' && 'derived' in retry.receipt && retry.receipt.derived?.marginTextLeftOut) return retry;
+    if (releaseEnabled && retry.status === 'needs-check' && retry.receipt.failures.length === 1
+      && LOGO_RELEASE_REFUSALS.has(retry.receipt.failures[0]!)) {
+      effectiveWork = { ...original, method: captionMethod };
+      result = retry;
+    }
+  }
+  const method = parseStoredGeneralImageMethodDefinition(effectiveWork.method);
+  const refusal = result.receipt.failures.length === 1 ? result.receipt.failures[0]! : '';
+  if (releaseEnabled && result.status === 'needs-check' && LOGO_RELEASE_REFUSALS.has(refusal)
+    && method?.schema === 'general-image-method-v6' && method.artifact.logos?.policy === 'remove') {
+    // Recompile from original bytes; a failed removal or caption attempt is never an input image.
+    const { roleProgram: _roleProgram, ...original } = effectiveWork;
+    return executeMethodWorkInner({ ...original, method: { ...method,
+      artifact: { ...method.artifact, logos: { policy: 'keep' } } } }, colorDecoder, subjectSupport, capabilitySessions,
+    { refusal, ...('logoRemoval' in result.receipt && result.receipt.logoRemoval
+      ? { removalCornerResidual: result.receipt.logoRemoval.cornerResidual } : {}) });
   }
   return result;
 }
+const LOGO_RELEASE_REFUSALS = new Set(['mark-overlap', 'mark-not-on-plain-background', 'logo-uncertain', 'logo-residual']);
 export type MethodWorkResult = Awaited<ReturnType<typeof executeMethodWork>>;
 
 export interface MethodSetPhoto {

@@ -21,7 +21,7 @@ available commands and the linked pipeline document before constructing inputs.
 ${cataloguePrepare
     ? `For a catalogue release, follow docs/manual/catalogue.md. Start with
 npm run catalogue:prepare -- --help. Run Prepare first and use its approved
-outputs. Then run Method with the keep-logo policy on the exact original
+outputs. Then create a Method Look with --remove-logo and run it with --catalogue-release on the exact original
 paths held by Prepare, using --sources @FILE.json. Report the remaining holds
 for review and count each photo once at the route that releases it.`
     : 'This checkout has no catalogue:prepare npm script. Use the shipped pipelines below; do not invent that command.'}

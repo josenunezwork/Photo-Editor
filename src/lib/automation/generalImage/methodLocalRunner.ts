@@ -33,7 +33,7 @@ import {
 import type { CapabilityDefinition, CapabilitySelfTest, CapabilityValidatedResult } from './capability/capabilityProtocol';
 import type { CapabilitySandboxFactory, CapabilitySandboxSession } from './capability/capabilityProof';
 import type { RoleProgram } from './roleProgramTypes';
-import type { CataloguePlacedMarkMeasurement } from './catalogueSetSummary';
+import { measureCornerMarkResidual, type CataloguePlacedMarkMeasurement } from './catalogueSetSummary';
 import type { LayerProgram, PartAtlas, Raster as ProgramRaster, RgbCrop } from './layerProgramTypes';
 import {
   buildLocalMethodMarkEvidence, LOCAL_METHOD_LOGO_CONTRAST_FLOOR, measureReplacementLogoVisibility,
@@ -199,6 +199,7 @@ export const LOCAL_METHOD_REVIEW_EDGE = 640;
 export const LOCAL_METHOD_DEFERRED_CHECK = 'full-size-check-at-keep';
 
 export interface LocalMethodDeferredRaster {
+  readonly removedMarkCorner?: ValidatedLocalMethodMark['corner'];
   readonly cleanedRgba?: Uint8Array;
   readonly margin: number;
   readonly clippedEdges?: ReturnType<typeof localMethodClippedEdges>;
@@ -296,6 +297,7 @@ export interface LocalMethodFailedCapability {
   readonly expectedMax?: readonly number[];
 }
 export interface LocalMethodReceipt {
+  readonly logoRemoval?: { readonly cornerResidual: number };
   readonly methodDigest: string | null;
   readonly invocationDigest: string | null;
   readonly catalogDigest: string | null;
@@ -748,6 +750,35 @@ type Raster = Pick<ReturnType<typeof frameSubjectOnBackground>, 'width' | 'heigh
   & { readonly addedShadowAlpha?: Uint8Array | null };
 type RasterInspection = ReturnType<typeof inspectLocalMethodRaster>;
 
+export function projectedLocalMethodMarkCorner(box: Rect, transform: LayoutTransform, target: Size): ValidatedLocalMethodMark['corner'] {
+  const x = (box.x + box.width / 2) * transform.scale + transform.translateX;
+  const y = (box.y + box.height / 2) * transform.scale + transform.translateY;
+  return `${y < target.height / 2 ? 'top' : 'bottom'}-${x < target.width / 2 ? 'left' : 'right'}`;
+}
+
+/** Inspect only the removed corner; rendered product and shadow coverage cannot be leftover logo ink. */
+export function measureLocalMethodCornerResidual(raster: Raster, background: readonly [number, number, number],
+  corner: ValidatedLocalMethodMark['corner']): number {
+  const width = Math.min(raster.width, Math.max(4, Math.floor(raster.width * 0.07)));
+  const height = Math.min(raster.height, Math.max(4, Math.floor(raster.height * 0.07)));
+  const x0 = corner.endsWith('right') ? raster.width - width : 0;
+  const y0 = corner.startsWith('bottom') ? raster.height - height : 0;
+  const data = raster.rgba.slice();
+  // The metric selects its own 7% patches. Cropping first would sample 7% of 7% and miss interior residue.
+  for (const cy of [0, raster.height - height]) for (const cx of [0, raster.width - width]) {
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const index = (cy + y) * raster.width + cx + x;
+      const selected = cx === x0 && cy === y0;
+      const covered = raster.alpha[index]! > 0 || raster.shadowFootprint?.[index] || raster.addedShadowAlpha?.[index];
+      if (!selected || covered) {
+        for (let c = 0; c < 3; c++) data[index * 4 + c] = background[c]!;
+        data[index * 4 + 3] = 255;
+      }
+    }
+  }
+  return measureCornerMarkResidual({ width: raster.width, height: raster.height, data }, background);
+}
+
 function measureLocalMethodRaster<T>(name: string, run: () => T): T {
   if (!import.meta.env.DEV) return run();
   const start = performance.now();
@@ -1016,8 +1047,15 @@ export async function finishLocalMethodReview(candidate: LocalMethodCandidate, r
   const refractiveTrimap = receipt.subject?.route === STUDIO_GLASS_SUBJECT_ROUTE;
   const toneLuts = localMethodToneLuts(receipt.derived.operations);
   const rendered = renderLocalMethodFrame(full, cleanSource, sweep, toneLuts, refractiveTrimap);
-  const inspection = inspectLocalMethodRaster(rendered, deferredRaster, full);
   const { outputPixelDigest: _reviewDigest, replacementLogoVisibility: _reviewVisibility, ...baseReceipt } = receipt;
+  const cornerResidual = deferredRaster.removedMarkCorner
+    ? measureLocalMethodCornerResidual(rendered, background, deferredRaster.removedMarkCorner) : undefined;
+  if (cornerResidual !== undefined && cornerResidual > 0.015) {
+    return { status: 'needs-check', receipt: { ...baseReceipt, logoRemoval: { cornerResidual }, failures: ['logo-residual'],
+      checks: checks.map(check => ({ metric: check.metric, required: check.required, status: 'unavailable',
+        value: null, reason: 'logo-residual' })) } };
+  }
+  const inspection = inspectLocalMethodRaster(rendered, deferredRaster, full);
   if (inspection.failure) {
     return { status: 'needs-check', receipt: { ...baseReceipt, failures: [inspection.failure],
       checks: checks.map(check => ({ metric: check.metric, required: check.required, status: 'unavailable',
@@ -1027,7 +1065,8 @@ export async function finishLocalMethodReview(candidate: LocalMethodCandidate, r
   const finishedChecks = checks.map((check, index) => isLocalMethodRasterCheck(check.metric)
     ? readLocalMethodCheck(check, inspection.values, numeric, refractiveTrimap) : receipt.checks[index]!);
   const failures = localMethodRasterFailures(finishedChecks, refractiveTrimap, inspection);
-  const finishedReceipt = { ...baseReceipt, checks: finishedChecks, failures };
+  const finishedReceipt = { ...baseReceipt, checks: finishedChecks, failures,
+    ...(cornerResidual !== undefined ? { logoRemoval: { cornerResidual } } : {}) };
   if (failures.length) return { status: 'needs-check', receipt: finishedReceipt };
   compositeLocalContactShadow(rendered, background);
   const rgba = full.logo ? compositeLogoOverPreview(rendered.rgba, rendered.width, full.logo) : rendered.rgba;
@@ -1727,6 +1766,8 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     // A full band that overlaps the mark's rectangle needs a positive outline proof before rasterization.
     if (rectangularMarkOverlap && !logoClearance) return refuse('mark-overlap');
     const rasterPlan: LocalMethodDeferredRaster = {
+      ...(logosPolicy === 'remove' && verifiedPlainMark
+        ? { removedMarkCorner: projectedLocalMethodMarkCorner(verifiedPlainMark.box, preflight.transform, target) } : {}),
       ...(cleanedPixels ? { cleanedRgba: cleanedPixels } : {}),
       margin, requiresSubject, maxMainPieces,
       ...(clippedEdges ? { clippedEdges } : {}),
@@ -1747,6 +1788,11 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       fill: { rgb: background, hex: target.background, label: 'Local method', transparent: false, frameSubject: true, margin, shadow: shadow === 'add' ? 'none' : shadow },
       hasFace: false, sourceBorderContact: subject?.borderContact ?? 0, matteConfidence: 'high', sweep, toneLuts,
       targetSize: target, transform: preflight.transform, filterStudioShadowStrokes: true, includeResampledSource: false });
+    if (rasterPlan.removedMarkCorner) {
+      const cornerResidual = measureLocalMethodCornerResidual(raster, background, rasterPlan.removedMarkCorner);
+      receipt = { ...receipt, logoRemoval: { cornerResidual } };
+      if (cornerResidual > 0.015) return refuse('logo-residual');
+    }
     const inspection = programResult?.inspection ?? (deferred ? null : inspectLocalMethodRaster(raster, rasterPlan, preflight));
     if (inspection?.failure) return refuse(inspection.failure);
 

@@ -1,0 +1,28 @@
+[vitest] Using original forks: isolated threads require a qualified serial CLI run.
+
+ RUN  v3.2.7 /Users/josenunez/.gimpshop-worktrees/cx-methodlogo
+
+ ❯ scripts/catalogue/methodLogoRelease.test.ts (2 tests | 1 failed | 1 skipped) 218ms
+   × executes the original-pixel exclusion guard for catalogue removal 218ms
+     → expected "applyCapabilityExclusionMask" to be called once, but got 0 times
+   ↓ explicit keep bypasses catalogue removal and reproduces the current raster
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  scripts/catalogue/methodLogoRelease.test.ts > executes the original-pixel exclusion guard for catalogue removal
+AssertionError: expected "applyCapabilityExclusionMask" to be called once, but got 0 times
+ ❯ scripts/catalogue/methodLogoRelease.test.ts:40:17
+     38|   const result = await prepareCatalogueMethod({ ...input, ...{ catalog…
+     39|   expect(result.status).toBe('checks-passed');
+     40|   expect(guard).toHaveBeenCalledOnce();
+       |                 ^
+     41|   expect(result.receipt).toMatchObject({ catalogueLogo: {
+     42|     status: 'removed', productPixelsChanged: 0, outsidePixelsChanged: …
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 1 skipped (2)
+   Start at  15:27:02
+   Duration  1.88s (transform 1.08s, setup 12ms, collect 1.42s, tests 218ms, environment 0ms, prepare 27ms)

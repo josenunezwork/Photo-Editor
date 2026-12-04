@@ -5,7 +5,7 @@ staged output images, a listing manifest and an exception ledger. It runs unatte
 device, makes zero provider requests and spends zero provider money. It never follows listing URLs,
 scrapes links, downloads a model, changes an editor document, or publishes to a shop.
 
-The default release route starts with Prepare, runs Method with the keep-logo policy on the
+The default release route starts with Prepare, runs Method with logo removal on the
 originals Prepare held, and reports the remaining holds for a person. Use `catalogue:fix` for a
 separately requested correction job. [ADR 0187](../adr/0187-catalogue-prepare-then-method.md)
 records the decision.
@@ -103,22 +103,25 @@ JS
 ```
 
 If the list is empty, skip Method and report the Prepare results. Otherwise use an ordinary
-on-device Saved Look with `artifact.logos.policy` set to `"keep"`. For the quickstart above, the
+on-device Saved Look with `artifact.logos.policy` set to `"remove"`. For the quickstart above, the
 following creates a new Look with matching size, background, margin and shadow. Method's output
 is a PNG and an editable project for each written photo.
 
 ```sh
-npm --silent run method -- create --file "$BATCH_WORK/keep-logo.look.json" \
-  --name "Catalogue fallback" --size 2000x2000 --background "#ffffff" --margin 0.075 --shadow keep
+npm --silent run method -- create --file "$BATCH_WORK/remove-logo.look.json" \
+  --name "Catalogue fallback" --size 2000x2000 --background "#ffffff" --margin 0.075 --shadow keep --remove-logo
 
-npm --silent run method -- run --method "$BATCH_WORK/keep-logo.look.json" \
+npm --silent run method -- run --method "$BATCH_WORK/remove-logo.look.json" \
   --in "$PHOTO_INPUT" --out "$BATCH_WORK/method" \
-  --sources "@$BATCH_WORK/prepare-held-sources.json" --json \
+  --sources "@$BATCH_WORK/prepare-held-sources.json" --catalogue-release --json \
   > "$BATCH_WORK/method-summary.json" 2> "$BATCH_WORK/method-progress.log"
 ```
 
-For a different presentation, use its approved settings with a keep-logo Look. Creating a Look
-without `--remove-logo` or `--replace-logo` uses the keep policy. The JSON list is limited to
+For a different presentation, use its approved settings with a remove-logo Look.
+`--catalogue-release` retries a structured unsafe-removal refusal once with the original photo
+and the keep policy. A verified logo is admitted only at native size, in the same corner and
+inset, with unchanged ink; otherwise the row is held as `logo-kept-not-native`. A photo with no
+verified mark uses the ordinary keep result. Explicit keep Looks retain their existing behaviour. The JSON list is limited to
 1 MB and contains paths relative to `--in`. Use regular original files. For larger sets, use
 disjoint source lists and separate Method output directories. See the [Saved Look CLI guide](saved-look-cli.md)
 for model availability and how to reuse an existing brand-mark file when a subset is too small

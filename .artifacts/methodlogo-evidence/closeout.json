@@ -1,0 +1,32 @@
+{
+  "sourcesRehashed": 142,
+  "stagedCopiesRehashed": 142,
+  "mismatches": [],
+  "providerRequests": 0,
+  "providerSpendUsd": 0,
+  "paidJobs": 0,
+  "productFilesChanged": 0,
+  "fullReleaseReplayRun": false,
+  "acceptedWorse": "not measured",
+  "outsideProductWrites": "not measured",
+  "damagedProductDetails": "not measured",
+  "applicationTypecheckExit": 0,
+  "scriptsTypecheckExit": 0,
+  "savedLookTests": {
+    "passed": 14,
+    "failed": 0
+  },
+  "failingFirst": {
+    "passed": 1,
+    "failed": 1
+  },
+  "isolatedFailingFirst": {
+    "failed": 1,
+    "skipped": 1
+  },
+  "guardCalls": 62,
+  "guardApplied": 18,
+  "guardRefused": 44,
+  "noValidatedMark": 15,
+  "guardInputMutations": 0
+}

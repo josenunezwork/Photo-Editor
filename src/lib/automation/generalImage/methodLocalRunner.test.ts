@@ -4532,3 +4532,40 @@ describe('per-foot Look contact', () => {
     expect(beneath).toBeGreaterThan(0);
   });
 });
+
+it('excludes only rendered product and shadow coverage in the removed corner', async () => {
+  const { measureLocalMethodCornerResidual } = await import('./methodLocalRunner');
+  const width = 240, height = 240;
+  const rgba = new Uint8Array(width * height * 4).fill(255);
+  const alpha = new Float32Array(width * height);
+  const shadowFootprint = new Uint8Array(width * height);
+  for (let y = height - 4; y < height; y++) for (let x = 0; x < width; x++) {
+    rgba.set([220, 220, 220, 255], (y * width + x) * 4);
+    if (x > width - 3) alpha[y * width + x] = 0.01;
+    else shadowFootprint[y * width + x] = 1;
+  }
+  const raster = { width, height, rgba, alpha, shadowFootprint };
+  expect(measureLocalMethodCornerResidual(raster, [255, 255, 255], 'bottom-right')).toBe(0);
+  expect(measureLocalMethodCornerResidual({ ...raster, alpha: new Float32Array(width * height),
+    shadowFootprint: new Uint8Array(width * height) }, [255, 255, 255], 'top-right')).toBe(0);
+  expect(measureLocalMethodCornerResidual({ ...raster, alpha: new Float32Array(width * height),
+    shadowFootprint: new Uint8Array(width * height) }, [255, 255, 255], 'bottom-right')).toBeGreaterThan(0.015);
+});
+
+it('measures the whole selected 7% patch, including residue away from its edges', async () => {
+  const { measureLocalMethodCornerResidual } = await import('./methodLocalRunner');
+  const width = 1000, height = 1000, rgba = new Uint8Array(width * height * 4).fill(255);
+  const raster = { width, height, rgba, alpha: new Float32Array(width * height) };
+  for (let y = 960; y < 970; y++) for (let x = 960; x < 970; x++) rgba.set([232, 232, 232, 255], (y * width + x) * 4);
+  expect(measureLocalMethodCornerResidual(raster, [255, 255, 255], 'bottom-right')).toBe(0.0204);
+  expect(measureLocalMethodCornerResidual(raster, [255, 255, 255], 'bottom-left')).toBe(0);
+});
+
+it('selects the removed mark corner in output coordinates after asymmetric translation', async () => {
+  const { projectedLocalMethodMarkCorner } = await import('./methodLocalRunner');
+  const source = await whiteMethod();
+  const result = await runLocalMethod(source, studioProductWithCornerMark({ withMark: false }));
+  if (result.status !== 'checks-passed') throw new Error(result.receipt.failures.join(', '));
+  const transform = { ...result.candidate.transform, scale: 0.1, translateX: 900, translateY: 900 };
+  expect(projectedLocalMethodMarkCorner({ x: 0, y: 0, width: 50, height: 20 }, transform, { width: 1000, height: 1000 })).toBe('bottom-right');
+});

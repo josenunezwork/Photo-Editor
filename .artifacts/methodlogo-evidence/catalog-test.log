@@ -1,0 +1,10 @@
+[vitest] Using original forks: isolated threads require a qualified serial CLI run.
+
+ RUN  v3.2.7 /Users/josenunez/.gimpshop-worktrees/cx-methodlogo
+
+ ✓ src/lib/automation/generalImage/methodLocalCatalog.test.ts (14 tests) 14ms
+
+ Test Files  1 passed (1)
+      Tests  14 passed (14)
+   Start at  15:27:13
+   Duration  275ms (transform 34ms, setup 12ms, collect 32ms, tests 14ms, environment 0ms, prepare 29ms)
