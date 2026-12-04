@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "7ed1fee780babc07d664bc0cf254cd5cac8b2f1b",
-  "editorRevision": "7ed1fee780babc07d664bc0cf254cd5cac8b2f1b",
+  "qualifiedBase": "8811829925a19ffb624aa703875b77ca479125ed",
+  "editorRevision": "8811829925a19ffb624aa703875b77ca479125ed",
   "files": [
     {
       "path": "index.html",
@@ -12396,8 +12396,8 @@
     },
     {
       "path": "src/ui/automation/jobs/automationJobsCopy.ts",
-      "sha256": "b0e0f0348e55bfcc87ddd31da4a3c49b97b80d8ad1e558c0112103ea7aab022f",
-      "bytes": 5428
+      "sha256": "ef1f3e4b60ffe7bca08cdbdbcc5797dd7f366975025ce462ccb01eb67f20a7c6",
+      "bytes": 5636
     },
     {
       "path": "src/ui/automation/jobs/automationJobsHealth.ts",
