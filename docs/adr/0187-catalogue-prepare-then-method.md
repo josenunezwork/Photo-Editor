@@ -4,6 +4,8 @@ Status — Accepted. Decided by the planning session under the owner's delegatio
 following the verified recommendation in `b2-ranked.md` under “Owner decisions and recommendations,”
 item 1.
 
+Amended by [ADR 0191](0191-catalogue-method-removes-corner-logos.md) for the Method logo policy.
+
 ## Decision
 
 Use the composite from [ADR 0186](0186-catalogue-corner-vendor-logo-policy.md) for the default catalogue
@@ -12,8 +14,9 @@ batch.
 1. Run `catalogue:prepare` first. It releases approved photos after removing corner vendor logos
    where the checks in [ADR 0183](0183-prepare-clean-plain-corner-vendor-marks.md) permit removal.
    The owner confirmed removal in ADR 0186.
-2. Run Method with `logos: keep` on the original files for the rows Prepare holds. A remaining
-   logo must satisfy ADR 0186's downstream checks and scoring for native size and corner position.
+2. Create a `logos: remove` Look with `--remove-logo` and run Method with `--catalogue-release`
+   on the exact originals held in Prepare's completed manifest. Flag any verified native logo
+   fallback and score it under ADR 0186.
 3. Leave photos held by both routes for a person to review. `catalogue:fix` remains available as
    an optional side route.
 

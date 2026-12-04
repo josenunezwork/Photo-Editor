@@ -17,8 +17,10 @@ describe('headless coding-agent kit', () => {
   it('sends the catalogue agent through Prepare, held-source Method and review in order', () => {
     const rules = headlessRules(true);
     expect(rules).toContain('follow docs/manual/catalogue.md');
-    expect(rules).toMatch(/Run Prepare first[\s\S]*Then run Method with the keep-logo policy/);
-    expect(rules).toMatch(/paths held by Prepare, using --sources @FILE\.json\. Report the remaining holds/);
+    expect(rules).toMatch(/Run Prepare first[\s\S]*--remove-logo \(logos: remove\)[\s\S]*--catalogue-release/);
+    expect(rules).toMatch(/exact original paths held in Prepare's\s+manifest, using --sources @FILE\.json/);
+    expect(rules).toMatch(/retries once from the original with the keep policy[\s\S]*native size with the original corner, inset and ink/);
+    expect(rules).toMatch(/Flag those releases separately as “logo kept: removal unsafe\.” Report the\s+remaining holds/);
     expect(rules).toContain('- Optional catalogue correction');
     expect(headlessRules(false)).not.toContain('--sources @FILE.json');
   });

@@ -196,5 +196,5 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0187 | [Prepare Then Method Is the Catalogue Release Route](0187-catalogue-prepare-then-method.md) |
 | 0188 | [Studio Shadows on Clipped White Floors](0188-studio-shadows-on-clipped-white-floors.md) — draft |
 | 0189 | [Centre Products Above Kept Corner Logos](0189-centre-products-above-kept-corner-logos.md) |
-
 | 0190 | [Remove Recurring Catalogue Margin Captions by Default](0190-catalogue-recurring-margin-captions.md) |
+| 0191 | [Method Removes Corner Vendor Logos on the Catalogue Release Route](0191-catalogue-method-removes-corner-logos.md) |
