@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { Profiler } from 'react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { useLibraryStore } from '@/state/libraryStore';
 import { PROJECT_GRID_COPY } from '@/ui/projects/projectGridCopy';
@@ -10,9 +11,11 @@ import { PRODUCT_FAMILY_COPY as COPY } from './productFamilyCopy';
 import type { ProductShapeSignature } from './productFamilyShapes';
 import { cachedProductShape, scanProjectFamilyShapes } from './projectFamilyScan';
 
+const tileRenders = vi.hoisted(() => ({ count: 0 }));
+
 vi.mock('@/ui/projects/ProjectGridThumbnail', () => ({
   ProjectGridThumbnail: ({ photo }: { photo: LibraryDocumentRef }) => (
-    <span data-testid={`thumb-${photo.id}`} />
+    (tileRenders.count++, <span data-testid={`thumb-${photo.id}`} />)
   ),
 }));
 
@@ -657,4 +660,96 @@ it('shows per-photo look state pills, compact dimensions, and middle-truncated t
   expect(titleButton.textContent).toBe(kept.title);
   expect(titleButton.textContent).toContain('_f2');
   expect(titleButton.getAttribute('title')).toContain(kept.title);
+});
+
+
+describe('famwindow', () => {
+  beforeEach(() => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const pane = this.closest<HTMLElement>('[data-project-detail]');
+      const scroll = pane?.scrollTop ?? 0;
+      const body = this.hasAttribute('data-product-family-body');
+      const tile = this.hasAttribute('data-product-family-tile');
+      const top = body ? 80 - scroll : 0;
+      const width = body ? 1024 : 1120;
+      const height = tile ? 184 : this.hasAttribute('data-project-detail') ? 720 : 40;
+      return { x: 0, y: top, top, left: 0, right: width, bottom: top + height, width, height, toJSON: () => ({}) };
+    });
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(720);
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  function setup(count: number) {
+    const photos = Array.from({ length: count }, (_, index): LibraryDocumentRef => ({
+      ...makePhoto(`w${index}`, `Photo ${index}`),
+      productFamily: { kind: 'family', id: 'window', label: 'Window' },
+    }));
+    let progress = null as Parameters<typeof scanProjectFamilyShapes>[2] | null;
+    let finish = null as ((value: Map<string, null>) => void) | null;
+    vi.mocked(cachedProductShape).mockReturnValue(undefined);
+    vi.mocked(scanProjectFamilyShapes).mockImplementation((_photos, _signal, callback) => {
+      progress = callback;
+      return new Promise(resolve => { finish = resolve; });
+    });
+    const onOrderChange = vi.fn();
+    const onToggleCheckPhoto = vi.fn();
+    const commits: number[] = [];
+    const result = render(<div data-project-detail="true">
+      <Profiler id="window" onRender={() => commits.push(document.querySelectorAll('[data-product-family-tile]').length)}>
+        <ProjectProductFamiliesGrid projectId="proj" photos={photos} selectedIds={new Set()} selectionMode={false}
+          tileSize={{ width: 168, height: 140 }} square={false} working={false} methodsRefusal={null}
+          onActivatePhoto={vi.fn()} onOpenPhoto={vi.fn()} onQuickLookPhoto={vi.fn()} onRenamePhoto={vi.fn()}
+          onMakeFamilyConsistent={vi.fn()} onOrderChange={onOrderChange} onToggleCheckPhoto={onToggleCheckPhoto} />
+      </Profiler>
+    </div>);
+    return { ...result, photos, commits, onOrderChange, onToggleCheckPhoto,
+      update(map: Map<string, null>, done: number) { act(() => progress!(map, done, count)); },
+      async finish(map: Map<string, null>) { await act(async () => finish!(map)); },
+      pane: result.container.firstElementChild as HTMLElement,
+    };
+  }
+
+  for (const count of [300, 1000]) {
+    it(`bounds ${count} tiles and renders over ${Math.ceil(count / 8)} scan updates`, async () => {
+      const fixture = setup(count);
+      fixture.commits.length = 0;
+      tileRenders.count = 0;
+      const times: number[] = [];
+      let map = new Map<string, null>();
+      for (let done = 8; done < count + 8; done += 8) {
+        map = new Map(fixture.photos.slice(0, Math.min(done, count)).map(photo => [photo.id, null]));
+        const start = performance.now();
+        fixture.update(map, Math.min(done, count));
+        times.push(performance.now() - start);
+      }
+      await fixture.finish(map);
+      const renders = tileRenders.count;
+      tileRenders.count = 0;
+      const start = performance.now();
+      act(() => fixture.container.querySelectorAll<HTMLButtonElement>('[data-project-photo-target]')[1]!.focus());
+      const focusMs = performance.now() - start;
+      const ordered = fixture.onOrderChange.mock.calls.at(-1)![0] as LibraryDocumentRef[];
+      console.info('FAMWINDOW_PROBE', JSON.stringify({ count, updates: times.length, maxMounted: Math.max(...fixture.commits),
+        renders, focusRenders: tileRenders.count, focusMs, totalMs: times.reduce((a, b) => a + b, 0),
+        medianMs: [...times].sort((a, b) => a - b)[Math.floor(times.length / 2)], times }));
+      expect(ordered).toEqual(fixture.photos);
+      expect(setDocumentProductFamilyMock).not.toHaveBeenCalled();
+      expect(setDocumentsProductFamilyMock).not.toHaveBeenCalled();
+      expect(Math.max(...fixture.commits)).toBeLessThanOrEqual(80);
+      expect(renders).toBeLessThanOrEqual(80 * (times.length + 1));
+      expect(tileRenders.count).toBeLessThanOrEqual(80);
+    });
+  }
+
+  it('reveals End then Home and passes the full list for a range across absent rows', () => {
+    const fixture = setup(300);
+    const first = fixture.container.querySelector<HTMLButtonElement>('[data-project-photo-target="w0"]')!;
+    act(() => first.focus());
+    fireEvent.keyDown(first, { key: 'End', shiftKey: true });
+    expect((document.activeElement as HTMLElement).dataset.projectPhotoTarget).toBe('w299');
+    expect(fixture.onToggleCheckPhoto).toHaveBeenCalledWith(fixture.photos[299], true, fixture.photos);
+    fireEvent.keyDown(document.activeElement!, { key: 'Home' });
+    expect((document.activeElement as HTMLElement).dataset.projectPhotoTarget).toBe('w0');
+    expect(setDocumentProductFamilyMock).not.toHaveBeenCalled();
+  });
 });
