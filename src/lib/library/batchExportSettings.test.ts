@@ -10,9 +10,10 @@ import {
   resolveBatchExportLongEdgePx,
   serializeBatchExportListCsv,
   writeRememberedBatchExportSettings,
+  type BatchExportNamingPlan,
   type BatchExportSettings,
 } from './batchExportSettings';
-import { runProjectExport } from './batchExport';
+import { runProjectExport, type BatchExportPlanEntry, type NamedExportSubject } from './batchExport';
 import type { LibraryDocumentRef } from './types';
 
 function memoryStorage(): Storage {
@@ -32,6 +33,131 @@ function memoryStorage(): Storage {
     },
   };
 }
+
+describe('catalogue naming context', () => {
+  const planWithContext: (
+    subjects: readonly NamedExportSubject[],
+    projectName: string,
+    settings: BatchExportSettings,
+    previous?: BatchExportNamingPlan,
+    context?: readonly NamedExportSubject[],
+  ) => BatchExportPlanEntry[] = planConfiguredBatchExportNames;
+  const jpeg = { ...DEFAULT_BATCH_EXPORT_SETTINGS, format: 'jpeg' } as const;
+  const skuSettings = { ...jpeg, namingPattern: 'sku' } as const;
+  const collisionSubjects = Object.freeze([
+    Object.freeze({ id: 'x-first', title: 'door.jpg', product: Object.freeze({ sku: 'X', imagePosition: 1 }) }),
+    Object.freeze({ id: 'x-second', title: 'door.jpg', product: Object.freeze({ sku: 'X', imagePosition: 2 }) }),
+    Object.freeze({ id: 'real-x-dash-2', title: 'dash.jpg', product: Object.freeze({ sku: 'X-2' }) }),
+    Object.freeze({ id: 'real-x-under-2', title: 'underscore.jpg', product: Object.freeze({ sku: 'X_2' }) }),
+    Object.freeze({ id: 'reserved-device', title: 'Device', product: Object.freeze({ sku: 'CON' }) }),
+  ]);
+
+  it('keeps view-seven SKU names when only three catalogue photos are exported', () => {
+    const context = ['041', '042'].flatMap(code => Array.from({ length: 7 }, (_, index) => {
+      const imagePosition = index + 1;
+      return {
+        id: `${code}-${imagePosition}`,
+        title: `photo-${code}-${imagePosition}.jpg`,
+        product: { sku: `SKU-${code}`, imagePosition },
+      };
+    }));
+    const unmatched = { id: 'unmatched', title: 'unmatched.jpg' };
+
+    expect(planWithContext([context[6]!, context[13]!, unmatched], 'Catalogue', skuSettings, undefined, [...context, unmatched])).toEqual([
+      { id: '041-7', title: 'photo-041-7.jpg', fileName: 'SKU-041_7.jpg' },
+      { id: '042-7', title: 'photo-042-7.jpg', fileName: 'SKU-042_7.jpg' },
+      { ...unmatched, fileName: 'unmatched.jpg' },
+    ]);
+  });
+
+  it('reserves an absent real SKU before naming a selected duplicate', () => {
+    expect(planWithContext([collisionSubjects[1]!], 'Catalogue', skuSettings, undefined, collisionSubjects)[0]?.fileName)
+      .toBe('X_3.jpg');
+  });
+
+  it.each([
+    ['title', 'door (2).jpg'],
+    ['prefix-title', 'shop_door (2).jpg'],
+  ] as const)('keeps the second title collision with %s naming', (namingPattern, expectedName) => {
+    const settings = { ...jpeg, namingPattern, customPrefix: 'shop' };
+    expect(planWithContext([collisionSubjects[1]!], 'Catalogue', settings, undefined, collisionSubjects)[0]?.fileName)
+      .toBe(expectedName);
+  });
+
+  it('preserves existing plans when context equals subjects or is omitted', () => {
+    const patterns = ['sku', 'title', 'prefix-title', 'project-seq', 'title-seq', 'prefix-seq'] as const;
+    for (const namingPattern of patterns) {
+      for (const format of ['jpeg', 'png', 'webp'] as const) {
+        const settings = { ...jpeg, format, namingPattern, customPrefix: 'shop', customSuffix: 'web' };
+        const existingNames = planConfiguredBatchExportNames(collisionSubjects, 'Catalogue', settings);
+        expect(planWithContext(collisionSubjects, 'Catalogue', settings)).toEqual(existingNames);
+        expect(planWithContext(collisionSubjects, 'Catalogue', settings, undefined, collisionSubjects)).toEqual(existingNames);
+      }
+    }
+  });
+
+  it.each([
+    ['project-seq', ['Catalogue_001.jpg', 'Catalogue_002.jpg', 'Catalogue_003.jpg']],
+    ['title-seq', ['door_001.jpg', 'door_002.jpg', 'dash_003.jpg']],
+    ['prefix-seq', ['shop_001.jpg', 'shop_002.jpg', 'shop_003.jpg']],
+  ] as const)('keeps %s numbering local to the included subjects', (namingPattern, expectedNames) => {
+    const subjects = collisionSubjects.slice(0, 3);
+    const earlierPhotos = Array.from({ length: 1000 }, (_, index) => ({ id: `other-${index}`, title: 'Other' }));
+    const settings = { ...jpeg, namingPattern, customPrefix: 'shop' };
+    expect(planWithContext(subjects, 'Catalogue', settings, undefined, [...earlierPhotos, ...subjects]).map(entry => entry.fileName))
+      .toEqual(expectedNames);
+  });
+
+  it.each(['prefix-title', 'prefix-seq'] as const)('uses a compatible complete %s resume before catalogue projection', namingPattern => {
+    const settings = { ...jpeg, namingPattern, customPrefix: 'shop' };
+    const subjects = [collisionSubjects[1]!, collisionSubjects[2]!];
+    const names = subjects.map(({ id }) => ({ id, title: 'Saved title', fileName: `saved-${id}.jpg` }));
+    const previous = { settings, names: [...names].reverse() };
+    expect(planWithContext(subjects, 'Catalogue', settings, previous, collisionSubjects)).toEqual(
+      names.map((entry, index) => ({ ...entry, title: subjects[index]!.title })),
+    );
+    for (const changedSettings of [
+      { ...settings, format: 'png' as const },
+      { ...settings, customPrefix: 'new' },
+      { ...settings, customSuffix: 'web' },
+    ]) {
+      expect(planWithContext(subjects, 'Catalogue', changedSettings, previous, collisionSubjects)).toEqual(
+        planWithContext(subjects, 'Catalogue', changedSettings, undefined, collisionSubjects),
+      );
+    }
+    expect(planWithContext(subjects, 'Catalogue', settings, { settings, names: names.slice(0, 1) }, collisionSubjects)
+      .map(entry => entry.fileName)).toEqual(namingPattern === 'prefix-title'
+      ? ['shop_door (2).jpg', 'shop_dash.jpg']
+      : ['shop_001.jpg', 'shop_002.jpg']);
+  });
+
+  it('appends missing subjects in subject order and uses captured metadata by ID', () => {
+    const captured = Object.freeze({ id: 'first', title: 'door.jpg' });
+    const first = Object.freeze({ ...captured, title: 'Renamed.jpg' });
+    const second = Object.freeze({ id: 'second', title: 'door.jpg' });
+    const third = Object.freeze({ id: 'third', title: 'door.jpg' });
+    const context = Object.freeze([captured]);
+    const subjects = Object.freeze([third, first, second]);
+    const expected = [
+      { ...third, fileName: 'door (2).jpg' },
+      { ...first, fileName: 'door.jpg' },
+      { ...second, fileName: 'door (3).jpg' },
+    ];
+    expect(planWithContext(subjects, 'Catalogue', jpeg, undefined, context)).toEqual(expected);
+    expect(planWithContext(subjects, 'Catalogue', jpeg, undefined, context)).toEqual(expected);
+    expect(planWithContext(subjects, 'Catalogue', jpeg, undefined, [])).toEqual(
+      planConfiguredBatchExportNames(subjects, 'Catalogue', jpeg),
+    );
+    expect(planWithContext([], 'Catalogue', jpeg, undefined, context)).toEqual([]);
+  });
+
+  it('keeps the primary filename when the full SKU has no position one', () => {
+    const second = collisionSubjects[1]!;
+    const subjects = [second, { id: 'seventh', title: 'rear.jpg', product: { sku: 'X', imagePosition: 7 } }];
+    expect(planWithContext(subjects, 'Catalogue', skuSettings, undefined, subjects).map(entry => entry.fileName))
+      .toEqual(['X.jpg', 'X_7.jpg']);
+  });
+});
 
 describe('batchExportSettings', () => {
   it('keeps original sequence numbers and collision suffixes when planning the remaining photos', () => {

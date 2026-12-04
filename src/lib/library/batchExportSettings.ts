@@ -383,6 +383,7 @@ export function planConfiguredBatchExportNames(
   projectName: string,
   settings: BatchExportSettings,
   previous?: BatchExportNamingPlan,
+  namingContext?: readonly NamedExportSubject[],
 ): BatchExportPlanEntry[] {
   const suffix = sanitizeBatchExportStem(settings.customSuffix ?? '');
   if (previous
@@ -396,6 +397,19 @@ export function planConfiguredBatchExportNames(
       return fileName ? [{ id, title, fileName }] : [];
     });
     if (remaining.length === subjects.length) return remaining;
+  }
+  const { namingPattern } = settings;
+  if (namingContext && (namingPattern === 'sku' || namingPattern === 'title' || namingPattern === 'prefix-title')) {
+    const catalogue = [...namingContext];
+    const catalogueIds = new Set(catalogue.map(subject => subject.id));
+    for (const subject of subjects) {
+      if (catalogueIds.has(subject.id)) continue;
+      catalogueIds.add(subject.id);
+      catalogue.push(subject);
+    }
+    const catalogueNames = planConfiguredBatchExportNames(catalogue, projectName, settings);
+    const namesById = new Map(catalogueNames.map(entry => [entry.id, entry.fileName]));
+    return subjects.map(({ id, title }) => ({ id, title, fileName: namesById.get(id)! }));
   }
   const extension = `.${exportExtension(settings.format)}`;
   const suffixPart = suffix ? `_${suffix}` : '';
