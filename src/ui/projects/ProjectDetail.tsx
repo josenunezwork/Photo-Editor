@@ -19,8 +19,9 @@ import { projectEditorSession, projectSessionHasUnsavedEdit, projectUnsavedPhoto
 import { projectDocumentHasEdits, projectEditExportFile } from './projectEditExport';
 import { useProjectBatchExportReview } from './useProjectBatchExportReview';
 import type { BatchExportReviewRequest, ConfirmedBatchExportReview } from './batch-export-review-lazy/ProjectBatchExportReviewDialog';
+import type { ExportReviewedSelection } from './project-methods-lazy/projectMethodGroupDecisions';
 import type { BatchExportSettings } from '@/lib/library/batchExportSettings';
-import { captureProjectDocumentTargets, isRetryableProjectDocumentOutcome } from './projectDocumentBatch';
+import { captureProjectDocumentTargets, isRetryableProjectDocumentOutcome, type ProjectDocumentBatchOperation } from './projectDocumentBatch';
 import { PROJECT_LINKED_COPY } from './projectLinkedCopy';
 import { hasProjectContinueHistory, projectContinueTarget, projectContinueSources, reopenProjectSources } from './projectContinueModel';
 import { useProjectEditingSession } from './useProjectEditingSession';
@@ -280,6 +281,13 @@ export interface ProjectDetailCardIngest {
   } | null;
 }
 
+interface ReviewedExportGuard {
+  readonly lookName: string;
+  readonly namingUniverse: readonly LibraryDocumentRef[];
+  readonly recheck: () => Promise<() => boolean>;
+  readonly refuse: () => void;
+}
+
 interface ProjectDetailProps {
   initialCullQuery?: ProjectPhotoQuery;
   focusAfterCreation?: boolean;
@@ -357,6 +365,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const editorActiveTabId = useDocumentTabsStore(state => state.activeTabId);
   const [saveEditRefId, setSaveEditRefId] = useState<string | null>(null);
   const [methodsOpen, setMethodsOpenState] = useState<OpenProjectMethodsFlow | null>(() => openProjectMethodsFlow(project.id));
+  const methodsFlowRevision = useRef(0);
   const [methodReviewVisit, setMethodReviewVisit] = useState(0);
   const [methodsTooltipOpen, setMethodsTooltipOpen] = useState(false);
   const methodsTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -364,6 +373,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const catalogueOpen = catalogueProjectId === project.id;
   const catalogueTriggerRef = useRef<HTMLButtonElement>(null);
   const setMethodsOpen = useCallback((value: OpenProjectMethodsFlow | null) => {
+    methodsFlowRevision.current++;
     rememberProjectMethodsFlow(project.id, value);
     setMethodsOpenState(value);
   }, [project.id]);
@@ -1373,12 +1383,21 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     }
     return selection.capture(ordered);
   };
+  const reviewedExportRun = useRef<{ operation: ProjectDocumentBatchOperation; guard: ReviewedExportGuard } | null>(null);
   const runSelectedExportWithSettings = (
     { settings, destination, scope, names, auditContext }: ConfirmedBatchExportReview,
+    guard?: ReviewedExportGuard,
   ): ProjectSelectionExport => async (refs, request, progress) => {
     if (!actions || !request.current()) return null;
     // Export settings, naming and conversion load with the first export, not with Projects (ADR 0148).
     const { runConfiguredBatchExport } = await import('./batch-export-review-lazy/batchExportDelivery');
+    if (guard) {
+      const current = await guard.recheck();
+      if (!current() || !request.current()) {
+        guard.refuse();
+        return null;
+      }
+    }
     return runConfiguredBatchExport({
       project,
       scope,
@@ -1393,32 +1412,130 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       progress,
     });
   };
-  const reviewExport = (request: BatchExportReviewRequest) => {
-    if (!actions || documentWorkRef.current || request.documents.length === 0) return;
+  const reviewExport = (request: BatchExportReviewRequest, guard?: ReviewedExportGuard) => {
+    if (!actions || documentWorkRef.current || request.documents.length === 0) return false;
+    const namingUniverse = guard?.namingUniverse ?? exportableProjectDocuments;
     const tabs = useDocumentTabsStore.getState();
     const editor = useEditorStore.getState();
     const unsavedPhotoIds = projectUnsavedPhotoIds(project, tabs.tabs, tabs.activeTabId, editor.document, editor.dirty);
-    void batchExportReview.review({ ...request, namingUniverse: exportableProjectDocuments, unsavedPhotoIds }).then(review => {
-      if (!review || !selection.isCurrentView()) return;
-      selection.run({
+    void batchExportReview.review({ ...request, namingUniverse, unsavedPhotoIds }).then(async review => {
+      if (!review) return;
+      if (!selection.isCurrentView()) {
+        guard?.refuse();
+        return;
+      }
+      if (guard) {
+        const current = await guard.recheck();
+        if (review.settings.sourceChoice !== 'edited' || review.documents.length !== request.documents.length
+          || review.documents.some((photo, index) => photo !== request.documents[index])
+          || !current() || documentWorkRef.current || !selection.isCurrentView()) {
+          guard.refuse();
+          return;
+        }
+      }
+      const operation: ProjectDocumentBatchOperation = {
         kind: 'export',
         scope: review.scope,
         ...(review.keptOnly ? { keptOnly: true } : {}),
         resume: { settings: review.settings, names: review.names, destination: review.destination.kind },
-      }, review.documents, runSelectedExportWithSettings(review));
+      };
+      if (guard) reviewedExportRun.current = { operation, guard };
+      const reviewed = guard && review.auditContext ? {
+        ...review,
+        auditContext: {
+          ...review.auditContext,
+          universe: namingUniverse.map(({ id, title, product }) => ({ id, title, product: product && { ...product } })),
+        },
+      } : review;
+      selection.run(operation, reviewed.documents, runSelectedExportWithSettings(reviewed, guard));
     });
+    return true;
   };
   const reviewSelectedExport = (
     refs: readonly LibraryDocumentRef[],
     initialSettings?: BatchExportSettings,
     lookName?: string,
     scope: string = lookName ? PROJECT_BATCH_EXPORT_COPY.lookScope(lookName) : PROJECT_BATCH_EXPORT_COPY.photoScopes.selected,
-  ) => {
-    reviewExport({
-      documents: refs.filter(ref => ref.source.kind !== 'placeholder'),
-      namingUniverse: exportableProjectDocuments,
-      lookStates: photoLookStates, initialSettings, lookName, scope,
-    });
+    guard?: ReviewedExportGuard,
+  ) => reviewExport({
+    documents: refs.filter(ref => ref.source.kind !== 'placeholder'),
+    namingUniverse: exportableProjectDocuments,
+    lookStates: photoLookStates, initialSettings, lookName, scope,
+  }, guard);
+
+  const exportReviewed: ExportReviewedSelection = async (keptIds, originalIds, lookName, hasTransparency) => {
+    if (!actions) return;
+    const jobId = methodsOpen?.reviewJobId;
+    let expectedFlow = methodsFlowRevision.current;
+    const getJob = () => useAutomationJobsStore.getState().jobs.find(job => job.id === jobId);
+    const initialJob = getJob();
+    const scope = initialJob?.plan.projectMethod;
+    const kept = [...keptIds];
+    const originals = [...originalIds];
+    let refuse = () => actions.showToast(PROJECT_DOCUMENT_SELECTION_COPY.stopped, 'error');
+    try {
+      const [{ lookBatchExportSettings }, { createProjectMethodGroupDecisions }, decisionModel,
+        { projectMethodRowsFromItems }, { automationJobsDatabase }, { PROJECT_METHOD_GROUP_DECISION_COPY }] = await Promise.all([
+        import('@/lib/library/batchExportSettings'),
+        import('./project-methods-lazy/projectMethodGroupDecisions'),
+        import('./project-methods-lazy/projectMethodNeedCheckModel'),
+        import('./project-methods-lazy/projectMethodFlow'),
+        import('@/lib/automation/project/jobs/database'),
+        import('./project-methods-lazy/projectMethodGroupDecisionCopy'),
+      ]);
+      refuse = () => actions.showToast(PROJECT_METHOD_GROUP_DECISION_COPY.exportChanged, 'error');
+      if (!jobId || !scope || !initialJob || !lookName.trim() || initialJob.plan.target.kind !== 'project'
+        || initialJob.plan.target.projectId !== project.id) { refuse(); return; }
+      const store = createProjectMethodGroupDecisions(project);
+      const readSelection = async () => {
+        const { items, corruptCount } = await automationJobsDatabase.listItems(jobId);
+        if (corruptCount) return () => null;
+        const rows = await projectMethodRowsFromItems(items, { finishedTargets: scope.targets });
+        // Check volatile state in the caller's turn, after its final wait for the ledger.
+        return () => {
+          const job = getJob();
+          const freshProject = useLibraryStore.getState().projects.find(entry => entry.id === project.id);
+          if (!job || job.plan !== initialJob.plan || job.fencingEpoch !== initialJob.fencingEpoch
+            || job.lease || (job.status !== 'succeeded' && job.status !== 'failed' && job.status !== 'cancelled')
+            || !freshProject || freshProject.createdAt !== project.createdAt
+            || methodsFlowRevision.current !== expectedFlow || !selection.isCurrentView()) return null;
+          const photos = decisionModel.captureReviewedDelivery(freshProject, scope, items, rows, store.load(jobId), kept, originals);
+          return photos ? { photos, freshProject } : null;
+        };
+      };
+      const readCaptured = await readSelection();
+      const captured = readCaptured();
+      if (!captured || documentWorkRef.current || batchExportReview.showing) { refuse(); return; }
+      const guard: ReviewedExportGuard = {
+        lookName,
+        namingUniverse: sortDocuments(captured.freshProject.documents, docSort).filter(ref => ref.source.kind !== 'placeholder'),
+        refuse,
+        recheck: async () => {
+          try {
+            const readCurrent = await readSelection();
+            return () => {
+              try {
+                const current = readCurrent();
+                return !!current && decisionModel.sameReviewedDelivery(captured.photos, current.photos);
+              } catch {
+                return false;
+              }
+            };
+          } catch {
+            return () => false;
+          }
+        },
+      };
+      const label = PROJECT_METHOD_GROUP_DECISION_COPY.exportScope(lookName, new Set(originals).size);
+      if (!reviewSelectedExport(captured.photos.map(photo => photo.ref), lookBatchExportSettings(hasTransparency), lookName, label, guard)) {
+        refuse();
+        return;
+      }
+      setMethodsOpen(null);
+      expectedFlow = methodsFlowRevision.current;
+    } catch {
+      refuse();
+    }
   };
   const beginSelectedExportReview = () => reviewSelectedExport(captureSelectedDocuments());
   const exportableProjectDocuments = useMemo(
@@ -1954,6 +2071,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           if (sessions.length) openSession.begin(sessions, opener);
           else void handleOpenDocument(ref);
         } : undefined}
+        onExportReviewed={actions ? exportReviewed : undefined}
         onExportKept={actions ? (photoIds, lookName, hasTransparency) => {
           const active = activeProjectMethodRun(useAutomationJobsStore.getState().jobs, project.id);
           if (active) rememberClosedProjectMethodRun(project.id, active.id);
@@ -2377,13 +2495,16 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           onRetry={() => {
             const operation = selection.result?.operation;
             if (operation?.kind === 'export') {
+              const previous = reviewedExportRun.current;
+              const guard = previous?.operation === operation ? previous.guard : undefined;
               selection.retry(refs => reviewExport({
                 documents: refs,
                 lookStates: photoLookStates,
                 scope: operation.keptOnly ? PROJECT_BATCH_EXPORT_COPY.retryKeptScope : PROJECT_BATCH_EXPORT_COPY.retryScope,
                 keptOnly: operation.keptOnly,
                 resume: operation.resume,
-              }));
+                lookName: guard?.lookName,
+              }, guard));
             } else selection.retry();
           }}
           onDismiss={() => { selection.dismiss(); batchExport.dismiss(); }} onConfirm={selection.confirmRemoval} onClose={selection.closeRemoval}

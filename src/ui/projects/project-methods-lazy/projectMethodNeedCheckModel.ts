@@ -8,7 +8,12 @@
  * Pointer: threshold distance mirrors `thresholdDistance` in `scripts/catalogue/methodRun.ts`.
  */
 import type { CapabilityOutputKind } from '@/lib/automation/generalImage/capability/capabilityProtocol';
-import type { LibraryDocumentRef } from '@/lib/library/types';
+import { projectMethodTargetCurrent, sameProjectMethodSourceHead, projectMethodTargetHead } from '@/lib/automation/project/jobs/projectMethodPlan';
+import type { ProjectMethodScope, ProjectMethodSourceHead } from '@/lib/automation/project/jobs/projectMethodTypes';
+import type { AutomationJobItem } from '@/lib/automation/project/jobs/types';
+import { matchesProjectPhotoHead } from '@/lib/library/projectPhotoHead';
+import { groupDecisionRowKey, type GroupDecisionRead, type GroupDecisionRecord } from './projectMethodGroupDecisions';
+import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { PROJECT_METHOD_REVIEW_COPY } from './projectMethodReviewCopy';
 import { isMethodPointCutoutFailure } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { METHOD_CLIPPED_CONTACT } from '@/lib/automation/generalImage/methodLocalFraming';
@@ -611,4 +616,125 @@ export function groupNeedCheckRows(
         rows: ordered,
       };
     });
+}
+
+
+interface NeedCheckDecisionContext {
+  readonly project: LibraryProject;
+  readonly scope: ProjectMethodScope | undefined;
+  readonly terminal: boolean;
+}
+
+export interface ResolvedNeedCheckRow {
+  readonly row: ProjectMethodResultRow;
+  readonly record: GroupDecisionRecord;
+}
+
+function uniquePhotoRefs(project: LibraryProject): Map<string, LibraryDocumentRef | null> {
+  const refs = new Map<string, LibraryDocumentRef | null>();
+  for (const ref of project.documents) refs.set(ref.id, refs.has(ref.id) ? null : ref);
+  return refs;
+}
+
+export function splitNeedCheckDecisions(
+  rows: readonly ProjectMethodResultRow[],
+  decisions: GroupDecisionRead,
+  { project, scope, terminal }: NeedCheckDecisionContext,
+) {
+  const unresolved: ProjectMethodResultRow[] = [];
+  const original: ResolvedNeedCheckRow[] = [];
+  const omit: ResolvedNeedCheckRow[] = [];
+  const eligible = new Set<ProjectMethodResultRow>();
+  let notCurrentCount = 0;
+  if (!terminal || !scope) return { unresolved: rows, original, omit, eligible, notCurrentCount };
+  const refs = uniquePhotoRefs(project);
+  const counts = new Map<string, number>();
+  for (const row of rows) counts.set(row.documentRefId, (counts.get(row.documentRefId) ?? 0) + 1);
+
+  for (const row of rows) {
+    const target = scope.targets[row.ordinal];
+    const ref = refs.get(row.documentRefId);
+    const current = Boolean(ref && target && target.documentRefId === row.documentRefId && row.recordedHead
+      && counts.get(row.documentRefId) === 1
+      && sameProjectMethodSourceHead(row.recordedHead, projectMethodTargetHead(target))
+      && projectMethodTargetCurrent({ ...project, documents: [ref] }, scope, target));
+    const isCheck = row.state === 'needs-check' || row.state === 'uncertain';
+    if (row.staleLook || row.peerBusy || row.missing || !isCheck || !current) {
+      if (row.state === 'stale' || isCheck && !current) notCurrentCount++;
+      unresolved.push(row);
+      continue;
+    }
+    eligible.add(row);
+    const record = decisions.ok ? decisions.records.get(groupDecisionRowKey(row)) : undefined;
+    if (!record || !row.recordedHead || !sameProjectMethodSourceHead(record.recordedHead, row.recordedHead)) {
+      unresolved.push(row);
+    } else {
+      (record.kind === 'original' ? original : omit).push({ row, record });
+    }
+  }
+  return { unresolved, original, omit, eligible, notCurrentCount };
+}
+
+interface ReviewedDeliveryPhoto {
+  readonly ref: LibraryDocumentRef;
+  readonly head: ProjectMethodSourceHead;
+  readonly disposition: { readonly keptOperation: string } | { readonly originalDecision: number };
+}
+
+export function captureReviewedDelivery(
+  project: LibraryProject,
+  scope: ProjectMethodScope,
+  items: readonly AutomationJobItem[],
+  rows: readonly ProjectMethodResultRow[],
+  decisions: GroupDecisionRead,
+  keptIds: readonly string[],
+  originalIds: readonly string[],
+): readonly ReviewedDeliveryPhoto[] | null {
+  if (project.createdAt !== scope.projectCreatedAt || !decisions.ok) return null;
+  const partition = splitNeedCheckDecisions(rows, decisions, { project, scope, terminal: true });
+  const resolved = new Map([...partition.original, ...partition.omit].map(entry => [entry.row.documentRefId, entry]));
+  const refById = uniquePhotoRefs(project);
+  const targetOrdinals = new Map(scope.targets.map((target, ordinal) => [target.documentRefId, ordinal]));
+  const itemsByOrdinal = new Map(items.map(item => [item.ordinal, item]));
+  if (itemsByOrdinal.size !== items.length || targetOrdinals.size !== scope.targets.length) return null;
+  const photos = new Map<string, ReviewedDeliveryPhoto>();
+
+  for (const id of new Set(keptIds)) {
+    const ordinal = targetOrdinals.get(id);
+    const ref = refById.get(id);
+    const item = ordinal === undefined ? undefined : itemsByOrdinal.get(ordinal);
+    const target = ordinal === undefined ? undefined : scope.targets[ordinal];
+    const keep = item?.methodKeep;
+    const receipt = keep?.publication;
+    if (!ref || !target || item?.documentRefId !== id || !item.methodResult
+      || keep?.state !== 'kept' || !receipt || !receipt.operationId || receipt.operationId !== keep.operationId
+      || ref.source.kind !== 'snapshot' || ref.versions?.length !== target.versionCount + 1
+      || !matchesProjectPhotoHead(ref, { tileDocumentId: receipt.headTileDocumentId, revisionAtAdd: receipt.documentRevision })
+      || !ref.versions.some(version => version.id === receipt.versionId && version.tileDocumentId === receipt.priorHeadTileDocumentId)) return null;
+    photos.set(id, {
+      ref,
+      head: { headTileDocumentId: receipt.headTileDocumentId, revisionAtAdd: receipt.documentRevision, versionCount: ref.versions.length },
+      disposition: { keptOperation: receipt.operationId },
+    });
+  }
+  for (const id of new Set(originalIds)) {
+    const entry = resolved.get(id);
+    const ref = refById.get(id);
+    if (!entry || entry.record.kind === 'omit' || !ref || photos.has(id)) return null;
+    photos.set(id, { ref, head: entry.record.recordedHead, disposition: { originalDecision: entry.record.decidedAt } });
+  }
+  return photos.size > 0 ? [...photos.values()] : null;
+}
+
+export function sameReviewedDelivery(
+  captured: readonly ReviewedDeliveryPhoto[],
+  current: readonly ReviewedDeliveryPhoto[],
+): boolean {
+  return captured.length === current.length && captured.every((photo, index) => {
+    const fresh = current[index];
+    if (!fresh || fresh.ref.id !== photo.ref.id || !sameProjectMethodSourceHead(fresh.head, photo.head)) return false;
+    return 'keptOperation' in photo.disposition
+      ? 'keptOperation' in fresh.disposition && fresh.disposition.keptOperation === photo.disposition.keptOperation
+      : 'originalDecision' in fresh.disposition && fresh.disposition.originalDecision === photo.disposition.originalDecision;
+  });
 }

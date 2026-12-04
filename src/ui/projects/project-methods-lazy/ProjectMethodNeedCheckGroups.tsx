@@ -26,6 +26,8 @@ import { runLocalMethod, type LocalMethodCandidate, type LocalMethodCapabilitySe
 import { smallerLocalMethodCanvas } from '@/lib/automation/generalImage/methodLocalFraming';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
+import { sameProjectMethodSourceHead } from '@/lib/automation/project/jobs/projectMethodPlan';
+import type { ProjectMethodScope } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { projectMethodPhotos } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
 import { saveTextFile } from '@/lib/export/encode';
@@ -33,7 +35,7 @@ import { readCachedProjectThumbnail } from '@/lib/library/projectThumbnailCache'
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useLibraryThumbnail } from '@/ui/projects/useLibraryThumbnailSource';
 import type { ProjectMethodResultRow, ProjectMethodSourceReader } from './projectMethodFlow';
-import { canRetryNeedCheckCutout, canvasEnlargement, formatNeedCheckCsv, groupNeedCheckRows, needCheckCardDetail, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
+import { canRetryNeedCheckCutout, canvasEnlargement, formatNeedCheckCsv, groupNeedCheckRows, needCheckCardDetail, splitNeedCheckDecisions, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
 import {
   eligibleMarginTextOrdinals,
   preparePointCutoutInReview,
@@ -48,6 +50,24 @@ import { BUTTON, marginMarkPreviewStyle, PRIMARY, TOGGLE } from './projectMethod
 import { ProjectMethodMaskLegend } from './ProjectMethodMaskLegend';
 import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
 import { downscaleRgba, RgbaView, type RgbaPixels } from './RgbaView';
+
+import { ProjectMethodGroupDecision } from './ProjectMethodGroupDecision';
+import { captureGroupDecision, groupDecisionRowKey, type GroupDecisionRead, type GroupDecisionRecord, type GroupDecisionSnapshot, type GroupDecisionStore } from './projectMethodGroupDecisions';
+import { PROJECT_METHOD_GROUP_DECISION_COPY as DECISION_COPY } from './projectMethodGroupDecisionCopy';
+
+interface DecisionContext {
+  readonly project: LibraryProject;
+  readonly scope: ProjectMethodScope;
+  readonly rows: readonly ProjectMethodResultRow[];
+}
+
+export interface ProjectMethodCheckDelivery {
+  readonly store: GroupDecisionStore;
+  readonly read: GroupDecisionRead;
+  readonly scope: ProjectMethodScope | undefined;
+  readonly partition: ReturnType<typeof splitNeedCheckDecisions>;
+  readonly readCurrent?: () => Promise<() => DecisionContext | null>;
+}
 
 const CARD = 'grid min-w-0 grid-cols-1 content-start gap-2 rounded border border-border bg-panel-raised p-3';
 const FRAME = 'flex h-28 items-center justify-center overflow-hidden rounded border border-border bg-input';
@@ -201,6 +221,8 @@ export interface ProjectMethodNeedCheckGroupsProps {
   readonly terminal: boolean;
   readonly busy: boolean;
   readonly connected: boolean;
+  readonly delivery?: ProjectMethodCheckDelivery;
+  readonly resolvedId?: string;
   readonly lookDefinition?: GeneralImageMethodDefinition | null;
   readonly parameters?: Readonly<Record<string, number | boolean | string>>;
   readonly readCandidate?: (jobId: string, ordinal: number) => Promise<{ readonly candidate: Pick<LocalMethodCandidate, 'preview'> } | null>;
@@ -266,6 +288,8 @@ export function ProjectMethodNeedCheckGroups({
   terminal,
   busy,
   connected,
+  delivery,
+  resolvedId,
   lookDefinition,
   parameters,
   readCandidate,
@@ -322,10 +346,61 @@ export function ProjectMethodNeedCheckGroups({
   );
   const eligiblePhotoIds = useMemo(() => new Set(projectMethodPhotos(project).map(photo => photo.id)), [project]);
 
-  const groups = useMemo(
-    () => groupNeedCheckRows(rows, { lookDefinition, parameters, photoSizes }),
-    [rows, lookDefinition, parameters, photoSizes],
-  );
+  const unresolved = delivery?.partition.unresolved ?? rows;
+  const groupOptions = useMemo(() => ({ lookDefinition, parameters, photoSizes }), [lookDefinition, parameters, photoSizes]);
+  const groups = useMemo(() => groupNeedCheckRows(unresolved, groupOptions), [unresolved, groupOptions]);
+  const [confirmation, setConfirmation] = useState<{
+    snapshot: GroupDecisionSnapshot;
+    opener: HTMLButtonElement;
+    store: GroupDecisionStore;
+    scope: ProjectMethodScope;
+    position: number;
+  } | null>(null);
+  const [undoError, setUndoError] = useState<'stale' | 'storage' | null>(null);
+  const [undoFocusOrdinal, setUndoFocusOrdinal] = useState<number | null>(null);
+  const confirmationSucceeded = useRef(false);
+  const resolvedSummary = useRef<HTMLElement>(null);
+  const queue = useRef<HTMLDivElement>(null);
+  const current = useRef({ jobId, project, rows, terminal, busy, delivery, groupOptions });
+  useLayoutEffect(() => {
+    current.current = { jobId, project, rows, terminal, busy, delivery, groupOptions };
+  }, [busy, delivery, groupOptions, jobId, project, rows, terminal]);
+  const resolved = delivery ? [...delivery.partition.original, ...delivery.partition.omit] : [];
+  const undoBatches = new Map<number, GroupDecisionRecord[]>();
+  if (delivery?.read.ok && resolved.length) {
+    for (const { record } of resolved) undoBatches.set(record.decidedAt, []);
+    for (const entry of delivery.read.records.values()) undoBatches.get(entry.decidedAt)?.push(entry);
+  }
+
+  const confirmDecision = async (snapshot: GroupDecisionSnapshot) => {
+    if (!confirmation) return 'stale';
+    let readCurrent: (() => DecisionContext | null) | undefined;
+    try {
+      readCurrent = await current.current.delivery?.readCurrent?.();
+    } catch {
+      return 'storage';
+    }
+    const fresh = readCurrent?.();
+    const latest = current.current;
+    const scope = latest.delivery?.scope;
+    if (!mountedRef.current || latest.jobId !== snapshot.jobId || !latest.terminal || latest.busy
+      || !scope || scope !== confirmation.scope || latest.delivery?.store !== confirmation.store
+      || fresh === null || fresh && fresh.scope !== scope) return 'stale';
+    const read = confirmation.store.load(snapshot.jobId);
+    if (!read.ok) return 'storage';
+    const liveRows = fresh?.rows ?? latest.rows;
+    const liveProject = fresh?.project ?? latest.project;
+    const partition = splitNeedCheckDecisions(liveRows, read, { project: liveProject, scope, terminal: latest.terminal });
+    const group = groupNeedCheckRows(partition.unresolved, latest.groupOptions).find(group => group.groupKey === snapshot.reason);
+    const members = new Map(group?.rows.filter(row => partition.eligible.has(row)).map(row => [groupDecisionRowKey(row), row]));
+    if (!snapshot.rows.every(row => {
+      const head = members.get(groupDecisionRowKey(row))?.recordedHead;
+      return head && sameProjectMethodSourceHead(head, row.recordedHead);
+    })) return 'stale';
+    const result = confirmation.store.setGroupDecision(snapshot);
+    if (result.ok) confirmationSucceeded.current = true;
+    return result.ok ? null : result.reason;
+  };
   const orderedChecks = useMemo(() => groups.flatMap(group => group.rows), [groups]);
   const activeIndex = orderedChecks.findIndex(row => row.ordinal === activeOrdinal);
   const focusCheck = useCallback((index: number) => {
@@ -345,6 +420,13 @@ export function ProjectMethodNeedCheckGroups({
     }
     previousCheckIndex.current = activeIndex;
   }, [activeIndex, activeOrdinal, focusCheck, orderedChecks.length, pointCutoutOrdinal]);
+  useLayoutEffect(() => {
+    if (undoFocusOrdinal === null) return;
+    const restored = orderedChecks.findIndex(row => row.ordinal === undoFocusOrdinal);
+    if (orderedChecks.length) focusCheck(Math.max(0, restored));
+    else resolvedSummary.current?.focus();
+    setUndoFocusOrdinal(null);
+  }, [focusCheck, orderedChecks, undoFocusOrdinal]);
   const stepCheck = (direction: -1 | 1) => {
     focusCheck(activeIndex < 0 ? (direction === 1 ? 0 : orderedChecks.length - 1) : activeIndex + direction);
   };
@@ -544,7 +626,7 @@ export function ProjectMethodNeedCheckGroups({
   };
 
   useEffect(() => {
-    const next = rows.find(row => !drafts.has(row.ordinal) && (
+    const next = unresolved.find(row => !drafts.has(row.ordinal) && (
       row.hasCandidate || Boolean(readCandidate) || Boolean(terminal && row.failure?.hasDraft && lookDefinition)
     ));
     if (!next) return;
@@ -583,7 +665,7 @@ export function ProjectMethodNeedCheckGroups({
       }
     })();
     return () => { active = false; };
-  }, [activeCapabilities, boundCapabilities, capabilitySessionKey, drafts, ensureCapabilitySessions, jobId, lookDefinition, openCapabilitySandbox, parameters, project, readCandidate, readDraftSource, rows, terminal]);
+  }, [activeCapabilities, boundCapabilities, capabilitySessionKey, drafts, ensureCapabilitySessions, jobId, lookDefinition, openCapabilitySandbox, parameters, project, readCandidate, readDraftSource, unresolved, terminal]);
 
   const renderCard = (row: ProjectMethodResultRow, group: ProjectMethodNeedCheckGroup, marginMarksHeld: boolean) => {
     const ref = refs.get(row.documentRefId);
@@ -761,11 +843,12 @@ export function ProjectMethodNeedCheckGroups({
     <div
       className="grid gap-3"
       data-project-method-check-groups="true"
+      ref={queue}
       onKeyDown={event => {
         if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey
           || event.nativeEvent.isComposing
           || !(event.target instanceof Element)
-          || event.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]')) return;
+          || event.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="alertdialog"], [data-project-method-resolved]')) return;
         const key = event.key.toLowerCase();
         if (key !== 'j' && key !== 'k') return;
         event.preventDefault();
@@ -773,6 +856,9 @@ export function ProjectMethodNeedCheckGroups({
         stepCheck(key === 'j' ? 1 : -1);
       }}
     >
+      {delivery && !delivery.read.ok ? <p role="status" className="text-[12px] text-primary">{DECISION_COPY.unreadable}</p> : null}
+      {delivery && delivery.partition.notCurrentCount > 0
+        ? <p role="status" className="text-[12px] text-secondary">{DECISION_COPY.notCurrent(delivery.partition.notCurrentCount)}</p> : null}
       {orderedChecks.length > 0 ? (
         <nav aria-label={REVIEW_COPY.stepThroughChecks}
           className="sticky top-10 z-10 flex flex-wrap items-center gap-2 bg-panel py-1">
@@ -799,6 +885,9 @@ export function ProjectMethodNeedCheckGroups({
         const groupPhotoIds = [...new Set(
           group.rows.map(row => row.documentRefId).filter(id => eligiblePhotoIds.has(id)),
         )];
+        const deliveryRows = delivery && terminal && group.kind !== 'source-changed'
+          ? group.rows.flatMap(row => row.recordedHead && delivery.partition.eligible.has(row)
+            ? [{ ordinal: row.ordinal, documentRefId: row.documentRefId, recordedHead: row.recordedHead }] : []) : [];
         const v6Artifact = lookDefinition?.schema === 'general-image-method-v6' ? lookDefinition.artifact : null;
         const isMarginTextGroup = group.kind === 'margin-text' && terminal && Boolean(onLeaveOutMarginText) && marginTextGroupOrdinals.length > 0;
         const currentMarginScan = isMarginTextGroup && marginScan.key === marginScanKey ? marginScan : null;
@@ -991,8 +1080,19 @@ export function ProjectMethodNeedCheckGroups({
                 </div>
               ) : null}
               {canTurnOffStep || canFindLargerOriginals || canKeepOwnSize || smallerResultOrdinals.length > 0
-                || canTrySettings || canSelectInProject || canTeachStep || showTooFewNote ? (
+                || canTrySettings || canSelectInProject || canTeachStep || showTooFewNote || deliveryRows.length > 0 ? (
                 <div className="flex flex-wrap items-center gap-2">
+                  {delivery?.scope && deliveryRows.length > 0 ? (['original', 'omit'] as const).map(kind =>
+                    <button aria-describedby={`${groupId}-${index}`} className={BUTTON} disabled={busy} key={kind} type="button" onClick={event => {
+                      if (!delivery.scope) return;
+                      confirmationSucceeded.current = false;
+                      setConfirmation({
+                        opener: event.currentTarget, store: delivery.store, scope: delivery.scope,
+                        position: orderedChecks.findIndex(row => row.ordinal === deliveryRows[0]?.ordinal),
+                        snapshot: captureGroupDecision(jobId, group.groupKey, kind, deliveryRows),
+                      });
+                    }}>{DECISION_COPY[kind](deliveryRows.length)}</button>
+                  ) : null}
                   {canTurnOffStep && heldCapability ? (
                     <button
                       aria-describedby={turnOffEffectId}
@@ -1091,6 +1191,35 @@ export function ProjectMethodNeedCheckGroups({
           </details>
         );
       })}
+      {resolved.length > 0 ? <details className="rounded border border-border p-3" data-project-method-resolved="true">
+        <summary className="focus-ring scroll-mt-16 cursor-pointer text-[13px] font-semibold text-primary" id={resolvedId} ref={resolvedSummary}>
+          {DECISION_COPY.resolved(resolved.length)}
+        </summary>
+        {Array.from(undoBatches, ([decidedAt, entries]) => <div className="flex flex-wrap items-start gap-2 border-t border-border py-2" key={decidedAt}>
+          <ul className="min-w-0 flex-1 space-y-1 text-[12px]" id={`${groupId}-decision-${decidedAt}`}>
+            {resolved.filter(({ record }) => record.decidedAt === decidedAt).map(({ row, record }) => <li className="break-words" key={row.ordinal}>
+              <span className="text-primary">{refs.get(row.documentRefId)?.title ?? row.documentRefId}</span>
+              <span className="ml-2 text-secondary">{record.kind === 'original' ? DECISION_COPY.unedited : DECISION_COPY.leftOut}</span>
+            </li>)}
+          </ul>
+          <button aria-describedby={`${groupId}-decision-${decidedAt}`} className={BUTTON} disabled={busy} type="button" onClick={() => {
+            const result = delivery?.store.undo({ jobId, entries });
+            setUndoError(result?.ok ? null : result?.reason ?? 'stale');
+            if (result?.ok) setUndoFocusOrdinal(entries[0]?.ordinal ?? null);
+          }}>{DECISION_COPY.undo}</button>
+        </div>)}
+      </details> : null}
+      {undoError ? <p role="alert" className="text-[12px] text-primary">{undoError === 'stale' ? DECISION_COPY.undoChanged : DECISION_COPY.storage}</p> : null}
+      {confirmation ? <ProjectMethodGroupDecision busy={busy} snapshot={confirmation.snapshot}
+        onClose={() => setConfirmation(null)}
+        onConfirm={confirmDecision}
+        returnFocus={() => {
+          const cards = queue.current?.querySelectorAll<HTMLElement>('[data-project-method-result]');
+          const target = !confirmationSucceeded.current && confirmation.opener.isConnected ? confirmation.opener
+            : cards?.[Math.max(0, Math.min(confirmation.position, cards.length - 1))];
+          if (target) focusProjectMethodResultCard(target);
+          else resolvedSummary.current?.focus();
+        }} /> : null}
     </div>
   );
 }
