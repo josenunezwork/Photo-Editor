@@ -192,11 +192,53 @@ describe('catalogue naming context', () => {
     expect(planWithContext([], 'Catalogue', jpeg, undefined, context)).toEqual([]);
   });
 
-  it('keeps the primary filename when the full SKU has no position one', () => {
+  it('leaves missing positions empty in full and subset exports', () => {
     const second = collisionSubjects[1]!;
-    const subjects = [second, { id: 'seventh', title: 'rear.jpg', product: { sku: 'X', imagePosition: 7 } }];
-    expect(planWithContext(subjects, 'Catalogue', skuSettings, undefined, subjects).map(entry => entry.fileName))
-      .toEqual(['X.jpg', 'X_7.jpg']);
+    const fourth = { id: 'fourth', title: 'rear.jpg', product: { sku: 'X', imagePosition: 4 } };
+    const unpositioned = { id: 'extra', title: 'extra.jpg', product: { sku: 'X' } };
+    const unmatched = { id: 'unmatched-x', title: 'X.jpg' };
+    const subjects = [second, unpositioned, fourth, unmatched];
+    expect(planWithContext(subjects, 'Catalogue', skuSettings).map(entry => entry.fileName))
+      .toEqual(['X_2.jpg', 'X_5.jpg', 'X_4.jpg', 'X_6.jpg']);
+    expect(planWithContext([fourth, second], 'Catalogue', skuSettings, undefined, subjects).map(entry => entry.fileName))
+      .toEqual(['X_4.jpg', 'X_2.jpg']);
+    expect(planWithContext([fourth], 'Catalogue', skuSettings).map(entry => entry.fileName)).toEqual(['X_4.jpg']);
+  });
+
+  it('keeps sparse positions reserved when a real SKU or repeated position collides', () => {
+    const second = collisionSubjects[1]!;
+    const repeat = { ...second, id: 'repeat' };
+    const fourth = { id: 'fourth', title: 'rear.jpg', product: { sku: 'X', imagePosition: 4 } };
+    const realSku = collisionSubjects[3]!;
+    expect(planWithContext([second, repeat, realSku, fourth], 'Catalogue', skuSettings).map(entry => entry.fileName))
+      .toEqual(['X_5.jpg', 'X_6.jpg', 'X_2.jpg', 'X_4.jpg']);
+  });
+
+  it('retains a saved SKU name when resuming an export already in progress', () => {
+    const second = collisionSubjects[1]!;
+    const previous = { settings: skuSettings, names: [{ id: second.id, title: second.title, fileName: 'X.jpg' }] };
+    expect(planWithContext([second], 'Catalogue', skuSettings, previous)).toEqual(previous.names);
+    expect(planWithContext([second], 'Catalogue', { ...skuSettings, format: 'png' }, previous)[0]?.fileName).toBe('X_2.png');
+  });
+
+  it.each([
+    ['jpeg', '', '.jpg'],
+    ['png', 'web', '_web.png'],
+    ['webp', 'web', '_web.webp'],
+  ] as const)('preserves exact complete-position filenames for %s exports', (format, customSuffix, ending) => {
+    const subjects = [
+      { id: 'fourth', title: 'rear.jpg', product: { sku: 'X', imagePosition: 4 } },
+      collisionSubjects[0]!,
+      collisionSubjects[1]!,
+      { id: 'third', title: 'detail.jpg', product: { sku: 'X', imagePosition: 3 } },
+      collisionSubjects[3]!,
+      collisionSubjects[4]!,
+    ];
+    const settings = { ...skuSettings, format, customSuffix };
+    expect(planWithContext(subjects, 'Catalogue', settings).map(entry => entry.fileName))
+      .toEqual(['X_5', 'X', 'X_3', 'X_4', 'X_2', 'CON_'].map(stem => stem + ending));
+    expect(planWithContext(subjects.slice(0, 4), 'Catalogue', settings).map(entry => entry.fileName))
+      .toEqual(['X_4', 'X', 'X_2', 'X_3'].map(stem => stem + ending));
   });
 });
 
@@ -374,7 +416,7 @@ describe('batchExportSettings', () => {
     expect(planned).toEqual([
       { id: 'detail-shot', title: '05-vertical-mailbox-detail', fileName: 'MB-3705D_4.jpg' },
       { id: 'hero-shot', title: '05-vertical-mailbox-main', fileName: 'MB-3705D.jpg' },
-      { id: 'extra-shot', title: '05-vertical-mailbox-back', fileName: 'MB-3705D_2.jpg' },
+      { id: 'extra-shot', title: '05-vertical-mailbox-back', fileName: 'MB-3705D_5.jpg' },
       { id: 'unmatched-room', title: '67-band-room-1', fileName: '67-band-room-1.jpg' },
     ]);
 

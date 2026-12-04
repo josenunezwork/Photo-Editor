@@ -91,7 +91,10 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
     'prefix-title': 'Custom prefix + photo name — prefix_name.ext',
     'prefix-seq': 'Custom prefix + sequence — prefix_001.ext',
   } satisfies Record<BatchExportNamingPattern, string>,
-  skuNamingHelp: 'Uses each photo’s matched SKU (adding _2, _3 in product list order), or its photo name when unmatched.',
+  skuNamingHelp: 'Uses the matched SKU and CSV Image Position. Position 1 gets the plain SKU, and later positions add their number.',
+  missingSkuPositions: (count: number) => `Missing CSV image positions for ${countNoun(count, 'product')}`,
+  skuPositionGapsFor: (sku: string, gaps: readonly { first: number; last: number }[]) =>
+    `${sku} · ${gaps.map(({ first, last }) => first === last ? String(first) : `${first}–${last}`).join(', ')}`,
   skuCoverage: (matched: number, unmatched: number) => matched === 0
     ? `${noSkuMatches(unmatched)} Export will use photo names.`
     : `${matched} matched · ${unmatched} will use photo names`,
