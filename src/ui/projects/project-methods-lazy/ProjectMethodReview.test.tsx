@@ -1069,7 +1069,7 @@ it('never presents Paused when Cancel supersedes an in-flight Pause', async () =
   act(() => useAutomationJobsStore.setState({ jobs: [paused] }));
   await act(async () => acknowledge());
   expect(requestJobControl.mock.calls).toEqual([['job', 'pause'], ['job', 'cancel']]);
-  expect(screen.getByText(CONTROL_COPY.cancelling)).toBeTruthy();
+  expect(screen.getByText(CONTROL_COPY.cancelling, { selector: 'p' })).toBeTruthy();
   expect(screen.queryByText(/^Paused/)).toBeNull();
   expect(footer.queryByRole('button', { name: CONTROL_COPY.resume })).toBeNull();
 });
@@ -1082,7 +1082,7 @@ it.each(['missing', 'corrupt', 'fenced', 'invalid-transition'])('shows the %s co
   const pause = footer.getByRole('button', { name: CONTROL_COPY.pause });
   pause.focus();
   fireEvent.click(pause);
-  expect((await screen.findByText(CONTROL_COPY.invalidTransition)).getAttribute('role')).toBe('status');
+  expect((await footer.findByText(CONTROL_COPY.invalidTransition)).getAttribute('role')).toBe('status');
   expect(document.activeElement?.getAttribute('role')).toBe('status');
   expect(screen.queryByText(/^Paused/)).toBeNull();
   expect(requestJobControl).toHaveBeenCalledExactlyOnceWith('job', 'pause');

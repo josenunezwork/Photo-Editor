@@ -1091,13 +1091,15 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   ) : null;
   const showSmallerToggleInBanner = groupResolveNotice?.override === 'smaller-result' && smallerResultSizes.size > 0;
   const pausedCompleted = job?.batchSummary?.completed ?? done;
-  const runStatus = cancelling ? CONTROL_COPY.cancelling
-    : runControl.pending === 'pause' ? CONTROL_COPY.pausing
-    : runControl.pending === 'checking' ? CONTROL_COPY.checkingSources
-    : runControl.pending === 'resume' ? CONTROL_COPY.resuming
-    : showPaused ? CONTROL_COPY.pausedProgress(pausedCompleted, total, total - pausedCompleted)
+  const pendingRunStatus = runControl.pending ? {
+    cancel: CONTROL_COPY.cancelling,
+    pause: CONTROL_COPY.pausing,
+    checking: CONTROL_COPY.checkingSources,
+    resume: CONTROL_COPY.resuming,
+  }[runControl.pending] : null;
+  const runStatus = pendingRunStatus ?? (showPaused ? CONTROL_COPY.pausedProgress(pausedCompleted, total, total - pausedCompleted)
     : terminal ? stopped ? COPY.runStopped(done, total, leftToProcess) : null
-    : total ? COPY.preparing(done, total) : COPY.starting;
+    : total ? COPY.preparing(done, total) : COPY.starting);
   const renderPreparedSection = (section: typeof sections[number]) => {
     const sectionRows = shownPrepared.filter(row => row.state === section.state);
     if (!sectionRows.length) return null;
@@ -1191,7 +1193,6 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       <h3 className="focus-ring rounded text-[13px] font-semibold text-primary" data-project-method-step-heading id="project-method-review-title" ref={initialSection === 'progress' ? setSectionTarget : undefined} tabIndex={-1}>{COPY.reviewTitle}</h3>
       {runStatus ? <p className="focus-ring rounded text-[12px] text-secondary" ref={bindRunStatus} role="status" tabIndex={-1}>{runStatus}</p> : null}
     </div>
-    {runControl.refusal ? <p className="text-[12px] text-primary" role="status">{runControl.refusal}</p> : null}
     {/* Pull flush into DIALOG_BODY_CLASS's top p-4 padding without negative x-margins that widen the scroll grid. */}
     {(prepared.length > 0 || checks.length > 0) && !activeShowOnly ? <nav aria-label={REVIEW_COPY.navigation} className="sticky -top-4 z-10 flex flex-wrap gap-2 border-b border-border bg-panel py-2" data-project-method-review-navigation="true">
       {readySection.count > 0 ? sectionLink(readySection.id, readySection.label) : null}
@@ -1308,6 +1309,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     {otherSections.map(renderPreparedSection)}
     {pending.length ? <ul className="grid gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5">{pending.map(pendingCard)}</ul> : null}
     {footerHost ? createPortal(<div className="flex w-full flex-wrap items-center justify-between gap-3" data-project-method-review-footer="true">
+      {runControl.refusal ? <p className="w-full text-[12px] text-primary" role="status">{runControl.refusal}</p> : null}
       <div className="flex flex-wrap items-center gap-3">
         {allowRerun && terminal && !staleLook && onChangeSettings ? <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <button aria-describedby="method-review-rerun-help" className="focus-ring min-h-8 rounded px-1 text-[12px] text-secondary underline underline-offset-2 hover:text-primary disabled:opacity-50"
@@ -1363,10 +1365,10 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         {job && (!terminal || paused) ? <>
           {!cancelling ? <button className={BUTTON} disabled={runControl.pending !== null}
             onClick={event => requestRunControl(paused ? 'resume' : 'pause', event.currentTarget)} type="button">
-            {runControl.pending === 'pause' ? CONTROL_COPY.pausing : paused ? CONTROL_COPY.resume : CONTROL_COPY.pause}
+            {pendingRunStatus ?? (paused ? CONTROL_COPY.resume : CONTROL_COPY.pause)}
           </button> : null}
           <button className={BUTTON} disabled={cancelling}
-            onClick={event => requestRunControl('cancel', event.currentTarget)} type="button">{CONTROL_COPY.cancelRun}</button>
+            onClick={event => requestRunControl('cancel', event.currentTarget)} type="button">{cancelling ? CONTROL_COPY.cancelling : CONTROL_COPY.cancelRun}</button>
         </> : null}
         {terminal && spaceExcluded > 0 ? <p className="text-[12px] text-secondary" role="status">{COPY.bulkStorageFit(passing.length, passing.length + spaceExcluded)}</p> : null}
         {terminal ? <p className="focus-ring rounded pr-1 text-[12px] tabular-nums text-primary" id="method-review-keep-status" ref={reviewKeepStatus} role="status" tabIndex={-1}>
