@@ -2442,3 +2442,35 @@ it('pins only the selected cards during Keep and keeps a distant refusal without
   expect(mountedBodies()).toBe(1);
   expect(candidate.mock.calls).toEqual([['job', 0], ['job', 1]]);
 });
+
+
+it('reuses decoded candidates across window exits and keeps measured remount space', async () => {
+  items.value = [item(0, 'succeeded', { methodResult: { payloadDigest: 'first' } })];
+  const viewport = observeCards();
+  const prepare = vi.mocked(prepareMethodComparison);
+  prepare.mockClear();
+  const pixels = { width: 8, height: 8, rgba: new Uint8Array(256).fill(63) };
+  candidate.mockResolvedValue({ receipt: {}, candidate: { width: 8, height: 8, preview: pixels, source: pixels,
+    transform: { scale: 1, translateX: 0, translateY: 0 } } });
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  renderReview();
+  const card = (await screen.findByRole('heading', { name: 'Photo a' })).closest('li')!;
+  viewport.near([card]);
+  await within(card).findByRole('img', { name: `Photo a ${COPY.before}` });
+  const body = card.querySelector<HTMLElement>('[data-project-method-card-body]')!;
+  viewport.height(body, 312);
+  for (let index = 0; index < 5; index++) {
+    viewport.near([], [card]);
+    expect(card.querySelector<HTMLElement>('[data-project-method-card-placeholder]')?.style.height).toBe('312px');
+    viewport.near([card]);
+    await within(card).findByRole('img', { name: `Photo a ${COPY.before}` });
+    expect(card.querySelector<HTMLElement>('[data-project-method-card-body]')?.style.minHeight).toBe('');
+  }
+  expect(candidate).toHaveBeenCalledExactlyOnceWith('job', 0);
+  expect(prepare).toHaveBeenCalledTimes(1);
+
+  items.value = [item(0, 'succeeded', { methodResult: { payloadDigest: 'replacement' } })];
+  act(() => useAutomationJobsStore.setState({ jobs: [{ ...completedJob('job'), updatedAt: 2 }] }));
+  await waitFor(() => expect(prepare).toHaveBeenCalledTimes(2));
+  expect(candidate).toHaveBeenCalledTimes(2);
+});
