@@ -76,9 +76,9 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
     equivalent: '364acb0965406d97bac08da6c273415d246d155e8bc4b00704c5b69bbed4a468',
   }],
   ['src/lib/automation/agent/creativePartner/assignmentValidation.ts', {
-    // Ask accepts recolor and a mark-removal refusal. Look exposure and temperature use the same validation.
-    qualified: '8260d84c0bac0ccc81a9a130b2a5856a3fe0f0cfc7bb7d75fb7fdcc0b0c46ee8',
-    equivalent: 'dc3502f45f230c8709b8b0c62fec39faf01ef6bc1c7732823aedf71ac58362e0',
+    // Model bounds move unchanged to a pinned leaf. Look exposure and temperature use the same validation.
+    qualified: 'a576ba90f0919aba5544d274ab809b37c269ac6c1ceb90ec4343e5c39e4a3c91',
+    equivalent: '1cff5fe53717df2a8789ff53fbe109ad2a7702e13b86a392e72b491c43783202',
   }],
   ['src/lib/automation/agent/creativePartner/treatmentMapping.ts', {
     // Local Looks only send exposure and temperature to the mapper, so Ask's recolor case is unreachable here.
@@ -189,6 +189,7 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
 ]);
 
 const additionalPinnedSources = [
+  ['src/lib/automation/core/modelOperationRanges.ts', 'a8ae220cfcd267bf9b005251077108762c29a361eacf24703e5ed38bbf5e8eaa'],
   // Re-armed after a14e90722: it only adds measureFlatSurfaceShading, called by sources/assetSource renderFlatAssetCrop;
   // no saved-Look file reaches it, and the brand-mark paths methodLocalRunner and methodLocalSubject use are unchanged.
   // The substrate chroma gate also stays outside the saved-Look printed path, which supplies no surface.

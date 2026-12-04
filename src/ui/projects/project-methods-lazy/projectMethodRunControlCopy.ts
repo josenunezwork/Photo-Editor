@@ -1,9 +1,10 @@
 import { countNoun } from '@/lib/shell/copyFormat';
+import { PROJECT_RUN_STATUS_COPY } from '@/ui/projects/projectRunStatusCopy';
 
 export const PROJECT_METHOD_RUN_CONTROL_COPY = {
   pause: 'Pause',
   pausing: 'Pausing…',
-  paused: 'Paused',
+  paused: PROJECT_RUN_STATUS_COPY.paused,
   resume: 'Resume',
   checkingSources: 'Checking remaining photos…',
   resuming: 'Resuming…',

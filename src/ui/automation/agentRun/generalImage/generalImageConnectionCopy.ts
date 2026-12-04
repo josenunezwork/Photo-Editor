@@ -37,10 +37,11 @@ export const ENGINE_CONNECTION_COPY = Object.freeze({
   setup: 'Start the image engine on this computer',
   prerequisites: 'Requires Docker or a compatible runtime, plus a provider sign-in. Run in Terminal.',
   repositoryLocation: repositoryFolder === null ? 'Replace /path/to/gimpshop-web with your repository folder’s location.' : null,
-  command: engineSetupCommand(repositoryFolder, 'engine'),
+  // The worker origin may live in a cyclic chunk; read it when setup is shown, after modules initialize.
+  get command() { return engineSetupCommand(repositoryFolder, 'engine'); },
   troubleshooting: 'Image generation and troubleshooting',
   doctor: 'For connection or model setup problems:',
-  doctorCommand: engineSetupCommand(repositoryFolder, 'engine:doctor'),
+  get doctorCommand() { return engineSetupCommand(repositoryFolder, 'engine:doctor'); },
   copyDoctor: 'Copy Doctor Command',
   copy: 'Copy Command',
   copyRestart: 'Copy Restart Command',

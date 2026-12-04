@@ -16,13 +16,20 @@ interface Connection {
   controller?: WeakRef<NonNullable<Props['controller']>>;
 }
 const connections = new Map<string, Connection>();
-generalImageSessionSetup.subscribe(() => {
-  const address = generalImageSessionSetup.get()?.pairingAddress;
-  for (const key of connections.keys()) if (key !== address) connections.delete(key);
-});
+let observingSetup = false;
+function observeSessionSetup(): void {
+  if (observingSetup) return;
+  observingSetup = true;
+  // The cache outlives mounted views. Observe after mount, then retain cleanup across unmounts and disconnects.
+  generalImageSessionSetup.subscribe(() => {
+    const address = generalImageSessionSetup.get()?.pairingAddress;
+    for (const key of connections.keys()) if (key !== address) connections.delete(key);
+  });
+}
 
 /** Photo warmup requires a remembered preview-sharing choice for this connection. */
 export function GeneralImagePhotoWarmup({ pairingAddress, enabled, capture, controller }: Props) {
+  useEffect(observeSessionSetup, []);
   const setup = useSyncExternalStore(generalImageSessionSetup.subscribe, generalImageSessionSetup.get, generalImageSessionSetup.get);
   const keptAddress = setup?.pairingAddress;
   const sharePreviews = setup?.sharePreviews === true;

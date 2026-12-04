@@ -4,7 +4,7 @@ import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/pr
 import type { ProjectLookLabel } from '@/lib/library/libraryDb';
 import { matchesProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import type { LibraryProject } from '@/lib/library/types';
-import { PROJECT_METHOD_RUN_CONTROL_COPY } from '@/ui/projects/project-methods-lazy/projectMethodRunControlCopy';
+import { PROJECT_RUN_STATUS_COPY } from './projectRunStatusCopy';
 import type { projectCardDocumentSummary } from './browserModel';
 import { PROJECT_CARD_COPY as COPY } from './projectCardCopy';
 import { projectMethodReviewIsLive, projectMethodReviewItemMissing, projectMethodReviewItemState, projectMethodReviewItemUnfinished, projectMethodReviewPaused, projectMethodReviewStopped } from './projectMethodReviewModel';
@@ -317,7 +317,7 @@ function readWaitingRun(
   if (stopped) return result({ ...review('stopped', COPY.stopped(done, targets.length)), ...pendingNote });
   const checkCount = checkPhotoIds.length + stalePhotoIds.length;
   if (checkCount) return result({ ...review('checks', COPY.checks(checkCount)), ...pendingNote });
-  if (paused) return result({ ...review('progress', PROJECT_METHOD_RUN_CONTROL_COPY.paused), ...pendingNote });
+  if (paused) return result({ ...review('progress', PROJECT_RUN_STATUS_COPY.paused), ...pendingNote });
   if (blockedByStaleLook || items.some(projectMethodItemHasStaleLook)) {
     const saved = looks?.find(look => look.methodId === job.plan.recipeId);
     if (saved) return result(projectStaleLookWaiting([saved]));

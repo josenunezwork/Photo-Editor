@@ -1,0 +1,26 @@
+[
+  {
+    "mode": "standalone",
+    "viewport": "1440x900",
+    "projectsLoaded": true,
+    "newProjectDialogOpened": true,
+    "keyboardEntry": true,
+    "dialogCancelled": true,
+    "boundary": 0,
+    "errors": [],
+    "consoleErrors": [],
+    "external": []
+  },
+  {
+    "mode": "agentic",
+    "viewport": "1440x900",
+    "projectsLoaded": true,
+    "newProjectDialogOpened": true,
+    "keyboardEntry": true,
+    "dialogCancelled": true,
+    "boundary": 0,
+    "errors": [],
+    "consoleErrors": [],
+    "external": []
+  }
+]

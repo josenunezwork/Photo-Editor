@@ -28,3 +28,26 @@ it('also retains an explicitly configured loopback engine port', async () => {
     expect(command(null, 'engine', 'http://127.0.0.1:43500')).toContain("--origin 'http://127.0.0.1:43500' --port 48735");
   } finally { vi.unstubAllEnvs(); vi.resetModules(); }
 });
+
+it('waits for setup to be read before accessing the worker origin', async () => {
+  let ready = false;
+  const readOrigin = vi.fn(() => {
+    if (!ready) throw new Error('Worker origin is not initialized');
+    return 'http://127.0.0.1:48732';
+  });
+  vi.resetModules();
+  vi.doMock('@/lib/security/imageWorkerOrigin', () => ({
+    get GENERAL_IMAGE_WORKER_ORIGIN() { return readOrigin(); },
+  }));
+  try {
+    const { ENGINE_CONNECTION_COPY } = await import('./generalImageConnectionCopy');
+    expect(readOrigin).not.toHaveBeenCalled();
+    ready = true;
+    expect(ENGINE_CONNECTION_COPY.command).toBe("cd '/path/to/gimpshop-web' && npm run engine");
+    expect(ENGINE_CONNECTION_COPY.doctorCommand).toBe("cd '/path/to/gimpshop-web' && npm run engine:doctor");
+    expect(readOrigin).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.doUnmock('@/lib/security/imageWorkerOrigin');
+    vi.resetModules();
+  }
+});
