@@ -1,0 +1,469 @@
+{
+  "schema_version": 1,
+  "status": "ready",
+  "lane": "pmgroupdec",
+  "base_sha": "b4c95c4eda9d8052400eb646ae981428081652a0",
+  "implementation_sha": "9ee6c6e3dbf417c03d774278bfa6a23d024414a4",
+  "node_version": "24.20.0",
+  "typecheck_exit": 0,
+  "typecheck_scripts_exit": 0,
+  "baseline_tests": 307,
+  "unit_files": 10,
+  "unit_passed": 350,
+  "unit_failed": 0,
+  "unit_skipped": 0,
+  "baseline_counts": {
+    "ProjectDetail.interactions.test.tsx": 74,
+    "ProjectBatchExportReviewDialog.test.tsx": 51,
+    "ProjectMethodsDialog.run.test.tsx": 36,
+    "ProjectMethodNeedCheckGroups.test.tsx": 18,
+    "ProjectMethodComparison.test.tsx": 4,
+    "ProjectMethodReview.test.tsx": 115,
+    "projectMethodNeedCheckModel.test.ts": 9
+  },
+  "final_counts": {
+    "ProjectDetail.interactions.test.tsx": 81,
+    "ProjectBatchExportReviewDialog.test.tsx": 51,
+    "ProjectMethodReview.test.tsx": 116,
+    "ProjectMethodsDialog.run.test.tsx": 36,
+    "ProjectMethodNeedCheckGroups.test.tsx": 26,
+    "ProjectMethodComparison.test.tsx": 4,
+    "ProjectMethodGroupDecision.test.tsx": 2,
+    "projectMethodGroupDecisions.test.ts": 9,
+    "methodLocalCatalog.test.ts": 15,
+    "projectMethodNeedCheckModel.test.ts": 10
+  },
+  "failing_first": {
+    "group_ui": {
+      "exit": 1,
+      "missing_control_cases": 7,
+      "log": ".tmp/pmgroupdec/red-ui.log"
+    },
+    "project_detail": {
+      "exit": 1,
+      "missing_control_cases": 5,
+      "log": ".tmp/pmgroupdec/red-detail.log"
+    }
+  },
+  "mutations": [
+    {
+      "mutation": "omit",
+      "command": [
+        "/Users/josenunez/.gimpshop-tools/scheduler/slot",
+        "run",
+        "--class",
+        "test",
+        "--",
+        "npx",
+        "vitest",
+        "run",
+        "src/ui/projects/ProjectDetail.interactions.test.tsx",
+        "-t",
+        "refuses an injected omit export claim",
+        "--no-file-parallelism"
+      ],
+      "exit": 1,
+      "failing_assertion": "Number of calls: 0",
+      "restored": true
+    },
+    {
+      "mutation": "pre-run-head",
+      "command": [
+        "/Users/josenunez/.gimpshop-tools/scheduler/slot",
+        "run",
+        "--class",
+        "test",
+        "--",
+        "npx",
+        "vitest",
+        "run",
+        "src/ui/projects/ProjectDetail.interactions.test.tsx",
+        "-t",
+        "refuses a changed original head before selection.run",
+        "--no-file-parallelism"
+      ],
+      "exit": 1,
+      "failing_assertion": "expected \"spy\" to not be called",
+      "restored": true
+    }
+  ],
+  "browser": [
+    {
+      "viewport": [
+        1440,
+        900
+      ],
+      "beforeReload": {
+        "original": 1,
+        "omit": 1,
+        "undo": 0,
+        "marks": 0,
+        "publication": 0,
+        "jobWrites": 0,
+        "staleExport": 0,
+        "events": [
+          "omit:M1,omit:M2",
+          "original:O1,original:O2"
+        ]
+      },
+      "afterReload": {
+        "original": 0,
+        "omit": 1,
+        "undo": 1,
+        "marks": 0,
+        "publication": 0,
+        "jobWrites": 0,
+        "staleExport": 1,
+        "events": [
+          "undo",
+          "omit:M1,omit:M2"
+        ]
+      },
+      "activeAfterUndo": [
+        "M1",
+        "M2",
+        "U1",
+        "U2"
+      ],
+      "files": [
+        "MAILBOX_2.png",
+        "MAILBOX_4.png",
+        "MAILBOX_6.png",
+        "MAILBOX_8.png"
+      ],
+      "written": [
+        {
+          "id": "K1",
+          "file": "MAILBOX_2.png",
+          "width": 1000,
+          "height": 1000,
+          "rgbaSha256": "037d420255132faf1a9e4e3e046ecb18d8bed26c14f360f4c02474aa8405738f"
+        },
+        {
+          "id": "K2",
+          "file": "MAILBOX_4.png",
+          "width": 1000,
+          "height": 1000,
+          "rgbaSha256": "ef878326233af728e5bb2ae1167c1e4105c075a621630b40c91a90af428ff6f4"
+        },
+        {
+          "id": "O1",
+          "file": "MAILBOX_6.png",
+          "width": 1000,
+          "height": 1000,
+          "rgbaSha256": "f1ff2f8be2637b4dbce59a2b30fe9f31e104bda11a48926be7d6c584a7926f87"
+        },
+        {
+          "id": "O2",
+          "file": "MAILBOX_8.png",
+          "width": 1000,
+          "height": 1000,
+          "rgbaSha256": "ae0e19ad687ca5cd6053c9efc13e97adf3ba22e706696dc40166d63c0bb4619e"
+        }
+      ],
+      "sourceHeads": [
+        {
+          "source": "01-custom-door-engraving-black-filled-for-aluminum-4c-horizonta.jpg",
+          "sha256": "1abf8dfcac19185ac402eac1172b9e7e331dc5827e528bf52bd6782688ed1e20",
+          "id": "K1",
+          "tile": "library-doc-163bcde9-3bf5-4eab-bfb2-288818560d41",
+          "width": 1000,
+          "height": 1000,
+          "rgbaSha256": "037d420255132faf1a9e4e3e046ecb18d8bed26c14f360f4c02474aa8405738f"
+        },
+        {
+          "source": "02-recessed-mounted-4c-horizontal-mailbox-6-door-high-unit-23-7.jpg",
+          "sha256": "459683b9a246f2bd0c91cd07083f1ae1b69a67298a41e939f3cbdb41e7e4142b",
+          "id": "K2",
+          "tile": "library-doc-1663e03e-6b3e-41f8-a687-feb77f78185d",
+          "width": 1000,
+          "height": 1000,
+          "rgbaSha256": "ef878326233af728e5bb2ae1167c1e4105c075a621630b40c91a90af428ff6f4"
+        },
+        {
+          "source": "03-surface-mounted-4c-horizontal-mailbox-unit-includes-3706d-cc.jpg",
+          "sha256": "9d2194a642870723267a5f281a2ad07b613cdb8cb7ea74928ee0f28cafef6a23",
+          "id": "O1",
+          "tile": "library-doc-86b8c612-6edf-42b9-ae33-e2783d6add6c",
+          "width": 1000,
+          "height": 1000,
+          "rgbaSha256": "f1ff2f8be2637b4dbce59a2b30fe9f31e104bda11a48926be7d6c584a7926f87"
+        },
+        {
+          "source": "04-free-standing-4c-horizontal-mailbox-unit-includes-3716s-czfu.jpg",
+          "sha256": "810fa9b19c198780384fd81c550d3460e337ef8ef8139cab59667378d79dc706",
+          "id": "O2",
+          "tile": "library-doc-59e76c6f-302d-4eeb-911f-9bfb23659bac",
+          "width": 1000,
+          "height": 1000,
+          "rgbaSha256": "ae0e19ad687ca5cd6053c9efc13e97adf3ba22e706696dc40166d63c0bb4619e"
+        },
+        {
+          "source": "05-vertical-mailbox-3-doors-surface-mounted-usps-access.jpg",
+          "sha256": "46d9277b5455bb28d435c5af0bf3acf97b4fba8195c251921d374eaacb30b04f",
+          "id": "M1",
+          "tile": "library-doc-21b690e7-0440-47bd-976c-20a92176bfde",
+          "width": 1000,
+          "height": 1000,
+          "rgbaSha256": "b9086e64cc34e8fed58b74b85f87924d4f1bebd242e7308b824c541279c7faf8"
+        },
+        {
+          "source": "06-traditional-mailbox-decorative-vertical-style.jpg",
+          "sha256": "b60298ef74b2c33df0bd135d441e1ebaa82554689c61917ca0fa1fc3fb4aa200",
+          "id": "M2",
+          "tile": "library-doc-584b4a3b-35bc-4484-b9b7-09cb696c083f",
+          "width": 1000,
+          "height": 1000,
+          "rgbaSha256": "9faab9fc90e85db2ea3379fd74f2ef556958a26d53d7e962297759d2945423c6"
+        },
+        {
+          "source": "07-rear-cover-locking-for-aluminum-mailbox-standard-system-with.jpg",
+          "sha256": "6576203d3d5fe26a3380a8822a550ff4293746f604e74d18e9c3fe6d6a43a10d",
+          "id": "U1",
+          "tile": "library-doc-377286e2-6ffa-4437-a8b2-8dbf0a011e1b",
+          "width": 1000,
+          "height": 1000,
+          "rgbaSha256": "12d1466e7b97494b9bedfa888ef777d772e5b86ca240eb09a46e8d1c2cf35547"
+        },
+        {
+          "source": "08-custom-plexiglass-window-for-receptacle.jpg",
+          "sha256": "6d1683138c31bc6650d75b82b3431796e6f48b897315bcc201e822acc84b900b",
+          "id": "U2",
+          "tile": "library-doc-2e8e8e77-970f-49af-b8df-67455002bad6",
+          "width": 1000,
+          "height": 1000,
+          "rgbaSha256": "72caec550091c777abb959af2f19abde2665f8ec51d20c028d171e45cca03195"
+        }
+      ],
+      "projectUnchanged": {
+        "projectIdentity": true,
+        "historyIdentity": true,
+        "jobIdentity": true
+      },
+      "deniedExternalRequests": 0,
+      "horizontalOverflowPx": 0,
+      "unreachableControls": 0,
+      "successfulMixedExports": 1,
+      "staleGroupRefusals": 1,
+      "acceptedWorse": 0,
+      "outsideWrites": 0,
+      "changedProductDetailPixels": 0,
+      "archive_sha256": "e7f2eeed76c93ffa349e3df7035c7a27bbba8e796d9ba21a0d6003a42b5735cd",
+      "evidence_location": ".tmp/pmgroupdec/1440x900",
+      "explicit_unedited_originals": 2,
+      "product_detail_damage": 0,
+      "whole_images_and_native_details_inspected": 4
+    },
+    {
+      "viewport": [
+        1280,
+        720
+      ],
+      "beforeReload": {
+        "original": 1,
+        "omit": 1,
+        "undo": 0,
+        "marks": 0,
+        "publication": 0,
+        "jobWrites": 0,
+        "staleExport": 0,
+        "events": [
+          "omit:M1,omit:M2",
+          "original:O1,original:O2"
+        ]
+      },
+      "afterReload": {
+        "original": 0,
+        "omit": 1,
+        "undo": 1,
+        "marks": 0,
+        "publication": 0,
+        "jobWrites": 0,
+        "staleExport": 1,
+        "events": [
+          "undo",
+          "omit:M1,omit:M2"
+        ]
+      },
+      "activeAfterUndo": [
+        "M1",
+        "M2",
+        "U1",
+        "U2"
+      ],
+      "files": [
+        "MAILBOX_2.png",
+        "MAILBOX_4.png",
+        "MAILBOX_6.png",
+        "MAILBOX_8.png"
+      ],
+      "written": [
+        {
+          "id": "K1",
+          "file": "MAILBOX_2.png",
+          "width": 1000,
+          "height": 1000,
+          "rgbaSha256": "037d420255132faf1a9e4e3e046ecb18d8bed26c14f360f4c02474aa8405738f"
+        },
+        {
+          "id": "K2",
+          "file": "MAILBOX_4.png",
+          "width": 1000,
+          "height": 1000,
+          "rgbaSha256": "ef878326233af728e5bb2ae1167c1e4105c075a621630b40c91a90af428ff6f4"
+        },
+        {
+          "id": "O1",
+          "file": "MAILBOX_6.png",
+          "width": 1000,
+          "height": 1000,
+          "rgbaSha256": "f1ff2f8be2637b4dbce59a2b30fe9f31e104bda11a48926be7d6c584a7926f87"
+        },
+        {
+          "id": "O2",
+          "file": "MAILBOX_8.png",
+          "width": 1000,
+          "height": 1000,
+          "rgbaSha256": "ae0e19ad687ca5cd6053c9efc13e97adf3ba22e706696dc40166d63c0bb4619e"
+        }
+      ],
+      "sourceHeads": [
+        {
+          "source": "01-custom-door-engraving-black-filled-for-aluminum-4c-horizonta.jpg",
+          "sha256": "1abf8dfcac19185ac402eac1172b9e7e331dc5827e528bf52bd6782688ed1e20",
+          "id": "K1",
+          "tile": "library-doc-d8a36411-6e13-4b5d-add5-f43a124321b1",
+          "width": 1000,
+          "height": 1000,
+          "rgbaSha256": "037d420255132faf1a9e4e3e046ecb18d8bed26c14f360f4c02474aa8405738f"
+        },
+        {
+          "source": "02-recessed-mounted-4c-horizontal-mailbox-6-door-high-unit-23-7.jpg",
+          "sha256": "459683b9a246f2bd0c91cd07083f1ae1b69a67298a41e939f3cbdb41e7e4142b",
+          "id": "K2",
+          "tile": "library-doc-d8e4c34f-d971-4627-8acc-4aec0d77be52",
+          "width": 1000,
+          "height": 1000,
+          "rgbaSha256": "ef878326233af728e5bb2ae1167c1e4105c075a621630b40c91a90af428ff6f4"
+        },
+        {
+          "source": "03-surface-mounted-4c-horizontal-mailbox-unit-includes-3706d-cc.jpg",
+          "sha256": "9d2194a642870723267a5f281a2ad07b613cdb8cb7ea74928ee0f28cafef6a23",
+          "id": "O1",
+          "tile": "library-doc-895c9740-60fe-477d-937b-691f797b8f88",
+          "width": 1000,
+          "height": 1000,
+          "rgbaSha256": "f1ff2f8be2637b4dbce59a2b30fe9f31e104bda11a48926be7d6c584a7926f87"
+        },
+        {
+          "source": "04-free-standing-4c-horizontal-mailbox-unit-includes-3716s-czfu.jpg",
+          "sha256": "810fa9b19c198780384fd81c550d3460e337ef8ef8139cab59667378d79dc706",
+          "id": "O2",
+          "tile": "library-doc-b6a03c7f-4f4d-460c-8e87-ed63319a0bed",
+          "width": 1000,
+          "height": 1000,
+          "rgbaSha256": "ae0e19ad687ca5cd6053c9efc13e97adf3ba22e706696dc40166d63c0bb4619e"
+        },
+        {
+          "source": "05-vertical-mailbox-3-doors-surface-mounted-usps-access.jpg",
+          "sha256": "46d9277b5455bb28d435c5af0bf3acf97b4fba8195c251921d374eaacb30b04f",
+          "id": "M1",
+          "tile": "library-doc-b4599a9d-bcbc-4e03-8eb6-2ad206b85a15",
+          "width": 1000,
+          "height": 1000,
+          "rgbaSha256": "b9086e64cc34e8fed58b74b85f87924d4f1bebd242e7308b824c541279c7faf8"
+        },
+        {
+          "source": "06-traditional-mailbox-decorative-vertical-style.jpg",
+          "sha256": "b60298ef74b2c33df0bd135d441e1ebaa82554689c61917ca0fa1fc3fb4aa200",
+          "id": "M2",
+          "tile": "library-doc-1ea4d6f0-f3e2-4042-a038-54b6ba79764e",
+          "width": 1000,
+          "height": 1000,
+          "rgbaSha256": "9faab9fc90e85db2ea3379fd74f2ef556958a26d53d7e962297759d2945423c6"
+        },
+        {
+          "source": "07-rear-cover-locking-for-aluminum-mailbox-standard-system-with.jpg",
+          "sha256": "6576203d3d5fe26a3380a8822a550ff4293746f604e74d18e9c3fe6d6a43a10d",
+          "id": "U1",
+          "tile": "library-doc-702e57a1-3596-4d10-ae8c-4a6d4deddd42",
+          "width": 1000,
+          "height": 1000,
+          "rgbaSha256": "12d1466e7b97494b9bedfa888ef777d772e5b86ca240eb09a46e8d1c2cf35547"
+        },
+        {
+          "source": "08-custom-plexiglass-window-for-receptacle.jpg",
+          "sha256": "6d1683138c31bc6650d75b82b3431796e6f48b897315bcc201e822acc84b900b",
+          "id": "U2",
+          "tile": "library-doc-f39e18c5-4588-4413-aab5-ff42a950630f",
+          "width": 1000,
+          "height": 1000,
+          "rgbaSha256": "72caec550091c777abb959af2f19abde2665f8ec51d20c028d171e45cca03195"
+        }
+      ],
+      "projectUnchanged": {
+        "projectIdentity": true,
+        "historyIdentity": true,
+        "jobIdentity": true
+      },
+      "deniedExternalRequests": 0,
+      "horizontalOverflowPx": 0,
+      "unreachableControls": 0,
+      "successfulMixedExports": 1,
+      "staleGroupRefusals": 1,
+      "acceptedWorse": 0,
+      "outsideWrites": 0,
+      "changedProductDetailPixels": 0,
+      "archive_sha256": "e7f2eeed76c93ffa349e3df7035c7a27bbba8e796d9ba21a0d6003a42b5735cd",
+      "evidence_location": ".tmp/pmgroupdec/1280x720",
+      "explicit_unedited_originals": 2,
+      "product_detail_damage": 0,
+      "whole_images_and_native_details_inspected": 4
+    }
+  ],
+  "browser_fixture": "Eight named development JPEGs. Constructed terminal job, real saved snapshots and downloaded Full size PNG ZIP.",
+  "browser_selection": {
+    "kept": 2,
+    "original": 2,
+    "omit": 2,
+    "unresolved": 2
+  },
+  "product_detail_damage": 0,
+  "accepted_worse": 0,
+  "outside_writes": 0,
+  "provider_calls": 0,
+  "sync_operations": 0,
+  "paid_calls": 0,
+  "cost_usd": 0,
+  "live_engine_check": "Skipped because the change runs after the job and leaves planner and engine results untouched.",
+  "logs": {
+    "baseline-node24.log": {
+      "path": ".tmp/pmgroupdec/baseline-node24.log",
+      "sha256": "b0a2cfb4b1de77663bd5caf412397d845f1122df236a3be8ec174dbf3da25de5"
+    },
+    "final-unit.log": {
+      "path": ".tmp/pmgroupdec/final-unit.log",
+      "sha256": "c86cfad705e77ab5ee7a50c80aaef7d4c3c78f8b553bb9d35d6b8412600c5362"
+    },
+    "final-typecheck.log": {
+      "path": ".tmp/pmgroupdec/final-typecheck.log",
+      "sha256": "b705569c9672dceb011ed991850b39ec39c11b64f9ffa6295630af03029f1e56"
+    },
+    "final-typecheck-scripts.log": {
+      "path": ".tmp/pmgroupdec/final-typecheck-scripts.log",
+      "sha256": "8ba4f7cc8f0d0469026b5623234baef701aa0dcc1d7001630cde8fd117c29a53"
+    },
+    "final-browser-focus.log": {
+      "path": ".tmp/pmgroupdec/final-browser-focus.log",
+      "sha256": "c28bb8c84fc57e152bc0067199e37d62a502d0a2af0907c119be20348216c7bc"
+    },
+    "mutant-omit.log": {
+      "path": ".tmp/pmgroupdec/mutant-omit.log",
+      "sha256": "0ff6c76180b3da80463f31d0cc4079cad4fc9ca08f1a8cef652a118a3abd0707"
+    },
+    "mutant-pre-run-head.log": {
+      "path": ".tmp/pmgroupdec/mutant-pre-run-head.log",
+      "sha256": "dd4a8cdb81c4eed02e4b98fcce882faa7213454fe4595709e934461c20beef08"
+    }
+  }
+}
