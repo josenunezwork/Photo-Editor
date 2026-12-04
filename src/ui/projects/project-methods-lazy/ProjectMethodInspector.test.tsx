@@ -1,0 +1,261 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createHash } from 'node:crypto';
+import { ProjectMethodReviewRasters, type ProjectMethodInspection } from '@/lib/automation/project/jobs/projectMethodReviewRasters';
+import { ProjectMethodBatchPool } from '@/lib/automation/project/jobs/projectMethodBatchPool';
+import { methodJobTestSetup } from '@/lib/automation/project/jobs/projectMethodTestFixtures';
+import { createMethodCandidateRecord, materializeProjectMethodCandidate, validateMethodCandidate } from '@/lib/automation/project/jobs/projectMethodCandidate';
+import { prepareProjectMethodItem } from '@/lib/automation/project/jobs/projectMethodPrepareItem';
+import { projectMethodTargetHead } from '@/lib/automation/project/jobs/projectMethodPlan';
+import { projectMethodSource } from '@/lib/automation/project/jobs/projectMethodTypes';
+import { keepProjectMethodResults, undoProjectMethodResult } from '@/lib/automation/project/jobs/projectMethodKeep';
+import { ProjectMethodInspector } from './ProjectMethodInspector';
+import { PROJECT_METHOD_INSPECTOR_COPY as COPY } from './projectMethodInspectorCopy';
+
+async function staged() {
+  const setup = await methodJobTestSetup(() => 1000, false, [], { targetEdge: 720, sourceScale: 13 });
+  const claim = await setup.database.claim('method-job', 'tab', 10000);
+  if (claim.status !== 'claimed') throw new Error('Expected claim');
+  const plan = claim.job.plan, target = plan.projectMethod!.targets[0]!;
+  const input = { source: setup.sources[0]!, expected: projectMethodSource(target), definition: setup.version.definition,
+    parameters: setup.proof.parameters, markSet: null, assertActive: () => undefined };
+  const prepared = await prepareProjectMethodItem({ ...input, reviewDraft: true });
+  if (prepared.kind !== 'passed' || prepared.result.status !== 'review-draft') throw new Error('Expected draft');
+  const draft = await createMethodCandidateRecord(claim.job.id, 0, prepared.result, undefined, projectMethodTargetHead(target));
+  if (!await validateMethodCandidate(plan, draft)) throw new Error('Expected valid draft');
+  await setup.database.stageNextMethodItem(claim.job.id, claim.fence, draft, plan);
+  await setup.database.requestControl(claim.job.id, 'pause', 'tab');
+  await setup.database.transition(claim.job.id, claim.fence, { status: 'paused' });
+  return { setup, plan, draft, input, target };
+}
+const caches: ProjectMethodReviewRasters[] = [];
+function cache(s: Awaited<ReturnType<typeof staged>>) {
+  const value = new ProjectMethodReviewRasters(s.plan, s.draft.jobId, s.setup.database, 720 ** 2);
+  caches.push(value);
+  return value;
+}
+const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+afterEach(() => { cleanup(); for (const c of caches.splice(0)) c.dispose(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+// Node's structuredClone backs fake IndexedDB; use its typed-array realm in this DOM fixture.
+function useCloneRealm() {
+  vi.stubGlobal('Uint8Array', structuredClone(new Uint8Array()).constructor);
+  vi.stubGlobal('Float32Array', structuredClone(new Float32Array()).constructor);
+}
+beforeEach(useCloneRealm);
+let fixture: Awaited<ReturnType<typeof staged>>;
+let full: ProjectMethodInspection;
+beforeAll(async () => {
+  useCloneRealm();
+  fixture = await staged();
+  const result = await materializeProjectMethodCandidate(fixture.plan, fixture.draft);
+  if (result.kind !== 'full') throw new Error('Expected native');
+  full = { jobId: fixture.draft.jobId, ordinal: 0, payloadDigest: fixture.draft.payloadDigest, result };
+}, 20000);
+
+function display(inspect = vi.fn(async () => full)) {
+  const rasters = cache(fixture);
+  vi.spyOn(rasters, 'inspect').mockImplementation(inspect);
+  const put = vi.fn();
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ putImageData: put } as unknown as CanvasRenderingContext2D);
+  vi.stubGlobal('ImageData', class { constructor(public data: Uint8ClampedArray, public width: number, public height: number) {} });
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  const props = { jobId: full.jobId, ordinal: 0, plan: fixture.plan, title: 'A', rasters, refresh: 0, ready: true,
+    onClose: vi.fn(), returnFocus: () => null };
+  return { props, put, rasters };
+}
+
+it('displays exact native bytes, pans and toggles without changing borrowed arrays', async () => {
+  const { props, put } = display();
+  const fetch = vi.fn(); vi.stubGlobal('fetch', fetch);
+  render(<ProjectMethodInspector {...props} />);
+  const after = await screen.findByRole('img', { name: COPY.after });
+  if (full.result.kind !== 'full') throw new Error('Expected full');
+  const pixels = full.result.record.candidate.preview;
+  expect(put.mock.calls[0]![0]).toMatchObject({ width: 720, height: 720 });
+  expect(hash(put.mock.calls[0]![0].data)).toBe(hash(pixels.rgba));
+  expect(after.style.width).toBe('720px');
+  const before = hash(full.result.record.candidate.source.rgba);
+  fireEvent.keyDown(screen.getByRole('region', { name: COPY.viewport }), { key: 'ArrowRight' });
+  fireEvent.click(screen.getByRole('button', { name: COPY.before }));
+  fireEvent.click(screen.getByRole('button', { name: COPY.fit }));
+  fireEvent.click(screen.getByRole('button', { name: COPY.actual }));
+  fireEvent.click(screen.getByRole('button', { name: COPY.after }));
+  expect(hash(full.result.record.candidate.source.rgba)).toBe(before);
+  expect(hash(put.mock.calls.at(-1)![0].data)).toBe(hash(pixels.rgba));
+  expect(fetch).not.toHaveBeenCalled();
+  expect(fixture.setup.publication.publish).not.toHaveBeenCalled();
+  expect(fixture.setup.commands()).toBe(0);
+});
+
+it('shows a one-pixel native defect that is absent from the draft', async () => {
+  if (full.result.kind !== 'full') throw new Error('Expected full');
+  const record = structuredClone(full.result.record);
+  record.candidate.preview.rgba.set([19, 231, 77, 255], (700 * 720 + 700) * 4);
+  const native = { ...full, result: { kind: 'full' as const, record } };
+  const { props, put } = display(vi.fn(async () => native));
+  render(<ProjectMethodInspector {...props} />);
+  await screen.findByRole('img', { name: COPY.after });
+  expect(Array.from(put.mock.calls[0]![0].data.slice((700 * 720 + 700) * 4, (700 * 720 + 700) * 4 + 4))).toEqual([19, 231, 77, 255]);
+  expect(fixture.draft.candidate.preview.width).toBe(640);
+});
+
+it.each([false, true])('never paints A or its title under B when loads race (late A: %s)', async lateA => {
+  let resolveA = null as ((value: ProjectMethodInspection) => void) | null;
+  let resolveB = null as ((value: ProjectMethodInspection) => void) | null;
+  const { props, put } = display(vi.fn((ordinal: number) => new Promise(resolve => {
+    if (ordinal === 0) resolveA = resolve; else resolveB = resolve;
+  })));
+  const view = render(<ProjectMethodInspector {...props} />);
+  if (!lateA) await act(async () => resolveA!(full));
+  view.rerender(<ProjectMethodInspector {...props} ordinal={1} title="B" />);
+  put.mockClear();
+  expect(screen.queryByRole('img')).toBeNull();
+  expect(screen.queryByText(COPY.title('A'))).toBeNull();
+  if (lateA) await act(async () => resolveA!(full));
+  expect(put).not.toHaveBeenCalled();
+  await act(async () => resolveB!({ ...full, ordinal: 1 }));
+  expect(screen.getByRole('img', { name: COPY.after })).toBeTruthy();
+  expect(screen.getByText(COPY.title('B'))).toBeTruthy();
+});
+
+it('invalidates same-row loads on refresh and disposes without throwing or native labels', async () => {
+  const { props, rasters } = display();
+  const view = render(<ProjectMethodInspector {...props} />);
+  await screen.findByRole('img');
+  vi.mocked(rasters.inspect).mockImplementation(() => new Promise(() => undefined));
+  view.rerender(<ProjectMethodInspector {...props} refresh={1} />);
+  expect(screen.queryByRole('img')).toBeNull();
+  act(() => rasters.dispose());
+  expect(screen.getByText(`${COPY.unavailable} · ${COPY.draft}`)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: COPY.actual })).toBeNull();
+});
+
+it('never calls a failed full-size check 100 percent and exposes no After pixels', async () => {
+  const value: ProjectMethodInspection = { ...full, result: { kind: 'needs-check', receipt: { ...fixture.draft.receipt, failures: ['execution-time-limit'] } } };
+  const { props } = display(vi.fn(async () => value));
+  render(<ProjectMethodInspector {...props} />);
+  await screen.findByText(COPY.failed(['execution-time-limit']));
+  expect(screen.queryByRole('img')).toBeNull();
+  expect(screen.queryByRole('button', { name: COPY.actual })).toBeNull();
+});
+
+describe('ReviewRasters inspection', () => {
+  it.each([false, true])('reuses prepared work and a following real serial Keep (prepared: %s)', async prepared => {
+    const s = await staged(), rasters = cache(s);
+    const calls = vi.spyOn(ProjectMethodBatchPool.prototype, 'materialize').mockImplementation(materializeProjectMethodCandidate);
+    const original = structuredClone(s.setup.project.documents);
+    const sourceHash = hash(s.draft.candidate.source.rgba);
+    if (prepared) {
+      rasters.beginKeep([0]);
+      await rasters.take(s.plan, s.draft);
+    }
+    const beforeCalls = calls.mock.calls.length;
+    const [a, b] = await Promise.all([rasters.inspect(0), rasters.inspect(0)]);
+    expect(a?.result.kind).toBe('full');
+    expect(b).toEqual(a);
+    expect(calls.mock.calls.length - beforeCalls).toBe(prepared ? 0 : 1);
+    expect(s.setup.commands()).toBe(0);
+    expect(s.setup.project.documents).toEqual(original);
+    expect(s.setup.publication.publish).not.toHaveBeenCalled();
+    const ports = { database: s.setup.database, ...s.setup.publication, reviewRasters: rasters, materializeCandidate: vi.fn(materializeProjectMethodCandidate) };
+    expect(await keepProjectMethodResults(s.draft.jobId, [0], ports)).toEqual(['kept']);
+    expect(calls).toHaveBeenCalledTimes(1);
+    expect(ports.materializeCandidate).not.toHaveBeenCalled();
+    if (a?.result.kind !== 'full') throw new Error('Expected full');
+    const serial = await prepareProjectMethodItem(s.input);
+    if (serial.kind !== 'passed' || serial.result.status !== 'checks-passed') throw new Error('Expected serial');
+    const published = s.setup.publication.publish.mock.calls[0]![0].candidate.candidate.preview.rgba;
+    expect(hash(a.result.record.candidate.preview.rgba)).toBe(hash(published));
+    expect(hash(published)).toBe(hash(serial.result.candidate.preview.rgba));
+    expect(hash(s.draft.candidate.source.rgba)).toBe(sourceHash);
+    expect(s.setup.commands()).toBe(1);
+    expect(await undoProjectMethodResult(s.draft.jobId, 0, ports)).toBe('undone');
+    expect(s.setup.project.documents).toEqual(original);
+  }, 20000);
+
+  it('reads nondeferred records without materialization and refuses replacement and disposal', async () => {
+    if (full.result.kind !== 'full') throw new Error('Expected full');
+    const record = full.result.record;
+    const read = vi.fn(async () => record);
+    const rasters = new ProjectMethodReviewRasters(fixture.plan, full.jobId, { readMethodCandidate: read }, 720 ** 2);
+    caches.push(rasters);
+    const calls = vi.spyOn(ProjectMethodBatchPool.prototype, 'materialize');
+    expect((await rasters.inspect(0))?.result).toMatchObject({ kind: 'full' });
+    expect(calls).not.toHaveBeenCalled();
+    read.mockResolvedValue({ ...record, payloadDigest: 'replacement' });
+    expect(await rasters.inspect(0)).toBeUndefined();
+    rasters.dispose();
+    expect(await rasters.inspect(0)).toBeUndefined();
+  }, 20000);
+
+  it('settles a queued inspector on disposal and preserves timeout retry for Keep', async () => {
+    const rasters = cache(fixture);
+    vi.stubGlobal('requestIdleCallback', vi.fn(() => 1));
+    vi.stubGlobal('cancelIdleCallback', vi.fn());
+    const waiting = rasters.inspect(0);
+    await act(async () => { await Promise.resolve(); });
+    rasters.dispose();
+    expect(await waiting).toBeUndefined();
+    const other = cache(fixture);
+    vi.spyOn(ProjectMethodBatchPool.prototype, 'materialize').mockResolvedValue({ kind: 'needs-check', receipt: { ...fixture.draft.receipt, failures: ['execution-time-limit'] } });
+    other.beginKeep([0]);
+    expect((await other.inspect(0))?.result.kind).toBe('needs-check');
+    expect(await other.take(fixture.plan, fixture.draft)).toBeUndefined();
+  });
+});
+
+it('settles inspection when completed entries fill the unchanged byte budget', async () => {
+  if (full.result.kind !== 'full') throw new Error('Expected full');
+  const rasters = cache(fixture);
+  const calls = vi.spyOn(ProjectMethodBatchPool.prototype, 'materialize').mockResolvedValue(full.result);
+  rasters.beginKeep([0]);
+  await rasters.take(fixture.plan, fixture.draft);
+  // Budget saturation itself is a scheduling concern, independent of pixel validation.
+  Reflect.set(rasters, 'bytes', 2 ** 32);
+  const read = vi.spyOn(fixture.setup.database, 'readMethodCandidate').mockImplementation(async (_job, ordinal) => ({ ...fixture.draft, ordinal }));
+  expect(await rasters.inspect(1)).toBeUndefined();
+  expect(calls).toHaveBeenCalledTimes(1);
+  read.mockRestore();
+});
+
+it('refuses a replaced digest after the queued preparation finishes', async () => {
+  const rasters = cache(fixture);
+  let finish = null as ((value: typeof full.result) => void) | null;
+  const prepare = vi.spyOn(ProjectMethodBatchPool.prototype, 'materialize').mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+  let current = fixture.draft;
+  vi.spyOn(fixture.setup.database, 'readMethodCandidate').mockImplementation(async () => current);
+  rasters.beginKeep([0]);
+  const inspection = rasters.inspect(0);
+  await waitFor(() => expect(prepare).toHaveBeenCalledOnce());
+  current = { ...current, payloadDigest: 'replacement-during-prepare' };
+  finish!(full.result);
+  expect(await inspection).toBeUndefined();
+});
+
+it('promotes the requested pending row without dropping other work or making a second pool', async () => {
+  const idle = vi.fn<(callback: IdleRequestCallback) => number>(() => 1);
+  vi.stubGlobal('requestIdleCallback', idle);
+  vi.stubGlobal('cancelIdleCallback', vi.fn());
+  vi.spyOn(fixture.setup.database, 'readMethodCandidate').mockImplementation(async (_job, ordinal) => ({ ...fixture.draft, ordinal }));
+  const prepare = vi.spyOn(ProjectMethodBatchPool.prototype, 'materialize').mockResolvedValue({ kind: 'needs-check', receipt: fixture.draft.receipt });
+  const rasters = cache(fixture);
+  rasters.updateReview([0, 1, 2], false);
+  const inspection = rasters.inspect(2);
+  await act(async () => { await Promise.resolve(); });
+  idle.mock.calls[0]![0]({ didTimeout: false, timeRemaining: () => 10 });
+  expect((await inspection)?.ordinal).toBe(2);
+  expect(prepare.mock.calls[0]![1].ordinal).toBe(2);
+  expect(prepare).toHaveBeenCalledOnce();
+  expect(idle).toHaveBeenCalledTimes(2);
+});
+
+it('drops a late completion after the inspector closes', async () => {
+  let finish = null as ((value: ProjectMethodInspection) => void) | null;
+  const { props, put } = display(vi.fn(() => new Promise(resolve => { finish = resolve; })));
+  const view = render(<ProjectMethodInspector {...props} />);
+  view.unmount();
+  await act(async () => finish!(full));
+  expect(put).not.toHaveBeenCalled();
+});
