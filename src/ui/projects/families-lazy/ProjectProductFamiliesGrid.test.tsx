@@ -8,7 +8,6 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { PROJECT_GRID_COPY } from '@/ui/projects/projectGridCopy';
 import { ProjectProductFamiliesGrid } from './ProjectProductFamiliesGrid';
 import { PRODUCT_FAMILY_COPY as COPY } from './productFamilyCopy';
-import type { ProductFamilyReveal } from './productFamilyWindow';
 import * as windowGeometry from './productFamilyWindow';
 import { groupProductFamilies } from './productFamilies';
 import type { ProductShapeSignature } from './productFamilyShapes';
@@ -36,6 +35,7 @@ beforeEach(() => {
   setDocumentsProductFamilyMock.mockReset();
   setDocumentsProductFamilyMock.mockResolvedValue({ status: 'changed' });
   useLibraryStore.setState({
+    hubSearchHitRefId: null,
     setDocumentProductFamily: setDocumentProductFamilyMock,
     setDocumentsProductFamily: setDocumentsProductFamilyMock,
   });
@@ -694,27 +694,31 @@ describe('famwindow', () => {
       productFamily: { kind: 'family', id: 'window', label: 'Window' },
     })).map((photo, index) => transform?.(photo, index) ?? photo);
     let progress = null as Parameters<typeof scanProjectFamilyShapes>[2] | null;
+    let scanSignal = null as AbortSignal | null;
     let finish = null as ((value: Map<string, ProductShapeSignature | null>) => void) | null;
     vi.mocked(cachedProductShape).mockReturnValue(undefined);
     vi.mocked(scanProjectFamilyShapes).mockImplementation((_photos, _signal, callback) => {
       progress = callback;
+      scanSignal = _signal;
       return new Promise(resolve => { finish = resolve; });
     });
-    let reveal = null as ProductFamilyReveal | null;
-    const onRevealChange = vi.fn((value: ProductFamilyReveal | null) => { reveal = value; });
     const onOrderChange = vi.fn();
     const onToggleCheckPhoto = vi.fn();
     const commits: number[] = [];
-    const result = render(<div data-project-detail="true">
+    const view = (currentPhotos = photos, projectId = "proj") => <div data-project-detail="true">
       <Profiler id="window" onRender={() => commits.push(document.querySelectorAll('[data-product-family-tile]').length)}>
-        <ProjectProductFamiliesGrid projectId="proj" photos={photos} selectedIds={new Set()} selectionMode={false}
+        <ProjectProductFamiliesGrid projectId={projectId} photos={currentPhotos} selectedIds={new Set()} selectionMode={false}
           tileSize={{ width: 168, height: 140 }} square={false} working={false} methodsRefusal={null}
           onActivatePhoto={vi.fn()} onOpenPhoto={vi.fn()} onQuickLookPhoto={vi.fn()} onRenamePhoto={vi.fn()}
-          onMakeFamilyConsistent={vi.fn()} onOrderChange={onOrderChange} onToggleCheckPhoto={onToggleCheckPhoto} onRevealChange={onRevealChange} />
+          onMakeFamilyConsistent={vi.fn()} onOrderChange={onOrderChange} onToggleCheckPhoto={onToggleCheckPhoto} />
       </Profiler>
-    </div>);
-    return { ...result, photos, commits, onOrderChange, onToggleCheckPhoto, onRevealChange,
-      reveal(id: string) { act(() => reveal!(id, 'center')); },
+    </div>;
+    const result = render(view());
+    return { ...result, photos, commits, onOrderChange, onToggleCheckPhoto,
+      scan() { return { progress: progress!, signal: scanSignal! }; },
+      replacePhotos(next: LibraryDocumentRef[], projectId = 'proj') { result.rerender(view(next, projectId)); },
+      reveal(id: string) { act(() => { useLibraryStore.setState({ hubSearchHitRefId: null }); });
+        act(() => { useLibraryStore.setState({ hubSearchHitRefId: id }); }); },
       update(map: Map<string, ProductShapeSignature | null>, done: number) { act(() => progress!(map, done, count)); },
       async finish(map: Map<string, ProductShapeSignature | null>) { await act(async () => finish!(map)); },
       pane: result.container.firstElementChild as HTMLElement,
@@ -806,14 +810,25 @@ describe('famwindow', () => {
     expect(setDocumentProductFamilyMock).not.toHaveBeenCalled();
   });
 
-  it('publishes an offscreen reveal handle and unregisters it on unmount', () => {
+  it('consumes each store hit once and waits for a missing photo to enter the projection', () => {
+    const reveals = vi.spyOn(windowGeometry, 'productFamilyRevealOffset');
     const fixture = setup(300);
     expect(fixture.container.querySelector('[data-project-photo-target="w299"]')).toBeNull();
     fixture.reveal('w299');
     expect((document.activeElement as HTMLElement).dataset.projectPhotoTarget).toBe('w299');
-    expect(fixture.pane.scrollTop).toBeGreaterThan(0);
-    fixture.unmount();
-    expect(fixture.onRevealChange).toHaveBeenLastCalledWith(null);
+    expect(reveals).toHaveBeenCalledTimes(1);
+    act(() => useLibraryStore.setState({ hubSearchHitRefId: 'w299' }));
+    fixture.replacePhotos([...fixture.photos]);
+    expect(reveals).toHaveBeenCalledTimes(1);
+    fixture.reveal('later');
+    expect(reveals).toHaveBeenCalledTimes(1);
+    fixture.replacePhotos([...fixture.photos, { ...fixture.photos[0]!, id: 'later' }]);
+    expect((document.activeElement as HTMLElement).dataset.projectPhotoTarget).toBe('later');
+    expect(reveals).toHaveBeenCalledTimes(2);
+    fixture.reveal('later');
+    expect(reveals).toHaveBeenCalledTimes(3);
+    expect(setDocumentProductFamilyMock).not.toHaveBeenCalled();
+    expect(setDocumentsProductFamilyMock).not.toHaveBeenCalled();
   });
 
   it('drags a pinned source to an offscreen family with one override and its inverse Undo', async () => {
@@ -912,5 +927,6 @@ describe('famwindow', () => {
     expect(fixture.container.querySelector('[data-project-photo-target="w24"]')).toBe(tile);
     expect(document.activeElement).toBe(tile);
   });
+
 
 });

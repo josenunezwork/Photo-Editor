@@ -1,4 +1,3 @@
-export type ProductFamilyReveal = (photoId: string, block?: ScrollLogicalPosition) => void;
 
 export interface ProductFamilyRow {
   readonly sectionId: string;

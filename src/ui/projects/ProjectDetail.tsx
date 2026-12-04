@@ -804,6 +804,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       return undefined;
     }
     const scrollToHit = () => {
+      // the grouped grid reveals its own hits
+      if (grid.scope.groupByProduct) return;
       // The grid mounts only rows near the viewport, so a hit further down is reached through the grid's own reveal.
       const tile = window.document.querySelector(`[data-project-doc-tile="${searchHitRefId}"]`);
       if (tile) tile.scrollIntoView({ block: 'center' });

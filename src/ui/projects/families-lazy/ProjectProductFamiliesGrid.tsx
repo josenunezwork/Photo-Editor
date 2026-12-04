@@ -32,7 +32,9 @@ import { PRODUCT_FAMILY_COPY as COPY } from './productFamilyCopy';
 import type { ScannedProductShape } from './productFamilyShapes';
 import { cachedProductShape, scanProjectFamilyShapes } from './projectFamilyScan';
 
-import { buildProductFamilyLayout, selectProductFamilyRows, productFamilyRevealOffset, type ProductFamilyReveal, type ProductFamilyViewport } from './productFamilyWindow';
+import { buildProductFamilyLayout, selectProductFamilyRows, productFamilyRevealOffset, type ProductFamilyViewport } from './productFamilyWindow';
+
+type ProductFamilyReveal = (photoId: string, block?: ScrollLogicalPosition) => void;
 
 const FAMILY_DRAG_MIME = 'application/x-gimpshop-family-photo';
 const MENU_ITEM_CLASS =
@@ -72,7 +74,6 @@ export interface ProjectProductFamiliesGridProps {
   readonly onFlagPhoto?: (photo: LibraryDocumentRef, flag: 'pick' | 'reject') => void;
   readonly onUndo?: () => void;
   readonly onFamilyUndoChange?: (undo: (() => void) | null) => void;
-  readonly onRevealChange?: (reveal: ProductFamilyReveal | null) => void;
   readonly onOrderChange?: (photos: readonly LibraryDocumentRef[] | null) => void;
   readonly onMakeFamilyConsistent: (photos: readonly LibraryDocumentRef[], opener?: HTMLButtonElement | null) => void;
 }
@@ -135,9 +136,10 @@ export function ProjectProductFamiliesGrid({
   onUndo,
   onFamilyUndoChange,
   onOrderChange,
-  onRevealChange,
   onMakeFamilyConsistent,
 }: ProjectProductFamiliesGridProps) {
+  const hit = useLibraryStore(state => state.hubSearchHitRefId);
+  const consumedHit = useRef<string | null>(null);
   const setDocumentProductFamily = useLibraryStore(state => state.setDocumentProductFamily);
   const setDocumentsProductFamily = useLibraryStore(state => state.setDocumentsProductFamily);
   const hasProductsInPhotos = useMemo(() => photos.some(photo => Boolean(projectPhotoProductLabel(photo))), [photos]);
@@ -343,10 +345,14 @@ export function ProjectProductFamiliesGrid({
 
   };
   const revealPhoto = useCallback<ProductFamilyReveal>((id, block) => revealImplementation.current(id, block), []);
+  useLayoutEffect(() => { consumedHit.current = null; }, [projectId]);
   useLayoutEffect(() => {
-    onRevealChange?.(revealPhoto);
-    return () => onRevealChange?.(null);
-  }, [onRevealChange, revealPhoto]);
+    if (hit === null) consumedHit.current = null;
+    else if (hit !== consumedHit.current && layout.photoRows.has(hit)) {
+      consumedHit.current = hit;
+      revealPhoto(hit, 'center');
+    }
+  }, [hit, layout.photoRows, projectId, revealPhoto]);
   useLayoutEffect(() => {
     const pending = pendingReveal.current;
     if (!pending) return;
