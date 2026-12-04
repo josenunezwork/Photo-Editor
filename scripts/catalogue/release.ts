@@ -90,10 +90,14 @@ function reasonText(reason: string): string {
   return reason.split('\n', 1)[0]!.trim();
 }
 
+// Qualification reasons carry per-photo measurements in brackets, which would give every photo its
+// own group; group by the check and leave the measurements in the row's reasons.
 function reasonGroup(reason: string): string {
-  if (reason.includes('room-scene')) return 'room-scene';
-  if (reason.includes('source-enlargement-required') || reason === 'source-too-small' || reason === 'enlargement') return 'source-too-small';
-  return reason;
+  const check = reason.replace(/\(.*\)$/su, '');
+  if (check.includes('room-scene')) return 'room-scene';
+  if (check.includes('source-enlargement-required') || check === 'source-too-small' || check === 'enlargement'
+    || check === 'qualification:enlargement') return 'source-too-small';
+  return check;
 }
 
 export function combineReleaseReport(prepared: readonly PrepareRow[], method: readonly MethodRunRow[], error?: string) {

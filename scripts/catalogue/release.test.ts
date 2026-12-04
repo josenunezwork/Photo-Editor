@@ -44,6 +44,19 @@ describe('catalogue release handoff and report', () => {
     expect(combineReleaseReport(at(5175), [method('a.jpg', 'needs-check', ['x'])])).toEqual(first);
     expect(first.rows[0]?.reasons).toEqual(['Unable to decode image.', 'x']);
   });
+  it('groups holds by the check that held them and keeps measured details in each row', () => {
+    const framing = (fill: string) => `qualification:framing(segmentation=subject-matte-needs-check,fill=${fill},centreOffset=0.000)`;
+    const rows = [prepared('a.jpg', 'held', [framing('0.851')]), prepared('b.jpg', 'held', [framing('0.850')]),
+      prepared('c.jpg', 'held', ['qualification:enlargement(ratio=6.25x,sourceLongest=320px,outputLongest=2000px)']),
+      prepared('d.jpg', 'held', ['qualification:enlargement(ratio=2.50x,sourceLongest=800px,outputLongest=2000px)'])];
+    const report = combineReleaseReport(rows, [method('a.jpg', 'needs-check'), method('b.jpg', 'needs-check'),
+      method('c.jpg', 'needs-check', ['source-enlargement-required']), method('d.jpg', 'needs-check')]);
+    expect(report.holdGroups).toEqual([
+      { reason: 'qualification:framing', count: 2, photos: ['a.jpg', 'b.jpg'] },
+      { reason: 'source-too-small', count: 2, photos: ['c.jpg', 'd.jpg'] },
+    ]);
+    expect(report.rows[0]?.reasons).toEqual([framing('0.851')]);
+  });
   it('refuses missing, duplicate or unsolicited Method rows instead of silently changing coverage', () => {
     const rows = [prepared('a.jpg', 'held')];
     expect(() => combineReleaseReport(rows, [])).toThrow('coverage');

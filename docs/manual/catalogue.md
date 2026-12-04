@@ -35,9 +35,9 @@ The Look must use `logos: remove`. Neither stage calls a provider.
 
 The command saves its listings, presentation spec, Look and exact `prepare-held-sources.json`
 list beside the `prepared/` and `method/` stage folders. `report.json` gives one row per photo,
-released paths relative to the output directory, original stage reasons, grouped holds including
-`room-scene` and `source-too-small`, and `logo kept: removal unsafe` advisories. Reason groups can
-overlap; use the top-level `held` count for the number of held photos. Originals with Prepare errors
+released paths relative to the output directory, original stage reasons, holds grouped by the check
+that held them (including `room-scene` and `source-too-small`; measured details stay in each row's
+reasons), and `logo kept: removal unsafe` advisories. Reason groups can overlap; use the top-level `held` count for the number of held photos. Originals with Prepare errors
 stay held. Method sees only held originals that Prepare has not already released.
 
 Rerun the same command to resume. It checks the original file hashes and Look before reusing the
