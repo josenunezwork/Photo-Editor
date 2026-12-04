@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "3620d8bb829ff1149eaa9a04417bfbcf0550bba7",
-  "editorRevision": "3620d8bb829ff1149eaa9a04417bfbcf0550bba7",
+  "qualifiedBase": "b8ab113d666c41370135484a83f86eef43639ad2",
+  "editorRevision": "b8ab113d666c41370135484a83f86eef43639ad2",
   "files": [
     {
       "path": "index.html",
@@ -14461,8 +14461,8 @@
     },
     {
       "path": "src/ui/hub/ProjectHub.tsx",
-      "sha256": "ee87c2312c6b9a42a30d87b4b305394ee42ed2e7f57e542e4adee3fc928e98de",
-      "bytes": 50774
+      "sha256": "9d6f864896efda0a47eeeb21e3f4c94ba90367485586fe32d44c25385fd41470",
+      "bytes": 51215
     },
     {
       "path": "src/ui/hub/ProjectsLoading.tsx",
@@ -16116,8 +16116,8 @@
     },
     {
       "path": "src/ui/projects/ProjectDetail.tsx",
-      "sha256": "66b3ad4de6ddf83a1e14ab220ed29a4e7b392dad58c41b7ef3dc767ade02eb61",
-      "bytes": 187161
+      "sha256": "5eea9d9afae15b300b936b31d40c7e4eebb42c55a2b63d7e70ad869082a54faf",
+      "bytes": 187253
     },
     {
       "path": "src/ui/projects/ProjectDocumentOpenStatus.tsx",
@@ -16431,8 +16431,8 @@
     },
     {
       "path": "src/ui/projects/families-lazy/ProjectProductFamiliesGrid.tsx",
-      "sha256": "6fde1a0bf8e8972ae3e94b820d844362bfe759b9cefe6438a13a54eb69de019e",
-      "bytes": 42239
+      "sha256": "cc2001eb5caa963595f88bc3c11f8cecb6a942e18809e489f969d263a528283a",
+      "bytes": 58213
     },
     {
       "path": "src/ui/projects/families-lazy/productFamilies.ts",
@@ -16448,6 +16448,11 @@
       "path": "src/ui/projects/families-lazy/productFamilyShapes.ts",
       "sha256": "424e7024cd618ad3dc3dca95887a5dbe119b6fe689cfe198db751a26f2969f3c",
       "bytes": 9894
+    },
+    {
+      "path": "src/ui/projects/families-lazy/productFamilyWindow.ts",
+      "sha256": "8453be9ccd909e3c29a357bdbde673a2e72bd91a18c27368344de878dc76195f",
+      "bytes": 4058
     },
     {
       "path": "src/ui/projects/families-lazy/projectFamilyScan.ts",
