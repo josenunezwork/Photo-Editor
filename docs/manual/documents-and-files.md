@@ -78,10 +78,12 @@ The Project Hub is the front door. Its **Start** section is the same in both wor
   press its one button, **Open File**, to open the file picker.
 - One row of three below it: **New Canvas** (opens the New Document dialog), **Paste Image**, and
   **Open Sample Document**.
+- **Import Folder as Project…** is visible on browsers with a directory picker. It adds up to
+  5,000 supported files from six folder levels to one project, without opening photo tabs.
 - **More starting options** — one disclosure, closed by default and remembered on this device —
-  holds **Import Folder**, **Quick Canvas**, **Make Marketplace-Ready Images**, **Prepare Image
+  holds **Open Folder in Tabs**, **Quick Canvas**, **Make Marketplace-Ready Images**, **Prepare Image
   Sizes…**, the Sample tour strip and the canvas presets. On browsers without a directory picker
-  **Import Folder** becomes **Select Multiple Images**.
+  **Open Folder in Tabs** becomes **Select Multiple Images**.
 
 ### Sample documents
 
