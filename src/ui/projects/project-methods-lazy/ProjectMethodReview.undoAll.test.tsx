@@ -12,6 +12,10 @@ import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
 import { PRIMARY } from './projectMethodsStyles';
 
+const requestJobControl = vi.hoisted(() => vi.fn());
+vi.mock('@/automationRuntime/automationJobCoordinatorStore', () => ({
+  useAutomationJobCoordinator: () => ({ requestJobControl }),
+}));
 const items = vi.hoisted(() => ({ value: [] as unknown[] }));
 const keep = vi.hoisted(() => vi.fn());
 const undo = vi.hoisted(() => vi.fn());
