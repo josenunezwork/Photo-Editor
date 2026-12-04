@@ -17,7 +17,9 @@ import { FilePlus2, FolderInput, FolderKanban, FolderOpen, History, Search, Spar
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Tooltip } from '@/ui/primitives';
+import { pickFolderAsProject } from './pickFolderAsProject';
 import { ProjectCleanupNotice } from '@/ui/projects/ProjectCleanupNotice';
 import { importFolderTooltip } from '@/ui/projects/folderScanCopy';
 import { getProjectDocumentLink, useProjectDocumentLinkStore } from '@/ui/projects/projectDocumentLinkState';
@@ -101,7 +103,7 @@ function highlightRanges(text: string, ranges: readonly MatchRange[]): ReactNode
 
 // Start's project count and Projects destination belong to hub navigation; Recents shares Start's photo picker.
 export interface ProjectHubProps
-  extends Omit<StartSectionProps, 'onOpenProjects'>,
+  extends Omit<StartSectionProps, 'onOpenProjects' | 'onImportFolderAsProject'>,
     Omit<RecentsSectionProps, 'onOpenFilePicker'> {
   /**
    * The Projects pane content, injected by the caller. Kept a slot (rather than
@@ -221,6 +223,7 @@ export function ProjectHub(props: ProjectHubProps) {
     onImportFolder,
   } = props;
 
+  const actions = useOptionalCanvasActions();
   const hydrated = useLibraryStore((state) => state.hydrated);
   const hydrationStatus = useLibraryStore((state) => state.hydrationStatus);
   const hubAdaptiveLandingPending = useLibraryStore((state) => state.hubAdaptiveLandingPending);
@@ -606,6 +609,18 @@ export function ProjectHub(props: ProjectHubProps) {
 
   const navigate = (section: HubSection) => {
     setHubSection(section);
+  };
+
+  const importFolderAsProject = () => {
+    if (!actions) return;
+    void pickFolderAsProject({
+      showToast: actions.showToast,
+      openFileList: actions.openFileList,
+      beforeRequest: () => {
+        selectHubProject(null);
+        navigate('projects');
+      },
+    });
   };
 
   // Arrow/Home/End roving within a rail: move the active section and carry DOM
@@ -1044,6 +1059,7 @@ export function ProjectHub(props: ProjectHubProps) {
                 onCreateNewDocument={props.onCreateNewDocument}
                 onCreateSample={props.onCreateSample}
                 onImportFolder={onImportFolder}
+                onImportFolderAsProject={importFolderAsProject}
                 onOpenFilePicker={onOpenFilePicker}
                 onOpenNewDocumentSetup={onOpenNewDocumentSetup}
                 onOpenProjects={() => { requestProjectCreation(); navigate('projects'); }}
