@@ -2,6 +2,8 @@
 import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ProjectMethodScope } from '@/lib/automation/project/jobs/projectMethodTypes';
+import { PROJECT_METHOD_GROUP_DECISION_COPY as GROUP_COPY } from './projectMethodGroupDecisionCopy';
 import type { LibraryProject } from '@/lib/library/types';
 import * as fileExport from '@/lib/export/encode';
 import type { ProjectMethodResultRow } from './projectMethodFlow';
@@ -1170,5 +1172,89 @@ describe('ProjectMethodNeedCheckGroups', () => {
     const verdictToggle = within(kitCard).getByRole('group', { name: COPY.viewLabel('Photo kit-photo') });
     expect(within(verdictToggle).getByRole('button', { name: COPY.cardMaskViewMargin })).toBeTruthy();
     expect(within(kitCard).getAllByText(COPY.cardMaskViewOriginal)).toHaveLength(1);
+  });
+});
+
+describe('local delivery decisions', () => {
+  const copy = GROUP_COPY;
+  const head = (id: string) => ({ headTileDocumentId: `tile-${id}`, revisionAtAdd: null, versionCount: 0 });
+  const a = row(0, 'a', { recordedHead: head('a') });
+  const b = row(1, 'b', { recordedHead: head('b') });
+  const c = row(2, 'c', { recordedHead: head('c') });
+  const project = makeProject(['a', 'b', 'c']);
+  const scope = { projectCreatedAt: project.createdAt, targets: [a, b, c].map(item => ({
+    documentRefId: item.documentRefId, ...item.recordedHead!,
+  })) } as ProjectMethodScope;
+  const props = { jobId: 'decision-job', project, decisionScope: scope, terminal: true, busy: false, connected: false };
+  const titleOrder = () => [...document.querySelectorAll('[data-project-method-result]')]
+    .map(element => element.getAttribute('data-project-method-result'));
+  const open = (kind: 'original' | 'omit', count: number) => fireEvent.click(screen.getByRole('button', { name: copy[kind](count) }));
+  const confirm = (kind: 'original' | 'omit', count: number) =>
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: copy[kind](count) }));
+
+  afterEach(() => localStorage.clear());
+
+  it('omits only the captured rows, keeps keyboard navigation in the queue and restores order after reload and undo', () => {
+    const view = render(<ProjectMethodNeedCheckGroups {...props} rows={[a, b]} />);
+    open('omit', 2);
+    view.rerender(<ProjectMethodNeedCheckGroups {...props} rows={[a, b, c]} />);
+    confirm('omit', 2);
+    expect(titleOrder()).toEqual(['c']);
+    fireEvent.keyDown(screen.getByRole('button', { name: REVIEW_COPY.nextCheck }), { key: 'j' });
+    expect(document.activeElement?.getAttribute('data-project-method-result')).toBe('c');
+    view.unmount();
+
+    render(<ProjectMethodNeedCheckGroups {...props} rows={[a, b, c]} />);
+    fireEvent.click(screen.getByText(copy.resolved(2)));
+    expect(screen.getAllByText(copy.leftOut)).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: copy.undo }));
+    expect(titleOrder()).toEqual(['a', 'b', 'c']);
+    expect(screen.queryByText(copy.resolved(2))).toBeNull();
+  });
+
+  it('shows unedited originals and puts a replaced head back in the unresolved queue', () => {
+    const view = render(<ProjectMethodNeedCheckGroups {...props} rows={[a, b]} />);
+    open('original', 2);
+    expect(within(screen.getByRole('alertdialog')).getByText(copy.originalEffect(2))).toBeTruthy();
+    confirm('original', 2);
+    expect(titleOrder()).toEqual([]);
+    const changed = { ...project, documents: project.documents.map(ref => ref.id === 'b'
+      ? { ...ref, source: { kind: 'snapshot' as const, tileDocumentId: 'new-b' } } : ref) };
+    view.rerender(<ProjectMethodNeedCheckGroups {...props} project={changed} rows={[a, b]} />);
+    expect(titleOrder()).toEqual(['b']);
+    expect(screen.getByText(copy.notCurrent(1))).toBeTruthy();
+    expect(screen.getByText(copy.resolved(1))).toBeTruthy();
+  });
+
+  it.each(['rerun', 'head replaced', 'group switched', 'membership swapped'] as const)('refuses a stale snapshot after %s', change => {
+    const write = vi.spyOn(Storage.prototype, 'setItem');
+    const view = render(<ProjectMethodNeedCheckGroups {...props} rows={[a, b]} />);
+    open('omit', 2);
+    const next = change === 'rerun' ? { ...props, jobId: 'new-job' } : change === 'head replaced'
+      ? { ...props, project: { ...project, documents: project.documents.slice(1) } }
+      : props;
+    const rows = change === 'membership swapped' ? [a, c] : change === 'group switched'
+      ? [a, { ...b, failure: { failures: ['source-enlargement-required'] } }]
+      : [a, b];
+    view.rerender(<ProjectMethodNeedCheckGroups {...next} rows={rows} />);
+    confirm('omit', 2);
+    expect(screen.getByText(copy.stale)).toBeTruthy();
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it('leaves every row visible when the decision write fails', () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota'); });
+    render(<ProjectMethodNeedCheckGroups {...props} rows={[a, b]} />);
+    open('omit', 2);
+    confirm('omit', 2);
+    expect(screen.getByText(copy.storage)).toBeTruthy();
+    expect(titleOrder()).toEqual(['a', 'b']);
+    expect(screen.queryByText(copy.resolved(2))).toBeNull();
+  });
+
+  it('does not offer delivery decisions for source-changed or running rows', () => {
+    render(<ProjectMethodNeedCheckGroups {...props} rows={[{ ...a, state: 'stale' }, { ...b, state: 'running' }]} />);
+    expect(screen.queryByRole('button', { name: copy.original(1) })).toBeNull();
+    expect(screen.queryByRole('button', { name: copy.omit(1) })).toBeNull();
   });
 });
