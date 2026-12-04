@@ -1372,7 +1372,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     return selection.capture(ordered);
   };
   const runSelectedExportWithSettings = (
-    { settings, destination, scope, names }: ConfirmedBatchExportReview,
+    { settings, destination, scope, names, auditContext }: ConfirmedBatchExportReview,
   ): ProjectSelectionExport => async (refs, request, progress) => {
     if (!actions || !request.current()) return null;
     // Export settings, naming and conversion load with the first export, not with Projects (ADR 0148).
@@ -1384,6 +1384,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       names,
       settings,
       destination,
+      auditContext,
       resolveDocumentFile,
       runBatch: batchExport.run,
       request,

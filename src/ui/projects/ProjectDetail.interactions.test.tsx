@@ -70,6 +70,7 @@ import { EMPTY_PROJECT_PHOTO_QUERY } from './projectPhotoQueryModel';
 import { PROJECT_PHOTO_QUERY_COPY } from './projectPhotoQueryCopy';
 import { PROJECT_BATCH_EXPORT_COPY } from './projectBatchExportCopy';
 import { BATCH_EXPORT_REVIEW_COPY } from './batch-export-review-lazy/batchExportReviewCopy';
+import * as batchExportDelivery from './batch-export-review-lazy/batchExportDelivery';
 import { PROJECT_VERSION_REVIEW_COPY } from './projectVersionReviewCopy';
 import { PROJECT_GRID_COPY } from './projectGridCopy';
 import { PRODUCT_FAMILY_COPY } from './families-lazy/productFamilyCopy';
@@ -1872,6 +1873,69 @@ describe('Project Detail export naming snapshot', () => {
       fireEvent.click(document.querySelector(`[data-project-photo-target="${id}"]`)!, { metaKey: true });
     }
   }
+
+  it.each(['project', 'selected', 'look'] as const)(
+    'forwards the opt-in and scoped snapshot through %s export without changing the project',
+    async route => {
+      const { shown, catalogueOrder } = catalogue();
+      const user = userEvent.setup();
+      batchExportSettings.writeRememberedBatchExportSettings({
+        ...batchExportSettings.DEFAULT_BATCH_EXPORT_SETTINGS, namingPattern: 'sku', includeExportListCsv: true,
+      });
+      const run = vi.spyOn(batchExportDelivery, 'runConfiguredBatchExport').mockResolvedValue(null);
+      const listItems = vi.spyOn(automationJobsDatabase, 'listItems');
+      const libraryBefore = useLibraryStore.getState().projects;
+      const editorBefore = useEditorStore.getState();
+      try {
+        renderDetail(shown, { showToast: vi.fn() } as unknown as CanvasActions);
+        if (route !== 'look') selectCataloguePhotos();
+        if (route === 'look') {
+          exportKeptFixture = { projectId: shown.id, ids: selectedIds };
+          await user.click(screen.getByRole('button', { name: PROJECT_METHODS_LAUNCH }));
+          await user.click(await screen.findByRole('button', { name: PROJECT_METHODS_COPY.exportKept }));
+        } else {
+          await user.click(screen.getByRole('button', {
+            name: route === 'project' ? PROJECT_DETAIL_COPY.exportPhotos : PROJECT_DOCUMENT_SELECTION_COPY.export,
+          }));
+        }
+        const dialog = within(await screen.findByRole('dialog', {
+          name: route === 'project' ? copy.projectTitle : route === 'look' ? copy.lookTitle : copy.title,
+        }));
+        if (route === 'project') {
+          await user.click(dialog.getByRole('combobox', { name: copy.scopeLabel }));
+          await user.click(await screen.findByRole('option', {
+            name: copy.scopeOption(PROJECT_BATCH_EXPORT_COPY.photoScopes.selected, 3),
+          }));
+        }
+        const list = dialog.getByRole<HTMLInputElement>('checkbox', { name: name => name.startsWith(copy.includeExportListLabel) });
+        const audit = dialog.getByRole<HTMLInputElement>('checkbox', { name: copy.includeExportAuditLabel });
+        expect(list.checked).toBe(true);
+        expect(audit.checked).toBe(false);
+        const readsBefore = listItems.mock.calls.length;
+        await user.click(audit);
+        await user.click(dialog.getByRole('button', { name: copy.zip(3) }));
+        const subjects = catalogueOrder.filter(doc => selectedIds.includes(doc.id));
+        await waitFor(() => expect(run).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+          refs: subjects,
+          names: subjects.map(({ id, title }, index) => ({ id, title, fileName: expectedNames[index] })),
+          settings: expect.objectContaining({ includeExportAuditCsv: true, includeExportListCsv: true }),
+          auditContext: expect.objectContaining({
+            universe: (route === 'project' ? catalogueOrder : subjects).map(({ id, title, product }) => ({ id, title, product })),
+            selectedIds: new Set(selectedIds),
+            lookStates: new Map(),
+            lookStatus: 'ready',
+          }),
+        })));
+        expect(listItems).toHaveBeenCalledTimes(readsBefore);
+        expect(useLibraryStore.getState().projects).toBe(libraryBefore);
+        expect(useEditorStore.getState()).toBe(editorBefore);
+      } finally {
+        exportKeptFixture = null;
+        listItems.mockRestore();
+        run.mockRestore();
+      }
+    },
+  );
 
   it('passes a docSort catalogue snapshot for Export Selected', async () => {
     const { shown, catalogueOrder } = catalogue();
