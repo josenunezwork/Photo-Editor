@@ -39,6 +39,7 @@ export interface BatchExportSettings {
   readonly background?: BatchExportBackground;
   readonly sourceChoice: BatchExportSourceChoice;
   readonly includeExportListCsv?: boolean;
+  readonly includeExportAuditCsv?: boolean;
 }
 
 export const BATCH_EXPORT_SETTINGS_STORAGE_KEY = 'gimpshop.batchExportSettings.v1';
@@ -119,6 +120,7 @@ export function normalizeBatchExportSettings(candidate: unknown): BatchExportSet
     ADMITTED_SOURCE_CHOICES.find((item) => item === raw.sourceChoice)
       ?? DEFAULT_BATCH_EXPORT_SETTINGS.sourceChoice;
   const includeExportListCsv = raw.includeExportListCsv === true;
+  const includeExportAuditCsv = raw.includeExportAuditCsv === true;
   const customSuffix = typeof raw.customSuffix === 'string' ? raw.customSuffix.trim().slice(0, 64) : '';
   const background = raw.background === 'white' || raw.background === 'black' ? raw.background : undefined;
 
@@ -133,6 +135,7 @@ export function normalizeBatchExportSettings(candidate: unknown): BatchExportSet
     ...(customSuffix ? { customSuffix } : {}),
     ...(background ? { background } : {}),
     ...(includeExportListCsv ? { includeExportListCsv: true } : {}),
+    ...(includeExportAuditCsv ? { includeExportAuditCsv: true } : {}),
   });
 }
 
@@ -448,7 +451,7 @@ export function planConfiguredBatchExportNames(
   );
 }
 
-function quoteCsvCell(value: string): string {
+export function quoteCsvCell(value: string): string {
   const safeText = /^[\s]*[=+@\t\r-]/u.test(value) ? `'${value}` : value;
   return `"${safeText.replaceAll('"', '""')}"`;
 }

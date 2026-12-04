@@ -6,7 +6,9 @@ import {
   LOOK_EXPORT_CARRY_FIELDS,
   isTransparentLookBackground,
   lookBatchExportSettings,
+  normalizeBatchExportSettings,
   planConfiguredBatchExportNames,
+  quoteCsvCell,
   readRememberedBatchExportSettings,
   rememberLookExportChoices,
   resolveBatchExportLongEdgePx,
@@ -35,6 +37,43 @@ function memoryStorage(): Storage {
     },
   };
 }
+
+describe('export audit settings', () => {
+  it('keeps audit off for legacy, malformed and corrupt settings', () => {
+    const storage = memoryStorage();
+    expect(DEFAULT_BATCH_EXPORT_SETTINGS.includeExportAuditCsv).toBeUndefined();
+    for (const value of [undefined, false, 'true', 1]) {
+      storage.setItem(BATCH_EXPORT_SETTINGS_STORAGE_KEY, JSON.stringify({
+        includeExportListCsv: true, includeExportAuditCsv: value,
+      }));
+      const settings = readRememberedBatchExportSettings(storage);
+      expect(settings.includeExportListCsv).toBe(true);
+      expect(settings.includeExportAuditCsv).toBeUndefined();
+    }
+    storage.setItem(BATCH_EXPORT_SETTINGS_STORAGE_KEY, '{');
+    expect(readRememberedBatchExportSettings(storage).includeExportAuditCsv).toBeUndefined();
+  });
+
+  it('round trips a separate opt-in without carrying it into Look defaults', () => {
+    const storage = memoryStorage();
+    const draft = { ...DEFAULT_BATCH_EXPORT_SETTINGS, includeExportAuditCsv: true };
+    writeRememberedBatchExportSettings(draft, storage);
+    expect(readRememberedBatchExportSettings(storage)).toEqual(draft);
+    expect(normalizeBatchExportSettings(draft)).toEqual(draft);
+    expect(lookBatchExportSettings(false, draft).includeExportAuditCsv).toBeUndefined();
+    expect(rememberLookExportChoices(draft, DEFAULT_BATCH_EXPORT_SETTINGS)).toEqual(DEFAULT_BATCH_EXPORT_SETTINGS);
+    expect(rememberLookExportChoices(DEFAULT_BATCH_EXPORT_SETTINGS, draft)).toEqual(draft);
+    writeRememberedBatchExportSettings({ ...draft, includeExportAuditCsv: false }, storage);
+    expect(readRememberedBatchExportSettings(storage)).toEqual(DEFAULT_BATCH_EXPORT_SETTINGS);
+  });
+
+  it('shares the existing list quoting contract for formulas and multiline text', () => {
+    const fileName = ' =HYPERLINK("x,y")\nnext';
+    expect(quoteCsvCell(fileName)).toBe(`"'${fileName.replaceAll('"', '""')}"`);
+    expect(serializeBatchExportListCsv([{ fileName, sku: '', width: 1, height: 1 }]))
+      .toContain(`\r\n${quoteCsvCell(fileName)},"","1","1","1x1"\r\n`);
+  });
+});
 
 describe('catalogue naming context', () => {
   const planWithContext: (
