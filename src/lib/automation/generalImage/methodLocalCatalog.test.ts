@@ -9,6 +9,11 @@ import { localMethodCatalogForArtifact } from './methodLocalCompatibility';
 
 // Only these exact source revisions retain the hashes used by existing looks and journals.
 const equivalentSourceRevisions = new Map<string, { qualified: string; equivalent: string }>([
+  ['src/lib/automation/project/jobs/projectMethodReviewRasters.ts', {
+    // Inspection borrows verified rasters; serial Keep parity and timeout retry remain unchanged.
+    qualified: '6a472ac0627f8353fded6da6500206f1fd2e393dc21dc0087fc381df31e7cff5',
+    equivalent: 'b25981ad01c45a112e4e3f4a80cfef0c06b2f2e63cffcc9cdef5007db457a20e',
+  }],
   ['src/lib/automation/generalImage/methodLocalRunner.ts', {
     // Section map comments leave Look execution and admission unchanged.
     qualified: '0218647d9393fe4a3cb861c71966aa8c488dd8b0ef4101410eebe3763c1dca22',

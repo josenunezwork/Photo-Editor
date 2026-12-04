@@ -4,6 +4,8 @@ import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { cropRgba, downscaleRgba, RgbaView, type RgbaCrop, type RgbaPixels } from './RgbaView';
+import { detailOutputWindow, sampleBeforeWindow } from './projectMethodInspectorPixels';
+import { PROJECT_METHOD_INSPECTOR_COPY } from './projectMethodInspectorCopy';
 import { TOGGLE } from './projectMethodsStyles';
 
 interface PhotoPair {
@@ -46,19 +48,13 @@ export function prepareMethodComparison(candidate: LocalMethodCandidate, maxEdge
   if (!zoom) return { whole, detail: null, detailLabel, logo: null };
   const x = bounds ? bounds.x + bounds.width / 2 : source.width / 2;
   const y = bounds ? bounds.y + bounds.height / 2 : source.height / 2;
-  // The editable transform lands on the output grid. A detached draft uses a smaller grid.
-  const previewScale = candidate.deferredRaster
-    ? Math.max(preview.width, preview.height) / Math.max(candidate.width, candidate.height) : 1;
-  const patch = (pixels: RgbaPixels, cx: number, cy: number) => {
-    const width = Math.min(240, pixels.width), height = Math.min(240, pixels.height);
-    return cropRgba(pixels, { width, height, x: Math.min(pixels.width - width, cx - width / 2), y: Math.min(pixels.height - height, cy - height / 2) });
-  };
-  return { whole, detailLabel, logo: prepareLogoComparison(candidate), detail: {
-    before: patch(source, x, y),
-    after: patch(preview,
-      (x * transform.scale + transform.translateX) * previewScale,
-      (y * transform.scale + transform.translateY) * previewScale),
-  } };
+  const window = detailOutputWindow(candidate, preview, {
+    x: x * transform.scale + transform.translateX, y: y * transform.scale + transform.translateY,
+  });
+  const before = window && sampleBeforeWindow(source, window.output, window.preview, transform);
+  return { whole, detailLabel, logo: prepareLogoComparison(candidate), detail: window && before ? {
+    before, after: cropRgba(preview, window.preview),
+  } : null };
 }
 
 const IMAGE_FRAME = 'relative h-[144px] overflow-hidden rounded border border-border bg-input';
@@ -71,7 +67,8 @@ export interface ProjectMethodSectionComparisonView {
   readonly view: 'whole' | 'logo';
 }
 
-export function ProjectMethodComparison({ title, comparison, thumbnail, afterFallback, sectionView }: {
+export function ProjectMethodComparison({ title, comparison, thumbnail, afterFallback, sectionView, onInspect }: {
+  readonly onInspect?: (opener: HTMLButtonElement) => void;
   readonly title: string;
   readonly comparison: ComparisonPixels | null;
   readonly thumbnail?: LibraryDocumentRef['thumbnail'];
@@ -92,6 +89,7 @@ export function ProjectMethodComparison({ title, comparison, thumbnail, afterFal
   return <>
     <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
       <h4 className={`min-w-0 truncate text-[12px] font-medium text-primary ${comparison?.logo ? 'basis-full' : 'flex-1'}`} title={title}>{title}</h4>
+      {onInspect ? <button className={TOGGLE} onClick={event => onInspect(event.currentTarget)} type="button">{PROJECT_METHOD_INSPECTOR_COPY.inspect}</button> : null}
       {comparison?.detail ? <div aria-label={COPY.viewLabel(title)} className="flex flex-wrap gap-1" role="group">
         <button aria-pressed={active === 'whole'} className={TOGGLE} onClick={() => setView('whole')} type="button">{COPY.whole}</button>
         <button aria-pressed={actual} className={TOGGLE} onClick={() => setView('detail')} title={detailHelp} type="button">{COPY.draftDetail}</button>

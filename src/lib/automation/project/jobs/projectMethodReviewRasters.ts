@@ -10,6 +10,13 @@ interface RasterResult {
   readonly result: Exclude<ProjectMethodMaterialization, { kind: 'unavailable' }>;
 }
 
+export interface ProjectMethodInspection {
+  readonly jobId: string;
+  readonly ordinal: number;
+  readonly payloadDigest: string;
+  readonly result: Exclude<ProjectMethodMaterialization, { kind: 'unavailable' }>;
+}
+
 interface RasterEntry {
   readonly aborter: AbortController;
   readonly ready: Promise<RasterResult | undefined>;
@@ -18,6 +25,25 @@ interface RasterEntry {
 
 /** Holds verified, detached results for one Review. Only Keep can request publication. */
 export class ProjectMethodReviewRasters {
+  private readonly listeners = new Set<() => void>();
+  private readonly waiters = new Map<number, { ready: Promise<RasterEntry | undefined>; resolve: (entry: RasterEntry | undefined) => void }>();
+  private revision = 0;
+  readonly subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  };
+  readonly snapshot = (): number => this.revision;
+
+  private changed(): void {
+    this.revision++;
+    for (const listener of this.listeners) listener();
+  }
+
+  private settle(ordinal: number, entry?: RasterEntry): void {
+    this.waiters.get(ordinal)?.resolve(entry);
+    this.waiters.delete(ordinal);
+  }
+
   private readonly entries = new Map<number, RasterEntry>();
   private readonly planKey: string;
   private readonly pool: ProjectMethodBatchPool;
@@ -68,20 +94,53 @@ export class ProjectMethodReviewRasters {
     for (const ordinal of this.entries.keys()) {
       if (!selected.has(ordinal)) this.drop(ordinal);
     }
+    for (const ordinal of this.waiters.keys()) if (!selected.has(ordinal)) this.settle(ordinal);
     this.pending = ordinals.filter(ordinal => !this.entries.has(ordinal));
     this.schedule();
   }
 
+  private async checked(entry: RasterEntry | undefined, draft: Pick<ProjectMethodCandidateRecord, 'jobId' | 'ordinal' | 'payloadDigest'>): Promise<RasterResult | undefined> {
+    const prepared = await entry?.ready;
+    return !this.closed && draft.jobId === this.jobId && this.entries.get(draft.ordinal) === entry
+      && prepared?.draftDigest === draft.payloadDigest ? prepared : undefined;
+  }
+
   async take(plan: AutomationJobPlan, draft: Pick<ProjectMethodCandidateRecord, 'jobId' | 'ordinal' | 'payloadDigest'>): Promise<ProjectMethodMaterialization | undefined> {
     if (!this.matches(plan, draft.jobId)) return undefined;
-    const entry = this.entries.get(draft.ordinal);
-    const prepared = await entry?.ready;
-    return this.entries.get(draft.ordinal) === entry && prepared?.draftDigest === draft.payloadDigest ? prepared.result : undefined;
+    const prepared = await this.checked(this.entries.get(draft.ordinal), draft);
+    // Keep retries a timed-out preparation; inspection may still explain why it failed.
+    return prepared?.result.kind === 'needs-check' && prepared.result.receipt.failures.includes('execution-time-limit')
+      ? undefined : prepared?.result;
+  }
+
+  async inspect(ordinal: number): Promise<ProjectMethodInspection | undefined> {
+    if (this.closed || !Number.isInteger(ordinal) || ordinal < 0 || ordinal >= this.sourcePixels.length) return undefined;
+    const draft = await this.database.readMethodCandidate(this.jobId, ordinal);
+    if (!draft || this.closed) return undefined;
+    let entry = this.entries.get(ordinal);
+    if (!entry) {
+      let waiting = this.waiters.get(ordinal);
+      if (!waiting) {
+        let dispatch = null as ((entry: RasterEntry | undefined) => void) | null;
+        const ready = new Promise<RasterEntry | undefined>(resolve => { dispatch = resolve; });
+        waiting = { ready, resolve: dispatch! };
+        this.waiters.set(ordinal, waiting);
+      }
+      this.pending = [ordinal, ...this.pending.filter(value => value !== ordinal)];
+      this.schedule();
+      entry = await waiting.ready;
+    }
+    const prepared = await this.checked(entry, draft);
+    if (!prepared) return undefined;
+    const current = await this.database.readMethodCandidate(this.jobId, ordinal);
+    if (this.closed || this.entries.get(ordinal) !== entry || current?.payloadDigest !== draft.payloadDigest) return undefined;
+    return { jobId: this.jobId, ordinal, payloadDigest: draft.payloadDigest, result: prepared.result };
   }
 
   release(ordinal: number): void {
     const pending = this.pending.indexOf(ordinal);
     if (pending !== -1) this.pending.splice(pending, 1);
+    this.settle(ordinal);
     this.drop(ordinal);
     this.schedule();
   }
@@ -91,6 +150,8 @@ export class ProjectMethodReviewRasters {
     this.closed = true;
     this.cancelDispatch?.();
     this.pending.length = 0;
+    for (const ordinal of this.waiters.keys()) this.settle(ordinal);
+    this.changed();
     this.pool.dispose();
     for (const ordinal of this.entries.keys()) this.drop(ordinal);
   }
@@ -101,6 +162,7 @@ export class ProjectMethodReviewRasters {
     this.entries.delete(ordinal);
     this.bytes -= entry.bytes;
     entry.aborter.abort();
+    this.changed();
   }
 
   private size(ordinal: number): number {
@@ -115,7 +177,12 @@ export class ProjectMethodReviewRasters {
   }
 
   private schedule(): void {
-    if (this.cancelDispatch || !this.canDispatch()) return;
+    if (!this.canDispatch()) {
+      // Completed entries cannot free budget themselves; do not leave an inspector waiting forever.
+      if (!this.running) for (const ordinal of this.waiters.keys()) this.settle(ordinal);
+      return;
+    }
+    if (this.cancelDispatch) return;
     if (!this.background) {
       this.fill();
       return;
@@ -147,16 +214,23 @@ export class ProjectMethodReviewRasters {
         this.schedule();
         return prepared;
       });
-      this.entries.set(ordinal, { aborter, bytes, ready });
+      const entry = { aborter, bytes, ready };
+      this.entries.set(ordinal, entry);
+      this.settle(ordinal, entry);
     }
   }
 
   private async prepare(ordinal: number, signal: AbortSignal): Promise<RasterResult | undefined> {
     const draft = await measureProjectMethodTiming('review.raster-read', () => this.database.readMethodCandidate(this.jobId, ordinal));
     signal.throwIfAborted();
-    if (!draft?.candidate.deferredRaster) return undefined;
+    if (!draft) return undefined;
+    if (!draft.candidate.deferredRaster) {
+      if (!draft.nativePixels || !await validateMethodCandidate(this.plan, draft)) return undefined;
+      signal.throwIfAborted();
+      return { draftDigest: draft.payloadDigest, result: { kind: 'full', record: { ...draft, nativePixels: draft.nativePixels } } };
+    }
     const result = await measureProjectMethodTiming('review.raster-prepare', () => this.pool.materialize(this.plan, draft, signal));
-    if (result.kind === 'unavailable' || (result.kind === 'needs-check' && result.receipt.failures.includes('execution-time-limit'))) return undefined;
+    if (result.kind === 'unavailable') return undefined;
     // Check the transferred bytes before making the result available to Keep.
     if (result.kind === 'full' && !await validateMethodCandidate(this.plan, result.record)) return undefined;
     signal.throwIfAborted();

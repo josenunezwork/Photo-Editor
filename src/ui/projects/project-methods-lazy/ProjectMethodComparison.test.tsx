@@ -52,3 +52,25 @@ it.each([false, true])('lets a reviewer inspect both corner logos without losing
   expect(screen.getByRole('img', { name: `Locker ${COPY.before} ${detailLabel}` })).toBeTruthy();
   expect(logo.getAttribute('aria-pressed')).toBe('false');
 });
+
+it.each([
+  { scale: 1, translateX: 0, translateY: 0 },
+  { scale: 0.5, translateX: 250, translateY: 250 },
+])('aligns a 240px Detail draft window with the same output region: %j', transform => {
+  const rgba = new Uint8Array(1000 * 1000 * 4);
+  for (let y = 0; y < 1000; y++) for (let x = 0; x < 1000; x++) {
+    rgba[(y * 1000 + x) * 4] = Math.floor(x / 4);
+    rgba[(y * 1000 + x) * 4 + 3] = 255;
+  }
+  const candidate = {
+    source: { width: 1000, height: 1000, rgba }, width: 1000, height: 1000,
+    preview: { width: 640, height: 640, rgba: new Uint8Array(640 * 640 * 4) },
+    transform, deferredRaster: {},
+  } as LocalMethodCandidate;
+  const pair = prepareMethodComparison(candidate, 144).detail!;
+  expect(pair.before.width).toBe(240);
+  expect(pair.after.width).toBe(240);
+  // First output pixel starts at 312.5, rather than source pixel 380.
+  const sourceX = (312.5 + 0.5 * 1000 / 640 - transform.translateX) / transform.scale;
+  expect(Math.abs(pair.before.rgba[0]! - Math.floor(sourceX / 4))).toBeLessThanOrEqual(1);
+});

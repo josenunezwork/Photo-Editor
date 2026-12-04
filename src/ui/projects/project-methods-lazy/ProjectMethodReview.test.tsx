@@ -956,7 +956,7 @@ it('offers Open in Editor on the card and settings and Close Review in the foote
 
 it('compares before and after in the same card without keeping a result', async () => {
   const pixels = (value: number) => ({ width: 1, height: 1, rgba: new Uint8Array([value, value, value, 255]) });
-  candidate.mockResolvedValue({ candidate: { preview: pixels(255), source: pixels(8), transform: { scale: 1, translateX: 0, translateY: 0 } }, receipt: {} });
+  candidate.mockResolvedValue({ candidate: { width: 1, height: 1, preview: pixels(255), source: pixels(8), transform: { scale: 1, translateX: 0, translateY: 0 } }, receipt: {} });
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
   renderReview();
   const after = await screen.findByRole('img', { name: `Photo a ${COPY.after}` });
@@ -2009,4 +2009,48 @@ it('restores a Hold under StrictMode without writing it a second time', async ()
   await screen.findByRole('region', { name: COPY.readySection(2) });
   expectHeldA();
   expect(writes).not.toHaveBeenCalled();
+});
+
+it('opens only Ready rows, navigates Held Ready, and Escape leaves the parent Review open', async () => {
+  const { Dialog } = await import('@/ui/primitives/Dialog');
+  const { TooltipProvider } = await import('@/ui/primitives/Tooltip');
+  const { PROJECT_METHOD_INSPECTOR_COPY: INSPECT } = await import('./projectMethodInspectorCopy');
+  await capacityJob();
+  const parentClose = vi.fn(), done = vi.fn();
+  render(<TooltipProvider><Dialog open onOpenChange={parentClose} title="Review test">
+    <ProjectMethodReview actions={{} as CanvasActions} footerHost={null} jobId="job" project={project} onDone={done} />
+  </Dialog></TooltipProvider>);
+  const first = (await screen.findByRole('heading', { name: 'Photo a' })).closest('li')!;
+  const second = screen.getByRole('heading', { name: 'Photo c' }).closest('li')!;
+  fireEvent.click(within(second).getByRole('button', { name: REVIEW_COPY.hold }));
+  expect(screen.getAllByRole('button', { name: INSPECT.inspect })).toHaveLength(2);
+  fireEvent.click(within(first).getByRole('button', { name: INSPECT.inspect }));
+  expect(await screen.findByRole('dialog', { name: INSPECT.title('Photo a') })).toBeTruthy();
+  expect(screen.getByRole('button', { name: INSPECT.previous })).toHaveProperty('disabled', true);
+  expect(screen.queryByRole('button', { name: INSPECT.actual })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: INSPECT.next }));
+  expect(screen.getByRole('dialog', { name: INSPECT.title('Photo c') })).toBeTruthy();
+  expect(screen.getByRole('button', { name: INSPECT.next })).toHaveProperty('disabled', true);
+  fireEvent.keyDown(screen.getByRole('dialog', { name: INSPECT.title('Photo c') }), { key: 'j' });
+  fireEvent.keyDown(screen.getByRole('dialog', { name: INSPECT.title('Photo c') }), { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: INSPECT.title('Photo c') })).toBeNull());
+  expect(screen.getByRole('dialog', { name: 'Review test' })).toBeTruthy();
+  await waitFor(() => expect(document.activeElement).toBe(first));
+  expect(parentClose).not.toHaveBeenCalled();
+  expect(done).not.toHaveBeenCalled();
+  expect(keep).not.toHaveBeenCalled();
+  expect(undo).not.toHaveBeenCalled();
+  expect(ports.publish).not.toHaveBeenCalled();
+});
+
+it('keeps inspection out of Kept, Undone, and needs-check cards', async () => {
+  const { PROJECT_METHOD_INSPECTOR_COPY: INSPECT } = await import('./projectMethodInspectorCopy');
+  const fourPhotos = largerProject('d');
+  await capacityJob([0, 2, 3], undefined, fourPhotos);
+  items.value[2] = item(2, 'succeeded', { methodResult: {}, methodKeep: { state: 'kept' } });
+  items.value[3] = item(3, 'succeeded', { methodResult: {}, methodKeep: { state: 'undone', operationId: 'kept-d' } });
+  renderReview({ project: fourPhotos });
+  await screen.findByRole('heading', { name: 'Photo d' });
+  expect(screen.getAllByRole('button', { name: INSPECT.inspect })).toHaveLength(1);
+  for (const id of ['b', 'c', 'd']) expect(photoCard(id).queryByRole('button', { name: INSPECT.inspect })).toBeNull();
 });

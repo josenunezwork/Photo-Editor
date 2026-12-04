@@ -6,6 +6,7 @@ import { keepProjectMethodResults, reconcileProjectMethodKeep, reconcileProjectM
   type ProjectMethodKeepRefusal, type ProjectMethodKeepSelection, type ProjectMethodUndoOutcome } from '@/lib/automation/project/jobs/projectMethodKeep';
 import { methodCapabilityBindingsSuperseded, requireCurrentProjectLook } from '@/lib/automation/project/jobs/projectMethodPlan';
 import { markProjectMethodTiming, measureProjectMethodTiming } from '@/lib/automation/project/jobs/projectMethodTiming';
+import { ProjectMethodInspector } from './ProjectMethodInspector';
 import { ProjectMethodReviewRasters } from '@/lib/automation/project/jobs/projectMethodReviewRasters';
 import { buildApprovedMarginTextSetting, deserializeBrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
 import { isMethodCapabilityBindingEnabled, type GeneralImageMethodApprovedMarginMark } from '@/lib/automation/generalImage/methodRecipeTypes';
@@ -155,6 +156,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const job = useAutomationJobsStore(state => state.jobs.find(item => item.id === jobId) ?? null);
   const scope = job?.plan.projectMethod;
   const targets = scope?.targets;
+  const [activeInspectorOrdinal, setActiveInspectorOrdinal] = useState<number | null>(null);
+  const inspectorOpener = useRef<HTMLElement | null>(null);
   const [rawRows, setRows] = useState<readonly ProjectMethodResultRow[]>([]);
   const loadedRows = useRef<{ rows: readonly ProjectMethodResultRow[]; targets: typeof targets } | null>(null);
   const [holds, setHolds] = useState(() => {
@@ -1117,7 +1120,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
           }))}
           type="button">{COPY.sectionLogoDetail}</button> : null}
       </div>
-      <ul className="grid items-start gap-3 md:grid-cols-2 lg:grid-cols-3" onKeyDown={section.state === 'changed' ? stepReadyCard : undefined}>
+      <ul className="grid items-start gap-3 md:grid-cols-2 lg:grid-cols-3" onKeyDown={section.state === 'changed' && activeInspectorOrdinal === null ? stepReadyCard : undefined}>
         {sectionRows.map(row => {
           const title = refs.get(row.documentRefId)?.title ?? row.documentRefId;
           const comparison = previews.get(row.ordinal);
@@ -1146,6 +1149,10 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
             ordinal={row.ordinal} onVisible={onVisible}
             data-project-method-keep-refusal={refusal ?? undefined} data-project-method-keep-checking={checking || undefined} key={row.ordinal} tabIndex={-1}>
             <ProjectMethodComparison afterFallback={comparison === null ? COPY.previewUnavailable : COPY.loadingPreview}
+              onInspect={row.state === 'changed' ? opener => {
+                inspectorOpener.current = opener.closest<HTMLElement>('[data-project-method-result]');
+                setActiveInspectorOrdinal(row.ordinal);
+              } : undefined}
               comparison={comparison ?? null} sectionView={sectionView} thumbnail={refs.get(row.documentRefId)?.thumbnail} title={title} />
             {cardNotes ? <p className="text-[11px] text-secondary" data-project-method-card-notes="true">{cardNotes}</p> : null}
             {extraCardDetails.length ? <details className="text-[11px] text-secondary" data-project-method-card-details="true">
@@ -1412,6 +1419,19 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         if (undoAllPhase.kind === 'running') stopUndoAll.current = true;
         setUndoAllPhase(null);
       }} /> : null}
+    {activeInspectorOrdinal !== null ? (() => {
+      const readyRows = shownPrepared.filter(row => row.state === 'changed');
+      const index = readyRows.findIndex(row => row.ordinal === activeInspectorOrdinal);
+      const active = readyRows[index];
+      const previous = readyRows[index - 1], next = readyRows[index + 1];
+      return <ProjectMethodInspector jobId={jobId} plan={reviewPlan} ordinal={activeInspectorOrdinal}
+        title={active ? refs.get(active.documentRefId)?.title ?? active.documentRefId : ''}
+        rasters={busy || staleLook ? null : reviewRasters.current} refresh={rawRows} ready={!!active}
+        previous={previous ? () => setActiveInspectorOrdinal(previous.ordinal) : undefined}
+        next={active && next ? () => setActiveInspectorOrdinal(next.ordinal) : undefined}
+        onClose={() => setActiveInspectorOrdinal(null)}
+        returnFocus={() => inspectorOpener.current?.isConnected ? inspectorOpener.current : document.getElementById('method-review-prepared')} />;
+    })() : null}
     {proofSheetOpen ? (
       <ProjectMethodProofSheetDialog
         onClose={() => setProofSheetOpen(false)}
