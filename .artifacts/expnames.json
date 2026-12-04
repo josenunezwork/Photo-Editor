@@ -1,0 +1,168 @@
+{
+  "base": "dfe13b758ad4b251ff5c8562800de9e5b3008fb1",
+  "implementationCommits": [
+    "21a2e4a57",
+    "d7c988ade"
+  ],
+  "node": "24.20.0",
+  "tests": {
+    "baselinePassed": 124,
+    "newAssertionsFailedBeforeImplementation": {
+      "planner": 6,
+      "dialog": 2,
+      "projectDetail": 3
+    },
+    "passedByFile": {
+      "batchExportSettings": 20,
+      "ProjectBatchExportReviewDialog": 35,
+      "ProjectDetail.interactions": 71,
+      "methodLocalCatalog": 15
+    },
+    "passed": 141,
+    "failed": 0,
+    "skipped": 0,
+    "typecheckExit": 0,
+    "typecheckScriptsExit": 0,
+    "plannerRouteCases": {
+      "selected": {
+        "contextsObserved": 1,
+        "subjects": 3,
+        "context": 15,
+        "positionSevenSubjects": 2
+      },
+      "kept": {
+        "contextsObserved": 1,
+        "subjects": 3,
+        "context": 15,
+        "positionSevenSubjects": 2
+      },
+      "header": {
+        "contextsObserved": 2,
+        "subjectsInOpenReview": 3,
+        "context": 15
+      }
+    }
+  },
+  "browser": {
+    "viewport": [
+      1440,
+      900
+    ],
+    "sessionCount": 1,
+    "fullReferenceArchive": "full-301.zip",
+    "selectedReferenceArchive": "subset-3.zip",
+    "keptReferenceArchives": [
+      "review-sku-1440.zip",
+      "kept-3.zip"
+    ],
+    "referenceDirectory": "/Users/josenunez/.gimpshop-tools/paid-receipts/pmexport/",
+    "localEvidenceDirectory": ".tmp/expnames/",
+    "catalogue": {
+      "exportable": 301,
+      "matched": 294,
+      "uniqueSkus": 42,
+      "unmatched": 7
+    },
+    "lookSetup": {
+      "route": "On-device Look recreated with the recorded white background, 5% margin and 1000 px size",
+      "kept": 3,
+      "readyUnkept": 193,
+      "needsCheck": 105
+    },
+    "visibleDialogBounds": {
+      "selected": {
+        "x": 400,
+        "y": 121.171875,
+        "width": 640,
+        "height": 657.65625
+      },
+      "kept": {
+        "x": 400,
+        "y": 132.59375,
+        "width": 640,
+        "height": 634.8125
+      }
+    },
+    "nonLocalRequestAttempts": 0,
+    "rejectedLoopbackRequests": 2,
+    "pageErrors": 0,
+    "helperExit": 1,
+    "helperExitReason": "The terminal check treated two blocked loopback requests as external. The receipt check verified both destinations were loopback."
+  },
+  "archives": {
+    "full": {
+      "entries": 302,
+      "identicalJpegPayloads": 301,
+      "csvDataRows": 301,
+      "csvSha256": "66cf9d8f1fd178aded5926b659a3c58a0bedce5708fed299456657c5b95d57e4",
+      "dimensions": "1000 \u00d7 1000",
+      "renamedImageEntries": 0,
+      "changedJpegPayloads": 0,
+      "archiveSha256": "2c9d4a00e6239df5411718d3647631deee924cce8e44eaf146d00879f262f86b"
+    },
+    "selected": {
+      "entries": 4,
+      "identicalJpegPayloads": 3,
+      "csvDataRows": 3,
+      "csvSha256": "2b278b1dbc8fd13d57bf863ccdeb9d038f016b0c3f75fe9c9fdd628daf6d05fb",
+      "dimensions": "1000 \u00d7 1000",
+      "renamedImageEntries": 2,
+      "changedJpegPayloads": 0,
+      "archiveSha256": "c38e127d865054c27790d6bc07554dad5ff0ee129d20f484d4b842b285eec778",
+      "files": {
+        "07-43-pedestal-for-5-door-high-surface-mounted-cell-phone-lockers.jpg": {
+          "bytes": 55091,
+          "sha256": "ed4f23116be612c69c77fd1ee6357db865f230633c1d2e4e42760c31392e1d58"
+        },
+        "SKU-042_7.jpg": {
+          "bytes": 60795,
+          "sha256": "4365e9d9799f463679845b2473224a0de00df65c7ebab242b2926671471b3e38"
+        },
+        "SKU-041_7.jpg": {
+          "bytes": 51156,
+          "sha256": "90415b1c3cbca7761098a132fc45d41f2d87978b2965d26669d5e711c23ded04"
+        }
+      }
+    },
+    "kept": {
+      "entries": 4,
+      "identicalJpegPayloads": 3,
+      "csvDataRows": 3,
+      "csvSha256": "37483b86467e3f3131d5824a956b77c373f85e099dc98b1fee50658777be6037",
+      "dimensions": "1000 \u00d7 1000",
+      "renamedImageEntries": 2,
+      "changedJpegPayloads": 0,
+      "archiveSha256": "52a9c7e807b7170d627d312c713a54c7acbb68a6b38503cac8708888973dcd89",
+      "files": {
+        "SKU-041_7.jpg": {
+          "bytes": 52405,
+          "sha256": "5c5a82b7992ce5e3779774b510ac064a71e93411e256c6aedc06ee1c32c60962"
+        },
+        "SKU-042_7.jpg": {
+          "bytes": 62004,
+          "sha256": "cdb4b3fff44bbba9501d29c437628a14228adbd527a8173e60b2d846d3bc822c"
+        },
+        "07-43-pedestal-for-5-door-high-surface-mounted-cell-phone-lockers.jpg": {
+          "bytes": 54569,
+          "sha256": "aebe2612160d5f5331796b5af7af5379bfcdc58f1015f77e90fb873a64acd847"
+        }
+      }
+    }
+  },
+  "safety": {
+    "wrongPrimaryFilenamesBefore": 2,
+    "wrongPrimaryFilenamesAfter": 0,
+    "acceptedWorseResults": 0,
+    "documentSourceHistoryOrJobWritesDuringExports": 0,
+    "localProjectPrepCachePutsObservedDuringSelected": 10,
+    "outputEntriesForUnselectedPhotos": 0,
+    "needCheckPhotosInKeptArchive": 0,
+    "unkeptReadyPhotosInKeptArchive": 0,
+    "keepPublishCallsDuringExports": 0,
+    "addedHistoryEntriesDuringExports": 0,
+    "changedJpegPayloads": 0,
+    "changedJpegDimensions": 0,
+    "providerRequests": 0,
+    "spendUsd": 0
+  }
+}
