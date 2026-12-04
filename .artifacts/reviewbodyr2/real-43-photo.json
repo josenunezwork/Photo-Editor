@@ -1,0 +1,105 @@
+{
+ "arm": "candidate ff0dc57c3",
+ "selected": {
+  "projectId": "library-project-b6852858-4bbd-4c5a-b406-c80a1d8f947e",
+  "jobId": "automation-job-5a52f083-3d85-45fa-82ea-220b096759e9",
+  "documentRefId": "library-doc-ref-53e3fd6f-b8a9-4035-96d0-719cf57aa3ad",
+  "ordinal": 13
+ },
+ "keptIDs": [
+  "library-doc-ref-53e3fd6f-b8a9-4035-96d0-719cf57aa3ad"
+ ],
+ "file": {
+  "name": "30-replacement-parcel-locker-door-and-tenant-lock-for-standard-.jpg",
+  "bytes": 50460,
+  "sha256": "52712ef9d9864c46b951e2f823fb51cd78e522c259bcfc3ad913893fb277ddd3",
+  "dimensions": [
+   1000,
+   1000
+  ]
+ },
+ "errors": [],
+ "external": [],
+ "checkpoints": {
+  "before": {
+   "pixels": {
+    "width": 1000,
+    "height": 1000,
+    "sha256": "9b6006fc9fb1716349ce208249e3c2c9664890af7303117a7cd327674d756565"
+   },
+   "rendered": {
+    "width": 1000,
+    "height": 1000,
+    "sha256": "9b6006fc9fb1716349ce208249e3c2c9664890af7303117a7cd327674d756565"
+   },
+   "undo": [],
+   "redo": [],
+   "writes": 2
+  },
+  "visibility": {
+   "pixels": {
+    "width": 1000,
+    "height": 1000,
+    "sha256": "9b6006fc9fb1716349ce208249e3c2c9664890af7303117a7cd327674d756565"
+   },
+   "rendered": {
+    "width": 1000,
+    "height": 1000,
+    "sha256": "9b6006fc9fb1716349ce208249e3c2c9664890af7303117a7cd327674d756565"
+   },
+   "undo": [],
+   "redo": [],
+   "writes": 0
+  },
+  "kept": {
+   "pixels": {
+    "width": 1000,
+    "height": 1000,
+    "sha256": "90d9c935f9ef3db36539062baead8873030f5310c258a12d8143e0bb3a4836ff"
+   },
+   "rendered": {
+    "width": 1000,
+    "height": 1000,
+    "sha256": "90d9c935f9ef3db36539062baead8873030f5310c258a12d8143e0bb3a4836ff"
+   },
+   "undo": [
+    "Keep Method Result"
+   ],
+   "redo": [],
+   "writes": 17
+  },
+  "restored": {
+   "pixels": {
+    "width": 1000,
+    "height": 1000,
+    "sha256": "9b6006fc9fb1716349ce208249e3c2c9664890af7303117a7cd327674d756565"
+   },
+   "rendered": {
+    "width": 1000,
+    "height": 1000,
+    "sha256": "9b6006fc9fb1716349ce208249e3c2c9664890af7303117a7cd327674d756565"
+   },
+   "undo": [],
+   "redo": [
+    "Keep Method Result"
+   ],
+   "writes": 26
+  },
+  "reopened": {
+   "pixels": {
+    "width": 1000,
+    "height": 1000,
+    "sha256": "9b6006fc9fb1716349ce208249e3c2c9664890af7303117a7cd327674d756565"
+   },
+   "rendered": null,
+   "undo": null,
+   "redo": null,
+   "writes": 0
+  }
+ },
+ "matchesRecordedMainAndParked": {
+  "before": "9b6006fc9fb1",
+  "kept": "90d9c935f9ef",
+  "exportJpeg": "52712ef9d986, 50,460 bytes"
+ }
+}

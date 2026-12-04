@@ -7,6 +7,7 @@ import {
   batchExportUsesPrefix,
   clampBatchExportLongEdgePx,
   clampBatchExportQuality,
+  findBatchExportSkuPositionGaps,
   MAX_BATCH_EXPORT_LONG_EDGE_PX,
   MAX_BATCH_EXPORT_QUALITY,
   MAX_BATCH_EXPORT_SQUARE_EDGE_PX,
@@ -244,6 +245,10 @@ export function ProjectBatchExportReviewDialog({
     [activeDocuments, draft, projectName, resume, namingUniverse],
   );
   const usesSkuNaming = draft.namingPattern === 'sku';
+  const skuPositionGaps = useMemo(
+    () => usesSkuNaming ? findBatchExportSkuPositionGaps(activeDocuments, namingUniverse) : [],
+    [activeDocuments, namingUniverse, usesSkuNaming],
+  );
   const showSkuCoverage = usesSkuNaming || draft.includeExportListCsv === true;
   const skuCoverage = useMemo(() => {
     let matched = 0;
@@ -671,6 +676,17 @@ export function ProjectBatchExportReviewDialog({
             </p>
           </div>
         ) : null}
+
+        {skuPositionGaps.length > 0 && (
+          <details className="rounded border border-warn-border bg-warn-surface px-2.5 py-2 text-[11px] text-primary">
+            <summary className="focus-ring cursor-pointer font-medium">{COPY.missingSkuPositions(skuPositionGaps.length)}</summary>
+            <ul className="mt-1 list-disc pl-4" role="list">
+              {skuPositionGaps.map(({ sku, gaps }) => (
+                <li className="break-words" key={sku}>{COPY.skuPositionGapsFor(sku, gaps)}</li>
+              ))}
+            </ul>
+          </details>
+        )}
 
         <label className="flex items-start gap-2 rounded border border-border bg-panel-raised px-2.5 py-2">
           <input

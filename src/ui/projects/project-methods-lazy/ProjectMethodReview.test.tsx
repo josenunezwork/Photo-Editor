@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { StrictMode, type ComponentProps } from 'react';
+import userEvent from '@testing-library/user-event';
+import { IDBObjectStore } from 'fake-indexeddb';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { OPEN_PROJECTS_FOR_STORAGE, STORAGE_FULL_OPERATION, storageFullMessage } from '@/lib/platform/storageFullCopy';
 import { readProjectMethodCoverage } from '@/lib/automation/project/jobs/projectMethodCoverage';
@@ -26,6 +28,13 @@ import { createProjectMethodGroupDecisions, captureGroupDecision } from './proje
 import { PROJECT_METHOD_GROUP_DECISION_COPY as GROUP_COPY } from './projectMethodGroupDecisionCopy';
 import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
 import { PROJECT_METHOD_TEACH_STEP_COPY as TEACH_COPY } from './projectMethodTeachStepCopy';
+import { PROJECT_METHOD_INSPECTOR_COPY as INSPECT_COPY } from './projectMethodInspectorCopy';
+import { ProjectMethodComparison, prepareMethodComparison } from './ProjectMethodComparison';
+
+vi.mock('./ProjectMethodComparison', async importOriginal => {
+  const module = await importOriginal<typeof import('./ProjectMethodComparison')>();
+  return { ...module, ProjectMethodComparison: vi.fn(module.ProjectMethodComparison), prepareMethodComparison: vi.fn(module.prepareMethodComparison) };
+});
 
 const requestJobControl = vi.hoisted(() => vi.fn());
 vi.mock('@/automationRuntime/automationJobCoordinatorStore', () => ({
@@ -1031,7 +1040,8 @@ it('releases a comparison after its card scrolls away and reads the next visible
   expect(candidate.mock.calls).toEqual([['job', 0]]);
   act(() => viewport([visible(first, false), visible(second, true)], {} as IntersectionObserver));
   expect(await within(second).findByText(COPY.previewUnavailable)).toBeTruthy();
-  expect(within(first).getByText(COPY.loadingPreview)).toBeTruthy();
+  expect(within(first).queryByText(COPY.loadingPreview)).toBeNull();
+  expect(first.querySelector('[data-project-method-card-placeholder]')).toBeTruthy();
   expect(candidate.mock.calls).toEqual([['job', 0], ['job', 2]]);
 });
 
@@ -2100,4 +2110,454 @@ it('keeps Resolved mounted with no active checks and exports kept and original I
     if (read.ok) store.undo({ jobId: 'job', entries: [...read.records.values()] });
     useLibraryStore.setState({ projects: libraryBefore });
   }
+});
+
+
+function observeCards() {
+  const intersections = new Map<Element, (entry: IntersectionObserverEntry) => void>();
+  const sizes = new Map<Element, (entry: ResizeObserverEntry) => void>();
+  vi.stubGlobal('IntersectionObserver', class {
+    readonly targets = new Set<Element>();
+    constructor(private readonly callback: IntersectionObserverCallback) {}
+    observe(target: Element) {
+      this.targets.add(target);
+      intersections.set(target, entry => this.callback([entry], this as unknown as IntersectionObserver));
+    }
+    unobserve(target: Element) { this.targets.delete(target); intersections.delete(target); }
+    disconnect() { for (const target of this.targets) this.unobserve(target); }
+  });
+  vi.stubGlobal('ResizeObserver', class {
+    readonly targets = new Set<Element>();
+    constructor(private readonly callback: ResizeObserverCallback) {}
+    observe(target: Element) {
+      this.targets.add(target);
+      sizes.set(target, entry => this.callback([entry], this as unknown as ResizeObserver));
+    }
+    disconnect() { for (const target of this.targets) sizes.delete(target); this.targets.clear(); }
+  });
+  return {
+    intersections, sizes,
+    near: (entering: readonly Element[], leaving: readonly Element[] = []) => act(() => {
+      for (const [cards, isIntersecting] of [[leaving, false], [entering, true]] as const) {
+        for (const target of cards) {
+          const callback = intersections.get(target);
+          expect(callback).toBeDefined();
+          callback?.({ target, isIntersecting } as IntersectionObserverEntry);
+        }
+      }
+    }),
+    height: (target: Element, height: number) => act(() => {
+      const callback = sizes.get(target);
+      expect(callback).toBeDefined();
+      callback?.({ target, contentRect: { height }, borderBoxSize: [{ blockSize: height }] } as unknown as ResizeObserverEntry);
+    }),
+  };
+}
+
+const resultShells = () => [...document.querySelectorAll<HTMLLIElement>('li[data-project-method-result]')];
+const mountedBodies = () => document.querySelectorAll('[data-project-method-card-body]').length;
+const scalePhotoId = (ordinal: number) => `scale-${ordinal}`;
+
+async function scaleJob(pending = false) {
+  const reviewProject: LibraryProject = {
+    ...project,
+    documents: Array.from({ length: 1000 }, (_unused, ordinal) => ({
+      ...project.documents[0]!, id: scalePhotoId(ordinal), title: `Photo ${ordinal}`,
+      source: { kind: 'snapshot', tileDocumentId: `t-scale-${ordinal}` },
+    })),
+  };
+  const version = await sampleTestVersion();
+  const run = {
+    ...completedJob('job'), status: pending ? 'running' : 'succeeded',
+    plan: { projectMethod: { versionJson: JSON.stringify(version), targets: reviewProject.documents.map(ref => ({ documentRefId: ref.id })) } },
+  } as unknown as AutomationJobRecord;
+  items.value = reviewProject.documents.map((ref, ordinal) => item(ordinal, pending ? 'pending' : 'succeeded', {
+    documentRefId: ref.id, ...(pending ? {} : { methodResult: {} }),
+  }));
+  useAutomationJobsStore.setState({ jobs: [run] });
+  return { reviewProject, run };
+}
+
+it('keeps 1000 prepared shells while rendering at most 60 comparisons per visibility tick', async () => {
+  const { reviewProject } = await scaleJob();
+  const viewport = observeCards();
+  const renders = vi.mocked(ProjectMethodComparison);
+  renders.mockClear();
+  renderReview({ project: reviewProject, actions: null });
+  await screen.findByRole('region', { name: COPY.readySection(1000) });
+  const cards = resultShells();
+  expect(cards).toHaveLength(1000);
+  expect(cards[999]).toHaveProperty('tabIndex', -1);
+  expect(candidate).not.toHaveBeenCalled();
+  const eagerRenderCount = renders.mock.calls.length;
+  const first = cards.slice(0, 24);
+  const next = cards.slice(650, 674);
+  viewport.near(first);
+  await waitFor(() => expect(within(first.at(-1)!).getByText(COPY.previewUnavailable)).toBeTruthy());
+  renders.mockClear();
+  candidate.mockClear();
+  viewport.near(next, first);
+  await waitFor(() => expect(within(next.at(-1)!).getByText(COPY.previewUnavailable)).toBeTruthy());
+  expect(resultShells()).toEqual(cards);
+  expect(candidate.mock.calls.map(([, ordinal]) => ordinal)).toEqual(next.map((_card, index) => 650 + index));
+  expect(renders.mock.calls.length).toBeGreaterThan(0);
+  expect(renders.mock.calls.length).toBeLessThanOrEqual(60);
+  expect(eagerRenderCount).toBe(0);
+  expect(mountedBodies()).toBe(24);
+  expect(cards[999]).toHaveProperty('title', 'Photo 999');
+  expect(within(cards[999]!).getAllByRole('heading', { name: 'Photo 999' })).toHaveLength(1);
+}, 20_000);
+
+it('keeps the complete eligible set and full footer counts when most bodies are offscreen', async () => {
+  const sixPhotos = largerProject('d', 'e', 'f');
+  await capacityJob([0, 1, 2, 3, 4], undefined, sixPhotos);
+  items.value[3] = item(3, 'succeeded', { methodResult: {}, methodKeep: { state: 'kept' } });
+  items.value[5] = item(5, 'skipped', { needsCheck: true });
+  vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(1000);
+  ports.estimatePublication.mockImplementation(async (_projectId, target) => target.documentRefId === 'e' ? 'keep-check-unavailable' : 40);
+  const viewport = observeCards();
+  const onExportKept = vi.fn();
+  const onExportReviewed = vi.fn();
+  const footer = renderReview({ project: sixPhotos, onExportKept, onExportReviewed });
+  const section = await screen.findByRole('region', { name: COPY.readySection(4) });
+  const a = within(section).getByRole('heading', { name: 'Photo a' }).closest('li')!;
+  const b = within(section).getByRole('heading', { name: 'Photo b' }).closest('li')!;
+  viewport.near([a, b]);
+  const initial = await footer.findByRole<HTMLButtonElement>('button', { name: COPY.keepPassing(3) });
+  await waitFor(() => expect(initial.disabled).toBe(false));
+  fireEvent.click(within(b).getByRole('button', { name: REVIEW_COPY.hold }));
+  expect(footer.getByText(COPY.keptCount(1, 5))).toBeTruthy();
+  expect(footer.getByText(REVIEW_COPY.unresolvedStatus(1, 1))).toBeTruthy();
+  expect(screen.getByRole('region', { name: COPY.checksSection(1) })).toBeTruthy();
+  fireEvent.click(footer.getByRole('button', { name: COPY.exportKept }));
+  expect(onExportKept.mock.calls[0]?.[0]).toEqual(['d']);
+  expect(footer.getByRole('button', { name: GROUP_COPY.exportReviewed })).toBeTruthy();
+  fireEvent.click(footer.getByRole('button', { name: COPY.keepPassing(2) }));
+  expect(keep.mock.calls.map(([, ordinals]) => ordinals)).toEqual([[0, 2]]);
+});
+
+it('J and K cross the near-set boundary and Tab reaches Keep', async () => {
+  await capacityJob();
+  vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(100);
+  const viewport = observeCards();
+  const footer = renderReview();
+  const first = (await screen.findByRole('heading', { name: 'Photo a' })).closest('li')!;
+  const second = screen.getByRole('heading', { name: 'Photo c' }).closest('li')!;
+  viewport.near([first]);
+  await footer.findByRole('button', { name: COPY.keepPassing(2) });
+  expect(within(second).queryByRole('button', { name: COPY.keep })).toBeNull();
+  act(() => first.focus());
+  const user = userEvent.setup();
+  await user.keyboard('j');
+  expect(document.activeElement).toBe(second);
+  const keepButton = within(second).getByRole('button', { name: COPY.keep });
+  await user.tab();
+  expect(document.activeElement).toBe(within(second).getByRole('button', { name: INSPECT_COPY.inspect }));
+  await user.tab();
+  expect(document.activeElement).toBe(keepButton);
+  await user.keyboard('k');
+  expect(document.activeElement).toBe(first);
+  expect(within(second).queryByRole('button', { name: COPY.keep })).toBeNull();
+});
+
+it('Show result reveals and focuses a far not-kept card', async () => {
+  await capacityJob();
+  vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(100);
+  const viewport = observeCards();
+  keep.mockResolvedValueOnce(['kept', 'storage-refused']);
+  const footer = renderReview();
+  const bulk = await footer.findByRole<HTMLButtonElement>('button', { name: COPY.keepPassing(2) });
+  await waitFor(() => expect(bulk.disabled).toBe(false));
+  const first = screen.getByRole('heading', { name: 'Photo a' }).closest('li')!;
+  const far = screen.getByRole('heading', { name: 'Photo c' }).closest('li')!;
+  viewport.near([first]);
+  await within(first).findByText(COPY.previewUnavailable);
+  const scroll = vi.fn();
+  far.scrollIntoView = scroll;
+  const callsBefore = candidate.mock.calls.length;
+  fireEvent.click(bulk);
+  const showResult = await footer.findByRole('button', { name: COPY.showBulkKeepResult });
+  expect(within(far).getByText(COPY.keepOutcome['storage-refused'])).toBeTruthy();
+  expect(candidate.mock.calls).toHaveLength(callsBefore);
+  fireEvent.click(showResult);
+  expect(document.activeElement).toBe(far);
+  expect(scroll).toHaveBeenCalledWith({ block: 'nearest' });
+  expect(await within(far).findByText(COPY.previewUnavailable)).toBeTruthy();
+  expect(candidate.mock.calls.at(-1)).toEqual(['job', 2]);
+});
+
+it('ignores hidden and invalid body heights without reading another candidate', async () => {
+  const viewport = observeCards();
+  renderReview();
+  const card = (await screen.findByRole('heading', { name: 'Photo a' })).closest('li')!;
+  viewport.near([card]);
+  await within(card).findByText(COPY.previewUnavailable);
+  const body = card.querySelector<HTMLElement>('[data-project-method-card-body]')!;
+  viewport.height(body, 287);
+  card.hidden = true;
+  viewport.height(body, 0);
+  viewport.height(body, Number.NaN);
+  card.hidden = false;
+  expect(candidate.mock.calls).toEqual([['job', 0]]);
+  viewport.near([], [card]);
+  expect(card.querySelector<HTMLElement>('[data-project-method-card-placeholder]')?.style.height).toBe('287px');
+  viewport.near([card]);
+  await within(card).findByText(COPY.previewUnavailable);
+  expect(candidate.mock.calls).toEqual([['job', 0], ['job', 0]]);
+});
+
+it('progress keeps pending shells stable and at most 60 pending bodies mounted', async () => {
+  const { reviewProject, run } = await scaleJob(true);
+  const viewport = observeCards();
+  renderReview({ project: reviewProject, actions: null });
+  await screen.findByRole('heading', { name: 'Photo 999' });
+  const cards = resultShells();
+  expect(cards).toHaveLength(1000);
+  const countBefore = screen.queryAllByText(COPY.waiting).length;
+  const near = cards.slice(100, 120);
+  viewport.near(near);
+  expect(screen.getAllByText(COPY.waiting)).toHaveLength(20);
+  items.value[0] = item(0, 'succeeded', { documentRefId: scalePhotoId(0), methodResult: {} });
+  items.value[110] = item(110, 'running', { documentRefId: scalePhotoId(110) });
+  act(() => useAutomationJobsStore.setState({ jobs: [{ ...run, updatedAt: 2 }] }));
+  await screen.findByText(COPY.processing);
+  expect(resultShells().slice(1)).toEqual(cards.slice(1));
+  expect(resultShells()[110]).toHaveProperty('title', 'Photo 110');
+  expect(countBefore).toBe(0);
+  expect(mountedBodies()).toBeLessThanOrEqual(20);
+  expect(candidate).not.toHaveBeenCalled();
+});
+
+it('unmounting during a candidate read leaves no callback or state update behind', async () => {
+  const viewport = observeCards();
+  const warning = vi.spyOn(console, 'error');
+  const prepare = vi.mocked(prepareMethodComparison);
+  prepare.mockClear();
+  const pixels = { width: 2, height: 2, rgba: new Uint8Array(16) };
+  const record = { receipt: {}, candidate: { ...pixels, preview: pixels, source: pixels,
+    transform: { scale: 1, translateX: 0, translateY: 0 } } };
+  let finish!: (value: typeof record) => void;
+  candidate.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  renderReview();
+  const card = (await screen.findByRole('heading', { name: 'Photo a' })).closest('li')!;
+  viewport.near([card]);
+  await waitFor(() => expect(candidate).toHaveBeenCalledExactlyOnceWith('job', 0));
+  cleanup();
+  await act(async () => finish(record));
+  expect(viewport.intersections.size).toBe(0);
+  expect(viewport.sizes.size).toBe(0);
+  expect(prepare).not.toHaveBeenCalled();
+  expect(candidate).toHaveBeenCalledTimes(1);
+  expect(warning).not.toHaveBeenCalled();
+});
+
+it('a visible body renders a real prepared comparison and preserves its section view', async () => {
+  const viewport = observeCards();
+  const prepare = vi.mocked(prepareMethodComparison);
+  prepare.mockClear();
+  const pixels = { width: 8, height: 8, rgba: new Uint8Array(8 * 8 * 4).fill(63) };
+  const record = { receipt: {}, candidate: { width: 8, height: 8, preview: pixels, source: pixels,
+    transform: { scale: 1, translateX: 0, translateY: 0 }, logo: { box: { x: 1, y: 1, width: 2, height: 2 } } } };
+  candidate.mockResolvedValue(record);
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  renderReview();
+  const card = (await screen.findByRole('heading', { name: 'Photo a' })).closest('li')!;
+  viewport.near([card]);
+  await within(card).findByRole('img', { name: `Photo a ${COPY.before}` });
+  expect(prepare.mock.results[0]?.value?.whole.after.rgba[0]).toBe(63);
+  fireEvent.click(screen.getByRole('button', { name: COPY.sectionLogoDetail }));
+  fireEvent.click(within(card).getByRole('button', { name: COPY.whole }));
+  viewport.near([], [card]);
+  expect(within(card).queryByRole('img')).toBeNull();
+  viewport.near([card]);
+  expect(await within(card).findByRole('img', { name: `Photo a ${COPY.after} ${COPY.logoDetail}` })).toBeTruthy();
+  expect(within(card).getAllByRole('heading', { name: 'Photo a' })).toHaveLength(1);
+});
+
+it('visibility and measurement ticks perform no Keep Undo or persistence writes', async () => {
+  await capacityJob();
+  const viewport = observeCards();
+  renderReview();
+  const [first, second] = await waitFor(() => {
+    const cards = resultShells();
+    expect(cards).toHaveLength(3);
+    return cards.filter(card => card.dataset.projectMethodResultState === 'changed');
+  });
+  const writes = [vi.spyOn(IDBObjectStore.prototype, 'put'), vi.spyOn(IDBObjectStore.prototype, 'add'),
+    vi.spyOn(IDBObjectStore.prototype, 'delete'), vi.spyOn(IDBObjectStore.prototype, 'clear'),
+    vi.spyOn(Storage.prototype, 'setItem'), vi.spyOn(Storage.prototype, 'removeItem')];
+  for (let index = 0; index < 10; index++) {
+    const current = [first!, second!][index % 2]!;
+    const previous = [second!, first!][index % 2]!;
+    viewport.near([current], [previous]);
+    await within(current).findByText(COPY.previewUnavailable);
+    const body = current.querySelector('[data-project-method-card-body]')!;
+    viewport.height(body, 275);
+    viewport.height(body, 0);
+  }
+  expect(candidate).toHaveBeenCalledTimes(10);
+  for (const method of [...writes, keep, undo, ports.publish, ports.undo]) expect(method).not.toHaveBeenCalled();
+});
+
+it('Escape restores focus and the body to the inspector opener card after it leaves view', async () => {
+  const viewport = observeCards();
+  renderReview();
+  const card = (await screen.findByRole('heading', { name: 'Photo a' })).closest('li')!;
+  viewport.near([card]);
+  const user = userEvent.setup();
+  await user.click(within(card).getByRole('button', { name: INSPECT_COPY.inspect }));
+  await screen.findByRole('dialog', { name: INSPECT_COPY.title('Photo a') });
+  viewport.near([], [card]);
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(document.activeElement).toBe(card));
+  expect(within(card).getByRole('button', { name: INSPECT_COPY.inspect })).toBeTruthy();
+});
+
+it('pins only the selected cards during Keep and keeps a distant refusal without reading its comparison', async () => {
+  const fourPhotos = largerProject('d');
+  await capacityJob([0, 1, 2, 3], undefined, fourPhotos);
+  vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(1000);
+  ports.estimatePublication.mockImplementation(async (_projectId, target) => target.documentRefId === 'd' ? 'keep-check-unavailable' : 40);
+  const viewport = observeCards();
+  let finish!: (outcomes: ProjectMethodKeepOutcome[]) => void;
+  keep.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const footer = renderReview({ project: fourPhotos });
+  const bulk = await footer.findByRole<HTMLButtonElement>('button', { name: COPY.keepPassing(3) });
+  await waitFor(() => expect(bulk.disabled).toBe(false));
+  const [a, b, c, d] = resultShells();
+  expect(within(d!).getByText(COPY.keepOutcome['keep-check-unavailable'])).toBeTruthy();
+  expect(mountedBodies()).toBe(1);
+  viewport.near([a!, b!]);
+  await within(b!).findByText(COPY.previewUnavailable);
+  fireEvent.click(within(b!).getByRole('button', { name: REVIEW_COPY.hold }));
+  viewport.near([], [a!, b!]);
+  expect(mountedBodies()).toBe(1);
+  expect(candidate.mock.calls).toEqual([['job', 0], ['job', 1]]);
+  fireEvent.click(footer.getByRole('button', { name: COPY.keepPassing(2) }));
+  expect(keep.mock.calls[0]?.[1]).toEqual([0, 2]);
+  for (const selected of [a!, c!]) expect(selected.querySelector('[data-project-method-card-body]')).toBeTruthy();
+  expect(b!.querySelector('[data-project-method-card-body]')).toBeNull();
+  expect(mountedBodies()).toBe(3);
+  await act(async () => finish(['kept', 'kept']));
+  expect(mountedBodies()).toBe(1);
+  expect(candidate.mock.calls).toEqual([['job', 0], ['job', 1]]);
+});
+
+
+it('reuses decoded candidates across window exits and keeps measured remount space', async () => {
+  items.value = [item(0, 'succeeded', { methodResult: { payloadDigest: 'first' } })];
+  const viewport = observeCards();
+  const prepare = vi.mocked(prepareMethodComparison);
+  prepare.mockClear();
+  const pixels = { width: 8, height: 8, rgba: new Uint8Array(256).fill(63) };
+  let digest = 'first';
+  candidate.mockImplementation(async () => ({ payloadDigest: digest, receipt: {}, candidate: { width: 8, height: 8, preview: pixels, source: pixels,
+    transform: { scale: 1, translateX: 0, translateY: 0 } } }));
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  renderReview();
+  const card = (await screen.findByRole('heading', { name: 'Photo a' })).closest('li')!;
+  viewport.near([card]);
+  await within(card).findByRole('img', { name: `Photo a ${COPY.before}` });
+  const body = card.querySelector<HTMLElement>('[data-project-method-card-body]')!;
+  viewport.height(body, 312);
+  for (let index = 0; index < 5; index++) {
+    viewport.near([], [card]);
+    expect(card.querySelector<HTMLElement>('[data-project-method-card-placeholder]')?.style.height).toBe('312px');
+    viewport.near([card]);
+    await within(card).findByRole('img', { name: `Photo a ${COPY.before}` });
+    expect(card.querySelector<HTMLElement>('[data-project-method-card-body]')?.style.minHeight).toBe('');
+  }
+  expect(candidate).toHaveBeenCalledExactlyOnceWith('job', 0);
+  expect(prepare).toHaveBeenCalledTimes(1);
+
+  digest = 'replacement';
+  items.value = [item(0, 'succeeded', { methodResult: { payloadDigest: 'replacement' } })];
+  act(() => useAutomationJobsStore.setState({ jobs: [{ ...completedJob('job'), updatedAt: 2 }] }));
+  await waitFor(() => expect(prepare).toHaveBeenCalledTimes(2));
+  expect(candidate).toHaveBeenCalledTimes(2);
+});
+
+
+function decodedReviewCandidate(payloadDigest: string, value = 63) {
+  const pixels = { width: 8, height: 8, rgba: new Uint8Array(256).fill(value) };
+  return { payloadDigest, receipt: {}, candidate: { width: 8, height: 8, preview: pixels, source: pixels,
+    transform: { scale: 1, translateX: 0, translateY: 0 } } };
+}
+
+it('waits for wheel quiet only for cold comparisons and resumes from the current window', async () => {
+  items.value = [0, 1, 2].map(ordinal => item(ordinal, 'succeeded', { methodResult: { payloadDigest: `d${ordinal}` } }));
+  candidate.mockImplementation(async (_job, ordinal) => decodedReviewCandidate(`d${ordinal}`));
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  const viewport = observeCards();
+  renderReview();
+  const first = (await screen.findByRole('heading', { name: 'Photo a' })).closest('li')!;
+  const second = screen.getByRole('heading', { name: 'Photo b' }).closest('li')!;
+  const third = screen.getByRole('heading', { name: 'Photo c' }).closest('li')!;
+  viewport.near([first]);
+  await within(first).findByRole('img', { name: `Photo a ${COPY.before}` });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    fireEvent.wheel(first, { deltaY: 500 });
+    viewport.near([second], [first]);
+    expect(second.querySelector<HTMLElement>('[data-project-method-card-body]')?.style.minHeight).toBe('240px');
+    await act(async () => { await vi.advanceTimersByTimeAsync(119); });
+    expect(candidate).toHaveBeenCalledTimes(1);
+    viewport.near([first], [second]);
+    expect(within(first).getByRole('img', { name: `Photo a ${COPY.before}` })).toBeTruthy();
+    expect(candidate).toHaveBeenCalledTimes(1);
+    viewport.near([third], [first]);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(candidate.mock.calls).toEqual([['job', 0], ['job', 2]]);
+    expect(within(third).getByRole('img', { name: `Photo c ${COPY.before}` })).toBeTruthy();
+    fireEvent.wheel(third, { deltaY: 500 });
+    viewport.near([second], [third]);
+    await act(async () => second.focus());
+    expect(candidate.mock.calls).toEqual([['job', 0], ['job', 2], ['job', 1]]);
+    // Focus cancelled the quiet wait, so its timer cannot admit another read later.
+    await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+    expect(candidate.mock.calls).toEqual([['job', 0], ['job', 2], ['job', 1]]);
+  } finally { vi.useRealTimers(); }
+});
+
+it('rejects an old in-flight comparison after a replacement ledger is applied in the same batch', async () => {
+  const viewport = observeCards();
+  const prepare = vi.mocked(prepareMethodComparison);
+  prepare.mockClear();
+  items.value = [item(0, 'succeeded', { methodResult: { payloadDigest: 'old' } })];
+  let finishOld!: (record: ReturnType<typeof decodedReviewCandidate>) => void;
+  candidate.mockImplementationOnce(() => new Promise(resolve => { finishOld = resolve; }));
+  candidate.mockResolvedValue(decodedReviewCandidate('new', 222));
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  renderReview();
+  const card = (await screen.findByRole('heading', { name: 'Photo a' })).closest('li')!;
+  viewport.near([card]);
+  await waitFor(() => expect(candidate).toHaveBeenCalledTimes(1));
+  let finishLedger!: (result: Awaited<ReturnType<typeof listItems>>) => void;
+  listItems.mockImplementationOnce(() => new Promise(resolve => { finishLedger = resolve; }));
+  act(() => useAutomationJobsStore.setState({ jobs: [{ ...completedJob('job'), updatedAt: 2 }] }));
+  await waitFor(() => expect(finishLedger).toBeDefined());
+  await act(async () => {
+    finishLedger({ items: [item(0, 'succeeded', { methodResult: { payloadDigest: 'new' } })], corruptCount: 0 });
+    // Let the replacement rows apply before the old read settles.
+    await new Promise(resolve => setTimeout(resolve, 0));
+    finishOld(decodedReviewCandidate('old', 11));
+  });
+  await within(card).findByRole('img', { name: `Photo a ${COPY.before}` });
+  expect(candidate).toHaveBeenCalledTimes(2);
+  expect(prepare).toHaveBeenCalledTimes(1);
+  expect(prepare.mock.results[0]?.value.whole.before.rgba[0]).toBe(222);
+});
+
+it('does not decode or cache a record whose payload differs from the ledger', async () => {
+  const viewport = observeCards();
+  const prepare = vi.mocked(prepareMethodComparison);
+  prepare.mockClear();
+  items.value = [item(0, 'succeeded', { methodResult: { payloadDigest: 'expected' } })];
+  candidate.mockResolvedValue(decodedReviewCandidate('different'));
+  renderReview();
+  const card = (await screen.findByRole('heading', { name: 'Photo a' })).closest('li')!;
+  viewport.near([card]);
+  await within(card).findByText(COPY.previewUnavailable);
+  expect(candidate).toHaveBeenCalledTimes(1);
+  expect(prepare).not.toHaveBeenCalled();
 });

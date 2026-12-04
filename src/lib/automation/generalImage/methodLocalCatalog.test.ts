@@ -9,6 +9,11 @@ import { localMethodCatalogForArtifact } from './methodLocalCompatibility';
 
 // Only these exact source revisions retain the hashes used by existing looks and journals.
 const equivalentSourceRevisions = new Map<string, { qualified: string; equivalent: string }>([
+  ['src/ui/projects/project-methods-lazy/projectMethodFlow.ts', {
+    // Review exposes the existing payload digest for its display cache; Look execution and holds are unchanged.
+    qualified: '01fb796a9c4bd16d2eaf4f2390578f94aea15e0b0ed4bbcd6760b52e6c5e2c85',
+    equivalent: '542cc3fd61d183e6d3981fb6e15cd25cd7845ffb9c48eedbca12b4cd4a3445a0',
+  }],
   ['src/lib/automation/project/jobs/projectMethodReviewRasters.ts', {
     // Inspection borrows verified rasters; serial Keep parity and timeout retry remain unchanged.
     qualified: '6a472ac0627f8353fded6da6500206f1fd2e393dc21dc0087fc381df31e7cff5',

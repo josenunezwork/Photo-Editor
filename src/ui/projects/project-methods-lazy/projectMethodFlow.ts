@@ -561,6 +561,7 @@ export interface ProjectMethodResultRow {
   readonly reason: string | null;
   readonly failure?: ProjectMethodFailureSummary;
   readonly hasCandidate?: true;
+  readonly candidateDigest?: string;
   readonly recordedHead?: ProjectMethodSourceHead;
   readonly missing?: true;
   readonly undoneOperationId?: string;
@@ -728,7 +729,7 @@ export async function projectMethodRowsFromItems(items: readonly AutomationJobIt
         }
       : undefined;
     rows.push({ ordinal, documentRefId, state,
-      ...(item.methodResult ? { hasCandidate: true } : {}),
+      ...(item.methodResult ? { hasCandidate: true, candidateDigest: item.methodResult.payloadDigest } : {}),
       ...(resultSize ? { resultSize } : {}),
       ...(recordedHead ? { recordedHead } : {}),
       ...(peerBusy ? { peerBusy: true } : {}),

@@ -273,6 +273,7 @@ function reserveUnderscoreSuffixedName(
   preferredPosition: number | undefined,
   allowPrimary: boolean,
   usedKeys: Set<string>,
+  minimumSuffix = 2,
 ): string {
   if (allowPrimary) {
     const primary = `${stem}${extension}`;
@@ -290,7 +291,7 @@ function reserveUnderscoreSuffixedName(
       return positioned;
     }
   }
-  for (let suffix = 2; ; suffix += 1) {
+  for (let suffix = minimumSuffix; ; suffix += 1) {
     const candidate = `${stem}_${suffix.toString()}${extension}`;
     const key = normalizedNameKey(candidate);
     if (!usedKeys.has(key)) {
@@ -300,16 +301,14 @@ function reserveUnderscoreSuffixedName(
   }
 }
 
-function planSkuBatchExportNames(
-  subjects: readonly NamedExportSubject[],
-  extension: string,
-): BatchExportPlanEntry[] {
-  const fileNames = new Array<string>(subjects.length);
-  const usedKeys = new Set<string>();
-  const groups = new Map<
-    string,
-    { index: number; stem: string; position?: number }[]
-  >();
+interface SkuExportMember {
+  readonly index: number;
+  readonly stem: string;
+  readonly position?: number;
+}
+
+function groupSkuExportSubjects(subjects: readonly NamedExportSubject[]) {
+  const groups = new Map<string, SkuExportMember[]>();
   const fallbacks: { index: number; stem: string }[] = [];
 
   subjects.forEach((subject, index) => {
@@ -321,9 +320,7 @@ function planSkuBatchExportNames(
       bucket.push({
         index,
         stem: skuStem,
-        ...(subject.product?.imagePosition !== undefined
-          ? { position: subject.product.imagePosition }
-          : {}),
+        position: subject.product?.imagePosition,
       });
       groups.set(key, bucket);
     } else {
@@ -331,8 +328,6 @@ function planSkuBatchExportNames(
     }
   });
 
-  // Sort each SKU's photos by CSV image position first, then reserve every real SKU's primary name
-  // before numbering any duplicate so a duplicate never collides with another product's own SKU.
   for (const members of groups.values()) {
     members.sort((left, right) => {
       if (left.position !== undefined && right.position !== undefined && left.position !== right.position) {
@@ -342,25 +337,65 @@ function planSkuBatchExportNames(
       if (left.position === undefined && right.position !== undefined) return 1;
       return left.index - right.index;
     });
+  }
+  return { groups, fallbacks };
+}
+
+interface SkuPositionRange {
+  readonly first: number;
+  readonly last: number;
+}
+
+function skuPositionCoverage(members: readonly SkuExportMember[]) {
+  let nextPosition = 1;
+  const gaps: SkuPositionRange[] = [];
+  for (const { position } of members) {
+    if (position === undefined) break;
+    if (position < nextPosition) continue;
+    if (position > nextPosition) gaps.push({ first: nextPosition, last: position - 1 });
+    nextPosition = position + 1;
+  }
+  return { gaps, nextPosition };
+}
+
+function planSkuBatchExportNames(
+  subjects: readonly NamedExportSubject[],
+  extension: string,
+): BatchExportPlanEntry[] {
+  const fileNames = new Array<string>(subjects.length);
+  const usedKeys = new Set<string>();
+  const minimumSuffixes = new Map<string, number>();
+  const { groups, fallbacks } = groupSkuExportSubjects(subjects);
+
+  // Reserve every SKU's primary name before a numbered photo or title fallback can take it.
+  for (const [key, members] of groups) {
     const first = members[0]!;
-    fileNames[first.index] = reserveUnderscoreSuffixedName(first.stem, extension, undefined, true, usedKeys);
+    const primary = `${first.stem}${extension}`;
+    usedKeys.add(normalizedNameKey(primary));
+    if (first.position === 1 || first.position === undefined) fileNames[first.index] = primary;
+    const { gaps, nextPosition } = skuPositionCoverage(members);
+    if (gaps.length > 0) minimumSuffixes.set(key, nextPosition);
   }
 
-  for (const members of groups.values()) {
-    for (let rank = 1; rank < members.length; rank += 1) {
-      const member = members[rank]!;
+  // Sparse groups keep their gaps. Complete groups retain their existing collision suffixes.
+  for (const [key, members] of groups) {
+    for (const member of members) {
+      if (fileNames[member.index] !== undefined) continue;
       fileNames[member.index] = reserveUnderscoreSuffixedName(
         member.stem,
         extension,
         member.position,
         false,
         usedKeys,
+        minimumSuffixes.get(key),
       );
     }
   }
 
   for (const item of fallbacks) {
-    fileNames[item.index] = reserveUnderscoreSuffixedName(item.stem, extension, undefined, true, usedKeys);
+    fileNames[item.index] = reserveUnderscoreSuffixedName(
+      item.stem, extension, undefined, true, usedKeys, minimumSuffixes.get(normalizedNameKey(item.stem)),
+    );
   }
 
   return subjects.map((subject, index) => ({
@@ -402,6 +437,34 @@ export interface BatchExportNamingPlan {
 
 export type BatchExportResume = BatchExportNamingPlan & { readonly destination: BatchExportDestination['kind'] };
 
+function catalogueNamingSubjects(
+  subjects: readonly NamedExportSubject[],
+  namingContext: readonly NamedExportSubject[],
+): NamedExportSubject[] {
+  const catalogue = [...namingContext];
+  const catalogueIds = new Set(catalogue.map(subject => subject.id));
+  for (const subject of subjects) {
+    if (catalogueIds.has(subject.id)) continue;
+    catalogueIds.add(subject.id);
+    catalogue.push(subject);
+  }
+  return catalogue;
+}
+
+export function findBatchExportSkuPositionGaps(
+  subjects: readonly NamedExportSubject[],
+  namingContext?: readonly NamedExportSubject[],
+): readonly { sku: string; gaps: readonly SkuPositionRange[] }[] {
+  const catalogue = namingContext ? catalogueNamingSubjects(subjects, namingContext) : subjects;
+  const includedIds = new Set(subjects.map(subject => subject.id));
+  const { groups } = groupSkuExportSubjects(catalogue);
+  return [...groups.values()].flatMap(members => {
+    if (!members.some(member => includedIds.has(catalogue[member.index]!.id))) return [];
+    const { gaps } = skuPositionCoverage(members);
+    return gaps.length > 0 ? [{ sku: members[0]!.stem, gaps }] : [];
+  });
+}
+
 export function planConfiguredBatchExportNames(
   subjects: readonly NamedExportSubject[],
   projectName: string,
@@ -424,13 +487,7 @@ export function planConfiguredBatchExportNames(
   }
   const { namingPattern } = settings;
   if (namingContext && (namingPattern === 'sku' || namingPattern === 'title' || namingPattern === 'prefix-title')) {
-    const catalogue = [...namingContext];
-    const catalogueIds = new Set(catalogue.map(subject => subject.id));
-    for (const subject of subjects) {
-      if (catalogueIds.has(subject.id)) continue;
-      catalogueIds.add(subject.id);
-      catalogue.push(subject);
-    }
+    const catalogue = catalogueNamingSubjects(subjects, namingContext);
     const catalogueNames = planConfiguredBatchExportNames(catalogue, projectName, settings);
     const namesById = new Map(catalogueNames.map(entry => [entry.id, entry.fileName]));
     return subjects.map(({ id, title }) => ({ id, title, fileName: namesById.get(id)! }));
