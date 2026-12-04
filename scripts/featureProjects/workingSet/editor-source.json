@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "acb5045dd75cccc105ee931558dc085a03ffa077",
-  "editorRevision": "acb5045dd75cccc105ee931558dc085a03ffa077",
+  "qualifiedBase": "52b386442fca60607a84a56591c19770c52d004f",
+  "editorRevision": "52b386442fca60607a84a56591c19770c52d004f",
   "files": [
     {
       "path": "index.html",
@@ -14461,8 +14461,8 @@
     },
     {
       "path": "src/ui/hub/ProjectHub.tsx",
-      "sha256": "72d9c6bfa7265c46ebd7f69fe16767af024573d9cb350f5147eb9a08f0387df1",
-      "bytes": 50209
+      "sha256": "ee87c2312c6b9a42a30d87b4b305394ee42ed2e7f57e542e4adee3fc928e98de",
+      "bytes": 50774
     },
     {
       "path": "src/ui/hub/ProjectsLoading.tsx",
@@ -14471,8 +14471,8 @@
     },
     {
       "path": "src/ui/hub/ProjectsSection.tsx",
-      "sha256": "a7ea7d7f8f84f8710adb4ebff469ae48dab927c65f006adbc50b32b6372d9671",
-      "bytes": 66956
+      "sha256": "e6711c40527d0f4f166c2cb0e463c5d00f5e37b1d3a52028aeb299150b812365",
+      "bytes": 65385
     },
     {
       "path": "src/ui/hub/RecentsSection.tsx",
@@ -14481,8 +14481,8 @@
     },
     {
       "path": "src/ui/hub/StartSection.tsx",
-      "sha256": "fc3fbf7fb0185d4f5e9f827735bd305904b8e218fe68fb7272bccdca30697587",
-      "bytes": 12104
+      "sha256": "ec967e4ccd6b6aa56c3e0d1fa531bbf4602a823068a04895bb616a3b9aea2a38",
+      "bytes": 12378
     },
     {
       "path": "src/ui/hub/continueStripCopy.ts",
@@ -14498,6 +14498,11 @@
       "path": "src/ui/hub/hubModel.ts",
       "sha256": "68ff2eadd0baf51f7e79a22107bd71b2c2f1692539e2beae98ede25e674b1433",
       "bytes": 5432
+    },
+    {
+      "path": "src/ui/hub/pickFolderAsProject.ts",
+      "sha256": "3422ba46bdb302d489ae2b101bb0ce9c00b2c7e7140a5e3ba3dc8facac3c6cf3",
+      "bytes": 2529
     },
     {
       "path": "src/ui/hub/projectHubSearchCopy.ts",
@@ -14526,8 +14531,8 @@
     },
     {
       "path": "src/ui/hub/startSectionCopy.ts",
-      "sha256": "ef8a6136fc3e0a5c38fbb6d81858bad5cdce8b63a202521b7ea385633dd303db",
-      "bytes": 2216
+      "sha256": "4cd8b6a593562b4fbb5594aa21094473eb20ff91b4e1495050a259c721e3712d",
+      "bytes": 2362
     },
     {
       "path": "src/ui/layout/AgentWorkspaceModalFrame.tsx",
