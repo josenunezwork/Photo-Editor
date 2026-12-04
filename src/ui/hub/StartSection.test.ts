@@ -1,23 +1,43 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { emptyCanvasActionMeta, emptyCanvasSampleTourItems, SAMPLE_QUICK_OPEN_LABEL } from '@/lib/shell/emptyCanvas';
+import { useEditorStore } from '@/state/editorStore';
+import { useLibraryStore } from '@/state/libraryStore';
+import { useOptionalCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { importFolderTooltip } from '@/ui/projects/folderScanCopy';
 import { TooltipProvider } from '@/ui/primitives';
 import { START_MORE_OPTIONS_STORAGE_KEY, StartSection, type StartSectionProps } from './StartSection';
 import { folderImportMeta } from './StartSection';
 import { START_SECTION_COPY } from './startSectionCopy';
+import { clearPendingDropProjects, getPendingDropProjectCount, subscribeDropProjectRequest, takeDropProjectRequest } from './hubDropProject';
+import { ProjectHub, type ProjectHubProps } from './ProjectHub';
+
+vi.mock('@/ui/canvas/CanvasActionsContext', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/ui/canvas/CanvasActionsContext')>(),
+  useOptionalCanvasActions: vi.fn(() => null),
+}));
 
 vi.mock('@/ui/projects/marketplace-batch-lazy/MarketplaceBatchDialog', () => ({
   MarketplaceBatchDialog: ({ onClose }: { onClose(): void }) => createElement('div', { role: 'dialog', 'aria-label': START_SECTION_COPY.marketplace },
     createElement('button', { onClick: onClose }, START_SECTION_COPY.marketplace)),
 }));
 
+const initialEditor = useEditorStore.getState();
+const initialLibrary = useLibraryStore.getState();
+
 beforeEach(() => localStorage.clear());
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  clearPendingDropProjects();
+  vi.mocked(useOptionalCanvasActions).mockReturnValue(null);
+  vi.unstubAllGlobals();
+  useEditorStore.setState(initialEditor);
+  useLibraryStore.setState(initialLibrary);
+});
 
 /** Title Case: every word of a card label starts with a capital. */
 const TITLE_CASE_LABEL = /^[A-Z][^\s]*(?: [A-Z][^\s]*)*$/;
@@ -35,7 +55,7 @@ function props(overrides: Partial<StartSectionProps> = {}): StartSectionProps {
     newMeta: emptyCanvasActionMeta('new'), openMeta: emptyCanvasActionMeta('open'),
     pasteMeta: emptyCanvasActionMeta('paste'), sampleMeta: emptyCanvasActionMeta('sample'), sampleTourItems: emptyCanvasSampleTourItems(),
     quickCanvasRequest: { width: 1600, height: 1000, dpi: 72, fill: 'transparent' },
-    onOpenNewDocumentSetup: vi.fn(), onOpenFilePicker: vi.fn(), onImportFolder: vi.fn(),
+    onOpenNewDocumentSetup: vi.fn(), onOpenFilePicker: vi.fn(), onImportFolder: vi.fn(), onImportFolderAsProject: vi.fn(),
     onPasteImage: vi.fn(), onCreateSample: vi.fn(), onCreateNewDocument: vi.fn(), onOpenSampleTour: vi.fn(), onOpenProjects: vi.fn(), ...overrides,
   };
 }
@@ -57,11 +77,29 @@ function disclosure(): HTMLElement {
   return screen.getByRole('button', { name: START_SECTION_COPY.moreStartingOptions });
 }
 
+function renderHub() {
+  const input: ProjectHubProps = {
+    ...props(),
+    projectsSlot: null, continueTabs: [], onActivateTab: vi.fn(), hasLiveDocument: false,
+    recentPreview: [], recentAssets: {}, onOpenRecent: vi.fn(),
+  };
+  const actions = { openFileList: vi.fn(), showToast: vi.fn() } satisfies Pick<CanvasActions, 'openFileList' | 'showToast'>;
+  vi.mocked(useOptionalCanvasActions).mockReturnValue(actions as unknown as CanvasActions);
+  useEditorStore.setState({ hubOpen: true, document: null });
+  useLibraryStore.setState({ hydrated: true, hubAdaptiveLandingPending: false, projects: [], hubSection: 'start', hubProjectId: 'previous' });
+  render(createElement(TooltipProvider, null, createElement(ProjectHub, input)));
+  return { input, actions };
+}
+
+function projectFolderButton(): HTMLElement {
+  return screen.getByRole('button', { name: START_SECTION_COPY.importFolderAsProject });
+}
+
 describe('folderImportMeta', () => {
   it('offers real folder import only when directory picking is available', () => {
     expect(folderImportMeta(true)).toEqual({
-      actionLabel: 'Import Folder',
-      ariaLabel: 'Import a folder of images',
+      actionLabel: START_SECTION_COPY.openFolderInTabs,
+      ariaLabel: START_SECTION_COPY.openFolderInTabsAria,
       tooltip: importFolderTooltip(),
     });
   });
@@ -77,6 +115,110 @@ describe('folderImportMeta', () => {
 });
 
 describe('StartSection', () => {
+  it('shows project folder import outside collapsed More', async () => {
+    vi.stubGlobal('showDirectoryPicker', vi.fn());
+    const { input, container } = renderStart();
+    const button = projectFolderButton();
+    expect(disclosure().getAttribute('aria-expanded')).toBe('false');
+    expect(moreOptions(container).contains(button)).toBe(false);
+    const samples = screen.getByRole('region', { name: START_SECTION_COPY.sampleHeading });
+    expect(button.compareDocumentPosition(samples) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await userEvent.setup().click(button);
+    expect(input.onImportFolderAsProject).toHaveBeenCalledOnce();
+    expect(input.onImportFolder).not.toHaveBeenCalled();
+  });
+
+  it('keeps Open File as the only primary action when project folder import is visible', () => {
+    vi.stubGlobal('showDirectoryPicker', vi.fn());
+    const { input, container } = renderStart();
+    expect(projectFolderButton()).toBeTruthy();
+    expect([...container.querySelectorAll('.bg-action')]).toEqual([screen.getByRole('button', { name: input.openMeta.label })]);
+  });
+
+  it('activates project folder import once per keyboard activation', async () => {
+    vi.stubGlobal('showDirectoryPicker', vi.fn());
+    const { input } = renderStart();
+    const button = projectFolderButton();
+    const user = userEvent.setup();
+    screen.getByRole('button', { name: input.newMeta.ariaLabel }).focus();
+    await user.tab();
+    expect(document.activeElement).toBe(button);
+    await user.keyboard('{Enter}');
+    expect(input.onImportFolderAsProject).toHaveBeenCalledTimes(1);
+    await user.keyboard(' ');
+    expect(input.onImportFolderAsProject).toHaveBeenCalledTimes(2);
+    expect(input.onImportFolder).not.toHaveBeenCalled();
+  });
+
+  it('hides project folder import without a directory picker and keeps the fallback', async () => {
+    vi.stubGlobal('showDirectoryPicker', undefined);
+    const { input } = renderStart();
+    expect(screen.queryByText(START_SECTION_COPY.importFolderAsProject)).toBeNull();
+    const user = userEvent.setup();
+    await user.click(disclosure());
+    await user.click(screen.getByRole('button', { name: 'Select multiple images' }));
+    expect(input.onImportFolder).toHaveBeenCalledOnce();
+    expect(input.onImportFolderAsProject).not.toHaveBeenCalled();
+  });
+
+  it('keeps Open Folder in Tabs on the old callback', async () => {
+    vi.stubGlobal('showDirectoryPicker', vi.fn());
+    const { input, container } = renderStart();
+    const user = userEvent.setup();
+    await user.click(disclosure());
+    const button = within(moreOptions(container)).getByRole('button', { name: START_SECTION_COPY.openFolderInTabsAria });
+    expect(visibleLabel(button)).toBe(START_SECTION_COPY.openFolderInTabs);
+    await user.click(button);
+    expect(input.onImportFolder).toHaveBeenCalledOnce();
+    expect(input.onImportFolderAsProject).not.toHaveBeenCalled();
+  });
+
+  it('queues Start folder import after navigating to Projects', async () => {
+    const file = new File(['jpg'], 'photo.jpg', { type: 'image/jpeg' });
+    const handle = { kind: 'file', name: file.name, getFile: async () => file };
+    const directory = { name: 'Campaign', async *values() { yield handle; } };
+    let resolvePicker = null as ((picked: typeof directory) => void) | null;
+    const picked = new Promise<typeof directory>((resolve) => { resolvePicker = resolve; });
+    const picker = vi.fn(() => picked);
+    vi.stubGlobal('showDirectoryPicker', picker);
+    const { input, actions } = renderHub();
+    const queued = vi.fn(() => {
+      const { hubSection, hubProjectId } = useLibraryStore.getState();
+      return { hubSection, hubProjectId, count: getPendingDropProjectCount() };
+    });
+    const unsubscribe = subscribeDropProjectRequest(queued);
+    try {
+      fireEvent.click(projectFolderButton());
+      expect(picker).toHaveBeenCalledExactlyOnceWith({ mode: 'read' });
+      expect(useLibraryStore.getState().hubSection).toBe('start');
+      await act(async () => {
+        resolvePicker?.(directory);
+        await vi.waitFor(() => expect(queued).toHaveBeenCalledOnce());
+      });
+      expect(queued).toHaveReturnedWith({ hubSection: 'projects', hubProjectId: null, count: 1 });
+      expect(takeDropProjectRequest()).toMatchObject({ files: [file], handles: [handle], folderName: directory.name });
+      expect(input.onImportFolder).not.toHaveBeenCalled();
+      expect(actions.openFileList).not.toHaveBeenCalled();
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('keeps Start and focus after a cancelled folder import', async () => {
+    const picker = vi.fn().mockRejectedValue(Object.assign(new Error('Cancelled'), { name: 'AbortError' }));
+    vi.stubGlobal('showDirectoryPicker', picker);
+    const { actions } = renderHub();
+    const button = projectFolderButton();
+    button.focus();
+    await act(async () => fireEvent.click(button));
+    expect(picker).toHaveBeenCalledOnce();
+    expect(useLibraryStore.getState()).toMatchObject({ hubSection: 'start', hubProjectId: 'previous' });
+    expect(getPendingDropProjectCount()).toBe(0);
+    expect(actions.showToast).not.toHaveBeenCalled();
+    expect(projectFolderButton()).toBe(button);
+    expect(document.activeElement).toBe(button);
+  });
+
   it('puts the photo entry first, with one prominent Open File and working paste and blank actions', async () => {
     const { container, input } = renderStart();
     expect(screen.getByRole('heading', { name: START_SECTION_COPY.dropHeadline })).toBeTruthy();
