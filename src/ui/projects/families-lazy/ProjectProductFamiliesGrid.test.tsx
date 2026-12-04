@@ -8,6 +8,9 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { PROJECT_GRID_COPY } from '@/ui/projects/projectGridCopy';
 import { ProjectProductFamiliesGrid } from './ProjectProductFamiliesGrid';
 import { PRODUCT_FAMILY_COPY as COPY } from './productFamilyCopy';
+import type { ProductFamilyReveal } from './productFamilyWindow';
+import * as windowGeometry from './productFamilyWindow';
+import { groupProductFamilies } from './productFamilies';
 import type { ProductShapeSignature } from './productFamilyShapes';
 import { cachedProductShape, scanProjectFamilyShapes } from './projectFamilyScan';
 
@@ -670,7 +673,13 @@ describe('famwindow', () => {
       const scroll = pane?.scrollTop ?? 0;
       const body = this.hasAttribute('data-product-family-body');
       const tile = this.hasAttribute('data-product-family-tile');
-      const top = body ? 80 - scroll : 0;
+      let top = body ? 80 - scroll : 0;
+      if (body) {
+        for (const sibling of pane?.querySelectorAll<HTMLElement>('[data-product-family-body]') ?? []) {
+          if (sibling === this) break;
+          top += Number.parseFloat(sibling.style.height || '0') + 66;
+        }
+      }
       const width = body ? 1024 : 1120;
       const height = tile ? 184 : this.hasAttribute('data-project-detail') ? 720 : 40;
       return { x: 0, y: top, top, left: 0, right: width, bottom: top + height, width, height, toJSON: () => ({}) };
@@ -679,18 +688,20 @@ describe('famwindow', () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
-  function setup(count: number) {
+  function setup(count: number, transform?: (photo: LibraryDocumentRef, index: number) => LibraryDocumentRef) {
     const photos = Array.from({ length: count }, (_, index): LibraryDocumentRef => ({
       ...makePhoto(`w${index}`, `Photo ${index}`),
       productFamily: { kind: 'family', id: 'window', label: 'Window' },
-    }));
+    })).map((photo, index) => transform?.(photo, index) ?? photo);
     let progress = null as Parameters<typeof scanProjectFamilyShapes>[2] | null;
-    let finish = null as ((value: Map<string, null>) => void) | null;
+    let finish = null as ((value: Map<string, ProductShapeSignature | null>) => void) | null;
     vi.mocked(cachedProductShape).mockReturnValue(undefined);
     vi.mocked(scanProjectFamilyShapes).mockImplementation((_photos, _signal, callback) => {
       progress = callback;
       return new Promise(resolve => { finish = resolve; });
     });
+    let reveal = null as ProductFamilyReveal | null;
+    const onRevealChange = vi.fn((value: ProductFamilyReveal | null) => { reveal = value; });
     const onOrderChange = vi.fn();
     const onToggleCheckPhoto = vi.fn();
     const commits: number[] = [];
@@ -699,19 +710,23 @@ describe('famwindow', () => {
         <ProjectProductFamiliesGrid projectId="proj" photos={photos} selectedIds={new Set()} selectionMode={false}
           tileSize={{ width: 168, height: 140 }} square={false} working={false} methodsRefusal={null}
           onActivatePhoto={vi.fn()} onOpenPhoto={vi.fn()} onQuickLookPhoto={vi.fn()} onRenamePhoto={vi.fn()}
-          onMakeFamilyConsistent={vi.fn()} onOrderChange={onOrderChange} onToggleCheckPhoto={onToggleCheckPhoto} />
+          onMakeFamilyConsistent={vi.fn()} onOrderChange={onOrderChange} onToggleCheckPhoto={onToggleCheckPhoto} onRevealChange={onRevealChange} />
       </Profiler>
     </div>);
-    return { ...result, photos, commits, onOrderChange, onToggleCheckPhoto,
-      update(map: Map<string, null>, done: number) { act(() => progress!(map, done, count)); },
-      async finish(map: Map<string, null>) { await act(async () => finish!(map)); },
+    return { ...result, photos, commits, onOrderChange, onToggleCheckPhoto, onRevealChange,
+      reveal(id: string) { act(() => reveal!(id, 'center')); },
+      update(map: Map<string, ProductShapeSignature | null>, done: number) { act(() => progress!(map, done, count)); },
+      async finish(map: Map<string, ProductShapeSignature | null>) { await act(async () => finish!(map)); },
       pane: result.container.firstElementChild as HTMLElement,
     };
   }
 
   for (const count of [300, 1000]) {
     it(`bounds ${count} tiles and renders over ${Math.ceil(count / 8)} scan updates`, async () => {
+      const selectionCalls = vi.spyOn(windowGeometry, 'selectProductFamilyRows');
       const fixture = setup(count);
+      const bootstrapMaximum = Math.max(...fixture.commits);
+      const before = JSON.stringify(fixture.photos);
       fixture.commits.length = 0;
       tileRenders.count = 0;
       const times: number[] = [];
@@ -730,9 +745,12 @@ describe('famwindow', () => {
       const focusMs = performance.now() - start;
       const ordered = fixture.onOrderChange.mock.calls.at(-1)![0] as LibraryDocumentRef[];
       console.info('FAMWINDOW_PROBE', JSON.stringify({ count, updates: times.length, maxMounted: Math.max(...fixture.commits),
-        renders, focusRenders: tileRenders.count, focusMs, totalMs: times.reduce((a, b) => a + b, 0),
+        bootstrapMaximum, selectionCalls: selectionCalls.mock.calls.length, renders, focusRenders: tileRenders.count, focusMs, totalMs: times.reduce((a, b) => a + b, 0),
         medianMs: [...times].sort((a, b) => a - b)[Math.floor(times.length / 2)], times }));
       expect(ordered).toEqual(fixture.photos);
+      expect(JSON.stringify(fixture.photos)).toBe(before);
+      expect(bootstrapMaximum).toBeLessThanOrEqual(96);
+      expect(selectionCalls.mock.calls.length).toBeGreaterThan(times.length);
       expect(setDocumentProductFamilyMock).not.toHaveBeenCalled();
       expect(setDocumentsProductFamilyMock).not.toHaveBeenCalled();
       expect(Math.max(...fixture.commits)).toBeLessThanOrEqual(80);
@@ -752,4 +770,147 @@ describe('famwindow', () => {
     expect((document.activeElement as HTMLElement).dataset.projectPhotoTarget).toBe('w0');
     expect(setDocumentProductFamilyMock).not.toHaveBeenCalled();
   });
+
+  it('crosses the ArrowRight window edge and keeps the roving tab stop mounted on scroll', async () => {
+    const fixture = setup(300);
+    const buttons = [...fixture.container.querySelectorAll<HTMLButtonElement>('[data-project-photo-target]')];
+    const last = buttons.at(-1)!;
+    const nextId = `w${Number(last.dataset.projectPhotoTarget!.slice(1)) + 1}`;
+    expect(fixture.container.querySelector(`[data-project-photo-target="${nextId}"]`)).toBeNull();
+    act(() => last.focus());
+    fireEvent.keyDown(last, { key: 'ArrowRight' });
+    expect((document.activeElement as HTMLElement).dataset.projectPhotoTarget).toBe(nextId);
+    fixture.pane.scrollTop = 10000;
+    fireEvent.scroll(fixture.pane);
+    await act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)); });
+    expect(fixture.container.querySelector(`[data-project-photo-target="${nextId}"]`)).toBe(document.activeElement);
+    expect(fixture.container.querySelectorAll('[data-project-photo-target][tabindex="0"]')).toHaveLength(1);
+    expect(setDocumentProductFamilyMock).not.toHaveBeenCalled();
+  });
+
+  it.each(['dropdown', 'context'])('keeps an open %s menu owner across scrolling and ten progress updates', async kind => {
+    const fixture = setup(300);
+    const user = userEvent.setup();
+    const owner = fixture.container.querySelector<HTMLElement>('[data-product-family-tile="w10"]')!;
+    if (kind === 'dropdown') await user.click(owner.querySelector('[data-product-family-menu]')!);
+    else fireEvent.contextMenu(owner);
+    expect(await screen.findByRole('menu')).toBeTruthy();
+    fixture.pane.scrollTop = 10000;
+    fireEvent.scroll(fixture.pane);
+    await act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)); });
+    for (let index = 1; index <= 10; index++) fixture.update(new Map(fixture.photos.slice(0, index * 8).map(photo => [photo.id, null])), index * 8);
+    expect(fixture.container.querySelector('[data-product-family-tile="w10"]')).toBe(owner);
+    expect(screen.getByRole('menu')).toBeTruthy();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(setDocumentProductFamilyMock).not.toHaveBeenCalled();
+  });
+
+  it('publishes an offscreen reveal handle and unregisters it on unmount', () => {
+    const fixture = setup(300);
+    expect(fixture.container.querySelector('[data-project-photo-target="w299"]')).toBeNull();
+    fixture.reveal('w299');
+    expect((document.activeElement as HTMLElement).dataset.projectPhotoTarget).toBe('w299');
+    expect(fixture.pane.scrollTop).toBeGreaterThan(0);
+    fixture.unmount();
+    expect(fixture.onRevealChange).toHaveBeenLastCalledWith(null);
+  });
+
+  it('drags a pinned source to an offscreen family with one override and its inverse Undo', async () => {
+    const fixture = setup(300, (photo, index) => index < 200 ? photo : {
+      ...photo, productFamily: { kind: 'family', id: 'destination', label: 'Destination' },
+    });
+    const before = JSON.stringify(fixture.photos);
+    useLibraryStore.setState({ projects: [] });
+    const source = fixture.container.querySelector<HTMLElement>('[data-product-family-tile="w0"]')!;
+    const payload = new Map<string, string>();
+    const dataTransfer = { types: ['application/x-gimpshop-family-photo'], effectAllowed: '', dropEffect: '',
+      setData: (key: string, value: string) => payload.set(key, value), getData: (key: string) => payload.get(key) ?? '' };
+    fireEvent.dragStart(source, { dataTransfer });
+    fixture.reveal('w299');
+    expect(fixture.container.querySelector('[data-product-family-tile="w0"]')).toBe(source);
+    const destination = screen.getByRole('region', { name: 'Destination' });
+    fireEvent.dragOver(destination, { dataTransfer });
+    fireEvent.drop(destination, { dataTransfer });
+    await waitFor(() => expect(setDocumentProductFamilyMock).toHaveBeenCalledTimes(1));
+    expect(setDocumentProductFamilyMock).toHaveBeenLastCalledWith('proj', 'w0', { kind: 'family', id: 'destination', label: 'Destination' });
+    await waitFor(() => expect(fixture.container.querySelector('[data-product-family-undo]')).toBeTruthy());
+    fireEvent.click(fixture.container.querySelector('[data-product-family-undo]')!);
+    await waitFor(() => expect(setDocumentProductFamilyMock).toHaveBeenCalledTimes(2));
+    expect(setDocumentProductFamilyMock).toHaveBeenLastCalledWith('proj', 'w0', { kind: 'family', id: 'window', label: 'Window' });
+    expect(setDocumentsProductFamilyMock).not.toHaveBeenCalled();
+    expect(JSON.stringify(fixture.photos)).toBe(before);
+  });
+
+
+  it('preserves complete family and loose membership and finding-jumps beyond the window', async () => {
+    const fixture = setup(300, (photo, index) => index < 200 ? photo : index < 295 ? {
+      ...photo, productFamily: { kind: 'family', id: 'destination', label: 'Destination' },
+    } : { ...photo, productFamily: { kind: 'loose' } });
+    const before = JSON.stringify(fixture.photos);
+    const shapes = new Map(fixture.photos.map((photo, index) => [photo.id, makeShape(index === 290 ? 0.95 : 0.55)]));
+    fixture.update(shapes, 300);
+    const expected = groupProductFamilies(fixture.photos, shapes);
+    expect(fixture.onOrderChange).toHaveBeenLastCalledWith([...expected.families.flatMap(family => family.photos), ...expected.loose]);
+    expect(fixture.container.querySelectorAll('[data-product-family-row]')).toHaveLength(expected.families.length);
+    expect(fixture.container.querySelector('[data-project-families-summary]')?.textContent).toBe(COPY.summary(2, 295, 5));
+    expect(fixture.container.querySelector('[data-project-photo-target="w200"]')).toBeNull();
+    const jump = screen.getByRole('button', { name: COPY.jumpToFamilyLabel('Destination') });
+    fireEvent.click(jump);
+    await waitFor(() => expect((document.activeElement as HTMLElement).dataset.productFamilyMakeConsistent).toBe('destination'));
+    expect(fixture.container.querySelector('[data-project-photo-target="w200"]')).toBeTruthy();
+    fixture.reveal('w299');
+    expect((document.activeElement as HTMLElement).dataset.projectPhotoTarget).toBe('w299');
+    expect(setDocumentProductFamilyMock).not.toHaveBeenCalled();
+    expect(setDocumentsProductFamilyMock).not.toHaveBeenCalled();
+    expect(JSON.stringify(fixture.photos)).toBe(before);
+  });
+
+  it.each(['dropdown', 'context'])('keeps the %s menu open when scan moves its owner into a new family', async kind => {
+    const fixture = setup(30, photo => ({ ...photo, title: `IMG_${photo.id.slice(1).padStart(4, '0')}.jpg`, productFamily: undefined }));
+    const owner = fixture.container.querySelector<HTMLElement>('[data-product-family-tile="w0"]')!;
+    if (kind === 'dropdown') await userEvent.setup().click(owner.querySelector('[data-product-family-menu]')!);
+    else fireEvent.contextMenu(owner);
+    expect(await screen.findByRole('menu')).toBeTruthy();
+    const shapes = new Map(fixture.photos.map(photo => [photo.id, makeShape(0.6)]));
+    fixture.update(shapes, 30);
+    expect(fixture.container.querySelectorAll('[data-product-family-row]')).toHaveLength(1);
+    expect(screen.queryByRole('menu')).toBeTruthy();
+  });
+
+
+  it('uses the current scroll position when revealing before the queued scroll frame', () => {
+    const fixture = setup(300);
+    fixture.pane.scrollTop = 9000;
+    fixture.reveal('w0');
+    expect(fixture.pane.scrollTop).toBeLessThan(100);
+    expect((document.activeElement as HTMLElement).dataset.projectPhotoTarget).toBe('w0');
+  });
+
+  it('does not collide a persisted family named loose with the Not grouped window', () => {
+    const fixture = setup(300, (photo, index) => ({ ...photo, productFamily: index < 200
+      ? { kind: 'family', id: 'loose', label: 'Actual family' } : { kind: 'loose' } }));
+    fixture.reveal('w299');
+    const ids = [...fixture.container.querySelectorAll<HTMLElement>('[data-product-family-tile]')].map(node => node.dataset.productFamilyTile);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect((document.activeElement as HTMLElement).dataset.projectPhotoTarget).toBe('w299');
+    expect(within(screen.getByRole('region', { name: 'Not grouped' })).getByTestId('thumb-w299')).toBeTruthy();
+  });
+
+
+  it('keeps the focused tile node when a resize changes its wrapped row', async () => {
+    const fixture = setup(300);
+    const tile = fixture.container.querySelector<HTMLElement>('[data-project-photo-target="w24"]')!;
+    act(() => tile.focus());
+    const measure = HTMLElement.prototype.getBoundingClientRect;
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const rect = measure.call(this);
+      return this.hasAttribute('data-product-family-body') ? { ...rect, width: 700, right: 700 } : rect;
+    });
+    fireEvent(window, new Event('resize'));
+    await act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)); });
+    expect(fixture.container.querySelector('[data-project-photo-target="w24"]')).toBe(tile);
+    expect(document.activeElement).toBe(tile);
+  });
+
 });

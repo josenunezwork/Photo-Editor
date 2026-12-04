@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -7,6 +8,7 @@ import {
   type DragEvent,
   type KeyboardEvent,
   type MouseEvent,
+  type CSSProperties,
 } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { AlertTriangle, ChevronRight, MoreHorizontal } from 'lucide-react';
@@ -29,6 +31,8 @@ import { customFamilyForPair, groupProductFamilies, type ProductFamilyGroup } fr
 import { PRODUCT_FAMILY_COPY as COPY } from './productFamilyCopy';
 import type { ScannedProductShape } from './productFamilyShapes';
 import { cachedProductShape, scanProjectFamilyShapes } from './projectFamilyScan';
+
+import { buildProductFamilyLayout, selectProductFamilyRows, productFamilyRevealOffset, type ProductFamilyReveal, type ProductFamilyViewport } from './productFamilyWindow';
 
 const FAMILY_DRAG_MIME = 'application/x-gimpshop-family-photo';
 const MENU_ITEM_CLASS =
@@ -68,6 +72,7 @@ export interface ProjectProductFamiliesGridProps {
   readonly onFlagPhoto?: (photo: LibraryDocumentRef, flag: 'pick' | 'reject') => void;
   readonly onUndo?: () => void;
   readonly onFamilyUndoChange?: (undo: (() => void) | null) => void;
+  readonly onRevealChange?: (reveal: ProductFamilyReveal | null) => void;
   readonly onOrderChange?: (photos: readonly LibraryDocumentRef[] | null) => void;
   readonly onMakeFamilyConsistent: (photos: readonly LibraryDocumentRef[], opener?: HTMLButtonElement | null) => void;
 }
@@ -130,6 +135,7 @@ export function ProjectProductFamiliesGrid({
   onUndo,
   onFamilyUndoChange,
   onOrderChange,
+  onRevealChange,
   onMakeFamilyConsistent,
 }: ProjectProductFamiliesGridProps) {
   const setDocumentProductFamily = useLibraryStore(state => state.setDocumentProductFamily);
@@ -148,6 +154,7 @@ export function ProjectProductFamiliesGrid({
 
   const [shapes, setShapes] = useState<ReadonlyMap<string, ScannedProductShape>>(initialShapes);
   const [scanProgress, setScanProgress] = useState<{ done: number; total: number } | null>(null);
+  const [dropPinPhotoId, setDropPinPhotoId] = useState<string | null>(null);
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
   const [statusNotice, setStatusNotice] = useState<{ error: boolean; message: string } | null>(null);
   const [undoReceipt, setUndoReceipt] = useState<{
@@ -156,6 +163,12 @@ export function ProjectProductFamiliesGrid({
   } | null>(null);
   const [saving, setSaving] = useState(false);
   const [focusedPhotoId, setFocusedPhotoId] = useState<string | null>(null);
+  const [menuPhotoId, setMenuPhotoId] = useState<string | null>(null);
+  const [contextPhotoId, setContextPhotoId] = useState<string | null>(null);
+  const [dragPhotoId, setDragPhotoId] = useState<string | null>(null);
+  const [revealPhotoId, setRevealPhotoId] = useState<string | null>(null);
+  const contextOwner = useRef<{ node: HTMLElement; x: number; y: number } | null>(null);
+  const focusedNode = useRef<HTMLElement | null>(null);
   const savingRef = useRef(false);
   const pendingFocusPhotoIdRef = useRef<string | null>(null);
   const menuAction = useRef<{ photoId: string; kind: 'open' | 'rename' } | null>(null);
@@ -166,6 +179,12 @@ export function ProjectProductFamiliesGrid({
   useEffect(() => {
     setStatusNotice(null);
     setUndoReceipt(null);
+    setFocusedPhotoId(null);
+    setMenuPhotoId(null);
+    setContextPhotoId(null);
+    setDragPhotoId(null);
+    setDropTargetId(null);
+    setRevealPhotoId(null);
   }, [projectId]);
 
   useEffect(() => {
@@ -221,6 +240,175 @@ export function ProjectProductFamiliesGrid({
     return counts;
   }, [photos]);
 
+  useEffect(() => { if (dropTargetId === null) setDropPinPhotoId(null); }, [dropTargetId]);
+
+  useEffect(() => {
+    if (menuPhotoId && !photoIdCounts.has(menuPhotoId)) setMenuPhotoId(null);
+    if (contextPhotoId && !photoIdCounts.has(contextPhotoId)) setContextPhotoId(null);
+    if (dragPhotoId && !photoIdCounts.has(dragPhotoId)) setDragPhotoId(null);
+  }, [photoIdCounts, menuPhotoId, contextPhotoId, dragPhotoId]);
+
+  const sections = useMemo(() => [
+    ...projection.families.map(family => ({ id: `family:${family.id}`, photos: family.photos })),
+    { id: 'loose', photos: projection.loose },
+  ], [projection]);
+  const geometryKey = `${projectId}:${tileSize.width}:${tileSize.height}:${square}:${reserveProductSlot}`;
+  type BodyGeometry = { top: number; width: number; tileHeight: number; gap: number };
+  type Geometry = { key: string; bodies: ReadonlyMap<string, BodyGeometry>; viewport: ProductFamilyViewport | null };
+  const [geometry, setGeometry] = useState<Geometry>({ key: geometryKey, bodies: new Map(), viewport: null });
+  const geometryRef = useRef(geometry);
+  const paneRef = useRef<HTMLElement | null>(null);
+  const pendingReveal = useRef<{ id: string; origin: Element | null; projectId: string; block: ScrollLogicalPosition } | null>(null);
+  const metrics = geometry.key === geometryKey ? geometry.bodies : new Map<string, BodyGeometry>();
+  const layout = useMemo(() => buildProductFamilyLayout(sections.map(section => ({
+    ...section,
+    ...(metrics.get(section.id) ?? { top: 0, width: 0, tileHeight: (square ? tileSize.width : tileSize.height) + (reserveProductSlot ? 42 : 30), gap: 8 }),
+  })), tileSize.width), [sections, metrics, tileSize.width, tileSize.height, square, reserveProductSlot]);
+  const pins = [tabStopId, focusedPhotoId, menuPhotoId, contextPhotoId, dragPhotoId, dropPinPhotoId, revealPhotoId];
+  const windowRows = selectProductFamilyRows(layout, geometry.key === geometryKey ? geometry.viewport : null, pins);
+  const windowRowKey = windowRows.map(row => row.key).join('|');
+  const liveWindow = useRef({ layout, pins, windowRows, geometryKey });
+  liveWindow.current = { layout, pins, windowRows, geometryKey };
+
+  const readWindow = useCallback((measure = true) => {
+    const root = sectionRef.current;
+    const pane = root?.closest<HTMLElement>('[data-project-detail]');
+    paneRef.current = pane ?? null;
+    if (!root || !pane) return;
+    const paneTop = pane.getBoundingClientRect().top + pane.clientTop;
+    const paneBottom = paneTop + pane.clientHeight;
+    const sticky = pane.querySelector('[data-project-sticky-top]')?.getBoundingClientRect();
+    const floating = pane.querySelector('[data-project-selection-floating]')?.getBoundingClientRect();
+    const insetTop = sticky ? Math.max(0, Math.round(sticky.bottom - paneTop)) : 0;
+    const insetBottom = floating?.height && floating.bottom > paneTop ? Math.max(0, Math.round(paneBottom - floating.top)) : 0;
+    const viewport = { top: pane.scrollTop + insetTop, height: pane.clientHeight - insetTop - insetBottom };
+    if (!(viewport.height > 0)) return;
+    const previous = geometryRef.current;
+    const bodies = new Map<string, BodyGeometry>();
+    if (measure) for (const body of root.querySelectorAll<HTMLElement>('[data-product-family-body]')) {
+      const rect = body.getBoundingClientRect();
+      if (!(rect.width > 0) || !Number.isFinite(rect.width)) return;
+      const id = body.dataset.productFamilyBody!;
+      const tile = body.querySelector<HTMLElement>('[data-product-family-tile]');
+      const measuredHeight = tile?.getBoundingClientRect().height;
+      const prior = previous.key === liveWindow.current.geometryKey ? previous.bodies.get(id) : undefined;
+      const tileHeight = measuredHeight && measuredHeight > 0 ? measuredHeight : prior?.tileHeight
+        ?? (square ? tileSize.width : tileSize.height) + (reserveProductSlot ? 42 : 30);
+      bodies.set(id, { top: rect.top - paneTop + pane.scrollTop, width: rect.width, tileHeight,
+        gap: Number.parseFloat(getComputedStyle(body).columnGap) || 8 });
+    }
+    if (!measure) for (const [id, value] of previous.bodies) bodies.set(id, value);
+    const next = { key: liveWindow.current.geometryKey, bodies, viewport };
+    geometryRef.current = next;
+    const changed = previous.key !== next.key || previous.bodies.size !== bodies.size || [...bodies].some(([id, value]) => {
+      const old = previous.bodies.get(id);
+      return !old || old.top !== value.top || old.width !== value.width || old.tileHeight !== value.tileHeight || old.gap !== value.gap;
+    });
+    const rows = selectProductFamilyRows(liveWindow.current.layout, viewport, liveWindow.current.pins);
+    const moved = rows.length !== liveWindow.current.windowRows.length || rows.some((row, i) => row.key !== liveWindow.current.windowRows[i]?.key);
+    if (changed || moved || !previous.viewport) setGeometry(changed ? next : { ...next, bodies: previous.bodies });
+  }, [square, tileSize.width, tileSize.height, reserveProductSlot]);
+
+  useLayoutEffect(() => { readWindow(); });
+  useEffect(() => {
+    const pane = paneRef.current;
+    if (!pane) return undefined;
+    let frame = 0;
+    let needsMeasure = false;
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(() => { frame = 0; readWindow(needsMeasure); needsMeasure = false; });
+    };
+    const measure = () => { needsMeasure = true; schedule(); };
+    pane.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('resize', measure);
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    observer?.observe(pane);
+    if (sectionRef.current) observer?.observe(sectionRef.current);
+    for (const inset of pane.querySelectorAll('[data-project-sticky-top], [data-project-selection-floating]')) observer?.observe(inset);
+    for (const node of sectionRef.current?.querySelectorAll('[data-product-family-body], [data-product-family-tile], [data-product-family-row] > :first-child') ?? []) observer?.observe(node);
+    return () => {
+      pane.removeEventListener('scroll', schedule);
+      window.removeEventListener('resize', measure);
+      observer?.disconnect();
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, [readWindow, sections, windowRowKey]);
+
+  const revealImplementation = useRef<ProductFamilyReveal>(() => undefined);
+  revealImplementation.current = (id, block = 'nearest') => {
+    if (!layout.photoRows.has(id)) return;
+    pendingReveal.current = { id, block, projectId, origin: document.activeElement };
+    setRevealPhotoId(id);
+    readWindow();
+
+  };
+  const revealPhoto = useCallback<ProductFamilyReveal>((id, block) => revealImplementation.current(id, block), []);
+  useLayoutEffect(() => {
+    onRevealChange?.(revealPhoto);
+    return () => onRevealChange?.(null);
+  }, [onRevealChange, revealPhoto]);
+  useLayoutEffect(() => {
+    const pending = pendingReveal.current;
+    if (!pending) return;
+    if (pending.projectId !== projectId || !layout.photoRows.has(pending.id)) {
+      pendingReveal.current = null;
+      setRevealPhotoId(null);
+      return;
+    }
+    const target = [...(sectionRef.current?.querySelectorAll<HTMLButtonElement>('[data-project-photo-target]') ?? [])]
+      .find(node => node.dataset.projectPhotoTarget === pending.id);
+    if (!target) return;
+    const pane = paneRef.current;
+    const row = layout.photoRows.get(pending.id)?.[0];
+    const viewport = geometryRef.current.viewport;
+    if (pane && row && viewport) {
+      const rendered = metrics.get(row.sectionId);
+      const measured = geometryRef.current.bodies.get(row.sectionId);
+      if (!rendered || !measured || rendered.width !== measured.width || rendered.top !== measured.top || rendered.tileHeight !== measured.tileHeight) return;
+      const inset = viewport.top - pane.scrollTop;
+      pane.scrollTop = Math.max(0, productFamilyRevealOffset(row, viewport, pending.block) - inset);
+      readWindow();
+    }
+    const active = document.activeElement;
+    if (active === pending.origin || active === document.body || active === document.documentElement || !active?.isConnected) {
+      target.focus({ preventScroll: true });
+      if (!geometryRef.current.viewport) target.scrollIntoView?.({ block: pending.block });
+    }
+    pendingReveal.current = null;
+    setRevealPhotoId(null);
+  });
+
+  useLayoutEffect(() => {
+    const owner = contextOwner.current;
+    if (contextPhotoId && owner && !owner.node.isConnected) {
+      const replacement = [...(sectionRef.current?.querySelectorAll<HTMLElement>('[data-product-family-tile]') ?? [])]
+        .find(node => node.dataset.productFamilyTile === contextPhotoId);
+      // A scan can move the owner between sections. Reopen only that replaced owner's menu, never a closed menu.
+      if (replacement) replacement.dispatchEvent(new globalThis.MouseEvent('contextmenu', { bubbles: true, clientX: owner.x, clientY: owner.y }));
+    }
+    const previous = focusedNode.current;
+    if (previous && previous.getAttribute('role') !== 'menuitem' && !previous.isConnected && document.activeElement === document.body && focusedPhotoId) {
+      const attribute = ['data-project-photo-target', 'data-project-doc-title', 'data-product-family-menu']
+        .find(name => previous.hasAttribute(name)) ?? 'data-project-photo-target';
+      const replacement = [...(sectionRef.current?.querySelectorAll<HTMLElement>(`[${attribute}]`) ?? [])]
+        .find(node => node.getAttribute(attribute) === focusedPhotoId);
+      replacement?.focus({ preventScroll: true });
+    }
+  });
+
+  useEffect(() => {
+    if (!contextPhotoId) return undefined;
+    let opened = false;
+    const observer = new MutationObserver(() => {
+      const open = contextOwner.current?.node.dataset.state === 'open';
+      if (open) opened = true;
+      else if (opened) setContextPhotoId(null);
+    });
+    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-state'] });
+    opened = contextOwner.current?.node.dataset.state === 'open';
+    return () => observer.disconnect();
+  }, [contextPhotoId]);
+
   useLayoutEffect(() => {
     onOrderChange?.(orderedPhotos);
     return () => onOrderChange?.(null);
@@ -232,10 +420,8 @@ export function ProjectProductFamiliesGrid({
     pendingFocusPhotoIdRef.current = null;
     const active = document.activeElement;
     if (active && active !== document.body && active !== document.documentElement && active.isConnected) return;
-    const target = [...(sectionRef.current?.querySelectorAll<HTMLButtonElement>('[data-project-photo-target]') ?? [])]
-      .find(node => node.dataset.projectPhotoTarget === focusId);
-    target?.focus({ preventScroll: true });
-  }, [photos, projection]);
+    revealPhoto(focusId);
+  }, [photos, projection, revealPhoto]);
 
   const writeProductFamilyUpdates = (updates: readonly DocumentProductFamilyUpdate[]) =>
     updates.length === 1
@@ -349,18 +535,15 @@ export function ProjectProductFamiliesGrid({
       return;
     }
     const key = event.key;
-    if (key === 'ArrowLeft' || key === 'ArrowUp' || key === 'ArrowRight' || key === 'ArrowDown') {
+    if (key === 'ArrowLeft' || key === 'ArrowUp' || key === 'ArrowRight' || key === 'ArrowDown' || key === 'Home' || key === 'End') {
       const index = orderedPhotos.findIndex(candidate => candidate.id === photo.id);
       if (index < 0) return;
       const delta = key === 'ArrowLeft' || key === 'ArrowUp' ? -1 : 1;
-      const next = orderedPhotos[index + delta];
+      const next = orderedPhotos[key === 'Home' ? 0 : key === 'End' ? orderedPhotos.length - 1 : index + delta];
       if (!next) return;
       event.preventDefault();
       event.stopPropagation();
-      const target = [...(sectionRef.current?.querySelectorAll<HTMLButtonElement>('[data-project-photo-target]') ?? [])]
-        .find(node => node.dataset.projectPhotoTarget === next.id);
-      target?.focus();
-      target?.scrollIntoView({ block: 'nearest' });
+      revealPhoto(next.id);
       if (event.shiftKey) onToggleCheckPhoto(next, true, orderedPhotos);
       return;
     }
@@ -387,7 +570,7 @@ export function ProjectProductFamiliesGrid({
     }
   };
 
-  const renderVariantTile = (photo: LibraryDocumentRef, owningFamily: ProductFamilyGroup | null) => {
+  const renderVariantTile = (photo: LibraryDocumentRef, owningFamily: ProductFamilyGroup | null, position: CSSProperties) => {
     const selected = selectedIds.has(photo.id);
     const lookState: ProjectPhotoLookState = lookStates?.get(photo.id) ?? 'none';
     const productLabel = projectPhotoProductLabel(photo);
@@ -413,7 +596,7 @@ export function ProjectProductFamiliesGrid({
       >
       <div
         className={
-          'group relative flex shrink-0 flex-col rounded border bg-panel transition-colors duration-150 ease-pro hover:bg-panel-raised '
+          'group absolute flex shrink-0 flex-col rounded border bg-panel transition-colors duration-150 ease-pro hover:bg-panel-raised '
           + (selected ? 'border-accent ring-2 ring-accent' : 'border-border')
         }
         data-product-family-tile={photo.id}
@@ -421,13 +604,39 @@ export function ProjectProductFamiliesGrid({
         data-project-doc-rating={(rating ?? 0).toString()}
         data-project-doc-tile={photo.id}
         draggable={!working}
-        onDragEnd={() => setDropTargetId(null)}
-        onFocusCapture={() => setFocusedPhotoId(photo.id)}
+        onDragEnd={() => { setDropTargetId(null); setDragPhotoId(null); }}
+        onPointerDownCapture={event => {
+          if (working || (event.pointerType !== 'touch' && event.pointerType !== 'pen')) return;
+          contextOwner.current = { node: event.currentTarget, x: event.clientX, y: event.clientY };
+          setContextPhotoId(photo.id);
+        }}
+        onPointerUpCapture={() => {
+          if (contextPhotoId === photo.id && contextOwner.current?.node.dataset.state !== 'open') setContextPhotoId(null);
+        }}
+        onPointerCancel={() => {
+          if (contextPhotoId === photo.id && contextOwner.current?.node.dataset.state !== 'open') setContextPhotoId(null);
+        }}
+        onContextMenuCapture={event => {
+          if (working) return;
+          contextOwner.current = { node: event.currentTarget, x: event.clientX, y: event.clientY };
+          setContextPhotoId(photo.id);
+        }}
+        onKeyDownCapture={event => {
+          if (event.shiftKey && event.key === 'F10') setContextPhotoId(photo.id);
+        }}
+        onBlurCapture={event => {
+          if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) focusedNode.current = null;
+        }}
+        onFocusCapture={event => {
+          focusedNode.current = event.target as HTMLElement;
+          setFocusedPhotoId(photo.id);
+        }}
         onDragOver={owningFamily === null ? event => {
           if (!isFamilyDrag(event)) return;
           event.preventDefault();
           event.stopPropagation();
           setDropTargetId(`pair:${photo.id}`);
+          setDropPinPhotoId(photo.id);
         } : undefined}
         onDragStart={event => {
           if (working) {
@@ -435,6 +644,7 @@ export function ProjectProductFamiliesGrid({
             return;
           }
           event.stopPropagation();
+          setDragPhotoId(photo.id);
           event.dataTransfer.effectAllowed = 'move';
           event.dataTransfer.setData(FAMILY_DRAG_MIME, JSON.stringify({ projectId, refId: photo.id }));
         }}
@@ -448,7 +658,7 @@ export function ProjectProductFamiliesGrid({
             void pairLoosePhotos(draggedId, photo);
           }
         } : undefined}
-        style={{ width: tileSize.width }}
+        style={{ width: tileSize.width, ...position }}
       >
         <div
           className={'relative w-full overflow-hidden rounded-t border-b border-border bg-inset ' + (square ? '' : 'p-1')}
@@ -512,7 +722,7 @@ export function ProjectProductFamiliesGrid({
         </div>
         <ProjectGridTileFooter photo={photo} hideVersion={lookState === 'kept'} showProductSlot={reserveProductSlot} tabIndex={accessoryTabIndex}
           onRename={working ? undefined : () => onRenamePhoto(photo)}>
-          <DropdownMenu.Root modal={false}>
+          <DropdownMenu.Root modal={false} open={menuPhotoId === photo.id} onOpenChange={open => setMenuPhotoId(open ? photo.id : null)}>
             <DropdownMenu.Trigger asChild>
               <button
                 aria-label={PROJECT_GRID_COPY.details(photo.title)}
@@ -529,6 +739,16 @@ export function ProjectProductFamiliesGrid({
               <DropdownMenu.Content
                 align="end"
                 className="z-50 min-w-[200px] max-w-[280px] rounded border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl"
+                ref={node => {
+                  const previous = focusedNode.current;
+                  if (!node || !previous || previous.isConnected || previous.getAttribute('role') !== 'menuitem') return;
+                  const text = previous.textContent;
+                  queueMicrotask(() => {
+                    if (!node.isConnected || !node.contains(document.activeElement)) return;
+                    [...node.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+                      .find(item => item.textContent === text)?.focus({ preventScroll: true });
+                  });
+                }}
                 onCloseAutoFocus={event => {
                   const action = menuAction.current;
                   if (action?.photoId !== photo.id) return;
@@ -646,11 +866,23 @@ export function ProjectProductFamiliesGrid({
     );
   };
 
+  const renderRows = (id: string, members: readonly LibraryDocumentRef[], family: ProductFamilyGroup | null) => (
+    <div data-product-family-body={id} className="relative gap-2" style={{ height: layout.heights.get(id) ?? 0, overflowAnchor: 'none' }}>
+      {windowRows.filter(row => row.sectionId === id).flatMap(row =>
+        members.slice(row.start, row.end).map((photo, column) => renderVariantTile(photo, family, {
+          top: row.offset, left: column * (tileSize.width + (metrics.get(id)?.gap ?? 8)),
+        })),
+      )}
+    </div>
+  );
+
   return (
     <section
       aria-label={COPY.regionLabel}
       className="mt-2 space-y-3"
+      style={{ overflowAnchor: 'none' }}
       data-project-families-grid="true"
+      onDropCapture={event => { if (isFamilyDrag(event)) setDragPhotoId(null); }}
       onDragOver={event => {
         if (!isFamilyDrag(event)) return;
         event.preventDefault();
@@ -729,7 +961,8 @@ export function ProjectProductFamiliesGrid({
                   className="focus-ring inline-flex items-center gap-1.5 rounded border border-border bg-panel px-2 py-1 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover"
                   onClick={() => {
                     const row = rowRefs.current.get(family.id);
-                    row?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+                    if (family.photos[0]) revealPhoto(family.photos[0].id);
+                    row?.scrollIntoView?.({ block: 'nearest' });
                     (row?.querySelector<HTMLButtonElement>('[data-product-family-make-consistent]')
                       ?? row?.querySelector<HTMLButtonElement>('[data-project-photo-target]'))?.focus({ preventScroll: true });
                   }}
@@ -776,6 +1009,7 @@ export function ProjectProductFamiliesGrid({
                 event.stopPropagation();
                 event.dataTransfer.dropEffect = 'move';
                 if (dropTargetId !== family.id) setDropTargetId(family.id);
+                setDropPinPhotoId((event.target as HTMLElement).closest<HTMLElement>('[data-product-family-tile]')?.dataset.productFamilyTile ?? family.photos[0]?.id ?? null);
               }}
               onDrop={event => {
                 if (!isFamilyDrag(event)) return;
@@ -852,9 +1086,7 @@ export function ProjectProductFamiliesGrid({
                   ) : null}
                 </div>
               </div>
-              <div className="flex flex-wrap items-start gap-2">
-                {family.photos.map(photo => renderVariantTile(photo, family))}
-              </div>
+              {renderRows(`family:${family.id}`, family.photos, family)}
             </section>
           );
         })}
@@ -878,6 +1110,7 @@ export function ProjectProductFamiliesGrid({
               event.stopPropagation();
               event.dataTransfer.dropEffect = 'move';
               if (dropTargetId !== 'loose') setDropTargetId('loose');
+              setDropPinPhotoId((event.target as HTMLElement).closest<HTMLElement>('[data-product-family-tile]')?.dataset.productFamilyTile ?? projection.loose[0]?.id ?? null);
             }}
             onDrop={event => {
               if (!isFamilyDrag(event)) return;
@@ -899,9 +1132,7 @@ export function ProjectProductFamiliesGrid({
               </p>
             </div>
             {projection.loose.length > 0 ? (
-              <div className="flex flex-wrap items-start gap-2">
-                {projection.loose.map(photo => renderVariantTile(photo, null))}
-              </div>
+              renderRows('loose', projection.loose, null)
             ) : null}
           </section>
         ) : null}
