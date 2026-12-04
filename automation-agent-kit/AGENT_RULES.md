@@ -9,15 +9,21 @@ read AGENTS.md in full in chunks. This kit is generated; never edit it by hand.
 Use the installed offline pipelines under scripts/ for unattended local files.
 Start with npm run automation:agent-preflight. Read scripts/README.md for the
 available commands and the linked pipeline document before constructing inputs.
-For a catalogue release, follow docs/manual/catalogue.md. Start with
-npm run catalogue:prepare -- --help. Run Prepare first and use its approved
-outputs. Then create a Method Look with --remove-logo (logos: remove) and run
-it with --catalogue-release on the exact original paths held in Prepare's
-manifest, using --sources @FILE.json. For a qualifying logo refusal, Method
-retries once from the original with the keep policy. A verified retained logo
-must be native size with the original corner, inset and ink to release.
-Flag those releases separately as “logo kept: removal unsafe.” Report the
-remaining holds for review and count each photo once at the route that releases it.
+For a catalogue release, follow docs/manual/catalogue.md. Run
+npm run catalogue:release -- --in DIR --out DIR [--look FILE]. This runs Prepare
+first, then Method with logos: remove and --catalogue-release on the exact
+original paths held in Prepare's manifest, using the saved --sources list.
+It writes report.json: released output paths, remaining holds grouped by reason
+(including room-scene and source-too-small), and “logo kept: removal unsafe”
+advisories. Each photo is counted once at the route that releases it.
+A qualifying logo refusal retries once from the original with the keep policy.
+A verified retained logo must be native size with the original corner, inset and
+ink to release. Rerun the same command to verify and resume; keep originals and
+Look unchanged. Exit 0 means all released, 2 means completed with holds to review,
+and 1 means an invalid or incomplete run. Start with
+npm run catalogue:release -- --help. The default is a 2000 px square on white;
+a supplied on-device Look must use logos: remove. Advanced listing/spec jobs can
+still run Prepare and the held-source Method handoff separately.
 
 - Optional catalogue correction: one folder per product to measured report.json and an HTML
   contact sheet. Run npm run catalogue:consistency -- --input DIR --out NEW_DIR.

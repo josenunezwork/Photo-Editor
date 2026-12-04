@@ -8,7 +8,7 @@ describe('headless coding-agent kit', () => {
     expect(Buffer.byteLength(headlessRules(true))).toBeLessThan(16_000);
     expect(headlessRules(false)).toContain('This checkout has no catalogue:prepare npm script.');
     expect(headlessRules(false)).not.toContain('npm run catalogue:prepare --');
-    expect(headlessRules(true)).toContain('npm run catalogue:prepare -- --help');
+    expect(headlessRules(true)).toContain('npm run catalogue:release -- --help');
     expect(headlessRules(true)).toContain('npm run catalogue:consistency -- --input DIR --out NEW_DIR');
     expect(headlessRules(true)).toContain('npm run catalogue:fix -- --report NEW_DIR/report.json --out OTHER_NEW_DIR');
     expect(automationAgentKit('2026-01-01T00:00:00.000Z', true).files.find(file => file.path === 'AGENT_RULES.md')?.content).toBe(headlessRules(true));
@@ -17,10 +17,12 @@ describe('headless coding-agent kit', () => {
   it('sends the catalogue agent through Prepare, held-source Method and review in order', () => {
     const rules = headlessRules(true);
     expect(rules).toContain('follow docs/manual/catalogue.md');
-    expect(rules).toMatch(/Run Prepare first[\s\S]*--remove-logo \(logos: remove\)[\s\S]*--catalogue-release/);
-    expect(rules).toMatch(/exact original paths held in Prepare's\s+manifest, using --sources @FILE\.json/);
-    expect(rules).toMatch(/retries once from the original with the keep policy[\s\S]*native size with the original corner, inset and ink/);
-    expect(rules).toMatch(/Flag those releases separately as “logo kept: removal unsafe\.” Report the\s+remaining holds/);
+    expect(rules).toContain('npm run catalogue:release -- --in DIR --out DIR [--look FILE]');
+    expect(rules).toMatch(/Prepare\s+first, then Method with logos: remove and --catalogue-release/);
+    expect(rules).toContain('report.json');
+    expect(rules).toContain('room-scene and source-too-small');
+    expect(rules).toContain('logo kept: removal unsafe');
+    expect(rules).toMatch(/Rerun the same command to verify and resume/);
     expect(rules).toContain('- Optional catalogue correction');
     expect(headlessRules(false)).not.toContain('--sources @FILE.json');
   });

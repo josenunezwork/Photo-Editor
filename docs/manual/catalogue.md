@@ -19,6 +19,34 @@ Use `method run --keep-captions` or a Look with `marginText: "check"` to keep th
 Explicitly approved margin templates remain an explicit Look setting.
 [ADR 0190](../adr/0190-catalogue-recurring-margin-captions.md) records this default.
 
+## One-command release
+
+```sh
+npm run catalogue:release -- --in /absolute/path/to/product-photos --out /private/work/release
+# Optionally use an existing on-device Look with logos: remove:
+npm run catalogue:release -- --in /absolute/path/to/product-photos --out /private/work/custom-release --look /private/work/shop.look.json
+```
+
+Use a flat folder of PNG/JPEG originals and an existing private output parent outside that
+folder. The default matches the quickstart below: 2000 × 2000, white, 7.5% margin, keep shadow,
+JPEG quality 95 for Prepare. Method writes PNGs and editable projects. A supplied Look's size,
+background, default margin and shadow also configure Prepare; its other settings apply to Method.
+The Look must use `logos: remove`. Neither stage calls a provider.
+
+The command saves its listings, presentation spec, Look and exact `prepare-held-sources.json`
+list beside the `prepared/` and `method/` stage folders. `report.json` gives one row per photo,
+released paths relative to the output directory, original stage reasons, holds grouped by the check
+that held them (including `room-scene` and `source-too-small`; measured details stay in each row's
+reasons), and `logo kept: removal unsafe` advisories. Reason groups can overlap; use the top-level `held` count for the number of held photos. Originals with Prepare errors
+stay held. Method sees only held originals that Prepare has not already released.
+
+Rerun the same command to resume. It checks the original file hashes and Look before reusing the
+existing stage journals, which verify their own outputs. Changed sources or settings need a fresh
+output directory. Exit **0** means every photo released; **2** means the run completed with holds;
+**1** means invalid inputs or an incomplete run. An interrupted stage writes `complete: false` and
+exit code 1 in the combined report when possible. Do not publish an incomplete report. The commands
+below remain available for listing metadata, custom Prepare specs, and manual stage execution.
+
 ## Batch quickstart for a local folder
 
 Run from this checkout with its npm dependencies installed. Set `PHOTO_INPUT` to a flat folder
