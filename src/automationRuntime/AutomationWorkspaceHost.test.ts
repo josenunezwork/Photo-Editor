@@ -16,6 +16,7 @@ import {
 import { openJobProjectDestination } from '@/ui/automation/shared/automationWorkspaceNavigation';
 import { AiTreatmentRunOverlay } from '@/ui/automation/aiTreatment/AiTreatmentRunOverlay';
 import { automationJobsHealth } from '@/ui/automation/jobs/automationJobsHealth';
+import { PROJECT_METHOD_RUN_CONTROL_COPY } from '@/ui/projects/project-methods-lazy/projectMethodRunControlCopy';
 
 const healthyJobsInput = { fatalLoadUnavailable: false, mutationUnconfirmed: false, runnerUnavailable: false, runnerStopped: false, snapshotStale: false };
 const healthyJobs = automationJobsHealth(healthyJobsInput);
@@ -225,6 +226,25 @@ describe('Hub Activity', () => {
     look.plan = { ...look.plan, kind: 'project-method-v1', recipeSnapshot: { ...look.plan.recipeSnapshot, name: 'White Catalogue' } };
     look.batchSummary = { total: 10, completed: 4, processed: 3, skipped: 1, exported: 0, nextOrdinal: 4, activeOrdinal: 4, activeTimeMs: null, resumeSafety: 'safe' };
     expect(hubActivityLine([look])).toBe('Applying White Catalogue · 4 of 10');
+  });
+
+  it('uses Review’s paused label for a Look and keeps any saved progress count', () => {
+    const look = job('paused');
+    look.plan = { ...look.plan, kind: 'project-method-v1', recipeSnapshot: { ...look.plan.recipeSnapshot, name: 'White Catalogue' } };
+
+    expect(hubActivityLine([look])).toBe(PROJECT_METHOD_RUN_CONTROL_COPY.paused);
+
+    look.batchSummary = { total: 10, completed: 4, processed: 3, skipped: 1, exported: 0, nextOrdinal: 4, activeOrdinal: null, activeTimeMs: null, resumeSafety: 'safe' };
+    expect(hubActivityLine([look])).toBe(`${PROJECT_METHOD_RUN_CONTROL_COPY.paused} · 4 of 10`);
+  });
+
+  it.each([
+    ['queued', 'White Catalogue is waiting'],
+    ['failed', 'White Catalogue stopped'],
+  ] as const)('keeps the %s Look status distinct from paused', (status, expected) => {
+    const look = job(status);
+    look.plan = { ...look.plan, kind: 'project-method-v1', recipeSnapshot: { ...look.plan.recipeSnapshot, name: 'White Catalogue' } };
+    expect(hubActivityLine([look])).toBe(expected);
   });
 
   it('keeps a resumable recipe visible after its warning is acknowledged', () => {
