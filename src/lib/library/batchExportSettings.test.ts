@@ -1,12 +1,14 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   BATCH_EXPORT_SETTINGS_STORAGE_KEY,
   DEFAULT_BATCH_EXPORT_SETTINGS,
+  LOOK_EXPORT_CARRY_FIELDS,
   isTransparentLookBackground,
   lookBatchExportSettings,
   planConfiguredBatchExportNames,
   readRememberedBatchExportSettings,
+  rememberLookExportChoices,
   resolveBatchExportLongEdgePx,
   serializeBatchExportListCsv,
   writeRememberedBatchExportSettings,
@@ -409,26 +411,120 @@ describe('batchExportSettings', () => {
     );
   });
 
-  it('chooses JPEG on white or PNG for transparent look results at native size with original names', () => {
+  it('inherits remembered Look naming and CSV without inheriting rendering settings', () => {
+    const storage = memoryStorage();
+    const remembered = writeRememberedBatchExportSettings({
+      format: 'webp',
+      longEdgePreset: '2048',
+      customLongEdgePx: 1536,
+      quality: 70,
+      namingPattern: 'sku',
+      customPrefix: 'shop',
+      customSuffix: '-web',
+      background: 'black',
+      sourceChoice: 'originals',
+      includeExportListCsv: true,
+    }, storage);
+    vi.stubGlobal('localStorage', storage);
+    try {
+      const expected = {
+        format: 'jpeg',
+        longEdgePreset: 'full',
+        customLongEdgePx: 2048,
+        quality: 90,
+        namingPattern: 'sku',
+        customPrefix: 'shop',
+        customSuffix: '-web',
+        sourceChoice: 'edited',
+        includeExportListCsv: true,
+      };
+      expect(lookBatchExportSettings(false)).toStrictEqual(expected);
+      expect(lookBatchExportSettings(true)).toStrictEqual({ ...expected, format: 'png' });
+      expect(lookBatchExportSettings(false, DEFAULT_BATCH_EXPORT_SETTINGS)).toStrictEqual(DEFAULT_BATCH_EXPORT_SETTINGS);
+      expect(lookBatchExportSettings(true, remembered)).toStrictEqual({ ...expected, format: 'png' });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('detects transparent Look backgrounds', () => {
     expect(isTransparentLookBackground('#ffffff')).toBe(false);
     expect(isTransparentLookBackground('#ffffff00')).toBe(true);
     expect(isTransparentLookBackground('transparent')).toBe(true);
+  });
 
-    expect(lookBatchExportSettings(false)).toEqual({
-      ...DEFAULT_BATCH_EXPORT_SETTINGS,
+  it.each([
+    ['absent', null],
+    ['corrupt', '{'],
+    ['default', JSON.stringify(DEFAULT_BATCH_EXPORT_SETTINGS)],
+    ['unavailable', null],
+    ['throwing', null],
+  ])('keeps the legacy Look object with %s storage', (kind, saved) => {
+    const storage = memoryStorage();
+    if (saved !== null) storage.setItem(BATCH_EXPORT_SETTINGS_STORAGE_KEY, saved);
+    if (kind === 'throwing') {
+      storage.getItem = () => { throw new DOMException('Storage refused', 'SecurityError'); };
+    }
+    vi.stubGlobal('localStorage', kind === 'unavailable' ? undefined : storage);
+    const defaults = {
       format: 'jpeg',
       longEdgePreset: 'full',
+      customLongEdgePx: 2048,
       quality: 90,
       namingPattern: 'title',
+      customPrefix: 'catalogue',
       sourceChoice: 'edited',
+    };
+    try {
+      expect(lookBatchExportSettings(false)).toStrictEqual(defaults);
+      expect(lookBatchExportSettings(true)).toStrictEqual({ ...defaults, format: 'png' });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('replaces exactly the frozen Look carry fields without mutating inputs', () => {
+    const previous: BatchExportSettings = Object.freeze({
+      ...DEFAULT_BATCH_EXPORT_SETTINGS,
+      format: 'webp',
+      longEdgePreset: 'custom',
+      customLongEdgePx: 1536,
+      quality: 70,
+      background: 'black',
+      sourceChoice: 'originals',
     });
-    expect(lookBatchExportSettings(true)).toEqual({
+    const draft: BatchExportSettings = Object.freeze({
       ...DEFAULT_BATCH_EXPORT_SETTINGS,
       format: 'png',
-      longEdgePreset: 'full',
-      quality: 90,
-      namingPattern: 'title',
-      sourceChoice: 'edited',
+      background: 'white',
+      namingPattern: 'sku',
+      customPrefix: ' shop ',
+      customSuffix: ' -web ',
+      includeExportListCsv: true,
     });
+    const result = rememberLookExportChoices(draft, previous);
+    expect(Object.isFrozen(LOOK_EXPORT_CARRY_FIELDS)).toBe(true);
+    expect(LOOK_EXPORT_CARRY_FIELDS).toStrictEqual(['namingPattern', 'customPrefix', 'customSuffix', 'includeExportListCsv']);
+    expect(Object.keys(result).filter(key => result[key as keyof BatchExportSettings] !== previous[key as keyof BatchExportSettings]).sort())
+      .toEqual([...LOOK_EXPORT_CARRY_FIELDS].sort());
+    expect(result).not.toBe(previous);
+    expect(result).toStrictEqual({
+      ...previous,
+      namingPattern: 'sku',
+      customPrefix: 'shop',
+      customSuffix: '-web',
+      includeExportListCsv: true,
+    });
+  });
+
+  it('clears remembered Look suffix and CSV when the draft clears them', () => {
+    const storage = memoryStorage();
+    const ordinary = { ...DEFAULT_BATCH_EXPORT_SETTINGS, format: 'webp', background: 'black' } as const;
+    const previous = { ...ordinary, customSuffix: 'listing', includeExportListCsv: true };
+    const draft = { ...DEFAULT_BATCH_EXPORT_SETTINGS, customSuffix: '  ', includeExportListCsv: false };
+    const result = rememberLookExportChoices(draft, previous);
+    expect(result).toStrictEqual(ordinary);
+    writeRememberedBatchExportSettings(result, storage);
+    expect(readRememberedBatchExportSettings(storage)).toStrictEqual(ordinary);
   });
 });
