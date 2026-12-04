@@ -5,7 +5,7 @@ import { decodeGeneralImagePixels, encodeGeneralImagePixels, yieldPixelSlice } f
 import { SourceUnavailableError } from './sources/types';
 import type { GeneralImagePixels } from './types';
 import { GENERAL_IMAGE_UPSCALE_COPY, generalImageUpscaleRefusal } from './upscale';
-import { UPSCALE_MODEL_SCALE } from './upscaleLimits';
+import { UPSCALE_MODEL_SCALE } from '@/lib/automation/core/upscaleLimits';
 import { downsampleWholePhotoRgba } from './wholePhotoScale';
 
 export const UPSCALE_TILE_SIZE = 160;

@@ -5,7 +5,7 @@ import { MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
 import type { Size } from '@/lib/marketplace/types';
 import { generalImageFramePreviewSize } from './framing';
 import { generalImageUpscaleDimensions, generalImageUpscaleRefusal } from './upscale';
-import { UPSCALE_MODEL_SCALE } from './upscaleLimits';
+import { UPSCALE_MODEL_SCALE } from '@/lib/automation/core/upscaleLimits';
 import {
   GENERAL_IMAGE_REMOVAL_GRID, GENERAL_IMAGE_REMOVAL_MAX_MARKS, generalImageRemovalBoxesDisjoint, generalImageRemovalWindow,
 } from './operationRemoval';

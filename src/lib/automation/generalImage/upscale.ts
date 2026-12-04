@@ -1,8 +1,8 @@
 import { dimensionText } from '@/lib/shell/copyFormat';
 import type { LayerProgram } from './layerProgramTypes';
 import type { GeneralImagePixels, GeneralImageSourceBinding } from './types';
-import { UPSCALE_MAX_SOURCE_PIXELS, UPSCALE_MAX_OUTPUT_PIXELS, UPSCALE_MAX_EDGE, UPSCALE_MODEL_SCALE } from './upscaleLimits';
-export { UPSCALE_MAX_SOURCE_PIXELS, UPSCALE_MAX_OUTPUT_PIXELS, UPSCALE_MAX_EDGE, UPSCALE_MODEL_SCALE } from './upscaleLimits';
+import { UPSCALE_MAX_SOURCE_PIXELS, UPSCALE_MAX_OUTPUT_PIXELS, UPSCALE_MAX_EDGE, UPSCALE_MODEL_SCALE } from '@/lib/automation/core/upscaleLimits';
+export { UPSCALE_MAX_SOURCE_PIXELS, UPSCALE_MAX_OUTPUT_PIXELS, UPSCALE_MAX_EDGE, UPSCALE_MODEL_SCALE } from '@/lib/automation/core/upscaleLimits';
 
 const SHARPNESS_UNVERIFIED = 'Sharpness still needs your review.';
 
