@@ -12,6 +12,7 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { STORAGE_FULL_OPERATION, storageFullErrorFor } from '@/lib/platform/storageFullCopy';
 import type { ProjectBatchExportOutcome, ProjectExportReservation } from '@/ui/projects/useProjectBatchExportWorkflow';
 
+import { BATCH_EXPORT_AUDIT_FILE_NAME, buildExportAuditCsv, type BatchExportAuditContext } from './batchExportAudit';
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 import { exportConfiguredProjectPhotoDetailed } from './convertBatchExportFile';
 import { createStoredZip } from './storedZip';
@@ -38,6 +39,14 @@ export interface BatchExportDeliveryOptions {
   readonly plannedNames?: readonly string[];
   readonly onFileWritten?: (plannedName: string, actualName: string, file?: File) => void;
   readonly buildManifest?: () => File | null;
+  readonly buildManifests?: () => File[];
+  readonly manifestNames?: readonly string[];
+}
+
+function resolveManifests(options?: BatchExportDeliveryOptions): File[] {
+  if (options?.buildManifests) return options.buildManifests();
+  const manifest = options?.buildManifest?.();
+  return manifest ? [manifest] : [];
 }
 
 const sessionDownloadedNames = new Set<string>();
@@ -84,9 +93,10 @@ export function createDownloadsDeliverer(
 ): DownloadsDeliverer {
   const seen = options?.seenNames ?? sessionDownloadedNames;
   const reserved = new Set((options?.plannedNames ?? []).map((name) => nameKey(name)));
-  if (options?.buildManifest) {
-    reserved.add(nameKey('export-list.csv'));
-  }
+  const manifestNames = options?.manifestNames ?? (options?.buildManifests
+    ? [BATCH_EXPORT_LIST_FILE_NAME, BATCH_EXPORT_AUDIT_FILE_NAME]
+    : options?.buildManifest ? [BATCH_EXPORT_LIST_FILE_NAME] : []);
+  manifestNames.forEach(name => reserved.add(nameKey(name)));
   return {
     download(file, fileName) {
       const actualName = reserveUniqueName(fileName, seen, reserved);
@@ -98,14 +108,14 @@ export function createDownloadsDeliverer(
       options?.onFileWritten?.(fileName, actualName, file);
     },
     finish() {
-      const manifest = options?.buildManifest?.();
-      if (!manifest) return;
-      const actualManifestName = reserveUniqueName(manifest.name, seen);
-      const namedManifest =
-        manifest.name === actualManifestName
-          ? manifest
-          : new File([manifest], actualManifestName, { type: manifest.type });
-      downloadFn(namedManifest, actualManifestName);
+      for (const manifest of resolveManifests(options)) {
+        const actualManifestName = reserveUniqueName(manifest.name, seen);
+        const namedManifest =
+          manifest.name === actualManifestName
+            ? manifest
+            : new File([manifest], actualManifestName, { type: manifest.type });
+        downloadFn(namedManifest, actualManifestName);
+      }
     },
   };
 }
@@ -172,12 +182,14 @@ export async function createFolderDelivery(
   };
   return {
     write: (file, fileName, current) => writeToDirectory(file, fileName, current, true),
-    ...(options?.buildManifest
+    ...(options?.buildManifests || options?.buildManifest
       ? {
           async finish(current) {
             if (!await current()) return false;
-            const manifest = options.buildManifest?.();
-            return !manifest || await writeToDirectory(manifest, manifest.name, current, false);
+            for (const manifest of resolveManifests(options)) {
+              if (!await writeToDirectory(manifest, manifest.name, current, false)) return false;
+            }
+            return true;
           },
         }
       : {}),
@@ -255,8 +267,7 @@ export async function createZipDelivery(
     },
     async finish(current) {
       if (!await current()) return false;
-      const manifest = options?.buildManifest?.();
-      if (manifest) {
+      for (const manifest of resolveManifests(options)) {
         const manifestName = reserveUniqueName(manifest.name, writtenNames);
         if (!await add(manifestName, manifest, current)) return false;
       }
@@ -289,6 +300,7 @@ export async function runConfiguredBatchExport(input: {
   readonly names: readonly BatchExportPlanEntry[];
   readonly settings: BatchExportSettings;
   readonly destination: BatchExportDestination;
+  readonly auditContext?: BatchExportAuditContext;
   readonly resolveDocumentFile: (ref: LibraryDocumentRef) => Promise<File | null>;
   readonly runBatch: (
     project: Pick<LibraryProject, 'id' | 'name' | 'createdAt'>,
@@ -305,22 +317,41 @@ export async function runConfiguredBatchExport(input: {
   const longEdge = resolveBatchExportLongEdgePx(settings);
   const plannedNames = plan.map(entry => entry.fileName);
   const plannedById = new Map(plan.map(entry => [entry.id, entry.fileName]));
-  const resolvedByFile = new WeakMap<File, { sku: string; width: number; height: number }>();
-  const resolvedByPlannedName = new Map<string, { sku: string; width: number; height: number }>();
+  type ResolvedPhoto = Omit<BatchExportListRow, 'fileName'> & { readonly refId: string };
+  const resolvedByFile = new WeakMap<File, ResolvedPhoto>();
+  const resolvedByPlannedName = new Map<string, ResolvedPhoto>();
   const writtenRows: BatchExportListRow[] = [];
+  const written = new Map<string, string>();
+  const auditContext = settings.includeExportAuditCsv === true ? input.auditContext : undefined;
+  const manifestNames = [
+    ...(settings.includeExportListCsv ? [BATCH_EXPORT_LIST_FILE_NAME] : []),
+    ...(auditContext ? [BATCH_EXPORT_AUDIT_FILE_NAME] : []),
+  ];
   const recordWritten = (plannedName: string, actualName: string, file?: File) => {
     const meta = (file ? resolvedByFile.get(file) : undefined) ?? resolvedByPlannedName.get(plannedName);
-    if (meta) writtenRows.push({ fileName: actualName, ...meta });
+    if (!meta) return;
+    const { refId, sku, width, height } = meta;
+    if (settings.includeExportListCsv) writtenRows.push({ fileName: actualName, sku, width, height });
+    if (auditContext) written.set(refId, actualName);
   };
-  const buildManifest = settings.includeExportListCsv
-    ? () => writtenRows.length > 0
-      ? new File([serializeBatchExportListCsv(writtenRows)], BATCH_EXPORT_LIST_FILE_NAME, { type: 'text/csv;charset=utf-8' })
-      : null
+  const buildManifests = () => {
+    const csv = { type: 'text/csv;charset=utf-8' };
+    const manifests: File[] = [];
+    if (writtenRows.length > 0) {
+      manifests.push(new File([serializeBatchExportListCsv(writtenRows)], BATCH_EXPORT_LIST_FILE_NAME, csv));
+    }
+    if (auditContext && written.size > 0) {
+      manifests.push(new File([buildExportAuditCsv({ ...auditContext, written })], BATCH_EXPORT_AUDIT_FILE_NAME, csv));
+    }
+    return manifests;
+  };
+  const deliveryOptions = manifestNames.length > 0
+    ? { onFileWritten: recordWritten, buildManifests, manifestNames }
     : undefined;
   const downloadsDeliverer = destination.kind === 'downloads'
     ? createDownloadsDeliverer(downloadBlob, {
       plannedNames,
-      ...(settings.includeExportListCsv ? { onFileWritten: recordWritten, buildManifest } : {}),
+      ...deliveryOptions,
     })
     : null;
   const delivery = destination.kind === 'downloads'
@@ -328,14 +359,9 @@ export async function runConfiguredBatchExport(input: {
     : {
       delivery: {
         kind: destination.kind,
-        open: async () => {
-          const deliveryOptions = settings.includeExportListCsv
-            ? { onFileWritten: recordWritten, buildManifest }
-            : undefined;
-          return destination.kind === 'folder'
-            ? createFolderDelivery(destination.directory, { ...deliveryOptions, plannedNames })
-            : createZipDelivery(project.name, deliveryOptions);
-        },
+        open: () => destination.kind === 'folder'
+          ? createFolderDelivery(destination.directory, { ...deliveryOptions, plannedNames })
+          : createZipDelivery(project.name, deliveryOptions),
       },
     };
   const outcome = await runBatch(
@@ -351,13 +377,16 @@ export async function runConfiguredBatchExport(input: {
           ref, plannedName, settings, resolveDocumentFile, current,
         );
         if (!detailed) return null;
-        const meta = {
-          sku: ref.product?.sku ?? ref.product?.handle ?? '',
-          width: detailed.width,
-          height: detailed.height,
-        };
-        resolvedByFile.set(detailed.file, meta);
-        resolvedByPlannedName.set(plannedName, meta);
+        if (deliveryOptions) {
+          const meta = {
+            refId: ref.id,
+            sku: ref.product?.sku ?? ref.product?.handle ?? '',
+            width: detailed.width,
+            height: detailed.height,
+          };
+          resolvedByFile.set(detailed.file, meta);
+          resolvedByPlannedName.set(plannedName, meta);
+        }
         return detailed.file;
       },
       ...delivery,
@@ -365,7 +394,7 @@ export async function runConfiguredBatchExport(input: {
     request,
     progress,
   );
-  if (!downloadsDeliverer || !outcome || !settings.includeExportListCsv || outcome.summary.succeeded === 0) {
+  if (!downloadsDeliverer || !outcome || !deliveryOptions || outcome.summary.succeeded === 0) {
     return outcome;
   }
   if (outcome.termination === 'stopped' || !request.current() || !outcome.current()) {

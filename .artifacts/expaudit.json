@@ -1,0 +1,201 @@
+{
+  "baseline": "31172dee6128734edfc1d1728a504facd535b973",
+  "implementation": "59410a55ddd1e0a714946b4fa307e608542fc199",
+  "implementationCommits": [
+    "969607cd1",
+    "1a1057c13",
+    "59410a55d"
+  ],
+  "prerequisites": {
+    "expnames": "57e5f2787",
+    "lookprefs": "ead03759c"
+  },
+  "node": "24.20.0",
+  "tests": {
+    "baselinePassed": 158,
+    "failingFirst": {
+      "settingsAndAudit": 7,
+      "deliverySemantic": 8,
+      "deliveryHarness": 1,
+      "dialogAndProject": 8
+    },
+    "mutationFailures": {
+      "optIn": 3,
+      "earlyWriteNotification": 1
+    },
+    "passedByFile": {
+      "batchExportSettings": 31,
+      "batchExportAudit": 5,
+      "batchExportDelivery": 25,
+      "ProjectBatchExportReviewDialog": 46,
+      "ProjectDetail.interactions": 74,
+      "useProjectBatchExportReview": 2,
+      "methodLocalCatalog": 15
+    },
+    "testFilesPassed": 7,
+    "passed": 198,
+    "failed": 0,
+    "skipped": 0,
+    "durationSeconds": 10.9,
+    "typecheckExit": 0,
+    "typecheckScriptsExit": 0,
+    "typecheckSeconds": 4.19,
+    "typecheckScriptsSeconds": 2.42
+  },
+  "offlineReplay": {
+    "inputDirectory": "/Users/josenunez/.gimpshop-tools/paid-receipts/pmexport/",
+    "titleProvenance": "First line of each ID-bearing captured review row.",
+    "skuProvenance": "Original product CSV joined by exact unique captured source filename.",
+    "stateMapping": {
+      "changed": "ready",
+      "kept": "kept",
+      "needs-check": "needs-check"
+    },
+    "selectedProvenance": "Browser capture keptIds in recorded order and full-catalogue title naming validated against ordered kept-3.zip entries.",
+    "replayCaptureTime": 0,
+    "testFilesPassed": 1,
+    "passed": 1,
+    "durationSeconds": 1.0,
+    "delivery": "Real configured ZIP delivery with saved conversion bytes and in-memory staging and download ports.",
+    "inputHashes": {
+      "review-membership.json": "0576c383e60f27b0118f4ff57a6919950755f52fb0fbabcc569aa21efb3f6a84",
+      "browser-measures.json": "56d04aa9553b26463a48bdb3f5183484252f1140e4a8469ee65bd630ca494122",
+      "products.csv": "fa1ff1421a4a644827163f9da91b582616fabc13d8c23729c58d1402332d2e58",
+      "kept-3.zip": "527c028c26a8026e1441438bf436db4f856b5b339b01704fa49508e772e320f3"
+    },
+    "payloadHashes": {
+      "07-41-spreader-5-wide-with-2-supporting-arms-for-rural-mailboxes-a.jpg": {
+        "saved": "5c5a82b7992ce5e3779774b510ac064a71e93411e256c6aedc06ee1c32c60962",
+        "auditOff": "5c5a82b7992ce5e3779774b510ac064a71e93411e256c6aedc06ee1c32c60962",
+        "auditOn": "5c5a82b7992ce5e3779774b510ac064a71e93411e256c6aedc06ee1c32c60962"
+      },
+      "07-42-arm-kit-replacement-for-deluxe-post-for-2-roadside-mailboxes.jpg": {
+        "saved": "cdb4b3fff44bbba9501d29c437628a14228adbd527a8173e60b2d846d3bc822c",
+        "auditOff": "cdb4b3fff44bbba9501d29c437628a14228adbd527a8173e60b2d846d3bc822c",
+        "auditOn": "cdb4b3fff44bbba9501d29c437628a14228adbd527a8173e60b2d846d3bc822c"
+      },
+      "07-43-pedestal-for-5-door-high-surface-mounted-cell-phone-lockers.jpg": {
+        "saved": "aebe2612160d5f5331796b5af7af5379bfcdc58f1015f77e90fb873a64acd847",
+        "auditOff": "aebe2612160d5f5331796b5af7af5379bfcdc58f1015f77e90fb873a64acd847",
+        "auditOn": "aebe2612160d5f5331796b5af7af5379bfcdc58f1015f77e90fb873a64acd847"
+      },
+      "export-list.csv": {
+        "saved": "c39a88790423999df1747b81cb76b1bd3b4184839dad221931ff8fee30367a43",
+        "auditOff": "c39a88790423999df1747b81cb76b1bd3b4184839dad221931ff8fee30367a43",
+        "auditOn": "c39a88790423999df1747b81cb76b1bd3b4184839dad221931ff8fee30367a43"
+      }
+    },
+    "auditSha256": "ee0e455978132ced1e70d99383d1ba0549cfc72c33f288eda4deb718f4d3b85a",
+    "rows": 301,
+    "uniqueMembershipIds": 301,
+    "selected": 3,
+    "dispositions": {
+      "selected-not-written": 0,
+      "not-selected": 298,
+      "written": 3
+    },
+    "lookStates": {
+      "unknown": 0,
+      "none": 0,
+      "ready": 193,
+      "needs-check": 105,
+      "kept": 3
+    },
+    "unwrittenWithEmptyOutput": 298,
+    "auditBuilderCalls": 1,
+    "successfulPhotoNotifications": 3,
+    "zipEntries": [
+      4,
+      5
+    ],
+    "unavailable": {
+      "unknown": 301,
+      "kept": 0
+    },
+    "artifactWritesOutsideScope": 0,
+    "addedLedgerReads": 0,
+    "projectHashBeforeAndAfter": "975b2f9ac577138ad43fe54f65b4fd8da74e5ec9d48ef5632edfc7067f1fcf68",
+    "historyHashBeforeAndAfter": "082457990207f84773b890fdc558b99249076d31e205e36da7ffea70a640ed35",
+    "documentWrites": 0,
+    "historyWrites": 0,
+    "changedImagePayloads": 0,
+    "newCandidatesEvaluated": 0,
+    "acceptedWorse": 0,
+    "providerCalls": 0,
+    "externalRequests": 0,
+    "spendUsd": 0,
+    "missingMembershipIds": 0,
+    "duplicateMembershipIds": 0
+  },
+  "liveEngine": {
+    "runs": 0,
+    "spendUsd": 0,
+    "reason": "Audit is produced after export delivery and cannot affect live image results."
+  },
+  "browser": {
+    "passes": [
+      {
+        "viewport": [
+          1440,
+          900
+        ],
+        "auditEnabled": false,
+        "entries": 4,
+        "input": "mouse",
+        "entryHashes": {
+          "07-43-pedestal-for-5-door-high-surface-mounted-cell-phone-lockers.jpg": "df50687b531439408e0136b12a40dba6359afbb4a89e14dff24f4d31fa10c8df",
+          "07-42-arm-kit-replacement-for-deluxe-post-for-2-roadside-mailboxes.jpg": "8abb5d2fff6b6bf80c98c9d7d91ba84b08c40899d4a65b742d7981bb086e6ec0",
+          "07-41-spreader-5-wide-with-2-supporting-arms-for-rural-mailboxes-a.jpg": "a2dbd533547e7a1712025732048f67b95fe79ffb1b8f1193f63300445f4c1885",
+          "export-list.csv": "cb9118719c8e215c264dddc70cc3b073f7d186b512e9e3e86df69f4a69265142"
+        },
+        "extraLedgerReads": 0
+      },
+      {
+        "viewport": [
+          1440,
+          900
+        ],
+        "auditEnabled": true,
+        "entries": 5,
+        "input": "mouse",
+        "entryHashes": {
+          "07-43-pedestal-for-5-door-high-surface-mounted-cell-phone-lockers.jpg": "df50687b531439408e0136b12a40dba6359afbb4a89e14dff24f4d31fa10c8df",
+          "07-42-arm-kit-replacement-for-deluxe-post-for-2-roadside-mailboxes.jpg": "8abb5d2fff6b6bf80c98c9d7d91ba84b08c40899d4a65b742d7981bb086e6ec0",
+          "07-41-spreader-5-wide-with-2-supporting-arms-for-rural-mailboxes-a.jpg": "a2dbd533547e7a1712025732048f67b95fe79ffb1b8f1193f63300445f4c1885",
+          "export-list.csv": "cb9118719c8e215c264dddc70cc3b073f7d186b512e9e3e86df69f4a69265142"
+        },
+        "auditRows": 301,
+        "auditSha256": "81e94cc160364a8ed54d5930b9ed7137b2fa3b124a5a6988790860a4569cb2b8",
+        "extraLedgerReads": 0
+      },
+      {
+        "viewport": [
+          1280,
+          720
+        ],
+        "auditEnabled": true,
+        "entries": 5,
+        "input": "keyboard",
+        "entryHashes": {
+          "07-43-pedestal-for-5-door-high-surface-mounted-cell-phone-lockers.jpg": "df50687b531439408e0136b12a40dba6359afbb4a89e14dff24f4d31fa10c8df",
+          "07-42-arm-kit-replacement-for-deluxe-post-for-2-roadside-mailboxes.jpg": "8abb5d2fff6b6bf80c98c9d7d91ba84b08c40899d4a65b742d7981bb086e6ec0",
+          "07-41-spreader-5-wide-with-2-supporting-arms-for-rural-mailboxes-a.jpg": "a2dbd533547e7a1712025732048f67b95fe79ffb1b8f1193f63300445f4c1885",
+          "export-list.csv": "cb9118719c8e215c264dddc70cc3b073f7d186b512e9e3e86df69f4a69265142"
+        },
+        "auditRows": 301,
+        "auditSha256": "81e94cc160364a8ed54d5930b9ed7137b2fa3b124a5a6988790860a4569cb2b8",
+        "extraLedgerReads": 0
+      }
+    ],
+    "pageErrors": 0,
+    "externalAttempts": 0,
+    "projectDocumentHistoryMutations": 0,
+    "loopbackRequestsRejected": 0,
+    "route": "Headless Chromium through the actual ProjectDetail export with saved review records seeded and saved JPEGs supplied through local file handles. Browser conversion and ZIP delivery ran normally.",
+    "screenshotSha256": {
+      "browser-1440.png": "91c37778c3ba83e1e81ea3565863f04b63d9e8531f99a78fd9bf4cd454e7d51e",
+      "browser-1280.png": "74d49276346877ae7e15afc55554282577827cc1d93f0fc6fcf67670e3023945"
+    },
+    "exit": 0
+  }
+}
