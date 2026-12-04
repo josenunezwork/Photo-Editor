@@ -1,0 +1,14 @@
+{
+  "baseline": "8105d978c8b679dcbb02445fa52aca995ee1f347",
+  "candidate": "4e364462970e4910a5e7301cc1da7358dfc07c74",
+  "checks": {
+    "src/lib/automation/generalImage/operationRegistry.ts body unchanged": true,
+    "src/lib/automation/generalImage/upscaleRaster.ts body unchanged": true,
+    "src/lib/automation/generalImage/layerProgramContract.ts body unchanged": true,
+    "assignment validators unchanged": true,
+    "model range table byte-identical after declaration rename": true,
+    "upscale functions and copy unchanged": true,
+    "photo warmup capture and sharing logic unchanged": true,
+    "engineSetupCommand unchanged": true
+  }
+}
