@@ -1395,7 +1395,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     const tabs = useDocumentTabsStore.getState();
     const editor = useEditorStore.getState();
     const unsavedPhotoIds = projectUnsavedPhotoIds(project, tabs.tabs, tabs.activeTabId, editor.document, editor.dirty);
-    void batchExportReview.review({ ...request, unsavedPhotoIds }).then(review => {
+    void batchExportReview.review({ ...request, namingUniverse: exportableProjectDocuments, unsavedPhotoIds }).then(review => {
       if (!review || !selection.isCurrentView()) return;
       selection.run({
         kind: 'export',
@@ -1411,7 +1411,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     lookName?: string,
     scope: string = lookName ? PROJECT_BATCH_EXPORT_COPY.lookScope(lookName) : PROJECT_BATCH_EXPORT_COPY.photoScopes.selected,
   ) => {
-    reviewExport({ documents: refs.filter(ref => ref.source.kind !== 'placeholder'), lookStates: photoLookStates, initialSettings, lookName, scope });
+    reviewExport({
+      documents: refs.filter(ref => ref.source.kind !== 'placeholder'),
+      namingUniverse: exportableProjectDocuments,
+      lookStates: photoLookStates, initialSettings, lookName, scope,
+    });
   };
   const beginSelectedExportReview = () => reviewSelectedExport(captureSelectedDocuments());
   const exportableProjectDocuments = useMemo(

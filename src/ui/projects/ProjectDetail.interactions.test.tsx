@@ -8,6 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { loadProjectContextV1, saveProjectContextRecordV1 } from '@/lib/library/creativeContinuityDb';
 import { loadProjectStrict, mutateProject, saveProject } from '@/lib/library/libraryDb';
+import type { BatchExportPlanEntry } from '@/lib/library/batchExport';
+import * as batchExportSettings from '@/lib/library/batchExportSettings';
 import * as photoNames from '@/lib/library/projectPhotoNames';
 import { projectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import { useProjectContextHandoffStore } from '@/lib/shell/projectContextHandoff';
@@ -19,6 +21,8 @@ import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { PROJECT_METHOD_JOB_KIND } from '@/lib/automation/project/jobs/projectMethodTypes';
+import { publishAutomationJobCoordinator } from '@/automationRuntime/automationJobCoordinatorStore';
+import { PROJECT_METHODS_COPY } from '@/ui/projects/project-methods-lazy/projectMethodsCopy';
 import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { useEditorStore } from '@/state/editorStore';
@@ -61,6 +65,7 @@ vi.mock('@/lib/library/bulkIngest', () => ({
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { ingestFilesToProject } from '@/lib/library/bulkIngest';
 import { readProjectGridView, writeProjectGridView } from './projectGridViewState';
+import { sortDocuments } from './browserModel';
 import { EMPTY_PROJECT_PHOTO_QUERY } from './projectPhotoQueryModel';
 import { PROJECT_PHOTO_QUERY_COPY } from './projectPhotoQueryCopy';
 import { PROJECT_BATCH_EXPORT_COPY } from './projectBatchExportCopy';
@@ -78,6 +83,22 @@ import { PROJECT_SELECTION_INSPECTOR_COPY } from './projectDocumentSelectionInsp
 import { discardProjectNotesDraft } from './projectNotesDraftSession';
 import { PROJECT_CONTEXT_RETURN_COPY } from './projectContextReturnCopy';
 import { refusedProjectControlName } from './refusedProjectControlCopy';
+import type { ProjectMethodsDialogProps } from './project-methods-lazy/ProjectMethodsDialog';
+
+let exportKeptFixture: { projectId: string; ids: readonly string[] } | null = null;
+vi.mock('@/ui/projects/project-methods-lazy/ProjectMethodsDialog', async importOriginal => {
+  const actual = await importOriginal<typeof import('./project-methods-lazy/ProjectMethodsDialog')>();
+  return {
+    ...actual,
+    ProjectMethodsDialog: (props: ProjectMethodsDialogProps) => {
+      const fixture = exportKeptFixture;
+      if (fixture?.projectId !== props.project.id) return <actual.ProjectMethodsDialog {...props} />;
+      return <button type="button" onClick={() => props.onExportKept?.(fixture.ids, 'White Catalogue', false)}>
+        {PROJECT_METHODS_COPY.exportKept}
+      </button>;
+    },
+  };
+});
 
 /** Rename, colour, delete and the secondary actions live in the page's one Project options menu. */
 async function chooseProjectOption(user: ReturnType<typeof userEvent.setup>, name: string): Promise<void> {
@@ -180,6 +201,11 @@ function controlledAnimationFrames() {
 }
 
 beforeEach(() => {
+  publishAutomationJobCoordinator({
+    submitProjectBatch: vi.fn(), runAiTreatmentCanary: vi.fn(), requestJobControl: vi.fn(),
+    setJobPinned: vi.fn(), setJobNotBefore: vi.fn(), markJobReviewed: vi.fn(), submitProjectMethod: vi.fn(),
+    runner: { capability: { available: true, mode: 'test-fifo' }, latestPumpFailure: null },
+  });
   discardProjectNotesDraft('project-1');
   discardProjectNotesDraft('project-2');
   localStorage.clear();
@@ -491,6 +517,7 @@ describe('Project Detail import ownership', () => {
 
 afterEach(() => {
   cleanup();
+  publishAutomationJobCoordinator(null);
   discardProjectNotesDraft('project-1');
   discardProjectNotesDraft('project-2');
   useLibraryStore.setState(initialLibrary);
@@ -1805,6 +1832,133 @@ it('defaults the header export to the visible picks', async () => {
   expect(scope.textContent).toContain(BATCH_EXPORT_REVIEW_COPY.scopeOption(PROJECT_BATCH_EXPORT_COPY.shownPicks, 1));
   expect(dialog.getByRole('button', { name: BATCH_EXPORT_REVIEW_COPY.confirm(1) })).toBeTruthy();
   expect(dialog.queryByRole('button', { name: BATCH_EXPORT_REVIEW_COPY.confirm(2) })).toBeNull();
+});
+
+describe('Project Detail export naming snapshot', () => {
+  const selectedIds = ['041-7', '042-7', 'unmatched'];
+  const expectedNames = ['SKU-041_7.jpg', 'SKU-042_7.jpg', 'unmatched.jpg'];
+  const copy = BATCH_EXPORT_REVIEW_COPY;
+
+  beforeEach(() => {
+    Element.prototype.hasPointerCapture ??= () => false;
+    Element.prototype.releasePointerCapture ??= () => undefined;
+  });
+
+  function catalogue() {
+    const skuDocs: LibraryDocumentRef[] = ['041', '042'].flatMap(code => Array.from({ length: 7 }, (_, index) => ({
+      ...versionedDocument(), versions: [],
+      id: `${code}-${index + 1}`,
+      title: `photo-${code}-${index + 1}.jpg`,
+      product: { sku: `SKU-${code}`, imagePosition: index + 1 },
+    })));
+    const unmatched = { ...versionedDocument(), id: 'unmatched', title: 'unmatched.jpg', versions: [] };
+    const universe = [...skuDocs, unmatched];
+    const placeholder: LibraryDocumentRef = {
+      ...unmatched, id: 'placeholder', title: 'unavailable',
+      source: { kind: 'placeholder', reason: 'remote-pending' },
+    };
+    const shown = project('export-catalogue', [placeholder, ...universe].reverse());
+    writeProjectGridView(shown.id, { sort: 'title' });
+    batchExportSettings.writeRememberedBatchExportSettings({
+      ...batchExportSettings.DEFAULT_BATCH_EXPORT_SETTINGS, namingPattern: 'sku',
+    });
+    useLibraryStore.setState({ projects: [shown], hubProjectId: shown.id });
+    useAutomationJobsStore.setState({ hydrationState: 'ready' });
+    return { shown, universe, catalogueOrder: sortDocuments(universe, 'title') };
+  }
+
+  function selectCataloguePhotos() {
+    for (const id of selectedIds) {
+      fireEvent.click(document.querySelector(`[data-project-photo-target="${id}"]`)!, { metaKey: true });
+    }
+  }
+
+  it('passes a docSort catalogue snapshot for Export Selected', async () => {
+    const { shown, catalogueOrder } = catalogue();
+    const planner = vi.spyOn(batchExportSettings, 'planConfiguredBatchExportNames');
+    const user = userEvent.setup();
+    try {
+      renderDetail(shown, { showToast: vi.fn() } as unknown as CanvasActions);
+      selectCataloguePhotos();
+      await user.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.export }));
+      const dialog = within(await screen.findByRole('dialog', { name: copy.title }));
+
+      expect(planner).toHaveBeenLastCalledWith(
+        catalogueOrder.filter(doc => selectedIds.includes(doc.id)), shown.name,
+        expect.objectContaining({ namingPattern: 'sku' }), undefined, catalogueOrder,
+      );
+      const names: BatchExportPlanEntry[] | undefined = planner.mock.results.at(-1)?.value;
+      expect(names?.map(entry => entry.fileName)).toEqual(expectedNames);
+      expect(dialog.getByText(copy.previewMore(expectedNames[0]!, 2))).toBeTruthy();
+    } finally {
+      planner.mockRestore();
+    }
+  });
+
+  it('passes the same docSort catalogue snapshot from Look Export Kept', async () => {
+    const { shown, catalogueOrder } = catalogue();
+    const kept = [...selectedIds].reverse().map(id => catalogueOrder.find(doc => doc.id === id)!);
+    exportKeptFixture = { projectId: shown.id, ids: kept.map(doc => doc.id) };
+    const planner = vi.spyOn(batchExportSettings, 'planConfiguredBatchExportNames');
+    const user = userEvent.setup();
+    try {
+      renderDetail(shown, { showToast: vi.fn() } as unknown as CanvasActions);
+      await user.click(screen.getByRole('button', { name: PROJECT_METHODS_LAUNCH }));
+      await user.click(await screen.findByRole('button', { name: PROJECT_METHODS_COPY.exportKept }));
+      const dialog = within(await screen.findByRole('dialog', { name: copy.lookTitle }));
+      await user.click(dialog.getByRole('combobox', { name: copy.namingLabel }));
+      await user.click(await screen.findByRole('option', { name: copy.namingPatterns.sku }));
+
+      expect(planner).toHaveBeenLastCalledWith(kept, shown.name, expect.objectContaining({
+        namingPattern: 'sku', sourceChoice: 'edited',
+      }), undefined, catalogueOrder);
+      const names: BatchExportPlanEntry[] | undefined = planner.mock.results.at(-1)?.value;
+      expect(names?.map(entry => entry.fileName)).toEqual([...expectedNames].reverse());
+      expect(dialog.queryByRole('combobox', { name: copy.sourceLabel })).toBeNull();
+    } finally {
+      exportKeptFixture = null;
+      planner.mockRestore();
+    }
+  });
+
+  it('retains the open review naming snapshot when the project changes', async () => {
+    const { shown, universe, catalogueOrder } = catalogue();
+    const planner = vi.spyOn(batchExportSettings, 'planConfiguredBatchExportNames');
+    const user = userEvent.setup();
+    try {
+      render(
+        <CanvasActionsProvider>
+          <InstallActions actions={{ showToast: vi.fn() } as unknown as CanvasActions} />
+          <HostedAccessGate><TooltipProvider><RoutedProjectDetail /></TooltipProvider></HostedAccessGate>
+        </CanvasActionsProvider>,
+      );
+      selectCataloguePhotos();
+      const openReview = async () => {
+        await user.click(screen.getByRole('button', { name: PROJECT_DETAIL_COPY.exportPhotos }));
+        return within(await screen.findByRole('dialog', { name: copy.projectTitle }));
+      };
+      const dialog = await openReview();
+      await user.click(dialog.getByRole('combobox', { name: copy.scopeLabel }));
+      await user.click(await screen.findByRole('option', {
+        name: copy.scopeOption(PROJECT_BATCH_EXPORT_COPY.photoScopes.selected, 3),
+      }));
+      const subjects = catalogueOrder.filter(doc => selectedIds.includes(doc.id));
+      const updated = universe.map(doc => doc.id === '041-1' ? { ...doc, title: 'z-front.jpg' } : doc);
+      const updatedOrder = sortDocuments(updated, 'title');
+      act(() => useLibraryStore.setState({ projects: [{ ...shown, documents: updated }] }));
+      fireEvent.change(dialog.getByLabelText(copy.suffixLabel), { target: { value: 'web' } });
+      expect(planner).toHaveBeenLastCalledWith(
+        subjects, shown.name, expect.objectContaining({ customSuffix: 'web' }), undefined, catalogueOrder,
+      );
+      await user.click(dialog.getByRole('button', { name: copy.cancel }));
+      await openReview();
+      expect(planner).toHaveBeenLastCalledWith(
+        updatedOrder, shown.name, expect.objectContaining({ namingPattern: 'sku' }), undefined, updatedOrder,
+      );
+    } finally {
+      planner.mockRestore();
+    }
+  });
 });
 
 it('removes empty/unopened traps, hides storage jargon in tile details, and force-closes Make These Consistent tooltip when open', async () => {
