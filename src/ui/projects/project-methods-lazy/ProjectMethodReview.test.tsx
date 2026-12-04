@@ -1040,7 +1040,8 @@ it('releases a comparison after its card scrolls away and reads the next visible
   expect(candidate.mock.calls).toEqual([['job', 0]]);
   act(() => viewport([visible(first, false), visible(second, true)], {} as IntersectionObserver));
   expect(await within(second).findByText(COPY.previewUnavailable)).toBeTruthy();
-  expect(within(first).getByText(COPY.loadingPreview)).toBeTruthy();
+  expect(within(first).queryByText(COPY.loadingPreview)).toBeNull();
+  expect(first.querySelector('[data-project-method-card-placeholder]')).toBeTruthy();
   expect(candidate.mock.calls).toEqual([['job', 0], ['job', 2]]);
 });
 
@@ -2410,4 +2411,34 @@ it('Escape restores focus and the body to the inspector opener card after it lea
   await user.keyboard('{Escape}');
   await waitFor(() => expect(document.activeElement).toBe(card));
   expect(within(card).getByRole('button', { name: INSPECT_COPY.inspect })).toBeTruthy();
+});
+
+it('pins only the selected cards during Keep and keeps a distant refusal without reading its comparison', async () => {
+  const fourPhotos = largerProject('d');
+  await capacityJob([0, 1, 2, 3], undefined, fourPhotos);
+  vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(1000);
+  ports.estimatePublication.mockImplementation(async (_projectId, target) => target.documentRefId === 'd' ? 'keep-check-unavailable' : 40);
+  const viewport = observeCards();
+  let finish!: (outcomes: ProjectMethodKeepOutcome[]) => void;
+  keep.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const footer = renderReview({ project: fourPhotos });
+  const bulk = await footer.findByRole<HTMLButtonElement>('button', { name: COPY.keepPassing(3) });
+  await waitFor(() => expect(bulk.disabled).toBe(false));
+  const [a, b, c, d] = resultShells();
+  expect(within(d!).getByText(COPY.keepOutcome['keep-check-unavailable'])).toBeTruthy();
+  expect(mountedBodies()).toBe(1);
+  viewport.near([a!, b!]);
+  await within(b!).findByText(COPY.previewUnavailable);
+  fireEvent.click(within(b!).getByRole('button', { name: REVIEW_COPY.hold }));
+  viewport.near([], [a!, b!]);
+  expect(mountedBodies()).toBe(1);
+  expect(candidate.mock.calls).toEqual([['job', 0], ['job', 1]]);
+  fireEvent.click(footer.getByRole('button', { name: COPY.keepPassing(2) }));
+  expect(keep.mock.calls[0]?.[1]).toEqual([0, 2]);
+  for (const selected of [a!, c!]) expect(selected.querySelector('[data-project-method-card-body]')).toBeTruthy();
+  expect(b!.querySelector('[data-project-method-card-body]')).toBeNull();
+  expect(mountedBodies()).toBe(3);
+  await act(async () => finish(['kept', 'kept']));
+  expect(mountedBodies()).toBe(1);
+  expect(candidate.mock.calls).toEqual([['job', 0], ['job', 1]]);
 });

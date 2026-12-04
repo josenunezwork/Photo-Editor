@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentPropsWithoutRef, type KeyboardEvent } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentPropsWithoutRef, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { LibraryThumbnailImage, useLibraryThumbnailVisibility } from '@/ui/projects/LibraryThumbnailImage';
 import { automationJobsDatabase, type AutomationJobControlAction } from '@/lib/automation/project/jobs/database';
@@ -123,22 +123,58 @@ function messageForRow(messages: ReadonlyMap<number, ResultMessage>, row: Projec
     ? (includeStorageDetail ? message.storageDetail : message.text) : undefined;
 }
 
-function PreparedResultCard({ ordinal, onVisible, ...props }: ComponentPropsWithoutRef<'li'> & {
+function ResultCardShell({ ordinal, title, pending = false, pinned = false, onVisible, renderBody, ...props }: ComponentPropsWithoutRef<'li'> & {
   readonly ordinal: number;
-  readonly onVisible: (ordinal: number, visible: boolean) => void;
+  readonly title: string;
+  readonly pending?: boolean;
+  readonly pinned?: boolean;
+  readonly onVisible?: (ordinal: number, visible: boolean) => void;
+  readonly renderBody: () => ReactNode;
 }) {
   const { host, near } = useLibraryThumbnailVisibility<HTMLLIElement>();
   const [focused, setFocused] = useState(false);
+  const slot = useRef<HTMLDivElement>(null);
+  const measuredHeight = useRef<number>();
   const visible = near || focused;
+  const showBody = visible || pinned;
   useEffect(() => {
-    if (!visible) return;
+    if (!onVisible || !visible) return;
     onVisible(ordinal, true);
     return () => onVisible(ordinal, false);
   }, [onVisible, ordinal, visible]);
-  return <li {...props} ref={host} onFocus={() => setFocused(true)} onBlur={event => {
+  useEffect(() => {
+    const element = slot.current;
+    if (!showBody || !element || typeof ResizeObserver === 'undefined') return;
+    let observing = true;
+    const observer = new ResizeObserver(([entry]) => {
+      if (!observing || !entry) return;
+      const height = entry.borderBoxSize?.[0]?.blockSize ?? entry.contentRect.height;
+      // A hidden parent may report zero. Keep the last height that reserved space in the list.
+      if (Number.isFinite(height) && height > 0) measuredHeight.current = height;
+    });
+    observer.observe(element, { box: 'border-box' });
+    return () => { observing = false; observer.disconnect(); };
+  }, [showBody]);
+  const height = measuredHeight.current ?? (pending ? 144 : 240);
+  const titleClass = 'truncate text-[12px] font-medium text-primary';
+  return <li {...props} aria-label={title} ref={host} tabIndex={-1} title={title} onFocus={() => setFocused(true)} onBlur={event => {
     if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
-  }} />;
+  }}>
+    {pending ? <h4 className={titleClass} title={title}>{title}</h4> : null}
+    {showBody ? <div className="grid min-w-0 gap-2" data-project-method-card-body="true" ref={slot}>{renderBody()}</div>
+      : pending ? <div data-project-method-card-placeholder="true" style={{ height }} />
+        : <h4 className={titleClass} data-project-method-card-placeholder="true" style={{ height }} title={title}>{title}</h4>}
+  </li>;
 }
+
+// Each serial candidate read updates Review. Only the comparison with new pixels needs to render again.
+const ResultCardComparison = memo(function ResultCardComparison({ ordinal, inspect, ...props }:
+  Omit<ComponentPropsWithoutRef<typeof ProjectMethodComparison>, 'onInspect'> & {
+    readonly ordinal: number;
+    readonly inspect?: (ordinal: number, opener: HTMLButtonElement) => void;
+  }) {
+  return <ProjectMethodComparison {...props} onInspect={inspect ? opener => inspect(ordinal, opener) : undefined} />;
+});
 
 function stepReadyCard(event: KeyboardEvent<HTMLUListElement>) {
   if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey
@@ -163,6 +199,10 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const groupDecisions = useProjectMethodGroupDecisions(project, jobId);
   const [activeInspectorOrdinal, setActiveInspectorOrdinal] = useState<number | null>(null);
   const inspectorOpener = useRef<HTMLElement | null>(null);
+  const inspect = useCallback((ordinal: number, opener: HTMLButtonElement) => {
+    inspectorOpener.current = opener.closest<HTMLElement>('[data-project-method-result]');
+    setActiveInspectorOrdinal(ordinal);
+  }, []);
   const [rawRows, setRows] = useState<readonly ProjectMethodResultRow[]>([]);
   const loadedRows = useRef<{ rows: readonly ProjectMethodResultRow[]; targets: typeof targets } | null>(null);
   const [holds, setHolds] = useState(() => {
@@ -201,6 +241,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     | { kind: 'save-look' }
     | null
   >(null);
+  const [operationPins, setOperationPins] = useState<ReadonlySet<number> | null>(null);
   const [proofSheetOpen, setProofSheetOpen] = useState(false);
   const [largerOriginalsFiles, setLargerOriginalsFiles] = useState<readonly LargerOriginalFileItem[] | null>(null);
   const [groupResolveNotice, setGroupResolveNotice] = useState<{
@@ -502,29 +543,41 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     return states;
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the editor values are triggers: the card state reads the editor store itself.
   }, [actions, activeEditorTab, editorDocument, editorHistory, editorTabs, project, rows, scope, targets, terminal]);
+  const comparisonLifetime = useRef<symbol | null>(null);
+  useEffect(() => {
+    comparisonLifetime.current = Symbol();
+    return () => { comparisonLifetime.current = null; };
+  }, []);
   const settlingPhotos = activity?.kind === 'keep' || activity?.kind === 'undo' || activity?.kind === 'undo-all';
   useEffect(() => {
     // Read at most one candidate at a time and release the display pixels when its card leaves the viewport.
-    if (loading.current || settlingPhotos) return;
+    const lifetime = comparisonLifetime.current;
+    if (!lifetime || loading.current || settlingPhotos) return;
     const undone = !busy && terminal && actions && scope
       ? rows.find(row => visibleOrdinals.current.has(row.ordinal) && row.undoneOperationId && targets?.[row.ordinal] && !undoneCheckCurrent(row)) : undefined;
     const next = undone ?? rows.find(row => visibleOrdinals.current.has(row.ordinal) && isPrepared(row) && !previews.has(row.ordinal));
     if (!next) return;
     loading.current = true;
     void (async () => {
-      const { readable, comparison } = await automationJobsDatabase.readMethodCandidate(jobId, next.ordinal).catch(() => null).then(record => {
-        let comparison: ReturnType<typeof prepareMethodComparison> | null = null;
-        if (record && !previews.has(next.ordinal)) {
-          try { comparison = prepareMethodComparison(record.candidate, 360, record.receipt.measurements?.sourceBounds); }
-          catch { /* A display failure does not invalidate the saved candidate. */ }
-        }
-        return { readable: record !== null, comparison };
-      });
+      const record = await automationJobsDatabase.readMethodCandidate(jobId, next.ordinal).catch(() => null);
+      const stillInReview = () => {
+        if (comparisonLifetime.current === lifetime) return true;
+        loading.current = false;
+        if (comparisonLifetime.current) setVisibilityRevision(revision => revision + 1);
+        return false;
+      };
+      if (!stillInReview()) return;
+      let comparison: ReturnType<typeof prepareMethodComparison> | null = null;
+      if (record && !previews.has(next.ordinal)) {
+        try { comparison = prepareMethodComparison(record.candidate, 360, record.receipt.measurements?.sourceBounds); }
+        catch { /* A display failure does not invalidate the saved candidate. */ }
+      }
       const target = targets?.[next.ordinal];
       const refusal = undone && actions && scope && target
-        ? readable ? await projectMethodKeepPorts(actions).checkRekeepSource(projectId, scope, target).catch(() => 'storage-refused' as const)
+        ? record ? await projectMethodKeepPorts(actions).checkRekeepSource(projectId, scope, target).catch(() => 'storage-refused' as const)
           : 'storage-refused' as const
         : null;
+      if (!stillInReview()) return;
       loading.current = false;
       if (visibleOrdinals.current.has(next.ordinal) && !previews.has(next.ordinal)) {
         setPreviews(current => new Map(current).set(next.ordinal, comparison));
@@ -603,6 +656,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   };
   const keep = async (ordinals: readonly number[], mode: ProjectMethodKeepSelection, owner: HTMLButtonElement) => {
     if (!actions || busy || reviewMutationInProgress.current || !ordinals.length) return;
+    setOperationPins(new Set(ordinals));
     const ownedFocus = focusReviewStatus(owner);
     focusKeepStop.current = ownedFocus && ordinals.length > 1;
     const controller = new AbortController();
@@ -674,6 +728,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       // The smaller-results filter hides Need a check, where a rejected draft can land.
       if (summary?.requested === 1) setShowOnly(null);
       setKeepSummary(summary);
+      setOperationPins(null);
       setActivity(null);
       keepAbort.current = null;
       markProjectMethodTiming('review.keep-complete');
@@ -681,6 +736,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   };
   const undo = async (ordinal: number, owner: HTMLButtonElement) => {
     if (!actions || busy) return;
+    setOperationPins(new Set([ordinal]));
     focusReviewStatus(owner);
     setActivity({ kind: 'undo' });
     setKeepSummary(null);
@@ -703,6 +759,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       await useAutomationJobsStore.getState().refresh().catch(() => undefined);
       setAvailableBytes(undefined);
       refreshHeadroom();
+      setOperationPins(null);
       setActivity(null);
     }
   };
@@ -714,6 +771,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     setKeepSummary(null);
     setUndoAllSummary(null);
     setShowOnly(null);
+    setOperationPins(new Set(ordinals));
     setUndoAllPhase({ kind: 'running', done: 0, total: ordinals.length, stopping: false });
     setActivity({ kind: 'undo-all', done: 0, total: ordinals.length });
     const outcomes = new Map<number, ProjectMethodUndoOutcome>();
@@ -757,6 +815,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       reviewMutationInProgress.current = false;
       setAvailableBytes(undefined);
       refreshHeadroom();
+      setOperationPins(null);
       setActivity(null);
     }
   };
@@ -1057,8 +1116,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const pendingCard = (row: ProjectMethodResultRow) => {
     const ref = refs.get(row.documentRefId);
     const title = ref?.title ?? row.documentRefId;
-    return <li className={CARD} data-project-method-result={row.documentRefId} data-project-method-result-state={row.state} key={row.ordinal}>
-      <h4 className="truncate text-[12px] font-medium text-primary" title={title}>{title}</h4>
+    return <ResultCardShell className={CARD} data-project-method-result={row.documentRefId} data-project-method-result-state={row.state}
+      key={row.ordinal} ordinal={row.ordinal} pending title={title} renderBody={() => <>
       <figure className="grid min-w-0 grid-cols-1 gap-1">
         <figcaption className="text-[11px] text-secondary">{COPY.original}</figcaption>
         <LibraryThumbnailImage alt={title} className="max-h-full max-w-full object-contain"
@@ -1067,7 +1126,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
           wrapperClassName="flex h-28 items-center justify-center overflow-hidden rounded border border-border bg-input" />
       </figure>
       <p className="text-[12px] text-secondary">{row.state === 'running' ? COPY.processing : COPY.waiting}</p>
-    </li>;
+    </>} />;
   };
 
   const awaitingBulkCapacity = changed.some(ordinal => !held.has(ordinal) && awaitingCapacity(ordinal));
@@ -1147,74 +1206,75 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       <ul className="grid items-start gap-3 md:grid-cols-2 lg:grid-cols-3" onKeyDown={section.state === 'changed' && activeInspectorOrdinal === null ? stepReadyCard : undefined}>
         {sectionRows.map(row => {
           const title = refs.get(row.documentRefId)?.title ?? row.documentRefId;
-          const comparison = previews.get(row.ordinal);
           const refusal = refusals.get(row.ordinal);
           const checking = row.state === 'changed' ? awaitingCapacity(row.ordinal) : checkingUndone.has(row.ordinal);
-          const canApplyAgain = Boolean(allowRerun && row.undoneOperationId && onApplyAgain && refs.has(row.documentRefId)
-            && (refusal === 'stale-source' || refusal === 'rekeep-fresh'));
-          const redone = readyUndone.has(row.ordinal) && undoneEditorStates.get(row.ordinal) === 'redone';
           const storedMessage = messageForRow(messages, row);
-          const editorConflict = isProjectPhotoConflictMessage(storedMessage ?? null);
-          const message = editorConflict ? storedMessage : refusal === 'stale-source' && !canApplyAgain ? COPY.stalePhoto : refusal ? COPY.keepOutcome[refusal]
-            : storedMessage !== COPY.keepOutcome['rekeep-fresh'] && storedMessage !== COPY.keepOutcome['redone-undo-first'] ? storedMessage : undefined;
-          const estimate = keepChecks.get(row.ordinal);
-          const quotaDetail = messageForRow(messages, row, true)
-            ?? (refusal === 'keep-storage' && typeof estimate === 'number' && availableBytes != null && estimate > availableBytes
-              ? storageFullMessage(STORAGE_FULL_OPERATION.keep, estimate, availableBytes) : undefined);
-          const needsEditor = refusal === 'keep-storage' || refusal === 'versions-full'
-            || message === COPY.keepOutcome['keep-storage'] || message === COPY.keepOutcome['versions-full']
-            || refusal === 'stale-source' || refusal === 'redone-undo-first' || refusal === 'rekeep-fresh' || redone || message === COPY.undoOutcome.edited
-            || message === COPY.undoOutcome['editor-check'] || message === COPY.undoOutcome['close-editor'] || editorConflict;
-          const cardMarks = formatMethodResultCardMarks(row);
-          const smallerSize = smallerResultSizes.get(row.ordinal);
-          const cardNotes = [...(smallerSize ? [COPY.smallerResultSize(smallerSize.width, smallerSize.height)] : []), ...cardMarks.visible].join(' · ');
-          const extraCardDetails = [...cardMarks.overflow, ...cardMarks.details];
-          return <PreparedResultCard className={`${CARD} focus-ring scroll-mt-24`} data-project-method-result={row.documentRefId} data-project-method-result-state={row.state}
-            ordinal={row.ordinal} onVisible={onVisible}
-            data-project-method-keep-refusal={refusal ?? undefined} data-project-method-keep-checking={checking || undefined} key={row.ordinal} tabIndex={-1}>
-            <ProjectMethodComparison afterFallback={comparison === null ? COPY.previewUnavailable : COPY.loadingPreview}
-              onInspect={row.state === 'changed' ? opener => {
-                inspectorOpener.current = opener.closest<HTMLElement>('[data-project-method-result]');
-                setActiveInspectorOrdinal(row.ordinal);
-              } : undefined}
-              comparison={comparison ?? null} sectionView={sectionView} thumbnail={refs.get(row.documentRefId)?.thumbnail} title={title} />
-            {cardNotes ? <p className="text-[11px] text-secondary" data-project-method-card-notes="true">{cardNotes}</p> : null}
-            {extraCardDetails.length ? <details className="text-[11px] text-secondary" data-project-method-card-details="true">
-              <summary className="focus-ring w-fit cursor-pointer">{COPY.cardDetails}</summary>
-              <ul className="mt-1 grid gap-1 pl-3">
-                {extraCardDetails.map(detail => <li key={detail}>{detail}</li>)}
-              </ul>
-            </details> : null}
-            <div className="flex min-h-8 flex-wrap items-center gap-2">
-              {row.state === 'changed' && terminal && actions && !refusal && !staleLook
-                ? <button className={PRIMARY} disabled={busy || checking || checkingLookVersion} onClick={event => void keep([row.ordinal], 'card', event.currentTarget)} type="button">{COPY.keep}</button> : null}
-              {row.state === 'changed' && terminal
-                ? <button aria-pressed={held.has(row.ordinal)} className={TOGGLE} disabled={busy}
-                  onClick={() => toggleHold(row.ordinal)} type="button">{held.has(row.ordinal) ? REVIEW_COPY.held : REVIEW_COPY.hold}</button> : null}
-              {(refusal === 'keep-storage' || refusal === 'keep-check-unavailable') && actions
-                ? <button className={BUTTON} disabled={busy} onClick={() => {
-                  refreshHeadroom();
-                  checkCapacity(row.ordinal);
-                }} type="button">{COPY.checkAgain}</button> : null}
-              {row.state === 'kept' ? <>
-                <span className="text-[12px] font-medium text-primary">{COPY.kept}</span>
-                {terminal && actions ? <button className={BUTTON} disabled={busy} onClick={event => void undo(row.ordinal, event.currentTarget)} type="button">{COPY.undo}</button> : null}
-              </> : null}
-              {row.state === 'undone' ? <>
-                <span className="text-[12px] text-secondary">{COPY.undone}</span>
-                {!staleLook && (readyUndone.has(row.ordinal) || checkingUndone.has(row.ordinal)) ? <button className={BUTTON} disabled={busy || checkingLookVersion || checkingUndone.has(row.ordinal)} onClick={event => void keep([row.ordinal], 'card', event.currentTarget)} type="button">{COPY.keep}</button> : null}
-              </> : null}
-              {canApplyAgain
-                ? <button className={BUTTON} disabled={busy} onClick={() => onApplyAgain?.(row.documentRefId, row.undoneOperationId!)} type="button">{COPY.applyAgain}</button> : null}
-              {needsEditor ? openEditor(row) : null}
-              {quotaDetail ? <button className={BUTTON} disabled={busy} onClick={openProjectsForStorage} type="button">{OPEN_PROJECTS_FOR_STORAGE}</button> : null}
-            </div>
-            {redone && <p className="text-[12px] text-secondary" role="status">{COPY.redoneCanKeep}</p>}
-            {message && message !== COPY.kept && message !== COPY.undone && <p className="text-[12px] text-secondary" role="status">
-              {quotaDetail ?? message}
-            </p>}
-            {editorConflict ? <p className="text-[12px] text-secondary">{COPY.editorConflictNext}</p> : null}
-          </PreparedResultCard>;
+          const redone = readyUndone.has(row.ordinal) && undoneEditorStates.get(row.ordinal) === 'redone';
+          const pinned = Boolean(storedMessage || refusal || redone || operationPins?.has(row.ordinal));
+          return <ResultCardShell className={`${CARD} focus-ring scroll-mt-24`} data-project-method-result={row.documentRefId} data-project-method-result-state={row.state}
+            ordinal={row.ordinal} onVisible={onVisible} pinned={pinned} title={title}
+            data-project-method-keep-refusal={refusal ?? undefined} data-project-method-keep-checking={checking || undefined} key={row.ordinal}
+            renderBody={() => {
+              const comparison = previews.get(row.ordinal);
+              const canApplyAgain = Boolean(allowRerun && row.undoneOperationId && onApplyAgain && refs.has(row.documentRefId)
+                && (refusal === 'stale-source' || refusal === 'rekeep-fresh'));
+              const editorConflict = isProjectPhotoConflictMessage(storedMessage ?? null);
+              const message = editorConflict ? storedMessage : refusal === 'stale-source' && !canApplyAgain ? COPY.stalePhoto : refusal ? COPY.keepOutcome[refusal]
+                : storedMessage !== COPY.keepOutcome['rekeep-fresh'] && storedMessage !== COPY.keepOutcome['redone-undo-first'] ? storedMessage : undefined;
+              const estimate = keepChecks.get(row.ordinal);
+              const quotaDetail = messageForRow(messages, row, true)
+                ?? (refusal === 'keep-storage' && typeof estimate === 'number' && availableBytes != null && estimate > availableBytes
+                  ? storageFullMessage(STORAGE_FULL_OPERATION.keep, estimate, availableBytes) : undefined);
+              const needsEditor = refusal === 'keep-storage' || refusal === 'versions-full'
+                || message === COPY.keepOutcome['keep-storage'] || message === COPY.keepOutcome['versions-full']
+                || refusal === 'stale-source' || refusal === 'redone-undo-first' || refusal === 'rekeep-fresh' || redone || message === COPY.undoOutcome.edited
+                || message === COPY.undoOutcome['editor-check'] || message === COPY.undoOutcome['close-editor'] || editorConflict;
+              const cardMarks = formatMethodResultCardMarks(row);
+              const smallerSize = smallerResultSizes.get(row.ordinal);
+              const cardNotes = [...(smallerSize ? [COPY.smallerResultSize(smallerSize.width, smallerSize.height)] : []), ...cardMarks.visible].join(' · ');
+              const extraCardDetails = [...cardMarks.overflow, ...cardMarks.details];
+              return <>
+                <ResultCardComparison afterFallback={comparison === null ? COPY.previewUnavailable : COPY.loadingPreview}
+                  ordinal={row.ordinal} inspect={row.state === 'changed' ? inspect : undefined}
+                  comparison={comparison ?? null} sectionView={sectionView} thumbnail={refs.get(row.documentRefId)?.thumbnail} title={title} />
+                {cardNotes ? <p className="text-[11px] text-secondary" data-project-method-card-notes="true">{cardNotes}</p> : null}
+                {extraCardDetails.length ? <details className="text-[11px] text-secondary" data-project-method-card-details="true">
+                  <summary className="focus-ring w-fit cursor-pointer">{COPY.cardDetails}</summary>
+                  <ul className="mt-1 grid gap-1 pl-3">
+                    {extraCardDetails.map(detail => <li key={detail}>{detail}</li>)}
+                  </ul>
+                </details> : null}
+                <div className="flex min-h-8 flex-wrap items-center gap-2">
+                  {row.state === 'changed' && terminal && actions && !refusal && !staleLook
+                    ? <button className={PRIMARY} disabled={busy || checking || checkingLookVersion} onClick={event => void keep([row.ordinal], 'card', event.currentTarget)} type="button">{COPY.keep}</button> : null}
+                  {row.state === 'changed' && terminal
+                    ? <button aria-pressed={held.has(row.ordinal)} className={TOGGLE} disabled={busy}
+                      onClick={() => toggleHold(row.ordinal)} type="button">{held.has(row.ordinal) ? REVIEW_COPY.held : REVIEW_COPY.hold}</button> : null}
+                  {(refusal === 'keep-storage' || refusal === 'keep-check-unavailable') && actions
+                    ? <button className={BUTTON} disabled={busy} onClick={() => {
+                      refreshHeadroom();
+                      checkCapacity(row.ordinal);
+                    }} type="button">{COPY.checkAgain}</button> : null}
+                  {row.state === 'kept' ? <>
+                    <span className="text-[12px] font-medium text-primary">{COPY.kept}</span>
+                    {terminal && actions ? <button className={BUTTON} disabled={busy} onClick={event => void undo(row.ordinal, event.currentTarget)} type="button">{COPY.undo}</button> : null}
+                  </> : null}
+                  {row.state === 'undone' ? <>
+                    <span className="text-[12px] text-secondary">{COPY.undone}</span>
+                    {!staleLook && (readyUndone.has(row.ordinal) || checkingUndone.has(row.ordinal)) ? <button className={BUTTON} disabled={busy || checkingLookVersion || checkingUndone.has(row.ordinal)} onClick={event => void keep([row.ordinal], 'card', event.currentTarget)} type="button">{COPY.keep}</button> : null}
+                  </> : null}
+                  {canApplyAgain
+                    ? <button className={BUTTON} disabled={busy} onClick={() => onApplyAgain?.(row.documentRefId, row.undoneOperationId!)} type="button">{COPY.applyAgain}</button> : null}
+                  {needsEditor ? openEditor(row) : null}
+                  {quotaDetail ? <button className={BUTTON} disabled={busy} onClick={openProjectsForStorage} type="button">{OPEN_PROJECTS_FOR_STORAGE}</button> : null}
+                </div>
+                {redone && <p className="text-[12px] text-secondary" role="status">{COPY.redoneCanKeep}</p>}
+                {message && message !== COPY.kept && message !== COPY.undone && <p className="text-[12px] text-secondary" role="status">
+                  {quotaDetail ?? message}
+                </p>}
+                {editorConflict ? <p className="text-[12px] text-secondary">{COPY.editorConflictNext}</p> : null}
+              </>;
+            }} />;
         })}
       </ul>
     </section>;
