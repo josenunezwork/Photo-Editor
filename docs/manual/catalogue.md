@@ -5,10 +5,11 @@ staged output images, a listing manifest and an exception ledger. It runs unatte
 device, makes zero provider requests and spends zero provider money. It never follows listing URLs,
 scrapes links, downloads a model, changes an editor document, or publishes to a shop.
 
-The default release route starts with Prepare, runs Method with logo removal on the
-originals Prepare held, and reports the remaining holds for a person. Use `catalogue:fix` for a
-separately requested correction job. [ADR 0187](../adr/0187-catalogue-prepare-then-method.md)
-records the decision.
+The default release route starts with Prepare, runs Method with `logos: remove` on the
+originals Prepare held, and reports verified native logo fallbacks and remaining holds. Use
+`catalogue:fix` for a separately requested correction job.
+[ADR 0187](../adr/0187-catalogue-prepare-then-method.md) records the release route and
+[ADR 0191](../adr/0191-catalogue-method-removes-corner-logos.md) records the Method logo policy.
 
 Method removes recurring detached margin captions by default, including ordering and optional-part
 disclaimers, only when the existing plain-margin and product-clearance checks pass. It learns a
@@ -118,12 +119,13 @@ npm --silent run method -- run --method "$BATCH_WORK/remove-logo.look.json" \
 ```
 
 For a different presentation, use its approved settings with a remove-logo Look.
-`--catalogue-release` retries a structured unsafe-removal refusal once with the original photo
-and the keep policy. A verified logo is admitted only at native size, in the same corner and
-inset, with unchanged ink; otherwise the row is held as `logo-kept-not-native`. A photo with no
-verified mark uses the ordinary keep result. Explicit keep Looks retain their existing behaviour. The JSON list is limited to
-1 MB and contains paths relative to `--in`. Use regular original files. For larger sets, use
-disjoint source lists and separate Method output directories. See the [Saved Look CLI guide](saved-look-cli.md)
+`--catalogue-release` retries a qualifying logo refusal once with the original photo and the
+keep policy. A passing retry with a verified logo releases only at native size, in the same
+corner and inset, with unchanged ink. A verified logo that fails those checks is held as
+`logo-kept-not-native`. A passing retry with no verified mark uses the ordinary keep result.
+Explicit keep Looks retain their existing behaviour. The JSON list is limited to 1 MB and
+contains paths relative to `--in`. Use regular original files. For larger sets, use disjoint
+source lists and separate Method output directories. See the [Saved Look CLI guide](saved-look-cli.md)
 for model availability and how to reuse an existing brand-mark file when a subset is too small
 to learn shared marks.
 
@@ -134,14 +136,19 @@ to learn shared marks.
 - **Method releases.** Use the `written` rows in Method's `receipt.json`. Its `source` is relative
   to the same original folder as Prepare's `sourceImage`. Exit 2 is a partial run and retains the
   successful rows. Read stderr for exit 1 and treat the unfinished handoff as unresolved.
+- **Verified native logo fallbacks.** Flag written rows with `execution.catalogueLogo.status`
+  equal to `kept-unsafe`. Method's `exceptions.json` lists these as the advisory
+  “logo kept: removal unsafe.” Report them separately from clean removals and count them as
+  Method releases.
 - **Holds for review.** List each remaining photo and its listing and image IDs, with the reasons
   from Prepare's `exceptions.json` and, when attempted, Method's `exceptions.json`. Include
   Prepare errors and unapproved rows that did not enter Method. Record the manifest status
   when a row has no exception reason. Keep images awaiting review with their evidence.
 
 Count and charge each photo once, at the route that released it. Attribute stage measurements
-to the route that ran those stages. When scoring a kept logo, inspect the native mark and its
-inset under [ADR 0186](../adr/0186-catalogue-corner-vendor-logo-policy.md).
+to the route that ran those stages. Count safe logo removal at either stage as right. When
+scoring a kept logo, inspect its native size, corner, inset and unchanged ink under
+[ADR 0186](../adr/0186-catalogue-corner-vendor-logo-policy.md).
 
 ## Prepare from existing listings
 
