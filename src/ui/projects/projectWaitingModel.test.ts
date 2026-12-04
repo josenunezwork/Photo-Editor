@@ -1,9 +1,10 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { readProjectPhotoLookStates } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import { STALE_PROJECT_LOOK_MESSAGE } from '@/lib/automation/project/jobs/projectMethodStaleResult';
 import type { AutomationJobItem, AutomationJobRecord, AutomationJobStatus } from '@/lib/automation/project/jobs/types';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { PROJECT_CARD_COPY as COPY } from './projectCardCopy';
+import { PROJECT_RUN_STATUS_COPY } from './projectRunStatusCopy';
 import { EMPTY_PROJECT_PHOTO_QUERY, filterProjectPhotos } from './projectPhotoQueryModel';
 import {
   projectCullWaiting,
@@ -30,6 +31,22 @@ function rows(...states: ('changed' | 'kept' | 'undone' | 'skipped' | 'pending')
     methodKeep: state === 'kept' || state === 'undone' ? { state } : undefined,
   } as unknown as AutomationJobItem));
 }
+
+it('reads paused project status without loading the optional Review controls', async () => {
+  const loadReviewControls = vi.fn(() => { throw new Error('Review controls are not loaded'); });
+  vi.resetModules();
+  vi.doMock('@/ui/projects/project-methods-lazy/projectMethodRunControlCopy', loadReviewControls);
+  try {
+    const { projectMethodWaiting: readWaiting } = await import('./projectWaitingModel');
+    expect(readWaiting(application('paused'), rows('pending', 'pending', 'pending', 'pending', 'pending')))
+      .toEqual({ label: PROJECT_RUN_STATUS_COPY.paused, leftToProcess: 5,
+        destination: { kind: 'review', jobId: 'a', section: 'progress' } });
+    expect(loadReviewControls).not.toHaveBeenCalled();
+  } finally {
+    vi.doUnmock('@/ui/projects/project-methods-lazy/projectMethodRunControlCopy');
+    vi.resetModules();
+  }
+});
 
 it('prioritizes live progress, ready photos, a stop, and checks in that order', () => {
   const settled = rows('changed', 'kept', 'undone', 'skipped', 'pending');

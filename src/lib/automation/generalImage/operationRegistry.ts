@@ -1,10 +1,11 @@
 import { assessGeneralImageSkillEvidence, GENERAL_IMAGE_TRUSTED_SKILL_EVIDENCE } from './operationSkillCards';
-import { CREATIVE_ASSIGNMENT_CP2_FIELD_RANGES_V1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
+import { CREATIVE_ASSIGNMENT_CP2_FIELD_RANGES_V1 } from '@/lib/automation/core/modelOperationRanges';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import { MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
 import type { Size } from '@/lib/marketplace/types';
 import { generalImageFramePreviewSize } from './framing';
-import { generalImageUpscaleDimensions, generalImageUpscaleRefusal, UPSCALE_MODEL_SCALE } from './upscale';
+import { generalImageUpscaleDimensions, generalImageUpscaleRefusal } from './upscale';
+import { UPSCALE_MODEL_SCALE } from '@/lib/automation/core/upscaleLimits';
 import {
   GENERAL_IMAGE_REMOVAL_GRID, GENERAL_IMAGE_REMOVAL_MAX_MARKS, generalImageRemovalBoxesDisjoint, generalImageRemovalWindow,
 } from './operationRemoval';

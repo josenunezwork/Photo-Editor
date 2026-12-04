@@ -1,6 +1,6 @@
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import { arrowText, countNoun } from '@/lib/shell/copyFormat';
-import { PROJECT_METHOD_RUN_CONTROL_COPY } from '@/ui/projects/project-methods-lazy/projectMethodRunControlCopy';
+import { PROJECT_RUN_STATUS_COPY } from '@/ui/projects/projectRunStatusCopy';
 
 export const ACTIVITY_COPY = {
   title: 'Activity',
@@ -27,7 +27,7 @@ export const ACTIVITY_COPY = {
     counts?: Pick<NonNullable<AutomationJobRecord['batchSummary']>, 'completed' | 'total'>) => {
     const label = status === 'running' ? (lookName ? `Applying ${lookName}` : 'Applying recipe')
       : status === 'queued' ? (lookName ? `${lookName} is waiting` : 'Recipe waiting')
-        : status === 'paused' && lookName !== null ? PROJECT_METHOD_RUN_CONTROL_COPY.paused
+        : status === 'paused' && lookName !== null ? PROJECT_RUN_STATUS_COPY.paused
           : lookName ? `${lookName} stopped` : 'Recipe stopped';
     return counts ? `${label} · ${counts.completed} of ${counts.total}` : label;
   },

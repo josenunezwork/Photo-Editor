@@ -92,6 +92,18 @@ describe('local photo preparation after a kept choice', () => {
     changePhoto(); await settle(); view.unmount(); render(<GeneralImagePhotoWarmup {...props} />); await settle();
     expect(client.prewarmPhoto).toHaveBeenCalledTimes(1);
   });
+  it('forgets a disconnected pairing even while the warmup component is unmounted', async () => {
+    const props = fixture();
+    const setup = generalImageSessionSetup.get()!;
+    const view = render(<GeneralImagePhotoWarmup {...props} />);
+    await settle();
+    view.unmount();
+    generalImageSessionSetup.clear();
+    generalImageSessionSetup.set(setup);
+    render(<GeneralImagePhotoWarmup {...props} />);
+    await settle();
+    expect(client.prewarmPhoto).toHaveBeenCalledTimes(2);
+  });
   it('does not send a capture without a checked source identity', async () => {
     const props = fixture(); props.capture.mockResolvedValue({ asset, sourceKey: '', binding: { documentId: 'doc', revision: 0, generation: 1 } });
     render(<GeneralImagePhotoWarmup {...props} />); await settle(); expect(client.prewarmPhoto).not.toHaveBeenCalled();
