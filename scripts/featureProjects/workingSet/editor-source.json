@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "60f80171084d745f4707e394d39ddabd036afc83",
-  "editorRevision": "60f80171084d745f4707e394d39ddabd036afc83",
+  "qualifiedBase": "e3b16e51a24f69f2c3b2aced3faa87e1fad2d7b3",
+  "editorRevision": "e3b16e51a24f69f2c3b2aced3faa87e1fad2d7b3",
   "files": [
     {
       "path": "index.html",
@@ -3386,8 +3386,8 @@
     },
     {
       "path": "src/lib/automation/agent/agentHeadlessKit.ts",
-      "sha256": "5f8e2dfaaf3aca43737d0cf434e6f0f2fe923aeaf62431c0cd16567b904f163b",
-      "bytes": 11499
+      "sha256": "aaddfe50a441d5ecc82c6734ea9f8cf4073ab1ca44d2f1bd19437d2ac318a7d1",
+      "bytes": 11538
     },
     {
       "path": "src/lib/automation/agent/agentImageInspection.ts",
@@ -4911,8 +4911,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/catalogueSetSummary.ts",
-      "sha256": "680420a1d14ca77bfcfcc2842d4782cc18bebee7a9c57f516e80b560d3c7ee74",
-      "bytes": 22958
+      "sha256": "4e52887b8c4337405fd97bc9662eed0a43f1157c67b492341f5bbb2ca78af421",
+      "bytes": 22965
     },
     {
       "path": "src/lib/automation/generalImage/client.ts",
@@ -5746,7 +5746,7 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "2359eaf1a386daef2de2b324817751efcb5fdd10dfe36f030b8bccf9891be382",
+      "sha256": "213f6c206c8422cf39dc296e3b17899bcda2cdb260acdc491906e4d035536799",
       "bytes": 14577
     },
     {
@@ -5776,8 +5776,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalRunner.ts",
-      "sha256": "79b07a3b43e808eb0cc32979fc1d8adb4efbba0bd06962c6613421bf45219a32",
-      "bytes": 106579
+      "sha256": "b8c657c1aa882715dffb3e69a0afa2bbec9c4a7a2922bfe3d019a254637e3ba3",
+      "bytes": 109585
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalSam.ts",
