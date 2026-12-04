@@ -1088,6 +1088,17 @@ it.each(['missing', 'corrupt', 'fenced', 'invalid-transition'])('shows the %s co
   expect(requestJobControl).toHaveBeenCalledExactlyOnceWith('job', 'pause');
 });
 
+it('keeps Review reachable from Projects when the run paused before its first result', async () => {
+  const job = await capacityJob([]);
+  const paused = { ...job, status: 'paused', lease: null, outcome: null } as const;
+  const ledger = [0, 1, 2].map(ordinal => item(ordinal, 'pending', { startedAt: null, endedAt: null }));
+  expect(projectMethodWaiting(paused, ledger as AutomationJobItem[], undefined, project)).toEqual({
+    label: CONTROL_COPY.paused,
+    destination: { kind: 'review', jobId: 'job', section: 'progress' },
+    leftToProcess: 3,
+  });
+});
+
 it('reopens a paused run with waiting photos, no new-run actions, and Keep still available', async () => {
   const job = await capacityJob([0, 2]);
   items.value[1] = item(1, 'pending', { startedAt: null, endedAt: null });
