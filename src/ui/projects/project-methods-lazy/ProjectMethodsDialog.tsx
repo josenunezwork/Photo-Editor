@@ -1,3 +1,4 @@
+import type { ExportReviewedSelection } from './projectMethodGroupDecisions';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ProjectRoleMethods } from './ProjectRoleMethods';
 import { PROJECT_ROLE_METHOD_COPY as ROLE_COPY } from './projectRoleMethodCopy';
@@ -98,6 +99,7 @@ export interface ProjectMethodsDialogProps {
   readonly onLooksChanged?: () => void;
   readonly onOpenInAsk?: (documentRefId: string) => void;
   readonly onOpenInEditor?: (documentRefId: string, opener: HTMLButtonElement) => void;
+  readonly onExportReviewed?: ExportReviewedSelection;
   readonly onExportKept?: (photoIds: readonly string[], lookName: string, hasTransparency: boolean) => void;
   readonly onSelectPhotos?: (photoIds: readonly string[]) => void;
   /** Records the reviewed run so a remounted project page reopens it. */
@@ -277,7 +279,7 @@ function pickGroupSamples(ids: readonly string[]): readonly string[] {
 
 // ── 2. Looks dialog ────────────────────────────────────────
 
-export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobId = null, repeatGoal, reviewSection, newPhotos, staleLookId, targetPhotoIds, onLooksChanged, onOpenInAsk, onOpenInEditor, onExportKept, onSelectPhotos, onReviewJob, onClose }: ProjectMethodsDialogProps) {
+export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobId = null, repeatGoal, reviewSection, newPhotos, staleLookId, targetPhotoIds, onLooksChanged, onOpenInAsk, onOpenInEditor, onExportKept, onExportReviewed, onSelectPhotos, onReviewJob, onClose }: ProjectMethodsDialogProps) {
   const coordinator = useAutomationJobCoordinator();
   const [reproof, setReproof] = useState<NonNullable<Awaited<ReturnType<typeof prepareProjectLookReproof>>> | null>(null);
   const [importedLook, setImportedLook] = useState<(ImportedProjectLook & {
@@ -2137,7 +2139,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         <ProjectMethodReview actions={actions} footerHost={view === 'review' ? reviewFooterHost : null}
           initialSection={focusAfterRefId ? 'checks' : jobId === reviewJobId ? reviewSection : undefined}
           focusAfterRefId={focusAfterRefId}
-          jobId={jobId} key={reviewRevision} onDone={onClose} onExportKept={onExportKept} onOpenInAsk={onOpenInAsk} project={project}
+          jobId={jobId} key={reviewRevision} onDone={onClose} onExportKept={onExportKept} onExportReviewed={onExportReviewed} onOpenInAsk={onOpenInAsk} project={project}
           onOpenInEditor={onOpenInEditor ? (refId, opener) => {
             rememberProjectMethodReturn(project.id, { jobId, afterRefId: refId });
             onOpenInEditor(refId, opener);

@@ -52,7 +52,10 @@ import { PROJECT_METHOD_PROOF_SHEET_COPY as PROOF_SHEET_COPY } from './projectMe
 import { BUTTON, PRIMARY, TOGGLE } from './projectMethodsStyles';
 import { undoProjectMethodResults } from '@/lib/automation/project/jobs/projectMethodUndoAll';
 import { focusProjectMethodResultCard, ProjectMethodNeedCheckGroups } from './ProjectMethodNeedCheckGroups';
-import type { ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
+import { useProjectMethodGroupDecisions, type ExportReviewedSelection } from './projectMethodGroupDecisions';
+import { PROJECT_METHOD_GROUP_DECISION_COPY as GROUP_DECISION_COPY } from './projectMethodGroupDecisionCopy';
+import { splitNeedCheckDecisions, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
+import { useLibraryStore } from '@/state/libraryStore';
 import { ProjectMethodUndoAllDialog, type ProjectMethodUndoAllPhase } from './ProjectMethodUndoAll';
 import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
 import { loadHolds, pruneHolds, setHold } from './projectMethodReviewHolds';
@@ -82,6 +85,7 @@ interface ProjectMethodReviewProps {
   readonly onApplyUpdatedLook?: () => void;
   readonly onTurnOffStep?: (capabilityId: string, stepName: string) => void;
   readonly turningOffCapabilityId?: string | null;
+  readonly onExportReviewed?: ExportReviewedSelection;
   readonly onExportKept?: (photoIds: readonly string[], lookName: string, hasTransparency: boolean) => void;
   readonly onTryGroupAgain?: (photoIds: readonly string[]) => void;
   readonly onSelectInProject?: (photoIds: readonly string[]) => void;
@@ -151,11 +155,12 @@ function stepReadyCard(event: KeyboardEvent<HTMLUListElement>) {
   focusProjectMethodResultCard(next);
 }
 
-function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusAfterRefId, onDone, onOpenInAsk, onOpenInEditor, onChangeSettings, onApplyAgain, onRetryChangedPhoto, onRetryStaleLook, onApplyUpdatedLook, onTurnOffStep, turningOffCapabilityId, onExportKept, onTryGroupAgain, onSelectInProject, savedMethod, onLookSaved, staleLookUnavailable, onTeachStep }: ProjectMethodReviewProps) {
+function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusAfterRefId, onDone, onOpenInAsk, onOpenInEditor, onChangeSettings, onApplyAgain, onRetryChangedPhoto, onRetryStaleLook, onApplyUpdatedLook, onTurnOffStep, turningOffCapabilityId, onExportKept, onExportReviewed, onTryGroupAgain, onSelectInProject, savedMethod, onLookSaved, staleLookUnavailable, onTeachStep }: ProjectMethodReviewProps) {
   const connected = useSyncExternalStore(generalImageConnection.subscribe, engineConnected);
   const job = useAutomationJobsStore(state => state.jobs.find(item => item.id === jobId) ?? null);
   const scope = job?.plan.projectMethod;
   const targets = scope?.targets;
+  const groupDecisions = useProjectMethodGroupDecisions(project, jobId);
   const [activeInspectorOrdinal, setActiveInspectorOrdinal] = useState<number | null>(null);
   const inspectorOpener = useRef<HTMLElement | null>(null);
   const [rawRows, setRows] = useState<readonly ProjectMethodResultRow[]>([]);
@@ -1003,8 +1008,27 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const refs = new Map(project.documents.map(ref => [ref.id, ref]));
   const remaining = rows.filter(row => !isPrepared(row) && !row.staleLook);
   const unfinished = remaining.filter(row => projectMethodReviewItemUnfinished(row.state));
-  const checks = terminal && !paused && !stopped && !blockedByStaleLook ? remaining
+  const allChecks = terminal && !paused && !stopped && !blockedByStaleLook ? remaining
     : remaining.filter(row => !projectMethodReviewItemUnfinished(row.state));
+  const deliveryTerminal = job?.status === 'succeeded' || job?.status === 'failed' || job?.status === 'cancelled';
+  const partition = splitNeedCheckDecisions(allChecks, groupDecisions.read, { project, scope, terminal: deliveryTerminal && terminal });
+  const checks = partition.unresolved;
+  const resolvedCount = partition.original.length + partition.omit.length;
+  const originalIds = [...new Set(partition.original.map(({ row }) => row.documentRefId))];
+  const readCurrentChecks = async () => {
+    if (!job || !scope) return () => null;
+    const { items, corruptCount } = await automationJobsDatabase.listItems(jobId);
+    if (corruptCount) throw new Error('Unreadable review rows');
+    const freshRows = await projectMethodRowsFromItems(items, { finishedTargets: scope.targets });
+    return () => {
+      const freshJob = useAutomationJobsStore.getState().jobs.find(item => item.id === jobId);
+      const freshProject = useLibraryStore.getState().projects.find(item => item.id === project.id);
+      if (!freshJob || freshJob.plan !== job.plan || freshJob.fencingEpoch !== job.fencingEpoch
+        || freshJob.status !== job.status || projectMethodReviewIsLive(freshJob)
+        || !freshProject || freshProject.createdAt !== project.createdAt) return null;
+      return { rows: freshRows, project: freshProject, scope };
+    };
+  };
   const leftToProcess = stopped ? unfinished.filter(row => refs.has(row.documentRefId)).length : 0;
   const checkOrdinals = keepSummary ? new Set(checks.filter(row => row.state === 'needs-check').map(row => row.ordinal)) : null;
   const movedToChecks = keepSummary?.notKept.filter(({ ordinal, outcome }) =>
@@ -1201,9 +1225,10 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       {runStatus ? <p className="focus-ring rounded text-[12px] text-secondary" ref={bindRunStatus} role="status" tabIndex={-1}>{runStatus}</p> : null}
     </div>
     {/* Pull flush into DIALOG_BODY_CLASS's top p-4 padding without negative x-margins that widen the scroll grid. */}
-    {(prepared.length > 0 || checks.length > 0) && !activeShowOnly ? <nav aria-label={REVIEW_COPY.navigation} className="sticky -top-4 z-10 flex flex-wrap gap-2 border-b border-border bg-panel py-2" data-project-method-review-navigation="true">
+    {(prepared.length > 0 || checks.length > 0 || resolvedCount > 0) && !activeShowOnly ? <nav aria-label={REVIEW_COPY.navigation} className="sticky -top-4 z-10 flex flex-wrap gap-2 border-b border-border bg-panel py-2" data-project-method-review-navigation="true">
       {readySection.count > 0 ? sectionLink(readySection.id, readySection.label) : null}
       {checks.length > 0 ? sectionLink('method-review-checks', REVIEW_COPY.checks(checks.length)) : null}
+      {resolvedCount > 0 ? sectionLink('method-review-resolved', GROUP_DECISION_COPY.goToResolved) : null}
       {otherSections.filter(section => section.count > 0).map(section => sectionLink(section.id, section.label))}
     </nav> : null}
     {profile ? <div className="flex flex-wrap items-center gap-2 text-[12px] text-secondary">
@@ -1278,11 +1303,14 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
             ? <button className={BUTTON} onClick={() => setShowOnly({ kind: 'undo-left-kept', ordinals: undoAllSummary.leftKept })} type="button">{COPY.undoAllShowThose}</button> : null}
       </div> : null}
     {renderPreparedSection(readySection)}
-    {checks.length && !activeShowOnly ? <section aria-labelledby="method-review-checks" className="grid gap-2">
-      <h4 className="scroll-mt-16 text-[13px] font-semibold text-primary" id="method-review-checks" ref={initialSection === 'checks' ? setSectionTarget : undefined} tabIndex={-1}>{COPY.checksSection(checks.length)}</h4>
+    {allChecks.length && !activeShowOnly ? <section aria-labelledby="method-review-checks" className="grid gap-2">
+      <h4 className="scroll-mt-16 text-[13px] font-semibold text-primary" id="method-review-checks" ref={initialSection === 'checks' ? setSectionTarget : undefined} tabIndex={-1}>
+        {checks.length > 0 ? COPY.checksSection(checks.length) : GROUP_DECISION_COPY.decisionsSection}
+      </h4>
       <ProjectMethodNeedCheckGroups
         busy={busy}
         connected={connected}
+        delivery={{ ...groupDecisions, scope, partition, readCurrent: readCurrentChecks }}
         enabledCapabilityIds={enabledLatestCapabilityIds}
         jobId={jobId}
         lookDefinition={lookDefinition}
@@ -1307,7 +1335,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         onTurnOffStep={onTurnOffStep}
         parameters={proofParameters}
         project={project}
-        rows={checks}
+        resolvedId="method-review-resolved"
+        rows={allChecks}
         scanMarginMarks={scanReviewMarginMarks}
         terminal={terminal}
         turningOffCapabilityId={turningOffCapabilityId}
@@ -1390,6 +1419,11 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
           onClick={showKeepResult} type="button">{singleKeepFailure ? COPY.showSingleKeepResult : COPY.showBulkKeepResult}</button> : null}
         {terminal && keptIds.length > 0 && onExportKept ? <button className={BUTTON} disabled={busy}
           onClick={() => onExportKept(keptIds, lookName, hasTransparency)} type="button">{COPY.exportKept}</button> : null}
+        {terminal && deliveryTerminal && lookName && onExportReviewed && (keptIds.length > 0 || originalIds.length > 0)
+          ? <button className={BUTTON} disabled={busy} type="button"
+            onClick={() => onExportReviewed([...new Set(keptIds)], originalIds, lookName, hasTransparency)}>
+            {GROUP_DECISION_COPY.exportReviewed}
+          </button> : null}
         {terminal && (kept > 0 || changed.length > 0) ? <button className={BUTTON} data-project-method-proof-sheet="true" disabled={busy}
           onClick={() => setProofSheetOpen(true)} type="button">{PROOF_SHEET_COPY.launch}</button> : null}
         {terminal && actions && keptOrdinals.length > 0 ? (

@@ -7,6 +7,7 @@ import { readProjectMethodCoverage } from '@/lib/automation/project/jobs/project
 import { PROJECT_METHOD_JOB_KIND } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { projectMethodWaiting } from '@/ui/projects/projectWaitingModel';
 import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
+import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
 import { BUTTON, PRIMARY } from './projectMethodsStyles';
 import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/project/jobs/types';
@@ -21,6 +22,8 @@ import * as snapshots from '@/lib/library/projectDocuments';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from './projectMethodHandBuilt';
 import { PROJECT_METHODS_COPY as COPY, PROJECT_METHOD_MARK_REASONS, PROJECT_METHOD_NEED_CHECK_GROUPS } from './projectMethodsCopy';
 import { PROJECT_METHOD_RUN_CONTROL_COPY as CONTROL_COPY } from './projectMethodRunControlCopy';
+import { createProjectMethodGroupDecisions, captureGroupDecision } from './projectMethodGroupDecisions';
+import { PROJECT_METHOD_GROUP_DECISION_COPY as GROUP_COPY } from './projectMethodGroupDecisionCopy';
 import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
 import { PROJECT_METHOD_TEACH_STEP_COPY as TEACH_COPY } from './projectMethodTeachStepCopy';
 
@@ -2053,4 +2056,48 @@ it('keeps inspection out of Kept, Undone, and needs-check cards', async () => {
   await screen.findByRole('heading', { name: 'Photo d' });
   expect(screen.getAllByRole('button', { name: INSPECT.inspect })).toHaveLength(1);
   for (const id of ['b', 'c', 'd']) expect(photoCard(id).queryByRole('button', { name: INSPECT.inspect })).toBeNull();
+});
+
+
+it('keeps Resolved mounted with no active checks and exports kept and original IDs separately', async () => {
+  const libraryBefore = useLibraryStore.getState().projects;
+  const version = await sampleTestVersion();
+  const heads = project.documents.map(ref => ({
+    headTileDocumentId: 't-' + ref.id, revisionAtAdd: null, versionCount: 0,
+  }));
+  const job = { ...completedJob('job'), plan: { projectMethod: {
+    projectCreatedAt: project.createdAt, versionJson: JSON.stringify(version),
+    targets: project.documents.map((ref, ordinal) => ({ documentRefId: ref.id, ...heads[ordinal] })),
+  } } } as unknown as AutomationJobRecord;
+  items.value = [
+    item(0, 'succeeded', { methodResult: {}, methodKeep: { state: 'kept' } }),
+    item(1, 'skipped'),
+    item(2, 'skipped'),
+  ];
+  useLibraryStore.setState({ projects: [project] });
+  useAutomationJobsStore.setState({ jobs: [job] });
+  const store = createProjectMethodGroupDecisions(project);
+  const originalDecision = captureGroupDecision('job', 'other-check', 'original', [
+    { ordinal: 1, documentRefId: 'b', recordedHead: heads[1]! },
+  ]);
+  const omitDecision = captureGroupDecision('job', 'other-check', 'omit', [
+    { ordinal: 2, documentRefId: 'c', recordedHead: heads[2]! },
+  ]);
+  try {
+    expect(store.setGroupDecision(originalDecision)).toEqual({ ok: true });
+    expect(store.setGroupDecision(omitDecision)).toEqual({ ok: true });
+    const onExportReviewed = vi.fn();
+    const footer = renderReview({ onExportReviewed });
+    await screen.findByText(GROUP_COPY.resolved(2));
+    expect(screen.getByRole('heading', { name: GROUP_COPY.decisionsSection })).toBeTruthy();
+    fireEvent.click(screen.getByRole('link', { name: GROUP_COPY.goToResolved }));
+    expect(document.activeElement).toBe(screen.getByText(GROUP_COPY.resolved(2)));
+    fireEvent.click(footer.getByRole('button', { name: GROUP_COPY.exportReviewed }));
+    expect(onExportReviewed).toHaveBeenCalledExactlyOnceWith(['a'], ['b'], version.definition.name, expect.any(Boolean));
+    expect(ports.publish).not.toHaveBeenCalled();
+  } finally {
+    const read = store.load('job');
+    if (read.ok) store.undo({ jobId: 'job', entries: [...read.records.values()] });
+    useLibraryStore.setState({ projects: libraryBefore });
+  }
 });
