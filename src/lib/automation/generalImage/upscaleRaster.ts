@@ -4,7 +4,8 @@ import type { GeneralImageRetainedFrame } from './framing';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels, yieldPixelSlice } from './pixels';
 import { SourceUnavailableError } from './sources/types';
 import type { GeneralImagePixels } from './types';
-import { GENERAL_IMAGE_UPSCALE_COPY, UPSCALE_MODEL_SCALE, generalImageUpscaleRefusal } from './upscale';
+import { GENERAL_IMAGE_UPSCALE_COPY, generalImageUpscaleRefusal } from './upscale';
+import { UPSCALE_MODEL_SCALE } from './upscaleLimits';
 import { downsampleWholePhotoRgba } from './wholePhotoScale';
 
 export const UPSCALE_TILE_SIZE = 160;

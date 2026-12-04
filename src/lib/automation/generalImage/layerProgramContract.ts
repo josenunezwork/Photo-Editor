@@ -59,7 +59,7 @@ import {
   reviewDefectArraySchema,
   type ReviewModelFinding,
 } from './reviewContract';
-import { UPSCALE_MODEL_SCALE } from './upscale';
+import { UPSCALE_MODEL_SCALE } from './upscaleLimits';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Wire constants, parameter rules, and types — Limits, op bounds, and wire payloads for LayerProgram turns.
