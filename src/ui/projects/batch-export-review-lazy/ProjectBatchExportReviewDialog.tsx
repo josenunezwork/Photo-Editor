@@ -91,6 +91,7 @@ export interface ConfirmedBatchExportReview {
 
 export interface BatchExportReviewRequest {
   readonly documents: readonly LibraryDocumentRef[];
+  readonly namingUniverse?: readonly LibraryDocumentRef[];
   readonly scope: string;
   readonly lookStates: ReadonlyMap<string, ProjectPhotoLookState>;
   readonly lookStatus?: ProjectPhotoLookStatus;
@@ -114,6 +115,7 @@ export function ProjectBatchExportReviewDialog({
   open,
   projectName,
   documents,
+  namingUniverse,
   scope,
   lookStates,
   lookStatus = 'ready',
@@ -229,8 +231,8 @@ export function ProjectBatchExportReviewDialog({
   }, [open]);
 
   const previewNames = useMemo(
-    () => planConfiguredBatchExportNames(activeDocuments, projectName, normalizeBatchExportSettings(draft), resume),
-    [activeDocuments, draft, projectName, resume],
+    () => planConfiguredBatchExportNames(activeDocuments, projectName, normalizeBatchExportSettings(draft), resume, namingUniverse),
+    [activeDocuments, draft, projectName, resume, namingUniverse],
   );
   const usesSkuNaming = draft.namingPattern === 'sku';
   const showSkuCoverage = usesSkuNaming || draft.includeExportListCsv === true;

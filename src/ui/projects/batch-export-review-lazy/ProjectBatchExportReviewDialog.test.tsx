@@ -552,6 +552,63 @@ describe('ProjectBatchExportReviewDialog', () => {
     }));
   });
 
+  it('confirms only three included photos with names projected from fifteen catalogue photos', async () => {
+    const user = userEvent.setup();
+    const onConfirm = vi.fn();
+    const skuDocs = ['041', '042'].flatMap(code => Array.from({ length: 7 }, (_, index) => ({
+      ...docs[0]!,
+      id: `${code}-${index + 1}`,
+      title: `photo-${code}-${index + 1}.jpg`,
+      product: { sku: `SKU-${code}`, imagePosition: index + 1 },
+    })));
+    const unmatched = { ...docs[1]!, id: 'unmatched', title: 'unmatched.jpg' };
+    const documents = [skuDocs[6]!, skuDocs[13]!, unmatched];
+    const naming = { namingUniverse: [...skuDocs, unmatched] };
+
+    render(
+      <ProjectBatchExportReviewDialog
+        {...reviewScope} {...naming} documents={documents} onCancel={vi.fn()} onConfirm={onConfirm}
+        initialSettings={{ ...DEFAULT_BATCH_EXPORT_SETTINGS, namingPattern: 'sku' }}
+        open projectName="Catalogue"
+      />,
+      { wrapper: TooltipPrimitive.Provider },
+    );
+
+    expect(screen.getByText(COPY.skuCoverage(2, 1))).toBeTruthy();
+    expect(screen.getByText(COPY.previewMore('SKU-041_7.jpg', 2))).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: COPY.zip(3) }));
+    expect(onConfirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      documents,
+      destination: { kind: 'zip' },
+      names: documents.map(({ id, title }, index) => ({
+        id, title, fileName: ['SKU-041_7.jpg', 'SKU-042_7.jpg', 'unmatched.jpg'][index],
+      })),
+    }));
+  });
+
+  it('recomputes names for a changed universe without broadening the scope', async () => {
+    const user = userEvent.setup();
+    const onConfirm = vi.fn();
+    const door = { ...docs[0]!, id: 'door', title: 'door.jpg' };
+    const documents = [door, ...docs];
+    const props = { ...reviewScope, documents, onCancel: vi.fn(), onConfirm, open: true, projectName: 'Catalogue' };
+    const before = { namingUniverse: [{ ...door, id: 'other-door' }, ...documents] };
+    const after = { namingUniverse: [{ ...door, id: 'another-door' }, ...before.namingUniverse] };
+    const view = render(<ProjectBatchExportReviewDialog {...props} {...before} />, { wrapper: TooltipPrimitive.Provider });
+
+    view.rerender(<ProjectBatchExportReviewDialog {...props} {...after} />);
+    expect(screen.getByText(COPY.previewMore('door (3).jpg', 2))).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: COPY.zip(3) }));
+    expect(onConfirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      documents,
+      names: [
+        { id: door.id, title: door.title, fileName: 'door (3).jpg' },
+        { id: docs[0]!.id, title: docs[0]!.title, fileName: 'shoe-front.jpg' },
+        { id: docs[1]!.id, title: docs[1]!.title, fileName: 'bottle.jpg' },
+      ],
+    }));
+  });
+
   it('reports zero matches when SKU naming is on and ignores whitespace-only product codes', async () => {
     const user = userEvent.setup();
     const photos = [...docs, { ...docs[0]!, id: 'c', product: { sku: ' ', handle: '  ' } }];
