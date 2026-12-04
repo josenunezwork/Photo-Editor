@@ -427,6 +427,12 @@ export function ProjectHub(props: ProjectHubProps) {
         `[data-project-detail="${escapedProjectId}"] [data-project-detail-back]`,
       );
       if (back) {
+        // The grouped grid can finish its search reveal before this frame. Keep that destination's focus.
+        const focused = document.activeElement;
+        if (result.kind === 'document'
+          && focused?.getAttribute('data-project-photo-target') === result.refId
+          && focused.closest('[data-project-families-grid]')
+          && focused.closest('[data-project-detail]') === back.closest('[data-project-detail]')) return;
         back.focus({ preventScroll: true });
         return;
       }
