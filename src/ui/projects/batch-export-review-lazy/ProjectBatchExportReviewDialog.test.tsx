@@ -11,11 +11,13 @@ import {
   lookBatchExportSettings,
   planConfiguredBatchExportNames,
   readRememberedBatchExportSettings,
+  writeRememberedBatchExportSettings,
 } from '@/lib/library/batchExportSettings';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 
 import { PROJECT_BATCH_EXPORT_COPY as PROJECT_COPY } from '@/ui/projects/projectBatchExportCopy';
 
+import * as auditCsv from './batchExportAudit';
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 import { ProjectBatchExportReviewDialog } from './ProjectBatchExportReviewDialog';
 
@@ -29,6 +31,10 @@ async function chooseSelectOption(
 }
 
 const reviewScope = { scope: PROJECT_COPY.photoScopes.selected, lookStates: new Map() };
+const listCheckbox = () => screen.getByRole<HTMLInputElement>('checkbox', {
+  name: name => name.startsWith(COPY.includeExportListLabel),
+});
+const auditCheckbox = () => screen.getByRole<HTMLInputElement>('checkbox', { name: COPY.includeExportAuditLabel });
 const originalHandle = { kind: 'file', name: 'shoe-front.png' } as FileSystemFileHandle;
 const docs: LibraryDocumentRef[] = [
   {
@@ -53,6 +59,28 @@ const docs: LibraryDocumentRef[] = [
   },
 ];
 
+const ordinaryLookExportPreferences = {
+  ...DEFAULT_BATCH_EXPORT_SETTINGS,
+  longEdgePreset: '2048',
+  customLongEdgePx: 1536,
+  quality: 70,
+  namingPattern: 'sku',
+  background: 'black',
+  sourceChoice: 'originals',
+  includeExportListCsv: true,
+} as const;
+
+function catalogueSubset() {
+  const skuDocs = ['041', '042'].flatMap(code => Array.from({ length: 7 }, (_, index) => ({
+    ...docs[0]!,
+    id: `${code}-${index + 1}`,
+    title: `photo-${code}-${index + 1}.jpg`,
+    product: { sku: `SKU-${code}`, imagePosition: index + 1 },
+  })));
+  const unmatched = { ...docs[1]!, id: 'unmatched', title: 'unmatched.jpg' };
+  return { documents: [skuDocs[6]!, skuDocs[13]!, unmatched], namingUniverse: [...skuDocs, unmatched] };
+}
+
 beforeEach(() => {
   window.localStorage.removeItem(BATCH_EXPORT_SETTINGS_STORAGE_KEY);
   Element.prototype.hasPointerCapture ??= () => false;
@@ -67,6 +95,84 @@ afterEach(() => {
 });
 
 describe('ProjectBatchExportReviewDialog', () => {
+  it('starts audit unchecked with a remembered list and confirms the all-scope audit snapshot', async () => {
+    writeRememberedBatchExportSettings({ ...DEFAULT_BATCH_EXPORT_SETTINGS, includeExportListCsv: true });
+    const user = userEvent.setup();
+    const onConfirm = vi.fn();
+    const photos = Array.from({ length: 301 }, (_, index) => ({
+      ...docs[0]!, id: String(index), title: `Photo ${index}`, product: { sku: `SKU-${index}` },
+    }));
+    const selected = photos.slice(0, 3);
+    const lookStates = new Map(selected.map(photo => [photo.id, 'kept'] as const));
+    const build = vi.spyOn(auditCsv, 'buildExportAuditCsv');
+    try {
+      render(<ProjectBatchExportReviewDialog
+        documents={photos} scope={PROJECT_COPY.photoScopes.all} lookStates={lookStates} lookStatus="ready"
+        scopeOptions={[{ id: 'all', documents: photos }, { id: 'selected', documents: selected }]}
+        onCancel={vi.fn()} onConfirm={onConfirm} open projectName="Catalogue"
+      />, { wrapper: TooltipPrimitive.Provider });
+
+      expect(listCheckbox().checked).toBe(true);
+      expect(auditCheckbox().checked).toBe(false);
+      expect(document.getElementById(auditCheckbox().getAttribute('aria-describedby')!)?.textContent)
+        .toBe(COPY.includeExportAuditHelp);
+      await chooseSelectOption(user, COPY.scopeLabel, COPY.scopeOption(PROJECT_COPY.photoScopes.selected, 3));
+      auditCheckbox().focus();
+      await user.keyboard(' ');
+      expect(auditCheckbox().checked).toBe(true);
+      expect(listCheckbox().checked).toBe(true);
+      const beforeConfirm = Date.now();
+      await user.click(screen.getByRole('button', { name: COPY.zip(3) }));
+      expect(onConfirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        documents: selected,
+        names: planConfiguredBatchExportNames(selected, 'Catalogue', DEFAULT_BATCH_EXPORT_SETTINGS),
+        settings: expect.objectContaining({ includeExportListCsv: true, includeExportAuditCsv: true }),
+        auditContext: {
+          universe: photos.map(({ id, title, product }) => ({ id, title, product })),
+          selectedIds: new Set(selected.map(photo => photo.id)),
+          lookStates,
+          lookStatus: 'ready',
+          scope: PROJECT_COPY.photoScopes.selected,
+          capturedAt: expect.any(Number),
+        },
+      }));
+      const snapshot = onConfirm.mock.calls[0]?.[0].auditContext;
+      expect(snapshot.capturedAt).toBeGreaterThanOrEqual(beforeConfirm);
+      expect(snapshot.lookStates).not.toBe(lookStates);
+      expect(snapshot.universe[0].product).not.toBe(photos[0]!.product);
+      expect(build).not.toHaveBeenCalled();
+    } finally {
+      build.mockRestore();
+    }
+  });
+
+  it.each([undefined, 'loading', 'unavailable'] as const)(
+    'uses supplied documents and preserves raw %s Look status',
+    async lookStatus => {
+      const subset = catalogueSubset();
+      const lookStates = new Map([['041-7', 'kept']] as const);
+      const onConfirm = vi.fn();
+      const user = userEvent.setup();
+      render(<ProjectBatchExportReviewDialog
+        {...reviewScope} {...subset} lookName="Catalogue Look" initialSettings={lookBatchExportSettings(false)}
+        lookStatus={lookStatus} lookStates={lookStates}
+        onCancel={vi.fn()} onConfirm={onConfirm} open projectName="Catalogue"
+      />, { wrapper: TooltipPrimitive.Provider });
+
+      await user.click(auditCheckbox());
+      expect(listCheckbox().checked).toBe(false);
+      await user.click(screen.getByRole('button', { name: COPY.zip(3) }));
+      expect(onConfirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        settings: expect.objectContaining({ includeExportAuditCsv: true }),
+        auditContext: expect.objectContaining({
+          universe: subset.documents.map(({ id, title, product }) => ({ id, title, product })),
+          lookStates, lookStatus,
+        }),
+      }));
+      expect(readRememberedBatchExportSettings()).toEqual(DEFAULT_BATCH_EXPORT_SETTINGS);
+    },
+  );
+
   it.each(['all', 'shown', 'stopped-before-first-photo'] as const)('requires a scope choice when a review has nothing finished (%s)', async first => {
     const user = userEvent.setup();
     const photos = [...docs, { ...docs[0]!, id: 'c', title: 'third.jpg' }];
@@ -441,8 +547,10 @@ describe('ProjectBatchExportReviewDialog', () => {
     let finishPicking: (value: typeof directory) => void;
     vi.stubGlobal('showDirectoryPicker', () => new Promise(resolve => { finishPicking = resolve; }));
     const onConfirm = vi.fn();
+    const lookStates = new Map();
     const settings = {
       ...reviewScope,
+      lookStates,
       documents: photos,
       onCancel: vi.fn(),
       onConfirm,
@@ -451,13 +559,20 @@ describe('ProjectBatchExportReviewDialog', () => {
       scopeOptions: [{ id: 'all', documents: photos }, { id: 'edited-kept', documents: [docs[0]!] }] as const,
     };
     const { rerender } = render(<ProjectBatchExportReviewDialog {...settings} />, { wrapper: TooltipPrimitive.Provider });
-    await userEvent.setup().click(screen.getByRole('button', { name: COPY.saveToFolder(3) }));
-    rerender(<ProjectBatchExportReviewDialog {...settings} lookStates={new Map([['a', 'kept'], ['b', 'ready']])} />);
+    const user = userEvent.setup();
+    await user.click(auditCheckbox());
+    await user.click(screen.getByRole('button', { name: COPY.saveToFolder(3) }));
+    lookStates.set('a', 'kept');
+    rerender(<ProjectBatchExportReviewDialog {...settings} lookStatus="ready" lookStates={new Map([['a', 'kept'], ['b', 'ready']])} />);
     expect(screen.getByRole<HTMLButtonElement>('button', { name: COPY.saveToFolder(3) }).disabled).toBe(true);
     finishPicking!(directory);
     await waitFor(() => expect(onConfirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       documents: photos,
       destination: { kind: 'folder', directory },
+      auditContext: expect.objectContaining({
+        lookStates: new Map(), lookStatus: undefined, selectedIds: new Set(['a', 'b', 'c']),
+        scope: PROJECT_COPY.photoScopes.all,
+      }),
     })));
   });
 
@@ -555,19 +670,11 @@ describe('ProjectBatchExportReviewDialog', () => {
   it('confirms only three included photos with names projected from fifteen catalogue photos', async () => {
     const user = userEvent.setup();
     const onConfirm = vi.fn();
-    const skuDocs = ['041', '042'].flatMap(code => Array.from({ length: 7 }, (_, index) => ({
-      ...docs[0]!,
-      id: `${code}-${index + 1}`,
-      title: `photo-${code}-${index + 1}.jpg`,
-      product: { sku: `SKU-${code}`, imagePosition: index + 1 },
-    })));
-    const unmatched = { ...docs[1]!, id: 'unmatched', title: 'unmatched.jpg' };
-    const documents = [skuDocs[6]!, skuDocs[13]!, unmatched];
-    const naming = { namingUniverse: [...skuDocs, unmatched] };
+    const { documents, namingUniverse } = catalogueSubset();
 
     render(
       <ProjectBatchExportReviewDialog
-        {...reviewScope} {...naming} documents={documents} onCancel={vi.fn()} onConfirm={onConfirm}
+        {...reviewScope} documents={documents} namingUniverse={namingUniverse} onCancel={vi.fn()} onConfirm={onConfirm}
         initialSettings={{ ...DEFAULT_BATCH_EXPORT_SETTINGS, namingPattern: 'sku' }}
         open projectName="Catalogue"
       />,
@@ -633,7 +740,7 @@ describe('ProjectBatchExportReviewDialog', () => {
       scopeOptions={[{ id: 'all', documents: photos }, { id: 'selected', documents: matched }]}
     />, { wrapper: TooltipPrimitive.Provider });
 
-    const csv = screen.getByRole('checkbox');
+    const csv = listCheckbox();
     const csvCoverage = COPY.csvSkuCoverage(2, 1);
     const namingCoverage = COPY.skuCoverage(2, 1);
     expect(screen.queryByText(csvCoverage)).toBeNull();
@@ -730,6 +837,161 @@ describe('ProjectBatchExportReviewDialog', () => {
       scope,
       settings: { ...DEFAULT_BATCH_EXPORT_SETTINGS, format: 'jpeg', longEdgePreset: 'full', sourceChoice: 'edited' },
     }));
+  });
+
+  it('shows remembered SKU and CSV for a Look but preserves ordinary JPEG and 2048 after confirmation', async () => {
+    writeRememberedBatchExportSettings(ordinaryLookExportPreferences);
+    const subset = catalogueSubset();
+    const onConfirm = vi.fn();
+    const lookName = 'White Catalogue';
+    const scope = PROJECT_COPY.lookScope(lookName);
+    const { unmount } = render(<ProjectBatchExportReviewDialog
+      {...reviewScope} {...subset} scope={scope} initialSettings={lookBatchExportSettings(false)}
+      lookName={lookName} onCancel={vi.fn()} onConfirm={onConfirm} open projectName="Catalogue"
+    />, { wrapper: TooltipPrimitive.Provider });
+
+    expect(screen.getByRole('combobox', { name: COPY.namingLabel }).textContent).toContain(COPY.namingPatterns.sku);
+    expect(listCheckbox().checked).toBe(true);
+    expect(screen.getByRole('combobox', { name: COPY.longEdgeLabel }).textContent).toContain(COPY.longEdgePresets.full);
+    expect(screen.queryByRole('combobox', { name: COPY.sourceLabel })).toBeNull();
+    await userEvent.setup().click(screen.getByRole('button', { name: COPY.zip(3) }));
+    expect(onConfirm).toHaveBeenCalledExactlyOnceWith({
+      scope,
+      documents: subset.documents,
+      destination: { kind: 'zip' },
+      names: [
+        { id: '041-7', title: 'photo-041-7.jpg', fileName: 'SKU-041_7.jpg' },
+        { id: '042-7', title: 'photo-042-7.jpg', fileName: 'SKU-042_7.jpg' },
+        { id: 'unmatched', title: 'unmatched.jpg', fileName: 'unmatched.jpg' },
+      ],
+      settings: { ...DEFAULT_BATCH_EXPORT_SETTINGS, namingPattern: 'sku', includeExportListCsv: true },
+    });
+    expect(readRememberedBatchExportSettings()).toStrictEqual(ordinaryLookExportPreferences);
+    unmount();
+
+    render(<ProjectBatchExportReviewDialog
+      {...reviewScope} {...subset} onCancel={vi.fn()} onConfirm={vi.fn()} open projectName="Catalogue"
+    />, { wrapper: TooltipPrimitive.Provider });
+    expect(screen.getByRole('combobox', { name: COPY.longEdgeLabel }).textContent).toContain(COPY.longEdgePresets['2048']);
+    expect(screen.getByRole('combobox', { name: COPY.namingLabel }).textContent).toContain(COPY.namingPatterns.sku);
+    expect(listCheckbox().checked).toBe(true);
+  });
+
+  it('does not overwrite ordinary settings when a transparent Look is confirmed', async () => {
+    writeRememberedBatchExportSettings(ordinaryLookExportPreferences);
+    const initialSettings = {
+      ...DEFAULT_BATCH_EXPORT_SETTINGS, format: 'png', namingPattern: 'sku', includeExportListCsv: true,
+    } as const;
+    const onConfirm = vi.fn();
+    render(<ProjectBatchExportReviewDialog
+      {...reviewScope} documents={docs} initialSettings={initialSettings} lookName="Transparent Catalogue"
+      scopeOptions={[]} onCancel={vi.fn()} onConfirm={onConfirm} open projectName="Catalogue"
+    />, { wrapper: TooltipPrimitive.Provider });
+
+    expect(screen.getByRole('combobox', { name: COPY.formatLabel }).textContent).toContain(COPY.formats.png);
+    await userEvent.setup().click(screen.getByRole('button', { name: COPY.confirm(2) }));
+    expect(onConfirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ settings: initialSettings }));
+    expect(readRememberedBatchExportSettings()).toStrictEqual(ordinaryLookExportPreferences);
+  });
+
+  it.each(['ordinary', 'project-scoped'] as const)('persists the full draft for the %s export', async (route) => {
+    const photos = [{ ...docs[0]!, originalHandle }, docs[1]!];
+    const scopeProps = route === 'project-scoped'
+      ? { lookName: 'Catalogue Look', scopeOptions: [{ id: 'all' as const, documents: photos }] }
+      : {};
+    const user = userEvent.setup();
+    const onConfirm = vi.fn();
+    render(<ProjectBatchExportReviewDialog
+      {...reviewScope} {...scopeProps} documents={photos} onCancel={vi.fn()} onConfirm={onConfirm}
+      open projectName="Catalogue"
+    />, { wrapper: TooltipPrimitive.Provider });
+
+    await chooseSelectOption(user, COPY.formatLabel, COPY.formats.webp);
+    await chooseSelectOption(user, COPY.longEdgeLabel, COPY.longEdgePresets['2048']);
+    fireEvent.change(screen.getByLabelText(COPY.qualityLabel), { target: { value: '70' } });
+    await chooseSelectOption(user, COPY.backgroundLabel, COPY.backgrounds.black);
+    await chooseSelectOption(user, COPY.namingLabel, COPY.namingPatterns.sku);
+    await user.click(listCheckbox());
+    if (route === 'ordinary') {
+      await chooseSelectOption(user, COPY.sourceLabel, COPY.sourceOriginals);
+    }
+    await user.click(screen.getByRole('button', { name: COPY.confirm(2) }));
+
+    const expected = {
+      ...DEFAULT_BATCH_EXPORT_SETTINGS,
+      format: 'webp',
+      longEdgePreset: '2048',
+      quality: 70,
+      background: 'black',
+      namingPattern: 'sku',
+      sourceChoice: route === 'ordinary' ? 'originals' : 'edited',
+      includeExportListCsv: true,
+    };
+    expect(readRememberedBatchExportSettings()).toStrictEqual(expected);
+    expect(onConfirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ settings: expected }));
+  });
+
+  it('saves cleared Look choices against the latest remembered non-carry settings', async () => {
+    writeRememberedBatchExportSettings({ ...ordinaryLookExportPreferences, customSuffix: 'listing' });
+    const user = userEvent.setup();
+    const onConfirm = vi.fn();
+    render(<ProjectBatchExportReviewDialog
+      {...reviewScope} documents={docs} initialSettings={lookBatchExportSettings(false)} lookName="Catalogue Look"
+      onCancel={vi.fn()} onConfirm={onConfirm} open projectName="Catalogue"
+    />, { wrapper: TooltipPrimitive.Provider });
+
+    await user.clear(screen.getByLabelText(COPY.suffixLabel));
+    await user.click(listCheckbox());
+    await chooseSelectOption(user, COPY.formatLabel, COPY.formats.png);
+    await chooseSelectOption(user, COPY.longEdgeLabel, COPY.longEdgePresets['1600']);
+    const { includeExportListCsv: _csv, ...otherPreferences } = ordinaryLookExportPreferences;
+    const latest = { ...otherPreferences, format: 'webp', longEdgePreset: 'custom', quality: 75 } as const;
+    writeRememberedBatchExportSettings({ ...latest, customSuffix: 'listing', includeExportListCsv: true });
+    await user.click(screen.getByRole('button', { name: COPY.confirm(2) }));
+
+    expect(readRememberedBatchExportSettings()).toStrictEqual(latest);
+    expect(onConfirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      settings: { ...DEFAULT_BATCH_EXPORT_SETTINGS, format: 'png', longEdgePreset: '1600', namingPattern: 'sku' },
+    }));
+  });
+
+  it('does not write preferences or confirm while inspecting and cancelling a Look export', async () => {
+    const user = userEvent.setup();
+    const onCancel = vi.fn();
+    const onConfirm = vi.fn();
+    const storage = window.localStorage;
+    const setItem = vi.fn(storage.setItem.bind(storage));
+    vi.stubGlobal('localStorage', { getItem: storage.getItem.bind(storage), setItem });
+    render(<ProjectBatchExportReviewDialog
+      {...reviewScope} documents={docs} initialSettings={lookBatchExportSettings(false)} lookName="Catalogue Look"
+      onCancel={onCancel} onConfirm={onConfirm} open projectName="Catalogue"
+    />, { wrapper: TooltipPrimitive.Provider });
+    await user.click(listCheckbox());
+    await user.click(screen.getByRole('button', { name: COPY.cancel }));
+
+    expect(onCancel).toHaveBeenCalledOnce();
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(setItem).not.toHaveBeenCalled();
+  });
+
+  it('still confirms the full Look draft when remembering is refused', async () => {
+    writeRememberedBatchExportSettings(ordinaryLookExportPreferences);
+    const initialSettings = lookBatchExportSettings(true);
+    const onConfirm = vi.fn();
+    const storage = window.localStorage;
+    const setItem = vi.fn(() => {
+      throw new DOMException('Storage refused', 'QuotaExceededError');
+    });
+    vi.stubGlobal('localStorage', { getItem: storage.getItem.bind(storage), setItem });
+    render(<ProjectBatchExportReviewDialog
+      {...reviewScope} documents={docs} initialSettings={initialSettings} lookName="Transparent Catalogue"
+      onCancel={vi.fn()} onConfirm={onConfirm} open projectName="Catalogue"
+    />, { wrapper: TooltipPrimitive.Provider });
+    await userEvent.setup().click(screen.getByRole('button', { name: COPY.confirm(2) }));
+
+    expect(setItem).toHaveBeenCalledOnce();
+    expect(onConfirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ documents: docs, settings: initialSettings }));
+    expect(readRememberedBatchExportSettings()).toStrictEqual(ordinaryLookExportPreferences);
   });
 
   it('offers Photos to include scope choices at project scope and passes the chosen subset to onConfirm', async () => {

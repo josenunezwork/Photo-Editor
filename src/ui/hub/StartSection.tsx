@@ -66,10 +66,8 @@ export interface FolderImportMeta {
 export function folderImportMeta(canPickDirectory: boolean): FolderImportMeta {
   return canPickDirectory
     ? {
-      actionLabel: 'Import Folder',
-      ariaLabel: 'Import a folder of images',
-      // The scan stops at the shared cap, so the tile states the same bound the
-      // hub's own Import folder control states. Round 4, E-lane D's third site.
+      actionLabel: START_SECTION_COPY.openFolderInTabs,
+      ariaLabel: START_SECTION_COPY.openFolderInTabsAria,
       tooltip: importFolderTooltip(),
     }
     : {
@@ -88,8 +86,9 @@ export interface StartSectionProps {
   quickCanvasRequest: NewDocumentRequest;
   onOpenNewDocumentSetup: () => void;
   onOpenFilePicker: () => void;
-  /** Import every supported image in a folder (multi-file picker fallback). */
+  /** Open supported images as tabs, with a multi-file picker fallback. */
   onImportFolder: () => void;
+  onImportFolderAsProject: () => void;
   onPasteImage: () => void;
   onCreateSample: () => void;
   onCreateNewDocument: (request: NewDocumentRequest) => void;
@@ -110,6 +109,7 @@ export function StartSection({
   onOpenNewDocumentSetup,
   onOpenFilePicker,
   onImportFolder,
+  onImportFolderAsProject,
   onPasteImage,
   onCreateSample,
   onCreateNewDocument,
@@ -119,7 +119,8 @@ export function StartSection({
   const [marketplaceOpen, setMarketplaceOpen] = useState(false);
   const [imageSizePackOpen, setImageSizePackOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(loadStartMoreOptionsOpen);
-  const folderMeta = folderImportMeta(supportsDirectoryPicker());
+  const canPickDirectory = supportsDirectoryPicker();
+  const folderMeta = folderImportMeta(canPickDirectory);
   const toggleMore = () => {
     saveStartMoreOptionsOpen(!moreOpen);
     setMoreOpen(!moreOpen);
@@ -131,6 +132,12 @@ export function StartSection({
         <h2 className="sr-only">{START_SECTION_COPY.heading}</h2>
 
         <HubPhotoEntry onNewProject={onOpenProjects} onOpenFilePicker={onOpenFilePicker} onOpenNewDocumentSetup={onOpenNewDocumentSetup} onPasteImage={onPasteImage} />
+        {canPickDirectory && (
+          <button className={`${ROW_BUTTON} mt-4`} onClick={onImportFolderAsProject} type="button">
+            <FolderInput aria-hidden="true" className={ROW_ICON} />
+            <span>{START_SECTION_COPY.importFolderAsProject}</span>
+          </button>
+        )}
         <HubSamplePhotos />
         <button aria-label={sampleMeta.ariaLabel} className="focus-ring mt-4 inline-flex min-h-7 items-center gap-2 rounded px-1 text-[12px] text-secondary hover:text-primary [@media(pointer:coarse)]:min-h-11" onClick={onCreateSample} type="button">
           <Sparkles aria-hidden="true" className="h-3.5 w-3.5" /><span>{SAMPLE_QUICK_OPEN_LABEL}</span>

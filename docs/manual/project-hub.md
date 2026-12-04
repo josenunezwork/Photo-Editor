@@ -111,10 +111,12 @@ still waiting.
 **Start.** The drop area comes first: drop a photo or a `.gimpshop`, `.ora` or `.psd` document on
 it, or press its one button, **Open File**. Dropping or pasting a photo on the Start screen always
 opens it as a visible document tab, even if other documents are already open. Below it is one row
-of **New Canvas**, **Paste Image** and **Open Sample Document**. Everything else — **Import Folder**,
-**Quick Canvas**, **Make
-Marketplace-Ready Images**, **Prepare Image Sizes…**, the sample tours and the canvas presets — is
-under **More starting options**, one disclosure in both workspaces. It is closed by default and
+of **New Canvas**, **Paste Image** and **Open Sample Document**. On browsers with a directory
+picker, **Import Folder as Project…** is visible on Start. It adds up to 5,000 supported files
+from six folder levels to one project, without opening each photo in a tab. **More starting options**
+holds **Open Folder in Tabs** (or **Select Multiple Images** without a directory picker),
+**Quick Canvas**, **Make Marketplace-Ready Images**, **Prepare Image Sizes…**, the sample tours
+and the canvas presets. The disclosure is closed by default in both workspaces and
 remembers whether you left it open on this device. The projects line below is one quiet row.
 
 **Search.** A search box sits in the header and appears only once your library has content
@@ -180,16 +182,13 @@ the RAW itself was decoded.
 bounded by the 24-tab live-document limit. When a batch exceeds it you get an
 informational toast: *"N files skipped — document tab limit."*
 
-**Open Folder…** (File menu, command id `editor.file.open-folder`) opens every supported
-image in a folder. On Chromium it uses the native directory picker and descends into
-immediate sub-folders — bounded to a depth of 2 and 200 files, so a very large tree cannot
-flood the editor. If the folder held more, the first 200 are opened and you are told so:
-*Opened the first 200 images from that folder.* The hub's **Import Folder** tile and its header
-**Import folder** button state the bound up front, in a tooltip reading *Open up to 200 supported
-images from a folder as tabs*. On Safari and Firefox,
-where no directory picker exists, it falls back to the multi-file picker so you can select the
-images yourself. If a chosen folder holds nothing openable you get *"No supported images found
-in that folder."*
+**Open Folder…** (File menu, command id `editor.file.open-folder`), **Open Folder in Tabs**
+under Start's **More starting options**, and the hub header's **Import** button all open
+images as tabs. On Chromium, the picker scans up to 200 supported files across the folder
+and its immediate subfolders. Opening the files is subject to the 24-tab live-document limit.
+On Safari and Firefox, which lack a directory picker, these actions open the multi-file picker
+so you can select the images yourself. If a chosen folder holds nothing openable you get
+*"No supported images found in that folder."*
 
 **Drag and drop** any supported files onto the window to open them; on Chromium the drop
 also captures a re-openable handle.

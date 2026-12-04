@@ -9,7 +9,6 @@ import { Cloud, FolderInput, FolderKanban, FolderPlus } from 'lucide-react';
 import {
   PROJECT_DIRECTORY_SCAN_MAX_DEPTH,
   getHandleFromDataTransferItem,
-  pickDirectory,
   scanOpenableFilesInDirectory,
   supportsDirectoryPicker,
 } from '@/lib/platform/fsAccess';
@@ -50,7 +49,8 @@ import { useProjectWaitingInputs } from '@/ui/projects/useProjectWaiting';
 import { projectWaitingCullQuery, projectWaitingMethodsFlow, type ProjectWaitingDestination } from '@/ui/projects/projectWaitingModel';
 import { rememberProjectMethodsFlow } from '@/ui/projects/projectMethodsRequest';
 import type { ProjectPhotoQuery } from '@/ui/projects/projectPhotoQueryModel';
-import { DROP_STAGING_PROJECT_ID, clearPendingDropProjects, getPendingDropProjectCount, processNextDropProject, requestDropProject, reserveDropProjectName, subscribeDropProjectRequest, type DropProjectRequest } from './hubDropProject';
+import { DROP_STAGING_PROJECT_ID, clearPendingDropProjects, getPendingDropProjectCount, processNextDropProject, reserveDropProjectName, subscribeDropProjectRequest, type DropProjectRequest } from './hubDropProject';
+import { pickFolderAsProject } from './pickFolderAsProject';
 import { START_SECTION_COPY } from './startSectionCopy';
 import { ProjectsLoading } from './ProjectsLoading';
 import { projectImportFeedback, type ProjectImportResultTicket } from '@/ui/projects/projectImportResultModel';
@@ -214,7 +214,6 @@ export function ProjectsSection() {
   const actions = useCanvasActions();
   const canImportFolder = Boolean(actions) && supportsDirectoryPicker();
   const [importingFolder, setImportingFolder] = useState(false);
-  const importingFolderRef = useRef(false);
   const duplicate = useProjectDuplicateWorkflow();
   const creationFocusProject = useRef<string | null>(null);
   const creation = useProjectCreationWorkflow('hub', id => { creationFocusProject.current = id; });
@@ -547,41 +546,11 @@ export function ProjectsSection() {
   };
 
   const importFolder = async (): Promise<void> => {
-    if (!actions || !canImportFolder || importingFolderRef.current) return;
-    importingFolderRef.current = true;
+    if (!actions || !canImportFolder || importingFolder) return;
     setImportingFolder(true);
     try {
-      const directory = await pickDirectory();
-      if (!directory) return;
-      const { isIngestableFileName: canIngest } = await import('@/lib/library/bulkIngest');
-      const { entries, skippedDirectoriesAtMaxDepth } = await scanOpenableFilesInDirectory(directory, canIngest, {
-        maxDepth: PROJECT_DIRECTORY_SCAN_MAX_DEPTH,
-        maxFiles: PROJECT_FOLDER_SCAN_MAX_FILES,
-      });
-      if (skippedDirectoriesAtMaxDepth > 0) {
-        projectImportFeedback(() => actions.showToast(folderScanDepthNotice(skippedDirectoriesAtMaxDepth, PROJECT_DIRECTORY_SCAN_MAX_DEPTH), 'info'));
-      }
-      if (entries.length === 0) {
-        projectImportFeedback(() => actions.showToast(PROJECTS_SECTION_COPY.importFolderEmpty, 'info'));
-        return;
-      }
-      const files = entries.map(entry => entry.file);
-      const handles = entries.map(entry => entry.handle);
-      const scanLimitReached = folderScanWasTruncated(entries.length, PROJECT_FOLDER_SCAN_MAX_FILES);
-      if (scanLimitReached) {
-        projectImportFeedback(() => actions.showToast(folderScanLimitNotice('ingest', PROJECT_FOLDER_SCAN_MAX_FILES), 'info'));
-      }
-      requestDropProject({
-        files,
-        handles,
-        folderName: directory.name,
-        folderScan: { limitReached: scanLimitReached },
-        openInTabs: () => { void actions.openFileList(files, {}, handles); },
-      });
-    } catch {
-      projectImportFeedback(() => actions.showToast(PROJECTS_SECTION_COPY.importFolderFailed, 'error'));
+      await pickFolderAsProject(actions);
     } finally {
-      importingFolderRef.current = false;
       setImportingFolder(false);
     }
   };

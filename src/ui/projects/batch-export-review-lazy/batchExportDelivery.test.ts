@@ -1,5 +1,5 @@
 import { strFromU8, unzipSync } from 'fflate';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { runControlledProjectExport, type ProjectExportFence } from '@/lib/library/batchExport';
 import { PROJECT_EXPORT_DELIVERY_COPY } from '@/lib/library/batchExportCopy';
@@ -16,6 +16,7 @@ import {
   runConfiguredBatchExport,
 } from './batchExportDelivery';
 import * as conversion from './convertBatchExportFile';
+import * as audit from './batchExportAudit';
 import { createStoredZip } from './storedZip';
 
 const MiB = 1024 * 1024;
@@ -430,4 +431,201 @@ it('keeps an individual download receipt when the optional CSV fails', async () 
     download.mockRestore();
     resetSessionDownloadedNamesForTests();
   }
+});
+
+describe('configured export audit', () => {
+  const listName = 'export-list.csv';
+  const auditName = 'export-audit.csv';
+  const selected = photos.slice(0, 3);
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    resetSessionDownloadedNamesForTests();
+  });
+
+  function setup(destination: 'downloads' | 'folder' | 'zip', failure?: 'throw' | 'stop') {
+    let running = true;
+    const current = () => running;
+    const files = new Map<string, Blob>();
+    const photoBytes = new Uint8Array([255, 216, 0, 3, 255, 217]);
+    const convert = vi.spyOn(conversion, 'exportConfiguredProjectPhotoDetailed').mockImplementation(
+      async (ref, name) => ({ file: new File([photoBytes, ref.id], name), width: 10, height: 20 }),
+    );
+    const builder = vi.spyOn(audit, 'buildExportAuditCsv');
+    const failWrite = () => {
+      if (failure === 'throw') throw new Error('Audit destination refused write');
+      if (failure === 'stop') running = false;
+    };
+    const download = vi.spyOn(encoding, 'downloadBlob').mockImplementation((blob, name) => {
+      if (name === auditName) failWrite();
+      files.set(name, blob);
+    });
+    const directory = {
+      async *keys() { yield* files.keys(); },
+      async getFileHandle(name: string, options?: FileSystemGetFileOptions) {
+        if (!files.has(name) && !options?.create) throw new DOMException('Missing', 'NotFoundError');
+        return {
+          getFile: async () => new File([files.get(name) ?? ''], name),
+          createWritable: async () => {
+            let pending: Blob;
+            return {
+              write: async (file: Blob) => {
+                if (name === auditName) failWrite();
+                pending = file;
+              },
+              close: async () => { files.set(name, pending); },
+              abort: async () => {},
+            };
+          },
+        };
+      },
+    } as unknown as FileSystemDirectoryHandle;
+    const sink = memorySink();
+    const writer = {
+      write: async (chunk: Uint8Array) => {
+        if (strFromU8(chunk.subarray(30)) === auditName) failWrite();
+        await sink.write(chunk);
+      },
+      close: vi.fn(async () => undefined),
+      abort: vi.fn(async () => undefined),
+      truncate: sink.rewind,
+      seek: async () => {},
+    };
+    const zipDirectory = {
+      async *keys() {},
+      getFileHandle: async () => {
+        await sink.rewind(0);
+        return {
+          createWritable: async () => writer,
+          getFile: async () => new File([new Uint8Array(sink.bytes())], 'Shop.zip'),
+        };
+      },
+      removeEntry: vi.fn(async () => undefined),
+    };
+    vi.stubGlobal('navigator', { storage: { getDirectory: async () => ({ getDirectoryHandle: async () => zipDirectory }) } });
+    const project = { id: 'shop', name: 'Shop', createdAt: 1, updatedAt: 1, documents: photos };
+    const universe = [...photos, ...Array.from({ length: 297 }, (_, index) => ({
+      id: `catalogue-${index}`, title: `Photo ${index}`,
+    }))];
+    const selectedIds = new Set(selected.map(ref => ref.id));
+    const run = (includeExportAuditCsv: boolean, includeExportListCsv = true) => runConfiguredBatchExport({
+      project,
+      scope: 'Selected',
+      refs: selected,
+      names: selected.map(ref => ({ id: ref.id, title: ref.title, fileName: `${ref.id}.jpg` })),
+      settings: { ...DEFAULT_BATCH_EXPORT_SETTINGS, includeExportAuditCsv, includeExportListCsv },
+      auditContext: { universe, selectedIds, lookStates: new Map(), lookStatus: 'ready', scope: 'Selected', capturedAt: 1 },
+      destination: destination === 'folder' ? { kind: 'folder', directory } : { kind: destination },
+      resolveDocumentFile: async () => null,
+      runBatch: async (_project, _scope, refs, deps) => ({
+        ...await runControlledProjectExport(refs, deps, {
+          current, sourceCurrent: () => true, sourceChangedReason: 'Source changed', progress: vi.fn(),
+        }),
+        current,
+      }),
+      request: { current },
+    });
+    const entries = async () => destination === 'zip'
+      ? unzipSync(new Uint8Array(await files.get('Shop.zip')!.arrayBuffer()))
+      : Object.fromEntries(await Promise.all([...files].map(
+        async ([name, file]) => [name, new Uint8Array(await file.arrayBuffer())] as const,
+      )));
+    return { run, entries, files, convert, builder, download, writer, zipDirectory };
+  }
+
+  it.each(['downloads', 'folder', 'zip'] as const)('only adds requested CSVs and preserves every existing byte in %s', async destination => {
+    const { run, entries, files, builder } = setup(destination);
+    const imageNames = selected.map(ref => `${ref.id}.jpg`);
+    await run(false, false);
+    const imagesOnly = await entries();
+    expect(Object.keys(imagesOnly)).toEqual(imageNames);
+
+    files.clear();
+    resetSessionDownloadedNamesForTests();
+    await run(false);
+    const withoutAudit = await entries();
+    expect(Object.keys(withoutAudit)).toEqual([...imageNames, listName]);
+    expect(builder).not.toHaveBeenCalled();
+
+    files.clear();
+    resetSessionDownloadedNamesForTests();
+    await run(true);
+    const { [auditName]: auditBytes, ...withAudit } = await entries();
+    expect(withAudit).toEqual(withoutAudit);
+    expect(builder).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      universe: expect.arrayContaining(photos),
+      written: new Map(selected.map(ref => [ref.id, `${ref.id}.jpg`])),
+    }));
+    expect(builder.mock.calls[0]?.[0].universe).toHaveLength(301);
+    expect(strFromU8(auditBytes!).trimEnd().split('\r\n')).toHaveLength(302);
+    expect(strFromU8(auditBytes!).match(/,"written"\r\n/gu)).toHaveLength(3);
+
+    files.clear();
+    resetSessionDownloadedNamesForTests();
+    await run(true, false);
+    expect(await entries()).toEqual({ ...imagesOnly, [auditName]: auditBytes });
+  });
+
+  it('labels failed conversion selected-not-written and records de-collided Downloads names', async () => {
+    const { run, files, convert, builder } = setup('downloads');
+    convert.mockImplementationOnce(async () => { throw new Error('Conversion failed'); });
+    const outcome = await run(true);
+    expect(outcome?.summary).toMatchObject({ succeeded: 2, failed: [{ id: 'first' }] });
+    expect(await files.get(auditName)?.text()).toContain('"first","","true","none","","selected-not-written"\r\n');
+    await run(true);
+    expect(await files.get('export-audit (2).csv')?.text())
+      .toContain('"unreadable","","true","none","unreadable (2).jpg","written"\r\n');
+    expect(builder).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not build an audit when every conversion is unreadable', async () => {
+    const { run, files, convert, builder } = setup('zip');
+    convert.mockResolvedValue(null);
+    expect((await run(true))?.summary.succeeded).toBe(0);
+    expect(builder).not.toHaveBeenCalled();
+    expect(files.size).toBe(0);
+  });
+
+  it.each(['throw', 'stop'] as const)('withholds the ZIP when its requested audit add ends in %s', async failure => {
+    const { run, download, writer, zipDirectory, builder } = setup('zip', failure);
+    const outcome = await run(true);
+    expect(builder).toHaveBeenCalledOnce();
+    expect(outcome?.summary.succeeded).toBe(0);
+    if (failure === 'throw') {
+      expect(outcome?.summary.failed.map(ref => ref.id)).toEqual(selected.map(ref => ref.id));
+    } else {
+      expect(outcome?.termination).toBe('stopped');
+      expect(outcome?.delivery?.skipped.map(ref => ref.id)).toEqual(selected.map(ref => ref.id));
+    }
+    expect(download).not.toHaveBeenCalled();
+    expect(writer.close).not.toHaveBeenCalled();
+    expect(writer.abort).toHaveBeenCalledOnce();
+    expect(zipDirectory.removeEntry).toHaveBeenCalledOnce();
+  });
+
+  it.each(['downloads', 'folder'] as const)('retains image and list delivery after an audit write error in %s', async destination => {
+    const { run, files, builder } = setup(destination, 'throw');
+    expect(await run(true)).toMatchObject({ summary: { succeeded: 3 }, manifestIssue: 'failed' });
+    expect([...files.keys()]).toEqual([...selected.map(ref => `${ref.id}.jpg`), listName]);
+    expect(builder).toHaveBeenCalledOnce();
+  });
+
+  it('uses only the plural builder and notifies once per successful photo', () => {
+    const buildManifest = vi.fn(() => new File(['old'], listName));
+    const buildManifests = vi.fn(() => [new File(['new'], listName), new File(['audit'], auditName)]);
+    const onFileWritten = vi.fn();
+    const download = vi.fn((_: Blob, name: string) => {
+      if (name === 'refused.jpg') throw new Error('Download refused');
+    });
+    const deliverer = createDownloadsDeliverer(download, { buildManifest, buildManifests, onFileWritten });
+    expect(buildManifests).not.toHaveBeenCalled();
+    expect(() => deliverer.download(new File(['refused'], 'refused.jpg'), 'refused.jpg')).toThrow('Download refused');
+    selected.forEach(ref => deliverer.download(new File([ref.id], `${ref.id}.jpg`), `${ref.id}.jpg`));
+    deliverer.finish();
+    expect(buildManifest).not.toHaveBeenCalled();
+    expect(buildManifests).toHaveBeenCalledOnce();
+    expect(onFileWritten.mock.calls.map(([_, name]) => name)).toEqual(selected.map(ref => `${ref.id}.jpg`));
+    expect(download.mock.calls.slice(-2).map(([, name]) => name)).toEqual([listName, auditName]);
+  });
 });

@@ -15,6 +15,7 @@ import {
   normalizeBatchExportSettings,
   planConfiguredBatchExportNames,
   readRememberedBatchExportSettings,
+  rememberLookExportChoices,
   writeRememberedBatchExportSettings,
   type BatchExportBackground,
   type BatchExportDestination,
@@ -39,6 +40,7 @@ import { projectExportOriginalHandle } from '@/ui/projects/projectEditExport';
 import { earlierVersionCount, projectPhotoProductLabel } from '@/ui/projects/projectPhotoCardMeta';
 import type { ProjectPhotoLookStatus } from '@/ui/projects/useProjectPhotoLookStates';
 
+import type { BatchExportAuditContext } from './batchExportAudit';
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 
 const FIELD_CLASS =
@@ -87,6 +89,7 @@ export interface ConfirmedBatchExportReview {
   readonly scope: string;
   readonly keptOnly?: true;
   readonly names: readonly BatchExportPlanEntry[];
+  readonly auditContext?: BatchExportAuditContext;
 }
 
 export interface BatchExportReviewRequest {
@@ -118,7 +121,7 @@ export function ProjectBatchExportReviewDialog({
   namingUniverse,
   scope,
   lookStates,
-  lookStatus = 'ready',
+  lookStatus: suppliedLookStatus,
   hasLookReview = false,
   unsavedPhotoIds,
   scopeOptions,
@@ -130,6 +133,7 @@ export function ProjectBatchExportReviewDialog({
   onCancel,
 }: ProjectBatchExportReviewDialogProps) {
   const formId = useId();
+  const lookStatus = suppliedLookStatus ?? 'ready';
   const [draft, setDraft] = useState<BatchExportSettings>(() =>
     resume?.settings ?? initialSettings ?? readRememberedBatchExportSettings(),
   );
@@ -264,18 +268,37 @@ export function ProjectBatchExportReviewDialog({
   const qualityValue = losslessWebp ? EXPORT_CODEC_COPY.losslessQuality : COPY.qualityValue(draft.quality);
   const usesPrefix = batchExportUsesPrefix(draft.namingPattern);
 
-  const submit = (destination: BatchExportDestination) => {
+  const captureAuditContext = (): BatchExportAuditContext | undefined => {
+    if (draft.includeExportAuditCsv !== true) return undefined;
+    const universe = scopeOptions?.find(option => option.id === 'all')?.documents ?? documents;
+    return {
+      universe: universe.map(({ id, title, product }) => ({ id, title, product: product && { ...product } })),
+      selectedIds: new Set(activeDocuments.map(photo => photo.id)),
+      lookStates: new Map(lookStates),
+      lookStatus: suppliedLookStatus,
+      scope: activeLabel,
+      capturedAt: Date.now(),
+    };
+  };
+
+  const submit = (destination: BatchExportDestination, auditContext: BatchExportAuditContext | undefined) => {
     if (!mayExport) return;
-    const saved = writeRememberedBatchExportSettings(draft);
-    const settings: BatchExportSettings = canChooseSource ? saved : { ...saved, sourceChoice: 'edited' };
+    const lookOnly = Boolean(lookName) && !scopeOptions?.length;
+    const exportSettings = lookOnly ? normalizeBatchExportSettings(draft) : writeRememberedBatchExportSettings(draft);
+    if (lookOnly) {
+      writeRememberedBatchExportSettings(rememberLookExportChoices(draft, readRememberedBatchExportSettings()));
+    }
+    const settings: BatchExportSettings = canChooseSource ? exportSettings : { ...exportSettings, sourceChoice: 'edited' };
     onConfirm({
       settings, destination, documents: activeDocuments, scope: activeLabel, names: previewNames,
+      ...(auditContext ? { auditContext } : {}),
       ...(activeScope?.id === 'kept' ? { keptOnly: true } : {}),
     });
   };
 
   const pickFolder = async () => {
     if (!mayExport || folderPending.current || !window.showDirectoryPicker) return;
+    const auditContext = captureAuditContext();
     folderPending.current = true;
     // Keep the scope and count shown during the picker aligned with the click that will submit them.
     setFolderPick({ scope: activeScope });
@@ -291,7 +314,7 @@ export function ProjectBatchExportReviewDialog({
           return;
         }
       }
-      submit({ kind: 'folder', directory });
+      submit({ kind: 'folder', directory }, auditContext);
     } catch (error) {
       if (mounted.current && !(error instanceof DOMException && error.name === 'AbortError')) setFolderError(COPY.folderError);
     } finally {
@@ -355,7 +378,7 @@ export function ProjectBatchExportReviewDialog({
             className={`${resumeFolder ? DIALOG_CANCEL_BUTTON_CLASS : PRIMARY_BUTTON_CLASS} whitespace-nowrap`}
             data-batch-export-confirm="true"
             disabled={picking || !mayExport}
-            onClick={() => submit({ kind: individual ? 'downloads' : 'zip' })}
+            onClick={() => submit({ kind: individual ? 'downloads' : 'zip' }, captureAuditContext())}
             type="button"
           >
             {individual ? COPY.confirm(count) : COPY.zip(count)}
@@ -661,6 +684,28 @@ export function ProjectBatchExportReviewDialog({
               {COPY.includeExportListLabel}
             </span>
             <span className="block text-[11px] text-secondary">{COPY.includeExportListHelp}</span>
+          </span>
+        </label>
+
+        <label className="flex items-start gap-2 rounded border border-border bg-panel-raised px-2.5 py-2">
+          <input
+            aria-describedby={`${formId}-audit-help`}
+            aria-labelledby={`${formId}-audit-label`}
+            checked={draft.includeExportAuditCsv === true}
+            className="focus-ring mt-0.5 h-4 w-4 shrink-0 accent-accent"
+            onChange={(event) => {
+              const checked = event.currentTarget.checked;
+              setDraft((current) => ({ ...current, includeExportAuditCsv: checked ? true : undefined }));
+            }}
+            type="checkbox"
+          />
+          <span className="min-w-0">
+            <span className="block text-[12px] font-medium text-primary" id={`${formId}-audit-label`}>
+              {COPY.includeExportAuditLabel}
+            </span>
+            <span className="block text-[11px] text-secondary" id={`${formId}-audit-help`}>
+              {COPY.includeExportAuditHelp}
+            </span>
           </span>
         </label>
       </div>
