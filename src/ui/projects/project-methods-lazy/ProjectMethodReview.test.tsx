@@ -20,9 +20,14 @@ import { sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTes
 import * as snapshots from '@/lib/library/projectDocuments';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from './projectMethodHandBuilt';
 import { PROJECT_METHODS_COPY as COPY, PROJECT_METHOD_MARK_REASONS, PROJECT_METHOD_NEED_CHECK_GROUPS } from './projectMethodsCopy';
+import { PROJECT_METHOD_RUN_CONTROL_COPY as CONTROL_COPY } from './projectMethodRunControlCopy';
 import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
 import { PROJECT_METHOD_TEACH_STEP_COPY as TEACH_COPY } from './projectMethodTeachStepCopy';
 
+const requestJobControl = vi.hoisted(() => vi.fn());
+vi.mock('@/automationRuntime/automationJobCoordinatorStore', () => ({
+  useAutomationJobCoordinator: () => ({ requestJobControl }),
+}));
 const items = vi.hoisted(() => ({ value: [] as unknown[] }));
 const listItems = vi.hoisted(() => vi.fn(async () => ({ items: items.value, corruptCount: 0 })));
 const listItemsSince = vi.hoisted(() => vi.fn(async (_id: string, from: number, to: number) => ({ items: items.value.slice(from, to), corruptCount: 0 })));
@@ -139,6 +144,7 @@ function largerProject(...ids: string[]): LibraryProject {
 }
 
 beforeEach(() => {
+  requestJobControl.mockReset();
   localStorage.removeItem(holdStorageKey());
   ports.publish.mockClear();
   ports.undo.mockClear();
@@ -605,6 +611,10 @@ it.each(['older receipts', 'resumed job'])('shows one retry action for a stale r
   expect(screen.queryByText('Photo c')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: COPY.retryStaleLook }));
   expect(onRetryStaleLook).toHaveBeenCalledOnce();
+  if (kind === 'older receipts') {
+    act(() => useAutomationJobsStore.setState({ jobs: [{ ...job, status: 'paused', lease: null, outcome: null }] }));
+    expect(screen.queryByRole('button', { name: COPY.retryStaleLook })).toBeNull();
+  }
 });
 
 it('shows the stale-run message when an interrupted run failed to resume under a newer editor version, while preserving kept photos', async () => {
@@ -665,7 +675,7 @@ it('keeps and undoes only the clicked card, and updates the pinned counts', asyn
 
 it.each(['stale-source', 'storage-refused', 'keep-storage', 'keep-check-unavailable', 'rekeep-fresh', 'redone-undo-first'] as const)(
   'excludes an undone result from both actions for %s', async refusal => {
-    await capacityJob();
+    const job = await capacityJob();
     items.value[0] = item(0, 'succeeded', { methodResult: {}, methodKeep: { state: 'undone', operationId: 'old-keep' } });
     vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(refusal === 'keep-check-unavailable' ? null : 100);
     if (refusal !== 'storage-refused') candidate.mockResolvedValue({ candidate: {}, receipt: {} });
@@ -683,6 +693,8 @@ it.each(['stale-source', 'storage-refused', 'keep-storage', 'keep-check-unavaila
     if (refusal === 'stale-source' || refusal === 'rekeep-fresh') {
       fireEvent.click(card.getByRole('button', { name: COPY.applyAgain }));
       expect(onApplyAgain).toHaveBeenCalledExactlyOnceWith('a', 'old-keep');
+      act(() => useAutomationJobsStore.setState({ jobs: [{ ...job, status: 'paused', lease: null, outcome: null }] }));
+      expect(card.queryByRole('button', { name: COPY.applyAgain })).toBeNull();
     } else if (refusal === 'redone-undo-first') expect(card.queryByRole('button', { name: COPY.applyAgain })).toBeNull();
     if (refusal === 'keep-check-unavailable') {
       expect(footer.queryByRole('button', { name: COPY.keepPassing(0) })).toBeNull();
@@ -1020,27 +1032,122 @@ it('releases a comparison after its card scrolls away and reads the next visible
   expect(candidate.mock.calls).toEqual([['job', 0], ['job', 2]]);
 });
 
-it('requests Stop in the open Review and leaves its completed results available', async () => {
+it('offers Pause and Cancel Run and waits for the store to acknowledge just one Pause', async () => {
+  const job = await capacityJob([0, 2]);
+  const running = { ...job, status: 'running' } as AutomationJobRecord;
+  useAutomationJobsStore.setState({ jobs: [running] });
+  let acknowledge!: () => void;
+  requestJobControl.mockImplementationOnce(() => new Promise(resolve => {
+    acknowledge = () => resolve({ status: 'updated', job: running });
+  }));
+  const footer = renderReview();
+  const pause = footer.getByRole('button', { name: CONTROL_COPY.pause });
+  expect(footer.getByRole('button', { name: CONTROL_COPY.cancelRun })).toBeTruthy();
+  act(() => { pause.click(); pause.click(); });
+  expect(requestJobControl).toHaveBeenCalledExactlyOnceWith('job', 'pause');
+  await act(async () => acknowledge());
+  expect(screen.getByText(CONTROL_COPY.pausing, { selector: 'p' })).toBeTruthy();
+  expect(screen.queryByText(/^Paused/)).toBeNull();
+  act(() => useAutomationJobsStore.setState({ jobs: [{ ...job, status: 'paused', lease: null, outcome: null }] }));
+  expect(footer.getByRole('button', { name: CONTROL_COPY.resume })).toBeTruthy();
+  expect(screen.getByText(/^Paused/)).toBeTruthy();
+});
+
+it('never presents Paused when Cancel supersedes an in-flight Pause', async () => {
+  const job = await capacityJob([0, 2]);
+  const running = { ...job, status: 'running' } as AutomationJobRecord;
+  const paused = { ...job, status: 'paused', lease: null, outcome: null } as const;
+  useAutomationJobsStore.setState({ jobs: [running] });
+  let acknowledge!: () => void;
+  requestJobControl.mockImplementationOnce(() => new Promise(resolve => {
+    acknowledge = () => resolve({ status: 'updated', job: paused });
+  })).mockResolvedValue({ status: 'updated', job: running });
+  const footer = renderReview();
+  fireEvent.click(footer.getByRole('button', { name: CONTROL_COPY.pause }));
+  const cancel = footer.getByRole('button', { name: CONTROL_COPY.cancelRun });
+  act(() => { cancel.click(); cancel.click(); });
+  act(() => useAutomationJobsStore.setState({ jobs: [paused] }));
+  await act(async () => acknowledge());
+  expect(requestJobControl.mock.calls).toEqual([['job', 'pause'], ['job', 'cancel']]);
+  expect(screen.getByText(CONTROL_COPY.cancelling, { selector: 'p' })).toBeTruthy();
+  expect(screen.queryByText(/^Paused/)).toBeNull();
+  expect(footer.queryByRole('button', { name: CONTROL_COPY.resume })).toBeNull();
+});
+
+it.each(['missing', 'corrupt', 'fenced', 'invalid-transition'])('shows the %s control refusal inline', async status => {
+  const job = await capacityJob();
+  useAutomationJobsStore.setState({ jobs: [{ ...job, status: 'running' } as AutomationJobRecord] });
+  requestJobControl.mockResolvedValueOnce({ status });
+  const footer = renderReview();
+  const pause = footer.getByRole('button', { name: CONTROL_COPY.pause });
+  pause.focus();
+  fireEvent.click(pause);
+  expect((await footer.findByText(CONTROL_COPY.invalidTransition)).getAttribute('role')).toBe('status');
+  expect(document.activeElement?.getAttribute('role')).toBe('status');
+  expect(screen.queryByText(/^Paused/)).toBeNull();
+  expect(requestJobControl).toHaveBeenCalledExactlyOnceWith('job', 'pause');
+});
+
+it('keeps Review reachable from Projects when the run paused before its first result', async () => {
+  const job = await capacityJob([]);
+  const paused = { ...job, status: 'paused', lease: null, outcome: null } as const;
+  const ledger = [0, 1, 2].map(ordinal => item(ordinal, 'pending', { startedAt: null, endedAt: null }));
+  expect(projectMethodWaiting(paused, ledger as AutomationJobItem[], undefined, project)).toEqual({
+    label: CONTROL_COPY.paused,
+    destination: { kind: 'review', jobId: 'job', section: 'progress' },
+    leftToProcess: 3,
+  });
+});
+
+it('reopens a paused run with waiting photos, no new-run actions, and Keep still available', async () => {
+  const job = await capacityJob([0, 2]);
+  items.value[1] = item(1, 'pending', { startedAt: null, endedAt: null });
+  useAutomationJobsStore.setState({ jobs: [{ ...job, status: 'paused', lease: null, outcome: null }] });
+  vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(100);
+  const props = { onChangeSettings: vi.fn(), onApplyAgain: vi.fn(), onRetryChangedPhoto: vi.fn(),
+    onRetryStaleLook: vi.fn(), onApplyUpdatedLook: vi.fn() };
+  const firstFooter = renderReview(props);
+  await screen.findByText(CONTROL_COPY.pausedProgress(2, 3, 1));
+  fireEvent.click(photoCard('a').getByRole('button', { name: REVIEW_COPY.hold }));
+  expect(firstFooter.getByRole('button', { name: CONTROL_COPY.resume })).toBeTruthy();
+  cleanup();
+  const footer = renderReview(props);
+  expect(await screen.findByText(CONTROL_COPY.pausedProgress(2, 3, 1))).toBeTruthy();
+  expect(screen.queryByText(COPY.runStopped(2, 3, 1))).toBeNull();
+  expect(screen.queryByRole('region', { name: COPY.checksSection(1) })).toBeNull();
+  expect(footer.queryByRole('button', { name: COPY.changeSettings })).toBeNull();
+  expect(requestJobControl).not.toHaveBeenCalled();
+  expect(keep).not.toHaveBeenCalled();
+  expect(ports.publish).not.toHaveBeenCalled();
+  const keepReady = await footer.findByRole<HTMLButtonElement>('button', { name: COPY.keepPassing(1) });
+  await waitFor(() => expect(keepReady.disabled).toBe(false));
+  fireEvent.click(keepReady);
+  await waitFor(() => expect(keep).toHaveBeenCalledExactlyOnceWith('job', [2], expect.anything(), expect.any(Function),
+    'ready-only', expect.any(AbortSignal), expect.any(Function)));
+});
+
+it('requests Cancel Run in the open Review and leaves its completed results available', async () => {
   const job = await capacityJob([0, 2]);
   items.value[1] = item(1, 'pending', { startedAt: null, endedAt: null });
   useAutomationJobsStore.setState({ jobs: [{ ...job, status: 'running' } as AutomationJobRecord] });
-  const onStopRun = vi.fn(async () => {
-    useAutomationJobsStore.setState({ jobs: [{ ...job, status: 'cancelled', updatedAt: 2 } as AutomationJobRecord] });
-    return true;
+  requestJobControl.mockImplementationOnce(async () => {
+    const cancelled = { ...job, status: 'cancelled', updatedAt: 2 } as AutomationJobRecord;
+    useAutomationJobsStore.setState({ jobs: [cancelled] });
+    return { status: 'updated', job: cancelled };
   });
   vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(100);
-  const footer = renderReview({ onStopRun });
+  const footer = renderReview();
   const ready = await screen.findByRole('region', { name: COPY.readySection(2) });
   expect(within(ready).queryByRole('button', { name: COPY.keep })).toBeNull();
-  const stop = footer.getByRole('button', { name: COPY.stopRun });
+  const stop = footer.getByRole('button', { name: CONTROL_COPY.cancelRun });
   stop.focus();
   fireEvent.click(stop);
-  await waitFor(() => expect(onStopRun).toHaveBeenCalledOnce());
+  await waitFor(() => expect(requestJobControl).toHaveBeenCalledExactlyOnceWith('job', 'cancel'));
   const stopStatus = await screen.findByText(COPY.runStopped(2, 3, 1));
   expect(stopStatus.getAttribute('role')).toBe('status');
   expect(document.activeElement).toBe(stopStatus);
   expect(screen.queryByRole('region', { name: COPY.checksSection(1) })).toBeNull();
-  expect(footer.queryByRole('button', { name: COPY.stopRun })).toBeNull();
+  expect(footer.queryByRole('button', { name: CONTROL_COPY.cancelRun })).toBeNull();
   await waitFor(() => expect(footer.getByRole<HTMLButtonElement>('button', { name: COPY.keepPassing(2) }).disabled).toBe(false));
   expect(keep).not.toHaveBeenCalled();
 });
@@ -1402,6 +1509,9 @@ it('offers a single-photo rerun for a saved edit while keeping obsolete drafts o
   const cardB = within(screen.getByRole('heading', { name: 'Photo b' }).closest('li')!);
   fireEvent.click(await cardB.findByRole('button', { name: COPY.applyAgain }));
   expect(onRetryChangedPhoto).toHaveBeenCalledExactlyOnceWith('b');
+  act(() => useAutomationJobsStore.setState({ jobs: [{ ...job, status: 'paused', lease: null, outcome: null }] }));
+  expect(cardB.queryByRole('button', { name: COPY.applyAgain })).toBeNull();
+  act(() => useAutomationJobsStore.setState({ jobs: [job] }));
   expect(cardB.queryByRole('button', { name: COPY.keep })).toBeNull();
   const cardC = within(screen.getByRole('heading', { name: 'c' }).closest('li')!);
   expect(cardC.queryByRole('button', { name: COPY.keep })).toBeNull();
@@ -1496,10 +1606,12 @@ it('blocks Keep and shows the stale-look message when a finished job was compute
   });
   const v2Def = { ...base.definition, artifact: { ...base.definition.artifact, capabilities: [v2Binding] } };
   const v2Version = { ...v1Version, version: 2, parentDigest: v1Version.contentDigest, definition: v2Def, contentDigest: await digestGeneralImageMethodDefinition(v2Def) };
-  await capacityJob([0, 2], v1Version);
+  const v1Job = await capacityJob([0, 2], v1Version);
   const onApplyUpdatedLook = vi.fn();
+  const onRetryStaleLook = vi.fn();
   const footer2 = renderReview({
     onApplyUpdatedLook,
+    onRetryStaleLook,
     savedMethod: {
       methodId: v1Version.methodId,
       name: v2Version.definition.name,
@@ -1513,6 +1625,9 @@ it('blocks Keep and shows the stale-look message when a finished job was compute
   const applyUpdated = screen.getByRole('button', { name: COPY.applyUpdatedLook });
   fireEvent.click(applyUpdated);
   expect(onApplyUpdatedLook).toHaveBeenCalledTimes(1);
+  act(() => useAutomationJobsStore.setState({ jobs: [{ ...v1Job, status: 'paused', lease: null, outcome: null }] }));
+  expect(screen.queryByRole('button', { name: COPY.applyUpdatedLook })).toBeNull();
+  expect(screen.queryByRole('button', { name: COPY.retryStaleLook })).toBeNull();
   expect(screen.queryByRole('button', { name: COPY.keep })).toBeNull();
   expect(footer2.queryByRole('button', { name: COPY.keepPassing(2) })).toBeNull();
   expect(keep).not.toHaveBeenCalled();

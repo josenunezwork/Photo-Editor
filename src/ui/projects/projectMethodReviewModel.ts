@@ -17,6 +17,10 @@ export function projectMethodReviewItemUnfinished(state: string): boolean {
   return state === 'pending' || state === 'running';
 }
 
+export function projectMethodReviewPaused(job: Pick<AutomationJobRecord, 'status' | 'lease'>): boolean {
+  return job.status === 'paused' && !job.lease;
+}
+
 export function projectMethodReviewStopped(job: AutomationJobRecord, done: number, total: number): boolean {
-  return !projectMethodReviewIsLive(job) && job.status !== 'succeeded' && (job.status !== 'cancelled' || done < total);
+  return !projectMethodReviewIsLive(job) && !projectMethodReviewPaused(job) && job.status !== 'succeeded' && (job.status !== 'cancelled' || done < total);
 }

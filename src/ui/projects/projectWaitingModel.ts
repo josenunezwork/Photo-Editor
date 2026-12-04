@@ -4,9 +4,10 @@ import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/pr
 import type { ProjectLookLabel } from '@/lib/library/libraryDb';
 import { matchesProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import type { LibraryProject } from '@/lib/library/types';
+import { PROJECT_METHOD_RUN_CONTROL_COPY } from '@/ui/projects/project-methods-lazy/projectMethodRunControlCopy';
 import type { projectCardDocumentSummary } from './browserModel';
 import { PROJECT_CARD_COPY as COPY } from './projectCardCopy';
-import { projectMethodReviewIsLive, projectMethodReviewItemMissing, projectMethodReviewItemState, projectMethodReviewItemUnfinished, projectMethodReviewStopped } from './projectMethodReviewModel';
+import { projectMethodReviewIsLive, projectMethodReviewItemMissing, projectMethodReviewItemState, projectMethodReviewItemUnfinished, projectMethodReviewPaused, projectMethodReviewStopped } from './projectMethodReviewModel';
 import type { OpenProjectMethodsFlow, ProjectMethodReviewSection } from './projectMethodsRequest';
 import { EMPTY_PROJECT_PHOTO_QUERY, type ProjectPhotoQuery } from './projectPhotoQueryModel';
 
@@ -310,11 +311,13 @@ function readWaitingRun(
   });
   if (live) return result(review('progress', COPY.preparing(done, targets.length)));
   const stopped = !blockedByStaleLook && projectMethodReviewStopped(job, done, targets.length);
-  const pendingNote = stopped && unfinished > 0 ? { leftToProcess: unfinished } : {};
+  const paused = projectMethodReviewPaused(job);
+  const pendingNote = (stopped || paused) && unfinished > 0 ? { leftToProcess: unfinished } : {};
   if (ready) return result({ ...review('ready', COPY.ready(ready)), compactLabel: COPY.cardReady(ready), ...pendingNote });
   if (stopped) return result({ ...review('stopped', COPY.stopped(done, targets.length)), ...pendingNote });
   const checkCount = checkPhotoIds.length + stalePhotoIds.length;
-  if (checkCount) return result(review('checks', COPY.checks(checkCount)));
+  if (checkCount) return result({ ...review('checks', COPY.checks(checkCount)), ...pendingNote });
+  if (paused) return result({ ...review('progress', PROJECT_METHOD_RUN_CONTROL_COPY.paused), ...pendingNote });
   if (blockedByStaleLook || items.some(projectMethodItemHasStaleLook)) {
     const saved = looks?.find(look => look.methodId === job.plan.recipeId);
     if (saved) return result(projectStaleLookWaiting([saved]));

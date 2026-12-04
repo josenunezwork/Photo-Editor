@@ -1,0 +1,368 @@
+{
+  "sourceBaseline": "597b5afd5dff24df9fd5964ffbc9a630570c1618",
+  "verificationTip": "dafa8d1b10dd7354933708cc53fa3626ba345ee0",
+  "scope": "Desktop Projects on-device Look Review and its Projects reopen action",
+  "spendUsd": 0,
+  "distinctMailboxOriginals": 43,
+  "viewports": [
+    {
+      "viewport": [
+        1280,
+        720
+      ],
+      "jobId": "automation-job-0affc7ee-4c63-49ad-b5ec-98e2678234d7",
+      "sources": 300,
+      "targets": 300,
+      "checkpoints": {
+        "beforePause": 8,
+        "paused": 10,
+        "reopened": 10,
+        "resumed": 11,
+        "cancelled": 12
+      },
+      "pausedSamples": 64,
+      "pausedObservationMinimumMs": 16100,
+      "pauseAcknowledgementMs": 1211,
+      "resumeToProgressMs": 1922,
+      "remainingPreflightReads": 290,
+      "photosLeftAtReopen": 290,
+      "cancelledCompleted": 12,
+      "cancelledWaiting": 288,
+      "unavailableSourceSkips": 0,
+      "secondJobs": 0,
+      "durableControlRequests": {
+        "pause": 1,
+        "deniedResume": 0,
+        "resume": 1,
+        "cancel": 1
+      },
+      "historyCommands": 0,
+      "keepCount": 0,
+      "libraryHeadsUnchanged": true,
+      "scopeUnchanged": true,
+      "network": {
+        "loopbackSetupRequests": 8794,
+        "externalRequests": 0,
+        "externalWebSockets": 0,
+        "controlTransportRequests": 0,
+        "preloadedAssets": 341,
+        "controlAssetResponsesFromMemory": 3110
+      },
+      "evidence": [
+        ".tmp/pmpause/1280.json",
+        ".tmp/pmpause/1280-paused.png",
+        ".tmp/pmpause/1280-paused-detail.png",
+        ".tmp/pmpause/1280-resume-refused.png"
+      ]
+    },
+    {
+      "viewport": [
+        1440,
+        900
+      ],
+      "jobId": "automation-job-e990562b-3fed-463f-b4e5-057c9a2f0c22",
+      "sources": 300,
+      "targets": 300,
+      "checkpoints": {
+        "beforePause": 7,
+        "paused": 10,
+        "reopened": 10,
+        "resumed": 11,
+        "cancelled": 12
+      },
+      "pausedSamples": 64,
+      "pausedObservationMinimumMs": 16100,
+      "pauseAcknowledgementMs": 923,
+      "resumeToProgressMs": 1902,
+      "remainingPreflightReads": 290,
+      "photosLeftAtReopen": 290,
+      "cancelledCompleted": 12,
+      "cancelledWaiting": 288,
+      "unavailableSourceSkips": 0,
+      "secondJobs": 0,
+      "durableControlRequests": {
+        "pause": 1,
+        "deniedResume": 0,
+        "resume": 1,
+        "cancel": 1
+      },
+      "historyCommands": 0,
+      "keepCount": 0,
+      "libraryHeadsUnchanged": true,
+      "scopeUnchanged": true,
+      "network": {
+        "loopbackSetupRequests": 8794,
+        "externalRequests": 0,
+        "externalWebSockets": 0,
+        "controlTransportRequests": 0,
+        "preloadedAssets": 341,
+        "controlAssetResponsesFromMemory": 3110
+      },
+      "evidence": [
+        ".tmp/pmpause/1440.json",
+        ".tmp/pmpause/1440-paused.png",
+        ".tmp/pmpause/1440-paused-detail.png",
+        ".tmp/pmpause/1440-resume-refused.png"
+      ]
+    }
+  ],
+  "replay": {
+    "receiptPath": ".tmp/pmpause/1440-image-replay.json",
+    "revision": "18b83eebb",
+    "sameSavedLook": true,
+    "cases": 11,
+    "nativePairs": 5,
+    "comparisonDigestPairs": [
+      {
+        "ordinal": 299,
+        "file": "001-01-custom-door-engraving-black-filled-for-aluminum-4c-horizonta.jpg",
+        "targetDigest": "1afd11808eda27951776be19e3ffc20054dc0cfebd322b082c8cedf989c1eb2d",
+        "decision": "passed",
+        "preview": [
+          640,
+          640,
+          "838cdda7c3b58d80d98cf50d8ef3c74cce0620c77b7ab59c8b2257c55ce9eb7f"
+        ],
+        "planDigest": "e89d05185c87c9b79f43264ac1f06973125ac69324eb17147c29c06fdc3519e4",
+        "draftDigest": "9c8a582808fd5cc4967aebc8a5e55fb6ccd8dcbde437561e1d2efdb458e8fe10",
+        "materialization": "full",
+        "native": [
+          1000,
+          1000,
+          "bbea3f50f1ad3022832bbe627a49aab36ccfb5cde24824d20ee7cb63db8ea49b"
+        ],
+        "nativeLayers": "7393956b5984bc576c62474c0a5e194ca8ee0688ae8eb1b02b87970474f9001e",
+        "failures": []
+      },
+      {
+        "ordinal": 298,
+        "file": "002-02-recessed-mounted-4c-horizontal-mailbox-6-door-high-unit-23-7.jpg",
+        "targetDigest": "12867228568bf0cccdebedb788e75254354f2c5dded4a6a7bd7a22ce0daf2c79",
+        "decision": "skip",
+        "refusal": "This photo needs a check before it can continue.",
+        "receiptDigest": "d68a7178feaad4b546316f793e59996cbc7ee6176ef33aca25ee3d513e5575af"
+      },
+      {
+        "ordinal": 297,
+        "file": "003-03-surface-mounted-4c-horizontal-mailbox-unit-includes-3706d-cc.jpg",
+        "targetDigest": "1c8c47d7e8d0505cd72ef3ccbc431c920be472eef9246049350aaf644c1b4681",
+        "decision": "skip",
+        "refusal": "This photo needs a check before it can continue.",
+        "receiptDigest": "f57e3b95005edd30ef0dabf6051638a1f22aac141b9d8a70c59db9138665f204"
+      },
+      {
+        "ordinal": 296,
+        "file": "004-04-free-standing-4c-horizontal-mailbox-unit-includes-3716s-czfu.jpg",
+        "targetDigest": "d6311380332f128c21526f68826b58e8d5b0e48234c8e40efbc98ee76c13ed7a",
+        "decision": "skip",
+        "refusal": "This photo needs a check before it can continue.",
+        "receiptDigest": "a25012c4207d430c0c4323607c8715150f155c7014228a359064f62823322f3a"
+      },
+      {
+        "ordinal": 295,
+        "file": "005-05-vertical-mailbox-3-doors-surface-mounted-usps-access.jpg",
+        "targetDigest": "4db07a3400092cb9de2ea1477fe116b1fdbefdae7ccc762093731b6be366d6a6",
+        "decision": "passed",
+        "preview": [
+          640,
+          640,
+          "9104d40a8b59a2f1bc6fef0543b5fd49b5024c01577d6821c1b1c47a989eebf2"
+        ],
+        "planDigest": "fec958284aa1abb4665256ec5b0683751786e46a0d725a5a7e475de0506dbb68",
+        "draftDigest": "fcad3567478b775443f911f0e6f432cd8ff29eca6534ec3dfbfa1c64dc2406b8",
+        "materialization": "full",
+        "native": [
+          1000,
+          1000,
+          "a42bf57586958164f503308bf4b461dc45bcc2d5bdfa21ff7638f0470d2d163d"
+        ],
+        "nativeLayers": "85a9e0810b3914c65346496700b9eb0613c27f7e7f4b90926805c294419a4cf3",
+        "failures": []
+      },
+      {
+        "ordinal": 0,
+        "file": "300-42-arm-kit-replacement-for-deluxe-post-for-2-roadside-mailboxes.jpg",
+        "targetDigest": "5002f5494f1b5036d70ffe98be4b6c64304b0f8e9e7b8d53a8a0033fc1ef3d9a",
+        "decision": "passed",
+        "preview": [
+          640,
+          640,
+          "363751b11d1045198166d7c7121c1320c2426d07538534d5a28dbfc5ee70f57b"
+        ],
+        "planDigest": "9b1f5a1d81896e742887eb2aa23a85cc6d786eaffb0fabff53c9446c96a417c2",
+        "draftDigest": "d2018b7a974e21bca70ef44f84a32d479b2664d2df1e7a890ff96f65535be539",
+        "materialization": "full",
+        "native": [
+          1000,
+          1000,
+          "6256e49f843b059f1d6966a7034a09378aea086d65a7f4bd4ec304806f9d6884"
+        ],
+        "nativeLayers": "55dfcacaf972064bc65281b1fa7c2d178de4e70379274467a7b2595b349abd65",
+        "failures": []
+      },
+      {
+        "ordinal": 1,
+        "file": "299-41-spreader-5-wide-with-2-supporting-arms-for-rural-mailboxes-a.jpg",
+        "targetDigest": "7f9d368f4d3ed07b4fd672c65728e98ba1df06d91e701418faf5416e3948e41e",
+        "decision": "passed",
+        "preview": [
+          640,
+          640,
+          "a4a6ad204232625e40041d4d4364989f384b48a89d3f6c3849f4523a6d426e49"
+        ],
+        "planDigest": "41e833109392993e7e6d48ffe1c3001a9031f3feaf5128a9841e20c2d99f33b1",
+        "draftDigest": "263a3ceabe92e1c6e30904a1e16be037327d71e973602b881dc3764444fdec8d",
+        "materialization": "full",
+        "native": [
+          1000,
+          1000,
+          "b4e875dd9dcf54326163d589fbcaba5f8934845229bbf155137ffb261f650ccc"
+        ],
+        "nativeLayers": "b6db1bb3d6206439a85d6d6e4dea779b34b7ba2538006e0904b0dadd1c88f29c",
+        "failures": []
+      },
+      {
+        "ordinal": 2,
+        "file": "298-40-spreader-2-wide-for-roadside-mailbox-and-mail-chest.jpg",
+        "targetDigest": "32fd669ebee29716772f27d42a2a20584a0f2606246fe44b09fa5851f9208131",
+        "decision": "skip",
+        "refusal": "This photo needs a check before it can continue.",
+        "receiptDigest": "6356927d964857bfd3d840f9f40b7a728f339f5fa0d8fcc6b69b6211641f68f8"
+      },
+      {
+        "ordinal": 3,
+        "file": "297-39-custom-maximum-height-recessed-mounted-4c-horizontal-mailbox.jpg",
+        "targetDigest": "adc3a1a420e381c863d0d1ad976ef9a948eb87022593a4f200f0e3d3c064310c",
+        "decision": "skip",
+        "refusal": "This photo needs a check before it can continue.",
+        "receiptDigest": "eb9c6ab41628cc8c226890875baba63ab58aab697624d46c653709f52f3d12cc"
+      },
+      {
+        "ordinal": 4,
+        "file": "296-38-recessed-mounted-4c-horizontal-mailbox-11-door-high-unit-41-.jpg",
+        "targetDigest": "5e5d0ae447ab5ebf05675bd98f86ae4295f2fbc2eeadd9c0c5f4498e075c950e",
+        "decision": "skip",
+        "refusal": "This photo needs a check before it can continue.",
+        "receiptDigest": "3008b31d46fcc3bb7d73ea4302eab22242904f5b49a3d1abf4dcd68eeabfe2a3"
+      },
+      {
+        "ordinal": 5,
+        "file": "295-37-cluster-box-unit-pedestal-base-cover.jpg",
+        "targetDigest": "2215f60a8f1a5f01dfe1f06c6ea0d2c4436549359360bcb2ba1b7c13581449cc",
+        "decision": "passed",
+        "preview": [
+          640,
+          640,
+          "7613e19aad18b388867b25483f349d103009b7d699fa7fc81fc3722d17779153"
+        ],
+        "planDigest": "890067031525b39dcbb471a692d4f0bf5446ebb1f53c4e78ae8306e57388a116",
+        "draftDigest": "d5c102d38b7cea969c851dc80702286b8bf71629562924a6cddf9d30f20d6500",
+        "materialization": "full",
+        "native": [
+          1000,
+          1000,
+          "adc180592767cb6ec54ff8a38831aeb73ecb5c34e826b964377bd6f0245637b7"
+        ],
+        "nativeLayers": "18ec5b29eb7ce48a8e26ba73ae1a76b38517ba7a5a5fb2efdf80e1327b03bb09",
+        "failures": []
+      }
+    ],
+    "namedInputsRendered": 2,
+    "namedInputHolds": 3,
+    "acceptedWorse": 0,
+    "previewRgbaMismatches": 0,
+    "nativeRgbaMismatches": 0,
+    "productDetailPixelChanges": 0,
+    "pixelsWrittenOutsideTarget": 0
+  },
+  "sourceSha256": {
+    "before": [
+      {
+        "file": "01-custom-door-engraving-black-filled-for-aluminum-4c-horizonta.jpg",
+        "sha256": "1abf8dfcac19185ac402eac1172b9e7e331dc5827e528bf52bd6782688ed1e20"
+      },
+      {
+        "file": "02-recessed-mounted-4c-horizontal-mailbox-6-door-high-unit-23-7.jpg",
+        "sha256": "459683b9a246f2bd0c91cd07083f1ae1b69a67298a41e939f3cbdb41e7e4142b"
+      },
+      {
+        "file": "03-surface-mounted-4c-horizontal-mailbox-unit-includes-3706d-cc.jpg",
+        "sha256": "9d2194a642870723267a5f281a2ad07b613cdb8cb7ea74928ee0f28cafef6a23"
+      },
+      {
+        "file": "04-free-standing-4c-horizontal-mailbox-unit-includes-3716s-czfu.jpg",
+        "sha256": "810fa9b19c198780384fd81c550d3460e337ef8ef8139cab59667378d79dc706"
+      },
+      {
+        "file": "05-vertical-mailbox-3-doors-surface-mounted-usps-access.jpg",
+        "sha256": "46d9277b5455bb28d435c5af0bf3acf97b4fba8195c251921d374eaacb30b04f"
+      }
+    ],
+    "after": [
+      {
+        "file": "01-custom-door-engraving-black-filled-for-aluminum-4c-horizonta.jpg",
+        "sha256": "1abf8dfcac19185ac402eac1172b9e7e331dc5827e528bf52bd6782688ed1e20"
+      },
+      {
+        "file": "02-recessed-mounted-4c-horizontal-mailbox-6-door-high-unit-23-7.jpg",
+        "sha256": "459683b9a246f2bd0c91cd07083f1ae1b69a67298a41e939f3cbdb41e7e4142b"
+      },
+      {
+        "file": "03-surface-mounted-4c-horizontal-mailbox-unit-includes-3706d-cc.jpg",
+        "sha256": "9d2194a642870723267a5f281a2ad07b613cdb8cb7ea74928ee0f28cafef6a23"
+      },
+      {
+        "file": "04-free-standing-4c-horizontal-mailbox-unit-includes-3716s-czfu.jpg",
+        "sha256": "810fa9b19c198780384fd81c550d3460e337ef8ef8139cab59667378d79dc706"
+      },
+      {
+        "file": "05-vertical-mailbox-3-doors-surface-mounted-usps-access.jpg",
+        "sha256": "46d9277b5455bb28d435c5af0bf3acf97b4fba8195c251921d374eaacb30b04f"
+      }
+    ]
+  },
+  "guardFailuresWithIntentionalBreak": {
+    "pauseNoOp": "Error: Acknowledged pause checkpoint did not settle (status=running, checkpoint=43)",
+    "permissionRefusalBypassed": 2,
+    "cancelledPreflightAllowedToDispatch": 1
+  },
+  "tests": {
+    "originalFailingFirst": {
+      "failed": 30,
+      "passed": 105
+    },
+    "footerFailingFirst": {
+      "failed": 1
+    },
+    "earlyReopenFailingFirst": {
+      "failed": 1
+    },
+    "projectWaitingBaseline": {
+      "passed": 23
+    },
+    "focusedIncludingConsumersAndSavedLookDigest": {
+      "passed": 188
+    },
+    "unchangedEngine": {
+      "passed": 155
+    },
+    "packing": {
+      "passed": 11,
+      "filtered": 14
+    },
+    "generalImageRuntime": {
+      "passed": 828,
+      "skipped": 5
+    },
+    "generalImageWorker": {
+      "passed": 2083,
+      "skipped": 1
+    },
+    "workerInitialTimingFailure": {
+      "observedMs": 87,
+      "thresholdMs": 50,
+      "isolatedCandidatePassed": 13,
+      "isolatedBaselinePassed": 13
+    }
+  }
+}
