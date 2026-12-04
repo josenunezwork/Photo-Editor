@@ -147,7 +147,7 @@ function ResultCardShell({ ordinal, title, pending = false, pinned = false, body
   }, [onVisible, ordinal, visible]);
   useEffect(() => {
     const element = slot.current;
-    if (!showBody || !element || typeof ResizeObserver === 'undefined') return;
+    if (!showBody || !bodyReady || !element || typeof ResizeObserver === 'undefined') return;
     let observing = true;
     const observer = new ResizeObserver(([entry]) => {
       if (!observing || !entry) return;
@@ -157,14 +157,14 @@ function ResultCardShell({ ordinal, title, pending = false, pinned = false, body
     });
     observer.observe(element, { box: 'border-box' });
     return () => { observing = false; observer.disconnect(); };
-  }, [showBody]);
+  }, [bodyReady, showBody]);
   const height = measuredHeight.current ?? (pending ? 144 : 240);
   const titleClass = 'truncate text-[12px] font-medium text-primary';
   return <li {...props} aria-label={title} ref={host} tabIndex={-1} title={title} onFocus={() => setFocused(true)} onBlur={event => {
     if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
   }}>
     {pending ? <h4 className={titleClass} title={title}>{title}</h4> : null}
-    {showBody ? <div className="grid min-w-0 gap-2" data-project-method-card-body="true" ref={slot} style={{ minHeight: bodyReady ? undefined : measuredHeight.current }}>{renderBody()}</div>
+    {showBody ? <div className="grid min-w-0 gap-2" data-project-method-card-body="true" ref={slot} style={{ minHeight: bodyReady ? undefined : height }}>{renderBody()}</div>
       : pending ? <div data-project-method-card-placeholder="true" style={{ height }} />
         : <h4 className={titleClass} data-project-method-card-placeholder="true" style={{ height }} title={title}>{title}</h4>}
   </li>;
@@ -213,10 +213,10 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     return { documents: saved.ok ? saved.holds : new Map<number, string>(), unreadable: !saved.ok };
   });
   const [unsavedHolds, setUnsavedHolds] = useState<ReadonlySet<number>>(() => new Set());
-  const [previews, setPreviews] = useState<ReadonlyMap<number, ReturnType<typeof prepareMethodComparison> | null>>(new Map());
+  const [previews, setPreviews] = useState<ReadonlyMap<number, { key: string; pixels: ReturnType<typeof prepareMethodComparison> | null }>>(new Map());
   const [sectionComparisonViews, setSectionComparisonViews] = useState<Partial<Record<ProjectMethodResultRow['state'], ProjectMethodSectionComparisonView>>>({});
   const comparisonCache = useRef(new ProjectMethodComparisonCache());
-  const previewKeys = useRef(new Map<number, string>());
+  const appliedComparisonRows = useRef(new Map<number, ProjectMethodResultRow>());
   const visibleOrdinals = useRef(new Set<number>());
   const [visibilityRevision, setVisibilityRevision] = useState(0);
   const onVisible = useCallback((ordinal: number, visible: boolean) => {
@@ -319,6 +319,33 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const showPaused = paused && !cancelling;
   const allowRerun = !paused && runControl.pending !== 'pause';
   const reviewBody = useRef<HTMLElement>(null);
+  const wheelIdle = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    const body = reviewBody.current;
+    let scrollHost: HTMLElement | null = body;
+    while (scrollHost?.parentElement && !/(auto|scroll)/u.test(getComputedStyle(scrollHost).overflowY)) scrollHost = scrollHost.parentElement;
+    if (!body || !scrollHost) return;
+    const resume = () => {
+      if (wheelIdle.current === null) return;
+      clearTimeout(wheelIdle.current);
+      wheelIdle.current = null;
+      setVisibilityRevision(revision => revision + 1);
+    };
+    const wheel = (event: WheelEvent) => {
+      if (event.ctrlKey || event.deltaY === 0) return;
+      if (wheelIdle.current !== null) clearTimeout(wheelIdle.current);
+      // Decode the window a person pauses on, not every card that passes during a wheel gesture.
+      wheelIdle.current = setTimeout(resume, 120);
+    };
+    scrollHost.addEventListener('wheel', wheel, { passive: true });
+    body.addEventListener('focusin', resume);
+    return () => {
+      scrollHost.removeEventListener('wheel', wheel);
+      body.removeEventListener('focusin', resume);
+      if (wheelIdle.current !== null) clearTimeout(wheelIdle.current);
+      wheelIdle.current = null;
+    };
+  }, []);
   const sectionTarget = useRef<HTMLElement | null>(null);
   const reviewKeepStatus = useRef<HTMLParagraphElement>(null);
   const keepStopButton = useRef<HTMLButtonElement | null>(null);
@@ -433,8 +460,9 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     const apply = (next: readonly ProjectMethodResultRow[]) => {
       if (version !== refreshVersion.current) return;
       loadedRows.current = { rows: next, targets };
+      appliedComparisonRows.current = new Map(next.map(row => [row.ordinal, row]));
       const keys = new Map(next.map(row => [row.ordinal, comparisonKey(row)]));
-      setPreviews(current => new Map([...current].filter(([ordinal]) => previewKeys.current.get(ordinal) === keys.get(ordinal))));
+      setPreviews(current => new Map([...current].filter(([ordinal, entry]) => entry.key === keys.get(ordinal))));
       setRows(next);
     };
     try {
@@ -550,8 +578,6 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     return states;
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the editor values are triggers: the card state reads the editor store itself.
   }, [actions, activeEditorTab, editorDocument, editorHistory, editorTabs, project, rows, scope, targets, terminal]);
-  const comparisonRows = useRef(rawRows);
-  comparisonRows.current = rawRows;
   const comparisonLifetime = useRef<symbol | null>(null);
   useEffect(() => {
     comparisonLifetime.current = Symbol();
@@ -561,43 +587,48 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   useEffect(() => {
     // Native reads stay serial. A bounded display cache survives card remounts; it is never used for Keep.
     const lifetime = comparisonLifetime.current;
-    if (!lifetime || loading.current || settlingPhotos) return;
-    const undone = !busy && terminal && actions && scope
-      ? rows.find(row => visibleOrdinals.current.has(row.ordinal) && row.undoneOperationId && targets?.[row.ordinal] && !undoneCheckCurrent(row)) : undefined;
-    const next = undone ?? rows.find(row => visibleOrdinals.current.has(row.ordinal) && isPrepared(row) && !previews.has(row.ordinal));
-    if (!next) return;
-    const cached = comparisonCache.current.get(next);
-    if (!undone && cached) {
-      previewKeys.current.set(next.ordinal, comparisonKey(next));
-      setPreviews(current => new Map(current).set(next.ordinal, cached));
+    if (!lifetime || settlingPhotos) return;
+    const needsPreview = (row: ProjectMethodResultRow) => visibleOrdinals.current.has(row.ordinal)
+      && isPrepared(row) && previews.get(row.ordinal)?.key !== comparisonKey(row);
+    const waiting = rows.filter(needsPreview);
+    for (const row of waiting) {
+      const cached = comparisonCache.current.get(row);
+      if (!cached) continue;
+      setPreviews(current => new Map(current).set(row.ordinal, { key: comparisonKey(row), pixels: cached }));
       return;
     }
+    if (loading.current) return;
+    const undone = !busy && terminal && actions && scope
+      ? rows.find(row => visibleOrdinals.current.has(row.ordinal) && row.undoneOperationId && targets?.[row.ordinal] && !undoneCheckCurrent(row)) : undefined;
+    const next = undone ?? (wheelIdle.current === null ? waiting[0] : undefined);
+    if (!next) return;
     loading.current = true;
     void (async () => {
       const record = await automationJobsDatabase.readMethodCandidate(jobId, next.ordinal).catch(() => null);
       const stillInReview = () => {
-        if (comparisonLifetime.current === lifetime && comparisonRows.current === rawRows) return true;
+        const current = appliedComparisonRows.current.get(next.ordinal);
+        if (comparisonLifetime.current === lifetime && current && isPrepared(current) && comparisonKey(current) === comparisonKey(next)) return true;
         loading.current = false;
         if (comparisonLifetime.current) setVisibilityRevision(revision => revision + 1);
         return false;
       };
       if (!stillInReview()) return;
       let comparison: ReturnType<typeof prepareMethodComparison> | null = null;
-      if (record && !previews.has(next.ordinal)) {
-        try { comparison = prepareMethodComparison(record.candidate, 360, record.receipt.measurements?.sourceBounds); }
+      const matchingRecord = record && (!next.candidateDigest || record.payloadDigest === next.candidateDigest) ? record : null;
+      if (matchingRecord && previews.get(next.ordinal)?.key !== comparisonKey(next)) {
+        try { comparison = prepareMethodComparison(matchingRecord.candidate, 360, matchingRecord.receipt.measurements?.sourceBounds); }
         catch { /* A display failure does not invalidate the saved candidate. */ }
       }
       const target = targets?.[next.ordinal];
       const refusal = undone && actions && scope && target
-        ? record ? await projectMethodKeepPorts(actions).checkRekeepSource(projectId, scope, target).catch(() => 'storage-refused' as const)
+        ? matchingRecord ? await projectMethodKeepPorts(actions).checkRekeepSource(projectId, scope, target).catch(() => 'storage-refused' as const)
           : 'storage-refused' as const
         : null;
       if (!stillInReview()) return;
       loading.current = false;
       if (comparison) comparisonCache.current.set(next, comparison);
-      if (visibleOrdinals.current.has(next.ordinal) && !previews.has(next.ordinal)) {
-        previewKeys.current.set(next.ordinal, comparisonKey(next));
-        setPreviews(current => new Map(current).set(next.ordinal, comparison));
+      if (needsPreview(next)) {
+        setPreviews(current => new Map(current).set(next.ordinal, { key: comparisonKey(next), pixels: comparison }));
       } else {
         // A scroll can replace the queue while the one in-flight read settles.
         setVisibilityRevision(revision => revision + 1);
@@ -605,7 +636,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       const operationId = undone?.undoneOperationId;
       if (operationId) setUndoneChecks(current => new Map(current).set(next.ordinal, { operationId, refusal }));
     })();
-  }, [actions, busy, jobId, rawRows, rows, previews, projectId, scope, settlingPhotos, targets, terminal, undoneCheckCurrent, visibilityRevision]);
+  }, [actions, busy, jobId, rows, previews, projectId, scope, settlingPhotos, targets, terminal, undoneCheckCurrent, visibilityRevision]);
   const changed = useMemo(() => terminal ? passingOrdinals(rows) : [], [rows, terminal]);
   const warmKeep = useRef<ReturnType<typeof warmProjectMethodKeepWorker> | null>(null);
   const canWarmKeep = !!actions && !!profile && changed.length > 1;
@@ -1207,7 +1238,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     const sectionRows = shownPrepared.filter(row => row.state === section.state);
     if (!sectionRows.length) return null;
     const sectionView = sectionComparisonViews[section.state];
-    const showLogoChoice = sectionRows.some(row => row.markAction === 'replaced' || previews.get(row.ordinal)?.logo);
+    const showLogoChoice = sectionRows.some(row => row.markAction === 'replaced' || (previews.get(row.ordinal)?.key === comparisonKey(row) && previews.get(row.ordinal)?.pixels?.logo));
     return <section aria-labelledby={section.id} className="grid gap-2" key={section.state}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h4 className="scroll-mt-16 text-[13px] font-semibold text-primary" id={section.id} ref={initialSection === 'ready' && section === firstResultSection ? setSectionTarget : undefined} tabIndex={-1}>
@@ -1229,10 +1260,11 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
           const redone = readyUndone.has(row.ordinal) && undoneEditorStates.get(row.ordinal) === 'redone';
           const pinned = Boolean(storedMessage || refusal || redone || operationPins?.has(row.ordinal));
           return <ResultCardShell className={`${CARD} focus-ring scroll-mt-24`} data-project-method-result={row.documentRefId} data-project-method-result-state={row.state}
-            ordinal={row.ordinal} onVisible={onVisible} pinned={pinned} bodyReady={previews.has(row.ordinal)} title={title}
+            ordinal={row.ordinal} onVisible={onVisible} pinned={pinned} bodyReady={previews.get(row.ordinal)?.key === comparisonKey(row)} title={title}
             data-project-method-keep-refusal={refusal ?? undefined} data-project-method-keep-checking={checking || undefined} key={row.ordinal}
             renderBody={() => {
-              const comparison = previews.get(row.ordinal);
+              const entry = previews.get(row.ordinal);
+              const comparison = entry?.key === comparisonKey(row) ? entry.pixels : undefined;
               const canApplyAgain = Boolean(allowRerun && row.undoneOperationId && onApplyAgain && refs.has(row.documentRefId)
                 && (refusal === 'stale-source' || refusal === 'rekeep-fresh'));
               const editorConflict = isProjectPhotoConflictMessage(storedMessage ?? null);

@@ -2390,10 +2390,10 @@ it('visibility and measurement ticks perform no Keep Undo or persistence writes'
     const current = [first!, second!][index % 2]!;
     const previous = [second!, first!][index % 2]!;
     viewport.near([current], [previous]);
+    await within(current).findByText(COPY.previewUnavailable);
     const body = current.querySelector('[data-project-method-card-body]')!;
     viewport.height(body, 275);
     viewport.height(body, 0);
-    await within(current).findByText(COPY.previewUnavailable);
   }
   expect(candidate).toHaveBeenCalledTimes(10);
   for (const method of [...writes, keep, undo, ports.publish, ports.undo]) expect(method).not.toHaveBeenCalled();
@@ -2450,8 +2450,9 @@ it('reuses decoded candidates across window exits and keeps measured remount spa
   const prepare = vi.mocked(prepareMethodComparison);
   prepare.mockClear();
   const pixels = { width: 8, height: 8, rgba: new Uint8Array(256).fill(63) };
-  candidate.mockResolvedValue({ receipt: {}, candidate: { width: 8, height: 8, preview: pixels, source: pixels,
-    transform: { scale: 1, translateX: 0, translateY: 0 } } });
+  let digest = 'first';
+  candidate.mockImplementation(async () => ({ payloadDigest: digest, receipt: {}, candidate: { width: 8, height: 8, preview: pixels, source: pixels,
+    transform: { scale: 1, translateX: 0, translateY: 0 } } }));
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
   renderReview();
   const card = (await screen.findByRole('heading', { name: 'Photo a' })).closest('li')!;
@@ -2469,8 +2470,94 @@ it('reuses decoded candidates across window exits and keeps measured remount spa
   expect(candidate).toHaveBeenCalledExactlyOnceWith('job', 0);
   expect(prepare).toHaveBeenCalledTimes(1);
 
+  digest = 'replacement';
   items.value = [item(0, 'succeeded', { methodResult: { payloadDigest: 'replacement' } })];
   act(() => useAutomationJobsStore.setState({ jobs: [{ ...completedJob('job'), updatedAt: 2 }] }));
   await waitFor(() => expect(prepare).toHaveBeenCalledTimes(2));
   expect(candidate).toHaveBeenCalledTimes(2);
+});
+
+
+function decodedReviewCandidate(payloadDigest: string, value = 63) {
+  const pixels = { width: 8, height: 8, rgba: new Uint8Array(256).fill(value) };
+  return { payloadDigest, receipt: {}, candidate: { width: 8, height: 8, preview: pixels, source: pixels,
+    transform: { scale: 1, translateX: 0, translateY: 0 } } };
+}
+
+it('waits for wheel quiet only for cold comparisons and resumes from the current window', async () => {
+  items.value = [0, 1, 2].map(ordinal => item(ordinal, 'succeeded', { methodResult: { payloadDigest: `d${ordinal}` } }));
+  candidate.mockImplementation(async (_job, ordinal) => decodedReviewCandidate(`d${ordinal}`));
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  const viewport = observeCards();
+  renderReview();
+  const first = (await screen.findByRole('heading', { name: 'Photo a' })).closest('li')!;
+  const second = screen.getByRole('heading', { name: 'Photo b' }).closest('li')!;
+  const third = screen.getByRole('heading', { name: 'Photo c' }).closest('li')!;
+  viewport.near([first]);
+  await within(first).findByRole('img', { name: `Photo a ${COPY.before}` });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    fireEvent.wheel(first, { deltaY: 500 });
+    viewport.near([second], [first]);
+    expect(second.querySelector<HTMLElement>('[data-project-method-card-body]')?.style.minHeight).toBe('240px');
+    await act(async () => { await vi.advanceTimersByTimeAsync(119); });
+    expect(candidate).toHaveBeenCalledTimes(1);
+    viewport.near([first], [second]);
+    expect(within(first).getByRole('img', { name: `Photo a ${COPY.before}` })).toBeTruthy();
+    expect(candidate).toHaveBeenCalledTimes(1);
+    viewport.near([third], [first]);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(candidate.mock.calls).toEqual([['job', 0], ['job', 2]]);
+    expect(within(third).getByRole('img', { name: `Photo c ${COPY.before}` })).toBeTruthy();
+    fireEvent.wheel(third, { deltaY: 500 });
+    viewport.near([second], [third]);
+    await act(async () => second.focus());
+    expect(candidate.mock.calls).toEqual([['job', 0], ['job', 2], ['job', 1]]);
+    // Focus cancelled the quiet wait, so its timer cannot admit another read later.
+    await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+    expect(candidate.mock.calls).toEqual([['job', 0], ['job', 2], ['job', 1]]);
+  } finally { vi.useRealTimers(); }
+});
+
+it('rejects an old in-flight comparison after a replacement ledger is applied in the same batch', async () => {
+  const viewport = observeCards();
+  const prepare = vi.mocked(prepareMethodComparison);
+  prepare.mockClear();
+  items.value = [item(0, 'succeeded', { methodResult: { payloadDigest: 'old' } })];
+  let finishOld!: (record: ReturnType<typeof decodedReviewCandidate>) => void;
+  candidate.mockImplementationOnce(() => new Promise(resolve => { finishOld = resolve; }));
+  candidate.mockResolvedValue(decodedReviewCandidate('new', 222));
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  renderReview();
+  const card = (await screen.findByRole('heading', { name: 'Photo a' })).closest('li')!;
+  viewport.near([card]);
+  await waitFor(() => expect(candidate).toHaveBeenCalledTimes(1));
+  let finishLedger!: (result: Awaited<ReturnType<typeof listItems>>) => void;
+  listItems.mockImplementationOnce(() => new Promise(resolve => { finishLedger = resolve; }));
+  act(() => useAutomationJobsStore.setState({ jobs: [{ ...completedJob('job'), updatedAt: 2 }] }));
+  await waitFor(() => expect(finishLedger).toBeDefined());
+  await act(async () => {
+    finishLedger({ items: [item(0, 'succeeded', { methodResult: { payloadDigest: 'new' } })], corruptCount: 0 });
+    // Let the replacement rows apply before the old read settles.
+    await new Promise(resolve => setTimeout(resolve, 0));
+    finishOld(decodedReviewCandidate('old', 11));
+  });
+  await within(card).findByRole('img', { name: `Photo a ${COPY.before}` });
+  expect(candidate).toHaveBeenCalledTimes(2);
+  expect(prepare).toHaveBeenCalledTimes(1);
+  expect(prepare.mock.results[0]?.value.whole.before.rgba[0]).toBe(222);
+});
+
+it('does not decode or cache a record whose payload differs from the ledger', async () => {
+  const viewport = observeCards();
+  const prepare = vi.mocked(prepareMethodComparison);
+  prepare.mockClear();
+  items.value = [item(0, 'succeeded', { methodResult: { payloadDigest: 'expected' } })];
+  candidate.mockResolvedValue(decodedReviewCandidate('different'));
+  renderReview();
+  const card = (await screen.findByRole('heading', { name: 'Photo a' })).closest('li')!;
+  viewport.near([card]);
+  await within(card).findByText(COPY.previewUnavailable);
+  expect(candidate).toHaveBeenCalledTimes(1);
+  expect(prepare).not.toHaveBeenCalled();
 });
