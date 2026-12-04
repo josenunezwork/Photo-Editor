@@ -689,6 +689,7 @@ describe('ProjectBatchExportReviewDialog', () => {
 
     expect(screen.getByText(COPY.skuCoverage(2, 1))).toBeTruthy();
     expect(screen.getByText(COPY.previewMore('SKU-041_7.jpg', 2))).toBeTruthy();
+    expect(screen.queryByText(COPY.missingSkuPositions(2))).toBeNull();
     await user.click(screen.getByRole('button', { name: COPY.zip(3) }));
     expect(onConfirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       documents,
@@ -696,6 +697,42 @@ describe('ProjectBatchExportReviewDialog', () => {
       names: documents.map(({ id, title }, index) => ({
         id, title, fileName: ['SKU-041_7.jpg', 'SKU-042_7.jpg', 'unmatched.jpg'][index],
       })),
+    }));
+  });
+
+  it('reports catalogue position gaps for the included SKUs and confirms the previewed name', async () => {
+    const user = userEvent.setup();
+    const onConfirm = vi.fn();
+    const second = { ...docs[0]!, product: { sku: 'X', imagePosition: 2 } };
+    const sixth = { ...docs[1]!, product: { sku: 'X', imagePosition: 6 } };
+    const unrelated = { ...docs[1]!, id: 'other-sku', product: { sku: 'Y', imagePosition: 3 } };
+    const legacy = { ...docs[1]!, id: 'legacy-sku', product: { sku: 'Z' } };
+    const all = [second, sixth, unrelated, legacy];
+    const selected = [sixth, legacy];
+    render(<ProjectBatchExportReviewDialog
+      {...reviewScope} documents={all} namingUniverse={all}
+      scopeOptions={[{ id: 'all', documents: all }, { id: 'selected', documents: selected }]}
+      initialSettings={{ ...DEFAULT_BATCH_EXPORT_SETTINGS, namingPattern: 'sku' }}
+      onCancel={vi.fn()} onConfirm={onConfirm} open projectName="Catalogue"
+    />, { wrapper: TooltipPrimitive.Provider });
+
+    expect(screen.getByText(COPY.previewMore('X_2.jpg', 3))).toBeTruthy();
+    expect(screen.getByText(COPY.missingSkuPositions(2))).toBeTruthy();
+    await chooseSelectOption(user, COPY.scopeLabel, COPY.scopeOption(PROJECT_COPY.photoScopes.selected, 2));
+    expect(screen.getByText(COPY.previewMore('X_6.jpg', 1))).toBeTruthy();
+    await user.click(screen.getByText(COPY.missingSkuPositions(1)));
+    expect(screen.getByText(COPY.skuPositionGapsFor('X', [{ first: 1, last: 1 }, { first: 3, last: 5 }]))).toBeTruthy();
+    expect(screen.queryByText(COPY.skuPositionGapsFor('Y', [{ first: 1, last: 2 }]))).toBeNull();
+    await chooseSelectOption(user, COPY.namingLabel, COPY.namingPatterns.title);
+    expect(screen.queryByText(COPY.missingSkuPositions(1))).toBeNull();
+    await chooseSelectOption(user, COPY.namingLabel, COPY.namingPatterns.sku);
+    await user.click(screen.getByRole('button', { name: COPY.confirm(2) }));
+    expect(onConfirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      documents: selected,
+      names: [
+        { id: sixth.id, title: sixth.title, fileName: 'X_6.jpg' },
+        { id: legacy.id, title: legacy.title, fileName: 'Z.jpg' },
+      ],
     }));
   });
 
