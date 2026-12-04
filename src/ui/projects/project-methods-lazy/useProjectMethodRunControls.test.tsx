@@ -63,8 +63,8 @@ it.each(['prompt', 'denied'] as const)('refuses Resume when a remaining source i
   expect(unavailable.queryPermission).toHaveBeenCalledExactlyOnceWith({ mode: 'read' });
   expect(unavailable.requestPermission).not.toHaveBeenCalled();
   expect(unavailable.getFile).not.toHaveBeenCalled();
-  expect(result.current.refusal).toBe(COPY.unavailableSource);
   expect(control).not.toHaveBeenCalled();
+  expect(result.current.refusal).toBe(COPY.unavailableSource);
 });
 
 it('checks every remaining handle once and dispatches one Resume for two clicks', async () => {
