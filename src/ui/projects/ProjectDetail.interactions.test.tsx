@@ -27,7 +27,7 @@ import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/pr
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
-import { useLibraryStore } from '@/state/libraryStore';
+import { getProjectSyncBackend, registerProjectSyncBackend, useLibraryStore } from '@/state/libraryStore';
 import { CanvasActionsProvider, useCanvasActionsRegistry, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { HostedAccessGate } from '@/ui/hosted/HostedAccessGate';
 import { TooltipProvider } from '@/ui/primitives';
@@ -89,7 +89,13 @@ import type { ProjectMethodsDialogProps } from './project-methods-lazy/ProjectMe
 import { PROJECT_METHOD_GROUP_DECISION_COPY as GROUP_COPY } from './project-methods-lazy/projectMethodGroupDecisionCopy';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from './project-methods-lazy/projectMethodHandBuilt';
 import * as selectionPort from './useProjectDocumentSelection';
+import * as projectDocuments from '@/lib/library/projectDocuments';
+import * as exportEncoder from '@/lib/export/encode';
+import { createDocument } from '@/model/Document';
+import { forgetProjectDocumentLink, projectDocumentLink, rememberProjectDocumentLink } from './projectDocumentLinkage';
+import { createProjectMethodGroupDecisions } from './project-methods-lazy/projectMethodGroupDecisions';
 
+let repeatReviewedExportIds = false;
 let reviewedExportClaim: { kept: readonly string[]; originals: readonly string[] } | null = null;
 let exportKeptFixture: { projectId: string; ids: readonly string[] } | null = null;
 vi.mock('@/ui/projects/project-methods-lazy/ProjectMethodsDialog', async importOriginal => {
@@ -100,7 +106,9 @@ vi.mock('@/ui/projects/project-methods-lazy/ProjectMethodsDialog', async importO
       const fixture = exportKeptFixture;
       if (fixture?.projectId !== props.project.id) {
         const claim = reviewedExportClaim;
-        return <><actual.ProjectMethodsDialog {...props} />
+        return <><actual.ProjectMethodsDialog {...props} onExportReviewed={repeatReviewedExportIds && props.onExportReviewed ?
+          (kept, originals, name, transparent) => props.onExportReviewed?.([...kept, ...kept], [...originals, ...originals], name, transparent)
+          : props.onExportReviewed} />
           {claim ? <button type="button" onClick={() => props.onExportReviewed?.(claim.kept, claim.originals, 'White Catalogue', false)}>
             Submit export claim
           </button> : null}
@@ -2093,13 +2101,27 @@ it('removes empty/unopened traps, hides storage jargon in tile details, and forc
 
 describe('Project Detail reviewed selection export', () => {
   const copy = BATCH_EXPORT_REVIEW_COPY;
+  const originalTabs = useDocumentTabsStore.getState();
+  const originalSync = getProjectSyncBackend();
+
+  function observeSelectionRun() {
+    const run = vi.fn();
+    const useSelection = selectionPort.useProjectDocumentSelection;
+    vi.spyOn(selectionPort, 'useProjectDocumentSelection').mockImplementation((...args) => {
+      const selection = useSelection(...args);
+      return { ...selection, run: (...runArgs) => { run(...runArgs); return selection.run(...runArgs); } };
+    });
+    return run;
+  }
 
   async function reviewedCatalogue() {
     const ids = ['kept', 'original', 'omit', 'unresolved'];
+    const readOldOriginal = vi.fn().mockRejectedValue(new Error('Old original handle was read'));
     const docs = ids.map((id): LibraryDocumentRef => ({
       ...versionedDocument(), id, title: id + '.png',
       revisionAtAdd: id === 'kept' ? 2 : 1,
       source: { kind: 'snapshot', tileDocumentId: id === 'kept' ? 'kept-output' : `input-${id}` },
+      ...(id === 'original' ? { originalHandle: { kind: 'file', name: 'old-original.png', getFile: readOldOriginal } as unknown as FileSystemFileHandle } : {}),
       versions: id === 'kept' ? [{ id: 'prior', tileDocumentId: 'input-kept', savedAt: 1, estimatedBytes: 64, revisionAtSave: 1 }] : [],
     }));
     const shown = project('reviewed-catalogue', docs);
@@ -2136,38 +2158,75 @@ describe('Project Detail reviewed selection export', () => {
     act(() => requestProjectMethodReview(shown.id, job.id));
     const user = userEvent.setup();
     for (const kind of ['original', 'omit'] as const) {
-      await user.click(await screen.findByRole('button', { name: GROUP_COPY[kind](1) }));
+      const photo = await screen.findByRole('heading', { name: kind + '.png' });
+      await user.click(within(photo.closest('details')!).getByRole('button', { name: GROUP_COPY[kind](1) }));
       const dialog = within(await screen.findByRole('alertdialog'));
       await user.click(dialog.getByRole('button', { name: GROUP_COPY[kind](1) }));
       await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     }
-    return { shown, user, showToast };
+    return { shown, job, items, user, showToast, readOldOriginal };
   }
 
   afterEach(() => {
     reviewedExportClaim = null;
+    repeatReviewedExportIds = false;
+    useDocumentTabsStore.setState(originalTabs);
+    registerProjectSyncBackend(originalSync);
+    forgetProjectDocumentLink('unsaved-export-trap');
     vi.restoreAllMocks();
   });
 
   it('exports one mixed selection through the real review and delivery ports', async () => {
-    const delivery = vi.spyOn(batchExportDelivery, 'runConfiguredBatchExport').mockResolvedValue(null);
-    const { shown, user } = await reviewedCatalogue();
-    const before = useLibraryStore.getState().projects;
+    repeatReviewedExportIds = true;
+    const run = vi.spyOn(batchExportDelivery, 'runConfiguredBatchExport');
+    const loadHead = vi.spyOn(projectDocuments, 'loadProjectDocumentComposite').mockResolvedValue({
+      width: 8, height: 8, data: new Uint8Array(8 * 8 * 4),
+    });
+    vi.spyOn(exportEncoder, 'encodePixelsToBlob').mockResolvedValue(new Blob(['export']));
+    const write = vi.spyOn(exportEncoder, 'downloadBlob').mockImplementation(() => undefined);
     const mark = vi.spyOn(useLibraryStore.getState(), 'setDocumentsMark');
-    const network = vi.spyOn(globalThis, 'fetch');
+    const publish = vi.spyOn(automationJobsDatabase, 'writeMethodPublicationData');
+    const jobWrite = vi.spyOn(automationJobsDatabase, 'writeMethodKeepJournal');
+    const sync = vi.fn(async () => { throw new Error('Unexpected sync operation'); });
+    registerProjectSyncBackend({ canMutateCloud: true, refresh: sync,
+      enableBackup: sync, disableBackup: sync, backupNow: sync, downloadRemoteProject: sync,
+      downloadRemoteDocument: sync, recoverRemoteDocument: sync, deleteRemoteProject: sync,
+      deleteLocalAndCloudProject: sync, invalidateForAuthChange: sync,
+    });
+    const network = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Offline fixture'));
+    const { shown, user, readOldOriginal } = await reviewedCatalogue();
+    const before = useLibraryStore.getState().projects;
+    const unsaved = { ...createDocument({ id: 'unsaved-export-trap', name: 'Unsaved trap', width: 8, height: 8 }), revision: 17 };
+    act(() => {
+      useEditorStore.setState({ document: unsaved, dirty: true });
+      rememberProjectDocumentLink(unsaved.id, projectDocumentLink(shown.id, shown.documents[1]!, 1, shown.createdAt));
+      const tab = { id: 'dirty-export-tab', title: unsaved.name, kind: 'document' as const, dirty: true, memoryBytes: 0, session: null };
+      useDocumentTabsStore.setState({ tabs: [tab], activeTabId: tab.id });
+    });
+    const history = useEditorStore.getState().history;
+    loadHead.mockClear();
     await user.click(screen.getByRole('button', { name: GROUP_COPY.exportReviewed }));
     const dialog = within(await screen.findByRole('dialog', { name: copy.lookTitle }));
     expect(dialog.queryByRole('combobox', { name: copy.sourceLabel })).toBeNull();
-    await user.click(dialog.getByRole('button', { name: copy.zip(2) }));
-    await waitFor(() => expect(delivery).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    expect(dialog.getByText(copy.unsavedPhotos(1))).toBeTruthy();
+    await user.click(dialog.getByRole('button', { name: copy.confirm(2) }));
+    await waitFor(() => expect(run).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       refs: shown.documents.slice(0, 2),
       settings: expect.objectContaining({ sourceChoice: 'edited' }),
     })));
-    expect(delivery.mock.calls[0]![0].refs.map(ref => ref.source)).toEqual([
+    expect(run.mock.calls[0]![0].refs.map(ref => ref.source)).toEqual([
       { kind: 'snapshot', tileDocumentId: 'kept-output' }, { kind: 'snapshot', tileDocumentId: 'input-original' },
     ]);
+    await waitFor(() => expect(write).toHaveBeenCalledTimes(2));
+    expect(loadHead.mock.calls).toEqual([['kept-output'], ['input-original']]);
+    expect(write.mock.calls.map(([, name]) => name)).toEqual(['kept.jpg', 'original.jpg']);
     expect(mark).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+    expect(jobWrite).not.toHaveBeenCalled();
     expect(network).not.toHaveBeenCalled();
+    expect(sync).not.toHaveBeenCalled();
+    expect(readOldOriginal).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().history).toBe(history);
     expect(useLibraryStore.getState().projects).toBe(before);
   });
 
@@ -2182,18 +2241,31 @@ describe('Project Detail reviewed selection export', () => {
   });
 
   it.each(['kept', 'original'])('refuses a changed %s head before selection.run', async id => {
-    const run = vi.fn();
-    const useSelection = selectionPort.useProjectDocumentSelection;
-    vi.spyOn(selectionPort, 'useProjectDocumentSelection').mockImplementation((...args) => {
-      const selection = useSelection(...args);
-      return { ...selection, run: (...runArgs) => { run(...runArgs); return selection.run(...runArgs); } };
-    });
+    const run = observeSelectionRun();
     const { shown, user, showToast } = await reviewedCatalogue();
     await user.click(screen.getByRole('button', { name: GROUP_COPY.exportReviewed }));
     const dialog = within(await screen.findByRole('dialog', { name: copy.lookTitle }));
     act(() => useLibraryStore.setState({ projects: [{ ...shown, documents: shown.documents.map(ref => ref.id === id
       ? { ...ref, source: { kind: 'snapshot', tileDocumentId: 'replaced-after-review' } } : ref) }] }));
-    await user.click(dialog.getByRole('button', { name: copy.zip(2) }));
+    await user.click(dialog.getByRole('button', { name: copy.confirm(2) }));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(GROUP_COPY.exportChanged, 'error'));
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it.each(['decision undone', 'membership swapped'])('refuses an export after %s while the dialog is open', async change => {
+    const run = observeSelectionRun();
+    const { shown, job, items, user, showToast } = await reviewedCatalogue();
+    await user.click(screen.getByRole('button', { name: GROUP_COPY.exportReviewed }));
+    const dialog = within(await screen.findByRole('dialog', { name: copy.lookTitle }));
+    if (change === 'decision undone') {
+      const store = createProjectMethodGroupDecisions(shown);
+      const read = store.load(job.id);
+      expect(read.ok && store.undo({ jobId: job.id, entries: [...read.records.values()].filter(record => record.kind === 'original') })).toEqual({ ok: true });
+    } else {
+      const original = items.findIndex(item => item.documentRefId === 'original');
+      items[original] = { ...items[original]!, documentRefId: 'outside-selection' };
+    }
+    await user.click(dialog.getByRole('button', { name: copy.confirm(2) }));
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(GROUP_COPY.exportChanged, 'error'));
     expect(run).not.toHaveBeenCalled();
   });
