@@ -72,6 +72,8 @@ import { matchingProjectMethodSizeGroup, muchSmallerProjectMethodPhotos, preferM
 import { UNASSESSED_PROJECT_SAMPLE, type ProjectSampleSubject } from './projectMethodSampleSubject';
 import { projectMethodSubjectEvidence } from './projectMethodSamConnection';
 import { PROJECT_METHOD_EDIT_COPY as EDIT_COPY } from './projectMethodEditCopy';
+import { filterSampleOptionsByTitle } from './projectMethodSampleFilter';
+import { PROJECT_METHOD_SAMPLE_FILTER_COPY as FIND_COPY } from './projectMethodSampleFilterCopy';
 import { PROJECT_METHODS_COPY as COPY, projectMethodReasonText } from './projectMethodsCopy';
 import { PROJECT_METHOD_TEACH_STEP_COPY as TEACH_COPY } from './projectMethodTeachStepCopy';
 import { ProjectMethodProofSheetDialog } from './ProjectMethodProofSheetDialog';
@@ -330,6 +332,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const backButton = useRef<HTMLButtonElement>(null);
   const proofAcceptedCount = useRef<HTMLParagraphElement>(null);
   const [focusedSampleId, setFocusedSampleId] = useState<string | null>(null);
+  const [sampleQuery, setSampleQuery] = useState('');
+  useEffect(() => { setSampleQuery(''); }, [view, replacing]);
   const [reviewFooterHost, setReviewFooterHost] = useState<HTMLDivElement | null>(null);
   const [saved, setSaved] = useState<readonly SavedProjectMethod[] | null>(null);
   const [unavailableCount, setUnavailableCount] = useState(0);
@@ -979,7 +983,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const orderedSampleOptions = view === 'samples'
     ? [...pickerOptions].sort((a, b) => Number(suggestedIds.has(b.sample.id)) - Number(suggestedIds.has(a.sample.id)))
     : visibleOptions;
-  const sampleTabStop = orderedSampleOptions.find(option => option.sample.id === focusedSampleId)?.sample.id ?? orderedSampleOptions[0]?.sample.id;
+  const shownSampleOptions = filterSampleOptionsByTitle(orderedSampleOptions, sampleQuery, option => documentById.get(option.sample.id)?.title ?? option.sample.id);
+  const sampleTabStop = shownSampleOptions.find(option => option.sample.id === focusedSampleId)?.sample.id ?? shownSampleOptions[0]?.sample.id;
   const selection = pickerOptions.length ? methodSampleSelectionView(pickerOptions, samples) : null;
   const definitelyRefused = brandMarksReady
     ? (assessedOptions?.filter(option => option.subjectRefusal || exactSubjects?.get(option.sample.id) === null).length ?? 0)
@@ -1923,6 +1928,18 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
           {scopeIds.length < 3 ? <p className="text-[12px] text-primary">{COPY.tooFewPhotos}</p> : <>
             {(!currentInventory || currentInventory.pending.length > 0) ? <p className="text-[12px] text-secondary" role="status">{COPY.reading(options?.length ?? 0, scopeIds.length)}</p> : null}
             {currentInventory?.pending.length === 0 && assessedOptions && assessedOptions.length - definitelyRefused < 3 ? <p className="text-[12px] text-secondary">{COPY.fewFindableSamples}</p> : null}
+            {orderedSampleOptions.length > 0 ? <div className="grid gap-1">
+              <label className="text-[12px] text-secondary" htmlFor="project-method-sample-find">{FIND_COPY.label}</label>
+              <div className="flex flex-wrap items-center gap-2">
+                <input autoComplete="off" className="focus-ring h-8 w-64 max-w-full rounded border border-border bg-input px-2 text-[12px] text-primary"
+                  id="project-method-sample-find" onChange={event => setSampleQuery(event.target.value)} placeholder={FIND_COPY.placeholder}
+                  type="text" value={sampleQuery} />
+                {sampleQuery ? <button className={BUTTON} onClick={() => setSampleQuery('')} type="button">{FIND_COPY.clear}</button> : null}
+                {sampleQuery.trim() ? <span className="text-[11px] text-secondary" role="status">
+                  {shownSampleOptions.length ? FIND_COPY.matches(shownSampleOptions.length, orderedSampleOptions.length) : FIND_COPY.noMatch}
+                </span> : null}
+              </div>
+            </div> : null}
             <ul className="grid grid-cols-[repeat(auto-fill,minmax(132px,1fr))] gap-2" onKeyDown={event => {
               if (event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
               const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[data-project-method-sample-option]'));
@@ -1935,7 +1952,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
               const next = key === 'Home' ? 0 : key === 'End' ? buttons.length - 1 : gridArrowIndex(index, key, columns, buttons.length);
               buttons[next]?.focus();
             }}>
-              {orderedSampleOptions.map(option => {
+              {shownSampleOptions.map(option => {
                 const id = option.sample.id, chosen = samples.includes(id), ref = documentById.get(id);
                 const { hasPreview, subjectRefusal } = option;
                 const exact = exactSubjects?.get(id);
