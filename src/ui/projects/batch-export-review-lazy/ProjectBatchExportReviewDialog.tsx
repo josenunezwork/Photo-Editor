@@ -219,11 +219,29 @@ export function ProjectBatchExportReviewDialog({
   const offerKeptOnly = warnUnchanged
     && (activeScope?.id === 'all' || activeScope?.id === 'shown')
     && keptScope.documents.length > 0 && keptScope.documents.length === count - unchanged;
+  const lookOnlyMode = Boolean(lookName) && !scopeOptions?.length;
+  const keptRoute = keptOnly === true || lookOnlyMode;
+  const leftOut = useMemo(() => {
+    let needsCheck = 0;
+    let ready = 0;
+    if (keptRoute && lookStatus === 'ready') {
+      const included = new Set(activeDocuments.map(photo => photo.id));
+      for (const photo of namingUniverse ?? documents) {
+        if (included.has(photo.id)) continue;
+        const state = lookStates.get(photo.id);
+        if (state === 'needs-check') needsCheck += 1;
+        else if (state === 'ready') ready += 1;
+      }
+    }
+    return { needsCheck, ready, total: needsCheck + ready };
+  }, [activeDocuments, documents, keptRoute, lookStates, lookStatus, namingUniverse]);
+  const keptLeftOut = keptRoute && leftOut.total > 0 && !checkingLookStatus;
   const scopeNotice = checkingLookStatus ? COPY.lookStatus[lookStatus]
     : noFinishedPhotos && count === 0 ? COPY.noFinishedPhotos
       : warnUnchanged ? COPY.unchangedPhotos(unchanged)
-        : COPY.scopeAppearance(appearance.kept, appearance.needsCheck);
-  const showScopeNotice = checkingLookStatus || noFinishedPhotos || warnUnchanged;
+        : keptLeftOut ? COPY.keptLeftOut(appearance.kept, leftOut.needsCheck, leftOut.ready)
+          : COPY.scopeAppearance(appearance.kept, appearance.needsCheck);
+  const showScopeNotice = checkingLookStatus || noFinishedPhotos || warnUnchanged || keptLeftOut;
 
   useEffect(() => {
     mounted.current = true;
@@ -293,7 +311,7 @@ export function ProjectBatchExportReviewDialog({
 
   const submit = (destination: BatchExportDestination, auditContext: BatchExportAuditContext | undefined) => {
     if (!mayExport) return;
-    const lookOnly = Boolean(lookName) && !scopeOptions?.length;
+    const lookOnly = lookOnlyMode;
     const exportSettings = lookOnly ? normalizeBatchExportSettings(draft) : writeRememberedBatchExportSettings(draft);
     if (lookOnly) {
       writeRememberedBatchExportSettings(rememberLookExportChoices(draft, readRememberedBatchExportSettings()));
@@ -373,7 +391,7 @@ export function ProjectBatchExportReviewDialog({
 
   return (
     <Dialog
-      description={COPY.description}
+      description={lookOnlyMode ? COPY.lookDescription : COPY.description}
       footer={
         <div className="flex min-w-0 flex-wrap justify-end gap-2">
           <button className={`${DIALOG_CANCEL_BUTTON_CLASS} whitespace-nowrap`} disabled={picking} onClick={onCancel} type="button">

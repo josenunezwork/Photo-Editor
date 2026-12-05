@@ -23,10 +23,18 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   projectTitle: 'Export Photos',
   lookTitle: 'Export Kept Photos',
   description: 'Review the export settings. Your choices are remembered on this device.',
+  lookDescription: 'Naming and the CSV list are remembered on this device. Size and format follow this export only.',
   scopeLabel: 'Photos to include',
   scopeOption: (label: string, count: number) => `${label} (${count})`,
   scopeAppearance: (kept: number, needsCheck: number) =>
     `${kept} with a kept look · ${needsCheck} still ${needsCheck === 1 ? 'needs' : 'need'} a check`,
+  keptLeftOut: (kept: number, needsCheck: number, ready: number) => {
+    const others = [
+      needsCheck > 0 ? `${needsCheck.toString()} ${needsCheck === 1 ? 'other in this project still needs' : 'others in this project still need'} a check` : '',
+      ready > 0 ? `${ready.toString()} ${ready === 1 ? 'other is' : 'others are'} ready to keep` : '',
+    ].filter(Boolean).join(' and ');
+    return `${countNoun(kept, 'photo')} with the kept look. ${others} and ${needsCheck + ready === 1 ? 'is' : 'are'} not in this export.`;
+  },
   noFinishedPhotos: 'No edited or kept photos to export. Choose another scope to export photos without the look.',
   lookStatus: {
     loading: 'Checking which photos have a kept look…',
