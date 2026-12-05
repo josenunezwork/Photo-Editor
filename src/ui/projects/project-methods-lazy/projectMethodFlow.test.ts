@@ -513,6 +513,12 @@ describe('hand-built methods and copy', () => {
     try {
       const PRIOR_IMPLEMENTATION_DIGEST = '2aee6b0e09c75b751a76d14bc37595b29674410c41748a0c42bdaacdeb2885fb';
       const { LOCAL_METHOD_CHECK_DESCRIPTIONS, LOCAL_METHOD_HELPER_DESCRIPTIONS, LOCAL_METHOD_IMPLEMENTATION_DIGEST } = await import('@/lib/automation/generalImage/methodLocalCatalog');
+      const { LOCAL_METHOD_IMPLEMENTATION_FILES } = await import('@/lib/automation/generalImage/methodLocalCatalog');
+      const { computeImplementationDigest, readEquivalentEntries, readIdentityDeclarations } = await import('@/../scripts/methodLocalDigest/methodLocalDigest');
+      // The runtime digest is the one computed from the sources on disk, so an earlier-version Look is detected against current code.
+      const computedDigest = await computeImplementationDigest(process.cwd(), LOCAL_METHOD_IMPLEMENTATION_FILES, await readEquivalentEntries(process.cwd()));
+      if (!(await readIdentityDeclarations(process.cwd())).length) expect(LOCAL_METHOD_IMPLEMENTATION_DIGEST).toBe(computedDigest);
+      expect(computedDigest).not.toBe(PRIOR_IMPLEMENTATION_DIGEST);
       expect(LOCAL_METHOD_IMPLEMENTATION_DIGEST).not.toBe(PRIOR_IMPLEMENTATION_DIGEST);
 
       const { context, proof, project, sources, version } = await provenOnSamples();

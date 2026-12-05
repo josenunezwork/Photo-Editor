@@ -1,0 +1,6 @@
+{
+  "file": "src/lib/color/color.ts",
+  "qualified": "7820fb73bdc1bc2cebb7e586dd1e44753c6ce70b26298562f6f18d1981b91055",
+  "equivalent": "2138eed5bff13dcfe9e127cf24762bba18ddff803431f7d778cc997768952f0b",
+  "reason": "The colour modules share the same transfer, luma and CIEDE2000 arithmetic."
+}

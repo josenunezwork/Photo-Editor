@@ -1,0 +1,6 @@
+{
+  "file": "src/lib/marketplace/plainBackgroundCutout.ts",
+  "qualified": "af1ee0e0afecfa20a299daf28f27ec2907d289e355ff47f74b2f5594b87732eb",
+  "equivalent": "58748614b859c81878c9b56bf11b7346061dbc81827f103a2fbc8933ae8d766f",
+  "reason": "Studio illumination adds separate fit and verification helpers without changing the qualified cutout."
+}

@@ -1,0 +1,6 @@
+{
+  "file": "src/lib/automation/core/exactData.ts",
+  "qualified": "6c9ca8157f82efa0ea6c45b60ebac85d3a3decc0c61e9bd7595fd8d8480e96fd",
+  "equivalent": "2d9073845be8c9a2cef97e8e63e939feeabb06623a26018e7e8ba2febdc3d4cd",
+  "reason": "Only delivery-gate requests opt into ignored keys. Saved Look parsers still require exact keys."
+}

@@ -1,0 +1,6 @@
+{
+  "file": "src/lib/marketplace/toneMatch.ts",
+  "qualified": "186162d8f02afd0bcb5ad1d554d7a64d79e52fae8c299ed367b91803fe243eb9",
+  "equivalent": "9e1f280eeac7c59f8b611425f4b4b747f5f08f5f928ea04a74225e2a59def9d1",
+  "reason": "Look-facing exports retain their qualified behaviour. toneMatch.test.ts pins correction and raster digests."
+}

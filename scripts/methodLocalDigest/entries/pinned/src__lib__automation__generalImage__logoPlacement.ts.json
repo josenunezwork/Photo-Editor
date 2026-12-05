@@ -1,0 +1,5 @@
+{
+  "file": "src/lib/automation/generalImage/logoPlacement.ts",
+  "sha256": "fff1b4462a01ac91fa348ed75ad5ae2614011eb77a27c317ad0db0172e211e4b",
+  "reason": "Re-armed after a14e90722: it only adds measureFlatSurfaceShading, called by sources/assetSource renderFlatAssetCrop; no saved-Look file reaches it, and the brand-mark paths methodLocalRunner and methodLocalSubject use are unchanged. The substrate chroma gate also stays outside the saved-Look printed path, which supplies no surface. The section map changes the raw source hash while TypeScript emits the same JavaScript with comments removed."
+}

@@ -1,0 +1,6 @@
+{
+  "file": "src/lib/segmentation/sam31Protocol.ts",
+  "qualified": "e3d387c25e98855d92b74988ceaea14cafa2d8b6b1535572c1d5eb2131af7063",
+  "equivalent": "244e4abca6b5e01150fec12f4b9c688f7ce13452c0d196570cf730478c654e0e",
+  "reason": "The worker batch names the existing text request shape without changing its validation."
+}

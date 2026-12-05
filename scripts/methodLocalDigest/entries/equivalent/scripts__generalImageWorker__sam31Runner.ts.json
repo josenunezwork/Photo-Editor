@@ -1,0 +1,6 @@
+{
+  "file": "scripts/generalImageWorker/sam31Runner.ts",
+  "qualified": "d6238e7f05b3e3a2de628ed9b92654448caccbdf4c3f3826986ab9834fe37619",
+  "equivalent": "65bcbc4177cdf0807cdf130da47eba22fc14b6dd8e7116731ce9e6ba5f4b65a1",
+  "reason": "Saved Looks keep the qualified single-request wire and response checks when the worker supports batching."
+}

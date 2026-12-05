@@ -1,0 +1,6 @@
+{
+  "file": "src/lib/marketplace/layout.ts",
+  "qualified": "cca2ca98b08d4343938b5e5d145511e53668a13d9bd326bda7a2f5a742474c3b",
+  "equivalent": "229957a028b45311dfe5463b41613fe2bbc65797f0109b37bdbac3aba92e835a",
+  "reason": "Approved baseline placement is opt-in. Existing Looks keep their qualified framing path."
+}

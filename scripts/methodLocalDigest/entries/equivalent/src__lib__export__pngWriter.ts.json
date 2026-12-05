@@ -1,0 +1,6 @@
+{
+  "file": "src/lib/export/pngWriter.ts",
+  "qualified": "1fccd942b015f5488e27e3bd5349715b20425b85327b8ac91a2aed4d3130dc70",
+  "equivalent": "c0c6de95f7cfbdf589797d72ac166323ce4b697e6bbdf6305fad1a12ef5f6739",
+  "reason": "The writer comment names the raster finalizer. The encoded bytes are identical."
+}
