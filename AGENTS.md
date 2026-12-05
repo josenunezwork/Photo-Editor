@@ -50,8 +50,8 @@ It is used in two ways, and both are first-class:
 - **An engine result is keepable when it arrives** ([ADR 0107](docs/adr/0107-engine-result-is-keepable-on-arrival.md)).
   A model's review of its own result is advice beside it, not a gate in front of Keep.
 - **Decide, record, continue.** When an older rule, ADR or specification blocks the better product and it is not one
-  of the six kept rules, take the decision, write a short ADR in the same change (next free number in `docs/adr/`,
-  say who decided, add its row to `docs/adr/README.md`), and go on. An ADR is a record, not a permit.
+  of the six kept rules, take the decision, write a short ADR in the same change (as `docs/adr/draft-<lane>.md`, say
+  who decided; the lander gives it the next number and its `docs/adr/README.md` row), and go on. An ADR is a record, not a permit.
 - **The owner's word only:** pushing; deleting a person's stored data; changing what leaves the device by default;
   spending money. The owner set the image service default in [ADR 0181](docs/adr/0181-paid-image-generation-default.md).
   Whether a hosted engine should exist so no local worker is needed remains open.

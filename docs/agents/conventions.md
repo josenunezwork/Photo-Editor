@@ -113,9 +113,9 @@ in [`docs/plan/16-agents-md-decision-history.md`](../plan/16-agents-md-decision-
   contract; if one blocks you, the fix is in your change, or you must stop and flag it.
 - **New authority is recorded in an ADR in the same change** (export, network, filesystem, spatial,
   cross-document, or any consent-model change): what may now happen, what still may not, and how it is
-  bounded. Take the next free number in `docs/adr/`, say in Status who decided, and add its row to
-  `docs/adr/README.md` (`docs:check` gates it); numbering gaps listed there are declined numbers and are
-  never reused. Changing what leaves the device by default, or what is spent, is the owner's decision.
+  bounded. Write it as `docs/adr/draft-<lane>.md` and say in Status who decided; the lander gives it the
+  next number and adds its `docs/adr/README.md` row (`scripts/adr-drafts.mjs`). Numbering gaps listed
+  there are declined numbers and are never reused. Changing what leaves the device by default, or what is spent, is the owner's decision.
 - **A `.codex/` spec is for work that needs one** — a source move, a new subsystem, or a round whose lanes must
   agree on a contract. A lane's brief, its commits and its tests are otherwise the record. A spec that is written
   needs a row in `.codex/README.md` under its series (`docs:check` gates it). `I<N>` improvement items and

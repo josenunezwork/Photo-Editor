@@ -21,6 +21,13 @@ const completenessTest = it.runIf(process.env.GATE_SCOPE !== 'scoped');
 const repoRoot = fileURLToPath(new URL('../', import.meta.url));
 
 describe('documentation indexes', () => {
+  it('leaves unnumbered ADR drafts to the lander, which numbers and indexes them', () => {
+    const adr = DOCUMENTATION_INDEXES.find(spec => spec.index === 'docs/adr/README.md')!;
+    expect(adr.include('draft-lv1a.md')).toBe(false);
+    expect(adr.include('0193-some-decision.md')).toBe(true);
+    expect(adr.include('README.md')).toBe(false);
+  });
+
   it('reports an entry the index never names, in either row format', () => {
     const index = 'rows: `a.md` and [b](b.md) and `c.test.ts`';
     expect(unindexedEntries(index, ['a.md', 'b.md', 'c.md'])).toEqual(['c.md']);

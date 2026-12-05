@@ -30,7 +30,8 @@ export const DOCUMENTATION_INDEXES: readonly DocumentationIndex[] = [
   {
     index: 'docs/adr/README.md',
     directory: 'docs/adr',
-    include: (name) => name.endsWith('.md') && name !== 'README.md',
+    // `draft-<lane>.md` is unnumbered until the lander numbers it and adds its row (scripts/adr-drafts.mjs).
+    include: (name) => name.endsWith('.md') && name !== 'README.md' && !name.startsWith('draft-'),
   },
   {
     index: 'scripts/README.md',
