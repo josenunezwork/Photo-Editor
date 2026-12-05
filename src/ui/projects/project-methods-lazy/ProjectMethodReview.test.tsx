@@ -2030,7 +2030,7 @@ it('opens only Ready rows, navigates Held Ready, and Escape leaves the parent Re
   const { PROJECT_METHOD_INSPECTOR_COPY: INSPECT } = await import('./projectMethodInspectorCopy');
   await capacityJob();
   const parentClose = vi.fn(), done = vi.fn();
-  render(<TooltipProvider><Dialog open onOpenChange={parentClose} title="Review test">
+  render(<TooltipProvider><Dialog open onOpenChange={parentClose} title="Review Test">
     <ProjectMethodReview actions={{} as CanvasActions} footerHost={null} jobId="job" project={project} onDone={done} />
   </Dialog></TooltipProvider>);
   const first = (await screen.findByRole('heading', { name: 'Photo a' })).closest('li')!;
