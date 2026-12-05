@@ -15,6 +15,7 @@ import { useLibraryThumbnailSource } from './useLibraryThumbnailSource';
 import { projectIngestScanning } from './folderScanCopy';
 import { PROJECT_CARD_COPY, projectCardProgressCopy, projectCardStopLabel } from './projectCardCopy';
 import { ProjectColorSubmenu } from './ProjectColorSubmenu';
+import { PROJECT_LIFECYCLE_COPY } from './projectLifecycleCopy';
 import { PROJECT_COLOR_HEX } from './projectColor';
 import { ProjectCardSyncBadge } from './SyncControls';
 import { projectCullWaiting, type ProjectWaiting, type ProjectWaitingDestination } from './projectWaitingModel';
@@ -126,13 +127,34 @@ function CardLookWaiting({ project, inputs, cull, onOpen }: {
   </div> : primary;
 }
 
+/** The card after this one in its grid, else the one before it: where focus goes when this one leaves. */
+function neighbouringCardId(wrap: HTMLElement | null): string | null {
+  const cards = Array.from(wrap?.parentElement?.querySelectorAll<HTMLElement>(':scope > [data-project-card-wrap]') ?? []);
+  const index = wrap ? cards.indexOf(wrap) : -1;
+  return (cards[index + 1] ?? cards[index - 1])?.dataset.projectCardWrap ?? null;
+}
+
+/**
+ * Archiving removes the focused card. Focus that fell to the page moves to the neighbouring card,
+ * or to New Project when that card is gone too. Focus the person has since put elsewhere stays.
+ */
+function focusAfterArchive(ownerDocument: Document, archivedId: string, neighbourId: string | null): void {
+  const cards = Array.from(ownerDocument.querySelectorAll<HTMLButtonElement>('button[data-project-card]'));
+  if (cards.some((card) => card.dataset.projectCard === archivedId)) return;
+  const active = ownerDocument.activeElement;
+  if (active?.isConnected && active !== ownerDocument.body && active !== ownerDocument.documentElement) return;
+  const target = cards.find((card) => card.dataset.projectCard === neighbourId)
+    ?? ownerDocument.querySelector<HTMLButtonElement>('[data-project-create-first], [data-project-create]');
+  target?.focus();
+}
+
 /**
  * A single project tile in the Projects-browser grid. The card body is a `button`
  * that opens the detail view; the corner overflow menu ("…") is a *sibling* of that
  * button (never nested — a button cannot contain a button), absolutely positioned
  * over the cover so it stays clickable without triggering card-open. The menu is a
- * Radix DropdownMenu for duplication and the mutually exclusive color labels.
- * Color mutations use `useLibraryStore`; the parent owns duplication and detail navigation.
+ * Radix DropdownMenu for duplication, the mutually exclusive color labels and Archive Project.
+ * Color and archive mutations use `useLibraryStore`; the parent owns duplication and detail navigation.
  */
 export function ProjectCard({
   project,
@@ -155,6 +177,10 @@ export function ProjectCard({
   const [menuOpen, setMenuOpen] = useState(false);
   const menuTrigger = useRef<HTMLButtonElement>(null);
   const duplicateHandoff = useRef(false);
+  const wrap = useRef<HTMLDivElement>(null);
+  // The project the open menu belongs to: a different project under the same id is not it.
+  const menuProjectCreatedAt = useRef(project.createdAt);
+  const archiving = useRef(false);
 
   const cover = useMemo(() => pickCoverThumbnails(project.documents), [project.documents]);
   const summary = useMemo(() => projectCardDocumentSummary(project.documents), [project.documents]);
@@ -185,6 +211,24 @@ export function ProjectCard({
     : null;
   const shownIngestPhase = ingestPhase ?? (addingProgress ? 'adding' : ingestProgress ? 'preparing' : null);
 
+  // Archive keeps every photo and version; Archived offers Unarchive. No confirmation, as in the project's own menu.
+  const handleArchive = () => {
+    if (archiving.current || shownIngestPhase) return;
+    const library = useLibraryStore.getState();
+    const current = library.projects.find((candidate) => candidate.id === project.id);
+    if (!current || current.createdAt !== menuProjectCreatedAt.current
+      || current.archivedAt !== undefined || current.deletedAt !== undefined) return;
+    const ownerDocument = wrap.current?.ownerDocument;
+    const neighbourId = neighbouringCardId(wrap.current);
+    archiving.current = true;
+    void library.archiveProject(project.id, true).then(() => {
+      // After the grid has dropped the card.
+      if (ownerDocument) requestAnimationFrame(() => focusAfterArchive(ownerDocument, project.id, neighbourId));
+    }, () => {
+      actions?.showToast(PROJECT_LIFECYCLE_COPY.failure, 'error');
+    }).finally(() => { archiving.current = false; });
+  };
+
   return (
     <div
       className="group relative overflow-visible rounded"
@@ -192,6 +236,7 @@ export function ProjectCard({
       data-ingest-progress={addingProgress ? `${addingProgress.done}/${addingProgress.total}` : undefined}
       data-ingest-phase={shownIngestPhase ?? undefined}
       data-project-card-wrap={project.id}
+      ref={wrap}
       onDragEnter={onCardDragEnter}
       onDragLeave={onCardDragLeave}
       onDragOver={onCardDragOver}
@@ -252,7 +297,10 @@ export function ProjectCard({
         <Pencil aria-hidden="true" className="h-3.5 w-3.5" />{PROJECT_CARD_COPY.openAction}
       </button>
 
-      <DropdownMenu.Root onOpenChange={setMenuOpen} open={menuOpen}>
+      <DropdownMenu.Root onOpenChange={(open) => {
+        if (open) menuProjectCreatedAt.current = project.createdAt;
+        setMenuOpen(open);
+      }} open={menuOpen}>
         <DropdownMenu.Trigger asChild>
           <button
             aria-label={`Project actions for ${project.name}`}
@@ -293,6 +341,15 @@ export function ProjectCard({
               trigger={PROJECT_CARD_COPY.colorLabel}
               triggerClassName="focus-ring flex min-h-7 cursor-default select-none items-center rounded px-2 py-1 text-secondary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[highlighted]:text-primary"
             />
+            {/* Refused only while this card is adding photos, as the project's own menu refuses it. */}
+            <DropdownMenu.Item
+              className="focus-ring flex min-h-7 cursor-default select-none items-center rounded px-2 py-1 text-secondary outline-none transition-colors duration-150 ease-pro data-[disabled]:opacity-50 data-[highlighted]:bg-hover data-[highlighted]:text-primary"
+              data-project-card-archive={project.id}
+              disabled={shownIngestPhase !== null}
+              onSelect={handleArchive}
+            >
+              {PROJECT_LIFECYCLE_COPY.archive}
+            </DropdownMenu.Item>
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
       </DropdownMenu.Root>
