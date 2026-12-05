@@ -846,7 +846,10 @@ export function ProjectsSection() {
     });
   };
 
-  const hasNothing = projects.length === 0 && remoteProjects.length === 0;
+  // A first project is published only once its photos are read, so an import in flight is not an
+  // empty Library: its progress strip stands alone instead of beside "No projects yet".
+  const landingInFlight = dropLanding?.phase === 'adding' || dropLanding?.phase === 'stopping' || dropLanding?.phase === 'saving';
+  const hasNothing = projects.length === 0 && remoteProjects.length === 0 && !landingInFlight;
   const importFolderButton = (
     <button aria-busy={importingFolder || undefined} aria-disabled={!canImportFolder || importingFolder || undefined}
       className="focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded bg-[var(--control-fill)] px-2.5 text-[12px] text-secondary hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-60 [@media(pointer:coarse)]:h-11"
