@@ -19,6 +19,9 @@ const offlineDirectories = [
   'studioAssets', 'studioProof', 'webDelivery',
 ].map(name => `scripts/${name}/`);
 const editorScriptTests = new Set([
+  // Tooling tests in their own folders under scripts/ (landing and saved-Look digest steps).
+  'landing/evidenceIgnore.test.ts',
+  'methodLocalDigest/methodLocalDigest.test.ts',
   'agent-history-fixture.contract.test.ts',
   'agent-invariant-gemini-canary.test.ts',
   'agent-run-build-flags.test.ts',
