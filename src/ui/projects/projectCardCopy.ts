@@ -12,6 +12,7 @@ export const PROJECT_CARD_COPY = {
   preparing: (done: number, total: number) => `Preparing ${done} of ${total}…`,
   ready: (count: number) => `${count} ready to keep`,
   cardReady: (count: number) => `${count} ready`,
+  held: (count: number) => `${count} held`,
   stopped: (done: number, total: number) => `Stopped at ${done} of ${total}`,
   leftToProcess: (count: number) => `${countNoun(count, 'photo')} left to process`,
   checks: (count: number) => `${count} ${count === 1 ? 'needs' : 'need'} a check`,

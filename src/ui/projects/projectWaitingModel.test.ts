@@ -473,3 +473,42 @@ it('surfaces new photos ahead of lingering checks with checks as secondary while
   expect(resolveProjectWaitingPair({ reviewWaiting: checks, staleWaiting: null, visibleNewWaiting: null }))
     .toEqual({ waiting: checks, secondaryWaiting: null });
 });
+
+it('reports a held draft as held, never as ready to keep', () => {
+  const job = application('succeeded');
+  const oneReady = rows('changed', 'kept', 'kept', 'kept', 'kept');
+  const before = projectMethodWaiting(job, oneReady);
+  expect(projectMethodWaiting(job, oneReady, undefined, undefined, new Map())).toEqual(before);
+  // A hold saved for another photo in the same slot does not apply.
+  expect(projectMethodWaiting(job, oneReady, undefined, undefined, new Map([[0, 'other']]))).toEqual(before);
+  expect(projectMethodWaiting(job, oneReady, undefined, undefined, new Map([[1, '1']]))).toEqual(before);
+
+  const held = projectMethodWaiting(job, oneReady, undefined, undefined, new Map([[0, '0']]));
+  expect(held).toEqual({ label: COPY.held(1), destination: { kind: 'review', jobId: 'a', section: 'ready' } });
+  expect(held?.label).toBe('1 held');
+  expect(JSON.stringify(held)).not.toContain('ready to keep');
+
+  const twoReady = rows('changed', 'changed', 'kept', 'skipped', 'pending');
+  expect(projectMethodWaiting(application('interrupted'), twoReady, undefined, undefined, new Map([[1, '1']])))
+    .toEqual({ label: COPY.ready(1), compactLabel: COPY.cardReady(1), leftToProcess: 1,
+      destination: { kind: 'review', jobId: 'a', section: 'ready' } });
+  expect(projectMethodWaiting(application('interrupted'), twoReady, undefined, undefined, new Map([[0, '0'], [1, '1']])))
+    .toEqual({ label: COPY.held(2), leftToProcess: 1, destination: { kind: 'review', jobId: 'a', section: 'ready' } });
+});
+
+it('keeps the strip selection byte-identical without holds and reads holds per run', async () => {
+  const job = { ...application('succeeded'), id: 'run' };
+  const itemsByJobId = new Map([['run', rows('changed', 'kept', 'kept', 'skipped', 'kept')]]);
+  const plain = selectProjectWaitingReview([job], itemsByJobId);
+  expect(JSON.stringify(selectProjectWaitingReview([job], itemsByJobId, undefined, undefined, new Map())))
+    .toBe(JSON.stringify(plain));
+  expect(JSON.stringify(selectProjectWaitingReview([job], itemsByJobId, undefined, undefined, new Map([['other', new Map([[0, '0']])]]))))
+    .toBe(JSON.stringify(plain));
+  const holds = new Map([['run', new Map([[0, '0']])]]);
+  const held = selectProjectWaitingReview([job], itemsByJobId, undefined, undefined, holds);
+  expect(held.waiting).toEqual({ label: '1 held', destination: { kind: 'review', jobId: 'run', section: 'ready' } });
+  expect(held.secondaryWaiting?.label).toBe(COPY.checks(1));
+  const resolved = await resolveProjectWaitingReview([job], async id => ({ items: itemsByJobId.get(id) ?? [], corruptCount: 0 }),
+    undefined, undefined, holds);
+  expect(resolved.waiting).toEqual(held.waiting);
+});

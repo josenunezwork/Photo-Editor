@@ -10,6 +10,7 @@ import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { PROJECT_CARD_COPY as COPY } from './projectCardCopy';
 import { readProjectGridView, writeProjectGridView } from './projectGridViewState';
+import { loadHolds, subscribeHolds } from './projectMethodReviewHolds';
 import {
   isProjectReviewWaitingPrioritized,
   projectNewLookPhotos,
@@ -18,6 +19,7 @@ import {
   resolveProjectWaitingReview,
   selectProjectWaitingReview,
   type ProjectWaiting,
+  type ProjectWaitingHolds,
 } from './projectWaitingModel';
 
 export interface ProjectWaitingInputs {
@@ -97,14 +99,22 @@ export function useProjectWaiting(project: LibraryProject, { jobs = NO_JOBS, loo
   // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by jobsKey so inline [job] arrays do not re-trigger reads.
   }, [jobsKey, looks, project]);
 
+  const [holdRevision, setHoldRevision] = useState(0);
+  useEffect(() => jobs.length ? subscribeHolds(() => setHoldRevision(value => value + 1)) : undefined, [jobs.length]);
   const reviewReady = review?.jobsKey === jobsKey;
   const reviewSelection = useMemo(() => {
     if (!jobs.length || !reviewReady || !review) return null;
     const itemsByJobId = new Map<string, AutomationJobItemsResult['items']>();
     for (const [id, ledger] of review.ledgers) itemsByJobId.set(id, ledger.items);
-    return selectProjectWaitingReview(jobs, itemsByJobId, looks, project);
+    // Holds are saved by Review on this device; a held draft must not read as ready to keep.
+    const holdsByJobId = new Map<string, ProjectWaitingHolds>();
+    for (const id of itemsByJobId.keys()) {
+      const saved = loadHolds(project, id);
+      if (saved.ok && saved.holds.size) holdsByJobId.set(id, saved.holds);
+    }
+    return selectProjectWaitingReview(jobs, itemsByJobId, looks, project, holdsByJobId);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by jobsKey so inline [job] arrays stay stable.
-  }, [jobsKey, looks, project, review, reviewReady]);
+  }, [holdRevision, jobsKey, looks, project, review, reviewReady]);
   const reviewWaiting = reviewSelection?.waiting ?? null;
   const staleWaiting = looks && projectStaleLookWaiting(looks);
   const reviewIsLive = reviewWaiting?.destination.kind === 'review' && reviewWaiting.destination.section === 'progress';

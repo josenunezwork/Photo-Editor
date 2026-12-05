@@ -7,6 +7,21 @@ type HoldStorage = Pick<Storage, 'getItem' | 'setItem'>;
 type LoadedHolds = { readonly ok: true; readonly holds: ReadonlyMap<number, string> } | { readonly ok: false };
 type HoldsByJob = Map<string, Map<number, string>>;
 const MAX_JOBS = 20;
+const KEY_PREFIX = 'gimpshop.projectMethodReview.holds.v1:';
+const listeners = new Set<() => void>();
+
+/** Reports saved Hold changes from this tab and, in a browser, from other tabs. */
+export function subscribeHolds(listener: () => void): () => void {
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === null || event.key.startsWith(KEY_PREFIX)) listener();
+  };
+  listeners.add(listener);
+  if (typeof window !== 'undefined') window.addEventListener('storage', onStorage);
+  return () => {
+    listeners.delete(listener);
+    if (typeof window !== 'undefined') window.removeEventListener('storage', onStorage);
+  };
+}
 
 function isId(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0;
@@ -22,7 +37,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function storageKey(project: ProjectIdentity, jobId: string): string {
   if (!isId(project.id) || !isOrdinal(project.createdAt) || !isId(jobId)) throw new Error('Invalid Hold scope');
-  return `gimpshop.projectMethodReview.holds.v1:${project.id}:${project.createdAt}`;
+  return `${KEY_PREFIX}${project.id}:${project.createdAt}`;
 }
 
 function readJobs(storage: HoldStorage, key: string): HoldsByJob {
@@ -81,6 +96,7 @@ function updateHolds(project: ProjectIdentity, jobId: string, storage: HoldStora
         id, Array.from(records, ([ordinal, documentRefId]) => ({ ordinal, documentRefId })),
       ])),
     }));
+    for (const listener of [...listeners]) listener();
     return true;
   } catch {
     return false;

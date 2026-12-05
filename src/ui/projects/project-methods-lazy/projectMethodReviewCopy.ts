@@ -1,6 +1,7 @@
 export const PROJECT_METHOD_REVIEW_COPY = {
   navigation: 'Review sections',
-  ready: (count: number) => `Ready (${count})`,
+  ready: (count: number, held = 0) => PROJECT_METHOD_REVIEW_COPY.withHeld(`Ready (${count})`, held),
+  withHeld: (label: string, held: number): string => held > 0 ? `${label} · ${held} held` : label,
   checks: (count: number) => `Need a check (${count})`,
   kept: (count: number) => `Kept (${count})`,
   undone: (count: number) => `Undone (${count})`,
