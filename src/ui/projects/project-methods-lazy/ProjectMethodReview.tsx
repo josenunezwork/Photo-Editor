@@ -1213,7 +1213,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const readyCount = prepared.filter(row => row.state === 'changed').length;
   const undoneCount = prepared.length - readyCount - kept;
   // Held drafts stay in this section, but its tab counts only the photos Keep All Ready would keep.
-  const heldReadyCount = prepared.filter(row => row.state === 'changed' && held.has(row.ordinal)).length;
+  const heldReady = (sectionRows: readonly ProjectMethodResultRow[]) => sectionRows.filter(row => row.state === 'changed' && held.has(row.ordinal)).length;
+  const heldReadyCount = heldReady(prepared);
   const readySection = { state: 'changed', id: 'method-review-prepared', count: readyCount, heading: COPY.readySection, label: REVIEW_COPY.ready(readyCount - heldReadyCount, heldReadyCount) } as const;
   const otherSections = [
     { state: 'kept', id: 'method-review-kept', count: kept, heading: COPY.keptSection, label: REVIEW_COPY.kept(kept) },
@@ -1261,7 +1262,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     return <section aria-labelledby={section.id} className="grid gap-2" key={section.state}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h4 className="scroll-mt-16 text-[13px] font-semibold text-primary" id={section.id} ref={initialSection === 'ready' && section === firstResultSection ? setSectionTarget : undefined} tabIndex={-1}>
-          {section.heading(sectionRows.length)}
+          {REVIEW_COPY.withHeld(section.heading(sectionRows.length - heldReady(sectionRows)), heldReady(sectionRows))}
         </h4>
         {showLogoChoice ? <button aria-pressed={sectionView?.view === 'logo'} className={TOGGLE}
           onClick={() => setSectionComparisonViews(current => ({

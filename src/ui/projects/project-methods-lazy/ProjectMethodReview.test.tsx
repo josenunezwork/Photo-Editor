@@ -1773,7 +1773,7 @@ it('restores a manual Hold after Review unmounts', async () => {
   cleanup();
 
   const reopened = renderReview();
-  await screen.findByRole('region', { name: COPY.readySection(2) });
+  await screen.findByRole('region', { name: REVIEW_COPY.withHeld(COPY.readySection(1), 1) });
   expectHeldA();
   expect(reopened.getByRole('button', { name: COPY.keepPassing(1) })).toBeTruthy();
   expect(localStorage.getItem(holdStorageKey())).toBe(storedHold());
@@ -1786,7 +1786,7 @@ it('bulk Keep after remount sends only B', async () => {
   fireEvent.click(photoCard('a').getByRole('button', { name: REVIEW_COPY.hold }));
   cleanup();
   const reopened = renderReview();
-  await screen.findByRole('region', { name: COPY.readySection(2) });
+  await screen.findByRole('region', { name: REVIEW_COPY.withHeld(COPY.readySection(1), 1) });
   await expectBulkPublishesOnlyB(await reopened.findByRole('button', { name: /Keep All Ready/ }));
 });
 
@@ -1829,7 +1829,7 @@ it.each(['delayed', 'empty', 'failed', 'late targets'] as const)('does not erase
     expect(localStorage.getItem(holdStorageKey())).toBe(storedHold());
   }
   if (scenario !== 'delayed') await act(async () => useAutomationJobsStore.setState({ jobs: [{ ...job, updatedAt: 3 }] }));
-  await screen.findByRole('region', { name: COPY.readySection(2) });
+  await screen.findByRole('region', { name: REVIEW_COPY.withHeld(COPY.readySection(1), 1) });
   expectHeldA();
   expect(footer.queryByRole('button', { name: COPY.keepPassing(2) })).toBeNull();
   await expectBulkPublishesOnlyB(await footer.findByRole('button', { name: COPY.keepPassing(1) }));
@@ -2019,7 +2019,7 @@ it('restores a Hold under StrictMode without writing it a second time', async ()
   localStorage.setItem(holdStorageKey(), storedHold());
   const writes = vi.spyOn(localStorage, 'setItem');
   render(<StrictMode><ProjectMethodReview actions={null} footerHost={null} jobId="job" onDone={vi.fn()} project={project} /></StrictMode>);
-  await screen.findByRole('region', { name: COPY.readySection(2) });
+  await screen.findByRole('region', { name: REVIEW_COPY.withHeld(COPY.readySection(1), 1) });
   expectHeldA();
   expect(writes).not.toHaveBeenCalled();
 });
