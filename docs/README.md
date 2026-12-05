@@ -58,6 +58,7 @@ for current work. The tables below identify each document's purpose and audience
 | [generated/](generated/) | Machine-generated automation manifests, tool catalogs, commands, and sample reports | Automation integrators and maintainers | After regenerating automation artifacts or when inspecting the exact generated contract; never hand-edit these files |
 | [manual/](manual/) | Current user guidance organized by task | End users, support, product reviewers, and documentation writers | For how the shipped application behaves and how to complete a user task |
 | [plan/](plan/) | Edited historical milestone plans, acceptance criteria, and dated outcomes | Contributors and auditors researching earlier work | For historical context; use [the live plan](../PLAN.md) for current work |
+| [readme/](readme/) | Front-page product screenshots for the root README, captured at 1440 × 900 and device scale 2 with generated, unbranded demo photos | Documentation authors and release maintainers | When refreshing the root README's images; the manual's images stay in screenshots/ |
 | [screenshots/](screenshots/) | Canonical documentation images plus their capture and naming contract | Documentation authors and visual verifiers | When adding, refreshing, or citing a product screenshot |
 
 ## Which automation document do I read?
