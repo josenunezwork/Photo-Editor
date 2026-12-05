@@ -1,3 +1,5 @@
+import { isRecord } from '@/lib/guards';
+
 interface ProjectIdentity {
   readonly id: string;
   readonly createdAt: number;
@@ -29,10 +31,6 @@ function isId(value: unknown): value is string {
 
 function isOrdinal(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function storageKey(project: ProjectIdentity, jobId: string): string {

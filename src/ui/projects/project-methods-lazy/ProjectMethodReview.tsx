@@ -60,7 +60,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { ProjectMethodUndoAllDialog, type ProjectMethodUndoAllPhase } from './ProjectMethodUndoAll';
 import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
 import { PROJECT_METHOD_REVIEW_KEYS_COPY as KEYS_COPY } from './projectMethodReviewKeysCopy';
-import { loadHolds, pruneHolds, setHold } from '../projectMethodReviewHolds';
+import { loadHolds, pruneHolds, setHold } from '@/ui/projects/projectMethodReviewHolds';
 import { PROJECT_METHOD_RUN_CONTROL_COPY as CONTROL_COPY } from './projectMethodRunControlCopy';
 import { useProjectMethodRunControls } from './useProjectMethodRunControls';
 import { useRovingResultSection } from './useRovingResultSection';
