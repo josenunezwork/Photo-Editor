@@ -70,3 +70,34 @@ __pycache__/
 /.artifacts/gateflakes/
 /.artifacts/askwalk/
 /.artifacts/askset/
+
+# Landing v2 (lv1b): new photo-derived images and bulky evidence never enter git.
+# Keep them in ~/.gimpshop-tools/receipts/<lane>/ and commit only the JSON/MD verdict receipts
+# (guard-ratchet reads scripts/engine-eval/**/*.json for verdict "blocked"). Rules only affect
+# NEW files; anything already tracked stays tracked.
+/.artifacts/**/*.png
+/.artifacts/**/*.jpg
+/.artifacts/**/*.jpeg
+/.artifacts/**/*.webp
+/.artifacts/**/*.gif
+/.artifacts/**/*.tif
+/.artifacts/**/*.tiff
+/.artifacts/**/*.bmp
+/.artifacts/**/*.avif
+/.artifacts/**/*.heic
+/.artifacts/**/*.mp4
+/.artifacts/**/*.webm
+/.artifacts/**/*.zip
+/.artifacts/**/*.log
+/scripts/engine-eval/identity-receipts/**/*.png
+/scripts/engine-eval/identity-receipts/**/*.jpg
+/scripts/engine-eval/identity-receipts/**/*.jpeg
+/scripts/engine-eval/identity-receipts/**/*.webp
+/scripts/engine-eval/competition-receipts/**/*.png
+/scripts/engine-eval/competition-receipts/**/*.jpg
+/scripts/engine-eval/competition-receipts/**/*.jpeg
+/scripts/engine-eval/competition-receipts/**/*.webp
+/scripts/catalogue/proof/**/*.png
+/scripts/catalogue/proof/**/*.jpg
+/scripts/catalogue/proof/**/*.jpeg
+/scripts/catalogue/proof/**/*.webp
