@@ -1079,3 +1079,78 @@ it('waits for brand-mark learning before starting sample checks, shows Checking 
   workers[0]!.finish(found);
   expect(within(tile('a')).queryByText(COPY.sampleChecking)).toBeNull();
 });
+
+const logoTemplate = (members: number) => ({
+  id: 'mark-1-bottom-right',
+  corner: 'bottom-right' as const,
+  witnesses: members,
+  members,
+  patchRgba: new Uint8Array(96 * 32 * 4),
+  patchInk: new Uint8Array(96 * 32),
+  scaleAnchors: [{ widthFraction: 0.22, heightFraction: 0.06, insetXFraction: 0.02, insetYFraction: 0.02, count: members }],
+  sample: { width: 48, height: 14, rgba: new Uint8Array(48 * 14 * 4).fill(255) },
+});
+
+const solidDocs = (count: number) => Array.from({ length: count }, (_, i) => ({
+  id: `p-${i}`, title: `Photo ${i}`, width: 1000, height: 1000, layerCount: 1,
+  thumbnail: 'data:image/png;base64,AAAa', addedAt: 1, source: { kind: 'snapshot' as const, tileDocumentId: `p-${i}` },
+}));
+
+it('says how many of the checked photos carry a logo when learning read fewer photos than the project has', async () => {
+  stubPickerChecks();
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  vi.stubGlobal('ImageData', class {});
+  mocks.learnBrandMarks.mockResolvedValueOnce({ photos: 256, distinctPhotos: 256, templates: [logoTemplate(244)] });
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={{ ...project, documents: solidDocs(300) }} selectedIds={[]} /></TooltipProvider>);
+  const banner = await waitFor(() => {
+    const el = document.querySelector('[data-project-method-brand-marks="found"]');
+    expect(el).not.toBeNull();
+    return el as HTMLElement;
+  });
+  const row = banner.querySelector('[data-project-method-brand-mark-template]');
+  expect(row?.textContent).toBe(COPY.detectedLogoMayMatch(244, COPY.detectedLogoScopeChecked(256, 300)));
+  expect(row?.textContent).toContain('first 256 checked photos (of 300)');
+  expect(banner.textContent).not.toContain('256 photos in this project');
+});
+
+it('keeps the project wording when learning read every photo', () => {
+  expect(COPY.detectedLogoScopeProject(86)).toBe('the 86 photos in this project');
+  expect(COPY.detectedLogoScopeChecked(256, 300)).toBe('the first 256 checked photos (of 300)');
+});
+
+async function continueToLookSettings(template: boolean) {
+  stubPickerChecks();
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  vi.stubGlobal('ImageData', class {});
+  mocks.learnBrandMarks.mockResolvedValue({ photos: 4, distinctPhotos: 4, templates: template ? [logoTemplate(4)] : [] });
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={{ ...project, documents: solidDocs(4) }} selectedIds={[]} /></TooltipProvider>);
+  await waitFor(() => expect(document.querySelectorAll('[data-project-method-sample-option]')).toHaveLength(4));
+  if (template) await waitFor(() => expect(document.querySelector('[data-project-method-brand-marks="found"]')).not.toBeNull());
+  fireEvent.click(screen.getByRole('button', { name: COPY.continue }));
+}
+
+it('preselects Remove it when a recurring logo was detected on a new Look', async () => {
+  await continueToLookSettings(true);
+  const group = within(await screen.findByRole('group', { name: COPY.logoSectionTitle }));
+  expect(group.getByRole<HTMLInputElement>('radio', { name: COPY.logoRemove }).checked).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: COPY.tryOnSamples }));
+  await waitFor(() => expect(mocks.tryOnSamples).toHaveBeenCalledTimes(1));
+  expect(mocks.tryOnSamples.mock.calls[0]![1].definition.artifact.logos).toEqual({ policy: 'remove' });
+});
+
+it('keeps the logo when the person chose Keep it and then changed the margin', async () => {
+  await continueToLookSettings(true);
+  const group = within(await screen.findByRole('group', { name: COPY.logoSectionTitle }));
+  fireEvent.click(group.getByRole('radio', { name: COPY.logoKeep }));
+  fireEvent.change(screen.getByRole('slider', { name: new RegExp(COPY.margin) }), { target: { value: '12' } });
+  fireEvent.click(screen.getByRole('button', { name: COPY.tryOnSamples }));
+  await waitFor(() => expect(mocks.tryOnSamples).toHaveBeenCalledTimes(1));
+  expect(mocks.tryOnSamples.mock.calls[0]![1].definition.artifact.logos).toEqual({ policy: 'keep' });
+});
+
+it('keeps the logo by default when no recurring logo was detected', async () => {
+  await continueToLookSettings(false);
+  fireEvent.click(screen.getByRole('button', { name: COPY.tryOnSamples }));
+  await waitFor(() => expect(mocks.tryOnSamples).toHaveBeenCalledTimes(1));
+  expect(mocks.tryOnSamples.mock.calls[0]![1].definition.artifact.logos).toEqual({ policy: 'keep' });
+});

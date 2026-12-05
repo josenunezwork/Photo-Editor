@@ -59,6 +59,7 @@ function Request({
   onSettingsCapture,
   documents = project.documents,
   readSource = vi.fn(),
+  onLogosEdited,
 }: {
   brief?: LibraryProject['brief'];
   onTry?: () => void;
@@ -71,6 +72,7 @@ function Request({
   onSettingsCapture?: (settings: HandBuiltMethodSettings) => void;
   documents?: LibraryDocumentRef[];
   readSource?: ProjectMethodSourceReader;
+  onLogosEdited?: () => void;
 }) {
   const [settings, setSettings] = useState<HandBuiltMethodSettings>({ ...HAND_BUILT_DEFAULTS, name: '', request: '', ...initialSettings });
   return <ProjectMethodRequest project={{ ...project, brief, documents }} samples={[]} readSource={readSource}
@@ -83,6 +85,7 @@ function Request({
     sizeScope={sizeScope}
     settings={settings} engineBusy={false} blockedReason={null}
     onSettingsChange={next => { setSettings(next); onSettingsCapture?.(next); }}
+    onLogosEdited={onLogosEdited}
     onTry={onTry} onUseOnDevice={vi.fn()} localOnly />;
 }
 
@@ -538,4 +541,12 @@ it('offers the next distinct square preset, distinguishes exact vs majority vs f
   );
   expect(within(view.getByRole('combobox', { name: COPY.resultSizeLabel })).getAllByRole('option')[0]?.textContent)
     .toBe(COPY.fittedToPhotos(640, 640));
+});
+
+it('reports a logo choice to the parent through onLogosEdited', () => {
+  const onLogosEdited = vi.fn();
+  const view = render(<Request firstSample={undefined} markSet={detectedMarkSet} onLogosEdited={onLogosEdited} />);
+  expect(onLogosEdited).not.toHaveBeenCalled();
+  fireEvent.click(within(view.getByRole('group', { name: COPY.logoSectionTitle })).getByRole('radio', { name: COPY.logoRemove }));
+  expect(onLogosEdited).toHaveBeenCalledTimes(1);
 });
