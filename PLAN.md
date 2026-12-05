@@ -107,6 +107,33 @@ The recent rounds below record each landing and the scope of its checks.
   check the 2,000-photo target. Keep the linked-file and crash recovery checks in that proof.
 - ⬜ **Editor walkthrough follow-ups.** Land10b closed integration. The chained background-to-recolor flow after
   Undo, recolor spill, keyboard travel to Ask and integrated cold-start timings remain open.
+- ⬜ **Project screens wave 3.** Deferred PM2 cards and follow-ups: export receipts (pmhub-2), sample Inspect
+  (pmmethod-3), export Escape back to Review (pmkeys-4b), the "Stopped · Resume" strip label, a browser walk of the
+  PM2 screens, and detaching agent-run from the project-method closure. Owner decisions: the Free action for stopped
+  runs' prepared results and re-basing the 4 GiB limit.
+
+**PM2 — project screens, second wave (2026-12-05).** Eight lanes built 17 of the 21 design cards queued after the
+2026-12-03 pivot (cards in `cx/pmqa`, `cx/pmmethod`, `cx/pmhub`, `cx/pmkeys`, `cx/pmerrors`, `cx/pmonboard`; now archived
+under `refs/archive/2026-12-05/branches/`). Planned by Fable; built by Fable (held, hub list, resume, storage, Review
+keys) and Sonnet (export copy, logo default, Edit Look); integrated by Opus. A held photo is reported as held, not ready
+to keep, on the strip, the Review tab and the section heading ([ADR 0193](docs/adr/0193-a-held-photo-is-reported-as-held.md)).
+The hub hides its empty state during a first import, keeps sort, colours and place for the session
+([ADR 0194](docs/adr/0194-session-only-continuity-for-the-projects-list.md)), and offers Archive Project on the card.
+Export says what a Look export remembers, carries the audit CSV choice, and names photos a kept-only export leaves out.
+The logo scope line counts checked photos past 256, and a detected recurring logo is removed by default on a new Look
+([ADR 0195](docs/adr/0195-detected-recurring-logo-removed-by-default.md)). A run stopped by a closed tab offers Resume,
+one missing original no longer blocks the rest, and focus moves between Pause and Resume. The 4 GiB prepared-results
+limit is reported as "no room left" instead of an unreadable original. Review has one tab stop per section, focus to the
+next card after Keep, H to Hold, Home/End, and inspector J/K/F/B keys that keep Fit across photos. Saved Looks gain
+**Edit Look…** and the sample picker a **Find a sample** field. Saved-Look output is unchanged (equivalence entries for
+five job files). The landing also repaired a red gate on main: two unclassified tooling tests, a stale folder-scan
+contract, four lint errors, a dialog-title test, two byte-identity pins left stale by intended 12-03 changes, and the
+first-use closure ceiling (three chunk re-pins: largest closure 1502 → 1461 kB; local-upscale 1505 → ~246 kB).
+Proof: lane unit tests, typecheck, pins, and the landing gate. Not proven: no browser walk of the new screens.
+Open from this wave: pmhub-2 export receipts, pmmethod-3 sample Inspect, pmkeys-4b export Escape back to Review,
+pmerrors-4 worker watchdog (needs a real crash measurement first), pmerrors-1 Free action and the 4 GiB limit re-base
+(owner decisions), the "Stopped · Resume" strip label, an Edit Look Save-gate test, per-file Grant Access prompts, and
+detaching agent-run (~495 kB) from the project-method closure.
 
 **Simpler UI programme (2026-11-12, owner direction).** Four directions were approved: Ask becomes photo, box and
 button; one primary action per screen; plain words for machinery terms; and results shown as the image with

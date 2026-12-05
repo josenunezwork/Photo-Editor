@@ -65,6 +65,18 @@ import { PROJECT_METHOD_RUN_CONTROL_COPY as CONTROL_COPY } from './projectMethod
 import { useProjectMethodRunControls } from './useProjectMethodRunControls';
 import { useRovingResultSection } from './useRovingResultSection';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Module Constants and Props — Constants, digests, and the props contract shared by the review surface.
+//   2. Result Messages and Card Shell — Result and keep summary shapes, the card shell, and keyboard stepping between cards.
+//   3. ReviewJob State and Subscriptions — Store subscriptions, refs, previews, proof sheet, undo-all, and run-control state.
+//   4. Look Freshness and Profile Derivation — Method version, look freshness, logo policy, and transparency derived from the job plan.
+//   5. Group Resolution and Keep Refusals — Resolve-group, keep, and re-keep flows with their refusal handling.
+//   6. Progress Counts and Keep Readiness — Done and remaining counts, check reads, kept ids, and keep-all readiness.
+//   7. Prepared Sections and Review JSX — Roving section helpers, holds, per-state card sections, and the returned JSX.
+// Search for "── N." to jump. Readers that parse this file as text: none.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Module Constants and Props ────────────────────────────────────────────
 const CARD = 'grid min-w-0 grid-cols-1 content-start gap-2 rounded border border-border bg-panel-raised p-3';
 const NONE_MARK_SET_DIGEST = '0'.repeat(64);
 const isPrepared = ({ state }: ProjectMethodResultRow) => state === 'changed' || state === 'kept' || state === 'undone';
@@ -108,6 +120,7 @@ export function ProjectMethodReview(props: ProjectMethodReviewProps) {
   return <ReviewJob key={JSON.stringify([project.id, project.createdAt, jobId])} {...props} />;
 }
 
+// ── 2. Result Messages and Card Shell ────────────────────────────────────────
 interface ResultMessage {
   text: string;
   storageDetail?: string;
@@ -203,6 +216,7 @@ function stepReadyCard(event: KeyboardEvent<HTMLUListElement>, onHold?: (card: H
   focusProjectMethodResultCard(next);
 }
 
+// ── 3. ReviewJob State and Subscriptions ─────────────────────────────────────
 function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusAfterRefId, onDone, onOpenInAsk, onOpenInEditor, onChangeSettings, onApplyAgain, onRetryChangedPhoto, onRetryStaleLook, onApplyUpdatedLook, onTurnOffStep, turningOffCapabilityId, onExportKept, onExportReviewed, onTryGroupAgain, onSelectInProject, savedMethod, onLookSaved, staleLookUnavailable, onTeachStep }: ProjectMethodReviewProps) {
   const connected = useSyncExternalStore(generalImageConnection.subscribe, engineConnected);
   const job = useAutomationJobsStore(state => state.jobs.find(item => item.id === jobId) ?? null);
@@ -420,6 +434,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     const documentRefId = targets?.[ordinal]?.documentRefId;
     if (documentRefId) changeHold(ordinal, documentRefId, !held.has(ordinal));
   };
+  // ── 4. Look Freshness and Profile Derivation ─────────────────────────────────
   const versionJson = job?.plan.projectMethod?.versionJson;
   const proofJson = job?.plan.projectMethod?.proofJson;
   const projectId = project.id;
@@ -921,6 +936,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       setActivity(null);
     }
   };
+  // ── 5. Group Resolution and Keep Refusals ────────────────────────────────────
   const resolveGroup = async (override: ProjectMethodReviewOverride, ordinals: readonly number[]) => {
     if (busy || !terminal || !ordinals.length) return;
     groupResolveAbort.current?.abort();
@@ -1163,6 +1179,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     }
     return parts;
   }, [lookDefinition, rows]);
+  // ── 6. Progress Counts and Keep Readiness ────────────────────────────────────
   const done = rows.filter(row => !row.missing && !projectMethodReviewItemUnfinished(row.state)).length;
   const total = job?.plan.projectMethod?.targets.length || rows.length;
   const stopped = !blockedByStaleLook && job && projectMethodReviewStopped(job, done, total);
@@ -1292,6 +1309,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     : terminal ? stopped ? resumeStopped ? CONTROL_COPY.stoppedResumable(pausedCompleted, total, total - pausedCompleted)
       : COPY.runStopped(done, total, leftToProcess) : null
     : total ? COPY.preparing(done, total) : COPY.starting);
+  // ── 7. Prepared Sections and Review JSX ──────────────────────────────────────
   const holdReadyCard = (card: HTMLElement) => {
     // H mirrors the card's own Hold button, which exists only on a Ready card of a finished run.
     const row = rows.find(candidate => candidate.documentRefId === card.dataset.projectMethodResult);
