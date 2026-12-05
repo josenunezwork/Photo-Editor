@@ -22,7 +22,7 @@ import type { LibraryProject } from '@/lib/library/types';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
-import { projectMethodReviewIsLive, projectMethodReviewItemUnfinished, projectMethodReviewPaused, projectMethodReviewStopped } from '@/ui/projects/projectMethodReviewModel';
+import { projectMethodReviewInterruptedResumable, projectMethodReviewIsLive, projectMethodReviewItemUnfinished, projectMethodReviewPaused, projectMethodReviewStopped } from '@/ui/projects/projectMethodReviewModel';
 import { isProjectPhotoConflictMessage } from '@/ui/projects/projectLinkedCopy';
 import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
 import {
@@ -317,6 +317,22 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const paused = job !== null && projectMethodReviewPaused(job);
   const cancelling = runControl.pending === 'cancel';
   const showPaused = paused && !cancelling;
+  // A closed tab or crash stopped this run between photos: Resume continues it without redoing prepared results.
+  const resumeStopped = job !== null && projectMethodReviewInterruptedResumable(job);
+  const runControlMode = !job || cancelling ? null : paused || resumeStopped ? 'resume' : terminal ? null : 'pause';
+  const runControlButton = useRef<HTMLButtonElement | null>(null);
+  const settledRunControlMode = useRef<typeof runControlMode>(null);
+  const runControlSettled = runControl.pending === null;
+  useEffect(() => {
+    if (!runControlSettled || !runControlMode) return;
+    const previous = settledRunControlMode.current;
+    settledRunControlMode.current = runControlMode;
+    // Pause and Resume move focus to the run status while they wait; hand it to the control that replaced them.
+    const button = runControlButton.current;
+    if (previous && previous !== runControlMode && button && button.ownerDocument.activeElement === runStatusRef.current) {
+      button.focus({ preventScroll: true });
+    }
+  }, [runControlMode, runControlSettled]);
   const allowRerun = !paused && runControl.pending !== 'pause';
   const reviewBody = useRef<HTMLElement>(null);
   const wheelIdle = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1232,7 +1248,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     resume: CONTROL_COPY.resuming,
   }[runControl.pending] : null;
   const runStatus = pendingRunStatus ?? (showPaused ? CONTROL_COPY.pausedProgress(pausedCompleted, total, total - pausedCompleted)
-    : terminal ? stopped ? COPY.runStopped(done, total, leftToProcess) : null
+    : terminal ? stopped ? resumeStopped ? CONTROL_COPY.stoppedResumable(pausedCompleted, total, total - pausedCompleted)
+      : COPY.runStopped(done, total, leftToProcess) : null
     : total ? COPY.preparing(done, total) : COPY.starting);
   const renderPreparedSection = (section: typeof sections[number]) => {
     const sectionRows = shownPrepared.filter(row => row.state === section.state);
@@ -1454,7 +1471,10 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     {otherSections.map(renderPreparedSection)}
     {pending.length ? <ul className="grid gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5">{pending.map(pendingCard)}</ul> : null}
     {footerHost ? createPortal(<div className="flex w-full flex-wrap items-center justify-between gap-3" data-project-method-review-footer="true">
-      {runControl.refusal ? <p className="w-full text-[12px] text-primary" role="status">{runControl.refusal}</p> : null}
+      {runControl.refusal ?? runControl.notice ? <div className="flex w-full flex-wrap items-center gap-2">
+        <p className="text-[12px] text-primary" role="status">{runControl.refusal ?? runControl.notice}</p>
+        {runControl.grantAccess ? <button className={BUTTON} onClick={() => void runControl.grantAccess?.()} type="button">{CONTROL_COPY.grantAccess}</button> : null}
+      </div> : null}
       <div className="flex flex-wrap items-center gap-3">
         {allowRerun && terminal && !staleLook && onChangeSettings ? <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <button aria-describedby="method-review-rerun-help" className="focus-ring min-h-8 rounded px-1 text-[12px] text-secondary underline underline-offset-2 hover:text-primary disabled:opacity-50"
@@ -1507,13 +1527,13 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         </div> : null}
       </div>
       <div className="ml-auto flex min-w-0 flex-wrap items-center gap-2">
-        {job && (!terminal || paused) ? <>
-          {!cancelling ? <button className={BUTTON} disabled={runControl.pending !== null}
-            onClick={event => requestRunControl(paused ? 'resume' : 'pause', event.currentTarget)} type="button">
-            {pendingRunStatus ?? (paused ? CONTROL_COPY.resume : CONTROL_COPY.pause)}
+        {job && (!terminal || paused || resumeStopped) ? <>
+          {runControlMode ? <button className={BUTTON} disabled={runControl.pending !== null}
+            onClick={event => requestRunControl(runControlMode, event.currentTarget)} ref={runControlButton} type="button">
+            {pendingRunStatus ?? (runControlMode === 'resume' ? CONTROL_COPY.resume : CONTROL_COPY.pause)}
           </button> : null}
-          <button className={BUTTON} disabled={cancelling}
-            onClick={event => requestRunControl('cancel', event.currentTarget)} type="button">{cancelling ? CONTROL_COPY.cancelling : CONTROL_COPY.cancelRun}</button>
+          {!terminal || paused ? <button className={BUTTON} disabled={cancelling}
+            onClick={event => requestRunControl('cancel', event.currentTarget)} type="button">{cancelling ? CONTROL_COPY.cancelling : CONTROL_COPY.cancelRun}</button> : null}
         </> : null}
         {terminal && spaceExcluded > 0 ? <p className="text-[12px] text-secondary" role="status">{COPY.bulkStorageFit(passing.length, passing.length + spaceExcluded)}</p> : null}
         {terminal ? <p className="focus-ring rounded pr-1 text-[12px] tabular-nums text-primary" id="method-review-keep-status" ref={reviewKeepStatus} role="status" tabIndex={-1}>

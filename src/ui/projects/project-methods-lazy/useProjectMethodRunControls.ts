@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { queryOnlyReadPermission } from '@/automationRuntime/AutomationJobCoordinatorProvider';
 import { useAutomationJobCoordinator } from '@/automationRuntime/automationJobCoordinatorStore';
 import type { AutomationJobControlAction } from '@/lib/automation/project/jobs/database';
-import { projectMethodSourceInput } from '@/lib/automation/project/jobs/projectMethodSourceReader';
+import { ProjectMethodSourceError, projectMethodSourceInput } from '@/lib/automation/project/jobs/projectMethodSourceReader';
 import { PROJECT_METHOD_JOB_KIND } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { DEFAULT_AUTOMATION_JOBS_POLICY, type AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import { AutomationExecutionUnavailableError } from '@/lib/automation/recipe/executionGate';
@@ -10,15 +10,15 @@ import { loadProjectDocumentSnapshotResource, PROJECT_SNAPSHOT_COMPOSITE_RESOURC
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { useLibraryStore } from '@/state/libraryStore';
-import { projectMethodReviewIsLive, projectMethodReviewPaused } from '@/ui/projects/projectMethodReviewModel';
-import { PROJECT_METHOD_RUN_CONTROL_COPY as COPY } from './projectMethodRunControlCopy';
+import { projectMethodReviewIsLive, projectMethodReviewPaused, projectMethodReviewResumable } from '@/ui/projects/projectMethodReviewModel';
+import { PROJECT_METHOD_RUN_CONTROL_COPY as COPY, type ProjectMethodUnreadableSource } from './projectMethodRunControlCopy';
 
 type ControlPending = AutomationJobControlAction | 'checking';
 
 function resumeCheckpoint(job: AutomationJobRecord, project: Pick<LibraryProject, 'id' | 'createdAt'>) {
   const { plan, batchSummary } = job;
   const scope = plan.projectMethod;
-  if (!projectMethodReviewPaused(job) || job.control?.kind === 'cancel'
+  if (!projectMethodReviewResumable(job) || job.control?.kind === 'cancel'
     || plan.kind !== PROJECT_METHOD_JOB_KIND || plan.target.kind !== 'project' || plan.target.projectId !== project.id
     || scope?.projectCreatedAt !== project.createdAt || batchSummary?.resumeSafety !== 'safe') return null;
   const { nextOrdinal } = batchSummary;
@@ -47,12 +47,21 @@ function sameSource(a: LibraryDocumentRef, b: LibraryDocumentRef): boolean {
     : a.source.kind === 'handle' && b.source.kind === 'handle' && a.source.handle === b.source.handle;
 }
 
-async function sourceIsReadable(ref: LibraryDocumentRef): Promise<boolean> {
+async function sourceState(ref: LibraryDocumentRef): Promise<'readable' | ProjectMethodUnreadableSource['state']> {
   try {
     const source = await projectMethodSourceInput({ documents: [ref] }, ref.id, queryOnlyReadPermission);
-    if (source.kind === 'handle') return true;
+    if (source.kind === 'handle') return 'readable';
     const pixels = await loadProjectDocumentSnapshotResource(source.tileDocumentId, PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID);
-    return Boolean(pixels && pixels.width > 0 && pixels.height > 0 && pixels.data.length === pixels.width * pixels.height * 4);
+    return pixels && pixels.width > 0 && pixels.height > 0 && pixels.data.length === pixels.width * pixels.height * 4 ? 'readable' : 'unreadable';
+  } catch (error) {
+    return error instanceof ProjectMethodSourceError && error.unreadable || 'unreadable';
+  }
+}
+
+/** Only ever called from a click: a native permission prompt needs the person's activation. */
+async function requestReadAccess(handle: FileSystemFileHandle): Promise<boolean> {
+  try {
+    return typeof handle.requestPermission === 'function' && await handle.requestPermission({ mode: 'read' }) === 'granted';
   } catch {
     return false;
   }
@@ -64,48 +73,62 @@ export function useProjectMethodRunControls(job: AutomationJobRecord | null, pro
   const owner = useRef<{ action: AutomationJobControlAction } | null>(null);
   const [pending, setPending] = useState<ControlPending | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [accessLost, setAccessLost] = useState(false);
+  const granting = useRef(false);
+  // Counts job and project switches, so a late answer cannot write onto the next run's controls.
+  const generation = useRef(0);
   const live = job !== null && projectMethodReviewIsLive(job);
   const paused = job !== null && projectMethodReviewPaused(job);
+  const resumable = job !== null && projectMethodReviewResumable(job);
   const storeCancelling = (live || paused) && job?.control?.kind === 'cancel';
 
   useLayoutEffect(() => {
     setPending(null);
     setRefusal(null);
-    return () => { owner.current = null; };
+    setNotice(null);
+    setAccessLost(false);
+    return () => { owner.current = null; generation.current += 1; };
   }, [jobId, project.id, project.createdAt]);
 
   useLayoutEffect(() => {
     const action = owner.current?.action;
     if (!action) return;
-    if ((!live && !paused) || (action === 'pause' && (paused || storeCancelling))
-      || (action === 'resume' && (!paused || storeCancelling))) {
+    if ((!live && !resumable) || (action === 'pause' && (paused || storeCancelling))
+      || (action === 'resume' && (!resumable || storeCancelling))) {
       owner.current = null;
       setPending(null);
     }
-  }, [live, paused, storeCancelling]);
+  }, [live, paused, resumable, storeCancelling]);
+
+  const latestJob = () => useAutomationJobsStore.getState().jobs.find(record => record.id === jobId);
 
   async function request(action: AutomationJobControlAction): Promise<void> {
-    const latestJob = () => useAutomationJobsStore.getState().jobs.find(record => record.id === jobId);
     const current = latestJob();
     if (!current || current.control?.kind === 'cancel'
       || (owner.current && (action !== 'cancel' || owner.current.action === 'cancel'))) return;
     const currentPaused = projectMethodReviewPaused(current);
     const currentLive = projectMethodReviewIsLive(current);
     if (action === 'pause' && (!currentLive || current.control?.kind === 'pause')) return;
-    if (action === 'resume' && !currentPaused) return;
+    if (action === 'resume' && !projectMethodReviewResumable(current)) return;
     if (action === 'cancel' && !currentPaused && !currentLive) return;
 
     // Claim synchronously so a second activation cannot enter before React renders the pending state.
     const intent = { action };
+    const started = generation.current;
     owner.current = intent;
     setPending(action === 'resume' ? 'checking' : action);
     setRefusal(null);
-    const refuse = (message: string) => {
+    setNotice(null);
+    setAccessLost(false);
+    const refuse = (message: string, lostAccess = false) => {
       if (owner.current !== intent) return;
       owner.current = null;
       setPending(null);
       setRefusal(message);
+      setAccessLost(lostAccess);
     };
+    const unreadable: ProjectMethodUnreadableSource[] = [];
 
     if (action === 'resume') {
       const checkpoint = resumeCheckpoint(current, project);
@@ -115,9 +138,13 @@ export function useProjectMethodRunControls(job: AutomationJobRecord | null, pro
       const refs = remainingSources(currentProject(project), ids);
       if (!refs) return refuse(COPY.unavailableSource);
       for (const ref of refs) {
-        const readable = await sourceIsReadable(ref);
+        const state = await sourceState(ref);
         if (owner.current !== intent) return;
-        if (!readable) return refuse(COPY.unavailableSource);
+        if (state !== 'readable') unreadable.push({ title: ref.title, state });
+      }
+      // The run skips a photo it cannot read and reports it, so one lost original must not hold back the rest.
+      if (refs.length && unreadable.length === refs.length) {
+        return unreadable.every(source => source.state === 'no-access') ? refuse(COPY.lostAccess, true) : refuse(COPY.noneReadable(unreadable));
       }
       const latest = latestJob();
       const next = latest && resumeCheckpoint(latest, project);
@@ -134,14 +161,37 @@ export function useProjectMethodRunControls(job: AutomationJobRecord | null, pro
     try {
       const result = await requestJobControl(current.id, action);
       if (result.status !== 'updated') refuse(COPY.invalidTransition);
+      else if (unreadable.length && generation.current === started) setNotice(COPY.resumedWithUnreadable(unreadable));
     } catch (error) {
       refuse(error instanceof AutomationExecutionUnavailableError ? COPY.lockUnavailable : COPY.unconfirmed);
     }
   }
 
+  /** Asks for read access to the remaining originals, one native prompt at a time, then resumes. */
+  async function grantAccess(): Promise<void> {
+    const current = latestJob();
+    if (!current || owner.current || granting.current) return;
+    const checkpoint = resumeCheckpoint(current, project);
+    const refs = checkpoint && remainingSources(currentProject(project),
+      checkpoint.scope.targets.slice(checkpoint.nextOrdinal).map(target => target.documentRefId));
+    const started = generation.current;
+    granting.current = true;
+    try {
+      for (const ref of refs ?? []) {
+        if (ref.source.kind !== 'handle' || await queryOnlyReadPermission(ref.source.handle)) continue;
+        if (!await requestReadAccess(ref.source.handle)) return;
+      }
+    } finally {
+      granting.current = false;
+    }
+    if (generation.current === started) await request('resume');
+  }
+
   return {
     pending: storeCancelling ? 'cancel' as const : pending ?? (live && job?.control?.kind === 'pause' ? 'pause' : null),
     refusal,
+    notice,
+    grantAccess: accessLost && refusal ? grantAccess : null,
     request,
   };
 }
