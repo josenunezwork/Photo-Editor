@@ -70,6 +70,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   sampleSubstitute: (title: string) => `Try “${title}” Instead`,
   sampleSubstituteUsed: (previous: string, next: string) => `Replaced “${previous}” with “${next}”. Kept your other sample comparisons.`,
   detectedLogoScopeProject: (total: number) => `the ${countNoun(total, 'photo')} in this project`,
+  detectedLogoScopeChecked: (checked: number, total: number) => `the first ${countNoun(checked, 'checked photo')} (of ${total})`,
   detectedLogoScopeSelection: (total: number) => `the ${countNoun(total, 'selected photo')}`,
   detectedLogoScopeThese: (total: number) => `these ${countNoun(total, 'photo')}`,
   detectedLogoScopeSizeGroup: (total: number, width: number, height: number) =>

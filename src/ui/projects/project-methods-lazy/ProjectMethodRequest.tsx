@@ -37,6 +37,7 @@ interface Props extends Omit<ProjectMethodEngineCardProps, 'engine' | 'request' 
   readonly sampleCheckStatus?: string;
   readonly sizeScope?: readonly Size[];
   readonly onUsePhotoSize?: () => void;
+  readonly onLogosEdited?: () => void;
   readonly markSet?: BrandMarkSet | null;
   readonly markScopeLabel?: string;
   readonly firstSample?: LibraryDocumentRef;
@@ -91,7 +92,7 @@ export function projectMethodSettingsName(settings: HandBuiltMethodSettings): st
 const INPUT = 'focus-ring h-8 rounded border border-border bg-input px-2 text-[12px] text-primary';
 const SIZE_PRESETS = Object.entries(HAND_BUILT_SIZES);
 
-export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSettingsChange, onTry, onUseOnDevice, onReturnToResults, localOnly, showLogoSettings, photoSize, exactPhotoSize, measuredMargin, measuringMargin, sampleCheckStatus, sizeScope, onUsePhotoSize, markSet, markScopeLabel, firstSample, capabilityProofs, capabilityUpdatedAt, lookVersion, proofSampleCount, ...engineProps }: Props) {
+export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSettingsChange, onTry, onUseOnDevice, onReturnToResults, localOnly, showLogoSettings, photoSize, exactPhotoSize, measuredMargin, measuringMargin, sampleCheckStatus, sizeScope, onUsePhotoSize, onLogosEdited, markSet, markScopeLabel, firstSample, capabilityProofs, capabilityUpdatedAt, lookVersion, proofSampleCount, ...engineProps }: Props) {
   const engine = useProjectMethodAuthoringConnection(!localOnly);
   const canWrite = !localOnly && engine.client !== null && engine.canReserve;
   const blockedReasonId = useId();
@@ -252,6 +253,7 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
           maxEnlargement={maxEnlargement}
           onChange={logos => {
             setLogoSectionOpened(true);
+            onLogosEdited?.();
             onSettingsChange({ ...settings, logos });
           }}
           onErrorIdChange={setLogoErrorId}

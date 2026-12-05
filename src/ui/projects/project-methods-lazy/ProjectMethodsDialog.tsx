@@ -359,6 +359,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   };
   const [settingsDraft, setSettings] = useState(NEW_LOOK_SETTINGS);
   const [marginEdited, setMarginEdited] = useState(false);
+  const [logosEdited, setLogosEdited] = useState(false);
   const anchorClipped = settingsDraft.anchorClipped === true;
   const inventoryKey = useMemo(() => JSON.stringify([project.id, project.createdAt, anchorClipped, sourcePhotos.map(documentContentVersionKey)]),
     [project.id, project.createdAt, anchorClipped, sourcePhotos]);
@@ -841,6 +842,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const markScopeIsUserSelection = hasUserSelection && (sizeChoice === null || scopeIds.length === baseScopeIds.length);
   const markScopeLabel = useMemo(() => {
     const total = markSet?.photos && markSet.photos > 0 ? markSet.photos : markScopePhotos.length;
+    if (total < markScopePhotos.length) return COPY.detectedLogoScopeChecked(total, markScopePhotos.length);
     if (sizeChoice?.kind === 'group') {
       return COPY.detectedLogoScopeSizeGroup(total, sizeChoice.group.displaySize.width, sizeChoice.group.displaySize.height);
     }
@@ -953,6 +955,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     ...settingsDraft,
     size: settingsDraft.size ?? photoDefaults.size,
     margin: automaticSettings && !marginEdited ? photoDefaults.margin : settingsDraft.margin,
+    logos: automaticSettings && !logosEdited && (markSet?.templates.length ?? 0) > 0 ? { policy: 'remove' } : settingsDraft.logos,
   };
   const size = settings.size ?? HAND_BUILT_DEFAULTS.size;
   const pickerSize = replacing ? methodSize(version) ?? size : size;
@@ -1971,7 +1974,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         markScopeLabel={markScopeLabel}
         markSet={markSet}
         firstSample={documentById.get(samples[0] ?? '')}
-        onUsePhotoSize={usePhotoSize} sizeScope={sourcePhotos}
+        onUsePhotoSize={usePhotoSize} onLogosEdited={() => setLogosEdited(true)} sizeScope={sourcePhotos}
         onSettingsChange={updateSettings} onTry={() => void tryOnSamples()} onBusy={setEngineBusy} onRunChange={setLastEngineRun}
         lastRun={lastEngineRun} canUseAuthoredSettings={!sameHandSettings(settings, mappedSettings)}
         onUseOnDevice={() => applyAuthoredSettings(mappedSettings)}
