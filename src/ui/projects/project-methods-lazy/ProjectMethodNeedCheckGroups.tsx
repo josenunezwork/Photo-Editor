@@ -49,6 +49,7 @@ import { PROJECT_METHOD_TEACH_STEP_COPY as TEACH_COPY } from './projectMethodTea
 import { BUTTON, marginMarkPreviewStyle, PRIMARY, TOGGLE } from './projectMethodsStyles';
 import { ProjectMethodMaskLegend } from './ProjectMethodMaskLegend';
 import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
+import { useRovingResultSection } from './useRovingResultSection';
 import { downscaleRgba, RgbaView, type RgbaPixels } from './RgbaView';
 
 import { ProjectMethodGroupDecision } from './ProjectMethodGroupDecision';
@@ -110,7 +111,8 @@ const CENTER_POINT: ProductCutoutPoint = { x: 0.5, y: 0.5 };
 const POINT_STEP = 0.05;
 const clampPoint = (n: number) => Math.max(0, Math.min(1, n));
 
-function PointCutoutPicker({ title, jobId, ordinal, documentRefId, project, readSource, openCapabilitySandbox, busy }: {
+function PointCutoutPicker({ title, jobId, ordinal, documentRefId, project, readSource, openCapabilitySandbox, busy, tabIndex }: {
+  readonly tabIndex?: number;
   readonly title: string;
   readonly jobId: string;
   readonly ordinal: number;
@@ -194,6 +196,7 @@ function PointCutoutPicker({ title, jobId, ordinal, documentRefId, project, read
             event.preventDefault();
             setPoint(current => ({ x: clampPoint(current.x + dx), y: clampPoint(current.y + dy) }));
           }}
+          tabIndex={tabIndex}
           type="button"
         >
           <span className="relative flex max-h-full max-w-full">
@@ -403,6 +406,8 @@ export function ProjectMethodNeedCheckGroups({
   };
   const orderedChecks = useMemo(() => groups.flatMap(group => group.rows), [groups]);
   const activeIndex = orderedChecks.findIndex(row => row.ordinal === activeOrdinal);
+  // Need a check is one tab stop across all of its groups; J/K and Home/End move between its cards.
+  const roving = useRovingResultSection(useMemo(() => orderedChecks.map(row => row.documentRefId), [orderedChecks]));
   const focusCheck = useCallback((index: number) => {
     const row = orderedChecks[index];
     if (!row) return;
@@ -670,6 +675,7 @@ export function ProjectMethodNeedCheckGroups({
   const renderCard = (row: ProjectMethodResultRow, group: ProjectMethodNeedCheckGroup, marginMarksHeld: boolean) => {
     const ref = refs.get(row.documentRefId);
     const title = ref?.title ?? row.documentRefId;
+    const tab = roving.tabIndex(row.documentRefId);
     const draft = drafts.get(row.ordinal) ?? null;
     const detail = needCheckCardDetail(row, group, terminal);
     const canRetryChangedPhoto = group.kind === 'source-changed' && onRetryChangedPhoto && eligiblePhotoIds.has(row.documentRefId);
@@ -704,7 +710,7 @@ export function ProjectMethodNeedCheckGroups({
         id={`${groupId}-photo-${row.ordinal}`}
         key={row.ordinal}
         onFocus={() => setActiveOrdinal(row.ordinal)}
-        tabIndex={-1}
+        tabIndex={tab}
       >
         <h4 className="truncate text-[12px] font-medium text-primary" title={title}>{title}</h4>
         <figure className="grid min-w-0 grid-cols-1 gap-1">
@@ -716,6 +722,7 @@ export function ProjectMethodNeedCheckGroups({
               role="group"
             >
               <button
+                tabIndex={tab}
                 aria-pressed={activeView === 'original'}
                 className={`${TOGGLE} min-h-6 px-2 text-[11px]`}
                 onClick={() => setCardViewMode(current => new Map(current).set(row.ordinal, 'original'))}
@@ -724,6 +731,7 @@ export function ProjectMethodNeedCheckGroups({
                 {REVIEW_COPY.original}
               </button>
               {draft ? <button
+                tabIndex={tab}
                 aria-pressed={activeView === 'draft'}
                 className={`${TOGGLE} min-h-6 px-2 text-[11px]`}
                 onClick={() => setCardViewMode(current => new Map(current).set(row.ordinal, 'draft'))}
@@ -732,6 +740,7 @@ export function ProjectMethodNeedCheckGroups({
                 {REVIEW_COPY.draft}
               </button> : null}
               {inspectableMask ? <button
+                tabIndex={tab}
                 aria-pressed={activeView === 'mask'}
                 className={`${TOGGLE} min-h-6 px-2 text-[11px]`}
                 onClick={() => requestCardMaskPreview(row, inspectableMask.binding, inspectableMask.includeProductOverlap)}
@@ -746,6 +755,7 @@ export function ProjectMethodNeedCheckGroups({
             </figcaption>
           )}
           {canPointCutout ? <button
+                tabIndex={tab}
             aria-expanded={pointCutoutOpen}
             className={`${BUTTON} justify-self-start`}
             disabled={busy}
@@ -756,7 +766,7 @@ export function ProjectMethodNeedCheckGroups({
           </button> : null}
           {pointCutoutOpen ? (
             <PointCutoutPicker title={title} jobId={jobId} ordinal={row.ordinal} documentRefId={row.documentRefId}
-              project={project} readSource={readDraftSource} openCapabilitySandbox={openCapabilitySandbox} busy={busy} />
+              project={project} readSource={readDraftSource} openCapabilitySandbox={openCapabilitySandbox} busy={busy} tabIndex={tab} />
           ) : activeView === 'mask' && inspectableMask ? (
             <div className={FRAME} data-project-method-mask-frame={row.documentRefId}>
               {maskEntry?.status === 'ready' ? (
@@ -794,7 +804,7 @@ export function ProjectMethodNeedCheckGroups({
         ) : null}
         {extraCardDetails.length ? (
           <details className="text-[11px] text-secondary" data-project-method-card-details="true">
-            <summary className="focus-ring w-fit cursor-pointer">{COPY.cardDetails}</summary>
+            <summary className="focus-ring w-fit cursor-pointer" tabIndex={tab}>{COPY.cardDetails}</summary>
             <ul className="mt-1 grid gap-1 pl-3">
               {extraCardDetails.map(entry => <li key={entry}>{entry}</li>)}
             </ul>
@@ -807,6 +817,7 @@ export function ProjectMethodNeedCheckGroups({
         {terminal ? (
           <div className="flex flex-wrap gap-2">
             {canRetryChangedPhoto ? <button
+                tabIndex={tab}
               className={BUTTON}
               disabled={busy}
               onClick={() => onRetryChangedPhoto(row.documentRefId)}
@@ -815,6 +826,7 @@ export function ProjectMethodNeedCheckGroups({
               {COPY.applyAgain}
             </button> : null}
             <button
+                tabIndex={tab}
               className={BUTTON}
               disabled={busy || !onOpenInEditor || !ref || ref.source.kind === 'placeholder'}
               onClick={event => onOpenInEditor?.(row.documentRefId, event.currentTarget)}
@@ -824,6 +836,7 @@ export function ProjectMethodNeedCheckGroups({
             </button>
             {connected && row.state === 'needs-check' && onOpenInAsk && ref && ref.source.kind !== 'placeholder' ? (
               <button
+                tabIndex={tab}
                 className={BUTTON}
                 disabled={busy}
                 onClick={() => onOpenInAsk(row.documentRefId)}
@@ -844,16 +857,20 @@ export function ProjectMethodNeedCheckGroups({
       className="grid gap-3"
       data-project-method-check-groups="true"
       ref={queue}
+      onFocus={roving.onFocus}
       onKeyDown={event => {
         if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey
           || event.nativeEvent.isComposing
           || !(event.target instanceof Element)
           || event.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="alertdialog"], [data-project-method-resolved]')) return;
         const key = event.key.toLowerCase();
-        if (key !== 'j' && key !== 'k') return;
+        // Home and End keep their usual meaning outside a card, where they scroll the dialog.
+        const edge = (key === 'home' || key === 'end') && event.target.closest('[data-project-method-result]');
+        if (key !== 'j' && key !== 'k' && !edge) return;
         event.preventDefault();
         event.stopPropagation();
-        stepCheck(key === 'j' ? 1 : -1);
+        if (edge) focusCheck(key === 'home' ? 0 : orderedChecks.length - 1);
+        else stepCheck(key === 'j' ? 1 : -1);
       }}
     >
       {delivery && !delivery.read.ok ? <p role="status" className="text-[12px] text-primary">{DECISION_COPY.unreadable}</p> : null}

@@ -259,3 +259,86 @@ it('drops a late completion after the inspector closes', async () => {
   await act(async () => finish!(full));
   expect(put).not.toHaveBeenCalled();
 });
+
+describe('inspector keys', () => {
+  const pressed = (name: string) => screen.getByRole('button', { name }).getAttribute('aria-pressed');
+  const anyOrdinal = () => vi.fn(async (ordinal: number) => ({ ...full, ordinal }));
+
+  it('pages with J and K once each, and leaves modifiers, text fields and arrows alone', async () => {
+    const { props } = display();
+    const next = vi.fn(), previous = vi.fn(), outer = vi.fn();
+    render(<div onKeyDown={outer}><ProjectMethodInspector {...props} next={next} previous={previous} /></div>);
+    const viewport = await screen.findByRole('region', { name: COPY.viewport });
+    expect(fireEvent.keyDown(viewport, { key: 'j' })).toBe(false);
+    expect(next).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(screen.getByRole('button', { name: COPY.close }), { key: 'K' });
+    expect(previous).toHaveBeenCalledTimes(1);
+    for (const modifier of [{ ctrlKey: true }, { metaKey: true }, { altKey: true }]) fireEvent.keyDown(viewport, { key: 'j', ...modifier });
+    const input = document.createElement('input');
+    viewport.append(input);
+    fireEvent.keyDown(input, { key: 'j' });
+    const plane = () => viewport.querySelector<HTMLElement>('[data-inspector-plane]')!.style.transform;
+    const start = plane();
+    fireEvent.keyDown(viewport, { key: 'ArrowRight' });
+    fireEvent.keyDown(viewport, { key: 'ArrowDown' });
+    expect([next.mock.calls.length, previous.mock.calls.length]).toEqual([1, 1]);
+    expect(start).toContain('translate(');
+    expect(props.onClose).not.toHaveBeenCalled();
+    // Review's own J/K never also moves the grid behind the inspector.
+    expect(outer.mock.calls.filter(([event]) => ['j', 'k'].includes(event.key.toLowerCase()))).toHaveLength(0);
+  });
+
+  it('does nothing on J at the last photo', async () => {
+    const { props } = display();
+    const previous = vi.fn();
+    render(<ProjectMethodInspector {...props} previous={previous} />);
+    fireEvent.keyDown(await screen.findByRole('region', { name: COPY.viewport }), { key: 'j' });
+    expect(previous).not.toHaveBeenCalled();
+    expect(props.onClose).not.toHaveBeenCalled();
+  });
+
+  it('keeps Fit and Before pressed when the photo changes', async () => {
+    const { props } = display(anyOrdinal() as never);
+    const view = render(<ProjectMethodInspector {...props} />);
+    fireEvent.click(await screen.findByRole('button', { name: COPY.fit }));
+    fireEvent.click(screen.getByRole('button', { name: COPY.before }));
+    expect([pressed(COPY.fit), pressed(COPY.before)]).toEqual(['true', 'true']);
+    view.rerender(<ProjectMethodInspector {...props} ordinal={1} title="B" />);
+    await screen.findByRole('img', { name: COPY.before });
+    expect(screen.getByRole('dialog', { name: COPY.title('B') })).toBeTruthy();
+    expect([pressed(COPY.fit), pressed(COPY.actual), pressed(COPY.before), pressed(COPY.after)]).toEqual(['true', 'false', 'true', 'false']);
+  });
+
+  it('toggles Fit with F and Before/After with B', async () => {
+    const { props } = display();
+    render(<ProjectMethodInspector {...props} />);
+    const viewport = await screen.findByRole('region', { name: COPY.viewport });
+    expect([pressed(COPY.fit), pressed(COPY.after)]).toEqual(['false', 'true']);
+    expect(fireEvent.keyDown(viewport, { key: 'f' })).toBe(false);
+    expect([pressed(COPY.fit), pressed(COPY.actual)]).toEqual(['true', 'false']);
+    fireEvent.keyDown(viewport, { key: 'F' });
+    expect([pressed(COPY.fit), pressed(COPY.actual)]).toEqual(['false', 'true']);
+    fireEvent.keyDown(viewport, { key: 'b' });
+    expect([pressed(COPY.before), pressed(COPY.after)]).toEqual(['true', 'false']);
+    expect(screen.getByRole('img', { name: COPY.before })).toBeTruthy();
+    fireEvent.keyDown(viewport, { key: 'b' });
+    expect(pressed(COPY.after)).toBe('true');
+    // Cmd+F stays the browser's.
+    expect(fireEvent.keyDown(viewport, { key: 'f', metaKey: true })).toBe(true);
+    expect(pressed(COPY.fit)).toBe('false');
+  });
+
+  it('names the keys in its help and still closes on Escape, handing focus back to the opener', async () => {
+    const opener = document.createElement('button');
+    document.body.append(opener);
+    const { props } = display();
+    const view = render(<ProjectMethodInspector {...props} returnFocus={() => opener} />);
+    const dialog = await screen.findByRole('dialog');
+    expect(document.getElementById(dialog.getAttribute('aria-describedby')!)!.textContent).toMatch(/J and K.*F.*B/);
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(props.onClose).toHaveBeenCalledTimes(1);
+    view.unmount();
+    await waitFor(() => expect(document.activeElement).toBe(opener));
+    opener.remove();
+  });
+});
