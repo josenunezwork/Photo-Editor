@@ -545,6 +545,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/lib/automation/generalImage/surgicalRepair.ts',
     'src/lib/automation/generalImage/targetColorResolver.ts',
     'src/lib/automation/generalImage/throughInkHardware.ts',
+    // The on-device upscaler tiles through these with Ask closed; beside Ask or the image task its first use would download both.
+    'src/lib/automation/generalImage/upscale.ts',
+    'src/lib/automation/generalImage/upscaleRaster.ts',
   ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'agent-image-kernels', match: 'exact', path })),
   // Project review reads this copy at module scope. A separate chunk orders it after the kernel constants.
   { chunk: 'agent-run-contracts', match: 'exact', path: 'src/lib/automation/generalImage/logoPlacementCopy.ts' },
@@ -569,8 +572,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetProgress.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetStorage.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetProjectRevert.ts' },
-  // The set can offer a Look without loading its sample-review dialog or recipe builder.
-  { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetToProjectLook.ts' },
+  // The set can offer a Look without loading its sample-review dialog or recipe builder, and the Look
+  // dialog can read the mapping without loading set review.
+  { chunk: 'agent-run-contracts', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetToProjectLook.ts' },
   { chunk: 'project-methods', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/AskSetProjectLookSave.tsx' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/lib/automation/agent/creativePartner/setPhotoOperations.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/lib/automation/agent/creativePartner/referenceLookDerivation.ts' },
@@ -1236,7 +1240,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/lib/automation/generalImage/glassContentsIntent.ts',
     'src/lib/automation/generalImage/localFrameRequest.ts',
     'src/lib/automation/generalImage/money.ts',
-    'src/lib/automation/generalImage/upscale.ts',
   ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'agent-run', match: 'exact', path })),
   { chunk: 'agent-image-task', match: 'prefix', path: 'src/ui/automation/agentRun/generalImage/' },
   // The Jobs ledger and command grammar decode synchronously. Their execution paths import these chunks on demand.
