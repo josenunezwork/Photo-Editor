@@ -11,6 +11,8 @@ import { describe, expect, it } from 'vitest';
 const read = (relative: string) => readFileSync(new URL(relative, import.meta.url), 'utf8');
 
 const PROJECTS_SECTION = read('../hub/ProjectsSection.tsx');
+// The folder picker's scan moved out of the section into its shared helper.
+const PICK_FOLDER = read('../hub/pickFolderAsProject.ts');
 const PROJECT_HUB = read('../hub/ProjectHub.tsx');
 const DOCUMENT_IO = read('../canvas/hooks/useDocumentIO.ts');
 
@@ -19,8 +21,10 @@ describe('every folder scan states its bound', () => {
     expect(PROJECTS_SECTION).toContain('folderScanWasTruncated(entries.length, PROJECT_FOLDER_SCAN_MAX_FILES)');
     expect(PROJECTS_SECTION).toContain("folderScanLimitNotice('ingest', PROJECT_FOLDER_SCAN_MAX_FILES)");
     expect(PROJECTS_SECTION).toContain('maxFiles: PROJECT_FOLDER_SCAN_MAX_FILES');
-    expect(PROJECTS_SECTION.match(/maxDepth: PROJECT_DIRECTORY_SCAN_MAX_DEPTH/gu)).toHaveLength(2);
-    expect(PROJECTS_SECTION.match(/folderScanDepthNotice\(skippedDirectoriesAtMaxDepth, PROJECT_DIRECTORY_SCAN_MAX_DEPTH\)/gu)).toHaveLength(2);
+    for (const source of [PROJECTS_SECTION, PICK_FOLDER]) {
+      expect(source.match(/maxDepth: PROJECT_DIRECTORY_SCAN_MAX_DEPTH/gu)).toHaveLength(1);
+      expect(source.match(/folderScanDepthNotice\(skippedDirectoriesAtMaxDepth, PROJECT_DIRECTORY_SCAN_MAX_DEPTH\)/gu)).toHaveLength(1);
+    }
     expect(PROJECTS_SECTION).not.toMatch(/maxFiles:\s*200/u);
   });
 
