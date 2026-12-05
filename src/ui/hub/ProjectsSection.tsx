@@ -53,6 +53,7 @@ import { DROP_STAGING_PROJECT_ID, clearPendingDropProjects, getPendingDropProjec
 import { pickFolderAsProject } from './pickFolderAsProject';
 import { START_SECTION_COPY } from './startSectionCopy';
 import { ProjectsLoading } from './ProjectsLoading';
+import { projectHubAnchorProject, projectHubRestoreScrollTop, projectHubTopAnchor, readProjectHubBrowseState, rememberProjectHubBrowseState } from './projectHubBrowseState';
 import { projectImportFeedback, type ProjectImportResultTicket } from '@/ui/projects/projectImportResultModel';
 
 /** Ties the load-failure card to its own heading, so `role="group"` has a name. */
@@ -229,12 +230,16 @@ export function ProjectsSection() {
   const importResults = useProjectImportResults();
   const { capture: captureImportResult, publish: publishImportResult } = importResults;
 
-  // Ephemeral only — IMP8 established that persisting hub view state (hubSection)
-  // is judge-rejected, so the sort order and color filter reset each hub visit.
+  // Session only: the sort order, color filter and place in the list come back after a visit to
+  // another hub section, from a module-level bookmark that is never written to browser storage, so
+  // a reload still starts at Updated, every color, the top (IMP8 rejected persisting hub view state).
   // (IMP10 removed the local name-filter input — the hub header search is now the
   // single search surface across names, notes, and documents.)
-  const [sortOrder, setSortOrder] = useState<ProjectSortOrder>('updated');
-  const [colorFilter, setColorFilter] = useState<ReadonlySet<ProjectColorTag>>(() => new Set());
+  const [sortOrder, setSortOrder] = useState<ProjectSortOrder>(() => readProjectHubBrowseState().sortOrder);
+  const [colorFilter, setColorFilter] = useState<ReadonlySet<ProjectColorTag>>(() => new Set(readProjectHubBrowseState().colorTags));
+  const listScrollRef = useRef<HTMLDivElement>(null);
+  // Set once this showing of the list has been put back in place; nothing is bookmarked before that.
+  const listRestoredRef = useRef(false);
   // The inner dialogs (`ProjectDetail`'s delete/remove confirms, a remote card's
   // cloud-delete) report their open state through these setters. The hub shell now
   // owns Esc, so nothing local consumes the flags today; they are retained from the
@@ -739,8 +744,9 @@ export function ProjectsSection() {
   // ≥1 tag is used) — no dead swatches for colors no project carries.
   const usedColorTags = usedProjectColorTags(projects);
   useEffect(() => {
-    setColorFilter((current) => reconcileProjectColorFilter(current, usedColorTags));
-  }, [usedColorTags]);
+    // Before the Library is read every tag looks unused, which would drop a filter being restored.
+    if (hydrated) setColorFilter((current) => reconcileProjectColorFilter(current, usedColorTags));
+  }, [hydrated, usedColorTags]);
   // Color-tag membership filter over the sorted list. An empty color set means
   // "no color filter" (see {@link filterProjectsByColor}).
   const visibleProjects = filterProjectsByColor(sortProjects(projects, sortOrder), colorFilter);
@@ -748,6 +754,61 @@ export function ProjectsSection() {
   const selectedProject = hubProjectId
     ? projects.find((project) => project.id === hubProjectId) ?? null
     : null;
+
+  const listShown = hydrated && hydrationStatus !== 'error' && !selectedProject && lifecycleView === 'active';
+  const listCardBoxes = function* (list: HTMLElement) {
+    const createdAt = new Map(visibleProjects.map((project) => [project.id, project.createdAt]));
+    for (const wrap of list.querySelectorAll<HTMLElement>('[data-project-card-wrap]')) {
+      const projectId = wrap.dataset.projectCardWrap;
+      const created = projectId === undefined ? undefined : createdAt.get(projectId);
+      if (projectId === undefined || created === undefined) continue;
+      const box = wrap.getBoundingClientRect();
+      yield { projectId, createdAt: created, top: box.top, bottom: box.bottom };
+    }
+  };
+  /** Bookmarks the first card showing. A list that is hidden or not yet restored has no place to record. */
+  const captureListPlace = () => {
+    const list = listScrollRef.current;
+    if (!listRestoredRef.current || !list?.isConnected || list.clientHeight === 0) return;
+    rememberProjectHubBrowseState({
+      scrollTop: list.scrollTop,
+      anchor: projectHubTopAnchor(listCardBoxes(list), list.getBoundingClientRect().top),
+    });
+  };
+  /** Scrolls only; it never focuses or selects, so a detail return or a search target keeps the last word. */
+  const restoreListPlace = () => {
+    const list = listScrollRef.current;
+    if (!list || list.clientHeight === 0) return;
+    const bookmark = readProjectHubBrowseState();
+    const anchorId = projectHubAnchorProject(bookmark.anchor, visibleProjects);
+    let anchorContentTop: number | null = null;
+    if (anchorId !== null) {
+      const listTop = list.getBoundingClientRect().top;
+      for (const box of listCardBoxes(list)) {
+        if (box.projectId !== anchorId) continue;
+        anchorContentTop = box.top - listTop + list.scrollTop;
+        break;
+      }
+    }
+    const top = projectHubRestoreScrollTop(bookmark, { anchorContentTop, scrollHeight: list.scrollHeight, clientHeight: list.clientHeight });
+    if (list.scrollTop !== top) list.scrollTop = top;
+  };
+  const listPlaceRef = useRef({ capture: captureListPlace, restore: restoreListPlace });
+  useLayoutEffect(() => { listPlaceRef.current = { capture: captureListPlace, restore: restoreListPlace }; });
+  useLayoutEffect(() => {
+    rememberProjectHubBrowseState({ sortOrder, colorTags: [...colorFilter] });
+    listPlaceRef.current.capture();
+  }, [sortOrder, colorFilter]);
+  // One attempt per showing of the list, once the Library is read and the cards are laid out.
+  useLayoutEffect(() => {
+    if (!listShown) return;
+    listPlaceRef.current.restore();
+    listRestoredRef.current = true;
+    return () => {
+      listPlaceRef.current.capture();
+      listRestoredRef.current = false;
+    };
+  }, [listShown]);
   const selectedIngestOwner = selectedProject ? ingestOwnersRef.current.get(selectedProject.id) : undefined;
   const selectedIngestState = selectedProject ? ingestState[selectedProject.id] : undefined;
   const cardIngest: ProjectDetailCardIngest = {
@@ -846,7 +907,10 @@ export function ProjectsSection() {
     });
   };
 
-  const hasNothing = projects.length === 0 && remoteProjects.length === 0;
+  // A first project is published only once its photos are read, so an import in flight is not an
+  // empty Library: its progress strip stands alone instead of beside "No projects yet".
+  const landingInFlight = dropLanding?.phase === 'adding' || dropLanding?.phase === 'stopping' || dropLanding?.phase === 'saving';
+  const hasNothing = projects.length === 0 && remoteProjects.length === 0 && !landingInFlight;
   const importFolderButton = (
     <button aria-busy={importingFolder || undefined} aria-disabled={!canImportFolder || importingFolder || undefined}
       className="focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded bg-[var(--control-fill)] px-2.5 text-[12px] text-secondary hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-60 [@media(pointer:coarse)]:h-11"
@@ -971,7 +1035,8 @@ export function ProjectsSection() {
           />
         </Suspense>
       ) : (
-        <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-8 sm:px-10">
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-8 sm:px-10" data-project-list-scroll="true"
+          onScroll={() => listPlaceRef.current.capture()} ref={listScrollRef}>
           <div className="mx-auto flex min-h-full max-w-[1100px] flex-col">
           <HubPhotoEntry compact={!hasNothing} prominent={!hasNothing} onOpenFilePicker={() => void actions?.openFilePicker()} onOpenNewDocumentSetup={() => actions?.openNewDocumentSetup?.()} onPasteImage={() => void actions?.pasteImageFromClipboard()} />
           {/* Grid-scoped toolbar: renders only over the grid (never above

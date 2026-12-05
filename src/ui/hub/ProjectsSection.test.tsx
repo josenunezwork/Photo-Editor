@@ -73,6 +73,7 @@ import {
 import { ProjectCard } from '@/ui/projects/ProjectCard';
 
 import { ProjectsSection } from './ProjectsSection';
+import { resetProjectHubBrowseState } from './projectHubBrowseState';
 import { PROJECTS_SECTION_COPY } from './projectsSectionCopy';
 import { START_SECTION_COPY } from './startSectionCopy';
 
@@ -114,6 +115,8 @@ it('opens Archived and focuses the matching row when Hub search selects an archi
 });
 
 beforeEach(() => {
+  // The list's sort, colors and place are kept for the session; each test starts without them.
+  resetProjectHubBrowseState();
   persistedMock.mockReset();
   requestMock.mockReset();
   persistedMock.mockResolvedValue(false);

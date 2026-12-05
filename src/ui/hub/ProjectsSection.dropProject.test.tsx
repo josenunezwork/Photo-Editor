@@ -372,6 +372,38 @@ describe('several photos dropped on the hub', () => {
     expect(document.querySelector('[data-hub-drop-project]')).toBeNull();
   });
 
+  it('shows only the import strip, never the empty Library card, while the first project is being read', async () => {
+    useLibraryStore.setState({ projects: [] });
+    const first = deferredIngest();
+    const second = deferredIngest();
+    ingest.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    requestDropProject({ files: photos(5), handles: [null, null, null, null, null], folderName: 'QA300', openInTabs: vi.fn() });
+    renderProjects();
+
+    await waitFor(() => expect(document.querySelector('[data-hub-drop-project="adding"] [role="status"]')?.textContent)
+      .toBe(START_SECTION_COPY.dropProjectAdding(0, 5, 'QA300')));
+    expect(document.querySelector('[data-projects-empty]')).toBeNull();
+    expect(screen.queryByText(PROJECTS_SECTION_COPY.emptyTitle)).toBeNull();
+    expect(document.querySelector('[data-project-create-first]')).toBeNull();
+
+    // A second import during the first one waits its turn behind the same strip.
+    act(() => requestDropProject({ files: photos(2), handles: [null, null], folderName: 'Later', openInTabs: vi.fn() }));
+    expect(screen.getByText(START_SECTION_COPY.dropProjectQueued(1))).toBeTruthy();
+    expect(ingest).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('[data-projects-empty]')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: START_SECTION_COPY.dropProjectStopAll }));
+    expect(document.querySelector('[data-hub-drop-project="stopping"]')).toBeTruthy();
+    expect(document.querySelector('[data-projects-empty]')).toBeNull();
+    await act(async () => first.resolve({ added: 0, skipped: [], total: 5, stopped: true }));
+
+    await waitFor(() => expect(document.querySelector('[data-hub-drop-project]')).toBeNull());
+    expect(created).toHaveLength(0);
+    expect(ingest).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('[data-projects-empty]')).toBeTruthy();
+    expect(document.querySelector('[data-project-create-first]')).toBeTruthy();
+  });
+
   it('drains all drops that arrived while the Library was still loading', async () => {
     useLibraryStore.setState({ hydrated: false, hydrateLibrary: vi.fn(async () => {}) });
     ingest.mockImplementation(async (sources, projectId, deps) => {
