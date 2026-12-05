@@ -305,7 +305,10 @@ export function ProjectProductFamiliesGrid({
   const geometryRef = useRef(geometry);
   const paneRef = useRef<HTMLElement | null>(null);
   const pendingReveal = useRef<{ id: string; origin: Element | null; projectId: string; block: ScrollLogicalPosition } | null>(null);
-  const metrics = geometry.key === geometryKey ? geometry.bodies : new Map<string, BodyGeometry>();
+  const metrics = useMemo(
+    () => geometry.key === geometryKey ? geometry.bodies : new Map<string, BodyGeometry>(),
+    [geometry, geometryKey],
+  );
   const layout = useMemo(() => buildProductFamilyLayout(sections.map(section => ({
     ...section,
     ...(metrics.get(section.id) ?? { top: 0, width: 0, tileHeight: (square ? tileSize.width : tileSize.height) + (reserveProductSlot ? 42 : 30), gap: 8 }),
@@ -397,6 +400,9 @@ export function ProjectProductFamiliesGrid({
       revealPhoto(hit, 'center');
     }
   }, [hit, layout.photoRows, projectId, revealPhoto]);
+  // Deliberately dependency-free: a pending reveal retries after every commit until its target is rendered and measured;
+  // it reads refs and live DOM that no dependency list can name, and every setRevealPhotoId call is guarded by pendingReveal.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     const pending = pendingReveal.current;
     if (!pending) return;

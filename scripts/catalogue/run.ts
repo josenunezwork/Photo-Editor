@@ -1000,6 +1000,8 @@ export async function runCatalogue(
   const release = await batchLock(root);
   const sessions: CatalogueEditorSession[] = [];
   let primaryFailure = false;
+  let cleanupFailure: AggregateError | null = null;
+  let outcome: Awaited<ReturnType<typeof runCatalogue>> | undefined;
   const markGuard = createPrepareMarkGuard(planned.length);
   try {
     if (!await checkMarker()) await batchJson(root, 'catalogue.json', { schema: REVISION, assets });
@@ -1454,7 +1456,7 @@ export async function runCatalogue(
       };
     }));
     log(`Manifest: ${join(root, 'manifest.json')}\nSummary: ${join(root, 'summary.md')}\n${exceptions.length} exceptions.${options.onError === 'fail' ? '' : ' Exit 0 under report-and-continue.'}`);
-    return result;
+    outcome = result;
   } catch (error) {
     primaryFailure = true;
     throw error;
@@ -1465,7 +1467,10 @@ export async function runCatalogue(
     try { await release(); } catch (error) { cleanupErrors.push(error); }
     if (cleanupErrors.length) {
       if (primaryFailure) log('Catalogue cleanup failed: ' + cleanupErrors.map(message).join('; '));
-      else throw new AggregateError(cleanupErrors, 'Catalogue cleanup failed');
+      else cleanupFailure = new AggregateError(cleanupErrors, 'Catalogue cleanup failed');
     }
   }
+  // Thrown after the finally block (not inside it): a cleanup failure surfaces only when the run itself succeeded.
+  if (cleanupFailure) throw cleanupFailure;
+  return outcome as Awaited<ReturnType<typeof runCatalogue>>;
 }
