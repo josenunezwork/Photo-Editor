@@ -21,6 +21,7 @@ import { handBuiltMethodVersion } from './projectMethodHandBuilt';
 import { PROJECT_METHOD_PROOF_SHEET_COPY as PROOF_SHEET_COPY } from './projectMethodProofSheetCopy';
 import { serializeProjectLookFile } from './projectMethodShare';
 import { PROJECT_ROLE_METHOD_COPY as ROLE_COPY } from './projectRoleMethodCopy';
+import { PROJECT_METHOD_EDIT_COPY as EDIT_COPY } from './projectMethodEditCopy';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { PROJECT_METHOD_TEACH_STEP_COPY as TEACH } from './projectMethodTeachStepCopy';
 import type { ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
@@ -370,6 +371,7 @@ it('shows per-look coverage and both actions from the normal list, then uses onl
   expect(rowButtons.map(button => button.textContent?.trim())).toEqual([
     COPY.applyNew(2),
     COPY.apply,
+    EDIT_COPY.editLook,
     COPY.reviewMore,
   ]);
   expect(within(row).getByRole('button', { name: COPY.apply }).classList.contains('bg-action')).toBe(false);
@@ -410,7 +412,7 @@ it('keeps the selected-photos entry scoped by default when no higher-priority sc
   ports.coverage.mockReturnValue(new Map([[method.methodId, { kept: 5, prepared: 0, total: 5, newPhotoIds: [] }]]));
   const withSelection = mount({ project, selectedIds: ids.slice(0, 3) });
   const row = (await screen.findByText(method.name)).closest('[data-project-method-saved]') as HTMLElement;
-  expect(within(row).getAllByRole('button').map(button => button.textContent?.trim())).toEqual([COPY.apply, COPY.reviewMore]);
+  expect(within(row).getAllByRole('button').map(button => button.textContent?.trim())).toEqual([COPY.apply, EDIT_COPY.editLook, COPY.reviewMore]);
   fireEvent.click(within(row).getByRole('button', { name: COPY.apply }));
   const selection = screen.getByRole<HTMLInputElement>('radio', { name: COPY.runSelection(3) });
   expect(selection.checked).toBe(true);
@@ -587,7 +589,7 @@ it('pre-fills the smaller size group with the donor margin, background, shadow a
   mount({ project: mixedProject, selectedIds: [] });
   await screen.findByRole('button', { name: 'Apply a look to the 75 smaller photos…' });
   const savedRow = document.querySelector(`[data-project-method-saved="${method.methodId}"]`) as HTMLElement;
-  expect(within(savedRow).getAllByRole('button').map(button => button.textContent?.trim())).toEqual([COPY.apply, TEACH.teachStepAction, COPY.reviewMore]);
+  expect(within(savedRow).getAllByRole('button').map(button => button.textContent?.trim())).toEqual([COPY.apply, EDIT_COPY.editLook, TEACH.teachStepAction, COPY.reviewMore]);
   fireEvent.click(within(savedRow).getByRole('button', { name: COPY.apply }));
   expect(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runSizeGroup(43, 1000, 1000) }).checked).toBe(true);
   expect(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runProject(118) }).checked).toBe(false);
@@ -1235,4 +1237,45 @@ it('opens a focused local repeat instead of the studio sample workflow after Kee
   expect(within(dialog).getByText(ROLE_COPY.noMatch)).toBeTruthy();
   expect(within(dialog).queryByRole('button', { name: COPY.continue })).toBeNull();
   expect(within(dialog).getByRole('button', { name: ROLE_COPY.openQueue })).toBeTruthy();
+});
+
+it('edits a fresh saved look from its row without a job, restoring settings and samples, and saves nothing on close', async () => {
+  const { project, method, proof } = await catalogue();
+  const sampled = { ...project, documents: project.documents.map((ref, index) => ({ ...ref, id: `sample-${index}` })) };
+  const user = userEvent.setup();
+  const view = mount({ project: sampled, selectedIds: [] });
+  await screen.findByText(method.name);
+  await user.click(screen.getByRole('button', { name: EDIT_COPY.editLook }));
+  const root = view.container.ownerDocument;
+  await waitFor(() => expect(root.querySelector('[data-project-methods-view="request"]')).not.toBeNull());
+  expect((screen.getByRole('slider', { name: COPY.margin }) as HTMLInputElement).value).toBe('10');
+  expect((screen.getByRole('textbox', { name: COPY.backgroundHex }) as HTMLInputElement).value.toLowerCase()).toBe('#ffffff');
+  expect(proof.trials.length).toBe(5);
+  await user.click(screen.getByRole('button', { name: COPY.back }));
+  await waitFor(() => expect(root.querySelector('[data-project-methods-view]')?.getAttribute('data-project-methods-view')).not.toBe('request'));
+  expect(ports.saveLook).not.toHaveBeenCalled();
+  expect(ports.submit).not.toHaveBeenCalled();
+});
+
+it('opens Choose Samples when fewer than three saved sample photos remain', async () => {
+  const { project, method } = await catalogue();
+  const view = mount({ project, selectedIds: [] });
+  await screen.findByText(method.name);
+  await userEvent.setup().click(screen.getByRole('button', { name: EDIT_COPY.editLook }));
+  await waitFor(() => expect(view.container.ownerDocument.querySelector('[data-project-methods-view="samples"]')).not.toBeNull());
+  expect(ports.saveLook).not.toHaveBeenCalled();
+  expect(ports.submit).not.toHaveBeenCalled();
+});
+
+it('offers no Edit Look on a stale look or a fixed-scope list', async () => {
+  const { project, method, ids, version, proof } = await catalogue();
+  ports.saved.mockResolvedValue({ methods: [{ ...method, versions: [{ version, proof, stale: true }] }] });
+  const stale = mount({ project, selectedIds: [] });
+  await screen.findByText(method.name);
+  expect(screen.queryByRole('button', { name: EDIT_COPY.editLook })).toBeNull();
+  stale.unmount();
+  ports.saved.mockResolvedValue({ methods: [method] });
+  mount({ project, selectedIds: [], targetPhotoIds: ids.slice(0, 2) });
+  await screen.findByText(method.name);
+  expect(screen.queryByRole('button', { name: EDIT_COPY.editLook })).toBeNull();
 });
