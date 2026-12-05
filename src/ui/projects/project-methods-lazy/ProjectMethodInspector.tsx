@@ -20,6 +20,9 @@ interface InspectorProps {
   readonly onClose: () => void;
   readonly returnFocus: () => HTMLElement | null;
 }
+type InspectorMode = 'actual' | 'fit';
+type InspectorSide = 'before' | 'after';
+const EDITABLE = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]';
 const subscribeUnavailable = () => () => undefined;
 const unavailableSnapshot = () => 0;
 
@@ -33,13 +36,30 @@ export function ProjectMethodInspector(props: InspectorProps) {
     || identity.revision !== revision || identity.valid !== valid) {
     setIdentity({ jobId, ordinal, rasters, refresh, revision, valid, sequence: identity.sequence + 1 });
   }
+  // Fit and Before/After belong to the inspector, not to one photo, so they survive Previous and Next.
+  const [mode, setMode] = useState<InspectorMode>('actual');
+  const [side, setSide] = useState<InspectorSide>('after');
   return <Dialog.Root open onOpenChange={open => { if (!open) onClose(); }}>
     <Dialog.Portal>
       <Dialog.Overlay className="fixed inset-0 z-50 bg-black/70" />
       <Dialog.Content aria-describedby="method-inspector-help" className="fixed inset-4 z-50 flex min-h-0 flex-col gap-3 rounded-lg border border-border bg-panel p-4 text-primary shadow-2xl"
         onCloseAutoFocus={event => { event.preventDefault(); returnFocus()?.focus({ preventScroll: true }); }}
         onEscapeKeyDown={event => { event.preventDefault(); event.stopPropagation(); onClose(); }}
-        onKeyDown={event => { if (['j', 'k'].includes(event.key.toLowerCase())) event.stopPropagation(); }}>
+        onKeyDown={event => {
+          const key = event.key.toLowerCase();
+          const paging = key === 'j' || key === 'k';
+          // Review's grid listens for J/K too. It must never move behind the open inspector.
+          if (paging) event.stopPropagation();
+          if (!paging && key !== 'f' && key !== 'b') return;
+          if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.nativeEvent.isComposing
+            || !(event.target instanceof Element) || event.target.closest(EDITABLE)) return;
+          event.preventDefault();
+          event.stopPropagation();
+          if (key === 'j') next?.();
+          else if (key === 'k') previous?.();
+          else if (key === 'f') setMode(current => current === 'fit' ? 'actual' : 'fit');
+          else setSide(current => current === 'before' ? 'after' : 'before');
+        }}>
         <div className="flex flex-wrap items-center gap-2">
           <Dialog.Title className="mr-auto min-w-0 truncate text-base font-semibold">{COPY.title(title)}</Dialog.Title>
           <button className={BUTTON} disabled={!previous} onClick={previous} type="button">{COPY.previous}</button>
@@ -47,16 +67,22 @@ export function ProjectMethodInspector(props: InspectorProps) {
           <button className={BUTTON} onClick={onClose} type="button">{COPY.close}</button>
         </div>
         <Dialog.Description className="text-xs text-secondary" id="method-inspector-help">{COPY.help}</Dialog.Description>
-        <InspectorPixels key={identity.sequence} jobId={jobId} ordinal={ordinal} rasters={valid ? rasters : null} />
+        <InspectorPixels key={identity.sequence} jobId={jobId} ordinal={ordinal} rasters={valid ? rasters : null}
+          mode={mode} side={side} onMode={setMode} onSide={setSide} />
       </Dialog.Content>
     </Dialog.Portal>
   </Dialog.Root>;
 }
 
-function InspectorPixels({ jobId, ordinal, rasters }: Pick<InspectorProps, 'jobId' | 'ordinal' | 'rasters'>) {
+function InspectorPixels({ jobId, ordinal, rasters, mode, side, onMode, onSide }: Pick<InspectorProps, 'jobId' | 'ordinal' | 'rasters'> & {
+  readonly mode: InspectorMode;
+  readonly side: InspectorSide;
+  readonly onMode: (mode: InspectorMode) => void;
+  readonly onSide: (side: InspectorSide) => void;
+}) {
   const [load, setLoad] = useState<ProjectMethodInspection | null | undefined>(undefined);
-  const [mode, setMode] = useState<'actual' | 'fit'>('actual');
-  const [side, setSide] = useState<'before' | 'after'>('after');
+  // The mode this photo's pan was last computed for. A new photo starts in the inspector's current mode.
+  const [shownMode, setShownMode] = useState(mode);
   const [pan, setPan] = useState<InspectorPoint>({ x: 0, y: 0 });
   const [size, setSize] = useState({ width: 0, height: 0 });
   const viewport = useRef<HTMLDivElement>(null);
@@ -79,25 +105,30 @@ function InspectorPixels({ jobId, ordinal, rasters }: Pick<InspectorProps, 'jobI
     return () => observer.disconnect();
   }, [load]);
   const result = load?.result;
+  const loaded = result && result.kind !== 'needs-check' ? result.record.candidate : null;
+  if (shownMode !== mode) {
+    // The mode changed by button or by F: keep the point at the centre of the view where it is.
+    setShownMode(mode);
+    if (loaded && size.width && size.height) {
+      const fit = Math.min(1, size.width / loaded.width, size.height / loaded.height);
+      const from = shownMode === 'actual' ? 1 : fit, to = mode === 'actual' ? 1 : fit;
+      const at = clampInspectorPan(pan, loaded, size, from);
+      setPan({ x: size.width / 2 - (size.width / 2 - at.x) / from * to, y: size.height / 2 - (size.height / 2 - at.y) / from * to });
+    }
+  }
   if (!rasters || load === null) return <p role="status">{COPY.unavailable} · {COPY.draft}</p>;
   if (!result) return <p role="status">{COPY.loading}</p>;
   if (result.kind === 'needs-check') return <p role="status">{COPY.failed(result.receipt.failures)}</p>;
   const { candidate } = result.record;
   const zoom = mode === 'actual' || !size.width || !size.height ? 1 : Math.min(1, size.width / candidate.width, size.height / candidate.height);
   const position = clampInspectorPan(pan, candidate, size, zoom);
-  const changeMode = (nextMode: typeof mode) => {
-    const nextZoom = nextMode === 'actual' ? 1 : Math.min(1, size.width / candidate.width, size.height / candidate.height);
-    setPan({ x: size.width / 2 - (size.width / 2 - position.x) / zoom * nextZoom,
-      y: size.height / 2 - (size.height / 2 - position.y) / zoom * nextZoom });
-    setMode(nextMode);
-  };
   const transform = candidate.transform;
   return <>
     <div className="flex flex-wrap gap-2">
-      <button aria-pressed={mode === 'fit'} className={TOGGLE} onClick={() => changeMode('fit')} type="button">{COPY.fit}</button>
-      <button aria-pressed={mode === 'actual'} className={TOGGLE} onClick={() => changeMode('actual')} type="button">{COPY.actual}</button>
-      <button aria-pressed={side === 'before'} className={TOGGLE} onClick={() => setSide('before')} type="button">{COPY.before}</button>
-      <button aria-pressed={side === 'after'} className={TOGGLE} onClick={() => setSide('after')} type="button">{COPY.after}</button>
+      <button aria-pressed={mode === 'fit'} className={TOGGLE} onClick={() => onMode('fit')} type="button">{COPY.fit}</button>
+      <button aria-pressed={mode === 'actual'} className={TOGGLE} onClick={() => onMode('actual')} type="button">{COPY.actual}</button>
+      <button aria-pressed={side === 'before'} className={TOGGLE} onClick={() => onSide('before')} type="button">{COPY.before}</button>
+      <button aria-pressed={side === 'after'} className={TOGGLE} onClick={() => onSide('after')} type="button">{COPY.after}</button>
     </div>
     <div aria-label={COPY.viewport} className="focus-ring relative min-h-0 flex-1 touch-none overflow-hidden rounded border border-border bg-input" ref={viewport} role="region" tabIndex={0}
       onKeyDown={event => {
