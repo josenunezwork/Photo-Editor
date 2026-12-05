@@ -501,7 +501,8 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
         catch { requireWrite(await database.skipItem(job.id, fence, ordinal, COPY.storageRefused, true)); continue; }
         try {
           const stored = await measureProjectMethodTiming('prepare.stage', () => database.stageMethodCandidate(job.id, fence, record));
-          if (stored.status === 'invalid-transition') requireWrite(await database.skipItem(job.id, fence, ordinal, COPY.storageRefused, true));
+          if (stored.status === 'storage-full') requireWrite(await database.skipItem(job.id, fence, ordinal, COPY.storageLimit(stored.heldByOtherJobs), true));
+          else if (stored.status === 'invalid-transition') requireWrite(await database.skipItem(job.id, fence, ordinal, COPY.storageRefused, true));
           else {
             requireWrite(stored);
             if (!firstReady) {

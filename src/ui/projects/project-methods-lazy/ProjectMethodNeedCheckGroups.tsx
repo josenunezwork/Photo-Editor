@@ -35,7 +35,7 @@ import { readCachedProjectThumbnail } from '@/lib/library/projectThumbnailCache'
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useLibraryThumbnail } from '@/ui/projects/useLibraryThumbnailSource';
 import type { ProjectMethodResultRow, ProjectMethodSourceReader } from './projectMethodFlow';
-import { canRetryNeedCheckCutout, canvasEnlargement, formatNeedCheckCsv, groupNeedCheckRows, needCheckCardDetail, splitNeedCheckDecisions, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
+import { canRetryNeedCheckCutout, canvasEnlargement, formatNeedCheckCsv, groupNeedCheckRows, needCheckCardDetail, needCheckDeliveryChoices, splitNeedCheckDecisions, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
 import {
   eligibleMarginTextOrdinals,
   preparePointCutoutInReview,
@@ -1082,7 +1082,7 @@ export function ProjectMethodNeedCheckGroups({
               {canTurnOffStep || canFindLargerOriginals || canKeepOwnSize || smallerResultOrdinals.length > 0
                 || canTrySettings || canSelectInProject || canTeachStep || showTooFewNote || deliveryRows.length > 0 ? (
                 <div className="flex flex-wrap items-center gap-2">
-                  {delivery?.scope && deliveryRows.length > 0 ? (['original', 'omit'] as const).map(kind =>
+                  {delivery?.scope && deliveryRows.length > 0 ? needCheckDeliveryChoices(group.kind).map(kind =>
                     <button aria-describedby={`${groupId}-${index}`} className={BUTTON} disabled={busy} key={kind} type="button" onClick={event => {
                       if (!delivery.scope) return;
                       confirmationSucceeded.current = false;

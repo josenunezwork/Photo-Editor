@@ -19,7 +19,7 @@ import { isMethodPointCutoutFailure } from '@/lib/automation/project/jobs/projec
 import { METHOD_CLIPPED_CONTACT } from '@/lib/automation/generalImage/methodLocalFraming';
 import type { GeneralImageMethodNumberBinding } from '@/lib/automation/generalImage/methodRecipeTypes';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
-import { PROJECT_METHOD_COPY } from '@/lib/automation/project/jobs/projectMethodCopy';
+import { isProjectMethodStorageLimitReason, PROJECT_METHOD_COPY } from '@/lib/automation/project/jobs/projectMethodCopy';
 import type { Size } from '@/lib/marketplace/types';
 import type { ProjectMethodResultRow } from './projectMethodFlow';
 import {
@@ -29,8 +29,14 @@ import {
   projectMethodCapabilityReasonText,
   projectMethodReasonText,
 } from './projectMethodsCopy';
+import { PROJECT_METHOD_STORAGE_FULL_GROUP } from './projectMethodStorageFullCopy';
 
-export type ProjectMethodNeedCheckGroupKind = keyof typeof PROJECT_METHOD_NEED_CHECK_GROUPS;
+export type ProjectMethodNeedCheckGroupKind = keyof typeof PROJECT_METHOD_NEED_CHECK_GROUPS | 'storage-full';
+
+/** Shipping unedited originals does not answer "no room left", so that choice is never offered first there. */
+export function needCheckDeliveryChoices(kind: ProjectMethodNeedCheckGroupKind): readonly ('original' | 'omit')[] {
+  return kind === 'storage-full' ? ['omit', 'original'] : ['original', 'omit'];
+}
 
 export interface ProjectMethodNeedCheckCapabilityMeta {
   readonly capabilityId: string;
@@ -182,6 +188,10 @@ function getRedundantGroupCardReasons(): RedundantGroupCardReasons {
       projectMethodReasonText(['source-unavailable']),
       projectMethodReasonText(['internal-method-error']),
       PROJECT_METHOD_COPY.unavailableSource,
+      PROJECT_METHODS_COPY.checkFailed,
+      'Needs check',
+    ]),
+    'storage-full': new Set([
       PROJECT_METHODS_COPY.checkFailed,
       'Needs check',
     ]),
@@ -368,6 +378,7 @@ export function classifyNeedCheckRow(row: ProjectMethodResultRow): ProjectMethod
   }
 
   if (row.reason === PROJECT_METHOD_COPY.staleSource) return 'source-changed';
+  if (isProjectMethodStorageLimitReason(row.reason)) return 'storage-full';
   if (row.reason === PROJECT_METHOD_COPY.markCheckFailed) return 'logo-check';
   if (row.reason === PROJECT_METHOD_COPY.unavailableSource || row.reason === PROJECT_METHOD_COPY.storageRefused) {
     return 'source-unreadable';
@@ -606,7 +617,7 @@ export function groupNeedCheckRows(
           rows: ordered,
         };
       }
-      const meta = PROJECT_METHOD_NEED_CHECK_GROUPS[bucket.kind];
+      const meta = bucket.kind === 'storage-full' ? PROJECT_METHOD_STORAGE_FULL_GROUP : PROJECT_METHOD_NEED_CHECK_GROUPS[bucket.kind];
       return {
         kind: bucket.kind,
         groupKey,
