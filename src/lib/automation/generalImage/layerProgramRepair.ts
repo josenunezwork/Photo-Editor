@@ -44,6 +44,7 @@ import { GENERAL_IMAGE_LAYER_PROGRAM_LIMITS, parseMatteExpr, type GeneralImageLa
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY } from './layerProgramCopy';
 import { normalizeMatteExpr, projectWriteScope, resolveGroundedMark } from './matteExpr';
 import { MARK_COLLAR_RUNG } from './markCollarRepair';
+import { measureOverlayHalo } from './overlayHalo';
 
 import { NORM_RECT_GRID, normRectToPixelRect, pixelRectToNormRect, REFRAME_LAYER_ID } from './measuredVerification';
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -1377,8 +1378,11 @@ function prepareRemovalWitnessContext(
   }
   if (!allowed.some(Boolean)) return null;
   const sigmaFlat = computePhotoPhysicsProfile(source).sigmaFlat ?? 0;
-  const sourceExclusion = buildDamageSourceExclusion(source, crop, markCore, allowed, sigmaFlat);
-  return { layer, patch, workingSource, raster, native, roi, size, shape, source, crop, allowed, markCore, sigmaFlat, sourceExclusion };
+  // Overlay lettering's measured outline ring and drop shadow are mark, not photographed detail.
+  const halo = explicitMarkRemoval ? measureOverlayHalo(source, markCore, allowed) : null;
+  const witnessCore = halo ? markCore.map((value, p) => value || halo.halo[p] ? 255 : 0) : markCore;
+  const sourceExclusion = buildDamageSourceExclusion(source, crop, witnessCore, allowed, sigmaFlat);
+  return { layer, patch, workingSource, raster, native, roi, size, shape, source, crop, allowed, markCore: witnessCore, sigmaFlat, sourceExclusion };
 }
 
 /** A terminal removal can carry a source-bound repair as one more retained patch in the same Keep. */
