@@ -59,6 +59,7 @@ import { splitNeedCheckDecisions, type ProjectMethodNeedCheckGroup } from './pro
 import { useLibraryStore } from '@/state/libraryStore';
 import { ProjectMethodUndoAllDialog, type ProjectMethodUndoAllPhase } from './ProjectMethodUndoAll';
 import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
+import { PROJECT_METHOD_REVIEW_KEYS_COPY as KEYS_COPY } from './projectMethodReviewKeysCopy';
 import { loadHolds, pruneHolds, setHold } from './projectMethodReviewHolds';
 import { PROJECT_METHOD_RUN_CONTROL_COPY as CONTROL_COPY } from './projectMethodRunControlCopy';
 import { useProjectMethodRunControls } from './useProjectMethodRunControls';
@@ -179,14 +180,20 @@ const ResultCardComparison = memo(function ResultCardComparison({ ordinal, inspe
   return <ProjectMethodComparison {...props} onInspect={inspect ? opener => inspect(ordinal, opener) : undefined} />;
 });
 
-function stepReadyCard(event: KeyboardEvent<HTMLUListElement>) {
+function stepReadyCard(event: KeyboardEvent<HTMLUListElement>, onHold?: (card: HTMLElement) => void) {
   if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey
     || event.nativeEvent.isComposing || !(event.target instanceof Element)
     || event.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]')) return;
   const key = event.key.toLowerCase();
-  if (key !== 'j' && key !== 'k') return;
-  const card = event.target.closest('[data-project-method-result]');
+  if (key !== 'j' && key !== 'k' && !(key === 'h' && onHold)) return;
+  const card = event.target.closest<HTMLElement>('[data-project-method-result]');
   if (card?.parentElement !== event.currentTarget) return;
+  if (key === 'h') {
+    event.preventDefault();
+    event.stopPropagation();
+    onHold?.(card);
+    return;
+  }
   const next = key === 'j' ? card.nextElementSibling : card.previousElementSibling;
   if (!(next instanceof HTMLElement)) return;
   event.preventDefault();
@@ -697,6 +704,29 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     }
   }, [actions, busy, checkCapacity, profile, refreshHeadroom, rows, terminal, undoneCheckCurrent]);
 
+  // A single Keep parks focus on the status line. When it settles, focus returns to the grid so J/K keep working.
+  const keepFocus = useRef<{ readonly refId: string; readonly order: readonly string[]; kept: boolean } | null>(null);
+  const keepSettled = activity === null;
+  useEffect(() => {
+    const plan = keepFocus.current;
+    if (!keepSettled || !plan) return;
+    keepFocus.current = null;
+    const status = reviewKeepStatus.current;
+    if (!status || status.ownerDocument.activeElement !== status) return;
+    const ready = new Map(Array.from(reviewBody.current?.querySelectorAll<HTMLElement>('[data-project-method-result][data-project-method-result-state="changed"]') ?? [],
+      card => [card.dataset.projectMethodResult, card]));
+    const same = ready.get(plan.refId);
+    if (same) {
+      // The Keep failed and the card is still Ready: its message says why.
+      (same.querySelector<HTMLElement>('[data-project-method-card-message]') ?? same).focus({ preventScroll: true });
+      same.scrollIntoView?.({ block: 'nearest' });
+      return;
+    }
+    if (!plan.kept) return;
+    const index = plan.order.indexOf(plan.refId);
+    const next = [...plan.order.slice(index + 1), ...plan.order.slice(0, index).reverse()].map(refId => ready.get(refId)).find(Boolean);
+    if (next) focusProjectMethodResultCard(next);
+  }, [keepSettled]);
   const focusReviewStatus = (owner: HTMLButtonElement) => {
     if (owner.ownerDocument.activeElement !== owner || !reviewKeepStatus.current) return false;
     reviewKeepStatus.current.focus();
@@ -705,8 +735,13 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const keep = async (ordinals: readonly number[], mode: ProjectMethodKeepSelection, owner: HTMLButtonElement) => {
     if (!actions || busy || reviewMutationInProgress.current || !ordinals.length) return;
     setOperationPins(new Set(ordinals));
+    const ownerCard = owner.closest<HTMLElement>('[data-project-method-result][data-project-method-result-state="changed"]');
     const ownedFocus = focusReviewStatus(owner);
     focusKeepStop.current = ownedFocus && ordinals.length > 1;
+    keepFocus.current = ownedFocus && ordinals.length === 1 && mode === 'card' && ownerCard?.dataset.projectMethodResult ? {
+      refId: ownerCard.dataset.projectMethodResult, kept: false,
+      order: Array.from(ownerCard.parentElement?.children ?? [], card => (card as HTMLElement).dataset?.projectMethodResult ?? ''),
+    } : null;
     const controller = new AbortController();
     keepAbort.current = controller;
     reviewMutationInProgress.current = true;
@@ -740,6 +775,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         ? await measureProjectMethodTiming('review.bulk-keep', () => withBulkProjectMethodKeepPorts(actions,
           ports => keepProjectMethodResults(jobId, ordinals, { ...ports, reviewRasters: rasters, onStorageRefusal }, onResult, mode, controller.signal, onProgress), () => warmKeep.current?.take()))
         : await keepProjectMethodResults(jobId, ordinals, { ...projectMethodKeepPorts(actions), reviewRasters: rasters, onStorageRefusal }, onResult, mode, controller.signal, onProgress);
+      if (keepFocus.current) keepFocus.current.kept = outcomes[0] === 'kept' || outcomes[0] === 'already-kept';
       const singleFullSizeFailure = ordinals.length === 1 && outcomes[0] === 'full-size-check-failed';
       if (ordinals.length > 1 || singleFullSizeFailure) {
         summary = {
@@ -1234,12 +1270,17 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const runStatus = pendingRunStatus ?? (showPaused ? CONTROL_COPY.pausedProgress(pausedCompleted, total, total - pausedCompleted)
     : terminal ? stopped ? COPY.runStopped(done, total, leftToProcess) : null
     : total ? COPY.preparing(done, total) : COPY.starting);
+  const holdReadyCard = (card: HTMLElement) => {
+    // H mirrors the card's own Hold button, which exists only on a Ready card of a finished run.
+    const row = rows.find(candidate => candidate.documentRefId === card.dataset.projectMethodResult);
+    if (row?.state === 'changed' && terminal && !busy) toggleHold(row.ordinal);
+  };
   const renderPreparedSection = (section: typeof sections[number]) => {
     const sectionRows = shownPrepared.filter(row => row.state === section.state);
     if (!sectionRows.length) return null;
     const sectionView = sectionComparisonViews[section.state];
     const showLogoChoice = sectionRows.some(row => row.markAction === 'replaced' || (previews.get(row.ordinal)?.key === comparisonKey(row) && previews.get(row.ordinal)?.pixels?.logo));
-    return <section aria-labelledby={section.id} className="grid gap-2" key={section.state}>
+    return <section aria-labelledby={section.id} aria-describedby={section.state === 'changed' ? 'method-review-ready-keys' : undefined} className="grid gap-2" key={section.state}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h4 className="scroll-mt-16 text-[13px] font-semibold text-primary" id={section.id} ref={initialSection === 'ready' && section === firstResultSection ? setSectionTarget : undefined} tabIndex={-1}>
           {section.heading(sectionRows.length)}
@@ -1251,7 +1292,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
           }))}
           type="button">{COPY.sectionLogoDetail}</button> : null}
       </div>
-      <ul className="grid items-start gap-3 md:grid-cols-2 lg:grid-cols-3" onKeyDown={section.state === 'changed' && activeInspectorOrdinal === null ? stepReadyCard : undefined}>
+      {section.state === 'changed' ? <p className="text-[11px] text-secondary" id="method-review-ready-keys">{KEYS_COPY.readyKeys}</p> : null}
+      <ul className="grid items-start gap-3 md:grid-cols-2 lg:grid-cols-3" onKeyDown={section.state === 'changed' && activeInspectorOrdinal === null ? event => stepReadyCard(event, holdReadyCard) : undefined}>
         {sectionRows.map(row => {
           const title = refs.get(row.documentRefId)?.title ?? row.documentRefId;
           const refusal = refusals.get(row.ordinal);
@@ -1318,7 +1360,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
                   {quotaDetail ? <button className={BUTTON} disabled={busy} onClick={openProjectsForStorage} type="button">{OPEN_PROJECTS_FOR_STORAGE}</button> : null}
                 </div>
                 {redone && <p className="text-[12px] text-secondary" role="status">{COPY.redoneCanKeep}</p>}
-                {message && message !== COPY.kept && message !== COPY.undone && <p className="text-[12px] text-secondary" role="status">
+                {message && message !== COPY.kept && message !== COPY.undone && <p className="focus-ring rounded text-[12px] text-secondary" data-project-method-card-message="true" role="status" tabIndex={-1}>
                   {quotaDetail ?? message}
                 </p>}
                 {editorConflict ? <p className="text-[12px] text-secondary">{COPY.editorConflictNext}</p> : null}
