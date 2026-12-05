@@ -706,7 +706,7 @@ describe('famwindow', () => {
     const onOrderChange = vi.fn();
     const onToggleCheckPhoto = vi.fn();
     const commits: number[] = [];
-    const view = (currentPhotos = photos, projectId = "proj") => <div data-project-detail="true">
+    const view = (currentPhotos = photos, projectId = 'proj') => <div data-project-detail="true">
       <Profiler id="window" onRender={() => commits.push(document.querySelectorAll('[data-product-family-tile]').length)}>
         <ProjectProductFamiliesGrid projectId={projectId} photos={currentPhotos} selectedIds={new Set()} selectionMode={false}
           tileSize={{ width: 168, height: 140 }} square={false} working={false} methodsRefusal={null}
