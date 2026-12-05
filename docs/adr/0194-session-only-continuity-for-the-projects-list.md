@@ -1,4 +1,4 @@
-# ADR draft (pmhublist) — Session-Only Continuity For The Projects List
+# ADR 0194 — Session-only continuity for the Projects list
 
 Status — Draft. Decided in lane cx/pmhublist under the owner's delegation; the integrator numbers it.
 

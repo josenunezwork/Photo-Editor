@@ -1,4 +1,4 @@
-# Draft: a detected recurring logo is removed by default on a new Look
+# ADR 0195 — A detected recurring logo is removed by default on a new Look
 
 Status: draft (pmlogo lane). Precedent: ADR 0191 (default output changes are recorded with the change).
 

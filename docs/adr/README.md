@@ -199,3 +199,6 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0190 | [Remove Recurring Catalogue Margin Captions by Default](0190-catalogue-recurring-margin-captions.md) |
 | 0191 | [Method Removes Corner Vendor Logos on the Catalogue Release Route](0191-catalogue-method-removes-corner-logos.md) |
 | 0192 | [CSV Image Position Controls SKU Export Names](0192-csv-image-position-controls-sku-export-names.md) |
+| 0193 | [A held photo is reported as held, not as ready to keep](0193-a-held-photo-is-reported-as-held.md) |
+| 0194 | [Session-only continuity for the Projects list](0194-session-only-continuity-for-the-projects-list.md) |
+| 0195 | [A detected recurring logo is removed by default on a new Look](0195-detected-recurring-logo-removed-by-default.md) |

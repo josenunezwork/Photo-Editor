@@ -5,7 +5,7 @@ import type { ProjectSortOrder } from '@/ui/projects/browserModel';
  * Where the person was in the Projects list, kept for this tab's module lifetime only so a visit
  * to another hub section returns to the same sort, colours and place. Nothing here is written to
  * browser storage: a reload starts again at Updated, every colour, the top (see
- * `docs/adr/draft-pmhublist.md`).
+ * `docs/adr/0194-session-only-continuity-for-the-projects-list.md`).
  */
 export interface ProjectHubBrowseState {
   readonly sortOrder: ProjectSortOrder;

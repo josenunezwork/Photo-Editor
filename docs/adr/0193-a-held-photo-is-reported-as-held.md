@@ -1,4 +1,4 @@
-# Draft (pmheld): a held photo is reported as held, not as ready to keep
+# ADR 0193 — A held photo is reported as held, not as ready to keep
 
 - Status: Draft
 - Date: 2026-12-05
