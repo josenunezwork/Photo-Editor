@@ -44,6 +44,8 @@ import { GENERAL_IMAGE_LAYER_PROGRAM_LIMITS, parseMatteExpr, type GeneralImageLa
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY } from './layerProgramCopy';
 import { normalizeMatteExpr, projectWriteScope, resolveGroundedMark } from './matteExpr';
 import { MARK_COLLAR_RUNG } from './markCollarRepair';
+import { settleMarkResidue } from './markResidue';
+import { measureOverlayHalo } from './overlayHalo';
 
 import { NORM_RECT_GRID, normRectToPixelRect, pixelRectToNormRect, REFRAME_LAYER_ID } from './measuredVerification';
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -1283,6 +1285,8 @@ export interface SurgicalLayerResult {
   readonly paid?: PaidSurgicalLayerScope;
   readonly hardwareInventory?: HardwareInventoryAudit;
   readonly throughInkRecoveredPixels?: number;
+  /** Measured leftover mark ink (pixels) before and after the one local residue fill. */
+  readonly markResidue?: Readonly<{ before: number; after: number }>;
 }
 
 interface PaidSurgicalLayerScope {
@@ -1377,8 +1381,12 @@ function prepareRemovalWitnessContext(
   }
   if (!allowed.some(Boolean)) return null;
   const sigmaFlat = computePhotoPhysicsProfile(source).sigmaFlat ?? 0;
-  const sourceExclusion = buildDamageSourceExclusion(source, crop, markCore, allowed, sigmaFlat);
-  return { layer, patch, workingSource, raster, native, roi, size, shape, source, crop, allowed, markCore, sigmaFlat, sourceExclusion };
+  // Overlay lettering's measured outline ring and drop shadow are mark, not photographed detail.
+  const halo = explicitMarkRemoval ? measureOverlayHalo(source, markCore, allowed) : null;
+  const witnessCore = halo ? markCore.map((value, p) => value || halo.halo[p] ? 255 : 0) : markCore;
+  const sourceExclusion = buildDamageSourceExclusion(source, crop, witnessCore, allowed, sigmaFlat);
+  return { layer, patch, workingSource, raster, native, roi, size, shape, source, crop, allowed, markCore: witnessCore,
+    inkCore: markCore, explicitMarkRemoval, sigmaFlat, sourceExclusion };
 }
 
 /** A terminal removal can carry a source-bound repair as one more retained patch in the same Keep. */
@@ -1393,7 +1401,16 @@ export async function repairLayerProgramDraft(
   if (!ctx) return null;
   const { layer, patch, workingSource, raster, native, roi, size, source, crop, allowed, markCore, sourceExclusion, sigmaFlat } = ctx;
   const input = { source, draft: crop, authorizedWriteMask: allowed, markCore, sourceExclusion, sigmaFlat };
-  const repaired = repairSurgicalDamage(input);
+  const surgical = repairSurgicalDamage(input);
+  // Leftover lettering is measured, not judged: ink-chroma pixels of the grounded core get one local
+  // fill, and whatever survives it becomes a gating finding a "clean" review cannot overrule.
+  const residue = ctx.explicitMarkRemoval ? settleMarkResidue(source, surgical.raster, ctx.inkCore, allowed) : null;
+  const repaired = residue ? {
+    ...surgical,
+    triggered: surgical.triggered + 1,
+    raster: { width: crop.width, height: crop.height, data: residue.raster.data },
+    repairedMask: surgical.repairedMask.map((value, p) => value || residue.written[p] ? 255 : 0),
+  } : surgical;
   if (!repaired.triggered) return null;
   const paid = repaired.paidRepair ? {
     roi, sourceSize: size, workingRoi: patch.roi, workingSource,
@@ -1401,7 +1418,8 @@ export async function repairLayerProgramDraft(
   } : undefined;
   const finding = repaired.remaining[0];
   const remainingMask = !native && finding
-    ? surgicalWriteMask(finding.defectSubMask, allowed, roi.width, roi.height) : null;
+    ? surgicalWriteMask(finding.defectSubMask, allowed, roi.width, roi.height)
+    : !native && residue?.remaining ? residue.remaining.map((value, p) => value && allowed[p] === 255 ? 255 : 0) : null;
   const bounds = remainingMask && damageBounds(remainingMask, roi);
   const remaining = remainingMask && bounds ? { roi, alpha: remainingMask, box: pixelRectToNormRect(bounds, raster.width, raster.height) } : null;
   const result = {
@@ -1409,6 +1427,7 @@ export async function repairLayerProgramDraft(
     ...(paid ? { paid } : {}),
     ...(repaired.hardwareInventory ? { hardwareInventory: repaired.hardwareInventory } : {}),
     ...(repaired.throughInkRecoveredPixels ? { throughInkRecoveredPixels: repaired.throughInkRecoveredPixels } : {}),
+    ...(residue ? { markResidue: { before: residue.before, after: residue.after } } : {}),
   };
   let next = execution;
   if (repaired.raster !== crop) {

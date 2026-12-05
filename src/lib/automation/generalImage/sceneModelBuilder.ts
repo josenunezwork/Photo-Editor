@@ -37,6 +37,7 @@ import { groundNativeChromaticMark, nativeMarkMaskInRoi } from './nativeMarkGrou
 import { detectNeutralOverlayStrokes, explicitAchromaticCaption, isNeutralOverlayQuery, measureNeutralOverlay,
   nativeOverlayCropAllowed, remeasureNativeOverlay, type AchromaticCaptionColour } from './neutralOverlayGrounding';
 import { inferRequestedTextBadgeColour, overlayStrokeFootprint } from './overlayStrokeFootprint';
+import { groundMarkStrokeWithInkCoverage } from './overlayInkCoverage';
 import { decodeGeneralImagePixels, renderGeneralImagePreviewFromBytes } from './pixels';
 import {
   SCENE_MODEL_GRID,
@@ -1499,7 +1500,8 @@ class SceneModelImpl implements SceneModel {
 
       case 'mark-stroke': {
         const box = normalizedBoxToPixelBox(query.near, this.workingSize);
-        const extracted = extractSurroundContrastMarkMask(this.source, box);
+        // Same-ink completion adds missed stroke holes and backdrop fragments only when measured.
+        const extracted = groundMarkStrokeWithInkCoverage(this.source, box);
         if (!extracted) {
           return Object.freeze({ status: 'missing', reason: 'No mark or stroke foreground was detected near the seed.' });
         }

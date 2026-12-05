@@ -1204,3 +1204,47 @@ describe('detector-scoped image service fallback', () => {
     expect(ungrounded.outcome).toBe('not-applicable');
   });
 });
+
+describe('measured mark residue after a removal', () => {
+  function residueDraft(leftover: boolean) {
+    const fixture = removalDraft();
+    const { size, pixel, source, draft, core } = fixture;
+    // Replace the base fixture's one-pixel mark with a word-sized one.
+    for (let p = 0; p < core.length; p++) if (core[p]) source.data.set([130, 130, 130, 255], p * 4);
+    core.fill(0);
+    for (let y = 16; y < 28; y++) for (let x = 20; x < 40; x++) {
+      core[pixel(x, y)] = 255;
+      source.data.set([214, 32, 36, 255], pixel(x, y) * 4);
+      // The fill cleaned the left of the word; the right fragment was never written.
+      draft.data.set(leftover && x >= 32 ? [214, 32, 36, 255] : [130, 130, 130, 255], pixel(x, y) * 4);
+    }
+    for (let y = 18; y < 25; y++) for (let x = 38; x < 45; x++) {
+      if (!core[pixel(x, y)] && fixture.mask[pixel(x, y)]) draft.data.set([130, 130, 130, 255], pixel(x, y) * 4);
+    }
+    return { ...fixture, size };
+  }
+  const redPixels = (raster: Raster) => {
+    let n = 0;
+    for (let o = 0; o < raster.data.length; o += 4) if (raster.data[o]! - Math.max(raster.data[o + 1]!, raster.data[o + 2]!) > 50) n++;
+    return n;
+  };
+
+  it('fills leftover ink once on the working grid and keeps bytes outside the write scope', async () => {
+    const fixture = residueDraft(true);
+    const { execution, atlas } = await retainedRemovalDraft(fixture, false);
+    expect(redPixels(execution.raster)).toBe(8 * 12);
+    const result = await repairLayerProgramDraft(fixture.program, execution, atlas, [{ alpha: fixture.mask, size: fixture.size }]);
+    // The protected pixel at (39, 20) is outside the write scope: it is neither counted nor written.
+    expect(result?.markResidue).toEqual({ before: 8 * 12 - 1, after: 0 });
+    expect(result?.remaining).toBeNull();
+    expect(redPixels(result!.execution.raster)).toBe(1);
+    expect(outsideMaxDelta(execution.raster, result!.execution.raster, fixture.mask)).toBe(0);
+  });
+
+  it('stays silent when the fill left no ink', async () => {
+    const fixture = residueDraft(false);
+    const { execution, atlas } = await retainedRemovalDraft(fixture, false);
+    const result = await repairLayerProgramDraft(fixture.program, execution, atlas, [{ alpha: fixture.mask, size: fixture.size }]);
+    expect(result?.markResidue).toBeUndefined();
+  });
+});

@@ -3581,6 +3581,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                 ...(margins?.observedMargins ? [`Subject margins in the review raster (left, top, right, bottom): ${Object.values(margins.observedMargins).join(', ')} px.`] : []),
                 ...(tiltDegrees === null ? [] : [`Residual vertical tilt: ${tiltDegrees.toFixed(2)} degrees.`]),
                 ...effectEntries.map(([layerId, effect]) => `[${layerId}] ${effect.changedPixels}/${effect.mattePixels} matte pixels changed at the measured threshold, mean delta ${effect.meanDelta.toFixed(2)}/255.`),
+                ...(surgery?.markResidue ? [`[${surgery.layerId}] Measured leftover mark ink: ${surgery.markResidue.before} px before a local touch-up, ${surgery.markResidue.after} px after.`] : []),
               ];
               reviewVerdict = await review(
                 Object.freeze({ before: workingSource, after: execution.raster, maxEdge: 1024, ...(activeProgram.reframe === null ? { aligned: true as const } : {}), measurements }),
