@@ -34,6 +34,7 @@ const MAX_SHADOW_SAMPLES = 30_000;
 /** Anti-aliased ink edge: every glyph darkens or lightens its first pixels, shadow or not. */
 const FRINGE_PX = 2;
 const REFERENCE_WINDOW = 6;
+const MAX_SHADOW_DARKENING = 0.5;
 
 /** Two passes of a separable box blur of a 0/1 mask, as floats in 0..1. */
 function boxBlur(mask: Uint8Array, width: number, height: number, r: number): Float32Array {
@@ -212,9 +213,11 @@ export function measureOverlayHalo(
   for (let seen = 0; medianStep < 255 && (seen += stepHistogram[medianStep]!) < steps / 2;) medianStep++;
   const noise = Math.max(6, 2.5 * medianStep);
 
-  // Shadow: a darker, offset and possibly blurred copy of the glyphs. Fit darkening ~ k * blur_r(glyph)
-  // shifted by (dx, dy) over the surround inside the reference band; keep the fit explaining the most.
+  // Shadow: a darker, offset and possibly blurred copy of the glyphs. A shadow multiplies the ground,
+  // so fit relative darkening ~ k * blur_r(glyph) shifted by (dx, dy) over the surround inside the
+  // reference band; keep the fit explaining the most.
   const fade = noise / 2;
+  const ground = (i: number) => Math.max(24, refMin[i]!);
   const samples: number[] = [];
   for (let i = 0; i < size; i++) {
     if (core[i] || distance[i]! < 1 || distance[i]! >= SURROUND_FROM || Number.isNaN(reference[i]!)) continue;
@@ -234,7 +237,7 @@ export function measureOverlayHalo(
           if (x < 0 || x >= width || y < 0 || y >= height) continue;
           const c = copy[y * width + x]!;
           if (!c) continue;
-          cross -= darker[i]! * c;
+          cross -= darker[i]! / ground(i) * c;
           energy += c * c;
         }
         if (cross <= 0 || energy <= 0) continue;
@@ -243,9 +246,13 @@ export function measureOverlayHalo(
       }
     }
   }
-  // A real shadow darkens its copy's core by more than the noise.
-  const shadowOffset = best && best.k > noise ? { dx: best.dx, dy: best.dy } : null;
+  // A real shadow darkens its copy's core by more than the noise on the typical surround.
+  let groundSum = 0;
+  for (let s = 0; s < samples.length; s += sampleStride) groundSum += ground(samples[s]!);
+  const typicalGround = samples.length ? groundSum / Math.ceil(samples.length / sampleStride) : 0;
+  const shadowOffset = best && best.k * typicalGround > noise ? { dx: best.dx, dy: best.dy } : null;
   let shadowFootprint: Uint8Array | null = null;
+  const predicted = new Float32Array(size);
   if (best && shadowOffset) {
     shadowFootprint = new Uint8Array(size);
     for (let y = 0; y < height; y++) {
@@ -253,7 +260,12 @@ export function measureOverlayHalo(
       if (sy < 0 || sy >= height) continue;
       for (let x = 0; x < width; x++) {
         const sx = x - best.dx;
-        if (sx >= 0 && sx < width && best.k * best.copy[sy * width + sx]! > fade) shadowFootprint[y * width + x] = 1;
+        if (sx < 0 || sx >= width) continue;
+        const i = y * width + x;
+        if (Number.isNaN(refMin[i]!)) continue;
+        const darkening = best.k * best.copy[sy * width + sx]! * ground(i);
+        predicted[i] = darkening;
+        if (darkening > fade) shadowFootprint[i] = 1;
       }
     }
   }
@@ -287,9 +299,41 @@ export function measureOverlayHalo(
   let haloPixels = 0;
   for (let i = 0; i < size; i++) {
     if (core[i] || allowed[i] !== 255 || Number.isNaN(reference[i]!)) continue;
-    const ring = ringWidth > 0 && distance[i]! <= ringWidth && Math.abs(ringDeviation[i]!) > (distance[i]! === 1 ? noise : fade);
-    const shadow = shadowFootprint?.[i] === 1 && darker[i]! < -fade;
+    // Product beside the lettering (a black cabinet edge next to a letter on white) deviates far more
+    // than the measured ring or shadow does there; it stays out.
+    const d = distance[i]!;
+    const deviation = Math.abs(ringDeviation[i]!);
+    const ring = ringWidth > 0 && d <= ringWidth && deviation > (d === 1 ? noise : fade)
+      && deviation <= 3 * ringStep[d]! / counts[d]! + noise;
+    // Overlay shadows are translucent: hardware darker than half its ground (a lock under the letters) is not shadow.
+    const shadow = shadowFootprint?.[i] === 1 && darker[i]! < -fade
+      && -darker[i]! <= Math.min(2 * best!.k * ground(i) + noise, MAX_SHADOW_DARKENING * ground(i));
     if (ring || shadow) { halo[i] = 255; haloPixels++; }
+  }
+  // Product structure (a door seam, a lock) continues past the halo; a ring or shadow does not. Halo
+  // pixels connected to a deviating non-halo pixel outside the core belong to that structure.
+  const zone = shadowFootprint ? chamferDistance(shadowFootprint, width, height, 2) : null;
+  const queue2: number[] = [];
+  for (let i = 0; i < size; i++) {
+    if (halo[i] || core[i] || Number.isNaN(reference[i]!) || distance[i]! <= ringWidth + 2 || (zone && zone[i]! <= 2)) continue;
+    if (darker[i]! < -2 * noise || lighter[i]! > 2 * noise) queue2.push(i);
+  }
+  for (let head = 0; head < queue2.length; head++) {
+    const i = queue2[head]!;
+    const x = i % width, y = (i - x) / width;
+    for (let dy = -1; dy <= 1; dy++) {
+      const ny = y + dy;
+      if (ny < 0 || ny >= height) continue;
+      for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx;
+        if (nx < 0 || nx >= width) continue;
+        const j = ny * width + nx;
+        if (!halo[j]) continue;
+        halo[j] = 0;
+        haloPixels--;
+        queue2.push(j);
+      }
+    }
   }
   if (!haloPixels) return null;
   if (counters) counters.measured++;

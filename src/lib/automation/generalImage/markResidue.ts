@@ -16,6 +16,7 @@ export const MARK_RESIDUE_COUNTERS: MarkResidueCounters = { reached: 0, chromati
 
 const MIN_CORE_PIXELS = 200;
 const MIN_INK_CHROMA = 40;
+const SATURATED = 30;
 /** Below this many residual pixels the leftover is anti-aliasing, not a visible fragment. */
 export const MIN_RESIDUE_PIXELS = 24;
 const FILL_ITERATIONS = 400;
@@ -28,9 +29,13 @@ const chroma = (data: ResidueRaster['data'], o: number): [number, number] => {
 /** The mark's ink chroma, or null unless the core is chromatic lettering. */
 export function measureInkChroma(source: ResidueRaster, core: Uint8Array): [number, number] | null {
   const cr: number[] = [], cb: number[] = [];
+  // Only the core's chromatic pixels sample the ink; a detector can sweep neutral structure into a core.
+  const d = source.data;
   for (let p = 0; p < core.length; p++) {
     if (!core[p]) continue;
-    const [r, b] = chroma(source.data, p * 4);
+    const o = p * 4;
+    if (Math.max(d[o]!, d[o + 1]!, d[o + 2]!) - Math.min(d[o]!, d[o + 1]!, d[o + 2]!) < SATURATED) continue;
+    const [r, b] = chroma(d, o);
     cr.push(r); cb.push(b);
   }
   if (cr.length < MIN_CORE_PIXELS) return null;
