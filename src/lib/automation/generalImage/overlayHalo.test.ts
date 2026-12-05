@@ -23,7 +23,7 @@ function dilate(mask: Uint8Array, r: number): Uint8Array {
 }
 
 /** Red lettering with a light outline and a (4,4) drop shadow over a grey panel and a dark cavity. */
-function scene({ outline = true, shadow = true, ink = [220, 40, 40] as const } = {}): Scene {
+function scene({ outline = true, shadow = true, ink = [220, 40, 40] as readonly number[] } = {}): Scene {
   const core = new Uint8Array(W * H);
   // Five thick glyph strokes straddling the grey/dark boundary at x = 110.
   rect(core, 30, 30, 42, 80); rect(core, 30, 30, 70, 40); rect(core, 85, 30, 97, 80);
