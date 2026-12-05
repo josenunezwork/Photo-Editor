@@ -172,7 +172,9 @@ describe('ProjectBatchExportReviewDialog', () => {
           lookStates, lookStatus,
         }),
       }));
-      expect(readRememberedBatchExportSettings()).toEqual(DEFAULT_BATCH_EXPORT_SETTINGS);
+      // The audit choice is remembered with naming and the list; size and format are not.
+      expect(readRememberedBatchExportSettings())
+        .toEqual({ ...DEFAULT_BATCH_EXPORT_SETTINGS, includeExportAuditCsv: true });
     },
   );
 
@@ -1368,5 +1370,60 @@ describe('ProjectBatchExportReviewDialog', () => {
       names: names.slice(0, 1),
       settings: expect.objectContaining({ sourceChoice: 'edited' }),
     }));
+  });
+  describe('what the export says it remembers and leaves out', () => {
+    const photo = (id: string): LibraryDocumentRef => ({ ...docs[0]!, id, title: `${id}.png` });
+    const six = ['k1', 'k2', 'k3', 'n1', 'n2', 'n3'].map(photo);
+    const states = new Map<string, 'kept' | 'needs-check' | 'ready'>([
+      ['k1', 'kept'], ['k2', 'kept'], ['k3', 'kept'], ['n1', 'needs-check'], ['n2', 'needs-check'], ['n3', 'needs-check'],
+    ]);
+    const shell = { onCancel: vi.fn(), onConfirm: vi.fn(), open: true, projectName: 'Catalogue' } as const;
+
+    it('says only naming and the list are remembered for a Look export, and keeps ordinary text', () => {
+      const { unmount } = render(<ProjectBatchExportReviewDialog {...reviewScope} {...shell} documents={docs}
+        lookName="White Catalogue" />, { wrapper: TooltipPrimitive.Provider });
+      expect(screen.getByText(COPY.lookDescription)).toBeTruthy();
+      expect(screen.queryByText(COPY.description)).toBeNull();
+      unmount();
+      render(<ProjectBatchExportReviewDialog {...reviewScope} {...shell} documents={docs} />,
+        { wrapper: TooltipPrimitive.Provider });
+      expect(screen.getByText(COPY.description)).toBeTruthy();
+      expect(COPY.description).toBe('Review the export settings. Your choices are remembered on this device.');
+    });
+
+    it('names the photos a kept-only export leaves out instead of "0 still need a check"', async () => {
+      const onConfirm = vi.fn();
+      render(<ProjectBatchExportReviewDialog {...reviewScope} {...shell} onConfirm={onConfirm} documents={six}
+        keptOnly lookStates={states} lookStatus="ready" />, { wrapper: TooltipPrimitive.Provider });
+      const text = document.body.textContent ?? '';
+      expect(text).toContain(COPY.keptLeftOut(3, 3, 0));
+      expect(text).not.toContain('0 still need a check');
+      await userEvent.setup().click(screen.getByRole('button', { name: COPY.zip(3) }));
+      expect(onConfirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        documents: six.slice(0, 3), keptOnly: true,
+      }));
+    });
+
+    it('counts ready-but-not-kept photos separately and reads the project universe for a Look', () => {
+      const ready = new Map(states);
+      ready.set('n3', 'ready');
+      render(<ProjectBatchExportReviewDialog {...reviewScope} {...shell} documents={six.slice(0, 3)}
+        namingUniverse={six} lookName="White Catalogue" lookStates={ready} lookStatus="ready" />,
+      { wrapper: TooltipPrimitive.Provider });
+      expect(document.body.textContent).toContain(COPY.keptLeftOut(3, 2, 1));
+    });
+
+    it('keeps the old line when nothing is left out', () => {
+      render(<ProjectBatchExportReviewDialog {...reviewScope} {...shell} documents={six.slice(0, 3)}
+        keptOnly lookStates={states} lookStatus="ready" />, { wrapper: TooltipPrimitive.Provider });
+      expect(document.body.textContent).not.toContain('still need a check and');
+    });
+
+    it('keeps the loading copy while the look status loads', () => {
+      render(<ProjectBatchExportReviewDialog {...reviewScope} {...shell} documents={six}
+        scopeOptions={[{ id: 'all', documents: six }, { id: 'edited-kept', documents: six.slice(0, 3) }]}
+        lookStates={states} lookStatus="loading" />, { wrapper: TooltipPrimitive.Provider });
+      expect(document.body.textContent).toContain(COPY.lookStatus.loading);
+    });
   });
 });

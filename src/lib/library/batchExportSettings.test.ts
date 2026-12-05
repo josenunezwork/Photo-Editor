@@ -54,15 +54,15 @@ describe('export audit settings', () => {
     expect(readRememberedBatchExportSettings(storage).includeExportAuditCsv).toBeUndefined();
   });
 
-  it('round trips a separate opt-in without carrying it into Look defaults', () => {
+  it('round trips the audit opt-in and carries it through a Look export', () => {
     const storage = memoryStorage();
     const draft = { ...DEFAULT_BATCH_EXPORT_SETTINGS, includeExportAuditCsv: true };
     writeRememberedBatchExportSettings(draft, storage);
     expect(readRememberedBatchExportSettings(storage)).toEqual(draft);
     expect(normalizeBatchExportSettings(draft)).toEqual(draft);
-    expect(lookBatchExportSettings(false, draft).includeExportAuditCsv).toBeUndefined();
-    expect(rememberLookExportChoices(draft, DEFAULT_BATCH_EXPORT_SETTINGS)).toEqual(DEFAULT_BATCH_EXPORT_SETTINGS);
-    expect(rememberLookExportChoices(DEFAULT_BATCH_EXPORT_SETTINGS, draft)).toEqual(draft);
+    expect(lookBatchExportSettings(false, draft).includeExportAuditCsv).toBe(true);
+    expect(rememberLookExportChoices(draft, DEFAULT_BATCH_EXPORT_SETTINGS)).toEqual(draft);
+    expect(rememberLookExportChoices(DEFAULT_BATCH_EXPORT_SETTINGS, draft)).toEqual(DEFAULT_BATCH_EXPORT_SETTINGS);
     writeRememberedBatchExportSettings({ ...draft, includeExportAuditCsv: false }, storage);
     expect(readRememberedBatchExportSettings(storage)).toEqual(DEFAULT_BATCH_EXPORT_SETTINGS);
   });
@@ -582,10 +582,11 @@ describe('batchExportSettings', () => {
       customPrefix: ' shop ',
       customSuffix: ' -web ',
       includeExportListCsv: true,
+      includeExportAuditCsv: true,
     });
     const result = rememberLookExportChoices(draft, previous);
     expect(Object.isFrozen(LOOK_EXPORT_CARRY_FIELDS)).toBe(true);
-    expect(LOOK_EXPORT_CARRY_FIELDS).toStrictEqual(['namingPattern', 'customPrefix', 'customSuffix', 'includeExportListCsv']);
+    expect(LOOK_EXPORT_CARRY_FIELDS).toStrictEqual(['namingPattern', 'customPrefix', 'customSuffix', 'includeExportListCsv', 'includeExportAuditCsv']);
     expect(Object.keys(result).filter(key => result[key as keyof BatchExportSettings] !== previous[key as keyof BatchExportSettings]).sort())
       .toEqual([...LOOK_EXPORT_CARRY_FIELDS].sort());
     expect(result).not.toBe(previous);
@@ -595,6 +596,7 @@ describe('batchExportSettings', () => {
       customPrefix: 'shop',
       customSuffix: '-web',
       includeExportListCsv: true,
+      includeExportAuditCsv: true,
     });
   });
 
