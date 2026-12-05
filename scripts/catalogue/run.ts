@@ -1001,7 +1001,7 @@ export async function runCatalogue(
   const sessions: CatalogueEditorSession[] = [];
   let primaryFailure = false;
   let cleanupFailure: AggregateError | null = null;
-  let outcome: Awaited<ReturnType<typeof runCatalogue>> | undefined;
+  let outcome: Manifest | undefined;
   const markGuard = createPrepareMarkGuard(planned.length);
   try {
     if (!await checkMarker()) await batchJson(root, 'catalogue.json', { schema: REVISION, assets });
@@ -1472,5 +1472,5 @@ export async function runCatalogue(
   }
   // Thrown after the finally block (not inside it): a cleanup failure surfaces only when the run itself succeeded.
   if (cleanupFailure) throw cleanupFailure;
-  return outcome as Awaited<ReturnType<typeof runCatalogue>>;
+  return outcome as Manifest;
 }

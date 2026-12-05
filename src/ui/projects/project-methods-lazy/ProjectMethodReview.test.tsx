@@ -2047,7 +2047,7 @@ it('opens only Ready rows, navigates Held Ready, and Escape leaves the parent Re
   fireEvent.keyDown(screen.getByRole('dialog', { name: INSPECT.title('Photo c') }), { key: 'j' });
   fireEvent.keyDown(screen.getByRole('dialog', { name: INSPECT.title('Photo c') }), { key: 'Escape' });
   await waitFor(() => expect(screen.queryByRole('dialog', { name: INSPECT.title('Photo c') })).toBeNull());
-  expect(screen.getByRole('dialog', { name: 'Review test' })).toBeTruthy();
+  expect(screen.getByRole('dialog', { name: 'Review Test' })).toBeTruthy();
   await waitFor(() => expect(document.activeElement).toBe(first));
   expect(parentClose).not.toHaveBeenCalled();
   expect(done).not.toHaveBeenCalled();
