@@ -71,6 +71,7 @@ import { projectMethodRepeatEditorState, projectMethodSourceHasUnsavedEdit } fro
 import { matchingProjectMethodSizeGroup, muchSmallerProjectMethodPhotos, preferModalSizeProjectMethodOptions, projectMethodDefaults, projectMethodSizeMix, projectMethodSizeSplit, projectMethodSizingFix, representativeProjectMethodSize, sameProjectMethodSize, smallerProjectMethodPhotos, withinProjectMethodSizeGroup, type ProjectMethodSizeGroup, type ProjectMethodSizingFix } from './projectMethodSizing';
 import { UNASSESSED_PROJECT_SAMPLE, type ProjectSampleSubject } from './projectMethodSampleSubject';
 import { projectMethodSubjectEvidence } from './projectMethodSamConnection';
+import { PROJECT_METHOD_EDIT_COPY as EDIT_COPY } from './projectMethodEditCopy';
 import { PROJECT_METHODS_COPY as COPY, projectMethodReasonText } from './projectMethodsCopy';
 import { PROJECT_METHOD_TEACH_STEP_COPY as TEACH_COPY } from './projectMethodTeachStepCopy';
 import { ProjectMethodProofSheetDialog } from './ProjectMethodProofSheetDialog';
@@ -1798,6 +1799,10 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                       {COPY.applyNew(newPhotoIds.length)}
                     </button> : null}
                     <button aria-describedby={titleId} className={BUTTON} onClick={() => openRun(method.methodId, latest)} type="button">{COPY.apply}</button>
+                    {savedSettings && latest.version.definition.schema === 'general-image-method-v6' ? (
+                      <button aria-describedby={titleId} className={BUTTON} onClick={() => editLookSettings(method, latest, true)}
+                        title={EDIT_COPY.editLookHelp} type="button">{EDIT_COPY.editLook}</button>
+                    ) : null}
                     {__AGENTIC_PROVIDERS__ && projectPhotoIds.length >= 6 && latest.version.definition.schema === 'general-image-method-v6' ? (
                       <button aria-describedby={titleId} className={BUTTON} disabled={Boolean(updatingStep || removingMarginMark)}
                         onClick={event => openTeachFromSaved(method, event.currentTarget)} type="button">{TEACH_COPY.teachStepAction}</button>
