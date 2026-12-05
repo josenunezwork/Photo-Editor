@@ -5,7 +5,7 @@ gia-reviewed-repair-image-input.md and gia-continuation-review.md.
 
 ## Goal and measured gap
 
-The Salsbury Warm contact repair required generated proposal pixels and their
+The manufacturer Warm contact repair required generated proposal pixels and their
 actual starting image together in isolated Python. Current `referenceCandidate`
 chooses an accepted incumbent before the last result, and `experimentAssets`
 supplies only that one generated reference. The normal harness therefore cannot
@@ -163,12 +163,12 @@ exception to that ADR.
 
 Planner guidance separately clarifies that requirements express user-requested
 outcomes/protections; model-chosen examples belong in the plan or generation
-prompt unless requested or adopted by the user. The external Salsbury experiment
+prompt unless requested or adopted by the user. The external manufacturer experiment
 had promoted creative materials into its critic goal; that is distinct from
 proof of product plan drift. This guidance changes no schema or admitted criteria
 and reinterprets no historical verdict.
 
-Salsbury external-runner success motivates the slice but does not prove execution
+The manufacturer external-runner success motivates the slice but does not prove execution
 through the editor or reusable-method qualification.
 
 ## Qualification
@@ -286,7 +286,7 @@ Retained evidence:
 `/private/tmp/gia-live-local-integration-probe-20261102/run-5dea1ad8-bf6a-4a18-9184-d22e6b092be4/trace-review/`.
 Native advisory inspection separately finds partial contact improvement and a
 remaining angular boot shadow. That is visual diagnostic evidence, not canonical
-task acceptance, reusable-method proof or Salsbury edition selection.
+task acceptance, reusable-method proof or manufacturer edition selection.
 
 ## Ordinary review capacity after a real local repair
 

@@ -40,16 +40,16 @@ All rows below were released in the archived summary and held in this run. Nativ
 | Listing | Source | Current blocking source evidence | Visible at 1:1 |
 | --- | --- | --- | --- |
 | C05 | `c05-01ce020c1039dd48.jpg` | Vendor mark and overlay | MAILBOXES, red CUSTOM stamp, grey caption |
-| 61362GY-A | `01-61362GY-A_f1.jpg` | Vendor mark | SALSBURY INDUSTRIES |
-| 61362GY-A | `20-S-61362GY-A_f3.jpg` | Vendor mark | SALSBURY INDUSTRIES |
-| 62362TN-A | `02-62362TN-A_f.jpg` | Vendor mark | SALSBURY INDUSTRIES |
-| 63362BL-A | `03-63362BL-A_f1.jpg` | Vendor mark | SALSBURY INDUSTRIES |
-| 66362GY-A | `05-66362GY-A_f.jpg` | Vendor mark | SALSBURY INDUSTRIES |
-| 51365GY-A | `07-51365GY-A_f.jpg` | Vendor mark | SALSBURY INDUSTRIES and NORTH SHOP in candidate |
-| 52365TN-A | `08-52365TN-A_f1.jpg` | Vendor mark | SALSBURY INDUSTRIES |
-| 53365BL-A | `09-53365BL-A_f1.jpg` | Vendor mark | SALSBURY INDUSTRIES |
-| 36365GRY | `90-designer-six-tier-box-3wide-36365gry_f.jpg` | Vendor mark and overlay | SALSBURY INDUSTRIES and source margin captions |
-| 71368GY | `92-vented-single-tier-3wide-71368gy-u_f.jpg` | Vendor mark | SALSBURY INDUSTRIES |
+| 61362GY-A | `01-61362GY-A_f1.jpg` | Vendor mark | the manufacturer wordmark |
+| 61362GY-A | `20-S-61362GY-A_f3.jpg` | Vendor mark | the manufacturer wordmark |
+| 62362TN-A | `02-62362TN-A_f.jpg` | Vendor mark | the manufacturer wordmark |
+| 63362BL-A | `03-63362BL-A_f1.jpg` | Vendor mark | the manufacturer wordmark |
+| 66362GY-A | `05-66362GY-A_f.jpg` | Vendor mark | the manufacturer wordmark |
+| 51365GY-A | `07-51365GY-A_f.jpg` | Vendor mark | the manufacturer wordmark and NORTH SHOP in candidate |
+| 52365TN-A | `08-52365TN-A_f1.jpg` | Vendor mark | the manufacturer wordmark |
+| 53365BL-A | `09-53365BL-A_f1.jpg` | Vendor mark | the manufacturer wordmark |
+| 36365GRY | `90-designer-six-tier-box-3wide-36365gry_f.jpg` | Vendor mark and overlay | the manufacturer wordmark and source margin captions |
+| 71368GY | `92-vented-single-tier-3wide-71368gy-u_f.jpg` | Vendor mark | the manufacturer wordmark |
 | FW-SARDINES | `little-sardines-1-pack-1.png` | Outlined caption | False hold on lettering and artwork printed on the tin |
 
 The false hold is 1 of 12 new holds and 1 of 14 previously released rows. The pre-guard control uses the `285d14489` prepare CLI and report code on the same reconstructed spec, and keeps the full 57-photo listing plan for tone decisions while rendering the three selected photos. All three JPEGs have identical SHA-256 hashes across the control and current runs. The Sardines approval change is entirely in the release verdict. The other two retain PASS and show their original packaging and one NORTH SHOP logo.

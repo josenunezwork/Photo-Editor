@@ -18,7 +18,7 @@ The earlier headless C05 run scored 0/3 and made zero paid image calls. It bypas
 
 ## Archived qualification
 
-- `~/.gimpshop-tools/paid-receipts/brushdecl/replay.json` records 24/24 existing prompt parses matching main. Dotted and trademarked phrases matched all 22 draft boxes and pixel and mask bytes. C05 and C24 declined. The unanchored Salsbury phrase drafted on 0/24. Across 88 renders the receipt records zero worse outputs, outside writes, protected-pixel changes and source mutations. The dotted route took 136 ms median and 753 ms maximum on 1000 × 1000 development photos.
+- `~/.gimpshop-tools/paid-receipts/brushdecl/replay.json` records 24/24 existing prompt parses matching main. Dotted and trademarked phrases matched all 22 draft boxes and pixel and mask bytes. C05 and C24 declined. The unanchored brand-name phrase drafted on 0/24. Across 88 renders the receipt records zero worse outputs, outside writes, protected-pixel changes and source mutations. The dotted route took 136 ms median and 753 ms maximum on 1000 × 1000 development photos.
 - `~/.gimpshop-tools/paid-receipts/brushdecl/browser.json` records Chromium at 1440 × 900 on C05. With no Engine it showed the new copy and retouch help. With an offered Engine it opened review with the mask on both the canvas and thumbnail. There were zero turns and zero external requests before Send. The browser and photo replay were carried forward against the identical product tree.
 
 ## Fresh verification

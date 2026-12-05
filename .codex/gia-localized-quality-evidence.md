@@ -8,7 +8,7 @@ contract before its readers. Root owns the documentation index and changelog.
 
 ## Motivation and boundary
 
-The read-only `/private/tmp/salsbury-redo-20261102/QA-AUDIT-BRIEF.json` calls for
+The read-only `/private/tmp/store-redo-20261102/QA-AUDIT-BRIEF.json` calls for
 individual source/result inspection, localized observations, source attribution,
 nonissues, and minimal appropriate intervention. Current source-comparison-v2
 requires useful observations but discards them when projecting canonical critique;
@@ -192,7 +192,7 @@ Evidence is retained at `/private/tmp/gia-focused-e3fc8bd7b-20261102/` and
 `/private/tmp/gia-final-artifact-evidence-20261102/`. The earlier five actual WebGL
 cases at `5eeacab656` separately establish the tested native resource behavior;
 they do not qualify initial existing-raster replacement Keep. Source-relative
-image judgments in the Salsbury campaign remain separate from these code checks.
+image judgments in the campaign remain separate from these code checks.
 
 ## Finite READY history retention
 

@@ -44,7 +44,7 @@ several distinct task families through the same engine.
 
 ## Reference evidence and its limits
 
-The owner supplied `/Users/josenunez/Downloads/07_ai_photo_editor_playbook.md`, titled
+The owner supplied `~/Downloads/07_ai_photo_editor_playbook.md`, titled
 “Logo-swap playbook: what we did, and how an AI photo editor app should do it.” It describes
 a large catalogue workflow with detection, masks, grouping, deterministic repairs,
 external candidates, review, promotion and rollback. Its delivery counts, model names,
