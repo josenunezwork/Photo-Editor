@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { expect, it, vi } from 'vitest';
-import { loadHolds, pruneHolds, setHold } from './projectMethodReviewHolds';
+import { loadHolds, pruneHolds, setHold, subscribeHolds } from './projectMethodReviewHolds';
 
 const project = { id: 'p', createdAt: 10 };
 const key = 'gimpshop.projectMethodReview.holds.v1:p:10';
@@ -144,4 +144,19 @@ it('rejects invalid storage addresses and invalid writes', () => {
   expect(setHold(project, 'job', -1, 'a', true, storage)).toBe(false);
   expect(setHold(project, 'job', 0, '', true, storage)).toBe(false);
   expect(storage.setItem).not.toHaveBeenCalled();
+});
+
+it('tells subscribers when a hold is saved or released, and not when nothing changed', () => {
+  const storage = holdStorage();
+  const listener = vi.fn();
+  const unsubscribe = subscribeHolds(listener);
+  setHold(project, 'job', 1, 'a', true, storage);
+  expect(listener).toHaveBeenCalledTimes(1);
+  setHold(project, 'job', 1, 'a', true, storage);
+  expect(listener).toHaveBeenCalledTimes(1);
+  pruneHolds(project, 'job', new Set(), storage);
+  expect(listener).toHaveBeenCalledTimes(2);
+  unsubscribe();
+  setHold(project, 'job', 1, 'a', true, storage);
+  expect(listener).toHaveBeenCalledTimes(2);
 });

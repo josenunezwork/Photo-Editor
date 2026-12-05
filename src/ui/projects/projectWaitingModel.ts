@@ -108,6 +108,9 @@ export function projectWaitingMethod(jobs: readonly AutomationJobRecord[]): Auto
   return orderedProjectWaitingMethods(jobs)[0];
 }
 
+/** Saved Holds for one run: result ordinal to the photo it was held for. */
+export type ProjectWaitingHolds = ReadonlyMap<number, string>;
+
 interface ProjectWaitingReviewSelection extends ProjectWaitingPair {
   readonly job: AutomationJobRecord | undefined;
 }
@@ -138,13 +141,14 @@ export function selectProjectWaitingReview(
   itemsByJobId: ReadonlyMap<string, readonly AutomationJobItem[]>,
   looks?: readonly ProjectLookLabel[],
   project?: Pick<LibraryProject, 'documents'>,
+  holdsByJobId?: ReadonlyMap<string, ProjectWaitingHolds>,
 ): ProjectWaitingReviewSelection {
   const ordered = orderedProjectWaitingMethods(jobs);
   const first = ordered[0];
   if (!first) return { job: undefined, waiting: null, secondaryWaiting: null };
   if (projectMethodReviewIsLive(first)) {
     const items = itemsByJobId.get(first.id) ?? [];
-    return { job: first, waiting: projectMethodWaiting(first, items, looks, project), secondaryWaiting: null };
+    return { job: first, waiting: projectMethodWaiting(first, items, looks, project, holdsByJobId?.get(first.id)), secondaryWaiting: null };
   }
   const refsById = project && new Map(project.documents.map(ref => [ref.id, ref]));
   const settledByLook = new Map<string, Set<string>>();
@@ -153,7 +157,7 @@ export function selectProjectWaitingReview(
     if (!items) return [];
     const key = reviewLookKey(job);
     const newerResults = key ? settledByLook.get(key) ?? new Set<string>() : undefined;
-    const run = readWaitingRun(job, items, looks, refsById, newerResults);
+    const run = readWaitingRun(job, items, looks, refsById, newerResults, holdsByJobId?.get(job.id));
     // Only a settled result on the live head supersedes work from a compatible earlier run.
     if (key && newerResults) {
       for (const id of run.settledPhotoIds) newerResults.add(id);
@@ -205,6 +209,7 @@ export async function resolveProjectWaitingReview(
   listItems: (jobId: string) => Promise<{ readonly items: readonly AutomationJobItem[]; readonly corruptCount: number }>,
   looks?: readonly ProjectLookLabel[],
   project?: Pick<LibraryProject, 'documents'>,
+  holdsByJobId?: ReadonlyMap<string, ProjectWaitingHolds>,
 ): Promise<ResolvedProjectWaitingReview> {
   const ordered = orderedProjectWaitingMethods(jobs);
   const ledgers = new Map<string, { readonly items: readonly AutomationJobItem[]; readonly corruptCount: number }>();
@@ -220,14 +225,14 @@ export async function resolveProjectWaitingReview(
       itemsByJobId.set(job.id, ledger.items);
     } catch (error) {
       // A failed older read cannot invalidate Ready results already selected from newer ledgers.
-      const selection = selectProjectWaitingReview(ordered, itemsByJobId, looks, project);
+      const selection = selectProjectWaitingReview(ordered, itemsByJobId, looks, project, holdsByJobId);
       if (selection.waiting?.destination.kind === 'review' && selection.waiting.destination.section === 'ready') {
         return { ...selection, ledgers };
       }
       throw error;
     }
   }
-  return { ...selectProjectWaitingReview(ordered, itemsByJobId, looks, project), ledgers };
+  return { ...selectProjectWaitingReview(ordered, itemsByJobId, looks, project, holdsByJobId), ledgers };
 }
 
 export function projectMethodWaiting(
@@ -235,9 +240,10 @@ export function projectMethodWaiting(
   items: readonly AutomationJobItem[],
   looks?: readonly ProjectLookLabel[],
   project?: Pick<LibraryProject, 'documents'>,
+  holds?: ProjectWaitingHolds,
 ): ProjectWaiting | null {
   const refsById = project && new Map(project.documents.map(ref => [ref.id, ref]));
-  return readWaitingRun(job, items, looks, refsById).waiting;
+  return readWaitingRun(job, items, looks, refsById, undefined, holds).waiting;
 }
 
 function readWaitingRun(
@@ -246,6 +252,7 @@ function readWaitingRun(
   looks: readonly ProjectLookLabel[] | undefined,
   refsById: ReadonlyMap<string, LibraryProject['documents'][number]> | undefined,
   newerResults?: ReadonlySet<string>,
+  holds?: ProjectWaitingHolds,
 ) {
   const targets = job.plan.projectMethod?.targets ?? [];
   const live = projectMethodReviewIsLive(job);
@@ -261,7 +268,7 @@ function readWaitingRun(
   const blockedByStaleLook = job.outcome?.kind === 'failed' && isStaleProjectLookOrRunError(job.outcome.error);
   const byOrdinal = new Map(items.map(item => [item.ordinal, item]));
   const checkPhotoIds: string[] = [], settledPhotoIds: string[] = [], stalePhotoIds: string[] = [];
-  let done = 0, ready = 0, unfinished = 0;
+  let done = 0, ready = 0, held = 0, unfinished = 0;
   for (const [ordinal, target] of targets.entries()) {
     const item = byOrdinal.get(ordinal);
     const ref = live ? undefined : refsById?.get(target.documentRefId);
@@ -301,7 +308,11 @@ function readWaitingRun(
     }
     if (newerResults?.has(target.documentRefId)) continue;
     if (!settled) unfinished++;
-    if (state === 'changed') ready++;
+    // A Hold belongs to the photo it was saved for, as in Review; a held draft is neither ready nor a check.
+    if (state === 'changed') {
+      if (holds?.get(ordinal) === target.documentRefId) held++;
+      else ready++;
+    }
     else if (state !== 'kept' && state !== 'undone' && !staleLook
       && (settled || job.status === 'succeeded')) checkPhotoIds.push(target.documentRefId);
   }
@@ -314,6 +325,7 @@ function readWaitingRun(
   const paused = projectMethodReviewPaused(job);
   const pendingNote = (stopped || paused) && unfinished > 0 ? { leftToProcess: unfinished } : {};
   if (ready) return result({ ...review('ready', COPY.ready(ready)), compactLabel: COPY.cardReady(ready), ...pendingNote });
+  if (held) return result({ ...review('ready', COPY.held(held)), ...pendingNote });
   if (stopped) return result({ ...review('stopped', COPY.stopped(done, targets.length)), ...pendingNote });
   const checkCount = checkPhotoIds.length + stalePhotoIds.length;
   if (checkCount) return result({ ...review('checks', COPY.checks(checkCount)), ...pendingNote });

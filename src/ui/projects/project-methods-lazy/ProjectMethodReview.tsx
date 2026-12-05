@@ -59,7 +59,7 @@ import { splitNeedCheckDecisions, type ProjectMethodNeedCheckGroup } from './pro
 import { useLibraryStore } from '@/state/libraryStore';
 import { ProjectMethodUndoAllDialog, type ProjectMethodUndoAllPhase } from './ProjectMethodUndoAll';
 import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
-import { loadHolds, pruneHolds, setHold } from './projectMethodReviewHolds';
+import { loadHolds, pruneHolds, setHold } from '../projectMethodReviewHolds';
 import { PROJECT_METHOD_RUN_CONTROL_COPY as CONTROL_COPY } from './projectMethodRunControlCopy';
 import { useProjectMethodRunControls } from './useProjectMethodRunControls';
 
@@ -1196,7 +1196,9 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const doneIsPrimary = terminal && !showKeepAllReady && !showKeepAgain;
   const readyCount = prepared.filter(row => row.state === 'changed').length;
   const undoneCount = prepared.length - readyCount - kept;
-  const readySection = { state: 'changed', id: 'method-review-prepared', count: readyCount, heading: COPY.readySection, label: REVIEW_COPY.ready(readyCount) } as const;
+  // Held drafts stay in this section, but its tab counts only the photos Keep All Ready would keep.
+  const heldReadyCount = prepared.filter(row => row.state === 'changed' && held.has(row.ordinal)).length;
+  const readySection = { state: 'changed', id: 'method-review-prepared', count: readyCount, heading: COPY.readySection, label: REVIEW_COPY.ready(readyCount - heldReadyCount, heldReadyCount) } as const;
   const otherSections = [
     { state: 'kept', id: 'method-review-kept', count: kept, heading: COPY.keptSection, label: REVIEW_COPY.kept(kept) },
     { state: 'undone', id: 'method-review-undone', count: undoneCount, heading: REVIEW_COPY.undone, label: REVIEW_COPY.undone(undoneCount) },
