@@ -1,4 +1,5 @@
 import type { RgbaImage } from '@/lib/marketplace/types';
+import { measureOverlayHalo, type OverlayHaloCounters } from './overlayHalo';
 import { extractSurroundContrastMarkMask } from './sceneModelAnalysis';
 import type { ScenePixelBox } from './sceneModelTypes';
 
@@ -204,14 +205,49 @@ export function completeOverlayInkCoverage(
   };
 }
 
-/** Mark-stroke grounding: the surround-contrast detector, then same-ink completion when measured. */
+/**
+ * Adds the lettering's measured outline ring and drop shadow (see `measureOverlayHalo`) to a grounded
+ * mark, inside the seed box only. Returns `null` when no halo is measured, so the grounding is unchanged.
+ */
+export function growOverlayHaloCoverage(
+  source: RgbaImage,
+  grounded: { readonly mask: Uint8Array; readonly core: Uint8Array; readonly bounds: ScenePixelBox },
+  seedBox: ScenePixelBox,
+  counters?: OverlayHaloCounters,
+): { readonly mask: Uint8Array; readonly core: Uint8Array; readonly bounds: ScenePixelBox; readonly haloPixels: number } | null {
+  const { width, height } = source;
+  const allowed = new Uint8Array(width * height);
+  const x0 = Math.max(0, seedBox.x), y0 = Math.max(0, seedBox.y);
+  const x1 = Math.min(width, seedBox.x + seedBox.width), y1 = Math.min(height, seedBox.y + seedBox.height);
+  for (let y = y0; y < y1; y++) allowed.fill(255, y * width + x0, y * width + x1);
+  const halo = measureOverlayHalo(source, grounded.core, allowed, counters);
+  if (!halo) return null;
+  const mask = grounded.mask.slice(), core = grounded.core.slice();
+  let { x: minX, y: minY } = grounded.bounds;
+  let maxX = minX + grounded.bounds.width - 1, maxY = minY + grounded.bounds.height - 1;
+  let haloPixels = 0;
+  for (let i = 0; i < halo.halo.length; i++) {
+    if (!halo.halo[i]) continue;
+    if (!mask[i]) haloPixels++;
+    mask[i] = 255;
+    core[i] = 255;
+    const x = i % width, y = (i - x) / width;
+    minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+  }
+  return { mask, core, bounds: { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 }, haloPixels };
+}
+
+/** Mark-stroke grounding: the surround-contrast detector, then same-ink and halo completion when measured. */
 export function groundMarkStrokeWithInkCoverage(
   source: RgbaImage,
   seedBox: ScenePixelBox,
   counters?: OverlayInkCoverageCounters,
+  haloCounters?: OverlayHaloCounters,
 ): { readonly mask: Uint8Array; readonly core: Uint8Array; readonly bounds: ScenePixelBox } | null {
   const extracted = extractSurroundContrastMarkMask(source, seedBox);
   if (!extracted) return null;
   const completed = completeOverlayInkCoverage(source, extracted, seedBox, counters);
-  return completed ? { mask: completed.mask, core: completed.core, bounds: completed.bounds } : extracted;
+  const inked = completed ? { mask: completed.mask, core: completed.core, bounds: completed.bounds } : extracted;
+  const haloed = growOverlayHaloCoverage(source, inked, seedBox, haloCounters);
+  return haloed ? { mask: haloed.mask, core: haloed.core, bounds: haloed.bounds } : inked;
 }

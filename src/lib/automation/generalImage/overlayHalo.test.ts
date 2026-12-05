@@ -81,6 +81,7 @@ describe('measureOverlayHalo', () => {
     // Nothing outside ring and shadow joins.
     let stray = 0;
     for (let i = 0; i < W * H; i++) if (measured!.halo[i] && !s.ring[i] && !s.shadow[i]) stray++;
+    if (stray) for (let i = 0; i < W * H; i++) if (measured!.halo[i] && !s.ring[i] && !s.shadow[i]) console.log("STRAY", i % W, Math.floor(i / W), s.data[i * 4], s.core[i], s.digit[i]);
     expect(stray).toBe(0);
   });
 
