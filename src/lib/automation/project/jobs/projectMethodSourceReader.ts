@@ -8,8 +8,13 @@ export const PROJECT_METHOD_SNAPSHOT_DECODER = 'library-snapshot-composite-v1';
 export const PROJECT_METHOD_FILE_DECODER = 'browser-srgb-file-v1';
 
 export class ProjectMethodSourceError extends Error {
-  constructor(readonly reason: 'source-unavailable' | 'unsupported-source-intake', message: string, options?: ErrorOptions) {
+  /** Why a linked original could not be opened: gone from disk, or this tab no longer holds read access. */
+  readonly unreadable?: 'missing' | 'no-access';
+
+  constructor(readonly reason: 'source-unavailable' | 'unsupported-source-intake', message: string,
+    options?: ErrorOptions & { readonly unreadable?: 'missing' | 'no-access' }) {
     super(message, options);
+    if (options?.unreadable) this.unreadable = options.unreadable;
   }
 }
 
@@ -29,10 +34,11 @@ export async function projectMethodSourceInput(project: Pick<LibraryProject, 'do
   if (ref.source.kind === 'snapshot') return { kind: 'snapshot', id: ref.id, tileDocumentId: ref.source.tileDocumentId, revisionAtAdd: ref.revisionAtAdd };
   if (ref.source.kind !== 'handle') throw new ProjectMethodSourceError('source-unavailable', 'project-photo-unavailable');
   const handle = ref.source.handle;
-  if (ensureReadPermission && !await ensureReadPermission(handle)) throw new ProjectMethodSourceError('source-unavailable', 'project-photo-unavailable');
+  if (ensureReadPermission && !await ensureReadPermission(handle)) throw new ProjectMethodSourceError('source-unavailable', 'project-photo-unavailable', { unreadable: 'no-access' });
   const file = openedFile ?? await handle.getFile().catch((error: unknown) => {
     if (error instanceof DOMException && ['NotFoundError', 'NotAllowedError', 'SecurityError'].includes(error.name)) {
-      throw new ProjectMethodSourceError('source-unavailable', 'project-photo-unavailable', { cause: error });
+      throw new ProjectMethodSourceError('source-unavailable', 'project-photo-unavailable',
+        { cause: error, unreadable: error.name === 'NotFoundError' ? 'missing' : 'no-access' });
     }
     throw error;
   });

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PROJECT_METHOD_JOB_KIND } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { DEFAULT_AUTOMATION_JOBS_POLICY, type AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import { AutomationExecutionUnavailableError } from '@/lib/automation/recipe/executionGate';
@@ -26,7 +26,7 @@ function handle(permission: PermissionState = 'granted') {
 function setup(sources: readonly LibraryDocumentSource[], patch: Partial<AutomationJobRecord> = {}) {
   const project = {
     id: 'project', name: 'Project', createdAt: 1, updatedAt: 1,
-    documents: sources.map((source, i) => ({ id: `photo-${i}`, title: 'Photo', width: 1, height: 1,
+    documents: sources.map((source, i) => ({ id: `photo-${i}`, title: `Photo ${i}`, width: 1, height: 1,
       layerCount: 1, addedAt: 1, thumbnail: null, source })),
   } satisfies LibraryProject;
   const job = {
@@ -54,17 +54,21 @@ afterEach(() => {
   useLibraryStore.setState({ projects: [] });
 });
 
-it.each(['prompt', 'denied'] as const)('refuses Resume when a remaining source is %s', async permission => {
+it.each(['prompt', 'denied'] as const)('resumes past one %s source, names it and never prompts', async permission => {
   const granted = handle();
   const unavailable = handle(permission);
-  const { result, resume } = setup([linked(granted), linked(unavailable), linked(handle())]);
+  const last = handle();
+  const { result, resume } = setup([linked(granted), linked(unavailable), linked(last)]);
   await resume();
   expect(granted.getFile).toHaveBeenCalledOnce();
+  expect(last.getFile).toHaveBeenCalledOnce();
   expect(unavailable.queryPermission).toHaveBeenCalledExactlyOnceWith({ mode: 'read' });
   expect(unavailable.requestPermission).not.toHaveBeenCalled();
   expect(unavailable.getFile).not.toHaveBeenCalled();
-  expect(control).not.toHaveBeenCalled();
-  expect(result.current.refusal).toBe(COPY.unavailableSource);
+  expect(control).toHaveBeenCalledExactlyOnceWith('job', 'resume');
+  expect(result.current.refusal).toBeNull();
+  expect(result.current.grantAccess).toBeNull();
+  expect(result.current.notice).toBe(COPY.resumedWithUnreadable([{ title: 'Photo 1', state: 'no-access' }]));
 });
 
 it('checks every remaining handle once and dispatches one Resume for two clicks', async () => {
@@ -118,7 +122,9 @@ it.each(['missing query', 'throwing query', 'deleted file', 'placeholder', 'miss
       useAutomationJobsStore.setState({ jobs: [{ ...job, plan: { ...job.plan, projectMethod: { ...scope, targets: [...scope.targets, ...scope.targets] } } }] });
     }
     await resume();
-    expect(result.current.refusal).toBe(COPY.unavailableSource);
+    expect(result.current.refusal).toBe(problem.endsWith('query') ? COPY.lostAccess
+      : problem === 'deleted file' ? COPY.noneReadable([{ title: 'Photo 0', state: 'missing' }]) : COPY.unavailableSource);
+    expect(result.current.grantAccess === null).toBe(!problem.endsWith('query'));
     expect(original.requestPermission).not.toHaveBeenCalled();
     expect(control).not.toHaveBeenCalled();
   },
@@ -132,7 +138,7 @@ it.each([null, new Uint8Array(0), new Uint8Array(4)])('checks snapshot backing p
   expect(load).toHaveBeenCalledExactlyOnceWith('tile', snapshots.PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID);
   if (data?.length === 4) expect(control).toHaveBeenCalledExactlyOnceWith('job', 'resume');
   else {
-    expect(result.current.refusal).toBe(COPY.unavailableSource);
+    expect(result.current.refusal).toBe(COPY.noneReadable([{ title: 'Photo 0', state: 'unreadable' }]));
     expect(control).not.toHaveBeenCalled();
   }
 });
@@ -187,4 +193,104 @@ it('recognizes only an unleased paused job and preserves stopped cancellation', 
     outcome: { kind: 'cancelled', completedAt: 2, reason: null } } as const;
   expect(projectMethodReviewStopped(cancelled, 1, 2)).toBe(true);
   expect(projectMethodReviewStopped(cancelled, 2, 2)).toBe(false);
+});
+
+describe('a run stopped by a closed tab', () => {
+  const interrupted = { status: 'interrupted', batchSummary: { nextOrdinal: 1, activeOrdinal: null, resumeSafety: 'safe' } } as Partial<AutomationJobRecord>;
+
+  it('requests Resume for an interrupted, safe, lease-free run and checks only what is left', async () => {
+    const completed = handle('denied');
+    const left = handle();
+    const { result, resume } = setup([linked(completed), linked(left)], interrupted);
+    await resume();
+    expect(completed.queryPermission).not.toHaveBeenCalled();
+    expect(left.getFile).toHaveBeenCalledOnce();
+    expect(control).toHaveBeenCalledExactlyOnceWith('job', 'resume');
+    expect(result.current.refusal).toBeNull();
+    expect(result.current.notice).toBeNull();
+  });
+
+  it.each([
+    ['uncertain', { batchSummary: { nextOrdinal: 1, activeOrdinal: null, resumeSafety: 'uncertain' } }],
+    ['mid-photo', { batchSummary: { nextOrdinal: 1, activeOrdinal: 1, resumeSafety: 'safe' } }],
+    ['leased', { lease: { ownerId: 'tab', fencingEpoch: 1, expiresAt: 99 } }],
+    ['failed', { status: 'failed' }],
+  ] as const)('does not request Resume for an interrupted run that is %s', async (_name, patch) => {
+    const left = handle();
+    const { resume } = setup([linked(handle()), linked(left)], { ...interrupted, ...patch } as Partial<AutomationJobRecord>);
+    await resume();
+    expect(left.queryPermission).not.toHaveBeenCalled();
+    expect(control).not.toHaveBeenCalled();
+  });
+});
+
+describe('unreadable remaining photos', () => {
+  it('resumes past one deleted photo out of three and names it', async () => {
+    const deleted = handle();
+    deleted.getFile.mockRejectedValue(new DOMException('', 'NotFoundError'));
+    const { result, resume } = setup([linked(handle()), linked(deleted), linked(handle())]);
+    await resume();
+    expect(control).toHaveBeenCalledExactlyOnceWith('job', 'resume');
+    expect(result.current.refusal).toBeNull();
+    expect(result.current.notice).toBe('Resumed. 1 photo is missing: Photo 1 (moved or deleted).');
+  });
+
+  it('stays silent about unreadable photos when the resume itself is refused', async () => {
+    const deleted = handle();
+    deleted.getFile.mockRejectedValue(new DOMException('', 'NotFoundError'));
+    control.mockResolvedValue({ status: 'invalid-transition' });
+    const { result, resume } = setup([linked(handle()), linked(deleted)]);
+    await resume();
+    expect(result.current.refusal).toBe(COPY.invalidTransition);
+    expect(result.current.notice).toBeNull();
+  });
+
+  it('tells a deleted photo from one without access when nothing is readable', async () => {
+    const deleted = handle();
+    deleted.getFile.mockRejectedValue(new DOMException('', 'NotFoundError'));
+    const denied = handle('denied');
+    const { result, resume } = setup([linked(deleted), linked(denied)]);
+    await resume();
+    expect(control).not.toHaveBeenCalled();
+    expect(result.current.grantAccess).toBeNull();
+    expect(result.current.refusal).toBe(COPY.noneReadable([{ title: 'Photo 0', state: 'missing' }, { title: 'Photo 1', state: 'no-access' }]));
+    expect(result.current.refusal).toContain('1 photo is missing: Photo 0 (moved or deleted)');
+    expect(result.current.refusal).toContain('Photo 1');
+  });
+
+  it('asks for access only on a click when every remaining photo lost it, then resumes', async () => {
+    const granted = new Set<unknown>();
+    const handles = [0, 1, 2].map(() => {
+      const value = handle();
+      value.queryPermission.mockImplementation(async () => granted.has(value) ? 'granted' : 'prompt');
+      value.requestPermission.mockImplementation(async () => { granted.add(value); return 'granted'; });
+      return value;
+    });
+    const { result, resume } = setup(handles.map(linked));
+    await resume();
+    expect(result.current.refusal).toBe(COPY.lostAccess);
+    expect(control).not.toHaveBeenCalled();
+    for (const value of handles) {
+      expect(value.requestPermission).not.toHaveBeenCalled();
+      expect(value.getFile).not.toHaveBeenCalled();
+    }
+    await act(async () => { await result.current.grantAccess!(); });
+    for (const value of handles) expect(value.requestPermission).toHaveBeenCalledExactlyOnceWith({ mode: 'read' });
+    expect(control).toHaveBeenCalledExactlyOnceWith('job', 'resume');
+    expect(result.current.refusal).toBeNull();
+    expect(result.current.grantAccess).toBeNull();
+  });
+
+  it('stops asking after the first refused prompt and keeps the run where it was', async () => {
+    const handles = [handle('prompt'), handle('prompt')];
+    handles[0]!.requestPermission.mockResolvedValue('denied');
+    const { result, resume } = setup(handles.map(linked));
+    await resume();
+    await act(async () => { await result.current.grantAccess!(); });
+    expect(handles[0]!.requestPermission).toHaveBeenCalledOnce();
+    expect(handles[1]!.requestPermission).not.toHaveBeenCalled();
+    expect(control).not.toHaveBeenCalled();
+    expect(result.current.refusal).toBe(COPY.lostAccess);
+    expect(result.current.grantAccess).not.toBeNull();
+  });
 });
