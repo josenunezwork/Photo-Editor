@@ -1,6 +1,6 @@
 {
   "file": "src/lib/automation/project/jobs/projectMethodSourceReader.ts",
   "qualified": "f71345049504f7aed31c9bfd2223fec8564d020b84239a982bbfccd479963ded",
-  "equivalent": "f042ac6e285c71072124f8f48519cc7520be40cec8c50570cfcaf35afd4f89d4",
-  "reason": "The metadata probe preserves the pre-decode pixel bound and the Look still decodes the original bytes."
+  "equivalent": "c99c2a484ca8974b026a497dddc16d2658bde910fcd14b813dc9365a4ca52f3d",
+  "reason": "The metadata probe preserves the pre-decode pixel bound and the Look still decodes the original bytes. Source read errors gain an unreadable classification (missing or no-access) used by Resume; the bytes read and the reason field are unchanged."
 }
