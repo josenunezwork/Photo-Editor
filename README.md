@@ -8,8 +8,8 @@
 [![PWA](https://img.shields.io/badge/PWA-installable_·_offline-7c3aed)](#install-as-an-app-pwa)
 [![License: MIT](https://img.shields.io/badge/license-MIT-22c55e)](./LICENSE)
 
-<a href="./docs/screenshots/essentials-workspace.jpg">
-  <img src="./docs/screenshots/essentials-workspace.jpg" alt="The editor's Essentials workspace with a layered sample document, the layer dock and the contextual action bar" width="1100" />
+<a href="./docs/readme/readme-editor-layers.jpg">
+  <img src="./docs/readme/readme-editor-layers.jpg" alt="The editor in the Pro workspace with a layered banner: two text layers over a product photo, the Layers panel, and the Inspector editing the photo's Color Temperature effect" width="1100" />
 </a>
 
 </div>
@@ -58,8 +58,8 @@ See [Documents and files](./docs/manual/documents-and-files.md).
 
 ### Projects
 
-<a href="./docs/screenshots/project-detail.jpg">
-  <img src="./docs/screenshots/project-detail.jpg" alt="A project with three sample photos showing star ratings, a pick and a reject" width="800" />
+<a href="./docs/readme/readme-project-hub.jpg">
+  <img src="./docs/readme/readme-project-hub.jpg" alt="The Project Hub listing eight local projects of product photos, with colour labels and photo counts" width="800" />
 </a>
 
 The app opens on the Project Hub. A project is a named collection of photos stored on this device.
@@ -72,7 +72,15 @@ The app opens on the Project Hub. A project is a named collection of photos stor
 
 See [The Project Hub](./docs/manual/project-hub.md).
 
+<a href="./docs/readme/readme-project-photos.jpg">
+  <img src="./docs/readme/readme-project-photos.jpg" alt="A project holding twelve product photos with mixed backgrounds, ready for Make These Consistent" width="800" />
+</a>
+
 ### Project methods: one edit for a whole catalogue
+
+<a href="./docs/readme/readme-make-consistent.jpg">
+  <img src="./docs/readme/readme-make-consistent.jpg" alt="Make These Consistent reviewing results: before and after pairs on a white background, a sale sticker removed, with Keep and Hold for each photo" width="800" />
+</a>
 
 Use this to keep a product-photo catalogue consistent. Author an edit once from a few sample
 photos, run it on hundreds of photos on the device, review the results, then export.
@@ -102,8 +110,8 @@ Originals are never changed. See [Prepare a catalogue](./docs/manual/catalogue.m
 
 ### Ask and the image engine
 
-<a href="./docs/screenshots/ask-checked-draft.jpg">
-  <img src="./docs/screenshots/ask-checked-draft.jpg" alt="Ask beside a photo with a warmer draft previewed on the canvas and Keep, Before and Discard controls" width="800" />
+<a href="./docs/readme/readme-ask-draft.jpg">
+  <img src="./docs/readme/readme-ask-draft.jpg" alt="Ask beside a product photo after the request “Make it warmer”: an on-device draft on the photo with a strength slider, Hold to See Before, Discard and Keep" width="800" />
 </a>
 
 **Ask** opens beside a photo. Type a request such as "too dark" or "noir with a vignette", or
