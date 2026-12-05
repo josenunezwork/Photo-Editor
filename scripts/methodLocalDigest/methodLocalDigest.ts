@@ -11,7 +11,7 @@ import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { canonicalStableJson } from '../../src/lib/automation/core/canonicalJson';
+import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 
 export const ENTRIES_DIR = 'scripts/methodLocalDigest/entries';
 export const CATALOG_SOURCE = 'src/lib/automation/generalImage/methodLocalCatalog.ts';
