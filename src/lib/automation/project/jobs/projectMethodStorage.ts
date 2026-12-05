@@ -80,6 +80,10 @@ export interface CapturedMethodJournalWrite extends Omit<MethodJournalWrite, 'ex
 const CANDIDATE_STORAGE_TOTAL_ID = 'method-candidate-storage-total-v1';
 const MAX_CANDIDATE_STORAGE_BYTES = 4 * 1024 ** 3;
 
+/** Staging adds one refusal of its own: the prepared-results limit, with the sizes a person needs to act on it. */
+export type ProjectMethodStageResult = AutomationJobMutationResult
+  | { status: 'storage-full'; neededBytes: number; heldByOtherJobs: number };
+
 function sumCandidateBytes(rows: readonly unknown[]): number {
   return rows.reduce<number>((sum, row) => sum + (decodeAutomationJobItem(row)?.methodResult?.storageBytes ?? 0), 0);
 }
@@ -180,7 +184,7 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
 
     /** Candidate bytes and their successful item receipt settle together, without a Library write. */
     async stageMethodCandidate(jobId: string, authority: AutomationJobFence | { readonly reviewFailure: string },
-      candidate: ProjectMethodCandidateRecord, verifiedWorkerPlan?: AutomationJobPlan): Promise<AutomationJobMutationResult> {
+      candidate: ProjectMethodCandidateRecord, verifiedWorkerPlan?: AutomationJobPlan): Promise<ProjectMethodStageResult> {
       const checkedPlan = verifiedWorkerPlan ?? (await ports.load(jobId)).job?.plan;
       if (!checkedPlan || checkedPlan.kind !== PROJECT_METHOD_JOB_KIND || candidate.jobId !== jobId
         || (!verifiedWorkerPlan && !await validateMethodCandidate(checkedPlan, candidate))) return { status: 'invalid-transition' };
@@ -188,7 +192,7 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
       if (bytes > 1024 ** 3) return { status: 'invalid-transition' };
       const planJson = canonicalJson(checkedPlan);
       const reviewing = 'reviewFailure' in authority;
-      const runCommit = () => ports.transact<AutomationJobMutationResult>([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE], 'readwrite', async ({ store }) => {
+      const runCommit = () => ports.transact<ProjectMethodStageResult>([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE], 'readwrite', async ({ store }) => {
         const jobs = store(AUTOMATION_JOBS_STORE);
         const items = store(AUTOMATION_JOB_ITEMS_STORE);
         const candidates = store(AUTOMATION_METHOD_CANDIDATES_STORE);
@@ -225,8 +229,10 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
           : summary.activeOrdinal !== candidate.ordinal || item.status !== 'running')) return { status: 'invalid-transition' };
         const storedBytes = await readCandidateStorageTotal(items, candidates, requestResult);
         const jobBytes = summary.candidateStorageBytes ?? sumCandidateBytes(await requestResult(items.index('byJobId').getAll(jobId)));
-        if (await requestResult(candidates.getKey(candidate.id)) || storedBytes + bytes > MAX_CANDIDATE_STORAGE_BYTES
-          || jobBytes + bytes > MAX_CANDIDATE_STORAGE_BYTES) return { status: 'invalid-transition' };
+        if (await requestResult(candidates.getKey(candidate.id))) return { status: 'invalid-transition' };
+        if (storedBytes + bytes > MAX_CANDIDATE_STORAGE_BYTES || jobBytes + bytes > MAX_CANDIDATE_STORAGE_BYTES) {
+          return { status: 'storage-full', neededBytes: bytes, heldByOtherJobs: Math.max(0, storedBytes - jobBytes) };
+        }
         const methodResult = {
           candidateId: candidate.id,
           payloadDigest: candidate.payloadDigest,
@@ -254,14 +260,14 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
         if (isQuotaExceededError(error)) throw new StorageFullError(STORAGE_FULL_OPERATION.draft, bytes);
         throw error;
       });
-      let result: AutomationJobMutationResult;
+      let result: ProjectMethodStageResult;
       if (reviewing) {
         const scope = checkedPlan.projectMethod;
         const target = scope?.targets[candidate.ordinal];
         const projectId = checkedPlan.target.kind === 'project' ? checkedPlan.target.projectId : null;
         if (!scope || !target || !projectId) return { status: 'invalid-transition' };
         // Serialize against photo replacement/Keep and re-read the live photo head before committing.
-        const locked = await withProjectPhotoWrite<AutomationJobMutationResult>(projectId, target.documentRefId, async () => {
+        const locked = await withProjectPhotoWrite<ProjectMethodStageResult>(projectId, target.documentRefId, async () => {
           const currentProject = await readProject(projectId);
           if (!projectMethodTargetCurrent(currentProject, scope, target)) return { status: 'invalid-transition' };
           return runCommit();

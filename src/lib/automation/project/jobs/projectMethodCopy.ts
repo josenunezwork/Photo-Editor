@@ -1,5 +1,20 @@
 import { STALE_PROJECT_LOOK_MESSAGE, STALE_PROJECT_RUN_MESSAGE } from './projectMethodStaleResult';
 
+const STORAGE_LIMIT_LEAD = 'Not enough room for prepared results on this device.';
+
+/** The app's own prepared-results limit was reached; the photo and its original are fine. */
+function storageLimit(heldByOtherJobs: number): string {
+  if (!(heldByOtherJobs > 0)) return STORAGE_LIMIT_LEAD;
+  const gigabytes = heldByOtherJobs / 1024 ** 3;
+  const size = gigabytes >= 0.1 ? `${gigabytes.toFixed(1)} GB` : `${Math.max(1, Math.round(heldByOtherJobs / 1024 ** 2))} MB`;
+  return `${STORAGE_LIMIT_LEAD} Results from other runs are using ${size}.`;
+}
+
+/** The recorded reason carries a size, so rows are recognised by its fixed opening sentence. */
+export function isProjectMethodStorageLimitReason(reason: string | null | undefined): boolean {
+  return typeof reason === 'string' && reason.startsWith(STORAGE_LIMIT_LEAD);
+}
+
 export const PROJECT_METHOD_COPY = Object.freeze({
   staleSource: 'The source photo changed. Run the method again on this photo.',
   unavailableSource: 'This photo could not be read on the device.',
@@ -7,6 +22,7 @@ export const PROJECT_METHOD_COPY = Object.freeze({
   failedChecks: 'This photo needs a check before it can continue.',
   markCheckFailed: 'Logos could not be checked for this run.',
   storageRefused: 'The candidate could not be safely stored. This photo needs a check.',
+  storageLimit,
   uncertainStorage: 'Candidate storage was interrupted. Review its receipts before continuing.',
   reportName: 'Project Method Results',
   keep: 'Keep Method Result',

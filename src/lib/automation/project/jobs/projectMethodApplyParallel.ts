@@ -120,7 +120,7 @@ export async function applyProjectMethodItems(input: {
             if (!await accept(await skip(ordinal, prepared.reason, prepared.failureJson))) return false;
           } else {
             const { record } = prepared;
-            let result: AutomationJobMutationResult;
+            let result: Awaited<ReturnType<AutomationJobsDatabase['stageNextMethodItem']>>;
             try {
               result = await measureProjectMethodTiming('prepare.stage',
                 () => database.stageNextMethodItem(job.id, fence, record, job.plan));
@@ -133,7 +133,9 @@ export async function applyProjectMethodItems(input: {
               await database.markItemUncertain(job.id, fence, ordinal, COPY.uncertainStorage, true);
               throw error;
             }
-            if (result.status === 'invalid-transition') {
+            if (result.status === 'storage-full') {
+              if (!await accept(await skip(ordinal, COPY.storageLimit(result.heldByOtherJobs)))) return false;
+            } else if (result.status === 'invalid-transition') {
               if (!await accept(await skip(ordinal, COPY.storageRefused))) return false;
             } else {
               if (!await accept(result)) return false;

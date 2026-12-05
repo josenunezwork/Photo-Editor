@@ -1,6 +1,6 @@
 import type { ProjectMethodPublicationData } from './projectMethodLibrary';
 import { PROJECT_METHOD_APPLY_CHUNK_SIZE, PROJECT_METHOD_JOB_KIND, decodeProjectMethodKeep, type ProjectMethodCandidateRecord, type ProjectMethodKeepJournal, type ProjectMethodMarkLearningOutcome, type ProjectMethodReviewOverride } from './projectMethodTypes';
-import type { CapturedMethodJournalWrite, MethodJournalWrite, PrefetchedMethodUndoTarget } from './projectMethodStorage';
+import type { CapturedMethodJournalWrite, MethodJournalWrite, PrefetchedMethodUndoTarget, ProjectMethodStageResult } from './projectMethodStorage';
 import type { LibraryProject } from '@/lib/library/types';
 import type { AutomationProjectResultReceipt } from '@/lib/automation/recipe/runtime';
 import {
@@ -1523,17 +1523,17 @@ export class AutomationJobsDatabase {
     return (await this.loadMethodStorage()).readMethodPublicationData(operationId);
   }
 
-  async stageMethodCandidate(jobId: string, fence: AutomationJobFence, input: ProjectMethodCandidateRecord): Promise<AutomationJobMutationResult> {
+  async stageMethodCandidate(jobId: string, fence: AutomationJobFence, input: ProjectMethodCandidateRecord): Promise<ProjectMethodStageResult> {
     const candidate = structuredClone(input);
     return (await this.loadMethodStorage()).stageMethodCandidate(jobId, fence, candidate);
   }
 
   /** The private method worker verifies the candidate against this plan before transferring ownership. */
-  async stageNextMethodItem(jobId: string, fence: AutomationJobFence, candidate: ProjectMethodCandidateRecord, verifiedWorkerPlan: AutomationJobPlan): Promise<AutomationJobMutationResult> {
+  async stageNextMethodItem(jobId: string, fence: AutomationJobFence, candidate: ProjectMethodCandidateRecord, verifiedWorkerPlan: AutomationJobPlan): Promise<ProjectMethodStageResult> {
     return (await this.loadMethodStorage()).stageMethodCandidate(jobId, fence, candidate, verifiedWorkerPlan);
   }
 
-  async stageReviewedMethodCandidate(jobId: string, reviewFailure: string, input: ProjectMethodCandidateRecord): Promise<AutomationJobMutationResult> {
+  async stageReviewedMethodCandidate(jobId: string, reviewFailure: string, input: ProjectMethodCandidateRecord): Promise<ProjectMethodStageResult> {
     const candidate = structuredClone(input);
     return (await this.loadMethodStorage()).stageMethodCandidate(jobId, { reviewFailure }, candidate);
   }

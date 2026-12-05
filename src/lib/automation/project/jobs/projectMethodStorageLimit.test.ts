@@ -1,0 +1,142 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { methodJobTestSetup } from './projectMethodTestFixtures';
+import { ProjectMethodBatchPool } from './projectMethodBatchPool';
+import { createMethodCandidateRecord } from './projectMethodCandidate';
+import { AUTOMATION_METHOD_CANDIDATES_STORE } from './database';
+import { runProjectMethodJob } from './projectMethodExecutor';
+import { applyProjectMethodItems } from './projectMethodApplyParallel';
+import { projectMethodTargetHead, readProjectMethodPlan } from './projectMethodPlan';
+import { prepareProjectMethodItem } from './projectMethodPrepareItem';
+import { projectMethodSource } from './projectMethodTypes';
+import { isProjectMethodStorageLimitReason, PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
+
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+const TOTAL_ID = 'method-candidate-storage-total-v1';
+const LIMIT = 4 * 1024 ** 3;
+type Setup = Awaited<ReturnType<typeof methodJobTestSetup>>;
+
+function candidateStore<T>(s: Setup, mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const open = s.indexedDb.open(s.databaseName);
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const tx = db.transaction(AUTOMATION_METHOD_CANDIDATES_STORE, mode);
+      const request = run(tx.objectStore(AUTOMATION_METHOD_CANDIDATES_STORE));
+      tx.oncomplete = () => { db.close(); resolve(request.result); };
+      tx.onerror = () => { db.close(); reject(tx.error); };
+    };
+  });
+}
+
+/** Stands in for other runs of the project that already hold prepared results. */
+const holdElsewhere = (s: Setup, bytes: number) => candidateStore(s, 'readwrite', store => store.put({ id: TOTAL_ID, bytes }));
+const storedTotal = async (s: Setup) => (await candidateStore<{ bytes: number } | undefined>(s, 'readonly', store => store.get(TOTAL_ID)))?.bytes;
+
+async function runSerial(s: Setup) {
+  const claimed = await s.database.claim('method-job', 'tab', 100_000);
+  if (claimed.status !== 'claimed') throw new Error('Missing method job');
+  await runProjectMethodJob(claimed.job, claimed.fence, s.database, { readSource: s.publication.readSource },
+    async () => s.project, { assertActive() {} });
+  return (await s.database.listItems('method-job')).items;
+}
+
+it('skips a photo with the storage-limit reason when other runs already fill the prepared-results limit', async () => {
+  const s = await methodJobTestSetup();
+  const held = LIMIT - 1;
+  await holdElsewhere(s, held);
+  const items = await runSerial(s);
+  expect(items).toHaveLength(3);
+  for (const item of items) {
+    expect(item).toMatchObject({ status: 'skipped', needsCheck: true, skipReason: COPY.storageLimit(held) });
+    expect(item.skipReason).not.toBe(COPY.storageRefused);
+    expect(isProjectMethodStorageLimitReason(item.skipReason)).toBe(true);
+    expect(item.methodResult).toBeUndefined();
+  }
+  expect(COPY.storageLimit(held)).toBe('Not enough room for prepared results on this device. Results from other runs are using 4.0 GB.');
+  expect(await storedTotal(s)).toBe(held);
+  expect((await s.database.load('method-job')).job?.batchSummary).toMatchObject({ candidateStorageBytes: 0, skipped: 3, processed: 0 });
+});
+
+it('reports the needed bytes and the bytes held by other runs, and keeps a duplicate candidate an invalid transition', async () => {
+  const s = await methodJobTestSetup();
+  const claim = await s.database.claim('method-job', 'tab', 100_000);
+  if (claim.status !== 'claimed') throw new Error('Missing method job');
+  const scope = claim.job.plan.projectMethod!;
+  const record = async (ordinal: number) => {
+    const target = scope.targets[ordinal]!;
+    const prepared = await prepareProjectMethodItem({ source: s.sources[ordinal]!, expected: projectMethodSource(target),
+      definition: s.version.definition, parameters: s.proof.parameters, markSet: null, assertActive: () => undefined });
+    if (prepared.kind !== 'passed') throw new Error('Expected a candidate.');
+    return createMethodCandidateRecord(claim.job.id, ordinal, prepared.result, undefined, projectMethodTargetHead(target));
+  };
+  const first = await record(0);
+  const stored = await s.database.stageNextMethodItem(claim.job.id, claim.fence, first, claim.job.plan);
+  expect(stored).toMatchObject({ status: 'updated' });
+  const ownBytes = (await s.database.load(claim.job.id)).job!.batchSummary!.candidateStorageBytes!;
+  expect(await s.database.stageNextMethodItem(claim.job.id, claim.fence, first, claim.job.plan)).toEqual({ status: 'invalid-transition' });
+
+  const heldByOtherJobs = LIMIT - ownBytes - 1;
+  await holdElsewhere(s, ownBytes + heldByOtherJobs);
+  const second = await record(1);
+  const refused = await s.database.stageNextMethodItem(claim.job.id, claim.fence, second, claim.job.plan);
+  expect(refused).toMatchObject({ status: 'storage-full', heldByOtherJobs });
+  expect(refused.status === 'storage-full' && refused.neededBytes).toBeGreaterThan(1);
+  expect(await storedTotal(s)).toBe(ownBytes + heldByOtherJobs);
+});
+
+it('skips with the storage-limit reason on the worker path and keeps preparing the remaining photos', async () => {
+  const s = await methodJobTestSetup();
+  const claim = await s.database.claim('method-job', 'tab', 100_000);
+  if (claim.status !== 'claimed') throw new Error('Missing method job');
+  const parsed = await readProjectMethodPlan(claim.job.plan);
+  vi.stubGlobal('navigator', { hardwareConcurrency: 8 });
+  vi.spyOn(ProjectMethodBatchPool.prototype, 'prepare').mockImplementation(async ordinal => {
+    const target = parsed.scope.targets[ordinal]!;
+    const prepared = await prepareProjectMethodItem({ source: s.sources[ordinal]!, expected: projectMethodSource(target),
+      definition: s.version.definition, parameters: s.proof.parameters, markSet: null, assertActive: () => undefined });
+    if (prepared.kind !== 'passed') throw new Error('Expected a candidate.');
+    return { kind: 'candidate', record: await createMethodCandidateRecord(claim.job.id, ordinal, prepared.result, undefined, projectMethodTargetHead(target)) };
+  });
+  const stage = s.database.stageNextMethodItem.bind(s.database);
+  vi.spyOn(s.database, 'stageNextMethodItem').mockImplementation(async (...args) => {
+    // Photo 0 fits. Before photo 1 another run's results arrive and leave no room.
+    if (args[2].ordinal === 1) await holdElsewhere(s, LIMIT - 1);
+    return stage(...args);
+  });
+  const run = await applyProjectMethodItems({
+    parsed, job: claim.job, fence: claim.fence, database: s.database, readProject: async () => s.project,
+    browserWorker: { ensureReadPermission: async () => false }, capabilitySessions: new Map(), effectiveMarkSet: null,
+    photoSetDigest: '0'.repeat(64), markCheckError: null, guard: { assertActive: () => undefined },
+  });
+  expect(run.stopped).toBe(false);
+  const { items } = await s.database.listItems(claim.job.id);
+  expect(items.map(item => item.status)).toEqual(['succeeded', 'skipped', 'skipped']);
+  const ownBytes = items[0]!.methodResult!.storageBytes;
+  for (const item of items.slice(1)) {
+    expect(item.skipReason).toBe(COPY.storageLimit(LIMIT - 1 - ownBytes));
+    expect(item.skipReason).not.toBe(COPY.storageRefused);
+  }
+});
+
+it('stores identical candidates and totals below the limit whether or not other runs hold results', async () => {
+  const plain = await methodJobTestSetup(() => 1_000);
+  const shared = await methodJobTestSetup(() => 1_000);
+  const held = 3 * 1024 ** 3;
+  await holdElsewhere(shared, held);
+  const [plainItems, sharedItems] = [await runSerial(plain), await runSerial(shared)];
+  expect(plainItems.map(item => item.status)).toEqual(['succeeded', 'succeeded', 'succeeded']);
+  expect(sharedItems).toEqual(plainItems);
+  for (const item of plainItems) {
+    const [a, b] = await Promise.all([plain, shared].map(s => s.database.readMethodCandidate('method-job', item.ordinal)));
+    expect(a).not.toBeNull();
+    expect(b).toEqual(a);
+    expect(a!.payloadDigest).toBe(item.methodResult!.payloadDigest);
+  }
+  const bytes = plainItems.reduce((sum, item) => sum + item.methodResult!.storageBytes, 0);
+  expect(bytes).toBeGreaterThan(0);
+  expect(await storedTotal(plain)).toBe(bytes);
+  expect(await storedTotal(shared)).toBe(held + bytes);
+  expect((await shared.database.load('method-job')).job?.batchSummary?.candidateStorageBytes).toBe(bytes);
+});
