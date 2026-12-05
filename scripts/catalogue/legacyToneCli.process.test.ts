@@ -20,6 +20,15 @@ async function cli(script: string, args: string[], expectedExit = 0): Promise<vo
   expect(expectedExit).toBe(0);
 }
 
+// Fix manifests gained two additive receipts after the 9eeaea790 pin: the top-level `markLearning` block
+// (6ca6b07c0, native vendor-mark handling) and a per-row `enlargement` measurement (5390c20a0, enlargement-cap
+// triage), which the contact sheet also embeds. Removing exactly those lines from the written text keeps every
+// image, report and pre-existing Fix manifest and contact-sheet byte locked to the original digests.
+function withoutAdditiveFixFields(text: string, quote: '"' | '&quot;'): string {
+  const rows = text.replace(new RegExp(`^[ \\t]*${quote}enlargement${quote}: [-+.\\de]+,\\n`, 'gmu'), '');
+  return quote === '"' ? rows.replace(/^ {2}"markLearning": \{\n(?: {4}"[A-Za-z]+": [^\n]*\n)+ {2}\},\n/mu, '') : rows;
+}
+
 async function outputDigest(root: string, input: string, reportHash?: string, relative = ''): Promise<string> {
   const files: Record<string, string> = {};
   for (const entry of (await readdir(join(root, relative), { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name, 'en'))) {
@@ -32,12 +41,14 @@ async function outputDigest(root: string, input: string, reportHash?: string, re
     } else if (/\.(png|jpe?g|rgba|alpha|bin)$/iu.test(path)) {
       files[path] = digest(await readFile(join(root, path)));
     } else if (entry.name === 'contact-sheet.html') {
-      files[path] = digest(await readFile(join(root, path)));
+      files[path] = digest(reportHash
+        ? withoutAdditiveFixFields(await readFile(join(root, path), 'utf8'), '&quot;')
+        : await readFile(join(root, path)));
     } else if (['report.json', 'tone-plan.json', 'manifest.json'].includes(basename(path))) {
       let text = (await readFile(join(root, path), 'utf8')).replaceAll(input, '<fixtures>').replaceAll(root, '<output>');
       if (reportHash && basename(path) === 'manifest.json') {
         expect(JSON.parse(text).reportSha256).toBe(reportHash);
-        text = text.replace(reportHash, '<verified-report>');
+        text = withoutAdditiveFixFields(text.replace(reportHash, '<verified-report>'), '"');
       }
       if (basename(dirname(path)) === 'graphics-pack-shop' && entry.name === 'report.json') {
         const manifestHash = digest(await readFile(join(root, dirname(path), 'manifest.json')));
