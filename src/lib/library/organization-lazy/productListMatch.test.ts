@@ -41,9 +41,9 @@ describe('parseProductListCsv and matchPhotosToProductList', () => {
 
     const csv =
       '\uFEFFHandle,Title,Body (HTML),Vendor,Variant SKU,Variant Price,Image Src,Image Position\r\n'
-      + 'vertical-mailbox-3-doors,"Vertical Mailbox, 3 Doors","<p>Line 1\r\nLine ""2""</p>",Salsbury,MB-3705D,299.00,https://cdn.shopify.com/s/files/1/0123/files/05-vertical-mailbox-3-doors-surface-mounted-usps-access.jpg?v=1700000001,1\r\n'
+      + 'vertical-mailbox-3-doors,"Vertical Mailbox, 3 Doors","<p>Line 1\r\nLine ""2""</p>",Acme,MB-3705D,299.00,https://cdn.shopify.com/s/files/1/0123/files/05-vertical-mailbox-3-doors-surface-mounted-usps-access.jpg?v=1700000001,1\r\n'
       + 'vertical-mailbox-3-doors,,,,,,https://cdn.shopify.com/s/files/1/0123/files/05-vertical-mailbox-detail.jpg?v=1700000002,2\r\n'
-      + 'locker-12-wide,Standard Locker 12" Wide x 18" Deep,<p>Steel</p>,Salsbury,61362GY-A,185.00,,\r\n';
+      + 'locker-12-wide,Standard Locker 12" Wide x 18" Deep,<p>Steel</p>,Acme,61362GY-A,185.00,,\r\n';
 
     const parsed = await parseProductListCsv(csv);
     expect(fetchSpy).not.toHaveBeenCalled();
@@ -76,7 +76,7 @@ describe('parseProductListCsv and matchPhotosToProductList', () => {
       title: 'Standard Locker 12" Wide x 18" Deep',
     });
     // Unused columns (Body HTML, Vendor, Variant Price) are never retained on candidates.
-    expect(JSON.stringify(parsed.candidates)).not.toContain('Salsbury');
+    expect(JSON.stringify(parsed.candidates)).not.toContain('Acme');
     expect(JSON.stringify(parsed.candidates)).not.toContain('299.00');
     expect(JSON.stringify(parsed.candidates)).not.toContain('<p>');
   });

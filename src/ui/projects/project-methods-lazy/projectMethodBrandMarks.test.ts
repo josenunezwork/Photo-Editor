@@ -205,7 +205,7 @@ describe('projectMethodBrandMarks shared learner', () => {
     }
   });
 
-  it('learns the SALSBURY badge on the sixteen 320 px lockers identically across the sample and job paths', async () => {
+  it('learns the ACME badge on the sixteen 320 px lockers identically across the sample and job paths', async () => {
     if (!LOCKERS_DIR) return;
     const files = (await readSmbLockerPhotoNames(join(LOCKERS_DIR, '..'))).filter(name => /\.jpe?g$/i.test(name)).slice(0, 16);
     expect(files).toHaveLength(16);

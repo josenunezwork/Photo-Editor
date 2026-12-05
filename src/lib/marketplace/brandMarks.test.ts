@@ -50,7 +50,7 @@ function paintRect(image: BrandMarkRaster, x0: number, y0: number, w: number, h:
   }
 }
 
-/** Synthetic wordmark ("MAILBOXES · SALSBURY") matching the aspect and stroke structure of template family M1. */
+/** Synthetic wordmark ("MAILBOXES · ACME") matching the aspect and stroke structure of template family M1. */
 function paintWordmark(image: BrandMarkRaster, x0: number, y0: number, w: number, h: number) {
   const topH = Math.max(4, Math.round(h * 0.56));
   for (let k = 0; k < 8; k++) {
@@ -67,7 +67,7 @@ function paintWordmark(image: BrandMarkRaster, x0: number, y0: number, w: number
   }
 }
 
-/** Synthetic rounded blue pill badge ("SALSBURY INDUSTRIES") matching template family M2 across scale tiers. */
+/** Synthetic rounded blue pill badge ("ACME INDUSTRIES") matching template family M2 across scale tiers. */
 function paintPillBadge(image: BrandMarkRaster, x0: number, y0: number, w: number, h: number) {
   const pillH = Math.max(6, Math.round(h * 0.76));
   const rx = Math.max(2, Math.round(pillH * 0.35));
@@ -212,7 +212,7 @@ describe('brandMarks set-level detector and fail-closed safety rules', () => {
     expect(hitTouching!.onPlainBackground).toBe(false);
   });
 
-  it('documents the two real catalogue mark templates (Mailboxes wordmark at 1000px and Salsbury pill across 320/420/1000px)', () => {
+  it('documents the two real catalogue mark templates (Mailboxes wordmark at 1000px and Acme pill across 320/420/1000px)', () => {
     // Template 1 (M1): 1000 x 1000 Mailboxes wordmark at (754, 928, 226 x 52), 20 px right/bottom inset (22.6% x 5.2%).
     const mailboxes = [0, 1, 2].map(i => {
       const img = canvas(1000, 1000);
@@ -220,7 +220,7 @@ describe('brandMarks set-level detector and fail-closed safety rules', () => {
       paintWordmark(img, 754, 928, 226, 52);
       return img;
     });
-    // Template 2 (M2): Salsbury blue pill across three resolutions and three pre-downscaled width tiers:
+    // Template 2 (M2): Acme blue pill across three resolutions and three pre-downscaled width tiers:
     // - M2a (25.0% tier): 320x320 at (238, 292, 80x27), 420x420 at (312, 383, 105x35), 1000x1000 at (743, 912, 247x82)
     // - M2b (21.2% tier): 320x320 at (250, 295, 68x23)
     // - M2c (19.1% tier): 320x320 at (256, 294, 61x22)
@@ -854,7 +854,7 @@ describe('brandMarks set-level detector and fail-closed safety rules', () => {
         const lx = x + Math.round(w * (0.12 + k * 0.076));
         paintRect(img, lx, rowY, strokeW, strokeH, [26, 22, 22]);
       }
-      // Tagline below the pill so the bounding box includes white margin just like the Salsbury badge.
+      // Tagline below the pill so the bounding box includes white margin just like the Acme badge.
       const tagY = y + Math.round(h * 0.88);
       const tagH = Math.max(1, Math.round(h * 0.07));
       const tagW = Math.max(1, Math.round(w * 0.02));

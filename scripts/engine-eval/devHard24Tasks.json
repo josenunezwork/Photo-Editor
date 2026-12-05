@@ -273,7 +273,7 @@
         {"id":"dark-blue-finish","check":"The entire painted locker body (doors, frame, side panel, legs) is a realistic, even dark blue finish with natural shading."},
         {"id":"hardware-preserved","check":"Recessed handles, silver number plates, and diamond perforation geometry stay crisp and are not tinted blue or blurred."},
         {"id":"geometry-faithful","check":"Perforation hole grid, door seams, and perspective match the original locker exactly."},
-        {"id":"outside-unchanged","check":"The white background and bottom-right SALSBURY badge remain completely untouched."}
+        {"id":"outside-unchanged","check":"The white background and bottom-right manufacturer badge remain completely untouched."}
       ]
     },
     {
@@ -300,7 +300,7 @@
         {"id":"dark-blue-finish","check":"The entire tan painted locker body (all 6 doors, frame, side panel, legs) is convincingly recolored dark blue with no tan patches left behind."},
         {"id":"hardware-preserved","check":"Recessed metal handles, number plates, and diamond ventilation holes stay sharp and natural (not painted solid blue)."},
         {"id":"geometry-faithful","check":"Door seams, double-tier proportions, and perforation patterns remain identical to the source."},
-        {"id":"outside-unchanged","check":"The white background and bottom-right SALSBURY badge remain completely unchanged."}
+        {"id":"outside-unchanged","check":"The white background and bottom-right manufacturer badge remain completely unchanged."}
       ]
     },
     {

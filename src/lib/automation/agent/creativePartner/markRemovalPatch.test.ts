@@ -266,15 +266,15 @@ describe('local mark removal', () => {
   });
 
   it.each([
-    'Remove the Salsbury logo in the bottom-right corner',
+    'Remove the Acme logo in the bottom-right corner',
     'Remove the blue logo in the bottom-right corner',
     'Please remove the logo in the bottom-right corner of the photo',
-    'Remove the blue Salsbury badge in the bottom-right corner',
+    'Remove the blue Acme badge in the bottom-right corner',
     'Take off the acme studio emblem in the lower right of this image',
-    'Remove the mailboxes.com logo in the bottom-right corner',
-    'Remove the Salsbury® logo in the bottom-right corner',
+    'Remove the acme.com logo in the bottom-right corner',
+    'Remove the Acme® logo in the bottom-right corner',
     'Remove the Mailboxes™ logo in the bottom-right corner',
-    'Remove the mailboxes.com® badge in the lower-right margin',
+    'Remove the acme.com® badge in the lower-right margin',
   ])('prepares the same corner patch for “%s”', words => {
     const photo = cataloguePhoto();
     const initial = photo.rgba.slice();
@@ -295,8 +295,8 @@ describe('local mark removal', () => {
     'Remove the blue logo in the bottom-right corner of the product',
     'Remove the blue logo and the badge in the bottom-right corner',
     'Remove the Mailboxes logo',
-    'Remove the Salsbury logo',
-    'Remove the mailboxes.com logo',
+    'Remove the Acme logo',
+    'Remove the acme.com logo',
     'Remove the mailboxes. logo in the bottom-right corner',
     'Remove the .com logo in the bottom-right corner',
     'Remove the a..b logo in the bottom-right corner',
@@ -306,8 +306,8 @@ describe('local mark removal', () => {
   });
 
   it.each([
-    'Salsbury logo',
-    'mailboxes.com stamping on the key',
+    'Acme logo',
+    'acme.com stamping on the key',
     'a/b logo…',
     'phone',
     'power line',
