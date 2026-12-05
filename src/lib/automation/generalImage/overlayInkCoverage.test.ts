@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { completeOverlayInkCoverage, groundMarkStrokeWithInkCoverage, type OverlayInkCoverageCounters } from './overlayInkCoverage';
 import { extractSurroundContrastMarkMask } from './sceneModelAnalysis';
+import { buildDamageSourceExclusion } from './damageDetectors';
+import { repairSurgicalDamage } from './surgicalRepair';
 
 const W = 160;
 const H = 120;
@@ -139,5 +141,70 @@ describe('mark-stroke grounding with ink coverage', () => {
     const grounded = groundMarkStrokeWithInkCoverage(image, BOX)!;
     expect(Buffer.from(grounded.mask).equals(Buffer.from(plain.mask))).toBe(true);
     expect(Buffer.from(grounded.core).equals(Buffer.from(plain.core))).toBe(true);
+  });
+});
+
+/** Twin-rail fallback: the mask covers the whole stroke, the core misses part of its middle. */
+function twinRail(ink: Uint8Array) {
+  const mask = new Uint8Array(W * H);
+  const core = new Uint8Array(W * H);
+  for (let i = 0; i < ink.length; i++) {
+    if (!ink[i]) continue;
+    const x = i % W, y = (i - x) / W;
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+      const nx = x + dx, ny = y + dy;
+      if (nx >= 0 && nx < W && ny >= 0 && ny < H) mask[ny * W + nx] = 255;
+    }
+    // The core keeps both rails but drops the stroke middle where it crosses onto the backdrop.
+    const d = Math.abs((x - 40) * 0.5 - (y - 40));
+    if (d >= 2 || x < 84 || x >= 124) core[i] = 255;
+  }
+  return { mask, core };
+}
+
+describe('mark core completion inside the mask', () => {
+  it('moves same-ink pixels the core missed into the core without growing the mask', () => {
+    const { image, ink } = scene();
+    const rails = twinRail(ink);
+    const result = completeOverlayInkCoverage(image, rails, BOX);
+    expect(result).not.toBeNull();
+    expect(result!.addedInkPixels).toBe(0);
+    expect(result!.addedCorePixels).toBeGreaterThan(0);
+    expect(Buffer.from(result!.mask).equals(Buffer.from(rails.mask))).toBe(true);
+    for (let i = 0; i < ink.length; i++) {
+      const x = i % W, y = (i - x) / W;
+      const inside = x >= BOX.x && x < BOX.x + BOX.width && y >= BOX.y && y < BOX.y + BOX.height;
+      if (ink[i] && inside) expect(result!.core[i]).toBe(255);
+      if (!ink[i]) expect(result!.core[i]).toBe(rails.core[i]);
+    }
+    // The red lock and the door tag never join the core.
+    for (let y = 96; y < 102; y++) for (let x = 10; x < 16; x++) expect(result!.core[y * W + x]).toBe(0);
+    for (let y = 20; y < 32; y++) for (let x = 20; x < 30; x++) expect(result!.core[y * W + x]).toBe(0);
+  });
+
+  it('keeps the surgical source check from painting removed lettering back (C04 M fragments)', () => {
+    const { image, ink } = scene();
+    const rails = twinRail(ink);
+    // A clean removal: every masked pixel is rebuilt from its own side of the cabinet edge.
+    const draft = { width: W, height: H, data: image.data.slice() };
+    for (let i = 0; i < rails.mask.length; i++) {
+      if (!rails.mask[i]) continue;
+      const x = i % W;
+      draft.data.set(x < 80 ? DARK : WHITE, i * 4);
+    }
+    const allowed = rails.mask.slice();
+    const residualInk = (core: Uint8Array) => {
+      const sourceExclusion = buildDamageSourceExclusion(image, draft, core, allowed, 0);
+      const repaired = repairSurgicalDamage({ source: image, draft, authorizedWriteMask: allowed, markCore: core, sourceExclusion, sigmaFlat: 0 });
+      let red = 0;
+      for (let i = 0; i < ink.length; i++) {
+        const o = i * 4, d = repaired.raster.data;
+        if (d[o]! - Math.max(d[o + 1]!, d[o + 2]!) > 50) red++;
+      }
+      return red;
+    };
+    const lockPixels = 36;
+    expect(residualInk(rails.core)).toBeGreaterThan(lockPixels);
+    expect(residualInk(completeOverlayInkCoverage(image, rails, BOX)!.core)).toBe(lockPixels);
   });
 });

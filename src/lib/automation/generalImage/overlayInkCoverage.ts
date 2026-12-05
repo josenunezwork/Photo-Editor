@@ -14,6 +14,8 @@ export interface OverlayInkCoverageResult {
   readonly core: Uint8Array;
   readonly bounds: ScenePixelBox;
   readonly addedInkPixels: number;
+  /** Same-ink pixels already inside the mask that joined the core. */
+  readonly addedCorePixels: number;
 }
 
 const SATURATED_CHROMA = 40;
@@ -121,15 +123,55 @@ export function completeOverlayInkCoverage(
     }
   }
   const addedInkPixels = queue.length;
-  if (addedInkPixels === 0) return null;
-  // A large same-colour addition is a product surface, not missed lettering.
-  if (addedInkPixels > corePixels * 0.25) {
+  // Same-ink pixels the detector put in the mask but not in the core (twin-rail fallbacks) are
+  // still mark: source-backed checks treat everything outside the core as photographed detail and
+  // repaint it from the source, which brings the lettering back after a clean fill.
+  const coreQueue: number[] = [];
+  const inCore = (j: number) => core[j]! >= 128 || added[j] === 1;
+  for (let y = y0; y < y1; y++) {
+    for (let x = x0; x < x1; x++) {
+      const i = y * width + x;
+      if (inCore(i) || mask[i]! < 128 || !inkLike(i)) continue;
+      let touches = false;
+      for (let dy = -1; dy <= 1 && !touches; dy++) {
+        const ny = y + dy;
+        if (ny < y0 || ny >= y1) continue;
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = x + dx;
+          if (nx >= x0 && nx < x1 && inCore(ny * width + nx)) { touches = true; break; }
+        }
+      }
+      if (touches) { added[i] = 2; coreQueue.push(i); }
+    }
+  }
+  for (let head = 0; head < coreQueue.length; head++) {
+    const i = coreQueue[head]!;
+    const x = i % width, y = (i - x) / width;
+    for (let dy = -1; dy <= 1; dy++) {
+      const ny = y + dy;
+      if (ny < y0 || ny >= y1) continue;
+      for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx;
+        if (nx < x0 || nx >= x1) continue;
+        const j = ny * width + nx;
+        if (added[j] || core[j]! >= 128 || mask[j]! < 128 || !inkLike(j)) continue;
+        added[j] = 2;
+        coreQueue.push(j);
+      }
+    }
+  }
+  const addedCorePixels = coreQueue.length;
+  if (addedInkPixels === 0 && addedCorePixels === 0) return null;
+  // A large same-colour addition is a product surface, not missed lettering. Core pixels already
+  // sit inside the mask, so they never widen the write; they may at most double the core.
+  if (addedInkPixels > corePixels * 0.25 || addedCorePixels > corePixels) {
     if (counters) counters.refusedTooLarge++;
     return null;
   }
 
   const nextCore = core.slice();
   const nextMask = mask.slice();
+  for (const i of coreQueue) nextCore[i] = 255;
   for (const i of queue) {
     nextCore[i] = 255;
     const x = i % width, y = (i - x) / width;
@@ -158,6 +200,7 @@ export function completeOverlayInkCoverage(
     core: nextCore,
     bounds: { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 },
     addedInkPixels,
+    addedCorePixels,
   };
 }
 
