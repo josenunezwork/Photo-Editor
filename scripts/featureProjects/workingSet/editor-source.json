@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "55cbbe38fb8c16ff982202e8448f979ee7d63869",
-  "editorRevision": "55cbbe38fb8c16ff982202e8448f979ee7d63869",
+  "qualifiedBase": "66908d3199a8bd6f537d62c2b4aee1e5e08ab927",
+  "editorRevision": "66908d3199a8bd6f537d62c2b4aee1e5e08ab927",
   "files": [
     {
       "path": "index.html",
@@ -1131,13 +1131,13 @@
     },
     {
       "path": "scripts/generalImageWorker/__fixtures__/identityGate/golden.json",
-      "sha256": "f4d359df4470e2dcd79d643074d397234ebdd06767f626e5e11238750062615f",
-      "bytes": 3561
+      "sha256": "491c39c64028a729345fadbf1e9ada23262ad28a23fba29f828671dc26954681",
+      "bytes": 3557
     },
     {
       "path": "scripts/generalImageWorker/__fixtures__/identityGate/make-golden.py",
-      "sha256": "084729905976a76823cb842d8bacc3f76f881a3f9bf43f552d19d6fa42c6fc61",
-      "bytes": 4003
+      "sha256": "912cc28125c5d92d21fa03c54874ad6d9afbf5e4fd666cc041e40aebe7985811",
+      "bytes": 3999
     },
     {
       "path": "scripts/generalImageWorker/__fixtures__/identityGate/person.png",
