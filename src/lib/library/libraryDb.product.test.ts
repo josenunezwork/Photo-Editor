@@ -147,7 +147,7 @@ describe('LibraryDocumentRef product metadata storage boundary', () => {
           photoId: 'photo-1',
           product: {
             sku: '61362GY-A',
-            vendor: 'Salsbury',
+            vendor: 'Acme',
           } as never,
         },
       ]),
@@ -161,7 +161,7 @@ describe('LibraryDocumentRef product metadata storage boundary', () => {
           source: { kind: 'snapshot', tileDocumentId: 'tile-extra-col' },
           product: {
             sku: '61362GY-A',
-            vendor: 'Salsbury',
+            vendor: 'Acme',
             imageSrc: 'https://example.com/01.jpg',
           } as never,
         },
@@ -194,7 +194,7 @@ describe('LibraryDocumentRef product metadata storage boundary', () => {
     };
     expect(rawAfterRead.documents[0]?.product).toEqual({
       sku: '61362GY-A',
-      vendor: 'Salsbury',
+      vendor: 'Acme',
       imageSrc: 'https://example.com/01.jpg',
     });
 
@@ -242,7 +242,7 @@ describe('LibraryDocumentRef product metadata storage boundary', () => {
         updatedAt: project.updatedAt + 1,
         documents: project.documents.map((doc) => ({
           ...doc,
-          product: { sku: '61362GY-A', vendor: 'Salsbury' } as never,
+          product: { sku: '61362GY-A', vendor: 'Acme' } as never,
         })),
       })),
     ).rejects.toThrow('Cannot store a malformed library project.');
@@ -258,7 +258,7 @@ describe('LibraryDocumentRef product metadata storage boundary', () => {
   it('loads a row carrying both a malformed product and a malformed productFamily, keeps tiles referenced, and permits unrelated rating mutations', async () => {
     await saveProject(makeProject({ id: 'seed-db', createdAt: 1_000 }));
 
-    const badProduct = { sku: '61362GY-A', vendor: 'Salsbury' };
+    const badProduct = { sku: '61362GY-A', vendor: 'Acme' };
     const badFamily = { kind: 'family', id: 'stem:locker', label: 'Lockers', confidence: 0.9 };
     const validProduct = { sku: '62362TN-A', handle: 'metal-locker-tan', title: 'Metal Locker - Tan', imagePosition: 1 };
     const validFamily = { kind: 'family' as const, id: 'stem:locker', label: 'Lockers' };
@@ -370,7 +370,7 @@ describe('LibraryDocumentRef product metadata storage boundary', () => {
   it('loads a row carrying malformed product, productFamily, and replacedSource together, keeps tiles referenced, enforces all three write guards, and permits unrelated rating mutations', async () => {
     await saveProject(makeProject({ id: 'seed-db', createdAt: 1_000 }));
 
-    const badProduct = { sku: '61362GY-A', vendor: 'Salsbury' };
+    const badProduct = { sku: '61362GY-A', vendor: 'Acme' };
     const badFamily = { kind: 'family', id: 'stem:locker', label: 'Lockers', confidence: 0.9 };
     const badReplaced = { tileDocumentId: 'tile-three-bad', archivedVersionId: 'missing-ver', priorVersionIds: ['other-ver'] };
     const validProduct = { sku: '62362TN-A', handle: 'metal-locker-tan', title: 'Metal Locker - Tan', imagePosition: 1 };

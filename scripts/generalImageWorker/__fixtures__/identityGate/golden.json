@@ -1,5 +1,5 @@
 {
- "scorer": "eval/pool/identity_score.py (salsbury-pool X5, 2026-11-05)",
+ "scorer": "eval/pool/identity_score.py (shop-pool X5, 2026-11-05)",
  "rows": {
   "identical": {
    "id": "identical",

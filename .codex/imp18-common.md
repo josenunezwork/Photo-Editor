@@ -72,7 +72,7 @@ them consistent.
 
 ## Execution model (orchestrator runs this; lanes just need to know their track)
 
-Six parallel tracks in worktrees under `C:\Users\jnunez\.gimpshop-worktrees\imp18-<lane>`
+Six parallel tracks in worktrees under `C:\Users\<user>\.gimpshop-worktrees\imp18-<lane>`
 (junction-shared read-only `node_modules`, IMP17 pattern), branched from the round-open commit:
 
 | Track | Lane(s) | Size | Notes |

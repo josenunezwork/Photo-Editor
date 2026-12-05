@@ -75,7 +75,7 @@ describe('assessProjectSampleSubject with learned brand marks', () => {
     expect(withMarks.framing?.bounds.width).toBeGreaterThan(0);
   });
 
-  it('passes real locker photos carrying the SALSBURY badge when given the learned mark set', async () => {
+  it('passes real locker photos carrying the ACME badge when given the learned mark set', async () => {
     if (!LOCKERS_DIR) return;
     const files = (await readSmbLockerPhotoNames(join(LOCKERS_DIR, '..'))).filter(name => /\.jpe?g$/i.test(name)).slice(0, 16);
     const decoded = new Map<string, BrandMarkRaster>();

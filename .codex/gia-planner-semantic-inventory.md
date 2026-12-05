@@ -2,7 +2,7 @@
 
 ## Scope
 
-Prompt-only follow-up to the Salsbury canary review. The observed omissions and
+Prompt-only follow-up to the canary review. The observed omissions and
 old-background contamination motivate source-first planning; they do not establish
 that this guidance improves segmentation or visual results. Existing critic V2,
 provider schemas, metadata projections, tool authority and budgets remain exact.

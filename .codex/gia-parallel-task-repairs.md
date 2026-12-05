@@ -441,7 +441,7 @@ snapshot. There was no Keep or publication.
 This is actual ordinary controller/service execution for the deliberately prescribed
 sequence, not natural planner tool choice, browser UI/Keep verification or evidence
 for the newer revise-to-local-correction and resource/concurrency paths. No code
-tests, typecheck, lint, build or browser suite ran. The eight-folder Salsbury redo
+tests, typecheck, lint, build or browser suite ran. The eight-folder redo
 and full delivery remain unfinished; individual accepted research candidates do
 not establish completion of that edition.
 

@@ -1375,7 +1375,7 @@ ships coverage *visibility* but defers numeric floors to the owner's first measu
 
 **Execution model (as run):** with suite verification waived, Lane A lost its serial-preflight
 rationale — **all nine lanes fan out concurrently**, one Opus agent per git worktree under
-`C:\Users\jnunez\.gimpshop-worktrees\imp17-*` (outside OneDrive; `node_modules` junction-shared
+`C:\Users\<user>\.gimpshop-worktrees\imp17-*` (outside OneDrive; `node_modules` junction-shared
 read-only — no dev servers or vitest run in worktrees, consistent with the waiver; AGENTS.md's
 no-symlink-share rule is scoped to concurrent dev servers). B∥C run in parallel under a
 function-level ownership contract in their shared files (the IMP16-E two-agent precedent),
@@ -1484,7 +1484,7 @@ proof (3.88:1) that one dark value cannot serve both. **Pre-existing defect disc
 re-verification, not introduced this round): undo of a brush stroke on a layer mask throws on the
 shipped tile-diff paint path (RGBA8 mask vs RGBA16F `copyMask` backup); recorded in
 `.codex/imp17-c-undo-bytes.md` §D9, surfaced as a follow-up task. Worktrees `imp17-{a..i}` remain
-under `C:\Users\jnunez\.gimpshop-worktrees` with their branches for archaeology; safe to delete.
+under `C:\Users\<user>\.gimpshop-worktrees` with their branches for archaeology; safe to delete.
 
 ## IMP18 — Agent-harness parity round: plan mode, policy, structured params, MCP, trust gates (opened 2026-08-05)
 
@@ -1512,7 +1512,7 @@ re-verification against its branch point (spec-then-falsify), drift recorded in 
 DEVIATIONS section.
 
 **Execution model:** six parallel tracks, one Opus agent per git worktree under
-`C:\Users\jnunez\.gimpshop-worktrees\imp18-*` (outside OneDrive; `node_modules`
+`C:\Users\<user>\.gimpshop-worktrees\imp18-*` (outside OneDrive; `node_modules`
 junction-shared read-only; no dev servers, no vitest — suite verification waived by owner
 directive, `npm run typecheck` is the only in-worktree gate). T1=A, T2=B, T3=F→C serial on one
 branch (shared execution-policy seam + `AgentRunWorkspace.tsx`; C branches from F's tip),

@@ -1342,7 +1342,7 @@ experiment waves using the earlier qualified harness are separate evidence and d
 not prove V4 execution, reference use or 500-photo quality. No new execution or
 spending is claimed by this documentation update.
 
-### Autonomous Harness and Salsbury Redo — 2026-11-02
+### Autonomous Harness and Manufacturer Redo — 2026-11-02
 
 Status note: implementation through `35bac0a0f`, including the qualified
 parent-evidence and response-diagnostic slice below, was published to main. The
@@ -1377,7 +1377,7 @@ build/privacy inspection passed, and the documented finite bundle policy passes
 against that same artifact. This is focused qualification, not a repeated full
 gate; live image outcomes remain separate evidence.
 
-The owner requested a fresh edition of all 72 Salsbury outputs. Individual audits
+The owner requested a fresh edition of all 72 manufacturer outputs. Individual audits
 identify 25 retain candidates, 45 targeted repairs, one regeneration and one
 uncertain case; these are initial dispositions, not completed delivery. Existing
 sources and earlier delivered folders remain intact. The redo separates exact
@@ -1754,7 +1754,7 @@ actual controller/service evidence; the first blind native review passed the exa
 candidate, with a second review pending. No browser
 flow, Keep, natural tool-choice or new continuation/resource qualification follows.
 The first run’s canonical use-review rejection remains intact. No code checks or
-builds ran. The eight-folder Salsbury redo and complete delivery remain unfinished.
+builds ran. The eight-folder redo and complete delivery remain unfinished.
 
 
 ### Selected-reference research factory

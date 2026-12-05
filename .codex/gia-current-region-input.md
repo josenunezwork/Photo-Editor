@@ -115,7 +115,7 @@ run is required to claim practical chaining success.
 
 ## Related diagnosis
 
-The Salsbury campaign's coarse protection restored old background and damaged
+The manufacturer campaign's coarse protection restored old background and damaged
 decal interiors after generation. Existing localized findings, overlays,
 observations and goal-based review already express that defect; no additional
 quality category or permission-widening mechanism is added. A mask's source

@@ -503,11 +503,11 @@ live under /private/tmp/photo-editor-image-experiment-20261101-wave4 and wave5.
 Original ledgers now retain $98.39 OpenAI and $21.00 Gemini, leaving $1.61/$29.00.
 These holds are conservative reservations, not invoices.
 
-The owner supplied the Salsbury project and requested eight folders, each containing
+The owner supplied the manufacturer project and requested eight folders, each containing
 a different environment treatment of the entire image set, then Astra review.
 The campaign has nine sources (six raster files plus three saved-page banners),
 with five same-scene official higher-resolution counterparts. Original inputs
-remain unchanged. Staging is /private/tmp/salsbury-harness-20261101; working and
+remain unchanged. Staging is /private/tmp/store-harness-20261101; working and
 creative manifests bind current sources, brand reference and eight directions.
 Product details, logos/text/screens and existing people remain protected. The
 initial plan uses two grouped image calls per style within existing original
@@ -528,7 +528,7 @@ external campaign guard still require the first image canary. The campaign uses
 working originals, not from the generated carrier.
 
 
-## Salsbury native review and evidence-scope correction
+## Manufacturer native review and evidence-scope correction
 
 The first nine-image contemporary canary completed two overlapping Gemini image
 requests using the optional 2K adapter. All 2,836,235 protected pixels and original
@@ -566,7 +566,7 @@ true subject from old-background fringes and islands, and captures reusable fail
 mechanisms without an extra model request. This is prompt guidance, not live proof
 of autonomous semantic completeness.
 
-All 72 Salsbury base images have been produced. Native source preservation and
+All 72 manufacturer base images have been produced. Native source preservation and
 individual visual acceptance are tracked separately. The selected set currently
 contains 64 Astra-approved images; eight explicitly selected revisions are in one
 final Gemini request, followed by one routine sheet critique and individual Astra
@@ -677,12 +677,12 @@ retained current artifact with this measured allowance. Shipped/privacy/agentic
 browser supplements, isolated-worker qualification and actual main boot remain
 open at this checkpoint. No complete qualification claim follows yet.
 
-All 72 Salsbury selected images now have individual exact-hash Astra PASS records.
+All 72 manufacturer selected images now have individual exact-hash Astra PASS records.
 Final selection digest is
 3eb0f9685fd0312f54aea11007606682b66dbd241cff1013f856628e7a74968e.
 The final whole-set review passes at that digest. Eight style folders, each with
 nine native PNGs, are delivered under
-/Users/josenunez/Downloads/salsbury image redesign project. All 199 copied files
+~/Downloads/store image redesign project. All 199 copied files
 match staging; a separate root readback verifies all 72 native PNG hashes. The
 portable gallery has 286 resolving relative links. Actual copy and review receipts
 remain under the external campaign delivery/ and reviews/astra-whole-set/ folders.
