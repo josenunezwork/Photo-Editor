@@ -4,7 +4,7 @@ import { measureOverlayHalo, type OverlayHaloCounters } from './overlayHalo';
 
 const W = 220, H = 120;
 
-interface Scene { data: Uint8ClampedArray; core: Uint8Array; ring: Uint8Array; shadow: Uint8Array; digit: Uint8Array; allowed: Uint8Array }
+interface Scene { data: Uint8ClampedArray; core: Uint8Array; ring: Uint8Array; shadow: Uint8Array; digit: Uint8Array; seam: Uint8Array; allowed: Uint8Array }
 
 function rect(mask: Uint8Array, x0: number, y0: number, x1: number, y1: number) {
   for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) mask[y * W + x] = 1;
@@ -23,7 +23,7 @@ function dilate(mask: Uint8Array, r: number): Uint8Array {
 }
 
 /** Red lettering with a light outline and a (4,4) drop shadow over a grey panel and a dark cavity. */
-function scene({ outline = true, shadow = true, ink = [220, 40, 40] as readonly number[] } = {}): Scene {
+function scene({ outline = true, shadow = true, ink = [220, 40, 40] as readonly number[], seamX = -1, shade = 0.55 } = {}): Scene {
   const core = new Uint8Array(W * H);
   // Five thick glyph strokes straddling the grey/dark boundary at x = 110.
   rect(core, 30, 30, 42, 80); rect(core, 30, 30, 70, 40); rect(core, 85, 30, 97, 80);
@@ -39,20 +39,57 @@ function scene({ outline = true, shadow = true, ink = [220, 40, 40] as readonly 
   }
   const digit = new Uint8Array(W * H);
   rect(digit, 185, 40, 192, 60); rect(digit, 192, 40, 200, 44);
+  // A one-pixel door seam segment lying wholly inside the shadow, enclosed by lettering and its shadow.
+  const seam = new Uint8Array(W * H);
+  if (seamX >= 0) rect(seam, seamX, 50, seamX + 1, 76);
   const data = new Uint8ClampedArray(W * H * 4);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const i = y * W + x, o = i * 4;
     let v = x < 110 ? 150 : 40;
     v += ((x * 7 + y * 13) % 5) - 2;
     let rgb = [v, v, v];
-    if (shadowMask[i]) rgb = rgb.map(c => c * 0.55);
+    if (seam[i]) rgb = rgb.map(c => c * 0.75);
+    if (shadowMask[i]) rgb = rgb.map(c => c * shade);
     if (ringMask[i]) rgb = [236, 236, 236];
     if (core[i]) rgb = [...ink];
     if (digit[i]) rgb = [20, 20, 20];
     data[o] = rgb[0]!; data[o + 1] = rgb[1]!; data[o + 2] = rgb[2]!; data[o + 3] = 255;
   }
   const allowed = new Uint8Array(W * H).fill(255);
-  return { data, core: core.map(v => v ? 255 : 0), ring: ringMask, shadow: shadowMask, digit, allowed };
+  return { data, core: core.map(v => v ? 255 : 0), ring: ringMask, shadow: shadowMask, digit, seam, allowed };
+}
+
+/** Plain lettering (no outline, no shadow) with anti-aliased edges: the ink's coverage falls off over two pixels. */
+function antiAliasedScene(ink: readonly number[], shadow = false): Scene {
+  const base = scene({ outline: false, shadow, ink });
+  const hard = base.core.map(v => v ? 1 : 0);
+  // Coverage = mean of the hard glyph over a 3x3 window, applied twice (soft, roughly two-pixel edge).
+  const blur = (m: Float32Array) => {
+    const out = new Float32Array(m.length);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      let sum = 0, n = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx, ny = y + dy;
+        if (nx >= 0 && nx < W && ny >= 0 && ny < H) { sum += m[ny * W + nx]!; n++; }
+      }
+      out[y * W + x] = sum / n;
+    }
+    return out;
+  };
+  const alpha = blur(blur(Float32Array.from(hard)));
+  const data = new Uint8ClampedArray(base.data);
+  const core = new Uint8Array(W * H);
+  for (let i = 0; i < W * H; i++) {
+    const a = alpha[i]!;
+    if (base.digit[i]) continue;
+    const o = i * 4, x = i % W, y = (i - x) / W;
+    const v = (x < 110 ? 150 : 40) + ((x * 7 + y * 13) % 5) - 2;
+    // Ground under the ink: the plain panel inside the glyph, the (possibly shadowed) scene outside it.
+    for (let c = 0; c < 3; c++) data[o + c] = Math.round(a * ink[c]! + (1 - a) * (hard[i] ? v : base.data[o + c]!));
+    // A detector keeps pixels at least half covered by the ink.
+    if (a >= 0.5) core[i] = 255;
+  }
+  return { ...base, data, core };
 }
 
 function coverage(halo: Uint8Array, mask: Uint8Array) {
@@ -81,7 +118,6 @@ describe('measureOverlayHalo', () => {
     // Nothing outside ring and shadow joins.
     let stray = 0;
     for (let i = 0; i < W * H; i++) if (measured!.halo[i] && !s.ring[i] && !s.shadow[i]) stray++;
-    if (stray) for (let i = 0; i < W * H; i++) if (measured!.halo[i] && !s.ring[i] && !s.shadow[i]) console.log("STRAY", i % W, Math.floor(i / W), s.data[i * 4], s.core[i], s.digit[i]);
     expect(stray).toBe(0);
   });
 
@@ -100,6 +136,30 @@ describe('measureOverlayHalo', () => {
     for (let i = 0; i < W * H; i++) allowed[i] = i % W < 100 ? 255 : 0;
     const measured = measureOverlayHalo({ width: W, height: H, data: s.data }, s.core, allowed)!;
     for (let i = 0; i < W * H; i++) if (measured.halo[i]) expect(i % W).toBeLessThan(100);
+  });
+
+  it('leaves anti-aliased plain lettering alone: no ring or shadow is measured from its soft edge', () => {
+    for (const ink of [[220, 40, 40], [235, 150, 150]] as const) {
+      const s = antiAliasedScene(ink);
+      const counters: OverlayHaloCounters = { reached: 0, chromatic: 0, measured: 0 };
+      const measured = measureOverlayHalo({ width: W, height: H, data: s.data }, s.core, s.allowed, counters);
+      expect(counters.chromatic).toBe(1);
+      expect(measured).toBeNull();
+    }
+    // The same soft-edged lettering with a drop shadow still measures the shadow.
+    const shadowed = antiAliasedScene([220, 40, 40], true);
+    const measured = measureOverlayHalo({ width: W, height: H, data: shadowed.data }, shadowed.core, shadowed.allowed);
+    expect(measured?.shadowOffset).toEqual({ dx: 4, dy: 4 });
+    expect(coverage(measured!.halo, shadowed.shadow)).toBeGreaterThan(0.85);
+    expect(coverage(measured!.halo, shadowed.digit)).toBe(0);
+  });
+
+  it('keeps a seam crossing the drop shadow out of the halo', () => {
+    const s = scene({ outline: false, seamX: 44, shade: 0.8 });
+    const measured = measureOverlayHalo({ width: W, height: H, data: s.data }, s.core, s.allowed)!;
+    expect(measured.shadowOffset).not.toBeNull();
+    expect(coverage(measured.halo, s.seam)).toBe(0);
+    expect(coverage(measured.halo, s.shadow.map((v, i) => v && !s.seam[i] ? 1 : 0))).toBeGreaterThan(0.85);
   });
 
   it('returns null for plain lettering, neutral marks and too-small cores', () => {

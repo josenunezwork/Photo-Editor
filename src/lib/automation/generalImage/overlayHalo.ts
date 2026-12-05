@@ -31,7 +31,9 @@ const MAX_SHADOW_SHIFT = 8;
 /** Box radii (applied twice, roughly Gaussian): crisp and soft drop shadows. */
 const SHADOW_BLURS = [1, 2, 3] as const;
 const MAX_SHADOW_SAMPLES = 30_000;
-/** Anti-aliased ink edge: every glyph darkens or lightens its first pixels, shadow or not. */
+/** How far toward its glyph copy a shadow pixel is checked for lighter ground (a seam, not a shadow). */
+const SHADOW_STEP_PX = 3;
+/** Anti-aliased ink edge: every glyph lightens or darkens its first pixels, so they say nothing about a shadow. */
 const FRINGE_PX = 2;
 const REFERENCE_WINDOW = 6;
 const MAX_SHADOW_DARKENING = 0.5;
@@ -213,6 +215,41 @@ export function measureOverlayHalo(
   for (let seen = 0; medianStep < 255 && (seen += stepHistogram[medianStep]!) < steps / 2;) medianStep++;
   const noise = Math.max(6, 2.5 * medianStep);
 
+  // Anti-aliased fringe: just outside the core, a pixel that is ink blended over the plain ground. Its ink
+  // share follows from its chroma along the ink; when that share of the nearest glyph pixel's colour over
+  // the surround reproduces its luma, the pixel's deviation is the ink's own soft edge, not an outline or
+  // a shadow, so it is neither evidence for one nor part of one.
+  const nearestGlyph = new Int32Array(size).fill(-1);
+  const fringeQueue: number[] = [];
+  for (let i = 0; i < size; i++) if (glyph[i]) { nearestGlyph[i] = i; fringeQueue.push(i); }
+  for (let head = 0; head < fringeQueue.length; head++) {
+    const i = fringeQueue[head]!;
+    const x = i % width, y = (i - x) / width;
+    for (let dy = -1; dy <= 1; dy++) {
+      const ny = y + dy;
+      if (ny < 0 || ny >= height) continue;
+      for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx;
+        if (nx < 0 || nx >= width) continue;
+        const j = ny * width + nx;
+        if (nearestGlyph[j]! >= 0 || distance[j]! > FRINGE_PX) continue;
+        nearestGlyph[j] = nearestGlyph[i]!;
+        fringeQueue.push(j);
+      }
+    }
+  }
+  const alongInk = (o: number) => { const [cr, cb] = chroma(o); return (cr * ink[0] + cb * ink[1]) / inkLength; };
+  const inkFringe = new Uint8Array(size);
+  for (let i = 0; i < size; i++) {
+    const d = distance[i]!, g = nearestGlyph[i]!;
+    if (core[i] || d < 1 || d > FRINGE_PX || g < 0 || Number.isNaN(reference[i]!)) continue;
+    const share = Math.min(1, alongInk(i * 4) / alongInk(g * 4));
+    if (!(share > 0)) continue;
+    const blend = (ref: number) => share * luma[g]! + (1 - share) * ref;
+    const lo = Math.min(blend(refMin[i]!), blend(refMax[i]!)), hi = Math.max(blend(refMin[i]!), blend(refMax[i]!));
+    if (luma[i]! >= lo - noise && luma[i]! <= hi + noise) inkFringe[i] = 1;
+  }
+
   // Shadow: a darker, offset and possibly blurred copy of the glyphs. A shadow multiplies the ground,
   // so fit relative darkening ~ k * blur_r(glyph) shifted by (dx, dy) over the surround inside the
   // reference band; keep the fit explaining the most.
@@ -220,7 +257,7 @@ export function measureOverlayHalo(
   const ground = (i: number) => Math.max(24, refMin[i]!);
   const samples: number[] = [];
   for (let i = 0; i < size; i++) {
-    if (core[i] || distance[i]! < 1 || distance[i]! >= SURROUND_FROM || Number.isNaN(reference[i]!)) continue;
+    if (core[i] || inkFringe[i] || distance[i]! < 1 || distance[i]! >= SURROUND_FROM || Number.isNaN(reference[i]!)) continue;
     samples.push(i);
   }
   const sampleStride = Math.max(1, Math.ceil(samples.length / MAX_SHADOW_SAMPLES));
@@ -273,7 +310,7 @@ export function measureOverlayHalo(
   const light = new Float64Array(MAX_RING + 1), dark = new Float64Array(MAX_RING + 1), counts = new Float64Array(MAX_RING + 1);
   for (let i = 0; i < size; i++) {
     const d = distance[i]!;
-    if (d < 1 || d > MAX_RING || core[i] || Number.isNaN(reference[i]!) || shadowFootprint?.[i]) continue;
+    if (d < 1 || d > MAX_RING || core[i] || inkFringe[i] || Number.isNaN(reference[i]!) || shadowFootprint?.[i]) continue;
     light[d] += lighter[i]!;
     dark[d] -= darker[i]!;
     counts[d]++;
@@ -295,10 +332,34 @@ export function measureOverlayHalo(
 
   if (!ringWidth && !shadowOffset) return null;
 
+  // A shadow darkens steadily toward its glyph copy (or stays flat inside a crisp one). A seam or a lock
+  // edge inside the footprint is a dark line with lighter ground on its glyph side; it stays out. The
+  // check stops at the lettering itself: its outline ring and anti-aliased fringe are lighter by design.
+  const glyphEdge = Math.max(ringWidth, FRINGE_PX);
+  const darkFeatureAgainstShadow = (i: number): boolean => {
+    const x = i % width, y = (i - x) / width;
+    if (x < 1 || y < 1 || x >= width - 1 || y >= height - 1) return false;
+    const gx = predicted[i + 1]! - predicted[i - 1]!, gy = predicted[i + width]! - predicted[i - width]!;
+    const g = Math.hypot(gx, gy);
+    if (g < 1e-3) return false;
+    // A one-pixel dark ridge across the shadow's gradient (lighter on both sides) is a line, not a shadow.
+    const ux = Math.round(gx / g), uy = Math.round(gy / g);
+    const ahead = i + uy * width + ux, behind = i - uy * width - ux;
+    if ((ux || uy) && !core[ahead] && !core[behind]
+      && luma[ahead]! - luma[i]! > noise && luma[behind]! - luma[i]! > noise) return true;
+    for (let step = 1; step <= SHADOW_STEP_PX; step++) {
+      const nx = Math.round(x + step * gx / g), ny = Math.round(y + step * gy / g);
+      if (nx < 0 || nx >= width || ny < 0 || ny >= height) break;
+      const j = ny * width + nx;
+      if (core[j] || distance[j]! <= glyphEdge) break;
+      if (luma[j]! - luma[i]! > noise) return true;
+    }
+    return false;
+  };
   const halo = new Uint8Array(size);
   let haloPixels = 0;
   for (let i = 0; i < size; i++) {
-    if (core[i] || allowed[i] !== 255 || Number.isNaN(reference[i]!)) continue;
+    if (core[i] || inkFringe[i] || allowed[i] !== 255 || Number.isNaN(reference[i]!)) continue;
     // Product beside the lettering (a black cabinet edge next to a letter on white) deviates far more
     // than the measured ring or shadow does there; it stays out.
     const d = distance[i]!;
@@ -307,7 +368,8 @@ export function measureOverlayHalo(
       && deviation <= 3 * ringStep[d]! / counts[d]! + noise;
     // Overlay shadows are translucent: hardware darker than half its ground (a lock under the letters) is not shadow.
     const shadow = shadowFootprint?.[i] === 1 && darker[i]! < -fade
-      && -darker[i]! <= Math.min(2 * best!.k * ground(i) + noise, MAX_SHADOW_DARKENING * ground(i));
+      && -darker[i]! <= Math.min(2 * best!.k * ground(i) + noise, MAX_SHADOW_DARKENING * ground(i))
+      && !darkFeatureAgainstShadow(i);
     if (ring || shadow) { halo[i] = 255; haloPixels++; }
   }
   // Product structure (a door seam, a lock) continues past the halo; a ring or shadow does not. Halo
