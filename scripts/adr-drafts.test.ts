@@ -70,6 +70,13 @@ describe('promoting ADR drafts at landing', () => {
     expect(promoteAdrDrafts(root).promoted[0]!.number).toBe('0010');
   });
 
+  it('refuses to mint a number past 9999, which the four-digit file pattern cannot index', () => {
+    write('docs/adr/README.md', INDEX + '| 9999 | Claimed by hand |\n');
+    write('docs/adr/draft-x.md', '# X\n');
+    expect(() => promoteAdrDrafts(root)).toThrow('past 9999');
+    expect(existsSync(join(root, 'docs/adr/draft-x.md'))).toBe(true);
+  });
+
   it('refuses a draft with no title and leaves the tree untouched', () => {
     write('docs/adr/draft-bad.md', 'no heading\n');
     expect(() => promoteAdrDrafts(root)).toThrow('draft-bad.md has no "# " title');

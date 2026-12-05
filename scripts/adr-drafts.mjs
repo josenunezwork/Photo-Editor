@@ -97,6 +97,7 @@ export function promoteAdrDrafts(root) {
     const text = readFileSync(join(dir, draft), 'utf8');
     const title = adrTitle(text);
     if (!title) throw new Error(`${ADR_DIR}/${draft} has no "# " title`);
+    if (next > 9999) throw new Error(`ADR number would run past 9999 for ${ADR_DIR}/${draft}`);
     const number = String(next++).padStart(4, '0');
     const file = `${number}-${adrSlug(title) || draft.slice('draft-'.length, -3)}.md`;
     const lines = text.split('\n');
