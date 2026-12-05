@@ -7,6 +7,8 @@ import {
   formatBundleBaselineDiff,
   isSourceFile,
   menuCheckEnvironment,
+  parsePinsArgs,
+  PIN_GROUPS,
   pinRevision,
   pruneConsumedAllowancesDocument,
   recipeSurfaceCheckEnvironment,
@@ -153,6 +155,29 @@ describe('mechanical source pin planning', () => {
     } finally {
       rmSync(emptyHome, { recursive: true, force: true });
     }
+  });
+
+  it('selects pin groups so a landing can regenerate the cheap generated files before its tests', () => {
+    expect(parsePinsArgs([])).toEqual({ check: false, groups: ['generated', 'heavy'] });
+    expect(parsePinsArgs(['--check'])).toEqual({ check: true, groups: ['generated', 'heavy'] });
+    expect(parsePinsArgs(['--only', 'generated'])).toEqual({ check: false, groups: ['generated'] });
+    expect(parsePinsArgs(['--only=heavy', '--check'])).toEqual({ check: true, groups: ['heavy'] });
+    expect(() => parsePinsArgs(['--only'])).toThrow('Usage');
+    expect(() => parsePinsArgs(['--only', 'cheap'])).toThrow('Usage');
+    expect(() => parsePinsArgs(['--force'])).toThrow('Usage');
+    expect(PIN_GROUPS.generated).toEqual([
+      'src/ui/layout/MenuBar.menuTreePin.json',
+      'src/lib/automation/recipe/recipes.surfacePin.json',
+      'docs/generated/gimpshop-automation-tools.json',
+      'docs/generated/mcp-tool-catalog.json',
+      'automation-agent-kit/',
+    ]);
+    expect(PIN_GROUPS.heavy).toEqual([
+      'scripts/vite.config.chunk-policy.test.ts',
+      'scripts/featureProjects/workingSet/editor-source.json',
+      'scripts/bundle-baseline.json',
+      'scripts/bundle-growth-allowances.json',
+    ]);
   });
 
 });

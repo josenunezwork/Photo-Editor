@@ -12,3 +12,5 @@ export function pruneConsumedAllowancesDocument<T extends { readonly baseCommit:
   mergeBase: string,
   isAncestorOfMergeBase: (commit: string) => boolean,
 ): { nextDocument: { schemaVersion: 1; allowances: T[] }; pruned: T[] };
+export const PIN_GROUPS: { readonly generated: readonly string[]; readonly heavy: readonly string[] };
+export function parsePinsArgs(argv: readonly string[]): { check: boolean; groups: Array<'generated' | 'heavy'> };

@@ -55,6 +55,40 @@ export function viteConfigScripts(read, isFile) {
   return [...scripts];
 }
 
+/**
+ * Pin groups. `generated` files are cheap and fully derived from source, so a landing drops lane
+ * edits to them and regenerates them on the merged tree before its tests; `heavy` pins need a
+ * production build or a whole-source hash and are refreshed after the tests.
+ */
+export const PIN_GROUPS = {
+  generated: [
+    'src/ui/layout/MenuBar.menuTreePin.json',
+    'src/lib/automation/recipe/recipes.surfacePin.json',
+    'docs/generated/gimpshop-automation-tools.json',
+    'docs/generated/mcp-tool-catalog.json',
+    'automation-agent-kit/',
+  ],
+  heavy: [
+    'scripts/vite.config.chunk-policy.test.ts',
+    'scripts/featureProjects/workingSet/editor-source.json',
+    'scripts/bundle-baseline.json',
+    'scripts/bundle-growth-allowances.json',
+  ],
+};
+const PINS_USAGE = 'Usage: node scripts/refresh-pins.mjs [--check] [--only generated|heavy]';
+export function parsePinsArgs(argv) {
+  let check = false, only = null;
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === '--check') check = true;
+    else if (arg === '--only') only = argv[++i] ?? '';
+    else if (arg.startsWith('--only=')) only = arg.slice('--only='.length);
+    else throw new Error(PINS_USAGE);
+  }
+  if (only !== null && !Object.hasOwn(PIN_GROUPS, only)) throw new Error(PINS_USAGE);
+  return { check, groups: only === null ? Object.keys(PIN_GROUPS) : [only] };
+}
+
 const kb = bytes => `${(bytes / 1000).toFixed(2)} kB`;
 const signedKb = bytes => `${bytes >= 0 ? '+' : ''}${(bytes / 1000).toFixed(2)} kB`;
 
@@ -119,8 +153,8 @@ function main() {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
   if (process.cwd() !== root) throw new Error('Run pins from the repository root');
   const argv = process.argv.slice(2);
-  const check = argv.includes('--check');
-  if (argv.some(arg => arg !== '--check')) throw new Error('Usage: node scripts/refresh-pins.mjs [--check]');
+  const { check, groups } = parsePinsArgs(argv);
+  const heavy = groups.includes('heavy'), generated = groups.includes('generated');
   const nodeCheck = ensureQualifiedNode({ root, scriptPath: fileURLToPath(import.meta.url), argv, label: 'Pins' });
   if (nodeCheck.reexeced) {
     process.exitCode = nodeCheck.status;
@@ -154,6 +188,7 @@ function main() {
     if (!check && old !== text) writeFileSync(resolve(root, path), text);
   }
   try {
+    if (heavy) {
     const chunkPath = 'scripts/vite.config.chunk-policy.test.ts';
     const helperPath = resolve(scratch, 'collisions.ts');
     writeFileSync(helperPath, `import { MANUAL_CHUNK_SOURCE_PINS } from ${JSON.stringify(resolve(root, 'vite.config.ts'))};\nimport { readdirSync } from 'node:fs';\nimport { relative, resolve } from 'node:path';\nfunction files(dir: string): string[] { return readdirSync(dir, {withFileTypes:true}).flatMap(e => { const p=resolve(dir,e.name); return e.isDirectory()?files(p):e.isFile() && /\\.[cm]?[jt]sx?$/.test(e.name) && !e.name.includes('.test.')?[relative(process.cwd(),p)]:[]; }); }\nconst entries = files(resolve('src')).sort().flatMap(path => { const id='/repo/'+path; const chunks=[...new Set(MANUAL_CHUNK_SOURCE_PINS.filter(pin => pin.match === 'exact' ? id.endsWith('/'+pin.path) : id.includes('/'+pin.path)).map(pin=>pin.chunk))]; return chunks.length>1?[[path,chunks]]:[]; });\nconsole.log(JSON.stringify(Object.fromEntries(entries)));\n`);
@@ -164,6 +199,8 @@ function main() {
     if (!pattern.test(source)) throw new Error('Chunk collision table not found');
     update(chunkPath, source.replace(pattern, replacement), 'chunk collision table');
 
+    }
+    if (generated) {
     const menuPath = 'src/ui/layout/MenuBar.menuTreePin.json';
     if (check) {
       const menu = spawnSync(process.execPath, [resolve(root, 'node_modules/vitest/vitest.mjs'), 'run', 'src/ui/layout/MenuBar.menuTreePin.test.tsx'], { cwd: root, encoding: 'utf8', env: menuCheckEnvironment(process.env) });
@@ -199,6 +236,8 @@ function main() {
       run('npm', ['run', 'automation:planning-contracts']);
       for (const path of new Set([...artifactPaths, ...filesBelow('automation-agent-kit')])) showDiff(path, before.get(path) ?? '', existsSync(resolve(root, path)) ? read(path).toString() : '');
     }
+    }
+    if (heavy) {
     const pinPath = 'scripts/featureProjects/workingSet/editor-source.json';
     const oldPin = JSON.parse(read(pinPath));
     const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
@@ -264,6 +303,8 @@ function main() {
           console.log(`bundle growth allowances: skipped pruning (could not resolve merge base with ${baseRef})`);
         }
       }
+    }
+
     }
 
     console.log('Command catalog and editor store public surface pins encode stable interfaces; review and update them deliberately.');

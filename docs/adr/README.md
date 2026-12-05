@@ -2,10 +2,10 @@
 
 One file per numbered decision record, ordered by when its number was **assigned**, not when its
 file was written. This index is a navigation aid; each record remains the authority for its own
-status, scope, and acceptance history. `npm run docs:check` fails if an ADR is missing from this
-index, so add a row when you add a record. `AGENTS.md` (Session hygiene) says how a number is
-chosen: it comes from the program's ADR schedule and is recorded with the decision, never chosen
-by scanning this directory.
+status, scope, and acceptance history. `npm run docs:check` fails if a numbered ADR is missing
+from this index. A lane writes its record as `docs/adr/draft-<lane>.md` and adds no row: at
+landing, `scripts/adr-drafts.mjs` gives each draft the next number, renames it, rewrites links to
+it and adds its row here, so two lanes never collide on a number or a row.
 
 ## Why there are gaps in the numbering
 
