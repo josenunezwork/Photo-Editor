@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { LibraryProject } from '@/lib/library/types';
@@ -161,4 +162,80 @@ it('states the Ready shortcuts beside the section', async () => {
   const ready = screen.getByRole('region', { name: COPY.readySection(2) });
   const hint = within(ready).getByText(KEYS_COPY.readyKeys);
   expect(ready.getAttribute('aria-describedby')).toBe(hint.id);
+});
+it('keeps one card of a section in the Tab order however many cards there are', async () => {
+  const states: State[] = [...Array.from({ length: 30 }, () => 'ready' as const), 'kept', 'kept', 'undone', 'undone', 'check', 'check'];
+  await setup(states);
+  await keepButton(29);
+  const tabbableCards = () => [...document.querySelectorAll<HTMLElement>('[data-project-method-result]')]
+    .filter(element => element.tabIndex === 0 || element.querySelector('button:not([tabindex="-1"]), summary:not([tabindex="-1"])'))
+    .map(element => element.dataset.projectMethodResult);
+  // One per section: Ready, Need a check, Kept, Undone.
+  expect(tabbableCards()).toEqual([id(0), id(34), id(30), id(32)]);
+  card(19).focus();
+  await waitFor(() => expect(tabbableCards()).toEqual([id(19), id(34), id(30), id(32)]));
+  expect(card(19).tabIndex).toBe(0);
+  expect(card(0).tabIndex).toBe(-1);
+});
+
+it('reaches Keep All Ready from the twentieth card within ten Tabs', async () => {
+  const footer = await setup(Array.from({ length: 30 }, () => 'ready' as const));
+  const bulk = await footer.findByRole('button', { name: COPY.keepPassing(30) });
+  await waitFor(() => expect(bulk).toHaveProperty('disabled', false));
+  await keepButton(19);
+  const user = userEvent.setup();
+  card(19).focus();
+  let presses = 0;
+  while (document.activeElement !== bulk && presses < 40) { await user.tab(); presses += 1; }
+  expect(document.activeElement).toBe(bulk);
+  expect(presses).toBeLessThanOrEqual(10);
+});
+
+it('moves with J, K, Home and End, and the next Tab lands inside the card reached', async () => {
+  await setup(['ready', 'ready', 'ready', 'ready', 'kept', 'kept', 'kept']);
+  await keepButton(3);
+  card(1).focus();
+  fireEvent.keyDown(card(1), { key: 'End' });
+  expect(document.activeElement).toBe(card(3));
+  fireEvent.keyDown(card(3), { key: 'Home' });
+  expect(document.activeElement).toBe(card(0));
+  fireEvent.keyDown(card(0), { key: 'j' });
+  expect(document.activeElement).toBe(card(1));
+  await userEvent.setup().tab();
+  expect(card(1).contains(document.activeElement)).toBe(true);
+  expect(document.activeElement).not.toBe(card(1));
+  // Kept cards can be walked the same way, since only one of them is a tab stop.
+  card(4).focus();
+  fireEvent.keyDown(card(4), { key: 'j' });
+  expect(document.activeElement).toBe(card(5));
+  fireEvent.keyDown(card(5), { key: 'End' });
+  expect(document.activeElement).toBe(card(6));
+  fireEvent.keyDown(card(6), { key: 'k' });
+  expect(document.activeElement).toBe(card(5));
+});
+
+it('hands the tab stop to the successor when the active card is kept', async () => {
+  keepSucceeds();
+  await setup(['ready', 'ready', 'ready']);
+  const button = await keepButton(1);
+  button.focus();
+  fireEvent.click(button);
+  await waitFor(() => expect(document.activeElement).toBe(card(2)));
+  expect(card(2).tabIndex).toBe(0);
+  expect(card(0).tabIndex).toBe(-1);
+});
+
+it('moves across Need a check cards with Home and End and keeps one of them as the tab stop', async () => {
+  await setup(['check', 'check', 'check', 'ready']);
+  const checks = [0, 1, 2].map(card);
+  expect(checks.map(element => element.tabIndex)).toEqual([0, -1, -1]);
+  checks[1]!.focus();
+  expect(fireEvent.keyDown(checks[1]!, { key: 'End' })).toBe(false);
+  expect(document.activeElement).toBe(checks[2]);
+  await waitFor(() => expect(checks.map(element => element.tabIndex)).toEqual([-1, -1, 0]));
+  expect(checks[0]!.querySelector('button:not([tabindex="-1"])')).toBeNull();
+  fireEvent.keyDown(checks[2]!, { key: 'Home' });
+  expect(document.activeElement).toBe(checks[0]);
+  // Outside a card, Home still scrolls the dialog.
+  expect(fireEvent.keyDown(screen.getByRole('heading', { name: COPY.checksSection(3) }), { key: 'Home' })).toBe(true);
 });

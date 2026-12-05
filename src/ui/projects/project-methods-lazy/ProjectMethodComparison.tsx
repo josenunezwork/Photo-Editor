@@ -67,8 +67,10 @@ export interface ProjectMethodSectionComparisonView {
   readonly view: 'whole' | 'logo';
 }
 
-export function ProjectMethodComparison({ title, comparison, thumbnail, afterFallback, sectionView, onInspect }: {
+export function ProjectMethodComparison({ title, comparison, thumbnail, afterFallback, sectionView, onInspect, tabIndex }: {
   readonly onInspect?: (opener: HTMLButtonElement) => void;
+  /** Set to -1 by a results section for every card but its active one, so a section is one tab stop. */
+  readonly tabIndex?: number;
   readonly title: string;
   readonly comparison: ComparisonPixels | null;
   readonly thumbnail?: LibraryDocumentRef['thumbnail'];
@@ -89,11 +91,11 @@ export function ProjectMethodComparison({ title, comparison, thumbnail, afterFal
   return <>
     <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
       <h4 className={`min-w-0 truncate text-[12px] font-medium text-primary ${comparison?.logo ? 'basis-full' : 'flex-1'}`} title={title}>{title}</h4>
-      {onInspect ? <button className={TOGGLE} onClick={event => onInspect(event.currentTarget)} type="button">{PROJECT_METHOD_INSPECTOR_COPY.inspect}</button> : null}
+      {onInspect ? <button tabIndex={tabIndex} className={TOGGLE} onClick={event => onInspect(event.currentTarget)} type="button">{PROJECT_METHOD_INSPECTOR_COPY.inspect}</button> : null}
       {comparison?.detail ? <div aria-label={COPY.viewLabel(title)} className="flex flex-wrap gap-1" role="group">
-        <button aria-pressed={active === 'whole'} className={TOGGLE} onClick={() => setView('whole')} type="button">{COPY.whole}</button>
-        <button aria-pressed={actual} className={TOGGLE} onClick={() => setView('detail')} title={detailHelp} type="button">{COPY.draftDetail}</button>
-        {comparison.logo ? <button aria-pressed={active === 'logo'} className={TOGGLE} onClick={() => setView('logo')} type="button">{COPY.logoDetail}</button> : null}
+        <button tabIndex={tabIndex} aria-pressed={active === 'whole'} className={TOGGLE} onClick={() => setView('whole')} type="button">{COPY.whole}</button>
+        <button tabIndex={tabIndex} aria-pressed={actual} className={TOGGLE} onClick={() => setView('detail')} title={detailHelp} type="button">{COPY.draftDetail}</button>
+        {comparison.logo ? <button tabIndex={tabIndex} aria-pressed={active === 'logo'} className={TOGGLE} onClick={() => setView('logo')} type="button">{COPY.logoDetail}</button> : null}
       </div> : null}
     </div>
     {actual ? <p className="text-[11px] text-secondary">{detailHelp}</p> : null}
