@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c45acd558419e00143a0c3f0abc076e282b8616b",
-  "editorRevision": "c45acd558419e00143a0c3f0abc076e282b8616b",
+  "qualifiedBase": "cdbcc3474824fefe99fc3439e28eb31b27b991e9",
+  "editorRevision": "cdbcc3474824fefe99fc3439e28eb31b27b991e9",
   "files": [
     {
       "path": "index.html",
@@ -901,8 +901,8 @@
     },
     {
       "path": "scripts/gate.mjs",
-      "sha256": "fc1207d5af132ce21dd8ee3751655781681840504248612434af19902410d2b3",
-      "bytes": 51823
+      "sha256": "f664fd2fb02d4fcec757e0cfb444addf06c7bb8d82f9da51be8d146652f5d69f",
+      "bytes": 52002
     },
     {
       "path": "scripts/gemini-work-judge-cli.ts",
@@ -16461,8 +16461,8 @@
     },
     {
       "path": "src/ui/projects/families-lazy/ProjectProductFamiliesGrid.tsx",
-      "sha256": "cc2001eb5caa963595f88bc3c11f8cecb6a942e18809e489f969d263a528283a",
-      "bytes": 58213
+      "sha256": "c8be439c1813fc1357ff482a07f4b200980ea50b2497a3556f14ef9886e3f087",
+      "bytes": 58573
     },
     {
       "path": "src/ui/projects/families-lazy/productFamilies.ts",
@@ -16676,8 +16676,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodReview.tsx",
-      "sha256": "3ef9d1a91d754d41d6728d62ef25f00053a548be121ccd4e4383a2073c739a6b",
-      "bytes": 103699
+      "sha256": "e8c21eae6e851d0241d42b06fec170347b988a044dbce16847e736b156b1f8e0",
+      "bytes": 103710
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodShareList.tsx",
@@ -16866,8 +16866,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodSampleFilterCopy.ts",
-      "sha256": "32c6b5db3bd80dc4d605e5a39a752996d51b9a99293fe80b89d3c563072a8b32",
-      "bytes": 260
+      "sha256": "d7bbc440149219aa5fc9e2efbfc08f2dfd020d93d34a7aef1e338631846f8014",
+      "bytes": 326
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodSampleSubject.ts",
@@ -17111,8 +17111,8 @@
     },
     {
       "path": "src/ui/projects/projectMethodReviewHolds.ts",
-      "sha256": "6f7895294960e92e75bff9a84c55d647e2eb1f6dc48aa7e06d9ff338bda4e1e9",
-      "bytes": 4886
+      "sha256": "d8d7debcdeee878e559bfda0ce1c3725f7ac38b7dd1b24082298d8f6beffb39b",
+      "bytes": 4776
     },
     {
       "path": "src/ui/projects/projectMethodReviewModel.ts",
@@ -17531,8 +17531,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "e6a369a0dd4f613f7aa1f6fb4b8fa615cc5781f49606aa78d5b215f7101d5b7e",
-      "bytes": 138182
+      "sha256": "46159b6384a66030f6b89ba2ac98a0e513875411c5866e55924925e945338bb2",
+      "bytes": 138449
     }
   ]
 }
