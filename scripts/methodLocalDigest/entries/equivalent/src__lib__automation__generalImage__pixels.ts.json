@@ -1,0 +1,6 @@
+{
+  "file": "src/lib/automation/generalImage/pixels.ts",
+  "qualified": "f5a4f9433bf16be5700bf069be449ed0e9c6c74d249b2c7a053ad20681fd88e5",
+  "equivalent": "819949ce7f671fa9119ff4d27f941e724822a19e08b5e06afa3fc841b675570c",
+  "reason": "The larger preview is opt-in for critic evidence. Local Look rendering uses the same pixel algorithms."
+}

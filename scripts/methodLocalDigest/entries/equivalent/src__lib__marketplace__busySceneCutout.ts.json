@@ -1,0 +1,6 @@
+{
+  "file": "src/lib/marketplace/busySceneCutout.ts",
+  "qualified": "36920313b4a648ffce854f1db74c23c8cc9ba137e36434670736e85f020ffd1b",
+  "equivalent": "24270566eacd7b24c24749d4d8cfd2cd4ab4db5643018cde8ca3bed1515c234a",
+  "reason": "The optional report names how the existing Boolean decision was reached."
+}

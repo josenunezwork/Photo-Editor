@@ -1,0 +1,6 @@
+{
+  "file": "src/lib/automation/agent/agentColorDifference.ts",
+  "qualified": "56629d6dae296ef20c6d9e835cd164dfc4bd2e6052f1632726d6f66f722fec49",
+  "equivalent": "fff4315a6ad190c82e9b98196c4c3e7b1699506c63e27eac54947e950229f751",
+  "reason": "The colour modules share the same transfer, luma and CIEDE2000 arithmetic."
+}

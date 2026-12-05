@@ -1,0 +1,6 @@
+{
+  "file": "scripts/catalogue/methodWorker.ts",
+  "qualified": "d5f4492f312bac1eb857953fe34ecd8d3c561991e68f337183b4121139bc015b",
+  "equivalent": "8b687d73c7ab3c9f9b1c27545707597047037ea56e36b4cd21b0425a64f74157",
+  "reason": "The worker sends the report code separately from the receipt bound into outputs."
+}

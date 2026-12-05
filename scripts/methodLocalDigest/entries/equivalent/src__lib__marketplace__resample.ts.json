@@ -1,0 +1,6 @@
+{
+  "file": "src/lib/marketplace/resample.ts",
+  "qualified": "49a5ce58aafc1b7d82c45596b11508fead9c2ca0a7db8293e225a9dd1b54671e",
+  "equivalent": "291b70e9cd2565aa1139d327d93eaf92979745708413d04299fcab073f34e4ea",
+  "reason": "Area downsampling and framing resample are opt-in for on-device framing; saved Look tent resampling is unchanged."
+}

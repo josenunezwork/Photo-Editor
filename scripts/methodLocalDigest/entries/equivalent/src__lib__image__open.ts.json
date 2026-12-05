@@ -1,0 +1,6 @@
+{
+  "file": "src/lib/image/open.ts",
+  "qualified": "e6e53f64440dfc8b8ff78e5c5a8445e38468df99b70facff5335c32adcde63",
+  "equivalent": "624ca6049ea93e79f8dca1260808bb6e941dfe1054c765a443129bb96f63bc5d",
+  "reason": "The progressive import reuses its probe. Look readback and Keep use the unchanged decode paths."
+}

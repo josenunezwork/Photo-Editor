@@ -1,0 +1,6 @@
+{
+  "file": "src/lib/marketplace/color.ts",
+  "qualified": "119605bfc4f3782c59c9699adaf849fead89655381fc3600c9256e228059cc08",
+  "equivalent": "6b6b60fa38e0e713cd56d6f53c9c1829d944ea37e57ae02469f1af4612d86d7b",
+  "reason": "The colour modules share the same transfer, luma and CIEDE2000 arithmetic."
+}

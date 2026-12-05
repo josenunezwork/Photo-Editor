@@ -1,0 +1,14 @@
+{
+  "file": "src/lib/automation/agent/creativePartner/assignmentValidation.ts",
+  "qualified": "a576ba90f0919aba5544d274ab809b37c269ac6c1ceb90ec4343e5c39e4a3c91",
+  "equivalent": "1cff5fe53717df2a8789ff53fbe109ad2a7702e13b86a392e72b491c43783202",
+  "reason": "Model bounds move unchanged to a pinned leaf. Look exposure and temperature use the same validation.",
+  "history": [
+    {
+      "qualified": "c044a701ae5c130d55b9f8578a90b8c2d39e5cf400877856252a5cea9fc82c10",
+      "equivalent": "5687dac529cd0b731ab602c350afa71867e41b210fd4699051e19b28bf132a88",
+      "reason": "Request-ordered Ask graphs are opt-in. Existing Look operations and canonical graphs use the same validation.",
+      "note": "Shadowed by a later duplicate key in the former Map literal; never effective."
+    }
+  ]
+}

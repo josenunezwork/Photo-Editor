@@ -1,0 +1,6 @@
+{
+  "file": "src/lib/marketplace/cutoutDetails.ts",
+  "qualified": "425240d7dcd0eb75bf40f64d44cb62201e6f70d8069e6d77938fdb9cb35b5b52",
+  "equivalent": "2d80913a1d1f9f55f24400f9b095ee5c436b8ea4d57bfe3be64c8d7dc6541bf2",
+  "reason": "Look execution still reads the same outer perimeter with the default inset of zero."
+}

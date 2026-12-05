@@ -1,0 +1,6 @@
+{
+  "file": "src/lib/library/projectPhotoBrandRaster.ts",
+  "qualified": "8a5599b7f911f1d0cf598121b47c110b25da79b5e572d9a06904dbcb152c907e",
+  "equivalent": "158d58392b59dae371f4ec8d9021b101464386fbc7203ad67d9aad7ec691efbb",
+  "reason": "Brand-mark intake uses the same metadata pixel bound and the same bitmap decode."
+}

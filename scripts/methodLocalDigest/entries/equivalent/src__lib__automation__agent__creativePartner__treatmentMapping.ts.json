@@ -1,0 +1,6 @@
+{
+  "file": "src/lib/automation/agent/creativePartner/treatmentMapping.ts",
+  "qualified": "5a08f8dad67b4ab1a33fe1b55a16f3919094cf57c2ecba6f05b7edef6854a436",
+  "equivalent": "976d1ae86636eb989916917baa01a7ba8f87a717bc823322b234b70cc53c97fd",
+  "reason": "Local Looks only send exposure and temperature to the mapper, so Ask's recolor case is unreachable here."
+}

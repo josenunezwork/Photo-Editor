@@ -1,0 +1,6 @@
+{
+  "file": "src/lib/automation/project/jobs/projectMethodKeep.ts",
+  "qualified": "4200115baa58ce1339791a2ab7eb9c61bd4726d6263d682b682013ff07c8d132",
+  "equivalent": "b1bf272ee59523017a7131e8344dbe70e165bd06283216a54588ffd1b39435a0",
+  "reason": "Keep Again binds the selected Undo records before the existing publication path."
+}
