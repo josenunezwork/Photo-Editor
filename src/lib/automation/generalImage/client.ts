@@ -9,7 +9,7 @@ import {
   parseGeneralImageSceneSamRequest,
   parseGeneralImageSceneSamResult,
 } from './sceneSamProtocol';
-import { isProjectMethodAuthoringRunId, parseProjectMethodAuthoringProgress, parseProjectMethodAuthoringReceipt, parseProjectMethodAuthoringRequest, parseProjectMethodAuthoringResult, PROJECT_METHOD_AUTHORING, type ProjectMethodAuthoringRequest } from './methodAuthoringProtocol';
+import { isProjectMethodAuthoringRunId, parseProjectMethodAuthoringProgress, parseProjectMethodAuthoringReceipt, parseProjectMethodAuthoringRequest, parseProjectMethodAuthoringResult, parseProjectMethodAuthoringStatus, PROJECT_METHOD_AUTHORING, type ProjectMethodAuthoringRequest, type ProjectMethodAuthoringStatus } from './methodAuthoringProtocol';
 import {
   isProjectCapabilityAuthoringRunId,
   parseProjectCapabilityAuthoringReceipt,
@@ -465,9 +465,13 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
 export function createProjectMethodAuthoringClient(pairingAddress: string) {
   const { request, admitted } = createTransport(pairingAddress);
   return {
+    /** Whether the engine can author a look, and the recipient its previews would go to; null when it cannot. */
+    async status(signal: AbortSignal): Promise<ProjectMethodAuthoringStatus | null> {
+      const status = parseProjectMethodAuthoringStatus(await request(PROJECT_METHOD_AUTHORING.path, null, signal, SHORT_REQUEST_TIMEOUT_MS));
+      return status?.ready ? status : null;
+    },
     async ready(signal: AbortSignal): Promise<boolean> {
-      const value = readExactDataRecord(await request(PROJECT_METHOD_AUTHORING.path, null, signal, SHORT_REQUEST_TIMEOUT_MS), { required: ['version', 'ready'] });
-      return value?.version === PROJECT_METHOD_AUTHORING.version && value.ready === true;
+      return await this.status(signal) !== null;
     },
     async receipt(runId: string, signal: AbortSignal) {
       if (!isProjectMethodAuthoringRunId(runId)) throw new Error('The method authoring run ID is invalid.');

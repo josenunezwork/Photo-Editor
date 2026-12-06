@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,7 +8,9 @@ import { expect, it, vi } from 'vitest';
 import { PROJECT_METHOD_AUTHORING, type ProjectMethodAuthoringRequest } from '@/lib/automation/generalImage/methodAuthoringProtocol';
 import { handBuiltMethodVersion, HAND_BUILT_DEFAULTS } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import type { MethodAuthorTransport } from './methodAuthoring';
+import { installFakeAgyCli } from './methodAuthoringFakeCli';
 import { createOpenAIMethodAuthor } from './methodAuthoringProvider';
+import { createConfiguredMethodAuthor } from './methodAuthoringSelect';
 import { createGeneralImageWorkerService, type GeneralImageWorkerServiceOptions } from './service';
 
 const origin = 'http://127.0.0.1:53000';
@@ -43,6 +45,7 @@ function latch() {
 async function withService(methodAuthor: GeneralImageWorkerServiceOptions['methodAuthor'], check: (
   post: (value: unknown, override?: Record<string, string>, signal?: AbortSignal) => Promise<Response>,
   receipt: (id: string, override?: Record<string, string>) => Promise<Response>,
+  status: () => Promise<unknown>,
 ) => Promise<void>, stateDirectory?: string) {
   const temporary = stateDirectory === undefined;
   const methodAuthoringDirectory = stateDirectory ?? await mkdtemp(join(tmpdir(), 'method-author-test-'));
@@ -57,6 +60,7 @@ async function withService(methodAuthor: GeneralImageWorkerServiceOptions['metho
     await check(
       (value, override, signal) => fetch(url, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json', ...override }, body: JSON.stringify(value), signal }),
       (id, override) => fetch(`${url}/receipt/${encodeURIComponent(id)}`, { headers: { ...headers, ...override } }),
+      async () => (await fetch(url, { headers })).json() as Promise<unknown>,
     );
   } finally {
     await service.close();
@@ -277,4 +281,63 @@ it('never counts an unpaid preflight refusal as a paid call and reports no charg
     expect(await (await post(request())).json()).toEqual({ status: 'cap-exceeded', spend: { calls: 0, actualMicros: 0, unsettledMicros: 0 } });
   });
   expect(fetcher).toHaveBeenCalledTimes(2);
+});
+
+const statusVersion = PROJECT_METHOD_AUTHORING.version;
+
+it.each([
+  ['no author', undefined, { version: statusVersion, ready: false }],
+  ['an author outside the allowed recipients', { recipient: 'gemini', model: 'test', reserveMicros: 1000, dispatch: vi.fn() }, { version: statusVersion, ready: false }],
+  ['the OpenAI author', { recipient: 'openai', model: 'test', reserveMicros: 500_000, dispatch: vi.fn() }, { version: statusVersion, ready: true }],
+  ['the Antigravity author', { recipient: 'agy-cli', model: 'test', reserveMicros: 1000, dispatch: vi.fn() }, { version: statusVersion, ready: true, recipient: 'agy-cli' }],
+  ['the Codex author', { recipient: 'codex-cli', model: 'test', reserveMicros: 1000, dispatch: vi.fn() }, { version: statusVersion, ready: true, recipient: 'codex-cli' }],
+] as const)('reports authoring status for %s', async (_name, author, expected) => {
+  await withService(author as GeneralImageWorkerServiceOptions['methodAuthor'], async (_post, _receipt, status) => {
+    expect(await status()).toEqual(expected);
+  });
+});
+
+it.each([
+  ['agy-cli', 'openai'], ['agy-cli', 'codex-cli'], ['openai', 'agy-cli'], ['codex-cli', 'openai'],
+] as const)('refuses a %s engine a request confirmed for %s without sending or claiming the run', async (configured, confirmed) => {
+  const dispatch = paid({ method: await localProposal(), actualMicros: 0, model: 'test-model' });
+  const reserveMicros = configured === 'openai' ? 500_000 : 1000;
+  await withService({ recipient: configured, model: 'test', reserveMicros, dispatch }, async (post, receipt) => {
+    const sent = { ...request(), recipient: confirmed };
+    expect(await (await post(sent)).json()).toEqual({ status: 'unavailable', spend: { calls: 0, actualMicros: 0, unsettledMicros: 0 } });
+    expect(dispatch).not.toHaveBeenCalled();
+    expect((await receipt(sent.runId)).status).toBe(404);
+    // The refused confirmation left no claim: the same run ID confirmed for the configured recipient still runs.
+    expect((await stream(await post({ ...sent, recipient: configured }))).at(-1)).toMatchObject({ result: { status: 'authored' } });
+    expect(dispatch).toHaveBeenCalledOnce();
+  });
+});
+
+it('a worker whose planner is the Antigravity CLI reports authoring ready and authors a look through it at no charge', async () => {
+  const root = await mkdtemp(join(await realpath(tmpdir()), 'method-author-agy-'));
+  try {
+    const cli = await installFakeAgyCli(root);
+    const method = await localProposal();
+    await cli.setAnswer(JSON.stringify(method));
+    const author = await createConfiguredMethodAuthor({ plannerProvider: 'agy-cli', plannerExecutable: cli.path, plannerExecutableProfile: cli.profile, model: 'gemini-test-low' }, {});
+    expect(author).toMatchObject({ recipient: 'agy-cli', model: 'gemini-test-low' });
+    await withService(author, async (post, _receipt, status) => {
+      expect(await status()).toEqual({ version: statusVersion, ready: true, recipient: 'agy-cli' });
+      expect(await cli.turns()).toHaveLength(0);
+      expect(await stream(await post({ ...request(), recipient: 'agy-cli' }))).toEqual([{ call: 1 },
+        { result: { status: 'authored', method, model: 'gemini-test-low', spend: { calls: 1, actualMicros: 0, unsettledMicros: 0 } } }]);
+      const turns = await cli.turns();
+      expect(turns).toHaveLength(1);
+      expect(turns[0]!.images).toEqual(samples.map(sample => sample.dataUrl.split(',')[1]));
+      expect(turns[0]!.model).toBe('gemini-test-low');
+    });
+  } finally { await rm(root, { recursive: true, force: true }); }
+}, 30_000);
+
+it('selects the look author by the configured planner and leaves it off without a usable one', async () => {
+  expect(await createConfiguredMethodAuthor({ plannerProvider: 'openai' }, {})).toBeUndefined();
+  expect(await createConfiguredMethodAuthor({ plannerProvider: 'openai' }, { OPENAI_API_KEY: 'test' })).toMatchObject({ recipient: 'openai', reserveMicros: PROJECT_METHOD_AUTHORING.reserveMicros });
+  expect(await createConfiguredMethodAuthor({ plannerProvider: 'codex-cli', model: 'gpt-test' }, { OPENAI_API_KEY: 'test' })).toMatchObject({ recipient: 'codex-cli', model: 'gpt-test', reserveMicros: 1000 });
+  expect(await createConfiguredMethodAuthor({ plannerProvider: 'agy-cli' }, {})).toMatchObject({ recipient: 'agy-cli', reserveMicros: 1000 });
+  for (const plannerProvider of ['gemini', 'claude-cli'] as const) expect(await createConfiguredMethodAuthor({ plannerProvider }, { OPENAI_API_KEY: 'test' })).toBeUndefined();
 });
