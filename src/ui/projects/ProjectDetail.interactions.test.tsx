@@ -71,6 +71,7 @@ import { PROJECT_PHOTO_QUERY_COPY } from './projectPhotoQueryCopy';
 import { PROJECT_BATCH_EXPORT_COPY } from './projectBatchExportCopy';
 import { BATCH_EXPORT_REVIEW_COPY } from './batch-export-review-lazy/batchExportReviewCopy';
 import * as batchExportDelivery from './batch-export-review-lazy/batchExportDelivery';
+import { recordFix } from './projectMethodFixes';
 import { PROJECT_VERSION_REVIEW_COPY } from './projectVersionReviewCopy';
 import { PROJECT_GRID_COPY } from './projectGridCopy';
 import { PRODUCT_FAMILY_COPY } from './families-lazy/productFamilyCopy';
@@ -2256,6 +2257,25 @@ describe('Project Detail reviewed selection export', () => {
     expect(readOldOriginal).not.toHaveBeenCalled();
     expect(useEditorStore.getState().history).toBe(history);
     expect(useLibraryStore.getState().projects).toBe(before);
+  });
+
+  it('delivers a Use the Original fix and drops a newer Leave It Out fix in the reviewed export', async () => {
+    const run = observeSelectionRun();
+    const { shown, user } = await reviewedCatalogue();
+    const photo = (id: string) => shown.documents.find(ref => ref.id === id)!;
+    const later = Date.now() + 60_000;
+    const ledgerHead = (id: string) => ({ tileDocumentId: `input-${id}`, revisionAtAdd: 1, versionCount: 0 });
+    // `unresolved` has no group decision; `original` has an older group decision that the newer fix replaces.
+    expect(recordFix(shown, { jobId: 'reviewed-job', ordinal: 3, kind: 'original', recordedHead: ledgerHead('unresolved') },
+      photo('unresolved'), undefined, later)).toBe(true);
+    expect(recordFix(shown, { jobId: 'reviewed-job', ordinal: 1, kind: 'left-out', recordedHead: ledgerHead('original') },
+      photo('original'), undefined, later)).toBe(true);
+    await user.click(screen.getByRole('button', { name: GROUP_COPY.exportReviewed }));
+    const dialog = within(await screen.findByRole('dialog', { name: copy.lookTitle }));
+    await user.click(dialog.getByRole('button', { name: copy.confirm(2) }));
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+    expect(JSON.stringify(run.mock.calls[0])).toContain('input-unresolved');
+    expect(JSON.stringify(run.mock.calls[0])).not.toContain('input-original');
   });
 
   it.each(['omit', 'unresolved'])('refuses an injected %s export claim', async id => {
