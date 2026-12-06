@@ -789,6 +789,29 @@ function putProjectRow(tx: IDBTransaction, store: IDBObjectStore, project: Libra
   if (notifyPeers) notifyProjectWrite(tx, project);
 }
 
+/**
+ * Every row of the projects store as a mutation sees it. A project whose linked
+ * files cannot be read is left out of `projects`, and its tile references stay
+ * claimed so no other project's write can release them.
+ */
+async function scannedProjectRows(tx: IDBTransaction, values: readonly unknown[], deleteCreativeProjectId?: string,
+): Promise<{ rows: ProjectRows; unreadable: Map<string, LibraryProject> }> {
+  const rows = classifyProjectRows(values);
+  const unreadable = new Map<string, LibraryProject>();
+  const unreadableTileIds = new Set<string>();
+  rows.projects = await hydrateProjectRows(tx, rows.projects, row => {
+    const withoutLinks = projectWithoutReadableLinks(row);
+    unreadable.set(row.id, withoutLinks);
+    // Permanent deletion needs the damaged project's tile references for cleanup.
+    if (row.id === deleteCreativeProjectId) return withoutLinks;
+    for (const id of collectProjectTileIds(withoutLinks)) unreadableTileIds.add(id);
+    return null;
+  });
+  rows.unreadableLinkedProjects = unreadable;
+  rows.unreadableLinkedTileIds = unreadableTileIds;
+  return { rows, unreadable };
+}
+
 /** Runs one authoritative read-all/write transaction against the v2 projects store. */
 async function transactProjectRows<T>(
   work: (rows: ProjectRows, store: IDBObjectStore, tx: IDBTransaction) => T,
@@ -853,19 +876,7 @@ async function transactProjectRows<T>(
       methodCleanup,
       imageCleanup,
     ]);
-    const rows = classifyProjectRows(values as unknown[]);
-    const unreadable = new Map<string, LibraryProject>();
-    const unreadableTileIds = new Set<string>();
-    rows.projects = await hydrateProjectRows(tx, rows.projects, row => {
-      const withoutLinks = projectWithoutReadableLinks(row);
-      unreadable.set(row.id, withoutLinks);
-      // Permanent deletion needs the damaged project's tile references for cleanup.
-      if (row.id === deleteCreativeProjectId) return withoutLinks;
-      for (const id of collectProjectTileIds(withoutLinks)) unreadableTileIds.add(id);
-      return null;
-    });
-    rows.unreadableLinkedProjects = unreadable;
-    rows.unreadableLinkedTileIds = unreadableTileIds;
+    const { rows, unreadable } = await scannedProjectRows(tx, values as unknown[], deleteCreativeProjectId);
     if (readContext) {
       rows.creativeExamples = creativeValues;
       rows.creativeContinuity = continuityValues;
@@ -1538,6 +1549,62 @@ export interface FreshTileAttachment {
   readonly fence: number;
 }
 
+interface PlannedTileReferences {
+  readonly next: LibraryProject;
+  readonly afterIds: ReadonlySet<string>;
+  readonly added: ReadonlySet<string>;
+  readonly dropped: ReadonlySet<string>;
+}
+
+/**
+ * The key of every tile maintenance record, in store order, without reading a
+ * row. Keys sort numbers, dates, strings, then everything else, so the cursor
+ * jumps to the shared prefix and stops at the first key past it.
+ */
+function tileMaintenanceKeys(store: IDBObjectStore): Promise<string[]> {
+  return new Promise((resolve, reject) => {
+    const keys: string[] = [];
+    const request = store.openKeyCursor();
+    request.onsuccess = () => {
+      try {
+        const cursor = request.result;
+        const key = cursor?.primaryKey;
+        if (!cursor) resolve(keys);
+        else if (typeof key === 'string' && key.startsWith(TILE_MAINTENANCE_ID_PREFIX)) {
+          keys.push(key);
+          cursor.continue();
+        } else if (typeof key === 'number' || key instanceof Date || (typeof key === 'string' && key < TILE_MAINTENANCE_ID_PREFIX)) {
+          cursor.continue(TILE_MAINTENANCE_ID_PREFIX);
+        } else resolve(keys);
+      } catch (error) {
+        reject(error);
+      }
+    };
+    request.onerror = () => reject(request.error ?? new Error('Failed to read Library snapshot reservations.'));
+  });
+}
+
+/** Maintenance keys, well-formed or not, of tiles the written row references. */
+function staleTileMaintenanceIds(values: readonly unknown[], afterIds: ReadonlySet<string>): string[] {
+  const ids: string[] = [];
+  for (const value of values) {
+    if (isRecord(value) && typeof value.id === 'string' && value.id.startsWith(TILE_MAINTENANCE_ID_PREFIX)
+      && afterIds.has(value.id.slice(TILE_MAINTENANCE_ID_PREFIX.length))) ids.push(value.id);
+  }
+  return ids;
+}
+
+let tileReferenceFullScanForTests = false;
+
+/**
+ * Makes `mutateProjectTileReferences` read every project row on every call, as
+ * the project-context path always does, so a test can compare the two reads on
+ * identical databases.
+ */
+export function setTileReferenceFullScanForTests(fullScan: boolean): void {
+  tileReferenceFullScanForTests = fullScan;
+}
+
 /** Fresh-preimage ref-set mutation for version push and other specialized paths. */
 export async function mutateProjectTileReferences(
   projectId: string,
@@ -1552,43 +1619,62 @@ export async function mutateProjectTileReferences(
 ): Promise<ProjectMutationResult> {
   const check = context ? (await import('./creativeContinuityDb')).projectContextTicketMatchesStorageV1 : null;
   let writtenIdentity: ProjectStorageIdentity | undefined;
-  const write = () => transactProjectRows((rows, store, tx) => {
-    const project = rows.projects.find((candidate) => candidate.id === projectId);
-    if (!project) return { status: 'missing' } as const;
+  const noOp = (project: LibraryProject) => ({ status: 'no-op', project }) as const;
+  /** The checks and the transform, run once on the row this transaction read. Nothing is written here. */
+  const plan = (project: LibraryProject, rows: ProjectRows): ProjectMutationResult | PlannedTileReferences => {
     if (lifecycle && projectIncarnation(rows, projectId) !== lifecycle.expectedIncarnation) {
-      lifecycle.refused(); return { status: 'no-op', project } as const;
+      lifecycle.refused(); return noOp(project);
     }
     if (context && (projectIncarnation(rows, projectId) !== context.incarnation || !check?.(context.ticket, projectId, context.manifestDigest,
       rows.projects, rows.creativeExamples ?? [], rows.creativeContinuity ?? []))) {
-      context.refused(); return { status: 'no-op', project } as const;
+      context.refused(); return noOp(project);
     }
     const next = transform(project);
-    if (!next || next === project) return { status: 'no-op', project } as const;
+    if (!next || next === project) return noOp(project);
     if (next.id !== projectId) throw new Error('A library project mutation cannot change the project id.');
     assertProjectStorable(next);
     const beforeIds = collectProjectTileIds(project);
     const afterIds = collectProjectTileIds(next);
-    const added = new Set([...afterIds].filter((id) => !beforeIds.has(id)));
-    const dropped = new Set([...beforeIds].filter((id) => !afterIds.has(id)));
+    return {
+      next,
+      afterIds,
+      added: new Set([...afterIds].filter((id) => !beforeIds.has(id))),
+      dropped: new Set([...beforeIds].filter((id) => !afterIds.has(id))),
+    };
+  };
+  /**
+   * Writes the planned row. `maintenance` must hold the record of every added
+   * tile that has one, and `staleMaintenanceIds` every maintenance key of a tile
+   * the row references afterwards. `allRows` is the whole store, and is required
+   * when a reference is dropped: only it can say whether another project still
+   * holds the tile.
+   */
+  const commit = (
+    project: LibraryProject,
+    { next, afterIds, added, dropped }: PlannedTileReferences,
+    maintenance: ReadonlyMap<string, TileMaintenanceRecord>,
+    staleMaintenanceIds: readonly string[],
+    store: IDBObjectStore,
+    tx: IDBTransaction,
+    allRows: ProjectRows | null,
+  ): ProjectMutationResult => {
     for (const freshAttachment of freshAttachments ?? []) {
-      const reservation = rows.maintenance.get(freshAttachment.tileDocumentId);
+      const reservation = maintenance.get(freshAttachment.tileDocumentId);
       if (!added.has(freshAttachment.tileDocumentId) || reservation?.phase !== 'provisioning'
         || reservation.reason !== 'snapshot-provision' || reservation.fence !== freshAttachment.fence) {
-        return { status: 'no-op', project } as const;
+        return noOp(project);
       }
     }
-    assertCanAddTileReferences(added, rows.maintenance);
+    assertCanAddTileReferences(added, maintenance);
     writtenIdentity = projectWriteRevisions.get(store.put(next));
     // A Keep archives the old head. Clearing a missing maintenance key for every
     // existing head and version creates extra requests on every Keep and Undo.
-    // Loaded raw IDs include malformed maintenance rows that still need clearing.
-    for (const value of rows.values) {
-      if (isRecord(value) && typeof value.id === 'string' && value.id.startsWith(TILE_MAINTENANCE_ID_PREFIX)
-        && afterIds.has(value.id.slice(TILE_MAINTENANCE_ID_PREFIX.length))) store.delete(value.id);
-    }
+    // Stored keys include malformed maintenance rows that still need clearing.
+    for (const id of staleMaintenanceIds) store.delete(id);
     if (dropped.size) {
-      const projectsAfter = replaceProjectInRows(rows.projects, next);
-      journalDroppedTiles(store, rows, dropped, collectProjectsTileIds(projectsAfter, rows.unreadableLinkedTileIds), reason, now);
+      if (!allRows) throw new Error('A dropped tile reference needs every Library project row.');
+      const projectsAfter = replaceProjectInRows(allRows.projects, next);
+      journalDroppedTiles(store, allRows, dropped, collectProjectsTileIds(projectsAfter, allRows.unreadableLinkedTileIds), reason, now);
     }
     if (methodSettlement) {
       if (project.createdAt !== methodSettlement.projectCreatedAt) throw new Error('Project method journal scope changed.');
@@ -1597,8 +1683,57 @@ export async function mutateProjectTileReferences(
       tx.objectStore(IMAGE_METHODS_STORE).put({ ...methodSettlement, id });
       publishLibraryChangeOnCommit(tx, { kind: 'look-results-changed', jobId });
     }
-    return { status: 'changed', project: referencedAsWritten(tx, next) } as const;
+    return { status: 'changed', project: referencedAsWritten(tx, next) };
+  };
+  // The project-context check compares every project and both companion stores.
+  const writeFromAllRows = () => transactProjectRows((rows, store, tx) => {
+    const project = rows.projects.find((candidate) => candidate.id === projectId);
+    if (!project) return { status: 'missing' } as const;
+    const planned = plan(project, rows);
+    if ('status' in planned) return planned;
+    return commit(project, planned, rows.maintenance, staleTileMaintenanceIds(rows.values, planned.afterIds), store, tx, rows);
   }, undefined, context !== undefined, methodSettlement !== undefined);
+  /**
+   * Reads and writes this project's row alone. Other projects matter only when
+   * a tile reference is dropped, so only then is the whole store read, in the
+   * same transaction and before the first write.
+   */
+  const writeOneRow = () => {
+    requireIdb('maintain Library projects');
+    return libraryDb.transact([...PROJECT_ROW_STORES, ...(methodSettlement ? [IMAGE_METHODS_STORE] : [])], 'readwrite', async (tx): Promise<ProjectMutationResult> => {
+      const store = tx.objectStore(PROJECTS_STORE);
+      const [stored, incarnationRow]: [unknown, unknown] = await Promise.all([
+        idbRequestResult(store.get(projectId), 'Failed to read the Library project.'),
+        lifecycle
+          ? idbRequestResult(store.get(projectIncarnationKey(projectId)), 'Failed to read the Library project identity.')
+          : Promise.resolve(undefined),
+      ]);
+      if (!isStoredLibraryProject(stored)) return { status: 'missing' };
+      const [project] = await hydrateProjectRows(tx, [sanitizeLoadedProject(stored)], () => null);
+      if (!project) return { status: 'missing' };
+      const planned = plan(project, {
+        values: incarnationRow === undefined ? [] : [incarnationRow], projects: [project], maintenance: new Map(), corruptMaintenanceCount: 0,
+      });
+      if ('status' in planned) return planned;
+      if (planned.dropped.size) {
+        const values: unknown[] = await idbRequestResult(store.getAll(), 'Failed to scan Library project rows.');
+        const { rows, unreadable } = await scannedProjectRows(tx, values);
+        // The transform ran on `project`; the scan's copy of the same row gives way to it.
+        rows.projects = rows.projects.map((candidate) => (candidate.id === projectId ? project : candidate));
+        return commit(project, planned, rows.maintenance, staleTileMaintenanceIds(values, planned.afterIds),
+          projectRowStore(tx, store, rows.projects, unreadable), tx, rows);
+      }
+      const staleIds = (await tileMaintenanceKeys(store)).filter((key) => planned.afterIds.has(key.slice(TILE_MAINTENANCE_ID_PREFIX.length)));
+      const stale = new Set(staleIds);
+      const maintenance = new Map<string, TileMaintenanceRecord>();
+      await Promise.all([...planned.added].filter((tileId) => stale.has(tileMaintenanceId(tileId))).map(async (tileId) => {
+        const record = decodeTileMaintenanceRecord(await idbRequestResult<unknown>(store.get(tileMaintenanceId(tileId)), 'Failed to read a Library snapshot reservation.'));
+        if (record) maintenance.set(record.tileDocumentId, record);
+      }));
+      return commit(project, planned, maintenance, staleIds, projectRowStore(tx, store, [project], new Map()), tx, null);
+    });
+  };
+  const write = context || tileReferenceFullScanForTests ? writeFromAllRows : writeOneRow;
   return withTileIntegrityLock(async () => {
     let committed = false;
     try {
