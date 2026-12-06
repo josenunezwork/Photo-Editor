@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { shortenName } from '@/lib/shell/copyFormat';
 import { loadProjectContextV1, saveProjectContextRecordV1 } from '@/lib/library/creativeContinuityDb';
 import { loadProjectStrict, mutateProject, saveProject } from '@/lib/library/libraryDb';
 import type { BatchExportPlanEntry } from '@/lib/library/batchExport';
@@ -1826,7 +1827,7 @@ it('shows per-photo look state pills, compact dimensions, full filename text, au
     expect(document.querySelector('[data-project-doc-meta="p-kept"]')?.textContent).toBe('1000 × 1000 px');
     expect(document.querySelector('[data-project-doc-meta="p-check"]')?.textContent).toBe('525 × 639 px');
     const keptTitle = document.querySelector<HTMLButtonElement>('[data-project-doc-title="p-kept"]')!;
-    expect(keptTitle.textContent).toBe(docs[0]!.title);
+    expect(keptTitle.textContent).toBe(shortenName(docs[0]!.title, 22));
     expect(keptTitle.textContent).toContain('_f2');
 
     // Auto-square defaults to true when >= 60% of project photos are square (2 of 3 = 66.7%).

@@ -40,12 +40,6 @@ const FAMILY_DRAG_MIME = 'application/x-gimpshop-family-photo';
 const MENU_ITEM_CLASS =
   'focus-ring flex min-h-8 cursor-pointer select-none items-center rounded px-2 py-1.5 text-[12px] text-primary outline-none data-[highlighted]:bg-hover data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [@media(pointer:coarse)]:min-h-11';
 
-const LOOK_STATE_PILL_CLASS: Record<Exclude<ProjectPhotoLookState, 'none'>, string> = {
-  'needs-check': 'border-warn-border bg-warn-surface text-primary',
-  ready: 'border-accent bg-accent-surface text-primary',
-  kept: 'border-border bg-panel-raised text-secondary',
-};
-
 export interface ProjectProductFamiliesGridProps {
   readonly projectId: string;
   readonly photos: readonly LibraryDocumentRef[];
@@ -759,14 +753,6 @@ export function ProjectProductFamiliesGrid({
               {flagLabel}
             </span>
           ) : null}
-          {lookState !== 'none' ? (
-            <span
-              className={'pointer-events-none absolute bottom-1.5 right-1.5 rounded border px-1.5 py-0.5 text-[9px] font-medium ' + LOOK_STATE_PILL_CLASS[lookState]}
-              data-project-look-state={lookState}
-            >
-              {PROJECT_GRID_COPY.lookStates[lookState]}
-            </span>
-          ) : null}
           {rating !== null ? (
             <span
               className="pointer-events-none numeric absolute bottom-1.5 left-1.5 rounded border border-warn-border bg-warn-surface px-1.5 py-0.5 text-[9px] font-semibold text-primary"
@@ -777,7 +763,7 @@ export function ProjectProductFamiliesGrid({
             </span>
           ) : null}
         </div>
-        <ProjectGridTileFooter photo={photo} hideVersion={lookState === 'kept'} showProductSlot={reserveProductSlot} tabIndex={accessoryTabIndex}
+        <ProjectGridTileFooter photo={photo} hideVersion={lookState === 'kept'} showProductSlot={reserveProductSlot} lookState={lookState} tabIndex={accessoryTabIndex}
           onRename={working ? undefined : () => onRenamePhoto(photo)}>
           <DropdownMenu.Root modal={false} open={menuPhotoId === photo.id} onOpenChange={open => setMenuPhotoId(open ? photo.id : null)}>
             <DropdownMenu.Trigger asChild>
