@@ -66,6 +66,12 @@ async function openPicker() {
 it('filters 300 options to one match without changing the chosen samples, and restores the order on clear', async () => {
   const user = userEvent.setup();
   const field = await openPicker();
+  // The inventory now streams while logos are still being learned; let the chosen photos' checks settle first.
+  await waitFor(() => expect(workerReads.mock.calls.length).toBeGreaterThanOrEqual(3), { timeout: 5000 });
+  for (let settled = -1; settled !== workerReads.mock.calls.length;) {
+    settled = workerReads.mock.calls.length;
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 150)); });
+  }
   const before = optionIds();
   const picks = chosen();
   const reads = workerReads.mock.calls.length;

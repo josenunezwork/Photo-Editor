@@ -12,13 +12,18 @@ import { successorProjectMethod, type ProjectSampleTrial } from './projectMethod
 import { UNASSESSED_PROJECT_SAMPLE, type ProjectSampleSubject } from './projectMethodSampleSubject';
 import type { ProjectSampleSubjectRequest } from './projectMethodSampleSubject.worker';
 import { PROJECT_METHODS_COPY as COPY, projectMethodReasonText } from './projectMethodsCopy';
+import { PROJECT_ROLE_METHOD_COPY as ROLE_COPY } from './projectRoleMethodCopy';
 import { HAND_BUILT_DEFAULTS, HAND_BUILT_MAX_EDGE, handBuiltMethodVersion, newProjectMethodVersion } from './projectMethodHandBuilt';
 
 const mocks = vi.hoisted(() => ({ tryOnSamples: vi.fn(), readSaved: vi.fn(), readSource: vi.fn(), accept: vi.fn(), prove: vi.fn(), save: vi.fn(),
-  learnBrandMarks: vi.fn(), runSubmission: vi.fn(), submit: vi.fn(), connection: { phase: 'absent' } }));
+  learnBrandMarks: vi.fn(), remembered: vi.fn(), runSubmission: vi.fn(), submit: vi.fn(), connection: { phase: 'absent' } }));
 vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({ generalImageConnection: {
   get: () => mocks.connection, subscribe: () => () => undefined, discover: vi.fn(), connect: vi.fn(),
 } }));
+vi.mock('@/lib/automation/generalImage/projectRoleMethodMemory', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/automation/generalImage/projectRoleMethodMemory')>(),
+  listRememberedProjectEdits: mocks.remembered,
+}));
 vi.mock('./projectMethodBrandMarks', async importOriginal => ({
   ...await importOriginal<typeof import('./projectMethodBrandMarks')>(),
   learnProjectBrandMarks: mocks.learnBrandMarks,
@@ -44,6 +49,7 @@ beforeEach(() => {
   mocks.readSaved.mockResolvedValue({ methods: [] });
   mocks.readSource.mockRejectedValue(new Error('Photo unavailable'));
   mocks.learnBrandMarks.mockResolvedValue(null);
+  mocks.remembered.mockReturnValue([]);
   // Each sample waits for the test to let it finish, as a real photo waits on its own trial.
   mocks.tryOnSamples.mockImplementation(async (_project, _version, _parameters, refIds: readonly string[], _read, onProgress: (done: number, trial: ProjectSampleTrial) => void) => {
     const trials: ProjectSampleTrial[] = [];
@@ -1153,4 +1159,42 @@ it('keeps the logo by default when no recurring logo was detected', async () => 
   fireEvent.click(screen.getByRole('button', { name: COPY.tryOnSamples }));
   await waitFor(() => expect(mocks.tryOnSamples).toHaveBeenCalledTimes(1));
   expect(mocks.tryOnSamples.mock.calls[0]![1].definition.artifact.logos).toEqual({ policy: 'keep' });
+});
+
+it('lets Find a sample reach all 300 photos while recurring-logo learning is still pending', async () => {
+  stubPickerChecks();
+  mocks.learnBrandMarks.mockImplementation(() => new Promise(() => {}));
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={{ ...project, documents: solidDocs(300) }} selectedIds={[]} /></TooltipProvider>);
+  await waitFor(() => expect(document.querySelectorAll('[data-project-method-sample-option]')).toHaveLength(300), { timeout: 4000 });
+});
+
+it('waits for the first logo pass before Try on Samples so Remove it is never silently Keep it', async () => {
+  stubPickerChecks();
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  vi.stubGlobal('ImageData', class {});
+  let resolveMarks!: (set: BrandMarkSet) => void;
+  mocks.learnBrandMarks.mockImplementation(() => new Promise<BrandMarkSet>(resolve => { resolveMarks = resolve; }));
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={{ ...project, documents: solidDocs(4) }} selectedIds={[]} /></TooltipProvider>);
+  await waitFor(() => expect(document.querySelectorAll('[data-project-method-sample-option]')).toHaveLength(4));
+  fireEvent.click(screen.getByRole('button', { name: COPY.continue }));
+  fireEvent.click(await screen.findByRole('button', { name: COPY.tryOnSamples }));
+  await new Promise(resolve => setTimeout(resolve, 20));
+  expect(mocks.tryOnSamples).not.toHaveBeenCalled();
+  await act(async () => resolveMarks({ photos: 4, distinctPhotos: 4, templates: [logoTemplate(4)] }));
+  await waitFor(() => expect(mocks.tryOnSamples).toHaveBeenCalledTimes(1));
+  expect(mocks.tryOnSamples.mock.calls[0]![1].definition.artifact.logos).toEqual({ policy: 'remove' });
+});
+
+it('hides Repeat a Saved Edit until the project has remembered edits', async () => {
+  stubPickerChecks();
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={[]} /></TooltipProvider>);
+  await screen.findByRole('button', { name: COPY.newMethod });
+  expect(screen.queryByRole('button', { name: ROLE_COPY.open })).toBeNull();
+});
+
+it('shows Repeat a Saved Edit when the project has a remembered edit', async () => {
+  stubPickerChecks();
+  mocks.remembered.mockReturnValue([{ roleProgram: { description: 'x' } }]);
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={[]} /></TooltipProvider>);
+  expect(await screen.findByRole('button', { name: ROLE_COPY.open })).toBeTruthy();
 });

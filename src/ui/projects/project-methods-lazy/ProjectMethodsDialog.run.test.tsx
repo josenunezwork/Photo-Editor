@@ -714,8 +714,10 @@ it('suppresses mixed-size split for a fixed scope or imported look and steps Bac
   fireEvent.click(screen.getByRole('button', { name: COPY.newMethod }));
   expect(document.querySelector('[data-project-method-size-split]')).toBeNull();
   await waitFor(() => expect(screen.getByRole('button', { name: COPY.continue })).toHaveProperty('disabled', false));
-  const fixedOptions = screen.getAllByRole('button').flatMap(button => button.getAttribute('data-project-method-sample-option') ?? []);
-  expect(fixedOptions).toHaveLength(4);
+  const sampleOptionIds = () => screen.getAllByRole('button').flatMap(button => button.getAttribute('data-project-method-sample-option') ?? []);
+  // The inventory now streams in while logos are learned, so wait for all six photos in scope.
+  await waitFor(() => expect(sampleOptionIds()).toHaveLength(6));
+  const fixedOptions = sampleOptionIds();
   expect(fixedOptions.every(id => fixedGroup.includes(id))).toBe(true);
   scopedRender.unmount();
 
