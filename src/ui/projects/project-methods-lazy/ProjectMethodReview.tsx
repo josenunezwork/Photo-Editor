@@ -1559,7 +1559,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
               const cardNotes = [...(smallerSize ? [COPY.smallerResultSize(smallerSize.width, smallerSize.height)] : []), ...cardMarks.visible].join(' · ');
               const extraCardDetails = [...cardMarks.overflow, ...cardMarks.details];
               return <>
-                <ResultCardComparison afterFallback={comparison === null ? COPY.previewUnavailable : COPY.loadingPreview}
+                <ResultCardComparison inspectUnavailable={comparison === null} afterFallback={comparison === null ? COPY.previewUnavailable : COPY.loadingPreview}
                   ordinal={row.ordinal} inspect={row.state === 'changed' ? inspect : undefined} tabIndex={tab}
                   comparison={comparison ?? null} sectionView={sectionView} thumbnail={refs.get(row.documentRefId)?.thumbnail} title={title} />
                 {cardNotes ? <p className="text-[11px] text-secondary" data-project-method-card-notes="true">{cardNotes}</p> : null}
@@ -1941,6 +1941,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         onClose={() => setActiveInspectorOrdinal(null)}
         guides={lookGuides} autoAdvance={inspectorAutoAdvance} onAutoAdvance={setInspectorAutoAdvance}
         nextOrdinal={next?.ordinal} previousOrdinal={previous?.ordinal} prefetch={prefetch} onOpenInEditor={openActiveInEditor}
+        readDraft={ordinal => automationJobsDatabase.readMethodCandidate(jobId, ordinal).then(record =>
+          record && (!activeRow?.candidateDigest || record.payloadDigest === activeRow.candidateDigest) ? record.candidate : null)}
         returnFocus={returnInspectorFocus} />;
     })() : null}
     {proofSheetOpen ? (
