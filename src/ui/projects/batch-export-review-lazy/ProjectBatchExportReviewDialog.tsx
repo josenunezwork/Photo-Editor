@@ -54,10 +54,17 @@ const FIELD_CLASS =
 const SELECT_CLASS = 'h-8 w-full border-border [@media(pointer:coarse)]:min-h-11';
 const PRIMARY_BUTTON_CLASS =
   `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-action-border bg-action px-4 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-action [@media(pointer:coarse)]:min-h-11`;
+const GROUP_CLASS = 'grid gap-3';
+const GROUP_LABEL_CLASS = 'text-[11px] font-medium text-secondary';
+const META_CLASS = 'text-[11px] leading-4 text-secondary';
+const GHOST_BUTTON_CLASS =
+  `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-50`;
+const INLINE_NOTE_CLASS =
+  'flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-lg bg-panel-raised px-3 py-2 text-[11px] leading-4 text-secondary';
 const CALLOUT_CLASS =
-  '-mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 rounded border border-warn-border bg-warn-surface px-2.5 py-1.5 text-[11px] leading-4 text-primary';
+  'flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 rounded border border-warn-border bg-warn-surface px-2.5 py-1.5 text-[11px] leading-4 text-primary';
 const CALLOUT_BUTTON_CLASS =
-  'focus-ring min-h-7 shrink-0 whitespace-nowrap rounded border border-border bg-panel px-2.5 text-[11px] font-medium text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11';
+  'focus-ring min-h-7 shrink-0 whitespace-nowrap rounded border border-border bg-panel px-3 text-[12px] font-medium text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11';
 const BACKGROUND_OPTIONS = (Object.keys(COPY.backgrounds) as BatchExportBackground[]).map(value => ({
   value, label: COPY.backgrounds[value],
 }));
@@ -275,6 +282,8 @@ export function ProjectBatchExportReviewDialog({
       : warnUnchanged ? COPY.unchangedPhotos(unchanged)
         : keptLeftOut ? COPY.keptLeftOut(appearance.kept, leftOut.needsCheck, leftOut.ready, leftOut.fixed)
           : COPY.scopeAppearance(appearance.kept, appearance.needsCheck);
+  const savedLine = usesSavedAppearance ? COPY.savedAppearanceHelp
+    : appearance.withoutOriginal > 0 ? COPY.originalFallback(appearance.withoutOriginal) : '';
   const showScopeNotice = checkingLookStatus || noFinishedPhotos || warnUnchanged || keptLeftOut;
 
   useEffect(() => {
@@ -438,10 +447,11 @@ export function ProjectBatchExportReviewDialog({
     <Dialog
       description={lookOnlyMode ? COPY.lookDescription : COPY.description}
       footer={
-        <div className="flex min-w-0 flex-wrap justify-end gap-2">
-          <button className={`${DIALOG_CANCEL_BUTTON_CLASS} whitespace-nowrap`} disabled={picking} onClick={onCancel} type="button">
+        <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-2">
+          <button className={`${GHOST_BUTTON_CLASS} whitespace-nowrap`} disabled={picking} onClick={onCancel} type="button">
             {COPY.cancel}
           </button>
+          <div className="flex min-w-0 flex-wrap justify-end gap-2">
           {canPickFolder ? (
             <button className={`${resumeFolder ? PRIMARY_BUTTON_CLASS : DIALOG_CANCEL_BUTTON_CLASS} whitespace-nowrap`} disabled={picking || !mayExport} onClick={() => void pickFolder()} type="button">
               {COPY.saveToFolder(count)}
@@ -462,6 +472,7 @@ export function ProjectBatchExportReviewDialog({
               {COPY.zipInstead}
             </button>
           ) : null}
+          </div>
         </div>
       }
       dismissable={!picking}
@@ -473,14 +484,13 @@ export function ProjectBatchExportReviewDialog({
       surfaceWidthClass="w-[min(640px,calc(100vw-2rem))]"
       title={scopeOptions?.length ? COPY.projectTitle : lookName ? COPY.lookTitle : COPY.title}
     >
-      <div className={`mt-3 grid ${mixedDimensions ? 'gap-2.5' : 'gap-3'} text-[12px] text-primary`}>
+      <div className="mt-3 grid gap-6 text-[12px] text-primary">
+        <div aria-labelledby={`${formId}-group-photos`} className={GROUP_CLASS} role="group">
+        <span className={GROUP_LABEL_CLASS} id={`${formId}-group-photos`}>{COPY.groups.photos}</span>
         {folderError ? <p role="alert" className="text-secondary">{folderError}</p> : null}
-        {resumeFolder ? <p className="text-[11px] text-secondary">{COPY.resumeFolderHelp}</p> : null}
+        {resumeFolder ? <p className={META_CLASS}>{COPY.resumeFolderHelp}</p> : null}
         {activeScope && scopeOptions?.length ? (
           <div className="grid gap-1" data-batch-export-scope="true">
-            <span className="text-[11px] font-medium text-secondary">
-              {COPY.scopeLabel}
-            </span>
             <Select
               className={SELECT_CLASS}
               label={COPY.scopeLabel}
@@ -496,9 +506,10 @@ export function ProjectBatchExportReviewDialog({
           </p>
         )}
         <div className={showScopeNotice ? CALLOUT_CLASS : '-mt-1'}>
-          <p aria-live="polite" className={showScopeNotice ? 'min-w-0 grow basis-60' : 'text-[11px] text-secondary'}
+          <p aria-live="polite" className={showScopeNotice ? 'min-w-0 grow basis-60' : META_CLASS}
             data-batch-export-appearance="true">
-            {scopeNotice}
+            <span>{scopeNotice}</span>
+            {!showScopeNotice && savedLine ? <> <span>{savedLine}</span></> : null}
           </p>
           {offerKeptOnly ? (
             <button className={CALLOUT_BUTTON_CLASS} onClick={() => {
@@ -510,7 +521,7 @@ export function ProjectBatchExportReviewDialog({
           ) : null}
         </div>
         {fixedExtras.length ? (
-          <label className="flex items-start gap-2 rounded border border-border bg-panel-raised px-2.5 py-2">
+          <label className="flex items-start gap-2">
             <input
               aria-describedby={`${formId}-fixed-help`}
               aria-labelledby={`${formId}-fixed-label`}
@@ -524,7 +535,7 @@ export function ProjectBatchExportReviewDialog({
               <span className="block text-[12px] font-medium text-primary" id={`${formId}-fixed-label`}>
                 {COPY.includeFixedLabel(fixedExtras.length)}
               </span>
-              <span className="block text-[11px] text-secondary" id={`${formId}-fixed-help`}>{COPY.includeFixedHelp}</span>
+              <span className={`block ${META_CLASS}`} id={`${formId}-fixed-help`}>{COPY.includeFixedHelp}</span>
             </span>
           </label>
         ) : null}
@@ -547,11 +558,7 @@ export function ProjectBatchExportReviewDialog({
             />
           </div>
         ) : null}
-        {usesSavedAppearance
-          ? <p className="-mt-1 text-[11px] text-secondary">{COPY.savedAppearanceHelp}</p>
-          : appearance.withoutOriginal > 0
-            ? <p className="-mt-1 text-[11px] text-secondary">{COPY.originalFallback(appearance.withoutOriginal)}</p>
-            : null}
+        {showScopeNotice && savedLine ? <p className={`-mt-1 ${META_CLASS}`}>{savedLine}</p> : null}
         {appearance.unsavedPhotos.length > 0 && usesSavedAppearance && (
           <div className="rounded border border-border bg-input px-2.5 py-2 text-[11px] text-secondary" aria-live="polite">
             <p className="font-medium text-primary">{COPY.unsavedPhotos(appearance.unsavedPhotos.length)}</p>
@@ -560,7 +567,10 @@ export function ProjectBatchExportReviewDialog({
             </ul>
           </div>
         )}
+        </div>
 
+        <div aria-labelledby={`${formId}-group-format`} className={GROUP_CLASS} role="group">
+        <span className={GROUP_LABEL_CLASS} id={`${formId}-group-format`}>{COPY.groups.format}</span>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="grid gap-1">
             <span className="text-[11px] font-medium text-secondary">
@@ -632,12 +642,12 @@ export function ProjectBatchExportReviewDialog({
           </div>
         ) : null}
         {outputSummary ? (
-          <p id={`${formId}-size-help`} className="-mt-1 text-[11px] text-secondary">
+          <p id={`${formId}-size-help`} className={`-mt-1 ${META_CLASS}`}>
             {batchExportOutputHelp(outputSummary, square ? COPY.squareHelp : COPY.longEdgeHelp)}
           </p>
         ) : null}
         {mixedDimensions ? (
-          <p className="-mt-1 text-[11px] text-secondary">{mixedDimensions}</p>
+          <p className={`-mt-1 ${META_CLASS}`}>{mixedDimensions}</p>
         ) : null}
 
         <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
@@ -669,7 +679,7 @@ export function ProjectBatchExportReviewDialog({
                 value={draft.quality}
               />
             ) : (
-              <p className="rounded border border-border bg-panel-raised px-2.5 py-1.5 text-[11px] text-secondary">
+              <p className={`rounded-lg bg-panel-raised px-3 py-2 ${META_CLASS}`}>
                 {COPY.losslessNote}
               </p>
             )}
@@ -683,27 +693,30 @@ export function ProjectBatchExportReviewDialog({
               options={BACKGROUND_OPTIONS}
               value={draft.background ?? 'auto'}
             />
-            <p className="text-[11px] text-secondary">
+            <p className={META_CLASS}>
               {draft.format === 'jpeg' ? COPY.jpegBackgroundHelp : COPY.alphaBackgroundHelp}
             </p>
           </div>
         </div>
 
-        {offerExactWhite ? <div className="-mt-1 text-[11px] leading-4 text-secondary">
-          <p>{EXPORT_CODEC_COPY.lossyWhite}</p>
-          <button type="button" className="focus-ring min-h-8 rounded text-primary underline underline-offset-2"
+        {offerExactWhite ? <div className={INLINE_NOTE_CLASS}>
+          <p className="min-w-0 grow basis-60">{EXPORT_CODEC_COPY.lossyWhite}</p>
+          <button type="button" className={CALLOUT_BUTTON_CLASS}
             onClick={() => setDraft(current => ({ ...current, format: 'png', background: 'white' }))}>
             {EXPORT_CODEC_COPY.useWhitePng}
           </button>
         </div> : null}
-        {lossyWebp && !offerExactWhite ? <div className="-mt-1 text-[11px] leading-4 text-secondary">
-          <p>{EXPORT_CODEC_COPY.lossyTones}</p>
-          <button type="button" className="focus-ring min-h-8 rounded text-primary underline underline-offset-2"
+        {lossyWebp && !offerExactWhite ? <div className={INLINE_NOTE_CLASS}>
+          <p className="min-w-0 grow basis-60">{EXPORT_CODEC_COPY.lossyTones}</p>
+          <button type="button" className={CALLOUT_BUTTON_CLASS}
             onClick={() => setDraft(current => ({ ...current, quality: MAX_BATCH_EXPORT_QUALITY }))}>
             {EXPORT_CODEC_COPY.useLosslessWebp}
           </button>
         </div> : null}
+        </div>
 
+        <div aria-labelledby={`${formId}-group-names`} className={GROUP_CLASS} role="group">
+        <span className={GROUP_LABEL_CLASS} id={`${formId}-group-names`}>{COPY.groups.names}</span>
         <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
           <div className="grid gap-1">
             <span className="text-[11px] font-medium text-secondary">
@@ -721,7 +734,7 @@ export function ProjectBatchExportReviewDialog({
               options={namingSelectOptions}
               value={draft.namingPattern}
             />
-            <p aria-live="polite" className={skuHelp ? 'text-[11px] text-secondary' : 'sr-only'}>{skuHelp}</p>
+            <p aria-live="polite" className={skuHelp ? META_CLASS : 'sr-only'}>{skuHelp}</p>
           </div>
           <div className="grid gap-1">
             <label className="text-[11px] font-medium text-secondary" htmlFor={`${formId}-suffix`}>
@@ -754,37 +767,31 @@ export function ProjectBatchExportReviewDialog({
           </div>
         ) : null}
 
-        {previewExample || canPickFolder ? (
-          <div className={canPickFolder ? 'grid grid-cols-1 items-start gap-3 sm:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]' : ''}>
-            {previewExample ? (
-              <div className="rounded border border-border bg-panel-raised px-2.5 py-2">
-                <span className="block text-[10px] uppercase tracking-wide text-muted">
-                  {COPY.previewLabel}
-                </span>
-                <p className="mt-0.5 break-all font-medium text-primary" data-batch-export-preview="true">
-                  {COPY.previewMore(previewExample.fileName, Math.max(0, activeDocuments.length - 1))}
-                </p>
-              </div>
-            ) : <span />}
-            {canPickFolder ? (
-              <div className="grid gap-1" data-batch-export-conflict="true">
-                <span className="text-[11px] font-medium text-secondary">{COPY.conflictLabel}</span>
-                <Select
-                  className={SELECT_CLASS}
-                  label={COPY.conflictLabel}
-                  onChange={value => setDraft(current => {
-                    const { conflictPolicy: _previous, ...rest } = current;
-                    return value === 'keep-both' ? rest : { ...rest, conflictPolicy: value as BatchExportConflictPolicy };
-                  })}
-                  options={conflictSelectOptions}
-                  value={conflictPolicy}
-                />
-              </div>
-            ) : null}
+        {previewExample ? (
+          <div className="flex min-w-0 items-baseline gap-2 rounded-lg bg-panel-raised px-3 py-2">
+            <span className={`shrink-0 ${META_CLASS}`}>{COPY.previewLabel}</span>
+            <p className="min-w-0 break-all font-medium text-primary" data-batch-export-preview="true">
+              {COPY.previewMore(previewExample.fileName, Math.max(0, activeDocuments.length - 1))}
+            </p>
+          </div>
+        ) : null}
+        {canPickFolder ? (
+          <div className="grid gap-1" data-batch-export-conflict="true">
+            <span className={GROUP_LABEL_CLASS}>{COPY.conflictLabel}</span>
+            <Select
+              className={SELECT_CLASS}
+              label={COPY.conflictLabel}
+              onChange={value => setDraft(current => {
+                const { conflictPolicy: _previous, ...rest } = current;
+                return value === 'keep-both' ? rest : { ...rest, conflictPolicy: value as BatchExportConflictPolicy };
+              })}
+              options={conflictSelectOptions}
+              value={conflictPolicy}
+            />
           </div>
         ) : null}
         {canPickFolder && conflictPolicy === 'replace' ? (
-          <p className="-mt-1 text-[11px] text-secondary" data-batch-export-replace-warning="true" role="status">
+          <p className={`-mt-1 ${META_CLASS}`} data-batch-export-replace-warning="true" role="status">
             {COPY.conflictReplaceWarning}
           </p>
         ) : null}
@@ -800,7 +807,11 @@ export function ProjectBatchExportReviewDialog({
           </details>
         )}
 
-        <label className="flex items-start gap-2 rounded border border-border bg-panel-raised px-2.5 py-2">
+        </div>
+
+        <div aria-labelledby={`${formId}-group-also`} className={GROUP_CLASS} role="group">
+        <span className={GROUP_LABEL_CLASS} id={`${formId}-group-also`}>{COPY.groups.alsoWrite}</span>
+        <label className="flex items-start gap-2">
           <input
             checked={Boolean(draft.includeExportListCsv)}
             className="focus-ring mt-0.5 h-4 w-4 shrink-0 accent-accent"
@@ -818,11 +829,11 @@ export function ProjectBatchExportReviewDialog({
             <span className="block text-[12px] font-medium text-primary">
               {COPY.includeExportListLabel}
             </span>
-            <span className="block text-[11px] text-secondary">{COPY.includeExportListHelp}</span>
+            <span className={`block ${META_CLASS}`}>{COPY.includeExportListHelp}</span>
           </span>
         </label>
 
-        <label className="flex items-start gap-2 rounded border border-border bg-panel-raised px-2.5 py-2">
+        <label className="flex items-start gap-2">
           <input
             aria-describedby={`${formId}-audit-help`}
             aria-labelledby={`${formId}-audit-label`}
@@ -838,11 +849,12 @@ export function ProjectBatchExportReviewDialog({
             <span className="block text-[12px] font-medium text-primary" id={`${formId}-audit-label`}>
               {COPY.includeExportAuditLabel}
             </span>
-            <span className="block text-[11px] text-secondary" id={`${formId}-audit-help`}>
+            <span className={`block ${META_CLASS}`} id={`${formId}-audit-help`}>
               {COPY.includeExportAuditHelp}
             </span>
           </span>
         </label>
+        </div>
       </div>
     </Dialog>
   );
