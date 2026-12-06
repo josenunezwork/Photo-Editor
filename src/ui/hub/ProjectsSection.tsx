@@ -106,9 +106,9 @@ const ROLLUP_RANK: Readonly<Record<HubProjectRollupKind, number>> = {
 
 /** Status dot tones match the card strip (`ProjectCard`) using Graphite tokens. */
 const STATUS_DOT_CLASS: Readonly<Record<HubProjectRollupKind, string>> = {
-  running: 'bg-ask',
+  running: 'bg-accent',
   stopped: 'bg-warn',
-  review: 'bg-ask',
+  review: 'bg-accent',
   'new-photos': 'bg-muted',
   'stale-look': 'bg-warn',
   exported: 'bg-muted',
