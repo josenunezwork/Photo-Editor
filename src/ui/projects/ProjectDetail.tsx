@@ -4,6 +4,7 @@ import { activeProjectMethodRun, ProjectJobOutcome } from './ProjectJobOutcome';
 import { ProjectWaitingNotice } from './ProjectWaitingNotice';
 import { projectCullWaiting, projectWaitingCullQuery, projectWaitingMethodsFlow } from './projectWaitingModel';
 import { useProjectWaiting, type ProjectWaitingInputs } from './useProjectWaiting';
+import { PROJECT_METHOD_EXPORTED_FIX_KINDS, reviewedExportKeepsRequest } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import { isLibraryThumbnailReference } from '@/lib/library/documentThumbnailStore';
 import { holdLibraryThumbnailUrl, peekLibraryThumbnailUrl } from '@/lib/library/libraryThumbnailUrls';
 import { projectPhotoSelection, rememberProjectPhotoSelection, selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
@@ -96,7 +97,7 @@ import {
   type DocumentSortOrder,
 } from './browserModel';
 import { useProjectPhotoQuery } from './useProjectPhotoQuery';
-import { useProjectPhotoLookStates } from './useProjectPhotoLookStates';
+import { useProjectFixedPhotoIds, useProjectPhotoLookStates } from './useProjectPhotoLookStates';
 import { ProjectPhotoFilterBar } from './ProjectPhotoFilterBar';
 import { ProjectGridViewControls } from './ProjectGridViewControls';
 import { projectPhotoHitNeedsReset, type ProjectPhotoQuery } from './projectPhotoQueryModel';
@@ -461,6 +462,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // Project view preferences stay local and survive editor visits.
   const [docSort, setDocSort] = useState<DocumentSortOrder>(() => readProjectGridView(project.id).sort);
   const photoLookStates = useProjectPhotoLookStates(project);
+  const exportFixedPhotoIds = useProjectFixedPhotoIds(project, PROJECT_METHOD_EXPORTED_FIX_KINDS);
   const photoQuery = useProjectPhotoQuery(project.id, project.documents, docSort, initialCullQuery, photoLookStates);
   const [removeRejectsOpen, setRemoveRejectsOpen] = useState(false);
   const [rejectRemovalResult, setRejectRemovalResult] = useState<RejectRemovalResult | null>(null);
@@ -1426,8 +1428,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       }
       if (guard) {
         const current = await guard.recheck();
-        if (review.settings.sourceChoice !== 'edited' || review.documents.length !== request.documents.length
-          || review.documents.some((photo, index) => photo !== request.documents[index])
+        if (review.settings.sourceChoice !== 'edited'
+          || !reviewedExportKeepsRequest(request.documents, review.documents, request.fixedPhotoIds)
           || !current() || documentWorkRef.current || !selection.isCurrentView()) {
           guard.refuse();
           return;
@@ -1461,6 +1463,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     documents: refs.filter(ref => ref.source.kind !== 'placeholder'),
     namingUniverse: exportableProjectDocuments,
     lookStates: photoLookStates, initialSettings, lookName, scope,
+    ...(lookName && exportFixedPhotoIds.size ? { fixedPhotoIds: exportFixedPhotoIds } : {}),
   }, guard);
 
   const exportReviewed: ExportReviewedSelection = async (keptIds, originalIds, lookName, hasTransparency) => {

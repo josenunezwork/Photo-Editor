@@ -101,6 +101,11 @@ export interface BatchExportReviewRequest {
   readonly scope: string;
   readonly lookStates: ReadonlyMap<string, ProjectPhotoLookState>;
   readonly lookStatus?: ProjectPhotoLookStatus;
+  /**
+   * Photos the person fixed themselves (the on-device Fix ledger). The kept-look export offers them beside the kept
+   * photos, on by default; absent or empty, the export is unchanged.
+   */
+  readonly fixedPhotoIds?: ReadonlySet<string>;
   readonly hasLookReview?: boolean;
   readonly unsavedPhotoIds?: ReadonlySet<string>;
   readonly scopeOptions?: readonly BatchExportScopeOption[];
@@ -125,6 +130,7 @@ export function ProjectBatchExportReviewDialog({
   scope,
   lookStates,
   lookStatus: suppliedLookStatus,
+  fixedPhotoIds,
   hasLookReview = false,
   unsavedPhotoIds,
   scopeOptions,
@@ -141,6 +147,7 @@ export function ProjectBatchExportReviewDialog({
     resume?.settings ?? initialSettings ?? readRememberedBatchExportSettings(),
   );
   const [chosenScopeId, setScopeId] = useState<BatchExportScopeId | null>(null);
+  const [includeFixed, setIncludeFixed] = useState(true);
   const reviewPending = useMemo(() => hasLookReview || [...lookStates.values()].some(state =>
     state === 'needs-check' || state === 'ready'), [hasLookReview, lookStates]);
   const finishedPhotos = scopeOptions?.find(option => option.id === 'edited-kept')?.documents;
@@ -166,7 +173,18 @@ export function ProjectBatchExportReviewDialog({
   const [folderError, setFolderError] = useState<string | null>(null);
   const selectedScope = scopeId === 'kept' ? keptScope : scopeOptions?.find(option => option.id === scopeId);
   const activeScope = folderPick?.scope ?? selectedScope ?? scopeOptions?.find(option => option.id === defaultScopeId);
-  const activeDocuments = activeScope?.documents ?? documents;
+  const lookOnlyMode = Boolean(lookName) && !scopeOptions?.length;
+  const keptRoute = keptOnly === true || lookOnlyMode;
+  const scopeDocuments = activeScope?.documents ?? documents;
+  // Fixed photos join only the kept-look export, after its own photos, so a project without fixes exports as before.
+  const fixedExtras = useMemo(() => {
+    if (!keptRoute || lookStatus !== 'ready' || !fixedPhotoIds?.size) return [];
+    const included = new Set(scopeDocuments.map(photo => photo.id));
+    return (namingUniverse ?? documents).filter(photo => fixedPhotoIds.has(photo.id) && !included.has(photo.id)
+      && lookStates.get(photo.id) !== 'kept');
+  }, [documents, fixedPhotoIds, keptRoute, lookStates, lookStatus, namingUniverse, scopeDocuments]);
+  const activeDocuments = useMemo(() => includeFixed && fixedExtras.length ? [...scopeDocuments, ...fixedExtras] : scopeDocuments,
+    [fixedExtras, includeFixed, scopeDocuments]);
   const activeLabel = !keptOnly && activeScope ? scopeLabel(activeScope) : scope;
   const count = activeDocuments.length;
   const choseBroaderScope = chosenScopeId === activeScope?.id
@@ -219,27 +237,27 @@ export function ProjectBatchExportReviewDialog({
   const offerKeptOnly = warnUnchanged
     && (activeScope?.id === 'all' || activeScope?.id === 'shown')
     && keptScope.documents.length > 0 && keptScope.documents.length === count - unchanged;
-  const lookOnlyMode = Boolean(lookName) && !scopeOptions?.length;
-  const keptRoute = keptOnly === true || lookOnlyMode;
   const leftOut = useMemo(() => {
     let needsCheck = 0;
     let ready = 0;
+    let fixed = 0;
     if (keptRoute && lookStatus === 'ready') {
       const included = new Set(activeDocuments.map(photo => photo.id));
       for (const photo of namingUniverse ?? documents) {
         if (included.has(photo.id)) continue;
         const state = lookStates.get(photo.id);
-        if (state === 'needs-check') needsCheck += 1;
+        if (fixedPhotoIds?.has(photo.id) && state !== 'kept') fixed += 1;
+        else if (state === 'needs-check') needsCheck += 1;
         else if (state === 'ready') ready += 1;
       }
     }
-    return { needsCheck, ready, total: needsCheck + ready };
-  }, [activeDocuments, documents, keptRoute, lookStates, lookStatus, namingUniverse]);
+    return { needsCheck, ready, fixed, total: needsCheck + ready + fixed };
+  }, [activeDocuments, documents, fixedPhotoIds, keptRoute, lookStates, lookStatus, namingUniverse]);
   const keptLeftOut = keptRoute && leftOut.total > 0 && !checkingLookStatus;
   const scopeNotice = checkingLookStatus ? COPY.lookStatus[lookStatus]
     : noFinishedPhotos && count === 0 ? COPY.noFinishedPhotos
       : warnUnchanged ? COPY.unchangedPhotos(unchanged)
-        : keptLeftOut ? COPY.keptLeftOut(appearance.kept, leftOut.needsCheck, leftOut.ready)
+        : keptLeftOut ? COPY.keptLeftOut(appearance.kept, leftOut.needsCheck, leftOut.ready, leftOut.fixed)
           : COPY.scopeAppearance(appearance.kept, appearance.needsCheck);
   const showScopeNotice = checkingLookStatus || noFinishedPhotos || warnUnchanged || keptLeftOut;
 
@@ -255,7 +273,10 @@ export function ProjectBatchExportReviewDialog({
   }, [initialSettings, open, resume]);
 
   useEffect(() => {
-    if (!open) setScopeId(null);
+    if (!open) {
+      setScopeId(null);
+      setIncludeFixed(true);
+    }
   }, [open]);
 
   const previewNames = useMemo(
@@ -458,6 +479,25 @@ export function ProjectBatchExportReviewDialog({
             </button>
           ) : null}
         </div>
+        {fixedExtras.length ? (
+          <label className="flex items-start gap-2 rounded border border-border bg-panel-raised px-2.5 py-2">
+            <input
+              aria-describedby={`${formId}-fixed-help`}
+              aria-labelledby={`${formId}-fixed-label`}
+              checked={includeFixed}
+              className="focus-ring mt-0.5 h-4 w-4 shrink-0 accent-accent"
+              data-batch-export-include-fixed="true"
+              onChange={(event) => setIncludeFixed(event.currentTarget.checked)}
+              type="checkbox"
+            />
+            <span className="min-w-0">
+              <span className="block text-[12px] font-medium text-primary" id={`${formId}-fixed-label`}>
+                {COPY.includeFixedLabel(fixedExtras.length)}
+              </span>
+              <span className="block text-[11px] text-secondary" id={`${formId}-fixed-help`}>{COPY.includeFixedHelp}</span>
+            </span>
+          </label>
+        ) : null}
         {canChooseSource ? (
           <div className="grid gap-1">
             <span className="text-[11px] font-medium text-secondary">

@@ -1,14 +1,18 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import {
   projectMethodJobs, readProjectMethodCoverage,
   type ProjectMethodCoverage,
 } from '@/lib/automation/project/jobs/projectMethodCoverage';
+import { withoutFixedPhotos } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import type { SavedProjectMethod } from '@/ui/projects/project-methods-lazy/projectMethodSavedLooks';
+import { useProjectFixedPhotoIds } from '@/ui/projects/useProjectPhotoLookStates';
 
+/** Waiting photos leave out photos the person fixed, so run scopes never put a look over their fix. */
 export function useProjectMethodCoverage(project: LibraryProject, methods: readonly SavedProjectMethod[] | null, enabled: boolean) {
+  const fixedPhotoIds = useProjectFixedPhotoIds(project);
   const jobRevision = useAutomationJobsStore(state => enabled && methods?.length
     ? JSON.stringify(projectMethodJobs(state.jobs, project).map(job => [job.id, job.updatedAt])) : '');
   const [snapshot, setSnapshot] = useState<{
@@ -32,5 +36,6 @@ export function useProjectMethodCoverage(project: LibraryProject, methods: reado
     }).catch(() => { if (current) setSnapshot(null); });
     return () => { current = false; };
   }, [enabled, jobRevision, methods, project]);
-  return enabled && snapshot?.project === project && snapshot.methods === methods && snapshot.jobRevision === jobRevision ? snapshot.coverage : null;
+  const coverage = enabled && snapshot?.project === project && snapshot.methods === methods && snapshot.jobRevision === jobRevision ? snapshot.coverage : null;
+  return useMemo(() => coverage && withoutFixedPhotos(coverage, fixedPhotoIds), [coverage, fixedPhotoIds]);
 }
