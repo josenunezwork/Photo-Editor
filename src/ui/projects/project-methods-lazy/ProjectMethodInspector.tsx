@@ -8,10 +8,10 @@ import { BUTTON, PRIMARY, TOGGLE } from './projectMethodsStyles';
 import type { ProjectMethodGuides } from './projectMethodGuides';
 
 /**
- * Warms the next photo's full-size result while the person looks at this one. Review passes the rasters'
- * own prefetch when they have one; the inspector never decodes ahead by itself.
+ * Warms the neighbouring photos' full-size results (next first) while the person looks at this one. Review passes the
+ * rasters' own `prefetch`; the inspector never decodes ahead by itself.
  */
-export type ProjectMethodInspectorPrefetch = (ordinal: number) => void;
+export type ProjectMethodInspectorPrefetch = (ordinals: readonly number[]) => void;
 
 interface InspectorProps {
   readonly jobId: string;
@@ -37,7 +37,10 @@ interface InspectorProps {
   readonly autoAdvance?: boolean;
   readonly onAutoAdvance?: (on: boolean) => void;
   readonly nextOrdinal?: number;
+  readonly previousOrdinal?: number;
   readonly prefetch?: ProjectMethodInspectorPrefetch;
+  /** Review's own Open in Editor handler for this photo; the button is the opener it returns focus to. */
+  readonly onOpenInEditor?: (opener: HTMLButtonElement) => void;
 }
 const EDITABLE = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]';
 const INTERACTIVE = 'button, a[href], summary, [role="button"], [role="link"]';
@@ -48,8 +51,9 @@ export function ProjectMethodInspector(props: InspectorProps) {
   const {
     jobId, plan, ordinal, title, rasters, refresh, ready, previous, next,
     held = false, holdDisabled = false, onHold, keepDisabled = false, keeping = false, onKeep,
-    onClose, returnFocus, guides = null, autoAdvance = false, onAutoAdvance, nextOrdinal, prefetch,
+    onClose, returnFocus, guides = null, autoAdvance = false, onAutoAdvance, nextOrdinal, previousOrdinal, prefetch, onOpenInEditor,
   } = props;
+  const editorButton = useRef<HTMLButtonElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const revision = useSyncExternalStore(rasters?.subscribe ?? subscribeUnavailable, rasters?.snapshot ?? unavailableSnapshot);
   const valid = ready && !!plan && !!rasters?.matches(plan, jobId);
@@ -93,7 +97,7 @@ export function ProjectMethodInspector(props: InspectorProps) {
           const gridKey = key === 'j' || key === 'k' || key === 'h';
           // Review's grid listens for J/K/H too. It must never move or toggle behind the open inspector.
           if (gridKey) event.stopPropagation();
-          if (!gridKey && key !== 'f' && key !== 'b' && key !== 'enter' && key !== 'g' && key !== 'a') return;
+          if (!gridKey && key !== 'f' && key !== 'b' && key !== 'enter' && key !== 'g' && key !== 'a' && key !== 's' && key !== 'e') return;
           if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.nativeEvent.isComposing
             || !(event.target instanceof Element) || event.target.closest(EDITABLE)) return;
           if (key === 'enter') {
@@ -111,7 +115,7 @@ export function ProjectMethodInspector(props: InspectorProps) {
             hold();
             return;
           }
-          if ((key === 'g' && !guides) || (key === 'a' && !onAutoAdvance)) return;
+          if ((key === 'g' && !guides) || (key === 'a' && !onAutoAdvance) || (key === 'e' && (!onOpenInEditor || !editorButton.current))) return;
           event.preventDefault();
           event.stopPropagation();
           if (key === 'j') next?.();
@@ -119,6 +123,8 @@ export function ProjectMethodInspector(props: InspectorProps) {
           else if (key === 'f') setMode(current => current === 'fit' ? 'actual' : 'fit');
           else if (key === 'g') setShowGuides(current => !current);
           else if (key === 'a') onAutoAdvance?.(!autoAdvance);
+          else if (key === 's') setSide(current => current === 'split' ? 'after' : 'split');
+          else if (key === 'e') onOpenInEditor?.(editorButton.current!);
           else setSide(current => current === 'before' ? 'after' : 'before');
         }}>
         <div className="flex flex-wrap items-center gap-2">
@@ -127,6 +133,7 @@ export function ProjectMethodInspector(props: InspectorProps) {
           {onHold ? <button aria-pressed={held} className={TOGGLE} disabled={holdDisabled} onClick={hold} type="button">{held ? COPY.held : COPY.hold}</button> : null}
           {onHold && onAutoAdvance ? <button aria-pressed={autoAdvance} className={TOGGLE} onClick={() => onAutoAdvance(!autoAdvance)} type="button">{COPY.autoAdvance}</button> : null}
           {guides ? <button aria-pressed={showGuides} className={TOGGLE} onClick={() => setShowGuides(current => !current)} type="button">{COPY.guides}</button> : null}
+          {onOpenInEditor ? <button className={BUTTON} onClick={event => onOpenInEditor(event.currentTarget)} ref={editorButton} type="button">{COPY.openInEditor}</button> : null}
           <button className={BUTTON} disabled={!previous} onClick={previous} type="button">{COPY.previous}</button>
           <button className={BUTTON} disabled={!next} onClick={next} type="button">{COPY.next}</button>
           <button className={BUTTON} onClick={onClose} type="button">{COPY.close}</button>
@@ -134,13 +141,13 @@ export function ProjectMethodInspector(props: InspectorProps) {
         <Dialog.Description className="text-xs text-secondary" id="method-inspector-help">{COPY.help}</Dialog.Description>
         <InspectorPixels key={identity.sequence} jobId={jobId} ordinal={ordinal} rasters={valid ? rasters : null}
           keeping={keeping} mode={mode} side={side} onMode={setMode} onSide={setSide} guides={showGuides ? guides : null}
-          nextOrdinal={nextOrdinal} prefetch={prefetch} />
+          nextOrdinal={nextOrdinal} previousOrdinal={previousOrdinal} prefetch={prefetch} />
       </Dialog.Content>
     </Dialog.Portal>
   </Dialog.Root>;
 }
 
-function InspectorPixels({ jobId, ordinal, rasters, keeping, mode, side, onMode, onSide, guides, nextOrdinal, prefetch }: Pick<InspectorProps, 'jobId' | 'ordinal' | 'rasters' | 'nextOrdinal' | 'prefetch'> & {
+function InspectorPixels({ jobId, ordinal, rasters, keeping, mode, side, onMode, onSide, guides, nextOrdinal, previousOrdinal, prefetch }: Pick<InspectorProps, 'jobId' | 'ordinal' | 'rasters' | 'nextOrdinal' | 'previousOrdinal' | 'prefetch'> & {
   readonly guides: ProjectMethodGuides | null;
   readonly keeping: boolean;
   readonly mode: InspectorMode;
@@ -161,15 +168,16 @@ function InspectorPixels({ jobId, ordinal, rasters, keeping, mode, side, onMode,
     return () => { active = false; };
   }, [jobId, ordinal, rasters, keeping]);
   const result = load?.result;
-  // Ask for the next photo only once this one has arrived, so it never competes with the photo on screen.
+  // Ask for the neighbours only once this one has arrived, so they never compete with the photo on screen.
   const loaded = Boolean(result);
   const prefetchRef = useRef(prefetch);
   prefetchRef.current = prefetch;
   useEffect(() => {
-    if (loaded && nextOrdinal !== undefined) prefetchRef.current?.(nextOrdinal);
-  }, [loaded, nextOrdinal]);
+    const neighbours = [nextOrdinal, previousOrdinal].filter((value): value is number => value !== undefined);
+    if (loaded && neighbours.length) prefetchRef.current?.(neighbours);
+  }, [loaded, nextOrdinal, previousOrdinal]);
   if ((!rasters && !(keeping && result)) || load === null) return <p role="status">{COPY.unavailable} · {COPY.draft}</p>;
   if (!result) return <p role="status">{COPY.loading}</p>;
   if (result.kind === 'needs-check') return <p role="status">{COPY.failed(result.receipt.failures)}</p>;
-  return <ProjectMethodInspectorViewport candidate={result.record.candidate} centerOnProduct guides={guides} mode={mode} side={side} onMode={onMode} onSide={onSide} />;
+  return <ProjectMethodInspectorViewport allowSplit candidate={result.record.candidate} centerOnProduct guides={guides} mode={mode} side={side} onMode={onMode} onSide={onSide} />;
 }

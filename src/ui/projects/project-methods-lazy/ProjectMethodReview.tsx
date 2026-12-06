@@ -1869,10 +1869,15 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
           });
         });
       };
-      // Session A's rasters gain prefetch(); until then this stays undefined and the inspector asks for nothing.
-      const rasterPrefetch = (inspectorRasters as (ProjectMethodReviewRasters & { readonly prefetch?: ProjectMethodInspectorPrefetch }) | null)?.prefetch;
-      const prefetch: ProjectMethodInspectorPrefetch | undefined = rasterPrefetch && inspectorRasters && !busy && !staleLook
-        ? ordinal => rasterPrefetch.call(inspectorRasters, ordinal) : undefined;
+      // The rasters warm both neighbours at background priority (at most two, protected from eviction).
+      const prefetch: ProjectMethodInspectorPrefetch | undefined = inspectorRasters && !busy && !staleLook
+        ? ordinals => inspectorRasters.prefetch(ordinals) : undefined;
+      const activePhoto = activeRow ? refs.get(activeRow.documentRefId) : undefined;
+      const openActiveInEditor = activeRow && onOpenInEditor && !busy && activePhoto && activePhoto.source.kind !== 'placeholder'
+        ? (opener: HTMLButtonElement) => {
+          onOpenInEditor(activeRow.documentRefId, opener);
+          setActiveInspectorOrdinal(null);
+        } : undefined;
       const returnInspectorFocus = () => {
         const refId = lastInspectorRefId.current;
         if (refId) {
@@ -1895,7 +1900,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         onKeep={activeRow && terminal && actions && !refusals.has(activeRow.ordinal) && !staleLook ? keepFromInspector : undefined}
         onClose={() => setActiveInspectorOrdinal(null)}
         guides={lookGuides} autoAdvance={inspectorAutoAdvance} onAutoAdvance={setInspectorAutoAdvance}
-        nextOrdinal={next?.ordinal} prefetch={prefetch}
+        nextOrdinal={next?.ordinal} previousOrdinal={previous?.ordinal} prefetch={prefetch} onOpenInEditor={openActiveInEditor}
         returnFocus={returnInspectorFocus} />;
     })() : null}
     {proofSheetOpen ? (

@@ -1,4 +1,4 @@
-import { projectMethodReasonText } from './projectMethodsCopy';
+import { PROJECT_METHODS_COPY, projectMethodReasonText } from './projectMethodsCopy';
 
 export const PROJECT_METHOD_INSPECTOR_COPY = {
   inspect: 'Inspect',
@@ -8,17 +8,19 @@ export const PROJECT_METHOD_INSPECTOR_COPY = {
   actual: '100%',
   before: 'Before',
   after: 'After',
+  split: 'Split',
   previous: 'Previous',
   next: 'Next',
   hold: 'Hold',
   held: 'Held',
   keep: 'Keep',
+  openInEditor: PROJECT_METHODS_COPY.openInEditor,
   guides: 'Guides',
   autoAdvance: 'Auto-advance',
   loading: 'Loading full-size result…',
   unavailable: 'Native view unavailable right now',
   draft: 'Draft preview',
-  help: 'Drag or use the arrow keys to move around the photo. Each photo opens centred on the product. J and K page through photos, F switches Fit and 100%, B switches Before and After, H toggles Hold, G shows the Look’s margin and baseline, A moves on after each Hold, and Enter keeps the photo and moves on. Nothing is changed until you Keep it.',
+  help: 'Drag or use the arrow keys to move around the photo. Each photo opens centred on the product. J and K page through photos, F switches Fit and 100%, B switches Before and After, S splits the view into Before and After, H toggles Hold, G shows the Look’s margin and baseline, A moves on after each Hold, E opens the photo in the editor, and Enter keeps the photo and moves on. Nothing is changed until you Keep it.',
   viewport: 'Photo inspection area',
   failed: (reasons: readonly string[]) => `Full-size check failed: ${projectMethodReasonText(reasons)}`,
 } as const;
