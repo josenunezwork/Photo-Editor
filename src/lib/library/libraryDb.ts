@@ -1651,7 +1651,7 @@ export async function mutateProjectTileReferences(
    */
   const commit = (
     project: LibraryProject,
-    { next, afterIds, added, dropped }: PlannedTileReferences,
+    { next, added, dropped }: PlannedTileReferences,
     maintenance: ReadonlyMap<string, TileMaintenanceRecord>,
     staleMaintenanceIds: readonly string[],
     store: IDBObjectStore,
