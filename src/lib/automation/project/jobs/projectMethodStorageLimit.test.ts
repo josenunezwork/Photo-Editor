@@ -1,7 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { methodJobTestSetup } from './projectMethodTestFixtures';
 import { ProjectMethodBatchPool } from './projectMethodBatchPool';
-import { createMethodCandidateRecord } from './projectMethodCandidate';
+import { createMethodCandidateRecord, methodCandidateByteLength } from './projectMethodCandidate';
+import { encodeStoredCandidate } from './projectMethodCandidateCodec';
 import { AUTOMATION_METHOD_CANDIDATES_STORE } from './database';
 import { runProjectMethodJob } from './projectMethodExecutor';
 import { applyProjectMethodItems } from './projectMethodApplyParallel';
@@ -139,4 +140,64 @@ it('stores identical candidates and totals below the limit whether or not other 
   expect(await storedTotal(plain)).toBe(bytes);
   expect(await storedTotal(shared)).toBe(held + bytes);
   expect((await shared.database.load('method-job')).job?.batchSummary?.candidateStorageBytes).toBe(bytes);
+});
+
+async function stagedFirst() {
+  const s = await methodJobTestSetup();
+  const claim = await s.database.claim('method-job', 'tab', 100_000);
+  if (claim.status !== 'claimed') throw new Error('Missing method job');
+  const target = claim.job.plan.projectMethod!.targets[0]!;
+  const prepared = await prepareProjectMethodItem({ source: s.sources[0]!, expected: projectMethodSource(target),
+    definition: s.version.definition, parameters: s.proof.parameters, markSet: null, assertActive: () => undefined });
+  if (prepared.kind !== 'passed') throw new Error('Expected a candidate.');
+  const record = await createMethodCandidateRecord(claim.job.id, 0, prepared.result, undefined, projectMethodTargetHead(target));
+  return { s, claim, record, raw: structuredClone(record) };
+}
+const storedRow = (s: Setup, id: string) => candidateStore<Record<string, unknown> | undefined>(s, 'readonly', store => store.get(id));
+
+it('stores a prepared result compressed and counts the stored bytes in the item, the job and the total', async () => {
+  const { s, claim, record, raw } = await stagedFirst();
+  expect(await s.database.stageNextMethodItem(claim.job.id, claim.fence, record, claim.job.plan)).toMatchObject({ status: 'updated' });
+  const row = await storedRow(s, record.id);
+  expect(row?.encoding).toBe('compact-v1');
+  const { storedBytes } = await encodeStoredCandidate(raw);
+  const item = (await s.database.listItems(claim.job.id)).items[0]!;
+  expect(item.methodResult!.storageBytes).toBe(storedBytes);
+  expect(storedBytes).toBeLessThan(methodCandidateByteLength(raw));
+  expect(item.methodResult!.payloadDigest).toBe(raw.payloadDigest);
+  expect((await s.database.load(claim.job.id)).job?.batchSummary?.candidateStorageBytes).toBe(storedBytes);
+  expect(await storedTotal(s)).toBe(storedBytes);
+  const read = await s.database.readMethodCandidate(claim.job.id, 0);
+  expect(read).toEqual(raw);
+});
+
+it('reads and validates a prepared result stored in the original raw shape, keeping its recorded size', async () => {
+  const { s, claim, record, raw } = await stagedFirst();
+  await s.database.stageNextMethodItem(claim.job.id, claim.fence, record, claim.job.plan);
+  const recorded = (await s.database.listItems(claim.job.id)).items[0]!.methodResult!.storageBytes;
+  await candidateStore(s, 'readwrite', store => store.put(raw));
+  expect((await storedRow(s, record.id))?.encoding).toBeUndefined();
+  expect(await s.database.readMethodCandidate(claim.job.id, 0)).toEqual(raw);
+  expect((await s.database.listItems(claim.job.id)).items[0]!.methodResult!.storageBytes).toBe(recorded);
+});
+
+it('treats a corrupt compressed plane as an unreadable result without throwing or deleting it', async () => {
+  const { s, claim, record } = await stagedFirst();
+  await s.database.stageNextMethodItem(claim.job.id, claim.fence, record, claim.job.plan);
+  const row = (await storedRow(s, record.id)) as { candidate: { mask: { deflateRaw: Uint8Array; byteLength: number } } };
+  row.candidate.mask.byteLength += 1;
+  await candidateStore(s, 'readwrite', store => store.put(row));
+  await expect(s.database.readMethodCandidate(claim.job.id, 0)).resolves.toBeNull();
+  expect(await candidateStore(s, 'readonly', store => store.getKey(record.id))).toBe(record.id);
+  expect((await s.database.listItems(claim.job.id)).items[0]).toMatchObject({ status: 'succeeded' });
+});
+
+it('fits a prepared result that raw-byte accounting would refuse', async () => {
+  const { s, claim, record, raw } = await stagedFirst();
+  const { storedBytes } = await encodeStoredCandidate(raw);
+  const room = storedBytes;
+  expect(methodCandidateByteLength(raw)).toBeGreaterThan(room);
+  await holdElsewhere(s, LIMIT - room);
+  expect(await s.database.stageNextMethodItem(claim.job.id, claim.fence, record, claim.job.plan)).toMatchObject({ status: 'updated' });
+  expect(await storedTotal(s)).toBe(LIMIT);
 });
