@@ -24,6 +24,7 @@ import { GENERAL_IMAGE_DOCKER_IMAGE } from './dockerRunner';
 import { GEMINI_IMAGE_MIN_RESERVATION_MICROS, GEMINI_REGIONAL_MIN_SERVICE_CEILING_MICROS } from './geminiImageService';
 import {
   GENERAL_IMAGE_DEFAULT_MODEL_SERVICE_TIER,
+  GENERAL_IMAGE_DEFAULT_PLANNER_PROVIDER,
   GENERAL_IMAGE_MAX_PLANNER_TURN_TIMEOUT_SEC,
   GENERAL_IMAGE_MIN_PLANNER_TURN_TIMEOUT_SEC,
   GENERAL_IMAGE_MODEL_SERVICE_TIERS,
@@ -80,7 +81,7 @@ export function mergeEngineSettings(args: readonly string[], settings: EngineSet
   // left out for an API provider, and provider-specific executable/model overrides are not inherited across providers.
   const at = args.indexOf('--planner-provider');
   const savedProvider = settings['planner-provider'];
-  const provider = (at >= 0 ? args[at + 1] : savedProvider) ?? 'openai';
+  const provider = (at >= 0 ? args[at + 1] : savedProvider) ?? GENERAL_IMAGE_DEFAULT_PLANNER_PROVIDER;
   const providerOverridden = at >= 0 && savedProvider !== undefined && provider !== savedProvider;
   const criticAt = args.indexOf('--critic-provider');
   const savedCriticProvider = settings['critic-provider'];
@@ -319,8 +320,8 @@ async function resolveDoctorCredentials(
     return { source: null, hasOpenAIKey: false, hasGeminiKey: false, failure: credentialFailure(error) };
   }
   const configuration: GeneralImageLauncherBackendConfiguration = {
-    plannerProvider: planner ?? 'codex-cli',
-    ...(critic !== null && critic !== (planner ?? 'codex-cli') ? { criticProvider: critic } : {}),
+    plannerProvider: planner ?? GENERAL_IMAGE_DEFAULT_PLANNER_PROVIDER,
+    ...(critic !== null && critic !== (planner ?? GENERAL_IMAGE_DEFAULT_PLANNER_PROVIDER) ? { criticProvider: critic } : {}),
     imageProvider: imageConfig.kind === 'on' ? imageConfig.provider : 'openai',
     ...(imageConfig.kind === 'on' && imageConfig.providers ? { imageProviders: imageConfig.providers } : {}),
     imageCost: imageConfig.kind === 'on' ? imageConfig.ceiling : null,
@@ -487,7 +488,7 @@ export async function engineDoctor(args: readonly string[], ports: EngineDoctorP
     checks.push(missing.length === 0 ? { name: 'Object detection', ok: true, detail: 'All three paths exist.' }
       : { name: 'Object detection', ok: false, detail: `Missing or not found: ${missing.join(', ')}.`, fix: 'Set all three of sam31-python, sam31-checkpoint and sam31-code-root to absolute paths that exist, or remove all three.' });
   }
-  const rawProvider = flag(args, 'planner-provider') ?? 'openai';
+  const rawProvider = flag(args, 'planner-provider') ?? GENERAL_IMAGE_DEFAULT_PLANNER_PROVIDER;
   const planner: GeneralImagePlannerProvider | null = (GENERAL_IMAGE_PLANNER_PROVIDERS as readonly string[]).includes(rawProvider)
     ? rawProvider as GeneralImagePlannerProvider
     : null;
@@ -595,7 +596,7 @@ export async function prepareEngineLaunch(args: readonly string[], ports: Engine
   if (automatic) {
     // The ready-only session API requires every requested alias. Probe separately to discover a usable single provider.
     const discover = (provider: 'gemini' | 'openai') =>
-      resolveDoctorCredentials(args, 'codex-cli', null, { kind: 'on', provider, ceiling: 500_000 }, ports);
+      resolveDoctorCredentials(args, GENERAL_IMAGE_DEFAULT_PLANNER_PROVIDER, null, { kind: 'on', provider, ceiling: 500_000 }, ports);
     const [gemini, openai] = await Promise.all([discover('gemini'), discover('openai')]);
     hasGeminiKey = gemini.hasGeminiKey;
     hasOpenAIKey = openai.hasOpenAIKey;
@@ -612,7 +613,7 @@ export async function prepareEngineLaunch(args: readonly string[], ports: Engine
       ? { ...check, detail: 'Unavailable: no image provider credentials were found. Tasks use local tools until credentials are available.' }
       : check) };
   }
-  const config = parseImageServiceConfig(prepared, flag(prepared, 'planner-provider') ?? 'openai');
+  const config = parseImageServiceConfig(prepared, flag(prepared, 'planner-provider') ?? GENERAL_IMAGE_DEFAULT_PLANNER_PROVIDER);
   const imageCheck = checks.find(check => check.name === 'Image service');
   if (config.kind !== 'on' || !imageCheck || imageCheck.ok) return { args: prepared, checks };
 

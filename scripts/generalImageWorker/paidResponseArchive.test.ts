@@ -28,7 +28,7 @@ it('archives an exact paid image before the adapter rejects its dimensions, with
     usage: { input_tokens: 1500, output_tokens: 1000, input_tokens_details: { text_tokens: 500, image_tokens: 1000 } },
   }));
   const backend = createGeneralImageLauncherBackend(
-    generalImageLauncherBackendConfiguration(['--image-cost-micros', '500000']),
+    generalImageLauncherBackendConfiguration(['--planner-provider', 'openai', '--image-cost-micros', '500000']),
     { OPENAI_API_KEY: 'SECRET KEY', GENERAL_IMAGE_EVAL_PAID_ARCHIVE: root }, 'worker', fetcher,
   );
   await expect(backend.imageEdit(request, new AbortController().signal)).rejects.toMatchObject({ dispatch: 'sent', receipt: { costStatus: 'actual' } });

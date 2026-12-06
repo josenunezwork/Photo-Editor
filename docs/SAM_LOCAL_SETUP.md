@@ -95,8 +95,9 @@ one image reuse it. The fixed runner and its data-only protocol are governed by
 
 ## Selecting the planner recipient
 
-OpenAI remains the default planner and critic. The optional fixed Gemini route is
-selected before pairing with `--planner-provider gemini`. Keys come from the
+The default planner and critic is agy Gemini 4 Hydrogen at low effort (`agy-cli`, no key read).
+OpenAI is selected with `--planner-provider openai`; the optional fixed Gemini API route
+is selected before pairing with `--planner-provider gemini`. Keys come from the
 photo-editor key profile (see [Where keys come from](#where-keys-come-from)); never
 put a key in arguments or project files.
 Routine planning and criticism use Flash — latest, while repair and expert review

@@ -57,12 +57,12 @@ export const AGY_CLI_NOMINAL_CEILING_MICROS = 1000;
 const ROUTES: readonly GeneralImageModelRoute[] = ['routine', 'repair', 'critic', 'expert-critic'];
 const MODEL_PATTERN = /^[a-z0-9][a-z0-9.-]{1,80}$/;
 
-/** Planner and routine critic routes use low effort; only expert-critic uses medium effort, matching Codex and Claude. */
+/** Every route, expert-critic included, defaults to Gemini 4 Hydrogen at low effort (owner, 2026-12-05). */
 export const AGY_CLI_ROUTE_DEFAULTS: Readonly<Record<GeneralImageModelRoute, Readonly<{ model: string; effort: AgyCliEffort }>>> = Object.freeze({
   routine: Object.freeze({ model: AGY_CLI_DEFAULT_MODEL, effort: 'low' }),
   repair: Object.freeze({ model: AGY_CLI_DEFAULT_MODEL, effort: 'low' }),
   critic: Object.freeze({ model: AGY_CLI_DEFAULT_MODEL, effort: 'low' }),
-  'expert-critic': Object.freeze({ model: 'gemini-4-neon-medium', effort: 'medium' }),
+  'expert-critic': Object.freeze({ model: AGY_CLI_DEFAULT_MODEL, effort: 'low' }),
 });
 /** Expert-critic effort cap when agy-cli is configured as the critic provider (medium latency is ~3x low with no pass lift). */
 export const AGY_CLI_CRITIC_PROVIDER_EXPERT_EFFORT: AgyCliEffort = 'low';

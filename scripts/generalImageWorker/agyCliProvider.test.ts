@@ -49,8 +49,8 @@ vi.mock('./agyCliProcess', async importOriginal => {
   };
 });
 
-const MODEL = 'gemini-4-neon-low';
-const EXPERT_MODEL = 'gemini-4-neon-medium';
+const MODEL = 'gemini-4-hydrogen-low';
+const EXPERT_MODEL = 'gemini-4-hydrogen-low';
 const policy = createAgyCliRoutingPolicy();
 const identity: VerifiedClaudeExecutable = { path: '/fixture/agy', requestedPath: '/fixture/agy', identity: 'fixture' };
 const request: GeneralImageModelRequest = {
@@ -118,7 +118,7 @@ beforeEach(() => {
 afterEach(() => { vi.resetAllMocks(); });
 
 describe('Agy CLI routing policy', () => {
-  it('defaults to low/low/low/medium, applies family per-route efforts over model suffix unless explicit, and clamps models lacking low', () => {
+  it('defaults every route to Gemini 4 Hydrogen low, applies family per-route efforts over model suffix unless explicit, and clamps models lacking low', () => {
     expect(parseGeneralImageModelRoutingPolicy(policy)).toEqual(policy);
     expect(policy).toMatchObject({ plannerProvider: 'agy-cli', plannerAdapterRevision: 'agy-cli-acp-v1', maxInputTokens: 1_048_576, maxOutputTokens: 65_536 });
     expect(policy.routine).toEqual({ model: MODEL, maxCostMicrosPerCall: 1000 });
@@ -128,10 +128,10 @@ describe('Agy CLI routing policy', () => {
 
     const defaults = resolveAgyCliRoutes();
     expect(defaults).toEqual({
-      routine: { model: 'gemini-4-neon-low', effort: 'low' },
-      repair: { model: 'gemini-4-neon-low', effort: 'low' },
-      critic: { model: 'gemini-4-neon-low', effort: 'low' },
-      'expert-critic': { model: 'gemini-4-neon-medium', effort: 'medium' },
+      routine: { model: 'gemini-4-hydrogen-low', effort: 'low' },
+      repair: { model: 'gemini-4-hydrogen-low', effort: 'low' },
+      critic: { model: 'gemini-4-hydrogen-low', effort: 'low' },
+      'expert-critic': { model: 'gemini-4-hydrogen-low', effort: 'low' },
     });
 
     // A suffixed --planner-model applies the family with per-route default efforts unless a route sets effort explicitly.
@@ -145,7 +145,7 @@ describe('Agy CLI routing policy', () => {
       routine: { model: 'gemini-4-carbon-low', effort: 'low' },
       repair: { model: 'gemini-4-carbon-low', effort: 'low' },
       critic: { model: 'gemini-4-carbon-high', effort: 'high' },
-      'expert-critic': { model: 'gemini-4-carbon-medium', effort: 'medium' },
+      'expert-critic': { model: 'gemini-4-carbon-low', effort: 'low' },
     });
 
     // Models lacking a low variant clamp to the lowest supported variant.
