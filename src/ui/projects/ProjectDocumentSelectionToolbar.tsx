@@ -8,7 +8,7 @@ import { PROJECT_SELECTION_INSPECTOR_COPY } from './projectDocumentSelectionInsp
 import { PROJECT_SNAPSHOT_OPEN_COPY } from './projectSnapshotOpenCopy';
 import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
 import { PROJECT_METHODS_LAUNCH } from './projectMethodsRequest';
-import { ASK, GHOST, ICON_GHOST, SECONDARY } from './projectButtonStyles';
+import { ASK, GHOST, ICON_GHOST, SECONDARY_LIFTED } from './projectButtonStyles';
 import { PROJECT_TOOLBAR_GHOST } from './projectToolbarStyles';
 
 /** One floating-bar control: 28px, 12px medium, 8px radius; the bar itself is 40px tall. */
@@ -79,14 +79,14 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
         <span aria-hidden="true" className="mx-1 h-5 w-px shrink-0 bg-border" data-project-selection-hairline="true" />
       </> : null}
       {total > 0 || inspecting ? <button aria-controls={inspectionId} aria-expanded={inspecting} aria-label={PROJECT_SELECTION_INSPECTOR_COPY.title}
-        className={SECONDARY + ' aria-expanded:bg-accent-surface'} data-project-selection-review="true"
+        className={SECONDARY_LIFTED + ' aria-expanded:bg-accent-surface'} data-project-selection-review="true"
         onClick={event => {
           if (inspecting && total === 0 && isCurrentView() && event.currentTarget.ownerDocument.activeElement === event.currentTarget) triggerRef.current?.focus();
           onInspect();
         }} ref={inspectionTriggerRef} type="button">{COPY.review}</button> : null}
       {active ? <>
         {onAskSet ? <button className={ASK} data-project-selection-ask="true" disabled={unavailable} onClick={onAskSet} type="button">{COPY.ask}</button> : null}
-        <button aria-label={COPY.export} className={SECONDARY} data-project-selection-export="true" disabled={unavailable || !canExport} onClick={onExport} type="button">{COPY.exportShort}</button>
+        <button aria-label={COPY.export} className={SECONDARY_LIFTED} data-project-selection-export="true" disabled={unavailable || !canExport} onClick={onExport} type="button">{COPY.exportShort}</button>
         <DropdownMenu.Root modal={false} open={actionsOpen && !busy} onOpenChange={setActionsOpen}>
           <DropdownMenu.Trigger asChild>
             <button aria-label={COPY.moreLabel} className={GHOST + ' pr-2'} data-project-selection-more="true" disabled={busy} ref={actionsTriggerRef} type="button">

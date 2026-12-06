@@ -13,6 +13,8 @@ export const PRIMARY = `${BASE} border border-action-border bg-action px-3 text-
 export const TINTED = `${BASE} border border-transparent bg-accent-surface px-3 text-primary hover:bg-accent-surface-strong`;
 /** Other named actions: a quiet fill. */
 export const SECONDARY = `${BASE} border border-control bg-input px-3 text-primary hover:bg-hover data-[state=open]:bg-hover`;
+/** Secondary on a floating bar or a panel that must not sink into the field inset: the lifted control fill. */
+export const SECONDARY_LIFTED = `${BASE} border border-transparent bg-[var(--control-button-fill-on-panel)] px-3 text-primary hover:bg-[var(--control-button-hover-on-panel)]`;
 /** No fill until hover, secondary text: toolbars, Back, Close and quiet row actions such as Hold and Reject. */
 export const GHOST = `${BASE} border border-transparent px-3 text-secondary hover:bg-hover hover:text-primary data-[state=open]:bg-hover data-[state=open]:text-primary`;
 /** A tighter ghost for the grid toolbar (Filters, Sort, View). Pressed and open states take a tint, never a border. */
