@@ -35,25 +35,25 @@ it('fits the whole large original and the whole result in the same sized frames 
   const canvas = (side: string, zoom = '') => screen.getByRole<HTMLCanvasElement>('img', { name: `Shoe ${side}${zoom}` });
   const expectWholePhoto = () => {
     const before = canvas(COPY.before), after = canvas(COPY.after);
-    expect(screen.getByRole('button', { name: COPY.whole }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('radio', { name: COPY.whole }).getAttribute('aria-checked')).toBe('true');
     expect([before.width, before.height]).toEqual([512, 341]);
     expect([after.width, after.height]).toEqual([512, 512]);
     expect(before.parentElement?.className).toBe(after.parentElement?.className);
     for (const image of [before, after]) {
-      expect(image.classList.contains('absolute')).toBe(true);
-      expect(image.classList.contains('object-contain')).toBe(true);
-      expect(image.classList.contains('max-w-[142px]')).toBe(true);
+      // Both fill the same square frame along their longer side, at their own aspect.
+      expect(image.parentElement?.classList.contains('aspect-square')).toBe(true);
+      expect(image.style.width).toBe('100%');
     }
   };
 
   expectWholePhoto();
-  fireEvent.click(screen.getByRole('button', { name: COPY.draftDetail }));
+  fireEvent.click(screen.getByRole('radio', { name: COPY.draftDetail }));
   for (const side of [COPY.before, COPY.after]) {
     const image = canvas(side, ` ${COPY.actual}`);
     expect([image.width, image.height]).toEqual([240, 240]);
     expect([image.style.width, image.style.height]).toEqual(['240px', '240px']);
   }
-  fireEvent.click(screen.getByRole('button', { name: COPY.whole }));
+  fireEvent.click(screen.getByRole('radio', { name: COPY.whole }));
   expectWholePhoto();
 });
 
@@ -96,7 +96,7 @@ it('centres review details on the transformed subject in the smaller draft grid'
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
   vi.stubGlobal('ImageData', class {});
   render(<ProjectMethodComparison title="Shoe" comparison={comparison} />);
-  fireEvent.click(screen.getByRole('button', { name: COPY.draftDetail }));
+  fireEvent.click(screen.getByRole('radio', { name: COPY.draftDetail }));
   expect(screen.getByRole('img', { name: `Shoe ${COPY.after} ${COPY.draftDetail}` })).toBeTruthy();
 }, 10_000);
 

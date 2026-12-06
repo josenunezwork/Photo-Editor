@@ -1,4 +1,8 @@
 import { useState } from 'react';
+import { Maximize2 } from 'lucide-react';
+import { shortenName } from '@/lib/shell/copyFormat';
+import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
+import { IconButton } from '@/ui/primitives/IconButton';
 import type { LocalMethodCandidate } from '@/lib/automation/generalImage/methodLocalRunner';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import type { LibraryDocumentRef } from '@/lib/library/types';
@@ -6,7 +10,6 @@ import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { cropRgba, downscaleRgba, RgbaView, type RgbaCrop, type RgbaPixels } from './RgbaView';
 import { detailOutputWindow, sampleBeforeWindow } from './projectMethodInspectorPixels';
 import { PROJECT_METHOD_INSPECTOR_COPY } from './projectMethodInspectorCopy';
-import { TOGGLE } from './projectMethodsStyles';
 
 interface PhotoPair {
   readonly before: RgbaPixels;
@@ -57,11 +60,16 @@ export function prepareMethodComparison(candidate: LocalMethodCandidate, maxEdge
   } : null };
 }
 
-const IMAGE_FRAME = 'relative h-[144px] overflow-hidden rounded border border-border bg-input';
-// Use the same longest edge for landscape, portrait and square images, even in wide panes.
-const CONTAINED_IMAGE = 'absolute inset-0 m-auto h-full w-full object-contain';
-const FITTED_IMAGE = `${CONTAINED_IMAGE} max-w-[142px]`;
-const DETAIL_IMAGE = 'absolute left-1/2 top-1/2 max-h-none max-w-none -translate-x-1/2 -translate-y-1/2';
+// A square frame that fills its column; the photo sits on the panel tone with no letterbox fill.
+const IMAGE_FRAME = 'relative flex aspect-square min-w-0 items-center justify-center overflow-hidden rounded-lg';
+// The canvas is sized to the picture, so `bg-inset` shows only behind transparent pixels.
+const FITTED_IMAGE = 'max-h-full max-w-full bg-inset';
+const THUMBNAIL_IMAGE = 'absolute inset-0 m-auto h-full w-full object-contain';
+const DETAIL_IMAGE = 'absolute left-1/2 top-1/2 max-h-none max-w-none -translate-x-1/2 -translate-y-1/2 bg-inset';
+const OVERLAY = 'bg-[var(--bg-floating)] backdrop-blur-sm';
+const CAPTION = `pointer-events-none absolute left-2 top-2 rounded-full px-2 py-0.5 text-[11px] leading-4 text-secondary ${OVERLAY}`;
+// Long enough for a half-width Review card; names differ at their end, so the middle goes.
+const NAME_MAX = 60;
 
 export interface ProjectMethodSectionComparisonView {
   readonly view: 'whole' | 'logo';
@@ -85,34 +93,38 @@ export function ProjectMethodComparison({ title, comparison, thumbnail, afterFal
   const actual = active === 'detail';
   const detailHelp = comparison?.detailLabel === COPY.actual ? COPY.actualDetailHelp : COPY.draftDetailHelp;
   const pair = comparison?.[active];
-  const imageClass = actual ? DETAIL_IMAGE : active === 'logo' ? CONTAINED_IMAGE : FITTED_IMAGE;
+  const imageClass = actual ? DETAIL_IMAGE : FITTED_IMAGE;
   const suffix = actual ? ` ${comparison?.detailLabel}` : active === 'logo' ? ` ${COPY.logoDetail}` : '';
   const photoLabel = (side: string) => `${title} ${side}${suffix}`;
+  const views = comparison?.detail ? [
+    { value: 'whole', label: COPY.whole },
+    // No item tooltip (Tooltip needs a provider this card does not always have); the help shows under the row once chosen.
+    { value: 'detail', label: COPY.draftDetail },
+    ...(comparison.logo ? [{ value: 'logo', label: COPY.logoDetail }] : []),
+  ] : null;
   return <>
-    <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-      <h4 className={`min-w-0 truncate text-[12px] font-medium text-primary ${comparison?.logo ? 'basis-full' : 'flex-1'}`} title={title}>{title}</h4>
-      {onInspect ? <button tabIndex={tabIndex} className={TOGGLE} onClick={event => onInspect(event.currentTarget)} type="button">{PROJECT_METHOD_INSPECTOR_COPY.inspect}</button> : null}
-      {comparison?.detail ? <div aria-label={COPY.viewLabel(title)} className="flex flex-wrap gap-1" role="group">
-        <button tabIndex={tabIndex} aria-pressed={active === 'whole'} className={TOGGLE} onClick={() => setView('whole')} type="button">{COPY.whole}</button>
-        <button tabIndex={tabIndex} aria-pressed={actual} className={TOGGLE} onClick={() => setView('detail')} title={detailHelp} type="button">{COPY.draftDetail}</button>
-        {comparison.logo ? <button tabIndex={tabIndex} aria-pressed={active === 'logo'} className={TOGGLE} onClick={() => setView('logo')} type="button">{COPY.logoDetail}</button> : null}
-      </div> : null}
+    <div className="min-w-0">
+      <h4 aria-label={title} className="min-w-0 truncate text-[13px] font-medium text-primary" title={title}>{shortenName(title, NAME_MAX)}</h4>
     </div>
+    {views ? <div className="flex min-w-0 justify-end">
+      <ToggleGroup items={views} label={COPY.viewLabel(title)} onValueChange={next => setView(next as 'whole' | 'detail' | 'logo')} tabIndex={tabIndex} value={active} />
+    </div> : null}
     {actual ? <p className="text-[11px] text-secondary">{detailHelp}</p> : null}
     <div className="grid min-w-0 grid-cols-2 gap-2">
-      <figure className="grid min-w-0 grid-cols-1 gap-1">
-        <figcaption className="text-[11px] text-secondary">{COPY.before}</figcaption>
-        <div className={IMAGE_FRAME}>
-          {pair ? <RgbaView actual={actual} className={imageClass} label={photoLabel(COPY.before)} pixels={pair.before} />
-            : <LibraryThumbnailImage alt={photoLabel(COPY.before)} className={FITTED_IMAGE} fallback={null} value={thumbnail} />}
-        </div>
+      <figure className={IMAGE_FRAME}>
+        {pair ? <RgbaView actual={actual} className={imageClass} fit={!actual} label={photoLabel(COPY.before)} pixels={pair.before} />
+          : <LibraryThumbnailImage alt={photoLabel(COPY.before)} className={THUMBNAIL_IMAGE} fallback={null} value={thumbnail} />}
+        <figcaption className={CAPTION}>{COPY.before}</figcaption>
       </figure>
-      <figure className="grid min-w-0 grid-cols-1 gap-1">
-        <figcaption className="text-[11px] text-secondary">{COPY.after}</figcaption>
-        <div className={IMAGE_FRAME}>
-          {pair ? <RgbaView actual={actual} className={imageClass} label={photoLabel(COPY.after)} pixels={pair.after} />
-            : <p className="flex h-full min-w-0 items-center justify-center break-words px-2 text-center text-[12px] text-secondary">{afterFallback}</p>}
-        </div>
+      <figure className={pair ? IMAGE_FRAME : `${IMAGE_FRAME} bg-inset`}>
+        {pair ? <RgbaView actual={actual} className={imageClass} fit={!actual} label={photoLabel(COPY.after)} pixels={pair.after} />
+          : <p className="min-w-0 break-words px-2 text-center text-[12px] text-secondary">{afterFallback}</p>}
+        <figcaption className={CAPTION}>{COPY.after}</figcaption>
+        {/* A native title, not Tooltip: Tooltip needs a TooltipProvider, which not every caller of this card has. */}
+        {onInspect ? <IconButton className={`absolute right-2 top-2 ${OVERLAY}`} label={PROJECT_METHOD_INSPECTOR_COPY.inspect} onClick={event => onInspect(event.currentTarget)}
+          size="sm" tabIndex={tabIndex} title={PROJECT_METHOD_INSPECTOR_COPY.inspect}>
+          <Maximize2 aria-hidden="true" size={14} />
+        </IconButton> : null}
       </figure>
     </div>
   </>;
