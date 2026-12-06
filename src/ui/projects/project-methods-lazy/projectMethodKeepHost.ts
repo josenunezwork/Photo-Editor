@@ -12,7 +12,7 @@ import { PROJECT_METHOD_APPLY_CHUNK_SIZE, ProjectMethodEditorConflictError, Proj
 import { PROJECT_METHOD_COPY as COPY } from '@/lib/automation/project/jobs/projectMethodCopy';
 import { createCurrentProjectReader, loadProjectStrict, MAX_DOCUMENT_VERSIONS, readLibraryThumbnailRecords } from '@/lib/library/libraryDb';
 import { parseLibraryThumbnailReference, storedThumbnailDataUrl } from '@/lib/library/documentThumbnailStore';
-import { estimateProjectSnapshotBytes, loadProjectDocumentSnapshotHeader, MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES,
+import { estimateProjectSnapshotBytes, loadProjectDocumentSnapshotHeader, loadProjectDocumentSnapshotHeaders, MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES,
   projectSnapshotStorageHeadroom, type ProjectSnapshotReadMode } from '@/lib/library/projectDocuments';
 import { projectMethodResultDocument } from '@/lib/automation/project/jobs/projectMethodResources';
 import { captureFittingLibraryThumbnail } from '@/lib/library/thumbnailSizing';
@@ -33,7 +33,7 @@ export type ProjectMethodKeepEstimate = number | ProjectMethodKeepRefusal | null
 export type ProjectMethodRekeepRefusal = 'stale-source' | 'storage-refused' | 'unavailable';
 
 let ports: (ReturnType<typeof createProjectMethodLibraryPorts> & Pick<ProjectMethodKeepPorts, 'refusePublication'>
-  & { estimatePublication: typeof estimatePublication; checkRekeepSource: typeof checkRekeepSource;
+  & { estimatePublication: typeof estimatePublication; estimatePublications: typeof estimatePublications; checkRekeepSource: typeof checkRekeepSource;
     prepareKeep: NonNullable<ProjectMethodKeepPorts['prepareKeep']> }) | null = null;
 let probedLimit: number | null | undefined;
 /** Before the editor's renderer exists, the same WebGL2 limit is read from a throwaway context. */
@@ -80,31 +80,90 @@ export function projectMethodRekeepCardState(project: LibraryProject, scope: Pro
   return projectMethodSourceHasUnsavedEdit(project.id, ref) ? 'stale-source' : null;
 }
 
+type ProjectMethodTargetProfile = GeneralImageMethodRecipeArtifact['targetProfile'];
+type ProjectMethodOpenSession = ReturnType<typeof projectEditorSession>;
+type ProjectMethodSnapshotHeader = Awaited<ReturnType<typeof loadProjectDocumentSnapshotHeader>>;
+
+function projectMethodTextureLimit(): number | null {
+  return actions().projectMethodRenderer?.()?.maxTextureSize ?? probedTextureLimit();
+}
+
+function openProjectMethodSession(projectId: string, documentRefId: string): ProjectMethodOpenSession {
+  const tabs = useDocumentTabsStore.getState();
+  return projectEditorSession(projectId, documentRefId, tabs.tabs, tabs.activeTabId, useEditorStore.getState().document);
+}
+
+/** The one estimate arithmetic; the single and batch callers differ only in how they read tabs and headers. */
+async function estimateWithContext(target: ProjectMethodTarget, profile: ProjectMethodTargetProfile, limit: number | null,
+  openSession: () => ProjectMethodOpenSession, readHeader: (tileDocumentId: string) => Promise<ProjectMethodSnapshotHeader>): Promise<ProjectMethodKeepEstimate> {
+  const source = projectMethodSource(target);
+  if (limit && Math.max(source.width, source.height, profile.width, profile.height) > limit) return 'cannot-open';
+  if (target.versionCount >= MAX_DOCUMENT_VERSIONS) return 'versions-full';
+  if (!limit) return null;
+  const open = openSession();
+  const original = (open && open.document.revision === (target.revisionAtAdd ?? open.revisionAtOpen) ? open.document : null) ?? (target.headTileDocumentId
+    ? (await readHeader(target.headTileDocumentId))?.document
+    : createDocument({ name: target.documentRefId, width: source.width, height: source.height,
+      layers: [createRasterLayer({ name: target.documentRefId, width: source.width, height: source.height })] }));
+  if (!original) return null;
+  if (documentTextureLimitError(original, limit)) return 'cannot-open';
+  const { document } = projectMethodResultDocument(original, { ...profile, source, hasShadow: profile.shadow === 'keep' });
+  const resultBytes = estimateProjectSnapshotBytes(document, 'editable');
+  const originalBytes = target.headTileDocumentId ? 0 : estimateProjectSnapshotBytes(original, 'editable');
+  if (Math.max(resultBytes, originalBytes) > MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES) return 'keep-storage';
+  // A file handle has no saved original to archive, so Keep captures it before saving the result.
+  return resultBytes + originalBytes;
+}
+
 async function estimatePublication(projectId: string, target: ProjectMethodTarget,
-  profile: GeneralImageMethodRecipeArtifact['targetProfile'], snapshotReadMode?: ProjectSnapshotReadMode): Promise<ProjectMethodKeepEstimate> {
+  profile: ProjectMethodTargetProfile, snapshotReadMode?: ProjectSnapshotReadMode): Promise<ProjectMethodKeepEstimate> {
   try {
-    const limit = actions().projectMethodRenderer?.()?.maxTextureSize ?? probedTextureLimit();
-    const source = projectMethodSource(target);
-    if (limit && Math.max(source.width, source.height, profile.width, profile.height) > limit) return 'cannot-open';
-    if (target.versionCount >= MAX_DOCUMENT_VERSIONS) return 'versions-full';
-    if (!limit) return null;
-    const tabs = useDocumentTabsStore.getState();
-    const open = projectEditorSession(projectId, target.documentRefId, tabs.tabs, tabs.activeTabId, useEditorStore.getState().document);
-    const original = (open && open.document.revision === (target.revisionAtAdd ?? open.revisionAtOpen) ? open.document : null) ?? (target.headTileDocumentId
-      ? (await loadProjectDocumentSnapshotHeader(target.headTileDocumentId, snapshotReadMode))?.document
-      : createDocument({ name: target.documentRefId, width: source.width, height: source.height,
-        layers: [createRasterLayer({ name: target.documentRefId, width: source.width, height: source.height })] }));
-    if (!original) return null;
-    if (documentTextureLimitError(original, limit)) return 'cannot-open';
-    const { document } = projectMethodResultDocument(original, { ...profile, source, hasShadow: profile.shadow === 'keep' });
-    const resultBytes = estimateProjectSnapshotBytes(document, 'editable');
-    const originalBytes = target.headTileDocumentId ? 0 : estimateProjectSnapshotBytes(original, 'editable');
-    if (Math.max(resultBytes, originalBytes) > MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES) return 'keep-storage';
-    // A file handle has no saved original to archive, so Keep captures it before saving the result.
-    return resultBytes + originalBytes;
+    return await estimateWithContext(target, profile, projectMethodTextureLimit(),
+      () => openProjectMethodSession(projectId, target.documentRefId),
+      tileDocumentId => loadProjectDocumentSnapshotHeader(tileDocumentId, snapshotReadMode));
   } catch {
     return null;
   }
+}
+
+export interface ProjectMethodKeepEstimateEntry {
+  readonly ordinal: number;
+  readonly target: ProjectMethodTarget;
+  readonly profile: ProjectMethodTargetProfile;
+}
+
+/**
+ * Review-wide capacity preview: {@link estimatePublication}'s answer for every entry, with the texture limit and open
+ * tabs read once and every saved header read in one transaction. It only informs the screen; Keep still calls
+ * `refusePublication`, so a batch estimate never authorises a write.
+ */
+async function estimatePublications(projectId: string, entries: readonly ProjectMethodKeepEstimateEntry[],
+  snapshotReadMode?: ProjectSnapshotReadMode): Promise<Map<number, ProjectMethodKeepEstimate>> {
+  const estimates = new Map<number, ProjectMethodKeepEstimate>();
+  if (entries.length === 0) return estimates;
+  let limit = null as number | null;
+  try {
+    limit = projectMethodTextureLimit();
+  } catch {
+    for (const entry of entries) estimates.set(entry.ordinal, null);
+    return estimates;
+  }
+  const tabs = useDocumentTabsStore.getState();
+  const editorDocument = useEditorStore.getState().document;
+  const headerIds = limit ? entries.flatMap(entry => entry.target.headTileDocumentId ? [entry.target.headTileDocumentId] : []) : [];
+  const headers = headerIds.length > 0
+    ? await loadProjectDocumentSnapshotHeaders(headerIds, snapshotReadMode).catch(() => new Map<string, ProjectMethodSnapshotHeader>())
+    : new Map<string, ProjectMethodSnapshotHeader>();
+  for (const { ordinal, target, profile } of entries) {
+    try {
+      estimates.set(ordinal, await estimateWithContext(target, profile, limit,
+        () => projectEditorSession(projectId, target.documentRefId, tabs.tabs, tabs.activeTabId, editorDocument),
+        async tileDocumentId => headers.get(tileDocumentId) ?? null));
+    } catch {
+      estimates.set(ordinal, null);
+    }
+  }
+  return estimates;
 }
 
 async function refusePublication(project: LibraryProject, target: ProjectMethodTarget,
@@ -316,7 +375,7 @@ export function projectMethodKeepPorts(current: CanvasActions) {
     },
     cloudBackupEnabled: projectId => projectSyncAuthorityProjection(useLibraryStore.getState(), projectId) !== 'local-only',
   });
-  ports = { ...created, estimatePublication, checkRekeepSource, refusePublication,
+  ports = { ...created, estimatePublication, estimatePublications, checkRekeepSource, refusePublication,
     prepareKeep: (jobId, ordinals, project, plan, signal, reviewRasters) =>
       prepareKeep(jobId, ordinals, project, plan, signal, undefined, false, reviewRasters) };
   return ports;

@@ -1,0 +1,6 @@
+{
+  "file": "src/lib/automation/project/jobs/projectMethodPlan.ts",
+  "qualified": "5f6d874430dd4924c88369655585a3c1a235dec9e7895f063359b11926deebfa",
+  "equivalent": "1ca8474b9f8fc44ed97faae2a63a3350d5ee22386b7c3c2473d1fe9b3660d248",
+  "reason": "Review capacity reads every saved header in one transaction and indexes project photos once for freshness; per-photo answers, refusals and Look execution are unchanged."
+}

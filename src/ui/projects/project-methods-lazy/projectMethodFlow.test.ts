@@ -14,6 +14,8 @@ import { localMethodWorkingSource } from '@/lib/automation/generalImage/methodLo
 import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
 import * as localObjectEvidence from '@/ui/canvas/segmentation-lazy/localObjectEvidence';
 import { methodJobJson } from '@/lib/automation/project/jobs/projectMethodPlan';
+import type { ProjectMethodSourceHead } from '@/lib/automation/project/jobs/projectMethodTypes';
+import { matchesProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import { sha256Text } from '@/lib/automation/core/digest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import * as methodRunner from '@/lib/automation/generalImage/methodLocalRunner';
@@ -21,7 +23,7 @@ import { editMethodVersion } from '@/lib/automation/generalImage/methodVersionMo
 import type { readValidPhotoPreps } from '@/lib/library/projectPhotoPrepStore';
 import type { LibraryProject } from '@/lib/library/types';
 import { catalogueSubjectPhoto, matchingShoes } from '@/test/localMethodSamFixture';
-import { acceptProjectSample, passingOrdinals, ProjectMethodStaleSampleError, projectMethodResultRows, projectMethodRowsFromItems, projectMethodRunSubmission, projectSampleFeatures, projectSampleOption, proveProjectMethod,
+import { acceptProjectSample, deriveProjectMethodRowFreshness, passingOrdinals, ProjectMethodStaleSampleError, projectMethodResultRows, projectMethodRowsFromItems, projectMethodRunSubmission, projectSampleFeatures, projectSampleOption, proveProjectMethod,
   consumeProjectMethodRunStart, projectMethodRunStart, readSavedProjectMethods, saveProvenProjectMethod, startProjectMethodRun, stopProjectMethodRunIntake, subscribeProjectMethodRunStarts,
   tryProjectMethodOnSamples } from './projectMethodFlow';
 import { HAND_BUILT_DEFAULTS, HAND_BUILT_LOGOS_DEFAULT, HAND_BUILT_MAX_ENLARGEMENT_DEFAULT, handBuiltMethodVersion, handBuiltSettingsOf } from './projectMethodHandBuilt';
@@ -972,4 +974,63 @@ it('hydrates failedCapability, capabilityVerdicts, capabilityMeasurements, and a
   );
   expect(sampleTrial?.trial?.result.status).toBe('needs-check');
   expect(sampleTrial?.reason).toBe('Held by “Hold number sheets”: Sheet of labels or repeated items.');
+});
+
+describe('deriveProjectMethodRowFreshness at review scale', () => {
+  type Row = Parameters<typeof deriveProjectMethodRowFreshness>[0][number];
+  type Project = Parameters<typeof deriveProjectMethodRowFreshness>[1];
+  type Scope = Parameters<typeof deriveProjectMethodRowFreshness>[2];
+  /** The implementation before the head index: one filter over every photo per row. */
+  function referenceFreshness(rows: readonly Row[], project: Project, scope?: Scope): Row[] {
+    if (!project) return [...rows];
+    return rows.map(row => {
+      if (row.state !== 'changed') return row;
+      const target = scope?.targets?.[row.ordinal];
+      const head: ProjectMethodSourceHead | undefined = row.recordedHead ?? (target && target.headTileDocumentId !== undefined
+        ? { headTileDocumentId: target.headTileDocumentId, revisionAtAdd: target.revisionAtAdd ?? null, versionCount: target.versionCount ?? 0 }
+        : undefined);
+      const current = (() => {
+        if (scope?.projectCreatedAt !== undefined && project.createdAt !== scope.projectCreatedAt) return false;
+        const matches = project.documents.filter(item => item.id === row.documentRefId);
+        const ref = matches.length === 1 ? matches[0] : undefined;
+        if (!ref) return false;
+        if (!head) return true;
+        return matchesProjectPhotoHead(ref, { tileDocumentId: head.headTileDocumentId, revisionAtAdd: head.revisionAtAdd })
+          && (ref.versions?.length ?? 0) === head.versionCount;
+      })();
+      return current ? row : { ...row, state: 'stale' as const, reason: COPY.stalePhoto };
+    });
+  }
+
+  it('matches the per-row scan over 1,000 rows and 1,000 photos while walking the photos a bounded number of times', () => {
+    const documents = Array.from({ length: 1000 }, (_, index) => ({
+      id: index === 999 ? 'photo-7' : `photo-${index}`, title: 'Photo', width: 4, height: 4, layerCount: 1, addedAt: index, thumbnail: null,
+      ...(index % 3 === 0 ? { revisionAtAdd: 2 } : {}),
+      ...(index % 5 === 0 ? { versions: [{ tileDocumentId: 'old' }] } : {}),
+      source: { kind: 'snapshot', tileDocumentId: `tile-${index % 4}`, fidelity: 'editable' },
+    })) as unknown as LibraryProject['documents'];
+    const states: Row['state'][] = ['changed', 'changed', 'changed', 'kept', 'needs-check'];
+    const rows: Row[] = Array.from({ length: 1000 }, (_, ordinal) => ({
+      ordinal, documentRefId: ordinal % 97 === 0 ? 'absent' : `photo-${(ordinal * 7) % 1000}`, state: states[ordinal % 5]!, reason: null,
+      ...(ordinal % 2 ? { recordedHead: { headTileDocumentId: `tile-${ordinal % 4}`, revisionAtAdd: ordinal % 3 ? null : 2, versionCount: ordinal % 5 === 0 ? 1 : 0 } } : {}),
+    }));
+    const scope = { projectCreatedAt: 9, targets: rows.map((row, ordinal) => ({ documentRefId: row.documentRefId,
+      headTileDocumentId: `tile-${ordinal % 4}`, revisionAtAdd: ordinal % 3 ? null : 2, versionCount: 0, sourceJson: '{}' })) };
+    let walks = 0;
+    const counted = new Proxy(documents, { get(target, key, receiver) {
+      if (key === Symbol.iterator || key === 'filter' || key === 'find' || key === 'forEach' || key === 'map' || key === 'some') walks++;
+      return Reflect.get(target, key, receiver) as unknown;
+    } });
+    const project = { createdAt: 9, documents: counted };
+
+    const derived = deriveProjectMethodRowFreshness(rows, project, scope);
+    expect(walks).toBeLessThanOrEqual(2);
+    const expected = referenceFreshness(rows, { createdAt: 9, documents }, scope);
+    expect(derived).toEqual(expected);
+    derived.forEach((row, index) => { if (expected[index] === rows[index]) expect(row).toBe(rows[index]); });
+    expect(derived.filter(row => row.state === 'stale').length).toBeGreaterThan(50);
+    expect(derived.some(row => row.documentRefId === 'photo-7' && row.state === 'stale')).toBe(true);
+    expect(derived.filter(row => rows[row.ordinal]!.state === 'changed' && row.state === 'changed').length).toBeGreaterThan(50);
+    expect(deriveProjectMethodRowFreshness(rows, { createdAt: 8, documents }, scope)).toEqual(referenceFreshness(rows, { createdAt: 8, documents }, scope));
+  });
 });
