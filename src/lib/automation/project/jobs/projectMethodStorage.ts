@@ -45,6 +45,40 @@ function withinDetachedMarkSetCap(json: string): boolean {
     && new TextEncoder().encode(json).byteLength <= MAX_DETACHED_BRAND_MARK_SET_BYTES;
 }
 
+/**
+ * True exactly when `canonicalJson(a) === canonicalJson(b)` for the job plan, without building either string. The plan
+ * grows with the catalogue, so serialising it twice per staged photo made a run quadratic. Leaves that JSON turns into
+ * `null` (undefined, functions, non-finite numbers) compare equal, as they do in the canonical text.
+ */
+export function sameCanonicalValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  const aObject = typeof a === 'object' && a !== null, bObject = typeof b === 'object' && b !== null;
+  if (!aObject || !bObject) {
+    if (aObject || bObject) return false;
+    return canonicalNullLeaf(a) && canonicalNullLeaf(b);
+  }
+  const aArray = Array.isArray(a);
+  if (aArray !== Array.isArray(b)) return false;
+  if (aArray) {
+    const left = a as readonly unknown[], right = b as readonly unknown[];
+    if (left.length !== right.length) return false;
+    for (let index = 0; index < left.length; index += 1) if (!sameCanonicalValue(left[index], right[index])) return false;
+    return true;
+  }
+  const left = a as Record<string, unknown>, right = b as Record<string, unknown>;
+  const keys = Object.keys(left);
+  if (keys.length !== Object.keys(right).length) return false;
+  for (const key of keys) {
+    if (!Object.prototype.hasOwnProperty.call(right, key) || !sameCanonicalValue(left[key], right[key])) return false;
+  }
+  return true;
+}
+
+function canonicalNullLeaf(value: unknown): boolean {
+  return value === null || value === undefined || typeof value === 'function' || typeof value === 'symbol'
+    || (typeof value === 'number' && !Number.isFinite(value));
+}
+
 interface ProjectMethodStoragePorts {
   transact<T>(stores: string | string[], mode: IDBTransactionMode, work: (context: { store: (name: string) => IDBObjectStore }) => Promise<T>): Promise<T>;
   load(jobId: string): Promise<AutomationJobLoadResult>;
@@ -201,7 +235,6 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
         catch { return { status: 'invalid-transition' }; }
       }
       const { row: storedRow, storedBytes: bytes } = encoded;
-      const planJson = canonicalJson(checkedPlan);
       const reviewing = 'reviewFailure' in authority;
       const runCommit = () => ports.transact<ProjectMethodStageResult>([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE], 'readwrite', async ({ store }) => {
         const jobs = store(AUTOMATION_JOBS_STORE);
@@ -213,7 +246,7 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
         const summary = record.batchSummary;
         const item = decodeAutomationJobItem(await requestResult(items.get([jobId, candidate.ordinal])));
         const liveTarget = record.plan.projectMethod?.targets[candidate.ordinal];
-        if (canonicalJson(record.plan) !== planJson || !summary || !item || !liveTarget
+        if (!sameCanonicalValue(record.plan, checkedPlan) || !summary || !item || !liveTarget
           || item.exportCount || candidate.id !== `method:${jobId}:${candidate.ordinal}`) return { status: 'invalid-transition' };
         const recordedHead = projectMethodTargetHead(liveTarget);
         if (candidate.sourceHead && !sameProjectMethodSourceHead(candidate.sourceHead, recordedHead)) {

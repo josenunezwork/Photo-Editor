@@ -1,0 +1,6 @@
+{
+  "lane": "stage-canonical",
+  "files": ["src/lib/automation/project/jobs/projectMethodStorage.ts"],
+  "kind": "equivalent",
+  "reason": "stageMethodCandidate compares the live job plan with the plan it validated by structural equality that mirrors canonical-JSON equality, instead of serialising both. Same accept/refuse decisions, same stored bytes, digests and pixels."
+}
