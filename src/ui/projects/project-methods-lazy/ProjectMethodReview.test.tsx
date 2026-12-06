@@ -2123,6 +2123,9 @@ it('opens only Ready rows, navigates Held Ready, and Escape leaves the parent Re
   const { TooltipProvider } = await import('@/ui/primitives/Tooltip');
   const { PROJECT_METHOD_INSPECTOR_COPY: INSPECT } = await import('./projectMethodInspectorCopy');
   await capacityJob();
+  // A stored draft makes the corner Inspect button live.
+  const pixels = (value: number) => ({ width: 1, height: 1, rgba: new Uint8Array([value, value, value, 255]) });
+  candidate.mockResolvedValue({ candidate: { width: 1, height: 1, preview: pixels(255), source: pixels(8), transform: { scale: 1, translateX: 0, translateY: 0 } }, receipt: {} });
   const parentClose = vi.fn(), done = vi.fn();
   render(<TooltipProvider><Dialog open onOpenChange={parentClose} title="Review Test">
     <ProjectMethodReview actions={{} as CanvasActions} footerHost={null} jobId="job" project={project} onDone={done} />
@@ -2486,6 +2489,9 @@ it('visibility and measurement ticks perform no Keep Undo or persistence writes'
 });
 
 it('Escape restores focus and the body to the inspector opener card after it leaves view', async () => {
+  // A stored draft makes the corner Inspect button live.
+  const pixels = (value: number) => ({ width: 1, height: 1, rgba: new Uint8Array([value, value, value, 255]) });
+  candidate.mockResolvedValue({ candidate: { width: 1, height: 1, preview: pixels(255), source: pixels(8), transform: { scale: 1, translateX: 0, translateY: 0 } }, receipt: {} });
   const viewport = observeCards();
   renderReview();
   const card = (await screen.findByRole('heading', { name: 'Photo a' })).closest('li')!;
