@@ -36,7 +36,7 @@ describe('Edited since the run', () => {
   it('titles the group, offers Keep my edit beside Apply Look Again, and moves a kept photo to Fixed by you', () => {
     render(<ProjectMethodNeedCheckGroups {...base} onRetryChangedPhoto={retry} />);
     const group = document.querySelector('[data-project-method-check-group="source-changed"]') as HTMLElement;
-    expect(within(group).getByText(/Edited since the run/)).toBeTruthy();
+    expect(group.querySelector('summary')?.textContent).toContain('Edited since the run');
     expect(within(group).getByRole('button', { name: 'Apply Look Again' })).toBeTruthy();
     expect(document.querySelector('[data-project-method-fixed-by-you]')).toBeNull();
 

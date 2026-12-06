@@ -416,7 +416,8 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   preparedSection: (count: number) => `Prepared results (${count})`,
   checksSection: (count: number) => `Need a check (${count})`,
   original: 'Original',
-  checkOriginalSize: (width: number, height: number) => `Original · ${dimensionText(width, height)}`,
+  /** A Need a check card's Meta line when the card says nothing its group has not said: the photo's size. */
+  checkPhotoSize: (width: number, height: number) => dimensionText(width, height),
   checkCanvasEnlargement: (width: number, height: number, scale: string) =>
     `Canvas scaling · up to ${scale} for ${dimensionText(width, height)}`,
   resultDraft: 'Draft',
