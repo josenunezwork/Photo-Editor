@@ -1,0 +1,145 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { sampleTestSources } from '@/lib/automation/generalImage/methodSampleTestFixtures';
+import { StorageFullError, STORAGE_FULL_OPERATION } from '@/lib/platform/storageFullCopy';
+import { methodJobTestSetup } from './projectMethodTestFixtures';
+import { ProjectMethodBatchPool } from './projectMethodBatchPool';
+import { applyProjectMethodItems } from './projectMethodApplyParallel';
+import { createMethodCandidateRecord } from './projectMethodCandidate';
+import { AUTOMATION_METHOD_CANDIDATES_STORE } from './database';
+import { isProjectMethodStorageLimitReason, PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
+import { projectMethodTargetHead, readProjectMethodPlan } from './projectMethodPlan';
+import { prepareProjectMethodItem } from './projectMethodPrepareItem';
+import { projectMethodSource } from './projectMethodTypes';
+
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+const TOTAL_ID = 'method-candidate-storage-total-v1';
+const LIMIT = 4 * 1024 ** 3;
+const TOTAL = 20;
+const FULL_AT = 5;
+type Setup = Awaited<ReturnType<typeof methodJobTestSetup>>;
+
+/** Stands in for other runs of the project that already hold prepared results. */
+function holdElsewhere(s: Setup, bytes: number): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const open = s.indexedDb.open(s.databaseName);
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const tx = db.transaction(AUTOMATION_METHOD_CANDIDATES_STORE, 'readwrite');
+      tx.objectStore(AUTOMATION_METHOD_CANDIDATES_STORE).put({ id: TOTAL_ID, bytes });
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onerror = () => { db.close(); reject(tx.error); };
+    };
+  });
+}
+
+async function twentyPhotos() {
+  const [sample] = await sampleTestSources(1);
+  const extra = Array.from({ length: TOTAL - 3 }, (_, index) => ({ ...sample!, identity: `catalogue-photo-${index + 3}` }));
+  const s = await methodJobTestSetup(() => 1_000, false, extra);
+  vi.stubGlobal('navigator', { hardwareConcurrency: 8 });
+  const prepared: number[] = [];
+  vi.spyOn(ProjectMethodBatchPool.prototype, 'prepare').mockImplementation(async ordinal => {
+    prepared.push(ordinal);
+    const { job } = await s.database.load('method-job');
+    const target = job!.plan.projectMethod!.targets[ordinal]!;
+    const result = await prepareProjectMethodItem({ source: s.sources[ordinal]!, expected: projectMethodSource(target),
+      definition: s.version.definition, parameters: s.proof.parameters, markSet: null, assertActive: () => undefined });
+    if (result.kind !== 'passed') throw new Error('Expected a candidate.');
+    return { kind: 'candidate', record: await createMethodCandidateRecord('method-job', ordinal, result.result, undefined, projectMethodTargetHead(target)) };
+  });
+  const skips = vi.spyOn(s.database, 'skipNextMethodItem');
+  return { s, prepared, skips };
+}
+
+async function run(s: Setup) {
+  const claim = await s.database.claim('method-job', 'tab', 100_000);
+  if (claim.status !== 'claimed') throw new Error('Missing method job');
+  return applyProjectMethodItems({
+    parsed: await readProjectMethodPlan(claim.job.plan), job: claim.job, fence: claim.fence, database: s.database,
+    readProject: async () => s.project, browserWorker: { ensureReadPermission: async () => false },
+    capabilitySessions: new Map(), effectiveMarkSet: null, photoSetDigest: '0'.repeat(64), markCheckError: null,
+    guard: { assertActive: () => undefined },
+  });
+}
+
+async function expectHeldAtFive(s: Setup, staged: readonly number[], skips: { mock: { calls: unknown[] } }) {
+  expect(staged).toEqual([0, 1, 2, 3, 4, 5]);
+  expect(skips.mock.calls).toEqual([]);
+  const { items } = await s.database.listItems('method-job');
+  expect(items.map(item => item.status)).toEqual([...Array(FULL_AT).fill('succeeded'), ...Array(TOTAL - FULL_AT).fill('pending')]);
+  expect(items.filter(item => item.status === 'skipped' || isProjectMethodStorageLimitReason(item.skipReason))).toEqual([]);
+  expect((await s.database.load('method-job')).job).toMatchObject({ status: 'paused', lease: null, control: { kind: 'none' },
+    batchSummary: { total: TOTAL, nextOrdinal: FULL_AT, processed: FULL_AT, skipped: 0, activeOrdinal: null, resumeSafety: 'safe' } });
+}
+
+it('pauses at the first photo the prepared-results limit refuses and leaves it and every later photo pending', async () => {
+  const { s, skips } = await twentyPhotos();
+  const staged: number[] = [];
+  const stage = s.database.stageNextMethodItem.bind(s.database);
+  let ownBytes = 0;
+  vi.spyOn(s.database, 'stageNextMethodItem').mockImplementation(async (...args) => {
+    staged.push(args[2].ordinal);
+    // Five photos fit. Before the sixth, another run's results arrive and leave no room.
+    if (args[2].ordinal === FULL_AT && !ownBytes) {
+      ownBytes = (await s.database.load('method-job')).job!.batchSummary!.candidateStorageBytes!;
+      await holdElsewhere(s, LIMIT - 1);
+    }
+    return stage(...args);
+  });
+
+  const outcome = await run(s);
+
+  const heldByOtherJobs = LIMIT - 1 - ownBytes;
+  expect(ownBytes).toBeGreaterThan(0);
+  expect(outcome).toEqual({ stopped: true, markCheckError: null, hold: {
+    kind: 'storage-full', ordinal: FULL_AT, reason: COPY.storageLimit(heldByOtherJobs), heldByOtherJobs, neededBytes: expect.any(Number),
+  } });
+  expect(outcome.hold!.reason).toBe('Not enough room for prepared results on this device. Results from other runs are using 4.0 GB.');
+  await expectHeldAtFive(s, staged, skips);
+  const { events } = await s.database.listEvents('method-job');
+  expect(events.map(event => event.payload)).toContainEqual({ type: 'warning', message: outcome.hold!.reason });
+
+  // With room again, Resume continues from the refused photo and no photo was lost to the pause.
+  await holdElsewhere(s, ownBytes);
+  expect(await s.database.requestControl('method-job', 'resume', 'person')).toMatchObject({ status: 'updated' });
+  expect(await run(s)).toEqual({ stopped: false, markCheckError: null });
+  expect(staged).toEqual([0, 1, 2, 3, 4, 5, ...Array.from({ length: TOTAL - FULL_AT }, (_, index) => index + FULL_AT)]);
+  expect((await s.database.listItems('method-job')).items.map(item => item.status)).toEqual(Array(TOTAL).fill('succeeded'));
+  expect(skips.mock.calls).toEqual([]);
+}, 60_000);
+
+it('pauses the same way when the device itself has no room for the photo', async () => {
+  const { s, skips } = await twentyPhotos();
+  const staged: number[] = [];
+  const stage = s.database.stageNextMethodItem.bind(s.database);
+  const full = new StorageFullError(STORAGE_FULL_OPERATION.draft, 4_096);
+  vi.spyOn(s.database, 'stageNextMethodItem').mockImplementation(async (...args) => {
+    staged.push(args[2].ordinal);
+    if (args[2].ordinal === FULL_AT) throw full;
+    return stage(...args);
+  });
+
+  expect(await run(s)).toEqual({ stopped: true, markCheckError: null, hold: {
+    kind: 'storage-full', ordinal: FULL_AT, reason: full.message, heldByOtherJobs: null, neededBytes: 4_096,
+  } });
+  await expectHeldAtFive(s, staged, skips);
+}, 60_000);
+
+it('fails with the storage error when the pause itself cannot be written', async () => {
+  const { s, skips } = await twentyPhotos();
+  const stage = s.database.stageNextMethodItem.bind(s.database);
+  const full = new StorageFullError(STORAGE_FULL_OPERATION.draft, 4_096);
+  vi.spyOn(s.database, 'stageNextMethodItem').mockImplementation(async (...args) => {
+    if (args[2].ordinal === FULL_AT) throw full;
+    return stage(...args);
+  });
+  vi.spyOn(s.database, 'requestControl').mockRejectedValue(new Error('The device is full.'));
+
+  await expect(run(s)).rejects.toBe(full);
+
+  expect(skips.mock.calls).toEqual([]);
+  expect((await s.database.listItems('method-job')).items.map(item => item.status))
+    .toEqual([...Array(FULL_AT).fill('succeeded'), ...Array(TOTAL - FULL_AT).fill('pending')]);
+}, 60_000);

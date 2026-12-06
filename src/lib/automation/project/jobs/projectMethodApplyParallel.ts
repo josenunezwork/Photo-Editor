@@ -5,7 +5,10 @@ import { projectPhotoPrepKey } from '@/lib/library/projectPhotoPrepStore';
 import type { AutomationRunGuard } from '@/lib/automation/recipe/runtime';
 import { StorageFullError } from '@/lib/platform/storageFullCopy';
 import type { AutomationJobsDatabase, AutomationJobMutationResult } from './database';
-import { browserProjectBatchPoolLimits, runOrderedProjectMethodWindow, takeProjectMethodBatchPool } from './projectMethodBatchPool';
+import {
+  browserProjectBatchPoolLimits, projectBatchWorkerPeakBytes, projectMethodWorkerDeadlineMs, ProjectMethodWorkerTimeoutError,
+  runOrderedProjectMethodWindow, takeProjectMethodBatchPool, typicalProjectBatchPixels,
+} from './projectMethodBatchPool';
 import type { ProjectMethodWorkerOutcome } from './projectMethodBatchProtocol';
 import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
 import type { ProjectMethodExecutionPorts } from './projectMethodExecutor';
@@ -16,6 +19,24 @@ import { projectMethodChunkEnd, projectMethodSource } from './projectMethodTypes
 import type { AutomationJobFence, AutomationJobRecord } from './types';
 
 const MARK_CHECK_FAILED_JSON = methodJobJson({ failures: ['mark-check-failed'] });
+const WORKER_FAILED_JSON = methodJobJson({ failures: ['internal-method-error'] });
+const WORKER_TIMED_OUT_JSON = methodJobJson({ failures: ['execution-time-limit'] });
+/**
+ * One photo that fails twice is that photo's problem. This many in a row, each on two new workers, is the
+ * run's problem (a worker that cannot start, a service that is down), and the run fails with the cause
+ * instead of marking every remaining photo as needing a check.
+ */
+const MAX_CONSECUTIVE_WORKER_FAILURES = 3;
+const STORAGE_HOLD_ACTOR = 'prepared-results-storage';
+
+/** The run paused itself at this photo because prepared results had no room; the photo and every later one stay pending. */
+export interface ProjectMethodStorageHold {
+  readonly kind: 'storage-full';
+  readonly ordinal: number;
+  readonly reason: string;
+  readonly heldByOtherJobs: number | null;
+  readonly neededBytes: number | null;
+}
 
 export async function honorProjectMethodControl(database: AutomationJobsDatabase, jobId: string, fence: AutomationJobFence,
   current?: AutomationJobRecord | null): Promise<boolean> {
@@ -44,7 +65,7 @@ export async function applyProjectMethodItems(input: {
   readonly guard: AutomationRunGuard;
   readonly workerSignal?: AbortSignal;
   readonly onProgress?: () => void;
-}): Promise<{ stopped: boolean; markCheckError: string | null }> {
+}): Promise<{ stopped: boolean; markCheckError: string | null; hold?: ProjectMethodStorageHold }> {
   const { parsed, job, fence, database, readProject, browserWorker, capabilitySessions,
     effectiveMarkSet, photoSetDigest, guard, workerSignal, onProgress } = input;
   const { scope, projectId, version } = parsed;
@@ -58,7 +79,8 @@ export async function applyProjectMethodItems(input: {
     const witness = projectMethodSource(target);
     return witness.width * witness.height;
   });
-  const limits = browserProjectBatchPoolLimits(Math.max(outputPixels, ...sourcePixels.slice(start)), targetCount);
+  const workPixels = (ordinal: number) => Math.max(outputPixels, sourcePixels[ordinal]!);
+  const limits = browserProjectBatchPoolLimits(Math.max(outputPixels, typicalProjectBatchPixels(sourcePixels.slice(start))), targetCount);
   const pool = input.markCheckError === null ? takeProjectMethodBatchPool(projectId, limits.applyWorkers) : null;
   const signals = [guard.signal, workerSignal].filter((signal): signal is AbortSignal => !!signal);
   const signal = signals.length ? AbortSignal.any(signals) : undefined;
@@ -69,6 +91,9 @@ export async function applyProjectMethodItems(input: {
   let nextOrdinal = start;
   let firstReady = false;
   let stopped = false;
+  let hold = null as ProjectMethodStorageHold | null;
+  let consecutiveWorkerFailures = 0;
+  const workerFailures = new Map<number, unknown>();
   const honorControl = () => honorProjectMethodControl(database, job.id, fence);
   const accept = async (result: AutomationJobMutationResult) => {
     if (result.status === 'updated') return true;
@@ -77,6 +102,15 @@ export async function applyProjectMethodItems(input: {
   };
   const skip = (ordinal: number, reason: string, failureJson?: string) =>
     database.skipNextMethodItem(job.id, fence, ordinal, reason, failureJson);
+  // Skipping here would mark every later photo too, since each would be prepared and refused in turn. A pause
+  // keeps them pending, and Resume continues from this photo once there is room.
+  const holdForStorage = async (next: ProjectMethodStorageHold) => {
+    await database.appendEvent(job.id, fence, { type: 'warning', message: next.reason }).catch(() => undefined);
+    const requested = await database.requestControl(job.id, 'pause', STORAGE_HOLD_ACTOR);
+    if (requested.status !== 'updated' || !await honorControl()) throw new Error(COPY.checkpointRefused);
+    hold = next;
+    stopped = true;
+  };
 
   try {
     if (await honorControl()) return { stopped: true, markCheckError };
@@ -93,6 +127,13 @@ export async function applyProjectMethodItems(input: {
       const runChunk = (from: number, end: number) => runOrderedProjectMethodWindow<ProjectMethodWorkerOutcome>({
         from, end, workers: limits.applyWorkers, byteLimit: limits.maxInFlightCandidateBytes,
         estimateBytes: ordinal => 14 * sourcePixels[ordinal]! + 8 * outputPixels,
+        runningByteLimit: limits.poolBudgetBytes,
+        estimateRunningBytes: ordinal => projectBatchWorkerPeakBytes(workPixels(ordinal)),
+        isolate(ordinal, error) {
+          workerFailures.set(ordinal, error);
+          return { kind: 'skip', reason: COPY.failedChecks,
+            failureJson: error instanceof ProjectMethodWorkerTimeoutError ? WORKER_TIMED_OUT_JSON : WORKER_FAILED_JSON };
+        },
         async prepare(ordinal) {
           const target = scope.targets[ordinal]!;
           if (!projectMethodTargetCurrent(sourceProject, scope, target)) return { kind: 'skip', reason: COPY.staleSource };
@@ -103,11 +144,15 @@ export async function applyProjectMethodItems(input: {
           const sam = !scope.browserOnly && !scope.offlineOnly ? await browserWorker.getPairedSam?.() : undefined;
           signal?.throwIfAborted();
           return measureProjectMethodTiming('prepare.worker',
-            () => pool.prepare(ordinal, source, sam, capabilitySessions, preparedPhoto, browserWorker.openObjectSegmentation));
+            () => pool.prepare(ordinal, source, sam, capabilitySessions, preparedPhoto, browserWorker.openObjectSegmentation,
+              projectMethodWorkerDeadlineMs(workPixels(ordinal))));
         },
         async commit(ordinal, prepared) {
           signal?.throwIfAborted();
           await guard.checkpoint?.(); guard.assertActive();
+          if (!workerFailures.has(ordinal)) consecutiveWorkerFailures = 0;
+          else if (++consecutiveWorkerFailures >= MAX_CONSECUTIVE_WORKER_FAILURES) throw workerFailures.get(ordinal);
+          workerFailures.delete(ordinal);
           const target = scope.targets[ordinal]!;
           const project = await measureProjectMethodTiming('prepare.head-read', readCurrentProject);
           if (!projectMethodTargetCurrent(project, scope, target)) prepared = { kind: 'skip', reason: COPY.staleSource };
@@ -126,15 +171,21 @@ export async function applyProjectMethodItems(input: {
                 () => database.stageNextMethodItem(job.id, fence, record, job.plan));
             } catch (error) {
               if (error instanceof StorageFullError) {
-                await skip(ordinal, error.message).catch(() => undefined);
-                throw error;
+                // The device itself is full. If even the pause cannot be written, the run fails with the storage error.
+                try {
+                  await holdForStorage({ kind: 'storage-full', ordinal, reason: error.message, heldByOtherJobs: null,
+                    neededBytes: error.requiredBytes ?? null });
+                } catch { throw error; }
+                return false;
               }
               // A rejected storage promise can have committed. Only a still-pending boundary can become uncertain.
               await database.markItemUncertain(job.id, fence, ordinal, COPY.uncertainStorage, true);
               throw error;
             }
             if (result.status === 'storage-full') {
-              if (!await accept(await skip(ordinal, COPY.storageLimit(result.heldByOtherJobs)))) return false;
+              await holdForStorage({ kind: 'storage-full', ordinal, reason: COPY.storageLimit(result.heldByOtherJobs),
+                heldByOtherJobs: result.heldByOtherJobs, neededBytes: result.neededBytes });
+              return false;
             } else if (result.status === 'invalid-transition') {
               if (!await accept(await skip(ordinal, COPY.storageRefused))) return false;
             } else {
@@ -159,7 +210,7 @@ export async function applyProjectMethodItems(input: {
         from = end;
       }
     }
-    if (stopped) return { stopped, markCheckError };
+    if (stopped) return hold ? { stopped, markCheckError, hold } : { stopped, markCheckError };
     if (markCheckError !== null) {
       pool?.dispose();
       for (let ordinal = nextOrdinal; ordinal < scope.targets.length; ordinal++) {

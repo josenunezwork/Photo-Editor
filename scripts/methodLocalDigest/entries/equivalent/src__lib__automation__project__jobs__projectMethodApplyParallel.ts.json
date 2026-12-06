@@ -1,6 +1,6 @@
 {
   "file": "src/lib/automation/project/jobs/projectMethodApplyParallel.ts",
   "qualified": "b1dda478ca25c042f24287625006ca69e3555a7b1c7630cf06b44c9813a5981a",
-  "equivalent": "9aaed946eea5fd2fe0b0ca964a2447dfa35fd26aad629830e61e041d8a0c40e9",
-  "reason": "A photo refused at the prepared-results storage limit is skipped with a storageLimit reason instead of storageRefused; output bytes and hold decisions under the limit are unchanged, and at the limit the photo is still skipped."
+  "equivalent": "cbc51b768b3745bcf7af295f06176ed4bd4c78ff05fd9b471eb64252c319d76a",
+  "reason": "A photo whose worker fails twice is skipped as needing a check instead of failing the run, and a photo refused at the prepared-results storage limit pauses the run with that photo and the rest pending instead of being skipped. Pool width comes from the typical photo. Output bytes and hold decisions for every photo that is prepared are unchanged."
 }

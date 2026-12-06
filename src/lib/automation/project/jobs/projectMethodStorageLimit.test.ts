@@ -86,7 +86,7 @@ it('reports the needed bytes and the bytes held by other runs, and keeps a dupli
   expect(await storedTotal(s)).toBe(ownBytes + heldByOtherJobs);
 });
 
-it('skips with the storage-limit reason on the worker path and keeps preparing the remaining photos', async () => {
+it('pauses on the worker path at the storage limit and leaves the refused photo and the rest pending', async () => {
   const s = await methodJobTestSetup();
   const claim = await s.database.claim('method-job', 'tab', 100_000);
   if (claim.status !== 'claimed') throw new Error('Missing method job');
@@ -110,14 +110,13 @@ it('skips with the storage-limit reason on the worker path and keeps preparing t
     browserWorker: { ensureReadPermission: async () => false }, capabilitySessions: new Map(), effectiveMarkSet: null,
     photoSetDigest: '0'.repeat(64), markCheckError: null, guard: { assertActive: () => undefined },
   });
-  expect(run.stopped).toBe(false);
   const { items } = await s.database.listItems(claim.job.id);
-  expect(items.map(item => item.status)).toEqual(['succeeded', 'skipped', 'skipped']);
+  expect(items.map(item => item.status)).toEqual(['succeeded', 'pending', 'pending']);
   const ownBytes = items[0]!.methodResult!.storageBytes;
-  for (const item of items.slice(1)) {
-    expect(item.skipReason).toBe(COPY.storageLimit(LIMIT - 1 - ownBytes));
-    expect(item.skipReason).not.toBe(COPY.storageRefused);
-  }
+  expect(run).toMatchObject({ stopped: true, hold: { kind: 'storage-full', ordinal: 1,
+    reason: COPY.storageLimit(LIMIT - 1 - ownBytes), heldByOtherJobs: LIMIT - 1 - ownBytes } });
+  expect(run.hold!.reason).not.toBe(COPY.storageRefused);
+  expect((await s.database.load(claim.job.id)).job).toMatchObject({ status: 'paused', batchSummary: { nextOrdinal: 1, skipped: 0 } });
 });
 
 it('stores identical candidates and totals below the limit whether or not other runs hold results', async () => {
