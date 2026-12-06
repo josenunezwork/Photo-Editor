@@ -25,11 +25,11 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   lookTitle: 'Export Kept Photos',
   description: 'Review the export settings. Your choices are remembered on this device.',
   lookDescription: 'Naming and the CSV list are remembered on this device. Size and format follow this export only.',
-  groups: { photos: 'Photos', format: 'Format', names: 'Names', alsoWrite: 'Also write' },
+  groups: { photos: 'Photos', format: 'File type and size', names: 'Names', alsoWrite: 'Also write' },
   scopeLabel: 'Photos to include',
   scopeOption: (label: string, count: number) => `${label} (${count})`,
   scopeAppearance: (kept: number, needsCheck: number) =>
-    `${kept} with a kept look · ${needsCheck} still ${needsCheck === 1 ? 'needs' : 'need'} a check`,
+    `${countNoun(kept, 'photo')} with a kept look · ${countNoun(needsCheck, 'photo')} still ${needsCheck === 1 ? 'needs' : 'need'} a check`,
   keptLeftOut: (kept: number, needsCheck: number, held: number, fixed = 0) => {
     const others = [
       needsCheck > 0 ? `${needsCheck.toString()} ${needsCheck === 1 ? 'other in this project still needs' : 'others in this project still need'} a check` : '',

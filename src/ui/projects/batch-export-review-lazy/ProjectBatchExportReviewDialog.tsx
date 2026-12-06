@@ -55,7 +55,8 @@ const SELECT_CLASS = 'h-8 w-full border-border [@media(pointer:coarse)]:min-h-11
 const PRIMARY_BUTTON_CLASS =
   `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-action-border bg-action px-4 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-action [@media(pointer:coarse)]:min-h-11`;
 const GROUP_CLASS = 'grid gap-3';
-const GROUP_LABEL_CLASS = 'text-[11px] font-medium text-secondary';
+const GROUP_LABEL_CLASS = 'text-[15px] font-semibold leading-5 text-primary';
+const FIELD_LABEL_CLASS = 'text-[12px] font-medium text-secondary';
 const META_CLASS = 'text-[11px] leading-4 text-secondary';
 const GHOST_BUTTON_CLASS =
   `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-50`;
@@ -506,10 +507,10 @@ export function ProjectBatchExportReviewDialog({
           </p>
         )}
         <div className={showScopeNotice ? CALLOUT_CLASS : '-mt-1'}>
-          <p aria-live="polite" className={showScopeNotice ? 'min-w-0 grow basis-60' : META_CLASS}
+          <p aria-live="polite" className={showScopeNotice ? 'min-w-0 grow basis-60' : 'grid gap-0.5'}
             data-batch-export-appearance="true">
-            <span>{scopeNotice}</span>
-            {!showScopeNotice && savedLine ? <> <span>{savedLine}</span></> : null}
+            {showScopeNotice ? <span>{scopeNotice}</span> : <span className="block text-[13px] leading-5 text-primary">{scopeNotice}</span>}
+            {!showScopeNotice && savedLine ? <span className={`block ${META_CLASS}`}>{savedLine}</span> : null}
           </p>
           {offerKeptOnly ? (
             <button className={CALLOUT_BUTTON_CLASS} onClick={() => {
@@ -541,7 +542,7 @@ export function ProjectBatchExportReviewDialog({
         ) : null}
         {canChooseSource ? (
           <div className="grid gap-1">
-            <span className="text-[11px] font-medium text-secondary">
+            <span className={FIELD_LABEL_CLASS}>
               {COPY.sourceLabel}
             </span>
             <Select
@@ -573,7 +574,7 @@ export function ProjectBatchExportReviewDialog({
         <span className={GROUP_LABEL_CLASS} id={`${formId}-group-format`}>{COPY.groups.format}</span>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="grid gap-1">
-            <span className="text-[11px] font-medium text-secondary">
+            <span className={FIELD_LABEL_CLASS}>
               {COPY.formatLabel}
             </span>
             <Select
@@ -591,7 +592,7 @@ export function ProjectBatchExportReviewDialog({
           </div>
 
           <div className="grid gap-1">
-            <span className="text-[11px] font-medium text-secondary">
+            <span className={FIELD_LABEL_CLASS}>
               {COPY.longEdgeLabel}
             </span>
             <Select
@@ -612,7 +613,7 @@ export function ProjectBatchExportReviewDialog({
         {draft.longEdgePreset === 'custom' || square ? (
           <div className="grid gap-1">
             <label
-              className="text-[11px] font-medium text-secondary"
+              className={FIELD_LABEL_CLASS}
               htmlFor={`${formId}-custom-size`}
             >
               {square ? COPY.squareEdgeLabel : COPY.customLongEdgeLabel}
@@ -653,7 +654,7 @@ export function ProjectBatchExportReviewDialog({
         <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
           <div className="grid gap-1">
             <div className="flex items-center justify-between gap-2">
-              <label className="text-[11px] font-medium text-secondary" htmlFor={`${formId}-quality`}>
+              <label className={FIELD_LABEL_CLASS} htmlFor={`${formId}-quality`}>
                 {COPY.qualityLabel}
               </label>
               {supportsQuality ? (
@@ -685,7 +686,7 @@ export function ProjectBatchExportReviewDialog({
             )}
           </div>
           <div className="grid gap-1">
-            <span className="text-[11px] font-medium text-secondary">{COPY.backgroundLabel}</span>
+            <span className={FIELD_LABEL_CLASS}>{COPY.backgroundLabel}</span>
             <Select
               className={SELECT_CLASS}
               label={COPY.backgroundLabel}
@@ -719,7 +720,7 @@ export function ProjectBatchExportReviewDialog({
         <span className={GROUP_LABEL_CLASS} id={`${formId}-group-names`}>{COPY.groups.names}</span>
         <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
           <div className="grid gap-1">
-            <span className="text-[11px] font-medium text-secondary">
+            <span className={FIELD_LABEL_CLASS}>
               {COPY.namingLabel}
             </span>
             <Select
@@ -737,7 +738,7 @@ export function ProjectBatchExportReviewDialog({
             <p aria-live="polite" className={skuHelp ? META_CLASS : 'sr-only'}>{skuHelp}</p>
           </div>
           <div className="grid gap-1">
-            <label className="text-[11px] font-medium text-secondary" htmlFor={`${formId}-suffix`}>
+            <label className={FIELD_LABEL_CLASS} htmlFor={`${formId}-suffix`}>
               {COPY.suffixLabel}
             </label>
             <input
@@ -752,7 +753,7 @@ export function ProjectBatchExportReviewDialog({
         </div>
         {usesPrefix ? (
           <div className="grid gap-1">
-            <label className="text-[11px] font-medium text-secondary" htmlFor={`${formId}-prefix`}>
+            <label className={FIELD_LABEL_CLASS} htmlFor={`${formId}-prefix`}>
               {COPY.prefixLabel}
             </label>
             <input
@@ -770,14 +771,14 @@ export function ProjectBatchExportReviewDialog({
         {previewExample ? (
           <div className="flex min-w-0 items-baseline gap-2 rounded-lg bg-panel-raised px-3 py-2">
             <span className={`shrink-0 ${META_CLASS}`}>{COPY.previewLabel}</span>
-            <p className="min-w-0 break-all font-medium text-primary" data-batch-export-preview="true">
+            <p className="min-w-0 break-words font-medium text-primary" data-batch-export-preview="true">
               {COPY.previewMore(previewExample.fileName, Math.max(0, activeDocuments.length - 1))}
             </p>
           </div>
         ) : null}
         {canPickFolder ? (
           <div className="grid gap-1" data-batch-export-conflict="true">
-            <span className={GROUP_LABEL_CLASS}>{COPY.conflictLabel}</span>
+            <span className={FIELD_LABEL_CLASS}>{COPY.conflictLabel}</span>
             <Select
               className={SELECT_CLASS}
               label={COPY.conflictLabel}
