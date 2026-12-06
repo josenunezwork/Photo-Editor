@@ -93,37 +93,171 @@ function verifyTemplateFallbackPixels(photo: BrandMarkRaster, mark: ValidatedLoc
   return { ok: true, changedPixels: indices.length };
 }
 
+/** Counts of the template fallback, summed by the guard across in-process and worker cleans. */
+export interface PrepareMarkFallbackTally {
+  reached: number;
+  applied: number;
+  readonly refusals: Record<string, number>;
+}
+
+/** One clean handed to a worker process: the source bytes and the set's learned marks (null below three photos). */
+export interface CleanSourceJob {
+  readonly bytes: Uint8Array;
+  readonly marks: BrandMarkSet | null;
+}
+
+/** A worker's answer: the result and its fallback counts, or a request that the coordinator clean it (browser decode). */
+export type CleanSourceOutcome =
+  | { readonly result: CleanSourceResult; readonly tally: PrepareMarkFallbackTally }
+  | { readonly needsBrowserDecode: true };
+
+/** Runs a clean somewhere else; null means it could not (the guard then cleans in-process). */
+export type CleanSourceOffload = (job: CleanSourceJob) => Promise<CleanSourceOutcome | null>;
+
+function emptyTally(): PrepareMarkFallbackTally { return { reached: 0, applied: 0, refusals: {} }; }
+
+function needsBrowserDecode(reason: string): boolean { return /requires-browser|16-bit-unsupported/u.test(reason); }
+
+function unavailable(reason: unknown): CleanSourceResult {
+  const finding: PrepareMarkFinding = { stage: 'qc', reason: 'source-mark-check-unavailable', blocking: true, evidence: reason };
+  return { bytes: null, cleanedSha256: null, finding, findings: [finding] };
+}
+
+function detect(photo: BrandMarkRaster, marks: BrandMarkSet | null) {
+  const analysis = marks && analyzePhotoForBrandMarks(photo, marks);
+  const overlay = analysis ? analysis.overlayText : detectOverlayText(photo);
+  const learned = analysis?.mark ?? null;
+  const detached = marks ? proposeDetachedCornerMarks(photo) : [];
+  const markEvidence = {
+    ...(learned ? { learned: { box: learned.box, corner: learned.corner, templateId: learned.template } } : {}),
+    ...(detached.length ? { detached } : {}),
+  };
+  const boxes = [...(learned ? [learned.box] : []), ...detached.map(item => item.box)];
+  return { overlay, learned, detached, boxes, markEvidence };
+}
+
+function findings({ overlay, boxes, markEvidence }: ReturnType<typeof detect>, extra: Record<string, unknown> = {}): PrepareMarkFinding[] {
+  const found: PrepareMarkFinding[] = [];
+  if (boxes.length) found.push({ stage: 'mark', reason: 'vendor-mark-present', blocking: true, evidence: { ...markEvidence, ...extra } });
+  if (overlay) found.push({ stage: 'qc', reason: 'overlay-text', blocking: true, evidence: overlay });
+  return found;
+}
+
+/**
+ * Erases corner vendor marks only where the exclusion guard or a template with an independent neighbourhood
+ * check proves they sit on plain backdrop away from the product. The cleaned raster must show no learned, detached
+ * or overlay mark at all. Anything else returns the blocking findings the photo is held for.
+ * Pure given the decoded photo and the learned marks, so it runs the same in the coordinator or a worker process.
+ */
+async function cleanDecodedSource(photo: BrandMarkRaster, marks: BrandMarkSet | null, tally: PrepareMarkFallbackTally): Promise<CleanSourceResult> {
+  const found = detect(photo, marks);
+  if (!found.boxes.length && !found.overlay) return NOTHING_TO_CLEAN;
+  // Overlay text is not a corner mark; a photo carrying it is never cleaned here.
+  if (found.overlay) {
+    const held = findings(found);
+    return { bytes: null, cleanedSha256: null, finding: held[held.length - 1]!, findings: held };
+  }
+  const outcome = applyCapabilityExclusionMask(photo, markMask(photo, found.boxes));
+  if (!outcome.ok || !outcome.applied) {
+    const primaryReason = outcome.ok ? 'not-applied' : outcome.reason;
+    const learned = found.learned;
+    if (outcome.ok || (primaryReason !== 'capability-mask-touched-product' && primaryReason !== 'capability-mask-not-on-plain-background')
+      || !marks || !learned || !found.detached.every(item => boxInsidePadded(item.box, learned.box))) {
+      const held = findings(found, { boxes: found.boxes, guardOutcome: primaryReason });
+      return { bytes: null, cleanedSha256: null, finding: held[0]!, findings: held };
+    }
+    tally.reached++;
+    const refuse = (reason: string, guardOutcome: string = primaryReason, extra: Record<string, unknown> = {}): CleanSourceResult => {
+      tally.refusals[reason] = (tally.refusals[reason] ?? 0) + 1;
+      const held = findings(found, { boxes: found.boxes, guardOutcome, primaryGuardOutcome: primaryReason, templateFallbackRefusal: reason, ...extra });
+      return { bytes: null, cleanedSha256: null, finding: held[0]!, findings: held };
+    };
+    const digest = hash(photo.rgba);
+    const raw = await buildLocalMethodMarkEvidence(photo, marks, digest);
+    if (!raw?.mark) return refuse('no-mark-evidence');
+    const validated = validateLocalMethodMarkEvidence(photo, digest, raw);
+    if (!validated.ok) return refuse(validated.reason);
+    if (validated.overlayText !== null) return refuse('overlay-text');
+    if (raw.mark.touchesProduct !== false) return refuse('touches-product');
+    const mark = validated.mark;
+    if (!mark?.cleanedRgba) return refuse(!mark ? 'no-validated-mark' : mark.hasUnexplainedInk ? 'unexplained-ink'
+      : !mark.onPlainBackground ? 'not-on-plain-background' : 'no-cleaned-rgba');
+    const fallbackMask = markMask(photo, [learned.box]);
+    const pixelCheck = verifyTemplateFallbackPixels(photo, mark, fallbackMask);
+    if (!pixelCheck.ok) return refuse('template-fallback-product-contact', 'template-fallback-product-contact', { templateFallbackDetail: pixelCheck.detail });
+    const cleaned = { width: photo.width, height: photo.height, rgba: mark.cleanedRgba };
+    const residual = detect(cleaned, marks);
+    if (residual.boxes.length || residual.overlay) return refuse('residual-after-clean', 'residual-after-clean', {
+      maskedPixels: pixelCheck.changedPixels,
+      residual: { ...residual.markEvidence, ...(residual.overlay ? { overlay: residual.overlay } : {}) },
+    });
+    const cleanedBytes = encodeRgba8Png({ width: cleaned.width, height: cleaned.height, data: cleaned.rgba });
+    const cleanedSha256 = hash(cleanedBytes);
+    tally.applied++;
+    const finding: PrepareMarkFinding = {
+      stage: 'mark', reason: 'vendor-mark-removed', blocking: false,
+      evidence: { ...found.markEvidence, boxes: found.boxes, maskedPixels: pixelCheck.changedPixels,
+        guardOutcome: 'template-fallback-applied', primaryGuardOutcome: primaryReason, cleanedSha256 },
+    };
+    return { bytes: cleanedBytes, cleanedSha256, finding, findings: [finding], grownMask: fallbackMask, toneInput: 'original' };
+  }
+  const cleaned = { width: photo.width, height: photo.height, rgba: outcome.cleanedRgba };
+  const residual = detect(cleaned, marks);
+  if (residual.boxes.length || residual.overlay) {
+    const held = findings(found, {
+      boxes: found.boxes, maskedPixels: outcome.maskedPixels, guardOutcome: 'residual-after-clean',
+      residual: { ...residual.markEvidence, ...(residual.overlay ? { overlay: residual.overlay } : {}) },
+    });
+    return { bytes: null, cleanedSha256: null, finding: held[0]!, findings: held };
+  }
+  const cleanedBytes = encodeRgba8Png({ width: cleaned.width, height: cleaned.height, data: cleaned.rgba });
+  const cleanedSha256 = hash(cleanedBytes);
+  const finding: PrepareMarkFinding = {
+    stage: 'mark', reason: 'vendor-mark-removed', blocking: false,
+    evidence: { ...found.markEvidence, boxes: found.boxes, maskedPixels: outcome.maskedPixels, guardOutcome: 'applied', cleanedSha256 },
+  };
+  return { bytes: cleanedBytes, cleanedSha256, finding, findings: [finding], grownMask: outcome.grownMask };
+}
+
+/**
+ * The worker side of cleanSource: CPU decode only. A source that needs the browser colour decoder is handed back,
+ * because that decoder belongs to the coordinator's guard.
+ */
+export async function cleanSourceInWorker(job: CleanSourceJob): Promise<CleanSourceOutcome> {
+  const decoded = decodeSource(job.bytes);
+  if (!decoded.ok && needsBrowserDecode(decoded.reason)) return { needsBrowserDecode: true };
+  const tally = emptyTally();
+  const result = decoded.ok ? await cleanDecodedSource(decoded.source, job.marks, tally) : unavailable(decoded.reason);
+  return { result, tally };
+}
+
 export function createPrepareMarkGuard(photoCount: number) {
   const learner = photoCount >= 3 ? createBrandMarkLearner({ maxEdge: null }) : null;
   let decoder: ReturnType<typeof startBrowserColorDecoder> | undefined;
   let marks: BrandMarkSet | null = null;
-  let fallbackReached = 0, fallbackApplied = 0;
-  const fallbackRefusals: Record<string, number> = {};
+  const tally = emptyTally();
+  const addTally = (delta: PrepareMarkFallbackTally) => {
+    tally.reached += delta.reached;
+    tally.applied += delta.applied;
+    for (const [reason, count] of Object.entries(delta.refusals)) tally.refusals[reason] = (tally.refusals[reason] ?? 0) + count;
+  };
+  // In-process cleans share one fallback decoder; no two photos may use it simultaneously.
+  let local: Promise<unknown> = Promise.resolve();
   async function decode(bytes: Uint8Array) {
     const direct = decodeSource(bytes);
-    if (direct.ok || !/requires-browser|16-bit-unsupported/u.test(direct.reason)) return direct;
+    if (direct.ok || !needsBrowserDecode(direct.reason)) return direct;
     return decodeSourceSrgb(bytes, () => decoder ??= startBrowserColorDecoder());
   }
-  function detect(photo: BrandMarkRaster) {
-    const analysis = marks && analyzePhotoForBrandMarks(photo, marks);
-    const overlay = analysis ? analysis.overlayText : detectOverlayText(photo);
-    const learned = analysis?.mark ?? null;
-    const detached = marks ? proposeDetachedCornerMarks(photo) : [];
-    const markEvidence = {
-      ...(learned ? { learned: { box: learned.box, corner: learned.corner, templateId: learned.template } } : {}),
-      ...(detached.length ? { detached } : {}),
-    };
-    const boxes = [...(learned ? [learned.box] : []), ...detached.map(item => item.box)];
-    return { overlay, learned, detached, boxes, markEvidence };
-  }
-  function findings({ overlay, boxes, markEvidence }: ReturnType<typeof detect>, extra: Record<string, unknown> = {}): PrepareMarkFinding[] {
-    const found: PrepareMarkFinding[] = [];
-    if (boxes.length) found.push({ stage: 'mark', reason: 'vendor-mark-present', blocking: true, evidence: { ...markEvidence, ...extra } });
-    if (overlay) found.push({ stage: 'qc', reason: 'overlay-text', blocking: true, evidence: overlay });
-    return found;
-  }
+  const cleanInProcess = (bytes: Uint8Array): Promise<CleanSourceResult> => {
+    const next = local.then(async () => {
+      const result = await decode(bytes);
+      return result.ok ? cleanDecodedSource(result.source, marks, tally) : unavailable(result.reason);
+    });
+    local = next.catch(() => undefined);
+    return next;
+  };
   return {
-    stats() { return { reached: fallbackReached, applied: fallbackApplied, refusals: { ...fallbackRefusals } }; },
+    stats() { return { reached: tally.reached, applied: tally.applied, refusals: { ...tally.refusals } }; },
     async learn(loadSources: AsyncIterable<Uint8Array>) {
       if (!learner) return;
       for await (const bytes of loadSources) {
@@ -135,87 +269,21 @@ export function createPrepareMarkGuard(photoCount: number) {
     async inspect(bytes: Uint8Array): Promise<PrepareMarkFinding[]> {
       const result = await decode(bytes);
       if (!result.ok) return [{ stage: 'qc', reason: 'source-mark-check-unavailable', blocking: true, evidence: result.reason }];
-      return findings(detect(result.source));
+      return findings(detect(result.source, marks));
     },
     /**
-     * Erases corner vendor marks only where the exclusion guard or a template with an independent neighbourhood
-     * check proves they sit on plain backdrop away from the product. The cleaned raster must show no learned, detached
-     * or overlay mark at all. Anything else returns the blocking findings the photo is held for.
+     * See cleanDecodedSource. With `offload`, the clean runs there (a slot's worker process) and only falls back to
+     * this process, serialized behind the shared decoder, when the worker cannot answer or needs the browser decoder.
      */
-    async cleanSource(bytes: Uint8Array): Promise<CleanSourceResult> {
-      const result = await decode(bytes);
-      if (!result.ok) {
-        const finding: PrepareMarkFinding = { stage: 'qc', reason: 'source-mark-check-unavailable', blocking: true, evidence: result.reason };
-        return { bytes: null, cleanedSha256: null, finding, findings: [finding] };
-      }
-      const photo = result.source;
-      const found = detect(photo);
-      if (!found.boxes.length && !found.overlay) return NOTHING_TO_CLEAN;
-      // Overlay text is not a corner mark; a photo carrying it is never cleaned here.
-      if (found.overlay) {
-        const held = findings(found);
-        return { bytes: null, cleanedSha256: null, finding: held[held.length - 1]!, findings: held };
-      }
-      const outcome = applyCapabilityExclusionMask(photo, markMask(photo, found.boxes));
-      if (!outcome.ok || !outcome.applied) {
-        const primaryReason = outcome.ok ? 'not-applied' : outcome.reason;
-        const learned = found.learned;
-        if (outcome.ok || (primaryReason !== 'capability-mask-touched-product' && primaryReason !== 'capability-mask-not-on-plain-background')
-          || !marks || !learned || !found.detached.every(item => boxInsidePadded(item.box, learned.box))) {
-          const held = findings(found, { boxes: found.boxes, guardOutcome: primaryReason });
-          return { bytes: null, cleanedSha256: null, finding: held[0]!, findings: held };
+    async cleanSource(bytes: Uint8Array, offload?: CleanSourceOffload): Promise<CleanSourceResult> {
+      if (offload) {
+        const outcome = await offload({ bytes, marks });
+        if (outcome && 'result' in outcome) {
+          addTally(outcome.tally);
+          return outcome.result;
         }
-        fallbackReached++;
-        const refuse = (reason: string, guardOutcome: string = primaryReason, extra: Record<string, unknown> = {}): CleanSourceResult => {
-          fallbackRefusals[reason] = (fallbackRefusals[reason] ?? 0) + 1;
-          const held = findings(found, { boxes: found.boxes, guardOutcome, primaryGuardOutcome: primaryReason, templateFallbackRefusal: reason, ...extra });
-          return { bytes: null, cleanedSha256: null, finding: held[0]!, findings: held };
-        };
-        const digest = hash(photo.rgba);
-        const raw = await buildLocalMethodMarkEvidence(photo, marks, digest);
-        if (!raw?.mark) return refuse('no-mark-evidence');
-        const validated = validateLocalMethodMarkEvidence(photo, digest, raw);
-        if (!validated.ok) return refuse(validated.reason);
-        if (validated.overlayText !== null) return refuse('overlay-text');
-        if (raw.mark.touchesProduct !== false) return refuse('touches-product');
-        const mark = validated.mark;
-        if (!mark?.cleanedRgba) return refuse(!mark ? 'no-validated-mark' : mark.hasUnexplainedInk ? 'unexplained-ink'
-          : !mark.onPlainBackground ? 'not-on-plain-background' : 'no-cleaned-rgba');
-        const fallbackMask = markMask(photo, [learned.box]);
-        const pixelCheck = verifyTemplateFallbackPixels(photo, mark, fallbackMask);
-        if (!pixelCheck.ok) return refuse('template-fallback-product-contact', 'template-fallback-product-contact', { templateFallbackDetail: pixelCheck.detail });
-        const cleaned = { width: photo.width, height: photo.height, rgba: mark.cleanedRgba };
-        const residual = detect(cleaned);
-        if (residual.boxes.length || residual.overlay) return refuse('residual-after-clean', 'residual-after-clean', {
-          maskedPixels: pixelCheck.changedPixels,
-          residual: { ...residual.markEvidence, ...(residual.overlay ? { overlay: residual.overlay } : {}) },
-        });
-        const cleanedBytes = encodeRgba8Png({ width: cleaned.width, height: cleaned.height, data: cleaned.rgba });
-        const cleanedSha256 = hash(cleanedBytes);
-        fallbackApplied++;
-        const finding: PrepareMarkFinding = {
-          stage: 'mark', reason: 'vendor-mark-removed', blocking: false,
-          evidence: { ...found.markEvidence, boxes: found.boxes, maskedPixels: pixelCheck.changedPixels,
-            guardOutcome: 'template-fallback-applied', primaryGuardOutcome: primaryReason, cleanedSha256 },
-        };
-        return { bytes: cleanedBytes, cleanedSha256, finding, findings: [finding], grownMask: fallbackMask, toneInput: 'original' };
       }
-      const cleaned = { width: photo.width, height: photo.height, rgba: outcome.cleanedRgba };
-      const residual = detect(cleaned);
-      if (residual.boxes.length || residual.overlay) {
-        const held = findings(found, {
-          boxes: found.boxes, maskedPixels: outcome.maskedPixels, guardOutcome: 'residual-after-clean',
-          residual: { ...residual.markEvidence, ...(residual.overlay ? { overlay: residual.overlay } : {}) },
-        });
-        return { bytes: null, cleanedSha256: null, finding: held[0]!, findings: held };
-      }
-      const cleanedBytes = encodeRgba8Png({ width: cleaned.width, height: cleaned.height, data: cleaned.rgba });
-      const cleanedSha256 = hash(cleanedBytes);
-      const finding: PrepareMarkFinding = {
-        stage: 'mark', reason: 'vendor-mark-removed', blocking: false,
-        evidence: { ...found.markEvidence, boxes: found.boxes, maskedPixels: outcome.maskedPixels, guardOutcome: 'applied', cleanedSha256 },
-      };
-      return { bytes: cleanedBytes, cleanedSha256, finding, findings: [finding], grownMask: outcome.grownMask };
+      return cleanInProcess(bytes);
     },
     async close() {
       await decoder?.then(value => value.close(), () => undefined);

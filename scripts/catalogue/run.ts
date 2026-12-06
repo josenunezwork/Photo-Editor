@@ -23,7 +23,9 @@ import { superviseBatch } from './batchSupervisor';
 import { startSupervisedCatalogueEditorSession, type CatalogueEditorSession } from './editorSession';
 import { canonical, cpuSeparationImplementation, decodedToneCaptureIdentity, hash, listingRenderDigest, parseListings, planImages, selectImages, shouldResume, type CatalogueRenderIdentity, type Listing, type PlannedImage } from './identity';
 import { heroSpecWarnings, mergeHeroSpec, readHeroSpec, type HeroSpecReport } from './heroSpec';
-import { createPrepareMarkGuard, isPrepareMarkFinding, PREPARE_MARK_CLEAN_REVISION, type CleanSourceResult, type PrepareMarkFinding } from './prepareMarkGuard';
+import {
+  createPrepareMarkGuard, isPrepareMarkFinding, PREPARE_MARK_CLEAN_REVISION, type CleanSourceOffload, type CleanSourceResult, type PrepareMarkFinding,
+} from './prepareMarkGuard';
 import { preflight } from './preflight';
 import { consistency, imageSummary, manifestCsv, prepareHoldGroups, summary, type ExceptionRow, type ImageRow, type Manifest, type OutputRow } from './report';
 import { CatalogueUsageError, parseSpec, reviewsAspectVariantsSeparately, type PresentationSpec } from './spec';
@@ -1096,26 +1098,21 @@ export async function runCatalogue(
     let markGuardMs = performance.now() - markGuardStart;
     let markGuardChecks = 0;
     const NOT_CLEANED: CleanSourceResult = { bytes: null, cleanedSha256: null, finding: null, findings: [] };
-    let cleaning: Promise<unknown> = Promise.resolve();
-    const cleanMark = (source: Buffer | null, path: string): Promise<CleanSourceResult> => {
-      if (!source || !supportsMarkGuard(path)) return Promise.resolve(NOT_CLEANED);
-      // The set guard owns one fallback decoder; no two photos may use it simultaneously.
-      const next = cleaning.then(async () => {
-        const start = performance.now();
-        const result = await markGuard.cleanSource(source);
-        markGuardChecks++;
-        markGuardMs += performance.now() - start;
-        return result;
-      });
-      cleaning = next.catch(() => undefined);
-      return next;
+    const cleanMark = async (source: Buffer | null, path: string, slotClean?: CleanSourceOffload): Promise<CleanSourceResult> => {
+      if (!source || !supportsMarkGuard(path)) return NOT_CLEANED;
+      // A parallel slot cleans in its own child; the guard serializes whatever it must clean in-process.
+      const start = performance.now();
+      const result = await markGuard.cleanSource(source, slotClean);
+      markGuardChecks++;
+      markGuardMs += performance.now() - start;
+      return result;
     };
     // Tone planning cleans each source once; row processing takes that result back while the file is unchanged.
     const MAX_HELD_CLEANED_BYTES = 256 * 1024 ** 2;
     const plannedCleans = new Map<string, { sourceSha256: string; result: CleanSourceResult; retainedBytes: number }>();
     let heldCleanedBytes = 0;
-    const cleanForTone = async (item: PlannedImage, source: Buffer, sourceSha256: string) => {
-      const result = await cleanMark(source, item.image.path);
+    const cleanForTone = async (item: PlannedImage, source: Buffer, sourceSha256: string, worker: number) => {
+      const result = await cleanMark(source, item.image.path, qualifiers[worker]?.clean);
       const prior = plannedCleans.get(item.id);
       if (prior) { heldCleanedBytes -= prior.retainedBytes; plannedCleans.delete(item.id); }
       const buffers = new Set([result.bytes?.buffer, result.grownMask?.buffer]);
@@ -1132,14 +1129,14 @@ export async function runCatalogue(
         fileName: result.bytes ? basename(item.image.path).replace(/\.[^.]+$/u, '') + '.png' : basename(item.image.path),
       };
     };
-    const cleanForRow = async (item: PlannedImage, source: Buffer | null, sourceSha256: string | null) => {
+    const cleanForRow = async (item: PlannedImage, source: Buffer | null, sourceSha256: string | null, slotClean?: CleanSourceOffload) => {
       const kept = plannedCleans.get(item.id);
       if (kept) {
         plannedCleans.delete(item.id);
         heldCleanedBytes -= kept.retainedBytes;
         if (kept.sourceSha256 === sourceSha256) return kept.result;
       }
-      return cleanMark(source, item.image.path);
+      return cleanMark(source, item.image.path, slotClean);
     };
 
     let eligiblePairs = 0;
@@ -1154,7 +1151,7 @@ export async function runCatalogue(
         let evidence = NO_HARDWARE_EVIDENCE;
         let captureIdentity: string | undefined;
         if (loaded.source && loaded.sourceSha256 && /\.(png|jpe?g)$/iu.test(item.image.path)) {
-          const effective = await cleanForTone(item, loaded.source, loaded.sourceSha256);
+          const effective = await cleanForTone(item, loaded.source, loaded.sourceSha256, worker);
           if (editorSession) {
             try {
               const analyzed = await editorSession.analyzeSource({ bytes: effective.bytes, fileName: effective.fileName,
@@ -1202,7 +1199,7 @@ export async function runCatalogue(
         if (views) toneSourceHashes.set(item.id, loaded.sourceSha256);
         if (!loaded.source || loaded.sourceError || !loaded.sourceSha256) return null;
         const tAnalyze0 = performance.now();
-        const effective = await cleanForTone(item, loaded.source, loaded.sourceSha256);
+        const effective = await cleanForTone(item, loaded.source, loaded.sourceSha256, worker);
         try {
           const analyzed = await editorSession.analyzeSource({
             bytes: effective.bytes,
@@ -1282,7 +1279,7 @@ export async function runCatalogue(
       const start = performance.now();
       const loaded = await sourceFor(assets, item);
       const { source, sourceError, sourceSha256 } = loaded;
-      const cleaned = await cleanForRow(item, source, sourceSha256);
+      const cleaned = await cleanForRow(item, source, sourceSha256, qualifier.clean);
       const markFindings = cleaned.findings;
       const expectedMarkFindings = markFindingKey(markFindings);
       const hasCurrentMarkFindings = (row: ImageRow) => markFindingKey(row.exceptions.filter(isPrepareMarkFinding)) === expectedMarkFindings;
