@@ -48,6 +48,16 @@ it('reads paused project status without loading the optional Review controls', a
   }
 });
 
+it('says a run stopped by a closed tab can resume only when Review offers Resume', () => {
+  const kept = rows('kept', 'kept', 'undone', 'skipped', 'pending');
+  const interrupted = (patch: object) => ({ ...application('interrupted'), lease: null, attempts: [{}],
+    plan: { kind: 'project-method-v1', projectMethod: application('interrupted').plan.projectMethod },
+    batchSummary: { nextOrdinal: 4, activeOrdinal: null, resumeSafety: 'safe', ...patch } }) as unknown as AutomationJobRecord;
+  expect(projectMethodWaiting(interrupted({}), kept)?.label).toBe(COPY.stoppedResumable(4, 5));
+  expect(projectMethodWaiting(interrupted({ resumeSafety: 'uncertain' }), kept)?.label).toBe(COPY.stopped(4, 5));
+  expect(projectMethodWaiting(interrupted({ activeOrdinal: 4 }), kept)?.label).toBe(COPY.stopped(4, 5));
+});
+
 it('prioritizes live progress, ready photos, a stop, and checks in that order', () => {
   const settled = rows('changed', 'kept', 'undone', 'skipped', 'pending');
   expect(projectMethodWaiting(application('running'), settled)).toEqual({ label: COPY.preparing(4, 5), destination: { kind: 'review', jobId: 'a', section: 'progress' } });
