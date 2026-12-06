@@ -339,7 +339,6 @@ function buildAll(): Built[] {
   // ---------- Round 2: animation, metadata and layers ----------
   run('cjxl', ['--quiet', '-d', '0', '-e', '7', tmp('chart8.png'), tmp('c.jxl')]);
   add({ file: 'jxl-lossless.jxl', category: 'jxl', outcome: 'open-or-refuse', description: 'Lossless JPEG XL with alpha; opening it or refusing it with a reason both pass', tool: 'cjxl -d 0', bytes: new Uint8Array(readFileSync(tmp('c.jxl'))), display: quantize(chart, 8), tol: TOL.lossless });
-  const opaque8Rgba = toRgba8(opaque);
   writeFileSync(tmp('frame2.png'), writePng({ width: W, height: H, bitDepth: 8, colorType: 2, samples: channelsOf(toRgba8(page2), 3, [0, 1, 2]) }));
   run('img2webp', ['-lossless', '-d', '1000', tmp('opaque8.png'), tmp('frame2.png'), '-o', tmp('anim.webp')]);
   add({ file: 'webp-animated.webp', category: 'webp', description: 'Animated lossless WebP, two frames; the first frame is expected', tool: 'img2webp -lossless', bytes: new Uint8Array(readFileSync(tmp('anim.webp'))), display: quantize(opaque, 8), tol: TOL.lossless });
@@ -390,21 +389,21 @@ function buildAll(): Built[] {
   add({ file: 'tiff-photoshop-layers.tif', category: 'tiff', description: 'Big-endian 8-bit RGBA TIFF with Photoshop layers (ImageSourceData): a chart layer and a hidden layer', tool: 'writers.ts writeTiff + ag-psd layer info', bytes: writeTiff({ width: W, height: H, bitsPerSample: 8, photometric: 2, samplesPerPixel: 4, extraAlpha: 1, samples: toRgba8(chart), compression: 8, bigEndian: true, imageSourceData: photoshopImageSourceData(tiffLayers) }), display: quantize(chart, 8), tol: TOL.lossless, minLayers: 2 });
 
   // ---------- Round 2: extreme dimensions ----------
-  // 12000x8000, white except the opaque chart in the top-left corner; optimised Huffman keeps it small.
+  // 12000x8000 greyscale, white except the grey chart in the top-left corner. Every 8x8 block costs at
+  // least one DC symbol, so a colour or baseline file cannot stay small; a progressive greyscale file
+  // with one full-precision DC scan and one AC scan (empty blocks fold into EOB runs) costs about one
+  // bit per block, which keeps the file under the 256 KB the landing allows for an image.
   const hugeW = 12000;
   const hugeH = 8000;
-  const hugeHeader = Buffer.from(`P6\n${hugeW.toString()} ${hugeH.toString()}\n255\n`, 'latin1');
-  const huge = Buffer.alloc(hugeHeader.length + hugeW * hugeH * 3, 255);
+  const grey8 = toRgba8(grey);
+  const hugeHeader = Buffer.from(`P5\n${hugeW.toString()} ${hugeH.toString()}\n255\n`, 'latin1');
+  const huge = Buffer.alloc(hugeHeader.length + hugeW * hugeH, 255);
   hugeHeader.copy(huge, 0);
-  for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) {
-    const at = hugeHeader.length + (y * hugeW + x) * 3;
-    huge[at] = opaque8Rgba[(y * W + x) * 4]!;
-    huge[at + 1] = opaque8Rgba[(y * W + x) * 4 + 1]!;
-    huge[at + 2] = opaque8Rgba[(y * W + x) * 4 + 2]!;
-  }
-  writeFileSync(tmp('huge.ppm'), huge);
-  run('cjpeg', ['-quality', '95', '-sample', '1x1', '-optimize', '-outfile', tmp('huge.jpg'), tmp('huge.ppm')]);
-  add({ file: 'huge-12000x8000.jpg', category: 'dimension', description: '12000x8000 (96 MP) JPEG, flat white with the chart in the top-left corner', tool: 'cjpeg -optimize', bytes: new Uint8Array(readFileSync(tmp('huge.jpg'))), display: opaque, size: { width: hugeW, height: hugeH }, tol: TOL.jpeg });
+  for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) huge[hugeHeader.length + y * hugeW + x] = grey8[(y * W + x) * 4]!;
+  writeFileSync(tmp('huge.pgm'), huge);
+  writeFileSync(tmp('huge.scans'), '0: 0-0, 0, 0;\n0: 1-63, 0, 0;\n');
+  run('cjpeg', ['-quality', '95', '-grayscale', '-optimize', '-scans', tmp('huge.scans'), '-outfile', tmp('huge.jpg'), tmp('huge.pgm')]);
+  add({ file: 'huge-12000x8000.jpg', category: 'dimension', description: '12000x8000 (96 MP) progressive greyscale JPEG, flat white with the grey chart in the top-left corner', tool: 'cjpeg -grayscale -scans (one DC, one AC scan)', bytes: new Uint8Array(readFileSync(tmp('huge.jpg'))), display: grey, size: { width: hugeW, height: hugeH }, tol: TOL.jpeg });
   const px = (rgba: readonly number[]) => rgba.map((v) => v / 255);
   const tiny1 = { width: 1, height: 1, data: Float64Array.from(px([230, 120, 40, 255])) };
   add({ file: 'tiny-1x1.png', category: 'dimension', description: '1x1 RGBA PNG (one orange pixel)', tool: 'writers.ts writePng', bytes: writePng({ width: 1, height: 1, bitDepth: 8, colorType: 6, samples: toRgba8(tiny1) }), display: tiny1, samples: [{ id: 'pixel', x: 0, y: 0, rgba: [230, 120, 40, 255] }], sampleRadius: 0, tol: TOL.lossless });

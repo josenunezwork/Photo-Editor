@@ -1,8 +1,8 @@
 {
  "version": 1,
  "commit": "7f41090bb01948aa7ba23354d24df9aae246333f",
- "ranAt": "2026-12-06T21:53:25.027Z",
- "seconds": 44,
+ "ranAt": "2026-12-06T22:03:10.948Z",
+ "seconds": 35,
  "corpus": "tests/fixtures/compat/manifest.json",
  "files": 66,
  "headline": "handle",
@@ -596,7 +596,7 @@
      "exports": true,
      "failsSafely": false,
      "failure": null,
-     "detail": "max dE2000 0.38"
+     "detail": "max dE2000 0.14"
     },
     {
      "file": "tiny-1x1.png",
@@ -1314,7 +1314,7 @@
      "exports": true,
      "failsSafely": false,
      "failure": null,
-     "detail": "max dE2000 0.38"
+     "detail": "max dE2000 0.14"
     },
     {
      "file": "tiny-1x1.png",
