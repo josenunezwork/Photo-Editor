@@ -4,7 +4,6 @@ import { cpus } from 'node:os';
 import { resolve, sep } from 'node:path';
 import type { Manifest } from 'vite';
 
-
 export interface ChunkEvaluationOrder {
   readonly label: string;
   readonly files: readonly string[];
