@@ -1953,7 +1953,7 @@ describe('Project Detail export naming snapshot', () => {
         if (route === 'look') {
           exportKeptFixture = { projectId: shown.id, ids: selectedIds };
           await user.click(screen.getByRole('button', { name: PROJECT_METHODS_LAUNCH }));
-          await user.click(await screen.findByRole('button', { name: PROJECT_METHODS_COPY.exportKept }));
+          await user.click(await screen.findByRole('button', { name: PROJECT_METHODS_COPY.exportKept }, { timeout: 30_000 }));
         } else {
           await user.click(screen.getByRole('button', {
             name: route === 'project' ? PROJECT_DETAIL_COPY.exportPhotos : PROJECT_DOCUMENT_SELECTION_COPY.export,

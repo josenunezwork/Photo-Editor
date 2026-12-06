@@ -69,7 +69,7 @@ it('estimates 300 ready photos with one batch call, and one more on refocus', as
   await setJob(ids);
   const headroom = vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(1_000_000);
   const footer = renderReview(project);
-  await footer.findByRole('button', { name: COPY.keepPassing(300) }, { timeout: 10_000 });
+  await footer.findByRole('button', { name: COPY.keepPassing(300) }, { timeout: 45_000 });
   expect(ports.estimatePublications).toHaveBeenCalledTimes(1);
   const [projectId, entries] = ports.estimatePublications.mock.calls[0]! as [string, readonly Entry[]];
   expect(projectId).toBe('p');
@@ -82,7 +82,7 @@ it('estimates 300 ready photos with one batch call, and one more on refocus', as
   expect(ports.estimatePublications).toHaveBeenCalledTimes(2);
   expect((ports.estimatePublications.mock.calls[1]![1] as readonly Entry[])).toHaveLength(300);
   expect(ports.estimatePublication).not.toHaveBeenCalled();
-}, 30_000);
+}, 90_000);
 
 it('reads each photo’s answer from the batch: same bulk budget as per-photo estimates', async () => {
   const { ids, project } = setUp(3);

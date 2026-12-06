@@ -1017,10 +1017,10 @@ it('compares before and after in the same card without keeping a result', async 
   const before = card.getByRole('img', { name: `Photo a ${COPY.before}` });
   expect(before).not.toBe(after);
   expect(before.className).toBe(after.className);
-  fireEvent.click(card.getByRole('button', { name: COPY.draftDetail }));
+  fireEvent.click(card.getByRole('radio', { name: COPY.draftDetail }));
   expect(card.getByRole('img', { name: `Photo a ${COPY.before} ${COPY.actual}` })).toBe(before);
   expect(card.getByRole('img', { name: `Photo a ${COPY.after} ${COPY.actual}` })).toBe(after);
-  fireEvent.click(card.getByRole('button', { name: COPY.whole }));
+  fireEvent.click(card.getByRole('radio', { name: COPY.whole }));
   expect(card.getByRole('img', { name: `Photo a ${COPY.after}` })).toBe(after);
   expect(keep).not.toHaveBeenCalled();
 });
@@ -1039,14 +1039,14 @@ it('switches an entire section to Logo Detail, including cards that load after t
   const toggle = screen.getByRole('button', { name: COPY.sectionLogoDetail });
   expect(toggle.closest('[data-project-method-review-header]')).toBeTruthy();
   fireEvent.click(toggle);
-  expect(first.getByRole('button', { name: COPY.logoDetail }).getAttribute('aria-pressed')).toBe('true');
+  expect(first.getByRole('radio', { name: COPY.logoDetail }).getAttribute('aria-checked')).toBe('true');
   await waitFor(() => expect(finish).toBeDefined());
   await act(async () => finish(record));
   const second = within((await screen.findByRole('img', { name: `Photo c ${COPY.after} ${COPY.logoDetail}` })).closest('li')!);
-  fireEvent.click(first.getByRole('button', { name: COPY.whole }));
-  expect(second.getByRole('button', { name: COPY.logoDetail }).getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(first.getByRole('radio', { name: COPY.whole }));
+  expect(second.getByRole('radio', { name: COPY.logoDetail }).getAttribute('aria-checked')).toBe('true');
   fireEvent.click(toggle);
-  expect(second.getByRole('button', { name: COPY.whole }).getAttribute('aria-pressed')).toBe('true');
+  expect(second.getByRole('radio', { name: COPY.whole }).getAttribute('aria-checked')).toBe('true');
 });
 
 it('shows the thumbnail in Before only while the prepared result loads', async () => {
@@ -2403,7 +2403,7 @@ it('a visible body renders a real prepared comparison and preserves its section 
   await within(card).findByRole('img', { name: `Photo a ${COPY.before}` });
   expect(prepare.mock.results[0]?.value?.whole.after.rgba[0]).toBe(63);
   fireEvent.click(screen.getByRole('button', { name: COPY.sectionLogoDetail }));
-  fireEvent.click(within(card).getByRole('button', { name: COPY.whole }));
+  fireEvent.click(within(card).getByRole('radio', { name: COPY.whole }));
   viewport.near([], [card]);
   expect(within(card).queryByRole('img')).toBeNull();
   viewport.near([card]);
