@@ -304,7 +304,8 @@ describe('Project Detail view controls', () => {
     await user.click(screen.getByRole('textbox', { name: PROJECT_PHOTO_QUERY_COPY.titleLabel }));
     await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
 
-    act(() => { screen.getByRole('button', { name: PROJECT_GRID_COPY.view }).focus(); });
+    // The hints button ends the grid toolbar, straight after Select Photos.
+    act(() => { (shortcuts.previousElementSibling as HTMLElement).focus(); });
     await user.tab();
     expect(document.activeElement).toBe(shortcuts);
     expect(await tips()).toBeTruthy();
@@ -755,14 +756,17 @@ describe('Project Detail fallback picker intent', () => {
     expect(ingest.mock.calls[0]?.[1]).toBe('project-1');
   });
 
-  it('keeps a visible project-scoped Add Photos action once the project already has photos', async () => {
+  it('keeps a project-scoped Add Photos action one click away in the Add menu once the project has photos', async () => {
+    const user = userEvent.setup();
     renderDetail(project('project-1', [versionedDocument()]));
-    const addPhotos = screen.getByRole('button', { name: FIRST_RUN_EMPTY_COPY.addPhotos });
+    expect(screen.queryByRole('button', { name: FIRST_RUN_EMPTY_COPY.addPhotos })).toBeNull();
+    await user.click(screen.getByRole('button', { name: PROJECT_DETAIL_COPY.add }));
+    const addPhotos = await screen.findByRole('menuitem', { name: FIRST_RUN_EMPTY_COPY.addPhotos });
     expect(addPhotos.getAttribute('data-project-add-photos')).toBe('true');
     const input = document.querySelector('input[type="file"]') as HTMLInputElement;
     const file = new File(['pixels'], 'next-batch.png', { type: 'image/png' });
 
-    fireEvent.click(addPhotos);
+    await user.click(addPhotos);
     fireEvent.change(input, { target: { files: [file] } });
     await waitFor(() => expect(ingest).toHaveBeenCalledTimes(1));
     expect(ingest.mock.calls[0]?.[1]).toBe('project-1');
@@ -791,13 +795,30 @@ describe('Project Detail fallback picker intent', () => {
 });
 
 describe('Project Detail title row and Options', () => {
-  it('offers Add Folder next to Add Photos on a populated project when folders can be picked', async () => {
+  it('draws the grid toolbar as ghost controls with no box at rest and the count beside the title', () => {
+    const refs = Array.from({ length: 3 }, (_, index) => ({ ...versionedDocument(), id: `ref-${index + 1}` }));
+    const { container } = renderDetail(project('ghost-toolbar', refs));
+    const toolbar = container.querySelector<HTMLElement>('[data-project-grid-toolbar]')!;
+    const controls = Array.from(toolbar.querySelectorAll<HTMLElement>('button, input, [role="combobox"]'));
+    expect(controls.length).toBeGreaterThanOrEqual(8);
+    for (const control of controls) {
+      // The Sort trigger is the shared Select, whose field fill is overridden to transparent here.
+      const classes = control.className.split(/\s+/u).filter(name => !(name === 'bg-input' && control.classList.contains('!bg-transparent')));
+      expect(classes.filter(name => ['bg-input', 'bg-action', 'border-border', 'bg-panel-raised'].includes(name)), control.outerHTML.slice(0, 80)).toEqual([]);
+    }
+    expect(container.querySelectorAll('.bg-action')).toHaveLength(1);
+    expect(container.querySelector('[data-project-detail-count]')?.textContent).toBe('3 photos');
+  });
+
+  it('offers Add Folder after Add Photos in the Add menu on a populated project when folders can be picked', async () => {
     vi.mocked(supportsDirectoryPicker).mockReturnValue(true);
     const user = userEvent.setup();
     renderDetail(project());
-    const addPhotos = screen.getByRole('button', { name: FIRST_RUN_EMPTY_COPY.addPhotos });
-    const addFolder = screen.getByRole('button', { name: PROJECT_DETAIL_COPY.addFolder });
-    expect(addFolder.previousElementSibling).toBe(addPhotos);
+    await user.click(screen.getByRole('button', { name: PROJECT_DETAIL_COPY.add }));
+    const items = await screen.findAllByRole('menuitem');
+    expect(items.map(item => item.getAttribute('aria-label'))).toEqual([FIRST_RUN_EMPTY_COPY.addPhotos, PROJECT_DETAIL_COPY.addFolder]);
+    expect(items[1]?.getAttribute('data-project-ingest-add-folder')).toBe('true');
+    await user.keyboard('{Escape}');
     await user.click(screen.getByRole('button', { name: 'Project options' }));
     expect(screen.queryByRole('menuitem', { name: PROJECT_DETAIL_COPY.addFolder })).toBeNull();
   });
@@ -806,7 +827,8 @@ describe('Project Detail title row and Options', () => {
     const refs = Array.from({ length: count }, (_, index) => ({ ...versionedDocument(), id: `ref-${index + 1}` }));
     const { container } = renderDetail(project(`title-row-${count}`, refs));
     const title = screen.getByRole('textbox', { name: 'Project title' });
-    const add = screen.getByRole('button', { name: FIRST_RUN_EMPTY_COPY.addPhotos });
+    // A populated project folds Add Photos… and Add Folder… into one Add menu; an empty one keeps Add Photos… as its primary.
+    const add = screen.getByRole('button', { name: count ? PROJECT_DETAIL_COPY.add : FIRST_RUN_EMPTY_COPY.addPhotos });
     const options = screen.getByRole('button', { name: 'Project options' });
     const back = screen.getByRole('button', { name: 'Back to all projects' });
     const resume = screen.queryByRole('button', { name: PROJECT_CONTEXT_RETURN_COPY.continue });

@@ -14,6 +14,10 @@ export const PROJECT_DETAIL_COPY = {
   opened: (time: string) => `Opened ${sentenceFragment(time)}`,
   projectBriefStorage: 'Saved as project context. Editing these instructions does not send a model request or change the photo.',
   addCurrentLabel: (title: string): string => `Add “${title}”`,
+  /** The header menu holding Add Photos… and Add Folder… once a project has photos. */
+  add: 'Add',
+  allProjects: 'All projects',
+  sortPrefix: 'Sort:',
   addFiles: 'Add Files…',
   addFilesName: 'Add Files',
   addFolder: 'Add Folder…',

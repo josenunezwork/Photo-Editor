@@ -6,6 +6,7 @@ import { ChevronRight, MoreHorizontal } from 'lucide-react';
 import type { ProjectColorTag } from '@/lib/library/types';
 
 import { ProjectColorSubmenu } from './ProjectColorSubmenu';
+import { PROJECT_HEADER_GHOST_ICON } from './projectToolbarStyles';
 
 /** One secondary project action. A `refusal` keeps it focusable and names why it cannot run. */
 export interface ProjectOptionsAction {
@@ -50,13 +51,13 @@ export function ProjectOptionsMenu({ actions, colorTag, onColor, onRename, onDel
       <DropdownMenu.Trigger asChild>
         <button
           aria-label="Project options"
-          className="focus-ring inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-border bg-input px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
+          className={PROJECT_HEADER_GHOST_ICON}
           data-project-options-trigger="true"
           ref={triggerRef}
+          title="Project options"
           type="button"
         >
           <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
-          Options
         </button>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>

@@ -9,9 +9,12 @@ import { PROJECT_SELECTION_INSPECTOR_COPY } from './projectDocumentSelectionInsp
 import { PROJECT_SNAPSHOT_OPEN_COPY } from './projectSnapshotOpenCopy';
 import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
 import { PROJECT_METHODS_LAUNCH } from './projectMethodsRequest';
+import { PROJECT_TOOLBAR_GHOST } from './projectToolbarStyles';
 
 const BUTTON_BASE = 'focus-ring min-h-7 rounded border px-2 py-0.5 text-[11px] disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
 const BUTTON = BUTTON_BASE + ' border-border bg-input text-secondary hover:bg-hover hover:text-primary';
+/** Sits in the grid toolbar, so it takes that row's ghost look; its pressed state is a tint, not a border. */
+const SELECTION_TOGGLE = PROJECT_TOOLBAR_GHOST;
 const QUIET_BUTTON = BUTTON_BASE + ' border-transparent text-secondary hover:bg-hover hover:text-primary';
 const ICON_BUTTON = 'focus-ring inline-grid h-7 w-7 shrink-0 place-items-center rounded text-secondary hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
 const ASK_BUTTON = BUTTON_BASE + ' border-transparent bg-ask-muted font-medium text-primary hover:bg-hover';
@@ -26,7 +29,7 @@ const MENU_SEPARATOR = 'my-1 h-px bg-border';
 export function ProjectDocumentSelectionToggle({ enabled, busy, photosOnly, triggerRef, onToggle }: {
   enabled: boolean; busy: boolean; photosOnly: boolean; triggerRef: RefObject<HTMLButtonElement>; onToggle: () => void;
 }) {
-  return <button aria-pressed={enabled} className={BUTTON + ' h-8'} disabled={busy} onClick={onToggle} ref={triggerRef}
+  return <button aria-pressed={enabled} className={SELECTION_TOGGLE} disabled={busy} onClick={onToggle} ref={triggerRef}
     type="button">{enabled ? COPY.finish : photosOnly ? COPY.selectPhotos : COPY.select}</button>;
 }
 
