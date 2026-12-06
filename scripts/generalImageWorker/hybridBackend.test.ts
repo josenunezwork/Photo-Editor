@@ -127,7 +127,7 @@ describe('hybrid planner + critic model backend', () => {
       routine: { model: 'gpt-6.2-sol', provider: 'codex-cli', adapterRevision: 'codex-cli-exec-json-v1' },
       repair: { model: 'gpt-6.2-sol', provider: 'codex-cli', adapterRevision: 'codex-cli-exec-json-v1' },
       critic: { model: 'gemini-4-carbon-low', provider: 'agy-cli', adapterRevision: 'agy-cli-acp-v1' },
-      'expert-critic': { model: 'gemini-4-carbon-medium', provider: 'agy-cli', adapterRevision: 'agy-cli-acp-v1' },
+      'expert-critic': { model: 'gemini-4-carbon-low', provider: 'agy-cli', adapterRevision: 'agy-cli-acp-v1' },
     });
     expect(status.modelRouting.policyId).not.toBe(plannerPolicy.policyId);
     expect(status.modelRouting.policyId).not.toBe(criticPolicy.policyId);
@@ -151,7 +151,7 @@ describe('hybrid planner + critic model backend', () => {
     expect(routineRes.receipt).toMatchObject({ policyId: status.modelRouting.policyId, route: 'routine', provider: 'codex-cli', model: 'gpt-6.2-sol' });
     expect(repairRes.receipt).toMatchObject({ policyId: status.modelRouting.policyId, route: 'repair', provider: 'codex-cli', model: 'gpt-6.2-sol' });
     expect(criticRes.receipt).toMatchObject({ policyId: status.modelRouting.policyId, route: 'critic', provider: 'agy-cli', model: 'gemini-4-carbon-low' });
-    expect(expertRes.receipt).toMatchObject({ policyId: status.modelRouting.policyId, route: 'expert-critic', provider: 'agy-cli', model: 'gemini-4-carbon-medium' });
+    expect(expertRes.receipt).toMatchObject({ policyId: status.modelRouting.policyId, route: 'expert-critic', provider: 'agy-cli', model: 'gemini-4-carbon-low' });
 
     await hybrid.close?.();
     expect(planner.close).toHaveBeenCalledTimes(1);

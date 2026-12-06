@@ -61,9 +61,9 @@ describe('OpenAI role reasoning effort', () => {
 
   it('takes explicit per-role launch settings and preserves the provider-default opt-out', () => {
     const flags = routes.flatMap(route => [`--${route}-reasoning-effort`, efforts[route]]);
-    expect(generalImageLauncherBackendConfiguration(flags).reasoningEffort).toEqual(efforts);
-    expect(generalImageLauncherBackendConfiguration(['--routine-reasoning-effort', 'default']).reasoningEffort).toEqual({ routine: 'default' });
-    expect(() => generalImageLauncherBackendConfiguration(['--critic-reasoning-effort', 'arbitrary'])).toThrow();
+    expect(generalImageLauncherBackendConfiguration(['--planner-provider', 'openai', ...flags]).reasoningEffort).toEqual(efforts);
+    expect(generalImageLauncherBackendConfiguration(['--planner-provider', 'openai', '--routine-reasoning-effort', 'default']).reasoningEffort).toEqual({ routine: 'default' });
+    expect(() => generalImageLauncherBackendConfiguration(['--planner-provider', 'openai', '--critic-reasoning-effort', 'arbitrary'])).toThrow();
     expect(() => generalImageLauncherBackendConfiguration(['--planner-provider', 'gemini', ...flags])).toThrow();
   });
 });

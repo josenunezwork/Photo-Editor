@@ -26,6 +26,8 @@ import type { GeneralImageWorkerBackend } from './service';
 
 /** Who answers planner and critic turns: a metered API (a key is read) or a local signed-in CLI (no key is read). */
 export const GENERAL_IMAGE_PLANNER_PROVIDERS = ['openai', 'gemini', 'claude-cli', 'codex-cli', 'agy-cli'] as const;
+/** The planner (and, unless split, critic) a run uses when none is given (owner, 2026-12-05: agy Gemini 4 Hydrogen low). */
+export const GENERAL_IMAGE_DEFAULT_PLANNER_PROVIDER = 'agy-cli' satisfies (typeof GENERAL_IMAGE_PLANNER_PROVIDERS)[number];
 export type GeneralImagePlannerProvider = typeof GENERAL_IMAGE_PLANNER_PROVIDERS[number];
 export function generalImagePlannerUsesCli(provider: GeneralImagePlannerProvider): provider is 'claude-cli' | 'codex-cli' | 'agy-cli' { return provider === 'claude-cli' || provider === 'codex-cli' || provider === 'agy-cli'; }
 /** Planner/critic speed tier; defaults to `fast` unless explicitly set to `default`. */
@@ -108,7 +110,7 @@ export function generalImageLauncherBackendConfiguration(args: readonly string[]
     const raw = stringArgument(name); const value = raw === null ? fallback : Number(raw);
     if (!Number.isSafeInteger(value) || value < 1 || value > maximum) throw new Error('Invalid ' + name + ' value.'); return value;
   };
-  const plannerProvider = (stringArgument('--planner-provider') ?? 'openai') as GeneralImagePlannerProvider;
+  const plannerProvider = (stringArgument('--planner-provider') ?? GENERAL_IMAGE_DEFAULT_PLANNER_PROVIDER) as GeneralImagePlannerProvider;
   if (!GENERAL_IMAGE_PLANNER_PROVIDERS.includes(plannerProvider)) throw new Error('Invalid --planner-provider value; select ' + GENERAL_IMAGE_PLANNER_PROVIDERS.join(', ') + '.');
   const cliPlanner = generalImagePlannerUsesCli(plannerProvider);
   const plannerExecutable = stringArgument('--planner-executable');

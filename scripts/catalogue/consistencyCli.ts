@@ -1,11 +1,12 @@
 import { batchWrite } from './batchJournal';
+import { classCascadeSpendCap } from './classCascadePaid';
 import { heroSpecWarnings, mergeHeroSpec, readHeroSpec } from './heroSpec';
 import { fixCatalogue, reportCatalogue, worker } from './consistencyIO';
 
 export const CONSISTENCY_USAGE = `npm run catalogue:consistency -- --input DIR --out NEW_DIR [--hero FILE] [--width 1200 --height 1200 --margin 0.075] [--tone-scope=whole-set | --tone-anchors=hardware] [--comparable-views FILE] [--concurrency N]
 npm run catalogue:fix -- --report REPORT_DIR/report.json --out NEW_DIR [--concurrency N]
 npm run catalogue:fix -- --input DIR --out NEW_DIR --remove-shared-overlay
-npm run catalogue:fix -- --input DIR --out NEW_DIR --remove-shared-overlay --text-census FILE --text-artwork LABELS --cohort-mask-engine IMAGE --class-cascade [--paid --spend-cap USD]
+npm run catalogue:fix -- --input DIR --out NEW_DIR --remove-shared-overlay --text-census FILE --text-artwork LABELS --cohort-mask-engine IMAGE --class-cascade [--spend-cap USD | --no-paid]
 npm run catalogue:fix -- --generated-clean-plate=preflight|pilot|continue --input MAILBOXES --batch MASK_BANK --local-replay LOCAL_PAIRS --out REVIEW_DIR
 npm run catalogue:fix -- --generated-clean-plate=keep --out REVIEW_DIR --case CASE_ID
 With --hero, explicit width, height and margin win. The report includes a reusable PresentationSpec.
@@ -23,7 +24,8 @@ Hardware mode corrects tone on the source grid and preserves source framing and 
 Destinations must be separate from originals. Use --resume to verify and continue a run.
 Use --on-error report-and-continue to treat review, skipped and clean-source rows as success for report and fix.
 Class cascade processes exactly the census files and tries registered siblings before local removal.
-Only --class-cascade --paid and generated clean-plate pilot and continuation contact Gemini. They require --spend-cap USD (maximum $3).
+--class-cascade contacts Gemini for clean plates by default within --spend-cap USD (default and maximum $3); --no-paid keeps it local.
+Generated clean-plate pilot and continuation also contact Gemini and require --spend-cap USD (maximum $3).
 The default review set is the fixed 48. --review-set FILE may select other registered photos graded shopReady: false.
 Continuation requires --review FILE with eight { id, sha256, shopReady, note } verdicts. Keep writes a separate native PNG.
 Report and fix exit 0 when no rows need attention, 2 for skipped, review or clean-source rows, and 1 for usage or fatal errors.`;
@@ -52,6 +54,7 @@ async function main() {
   let toneHarmonisation = false;
   let classCascade = false;
   let paid = false;
+  let noPaid = false;
   let toneAnchors: 'off' | 'hardware' | undefined;
   for (let i = 0; i < argv.length; i++) {
     const key = argv[i]!;
@@ -68,6 +71,7 @@ async function main() {
     if (key === '--tone-harmonisation' && !toneHarmonisation) { toneHarmonisation = true; continue; }
     if (key === '--class-cascade' && !classCascade) { classCascade = true; continue; }
     if (key === '--paid' && !paid) { paid = true; continue; }
+    if (key === '--no-paid' && !noPaid) { noPaid = true; continue; }
     if (key === '--tone-scope=whole-set' && !wholeSet) { wholeSet = true; continue; }
     if (key.startsWith('--tone-anchors=')) {
       const mode = key.slice('--tone-anchors='.length);
@@ -85,11 +89,9 @@ async function main() {
   if (!out) throw new Error('--out required');
   const textCensus = options.get('--text-census'), textArtwork = options.get('--text-artwork');
   const cohortMaskEngine = options.get('--cohort-mask-engine');
-  const spendCap = options.get('--spend-cap');
+  const explicitSpendCap = options.get('--spend-cap');
   if (classCascade && !cohortMaskEngine) throw new Error('--class-cascade requires --cohort-mask-engine');
-  if ((paid || spendCap !== undefined) && (!classCascade || !paid || spendCap === undefined)) {
-    throw new Error('Paid catalogue removal requires --class-cascade, --paid and --spend-cap together');
-  }
+  const spendCap = classCascadeSpendCap({ classCascade, paid, noPaid, spendCap: explicitSpendCap });
   if (classCascade && (resume || railExtrusion || ghostSuppression || toneHarmonisation)) {
     throw new Error('--class-cascade runs all local refinements and requires a fresh output');
   }
@@ -98,7 +100,7 @@ async function main() {
   if (toneHarmonisation && !cohortMaskEngine) throw new Error('--tone-harmonisation requires --cohort-mask-engine');
   if (cohortMaskEngine) {
     const input = options.get('--input');
-    if (!removeSharedOverlay || !input || !textCensus || !textArtwork || options.size !== (paid ? 6 : 5) || wholeSet || toneAnchors) {
+    if (!removeSharedOverlay || !input || !textCensus || !textArtwork || options.size !== (explicitSpendCap !== undefined ? 6 : 5) || wholeSet || toneAnchors) {
       throw new Error('Cohort mask removal requires --remove-shared-overlay, --input, --out, --text-census, --text-artwork and a local worker image.');
     }
     if (classCascade) {

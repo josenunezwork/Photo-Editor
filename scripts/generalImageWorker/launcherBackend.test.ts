@@ -5,8 +5,21 @@ import { GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 
 describe('General Image launcher recipient configuration', () => {
-  it('preserves OpenAI defaults without enabling an image service', () => {
-    expect(generalImageLauncherBackendConfiguration([])).toEqual({ plannerProvider: 'openai', imageProvider: 'openai', imageCost: null, model: undefined, maxRepairCallsPerTask: 24, maxConcurrentModelCalls: 4 });
+  it('keeps OpenAI selectable without enabling an image service', () => {
+    expect(generalImageLauncherBackendConfiguration(['--planner-provider', 'openai'])).toEqual({ plannerProvider: 'openai', imageProvider: 'openai', imageCost: null, model: undefined, maxRepairCallsPerTask: 24, maxConcurrentModelCalls: 4 });
+  });
+
+  it('defaults the planner and critic to agy Gemini 4 Hydrogen at low effort on every route', async () => {
+    const config = generalImageLauncherBackendConfiguration([]);
+    expect(config).toEqual({ plannerProvider: 'agy-cli', imageProvider: 'openai', imageCost: null, model: undefined, maxRepairCallsPerTask: 24, maxConcurrentModelCalls: 4 });
+    const environment = { get OPENAI_API_KEY(): never { throw new Error('A CLI planner reads no key.'); } };
+    const fetcher = vi.fn<typeof fetch>(async () => { throw new Error('A CLI planner must not fetch.'); });
+    const status = await createGeneralImageLauncherBackend({ ...config, plannerExecutable: '/nonexistent/agy' }, environment, 'worker-1', fetcher)
+      .status(new AbortController().signal);
+    const hydrogen = { model: 'gemini-4-hydrogen-low' };
+    expect(status).toMatchObject({ provider: 'agy-cli' });
+    expect(status.modelRouting).toMatchObject({ plannerProvider: 'agy-cli', routine: hydrogen, repair: hydrogen, critic: hydrogen, 'expert-critic': hydrogen });
+    expect(fetcher).not.toHaveBeenCalled();
   });
 
   it('does not dispatch an image edit with default settings even when the planner has a key', async () => {
@@ -14,9 +27,9 @@ describe('General Image launcher recipient configuration', () => {
       Response.json({ error: { code: 'rate_limit_exceeded' } }, { status: 429 }));
     const environment = { OPENAI_API_KEY: 'fixture-key' };
     const signal = new AbortController().signal;
-    const defaults = createGeneralImageLauncherBackend(generalImageLauncherBackendConfiguration([]), environment, 'worker', fetcher);
+    const defaults = createGeneralImageLauncherBackend(generalImageLauncherBackendConfiguration(['--planner-provider', 'openai']), environment, 'worker', fetcher);
     const optedIn = createGeneralImageLauncherBackend(
-      generalImageLauncherBackendConfiguration(['--image-cost-micros', '500000']), environment, 'worker', fetcher);
+      generalImageLauncherBackendConfiguration(['--planner-provider', 'openai', '--image-cost-micros', '500000']), environment, 'worker', fetcher);
     const pixels = encodeGeneralImagePixels(2, 1, Uint8Array.of(12, 21, 43, 255, 48, 49, 50, 255))!;
     const request = {
       version: GENERAL_IMAGE_PROTOCOL, taskId: 'default-off', intentEpoch: 0,
@@ -189,9 +202,9 @@ describe('General Image launcher recipient configuration', () => {
     expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
   });
 
-  it('does not read the unselected Gemini credential for default OpenAI planning', async () => {
+  it('does not read the unselected Gemini credential for OpenAI planning', async () => {
     const environment = { OPENAI_API_KEY: '', get GEMINI_API_KEY(): never { throw new Error('Unselected credential accessed.'); } };
-    const backend = createGeneralImageLauncherBackend(generalImageLauncherBackendConfiguration([]), environment, 'worker-1');
+    const backend = createGeneralImageLauncherBackend(generalImageLauncherBackendConfiguration(['--planner-provider', 'openai']), environment, 'worker-1');
     expect(await backend.status(new AbortController().signal)).toMatchObject({ provider: 'openai', providerReady: false, imageService: null });
   });
 
@@ -250,7 +263,7 @@ describe('General Image launcher recipient configuration', () => {
       routine: { model: 'gemini-4-carbon-low' },
       repair: { model: 'gemini-4-carbon-low' },
       critic: { model: 'gemini-4-carbon-low' },
-      'expert-critic': { model: 'gemini-4-carbon-medium' },
+      'expert-critic': { model: 'gemini-4-carbon-low' },
     });
 
     const agyExplicit = generalImageLauncherBackendConfiguration([
@@ -263,7 +276,7 @@ describe('General Image launcher recipient configuration', () => {
       routine: { model: 'gemini-4-carbon-low' },
       repair: { model: 'gemini-4-carbon-low' },
       critic: { model: 'gemini-4-carbon-high' },
-      'expert-critic': { model: 'gemini-4-carbon-medium' },
+      'expert-critic': { model: 'gemini-4-carbon-low' },
     });
 
     // Per-route effort flags work across all three CLI providers and reject unsupported efforts.
