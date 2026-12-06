@@ -20,6 +20,7 @@ import { AskExperience, type AskExperienceProps } from './AskExperience';
 import { AskCanvasStatus, askCanvasStatusNeedsPersonV1 } from './AskCanvasStatus';
 import type { AskBodyView, AskDraft, AskMessage } from './askPresentationTypes';
 import { ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_FOLLOW_UPS, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_REFUSAL_COPY, ASK_SET_STARTERS, ASK_SET_TILE_STARTER_COUNT, ASK_SHOP_SET_STARTERS, ASK_STARTERS, ASK_SUBJECT_STARTERS } from './askCopy';
+import { ASK_STARTING_POINTS_COPY } from './askStartingPointsCopy';
 import { AskOptionAction } from './askOptionsClose';
 import { ASK_COMPOSER_OPEN_FLOW } from './AskWorkspaceFrame';
 import { cancelAskAreaPendingRequest, getAskAreaRawState, resetAskAreaState } from './area/askAreaState';
@@ -41,6 +42,9 @@ function noSource(): CreativeAssignmentViewV1 {
   const view = creativeAssignmentViewFixtureV1({ source: null, sourceStatus: 'unavailable', inputContext: null, brief: null });
   return { ...view, actions: { ...view.actions, submit: { enabled: false, reason: 'needs-source' }, steer: { enabled: false, reason: 'needs-source' } } };
 }
+
+// The grid opens on one fix, one mood and one finish, then catalogue order fills the six tiles.
+const FIRST_SIX_TILES = ['enhance', 'golden-hour', 'vignette', 'brighter', 'warmer', 'contrast'].map(id => ASK_STARTERS.find(starter => starter.id === id)!);
 
 describe('Ask controlled continuity and admission', () => {
   it.each([1, 0])('returns focus after starter and follow-up activation with click detail %i', async detail => {
@@ -197,24 +201,24 @@ describe('Ask controlled continuity and admission', () => {
     view.rerender(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1({ brief: null }), onSendToEngine, onOpenEngineStarter: vi.fn() })} />);
     const starters = screen.getByRole('group', { name: ASK_COPY.starters });
     // MAGIC1 addition A: quick edits stay on the device, so their starting points stay first beside the engine's.
-    expect(Array.from(starters.querySelectorAll('[data-ask-starter]')).filter(button => !button.closest('details')).map(button => button.textContent?.replace('✦', ''))).toEqual([...ASK_STARTERS.filter(starter => ['enhance', 'golden-hour', 'vignette'].includes(starter.id)), ...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS].map(starter => starter.label));
+    expect(Array.from(starters.querySelectorAll('[data-ask-starter]')).map(button => button.textContent?.replace('✦', ''))).toEqual([...FIRST_SIX_TILES, ...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS].map(starter => starter.label));
   });
 
   it('shows image starting points without enabling an image service or requiring a connection', () => {
     const onDraftChange = vi.fn();
     const onOpenEngineStarter = vi.fn();
     const empty = creativeAssignmentViewFixtureV1({ brief: null });
-    const labels = () => Array.from(screen.getByRole('group', { name: ASK_COPY.starters }).querySelectorAll('[data-ask-starter]')).filter(button => !button.closest('details')).map(button => button.textContent?.replace('✦', ''));
+    const labels = () => Array.from(screen.getByRole('group', { name: ASK_COPY.starters }).querySelectorAll('[data-ask-starter]')).map(button => button.textContent?.replace('✦', ''));
     const view = render(<AskExperience {...props({ view: empty, onSendToEngine: vi.fn(), onOpenEngineStarter, onDraftChange })} />);
-    expect(labels()).toEqual([...ASK_STARTERS.filter(starter => ['enhance', 'golden-hour', 'vignette'].includes(starter.id)), ...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS].map(starter => starter.label));
+    expect(labels()).toEqual([...FIRST_SIX_TILES, ...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS].map(starter => starter.label));
     fireEvent.click(screen.getByRole('button', { name: ASK_IMAGE_STARTERS[0]!.label }));
     expect(onOpenEngineStarter).toHaveBeenCalledExactlyOnceWith(ASK_IMAGE_STARTERS[0]!.text);
     expect(onDraftChange).not.toHaveBeenCalled();
     view.rerender(<AskExperience {...props({ view: empty, onSendToEngine: vi.fn(), onOpenEngineStarter: vi.fn(), onDraftChange })} />);
-    expect(labels()).toEqual([...ASK_STARTERS.filter(starter => ['enhance', 'golden-hour', 'vignette'].includes(starter.id)), ...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS].map(starter => starter.label));
+    expect(labels()).toEqual([...FIRST_SIX_TILES, ...ASK_ENGINE_STARTERS, ...ASK_IMAGE_STARTERS].map(starter => starter.label));
     // Without an engine handoff, this surface offers only on-device starting points.
     view.rerender(<AskExperience {...props({ view: empty, onDraftChange })} />);
-    expect(labels()).toEqual(ASK_STARTERS.filter(starter => ['enhance', 'golden-hour', 'vignette'].includes(starter.id)).map(starter => starter.label));
+    expect(labels()).toEqual(FIRST_SIX_TILES.map(starter => starter.label));
   });
 
   it('consults admission without a panel-side layer refusal or destructive conversion', () => {
@@ -248,7 +252,7 @@ describe('Ask controlled continuity and admission', () => {
     const selectedArea = { getView: () => ({ status: 'needs-draft' as const, clipsDraft: false, regionId: null, target: null }), accept: vi.fn() };
     const mounted = render(<AskExperience {...props({ view: empty, selectedArea })} />);
     const checkArea = () => {
-      expect(screen.getByText(ASK_COPY.areaStarters)).toBeTruthy();
+      expect(screen.getByText(ASK_STARTING_POINTS_COPY.areaIntro)).toBeTruthy();
       expect(screen.queryByRole('button', { name: 'Enhance' })).toBeNull();
       expect(screen.queryByRole('button', { name: 'Vignette' })).toBeNull();
       expect(screen.getByRole('button', { name: 'Brighter' })).toBeTruthy();
@@ -258,7 +262,7 @@ describe('Ask controlled continuity and admission', () => {
     mounted.rerender(<AskExperience {...props({ view: { ...empty, scope: { kind: 'region', regionId: 'area' } } })} />);
     checkArea();
     mounted.rerender(<AskExperience {...props({ view: empty, selectedArea: { ...selectedArea, getView: () => ({ ...selectedArea.getView(), status: 'covers-everything' }) } })} />);
-    expect(screen.queryByText(ASK_COPY.areaStarters)).toBeNull();
+    expect(screen.queryByText(ASK_STARTING_POINTS_COPY.areaIntro)).toBeNull();
     expect(screen.getByRole('button', { name: 'Enhance' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Vignette' })).toBeTruthy();
   });
@@ -346,8 +350,8 @@ describe('Ask controlled continuity and admission', () => {
     expect(screen.queryByAltText(ASK_COPY.photoPreviewAlt('Portrait'))).toBeNull();
     // Exactly one disclosure, below the box, holding the switcher, involvement and the older workspace.
     const options = screen.getByText(ASK_COPY.moreOptions).closest('details')!;
-    // The Keys list is a disclosure inside More Options, not another one on the first screen.
-    expect([...document.querySelectorAll('details')].filter(details => details === options || !options.contains(details))).toHaveLength(2);
+    // The Keys list is a disclosure inside More Options; the starting points extend with a button, not a disclosure.
+    expect([...document.querySelectorAll('details')].filter(details => details === options || !options.contains(details))).toHaveLength(1);
     expect(options.querySelector('summary')?.textContent).toBe(ASK_COPY.moreOptions);
     expect(options.open).toBe(false);
     expect(options.closest('[data-ask-composer-band="true"]')).not.toBeNull();
@@ -370,7 +374,7 @@ describe('Ask controlled continuity and admission', () => {
     expect(screen.queryByRole('button', { name: ASK_COPY.clearUnsentWords })).toBeNull();
     // MAGIC1 A1: a starting point acts — one click sends its words through Show Me's own submit; the box stays empty.
     const starters = screen.getByRole('group', { name: ASK_COPY.starters });
-    expect(Array.from(starters.querySelectorAll('[data-ask-starter]')).filter(button => !button.closest('details')).map(button => button.textContent?.replace('✦', ''))).toEqual(ASK_STARTERS.filter(starter => ['enhance', 'golden-hour', 'vignette'].includes(starter.id)).map(starter => starter.label));
+    expect(Array.from(starters.querySelectorAll('[data-ask-starter]')).map(button => button.textContent?.replace('✦', ''))).toEqual(FIRST_SIX_TILES.map(starter => starter.label));
     fireEvent.click(within(starters).getByRole('button', { name: ASK_STARTERS[0]!.label }));
     expect(onInput).toHaveBeenCalledExactlyOnceWith({ type: 'submit', text: ASK_STARTERS[0]!.text, context: view.inputContext });
     expect(onDraftChange).not.toHaveBeenCalled();
@@ -1178,9 +1182,9 @@ it('puts the first-screen invitation and chips in the body and preserves the com
   const starters = screen.getByRole('group', { name: ASK_COPY.starters });
   expect(starters.closest('[data-ask-conversation-scroll]')).toBeTruthy();
   expect(starters.closest('[data-ask-composer-band]')).toBeNull();
-  expect(screen.getByText(ASK_COPY.firstScreen)).toBeTruthy();
+  expect(screen.getByText(ASK_STARTING_POINTS_COPY.intro)).toBeTruthy();
   mounted.rerender(<AskExperience {...props()} />);
-  expect(screen.queryByText(ASK_COPY.firstScreen)).toBeNull();
+  expect(screen.queryByText(ASK_STARTING_POINTS_COPY.intro)).toBeNull();
   expect(screen.getByRole('textbox')).toBe(composer);
 });
 
@@ -1199,7 +1203,7 @@ it('drafts subject requests on click but never auditions or prepares them on hov
   render(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1({ brief: null }), subjectBackgroundEligible: true,
     onInput, onKeep, photo: { audition, endAudition: vi.fn(), auditioning: false, captureBefore: vi.fn(),
       starterThumbnails: { plainUrl: 'data:image/jpeg;base64,plain', looks, ranked } } })} />);
-  fireEvent.click(screen.getByText(ASK_COPY.moreMoods));
+  fireEvent.click(screen.getByRole('button', { name: ASK_STARTING_POINTS_COPY.moreStartingPoints }));
   vi.useFakeTimers();
   try {
     for (const starter of ASK_SUBJECT_STARTERS) {
@@ -1285,7 +1289,7 @@ it('keeps returning starting points below a balanced conversation without repeat
   const starters = screen.getByRole('group', { name: ASK_COPY.starters });
   expect(starters.closest('[data-ask-composer-band]')).toBeTruthy();
   expect(starters.closest('[data-ask-conversation-scroll]')).toBeNull();
-  expect(screen.queryByText(ASK_COPY.firstScreen)).toBeNull();
+  expect(screen.queryByText(ASK_STARTING_POINTS_COPY.intro)).toBeNull();
 });
 
 it('shows decorative live look thumbnails on starting points when a photo is open, and a photo entry without unavailable looks when no photo is open', () => {
@@ -1319,16 +1323,19 @@ it('shows decorative live look thumbnails on starting points when a photo is ope
   expect(goldenHour.getAttribute('data-ask-starter-tile')).toBe('featured');
   const goldenThumb = goldenHour.querySelector('[data-ask-starter-thumb="ready"]')!;
   expect(goldenThumb.getAttribute('aria-hidden')).toBe('true');
-  expect(goldenThumb.querySelector('[data-ask-starter-split]')?.className).toContain('bg-graph-neutral');
+  // The look on the whole photo, with no before/after split line.
+  expect(goldenThumb.querySelector('[data-ask-starter-split]')).toBeNull();
   expect(goldenThumb.querySelector('img')?.getAttribute('src')).toBe('data:image/jpeg;base64,GOLDEN');
   expect(goldenThumb.querySelector('img')?.getAttribute('alt')).toBe('');
 
-  // Pending looks remain visible with a quiet skeleton placeholder and label while thumbnails compute.
-  const cinematic = screen.getByRole('button', { name: 'Cinematic' });
-  const cinematicThumb = cinematic.querySelector('[data-ask-starter-thumb="placeholder"]')!;
-  expect(cinematicThumb.querySelector('img')?.getAttribute('src')).toBe('data:image/jpeg;base64,PLAIN');
-  expect(cinematic.className).not.toContain('invisible');
-  expect(cinematicThumb.className).toContain('animate-pulse');
+  // Pending looks hold a same-size skeleton and their label while thumbnails compute.
+  const brighter = screen.getByRole('button', { name: 'Brighter' });
+  const brighterThumb = brighter.querySelector('[data-ask-starter-thumb="empty"]')!;
+  expect(brighterThumb.querySelector('img')).toBeNull();
+  expect(brighter.className).not.toContain('invisible');
+  expect(brighterThumb.className).toContain('animate-pulse');
+  expect(brighterThumb.className).toContain('size-32');
+  expect(goldenThumb.className).toContain('size-32');
   expect(goldenHour.className).not.toContain('invisible');
   expect(goldenThumb.className).not.toContain('animate-pulse');
 
@@ -1539,7 +1546,9 @@ it('keeps background starters reachable as plain buttons before thumbnails arriv
       })}
     />,
   );
-  expect(blurBtn.querySelector('[data-ask-starter-thumb="ready"] img')?.getAttribute('src')).toBe('data:image/jpeg;base64,BLUR');
+  // Subject-and-background starters are chips: a thumbnail arriving never changes their size.
+  expect(blurBtn.querySelector('[data-ask-starter-thumb]')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Blur background' })).toBe(blurBtn);
 
   // Choosing before cutout is ready submits, shows visible progress and a working Stop.
   onInput.mockClear();
