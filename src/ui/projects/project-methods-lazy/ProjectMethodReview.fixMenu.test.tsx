@@ -110,7 +110,9 @@ it('Edit by hand opens the editor once and records a by-hand fix only after the 
   expect(fixes()![0]).toMatchObject({ jobId: 'job', ordinal: 1, documentRefId: id(1), kind: 'by-hand',
     recordedHead: { tileDocumentId: 't-1', revisionAtAdd: null, versionCount: 0 },
     fixedHead: { tileDocumentId: 't-1-v1', revisionAtAdd: null, versionCount: 1 } });
-  expect(await within(card(1)).findByText(FIX_COPY.recorded['by-hand'])).toBeTruthy();
+  // A hand-fixed photo leaves Ready for the "Fixed by you" section (fixedited), where it can be taken back.
+  await waitFor(() => expect(document.querySelector('[data-project-method-fixed-by-you="true"]')).not.toBeNull());
+  expect(document.querySelector('[data-project-method-fixed-by-you="true"]')!.textContent).toContain('Fixed by you (1)');
 });
 
 it('Use the original records an original fix and holds the Ready card so Keep All Ready skips it', async () => {
