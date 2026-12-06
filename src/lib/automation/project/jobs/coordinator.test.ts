@@ -1,4 +1,5 @@
 import { IDBFactory } from 'fake-indexeddb';
+import { AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE } from '@/lib/automation/recipe/executionGate';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { AutomationRecipe } from '@/lib/automation/recipe/recipes';
@@ -353,6 +354,35 @@ describe('AutomationJobCoordinator', () => {
     expect(recover).toHaveBeenCalledTimes(2);
     expect(collect).toHaveBeenCalledTimes(1);
     expect(list).toHaveBeenCalledTimes(2);
+  });
+
+  it('interrupts another tab\'s orphaned run at once only when runNext is told it holds the execution lock', async () => {
+    const clock = 1_000;
+    const database = new AutomationJobsDatabase({
+      databaseName: `coord-orphan-${Math.random()}`,
+      indexedDb: new IDBFactory(),
+      now: () => clock,
+    });
+    await submit(database, project('orphan-project'));
+    const orphan = (await database.list()).jobs[0]!;
+    const claim = await database.claim(orphan.id, 'closed-tab', 12_000);
+    if (claim.status !== 'claimed') throw new Error('expected orphan claim');
+    const recover = vi.spyOn(database, 'recoverStaleRunning');
+    const coordinator = new AutomationJobCoordinator({
+      database,
+      ownerId: 'tab-b',
+      now: () => clock,
+      getProject: async () => null,
+      getRuntime: () => runtime([]),
+    });
+
+    await expect(coordinator.runNext()).resolves.toEqual({ status: 'idle' });
+    expect(recover).toHaveBeenLastCalledWith();
+    expect((await database.load(orphan.id)).job).toMatchObject({ status: 'running', lease: { ownerId: 'closed-tab' } });
+
+    await expect(coordinator.runNext(AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE)).resolves.toEqual({ status: 'idle' });
+    expect(recover).toHaveBeenLastCalledWith({ exclusiveOwnerId: 'tab-b' });
+    expect((await database.load(orphan.id)).job).toMatchObject({ status: 'interrupted', lease: null });
   });
 
   it('degrades a corrupt stale cancellation receipt without wedging unrelated queued project work', async () => {

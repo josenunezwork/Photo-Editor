@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
+import { createRunWakeLock, type RunWakeLock } from '@/lib/platform/runWakeLock';
 import { getPreset } from '@/engine/ops/presets';
 import { createCurrentProjectReader, loadProjectStrict } from '@/lib/library/libraryDb';
 import { publishLibraryChange, subscribeLibraryChanges } from '@/lib/library/libraryNotifications';
@@ -13,6 +14,7 @@ import {
   validateProjectBatchSubmissionReview,
   type AutomationJobControlAction,
   type AutomationJobMutationResult,
+  type AutomationJobRecord,
   type AutomationJobSubmission,
   type AutomationJobSubmitResult,
 } from '@/lib/automation/project/jobs/index';
@@ -20,7 +22,7 @@ import { consumeAdaptiveBatchApproval } from '@/lib/automation/project/jobs/adap
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { projectSyncAuthorityProjection, useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
-import { automationExecutionGate, type AutomationExecutionCapability } from '@/lib/automation/recipe/executionGate';
+import { AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE, automationExecutionGate, type AutomationExecutionCapability } from '@/lib/automation/recipe/executionGate';
 import { useCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { runAutomationProjectBatchWhileExclusive, withAutomationRuntimeSession, type AutomationRuntimeSession } from '@/lib/automation/recipe/runtime';
 import {
@@ -334,6 +336,95 @@ const FALLBACK_POLL_MS = 8_000;
 const FOREGROUND_CLAIM_GRACE_MS = 250;
 const JOB_CHANGE_REFRESH_MS = 100;
 
+/** `-1` is a run in this tab whose progress is unknown; `null` is no run in this tab. */
+export function runningHereProgress(jobs: readonly AutomationJobRecord[], ownerId: string): number | null {
+  const job = jobs.find((candidate) => candidate.status === 'running' && candidate.lease.ownerId === ownerId);
+  if (!job || job.status !== 'running') return null;
+  const summary = job.batchSummary;
+  if (summary && summary.total > 0) return Math.max(0, Math.min(100, Math.floor((summary.completed / summary.total) * 100)));
+  if (job.steps.length === 0) return -1;
+  const settled = job.steps.filter((step) => step.status === 'succeeded' || step.status === 'skipped').length;
+  return Math.floor((settled / job.steps.length) * 100);
+}
+
+const RUN_TITLE_PREFIX = /^\d{1,3}% · /u;
+
+export function runProgressTitle(title: string, percent: number | null): string {
+  const base = title.replace(RUN_TITLE_PREFIX, '');
+  return percent === null ? base : `${percent}% · ${base}`;
+}
+
+export interface RunPresenceEnvironment {
+  readonly wakeLock: RunWakeLock;
+  readonly window: Pick<Window, 'addEventListener' | 'removeEventListener'>;
+  readonly document: { title: string };
+  /** Calls back when something else rewrites the title; returns the disconnect. */
+  readonly observeTitle?: (onChange: () => void) => () => void;
+}
+
+export interface RunPresence {
+  /** `null`: nothing runs in this tab. A number: a run is working here (`-1` when its progress is unknown). */
+  update(progress: number | null): void;
+  dispose(): void;
+}
+
+/**
+ * What a run working in this tab asks of the browser while the person may be
+ * away: the screen stays awake, closing the tab asks first, and the tab title
+ * leads with progress. All three exist exactly while a run works here; queued
+ * or paused jobs hold none of them. The title is re-applied around whatever the
+ * editor sets it to, and on stop only the progress prefix is removed, so a title
+ * the editor changed meanwhile is kept.
+ */
+export function createRunPresence(environment: RunPresenceEnvironment): RunPresence {
+  let progress = null as number | null;
+  let stopObserving = null as (() => void) | null;
+  const onBeforeUnload = (event: BeforeUnloadEvent): void => {
+    event.preventDefault();
+    // Chromium before 119 and Safari still need returnValue to show the prompt.
+    event.returnValue = '';
+  };
+  const applyTitle = (): void => {
+    const next = runProgressTitle(environment.document.title, progress === null || progress < 0 ? null : progress);
+    if (next !== environment.document.title) environment.document.title = next;
+  };
+  const stop = (): void => {
+    environment.wakeLock.release();
+    environment.window.removeEventListener('beforeunload', onBeforeUnload);
+    stopObserving?.();
+    stopObserving = null;
+    progress = null;
+    applyTitle();
+  };
+  return {
+    update(next) {
+      if (next === null) {
+        if (progress !== null) stop();
+        return;
+      }
+      if (progress === null) {
+        environment.wakeLock.acquire();
+        environment.window.addEventListener('beforeunload', onBeforeUnload);
+        stopObserving = environment.observeTitle?.(() => {
+          if (progress !== null) applyTitle();
+        }) ?? null;
+      }
+      progress = next;
+      applyTitle();
+    },
+    dispose() {
+      if (progress !== null) stop();
+    },
+  };
+}
+
+function observeDocumentTitle(onChange: () => void): () => void {
+  if (typeof MutationObserver !== 'function' || !document.head) return () => undefined;
+  const observer = new MutationObserver(onChange);
+  observer.observe(document.head, { childList: true, subtree: true, characterData: true });
+  return () => observer.disconnect();
+}
+
 function resolveCurrentLookPreset(presetId: string) {
   return getPreset(presetId) ?? useEditorStore.getState().customPresets.find((preset) => preset.id === presetId);
 }
@@ -603,6 +694,20 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
     });
   }
 
+  const runningHere = useAutomationJobsStore((state) => runningHereProgress(state.jobs, ownerIdRef.current!));
+  const presenceRef = useRef<RunPresence | null>(null);
+  useEffect(() => {
+    const presence = createRunPresence({ wakeLock: createRunWakeLock(), window, document, observeTitle: observeDocumentTitle });
+    presenceRef.current = presence;
+    return () => {
+      presenceRef.current = null;
+      presence.dispose();
+    };
+  }, []);
+  useEffect(() => {
+    presenceRef.current?.update(runningHere);
+  }, [runningHere]);
+
   pumpRef.current = async () => {
     if (pumpRunningRef.current || !mountedRef.current) return;
     pumpRunningRef.current = true;
@@ -615,7 +720,7 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
       // its Web Lock, after which this recovery path can reclaim the lease.
       // Loop only after a completed candidate.
       while (mountedRef.current) {
-        const result = await automationExecutionGate.runExclusive(() => coordinatorRef.current!.runNext());
+        const result = await automationExecutionGate.runExclusive(() => coordinatorRef.current!.runNext(AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE));
         if (!mountedRef.current) break;
         setRunner({ capability: automationExecutionGate.getCapability(), latestPumpFailure: null });
         await refreshRef.current();

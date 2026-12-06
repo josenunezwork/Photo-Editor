@@ -21,6 +21,8 @@ import {
   type ProjectAiTreatmentCanaryDeps,
 } from './AutomationJobCoordinatorProvider';
 import { runtimeWhenExecutionAvailable } from './AutomationJobCoordinatorProvider';
+import { createRunPresence, runningHereProgress, runProgressTitle } from './AutomationJobCoordinatorProvider';
+import type { AutomationJobRecord } from '@/lib/automation/project/jobs/index';
 
 function project(documents: LibraryProject['documents']): Pick<LibraryProject, 'documents'> {
   return { documents };
@@ -699,5 +701,101 @@ describe('runReviewedProjectAiTreatmentCanary', () => {
     expect(deps.runCanaryInSession).toHaveBeenCalledWith(expect.objectContaining({
       materialization: expect.objectContaining({ handleWitnesses: { 'document-1': witness }, requireHandleWitness: true }),
     }), {});
+  });
+});
+
+describe('createRunPresence', () => {
+  function harness(title = 'Photo.jpg — GIMPshop Web') {
+    const listeners = new Set<(event: BeforeUnloadEvent) => void>();
+    const wakeLock = { acquire: vi.fn(), release: vi.fn() };
+    let titleChanged: (() => void) | null = null;
+    const disconnect = vi.fn();
+    const page = { title };
+    const presence = createRunPresence({
+      wakeLock,
+      document: page,
+      window: {
+        addEventListener: ((type: string, listener: (event: BeforeUnloadEvent) => void) => { if (type === 'beforeunload') listeners.add(listener); }) as Window['addEventListener'],
+        removeEventListener: ((type: string, listener: (event: BeforeUnloadEvent) => void) => { if (type === 'beforeunload') listeners.delete(listener); }) as Window['removeEventListener'],
+      },
+      observeTitle: (onChange) => { titleChanged = onChange; return disconnect; },
+    });
+    const unload = () => {
+      const event = { preventDefault: vi.fn(), returnValue: undefined as unknown };
+      for (const listener of listeners) listener(event as unknown as BeforeUnloadEvent);
+      return event;
+    };
+    return { presence, wakeLock, page, listeners, unload, disconnect, rewriteTitle: (next: string) => { page.title = next; titleChanged?.(); } };
+  }
+
+  it('holds the wake lock, the leave warning and the progress title exactly while a run works here', () => {
+    const h = harness();
+    h.presence.update(null);
+    expect(h.wakeLock.acquire).not.toHaveBeenCalled();
+    expect(h.listeners.size).toBe(0);
+    expect(h.unload().preventDefault).not.toHaveBeenCalled();
+
+    h.presence.update(0);
+    h.presence.update(37);
+    expect(h.wakeLock.acquire).toHaveBeenCalledTimes(1);
+    expect(h.listeners.size).toBe(1);
+    expect(h.page.title).toBe('37% · Photo.jpg — GIMPshop Web');
+    const warned = h.unload();
+    expect(warned.preventDefault).toHaveBeenCalled();
+    expect(warned.returnValue).toBe('');
+
+    // Finish, pause or failure all reach the provider as "no run here".
+    h.presence.update(null);
+    expect(h.wakeLock.release).toHaveBeenCalledTimes(1);
+    expect(h.listeners.size).toBe(0);
+    expect(h.disconnect).toHaveBeenCalledTimes(1);
+    expect(h.page.title).toBe('Photo.jpg — GIMPshop Web');
+  });
+
+  it('re-applies the prefix when the editor rewrites the title, and restores the editor\'s latest title on stop', () => {
+    const h = harness();
+    h.presence.update(12);
+    h.rewriteTitle('Other.png* — GIMPshop Web');
+    expect(h.page.title).toBe('12% · Other.png* — GIMPshop Web');
+    h.presence.update(50);
+    expect(h.page.title).toBe('50% · Other.png* — GIMPshop Web');
+    h.presence.update(null);
+    expect(h.page.title).toBe('Other.png* — GIMPshop Web');
+    h.rewriteTitle('Third — GIMPshop Web');
+    expect(h.page.title).toBe('Third — GIMPshop Web');
+  });
+
+  it('keeps the wake lock and warning but no prefix when progress is unknown, and lets go on unmount', () => {
+    const h = harness();
+    h.presence.update(-1);
+    expect(h.page.title).toBe('Photo.jpg — GIMPshop Web');
+    expect(h.wakeLock.acquire).toHaveBeenCalledTimes(1);
+    expect(h.listeners.size).toBe(1);
+    h.presence.dispose();
+    expect(h.wakeLock.release).toHaveBeenCalledTimes(1);
+    expect(h.listeners.size).toBe(0);
+    h.presence.dispose();
+    expect(h.wakeLock.release).toHaveBeenCalledTimes(1);
+  });
+
+  it('strips only its own prefix', () => {
+    expect(runProgressTitle('5% · 5% · A', null)).toBe('5% · A');
+    expect(runProgressTitle('A', 100)).toBe('100% · A');
+  });
+});
+
+describe('runningHereProgress', () => {
+  const running = (ownerId: string, extra: Partial<AutomationJobRecord> = {}) => ({
+    id: `job-${ownerId}`, status: 'running', lease: { ownerId, fencingEpoch: 1, expiresAt: 1 },
+    steps: [{ status: 'succeeded' }, { status: 'running' }], ...extra,
+  }) as unknown as AutomationJobRecord;
+
+  it('reports only a running job leased to this tab', () => {
+    const queued = { id: 'q', status: 'queued', lease: null, steps: [] } as unknown as AutomationJobRecord;
+    const paused = { id: 'p', status: 'paused', lease: null, steps: [] } as unknown as AutomationJobRecord;
+    expect(runningHereProgress([queued, paused, running('other-tab')], 'this-tab')).toBeNull();
+    expect(runningHereProgress([queued, running('this-tab')], 'this-tab')).toBe(50);
+    expect(runningHereProgress([running('this-tab', { batchSummary: { total: 8, completed: 3 } } as never)], 'this-tab')).toBe(37);
+    expect(runningHereProgress([running('this-tab', { steps: [] })], 'this-tab')).toBe(-1);
   });
 });
