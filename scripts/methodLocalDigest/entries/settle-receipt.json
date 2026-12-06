@@ -1,6 +1,15 @@
 {
-  "base": "4e2662351ffe73f6bc870cb8e50f1f02af6cae11f1d16d796345cffeec3e4f71",
-  "accepted": "13e13744e3c7891dc529bca05b18147f48d10acfbd9b4fc0713c21f1d51d19ef",
-  "declarations": [],
+  "base": "13e13744e3c7891dc529bca05b18147f48d10acfbd9b4fc0713c21f1d51d19ef",
+  "accepted": "da296f2d291e8db54a0d65852f9f1e0d50a81d499be66ac1c4a59c6a8fdd1a31",
+  "declarations": [
+    {
+      "lane": "decode-plan-once",
+      "files": [
+        "src/lib/automation/project/jobs/types.ts"
+      ],
+      "kind": "equivalent",
+      "reason": "decodeAutomationJobPlan gives the same accept/reject result and the same decoded plan for every input. It reuses a prior decode only for plain data (what IndexedDB returns): byte-identical JSON text with plain prototypes, no toJSON, symbol, non-enumerable or accessor properties; anything else takes the unchanged full decoder, and every hit returns a private clone. No saved Look can produce different output or holds (types.planMemo.test.ts; types/database/projectMethod suites green)."
+    }
+  ],
   "legacyIdentity": []
 }
