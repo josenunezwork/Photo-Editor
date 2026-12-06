@@ -65,11 +65,13 @@ const mainFlags = ['node_modules/vite-node/vite-node.mjs', 'scripts/catalogue/co
   '--text-artwork', 'example-text', '--cohort-mask-engine', 'local-test'];
 
 it.each([
-  [['--class-cascade', '--paid'], 'together'],
-  [['--class-cascade', '--spend-cap', '0.05'], 'together'],
-  [['--paid', '--spend-cap', '0.05'], 'together'],
+  [['--paid'], 'require --class-cascade'],
+  [['--paid', '--spend-cap', '0.05'], 'require --class-cascade'],
+  [['--no-paid'], 'require --class-cascade'],
+  [['--class-cascade', '--no-paid', '--spend-cap', '0.05'], 'cannot be combined'],
   [['--class-cascade', '--paid', '--spend-cap', '3.001'], 'spend cap must be within'],
-])('requires explicit, capped paid admission for %j', async (flags, error) => {
+  [['--class-cascade', '--spend-cap', '3.001'], 'spend cap must be within'],
+])('keeps paid admission capped and tied to the cascade for %j', async (flags, error) => {
   await expect(execute(process.execPath, [...mainFlags, ...flags], { timeout: 20_000 })).rejects.toThrow(error);
 });
 

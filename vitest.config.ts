@@ -14,6 +14,12 @@ const ciReporters = resolveCiReporters();
 
 // Unit tests target the pure-function core (color/tone math, registry/model integrity,
 // auto-enhance, encode, validation). These run in a Node environment — no DOM required.
+// `VITEST_MAX_WORKERS=<n>` caps the worker pool (default Vitest is availableParallelism() - 1, ~17 on
+// this Mac). Unset keeps Vitest's own default, so the landing gate is unchanged. The qualified parallel
+// config refuses it on purpose and is not touched.
+const maxWorkers = Number(process.env.VITEST_MAX_WORKERS);
+const workerCap = Number.isSafeInteger(maxWorkers) && maxWorkers >= 1 ? { maxWorkers } : {};
+
 export default defineConfig(withIsolatedSerialProjects({
   // Mirror the build-identity defines from vite.config.ts so any module that
   // references these globals resolves under the test runner. Tests get inert
@@ -38,6 +44,7 @@ export default defineConfig(withIsolatedSerialProjects({
   },
   test: {
     environment: 'node',
+    ...workerCap,
     ...(ciReporters ? { reporters: [...ciReporters] } : {}),
     include: [
       'src/**/*.test.ts',

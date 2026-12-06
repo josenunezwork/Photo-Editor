@@ -5,6 +5,7 @@ import { createServer } from 'vite';
 import type { PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { ToneRegion } from './toneDocument';
+import { headlessLaunchOptions } from '../headlessBrowser/launchOptions.mjs';
 
 export interface MaskedToneRegion extends ToneRegion { readonly mask: Uint8Array }
 export interface ToneRenderer {
@@ -23,7 +24,7 @@ export async function startRenderer(): Promise<ToneRenderer> {
   try {
     await server.listen();
     const origin = server.resolvedUrls?.local[0]; if (!origin) throw new Error('Local renderer unavailable');
-    browser = await chromium.launch({ headless: true, channel: 'chromium', args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+    browser = await chromium.launch(headlessLaunchOptions({ channel: 'chromium', args: ['--enable-webgl', '--ignore-gpu-blocklist'] }));
     page = await browser.newPage();
     await page.route('**/*', route => { const url = new URL(route.request().url()); return url.origin === new URL(origin).origin ? route.continue() : route.abort(); });
     await page.goto(new URL('/tone.html', origin).href);

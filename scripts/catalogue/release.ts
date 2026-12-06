@@ -10,15 +10,25 @@ import type { MethodRunOptions, MethodRunRow } from './methodRun';
 import { parseSpec } from './spec';
 import { atomic, directory, inside, message, outputPath } from './storage';
 
-export const RELEASE_USAGE = `npm run catalogue:release -- --in DIR --out DIR [--look FILE]
-Runs Prepare, then Method on the held originals, entirely on device.
-Input is a flat PNG/JPEG folder. Default: 2000 × 2000, white, 7.5% margin, keep shadow.
-An optional local Look must remove logos; its size, background, margin and shadow also configure Prepare.
-Rerun the same command to verify and resume. Keep sources and Look unchanged.
-Writes report.json with released paths, grouped holds and unsafe logo-removal advisories.
-Exit 0: all released; 2: completed with holds; 1: invalid or incomplete run.`;
+export { RELEASE_USAGE } from './releaseUsage';
 
-export interface ReleaseOptions { input: string; out: string; look?: string }
+export interface ReleaseOptions { input: string; out: string; look?: string; concurrency?: number; jobs?: number; dryRun?: boolean }
+
+const MAX_RELEASE_WORKERS = 8;
+function workerNumber(name: string, value: number | undefined, max: number): number | undefined {
+  if (value === undefined) return undefined;
+  if (!Number.isSafeInteger(value) || value < 1 || value > max) throw new Error(`${name} must be an integer from 1 to ${max}.`);
+  return value;
+}
+/** Defaults follow the Method runner's own cores-and-memory budget, capped so a big machine stays responsive. */
+export async function releaseWorkers(options: Pick<ReleaseOptions, 'concurrency' | 'jobs'>): Promise<{ concurrency: number; jobs: number }> {
+  const concurrency = workerNumber('--concurrency', options.concurrency, 8);
+  const jobs = workerNumber('--jobs', options.jobs, 32);
+  if (concurrency !== undefined && jobs !== undefined) return { concurrency, jobs };
+  const { methodWorkerCount } = await import('./methodWorker');
+  const derived = Math.min(MAX_RELEASE_WORKERS, methodWorkerCount(undefined));
+  return { concurrency: concurrency ?? derived, jobs: jobs ?? derived };
+}
 type PrepareRow = Pick<ImageRow, 'sourceImage' | 'listingId' | 'imageId' | 'status' | 'complete' | 'approvedForRelease' | 'sourceSha256'> & {
   holdReason?: ImageRow['holdReason'];
   outputs: readonly { path: string; sha256: string }[];
@@ -46,14 +56,24 @@ export function parseReleaseArgs(args: readonly string[]): ReleaseOptions {
   for (let i = 0; i < args.length; i++) {
     const key = args[i]!;
     if (key === '--') continue;
+    if (key === '--dry-run') {
+      if (values.has(key)) throw new Error('Unknown, repeated or missing argument: ' + key);
+      values.set(key, 'true');
+      continue;
+    }
     const value = args[++i];
-    if (!['--in', '--out', '--look'].includes(key) || values.has(key) || !value || value.startsWith('--')) {
+    if (!['--in', '--out', '--look', '--concurrency', '--jobs'].includes(key) || values.has(key) || !value || value.startsWith('--')) {
       throw new Error('Unknown, repeated or missing argument: ' + key);
     }
-    values.set(key, refuseHeldOutPath(resolve(value)));
+    if (key === '--concurrency' || key === '--jobs') {
+      if (!/^[1-9]\d{0,2}$/u.test(value)) throw new Error(key + ' must be a positive integer.');
+      values.set(key, value);
+    } else values.set(key, refuseHeldOutPath(resolve(value)));
   }
   if (!values.has('--in') || !values.has('--out')) throw new Error('--in and --out are required.');
-  return { input: values.get('--in')!, out: values.get('--out')!, ...(values.has('--look') ? { look: values.get('--look')! } : {}) };
+  return { input: values.get('--in')!, out: values.get('--out')!, ...(values.has('--look') ? { look: values.get('--look')! } : {}),
+    ...(values.has('--concurrency') ? { concurrency: Number(values.get('--concurrency')) } : {}),
+    ...(values.has('--jobs') ? { jobs: Number(values.get('--jobs')) } : {}), ...(values.has('--dry-run') ? { dryRun: true } : {}) };
 }
 
 function sourceName(source: string): string {
@@ -158,7 +178,7 @@ async function inventory(input: string) {
   return sources;
 }
 
-export async function runCatalogueRelease(options: ReleaseOptions, ports: ReleaseDependencies = dependencies) {
+async function resolveRelease(options: ReleaseOptions) {
   const requestedInput = refuseHeldOutPath(resolve(options.input));
   if (/(^|\/)fixtures(\/|$)/u.test(requestedInput)) throw new Error('Stage explicitly named fixture files outside the fixture bank first.');
   const input = await batchInput(requestedInput);
@@ -179,10 +199,34 @@ export async function runCatalogueRelease(options: ReleaseOptions, ports: Releas
     framing: { rule: 'centre', margin }, mark: null, filename: '{listingId}-{n}.{ext}',
     blockingQc: ['segmentation', 'drift', 'halo', 'fill', 'centre', 'background'], stages: { separation: 'editor', tone: 'match' } });
   const listings = { listings: sources.map(({ source }, i) => ({ id: `product-${i + 1}`, title: `Product ${i + 1}`, images: [{ path: source }] })) };
+  // Worker numbers are deliberately not part of the binding: a resumed run may use different ones.
   const binding = { schema: 'catalogue-release-run-v1', input, sources, method: invocation.method, spec, listings };
   const existed = await lstat(out).catch(error => { if (!missing(error)) throw error; });
+  if (existed && (!existed.isDirectory() || existed.isSymbolicLink())) throw new Error('Unsafe release output directory.');
+  return { input, out, sources, invocation, spec, listings, binding, existed: Boolean(existed) };
+}
+
+/** Validates everything a release would, writes nothing to the output folder, and returns the plan. */
+export async function planCatalogueRelease(options: ReleaseOptions) {
+  const run = await resolveRelease(options);
+  let resumes = false;
+  if (run.existed) {
+    const saved = await batchRead(join(run.out, 'release-run.json')).catch(error => { if (!missing(error)) throw error; });
+    if (saved) {
+      if (canonical(JSON.parse(saved.toString('utf8'))) !== canonical(run.binding)) throw new Error('Release sources or Look changed; use a fresh --out.');
+      resumes = true;
+    } else if ((await readdir(run.out)).some(name => name !== '.batch-locks')) throw new Error('Destination is not a release run; use a fresh --out.');
+  }
+  const bytes = (await Promise.all(run.sources.map(async ({ source }) => (await lstat(join(run.input, source))).size))).reduce((a, b) => a + b, 0);
+  return { schema: 'catalogue-release-plan-v1', dryRun: true, localOnly: true, providerRequests: 0, providerSpend: 0,
+    count: run.sources.length, sourceBytes: bytes, resumesExistingRun: resumes, stages: ['prepare', 'method'],
+    ...(await releaseWorkers(options)), report: join(run.out, 'report.json') };
+}
+
+export async function runCatalogueRelease(options: ReleaseOptions, ports: ReleaseDependencies = dependencies) {
+  const { input, out, sources, invocation, spec, listings, binding, existed } = await resolveRelease(options);
+  const workers = await releaseWorkers(options);
   if (!existed) await directory(out);
-  else if (!existed.isDirectory() || existed.isSymbolicLink()) throw new Error('Unsafe release output directory.');
   const unlock = await batchLock(out);
   try {
     const saved = await batchRead(join(out, 'release-run.json')).catch(error => { if (!missing(error)) throw error; });
@@ -203,7 +247,7 @@ export async function runCatalogueRelease(options: ReleaseOptions, ports: Releas
     let failure: string | undefined;
     try {
       const candidate = await ports.prepare({ listings: join(out, 'listings.json'), assets: input, spec: join(out, 'spec.json'),
-        out: join(out, 'prepared'), resume: true, dryRun: false, only: [], shard: null, concurrency: 1 });
+        out: join(out, 'prepared'), resume: true, dryRun: false, only: [], shard: null, concurrency: workers.concurrency });
       if (canonical([...new Set(candidate.map(row => sourceName(row.sourceImage)))].sort()) !== canonical(sources.map(row => row.source))) {
         throw new Error('Prepare coverage does not match the input originals.');
       }
@@ -211,7 +255,7 @@ export async function runCatalogueRelease(options: ReleaseOptions, ports: Releas
       prepared = candidate;
       await atomic(out, 'prepare-held-sources.json', held);
       if (held.length) method = await ports.method({ method: invocation.method, input, out: join(out, 'method'),
-        sources: held, catalogueRelease: true, resume: true, jobs: 1 });
+        sources: held, catalogueRelease: true, resume: true, jobs: workers.jobs });
       if (canonical(await inventory(input)) !== canonical(sources)) throw new Error('Originals changed during the release run.');
     } catch (error) { failure = message(error); }
     let report: ReturnType<typeof combineReleaseReport>;

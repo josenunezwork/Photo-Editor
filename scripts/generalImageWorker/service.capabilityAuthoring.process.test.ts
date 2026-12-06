@@ -10,10 +10,12 @@ import {
   type ProjectCapabilityAuthoringTurnRequest,
 } from '@/lib/automation/generalImage/capabilityAuthoringProtocol';
 import {
+  createAgyCliCapabilityAuthor,
   createCodexCliCapabilityAuthor,
   createOpenAICapabilityAuthor,
   type CapabilityAuthorTransport,
 } from './capabilityAuthoringProvider';
+import { installFakeAgyCli } from './methodAuthoringFakeCli';
 import { installedPlannerProfile } from './engineSettings';
 import { createGeneralImageWorkerService, type GeneralImageWorkerServiceOptions } from './service';
 
@@ -165,6 +167,22 @@ if (args[0] === '--version') {
     }), new AbortController().signal, dispatched);
     expect(dispatched).toHaveBeenCalledOnce();
     expect(result.proposal).toEqual({ source: VALID_SOURCE, setReducerSource: null });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it('parses a capability proposal from the real ACP transcript of an agy turn', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'capability-agy-'));
+  try {
+    const cli = await installFakeAgyCli(root);
+    await cli.setAnswer(JSON.stringify({ source: VALID_SOURCE, setReducerSource: null }));
+    const author = createAgyCliCapabilityAuthor({ executablePath: cli.path, executableProfile: { version: 'custom', ...cli.profile }, model: 'gemini-test-low' });
+    const result = await author.dispatch(makeTurnRequest({ recipient: 'agy-cli' }), new AbortController().signal, async () => {});
+    expect(result.proposal).toEqual({ source: VALID_SOURCE, setReducerSource: null });
+    await cli.setAnswer('TOOL');
+    const refused = await author.dispatch(makeTurnRequest({ recipient: 'agy-cli' }), new AbortController().signal, async () => {});
+    expect(refused.proposal).toBeNull();
   } finally {
     await rm(root, { recursive: true, force: true });
   }

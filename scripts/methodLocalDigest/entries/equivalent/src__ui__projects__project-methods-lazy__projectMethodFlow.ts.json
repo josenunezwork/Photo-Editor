@@ -1,6 +1,6 @@
 {
   "file": "src/ui/projects/project-methods-lazy/projectMethodFlow.ts",
   "qualified": "01fb796a9c4bd16d2eaf4f2390578f94aea15e0b0ed4bbcd6760b52e6c5e2c85",
-  "equivalent": "542cc3fd61d183e6d3981fb6e15cd25cd7845ffb9c48eedbca12b4cd4a3445a0",
-  "reason": "Review exposes the existing payload digest for its display cache; Look execution and holds are unchanged."
+  "equivalent": "1e188a1472237633552ff5947dbc8a9190a7fd27eb788c1822d01e7a38b3e366",
+  "reason": "Review capacity reads every saved header in one transaction and indexes project photos once for freshness; per-photo answers, refusals and Look execution are unchanged."
 }

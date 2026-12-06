@@ -39,7 +39,7 @@ import type {
   AutomationJobPlannerProvenance,
   AutomationJobRecord,
 } from './types';
-import { AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE } from '@/lib/automation/recipe/executionGate';
+import { AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE, type AutomationExecutionAlreadyExclusive } from '@/lib/automation/recipe/executionGate';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Coordinator Contracts           — Options, run results, and lease constants define what a runner may be handed.
@@ -331,11 +331,19 @@ export class AutomationJobCoordinator {
     }
   }
 
-  async runNext(): Promise<AutomationCoordinatorRunResult> {
+  /**
+   * Pass `AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE` only from inside
+   * `automationExecutionGate.runExclusive`: it tells recovery that no other
+   * owner can hold a live runner, so another owner's running job is
+   * interrupted at once (`recoverStaleRunning({ exclusiveOwnerId })`).
+   */
+  async runNext(exclusive?: AutomationExecutionAlreadyExclusive): Promise<AutomationCoordinatorRunResult> {
     if (this.running) return { status: 'blocked' };
     this.running = true;
     try {
-      await this.options.database.recoverStaleRunning();
+      if (exclusive === AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE)
+        await this.options.database.recoverStaleRunning({ exclusiveOwnerId: this.options.ownerId });
+      else await this.options.database.recoverStaleRunning();
       // The provider holds automationExecutionGate.runExclusive around the
       // entire runNext call. Keep cleanup in that same lock window: otherwise
       // a second tab could prune receipts while this worker is recovering,

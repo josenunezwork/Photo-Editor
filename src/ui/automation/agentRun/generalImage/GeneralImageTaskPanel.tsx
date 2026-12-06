@@ -357,7 +357,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   const imageService = state.worker?.imageService ?? null;
   const startedImageChoice = state.view?.taskId ? startedWith.current?.allowImageServices : undefined;
   const allowImageServices = imageService !== null && !localFrameCapture && !autoStartLocalUpscale
-    && (typeof startedImageChoice === 'boolean' ? startedImageChoice : (imageServiceChoice ?? (!sourceSeed && defaultImageServices)));
+    && (typeof startedImageChoice === 'boolean' ? startedImageChoice : (imageServiceChoice ?? defaultImageServices));
   const maxCostMicros = allowImageServices ? imageAllowanceLimit : 0;
   const editorDocument = useEditorStore(state => state.document);
   const activeSelection = useEditorStore(store => store.document?.selection ?? null);

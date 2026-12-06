@@ -1,9 +1,9 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ImageRow } from './report';
 import type { MethodRunRow } from './methodRun';
-import { combineReleaseReport, heldReleaseSources, parseReleaseArgs, runCatalogueRelease } from './release';
+import { combineReleaseReport, heldReleaseSources, parseReleaseArgs, planCatalogueRelease, releaseWorkers, runCatalogueRelease } from './release';
 
 const roots: string[] = [];
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
@@ -87,7 +87,7 @@ describe('catalogue release orchestration', () => {
     expect(first.exitCode).toBe(0);
     expect(prepare).toHaveBeenCalledTimes(1);
     expect(prepare.mock.calls[0]).toBeDefined();
-    expect(runMethod).toHaveBeenCalledWith(expect.objectContaining({ sources: ['b.jpg'], input: options.input, resume: true, catalogueRelease: true, jobs: 1 }));
+    expect(runMethod).toHaveBeenCalledWith(expect.objectContaining({ sources: ['b.jpg'], input: options.input, resume: true, catalogueRelease: true, jobs: expect.any(Number) }));
     expect(JSON.parse(await readFile(join(options.out, 'prepare-held-sources.json'), 'utf8'))).toEqual(['b.jpg']);
     const second = await runCatalogueRelease(options, { prepare, method: runMethod });
     expect(second).toEqual(first);
@@ -141,5 +141,45 @@ describe('catalogue release orchestration', () => {
     await expect(runCatalogueRelease({ ...options, out: join(options.input, 'out') }, { prepare, method: runMethod })).rejects.toThrow('separate');
     await expect(runCatalogueRelease({ ...options, input: resolve('tests/fixtures/photos/smb') }, { prepare, method: runMethod })).rejects.toThrow('fixture');
     expect(prepare).not.toHaveBeenCalled();
+  });
+  it('passes explicit concurrency and jobs to the stages and keeps them out of the saved run', async () => {
+    const options = await fixture();
+    const prepare = vi.fn(async () => [prepared('a.jpg', 'prepared'), prepared('b.jpg', 'held')]);
+    const runMethod = vi.fn(async () => [method('b.jpg', 'written')]);
+    const first = await runCatalogueRelease({ ...options, jobs: 4, concurrency: 3 }, { prepare, method: runMethod });
+    expect(prepare).toHaveBeenLastCalledWith(expect.objectContaining({ concurrency: 3 }));
+    expect(runMethod).toHaveBeenLastCalledWith(expect.objectContaining({ jobs: 4 }));
+    expect(await readFile(join(options.out, 'release-run.json'), 'utf8')).not.toMatch(/jobs|concurrency/u);
+    const resumed = await runCatalogueRelease({ ...options, jobs: 2, concurrency: 1 }, { prepare, method: runMethod });
+    expect(runMethod).toHaveBeenLastCalledWith(expect.objectContaining({ jobs: 2 }));
+    expect(resumed).toEqual(first);
+  });
+  it('derives defaults of at least one and at most eight, and refuses out-of-range numbers', async () => {
+    const { concurrency, jobs } = await releaseWorkers({});
+    for (const n of [concurrency, jobs]) { expect(n).toBeGreaterThanOrEqual(1); expect(n).toBeLessThanOrEqual(8); }
+    await expect(releaseWorkers({ jobs: 0 })).rejects.toThrow('--jobs');
+    await expect(releaseWorkers({ concurrency: 9 })).rejects.toThrow('--concurrency');
+    expect(parseReleaseArgs(['--in', 'a', '--out', 'b', '--jobs', '4', '--concurrency', '3', '--dry-run']))
+      .toMatchObject({ jobs: 4, concurrency: 3, dryRun: true });
+    expect(() => parseReleaseArgs(['--in', 'a', '--out', 'b', '--jobs', '0'])).toThrow();
+    expect(() => parseReleaseArgs(['--in', 'a', '--out', 'b', '--jobs', 'x'])).toThrow();
+  });
+  it('dry run validates and plans without creating the output folder or calling a stage', async () => {
+    const options = await fixture();
+    const plan = await planCatalogueRelease({ ...options, jobs: 4, concurrency: 3, dryRun: true });
+    expect(plan).toMatchObject({ dryRun: true, count: 2, jobs: 4, concurrency: 3, resumesExistingRun: false });
+    await expect(readdir(options.out)).rejects.toThrow();
+    await mkdir(options.out);
+    await planCatalogueRelease({ ...options, dryRun: true });
+    expect(await readdir(options.out)).toEqual([]);
+    await expect(planCatalogueRelease({ ...options, out: join(options.input, 'out'), dryRun: true })).rejects.toThrow('separate');
+  });
+  it('produces an identical report at concurrency 1 and 4', async () => {
+    const run = async (n: number) => {
+      const options = await fixture();
+      return runCatalogueRelease({ ...options, concurrency: n, jobs: n }, { prepare: async () => [prepared('a.jpg', 'prepared'), prepared('b.jpg', 'held')],
+        method: async () => [method('b.jpg', 'written')] });
+    };
+    expect(await run(4)).toEqual(await run(1));
   });
 });

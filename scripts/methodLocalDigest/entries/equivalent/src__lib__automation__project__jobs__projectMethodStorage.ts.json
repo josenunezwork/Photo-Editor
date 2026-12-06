@@ -1,5 +1,6 @@
 {
   "file": "src/lib/automation/project/jobs/projectMethodStorage.ts",
   "qualified": "4a7f220ebe8a9716b3db294843aa2883198dc042cb14bcf5618037d352d9bb9d",
-  "equivalent": "7bce3981cfba8b98a35481b450449d4cc6ac001f4a6c3324c9f1ca9f474d31bf"
+  "equivalent": "494ccbc7e9cb2737a62a0fc1159ef913f83831c88ae06208bb7c6273a28ffcf3",
+  "reason": "Prepared-result rows are stored compressed (compact-v1) and decoded before validation; decoded records, payload digests and saved-Look output are unchanged."
 }

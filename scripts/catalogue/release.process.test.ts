@@ -13,6 +13,9 @@ it('advertises the release command and exits one for invalid arguments', async (
   const help = await cli(['--help']);
   expect(help.code, help.stderr).toBe(0);
   expect(help.stdout).toContain('catalogue:release');
+  const late = await cli(['--in', 'unused', '--out', 'unused', '--help']);
+  expect(late.code, late.stderr).toBe(0);
+  expect(late.stdout).toContain('--dry-run');
   const invalid = await cli(['--in', 'unused', '--out', 'unused', '--paid']);
   expect(invalid.code).toBe(1);
   expect(invalid.stderr).toContain('Unknown, repeated or missing argument');

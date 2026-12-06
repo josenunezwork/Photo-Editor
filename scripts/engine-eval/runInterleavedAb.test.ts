@@ -263,7 +263,8 @@ test('overlaps pass judging only with a codex-cli planner, starts pass 1 while p
     '--image', 'A=img-a', '--image', 'B=img-b', '--sam-python', '/bin/true', '--sam-checkpoint', '/tmp/sam.pt', '--sam-code-root', '/tmp/sam',
   ];
   expect(parseAbOptions(live).judgeDuringEngine).toBe(false);
-  expect(parseAbOptions([...live, '--judge-during-engine']).judgeDuringEngine).toBe(true);
+  expect(parseAbOptions([...live, '--planner-provider', 'codex-cli', '--judge-during-engine']).judgeDuringEngine).toBe(true);
+  expect(() => parseAbOptions([...live, '--judge-during-engine'])).toThrow('agy-cli');
   expect(() => parseAbOptions([...live, '--planner-provider', 'agy-cli', '--judge-during-engine'])).toThrow('agy-cli');
 
   const root = await directory();
@@ -702,15 +703,15 @@ test('accepts --budget-micros 0 in live mode, omits --stop-on-provider-refusal b
   expect(() => signalDetachedGroup({ pid: 42, exitCode: null, signalCode: null }, 'SIGTERM', () => { throw eperm; })).toThrow('kill EPERM');
 });
 
-test('defaults live A/B planner and critic to codex-cli, supports agy-cli override, and prints the planner in report.md', async () => {
+test('defaults live A/B planner and critic to agy-cli Gemini 4 Hydrogen low, supports codex-cli override, and prints the planner in report.md', async () => {
   const base = [
     '--arm', 'A=HEAD', '--arm', 'B=HEAD', '--passes', '1', '--live', '--census-dev',
     '--out', '.tmp/live-planner', '--budget-micros', '0',
     '--image', 'A=img-a', '--image', 'B=img-b',
     '--sam-python', '/bin/true', '--sam-checkpoint', '/tmp/sam.pt', '--sam-code-root', '/tmp/sam',
   ];
-  expect(parseAbOptions(base).planner).toEqual({ provider: 'codex-cli', model: 'gpt-6.2-sol' });
-  expect(parseAbOptions([...base, '--planner-provider', 'agy-cli']).planner).toEqual({ provider: 'agy-cli', model: 'gemini-4-neon-low' });
+  expect(parseAbOptions(base).planner).toEqual({ provider: 'agy-cli', model: 'gemini-4-hydrogen-low' });
+  expect(parseAbOptions([...base, '--planner-provider', 'codex-cli']).planner).toEqual({ provider: 'codex-cli', model: 'gpt-6.2-sol' });
   expect(() => parseAbOptions([...base, '--planner-provider', 'openai'])).toThrow('Invalid --planner-provider');
 
   const rendered = formatAbReport({

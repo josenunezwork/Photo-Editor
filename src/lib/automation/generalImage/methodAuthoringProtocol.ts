@@ -1,9 +1,13 @@
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
-import { PROJECT_METHOD_AUTHORING } from './methodAuthoringLimits';
+import { isProjectMethodAuthoringRecipient, PROJECT_METHOD_AUTHORING, type ProjectMethodAuthoringRecipient } from './methodAuthoringLimits';
 import { parseStoredGeneralImageMethodDefinition } from './methodProtocol';
 import type { GeneralImageMethodDefinition } from './methodTypes';
 
-export { PROJECT_METHOD_AUTHORING } from './methodAuthoringLimits';
+export {
+  isProjectMethodAuthoringRecipient, isSubscriptionMethodAuthoringRecipient, PROJECT_METHOD_AUTHORING, PROJECT_METHOD_AUTHORING_RECIPIENT_NAMES,
+  PROJECT_METHOD_AUTHORING_RECIPIENTS, PROJECT_METHOD_AUTHORING_SUBSCRIPTION_RESERVE_MICROS, projectMethodAuthoringReserveMicros,
+  type ProjectMethodAuthoringRecipient,
+} from './methodAuthoringLimits';
 
 export interface ProjectMethodAuthoringPreview {
   readonly id: string;
@@ -18,7 +22,8 @@ export interface ProjectMethodAuthoringRequest {
   readonly runId: string;
   readonly request: string;
   readonly samples: readonly ProjectMethodAuthoringPreview[];
-  readonly recipient: typeof PROJECT_METHOD_AUTHORING.recipient;
+  /** The recipient the person saw named when they confirmed. The worker refuses any other configured author. */
+  readonly recipient: ProjectMethodAuthoringRecipient;
   readonly capMicros: number;
   readonly confirmed: true;
 }
@@ -41,7 +46,7 @@ export function isProjectMethodAuthoringRunId(value: unknown): value is string {
 
 export function parseProjectMethodAuthoringRequest(raw: unknown): ProjectMethodAuthoringRequest | null {
   const record = readExactDataRecord(raw, { required: ['version', 'runId', 'request', 'samples', 'recipient', 'capMicros', 'confirmed'] });
-  if (!record || record.version !== PROJECT_METHOD_AUTHORING.version || record.confirmed !== true || record.recipient !== PROJECT_METHOD_AUTHORING.recipient
+  if (!record || record.version !== PROJECT_METHOD_AUTHORING.version || record.confirmed !== true || !isProjectMethodAuthoringRecipient(record.recipient)
     || !isProjectMethodAuthoringRunId(record.runId)
     || typeof record.request !== 'string' || !record.request.trim() || record.request.length > 500
     || !boundedInteger(record.capMicros, 1, PROJECT_METHOD_AUTHORING.capMicros)
@@ -56,6 +61,16 @@ export function parseProjectMethodAuthoringRequest(raw: unknown): ProjectMethodA
     samples.push({ id: sample.id, role: sample.role, width: sample.width, height: sample.height, dataUrl: sample.dataUrl });
   }
   return { version: record.version, confirmed: true, runId: record.runId, request: record.request, samples, recipient: record.recipient, capMicros: record.capMicros };
+}
+
+export interface ProjectMethodAuthoringStatus { readonly ready: boolean; readonly recipient: ProjectMethodAuthoringRecipient }
+
+/** A status without `recipient` is the OpenAI author, as every worker reported before other recipients existed. */
+export function parseProjectMethodAuthoringStatus(raw: unknown): ProjectMethodAuthoringStatus | null {
+  const record = readExactDataRecord(raw, { required: ['version', 'ready'], optional: ['recipient'] });
+  if (!record || record.version !== PROJECT_METHOD_AUTHORING.version || typeof record.ready !== 'boolean') return null;
+  if (record.recipient === undefined) return { ready: record.ready, recipient: PROJECT_METHOD_AUTHORING.recipient };
+  return isProjectMethodAuthoringRecipient(record.recipient) ? { ready: record.ready, recipient: record.recipient } : null;
 }
 
 export function parseProjectMethodAuthoringProgress(raw: unknown): number | null {

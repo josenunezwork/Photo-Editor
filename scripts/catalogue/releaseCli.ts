@@ -1,15 +1,20 @@
-import { parseReleaseArgs, RELEASE_USAGE, runCatalogueRelease } from './release';
-import { message } from './storage';
+import { RELEASE_USAGE } from './releaseUsage';
 
-try {
-  const args = process.argv.slice(2).filter(arg => arg !== '--');
-  if (args.length === 1 && args[0] === '--help') console.log(RELEASE_USAGE);
-  else {
-    const result = await runCatalogueRelease(parseReleaseArgs(args));
-    console.log(JSON.stringify(result));
-    process.exitCode = result.exitCode;
+const args = process.argv.slice(2).filter(arg => arg !== '--');
+if (args.includes('--help')) console.log(RELEASE_USAGE);
+else {
+  const { parseReleaseArgs, planCatalogueRelease, runCatalogueRelease } = await import('./release');
+  const { message } = await import('./storage');
+  try {
+    const options = parseReleaseArgs(args);
+    if (options.dryRun) console.log(JSON.stringify(await planCatalogueRelease(options)));
+    else {
+      const result = await runCatalogueRelease(options);
+      console.log(JSON.stringify(result));
+      process.exitCode = result.exitCode;
+    }
+  } catch (error) {
+    console.error('Catalogue release refused: ' + message(error));
+    process.exitCode = 1;
   }
-} catch (error) {
-  console.error('Catalogue release refused: ' + message(error));
-  process.exitCode = 1;
 }

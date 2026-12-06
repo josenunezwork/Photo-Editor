@@ -350,6 +350,25 @@ describe('project method authoring transport', () => {
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
 
+  it('reads the recipient the engine reports, and OpenAI from an engine that names none', async () => {
+    vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+    const version = PROJECT_METHOD_AUTHORING.version;
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ version, ready: true, recipient: 'agy-cli' }))
+      .mockResolvedValueOnce(Response.json({ version, ready: true }))
+      .mockResolvedValueOnce(Response.json({ version, ready: false }))
+      .mockResolvedValueOnce(Response.json({ version, ready: true, recipient: 'gemini' }))
+      .mockResolvedValueOnce(Response.json({ version, ready: true, recipient: 'agy-cli' }));
+    vi.stubGlobal('fetch', fetcher);
+    const client = createProjectMethodAuthoringClient(uri);
+    const signal = new AbortController().signal;
+    expect(await client.status(signal)).toEqual({ ready: true, recipient: 'agy-cli' });
+    expect(await client.status(signal)).toEqual({ ready: true, recipient: 'openai' });
+    expect(await client.status(signal)).toBeNull();
+    expect(await client.status(signal)).toBeNull();
+    expect(await client.ready(signal)).toBe(true);
+  });
+
   it('refuses absent confirmation and does not retry authoring POSTs on a busy response', async () => {
     vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
     const fetcher = vi.fn(async () => Response.json({ code: 'busy' }, { status: 429 }));

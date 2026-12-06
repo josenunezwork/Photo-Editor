@@ -106,6 +106,26 @@ export interface IngestDeps {
   readProjectDocuments?: (projectId: string) => Promise<readonly LibraryDocumentRef[] | null>;
   /** Free space for the storage-full sentence; defaults to the browser's own estimate. */
   estimateStorage?: () => Promise<{ quota?: number; usage?: number } | undefined>;
+  /** Makes one single-lane decode session; defaults to the image decode worker client. One per pool lane. */
+  createDecodeSession?: () => { decode: ImageWorkerDecoder; dispose: () => void };
+  /** How many photos are read at once; defaults to {@link ingestReadConcurrency}. */
+  readConcurrency?: number;
+}
+
+/**
+ * Photos read, decoded and measured at once. A decode session is single-lane, so each lane owns one:
+ * 2-4 by core count, and 1 on a low-memory device where parallel full-size decodes risk the tab.
+ */
+export function ingestReadConcurrency(): number {
+  const nav = typeof navigator === 'undefined'
+    ? undefined
+    : navigator as { hardwareConcurrency?: number; deviceMemory?: number };
+  const memory = nav?.deviceMemory;
+  if (typeof memory === 'number' && memory <= 2) return 1;
+  const cores = nav?.hardwareConcurrency;
+  const byCores = typeof cores === 'number' && Number.isFinite(cores) ? Math.floor(cores / 2) : 2;
+  const cap = typeof memory === 'number' && memory <= 4 ? 2 : 4;
+  return Math.max(2, Math.min(cap, byCores));
 }
 
 /** Photos written per project-row write during an import. */
@@ -606,7 +626,56 @@ export async function ingestFilesToProject(
     }
   };
 
-  const decoder = createImageDecodeSession();
+  // Photos are read by a small pool of lanes, each with its own single-lane decode session, but are
+  // consumed strictly in input order so rows, progress and write batches match the serial path.
+  const makeSession = deps.createDecodeSession ?? createImageDecodeSession;
+  const poolSize = Math.max(1, Math.min(Math.floor(deps.readConcurrency ?? ingestReadConcurrency()), total));
+  const sessions = Array.from({ length: total === 0 ? 0 : poolSize }, () => makeSession());
+  type Settled = { outcome: IngestOutcome } | { error: unknown } | { halted: true };
+  const slots = sources.map(() => {
+    let settle!: (value: Settled) => void;
+    const promise = new Promise<Settled>((resolve) => { settle = resolve; });
+    return { promise, settle, value: undefined as Settled | undefined };
+  });
+  const settleSlot = (index: number, value: Settled) => {
+    const slot = slots[index]!;
+    if (slot.value) return;
+    slot.value = value;
+    slot.settle(value);
+  };
+  let nextIndex = 0;
+  let halt = false;
+  // Reads run at most `poolSize - 1` files ahead of the file being written up, so one lane is exactly
+  // the serial path and a stopped batch over-reads by less than a pool.
+  let processed = 0;
+  let wake: (() => void) | undefined;
+  const advance = (count: number) => {
+    processed = count;
+    wake?.();
+  };
+  const lanes = sessions.map(async (session) => {
+    while (!halt && !opts.signal?.aborted) {
+      const index = nextIndex;
+      if (index >= total) return;
+      if (index >= processed + poolSize) {
+        await new Promise<void>((resolve) => {
+          const previous = wake;
+          wake = () => { previous?.(); resolve(); };
+        });
+        continue;
+      }
+      nextIndex += 1;
+      try {
+        settleSlot(index, { outcome: await ingestOne(sources[index]!, existingIndex, readCurrentDocuments, session.decode) });
+      } catch (error) {
+        settleSlot(index, { error });
+      }
+    }
+  });
+  const lanesDone = Promise.all(lanes).then(() => {
+    for (let index = 0; index < total; index += 1) settleSlot(index, { halted: true });
+  });
+  let consumed = 0;
   try {
     for (const source of sources) {
       // The file boundary is the only safe exit: a decode/persist already in
@@ -616,9 +685,23 @@ export async function ingestFilesToProject(
         break;
       }
 
-      try {
-        const outcome = await ingestOne(source, existingIndex, readCurrentDocuments, decoder.decode);
+      const settled = await slots[consumed]!.promise;
+      consumed += 1;
+      if ('halted' in settled) {
+        stopped = true;
+        break;
+      }
 
+      if ('error' in settled) {
+        const full = await storageFullSentence(settled.error, deps, source.file.size);
+        if (full) {
+          storageFull = full;
+          skipped.push({ name: source.file.name, reason: full });
+        } else {
+          skipped.push({ name: source.file.name, reason: classifyError(settled.error) });
+        }
+      } else {
+        const outcome = settled.outcome;
         if (typeof outcome === 'string') {
           skipped.push({ name: source.file.name, reason: outcome });
         } else if ('alreadyInProject' in outcome) {
@@ -626,20 +709,29 @@ export async function ingestFilesToProject(
         } else {
           pending.push({ name: source.file.name, ...outcome });
         }
-      } catch (error) {
-        const full = await storageFullSentence(error, deps, source.file.size);
-        if (full) {
-          storageFull = full;
-          skipped.push({ name: source.file.name, reason: full });
-        } else {
-          skipped.push({ name: source.file.name, reason: classifyError(error) });
-        }
       }
 
       if (!storageFull && pending.length >= INGEST_WRITE_BATCH) await flush();
       done += 1;
+      advance(consumed);
       opts.onProgress?.(done, total);
       if (storageFull) break;
+    }
+
+    // Lanes stop claiming files; reads in flight finish, and any snapshot read ahead of the
+    // consumer that will never get a ref is reclaimed now.
+    halt = true;
+    wake?.();
+    await lanesDone;
+    for (let index = consumed; index < total; index += 1) {
+      const value = slots[index]!.value;
+      if (value && 'outcome' in value && typeof value.outcome !== 'string' && 'receipt' in value.outcome && value.outcome.receipt) {
+        try {
+          await discardFreshProjectDocumentSnapshotV1(value.outcome.receipt);
+        } catch {
+          // Tile maintenance reclaims an unreferenced snapshot after its grace period.
+        }
+      }
     }
 
     // Photos already read are written whether the batch finished, was stopped, or
@@ -655,7 +747,9 @@ export async function ingestFilesToProject(
       ...(storageFull ? { storageFull } : {}),
     };
   } finally {
-    decoder.dispose();
+    halt = true;
+    wake?.();
+    for (const session of sessions) session.dispose();
   }
 }
 
@@ -785,7 +879,7 @@ async function ingestOne(
 
   return source.handle
     ? ingestAsHandle(source, source.handle, kind, decodeWorker, sourceByteHash, predecodedMeta)
-    : ingestAsSnapshot(source, kind, sourceByteHash);
+    : ingestAsSnapshot(source, kind, sourceByteHash, decodeWorker);
 }
 
 /**
@@ -832,9 +926,10 @@ async function ingestAsSnapshot(
   source: IngestSource,
   kind: IngestKind,
   sourceByteHash?: string,
+  decodeWorker?: ImageWorkerDecoder,
 ): Promise<IngestOutcome> {
   const { file } = source;
-  const snap = await readSnapshot(file, kind);
+  const snap = await readSnapshot(file, kind, decodeWorker);
 
   if (!snap.composite) {
     return 'no composite preview';
@@ -1044,12 +1139,12 @@ interface SnapshotDecode {
   readMaskPixels: (layer: Layer) => PixelBuffer | null;
 }
 
-async function readSnapshot(file: File, kind: IngestKind): Promise<SnapshotDecode> {
+async function readSnapshot(file: File, kind: IngestKind, decodeWorker?: ImageWorkerDecoder): Promise<SnapshotDecode> {
   const title = baseName(file.name);
 
   switch (kind) {
     case 'raster':
-      return readRasterSnapshot(file, title);
+      return readRasterSnapshot(file, title, decodeWorker);
     case 'photoshop':
       return readPhotoshopSnapshot(file, title);
     case 'gimpshop':
@@ -1059,8 +1154,8 @@ async function readSnapshot(file: File, kind: IngestKind): Promise<SnapshotDecod
   }
 }
 
-async function readRasterSnapshot(file: File, title: string): Promise<SnapshotDecode> {
-  const opened = await (await import('@/lib/image/open')).openImageFile(file);
+async function readRasterSnapshot(file: File, title: string, decodeWorker?: ImageWorkerDecoder): Promise<SnapshotDecode> {
+  const opened = await (await import('@/lib/image/open')).openImageFile(file, decodeWorker ? { decodeWorker } : {});
   const composite = opened.pixels ?? canvasToPixelBuffer(opened.bitmap, opened.width, opened.height);
   const layer = createRasterLayer({ name: title, width: opened.width, height: opened.height });
   const document = createDocument({ name: title, width: opened.width, height: opened.height, layers: [layer], activeLayerId: layer.id });

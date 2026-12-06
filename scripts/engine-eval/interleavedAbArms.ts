@@ -10,6 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { isDeepStrictEqual } from 'node:util';
 import { isRecord } from '@/lib/guards';
+import { AGY_CLI_DEFAULT_MODEL } from '../generalImageWorker/agyCliProtocol';
 import { GENERAL_IMAGE_HOST_PYTHON_HEADER } from '../generalImageWorker/pythonPreludes';
 import { assertEvalHostPythonIdentity } from './hostPythonIdentity';
 import type { probeArmPrograms, sealAbInputs } from './interleavedAbWorkerEntry';
@@ -27,10 +28,10 @@ const DEFAULT_SOCKET = join(homedir(), '.colima/gimpshop-image-agent/docker.sock
 export const AB_ORIGIN = 'http://127.0.0.1:5173';
 export const AB_IMAGE_HOLD = 500_000;
 export type AbPlannerProvider = 'codex-cli' | 'agy-cli';
-export const AB_DEFAULT_PLANNER_PROVIDER: AbPlannerProvider = 'codex-cli';
+export const AB_DEFAULT_PLANNER_PROVIDER: AbPlannerProvider = 'agy-cli';
 export const AB_PLANNER_MODELS: Readonly<Record<AbPlannerProvider, string>> = Object.freeze({
   'codex-cli': 'gpt-6.2-sol',
-  'agy-cli': 'gemini-4-neon-low',
+  'agy-cli': AGY_CLI_DEFAULT_MODEL,
 });
 export const AB_PLANNER = AB_PLANNER_MODELS[AB_DEFAULT_PLANNER_PROVIDER];
 

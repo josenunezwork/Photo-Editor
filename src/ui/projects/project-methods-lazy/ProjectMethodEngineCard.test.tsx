@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { LibraryProject } from '@/lib/library/types';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
-import { PROJECT_METHOD_AUTHORING, type ProjectMethodAuthoringRequest } from '@/lib/automation/generalImage/methodAuthoringProtocol';
+import { PROJECT_METHOD_AUTHORING, type ProjectMethodAuthoringRecipient, type ProjectMethodAuthoringRequest } from '@/lib/automation/generalImage/methodAuthoringProtocol';
 import { ENGINE_CONNECTION_COPY as ENGINE, ENGINE_CONNECTION_STATES } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { GeneralImageWorkerHttpError } from '@/lib/automation/generalImage/errors';
@@ -17,6 +17,7 @@ import { ProjectMethodsDialog } from './ProjectMethodsDialog';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from './projectMethodHandBuilt';
 import type { ProjectMethodPreview } from './projectMethodAuthoringPreviews';
 import type { ProjectSampleTrial } from './projectMethodFlow';
+import { projectMethodEngineRecipientCopy } from './projectMethodEngineRecipientCopy';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 
 const mocks = vi.hoisted(() => ({ author: vi.fn(), ready: vi.fn(), prepare: vi.fn(), receipt: vi.fn(), discover: vi.fn(), connect: vi.fn(), readSaved: vi.fn(), trySamples: vi.fn() }));
@@ -27,7 +28,9 @@ vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({
 } }));
 vi.mock('@/ui/automation/agentRun/generalImage/generalImageSessionSetup', () => ({ generalImageSessionSetup: { get: () => ({ pairingAddress: 'loopback-address', maxModelCostMicros: sessionCap }), getOffer: () => null,
   subscribe: (listener: () => void) => { setupListeners.add(listener); return () => setupListeners.delete(listener); }, } }));
-vi.mock('@/lib/automation/generalImage/client', () => ({ createProjectMethodAuthoringClient: () => ({ author: mocks.author, ready: mocks.ready, receipt: mocks.receipt }) }));
+// The card reads one status; these tests steer its two parts separately.
+vi.mock('@/lib/automation/generalImage/client', () => ({ createProjectMethodAuthoringClient: () => ({ author: mocks.author, ready: mocks.ready, receipt: mocks.receipt,
+  status: async (signal: AbortSignal) => await mocks.ready(signal) ? { ready: true, recipient: engineRecipient } : null }) }));
 vi.mock('./projectMethodAuthoringPreviews', async importOriginal => ({
   ...await importOriginal<typeof import('./projectMethodAuthoringPreviews')>(), prepareProjectMethodPreviews: mocks.prepare,
 }));
@@ -48,6 +51,7 @@ const connectionListeners = new Set<() => void>();
 const request = 'Centre each product';
 const defaultCap = PROJECT_METHOD_AUTHORING.capMicros;
 let sessionCap: number | undefined;
+let engineRecipient: ProjectMethodAuthoringRecipient = 'openai';
 const setupListeners = new Set<() => void>();
 
 function Receipt({ run }: { readonly run: LastProjectMethodRun }) {
@@ -67,6 +71,7 @@ function EngineCard(props: Omit<ProjectMethodEngineCardProps, 'engine' | 'lastRu
 beforeEach(() => {
   connection = { phase: 'connected', worker: candidateFixtureStatus };
   sessionCap = undefined;
+  engineRecipient = 'openai';
   mocks.discover.mockResolvedValue(undefined);
   mocks.connect.mockResolvedValue(undefined);
   mocks.receipt.mockResolvedValue(null);
@@ -616,3 +621,73 @@ it('restores a finished uncertain charge on reopen and dismisses only the tab’
   expect(mocks.receipt).toHaveBeenCalledOnce();
   expect(mocks.author).not.toHaveBeenCalled();
 });
+
+it.each([['agy-cli', 'Google via Antigravity'], ['codex-cli', 'OpenAI via Codex']] as const)('names %s as the recipient before sharing and sends the request confirmed for it', async (recipient, name) => {
+  engineRecipient = recipient;
+  // A signed-in CLI is not metered, so a spending limit below the OpenAI step price still allows it.
+  sessionCap = 100_000;
+  const copy = projectMethodEngineRecipientCopy(recipient);
+  const onAuthored = vi.fn();
+  render(<EngineCard onAuthored={onAuthored} onBusy={vi.fn()} project={project} readSource={vi.fn()} request={request} samples={ids} />);
+  const review = await screen.findByRole('button', { name: COPY.engineReviewShare });
+  const terms = copy.sends(ids.length, PROJECT_METHOD_AUTHORING.previewEdge);
+  expect(terms).toContain(`with ${name}.`);
+  expect(terms).toContain(`up to ${PROJECT_METHOD_AUTHORING.previewEdge} px`);
+  expect(terms).toContain('Originals and other photos stay on this device');
+  expect(screen.getAllByText(terms)).toHaveLength(1);
+  expect(screen.queryByText(COPY.engineSends(ids.length, PROJECT_METHOD_AUTHORING.previewEdge))).toBeNull();
+  expect(screen.getByText(copy.cap(sessionCap))).toBeTruthy();
+  expect(copy.cap(sessionCap)).toContain(name);
+  expect(copy.cap(sessionCap)).not.toContain('$');
+  expect(screen.queryByText(COPY.engineNoBudget)).toBeNull();
+  fireEvent.click(review);
+  await screen.findAllByRole('img');
+  expect(mocks.author).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: COPY.engineConfirm }));
+  await waitFor(() => expect(onAuthored).toHaveBeenCalledOnce());
+  expect(mocks.author.mock.calls[0]?.[0]).toEqual({ version: PROJECT_METHOD_AUTHORING.version, runId: expect.any(String), request,
+    samples: previews.map(preview => preview.copy), recipient, confirmed: true, capMicros: 100_000 });
+  expect(readLastProjectMethodRun(project.id)).toMatchObject({ recipient, finished: true });
+});
+
+it('reports a refusal from a signed-in CLI engine in that recipient’s name', async () => {
+  engineRecipient = 'agy-cli';
+  mocks.author.mockResolvedValue({ status: 'provider-failed', spend: { calls: 0, actualMicros: 0, unsettledMicros: 0 } });
+  render(<EngineCard onAuthored={vi.fn()} onBusy={vi.fn()} project={project} readSource={vi.fn()} request={request} samples={ids} />);
+  fireEvent.click(await screen.findByRole('button', { name: COPY.engineReviewShare }));
+  fireEvent.click(await screen.findByRole('button', { name: COPY.engineConfirm }));
+  const refusal = projectMethodEngineRecipientCopy('agy-cli').refusal['provider-failed'];
+  expect(refusal).toContain('Google via Antigravity');
+  expect(await screen.findByText(refusal)).toBeTruthy();
+  expect(screen.queryByText(COPY.engineRefusal['provider-failed'])).toBeNull();
+});
+
+it('describes an interrupted signed-in CLI run without an OpenAI charge and keeps its recipient through recovery', async () => {
+  const runId = '00000001-0000-4000-8000-000000000000';
+  rememberProjectMethodRun(project.id, { runId, calls: 1, spend: null, recipient: 'agy-cli' });
+  expect(readLastProjectMethodRun(project.id)).toEqual({ runId, calls: 1, spend: null, recipient: 'agy-cli' });
+  mocks.receipt.mockResolvedValue(null);
+  const copy = projectMethodEngineRecipientCopy('agy-cli');
+  render(<Receipt run={readLastProjectMethodRun(project.id)!} />);
+  expect(await screen.findByText(copy.interruptedCharge(1, 0))).toBeTruthy();
+  expect(copy.interruptedCharge(1, 0)).toContain('Google via Antigravity');
+  expect(screen.queryByText(COPY.engineInterruptedCharge(1, 500_000))).toBeNull();
+});
+
+it('reads a saved run without a recipient, or with an unknown one, as an OpenAI run', () => {
+  const runId = '00000001-0000-4000-8000-000000000000';
+  sessionStorage.setItem(`gimpshop.projectMethodAuthoring.v1:${project.id}`, JSON.stringify({ runId, calls: 1, spend: null }));
+  expect(readLastProjectMethodRun(project.id)).toEqual({ runId, calls: 1, spend: null });
+  sessionStorage.setItem(`gimpshop.projectMethodAuthoring.v1:${project.id}`, JSON.stringify({ runId, calls: 1, spend: null, recipient: 'gemini' }));
+  expect(readLastProjectMethodRun(project.id)).toEqual({ runId, calls: 1, spend: null });
+});
+
+it('keeps every OpenAI sentence unchanged', () => {
+  const copy = projectMethodEngineRecipientCopy('openai');
+  expect(copy.sends(3, 1024)).toBe(COPY.engineSends(3, 1024));
+  expect(copy.cap(900_000)).toBe(COPY.engineCap(900_000));
+  expect([copy.capHelp, copy.noBudget, copy.stopped, copy.preflightRefused, copy.noPaidCalls, copy.chargeUnconfirmed, copy.recovering])
+    .toEqual([COPY.engineCapHelp, COPY.engineNoBudget, COPY.engineStopped, COPY.enginePreflightRefused, COPY.engineNoPaidCalls, COPY.engineChargeUnconfirmed, COPY.engineRecovering]);
+  expect(copy.refusal).toBe(COPY.engineRefusal);
+});
+

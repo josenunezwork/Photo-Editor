@@ -155,7 +155,7 @@ it('rejects a worker that silently lowers the requested critic model effort', ()
 
 it('matches agy-cli suffixed --planner-model against per-route resolved family and effort while rejecting wrong family or effort', () => {
   expect(expectedEvalRouteModel('routine', 'agy-cli', 'gemini-4-neon-high', null)).toBe('gemini-4-neon-low');
-  expect(expectedEvalRouteModel('expert-critic', 'agy-cli', 'gemini-4-neon-high', null)).toBe('gemini-4-neon-medium');
+  expect(expectedEvalRouteModel('expert-critic', 'agy-cli', 'gemini-4-neon-high', null)).toBe('gemini-4-neon-low');
   expect(expectedEvalRouteModel('expert-critic', 'agy-cli', 'gemini-4-neon-high', 'agy-cli')).toBe('gemini-4-neon-low');
   expect(expectedEvalRouteModel('routine', 'agy-cli', 'gemini-4-argon-high', null)).toBe('gemini-4-argon-medium');
   expect(expectedEvalRouteModel('routine', 'codex-cli', 'gpt-6.2-sol', null)).toBe('gpt-6.2-sol');
@@ -200,7 +200,16 @@ it('matches agy-cli suffixed --planner-model against per-route resolved family a
 
   // Wrong family or wrong resolved effort is still refused.
   expect(() => requireReadyEvalWorkerRoutes({ ...agyStatus, model: 'gemini-4-carbon-low' }, options, 0)).toThrow('different provider or model route');
-  expect(() => requireExactEvalRoutes(criticCappedStatus, options)).toThrow('Bench route expert-critic');
+  // Expert-critic now defaults to low effort too, so a worker reporting another effort is the mismatch.
+  const expertHighPolicy = createAgyCliRoutingPolicy({
+    routes: {
+      routine: { model: 'gemini-4-neon-high' },
+      repair: { model: 'gemini-4-neon-high' },
+      critic: { model: 'gemini-4-neon-high' },
+      'expert-critic': { model: 'gemini-4-neon-high', effort: 'high' },
+    },
+  });
+  expect(() => requireExactEvalRoutes({ ...agyStatus, modelRouting: expertHighPolicy }, options)).toThrow('Bench route expert-critic');
 });
 
 it('distinguishes long-lived CLI servers and fallback exec from version probes', () => {
@@ -950,6 +959,16 @@ describe('eval runner flags and planner matrix comparison', () => {
     expect(() => parseCliArgs(['--out', '/tmp/x', '--attach', 'pair-uri', '--dry-run'])).toThrow('require a managed engine');
   });
 
+  it('defaults a development run to the agy planner (its Hydrogen low default model) on the installed build', () => {
+    const parsed = parseCliArgs(['--out', '/tmp/eval-default', '--dry-run']);
+    expect(parsed).toMatchObject({ plannerProvider: 'agy-cli', plannerModel: null, criticProvider: null });
+    const engineArgs = buildManagedEngineArgs({
+      port: 48751, dryRun: true, imageCostMicros: parsed.imageCostMicros, plannerProvider: parsed.plannerProvider,
+      plannerModel: parsed.plannerModel, plannerExecutable: null, modelServiceTier: parsed.modelServiceTier,
+    });
+    expect(engineArgs).toEqual(expect.arrayContaining(['--planner-provider', 'agy-cli', '--planner-executable-profile', 'installed']));
+  });
+
   it('parses --planner-provider, --planner-model, --model-service-tier and forwards them to the managed engine', () => {
     const parsed = parseCliArgs([
       '--out', '/tmp/eval-out',
@@ -986,7 +1005,9 @@ describe('eval runner flags and planner matrix comparison', () => {
   });
 
   it('parses matrix config specs and aggregates outcomes, rubric checks, critic-vs-judge agreement, timing, and failure causes', async () => {
-    expect(DEFAULT_MATRIX_CONFIGS).toHaveLength(6);
+    expect(DEFAULT_MATRIX_CONFIGS).toHaveLength(7);
+    expect(DEFAULT_MATRIX_CONFIGS[0]).toMatchObject({ plannerProvider: 'agy-cli', plannerModel: 'gemini-4-hydrogen-low' });
+    expect(DEFAULT_MATRIX_CONFIGS.some(config => config.plannerProvider === 'codex-cli')).toBe(true);
     expect(parseMatrixConfigSpec('agy-cli:gemini-4-carbon-high')).toEqual({
       id: 'agy-cli-gemini-4-carbon-high',
       label: 'agy-cli / gemini-4-carbon-high',

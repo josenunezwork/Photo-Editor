@@ -307,6 +307,16 @@ describe('engine startup check', () => {
     expect(invalid?.fix).toBeTruthy();
   });
 
+  it('checks agy Gemini 4 Hydrogen low as the planner and critic when no planner is given or saved', async () => {
+    const checks = await engineDoctor(['--docker-image', 'toolkit:1'], ports({ defaultAgyExecutable: '/opt/agy' }));
+    const planner = checks.find(check => check.name === 'Planner');
+    expect(planner).toMatchObject({ ok: true });
+    expect(planner?.detail).toContain('agy-cli at /opt/agy. Model: gemini-4-hydrogen-low (routine/low, repair/low, critic/low, expert-critic/low).');
+    expect(checks.some(check => check.name === 'Critic')).toBe(false);
+    // With no saved planner, CLI-only saved settings now apply to the default CLI planner.
+    expect(mergeEngineSettings([], { 'planner-executable-profile': 'installed' })).toEqual(['--planner-executable-profile', 'installed']);
+  });
+
   it('names each missing piece with one thing to do about it', async () => {
     const checks = await engineDoctor(['--planner-provider', 'openai', '--sam31-python', '/s/python'], ports({ exists: async path => path === '/s/python' }));
     expect(checks.map(check => [check.name, check.ok])).toEqual([['Container runtime', false], ['Named helpers', true], ['Object detection', false], ['Planner', false], ['Image service', true]]);
@@ -333,8 +343,8 @@ describe('engine startup check', () => {
     )).find(check => check.name === 'Planner');
     expect(agy).toMatchObject({ ok: true });
     expect(agy?.detail).toContain('agy-cli at /opt/agy.');
-    expect(agy?.detail).toContain('routine=gemini-4-carbon-low/low');
-    expect(agy?.detail).toContain('expert-critic=gemini-4-carbon-medium/medium');
+    // Expert-critic now defaults to low effort, so every route names the same model.
+    expect(agy?.detail).toContain('Model: gemini-4-carbon-low (routine/low, repair/low, critic/low, expert-critic/low).');
     expect(agy?.detail).toContain('Service tier: standard (not configurable for agy-cli).');
     expect(agy?.detail).not.toContain('Service tier: fast');
 
@@ -422,7 +432,7 @@ describe('image service line', () => {
       detail: 'On: gemini, up to $1.50 per image request. Gemini needs $1.50 available for full-photo or reference requests. Regional edits can use a smaller allowance. Typical recorded charge is $0.047684 from the provider’s own report. Configured, not provider-tested. A task uses it only when the person allows it and sets an image limit.',
     });
 
-    const openai = await imageService(['--image-cost-micros', '250000'], { environment: { OPENAI_API_KEY: 'sk-fake-openai-env-key' } });
+    const openai = await imageService(['--planner-provider', 'openai', '--image-cost-micros', '250000'], { environment: { OPENAI_API_KEY: 'sk-fake-openai-env-key' } });
     expect(openai?.detail).toContain('On: openai, up to $0.25 per image request.');
     expect(openai?.detail).toContain('Actual charges are typically lower than the reservation and are taken from the provider’s own report.');
     expect(await imageService(
@@ -548,7 +558,7 @@ describe('image service line', () => {
       [['--image-cost-micros', '100000001'], 'not a per-request ceiling'],
       [['--image-provider', 'dalle', '--image-cost-micros', '250000'], 'not an image provider'],
       [['--image-best-of', '2'], 'requires the Gemini image service'],
-      [['--image-cost-micros', '250000', '--image-best-of', '2'], 'requires the Gemini image service'],
+      [['--planner-provider', 'openai', '--image-cost-micros', '250000', '--image-best-of', '2'], 'requires the Gemini image service'],
       [['--planner-provider', 'codex-cli', '--image-provider', 'gemini', '--image-cost-micros', '1500000', '--image-best-of', '4'], 'image-best-of 4 is not valid'],
     ] as const) {
       const check = await imageService(args, { environment: { OPENAI_API_KEY: 'present', GEMINI_API_KEY: 'present' } });

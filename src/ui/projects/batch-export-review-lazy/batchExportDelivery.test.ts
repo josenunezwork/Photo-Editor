@@ -629,3 +629,128 @@ describe('configured export audit', () => {
     expect(download.mock.calls.slice(-2).map(([, name]) => name)).toEqual([listName, auditName]);
   });
 });
+
+describe('pooled batch conversion', () => {
+  const catalogue: LibraryDocumentRef[] = Array.from({ length: 8 }, (_, index) => ({
+    id: `p${index}`, title: `Photo ${index}`, width: 10, height: 10, layerCount: 1, thumbnail: null, addedAt: index,
+    source: { kind: 'snapshot', tileDocumentId: `p${index}` },
+  }));
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    resetSessionDownloadedNamesForTests();
+  });
+
+  function folder() {
+    const writes: string[] = [];
+    const directory = {
+      async *keys() {},
+      async getFileHandle(name: string, options?: FileSystemGetFileOptions) {
+        if (!options?.create) throw new DOMException('Missing', 'NotFoundError');
+        return {
+          getFile: async () => new File([], name),
+          createWritable: async () => ({
+            write: async () => {},
+            close: async () => { writes.push(name); },
+            abort: async () => {},
+          }),
+        };
+      },
+    } as unknown as FileSystemDirectoryHandle;
+    return { directory, writes };
+  }
+
+  /** Conversions finish in reverse order of starting, so only the runner can put writes back in order. */
+  function heldConversions() {
+    let active = 0;
+    let peak = 0;
+    const waiting: Array<() => void> = [];
+    vi.spyOn(conversion, 'exportConfiguredProjectPhotoDetailed').mockImplementation((ref, name) => {
+      active += 1;
+      peak = Math.max(peak, active);
+      return new Promise(resolve => {
+        waiting.push(() => { active -= 1; resolve({ file: new File([ref.id], name), width: 10, height: 10 }); });
+      });
+    });
+    const drain = async () => {
+      for (let round = 0; round < 50; round += 1) {
+        await new Promise(resolve => setTimeout(resolve, 0));
+        waiting.splice(0).reverse().forEach(release => release());
+      }
+    };
+    return { peak: () => peak, drain };
+  }
+
+  function run(destination: 'folder' | 'downloads', directory: FileSystemDirectoryHandle, current: () => boolean = () => true) {
+    const progress: string[] = [];
+    const result = runConfiguredBatchExport({
+      project: { id: 'shop', name: 'Shop', createdAt: 1, updatedAt: 1, documents: catalogue },
+      scope: 'All',
+      refs: catalogue,
+      names: catalogue.map(ref => ({ id: ref.id, title: ref.title, fileName: `${ref.id}.jpg` })),
+      settings: DEFAULT_BATCH_EXPORT_SETTINGS,
+      destination: destination === 'folder' ? { kind: 'folder', directory } : { kind: 'downloads' },
+      resolveDocumentFile: async () => null,
+      runBatch: async (_project, _scope, refs, deps) => ({
+        ...await runControlledProjectExport(refs, deps, {
+          current, sourceCurrent: () => true, sourceChangedReason: 'Source changed',
+          progress: value => { if (value.current) progress.push(value.current.id); },
+        }),
+        current,
+      }),
+      request: { current },
+    });
+    return { result, progress };
+  }
+
+  it('prepares full-size folder photos ahead on a roomy device and writes them in plan order', async () => {
+    vi.stubGlobal('navigator', { hardwareConcurrency: 16, deviceMemory: 8 });
+    const { directory, writes } = folder();
+    const held = heldConversions();
+    const { result, progress } = run('folder', directory);
+    await held.drain();
+    expect((await result)?.summary).toMatchObject({ succeeded: 8, failed: [] });
+    expect(held.peak()).toBe(3);
+    expect(writes).toEqual(catalogue.map(ref => `${ref.id}.jpg`));
+    expect(progress).toEqual(catalogue.map(ref => ref.id));
+  });
+
+  it('keeps full-size preparation serial where memory is unknown, and for downloads', async () => {
+    vi.stubGlobal('navigator', { hardwareConcurrency: 16 });
+    const narrow = heldConversions();
+    const pending = run('folder', folder().directory).result;
+    await narrow.drain();
+    await pending;
+    expect(narrow.peak()).toBe(1);
+
+    vi.restoreAllMocks();
+    vi.stubGlobal('navigator', { hardwareConcurrency: 16, deviceMemory: 8 });
+    vi.spyOn(encoding, 'downloadBlob').mockImplementation(() => undefined);
+    const downloads = heldConversions();
+    const delivered = run('downloads', folder().directory).result;
+    await downloads.drain();
+    expect((await delivered)?.summary.succeeded).toBe(8);
+    expect(downloads.peak()).toBe(1);
+  });
+
+  it('writes nothing after Stop, even when prepared photos finish later', async () => {
+    vi.stubGlobal('navigator', { hardwareConcurrency: 16, deviceMemory: 8 });
+    const { directory, writes } = folder();
+    let running = true;
+    const waiting: Array<() => void> = [];
+    vi.spyOn(conversion, 'exportConfiguredProjectPhotoDetailed').mockImplementation((ref, name) => new Promise(resolve => {
+      waiting.push(() => resolve({ file: new File([ref.id], name), width: 10, height: 10 }));
+    }));
+    const { result } = run('folder', directory, () => running);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    waiting.shift()!();
+    for (let round = 0; round < 10 && writes.length === 0; round += 1) await new Promise(resolve => setTimeout(resolve, 0));
+    expect(writes).toEqual(['p0.jpg']);
+    running = false;
+    waiting.splice(0).forEach(release => release());
+    const outcome = await result;
+    expect(outcome?.termination).toBe('stopped');
+    expect(writes).toEqual(['p0.jpg']);
+  });
+});

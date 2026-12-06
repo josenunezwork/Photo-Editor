@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { demand } from '../../productFeatures/contract';
 import { openServer } from './source';
+import { headlessLaunchOptions } from '../../headlessBrowser/launchOptions.mjs';
 
 /** One native process, fresh disposable storage/context per target, no shared editor documents. */
 export async function openEditor(checkStop: () => void) {
@@ -17,7 +18,7 @@ export async function openEditor(checkStop: () => void) {
   };
   try {
     profile = await mkdtemp(join(await realpath(tmpdir()), 'feature-working-set-'));
-    persistent = await chromium.launchPersistentContext(profile, { channel: 'chromium', headless: true, args,
+    persistent = await chromium.launchPersistentContext(profile, { ...headlessLaunchOptions({ channel: 'chromium', args }),
       handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false,
       serviceWorkers: 'block', viewport: { width: 1600, height: 1100 }, deviceScaleFactor: 1 });
     const browser = persistent.browser()!, cdp = await browser.newBrowserCDPSession();

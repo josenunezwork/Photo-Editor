@@ -1,6 +1,6 @@
 import { mkdir, open, readFile, rename } from 'node:fs/promises';
 import { join } from 'node:path';
-import { isProjectMethodAuthoringRunId, parseProjectMethodAuthoringRequest, PROJECT_METHOD_AUTHORING, type ProjectMethodAuthoringReceipt, type ProjectMethodAuthoringResult } from '@/lib/automation/generalImage/methodAuthoringProtocol';
+import { isProjectMethodAuthoringRecipient, isProjectMethodAuthoringRunId, parseProjectMethodAuthoringRequest, PROJECT_METHOD_AUTHORING, type ProjectMethodAuthoringReceipt, type ProjectMethodAuthoringResult } from '@/lib/automation/generalImage/methodAuthoringProtocol';
 import { ensureDurableJournalDirectory } from './durableJournalDirectory';
 import { createMethodAuthoringRun, installedMethodAuthoringCatalog, MethodAuthoringBeforePaidDispatch, MethodAuthoringCapExceeded, MethodAuthoringProposalRejected, type MethodAuthorLedger, type MethodAuthoringAdmission, type MethodAuthorTransport } from './methodAuthoring';
 
@@ -31,9 +31,11 @@ async function persistReceipt(directory: string, receipt: StoredReceipt) {
 
 export function createMethodAuthoringRoute(author: MethodAuthorTransport | undefined, stateDirectory: string | undefined) {
   const active = new Set<string>();
-  const ready = stateDirectory !== undefined && author?.recipient === PROJECT_METHOD_AUTHORING.recipient;
+  const recipient = isProjectMethodAuthoringRecipient(author?.recipient) ? author.recipient : null;
+  const ready = stateDirectory !== undefined && recipient !== null;
   return {
-    status: () => ({ version: PROJECT_METHOD_AUTHORING.version, ready }),
+    // The OpenAI status keeps its two fields, so an editor that knows no other recipient still reads it.
+    status: () => ({ version: PROJECT_METHOD_AUTHORING.version, ready, ...(ready && recipient !== PROJECT_METHOD_AUTHORING.recipient ? { recipient } : {}) }),
     async receipt(runId: string): Promise<ProjectMethodAuthoringReceipt | null> {
       if (!stateDirectory || !isProjectMethodAuthoringRunId(runId)) return null;
       const wasActive = active.has(runId);
@@ -51,6 +53,8 @@ export function createMethodAuthoringRoute(author: MethodAuthorTransport | undef
       const sent = parseProjectMethodAuthoringRequest(raw);
       if (!sent) return { status: 'invalid', spend: EMPTY_SPEND };
       if (!author || !ready || !stateDirectory) return { status: 'unavailable', spend: EMPTY_SPEND };
+      // Consent names one recipient. A grant for another is refused before the run is claimed or anything is read.
+      if (sent.recipient !== author.recipient) return { status: 'unavailable', spend: EMPTY_SPEND };
       const admission: MethodAuthoringAdmission = { runId: sent.runId, request: sent.request, references: '', samples: sent.samples,
         recipient: sent.recipient, capMicros: sent.capMicros, expiresAt: Date.now() + PROJECT_METHOD_AUTHORING.milliseconds,
         catalog: await installedMethodAuthoringCatalog().then(catalog => ({ ...catalog, proofMode: 'browser',

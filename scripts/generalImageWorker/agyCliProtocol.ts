@@ -11,7 +11,8 @@ import {
 } from '@/lib/automation/generalImage/types';
 import { generalImageModelInputParts, prepareGeneralImageModelContract, validateGeneralImageModelProposal } from './modelContract';
 
-export const AGY_CLI_DEFAULT_MODEL = 'gemini-4-neon-low';
+/** Engine planner and critic default (owner, 2026-12-05): Gemini 4 Hydrogen at low effort. */
+export const AGY_CLI_DEFAULT_MODEL = 'gemini-4-hydrogen-low';
 
 /** Fixed JSON-RPC request IDs used by the single-turn ACP driver so admission can bind each step unambiguously. */
 export const AGY_ACP_ID_INITIALIZE = 1;
@@ -320,7 +321,7 @@ export function admitAgyStream(
         malformedEvents += 1;
         return refuse('stream-invalid');
       }
-      if (sessionId !== null && typeof params.sessionId === 'string' && params.sessionId !== sessionId) {
+      if (sessionId === null || params.sessionId !== sessionId) {
         return refuse('stream-invalid');
       }
       const kind = update.sessionUpdate;

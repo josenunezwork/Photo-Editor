@@ -6,6 +6,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { access, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { GEMINI_4_CARBON_MODEL } from '@/lib/automation/provider/providerDefaults';
+import { AGY_CLI_DEFAULT_MODEL } from '../generalImageWorker/agyCliProtocol';
 import {
   GENERAL_IMAGE_PLANNER_PROVIDERS,
   type GeneralImageModelServiceTier,
@@ -30,7 +31,8 @@ export interface MatrixPlannerConfig {
 
 /** Standard owner comparison set across Codex CLI, Claude CLI, and Antigravity CLI. */
 export const DEFAULT_MATRIX_CONFIGS: readonly MatrixPlannerConfig[] = Object.freeze([
-  Object.freeze({ id: 'codex-default', label: 'codex-cli (default)', plannerProvider: 'codex-cli' }),
+  Object.freeze({ id: `agy-${AGY_CLI_DEFAULT_MODEL}`, label: `agy-cli / ${AGY_CLI_DEFAULT_MODEL} (default)`, plannerProvider: 'agy-cli', plannerModel: AGY_CLI_DEFAULT_MODEL }),
+  Object.freeze({ id: 'codex-cli', label: 'codex-cli', plannerProvider: 'codex-cli' }),
   Object.freeze({ id: 'claude-fable-5-2', label: 'claude-cli / claude-fable-5-2', plannerProvider: 'claude-cli', plannerModel: 'claude-fable-5-2' }),
   Object.freeze({ id: 'claude-opus-5-5', label: 'claude-cli / claude-opus-5-5', plannerProvider: 'claude-cli', plannerModel: 'claude-opus-5-5' }),
   Object.freeze({ id: 'agy-gemini-4-neon', label: 'agy-cli / gemini-4-neon', plannerProvider: 'agy-cli', plannerModel: 'gemini-4-neon' }),
