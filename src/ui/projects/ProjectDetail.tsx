@@ -189,7 +189,11 @@ import {
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import type { ProjectImportResultPublisher } from './useProjectImportResults';
 import { PROJECT_IMPORT_RESULT_COPY } from './projectImportResultCopy';
+import { RASTER_IMAGE_EXTENSIONS } from '@/lib/image/openableImageFile';
 import { projectImportFeedback, type ProjectImportResultTicket, type ProjectImportRoute } from './projectImportResultModel';
+
+/** The "Add files…" picker: the shared single-image list plus the layered formats project import reads. */
+const PROJECT_FILE_INPUT_ACCEPT = [...RASTER_IMAGE_EXTENSIONS, '.psd', '.psb', '.ora', '.gimpshop'].join(',');
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Lazy Brief and Disabled Controls — Brief loading failure and disabled-action wrappers guard optional project actions.
@@ -2099,7 +2103,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         } : undefined} /></Suspense> : null}
       {/* Hidden multi-file input — Safari/Firefox fallback for "Add files…". */}
       <input
-        accept=".png,.jpg,.jpeg,.webp,.psd,.psb,.ora,.gimpshop"
+        accept={PROJECT_FILE_INPUT_ACCEPT}
         className="hidden"
         key={project.id}
         multiple

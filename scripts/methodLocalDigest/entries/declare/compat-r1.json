@@ -1,0 +1,6 @@
+{
+  "lane": "compat-r1",
+  "files": ["src/lib/image/decodeImageSurface.ts", "src/lib/image/open.ts", "scripts/catalogue/methodRun.ts"],
+  "kind": "equivalent",
+  "reason": "Additive branches only. decodeImageSurface: a TIFF-signature branch (TIFF was not decodable before) and, for AVIF only, straight pixels read back from the same sRGB canvas instead of its premultiplied bitmap (identical values for opaque pixels); PNG, JPEG and WebP take the unchanged path. open.ts: a TIFF branch in the <img> dimension probe and a TIFF-only main-thread fallback. methodRun.ts: admission moves to the shared predicate limited to the batch decoder's formats, adding only .jpe (JPEG bytes, previously refused). No saved Look can produce different output or holds on an input it accepted before; the compat bench reports every previously passing file with the same dE2000 as the baseline on both surfaces."
+}
