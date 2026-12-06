@@ -753,32 +753,41 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       if (headroomRequest.current === request) setAvailableBytes(bytes);
     });
   }, []);
-  const checkCapacity = useCallback((ordinal: number) => {
-    const target = targets?.[ordinal];
-    if (!actions || !target || !profile) return;
-    const size = smallerResultSizes.get(ordinal);
-    const request = projectMethodKeepPorts(actions).estimatePublication(projectId, target, size ? { ...profile, ...size } : profile).catch(() => null);
-    keepRequests.current.set(ordinal, request);
-    void request.then(estimate => {
-      if (keepRequests.current.get(ordinal) !== request) return;
-      setKeepChecks(previous => new Map(previous).set(ordinal, estimate));
-      setMessages(previous => {
-        const message = previous.get(ordinal)?.text;
-        if (message !== COPY.keepOutcome['keep-storage'] && message !== COPY.keepOutcome['keep-check-unavailable']) return previous;
-        const next = new Map(previous);
-        next.delete(ordinal);
-        return next;
-      });
+  // One batch estimate per pass: the texture limit, open tabs and saved headers are read once for every photo.
+  const checkCapacity = useCallback((ordinals: readonly number[]) => {
+    if (!actions || !profile) return;
+    const entries = ordinals.flatMap(ordinal => {
+      const target = targets?.[ordinal];
+      const size = smallerResultSizes.get(ordinal);
+      return target ? [{ ordinal, target, profile: size ? { ...profile, ...size } : profile }] : [];
     });
+    if (!entries.length) return;
+    const batch = projectMethodKeepPorts(actions).estimatePublications(projectId, entries)
+      .catch(() => new Map<number, ProjectMethodKeepEstimate>());
+    for (const { ordinal } of entries) {
+      const request = batch.then(estimates => estimates.get(ordinal) ?? null);
+      keepRequests.current.set(ordinal, request);
+      void request.then(estimate => {
+        if (keepRequests.current.get(ordinal) !== request) return;
+        setKeepChecks(previous => new Map(previous).set(ordinal, estimate));
+        setMessages(previous => {
+          const message = previous.get(ordinal)?.text;
+          if (message !== COPY.keepOutcome['keep-storage'] && message !== COPY.keepOutcome['keep-check-unavailable']) return previous;
+          const next = new Map(previous);
+          next.delete(ordinal);
+          return next;
+        });
+      });
+    }
   }, [actions, profile, projectId, smallerResultSizes, targets]);
   useEffect(() => {
     if (!actions || !profile || busy || !changed.some(ordinal => targets?.[ordinal])) return;
     if (!headroomRequest.current) refreshHeadroom();
     // Review refreshes the job rows while results load. Each ordinal needs just one initial estimate.
-    for (const ordinal of changed) if (!keepRequests.current.has(ordinal)) checkCapacity(ordinal);
+    checkCapacity(changed.filter(ordinal => !keepRequests.current.has(ordinal)));
     const refreshCapacity = () => {
       refreshHeadroom();
-      for (const ordinal of changed) checkCapacity(ordinal);
+      checkCapacity(changed);
     };
     window.addEventListener('focus', refreshCapacity);
     return () => window.removeEventListener('focus', refreshCapacity);
@@ -786,11 +795,10 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
 
   useEffect(() => {
     if (!actions || !profile || !terminal || busy) return;
-    for (const row of rows) {
-      if (!row.undoneOperationId || undoneCheckCurrent(row)?.refusal || keepRequests.current.has(row.ordinal)) continue;
-      if (!headroomRequest.current) refreshHeadroom();
-      checkCapacity(row.ordinal);
-    }
+    const undone = rows.filter(row => row.undoneOperationId && !undoneCheckCurrent(row)?.refusal && !keepRequests.current.has(row.ordinal));
+    if (!undone.length) return;
+    if (!headroomRequest.current) refreshHeadroom();
+    checkCapacity(undone.map(row => row.ordinal));
   }, [actions, busy, checkCapacity, profile, refreshHeadroom, rows, terminal, undoneCheckCurrent]);
 
   // A single Keep parks focus on the status line. When it settles, focus returns to the grid so J/K keep working.
@@ -1522,7 +1530,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
                   {(refusal === 'keep-storage' || refusal === 'keep-check-unavailable') && actions
                     ? <button tabIndex={tab} className={BUTTON} disabled={busy} onClick={() => {
                       refreshHeadroom();
-                      checkCapacity(row.ordinal);
+                      checkCapacity([row.ordinal]);
                     }} type="button">{COPY.checkAgain}</button> : null}
                   {row.state === 'kept' ? <>
                     <span className="text-[12px] font-medium text-primary">{COPY.kept}</span>
@@ -1861,10 +1869,15 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
           });
         });
       };
-      // Session A's rasters gain prefetch(); until then this stays undefined and the inspector asks for nothing.
-      const rasterPrefetch = (inspectorRasters as (ProjectMethodReviewRasters & { readonly prefetch?: ProjectMethodInspectorPrefetch }) | null)?.prefetch;
-      const prefetch: ProjectMethodInspectorPrefetch | undefined = rasterPrefetch && inspectorRasters && !busy && !staleLook
-        ? ordinal => rasterPrefetch.call(inspectorRasters, ordinal) : undefined;
+      // The rasters warm both neighbours at background priority (at most two, protected from eviction).
+      const prefetch: ProjectMethodInspectorPrefetch | undefined = inspectorRasters && !busy && !staleLook
+        ? ordinals => inspectorRasters.prefetch(ordinals) : undefined;
+      const activePhoto = activeRow ? refs.get(activeRow.documentRefId) : undefined;
+      const openActiveInEditor = activeRow && onOpenInEditor && !busy && activePhoto && activePhoto.source.kind !== 'placeholder'
+        ? (opener: HTMLButtonElement) => {
+          onOpenInEditor(activeRow.documentRefId, opener);
+          setActiveInspectorOrdinal(null);
+        } : undefined;
       const returnInspectorFocus = () => {
         const refId = lastInspectorRefId.current;
         if (refId) {
@@ -1887,7 +1900,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         onKeep={activeRow && terminal && actions && !refusals.has(activeRow.ordinal) && !staleLook ? keepFromInspector : undefined}
         onClose={() => setActiveInspectorOrdinal(null)}
         guides={lookGuides} autoAdvance={inspectorAutoAdvance} onAutoAdvance={setInspectorAutoAdvance}
-        nextOrdinal={next?.ordinal} prefetch={prefetch}
+        nextOrdinal={next?.ordinal} previousOrdinal={previous?.ordinal} prefetch={prefetch} onOpenInEditor={openActiveInEditor}
         returnFocus={returnInspectorFocus} />;
     })() : null}
     {proofSheetOpen ? (

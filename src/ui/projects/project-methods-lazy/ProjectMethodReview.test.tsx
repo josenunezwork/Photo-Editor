@@ -51,7 +51,7 @@ const reconcileUndo = vi.hoisted(() => vi.fn());
 const reconcileKeep = vi.hoisted(() => vi.fn());
 const candidate = vi.hoisted(() => vi.fn());
 const readMarkSetJson = vi.hoisted(() => vi.fn(async (): Promise<string | null> => null));
-const ports = vi.hoisted(() => ({ publish: vi.fn(), undo: vi.fn(), readSource: vi.fn(), estimatePublication: vi.fn(), checkRekeepSource: vi.fn(), rekeepCardState: vi.fn() }));
+const ports = vi.hoisted(() => { const single = { publish: vi.fn(), undo: vi.fn(), readSource: vi.fn(), estimatePublication: vi.fn(), checkRekeepSource: vi.fn(), rekeepCardState: vi.fn() }; return { ...single, estimatePublications: vi.fn(async (projectId: string, entries: readonly { ordinal: number; target: unknown; profile: unknown }[]) => new Map(await Promise.all(entries.map(async entry => [entry.ordinal, await Promise.resolve(single.estimatePublication(projectId, entry.target, entry.profile)).catch(() => null)] as const)))) }; });
 vi.mock('@/lib/automation/project/jobs/database', () => ({ automationJobsDatabase: {
   listItems,
   listItemsSince,

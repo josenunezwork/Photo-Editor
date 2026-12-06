@@ -407,19 +407,73 @@ describe('triage loupe', () => {
     expect([onHold.mock.calls.length, next.mock.calls.length]).toEqual([3, 1]);
   });
 
-  it('asks for the next photo once, only after the current one has loaded', async () => {
+  it('asks for both neighbours once, next first, only after the current one has loaded', async () => {
     let finish = null as ((value: ProjectMethodInspection) => void) | null;
     const { props } = display(vi.fn(() => new Promise<ProjectMethodInspection>(resolve => { finish = resolve; })));
     const prefetch = vi.fn();
-    render(<ProjectMethodInspector {...props} nextOrdinal={4} prefetch={prefetch} />);
+    render(<ProjectMethodInspector {...props} nextOrdinal={4} previousOrdinal={2} prefetch={prefetch} />);
     await act(async () => { await Promise.resolve(); });
     expect(prefetch).not.toHaveBeenCalled();
     await act(async () => finish!(full));
     await screen.findByRole('img', { name: COPY.after });
     expect(prefetch).toHaveBeenCalledTimes(1);
-    expect(prefetch).toHaveBeenCalledWith(4);
-    // Panning, Fit and Before/After never ask again.
-    for (const key of ['f', 'b', 'ArrowRight']) fireEvent.keyDown(screen.getByRole('region', { name: COPY.viewport }), { key });
+    expect(prefetch).toHaveBeenCalledWith([4, 2]);
+    // Panning, Fit, Before/After and Split never ask again.
+    for (const key of ['f', 'b', 's', 'ArrowRight']) fireEvent.keyDown(screen.getByRole('region', { name: COPY.viewport }), { key });
     expect(prefetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('passes the rasters an ordinal list they accept: the first photo warms only the next one', async () => {
+    const { props, rasters } = display();
+    const prefetch = vi.spyOn(rasters, 'prefetch');
+    render(<ProjectMethodInspector {...props} nextOrdinal={1} prefetch={ordinals => rasters.prefetch(ordinals)} />);
+    await screen.findByRole('img', { name: COPY.after });
+    expect(prefetch).toHaveBeenCalledExactlyOnceWith([1]);
+  });
+
+  it('splits Before and After with S around the view centre and leaves Split with S or B', async () => {
+    const { props } = display();
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) { return this.getAttribute('role') === 'region' ? 400 : 0; });
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) { return this.getAttribute('role') === 'region' ? 300 : 0; });
+    render(<ProjectMethodInspector {...props} />);
+    await screen.findByRole('img', { name: COPY.after });
+    const viewport = screen.getByRole('region', { name: COPY.viewport });
+    const split = screen.getByRole('button', { name: COPY.split });
+    expect(split.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.keyDown(viewport, { key: 's' });
+    expect(split.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('img', { name: COPY.before })).toBeTruthy();
+    expect(screen.getByRole('img', { name: COPY.after })).toBeTruthy();
+    // Before covers the plane left of the viewport's centre line, in plane pixels.
+    const plane = document.querySelector<HTMLElement>('[data-inspector-plane]')!;
+    const [x] = /translate\((-?[\d.]+)px/.exec(plane.style.transform)!.slice(1).map(Number);
+    const clip = document.querySelector<HTMLElement>('[data-inspector-split]')!.style.clipPath;
+    expect(clip).toBe(`inset(0 ${Math.round(720 - Math.min(720, Math.max(0, 200 - x!)))}px 0 0)`);
+    fireEvent.keyDown(viewport, { key: 's' });
+    expect(split.getAttribute('aria-pressed')).toBe('false');
+    expect(screen.queryByRole('img', { name: COPY.before })).toBeNull();
+    fireEvent.click(split);
+    fireEvent.keyDown(viewport, { key: 'b' });
+    expect(screen.getByRole('button', { name: COPY.before }).getAttribute('aria-pressed')).toBe('true');
+    expect(document.querySelector('[data-inspector-split]')).toBeNull();
+  });
+
+  it('opens the photo in the editor with E or the button, and offers neither without a handler', async () => {
+    const { props } = display();
+    const open = vi.fn();
+    const view = render(<ProjectMethodInspector {...props} />);
+    await screen.findByRole('img', { name: COPY.after });
+    const viewport = screen.getByRole('region', { name: COPY.viewport });
+    expect(screen.queryByRole('button', { name: COPY.openInEditor })).toBeNull();
+    fireEvent.keyDown(viewport, { key: 'e' });
+    view.rerender(<ProjectMethodInspector {...props} onOpenInEditor={open} />);
+    const button = screen.getByRole('button', { name: COPY.openInEditor });
+    fireEvent.keyDown(viewport, { key: 'e' });
+    expect(open).toHaveBeenCalledExactlyOnceWith(button);
+    // Modified keys and typing are left alone.
+    fireEvent.keyDown(viewport, { key: 'e', metaKey: true });
+    fireEvent.click(button);
+    expect(open).toHaveBeenCalledTimes(2);
+    expect(open.mock.calls[1]![0]).toBe(button);
   });
 });
