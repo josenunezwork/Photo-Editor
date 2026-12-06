@@ -1405,13 +1405,14 @@ describe('AppShell service-worker update notice', () => {
     });
   });
 
-  it('keeps the update in a reserved chrome row and can be put away for the session', async () => {
+  it('floats the update over the canvas gutter, takes no grid row, and can be put away for the session', async () => {
     const user = userEvent.setup();
     setViewportWidth(1440);
     useEditorStore.setState({ hubOpen: false, zenMode: false });
     render(<AppShell />);
     const seat = document.querySelector('[data-editor-notice-seat]');
     expect(seat?.nextElementSibling?.tagName).toBe('MAIN');
+    expect((document.querySelector('.app-chrome') as HTMLElement).style.gridTemplateRows).not.toContain('var(--editor-notice-h)');
 
     act(() => {
       markServiceWorkerUpdateReady(vi.fn());
@@ -1437,7 +1438,7 @@ describe('AppShell hub notice seat row', () => {
     useEditorStore.setState({ hubOpen: false, zenMode: false });
   });
 
-  it('gives the hub a notice row that CSS collapses while the seat is empty, and keeps the editor row reserved', () => {
+  it('gives the hub a notice row that CSS collapses while the seat is empty, and the editor seat floats without a row', () => {
     setViewportWidth(1440);
     useEditorStore.setState({ hubOpen: true, zenMode: false });
     const hub = render(<AppShell />);
@@ -1451,7 +1452,8 @@ describe('AppShell hub notice seat row', () => {
     render(<AppShell />);
     const editorChrome = document.querySelector<HTMLElement>('.app-chrome');
     expect(editorChrome?.dataset.hubOpen).toBe('false');
-    expect(editorChrome?.style.gridTemplateRows).toContain('var(--editor-notice-h)');
+    expect(editorChrome?.style.gridTemplateRows).not.toContain('var(--editor-notice-h)');
+    expect(editorChrome?.style.gridTemplateRows).toBe('var(--topbar-h) var(--optionsbar-h) minmax(0, 1fr) var(--statusbar-h)');
     expect(editorChrome?.style.gridTemplateRows).not.toContain('var(--hub-notice-row)');
   });
 });
