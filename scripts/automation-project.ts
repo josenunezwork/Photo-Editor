@@ -6,6 +6,7 @@ import {
   DEFAULT_PROJECT_LOOK_TIMEOUT_SECONDS, MAX_PROJECT_LOOK_TIMEOUT_SECONDS, ProjectCliError,
   prepareProjectCliCommand, runProjectCliWithReceipt,
 } from './automation-project-adapter';
+import { headlessLaunchOptions } from './headlessBrowser/launchOptions.mjs';
 
 async function main(argv: string[]) {
   if (argv.includes('--help')) {
@@ -59,7 +60,7 @@ Closing the CLI browser can interrupt a job it was running. Reopen Jobs to resum
   const output = resolve(options['--out']);
   await mkdir(output, { recursive: false });
   const context = await chromium.launchPersistentContext(resolve(options['--profile']), {
-    headless: true, acceptDownloads: true, viewport: { width: 1440, height: 900 },
+    ...headlessLaunchOptions(), acceptDownloads: true, viewport: { width: 1440, height: 900 },
     handleSIGINT: command !== 'run-project-look',
   });
   const interrupt = new AbortController();
