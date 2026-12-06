@@ -244,6 +244,17 @@ export type AutomationJobStepUpdate =
   | { status: 'uncertain'; error: string }
   | { status: 'skipped'; reason?: string | null };
 
+/** One running job a recovery pass interrupted or cancelled, as it stood just before and just after. */
+export interface AutomationJobRecoveredRun {
+  jobId: string;
+  kind: string;
+  ownerId: string;
+  /** Read inside the recovery transaction: a pause or cancel recovery cleared. */
+  controlBeforeRecovery: AutomationJobRecord['control']['kind'];
+  status: AutomationJobRecord['status'];
+  updatedAt: number;
+}
+
 export interface AutomationJobRecoveryResult {
   recovered: number;
   corruptCount: number;
@@ -2147,6 +2158,19 @@ export class AutomationJobsDatabase {
   }
 
   async requestControl(jobId: string, action: AutomationJobControlAction, requestedBy: string): Promise<AutomationJobMutationResult> {
+    return this.controlJob(jobId, action, requestedBy);
+  }
+
+  /**
+   * Resumes a run only if it is still the exact interrupted record a recovery
+   * pass wrote (`expectedUpdatedAt`), in one transaction: a Stop or any other
+   * change made since is kept and the resume is refused.
+   */
+  async resumeOrphanedRun(jobId: string, expectedUpdatedAt: number, requestedBy: string): Promise<AutomationJobMutationResult> {
+    return this.controlJob(jobId, 'resume', requestedBy, expectedUpdatedAt);
+  }
+
+  private async controlJob(jobId: string, action: AutomationJobControlAction, requestedBy: string, expectedInterruptedAt?: number): Promise<AutomationJobMutationResult> {
     if (!requestedBy) throw new Error('Control requests require an actor.');
     assertTextSafe(requestedBy, 'control actor', 2 * 1024);
     return this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE], 'readwrite', async ({ store }) => {
@@ -2156,6 +2180,8 @@ export class AutomationJobsDatabase {
       const record = decodeAutomationJobRecord(raw);
       if (!record) return { status: 'corrupt' };
       if (isInteractiveRunJob(record)) return { status: 'invalid-transition' };
+      if (expectedInterruptedAt !== undefined && (record.status !== 'interrupted' || record.updatedAt !== expectedInterruptedAt))
+        return { status: 'invalid-transition' };
       const now = this.now;
       let next: AutomationJobRecord | null = null;
       if (action === 'pause') {
@@ -2250,6 +2276,23 @@ export class AutomationJobsDatabase {
    * expiry, because only that runner can know whether it is still working.
    */
   async recoverStaleRunning(options: Readonly<{ exclusiveOwnerId?: string }> = {}): Promise<AutomationJobRecoveryResult> {
+    return this.recoverStale(options);
+  }
+
+  /** `recoverStaleRunning`, also reporting each job it recovered with the control it cleared. */
+  async recoverStaleRunningReporting(options: Readonly<{ exclusiveOwnerId?: string }> = {}): Promise<AutomationJobRecoveryResult & { runs: AutomationJobRecoveredRun[] }> {
+    const runs: AutomationJobRecoveredRun[] = [];
+    const result = await this.recoverStale(options, (before, after) => runs.push({
+      jobId: before.id, kind: before.plan.kind, ownerId: before.lease.ownerId,
+      controlBeforeRecovery: before.control.kind, status: after.status, updatedAt: after.updatedAt,
+    }));
+    return { ...result, runs };
+  }
+
+  private async recoverStale(
+    options: Readonly<{ exclusiveOwnerId?: string }>,
+    onRecovered?: (before: Extract<AutomationJobRecord, { status: 'running' }>, after: AutomationJobRecord) => void,
+  ): Promise<AutomationJobRecoveryResult> {
     const exclusiveOwnerId = options.exclusiveOwnerId;
     if (exclusiveOwnerId !== undefined && (typeof exclusiveOwnerId !== 'string' || exclusiveOwnerId === '')) {
       throw new Error('Instant recovery requires the lock holder\'s owner id.');
@@ -2302,9 +2345,12 @@ export class AutomationJobsDatabase {
               next = this.withCorruptLedgerCancellationReport(record, now);
             }
           }
-          await requestResult(jobs.put(assertRecordStorable(next, this.policy)));
-          return { recovered: 1, corrupt: 0 };
+          const stored = assertRecordStorable(next, this.policy);
+          await requestResult(jobs.put(stored));
+          return { recovered: 1, corrupt: 0, report: { before: record, after: stored } };
         });
+        // Reported only once the transaction committed.
+        if ('report' in result && result.report) onRecovered?.(result.report.before, result.report.after);
         recovered += result.recovered;
         corruptCount += result.corrupt;
       } catch {
@@ -2321,10 +2367,20 @@ export class AutomationJobsDatabase {
     return this.appendEventRecord(jobId, payload, fence);
   }
 
+  /**
+   * A note on a run no tab holds, such as why it was not continued after its
+   * tab closed. Only an `info` event, and only while the run is still the
+   * exact interrupted record a recovery pass wrote.
+   */
+  async appendInterruptedRunNote(jobId: string, expectedUpdatedAt: number, message: string): Promise<AutomationJobEventRecord> {
+    return this.appendEventRecord(jobId, { type: 'info', message }, null, expectedUpdatedAt);
+  }
+
   private async appendEventRecord(
     jobId: string,
     payload: AutomationJobEventPayload,
-    fence: AutomationJobFence,
+    fence: AutomationJobFence | null,
+    expectedInterruptedAt?: number,
   ): Promise<AutomationJobEventRecord> {
     assertDurableAutomationMetadataSafe(payload, 'event');
     return this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_EVENTS_STORE, AUTOMATION_JOB_ITEMS_STORE], 'readwrite', async ({ store }) => {
@@ -2334,7 +2390,9 @@ export class AutomationJobsDatabase {
       const record = decodeAutomationJobRecord(raw);
       if (!record) throw new Error('Cannot append an event to a corrupt automation job.');
       const now = this.now;
-      if (!isLeaseCurrent(record, fence, now)) {
+      if (fence === null
+        ? record.status !== 'interrupted' || record.updatedAt !== expectedInterruptedAt
+        : !isLeaseCurrent(record, fence, now)) {
         throw new Error('Worker event rejected because its lease or fencing token is no longer current.');
       }
       if (record.nextEventSequence >= this.policy.maxEventsPerJob) {
