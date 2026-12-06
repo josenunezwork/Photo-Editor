@@ -50,8 +50,8 @@ describe('MAGIC1 A1 item 2: the photo marks the draft', () => {
     // Lane A2's seat: present, empty, before Hold to See Before so Keep's place never moves.
     const seat = bar()!.querySelector('[data-ask-strength-seat="true"]')!;
     expect(seat.childElementCount).toBe(0);
-    expect(seat.className).toContain('h-11');
-    expect((seat as HTMLElement).style.width).toBe('178px');
+    expect(seat.className).toContain('h-7');
+    expect((seat as HTMLElement).style.width).toBe('144px');
     expect(seat.compareDocumentPosition(within(bar()!).getByRole('button', { name: ASK_COPY.holdBefore })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(barKeep().disabled).toBe(false);
     expect(panelKeep().disabled).toBe(false);
