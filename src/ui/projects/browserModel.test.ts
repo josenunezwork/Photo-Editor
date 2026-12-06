@@ -147,6 +147,49 @@ describe('sortProjects', () => {
     expect(projectLocalStorageBytes(legacyVersion)).toBeNull();
   });
 
+  it('orders waiting projects by status rank for needs-you, breaking ties by newest updatedAt', () => {
+    const idleNew = makeProject({ id: 'idle-new', updatedAt: 900 });
+    const idleOld = makeProject({ id: 'idle-old', updatedAt: 100 });
+    const stale = makeProject({ id: 'stale', updatedAt: 800 });
+    const newPhotos = makeProject({ id: 'new-photos', updatedAt: 700 });
+    const reviewOld = makeProject({ id: 'review-old', updatedAt: 200 });
+    const reviewNew = makeProject({ id: 'review-new', updatedAt: 600 });
+    const stopped = makeProject({ id: 'stopped', updatedAt: 300 });
+    const running = makeProject({ id: 'running', updatedAt: 50 });
+    const ranks = new Map<string, number>([
+      ['running', 0],
+      ['stopped', 1],
+      ['review-old', 2],
+      ['review-new', 2],
+      ['new-photos', 3],
+      ['stale', 4],
+    ]);
+    const input = [idleOld, stale, reviewOld, idleNew, newPhotos, stopped, reviewNew, running];
+    const before = input.map((project) => project.id);
+
+    expect(sortProjects(input, 'needs-you', ranks).map((project) => project.id)).toEqual([
+      'running',
+      'stopped',
+      'review-new',
+      'review-old',
+      'new-photos',
+      'stale',
+      'idle-new',
+      'idle-old',
+    ]);
+    expect(sortProjects(input, 'needs-you').map((project) => project.id)).toEqual([
+      'idle-new',
+      'stale',
+      'new-photos',
+      'review-new',
+      'stopped',
+      'review-old',
+      'idle-old',
+      'running',
+    ]);
+    expect(input.map((project) => project.id)).toEqual(before);
+  });
+
   it('does not mutate its input', () => {
     const input = [makeProject({ id: 'a', updatedAt: 1 }), makeProject({ id: 'b', updatedAt: 2 })];
     const before = input.map((project) => project.id);

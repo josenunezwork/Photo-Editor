@@ -2,8 +2,16 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
-import { projectDeletionFocusTarget, reconcileProjectColorFilter } from './ProjectsSection';
-import { libraryLoadErrorCanRetry, PROJECTS_SECTION_COPY } from './projectsSectionCopy';
+import {
+  effectiveProjectSortOrder,
+  filterProjectsByStatus,
+  hasWaitingProjectStatus,
+  projectDeletionFocusTarget,
+  projectStatusRankMap,
+  reconcileProjectColorFilter,
+} from './ProjectsSection';
+import { summarizeProjectStatuses, type HubProjectStatus } from './hubProjectStatus';
+import { PROJECTS_SECTION_COPY, libraryLoadErrorCanRetry } from './projectsSectionCopy';
 
 describe('reconcileProjectColorFilter', () => {
   it('retains selections that still exist and removes only stale color metadata', () => {
@@ -91,5 +99,82 @@ describe('the Projects toolbar count', () => {
   it('names cloud-only cards the toolbar would otherwise deny', () => {
     expect(PROJECTS_SECTION_COPY.projectCountLabel(0, 0, 5)).toBe('0 projects · 5 in cloud');
     expect(PROJECTS_SECTION_COPY.projectCountLabel(2, 12, 3)).toBe('2 of 12 projects · 3 in cloud');
+  });
+});
+
+describe('hub status rollup helpers', () => {
+  const entry = (projectId: string, kind: HubProjectStatus['kind'], projectCreatedAt = 10): HubProjectStatus => ({
+    projectId, projectCreatedAt, kind, waiting: null, secondaryWaiting: null,
+  });
+
+  it('defaults to needs-you only when a rollup waiting status exists and no sort was chosen', () => {
+    const idleSummary = summarizeProjectStatuses([entry('a', 'idle'), entry('b', 'cull')]);
+    const waitingSummary = summarizeProjectStatuses([entry('a', 'idle'), entry('b', 'review')]);
+
+    expect(hasWaitingProjectStatus(idleSummary)).toBe(false);
+    expect(hasWaitingProjectStatus(waitingSummary)).toBe(true);
+    expect(effectiveProjectSortOrder(null, idleSummary)).toBe('updated');
+    expect(effectiveProjectSortOrder(null, waitingSummary)).toBe('needs-you');
+    expect(effectiveProjectSortOrder('updated', waitingSummary)).toBe('updated');
+    expect(effectiveProjectSortOrder('name', waitingSummary)).toBe('name');
+    expect(effectiveProjectSortOrder('needs-you', idleSummary)).toBe('needs-you');
+  });
+
+  it('ranks only matching project incarnations in running -> stopped -> review -> new-photos -> stale-look order', () => {
+    const projects = [
+      { id: 'p-run', createdAt: 10 },
+      { id: 'p-stop', createdAt: 10 },
+      { id: 'p-rev', createdAt: 10 },
+      { id: 'p-new', createdAt: 10 },
+      { id: 'p-stale', createdAt: 10 },
+      { id: 'p-cull', createdAt: 10 },
+      { id: 'p-idle', createdAt: 10 },
+      { id: 'p-recreated', createdAt: 20 },
+    ];
+    const statuses: HubProjectStatus[] = [
+      entry('p-run', 'running', 10),
+      entry('p-stop', 'stopped', 10),
+      entry('p-rev', 'review', 10),
+      entry('p-new', 'new-photos', 10),
+      entry('p-stale', 'stale-look', 10),
+      entry('p-cull', 'cull', 10),
+      entry('p-idle', 'idle', 10),
+      entry('p-recreated', 'running', 10),
+    ];
+
+    const ranks = projectStatusRankMap(projects, statuses);
+    expect(ranks.get('p-run')).toBe(0);
+    expect(ranks.get('p-stop')).toBe(1);
+    expect(ranks.get('p-rev')).toBe(2);
+    expect(ranks.get('p-new')).toBe(3);
+    expect(ranks.get('p-stale')).toBe(4);
+    expect(ranks.has('p-cull')).toBe(false);
+    expect(ranks.has('p-idle')).toBe(false);
+    expect(ranks.has('p-recreated')).toBe(false);
+  });
+
+  it('filters projects by selected rollup kinds while ignoring stale createdAt entries', () => {
+    const projects = [
+      { id: 'a', createdAt: 1, name: 'A', updatedAt: 1, documents: [] },
+      { id: 'b', createdAt: 1, name: 'B', updatedAt: 2, documents: [] },
+      { id: 'c', createdAt: 2, name: 'C', updatedAt: 3, documents: [] },
+    ];
+    const statuses: HubProjectStatus[] = [
+      entry('a', 'running', 1),
+      entry('b', 'review', 1),
+      entry('c', 'running', 1),
+    ];
+
+    expect(filterProjectsByStatus(projects, statuses, new Set()).map((project) => project.id)).toEqual(['a', 'b', 'c']);
+    expect(filterProjectsByStatus(projects, statuses, new Set(['running'])).map((project) => project.id)).toEqual(['a']);
+    expect(filterProjectsByStatus(projects, statuses, new Set(['running', 'review'])).map((project) => project.id)).toEqual(['a', 'b']);
+  });
+
+  it('describes color, status and combined filter empty states', () => {
+    expect(PROJECTS_SECTION_COPY.filteredEmpty(['red'])).toBe('No projects match the red color tag.');
+    expect(PROJECTS_SECTION_COPY.filteredEmpty([], ['review'])).toBe('No projects match the Needs review status.');
+    expect(PROJECTS_SECTION_COPY.filteredEmpty(['blue'], ['running', 'stopped'])).toBe(
+      'No projects match the Running, Stopped statuses and the blue color tag.',
+    );
   });
 });
