@@ -28,13 +28,16 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   scopeOption: (label: string, count: number) => `${label} (${count})`,
   scopeAppearance: (kept: number, needsCheck: number) =>
     `${kept} with a kept look · ${needsCheck} still ${needsCheck === 1 ? 'needs' : 'need'} a check`,
-  keptLeftOut: (kept: number, needsCheck: number, ready: number) => {
+  keptLeftOut: (kept: number, needsCheck: number, ready: number, fixed = 0) => {
     const others = [
       needsCheck > 0 ? `${needsCheck.toString()} ${needsCheck === 1 ? 'other in this project still needs' : 'others in this project still need'} a check` : '',
       ready > 0 ? `${ready.toString()} ${ready === 1 ? 'other is' : 'others are'} ready to keep` : '',
+      fixed > 0 ? `${fixed.toString()} ${fixed === 1 ? 'photo you fixed is' : 'photos you fixed are'} turned off` : '',
     ].filter(Boolean).join(' and ');
-    return `${countNoun(kept, 'photo')} with the kept look. ${others} and ${needsCheck + ready === 1 ? 'is' : 'are'} not in this export.`;
+    return `${countNoun(kept, 'photo')} with the kept look. ${others} and ${needsCheck + ready + fixed === 1 ? 'is' : 'are'} not in this export.`;
   },
+  includeFixedLabel: (count: number) => count === 1 ? 'Include 1 photo you fixed' : `Include ${count.toString()} photos you fixed`,
+  includeFixedHelp: 'Photos you fixed yourself after the run export as you saved them.',
   noFinishedPhotos: 'No edited or kept photos to export. Choose another scope to export photos without the look.',
   lookStatus: {
     loading: 'Checking which photos have a kept look…',
