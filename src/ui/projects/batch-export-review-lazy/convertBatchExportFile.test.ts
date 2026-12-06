@@ -79,13 +79,46 @@ describe('exportConfiguredProjectPhotoDetailed', () => {
           format: 'jpeg', quality: 0.83, matte: [255, 255, 255], flattenAlpha: true,
           ...(resize === undefined ? {} : { resize: { mode: 'long-edge', value: resize } }),
           ...(padToSquare === undefined ? {} : { padToSquare }),
-        }, true]);
+        }, true, expect.any(AbortSignal)]);
         expect(encode.mock.lastCall?.[0].data.buffer).toBe(data.buffer);
         expect(await result?.file.text()).toBe('jpeg');
       }
       expect(encode).toHaveBeenCalledTimes(2);
     },
   );
+
+  it('ends a queued or running encode within one poll of Stop and leaves no timer behind', async () => {
+    vi.useFakeTimers();
+    try {
+      const pixels = { width: 2, height: 2, data: new Uint8Array(16) };
+      vi.mocked(loadProjectDocumentComposite).mockResolvedValue(pixels);
+      const snapshot: LibraryDocumentRef = { ...linkedRef, source: { kind: 'snapshot', tileDocumentId: 'saved-head' } };
+      let seen = null as AbortSignal | null;
+      vi.spyOn(encoding, 'encodePixelsToBlob').mockImplementation((_pixels, _options, _transfer, signal) => {
+        seen = signal ?? null;
+        return new Promise((_resolve, reject) => {
+          signal?.addEventListener('abort', () => reject(new Error('Export canceled.')), { once: true });
+        });
+      });
+      let live = true;
+      const result = exportConfiguredProjectPhotoDetailed(snapshot, 'photo.jpg', DEFAULT_BATCH_EXPORT_SETTINGS, async () => null, () => live);
+      await vi.advanceTimersByTimeAsync(250);
+      expect(seen?.aborted).toBe(false);
+      live = false;
+      await vi.advanceTimersByTimeAsync(100);
+      await expect(result).resolves.toBeNull();
+      expect(seen?.aborted).toBe(true);
+      expect(vi.getTimerCount()).toBe(0);
+
+      // A finished encode stops watching the fence.
+      vi.mocked(encoding.encodePixelsToBlob).mockResolvedValue(new Blob(['jpeg'], { type: 'image/jpeg' }));
+      await expect(exportConfiguredProjectPhotoDetailed(snapshot, 'photo.jpg', DEFAULT_BATCH_EXPORT_SETTINGS, async () => null))
+        .resolves.toMatchObject({ file: { name: 'photo.jpg' } });
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it('applies an explicit opaque background even on full-size PNG originals', async () => {
     const rgba = new Uint8Array([220, 20, 30, 0, 12, 34, 56, 255]);
@@ -187,7 +220,7 @@ describe('exportConfiguredProjectPhotoDetailed', () => {
 
     expect(result).toMatchObject({ width: 2, height: 1, file: { name: 'photo.jpg', type: 'image/jpeg' } });
     expect(encode).toHaveBeenCalledWith({ width: 2, height: 1, data: new Uint8Array(expected) },
-      expect.objectContaining({ format: 'jpeg' }), true);
+      expect.objectContaining({ format: 'jpeg' }), true, expect.any(AbortSignal));
   });
 
   it('uses color-managed browser decoding for 16-bit PNG and closes the bitmap', async () => {
@@ -205,7 +238,7 @@ describe('exportConfiguredProjectPhotoDetailed', () => {
     expect(decode).toHaveBeenCalledExactlyOnceWith(source, {
       colorSpaceConversion: 'default', imageOrientation: 'from-image', premultiplyAlpha: 'none',
     });
-    expect(encode).toHaveBeenCalledWith(pixels, expect.objectContaining({ format: 'jpeg' }), true);
+    expect(encode).toHaveBeenCalledWith(pixels, expect.objectContaining({ format: 'jpeg' }), true, expect.any(AbortSignal));
     expect(bitmap.close).toHaveBeenCalledOnce();
   });
 
@@ -219,7 +252,7 @@ describe('exportConfiguredProjectPhotoDetailed', () => {
 
     expect(decode).toHaveBeenCalledWith(source, { colorSpaceConversion: 'default' });
     expect(encode).toHaveBeenCalledWith({ width: 1, height: 1, data: new Uint8Array(data) },
-      expect.objectContaining({ format: 'jpeg' }), true);
+      expect.objectContaining({ format: 'jpeg' }), true, expect.any(AbortSignal));
   });
 
   it('converts a linked OpenRaster file from its stored full-size composite', async () => {
