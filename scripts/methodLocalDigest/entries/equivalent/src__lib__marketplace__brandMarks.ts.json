@@ -1,0 +1,6 @@
+{
+  "file": "src/lib/marketplace/brandMarks.ts",
+  "qualified": "a22377d98d46070854680204748509490b17ebc72f58984c7bb543299235d396",
+  "equivalent": "3563701980792861f3629548858af660c1dae2cf0c28898720b9557e7480bab3",
+  "reason": "pn2-brandmark-assembly: brand-mark set assembly skips only comparisons that provably cannot pass (fingerprint byte-sum bound, mean-colour bound with a rounding margin, byte-identical patch reuse, symmetric medoid correlations); brandMarks.assembly.test.ts proves byte-identical serialized sets against the previous assembly over 200 seeded cases."
+}
