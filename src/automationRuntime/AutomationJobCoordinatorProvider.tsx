@@ -46,7 +46,7 @@ import {
 } from '@/lib/automation/core/sourceFileWitness';
 
 import { detachProjectAutomationSubmission, type ProjectAutomationJobReceipt, type ProjectAutomationSubmission } from '@/ui/automation/projectMission/projectAutomationModel';
-import { GENERAL_IMAGE_AWAY_TITLE_PREFIX } from '@/ui/automation/agentRun/generalImage/generalImageAwayTitlePrefix';
+import { GENERAL_IMAGE_AWAY_TITLE_PREFIX } from '@/lib/shell/awayTitlePrefix';
 import { useAutomationRuntime } from '@/automationRuntime/useAutomationRuntime';
 import { createProjectLookRolloutGateV1, publishProjectLookRolloutPumpV1 } from '@/automationRuntime/agentProjectLookRolloutController';
 import {

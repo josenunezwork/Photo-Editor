@@ -1,4 +1,4 @@
-import { GENERAL_IMAGE_AWAY_TITLE_PREFIX } from './generalImageAwayTitlePrefix';
+import { GENERAL_IMAGE_AWAY_TITLE_PREFIX } from '@/lib/shell/awayTitlePrefix';
 import { generalImageMoney } from './generalImageMoney';
 
 /** Copy for the result layer shown over the photo. */
