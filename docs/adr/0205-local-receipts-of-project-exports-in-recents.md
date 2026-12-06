@@ -1,4 +1,4 @@
-# ADR draft — Local receipts of project exports in Recents
+# ADR 0205 — Local receipts of project exports in Recents
 
 Status — Draft. Decided in lane cx/pmreceipt under the owner's delegation; the integrator numbers it.
 
