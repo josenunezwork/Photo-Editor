@@ -303,6 +303,14 @@ original dimensions. Flags are review hints, including intentional colour change
 | `catalogue/consistencyCli.ts` | `catalogue:consistency`, `catalogue:fix` | Product folders → measured JSON and an HTML contact sheet; then source-hash-bound local PNG candidates with an exact correction manifest and before/after sheet. See [commands and measurement limits](../docs/manual/catalogue-consistency.md) and [six-set qualification](catalogue/qualification.md#source-consistency-and-correction-qualification). |
 | `catalogue/consistency.ts`, `catalogue/consistencyIO.ts` | *(imported)* | Marketplace cutout/layout/resampling reuse, set medians, bounded linear tone matching, isolated per-image workers and immutable output directories. |
 
+## Speed and compatibility benchmarks
+
+| Script | npm alias | Purpose |
+| --- | --- | --- |
+| `bench/speed/run.ts` | `bench:speed` | Seven wall-clock steps a person waits through (cold start, folder import, first thumbnail, open, Auto Levels, batch export in headless GPU Chromium against the shared preview; `catalogue:release` over the same photos), each `--runs` times (default 3). Prints one table and `TOTAL <s>s (median)`; writes a numeric receipt (hashes and byte sizes, never names) to `.tmp/bench/speed/`. Flags `--url`, `--runs`, `--profile adr0162`, `--folder`, `--list`, `--steps`, `--cpu-profile <step>`, `--out`; refuses held-out paths and non-loopback URLs. See [speed benchmark](../docs/agents/speed-benchmark.md). |
+| `bench/speed/core.ts`, `bench/speed/browserSteps.ts`, `bench/speed/cliStep.ts` | *(imported)* | Pure arguments, hashing, statistics, receipt and CPU-profile hot spots; the browser pass; the CLI step. |
+| `bench/compat/run.ts` | `bench:compat` | Compatibility corpus runner (built by its own lane). |
+
 ## Image engine evaluation bench
 
 | Script | Alias | Purpose |
