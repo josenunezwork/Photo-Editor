@@ -1,6 +1,15 @@
 {
-  "base": "ed3e75b13caad97df212024fdad3046245ce883ce0ad742686021002e011f26a",
-  "accepted": "02ab4f4e3397b039e149dc82a720b1077d73e1788940b125b0e255e0a5529af3",
-  "declarations": [],
+  "base": "02ab4f4e3397b039e149dc82a720b1077d73e1788940b125b0e255e0a5529af3",
+  "accepted": "4e2662351ffe73f6bc870cb8e50f1f02af6cae11f1d16d796345cffeec3e4f71",
+  "declarations": [
+    {
+      "lane": "parity600",
+      "files": [
+        "src/lib/automation/project/jobs/types.ts"
+      ],
+      "kind": "equivalent",
+      "reason": "Metadata screening cache sizing only (2,048 to 16,384 strings, 2 MiB); the cache memoises an accept/reject check, so every input gets the same result and no saved Look can produce different output or holds."
+    }
+  ],
   "legacyIdentity": []
 }

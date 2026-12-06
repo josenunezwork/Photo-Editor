@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "57073b13c614593f820a2783d7731f18f4939818",
-  "editorRevision": "57073b13c614593f820a2783d7731f18f4939818",
+  "qualifiedBase": "73f28a24f936954404f8f7f3eeb951dec4119b68",
+  "editorRevision": "73f28a24f936954404f8f7f3eeb951dec4119b68",
   "files": [
     {
       "path": "index.html",
@@ -6906,8 +6906,8 @@
     },
     {
       "path": "src/lib/automation/project/jobs/types.ts",
-      "sha256": "eabdf7d3f6a91568202311023e57767007c4607049d22b7815ab10c40b43a370",
-      "bytes": 91447
+      "sha256": "7c0fc04124d1e8c2d0c19e97bf9dc39a5ab7afa09b37acb3ab49f6e4188ef141",
+      "bytes": 91658
     },
     {
       "path": "src/lib/automation/project/lookPresetSnapshots.ts",

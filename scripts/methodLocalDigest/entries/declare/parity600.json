@@ -1,6 +1,0 @@
-{
-  "lane": "parity600",
-  "files": ["src/lib/automation/project/jobs/types.ts"],
-  "kind": "equivalent",
-  "reason": "Metadata screening cache sizing only (2,048 to 16,384 strings, 2 MiB); the cache memoises an accept/reject check, so every input gets the same result and no saved Look can produce different output or holds."
-}
