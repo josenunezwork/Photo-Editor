@@ -26,6 +26,7 @@ import { PROJECT_METHODS_COPY as COPY, PROJECT_METHOD_MARK_REASONS, PROJECT_METH
 import { PROJECT_METHOD_RUN_CONTROL_COPY as CONTROL_COPY } from './projectMethodRunControlCopy';
 import { createProjectMethodGroupDecisions, captureGroupDecision } from './projectMethodGroupDecisions';
 import { PROJECT_METHOD_GROUP_DECISION_COPY as GROUP_COPY } from './projectMethodGroupDecisionCopy';
+import { PROJECT_METHOD_FIX_COPY as FIX_COPY } from './projectMethodFixCopy';
 import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
 import { PROJECT_METHOD_TEACH_STEP_COPY as TEACH_COPY } from './projectMethodTeachStepCopy';
 import { PROJECT_METHOD_INSPECTOR_COPY as INSPECT_COPY } from './projectMethodInspectorCopy';
@@ -923,7 +924,7 @@ it('offers a single Ask handoff only with a live engine in a provider build', as
   renderReview({ onOpenInAsk, onOpenInEditor: vi.fn() });
   const check = await screen.findByRole('region', { name: COPY.checksSection(1) });
   const photoActions = within(within(check).getByRole('listitem'));
-  expect(photoActions.getAllByRole('button').map(button => button.textContent)).toEqual([COPY.openInEditor]);
+  expect(photoActions.getAllByRole('button').map(button => button.textContent)).toEqual([COPY.openInEditor, FIX_COPY.trigger]);
   expect(within(check).queryByRole('button', { name: COPY.openInAsk })).toBeNull();
 
   vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
@@ -932,7 +933,7 @@ it('offers a single Ask handoff only with a live engine in a provider build', as
   setConnection('connected');
   const ask = within(check).getByRole('button', { name: COPY.openInAsk });
   expect(screen.getAllByRole('button', { name: COPY.openInAsk })).toEqual([ask]);
-  expect(photoActions.getAllByRole('button').map(button => button.textContent)).toEqual([COPY.openInEditor, COPY.openInAsk]);
+  expect(photoActions.getAllByRole('button').map(button => button.textContent)).toEqual([COPY.openInEditor, COPY.openInAsk, FIX_COPY.trigger]);
   fireEvent.click(ask);
   expect(onOpenInAsk).toHaveBeenCalledExactlyOnceWith('b');
   expect(fetchSpy).not.toHaveBeenCalled();
