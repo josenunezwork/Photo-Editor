@@ -8,6 +8,7 @@ import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePa
 import { creativeAssignmentFollowUpV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { readSteeringFollowUpPhraseV1 } from '@/lib/automation/agent/creativePartner/steeringPhrases';
 import type { AskMessage } from './askPresentationTypes';
+import { ASK_REQUEST_BUBBLE_CLASS } from './askConversationStyle';
 import { useId, useState, type ReactNode, type Ref } from 'react';
 import { ASK_CONTROL_CLASS, ASK_ASSESSMENT_COPY, ASK_COPY, ASK_SUPPORT_COPY, askWithdrawLabel, askRequestLabel, askUseRequestLabel, askReviewRequestReplacementLabel } from './askCopy';
 
@@ -101,9 +102,17 @@ export interface AskConversationProps {
    */
   readonly followUps?: ReactNode;
   readonly showDraftDetails?: boolean;
+  /**
+   * E1-3: a question from Ask about the latest request, said as Ask's line in the conversation (after the request,
+   * directly above the composer) with its answers as chips under it. The live region announces the same words, so
+   * this visible copy is not read a second time.
+   */
+  readonly question?: string | null;
+  readonly questionActions?: ReactNode;
 }
 
-export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWithdrawClause, latestRequestRef, reply = null, replyKind = 'reply', replyDetail = null, replyAction = null, followUps = null, showDraftDetails = true }: AskConversationProps) {
+
+export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWithdrawClause, latestRequestRef, reply = null, replyKind = 'reply', replyDetail = null, replyAction = null, followUps = null, showDraftDetails = true, question = null, questionActions = null }: AskConversationProps) {
   const projects = useLibraryStore(state => state.projects);
   const photoNames = new Map(projects.flatMap(project => project.documents.map(ref => [ref.id, ref.title] as const)));
   // Unmet clauses belong to the live unkept draft only and clear on Keep, Discard, and photo switch.
@@ -121,7 +130,9 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
   for (const message of messages) if (message.role === 'user') latestRequestId = message.id;
   const hasLaterOutcome = messages.length > 0 && messages[messages.length - 1]!.id !== latestRequestId;
   let requestOrdinal = 0;
-  return <div className="grid min-w-0 grid-cols-1 gap-3 text-[12px] leading-5 text-primary">
+  // E1-3: the conversation reads top to bottom, oldest to newest; the frame anchors it to the bottom of the scroll area
+  // so the newest exchange sits directly above the composer.
+  return <div data-ask-conversation="true" className="grid min-w-0 grid-cols-1 gap-3 text-[13px] leading-5 text-primary">
     {/* Before a first request this renders nothing: the first screen is the box, and the primer
         (including that nothing changes until Keep) lives in Ask's More Options disclosure.
         MAGIC1 A1: a conversation — the person's words, then Ask's one line. The request's number stays the item's name
@@ -132,9 +143,10 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
       return <li key={message.id} tabIndex={ordinal !== null ? -1 : undefined}
       ref={message.id === latestRequestId ? latestRequestRef : undefined}
       aria-label={ordinal !== null ? askRequestLabel(ordinal) : undefined}
-      className={message.id === latestRequestId ? 'focus-ring min-w-0 ml-6 rounded border border-border bg-input p-3' : 'focus-ring min-w-0 px-1 text-secondary'}>
+      data-ask-request={ordinal !== null ? 'true' : undefined}
+      className={ordinal !== null ? 'focus-ring grid min-w-0 justify-items-end gap-1 rounded' : 'focus-ring min-w-0 px-1 text-secondary'}>
       {ordinal === null ? <p className="mb-1 text-[11px] font-medium text-secondary">{ASK_COPY.assistant}</p> : null}
-      <p title={message.text} className={message.id === latestRequestId ? 'whitespace-pre-wrap break-words' : 'line-clamp-2 whitespace-pre-wrap break-words'}>{message.text}</p>
+      <p title={message.text} className={`${ordinal !== null ? ASK_REQUEST_BUBBLE_CLASS : ''} ${message.id === latestRequestId ? 'whitespace-pre-wrap break-words' : 'line-clamp-2 whitespace-pre-wrap break-words'}`}>{message.text}</p>
       {message.photoIds?.length ? <details className="text-[11px] text-secondary"><summary className="focus-ring cursor-pointer">{ASK_PROJECT_COPY.affected(message.photoIds.length)}</summary><ul>{message.photoIds.map(id => <li key={id}>{photoNames.get(id) ?? ASK_PROJECT_COPY.photoUnavailable}</li>)}</ul></details> : null}
       {message.savedPhotos?.length && onReviewSavedPhoto ? <details className="text-[11px] text-secondary">
         <summary className="focus-ring cursor-pointer">{ASK_SET_REVIEW_COPY.savedPhotos(message.savedPhotos.length)}</summary>
@@ -146,10 +158,15 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
             {ref ? ASK_SET_REVIEW_COPY.savedPhotoVersions(ref.title) : ASK_SET_REVIEW_COPY.savedPhotoUnavailable}</button></li>;
         })}</ul>
       </details> : null}
-      {message.discarded ? <p className="truncate text-[11px] text-muted">{ASK_COPY.discarded}</p>
-        : (message.id !== latestRequestId || hasLaterOutcome) && message.reply ? <p title={formatAskReplySentence(message.reply) ?? message.reply} className="truncate text-[11px] text-muted">{formatAskReplySentence(message.reply)}</p> : null}
-    </li>; })}</ol> : view.brief ? <p className="ml-6 whitespace-pre-wrap break-words rounded border border-border bg-input p-3">{view.brief.originalText}</p> : null}
-    {messages.length || view.brief ? <AskReply line={hasLaterOutcome || messages.find(message => message.id === latestRequestId)?.discarded ? null : reply} kind={replyKind} detail={replyDetail} action={replyAction} /> : null}
+      {/* An earlier exchange's reply is Ask's words, so it sits under the bubble at the left, not inside it. */}
+      {message.discarded ? <p className="justify-self-stretch truncate px-1 text-[11px] text-muted">{ASK_COPY.discarded}</p>
+        : (message.id !== latestRequestId || hasLaterOutcome) && message.reply ? <p title={formatAskReplySentence(message.reply) ?? message.reply} className="justify-self-stretch truncate px-1 text-[12px] leading-5 text-secondary">{formatAskReplySentence(message.reply)}</p> : null}
+    </li>; })}</ol> : view.brief ? <p className={`${ASK_REQUEST_BUBBLE_CLASS} whitespace-pre-wrap break-words`}>{view.brief.originalText}</p> : null}
+    {question ? <div data-ask-question="true" className="grid min-w-0 gap-2 px-1">
+      <p aria-hidden="true" className="min-w-0 break-words text-[13px] leading-5 text-primary">{question}</p>
+      {questionActions}
+    </div> : null}
+    {(messages.length || view.brief) && !question ? <AskReply line={hasLaterOutcome || messages.find(message => message.id === latestRequestId)?.discarded ? null : reply} kind={replyKind} detail={replyDetail} action={replyAction} /> : null}
     {draftSteps.length > 1 || (draftSteps.length > 0 && unmet.length > 0) ? <section aria-label={ASK_COPY.draftSteps}
       data-ask-draft-steps="true" className="grid gap-1 rounded border border-border p-3">
       <h3 className="font-medium">{ASK_COPY.draftSteps}</h3>

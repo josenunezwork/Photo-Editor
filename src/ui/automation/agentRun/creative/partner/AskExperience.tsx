@@ -26,6 +26,7 @@ import {
   useActiveAskArea,
 } from './area/askAreaState';
 import { AskConversation, AskRequestOptions, askReplyLineV1 } from './AskConversation';
+import { ASK_CHIP_CLASS } from './askConversationStyle';
 import { canDraftCreativeAssignmentInRegionV1, creativeAssignmentFollowUpV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
@@ -772,7 +773,9 @@ export function AskExperience(props: AskExperienceProps) {
   // `useAskKeep`, so the same action and enablement) is a compact control on Ask's reply row: reached in reading and
   // keyboard order right after Ask's line, never a second primary button. In a sheet the slot's own Keep stays.
   const panelKeep = draftOnPhoto ? <>
-    <button type="button" className={`${ASK_CONTROL_CLASS} shrink-0`} data-ask-keep="panel" data-ask-keep-checking={keepControl.checking ? 'true' : undefined}
+    {/* E1-3: Keep lives on the draft bar; this one is its route for assistive technology and the keyboard, shown only
+        while it has keyboard focus. */}
+    <button type="button" className={`${ASK_CONTROL_CLASS} shrink-0 sr-only focus-visible:not-sr-only`} data-ask-keep="panel" data-ask-keep-checking={keepControl.checking ? 'true' : undefined}
       disabled={!keepControl.canKeep} onClick={keepControl.keep} aria-describedby={`${id}-keep-reason`}>
       {keepControl.pending ? ASK_COPY.keeping : view.decision?.kind === 'partial' ? ASK_COPY.keepPartial : ASK_COPY.keep}</button>
     {/* The slot's reason, moved with its Keep: what a partial Keep keeps (said in view by the slot), or why Keep waits. */}
@@ -855,10 +858,7 @@ export function AskExperience(props: AskExperienceProps) {
   const unkeptDraft = !setReviewOpen && !taskWorkspaceActive && view.currentDraft !== null && view.sourceStatus === 'current' && barDecision
     && view.publication !== 'committed' && view.publication !== 'committing' && view.publication !== 'uncertain'
     && (view.presentation === 'exact-draft' || view.presentation === 'progressive-draft');
-  const teaching = useRef({ sessionId: view.sessionId, drafts: new Set<string>() });
-  if (teaching.current.sessionId !== view.sessionId) teaching.current = { sessionId: view.sessionId, drafts: new Set() };
-  if (view.currentDraft && view.reply?.kind === 'draft') teaching.current.drafts.add(`${view.assignmentId}:${view.currentDraft.intentRevision}`);
-  const teachFollowUps = unkeptDraft && !markRemovalDraft && teaching.current.drafts.size > 0 && teaching.current.drafts.size <= 2;
+  // E1-3: the follow-up chips are the next words; the "Try:" line that repeated them is gone.
   const wordsAction = view.actions.steer.enabled && view.inputContext !== null ? 'steer' : 'submit';
   const wordsSendable = view.actions[wordsAction].enabled && view.inputContext !== null && !composing;
   const sendWords = (text: string) => {
@@ -870,7 +870,7 @@ export function AskExperience(props: AskExperienceProps) {
   };
   const focusAnswer = () => inputRef.current?.focus({ preventScroll: true });
   const answerButtons = question ? <div className="flex flex-wrap gap-2" data-ask-clarification-actions="true">
-    {options?.answers.map(answer => <button key={answer.label} type="button" className={ASK_CONTROL_CLASS}
+    {options?.answers.map(answer => <button key={answer.label} type="button" className={ASK_CHIP_CLASS}
       disabled={composing || !unboundAdmission && !wordsSendable || draft.text.trim().length > 0 && draft.text !== affectedWords}
       onClick={() => {
         cancelAskAreaPendingRequest();
@@ -881,8 +881,8 @@ export function AskExperience(props: AskExperienceProps) {
           focusAnswer();
         } else sendWords(answer.words);
       }}>{answer.label}</button>)}
-    <button type="button" className={ASK_CONTROL_CLASS} onClick={focusAnswer}>{ASK_COPY.writeReply}</button>
-    {!options ? <button type="button" className={ASK_CONTROL_CLASS}
+    <button type="button" className={ASK_CHIP_CLASS} onClick={focusAnswer}>{ASK_COPY.writeReply}</button>
+    {!options ? <button type="button" className={ASK_CHIP_CLASS}
       disabled={composing || explicitQuestion && !view.actions['dismiss-preview'].enabled}
       onClick={() => {
         if (explicitQuestion) emit({ type: 'dismiss-preview' });
@@ -894,7 +894,7 @@ export function AskExperience(props: AskExperienceProps) {
   // focus stays where the person left it.
   useLayoutEffect(() => {
     const container = conversationScrollRef.current;
-    const row = container?.querySelector('[data-ask-reply="true"], [data-ask-keep="panel"]')?.parentElement;
+    const row = container?.querySelector('[data-ask-reply="true"], [data-ask-question="true"] > p, [data-ask-keep="panel"]')?.parentElement;
     if (!container || !row || !container.contains(row)) return;
     const result = container.querySelectorAll('[data-ask-draft-steps], [data-ask-unmet-steps], [data-ask-follow-ups], '
       + '[data-ask-engine-remainder], [data-ask-upscale-remainder], [data-ask-needs-area-actions]');
@@ -921,7 +921,7 @@ export function AskExperience(props: AskExperienceProps) {
     {squareChoice ? <AskSquareCropChoice choice={squareChoice} disabled={!wordsSendable || !photoQuiet} onChoose={sendWords} /> : null}
     <div role="group" aria-label={ASK_COPY.followUps} data-ask-follow-ups="true" className="flex flex-wrap gap-2 px-1">
       {followUpChips.map(chip => <button type="button" key={chip.id}
-        className={`${ASK_CONTROL_CLASS} rounded-full`} data-ask-follow-up={chip.id} disabled={!wordsSendable}
+        className={ASK_CHIP_CLASS} data-ask-follow-up={chip.id} disabled={!wordsSendable}
         onClick={() => sendWords(chip.text)}>{chip.label}</button>)}
     </div>
   </> : null;
@@ -959,6 +959,9 @@ export function AskExperience(props: AskExperienceProps) {
   // (R27: an attempt announces the reason it actually has).
   const duplicateAreaStatus = needsAreaHint && currentFailure === ASK_REFUSAL_COPY['needs-target'] && (hasRequests || view.brief !== null);
   // A failed action on a kept result (Export) is not a request that went unserved; it speaks for itself.
+  // E1-3: a question from Ask is said in the conversation, after the request and above the composer; the live region
+  // still announces it, off the visible line.
+  const questionInConversation = !setReviewOpen && !taskWorkspaceActive && question !== null && !explicitQuestion;
   const statusShown = !setReviewOpen && (question !== null && !explicitQuestion || keptActionFailure !== null || !needsAnswer && unservedReply === null && (subjectBackgroundFailure !== null || !props.engineSetupOpen && enginePrompt.kind === 'none' && !hasTools && !duplicateAreaStatus && (currentFailure !== null || engineReply)));
   const announcedReply = useRef<{ key: string; text: string } | null>(null);
   const replyStatus = view.announcement === null || ['idle', 'working', 'draft-ready', 'partial'].includes(view.announcement.code);
@@ -1073,14 +1076,14 @@ export function AskExperience(props: AskExperienceProps) {
       taskWorkspaceActive={taskWorkspaceActive} engineStatus={taskWorkspaceActive ? slots?.engineStatus : null}
       titleId={`${id}-title`} />}
     body={<>
-      {!taskWorkspaceActive ? <div className={`grid shrink-0 gap-2 px-3 ${ASK_SHORT_CHROME.stackGap} ${simplifiedEmpty && !hasRequests && !statusShown ? '' : `pt-3 ${ASK_SHORT_CHROME.padTop}`} ${hasRequests && (statusShown || !subjectBackgroundFailure && !simplifiedEmpty && !quietStage || showProgressive && !draftOnPhoto) ? 'border-b border-border pb-2' : ''}`}>
+      {!taskWorkspaceActive ? <div className={`grid shrink-0 gap-2 px-3 ${ASK_SHORT_CHROME.stackGap} ${simplifiedEmpty && !hasRequests && !statusShown ? '' : `pt-3 ${ASK_SHORT_CHROME.padTop}`} ${hasRequests && (statusShown && !questionInConversation || !subjectBackgroundFailure && !simplifiedEmpty && !quietStage || showProgressive && !draftOnPhoto) ? 'border-b border-border pb-2' : ''}`}>
         {/* MAGIC1 A1: a routine stage (a draft showing, checking, checked, ready) is said by the photo and the bar, so the
             line leaves the view; it stays for assistive technology and for the composer's reason. */}
         <p id={stageId} className={subjectBackgroundFailure || simplifiedEmpty || statusShown || quietStage ? 'sr-only' : 'text-[12px] leading-5 text-secondary'}>{stageLine}</p>
         {showProgressive && !draftOnPhoto ? <p data-ask-draft-label="true" className="w-fit rounded border border-border px-2 py-1 text-[11px] leading-4 text-secondary">{ASK_COPY.draftPreview}</p> : null}
         {/* The one live status source for this workspace (CP1 §12). Everything else that
             needs to state a reason references this region rather than repeating it. */}
-        <div id={statusId} role="status" aria-live="polite" aria-atomic="true" className={statusShown ? 'break-words text-[12px] leading-5 text-primary' : 'sr-only'}>
+        <div id={statusId} role="status" aria-live="polite" aria-atomic="true" className={statusShown && !questionInConversation ? 'break-words text-[12px] leading-5 text-primary' : 'sr-only'}>
           {nativeSpotRequest ? null : setReviewOpen ? requestReply : question && !explicitQuestion ? <span key={questionKey}>{question}</span> : needsAnswer ? null : offTopic ? <span key={replyRequestKey}>{ASK_COPY.photoEditsOnly}</span> : retouchReply ? <span key={`retouch-${replyRequestKey}`}>{retouchReply}</span> : subjectBackgroundFailure && !unservedReply ? <span>{subjectBackgroundFailure}</span> : keptActionFailure ? <span>{keptActionFailure.message}</span> : unservedReply || currentFailure && hasTools ? <span key={`unserved-${replyRequestKey}`}>{unservedReply ?? engineFallbackReply ?? currentFailure}</span> : kept ? <span key={`kept-${replyRequestKey}`}>{ASK_ANNOUNCEMENT_COPY.committed}</span> : enginePrompt.kind === 'full' ? <span key={`engine-disconnected-${replyRequestKey}`}>{enginePrompt.message}</span> : enginePrompt.kind === 'one-line' && !enginePrompt.forCompoundRemainder ? <span key={`engine-disconnected-link-${replyRequestKey}`}>{enginePrompt.linkLabel}</span> : props.engineSetupOpen && !currentRequestDrafted && onDeviceCannot && engineWords.trim().length > 0 ? <span key={`engine-setup-${replyRequestKey}`}>{ASK_COPY.enginePromptForRequest(engineWords)}</span> : engineReply ? <span key={`engine-${view.viewRevision.toString()}`}>{ASK_COPY.engineReply}</span>
             : currentFailure ? <span key={currentLocalFailure ? `local-refusal-${currentLocalFailure.eventId.toString()}` : `refusal-${replyRequestKey}-${currentFailure}`}>{currentFailure}</span>
             : replacementNotice ? <span>{replacementNotice}</span>
@@ -1089,7 +1092,7 @@ export function AskExperience(props: AskExperienceProps) {
             : showProgressive ? <span key={progressive.displayId}>{ASK_COPY.progressiveShown}</span>
             : view.announcement ? <span key={view.announcement.id}>{ASK_ANNOUNCEMENT_COPY[view.announcement.code]}</span> : null}
         </div>
-        {!explicitQuestion ? answerButtons : null}
+        {!explicitQuestion && !questionInConversation ? answerButtons : null}
         {/* The engine reply's one button, directly under its sentence. It opens the engine's panel; it sends nothing. */}
         {engineReply && !hasTools && !retouchReply ? <div data-ask-help="engine"><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`}
           aria-describedby={statusId} onClick={() => onOpenEngine?.(engineWords)}>{ASK_COPY.openInEngine}</button></div> : null}
@@ -1120,7 +1123,8 @@ export function AskExperience(props: AskExperienceProps) {
           {markOffered && markAnswers ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onMarkArea}>{ASK_COPY.markArea}</button> : null}
         </div> : null}
       </div> : null}
-      <div ref={conversationScrollRef} id={`${id}-body-conversation`} data-ask-conversation-scroll="true" hidden={displayBody !== 'conversation'} className={displayBody === 'conversation' ? taskWorkspaceActive ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain p-3' : 'hidden'}>
+      {/* E1-3: with a conversation the newest exchange sits directly above the composer, so the bottom gap is small. */}
+      <div ref={conversationScrollRef} id={`${id}-body-conversation`} data-ask-conversation-scroll="true" hidden={displayBody !== 'conversation'} className={displayBody === 'conversation' ? taskWorkspaceActive ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : `flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain ${hasRequests ? 'px-3 pb-1 pt-3' : 'p-3'}` : 'hidden'}>
         {!taskWorkspaceActive ? slots?.project : null}
         <div className={!taskWorkspaceActive && hasRequests ? 'mt-auto min-w-0 shrink-0' : 'contents'}>
         {/* The photo the request is about, only where Ask covers the canvas; beside the column the canvas already shows it. */}
@@ -1134,7 +1138,8 @@ export function AskExperience(props: AskExperienceProps) {
           renderBackgroundStarter={backgroundStarterButton} /> : null}
         {!taskWorkspaceActive ? <AskConversation onReviewSavedPhoto={props.onReviewSavedPhoto} view={view} messages={messages} onWithdrawClause={emit} latestRequestRef={latestRequestRef}
           reply={replyLine} replyKind={replyKind} replyDetail={!setReviewOpen && kept && !undone ? (keptSummary.current ?? draftName.current) : null} replyAction={replyAction}
-          showDraftDetails={!setReviewOpen} followUps={setReviewOpen ? null : <>{teachFollowUps ? <p data-ask-follow-up-hint="true" className="px-1 text-[12px] leading-5 text-secondary">{ASK_COPY.followUpHint}</p> : null}{followUps}{compoundEngineAction}{compoundUpscaleAction}{enginePrompt.kind === 'one-line' && enginePrompt.forCompoundRemainder ? <div className="px-1" data-ask-engine-remainder="true">{engineOneLineLink}</div> : null}{replySettled && needsAreaHint && hasOpenPhoto && (!canDraftInRegion || activeAskArea.toolMode === 'idle') ? <div className="flex flex-wrap gap-2 px-1" data-ask-needs-area-actions="true"><button type="button" className={ASK_CONTROL_CLASS} onClick={() => {
+          question={questionInConversation ? question : null} questionActions={questionInConversation ? answerButtons : null}
+          showDraftDetails={!setReviewOpen} followUps={setReviewOpen ? null : <>{followUps}{compoundEngineAction}{compoundUpscaleAction}{enginePrompt.kind === 'one-line' && enginePrompt.forCompoundRemainder ? <div className="px-1" data-ask-engine-remainder="true">{engineOneLineLink}</div> : null}{replySettled && needsAreaHint && hasOpenPhoto && (!canDraftInRegion || activeAskArea.toolMode === 'idle') ? <div className="flex flex-wrap gap-2 px-1" data-ask-needs-area-actions="true"><button type="button" className={ASK_CONTROL_CLASS} onClick={() => {
             if (canDraftInRegion && latestWords.trim().length > 0) {
               beginAskAreaPendingRequest({
                 key: replyRequestKey,
@@ -1184,7 +1189,7 @@ export function AskExperience(props: AskExperienceProps) {
     </>}
     decision={taskWorkspaceActive || setReviewOpen ? null : <AskDecisionSlot view={view} onKeep={onKeep} external={slots?.decision}
       progressive={showProgressive ? progressive : null} keepControl={keepControl} keepOnPhoto={draftOnPhoto}
-      clarification={explicitQuestion && question ? <><p className="break-words text-[12px] leading-5 text-secondary">{question}</p>{answerButtons}</> : undefined}
+      clarification={explicitQuestion && question ? <><p className="break-words text-[13px] leading-5 text-primary">{question}</p>{answerButtons}</> : undefined}
       onChooseDirection={emit}
       headingRef={decisionHeadingRef}
       onUseCurrentPhoto={() => emit({ type: 'dismiss-preview' })} onReply={() => inputRef.current?.focus({ preventScroll: true })} />}
