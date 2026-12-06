@@ -95,10 +95,10 @@ afterEach(() => {
 });
 
 it('shows only unusual Ready photos under Unusual (n) and restores all on Show All', async () => {
-  const footer = await setup(6);
+  await setup(6);
   fireEvent.click(moreItem(REVIEW_COPY.showUnusual(2)));
   expect(visibleCardIds()).toEqual(['p1', 'p4']);
-  fireEvent.click(footer.getByRole('button', { name: COPY.undoAllShowAll }));
+  fireEvent.click(moreItem(COPY.undoAllShowAll));
   expect(visibleCardIds()).toHaveLength(6);
 });
 

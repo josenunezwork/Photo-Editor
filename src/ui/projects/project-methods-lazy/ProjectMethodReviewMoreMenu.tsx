@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
+import { ChevronDown } from 'lucide-react';
 import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
 import { GHOST } from '@/ui/projects/projectButtonStyles';
 
@@ -25,7 +26,7 @@ export function ProjectMethodReviewMoreMenu({ items }: { readonly items: readonl
   if (!items.length) return null;
   return <DropdownMenu.Root modal={false} open={open} onOpenChange={setOpen}>
     <DropdownMenu.Trigger asChild>
-      <button aria-label={REVIEW_COPY.moreLabel} className={GHOST} data-project-method-review-more="true" type="button">{REVIEW_COPY.more}</button>
+      <button aria-label={REVIEW_COPY.moreLabel} className={GHOST} data-project-method-review-more="true" type="button">{REVIEW_COPY.more}<ChevronDown aria-hidden="true" className="h-3 w-3 text-muted" /></button>
     </DropdownMenu.Trigger>
     <DropdownMenu.Portal>
       <DropdownMenu.Content align="end" className="z-50 min-w-[220px] max-w-[320px] rounded-floating border border-border bg-panel-raised p-1 text-[12px] shadow-xl shadow-black/30" side="top" sideOffset={6}>
