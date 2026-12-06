@@ -68,6 +68,15 @@ export function runPaceText(pace: RunPace | null, total: number): string {
   return COPY.pace(perMinute, Math.max(0, total - pace.completed) * pace.msPerPhoto / 1000);
 }
 
+/** "Cancel Run" in the live footer: a ghost in the danger hue, kept away from the forward action. */
+export const RUNNING_CANCEL_BUTTON = 'focus-ring inline-flex min-h-8 items-center rounded border border-transparent px-3 text-[12px] font-medium text-danger transition-colors duration-150 ease-pro hover:bg-danger-surface disabled:cursor-not-allowed disabled:opacity-50';
+const CHIP = 'inline-flex h-6 items-center gap-1.5 rounded-full bg-input px-2 text-[12px] tabular-nums text-primary';
+const DOT = 'h-1.5 w-1.5 rounded-full';
+
+/**
+ * The live run as one calm, centred block: the count large enough to read across the room, a thin bar, and the
+ * latest results as photos directly under it. Six slots are always laid out so the block does not grow as results land.
+ */
 export function ProjectMethodRunningView({ summary, recent }: {
   readonly summary: ProjectMethodRunningSummary;
   readonly recent: readonly ProjectMethodRunningRecent[];
@@ -78,32 +87,35 @@ export function ProjectMethodRunningView({ summary, recent }: {
   const percent = Math.min(100, Math.round((completed / Math.max(1, total)) * 100));
   const reasons = holdReasons.slice(0, RUNNING_REASON_LIMIT);
   const shown = recent.slice(0, RUNNING_RECENT_LIMIT);
-  return <section className="grid gap-3 rounded border border-border bg-panel-raised p-3" data-project-method-running="true">
-    <div aria-label={COPY.progressLabel} aria-valuemax={total} aria-valuemin={0} aria-valuenow={completed}
-      className="h-2 w-full overflow-hidden rounded-full bg-inset" role="progressbar">
-      <div className="h-full rounded-full bg-action transition-[width] duration-300" style={{ width: `${percent}%` }} />
+  const empty = RUNNING_RECENT_LIMIT - shown.length;
+  return <section className="mx-auto grid w-full max-w-[560px] gap-4 py-6" data-project-method-running="true">
+    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      <p className="text-[20px] font-semibold tabular-nums text-primary" data-project-method-running-count="true">{COPY.progressCount(completed, total)}</p>
+      <p className="text-[13px] tabular-nums text-secondary" data-project-method-running-pace="true">{runPaceText(pace, total)}</p>
     </div>
-    <p className="text-[12px] tabular-nums text-secondary" data-project-method-running-pace="true">{runPaceText(pace, total)}</p>
-    <ul className="flex flex-wrap gap-x-4 gap-y-1 text-[12px] tabular-nums text-primary">
-      <li>{COPY.ready(ready)}</li>
-      <li>{COPY.needsCheck(needsCheck)}</li>
-      {retried ? <li>{COPY.retried(retried)}</li> : null}
+    <div aria-label={COPY.progressLabel} aria-valuemax={total} aria-valuemin={0} aria-valuenow={completed}
+      className="h-1 w-full overflow-hidden rounded-full bg-[var(--control-track-fill)]" role="progressbar">
+      <div className="h-full rounded-full bg-action transition-[width] duration-300 ease-pro motion-reduce:transition-none" style={{ width: `${percent}%` }} />
+    </div>
+    <ul aria-label={COPY.recentHeading} className="grid grid-cols-6 gap-2" data-project-method-running-recent="true">
+      {shown.map(photo => <li key={photo.id} title={photo.title}>
+        <LibraryThumbnailImage alt={photo.title} className="max-h-full max-w-full object-contain" fallback={null} value={photo.thumbnail}
+          wrapperClassName="flex aspect-square w-full max-w-20 items-center justify-center overflow-hidden rounded-lg bg-input" />
+      </li>)}
+      {Array.from({ length: empty }, (_unused, index) => <li aria-hidden="true" className="aspect-square w-full max-w-20 rounded-lg bg-input opacity-50"
+        data-project-method-running-slot="true" key={`slot-${index}`} />)}
     </ul>
-    {reasons.length > 0 ? <div className="grid gap-1" data-project-method-running-reasons="true">
-      <h4 className="text-[12px] font-semibold text-primary">{COPY.reasonsHeading}</h4>
-      <ul className="flex flex-wrap gap-x-3 gap-y-1 text-[12px] tabular-nums text-secondary">
-        {reasons.map(reason => <li key={reason.key}>{COPY.reason(reason.title, reason.count)}</li>)}
+    <ul className="flex flex-wrap items-center gap-2">
+      <li className={CHIP}><span aria-hidden="true" className={`${DOT} bg-accent`} />{COPY.ready(ready)}</li>
+      <li className={CHIP}><span aria-hidden="true" className={`${DOT} bg-warn`} />{COPY.needsCheck(needsCheck)}</li>
+      {retried ? <li className={CHIP}><span aria-hidden="true" className={`${DOT} bg-muted`} />{COPY.retried(retried)}</li> : null}
+    </ul>
+    {reasons.length > 0 ? <div className="flex flex-wrap items-baseline gap-x-1 text-[11px] tabular-nums text-secondary" data-project-method-running-reasons="true">
+      <span>{COPY.reasonsLead}</span>
+      <ul className="contents">
+        {reasons.map(reason => <li className="before:mr-1 before:content-['·'] first:before:content-none" key={reason.key}>{COPY.reason(reason.title, reason.count)}</li>)}
       </ul>
     </div> : null}
-    {shown.length > 0 ? <div className="grid gap-1">
-      <h4 className="text-[12px] font-semibold text-primary">{COPY.recentHeading}</h4>
-      <ul className="grid grid-cols-6 gap-2" data-project-method-running-recent="true">
-        {shown.map(photo => <li key={photo.id} title={photo.title}>
-          <LibraryThumbnailImage alt={photo.title} className="max-h-full max-w-full object-contain" fallback={null} value={photo.thumbnail}
-            wrapperClassName="flex h-16 items-center justify-center overflow-hidden rounded border border-border bg-input" />
-        </li>)}
-      </ul>
-    </div> : null}
-    <p className="text-[12px] text-secondary">{COPY.walkAway}</p>
+    <p className="text-[11px] text-secondary">{COPY.walkAway}</p>
   </section>;
 }

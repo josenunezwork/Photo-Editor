@@ -183,6 +183,24 @@ it('shows the running view instead of result cards while the run is live, and of
   expect(readMethodCandidate).not.toHaveBeenCalled();
 });
 
+it('lays the live footer out as Cancel Run at the left, then Pause and the one primary Run in Background at the right', async () => {
+  const footer = renderReview(job());
+  const background = await footer.findByRole('button', { name: RUNNING_COPY.runInBackground });
+  const pause = footer.getByRole('button', { name: CONTROL_COPY.pause });
+  const cancel = footer.getByRole('button', { name: CONTROL_COPY.cancelRun });
+  const buttons = footer.getAllByRole('button');
+  // Cancel opens the row; the forward action closes it, with Pause beside it and never Cancel.
+  expect(buttons[0]).toBe(cancel);
+  expect(buttons.at(-1)).toBe(background);
+  expect(buttons.at(-2)).toBe(pause);
+  expect(cancel.dataset.projectMethodRunCancel).toBe('true');
+  expect(cancel.className).toContain('text-danger');
+  expect(cancel.className).not.toContain('bg-input');
+  expect(background.className).toContain('bg-action');
+  expect(pause.className).not.toContain('bg-action');
+  expect(footer.getAllByRole('button').filter(button => button.className.includes('bg-action'))).toHaveLength(1);
+});
+
 it('pins the stopped status and Resume in a sticky banner when Review opens at Ready', async () => {
   renderReview(job({ status: 'interrupted' }), projectWith(snapshot), 'ready');
   const status = await screen.findByText(CONTROL_COPY.stoppedResumable(1, 3, 2));
