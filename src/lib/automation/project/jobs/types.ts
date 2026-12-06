@@ -617,8 +617,10 @@ function hasOnlyKeys(value: Record<string, unknown>, keys: readonly string[]): b
   return Object.keys(value).every((key) => allowed.has(key));
 }
 
-const MAX_CACHED_METADATA_STRINGS = 2_048;
-const MAX_CACHED_METADATA_CODE_UNITS = 512 * 1024;
+// Sized above one full 600-photo plan (about six distinct strings per target). A smaller FIFO cycles with no hits while
+// the plan is reread for every photo, so each settlement rescanned the whole plan.
+const MAX_CACHED_METADATA_STRINGS = 16_384;
+const MAX_CACHED_METADATA_CODE_UNITS = 2 * 1024 * 1024;
 const MAX_CACHED_METADATA_STRING_LENGTH = 4_096;
 const screenedMetadataStrings = new Set<string>();
 let cachedMetadataCodeUnits = 0;
