@@ -208,6 +208,21 @@ it('uses one Tab stop for sample choices and moves it with the arrow keys', asyn
   expect(buttons[1]!.getAttribute('aria-pressed')).toBe(selected === 'true' ? 'false' : 'true');
 });
 
+it('draws the sample picker on the dialog tone with one caption line reserved on every tile', async () => {
+  const { photos } = stubPickerChecks();
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={photos} selectedIds={[]} /></TooltipProvider>);
+  await waitForTiles();
+  const section = screen.getByRole('heading', { name: COPY.samplesTitle }).closest('section')!;
+  expect(section.className).not.toMatch(/\bborder\b|\bbg-panel\b/);
+  const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-project-method-sample-option]'));
+  for (const button of buttons) {
+    const name = button.querySelector('[data-project-method-middle-name]')!;
+    expect(name.getAttribute('title')).toBe(name.textContent);
+    // The reserved note line follows the name on every tile, with or without a note.
+    expect(name.nextElementSibling?.className).toMatch(/\bmin-h-4\b/);
+  }
+});
+
 it('checks three initial picks while the rest of a 120-photo inventory is still unread', async () => {
   let resumeFirst!: () => void;
   let resumeSecond!: () => void;

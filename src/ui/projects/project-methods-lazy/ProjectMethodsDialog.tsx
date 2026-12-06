@@ -83,6 +83,7 @@ import { projectMethodSubjectEvidence } from './projectMethodSamConnection';
 import { PROJECT_METHOD_EDIT_COPY as EDIT_COPY } from './projectMethodEditCopy';
 import { filterSampleOptionsByTitle } from './projectMethodSampleFilter';
 import { PROJECT_METHOD_SAMPLE_FILTER_COPY as FIND_COPY } from './projectMethodSampleFilterCopy';
+import { ProjectMethodMiddleName } from './ProjectMethodMiddleName';
 import { PROJECT_METHODS_COPY as COPY, projectMethodReasonText } from './projectMethodsCopy';
 import { affectedRunIds, defaultRunScope } from './projectMethodAffectedScope';
 import { PROJECT_METHODS_RUN_SCOPE_COPY as SCOPE_COPY } from './projectMethodsRunScopeCopy';
@@ -2003,7 +2004,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       {view === 'other-projects' ? <ProjectMethodOtherProjectsView busy={proofBusy} failed={otherLooksFailed} looks={otherLooks}
         onSelect={look => void chooseOtherProjectLook(look)} /> : null}
 
-      {view === 'samples' ? <section aria-labelledby="project-methods-samples" className={SECTION}>
+      {/* Tiles sit on the dialog tone: no section box around the picker (one border level). */}
+      {view === 'samples' ? <section aria-labelledby="project-methods-samples" className="grid gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="focus-ring sr-only" data-project-method-step-heading id="project-methods-samples" tabIndex={-1}>{COPY.samplesTitle}</h3>
           <div className="ml-auto flex flex-wrap items-center gap-2">
@@ -2097,9 +2099,11 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                     {suggestedHere ? <span className="absolute bottom-1 left-1 rounded-full bg-black/70 px-1.5 py-0.5 text-[11px] text-white">{COPY.suggested}</span> : null}
                     {chosen ? <span aria-hidden="true" className="absolute right-1 top-1 grid h-5 w-5 place-items-center rounded-full bg-action text-white"><Check className="h-3 w-3" /></span> : null}
                   </span>
-                  <span className="truncate text-[11px] text-secondary" title={title}>{title}</span>
-                  {note ? <span className="flex items-start gap-1 text-[11px] text-secondary" id={noteId}>
-                    {subjectRefusal && !stillChecking ? <span aria-hidden="true" className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-warn" /> : null}{note}</span> : null}
+                  <ProjectMethodMiddleName className="text-[11px] text-secondary" name={title} />
+                  {/* Every tile reserves this line so rows are even; the whole note stays the button's description. */}
+                  <span className="flex min-h-4 min-w-0 items-center gap-1 text-[11px] text-secondary" id={note ? noteId : undefined} title={note ?? undefined}>
+                    {note && subjectRefusal && !stillChecking ? <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-warn" /> : null}
+                    {note ? <span className="min-w-0 truncate">{note}</span> : null}</span>
                 </button></li>;
               })}
             </ul>
