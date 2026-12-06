@@ -23,7 +23,7 @@ import {
 import { CODEX_CLI_DEFAULT_MODEL } from './codexCliProtocol';
 import {
   MethodAuthoringBeforePaidDispatch, prepareMethodAuthoringContract, projectMethodAuthoringImages,
-  type MethodAuthoringAdmission, type MethodAuthorTransport, type MethodAuthorUsage,
+  type MethodAuthoringAdmission, type MethodAuthorTransport,
 } from './methodAuthoring';
 
 const reserveMicros = PROJECT_METHOD_AUTHORING_SUBSCRIPTION_RESERVE_MICROS;
