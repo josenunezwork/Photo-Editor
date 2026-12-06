@@ -548,3 +548,21 @@ it('R7 returns to an older run’s unkept Ready photo after a replacement-only r
   fireEvent.click(within(notice).getByRole('button', { name: COPY.reviewWaiting }));
   expect(onOpen).toHaveBeenCalledWith({ reviewJobId: 'run-old', reviewSection: 'ready' });
 });
+
+it('offers Resume or Review for a stopped run that has ready photos and opens the stopped section', async () => {
+  const job = { ...lookApplication, status: 'interrupted', lease: null, attempts: [{}],
+    plan: { ...lookApplication.plan, projectMethod: { ...lookApplication.plan.projectMethod!,
+      targets: project.documents.map(ref => ({ documentRefId: ref.id })) } },
+    batchSummary: { nextOrdinal: 2, activeOrdinal: null, resumeSafety: 'safe' },
+  } as unknown as AutomationJobRecord;
+  listItems.mockResolvedValue({ items: [
+    { ordinal: 0, documentRefId: 'old', status: 'succeeded', startedAt: 2, methodResult: {} },
+    { ordinal: 1, documentRefId: 'fresh', status: 'succeeded', startedAt: 2, methodResult: {} },
+    { ordinal: 2, documentRefId: 'fresh-2', status: 'pending', startedAt: null },
+  ], corruptCount: 0 });
+  const open = vi.fn();
+  render(<Notice inputs={{ jobs: [job], looks }} onOpen={open} />);
+  const notice = within(await screen.findByRole('group', { name: COPY.stoppedAt(2, 3, 2) }));
+  fireEvent.click(notice.getByRole('button', { name: COPY.resumeOrReview }));
+  expect(open).toHaveBeenCalledWith({ reviewJobId: 'first', reviewSection: 'stopped' });
+});
