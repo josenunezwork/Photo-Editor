@@ -1,0 +1,6 @@
+{
+  "lane": "decode-plan-once",
+  "files": ["src/lib/automation/project/jobs/types.ts"],
+  "kind": "equivalent",
+  "reason": "decodeAutomationJobPlan reuses a prior decode only for a byte-identical strictly plain JSON input and returns a private clone; every other input takes the unchanged full decoder. Same accept/reject results and same decoded plan, so no saved Look can produce different output or holds (types.planMemo.test.ts; types/database/projectMethod suites green)."
+}
