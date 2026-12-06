@@ -58,6 +58,7 @@ import {
   validateProviderImage,
 } from './openai-automation-image';
 import { createProviderDeadline } from './provider-deadline';
+import { headlessLaunchOptions } from './headlessBrowser/launchOptions.mjs';
 
 export interface AiTreatmentRunnerArgs {
   allowRemoteContent: boolean;
@@ -1010,7 +1011,7 @@ async function openEditor(args: Args): Promise<{
   }
   if (viteExitedEarly(vite)) throw new Error('GIMPshop dev server exited before the runner could connect.');
   await waitForApp(appUrl);
-  const browser = await chromium.launch({ headless: args.headless });
+  const browser = await chromium.launch({ ...headlessLaunchOptions(), headless: args.headless });
   try {
     const page = await openTrustedEditorPage(browser, appUrl);
     return { appUrl, browser, page, vite };

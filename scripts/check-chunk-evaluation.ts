@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { resolve, sep } from 'node:path';
 import type { Manifest } from 'vite';
+import { headlessLaunchOptions } from './headlessBrowser/launchOptions.mjs';
 
 export interface ChunkEvaluationOrder {
   readonly label: string;
@@ -76,7 +77,7 @@ export async function checkChunkEvaluation(dist: string): Promise<void> {
   const failures: string[] = [];
   try {
     const { chromium } = await import('@playwright/test');
-    const browser = await chromium.launch({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
+    const browser = await chromium.launch(headlessLaunchOptions({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] }));
     try {
       for (const order of orders) {
         const context = await browser.newContext({ serviceWorkers: 'block' });

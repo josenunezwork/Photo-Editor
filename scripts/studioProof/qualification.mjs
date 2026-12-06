@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { chromium } from '@playwright/test';
 import { COPY } from './copy.ts';
+import { headlessLaunchOptions } from '../headlessBrowser/launchOptions.mjs';
 
 const [evidenceArg, inputsArg, baselineArg] = process.argv.slice(2);
 assert.ok(evidenceArg && inputsArg && baselineArg, 'Usage: node scripts/studioProof/qualification.mjs EXTERNAL_EVIDENCE_DIR INDEPENDENT_INPUTS_ROOT FROZEN_V1_PROOF_ROOT');
@@ -74,7 +75,7 @@ await writeFile(join(root, 'size-and-byte-parity.json'), JSON.stringify(sizeRece
 await command('verify-compact-proof', ['verify', '--proof', proof, '--input', originals]);
 await command('frozen-v1-explicitly-refused', ['verify', '--proof', baseline, '--input', originals], 1, /unsupported-pre-release-proof-format/u);
 const pin = JSON.parse(await readFile(resolve('node_modules/playwright-core/browsers.json'), 'utf8')).browsers.find(row => row.name === 'chromium');
-const browser = await chromium.launch({ channel: 'chromium', headless: true });
+const browser = await chromium.launch(headlessLaunchOptions({ channel: 'chromium' }));
 assert.equal(browser.version(), pin.browserVersion);
 const browserIdentity = { version: browser.version(), revision: pin.revision, executable: chromium.executablePath(), channel: 'chromium' };
 const context = await browser.newContext({ acceptDownloads: true, viewport: { width: 1440, height: 1000 } });

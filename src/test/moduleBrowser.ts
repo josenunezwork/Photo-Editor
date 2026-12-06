@@ -1,5 +1,6 @@
 import { chromium, type Browser, type LaunchOptions } from '@playwright/test';
 
+import { headlessLaunchOptions } from '@/../scripts/headlessBrowser/launchOptions.mjs';
 import { startModuleBrowserServer } from './moduleBrowserServer';
 
 type ModuleBrowserOptions = Omit<LaunchOptions, 'headless' | 'channel'> & {
@@ -12,11 +13,9 @@ type ModuleBrowserOptions = Omit<LaunchOptions, 'headless' | 'channel'> & {
  * in the governing spec. Keep all caller-specific WebGL and memory-inspection flags.
  */
 export function launchModuleBrowser({ backend = 'chromium', ...options }: ModuleBrowserOptions = {}): Promise<Browser> {
-  return chromium.launch({
-    ...options,
-    headless: true,
-    ...(backend === 'chromium' ? { channel: 'chromium' } : {}),
-  });
+  if (backend === 'shell') return chromium.launch({ ...options, headless: true });
+  const gpu = headlessLaunchOptions({ channel: 'chromium', args: options.args });
+  return chromium.launch({ ...options, ...gpu });
 }
 
 /** Own acquisition and teardown together, including a rejected browser launch. */

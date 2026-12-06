@@ -4,6 +4,7 @@ import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/automation/generalImage/clien
 import { ASK_COPY, ASK_MORE_MOODS, ASK_STARTERS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { thumbnail } from './images';
 import { requireReply } from './observation';
+import { headlessLaunchOptions } from '../headlessBrowser/launchOptions.mjs';
 export const REQUESTS = [...ASK_STARTERS, ...ASK_MORE_MOODS].map(s => ({ id: s.id, label: s.label, text: s.text, starter: true }))
   .concat(['too dark', 'make the colours pop', 'blur the background', 'warmer', 'fix the white balance', 'make it look like the others']
     .map((text, i) => ({ id: `typed-${i + 1}`, label: text, text, starter: false })));
@@ -21,7 +22,7 @@ export async function startJudge() {
   let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
   try {
     await server.listen();
-    browser = await chromium.launch({ headless: true, channel: 'chromium', args: ['--enable-webgl', '--ignore-gpu-blocklist', '--disable-background-networking', '--disable-component-update'] });
+    browser = await chromium.launch(headlessLaunchOptions({ channel: 'chromium', args: ['--enable-webgl', '--ignore-gpu-blocklist', '--disable-background-networking', '--disable-component-update'] }));
     const cdp = await browser.newBrowserCDPSession();
     const gpu = await cdp.send('SystemInfo.getInfo');
     await cdp.detach();
