@@ -55,6 +55,8 @@ import {
 } from './projectMethodReviewResolve';
 import { ProjectMethodCapabilitySteps } from './ProjectMethodCapabilitySteps';
 import { ProjectMethodRequest, projectMethodSettingsName, projectMethodSettingsSummary } from './ProjectMethodRequest';
+import { ProjectMethodLiveStage } from './ProjectMethodLiveStage';
+import { createProjectMethodLivePreview } from './projectMethodLivePreview';
 import { ProjectMethodDetectedMarks } from './ProjectMethodLogoControl';
 import { clearLastProjectMethodRun, ProjectMethodRecoveredReceipt, readLastProjectMethodRun, type LastProjectMethodRun } from './ProjectMethodRecoveredReceipt';
 import { readConfirmedProjectMethodSource } from './projectMethodAuthoringPreviews';
@@ -866,6 +868,9 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const [brandMarksState, setBrandMarksState] = useState<{ readonly key: string; readonly markSet: BrandMarkSet | null } | null>(null);
   const brandMarksReady = markScopePhotos.length === 0 || brandMarksState?.key === markScopeKey;
   const markSet = brandMarksState?.key === markScopeKey ? brandMarksState.markSet : null;
+  // Live previews never prompt for folder access and never learn marks; they reuse a complete mark set when one is held.
+  const livePreview = useMemo(() => createProjectMethodLivePreview(project, readSourceWithoutPrompt, browserProjectMethodSubjectEvidence,
+    markSet && !markSet.unreadablePhotos ? markSet : null), [project, markSet]);
   const hasUserSelection = !fixedScope && !reproof && selectedRunIds.length >= 3;
   const markScopeIsUserSelection = hasUserSelection && (sizeChoice === null || scopeIds.length === baseScopeIds.length);
   const markScopeLabel = useMemo(() => {
@@ -1199,6 +1204,9 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   };
   const applyAuthoredSettings = (next: HandBuiltMethodSettings) => { setMarginEdited(true); setSettings(next); };
   const mappedSettings = authoredSettings ? withAuthoredSettings(settings, authoredSettings) : settings;
+  // The live stage previews exactly the Look Try on samples would build from these settings; a re-proof or an unedited
+  // imported Look tries its own saved version instead, so no preview is offered for those.
+  const liveStageShown = samples.length > 0 && !reproof?.next && !(importedLook && !importedLook.editedSettings);
   const canTryImportedDirectly = Boolean(importedLook && !importedLook.editedSettings && (importedLook.next
     || (!handBuiltSizeIssue(settings.size ?? HAND_BUILT_DEFAULTS.size) && validHandBuiltBackground(settings.background))));
   const tryOnSamples = async (changedSettings?: HandBuiltMethodSettings, kept: readonly ProjectSampleTrial[] = []) => {
@@ -2033,7 +2041,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         </>}
       </section> : null}
 
-      {view === 'request' ? <ProjectMethodRequest project={project} samples={samples} readSource={readSource}
+      {view === 'request' ? <div className={liveStageShown ? 'grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(320px,440px)]' : 'contents'}>
+      <ProjectMethodRequest project={project} samples={samples} readSource={readSource}
         settings={settings} engineBusy={engineBusy} blockedReason={requestBlockedReason} localOnly={Boolean(reproof || fixedScope || (base && settingsFromTeach))}
         showLogoSettings={Boolean(base && settingsFromTeach)}
         capabilityProofs={reproof?.capabilityProofs ?? importedLook?.capabilityProofs ?? base?.versions.at(-1)?.capabilityProofs}
@@ -2066,7 +2075,9 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
           setLookName(settings.name.trim() || engineLookName(settings.request));
           setEngineBusy(false);
           void tryVersion(next, previews.map(preview => preview.refId), readConfirmedProjectMethodSource(previews, readSource), result.spend);
-        }} /> : null}
+        }} />
+      {liveStageShown ? <ProjectMethodLiveStage disabled={engineBusy} documents={documentById} preview={livePreview} samples={samples} settings={settings} /> : null}
+      </div> : null}
 
       {view === 'proof' ? <section aria-labelledby="project-methods-proof" className={SECTION}>
         <h3 className="focus-ring rounded text-[13px] font-semibold text-primary" data-project-method-step-heading id="project-methods-proof" tabIndex={-1}>{COPY.proofTitle}</h3>
