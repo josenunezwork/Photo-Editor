@@ -55,6 +55,7 @@ import { downscaleRgba, RgbaView, type RgbaPixels } from './RgbaView';
 import { ProjectMethodGroupDecision } from './ProjectMethodGroupDecision';
 import { captureGroupDecision, groupDecisionRowKey, type GroupDecisionRead, type GroupDecisionRecord, type GroupDecisionSnapshot, type GroupDecisionStore } from './projectMethodGroupDecisions';
 import { PROJECT_METHOD_GROUP_DECISION_COPY as DECISION_COPY } from './projectMethodGroupDecisionCopy';
+import { PROJECT_METHOD_CHECK_SELECTION_COPY as SELECT_COPY } from './projectMethodCheckSelectionCopy';
 
 interface DecisionContext {
   readonly project: LibraryProject;
@@ -333,6 +334,13 @@ export function ProjectMethodNeedCheckGroups({
     readonly loading: boolean;
   }>({ key: '', result: null, loading: false });
   const [tickedMarginMarks, setTickedMarginMarks] = useState<ReadonlySet<string>>(() => new Set());
+  // Delivery ticks are stored as the rows a person unticked, so an untouched group decides every eligible row.
+  const [untickedRows, setUntickedRows] = useState<ReadonlySet<string>>(() => new Set());
+  const toggleRowTick = useCallback((key: string) => setUntickedRows(current => {
+    const next = new Set(current);
+    if (!next.delete(key)) next.add(key);
+    return next;
+  }), []);
   const completedMarginScan = useRef<{
     readonly key: string;
     readonly project: LibraryProject;
@@ -401,7 +409,11 @@ export function ProjectMethodNeedCheckGroups({
       return head && sameProjectMethodSourceHead(head, row.recordedHead);
     })) return 'stale';
     const result = confirmation.store.setGroupDecision(snapshot);
-    if (result.ok) confirmationSucceeded.current = true;
+    if (result.ok) {
+      confirmationSucceeded.current = true;
+      // The photos left undecided become the whole group again for the next decision.
+      setUntickedRows(previous => new Set([...previous].filter(key => !members.has(key))));
+    }
     return result.ok ? null : result.reason;
   };
   const orderedChecks = useMemo(() => groups.flatMap(group => group.rows), [groups]);
@@ -672,10 +684,13 @@ export function ProjectMethodNeedCheckGroups({
     return () => { active = false; };
   }, [activeCapabilities, boundCapabilities, capabilitySessionKey, drafts, ensureCapabilitySessions, jobId, lookDefinition, openCapabilitySandbox, parameters, project, readCandidate, readDraftSource, unresolved, terminal]);
 
-  const renderCard = (row: ProjectMethodResultRow, group: ProjectMethodNeedCheckGroup, marginMarksHeld: boolean) => {
+  const renderCard = (row: ProjectMethodResultRow, group: ProjectMethodNeedCheckGroup, marginMarksHeld: boolean, tickable: boolean) => {
     const ref = refs.get(row.documentRefId);
     const title = ref?.title ?? row.documentRefId;
     const tab = roving.tabIndex(row.documentRefId);
+    const tickKey = groupDecisionRowKey(row);
+    const ticked = tickable && !untickedRows.has(tickKey);
+    const heading = <h4 className="truncate text-[12px] font-medium text-primary" title={title}>{title}</h4>;
     const draft = drafts.get(row.ordinal) ?? null;
     const detail = needCheckCardDetail(row, group, terminal);
     const canRetryChangedPhoto = group.kind === 'source-changed' && onRetryChangedPhoto && eligiblePhotoIds.has(row.documentRefId);
@@ -710,9 +725,29 @@ export function ProjectMethodNeedCheckGroups({
         id={`${groupId}-photo-${row.ordinal}`}
         key={row.ordinal}
         onFocus={() => setActiveOrdinal(row.ordinal)}
+        onKeyDown={tickable ? event => {
+          // Space on the card itself ticks it; on a control inside the card Space keeps its own meaning.
+          if (event.target !== event.currentTarget || event.key !== ' ' || event.ctrlKey || event.metaKey
+            || event.altKey || event.shiftKey) return;
+          event.preventDefault();
+          toggleRowTick(tickKey);
+        } : undefined}
         tabIndex={tab}
       >
-        <h4 className="truncate text-[12px] font-medium text-primary" title={title}>{title}</h4>
+        {tickable ? (
+          <div className="flex min-w-0 items-center gap-1.5">
+            <input
+              aria-label={SELECT_COPY.include(title)}
+              checked={ticked}
+              className="focus-ring shrink-0 accent-accent"
+              data-project-method-check-tick={row.documentRefId}
+              onChange={() => toggleRowTick(tickKey)}
+              tabIndex={tab}
+              type="checkbox"
+            />
+            {heading}
+          </div>
+        ) : heading}
         <figure className="grid min-w-0 grid-cols-1 gap-1">
           {!pointCutoutOpen && (draft || inspectableMask) ? (
             <div
@@ -862,7 +897,7 @@ export function ProjectMethodNeedCheckGroups({
         if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey
           || event.nativeEvent.isComposing
           || !(event.target instanceof Element)
-          || event.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="alertdialog"], [data-project-method-resolved]')) return;
+          || event.target.closest('input:not([type="checkbox"]), textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="alertdialog"], [data-project-method-resolved]')) return;
         const key = event.key.toLowerCase();
         // Home and End keep their usual meaning outside a card, where they scroll the dialog.
         const edge = (key === 'home' || key === 'end') && event.target.closest('[data-project-method-result]');
@@ -905,6 +940,10 @@ export function ProjectMethodNeedCheckGroups({
         const deliveryRows = delivery && terminal && group.kind !== 'source-changed'
           ? group.rows.flatMap(row => row.recordedHead && delivery.partition.eligible.has(row)
             ? [{ ordinal: row.ordinal, documentRefId: row.documentRefId, recordedHead: row.recordedHead }] : []) : [];
+        const offersDelivery = Boolean(delivery?.scope) && deliveryRows.length > 0;
+        const tickableKeys = new Set(offersDelivery ? deliveryRows.map(groupDecisionRowKey) : []);
+        const tickedRows = deliveryRows.filter(entry => !untickedRows.has(groupDecisionRowKey(entry)));
+        const tickHelpId = `${groupId}-${index}-ticks`;
         const v6Artifact = lookDefinition?.schema === 'general-image-method-v6' ? lookDefinition.artifact : null;
         const isMarginTextGroup = group.kind === 'margin-text' && terminal && Boolean(onLeaveOutMarginText) && marginTextGroupOrdinals.length > 0;
         const currentMarginScan = isMarginTextGroup && marginScan.key === marginScanKey ? marginScan : null;
@@ -1099,16 +1138,17 @@ export function ProjectMethodNeedCheckGroups({
               {canTurnOffStep || canFindLargerOriginals || canKeepOwnSize || smallerResultOrdinals.length > 0
                 || canTrySettings || canSelectInProject || canTeachStep || showTooFewNote || deliveryRows.length > 0 ? (
                 <div className="flex flex-wrap items-center gap-2">
-                  {delivery?.scope && deliveryRows.length > 0 ? needCheckDeliveryChoices(group.kind).map(kind =>
-                    <button aria-describedby={`${groupId}-${index}`} className={BUTTON} disabled={busy} key={kind} type="button" onClick={event => {
-                      if (!delivery.scope) return;
+                  {delivery?.scope && offersDelivery ? needCheckDeliveryChoices(group.kind).map(kind =>
+                    <button aria-describedby={`${groupId}-${index} ${tickHelpId}`} className={BUTTON} disabled={busy || tickedRows.length === 0}
+                      key={kind} type="button" onClick={event => {
+                      if (!delivery.scope || tickedRows.length === 0) return;
                       confirmationSucceeded.current = false;
                       setConfirmation({
                         opener: event.currentTarget, store: delivery.store, scope: delivery.scope,
-                        position: orderedChecks.findIndex(row => row.ordinal === deliveryRows[0]?.ordinal),
-                        snapshot: captureGroupDecision(jobId, group.groupKey, kind, deliveryRows),
+                        position: orderedChecks.findIndex(row => row.ordinal === tickedRows[0]?.ordinal),
+                        snapshot: captureGroupDecision(jobId, group.groupKey, kind, tickedRows),
                       });
-                    }}>{DECISION_COPY[kind](deliveryRows.length)}</button>
+                    }}>{SELECT_COPY.delivery(kind, tickedRows.length, deliveryRows.length)}</button>
                   ) : null}
                   {canTurnOffStep && heldCapability ? (
                     <button
@@ -1201,8 +1241,27 @@ export function ProjectMethodNeedCheckGroups({
                   {TEACH_COPY.turnOffStepVersionEffect}
                 </p>
               ) : null}
+              {offersDelivery ? (
+                <div className="flex flex-wrap items-center gap-2" data-project-method-check-ticks={group.groupKey}>
+                  <span className="grid text-[11px] text-secondary" id={tickHelpId}>
+                    <span>{SELECT_COPY.ticked(tickedRows.length, deliveryRows.length)}</span>
+                    <span>{SELECT_COPY.help}</span>
+                  </span>
+                  {deliveryRows.length > 1 ? <>
+                    <button className={BUTTON} disabled={tickedRows.length === deliveryRows.length} type="button"
+                      onClick={() => setUntickedRows(current => new Set([...current].filter(key => !tickableKeys.has(key))))}>
+                      {SELECT_COPY.tickAll}
+                    </button>
+                    <button className={BUTTON} disabled={tickedRows.length === 0} type="button"
+                      onClick={() => setUntickedRows(current => new Set([...current, ...tickableKeys]))}>
+                      {SELECT_COPY.untickAll}
+                    </button>
+                  </> : null}
+                </div>
+              ) : null}
               <ul className="grid gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
-                {group.rows.map(row => renderCard(row, group, heldMarginOrdinals?.has(row.ordinal) ?? false))}
+                {group.rows.map(row => renderCard(row, group, heldMarginOrdinals?.has(row.ordinal) ?? false,
+                  tickableKeys.has(groupDecisionRowKey(row))))}
               </ul>
             </div>
           </details>
