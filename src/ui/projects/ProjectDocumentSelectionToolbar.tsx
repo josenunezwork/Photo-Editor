@@ -9,11 +9,12 @@ import { PROJECT_SELECTION_INSPECTOR_COPY } from './projectDocumentSelectionInsp
 import { PROJECT_SNAPSHOT_OPEN_COPY } from './projectSnapshotOpenCopy';
 import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
 import { PROJECT_METHODS_LAUNCH } from './projectMethodsRequest';
+import { PROJECT_TOOLBAR_GHOST } from './projectToolbarStyles';
 
 const BUTTON_BASE = 'focus-ring min-h-7 rounded border px-2 py-0.5 text-[11px] disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
 const BUTTON = BUTTON_BASE + ' border-border bg-input text-secondary hover:bg-hover hover:text-primary';
-/** Sits in the grid toolbar, so it takes that row's 32px height and 12px label, and shows its pressed state the way By Product does. */
-const SELECTION_TOGGLE = 'focus-ring inline-flex h-8 shrink-0 items-center rounded border border-border bg-input px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-50 aria-pressed:border-accent aria-pressed:bg-accent-surface aria-pressed:font-medium aria-pressed:text-primary [@media(pointer:coarse)]:min-h-11';
+/** Sits in the grid toolbar, so it takes that row's ghost look; its pressed state is a tint, not a border. */
+const SELECTION_TOGGLE = PROJECT_TOOLBAR_GHOST;
 const QUIET_BUTTON = BUTTON_BASE + ' border-transparent text-secondary hover:bg-hover hover:text-primary';
 const ICON_BUTTON = 'focus-ring inline-grid h-7 w-7 shrink-0 place-items-center rounded text-secondary hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
 const ASK_BUTTON = BUTTON_BASE + ' border-transparent bg-ask-muted font-medium text-primary hover:bg-hover';
