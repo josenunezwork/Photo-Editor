@@ -45,6 +45,7 @@ vi.mock('./ProjectMethodTeachStep', () => ({
     <button onClick={() => onSaved({ name: 'Updated look', version: 2 })} type="button">{TEACH.teachStepSaveToLook}</button>
   </>,
 }));
+const affectedRows: string[] = [];
 vi.mock('./ProjectMethodReview', () => ({ ProjectMethodReview: ({ jobId, onApplyAgain, onRetryChangedPhoto, onTryGroupAgain, onSelectInProject, onTeachStep }: {
   jobId: string;
   onApplyAgain?: (id: string, undoneOperationId: string) => void;
@@ -59,7 +60,8 @@ vi.mock('./ProjectMethodReview', () => ({ ProjectMethodReview: ({ jobId, onApply
     {onTryGroupAgain ? <button onClick={() => onTryGroupAgain(['photo-1', 'photo-2', 'photo-3'])} type="button">{COPY.tryGroupAgain(3)}</button> : null}
     {onSelectInProject ? <button onClick={() => onSelectInProject(['photo-2', 'photo-4'])} type="button">{COPY.selectGroupInProject(2)}</button> : null}
     {onTeachStep ? <button onClick={event => onTeachStep({
-      group: { groupKey: 'margin-text', kind: 'margin-text', title: '', fix: '', canRetryWithSettings: false, rows: [] },
+      group: { groupKey: 'margin-text', kind: 'margin-text', title: '', fix: '', canRetryWithSettings: false,
+        rows: affectedRows.map((documentRefId, ordinal) => ({ ordinal, documentRefId, state: 'needs-check', reason: null })) },
       readyPhotoIds: [], opener: event.currentTarget,
     })} type="button">{TEACH.teachStepAction}</button> : null}
   </div>
@@ -1278,4 +1280,20 @@ it('offers no Edit Look on a stale look or a fixed-scope list', async () => {
   mount({ project, selectedIds: [], targetPhotoIds: ids.slice(0, 2) });
   await screen.findByText(method.name);
   expect(screen.queryByRole('button', { name: EDIT_COPY.editLook })).toBeNull();
+});
+
+it('defaults the next run to the photos a saved Teach step was for, with the wider scope one click away', async () => {
+  const { project, ids, method } = await catalogue();
+  affectedRows.splice(0, affectedRows.length, ids[0]!, ids[1]!);
+  onTestFinished(() => { affectedRows.length = 0; });
+  mount({ project: withArrivals(project, method.methodId, []), reviewJobId: 'previous-run', selectedIds: [] });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: TEACH.teachStepAction }));
+  await user.click(await screen.findByRole('button', { name: TEACH.teachStepSaveToLook }));
+  await user.click(await screen.findByRole('button', { name: COPY.back }));
+  await user.click(await screen.findByRole('button', { name: COPY.apply }));
+  const radios = screen.getAllByRole<HTMLInputElement>('radio');
+  expect(radios[0]!.labels?.[0]?.textContent).toBe('The 2 photos this change was for');
+  expect(radios[0]!.checked).toBe(true);
+  expect(radios.map(radio => radio.labels?.[0]?.textContent)).toContain(COPY.runProject(5));
 });
