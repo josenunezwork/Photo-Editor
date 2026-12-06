@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 're
 import { EXPORT_CODEC_COPY } from '@/lib/export/exportCodecCopy';
 
 import {
+  batchExportConflictPolicy,
   batchExportFormatSupportsQuality,
   INDIVIDUAL_BATCH_EXPORT_LIMIT,
   batchExportUsesPrefix,
@@ -19,6 +20,7 @@ import {
   rememberLookExportChoices,
   writeRememberedBatchExportSettings,
   type BatchExportBackground,
+  type BatchExportConflictPolicy,
   type BatchExportDestination,
   type BatchExportFormat,
   type BatchExportLongEdgePreset,
@@ -59,6 +61,14 @@ const CALLOUT_BUTTON_CLASS =
 const BACKGROUND_OPTIONS = (Object.keys(COPY.backgrounds) as BatchExportBackground[]).map(value => ({
   value, label: COPY.backgrounds[value],
 }));
+
+/** Replacing files is chosen for each export, so a resumed or supplied start never opens on it. */
+function startingSettings(resume: BatchExportResume | undefined, initial: BatchExportSettings | undefined): BatchExportSettings {
+  const settings = resume?.settings ?? initial ?? readRememberedBatchExportSettings();
+  if (settings.conflictPolicy !== 'replace') return settings;
+  const { conflictPolicy: _replace, ...rest } = settings;
+  return rest;
+}
 
 export type BatchExportScopeId = keyof typeof PROJECT_BATCH_EXPORT_COPY.photoScopes;
 
@@ -150,7 +160,7 @@ export function ProjectBatchExportReviewDialog({
   const formId = useId();
   const lookStatus = suppliedLookStatus ?? 'ready';
   const [draft, setDraft] = useState<BatchExportSettings>(() =>
-    resume?.settings ?? initialSettings ?? readRememberedBatchExportSettings(),
+    startingSettings(resume, initialSettings),
   );
   const [chosenScopeId, setScopeId] = useState<BatchExportScopeId | null>(null);
   const [includeFixed, setIncludeFixed] = useState(true);
@@ -274,7 +284,7 @@ export function ProjectBatchExportReviewDialog({
 
   useEffect(() => {
     if (open) {
-      setDraft(resume?.settings ?? initialSettings ?? readRememberedBatchExportSettings());
+      setDraft(startingSettings(resume, initialSettings));
     }
   }, [initialSettings, open, resume]);
 
@@ -379,6 +389,13 @@ export function ProjectBatchExportReviewDialog({
     }
   };
 
+  const conflictPolicy = batchExportConflictPolicy(draft);
+  const conflictSelectOptions = useMemo(
+    () => (Object.keys(COPY.conflictPolicies) as BatchExportConflictPolicy[]).map(value => ({
+      value, label: COPY.conflictPolicies[value],
+    })),
+    [],
+  );
   const sourceSelectOptions = useMemo(
     () => [
       { value: 'edited', label: COPY.sourceEdited },
@@ -425,7 +442,7 @@ export function ProjectBatchExportReviewDialog({
           <button className={`${DIALOG_CANCEL_BUTTON_CLASS} whitespace-nowrap`} disabled={picking} onClick={onCancel} type="button">
             {COPY.cancel}
           </button>
-          {!individual && canPickFolder ? (
+          {canPickFolder ? (
             <button className={`${resumeFolder ? PRIMARY_BUTTON_CLASS : DIALOG_CANCEL_BUTTON_CLASS} whitespace-nowrap`} disabled={picking || !mayExport} onClick={() => void pickFolder()} type="button">
               {COPY.saveToFolder(count)}
             </button>
@@ -439,6 +456,12 @@ export function ProjectBatchExportReviewDialog({
           >
             {individual ? COPY.confirm(count) : COPY.zip(count)}
           </button>
+          {individual ? (
+            <button className={`${DIALOG_CANCEL_BUTTON_CLASS} whitespace-nowrap`} disabled={picking || !mayExport}
+              data-batch-export-zip="true" onClick={() => submit({ kind: 'zip' }, captureAuditContext())} type="button">
+              {COPY.zipInstead}
+            </button>
+          ) : null}
         </div>
       }
       dismissable={!picking}
@@ -731,15 +754,39 @@ export function ProjectBatchExportReviewDialog({
           </div>
         ) : null}
 
-        {previewExample ? (
-          <div className="rounded border border-border bg-panel-raised px-2.5 py-2">
-            <span className="block text-[10px] uppercase tracking-wide text-muted">
-              {COPY.previewLabel}
-            </span>
-            <p className="mt-0.5 break-all font-medium text-primary" data-batch-export-preview="true">
-              {COPY.previewMore(previewExample.fileName, Math.max(0, activeDocuments.length - 1))}
-            </p>
+        {previewExample || canPickFolder ? (
+          <div className={canPickFolder ? 'grid grid-cols-1 items-start gap-3 sm:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]' : ''}>
+            {previewExample ? (
+              <div className="rounded border border-border bg-panel-raised px-2.5 py-2">
+                <span className="block text-[10px] uppercase tracking-wide text-muted">
+                  {COPY.previewLabel}
+                </span>
+                <p className="mt-0.5 break-all font-medium text-primary" data-batch-export-preview="true">
+                  {COPY.previewMore(previewExample.fileName, Math.max(0, activeDocuments.length - 1))}
+                </p>
+              </div>
+            ) : <span />}
+            {canPickFolder ? (
+              <div className="grid gap-1" data-batch-export-conflict="true">
+                <span className="text-[11px] font-medium text-secondary">{COPY.conflictLabel}</span>
+                <Select
+                  className={SELECT_CLASS}
+                  label={COPY.conflictLabel}
+                  onChange={value => setDraft(current => {
+                    const { conflictPolicy: _previous, ...rest } = current;
+                    return value === 'keep-both' ? rest : { ...rest, conflictPolicy: value as BatchExportConflictPolicy };
+                  })}
+                  options={conflictSelectOptions}
+                  value={conflictPolicy}
+                />
+              </div>
+            ) : null}
           </div>
+        ) : null}
+        {canPickFolder && conflictPolicy === 'replace' ? (
+          <p className="-mt-1 text-[11px] text-secondary" data-batch-export-replace-warning="true" role="status">
+            {COPY.conflictReplaceWarning}
+          </p>
         ) : null}
 
         {skuPositionGaps.length > 0 && (
