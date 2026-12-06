@@ -49,3 +49,20 @@ it('shows all storefront tiles before analysis and fills Findings while the chec
   expect(onSelect).toHaveBeenCalledExactlyOnceWith(['a', 'b']);
   expect(onMakeConsistent).toHaveBeenCalledExactlyOnceWith(['a', 'b']);
 });
+
+it('offers Make These Consistent on corner logos but only Select These on a busy scene', async () => {
+  const user = userEvent.setup();
+  vi.mocked(checkCatalogue).mockResolvedValue({ checked: 3, different: 3, findings: [
+    { kind: 'corner-logo', ids: ['a', 'b'] }, { kind: 'busy', ids: ['c'] }] });
+  const onMakeConsistent = vi.fn();
+  render(<TooltipProvider><CatalogueCheckDialog project={project} onClose={vi.fn()} onSelect={vi.fn()}
+    onMakeConsistent={onMakeConsistent} /></TooltipProvider>);
+  Object.assign(screen.getByRole('region', { name: COPY.storefront }).parentElement?.parentElement ?? {}, { scrollTo: vi.fn() });
+  await user.click(screen.getByRole('button', { name: COPY.findings }));
+  const logos = await screen.findByRole('region', { name: new RegExp(COPY.groups['corner-logo']) });
+  const busy = screen.getByRole('region', { name: new RegExp(COPY.groups.busy) });
+  expect(within(busy).getByRole('button', { name: COPY.select })).toBeTruthy();
+  expect(within(busy).queryByRole('button', { name: COPY.makeConsistent })).toBeNull();
+  await user.click(within(logos).getByRole('button', { name: COPY.makeConsistent }));
+  expect(onMakeConsistent).toHaveBeenCalledExactlyOnceWith(['a', 'b']);
+});
