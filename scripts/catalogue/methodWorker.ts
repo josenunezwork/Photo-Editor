@@ -16,6 +16,7 @@ import { openNodeCapabilitySandbox } from './capabilityNodeSandbox';
 import { openCatalogueSubjectSupport, prepareCatalogueMethod, reportMethodExecutionError, type CatalogueSubjectSupport } from './localMethod';
 import { assertMethodSubjectAdmission, methodSubjectAdmission, MethodSubjectAdmissionError, type MethodSubjectAdmission } from './methodSubjectAdmission';
 import { decodeSourceSrgb, startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
+import { measureCaptionPhoto, type CaptionPhoto, type CaptionPhotoMeasure } from './methodRecurringCaptions';
 
 interface MethodWorkContext {
   readonly catalogueRelease?: boolean;
@@ -171,16 +172,43 @@ export async function prepareMethodSetPhoto(
 
 const GIB = 1024 ** 3;
 const MAX_JOBS = 32;
-/** Budget decoded rasters, encoded results and each worker's optional local model and decoder. */
+/**
+ * What one worker holds apart from the photo in flight: the vite-node runtime and module graph, its decoder, and
+ * the optional local model session.
+ */
+const WORKER_BASE_BYTES = 1.5 * GIB;
+/**
+ * Working memory per source pixel for the one photo a worker holds: the decoded RGBA8 source and its cleaned copies
+ * (12), two linear-light float rasters for the source and the framed result (32), the RGBA8 preview (4), masks and
+ * distance fields (8), and the encoded PNG and project archive being verified (8).
+ */
+const WORKER_BYTES_PER_PIXEL = 64;
+/** A worker is never budgeted below the base plus an 8-megapixel photo, so tiny sources cannot oversubscribe memory. */
+const WORKER_MIN_BYTES = 2 * GIB;
+/** The estimate reaches this at about 58 megapixels, just under the decoder's 64-megapixel ceiling. */
+const WORKER_MAX_BYTES = 5 * GIB;
+
+/** Memory to set aside for one worker; an unknown largest source takes the most. */
+export function methodWorkerMemoryEstimate(largestSourcePixels?: number) {
+  if (largestSourcePixels === undefined || !Number.isFinite(largestSourcePixels) || largestSourcePixels <= 0) return WORKER_MAX_BYTES;
+  return Math.min(WORKER_MAX_BYTES, Math.max(WORKER_MIN_BYTES, WORKER_BASE_BYTES + largestSourcePixels * WORKER_BYTES_PER_PIXEL));
+}
+
+/**
+ * An explicit request is the person's decision and is returned as given. Otherwise the count fits the cores and the
+ * memory left after 1 GiB of headroom, at one estimate per worker for the largest source in the set.
+ */
 export function methodWorkerCount(
   requested: number | undefined,
   available = process.availableMemory?.() ?? freemem(),
   cores = availableParallelism(),
+  largestSourcePixels?: number,
 ) {
-  if (requested !== undefined && (!Number.isSafeInteger(requested) || requested < 1 || requested > MAX_JOBS)) {
-    throw new Error('Jobs must be an integer from 1 to 32.');
+  if (requested !== undefined) {
+    if (!Number.isSafeInteger(requested) || requested < 1 || requested > MAX_JOBS) throw new Error('Jobs must be an integer from 1 to 32.');
+    return requested;
   }
-  return Math.max(1, Math.min(requested ?? MAX_JOBS, cores, Math.floor((available - GIB) / (5 * GIB))));
+  return Math.max(1, Math.min(MAX_JOBS, cores, Math.floor((available - GIB) / methodWorkerMemoryEstimate(largestSourcePixels))));
 }
 
 interface WorkerContext {
@@ -189,9 +217,11 @@ interface WorkerContext {
 }
 type Request =
   | { readonly type: 'prepare'; readonly photo: MethodSetPhoto }
+  | { readonly type: 'caption'; readonly photo: CaptionPhoto }
   | { readonly type: 'execute'; readonly photo: MethodPhoto; readonly context?: WorkerContext };
 type Reply =
   | { readonly type: 'prepared'; readonly photo: PreparedMethodSetPhoto | null }
+  | { readonly type: 'captioned'; readonly photo: CaptionPhotoMeasure }
   | { readonly type: 'executed'; readonly result: MethodWorkResult }
   | { readonly type: 'admission-error'; readonly changes: readonly string[] }
   | { readonly type: 'error'; readonly reason: string };
@@ -240,6 +270,11 @@ export function createMethodWorker() {
       if (reply.type !== 'prepared') throw new Error('Unexpected method worker reply.');
       return reply.photo;
     },
+    async caption(photo: CaptionPhoto) {
+      const reply = await request(() => ({ type: 'caption', photo }));
+      if (reply.type !== 'captioned') throw new Error('Unexpected method worker reply.');
+      return reply.photo;
+    },
     async execute(photo: MethodPhoto, context: WorkerContext) {
       const reply = await request(() => ({ type: 'execute', photo, ...(configured ? {} : { context }) }));
       if (reply.type !== 'executed') throw new Error('Unexpected method worker reply.');
@@ -274,6 +309,9 @@ if (process.argv.includes('--method-worker')) {
   async function respond(request: Request): Promise<Reply> {
     if (request.type === 'prepare') {
       return { type: 'prepared', photo: await prepareMethodSetPhoto(request.photo, getDecoder) };
+    }
+    if (request.type === 'caption') {
+      return { type: 'captioned', photo: await measureCaptionPhoto(request.photo, getDecoder) };
     }
     context ??= request.context;
     if (!context) throw new Error('Method worker context is missing.');

@@ -1,6 +1,6 @@
 {
   "file": "scripts/catalogue/methodWorker.ts",
-  "qualified": "d5f4492f312bac1eb857953fe34ecd8d3c561991e68f337183b4121139bc015b",
-  "equivalent": "8b687d73c7ab3c9f9b1c27545707597047037ea56e36b4cd21b0425a64f74157",
-  "reason": "The worker sends the report code separately from the receipt bound into outputs."
+  "qualified": "e6c997dfcb7d60637fbcfc23a7baa89150036c5041afa705810fa825c9e99a77",
+  "equivalent": "d9fa945bc24ce13224bb3623f73dcb8cdf37436bb605c27b40119ed2e67e8df5",
+  "reason": "The worker measures caption photos for the ordered reducer and its count follows the largest source; executing a photo is unchanged."
 }
