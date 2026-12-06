@@ -7,6 +7,7 @@ import { AgentBrowserProviderControl } from '@/ui/automation/agentRun/provider/A
 import type { ProviderKeyListingStatus } from '@/ui/automation/agentRun/provider/providerKeyControlCopy';
 import { CreativePartnerSharingReview } from '@/ui/automation/agentRun/creative/partner/CreativePartnerSharingReview';
 import { ASK_CONTROL_CLASS, ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { CREATIVE_PARTNER_HOST_COPY as COPY } from './creativePartnerHostCopy';
 
 /**
@@ -119,12 +120,15 @@ export function CreativePartnerProviderControls({ controls, assignment, sourceLa
     return <p role="status" className="text-[12px] leading-5 text-secondary">{view.failure ? ASK_REFUSAL_COPY[view.failure] : COPY.sharingPreparing}</p>;
   }
   return <section aria-label={COPY.route} className="grid gap-2">
-    <div className="flex flex-wrap gap-2">
-      <button type="button" className={ASK_CONTROL_CLASS} aria-pressed={view.route === 'local'} disabled={disabled} onClick={() => controls.setRoute('local')}>{COPY.local}</button>
-      {/* The sentence explaining an unavailable model route already renders below; it is
-          named here so the greyed control states its own reason instead of standing mute. */}
-      <button type="button" className={ASK_CONTROL_CLASS} aria-pressed={view.route === 'model'} disabled={disabled || !view.available}
-        aria-describedby={!view.available ? `${id}-model-reason` : undefined} onClick={() => controls.setRoute('model')}>{COPY.model}</button>
+    {/* One segmented choice (E1-4). The sentence explaining an unavailable model route renders below; it is named
+        here so the greyed segment states its own reason instead of standing mute. */}
+    <div>
+      <ToggleGroup label={COPY.route} value={view.route} onValueChange={value => {
+        if (value === 'local' || value === 'model') controls.setRoute(value);
+      }} items={[
+        { value: 'local', label: COPY.local, disabled },
+        { value: 'model', label: COPY.model, disabled: disabled || !view.available, describedBy: !view.available ? `${id}-model-reason` : undefined },
+      ]} />
     </div>
     {view.available ? <>
       <label className="grid gap-1 text-[12px] text-secondary">{COPY.provider}<select className={ASK_CONTROL_CLASS} disabled={disabled} value={view.provider}

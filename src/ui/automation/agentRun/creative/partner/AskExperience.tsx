@@ -36,7 +36,8 @@ import { AskDecisionSlot } from './AskDecisionSlot';
 import { AskDraftBar, type AskSeamLoupeHandle } from './AskPhotoDraft';
 import { askCanReviewKeep, useAskKeep } from './useAskKeep';
 import { isAskKeepConfirmation } from '@/lib/automation/agent/creativePartner/steeringPhrases';
-import { AskHeader, AskHeaderOptions } from './AskHeader';
+import { ChevronRight, SlidersHorizontal } from 'lucide-react';
+import { ASK_HEADER_ICON_CLASS, AskHeader, AskHeaderOptions } from './AskHeader';
 import { AskOptionAction, AskOptionsCloseContext } from './askOptionsClose';
 import { AskWorkspaceFrame, ASK_SHORT_CHROME } from './AskWorkspaceFrame';
 import { ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_CROP_FOLLOW_UPS, ASK_PRIMARY_CLASS, ASK_COPY, ASK_ENGINE_STARTERS, ASK_FOLLOW_UPS, ASK_IMAGE_STARTERS, ASK_MORE_MOODS, ASK_SET_STARTERS, ASK_SHOP_SET_STARTERS, ASK_STARTERS, ASK_SUBJECT_STARTERS, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, askStageCopy, askUnavailableFollowUpHint } from './askCopy';
@@ -112,6 +113,20 @@ export function AskExperience(props: AskExperienceProps) {
     setOptionsOpen(false);
     if (stranded) summary?.focus({ preventScroll: true });
   }, []);
+  // The options are a popover now (E1-4): a press outside it closes it, as Escape does. A press inside the `Select`'s
+  // own listbox (portalled to the body) is still inside the options.
+  useEffect(() => {
+    if (!optionsOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const options = optionsRef.current;
+      const target = event.target;
+      if (!options || !(target instanceof Element) || options.contains(target)) return;
+      if (target.closest('[role="listbox"],[data-radix-popper-content-wrapper],[data-radix-select-content]')) return;
+      closeOptions();
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    return () => document.removeEventListener('pointerdown', onPointerDown, true);
+  }, [closeOptions, optionsOpen]);
   const priorBody = useRef(activeBody);
   const priorPresentation = useRef(presentation);
   const failureSequence = useRef(0);
@@ -1062,6 +1077,52 @@ export function AskExperience(props: AskExperienceProps) {
   }, [holding]);
   if (!holding) beforeKeyHeld.current = false;
 
+  const optionsDisclosure = <>
+  {/* Ask's one disclosure (UX10 A1, A2), a popover under its icon in the header since E1-4: the view switcher and
+      involvement, then the launchers a person reaches for, then the older workspace. It is no longer in the composer
+      band, so opening it cannot move the composer. Both data attributes name this one element: it is what the
+      header's options and Advanced Details became. Closed, everything in it stays mounted, so an open review keeps
+      its state. */}
+  <details ref={optionsRef} data-ask-advanced="true" data-ask-header-options="true"
+    onToggle={event => setOptionsOpen(event.currentTarget.open)}>
+    <summary ref={optionsSummaryRef} className={`${ASK_HEADER_ICON_CLASS} list-none [&::-webkit-details-marker]:hidden [details[data-ask-advanced][open]_&]:bg-accent-surface [details[data-ask-advanced][open]_&]:text-primary`} title={ASK_COPY.moreOptions}>
+      <SlidersHorizontal aria-hidden="true" className="h-4 w-4" /><span className="sr-only">{ASK_COPY.moreOptions}</span>
+    </summary>
+    {/* An option that starts something in the conversation or the decision area closes the disclosure (Latest
+        Request, Mark Area, Stop here; Compare and the series action through the context). The switcher and
+        involvement are settings and leave it open, as do Reviewed Areas… and Follow This Edit…, which open their
+        review inside it. */}
+    <AskOptionsCloseContext.Provider value={closeOptions}>
+    <div data-ask-options-popover="true" className="floating-material absolute right-3 top-full z-30 mt-1 grid max-h-[60vh] w-80 max-w-[calc(100%-24px)] gap-3 overflow-y-auto overscroll-contain rounded-floating border border-border p-3 shadow-xl shadow-black/30">
+      <AskHeaderOptions view={view} activeBody={displayBody} onBodyChange={changeBody} onInput={input => { emit(input); }}
+        bodyId={`${id}-body`} conversationButtonRef={conversationButtonRef} />
+      {displayBody === 'conversation' && hasRequests || markOffered && !markAnswers || stopSettled ? <div data-ask-option-actions="true" className="flex flex-wrap gap-2">
+        {displayBody === 'conversation' && hasRequests ? <AskOptionAction onAction={latestRequest}>{ASK_COPY.latestRequest}</AskOptionAction> : null}
+        {markOffered && !markAnswers ? <AskOptionAction onAction={() => onMarkArea?.()}>{ASK_COPY.markArea}</AskOptionAction> : null}
+        {stopSettled ? <AskOptionAction onAction={() => emit({ type: 'stop' })}>{ASK_COPY.stop}</AskOptionAction> : null}
+      </div> : null}
+      {!taskWorkspaceActive && displayBody === 'conversation' ? <AskRequestOptions view={view} messages={messages}
+        onUseRequestAsDraft={onUseRequestAsDraft ? useRequestAsDraft : undefined}
+        onReviewRequestReplacement={reviewingReplacement ? (messageId, owner) => {
+          if (!composingRef.current) draftReplacement.onReviewReplacement(messageId, owner);
+        } : undefined}
+        requestDraftDisabledReason={reuseReason} requestDraftReasonId={`${id}-reuse-reason`} /> : null}
+      {!setReviewOpen && props.subjectBackgroundDraft ? slots?.sourceActions : null}
+      {!setReviewOpen && !simplifiedEmpty ? slots?.optionActions : null}
+      {optionsOpen && !taskWorkspaceActive && !nativeSpotRequest ? slots?.engineStatus : null}
+      {slots?.legacySwitch}
+      {slots?.advanced}
+      <details data-ask-keys="true" className="text-[12px] leading-5">
+        <summary className="focus-ring flex h-7 w-full cursor-pointer list-none items-center justify-between rounded-[8px] px-2 text-primary hover:bg-hover [&::-webkit-details-marker]:hidden">{ASK_COPY.keys}
+          <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 text-secondary transition-transform duration-150 [details[data-ask-keys][open]_&]:rotate-90" /></summary>
+        <dl className="mt-1 grid px-2 grid-cols-[auto_minmax(0,1fr)] gap-x-3 text-[11px] leading-5 text-secondary">
+          {ASK_SHORTCUT_HINTS.map(hint => <Fragment key={hint.action}><dt><kbd className="font-sans text-primary">{shortcutDisplayLabel(hint.shortcut)}</kbd></dt><dd>{hint.action}</dd></Fragment>)}
+        </dl>
+      </details>
+      </div>
+      </AskOptionsCloseContext.Provider>
+    </details>
+  </>;
   return <AskWorkspaceFrame presentation={presentation} titleId={`${id}-title`} taskWorkspaceActive={taskWorkspaceActive} onKeyDown={onAskKeyDown}
     shareDocumentShortcuts={!liveDraftActive && !showProgressive && !setReviewOpen}
     header={<AskHeader view={view} selectedArea={selectedArea} onInput={input => { emit(input); }}
@@ -1071,6 +1132,7 @@ export function AskExperience(props: AskExperienceProps) {
       simplifiedEmpty={simplifiedEmpty}
       hideEditorPanels={props.hideEditorPanels}
       taskWorkspaceActive={taskWorkspaceActive} engineStatus={taskWorkspaceActive ? slots?.engineStatus : null}
+      options={optionsDisclosure}
       titleId={`${id}-title`} />}
     body={<>
       {!taskWorkspaceActive ? <div className={`grid shrink-0 gap-2 px-3 ${ASK_SHORT_CHROME.stackGap} ${simplifiedEmpty && !hasRequests && !statusShown ? '' : `pt-3 ${ASK_SHORT_CHROME.padTop}`} ${hasRequests && (statusShown || !subjectBackgroundFailure && !simplifiedEmpty && !quietStage || showProgressive && !draftOnPhoto) ? 'border-b border-border pb-2' : ''}`}>
@@ -1232,46 +1294,6 @@ export function AskExperience(props: AskExperienceProps) {
         onCompositionChange={value => {
           composingRef.current = value; setComposing(value); onComposerCompositionChange?.(value);
         }} />
-      {/* Ask's one disclosure, below the box, before and after a request (UX10 A1, A2): the view switcher and
-          involvement, then the launchers a person reaches for, then the older workspace. Both data attributes name this
-          one element: it is what the header's options and Advanced Details became. Closed, everything in it stays
-          mounted, so an open review keeps its state. */}
-      <details ref={optionsRef} data-ask-advanced="true" data-ask-header-options="true"
-        className="border-t border-border bg-panel" onToggle={event => setOptionsOpen(event.currentTarget.open)}>
-        <summary ref={optionsSummaryRef} className="focus-ring min-h-11 cursor-pointer px-3 py-3 text-[12px] text-primary">{ASK_COPY.moreOptions}</summary>
-        {/* An option that starts something in the conversation or the decision area closes the disclosure (Latest
-            Request, Mark Area, Stop here; Compare and the series action through the context). The switcher and
-            involvement are settings and leave it open, as do Reviewed Areas… and Follow This Edit…, which open their
-            review inside it. */}
-        <AskOptionsCloseContext.Provider value={closeOptions}>
-        <div className="grid max-h-[35vh] gap-3 overflow-y-auto overscroll-contain border-t border-border p-3">
-          <AskHeaderOptions view={view} activeBody={displayBody} onBodyChange={changeBody} onInput={input => { emit(input); }}
-            bodyId={`${id}-body`} conversationButtonRef={conversationButtonRef} />
-          {displayBody === 'conversation' && hasRequests || markOffered && !markAnswers || stopSettled ? <div data-ask-option-actions="true" className="flex flex-wrap gap-2">
-            {displayBody === 'conversation' && hasRequests ? <AskOptionAction onAction={latestRequest}>{ASK_COPY.latestRequest}</AskOptionAction> : null}
-            {markOffered && !markAnswers ? <AskOptionAction onAction={() => onMarkArea?.()}>{ASK_COPY.markArea}</AskOptionAction> : null}
-            {stopSettled ? <AskOptionAction onAction={() => emit({ type: 'stop' })}>{ASK_COPY.stop}</AskOptionAction> : null}
-          </div> : null}
-          {!taskWorkspaceActive && displayBody === 'conversation' ? <AskRequestOptions view={view} messages={messages}
-            onUseRequestAsDraft={onUseRequestAsDraft ? useRequestAsDraft : undefined}
-            onReviewRequestReplacement={reviewingReplacement ? (messageId, owner) => {
-              if (!composingRef.current) draftReplacement.onReviewReplacement(messageId, owner);
-            } : undefined}
-            requestDraftDisabledReason={reuseReason} requestDraftReasonId={`${id}-reuse-reason`} /> : null}
-          {!setReviewOpen && props.subjectBackgroundDraft ? slots?.sourceActions : null}
-          {!setReviewOpen && !simplifiedEmpty ? slots?.optionActions : null}
-          {optionsOpen && !taskWorkspaceActive && !nativeSpotRequest ? slots?.engineStatus : null}
-          {slots?.legacySwitch}
-          {slots?.advanced}
-          <details data-ask-keys="true" className="text-[12px] leading-5">
-            <summary className="focus-ring w-fit cursor-pointer text-primary">{ASK_COPY.keys}</summary>
-            <dl className="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 text-[11px] leading-5 text-secondary">
-              {ASK_SHORTCUT_HINTS.map(hint => <Fragment key={hint.action}><dt><kbd className="font-sans text-primary">{shortcutDisplayLabel(hint.shortcut)}</kbd></dt><dd>{hint.action}</dd></Fragment>)}
-            </dl>
-          </details>
-        </div>
-        </AskOptionsCloseContext.Provider>
-      </details>
       {draftOnPhoto ? <AskDraftBar name={barName || ASK_COPY.draftBar} keep={keepControl}
         strength={pureStraightenDraft
           ? <AskStraightenNudgeControl angleMillidegrees={draftStraightenAngle} disabled={!wordsSendable} onNudge={dir => sendWords(dir === 'less' ? 'Less' : 'More')} />

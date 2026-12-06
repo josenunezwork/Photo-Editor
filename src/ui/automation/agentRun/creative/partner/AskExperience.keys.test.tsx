@@ -74,7 +74,7 @@ describe('editor commands during Ask review', () => {
     </>;
     const rendered = render(ask(true));
     if (review !== 'set review') expect(bar()).not.toBeNull();
-    const control = screen.getByText(ASK_COPY.moreOptions);
+    const control = screen.getByText(ASK_COPY.moreOptions).closest('summary')!;
     control.focus();
     expect(document.activeElement).toBe(control);
 
@@ -147,8 +147,8 @@ describe('Ask review keys', () => {
     rendered.rerender(<AskExperience {...props(creativeAssignmentViewFixtureV1(), { onKeep })} />);
     expect(document.querySelector('[data-ask-draft-bar="true"]')).toBeNull();
     // Not consumed: the event keeps its default when Ask has nothing to act on.
-    expect(fireEvent.keyDown(screen.getByText(ASK_COPY.moreOptions), { key: 'k' })).toBe(true);
-    expect(fireEvent.keyDown(screen.getByText(ASK_COPY.moreOptions), { key: 'Escape' })).toBe(true);
+    expect(fireEvent.keyDown(screen.getByText(ASK_COPY.moreOptions).closest('summary')!, { key: 'k' })).toBe(true);
+    expect(fireEvent.keyDown(screen.getByText(ASK_COPY.moreOptions).closest('summary')!, { key: 'Escape' })).toBe(true);
     expect(onKeep).not.toHaveBeenCalled();
   });
 
@@ -186,7 +186,7 @@ describe('Ask review keys', () => {
     workspace.tabIndex = -1;
     const onInput = vi.fn();
     render(<AskExperience {...props(creativeAssignmentViewFixtureV1(), { presentation, onInput })} />);
-    const control = screen.getByText(ASK_COPY.moreOptions);
+    const control = screen.getByText(ASK_COPY.moreOptions).closest('summary')!;
     control.focus();
     const inColumn = presentation === 'column';
     expect(fireEvent.keyDown(control, { key: 'Escape' })).toBe(!inColumn);
