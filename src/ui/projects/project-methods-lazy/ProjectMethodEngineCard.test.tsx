@@ -215,7 +215,8 @@ it('leads with on-device settings and lets the person try without a name when th
   expect(screen.queryByRole('textbox', { name: COPY.requestLabel })).toBeNull();
   expect(screen.queryByRole('textbox', { name: COPY.nameLabel })).toBeNull();
   const trySamples = screen.getByRole('button', { name: COPY.tryOnSamples });
-  expect(trySamples.compareDocumentPosition(await screen.findByText(ENGINE.absent)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  // Try on Samples is portaled to the dialog footer, after the engine status.
+  expect(trySamples.compareDocumentPosition(await screen.findByText(ENGINE.absent)) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
   expect(screen.getByText(COPY.handSummary(COPY.white, 7.5, 'keep', false, 2, 2))).toBeTruthy();
   expect(trySamples).toHaveProperty('disabled', false);
   fireEvent.change(screen.getByRole('slider', { name: COPY.margin }), { target: { value: '11.5' } });
