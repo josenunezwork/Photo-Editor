@@ -188,6 +188,6 @@ it('switches the inspector to Split with S', async () => {
   await setup(1);
   const viewport = await inspect(0);
   fireEvent.keyDown(viewport, { key: 's' });
-  expect(screen.getByRole('button', { name: INSPECT_COPY.split }).getAttribute('aria-pressed')).toBe('true');
+  expect(screen.getByRole('radio', { name: INSPECT_COPY.split }).getAttribute('aria-checked')).toBe('true');
   expect(screen.getByRole('img', { name: INSPECT_COPY.before })).toBeTruthy();
 });

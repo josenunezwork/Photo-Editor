@@ -78,7 +78,7 @@ it('opens a passing sample at native scale from Inspect, exposing an off-centre 
   const painted = put.mock.calls.at(-1)![0] as { data: Uint8ClampedArray; width: number; height: number };
   expect([painted.width, painted.height]).toEqual([width, height]);
   expect(Array.from(painted.data.slice(((height - 1) * width + width - 1) * 4, ((height - 1) * width + width) * 4))).toEqual([19, 231, 77, 255]);
-  expect(screen.getByRole('button', { name: INSPECT.actual }).getAttribute('aria-pressed')).toBe('true');
+  expect(screen.getByRole('radio', { name: INSPECT.actual }).getAttribute('aria-checked')).toBe('true');
   fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(onAccept).not.toHaveBeenCalled();
