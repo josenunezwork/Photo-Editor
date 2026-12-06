@@ -4,7 +4,7 @@ import { createRef, useState, type ReactElement } from 'react';
 import { act, cleanup, createEvent, fireEvent, render as renderUnwrapped, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ASK_HELD_SEND_MS, AskComposer, type AskComposerProps } from './AskComposer';
-import { ASK_COPY, askComposerLabel } from './askCopy';
+import { ASK_CONTROL_CLASS, ASK_COPY, ASK_PRIMARY_CLASS, askComposerLabel, askSendTooltip } from './askCopy';
 import { ASK_REFERENCE_ATTACHMENT_COPY, peekAskReference, resetAskReferenceAttachmentState } from './askReferenceAttachmentState';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { createBlankDocument } from '@/model/Document';
@@ -33,9 +33,9 @@ describe('AskComposer input and composition', () => {
     render(<AskComposer {...input} />);
     const field = screen.getByRole('textbox') as HTMLTextAreaElement;
     for (let pass = 0; pass < 3; pass += 1) {
-      expect(field.placeholder).toBe(ASK_COPY.composerExample);
+      expect(field.placeholder).toBe(askComposerLabel(false));
       fireEvent.focus(field);
-      expect(field.placeholder).toBe(ASK_COPY.composerExample);
+      expect(field.placeholder).toBe(askComposerLabel(false));
       fireEvent.blur(field);
     }
     expect(input.onChange).not.toHaveBeenCalled();
@@ -47,10 +47,10 @@ describe('AskComposer input and composition', () => {
     const field = screen.getByRole('textbox') as HTMLTextAreaElement;
     fireEvent.compositionStart(field);
     fireEvent.blur(field);
-    expect(field.placeholder).toBe(ASK_COPY.composerExample);
+    expect(field.placeholder).toBe(askComposerLabel(false));
     fireEvent.compositionEnd(field);
     fireEvent.blur(field);
-    expect(field.placeholder).toBe(ASK_COPY.composerExample);
+    expect(field.placeholder).toBe(askComposerLabel(false));
   });
 
   it('keeps its textarea, caret and focus while submission becomes unavailable', () => {
@@ -292,42 +292,41 @@ describe('AskComposer input and composition', () => {
 });
 
 describe('AskComposer compact presentation', () => {
-  it('starts at one row and grows to five lines without a resize handle', () => {
+  it('starts at one row and grows to six lines without a resize handle', () => {
     const mounted = render(<AskComposer {...props()} />);
     const field = screen.getByRole('textbox') as HTMLTextAreaElement;
     expect(field.rows).toBe(1);
     expect(field.className).toContain('resize-none');
-    expect(field.className).toContain('min-h-[54px]');
+    expect(field.className).toContain('min-h-[34px]');
     Object.defineProperty(field, 'scrollHeight', { configurable: true, value: 82 });
     mounted.rerender(<AskComposer {...props({ text: 'one\ntwo\nthree' })} />);
     expect(field.style.height).toBe('82px');
     Object.defineProperty(field, 'scrollHeight', { configurable: true, value: 180 });
     mounted.rerender(<AskComposer {...props({ text: 'one\ntwo\nthree\nfour\nfive\nsix' })} />);
-    expect(field.style.height).toBe('122px');
+    expect(field.style.height).toBe('134px');
     Object.defineProperty(field, 'scrollHeight', { configurable: true, value: 42 });
     mounted.rerender(<AskComposer {...props({ text: '' })} />);
     expect(field.style.height).toBe('42px');
   });
 
-  it('keeps send inside the text row and reserves the tools row with and without words', () => {
+  it('keeps send in the surface tools row and reserves that row with and without words', () => {
     const mounted = render(<AskComposer {...props()} />);
     const field = screen.getByRole('textbox');
     const send = screen.getByRole('button', { name: ASK_COPY.submit });
-    expect(send.parentElement?.parentElement).toBe(field.parentElement);
+    const surface = field.closest('[data-ask-composer-surface]')!;
+    const tools = surface.querySelector('[data-ask-composer-tools]')!;
+    expect(send.parentElement?.parentElement).toBe(tools);
+    expect(tools.lastElementChild).toBe(send.parentElement);
     expect(send.getAttribute('title')).toBe(ASK_COPY.writeRequest);
     expect(send.parentElement?.tabIndex).toBe(0);
-    expect(send.parentElement?.className).toContain('absolute');
     expect(send.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
-    const tools = field.closest('form')!.lastElementChild!;
-    expect(tools.className).toContain('h-8');
-    expect(tools.childElementCount).toBe(2);
+    expect(tools.className).toContain('h-9');
     mounted.rerender(<AskComposer {...props({ text: 'warmer', canSubmit: true })} />);
     expect(screen.getByRole('button', { name: ASK_COPY.submit })).toBe(send);
-    expect(tools.className).toContain('h-8');
-    expect(screen.getByRole('button', { name: ASK_COPY.clearUnsentWords }).parentElement?.parentElement).toBe(tools);
+    expect(screen.getByRole('button', { name: ASK_COPY.clearUnsentWords }).parentElement).toBe(tools);
     mounted.rerender(<AskComposer {...props()} />);
     expect(screen.queryByRole('button', { name: ASK_COPY.clearUnsentWords })).toBeNull();
-    expect(tools.className).toContain('h-8');
+    expect(tools.className).toContain('h-9');
   });
 
   it('shows the count only for the last 200 characters', () => {
@@ -346,7 +345,8 @@ describe('AskComposer compact presentation', () => {
     const hintId = field.getAttribute('aria-describedby')!;
     const hint = document.getElementById(hintId)!;
     expect(hint.textContent).toBe(ASK_COPY.shortcut);
-    expect(hint.className).toContain('min-h-[1.5em]');
+    // The hint lives in the send tooltip now; the field keeps it as a description for assistive technology.
+    expect(hint.className).toContain('sr-only');
     expect(hint.getAttribute('aria-hidden')).toBeNull();
     fireEvent.keyDown(field, { key: 'Enter' });
     expect(screen.getByText(ASK_COPY.shortcut)).toBeTruthy();
@@ -530,5 +530,61 @@ describe('AskComposer reference image attachment', () => {
     expect(pill()).toBeNull();
     act(() => useEditorStore.setState({ document: one }));
     expect(pill()).toBeNull();
+  });
+});
+
+/** E1-1: one raised surface; coral only when there is something to send. */
+describe('AskComposer surface', () => {
+  const sendButton = () => screen.getByRole('button', { name: ASK_COPY.submit }) as HTMLButtonElement;
+
+  it('asks its question in the field and keeps the label for assistive technology only', () => {
+    for (const continuation of [false, true]) {
+      cleanup();
+      render(<AskComposer {...props({ continuation })} />);
+      const name = askComposerLabel(continuation);
+      expect((screen.getByRole('textbox') as HTMLTextAreaElement).placeholder).toBe(name);
+      expect(screen.getByText(name).className).toContain('sr-only');
+    }
+  });
+
+  it('draws the send button as a quiet ghost while the field is empty', () => {
+    render(<AskComposer {...props({ canSubmit: true })} />);
+    const send = sendButton();
+    expect(send.className).not.toContain('bg-ask-action');
+    expect(send.className).toContain('rounded-full');
+    expect(send.className).toContain('h-7');
+    expect(send.closest('[data-ask-composer-surface]')).not.toBeNull();
+  });
+
+  it('lights exactly one coral control once there are words to send', () => {
+    render(<AskComposer {...props({ text: 'warmer', canSubmit: true })} />);
+    const surface = document.querySelector('[data-ask-composer-surface]')!;
+    expect(sendButton().className).toContain('bg-ask-action');
+    expect(surface.querySelectorAll('.bg-ask-action').length).toBe(1);
+  });
+
+  it('keeps the send button neutral beside another primary action', () => {
+    render(<AskComposer {...props({ text: 'warmer', canSubmit: true, primary: false })} />);
+    expect(sendButton().className).not.toContain('bg-ask-action');
+  });
+
+  it('puts the attach control inside the surface with the field', () => {
+    act(() => useEditorStore.setState({ document: createBlankDocument(8, 8, 'Surface') }));
+    render(<AskComposer {...props()} />);
+    const surface = document.querySelector('[data-ask-composer-surface]')!;
+    expect(surface.contains(screen.getByRole('textbox'))).toBe(true);
+    expect(surface.querySelector('[data-ask-attach-reference]')).not.toBeNull();
+  });
+
+  it('moves the new-line hint into the send tooltip', () => {
+    expect(askSendTooltip('Send (Cmd+Enter)')).toContain(ASK_COPY.shortcut);
+  });
+
+  it('sizes Ask controls for a fine pointer and keeps the 44 px floor for touch', () => {
+    for (const cls of [ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS]) {
+      expect(cls).toContain('min-h-7');
+      expect(cls).toContain('[@media(pointer:coarse)]:min-h-11');
+      expect(cls.split(/\s+/)).not.toContain('min-h-11');
+    }
   });
 });
