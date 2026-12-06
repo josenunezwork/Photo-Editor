@@ -70,22 +70,16 @@ describe('chunkEvaluationOrders', () => {
 });
 
 describe('chunkEvaluationConcurrency', () => {
-  it('defaults to min(6, max(2, floor(cpus / 3))) when no override is set', () => {
-    expect(chunkEvaluationConcurrency(undefined, 1)).toBe(2);
-    expect(chunkEvaluationConcurrency(undefined, 4)).toBe(2);
-    expect(chunkEvaluationConcurrency(undefined, 6)).toBe(2);
-    expect(chunkEvaluationConcurrency(undefined, 9)).toBe(3);
-    expect(chunkEvaluationConcurrency(undefined, 14)).toBe(4);
-    expect(chunkEvaluationConcurrency(undefined, 18)).toBe(6);
-    expect(chunkEvaluationConcurrency(undefined, 32)).toBe(6);
-    expect(chunkEvaluationConcurrency('   ', 12)).toBe(4);
+  it('is serial when no override is set', () => {
+    expect(chunkEvaluationConcurrency(undefined)).toBe(1);
+    expect(chunkEvaluationConcurrency('   ')).toBe(1);
   });
 
   it('honors a positive integer override and rejects invalid values', () => {
-    expect(chunkEvaluationConcurrency('1', 18)).toBe(1);
-    expect(chunkEvaluationConcurrency(' 8 ', 4)).toBe(8);
+    expect(chunkEvaluationConcurrency('1')).toBe(1);
+    expect(chunkEvaluationConcurrency(' 8 ')).toBe(8);
     for (const invalid of ['0', '-2', '2.5', 'abc', '1e2']) {
-      expect(() => chunkEvaluationConcurrency(invalid, 12)).toThrow('CHUNK_EVAL_CONCURRENCY');
+      expect(() => chunkEvaluationConcurrency(invalid)).toThrow('CHUNK_EVAL_CONCURRENCY');
     }
   });
 });

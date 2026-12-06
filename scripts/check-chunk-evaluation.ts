@@ -1,6 +1,5 @@
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { cpus } from 'node:os';
 import { resolve, sep } from 'node:path';
 import type { Manifest } from 'vite';
 
@@ -49,10 +48,12 @@ export function chunkEvaluationOrders(manifest: Manifest): ChunkEvaluationOrder[
   ]), ...workerEntries.map(file => ({ label: `worker ${file}`, files: [file], worker: true }))];
 }
 
-/** Bounds concurrent browser contexts while leaving headroom for parallel gate steps. */
+/**
+ * Concurrent browser contexts. Serial by default: on a loaded machine the pool measured slower than serial
+ * (2026-12-05, 508 contexts: 64 s serial vs 155-253 s pooled). Set CHUNK_EVAL_CONCURRENCY after a quiet-machine re-time.
+ */
 export function chunkEvaluationConcurrency(
   override: string | undefined = process.env.CHUNK_EVAL_CONCURRENCY,
-  cpuCount: number = cpus().length,
 ): number {
   const trimmed = override?.trim();
   if (trimmed !== undefined && trimmed !== '') {
@@ -65,7 +66,7 @@ export function chunkEvaluationConcurrency(
     }
     return parsed;
   }
-  return Math.min(6, Math.max(2, Math.floor(cpuCount / 3)));
+  return 1;
 }
 
 /** Runs probes through a bounded worker pool and returns failures in input order so reports stay deterministic. */
