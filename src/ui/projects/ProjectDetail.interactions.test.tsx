@@ -616,7 +616,7 @@ describe('Project Detail confirmation recovery', () => {
     const user = userEvent.setup();
     render(<CanvasActionsProvider><HostedAccessGate><TooltipProvider><RoutedProjectDetail /></TooltipProvider></HostedAccessGate></CanvasActionsProvider>);
 
-    await user.click(screen.getByRole('button', { name: copy.actions }));
+    await user.click(screen.getByRole('button', { name: copy.moreLabel }));
     await user.click(await screen.findByRole('menuitem', { name: copy.remove }));
     const dialog = await screen.findByRole('alertdialog', { name: copy.removeOneTitle });
     const confirm = within(dialog).getByRole<HTMLButtonElement>('button', { name: copy.removeOneTitle });
@@ -628,7 +628,7 @@ describe('Project Detail confirmation recovery', () => {
     await act(async () => { finishRemoval(); });
 
     const heading = await screen.findByRole('heading', { name: copy.results });
-    expect(screen.queryByRole('button', { name: copy.actions })).toBeNull();
+    expect(screen.queryByRole('button', { name: copy.moreLabel })).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(heading));
     await user.tab();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: copy.dismiss }));
@@ -1137,7 +1137,7 @@ describe('photo manager grid', () => {
     writeProjectGridView('project-1', { selected: ['ref-1', 'ref-2'], selectionMode: true });
     const user = userEvent.setup();
     renderDetail(shown);
-    await user.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.actions }));
+    await user.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.moreLabel }));
     (await screen.findByRole('menuitem', { name: PROJECT_DOCUMENT_SELECTION_COPY.flagSubmenu })).focus();
     await user.keyboard('{ArrowRight}');
     await user.click(await screen.findByRole('menuitem', { name: PROJECT_DOCUMENT_SELECTION_COPY.pick }));
@@ -1194,8 +1194,9 @@ describe('photo manager grid', () => {
     const renameBatch = async (user: ReturnType<typeof userEvent.setup>) => {
       const selection = PROJECT_DOCUMENT_SELECTION_COPY;
       await user.click(screen.getByRole('button', { name: selection.selectPhotos }));
-      await user.click(screen.getByRole('button', { name: selection.selectShown }));
-      await user.click(screen.getByRole('button', { name: selection.actions }));
+      await user.click(screen.getByRole('button', { name: selection.moreLabel }));
+      await user.click(await screen.findByRole('menuitem', { name: selection.selectShown }));
+      await user.click(screen.getByRole('button', { name: selection.moreLabel }));
       await user.click(await screen.findByRole('menuitem', { name: PROJECT_GRID_COPY.renameMenu }));
       const input = screen.getByRole('textbox', { name: PROJECT_GRID_COPY.pattern });
       fireEvent.change(input, { target: { value: 'Survey frame {n}' } });
@@ -1513,29 +1514,38 @@ describe('photo manager grid', () => {
     const rangeBar = screen.getByRole('region', { name: PROJECT_DOCUMENT_SELECTION_COPY.select });
     const grid = document.querySelector('[data-project-doc-grid]')!;
     expect(grid.compareDocumentPosition(rangeBar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    const consistency = within(rangeBar).getByRole('button', { name: PROJECT_METHODS_LAUNCH });
-    const reason = within(rangeBar).getByText(PROJECT_DOCUMENT_SELECTION_COPY.consistencySelectionMinimum);
+    // Select Shown, Reveal Hidden and Make These Consistent live in the bar's More menu.
+    const user = userEvent.setup();
+    const more = within(rangeBar).getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.moreLabel });
+    await user.click(more);
+    const consistency = await screen.findByRole('menuitem', { name: PROJECT_METHODS_LAUNCH });
+    const reason = screen.getByText(PROJECT_DOCUMENT_SELECTION_COPY.consistencySelectionMinimum);
     expect(consistency.getAttribute('aria-disabled')).toBe('true');
     expect(consistency.getAttribute('aria-describedby')).toBe(reason.id);
-    expect(reason.classList).toContain('sr-only');
+    expect(consistency.contains(reason)).toBe(true);
     fireEvent.click(consistency);
     expect(screen.queryByRole('dialog', { name: PROJECT_METHODS_LAUNCH })).toBeNull();
     expect(within(rangeBar).getByText(PROJECT_DOCUMENT_SELECTION_COPY.selected(2, 0))).toBeTruthy();
-    expect(within(rangeBar).queryByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.reveal })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: PROJECT_DOCUMENT_SELECTION_COPY.reveal })).toBeNull();
 
-    const selectShown = screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.selectShown }) as HTMLButtonElement;
-    expect(selectShown.disabled).toBe(false);
+    const selectShown = screen.getByRole('menuitem', { name: PROJECT_DOCUMENT_SELECTION_COPY.selectShown });
+    expect(selectShown.getAttribute('aria-disabled')).toBeNull();
     fireEvent.click(selectShown);
     expect(pressedIds()).toEqual(['ref-1', 'ref-2', 'ref-3', 'ref-4', 'ref-5']);
-    expect(consistency.getAttribute('aria-disabled')).toBeNull();
-    expect(within(rangeBar).queryByText(PROJECT_DOCUMENT_SELECTION_COPY.consistencySelectionMinimum)).toBeNull();
+    await user.click(more);
+    expect((await screen.findByRole('menuitem', { name: PROJECT_METHODS_LAUNCH })).getAttribute('aria-disabled')).toBeNull();
+    expect(screen.queryByText(PROJECT_DOCUMENT_SELECTION_COPY.consistencySelectionMinimum)).toBeNull();
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
 
     fireEvent.change(document.querySelector('[data-project-photo-title]')!, { target: { value: 'No matching photo' } });
-    expect((screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.selectShown }) as HTMLButtonElement).disabled).toBe(true);
     expect(within(rangeBar).getByText(PROJECT_DOCUMENT_SELECTION_COPY.selected(5, 5))).toBeTruthy();
-    expect(within(rangeBar).getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.reveal })).toBeTruthy();
+    await user.click(more);
+    expect((await screen.findByRole('menuitem', { name: PROJECT_DOCUMENT_SELECTION_COPY.selectShown })).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('menuitem', { name: PROJECT_DOCUMENT_SELECTION_COPY.reveal })).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
 
-    const user = userEvent.setup();
     within(rangeBar).getByRole('button', { name: PROJECT_SELECTION_INSPECTOR_COPY.title }).focus();
     await user.keyboard('{Enter}');
     const inspector = await screen.findByRole('region', { name: PROJECT_SELECTION_INSPECTOR_COPY.title });
@@ -1616,10 +1626,11 @@ describe('photo manager grid', () => {
 
     // Select mode + Select Shown + selection Flag action operate only on what is visible, in grouped order.
     await user.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.selectPhotos }));
-    await user.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.selectShown }));
+    await user.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.moreLabel }));
+    await user.click(await screen.findByRole('menuitem', { name: PROJECT_DOCUMENT_SELECTION_COPY.selectShown }));
     const selectionBar = screen.getByRole('region', { name: PROJECT_DOCUMENT_SELECTION_COPY.select });
     expect(within(selectionBar).getByText(PROJECT_DOCUMENT_SELECTION_COPY.selected(3, 0))).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.actions }));
+    await user.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.moreLabel }));
     (await screen.findByRole('menuitem', { name: PROJECT_DOCUMENT_SELECTION_COPY.flagSubmenu })).focus();
     await user.keyboard('{ArrowRight}');
     await user.click(await screen.findByRole('menuitem', { name: PROJECT_DOCUMENT_SELECTION_COPY.pick }));
@@ -1687,7 +1698,7 @@ describe('photo manager grid', () => {
     render(<LiveDetail />);
 
     await screen.findByRole('region', { name: PRODUCT_FAMILY_COPY.regionLabel });
-    await user.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.actions }));
+    await user.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.moreLabel }));
     (await screen.findByRole('menuitem', { name: PROJECT_DOCUMENT_SELECTION_COPY.flagSubmenu })).focus();
     await user.keyboard('{ArrowRight}');
     await user.click(await screen.findByRole('menuitem', { name: PROJECT_DOCUMENT_SELECTION_COPY.pick }));

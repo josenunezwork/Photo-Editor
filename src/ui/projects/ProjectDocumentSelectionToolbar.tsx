@@ -1,6 +1,5 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { ChevronDown, ChevronRight, X } from 'lucide-react';
-import { Tooltip } from '@/ui/primitives';
 import { PROJECT_GRID_COPY } from './projectGridCopy';
 import { useId, useRef, useState, type RefObject } from 'react';
 import { PROJECT_SUBSET_COPY } from './projectSubsetCopy';
@@ -11,14 +10,18 @@ import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
 import { PROJECT_METHODS_LAUNCH } from './projectMethodsRequest';
 import { PROJECT_TOOLBAR_GHOST } from './projectToolbarStyles';
 
-const BUTTON_BASE = 'focus-ring min-h-7 rounded border px-2 py-0.5 text-[11px] disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
-const BUTTON = BUTTON_BASE + ' border-border bg-input text-secondary hover:bg-hover hover:text-primary';
+/** One floating-bar control: 28px, 12px medium, 8px radius; the bar itself is 40px tall. */
+const BAR_CONTROL = 'focus-ring inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded px-3 text-[12px] font-medium transition-colors duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11';
+/** Named actions take the lifted control fill, never the dark field inset. */
+const SECONDARY = BAR_CONTROL + ' bg-[var(--control-button-fill-on-panel)] text-primary hover:bg-[var(--control-button-hover-on-panel)]';
+/** Close and More: no fill until hover or open. */
+const GHOST = BAR_CONTROL + ' text-secondary hover:bg-hover hover:text-primary data-[state=open]:bg-hover data-[state=open]:text-primary';
 /** Sits in the grid toolbar, so it takes that row's ghost look; its pressed state is a tint, not a border. */
 const SELECTION_TOGGLE = PROJECT_TOOLBAR_GHOST;
-const QUIET_BUTTON = BUTTON_BASE + ' border-transparent text-secondary hover:bg-hover hover:text-primary';
-const ICON_BUTTON = 'focus-ring inline-grid h-7 w-7 shrink-0 place-items-center rounded text-secondary hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
-const ASK_BUTTON = BUTTON_BASE + ' border-transparent bg-ask-muted font-medium text-primary hover:bg-hover';
-const MENU_CONTENT = 'z-50 min-w-[220px] max-w-[300px] rounded border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl shadow-black/30';
+const ICON_BUTTON = 'focus-ring inline-grid h-7 w-7 shrink-0 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
+/** Ask is the bar's one coloured control. */
+const ASK_BUTTON = BAR_CONTROL + ' bg-ask-muted text-primary hover:bg-hover';
+const MENU_CONTENT = 'z-50 min-w-[220px] max-w-[300px] rounded-floating border border-border bg-panel-raised p-1 text-[13px] text-primary shadow-xl shadow-black/30';
 const MENU_ITEM = 'focus-ring flex min-h-8 cursor-default select-none items-center rounded px-2 py-1.5 text-primary outline-none data-[highlighted]:bg-hover data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [@media(pointer:coarse)]:min-h-11';
 const MENU_SEPARATOR = 'my-1 h-px bg-border';
 
@@ -70,48 +73,59 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
       }
       onClear();
     }} title={COPY.clearSelection} type="button"><X aria-hidden="true" className="h-3.5 w-3.5" /></button>;
-  const methodsButton = onMakeConsistent ? <button aria-describedby={needsMorePhotos ? methodsReasonId : undefined} aria-disabled={needsMorePhotos || undefined}
-    className={BUTTON + ' aria-disabled:cursor-not-allowed aria-disabled:opacity-50'} data-project-selection-methods="true"
-    disabled={unavailable} onClick={() => { if (!needsMorePhotos) onMakeConsistent(); }} type="button">{PROJECT_METHODS_LAUNCH}</button> : null;
+  const active = enabled || total > 0;
   // The inset leaves room for the bar when revealing a photo. Cancel it for focus inside the bar itself.
-  return <div className="sticky bottom-4 z-20 mx-auto mt-3 w-fit max-w-[calc(100%-2rem)] [&_button]:scroll-mb-[calc(0px-var(--project-floating-inset,0px))]" data-project-selection-floating="true">
-    <section aria-label={COPY.select} className="floating-material flex flex-wrap items-center justify-between gap-1.5 rounded-[var(--radius-floating)] border border-border py-1 pl-1 pr-1.5 shadow-lg shadow-black/30" data-project-selection-bar="true">
-      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-        {enabled || total > 0 ? <>
-          {clearButton}
-          <span aria-live="polite" aria-atomic="true" className="numeric pr-1 text-[11px] font-medium text-primary" data-project-selection-count="true">{COPY.selected(total, hidden)}</span>
-        </> : null}
-        {total > 0 || inspecting ? <button aria-controls={inspectionId} aria-expanded={inspecting} className={BUTTON}
-          onClick={event => {
-            if (inspecting && total === 0 && isCurrentView() && event.currentTarget.ownerDocument.activeElement === event.currentTarget) triggerRef.current?.focus();
-            onInspect();
-          }} ref={inspectionTriggerRef} type="button">{PROJECT_SELECTION_INSPECTOR_COPY.title}</button> : null}
-        {enabled || total > 0 ? <>
-          <button className={QUIET_BUTTON} disabled={busy || shown === 0} onClick={onSelectShown} type="button">{COPY.selectShown}</button>
-          {hidden > 0 ? <button className={QUIET_BUTTON} disabled={busy} onClick={onReveal} type="button">{COPY.reveal}</button> : null}
-        </> : null}
-      </div>
-      {enabled || total > 0 ? <div className="flex flex-wrap items-center gap-1.5">
+  return <div className="sticky bottom-4 z-20 mx-auto mt-3 w-fit max-w-[calc(100%-2rem)] animate-slide-up-fade [&_button]:scroll-mb-[calc(0px-var(--project-floating-inset,0px))]" data-project-selection-floating="true">
+    <section aria-label={COPY.select} className="floating-material flex min-h-10 flex-wrap items-center gap-1 rounded-floating border border-border px-1.5 py-1 shadow-[0_8px_24px_var(--shadow-floating)]" data-project-selection-bar="true">
+      {active ? <>
+        {clearButton}
+        <span aria-live="polite" aria-atomic="true" className="numeric px-1 text-[12px] font-medium text-primary" data-project-selection-count="true">{COPY.selected(total, hidden)}</span>
+        <span aria-hidden="true" className="mx-1 h-5 w-px shrink-0 bg-border" data-project-selection-hairline="true" />
+      </> : null}
+      {total > 0 || inspecting ? <button aria-controls={inspectionId} aria-expanded={inspecting} aria-label={PROJECT_SELECTION_INSPECTOR_COPY.title}
+        className={SECONDARY + ' aria-expanded:bg-accent-surface'} data-project-selection-review="true"
+        onClick={event => {
+          if (inspecting && total === 0 && isCurrentView() && event.currentTarget.ownerDocument.activeElement === event.currentTarget) triggerRef.current?.focus();
+          onInspect();
+        }} ref={inspectionTriggerRef} type="button">{COPY.review}</button> : null}
+      {active ? <>
         {onAskSet ? <button className={ASK_BUTTON} data-project-selection-ask="true" disabled={unavailable} onClick={onAskSet} type="button">{COPY.ask}</button> : null}
-        {/* The tooltip stays mounted so the button keeps its focus when the third photo lifts the minimum. */}
-        {methodsButton ? <Tooltip content={COPY.consistencySelectionMinimum} open={needsMorePhotos ? undefined : false} side="top">{methodsButton}</Tooltip> : null}
-        {methodsButton && needsMorePhotos ? <span className="sr-only" id={methodsReasonId}>{COPY.consistencySelectionMinimum}</span> : null}
-        <button className={BUTTON} data-project-selection-export="true" disabled={unavailable || !canExport} onClick={onExport} type="button">{COPY.export}</button>
-        <DropdownMenu.Root modal={false} open={actionsOpen && !unavailable} onOpenChange={setActionsOpen}>
+        <button aria-label={COPY.export} className={SECONDARY} data-project-selection-export="true" disabled={unavailable || !canExport} onClick={onExport} type="button">{COPY.exportShort}</button>
+        <DropdownMenu.Root modal={false} open={actionsOpen && !busy} onOpenChange={setActionsOpen}>
           <DropdownMenu.Trigger asChild>
-            <button className={BUTTON + ' inline-flex items-center gap-1'} disabled={unavailable} ref={actionsTriggerRef} type="button">
-              {COPY.actions}
+            <button aria-label={COPY.moreLabel} className={GHOST + ' pr-2'} data-project-selection-more="true" disabled={busy} ref={actionsTriggerRef} type="button">
+              {COPY.more}
               <ChevronDown aria-hidden="true" className="h-3 w-3" />
             </button>
           </DropdownMenu.Trigger>
           <DropdownMenu.Portal>
-            <DropdownMenu.Content align="end" className={MENU_CONTENT} side="top" sideOffset={4}
+            <DropdownMenu.Content align="end" className={MENU_CONTENT} side="top" sideOffset={6}
               onCloseAutoFocus={event => {
                 if (suppressCloseFocusRef.current) {
                   event.preventDefault();
                   suppressCloseFocusRef.current = false;
                 }
               }}>
+              <DropdownMenu.Item className={MENU_ITEM} data-project-selection-select-shown="true" disabled={busy || shown === 0} onSelect={() => runInlineAction(onSelectShown)}>
+                {COPY.selectShown}
+              </DropdownMenu.Item>
+              {hidden > 0 ? <DropdownMenu.Item className={MENU_ITEM} disabled={busy} onSelect={() => runInlineAction(onReveal)}>
+                {COPY.reveal}
+              </DropdownMenu.Item> : null}
+              {onMakeConsistent ? <DropdownMenu.Item aria-label={PROJECT_METHODS_LAUNCH} aria-describedby={needsMorePhotos ? methodsReasonId : undefined} aria-disabled={needsMorePhotos || undefined}
+                className={MENU_ITEM + ' aria-disabled:cursor-not-allowed'} data-project-selection-methods="true"
+                disabled={unavailable} onSelect={event => {
+                  // Keep the menu open so the reason stays in view; the item stays focusable so the reason is read.
+                  if (needsMorePhotos) { event.preventDefault(); return; }
+                  // The dialog returns focus to whatever held it when it opened, so hand it More, not the closing item.
+                  runOverlayAction(opener => { opener.focus({ preventScroll: true }); onMakeConsistent(); });
+                }}>
+                <span className="flex min-w-0 flex-col gap-0.5">
+                  <span className={needsMorePhotos ? 'opacity-40' : undefined}>{PROJECT_METHODS_LAUNCH}</span>
+                  {needsMorePhotos ? <span className="text-[11px] text-secondary" id={methodsReasonId}>{COPY.consistencySelectionMinimum}</span> : null}
+                </span>
+              </DropdownMenu.Item> : null}
+              <DropdownMenu.Separator className={MENU_SEPARATOR} />
               <DropdownMenu.Item className={MENU_ITEM} disabled={unavailable || !canExport} onSelect={() => runOverlayAction(onOpenSelected)}>
                 {PROJECT_SNAPSHOT_OPEN_COPY.launch}
               </DropdownMenu.Item>
@@ -178,7 +192,7 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
             </DropdownMenu.Content>
           </DropdownMenu.Portal>
         </DropdownMenu.Root>
-      </div> : null}
+      </> : null}
     </section>
   </div>;
 }
