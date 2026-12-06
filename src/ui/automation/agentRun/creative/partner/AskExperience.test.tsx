@@ -21,7 +21,6 @@ import { AskCanvasStatus, askCanvasStatusNeedsPersonV1 } from './AskCanvasStatus
 import type { AskBodyView, AskDraft, AskMessage } from './askPresentationTypes';
 import { ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_FOLLOW_UPS, ASK_ENGINE_STARTERS, ASK_IMAGE_STARTERS, ASK_REFUSAL_COPY, ASK_SET_STARTERS, ASK_SET_TILE_STARTER_COUNT, ASK_SHOP_SET_STARTERS, ASK_STARTERS, ASK_SUBJECT_STARTERS } from './askCopy';
 import { AskOptionAction } from './askOptionsClose';
-import { ASK_COMPOSER_OPEN_FLOW } from './AskWorkspaceFrame';
 import { cancelAskAreaPendingRequest, getAskAreaRawState, resetAskAreaState } from './area/askAreaState';
 
 const canvasExtension = vi.hoisted(() => ({ extendAskCanvas: vi.fn((): 'extended' | 'unavailable' => 'extended') }));
@@ -159,7 +158,8 @@ describe('Ask controlled continuity and admission', () => {
     expect(within(advanced).getByRole('navigation', { name: ASK_COPY.bodyNavigation })).toBeTruthy();
     expect(within(advanced).getByRole('combobox')).toBeTruthy();
     expect(screen.getAllByRole('navigation', { name: ASK_COPY.bodyNavigation })).toHaveLength(1);
-    expect(document.querySelector('[data-ask-header="true"] [data-ask-header-secondary]')).toBeNull();
+    // E1-4: the disclosure is a popover under its icon in the header row, so it holds the one switcher.
+    expect(advanced.closest('[data-ask-header="true"]')).not.toBeNull();
     expect(within(advanced).getByRole('region', { name: 'Older workspace' })).toBeTruthy();
     expect(screen.getAllByText('Agent Run offer')).toHaveLength(1);
   });
@@ -350,8 +350,10 @@ describe('Ask controlled continuity and admission', () => {
     expect([...document.querySelectorAll('details')].filter(details => details === options || !options.contains(details))).toHaveLength(2);
     expect(options.querySelector('summary')?.textContent).toBe(ASK_COPY.moreOptions);
     expect(options.open).toBe(false);
-    expect(options.closest('[data-ask-composer-band="true"]')).not.toBeNull();
-    expect(screen.getByRole('textbox').compareDocumentPosition(options) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // E1-4: it is an icon in the header row (a popover under it), before the box, and nothing of it is in the composer band.
+    expect(options.closest('[data-ask-header="true"]')).not.toBeNull();
+    expect(options.closest('[data-ask-composer-band="true"]')).toBeNull();
+    expect(screen.getByRole('textbox').compareDocumentPosition(options) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
     expect(within(options).getByRole('navigation', { name: ASK_COPY.bodyNavigation })).toBeTruthy();
     expect(within(options).getByRole('region', { name: 'Older workspace' })).toBeTruthy();
     expect(within(options).getByText('Advanced Ask')).toBeTruthy();
@@ -494,13 +496,13 @@ describe('Ask controlled continuity and admission', () => {
     field.focus(); field.setSelectionRange(1, 8, 'backward');
     const scroll = rendered.container.querySelector<HTMLElement>('[data-ask-conversation-scroll]')!;
     scroll.scrollTop = 80;
-    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.context }));
+    fireEvent.click(screen.getByRole('radio', { name: ASK_COPY.context }));
     expect(document.activeElement).toBe(screen.getByRole('heading', { name: ASK_COPY.context }));
     expect(screen.getByRole('textbox')).toBe(field);
-    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.activity }));
+    fireEvent.click(screen.getByRole('radio', { name: ASK_COPY.activity }));
     expect(document.activeElement).toBe(screen.getByRole('heading', { name: ASK_COPY.activity }));
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.returnToConversation }));
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: ASK_COPY.conversation }));
+    expect(document.activeElement).toBe(screen.getByRole('radio', { name: ASK_COPY.conversation }));
     expect([field.selectionStart, field.selectionEnd, field.selectionDirection]).toEqual([1, 8, 'backward']);
     expect(scroll.scrollTop).toBe(80);
   });
@@ -809,10 +811,9 @@ describe('Ask after a request (UX10)', () => {
     const view = creativeAssignmentViewFixtureV1({ refusal: 'needs-clarification' });
     render(<AskExperience {...props({ view, messages, onMarkArea: vi.fn(), sourceLabel: 'Sample',
       slots: { optionActions: <button type="button">Reviewed Areas…</button>, sourceActions: <p>Held protection</p> } })} />);
-    const header = document.querySelector('[data-ask-header="true"]')!;
-    expect(within(header as HTMLElement).queryByRole('navigation')).toBeNull();
-    expect(within(header as HTMLElement).queryByRole('combobox')).toBeNull();
     const options = document.querySelector<HTMLDetailsElement>('details[data-ask-advanced="true"]')!;
+    // E1-4: the header row carries only the icon; the switcher and involvement are inside the popover it opens.
+    expect(options.closest('[data-ask-header="true"]')).not.toBeNull();
     expect(options.open).toBe(false);
     expect(within(options).getByRole('navigation', { name: ASK_COPY.bodyNavigation })).toBeTruthy();
     expect(within(options).getByRole('button', { name: ASK_COPY.latestRequest })).toBeTruthy();
@@ -900,21 +901,23 @@ describe('Ask after a request (UX10)', () => {
   });
 
   /**
-   * ASK6 trap: content in the composer band squeezed the header to nothing until it got a height floor. UX10 puts more
-   * into More Options after a request, so pin the structure that holds at 500 and 900 px layout heights. jsdom has no
-   * layout: verify the geometry in a real browser.
+   * E1-4: More Options is a popover that opens from its icon in the 44 px header row, over the body. Nothing of it is in
+   * the composer band, so opening it cannot move the composer. jsdom has no layout: the geometry is looked at in a real
+   * browser.
    */
-  it('opens More Options inside the composer band with a capped, scrolling body while the header keeps its floor', () => {
+  it('opens More Options as a capped, scrolling popover from the header row, away from the composer band', () => {
     render(<AskExperience {...props({ messages, slots: { optionActions: <button type="button">Reviewed Areas…</button> } })} />);
     const options = document.querySelector<HTMLDetailsElement>('details[data-ask-advanced="true"]')!;
-    expect(options.closest('[data-ask-composer-band="true"]')).not.toBeNull();
+    expect(options.closest('[data-ask-header-band="true"]')).not.toBeNull();
+    expect(options.closest('[data-ask-composer-band="true"]')).toBeNull();
     const content = options.querySelector('summary')!.nextElementSibling!;
-    expect(content.className).toContain('max-h-[35vh]');
+    expect(content.className).toContain('absolute');
+    expect(content.className).toContain('w-80');
+    expect(content.className).toContain('max-h-[60vh]');
     expect(content.className).toContain('overflow-y-auto');
     const header = document.querySelector('[data-ask-header-band="true"]')!;
-    expect(header.className).toContain('min-h-11');
-    // Nothing from More Options reaches the header band.
-    expect(header.querySelector('nav, select, [data-ask-option-actions]')).toBeNull();
+    expect(header.className).toContain('h-11');
+    expect(header.className).not.toContain('overflow-y-auto');
   });
 
   const openOptions = () => {
@@ -974,12 +977,17 @@ describe('Ask after a request (UX10)', () => {
     render(<AskExperience {...props({ view, messages, onBodyChange, onInput, onMarkArea: vi.fn(),
       slots: { optionActions: <button type="button">Reviewed Areas…</button> } })} />);
     const options = openOptions();
-    fireEvent.click(within(options).getByRole('button', { name: ASK_COPY.context }));
+    fireEvent.click(within(options).getByRole('radio', { name: ASK_COPY.context }));
     expect(onBodyChange).toHaveBeenCalledExactlyOnceWith('context');
     expect(options.open).toBe(true);
-    const involvement = within(options).getByRole<HTMLSelectElement>('combobox');
-    const other = [...involvement.options].find(option => !option.selected)!;
-    fireEvent.change(involvement, { target: { value: other.value } });
+    const involvement = within(options).getByRole('combobox');
+    const proto = window.HTMLElement.prototype as unknown as Record<string, unknown>;
+    proto.hasPointerCapture ??= () => false; proto.setPointerCapture ??= () => undefined;
+    proto.releasePointerCapture ??= () => undefined; proto.scrollIntoView ??= () => undefined;
+    act(() => { involvement.focus(); });
+    fireEvent.keyDown(involvement, { key: 'Enter' });
+    const other = screen.getAllByRole('option').find(option => option.getAttribute('aria-selected') !== 'true')!;
+    fireEvent.click(other);
     expect(onInput).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: 'set-involvement' }));
     expect(options.open).toBe(true);
     // A launcher that opens its review inside the disclosure does not call the close, so the review stays in view.
@@ -987,16 +995,15 @@ describe('Ask after a request (UX10)', () => {
     expect(options.open).toBe(true);
   });
 
-  it('lets an open disclosure take the composer band out of sticky, so it can never paint over the decision band', () => {
+  it('leaves the composer band exactly as it is while More Options is open', () => {
     render(<AskExperience {...props({ messages })} />);
     const band = document.querySelector('[data-ask-composer-band="true"]')!;
+    const before = band.className;
     expect(band.className).toContain('sticky');
-    expect(band.className).toContain(ASK_COMPOSER_OPEN_FLOW);
-    // The rule is read from the DOM, and More Options is the disclosure it reads.
-    const options = openOptions();
-    expect(band.matches(':has(details[open])')).toBe(true);
-    options.open = false;
+    // The popover is outside the band, so the band's `:has(details[open])` flow rule has nothing to read.
+    openOptions();
     expect(band.matches(':has(details[open])')).toBe(false);
+    expect(band.className).toBe(before);
   });
 });
 
