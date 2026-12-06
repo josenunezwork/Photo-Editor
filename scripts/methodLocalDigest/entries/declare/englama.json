@@ -1,0 +1,1 @@
+{"lane":"englama","files":["scripts/generalImageWorker/measuredMarkRemoval.py"],"kind":"identity-change","reason":"An opaque mark with no qualified LaMa now gets a patch-synthesised texture fill (removalMethod 4) instead of a refusal."}

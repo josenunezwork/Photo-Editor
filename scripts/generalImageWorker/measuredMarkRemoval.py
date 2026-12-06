@@ -616,6 +616,62 @@ def _removal_delegate_periodic_vent(source, mask, output, measurements):
     return False
 
 
+_TEXTURE_PATCH = 4
+_TEXTURE_MAX_MASK_PIXELS = 60000
+_TEXTURE_MAX_CANDIDATES = 6000
+
+
+def _removal_synthesise_texture(rgb, mask):
+    """Fill `mask` by copying best-matching patches from nearby intact pixels (exemplar synthesis).
+
+    Used when LaMa is not available. Copies real source texture, so the fill keeps the surround's
+    grain and variance instead of a flat colour. Returns None when it cannot run safely.
+    """
+    h, w = mask.shape
+    if int(mask.sum()) > _TEXTURE_MAX_MASK_PIXELS:
+        return None
+    r = _TEXTURE_PATCH
+    p = 2 * r + 1
+    pad = ((r, r), (r, r))
+    work = np.pad(rgb.astype(np.float32), pad + ((0, 0),), mode="edge")
+    known = np.pad(~mask, pad, mode="constant", constant_values=False)
+    # Candidate centres: patches fully made of intact pixels, within reach of the mask.
+    full = ndimage.minimum_filter(known.astype(np.uint8), size=p, mode="constant", cval=0) > 0
+    full[:r], full[-r:], full[:, :r], full[:, -r:] = False, False, False, False
+    reach = ndimage.distance_transform_edt(~np.pad(mask, pad, constant_values=False)) <= 56
+    cy, cx = np.nonzero(full & reach)
+    if len(cy) < 16:
+        return None
+    if len(cy) > _TEXTURE_MAX_CANDIDATES:
+        pick = np.random.default_rng(0).choice(len(cy), _TEXTURE_MAX_CANDIDATES, replace=False)
+        cy, cx = cy[pick], cx[pick]
+    offs = np.arange(-r, r + 1)
+    py = cy[:, None, None] + offs[None, :, None]
+    px = cx[:, None, None] + offs[None, None, :]
+    cand = work[py, px]
+    pending = np.pad(mask, pad, constant_values=False)
+    confidence = known.astype(np.float32)
+    guard = int(mask.sum()) + 8
+    while pending.any() and guard > 0:
+        guard -= 1
+        edge = pending & ndimage.binary_dilation(~pending, structure=np.ones((3, 3), bool))
+        ys, xs = np.nonzero(edge)
+        if len(ys) == 0:
+            return None
+        score = np.array([confidence[y - r:y + r + 1, x - r:x + r + 1].sum() for y, x in zip(ys, xs)])
+        y, x = ys[int(np.argmax(score))], xs[int(np.argmax(score))]
+        win = work[y - r:y + r + 1, x - r:x + r + 1]
+        ok = (~pending[y - r:y + r + 1, x - r:x + r + 1])
+        ssd = (((cand - win[None]) ** 2).sum(axis=3) * ok[None]).sum(axis=(1, 2))
+        best = cand[int(np.argmin(ssd))]
+        fill = pending[y - r:y + r + 1, x - r:x + r + 1]
+        win_view = work[y - r:y + r + 1, x - r:x + r + 1]
+        win_view[fill] = best[fill]
+        confidence[y - r:y + r + 1, x - r:x + r + 1][fill] = max(0.1, float(score.max()) / (p * p))
+        pending[y - r:y + r + 1, x - r:x + r + 1] = False
+    return np.clip(np.rint(work[r:-r, r:-r]), 0, 255).astype(np.uint8)
+
+
 def edit(images, context):
     source = images[context["sourceAssetId"]]
     mask = images["mask"][..., 3] != 0
@@ -706,4 +762,11 @@ def edit(images, context):
         output[mask, :3] = result["pixels"][mask, :3]
         measurements.update(result["measurements"], removalMethod=3)
         return finish("Reconstructed texture covered by an opaque mark.")
+    if opaque:
+        # No qualified LaMa: never leave a flat colour where texture existed. Synthesise from intact context.
+        texture = _removal_synthesise_texture(rgb, mask)
+        if texture is not None:
+            output[mask, :3] = texture[mask]
+            measurements.update(removalMethod=4, textureSynthesis=1)
+            return finish("Synthesised texture for the area covered by an opaque mark from nearby intact texture.")
     return finish("The available methods could not establish a supported removal.")
