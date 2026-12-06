@@ -55,7 +55,7 @@ const photo = (ordinal: number, versions = 0) => ({ id: id(ordinal), title: titl
   ...(versions ? { versions: Array.from({ length: versions }, (_, index) => ({ id: `v${index}` })) } : {}) });
 const props = { onOpenInEditor: vi.fn(), onOpenInAsk: vi.fn() };
 
-async function setup(states: readonly State[]) {
+async function setup(states: readonly State[], extra: Record<string, unknown> = {}) {
   project = { id: 'p', name: 'P', createdAt: 1, updatedAt: 1, documents: states.map((_, ordinal) => photo(ordinal)) } as LibraryProject;
   items.value = states.map((state, ordinal) => row(ordinal, state));
   useAutomationJobsStore.setState({ jobs: [{ id: 'job', status: 'succeeded', lease: null, updatedAt: 1,
@@ -63,7 +63,7 @@ async function setup(states: readonly State[]) {
       targets: states.map((_, ordinal) => ({ documentRefId: id(ordinal), ...head(ordinal) })) } } } as unknown as AutomationJobRecord] });
   const footer = document.createElement('footer');
   document.body.append(footer);
-  const view = render(<ProjectMethodReview actions={{} as CanvasActions} footerHost={footer} jobId="job" onDone={vi.fn()} project={project} {...props} />);
+  const view = render(<ProjectMethodReview actions={{} as CanvasActions} footerHost={footer} jobId="job" onDone={vi.fn()} project={project} {...props} {...extra} />);
   await screen.findByRole('heading', { name: title(0) });
   return view;
 }
@@ -181,4 +181,27 @@ it('X on a Ready card opens its Fix menu; J, K and H keep their meaning', async 
 it('offers Fix this photo on a Need-a-check card', async () => {
   await setup(['ready', 'check']);
   expect(await trigger(1)).toBeTruthy();
+});
+
+const GROUP_COPY = { exportReviewed: 'Export Reviewed Selection…' };
+
+it('shows Export Reviewed Selection when the only resolution is a Use the original fix, and passes that photo', async () => {
+  const user = userEvent.setup();
+  const onExportReviewed = vi.fn();
+  await setup(['ready', 'ready'], { onExportReviewed });
+  const footer = document.querySelector('footer')!;
+  expect(within(footer).queryByRole('button', { name: GROUP_COPY.exportReviewed })).toBeNull();
+  await user.click(await trigger(0));
+  await user.click(await screen.findByRole('menuitem', { name: FIX_COPY.original }));
+  await waitFor(() => expect(fixes()).toHaveLength(1));
+  fireEvent.click(await within(footer).findByRole('button', { name: GROUP_COPY.exportReviewed }));
+  expect(onExportReviewed).toHaveBeenCalledExactlyOnceWith([], [id(0)], expect.any(String), expect.any(Boolean));
+  await user.click(await trigger(0));
+  await user.click(await screen.findByRole('menuitem', { name: FIX_COPY.clear }));
+  await waitFor(() => expect(within(footer).queryByRole('button', { name: GROUP_COPY.exportReviewed })).toBeNull());
+});
+
+it('shows no Export Reviewed Selection without fixes, kept photos or group decisions', async () => {
+  await setup(['ready', 'check'], { onExportReviewed: vi.fn() });
+  expect(within(document.querySelector('footer')!).queryByRole('button', { name: GROUP_COPY.exportReviewed })).toBeNull();
 });

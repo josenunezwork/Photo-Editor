@@ -11,7 +11,7 @@ import type { CapabilityOutputKind } from '@/lib/automation/generalImage/capabil
 import { projectMethodTargetCurrent, sameProjectMethodSourceHead, projectMethodTargetHead } from '@/lib/automation/project/jobs/projectMethodPlan';
 import type { ProjectMethodScope, ProjectMethodSourceHead } from '@/lib/automation/project/jobs/projectMethodTypes';
 import type { AutomationJobItem } from '@/lib/automation/project/jobs/types';
-import { PROJECT_METHOD_EXPORTED_FIX_KINDS, validFixedPhotoIds, type ProjectMethodFix } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
+import { PROJECT_METHOD_EXPORTED_FIX_KINDS, validFixedPhotoIds } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import { matchesProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import { projectMethodFixHead, type ProjectMethodFix } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import { groupDecisionRowKey, type GroupDecisionRead, type GroupDecisionRecord } from './projectMethodGroupDecisions';
@@ -739,6 +739,23 @@ function currentLedgerChoices(
     });
   }
   return choices;
+}
+
+/**
+ * Photos a valid Fix ledger `original` record would deliver unedited, after the same head checks and the same
+ * newer-than-the-group-decision rule `captureReviewedDelivery` applies. Review uses it to decide whether the
+ * export button shows and which originals it passes on.
+ */
+export function ledgerDeliveryOriginalIds(
+  project: LibraryProject,
+  scope: ProjectMethodScope,
+  resolved: readonly { readonly row: { readonly documentRefId: string }; readonly record: { readonly decidedAt: number } }[],
+  ledger: ReviewedDeliveryFixes,
+): readonly string[] {
+  if (!ledger.fixes.length || project.createdAt !== scope.projectCreatedAt) return [];
+  const groupAt = new Map(resolved.map(entry => [entry.row.documentRefId, entry.record.decidedAt]));
+  const choices = currentLedgerChoices(project, scope, uniquePhotoRefs(project), ledger);
+  return [...choices].filter(([id, choice]) => choice.kind === 'original' && (!groupAt.has(id) || choice.decidedAt > groupAt.get(id)!)).map(([id]) => id);
 }
 
 /**

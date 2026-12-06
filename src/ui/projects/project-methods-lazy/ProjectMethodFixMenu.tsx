@@ -108,7 +108,7 @@ export function useProjectMethodFixes(project: PhotoProject, jobId: string) {
     setFailedOrdinal(clearFix({ id, createdAt }, jobId, row.ordinal) ? null : row.ordinal);
   };
   const failed = (row: ProjectMethodResultRow) => failedOrdinal === row.ordinal;
-  return { unreadable: !read.ok, failed, recorded, recordable, begin, record, clear };
+  return { unreadable: !read.ok, ledger: read.ok ? { jobId, fixes: read.fixes } : null, failed, recorded, recordable, begin, record, clear };
 }
 
 export type ProjectMethodFixes = ReturnType<typeof useProjectMethodFixes>;
