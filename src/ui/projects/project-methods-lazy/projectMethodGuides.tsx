@@ -36,9 +36,9 @@ const pct = (value: number) => `${Math.round(value * 10000) / 100}%`;
 export function ProjectMethodGuideLines({ guides }: { readonly guides: ProjectMethodGuides }) {
   const inset = pct(guides.margin);
   return <div aria-hidden="true" className="pointer-events-none absolute inset-0" data-method-guides="true">
-    <div className="absolute border border-dashed border-sky-400/80" data-method-guide="margin"
+    <div className="absolute border border-dashed border-accent" data-method-guide="margin"
       style={{ left: inset, top: inset, right: inset, bottom: inset }} />
-    <div className="absolute left-0 right-0 border-t border-fuchsia-500/80" data-method-guide="baseline"
+    <div className="absolute left-0 right-0 border-t border-warn" data-method-guide="baseline"
       style={{ top: pct(1 - guides.margin) }} />
   </div>;
 }
