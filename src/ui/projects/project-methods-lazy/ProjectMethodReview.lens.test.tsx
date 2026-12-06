@@ -15,7 +15,7 @@ vi.mock('@/automationRuntime/automationJobCoordinatorStore', () => ({
 }));
 const items = vi.hoisted(() => ({ value: [] as unknown[] }));
 const keep = vi.hoisted(() => vi.fn());
-const ports = vi.hoisted(() => ({ estimatePublication: vi.fn(), checkRekeepSource: vi.fn(), rekeepCardState: vi.fn() }));
+const ports = vi.hoisted(() => { const single = { estimatePublication: vi.fn(), checkRekeepSource: vi.fn(), rekeepCardState: vi.fn() }; return { ...single, estimatePublications: vi.fn(async (projectId: string, entries: readonly { ordinal: number; target: unknown; profile: unknown }[]) => new Map(await Promise.all(entries.map(async entry => [entry.ordinal, await Promise.resolve(single.estimatePublication(projectId, entry.target, entry.profile)).catch(() => null)] as const)))) }; });
 vi.mock('@/lib/automation/project/jobs/database', () => ({
   automationJobsDatabase: {
     listItems: async () => ({ items: items.value, corruptCount: 0 }),
