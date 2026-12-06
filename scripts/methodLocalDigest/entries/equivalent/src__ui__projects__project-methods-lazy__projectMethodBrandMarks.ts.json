@@ -1,0 +1,6 @@
+{
+  "file": "src/ui/projects/project-methods-lazy/projectMethodBrandMarks.ts",
+  "qualified": "61b1596ae6e4672a3393f28633cc69925afb8842a7ccc701f7c0fe8710cfc385",
+  "equivalent": "06de553e2264baecc6b264407b0d381fe6467d500db93cc509f456da65cd313c",
+  "reason": "Lane fastsamples streams the sample inventory while recurring logos are learned and adds an opt-in first logo pass (onPreliminary). The default learn path and the marks a saved Look records are unchanged, so no saved Look can produce different output or holds."
+}
