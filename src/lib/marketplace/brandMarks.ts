@@ -399,8 +399,12 @@ function patchAgreementForBox(
   return best;
 }
 
+/** Counts patch comparisons so the assembly scaling test can measure work; production code never reads it. */
+const brandMarkAssemblyProbe = { patchAgreementCalls: 0 };
+
 /** Luminance correlation and mean colour difference of two patches, with `b` shifted by `(dx, dy)` patch pixels. */
 function patchAgreement(a: Uint8Array, b: Uint8Array, dx = 0, dy = 0): { correlation: number; difference: number } {
+  brandMarkAssemblyProbe.patchAgreementCalls++;
   const x0 = Math.max(0, dx), x1 = Math.min(PW, PW + dx), y0 = Math.max(0, dy), y1 = Math.min(PH, PH + dy);
   const count = (x1 - x0) * (y1 - y0);
   let meanA = 0, meanB = 0, difference = 0;
@@ -1304,6 +1308,109 @@ export function createBrandMarkLearner(
   };
 }
 
+/**
+ * Counts connected components of `sameProduct` over `photos` (indices into `fingerprints`), exactly as comparing
+ * every pair would. Two fingerprints' byte sums differ by no more than their summed absolute difference, so once
+ * the sorted sums are too far apart for `sameProduct` to pass, the remaining pairs are never compared.
+ */
+function countSameProductComponents(
+  fingerprints: readonly Uint8Array[], byteSums: Float64Array, photos: readonly number[],
+): number {
+  const n = photos.length;
+  const parent = Int32Array.from({ length: n }, (_, i) => i);
+  const find = (x: number): number => { while (parent[x] !== x) { parent[x] = parent[parent[x]!]!; x = parent[x]!; } return x; };
+  const length = n ? fingerprints[photos[0]!]!.length : 0;
+  const uniform = length > 0 && photos.every(p => fingerprints[p]!.length === length);
+  if (!uniform) {
+    // Unequal lengths make `sameProduct` order-dependent and void the bound: compare every pair as before.
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 1; j < n; j++) {
+        if (find(i) !== find(j) && sameProduct(fingerprints[photos[i]!]!, fingerprints[photos[j]!]!)) parent[find(j)] = find(i);
+      }
+    }
+  } else {
+    const order = Array.from({ length: n }, (_, i) => i)
+      .sort((a, b) => (byteSums[photos[a]!]! - byteSums[photos[b]!]!) || (a - b));
+    for (let s = 0; s < n; s++) {
+      const i = order[s]!;
+      for (let t = s + 1; t < n; t++) {
+        const j = order[t]!;
+        if (!((byteSums[photos[j]!]! - byteSums[photos[i]!]!) / length < BRAND_MARK_RULES.duplicateDifference)) break;
+        if (find(i) !== find(j) && sameProduct(fingerprints[photos[i]!]!, fingerprints[photos[j]!]!)) parent[find(j)] = find(i);
+      }
+    }
+  }
+  let components = 0;
+  for (let i = 0; i < n; i++) if (find(i) === i) components++;
+  return components;
+}
+
+/** Groups byte-identical patches: `classOf[i]` indexes `representatives`, numbered in order of first appearance. */
+function classifyIdenticalPatches(patches: readonly Uint8Array[]): { readonly classOf: Int32Array; readonly representatives: readonly Uint8Array[] } {
+  const classOf = new Int32Array(patches.length);
+  const representatives: Uint8Array[] = [];
+  const byHash = new Map<number, number[]>();
+  patches.forEach((patch, i) => {
+    let hash = 0x811c9dc5 ^ patch.length;
+    for (let k = 0; k < patch.length; k++) hash = Math.imul(hash ^ patch[k]!, 0x01000193);
+    const bucket = byHash.get(hash);
+    const known = bucket?.find(cls => compareBytes(representatives[cls]!, patch) === 0);
+    if (known !== undefined) { classOf[i] = known; return; }
+    classOf[i] = representatives.length;
+    representatives.push(patch);
+    if (bucket) bucket.push(classOf[i]!); else byHash.set(hash, [classOf[i]!]);
+  });
+  return { classOf, representatives };
+}
+
+/** Per-channel summed-area table of one canonical patch, or null when the patch is not `PW × PH` RGBA. */
+function patchChannelTable(patch: Uint8Array): Float64Array | null {
+  if (patch.length !== PW * PH * 4) return null;
+  const stride = PW + 1;
+  const table = new Float64Array(stride * (PH + 1) * 3);
+  for (let y = 0; y < PH; y++) {
+    for (let x = 0; x < PW; x++) {
+      for (let c = 0; c < 3; c++) {
+        const at = ((y + 1) * stride + x + 1) * 3 + c;
+        table[at] = patch[(y * PW + x) * 4 + c]! + table[at - 3]! + table[at - stride * 3]! - table[at - stride * 3 - 3]!;
+      }
+    }
+  }
+  return table;
+}
+
+const channelRectSum = (table: Float64Array, c: number, x0: number, y0: number, x1: number, y1: number) => {
+  const stride = PW + 1;
+  return table[(y1 * stride + x1) * 3 + c]! - table[(y0 * stride + x1) * 3 + c]! - table[(y1 * stride + x0) * 3 + c]! + table[(y0 * stride + x0) * 3 + c]!;
+};
+
+/**
+ * True only when `shiftedAgreement(a, b)` cannot meet `learnDifference`: at every shift it may pick, the mean colour
+ * difference is at least the gap between the two overlaps' mean colours, and that gap already exceeds the limit.
+ * The margin covers floating-point rounding in `patchAgreement`'s running sum, so no passing pair is ever skipped.
+ */
+function learnDifferenceRulesOut(tableA: Float64Array | null, tableB: Float64Array | null): boolean {
+  if (!tableA || !tableB) return false;
+  const limit = BRAND_MARK_RULES.learnDifference + 1e-6;
+  for (let dy = -2; dy <= 2; dy++) {
+    for (let dx = -3; dx <= 3; dx++) {
+      const x0 = Math.max(0, dx), x1 = Math.min(PW, PW + dx), y0 = Math.max(0, dy), y1 = Math.min(PH, PH + dy);
+      let gap = 0;
+      for (let c = 0; c < 3; c++) {
+        gap += Math.abs(channelRectSum(tableA, c, x0, y0, x1, y1) - channelRectSum(tableB, c, x0 - dx, y0 - dy, x1 - dx, y1 - dy));
+      }
+      if (gap / (3 * (x1 - x0) * (y1 - y0)) <= limit) return false;
+    }
+  }
+  return true;
+}
+
+/** Test-only access to the private helpers the assembly reference test replays; production code never reads it. */
+export const brandMarkAssemblyTestHooks = Object.freeze({
+  probe: brandMarkAssemblyProbe,
+  sameProduct, shiftedAgreement, patchAgreement, patchAgreementForBox, median, compareBytes, channelDistance, learnRepeatedOverlays,
+});
+
 /** Assembles exactly the same set from summaries regardless of input order. */
 export function assembleBrandMarkSetFromSummaries(
   entries: readonly BrandMarkPhotoSummary[], options: { readonly minimumWitnesses?: number } = {},
@@ -1316,17 +1423,9 @@ export function assembleBrandMarkSetFromSummaries(
     || compareBytes(a.fingerprint, b.fingerprint),
   );
   const fingerprints = ordered.map(entry => entry.fingerprint);
+  const fingerprintSums = Float64Array.from(fingerprints, f => f.reduce((sum, v) => sum + v, 0));
   // Count distinct products across the whole set so callers know when fewer than `minimumWitnesses` distinct photos were seen.
-  const setParent = Int32Array.from({ length: fingerprints.length }, (_, i) => i);
-  const findSet = (x: number): number => { while (setParent[x] !== x) { setParent[x] = setParent[setParent[x]!]!; x = setParent[x]!; } return x; };
-  for (let i = 0; i < fingerprints.length; i++) {
-    for (let j = i + 1; j < fingerprints.length; j++) {
-      if (findSet(i) !== findSet(j) && sameProduct(fingerprints[i]!, fingerprints[j]!)) {
-        setParent[findSet(j)] = findSet(i);
-      }
-    }
-  }
-  const distinctPhotos = new Set(Array.from({ length: fingerprints.length }, (_, i) => findSet(i))).size;
+  const distinctPhotos = countSameProductComponents(fingerprints, fingerprintSums, fingerprints.map((_, i) => i));
   if (entries.length < minimumWitnesses || distinctPhotos < minimumWitnesses) {
     return { templates: [], photos: entries.length, distinctPhotos };
   }
@@ -1336,26 +1435,37 @@ export function assembleBrandMarkSetFromSummaries(
   });
   const parent = Int32Array.from({ length: candidates.length }, (_, i) => i);
   const find = (x: number): number => { while (parent[x] !== x) { parent[x] = parent[parent[x]!]!; x = parent[x]!; } return x; };
-  for (let i = 0; i < candidates.length; i++) for (let j = i + 1; j < candidates.length; j++) {
-    if (find(i) === find(j) || candidates[i]!.corner !== candidates[j]!.corner) continue;
-    const agreement = shiftedAgreement(candidates[i]!.patch, candidates[j]!.patch);
-    if (agreement.correlation >= BRAND_MARK_RULES.learnCorrelation && agreement.difference <= BRAND_MARK_RULES.learnDifference) parent[find(j)] = find(i);
+  // Components do not depend on visiting order, so pairs are visited per corner. The verdict depends only on the two
+  // patches' bytes (in i < j order), so byte-identical patches share one comparison.
+  const patchClasses = classifyIdenticalPatches(candidates.map(c => c.patch));
+  const classTables = patchClasses.representatives.map(patchChannelTable);
+  const classCount = patchClasses.representatives.length;
+  const verdicts = new Map<number, boolean>();
+  const byCorner = new Map<BrandMarkCorner, number[]>();
+  candidates.forEach((c, i) => { const list = byCorner.get(c.corner); if (list) list.push(i); else byCorner.set(c.corner, [i]); });
+  for (const indices of byCorner.values()) {
+    for (let a = 0; a < indices.length; a++) for (let b = a + 1; b < indices.length; b++) {
+      const i = indices[a]!, j = indices[b]!;
+      if (find(i) === find(j)) continue;
+      const ci = patchClasses.classOf[i]!, cj = patchClasses.classOf[j]!;
+      const key = ci * classCount + cj;
+      let pass = verdicts.get(key);
+      if (pass === undefined) {
+        if (learnDifferenceRulesOut(classTables[ci]!, classTables[cj]!)) pass = false;
+        else {
+          const agreement = shiftedAgreement(patchClasses.representatives[ci]!, patchClasses.representatives[cj]!);
+          pass = agreement.correlation >= BRAND_MARK_RULES.learnCorrelation && agreement.difference <= BRAND_MARK_RULES.learnDifference;
+        }
+        verdicts.set(key, pass);
+      }
+      if (pass) parent[find(j)] = find(i);
+    }
   }
   const groups = new Map<number, Candidate[]>();
   candidates.forEach((c, i) => { const root = find(i); groups.set(root, [...(groups.get(root) ?? []), c]); });
   const templates: BrandMarkTemplate[] = [];
-  const countDistinctProducts = (items: readonly Candidate[]): number => {
-    const prodParent = Int32Array.from({ length: items.length }, (_, i) => i);
-    const findProd = (x: number): number => { while (prodParent[x] !== x) { prodParent[x] = prodParent[prodParent[x]!]!; x = prodParent[x]!; } return x; };
-    for (let i = 0; i < items.length; i++) {
-      for (let j = i + 1; j < items.length; j++) {
-        if (findProd(i) !== findProd(j) && sameProduct(fingerprints[items[i]!.photo]!, fingerprints[items[j]!.photo]!)) {
-          prodParent[findProd(j)] = findProd(i);
-        }
-      }
-    }
-    return new Set(Array.from({ length: items.length }, (_, i) => findProd(i))).size;
-  };
+  const countDistinctProducts = (items: readonly Candidate[]): number =>
+    countSameProductComponents(fingerprints, fingerprintSums, items.map(m => m.photo));
   const buildClusterTemplate = (
     items: readonly Candidate[],
     corner: BrandMarkCorner,
@@ -1364,28 +1474,51 @@ export function assembleBrandMarkSetFromSummaries(
     scaleAnchors: readonly BrandMarkScaleAnchor[],
   ): BrandMarkTemplate | null => {
     // Align each member patch within ±1 px to the cluster medoid so 1-px crop jitter never smears the median.
+    // Unshifted correlation is bit-for-bit symmetric, so each pair of distinct patches is compared once; byte-identical
+    // patches share a class, and members of one class have identical sums, so the first one still wins ties.
+    const { classOf, representatives } = classifyIdenticalPatches(items.map(m => m.patch));
+    const classes = representatives.length;
+    const triangle = (x: number, y: number) => (x <= y ? x * classes - (x * (x - 1)) / 2 + (y - x) : y * classes - (y * (y - 1)) / 2 + (x - y));
     let medoid = items[0]!;
+    let medoidClass = classOf[0]!;
+    let correlations = null as Float64Array | null;
     if (items.length > 2) {
-      let bestSum = -Infinity;
-      for (const a of items) {
-        let sum = 0;
-        for (const b of items) sum += patchAgreement(a.patch, b.patch, 0, 0).correlation;
-        if (sum > bestSum) { bestSum = sum; medoid = a; }
+      correlations = new Float64Array((classes * (classes + 1)) / 2);
+      for (let x = 0; x < classes; x++) {
+        for (let y = x; y < classes; y++) correlations[triangle(x, y)] = patchAgreement(representatives[x]!, representatives[y]!, 0, 0).correlation;
       }
+      const classSums = new Float64Array(classes).fill(Number.NaN);
+      let bestSum = -Infinity;
+      items.forEach((a, i) => {
+        const cls = classOf[i]!;
+        if (Number.isNaN(classSums[cls]!)) {
+          let sum = 0;
+          for (let k = 0; k < items.length; k++) sum += correlations![triangle(cls, classOf[k]!)]!;
+          classSums[cls] = sum;
+        }
+        if (classSums[cls]! > bestSum) { bestSum = classSums[cls]!; medoid = a; medoidClass = cls; }
+      });
     }
-    const aligned = items.map(m => {
-      const base = patchAgreement(medoid.patch, m.patch, 0, 0).correlation;
-      let bestDx = 0, bestDy = 0, bestCorr = base;
-      if (base < 0.96) {
-        for (let dy = -1; dy <= 1; dy++) {
-          for (let dx = -1; dx <= 1; dx++) {
-            if (!dx && !dy) continue;
-            const c = patchAgreement(medoid.patch, m.patch, dx, dy).correlation;
-            if (c > bestCorr + 0.015) { bestCorr = c; bestDx = dx; bestDy = dy; }
+    const shifts = new Map<number, { readonly dx: number; readonly dy: number }>();
+    const aligned = items.map((m, i) => {
+      const cls = classOf[i]!;
+      let shift = shifts.get(cls);
+      if (!shift) {
+        const base = correlations ? correlations[triangle(medoidClass, cls)]! : patchAgreement(medoid.patch, m.patch, 0, 0).correlation;
+        let bestDx = 0, bestDy = 0, bestCorr = base;
+        if (base < 0.96) {
+          for (let dy = -1; dy <= 1; dy++) {
+            for (let dx = -1; dx <= 1; dx++) {
+              if (!dx && !dy) continue;
+              const c = patchAgreement(medoid.patch, m.patch, dx, dy).correlation;
+              if (c > bestCorr + 0.015) { bestCorr = c; bestDx = dx; bestDy = dy; }
+            }
           }
         }
+        shift = { dx: bestDx, dy: bestDy };
+        shifts.set(cls, shift);
       }
-      return { m, dx: bestDx, dy: bestDy };
+      return { m, dx: shift.dx, dy: shift.dy };
     });
     const patchRgba = new Uint8Array(PW * PH * 4);
     for (let py = 0; py < PH; py++) {
