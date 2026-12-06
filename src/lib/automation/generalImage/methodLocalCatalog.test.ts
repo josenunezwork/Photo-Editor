@@ -2,27 +2,31 @@ import { describe, expect, it } from 'vitest';
 import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
 import { digestCanonicalJson } from '@/lib/automation/core/digest';
 import {
-  computeImplementationDigest, readEquivalentEntries, readIdentityDeclarations, readPinnedEntries, readRequalifyEntries, stalePinnedSources,
+  computeImplementationDigest, readBaseAcceptedTexts, readDeclarations, readEquivalentEntries, readIdentityDeclarations, readRequalifyEntries,
+  settleImplementationDigest,
 } from '@/../scripts/methodLocalDigest/methodLocalDigest';
 import { localMethodCatalog, localMethodIdentity, LOCAL_METHOD_HELPER_DESCRIPTIONS, LOCAL_METHOD_IMPLEMENTATION_DIGEST, LOCAL_METHOD_IMPLEMENTATION_FILES, type LocalHelperOp } from './methodLocalCatalog';
 import { localMethodCatalogForArtifact } from './methodLocalCompatibility';
 
-// Equivalent source revisions, extra pinned sources and requalified digests live one per file under
-// scripts/methodLocalDigest/entries, so parallel lanes add files instead of editing one shared list.
+// Lanes declare changed covered files under scripts/methodLocalDigest/entries/declare/; the landing settle step turns the
+// declarations into hashes of the merged bytes (entries/accepted.json) or a digest bump (entries/requalify/).
 const root = process.cwd();
 const requalify = await readRequalifyEntries(root);
 
 describe('installed local helper and check identities', () => {
   it('binds capability digests to the actual source algorithms, so stale proofs cannot survive helper changes', async () => {
     expect(LOCAL_METHOD_IMPLEMENTATION_FILES).toContain('src/lib/selection/groundedContactShadow.ts');
-    expect(await stalePinnedSources(root, await readPinnedEntries(root))).toEqual([]);
+    // The landing settle step refuses a covered or pinned file that changed without a declaration, and an accepted.json that
+    // --settle did not write (compared with the merge base); run it read-only here.
+    const settle = await settleImplementationDigest(root, LOCAL_METHOD_IMPLEMENTATION_FILES, { write: false, bases: readBaseAcceptedTexts(root) });
+    expect(settle.status, settle.status === 'refused' ? settle.reason : '').not.toBe('refused');
     const computed = await computeImplementationDigest(root, LOCAL_METHOD_IMPLEMENTATION_FILES, await readEquivalentEntries(root));
-    // A lane that declares an identity change leaves the constant to the landing settle step
-    // (scripts/methodLocalDigest/cli.ts --settle), which refuses an undeclared change; every other tree must match exactly.
-    const declarations = await readIdentityDeclarations(root);
-    for (const declaration of declarations) expect(Object.keys(LOCAL_METHOD_HELPER_DESCRIPTIONS), declaration.lane).toContain(declaration.op);
-    if (declarations.length) expect(computed).not.toBe(LOCAL_METHOD_IMPLEMENTATION_DIGEST);
+    // A lane that declares an identity change leaves the constant to the landing settle step; every other tree must match exactly.
+    const identity = await readIdentityDeclarations(root);
+    for (const declaration of identity) expect(Object.keys(LOCAL_METHOD_HELPER_DESCRIPTIONS), declaration.lane).toContain(declaration.op);
+    if (identity.length) expect(computed).not.toBe(LOCAL_METHOD_IMPLEMENTATION_DIGEST);
     else expect(computed).toBe(LOCAL_METHOD_IMPLEMENTATION_DIGEST);
+    if (!identity.length && !(await readDeclarations(root)).length) expect(settle.status).toBe('unchanged');
     const catalog = await localMethodCatalog();
     for (const entry of catalog.helpers) expect(entry).toEqual(await localMethodIdentity(entry.op));
     for (const entry of catalog.checks) expect(entry).toEqual(await localMethodIdentity(entry.metric));
@@ -84,14 +88,12 @@ describe('installed local helper and check identities', () => {
       'src/lib/selection/subjectBackgroundFill.ts',
       'src/lib/automation/project/jobs/database.ts',
       'src/lib/automation/project/jobs/projectMethodCandidate.ts',
-      'src/lib/automation/project/jobs/projectMethodCoverage.ts',
       'src/lib/automation/project/jobs/projectMethodKeep.ts',
       'src/lib/automation/project/jobs/projectMethodNativePixels.ts',
       'src/lib/automation/project/jobs/projectMethodExecutor.ts',
       'src/lib/automation/project/jobs/projectMethodPlan.ts',
       'src/lib/automation/project/jobs/projectMethodResources.ts',
       'src/lib/automation/project/jobs/projectMethodSourceReader.ts',
-      'src/lib/automation/project/jobs/projectMethodStaleResult.ts',
       'src/lib/automation/project/jobs/projectMethodStorage.ts',
       'src/lib/automation/project/jobs/projectMethodTypes.ts',
       'src/lib/automation/project/jobs/types.ts',
@@ -114,7 +116,6 @@ describe('installed local helper and check identities', () => {
       'src/lib/image/pngDecoder.ts',
       'src/lib/image/plainPng.ts',
       'src/lib/image/srgbSource.ts',
-      'src/automationRuntime/AutomationJobCoordinatorProvider.tsx',
       'scripts/catalogue/methodRun.ts',
       'scripts/generalImageWorker/samCleanup.ts',
       'scripts/marketplaceBatch/iccConvert.ts',

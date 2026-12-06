@@ -8,7 +8,11 @@ const canonicalStableJson = (value: unknown) => stableJson(value, GENERAL_IMAGE_
 export const GENERAL_IMAGE_METHOD_LOCAL_REVISION = 'project-method-local-v1' as const;
 export const GENERAL_IMAGE_METHOD_RECIPE_LIMITS = Object.freeze({ steps: 64, helpers: 16, checks: 32, pixels: 268435456, bytes: 1073741824, memoryBytes: 8589934592, milliseconds: 1200000 });
 
-/** Source pins bind qualification to the installed algorithms and evidence verifiers. The contract test detects a stale pin. */
+/**
+ * Source pins bind qualification to the installed algorithms and evidence verifiers: code that determines output pixels, mattes,
+ * tones, holds or the recorded proof. Scheduling, progress, copy and UI-only files stay off the list (docs/adr/draft-effdigest.md).
+ * Changing a listed file needs a declaration in scripts/methodLocalDigest/entries/declare/ (see its README).
+ */
 export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/automation/generalImage/methodLocalRunner.ts',
   'src/lib/automation/generalImage/methodLocalSubject.ts',
@@ -52,7 +56,6 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/automation/project/jobs/projectMethodBatchProtocol.ts',
   'src/lib/automation/project/jobs/projectMethodBatch.worker.ts',
   'src/lib/automation/project/jobs/projectMethodCandidate.ts',
-  'src/lib/automation/project/jobs/projectMethodCoverage.ts',
   'src/lib/automation/project/jobs/projectMethodKeep.ts',
   'src/lib/automation/project/jobs/projectMethodNativePixels.ts',
   'src/lib/automation/project/jobs/projectMethodExecutor.ts',
@@ -61,7 +64,6 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/automation/project/jobs/projectMethodResources.ts',
   'src/lib/automation/project/jobs/projectMethodReviewRasters.ts',
   'src/lib/automation/project/jobs/projectMethodSourceReader.ts',
-  'src/lib/automation/project/jobs/projectMethodStaleResult.ts',
   'src/lib/automation/project/jobs/projectMethodStorage.ts',
   'src/lib/automation/project/jobs/projectMethodTypes.ts',
   'src/lib/automation/project/jobs/types.ts',
@@ -69,7 +71,6 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/library/projectDocuments.ts',
   'src/lib/library/projectPhotoHead.ts',
   'src/lib/library/tileIntegrity.ts',
-  'src/automationRuntime/AutomationJobCoordinatorProvider.tsx',
   'src/lib/automation/agent/agentColorDifference.ts',
   'src/lib/automation/agent/creativePartner/assignmentValidation.ts',
   'src/lib/automation/agent/creativePartner/colorTreatments.ts',
@@ -84,7 +85,6 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/ui/canvas/segmentation-lazy/localObjectEvidence.ts',
   'src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts',
   'src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts',
-  'src/ui/projects/project-methods-lazy/projectMethodSamConnection.ts',
   'src/ui/projects/project-methods-lazy/projectMethodBrandMarks.ts',
   'src/ui/projects/project-methods-lazy/projectMethodBrandMarks.worker.ts',
   'src/ui/projects/project-methods-lazy/projectMethodBrowserSubject.ts',
