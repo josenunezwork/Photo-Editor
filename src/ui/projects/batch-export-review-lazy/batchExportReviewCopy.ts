@@ -36,7 +36,7 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
     ].filter(Boolean).join(' and ');
     return `${countNoun(kept, 'photo')} with the kept look. ${others} and ${needsCheck + ready + fixed === 1 ? 'is' : 'are'} not in this export.`;
   },
-  includeFixedLabel: (count: number) => count === 1 ? 'Include 1 photo you fixed' : `Include ${count.toString()} photos you fixed`,
+  includeFixedLabel: (count: number) => `Include ${countNoun(count, 'photo')} you fixed`,
   includeFixedHelp: 'Photos you fixed yourself after the run export as you saved them.',
   noFinishedPhotos: 'No edited or kept photos to export. Choose another scope to export photos without the look.',
   lookStatus: {
