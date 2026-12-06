@@ -75,6 +75,8 @@ import { PROJECT_METHOD_EDIT_COPY as EDIT_COPY } from './projectMethodEditCopy';
 import { filterSampleOptionsByTitle } from './projectMethodSampleFilter';
 import { PROJECT_METHOD_SAMPLE_FILTER_COPY as FIND_COPY } from './projectMethodSampleFilterCopy';
 import { PROJECT_METHODS_COPY as COPY, projectMethodReasonText } from './projectMethodsCopy';
+import { affectedRunIds, defaultRunScope } from './projectMethodAffectedScope';
+import { PROJECT_METHODS_RUN_SCOPE_COPY as SCOPE_COPY } from './projectMethodsRunScopeCopy';
 import { PROJECT_METHOD_TEACH_STEP_COPY as TEACH_COPY } from './projectMethodTeachStepCopy';
 import { ProjectMethodProofSheetDialog } from './ProjectMethodProofSheetDialog';
 import { PROJECT_METHOD_PROOF_SHEET_COPY as PROOF_SHEET_COPY } from './projectMethodProofSheetCopy';
@@ -110,7 +112,7 @@ export interface ProjectMethodsDialogProps {
   readonly onClose: () => void;
 }
 type View = 'list' | 'role' | 'other-projects' | 'samples' | 'request' | 'proof' | 'run' | 'review' | 'teach-step';
-type RunScope = 'new' | 'waiting' | 'size-choice' | 'group' | 'selection' | 'project';
+type RunScope = 'affected' | 'new' | 'waiting' | 'size-choice' | 'group' | 'selection' | 'project';
 type SizeScopeChoice = { readonly kind: 'group'; readonly group: ProjectMethodSizeGroup; readonly fromSavedList?: true }
   | { readonly kind: 'all'; readonly photoIds: readonly string[]; readonly otherPhotoIds: readonly string[] }
   | null;
@@ -469,19 +471,19 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     () => runMatchingGroup?.photoIds.filter(id => documentById.has(id)),
     [runMatchingGroup, documentById],
   );
-  const defaultRunScopeFor = (methodId: string, entry: { readonly version: GeneralImageMethodVersion; readonly proof: MethodSampleProof }): RunScope => {
-    if (newPhotoIdsFor(methodId)?.length) return 'new';
-    if (waitingPhotoIdsFor(methodId).length > 0) return 'waiting';
-    if (!fixedScope && projectSizeSplit.groups.length >= 2 && matchingProjectMethodSizeGroup(
+  const [affectedPhotoIds, setAffectedPhotoIds] = useState<readonly string[] | null>(null);
+  const runAffectedIds = useMemo(() => fixedScope ? [] : affectedRunIds(affectedPhotoIds, projectPhotoIds), [fixedScope, affectedPhotoIds, projectPhotoIds]);
+  const defaultRunScopeFor = (methodId: string, entry: { readonly version: GeneralImageMethodVersion; readonly proof: MethodSampleProof }): RunScope => defaultRunScope({
+    affectedCount: runAffectedIds.length,
+    hasNew: Boolean(newPhotoIdsFor(methodId)?.length),
+    hasWaiting: waitingPhotoIdsFor(methodId).length > 0,
+    hasMatchingGroup: !fixedScope && projectSizeSplit.groups.length >= 2 && Boolean(matchingProjectMethodSizeGroup(
       methodSize(entry.version),
       entry.proof.trials.map(trial => trial.sample.id),
       projectSizeSplit.groups,
-    )?.photoIds.some(id => documentById.has(id))) {
-      return 'group';
-    }
-    if (selectedRunIds.length) return 'selection';
-    return 'project';
-  };
+    )?.photoIds.some(id => documentById.has(id))),
+    hasSelection: selectedRunIds.length > 0,
+  });
   const openRun = (methodId: string, entry: SavedProjectMethod['versions'][number], preferredScope?: RunScope) => {
     pendingAutoNewScope.current = !preferredScope && coverage === null;
     setRunScope(preferredScope ?? defaultRunScopeFor(methodId, entry));
@@ -491,13 +493,15 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const runSizeChoice = runTarget?.sizeChoice;
   const runSizeChoiceIds = useMemo(() => runSizeChoice?.photoIds.filter(id => eligibleIds.has(id)), [runSizeChoice, eligibleIds]);
   const runOutsideSizeChoice = runSizeChoiceIds ? projectPhotoIds.length - runSizeChoiceIds.length : 0;
-  const effectiveRunScope: RunScope = runScope === 'new' && runNewPhotoIds?.length ? 'new'
+  const effectiveRunScope: RunScope = runScope === 'affected' && runAffectedIds.length ? 'affected'
+    : runScope === 'new' && runNewPhotoIds?.length ? 'new'
     : runScope === 'waiting' && runWaitingIds.length > 0 ? 'waiting'
     : runScope === 'size-choice' && runSizeChoiceIds ? 'size-choice'
     : runScope === 'project' && runSizeChoiceIds && runOutsideSizeChoice === 0 ? 'size-choice'
     : runScope === 'group' && runMatchingGroup && runMatchingGroupIds?.length ? 'group'
     : runScope === 'selection' && selectedRunIds.length ? 'selection'
     : runScope === 'project' ? 'project'
+    : runAffectedIds.length ? 'affected'
     : runNewPhotoIds?.length ? 'new'
     : runWaitingIds.length ? 'waiting'
     : runMatchingGroup && runMatchingGroupIds?.length ? 'group'
@@ -513,16 +517,18 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     ? scopedRunIds.filter(id => arrivalsFor(runTarget.version.methodId)?.has(id)).length : 0;
   const runIds = useMemo(() => {
     if (scopedRunIds) return scopedRunIds;
+    if (effectiveRunScope === 'affected') return runAffectedIds;
     if (effectiveRunScope === 'new' && runNewPhotoIds?.length) return runNewPhotoIds;
     if (effectiveRunScope === 'waiting') return runWaitingIds;
     if (effectiveRunScope === 'size-choice' && runSizeChoiceIds) return runSizeChoiceIds;
     if (effectiveRunScope === 'group' && runMatchingGroupIds?.length) return runMatchingGroupIds;
     if (effectiveRunScope === 'selection' && selectedRunIds.length) return selectedRunIds;
     return projectPhotoIds;
-  }, [scopedRunIds, effectiveRunScope, runNewPhotoIds, runWaitingIds, runSizeChoiceIds, runMatchingGroupIds, selectedRunIds, projectPhotoIds]);
+  }, [scopedRunIds, effectiveRunScope, runAffectedIds, runNewPhotoIds, runWaitingIds, runSizeChoiceIds, runMatchingGroupIds, selectedRunIds, projectPhotoIds]);
   const runProgress = start?.state === 'reading' ? start : null;
   const runScopeOptions: { scope: RunScope; label: string }[] = [];
   if (view === 'run' && runTarget && !runProgress && !scopedRunIds) {
+    if (runAffectedIds.length) runScopeOptions.push({ scope: 'affected', label: SCOPE_COPY.runAffected(runAffectedIds.length) });
     if (runNewPhotoIds?.length) runScopeOptions.push({ scope: 'new', label: COPY.runNew(runNewPhotoIds.length) });
     if (runWaitingIds.length && !runSizeChoiceIds) runScopeOptions.push({ scope: 'waiting', label: COPY.runWaiting(runWaitingIds.length) });
     if (runSizeChoice && runSizeChoiceIds) {
@@ -1386,7 +1392,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     consumeProjectMethodRunStart(project.id, start);
     if (start.state === 'submitted') {
       setMessage(start.unreadable.length ? COPY.runSkipped(start.unreadable.length) : null);
-      setJobId(start.jobId); setView('review'); onReviewJob?.(start.jobId);
+      setJobId(start.jobId); setAffectedPhotoIds(null); setView('review'); onReviewJob?.(start.jobId);
     } else {
       setMessage(start.state === 'stopped' ? COPY.runIntakeStopped : COPY.runFailed);
       if (!runTarget) setView('list');
@@ -1469,6 +1475,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       size: undefined,
     });
     setGroupTargetIds(validIds);
+    setAffectedPhotoIds(validIds);
     setManualSamples(pickGroupSamples(validIds));
     setInventory(null);
     setRenaming(null);
@@ -1686,7 +1693,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
           setRunTarget(null);
           setInventory(null);
           setSizeChoice(null);
-          if (groupTargetIds) { setGroupTargetIds(null); onReviewJob?.(null, null); }
+          if (groupTargetIds) { setGroupTargetIds(null); setAffectedPhotoIds(null); onReviewJob?.(null, null); }
         }
         setView(back);
       }} type="button">{noSpareSample && back === 'request' ? COPY.editLookSettings : COPY.back}</button> : null}
@@ -2213,6 +2220,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
               setView(teachStepContext.returnTo);
             }}
             onSaved={({ name, version: savedVersion, nextVersion }) => {
+              if (teachStepContext.returnTo === 'review') setAffectedPhotoIds(teachStepContext.group.rows.map(row => row.documentRefId));
               setTeachStepContext(null);
               // Review checks the look version again before allowing Keep.
               if (teachStepContext.returnTo === 'review') setReviewRevision(current => current + 1);
