@@ -127,3 +127,13 @@ it('shows an unreadable store and does not offer changes', () => {
   expect((screen.getByRole('button', { name: COPY.newKit }) as HTMLButtonElement).disabled).toBe(true);
   expect(storage.getItem('gimpshop.brandKits.v1')).toBe('{broken');
 });
+
+it('refuses a kit file whose Look has the v6 schema but does not parse as a method', async () => {
+  const storage = memoryStorage();
+  renderDialog(storage);
+  const broken = JSON.stringify({ schema: 'gimpshop-brand-kit-v1', name: 'Broken', swatches: [], lookName: 'Pure White', lookText: '{"schema":"general-image-method-v6"}' });
+  const input = document.querySelector('[data-brand-kit-file-input]') as HTMLInputElement;
+  fireEvent.change(input, { target: { files: [new File([broken], 'broken.brand-kit.json')] } });
+  await screen.findByText(COPY.errors.fileInvalid);
+  expect(kitsOf(storage)).toEqual([]);
+});

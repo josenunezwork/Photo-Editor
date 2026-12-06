@@ -9,7 +9,10 @@
  * - Stored only in this browser's localStorage. Nothing here is sent anywhere; hosted project sync
  *   never reads this key.
  * - Bounded (kit count, name, swatches, Look bytes, whole-store bytes) and validated strictly on
- *   read and write. Entries this version cannot read are kept as they are, never dropped, so a
+ *   read and write. The Look itself is checked for shape here (bounded, no duplicate keys, a v6
+ *   method object); the full method parse runs where a Look is used or brought in (starting a set
+ *   from a kit, opening a kit file), because that parser pulls the engine's method graph and this
+ *   store is read by the install-precached hub dialog. Entries this version cannot read are kept as they are, never dropped, so a
  *   newer or damaged entry is not lost by an older tab saving over it.
  */
 import { hasNoDuplicateJsonKeys } from '@/lib/automation/core/canonicalJson';
@@ -17,7 +20,6 @@ import {
   GENERAL_IMAGE_METHOD_DEFINITION_JSON_BUDGET,
   GENERAL_IMAGE_METHOD_PORTABLE_FILE_MAX_BYTES,
 } from '@/lib/automation/generalImage/methodJsonBudgets';
-import { parseStoredGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
 import { isRecord } from '@/lib/guards';
 
 export const BRAND_KITS_STORAGE_KEY = 'gimpshop.brandKits.v1';
@@ -105,7 +107,10 @@ export function normalizeBrandKitSwatches(values: readonly string[]): string[] |
   return out.length <= BRAND_KIT_LIMITS.maxSwatches ? out : null;
 }
 
-/** True when the text is a portable v6 look the import path can read, within the look-file budget. */
+/**
+ * True when the text has the shape of a portable v6 look within the look-file budget. Shape only:
+ * `parseStoredGeneralImageMethodDefinition` stays out of this module (see the header).
+ */
 export function validBrandKitLookText(text: unknown): text is string {
   if (typeof text !== 'string' || utf8Bytes(text) > BRAND_KIT_LIMITS.maxLookBytes) return false;
   if (!hasNoDuplicateJsonKeys(text, GENERAL_IMAGE_METHOD_DEFINITION_JSON_BUDGET.maxDepth)) return false;
@@ -115,7 +120,7 @@ export function validBrandKitLookText(text: unknown): text is string {
   } catch {
     return false;
   }
-  return parseStoredGeneralImageMethodDefinition(raw)?.schema === 'general-image-method-v6';
+  return isRecord(raw) && raw.schema === 'general-image-method-v6';
 }
 
 /** Strict validator: exact fields, bounded values, a readable v6 Look. Refuses rather than repairs. */
