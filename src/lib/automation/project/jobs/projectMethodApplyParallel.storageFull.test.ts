@@ -5,7 +5,7 @@ import { methodJobTestSetup } from './projectMethodTestFixtures';
 import { ProjectMethodBatchPool } from './projectMethodBatchPool';
 import { applyProjectMethodItems } from './projectMethodApplyParallel';
 import { createMethodCandidateRecord } from './projectMethodCandidate';
-import { AUTOMATION_METHOD_CANDIDATES_STORE } from './database';
+import { AUTOMATION_JOBS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE } from './database';
 import { isProjectMethodStorageLimitReason, PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
 import { projectMethodTargetHead, readProjectMethodPlan } from './projectMethodPlan';
 import { prepareProjectMethodItem } from './projectMethodPrepareItem';
@@ -140,6 +140,90 @@ it('fails with the storage error when the pause itself cannot be written', async
   await expect(run(s)).rejects.toBe(full);
 
   expect(skips.mock.calls).toEqual([]);
+  expect((await s.database.listItems('method-job')).items.map(item => item.status))
+    .toEqual([...Array(FULL_AT).fill('succeeded'), ...Array(TOTAL - FULL_AT).fill('pending')]);
+}, 60_000);
+
+/** Makes this run's own earlier results account for `bytes`, with no other run holding anything. */
+function fillWithOwnResults(s: Setup, bytes: number): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const open = s.indexedDb.open(s.databaseName);
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const tx = db.transaction([AUTOMATION_JOBS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE], 'readwrite');
+      const jobs = tx.objectStore(AUTOMATION_JOBS_STORE);
+      const read = jobs.get('method-job');
+      read.onsuccess = () => {
+        const record = read.result as { batchSummary: { candidateStorageBytes: number } };
+        jobs.put({ ...record, batchSummary: { ...record.batchSummary, candidateStorageBytes: bytes } });
+        tx.objectStore(AUTOMATION_METHOD_CANDIDATES_STORE).put({ id: TOTAL_ID, bytes });
+      };
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onerror = () => { db.close(); reject(tx.error); };
+    };
+  });
+}
+
+it('skips and finishes when the run has filled the limit with its own results, since a pause could never resume', async () => {
+  const { s, skips } = await twentyPhotos();
+  const stage = s.database.stageNextMethodItem.bind(s.database);
+  const refused: unknown[] = [];
+  vi.spyOn(s.database, 'stageNextMethodItem').mockImplementation(async (...args) => {
+    if (args[2].ordinal === FULL_AT) await fillWithOwnResults(s, LIMIT - 1);
+    const result = await stage(...args);
+    if (result.status === 'storage-full') refused.push(result.heldByOtherJobs);
+    return result;
+  });
+
+  expect(await run(s)).toEqual({ stopped: false, markCheckError: null });
+
+  expect(refused).toEqual(Array(TOTAL - FULL_AT).fill(0));
+  expect(skips.mock.calls.map(call => call[2])).toEqual(Array.from({ length: TOTAL - FULL_AT }, (_, index) => index + FULL_AT));
+  const { items } = await s.database.listItems('method-job');
+  expect(items.map(item => item.status)).toEqual([...Array(FULL_AT).fill('succeeded'), ...Array(TOTAL - FULL_AT).fill('skipped')]);
+  for (const item of items.slice(FULL_AT)) expect(item).toMatchObject({ needsCheck: true, skipReason: COPY.storageLimit(0) });
+  expect((await s.database.load('method-job')).job).toMatchObject({ status: 'running', control: { kind: 'none' },
+    batchSummary: { nextOrdinal: TOTAL, skipped: TOTAL - FULL_AT } });
+  expect((await s.database.listEvents('method-job')).events.filter(event => event.payload.type === 'warning')).toEqual([]);
+}, 60_000);
+
+it('skips only a result too large for this run to ever store, even while other runs hold results', async () => {
+  const { s, skips } = await twentyPhotos();
+  const stage = s.database.stageNextMethodItem.bind(s.database);
+  const held = 1024 ** 3;
+  vi.spyOn(s.database, 'stageNextMethodItem').mockImplementation(async (...args) => {
+    // Freeing every other run's results would still leave no room for a result of this size.
+    if (args[2].ordinal === FULL_AT) return { status: 'storage-full', neededBytes: LIMIT, heldByOtherJobs: held };
+    return stage(...args);
+  });
+
+  expect(await run(s)).toEqual({ stopped: false, markCheckError: null });
+
+  expect(skips.mock.calls.map(call => call[2])).toEqual([FULL_AT]);
+  const { items } = await s.database.listItems('method-job');
+  expect(items.map(item => item.status)).toEqual(Array.from({ length: TOTAL }, (_, ordinal) => ordinal === FULL_AT ? 'skipped' : 'succeeded'));
+  expect(items[FULL_AT]).toMatchObject({ needsCheck: true, skipReason: COPY.storageLimit(held) });
+  expect((await s.database.load('method-job')).job).toMatchObject({ status: 'running', batchSummary: { nextOrdinal: TOTAL, skipped: 1 } });
+}, 60_000);
+
+it('ends cancelled, with no storage warning and no hold, when a cancel was already waiting', async () => {
+  const { s, skips } = await twentyPhotos();
+  const stage = s.database.stageNextMethodItem.bind(s.database);
+  vi.spyOn(s.database, 'stageNextMethodItem').mockImplementation(async (...args) => {
+    if (args[2].ordinal !== FULL_AT) return stage(...args);
+    await holdElsewhere(s, LIMIT - 1);
+    const result = await stage(...args);
+    // The person cancels while the refused photo is still being settled.
+    expect(await s.database.requestControl('method-job', 'cancel', 'person')).toMatchObject({ status: 'updated' });
+    return result;
+  });
+
+  expect(await run(s)).toEqual({ stopped: true, markCheckError: null });
+
+  expect(skips.mock.calls).toEqual([]);
+  expect((await s.database.load('method-job')).job).toMatchObject({ status: 'cancelled', batchSummary: { nextOrdinal: FULL_AT } });
+  expect((await s.database.listEvents('method-job')).events.filter(event => event.payload.type === 'warning')).toEqual([]);
   expect((await s.database.listItems('method-job')).items.map(item => item.status))
     .toEqual([...Array(FULL_AT).fill('succeeded'), ...Array(TOTAL - FULL_AT).fill('pending')]);
 }, 60_000);

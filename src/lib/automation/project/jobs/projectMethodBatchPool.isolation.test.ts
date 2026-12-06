@@ -309,3 +309,31 @@ it('ends the window on an abort without a second attempt, and throws as before w
   })).rejects.toBe(failure);
   expect(plain.filter(ordinal => ordinal === 0)).toEqual([0]);
 });
+
+it('moves the retry to another worker at once when the task cannot be posted', async () => {
+  const workers = stubWorkers(ordinal => ({ kind: 'skip', reason: `photo ${ordinal}` }));
+  const Stub = (globalThis as unknown as { Worker: { prototype: { postMessage(message: ProjectMethodWorkerRequest): void } } }).Worker;
+  const post = Stub.prototype.postMessage;
+  let refusals = 1;
+  Stub.prototype.postMessage = function (message) {
+    if (message.kind === 'task' && refusals-- > 0) throw new DOMException('The task could not be cloned.', 'DataCloneError');
+    post.call(this, message);
+  };
+  const s = await methodJobTestSetup();
+  const pool = new ProjectMethodBatchPool(1);
+  pool.configure({ jobId: 'method-job', plan: s.submission.plan, markSet: null, useBrowserSubject: false, capabilitySummaries: [] }, 0);
+  const committed: [number, ProjectMethodWorkerOutcome][] = [];
+  try {
+    // The allowance is far longer than the test's own timeout: only an immediate move to a new worker finishes.
+    await runOrderedProjectMethodWindow<ProjectMethodWorkerOutcome>({
+      from: 0, end: 1, workers: 1, byteLimit: 1_000, estimateBytes: () => 1,
+      prepare: ordinal => pool.prepare(ordinal, { kind: 'snapshot', id: 'photo-0', tileDocumentId: 'head-0' },
+        undefined, new Map(), undefined, undefined, 600_000),
+      isolate: () => ({ kind: 'skip', reason: 'isolated' }),
+      commit(ordinal, outcome) { committed.push([ordinal, outcome]); return true; },
+    });
+    expect(committed).toEqual([[0, { kind: 'skip', reason: 'photo 0' }]]);
+    expect(workers.terminated).toEqual([0]);
+    expect(workers.created()).toBe(2);
+  } finally { pool.dispose(); }
+}, 5_000);

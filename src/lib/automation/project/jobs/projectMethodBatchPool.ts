@@ -335,7 +335,12 @@ export class ProjectMethodBatchPool {
         post({ kind: 'task', id, task }, task.kind === 'materialize' ? projectMethodCandidateTransfers(task.record) : undefined);
         arm();
       }
-      catch (error) { fail(error); }
+      catch (error) {
+        // The worker never received the task, so nothing will answer on it; a caller's retry needs another worker.
+        worker.terminate();
+        slot.failed = true;
+        fail(error);
+      }
     });
   }
 

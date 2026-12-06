@@ -28,6 +28,8 @@ const WORKER_TIMED_OUT_JSON = methodJobJson({ failures: ['execution-time-limit']
  */
 const MAX_CONSECUTIVE_WORKER_FAILURES = 3;
 const STORAGE_HOLD_ACTOR = 'prepared-results-storage';
+/** The prepared-results limit projectMethodStorage enforces, for all runs together and for one run alone. */
+const PREPARED_RESULTS_LIMIT_BYTES = 4 * 1024 ** 3;
 
 /** The run paused itself at this photo because prepared results had no room; the photo and every later one stay pending. */
 export interface ProjectMethodStorageHold {
@@ -104,11 +106,16 @@ export async function applyProjectMethodItems(input: {
     database.skipNextMethodItem(job.id, fence, ordinal, reason, failureJson);
   // Skipping here would mark every later photo too, since each would be prepared and refused in turn. A pause
   // keeps them pending, and Resume continues from this photo once there is room.
-  const holdForStorage = async (next: ProjectMethodStorageHold) => {
-    await database.appendEvent(job.id, fence, { type: 'warning', message: next.reason }).catch(() => undefined);
-    const requested = await database.requestControl(job.id, 'pause', STORAGE_HOLD_ACTOR);
-    if (requested.status !== 'updated' || !await honorControl()) throw new Error(COPY.checkpointRefused);
-    hold = next;
+  const holdForStorage = async (next: ProjectMethodStorageHold, current?: AutomationJobRecord | null) => {
+    const live = current ?? (await database.load(job.id)).job;
+    // A cancel that is already waiting wins: the run ends cancelled, with no storage warning and no hold.
+    if (live?.control.kind !== 'cancel') {
+      await database.appendEvent(job.id, fence, { type: 'warning', message: next.reason }).catch(() => undefined);
+      const requested = await database.requestControl(job.id, 'pause', STORAGE_HOLD_ACTOR);
+      if (requested.status !== 'updated') throw new Error(COPY.checkpointRefused);
+    }
+    if (!await honorControl()) throw new Error(COPY.checkpointRefused);
+    if ((await database.load(job.id)).job?.status === 'paused') hold = next;
     stopped = true;
   };
 
@@ -183,9 +190,18 @@ export async function applyProjectMethodItems(input: {
               throw error;
             }
             if (result.status === 'storage-full') {
-              await holdForStorage({ kind: 'storage-full', ordinal, reason: COPY.storageLimit(result.heldByOtherJobs),
-                heldByOtherJobs: result.heldByOtherJobs, neededBytes: result.neededBytes });
-              return false;
+              const current = (await database.load(job.id)).job;
+              const ownBytes = current?.batchSummary?.candidateStorageBytes;
+              // A pause helps only when removing other runs' results would make room. A run that has filled the
+              // limit with its own results, or a result too large for it, would be refused again on every Resume,
+              // so that photo is skipped and the run finishes reviewable.
+              if (result.heldByOtherJobs > 0 && ownBytes !== undefined
+                && ownBytes + result.neededBytes <= PREPARED_RESULTS_LIMIT_BYTES) {
+                await holdForStorage({ kind: 'storage-full', ordinal, reason: COPY.storageLimit(result.heldByOtherJobs),
+                  heldByOtherJobs: result.heldByOtherJobs, neededBytes: result.neededBytes }, current);
+                return false;
+              }
+              if (!await accept(await skip(ordinal, COPY.storageLimit(result.heldByOtherJobs)))) return false;
             } else if (result.status === 'invalid-transition') {
               if (!await accept(await skip(ordinal, COPY.storageRefused))) return false;
             } else {
