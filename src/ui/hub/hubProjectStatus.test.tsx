@@ -2,6 +2,8 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type { ProjectPhotoLookState } from '@/lib/automation/project/jobs/projectMethodCoverage';
+
 const mocks = vi.hoisted(() => ({
   hookCalls: [] as string[],
   result: new Map<string, unknown>(),
@@ -83,6 +85,13 @@ describe('projectIsExported', () => {
 
   it('is exported when the newest receipt is complete and nothing changed', () => {
     expect(projectIsExported(input())).toBe(true);
+  });
+  it('ignores held and need-a-check photos, which an export does not deliver', () => {
+    const more = [...docs, doc('held'), doc('check')];
+    const lookStates = new Map<string, ProjectPhotoLookState>([['held', 'ready'], ['check', 'needs-check']]);
+    expect(projectIsExported(input({ documents: more }))).toBe(false);
+    expect(projectIsExported(input({ documents: more, lookStates }))).toBe(true);
+    expect(projectIsExported(input({ documents: [...more, doc('new')], lookStates }))).toBe(false);
   });
   it.each([
     ['partial', { requested: 1, failed: 1 }],

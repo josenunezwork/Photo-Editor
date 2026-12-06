@@ -2597,7 +2597,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         selected={selection.ids} shown={visibleDocuments} sort={docSort} busy={working} onLoadClose={selection.toggleInspection}
         triggerRef={selection.inspectionTriggerRef} isCurrentView={selection.isCurrentView} onExclude={selection.exclude} /></Suspense> : null}
       {hasPhotos && (batchExport.view === null || !(batchExport.view.phase === 'running' || batchExport.view.phase === 'stopping'))
-        ? <ProjectDeliveryReceiptBar project={project} documents={exportableProjectDocuments}
+        ? <ProjectDeliveryReceiptBar project={project} documents={exportableProjectDocuments} lookStates={photoLookStates}
           disabled={working || !actions} onExportChanged={beginProjectExportReview} /> : null}
       <ProjectBatchExportStatus view={batchExport.view} onStop={batchExport.stop} onDismiss={batchExport.dismiss}
         detailsElsewhere={selection.result?.operation.kind === 'export' && selection.result.outcomes.length > 0
