@@ -80,3 +80,24 @@ describe('cancelable delivery', () => {
     expect(FakeWorker.instances).toHaveLength(1);
   });
 });
+
+describe('pooled export encoding', () => {
+  it('runs concurrent exports on separate workers and Stop ends only its own', async () => {
+    class HeldWorker extends FakeWorker { postMessage = vi.fn((_request: { id: number }, _transfer?: Transferable[]) => {}); }
+    vi.stubGlobal('navigator', { hardwareConcurrency: 8, deviceMemory: 8 });
+    vi.stubGlobal('Worker', HeldWorker);
+    const { encodeInWorker, encodeCancelableInWorker } = await import('./encoderWorker');
+    const pixels = { width: 2, height: 2, data: new Uint8Array(16) };
+    const controller = new AbortController();
+    const kept = encodeInWorker(pixels, { format: 'png' });
+    const stopped = encodeCancelableInWorker(pixels, { format: 'jpeg' }, controller.signal);
+    expect(FakeWorker.instances).toHaveLength(2);
+    controller.abort();
+    await expect(stopped).rejects.toThrow('Export canceled.');
+    expect(FakeWorker.instances[1]!.terminate).toHaveBeenCalledOnce();
+    expect(FakeWorker.instances[0]!.terminate).not.toHaveBeenCalled();
+    const first = FakeWorker.instances[0]!;
+    first.onmessage?.({ data: { id: first.postMessage.mock.calls[0]![0].id, blob: new Blob(['kept']) } });
+    expect(await (await kept).text()).toBe('kept');
+  });
+});

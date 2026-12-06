@@ -58,6 +58,32 @@ async function decodeProjectPhoto(
   }
 }
 
+const FENCE_POLL_MS = 100;
+
+/** The batch fence is polled, so an encode learns of Stop within one poll and frees its worker. */
+function watchFence(current: ProjectExportFence): { readonly signal: AbortSignal; readonly stop: () => void } {
+  const controller = new AbortController();
+  let timer = null as ReturnType<typeof setTimeout> | null;
+  let stopped = false;
+  const check = async () => {
+    timer = null;
+    let live = false;
+    try { live = await current(); } catch { live = false; }
+    if (stopped) return;
+    if (!live) controller.abort();
+    else timer = setTimeout(() => { void check(); }, FENCE_POLL_MS);
+  };
+  timer = setTimeout(() => { void check(); }, FENCE_POLL_MS);
+  return {
+    signal: controller.signal,
+    stop: () => {
+      stopped = true;
+      if (timer !== null) clearTimeout(timer);
+      timer = null;
+    },
+  };
+}
+
 export interface DetailedConfiguredExportPhoto {
   readonly file: File;
   readonly width: number;
@@ -112,17 +138,28 @@ export async function exportConfiguredProjectPhotoDetailed(
   if (!pixels || !await current()) return null;
 
   const { resize, padToSquare, width, height } = plannedBatchExportOutput(pixels.width, pixels.height, settings);
-  const encoded = await encodePixelsToBlob(
-    pixels,
-    {
-      format: settings.format,
-      ...(resize ? { resize } : {}),
-      ...(padToSquare === undefined ? {} : { padToSquare }),
-      ...(settings.format === 'png' ? {} : { quality: settings.quality / 100 }),
-      ...(matte ? { matte, flattenAlpha: true } : {}),
-    },
-    true,
-  );
+  const watch = watchFence(current);
+  let encoded: Blob;
+  try {
+    encoded = await encodePixelsToBlob(
+      pixels,
+      {
+        format: settings.format,
+        ...(resize ? { resize } : {}),
+        ...(padToSquare === undefined ? {} : { padToSquare }),
+        ...(settings.format === 'png' ? {} : { quality: settings.quality / 100 }),
+        ...(matte ? { matte, flattenAlpha: true } : {}),
+      },
+      true,
+      watch.signal,
+    );
+  } catch (error) {
+    // Stop ended a queued or running encode; a changed source still reports its own reason.
+    if (watch.signal.aborted && !await current()) return null;
+    throw error;
+  } finally {
+    watch.stop();
+  }
   if (!await current()) return null;
   return {
     file: new File([encoded], fileName, { type: exportMimeType(settings.format) }),

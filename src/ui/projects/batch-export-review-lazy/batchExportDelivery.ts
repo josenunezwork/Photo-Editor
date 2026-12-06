@@ -1,4 +1,5 @@
 import { downloadBlob } from '@/lib/export/encode';
+import { batchExportPrepareWindow } from '@/lib/export/exportEncodePool';
 import { batchExportBaseName, type BatchExportPlanEntry, type ProjectExportDeps, type ProjectExportFence, type ProjectExportWriter } from '@/lib/library/batchExport';
 import {
   BATCH_EXPORT_LIST_FILE_NAME,
@@ -364,13 +365,16 @@ export async function runConfiguredBatchExport(input: {
           : createZipDelivery(project.name, deliveryOptions),
       },
     };
+  // Downloads hand files to the browser one by one, so it gains nothing from preparing ahead.
+  const prepareWindow = destination.kind === 'downloads' ? 0 : batchExportPrepareWindow(longEdge);
   const outcome = await runBatch(
     project,
     scope,
     refs,
     {
       planFileNames: () => [...plan],
-      prepareAhead: destination.kind !== 'downloads' && longEdge !== null && longEdge <= 2048,
+      prepareAhead: prepareWindow > 0,
+      ...(prepareWindow > 0 ? { prepareWindow } : {}),
       resolveFile: async (ref, current) => {
         const plannedName = plannedById.get(ref.id) ?? ref.title;
         const detailed = await exportConfiguredProjectPhotoDetailed(

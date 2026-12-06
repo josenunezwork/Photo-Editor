@@ -1,4 +1,5 @@
 import type { DeepEncodeOptions, EncodeOptions, PixelBuffer, PixelBuffer16 } from './encode';
+import { createExportEncodePool, exportEncodeByteBudget, exportEncodeJobBytes, exportEncodePoolSize, type ExportEncodePool } from './exportEncodePool';
 
 export type EncoderRequest = {
   id: number;
@@ -11,27 +12,16 @@ export type EncoderRequest = {
 };
 export type EncoderResponse = { id: number; blob: Blob; estimate?: number; thumbnail?: boolean; thumbnailPending?: boolean } | { id: number; error: string };
 
-let worker: Worker | null = null;
-let nextId = 0;
-const pending = new Map<number, { resolve: (blob: Blob) => void; reject: (error: Error) => void }>();
+let pool: ExportEncodePool | null = null;
 
-function encoderWorker(): Worker {
-  if (worker) return worker;
-  worker = new Worker(new URL('./exportEncode.worker.ts', import.meta.url), { type: 'module' });
-  worker.onmessage = ({ data }: MessageEvent<EncoderResponse>) => {
-    const request = pending.get(data.id);
-    if (!request) return;
-    pending.delete(data.id);
-    if ('error' in data) request.reject(new Error(data.error));
-    else request.resolve(data.blob);
-  };
-  worker.onerror = () => {
-    for (const request of pending.values()) request.reject(new Error('The image could not be prepared. Try exporting again.'));
-    pending.clear();
-    worker?.terminate();
-    worker = null;
-  };
-  return worker;
+/** Single exports and batch delivery share one pool; a caller with one job sees a pool of one job. */
+export function exportEncodePool(): ExportEncodePool {
+  pool ??= createExportEncodePool({
+    createWorker: () => new Worker(new URL('./exportEncode.worker.ts', import.meta.url), { type: 'module' }),
+    size: exportEncodePoolSize(),
+    byteBudget: exportEncodeByteBudget(),
+  });
+  return pool;
 }
 
 export function encodeInWorker(pixels: PixelBuffer, options: EncodeOptions, transfer = false): Promise<Blob> {
@@ -91,14 +81,15 @@ export function encodeBlobInWorker(blob: Blob, options: EncodeOptions, signal?: 
   });
 }
 
+const PREPARE_FAILED = 'The image could not be prepared. Try exporting again.';
+
+function requestBytes(request: Omit<EncoderRequest, 'id'>): number {
+  if (request.deep) return exportEncodeJobBytes(request.deep.pixels.width, request.deep.pixels.height, 8);
+  return request.pixels ? exportEncodeJobBytes(request.pixels.width, request.pixels.height) : 0;
+}
+
 function send(request: Omit<EncoderRequest, 'id'>, transfer: Transferable[] = []): Promise<Blob> {
-  const active = encoderWorker();
-  const id = ++nextId;
-  return new Promise((resolve, reject) => {
-    pending.set(id, { resolve, reject });
-    try { active.postMessage({ ...request, id }, transfer); }
-    catch (error) { pending.delete(id); reject(error); }
-  });
+  return exportEncodePool().run({ request, transfer, bytes: requestBytes(request), crashMessage: PREPARE_FAILED });
 }
 
 /** Each preview owns its encoder so cancellation stops CPU work as well as publication. */
@@ -126,24 +117,11 @@ export function encodePreviewInWorker(
   });
 }
 
-/** Delivery cancellation owns a worker, so Stop cannot terminate a different export. */
+/** A pooled worker runs one job at a time, so Stop terminates only this export's encode. */
 export function encodeCancelableInWorker(pixels: PixelBuffer, options: EncodeOptions, signal: AbortSignal, transfer = false): Promise<Blob> {
   return encodeCancelableRequest({ pixels, options }, signal, transfer ? [pixels.data.buffer as ArrayBuffer] : []);
 }
 
-function encodeCancelableRequest(request: Omit<EncoderRequest, 'id'>, signal: AbortSignal, transfers: Transferable[] = []): Promise<Blob> {
-  if (signal.aborted) return Promise.reject(new Error('Export canceled.'));
-  const active = new Worker(new URL('./exportEncode.worker.ts', import.meta.url), { type: 'module' });
-  return new Promise((resolve, reject) => {
-    const stop = () => { active.terminate(); signal.removeEventListener('abort', abort); };
-    const abort = () => { stop(); reject(new Error('Export canceled.')); };
-    signal.addEventListener('abort', abort, { once: true });
-    active.onmessage = ({ data }: MessageEvent<EncoderResponse>) => {
-      stop();
-      if ('error' in data) reject(new Error(data.error)); else resolve(data.blob);
-    };
-    active.onerror = () => { stop(); reject(new Error('The image could not be encoded.')); };
-    try { active.postMessage({ ...request, id: 1 } satisfies EncoderRequest, transfers); }
-    catch (error) { stop(); reject(error); }
-  });
+function encodeCancelableRequest(request: Omit<EncoderRequest, 'id'>, signal: AbortSignal, transfer: Transferable[] = []): Promise<Blob> {
+  return exportEncodePool().run({ request, transfer, signal, bytes: requestBytes(request), crashMessage: 'The image could not be encoded.' });
 }
