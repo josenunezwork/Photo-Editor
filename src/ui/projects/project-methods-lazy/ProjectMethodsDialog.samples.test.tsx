@@ -16,6 +16,9 @@ import { PROJECT_METHODS_COPY as COPY, projectMethodReasonText } from './project
 import { PROJECT_ROLE_METHOD_COPY as ROLE_COPY } from './projectRoleMethodCopy';
 import { HAND_BUILT_DEFAULTS, HAND_BUILT_MAX_EDGE, handBuiltMethodVersion, newProjectMethodVersion } from './projectMethodHandBuilt';
 
+/** A scope choice is a native radio for four or more options and a toggle-group item for fewer. */
+const on = (el: HTMLElement) => (el as HTMLInputElement).checked ?? el.getAttribute('aria-checked') === 'true';
+
 const mocks = vi.hoisted(() => ({ tryOnSamples: vi.fn(), readSaved: vi.fn(), readSource: vi.fn(), accept: vi.fn(), prove: vi.fn(), save: vi.fn(),
   learnBrandMarks: vi.fn(), remembered: vi.fn(), runSubmission: vi.fn(), submit: vi.fn(), connection: { phase: 'absent' } }));
 vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({ generalImageConnection: {
@@ -843,11 +846,11 @@ it.each(['single scope', 'size choice', 'all photos'] as const)('uses the chosen
   } else {
     const included = await screen.findByRole('radio', { name: COPY.runSizeChoice(40) });
     const all = screen.getByRole('radio', { name: COPY.runProjectIncludingOutside(42, 2) });
-    expect(included).toHaveProperty('checked', true);
-    expect(all).toHaveProperty('checked', false);
+    expect(on(included)).toBe(true);
+    expect(on(all)).toBe(false);
     expect(screen.getByText(COPY.mixedSizesOthers(2))).toBeTruthy();
     if (scope === 'all photos') fireEvent.click(all);
-    expect(all).toHaveProperty('checked', scope === 'all photos');
+    expect(on(all)).toBe(scope === 'all photos');
   }
   fireEvent.click(screen.getByRole('button', { name: COPY.run }));
   await waitFor(() => expect(mocks.submit).toHaveBeenCalledExactlyOnceWith(submission));
