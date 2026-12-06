@@ -1,0 +1,44 @@
+import { useState, type ReactNode } from 'react';
+import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
+import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
+
+/** Review chrome recipes (W1-1): ghost actions for toolbars and the footer, and a segmented strip of section links. */
+export const REVIEW_GHOST = 'focus-ring inline-flex min-h-8 items-center rounded border border-transparent px-3 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-50';
+export const REVIEW_GHOST_TOGGLE = `${REVIEW_GHOST} h-7 min-h-7 aria-pressed:bg-accent-surface aria-pressed:text-primary`;
+export const REVIEW_SEGMENTS = 'control-track inline-flex overflow-hidden rounded border border-control bg-input';
+export const REVIEW_SEGMENT = 'focus-ring control-segment inline-flex h-7 items-center whitespace-nowrap border-r border-border px-3 text-[12px] font-medium tabular-nums text-secondary transition-colors duration-150 ease-pro last:border-r-0 hover:bg-hover hover:text-primary aria-[current=location]:bg-active aria-[current=location]:text-primary';
+
+const ITEM = 'focus-ring flex min-h-8 cursor-default select-none flex-col items-start justify-center rounded px-2 py-1.5 text-primary outline-none data-[disabled]:opacity-50 data-[highlighted]:bg-hover';
+
+export interface ProjectMethodReviewMoreItem {
+  readonly key: string;
+  readonly label: string;
+  /** A Meta line under the label; it also describes the item. */
+  readonly help?: string;
+  readonly disabled?: boolean;
+  readonly hook: Readonly<Record<`data-${string}`, string>>;
+  readonly onSelect: () => void;
+}
+
+/** The footer's one overflow menu: the occasional Review actions, so the footer stays one row. */
+export function ProjectMethodReviewMoreMenu({ items }: { readonly items: readonly ProjectMethodReviewMoreItem[] }): ReactNode {
+  const [open, setOpen] = useState(false);
+  if (!items.length) return null;
+  return <DropdownMenu.Root modal={false} open={open} onOpenChange={setOpen}>
+    <DropdownMenu.Trigger asChild>
+      <button aria-label={REVIEW_COPY.moreLabel} className={REVIEW_GHOST} data-project-method-review-more="true" type="button">{REVIEW_COPY.more}</button>
+    </DropdownMenu.Trigger>
+    <DropdownMenu.Portal>
+      <DropdownMenu.Content align="end" className="z-50 min-w-[220px] max-w-[320px] rounded-floating border border-border bg-panel-raised p-1 text-[12px] shadow-xl shadow-black/30" side="top" sideOffset={6}>
+        {items.map(item => {
+          const helpId = item.help ? `method-review-more-${item.key}-help` : undefined;
+          return <DropdownMenu.Item {...item.hook} aria-describedby={helpId} aria-label={item.help ? item.label : undefined} className={ITEM}
+            disabled={item.disabled} key={item.key} onSelect={item.onSelect}>
+            <span>{item.label}</span>
+            {item.help ? <span className="text-[11px] text-secondary" id={helpId}>{item.help}</span> : null}
+          </DropdownMenu.Item>;
+        })}
+      </DropdownMenu.Content>
+    </DropdownMenu.Portal>
+  </DropdownMenu.Root>;
+}

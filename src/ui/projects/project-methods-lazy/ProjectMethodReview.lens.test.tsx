@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { LibraryProject } from '@/lib/library/types';
@@ -47,6 +47,11 @@ const readyItem = (ordinal: number) => ({
   startedAt: 1, endedAt: 2, exportCount: 0, skipReason: null,
   methodResult: UNUSUAL.has(ordinal) ? { executionJson: JSON.stringify({ derived: { markAction: 'removed' } }) } : {},
 });
+// The footer's occasional actions live in one More menu; Enter opens it the way a keyboard user would.
+const moreItem = (name: string) => {
+  act(() => { fireEvent.keyDown(screen.getByRole('button', { name: REVIEW_COPY.moreLabel }), { key: 'Enter' }); });
+  return screen.getByRole('menuitem', { name });
+};
 const card = (ordinal: number) => document.querySelector<HTMLElement>(`[data-project-method-result="${id(ordinal)}"]`)!;
 const visibleCardIds = () => [...document.querySelectorAll<HTMLElement>('[data-project-method-result]')].map(element => element.dataset.projectMethodResult);
 
@@ -91,7 +96,7 @@ afterEach(() => {
 
 it('shows only unusual Ready photos under Unusual (n) and restores all on Show All', async () => {
   const footer = await setup(6);
-  fireEvent.click(footer.getByRole('button', { name: REVIEW_COPY.showUnusual(2) }));
+  fireEvent.click(moreItem(REVIEW_COPY.showUnusual(2)));
   expect(visibleCardIds()).toEqual(['p1', 'p4']);
   fireEvent.click(footer.getByRole('button', { name: COPY.undoAllShowAll }));
   expect(visibleCardIds()).toHaveLength(6);
@@ -102,6 +107,7 @@ it('offers no Unusual chip when nothing is unusual', async () => {
   try {
     const footer = await setup(3);
     expect(footer.queryByRole('button', { name: /^Unusual/ })).toBeNull();
+    expect(document.querySelector('[data-project-method-show-unusual]')).toBeNull();
   } finally { UNUSUAL.add(1); UNUSUAL.add(4); }
 });
 
@@ -110,7 +116,7 @@ it('Keep All Ready while Unusual is shown still keeps every passing unheld Ready
   fireEvent.click(within(card(0)).getByRole('button', { name: REVIEW_COPY.hold }));
   const keepAll = await footer.findByRole<HTMLButtonElement>('button', { name: COPY.keepPassing(5) });
   await waitFor(() => expect(keepAll.disabled).toBe(false));
-  fireEvent.click(footer.getByRole('button', { name: REVIEW_COPY.showUnusual(2) }));
+  fireEvent.click(moreItem(REVIEW_COPY.showUnusual(2)));
   expect(visibleCardIds()).toEqual(['p1', 'p4']);
   fireEvent.click(footer.getByRole('button', { name: COPY.keepPassing(5) }));
   await waitFor(() => expect(keep).toHaveBeenCalledTimes(1));

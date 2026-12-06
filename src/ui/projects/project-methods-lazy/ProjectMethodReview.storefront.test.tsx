@@ -66,7 +66,9 @@ it('shows Ready as a dense After-only storefront grid with one tab stop, and H s
   renderReview();
   const nav = within(await screen.findByRole('navigation', { name: REVIEW_COPY.navigation }));
   const region = await screen.findByRole('region', { name: COPY.readySection(3) });
-  const toggle = within(region).getByRole('button', { name: REVIEW_COPY.storefrontGrid });
+  // Ready's Storefront Grid toggle sits at the right of the review header row.
+  const toggle = screen.getByRole('button', { name: REVIEW_COPY.storefrontGrid });
+  expect(toggle.closest('[data-project-method-review-header]')).toBeTruthy();
   expect(toggle.getAttribute('aria-pressed')).toBe('false');
   expect(tiles()).toHaveLength(0);
   fireEvent.click(toggle);
@@ -94,10 +96,10 @@ it('shows Ready as a dense After-only storefront grid with one tab stop, and H s
 it('draws the Look margin over every tile only while Guides is on', async () => {
   renderReview();
   const region = await screen.findByRole('region', { name: COPY.readySection(3) });
-  expect(within(region).queryByRole('button', { name: REVIEW_COPY.guides })).toBeNull();
-  fireEvent.click(within(region).getByRole('button', { name: REVIEW_COPY.storefrontGrid }));
+  expect(screen.queryByRole('button', { name: REVIEW_COPY.guides })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: REVIEW_COPY.storefrontGrid }));
   await waitFor(() => expect(tiles()).toHaveLength(3));
   expect(region.querySelectorAll('[data-method-guides]')).toHaveLength(0);
-  fireEvent.click(within(region).getByRole('button', { name: REVIEW_COPY.guides }));
+  fireEvent.click(screen.getByRole('button', { name: REVIEW_COPY.guides }));
   expect(region.querySelectorAll('[data-method-guides]')).toHaveLength(3);
 });

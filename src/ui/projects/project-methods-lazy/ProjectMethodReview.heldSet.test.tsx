@@ -155,6 +155,11 @@ async function setup(
   return within(footer);
 }
 
+// The footer's occasional actions live in one More menu; Enter opens it the way a keyboard user would.
+const moreItem = (name: string) => {
+  act(() => { fireEvent.keyDown(screen.getByRole('button', { name: REVIEW_COPY.moreLabel }), { key: 'Enter' }); });
+  return screen.getByRole('menuitem', { name });
+};
 const card = (ordinal: number) => document.querySelector<HTMLElement>(`[data-project-method-result="${id(ordinal)}"]`)!;
 const visibleCardIds = () => [...document.querySelectorAll<HTMLElement>('[data-project-method-result]')]
   .map(element => element.dataset.projectMethodResult);
@@ -184,10 +189,10 @@ it('filters to held photos via Show Held, keeps J/K within them, removes a card 
     fireEvent.click(within(card(ordinal)).getByRole('button', { name: REVIEW_COPY.hold }));
   }
 
-  // Nav link and footer button both offer Show Held (3).
+  // The nav link and the footer's More menu both offer Show Held (3).
   const nav = within(screen.getByRole('navigation', { name: REVIEW_COPY.navigation }));
   expect(nav.getByRole('link', { name: REVIEW_COPY.showHeld(3) })).toBeTruthy();
-  fireEvent.click(footer.getByRole('button', { name: REVIEW_COPY.showHeld(3) }));
+  fireEvent.click(moreItem(REVIEW_COPY.showHeld(3)));
 
   // Nav hides while a showOnly filter is active; only the 3 held cards render.
   expect(screen.queryByRole('navigation', { name: REVIEW_COPY.navigation })).toBeNull();
@@ -230,20 +235,20 @@ it('offers Select Held in Project for any held photo and Try Held Again only at 
   const footer = await setup(6, { onSelectInProject, onTryGroupAgain });
 
   expect(footer.queryByRole('button', { name: REVIEW_COPY.selectHeldInProject })).toBeNull();
-  expect(footer.queryByRole('button', { name: REVIEW_COPY.tryHeldAgain })).toBeNull();
+  expect(document.querySelector('[data-project-method-select-held], [data-project-method-try-held]')).toBeNull();
 
   // Hold 2 photos: Select Held appears; Try Held Again is still absent.
   fireEvent.click(within(card(1)).getByRole('button', { name: REVIEW_COPY.hold }));
   fireEvent.click(within(card(3)).getByRole('button', { name: REVIEW_COPY.hold }));
 
-  const selectHeld = footer.getByRole('button', { name: REVIEW_COPY.selectHeldInProject });
-  expect(footer.queryByRole('button', { name: REVIEW_COPY.tryHeldAgain })).toBeNull();
+  const selectHeld = moreItem(REVIEW_COPY.selectHeldInProject);
+  expect(screen.queryByRole('menuitem', { name: REVIEW_COPY.tryHeldAgain })).toBeNull();
   fireEvent.click(selectHeld);
   expect(onSelectInProject).toHaveBeenCalledExactlyOnceWith(['p1', 'p3']);
 
   // Hold a 3rd photo: Try Held Again appears and passes the exact held document ids.
   fireEvent.click(within(card(5)).getByRole('button', { name: REVIEW_COPY.hold }));
-  const tryHeld = footer.getByRole('button', { name: REVIEW_COPY.tryHeldAgain });
+  const tryHeld = moreItem(REVIEW_COPY.tryHeldAgain);
   fireEvent.click(tryHeld);
   expect(onTryGroupAgain).toHaveBeenCalledExactlyOnceWith(['p1', 'p3', 'p5']);
 });
@@ -304,8 +309,9 @@ it('marks Ready cards seen at 60% viewport for 500 ms, on focus, or on inspect, 
   });
 
   // Show Those filters to exactly the 2 unseen cards (p0 and p4) and hides nav.
+  const showThose = moreItem(REVIEW_COPY.showUnseen);
   act(() => {
-    fireEvent.click(footer.getByRole('button', { name: REVIEW_COPY.showUnseen }));
+    fireEvent.click(showThose);
   });
   expect(visibleCardIds()).toEqual(['p0', 'p4']);
   expect(screen.queryByRole('navigation', { name: REVIEW_COPY.navigation })).toBeNull();
@@ -345,7 +351,7 @@ it('keeps every passing unheld Ready photo with Keep All Ready regardless of uns
   act(() => { fireEvent.focus(card(1)); });
   // Passing unheld = [1, 2, 3, 4]; unseen passing = [2, 3, 4].
   expect(footer1.getByText(REVIEW_COPY.notYetSeen(3))).toBeTruthy();
-  fireEvent.click(footer1.getByRole('button', { name: REVIEW_COPY.showUnseen }));
+  fireEvent.click(moreItem(REVIEW_COPY.showUnseen));
   expect(visibleCardIds()).toEqual(['p2', 'p3', 'p4']);
   // Keep All Ready (4) keeps ALL 4 unheld passing ordinals (including p1, not just filtered p2/p3/p4, and excluding held p0).
   fireEvent.click(footer1.getByRole('button', { name: COPY.keepPassing(4) }));
@@ -373,7 +379,7 @@ it('keeps every passing unheld Ready photo with Keep All Ready regardless of uns
   });
   fireEvent.click(within(card(1)).getByRole('button', { name: REVIEW_COPY.hold }));
   fireEvent.click(within(card(3)).getByRole('button', { name: REVIEW_COPY.hold }));
-  fireEvent.click(footer2.getByRole('button', { name: REVIEW_COPY.showHeld(2) }));
+  fireEvent.click(moreItem(REVIEW_COPY.showHeld(2)));
   expect(visibleCardIds()).toEqual(['p1', 'p3']);
   fireEvent.click(footer2.getByRole('button', { name: COPY.keepPassing(3) }));
   await waitFor(() => expect(keep).toHaveBeenCalledTimes(1));
