@@ -435,6 +435,58 @@ describe('AutomationJobsDatabase', () => {
     });
   });
 
+  it('recovers another owner\'s live lease at once only for the execution-lock holder', async () => {
+    await database.submit(submission('orphaned-live-lease'));
+    const orphan = await database.claim('job-orphaned-live-lease', 'closed-tab', 12_000);
+    if (orphan.status !== 'claimed') throw new Error('expected orphan claim');
+
+    // Without the lock holder's owner id, an unexpired lease is still honoured.
+    expect(await database.recoverStaleRunning()).toEqual({ recovered: 0, corruptCount: 0 });
+    expect((await database.load('job-orphaned-live-lease')).job).toMatchObject({ status: 'running', lease: { ownerId: 'closed-tab' } });
+
+    expect(await database.recoverStaleRunning({ exclusiveOwnerId: 'lock-holder' })).toEqual({ recovered: 1, corruptCount: 0 });
+    const recovered = (await database.load('job-orphaned-live-lease')).job;
+    expect(recovered).toMatchObject({ status: 'interrupted', lease: null });
+    expect(recovered?.attempts.at(-1)?.status).toBe('interrupted');
+    // The recovered fence can no longer write, exactly as after expiry.
+    expect(await database.renewLease('job-orphaned-live-lease', orphan.fence, 12_000)).toMatchObject({ status: 'fenced' });
+  });
+
+  it('never instantly recovers a job leased to the lock holder itself', async () => {
+    await database.submit(submission('own-live-lease'));
+    const own = await database.claim('job-own-live-lease', 'lock-holder', 12_000);
+    if (own.status !== 'claimed') throw new Error('expected own claim');
+
+    expect(await database.recoverStaleRunning({ exclusiveOwnerId: 'lock-holder' })).toEqual({ recovered: 0, corruptCount: 0 });
+    expect((await database.load('job-own-live-lease')).job).toMatchObject({ status: 'running', lease: { ownerId: 'lock-holder', fencingEpoch: own.fence.fencingEpoch } });
+
+    // Its own expired lease still recovers through the ordinary expiry path.
+    now += 12_000;
+    expect(await database.recoverStaleRunning({ exclusiveOwnerId: 'lock-holder' })).toEqual({ recovered: 1, corruptCount: 0 });
+    expect((await database.load('job-own-live-lease')).job).toMatchObject({ status: 'interrupted', lease: null });
+  });
+
+  it('marks an orphaned checkpointed target uncertain and refuses an empty lock-holder id', async () => {
+    const projectPlan = plan({ kind: 'project-batch-v1', recipeVersion: 'project-updated-at:100', target: { kind: 'project', projectId: 'p' },
+      attachments: [{ kind: 'project-document', id: 'a', projectId: 'p', documentRefId: 'a', name: 'A' }],
+      steps: [{ id: 'preflight', label: 'Verify Project', sideEffect: 'none' }, { id: 'run-batch', label: 'Run Project Batch', sideEffect: 'external' }],
+    });
+    await database.submit({ id: 'orphan-batch', dedupeKey: 'orphan-batch', plan: projectPlan });
+    const claim = await database.claim('orphan-batch', 'closed-tab', 12_000);
+    if (claim.status !== 'claimed') throw new Error('expected claim');
+    await database.updateStep('orphan-batch', claim.fence, 'preflight', { status: 'running' });
+    await database.updateStep('orphan-batch', claim.fence, 'preflight', { status: 'succeeded' });
+    await database.updateStep('orphan-batch', claim.fence, 'run-batch', { status: 'running' });
+    await database.beginItem('orphan-batch', claim.fence, 0);
+
+    await expect(database.recoverStaleRunning({ exclusiveOwnerId: '' })).rejects.toThrow(/owner id/);
+    expect((await database.load('orphan-batch')).job?.status).toBe('running');
+
+    expect(await database.recoverStaleRunning({ exclusiveOwnerId: 'lock-holder' })).toEqual({ recovered: 1, corruptCount: 0 });
+    expect((await database.load('orphan-batch')).job).toMatchObject({ status: 'interrupted', batchSummary: { activeOrdinal: null, resumeSafety: 'uncertain' } });
+    expect((await database.listItems('orphan-batch')).items[0]).toMatchObject({ status: 'uncertain' });
+  });
+
   it('allows safe project-batch resume only while its item ledger remains certain', async () => {
     const projectPlan: AutomationJobPlan = {
       ...plan(),
