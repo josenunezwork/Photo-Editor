@@ -2253,6 +2253,12 @@ describe('Project Detail reviewed selection export', () => {
     vi.restoreAllMocks();
   });
 
+  // Export Reviewed Selection lives in the Review footer's More menu.
+  const openExportReviewed = async () => {
+    fireEvent.keyDown(screen.getByRole('button', { name: 'More review actions' }), { key: 'Enter' });
+    fireEvent.click(await screen.findByRole('menuitem', { name: GROUP_COPY.exportReviewed }));
+  };
+
   it('exports one mixed selection through the real review and delivery ports', async () => {
     repeatReviewedExportIds = true;
     const run = vi.spyOn(batchExportDelivery, 'runConfiguredBatchExport');
@@ -2282,7 +2288,7 @@ describe('Project Detail reviewed selection export', () => {
     });
     const history = useEditorStore.getState().history;
     loadHead.mockClear();
-    await user.click(screen.getByRole('button', { name: GROUP_COPY.exportReviewed }));
+    await openExportReviewed();
     const dialog = within(await screen.findByRole('dialog', { name: copy.lookTitle }));
     expect(dialog.queryByRole('combobox', { name: copy.sourceLabel })).toBeNull();
     expect(dialog.getByText(copy.unsavedPhotos(1))).toBeTruthy();
@@ -2318,7 +2324,7 @@ describe('Project Detail reviewed selection export', () => {
       photo('unresolved'), undefined, later)).toBe(true);
     expect(recordFix(shown, { jobId: 'reviewed-job', ordinal: 1, kind: 'left-out', recordedHead: ledgerHead('original') },
       photo('original'), undefined, later)).toBe(true);
-    await user.click(screen.getByRole('button', { name: GROUP_COPY.exportReviewed }));
+    await openExportReviewed();
     const dialog = within(await screen.findByRole('dialog', { name: copy.lookTitle }));
     await user.click(dialog.getByRole('button', { name: copy.confirm(2) }));
     await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
@@ -2339,7 +2345,7 @@ describe('Project Detail reviewed selection export', () => {
   it.each(['kept', 'original'])('refuses a changed %s head before selection.run', async id => {
     const run = observeSelectionRun();
     const { shown, user, showToast } = await reviewedCatalogue();
-    await user.click(screen.getByRole('button', { name: GROUP_COPY.exportReviewed }));
+    await openExportReviewed();
     const dialog = within(await screen.findByRole('dialog', { name: copy.lookTitle }));
     act(() => useLibraryStore.setState({ projects: [{ ...shown, documents: shown.documents.map(ref => ref.id === id
       ? { ...ref, source: { kind: 'snapshot', tileDocumentId: 'replaced-after-review' } } : ref) }] }));
@@ -2351,7 +2357,7 @@ describe('Project Detail reviewed selection export', () => {
   it.each(['decision undone', 'membership swapped'])('refuses an export after %s while the dialog is open', async change => {
     const run = observeSelectionRun();
     const { shown, job, items, user, showToast } = await reviewedCatalogue();
-    await user.click(screen.getByRole('button', { name: GROUP_COPY.exportReviewed }));
+    await openExportReviewed();
     const dialog = within(await screen.findByRole('dialog', { name: copy.lookTitle }));
     if (change === 'decision undone') {
       const store = createProjectMethodGroupDecisions(shown);
