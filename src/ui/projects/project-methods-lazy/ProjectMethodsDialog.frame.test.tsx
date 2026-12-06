@@ -50,6 +50,7 @@ it('keeps one fixed frame, and trades the repeated description for a step trail 
   const frame = dialog.className;
   expect(frame).toContain('h-[min(820px,calc(100vh-24px))]');
   expect(frame).toContain('[&>div:nth-child(2)]:flex-1');
+  expect(frame).toContain('[overflow:clip]');
   await screen.findByRole('button', { name: COPY.newMethod });
   expect(screen.getByText(COPY.description)).toBeTruthy();
   expect(document.querySelector('[data-project-method-step-trail]')).toBeNull();
@@ -64,4 +65,7 @@ it('keeps one fixed frame, and trades the repeated description for a step trail 
   const trail = within(header).getByRole('list', { name: COPY.stepTrailLabel });
   expect(within(trail).getAllByRole('listitem').map(item => item.textContent?.replace('·', '').trim())).toEqual([...COPY.stepTrail]);
   expect(trail.querySelector('[aria-current="step"]')?.textContent).toBe(COPY.stepTrail[0]);
+  // One header row: Back, the step's title, the trail. The step's own heading stays for focus, screen-reader only.
+  expect(within(header).getByText(COPY.samplesTitle).getAttribute('data-project-method-step-title')).toBe('true');
+  expect(screen.getByRole('heading', { name: COPY.samplesTitle }).className).toContain('sr-only');
 });

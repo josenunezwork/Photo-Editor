@@ -124,11 +124,12 @@ type View = 'list' | 'role' | 'other-projects' | 'samples' | 'request' | 'proof'
 
 /**
  * Every view shares one frame: the outline holds still while the step inside it changes (W2-1). Short windows keep
- * the dialog's own 12 px margin (not 24 px) so Review still fits two rows of pairs at 1280 × 720.
+ * the dialog's own 12 px margin (not 24 px) so Review's body keeps its height at 1280 × 720, where one full row of
+ * pairs and the top of the next show by decision.
  */
 const FRAME_SIZE_CLASS = 'w-[min(1120px,calc(100vw-32px))] h-[min(820px,calc(100vh-24px))]';
 /** The Dialog body (its second child) fills the fixed frame, so the footer stays on the bottom edge and the body scrolls. */
-const FRAME_BODY_FILL_CLASS = '[&>div:nth-child(2)]:flex-1';
+const FRAME_BODY_FILL_CLASS = '[&>div:nth-child(2)]:flex-1 [overflow:clip]';
 /** Review trims the body's vertical padding to 8 px; every pixel there is a pixel of photo. */
 const FRAME_BODY_TIGHT_CLASS = '[&>div:nth-child(2)]:py-2';
 /**
@@ -372,6 +373,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const [sampleQuery, setSampleQuery] = useState('');
   useEffect(() => { setSampleQuery(''); }, [view, replacing]);
   const [reviewFooterHost, setReviewFooterHost] = useState<HTMLDivElement | null>(null);
+  const [requestFooterHost, setRequestFooterHost] = useState<HTMLDivElement | null>(null);
   const [saved, setSaved] = useState<readonly SavedProjectMethod[] | null>(null);
   const [unavailableCount, setUnavailableCount] = useState(0);
   const [roleReturnView, setRoleReturnView] = useState<'list' | 'samples' | null>(null);
@@ -1736,6 +1738,9 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const firstScreen = view === 'list' || (!back && view !== 'review');
   const stepTrailIndex = STEP_TRAIL_INDEX[view];
   const narrowColumn = NARROW_COLUMN_CLASS[view] ?? '';
+  // The visible step title shares the header row with Back and the trail; each step's own heading stays for focus and screen readers.
+  const stepTitle = view === 'samples' ? COPY.samplesTitle : view === 'request' ? (base && settingsFromTeach ? COPY.handTitle : COPY.requestTitle)
+    : view === 'proof' ? COPY.proofTitle : view === 'run' ? COPY.runTitle : null;
   // Review needs its height for photo pairs, so its Back joins the dialog title bar instead of taking a row.
   const backInTitleBar = view === 'review';
   const backControl = back ? <button aria-describedby={noSpareSample ? 'project-method-no-spare-sample' : undefined} className={GHOST}
@@ -1775,7 +1780,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   return <Dialog open title={COPY.title} description={scoped || !firstScreen ? undefined : COPY.description} initialFocusRef={stepContent}
     surfaceClassName={backInTitleBar ? `${FRAME_BODY_FILL_CLASS} ${FRAME_BODY_TIGHT_CLASS}` : FRAME_BODY_FILL_CLASS} surfaceWidthClass={FRAME_SIZE_CLASS} titleLeading={backInTitleBar ? backControl : undefined}
     returnFocusFallback={reviewSection ? () => document.querySelector<HTMLButtonElement>('[data-project-detail-back]') : undefined}
-    footer={view === 'proof' ? proofFooter : view === 'review' ? <div className="w-full" ref={setReviewFooterHost} /> : view === 'run' ? runFooter : samplesFooter} dismissable={!engineBusy && !saving} showCloseButton={!engineBusy && !saving}
+    footer={view === 'proof' ? proofFooter : view === 'review' ? <div className="w-full" ref={setReviewFooterHost} /> : view === 'request' ? <div className="w-full" ref={setRequestFooterHost} /> : view === 'run' ? runFooter : samplesFooter} dismissable={!engineBusy && !saving} showCloseButton={!engineBusy && !saving}
     onOpenChange={open => { if (!open && !engineBusy && !savingNow.current) { sampleTrial.current?.abort(); otherReadController.current?.abort(); onClose(); } }}>
     <div className={`focus-ring grid min-w-0 grid-cols-1 gap-3 rounded ${backInTitleBar ? '' : 'py-3'} ${narrowColumn}`}
       data-project-methods-view={view} ref={stepContent} tabIndex={-1}>
@@ -1786,7 +1791,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       <input accept=".json,application/json" className="sr-only" data-project-method-file-input="true"
         onChange={event => void handleLookFilePicked(event.currentTarget.files?.[0])} ref={fileInputRef} tabIndex={-1} type="file" />
       {(back && !backInTitleBar) || stepTrailIndex !== undefined ? <div className="flex min-h-7 items-center justify-between gap-4" data-project-method-step-header="true">
-      {back && !backInTitleBar ? backControl : <span />}
+      {back && !backInTitleBar ? backControl : null}
+      {stepTitle ? <span aria-hidden="true" className="min-w-0 flex-1 truncate text-[15px] font-semibold text-primary" data-project-method-step-title="true">{stepTitle}</span> : <span className="flex-1" />}
       {stepTrailIndex !== undefined ? <ProjectMethodStepTrail current={stepTrailIndex} /> : null}
       </div> : null}
 
@@ -1999,8 +2005,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
 
       {view === 'samples' ? <section aria-labelledby="project-methods-samples" className={SECTION}>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="focus-ring rounded text-[13px] font-semibold text-primary" data-project-method-step-heading id="project-methods-samples" tabIndex={-1}>{COPY.samplesTitle}</h3>
-          <div className="flex flex-wrap items-center gap-2">
+          <h3 className="focus-ring sr-only" data-project-method-step-heading id="project-methods-samples" tabIndex={-1}>{COPY.samplesTitle}</h3>
+          <div className="ml-auto flex flex-wrap items-center gap-2">
             {orderedSampleOptions.length > 0 && scopeIds.length >= 3 && !choosingSizeGroup ? <>
               {sampleQuery.trim() ? <span className="text-[11px] text-secondary" role="status">
                 {shownSampleOptions.length ? FIND_COPY.matches(shownSampleOptions.length, orderedSampleOptions.length) : FIND_COPY.noMatch}
@@ -2117,7 +2123,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         markSet={markSet}
         firstSample={documentById.get(samples[0] ?? '')}
         onUsePhotoSize={usePhotoSize} onLogosEdited={() => setLogosEdited(true)} sizeScope={sourcePhotos}
-        onSettingsChange={updateSettings} onTry={() => void tryOnSamples()} onBusy={setEngineBusy} onRunChange={setLastEngineRun}
+        onSettingsChange={updateSettings} onTry={() => void tryOnSamples()} footerHost={requestFooterHost} onBusy={setEngineBusy} onRunChange={setLastEngineRun}
         lastRun={lastEngineRun} canUseAuthoredSettings={!sameHandSettings(settings, mappedSettings)}
         onUseOnDevice={() => applyAuthoredSettings(mappedSettings)}
         onReturnToResults={version && trials.length === samples.length && trials.length > 0 && trials.every(trial => samples.includes(trial.refId))
@@ -2140,7 +2146,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       </div> : null}
 
       {view === 'proof' ? <section aria-labelledby="project-methods-proof" className={SECTION}>
-        <h3 className="focus-ring rounded text-[13px] font-semibold text-primary" data-project-method-step-heading id="project-methods-proof" tabIndex={-1}>{COPY.proofTitle}</h3>
+        <h3 className="focus-ring sr-only" data-project-method-step-heading id="project-methods-proof" tabIndex={-1}>{COPY.proofTitle}</h3>
         {engineSpend ? <p className="text-[11px] text-secondary" role="status">{COPY.engineSpend(engineSpend)}</p> : null}
         <p className="text-[12px] text-secondary">{COPY.proofHelp}</p>
         {noSpareSample ? <p className="text-[12px] text-primary" id="project-method-no-spare-sample" role="status">
@@ -2221,7 +2227,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       </section> : null}
 
       {view === 'run' ? <section aria-labelledby="project-methods-run" className={SECTION}>
-        <h3 className="focus-ring rounded text-[13px] font-semibold text-primary" data-project-method-step-heading id="project-methods-run" tabIndex={-1}>{COPY.runTitle}</h3>
+        <h3 className="focus-ring sr-only" data-project-method-step-heading id="project-methods-run" tabIndex={-1}>{COPY.runTitle}</h3>
         {!runTarget && !runProgress ? <p className="text-[12px] text-secondary" role="status">{COPY.loadingSavedLook}</p> : null}
         {runTarget ? <>
           <p className="text-[12px] text-primary">{runTarget.version.definition.name} · {COPY.version(runTarget.version.version)} · {COPY.provenOn(runTarget.proof.trials.length)}</p>
