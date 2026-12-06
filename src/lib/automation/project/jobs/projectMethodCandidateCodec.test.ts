@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { methodCandidateByteLength, methodCandidatePayloadDigest } from './projectMethodCandidate';
-import { COMPACT_CANDIDATE_ENCODING, decodeStoredCandidate, encodeStoredCandidate, type CompactStoredCandidate } from './projectMethodCandidateCodec';
+import {
+  adoptEncodedCandidate, COMPACT_CANDIDATE_ENCODING, decodeStoredCandidate, encodedCandidateTransfers, encodeStoredCandidate,
+  rememberEncodedCandidate, takeEncodedCandidate, type CompactStoredCandidate,
+} from './projectMethodCandidateCodec';
 import type { ProjectMethodCandidateRecord } from './projectMethodTypes';
 
 type Candidate = ProjectMethodCandidateRecord['candidate'];
@@ -141,5 +144,56 @@ describe('compact candidate rows', () => {
     const oversize = throughStore(row) as CompactStoredCandidate & { candidate: { mask: { byteLength: number } } };
     oversize.candidate.mask.byteLength = 16 * 16 + 1;
     expect(await decodeStoredCandidate(oversize)).toBeNull();
+  });
+
+  it('adopts a worker-encoded row for the same record as exactly the row local compression writes', async () => {
+    for (const options of VARIANTS) {
+      const record = syntheticRecord(32, 24, options);
+      // The worker's row crosses a structured clone, as the postMessage reply does.
+      const fromWorker = throughStore(await encodeStoredCandidate(record));
+      const adopted = adoptEncodedCandidate(record, fromWorker);
+      const local = await encodeStoredCandidate(record);
+      expect(adopted).toEqual(local);
+      expect(await decodeStoredCandidate(throughStore(adopted!.row))).toEqual(record);
+    }
+  });
+
+  it('refuses a worker-encoded row for another candidate or with any plane out of place', async () => {
+    const record = syntheticRecord(32, 24, { shadow: true, logo: true, native: true });
+    const encoded = await encodeStoredCandidate(record);
+    const changed = (edit: (copy: { row: Record<string, unknown> & CompactStoredCandidate }) => void) => {
+      const copy = throughStore(encoded) as { row: Record<string, unknown> & CompactStoredCandidate };
+      edit(copy);
+      return adoptEncodedCandidate(record, copy);
+    };
+    expect(changed(() => undefined)).not.toBeNull();
+    expect(changed(c => { (c.row as { id: string }).id = 'method:job:1'; })).toBeNull();
+    expect(changed(c => { (c.row as { jobId: string }).jobId = 'other'; })).toBeNull();
+    expect(changed(c => { (c.row as { ordinal: number }).ordinal = 1; })).toBeNull();
+    expect(changed(c => { (c.row as { payloadDigest: string }).payloadDigest = 'c'.repeat(64); })).toBeNull();
+    expect(changed(c => { (c.row as { encoding: string }).encoding = 'compact-v9'; })).toBeNull();
+    expect(changed(c => { (c.row.candidate.mask as { byteLength: number }).byteLength += 1; })).toBeNull();
+    expect(changed(c => { (c.row.nativePixels!.alpha as { byteLength: number }).byteLength -= 4; })).toBeNull();
+    expect(changed(c => { (c.row.candidate as { shadowAlpha: unknown }).shadowAlpha = null; })).toBeNull();
+    expect(changed(c => { (c.row.candidate.preview.rgba as { deflateRaw: unknown }).deflateRaw = [1, 2]; })).toBeNull();
+    expect(adoptEncodedCandidate(syntheticRecord(32, 24, { shadow: true, logo: true }), encoded)).toBeNull();
+    expect(adoptEncodedCandidate(record, null)).toBeNull();
+    expect(adoptEncodedCandidate(record, { row: null })).toBeNull();
+  });
+
+  it('hands a remembered row to the first take for that exact record only', async () => {
+    const record = syntheticRecord(16, 16);
+    const encoded = await encodeStoredCandidate(record);
+    rememberEncodedCandidate(record, encoded);
+    expect(takeEncodedCandidate(structuredClone(record))).toBeUndefined();
+    expect(takeEncodedCandidate(record)).toBe(encoded);
+    expect(takeEncodedCandidate(record)).toBeUndefined();
+  });
+
+  it('lists every compressed plane buffer of a worker-encoded row for transfer', async () => {
+    const { row } = await encodeStoredCandidate(syntheticRecord(16, 16, { shadow: true, logo: true, cleaned: true, native: true }));
+    expect(encodedCandidateTransfers({ row, storedBytes: 0 })).toHaveLength(8);
+    const plain = await encodeStoredCandidate(syntheticRecord(16, 16));
+    expect(encodedCandidateTransfers(plain)).toHaveLength(3);
   });
 });

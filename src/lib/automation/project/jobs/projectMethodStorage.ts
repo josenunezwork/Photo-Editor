@@ -16,7 +16,7 @@ import {
   type AutomationJobMutationResult,
 } from './database';
 import { methodCandidateByteLength, validateMethodCandidate } from './projectMethodCandidate';
-import { decodeStoredCandidate, encodeStoredCandidate } from './projectMethodCandidateCodec';
+import { adoptEncodedCandidate, decodeStoredCandidate, encodeStoredCandidate, takeEncodedCandidate, type EncodedStoredCandidate } from './projectMethodCandidateCodec';
 import type { ProjectMethodPublicationData } from './projectMethodLibrary';
 import { projectMethodTargetCurrent, projectMethodTargetHead, sameProjectMethodSourceHead } from './projectMethodPlan';
 import { projectMethodPublicationId } from './projectMethodTypes';
@@ -190,9 +190,17 @@ export function createProjectMethodStorage(ports: ProjectMethodStoragePorts) {
       if (!checkedPlan || checkedPlan.kind !== PROJECT_METHOD_JOB_KIND || candidate.jobId !== jobId
         || (!verifiedWorkerPlan && !await validateMethodCandidate(checkedPlan, candidate))) return { status: 'invalid-transition' };
       // The per-candidate refusal stays on raw bytes; the store and its totals count the compressed row.
+      const preEncoded = takeEncodedCandidate(candidate);
       if (methodCandidateByteLength(candidate) > 1024 ** 3) return { status: 'invalid-transition' };
-      // Compress before the transaction: awaiting a stream inside it would let IndexedDB auto-commit.
-      const { row: storedRow, storedBytes: bytes } = await encodeStoredCandidate(candidate);
+      // The batch worker usually compressed this record already; its planes are used only when they verifiably
+      // belong to it. Otherwise compress here, before the transaction: awaiting a stream inside it would let
+      // IndexedDB auto-commit. A compression failure wrote nothing, so the photo is refused, not left uncertain.
+      let encoded = (preEncoded ? adoptEncodedCandidate(candidate, preEncoded) : null) as EncodedStoredCandidate | null;
+      if (!encoded) {
+        try { encoded = await encodeStoredCandidate(candidate); }
+        catch { return { status: 'invalid-transition' }; }
+      }
+      const { row: storedRow, storedBytes: bytes } = encoded;
       const planJson = canonicalJson(checkedPlan);
       const reviewing = 'reviewFailure' in authority;
       const runCommit = () => ports.transact<ProjectMethodStageResult>([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE], 'readwrite', async ({ store }) => {

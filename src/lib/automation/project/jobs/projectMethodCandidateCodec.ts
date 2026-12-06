@@ -113,16 +113,20 @@ function withCleaned<R extends { readonly cleanedRgba?: unknown }, P>(raster: R,
 
 const planeBytes = (plane: CompactCandidatePlane | null | undefined) => plane?.deflateRaw.byteLength ?? 0;
 
-/** Compresses every pixel plane of a validated record. Runs outside any IndexedDB transaction: it awaits streams. */
-export async function encodeStoredCandidate(record: ProjectMethodCandidateRecord): Promise<EncodedStoredCandidate> {
+/** The eight pixel planes of a record in one fixed order; an absent plane is null. */
+type CandidatePlanes<P> = readonly [source: P, mask: P, shadowAlpha: P | null, logo: P | null, preview: P,
+  cleaned: P | null, foreground: P | null, alpha: P | null];
+
+function rawPlanes(record: ProjectMethodCandidateRecord): CandidatePlanes<Uint8Array | Float32Array> {
+  const c = record.candidate;
+  return [c.source.rgba, c.mask, c.shadowAlpha ?? null, c.logo?.rgba ?? null, c.preview.rgba, c.deferredRaster?.cleanedRgba ?? null,
+    record.nativePixels?.foreground ?? null, record.nativePixels?.alpha ?? null];
+}
+
+/** Builds the stored row from the record's own fields and already compressed planes, in `rawPlanes` order. */
+function assembleStoredCandidate(record: ProjectMethodCandidateRecord, planes: CandidatePlanes<CompactCandidatePlane>): EncodedStoredCandidate {
   const { logo, deferredRaster, ...c } = record.candidate;
-  const cleanedRgba = deferredRaster?.cleanedRgba;
-  const [sourceRgba, mask, shadowAlpha, logoRgba, previewRgba, cleaned, foreground, alpha] = await Promise.all([
-    encodePlane(c.source.rgba), encodePlane(c.mask), c.shadowAlpha ? encodePlane(c.shadowAlpha) : null,
-    logo ? encodePlane(logo.rgba) : null, encodePlane(c.preview.rgba), cleanedRgba ? encodePlane(cleanedRgba) : null,
-    record.nativePixels ? encodePlane(record.nativePixels.foreground) : null,
-    record.nativePixels ? encodePlane(record.nativePixels.alpha) : null,
-  ]);
+  const [sourceRgba, mask, shadowAlpha, logoRgba, previewRgba, cleaned, foreground, alpha] = planes;
   const candidate: StoredCandidateFields = {
     ...c,
     source: { ...c.source, rgba: sourceRgba },
@@ -138,9 +142,69 @@ export async function encodeStoredCandidate(record: ProjectMethodCandidateRecord
     candidate,
     nativePixels: foreground && alpha ? { foreground, alpha } : null,
   };
-  const storedBytes = planeBytes(sourceRgba) + planeBytes(mask) + planeBytes(shadowAlpha) + planeBytes(logoRgba)
-    + planeBytes(previewRgba) + planeBytes(cleaned) + planeBytes(foreground) + planeBytes(alpha);
+  const storedBytes = planes.reduce((sum, plane) => sum + planeBytes(plane), 0);
   return { row, storedBytes };
+}
+
+/** Compresses every pixel plane of a validated record. Runs outside any IndexedDB transaction: it awaits streams. */
+export async function encodeStoredCandidate(record: ProjectMethodCandidateRecord): Promise<EncodedStoredCandidate> {
+  const planes = await Promise.all(rawPlanes(record).map(plane => (plane ? encodePlane(plane) : null)));
+  return assembleStoredCandidate(record, planes as unknown as CandidatePlanes<CompactCandidatePlane>);
+}
+
+function storedPlanes(row: CompactStoredCandidate): CandidatePlanes<unknown> {
+  const c = row.candidate;
+  return [c.source?.rgba, c.mask, c.shadowAlpha ?? null, c.logo?.rgba ?? null, c.preview?.rgba, c.deferredRaster?.cleanedRgba ?? null,
+    row.nativePixels?.foreground ?? null, row.nativePixels?.alpha ?? null];
+}
+
+/**
+ * Accepts a row the batch worker compressed for this exact record, or returns null so the caller compresses locally.
+ * Only the compressed planes are taken from it, and only when the row names the same candidate and every plane is
+ * present exactly where the record has one with the record's raw length; every other field comes from `record`.
+ */
+export function adoptEncodedCandidate(record: ProjectMethodCandidateRecord, stored: unknown): EncodedStoredCandidate | null {
+  try {
+    const row = (stored as Partial<EncodedStoredCandidate> | null)?.row;
+    if (!row || typeof row !== 'object' || row.encoding !== COMPACT_CANDIDATE_ENCODING || !row.candidate
+      || row.id !== record.id || row.jobId !== record.jobId || row.ordinal !== record.ordinal
+      || row.payloadDigest !== record.payloadDigest) return null;
+    const raw = rawPlanes(record);
+    const encoded = storedPlanes(row);
+    const planes: (CompactCandidatePlane | null)[] = [];
+    for (let i = 0; i < raw.length; i += 1) {
+      const rawPlane = raw[i];
+      const plane = encoded[i] as Partial<CompactCandidatePlane> | null | undefined;
+      if (!rawPlane) { if (plane) return null; planes.push(null); continue; }
+      if (!plane || !(plane.deflateRaw instanceof Uint8Array) || plane.byteLength !== rawPlane.byteLength) return null;
+      planes.push({ deflateRaw: plane.deflateRaw, byteLength: plane.byteLength });
+    }
+    return assembleStoredCandidate(record, planes as unknown as CandidatePlanes<CompactCandidatePlane>);
+  } catch {
+    return null;
+  }
+}
+
+/** Every buffer of a worker-encoded row's compressed planes, for the worker's transfer list. */
+export function encodedCandidateTransfers(stored: EncodedStoredCandidate): ArrayBuffer[] {
+  const buffers = storedPlanes(stored.row).map(plane => (plane as CompactCandidatePlane | null)?.deflateRaw.buffer);
+  return [...new Set(buffers)].filter((buffer): buffer is ArrayBuffer => buffer instanceof ArrayBuffer);
+}
+
+/**
+ * Hand-off from the parallel apply loop to staging without widening `stageNextMethodItem`: keyed by the record
+ * object itself, so only the exact record the worker returned can find its row, and a dropped record frees it.
+ */
+const encodedCandidates = new WeakMap<ProjectMethodCandidateRecord, EncodedStoredCandidate>();
+
+export function rememberEncodedCandidate(record: ProjectMethodCandidateRecord, stored: EncodedStoredCandidate): void {
+  encodedCandidates.set(record, stored);
+}
+
+export function takeEncodedCandidate(record: ProjectMethodCandidateRecord): EncodedStoredCandidate | undefined {
+  const stored = encodedCandidates.get(record);
+  encodedCandidates.delete(record);
+  return stored;
 }
 
 /**

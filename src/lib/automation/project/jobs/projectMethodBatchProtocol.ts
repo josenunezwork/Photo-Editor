@@ -7,6 +7,7 @@ import type { BrandMarkPhotoSummary } from '@/lib/marketplace/brandMarks';
 import type { ProjectMethodMarkError, ProjectMethodSkip } from './projectMethodPrepareItem';
 import type { ProjectMethodSourceInput } from './projectMethodSourceReader';
 import type { ProjectMethodMaterialization } from './projectMethodCandidate';
+import type { EncodedStoredCandidate } from './projectMethodCandidateCodec';
 import type { ProjectMethodCandidateRecord } from './projectMethodTypes';
 import type { AutomationJobPlan } from './types';
 
@@ -20,7 +21,8 @@ export interface ProjectMethodWorkerConfig {
 }
 
 export type ProjectMethodWorkerOutcome = ProjectMethodSkip | ProjectMethodMarkError
-  | { readonly kind: 'candidate'; readonly record: ProjectMethodCandidateRecord };
+  /** `stored` is the row the worker compressed for `record`; staging re-checks it and older replies omit it. */
+  | { readonly kind: 'candidate'; readonly record: ProjectMethodCandidateRecord; readonly stored?: EncodedStoredCandidate };
 
 export type ProjectMethodWorkerTask =
   | { readonly kind: 'witness'; readonly source: ProjectMethodSourceInput; readonly cacheBytes: number }
