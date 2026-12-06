@@ -111,6 +111,11 @@ const removePhotoWarning = 'This can’t be undone. Photo files on your computer
 
 export const PROJECT_DOCUMENT_SELECTION_COPY = {
   actions: 'Selection Actions',
+  /** The floating bar's short labels; the buttons keep the full names as their accessible names. */
+  review: 'Review',
+  exportShort: 'Export…',
+  more: 'More',
+  moreLabel: 'More Selection Actions',
   ask: 'Ask',
   askPhotosUnavailable: 'At least one of these photos is unavailable on this device.',
   consistencySelectionMinimum: 'Select at least 3 photos, or clear the selection to use the whole project',
