@@ -103,12 +103,13 @@ export function ProjectMethodComparison({ title, comparison, thumbnail, afterFal
     ...(comparison.logo ? [{ value: 'logo', label: COPY.logoDetail }] : []),
   ] : null;
   return <>
-    <div className="min-w-0">
+    {/* One row: the name at the left, the view switch at the right. */}
+    <div className="flex min-w-0 items-center gap-2">
       <h4 aria-label={title} className="min-w-0 truncate text-[13px] font-medium text-primary" title={title}>{shortenName(title, NAME_MAX)}</h4>
+      {views ? <div className="shrink-0">
+        <ToggleGroup items={views} label={COPY.viewLabel(title)} onValueChange={next => setView(next as 'whole' | 'detail' | 'logo')} tabIndex={tabIndex} value={active} />
+      </div> : null}
     </div>
-    {views ? <div className="flex min-w-0 justify-end">
-      <ToggleGroup items={views} label={COPY.viewLabel(title)} onValueChange={next => setView(next as 'whole' | 'detail' | 'logo')} tabIndex={tabIndex} value={active} />
-    </div> : null}
     {actual ? <p className="text-[11px] text-secondary">{detailHelp}</p> : null}
     <div className="grid min-w-0 grid-cols-2 gap-2">
       <figure className={IMAGE_FRAME}>
