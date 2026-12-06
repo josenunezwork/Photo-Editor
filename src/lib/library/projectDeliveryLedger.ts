@@ -76,7 +76,7 @@ export function photoDeliveryHeadWitness(ref: LibraryDocumentRef): string {
     ref.revisionAtAdd ?? '',
     photoReplacementEpoch(ref),
     ref.versions?.length ?? 0,
-    `${ref.width}x${ref.height}`,
+    `${ref.width}:${ref.height}`,
   ].join('\u0000');
   return hash(identity, 0x811c9dc5).toString(36) + hash(identity, 0x9e3779b9).toString(36);
 }
