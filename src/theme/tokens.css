@@ -53,6 +53,9 @@
   --control-fill: var(--bg-panel-raised);
   --control-track-fill: #323234;
   --control-hover: #404043;
+  /* Buttons on a panel lift above it; fields stay inset (docs/adr/draft-lookbuttons.md). */
+  --control-button-fill-on-panel: #404043;
+  --control-button-hover-on-panel: #48484a;
   --control-hairline: rgba(255, 255, 255, 0.06);
   --ruler-ink: #8b8b90;
   --radius: 8px;
@@ -123,6 +126,8 @@
   --control-fill: var(--bg-input);
   --control-track-fill: #e4e4e4;
   --control-hover: #e4e4e4;
+  --control-button-fill-on-panel: #ffffff;
+  --control-button-hover-on-panel: #e4e4e4;
   --control-hairline: #707070;
   --ruler-ink: #5e5e5e;
   --bg-floating: var(--bg-panel-raised);

@@ -445,11 +445,30 @@
     --control-hover: #222225;
   }
 
+  /* Buttons on a panel lift instead of sinking into the field inset; raised hosts keep the inset (draft-lookbuttons). */
+  :root:not([data-theme='light']) :where(.bg-panel-raised):not(:is(input, textarea, select, button, [role='combobox'], .focus-ring-within, .control-field, .control-track)) {
+    --control-button-fill: initial;
+    --control-button-hover: initial;
+  }
+
+  :root:not([data-theme='light']) :where(.bg-panel):not(:is(input, textarea, select, button, [role='combobox'], .focus-ring-within, .control-field, .control-track)) {
+    --control-button-fill: var(--control-button-fill-on-panel);
+    --control-button-hover: var(--control-button-hover-on-panel);
+  }
+
   /* Inset cards need a raised field so nested controls cannot disappear into their host. */
   :root:not([data-theme='light']) .bg-input:not(:is(input, textarea, select, button, [role='combobox'], .focus-ring-within, .control-field, .control-track)) {
     --control-fill: var(--bg-panel);
     --control-track-fill: var(--bg-panel);
     --control-hover: var(--bg-panel-raised);
+    --control-button-fill: initial;
+    --control-button-hover: initial;
+  }
+
+  /* Only plain buttons read the panel lift; comboboxes, fields and segments keep their own fill. */
+  :root:not([data-theme='light']) button:not([role='combobox'], .control-field, .control-track, .control-segment) {
+    --control-surface: var(--control-button-fill);
+    --control-surface-hover: var(--control-button-hover);
   }
 
   :root:not([data-theme='light']) :is(input, textarea, select, button, [role='combobox'], .focus-ring-within, .control-field, .control-track):is(.bg-input, .border-control, :where(input, textarea, select).bg-panel):not(:is(.bg-action, .bg-danger-action, .bg-active, .bg-accent-muted, .border-danger, .border-accent, .border-warn-border, .border-success-border, [aria-invalid='true'], [aria-pressed='true'][class~='aria-pressed:border-accent'])) {
@@ -458,7 +477,7 @@
   }
 
   :root:not([data-theme='light']) :is(input, textarea, select, button, [role='combobox'], .focus-ring-within, .control-field, .control-track):is(.bg-input, .border-control, :where(input, textarea, select).bg-panel):not(:is(.bg-action, .bg-danger-action, .bg-active, .bg-accent-muted, .border-danger, .border-accent, .border-warn-border, .border-success-border, [aria-invalid='true'])):not(:is([aria-pressed='true'][class~='aria-pressed:bg-active'], [aria-pressed='true'][class~='aria-pressed:bg-accent-surface'], [aria-selected='true'][class~='aria-selected:bg-active'], [data-state='open'][class~='data-[state=open]:bg-active'], [data-state='on'][class~='data-[state=on]:bg-active'])) {
-    background-color: var(--control-fill);
+    background-color: var(--control-surface, var(--control-fill));
   }
 
   :root:not([data-theme='light']) :is(input, textarea, select, button, [role='combobox'], .focus-ring-within, .control-field, .control-track):is(.bg-input, .border-control, :where(input, textarea, select).bg-panel):not(:is(.bg-action, .bg-danger-action, .bg-active, .bg-accent-muted, .border-danger, .border-accent, .border-warn-border, .border-success-border, [aria-invalid='true'], [aria-pressed='true'][class~='aria-pressed:border-accent'])):not(:focus-visible):not(:focus-within) {
@@ -466,7 +485,12 @@
   }
 
   :root:not([data-theme='light']) :is(input, textarea, select, button, [role='combobox'], .focus-ring-within, .control-field):is(.bg-input, .border-control, :where(input, textarea, select).bg-panel):not(:is(.bg-action, .bg-danger-action, .bg-active, .bg-accent-muted, .border-danger, .border-accent, .border-warn-border, .border-success-border, [aria-invalid='true'])):not(:is([aria-pressed='true'][class~='aria-pressed:bg-active'], [aria-pressed='true'][class~='aria-pressed:bg-accent-surface'], [aria-selected='true'][class~='aria-selected:bg-active'], [data-state='open'][class~='data-[state=open]:bg-active'], [data-state='on'][class~='data-[state=on]:bg-active'])):hover:not(:disabled):not([aria-disabled='true']) {
-    background-color: var(--control-hover);
+    background-color: var(--control-surface-hover, var(--control-hover));
+  }
+
+  /* Quiet labels brighten on the lifted hover so they keep 4.5:1. */
+  :root:not([data-theme='light']) .bg-panel button:is(.bg-input, .border-control):is(.text-secondary, .text-muted):not([role='combobox']):hover:not(:disabled):not([aria-disabled='true']) {
+    color: var(--text-primary);
   }
 
   :root:not([data-theme='light']) .control-track > :is(button, span > button) {
@@ -515,6 +539,8 @@
     --control-fill: var(--bg-panel-raised);
     --control-track-fill: #323234;
     --control-hover: #404043;
+    --control-button-fill: initial;
+    --control-button-hover: initial;
   }
 
   :root:not([data-theme='light']) .graphite-tabs > div {
@@ -562,6 +588,8 @@
 
   :root:not([data-theme='light']) .control-track {
     --control-fill: var(--control-track-fill);
+    --control-button-fill: initial;
+    --control-button-hover: initial;
     min-height: 28px;
   }
 

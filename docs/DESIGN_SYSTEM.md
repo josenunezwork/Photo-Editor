@@ -59,6 +59,8 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 --control-fill:          var(--bg-panel-raised);
 --control-track-fill:    #323234;
 --control-hover:         #404043;
+--control-button-fill-on-panel:  #404043;
+--control-button-hover-on-panel: #48484a;
 --control-hairline:      rgba(255, 255, 255, 0.06);
 --ruler-ink:             #8b8b90;
 --radius:                8px;
@@ -136,6 +138,8 @@ intentionally darker than the chrome, keeping photographs off white while avoidi
   --control-fill: var(--bg-input);
   --control-track-fill: #e4e4e4;
   --control-hover: #e4e4e4;
+  --control-button-fill-on-panel: #ffffff;
+  --control-button-hover-on-panel: #e4e4e4;
   --control-hairline: #707070;
   --ruler-ink: #5e5e5e;
   --bg-floating: var(--bg-panel-raised);
@@ -180,7 +184,9 @@ figures. Controls use `--radius` (8px); panels and dialogs use `rounded-panel` (
 `rounded-floating` (10px), and primary dialog actions `rounded-full`.
 
 Dark controls are filled and borderless at rest, with at most a 6% inner white hairline. App controls
-use the raised tone; panel controls use the darker inset. Hover lifts the fill, focus retains the accent
+use the raised tone; panel fields use the darker inset, while buttons on a panel lift to
+`--control-button-fill-on-panel` (quiet labels brighten to primary on hover). Buttons on raised
+panels keep the inset (draft-lookbuttons). Hover lifts the fill, focus retains the accent
 ring. Secondary actions use quiet fills. Segmented controls have a filled track and a raised selected
 segment. `prefers-contrast: more` restores the 3:1 `--border-control` outlines, independently of theme
 or accent choice; the existing light theme retains its ordinary outlines. This is a user preference,
@@ -191,6 +197,8 @@ not a claim that ordinary fill steps reach 3:1. Text still requires 4.5:1.
 | Raised field / app | 1.50:1 | 1.30:1 |
 | Inset field / panel | 1.31:1 | 1.30:1 |
 | Inset field / raised panel | 1.61:1 | 1.30:1 |
+| Lifted button / panel | 1.35:1 | 1.30:1 |
+| Lifted button hover / panel | 1.53:1 | 1.30:1 |
 | Raised field / inset card | 1.31:1 | 1.30:1 |
 | Segmented track / app | 1.33:1 | 1.30:1 |
 | Selected segment / app track | 1.40:1 | 1.30:1 |
