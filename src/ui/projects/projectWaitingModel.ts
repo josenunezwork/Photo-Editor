@@ -7,7 +7,7 @@ import type { LibraryProject } from '@/lib/library/types';
 import { PROJECT_RUN_STATUS_COPY } from './projectRunStatusCopy';
 import type { projectCardDocumentSummary } from './browserModel';
 import { PROJECT_CARD_COPY as COPY } from './projectCardCopy';
-import { projectMethodReviewIsLive, projectMethodReviewItemMissing, projectMethodReviewItemState, projectMethodReviewItemUnfinished, projectMethodReviewPaused, projectMethodReviewStopped } from './projectMethodReviewModel';
+import { projectMethodReviewIsLive, projectMethodReviewItemMissing, projectMethodReviewItemState, projectMethodReviewItemUnfinished, projectMethodReviewPaused, projectMethodReviewResumable, projectMethodReviewStopped } from './projectMethodReviewModel';
 import type { OpenProjectMethodsFlow, ProjectMethodReviewSection } from './projectMethodsRequest';
 import { EMPTY_PROJECT_PHOTO_QUERY, type ProjectPhotoQuery } from './projectPhotoQueryModel';
 
@@ -326,7 +326,11 @@ function readWaitingRun(
   const pendingNote = (stopped || paused) && unfinished > 0 ? { leftToProcess: unfinished } : {};
   if (ready) return result({ ...review('ready', COPY.ready(ready)), compactLabel: COPY.cardReady(ready), ...pendingNote });
   if (held) return result({ ...review('ready', COPY.held(held)), ...pendingNote });
-  if (stopped) return result({ ...review('stopped', COPY.stopped(done, targets.length)), ...pendingNote });
+  // Resume lives in Review; the strip's own action stays Review, so the label only says a resume is offered there.
+  if (stopped) {
+    const label = projectMethodReviewResumable(job) ? COPY.stoppedResumable(done, targets.length) : COPY.stopped(done, targets.length);
+    return result({ ...review('stopped', label), ...pendingNote });
+  }
   const checkCount = checkPhotoIds.length + stalePhotoIds.length;
   if (checkCount) return result({ ...review('checks', COPY.checks(checkCount)), ...pendingNote });
   if (paused) return result({ ...review('progress', PROJECT_RUN_STATUS_COPY.paused), ...pendingNote });

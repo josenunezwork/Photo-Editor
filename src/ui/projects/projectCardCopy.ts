@@ -14,6 +14,7 @@ export const PROJECT_CARD_COPY = {
   cardReady: (count: number) => `${count} ready`,
   held: (count: number) => `${count} held`,
   stopped: (done: number, total: number) => `Stopped at ${done} of ${total}`,
+  stoppedResumable: (done: number, total: number) => `Stopped at ${done} of ${total} · can resume`,
   leftToProcess: (count: number) => `${countNoun(count, 'photo')} left to process`,
   checks: (count: number) => `${count} ${count === 1 ? 'needs' : 'need'} a check`,
   reviewBatch: (name: string | undefined, count: number, total: number) => {
