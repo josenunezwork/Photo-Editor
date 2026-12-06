@@ -47,22 +47,37 @@ function idleSlice(callback: (deadline?: IdleDeadline) => void): () => void {
   return () => clearTimeout(id);
 }
 
-function workerRequest<T>(worker: Worker, request: ProjectPhotoPrepRequest | ProjectPhotoObjectPrepRequest, signal: AbortSignal): Promise<T | null> {
+/** `reply` carries whatever the worker posted (including a benign "skipped"); `failed` means the worker itself broke. */
+type WorkerOutcome<T> = { readonly status: 'reply'; readonly data: T | null } | { readonly status: 'failed' } | { readonly status: 'aborted' };
+
+function workerRequest<T>(worker: Worker, request: ProjectPhotoPrepRequest | ProjectPhotoObjectPrepRequest, signal: AbortSignal): Promise<WorkerOutcome<T>> {
   return new Promise(resolve => {
-    const finish = (result: T | null) => {
+    const finish = (result: WorkerOutcome<T>) => {
       worker.onmessage = worker.onerror = worker.onmessageerror = null;
       signal.removeEventListener('abort', onAbort);
       clearTimeout(timeout);
       resolve(result);
     };
-    const onAbort = () => finish(null);
-    const timeout = setTimeout(onAbort, REQUEST_TIMEOUT_MS);
+    const fail = () => finish({ status: 'failed' });
+    const onAbort = () => finish({ status: 'aborted' });
+    // A 64 MP decode plus three products on a busy machine can take many seconds; 30 s only catches a hung worker.
+    const timeout = setTimeout(fail, REQUEST_TIMEOUT_MS);
     signal.addEventListener('abort', onAbort, { once: true });
-    worker.onmessage = (event: MessageEvent<T | null>) => finish(event.data);
-    worker.onerror = event => { event.preventDefault(); finish(null); };
-    worker.onmessageerror = onAbort;
-    try { worker.postMessage(request); } catch { finish(null); }
+    worker.onmessage = (event: MessageEvent<T | null>) => finish({ status: 'reply', data: event.data });
+    worker.onerror = event => { event.preventDefault(); fail(); };
+    worker.onmessageerror = fail;
+    try { worker.postMessage(request); } catch { fail(); }
   });
+}
+
+/** A stale cached worker script posts the old shapes: `null` (could not prepare) or a bare `{ preparation, thumbnail }`. */
+function normalizePrepReply(data: unknown): ProjectPhotoPrepResponse {
+  if (data && typeof data === 'object') {
+    const reply = data as { kind?: unknown; preparation?: unknown };
+    if (reply.kind === 'ok' || reply.kind === 'skipped') return data as ProjectPhotoPrepResponse;
+    if (reply.preparation) return { kind: 'ok', ...(data as Omit<Extract<ProjectPhotoPrepResponse, { kind: 'ok' }>, 'kind'>) };
+  }
+  return { kind: 'skipped', reason: 'unreadable' };
 }
 
 export function startProjectIdlePrep(initial: LibraryProject, options: ProjectIdlePrepOptions): ProjectIdlePrep {
@@ -143,11 +158,12 @@ export function startProjectIdlePrep(initial: LibraryProject, options: ProjectId
         worker ??= options.objectModel?.workerFactory() ?? null;
         workerKind = 'model';
         if (!worker) return;
-        const probability = await workerRequest<PreparedObjectProbability>(worker, { ref, witness: preparation.witness }, signal);
-        if (probability && !signal.aborted) {
-          await writeProjectPhotoPrep(project, ref, { ...preparation, mattes: { ...preparation.mattes, probability } }, signal);
+        const outcome = await workerRequest<PreparedObjectProbability>(worker, { ref, witness: preparation.witness }, signal);
+        if (outcome.status === 'reply' && outcome.data && !signal.aborted) {
+          await writeProjectPhotoPrep(project, ref, { ...preparation, mattes: { ...preparation.mattes, probability: outcome.data } }, signal);
         }
-        if (!probability && !signal.aborted) retireWorker();
+        // A null probability is the model declining this photo; only a broken worker is replaced.
+        if (outcome.status === 'failed' && !signal.aborted) retireWorker();
       } else {
         const viewPhoto = options.viewPhoto?.(ref.id);
         const thumbnailRef = viewPhoto && projectPhotoPrepKey(project.id, viewPhoto) === projectPhotoPrepKey(project.id, ref)
@@ -155,15 +171,20 @@ export function startProjectIdlePrep(initial: LibraryProject, options: ProjectId
         const thumbnail = ref.source.kind === 'handle' && !readCachedProjectThumbnail(thumbnailRef, 320);
         worker ??= options.workerFactory?.() ?? new Worker(new URL('./projectPhotoPrep.worker.ts', import.meta.url), { type: 'module' });
         workerKind = 'photo';
-        const result = await workerRequest<ProjectPhotoPrepResponse>(worker, { ref, thumbnail }, signal);
-        if (result && !signal.aborted) {
+        const outcome = await workerRequest<unknown>(worker, { ref, thumbnail }, signal);
+        const result = outcome.status === 'reply' ? normalizePrepReply(outcome.data) : null;
+        if (result?.kind === 'ok' && !signal.aborted) {
           const saved = await writeProjectPhotoPrep(project, ref, result.preparation, signal);
           if (saved && !signal.aborted) {
             if (result.thumbnail) writeCachedProjectThumbnail(thumbnailRef, result.thumbnail.renderedEdge, result.thumbnail.displayUrl);
             if (result.preparation.objectModelEligible) eligible.add(ref.id);
           }
         }
-        if (!result && !signal.aborted) retireWorker();
+        if (outcome.status === 'failed' && !signal.aborted) retireWorker();
+        if (result?.kind === 'skipped' && result.reason === 'no-access' && ref.source.kind === 'handle' && !signal.aborted) {
+          // The rest of this pass's handle photos would fail the same way (and none may prompt). A refresh retries them.
+          pending = pending.filter(item => item === next || item.kind !== 'photo' || item.ref.source.kind !== 'handle');
+        }
       }
     } finally {
       // A preempted photo remains queued until it is safe to dispatch again.

@@ -21,23 +21,32 @@ export interface ProjectPhotoPrepRequest {
   readonly thumbnail: boolean;
 }
 
-export interface ProjectPhotoPrepResponse {
-  readonly preparation: ProjectPhotoPreparation;
-  readonly thumbnail?: { readonly displayUrl: string; readonly renderedEdge: number } | null;
-}
+export type ProjectPhotoPrepSkipReason = 'no-access' | 'unreadable' | 'too-large' | 'changed';
 
-async function prepare({ ref, thumbnail }: ProjectPhotoPrepRequest): Promise<ProjectPhotoPrepResponse | null> {
-  if (ref.width * ref.height > MAX_IDLE_PHOTO_PIXELS) return null;
+/** `skipped` is a normal answer ("this photo cannot be prepared now"); the scheduler keeps its worker for it. */
+export type ProjectPhotoPrepResponse =
+  | {
+    readonly kind: 'ok';
+    readonly preparation: ProjectPhotoPreparation;
+    readonly thumbnail?: { readonly displayUrl: string; readonly renderedEdge: number } | null;
+  }
+  | { readonly kind: 'skipped'; readonly reason: ProjectPhotoPrepSkipReason };
+
+const skipped = (reason: ProjectPhotoPrepSkipReason): ProjectPhotoPrepResponse => ({ kind: 'skipped', reason });
+
+export async function prepareProjectPhoto({ ref, thumbnail }: ProjectPhotoPrepRequest): Promise<ProjectPhotoPrepResponse> {
+  if (ref.width * ref.height > MAX_IDLE_PHOTO_PIXELS) return skipped('too-large');
   // A handle may be replaced without a Library write. Work from one File snapshot and verify its hash before returning.
   let file: File | undefined;
   if (ref.source.kind === 'handle') {
     const handle = ref.source.handle;
-    if (await handle.queryPermission?.({ mode: 'read' }) !== 'granted') return null;
+    if (await handle.queryPermission?.({ mode: 'read' }) !== 'granted') return skipped('no-access');
     file = await handle.getFile();
   }
   const source = await readProjectMethodSource({ documents: [ref] }, ref.id, { maxPixels: MAX_IDLE_PHOTO_PIXELS, file });
   const witness = await methodSampleWitness(ref.id, source);
-  if (!witness || (file && witness.originalByteDigest !== ref.sourceByteHash)) return null;
+  if (!witness) return skipped('unreadable');
+  if (file && witness.originalByteDigest !== ref.sourceByteHash) return skipped('changed');
 
   const sourceKey = photoMeasurementSourceKey(ref);
   const previewFile = file && /^image\/(jpeg|png|webp)$/u.test(file.type) ? file
@@ -74,14 +83,14 @@ async function prepare({ ref, thumbnail }: ProjectPhotoPrepRequest): Promise<Pro
       classical: { evidence, alpha: pack(alpha), workingAlpha: pack(classical.workingAlpha), hasAlpha: classical.hasAlpha, busy: classical.busy },
     },
   };
-  return { preparation, thumbnail: rendered };
+  return { kind: 'ok', preparation, thumbnail: rendered };
 }
 
 const worker = globalThis as unknown as {
   onmessage: (event: MessageEvent<ProjectPhotoPrepRequest>) => void;
-  postMessage: (result: ProjectPhotoPrepResponse | null) => void;
+  postMessage: (result: ProjectPhotoPrepResponse) => void;
 };
 
 worker.onmessage = ({ data }) => {
-  void prepare(data).then(result => worker.postMessage(result), () => worker.postMessage(null));
+  void prepareProjectPhoto(data).then(result => worker.postMessage(result), () => worker.postMessage(skipped('unreadable')));
 };
