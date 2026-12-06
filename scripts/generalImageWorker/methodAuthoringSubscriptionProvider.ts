@@ -6,17 +6,15 @@
  * A subscription turn is not metered, so it holds the nominal reservation and settles at zero.
  */
 import { Buffer } from 'node:buffer';
-import { isRecord } from '@/lib/guards';
 import { PROJECT_METHOD_AUTHORING_SUBSCRIPTION_RESERVE_MICROS } from '@/lib/automation/generalImage/methodAuthoringProtocol';
 import {
   AGY_CLI_DEFAULT_EXECUTABLE, AGY_CLI_PROFILE, runAgyCliProcess, verifyAgyExecutable,
   type AgyCliEffort, type AgyCliExecutableProfile,
 } from './agyCliProcess';
 import {
-  AGY_ACP_ID_INITIALIZE, AGY_ACP_ID_PROMPT, AGY_ACP_ID_SESSION_NEW, AGY_ACP_ID_SET_EFFORT, AGY_ACP_ID_SET_MODEL,
-  AGY_CLI_DEFAULT_MODEL, agyCliModelUsage, extractAgyJsonText,
-  type AgyAcpExpectedIds, type AgyPromptBlock,
+  AGY_CLI_DEFAULT_MODEL, type AgyPromptBlock,
 } from './agyCliProtocol';
+import { readAgyMethodAuthorAnswer } from './agyAcpAnswer';
 import { compactCodexOutputSchema } from './codexCliOutputSchema';
 import {
   CODEX_CLI_DEFAULT_EXECUTABLE, CODEX_CLI_DEFAULT_SERVICE_TIER, CODEX_CLI_PROFILE, runCodexCliProcess, verifyCodexExecutable,
@@ -45,57 +43,7 @@ function parseAnswer(text: string | null): unknown {
   try { return JSON.parse(text) as unknown; } catch { return null; }
 }
 
-/**
- * Reads one closed ACP transcript. It returns the answer text only when the turn ran to `end_turn` without a tool
- * call, a permission request, a protocol error or an unexpected reply; anything else is not a proposal.
- */
-export function readAgyMethodAuthorAnswer(stdout: Uint8Array, expectedIds?: AgyAcpExpectedIds): { readonly text: string | null; readonly usage?: MethodAuthorUsage } {
-  const ids = expectedIds ?? { initializeId: AGY_ACP_ID_INITIALIZE, sessionNewId: AGY_ACP_ID_SESSION_NEW, setModelId: AGY_ACP_ID_SET_MODEL, setEffortId: AGY_ACP_ID_SET_EFFORT, promptId: AGY_ACP_ID_PROMPT };
-  const required = [ids.initializeId, ids.sessionNewId, ids.setModelId, ids.promptId];
-  const allowed = new Set<number>(ids.setEffortId === undefined || ids.setEffortId === null ? required : [...required, ids.setEffortId]);
-  const replies = new Set<number>();
-  const parts: string[] = [];
-  let session = null as string | null;
-  let usage = undefined as MethodAuthorUsage | undefined;
-  const refused = { text: null };
-  let transcript: string;
-  try { transcript = new TextDecoder('utf-8', { fatal: true }).decode(stdout); } catch { return refused; }
-  for (const line of transcript.split(/\r?\n/)) {
-    if (!line.trim()) continue;
-    let frame: unknown;
-    try { frame = JSON.parse(line); } catch { return refused; }
-    if (!isRecord(frame) || frame.jsonrpc !== '2.0' || frame.error !== undefined || replies.has(ids.promptId)) return refused;
-    if (frame.method === 'session/update') {
-      const update = isRecord(frame.params) && isRecord(frame.params.update) ? frame.params.update : null;
-      const sessionId = isRecord(frame.params) ? frame.params.sessionId : undefined;
-      if (!update || typeof update.sessionUpdate !== 'string' || update.sessionUpdate.startsWith('tool_')
-        || (session !== null && typeof sessionId === 'string' && sessionId !== session)) return refused;
-      if (update.sessionUpdate === 'agent_message_chunk') {
-        if (!isRecord(update.content) || update.content.type !== 'text' || typeof update.content.text !== 'string') return refused;
-        parts.push(update.content.text);
-      }
-      continue;
-    }
-    // Any other server-to-client method, a permission request included, is an attempt to do more than answer.
-    if (frame.method !== undefined || typeof frame.id !== 'number' || !allowed.has(frame.id) || replies.has(frame.id) || !isRecord(frame.result)) return refused;
-    if (frame.id === ids.sessionNewId) {
-      if (typeof frame.result.sessionId !== 'string' || !frame.result.sessionId) return refused;
-      session = frame.result.sessionId;
-    }
-    if (frame.id === ids.promptId) {
-      if (frame.result.stopReason !== 'end_turn') return refused;
-      const reported = agyCliModelUsage(frame.result.usage);
-      if (reported) {
-        usage = { inputTokens: reported.inputTokens, outputTokens: reported.outputTokens,
-          ...(reported.cachedInputTokens === undefined ? {} : { cachedInputTokens: reported.cachedInputTokens }),
-          ...(reported.cacheWriteTokens === undefined ? {} : { cacheWriteTokens: reported.cacheWriteTokens }) };
-      }
-    }
-    replies.add(frame.id);
-  }
-  if (session === null || !required.every(id => replies.has(id))) return refused;
-  return { text: extractAgyJsonText(parts.join('')), ...(usage ? { usage } : {}) };
-}
+export { readAgyMethodAuthorAnswer } from './agyAcpAnswer';
 
 /** Antigravity CLI subscription adapter (`Google via Antigravity`). */
 export function createAgyCliMethodAuthor(options: {

@@ -25,7 +25,6 @@ import {
 } from './agyCliProcess';
 import {
   AGY_CLI_DEFAULT_MODEL,
-  extractAgyJsonText,
   type AgyPromptBlock,
 } from './agyCliProtocol';
 import {
@@ -40,6 +39,7 @@ import {
   type CodexCliServiceTier,
 } from './codexCliProcess';
 import { CODEX_CLI_DEFAULT_MODEL } from './codexCliProtocol';
+import { readAgyAcpAnswer } from './agyAcpAnswer';
 import { boundedGeminiJson } from './geminiProviderRouting';
 import {
   latestOpenAIModelAlias,
@@ -462,8 +462,8 @@ export function createAgyCliCapabilityAuthor(options: {
         );
       }
       let proposal: unknown = null;
-      const rawText = Buffer.from(result.stdout).toString('utf8');
-      const extracted = extractAgyJsonText(rawText);
+      // A permission denial or any non-answer turn reads as no proposal.
+      const extracted = result.receipt.permissionDenials > 0 ? null : readAgyAcpAnswer(result.stdout, result.expectedIds).text;
       if (extracted && extracted.length <= 65_536) {
         try { proposal = JSON.parse(extracted); } catch { /* Invalid JSON settles at $0 and returns proposal-rejected. */ }
       }

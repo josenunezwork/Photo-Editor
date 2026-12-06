@@ -320,7 +320,7 @@ export function admitAgyStream(
         malformedEvents += 1;
         return refuse('stream-invalid');
       }
-      if (sessionId !== null && typeof params.sessionId === 'string' && params.sessionId !== sessionId) {
+      if (sessionId === null || params.sessionId !== sessionId) {
         return refuse('stream-invalid');
       }
       const kind = update.sessionUpdate;
