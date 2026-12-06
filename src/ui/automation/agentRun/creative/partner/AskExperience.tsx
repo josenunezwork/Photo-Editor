@@ -14,7 +14,7 @@ import { assignmentInputContextsMatchV1 } from '@/automationRuntime/creativePart
 import { assignmentSourcesMatchV1 } from '@/automationRuntime/creativePartner/assignmentInterruption';
 import type { CreativeAssignmentInputContextV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { askCanvasStatusStopVisibleV1 } from './AskCanvasStatus';
-import { AskStartingPoints, type AskBackgroundStarterRenderOptions, type AskStarterTileRoom } from './AskStartingPoints';
+import { AskStarterTileFace, AskStartingPoints, ASK_STARTER_CHIP_CLASS, ASK_STARTER_TILE_CLASS, type AskBackgroundStarterRenderOptions, type AskStarterTileRoom } from './AskStartingPoints';
 import { AskComposer } from './AskComposer';
 import { AskAreaComposerBar, AskAreaComposerTools } from './area/AskAreaComposerBar';
 import {
@@ -509,12 +509,7 @@ export function AskExperience(props: AskExperienceProps) {
     onClick={() => chooseStarter(starter)}>{starter.label}</button>;
   const starterTileButton = (starter: AskStarter, room: AskStarterTileRoom) => {
     if (starterThumbnails?.looks[starter.text] === null) return null;
-    const lookUrl = starterThumbnails?.looks[starter.text] ?? null;
-    const plainUrl = starterThumbnails?.plainUrl ?? null;
-    const imageUrl = lookUrl ?? plainUrl;
-    const frameHeight = `h-[68px] ${ASK_SHORT_CHROME.starterMoodThumb}`;
-    return <button type="button" key={starter.id}
-      className="focus-ring ask-focus-ring group flex min-w-0 flex-col items-stretch rounded border border-border bg-panel p-0 text-left transition-colors duration-150 hover:border-ask focus:border-ask focus:bg-ask-muted hover:bg-ask-muted"
+    return <button type="button" key={starter.id} className={ASK_STARTER_TILE_CLASS}
       data-ask-starter={onDeviceStarterIds.has(starter.id) ? 'on-device' : 'engine'}
       data-ask-starter-tile={room}
       onPointerEnter={event => { if (event.pointerType !== 'touch') hoverStarter(starter); }}
@@ -522,38 +517,21 @@ export function AskExperience(props: AskExperienceProps) {
       onFocus={() => hoverStarter(starter)}
       onBlur={leaveStarter}
       onClick={() => chooseStarter(starter)}>
-      <span aria-hidden="true"
-        data-ask-starter-thumb={lookUrl ? 'ready' : plainUrl ? 'placeholder' : 'empty'}
-        className={`relative w-full overflow-hidden rounded-t ${lookUrl ? 'bg-canvas' : 'bg-panel-raised animate-pulse'} ${frameHeight}`}>
-        {imageUrl ? <img src={imageUrl} alt="" decoding="async"
-          className={`h-full w-full object-cover ${lookUrl ? 'opacity-100' : 'opacity-65'}`} /> : null}
-        {lookUrl ? <span data-ask-starter-split="true" className="absolute inset-y-0 left-1/2 w-px bg-graph-neutral" /> : null}
-      </span>
-      <span className="flex w-full flex-1 items-center justify-center whitespace-normal px-0.5 py-0.5 text-center text-[11px] leading-3.5 tracking-tight text-primary">{starter.label}</span>
+      <AskStarterTileFace label={starter.label} lookUrl={starterThumbnails?.looks[starter.text] ?? null} />
     </button>;
   };
-  const backgroundStarterButton = (starter: AskStarter, { ariaDisabled, describedBy, onExplainChange }: AskBackgroundStarterRenderOptions) => {
-    const lookUrl = ariaDisabled ? null : starterThumbnails?.looks[starter.text] ?? null;
-    const frameHeight = `h-[68px] ${ASK_SHORT_CHROME.starterMoodThumb}`;
-    return <button type="button" key={starter.id}
+  const backgroundStarterButton = (starter: AskStarter, { ariaDisabled, describedBy, onExplainChange }: AskBackgroundStarterRenderOptions) =>
+    <button type="button" key={starter.id}
       aria-disabled={ariaDisabled || undefined}
       aria-describedby={describedBy}
-      className={`focus-ring ask-focus-ring group flex min-w-0 flex-col items-stretch justify-center rounded border border-border bg-panel p-0 text-left transition-colors duration-150 ${ariaDisabled ? 'aria-disabled:cursor-not-allowed aria-disabled:opacity-50' : 'hover:border-ask focus:border-ask focus:bg-ask-muted hover:bg-ask-muted'}`}
+      className={ASK_STARTER_CHIP_CLASS}
       data-ask-starter="on-device"
       data-ask-starter-tile="background"
       onPointerEnter={() => { if (ariaDisabled) onExplainChange(true); }}
       onPointerLeave={() => { if (ariaDisabled) onExplainChange(false); }}
       onFocus={() => { if (ariaDisabled) onExplainChange(true); }}
       onBlur={() => { if (ariaDisabled) onExplainChange(false); }}
-      onClick={() => { if (!ariaDisabled) chooseStarter(starter); }}>
-      {lookUrl ? <span aria-hidden="true" data-ask-starter-thumb="ready"
-        className={`relative w-full overflow-hidden rounded-t bg-canvas ${frameHeight}`}>
-        <img src={lookUrl} alt="" decoding="async" className="h-full w-full object-cover opacity-100" />
-        <span data-ask-starter-split="true" className="absolute inset-y-0 left-1/2 w-px bg-graph-neutral" />
-      </span> : null}
-      <span className="flex min-h-8 w-full flex-1 items-center justify-center whitespace-normal px-1 py-1 text-center text-[11px] leading-3.5 tracking-tight text-primary">{starter.label}</span>
-    </button>;
-  };
+      onClick={() => { if (!ariaDisabled) chooseStarter(starter); }}>{starter.label}</button>;
   const replacementNotice = draftReplacement?.announcement ?? null;
   // The label flips on the exact frame itself: the same draft, displayed at exact quality.
   const settled = progressive !== null && view.displayedFrame?.quality === 'exact'
@@ -1193,7 +1171,7 @@ export function AskExperience(props: AskExperienceProps) {
         {!taskWorkspaceActive && simplifiedEmpty && photoPreviewUrl && presentation !== 'column' ? <img data-ask-photo-preview="true" src={photoPreviewUrl} alt={sourceLabel ? ASK_COPY.photoPreviewAlt(sourceLabel) : ASK_COPY.photoPreviewAlt(ASK_COPY.source)} className="mx-auto mb-3 max-h-56 w-auto max-w-full rounded border border-border object-contain" /> : null}
         {hasTools && engineReply && onSendToEngine && !retouchReply ? <div className="mb-2 grid gap-2" data-ask-help="engine"><p className="text-[12px] leading-5 text-primary">{ASK_COPY.engineReply}</p><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onOpenEngine?.(engineWords)}>{ASK_COPY.openInEngine}</button></div> : null}
         {!setReviewOpen && !taskWorkspaceActive && hasOpenPhoto && simplifiedEmpty && !hasRequests && draft.text.length === 0 && !showHelp ? <AskStartingPoints area={areaStarters}
-          ranked={starterThumbnails?.ranked} onMoreMoodsOpenChange={photo?.onMoreMoodsOpenChange}
+          ranked={starterThumbnails?.ranked} looks={starterThumbnails?.looks} onMoreMoodsOpenChange={photo?.onMoreMoodsOpenChange}
           subjectBackground={props.subjectBackgroundEligible} subjectStatus={starterThumbnails?.subjectStatus}
           engineStarters={engineStarters} engineEstimate={slots?.engineEstimate}
           measuredEnhance={photo?.measuredEnhance} renderStarter={starterButton} renderTileStarter={starterTileButton}
@@ -1278,7 +1256,7 @@ export function AskExperience(props: AskExperienceProps) {
         inputRef.current?.focus({ preventScroll: true });
       }}>{ASK_COPY.useCurrentDraft}</button> : null}
       {!setReviewOpen && hasOpenPhoto && simplifiedEmpty && hasRequests && draft.text.length === 0 && !showHelp ? <div className="max-h-[40vh] overflow-y-auto overscroll-contain border-t border-border px-3 pt-3">
-        <AskStartingPoints area={areaStarters} introduced={false} ranked={starterThumbnails?.ranked}
+        <AskStartingPoints area={areaStarters} introduced={false} ranked={starterThumbnails?.ranked} looks={starterThumbnails?.looks}
           onMoreMoodsOpenChange={photo?.onMoreMoodsOpenChange} subjectBackground={props.subjectBackgroundEligible}
           subjectStatus={starterThumbnails?.subjectStatus}
           engineStarters={engineStarters} engineEstimate={slots?.engineEstimate} measuredEnhance={photo?.measuredEnhance} renderStarter={starterButton} renderTileStarter={starterTileButton}
