@@ -8,6 +8,7 @@ import { ProjectMethodSampleCard } from './ProjectMethodProof';
 import type { ProjectSampleTrial } from './projectMethodFlow';
 import { PROJECT_METHODS_COPY as COPY, projectMethodReasonText, projectMethodSampleCheckText } from './projectMethodsCopy';
 import { PROJECT_METHOD_INSPECTOR_COPY as INSPECT } from './projectMethodInspectorCopy';
+import { GHOST_TOGGLE, TINTED } from './projectMethodsStyles';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
@@ -399,4 +400,13 @@ it('preserves the mark-overlap reason when rendering a one-click Remove Logo and
   fireEvent.click(screen.getByRole('button', { name: COPY.fixSampleRemoveLogo }));
   expect(retry).toHaveBeenCalledOnce();
   expect(screen.getByRole('button', { name: COPY.replace })).toBeTruthy();
+});
+
+it('gives a passed sample a tinted Accept and a ghost Reject, never a second filled primary', async () => {
+  const { trial } = await passedSample();
+  renderSample({ refId: 'Shoe', witness: trial.sample, trial, reason: null });
+  const accept = screen.getByRole('button', { name: COPY.accept });
+  expect(accept.className).toContain(TINTED);
+  expect(accept.classList.contains('bg-action')).toBe(false);
+  expect(screen.getByRole('button', { name: COPY.reject }).className).toBe(GHOST_TOGGLE);
 });

@@ -11,7 +11,7 @@ import { projectMethodWaiting } from '@/ui/projects/projectWaitingModel';
 import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
-import { BUTTON, PRIMARY } from './projectMethodsStyles';
+import { CARD_KEEP, FOCUS_CARD, GHOST_TOGGLE, PRIMARY } from './projectMethodsStyles';
 import { REVIEW_GHOST } from './ProjectMethodReviewMoreMenu';
 import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { ProjectMethodKeepOutcome } from '@/lib/automation/project/jobs/projectMethodKeep';
@@ -682,7 +682,7 @@ it('keeps and undoes only the clicked card, and updates the pinned counts', asyn
   expect(footer.getByText(COPY.keptCount(0, 2))).toBeTruthy();
   const ready = await screen.findByRole('region', { name: COPY.readySection(1) });
   expect(within(ready).queryByText(COPY.undone)).toBeNull();
-  expect((await undone.findByRole('button', { name: COPY.keep })).className).toBe(BUTTON);
+  expect((await undone.findByRole('button', { name: COPY.keep })).className).toBe(CARD_KEEP);
   fireEvent.click(await footer.findByRole('button', { name: COPY.keepPassing(1) }));
   expect(keep.mock.calls[1]!.slice(1)).toEqual([[0], expect.objectContaining({ ...ports, onStorageRefusal: expect.any(Function) }),
     expect.any(Function), 'ready-only', expect.any(AbortSignal), expect.any(Function)]);
@@ -883,6 +883,17 @@ it('gives the screen to the photos: one header row and one footer row with a sin
   expect(document.getElementById(keepAll.getAttribute('aria-describedby')!)?.textContent).toBe(REVIEW_COPY.notYetSeen(3));
   expect(await reviewMoreItem(COPY.changeSettings)).toBeTruthy();
   expect(screen.getByRole('menuitem', { name: REVIEW_COPY.showUnseen })).toBeTruthy();
+  // Cards: Keep is tinted and turns Primary only on the keyboard-focused card; Hold is a ghost.
+  const readyRegion = screen.getByRole('region', { name: COPY.readySection(3) });
+  const cardKeeps = within(readyRegion).getAllByRole('button', { name: COPY.keep });
+  expect(cardKeeps).toHaveLength(3);
+  for (const button of cardKeeps) {
+    expect(button.className).toBe(CARD_KEEP);
+    expect(button.classList.contains('bg-action')).toBe(false);
+    expect(button.closest('li')!.className).toContain(FOCUS_CARD);
+  }
+  for (const hold of within(readyRegion).getAllByRole('button', { name: REVIEW_COPY.hold })) expect(hold.className).toBe(GHOST_TOGGLE);
+  expect(readyRegion.querySelectorAll('.bg-action')).toHaveLength(0);
 });
 
 it('includes individually kept photos in the settled total after keeping the rest in bulk', async () => {
