@@ -1,4 +1,4 @@
-# ADR draft — A wall-clock speed bench drives the real app headlessly, outside every gate
+# ADR 0207 — A wall-clock speed bench drives the real app headlessly, outside every gate
 
 - Status: accepted (lane speedbench)
 - Relates to: [ADR 0162](0162-experience-tied-bundle-guards.md) (start-up timing definitions, throttling profile)

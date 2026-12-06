@@ -212,3 +212,5 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0203 | [Draft ADR: a Look run whose tab closed continues in the next tab](0203-draft-adr-a-look-run-whose-tab-closed-continues-in-the-next.md) |
 | 0204 | [A person's fix is a recorded resolution that every later screen reads](0204-a-person-s-fix-is-a-recorded-resolution-that-every-later.md) |
 | 0205 | [Local receipts of project exports in Recents](0205-local-receipts-of-project-exports-in-recents.md) |
+| 0206 | [Draft ADR: eslint-disable directives are mechanically protected](0206-draft-adr-eslint-disable-directives-are-mechanically.md) |
+| 0207 | [A wall-clock speed bench drives the real app headlessly, outside every gate](0207-a-wall-clock-speed-bench-drives-the-real-app-headlessly.md) |

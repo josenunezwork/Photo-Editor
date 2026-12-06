@@ -1,4 +1,4 @@
-# Draft ADR: eslint-disable directives are mechanically protected
+# ADR 0206 — Draft ADR: eslint-disable directives are mechanically protected
 
 Status: draft. Decision: the `comments:check` gate gains rule 7 and rule 8.
 

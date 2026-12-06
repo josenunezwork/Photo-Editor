@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "e420db6eaf48a3843b337b885d7cf71687295cc5",
-  "editorRevision": "e420db6eaf48a3843b337b885d7cf71687295cc5",
+  "qualifiedBase": "2bdf754519e087118cb6bdc1826cb362bf167d75",
+  "editorRevision": "2bdf754519e087118cb6bdc1826cb362bf167d75",
   "files": [
     {
       "path": "index.html",
@@ -706,8 +706,8 @@
     },
     {
       "path": "scripts/check-comment-conventions.ts",
-      "sha256": "aa4397fbc8a28466283c7f30140e1ea0bc18bcf08027425b06a7493734fa4730",
-      "bytes": 18185
+      "sha256": "61d45655e0a2eb5f68388a4c626fd2a89c39ad20ce9406f482e7537b1d17ae7e",
+      "bytes": 24268
     },
     {
       "path": "scripts/check-docs-indexes.ts",
