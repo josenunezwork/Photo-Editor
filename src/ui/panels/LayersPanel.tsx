@@ -1084,7 +1084,15 @@ export function LayersPanel() {
       const panelStyle = getComputedStyle(panel);
       const tail = viewport.hasAttribute('data-pro-dock-scroll')
         ? footer.getBoundingClientRect().height + (parseFloat(panelStyle.rowGap) || 0) + (parseFloat(panelStyle.paddingBottom) || 0)
-        : panel.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom;
+        // The Essentials panel fills its viewport, so its own bottom edge includes slack that is not chrome:
+        // count what follows the list (the footer, the status line, any review) plus its gaps and padding.
+        : (() => {
+          let following = parseFloat(panelStyle.paddingBottom) || 0;
+          for (let node = box.nextElementSibling; node; node = node.nextElementSibling) {
+            following += node.getBoundingClientRect().height + (parseFloat(panelStyle.rowGap) || 0);
+          }
+          return following;
+        })();
       const available = viewport.clientHeight - (box.getBoundingClientRect().top - viewport.getBoundingClientRect().top + viewport.scrollTop)
         - tail - 2;
       const rowHeight = row.getBoundingClientRect().height;
@@ -1450,6 +1458,10 @@ export function LayersPanel() {
   const moveSiblingIndex = moveSiblings.findIndex(layer => layer.id === activeLayer?.id);
   const canMoveLayerDown = moveSiblingIndex > 0;
   const canMoveLayerUp = moveSiblingIndex >= 0 && moveSiblingIndex < moveSiblings.length - 1;
+  // Reorder controls appear only where there is somewhere to move; a filter keeps them, refused, so the reason stays readable.
+  const showMoveControls = Boolean(activeLayer) && ((document?.layers.length ?? 0) > 1 || layerFilterActive);
+  const showMoveDown = Boolean(activeLayer) && (canMoveLayerDown || layerFilterActive);
+  const showMoveUp = Boolean(activeLayer) && (canMoveLayerUp || layerFilterActive);
   const moveLayerDownMeta = layerPanelFooterActionMeta('move-down', footerActionContext);
   const moveLayerUpMeta = layerPanelFooterActionMeta('move-up', footerActionContext);
 
@@ -2083,7 +2095,7 @@ export function LayersPanel() {
       <button
         aria-expanded={findToolsShown}
         aria-label={findToolsShown ? LAYER_FIND_TOOLS_COPY.hide : LAYER_FIND_TOOLS_COPY.reveal}
-        className="focus-ring inline-flex h-8 w-8 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+        className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
         data-layer-find-tools={findToolsShown ? 'hide' : 'reveal'}
         onClick={() => { if (findToolsShown) hideFindLayers(); else revealFindLayers(); }}
         ref={findToolsShown ? undefined : filterDisclosureRef}
@@ -2097,20 +2109,21 @@ export function LayersPanel() {
   return (
     <div className="relative flex h-full min-h-0 flex-col gap-1 p-2" data-layer-search-query={layerSearch} data-layer-color-filter={layerColorFilter} data-layer-filter-key={layerFilterKey} ref={panelRef}>
       {/* `shrink-0`: a short panel body scrolls to this strip; the column must not crush it to a rule. */}
-      <div className="relative shrink-0 rounded border border-border bg-panel" data-selected-layer-strip="true">
-        <div className="grid grid-cols-[minmax(0,1fr)_80px] gap-2 pl-2 pr-7 py-1.5">
+      <div className="relative shrink-0" data-selected-layer-strip="true">
+        <div className={clsx('grid items-center gap-2', headerActions ? 'grid-cols-[minmax(0,1fr)_104px]' : 'grid-cols-[minmax(0,1fr)_104px_auto]')}>
           <LayerBlendModeControl document={document} activeLayer={activeLayer}
             selectedLayerIds={selectedLayerIds} filterKey={layerFilterKey} />
           <LayerOpacityControl layerId={activeLayer?.id ?? null} value={opacity} mixed={selectedOpacityMixed}
             label={opacityControlLabel} tooltip={opacityControlTooltip} />
+          {headerActions ? null : findButton}
         </div>
 
         <LayerBlendModeExplanation layer={activeLayer} />
         <LayerOpacityRecovery />
       </div>
 
-      {headerActions ? createPortal(findButton, headerActions) : <div className="shrink-0 self-end">{findButton}</div>}
-      <div className={clsx('absolute inset-x-2 top-[50px] z-20 max-h-[calc(100%-58px)] flex-col gap-1 overflow-y-auto rounded border border-border bg-panel p-2 shadow-xl', !findToolsShown && !layerToolActive ? 'hidden' : 'flex')}
+      {headerActions ? createPortal(findButton, headerActions) : null}
+      <div className={clsx('absolute inset-x-2 top-[44px] z-20 max-h-[calc(100%-52px)] flex-col gap-1 overflow-y-auto rounded border border-border bg-panel p-2 shadow-xl', !findToolsShown && !layerToolActive ? 'hidden' : 'flex')}
         onKeyDown={(event) => { if (event.key === 'Escape' && !layerToolActive) { event.stopPropagation(); hideFindLayers(); } }}
         data-layer-find-surface="true" hidden={!findToolsShown && !layerToolActive}>
       <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
@@ -2275,10 +2288,10 @@ export function LayersPanel() {
       ) : null}
 
       {/* A running tool keeps its disclosure open so its launcher can receive focus when the review closes. */}
-      <details className="shrink-0 rounded border border-border bg-input" data-layer-tools="true" open={layerToolsOpen || layerToolActive}
+      <details className="shrink-0 border-t border-border" data-layer-tools="true" open={layerToolsOpen || layerToolActive}
         onToggle={(event) => { const open = event.currentTarget.open; if (open !== layerToolsOpen && !(layerToolActive && !open)) setLayerToolsOpen(open); }}>
-        <summary className="focus-ring min-h-8 cursor-pointer px-2 py-1.5 text-[12px] text-primary [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:py-3">{LAYER_TOOLS_LABEL}</summary>
-        <div className="grid gap-1.5 border-t border-border p-1.5">
+        <summary className="focus-ring min-h-7 cursor-pointer px-1 py-1 text-[12px] text-secondary hover:text-primary [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:py-3">{LAYER_TOOLS_LABEL}</summary>
+        <div className="grid gap-1.5 pb-1.5">
         <div className="flex min-h-8 items-center justify-end gap-1" data-selected-layer-controls="true">
           <TooltipIconButton
             active={activeLayer?.locked ?? false}
@@ -2496,8 +2509,8 @@ export function LayersPanel() {
 
       <ScrollArea.Root
         className={clsx(
-          'relative min-h-[53px] flex-1 overflow-hidden rounded border bg-input transition-colors duration-150 ease-pro',
-          fileDragActive ? 'border-accent bg-accent-surface' : 'border-border',
+          'relative min-h-10 flex-1 overflow-hidden rounded border transition-colors duration-150 ease-pro',
+          fileDragActive ? 'border-accent bg-accent-surface' : 'border-transparent',
         )}
         onDragLeave={handleFileListDragLeave}
         onDragOver={handleFileListDragOver}
@@ -2696,7 +2709,7 @@ export function LayersPanel() {
         scrolling viewport. PanelDock measures the footer with the chrome above
         the list so every promised row stays clear of its opaque background.
       */}
-      <div className="sticky bottom-0 z-10 flex items-center justify-between rounded border border-border bg-input p-1">
+      <div className={clsx('sticky bottom-0 z-10 mt-auto flex items-center justify-between border-t border-border pt-1', headerActions ? 'bg-panel' : 'bg-app')}>
         <div className="flex items-center gap-1">
           <PanelButton disabled={!document} icon={Plus} label={addLayerMeta.ariaLabel} onClick={addLayer} tooltip={addLayerMeta.tooltip} />
           <DropdownMenu.Root onOpenChange={groupingWorkflow.onMenuOpenChange} open={groupingWorkflow.menuOpen}>
@@ -2758,6 +2771,7 @@ export function LayersPanel() {
           <PanelButton disabled={!activeLayer} icon={Trash2} label={deleteLayerMeta.ariaLabel} onClick={() => activeLayer && requestDeleteLayer(activeLayer)} tooltip={deleteLayerMeta.tooltip} />
         </div>
         <div className="flex items-center gap-1">
+          {showMoveControls ? <>
           {/* The Move Layer dialog's launcher: aria-disabled, not disabled, so its refusal stays a focusable name. */}
           <Tooltip content={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : activeLayer ? LAYER_MOVE_COPY.openTooltip : LAYER_MOVE_COPY.unavailable} side="bottom">
             <IconButton
@@ -2770,8 +2784,9 @@ export function LayersPanel() {
               <MoveVertical aria-hidden="true" className="h-4 w-4" />
             </IconButton>
           </Tooltip>
-          <PanelButton disabled={!canMoveLayerDown || layerFilterActive} icon={ArrowDown} label={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerDownMeta.ariaLabel} onClick={() => moveActiveLayer(-1)} tooltip={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : activeLayer && !canMoveLayerDown ? LAYER_MOVE_COPY.atBottom : moveLayerDownMeta.tooltip} />
-          <PanelButton disabled={!canMoveLayerUp || layerFilterActive} icon={ArrowUp} label={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerUpMeta.ariaLabel} onClick={() => moveActiveLayer(1)} tooltip={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : activeLayer && !canMoveLayerUp ? LAYER_MOVE_COPY.atTop : moveLayerUpMeta.tooltip} />
+          </> : null}
+          {showMoveDown ? <PanelButton disabled={!canMoveLayerDown || layerFilterActive} icon={ArrowDown} label={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerDownMeta.ariaLabel} onClick={() => moveActiveLayer(-1)} tooltip={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : activeLayer && !canMoveLayerDown ? LAYER_MOVE_COPY.atBottom : moveLayerDownMeta.tooltip} /> : null}
+          {showMoveUp ? <PanelButton disabled={!canMoveLayerUp || layerFilterActive} icon={ArrowUp} label={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerUpMeta.ariaLabel} onClick={() => moveActiveLayer(1)} tooltip={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : activeLayer && !canMoveLayerUp ? LAYER_MOVE_COPY.atTop : moveLayerUpMeta.tooltip} /> : null}
         </div>
       </div>
       {groupingWorkflow.presentation && !GroupingDialog ? (
@@ -3043,11 +3058,12 @@ function LayerRow({
             // zero width and hands it to the name, which is the row's actual content.
             //
             // `group` is load-bearing for the rename button below — do not remove it.
-            'group focus-ring relative isolate grid min-h-[53px] grid-cols-[22px_34px_minmax(0,1fr)_auto_auto] items-center gap-2 border-b border-border px-2 py-1.5 text-left ',
+            'group focus-ring relative isolate grid min-h-10 grid-cols-[22px_34px_minmax(0,1fr)_auto_auto] items-center gap-2 px-2 py-0.5 text-left ',
             'transition-colors duration-150 ease-pro hover:bg-hover',
             // Inset washes preserve the name track's width while separating selected rows.
-            active && 'layer-row-active bg-accent-muted text-primary shadow-[inset_3px_0_0_var(--accent)]',
-            selected && !active && 'layer-row-selected bg-active text-primary shadow-[inset_1px_0_0_var(--accent)]',
+            // One selection wash (`bg-accent-surface`) on the active row; the other selected rows sit one step quieter.
+            active && 'layer-row-active bg-accent-surface text-primary before:!bg-accent-surface',
+            selected && !active && 'layer-row-selected bg-active text-primary before:!bg-hover',
             matchedSearch && !selected && 'bg-accent-surface',
             dragging && 'opacity-45',
           )}
@@ -3121,7 +3137,7 @@ function LayerRow({
                 aria-label={targetMeta.ariaLabel}
                 className={clsx(
                   'focus-ring grid h-8 w-8 place-items-center overflow-hidden rounded border checkerboard transition-colors duration-150 ease-pro hover:border-accent',
-                  pixelActive ? 'border-accent shadow-[0_0_0_1px_var(--accent)]' : 'border-border',
+                  pixelActive && layer.hasMask ? 'border-accent' : 'border-border',
                 )}
                 onClick={(event) => {
                   event.stopPropagation();
@@ -3212,7 +3228,7 @@ function LayerRow({
                     aria-label={layer.name}
                     aria-current={active ? 'true' : undefined}
                     className={clsx(
-                      'focus-ring min-h-6 min-w-0 flex-1 rounded px-1 text-left text-[12px] font-medium leading-6 group-hover:pr-7 group-focus-within:pr-7 [@media(pointer:coarse)]:pr-7',
+                      'focus-ring min-h-5 min-w-0 flex-1 rounded px-1 text-left text-[12px] font-medium leading-5 [@media(pointer:coarse)]:min-h-6 [@media(pointer:coarse)]:leading-6 group-hover:pr-7 group-focus-within:pr-7 [@media(pointer:coarse)]:pr-7',
                       matchedSearch ? 'text-accent-hover' : 'text-primary',
                     )}
                     onClick={(event) => {
@@ -3262,7 +3278,7 @@ function LayerRow({
                 `bg-active`); a resting row takes `text-secondary` (6.24 on
                 panel, 5.11 on hover).
               */}
-              <div className={clsx('mt-0.5 -mr-2 truncate pl-1 text-[10px]', !active && !selected && 'text-secondary')}>
+              <div className={clsx('-mr-2 truncate pl-1 text-[11px] leading-[14px]', !active && !selected && 'text-secondary')}>
                 {editTargetLabel ? (
                   <><span className="font-medium">{editTargetLabel}</span><span aria-hidden="true">{' · '}</span></>
                 ) : null}

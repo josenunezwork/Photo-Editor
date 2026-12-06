@@ -26,7 +26,7 @@ const SOURCE = readFileSync(
 
 /** The row template, extracted from the component rather than restated here. */
 function rowGridTemplate(): string {
-  const match = /grid-cols-\[([^\]]+)\]\s+items-center gap-2 border-b border-border px-2/.exec(SOURCE);
+  const match = /grid-cols-\[([^\]]+)\]\s+items-center gap-2 px-2 py-0.5/.exec(SOURCE);
   expect(match, 'the layer row grid template is still findable').not.toBeNull();
   return (match as RegExpExecArray)[1];
 }
@@ -100,15 +100,16 @@ describe('layer row grid template', () => {
 
 /** The footer container's class string, read from the component rather than restated. */
 function footerClassName(): string {
-  const match = /<div className="([^"]*justify-between[^"]*p-1)">/.exec(SOURCE);
+  const match = /<div className=\{clsx\('(sticky bottom-0[^']*justify-between[^']*)', headerActions \? '(bg-panel)' : '(bg-app)'\)\}>/.exec(SOURCE);
   expect(match, 'the layers footer container is still findable').not.toBeNull();
-  return (match as RegExpExecArray)[1];
+  return (match as RegExpExecArray).slice(1).join(' ');
 }
 
 describe('the selected row wash preserves the name width', () => {
   it('paints inside the row without spending grid space on a selection border', () => {
     const styles = readFileSync(new URL('../../index.css', import.meta.url), 'utf8');
-    expect(SOURCE).toContain("active && 'layer-row-active bg-accent-muted text-primary shadow-[inset_3px_0_0_var(--accent)]'");
+    // E2-3: the active row is the one `bg-accent-surface` wash (the graphite ::before paints it), with no marker bar.
+    expect(SOURCE).toContain("active && 'layer-row-active bg-accent-surface text-primary before:!bg-accent-surface'");
     expect(styles).toContain('inset: 2px 4px;');
     expect(styles).toContain('border-radius: var(--radius);');
     expect(styles).toContain('background: var(--accent-surface-strong);');
@@ -147,8 +148,9 @@ describe('the footer stays reachable', () => {
 
   it('paints on an opaque token, so the rows scroll under it and not through it', () => {
     // A translucent footer would let the row it overlays read through it, which is
-    // worse than the fold it replaces. `bg-input` is a flat colour, not a wash.
-    expect(footerClassName()).toContain('bg-input');
+    // worse than the fold it replaces. `bg-panel` (Pro) and `bg-app` (Essentials) are flat colours, not a wash.
+    expect(footerClassName()).toContain('bg-panel');
+    expect(footerClassName()).toContain('bg-app');
   });
 });
 
@@ -186,7 +188,7 @@ describe('the rename affordance does not spend name width', () => {
   });
 
   it('keeps the row a hover group, which the reveal depends on', () => {
-    expect(SOURCE).toContain("'group focus-ring relative isolate grid min-h-[53px]");
+    expect(SOURCE).toContain("'group focus-ring relative isolate grid min-h-10");
   });
 
   it('leaves the group expand/collapse chevron always visible', () => {
