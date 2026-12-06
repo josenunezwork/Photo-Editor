@@ -80,6 +80,7 @@ beforeEach(() => {
   ports.checkRekeepSource.mockReset().mockResolvedValue(null);
   ports.rekeepCardState.mockReset().mockReturnValue(null);
   keep.mockReset();
+  keep.mockImplementation(async (_jobId: string, ordinals: readonly number[]) => ordinals.map(() => 'kept'));
 });
 afterEach(() => {
   cleanup();
