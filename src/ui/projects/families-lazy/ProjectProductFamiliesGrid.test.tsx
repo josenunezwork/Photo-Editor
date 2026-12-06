@@ -3,6 +3,7 @@ import { Profiler } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { shortenName } from '@/lib/shell/copyFormat';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { useLibraryStore } from '@/state/libraryStore';
 import { PROJECT_GRID_COPY } from '@/ui/projects/projectGridCopy';
@@ -144,8 +145,8 @@ it('renders product rows and Not grouped as a read-only view, flags inconsistent
 
   expect(doorRow.getAttribute('data-product-family-framed-differently')).toBe('true');
   expect(lockerRow.getAttribute('data-product-family-framed-differently')).toBeNull();
-  expect(within(notGroupedRow).getByText('67-band-room-installation.jpg')).toBeTruthy();
-  expect(within(notGroupedRow).getByText('99-lone-custom-item.jpg')).toBeTruthy();
+  expect(within(notGroupedRow).getByText(shortenName('67-band-room-installation.jpg', 22))).toBeTruthy();
+  expect(within(notGroupedRow).getByText(shortenName('99-lone-custom-item.jpg', 22))).toBeTruthy();
 
   // Make These Consistent… appears on the 3-photo family and is omitted on the 2-photo family.
   expect(within(lockerRow).queryByRole('button', { name: COPY.makeFamilyConsistentLabel('Models 61362 – 62362') })).toBeNull();
@@ -661,7 +662,8 @@ it('shows per-photo look state pills, compact dimensions, and middle-truncated t
   expect(document.querySelector('[data-project-doc-meta="k1"]')?.textContent).toBe('1000 × 1000 px');
   expect(document.querySelector('[data-project-doc-meta="c1"]')?.textContent).toBe('525 × 639 px');
   const titleButton = document.querySelector<HTMLButtonElement>('[data-project-doc-title="k1"]')!;
-  expect(titleButton.textContent).toBe(kept.title);
+  expect(titleButton.textContent).toBe(shortenName(kept.title, 22));
+  expect(titleButton.textContent).toContain('…');
   expect(titleButton.textContent).toContain('_f2');
   expect(titleButton.getAttribute('title')).toContain(kept.title);
 });

@@ -3,7 +3,7 @@ import * as Popover from '@radix-ui/react-popover';
 import { MoreHorizontal } from 'lucide-react';
 import type { ProjectPhotoResolvedLookState } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import type { LibraryDocumentRef } from '@/lib/library/types';
-import { countNoun } from '@/lib/shell/copyFormat';
+import { countNoun, shortenName } from '@/lib/shell/copyFormat';
 import { documentFlag, documentRating } from './browserModel';
 import { documentSourceBadge, flagBadge, ratingLabel, shouldShowSourceBadge } from './detailModel';
 import { ProjectGridThumbnail } from './ProjectGridThumbnail';
@@ -62,16 +62,29 @@ export interface ProjectGridTileProps {
   details: ReactNode;
 }
 
-const LOOK_STATE_PILL_CLASS: Record<Exclude<ProjectPhotoResolvedLookState, 'none'>, string> = {
-  'needs-check': 'border-warn-border bg-warn-surface text-primary',
-  ready: 'border-accent bg-accent-surface text-primary',
-  kept: 'border-border bg-panel-raised text-secondary',
+/** The state dot beside the caption's second line: yellow needs a check, blue is ready, grey is kept or fixed. */
+export const LOOK_STATE_DOT_CLASS: Record<Exclude<ProjectPhotoResolvedLookState, 'none'>, string> = {
+  'needs-check': 'bg-warn',
+  ready: 'bg-accent',
+  kept: 'bg-muted',
   // Neutral on purpose: a fix is a recorded resolution, not a Keep, so it must not look like a kept or ready result.
-  fixed: 'border-border bg-panel text-primary',
+  fixed: 'bg-secondary',
 };
 
-export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, tabIndex, onRename, children }: {
+/** Longest caption name shown whole; longer names keep their start and end, where sibling names differ. */
+const CAPTION_NAME_MAX = 22;
+
+/** A state as a dot and a word on the caption, so nothing sits over the photo. */
+export function ProjectGridLookState({ state }: { state: Exclude<ProjectPhotoResolvedLookState, 'none'> }) {
+  return <span className="inline-flex shrink-0 items-center gap-1 text-secondary" data-project-look-state={state}>
+    <span aria-hidden="true" className={'h-1.5 w-1.5 rounded-full ' + LOOK_STATE_DOT_CLASS[state]} />
+    {PROJECT_GRID_COPY.lookStates[state]}
+  </span>;
+}
+
+export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, lookState = 'none', tabIndex, onRename, children }: {
   photo: LibraryDocumentRef;
+  lookState?: ProjectPhotoResolvedLookState;
   hideVersion: boolean;
   showProductSlot: boolean;
   tabIndex?: number;
@@ -90,14 +103,15 @@ export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, tab
         data-project-doc-title={photo.id} tabIndex={tabIndex} title={identity} type="button" onDoubleClick={onRename}
         onClick={event => { if (event.detail === 0) onRename?.(); }}
         onKeyDown={event => { if (event.key === 'F2' && onRename) { event.preventDefault(); onRename(); } }}>
-        {productLabel ? <span data-project-doc-sku={photo.id}>{productLabel}</span> : photo.title}
+        {productLabel ? <span data-project-doc-sku={photo.id}>{shortenName(productLabel, CAPTION_NAME_MAX)}</span> : shortenName(photo.title, CAPTION_NAME_MAX)}
       </button>
       <span aria-hidden="true"
         className="pointer-events-none absolute inset-x-0 bottom-full z-10 hidden break-words rounded border border-border bg-panel-raised px-2 py-1 text-[11px] text-primary shadow-lg peer-focus-visible:block">
         {identity}
       </span>
-      <div className="flex min-w-0 items-center gap-1.5 text-[10px] leading-3 text-muted">
-        {productLabel ? <span className="min-w-0 flex-1 truncate text-secondary">{photo.title}</span> : null}
+      <div className="flex h-3 min-w-0 flex-wrap items-center gap-x-1.5 overflow-hidden text-[11px] leading-3 text-muted">
+        {lookState !== 'none' ? <ProjectGridLookState state={lookState} /> : null}
+        {productLabel ? <span className="min-w-0 flex-1 truncate text-secondary">{shortenName(photo.title, CAPTION_NAME_MAX)}</span> : null}
         {cardMeta ? <span className="numeric min-w-0 truncate" data-project-doc-meta={photo.id}>{cardMeta}</span> : null}
       </div>
     </div>
@@ -122,18 +136,15 @@ function ProjectGridTileView({
     <ProjectPhotoContextMenu disabled={working} onRename={() => call(actions => actions.renameFromMenu(ref))}>
     <div
       className={
-        'group relative flex min-w-0 flex-col rounded border bg-panel transition-[border-color,box-shadow] duration-150 ease-pro hover:shadow-md '
-        + (selected ? 'border-accent ring-1 ring-accent ' : '')
-        + (searchHit
-          ? 'border-accent ring-1 ring-accent'
-          : selected ? '' : 'border-border hover:border-strong')
+        'group relative flex min-w-0 flex-col rounded-lg border border-transparent transition-[background-color,box-shadow] duration-150 ease-pro hover:bg-panel-raised '
+        + (selected || searchHit ? 'ring-2 ring-accent' : '')
       }
       data-doc-search-hit={searchHit ? 'true' : undefined}
       data-project-doc-tile={ref.id}
       data-project-doc-rating={(rating ?? 0).toString()}
       data-project-doc-flag={flag ?? 'none'}
     >
-      <div className={'relative w-full overflow-hidden rounded-t border-b border-border bg-inset ' + (square ? '' : 'p-1')} style={{ height: square ? undefined : thumbnailHeight, aspectRatio: square ? '1 / 1' : undefined }}>
+      <div className={'relative w-full overflow-hidden rounded-lg bg-inset ' + (square ? '' : 'p-1')} style={{ height: square ? undefined : thumbnailHeight, aspectRatio: square ? '1 / 1' : undefined }}>
         <button aria-label={PROJECT_GRID_COPY.select(ref.title)} aria-pressed={selected}
           className={'focus-ring focus-ring-overlay absolute h-full w-full ' + (square ? 'inset-0' : 'inset-0 p-1')} type="button" data-project-photo-target={ref.id}
           tabIndex={tabStop ? 0 : -1} aria-disabled={working || undefined}
@@ -159,16 +170,8 @@ function ProjectGridTileView({
             {ref.source.kind === 'placeholder' && ref.source.reason === 'remote-pending' ? PROJECT_SOURCE_RECOVERY_COPY.cloudBadge : documentSourceBadge(ref)}
           </span>
         ) : null}
-        {showEditedBadge || lookState !== 'none' ? (
+        {showEditedBadge ? (
           <div className="pointer-events-none absolute bottom-1.5 right-1.5 flex items-center gap-1">
-            {lookState !== 'none' ? (
-              <span
-                className={'rounded-full border px-1.5 py-0.5 text-[9px] shadow-sm font-medium ' + LOOK_STATE_PILL_CLASS[lookState]}
-                data-project-look-state={lookState}
-              >
-                {PROJECT_GRID_COPY.lookStates[lookState]}
-              </span>
-            ) : null}
             {showEditedBadge ? (
               <span
                 className="rounded-full border border-border bg-panel-raised px-1.5 py-0.5 text-[9px] shadow-sm font-medium text-secondary"
@@ -215,7 +218,7 @@ function ProjectGridTileView({
           the full reason stays in the tooltip. */}
       {triageReason !== undefined ? <p data-project-triage-reason={ref.id} title={triageReason}
         className="line-clamp-2 h-10 overflow-hidden px-1.5 py-1 text-[11px] leading-4 text-secondary">{triageReason}</p> : null}
-      <ProjectGridTileFooter photo={ref} hideVersion={lookState === 'kept'} showProductSlot={showProductSlot}
+      <ProjectGridTileFooter photo={ref} hideVersion={lookState === 'kept'} showProductSlot={showProductSlot} lookState={lookState}
         tabIndex={accessoryTabIndex} onRename={working ? undefined : () => call(actions => actions.rename(ref))}>
         <Popover.Root open={detailsOpen} onOpenChange={open => call(actions => actions.detailsChange(ref, open))}>
           <Popover.Trigger asChild><button aria-label={PROJECT_GRID_COPY.details(ref.title)} tabIndex={accessoryTabIndex} type="button"
