@@ -3,7 +3,6 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { chromium } from '@playwright/test';
-import { headlessLaunchOptions } from './headlessBrowser/launchOptions.mjs';
 
 /** Number of cold browser loads per timing run (ADR 0162). */
 export const STARTUP_TIMING_RUNS = 5;
@@ -246,7 +245,10 @@ async function run(): Promise<void> {
 
   try {
     await waitForServer(origin);
-    const browser = await chromium.launch(headlessLaunchOptions({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] }));
+    const browser = await chromium.launch({
+      headless: true,
+      args: ['--enable-webgl', '--ignore-gpu-blocklist'],
+    });
 
     try {
       const samples: StartupTimingSample[] = [];

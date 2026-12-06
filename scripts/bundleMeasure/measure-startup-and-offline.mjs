@@ -2,7 +2,6 @@ import { spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
-import { headlessLaunchOptions } from '../headlessBrowser/launchOptions.mjs';
 
 const require = createRequire(resolve(process.cwd(), 'package.json'));
 const { chromium } = require('@playwright/test');
@@ -135,7 +134,10 @@ try {
   );
   const editorCoreFile = bootPreloads.find((f) => f.includes('editor-core-'));
 
-  const browser = await chromium.launch(headlessLaunchOptions({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] }));
+  const browser = await chromium.launch({
+    headless: true,
+    args: ['--enable-webgl', '--ignore-gpu-blocklist'],
+  });
 
   try {
     const results = {
