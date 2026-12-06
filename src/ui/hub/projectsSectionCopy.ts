@@ -1,23 +1,59 @@
 import type { LibraryHydrationFailure } from '@/state/libraryStore';
 import { countNoun } from '@/lib/shell/copyFormat';
+import type { HubProjectStatusKind } from './hubProjectStatus';
+
+/** Action-needing hub statuses shown as rollup filter chips and ranked first by "Needs you first". */
+export const HUB_PROJECT_ROLLUP_KINDS = [
+  'running',
+  'stopped',
+  'review',
+  'new-photos',
+  'stale-look',
+] as const satisfies readonly HubProjectStatusKind[];
+
+export type HubProjectRollupKind = typeof HUB_PROJECT_ROLLUP_KINDS[number];
+
+const STATUS_CHIP_LABELS: Readonly<Record<HubProjectRollupKind, string>> = {
+  running: 'Running',
+  stopped: 'Stopped',
+  review: 'Needs review',
+  'new-photos': 'New photos',
+  'stale-look': 'Look out of date',
+};
 
 export const PROJECTS_SECTION_COPY = Object.freeze({
   loading: 'Loading projects…',
   emptyTitle: 'No projects yet',
   newProject: 'New Project',
   createFirst: 'Create your first project',
+  createFirstEmpty: 'New empty project',
+  importFolderPrimary: 'Import a folder of photos',
   importFolder: 'Import Folder as Project…',
   importingFolder: 'Reading Folder…',
   importFolderHint: (maximum: number) => `Create a project from up to ${countNoun(maximum, 'supported file')} in a folder`,
   importFolderUnavailable: 'This browser cannot pick a folder. Create a project and choose Add Photos to import files.',
   importFolderEmpty: 'No supported photos or documents were found in that folder.',
   importFolderFailed: 'Could not read the selected folder. Try again.',
+  dropHint: 'Or drop photos anywhere to start a project.',
+  sortNeedsYou: 'Needs you first',
+  sortUpdated: 'Updated',
+  sortName: 'Name',
+  sortCreated: 'Created',
+  sortSize: 'Stored Size',
+  statusFilterGroup: 'Filter projects by status',
+  statusChipLabel: (kind: HubProjectRollupKind): string => STATUS_CHIP_LABELS[kind],
   showAll: 'Show All Projects',
-  filteredEmpty: (tags: readonly string[]) => {
-    const clause = tags.length === 1
-      ? `the ${tags[0]} color tag`
-      : `the ${tags.join(', ')} color tags`;
-    return `No projects match ${clause}.`;
+  filteredEmpty: (tags: readonly string[], statuses: readonly HubProjectRollupKind[] = []) => {
+    const clauses: string[] = [];
+    if (statuses.length > 0) {
+      const names = statuses.map((kind) => STATUS_CHIP_LABELS[kind]);
+      clauses.push(names.length === 1 ? `the ${names[0]} status` : `the ${names.join(', ')} statuses`);
+    }
+    if (tags.length > 0) {
+      clauses.push(tags.length === 1 ? `the ${tags[0]} color tag` : `the ${tags.join(', ')} color tags`);
+    }
+    if (clauses.length === 0) return 'No projects match the current filters.';
+    return `No projects match ${clauses.join(' and ')}.`;
   },
   /** Unchanged title for the load-failure pane, whatever the cause. */
   loadErrorTitle: 'Projects could not be loaded',
