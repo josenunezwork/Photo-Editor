@@ -29,6 +29,7 @@ import {
 } from '@/lib/library/batchExportSettings';
 import type { BatchExportPlanEntry } from '@/lib/library/batchExport';
 import type { ProjectPhotoLookState } from '@/lib/automation/project/jobs/projectMethodCoverage';
+import type { ProjectMethodFixKind } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { Select } from '@/ui/primitives/Select';
@@ -106,6 +107,8 @@ export interface BatchExportReviewRequest {
    * photos, on by default; absent or empty, the export is unchanged.
    */
   readonly fixedPhotoIds?: ReadonlySet<string>;
+  /** The kind of each fix, for the audit CSV's Look state and Resolution columns. */
+  readonly fixKinds?: ReadonlyMap<string, ProjectMethodFixKind>;
   readonly hasLookReview?: boolean;
   readonly unsavedPhotoIds?: ReadonlySet<string>;
   readonly scopeOptions?: readonly BatchExportScopeOption[];
@@ -131,6 +134,7 @@ export function ProjectBatchExportReviewDialog({
   lookStates,
   lookStatus: suppliedLookStatus,
   fixedPhotoIds,
+  fixKinds,
   hasLookReview = false,
   unsavedPhotoIds,
   scopeOptions,
@@ -327,6 +331,7 @@ export function ProjectBatchExportReviewDialog({
       lookStatus: suppliedLookStatus,
       scope: activeLabel,
       capturedAt: Date.now(),
+      ...(fixKinds?.size ? { fixKinds } : {}),
     };
   };
 

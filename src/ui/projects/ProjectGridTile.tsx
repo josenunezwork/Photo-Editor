@@ -1,7 +1,7 @@
 import { memo, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { MoreHorizontal } from 'lucide-react';
-import type { ProjectPhotoLookState } from '@/lib/automation/project/jobs/projectMethodCoverage';
+import type { ProjectPhotoResolvedLookState } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { documentFlag, documentRating } from './browserModel';
@@ -54,7 +54,7 @@ export interface ProjectGridTileProps {
   preview: string | null;
   edited: boolean;
   edits: number | null;
-  lookState?: ProjectPhotoLookState;
+  lookState?: ProjectPhotoResolvedLookState;
   detailsOpen: boolean;
   /** Reserves a uniform second footer line across the grid when any photo in the project carries a matched SKU. */
   showProductSlot?: boolean;
@@ -62,10 +62,12 @@ export interface ProjectGridTileProps {
   details: ReactNode;
 }
 
-const LOOK_STATE_PILL_CLASS: Record<Exclude<ProjectPhotoLookState, 'none'>, string> = {
+const LOOK_STATE_PILL_CLASS: Record<Exclude<ProjectPhotoResolvedLookState, 'none'>, string> = {
   'needs-check': 'border-warn-border bg-warn-surface text-primary',
   ready: 'border-accent bg-accent-surface text-primary',
   kept: 'border-border bg-panel-raised text-secondary',
+  // Neutral on purpose: a fix is a recorded resolution, not a Keep, so it must not look like a kept or ready result.
+  fixed: 'border-border bg-panel text-primary',
 };
 
 export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, tabIndex, onRename, children }: {

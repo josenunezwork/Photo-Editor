@@ -138,7 +138,7 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     // can re-run the per-project filter reset; without this the querySelector
     // matches nothing and both the scroll and the flash are silent no-ops.
     expect(PROJECT_DETAIL_SOURCE).toContain(
-      'projectPhotoHitNeedsReset(project.documents, photoQuery.query, searchHitRefId, photoLookStates)',
+      'projectPhotoHitNeedsReset(project.documents, photoQuery.query, searchHitRefId, photoResolvedStates)',
     );
     expect(PROJECT_DETAIL_SOURCE).toContain('window.requestAnimationFrame(scrollToHit)');
     expect(PROJECT_DETAIL_SOURCE).toContain('window.cancelAnimationFrame(frame)');

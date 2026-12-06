@@ -1,4 +1,4 @@
-import type { ProjectPhotoLookState } from '@/lib/automation/project/jobs/projectMethodCoverage';
+import type { ProjectPhotoResolvedLookState } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { documentCamera, documentCapturedAt, documentFlag, documentRating } from './browserModel';
 import { matchesProjectSource, type ProjectSourceCriteria } from './projectSourceDiscoveryModel';
@@ -9,7 +9,8 @@ export type ProjectPhotoRating = 'any' | 'unrated' | 1 | 2 | 3 | 4 | 5;
 export type ProjectPhotoCapture = 'any' | 'known' | 'unknown';
 export type ProjectPhotoSize = 'any' | 'under-500' | 'under-1000' | '1000-or-larger';
 export type ProjectPhotoShape = 'any' | 'square' | 'wide' | 'tall';
-export type ProjectPhotoLookStateFilter = 'any' | ProjectPhotoLookState;
+/** `fixed` is the person's own resolution; it is not a Keep and is never counted as kept. */
+export type ProjectPhotoLookStateFilter = 'any' | ProjectPhotoResolvedLookState;
 
 /** Camera values are prefixed so a camera named “Unknown” stays distinct from missing metadata. */
 export interface ProjectPhotoQuery extends ProjectSourceCriteria {
@@ -107,7 +108,7 @@ function matchesShape(ref: LibraryDocumentRef, shape: ProjectPhotoShape): boolea
 }
 
 function matchesPhoto(ref: LibraryDocumentRef, query: ProjectPhotoQuery, title: string,
-  bounds: ReturnType<typeof dateBounds>, lookStates?: ReadonlyMap<string, ProjectPhotoLookState>): boolean {
+  bounds: ReturnType<typeof dateBounds>, lookStates?: ReadonlyMap<string, ProjectPhotoResolvedLookState>): boolean {
   if (bounds.error !== null) return false;
   if (!matchesProjectSource(ref, query)) return false;
   if (!matchesSize(ref, query.size)) return false;
@@ -136,14 +137,14 @@ function matchesPhoto(ref: LibraryDocumentRef, query: ProjectPhotoQuery, title: 
 
 /** Presentation-only reference projection; malformed dates refuse the entire scope. */
 export function filterProjectPhotos(refs: readonly LibraryDocumentRef[], query: ProjectPhotoQuery,
-  lookStates?: ReadonlyMap<string, ProjectPhotoLookState>): LibraryDocumentRef[] {
+  lookStates?: ReadonlyMap<string, ProjectPhotoResolvedLookState>): LibraryDocumentRef[] {
   const bounds = dateBounds(query);
   const title = query.title.trim().toLocaleLowerCase();
   return refs.filter(ref => matchesPhoto(ref, query, title, bounds, lookStates));
 }
 
 export function projectPhotoHitNeedsReset(refs: readonly LibraryDocumentRef[], query: ProjectPhotoQuery, refId: string,
-  lookStates?: ReadonlyMap<string, ProjectPhotoLookState>): boolean {
+  lookStates?: ReadonlyMap<string, ProjectPhotoResolvedLookState>): boolean {
   const ref = refs.find(entry => entry.id === refId);
   return ref !== undefined && !matchesPhoto(ref, query, query.title.trim().toLocaleLowerCase(), dateBounds(query), lookStates);
 }
