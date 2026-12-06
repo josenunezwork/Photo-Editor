@@ -121,6 +121,31 @@
     height: calc(var(--editor-notice-h, 3rem) - 0.5rem);
   }
 
+  /*
+   * Hub: the notice seat row is 0 while the seat is empty, so the page sits right
+   * under the top bar. A notice arriving opens the row over 200 ms. The editor keeps
+   * its reserved row (no canvas jump), so none of this applies outside the hub.
+   */
+  .app-chrome[data-hub-open='true'] {
+    --hub-notice-row: 0px;
+    transition: grid-template-rows 200ms ease-out;
+  }
+
+  .app-chrome[data-hub-open='true']:has(> .editor-notice-seat > :not(.sr-only)) {
+    --hub-notice-row: var(--editor-notice-h);
+  }
+
+  /* The seat always holds a polite live region (sr-only); only visible children count. */
+  .app-chrome[data-hub-open='true'] > .editor-notice-seat:not(:has(> :not(.sr-only))) {
+    padding: 0;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .app-chrome[data-hub-open='true'] {
+      transition: none;
+    }
+  }
+
   @media (pointer: coarse) {
     .app-chrome {
       --editor-notice-h: 3.5rem;
