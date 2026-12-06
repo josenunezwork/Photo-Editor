@@ -10,7 +10,7 @@ import { readCatalogueLookResults, type CatalogueLookResult } from './catalogueL
 import { CatalogueResultTile, CatalogueTile, type CataloguePreviewCache } from './CatalogueTile';
 
 const BUTTON = 'focus-ring rounded border border-border bg-input px-3 py-1.5 text-xs font-medium text-primary hover:bg-hover aria-pressed:bg-hover';
-const MAKE_CONSISTENT = new Set<CatalogueFindingKind>(['background', 'small-product', 'edge-to-edge', 'off-centre', 'shape', 'corner-logo']);
+const MAKE_CONSISTENT = new Set<CatalogueFindingKind>(['background', 'small-product', 'edge-to-edge', 'off-centre', 'shape']);
 
 export default function CatalogueCheckDialog({ project, onClose, onSelect, onMakeConsistent }: {
   readonly project: LibraryProject;

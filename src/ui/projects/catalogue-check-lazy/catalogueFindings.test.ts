@@ -57,16 +57,3 @@ it('keeps a matched, consistently framed set quiet even when it is all dark and 
     framing: { x: 0.58, y: 0.6, fill: 0.48 } }));
   expect(catalogueFindings(matched)).toEqual({ checked: 10, different: 0, findings: [] });
 });
-
-it('groups corner-logo photos on their own and sorts them with the other findings', () => {
-  const result = catalogueFindings([
-    ...peers,
-    photo('logo-a', { cornerLogo: true }), photo('logo-b', { cornerLogo: true }), photo('logo-c', { cornerLogo: true }),
-    photo('busy', { busy: true, subjectReason: 'more-than-one-product' }),
-  ]);
-  expect(result.findings).toEqual([
-    { kind: 'corner-logo', ids: ['logo-a', 'logo-b', 'logo-c'] },
-    { kind: 'busy', ids: ['busy'] },
-  ]);
-  expect(result.different).toBe(4);
-});

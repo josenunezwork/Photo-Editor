@@ -8,13 +8,11 @@ export interface CatalogueMeasurement {
   readonly framing: { readonly fill: number; readonly x: number; readonly y: number } | null;
   readonly clipped: number | null;
   readonly busy: boolean;
-  /** Several pieces on a plain backdrop, but the extras are small marks in a frame corner. */
-  readonly cornerLogo?: boolean;
   readonly subjectReason: string | null;
 }
 
 export type CatalogueFindingKind = 'background' | 'small-product' | 'edge-to-edge' | 'off-centre' | 'dark'
-  | 'light' | 'shape' | 'small-photo' | 'busy' | 'corner-logo';
+  | 'light' | 'shape' | 'small-photo' | 'busy';
 
 export type CatalogueFinding = { readonly kind: CatalogueFindingKind; readonly ids: readonly string[] };
 type MeasuredPhoto = { readonly id: string; readonly measurement: CatalogueMeasurement | null };
@@ -61,7 +59,6 @@ export function catalogueFindings(photos: readonly MeasuredPhoto[]) {
       add('shape', Math.max(shape.low - ratio, ratio - shape.high));
     }
     add('small-photo', 1000 - Math.min(photo.width, photo.height));
-    if (photo.cornerLogo) add('corner-logo', 1);
     if (photo.busy) add('busy', photo.subjectReason === 'more-than-one-product' ? 2 : 1);
   }
   const findings: CatalogueFinding[] = [...groups].sort((a, b) => b[1].length - a[1].length).slice(0, 6)

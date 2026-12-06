@@ -31,7 +31,6 @@ export const CATALOGUE_CHECK_COPY = {
     light: 'Lighter than the rest',
     shape: 'Different shape from most',
     'small-photo': 'Small photos (under 1000 px)',
-    'corner-logo': 'Corner logo detected',
     busy: 'More than one product or a busy scene',
   } satisfies Record<CatalogueFindingKind, string>,
 } as const;
