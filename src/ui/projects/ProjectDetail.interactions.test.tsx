@@ -79,7 +79,7 @@ import { PROJECT_SOURCE_RECOVERY_COPY } from './projectSourceRecoveryCopy';
 import { PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY, PROJECT_FOOTER_COPY as FOOTER_COPY, projectVersionDescription } from './projectDetailCopy';
 import { PROJECT_INGEST_PREPARING, PROJECT_INGEST_STOPPING, projectIngestScanning } from './folderScanCopy';
 import { ProjectDetail } from './ProjectDetail';
-import { PROJECT_METHODS_LAUNCH, PROJECT_METHODS_LAUNCH_HINT, requestProjectMethodReview } from './projectMethodsRequest';
+import { PROJECT_METHODS_LAUNCH, PROJECT_METHODS_LAUNCH_HINT, requestProjectMethodReview, rememberProjectMethodsFlow, takeProjectMethodReturn } from './projectMethodsRequest';
 import { PROJECT_SELECTION_INSPECTOR_COPY } from './projectDocumentSelectionInspectorCopy';
 import { discardProjectNotesDraft } from './projectNotesDraftSession';
 import { PROJECT_CONTEXT_RETURN_COPY } from './projectContextReturnCopy';
@@ -97,7 +97,7 @@ import { createProjectMethodGroupDecisions } from './project-methods-lazy/projec
 
 let repeatReviewedExportIds = false;
 let reviewedExportClaim: { kept: readonly string[]; originals: readonly string[] } | null = null;
-let exportKeptFixture: { projectId: string; ids: readonly string[] } | null = null;
+let exportKeptFixture: { projectId: string; ids: readonly string[]; cards?: readonly string[] } | null = null;
 vi.mock('@/ui/projects/project-methods-lazy/ProjectMethodsDialog', async importOriginal => {
   const actual = await importOriginal<typeof import('./project-methods-lazy/ProjectMethodsDialog')>();
   return {
@@ -114,9 +114,14 @@ vi.mock('@/ui/projects/project-methods-lazy/ProjectMethodsDialog', async importO
           </button> : null}
         </>;
       }
-      return <button type="button" onClick={() => props.onExportKept?.(fixture.ids, 'White Catalogue', false)}>
-        {PROJECT_METHODS_COPY.exportKept}
-      </button>;
+      const slot = fixture.cards ? takeProjectMethodReturn(props.project.id, props.reviewJobId ?? null) : null;
+      return <>
+        {fixture.cards?.map(id => <div data-project-method-result={id} key={id} role="group" aria-label={`card ${id}`} tabIndex={0} />)}
+        {fixture.cards ? <output data-testid="review-return">{props.reviewJobId}:{slot?.afterRefId ?? 'none'}</output> : null}
+        <button type="button" onClick={() => props.onExportKept?.(fixture.ids, 'White Catalogue', false)}>
+          {PROJECT_METHODS_COPY.exportKept}
+        </button>
+      </>;
     },
   };
 });
@@ -1976,6 +1981,29 @@ describe('Project Detail export naming snapshot', () => {
       expect(dialog.getByText(copy.previewMore(expectedNames[0]!, 2))).toBeTruthy();
     } finally {
       planner.mockRestore();
+    }
+  });
+
+  it('returns to an open Review after a cancelled export, on the card that had focus', async () => {
+    const { shown } = catalogue();
+    exportKeptFixture = { projectId: shown.id, ids: [...selectedIds], cards: ['r1', 'r2', 'r3'] };
+    rememberProjectMethodsFlow(shown.id, { reviewJobId: 'job-1' });
+    const user = userEvent.setup();
+    try {
+      renderDetail(shown, { showToast: vi.fn() } as unknown as CanvasActions);
+      (await screen.findByRole('group', { name: 'card r2' })).focus();
+      await user.click(await screen.findByRole('button', { name: PROJECT_METHODS_COPY.exportKept }));
+      await screen.findByRole('dialog', { name: copy.lookTitle });
+      await user.keyboard('{Escape}');
+      const launch = await screen.findByRole('button', { name: PROJECT_METHODS_LAUNCH });
+      await waitFor(() => expect(document.activeElement).toBe(launch));
+      expect(document.getElementById(launch.getAttribute('aria-describedby') ?? '')?.textContent).toMatch(/^Review open: \d+ ready, \d+ kept$/);
+      await user.keyboard('{Enter}');
+      expect((await screen.findByTestId('review-return')).textContent).toBe('job-1:r1');
+      expect(launch.getAttribute('aria-describedby')).toBeNull();
+    } finally {
+      exportKeptFixture = null;
+      rememberProjectMethodsFlow(shown.id, null);
     }
   });
 

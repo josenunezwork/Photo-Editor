@@ -8,7 +8,7 @@ import { isLibraryThumbnailReference } from '@/lib/library/documentThumbnailStor
 import { holdLibraryThumbnailUrl, peekLibraryThumbnailUrl } from '@/lib/library/libraryThumbnailUrls';
 import { projectPhotoSelection, rememberProjectPhotoSelection, selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
 import { subscribeProjectMethodReview, takeProjectMethodReview } from './projectMethodsRequest';
-import { openProjectMethodsFlow, PROJECT_METHODS_LAUNCH, PROJECT_METHODS_LAUNCH_HINT, registerProjectMethodImportGuard, rememberClosedProjectMethodRun, rememberProjectMethodsFlow, subscribeProjectMethodsRequest, takeClosedProjectMethodRun, takeProjectMethodsRequest, type OpenProjectMethodsFlow } from './projectMethodsRequest';
+import { openProjectMethodsFlow, PROJECT_METHODS_LAUNCH, PROJECT_METHODS_LAUNCH_HINT, registerProjectMethodImportGuard, rememberClosedProjectMethodRun, rememberProjectMethodFocusReturn, rememberProjectMethodsFlow, subscribeProjectMethodsRequest, takeClosedProjectMethodRun, takeProjectMethodsRequest, type OpenProjectMethodsFlow } from './projectMethodsRequest';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { PHOTO_TRIAGE_COPY } from '@/lib/library/projectPhotoTriage';
 import { clearProjectTriage } from './projectTriageActions';
@@ -281,6 +281,14 @@ export interface ProjectDetailCardIngest {
   } | null;
 }
 
+interface ReviewExportReturn {
+  readonly jobId: string;
+  /** The card before the one that had focus; null when no card had it. */
+  readonly afterRefId: string | null;
+  readonly ready: number;
+  readonly kept: number;
+}
+
 interface ReviewedExportGuard {
   readonly lookName: string;
   readonly namingUniverse: readonly LibraryDocumentRef[];
@@ -369,14 +377,31 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const [methodReviewVisit, setMethodReviewVisit] = useState(0);
   const [methodsTooltipOpen, setMethodsTooltipOpen] = useState(false);
   const methodsTriggerRef = useRef<HTMLButtonElement | null>(null);
+  // Export Kept / Export Reviewed close Review first. This remembers where the person was so a cancelled export can offer the way back.
+  const lastReviewCardBefore = useRef<string | null>(null);
+  const exportReturnRef = useRef<ReviewExportReturn | null>(null);
+  const [reviewReturn, setReviewReturn] = useState<ReviewExportReturn | null>(null);
   const [catalogueProjectId, setCatalogueProjectId] = useState<string | null>(null);
   const catalogueOpen = catalogueProjectId === project.id;
   const catalogueTriggerRef = useRef<HTMLButtonElement>(null);
   const setMethodsOpen = useCallback((value: OpenProjectMethodsFlow | null) => {
     methodsFlowRevision.current++;
     rememberProjectMethodsFlow(project.id, value);
+    if (value) setReviewReturn(null);
     setMethodsOpenState(value);
   }, [project.id]);
+  useEffect(() => {
+    if (!methodsOpen) return;
+    const onFocusIn = (event: FocusEvent) => {
+      const card = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-project-method-result]') : null;
+      if (!card) return;
+      const cards = Array.from(document.querySelectorAll<HTMLElement>('[data-project-method-result]'));
+      // Review focuses the card after the one it is given, so give it the one before.
+      lastReviewCardBefore.current = cards[cards.indexOf(card) - 1]?.dataset.projectMethodResult ?? '';
+    };
+    document.addEventListener('focusin', onFocusIn);
+    return () => document.removeEventListener('focusin', onFocusIn);
+  }, [methodsOpen]);
   const openMethods = useCallback(() => {
     const closedRun = takeClosedProjectMethodRun(project.id);
     const activeRun = activeProjectMethodRun(useAutomationJobsStore.getState().jobs, project.id);
@@ -1419,7 +1444,16 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     const editor = useEditorStore.getState();
     const unsavedPhotoIds = projectUnsavedPhotoIds(project, tabs.tabs, tabs.activeTabId, editor.document, editor.dirty);
     void batchExportReview.review({ ...request, namingUniverse, unsavedPhotoIds }).then(async review => {
-      if (!review) return;
+      const back = exportReturnRef.current;
+      exportReturnRef.current = null;
+      if (!review) {
+        if (back) {
+          if (back.afterRefId !== null) rememberProjectMethodFocusReturn(project.id, { jobId: back.jobId, afterRefId: back.afterRefId });
+          requestAnimationFrame(() => methodsTriggerRef.current?.focus({ preventScroll: true }));
+        }
+        return;
+      }
+      setReviewReturn(null);
       if (!selection.isCurrentView()) {
         guard?.refuse();
         return;
@@ -1463,9 +1497,22 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     lookStates: photoLookStates, initialSettings, lookName, scope,
   }, guard);
 
+  /** Called while Review is still on screen, before an export closes it. */
+  const captureReviewExportReturn = (): ReviewExportReturn | null => {
+    const jobId = methodsOpen?.reviewJobId ?? activeProjectMethodRun(useAutomationJobsStore.getState().jobs, project.id)?.id;
+    if (!jobId) return null;
+    let ready = 0;
+    let kept = 0;
+    for (const state of photoLookStates.values()) {
+      if (state === 'ready') ready++;
+      else if (state === 'kept') kept++;
+    }
+    return { jobId, afterRefId: lastReviewCardBefore.current, ready, kept };
+  };
   const exportReviewed: ExportReviewedSelection = async (keptIds, originalIds, lookName, hasTransparency) => {
     if (!actions) return;
     const jobId = methodsOpen?.reviewJobId;
+    const returnToReview = captureReviewExportReturn();
     let expectedFlow = methodsFlowRevision.current;
     const getJob = () => useAutomationJobsStore.getState().jobs.find(job => job.id === jobId);
     const initialJob = getJob();
@@ -1527,10 +1574,13 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         },
       };
       const label = PROJECT_METHOD_GROUP_DECISION_COPY.exportScope(lookName, new Set(originals).size);
+      exportReturnRef.current = returnToReview;
       if (!reviewSelectedExport(captured.photos.map(photo => photo.ref), lookBatchExportSettings(hasTransparency), lookName, label, guard)) {
+        exportReturnRef.current = null;
         refuse();
         return;
       }
+      setReviewReturn(returnToReview);
       setMethodsOpen(null);
       expectedFlow = methodsFlowRevision.current;
     } catch {
@@ -2075,6 +2125,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         onExportKept={actions ? (photoIds, lookName, hasTransparency) => {
           const active = activeProjectMethodRun(useAutomationJobsStore.getState().jobs, project.id);
           if (active) rememberClosedProjectMethodRun(project.id, active.id);
+          const returnToReview = captureReviewExportReturn();
+          setReviewReturn(returnToReview);
           setMethodsOpen(null);
           const byId = new Map(project.documents.map(ref => [ref.id, ref]));
           const refs = photoIds.flatMap(id => {
@@ -2083,7 +2135,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           });
           if (refs.length === 0) return;
           void import('@/lib/library/batchExportSettings').then(({ lookBatchExportSettings }) => {
-            reviewSelectedExport(refs, lookBatchExportSettings(hasTransparency), lookName);
+            exportReturnRef.current = returnToReview;
+            if (!reviewSelectedExport(refs, lookBatchExportSettings(hasTransparency), lookName)) exportReturnRef.current = null;
           });
         } : undefined}
         onOpenInAsk={__AGENTIC_PROVIDERS__ && __AGENT_RUNS__ ? refId => {
@@ -2224,6 +2277,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             {hasPhotos ? <Tooltip content={methodsRefusal ?? PROJECT_METHODS_LAUNCH_HINT} open={methodsOpen ? false : methodsTooltipOpen}
               onOpenChange={next => setMethodsTooltipOpen(methodsOpen ? false : next)} side="bottom">
               <button
+                aria-describedby={reviewReturn ? 'project-methods-review-open' : undefined}
                 aria-disabled={methodsRefusal !== null || undefined}
                 aria-label={refusedProjectControlName(PROJECT_METHODS_LAUNCH, methodsRefusal)}
                 className="focus-ring inline-flex h-11 shrink-0 items-center whitespace-nowrap rounded border border-action-border bg-action px-2 text-[12px] font-semibold text-white hover:bg-action-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-40 sm:h-8 [@media(pointer:coarse)]:h-11"
@@ -2232,12 +2286,19 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                 onClick={() => {
                   if (methodsRefusal === null && !ingestOwnerRef.current && !cardIngest?.hasRequest(project.id)) {
                     setMethodsTooltipOpen(false);
-                    setMethodsOpen({ reviewJobId: null });
+                    if (reviewReturn) {
+                      takeClosedProjectMethodRun(project.id);
+                      setReviewReturn(null);
+                      setMethodsOpen({ reviewJobId: reviewReturn.jobId });
+                    } else setMethodsOpen({ reviewJobId: null });
                   }
                 }}
                 type="button"
               >{PROJECT_METHODS_LAUNCH}</button>
             </Tooltip> : null}
+            {hasPhotos && reviewReturn ? <span className="sr-only" id="project-methods-review-open">
+              {PROJECT_DETAIL_COPY.methodsReviewOpen(reviewReturn.ready, reviewReturn.kept)}
+            </span> : null}
             <ProjectOptionsMenu
               actions={projectOptionActions}
               colorTag={project.colorTag}
