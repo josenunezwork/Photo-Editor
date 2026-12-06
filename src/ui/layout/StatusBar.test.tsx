@@ -239,29 +239,25 @@ describe('StatusBar', () => {
     expect(footer.textContent).toContain('x -, y -');
   });
 
-  it('spells every status key one way and keeps the Hint anchor off the state hues', () => {
+  it('prints no label: no Hint caption and no Label: keys, only middot-led facts', () => {
     const document = createBlankDocument(20, 10, 'Keys', 300);
     useEditorStore.setState({ document, experienceMode: 'pro' });
     const pro = render(<StatusBar />);
 
     const proFooter = screen.getByRole('contentinfo', { name: 'Editor status' });
-    // The memory key was the one readout in the row without a colon.
-    expect(proFooter.textContent).toContain('Mem:');
-    // The Hint is a sentence, not a value, so it takes the micro-label rather
-    // than a key -- and the same one Essentials uses.
-    expect(proFooter.textContent).not.toContain('Hint:');
-    const proHintKeyClass = within(proFooter).getByText('Hint').className;
+    for (const key of ['Hint', 'State:', 'Mem:', 'Layer:', 'Target:', 'Geom:', 'Selection:']) {
+      expect(proFooter.textContent).not.toContain(key);
+    }
+    // Each fact after the save state leads with a middot that hides with it.
+    expect(proFooter.innerHTML).toContain("before:content-['·']");
     pro.unmount();
 
     useEditorStore.setState({ experienceMode: 'essentials' });
     render(<StatusBar />);
 
     const essentialsFooter = screen.getByRole('contentinfo', { name: 'Editor status' });
-    expect(within(essentialsFooter).getByText('Hint').className).toBe(proHintKeyClass);
-    // A state hue on label text is what AGENTS.md reserves for a border, an
-    // icon or a fill; the Essentials key used to wear the accent.
-    expect(proHintKeyClass).toContain('text-muted');
-    expect(proHintKeyClass).not.toContain('accent');
+    expect(essentialsFooter.textContent).not.toContain('Hint');
+    expect(essentialsFooter.textContent).not.toContain('Selection:');
   });
 
   /*
@@ -278,7 +274,8 @@ describe('StatusBar', () => {
     render(<StatusBar />);
 
     const footer = screen.getByRole('contentinfo', { name: 'Editor status' });
-    const hint = within(footer).getByText('Hint').parentElement!;
+    const hint = footer.querySelector<HTMLElement>('[class*="min-[1280px]:min-w-[380px]"]')!;
+    expect(hint).not.toBeNull();
 
     // Below 1280 the sentence truncates like every other field...
     expect(hint.className).toContain('min-w-0');

@@ -110,14 +110,15 @@ function SaveDetailsEntry({ actions, meta, className, savedProjectName, linked }
 }
 
 /**
- * The row has two kinds of label. Six key/value readouts spell their key as
- * `State:`, `Layer:`, `Mem:`, `Target:`, `Geom:` and `Selection:`. The
- * Hint is the one field that is a sentence rather than a value, so it takes a
- * micro-label instead of a key -- the same one in Essentials and in Pro. It is
- * `text-muted` in both: an accent here would put a state hue on label text,
- * which AGENTS.md reserves for a border, an icon or a fill.
+ * The row carries no labels. The save state leads, the Hint follows as plain
+ * Meta text, and the Pro facts after it are Meta values separated by middots
+ * (E2-4): "Hint", "State:", "Mem:" and the rest named things the value already
+ * says, and their full sentences stay in each value's tooltip and accessible
+ * description. The dot is a pseudo-element on the field itself, so a field the
+ * width rules hide takes its dot with it, and the least important fields (the
+ * `statusBarFieldClass` ranks) drop first.
  */
-const STATUS_BAR_HINT_KEY_CLASS = 'shrink-0 text-[10px] font-medium uppercase tracking-normal text-muted';
+const FACT_DOT = "before:mr-2 before:text-muted before:content-['·']";
 
 /**
  * Every Pro and Essentials status field renders through here, and every one of
@@ -304,13 +305,11 @@ export function StatusBar() {
           <SaveDetailsEntry actions={canvasActions} className="text-muted" meta={saveStatusMeta} savedProjectName={savedProjectName} linked={projectCollectionStatus !== null} />
         </span>
         <AutosaveProtectionIndicator />
-        <div className="hidden min-w-0 max-w-[640px] flex-[3_1_0%] items-center gap-2 border-l border-border pl-2 min-[760px]:flex">
-          <span className={STATUS_BAR_HINT_KEY_CLASS}>Hint</span>
+        <div className={'hidden min-w-0 max-w-[640px] flex-[3_1_0%] items-center min-[760px]:flex ' + FACT_DOT}>
           <StatusValue className="truncate text-secondary" meta={hintMeta} />
         </div>
         {hasSelection ? (
-          <span className="hidden max-w-[180px] min-w-0 shrink items-center gap-1 min-[1120px]:flex">
-            <span className="shrink-0">Selection:</span>
+          <span className={'hidden max-w-[180px] min-w-0 shrink items-center min-[1120px]:flex ' + FACT_DOT}>
             <StatusValue meta={selectionMeta} />
           </span>
         ) : null}
@@ -325,74 +324,60 @@ export function StatusBar() {
       data-document-state="ready"
       data-experience-mode="pro"
     >
-      <span className={statusBarFieldClass('color-pipeline')}><StatusValue className="text-muted" meta={colorPipelineMeta} /></span>
       {effectComparisonMeta ? (
         <span className={statusBarFieldClass('effect-comparison')}>
           <StatusValue className="text-accent-hover" meta={effectComparisonMeta} />
         </span>
       ) : null}
-      {/* No zoom, document name or tool field: the view bar, the document tab
-          and the tool rail already show them. Every readout is a direct
-          child of the bar. The document group
-          used to be a nested `flex-1` box holding shrink-0 children: once their
-          widths passed its share the box overflowed and painted over the field
-          after it, which is how the shipped bar rendered `Mem 52 MBayer:`. A flat
-          row cannot do that — the bar's own `overflow-hidden` is the only clip,
-          and the fields that can truncate are the ones that give way. */}
-      <span className="shrink-0">State: <SaveDetailsEntry actions={canvasActions} className="text-secondary" meta={saveStatusMeta} savedProjectName={savedProjectName} linked={projectCollectionStatus !== null} /></span>
+      {/* Save state first, then the Hint, then the facts. Every readout is a
+          direct child of the bar: a nested `flex-1` box holding shrink-0
+          children once overflowed and painted over its neighbour (the shipped
+          bar rendered `Mem 52 MBayer:`). A flat row cannot do that: the bar's
+          own `overflow-hidden` is the only clip, and the fields that can
+          truncate are the ones that give way. No zoom, document name or tool
+          field: the view bar, the document tab and the tool rail show them. */}
+      <span className="shrink-0"><SaveDetailsEntry actions={canvasActions} className="text-secondary" meta={saveStatusMeta} savedProjectName={savedProjectName} linked={projectCollectionStatus !== null} /></span>
       <AutosaveProtectionIndicator />
-      <span className={statusBarFieldClass('document-size')}>{dimensionText(document.width, document.height)}</span>
-      <span className={statusBarFieldClass('document-dpi')}>{document.dpi.toString() + ' dpi'}</span>
-      <span className={statusBarFieldClass('structure') + ' min-w-0 max-w-[280px] shrink items-center'}><StatusValue meta={documentStructureMeta} /></span>
-      <span className={statusBarFieldClass('memory')}>Mem: <StatusValue className="text-secondary" meta={memoryMeta} /></span>
-      <span className={statusBarFieldClass('layer') + ' min-w-0 max-w-[220px] shrink items-center gap-1'}>
-        <span className="shrink-0">Layer:</span>
+      {/* The Hint is the one field that is a sentence rather than a value, so
+          it is the one field with a floor instead of a ceiling: three shares
+          of the free space and a 380 px minimum at 1280 px and up, enough for a
+          typical tool hint whole, that the truncatable fields yield to. The
+          floor is gated at 1280 px because a floor a row cannot honour is an
+          overflow: at 1024 px with the transform tool's hint active the row's
+          min-content came to 1041 px and the DOCUMENT scrolled 17 px sideways
+          (measured 2026-09-16). Between 1024 and 1279 the sentence truncates
+          like every other field; the 640 px cap hands the surplus back. */}
+      <span className={statusBarFieldClass('hint') + ' min-w-0 min-[1280px]:min-w-[380px] max-w-[640px] flex-[3_1_0%] items-center ' + FACT_DOT}>
+        <StatusValue className="truncate text-secondary" meta={hintMeta} />
+      </span>
+      <span className={statusBarFieldClass('color-pipeline') + ' ' + FACT_DOT}><StatusValue className="text-muted" meta={colorPipelineMeta} /></span>
+      <span className={statusBarFieldClass('document-size') + ' ' + FACT_DOT}>{dimensionText(document.width, document.height)}</span>
+      <span className={statusBarFieldClass('document-dpi') + ' ' + FACT_DOT}>{document.dpi.toString() + ' dpi'}</span>
+      <span className={statusBarFieldClass('structure') + ' min-w-0 max-w-[280px] shrink items-center ' + FACT_DOT}><StatusValue meta={documentStructureMeta} /></span>
+      <span className={statusBarFieldClass('memory') + ' ' + FACT_DOT}><StatusValue className="text-secondary" meta={memoryMeta} /></span>
+      <span className={statusBarFieldClass('layer') + ' min-w-0 max-w-[220px] shrink items-center ' + FACT_DOT}>
         <StatusValue compactLabel={activeLayer?.name} meta={layerMeta} />
       </span>
       {activeLayer || quickMaskActive ? (
-        <span className={statusBarFieldClass('target')}>Target: <StatusValue className="text-secondary" meta={targetMeta} /></span>
+        <span className={statusBarFieldClass('target') + ' ' + FACT_DOT}><StatusValue className="text-secondary" meta={targetMeta} /></span>
       ) : null}
       {layerGeometryMeta ? (
-        <span className={statusBarFieldClass('geometry') + ' min-w-0 max-w-[250px] shrink items-center gap-1'}>
-          <span className="shrink-0">Geom:</span>
+        <span className={statusBarFieldClass('geometry') + ' min-w-0 max-w-[250px] shrink items-center ' + FACT_DOT}>
           <StatusValue meta={layerGeometryMeta} />
         </span>
       ) : null}
       {activeTool === 'picker' ? (
-        <span className={statusBarFieldClass('picker') + ' min-w-0 max-w-[320px] shrink items-center gap-1'}>
-          <span className="shrink-0">{lastPickedColor ? 'Last pick:' : 'Pick:'}</span>
+        <span className={statusBarFieldClass('picker') + ' min-w-0 max-w-[320px] shrink items-center ' + FACT_DOT}>
           <PickerStatusValue meta={pickerMeta} />
         </span>
       ) : null}
       {paintStatusText ? (
-        <span className={statusBarFieldClass('paint') + ' min-w-0 max-w-[360px] shrink items-center gap-1'}>
-          <span className="shrink-0">{paintStatusLabel ?? 'Brush'}:</span>
-          <span className="truncate text-secondary">{paintStatusText}</span>
+        <span className={statusBarFieldClass('paint') + ' min-w-0 max-w-[360px] shrink items-center ' + FACT_DOT}>
+          <span className="truncate text-secondary" title={paintStatusLabel ?? 'Brush'}>{paintStatusText}</span>
         </span>
       ) : null}
-      {/* The Hint is the one field that is a sentence rather than a key/value
-          pair, so it is the one field with a floor instead of a ceiling: three
-          shares of the free space and a 380 px minimum — enough for a typical
-          tool hint whole — that the truncatable key/value fields yield to. Its
-          breakpoint (1024 px) arrives before every field that used to crowd
-          it; the 640 px cap hands the surplus back once the sentence fits.
-
-          The floor is itself gated at 1280 px, because a floor a row cannot
-          honour is not a floor but an overflow: at 1024 px with the transform
-          tool's hint active the row's min-content came to 1041 px and the
-          DOCUMENT scrolled 17 px sideways (measured 2026-09-16; the census
-          counted it as `hOverflow` on both Ask surfaces at `tablet1024touch`).
-          Between 1024 and 1279 the sentence therefore truncates like every
-          other field — it is still the widest of them, since it keeps the
-          three grow shares — and from 1280 up, where the whole row fits with
-          room to spare, the 380 px floor returns unchanged. */}
-      <span className={statusBarFieldClass('hint') + ' min-w-0 min-[1280px]:min-w-[380px] max-w-[640px] flex-[3_1_0%] items-center gap-1'}>
-        <span className={STATUS_BAR_HINT_KEY_CLASS}>Hint</span>
-        <StatusValue meta={hintMeta} />
-      </span>
       <StatusBarCursorField />
-      <span className={statusBarFieldClass('selection') + ' min-w-0 max-w-[220px] shrink items-center gap-1'}>
-        <span className="shrink-0">Selection:</span>
+      <span className={statusBarFieldClass('selection') + ' min-w-0 max-w-[220px] shrink items-center ' + FACT_DOT}>
         <StatusValue meta={selectionMeta} />
       </span>
     </footer>
