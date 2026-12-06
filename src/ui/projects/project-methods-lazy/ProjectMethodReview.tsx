@@ -57,7 +57,7 @@ import { captureGroupDecision, useProjectMethodGroupDecisions, type ExportReview
 import { openProjectMethodFixMenu, ProjectMethodRowFixMenu, useProjectMethodFixes } from './ProjectMethodFixMenu';
 import { ProjectMethodFixLearn } from './ProjectMethodFixLearn';
 import { PROJECT_METHOD_GROUP_DECISION_COPY as GROUP_DECISION_COPY } from './projectMethodGroupDecisionCopy';
-import { splitNeedCheckDecisions, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
+import { ledgerDeliveryOriginalIds, splitNeedCheckDecisions, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
 import { useLibraryStore } from '@/state/libraryStore';
 import { ProjectMethodUndoAllDialog, type ProjectMethodUndoAllPhase } from './ProjectMethodUndoAll';
 import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
@@ -1268,7 +1268,10 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const partition = splitNeedCheckDecisions(allChecks, groupDecisions.read, { project, scope, terminal: deliveryTerminal && terminal });
   const checks = partition.unresolved;
   const resolvedCount = partition.original.length + partition.omit.length;
-  const originalIds = [...new Set(partition.original.map(({ row }) => row.documentRefId))];
+  // Ready cards resolved through Fix this photo (Use the original) count too, by the export's own ledger checks.
+  const ledgerOriginals = scope && fixes.ledger
+    ? ledgerDeliveryOriginalIds(project, scope, [...partition.original, ...partition.omit], fixes.ledger) : [];
+  const originalIds = [...new Set([...partition.original.map(({ row }) => row.documentRefId), ...ledgerOriginals])];
   const readCurrentChecks = async () => {
     if (!job || !scope) return () => null;
     const { items, corruptCount } = await automationJobsDatabase.listItems(jobId);

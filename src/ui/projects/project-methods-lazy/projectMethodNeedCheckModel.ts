@@ -741,6 +741,23 @@ function currentLedgerChoices(
 }
 
 /**
+ * Photos a valid Fix ledger `original` record would deliver unedited, after the same head checks and the same
+ * newer-than-the-group-decision rule `captureReviewedDelivery` applies. Review uses it to decide whether the
+ * export button shows and which originals it passes on.
+ */
+export function ledgerDeliveryOriginalIds(
+  project: LibraryProject,
+  scope: ProjectMethodScope,
+  resolved: readonly { readonly row: { readonly documentRefId: string }; readonly record: { readonly decidedAt: number } }[],
+  ledger: ReviewedDeliveryFixes,
+): readonly string[] {
+  if (!ledger.fixes.length || project.createdAt !== scope.projectCreatedAt) return [];
+  const groupAt = new Map(resolved.map(entry => [entry.row.documentRefId, entry.record.decidedAt]));
+  const choices = currentLedgerChoices(project, scope, uniquePhotoRefs(project), ledger);
+  return [...choices].filter(([id, choice]) => choice.kind === 'original' && (!groupAt.has(id) || choice.decidedAt > groupAt.get(id)!)).map(([id]) => id);
+}
+
+/**
  * Captures what a reviewed export delivers: kept results plus unedited originals. Originals come from the group
  * decisions (`originalIds`) and, for photos with no newer group decision, from Fix ledger `original` records; a
  * ledger `left-out` omits its photo. When a photo has both a group decision and a ledger record, the one with the
