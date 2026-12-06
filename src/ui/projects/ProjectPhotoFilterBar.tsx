@@ -127,15 +127,15 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
           <button aria-controls={advancedId} aria-expanded={advanced} className={BUTTON_CLASS}
             onClick={() => setAdvanced(!advanced)} type="button">{COPY.moreFilters}</button>
         </div>
-        <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
-          <div className="min-w-0 space-y-1"><span className="text-[11px] text-secondary">{COPY.size}</span>
-            <Select className="w-full [@media(pointer:coarse)]:min-h-11" label={COPY.size} options={SIZE_OPTIONS}
+        <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
+          <div className="flex min-w-0 items-center gap-2"><span className="shrink-0 text-[11px] text-secondary">{COPY.size}:</span>
+            <Select className="w-[168px] [@media(pointer:coarse)]:min-h-11" label={COPY.size} options={SIZE_OPTIONS}
               onChange={value => onChange({ size: value as ProjectPhotoSize })} value={query.size} /></div>
-          <div className="min-w-0 space-y-1"><span className="text-[11px] text-secondary">{COPY.shape}</span>
-            <Select className="w-full [@media(pointer:coarse)]:min-h-11" label={COPY.shape} options={SHAPE_OPTIONS}
+          <div className="flex min-w-0 items-center gap-2"><span className="shrink-0 text-[11px] text-secondary">{COPY.shape}:</span>
+            <Select className="w-[168px] [@media(pointer:coarse)]:min-h-11" label={COPY.shape} options={SHAPE_OPTIONS}
               onChange={value => onChange({ shape: value as ProjectPhotoShape })} value={query.shape} /></div>
-          <div className="min-w-0 space-y-1"><span className="text-[11px] text-secondary">{COPY.lookState}</span>
-            <Select className="w-full [@media(pointer:coarse)]:min-h-11" label={COPY.lookState} options={LOOK_STATE_OPTIONS}
+          <div className="flex min-w-0 items-center gap-2"><span className="shrink-0 text-[11px] text-secondary">{COPY.lookState}:</span>
+            <Select className="w-[168px] [@media(pointer:coarse)]:min-h-11" label={COPY.lookState} options={LOOK_STATE_OPTIONS}
               onChange={value => onChange({ lookState: value as ProjectPhotoLookStateFilter })} value={query.lookState} /></div>
         </div>
         <div hidden={!advanced} id={advancedId}>
