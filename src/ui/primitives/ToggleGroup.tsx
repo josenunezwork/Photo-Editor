@@ -8,6 +8,7 @@ import { Tooltip } from './Tooltip';
 export interface ToggleGroupItem {
   ariaLabel?: string;
   disabled?: boolean;
+  describedBy?: string;
   disabledReason?: string;
   icon?: ReactNode;
   label: string;
@@ -77,6 +78,7 @@ export function ToggleGroup({ value, items, label, coarse = 'default', onValueCh
         );
         const control = item.disabled ? (
           <button
+            aria-describedby={item.describedBy}
             aria-disabled="true"
             aria-label={itemLabel}
             aria-pressed={item.value === value}
@@ -91,6 +93,7 @@ export function ToggleGroup({ value, items, label, coarse = 'default', onValueCh
           </button>
         ) : (
           <ToggleGroupPrimitive.Item
+            aria-describedby={item.describedBy}
             aria-label={itemLabel}
             className={itemClassName}
             tabIndex={removed ? tabIndex : undefined}

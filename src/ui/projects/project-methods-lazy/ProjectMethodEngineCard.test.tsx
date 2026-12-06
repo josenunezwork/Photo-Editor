@@ -105,8 +105,8 @@ it('opens mapped controls for an unsupported stale engine look without contactin
   await waitFor(() => expect(setup.disabled).toBe(false));
   fireEvent.click(setup);
   expect(screen.getByRole('slider', { name: COPY.margin })).toHaveProperty('value', '15');
-  expect(screen.getByRole('radio', { name: COPY.lightGrey })).toHaveProperty('checked', true);
-  expect(screen.getByRole('radio', { name: COPY.removeShadow })).toHaveProperty('checked', true);
+  expect(screen.getByRole('radio', { name: COPY.lightGrey }).getAttribute('aria-checked')).toBe('true');
+  expect(screen.getByRole('radio', { name: COPY.removeShadow }).getAttribute('aria-checked')).toBe('true');
   expect(screen.queryByRole('button', { name: COPY.engineReviewShare })).toBeNull();
   for (const call of [mocks.ready, mocks.discover, mocks.prepare, mocks.author]) expect(call).not.toHaveBeenCalled();
 });
@@ -402,9 +402,8 @@ it('keeps the standalone request step on this device', async () => {
   vi.stubGlobal('__AGENTIC_PROVIDERS__', false);
   await openRequest();
   expect(screen.queryByText(COPY.engineTitle)).toBeNull();
-  const note = screen.getByText(COPY.engineAbsent);
-  expect(note.textContent).toMatch(/needs the image engine, which this version of the app/);
-  expect(note.textContent).not.toMatch(/\bbuild\b/i);
+  // The form stays a form: the engine sentence appears only if the person reaches for the feature, which this build lacks.
+  expect(screen.queryByText(COPY.engineAbsent)).toBeNull();
   expect(document.querySelector('[data-engine-connection], [data-project-method-engine-choice]')).toBeNull();
   expect(screen.queryByRole('textbox', { name: COPY.requestLabel })).toBeNull();
   expect(screen.getByRole('slider', { name: COPY.margin })).toBeTruthy();
@@ -499,8 +498,8 @@ it('aborts Stop, recovers the charge under the same run ID, and opens the on-dev
   expect(screen.getByRole('button', { name: COPY.engineReviewShare })).toHaveProperty('disabled', false);
   fireEvent.click(screen.getByRole('button', { name: COPY.engineOnDevice }));
   expect(document.activeElement).toBe(screen.getByRole('slider', { name: COPY.margin }));
-  expect(screen.getByRole('radio', { name: COPY.white })).toHaveProperty('checked', true);
-  expect(screen.getByRole('radio', { name: COPY.keepShadow })).toHaveProperty('checked', true);
+  expect(screen.getByRole('radio', { name: COPY.white }).getAttribute('aria-checked')).toBe('true');
+  expect(screen.getByRole('radio', { name: COPY.keepShadow }).getAttribute('aria-checked')).toBe('true');
   expect(screen.getByRole('textbox', { name: COPY.requestLabel })).toHaveProperty('value', description);
   expect(screen.getByRole('button', { name: COPY.tryOnSamples })).toHaveProperty('disabled', false);
   await act(async () => finishAuthor({ status: 'authored', spend }));
@@ -562,13 +561,13 @@ it('prefills default settings after authoring and preserves accepted results thr
   expect(await screen.findByRole('textbox', { name: COPY.requestLabel })).toHaveProperty('value', request);
   screen.getByText(COPY.handTitle).parentElement?.setAttribute('open', '');
   expect(screen.getByRole('slider', { name: COPY.margin })).toHaveProperty('value', '13.4');
-  expect(screen.getByRole('radio', { name: COPY.lightGrey })).toHaveProperty('checked', true);
+  expect(screen.getByRole('radio', { name: COPY.lightGrey }).getAttribute('aria-checked')).toBe('true');
   mocks.author.mockResolvedValueOnce({ status: 'provider-failed', spend });
   await reviewAndConfirm();
   fireEvent.click(await screen.findByRole('button', { name: COPY.engineOnDevice }));
   expect(screen.getByRole('slider', { name: COPY.margin })).toHaveProperty('value', '13.4');
-  expect(screen.getByRole('radio', { name: COPY.lightGrey })).toHaveProperty('checked', true);
-  expect(screen.getByRole('radio', { name: COPY.removeShadow })).toHaveProperty('checked', true);
+  expect(screen.getByRole('radio', { name: COPY.lightGrey }).getAttribute('aria-checked')).toBe('true');
+  expect(screen.getByRole('radio', { name: COPY.removeShadow }).getAttribute('aria-checked')).toBe('true');
   expect(screen.getByRole('checkbox', { name: COPY.anchorClipped })).toHaveProperty('checked', true);
   fireEvent.click(screen.getByRole('button', { name: COPY.engineReturnToSamples }));
   expect(await screen.findByRole('button', { name: COPY.accepted })).toBeTruthy();
@@ -590,13 +589,13 @@ it('keeps edited controls after authoring until the person chooses to use the au
   await screen.findByRole('textbox', { name: COPY.requestLabel });
   screen.getByText(COPY.handTitle).parentElement?.setAttribute('open', '');
   expect(screen.getByRole('slider', { name: COPY.margin })).toHaveProperty('value', '11');
-  expect(screen.getByRole('radio', { name: COPY.white })).toHaveProperty('checked', true);
-  expect(screen.getByRole('radio', { name: COPY.keepShadow })).toHaveProperty('checked', true);
+  expect(screen.getByRole('radio', { name: COPY.white }).getAttribute('aria-checked')).toBe('true');
+  expect(screen.getByRole('radio', { name: COPY.keepShadow }).getAttribute('aria-checked')).toBe('true');
   expect(screen.getByRole('checkbox', { name: COPY.anchorClipped })).toHaveProperty('checked', false);
   fireEvent.click(screen.getByRole('button', { name: COPY.engineUseAuthoredSettings }));
   expect((screen.getByRole<HTMLInputElement>('slider', { name: COPY.margin })).valueAsNumber).toBeCloseTo(14);
-  expect(screen.getByRole('radio', { name: COPY.lightGrey })).toHaveProperty('checked', true);
-  expect(screen.getByRole('radio', { name: COPY.removeShadow })).toHaveProperty('checked', true);
+  expect(screen.getByRole('radio', { name: COPY.lightGrey }).getAttribute('aria-checked')).toBe('true');
+  expect(screen.getByRole('radio', { name: COPY.removeShadow }).getAttribute('aria-checked')).toBe('true');
   expect(screen.getByRole('checkbox', { name: COPY.anchorClipped })).toHaveProperty('checked', true);
 });
 

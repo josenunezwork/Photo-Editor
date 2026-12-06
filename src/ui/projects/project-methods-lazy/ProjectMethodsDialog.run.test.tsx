@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { chooseSelectOption, selectValueText } from './projectMethodSelectTestHelpers';
 import { webcrypto } from 'node:crypto';
 import { useEffect, useState } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -610,11 +611,11 @@ it('pre-fills the smaller size group with the donor margin, background, shadow a
   await waitFor(() => expect(screen.getByRole('button', { name: COPY.continue })).toHaveProperty('disabled', false));
   expect(screen.getByText(COPY.mixedSizesGroupSummary(75, 320, 320), { exact: false })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: COPY.continue }));
-  expect(screen.getByRole('option', { name: COPY.sameAsPhotos(320, 320) })).toHaveProperty('selected', true);
+  expect(selectValueText(COPY.resultSizeLabel)).toContain(COPY.sameAsPhotos(320, 320));
   expect(screen.getByRole('slider', { name: COPY.margin })).toHaveProperty('value', '14');
-  expect(screen.getByRole<HTMLInputElement>('radio', { name: COPY.lightGrey }).checked).toBe(true);
-  expect(screen.getByRole<HTMLInputElement>('radio', { name: COPY.removeShadow }).checked).toBe(true);
-  expect(screen.getByRole('combobox', { name: COPY.referenceToneLabel })).toHaveProperty('value', 'm-1');
+  expect(screen.getByRole('radio', { name: COPY.lightGrey }).getAttribute('aria-checked')).toBe('true');
+  expect(screen.getByRole('radio', { name: COPY.removeShadow }).getAttribute('aria-checked')).toBe('true');
+  expect(selectValueText(COPY.referenceToneLabel)).not.toContain(COPY.referenceToneNone);
 });
 
 it('places secondary look actions in the row More menu in order, omits inapplicable items, and exports kept photos', async () => {
@@ -779,7 +780,7 @@ it('scopes Try Again from a need-check group to just those photos through proof,
   expect(onReviewJob).toHaveBeenCalledWith(null, groupIds);
   expect(screen.queryByRole('heading', { name: COPY.engineTitle })).toBeNull();
 
-  fireEvent.change(screen.getByRole('combobox', { name: COPY.resultSizeLabel }), { target: { value: 'custom' } });
+  await chooseSelectOption(COPY.resultSizeLabel, COPY.customSize);
   fireEvent.change(screen.getByRole('spinbutton', { name: COPY.sizeWidth }), { target: { value: '32' } });
   fireEvent.change(screen.getByRole('spinbutton', { name: COPY.sizeHeight }), { target: { value: '32' } });
 

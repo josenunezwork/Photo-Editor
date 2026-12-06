@@ -18,7 +18,11 @@ import { HAND_BUILT_DEFAULTS, HAND_BUILT_MAX_EDGE, HAND_BUILT_MAX_ENLARGEMENT_DE
   type HandBuiltMethodSettings } from './projectMethodHandBuilt';
 import { muchSmallerProjectMethodPhotos, representativeProjectMethodSize, sameProjectMethodSize, smallerProjectMethodPhotos } from './projectMethodSizing';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
-import { BUTTON, PRIMARY, SECTION } from './projectMethodsStyles';
+import { BUTTON, PRIMARY } from './projectMethodsStyles';
+import { ChevronDown } from 'lucide-react';
+import { Select } from '@/ui/primitives/Select';
+import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
+import { FormRow, FormSection } from './ProjectMethodFormRows';
 
 interface Props extends Omit<ProjectMethodEngineCardProps, 'engine' | 'request' | 'onUseOnDevice'> {
   readonly settings: HandBuiltMethodSettings;
@@ -90,6 +94,7 @@ export function projectMethodSettingsName(settings: HandBuiltMethodSettings): st
 }
 
 const INPUT = 'focus-ring h-8 rounded border border-border bg-input px-2 text-[12px] text-primary';
+const NO_REFERENCE = '__none__';
 const SIZE_PRESETS = Object.entries(HAND_BUILT_SIZES);
 
 export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSettingsChange, onTry, onUseOnDevice, onReturnToResults, localOnly, showLogoSettings, photoSize, exactPhotoSize, measuredMargin, measuringMargin, sampleCheckStatus, sizeScope, onUsePhotoSize, onLogosEdited, markSet, markScopeLabel, firstSample, capabilityProofs, capabilityUpdatedAt, lookVersion, proofSampleCount, ...engineProps }: Props) {
@@ -239,8 +244,14 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
       disabled={engineBusy || tryDescription !== undefined} onClick={onTry} type="button">{COPY.tryOnSamples}</button>
     {blockedReason ? <p className="text-[12px] text-secondary" id={blockedReasonId}>{blockedReason}</p> : null}
   </div>;
-  const handForm = <div className="grid gap-3" data-project-method-hand-choice="true">
-    <fieldset className="grid gap-3" disabled={engineBusy}>
+  const sizeChoices = [
+    ...(photoSize && photoSizeLabel ? [{ value: 'photos', label: photoSizeLabel }] : []),
+    ...sizeOptions.map(([id, { width, height }]) => ({ value: id, label: width === height ? COPY.squareSize(width) : COPY.portraitSize(width, height) })),
+    { value: 'custom', label: COPY.customSize },
+  ];
+  const [enlargementOpen, setEnlargementOpen] = useState(false);
+  const handForm = <div className="grid gap-6" data-project-method-hand-choice="true">
+    <fieldset className="m-0 grid min-w-0 gap-6 border-0 p-0" disabled={engineBusy}>
       {showLogoControl ? (
         <ProjectMethodLogoControl
           backgroundHex={backgroundValid ? settings.background : HAND_BUILT_DEFAULTS.background}
@@ -264,77 +275,24 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
           whenTooSmall={whenTooSmall}
         />
       ) : null}
-      <div className="grid gap-2 text-[12px] text-primary">
-        <div className="flex flex-wrap items-start gap-x-8 gap-y-2">
-          <label className="grid w-fit gap-1">{COPY.resultSizeLabel}
-            <select aria-describedby={sizeNoticeIds} className={`${INPUT} max-w-full`} onChange={event => {
-              const choice = event.currentTarget.value;
+      <FormSection title={COPY.sectionSizeAndMargin}>
+        <FormRow label={COPY.resultSizeLabel}>
+          <div aria-describedby={sizeNoticeIds} className="w-fit max-w-full" role="group" aria-label={COPY.resultSizeLabel}>
+            <Select className="w-72 max-w-full" disabled={engineBusy} label={COPY.resultSizeLabel} onChange={choice => {
               const selection = SIZE_PRESETS.find(([id]) => id === choice);
               setEditingCustomSize(choice === 'custom');
               if (choice === 'photos') onUsePhotoSize?.();
               else if (selection) onSettingsChange({ ...settings, size: selection[1] });
-            }} value={selectedSize}>
-              {photoSize && photoSizeLabel ? <option value="photos">{photoSizeLabel}</option> : null}
-              {sizeOptions.map(([id, { width, height }]) => <option key={id} value={id}>
-                {width === height ? COPY.squareSize(width) : COPY.portraitSize(width, height)}
-              </option>)}
-              <option value="custom">{COPY.customSize}</option>
-            </select>
-          </label>
-          {showTooSmallChoice ? (
-            <fieldset className="grid gap-1 text-[12px] text-primary" data-project-method-when-too-small="true">
-              <legend className="mb-1">{COPY.whenTooSmallTitle}</legend>
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                {([
-                  ['needs-check', COPY.whenTooSmallAsk],
-                  ['keep-size', COPY.whenTooSmallKeepSize],
-                ] as const).map(([value, label]) => (
-                  <label className="flex items-center gap-1.5" key={value}>
-                    <input
-                      checked={whenTooSmall === value}
-                      className="focus-ring accent-accent"
-                      name="project-method-when-too-small"
-                      onChange={() => onSettingsChange({ ...settings, whenTooSmall: value })}
-                      type="radio"
-                    />
-                    {label}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-          ) : null}
-        </div>
-        {!sizeIssue ? (
-          <details className="w-fit text-[11px] text-secondary" data-project-method-enlargement="true">
-            <summary className="focus-ring flex w-fit cursor-pointer list-none items-baseline gap-2 rounded [&::-webkit-details-marker]:hidden">
-              <span>{COPY.enlargementSummary(COPY.enlargementValue(maxEnlargement))}</span>
-              <span className="underline underline-offset-2 hover:text-primary">{COPY.enlargementAdjust}</span>
-            </summary>
-            <div className="mt-1.5 flex items-center gap-2 text-[12px] text-primary">
-              <label className="flex items-center gap-2">
-                <span>{COPY.enlargementSliderLabel}</span>
-                <input
-                  aria-valuetext={COPY.enlargementValue(maxEnlargement)}
-                  className="focus-ring accent-accent"
-                  max={GENERAL_IMAGE_METHOD_MARK_LIMITS.maxEnlargement}
-                  min={GENERAL_IMAGE_METHOD_MARK_LIMITS.minEnlargement}
-                  onChange={event => onSettingsChange({ ...settings, maxEnlargement: Math.round(Number(event.currentTarget.value) * 100) / 100 })}
-                  step={0.05}
-                  type="range"
-                  value={maxEnlargement}
-                />
-                <span aria-hidden="true" className="tabular-nums text-secondary">{COPY.enlargementValue(maxEnlargement)}</span>
-              </label>
-            </div>
-          </details>
-        ) : null}
-        {!sizeIssue && smallerCount ? <p className="text-[11px] text-secondary" id={largerSizeId} role="status">{COPY.largerSizeWarning(smallerCount)}</p> : null}
-        {!sizeIssue && shrunkPhotos.length && shrunkOrigin ? <p className="text-[11px] text-secondary" id={smallerResultId} role="status">
-          {COPY.smallerThanOriginalPhotos(shrunkPhotos.length, shrunkOrigin.width, shrunkOrigin.height, size.width, size.height)}
-        </p> : null}
-        {selectedSize === 'custom' ? <>
-          <div className="flex flex-wrap gap-3">
-            {([['width', COPY.sizeWidth], ['height', COPY.sizeHeight]] as const).map(([axis, label]) => <label className="grid gap-1" key={axis}>{label}
+            }} options={sizeChoices} value={selectedSize} />
+          </div>
+          {!sizeIssue && smallerCount ? <p className="text-[11px] text-secondary" id={largerSizeId} role="status">{COPY.largerSizeWarning(smallerCount)}</p> : null}
+          {!sizeIssue && shrunkPhotos.length && shrunkOrigin ? <p className="text-[11px] text-secondary" id={smallerResultId} role="status">
+            {COPY.smallerThanOriginalPhotos(shrunkPhotos.length, shrunkOrigin.width, shrunkOrigin.height, size.width, size.height)}
+          </p> : null}
+        </FormRow>
+        {selectedSize === 'custom' ? <FormRow label={COPY.customSize}>
+          <div className="flex flex-wrap items-center gap-3">
+            {([['width', COPY.sizeWidth], ['height', COPY.sizeHeight]] as const).map(([axis, label]) => <label className="flex items-center gap-2 text-[11px] text-secondary" key={axis}>{label}
               <input aria-describedby={sizeError ? `${sizeHelpId} ${sizeErrorId}` : sizeHelpId}
                 aria-invalid={!validHandBuiltEdge(size[axis]) || sizeIssue === 'area'}
                 className={`${INPUT} w-24 tabular-nums`} max={HAND_BUILT_MAX_EDGE} min={1} step={1} type="number"
@@ -343,56 +301,119 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
             </label>)}
           </div>
           <p className="text-[11px] text-secondary" id={sizeHelpId}>{COPY.sizeRange(HAND_BUILT_MAX_EDGE)}</p>
-          {sizeError ? <p className="text-secondary" id={sizeErrorId} role="status">{sizeError}</p> : null}
-        </> : null}
-      </div>
-      <div className="flex flex-wrap items-start gap-x-8 gap-y-3">
-        <div className="grid w-56 gap-1">
-          <label className="grid gap-1 text-[12px] text-primary">
-            <span>{COPY.margin} <span aria-hidden="true" className="ml-1 tabular-nums text-secondary">{COPY.marginValue(marginPercent(settings.margin))}</span></span>
-            <input aria-describedby={measuringMargin && sampleCheckStatus ? marginMeasuringId : undefined} className="focus-ring accent-accent" max={HAND_BUILT_MAX_MARGIN * 100} min={HAND_BUILT_MIN_MARGIN * 100}
+          {sizeError ? <p className="text-[11px] text-secondary" id={sizeErrorId} role="status">{sizeError}</p> : null}
+        </FormRow> : null}
+        {showTooSmallChoice ? (
+          <FormRow data-project-method-when-too-small="true" label={COPY.whenTooSmallTitle}>
+            <div className="w-fit max-w-full">
+              <ToggleGroup
+                items={[{ value: 'needs-check', label: COPY.whenTooSmallAsk }, { value: 'keep-size', label: COPY.whenTooSmallKeepSize }]}
+                label={COPY.whenTooSmallTitle}
+                onValueChange={value => { if (value === 'needs-check' || value === 'keep-size') onSettingsChange({ ...settings, whenTooSmall: value }); }}
+                value={whenTooSmall}
+              />
+            </div>
+          </FormRow>
+        ) : null}
+        {!sizeIssue ? (
+          <FormRow data-project-method-enlargement="true" label={COPY.enlargementRowLabel}>
+            <div className="flex min-h-7 flex-wrap items-center gap-x-2 text-[11px] text-secondary">
+              <span>{COPY.enlargementSummary(COPY.enlargementValue(maxEnlargement))}</span>
+              <button aria-expanded={enlargementOpen} className="focus-ring inline-flex items-center gap-0.5 rounded text-secondary hover:text-primary"
+                onClick={() => setEnlargementOpen(open => !open)} type="button">
+                {COPY.enlargementAdjust}
+                <ChevronDown aria-hidden="true" className={`h-3 w-3 transition-transform duration-150 ease-pro ${enlargementOpen ? 'rotate-180' : ''}`} />
+              </button>
+            </div>
+            {enlargementOpen ? (
+              <label className="flex items-center gap-3 text-[11px] text-secondary">
+                <span className="sr-only">{COPY.enlargementSliderLabel}</span>
+                <input
+                  aria-label={COPY.enlargementSliderLabel}
+                  aria-valuetext={COPY.enlargementValue(maxEnlargement)}
+                  className="focus-ring w-56 accent-accent"
+                  max={GENERAL_IMAGE_METHOD_MARK_LIMITS.maxEnlargement}
+                  min={GENERAL_IMAGE_METHOD_MARK_LIMITS.minEnlargement}
+                  onChange={event => onSettingsChange({ ...settings, maxEnlargement: Math.round(Number(event.currentTarget.value) * 100) / 100 })}
+                  step={0.05}
+                  type="range"
+                  value={maxEnlargement}
+                />
+                <span aria-hidden="true" className="tabular-nums">{COPY.enlargementValue(maxEnlargement)}</span>
+              </label>
+            ) : null}
+          </FormRow>
+        ) : null}
+        <FormRow label={COPY.margin}>
+          <div className="flex items-center gap-3">
+            <input aria-describedby={measuringMargin && sampleCheckStatus ? marginMeasuringId : undefined} aria-label={COPY.margin}
+              className="focus-ring w-56 accent-accent" max={HAND_BUILT_MAX_MARGIN * 100} min={HAND_BUILT_MIN_MARGIN * 100}
               onChange={event => onSettingsChange({ ...settings, margin: Number(event.currentTarget.value) / 100 })}
               ref={marginSlider} step="any" type="range" value={marginPercent(settings.margin)} />
-          </label>
-        </div>
-        <fieldset aria-describedby={backgroundConflictsWithBrief ? backgroundBriefId : undefined} className="grid min-w-0 gap-1.5 text-[12px] text-primary"><legend className="mb-1">{COPY.background}</legend>
-          <div className="flex flex-wrap items-center gap-3">
-            {([['#ffffff', COPY.white], ['#f2f2f2', COPY.lightGrey]] as const).map(([value, label]) => <label className="flex items-center gap-1" key={value}>
-              <input checked={settings.background.toLowerCase() === value} className="focus-ring accent-accent" name="project-method-background" onChange={() => onSettingsChange({ ...settings, background: value })} type="radio" />{label}
-            </label>)}
-            <div className="flex items-center gap-1.5">
-              <input aria-label={COPY.pickBackground} className="focus-ring h-8 w-8 cursor-pointer rounded border border-border bg-input"
-                onChange={event => onSettingsChange({ ...settings, background: event.currentTarget.value })} type="color"
-                value={backgroundValid ? settings.background.toLowerCase() : HAND_BUILT_DEFAULTS.background} />
-              <input aria-describedby={backgroundValid ? undefined : backgroundErrorId} aria-invalid={!backgroundValid} aria-label={COPY.backgroundHex}
-                className={`${INPUT} w-24 font-mono`} maxLength={7} onChange={event => onSettingsChange({ ...settings, background: event.currentTarget.value })}
-                spellCheck={false} type="text" value={settings.background} />
-            </div>
+            <span aria-hidden="true" className="text-[11px] tabular-nums text-secondary">{COPY.marginValue(marginPercent(settings.margin))}</span>
           </div>
-          {backgroundConflictsWithBrief ? <p className="text-[11px] text-secondary" id={backgroundBriefId}>{COPY.whiteBackgroundBrief}</p> : null}
-        </fieldset>
-        <fieldset className="flex flex-wrap items-center gap-3 text-[12px] text-primary"><legend className="mb-1">{COPY.shadow}</legend>
-          {([['keep', COPY.keepShadow], ['remove', COPY.removeShadow], ['add', COPY.addShadow]] as const).map(([value, label]) => <label className="flex items-center gap-1" key={value}>
-            <input checked={settings.shadow === value} className="focus-ring accent-accent" name="project-method-shadow" onChange={() => onSettingsChange({ ...settings, shadow: value })} type="radio" />{label}
-          </label>)}
-        </fieldset>
-      </div>
-      {referencePhotos.length || savedReferenceId ? (
-        <div className="grid gap-1 text-[12px] text-primary">
-          <label className="grid w-fit max-w-full gap-1">
-            {COPY.referenceToneLabel}
-            <select aria-describedby={referenceNotice ? referenceStatusId : undefined}
-              aria-invalid={referenceStatus?.state === 'unavailable' || undefined}
-              className={`${INPUT} max-w-full`}
-              onChange={event => void selectReference(event.currentTarget.value)} value={referenceChoice}>
-              <option value="">{COPY.referenceToneNone}</option>
-              {savedReferenceId && !referencePhotos.some(photo => photo.id === savedReferenceId)
-                ? <option value={savedReferenceId}>{COPY.referenceToneSaved}</option> : null}
-              {referencePhotos.map(photo => <option key={photo.id} value={photo.id}>{photo.title}</option>)}
-            </select>
+        </FormRow>
+      </FormSection>
+      <FormSection title={COPY.sectionBackgroundAndShadow}>
+        <FormRow label={COPY.background}>
+          <div aria-describedby={backgroundConflictsWithBrief ? backgroundBriefId : undefined} aria-label={COPY.background} className="grid min-w-0 gap-1.5" role="group">
+            <div className="flex flex-wrap items-center gap-3">
+              <ToggleGroup
+                items={[{ value: '#ffffff', label: COPY.white }, { value: '#f2f2f2', label: COPY.lightGrey }]}
+                label={COPY.backgroundTone}
+                onValueChange={value => onSettingsChange({ ...settings, background: value })}
+                value={settings.background.toLowerCase()}
+              />
+              <div className="flex items-center gap-2">
+                <input aria-label={COPY.pickBackground} className="focus-ring h-7 w-7 cursor-pointer rounded border border-border bg-input"
+                  onChange={event => onSettingsChange({ ...settings, background: event.currentTarget.value })} type="color"
+                  value={backgroundValid ? settings.background.toLowerCase() : HAND_BUILT_DEFAULTS.background} />
+                <input aria-describedby={backgroundValid ? undefined : backgroundErrorId} aria-invalid={!backgroundValid} aria-label={COPY.backgroundHex}
+                  className={`${INPUT} w-24 font-mono`} maxLength={7} onChange={event => onSettingsChange({ ...settings, background: event.currentTarget.value })}
+                  spellCheck={false} type="text" value={settings.background} />
+              </div>
+            </div>
+            {backgroundConflictsWithBrief ? <p className="text-[11px] text-secondary" id={backgroundBriefId}>{COPY.whiteBackgroundBrief}</p> : null}
+          </div>
+        </FormRow>
+        <FormRow label={COPY.shadow}>
+          <div className="w-fit">
+            <ToggleGroup
+              items={[{ value: 'keep', label: COPY.keepShadow }, { value: 'remove', label: COPY.removeShadow }, { value: 'add', label: COPY.addShadow }]}
+              label={COPY.shadow}
+              onValueChange={value => { if (value === 'keep' || value === 'remove' || value === 'add') onSettingsChange({ ...settings, shadow: value }); }}
+              value={settings.shadow}
+            />
+          </div>
+        </FormRow>
+        <FormRow label={COPY.edgesRowLabel}>
+          <label className="flex w-fit items-center gap-2 text-[12px] text-primary">
+            <input aria-describedby={anchorHelpId} checked={settings.anchorClipped === true} className="focus-ring accent-accent"
+              onChange={event => onSettingsChange({ ...settings, anchorClipped: event.currentTarget.checked })} type="checkbox" />
+            {COPY.anchorClipped}
           </label>
-          {referenceNotice ? <p className="text-[11px] text-secondary" id={referenceStatusId} role="status">{referenceNotice}</p> : null}
-        </div>
+          <p className="text-[11px] text-secondary" id={anchorHelpId}>{COPY.anchorClippedHelp}
+            {__AGENTIC_PROVIDERS__ && !localOnly ? ` ${COPY.anchorClippedEngineHelp}` : ''}</p>
+        </FormRow>
+      </FormSection>
+      {referencePhotos.length || savedReferenceId ? (
+        <FormSection title={COPY.sectionLighting}>
+          <FormRow label={COPY.referenceToneLabel}>
+            <Select
+              className="w-72 max-w-full"
+              disabled={engineBusy}
+              label={COPY.referenceToneLabel}
+              onChange={choice => void selectReference(choice === NO_REFERENCE ? '' : choice)}
+              options={[
+                { value: NO_REFERENCE, label: COPY.referenceToneNone },
+                ...(savedReferenceId && !referencePhotos.some(photo => photo.id === savedReferenceId) ? [{ value: savedReferenceId, label: COPY.referenceToneSaved }] : []),
+                ...referencePhotos.map(photo => ({ value: photo.id, label: photo.title })),
+              ]}
+              value={referenceChoice || NO_REFERENCE}
+            />
+            {referenceNotice ? <p aria-invalid={referenceStatus?.state === 'unavailable' || undefined} className="text-[11px] text-secondary" id={referenceStatusId} role="status">{referenceNotice}</p> : null}
+          </FormRow>
+        </FormSection>
       ) : null}
       {boundCapabilities.length > 0 || approvedMarginMarks.length > 0 ? (
         <ProjectMethodCapabilitySteps
@@ -409,25 +430,18 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
           proofSampleCount={proofSampleCount}
         />
       ) : null}
-      <div className="grid gap-1">
-        <label className="flex w-fit items-center gap-1.5 text-[12px] text-primary">
-          <input aria-describedby={anchorHelpId} checked={settings.anchorClipped === true} className="focus-ring accent-accent"
-            onChange={event => onSettingsChange({ ...settings, anchorClipped: event.currentTarget.checked })} type="checkbox" />
-          {COPY.anchorClipped}
-        </label>
-        <p className="text-[11px] text-secondary" id={anchorHelpId}>{COPY.anchorClippedHelp}
-          {__AGENTIC_PROVIDERS__ && !localOnly ? ` ${COPY.anchorClippedEngineHelp}` : ''}</p>
-      </div>
     </fieldset>
-    <div className="text-[12px] text-secondary" role="status">
-      {!backgroundValid ? <p id={backgroundErrorId}>{COPY.backgroundInvalid}</p> : null}
-      {!sizeIssue && backgroundValid ? <p>{projectMethodSettingsSummary(settings)}{measuredMargin ? ` ${COPY.measuredMargin}` : ''}</p> : null}
+    <div className="sticky bottom-0 grid gap-3 rounded-lg bg-panel-raised p-3" data-project-method-look-summary="true">
+      <div className="text-[12px] text-secondary" role="status">
+        {!backgroundValid ? <p id={backgroundErrorId}>{COPY.backgroundInvalid}</p> : null}
+        {!sizeIssue && backgroundValid ? <p><span className="font-medium text-primary">{COPY.thisLook}</span> {projectMethodSettingsSummary(settings)}{measuredMargin ? ` ${COPY.measuredMargin}` : ''}</p> : null}
+      </div>
+      {!canWrite ? <div className="flex justify-end">{tryAction}</div> : null}
     </div>
   </div>;
-  return <section aria-labelledby="project-methods-request" className={SECTION}>
+  return <section aria-labelledby="project-methods-request" className="grid min-w-0 gap-6">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="focus-ring rounded text-sm font-semibold text-primary" data-project-method-step-heading id="project-methods-request" ref={settingsTitle} tabIndex={-1}>{showLogoSettings ? COPY.handTitle : COPY.requestTitle}</h3>
-      {!canWrite ? tryAction : null}
     </div>
     {sampleCheckStatus ? <p className="text-[12px] text-secondary" data-project-method-sample-readiness="true" id={marginMeasuringId} role="status">{sampleCheckStatus}</p> : null}
     {canWrite ? [
@@ -443,7 +457,6 @@ export function ProjectMethodRequest({ settings, engineBusy, blockedReason, onSe
         <div className="grid gap-3 pt-3">{tryAction}{handForm}</div>
       </details>,
     ] : [<div key="local">{handForm}</div>, engineCard]}
-    {!__AGENTIC_PROVIDERS__ ? <p className="text-[11px] text-secondary">{COPY.engineAbsent}</p> : null}
     {onReturnToResults ? <button className={`${BUTTON} w-fit`} disabled={engineBusy} onClick={onReturnToResults} type="button">{COPY.engineReturnToSamples}</button> : null}
   </section>;
 }
