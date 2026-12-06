@@ -108,6 +108,8 @@ export default tseslint.config(
       // Retained evidence includes deliberately mutated fixtures and frozen source copies.
       // Their authored src/scripts/tests originals remain subject to every lint rule.
       '.artifacts/retained/**',
+      // Git-ignored scratch: process tests write throwaway scripts here while lint runs beside them.
+      '.tmp/**',
       // Lane evidence directories that `.gitignore` keeps local: their scratch scripts can stay on
       // disk after a lane ends. Keep this list in step with the lane-evidence block in `.gitignore`;
       // any other .artifacts/ file is still linted (scripts/eslint-artifacts.lint.test.ts).

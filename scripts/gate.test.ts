@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import qualification from '../tests/runner/dependency-qualification.json';
 import {
   unitGroups, TEST_GROUPS, assertClassified, changedFiles,
-  classifyUnitTest, competingJobs, excludedUnitTests, importedFiles, isInfrastructure,
+  classifyUnitTest, competingJobs, pinCheckArgs, excludedUnitTests, importedFiles, isInfrastructure,
   listFiles, parseOptions, planGroups, needsHostedCheck, runSteps, failureReasons, staticSteps, UNIT_GUARDS, MAX_CHANGED_FILES, unitFallback, selectUnitFiles, scopeLine, relatedCoversCorpus,
   manifestChange, packageManifestChange, invokedScriptReferences, narrowRetry,
 } from './gate.mjs';
@@ -123,8 +123,11 @@ describe('test inventory', () => {
     expect(classifyUnitTest('scripts/new-test.test.ts')).toBe('editor-unit');
     expect(classifyUnitTest('scripts/engine-eval/eval.test.ts')).toBe('offline-pipelines');
     expect(classifyUnitTest('scripts/engine-eval/judge.test.ts')).toBe('offline-pipelines');
-    expect(() => assertClassified(['scripts/newPipeline/new-test.test.ts'])).toThrow('Unclassified');
+    expect(classifyUnitTest('scripts/newPipeline/new-test.test.ts')).toBe('editor-unit');
+    expect(() => assertClassified(['scripts/newPipeline/new-test.test.ts'])).not.toThrow();
     expect(() => classifyUnitTest('scripts/not-a-test.ts')).toThrow('Not a test');
+    expect(pinCheckArgs({})).toEqual(['run', 'pins', '--', '--check']);
+    expect(pinCheckArgs({ GATE_PINS_ONLY: 'generated' })).toEqual(['run', 'pins', '--', '--check', '--only', 'generated']);
     expect(classifyUnitTest('tests/unit/agent-run-live-score.test.ts')).toBe('editor-unit');
     expect(classifyUnitTest('tests/unit/live-gemini-evidence-publication.test.ts')).toBe('editor-unit');
     const files = new Set(listFiles());
