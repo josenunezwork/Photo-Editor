@@ -637,7 +637,6 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const runMethod = saved?.find(method => method.methodId === runTarget?.version.methodId);
   const runEntry = runMethod?.versions.find(entry => entry.version.contentDigest === runTarget?.version.contentDigest);
   const savedLooks = staleLookId && saved ? [...saved].sort((a, b) => Number(b.methodId === staleLookId) - Number(a.methodId === staleLookId)) : saved;
-  const primaryApplyLook = savedLooks?.find(method => !method.versions.at(-1)!.stale);
   const savedGroupState = useMemo(() => {
     if (newPhotoLimit || fixedScope || projectSizeSplit.groups.length < 2 || !savedLooks?.length) return null;
     const covered = new Set<ProjectMethodSizeGroup>();
