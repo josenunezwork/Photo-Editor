@@ -93,6 +93,9 @@ export default tseslint.config(
       // exit 1 on code no commit touched. Retiring a worktree is the cleanup step; this
       // keeps a forgotten one from reading as a red gate.
       '.claude/worktrees/**',
+      // Git-ignored scratch space: tests that simulate crashes leave generated .mjs files here,
+      // and they must not turn a landing gate red.
+      '.tmp/**',
       'dist/**',
       // The ADR 0046 agentic artifact builds here so a mode switch can never
       // race the standalone `dist/` the shipped suite and privacy inspector read.
