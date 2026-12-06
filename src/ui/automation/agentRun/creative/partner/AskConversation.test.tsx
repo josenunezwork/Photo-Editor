@@ -157,15 +157,17 @@ describe('Ask conversation first-run body', () => {
 
 
 describe('Ask compact transcript', () => {
-  it('retains complete accessible words and replies while only the latest request has a box', () => {
+  it('retains complete accessible words and replies; every request is a bubble and only the latest is shown whole', () => {
     const words = 'A long request '.repeat(30);
     render(<AskConversation view={creativeAssignmentViewFixtureV1()} messages={[
       { id: 'one', role: 'user', text: words, reply: 'First reply' },
       { id: 'two', role: 'user', text: 'Latest request', reply: 'Latest reply' },
     ]} reply="Latest reply" />);
     const requests = screen.getAllByRole('listitem');
+    // E1-3: no request is a bordered box; each is a raised bubble, and older ones are clamped.
     expect(requests[0]!.className).not.toContain('border');
-    expect(requests[1]!.className).toContain('border');
+    expect(requests[1]!.className).not.toContain('border');
+    expect(screen.getByText('Latest request').className).toContain('bg-panel-raised');
     expect(screen.getByText(words.trim()).getAttribute('title')).toBe(words);
     expect(screen.getByText(words.trim()).className).toContain('line-clamp-2');
     expect(screen.getByText('First reply.').className).toContain('truncate');

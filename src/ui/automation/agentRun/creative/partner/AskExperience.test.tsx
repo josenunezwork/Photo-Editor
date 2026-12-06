@@ -263,20 +263,14 @@ describe('Ask controlled continuity and admission', () => {
     expect(screen.getByRole('button', { name: 'Vignette' })).toBeTruthy();
   });
 
-  it('teaches next words for only the first two draft requests in a session', async () => {
+  it('drops the Try line: the follow-up chips under Ask’s line are the next words (E1-3)', async () => {
     const base = await creativeAssignmentCheckedViewFixtureV1();
     const first = { ...base, reply: { kind: 'draft' as const, text: 'Warmer', parts: [] } };
     const mounted = render(<AskExperience {...props({ view: first })} />);
-    expect(screen.getByText(ASK_COPY.followUpHint)).toBeTruthy();
-    const next = (revision: number) => ({ ...first, currentDraft: { ...first.currentDraft!, intentRevision: revision } });
-    mounted.rerender(<AskExperience {...props({ view: next(2) })} />);
-    expect(screen.getByText(ASK_COPY.followUpHint)).toBeTruthy();
-    mounted.rerender(<AskExperience {...props({ view: next(3) })} />);
     expect(screen.queryByText(ASK_COPY.followUpHint)).toBeNull();
-    mounted.rerender(<AskExperience {...props({ view: { ...first, publication: 'committed' } })} />);
-    expect(screen.queryByText(ASK_COPY.followUpHint)).toBeNull();
+    expect(document.querySelector('[data-ask-follow-ups="true"]')).not.toBeNull();
     mounted.rerender(<AskExperience {...props({ view: { ...first, sessionId: 'new-session' } })} />);
-    expect(screen.getByText(ASK_COPY.followUpHint)).toBeTruthy();
+    expect(screen.queryByText(ASK_COPY.followUpHint)).toBeNull();
   });
 
   it.each(ASK_STARTERS.filter(starter => starter.id === 'warmer' || starter.id === 'enhance'))('auditions $id immediately on focus and hover without duplicate previews', async starter => {
@@ -608,7 +602,8 @@ describe('Ask controlled continuity and admission', () => {
     const input = props({ view, draft: { text: 'that one', context: view.inputContext }, onInput: vi.fn(() => ({ code: 'refused' as const, reason: 'needs-clarification' as const })) });
     render(<AskExperience {...input} />);
     fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter', ctrlKey: true });
-    expect(screen.getByText(ASK_COPY.clarification('that one'))).not.toBeNull();
+    // E1-3: said once in view (the conversation) and once for assistive technology (the status region).
+    expect(screen.getAllByText(ASK_COPY.clarification('that one'))).toHaveLength(2);
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.setRequestAside }));
     expect(screen.queryByText(ASK_COPY.clarification('that one'))).toBeNull();
     expect(input.onDraftChange).not.toHaveBeenCalled();
@@ -824,7 +819,10 @@ describe('Ask after a request (UX10)', () => {
     // Standing state about the photo is not an option: it stays above the box.
     expect(outsideOptions(screen.getByText('Held protection'))).toBe(true);
     expect(screen.getByRole('status').textContent).toBe(ASK_COPY.clarification(request));
-    expect(screen.getByRole('status').className).not.toContain('sr-only');
+    // E1-3: the question is said once in view, as Ask's line in the conversation above the box; the status region still
+    // announces it, off the visible line.
+    expect(screen.getByRole('status').className).toContain('sr-only');
+    expect(document.querySelector('[data-ask-question="true"]')!.textContent).toContain(ASK_COPY.clarification(request));
     expect(screen.getByText(ASK_COPY.readyNext).className).toContain('sr-only');
   });
 
@@ -1080,7 +1078,7 @@ it.each([false, true])('makes opposing directions answerable over the current ph
     view: { ...base, refusal: 'needs-clarification', reply: { kind: 'hint', reason: 'unclear', text: 'Unclear' } },
     messages: [{ id: 'questioned', role: 'user', text }], onInput, onOpenEngine,
   })} />);
-  expect(screen.getByText(ASK_COPY.temperatureQuestion)).toBeTruthy();
+  expect(document.querySelector('[data-ask-question="true"]')!.textContent).toContain(ASK_COPY.temperatureQuestion);
   expect(screen.getByRole('button', { name: ASK_COPY.warmerAnswer.label })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: ASK_COPY.coolerAnswer.label }));
   expect(onInput).toHaveBeenCalledWith(expect.objectContaining({ text: ASK_COPY.coolerAnswer.words, context: base.inputContext }));
