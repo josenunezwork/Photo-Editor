@@ -355,3 +355,71 @@ it('loads a ready row exactly once through the extracted viewport, however it is
   expect(inspect).toHaveBeenCalledWith(0);
   expect(screen.getByRole('img', { name: COPY.after })).toBeTruthy();
 });
+
+describe('triage loupe', () => {
+  const pressed = (name: string) => screen.getByRole('button', { name }).getAttribute('aria-pressed');
+
+  it('toggles the Look guides with G over the output plane, at the Look margin', async () => {
+    const { props } = display();
+    render(<ProjectMethodInspector {...props} guides={{ margin: 0.1 }} />);
+    const viewport = await screen.findByRole('region', { name: COPY.viewport });
+    await screen.findByRole('img', { name: COPY.after });
+    expect(pressed(COPY.guides)).toBe('false');
+    expect(viewport.querySelector('[data-method-guides]')).toBeNull();
+    expect(fireEvent.keyDown(viewport, { key: 'g' })).toBe(false);
+    expect(pressed(COPY.guides)).toBe('true');
+    const box = viewport.querySelector<HTMLElement>('[data-method-guides] [data-method-guide="margin"]')!;
+    expect([box.style.left, box.style.top, box.style.right, box.style.bottom]).toEqual(['10%', '10%', '10%', '10%']);
+    expect(viewport.querySelector<HTMLElement>('[data-method-guide="baseline"]')!.style.top).toBe('90%');
+    fireEvent.click(screen.getByRole('button', { name: COPY.guides }));
+    expect(viewport.querySelector('[data-method-guides]')).toBeNull();
+  });
+
+  it('has no Guides control when the Look has no margin to show', async () => {
+    const { props } = display();
+    render(<ProjectMethodInspector {...props} />);
+    const viewport = await screen.findByRole('region', { name: COPY.viewport });
+    fireEvent.keyDown(viewport, { key: 'g' });
+    expect(screen.queryByRole('button', { name: COPY.guides })).toBeNull();
+    expect(viewport.querySelector('[data-method-guides]')).toBeNull();
+  });
+
+  it('auto-advances after Hold only when switched on with A, and never after Unhold', async () => {
+    const { props } = display();
+    const next = vi.fn(), onHold = vi.fn(), onAutoAdvance = vi.fn();
+    const view = render(<ProjectMethodInspector {...props} next={next} onHold={onHold} autoAdvance={false} onAutoAdvance={onAutoAdvance} />);
+    const viewport = await screen.findByRole('region', { name: COPY.viewport });
+    fireEvent.keyDown(viewport, { key: 'h' });
+    expect([onHold.mock.calls.length, next.mock.calls.length]).toEqual([1, 0]);
+    expect(fireEvent.keyDown(viewport, { key: 'a' })).toBe(false);
+    expect(onAutoAdvance).toHaveBeenLastCalledWith(true);
+    view.rerender(<ProjectMethodInspector {...props} next={next} onHold={onHold} autoAdvance onAutoAdvance={onAutoAdvance} />);
+    expect(pressed(COPY.autoAdvance)).toBe('true');
+    fireEvent.keyDown(viewport, { key: 'h' });
+    expect([onHold.mock.calls.length, next.mock.calls.length]).toEqual([2, 1]);
+    // Unhold is a correction: stay on the photo.
+    view.rerender(<ProjectMethodInspector {...props} next={next} onHold={onHold} held autoAdvance onAutoAdvance={onAutoAdvance} />);
+    fireEvent.keyDown(viewport, { key: 'h' });
+    expect([onHold.mock.calls.length, next.mock.calls.length]).toEqual([3, 1]);
+    // A disabled Hold neither holds nor moves.
+    view.rerender(<ProjectMethodInspector {...props} next={next} onHold={onHold} holdDisabled autoAdvance onAutoAdvance={onAutoAdvance} />);
+    fireEvent.keyDown(viewport, { key: 'h' });
+    expect([onHold.mock.calls.length, next.mock.calls.length]).toEqual([3, 1]);
+  });
+
+  it('asks for the next photo once, only after the current one has loaded', async () => {
+    let finish = null as ((value: ProjectMethodInspection) => void) | null;
+    const { props } = display(vi.fn(() => new Promise<ProjectMethodInspection>(resolve => { finish = resolve; })));
+    const prefetch = vi.fn();
+    render(<ProjectMethodInspector {...props} nextOrdinal={4} prefetch={prefetch} />);
+    await act(async () => { await Promise.resolve(); });
+    expect(prefetch).not.toHaveBeenCalled();
+    await act(async () => finish!(full));
+    await screen.findByRole('img', { name: COPY.after });
+    expect(prefetch).toHaveBeenCalledTimes(1);
+    expect(prefetch).toHaveBeenCalledWith(4);
+    // Panning, Fit and Before/After never ask again.
+    for (const key of ['f', 'b', 'ArrowRight']) fireEvent.keyDown(screen.getByRole('region', { name: COPY.viewport }), { key });
+    expect(prefetch).toHaveBeenCalledTimes(1);
+  });
+});
