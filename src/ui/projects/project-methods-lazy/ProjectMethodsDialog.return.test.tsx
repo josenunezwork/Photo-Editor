@@ -11,6 +11,7 @@ import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { rememberProjectMethodReturn, subscribeProjectMethodReview, takeProjectMethodReturn, takeProjectMethodReview } from '@/ui/projects/projectMethodsRequest';
 import { ProjectMethodsDialog } from './ProjectMethodsDialog';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
+import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
 
 vi.mock('./projectMethodFlow', async importOriginal => ({
   ...await importOriginal<typeof import('./projectMethodFlow')>(),
@@ -107,7 +108,7 @@ it('discards the editor return when a different review mounts first', async () =
   rememberProjectMethodReturn(project.id, { jobId, afterRefId: ids[0]! });
   render(<TooltipProvider><ProjectMethodsDialog actions={null} project={project} selectedIds={[]}
     reviewJobId="other-review" onClose={vi.fn()} /></TooltipProvider>);
-  await screen.findByRole('heading', { name: COPY.reviewTitle });
+  await screen.findByRole('heading', { name: REVIEW_COPY.title });
   expect(takeProjectMethodReturn(project.id, jobId)).toBeNull();
   expect(takeProjectMethodReview(project.id)).toBeNull();
 });

@@ -1,5 +1,9 @@
 export const PROJECT_METHOD_REVIEW_COPY = {
+  title: 'Review results',
+  resultSizeMeta: (width: number, height: number) => `${width} × ${height} px`,
   navigation: 'Review sections',
+  more: 'More',
+  moreLabel: 'More review actions',
   ready: (count: number, held = 0) => PROJECT_METHOD_REVIEW_COPY.withHeld(`Ready (${count})`, held),
   withHeld: (label: string, held: number): string => held > 0 ? `${label} · ${held} held` : label,
   checks: (count: number) => `Need a check (${count})`,
