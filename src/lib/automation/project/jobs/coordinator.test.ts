@@ -2957,3 +2957,117 @@ describe('CR9 — a rollout runs only while its session grant is alive', () => {
     expect(items.items[0]?.libraryVersion).toBeUndefined();
   });
 });
+
+// Each case builds a real saved Look and the first runs it on three photos: slow on a loaded machine.
+describe('pn2-auto-resume — a Look run whose tab closed continues in the next tab when safe', { timeout: 90_000 }, () => {
+  async function orphanedLookRun(options: { canAutoResume?: boolean; canClaim?: () => boolean } = {}) {
+    const clock = 1_000;
+    const { methodJobTestSetup } = await import('./projectMethodTestFixtures');
+    const s = await methodJobTestSetup(() => clock);
+    const canAutoResume = vi.fn(async () => options.canAutoResume ?? true);
+    const coordinator = new AutomationJobCoordinator({
+      database: s.database, ownerId: 'next-tab', now: () => clock, getRuntime: () => null, getProject: async () => s.project,
+      projectMethod: { readSource: s.publication.readSource }, canAutoResume,
+      ...(options.canClaim ? { canClaim: options.canClaim } : {}),
+    });
+    return { ...s, canAutoResume, next: coordinator };
+  }
+  async function closeTab(database: AutomationJobsDatabase, ownerId = 'closed-tab') {
+    const claim = await database.claim('method-job', ownerId, 12_000);
+    if (claim.status !== 'claimed') throw new Error('expected the closed tab to hold the run');
+    return claim.fence;
+  }
+
+  it('resumes a safe orphan, claims it for this tab and records why, with no person action', async () => {
+    const s = await orphanedLookRun();
+    await closeTab(s.database);
+    const control = vi.spyOn(s.database, 'requestControl');
+    const claim = vi.spyOn(s.database, 'claim');
+    expect(await s.next.runNext(AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE)).toMatchObject({ status: 'ran', jobId: 'method-job' });
+    expect(control).toHaveBeenCalledWith('method-job', 'resume', 'automatic-recovery');
+    expect(claim).toHaveBeenCalledWith('method-job', 'next-tab', expect.any(Number));
+    expect((await s.database.load('method-job')).job?.status).toBe('succeeded');
+    const events = await s.database.listEvents('method-job');
+    expect(events.events.some(event => event.payload.type === 'info' && event.payload.message === 'Continued after the tab closed.')).toBe(true);
+    expect(s.next.autoResumeRefusal('method-job')).toBeNull();
+  });
+
+  it('leaves an orphan with a photo in flight interrupted as an uncertain ledger', async () => {
+    const s = await orphanedLookRun();
+    const fence = await closeTab(s.database);
+    expect(await s.database.beginItem('method-job', fence, 0)).toMatchObject({ status: 'updated' });
+    expect(await s.next.runNext(AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE)).toEqual({ status: 'idle' });
+    expect((await s.database.load('method-job')).job?.status).toBe('interrupted');
+    expect(s.next.autoResumeRefusal('method-job')).toBe('uncertain-ledger');
+    expect(s.canAutoResume).not.toHaveBeenCalled();
+  });
+
+  it('honours a Stop asked for before the tab closed', async () => {
+    const s = await orphanedLookRun();
+    await closeTab(s.database);
+    expect(await s.database.requestControl('method-job', 'pause', 'person')).toMatchObject({ status: 'updated' });
+    expect(await s.next.runNext(AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE)).toEqual({ status: 'idle' });
+    expect((await s.database.load('method-job')).job?.status).toBe('interrupted');
+    expect(s.next.autoResumeRefusal('method-job')).toBe('control-pending');
+  });
+
+  it('never resumes a run cancelled before the tab closed', async () => {
+    const s = await orphanedLookRun();
+    await closeTab(s.database);
+    expect(await s.database.requestControl('method-job', 'cancel', 'person')).toMatchObject({ status: 'updated' });
+    const control = vi.spyOn(s.database, 'requestControl');
+    expect(await s.next.runNext(AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE)).toEqual({ status: 'idle' });
+    expect((await s.database.load('method-job')).job?.status).toBe('cancelled');
+    expect(control).not.toHaveBeenCalled();
+  });
+
+  it('waits for a person when the photos cannot be read without a prompt', async () => {
+    const s = await orphanedLookRun({ canAutoResume: false });
+    await closeTab(s.database);
+    expect(await s.next.runNext(AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE)).toEqual({ status: 'idle' });
+    expect((await s.database.load('method-job')).job?.status).toBe('interrupted');
+    expect(s.next.autoResumeRefusal('method-job')).toBe('sources-need-access');
+  });
+
+  it('stops a crash loop: a third automatic resume without progress is refused', async () => {
+    const s = await orphanedLookRun({ canClaim: () => false });
+    for (const owner of ['dead-1', 'dead-2']) {
+      await closeTab(s.database, owner);
+      expect(await s.next.runNext(AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE)).toMatchObject({ status: 'ineligible' });
+      expect((await s.database.load('method-job')).job?.status).toBe('queued');
+    }
+    await closeTab(s.database, 'dead-3');
+    expect(await s.next.runNext(AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE)).toEqual({ status: 'idle' });
+    expect((await s.database.load('method-job')).job?.status).toBe('interrupted');
+    expect(s.next.autoResumeRefusal('method-job')).toBe('no-progress');
+  });
+
+  it('keeps today\'s rule in the same tab: an expired lease without the execution lock is not resumed', async () => {
+    let clock = 1_000;
+    const { methodJobTestSetup } = await import('./projectMethodTestFixtures');
+    const s = await methodJobTestSetup(() => clock);
+    const canAutoResume = vi.fn(async () => true);
+    const next = new AutomationJobCoordinator({ database: s.database, ownerId: 'next-tab', now: () => clock, getRuntime: () => null,
+      getProject: async () => s.project, projectMethod: { readSource: s.publication.readSource }, canAutoResume });
+    await closeTab(s.database);
+    clock += 13_000;
+    expect(await next.runNext()).toEqual({ status: 'idle' });
+    expect((await s.database.load('method-job')).job?.status).toBe('interrupted');
+    expect(canAutoResume).not.toHaveBeenCalled();
+  });
+
+  it('never resumes an orphaned batch export, which has effects outside the device', async () => {
+    const database = new AutomationJobsDatabase({ databaseName: `coord-auto-resume-batch-${Math.random()}`, indexedDb: new IDBFactory(), now: () => 1_000 });
+    await submit(database, project('batch-project'));
+    const orphan = (await database.list()).jobs[0]!;
+    expect(await database.claim(orphan.id, 'closed-tab', 12_000)).toMatchObject({ status: 'claimed' });
+    const canAutoResume = vi.fn(async () => true);
+    const control = vi.spyOn(database, 'requestControl');
+    const coordinator = new AutomationJobCoordinator({ database, ownerId: 'next-tab', now: () => 1_000, getRuntime: () => runtime([]),
+      getProject: async () => project('batch-project'), projectMethod: { readSource: vi.fn() }, canAutoResume });
+    expect(await coordinator.runNext(AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE)).toEqual({ status: 'idle' });
+    expect((await database.load(orphan.id)).job?.status).toBe('interrupted');
+    expect(control).not.toHaveBeenCalled();
+    expect(canAutoResume).not.toHaveBeenCalled();
+  });
+});

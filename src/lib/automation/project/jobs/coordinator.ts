@@ -87,7 +87,21 @@ export interface AutomationJobCoordinatorOptions {
   projectLookRolloutGate?: ProjectLookRolloutGateV1;
   /** Live joined account/consent projection used by rollout currentness checks. */
   cloudBackupBlocksLocalMutation?: (projectId: string) => boolean;
+  /**
+   * Whether a Look run orphaned by a closed tab may continue in this tab
+   * without a person. Must never prompt: answer `false` when any remaining
+   * photo cannot be read right now. Absent means orphans wait for a person.
+   */
+  canAutoResume?: (job: AutomationJobRecord) => Promise<boolean>;
 }
+
+/** Why an orphaned Look run was left Stopped for a person instead of continuing. */
+export type AutoResumeRefusal = 'uncertain-ledger' | 'attempt-limit' | 'no-progress' | 'sources-need-access' | 'control-pending';
+
+export const AUTO_RESUME_ACTOR = 'automatic-recovery';
+export const AUTO_RESUME_CONTINUED_MESSAGE = 'Continued after the tab closed.';
+/** A crash loop stops here: at most this many automatic resumes without a newly completed photo. */
+const MAX_AUTO_RESUMES_WITHOUT_PROGRESS = 2;
 
 /** CR9 — the in-memory grant, seen by the coordinator as three questions. */
 export interface ProjectLookRolloutGateV1 {
@@ -313,6 +327,10 @@ export class AutomationJobCoordinator {
   private changeObserverGeneration = 0;
   private lastGarbageCollectionAt: number | null = null;
   private methodPreparation: { jobId: string; fence: AutomationJobFence; controller: AbortController } | null = null;
+  /** Per job: the completed count at the last automatic resume and how many resumes saw that count. */
+  private readonly autoResumeHistory = new Map<string, { completed: number; count: number }>();
+  private readonly autoResumeRefusals = new Map<string, AutoResumeRefusal>();
+  private readonly autoResumeNotePending = new Set<string>();
 
   constructor(private readonly options: AutomationJobCoordinatorOptions) {
     if (!options.ownerId)
@@ -341,9 +359,11 @@ export class AutomationJobCoordinator {
     if (this.running) return { status: 'blocked' };
     this.running = true;
     try {
-      if (exclusive === AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE)
+      let foreignLookRuns = null as Map<string, AutomationJobRecord['control']['kind']> | null;
+      if (exclusive === AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE) {
+        foreignLookRuns = await this.noteForeignLookRuns();
         await this.options.database.recoverStaleRunning({ exclusiveOwnerId: this.options.ownerId });
-      else await this.options.database.recoverStaleRunning();
+      } else await this.options.database.recoverStaleRunning();
       // The provider holds automationExecutionGate.runExclusive around the
       // entire runNext call. Keep cleanup in that same lock window: otherwise
       // a second tab could prune receipts while this worker is recovering,
@@ -358,9 +378,15 @@ export class AutomationJobCoordinator {
         this.lastGarbageCollectionAt = now;
       }
       const listing = await this.options.database.list();
-      // Interrupted records are intentionally not candidates: an operator must
-      // explicitly resume/review them after an uncertain side effect.
-      const queuedProjectJobs = listing.jobs
+      // Interrupted records are not candidates: a person resumes or reviews
+      // them after an uncertain side effect. The one exception (draft ADR
+      // pn2-auto-resume): a Look run this call just took over from a closed
+      // tab, at a safe ledger boundary, is resumed here before candidates are
+      // chosen, so the same claim path below picks it up.
+      const jobs = foreignLookRuns && foreignLookRuns.size > 0
+        ? await this.autoResumeOrphans(foreignLookRuns, listing.jobs)
+        : listing.jobs;
+      const queuedProjectJobs = jobs
         .filter(
           (job) =>
             job.status === 'queued' && (job.plan.kind === 'project-batch-v1' || job.plan.kind === PROJECT_METHOD_JOB_KIND && !!this.options.projectMethod)
@@ -369,7 +395,7 @@ export class AutomationJobCoordinator {
       // CR9 — a rollout job becomes a candidate only while its session grant
       // is alive in THIS tab. Everything else about it — the plan, the ledger,
       // the receipts — survives a reload; the permission does not.
-      const grantedRollouts = listing.jobs.filter(
+      const grantedRollouts = jobs.filter(
         (job) => job.status === 'queued' && (job.plan.kind === PROJECT_LOOK_ROLLOUT_JOB_KIND || job.plan.kind === CREATIVE_SERIES_JOB_KIND)
           && (job.notBeforeAt === undefined || job.notBeforeAt <= now)
           && this.options.projectLookRolloutGate?.hasLiveGrant(job.id) === true,
@@ -404,10 +430,94 @@ export class AutomationJobCoordinator {
       if (claim.status !== 'claimed')
         return { status: 'ineligible', jobId: candidate.id };
       this.changed(candidate.id);
+      if (this.autoResumeNotePending.delete(candidate.id)) {
+        try {
+          await this.options.database.appendEvent(candidate.id, claim.fence, { type: 'info', message: AUTO_RESUME_CONTINUED_MESSAGE });
+        } catch {
+          // The note is a record for the person, not a condition of running.
+        }
+      }
       return this.runClaimed(claim.job, claim.fence);
     } finally {
       this.running = false;
     }
+  }
+
+  /** The reason the last automatic resume of this job was refused in this tab, if any. */
+  autoResumeRefusal(jobId: string): AutoResumeRefusal | null {
+    return this.autoResumeRefusals.get(jobId) ?? null;
+  }
+
+  /** Look runs leased to another owner, with the control each carried before recovery cleared it. */
+  private async noteForeignLookRuns(): Promise<Map<string, AutomationJobRecord['control']['kind']> | null> {
+    if (!this.options.canAutoResume || !this.options.projectMethod) return null;
+    const noted = new Map<string, AutomationJobRecord['control']['kind']>();
+    for (const job of (await this.options.database.list()).jobs) {
+      if (job.status === 'running' && job.plan.kind === PROJECT_METHOD_JOB_KIND && job.lease.ownerId !== this.options.ownerId)
+        noted.set(job.id, job.control.kind);
+    }
+    return noted;
+  }
+
+  /**
+   * Continues the Look runs whose tab died, only where a person's Resume would
+   * be safe and no photo needs a permission prompt. Every other orphan stays
+   * interrupted for a person, with the refusal kept for the screen.
+   */
+  private async autoResumeOrphans(
+    noted: ReadonlyMap<string, AutomationJobRecord['control']['kind']>,
+    jobs: readonly AutomationJobRecord[],
+  ): Promise<AutomationJobRecord[]> {
+    const next = [...jobs];
+    for (let index = 0; index < next.length; index += 1) {
+      const job = next[index]!;
+      const controlAtDeath = noted.get(job.id);
+      if (controlAtDeath === undefined || job.status !== 'interrupted' || job.plan.kind !== PROJECT_METHOD_JOB_KIND) continue;
+      const refusal = await this.autoResumeRefusalFor(job, controlAtDeath);
+      if (refusal) {
+        this.autoResumeRefusals.set(job.id, refusal);
+        this.changed(job.id);
+        continue;
+      }
+      let result: AutomationJobMutationResult;
+      try {
+        result = await this.options.database.requestControl(job.id, 'resume', AUTO_RESUME_ACTOR);
+      } catch {
+        continue;
+      }
+      if (result.status !== 'updated') {
+        this.autoResumeRefusals.set(job.id, 'uncertain-ledger');
+        this.changed(job.id);
+        continue;
+      }
+      const completed = job.batchSummary?.completed ?? 0;
+      const history = this.autoResumeHistory.get(job.id);
+      this.autoResumeHistory.set(job.id, { completed, count: history && history.completed === completed ? history.count + 1 : 1 });
+      this.autoResumeRefusals.delete(job.id);
+      this.autoResumeNotePending.add(job.id);
+      next[index] = result.job;
+      this.changed(job.id);
+    }
+    return next;
+  }
+
+  private async autoResumeRefusalFor(
+    job: AutomationJobRecord,
+    controlAtDeath: AutomationJobRecord['control']['kind'],
+  ): Promise<AutoResumeRefusal | null> {
+    // A Stop or Cancel the person asked for outlives the tab that would have honoured it.
+    if (controlAtDeath !== 'none' || job.control.kind !== 'none') return 'control-pending';
+    if (job.batchSummary?.resumeSafety !== 'safe' || job.batchSummary.activeOrdinal !== null) return 'uncertain-ledger';
+    if (job.attempts.length >= this.options.database.policy.maxAttemptsPerJob) return 'attempt-limit';
+    const history = this.autoResumeHistory.get(job.id);
+    if (history && history.completed === job.batchSummary.completed && history.count >= MAX_AUTO_RESUMES_WITHOUT_PROGRESS)
+      return 'no-progress';
+    try {
+      if (await this.options.canAutoResume?.(job) !== true) return 'sources-need-access';
+    } catch {
+      return 'sources-need-access';
+    }
+    return null;
   }
 
   /** Replacing the presentation owner retires queued delivery, never admitted execution. */

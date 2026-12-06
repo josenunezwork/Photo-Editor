@@ -526,6 +526,38 @@ export async function queryOnlyReadPermission(handle: FileSystemFileHandle): Pro
   }
 }
 
+/**
+ * Whether a Look run orphaned by a closed tab may continue here without a
+ * person: the project is the one the run was made for, every remaining photo
+ * still exists, and each on-disk photo is readable now. Only
+ * `queryPermission` is asked; a prompt needs the person's click, and a run
+ * that cannot read its photos would mark them all skipped.
+ */
+export async function canAutoResumeProjectMethod(
+  job: AutomationJobRecord,
+  loadProject: (projectId: string) => Promise<LibraryProject | null>,
+  readable: (handle: FileSystemFileHandle) => Promise<boolean> = queryOnlyReadPermission,
+): Promise<boolean> {
+  const { plan, batchSummary } = job;
+  const scope = plan.projectMethod;
+  if (plan.kind !== 'project-method-v1' || plan.target.kind !== 'project' || !scope || !batchSummary) return false;
+  const { nextOrdinal } = batchSummary;
+  if (!Number.isInteger(nextOrdinal) || nextOrdinal < 0 || nextOrdinal > scope.targets.length) return false;
+  let project: LibraryProject | null;
+  try {
+    project = await loadProject(plan.target.projectId);
+  } catch {
+    return false;
+  }
+  if (!project || project.createdAt !== scope.projectCreatedAt) return false;
+  for (const target of scope.targets.slice(nextOrdinal)) {
+    const ref = project.documents.find((document) => document.id === target.documentRefId);
+    if (!ref || ref.source.kind === 'placeholder') return false;
+    if (ref.source.kind === 'handle' && !await readable(ref.source.handle)) return false;
+  }
+  return true;
+}
+
 type CaptureLibrarySnapshot = NonNullable<Parameters<typeof createProjectLookRolloutGateV1>[0]['captureLibrarySnapshot']>;
 
 /**
@@ -632,6 +664,7 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
         return false;
       },
       materialization: { ensureReadPermission: queryOnlyReadPermission },
+      canAutoResume: (job) => canAutoResumeProjectMethod(job, loadProjectStrict),
       resolveLookPreset: resolveCurrentLookPreset,
       runProjectBatch: runAutomationProjectBatchWhileExclusive,
       cloudBackupBlocksLocalMutation: (projectId) => (
