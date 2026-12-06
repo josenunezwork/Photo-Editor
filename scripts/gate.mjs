@@ -492,11 +492,6 @@ export function scopeLine(scope, units, ran) {
   return `scope=${scope} unit=${units.proven === false ? 'unproven' : units.related ? `related(${units.selected}/${units.total} files)+guards` : `all(${units.selected}/${units.total} files)`}${ran.includes('bundle-budget') ? ' bundle' : ''}`;
 }
 
-/** Keep verify intact; expose each check with the selected landing scope.
- * The build follows typecheck so their incremental cache writers cannot race.
- * Other source checks retain their order while the independent build releases its readers.
- * @param {{full: boolean, hosted?: boolean, parallel?: boolean}} [options]
- */
 /**
  * The pin check. A landing (`GATE_PINS_ONLY=generated`, set by the lander) has already regenerated the generated
  * pins on the merged tree and refreshes the heavy pins (whole-source hash, bundle baseline) after the tests, so
@@ -507,6 +502,17 @@ export function pinCheckArgs(env = process.env) {
   return ['run', 'pins', '--', '--check', ...(only ? ['--only', only] : [])];
 }
 
+/** The bundle check: budgets always; the exact baseline-pin match only when the gate also checks the heavy pins. */
+export function bundleBudgetArgs(env = process.env) {
+  const only = env.GATE_PINS_ONLY?.trim();
+  return ['vite-node', 'scripts/check-bundle-budget.ts', ...(only && only !== 'heavy' ? [] : ['--verify-baseline-pin'])];
+}
+
+/** Keep verify intact; expose each check with the selected landing scope.
+ * The build follows typecheck so their incremental cache writers cannot race.
+ * Other source checks retain their order while the independent build releases its readers.
+ * @param {{full: boolean, hosted?: boolean, parallel?: boolean}} [options]
+ */
 export function staticSteps(options = { full: true }) {
   const scripts = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')).scripts;
   return scripts.verify.split(' && ').map((/** @type {string} */ command) => {
@@ -816,7 +822,7 @@ export async function main(argv = process.argv.slice(2)) {
     unitFiles: [REAL_CATALOGUE_TEST], unitReport: catalogueReport,
   }] : [];
   const buildChecks = !options.only ? [
-    { name: 'bundle-budget', command: NPX, args: ['vite-node', 'scripts/check-bundle-budget.ts', '--verify-baseline-pin'], env: {}, needsBuild: true, after: ['build', ...(!parallelUnits ? unitSteps.map(row => row.name) : [])], serialGroup: 'artifact' },
+    { name: 'bundle-budget', command: NPX, args: bundleBudgetArgs(), env: {}, needsBuild: true, after: ['build', ...(!parallelUnits ? unitSteps.map(row => row.name) : [])], serialGroup: 'artifact' },
     { name: 'chunk-evaluation', command: NPX, args: ['vite-node', 'scripts/check-chunk-evaluation.ts'], env: {}, needsBuild: true, after: ['build', ...(!parallelUnits ? unitSteps.map(row => row.name) : [])], serialGroup: 'artifact' },
   ] : [];
   const steps = [

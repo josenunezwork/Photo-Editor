@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import qualification from '../tests/runner/dependency-qualification.json';
 import {
   unitGroups, TEST_GROUPS, assertClassified, changedFiles,
-  classifyUnitTest, competingJobs, pinCheckArgs, excludedUnitTests, importedFiles, isInfrastructure,
+  classifyUnitTest, competingJobs, pinCheckArgs, bundleBudgetArgs, excludedUnitTests, importedFiles, isInfrastructure,
   listFiles, parseOptions, planGroups, needsHostedCheck, runSteps, failureReasons, staticSteps, UNIT_GUARDS, MAX_CHANGED_FILES, unitFallback, selectUnitFiles, scopeLine, relatedCoversCorpus,
   manifestChange, packageManifestChange, invokedScriptReferences, narrowRetry,
 } from './gate.mjs';
@@ -128,6 +128,8 @@ describe('test inventory', () => {
     expect(() => classifyUnitTest('scripts/not-a-test.ts')).toThrow('Not a test');
     expect(pinCheckArgs({})).toEqual(['run', 'pins', '--', '--check']);
     expect(pinCheckArgs({ GATE_PINS_ONLY: 'generated' })).toEqual(['run', 'pins', '--', '--check', '--only', 'generated']);
+    expect(bundleBudgetArgs({})).toContain('--verify-baseline-pin');
+    expect(bundleBudgetArgs({ GATE_PINS_ONLY: 'generated' })).not.toContain('--verify-baseline-pin');
     expect(classifyUnitTest('tests/unit/agent-run-live-score.test.ts')).toBe('editor-unit');
     expect(classifyUnitTest('tests/unit/live-gemini-evidence-publication.test.ts')).toBe('editor-unit');
     const files = new Set(listFiles());
