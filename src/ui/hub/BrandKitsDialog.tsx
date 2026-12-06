@@ -15,10 +15,12 @@ import {
 } from '@/lib/library/brandKitStore';
 import { saveTextFile } from '@/lib/export/encode';
 import { ConfirmDialog, Dialog } from '@/ui/primitives';
-import { readOtherProjectMethods, serializeProjectLookFile, type OtherProjectSavedLook } from '@/ui/projects/project-methods-lazy/projectMethodShare';
-import { BUTTON, PRIMARY, SECTION } from '@/ui/projects/project-methods-lazy/projectMethodsStyles';
+// Type only: the Look reader pulls the engine and method code, so it is loaded at first use below.
+import type { OtherProjectSavedLook } from '@/ui/projects/project-methods-lazy/projectMethodShare';
+import { PRIMARY, SECONDARY as BUTTON } from '@/ui/projects/projectButtonStyles';
 import { BRAND_KITS_COPY as COPY } from './brandKitsCopy';
 
+const SECTION = 'grid gap-3 rounded border border-border bg-panel p-3';
 const INPUT = 'focus-ring min-h-8 w-full rounded border border-border bg-input px-2 text-[12px] text-primary';
 const KEEP_CURRENT = '__keep__';
 
@@ -36,6 +38,23 @@ interface FormState {
   readonly name: string;
   readonly lookKey: string;
   readonly swatches: string;
+}
+
+const loadLookShare = () => import('@/ui/projects/project-methods-lazy/projectMethodShare');
+
+/**
+ * The full method parse for a Look brought in from a file. Loaded at first use because it pulls the
+ * engine's method graph; if it cannot load (offline before first use), the store's shape check
+ * stands and starting a set from the kit parses the Look in full anyway.
+ */
+async function lookTextReadable(lookText: string): Promise<boolean> {
+  let parse: typeof import('@/lib/automation/generalImage/methodProtocol').parseStoredGeneralImageMethodDefinition;
+  try {
+    ({ parseStoredGeneralImageMethodDefinition: parse } = await import('@/lib/automation/generalImage/methodProtocol'));
+  } catch {
+    return true;
+  }
+  return parse(JSON.parse(lookText))?.schema === 'general-image-method-v6';
 }
 
 const lookKeyOf = (look: OtherProjectSavedLook) => `${look.projectId}\u0000${look.methodId}`;
@@ -100,7 +119,7 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
     looksRequest.current = controller;
     setLooks(null);
     setLooksFailed(false);
-    const read = readLooks ?? ((signal: AbortSignal) => readOtherProjectMethods('', undefined, signal));
+    const read = readLooks ?? (async (signal: AbortSignal) => (await loadLookShare()).readOtherProjectMethods('', undefined, signal));
     void read(controller.signal).then(items => {
       if (live.current && !controller.signal.aborted) setLooks(items);
     }).catch(() => {
@@ -131,6 +150,7 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
       if (!look) { setError(COPY.errors.look); return; }
       setBusy(true);
       try {
+        const { serializeProjectLookFile } = await loadLookShare();
         lookText = await serializeProjectLookFile({ name: look.name }, { version: look.version, proof: look.proof });
       } catch {
         if (live.current) { setBusy(false); setError(COPY.errors.lookUnreadable); }
@@ -164,7 +184,8 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
     try { text = await readFileText(file); } catch { if (live.current) setError(COPY.errors.fileInvalid); return; }
     if (!live.current) return;
     const parsed = parseBrandKitFile(text);
-    if (!parsed) { setError(COPY.errors.fileInvalid); return; }
+    if (!parsed || !(await lookTextReadable(parsed.lookText))) { if (live.current) setError(COPY.errors.fileInvalid); return; }
+    if (!live.current) return;
     const result = saveBrandKit(parsed, store);
     if (result.status !== 'saved') { setError(writeError(result)); return; }
     setMessage(COPY.imported(result.kit.name));
