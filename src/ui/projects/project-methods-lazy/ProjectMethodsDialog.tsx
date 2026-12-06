@@ -129,8 +129,11 @@ const FRAME_SIZE_CLASS = 'w-[min(1120px,calc(100vw-32px))] h-[min(820px,calc(100
 const FRAME_BODY_FILL_CLASS = '[&>div:nth-child(2)]:flex-1';
 /** Review trims the body's vertical padding to 8 px; every pixel there is a pixel of photo. */
 const FRAME_BODY_TIGHT_CLASS = '[&>div:nth-child(2)]:py-2';
-/** Short views centre one reading-width column instead of stretching a single row across the frame. */
-const NARROW_COLUMN_CLASS = 'mx-auto w-full max-w-[560px]';
+/**
+ * Short views centre one column instead of stretching a single row across the frame: Apply at 560 px; Saved Looks at
+ * 720 px, because its four header actions and a look row's three buttons wrap into a second line at 560.
+ */
+const NARROW_COLUMN_CLASS: Partial<Record<View, string>> = { run: 'mx-auto w-full max-w-[560px]', list: 'mx-auto w-full max-w-[720px]' };
 const BACK_GHOST = 'focus-ring inline-flex h-7 w-fit items-center gap-1 rounded pl-1 pr-2 text-[12px] font-medium text-secondary hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-50';
 /** Where each authoring view sits on the Samples · Look · Check · Apply trail. */
 const STEP_TRAIL_INDEX: Partial<Record<View, number>> = { samples: 0, request: 1, proof: 2, run: 3 };
@@ -1727,7 +1730,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   // The description introduces the flow once, on its first screen; later steps carry the trail instead.
   const firstScreen = view === 'list' || (!back && view !== 'review');
   const stepTrailIndex = STEP_TRAIL_INDEX[view];
-  const narrowView = view === 'list' || view === 'run';
+  const narrowColumn = NARROW_COLUMN_CLASS[view] ?? '';
   // Review needs its height for photo pairs, so its Back joins the dialog title bar instead of taking a row.
   const backInTitleBar = view === 'review';
   const backControl = back ? <button aria-describedby={noSpareSample ? 'project-method-no-spare-sample' : undefined} className={BACK_GHOST}
@@ -1769,7 +1772,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     returnFocusFallback={reviewSection ? () => document.querySelector<HTMLButtonElement>('[data-project-detail-back]') : undefined}
     footer={view === 'proof' ? proofFooter : view === 'review' ? <div className="w-full" ref={setReviewFooterHost} /> : samplesFooter} dismissable={!engineBusy && !saving} showCloseButton={!engineBusy && !saving}
     onOpenChange={open => { if (!open && !engineBusy && !savingNow.current) { sampleTrial.current?.abort(); otherReadController.current?.abort(); onClose(); } }}>
-    <div className={`focus-ring grid min-w-0 grid-cols-1 gap-3 rounded ${backInTitleBar ? '' : 'py-3'} ${narrowView ? NARROW_COLUMN_CLASS : ''}`}
+    <div className={`focus-ring grid min-w-0 grid-cols-1 gap-3 rounded ${backInTitleBar ? '' : 'py-3'} ${narrowColumn}`}
       data-project-methods-view={view} ref={stepContent} tabIndex={-1}>
       {__AGENTIC_PROVIDERS__ && lastEngineRun && !staleLookId && !reproof && !runTarget?.stale && !runTarget?.browserOnly && view !== 'review' && !scoped ? <ProjectMethodRecoveredReceipt key={`${project.id}:${lastEngineRun.runId}`} offerConnection={view !== 'request'} projectId={project.id} run={lastEngineRun}
         showSettled={view === 'request'} onRecovered={setLastEngineRun} onDismiss={() => { clearLastProjectMethodRun(project.id, lastEngineRun.runId); setLastEngineRun(null); }} /> : null}
