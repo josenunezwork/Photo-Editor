@@ -60,7 +60,7 @@ import { openProjectMethodFixMenu, ProjectMethodRowFixMenu, useProjectMethodFixe
 import { ProjectMethodFixLearn } from './ProjectMethodFixLearn';
 import { PROJECT_METHOD_GROUP_DECISION_COPY as GROUP_DECISION_COPY } from './projectMethodGroupDecisionCopy';
 import { groupNeedCheckRows, ledgerDeliveryOriginalIds, splitNeedCheckDecisions, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
-import { ProjectMethodRunningView, RUNNING_RECENT_LIMIT, runningHoldReasons } from './ProjectMethodRunningView';
+import { ProjectMethodRunningView, RUNNING_CANCEL_BUTTON, RUNNING_RECENT_LIMIT, runningHoldReasons } from './ProjectMethodRunningView';
 import { PROJECT_METHOD_RUNNING_COPY as RUNNING_COPY } from './projectMethodRunningCopy';
 import { useLibraryStore } from '@/state/libraryStore';
 import { ProjectMethodUndoAllDialog, type ProjectMethodUndoAllPhase } from './ProjectMethodUndoAll';
@@ -1775,6 +1775,9 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       </div> : null}
       {/* One row: counts and progress at the left; at the right the few actions, the one primary last. */}
       <div className="flex w-full min-w-0 items-center gap-3">
+      {/* Cancel Run opens the row and stays mounted across Pause, so a person who moved focus to it keeps it when the run settles. */}
+      {job && (live || paused) ? <button className={RUNNING_CANCEL_BUTTON} data-project-method-run-cancel="true" disabled={cancelling}
+        onClick={event => requestRunControl('cancel', event.currentTarget)} type="button">{cancelling ? CONTROL_COPY.cancelling : CONTROL_COPY.cancelRun}</button> : null}
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
         {activity ? <div className="flex flex-wrap items-center gap-2" data-project-method-activity={activity.kind}>
           <span className="text-[12px] tabular-nums text-secondary" role="status">{activity.kind === 'undo'
@@ -1835,15 +1838,6 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         ) : null}
       </div>
       <div className="flex shrink-0 items-center gap-2">
-        {/* Cancel Run stays here across Pause, so a person who moved focus to it keeps it when the run settles. */}
-        {job && (live || paused) ? <>
-          {live && runControlMode ? <button className={BUTTON} disabled={runControl.pending !== null}
-            onClick={event => requestRunControl(runControlMode, event.currentTarget)} ref={runControlButton} type="button">
-            {pendingRunStatus ?? CONTROL_COPY.pause}
-          </button> : null}
-          <button className={BUTTON} disabled={cancelling}
-            onClick={event => requestRunControl('cancel', event.currentTarget)} type="button">{cancelling ? CONTROL_COPY.cancelling : CONTROL_COPY.cancelRun}</button>
-        </> : null}
         {showingHeld || showingUnusual || showingUnseen ? <button className={BUTTON} data-project-method-show-all="true" disabled={busy}
           onClick={() => setShowOnly(null)} type="button">{COPY.undoAllShowAll}</button> : null}
         <ProjectMethodReviewMoreMenu items={moreItems} />
@@ -1862,7 +1856,12 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
           onClick={event => void keep([...repeatOperations.keys()], { undoneOperations: repeatOperations }, event.currentTarget)} type="button">
           {COPY.keepAgain(repeatOperations.size)}
         </button> : null}
-        <button className={doneIsPrimary ? PRIMARY : live ? BUTTON : REVIEW_GHOST} disabled={busy} onClick={onDone} type="button">
+        {/* Pause sits beside the forward action; Cancel Run is at the far left of the row, never next to it. */}
+        {job && live && runControlMode ? <button className={BUTTON} disabled={runControl.pending !== null}
+          onClick={event => requestRunControl(runControlMode, event.currentTarget)} ref={runControlButton} type="button">
+          {pendingRunStatus ?? CONTROL_COPY.pause}
+        </button> : null}
+        <button className={doneIsPrimary || live ? PRIMARY : REVIEW_GHOST} disabled={busy} onClick={onDone} type="button">
           {live ? RUNNING_COPY.runInBackground : unresolved > 0 ? REVIEW_COPY.closeReview : COPY.done}
         </button>
         {showKeepAllReady ? (() => {
