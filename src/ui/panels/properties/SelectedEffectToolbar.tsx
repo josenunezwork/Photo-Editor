@@ -27,12 +27,12 @@ export function SelectedEffectToolbar({ management, node, index, total, filterin
   const definition = known && node ? getOpDefinition(node.type) : null;
   const label = definition?.label ?? node?.type ?? '';
   return (
-    <div className="relative space-y-1.5 border-b border-border bg-panel px-3 py-2" data-selected-effect-toolbar={node?.id ?? undefined}>
+    <div className="relative space-y-1.5 border-b border-border px-3 py-2" data-selected-effect-toolbar={node?.id ?? undefined}>
       {node ? <>
       <div className="flex min-w-0 items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
-          <div className="break-words text-[12px] font-medium text-primary">{label}</div>
-          <div className="text-[10px] text-secondary">{effectStackPositionText(index + 1, total)}{definition ? ' · ' + definition.category : ''}</div>
+          <div className="break-words text-[12px] font-semibold text-primary">{label}</div>
+          <div className="text-[11px] text-secondary">{effectStackPositionText(index + 1, total)}{definition ? ' · ' + definition.category : ''}</div>
         </div>
         <details className="shrink-0" data-effect-management="true" key={node.id}
           onKeyDown={(event) => {
@@ -42,7 +42,7 @@ export function SelectedEffectToolbar({ management, node, index, total, filterin
             event.currentTarget.open = false;
             event.currentTarget.querySelector('summary')?.focus();
           }}>
-          <summary className="focus-ring cursor-pointer rounded border border-border px-2 py-1 text-[11px] text-secondary hover:bg-hover hover:text-primary">{EFFECT_WORKSPACE_COPY.actions}</summary>
+          <summary className="focus-ring flex h-7 cursor-pointer list-none items-center rounded px-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [&::-webkit-details-marker]:hidden">{EFFECT_WORKSPACE_COPY.actions}</summary>
           <div className="absolute right-2 z-20 mt-1 max-h-[min(440px,60vh)] w-[250px] space-y-2 overflow-y-auto rounded border border-border bg-panel-raised p-2 shadow-xl shadow-black/30">
             <div className="flex flex-wrap items-center gap-1">
               <TooltipIconButton tooltip={filtering ? EFFECT_WORKSPACE_COPY.reorderHelp : index <= 0 ? EFFECT_WORKSPACE_COPY.atTop : effectWorkspaceActionLabel('up', label)} side="bottom" className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" disabled={filtering || index <= 0} label={effectWorkspaceActionLabel('up', label)} onClick={() => onAction('up')} size="sm">
@@ -66,8 +66,8 @@ export function SelectedEffectToolbar({ management, node, index, total, filterin
                 <button aria-label={effectWorkspaceActionLabel('reset', label)} className="focus-ring min-h-7 rounded border border-border px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11" aria-disabled={!known} onClick={() => { if (known) onAction('reset'); }} type="button">{EFFECT_WORKSPACE_COPY.fullReset}</button>
               </Tooltip>
             </div>
-            {node.type === '3d-lut' ? <p className="text-[10px] leading-4 text-secondary">{EFFECT_WORKSPACE_COPY.fullResetHelp}</p> : null}
-            {filtering ? <p className="text-[10px] leading-4 text-secondary">{EFFECT_WORKSPACE_COPY.reorderHelp}</p> : null}
+            {node.type === '3d-lut' ? <p className="text-[11px] leading-4 text-secondary">{EFFECT_WORKSPACE_COPY.fullResetHelp}</p> : null}
+            {filtering ? <p className="text-[11px] leading-4 text-secondary">{EFFECT_WORKSPACE_COPY.reorderHelp}</p> : null}
             {hidden ? <button aria-disabled={!hidden} className="focus-ring min-h-7 rounded border border-border px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11" onClick={() => { if (hidden) onReveal(); }} type="button">{EFFECT_WORKSPACE_COPY.revealSelected}</button> : null}
             {management}
           </div>
