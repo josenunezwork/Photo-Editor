@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
-import { GHOST } from '../projectButtonStyles';
+import { GHOST } from '@/ui/projects/projectButtonStyles';
 
 /** Review chrome recipes (W1-1): ghost actions for toolbars and the footer, and a segmented strip of section links. */
 export const REVIEW_SEGMENTS = 'control-track inline-flex overflow-hidden rounded border border-control bg-input';

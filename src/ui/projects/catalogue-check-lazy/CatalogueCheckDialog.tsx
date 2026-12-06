@@ -9,7 +9,7 @@ import { CATALOGUE_CHECK_COPY as COPY } from './catalogueCheckCopy';
 import type { CatalogueFindingKind } from './catalogueFindings';
 import { readCatalogueLookResults, type CatalogueLookResult } from './catalogueLookResults';
 import { CatalogueResultTile, CatalogueTile, type CataloguePreviewCache } from './CatalogueTile';
-import { SECONDARY } from '../projectButtonStyles';
+import { SECONDARY } from '@/ui/projects/projectButtonStyles';
 
 const CHIP = 'inline-flex h-6 items-center gap-1.5 rounded-full bg-input px-2 text-[12px] tabular-nums text-secondary';
 const MAKE_CONSISTENT = new Set<CatalogueFindingKind>(['background', 'small-product', 'edge-to-edge', 'off-centre', 'shape', 'corner-logo']);

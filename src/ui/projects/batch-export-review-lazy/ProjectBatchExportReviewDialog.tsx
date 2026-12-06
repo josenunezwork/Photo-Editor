@@ -48,7 +48,7 @@ import type { BatchExportAuditContext } from './batchExportAudit';
 import { summarizeBatchExportOutput } from './batchExportDimensions';
 import { batchExportOutputHelp } from './batchExportDimensionsCopy';
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
-import { GHOST, PRIMARY, SECONDARY } from '../projectButtonStyles';
+import { GHOST, PRIMARY, SECONDARY } from '@/ui/projects/projectButtonStyles';
 
 const FIELD_CLASS =
   'focus-ring min-h-8 w-full rounded border border-border bg-input px-2.5 text-[12px] text-primary [@media(pointer:coarse)]:min-h-11';

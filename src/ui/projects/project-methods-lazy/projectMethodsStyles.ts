@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react';
-import { CARD_KEEP, FOCUS_CARD, GHOST, GHOST_TOGGLE, PRIMARY, SECONDARY, TINTED } from '../projectButtonStyles';
+import { CARD_KEEP, FOCUS_CARD, GHOST, GHOST_TOGGLE, PRIMARY, SECONDARY, TINTED } from '@/ui/projects/projectButtonStyles';
 
 // The button looks live in `../projectButtonStyles`; these names stay for the method screens that import them here.
 export { CARD_KEEP, FOCUS_CARD, GHOST, GHOST_TOGGLE, PRIMARY, TINTED };

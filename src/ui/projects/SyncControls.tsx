@@ -126,7 +126,7 @@ export function SyncBadge({ state, label, title }: { state: SyncState; label: st
   const Icon = meta.Icon;
   return (
     <span
-      className="inline-flex max-w-full items-center gap-1 rounded border border-border bg-input px-1.5 py-0.5 text-[10px] font-medium text-secondary"
+      className="inline-flex max-w-full items-center gap-1 rounded border border-border bg-input px-1.5 py-0.5 text-[11px] font-medium text-secondary"
       data-sync-state={state}
       title={title ?? label}
     >
@@ -283,7 +283,7 @@ function HostedRemoteProjectActions({
           <Tooltip content={disabledReason}>
             <DisabledCloudAction
               ariaLabel={'Download ' + remoteName + ' from cloud'}
-              className="focus-ring inline-flex h-6 items-center gap-1 rounded border border-border bg-input px-1.5 text-[10px] font-medium text-secondary transition-colors duration-150 ease-pro"
+              className="focus-ring inline-flex h-6 items-center gap-1 rounded border border-border bg-input px-1.5 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro"
               dataAttributes={{ 'data-remote-download': remoteId }}
             >
               <Download aria-hidden="true" className="h-3 w-3" />
@@ -292,7 +292,7 @@ function HostedRemoteProjectActions({
           </Tooltip>
         ) : <button
           aria-label={'Download ' + remoteName + ' from cloud'}
-          className="focus-ring inline-flex h-6 items-center gap-1 rounded border border-border bg-input px-1.5 text-[10px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+          className="focus-ring inline-flex h-6 items-center gap-1 rounded border border-border bg-input px-1.5 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
           data-remote-download={remoteId}
           onClick={download}
           type="button"

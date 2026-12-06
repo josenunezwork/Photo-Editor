@@ -164,7 +164,7 @@ function ProjectGridTileView({
         {/* Only unavailable sources need a warning over the photo itself. */}
         {shouldShowSourceBadge(ref) && ref.source.kind === 'placeholder' ? (
           <span
-            className="pointer-events-none absolute left-1.5 top-1.5 rounded-full border border-border bg-panel-raised px-1.5 py-0.5 text-[9px] shadow-sm font-medium text-primary"
+            className="pointer-events-none absolute left-1.5 top-1.5 rounded-full border border-border bg-panel-raised px-1.5 py-0.5 text-[11px] shadow-sm font-medium text-primary"
             data-project-doc-badge={ref.source.kind}
           >
             {ref.source.kind === 'placeholder' && ref.source.reason === 'remote-pending' ? PROJECT_SOURCE_RECOVERY_COPY.cloudBadge : documentSourceBadge(ref)}
@@ -174,7 +174,7 @@ function ProjectGridTileView({
           <div className="pointer-events-none absolute bottom-1.5 right-1.5 flex items-center gap-1">
             {showEditedBadge ? (
               <span
-                className="rounded-full border border-border bg-panel-raised px-1.5 py-0.5 text-[9px] shadow-sm font-medium text-secondary"
+                className="rounded-full border border-border bg-panel-raised px-1.5 py-0.5 text-[11px] shadow-sm font-medium text-secondary"
                 data-project-edited={edited ? ref.id : undefined}
                 data-project-doc-edits-badge={edits !== null && edits > 0 ? ref.id : undefined}
               >
@@ -190,7 +190,7 @@ function ProjectGridTileView({
         {flagLabel ? (
           <span
             className={
-              'pointer-events-none absolute right-1.5 top-1.5 rounded-full border px-1.5 py-0.5 text-[9px] shadow-sm font-semibold text-primary ' +
+              'pointer-events-none absolute right-1.5 top-1.5 rounded-full border px-1.5 py-0.5 text-[11px] shadow-sm font-semibold text-primary ' +
               (flag === 'pick'
                 ? 'border-accent bg-accent-surface'
                 : 'border-danger bg-danger-surface')
@@ -206,7 +206,7 @@ function ProjectGridTileView({
             an sr-only sibling and the glyphs become decoration. */}
         {rating !== null ? (
           <span
-            className="pointer-events-none numeric absolute bottom-1.5 left-1.5 rounded-full border border-warn-border shadow-sm bg-warn-surface px-1.5 py-0.5 text-[9px] font-semibold text-primary"
+            className="pointer-events-none numeric absolute bottom-1.5 left-1.5 rounded-full border border-warn-border shadow-sm bg-warn-surface px-1.5 py-0.5 text-[11px] font-semibold text-primary"
             data-project-doc-rating-badge={rating.toString()}
           >
             <span aria-hidden="true">{'★'.repeat(rating)}</span>

@@ -52,7 +52,7 @@ import { OPEN_PROJECTS_FOR_STORAGE, STORAGE_FULL_OPERATION, storageFullMessage }
 import { openProjectsForStorage } from '@/lib/shell/projectHub';
 import { ProjectMethodProofSheetDialog } from './ProjectMethodProofSheetDialog';
 import { PROJECT_METHOD_PROOF_SHEET_COPY as PROOF_SHEET_COPY } from './projectMethodProofSheetCopy';
-import { DANGER_GHOST } from '../projectButtonStyles';
+import { DANGER_GHOST } from '@/ui/projects/projectButtonStyles';
 import { BUTTON, CARD_KEEP, FOCUS_CARD, GHOST, GHOST_TOGGLE, PRIMARY } from './projectMethodsStyles';
 import { undoProjectMethodResults } from '@/lib/automation/project/jobs/projectMethodUndoAll';
 import { focusProjectMethodResultCard, ProjectMethodNeedCheckGroups } from './ProjectMethodNeedCheckGroups';

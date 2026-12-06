@@ -2,7 +2,7 @@ import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import type { ProjectCollectionAppendWorkflow } from '@/ui/projects/useProjectCollectionAppendWorkflow';
 import { PROJECT_COLLECTION_APPEND_COPY as COPY } from '@/ui/projects/projectCollectionAppendCopy';
-import { SECONDARY } from '../projectButtonStyles';
+import { SECONDARY } from '@/ui/projects/projectButtonStyles';
 
 export interface ProjectCollectionAppendDialogProps { workflow: ProjectCollectionAppendWorkflow; }
 const PAGE_SIZE = 50;

@@ -7,7 +7,7 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { clearFix, loadFixes, recordFix, subscribeFixes } from '@/ui/projects/projectMethodFixes';
 import type { ProjectMethodResultRow } from './projectMethodFlow';
 import { PROJECT_METHOD_FIX_COPY as FIX_COPY } from './projectMethodFixCopy';
-import { ICON_GHOST } from '../projectButtonStyles';
+import { ICON_GHOST } from '@/ui/projects/projectButtonStyles';
 
 /**
  * `Fix this photo…` on a Review card: the person's own way out when a result is wrong, recorded in the Fix ledger.

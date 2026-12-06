@@ -27,7 +27,7 @@ import {
   productListParseErrorMessage,
   PROJECT_PRODUCT_LIST_COPY as COPY,
 } from './projectProductListCopy';
-import { PRIMARY, SECONDARY } from '../projectButtonStyles';
+import { PRIMARY, SECONDARY } from '@/ui/projects/projectButtonStyles';
 
 const VISIBLE_GROUP_CAP = 60;
 const ABSENT_LIST_CAP = 50;
@@ -277,7 +277,7 @@ export function ProjectProductListDialog({
           />
           <LibraryThumbnailImage
             className="h-full w-full object-contain"
-            fallback={<span className="text-[10px] text-secondary">{COPY.noPreview}</span>}
+            fallback={<span className="text-[11px] text-secondary">{COPY.noPreview}</span>}
             value={item.photo.thumbnail}
             wrapperClassName="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded bg-panel"
           />
@@ -287,7 +287,7 @@ export function ProjectProductListDialog({
                 {code}
               </span>
               {item.imagePosition !== undefined && item.imagePosition > 1 ? (
-                <span className="numeric shrink-0 rounded border border-border bg-panel-raised px-1.5 py-0.5 text-[10px] text-secondary">
+                <span className="numeric shrink-0 rounded border border-border bg-panel-raised px-1.5 py-0.5 text-[11px] text-secondary">
                   {COPY.imageOrderBadge(item.imagePosition)}
                 </span>
               ) : null}
@@ -297,7 +297,7 @@ export function ProjectProductListDialog({
                 {item.candidate.title}
               </p>
             ) : null}
-            <p className="truncate text-[10px] text-muted" title={item.photo.title}>
+            <p className="truncate text-[11px] text-muted" title={item.photo.title}>
               {item.photo.title}
             </p>
           </div>
@@ -535,7 +535,7 @@ export function ProjectProductListDialog({
                           <div className="flex min-w-0 items-center gap-2.5 sm:w-60 sm:shrink-0">
                             <LibraryThumbnailImage
                               className="h-full w-full object-contain"
-                              fallback={<span className="text-[10px] text-secondary">{COPY.noPreview}</span>}
+                              fallback={<span className="text-[11px] text-secondary">{COPY.noPreview}</span>}
                               value={item.photo.thumbnail}
                               wrapperClassName="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded bg-panel"
                             />
@@ -598,7 +598,7 @@ export function ProjectProductListDialog({
                     >
                       <LibraryThumbnailImage
                         className="h-full w-full object-contain"
-                        fallback={<span className="text-[10px] text-secondary">{COPY.noPreview}</span>}
+                        fallback={<span className="text-[11px] text-secondary">{COPY.noPreview}</span>}
                         value={photo.thumbnail}
                         wrapperClassName="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded bg-panel"
                       />

@@ -908,7 +908,7 @@ export function ProjectHub(props: ProjectHubProps) {
                     <>
                       {projectResults.length ? (
                         <div aria-label="Projects" role="group">
-                          <div className="px-3 pb-1 pt-1.5 text-[10px] font-semibold uppercase tracking-wide text-secondary">
+                          <div className="px-3 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-secondary">
                             Projects
                           </div>
                           {projectResults.map(renderSearchRow)}
@@ -916,7 +916,7 @@ export function ProjectHub(props: ProjectHubProps) {
                       ) : null}
                       {documentResults.length ? (
                         <div aria-label="Documents" role="group">
-                          <div className="px-3 pb-1 pt-1.5 text-[10px] font-semibold uppercase tracking-wide text-secondary">
+                          <div className="px-3 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-secondary">
                             Documents
                           </div>
                           {documentResults.map(renderSearchRow)}
@@ -924,7 +924,7 @@ export function ProjectHub(props: ProjectHubProps) {
                       ) : null}
                       {recentResults.length ? (
                         <div aria-label={PROJECT_HUB_SEARCH_COPY.recentsGroup} role="group">
-                          <div className="px-3 pb-1 pt-1.5 text-[10px] font-semibold uppercase tracking-wide text-secondary">
+                          <div className="px-3 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-secondary">
                             {PROJECT_HUB_SEARCH_COPY.recentsGroup}
                           </div>
                           {recentResults.map(renderSearchRow)}

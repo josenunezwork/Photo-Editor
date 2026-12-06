@@ -2746,38 +2746,38 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                 details={detailsOpen ? (
                     <div className="flex min-w-0 flex-col gap-1">
                       <span className="break-words text-[12px] font-medium text-primary">{ref.title}</span>
-                      {shouldShowSourceBadge(ref) ? <span className="text-[10px] text-muted">{documentSourceBadge(ref)}</span> : null}
+                      {shouldShowSourceBadge(ref) ? <span className="text-[11px] text-muted">{documentSourceBadge(ref)}</span> : null}
                       <button type="button" disabled={working} className="focus-ring mb-1 rounded border border-border px-2 py-1 text-[12px] text-primary"
                         onClick={() => grid.beginRename(ref, [ref])}>{PROJECT_GRID_COPY.renameOne}</button>
                       {productLabel ? (
-                        <span className="break-words text-[10px] font-medium text-primary" data-project-doc-detail-sku={ref.id}>
+                        <span className="break-words text-[11px] font-medium text-primary" data-project-doc-detail-sku={ref.id}>
                           SKU {productLabel}
                         </span>
                       ) : null}
                       {ref.product?.title ? (
-                        <span className="break-words text-[10px] text-secondary" data-project-doc-detail-product-title={ref.id}>
+                        <span className="break-words text-[11px] text-secondary" data-project-doc-detail-product-title={ref.id}>
                           {ref.product.title}
                         </span>
                       ) : null}
-                  <span className="numeric text-[10px] text-muted">
+                  <span className="numeric text-[11px] text-muted">
                     {dimensionText(Math.round(ref.width), Math.round(ref.height))} ·{' '}
                     {countNoun(ref.layerCount, 'layer')}
                   </span>
                   {captured ? (
-                    <span className="numeric truncate text-[10px] text-muted" data-project-doc-captured={ref.id}>
+                    <span className="numeric truncate text-[11px] text-muted" data-project-doc-captured={ref.id}>
                       Captured {captured.value}
                     </span>
                   ) : null}
                   {captured?.camera ? (
-                    <span className="truncate text-[10px] text-muted" data-project-doc-camera={ref.id}>
+                    <span className="truncate text-[11px] text-muted" data-project-doc-camera={ref.id}>
                       {captured.camera}
                     </span>
                   ) : null}
                   {typeof ref.lastOpenedAt === 'number' ? (
-                    <span className="text-[10px] text-muted">{PROJECT_DETAIL_COPY.opened(formatRecentRelativeTime(ref.lastOpenedAt))}</span>
+                    <span className="text-[11px] text-muted">{PROJECT_DETAIL_COPY.opened(formatRecentRelativeTime(ref.lastOpenedAt))}</span>
                   ) : null}
                   {edits !== null && edits > 0 ? (
-                    <span className="text-[10px] text-muted" data-project-doc-edits={ref.id}>
+                    <span className="text-[11px] text-muted" data-project-doc-edits={ref.id}>
                       {`${countNoun(edits, 'edit')} since added`}
                     </span>
                   ) : null}
@@ -2887,7 +2887,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                               type="button"
                             >
                               <History aria-hidden="true" className="h-3 w-3" />
-                              <span className="numeric text-[10px] font-medium">{reviewSourceCount.toString()}</span>
+                              <span className="numeric text-[11px] font-medium">{reviewSourceCount.toString()}</span>
                             </button>
                           </Popover.Trigger>
                         </Tooltip>
@@ -2926,7 +2926,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                               <ul className="flex flex-col gap-1">
                                 {ref.originalHandle ? <li className="rounded border border-border bg-input px-2 py-1.5" data-doc-version-original={ref.id}>
                                   <span className="block text-[11px] text-primary">{PROJECT_VERSION_REVIEW_COPY.original}</span>
-                                  <span className="text-[10px] text-muted">{PROJECT_VERSION_REVIEW_COPY.originalMeaning}</span>
+                                  <span className="text-[11px] text-muted">{PROJECT_VERSION_REVIEW_COPY.originalMeaning}</span>
                                 </li> : null}
                                 {versions.map((version, index) => {
                                   const description = projectVersionDescription(version, index + 1, versions.length);
@@ -2940,10 +2940,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                                         <span className="break-words text-[11px] leading-4 text-primary">
                                           {description}
                                         </span>
-                                        <span className="numeric text-[10px] text-muted">
+                                        <span className="numeric text-[11px] text-muted">
                                           {formatProjectBytes(version.estimatedBytes)}
                                         </span>
-                                        <span className="text-[9px] text-muted" data-doc-version-fidelity={version.fidelity ?? 'legacy'} data-doc-version-pinned={version.pinned ? 'true' : undefined}>
+                                        <span className="text-[11px] text-muted" data-doc-version-fidelity={version.fidelity ?? 'legacy'} data-doc-version-pinned={version.pinned ? 'true' : undefined}>
                                           {version.fidelity === 'editable' ? 'Editable' : version.fidelity === 'flattened' ? 'Flattened' : 'Legacy snapshot'}
                                           {version.pinned ? ` · ${PROJECT_DETAIL_COPY.versionPinnedBadge}` : ''}
                                         </span>
@@ -3010,7 +3010,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                                 })}
                               </ul>
                             )}
-                            <p className="mt-1.5 px-0.5 text-[10px] leading-4 text-muted" data-doc-versions-footer={ref.id}>
+                            <p className="mt-1.5 px-0.5 text-[11px] leading-4 text-muted" data-doc-versions-footer={ref.id}>
                               Versions are stored on this device only.
                             </p>
                           </Popover.Content>
@@ -3186,7 +3186,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           <span className="min-w-0 flex-1 text-[11px] font-semibold text-primary">
             Instructions for Ask
           </span>
-          <span className="text-[10px] text-muted">
+          <span className="text-[11px] text-muted">
             {project.brief ? 'Brief set' : project.decisions?.length ? 'Decisions only' : 'None yet'}
           </span>
         </button>
@@ -3222,12 +3222,12 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           <NotesChevron aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
           <span className="min-w-0 flex-1 text-[11px] font-semibold text-primary">Notes</span>
           {notesSession?.status === 'failed' ? (
-            <span className="rounded border border-danger bg-danger-surface px-1.5 py-0.5 text-[10px] text-secondary">
+            <span className="rounded border border-danger bg-danger-surface px-1.5 py-0.5 text-[11px] text-secondary">
               {PROJECT_DETAIL_COPY.notesHeaderFailed}
             </span>
           ) : null}
           {shouldShowNotesCounter(notesLength) ? (
-            <span className="numeric text-[10px] text-muted" data-project-notes-counter="true">
+            <span className="numeric text-[11px] text-muted" data-project-notes-counter="true">
               {notesLength.toString()} / {MAX_LIBRARY_PROJECT_NOTES_CHARS.toString()}
             </span>
           ) : null}

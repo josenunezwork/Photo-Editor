@@ -1,7 +1,7 @@
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { PROJECT_SNAPSHOT_OPEN_COPY as COPY } from '@/ui/projects/projectSnapshotOpenCopy';
 import type { SnapshotOpenBodyProps } from './snapshotOpenModel';
-import { SECONDARY } from '../projectButtonStyles';
+import { SECONDARY } from '@/ui/projects/projectButtonStyles';
 
 
 /** The resident dialog owns focus; loading this body never remounts its shell. */

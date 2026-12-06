@@ -404,12 +404,12 @@ export function ProjectCard({
                   />
                 </div>
               </div>
-              <p className="numeric mt-1 text-[10px] text-secondary" role={shownIngestPhase === 'stopping' ? 'status' : undefined}>
+              <p className="numeric mt-1 text-[11px] text-secondary" role={shownIngestPhase === 'stopping' ? 'status' : undefined}>
                 {shownIngestPhase === 'stopping' ? PROJECT_CARD_COPY.importStopping : `${progressCopy?.text}…`}
               </p>
             </div>
           ) : (
-            <p className="min-w-0 flex-1 text-[10px] text-secondary" role="status">
+            <p className="min-w-0 flex-1 text-[11px] text-secondary" role="status">
               {shownIngestPhase === 'stopping'
                 ? PROJECT_CARD_COPY.importStopping
                 : ingestProgress ? projectIngestScanning(ingestProgress.done) : PROJECT_CARD_COPY.importPreparing}

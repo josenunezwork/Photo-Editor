@@ -16,7 +16,7 @@ import type {
   VersionReviewPreview,
   VersionReviewSource,
 } from './versionReviewModel';
-import { GHOST, SECONDARY } from '../projectButtonStyles';
+import { GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
 
 const CHECKERBOARD_STYLE: CSSProperties = {
   backgroundImage:
@@ -125,7 +125,7 @@ function PaneHeader({
           <summary className="focus-ring cursor-pointer rounded px-1 hover:bg-hover">
             {COPY.details}
           </summary>
-          <p className="mt-1 break-all rounded border border-border bg-panel p-1.5 text-[10px]">
+          <p className="mt-1 break-all rounded border border-border bg-panel p-1.5 text-[11px]">
             {COPY.snapshot(source.tileDocumentId)}
           </p>
         </details> : null}
@@ -416,7 +416,7 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
               style={{ left: `${viewport.splitPercent.toFixed(2)}%` }}
             >
               <div className="mx-auto h-full w-0.5 bg-primary shadow-sm" />
-              <div className="absolute left-1/2 top-1/2 flex h-7 w-7 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-control bg-panel-raised text-[10px] text-primary shadow-md">
+              <div className="absolute left-1/2 top-1/2 flex h-7 w-7 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-control bg-panel-raised text-[11px] text-primary shadow-md">
                 ↔
               </div>
             </div>
