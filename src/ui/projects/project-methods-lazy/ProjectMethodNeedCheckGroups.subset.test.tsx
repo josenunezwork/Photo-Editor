@@ -76,11 +76,13 @@ describe('Need a check delivery by ticked photos', () => {
 
   it('disables both delivery buttons with no ticks and Tick All restores the whole-group labels', () => {
     render(<DeliveryGroups {...base} rows={rows} />);
-    // One Tick All toggle: pressed while every photo is ticked; pressing it then unticks the whole group.
-    const tickAll = screen.getByRole('button', { name: SELECT_COPY.tickAll });
-    expect(tickAll.getAttribute('aria-pressed')).toBe('true');
-    fireEvent.click(tickAll);
-    expect(tickAll.getAttribute('aria-pressed')).toBe('false');
+    // One ghost button that says what it will do: Tick None while every photo is ticked, then Tick All. It is not a
+    // toggle, so it never wears a pressed (selected) tint.
+    expect(screen.queryByRole('button', { name: SELECT_COPY.tickAll })).toBeNull();
+    const tickNone = screen.getByRole('button', { name: SELECT_COPY.tickNone });
+    expect(tickNone.hasAttribute('aria-pressed')).toBe(false);
+    fireEvent.click(tickNone);
+    expect(tickNone.textContent).toBe(SELECT_COPY.tickAll);
     const original = screen.getByRole('button', { name: SELECT_COPY.delivery('original', 0, 4) }) as HTMLButtonElement;
     const omit = screen.getByRole('button', { name: SELECT_COPY.delivery('omit', 0, 4) }) as HTMLButtonElement;
     expect(original.disabled).toBe(true);
