@@ -1,5 +1,6 @@
 import type { ExportReviewedSelection } from './projectMethodGroupDecisions';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Check } from 'lucide-react';
 import { ProjectRoleMethods } from './ProjectRoleMethods';
 import { PROJECT_ROLE_METHOD_COPY as ROLE_COPY } from './projectRoleMethodCopy';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
@@ -1702,7 +1703,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
 
   const samplesFooter = view === 'samples' && !choosingSizeGroup && scopeIds.length >= 3 ? <div className="flex w-full flex-wrap items-center justify-between gap-3">
     <div className="grid gap-0.5">
-      <p className="text-[12px] tabular-nums text-primary" data-project-method-sample-readiness="true" id="project-method-sample-readiness" role="status">
+      <p className="text-[11px] tabular-nums text-secondary" data-project-method-sample-readiness="true" id="project-method-sample-readiness" role="status">
         {sampleCheckStatus ?? COPY.sampleCount(samples.length)}
         {selection && !selection.canTry ? ` ${samples.length > 5 ? COPY.sampleMaximum : COPY.sampleMinimum}` : ''}
         {sampleCheckStatus && !allChosenChecked && !selectedSamples ? ` ${COPY.sampleSuggestionsProvisional}` : ''}
@@ -1986,7 +1987,18 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       {view === 'samples' ? <section aria-labelledby="project-methods-samples" className={SECTION}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="focus-ring rounded text-[13px] font-semibold text-primary" data-project-method-step-heading id="project-methods-samples" tabIndex={-1}>{COPY.samplesTitle}</h3>
-          {!reproof && !importedLook && !keptTrials.length && !newPhotoLimit ? <button className={BUTTON} onClick={pickLookFile} type="button">{COPY.openLookFile}</button> : null}
+          <div className="flex flex-wrap items-center gap-2">
+            {orderedSampleOptions.length > 0 && scopeIds.length >= 3 && !choosingSizeGroup ? <>
+              {sampleQuery.trim() ? <span className="text-[11px] text-secondary" role="status">
+                {shownSampleOptions.length ? FIND_COPY.matches(shownSampleOptions.length, orderedSampleOptions.length) : FIND_COPY.noMatch}
+              </span> : null}
+              {sampleQuery ? <button className={BUTTON} onClick={() => setSampleQuery('')} type="button">{FIND_COPY.clear}</button> : null}
+              <input aria-label={FIND_COPY.label} autoComplete="off" className="focus-ring h-8 w-[280px] max-w-full rounded border border-border bg-input px-2 text-[12px] text-primary"
+                id="project-method-sample-find" onChange={event => setSampleQuery(event.target.value)} placeholder={FIND_COPY.placeholder}
+                type="text" value={sampleQuery} />
+            </> : null}
+            {!reproof && !importedLook && !keptTrials.length && !newPhotoLimit ? <button className={BUTTON} onClick={pickLookFile} type="button">{COPY.openLookFile}</button> : null}
+          </div>
         </div>
         {!reproof && !importedLook && !keptTrials.length && !newPhotoLimit ? <ProjectMethodBrandKitBar disabled={proofBusy || trialProgress !== null}
           onStart={look => applyImportedLook(look, 'list')} /> : null}
@@ -2030,19 +2042,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
           {scopeIds.length < 3 ? <p className="text-[12px] text-primary">{COPY.tooFewPhotos}</p> : <>
             {(!currentInventory || currentInventory.pending.length > 0) ? <p className="text-[12px] text-secondary" role="status">{COPY.reading(options?.length ?? 0, scopeIds.length)}</p> : null}
             {currentInventory?.pending.length === 0 && assessedOptions && assessedOptions.length - definitelyRefused < 3 ? <p className="text-[12px] text-secondary">{COPY.fewFindableSamples}</p> : null}
-            {orderedSampleOptions.length > 0 ? <div className="grid gap-1">
-              <label className="text-[12px] text-secondary" htmlFor="project-method-sample-find">{FIND_COPY.label}</label>
-              <div className="flex flex-wrap items-center gap-2">
-                <input autoComplete="off" className="focus-ring h-8 w-64 max-w-full rounded border border-border bg-input px-2 text-[12px] text-primary"
-                  id="project-method-sample-find" onChange={event => setSampleQuery(event.target.value)} placeholder={FIND_COPY.placeholder}
-                  type="text" value={sampleQuery} />
-                {sampleQuery ? <button className={BUTTON} onClick={() => setSampleQuery('')} type="button">{FIND_COPY.clear}</button> : null}
-                {sampleQuery.trim() ? <span className="text-[11px] text-secondary" role="status">
-                  {shownSampleOptions.length ? FIND_COPY.matches(shownSampleOptions.length, orderedSampleOptions.length) : FIND_COPY.noMatch}
-                </span> : null}
-              </div>
-            </div> : null}
-            <ul className="grid grid-cols-[repeat(auto-fill,minmax(132px,1fr))] gap-2" onKeyDown={event => {
+            <ul className="grid grid-cols-6 gap-2" onKeyDown={event => {
               if (event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
               const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[data-project-method-sample-option]'));
               const index = buttons.findIndex(button => button === event.target);
@@ -2064,16 +2064,23 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                   : subjectRefusal ? COPY.sampleNeedsCheck(projectMethodReasonText([subjectRefusal.reason], subjectRefusal.route))
                     : exact === null ? COPY.sampleCheckUnavailable : null;
                 const noteId = `project-method-sample-note-${id}`;
-                const details = [hasPreview ? option.group : COPY.samplePreviewUnavailable, suggestedIds.has(id) ? COPY.suggested : null].filter(Boolean).join(' · ');
-                return <li key={id}><button aria-describedby={note ? noteId : undefined} aria-label={COPY.chooseSample(ref?.title ?? id)} aria-pressed={chosen}
-                  className={`focus-ring grid h-full w-full content-start gap-1 rounded border p-1.5 text-left ${chosen ? 'border-accent bg-accent-surface' : 'border-border bg-panel-raised hover:bg-hover'}`}
+                const suggestedHere = suggestedIds.has(id);
+                const unavailable = !hasPreview;
+                const title = ref?.title ?? id;
+                return <li className="min-w-0" key={id}><button aria-describedby={note ? noteId : undefined} aria-label={COPY.chooseSample(title)} aria-pressed={chosen}
+                  className="focus-ring group grid h-full w-full min-w-0 content-start gap-1 rounded-lg text-left"
                   data-project-method-sample-option={id}
                   onFocus={() => setFocusedSampleId(id)} tabIndex={id === sampleTabStop ? 0 : -1}
                   onClick={() => setManualSamples(chosen ? samples.filter(item => item !== id) : [...samples, id])} type="button">
-                  <span className="grid h-[96px] place-items-center overflow-hidden rounded bg-input">{hasPreview ? <LibraryThumbnailImage className="max-h-full max-w-full object-contain" fallback={null} value={ref?.thumbnail} wrapperClassName="flex h-full w-full items-center justify-center" /> : null}</span>
-                  <span className="truncate text-[11px] text-primary">{ref?.title ?? id}</span>
-                  {details ? <span className="text-[10px] text-secondary">{details}</span> : null}
-                  {note ? <span className="text-[11px] text-secondary" id={noteId}>{note}</span> : null}
+                  <span className={`relative grid aspect-square w-full place-items-center overflow-hidden rounded-lg bg-input ${chosen ? 'ring-2 ring-accent' : 'group-hover:ring-1 group-hover:ring-border'}`}>
+                    {hasPreview ? <LibraryThumbnailImage className="max-h-full max-w-full object-contain" fallback={null} value={ref?.thumbnail} wrapperClassName="flex h-full w-full items-center justify-center" /> : null}
+                    {unavailable ? <span className="px-1 text-center text-[11px] text-secondary">{COPY.samplePreviewUnavailable}</span> : null}
+                    {suggestedHere ? <span className="absolute bottom-1 left-1 rounded-full bg-black/70 px-1.5 py-0.5 text-[11px] text-white">{COPY.suggested}</span> : null}
+                    {chosen ? <span aria-hidden="true" className="absolute right-1 top-1 grid h-5 w-5 place-items-center rounded-full bg-action text-white"><Check className="h-3 w-3" /></span> : null}
+                  </span>
+                  <span className="truncate text-[11px] text-secondary" title={title}>{title}</span>
+                  {note ? <span className="flex items-start gap-1 text-[11px] text-secondary" id={noteId}>
+                    {subjectRefusal && !stillChecking ? <span aria-hidden="true" className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-warn" /> : null}{note}</span> : null}
                 </button></li>;
               })}
             </ul>
