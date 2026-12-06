@@ -27,6 +27,12 @@ npm run catalogue:release -- --in /absolute/path/to/product-photos --out /privat
 npm run catalogue:release -- --in /absolute/path/to/product-photos --out /private/work/custom-release --look /private/work/shop.look.json
 ```
 
+Flags: `--concurrency N` (Prepare photos at a time, 1 to 8) and `--jobs N` (Method workers, 1 to 32)
+default to this machine's cores and memory, capped at 8; they are not part of the saved run, so a
+resume may use different numbers. `--dry-run` checks the originals, Look and output folder, prints the
+plan (photo count, source bytes, worker numbers) as JSON, and writes nothing to `--out`. `--help` anywhere
+on the command line prints usage and exits 0.
+
 Use a flat folder of PNG/JPEG originals and an existing private output parent outside that
 folder. The default matches the quickstart below: 2000 × 2000, white, 7.5% margin, keep shadow,
 JPEG quality 95 for Prepare. Method writes PNGs and editable projects. A supplied Look's size,
