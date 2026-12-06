@@ -1,9 +1,21 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { create } from 'zustand';
 
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { ProjectLookLabel } from '@/lib/library/libraryDb';
-import type { LibraryProject } from '@/lib/library/types';
+import {
+  diffProjectDeliveryState,
+  readProjectDeliveryHeads,
+  subscribeProjectDeliveryLedger,
+  type ProjectDeliveryHeads,
+} from '@/lib/library/projectDeliveryLedger';
+import {
+  projectExportReceiptStatus,
+  readProjectExportActivity,
+  subscribeProjectExportActivity,
+  type ProjectExportReceipt,
+} from '@/lib/library/projectExportActivity';
+import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { projectCardDocumentSummary } from '@/ui/projects/browserModel';
 import { projectCullWaiting, type ProjectWaiting } from '@/ui/projects/projectWaitingModel';
 import { useProjectWaiting, type ProjectWaitingInputs } from '@/ui/projects/useProjectWaiting';
@@ -13,7 +25,7 @@ import { useProjectWaiting, type ProjectWaitingInputs } from '@/ui/projects/useP
  * card that is filtered out or scrolled away does not lose it. Each kind maps one-to-one from the
  * strip the card already shows (`resolveProjectWaitingPair`, then the cull fallback); no new rules.
  */
-export const HUB_PROJECT_STATUS_KINDS = ['running', 'stopped', 'review', 'new-photos', 'stale-look', 'cull', 'idle'] as const;
+export const HUB_PROJECT_STATUS_KINDS = ['running', 'stopped', 'review', 'new-photos', 'stale-look', 'cull', 'exported', 'idle'] as const;
 export type HubProjectStatusKind = typeof HUB_PROJECT_STATUS_KINDS[number];
 
 export interface HubProjectStatus {
@@ -28,8 +40,27 @@ export interface HubProjectStatus {
 
 export type HubProjectStatusSummary = Readonly<Record<HubProjectStatusKind, number>>;
 
-export function hubProjectStatusKind(waiting: ProjectWaiting | null): HubProjectStatusKind {
-  if (!waiting) return 'idle';
+/**
+ * True only when this project's newest local export receipt is a full success and every photo's
+ * saved version still matches what that export delivered. A partial, failed, stopped or unconfirmed
+ * receipt, a missing or older ledger, or any changed or new photo is not "Exported".
+ */
+export function projectIsExported({ project, documents, receipts, heads }: {
+  project: Pick<LibraryProject, 'id' | 'createdAt'>;
+  documents: readonly LibraryDocumentRef[];
+  receipts: readonly ProjectExportReceipt[];
+  heads: ProjectDeliveryHeads | null;
+}): boolean {
+  if (documents.length === 0 || !heads) return false;
+  const latest = receipts.reduce<ProjectExportReceipt | null>((best, entry) =>
+    entry.projectId === project.id && entry.projectCreatedAt === project.createdAt && (!best || entry.at > best.at) ? entry : best, null);
+  if (!latest || projectExportReceiptStatus(latest) !== 'complete' || heads.receiptId !== latest.id) return false;
+  return diffProjectDeliveryState(documents, heads).changedOrNew.length === 0;
+}
+
+/** Waiting signals win; a project with none is "exported" only when `exported`, else idle. */
+export function hubProjectStatusKind(waiting: ProjectWaiting | null, exported = false): HubProjectStatusKind {
+  if (!waiting) return exported ? 'exported' : 'idle';
   const { destination } = waiting;
   switch (destination.kind) {
     case 'review':
@@ -79,16 +110,33 @@ export function useHubProjectStatuses(): { statuses: readonly HubProjectStatus[]
   }, [record]);
 }
 
+const subscribeExportSources = (listener: () => void) => {
+  const offActivity = subscribeProjectExportActivity(listener);
+  const offLedger = subscribeProjectDeliveryLedger(listener);
+  return () => { offActivity(); offLedger(); };
+};
+
+function useProjectExported(project: LibraryProject): boolean {
+  const receipts = useSyncExternalStore(subscribeExportSources, readProjectExportActivity, readProjectExportActivity);
+  const read = () => readProjectDeliveryHeads(project.id, project.createdAt);
+  const heads = useSyncExternalStore(subscribeExportSources, read, read);
+  return useMemo(
+    () => projectIsExported({ project, documents: project.documents, receipts, heads }),
+    [project, receipts, heads],
+  );
+}
+
 function useReportStatus(project: LibraryProject, waiting: ProjectWaiting | null, secondaryWaiting: ProjectWaiting | null) {
   const cull = useMemo(
     () => projectCullWaiting(projectCardDocumentSummary(project.documents), project.documents.length),
     [project.documents],
   );
   const primary = waiting ?? cull;
+  const exported = useProjectExported(project);
   const status: HubProjectStatus = {
     projectId: project.id,
     projectCreatedAt: project.createdAt,
-    kind: hubProjectStatusKind(primary),
+    kind: hubProjectStatusKind(primary, exported),
     waiting: primary,
     secondaryWaiting,
   };

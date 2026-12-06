@@ -143,14 +143,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it('keeps the welcome on an empty device and drops the compact photo bar above existing projects', () => {
+it('keeps the welcome on an empty device and shows no photo entry bar above existing projects', () => {
   const empty = renderSection();
   expect(empty.container.querySelector('[data-hub-photo-entry="welcome"]')).not.toBeNull();
   expect(screen.getByRole('heading', { name: START_SECTION_COPY.dropHeadline })).toBeTruthy();
   empty.unmount();
   seed([project({ id: 'row', name: 'Catalogue' })]);
   const populated = renderSection();
-  expect(populated.container.querySelector('[data-hub-photo-entry="compact"]')).toBeNull();
+  expect(populated.container.querySelector('[data-hub-photo-entry]')).toBeNull();
   expect(populated.container.querySelector('[data-hub-drop-hint="true"]')?.textContent).toContain(
     PROJECTS_SECTION_COPY.dropHint,
   );

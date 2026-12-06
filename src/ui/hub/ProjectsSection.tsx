@@ -41,6 +41,7 @@ import { CLOUD_PROJECT_CONTENT_UNAVAILABLE_LABEL } from '@/ui/projects/syncCopy'
 import { filterProjectsByColor, sortProjects, type ProjectSortOrder } from '@/ui/projects/browserModel';
 import { DROP_SOURCE_READ_FAILED, PROJECT_FOLDER_SCAN_MAX_FILES, folderScanDepthNotice, folderScanLimitNotice, folderScanWasTruncated } from '@/ui/projects/folderScanCopy';
 import {
+  HUB_PROJECT_ACTION_KINDS,
   HUB_PROJECT_ROLLUP_KINDS,
   PROJECTS_SECTION_COPY,
   libraryLoadErrorCanRetry,
@@ -100,6 +101,7 @@ const ROLLUP_RANK: Readonly<Record<HubProjectRollupKind, number>> = {
   review: 2,
   'new-photos': 3,
   'stale-look': 4,
+  exported: 5,
 };
 
 /** Status dot tones match the card strip (`ProjectCard`) using Graphite tokens. */
@@ -109,6 +111,7 @@ const STATUS_DOT_CLASS: Readonly<Record<HubProjectRollupKind, string>> = {
   review: 'bg-ask',
   'new-photos': 'bg-muted',
   'stale-look': 'bg-warn',
+  exported: 'bg-muted',
 };
 
 function isRollupKind(kind: HubProjectStatus['kind']): kind is HubProjectRollupKind {
@@ -117,7 +120,7 @@ function isRollupKind(kind: HubProjectStatus['kind']): kind is HubProjectRollupK
 
 /** True when at least one active project carries an action-needing hub status. */
 export function hasWaitingProjectStatus(summary: HubProjectStatusSummary): boolean {
-  return HUB_PROJECT_ROLLUP_KINDS.some((kind) => summary[kind] > 0);
+  return HUB_PROJECT_ACTION_KINDS.some((kind) => summary[kind] > 0);
 }
 
 /** Defaults to "Needs you first" only when something is waiting and the person has not chosen a sort. */
@@ -1152,7 +1155,7 @@ export function ProjectsSection() {
           onScroll={() => listPlaceRef.current.capture()} ref={listScrollRef}>
           <div className="mx-auto flex min-h-full max-w-[1100px] flex-col">
           {hasNothing ? (
-            <HubPhotoEntry compact={false} prominent={false} onOpenFilePicker={() => void actions?.openFilePicker()} onOpenNewDocumentSetup={() => actions?.openNewDocumentSetup?.()} onPasteImage={() => void actions?.pasteImageFromClipboard()} />
+            <HubPhotoEntry prominent={false} onOpenFilePicker={() => void actions?.openFilePicker()} onOpenNewDocumentSetup={() => actions?.openNewDocumentSetup?.()} onPasteImage={() => void actions?.pasteImageFromClipboard()} />
           ) : null}
           {/* Grid-scoped toolbar: renders only over the grid (never above
               ProjectDetail) and only when the library is non-empty — the empty

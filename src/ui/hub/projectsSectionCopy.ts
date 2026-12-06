@@ -9,7 +9,11 @@ export const HUB_PROJECT_ROLLUP_KINDS = [
   'review',
   'new-photos',
   'stale-look',
+  'exported',
 ] as const satisfies readonly HubProjectStatusKind[];
+
+/** The rollup kinds that ask something of the person; "Exported" is a filter chip only, never a reason to sort first. */
+export const HUB_PROJECT_ACTION_KINDS = HUB_PROJECT_ROLLUP_KINDS.filter(kind => kind !== 'exported');
 
 export type HubProjectRollupKind = typeof HUB_PROJECT_ROLLUP_KINDS[number];
 
@@ -19,6 +23,7 @@ const STATUS_CHIP_LABELS: Readonly<Record<HubProjectRollupKind, string>> = {
   review: 'Needs review',
   'new-photos': 'New photos',
   'stale-look': 'Look out of date',
+  exported: 'Exported',
 };
 
 export const PROJECTS_SECTION_COPY = Object.freeze({
