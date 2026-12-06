@@ -876,13 +876,15 @@ async function runMethodFilesWithWorkers(
     const completed = await resumeCompletedRun();
     if (completed) return completed;
   }
-  // Workers start only now, and no more of them than there are photos to run. With nothing left to run but the
-  // reports or the binding still to settle, the set scans are the work, so the pool is sized to the set.
-  const workers = openWorkers(Math.max(1, Math.min(remaining || entries.length,
+  // Workers start only now. The set scans (marks, captions, capability set) visit every photo, so the pool is sized to
+  // the set; photo work is dispatched to no more of those workers than there are photos left to run. An explicit job
+  // count caps both.
+  const scanWorkers = openWorkers(Math.max(1, Math.min(entries.length,
     requestedJobs ?? methodWorkerCount(undefined, undefined, undefined, await largestSourcePixels(input, entries)))));
+  const photoWorkers = scanWorkers.slice(0, Math.max(1, Math.min(remaining || entries.length, scanWorkers.length)));
   let preparedSet: Awaited<ReturnType<typeof prepareRunSet>>;
   try {
-    preparedSet = await prepareRunSet(learnBrandMarks, setCapabilities.length > 0, maximumBytes, input, entries, workers, options.signal);
+    preparedSet = await prepareRunSet(learnBrandMarks, setCapabilities.length > 0, maximumBytes, input, entries, scanWorkers, options.signal);
   } catch (error) {
     options.signal?.throwIfAborted();
     if (!learnBrandMarks) throw error;
@@ -919,7 +921,7 @@ async function runMethodFilesWithWorkers(
   const { setRasters } = preparedSet;
   const markSet = importedMarks?.markSet ?? preparedSet.markSet;
   const recurringCaptions = learnsCaptions
-    ? await learnRecurringCatalogueCaptions(input, entries, maximumBytes, markSet, options.signal, workers) : null;
+    ? await learnRecurringCatalogueCaptions(input, entries, maximumBytes, markSet, options.signal, scanWorkers) : null;
   const captionMethod = recurringCaptions?.setting ? { ...invocation.method,
     artifact: { ...invocation.method.artifact, marginText: recurringCaptions.setting } } : undefined;
   const brandMarksDigest = importedMarks?.digest ?? (markSet && hash(new TextEncoder().encode(serializeBrandMarkSet(markSet))));
@@ -1090,7 +1092,7 @@ async function runMethodFilesWithWorkers(
   };
 
   try {
-    await runOrderedMethodBatch(entries, workers, preparePhoto, publishPhoto);
+    await runOrderedMethodBatch(entries, photoWorkers, preparePhoto, publishPhoto);
   } finally {
     await journal.close();
   }

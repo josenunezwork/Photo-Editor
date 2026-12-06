@@ -919,7 +919,7 @@ async function workerRun(photos: number) {
   }));
   const budget = vi.spyOn(methodWorker, 'methodWorkerCount').mockReturnValue(8);
   const { execute: _inProcess, jobs: _jobs, ...options } = fixture;
-  return { options, prepare, captions, execute, started, restore: () => [prepare, captions, started, budget].forEach(spy => spy.mockRestore()) };
+  return { options, prepare, captions, execute, started, budget, restore: () => [prepare, captions, started, budget].forEach(spy => spy.mockRestore()) };
 }
 const runFiles = async (out: string) => Object.fromEntries(await Promise.all(
   ['run.json', 'rows.ndjson', 'receipt.json', 'exceptions.json', 'needs-check.html'].map(async name => [name, hash(await readFile(join(out, name)))])));
@@ -971,7 +971,8 @@ it('starts no more workers than the photos left to run', async () => {
     started.mockClear(); execute.mockClear();
     const resumed = await runMethodFiles({ ...options, resume: true });
     expect(resumed).toMatchObject({ count: 10, written: 10 });
-    expect(started).toHaveBeenCalledTimes(3);
+    // The set scans visit all ten photos, so the pool is sized to the set; only the three left run photo work.
+    expect(started).toHaveBeenCalledTimes(8);
     expect(execute).toHaveBeenCalledTimes(3);
 
     const fresh = await runMethodFiles({ ...options, out: join(options.root, 'fresh') });
@@ -979,6 +980,71 @@ it('starts no more workers than the photos left to run', async () => {
     expect(await runFiles(options.out)).toEqual(await runFiles(join(options.root, 'fresh')));
   } finally { restore(); }
 }, 120_000);
+/** In-flight `execute` calls, so a test can see how many workers photo work reached at once. */
+function trackConcurrency(execute: ReturnType<typeof vi.fn>, real: typeof executeMethodWork) {
+  const seen = { now: 0, max: 0 };
+  execute.mockImplementation(async (work: Parameters<typeof executeMethodWork>[0]) => {
+    seen.max = Math.max(seen.max, ++seen.now);
+    await new Promise(resolve => setTimeout(resolve, 15));
+    try { return await real(work); } finally { seen.now--; }
+  });
+  return seen;
+}
+
+it('sizes the set scans to the set and photo work to the photos left, with --jobs capping both', async () => {
+  const { options, execute, started, budget, restore } = await workerRun(40);
+  try {
+    const crash = { ...options, onProgress: (progress: { completed: number }) => {
+      if (progress.completed === 38) throw new Error('simulated-crash');
+    } };
+    await expect(runMethodFiles(crash)).rejects.toThrow('simulated-crash');
+    started.mockClear(); execute.mockClear();
+    const seen = trackConcurrency(execute, executeMethodWork);
+    expect(await runMethodFiles({ ...options, resume: true })).toMatchObject({ count: 40, written: 40 });
+    expect(started).toHaveBeenCalledTimes(8);
+    expect(execute).toHaveBeenCalledTimes(2);
+    expect(seen.max).toBeLessThanOrEqual(2);
+
+    // An explicit --jobs 3 is a hard cap on both.
+    budget.mockImplementation(requested => requested ?? 8);
+    await expect(runMethodFiles({ ...crash, jobs: 3, out: join(options.root, 'capped') })).rejects.toThrow('simulated-crash');
+    started.mockClear(); execute.mockClear();
+    const capped = trackConcurrency(execute, executeMethodWork);
+    await runMethodFiles({ ...options, jobs: 3, out: join(options.root, 'capped'), resume: true });
+    expect(started).toHaveBeenCalledTimes(3);
+    expect(capped.max).toBeLessThanOrEqual(2);
+  } finally { restore(); }
+}, 180_000);
+
+it('refuses to resume a finished run whose saved implementation digest differs, without starting a worker', async () => {
+  const { options, started, restore } = await workerRun(3);
+  try {
+    await runMethodFiles(options);
+    const path = join(options.out, 'run.json');
+    const saved = JSON.parse(await readFile(path, 'utf8'));
+    // run.json already binds the implementation digest through subjectAdmission.
+    expect(saved.subjectAdmission.localMethodImplementationDigest).toBe(LOCAL_METHOD_IMPLEMENTATION_DIGEST);
+    saved.subjectAdmission.localMethodImplementationDigest = '0'.repeat(64);
+    await writeFile(path, JSON.stringify(saved) + '\n');
+    const before = (await readdir(options.out)).sort();
+    started.mockClear();
+    await expect(runMethodFiles({ ...options, resume: true })).rejects.toThrow('Local method implementation changed');
+    expect(started).not.toHaveBeenCalled();
+    // A pre-change destination carries nothing the resume has to add; no file is written into it.
+    expect((await readdir(options.out)).sort()).toEqual(before);
+  } finally { restore(); }
+}, 120_000);
+
+it('documents the default job count, the cap on both kinds of work and the workerless resume in --help', async () => {
+  const help = await promisify(execFile)(process.execPath, ['./node_modules/vite-node/vite-node.mjs', 'scripts/method.ts', '--help'], { cwd: process.cwd() });
+  expect(help.stdout.split('\n').filter(line => /--jobs N|resumes with no workers/.test(line))).toMatchInlineSnapshot(`
+    [
+      "  --jobs N               Limit worker slots (1–32), for the set scans and for photo work alike. Default: the smaller of the",
+      "                         CPU count, 32 and free memory (minus 1 GiB) over each worker's share. A finished run resumes with no workers.",
+    ]
+  `);
+}, 60_000);
+
 it('accepts WebP through the existing colour-managed browser decoder', async () => {
   const fixture = await setup();
   const decoder = await import('../marketplaceBatch/decode');

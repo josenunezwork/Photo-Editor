@@ -1,6 +1,6 @@
 {
   "file": "scripts/catalogue/methodRun.ts",
   "qualified": "8fbc569f657195e2d4fb3c695c31318819f8f668a88c90d0ab21b56fba226b6a",
-  "equivalent": "9c8d0984ad2ee688847b896107005759b7d0799cbdc6451e1edfb644a167c5dc",
-  "reason": "A finished run resumes from its verified journal and reports, and workers start after the journal is read; a photo that runs gets the same method, parameters, marks and captions."
+  "equivalent": "c3cd885770498963ffbdbb8f8b19429362c531ea78fb03ea7247de80cc4aebcd",
+  "reason": "A finished run resumes from its verified journal and reports, and workers start after the journal is read; a photo that runs gets the same method, parameters, marks and captions. The set scans use workers sized to the set while photo work uses at most the photos left; each photo still gets the same method, parameters, marks and captions."
 }
