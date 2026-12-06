@@ -208,3 +208,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0199 | [A look is authored by the engine's own planner, Antigravity and Codex included](0199-a-look-is-authored-by-the-engine-s-own-planner-antigravity.md) |
 | 0200 | [Prepared results that could be freed are reported, not freed](0200-prepared-results-that-could-be-freed-are-reported-not-freed.md) |
 | 0201 | [Saved-Look digest changes are declared, not hashed, and the list covers output code only](0201-saved-look-digest-changes-are-declared-not-hashed-and-the.md) |
+| 0202 | [A Look run's storage pause is recorded on the job record](0202-a-look-run-s-storage-pause-is-recorded-on-the-job-record.md) |

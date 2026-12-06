@@ -1,4 +1,4 @@
-# ADR draft — A Look run's storage pause is recorded on the job record
+# ADR 0202 — A Look run's storage pause is recorded on the job record
 
 - Status: Draft
 - Date: 2026-12-05
