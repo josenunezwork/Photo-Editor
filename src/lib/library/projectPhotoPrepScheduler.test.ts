@@ -115,4 +115,99 @@ describe('project photo idle preparation', () => {
     expect(ports.invalidate).toHaveBeenCalledWith(project.id, project.createdAt, 'first');
     expect(workers).toHaveLength(0);
   });
+
+  describe('worker lifetime', () => {
+    type Script = (request: ProjectPhotoPrepRequest, worker: TestWorker) => unknown | 'error' | 'hang';
+    const photos = (kinds: readonly ('handle' | 'snapshot')[]) => ({
+      ...project,
+      documents: kinds.map((kind, index) => ({
+        id: `p${index}`, title: `p${index}`, width: 100, height: 100, thumbnail: null, layerCount: 1, addedAt: 1,
+        source: kind === 'handle' ? { kind, handle: {} as FileSystemFileHandle } : { kind, tileDocumentId: `p${index}` },
+      })) as LibraryProject['documents'],
+    });
+    function run(target: LibraryProject, script: Script) {
+      ports.load.mockResolvedValue(target);
+      const requests: string[] = [];
+      prep = startProjectIdlePrep(target, {
+        visiblePhotoIds: () => [],
+        workerFactory: () => {
+          const worker = new TestWorker();
+          workers.push(worker);
+          worker.postMessage.mockImplementation(request => {
+            requests.push(request.ref.id);
+            queueMicrotask(() => {
+              const reply = script(request, worker);
+              if (reply === 'hang') return;
+              if (reply === 'error') (worker as unknown as { onerror: (e: unknown) => void }).onerror({ preventDefault() {} });
+              else worker.onmessage?.({ data: reply });
+            });
+          });
+          return worker as unknown as Worker;
+        },
+      });
+      return requests;
+    }
+    const ok = { kind: 'ok', preparation: { witness: {} } };
+    const noAccess = { kind: 'skipped', reason: 'no-access' };
+
+    it('keeps one worker and stops sending handle photos after the first no-access', async () => {
+      const requests = run(photos(Array(20).fill('handle')), () => noAccess);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(workers).toHaveLength(1);
+      expect(requests).toEqual(['p0']);
+    });
+
+    it('keeps one worker through unreadable photos and still prepares the snapshot photos', async () => {
+      const unreadable = new Set(['p0', 'p2', 'p4']);
+      const requests = run(photos(Array(8).fill('snapshot')), request => unreadable.has(request.ref.id)
+        ? { kind: 'skipped', reason: 'unreadable' } : ok);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(workers).toHaveLength(1);
+      expect(requests).toHaveLength(8);
+      expect(ports.write).toHaveBeenCalledTimes(5);
+    });
+
+    it('treats the legacy null reply as unreadable without retiring the worker', async () => {
+      run(photos(['snapshot', 'snapshot']), () => null);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(workers).toHaveLength(1);
+      expect(ports.write).not.toHaveBeenCalled();
+    });
+
+    it('accepts a legacy bare preparation reply', async () => {
+      run(photos(['snapshot']), () => ({ preparation: { witness: {} } }));
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(ports.write).toHaveBeenCalledOnce();
+    });
+
+    it('retires a worker that errors and creates exactly one replacement', async () => {
+      const requests = run(photos(['snapshot', 'snapshot', 'snapshot']), request => request.ref.id === 'p1' ? 'error' : ok);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(requests).toEqual(['p0', 'p1', 'p2']);
+      expect(workers).toHaveLength(2);
+      expect(workers[0]!.terminate).toHaveBeenCalledOnce();
+      expect(ports.write).toHaveBeenCalledTimes(2);
+    });
+
+    it('retires a hung worker after the request timeout, skips the photo, continues, and leaves no timer after stop', async () => {
+      const requests = run(photos(['snapshot', 'snapshot']), request => request.ref.id === 'p0' ? 'hang' : ok);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(requests).toEqual(['p0']);
+      await vi.advanceTimersByTimeAsync(30_000);
+      await vi.advanceTimersByTimeAsync(500);
+      expect(workers).toHaveLength(2);
+      expect(workers[0]!.terminate).toHaveBeenCalledOnce();
+      expect(requests).toEqual(['p0', 'p1']);
+      expect(ports.write).toHaveBeenCalledOnce();
+      prep!.stop();
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('leaves no request timer after stop mid-request', async () => {
+      run(photos(['snapshot']), () => 'hang');
+      await vi.advanceTimersByTimeAsync(100);
+      prep!.stop();
+      expect(vi.getTimerCount()).toBe(0);
+    });
+  });
 });
