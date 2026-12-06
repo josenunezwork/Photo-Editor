@@ -209,3 +209,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0200 | [Prepared results that could be freed are reported, not freed](0200-prepared-results-that-could-be-freed-are-reported-not-freed.md) |
 | 0201 | [Saved-Look digest changes are declared, not hashed, and the list covers output code only](0201-saved-look-digest-changes-are-declared-not-hashed-and-the.md) |
 | 0202 | [A Look run's storage pause is recorded on the job record](0202-a-look-run-s-storage-pause-is-recorded-on-the-job-record.md) |
+| 0203 | [Draft ADR: a Look run whose tab closed continues in the next tab](0203-draft-adr-a-look-run-whose-tab-closed-continues-in-the-next.md) |

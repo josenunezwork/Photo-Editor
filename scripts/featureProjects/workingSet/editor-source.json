@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "0a216b38323faad856f4d7d5a0ad921890f47433",
-  "editorRevision": "0a216b38323faad856f4d7d5a0ad921890f47433",
+  "qualifiedBase": "a645661be9db8167da5cffb4274f8da52b7dacac",
+  "editorRevision": "a645661be9db8167da5cffb4274f8da52b7dacac",
   "files": [
     {
       "path": "index.html",
@@ -2581,8 +2581,8 @@
     },
     {
       "path": "src/automationRuntime/AutomationJobCoordinatorProvider.tsx",
-      "sha256": "197fdd29cd2ec5ef9eb07400356ab07df6f9b88fe7b98e28aa846eacb454718b",
-      "bytes": 44846
+      "sha256": "13cd1370115dbd39d374af77581d576eb18efeaff01abb5b5a14abbe78523547",
+      "bytes": 46428
     },
     {
       "path": "src/automationRuntime/AutomationRoot.tsx",
@@ -6691,8 +6691,8 @@
     },
     {
       "path": "src/lib/automation/project/jobs/coordinator.ts",
-      "sha256": "bce32c6a083412eed0a74a50bd9a3840e5e684d9059dfe1d7020f765a4bb1241",
-      "bytes": 76234
+      "sha256": "67d9c3c88c6350740e2de709808aed09f1d22ab50b3f991af7c4ee82a607f3fb",
+      "bytes": 83461
     },
     {
       "path": "src/lib/automation/project/jobs/creativeSeriesContinuation.ts",
@@ -6711,8 +6711,8 @@
     },
     {
       "path": "src/lib/automation/project/jobs/database.ts",
-      "sha256": "0c561c0c45804ea87ad7fcea5fdf2a4a7ac8d22bb3a5ba335e46a5214bf98ddc",
-      "bytes": 156957
+      "sha256": "ac5ebf3a94d36567fea3641cb5c56d44bd17625e5a37feccf239f50b2932653b",
+      "bytes": 159981
     },
     {
       "path": "src/lib/automation/project/jobs/goalEnvelope.ts",

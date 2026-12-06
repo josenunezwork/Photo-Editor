@@ -1,4 +1,4 @@
-# Draft ADR: a Look run whose tab closed continues in the next tab
+# ADR 0203 — Draft ADR: a Look run whose tab closed continues in the next tab
 
 - Status: accepted (decided in the wave 1 follow-ups of the project-screens round; recorded by lane pn2-auto-resume)
 - Supersedes in part: the rule in `src/lib/automation/project/jobs/coordinator.ts` that interrupted records are
