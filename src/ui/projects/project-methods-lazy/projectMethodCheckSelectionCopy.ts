@@ -10,8 +10,10 @@ const DELIVERY_ACTION: Readonly<Record<GroupDecisionKind, string>> = {
 /** Copy for choosing which photos of a Need a check group a delivery decision covers. */
 export const PROJECT_METHOD_CHECK_SELECTION_COPY = {
   include: (title: string) => `Include ${title}`,
+  /** One toggle: pressed while every photo in the group is ticked; pressing it then unticks them all. */
   tickAll: 'Tick All',
-  untickAll: 'Untick All',
+  /** The group's overflow menu: Select in the Project and the group's check list. */
+  more: 'More',
   ticked: (ticked: number, total: number) => `${ticked} of ${countNoun(total, 'photo')} ticked`,
   help: 'Delivery choices apply to ticked photos. Space ticks the focused photo.',
   /** With every photo ticked the label is exactly the whole-group label. */
