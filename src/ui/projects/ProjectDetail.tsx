@@ -141,6 +141,7 @@ import { ProjectRenameOutcome } from './ProjectRenameDialog';
 import { PROJECT_RENAME_COPY } from './projectRenameCopy';
 import { useProjectBatchExportWorkflow } from './useProjectBatchExportWorkflow';
 import { ProjectBatchExportStatus } from './ProjectBatchExportStatus';
+import { ProjectDeliveryReceiptBar } from './ProjectDeliveryReceiptBar';
 import { PROJECT_BATCH_EXPORT_COPY } from './projectBatchExportCopy';
 import { PROJECT_SELECTION_INSPECTOR_COPY } from './projectDocumentSelectionInspectorCopy';
 import { useProjectDocumentSelection, type ProjectSelectionExport } from './useProjectDocumentSelection';
@@ -1603,13 +1604,19 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     () => sortDocuments(project.documents, docSort).filter(ref => ref.source.kind !== 'placeholder'),
     [project.documents, docSort],
   );
-  const beginProjectExportReview = () => {
+  /** `changed` comes from the delivery receipt bar: those photos lead the scope menu and are chosen. */
+  const beginProjectExportReview = (changed?: readonly LibraryDocumentRef[]) => {
     if (!actions || documentWorkRef.current || exportableProjectDocuments.length === 0) return;
+    const changedIds = changed ? new Set(changed.map(ref => ref.id)) : null;
+    // Re-read against the live list so a photo removed since the bar rendered is not exported.
+    const changedExportable = changedIds ? exportableProjectDocuments.filter(ref => changedIds.has(ref.id)) : [];
+    if (changedIds && changedExportable.length === 0) return;
     const editedKept = exportableProjectDocuments.filter(
       ref => photoLookStates.get(ref.id) === 'kept' || earlierVersionCount(ref) > 0,
     );
     const selectedExportable = captureSelectedDocuments().filter(ref => ref.source.kind !== 'placeholder');
     const scopeOptions = [
+      ...(changedIds ? [{ id: 'changed' as const, documents: changedExportable }] : []),
       ...(photoQuery.active ? [{
         id: 'shown' as const,
         documents: visibleDocuments.filter(ref => ref.source.kind !== 'placeholder'),
@@ -1622,8 +1629,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         : []),
     ];
     reviewExport({
-      documents: exportableProjectDocuments,
-      scope: PROJECT_BATCH_EXPORT_COPY.photoScopes.all,
+      documents: changedIds ? changedExportable : exportableProjectDocuments,
+      scope: changedIds ? PROJECT_BATCH_EXPORT_COPY.photoScopes.changed : PROJECT_BATCH_EXPORT_COPY.photoScopes.all,
       lookStates: photoLookStates,
       hasLookReview: waiting?.destination.kind === 'review' || secondaryWaiting?.destination.kind === 'review',
       scopeOptions,
@@ -2278,7 +2285,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                 className="focus-ring inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-border bg-panel-raised px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
                 data-project-export-photos="true"
                 disabled={working || !actions || exportableProjectDocuments.length === 0}
-                onClick={beginProjectExportReview}
+                onClick={() => beginProjectExportReview()}
                 type="button"
               >
                 <Download aria-hidden="true" className="h-3.5 w-3.5" />
@@ -2555,6 +2562,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       {selection.inspecting ? <Suspense fallback={null}><ProjectDocumentSelectionInspector id={selection.inspectionId} documents={project.documents}
         selected={selection.ids} shown={visibleDocuments} sort={docSort} busy={working} onLoadClose={selection.toggleInspection}
         triggerRef={selection.inspectionTriggerRef} isCurrentView={selection.isCurrentView} onExclude={selection.exclude} /></Suspense> : null}
+      {hasPhotos && (batchExport.view === null || !(batchExport.view.phase === 'running' || batchExport.view.phase === 'stopping'))
+        ? <ProjectDeliveryReceiptBar project={project} documents={exportableProjectDocuments}
+          disabled={working || !actions} onExportChanged={beginProjectExportReview} /> : null}
       <ProjectBatchExportStatus view={batchExport.view} onStop={batchExport.stop} onDismiss={batchExport.dismiss}
         detailsElsewhere={selection.result?.operation.kind === 'export' && selection.result.outcomes.length > 0
           && (selection.result.exportDelivery != null || selection.result.outcomes.every(outcome => outcome.status === 'download-requested'))} />

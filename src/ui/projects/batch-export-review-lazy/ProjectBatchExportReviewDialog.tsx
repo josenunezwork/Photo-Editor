@@ -79,6 +79,8 @@ function suggestedScope(
 ): BatchExportScopeId {
   const first = scopeOptions?.[0];
   if (!first) return 'all';
+  // The delivery receipt bar asked for exactly the changed photos.
+  if (first.id === 'changed') return first.id;
   const finished = scopeOptions?.find(option => option.id === 'edited-kept');
   if (!finished) return first.id;
   if (lookStatus !== 'ready' || (hasLookReview && finished.documents.length === 0)) return finished.id;
