@@ -52,7 +52,7 @@ import { OPEN_PROJECTS_FOR_STORAGE, STORAGE_FULL_OPERATION, storageFullMessage }
 import { openProjectsForStorage } from '@/lib/shell/projectHub';
 import { ProjectMethodProofSheetDialog } from './ProjectMethodProofSheetDialog';
 import { PROJECT_METHOD_PROOF_SHEET_COPY as PROOF_SHEET_COPY } from './projectMethodProofSheetCopy';
-import { BUTTON, PRIMARY, TOGGLE } from './projectMethodsStyles';
+import { BUTTON, CARD_KEEP, FOCUS_CARD, GHOST_TOGGLE, PRIMARY } from './projectMethodsStyles';
 import { undoProjectMethodResults } from '@/lib/automation/project/jobs/projectMethodUndoAll';
 import { focusProjectMethodResultCard, ProjectMethodNeedCheckGroups } from './ProjectMethodNeedCheckGroups';
 import { captureGroupDecision, useProjectMethodGroupDecisions, type ExportReviewedSelection } from './projectMethodGroupDecisions';
@@ -1522,7 +1522,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
           const redone = readyUndone.has(row.ordinal) && undoneEditorStates.get(row.ordinal) === 'redone';
           const pinned = Boolean(storedMessage || refusal || redone || operationPins?.has(row.ordinal));
           const tab = cardTabIndex(row.documentRefId);
-          return <ResultCardShell className={storefront ? 'focus-ring scroll-mt-24 min-w-0 rounded p-1' : `${CARD} focus-ring scroll-mt-24`} data-project-method-result={row.documentRefId} data-project-method-result-state={row.state}
+          return <ResultCardShell className={storefront ? 'focus-ring scroll-mt-24 min-w-0 rounded p-1' : `${CARD} ${FOCUS_CARD} focus-ring scroll-mt-24`} data-project-method-result={row.documentRefId} data-project-method-result-state={row.state}
             ordinal={row.ordinal} onVisible={onVisible} observeSeen={section.state === 'changed' ? observeReadySeen : undefined}
             onSeen={section.state === 'changed' ? markReadySeen : undefined} pinned={pinned} tabIndex={tab} bodyReady={previews.get(row.ordinal)?.key === comparisonKey(row)} title={title}
             data-project-method-keep-refusal={refusal ?? undefined} data-project-method-keep-checking={checking || undefined} key={row.ordinal}
@@ -1570,9 +1570,9 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
                 </details> : null}
                 <div className="flex min-h-8 flex-wrap items-center gap-2">
                   {row.state === 'changed' && terminal && actions && !refusal && !staleLook
-                    ? <button tabIndex={tab} className={PRIMARY} disabled={busy || checking || checkingLookVersion} onClick={event => void keep([row.ordinal], 'card', event.currentTarget)} type="button">{COPY.keep}</button> : null}
+                    ? <button tabIndex={tab} className={CARD_KEEP} disabled={busy || checking || checkingLookVersion} onClick={event => void keep([row.ordinal], 'card', event.currentTarget)} type="button">{COPY.keep}</button> : null}
                   {row.state === 'changed' && terminal
-                    ? <button tabIndex={tab} aria-pressed={held.has(row.ordinal)} className={TOGGLE} disabled={busy}
+                    ? <button tabIndex={tab} aria-pressed={held.has(row.ordinal)} className={GHOST_TOGGLE} disabled={busy}
                       onClick={() => toggleHold(row.ordinal)} type="button">{held.has(row.ordinal) ? REVIEW_COPY.held : REVIEW_COPY.hold}</button> : null}
                   {row.state === 'changed' && terminal ? fixMenu(row, tab) : null}
                   {(refusal === 'keep-storage' || refusal === 'keep-check-unavailable') && actions
@@ -1586,7 +1586,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
                   </> : null}
                   {row.state === 'undone' ? <>
                     <span className="text-[12px] text-secondary">{COPY.undone}</span>
-                    {!staleLook && (readyUndone.has(row.ordinal) || checkingUndone.has(row.ordinal)) ? <button tabIndex={tab} className={BUTTON} disabled={busy || checkingLookVersion || checkingUndone.has(row.ordinal)} onClick={event => void keep([row.ordinal], 'card', event.currentTarget)} type="button">{COPY.keep}</button> : null}
+                    {!staleLook && (readyUndone.has(row.ordinal) || checkingUndone.has(row.ordinal)) ? <button tabIndex={tab} className={CARD_KEEP} disabled={busy || checkingLookVersion || checkingUndone.has(row.ordinal)} onClick={event => void keep([row.ordinal], 'card', event.currentTarget)} type="button">{COPY.keep}</button> : null}
                   </> : null}
                   {canApplyAgain
                     ? <button tabIndex={tab} className={BUTTON} disabled={busy} onClick={() => onApplyAgain?.(row.documentRefId, row.undoneOperationId!)} type="button">{COPY.applyAgain}</button> : null}
