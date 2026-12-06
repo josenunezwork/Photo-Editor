@@ -34,6 +34,7 @@ import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { useAutomationJobCoordinator } from '@/automationRuntime/automationJobCoordinatorStore';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { ChevronLeft } from 'lucide-react';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
 import { rememberProjectMethodReturn, takeProjectMethodReturn, type ProjectMethodNewPhotoScope, type ProjectMethodReviewSection } from '@/ui/projects/projectMethodsRequest';
@@ -118,6 +119,30 @@ export interface ProjectMethodsDialogProps {
   readonly onClose: () => void;
 }
 type View = 'list' | 'role' | 'other-projects' | 'samples' | 'request' | 'proof' | 'run' | 'review' | 'teach-step';
+
+/**
+ * Every view shares one frame: the outline holds still while the step inside it changes (W2-1). Short windows keep
+ * the dialog's own 12 px margin (not 24 px) so Review still fits two rows of pairs at 1280 × 720.
+ */
+const FRAME_SIZE_CLASS = 'w-[min(1120px,calc(100vw-32px))] h-[min(820px,calc(100vh-24px))]';
+/** The Dialog body (its second child) fills the fixed frame, so the footer stays on the bottom edge and the body scrolls. */
+const FRAME_BODY_FILL_CLASS = '[&>div:nth-child(2)]:flex-1';
+/** Review trims the body's vertical padding to 8 px; every pixel there is a pixel of photo. */
+const FRAME_BODY_TIGHT_CLASS = '[&>div:nth-child(2)]:py-2';
+/** Short views centre one reading-width column instead of stretching a single row across the frame. */
+const NARROW_COLUMN_CLASS = 'mx-auto w-full max-w-[560px]';
+const BACK_GHOST = 'focus-ring inline-flex h-7 w-fit items-center gap-1 rounded pl-1 pr-2 text-[12px] font-medium text-secondary hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-50';
+/** Where each authoring view sits on the Samples · Look · Check · Apply trail. */
+const STEP_TRAIL_INDEX: Partial<Record<View, number>> = { samples: 0, request: 1, proof: 2, run: 3 };
+
+function ProjectMethodStepTrail({ current }: { current: number }) {
+  return <ol aria-label={COPY.stepTrailLabel} className="flex shrink-0 items-center gap-2 text-[11px] text-secondary" data-project-method-step-trail="true">
+    {COPY.stepTrail.map((step, index) => <li aria-current={index === current ? 'step' : undefined} className="flex items-center gap-2" key={step}>
+      {index > 0 ? <span aria-hidden="true">·</span> : null}
+      <span className={index === current ? 'font-medium text-primary' : undefined}>{step}</span>
+    </li>)}
+  </ol>;
+}
 type RunScope = 'affected' | 'new' | 'waiting' | 'size-choice' | 'group' | 'selection' | 'project';
 type SizeScopeChoice = { readonly kind: 'group'; readonly group: ProjectMethodSizeGroup; readonly fromSavedList?: true }
   | { readonly kind: 'all'; readonly photoIds: readonly string[]; readonly otherPhotoIds: readonly string[] }
@@ -1690,27 +1715,22 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   </div> : undefined;
 
   if (view === 'role') return <Dialog open title={ROLE_COPY.heading} description={ROLE_COPY.description}
-    initialFocusRef={stepContent} surfaceWidthClass="w-[min(1120px,calc(100vw-32px))]" onOpenChange={open => { if (!open) onClose(); }}>
-    <div className="focus-ring grid max-h-[calc(100vh-160px)] gap-3 overflow-y-auto py-3" ref={stepContent} tabIndex={-1}>
-      {roleReturnView ? <button className={`${BUTTON} w-fit`} type="button" onClick={() => setView(roleReturnView)}>{COPY.back}</button> : null}
+    initialFocusRef={stepContent} surfaceClassName={FRAME_BODY_FILL_CLASS} surfaceWidthClass={FRAME_SIZE_CLASS} onOpenChange={open => { if (!open) onClose(); }}>
+    <div className="focus-ring grid gap-3 py-3" ref={stepContent} tabIndex={-1}>
+      {roleReturnView ? <button className={BACK_GHOST} type="button" onClick={() => setView(roleReturnView)}>
+        <ChevronLeft aria-hidden="true" className="h-4 w-4" />{COPY.back}</button> : null}
       <ProjectRoleMethods key={`${project.id}:${project.createdAt}:${repeatGoal ?? ''}`} project={project}
         selectedIds={repeatGoal ? [] : selectedIds} repeatGoal={repeatGoal} readSource={readSource} onOpenInAsk={onOpenInAsk} />
     </div>
   </Dialog>;
 
-  return <Dialog open title={COPY.title} description={scoped ? undefined : COPY.description} initialFocusRef={stepContent} surfaceWidthClass="w-[min(1120px,calc(100vw-32px))]"
-    returnFocusFallback={reviewSection ? () => document.querySelector<HTMLButtonElement>('[data-project-detail-back]') : undefined}
-    footer={view === 'proof' ? proofFooter : view === 'review' ? <div className="w-full" ref={setReviewFooterHost} /> : samplesFooter} dismissable={!engineBusy && !saving} showCloseButton={!engineBusy && !saving}
-    onOpenChange={open => { if (!open && !engineBusy && !savingNow.current) { sampleTrial.current?.abort(); otherReadController.current?.abort(); onClose(); } }}>
-    <div className={`focus-ring grid min-w-0 grid-cols-1 gap-3 rounded py-3 ${view === 'proof' || view === 'review' || samplesFooter ? '' : 'max-h-[calc(100vh-180px)] overflow-y-auto pr-1'}`}
-      data-project-methods-view={view} ref={stepContent} tabIndex={-1}>
-      {__AGENTIC_PROVIDERS__ && lastEngineRun && !staleLookId && !reproof && !runTarget?.stale && !runTarget?.browserOnly && view !== 'review' && !scoped ? <ProjectMethodRecoveredReceipt key={`${project.id}:${lastEngineRun.runId}`} offerConnection={view !== 'request'} projectId={project.id} run={lastEngineRun}
-        showSettled={view === 'request'} onRecovered={setLastEngineRun} onDismiss={() => { clearLastProjectMethodRun(project.id, lastEngineRun.runId); setLastEngineRun(null); }} /> : null}
-      {(view === 'list' || view === 'samples') && !scoped && hasRoleEdits ? <button className={`${BUTTON} w-fit`} type="button"
-        onClick={() => { setRoleReturnView(view); setView('role'); }}>{ROLE_COPY.open}</button> : null}
-      <input accept=".json,application/json" className="sr-only" data-project-method-file-input="true"
-        onChange={event => void handleLookFilePicked(event.currentTarget.files?.[0])} ref={fileInputRef} tabIndex={-1} type="file" />
-      {back ? <button aria-describedby={noSpareSample ? 'project-method-no-spare-sample' : undefined} className={`${BUTTON} w-fit`}
+  // The description introduces the flow once, on its first screen; later steps carry the trail instead.
+  const firstScreen = view === 'list' || (!back && view !== 'review');
+  const stepTrailIndex = STEP_TRAIL_INDEX[view];
+  const narrowView = view === 'list' || view === 'run';
+  // Review needs its height for photo pairs, so its Back joins the dialog title bar instead of taking a row.
+  const backInTitleBar = view === 'review';
+  const backControl = back ? <button aria-describedby={noSpareSample ? 'project-method-no-spare-sample' : undefined} className={BACK_GHOST}
         disabled={engineBusy || proofBusy || trialProgress !== null || runProgress !== null} ref={backButton} onClick={() => {
         sampleTrial.current?.abort();
         otherReadController.current?.abort();
@@ -1743,7 +1763,24 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
           if (groupTargetIds) { setGroupTargetIds(null); setAffectedPhotoIds(null); onReviewJob?.(null, null); }
         }
         setView(back);
-      }} type="button">{noSpareSample && back === 'request' ? COPY.editLookSettings : COPY.back}</button> : null}
+      }} type="button"><ChevronLeft aria-hidden="true" className="h-4 w-4" />{noSpareSample && back === 'request' ? COPY.editLookSettings : COPY.back}</button> : null;
+  return <Dialog open title={COPY.title} description={scoped || !firstScreen ? undefined : COPY.description} initialFocusRef={stepContent}
+    surfaceClassName={backInTitleBar ? `${FRAME_BODY_FILL_CLASS} ${FRAME_BODY_TIGHT_CLASS}` : FRAME_BODY_FILL_CLASS} surfaceWidthClass={FRAME_SIZE_CLASS} titleLeading={backInTitleBar ? backControl : undefined}
+    returnFocusFallback={reviewSection ? () => document.querySelector<HTMLButtonElement>('[data-project-detail-back]') : undefined}
+    footer={view === 'proof' ? proofFooter : view === 'review' ? <div className="w-full" ref={setReviewFooterHost} /> : samplesFooter} dismissable={!engineBusy && !saving} showCloseButton={!engineBusy && !saving}
+    onOpenChange={open => { if (!open && !engineBusy && !savingNow.current) { sampleTrial.current?.abort(); otherReadController.current?.abort(); onClose(); } }}>
+    <div className={`focus-ring grid min-w-0 grid-cols-1 gap-3 rounded ${backInTitleBar ? '' : 'py-3'} ${narrowView ? NARROW_COLUMN_CLASS : ''}`}
+      data-project-methods-view={view} ref={stepContent} tabIndex={-1}>
+      {__AGENTIC_PROVIDERS__ && lastEngineRun && !staleLookId && !reproof && !runTarget?.stale && !runTarget?.browserOnly && view !== 'review' && !scoped ? <ProjectMethodRecoveredReceipt key={`${project.id}:${lastEngineRun.runId}`} offerConnection={view !== 'request'} projectId={project.id} run={lastEngineRun}
+        showSettled={view === 'request'} onRecovered={setLastEngineRun} onDismiss={() => { clearLastProjectMethodRun(project.id, lastEngineRun.runId); setLastEngineRun(null); }} /> : null}
+      {(view === 'list' || view === 'samples') && !scoped && hasRoleEdits ? <button className={`${BUTTON} w-fit`} type="button"
+        onClick={() => { setRoleReturnView(view); setView('role'); }}>{ROLE_COPY.open}</button> : null}
+      <input accept=".json,application/json" className="sr-only" data-project-method-file-input="true"
+        onChange={event => void handleLookFilePicked(event.currentTarget.files?.[0])} ref={fileInputRef} tabIndex={-1} type="file" />
+      {(back && !backInTitleBar) || stepTrailIndex !== undefined ? <div className="flex min-h-7 items-center justify-between gap-4" data-project-method-step-header="true">
+      {back && !backInTitleBar ? backControl : <span />}
+      {stepTrailIndex !== undefined ? <ProjectMethodStepTrail current={stepTrailIndex} /> : null}
+      </div> : null}
 
       {view === 'list' || (view === 'teach-step' && teachStepContext?.returnTo === 'list') ? <div hidden={view !== 'list'}><section aria-labelledby="project-methods-saved" className={SECTION}>
         <div className="flex flex-wrap items-center justify-between gap-2">
