@@ -46,37 +46,58 @@ function withinDetachedMarkSetCap(json: string): boolean {
 }
 
 /**
- * True exactly when `canonicalJson(a) === canonicalJson(b)` for the job plan, without building either string. The plan
- * grows with the catalogue, so serialising it twice per staged photo made a run quadratic. Leaves that JSON turns into
- * `null` (undefined, functions, non-finite numbers) compare equal, as they do in the canonical text.
+ * Equality of two job plans that agrees with `canonicalJson(a) === canonicalJson(b)` (database.ts) without building
+ * either string; the plan grows with the catalogue, so serialising it twice per staged photo made a run quadratic.
+ * It mirrors that serialiser's rules: undefined, functions, symbols and non-finite numbers all read as `null`; object
+ * keys are visited in stable `localeCompare` order (ties keep insertion order); an array hole renders as empty text,
+ * so it differs from `undefined`/`null`, and a one-element array that is a hole equals `[]`; only own enumerable
+ * string keys count. Where `canonicalJson` throws (a BigInt anywhere it reaches, a cycle) this throws or refuses; it
+ * never accepts such a value.
  */
 export function sameCanonicalValue(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
   const aObject = typeof a === 'object' && a !== null, bObject = typeof b === 'object' && b !== null;
   if (!aObject || !bObject) {
-    if (aObject || bObject) return false;
-    return canonicalNullLeaf(a) && canonicalNullLeaf(b);
+    if (aObject || bObject) { canonicalLeafKind(aObject ? b : a); return false; }
+    const left = canonicalLeafKind(a), right = canonicalLeafKind(b);
+    return left === right && (left === 'null' || a === b);
   }
   const aArray = Array.isArray(a);
   if (aArray !== Array.isArray(b)) return false;
   if (aArray) {
     const left = a as readonly unknown[], right = b as readonly unknown[];
-    if (left.length !== right.length) return false;
-    for (let index = 0; index < left.length; index += 1) if (!sameCanonicalValue(left[index], right[index])) return false;
+    const leftLength = left.length === 1 && !(0 in left) ? 0 : left.length;
+    const rightLength = right.length === 1 && !(0 in right) ? 0 : right.length;
+    if (leftLength !== rightLength) return false;
+    for (let index = 0; index < leftLength; index += 1) {
+      const leftHas = index in left;
+      if (leftHas !== (index in right)) return false;
+      if (leftHas && !sameCanonicalValue(left[index], right[index])) return false;
+    }
     return true;
   }
   const left = a as Record<string, unknown>, right = b as Record<string, unknown>;
-  const keys = Object.keys(left);
-  if (keys.length !== Object.keys(right).length) return false;
-  for (const key of keys) {
-    if (!Object.prototype.hasOwnProperty.call(right, key) || !sameCanonicalValue(left[key], right[key])) return false;
+  let leftKeys = Object.keys(left), rightKeys = Object.keys(right);
+  if (leftKeys.length !== rightKeys.length) return false;
+  // Identical insertion order sorts identically; only a reordering needs the (stable) canonical order on both sides.
+  if (leftKeys.some((key, index) => key !== rightKeys[index])) {
+    leftKeys = leftKeys.sort(canonicalKeyOrder);
+    rightKeys = rightKeys.sort(canonicalKeyOrder);
+  }
+  for (let index = 0; index < leftKeys.length; index += 1) {
+    const key = leftKeys[index]!;
+    if (key !== rightKeys[index] || !sameCanonicalValue(left[key], right[key])) return false;
   }
   return true;
 }
 
-function canonicalNullLeaf(value: unknown): boolean {
-  return value === null || value === undefined || typeof value === 'function' || typeof value === 'symbol'
-    || (typeof value === 'number' && !Number.isFinite(value));
+const canonicalKeyOrder = (left: string, right: string) => left.localeCompare(right);
+
+/** `'null'` for what JSON writes as null, else the primitive's type; a BigInt throws as in `JSON.stringify`. */
+function canonicalLeafKind(value: unknown): string {
+  if (typeof value === 'bigint') throw new TypeError('Do not know how to serialize a BigInt');
+  if (value === null || value === undefined || typeof value === 'function' || typeof value === 'symbol'
+    || (typeof value === 'number' && !Number.isFinite(value))) return 'null';
+  return typeof value;
 }
 
 interface ProjectMethodStoragePorts {
