@@ -231,6 +231,15 @@ async function collectProjectBrandMarks(
   return unreadablePhotos > 0 ? { ...finished, unreadablePhotos } : finished;
 }
 
+const FAST_PASS_PHOTOS = 32;
+
+export interface LearnProjectBrandMarksOptions {
+  readonly useWorkers?: boolean;
+  /** Called once with marks learned from a small spread of photos, before the full pass finishes. */
+  readonly onPreliminary?: (markSet: BrandMarkSet) => void;
+  readonly fastPassCount?: number;
+}
+
 /**
  * Learns repeating corner brand marks across the project's photos on this device without network or models.
  * Both the sample step and the batch job run call this single learner over fitted composites (<= 768 px) or originals.
@@ -240,12 +249,20 @@ export async function learnProjectBrandMarks(
   readSource?: ProjectMethodSourceReader,
   signal?: AbortSignal,
   photoSetDigest?: string,
-  options?: { readonly useWorkers?: boolean },
+  options?: LearnProjectBrandMarksOptions,
 ): Promise<BrandMarkSet> {
   signal?.throwIfAborted();
   const docs = project.documents.slice(0, MAX_PROJECT_METHOD_TARGETS);
   if (docs.length === 0) {
     return { templates: [], photos: 0, distinctPhotos: 0 };
+  }
+  const fastPassCount = options?.fastPassCount ?? FAST_PASS_PHOTOS;
+  if (options?.onPreliminary && docs.length > fastPassCount * 2) {
+    // A small, evenly spread first pass lets the screen act on recurring logos while the full pass keeps reading.
+    const spread = Array.from({ length: fastPassCount }, (_, i) => docs[Math.floor(i * docs.length / fastPassCount)]!);
+    const preliminary = await learnProjectBrandMarks({ ...project, documents: spread }, readSource, signal, undefined, { useWorkers: options.useWorkers });
+    signal?.throwIfAborted();
+    options.onPreliminary(preliminary);
   }
   const { cacheKey, files } = await resolveCacheKeyWithHandleVersions(project, docs, photoSetDigest, signal);
   signal?.throwIfAborted();

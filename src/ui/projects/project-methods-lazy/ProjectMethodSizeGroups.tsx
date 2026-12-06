@@ -89,7 +89,7 @@ export function ProjectMethodUncoveredSizeGroups({ groups, donorName, donorSize,
             <p className="text-[11px] text-secondary">{COPY.unmatchedSizeGroupHint(donorName, group.size.width, group.size.height)}</p>
           </div>
         </div>
-        <button className={PRIMARY} onClick={() => onStartGroup(group)} type="button">{label}</button>
+        <button className={BUTTON} onClick={() => onStartGroup(group)} type="button">{label}</button>
       </div>;
     })}
   </div>;
