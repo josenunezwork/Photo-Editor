@@ -56,32 +56,70 @@ export async function catalogueLinkedFile(photo: LibraryDocumentRef): Promise<Fi
   } catch { return null; }
 }
 
+type CatalogueRunner = { run: ReturnType<typeof createCatalogueWorker>['run']; close: () => void; size?: number };
+
+export function defaultCataloguePoolSize() {
+  const cores = typeof navigator === 'undefined' ? 2 : navigator.hardwareConcurrency || 2;
+  return Math.min(4, Math.max(1, Math.floor(cores / 2)));
+}
+
+/** Independent workers, each with its own queue and timeout; a request goes to the least loaded one. */
+export function createCatalogueWorkerPool(size = defaultCataloguePoolSize()) {
+  const count = Math.max(1, Math.floor(size));
+  const workers = Array.from({ length: count }, () => ({ worker: createCatalogueWorker(), load: 0 }));
+  function run(input: Parameters<ReturnType<typeof createCatalogueWorker>['run']>[0], signal: AbortSignal) {
+    const slot = workers.reduce((best, next) => next.load < best.load ? next : best);
+    slot.load++;
+    return slot.worker.run(input, signal).finally(() => { slot.load--; });
+  }
+  return { run, size: count, close: () => { for (const { worker } of workers) worker.close(); } };
+}
+
 export async function checkCatalogue(project: LibraryProject, signal: AbortSignal,
-  progress: CheckProgress, worker = createCatalogueWorker()) {
+  progress: CheckProgress, worker: CatalogueRunner = createCatalogueWorkerPool()) {
   const photos = [];
-  const updateInterval = Math.max(FINDINGS_UPDATE_INTERVAL, Math.ceil(project.documents.length / 32));
-  try {
-    for (const photo of project.documents) {
-      signal.throwIfAborted();
+  const documents = project.documents;
+  const updateInterval = Math.max(FINDINGS_UPDATE_INTERVAL, Math.ceil(documents.length / 32));
+  const window = Math.max(1, worker.size ?? 1);
+  const inflight = new Map<string, Promise<CatalogueMeasurement | null>>();
+
+  // Never rejects: an unreadable or aborted photo is a null measurement.
+  async function measure(photo: LibraryDocumentRef) {
+    try {
+      if (signal.aborted) return null;
       // A linked file can change outside the project, even when its Library row stays the same.
       const file = photo.source.kind === 'handle' ? await catalogueLinkedFile(photo) : null;
-      signal.throwIfAborted();
+      if (signal.aborted) return null;
       const request: CatalogueRequest | null = photo.source.kind === 'snapshot' ? { kind: 'snapshot', tileId: photo.source.tileDocumentId }
         : file ? { kind: 'file', file } : null;
       const key = JSON.stringify([project.id, project.createdAt, photo.id, photoMeasurementSourceKey(photo), file && photoMeasurementFileKey(file)]);
-      let result = request ? measurements.get(key) : undefined;
-      if (request && !result) {
-        const response = await worker.run(request, signal);
-        signal.throwIfAborted();
-        if (response && !(response instanceof Blob)) result = response;
+      if (!request) return { key, result: undefined };
+      const cached = measurements.get(key);
+      if (cached) return { key, result: cached };
+      let pending = inflight.get(key);
+      if (!pending) {
+        pending = worker.run(request, signal).then(response => response && !(response instanceof Blob) ? response : null);
+        inflight.set(key, pending);
       }
+      return { key, result: (await pending) ?? undefined };
+    } catch { return { key: '', result: undefined }; }
+  }
+
+  const tasks: Promise<{ key: string; result: CatalogueMeasurement | undefined }>[] = [];
+  try {
+    for (let index = 0; index < documents.length; index++) {
+      signal.throwIfAborted();
+      // At most `window` photos are read and decoded ahead of the one being recorded.
+      while (tasks.length < documents.length && tasks.length - index < window) tasks.push(measure(documents[tasks.length]) as never);
+      const { key, result } = await tasks[index];
+      signal.throwIfAborted();
       if (result) {
         measurements.delete(key);
         measurements.set(key, result);
         if (measurements.size > MAX_MEASUREMENTS) measurements.delete(measurements.keys().next().value!);
       }
-      photos.push({ id: photo.id, measurement: result ?? null });
-      if (photos.length < project.documents.length && (photos.length === 1 || photos.length % updateInterval === 0)) {
+      photos.push({ id: documents[index].id, measurement: result ?? null });
+      if (photos.length < documents.length && (photos.length === 1 || photos.length % updateInterval === 0)) {
         progress(photos.length, catalogueFindings(photos));
       } else {
         progress(photos.length);
