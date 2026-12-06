@@ -85,6 +85,8 @@ import { getProjectSyncBackend, useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useHostedAccess } from '@/ui/hosted/HostedAccessGate';
 import { ConfirmDialog, Dialog, Select, Tooltip } from '@/ui/primitives';
+import { ExportDepartureConfirm } from './ExportDepartureConfirm';
+import { guardExportDeparture } from './exportDepartureGuard';
 import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
 import { INGEST_STOP_LABEL, type CardIngestPhase, type CardIngestProgress } from './ProjectCard';
 
@@ -2201,7 +2203,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             aria-label="Back to all projects"
             className="focus-ring inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-border bg-panel-raised px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover"
             data-project-detail-back="true"
-            onClick={onBack}
+            onClick={() => guardExportDeparture(onBack)}
             ref={detailBackRef}
             type="button"
           >
@@ -3242,6 +3244,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           </div>
         ) : null}
       </div>
+
+      <ExportDepartureConfirm onStop={batchExport.stop} running={batchExport.view?.phase === 'running'} />
 
       <ConfirmDialog
         body={projectDeleteConfirmationBody(project)} confirmLabel="Delete Project" failureMessage={PROJECT_CLEANUP_COPY.deleteFailed}

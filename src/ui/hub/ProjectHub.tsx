@@ -44,6 +44,7 @@ import { peelProjectDetailEscape } from '@/ui/projects/projectDetailEscape';
 import { RecentsSection, type RecentsSectionProps } from './RecentsSection';
 import { StartSection, type StartSectionProps } from './StartSection';
 import { START_SECTION_COPY } from './startSectionCopy';
+import { guardExportDeparture } from '@/ui/projects/exportDepartureGuard';
 import {
   HUB_SECTION_METAS,
   type HubSection,
@@ -397,8 +398,10 @@ export function ProjectHub(props: ProjectHubProps) {
       searchInputRef.current?.blur();
       return;
     }
-    setHubSection('projects');
-    selectHubProject(result.projectId);
+    guardExportDeparture(() => {
+      setHubSection('projects');
+      selectHubProject(result.projectId);
+    });
     if (result.kind === 'document' && result.refId) {
       setHubSearchHit(result.refId);
       window.clearTimeout(searchHitTimerRef.current ?? undefined);
@@ -580,8 +583,10 @@ export function ProjectHub(props: ProjectHubProps) {
           return;
         }
         event.preventDefault();
-        useAgentWorkspaceStore.getState().retireHubProjectAsk();
-        selectHubProject(null);
+        guardExportDeparture(() => {
+          useAgentWorkspaceStore.getState().retireHubProjectAsk();
+          selectHubProject(null);
+        });
         return;
       }
       if (hasLiveDocument) {
@@ -614,7 +619,7 @@ export function ProjectHub(props: ProjectHubProps) {
   }, []);
 
   const navigate = (section: HubSection) => {
-    setHubSection(section);
+    guardExportDeparture(() => setHubSection(section));
   };
 
   const importFolderAsProject = () => {

@@ -6,6 +6,12 @@ export const PROJECT_BATCH_EXPORT_COPY = {
   status: 'Project Export',
   requestedPhotos: (count: number) => `${countNoun(count, 'photo')} sent to Downloads`,
   details: 'Export details',
+  departure: {
+    title: 'Stop the export and leave?',
+    body: 'Leaving this project stops the export. Photos already exported stay where they were sent; the rest are not exported.',
+    keep: 'Keep Exporting',
+    stop: 'Stop and Leave',
+  },
   dismiss: 'Dismiss',
   selected: 'Selected',
   all: 'All Documents',

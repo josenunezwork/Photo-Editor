@@ -31,6 +31,7 @@ import { getProjectSyncBackend, registerProjectSyncBackend, useLibraryStore } fr
 import { CanvasActionsProvider, useCanvasActionsRegistry, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { HostedAccessGate } from '@/ui/hosted/HostedAccessGate';
 import { TooltipProvider } from '@/ui/primitives';
+import { registerExportDepartureGuard } from './exportDepartureGuard';
 
 vi.mock('./SyncControls', () => ({
   CloudBackupSection: () => null,
@@ -452,6 +453,18 @@ describe('Project Detail import ownership', () => {
     expect(read).toHaveBeenCalledTimes(101);
     expect(ingest).not.toHaveBeenCalled();
     expect(document.querySelector('[data-ingest-progress]')).toBeNull();
+  });
+
+  it('routes the Back button through the export departure guard', () => {
+    const guard = vi.fn();
+    const unregister = registerExportDepartureGuard(guard);
+    try {
+      renderDetail(project('project-1', []));
+      fireEvent.click(screen.getByRole('button', { name: 'Back to all projects' }));
+      expect(guard).toHaveBeenCalledOnce();
+    } finally {
+      unregister();
+    }
   });
 
   it('makes an unavailable saved source keyboard reachable without opening it', async () => {
