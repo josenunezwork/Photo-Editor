@@ -1,0 +1,122 @@
+import { describe, expect, it } from 'vitest';
+import { methodCandidateByteLength, methodCandidatePayloadDigest } from './projectMethodCandidate';
+import { COMPACT_CANDIDATE_ENCODING, decodeStoredCandidate, encodeStoredCandidate, type CompactStoredCandidate } from './projectMethodCandidateCodec';
+import type { ProjectMethodCandidateRecord } from './projectMethodTypes';
+
+type Candidate = ProjectMethodCandidateRecord['candidate'];
+
+function noisy(length: number, seed: number): Uint8Array {
+  const out = new Uint8Array(length);
+  let x = seed >>> 0 || 1;
+  for (let i = 0; i < length; i += 1) { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; out[i] = x & 255; }
+  return out;
+}
+
+interface Options { readonly shadow?: boolean; readonly logo?: boolean; readonly cleaned?: boolean; readonly native?: boolean; readonly flat?: boolean }
+
+/** Synthetic record with every optional plane switchable; the background is flat and the subject square is noise. */
+function syntheticRecord(width: number, height: number, options: Options = {}): ProjectMethodCandidateRecord {
+  const pixels = width * height;
+  const rgba = new Uint8Array(pixels * 4).fill(240);
+  const mask = new Uint8Array(pixels);
+  if (!options.flat) {
+    const noise = noisy(pixels, 7);
+    for (let y = height >> 2; y < (3 * height) >> 2; y += 1) {
+      for (let x = width >> 2; x < (3 * width) >> 2; x += 1) {
+        const i = y * width + x;
+        mask[i] = 255;
+        rgba.set([noise[i]!, noise[(i + 1) % pixels]!, noise[(i + 2) % pixels]!, 255], i * 4);
+      }
+    }
+  }
+  const alpha = new Float32Array(pixels);
+  for (let i = 0; i < pixels; i += 1) alpha[i] = mask[i]! / 255;
+  const candidate: Candidate = {
+    source: { width, height, rgba, identity: 'photo-a', revision: 'r1', decoder: 'png', orientation: 1, profile: 'srgb' },
+    width, height, mask,
+    transform: { scale: 1, x: 0, y: 0 } as unknown as Candidate['transform'],
+    background: [255, 255, 255], shadow: options.shadow ? 'keep' : 'none',
+    shadowAlpha: options.shadow ? new Uint8Array(pixels).fill(3) : null,
+    effects: [],
+    ...(options.logo ? { logo: { width: 4, height: 2, rgba: noisy(32, 11), box: { x: 1, y: 1, width: 4, height: 2 } } } : {}),
+    preview: { width: 8, height: 8, rgba: noisy(256, 5) },
+    ...(options.cleaned ? { deferredRaster: { cleanedRgba: rgba.slice(), margin: 0.05, requiresSubject: true, maxMainPieces: 1 } } : {}),
+  };
+  return {
+    id: 'method:job:0', jobId: 'job', ordinal: 0, candidate,
+    nativePixels: options.native ? { foreground: rgba.slice(), alpha } : null,
+    receipt: { pixelDigest: 'a'.repeat(64), checks: [], failures: [] } as unknown as ProjectMethodCandidateRecord['receipt'],
+    payloadDigest: 'b'.repeat(64),
+  };
+}
+
+const VARIANTS: readonly Options[] = [
+  {},
+  { shadow: true, logo: true, native: true },
+  { cleaned: true },
+  { shadow: true, logo: true, cleaned: true, native: true },
+];
+
+/** Structured clone stands in for the IndexedDB write and read. */
+const throughStore = (row: unknown) => structuredClone(row);
+
+describe('compact candidate rows', () => {
+  for (const options of VARIANTS) {
+    it(`round-trips every plane and the payload digest (${JSON.stringify(options)})`, async () => {
+      const record = syntheticRecord(64, 48, options);
+      const { row, storedBytes } = await encodeStoredCandidate(record);
+      expect(row.encoding).toBe(COMPACT_CANDIDATE_ENCODING);
+      expect(row.id).toBe(record.id);
+      expect(row.payloadDigest).toBe(record.payloadDigest);
+      expect(storedBytes).toBeGreaterThan(0);
+      const decoded = await decodeStoredCandidate(throughStore(row));
+      expect(decoded).not.toBeNull();
+      expect(decoded).toEqual(record);
+      expect(decoded!.candidate.source.rgba).toBeInstanceOf(Uint8Array);
+      expect(decoded!.candidate.mask).toBeInstanceOf(Uint8Array);
+      if (options.native) expect(decoded!.nativePixels!.alpha).toBeInstanceOf(Float32Array);
+      expect(Boolean(decoded!.candidate.logo)).toBe(Boolean(options.logo));
+      expect(decoded!.candidate.deferredRaster?.cleanedRgba !== undefined).toBe(Boolean(options.cleaned));
+      expect(await methodCandidatePayloadDigest(decoded!.candidate, decoded!.receipt, decoded!.nativePixels))
+        .toBe(await methodCandidatePayloadDigest(record.candidate, record.receipt, record.nativePixels));
+    });
+  }
+
+  it('reads a row in the original raw shape as itself', async () => {
+    const legacy = syntheticRecord(16, 16, { native: true });
+    expect(await decodeStoredCandidate(legacy)).toBe(legacy);
+  });
+
+  it('stores a flat-background 1 MP record in under a third of its raw bytes', async () => {
+    const record = syntheticRecord(1000, 1000, { native: true, flat: true });
+    const raw = methodCandidateByteLength(record);
+    const { storedBytes } = await encodeStoredCandidate(record);
+    expect(raw).toBeGreaterThan(12_000_000);
+    expect(storedBytes * 3).toBeLessThan(raw);
+  });
+
+  it('refuses a corrupt, short or long plane and an unknown encoding without throwing', async () => {
+    const { row } = await encodeStoredCandidate(syntheticRecord(64, 48, { native: true }));
+    const corrupt = throughStore(row) as { candidate: { mask: { deflateRaw: Uint8Array } } };
+    corrupt.candidate.mask.deflateRaw = noisy(corrupt.candidate.mask.deflateRaw.length, 3);
+    expect(await decodeStoredCandidate(corrupt)).toBeNull();
+    for (const delta of [1, -1]) {
+      const wrongLength = throughStore(row) as CompactStoredCandidate & { candidate: { mask: { byteLength: number } } };
+      wrongLength.candidate.mask.byteLength += delta;
+      expect(await decodeStoredCandidate(wrongLength)).toBeNull();
+    }
+    const longAlpha = throughStore(row) as CompactStoredCandidate & { nativePixels: { alpha: { byteLength: number } } };
+    longAlpha.nativePixels.alpha.byteLength += 4;
+    expect(await decodeStoredCandidate(longAlpha)).toBeNull();
+    expect(await decodeStoredCandidate({ ...row, encoding: 'compact-v9' })).toBeNull();
+  });
+
+  it('gives the same payload digest whether or not validated plane digests are passed in', async () => {
+    const record = syntheticRecord(32, 32, { logo: true, native: true });
+    const { sha256Bytes } = await import('@/lib/automation/core/digest');
+    const c = record.candidate;
+    expect(await methodCandidatePayloadDigest(c, record.receipt, record.nativePixels, undefined, undefined, {
+      preview: await sha256Bytes(c.preview.rgba), mask: await sha256Bytes(c.mask), logo: await sha256Bytes(c.logo!.rgba),
+    })).toBe(await methodCandidatePayloadDigest(c, record.receipt, record.nativePixels));
+  });
+});

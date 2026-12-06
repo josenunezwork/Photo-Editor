@@ -1,0 +1,6 @@
+{
+  "file": "src/lib/automation/project/jobs/projectMethodCandidate.ts",
+  "qualified": "65d9b9741cc634965565407bb8bb172e935bf3500ac26aaaea1c656e47f1542f",
+  "equivalent": "5323998ef8193a26b3bd1e37ce61efac98a832af49bf629600a02a314cb3aa38",
+  "reason": "validateMethodCandidate passes the preview, mask and logo digests it already computed to methodCandidatePayloadDigest; the digest is bit-identical and no saved-Look output changes."
+}
