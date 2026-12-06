@@ -100,7 +100,7 @@ export type AutoResumeRefusal = 'uncertain-ledger' | 'attempt-limit' | 'no-progr
 
 export const AUTO_RESUME_ACTOR = 'automatic-recovery';
 export const AUTO_RESUME_CONTINUED_MESSAGE = 'Continued after the tab closed.';
-/** A crash loop stops here: at most this many automatic resumes without a newly completed photo. */
+/** A crash loop stops here: at most this many automatic resumes in a row that settle no photo. */
 const MAX_AUTO_RESUMES_WITHOUT_PROGRESS = 2;
 
 /** CR9 — the in-memory grant, seen by the coordinator as three questions. */
@@ -327,8 +327,6 @@ export class AutomationJobCoordinator {
   private changeObserverGeneration = 0;
   private lastGarbageCollectionAt: number | null = null;
   private methodPreparation: { jobId: string; fence: AutomationJobFence; controller: AbortController } | null = null;
-  /** Per job: the completed count at the last automatic resume and how many resumes saw that count. */
-  private readonly autoResumeHistory = new Map<string, { completed: number; count: number }>();
   private readonly autoResumeRefusals = new Map<string, AutoResumeRefusal>();
   private readonly autoResumeNotePending = new Set<string>();
 
@@ -481,24 +479,49 @@ export class AutomationJobCoordinator {
       }
       let result: AutomationJobMutationResult;
       try {
+        // A Stop pressed on the interrupted run after recovery bumps the
+        // record: re-read it and resume only the exact record judged above.
+        const current = (await this.options.database.load(job.id)).job;
+        if (!current || current.status !== 'interrupted' || current.updatedAt !== job.updatedAt) {
+          this.autoResumeRefusals.set(job.id, 'control-pending');
+          this.changed(job.id);
+          continue;
+        }
         result = await this.options.database.requestControl(job.id, 'resume', AUTO_RESUME_ACTOR);
       } catch {
         continue;
       }
       if (result.status !== 'updated') {
-        this.autoResumeRefusals.set(job.id, 'uncertain-ledger');
+        this.autoResumeRefusals.set(job.id, 'control-pending');
         this.changed(job.id);
         continue;
       }
-      const completed = job.batchSummary?.completed ?? 0;
-      const history = this.autoResumeHistory.get(job.id);
-      this.autoResumeHistory.set(job.id, { completed, count: history && history.completed === completed ? history.count + 1 : 1 });
       this.autoResumeRefusals.delete(job.id);
       this.autoResumeNotePending.add(job.id);
       next[index] = result.job;
       this.changed(job.id);
     }
     return next;
+  }
+
+  /**
+   * Counts the latest run attempts, newest first, that ended because their tab
+   * died and settled no photo, from the stored record alone so a reload does
+   * not reset it. The person's own start is the first; each further one is an
+   * automatic resume that made no progress.
+   */
+  private async interruptedAttemptsWithoutProgress(job: AutomationJobRecord): Promise<number> {
+    const items = await this.options.database.listItems(job.id);
+    let count = 0;
+    for (let index = job.attempts.length - 1; index >= 0; index -= 1) {
+      const attempt = job.attempts[index]!;
+      if (attempt.status !== 'interrupted') break;
+      const progressed = items.items.some((item) => (item.status === 'succeeded' || item.status === 'skipped')
+        && item.endedAt !== null && item.endedAt >= attempt.startedAt && item.endedAt <= attempt.endedAt);
+      if (progressed) break;
+      count += 1;
+    }
+    return count;
   }
 
   private async autoResumeRefusalFor(
@@ -509,9 +532,7 @@ export class AutomationJobCoordinator {
     if (controlAtDeath !== 'none' || job.control.kind !== 'none') return 'control-pending';
     if (job.batchSummary?.resumeSafety !== 'safe' || job.batchSummary.activeOrdinal !== null) return 'uncertain-ledger';
     if (job.attempts.length >= this.options.database.policy.maxAttemptsPerJob) return 'attempt-limit';
-    const history = this.autoResumeHistory.get(job.id);
-    if (history && history.completed === job.batchSummary.completed && history.count >= MAX_AUTO_RESUMES_WITHOUT_PROGRESS)
-      return 'no-progress';
+    if (await this.interruptedAttemptsWithoutProgress(job) > MAX_AUTO_RESUMES_WITHOUT_PROGRESS) return 'no-progress';
     try {
       if (await this.options.canAutoResume?.(job) !== true) return 'sources-need-access';
     } catch {

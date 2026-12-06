@@ -20,7 +20,8 @@ run itself (actor `automatic-recovery`) only if all hold:
 2. no pause or cancel was requested before the tab died;
 3. the ledger is at a safe boundary (`resumeSafety === 'safe'`, no active photo);
 4. attempts are below the policy cap;
-5. fewer than two automatic resumes since the completed count last moved (a crash loop stops);
+5. at most two automatic resumes in a row that settled no photo, counted from the stored attempts and item
+   end times so a reload does not reset it (a crash loop stops);
 6. the host says every remaining photo exists and is readable with `queryPermission` alone; a permission prompt
    is never shown without a click.
 
@@ -35,3 +36,7 @@ unchanged.
   export or publication port, so no paid call is reachable.
 - The refusal is held in memory: the job database has no way to append an event to an unleased record. A durable
   refusal event needs a database API (owner of `database.ts`).
+- A Stop pressed on the interrupted run after recovery is honoured: the coordinator re-reads the record and
+  resumes only if it is unchanged. A Stop that lands in the moment between the coordinator reading the running
+  record and the recovery transaction is still erased by recovery; closing it needs recovery to report the
+  control it cleared (a small `database.ts` addition, pending that file's owner).

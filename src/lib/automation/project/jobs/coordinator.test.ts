@@ -3042,6 +3042,46 @@ describe('pn2-auto-resume — a Look run whose tab closed continues in the next 
     expect(s.next.autoResumeRefusal('method-job')).toBe('no-progress');
   });
 
+  it('stops a crash loop across reloads: each new tab reads the stored attempts, not its own memory', async () => {
+    const s = await orphanedLookRun();
+    const freshTab = (ownerId: string) => new AutomationJobCoordinator({
+      database: s.database, ownerId, now: () => 1_000, getRuntime: () => null, getProject: async () => s.project,
+      projectMethod: { readSource: s.publication.readSource }, canAutoResume: async () => true, canClaim: () => false,
+    });
+    for (const [dead, next] of [['dead-1', 'reload-1'], ['dead-2', 'reload-2']] as const) {
+      await closeTab(s.database, dead);
+      expect(await freshTab(next).runNext(AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE)).toMatchObject({ status: 'ineligible' });
+      expect((await s.database.load('method-job')).job?.status).toBe('queued');
+    }
+    await closeTab(s.database, 'dead-3');
+    const third = freshTab('reload-3');
+    expect(await third.runNext(AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE)).toEqual({ status: 'idle' });
+    const job = (await s.database.load('method-job')).job!;
+    expect(job.status).toBe('interrupted');
+    expect(job.attempts.length).toBeLessThan(s.database.policy.maxAttemptsPerJob);
+    expect(third.autoResumeRefusal('method-job')).toBe('no-progress');
+  });
+
+  it('honours a Stop pressed on the interrupted run between recovery and the automatic resume', async () => {
+    const s = await orphanedLookRun();
+    await closeTab(s.database);
+    const list = s.database.list.bind(s.database);
+    let raced = false;
+    vi.spyOn(s.database, 'list').mockImplementation(async () => {
+      const listing = await list();
+      if (!raced && listing.jobs.some(job => job.id === 'method-job' && job.status === 'interrupted')) {
+        raced = true;
+        // Another live tab's Stop: pause needs no execution lock.
+        expect(await s.database.requestControl('method-job', 'pause', 'person')).toMatchObject({ status: 'updated' });
+      }
+      return listing;
+    });
+    expect(await s.next.runNext(AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE)).toEqual({ status: 'idle' });
+    expect(raced).toBe(true);
+    expect((await s.database.load('method-job')).job?.status).toBe('paused');
+    expect(s.next.autoResumeRefusal('method-job')).toBe('control-pending');
+  });
+
   it('keeps today\'s rule in the same tab: an expired lease without the execution lock is not resumed', async () => {
     let clock = 1_000;
     const { methodJobTestSetup } = await import('./projectMethodTestFixtures');
