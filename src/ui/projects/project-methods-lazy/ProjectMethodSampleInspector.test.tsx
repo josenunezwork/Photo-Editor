@@ -47,7 +47,7 @@ beforeEach(() => {
   put.mockClear();
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ putImageData: put } as unknown as CanvasRenderingContext2D);
   vi.stubGlobal('ImageData', class { constructor(public data: Uint8ClampedArray, public width: number, public height: number) {} });
-  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   for (const [name, value] of [['clientWidth', VIEW.width], ['clientHeight', VIEW.height]] as const) {
     vi.spyOn(HTMLElement.prototype, name, 'get').mockImplementation(function (this: HTMLElement) { return this.getAttribute('role') === 'region' ? value : 0; });
   }
@@ -72,7 +72,7 @@ const shows = ([x, y]: readonly [number, number]) => {
   const w = visible();
   return x >= Math.floor(w.x) && x < w.x + w.width && y >= Math.floor(w.y) && y < w.y + w.height;
 };
-const pressed = (name: string) => screen.getByRole('button', { name }).getAttribute('aria-pressed');
+const pressed = (name: string) => screen.getByRole('radio', { name }).getAttribute('aria-checked');
 const region = () => screen.getByRole('region', { name: COPY.viewport });
 
 function card(value: LocalMethodCandidate, onAccept = vi.fn(), parentOpen = vi.fn(), status: 'checks-passed' | 'needs-check' = 'checks-passed') {
@@ -116,8 +116,8 @@ it('reaches all four corners at native scale by keyboard and by pointer without 
   fireEvent.pointerUp(region(), { pointerId: 1 });
   expect(shows(MARKS.br)).toBe(true);
   expect(shows(MARKS.tl)).toBe(false);
-  fireEvent.click(screen.getByRole('button', { name: COPY.before }));
-  fireEvent.click(screen.getByRole('button', { name: COPY.after }));
+  fireEvent.click(screen.getByRole('radio', { name: COPY.before }));
+  fireEvent.click(screen.getByRole('radio', { name: COPY.after }));
   expect(hashes()).toEqual(before);
   expect(fetch).not.toHaveBeenCalled();
   expect(onAccept).not.toHaveBeenCalled();
@@ -126,7 +126,7 @@ it('reaches all four corners at native scale by keyboard and by pointer without 
 it('fits the whole frame and returns to 100%, by button and by F', () => {
   card(candidate());
   fireEvent.click(screen.getByRole('button', { name: COPY.inspect }));
-  fireEvent.click(screen.getByRole('button', { name: COPY.fit }));
+  fireEvent.click(screen.getByRole('radio', { name: COPY.fit }));
   expect(plane().zoom).toBeCloseTo(Math.min(VIEW.width / W, VIEW.height / H));
   for (const mark of Object.values(MARKS)) expect(shows(mark)).toBe(true);
   fireEvent.keyDown(region(), { key: 'f' });
@@ -140,7 +140,7 @@ it('fits the whole frame and returns to 100%, by button and by F', () => {
 it('registers Before on the After grid within one display pixel', () => {
   card(candidate());
   fireEvent.click(screen.getByRole('button', { name: COPY.inspect }));
-  fireEvent.click(screen.getByRole('button', { name: COPY.before }));
+  fireEvent.click(screen.getByRole('radio', { name: COPY.before }));
   const before = screen.getByRole<HTMLCanvasElement>('img', { name: COPY.before });
   const matrix = /matrix\(([^)]+)\)/.exec(before.parentElement!.style.transform)![1]!.split(',').map(Number);
   const [a, , , d, e, f] = matrix as [number, number, number, number, number, number];
@@ -150,7 +150,7 @@ it('registers Before on the After grid within one display pixel', () => {
   expect(Math.abs(at.y - (22 + 0.5))).toBeLessThanOrEqual(1);
   expect(before.style.width).toBe('100px');
   // Both sides share the same plane, so pan and zoom cannot separate them.
-  fireEvent.click(screen.getByRole('button', { name: COPY.after }));
+  fireEvent.click(screen.getByRole('radio', { name: COPY.after }));
   expect(screen.getByRole<HTMLCanvasElement>('img', { name: COPY.after }).parentElement!.parentElement).toBe(plane().element);
 });
 
@@ -205,7 +205,7 @@ it('never offers or labels a deferred, undersized or refused result as 100%', ()
   for (const value of [deferred, undersized]) {
     render(<ProjectMethodSampleInspector candidate={value} onClose={vi.fn()} returnFocus={() => null} title="Shoe" />);
     expect(screen.getByRole('status').textContent).toBe(SAMPLE_COPY.draftOnly);
-    expect(screen.queryByRole('button', { name: COPY.actual })).toBeNull();
+    expect(screen.queryByRole('radio', { name: COPY.actual })).toBeNull();
     expect(screen.queryByRole('img')).toBeNull();
     cleanup();
   }
