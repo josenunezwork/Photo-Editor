@@ -1,4 +1,4 @@
-# Draft ADR: folder export conflict policy
+# ADR 0198 — Draft ADR: folder export conflict policy
 
 Status: draft (lane pn2-export-conflict, 2026-12-05)
 

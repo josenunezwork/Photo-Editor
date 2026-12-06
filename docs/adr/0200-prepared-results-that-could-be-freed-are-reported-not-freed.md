@@ -1,4 +1,4 @@
-# ADR draft — Prepared results that could be freed are reported, not freed
+# ADR 0200 — Prepared results that could be freed are reported, not freed
 
 Status: draft (pn2-storage-reclaim lane). The report is decided by the lane under delegated product decisions.
 **The delete step described at the end is not built and needs the owner's word**: it deletes stored data.

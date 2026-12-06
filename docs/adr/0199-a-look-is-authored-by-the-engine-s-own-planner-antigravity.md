@@ -1,4 +1,4 @@
-# ADR draft — A look is authored by the engine's own planner, Antigravity and Codex included
+# ADR 0199 — A look is authored by the engine's own planner, Antigravity and Codex included
 
 - Status: Draft (pn2-hydrogen-author lane; the lander numbers it)
 - Date: 2026-12-05
