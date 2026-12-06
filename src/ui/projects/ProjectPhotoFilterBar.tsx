@@ -25,7 +25,7 @@ const SHAPE_OPTIONS = [
 const LOOK_STATE_OPTIONS = [
   { value: 'any', label: COPY.anyLookState }, { value: 'kept', label: COPY.keptLook },
   { value: 'ready', label: COPY.readyLook }, { value: 'needs-check', label: COPY.needsCheckLook },
-  { value: 'none', label: COPY.noLookYet },
+  { value: 'fixed', label: COPY.fixedLook }, { value: 'none', label: COPY.noLookYet },
 ];
 const FLAG_OPTIONS = [
   { value: 'any', label: COPY.anyFlag }, { value: 'pick', label: COPY.pick },

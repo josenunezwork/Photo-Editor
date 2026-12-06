@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ProjectPhotoLookState } from '@/lib/automation/project/jobs/projectMethodCoverage';
+import type { ProjectPhotoResolvedLookState } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { sortDocuments, type DocumentSortOrder } from './browserModel';
 import {
@@ -12,7 +12,7 @@ import { projectSourceInventory } from './projectSourceDiscoveryModel';
 
 /** Criteria are local project view preferences and survive editor visits. */
 export function useProjectPhotoQuery(projectId: string, documents: readonly LibraryDocumentRef[], sort: DocumentSortOrder,
-  initialQuery?: ProjectPhotoQuery, lookStates?: ReadonlyMap<string, ProjectPhotoLookState>) {
+  initialQuery?: ProjectPhotoQuery, lookStates?: ReadonlyMap<string, ProjectPhotoResolvedLookState>) {
   const initialScope = () => ({ projectId, ...readProjectGridView(projectId),
     ...(initialQuery ? { query: initialQuery, expanded: true } : {}), resetVersion: 0 });
   const [scope, setScope] = useState(initialScope);

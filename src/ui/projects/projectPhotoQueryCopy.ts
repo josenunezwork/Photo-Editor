@@ -13,7 +13,7 @@ export const PROJECT_PHOTO_QUERY_COPY = {
   picks: 'Picks', rejects: 'Rejects', fourStars: '4★ & Up',
   size: 'Size', anySize: 'Any size', under500: 'Smaller than 500 px', under1000: 'Smaller than 1000 px', atLeast1000: '1000 px or larger',
   shape: 'Shape', anyShape: 'Any shape', square: 'Square', wide: 'Wide', tall: 'Tall',
-  lookState: 'Look', anyLookState: 'Any look state', keptLook: 'Has a kept look', readyLook: 'Ready to keep', needsCheckLook: 'Needs a check', noLookYet: 'No look yet',
+  lookState: 'Look', anyLookState: 'Any look state', keptLook: 'Has a kept look', readyLook: 'Ready to keep', needsCheckLook: 'Needs a check', fixedLook: 'Fixed by you', noLookYet: 'No look yet',
   flag: 'Flag', rating: 'Rating', camera: 'Camera', capture: 'Capture Date',
   from: 'From', to: 'To', anyFlag: 'Any flag', pick: 'Pick', reject: 'Reject', unflagged: 'Unflagged',
   anyRating: 'Any rating', unrated: 'Unrated', anyCamera: 'Any camera', unknownCamera: 'Unknown camera',
@@ -49,7 +49,7 @@ export function projectPhotoFilterSummary(query: ProjectPhotoQuery): string {
   }
   if (query.lookState !== 'any') {
     const label = query.lookState === 'kept' ? copy.keptLook : query.lookState === 'ready' ? copy.readyLook
-      : query.lookState === 'needs-check' ? copy.needsCheckLook : copy.noLookYet;
+      : query.lookState === 'needs-check' ? copy.needsCheckLook : query.lookState === 'fixed' ? copy.fixedLook : copy.noLookYet;
     parts.push(`${copy.lookState}: ${label}`);
   }
   if (query.flag !== 'any') parts.push(query.flag === 'pick' ? copy.pick : query.flag === 'reject' ? copy.reject : copy.unflagged);

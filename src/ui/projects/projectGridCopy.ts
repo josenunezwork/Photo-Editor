@@ -6,6 +6,7 @@ export const PROJECT_GRID_COPY = {
     'needs-check': 'Needs a check',
     ready: 'Ready',
     kept: 'Kept',
+    fixed: 'Fixed',
   },
   details: (title: string) => `Photo details: ${title}`,
   photoIdentity: (title: string, productLabel: string) => `${productLabel} · ${title}`,

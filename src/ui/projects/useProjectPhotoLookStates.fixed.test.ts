@@ -4,7 +4,7 @@ import { afterEach, expect, it } from 'vitest';
 import { PROJECT_METHOD_EXPORTED_FIX_KINDS } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { recordFix } from './projectMethodFixes';
-import { useProjectFixedPhotoIds } from './useProjectPhotoLookStates';
+import { useProjectFixKinds, useProjectFixedPhotoIds } from './useProjectPhotoLookStates';
 
 const ref = (id: string, tileDocumentId: string): LibraryDocumentRef => ({
   id, title: id, width: 10, height: 10, layerCount: 1, thumbnail: null, addedAt: 1, revisionAtAdd: 1,
@@ -34,4 +34,13 @@ it('reads a malformed ledger as no fixed photos', () => {
   window.localStorage.setItem('gimpshop.projectMethodFixes.v1:p:1', '{"v":1,"fixes":[{"jobId":"job"}]}');
   const { result } = renderHook(() => useProjectFixedPhotoIds(project));
   expect(result.current.size).toBe(0);
+});
+
+it('reads each valid fix kind by photo, newest wins, and skips a stale fix', () => {
+  const { result } = renderHook(() => useProjectFixKinds(project));
+  expect(result.current.size).toBe(0);
+  act(() => { recordFix(project, { jobId: 'job', ordinal: 0, kind: 'original', recordedHead: runHead }, project.documents[0]!, undefined, 1); });
+  expect(result.current).toEqual(new Map([['a', 'original']]));
+  act(() => { recordFix(project, { jobId: 'job', ordinal: 1, kind: 'ask', recordedHead: runHead }, project.documents[0]!, undefined, 2); });
+  expect(result.current).toEqual(new Map([['a', 'ask']]));
 });

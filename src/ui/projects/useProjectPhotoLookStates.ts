@@ -15,6 +15,7 @@ import { loadFixes, subscribeFixes } from './projectMethodFixes';
 
 const EMPTY_LOOK_STATES: ReadonlyMap<string, ProjectPhotoLookState> = new Map();
 const NO_FIXED_PHOTOS: ReadonlySet<string> = new Set();
+const NO_FIX_KINDS: ReadonlyMap<string, ProjectMethodFixKind> = new Map();
 
 /**
  * Photos whose run result the person resolved themselves (the on-device Fix ledger), still on the head they had
@@ -33,6 +34,25 @@ export function useProjectFixedPhotoIds(
     const fixed = validFixedPhotoIds(project.documents, loaded.fixes, kinds);
     return fixed.size ? fixed : NO_FIXED_PHOTOS;
   }, [kinds, project, revision]);
+}
+
+/**
+ * The kind of each valid fix, keyed by photo id, so the audit can say how a photo was resolved. A photo with more
+ * than one valid fix reads its newest. A project with no valid fix returns the same empty map.
+ */
+export function useProjectFixKinds(project: LibraryProject): ReadonlyMap<string, ProjectMethodFixKind> {
+  const [revision, setRevision] = useState(0);
+  useEffect(() => subscribeFixes(() => setRevision(value => value + 1)), []);
+  return useMemo(() => {
+    void revision; // Same trigger as the fixed-photo ids: a saved fix changes only the ledger.
+    const loaded = loadFixes(project);
+    if (!loaded.ok || !loaded.fixes.length) return NO_FIX_KINDS;
+    const kinds = new Map<string, ProjectMethodFixKind>();
+    for (const fix of [...loaded.fixes].sort((left, right) => left.decidedAt - right.decidedAt)) {
+      if (validFixedPhotoIds(project.documents, [fix]).size) kinds.set(fix.documentRefId, fix.kind);
+    }
+    return kinds.size ? kinds : NO_FIX_KINDS;
+  }, [project, revision]);
 }
 
 /** Tracks each photo's highest-settled look state from saved job ledgers without reading pixel bytes. */

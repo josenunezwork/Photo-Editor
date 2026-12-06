@@ -97,7 +97,7 @@ import {
   type DocumentSortOrder,
 } from './browserModel';
 import { useProjectPhotoQuery } from './useProjectPhotoQuery';
-import { useProjectFixedPhotoIds, useProjectPhotoLookStates } from './useProjectPhotoLookStates';
+import { useProjectFixKinds, useProjectFixedPhotoIds, useProjectPhotoLookSnapshot } from './useProjectPhotoLookStates';
 import { ProjectPhotoFilterBar } from './ProjectPhotoFilterBar';
 import { ProjectGridViewControls } from './ProjectGridViewControls';
 import { projectPhotoHitNeedsReset, type ProjectPhotoQuery } from './projectPhotoQueryModel';
@@ -486,9 +486,13 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
 
   // Project view preferences stay local and survive editor visits.
   const [docSort, setDocSort] = useState<DocumentSortOrder>(() => readProjectGridView(project.id).sort);
-  const photoLookStates = useProjectPhotoLookStates(project);
+  const photoLookSnapshot = useProjectPhotoLookSnapshot(project);
+  const photoLookStates = photoLookSnapshot.states;
+  // The grid, its filters and the search-hit check show a fix as `fixed`; exports keep the recorded states.
+  const photoResolvedStates = photoLookSnapshot.resolvedStates;
+  const photoFixKinds = useProjectFixKinds(project);
   const exportFixedPhotoIds = useProjectFixedPhotoIds(project, PROJECT_METHOD_EXPORTED_FIX_KINDS);
-  const photoQuery = useProjectPhotoQuery(project.id, project.documents, docSort, initialCullQuery, photoLookStates);
+  const photoQuery = useProjectPhotoQuery(project.id, project.documents, docSort, initialCullQuery, photoResolvedStates);
   const [removeRejectsOpen, setRemoveRejectsOpen] = useState(false);
   const [rejectRemovalResult, setRejectRemovalResult] = useState<RejectRemovalResult | null>(null);
   // --- IMP9 bulk ingest (pillar 1) + portable export (pillar 5) ---
@@ -848,7 +852,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       if (tile) tile.scrollIntoView({ block: 'center' });
       else grid.revealPhoto(searchHitRefId, 'center');
     };
-    if (!projectPhotoHitNeedsReset(project.documents, photoQuery.query, searchHitRefId, photoLookStates)) {
+    if (!projectPhotoHitNeedsReset(project.documents, photoQuery.query, searchHitRefId, photoResolvedStates)) {
       scrollToHit();
       return undefined;
     }
@@ -1496,7 +1500,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   ) => reviewExport({
     documents: refs.filter(ref => ref.source.kind !== 'placeholder'),
     namingUniverse: exportableProjectDocuments,
-    lookStates: photoLookStates, initialSettings, lookName, scope,
+    lookStates: photoLookStates, fixKinds: photoFixKinds, initialSettings, lookName, scope,
     ...(lookName && exportFixedPhotoIds.size ? { fixedPhotoIds: exportFixedPhotoIds } : {}),
   }, guard);
 
@@ -2658,7 +2662,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             const session = editSession(ref);
             const unsavedEdit = projectSessionHasUnsavedEdit(ref, session);
             const edited = projectDocumentHasEdits(ref, session);
-            const lookState = photoLookStates.get(ref.id) ?? 'none';
+            const lookState = photoResolvedStates.get(ref.id) ?? 'none';
             const tileThumbnail = projectUnsavedSessionPreview(ref, session);
             const isPlaceholder = ref.source.kind === 'placeholder';
             // Revision counts belong only to the exact project/ref captured by this live document.
