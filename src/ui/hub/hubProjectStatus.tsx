@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { create } from 'zustand';
 
+import type { ProjectPhotoLookState } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { ProjectLookLabel } from '@/lib/library/libraryDb';
 import {
@@ -17,7 +18,9 @@ import {
 } from '@/lib/library/projectExportActivity';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { projectCardDocumentSummary } from '@/ui/projects/browserModel';
+import { projectDeliverableDocuments } from '@/ui/projects/projectDeliverableDocuments';
 import { projectCullWaiting, type ProjectWaiting } from '@/ui/projects/projectWaitingModel';
+import { useProjectPhotoLookSnapshot } from '@/ui/projects/useProjectPhotoLookStates';
 import { useProjectWaiting, type ProjectWaitingInputs } from '@/ui/projects/useProjectWaiting';
 
 /**
@@ -45,12 +48,15 @@ export type HubProjectStatusSummary = Readonly<Record<HubProjectStatusKind, numb
  * saved version still matches what that export delivered. A partial, failed, stopped or unconfirmed
  * receipt, a missing or older ledger, or any changed or new photo is not "Exported".
  */
-export function projectIsExported({ project, documents, receipts, heads }: {
+export function projectIsExported({ project, documents: allDocuments, receipts, heads, lookStates }: {
   project: Pick<LibraryProject, 'id' | 'createdAt'>;
   documents: readonly LibraryDocumentRef[];
   receipts: readonly ProjectExportReceipt[];
   heads: ProjectDeliveryHeads | null;
+  /** Held and need-a-check photos are not delivered by an export, so they never take away "Exported". */
+  lookStates?: ReadonlyMap<string, ProjectPhotoLookState>;
 }): boolean {
+  const documents = projectDeliverableDocuments(allDocuments, lookStates);
   if (documents.length === 0 || !heads) return false;
   const latest = receipts.reduce<ProjectExportReceipt | null>((best, entry) =>
     entry.projectId === project.id && entry.projectCreatedAt === project.createdAt && (!best || entry.at > best.at) ? entry : best, null);
@@ -120,9 +126,10 @@ function useProjectExported(project: LibraryProject): boolean {
   const receipts = useSyncExternalStore(subscribeExportSources, readProjectExportActivity, readProjectExportActivity);
   const read = () => readProjectDeliveryHeads(project.id, project.createdAt);
   const heads = useSyncExternalStore(subscribeExportSources, read, read);
+  const { states } = useProjectPhotoLookSnapshot(project);
   return useMemo(
-    () => projectIsExported({ project, documents: project.documents, receipts, heads }),
-    [project, receipts, heads],
+    () => projectIsExported({ project, documents: project.documents, receipts, heads, lookStates: states }),
+    [project, receipts, heads, states],
   );
 }
 
