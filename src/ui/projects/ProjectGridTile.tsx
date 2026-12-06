@@ -85,7 +85,7 @@ export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, tab
   return <div className={`relative flex min-w-0 items-center gap-1.5 px-2 ${showProductSlot ? 'h-10' : 'h-7'}`}
     data-project-doc-footer={photo.id}>
     <div className="min-w-0 flex-1">
-      <button className="focus-ring peer block w-full truncate rounded text-left text-[11px] font-medium leading-[13px] text-primary"
+      <button className="focus-ring peer block w-full truncate rounded text-left text-[12px] font-medium leading-[15px] text-primary"
         aria-label={productLabel ? PROJECT_GRID_COPY.photoIdentity(photo.title, productLabel) : undefined}
         data-project-doc-title={photo.id} tabIndex={tabIndex} title={identity} type="button" onDoubleClick={onRename}
         onClick={event => { if (event.detail === 0) onRename?.(); }}
@@ -122,11 +122,11 @@ function ProjectGridTileView({
     <ProjectPhotoContextMenu disabled={working} onRename={() => call(actions => actions.renameFromMenu(ref))}>
     <div
       className={
-        'group relative flex min-w-0 flex-col rounded border bg-panel transition-colors duration-150 ease-pro hover:bg-panel-raised '
-        + (selected ? 'border-accent ring-2 ring-accent ' : '')
+        'group relative flex min-w-0 flex-col rounded border bg-panel transition-[border-color,box-shadow] duration-150 ease-pro hover:shadow-md '
+        + (selected ? 'border-accent ring-1 ring-accent ' : '')
         + (searchHit
-          ? 'border-accent ring-2 ring-accent'
-          : selected ? '' : 'border-border')
+          ? 'border-accent ring-1 ring-accent'
+          : selected ? '' : 'border-border hover:border-strong')
       }
       data-doc-search-hit={searchHit ? 'true' : undefined}
       data-project-doc-tile={ref.id}
@@ -153,7 +153,7 @@ function ProjectGridTileView({
         {/* Only unavailable sources need a warning over the photo itself. */}
         {shouldShowSourceBadge(ref) && ref.source.kind === 'placeholder' ? (
           <span
-            className="pointer-events-none absolute left-1.5 top-1.5 rounded border border-border bg-panel-raised px-1.5 py-0.5 text-[9px] font-medium text-primary"
+            className="pointer-events-none absolute left-1.5 top-1.5 rounded-full border border-border bg-panel-raised px-1.5 py-0.5 text-[9px] shadow-sm font-medium text-primary"
             data-project-doc-badge={ref.source.kind}
           >
             {ref.source.kind === 'placeholder' && ref.source.reason === 'remote-pending' ? PROJECT_SOURCE_RECOVERY_COPY.cloudBadge : documentSourceBadge(ref)}
@@ -163,7 +163,7 @@ function ProjectGridTileView({
           <div className="pointer-events-none absolute bottom-1.5 right-1.5 flex items-center gap-1">
             {lookState !== 'none' ? (
               <span
-                className={'rounded border px-1.5 py-0.5 text-[9px] font-medium ' + LOOK_STATE_PILL_CLASS[lookState]}
+                className={'rounded-full border px-1.5 py-0.5 text-[9px] shadow-sm font-medium ' + LOOK_STATE_PILL_CLASS[lookState]}
                 data-project-look-state={lookState}
               >
                 {PROJECT_GRID_COPY.lookStates[lookState]}
@@ -171,7 +171,7 @@ function ProjectGridTileView({
             ) : null}
             {showEditedBadge ? (
               <span
-                className="rounded border border-border bg-panel-raised px-1.5 py-0.5 text-[9px] font-medium text-secondary"
+                className="rounded-full border border-border bg-panel-raised px-1.5 py-0.5 text-[9px] shadow-sm font-medium text-secondary"
                 data-project-edited={edited ? ref.id : undefined}
                 data-project-doc-edits-badge={edits !== null && edits > 0 ? ref.id : undefined}
               >
@@ -187,7 +187,7 @@ function ProjectGridTileView({
         {flagLabel ? (
           <span
             className={
-              'pointer-events-none absolute right-1.5 top-1.5 rounded border px-1.5 py-0.5 text-[9px] font-semibold text-primary ' +
+              'pointer-events-none absolute right-1.5 top-1.5 rounded-full border px-1.5 py-0.5 text-[9px] shadow-sm font-semibold text-primary ' +
               (flag === 'pick'
                 ? 'border-accent bg-accent-surface'
                 : 'border-danger bg-danger-surface')
@@ -203,7 +203,7 @@ function ProjectGridTileView({
             an sr-only sibling and the glyphs become decoration. */}
         {rating !== null ? (
           <span
-            className="pointer-events-none numeric absolute bottom-1.5 left-1.5 rounded border border-warn-border bg-warn-surface px-1.5 py-0.5 text-[9px] font-semibold text-primary"
+            className="pointer-events-none numeric absolute bottom-1.5 left-1.5 rounded-full border border-warn-border shadow-sm bg-warn-surface px-1.5 py-0.5 text-[9px] font-semibold text-primary"
             data-project-doc-rating-badge={rating.toString()}
           >
             <span aria-hidden="true">{'★'.repeat(rating)}</span>
@@ -219,7 +219,7 @@ function ProjectGridTileView({
         tabIndex={accessoryTabIndex} onRename={working ? undefined : () => call(actions => actions.rename(ref))}>
         <Popover.Root open={detailsOpen} onOpenChange={open => call(actions => actions.detailsChange(ref, open))}>
           <Popover.Trigger asChild><button aria-label={PROJECT_GRID_COPY.details(ref.title)} tabIndex={accessoryTabIndex} type="button"
-            className="focus-ring inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"><MoreHorizontal aria-hidden="true" className="h-3.5 w-3.5" /></button></Popover.Trigger>
+            className="focus-ring inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted opacity-0 transition-[color,background-color,opacity] duration-150 ease-pro hover:bg-hover hover:text-primary focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 aria-expanded:opacity-100 [@media(hover:none)]:opacity-100"><MoreHorizontal aria-hidden="true" className="h-3.5 w-3.5" /></button></Popover.Trigger>
           {detailsOpen ? <Popover.Portal container={pane.current}><Popover.Content
             onOpenAutoFocus={event => { if (call(actions => actions.versionsOpen(ref))) event.preventDefault(); }}
             onCloseAutoFocus={event => { if (call(actions => actions.otherDetailsOpen(ref))) event.preventDefault(); }}

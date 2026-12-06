@@ -35,7 +35,7 @@ import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { PROJECT_BUSY_REFUSAL, PROJECT_PLACEHOLDER_REFUSAL, refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
 
 import * as Popover from '@radix-ui/react-popover';
-import { ArrowLeft, ChevronDown, ChevronRight, Copy, Download, ExternalLink, Eye, Flag, FolderOpen, HardDrive, History, Pin, RotateCcw, Star, Trash2, Upload, X } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ChevronRight, Copy, Download, ExternalLink, Eye, Flag, FolderOpen, HardDrive, History, ImagePlus, Pin, RotateCcw, Star, Trash2, Upload, X } from 'lucide-react';
 
 import { downloadBlob } from '@/lib/export/encode';
 import type { Document as EditorDocument } from '@/model/Document';
@@ -2201,7 +2201,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         <div className={`flex items-center gap-1.5 ${titleRow.layout === 'stacked' ? 'flex-wrap' : 'flex-nowrap'}`} ref={titleRow.row}>
           <button
             aria-label="Back to all projects"
-            className="focus-ring inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-border bg-panel-raised px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover"
+            className="focus-ring -ml-1.5 inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded px-1.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
             data-project-detail-back="true"
             onClick={() => guardExportDeparture(onBack)}
             ref={detailBackRef}
@@ -2214,7 +2214,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             aria-label="Project title"
             aria-describedby={rename.view && rename.view.phase !== 'draft' ? 'project-detail-rename-outcome' : undefined}
             aria-busy={rename.busy}
-            className="focus-ring h-8 min-w-0 flex-1 truncate rounded border border-transparent bg-transparent px-2 text-[15px] font-semibold text-primary hover:border-border focus:border-border focus:bg-input focus:text-clip"
+            className="focus-ring h-9 min-w-0 flex-1 truncate rounded border border-transparent bg-transparent px-2 text-[20px] font-semibold tracking-tight text-primary hover:border-border focus:border-border focus:bg-input focus:text-clip"
             data-project-detail-title="true"
             onBlur={commitTitle}
             onChange={(event) => {
@@ -2248,7 +2248,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             title={rename.view?.name ?? project.name}
             value={rename.view?.name ?? project.name}
           />
-          <div className={`relative flex min-w-0 items-center gap-x-1 gap-y-1.5 ${titleRow.layout === 'stacked' ? 'basis-full flex-wrap' : 'shrink-0'}`} ref={titleRow.actions}>
+          <div className={`relative flex min-w-0 items-center gap-x-1.5 gap-y-1.5 ${titleRow.layout === 'stacked' ? 'basis-full flex-wrap' : 'shrink-0'}`} ref={titleRow.actions}>
             <Tooltip content={ingestBusy ? FIRST_RUN_EMPTY_COPY.addingPhotos : PROJECT_DETAIL_COPY.addPhotosTooltip(project.name)} side="bottom">
               <button
                 aria-disabled={ingestBusy || undefined}
@@ -2382,8 +2382,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                   {PROJECT_DETAIL_COPY.check}
                 </button>
               </Tooltip>
-              <div className="flex items-center gap-1.5" data-doc-sort="true">
-                <span className="text-[10px] uppercase tracking-wide text-muted">Sort</span>
+              <div className="ml-auto flex items-center gap-1.5" data-doc-sort="true">
+                <span className="text-[11px] text-secondary">Sort</span>
                 <Select
                   className="h-8 [@media(pointer:coarse)]:min-h-11"
                   label="Sort documents"
@@ -2613,11 +2613,14 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
 
       {project.documents.length === 0 ? (
         <div
-          className="mt-2 rounded border border-dashed border-border bg-input px-3 py-6 text-center text-[12px] text-muted"
+          className="mt-3 flex flex-col items-center rounded-panel border border-dashed border-strong bg-panel px-6 py-16 text-center"
           data-project-documents-empty="true"
         >
-          <p>{EMPTY_PROJECT_PRIMARY_MESSAGE}</p>
-          <p className="mt-1 text-[11px]">{EMPTY_PROJECT_SECONDARY_MESSAGE}</p>
+          <span aria-hidden="true" className="mb-3 grid size-11 place-items-center rounded-full bg-inset text-secondary">
+            <ImagePlus className="size-5" />
+          </span>
+          <p className="max-w-md text-[14px] font-medium text-primary">{EMPTY_PROJECT_PRIMARY_MESSAGE}</p>
+          <p className="mt-1 max-w-md text-[12px] text-secondary">{EMPTY_PROJECT_SECONDARY_MESSAGE}</p>
         </div>
       ) : visibleDocuments.length === 0 ? (
         <div className="mt-2 rounded border border-dashed border-border bg-input px-3 py-4 text-[12px] text-secondary" data-doc-filter-empty="true">

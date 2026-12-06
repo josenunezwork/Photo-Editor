@@ -88,7 +88,7 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
   return (
     <div className="min-w-0 space-y-2" data-project-photo-query="true">
       <div className="flex flex-wrap items-center gap-2">
-        <label className="relative min-w-[160px] flex-1">
+        <label className="relative min-w-[160px] max-w-[360px] flex-1">
           <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted" />
           <span className="sr-only">{COPY.titleLabel}</span>
           <input className={FIELD_CLASS + ' pl-8'} data-project-photo-title="true" maxLength={PROJECT_PHOTO_TITLE_LIMIT}
