@@ -1,0 +1,255 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  brandKitFileName,
+  deleteBrandKit,
+  MAX_BRAND_KIT_FILE_BYTES,
+  normalizeBrandKitSwatches,
+  parseBrandKitFile,
+  readBrandKits,
+  saveBrandKit,
+  serializeBrandKitFile,
+  type BrandKitInput,
+  type BrandKitsRead,
+  type BrandKitV1,
+  type BrandKitWriteResult,
+} from '@/lib/library/brandKitStore';
+import { saveTextFile } from '@/lib/export/encode';
+import { ConfirmDialog, Dialog } from '@/ui/primitives';
+import { readOtherProjectMethods, serializeProjectLookFile, type OtherProjectSavedLook } from '@/ui/projects/project-methods-lazy/projectMethodShare';
+import { BUTTON, PRIMARY, SECTION } from '@/ui/projects/project-methods-lazy/projectMethodsStyles';
+import { BRAND_KITS_COPY as COPY } from './brandKitsCopy';
+
+const INPUT = 'focus-ring min-h-8 w-full rounded border border-border bg-input px-2 text-[12px] text-primary';
+const KEEP_CURRENT = '__keep__';
+
+interface BrandKitsDialogProps {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  /** Test seam; the browser's localStorage otherwise. */
+  readonly storage?: Storage | null;
+  /** Test seam for reading saved looks from every project on this device. */
+  readonly readLooks?: (signal: AbortSignal) => Promise<readonly OtherProjectSavedLook[]>;
+}
+
+interface FormState {
+  readonly editing: BrandKitV1 | null;
+  readonly name: string;
+  readonly lookKey: string;
+  readonly swatches: string;
+}
+
+const lookKeyOf = (look: OtherProjectSavedLook) => `${look.projectId}\u0000${look.methodId}`;
+
+function writeError(result: BrandKitWriteResult): string {
+  switch (result.status) {
+    case 'too-many': return COPY.errors.tooMany;
+    case 'full': return COPY.errors.full;
+    case 'unreadable': return COPY.errors.unreadable;
+    case 'write-failed':
+    case 'unavailable': return COPY.errors.writeFailed;
+    default: return COPY.errors.invalid;
+  }
+}
+
+function readFileText(file: Blob): Promise<string> {
+  if (typeof file.text === 'function') return file.text();
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+    reader.onerror = () => reject(reader.error ?? new Error('Read failed'));
+    reader.readAsText(file, 'utf-8');
+  });
+}
+
+function SwatchRow({ swatches }: { readonly swatches: readonly string[] }) {
+  if (!swatches.length) return null;
+  return <span className="flex items-center gap-1" data-brand-kit-swatches="true">
+    {swatches.map(swatch => <span aria-label={swatch} className="h-3.5 w-3.5 rounded-full border border-border" key={swatch}
+      role="img" style={{ backgroundColor: swatch }} />)}
+  </span>;
+}
+
+/** Hub dialog that creates, edits, saves to file, opens from file and deletes device-local brand kits. */
+export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: BrandKitsDialogProps) {
+  const store = storage === undefined ? undefined : storage;
+  const [state, setState] = useState<BrandKitsRead>(() => readBrandKits(store));
+  const [form, setForm] = useState<FormState | null>(null);
+  const [looks, setLooks] = useState<readonly OtherProjectSavedLook[] | null>(null);
+  const [looksFailed, setLooksFailed] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [deleting, setDeleting] = useState<BrandKitV1 | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const looksRequest = useRef<AbortController | null>(null);
+  const live = useRef(true);
+
+  useEffect(() => {
+    live.current = true;
+    return () => { live.current = false; looksRequest.current?.abort(); };
+  }, []);
+  useEffect(() => {
+    if (open) setState(readBrandKits(store));
+  }, [open, store]);
+
+  const refresh = () => setState(readBrandKits(store));
+
+  const loadLooks = () => {
+    looksRequest.current?.abort();
+    const controller = new AbortController();
+    looksRequest.current = controller;
+    setLooks(null);
+    setLooksFailed(false);
+    const read = readLooks ?? ((signal: AbortSignal) => readOtherProjectMethods('', undefined, signal));
+    void read(controller.signal).then(items => {
+      if (live.current && !controller.signal.aborted) setLooks(items);
+    }).catch(() => {
+      if (live.current && !controller.signal.aborted) setLooksFailed(true);
+    });
+  };
+
+  const startForm = (editing: BrandKitV1 | null) => {
+    setError(null);
+    setMessage(null);
+    setForm({ editing, name: editing?.name ?? '', lookKey: editing ? KEEP_CURRENT : '', swatches: editing?.swatches.join(', ') ?? '' });
+    loadLooks();
+  };
+
+  const submit = async () => {
+    if (!form || busy) return;
+    const name = form.name.trim();
+    if (!name) { setError(COPY.errors.name); return; }
+    const swatches = normalizeBrandKitSwatches(form.swatches.split(','));
+    if (!swatches) { setError(COPY.errors.swatches); return; }
+    let lookName: string;
+    let lookText: string;
+    if (form.lookKey === KEEP_CURRENT && form.editing) {
+      lookName = form.editing.lookName;
+      lookText = form.editing.lookText;
+    } else {
+      const look = looks?.find(entry => lookKeyOf(entry) === form.lookKey);
+      if (!look) { setError(COPY.errors.look); return; }
+      setBusy(true);
+      try {
+        lookText = await serializeProjectLookFile({ name: look.name }, { version: look.version, proof: look.proof });
+      } catch {
+        if (live.current) { setBusy(false); setError(COPY.errors.lookUnreadable); }
+        return;
+      }
+      if (!live.current) return;
+      setBusy(false);
+      lookName = look.name;
+    }
+    const input: BrandKitInput = { ...(form.editing ? { id: form.editing.id } : {}), name, swatches, lookName, lookText };
+    const result = saveBrandKit(input, store);
+    if (result.status !== 'saved') { setError(result.status === 'invalid' ? COPY.errors.lookUnreadable : writeError(result)); return; }
+    setForm(null);
+    setError(null);
+    setMessage(COPY.saved(result.kit.name));
+    refresh();
+  };
+
+  const saveToFile = (kit: BrandKitV1) => {
+    const fileName = brandKitFileName(kit.name);
+    saveTextFile(fileName, serializeBrandKitFile(kit), 'application/json;charset=utf-8');
+    setMessage(COPY.fileSaved(fileName));
+  };
+
+  const openFile = async (file: File | undefined) => {
+    if (!file) return;
+    setError(null);
+    setMessage(null);
+    if (file.size > MAX_BRAND_KIT_FILE_BYTES) { setError(COPY.errors.fileTooLarge); return; }
+    let text: string;
+    try { text = await readFileText(file); } catch { if (live.current) setError(COPY.errors.fileInvalid); return; }
+    if (!live.current) return;
+    const parsed = parseBrandKitFile(text);
+    if (!parsed) { setError(COPY.errors.fileInvalid); return; }
+    const result = saveBrandKit(parsed, store);
+    if (result.status !== 'saved') { setError(writeError(result)); return; }
+    setMessage(COPY.imported(result.kit.name));
+    refresh();
+  };
+
+  const confirmDelete = () => {
+    if (!deleting) return;
+    const result = deleteBrandKit(deleting.id, store);
+    if (result.status !== 'deleted' && result.status !== 'missing') throw new Error(writeError(result));
+    setMessage(COPY.deleted(deleting.name));
+    refresh();
+  };
+
+  const kits = state.status === 'ok' ? state.kits : [];
+  const writable = state.status === 'ok';
+
+  const formView = form ? <form aria-labelledby="brand-kit-form-title" className={SECTION} data-brand-kit-form="true"
+    onSubmit={event => { event.preventDefault(); void submit(); }}>
+    <h3 className="text-[13px] font-semibold text-primary" id="brand-kit-form-title">{form.editing ? COPY.formEditTitle : COPY.formNewTitle}</h3>
+    <label className="grid gap-1 text-[12px] text-secondary">
+      {COPY.nameLabel}
+      <input className={INPUT} maxLength={60} onChange={event => setForm({ ...form, name: event.currentTarget.value })} value={form.name} />
+    </label>
+    <label className="grid gap-1 text-[12px] text-secondary">
+      {COPY.lookFieldLabel}
+      <select className={INPUT} disabled={looks === null && !form.editing}
+        onChange={event => setForm({ ...form, lookKey: event.currentTarget.value })} value={form.lookKey}>
+        {form.editing ? <option value={KEEP_CURRENT}>{COPY.keepCurrentLook(form.editing.lookName)}</option>
+          : <option value="">{COPY.chooseLook}</option>}
+        {(looks ?? []).map(look => <option key={lookKeyOf(look)} value={lookKeyOf(look)}>{COPY.lookOption(look.name, look.projectName)}</option>)}
+      </select>
+    </label>
+    {looksFailed ? <p className="text-[12px] text-primary" role="status">{COPY.looksFailed}</p>
+      : looks === null ? <p className="text-[12px] text-secondary" role="status">{COPY.looksLoading}</p>
+        : !looks.length && !form.editing ? <p className="text-[12px] text-secondary" role="status">{COPY.noLooks}</p> : null}
+    <label className="grid gap-1 text-[12px] text-secondary">
+      {COPY.swatchesLabel}
+      <input className={INPUT} onChange={event => setForm({ ...form, swatches: event.currentTarget.value })}
+        placeholder="#ffffff, #f4f3ef" value={form.swatches} />
+      <span className="text-[11px]">{COPY.swatchesHint}</span>
+    </label>
+    <div className="flex flex-wrap justify-end gap-2">
+      <button className={BUTTON} onClick={() => { setForm(null); setError(null); }} type="button">{COPY.cancel}</button>
+      <button className={PRIMARY} disabled={busy} type="submit">{busy ? COPY.saving : COPY.save}</button>
+    </div>
+  </form> : null;
+
+  return <>
+    <Dialog description={COPY.description} onOpenChange={onOpenChange} open={open} surfaceWidthClass="w-[min(560px,calc(100vw-2rem))]" title={COPY.title}>
+      <div className="grid gap-3" data-brand-kits-dialog="true">
+        {state.status === 'unreadable' ? <p className="text-[12px] text-primary" role="alert">{COPY.unreadable}</p> : null}
+        {state.status === 'ok' && state.unreadableCount ? <p className="text-[12px] text-secondary">{COPY.skipped(state.unreadableCount)}</p> : null}
+        {error ? <p className="rounded border border-danger bg-danger-surface px-2 py-1 text-[12px] text-primary" role="alert">{error}</p> : null}
+        {message ? <p className="text-[12px] text-secondary" role="status">{message}</p> : null}
+        {formView ?? <>
+          {state.status === 'ok' && !kits.length ? <p className="text-[12px] text-secondary">{COPY.empty}</p> : null}
+          {kits.length ? <ul aria-label={COPY.title} className="grid gap-2">
+            {kits.map(kit => <li className={`${SECTION} grid-cols-[1fr_auto] items-center`} data-brand-kit-id={kit.id} key={kit.id}>
+              <div className="grid min-w-0 gap-1">
+                <span className="truncate text-[13px] font-medium text-primary">{kit.name}</span>
+                <span className="flex min-w-0 items-center gap-2 text-[12px] text-secondary">
+                  <SwatchRow swatches={kit.swatches} />
+                  <span className="truncate">{COPY.lookLabel(kit.lookName)}</span>
+                </span>
+              </div>
+              <div className="flex flex-wrap justify-end gap-2">
+                <button aria-label={`${COPY.edit} ${kit.name}`} className={BUTTON} disabled={!writable} onClick={() => startForm(kit)} type="button">{COPY.edit}</button>
+                <button aria-label={`${COPY.saveToFile} ${kit.name}`} className={BUTTON} onClick={() => saveToFile(kit)} type="button">{COPY.saveToFile}</button>
+                <button aria-label={`${COPY.delete} ${kit.name}`} className={BUTTON} disabled={!writable} onClick={() => setDeleting(kit)} type="button">{COPY.delete}</button>
+              </div>
+            </li>)}
+          </ul> : null}
+          <div className="flex flex-wrap justify-end gap-2">
+            <button className={BUTTON} disabled={!writable} onClick={() => { if (fileInput.current) { fileInput.current.value = ''; fileInput.current.click(); } }} type="button">{COPY.openFile}</button>
+            <button className={PRIMARY} disabled={!writable} onClick={() => startForm(null)} type="button">{COPY.newKit}</button>
+          </div>
+        </>}
+        <input accept=".json,application/json" className="sr-only" data-brand-kit-file-input="true"
+          onChange={event => void openFile(event.currentTarget.files?.[0])} ref={fileInput} tabIndex={-1} type="file" />
+      </div>
+    </Dialog>
+    <ConfirmDialog body={deleting ? COPY.deleteBody(deleting.name) : ''} confirmLabel={COPY.deleteConfirm}
+      onConfirm={confirmDelete} onOpenChange={next => { if (!next) setDeleting(null); }} open={deleting !== null} title={COPY.deleteTitle} />
+  </>;
+}
+
+export default BrandKitsDialog;

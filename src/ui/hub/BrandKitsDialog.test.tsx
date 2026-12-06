@@ -1,0 +1,129 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeAll, expect, it, vi } from 'vitest';
+import { sampleTestProof } from '@/lib/automation/generalImage/methodSampleTestFixtures';
+import { readBrandKits, saveBrandKit, type BrandKitV1 } from '@/lib/library/brandKitStore';
+import { TooltipProvider } from '@/ui/primitives/Tooltip';
+import { handBuiltMethodVersion } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
+import type { OtherProjectSavedLook } from '@/ui/projects/project-methods-lazy/projectMethodShare';
+import { BrandKitsDialog } from './BrandKitsDialog';
+import { BRAND_KITS_COPY as COPY } from './brandKitsCopy';
+
+const ports = vi.hoisted(() => ({ saveTextFile: vi.fn() }));
+vi.mock('@/lib/export/encode', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/export/encode')>(),
+  saveTextFile: ports.saveTextFile,
+}));
+
+function memoryStorage(): Storage {
+  const data = new Map<string, string>();
+  return {
+    get length() { return data.size; },
+    clear: () => data.clear(),
+    getItem: key => data.get(key) ?? null,
+    key: index => [...data.keys()][index] ?? null,
+    removeItem: key => { data.delete(key); },
+    setItem: (key, value) => { data.set(key, String(value)); },
+  };
+}
+
+let savedLook: OtherProjectSavedLook;
+beforeAll(async () => {
+  const version = await handBuiltMethodVersion({ name: 'Pure White', request: 'Pure White', margin: 0.1, background: '#ffffff', shadow: 'remove', size: { width: 32, height: 32 } });
+  const { proof } = await sampleTestProof(version);
+  savedLook = {
+    projectId: 'p1', projectName: 'Catalogue One', methodId: 'm1', name: 'Pure White', version, proof, stale: false,
+    settings: { name: 'Pure White', request: 'Pure White', margin: 0.1, background: '#ffffff', shadow: 'remove' } as OtherProjectSavedLook['settings'],
+    settingsSummary: '', samplePreviewDataUrl: null,
+  };
+});
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+const renderDialog = (storage: Storage) => render(<TooltipProvider>
+  <BrandKitsDialog onOpenChange={vi.fn()} open readLooks={async () => [savedLook]} storage={storage} />
+</TooltipProvider>);
+
+const kitsOf = (storage: Storage): readonly BrandKitV1[] => {
+  const read = readBrandKits(storage);
+  return read.status === 'ok' ? read.kits : [];
+};
+
+it('creates a brand kit from a saved look with swatches, and refuses bad colours and a missing look', async () => {
+  const storage = memoryStorage();
+  renderDialog(storage);
+  expect(screen.getByText(COPY.empty)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: COPY.newKit }));
+
+  fireEvent.change(screen.getByRole('textbox', { name: COPY.nameLabel }), { target: { value: 'Storefront A' } });
+  fireEvent.change(screen.getByRole('textbox', { name: new RegExp(COPY.swatchesLabel) }), { target: { value: '#FFFFFF, nothex' } });
+  fireEvent.click(screen.getByRole('button', { name: COPY.save }));
+  expect(screen.getByRole('alert').textContent).toBe(COPY.errors.swatches);
+  expect(kitsOf(storage)).toEqual([]);
+
+  fireEvent.change(screen.getByRole('textbox', { name: new RegExp(COPY.swatchesLabel) }), { target: { value: '#FFFFFF, f4f3ef' } });
+  fireEvent.click(screen.getByRole('button', { name: COPY.save }));
+  expect(screen.getByRole('alert').textContent).toBe(COPY.errors.look);
+  expect(kitsOf(storage)).toEqual([]);
+
+  const select = await screen.findByRole('combobox', { name: COPY.lookFieldLabel });
+  await waitFor(() => expect(within(select).getAllByRole('option')).toHaveLength(2));
+  fireEvent.change(select, { target: { value: 'p1\u0000m1' } });
+  fireEvent.click(screen.getByRole('button', { name: COPY.save }));
+
+  await screen.findByText(COPY.saved('Storefront A'));
+  const [kit] = kitsOf(storage);
+  expect(kit).toMatchObject({ name: 'Storefront A', swatches: ['#ffffff', '#f4f3ef'], lookName: 'Pure White' });
+  expect(kit!.lookText).not.toContain('Catalogue One');
+  expect(screen.getByText(COPY.lookLabel('Pure White'))).toBeTruthy();
+});
+
+it('deletes only after confirmation', async () => {
+  const storage = memoryStorage();
+  const lookText = JSON.stringify(savedLook.version.definition);
+  expect(saveBrandKit({ name: 'Keep Me', swatches: [], lookName: 'Pure White', lookText }, storage).status).toBe('saved');
+  renderDialog(storage);
+
+  fireEvent.click(screen.getByRole('button', { name: `${COPY.delete} Keep Me` }));
+  const confirm = await screen.findByRole('alertdialog');
+  expect(kitsOf(storage)).toHaveLength(1);
+  fireEvent.click(within(confirm).getByRole('button', { name: 'Cancel' }));
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  expect(kitsOf(storage)).toHaveLength(1);
+
+  fireEvent.click(screen.getByRole('button', { name: `${COPY.delete} Keep Me` }));
+  fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: COPY.deleteConfirm }));
+  await screen.findByText(COPY.deleted('Keep Me'));
+  expect(kitsOf(storage)).toEqual([]);
+});
+
+it('saves a kit to a portable file and opens it back as a new kit, refusing other files', async () => {
+  const storage = memoryStorage();
+  const lookText = JSON.stringify(savedLook.version.definition);
+  expect(saveBrandKit({ name: 'Portable', swatches: ['#111111'], lookName: 'Pure White', lookText }, storage).status).toBe('saved');
+  renderDialog(storage);
+
+  fireEvent.click(screen.getByRole('button', { name: `${COPY.saveToFile} Portable` }));
+  expect(ports.saveTextFile).toHaveBeenCalledTimes(1);
+  const [fileName, text] = ports.saveTextFile.mock.calls[0] as [string, string];
+  expect(fileName).toBe('portable.brand-kit.json');
+
+  const input = document.querySelector('[data-brand-kit-file-input]') as HTMLInputElement;
+  fireEvent.change(input, { target: { files: [new File(['{"schema":"other"}'], 'x.json')] } });
+  await screen.findByText(COPY.errors.fileInvalid);
+  fireEvent.change(input, { target: { files: [new File([text], fileName)] } });
+  await screen.findByText(COPY.imported('Portable'));
+  expect(kitsOf(storage).map(kit => kit.name)).toEqual(['Portable', 'Portable']);
+});
+
+it('shows an unreadable store and does not offer changes', () => {
+  const storage = memoryStorage();
+  storage.setItem('gimpshop.brandKits.v1', '{broken');
+  renderDialog(storage);
+  expect(screen.getByText(COPY.unreadable)).toBeTruthy();
+  expect((screen.getByRole('button', { name: COPY.newKit }) as HTMLButtonElement).disabled).toBe(true);
+  expect(storage.getItem('gimpshop.brandKits.v1')).toBe('{broken');
+});
