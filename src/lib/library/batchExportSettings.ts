@@ -20,6 +20,8 @@ export type BatchExportNamingPattern =
   | 'prefix-seq';
 export type BatchExportSourceChoice = 'edited' | 'originals';
 export type BatchExportBackground = 'auto' | 'white' | 'black';
+/** What a folder export does when a planned name already exists. Absent means 'keep-both'. */
+export type BatchExportConflictPolicy = 'keep-both' | 'replace' | 'skip';
 
 export type BatchExportDestination =
   | { readonly kind: 'downloads' }
@@ -40,6 +42,8 @@ export interface BatchExportSettings {
   readonly sourceChoice: BatchExportSourceChoice;
   readonly includeExportListCsv?: boolean;
   readonly includeExportAuditCsv?: boolean;
+  /** Stored only when not 'keep-both'; read it through batchExportConflictPolicy. */
+  readonly conflictPolicy?: BatchExportConflictPolicy;
 }
 
 export const BATCH_EXPORT_SETTINGS_STORAGE_KEY = 'gimpshop.batchExportSettings.v1';
@@ -78,6 +82,19 @@ const ADMITTED_NAMING_PATTERNS: readonly BatchExportNamingPattern[] = [
   'prefix-seq',
 ];
 const ADMITTED_SOURCE_CHOICES: readonly BatchExportSourceChoice[] = ['edited', 'originals'];
+const ADMITTED_CONFLICT_POLICIES: readonly BatchExportConflictPolicy[] = ['keep-both', 'replace', 'skip'];
+
+/** The folder conflict policy of normalized or raw settings; anything unknown or absent is 'keep-both'. */
+export function batchExportConflictPolicy(settings: { readonly conflictPolicy?: unknown }): BatchExportConflictPolicy {
+  return ADMITTED_CONFLICT_POLICIES.find((item) => item === settings.conflictPolicy) ?? 'keep-both';
+}
+
+/** Replacing files is chosen for each export; a remembered or restored export never starts at 'replace'. */
+function withoutRememberedReplace(settings: BatchExportSettings): BatchExportSettings {
+  if (settings.conflictPolicy !== 'replace') return settings;
+  const { conflictPolicy: _replace, ...rest } = settings;
+  return Object.freeze(rest);
+}
 
 export function clampBatchExportLongEdgePx(value: number, square = false): number {
   if (!Number.isFinite(value)) return DEFAULT_BATCH_EXPORT_SETTINGS.customLongEdgePx;
@@ -123,6 +140,7 @@ export function normalizeBatchExportSettings(candidate: unknown): BatchExportSet
   const includeExportAuditCsv = raw.includeExportAuditCsv === true;
   const customSuffix = typeof raw.customSuffix === 'string' ? raw.customSuffix.trim().slice(0, 64) : '';
   const background = raw.background === 'white' || raw.background === 'black' ? raw.background : undefined;
+  const conflictPolicy = batchExportConflictPolicy(raw);
 
   return Object.freeze({
     format,
@@ -136,6 +154,7 @@ export function normalizeBatchExportSettings(candidate: unknown): BatchExportSet
     ...(background ? { background } : {}),
     ...(includeExportListCsv ? { includeExportListCsv: true } : {}),
     ...(includeExportAuditCsv ? { includeExportAuditCsv: true } : {}),
+    ...(conflictPolicy !== 'keep-both' ? { conflictPolicy } : {}),
   });
 }
 
@@ -154,12 +173,13 @@ export function readRememberedBatchExportSettings(
   try {
     const stored = storage.getItem(BATCH_EXPORT_SETTINGS_STORAGE_KEY);
     if (!stored) return DEFAULT_BATCH_EXPORT_SETTINGS;
-    return normalizeBatchExportSettings(JSON.parse(stored) as unknown);
+    return withoutRememberedReplace(normalizeBatchExportSettings(JSON.parse(stored) as unknown));
   } catch {
     return DEFAULT_BATCH_EXPORT_SETTINGS;
   }
 }
 
+/** Persists the choices for next time, except 'replace'; returns the full normalized settings for this export. */
 export function writeRememberedBatchExportSettings(
   settings: BatchExportSettings,
   storage: Pick<Storage, 'setItem'> | null = defaultStorage(),
@@ -167,7 +187,7 @@ export function writeRememberedBatchExportSettings(
   const normalized = normalizeBatchExportSettings(settings);
   if (!storage) return normalized;
   try {
-    storage.setItem(BATCH_EXPORT_SETTINGS_STORAGE_KEY, JSON.stringify(normalized));
+    storage.setItem(BATCH_EXPORT_SETTINGS_STORAGE_KEY, JSON.stringify(withoutRememberedReplace(normalized)));
   } catch {
     // Storage quota or private-mode refusal must not block the requested export.
   }
