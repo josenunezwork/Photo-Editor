@@ -2,7 +2,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { projectsInView, type ProjectLifecycleView } from '@/lib/library/projectLifecycle';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
+import { Archive, Trash2 } from 'lucide-react';
 import { ConfirmDialog } from '@/ui/primitives';
+import { HubEmptyState } from '@/ui/hub/HubEmptyState';
 import type { LibraryProject } from '@/lib/library/types';
 import { PROJECT_LIFECYCLE_COPY as COPY } from './projectLifecycleCopy';
 
@@ -71,9 +73,11 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
     finally { setBusy(false); }
   };
   return <section className="min-h-0 flex-1 overflow-y-auto px-4 pb-6 pt-2" aria-label={COPY[view]}>
-    <p className="max-w-2xl text-[12px] text-secondary">{view === 'deleted' ? COPY.retained : COPY.archivedDescription}</p>
+    {shown.length > 0 ? <p className="max-w-2xl text-[12px] text-secondary">{view === 'deleted' ? COPY.retained : COPY.archivedDescription}</p> : null}
     {error ? <p role="alert" className="mt-3 text-[12px] text-primary">{COPY.failure}</p> : null}
-    {shown.length === 0 ? <p className="mt-6 text-[13px] text-secondary">{view === 'deleted' ? COPY.emptyDeleted : COPY.emptyArchived}</p> :
+    {shown.length === 0 ? <HubEmptyState description={view === 'deleted' ? COPY.emptyDeletedDescription : COPY.emptyArchivedDescription}
+      icon={view === 'deleted' ? Trash2 : Archive} title={view === 'deleted' ? COPY.emptyDeleted : COPY.emptyArchived}
+      wrapperProps={{ 'data-lifecycle-empty': view }} /> :
       <ul className="mt-5 max-w-3xl space-y-3">{shown.map(project => <li className="focus-ring flex flex-wrap items-center gap-3 rounded border border-border bg-panel-raised p-3"
         data-project-archive-search-hit={project.id === searchHitId ? true : undefined}
         key={project.id} ref={project.id === searchHitId ? searchHit : undefined} tabIndex={project.id === searchHitId ? -1 : undefined}>

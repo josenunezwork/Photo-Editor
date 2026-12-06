@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { HubEmptyState } from './HubEmptyState';
 import { useLibraryStore } from '@/state/libraryStore';
 import { History, Image as ImageIcon, FolderOpen, PackageCheck, PackageX } from 'lucide-react';
 
@@ -97,27 +98,16 @@ export function RecentsSection({
   const exportList = exports.length > 0 ? <ProjectExportList projects={projects} receipts={exports} /> : null;
   if (recentPreview.length === 0) {
     return (
-      <div className={exportList ? 'min-h-0 flex-1 overflow-y-auto p-4' : 'grid h-full place-items-center p-4'}>
+      <div className={exportList ? 'min-h-0 flex-1 overflow-y-auto p-4' : 'h-full'}>
         {exportList}
-        <div
-          className={`max-w-sm rounded border border-border bg-panel-raised p-6 text-center${exportList ? ' mx-auto mt-2' : ''}`}
-          data-recents-empty="true"
-        >
-          <History aria-hidden="true" className="mx-auto h-8 w-8 text-muted" />
-          <p className="mt-3 text-[13px] font-medium text-primary">{RECENTS_SECTION_COPY.emptyTitle}</p>
-          <p className="mt-1 text-[12px] text-secondary">
-            {RECENTS_SECTION_COPY.emptyDescription}
-          </p>
-          <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-            <button
-              className="focus-ring inline-flex h-8 items-center gap-1.5 rounded border border-action bg-action px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white"
-              onClick={onOpenFilePicker}
-              type="button"
-            >
-              <FolderOpen aria-hidden="true" className="h-3.5 w-3.5" />
-              {RECENTS_SECTION_COPY.startAction}
-            </button>
-          </div>
+        <div className={exportList ? 'mt-6 h-[280px]' : 'h-full'}>
+          <HubEmptyState
+            description={RECENTS_SECTION_COPY.emptyDescription}
+            icon={History}
+            primary={{ 'data-recents-open': 'true', icon: FolderOpen, label: RECENTS_SECTION_COPY.startAction, onClick: onOpenFilePicker }}
+            title={RECENTS_SECTION_COPY.emptyTitle}
+            wrapperProps={{ 'data-recents-empty': 'true' }}
+          />
         </div>
       </div>
     );

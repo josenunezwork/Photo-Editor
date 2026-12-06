@@ -143,10 +143,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it('keeps the welcome on an empty device and shows no photo entry bar above existing projects', () => {
+it('shows one empty state on an empty device, with no second photo hero, and no photo entry bar above existing projects', () => {
   const empty = renderSection();
-  expect(empty.container.querySelector('[data-hub-photo-entry="welcome"]')).not.toBeNull();
-  expect(screen.getByRole('heading', { name: START_SECTION_COPY.dropHeadline })).toBeTruthy();
+  expect(empty.container.querySelector('[data-hub-photo-entry]')).toBeNull();
+  expect(screen.queryByRole('heading', { name: START_SECTION_COPY.dropHeadline })).toBeNull();
+  expect(screen.getByRole('heading', { name: PROJECTS_SECTION_COPY.emptyTitle })).toBeTruthy();
+  expect(screen.getByText(PROJECTS_SECTION_COPY.emptyDescription)).toBeTruthy();
+  expect(empty.container.querySelector('[data-projects-empty] .border')).toBeNull();
   empty.unmount();
   seed([project({ id: 'row', name: 'Catalogue' })]);
   const populated = renderSection();
