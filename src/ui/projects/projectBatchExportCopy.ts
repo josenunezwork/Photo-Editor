@@ -15,6 +15,7 @@ export const PROJECT_BATCH_EXPORT_COPY = {
     kept: 'Kept photos',
     selected: 'Selected photos',
     shown: 'Shown photos',
+    changed: 'Changed or new since last export',
   },
   shownPicks: 'Shown picks',
   lookScope: (lookName: string) => `Photos kept with “${lookName}”`,
