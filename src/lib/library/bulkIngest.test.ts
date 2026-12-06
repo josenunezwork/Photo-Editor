@@ -338,7 +338,7 @@ describe('sequencing and summary', () => {
 
     const { deps } = captureRefs();
 
-    const summary = await ingestFilesToProject([{ file: makeFile('huge.psd') }, { file: makeFile('next.psd') }], 'p1', deps);
+    const summary = await ingestFilesToProject([{ file: makeFile('huge.psd') }, { file: makeFile('next.psd') }], 'p1', { ...deps, readConcurrency: 1 });
 
     expect(summary).toEqual({ added: 0, skipped: [{ name: 'huge.psd', reason: 'Stopped. ' + diagnostic }], total: 2, stopped: true,
       storageFull: 'Stopped. ' + diagnostic });
@@ -357,7 +357,7 @@ describe('sequencing and summary', () => {
       .mockResolvedValueOnce({ tileDocumentId: 'tile-ok', estimatedBytes: 10, fidelity: 'editable' });
 
     const { deps } = captureRefs();
-    const summary = await ingestFilesToProject([{ file: makeFile('huge.psd') }, { file: makeFile('ok.psd') }], 'p1', deps);
+    const summary = await ingestFilesToProject([{ file: makeFile('huge.psd') }, { file: makeFile('ok.psd') }], 'p1', { ...deps, readConcurrency: 1 });
 
     expect(summary).toEqual({ added: 1, skipped: [{ name: 'huge.psd', reason: 'storage budget' }], total: 2, stopped: false });
   });
@@ -611,7 +611,7 @@ describe('batched writes and full storage', () => {
       estimateStorage: async () => ({ quota: 1_024, usage: 1_023 }),
     };
 
-    const summary = await ingestFilesToProject(rasters(200), 'p1', deps);
+    const summary = await ingestFilesToProject(rasters(200), 'p1', { ...deps, readConcurrency: 1 });
 
     const full = summary.storageFull!;
     expect(summary.added).toBe(30);
@@ -702,7 +702,7 @@ describe('photos already read when storage runs out', () => {
       }),
     };
 
-    const summary = await ingestFilesToProject(['a', 'b', 'c', 'd'].map((name) => ({ file: makeFile(`${name}.psd`) })), 'p1', deps);
+    const summary = await ingestFilesToProject(['a', 'b', 'c', 'd'].map((name) => ({ file: makeFile(`${name}.psd`) })), 'p1', { ...deps, readConcurrency: 1 });
 
     expect(written).toEqual(['tile-a', 'tile-b']);
     expect(summary).toMatchObject({ added: 2, stopped: true, storageFull: 'Stopped. ' + capacity.message });
@@ -734,7 +734,7 @@ describe('photos already read when storage runs out', () => {
       addDocumentsToProject: vi.fn(async () => { throw removed; }),
     };
 
-    const summary = await ingestFilesToProject(Array.from({ length: 30 }, (_, index) => ({ file: makeFile(`p${index.toString()}.jpg`), handle: fakeHandle })), 'p1', deps);
+    const summary = await ingestFilesToProject(Array.from({ length: 30 }, (_, index) => ({ file: makeFile(`p${index.toString()}.jpg`), handle: fakeHandle })), 'p1', { ...deps, readConcurrency: 1 });
 
     expect(summary.added).toBe(0);
     expect(summary.stopped).toBe(true);
@@ -1914,5 +1914,116 @@ describe('photos already read when storage runs out', () => {
     expect(summaryMismatch.added).toBe(1);
     expect(summaryMismatch.alreadyInProject).toBeUndefined();
     expect(loadSnapshotMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('pooled snapshot reads', () => {
+  function sessionSpy() {
+    const sessions: { decode: ReturnType<typeof vi.fn>; dispose: ReturnType<typeof vi.fn> }[] = [];
+    const createDecodeSession = vi.fn(() => {
+      const session = { decode: vi.fn(async () => null), dispose: vi.fn() };
+      sessions.push(session);
+      return session;
+    });
+    return { sessions, createDecodeSession };
+  }
+
+  function rasterSources(count: number): IngestSource[] {
+    return Array.from({ length: count }, (_, index) => ({ file: makeFile(`s${index.toString().padStart(3, '0')}.jpg`) }));
+  }
+
+  /** Decodes after a delay that makes later files finish first. */
+  function useReversedDelays(count: number): void {
+    openImageFileMock.mockImplementation((async (file: File) => {
+      const index = Number(file.name.slice(1, 4));
+      await new Promise((resolve) => setTimeout(resolve, (count - index) % 7));
+      if (file.name === 's004.jpg') throw new Error('bad pixels');
+      return { width: 8, height: 6, originalWidth: 8, originalHeight: 6, pixels: pixels(8, 6, index) };
+    }) as never);
+    saveSnapshotMock.mockImplementation((async (input: { document: { name: string } }) => ({
+      tileDocumentId: `tile-${input.document.name}`,
+      estimatedBytes: 10,
+      fidelity: 'editable',
+    })) as never);
+  }
+
+  function normalised(refs: readonly LibraryDocumentRef[]) {
+    return refs.map(({ id: _id, addedAt: _addedAt, ...rest }) => rest);
+  }
+
+  it('reuses a bounded set of decode sessions for 30 snapshot photos and disposes them', async () => {
+    useReversedDelays(30);
+    const spy = sessionSpy();
+    const { deps } = captureRefs();
+
+    await ingestFilesToProject(rasterSources(30), 'p1', { ...deps, createDecodeSession: spy.createDecodeSession, readConcurrency: 3 });
+
+    expect(spy.createDecodeSession.mock.calls.length).toBeGreaterThan(0);
+    expect(spy.createDecodeSession.mock.calls.length).toBeLessThanOrEqual(3);
+    const decoders = new Set(spy.sessions.map((session) => session.decode));
+    expect(openImageFileMock).toHaveBeenCalledTimes(30);
+    for (const [, options] of openImageFileMock.mock.calls as unknown as [File, { decodeWorker?: unknown }][]) {
+      expect(decoders.has(options.decodeWorker as never)).toBe(true);
+    }
+    for (const session of spy.sessions) expect(session.dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it('stores rows in input order under shuffled completion, equal to the serial path, and reports the bad file', async () => {
+    useReversedDelays(30);
+    const serial = captureRefs();
+    const serialSummary = await ingestFilesToProject(rasterSources(30), 'p1', { ...serial.deps, readConcurrency: 1 });
+    const pooled = captureRefs();
+    const pooledSummary = await ingestFilesToProject(rasterSources(30), 'p1', { ...pooled.deps, readConcurrency: 4 });
+
+    expect(pooledSummary).toEqual(serialSummary);
+    expect(pooledSummary.added).toBe(29);
+    expect(pooledSummary.skipped).toHaveLength(1);
+    expect(pooledSummary.skipped[0]!.name).toBe('s004.jpg');
+    expect(normalised(pooled.refs)).toEqual(normalised(serial.refs));
+    const titles = pooled.refs.map((ref) => ref.title);
+    expect(titles).toEqual(rasterSources(30).map((source) => source.file.name.replace('.jpg', '')).filter((name) => name !== 's004'));
+  });
+
+  it('reports progress in order and writes the original batches', async () => {
+    useReversedDelays(30);
+    const groups: number[] = [];
+    const deps: IngestDeps = {
+      addDocumentToProject: vi.fn(),
+      addDocumentsToProject: vi.fn(async (_id: string, refs: readonly LibraryDocumentRef[]) => { groups.push(refs.length); }),
+    };
+    const progress: number[] = [];
+    await ingestFilesToProject(rasterSources(30), 'p1', { ...deps, readConcurrency: 4 }, { onProgress: (done) => progress.push(done) });
+
+    expect(progress).toEqual(Array.from({ length: 30 }, (_, index) => index + 1));
+    expect(groups).toEqual([INGEST_WRITE_BATCH, 30 - 1 - INGEST_WRITE_BATCH]);
+  });
+
+  it('on abort disposes every session and reclaims snapshots read ahead without writing them', async () => {
+    useReversedDelays(30);
+    const spy = sessionSpy();
+    const controller = new AbortController();
+    const written: LibraryDocumentRef[] = [];
+    const deps: IngestDeps = {
+      addDocumentToProject: vi.fn(),
+      addDocumentsToProject: vi.fn(async (_id: string, refs: readonly LibraryDocumentRef[]) => { written.push(...refs); }),
+      createDecodeSession: spy.createDecodeSession,
+      readConcurrency: 4,
+    };
+
+    const summary = await ingestFilesToProject(rasterSources(30), 'p1', deps, {
+      signal: controller.signal,
+      onProgress: (done) => { if (done === 6) controller.abort(); },
+    });
+    const writesAtReturn = written.length;
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    expect(summary.stopped).toBe(true);
+    expect(summary.added).toBe(5);
+    expect(written).toHaveLength(writesAtReturn);
+    expect(written.map((ref) => ref.title)).toEqual(['s000', 's001', 's002', 's003', 's005']);
+    expect(openImageFileMock.mock.calls.length).toBeLessThanOrEqual(6 + 3);
+    for (const session of spy.sessions) expect(session.dispose).toHaveBeenCalledTimes(1);
+    // Every snapshot saved beyond the six consumed was reclaimed.
+    expect(saveSnapshotMock.mock.calls.length - discardSnapshotMock.mock.calls.length).toBe(5);
   });
 });
