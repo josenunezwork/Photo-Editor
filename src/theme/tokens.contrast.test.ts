@@ -406,3 +406,13 @@ describe('buttons on panels lift rather than sink', () => {
     expect(readers[0]).toContain("[role='combobox']");
   });
 });
+
+describe('--ask-glow', () => {
+  it('is the Ask coral at 22% alpha in both appearances', () => {
+    for (const theme of THEMES) {
+      const value = /--ask-glow:\s*([^;]+);/.exec(tokenBlock(SELECTOR[theme]))?.[1]?.trim();
+      expect(value, theme).toBe('rgba(255, 122, 80, 0.22)');
+      expect(tokenValue(SELECTOR[theme], 'ask-action'), theme).toBe('#ff7a50');
+    }
+  });
+});

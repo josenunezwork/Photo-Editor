@@ -13,17 +13,18 @@ export interface AskAreaComposerBarProps {
   readonly includeTools?: boolean;
 }
 
+/** Ghost tools inside the composer surface; the one that is on takes the accent wash, never coral. */
 function toggleButtonClass(active: boolean): string {
-  return `focus-ring ask-focus-ring inline-flex min-h-6 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] leading-4 transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 ${
+  return `focus-ring ask-focus-ring inline-flex h-7 items-center gap-1 rounded px-2 text-[12px] font-medium leading-4 transition-colors duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:h-11 ${
     active
-      ? 'border-ask bg-ask-muted font-medium text-primary'
-      : 'border-border bg-panel text-secondary hover:border-ask hover:text-primary'
+      ? 'bg-accent-surface text-primary'
+      : 'text-secondary hover:bg-hover hover:text-primary'
   }`;
 }
 
 /**
- * Inline gesture buttons (`Point at Object` and `Brush Area`) mounted inside AskComposer's existing
- * `h-8` footer row so marking an area is one click away without adding idle vertical height.
+ * Inline gesture buttons (`Point at Object` and `Brush Area`) mounted inside AskComposer's surface
+ * tools row so marking an area is one click away without adding idle vertical height.
  */
 export function AskAreaComposerTools({ disabled = false }: { readonly disabled?: boolean }) {
   const openDocument = useEditorStore((s) => s.document);
@@ -35,7 +36,7 @@ export function AskAreaComposerTools({ disabled = false }: { readonly disabled?:
       role="group"
       aria-label={ASK_AREA_COPY.areaControlsGroup}
       data-ask-area-tools="true"
-      className="inline-flex shrink-0 items-center gap-1"
+      className="inline-flex shrink-0 items-center gap-0.5"
     >
       <button
         type="button"
@@ -47,7 +48,7 @@ export function AskAreaComposerTools({ disabled = false }: { readonly disabled?:
         className={toggleButtonClass(area.toolMode === 'point')}
         onClick={() => toggleAskAreaToolMode('point')}
       >
-        <MousePointerClick size={12} aria-hidden="true" />
+        <MousePointerClick size={14} aria-hidden="true" />
         <span>{ASK_AREA_COPY.pointToolShort}</span>
       </button>
       <button
@@ -60,7 +61,7 @@ export function AskAreaComposerTools({ disabled = false }: { readonly disabled?:
         className={toggleButtonClass(area.toolMode === 'brush')}
         onClick={() => toggleAskAreaToolMode('brush')}
       >
-        <Brush size={12} aria-hidden="true" />
+        <Brush size={14} aria-hidden="true" />
         <span>{ASK_AREA_COPY.brushToolShort}</span>
       </button>
     </div>
