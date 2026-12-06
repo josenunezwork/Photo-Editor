@@ -28,6 +28,8 @@ import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { sameProjectMethodSourceHead } from '@/lib/automation/project/jobs/projectMethodPlan';
 import type { ProjectMethodScope } from '@/lib/automation/project/jobs/projectMethodTypes';
+import { projectMethodFixHead, type ProjectMethodFix } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
+import { clearFix, loadFixes, recordFix, subscribeFixes } from '@/ui/projects/projectMethodFixes';
 import { projectMethodPhotos } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
 import { saveTextFile } from '@/lib/export/encode';
@@ -35,7 +37,7 @@ import { readCachedProjectThumbnail } from '@/lib/library/projectThumbnailCache'
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useLibraryThumbnail } from '@/ui/projects/useLibraryThumbnailSource';
 import type { ProjectMethodResultRow, ProjectMethodSourceReader } from './projectMethodFlow';
-import { canRetryNeedCheckCutout, canvasEnlargement, formatNeedCheckCsv, groupNeedCheckRows, needCheckCardDetail, needCheckDeliveryChoices, splitNeedCheckDecisions, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
+import { canRetryNeedCheckCutout, canvasEnlargement, formatNeedCheckCsv, groupNeedCheckRows, needCheckCardDetail, needCheckDeliveryChoices, splitFixedByYou, splitNeedCheckDecisions, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
 import {
   eligibleMarginTextOrdinals,
   preparePointCutoutInReview,
@@ -280,6 +282,16 @@ function isRowKeepSizeEligible(
   return Math.max(source.width / bandW, source.height / bandH) >= minFill;
 }
 
+const EDITED_COPY = {
+  keepMyEdit: 'Keep my edit',
+  keepMyEditHelp: 'Counts your own edit of this photo as the fix. Nothing is saved or changed.',
+  keepFailed: 'Your edit could not be kept on this device. Nothing changed.',
+  fixedSection: (count: number) => `Fixed by you (${count})`,
+  fixedNote: 'You edited these after the run and kept your edit.',
+  fixedPill: 'Fixed by you',
+  takeBack: 'Take back',
+} as const;
+
 export function focusProjectMethodResultCard(card: HTMLElement): void {
   const details = card.closest<HTMLDetailsElement>('details');
   if (details) details.open = true;
@@ -361,8 +373,27 @@ export function ProjectMethodNeedCheckGroups({
   const eligiblePhotoIds = useMemo(() => new Set(projectMethodPhotos(project).map(photo => photo.id)), [project]);
 
   const unresolved = delivery?.partition.unresolved ?? rows;
+  const { id: projectId, createdAt: projectCreatedAt } = project;
+  const [fixRead, setFixRead] = useState(() => loadFixes({ id: projectId, createdAt: projectCreatedAt }));
+  const [keepFailedOrdinal, setKeepFailedOrdinal] = useState<number | null>(null);
+  useEffect(() => {
+    setFixRead(loadFixes({ id: projectId, createdAt: projectCreatedAt }));
+    return subscribeFixes(() => setFixRead(loadFixes({ id: projectId, createdAt: projectCreatedAt })));
+  }, [projectId, projectCreatedAt]);
+  const fixesList = useMemo<readonly ProjectMethodFix[]>(() => fixRead.ok ? fixRead.fixes : [], [fixRead]);
+  const { rest: unresolvedChecks, fixed: fixedByYou } = useMemo(
+    () => splitFixedByYou(unresolved, fixesList, project, jobId), [unresolved, fixesList, project, jobId]);
+  const keepMyEdit = (row: ProjectMethodResultRow) => {
+    const photo = refs.get(row.documentRefId);
+    const head = row.recordedHead;
+    const ok = Boolean(photo && head && recordFix({ id: projectId, createdAt: projectCreatedAt }, {
+      jobId, ordinal: row.ordinal, kind: 'by-hand',
+      recordedHead: { tileDocumentId: head.headTileDocumentId, revisionAtAdd: head.revisionAtAdd, versionCount: head.versionCount },
+    }, photo));
+    setKeepFailedOrdinal(ok ? null : row.ordinal);
+  };
   const groupOptions = useMemo(() => ({ lookDefinition, parameters, photoSizes }), [lookDefinition, parameters, photoSizes]);
-  const groups = useMemo(() => groupNeedCheckRows(unresolved, groupOptions), [unresolved, groupOptions]);
+  const groups = useMemo(() => groupNeedCheckRows(unresolvedChecks, groupOptions), [unresolvedChecks, groupOptions]);
   const [confirmation, setConfirmation] = useState<{
     snapshot: GroupDecisionSnapshot;
     opener: HTMLButtonElement;
@@ -697,6 +728,8 @@ export function ProjectMethodNeedCheckGroups({
     const draft = drafts.get(row.ordinal) ?? null;
     const detail = needCheckCardDetail(row, group, terminal);
     const canRetryChangedPhoto = group.kind === 'source-changed' && onRetryChangedPhoto && eligiblePhotoIds.has(row.documentRefId);
+    const canKeepMyEdit = group.kind === 'source-changed' && terminal && fixRead.ok && Boolean(row.recordedHead)
+      && Boolean(ref && ref.source.kind !== 'placeholder' && projectMethodFixHead(ref));
     const canPointCutout = terminal && lookDefinition?.schema === 'general-image-method-v6'
       && eligiblePhotoIds.has(row.documentRefId) && canRetryNeedCheckCutout(row);
     const pointCutoutOpen = canPointCutout && pointCutoutOrdinal === row.ordinal;
@@ -852,6 +885,7 @@ export function ProjectMethodNeedCheckGroups({
           <p className="text-[12px] text-secondary" role={row.peerBusy ? 'status' : undefined}>{detail}</p>
         ) : null}
         {marginMarksHeld ? <p className="text-[12px] text-secondary">{COPY.marginMarksUnavailable}</p> : null}
+        {keepFailedOrdinal === row.ordinal ? <p className="text-[12px] text-primary" role="status">{EDITED_COPY.keepFailed}</p> : null}
         {terminal ? (
           <div className="flex flex-wrap gap-2">
             {canRetryChangedPhoto ? <button
@@ -862,6 +896,16 @@ export function ProjectMethodNeedCheckGroups({
               type="button"
             >
               {COPY.applyAgain}
+            </button> : null}
+            {canKeepMyEdit ? <button
+              tabIndex={tab}
+              className={BUTTON}
+              disabled={busy}
+              onClick={() => keepMyEdit(row)}
+              title={EDITED_COPY.keepMyEditHelp}
+              type="button"
+            >
+              {EDITED_COPY.keepMyEdit}
             </button> : null}
             <button
                 tabIndex={tab}
@@ -1288,6 +1332,32 @@ export function ProjectMethodNeedCheckGroups({
             if (result?.ok) setUndoFocusOrdinal(entries[0]?.ordinal ?? null);
           }}>{DECISION_COPY.undo}</button>
         </div>)}
+      </details> : null}
+      {fixedByYou.length ? <details className="group rounded border border-border bg-panel p-3" data-project-method-fixed-by-you="true" open>
+        <summary className="focus-ring flex cursor-pointer list-none flex-wrap items-baseline justify-between gap-x-3 gap-y-1 rounded select-none [&::-webkit-details-marker]:hidden">
+          <span className="flex items-center gap-1.5 text-[12px] font-semibold text-primary">
+            <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted transition-transform group-open:rotate-90" />
+            <span>{EDITED_COPY.fixedSection(fixedByYou.length)}</span>
+          </span>
+          <span className="text-[12px] text-secondary">{EDITED_COPY.fixedNote}</span>
+        </summary>
+        <ul className="grid gap-1.5 pt-2.5">
+          {fixedByYou.map(row => {
+            const title = refs.get(row.documentRefId)?.title ?? row.documentRefId;
+            return <li className="flex flex-wrap items-center gap-2 text-[12px]" data-project-method-fixed-photo={row.documentRefId} key={row.ordinal}>
+              <span className="truncate text-primary" title={title}>{title}</span>
+              <span className="font-medium text-primary">{EDITED_COPY.fixedPill}</span>
+              {terminal ? <button
+                className={BUTTON}
+                disabled={busy}
+                onClick={() => { clearFix({ id: projectId, createdAt: projectCreatedAt }, jobId, row.ordinal); }}
+                type="button"
+              >
+                {EDITED_COPY.takeBack}
+              </button> : null}
+            </li>;
+          })}
+        </ul>
       </details> : null}
       {undoError ? <p role="alert" className="text-[12px] text-primary">{undoError === 'stale' ? DECISION_COPY.undoChanged : DECISION_COPY.storage}</p> : null}
       {confirmation ? <ProjectMethodGroupDecision busy={busy} snapshot={confirmation.snapshot}
