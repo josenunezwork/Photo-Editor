@@ -84,3 +84,39 @@ it('reuses a decoded plan only for identical plain JSON and never shares mutable
   expect(decodeAutomationJobRecord({ ...record, fencingEpoch: -1 })).toBeNull();
   expect(decodeAutomationJobRecord(record)).not.toBeNull();
 }, 120_000);
+
+it('takes the full decoder for in-memory values JSON cannot see: toJSON, hidden keys, symbol keys, accessors', async () => {
+  const { claim } = await setup(40);
+  const raw = structuredClone(claim.job.plan) as unknown as Record<string, unknown>;
+  expect(decodeAutomationJobPlan(structuredClone(raw))).not.toBeNull();
+  const refusedInFull = (make: () => unknown) => {
+    const before = scopeDecodes.count;
+    const result = decodeAutomationJobPlan(make());
+    // The memo was not used: either the full decoder ran or it refused before reaching the scope.
+    expect(result).toBeNull();
+    return scopeDecodes.count - before;
+  };
+  // 1. toJSON: the text would describe the cached plan while the decoder reads something else.
+  refusedInFull(() => ({ evil: 1, toJSON: () => structuredClone(raw) }));
+  refusedInFull(() => ({ ...structuredClone(raw), target: { kind: 'bogus', toJSON: () => structuredClone(raw.target) } }));
+  // 2. A non-enumerable own key is invisible to JSON and refused by the decoder.
+  refusedInFull(() => Object.defineProperty(structuredClone(raw), 'creativeSeries', { value: {}, enumerable: false }));
+  // 3. A symbol key on the method scope is refused by its exact-data reader.
+  refusedInFull(() => {
+    const copy = structuredClone(raw) as { projectMethod: Record<PropertyKey, unknown> };
+    copy.projectMethod[Symbol('extra')] = 1;
+    return copy;
+  });
+  // 4. An accessor that is valid on its first read and different afterwards.
+  refusedInFull(() => {
+    const copy = structuredClone(raw);
+    const scope = copy.projectMethod;
+    let reads = 0;
+    Object.defineProperty(copy, 'projectMethod', { enumerable: true, get: () => (reads++ === 0 ? scope : {}) });
+    return copy;
+  });
+  // Ordinary IndexedDB-shaped data still hits.
+  const before = scopeDecodes.count;
+  expect(decodeAutomationJobPlan(structuredClone(raw))).not.toBeNull();
+  expect(scopeDecodes.count).toBe(before);
+}, 120_000);

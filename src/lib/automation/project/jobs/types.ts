@@ -1223,14 +1223,26 @@ let memoPlanCodeUnits = 0;
 
 function strictJsonReplacer(this: unknown, key: string, value: unknown): unknown {
   const original = (this as Record<string, unknown>)[key];
+  // A toJSON method would make the text describe a different value from the one the decoder reads.
+  if (value !== original) throw new TypeError('not plain JSON');
   if (typeof original === 'number' ? !Number.isFinite(original)
     : original === undefined || typeof original === 'function' || typeof original === 'symbol' || typeof original === 'bigint') {
     throw new TypeError('not plain JSON');
   }
   if (typeof original === 'object' && original !== null) {
+    const isArray = Array.isArray(original);
     const prototype = Object.getPrototypeOf(original) as unknown;
-    if (Array.isArray(original) ? prototype !== Array.prototype : prototype !== Object.prototype && prototype !== null) {
+    if (isArray ? prototype !== Array.prototype : prototype !== Object.prototype && prototype !== null) {
       throw new TypeError('not plain JSON');
+    }
+    // JSON sees only enumerable string keys and reads each property once; the decoder sees every own key and may
+    // read a property again. Symbol keys, non-enumerable keys and accessors therefore take the full decoder.
+    // This runs on the parent before JSON reads any of its properties.
+    const ownKeys = Reflect.ownKeys(original);
+    if (ownKeys.length !== Object.keys(original).length + (isArray ? 1 : 0)) throw new TypeError('not plain JSON');
+    for (const ownKey of ownKeys) {
+      const descriptor = Object.getOwnPropertyDescriptor(original, ownKey)!;
+      if (descriptor.get || descriptor.set) throw new TypeError('not plain JSON');
     }
   }
   return value;
