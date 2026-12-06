@@ -1,6 +1,6 @@
 {
   "file": "src/lib/automation/project/jobs/projectMethodExecutor.ts",
   "qualified": "96b99e9da39333da3c22e77255d4ac31da861519f4cbd565efc160ec76ad7382",
-  "equivalent": "a8e13b4a430f1943d80609a814a98d94963fb1f0890f5a579c169746f65ba985",
-  "reason": "A photo refused at the prepared-results storage limit is skipped with a storageLimit reason instead of storageRefused; output bytes and hold decisions under the limit are unchanged, and at the limit the photo is still skipped."
+  "equivalent": "670ee518bd9311366b862c1bde937a2b47f9041185acc8c247fe78c75ce21f71",
+  "reason": "A photo refused at the prepared-results storage limit pauses the no-Worker run when other runs' results could make room, as the worker path does, and the pause reason is noted on the job record; otherwise it is skipped with a storageLimit reason. Output bytes and hold decisions under the limit are unchanged."
 }

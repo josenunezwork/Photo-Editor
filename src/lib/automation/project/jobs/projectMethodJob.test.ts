@@ -175,7 +175,7 @@ describe('saved local method Jobs', () => {
     expect(automationJobOutcomeLabel(loaded)).toBe('Done: 2 results prepared, 1 needs a check');
     expect(await s.coordinator.runNext()).toMatchObject({ status: 'idle' });
   });
-  it('reports a sized quota refusal when the draft receipt cannot commit after writing candidate bytes', async () => {
+  it('pauses with a sized quota warning when the draft receipt cannot commit after writing candidate bytes', async () => {
     const s = await setup();
     const before = structuredClone(s.project);
     const put = IDBObjectStore.prototype.put;
@@ -187,9 +187,16 @@ describe('saved local method Jobs', () => {
       return put.apply(this, args);
     });
     try { await s.coordinator.runNext(); } finally { quota.mockRestore(); }
-    const item = (await s.database.listItems('method-job')).items[0];
-    expect(item).toMatchObject({ status: 'skipped', needsCheck: true, skipReason: expect.stringMatching(/Saving this draft needs about [\d.]+ [KMG]?B.*Projects/u) });
+    // The device had no room: the photo is not skipped. It and the rest wait, and the run says why.
+    const items = (await s.database.listItems('method-job')).items;
+    expect(items.map(row => row.status)).toEqual(['pending', 'pending', 'pending']);
+    const item = items[0];
     expect(item?.methodResult).toBeUndefined();
+    expect((await s.database.listEvents('method-job')).events.map(event => event.payload)).toContainEqual(
+      { type: 'warning', message: expect.stringMatching(/Saving this draft needs about [\d.]+ [KMG]?B.*Projects/u) });
+    expect((await s.database.load('method-job')).job).toMatchObject({ status: 'paused',
+      batchSummary: { nextOrdinal: 0, skipped: 0, resumeSafety: 'safe' },
+      methodHold: { kind: 'storage-full', ordinal: 0, heldByOtherJobs: null, neededBytes: expect.any(Number) } });
     expect(await s.database.readMethodCandidate('method-job', 0)).toBeNull();
     expect(s.project).toEqual(before);
     expect(s.commands()).toBe(0);

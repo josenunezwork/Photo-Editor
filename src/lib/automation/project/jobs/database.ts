@@ -28,6 +28,7 @@ import {
   type AutomationJobPlan,
   type AutomationJobRecord,
   type AutomationJobItem,
+  type AutomationJobMethodHold,
   type AutomationJobResolvedDecision,
   type AutomationJobAdaptiveVerificationReceipt,
   type AutomationJobCriticReceipt,
@@ -440,6 +441,16 @@ function assertDecodedRecordWithinPolicy(decoded: AutomationJobRecord, policy: A
   }
   return decoded;
 }
+
+/** A storage hold describes one pause; a record that leaves paused or interrupted no longer carries it. */
+function withoutMethodHold<T extends AutomationJobRecord>(record: T): T {
+  if (record.methodHold === undefined) return record;
+  const { methodHold: _methodHold, ...rest } = record;
+  return rest as T;
+}
+
+/** The keys `beginItem` leaves on a claimed target; any other key means work has been recorded on it. */
+const UNTOUCHED_ITEM_KEYS: ReadonlySet<string> = new Set(['jobId', 'ordinal', 'attachmentId', 'documentRefId', 'status', 'startedAt', 'endedAt', 'exportCount', 'skipReason']);
 
 function isInteractiveRunJob(record: AutomationJobRecord): boolean {
   return record.plan.kind === INTERACTIVE_AGENT_RUN_JOB_KIND;
@@ -1622,6 +1633,61 @@ export class AutomationJobsDatabase {
     return (await this.loadMethodStorage()).failProjectMethodMarkLearning(jobId, fence, photoSetDigest, error, skipReason, methodFailureJson, pendingOrdinal);
   }
 
+  /**
+   * Notes why a Look run paused itself. The pause has already released the lease, so the fence is not checked
+   * as a live lease: it names the attempt that paused. The note applies only to that attempt's pause: still
+   * paused, nothing requested, still waiting at that photo, and not claimed again since. A pause the person
+   * makes after a Resume is a later attempt and is never relabelled.
+   */
+  async recordProjectMethodHold(
+    jobId: string,
+    fence: AutomationJobFence,
+    hold: Readonly<Omit<AutomationJobMethodHold, 'at'>>,
+  ): Promise<AutomationJobMutationResult> {
+    return this.transact(AUTOMATION_JOBS_STORE, 'readwrite', async ({ store }) => {
+      const jobs = store(AUTOMATION_JOBS_STORE);
+      const raw = await requestResult(jobs.get(jobId));
+      if (raw === undefined) return { status: 'missing' };
+      const record = decodeAutomationJobRecord(raw);
+      if (!record) return { status: 'corrupt' };
+      const lastAttempt = record.attempts[record.attempts.length - 1];
+      if (record.plan.kind !== PROJECT_METHOD_JOB_KIND || record.status !== 'paused' || record.control.kind !== 'none'
+        || record.batchSummary?.nextOrdinal !== hold.ordinal || record.batchSummary.resumeSafety !== 'safe'
+        || record.fencingEpoch !== fence.fencingEpoch || lastAttempt?.fencingEpoch !== fence.fencingEpoch
+        || lastAttempt.ownerId !== fence.ownerId) {
+        return { status: 'invalid-transition' };
+      }
+      const now = this.now;
+      const methodHold: AutomationJobMethodHold = { kind: hold.kind, ordinal: hold.ordinal,
+        heldByOtherJobs: hold.heldByOtherJobs, neededBytes: hold.neededBytes, at: now };
+      const next = assertRecordStorable({ ...record, updatedAt: bumpedTime(record, now), methodHold }, this.policy);
+      await requestResult(jobs.put(next));
+      return { status: 'updated', job: next };
+    });
+  }
+
+  /**
+   * Returns a claimed target to pending. It reverses only an untouched `beginItem`: the job's active target,
+   * still running, with nothing settled on it.
+   */
+  async releaseItem(jobId: string, fence: AutomationJobFence, ordinal: number): Promise<AutomationJobMutationResult> {
+    return this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE], 'readwrite', async ({ store }) => {
+      const jobs = store(AUTOMATION_JOBS_STORE); const raw = await requestResult(jobs.get(jobId));
+      const record = decodeAutomationJobRecord(raw); const now = this.now;
+      if (!record) return raw === undefined ? { status: 'missing' } : { status: 'corrupt' };
+      if (!isLeaseCurrent(record, fence, now)) return { status: 'fenced' };
+      const summary = record.batchSummary;
+      if (!summary || summary.resumeSafety !== 'safe' || summary.activeOrdinal !== ordinal || summary.nextOrdinal !== ordinal) return { status: 'invalid-transition' };
+      const itemStore = store(AUTOMATION_JOB_ITEMS_STORE); const item = decodeAutomationJobItem(await requestResult(itemStore.get([jobId, ordinal])));
+      if (!item || item.status !== 'running' || item.endedAt !== null || item.exportCount !== 0 || item.skipReason !== null
+        || Object.keys(item).some(key => !UNTOUCHED_ITEM_KEYS.has(key))) return { status: 'invalid-transition' };
+      const nextItem = decodeAutomationJobItem({ ...item, status: 'pending', startedAt: null });
+      if (!nextItem) return { status: 'invalid-transition' };
+      const next = assertRecordStorable({ ...record, updatedAt: bumpedTime(record, now), batchSummary: { ...summary, activeOrdinal: null, activeTimeMs: null } }, this.policy);
+      await requestResult(itemStore.put(nextItem)); await requestResult(jobs.put(next)); return { status: 'updated', job: next };
+    });
+  }
+
   /** Atomically claims the next pending target and records its durable boundary. */
   async beginItem(jobId: string, fence: AutomationJobFence, ordinal: number): Promise<AutomationJobMutationResult> {
     return this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE], 'readwrite', async ({ store }) => {
@@ -2132,7 +2198,7 @@ export class AutomationJobsDatabase {
           if (record.control.kind === 'cancel') return { status: 'updated', job: record };
           next = { ...record, updatedAt: bumpedTime(record, now), control: { kind: 'cancel', requestedAt: now, requestedBy } } as AutomationJobRecord;
         } else if (!isTerminalAutomationJob(record.status)) {
-          next = { ...record, status: 'cancelled', updatedAt: bumpedTime(record, now), control: { kind: 'none' }, lease: null, outcome: { kind: 'cancelled', completedAt: now, reason: `Cancelled by ${requestedBy}.` } } as AutomationJobRecord;
+          next = { ...withoutMethodHold(record), status: 'cancelled', updatedAt: bumpedTime(record, now), control: { kind: 'none' }, lease: null, outcome: { kind: 'cancelled', completedAt: now, reason: `Cancelled by ${requestedBy}.` } } as AutomationJobRecord;
           if (isCheckpointedProjectJobKind(next.plan.kind)) {
             try {
               next = await this.withProjectBatchCancellationReport(next, store(AUTOMATION_JOB_ITEMS_STORE), now);
@@ -2156,7 +2222,7 @@ export class AutomationJobsDatabase {
         // For checkpointed batches the item ledger is the authority. A safe
         // summary proves no target is ambiguous, so coarse phase failures from
         // a stale lease may be reset without replaying completed items.
-        const { attentionReviewedAt: _attentionReviewedAt, ...unreviewedRecord } = record;
+        const { attentionReviewedAt: _attentionReviewedAt, ...unreviewedRecord } = withoutMethodHold(record);
         next = {
           ...unreviewedRecord,
           status: 'queued',

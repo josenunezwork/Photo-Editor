@@ -1,6 +1,6 @@
 {
   "file": "src/automationRuntime/AutomationJobCoordinatorProvider.tsx",
   "qualified": "269ed6b2e55e14c4ddd2c4550fd963cc5b26a4d4239db6dcc03512d15a27353b",
-  "equivalent": "9c8234acfa85a9373794e186bd2b2abe309c3f4e4f6d92a8fe781d1b7e94d872",
+  "equivalent": "13cd1370115dbd39d374af77581d576eb18efeaff01abb5b5a14abbe78523547",
   "reason": "Adds the run presence (screen wake lock, leave warning, progress title), passes the execution-lock token to runNext, and supplies the prompt-free canAutoResume check for orphaned Look runs; no saved-Look pixel path changes"
 }

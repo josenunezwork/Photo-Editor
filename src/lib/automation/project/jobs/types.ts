@@ -495,6 +495,20 @@ interface AutomationJobBase {
   batchSummary?: AutomationJobBatchSummary;
   /** Durable run-level mark-learning outcome for project-method jobs; written before photo 0. */
   methodMarkLearning?: ProjectMethodMarkLearningOutcome;
+  /**
+   * Why a Look run paused itself: prepared results had no room at this photo. Present only on a paused or
+   * interrupted Look job; Resume and every other move out of those states drop it.
+   */
+  methodHold?: AutomationJobMethodHold;
+}
+
+/** The byte counts are null when the device itself refused the write and gave no figures. */
+export interface AutomationJobMethodHold {
+  kind: 'storage-full';
+  ordinal: number;
+  heldByOtherJobs: number | null;
+  neededBytes: number | null;
+  at: number;
 }
 
 export type AutomationJobRecord =
@@ -1449,8 +1463,18 @@ function decodeAutomationJobBatchSummary(value: unknown): AutomationJobBatchSumm
   return summary;
 }
 
+function decodeAutomationJobMethodHold(value: unknown): AutomationJobMethodHold | null {
+  if (!isObject(value) || !hasOnlyKeys(value, ['kind', 'ordinal', 'heldByOtherJobs', 'neededBytes', 'at'])
+    || value.kind !== 'storage-full' || !isNonNegativeInteger(value.ordinal)
+    || !(value.heldByOtherJobs === null || isNonNegativeInteger(value.heldByOtherJobs))
+    || !(value.neededBytes === null || isNonNegativeInteger(value.neededBytes))
+    || !isFiniteNumber(value.at) || value.at < 0 || value.at > 8.64e15) return null;
+  return { kind: 'storage-full', ordinal: value.ordinal, heldByOtherJobs: value.heldByOtherJobs,
+    neededBytes: value.neededBytes, at: value.at };
+}
+
 export function decodeAutomationJobRecord(value: unknown): AutomationJobRecord | null {
-  if (!isObject(value) || !hasOnlyKeys(value, ['schemaVersion', 'id', 'dedupeKey', 'createdAt', 'updatedAt', 'attentionReviewedAt', 'notBeforeAt', 'pinned', 'plan', 'attempts', 'steps', 'artifacts', 'control', 'nextEventSequence', 'fencingEpoch', 'batchSummary', 'methodMarkLearning', 'status', 'lease', 'outcome'])) return null;
+  if (!isObject(value) || !hasOnlyKeys(value, ['schemaVersion', 'id', 'dedupeKey', 'createdAt', 'updatedAt', 'attentionReviewedAt', 'notBeforeAt', 'pinned', 'plan', 'attempts', 'steps', 'artifacts', 'control', 'nextEventSequence', 'fencingEpoch', 'batchSummary', 'methodMarkLearning', 'methodHold', 'status', 'lease', 'outcome'])) return null;
   if (value.schemaVersion !== 1 || !isNonEmptyString(value.id) || !isNonEmptyString(value.dedupeKey) || !isFiniteNumber(value.createdAt) || !isFiniteNumber(value.updatedAt) || typeof value.pinned !== 'boolean' || !isNonEmptyString(value.status, 30) || !STATUS_VALUES.has(value.status as AutomationJobStatus) || !isNonNegativeInteger(value.nextEventSequence) || !isNonNegativeInteger(value.fencingEpoch)) return null;
   const plan = decodeAutomationJobPlan(value.plan);
   if (!plan || !Array.isArray(value.attempts) || !Array.isArray(value.steps) || !Array.isArray(value.artifacts)) return null;
@@ -1472,6 +1496,10 @@ export function decodeAutomationJobRecord(value: unknown): AutomationJobRecord |
   const methodMarkLearning = value.methodMarkLearning === undefined ? undefined : decodeProjectMethodMarkLearningOutcome(value.methodMarkLearning);
   if (value.methodMarkLearning !== undefined && (!methodMarkLearning || plan.kind !== PROJECT_METHOD_JOB_KIND)) return null;
   if (plan.kind === PROJECT_METHOD_JOB_KIND && (!batchSummary || batchSummary.total !== plan.projectMethod?.targets.length)) return null;
+  // A malformed or misplaced hold rejects the record, as a malformed methodMarkLearning does.
+  const methodHold = value.methodHold === undefined ? undefined : decodeAutomationJobMethodHold(value.methodHold);
+  if (value.methodHold !== undefined && (!methodHold || plan.kind !== PROJECT_METHOD_JOB_KIND
+    || (status !== 'paused' && status !== 'interrupted') || !batchSummary || methodHold.ordinal >= batchSummary.total)) return null;
   if (status === 'running') {
     if (!lease || outcome !== null) return null;
   } else if (TERMINAL_VALUES.has(status as AutomationTerminalStatus)) {
@@ -1504,7 +1532,7 @@ export function decodeAutomationJobRecord(value: unknown): AutomationJobRecord |
       assertDurableAutomationMetadataSafe(value);
     }
   } catch { return null; }
-  return { ...value, plan, attempts: attempts as AutomationJobAttempt[], steps: steps as AutomationJobStep[], artifacts: artifacts as AutomationJobArtifact[], control, lease, outcome, ...(batchSummary ? { batchSummary } : {}), ...(methodMarkLearning ? { methodMarkLearning } : {}) } as AutomationJobRecord;
+  return { ...value, plan, attempts: attempts as AutomationJobAttempt[], steps: steps as AutomationJobStep[], artifacts: artifacts as AutomationJobArtifact[], control, lease, outcome, ...(batchSummary ? { batchSummary } : {}), ...(methodMarkLearning ? { methodMarkLearning } : {}), ...(methodHold ? { methodHold } : {}) } as AutomationJobRecord;
 }
 
 export function decodeAutomationJobEvent(value: unknown): AutomationJobEventRecord | null {

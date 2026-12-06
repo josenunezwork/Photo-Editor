@@ -1,0 +1,6 @@
+{
+  "file": "src/lib/automation/project/jobs/projectMethodBatchPool.ts",
+  "qualified": "331d5836dfad723241a9541597437cdcf1e6fe99de84d4c3cbe9c22876e75c07",
+  "equivalent": "c4a755bc1e6f8a53f36aa1ec73a8ec8954335d87510f724c90db7f98ea71782f",
+  "reason": "Scheduling only: a silent worker is replaced after a per-photo allowance, a failed preparation can be retried by its caller, and a photo larger than the pool's memory allowance waits to run alone. The worker program, its inputs and the commit order are unchanged, so every prepared result has the same bytes and the same hold decision."
+}
