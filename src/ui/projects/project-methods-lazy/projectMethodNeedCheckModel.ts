@@ -11,9 +11,8 @@ import type { CapabilityOutputKind } from '@/lib/automation/generalImage/capabil
 import { projectMethodTargetCurrent, sameProjectMethodSourceHead, projectMethodTargetHead } from '@/lib/automation/project/jobs/projectMethodPlan';
 import type { ProjectMethodScope, ProjectMethodSourceHead } from '@/lib/automation/project/jobs/projectMethodTypes';
 import type { AutomationJobItem } from '@/lib/automation/project/jobs/types';
-import { PROJECT_METHOD_EXPORTED_FIX_KINDS, validFixedPhotoIds, type ProjectMethodFix } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
+import { PROJECT_METHOD_EXPORTED_FIX_KINDS, projectMethodFixHead, validFixedPhotoIds, type ProjectMethodFix } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import { matchesProjectPhotoHead } from '@/lib/library/projectPhotoHead';
-import { projectMethodFixHead, type ProjectMethodFix } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import { groupDecisionRowKey, type GroupDecisionRead, type GroupDecisionRecord } from './projectMethodGroupDecisions';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { PROJECT_METHOD_REVIEW_COPY } from './projectMethodReviewCopy';
