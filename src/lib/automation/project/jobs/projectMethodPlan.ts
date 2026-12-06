@@ -45,11 +45,36 @@ export function projectMethodHeadCurrent(
   if (!project) return false;
   if (projectCreatedAt !== undefined && project.createdAt !== projectCreatedAt) return false;
   const matches = project.documents.filter(row => row.id === documentRefId);
-  const ref = matches.length === 1 ? matches[0] : undefined;
+  return projectMethodRefHeadCurrent(matches.length === 1 ? matches[0] : undefined, head);
+}
+function projectMethodRefHeadCurrent(ref: LibraryProject['documents'][number] | undefined, head: ProjectMethodSourceHead | undefined): boolean {
   if (!ref) return false;
   if (!head) return true;
   return matchesProjectPhotoHead(ref, { tileDocumentId: head.headTileDocumentId, revisionAtAdd: head.revisionAtAdd })
     && (ref.versions?.length ?? 0) === head.versionCount;
+}
+/** One pass over a project's photos for many {@link projectMethodHeadCurrent} checks; a repeated id stays refused. */
+export interface ProjectMethodHeadIndex {
+  readonly createdAt: number;
+  readonly rows: ReadonlyMap<string, LibraryProject['documents'][number] | 'duplicate'>;
+}
+export function indexProjectMethodHeads(project: Pick<LibraryProject, 'createdAt' | 'documents'> | null | undefined): ProjectMethodHeadIndex | null {
+  if (!project) return null;
+  const rows = new Map<string, LibraryProject['documents'][number] | 'duplicate'>();
+  for (const row of project.documents) rows.set(row.id, rows.has(row.id) ? 'duplicate' : row);
+  return { createdAt: project.createdAt, rows };
+}
+/** Same answer as {@link projectMethodHeadCurrent} for the project the index was built from. */
+export function projectMethodHeadCurrentIndexed(
+  index: ProjectMethodHeadIndex | null,
+  projectCreatedAt: number | undefined,
+  documentRefId: string,
+  head: ProjectMethodSourceHead | undefined,
+): boolean {
+  if (!index) return false;
+  if (projectCreatedAt !== undefined && index.createdAt !== projectCreatedAt) return false;
+  const row = index.rows.get(documentRefId);
+  return projectMethodRefHeadCurrent(row === 'duplicate' ? undefined : row, head);
 }
 export function projectMethodItemHeadCurrent(
   project: Pick<LibraryProject, 'createdAt' | 'documents'> | null | undefined,

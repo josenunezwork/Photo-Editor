@@ -28,7 +28,7 @@ import { yieldPixelSlice } from '@/lib/automation/generalImage/pixels';
 import { automationJobsDatabase, type AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { projectMethodPhotos, readReferencedProjectMethodDigests } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import type { ProjectMethodExecutionPorts } from '@/lib/automation/project/jobs/projectMethodExecutor';
-import { createProjectMethodSubmission, projectMethodHeadCurrent, requireCurrentProjectLook, type ProjectMethodEnqueueRequest } from '@/lib/automation/project/jobs/projectMethodPlan';
+import { createProjectMethodSubmission, indexProjectMethodHeads, projectMethodHeadCurrentIndexed, requireCurrentProjectLook, type ProjectMethodEnqueueRequest } from '@/lib/automation/project/jobs/projectMethodPlan';
 import { MAX_PROJECT_METHOD_RUN_TARGETS, MAX_PROJECT_METHOD_TARGETS, projectMethodChunkEnd, projectMethodResultSize, type ProjectMethodScope, type ProjectMethodSourceHead, type ProjectMethodTarget } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { PROJECT_METHOD_COPY } from '@/lib/automation/project/jobs/projectMethodCopy';
 import { projectMethodItemHasStaleLook } from '@/lib/automation/project/jobs/projectMethodStaleResult';
@@ -595,13 +595,14 @@ export function deriveProjectMethodRowFreshness(
   scope?: Pick<ProjectMethodScope, 'projectCreatedAt' | 'targets'>,
 ): ProjectMethodResultRow[] {
   if (!project) return [...rows];
+  const heads = indexProjectMethodHeads(project);
   return rows.map(row => {
     if (row.state !== 'changed') return row;
     const target = scope?.targets?.[row.ordinal];
     const head: ProjectMethodSourceHead | undefined = row.recordedHead ?? (target && target.headTileDocumentId !== undefined
       ? { headTileDocumentId: target.headTileDocumentId, revisionAtAdd: target.revisionAtAdd ?? null, versionCount: target.versionCount ?? 0 }
       : undefined);
-    if (projectMethodHeadCurrent(project, scope?.projectCreatedAt, row.documentRefId, head)) return row;
+    if (projectMethodHeadCurrentIndexed(heads, scope?.projectCreatedAt, row.documentRefId, head)) return row;
     return { ...row, state: 'stale', reason: PROJECT_METHODS_COPY.stalePhoto };
   });
 }
@@ -609,6 +610,7 @@ export function deriveProjectMethodRowFreshness(
 export async function projectMethodRowsFromItems(items: readonly AutomationJobItem[], options: Parameters<typeof projectMethodResultRows>[2] = {}): Promise<ProjectMethodResultRow[]> {
   const { finishedTargets, project, projectCreatedAt, reconcileUndo, reconcileKeep } = options;
   const byOrdinal = new Map(items.map(item => [item.ordinal, item]));
+  const heads = indexProjectMethodHeads(project);
   const review = finishedTargets?.length ? finishedTargets.map((target, ordinal) => ({
     ordinal, documentRefId: target.documentRefId, target, item: byOrdinal.get(ordinal),
   })) : items.map(item => ({ ordinal: item.ordinal, documentRefId: item.documentRefId, target: undefined, item }));
@@ -719,7 +721,7 @@ export async function projectMethodRowsFromItems(items: readonly AutomationJobIt
         ? { headTileDocumentId: target.headTileDocumentId, revisionAtAdd: target.revisionAtAdd ?? null, versionCount: target.versionCount ?? 0 }
         : undefined);
     const isStaleHead = (rawState === 'changed' || rawState === 'needs-check') && Boolean(project)
-      && !projectMethodHeadCurrent(project, projectCreatedAt, documentRefId, recordedHead);
+      && !projectMethodHeadCurrentIndexed(heads, projectCreatedAt, documentRefId, recordedHead);
     const state = isStaleHead ? 'stale' as const : rawState;
     const capabilityReasonContext = failure && (failure.failedCapability || failure.capabilityVerdicts || failure.capabilityMeasurements)
       ? {
