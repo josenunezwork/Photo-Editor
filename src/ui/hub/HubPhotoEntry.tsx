@@ -1,4 +1,4 @@
-import { ClipboardPaste, FilePlus2, FolderOpen, FolderPlus } from 'lucide-react';
+import { ClipboardPaste, FilePlus2, FolderInput, FolderOpen, FolderPlus } from 'lucide-react';
 
 import { emptyCanvasActionMeta } from '@/lib/shell/emptyCanvas';
 import { warmEditorEntry } from '@/lib/shell/hubOpenTransition';
@@ -12,23 +12,33 @@ export interface HubPhotoEntryProps {
   onPasteImage: () => void;
   onOpenNewDocumentSetup: () => void;
   onNewProject?: () => void;
+  /** When given, the welcome block leads with this folder import and Open File joins the quiet row. */
+  onImportFolderAsProject?: () => void;
 }
 
 /** The same photo entry on an empty device and above the saved-project grid. */
-export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumentSetup, onNewProject, prominent = true, compact = false }: HubPhotoEntryProps) {
+export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumentSetup, onNewProject, onImportFolderAsProject, prominent = true, compact = false }: HubPhotoEntryProps) {
   const open = emptyCanvasActionMeta('open');
   const paste = emptyCanvasActionMeta('paste');
   const blank = emptyCanvasActionMeta('new');
+  const folderFirst = !compact && Boolean(onImportFolderAsProject);
   return (
     <div className={compact ? 'flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border py-3' : 'py-8 [@media(max-height:760px)]:py-5'}
       data-hub-drop-hint="true" data-hub-photo-entry={compact ? 'compact' : 'welcome'}>
       {compact ? <p className="text-[12px] text-secondary">{START_SECTION_COPY.dropFormats}</p> : <>
-        <h2 className="text-[28px] font-semibold leading-tight tracking-tight text-primary">{START_SECTION_COPY.dropHeadline}</h2>
-        <p className="mt-2 text-[13px] leading-5 text-secondary">{__AGENT_RUNS__ ? START_SECTION_COPY.description : START_SECTION_COPY.manualDescription}</p>
+        <h2 className="text-[28px] font-semibold leading-tight tracking-tight text-primary">{folderFirst ? START_SECTION_COPY.folderHeadline : START_SECTION_COPY.dropHeadline}</h2>
+        <p className="mt-2 text-[13px] leading-5 text-secondary">{folderFirst ? START_SECTION_COPY.folderDescription : __AGENT_RUNS__ ? START_SECTION_COPY.description : START_SECTION_COPY.manualDescription}</p>
       </>}
-      <div className={`flex flex-wrap items-center gap-2 ${compact ? '' : 'mt-5'}`}>
+      {folderFirst ? (
+        <div className="mt-5">
+          <button className="focus-ring inline-flex h-7 items-center gap-2 rounded bg-action px-4 text-[13px] font-semibold text-white transition-colors hover:bg-action-hover [@media(pointer:coarse)]:h-11" data-start-primary="folder" onClick={onImportFolderAsProject} type="button">
+            <FolderInput aria-hidden="true" className="h-4 w-4" /><span>{START_SECTION_COPY.importFolderAsProject}</span>
+          </button>
+        </div>
+      ) : null}
+      <div className={`flex flex-wrap items-center gap-2 ${compact ? '' : folderFirst ? 'mt-3' : 'mt-5'}`}>
         <Tooltip content={open.tooltip} side="bottom">
-          <button className={`focus-ring inline-flex h-7 items-center gap-2 rounded px-4 text-[13px] font-semibold transition-colors [@media(pointer:coarse)]:h-11 ${prominent && !compact ? 'bg-action text-white hover:bg-action-hover' : 'bg-[var(--control-fill)] text-primary hover:bg-[var(--control-hover)]'}`} onClick={onOpenFilePicker} onFocus={warmEditorEntry} onPointerDown={warmEditorEntry} onPointerEnter={warmEditorEntry} type="button">
+          <button className={`focus-ring inline-flex h-7 items-center gap-2 rounded px-4 text-[13px] font-semibold transition-colors [@media(pointer:coarse)]:h-11 ${prominent && !compact && !folderFirst ? 'bg-action text-white hover:bg-action-hover' : 'bg-[var(--control-fill)] text-primary hover:bg-[var(--control-hover)]'}`} onClick={onOpenFilePicker} onFocus={warmEditorEntry} onPointerDown={warmEditorEntry} onPointerEnter={warmEditorEntry} type="button">
             <FolderOpen aria-hidden="true" className="h-4 w-4" /><span>{open.label}</span>
           </button>
         </Tooltip>
