@@ -6,7 +6,9 @@ import { keepProjectMethodResults, reconcileProjectMethodKeep, reconcileProjectM
   type ProjectMethodKeepRefusal, type ProjectMethodKeepSelection, type ProjectMethodUndoOutcome } from '@/lib/automation/project/jobs/projectMethodKeep';
 import { methodCapabilityBindingsSuperseded, requireCurrentProjectLook } from '@/lib/automation/project/jobs/projectMethodPlan';
 import { markProjectMethodTiming, measureProjectMethodTiming } from '@/lib/automation/project/jobs/projectMethodTiming';
-import { ProjectMethodInspector } from './ProjectMethodInspector';
+import { ProjectMethodInspector, type ProjectMethodInspectorPrefetch } from './ProjectMethodInspector';
+import { ProjectMethodStorefrontTile } from './ProjectMethodStorefrontTile';
+import { projectMethodBackdropOf, projectMethodGuidesOf } from './projectMethodGuides';
 import { ProjectMethodComparisonCache } from './projectMethodComparisonCache';
 import { ProjectMethodReviewRasters } from '@/lib/automation/project/jobs/projectMethodReviewRasters';
 import { buildApprovedMarginTextSetting, deserializeBrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
@@ -280,6 +282,10 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const [unsavedHolds, setUnsavedHolds] = useState<ReadonlySet<number>>(() => new Set());
   const [previews, setPreviews] = useState<ReadonlyMap<number, { key: string; pixels: ReturnType<typeof prepareMethodComparison> | null }>>(new Map());
   const [sectionComparisonViews, setSectionComparisonViews] = useState<Partial<Record<ProjectMethodResultRow['state'], ProjectMethodSectionComparisonView>>>({});
+  // A section in storefront mode shows After-only tiles; guides draw the Look's margin over each one.
+  const [storefrontSections, setStorefrontSections] = useState<Partial<Record<ProjectMethodResultRow['state'], { readonly guides: boolean }>>>({});
+  // Belongs to Review, not the inspector, so it holds across opening and closing the inspector.
+  const [inspectorAutoAdvance, setInspectorAutoAdvance] = useState(false);
   const comparisonCache = useRef(new ProjectMethodComparisonCache());
   const appliedComparisonRows = useRef(new Map<number, ProjectMethodResultRow>());
   const visibleOrdinals = useRef(new Set<number>());
@@ -512,6 +518,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       return parseStoredMethodSampleProof(JSON.parse(proofJson))?.parameters;
     } catch { return undefined; }
   }, [proofJson]);
+  const lookGuides = useMemo(() => projectMethodGuidesOf(lookDefinition, proofParameters), [lookDefinition, proofParameters]);
+  const lookBackdrop = projectMethodBackdropOf(lookDefinition);
   const profile = lookDefinition?.schema === 'general-image-method-v6' ? lookDefinition.artifact.targetProfile : null;
   const reviewPlan = scope?.reviewDrafts && profile && Math.max(profile.width, profile.height) > LOCAL_METHOD_REVIEW_EDGE
     && typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined' ? job?.plan : undefined;
@@ -1418,6 +1426,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     const sectionRows = shownPrepared.filter(row => row.state === section.state);
     if (!sectionRows.length) return null;
     const sectionView = sectionComparisonViews[section.state];
+    const storefront = section.state === 'undone' ? undefined : storefrontSections[section.state];
     const showLogoChoice = sectionRows.some(row => row.markAction === 'replaced' || (previews.get(row.ordinal)?.key === comparisonKey(row) && previews.get(row.ordinal)?.pixels?.logo));
     return <section aria-labelledby={section.id} aria-describedby={section.state === 'changed' ? 'method-review-ready-keys' : undefined} className="grid gap-2" key={section.state}>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1430,9 +1439,19 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
             [section.state]: { view: current[section.state]?.view === 'logo' ? 'whole' : 'logo' },
           }))}
           type="button">{COPY.sectionLogoDetail}</button> : null}
+        {section.state !== 'undone' ? <div className="flex flex-wrap gap-1">
+          <button aria-pressed={Boolean(storefront)} className={TOGGLE} type="button"
+            onClick={() => setStorefrontSections(current => ({ ...current, [section.state]: current[section.state] ? undefined : { guides: false } }))}>
+            {REVIEW_COPY.storefrontGrid}
+          </button>
+          {storefront && lookGuides ? <button aria-pressed={storefront.guides} className={TOGGLE} type="button"
+            onClick={() => setStorefrontSections(current => ({ ...current, [section.state]: { guides: !current[section.state]?.guides } }))}>
+            {REVIEW_COPY.guides}
+          </button> : null}
+        </div> : null}
       </div>
       {section.state === 'changed' ? <p className="text-[11px] text-secondary" id="method-review-ready-keys">{KEYS_COPY.readyKeys}</p> : null}
-      <ul className="grid items-start gap-3 md:grid-cols-2 lg:grid-cols-3" onFocus={trackActiveCard}
+      <ul className={storefront ? 'grid items-start gap-2 grid-cols-3 md:grid-cols-4 lg:grid-cols-6' : 'grid items-start gap-3 md:grid-cols-2 lg:grid-cols-3'} onFocus={trackActiveCard}
         onKeyDown={activeInspectorOrdinal === null ? event => stepReadyCard(
           event,
           section.state === 'changed' ? holdReadyCard : undefined,
@@ -1447,7 +1466,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
           const redone = readyUndone.has(row.ordinal) && undoneEditorStates.get(row.ordinal) === 'redone';
           const pinned = Boolean(storedMessage || refusal || redone || operationPins?.has(row.ordinal));
           const tab = cardTabIndex(row.documentRefId);
-          return <ResultCardShell className={`${CARD} focus-ring scroll-mt-24`} data-project-method-result={row.documentRefId} data-project-method-result-state={row.state}
+          return <ResultCardShell className={storefront ? 'focus-ring scroll-mt-24 min-w-0 rounded p-1' : `${CARD} focus-ring scroll-mt-24`} data-project-method-result={row.documentRefId} data-project-method-result-state={row.state}
             ordinal={row.ordinal} onVisible={onVisible} observeSeen={section.state === 'changed' ? observeReadySeen : undefined}
             onSeen={section.state === 'changed' ? markReadySeen : undefined} pinned={pinned} tabIndex={tab} bodyReady={previews.get(row.ordinal)?.key === comparisonKey(row)} title={title}
             data-project-method-keep-refusal={refusal ?? undefined} data-project-method-keep-checking={checking || undefined} key={row.ordinal}
@@ -1459,6 +1478,17 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
               const editorConflict = isProjectPhotoConflictMessage(storedMessage ?? null);
               const message = editorConflict ? storedMessage : refusal === 'stale-source' && !canApplyAgain ? COPY.stalePhoto : refusal ? COPY.keepOutcome[refusal]
                 : storedMessage !== COPY.keepOutcome['rekeep-fresh'] && storedMessage !== COPY.keepOutcome['redone-undo-first'] ? storedMessage : undefined;
+              if (storefront) {
+                // The grid is for spotting outliers; Keep, Fix and their messages stay on the Before/After card.
+                return <>
+                  <ProjectMethodStorefrontTile title={title} after={comparison?.whole.after ?? null} backdrop={lookBackdrop}
+                    fallback={comparison === null ? COPY.previewUnavailable : COPY.loadingPreview}
+                    guides={storefront.guides ? lookGuides : null} held={row.state === 'changed' && held.has(row.ordinal)} holdDisabled={busy}
+                    onHold={row.state === 'changed' && terminal ? () => toggleHold(row.ordinal) : undefined}
+                    onInspect={row.state === 'changed' ? opener => inspect(row.ordinal, opener) : undefined} tabIndex={tab} />
+                  {message ? <p className="text-[11px] text-secondary">{message}</p> : null}
+                </>;
+              }
               const estimate = keepChecks.get(row.ordinal);
               const quotaDetail = messageForRow(messages, row, true)
                 ?? (refusal === 'keep-storage' && typeof estimate === 'number' && availableBytes != null && estimate > availableBytes
@@ -1831,6 +1861,10 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
           });
         });
       };
+      // Session A's rasters gain prefetch(); until then this stays undefined and the inspector asks for nothing.
+      const rasterPrefetch = (inspectorRasters as (ProjectMethodReviewRasters & { readonly prefetch?: ProjectMethodInspectorPrefetch }) | null)?.prefetch;
+      const prefetch: ProjectMethodInspectorPrefetch | undefined = rasterPrefetch && inspectorRasters && !busy && !staleLook
+        ? ordinal => rasterPrefetch.call(inspectorRasters, ordinal) : undefined;
       const returnInspectorFocus = () => {
         const refId = lastInspectorRefId.current;
         if (refId) {
@@ -1852,6 +1886,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         keeping={keeping}
         onKeep={activeRow && terminal && actions && !refusals.has(activeRow.ordinal) && !staleLook ? keepFromInspector : undefined}
         onClose={() => setActiveInspectorOrdinal(null)}
+        guides={lookGuides} autoAdvance={inspectorAutoAdvance} onAutoAdvance={setInspectorAutoAdvance}
+        nextOrdinal={next?.ordinal} prefetch={prefetch}
         returnFocus={returnInspectorFocus} />;
     })() : null}
     {proofSheetOpen ? (
