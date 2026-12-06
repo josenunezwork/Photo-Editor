@@ -8,6 +8,7 @@ export const PROJECT_METHOD_REVIEW_COPY = {
   hold: 'Hold',
   held: 'Held',
   showHeld: (count: number) => `Show Held (${count})`,
+  showUnusual: (count: number) => `Unusual (${count})`,
   selectHeldInProject: 'Select Held in Project',
   tryHeldAgain: 'Try Held Again with Other Settings…',
   notYetSeen: (count: number) => `${count} not yet seen · seen means scrolled past, not inspected`,

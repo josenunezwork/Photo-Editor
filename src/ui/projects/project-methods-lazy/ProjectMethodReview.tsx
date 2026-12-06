@@ -60,6 +60,7 @@ import { splitNeedCheckDecisions, type ProjectMethodNeedCheckGroup } from './pro
 import { useLibraryStore } from '@/state/libraryStore';
 import { ProjectMethodUndoAllDialog, type ProjectMethodUndoAllPhase } from './ProjectMethodUndoAll';
 import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
+import { unusualReadyOrdinals } from './projectMethodReadyLens';
 import { PROJECT_METHOD_REVIEW_KEYS_COPY as KEYS_COPY } from './projectMethodReviewKeysCopy';
 import { loadHolds, pruneHolds, setHold } from '@/ui/projects/projectMethodReviewHolds';
 import { PROJECT_METHOD_RUN_CONTROL_COPY as CONTROL_COPY } from './projectMethodRunControlCopy';
@@ -349,6 +350,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     | { readonly kind: 'undo-left-kept'; readonly ordinals: ReadonlySet<number> }
     | { readonly kind: 'smaller-results' }
     | { readonly kind: 'held' }
+    | { readonly kind: 'unusual' }
     | { readonly kind: 'unseen'; readonly ordinals: ReadonlySet<number> }
     | null
   >(null);
@@ -1108,9 +1110,12 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const showingUndoLeftKept = showOnly?.kind === 'undo-left-kept';
   const showingHeld = showOnly?.kind === 'held' && held.size > 0;
   const showingUnseen = showOnly?.kind === 'unseen' && showOnly.ordinals.size > 0;
+  const unusualOrdinals = useMemo(() => unusualReadyOrdinals(rows), [rows]);
+  const showingUnusual = showOnly?.kind === 'unusual' && unusualOrdinals.size > 0;
   useEffect(() => {
     if (showOnly?.kind === 'held' && held.size === 0) setShowOnly(null);
-  }, [held.size, showOnly?.kind]);
+    if (showOnly?.kind === 'unusual' && unusualOrdinals.size === 0) setShowOnly(null);
+  }, [held.size, showOnly?.kind, unusualOrdinals.size]);
   const activeShowOnly = showingSmallerResults
     ? smallerResultSizes
     : showingUndoLeftKept
@@ -1119,7 +1124,9 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         ? held
         : showingUnseen
           ? showOnly.ordinals
-          : null;
+          : showingUnusual
+            ? unusualOrdinals
+            : null;
   const shownPrepared = activeShowOnly ? prepared.filter(row => activeShowOnly.has(row.ordinal)) : prepared;
   const putBackCount = undoAllSummary ? undoAllSummary.ordinals.filter(ordinal => rows.find(row => row.ordinal === ordinal)?.state === 'undone').length : 0;
   const awaitingCapacity = (ordinal: number) => terminal && Boolean(actions && profile && targets?.[ordinal])
@@ -1720,6 +1727,10 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         {held.size > 0 ? <button className={BUTTON} data-project-method-show-held="true" disabled={busy}
           onClick={() => setShowOnly(showingHeld ? null : { kind: 'held' })} type="button">
           {showingHeld ? COPY.undoAllShowAll : REVIEW_COPY.showHeld(held.size)}
+        </button> : null}
+        {terminal && unusualOrdinals.size > 0 ? <button aria-pressed={showingUnusual} className={BUTTON} data-project-method-show-unusual="true" disabled={busy}
+          onClick={() => setShowOnly(showingUnusual ? null : { kind: 'unusual' })} type="button">
+          {showingUnusual ? COPY.undoAllShowAll : REVIEW_COPY.showUnusual(unusualOrdinals.size)}
         </button> : null}
         {terminal && heldIds.length > 0 && onSelectInProject ? <button className={BUTTON} data-project-method-select-held="true" disabled={busy}
           onClick={() => onSelectInProject(heldIds)} type="button">
