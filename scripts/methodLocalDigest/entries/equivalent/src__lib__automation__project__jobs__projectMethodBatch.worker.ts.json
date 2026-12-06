@@ -1,0 +1,6 @@
+{
+  "file": "src/lib/automation/project/jobs/projectMethodBatch.worker.ts",
+  "qualified": "a3d7c533ed798474020e5bcc6edbdcf9c0bb3da5fee647f20ec6d9bd0d05adb7",
+  "equivalent": "d588b78a2c60c43e65e08d97d115e9ebde405d7a9afb1973913ddb98d24d7d7c",
+  "reason": "After validating a prepared result the worker also compresses it into the compact-v1 row and returns that row beside the record; a compression failure refuses the photo with the existing storage-refused skip. The record, its payload digest and every prepared pixel are unchanged."
+}

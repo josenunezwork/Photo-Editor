@@ -15,6 +15,7 @@ import type {
   ProjectMethodWorkerRequest, ProjectMethodWorkerResponse, ProjectMethodWorkerResult, ProjectMethodWorkerTask,
 } from './projectMethodBatchProtocol';
 import { projectMethodCandidateTransfers } from './projectMethodBatchProtocol';
+import { encodeStoredCandidate, encodedCandidateTransfers } from './projectMethodCandidateCodec';
 import { createMethodCandidateRecord, materializeProjectMethodCandidate, validateMethodCandidate } from './projectMethodCandidate';
 import { projectMethodTargetHead, readProjectMethodPlan } from './projectMethodPlan';
 import { prepareProjectMethodItem } from './projectMethodPrepareItem';
@@ -145,9 +146,12 @@ async function prepare(task: Extract<ProjectMethodWorkerTask, { kind: 'prepare' 
     const { jobId, plan: expectedPlan } = config;
     const record = await measureProjectMethodTiming('prepare.pack-candidate',
       () => createMethodCandidateRecord(jobId, task.ordinal, prepared.result, undefined, projectMethodTargetHead(target), true));
-    return await measureProjectMethodTiming('prepare.check-candidate', () => validateMethodCandidate(expectedPlan, record))
-      ? { kind: 'candidate', record }
-      : { kind: 'skip', reason: COPY.storageRefused };
+    if (!await measureProjectMethodTiming('prepare.check-candidate', () => validateMethodCandidate(expectedPlan, record))) {
+      return { kind: 'skip', reason: COPY.storageRefused };
+    }
+    // Compress here, off the main thread; a compression failure refuses the photo like any other packing failure.
+    const stored = await measureProjectMethodTiming('prepare.encode-candidate', () => encodeStoredCandidate(record));
+    return { kind: 'candidate', record, stored };
   } catch {
     return { kind: 'skip', reason: COPY.storageRefused };
   }
@@ -176,6 +180,7 @@ async function runTask(id: number, task: ProjectMethodWorkerTask): Promise<void>
     const transferredRecord = result.kind === 'candidate' ? result.record
       : result.kind === 'materialized' && result.result.kind === 'full' ? result.result.record : null;
     const transfer = transferredRecord ? projectMethodCandidateTransfers(transferredRecord) : [];
+    if (result.kind === 'candidate' && result.stored) transfer.push(...encodedCandidateTransfers(result.stored));
     reply({ kind: 'result', id, result }, transfer);
   } catch (error) {
     reply({ kind: 'failed', id, error: error instanceof Error ? error.message : 'The method worker could not prepare a photo.' });

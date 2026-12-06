@@ -1,0 +1,6 @@
+{
+  "file": "src/lib/automation/project/jobs/projectMethodBatchProtocol.ts",
+  "qualified": "34258168d43235c4e0d495407d2115abdaa038e498e60a02bb47a9eafb43cb2f",
+  "equivalent": "879986d09738db4fc6d9784db7b915762a5b825df609ef9bb96166fc4ff654a5",
+  "reason": "Adds an optional compressed row to the candidate outcome; replies without it stay valid. No prepared result changes."
+}

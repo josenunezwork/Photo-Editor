@@ -5,13 +5,20 @@ import { methodJobTestSetup } from './projectMethodTestFixtures';
 import { ProjectMethodBatchPool } from './projectMethodBatchPool';
 import { applyProjectMethodItems } from './projectMethodApplyParallel';
 import { createMethodCandidateRecord } from './projectMethodCandidate';
+import { encodeStoredCandidate } from './projectMethodCandidateCodec';
 import { AUTOMATION_JOBS_STORE, AUTOMATION_METHOD_CANDIDATES_STORE } from './database';
 import { isProjectMethodStorageLimitReason, PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
 import { projectMethodTargetHead, readProjectMethodPlan } from './projectMethodPlan';
 import { prepareProjectMethodItem } from './projectMethodPrepareItem';
 import { projectMethodSource } from './projectMethodTypes';
 
-afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+vi.mock('./projectMethodCandidateCodec', async importOriginal => {
+  const actual = await importOriginal<typeof import('./projectMethodCandidateCodec')>();
+  return { ...actual, encodeStoredCandidate: vi.fn(actual.encodeStoredCandidate) };
+});
+const encode = vi.mocked(encodeStoredCandidate);
+
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); encode.mockClear(); });
 
 const TOTAL_ID = 'method-candidate-storage-total-v1';
 const LIMIT = 4 * 1024 ** 3;
@@ -34,7 +41,7 @@ function holdElsewhere(s: Setup, bytes: number): Promise<void> {
   });
 }
 
-async function twentyPhotos() {
+async function twentyPhotos(workerEncodes = false) {
   const [sample] = await sampleTestSources(1);
   const extra = Array.from({ length: TOTAL - 3 }, (_, index) => ({ ...sample!, identity: `catalogue-photo-${index + 3}` }));
   const s = await methodJobTestSetup(() => 1_000, false, extra);
@@ -47,7 +54,9 @@ async function twentyPhotos() {
     const result = await prepareProjectMethodItem({ source: s.sources[ordinal]!, expected: projectMethodSource(target),
       definition: s.version.definition, parameters: s.proof.parameters, markSet: null, assertActive: () => undefined });
     if (result.kind !== 'passed') throw new Error('Expected a candidate.');
-    return { kind: 'candidate', record: await createMethodCandidateRecord('method-job', ordinal, result.result, undefined, projectMethodTargetHead(target)) };
+    const record = await createMethodCandidateRecord('method-job', ordinal, result.result, undefined, projectMethodTargetHead(target));
+    // The worker compresses its record and the reply's structured clone carries the row.
+    return workerEncodes ? { kind: 'candidate', record, stored: structuredClone(await encodeStoredCandidate(record)) } : { kind: 'candidate', record };
   });
   const skips = vi.spyOn(s.database, 'skipNextMethodItem');
   return { s, prepared, skips };
@@ -226,4 +235,40 @@ it('ends cancelled, with no storage warning and no hold, when a cancel was alrea
   expect((await s.database.listEvents('method-job')).events.filter(event => event.payload.type === 'warning')).toEqual([]);
   expect((await s.database.listItems('method-job')).items.map(item => item.status))
     .toEqual([...Array(FULL_AT).fill('succeeded'), ...Array(TOTAL - FULL_AT).fill('pending')]);
+}, 60_000);
+
+it('skips a photo whose result cannot be compressed while staging, without leaving the run uncertain', async () => {
+  const { s, skips } = await twentyPhotos();
+  const uncertain = vi.spyOn(s.database, 'markItemUncertain');
+  const stage = s.database.stageNextMethodItem.bind(s.database);
+  vi.spyOn(s.database, 'stageNextMethodItem').mockImplementation(async (...args) => {
+    if (args[2].ordinal === FULL_AT) encode.mockRejectedValueOnce(new Error('Could not compress a prepared result.'));
+    return stage(...args);
+  });
+
+  expect(await run(s)).toEqual({ stopped: false, markCheckError: null });
+
+  expect(uncertain).not.toHaveBeenCalled();
+  expect(skips.mock.calls.map(call => [call[2], call[3]])).toEqual([[FULL_AT, COPY.storageRefused]]);
+  const { items } = await s.database.listItems('method-job');
+  expect(items.map(item => item.status)).toEqual(Array.from({ length: TOTAL }, (_, ordinal) => ordinal === FULL_AT ? 'skipped' : 'succeeded'));
+  expect((await s.database.load('method-job')).job).toMatchObject({ status: 'running',
+    batchSummary: { nextOrdinal: TOTAL, skipped: 1, resumeSafety: 'safe' } });
+}, 60_000);
+
+it('stores the rows the workers compressed without compressing them again on the main thread', async () => {
+  const { s, skips } = await twentyPhotos(true);
+
+  expect(await run(s)).toEqual({ stopped: false, markCheckError: null });
+
+  // One compression per photo, all in the stand-in worker; staging adopting each row adds none.
+  expect(encode).toHaveBeenCalledTimes(TOTAL);
+  expect(skips.mock.calls).toEqual([]);
+  const { items } = await s.database.listItems('method-job');
+  expect(items.map(item => item.status)).toEqual(Array(TOTAL).fill('succeeded'));
+  for (const item of items.slice(0, 3)) {
+    const read = await s.database.readMethodCandidate('method-job', item.ordinal);
+    expect(read?.payloadDigest).toBe(item.methodResult!.payloadDigest);
+    expect(item.methodResult!.storageBytes).toBe((await encodeStoredCandidate(read!)).storedBytes);
+  }
 }, 60_000);
