@@ -24,6 +24,7 @@ import * as snapshots from '@/lib/library/projectDocuments';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from './projectMethodHandBuilt';
 import { PROJECT_METHODS_COPY as COPY, PROJECT_METHOD_MARK_REASONS, PROJECT_METHOD_NEED_CHECK_GROUPS } from './projectMethodsCopy';
 import { PROJECT_METHOD_RUN_CONTROL_COPY as CONTROL_COPY } from './projectMethodRunControlCopy';
+import { PROJECT_METHOD_RUNNING_COPY as RUNNING_COPY } from './projectMethodRunningCopy';
 import { createProjectMethodGroupDecisions, captureGroupDecision } from './projectMethodGroupDecisions';
 import { PROJECT_METHOD_GROUP_DECISION_COPY as GROUP_COPY } from './projectMethodGroupDecisionCopy';
 import { PROJECT_METHOD_FIX_COPY as FIX_COPY } from './projectMethodFixCopy';
@@ -1063,7 +1064,7 @@ it('offers Pause and Cancel Run and waits for the store to acknowledge just one 
   expect(screen.getByText(CONTROL_COPY.pausing, { selector: 'p' })).toBeTruthy();
   expect(screen.queryByText(/^Paused/)).toBeNull();
   act(() => useAutomationJobsStore.setState({ jobs: [{ ...job, status: 'paused', lease: null, outcome: null }] }));
-  expect(footer.getByRole('button', { name: CONTROL_COPY.resume })).toBeTruthy();
+  expect(screen.getByRole('button', { name: CONTROL_COPY.resume })).toBeTruthy();
   expect(screen.getByText(/^Paused/)).toBeTruthy();
 });
 
@@ -1085,7 +1086,7 @@ it('never presents Paused when Cancel supersedes an in-flight Pause', async () =
   expect(requestJobControl.mock.calls).toEqual([['job', 'pause'], ['job', 'cancel']]);
   expect(screen.getByText(CONTROL_COPY.cancelling, { selector: 'p' })).toBeTruthy();
   expect(screen.queryByText(/^Paused/)).toBeNull();
-  expect(footer.queryByRole('button', { name: CONTROL_COPY.resume })).toBeNull();
+  expect(screen.queryByRole('button', { name: CONTROL_COPY.resume })).toBeNull();
 });
 
 it.each(['missing', 'corrupt', 'fenced', 'invalid-transition'])('shows the %s control refusal inline', async status => {
@@ -1120,10 +1121,10 @@ it('reopens a paused run with waiting photos, no new-run actions, and Keep still
   vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(100);
   const props = { onChangeSettings: vi.fn(), onApplyAgain: vi.fn(), onRetryChangedPhoto: vi.fn(),
     onRetryStaleLook: vi.fn(), onApplyUpdatedLook: vi.fn() };
-  const firstFooter = renderReview(props);
+  renderReview(props);
   await screen.findByText(CONTROL_COPY.pausedProgress(2, 3, 1));
   fireEvent.click(photoCard('a').getByRole('button', { name: REVIEW_COPY.hold }));
-  expect(firstFooter.getByRole('button', { name: CONTROL_COPY.resume })).toBeTruthy();
+  expect(screen.getByRole('button', { name: CONTROL_COPY.resume })).toBeTruthy();
   cleanup();
   const footer = renderReview(props);
   expect(await screen.findByText(CONTROL_COPY.pausedProgress(2, 3, 1))).toBeTruthy();
@@ -1151,8 +1152,9 @@ it('requests Cancel Run in the open Review and leaves its completed results avai
   });
   vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(100);
   const footer = renderReview();
-  const ready = await screen.findByRole('region', { name: COPY.readySection(2) });
-  expect(within(ready).queryByRole('button', { name: COPY.keep })).toBeNull();
+  // A live run shows the running view; its results appear as cards once the run settles.
+  expect(await screen.findByText(RUNNING_COPY.ready(2))).toBeTruthy();
+  expect(screen.queryByRole('region', { name: COPY.readySection(2) })).toBeNull();
   const stop = footer.getByRole('button', { name: CONTROL_COPY.cancelRun });
   stop.focus();
   fireEvent.click(stop);
@@ -1162,6 +1164,8 @@ it('requests Cancel Run in the open Review and leaves its completed results avai
   expect(document.activeElement).toBe(stopStatus);
   expect(screen.queryByRole('region', { name: COPY.checksSection(1) })).toBeNull();
   expect(footer.queryByRole('button', { name: CONTROL_COPY.cancelRun })).toBeNull();
+  const ready = await screen.findByRole('region', { name: COPY.readySection(2) });
+  expect(within(ready).getAllByRole('button', { name: COPY.keep }).length).toBeGreaterThan(0);
   await waitFor(() => expect(footer.getByRole<HTMLButtonElement>('button', { name: COPY.keepPassing(2) }).disabled).toBe(false));
   expect(keep).not.toHaveBeenCalled();
 });
@@ -2307,25 +2311,17 @@ it('ignores hidden and invalid body heights without reading another candidate', 
   expect(candidate.mock.calls).toEqual([['job', 0], ['job', 0]]);
 });
 
-it('progress keeps pending shells stable and at most 60 pending bodies mounted', async () => {
+it('a 1000-photo run in progress mounts the running view, no result shells, and reads no candidate', async () => {
   const { reviewProject, run } = await scaleJob(true);
-  const viewport = observeCards();
+  observeCards();
   renderReview({ project: reviewProject, actions: null });
-  await screen.findByRole('heading', { name: 'Photo 999' });
-  const cards = resultShells();
-  expect(cards).toHaveLength(1000);
-  const countBefore = screen.queryAllByText(COPY.waiting).length;
-  const near = cards.slice(100, 120);
-  viewport.near(near);
-  expect(screen.getAllByText(COPY.waiting)).toHaveLength(20);
+  expect((await screen.findByRole('progressbar', { name: RUNNING_COPY.progressLabel })).getAttribute('aria-valuemax')).toBe('1000');
+  expect(resultShells()).toHaveLength(0);
   items.value[0] = item(0, 'succeeded', { documentRefId: scalePhotoId(0), methodResult: {} });
   items.value[110] = item(110, 'running', { documentRefId: scalePhotoId(110) });
   act(() => useAutomationJobsStore.setState({ jobs: [{ ...run, updatedAt: 2 }] }));
-  await screen.findByText(COPY.processing);
-  expect(resultShells().slice(1)).toEqual(cards.slice(1));
-  expect(resultShells()[110]).toHaveProperty('title', 'Photo 110');
-  expect(countBefore).toBe(0);
-  expect(mountedBodies()).toBeLessThanOrEqual(20);
+  expect(await screen.findByText(RUNNING_COPY.ready(1))).toBeTruthy();
+  expect(resultShells()).toHaveLength(0);
   expect(candidate).not.toHaveBeenCalled();
 });
 
