@@ -782,6 +782,43 @@ describe('createRunPresence', () => {
     expect(runProgressTitle('5% · 5% · A', null)).toBe('5% · A');
     expect(runProgressTitle('A', 100)).toBe('100% · A');
   });
+
+  it('applies and removes a plain progress prefix', () => {
+    expect(runProgressTitle('A', 43)).toBe('43% · A');
+    expect(runProgressTitle('43% · A', null)).toBe('A');
+  });
+
+  it('places progress after a leading ready marker instead of stacking before it', () => {
+    expect(runProgressTitle('● Ready — A', 43)).toBe('● Ready — 43% · A');
+    expect(runProgressTitle('● Ready — 42% · A', 43)).toBe('● Ready — 43% · A');
+  });
+
+  it('removes progress on stop in both the plain and the ready-marker form', () => {
+    expect(runProgressTitle('42% · A', null)).toBe('A');
+    expect(runProgressTitle('● Ready — 42% · A', null)).toBe('● Ready — A');
+    expect(runProgressTitle('● Ready — A', null)).toBe('● Ready — A');
+  });
+
+  it('never stacks prefixes across repeated updates', () => {
+    let title = '● Ready — Photo';
+    for (let percent = 0; percent <= 100; percent += 1) {
+      title = runProgressTitle(title, percent);
+      expect(title).toBe(`● Ready — ${percent}% · Photo`);
+    }
+    title = runProgressTitle(title, null);
+    expect(title).toBe('● Ready — Photo');
+    expect(runProgressTitle(runProgressTitle(runProgressTitle('A', 5), 6), 7)).toBe('7% · A');
+  });
+
+  it('keeps the ready marker in front of progress while a run works in a tab that shows the arrival notice', () => {
+    const h = harness('● Ready — Photo.jpg — GIMPshop Web');
+    h.presence.update(43);
+    expect(h.page.title).toBe('● Ready — 43% · Photo.jpg — GIMPshop Web');
+    h.rewriteTitle('● Ready — Other.png — GIMPshop Web');
+    expect(h.page.title).toBe('● Ready — 43% · Other.png — GIMPshop Web');
+    h.presence.update(null);
+    expect(h.page.title).toBe('● Ready — Other.png — GIMPshop Web');
+  });
 });
 
 describe('runningHereProgress', () => {
