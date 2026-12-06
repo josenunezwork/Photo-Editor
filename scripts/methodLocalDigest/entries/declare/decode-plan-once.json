@@ -1,0 +1,8 @@
+{
+  "lane": "decode-plan-once",
+  "files": [
+    "src/lib/automation/project/jobs/types.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "decodeAutomationJobPlan gives the same accept/reject result and the same decoded plan for every input. It reuses a prior decode only for plain data (what IndexedDB returns): byte-identical JSON text with plain prototypes, no toJSON, symbol, non-enumerable or accessor properties; anything else takes the unchanged full decoder, and every hit returns a private clone. No saved Look can produce different output or holds (types.planMemo.test.ts; types/database/projectMethod suites green)."
+}
