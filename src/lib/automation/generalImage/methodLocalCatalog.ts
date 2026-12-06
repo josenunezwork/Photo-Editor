@@ -10,7 +10,7 @@ export const GENERAL_IMAGE_METHOD_RECIPE_LIMITS = Object.freeze({ steps: 64, hel
 
 /**
  * Source pins bind qualification to the installed algorithms and evidence verifiers: code that determines output pixels, mattes,
- * tones, holds or the recorded proof. Scheduling, progress, copy and UI-only files stay off the list (docs/adr/draft-effdigest.md).
+ * tones, holds or the recorded proof. Scheduling, progress, copy and UI-only files stay off the list (docs/adr/0201-saved-look-digest-changes-are-declared-not-hashed-and-the.md).
  * Changing a listed file needs a declaration in scripts/methodLocalDigest/entries/declare/ (see its README).
  */
 export const LOCAL_METHOD_IMPLEMENTATION_FILES = [

@@ -1,4 +1,4 @@
-# ADR draft — Saved-Look digest changes are declared, not hashed, and the list covers output code only
+# ADR 0201 — Saved-Look digest changes are declared, not hashed, and the list covers output code only
 
 Status: draft (effdigest lane).
 
