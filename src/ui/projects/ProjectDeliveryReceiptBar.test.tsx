@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
+import type { ProjectPhotoLookState } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import { captureDeliveryHeads, recordProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
 import { recordProjectExportReceipt, type ProjectExportReceipt } from '@/lib/library/projectExportActivity';
 import type { LibraryDocumentRef } from '@/lib/library/types';
@@ -75,4 +76,20 @@ it('ignores receipts from an earlier project with the same id', () => {
   deliver(refs(2), { projectCreatedAt: 1 } as Partial<ProjectExportReceipt>, []);
   const { container } = render(<ProjectDeliveryReceiptBar project={project} documents={refs(2)} onExportChanged={vi.fn()} />);
   expect(container.textContent).toBe('');
+});
+
+it('never counts held or need-a-check photos as changed after a complete export', () => {
+  const documents = refs(33);
+  const lookStates = new Map<string, ProjectPhotoLookState>();
+  documents.forEach((ref, index) => lookStates.set(ref.id, index < 20 ? 'kept' : index < 23 ? 'ready' : 'needs-check'));
+  deliver(documents, {}, documents.slice(0, 20).map(ref => ref.id));
+  const { container, rerender } = render(<ProjectDeliveryReceiptBar project={project} documents={documents}
+    lookStates={lookStates} onExportChanged={vi.fn()} />);
+  const region = screen.getByRole('region', { name: COPY.region });
+  expect(region.textContent).toContain(COPY.noneChanged);
+  expect(screen.queryByRole('button')).toBeNull();
+  const edited = documents.map((ref, index) => index === 4 ? { ...ref, revisionAtAdd: 9 } : ref);
+  rerender(<ProjectDeliveryReceiptBar project={project} documents={edited} lookStates={lookStates} onExportChanged={vi.fn()} />);
+  expect(container.textContent).toContain(COPY.changedSince(1));
+  expect(screen.getByRole('button', { name: COPY.exportChangedLabel(1) })).toBeTruthy();
 });

@@ -29,13 +29,15 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   scopeOption: (label: string, count: number) => `${label} (${count})`,
   scopeAppearance: (kept: number, needsCheck: number) =>
     `${kept} with a kept look · ${needsCheck} still ${needsCheck === 1 ? 'needs' : 'need'} a check`,
-  keptLeftOut: (kept: number, needsCheck: number, ready: number, fixed = 0) => {
+  keptLeftOut: (kept: number, needsCheck: number, held: number, fixed = 0) => {
     const others = [
       needsCheck > 0 ? `${needsCheck.toString()} ${needsCheck === 1 ? 'other in this project still needs' : 'others in this project still need'} a check` : '',
-      ready > 0 ? `${ready.toString()} ${ready === 1 ? 'other is' : 'others are'} ready to keep` : '',
       fixed > 0 ? `${fixed.toString()} ${fixed === 1 ? 'photo you fixed is' : 'photos you fixed are'} turned off` : '',
     ].filter(Boolean).join(' and ');
-    return `${countNoun(kept, 'photo')} with the kept look. ${others} and ${needsCheck + ready + fixed === 1 ? 'is' : 'are'} not in this export.`;
+    const left = needsCheck + fixed;
+    const notIncluded = others ? ` ${others} and ${left === 1 ? 'is' : 'are'} not in this export.` : '';
+    const heldNote = held > 0 ? ` ${countNoun(held, 'photo')} held, not included.` : '';
+    return `${countNoun(kept, 'photo')} with the kept look.${notIncluded}${heldNote}`;
   },
   includeFixedLabel: (count: number) => `Include ${countNoun(count, 'photo')} you fixed`,
   includeFixedHelp: 'Photos you fixed yourself after the run export as you saved them.',

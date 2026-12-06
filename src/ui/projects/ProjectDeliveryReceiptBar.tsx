@@ -1,5 +1,6 @@
 import { useMemo, useSyncExternalStore } from 'react';
 
+import type { ProjectPhotoLookState } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import {
   diffProjectDeliveryState,
   readProjectDeliveryHeads,
@@ -15,6 +16,7 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { PROJECT_EXPORT_ACTIVITY_COPY as RECEIPT_COPY } from '@/ui/hub/projectExportActivityCopy';
 
 import { PROJECT_DELIVERY_LEDGER_COPY as COPY } from './projectDeliveryLedgerCopy';
+import { projectDeliverableDocuments } from './projectDeliverableDocuments';
 
 const subscribeBoth = (listener: () => void) => {
   const offActivity = subscribeProjectExportActivity(listener);
@@ -26,18 +28,21 @@ const subscribeBoth = (listener: () => void) => {
  * One quiet row in Project Detail: the newest export attempt for this project on this device, named by its honest
  * status, and how many photos changed or were added since their last delivery.
  */
-export function ProjectDeliveryReceiptBar({ project, documents, disabled = false, onExportChanged }: {
+export function ProjectDeliveryReceiptBar({ project, documents, disabled = false, lookStates, onExportChanged }: {
   project: Pick<LibraryProject, 'id' | 'createdAt'>;
   /** The photos an export could include, in the order an export would use. */
   documents: readonly LibraryDocumentRef[];
   disabled?: boolean;
+  /** Held and need-a-check photos are not delivered by the next export, so they never count as changed. */
+  lookStates?: ReadonlyMap<string, ProjectPhotoLookState>;
   onExportChanged: (changed: readonly LibraryDocumentRef[]) => void;
 }) {
   const receipts = useSyncExternalStore(subscribeBoth, readProjectExportActivity, readProjectExportActivity);
   const heads = useSyncExternalStore(subscribeBoth,
     () => readProjectDeliveryHeads(project.id, project.createdAt), () => readProjectDeliveryHeads(project.id, project.createdAt));
   const receipt = receipts.find(entry => entry.projectId === project.id && entry.projectCreatedAt === project.createdAt);
-  const state = useMemo(() => heads ? diffProjectDeliveryState(documents, heads) : null, [documents, heads]);
+  const state = useMemo(() => heads ? diffProjectDeliveryState(projectDeliverableDocuments(documents, lookStates), heads) : null,
+    [documents, heads, lookStates]);
   if (!receipt) return null;
   const status = projectExportReceiptStatus(receipt);
   const changed = state?.changedOrNew ?? [];
