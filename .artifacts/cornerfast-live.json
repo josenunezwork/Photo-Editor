@@ -5,7 +5,7 @@
   "planner": "agy-cli gemini-4-neon-low (planner and critic; Codex CLI planner out of quota)",
   "imageService": "openai, $0.50 hold per call, lane cap $1.00",
   "spentMicros": 0,
-  "receipts": "/Users/josenunez/.gimpshop-tools/paid-receipts/cornerfast/927a90b9c-default",
+  "receipts": "~/.gimpshop-tools/paid-receipts/cornerfast/927a90b9c-default",
   "replayBase": "c9bb95ae9d20a14622f425053807c6c2bebb5425",
   "runs": [
     {

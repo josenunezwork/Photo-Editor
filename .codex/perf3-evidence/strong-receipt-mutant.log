@@ -1,5 +1,5 @@
 
- RUN  v3.2.7 /Users/josenunez/Projects/Photo Editor
+ RUN  v3.2.7 ~/Projects/Photo Editor
 
  ❯ |isolated-source| src/state/editorStore.test.ts (273 tests | 1 failed) 135ms
    ✓ unavailable LUT effect controls > refuses to re-enable a missing LUT without adding a history entry or revision 1ms

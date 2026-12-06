@@ -1,3 +1,4 @@
+import { homedir } from 'node:os';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { readSmbLockerPhotoNames } from '@/../tests/runner/smb-development-photo-files';
@@ -15,7 +16,7 @@ import type { ProjectMethodSourceReader } from './projectMethodFlow';
 
 const LOCKERS_DIR = [
   resolve(process.cwd(), 'tests/fixtures/photos/smb/lockers'),
-  '/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/lockers',
+  `${homedir()}/Projects/Photo Editor/tests/fixtures/photos/smb/lockers`,
 ].find(dir => existsSync(join(dir, '01-61362GY-A_f1.jpg')));
 
 afterEach(() => {

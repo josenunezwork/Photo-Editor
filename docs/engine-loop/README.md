@@ -15,7 +15,7 @@ export PATH="$HOME/.npm/_npx/387698761821791d/node_modules/node/bin:$PATH"
 export DOCKER_HOST="unix://$HOME/.colima/gimpshop-image-agent/docker.sock"
 
 ~/.gimpshop-tools/scheduler/slot run --class bench -- \
-  ~/.config/ai-keys/session-node ~/.config/ai-keys/session/cli.mjs run \
+  <your own key wrapper> run \
   --profile photo-editor --aliases openai -- \
   env VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- \
   --score --shared-baseline --out "$OUT" \
@@ -96,24 +96,24 @@ The evaluator checks all three N1 repeats before pairing the candidate with N1â€
 
 For an authorized paired image-on rerun, add `--generation-pair "$OFF_OUT/qualification-summary.json"`, use a fresh `--out`, and set `--image-provider openai --image-cost-micros 500000 --budget-micros "$CAP_MICROS"`. Submit the benchmark command with the OpenAI key wrapper through the lane scheduler. The evaluator reruns the requests N1 made paid calls on and carries forward the other image-off receipts with their byte-verified verdicts. The new aggregate summary gives the three comparisons and separately counts where both arms made a paid call.
 
-Main A2 is registered for engine `b0e43295ba774388f6318af8c9f5652271385261` using evaluator commit `5e783236cc57aece4cff12483e1cd1aec8362015` at local ref `refs/engine-eval/baselines/v2fix1b`. Its archive is `/Users/josenunez/.gimpshop-worktrees/cx-v2fix1b/.tmp/v2fix1b-operator/main-a2/score.json`. The protocol SHA-256 is `b933236cb6c488039cb3ca653b609e551fec833567e2c8833e21754e7725ad8c`, the development fixture digest is `a534d4c59ddb88c2a006a811b0503e325933cdc390647a9475ddee3e3de50f9c` and the full fixture digest is `9e831fe55f567ff314002e3fa0f958a9c8e28889c3b311a584008a723ed1d86a`. Wait for a valid Main B2 `score.json` with the same identities before using the comparison pair. See [the registration receipt](ledger.md#current-main-expanded-registration-2026-11-23).
+Main A2 is registered for engine `b0e43295ba774388f6318af8c9f5652271385261` using evaluator commit `5e783236cc57aece4cff12483e1cd1aec8362015` at local ref `refs/engine-eval/baselines/v2fix1b`. Its archive is `~/.gimpshop-worktrees/cx-v2fix1b/.tmp/v2fix1b-operator/main-a2/score.json`. The protocol SHA-256 is `b933236cb6c488039cb3ca653b609e551fec833567e2c8833e21754e7725ad8c`, the development fixture digest is `a534d4c59ddb88c2a006a811b0503e325933cdc390647a9475ddee3e3de50f9c` and the full fixture digest is `9e831fe55f567ff314002e3fa0f958a9c8e28889c3b311a584008a723ed1d86a`. Wait for a valid Main B2 `score.json` with the same identities before using the comparison pair. See [the registration receipt](ledger.md#current-main-expanded-registration-2026-11-23).
 
 The registered `MARKED_DEV` is `cx-v2phase2b/removal-dev` and the registered `NEAR_MISS_ROOT` is `codex/out/engbench18b.report`, both relative to `/private/tmp/claude-501/-Users-josenunez--claude-spares-spare-HM34va/9338108a-b2be-4bf6-b52f-720f3f41bf21/scratchpad`. Use those paths when reproducing the fixture digest.
 
-Main B2's partial report is at `/Users/josenunez/.gimpshop-worktrees/cx-v2fix1b/.tmp/v2fix1b-operator/main-b2/`. The seven-hour cutoff stopped it at 83 of 228 development receipts, and it produced no `score.json`. A complete Main B2 registration on the same protocol is still required.
+Main B2's partial report is at `~/.gimpshop-worktrees/cx-v2fix1b/.tmp/v2fix1b-operator/main-b2/`. The seven-hour cutoff stopped it at 83 of 228 development receipts, and it produced no `score.json`. A complete Main B2 registration on the same protocol is still required.
 
 ### Resume Main A3 at `887f3f166` without changing the engine revision
 
-Main A3 at engine revision `887f3f166863bbf077116b1aee4c04f5323876ed` stopped on Codex weekly quota exhaustion at 177/336 recorded trials (144 delivered, 0 judged) under `/Users/josenunez/.gimpshop-tools/engine-baselines/887f3f166863bbf077116b1aee4c04f5323876ed/attempts/main-a3`.
+Main A3 at engine revision `887f3f166863bbf077116b1aee4c04f5323876ed` stopped on Codex weekly quota exhaustion at 177/336 recorded trials (144 delivered, 0 judged) under `~/.gimpshop-tools/engine-baselines/887f3f166863bbf077116b1aee4c04f5323876ed/attempts/main-a3`.
 
 To finish Main A3 once Codex quota resets without discarding those 144 delivered edits and without changing the registered engine revision:
 
 1. Use an evaluator-only commit on top of `887f3f166863bbf077116b1aee4c04f5323876ed` (either `main` after landing only this evaluator fix and its pins, or a dedicated evaluator-only commit/ref on top of `887f3f166863bbf077116b1aee4c04f5323876ed` if `main` has already taken engine changes).
-2. Check out that clean commit in `/Users/josenunez/.gimpshop-worktrees/cx-mainarm3` (the original worktree path is bound in `attempts/main-a3`'s checkpoint protocol digest through the default `tasks.json` path, and already carries `tests/fixtures/photos/smb/holdout-fixtures/`).
+2. Check out that clean commit in `~/.gimpshop-worktrees/cx-mainarm3` (the original worktree path is bound in `attempts/main-a3`'s checkpoint protocol digest through the default `tasks.json` path, and already carries `tests/fixtures/photos/smb/holdout-fixtures/`).
 3. Run the exact resume command below with `--resume-engine-revision 887f3f166863bbf077116b1aee4c04f5323876ed`. It verifies the evaluator-only diff from `887f3f166863bbf077116b1aee4c04f5323876ed`, reuses all 177 verified receipts without re-editing the 144 delivered trials, finishes the remaining 159 edits, runs the deferred judge batch on every delivered trial, and publishes `~/.gimpshop-tools/engine-baselines/887f3f166863bbf077116b1aee4c04f5323876ed/main-a.json` with `revision: "887f3f166863bbf077116b1aee4c04f5323876ed"`. If `main` has moved past `887f3f166`, subsequent `--shared-baseline --single-main --extended-cohorts` candidates pin `--comparison-main 887f3f166863bbf077116b1aee4c04f5323876ed`.
 
 ```sh
-cd /Users/josenunez/.gimpshop-worktrees/cx-mainarm3
+cd ~/.gimpshop-worktrees/cx-mainarm3
 export PATH="$HOME/.npm/_npx/387698761821791d/node_modules/node/bin:$PATH"
 export DOCKER_HOST="unix://$HOME/.colima/gimpshop-image-agent/docker.sock"
 
@@ -122,7 +122,7 @@ BASE_ROOT="$HOME/.gimpshop-tools/engine-baselines/$MAIN_REV"
 PRIOR="/private/tmp/claude-501/-Users-josenunez--claude-spares-spare-HM34va/9338108a-b2be-4bf6-b52f-720f3f41bf21/scratchpad"
 
 ~/.gimpshop-tools/scheduler/slot run --class bench -- \
-  "$HOME/.config/ai-keys/session-node" "$HOME/.config/ai-keys/session/cli.mjs" run \
+  <your own key wrapper> run \
   --profile photo-editor --aliases openai -- \
   env VITE_AGENTIC_BUILD=true node node_modules/vite-node/vite-node.mjs --script scripts/engine-eval/run.ts \
   --score --shared-baseline --register-main a \
@@ -154,7 +154,7 @@ export PATH="$HOME/.npm/_npx/387698761821791d/node_modules/node/bin:$PATH"
 export DOCKER_HOST="unix://$HOME/.colima/gimpshop-image-agent/docker.sock"
 
 ~/.gimpshop-tools/scheduler/slot run --class bench -- \
-  ~/.config/ai-keys/session-node ~/.config/ai-keys/session/cli.mjs run \
+  <your own key wrapper> run \
   --profile photo-editor --aliases openai -- \
   env VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- \
   --set canary --out "$WEEKLY_OUT" \

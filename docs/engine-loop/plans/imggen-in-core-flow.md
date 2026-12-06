@@ -24,7 +24,7 @@ Assume this paid core-flow integration shipped and went wrong. Every failure mod
 | **12** | **A guard is green because it never executes the changed code path.** | **Caught by test:** `imggenCoreFlowPilot.ts` emits explicit non-zero counters (`pathGuardReached`, `pathGuardRejected`, `footprintCompleted`, `b13Blended`, `hallucinationChecked`, `pixelLockVerified`, `spendLedgerReserved`) asserted in `imggenCoreFlowPilot.test.ts`. |
 | **13** | **Lane scope expands past 90 minutes and returns partial work.** | **Cannot happen because** this lane delivers strictly the committed design doc (`docs/engine-loop/plans/imggen-in-core-flow.md`) and the offline-tested pilot script (`scripts/engine-eval/imggenCoreFlowPilot.ts` + `.test.ts`), making zero production runtime edits and zero live paid calls. |
 | **14** | **Browser port collisions.** | **Cannot happen because** this design + offline CLI lane launches no browser or dev server. |
-| **P-KEY (New)** | **Credentials read from disk, printed in logs, or bypassed around `ai-keys`.** | **Cannot happen because** the pilot orchestrator never reads `GEMINI_API_KEY`/`OPENAI_API_KEY` or `~/.config/ai-keys/**` files; live calls execute strictly via a single-call subprocess launched through `~/.config/ai-keys/session-node ~/.config/ai-keys/session/cli.mjs run --profile photo-editor --aliases <alias> -- <cmd>`, and all error outputs scrub headers and secrets (`caught by test` in `imggenCoreFlowPilot.test.ts`). |
+| **P-KEY (New)** | **Credentials read from disk, printed in logs, or bypassed around `ai-keys`.** | **Cannot happen because** the pilot orchestrator never reads `GEMINI_API_KEY`/`OPENAI_API_KEY` or your own key wrapper's files files; live calls execute strictly via a single-call subprocess launched through `<your own key wrapper> run --profile photo-editor --aliases <alias> -- <cmd>`, and all error outputs scrub headers and secrets (`caught by test` in `imggenCoreFlowPilot.test.ts`). |
 
 ---
 
@@ -215,7 +215,7 @@ A successful 20-case dev pilot qualifies this proposed escalation for production
    - The pilot orchestrator never reads credential files or inspects `GEMINI_API_KEY` / `OPENAI_API_KEY`.
    - Every live API call runs inside a single-call child invocation spawned strictly via:
      ```sh
-     ~/.config/ai-keys/session-node ~/.config/ai-keys/session/cli.mjs run \
+     <your own key wrapper> run \
        --profile photo-editor --aliases gemini -- \
        npx --no-install vite-node --script scripts/engine-eval/imggenCoreFlowPilot.ts --internal-single-call ...
      ```

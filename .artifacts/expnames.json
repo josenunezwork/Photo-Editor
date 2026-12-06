@@ -55,7 +55,7 @@
       "review-sku-1440.zip",
       "kept-3.zip"
     ],
-    "referenceDirectory": "/Users/josenunez/.gimpshop-tools/paid-receipts/pmexport/",
+    "referenceDirectory": "~/.gimpshop-tools/paid-receipts/pmexport/",
     "localEvidenceDirectory": ".tmp/expnames/",
     "catalogue": {
       "exportable": 301,

@@ -58,17 +58,17 @@ The shell forms of the exact recorded argv follow; `$TASK` expands to that saved
 ### Codex
 
 ```bash
-cd /Users/josenunez/.gimpshop-worktrees/cx-agykit
-TASK="$(cat /Users/josenunez/.gimpshop-worktrees/cx-agykit/.tmp/agykit-proof/codex/task.md)"
-node automation-agent-kit/prompts/run-headless.mjs 540 codex exec --cd /Users/josenunez/.gimpshop-worktrees/cx-agykit --skip-git-repo-check -m gpt-6.1-sol -c 'service_tier="default"' -c 'model_reasoning_effort="low"' --sandbox workspace-write --add-dir /Users/josenunez/.gimpshop-worktrees/cx-agykit/.tmp/agykit-proof/codex "$TASK"
+cd ~/.gimpshop-worktrees/cx-agykit
+TASK="$(cat ~/.gimpshop-worktrees/cx-agykit/.tmp/agykit-proof/codex/task.md)"
+node automation-agent-kit/prompts/run-headless.mjs 540 codex exec --cd ~/.gimpshop-worktrees/cx-agykit --skip-git-repo-check -m gpt-6.1-sol -c 'service_tier="default"' -c 'model_reasoning_effort="low"' --sandbox workspace-write --add-dir ~/.gimpshop-worktrees/cx-agykit/.tmp/agykit-proof/codex "$TASK"
 ```
 
 ### Antigravity
 
 ```bash
-cd /Users/josenunez/.gimpshop-worktrees/cx-agykit
-TASK="$(cat /Users/josenunez/.gimpshop-worktrees/cx-agykit/.tmp/agykit-proof/antigravity/task.md)"
-node automation-agent-kit/prompts/run-headless.mjs 540 /Users/josenunez/.local/bin/agy -p "$TASK" --model gemini-4-hydrogen-medium --dangerously-skip-permissions --add-dir /Users/josenunez/.gimpshop-worktrees/cx-agykit/.tmp/agykit-proof/antigravity --print-timeout 540s
+cd ~/.gimpshop-worktrees/cx-agykit
+TASK="$(cat ~/.gimpshop-worktrees/cx-agykit/.tmp/agykit-proof/antigravity/task.md)"
+node automation-agent-kit/prompts/run-headless.mjs 540 ~/.local/bin/agy -p "$TASK" --model gemini-4-hydrogen-medium --dangerously-skip-permissions --add-dir ~/.gimpshop-worktrees/cx-agykit/.tmp/agykit-proof/antigravity --print-timeout 540s
 ```
 
 Each agent ran the following pipeline commands, substituting its own absolute

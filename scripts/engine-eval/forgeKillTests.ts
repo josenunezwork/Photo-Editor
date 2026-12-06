@@ -1,3 +1,4 @@
+import { homedir } from 'node:os';
 import { execFile } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -50,8 +51,8 @@ export const DEFAULT_CONSENSUS_ARCHIVES = [
   `${SCRATCH_OUT_ROOT}/loopnoise2.report/main-b`,
   `${SCRATCH_OUT_ROOT}/loopnoise6.report/main-b`,
 ] as const;
-export const DEFAULT_CONSENSUS_REFERENCE = '/Users/josenunez/.gimpshop-worktrees/cx-plan-judges1/node_modules/.cache/engine-judge-calibration/run';
-export const DEFAULT_MAIN_A2_ARCHIVE = '/Users/josenunez/.gimpshop-worktrees/cx-v2fix1b/.tmp/v2fix1b-operator/main-a2';
+export const DEFAULT_CONSENSUS_REFERENCE = `${homedir()}/.gimpshop-worktrees/cx-plan-judges1/node_modules/.cache/engine-judge-calibration/run`;
+export const DEFAULT_MAIN_A2_ARCHIVE = `${homedir()}/.gimpshop-worktrees/cx-v2fix1b/.tmp/v2fix1b-operator/main-a2`;
 export const DEFAULT_EXPANDED_MAIN_A = `${SCRATCH_OUT_ROOT}/plan-baseline5.report/main-a`;
 export const DEFAULT_EXPANDED_MAIN_B = `${SCRATCH_OUT_ROOT}/plan-baseline5.report/main-b`;
 

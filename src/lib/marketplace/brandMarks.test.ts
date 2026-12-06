@@ -1,3 +1,4 @@
+import { homedir } from 'node:os';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { readSmbLockerPhotoNames, smbMailboxPhotoNames } from '@/../tests/runner/smb-development-photo-files';
@@ -1212,7 +1213,7 @@ describe('brandMarks set-level detector and fail-closed safety rules', () => {
     // 1000px-only set, no previously matched locker stops matching, and mailboxes still learns its one logo on 41.
     const smbCandidates = [
       resolve(process.cwd(), 'tests/fixtures/photos/smb'),
-      '/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb',
+      `${homedir()}/Projects/Photo Editor/tests/fixtures/photos/smb`,
     ];
     const smbRoot = smbCandidates.find(p => existsSync(join(p, 'lockers')) && existsSync(join(p, 'mailboxes')));
     if (smbRoot) {
@@ -1359,7 +1360,7 @@ describe('brandMarks set-level detector and fail-closed safety rules', () => {
     ];
     const refDir = [
       resolve(process.cwd(), 'tests/fixtures/photos/smb/reference'),
-      '/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb/reference',
+      `${homedir()}/Projects/Photo Editor/tests/fixtures/photos/smb/reference`,
     ].find(dir => existsSync(join(dir, 'lockers-logo-2026-crop.png')) && existsSync(join(dir, 'lockers-logo-2026-transparent.png')));
     if (refDir) {
       for (const file of ['lockers-logo-2026-crop.png', 'lockers-logo-2026-transparent.png']) {

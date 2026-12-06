@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -22,6 +23,7 @@ import {
 import {
   DEPENDENCY_POLICY_PATH,
   PRIVACY_BACKLOG_PATH,
+  privacyCheckedFiles,
   STALE_REFERENCE_BACKLOG_PATH,
   collectReferenceViolations,
   trackedFiles,
@@ -126,6 +128,23 @@ describe('privacy', () => {
     expect(privacyHits('a.md', `ok\n${home}\nfine ~/x\n${wrapper}`)).toEqual(['a.md:2', 'a.md:4']);
   });
 
+  it('lets redaction tests keep generic placeholder accounts, and nothing else', () => {
+    const users = (name: string) => ['', 'Users', name, 'photo.png'].join('/');
+    const placeholders = ['dev', 'person', 'test', 'alice', 'shop', 'example', 'SENTINEL', 'owner', 'owner-SENTINEL', 'private', 'private-owner-SENTINEL'];
+    expect(privacyHits('a.test.ts', placeholders.map(users).join('\n'))).toEqual([]);
+    expect(privacyHits('a.test.ts', ["'/Users/'", '/Users/<name>/x', 'file://' + users('owner-SENTINEL')].join('\n'))).toEqual([]);
+    const names = ['devon', 'tester', 'someone', 'owner.real', 'alice2', 'jdoe'];
+    expect(privacyHits('a.json', names.map(users).join('\n'))).toHaveLength(names.length);
+    expect(privacyHits('a.ts', `${users('dev')} then ${users('jdoe')}`)).toEqual(['a.ts:1']);
+  });
+
+  it('scans every tracked text file, not only Markdown, and never a photo path', () => {
+    const tracked = ['docs/a.md', 'scripts/x.ts', 'src/y.tsx', 'tools/z.py', 'a.json', 'b.mjs', '.github/c.yml', 'd.yaml',
+      'img/e.png', 'f.jpg', 'tests/fixtures/photos/smb/g.json', 'h/holdout/i.md', 'automation-agent-kit/bin/run'];
+    expect(privacyCheckedFiles(tracked)).toEqual(['docs/a.md', 'scripts/x.ts', 'src/y.tsx', 'tools/z.py', 'a.json', 'b.mjs',
+      '.github/c.yml', 'd.yaml', 'automation-agent-kit/bin/run']);
+  });
+
   it('fails a new leak, never backlogs the agent kit, and only shrinks', () => {
     const hits = new Map([['docs/x.md', ['docs/x.md:3']], ['automation-agent-kit/README.md', ['automation-agent-kit/README.md:9']]]);
     const failures = privacyBacklogFailures(hits, { 'automation-agent-kit/README.md': 1 });
@@ -159,6 +178,20 @@ describe('package scripts are additive', () => {
     expect(result.consumed.map(({ script }) => script)).toEqual(['gate']);
     expect(scriptAdditivity(base, { gate: base.gate, lint: 'eslint src' }, allowances).failures).toHaveLength(1);
     expect(() => parseScriptAllowances('{"allowances":[{"script":"x","from":"y","to":null,"reason":" "}]}')).toThrow();
+  });
+
+  it('matches an allowance by the hash of the old value, so a private old value is never committed', () => {
+    const fromSha256 = createHash('sha256').update(base.gate).digest('hex');
+    const allowances = parseScriptAllowances(JSON.stringify({ allowances: [
+      { script: 'gate', fromSha256, to: 'node scripts/gate.mjs --fast', reason: 'old value named a private path' },
+    ] }));
+    expect(allowances[0]).not.toHaveProperty('from');
+    expect(scriptAdditivity(base, { ...base, gate: 'node scripts/gate.mjs --fast' }, allowances)).toEqual({ failures: [], consumed: [] });
+    expect(scriptAdditivity(base, { ...base, gate: 'node scripts/gate.mjs --other' }, allowances).failures).toHaveLength(1);
+    expect(scriptAdditivity({ ...base, gate: 'different' }, { ...base, gate: 'node scripts/gate.mjs --fast' }, allowances).failures).toHaveLength(1);
+    for (const bad of [{ fromSha256: 'abc' }, { from: base.gate, fromSha256 }, {}]) {
+      expect(() => parseScriptAllowances(JSON.stringify({ allowances: [{ script: 'gate', to: 'x', reason: 'r', ...bad }] }))).toThrow();
+    }
   });
 
   it('reads the merge base from git and skips cleanly without one', async () => {
@@ -221,6 +254,8 @@ describe('committed backlogs', () => {
     for (const keys of Object.values(stale)) expect(keys.every((key) => /^(anchor|path|npm-run) /u.test(key))).toBe(true);
     expect(Object.keys(privacy).filter((file) => file.startsWith('automation-agent-kit/') || file.startsWith('.claude/'))).toEqual([]);
     expect(Object.values(privacy).every((count) => Number.isInteger(count) && count > 0)).toBe(true);
+    // Emptied by pathscrub (2026-12-06); a new leak is fixed, not backlogged.
+    expect(privacy).toEqual({});
   });
 });
 

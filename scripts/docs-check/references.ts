@@ -10,7 +10,9 @@
  *   tests/ or docs/ with a source or Markdown extension must be a tracked file.
  * - npm scripts: `npm run <name>` must name a package.json script.
  * - Privacy: no absolute home paths and no private key-wrapper location in any
- *   tracked Markdown file or generated agent-kit text.
+ *   tracked text file (Markdown, JSON, code, YAML, ...) or generated agent-kit
+ *   text. Generic placeholder accounts that redaction tests and examples use
+ *   (`/Users/dev`, `/Users/person`, ...) are not home paths.
  *
  * Today's stale references sit in a backlog that may only shrink; privacy has
  * its own per-file count backlog that may only shrink (see the ADR draft).
@@ -39,7 +41,26 @@ export const REPO_PATH_PATTERN = /^(src|scripts|tests|docs)\/\S+\.(ts|tsx|mjs|md
 /** Placeholder or glob characters mark a pattern, not a concrete path. */
 const PATH_PLACEHOLDER = /[*<>{}$…[\]|]/u;
 
-export const PRIVACY_PATTERNS: readonly RegExp[] = [/\/Users\//u, /\.config\/ai-keys/u];
+/**
+ * Placeholder account names after `/Users/` that are not anyone's home: the
+ * hostile inputs of redaction tests and generic examples. `owner-…` and
+ * `private-…` sentinels count too. Any other name is a home path.
+ */
+export const PLACEHOLDER_HOME_NAMES = ['alice', 'dev', 'example', 'person', 'shop', 'test', 'SENTINEL', 'owner', 'private'] as const;
+const PLACEHOLDER_HOME = /^(?:alice|dev|example|person|shop|test|SENTINEL|(?:owner|private)(?:-[\w-]+)?)(?![\w.-])/u;
+const HOME_PATH = /\/Users\/(?=[\w.-])/gu;
+
+function hasHomePath(line: string): boolean {
+  for (const match of line.matchAll(HOME_PATH)) {
+    if (!PLACEHOLDER_HOME.test(line.slice(match.index + match[0].length))) return true;
+  }
+  return false;
+}
+
+export const PRIVACY_PATTERNS: readonly { test: (line: string) => boolean }[] = [
+  { test: hasHomePath },
+  /\.config\/ai-keys/u,
+];
 
 /** Removes fenced code blocks, keeping line count so reports stay aligned. */
 export function withoutFencedCode(markdown: string): string {

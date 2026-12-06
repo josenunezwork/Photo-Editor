@@ -12,7 +12,7 @@
   "fallbackPixelVerifierUnchanged": true,
   "revisionUnchanged": "prepare-mark-clean-v2",
   "baselineCommit": "499895ea3b7def6a32a68f7f10068eb0541b602b",
-  "baselineArchive": "/Users/josenunez/.gimpshop-tools/paid-receipts/markfallback/gate-ad4cdd558",
+  "baselineArchive": "~/.gimpshop-tools/paid-receipts/markfallback/gate-ad4cdd558",
   "preMortem": [
     {
       "risk": "Collateral shared-tone changes",
@@ -322,8 +322,8 @@
     "ADR 0182 condition 1 is amended to admit the template-verified fallback. The integrator records this existing fallback decision; its pixel verifier remains unchanged.",
     "Tone planning reads pre-fallback pixels for fallback-cleaned rows, so a newly cleaned photo never moves a shared group tone target. Rendering retains the cached cleaned PNG and cleaned identity while primary cleans keep their existing tone inputs."
   ],
-  "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/markfallback2/111adbd39",
-  "crops": "/Users/josenunez/.gimpshop-tools/paid-receipts/markfallback2/111adbd39/gate/crops",
+  "archive": "~/.gimpshop-tools/paid-receipts/markfallback2/111adbd39",
+  "crops": "~/.gimpshop-tools/paid-receipts/markfallback2/111adbd39/gate/crops",
   "specRepairsRequired": [],
   "unverified": [
     "12 MP photographs: none in the named inputs",

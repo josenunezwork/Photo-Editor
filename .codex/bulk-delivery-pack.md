@@ -59,7 +59,7 @@ and record worst aspect and visual sample/contact-sheet evidence. Record actual
 wall time, output bytes and seconds/output; claim no designer time savings.
 
 All measured/private inputs, reports, images and logs live outside git at
-`/Users/josenunez/Projects/Photo Editor Research/bulk-production-20261106/delivery-pack`.
+`~/Projects/Photo Editor Research/bulk-production-20261106/delivery-pack`.
 Run focused tests, relevant guards and `npm run verify:quick` serially before a
 scoped commit. Full combined landing gate belongs to integration. Finish with
 commands, evidence paths/counts, gaps, branch SHA and clean git state.
@@ -97,12 +97,12 @@ replacement remains outside the exclusive-local-folder operating assumption.
 All private images, manifests, license records, scripts and measured logs are
 outside git. Let `E` below denote:
 
-`/Users/josenunez/Projects/Photo Editor Research/bulk-production-20261106/delivery-pack`
+`~/Projects/Photo Editor Research/bulk-production-20261106/delivery-pack`
 
 Actual run commands (the guide's normal entry; no alternate renderer):
 
 ```bash
-PACK_EVIDENCE="/Users/josenunez/Projects/Photo Editor Research/bulk-production-20261106/delivery-pack"
+PACK_EVIDENCE="~/Projects/Photo Editor Research/bulk-production-20261106/delivery-pack"
 /usr/bin/time -lp npm run graphics:pack -- --manifest "$PACK_EVIDENCE/real-manifest.json" --out "$PACK_EVIDENCE/real-pack-001"
 /usr/bin/time -lp npm run graphics:pack -- --manifest "$PACK_EVIDENCE/probe-manifest.json" --out "$PACK_EVIDENCE/probe-pack-001"
 npm run graphics:pack -- --verify "$PACK_EVIDENCE/real-pack-001"
@@ -277,7 +277,7 @@ oracle samples remain render-time evidence, not independently rerun proof.
 ### New evidence only
 
 Let `R` denote:
-`/Users/josenunez/Projects/Photo Editor Research/bulk-production-20261106/delivery-pack/repair-20261106T173639Z`.
+`~/Projects/Photo Editor Research/bulk-production-20261106/delivery-pack/repair-20261106T173639Z`.
 All new images, manifests, scripts, logs and receipts are under `R`. Original
 prior-run evidence is untouched, and negative attempts are retained separately.
 

@@ -45,7 +45,7 @@
     "previousSquareTest": "Updated the copy expectation to the quantified result. The field-to-help link, preference and confirmation assertions remain."
   },
   "replayInputs": {
-    "sourceDirectory": "/Users/josenunez/.gimpshop-worktrees/cx-pmexport/.tmp/pmexport/catalogue",
+    "sourceDirectory": "~/.gimpshop-worktrees/cx-pmexport/.tmp/pmexport/catalogue",
     "sourceManifest": "tests/runner/smb-development-photo-files.ts",
     "inputNamesAndDigestsSha256": "cef261efd063c915263a1d9491f48c745de913823bc62b7ae1b7fa6c27b06855",
     "distinctSourceNames": 43,
@@ -65,7 +65,7 @@
   },
   "archiveComparisons": {
     "full": {
-      "referencePath": "/Users/josenunez/.gimpshop-tools/paid-receipts/pmexport/full-301.zip",
+      "referencePath": "~/.gimpshop-tools/paid-receipts/pmexport/full-301.zip",
       "referenceSha256": "2c9d4a00e6239df5411718d3647631deee924cce8e44eaf146d00879f262f86b",
       "candidateSha256": "2c9d4a00e6239df5411718d3647631deee924cce8e44eaf146d00879f262f86b",
       "zipEntries": 302,
@@ -86,7 +86,7 @@
       "allowedRenames": {}
     },
     "selected": {
-      "referencePath": "/Users/josenunez/.gimpshop-tools/paid-receipts/pmexport/subset-3.zip",
+      "referencePath": "~/.gimpshop-tools/paid-receipts/pmexport/subset-3.zip",
       "referenceSha256": "98af5a38be7bfe484a4f5a191601ff201bbd85e70c72f4a74bb5b8abb6a88048",
       "candidateSha256": "c38e127d865054c27790d6bc07554dad5ff0ee129d20f484d4b842b285eec778",
       "zipEntries": 4,

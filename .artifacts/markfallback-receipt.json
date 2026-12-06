@@ -237,7 +237,7 @@
     "spendUsd": 0,
     "reason": "The changed catalogue command requires local-only and has no provider route; a paid Ask run cannot exercise it. The strict zero-dollar gate also fails."
   },
-  "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/markfallback/gate-ad4cdd558",
+  "archive": "~/.gimpshop-tools/paid-receipts/markfallback/gate-ad4cdd558",
   "commands": [
     "npm run typecheck",
     "npm run typecheck:scripts",

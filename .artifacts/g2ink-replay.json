@@ -226,31 +226,31 @@
     "visual": {
       "C03": {
         "id": "B1-C03-5",
-        "artifact": "/Users/josenunez/.gimpshop-tools/paid-receipts/g2ink/e0680ef01/visual/C03.png"
+        "artifact": "~/.gimpshop-tools/paid-receipts/g2ink/e0680ef01/visual/C03.png"
       },
       "C04": {
         "id": "A2-C04-1",
-        "artifact": "/Users/josenunez/.gimpshop-tools/paid-receipts/g2ink/e0680ef01/visual/C04.png"
+        "artifact": "~/.gimpshop-tools/paid-receipts/g2ink/e0680ef01/visual/C04.png"
       },
       "C05": {
         "id": "A3-C05-1",
-        "artifact": "/Users/josenunez/.gimpshop-tools/paid-receipts/g2ink/e0680ef01/visual/C05.png"
+        "artifact": "~/.gimpshop-tools/paid-receipts/g2ink/e0680ef01/visual/C05.png"
       },
       "C06": {
         "id": "B2-C06-10",
-        "artifact": "/Users/josenunez/.gimpshop-tools/paid-receipts/g2ink/e0680ef01/visual/C06.png"
+        "artifact": "~/.gimpshop-tools/paid-receipts/g2ink/e0680ef01/visual/C06.png"
       },
       "C07": {
         "id": "B1-C07-1",
-        "artifact": "/Users/josenunez/.gimpshop-tools/paid-receipts/g2ink/e0680ef01/visual/C07.png"
+        "artifact": "~/.gimpshop-tools/paid-receipts/g2ink/e0680ef01/visual/C07.png"
       },
       "T4": {
         "id": "T4",
-        "artifact": "/Users/josenunez/.gimpshop-tools/paid-receipts/g2ink/e0680ef01/visual/T4.png"
+        "artifact": "~/.gimpshop-tools/paid-receipts/g2ink/e0680ef01/visual/T4.png"
       },
       "T5-grounded": {
         "id": "T5-grounded",
-        "artifact": "/Users/josenunez/.gimpshop-tools/paid-receipts/g2ink/e0680ef01/visual/T5-grounded.png"
+        "artifact": "~/.gimpshop-tools/paid-receipts/g2ink/e0680ef01/visual/T5-grounded.png"
       }
     }
   },

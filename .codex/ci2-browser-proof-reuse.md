@@ -8,7 +8,7 @@ This specification records the former CI policy and its evidence.
 Read `AGENTS.md`, `PLAN.md` (wave CI notes and both 2026-09-10 corrections),
 `docs/agents/spec-authoring.md`, and the three `.github/workflows/` files.
 The owner selected the complete CI1 advisory dated 2026-09-10, originally at
-`/Users/josenunez/.gimpshop-worktrees/ci1-receipts/opinion.md`. This committed
+`~/.gimpshop-worktrees/ci1-receipts/opinion.md`. This committed
 spec carries its decision and reasoning; the receipt is not runtime authority.
 
 ## Decision and evidence
@@ -191,7 +191,7 @@ dependencies, and a failure after selecting reuse that must reset to run.
 
 These are actual commit ranges, not authenticated push boundaries or observed
 GitHub run outcomes. Reproduction harness and JSON evidence are retained at
-`/Users/josenunez/.gimpshop-worktrees/ci2-receipts/`. The committed tests remain
+`~/.gimpshop-worktrees/ci2-receipts/`. The committed tests remain
 portable and do not depend on that local receipts directory or historical git
 objects being present in every developer checkout.
 

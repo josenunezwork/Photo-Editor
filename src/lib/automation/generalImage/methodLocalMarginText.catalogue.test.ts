@@ -1,3 +1,4 @@
+import { homedir } from 'node:os';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -21,7 +22,7 @@ import type { GeneralImageMethodReplacementMark } from './methodRecipeTypes';
 
 const SMB_ROOT = [
   resolve(process.cwd(), 'tests/fixtures/photos/smb'),
-  '/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb',
+  `${homedir()}/Projects/Photo Editor/tests/fixtures/photos/smb`,
 ].find(p => existsSync(join(p, 'lockers')) && existsSync(join(p, 'mailboxes')));
 
 // Give the full-size corpus its own budget. The landing gate runs this file after the other checks.

@@ -4,7 +4,7 @@
   "tag": "qualified-qa-escape",
   "repeat": 1,
   "repeatSamePage": true,
-  "root": "/Users/josenunez/Projects/Photo Editor",
+  "root": "~/Projects/Photo Editor",
   "ref": "795db2ad92988459e98260940ea36279af5d7a91",
   "sourceSha256": {
     "src/lib/seamCarving.ts": "f72e3190af39d6a2e33c7e4ee5389367cb180cd829db3bb127da2244bf27aa8a",

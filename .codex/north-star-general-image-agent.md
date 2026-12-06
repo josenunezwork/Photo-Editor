@@ -395,7 +395,7 @@ not a live-model quality result or a native screen-reader audit.
 The actual worker command was:
 
 ```sh
-npm run automation:image-worker:qualify -- /Users/josenunez/.colima/gimpshop-image-agent/docker.sock
+npm run automation:image-worker:qualify -- ~/.colima/gimpshop-image-agent/docker.sock
 ```
 
 Three deterministic programs exercised recoloring, transparent removal and reference placement

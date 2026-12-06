@@ -101,7 +101,7 @@ without adding shipped bytes or changing loading paths; the rationale is recorde
 beside the constant. All other budgets and source-shape guards remain intact.
 
 The durable local worktree and receipts are under
-`/Users/josenunez/Documents/Photo Editor Refactor Followups 2026-09-09` on
+`~/Documents/Photo Editor Refactor Followups 2026-09-09` on
 `codex/refactor-followups-20260909`. The owner subsequently authorized direct
 publication of the completed round to `origin/main`; the external
 `publication-receipt.json` records the confirmed remote SHA. Publication changes

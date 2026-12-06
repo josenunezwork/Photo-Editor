@@ -1,6 +1,6 @@
 [vitest] Using original forks: isolated threads require a qualified serial CLI run.
 
- RUN  v3.2.7 /Users/josenunez/.gimpshop-worktrees/cx-p02keep
+ RUN  v3.2.7 ~/.gimpshop-worktrees/cx-p02keep
 
 stdout | src/automationRuntime/generalImage/layerProgramFlow.test.ts > Scope-filling protect query repair > already grounded
 PROTECT_SCOPE_FLOW {"scenario":"already grounded","resolverCalls":2,"modelCalls":1,"status":"completed"}

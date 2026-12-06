@@ -8,7 +8,7 @@
   "jobs": [
     {
       "jobId": "2149b94f37474b37bafba4f33ad536d5",
-      "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/k01frame/k01frame-25d322a527",
+      "archive": "~/.gimpshop-tools/paid-receipts/k01frame/k01frame-25d322a527",
       "ledger": {
         "budgetMicros": 500000,
         "settledMicros": 0,
@@ -19,7 +19,7 @@
     },
     {
       "jobId": "28c39426296042be85702607f5d82919",
-      "archive": "/Users/josenunez/.gimpshop-tools/paid-receipts/k01frame/k01frame-48e442b2ed",
+      "archive": "~/.gimpshop-tools/paid-receipts/k01frame/k01frame-48e442b2ed",
       "ledger": {
         "budgetMicros": 500000,
         "settledMicros": 0,

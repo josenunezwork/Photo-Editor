@@ -4,7 +4,7 @@
 
 Read AGENTS.md, PLAN.md, docs/agents/spec-authoring.md, UX251, UX252 and the relevant
 subsystem records before editing. Baseline: clean `4de75e3bd15e49315f683d8e067c15fc635e984f`
-in `/Users/josenunez/.codex/worktrees/agent-engine-ux/Photo Editor`, branch
+in `~/.codex/worktrees/agent-engine-ux/Photo Editor`, branch
 `codex/agent-engine-ux`. Main remains `b2ddd3c18cad99ff3353c9f11f2af382e8aff411`.
 2026-10-03: six packages implemented, independently source-reviewed and imported locally;
 combined architecture SOURCE CLEAR and records RECORDS CLEAR. Saved-selection work remains

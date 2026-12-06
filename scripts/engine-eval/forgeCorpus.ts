@@ -1,11 +1,12 @@
+import { homedir } from 'node:os';
 import { readdir } from 'node:fs/promises';
 import { extname, join, resolve } from 'node:path';
 import type { ForgeFamily, ForgeRecipe, ForgedCase } from '@/lib/automation/generalImage/layerProgramTypes';
 import { readImageRgba } from './imageIo';
 import { assertDevForgePhotoPath, forge, mulberry32, resolveSafeDevPhotoPath } from './forge';
 
-export const DEFAULT_DEV_SMB_ROOT = '/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb';
-export const DEFAULT_DEV_STORES_ROOT = '/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/stores';
+export const DEFAULT_DEV_SMB_ROOT = `${homedir()}/Projects/Photo Editor/tests/fixtures/photos/smb`;
+export const DEFAULT_DEV_STORES_ROOT = `${homedir()}/Projects/Photo Editor/tests/fixtures/photos/stores`;
 
 const IMAGE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
 const ALLOWED_SMB_SUBDIRS = ['lockers', 'lockers-1000', 'mailboxes'] as const;
