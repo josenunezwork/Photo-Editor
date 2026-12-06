@@ -1,6 +1,6 @@
 {
   "file": "src/automationRuntime/AutomationJobCoordinatorProvider.tsx",
   "qualified": "269ed6b2e55e14c4ddd2c4550fd963cc5b26a4d4239db6dcc03512d15a27353b",
-  "equivalent": "5b0264c38b2b597a39b01030ee003a9c1eb519eff5e84524a2e10ff8e076c115",
+  "equivalent": "1e54301945eb6127541916c77674103bc4ed6cdfdb69a3ba989cad56f2b35697",
   "reason": "Adds the run presence (screen wake lock, leave warning, progress title) and passes the execution-lock token to runNext; no saved-Look pixel path changes"
 }

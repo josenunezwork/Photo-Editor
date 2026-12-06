@@ -46,7 +46,7 @@ import {
 } from '@/lib/automation/core/sourceFileWitness';
 
 import { detachProjectAutomationSubmission, type ProjectAutomationJobReceipt, type ProjectAutomationSubmission } from '@/ui/automation/projectMission/projectAutomationModel';
-import { GENERAL_IMAGE_CANVAS_RESULT_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCanvasResultCopy';
+import { GENERAL_IMAGE_AWAY_TITLE_PREFIX } from '@/ui/automation/agentRun/generalImage/generalImageAwayTitlePrefix';
 import { useAutomationRuntime } from '@/automationRuntime/useAutomationRuntime';
 import { createProjectLookRolloutGateV1, publishProjectLookRolloutPumpV1 } from '@/automationRuntime/agentProjectLookRolloutController';
 import {
@@ -350,7 +350,7 @@ export function runningHereProgress(jobs: readonly AutomationJobRecord[], ownerI
 
 const RUN_TITLE_PREFIX = /^\d{1,3}% · /u;
 /** The arrival notice's leading marker; the progress prefix sits after it, never before it. */
-const READY_TITLE_PREFIX = GENERAL_IMAGE_CANVAS_RESULT_COPY.awayTitlePrefix;
+const READY_TITLE_PREFIX = GENERAL_IMAGE_AWAY_TITLE_PREFIX;
 
 /** Sets, replaces or (`null`) removes the progress prefix, keeping any leading ready marker in front. */
 export function runProgressTitle(title: string, percent: number | null): string {
