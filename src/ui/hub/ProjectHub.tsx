@@ -744,7 +744,9 @@ export function ProjectHub(props: ProjectHubProps) {
       <header className="flex h-12 shrink-0 items-center gap-2 bg-app px-2 sm:px-4">
         {/* The title truncates on compact headers and yields its row to the
             expanded phone search field, preventing horizontal overflow at 320px. */}
-        <h1 className={clsx('min-w-[2.5rem] sm:w-20 sm:shrink-0 truncate text-[14px] font-semibold text-primary', mobileSearchOpen && 'max-sm:hidden')}>
+        {/* On Projects the page's own header row (ProjectsSection) shows the title, so this
+            heading is kept for assistive tech only: one visible "Projects", not two. */}
+        <h1 className={clsx('min-w-[2.5rem] sm:w-20 sm:shrink-0 truncate text-[14px] font-semibold text-primary', hubSection === 'projects' && 'sr-only', mobileSearchOpen && 'max-sm:hidden')}>
           {activeMeta.label}
         </h1>
 
