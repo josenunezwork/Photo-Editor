@@ -24,3 +24,13 @@ it('shows the action for each recent file before the user hovers or opens it', (
   fireEvent.click(reopen);
   expect(onOpenRecent.mock.calls).toEqual([[download], [source]]);
 });
+
+it('uses the shared empty state with one primary that opens the photo picker', () => {
+  const onOpenFilePicker = vi.fn();
+  const { container } = render(<TooltipProvider><RecentsSection recentPreview={[]} recentAssets={{}}
+    onOpenRecent={vi.fn()} onOpenFilePicker={onOpenFilePicker} /></TooltipProvider>);
+  expect(screen.getByRole('heading', { name: COPY.emptyTitle })).toBeTruthy();
+  expect(container.querySelector('[data-recents-empty] .border')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: COPY.startAction }));
+  expect(onOpenFilePicker).toHaveBeenCalledTimes(1);
+});

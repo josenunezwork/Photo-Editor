@@ -51,7 +51,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 import { useProjectImportResults } from '@/ui/projects/useProjectImportResults';
 import { ProjectImportResultNotice } from '@/ui/projects/ProjectImportResultNotice';
 import { PROJECT_IMPORT_RESULT_COPY } from '@/ui/projects/projectImportResultCopy';
-import { HubPhotoEntry } from './HubPhotoEntry';
+import { HubEmptyState, type HubEmptyAction } from './HubEmptyState';
 import { useProjectWaitingInputs } from '@/ui/projects/useProjectWaiting';
 import {
   ProjectStatusProbes,
@@ -1037,6 +1037,15 @@ export function ProjectsSection() {
       {importingFolder ? PROJECTS_SECTION_COPY.importingFolder : PROJECTS_SECTION_COPY.importFolder}
     </button>
   );
+  const createEmptyAction = (label: string): HubEmptyAction => ({
+    'aria-busy': creation.pending,
+    'data-project-create-first': 'true',
+    disabled: creation.busy,
+    icon: FolderPlus,
+    label: creation.pending ? PROJECT_CREATE_COPY.creating : label,
+    onClick: event => creation.begin(event.currentTarget),
+    title: creation.busy ? PROJECT_CREATE_COPY.creating : undefined,
+  });
   const keepOnDevice = () => {
     void requestBrowserStoragePersistence().then((granted) => {
       setPersisted(granted ? true : false);
@@ -1228,9 +1237,6 @@ export function ProjectsSection() {
         <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-8" data-project-list-scroll="true"
           onScroll={() => listPlaceRef.current.capture()} ref={listScrollRef}>
           <div className="flex min-h-full flex-col">
-          {hasNothing ? (
-            <HubPhotoEntry prominent={false} onOpenFilePicker={() => void actions?.openFilePicker()} onOpenNewDocumentSetup={() => actions?.openNewDocumentSetup?.()} onPasteImage={() => void actions?.pasteImageFromClipboard()} />
-          ) : null}
           {!hasNothing ? (
             <p className="pb-3 text-[11px] text-secondary" data-hub-drop-hint="true">
               {PROJECTS_SECTION_COPY.dropHint}
@@ -1333,67 +1339,27 @@ export function ProjectsSection() {
             </div>
           ) : null}
 
-          <div className="min-h-0 flex-1 py-2">
+          <div className={hasNothing ? 'flex min-h-0 flex-1 flex-col py-2' : 'min-h-0 flex-1 py-2'}>
             {hasNothing ? (
-              <div className="pt-2">
-                <div
-                  className="max-w-md rounded border border-border bg-panel-raised p-5 text-left"
-                  data-projects-empty="true"
-                >
-                  <div className="flex items-start gap-3">
-                    <FolderKanban aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-muted" />
-                    <div className="min-w-0 flex-1">
-                      <p className="text-[13px] font-medium text-primary">{PROJECTS_SECTION_COPY.emptyTitle}</p>
-                      <p className="mt-1 text-[12px] text-secondary">
-                        {persisted === true ? LIBRARY_STORAGE_COPY.persisted : LIBRARY_STORAGE_COPY.bestEffort}
-                      </p>
-                      <div className="mt-4 flex flex-wrap items-center gap-2">
-                        {hasDirectoryPicker ? (
-                          <>
-                            <button
-                              aria-busy={importingFolder || undefined}
-                              aria-disabled={!canImportFolder || importingFolder || undefined}
-                              className="focus-ring inline-flex h-8 items-center gap-1.5 rounded bg-action px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-60 [@media(pointer:coarse)]:h-11"
-                              data-project-import-folder-first="true"
-                              onClick={() => void importFolder()}
-                              title={PROJECTS_SECTION_COPY.importFolderHint(PROJECT_FOLDER_SCAN_MAX_FILES)}
-                              type="button"
-                            >
-                              <FolderInput aria-hidden="true" className="h-3.5 w-3.5" />
-                              {importingFolder ? PROJECTS_SECTION_COPY.importingFolder : PROJECTS_SECTION_COPY.importFolderPrimary}
-                            </button>
-                            <button
-                              aria-busy={creation.pending}
-                              className="focus-ring inline-flex h-8 items-center gap-1.5 rounded bg-[var(--control-fill)] px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-[var(--control-hover)] disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:h-11"
-                              data-project-create-first="true"
-                              disabled={creation.busy}
-                              title={creation.busy ? PROJECT_CREATE_COPY.creating : undefined}
-                              onClick={event => creation.begin(event.currentTarget)}
-                              type="button"
-                            >
-                              <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
-                              {creation.pending ? PROJECT_CREATE_COPY.creating : PROJECTS_SECTION_COPY.createFirstEmpty}
-                            </button>
-                          </>
-                        ) : (
-                          <button
-                            aria-busy={creation.pending}
-                            className="focus-ring inline-flex h-8 items-center gap-1.5 rounded bg-action px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:h-11"
-                            data-project-create-first="true"
-                            disabled={creation.busy}
-                            title={creation.busy ? PROJECT_CREATE_COPY.creating : undefined}
-                            onClick={event => creation.begin(event.currentTarget)}
-                            type="button"
-                          >
-                            <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
-                            {creation.pending ? PROJECT_CREATE_COPY.creating : PROJECTS_SECTION_COPY.createFirst}
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
+              <HubEmptyState
+                description={PROJECTS_SECTION_COPY.emptyDescription}
+                ghost={hasDirectoryPicker ? createEmptyAction(PROJECTS_SECTION_COPY.createFirstEmpty) : undefined}
+                icon={FolderKanban}
+                meta={persisted === true ? LIBRARY_STORAGE_COPY.persisted : LIBRARY_STORAGE_COPY.bestEffort}
+                primary={hasDirectoryPicker
+                  ? {
+                      'aria-busy': importingFolder || undefined,
+                      'aria-disabled': !canImportFolder || importingFolder || undefined,
+                      'data-project-import-folder-first': 'true',
+                      icon: FolderInput,
+                      label: importingFolder ? PROJECTS_SECTION_COPY.importingFolder : PROJECTS_SECTION_COPY.importFolderPrimary,
+                      onClick: () => void importFolder(),
+                      title: PROJECTS_SECTION_COPY.importFolderHint(PROJECT_FOLDER_SCAN_MAX_FILES),
+                    }
+                  : createEmptyAction(PROJECTS_SECTION_COPY.createFirst)}
+                title={PROJECTS_SECTION_COPY.emptyTitle}
+                wrapperProps={{ 'data-projects-empty': 'true' }}
+              />
             ) : (
               <div className="flex flex-col gap-5">
               {visibleProjects.length > 0 ? (
