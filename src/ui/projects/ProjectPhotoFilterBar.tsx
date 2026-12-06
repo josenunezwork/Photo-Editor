@@ -14,6 +14,7 @@ import { ProjectPhotoQuickFilters } from './ProjectPhotoQuickFilters';
 import type { ProjectSourceInventory } from './projectSourceDiscoveryModel';
 import { isProjectDetailDisclosureFocused, registerProjectDetailEscapeLayer } from './projectDetailEscape';
 import { PROJECT_TOOLBAR_GHOST } from './projectToolbarStyles';
+import { SECONDARY } from './projectButtonStyles';
 
 const SIZE_OPTIONS = [
   { value: 'any', label: COPY.anySize }, { value: 'under-500', label: COPY.under500 },
@@ -41,7 +42,6 @@ const CAPTURE_OPTIONS = [
   { value: 'unknown', label: COPY.unknownCapture },
 ];
 const FIELD_CLASS = 'focus-ring h-8 min-w-0 w-full rounded border border-border bg-input px-2 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-hover [@media(pointer:coarse)]:min-h-11';
-const BUTTON_CLASS = 'focus-ring inline-flex h-8 items-center justify-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11';
 /** The search field in the grid toolbar: no box at rest, a field once hovered or focused. */
 const SEARCH_CLASS = 'focus-ring h-7 w-full min-w-0 rounded border border-transparent bg-transparent pl-8 pr-2 text-[12px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-hover focus:bg-hover [@media(pointer:coarse)]:min-h-11';
 
@@ -124,7 +124,7 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
       <div hidden={!expanded} id={disclosureId}>
         <div className="flex flex-wrap items-center gap-2">
           <ProjectPhotoQuickFilters query={query} onChange={onChange} />
-          <button aria-controls={advancedId} aria-expanded={advanced} className={BUTTON_CLASS}
+          <button aria-controls={advancedId} aria-expanded={advanced} className={SECONDARY}
             onClick={() => setAdvanced(!advanced)} type="button">{COPY.moreFilters}</button>
         </div>
         <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">

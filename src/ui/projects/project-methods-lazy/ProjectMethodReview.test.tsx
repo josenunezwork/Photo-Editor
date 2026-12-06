@@ -11,8 +11,7 @@ import { projectMethodWaiting } from '@/ui/projects/projectWaitingModel';
 import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
-import { CARD_KEEP, FOCUS_CARD, GHOST_TOGGLE, PRIMARY } from './projectMethodsStyles';
-import { REVIEW_GHOST } from './ProjectMethodReviewMoreMenu';
+import { CARD_KEEP, FOCUS_CARD, GHOST, GHOST_TOGGLE, PRIMARY } from './projectMethodsStyles';
 import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { ProjectMethodKeepOutcome } from '@/lib/automation/project/jobs/projectMethodKeep';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
@@ -876,7 +875,7 @@ it('gives the screen to the photos: one header row and one footer row with a sin
   expect(buttons.at(-1)).toBe(keepAll);
   expect(buttons.filter(button => button.className === PRIMARY)).toEqual([keepAll]);
   expect(buttons.at(-2)?.textContent).toBe(COPY.done);
-  expect(buttons.at(-2)?.className).toBe(REVIEW_GHOST);
+  expect(buttons.at(-2)?.className).toBe(GHOST);
   expect(footer.queryByRole('button', { name: COPY.changeSettings })).toBeNull();
   expect(footer.queryByRole('button', { name: REVIEW_COPY.showUnseen })).toBeNull();
   // The not-yet-seen rule still describes the primary.
@@ -962,7 +961,7 @@ it('shows a determinate progress bar and Stop button during multi-photo Keep All
   // Remaining 2 photos stay Ready with no spurious error message and Keep All Ready (2) available.
   expect(await footer.findByRole('button', { name: COPY.keepPassing(2) })).toHaveProperty('disabled', false);
   expect(screen.queryByText(COPY.keepOutcome.unavailable)).toBeNull();
-  expect(footer.getByRole('button', { name: COPY.done }).className).toBe(REVIEW_GHOST);
+  expect(footer.getByRole('button', { name: COPY.done }).className).toBe(GHOST);
 });
 
 it('offers a single Ask handoff only with a live engine in a provider build', async () => {

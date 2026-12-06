@@ -7,8 +7,8 @@ import { ConfirmDialog } from '@/ui/primitives';
 import { HubEmptyState } from '@/ui/hub/HubEmptyState';
 import type { LibraryProject } from '@/lib/library/types';
 import { PROJECT_LIFECYCLE_COPY as COPY } from './projectLifecycleCopy';
+import { SECONDARY } from './projectButtonStyles';
 
-const BUTTON = 'focus-ring min-h-8 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-50';
 
 export function ProjectDeletionNotice() {
   const id = useLibraryStore(state => state.lastDeletedProjectId);
@@ -36,7 +36,7 @@ export function ProjectDeletionNotice() {
   if (!project || project.deletedAt === undefined) return null;
   return <div className="flex flex-wrap items-center gap-2 border-b border-border bg-panel-raised px-4 py-2" data-project-deleted-notice>
     <p className="text-[12px] text-primary" role="status">{COPY.deletedNotice} ·</p>
-    <button className={BUTTON} disabled={busy} onClick={() => void undo()} type="button">{COPY.undo}</button>
+    <button className={SECONDARY} disabled={busy} onClick={() => void undo()} type="button">{COPY.undo}</button>
     {error ? <p className="text-[12px] text-primary" role="alert">{COPY.failure}</p> : null}
   </div>;
 }
@@ -83,8 +83,8 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
         key={project.id} ref={project.id === searchHitId ? searchHit : undefined} tabIndex={project.id === searchHitId ? -1 : undefined}>
         <div className="min-w-0 flex-1"><p className="break-words text-[13px] font-medium text-primary">{project.name}</p>
           <p className="text-[12px] text-secondary">{COPY.photos(project.documents.length)}</p></div>
-        <button className={BUTTON} disabled={busy} onClick={() => void restore(project.id)} type="button">{view === 'deleted' ? COPY.restore : COPY.unarchive}</button>
-        {view === 'deleted' ? <button className={BUTTON} disabled={busy} onClick={() => setTarget(project)} type="button">{COPY.permanent}</button> : null}
+        <button className={SECONDARY} disabled={busy} onClick={() => void restore(project.id)} type="button">{view === 'deleted' ? COPY.restore : COPY.unarchive}</button>
+        {view === 'deleted' ? <button className={SECONDARY} disabled={busy} onClick={() => setTarget(project)} type="button">{COPY.permanent}</button> : null}
       </li>)}</ul>}
     <ConfirmDialog body={target ? COPY.permanentBody(target.name) : ''} confirmLabel={COPY.permanentConfirm}
       onConfirm={async () => { if (target) { await useLibraryStore.getState().permanentlyDeleteProject(target.id, target.deletedAt); setTarget(null); } }}

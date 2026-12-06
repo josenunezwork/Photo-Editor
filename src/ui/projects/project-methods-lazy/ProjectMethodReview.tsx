@@ -52,7 +52,8 @@ import { OPEN_PROJECTS_FOR_STORAGE, STORAGE_FULL_OPERATION, storageFullMessage }
 import { openProjectsForStorage } from '@/lib/shell/projectHub';
 import { ProjectMethodProofSheetDialog } from './ProjectMethodProofSheetDialog';
 import { PROJECT_METHOD_PROOF_SHEET_COPY as PROOF_SHEET_COPY } from './projectMethodProofSheetCopy';
-import { BUTTON, CARD_KEEP, FOCUS_CARD, GHOST_TOGGLE, PRIMARY } from './projectMethodsStyles';
+import { DANGER_GHOST } from '../projectButtonStyles';
+import { BUTTON, CARD_KEEP, FOCUS_CARD, GHOST, GHOST_TOGGLE, PRIMARY } from './projectMethodsStyles';
 import { undoProjectMethodResults } from '@/lib/automation/project/jobs/projectMethodUndoAll';
 import { focusProjectMethodResultCard, ProjectMethodNeedCheckGroups } from './ProjectMethodNeedCheckGroups';
 import { captureGroupDecision, useProjectMethodGroupDecisions, type ExportReviewedSelection } from './projectMethodGroupDecisions';
@@ -60,7 +61,7 @@ import { openProjectMethodFixMenu, ProjectMethodRowFixMenu, useProjectMethodFixe
 import { ProjectMethodFixLearn } from './ProjectMethodFixLearn';
 import { PROJECT_METHOD_GROUP_DECISION_COPY as GROUP_DECISION_COPY } from './projectMethodGroupDecisionCopy';
 import { groupNeedCheckRows, ledgerDeliveryOriginalIds, splitNeedCheckDecisions, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
-import { ProjectMethodRunningView, RUNNING_CANCEL_BUTTON, RUNNING_RECENT_LIMIT, runningHoldReasons } from './ProjectMethodRunningView';
+import { ProjectMethodRunningView, RUNNING_RECENT_LIMIT, runningHoldReasons } from './ProjectMethodRunningView';
 import { PROJECT_METHOD_RUNNING_COPY as RUNNING_COPY } from './projectMethodRunningCopy';
 import { useLibraryStore } from '@/state/libraryStore';
 import { ProjectMethodUndoAllDialog, type ProjectMethodUndoAllPhase } from './ProjectMethodUndoAll';
@@ -72,7 +73,7 @@ import { PROJECT_METHOD_RUN_CONTROL_COPY as CONTROL_COPY } from './projectMethod
 import { useProjectMethodReviewSeen } from './projectMethodReviewSeen';
 import { useProjectMethodRunControls } from './useProjectMethodRunControls';
 import { useRovingResultSection } from './useRovingResultSection';
-import { ProjectMethodReviewMoreMenu, REVIEW_GHOST, REVIEW_GHOST_TOGGLE, REVIEW_SEGMENT, REVIEW_SEGMENTS, type ProjectMethodReviewMoreItem } from './ProjectMethodReviewMoreMenu';
+import { ProjectMethodReviewMoreMenu, REVIEW_SEGMENT, REVIEW_SEGMENTS, type ProjectMethodReviewMoreItem } from './ProjectMethodReviewMoreMenu';
 import { Tooltip, TooltipProvider } from '@/ui/primitives/Tooltip';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -1470,12 +1471,12 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     const sectionView = sectionComparisonViews[state];
     const storefront = state === 'undone' ? undefined : storefrontSections[state];
     const showLogoChoice = sectionRows.some(row => row.markAction === 'replaced' || (previews.get(row.ordinal)?.key === comparisonKey(row) && previews.get(row.ordinal)?.pixels?.logo));
-    const storefrontToggle = <button aria-pressed={Boolean(storefront)} className={REVIEW_GHOST_TOGGLE} type="button"
+    const storefrontToggle = <button aria-pressed={Boolean(storefront)} className={GHOST_TOGGLE} type="button"
       onClick={() => setStorefrontSections(current => ({ ...current, [state]: current[state] ? undefined : { guides: false } }))}>
       {REVIEW_COPY.storefrontGrid}
     </button>;
     return <div className="ml-auto flex items-center gap-1">
-      {showLogoChoice ? <button aria-pressed={sectionView?.view === 'logo'} className={REVIEW_GHOST_TOGGLE}
+      {showLogoChoice ? <button aria-pressed={sectionView?.view === 'logo'} className={GHOST_TOGGLE}
         onClick={() => setSectionComparisonViews(current => ({
           ...current,
           [state]: { view: current[state]?.view === 'logo' ? 'whole' : 'logo' },
@@ -1483,7 +1484,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         type="button">{COPY.sectionLogoDetail}</button> : null}
       {state !== 'undone' ? <>
         {state === 'changed' ? <Tooltip content={KEYS_COPY.readyKeys} side="bottom">{storefrontToggle}</Tooltip> : storefrontToggle}
-        {storefront && lookGuides ? <button aria-pressed={storefront.guides} className={REVIEW_GHOST_TOGGLE} type="button"
+        {storefront && lookGuides ? <button aria-pressed={storefront.guides} className={GHOST_TOGGLE} type="button"
           onClick={() => setStorefrontSections(current => ({ ...current, [state]: { guides: !current[state]?.guides } }))}>
           {REVIEW_COPY.guides}
         </button> : null}
@@ -1649,7 +1650,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         {resolvedCount > 0 ? sectionLink('method-review-resolved', GROUP_DECISION_COPY.goToResolved) : null}
         {otherSections.filter(section => section.count > 0).map(section => sectionLink(section.id, section.label))}
       </div> : null}
-      {held.size > 0 ? <a aria-disabled={busy || undefined} className={`${REVIEW_GHOST} min-h-7${busy ? ' pointer-events-none opacity-50' : ''}`} data-project-method-nav-show-held="true" href={`#${readySection.id}`} onClick={event => {
+      {held.size > 0 ? <a aria-disabled={busy || undefined} className={`${GHOST}${busy ? ' pointer-events-none opacity-50' : ''}`} data-project-method-nav-show-held="true" href={`#${readySection.id}`} onClick={event => {
         event.preventDefault();
         if (busy) return;
         setShowOnly({ kind: 'held' });
@@ -1776,7 +1777,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       {/* One row: counts and progress at the left; at the right the few actions, the one primary last. */}
       <div className="flex w-full min-w-0 items-center gap-3">
       {/* Cancel Run opens the row and stays mounted across Pause, so a person who moved focus to it keeps it when the run settles. */}
-      {job && (live || paused) ? <button className={RUNNING_CANCEL_BUTTON} data-project-method-run-cancel="true" disabled={cancelling}
+      {job && (live || paused) ? <button className={DANGER_GHOST} data-project-method-run-cancel="true" disabled={cancelling}
         onClick={event => requestRunControl('cancel', event.currentTarget)} type="button">{cancelling ? CONTROL_COPY.cancelling : CONTROL_COPY.cancelRun}</button> : null}
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
         {activity ? <div className="flex flex-wrap items-center gap-2" data-project-method-activity={activity.kind}>
@@ -1850,7 +1851,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
             onClick={() => onExportReviewed([...new Set(keptIds)], originalIds, lookName, hasTransparency)}>
             {GROUP_DECISION_COPY.exportReviewed}
           </button> : null}
-        {terminal && (kept > 0 || changed.length > 0) ? <button className={REVIEW_GHOST} data-project-method-proof-sheet="true" disabled={busy}
+        {terminal && (kept > 0 || changed.length > 0) ? <button className={GHOST} data-project-method-proof-sheet="true" disabled={busy}
           onClick={() => setProofSheetOpen(true)} type="button">{PROOF_SHEET_COPY.launch}</button> : null}
         {showKeepAgain ? <button className={showKeepAllReady ? BUTTON : PRIMARY} disabled={busy || checkingLookVersion}
           onClick={event => void keep([...repeatOperations.keys()], { undoneOperations: repeatOperations }, event.currentTarget)} type="button">
@@ -1861,7 +1862,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
           onClick={event => requestRunControl(runControlMode, event.currentTarget)} ref={runControlButton} type="button">
           {pendingRunStatus ?? CONTROL_COPY.pause}
         </button> : null}
-        <button className={doneIsPrimary || live ? PRIMARY : REVIEW_GHOST} disabled={busy} onClick={onDone} type="button">
+        <button className={doneIsPrimary || live ? PRIMARY : GHOST} disabled={busy} onClick={onDone} type="button">
           {live ? RUNNING_COPY.runInBackground : unresolved > 0 ? REVIEW_COPY.closeReview : COPY.done}
         </button>
         {showKeepAllReady ? (() => {

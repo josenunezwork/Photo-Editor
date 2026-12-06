@@ -136,7 +136,6 @@ const FRAME_BODY_TIGHT_CLASS = '[&>div:nth-child(2)]:py-2';
  * 720 px, because its four header actions and a look row's three buttons wrap into a second line at 560.
  */
 const NARROW_COLUMN_CLASS: Partial<Record<View, string>> = { run: 'mx-auto w-full max-w-[560px]', list: 'mx-auto w-full max-w-[720px]' };
-const BACK_GHOST = 'focus-ring inline-flex h-7 w-fit items-center gap-1 rounded pl-1 pr-2 text-[12px] font-medium text-secondary hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-50';
 /** Where each authoring view sits on the Samples · Look · Check · Apply trail. */
 const STEP_TRAIL_INDEX: Partial<Record<View, number>> = { samples: 0, request: 1, proof: 2, run: 3 };
 
@@ -1726,7 +1725,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   if (view === 'role') return <Dialog open title={ROLE_COPY.heading} description={ROLE_COPY.description}
     initialFocusRef={stepContent} surfaceClassName={FRAME_BODY_FILL_CLASS} surfaceWidthClass={FRAME_SIZE_CLASS} onOpenChange={open => { if (!open) onClose(); }}>
     <div className="focus-ring grid gap-3 py-3" ref={stepContent} tabIndex={-1}>
-      {roleReturnView ? <button className={BACK_GHOST} type="button" onClick={() => setView(roleReturnView)}>
+      {roleReturnView ? <button className={GHOST} type="button" onClick={() => setView(roleReturnView)}>
         <ChevronLeft aria-hidden="true" className="h-4 w-4" />{COPY.back}</button> : null}
       <ProjectRoleMethods key={`${project.id}:${project.createdAt}:${repeatGoal ?? ''}`} project={project}
         selectedIds={repeatGoal ? [] : selectedIds} repeatGoal={repeatGoal} readSource={readSource} onOpenInAsk={onOpenInAsk} />
@@ -1739,7 +1738,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const narrowColumn = NARROW_COLUMN_CLASS[view] ?? '';
   // Review needs its height for photo pairs, so its Back joins the dialog title bar instead of taking a row.
   const backInTitleBar = view === 'review';
-  const backControl = back ? <button aria-describedby={noSpareSample ? 'project-method-no-spare-sample' : undefined} className={BACK_GHOST}
+  const backControl = back ? <button aria-describedby={noSpareSample ? 'project-method-no-spare-sample' : undefined} className={GHOST}
         disabled={engineBusy || proofBusy || trialProgress !== null || runProgress !== null} ref={backButton} onClick={() => {
         sampleTrial.current?.abort();
         otherReadController.current?.abort();

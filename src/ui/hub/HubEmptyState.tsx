@@ -1,5 +1,6 @@
 import type { LucideIcon } from 'lucide-react';
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import { GHOST, PRIMARY } from '@/ui/projects/projectButtonStyles';
 
 /** One empty-state action: a label, an optional 14 px icon and ordinary button props (data attributes, disabled, title). */
 export interface HubEmptyAction extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children' | 'className'> {
@@ -25,9 +26,6 @@ export interface HubEmptyStateProps {
   wrapperProps?: Record<`data-${string}`, string | undefined>;
 }
 
-const BUTTON = 'focus-ring inline-flex h-8 items-center gap-1.5 rounded px-3 text-[12px] font-medium transition-colors duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-60 [@media(pointer:coarse)]:h-11';
-const PRIMARY = `${BUTTON} bg-action text-white hover:bg-action-hover`;
-const GHOST = `${BUTTON} text-secondary hover:bg-hover hover:text-primary`;
 
 function ActionButton({ action, className }: { action: HubEmptyAction; className: string }) {
   const { label, icon: Icon, ...buttonProps } = action;

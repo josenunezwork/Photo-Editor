@@ -69,7 +69,6 @@ export function runPaceText(pace: RunPace | null, total: number): string {
 }
 
 /** "Cancel Run" in the live footer: a ghost in the danger hue, kept away from the forward action. */
-export const RUNNING_CANCEL_BUTTON = 'focus-ring inline-flex min-h-8 items-center rounded border border-transparent px-3 text-[12px] font-medium text-danger transition-colors duration-150 ease-pro hover:bg-danger-surface disabled:cursor-not-allowed disabled:opacity-50';
 const CHIP = 'inline-flex h-6 items-center gap-1.5 rounded-full bg-input px-2 text-[12px] tabular-nums text-primary';
 const DOT = 'h-1.5 w-1.5 rounded-full';
 

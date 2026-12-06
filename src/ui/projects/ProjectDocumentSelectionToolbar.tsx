@@ -8,19 +8,15 @@ import { PROJECT_SELECTION_INSPECTOR_COPY } from './projectDocumentSelectionInsp
 import { PROJECT_SNAPSHOT_OPEN_COPY } from './projectSnapshotOpenCopy';
 import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
 import { PROJECT_METHODS_LAUNCH } from './projectMethodsRequest';
+import { ASK, GHOST, ICON_GHOST, SECONDARY } from './projectButtonStyles';
 import { PROJECT_TOOLBAR_GHOST } from './projectToolbarStyles';
 
 /** One floating-bar control: 28px, 12px medium, 8px radius; the bar itself is 40px tall. */
-const BAR_CONTROL = 'focus-ring inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded px-3 text-[12px] font-medium transition-colors duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11';
 /** Named actions take the lifted control fill, never the dark field inset. */
-const SECONDARY = BAR_CONTROL + ' bg-[var(--control-button-fill-on-panel)] text-primary hover:bg-[var(--control-button-hover-on-panel)]';
 /** Close and More: no fill until hover or open. */
-const GHOST = BAR_CONTROL + ' text-secondary hover:bg-hover hover:text-primary data-[state=open]:bg-hover data-[state=open]:text-primary';
 /** Sits in the grid toolbar, so it takes that row's ghost look; its pressed state is a tint, not a border. */
 const SELECTION_TOGGLE = PROJECT_TOOLBAR_GHOST;
-const ICON_BUTTON = 'focus-ring inline-grid h-7 w-7 shrink-0 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
 /** Ask is the bar's one coloured control. */
-const ASK_BUTTON = BAR_CONTROL + ' bg-ask-muted text-primary hover:bg-hover';
 const MENU_CONTENT = 'z-50 min-w-[220px] max-w-[300px] rounded-floating border border-border bg-panel-raised p-1 text-[13px] text-primary shadow-xl shadow-black/30';
 const MENU_ITEM = 'focus-ring flex min-h-8 cursor-default select-none items-center rounded px-2 py-1.5 text-primary outline-none data-[highlighted]:bg-hover data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [@media(pointer:coarse)]:min-h-11';
 const MENU_SEPARATOR = 'my-1 h-px bg-border';
@@ -66,7 +62,7 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
     setActionsOpen(false);
     if (actionsTriggerRef.current) action(actionsTriggerRef.current);
   };
-  const clearButton = <button aria-label={COPY.clearSelection} className={ICON_BUTTON} data-project-selection-clear="true" disabled={unavailable}
+  const clearButton = <button aria-label={COPY.clearSelection} className={ICON_GHOST} data-project-selection-clear="true" disabled={unavailable}
     onClick={event => {
       if (isCurrentView() && event.currentTarget.ownerDocument.activeElement === event.currentTarget) {
         triggerRef.current?.focus({ preventScroll: true });
@@ -89,7 +85,7 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
           onInspect();
         }} ref={inspectionTriggerRef} type="button">{COPY.review}</button> : null}
       {active ? <>
-        {onAskSet ? <button className={ASK_BUTTON} data-project-selection-ask="true" disabled={unavailable} onClick={onAskSet} type="button">{COPY.ask}</button> : null}
+        {onAskSet ? <button className={ASK} data-project-selection-ask="true" disabled={unavailable} onClick={onAskSet} type="button">{COPY.ask}</button> : null}
         <button aria-label={COPY.export} className={SECONDARY} data-project-selection-export="true" disabled={unavailable || !canExport} onClick={onExport} type="button">{COPY.exportShort}</button>
         <DropdownMenu.Root modal={false} open={actionsOpen && !busy} onOpenChange={setActionsOpen}>
           <DropdownMenu.Trigger asChild>

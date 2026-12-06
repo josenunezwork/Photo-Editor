@@ -27,13 +27,10 @@ import {
   productListParseErrorMessage,
   PROJECT_PRODUCT_LIST_COPY as COPY,
 } from './projectProductListCopy';
+import { PRIMARY, SECONDARY } from '../projectButtonStyles';
 
 const VISIBLE_GROUP_CAP = 60;
 const ABSENT_LIST_CAP = 50;
-const PRIMARY_BUTTON_CLASS =
-  `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded-full border border-action-border bg-action px-4 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11`;
-const SECONDARY_BUTTON_CLASS =
-  'focus-ring inline-flex min-h-8 items-center justify-center rounded border border-border bg-panel-raised px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
 const SELECT_CLASS =
   'focus-ring min-h-8 min-w-0 flex-1 rounded border border-control bg-input px-2.5 text-[12px] text-primary [@media(pointer:coarse)]:min-h-11';
 
@@ -333,7 +330,7 @@ export function ProjectProductListDialog({
             {COPY.cancel}
           </button>
           <button
-            className={PRIMARY_BUTTON_CLASS}
+            className={`${PRIMARY} ${DIALOG_ACTION_HEIGHT_CLASS}`}
             data-product-list-confirm="true"
             disabled={working || busy || !report || confirmedAssignments.length === 0}
             onClick={() => void handleConfirm()}
@@ -392,7 +389,7 @@ export function ProjectProductListDialog({
             }}
           >
             <button
-              className={SECONDARY_BUTTON_CLASS}
+              className={SECONDARY}
               data-product-list-choose="true"
               disabled={saving}
               onClick={() => fileInputRef.current?.click()}
@@ -410,7 +407,7 @@ export function ProjectProductListDialog({
             <p className="numeric text-[12px] text-secondary" role="status">
               {phase.kind === 'reading' ? COPY.reading(phase.percent) : COPY.matching}
             </p>
-            <button className={SECONDARY_BUTTON_CLASS} onClick={stopParse} type="button">
+            <button className={SECONDARY} onClick={stopParse} type="button">
               {COPY.stop}
             </button>
           </div>
@@ -433,7 +430,7 @@ export function ProjectProductListDialog({
                 {COPY.fileSummary(fileName, report.totalProducts, report.rowsCapped)}
               </span>
               <button
-                className={SECONDARY_BUTTON_CLASS}
+                className={SECONDARY}
                 data-product-list-choose="true"
                 disabled={saving}
                 onClick={() => fileInputRef.current?.click()}
@@ -647,8 +644,6 @@ export function ProjectProductListDialog({
   );
 }
 
-const SAVED_NOTICE_BUTTON_CLASS =
-  'focus-ring min-h-7 rounded border border-border bg-input px-2.5 text-[11px] font-medium text-primary hover:bg-hover disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
 
 export interface ProjectProductListSavedNoticeProps {
   readonly receipt: ProductListSaveReceipt;
@@ -709,7 +704,7 @@ export function ProjectProductListSavedNotice({
       <span className="min-w-0 flex-1">{message}</span>
       {activeReceipt ? (
         <button
-          className={SAVED_NOTICE_BUTTON_CLASS}
+          className={SECONDARY}
           disabled={undoBusy || busy}
           onClick={() => void undo()}
           type="button"
@@ -718,7 +713,7 @@ export function ProjectProductListSavedNotice({
         </button>
       ) : null}
       <button
-        className={SAVED_NOTICE_BUTTON_CLASS}
+        className={SECONDARY}
         disabled={undoBusy}
         onClick={onDismiss}
         type="button"

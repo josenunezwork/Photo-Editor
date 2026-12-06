@@ -3,6 +3,7 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { X } from 'lucide-react';
 import { PROJECT_CARD_COPY as COPY } from './projectCardCopy';
 import type { ProjectWaiting, ProjectWaitingDestination, ProjectWaitingReviewBatch } from './projectWaitingModel';
+import { TINTED } from './projectButtonStyles';
 
 type OpenWaiting = (destination: ProjectWaitingDestination, opener: HTMLButtonElement) => void;
 
@@ -57,7 +58,6 @@ function waitingAppearance(destination: ProjectWaitingDestination, resumable = f
 }
 
 /** The strip's per-state forward action: a Tinted button, because the toolbar already holds the screen's one primary. */
-const TINTED_ACTION_CLASS = 'focus-ring inline-flex h-7 shrink-0 items-center rounded bg-accent-surface px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-accent-surface-strong [@media(pointer:coarse)]:min-h-11';
 
 function WaitingAction({ waiting, labelId, distinguishReview, onOpen }: {
   readonly waiting: ProjectWaiting;
@@ -69,7 +69,7 @@ function WaitingAction({ waiting, labelId, distinguishReview, onOpen }: {
   const { isReview, action } = waitingAppearance(destination, waiting.resumable);
   const button = <button aria-describedby={distinguishReview ? undefined : labelId}
     aria-label={distinguishReview ? COPY.reviewWaitingFor(waiting.label) : undefined}
-    className={TINTED_ACTION_CLASS}
+    className={TINTED}
     data-project-method-review-open={isReview ? 'true' : undefined}
     onClick={reviewBatches ? undefined : event => onOpen(destination, event.currentTarget)} type="button">{action}</button>;
   return reviewBatches ? <ProjectWaitingReviewMenu batches={reviewBatches} onOpen={onOpen}>{button}</ProjectWaitingReviewMenu> : button;
