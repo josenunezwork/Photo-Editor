@@ -1,0 +1,67 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { LibraryProject } from '@/lib/library/types';
+import { TooltipProvider } from '@/ui/primitives/Tooltip';
+import { ProjectMethodsDialog } from './ProjectMethodsDialog';
+import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
+import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from './projectMethodHandBuilt';
+
+const mocks = vi.hoisted(() => ({ readSaved: vi.fn(), readSource: vi.fn(), learnBrandMarks: vi.fn(), remembered: vi.fn() }));
+vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({ generalImageConnection: {
+  get: () => ({ phase: 'absent' }), subscribe: () => () => undefined, discover: vi.fn(), connect: vi.fn(),
+} }));
+vi.mock('@/lib/automation/generalImage/projectRoleMethodMemory', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/automation/generalImage/projectRoleMethodMemory')>(),
+  listRememberedProjectEdits: mocks.remembered,
+}));
+vi.mock('./projectMethodBrandMarks', async importOriginal => ({
+  ...await importOriginal<typeof import('./projectMethodBrandMarks')>(),
+  learnProjectBrandMarks: mocks.learnBrandMarks,
+}));
+vi.mock('./projectMethodFlow', async importOriginal => ({
+  ...await importOriginal<typeof import('./projectMethodFlow')>(), readSavedProjectMethods: mocks.readSaved,
+}));
+vi.mock('@/lib/automation/project/jobs/projectMethodSourceReader', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/automation/project/jobs/projectMethodSourceReader')>(),
+  readProjectMethodSource: mocks.readSource,
+}));
+vi.mock('@/automationRuntime/automationJobCoordinatorStore', () => ({ useAutomationJobCoordinator: () => ({ submitProjectMethod: vi.fn() }) }));
+
+const ids = ['a', 'b', 'c', 'd'];
+const project = { id: 'catalogue', documents: ids.map(id => ({ id, title: `Photo ${id}`, width: 2, height: 2,
+  source: { kind: 'snapshot', tileDocumentId: id } })) } as LibraryProject;
+
+beforeEach(async () => {
+  const version = await handBuiltMethodVersion({ ...HAND_BUILT_DEFAULTS, name: 'White look', request: 'White look' });
+  const proof = { trials: ids.slice(0, 3).map(id => ({ sample: { id } })) };
+  mocks.readSaved.mockResolvedValue({ methods: [{ methodId: version.methodId, name: 'White look', versions: [{ version, proof, stale: false }] }] });
+  mocks.readSource.mockRejectedValue(new Error('Photo unavailable'));
+  mocks.learnBrandMarks.mockResolvedValue(null);
+  mocks.remembered.mockReturnValue([]);
+});
+afterEach(() => { cleanup(); sessionStorage.clear(); vi.resetAllMocks(); });
+
+it('keeps one fixed frame, and trades the repeated description for a step trail after the first screen', async () => {
+  const user = userEvent.setup();
+  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={ids} /></TooltipProvider>);
+  const dialog = screen.getByRole('dialog', { name: COPY.title });
+  const frame = dialog.className;
+  expect(frame).toContain('h-[min(820px,calc(100vh-24px))]');
+  expect(frame).toContain('[&>div:nth-child(2)]:flex-1');
+  await screen.findByRole('button', { name: COPY.newMethod });
+  expect(screen.getByText(COPY.description)).toBeTruthy();
+  expect(document.querySelector('[data-project-method-step-trail]')).toBeNull();
+
+  await user.click(screen.getByRole('button', { name: COPY.newMethod }));
+  await screen.findByRole('heading', { name: COPY.samplesTitle });
+  expect(dialog.className).toBe(frame);
+  expect(screen.queryByText(COPY.description)).toBeNull();
+  const header = document.querySelector<HTMLElement>('[data-project-method-step-header]')!;
+  const back = within(header).getByRole('button', { name: COPY.back });
+  expect(back.className).not.toContain('bg-input');
+  const trail = within(header).getByRole('list', { name: COPY.stepTrailLabel });
+  expect(within(trail).getAllByRole('listitem').map(item => item.textContent?.replace('·', '').trim())).toEqual([...COPY.stepTrail]);
+  expect(trail.querySelector('[aria-current="step"]')?.textContent).toBe(COPY.stepTrail[0]);
+});

@@ -140,6 +140,16 @@ it.each([COPY.back, TEACH.cancel])('preserves review controls and restores the T
   expect(opener.scrollIntoView).toHaveBeenCalledWith({ block: 'center' });
 });
 
+it('puts Review\'s Back in the dialog title bar so the photo pairs keep the body height', async () => {
+  const { project, method } = await catalogue();
+  mount({ project: withArrivals(project, method.methodId, []), reviewJobId: 'previous-run', selectedIds: [] });
+  await screen.findByRole('button', { name: TEACH.teachStepAction });
+  const back = screen.getByRole('button', { name: COPY.back });
+  const title = screen.getByRole('heading', { name: COPY.title });
+  expect(title.parentElement?.contains(back)).toBe(true);
+  expect(document.querySelector('[data-project-method-step-header]')).toBeNull();
+});
+
 it('reopens Review for version checks when Teach saves a new look version', async () => {
   const { project, method } = await catalogue();
   mount({ project: withArrivals(project, method.methodId, []), reviewJobId: 'previous-run', selectedIds: [] });

@@ -44,6 +44,8 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   newMethod: 'New Look',
   close: 'Close',
   back: 'Back',
+  stepTrailLabel: 'Steps',
+  stepTrail: ['Samples', 'Look', 'Check', 'Apply'] as const,
   // Samples
   samplesTitle: 'Choose Samples',
   samplesHelp: 'Pick 3–5 different photos to try the look on first.',
