@@ -37,6 +37,7 @@ import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ChevronLeft } from 'lucide-react';
 import { Dialog } from '@/ui/primitives/Dialog';
+import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
 import { rememberProjectMethodReturn, takeProjectMethodReturn, type ProjectMethodNewPhotoScope, type ProjectMethodReviewSection } from '@/ui/projects/projectMethodsRequest';
 import { resolveProjectWaitingReview } from '@/ui/projects/projectWaitingModel';
@@ -89,7 +90,7 @@ import { PROJECT_METHOD_TEACH_STEP_COPY as TEACH_COPY } from './projectMethodTea
 import { ProjectMethodProofSheetDialog } from './ProjectMethodProofSheetDialog';
 import { PROJECT_METHOD_PROOF_SHEET_COPY as PROOF_SHEET_COPY } from './projectMethodProofSheetCopy';
 import { ProjectMethodReviewMenu, type ProjectMethodReviewMenuItem } from './ProjectMethodUndoAll';
-import { BUTTON, PRIMARY, SECTION } from './projectMethodsStyles';
+import { BUTTON, GHOST, PRIMARY, SECTION, TINTED } from './projectMethodsStyles';
 import { useProjectSampleSubjectChecks } from './useProjectSampleSubjectChecks';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -1718,6 +1719,11 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         onClick={continueFromSamples} type="button">{COPY.continue}</button> : null}
   </div> : undefined;
 
+  const runFooter = view === 'run' && runTarget && !runProgress && !runTarget.stale ? <div className="flex w-full flex-wrap items-center justify-between gap-3">
+    <p className="min-w-0 flex-1 text-[11px] text-secondary">{COPY.runHelp}</p>
+    <button className={`${PRIMARY} w-fit`} disabled={runIds.length === 0} onClick={() => void run()} type="button">{COPY.run}</button>
+  </div> : undefined;
+
   if (view === 'role') return <Dialog open title={ROLE_COPY.heading} description={ROLE_COPY.description}
     initialFocusRef={stepContent} surfaceClassName={FRAME_BODY_FILL_CLASS} surfaceWidthClass={FRAME_SIZE_CLASS} onOpenChange={open => { if (!open) onClose(); }}>
     <div className="focus-ring grid gap-3 py-3" ref={stepContent} tabIndex={-1}>
@@ -1771,7 +1777,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   return <Dialog open title={COPY.title} description={scoped || !firstScreen ? undefined : COPY.description} initialFocusRef={stepContent}
     surfaceClassName={backInTitleBar ? `${FRAME_BODY_FILL_CLASS} ${FRAME_BODY_TIGHT_CLASS}` : FRAME_BODY_FILL_CLASS} surfaceWidthClass={FRAME_SIZE_CLASS} titleLeading={backInTitleBar ? backControl : undefined}
     returnFocusFallback={reviewSection ? () => document.querySelector<HTMLButtonElement>('[data-project-detail-back]') : undefined}
-    footer={view === 'proof' ? proofFooter : view === 'review' ? <div className="w-full" ref={setReviewFooterHost} /> : samplesFooter} dismissable={!engineBusy && !saving} showCloseButton={!engineBusy && !saving}
+    footer={view === 'proof' ? proofFooter : view === 'review' ? <div className="w-full" ref={setReviewFooterHost} /> : view === 'run' ? runFooter : samplesFooter} dismissable={!engineBusy && !saving} showCloseButton={!engineBusy && !saving}
     onOpenChange={open => { if (!open && !engineBusy && !savingNow.current) { sampleTrial.current?.abort(); otherReadController.current?.abort(); onClose(); } }}>
     <div className={`focus-ring grid min-w-0 grid-cols-1 gap-3 rounded ${backInTitleBar ? '' : 'py-3'} ${narrowColumn}`}
       data-project-methods-view={view} ref={stepContent} tabIndex={-1}>
@@ -1786,7 +1792,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       {stepTrailIndex !== undefined ? <ProjectMethodStepTrail current={stepTrailIndex} /> : null}
       </div> : null}
 
-      {view === 'list' || (view === 'teach-step' && teachStepContext?.returnTo === 'list') ? <div hidden={view !== 'list'}><section aria-labelledby="project-methods-saved" className={SECTION}>
+      {view === 'list' || (view === 'teach-step' && teachStepContext?.returnTo === 'list') ? <div hidden={view !== 'list'}><section aria-labelledby="project-methods-saved" className="grid gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="focus-ring rounded text-[13px] font-semibold text-primary" data-project-method-step-heading id="project-methods-saved" tabIndex={-1}>{COPY.savedTitle}</h3>
           {!newPhotoLimit ? <div className="flex flex-wrap gap-2">
@@ -1794,8 +1800,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
               if (!recentReviewId) return;
               setJobId(recentReviewId); setView('review'); onReviewJob?.(recentReviewId);
             }} type="button">{COPY.reviewTitle}</button> : null}
-            <button className={BUTTON} onClick={openOtherProjects} type="button">{COPY.useOtherProjectLook}</button>
-            <button className={BUTTON} onClick={pickLookFile} type="button">{COPY.openLookFile}</button>
+            <button className={GHOST} onClick={openOtherProjects} type="button">{COPY.useOtherProjectLook}</button>
+            <button className={GHOST} onClick={pickLookFile} type="button">{COPY.openLookFile}</button>
             <button className={PRIMARY} disabled={!!fixedScope && fixedScope.length < 3} onClick={() => { setImportedLook(null); setReproof(null); setBase(null); setAuthoredSettings(null); setInventory(null); setSizeChoice(null); handSettingsEdited.current = false; setMarginEdited(false); setSettings(NEW_LOOK_SETTINGS); setManualSamples(null); resetProof(); setView('samples'); }} type="button">{COPY.newMethod}</button>
           </div> : null}
         </div>
@@ -1872,26 +1878,35 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
             const savedSettings = savedSettingsRaw
               ? (typeof proofMargin === 'number' ? { ...savedSettingsRaw, margin: proofMargin } : savedSettingsRaw)
               : null;
-            return <li className="grid gap-2 rounded border border-border bg-panel-raised p-3" data-project-method-saved={method.methodId} key={method.methodId}>
-              <div className="flex flex-wrap items-center justify-between gap-2">
+            const metaParts = [
+              method.sourceProjectName ? COPY.fromProject(method.sourceProjectName) : '',
+              COPY.version(latest.version.version),
+              progress ? COPY.coverage(progress.kept, progress.total, progress.prepared, newPhotoIds?.length ?? 0, waitingCount) : '',
+            ].filter(Boolean);
+            return <li className="group grid gap-2 rounded-lg bg-panel-raised p-3" data-project-method-saved={method.methodId} key={method.methodId}>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                 {latest.samplePreviewDataUrl && isBoundedLocalLibraryThumbnail(latest.samplePreviewDataUrl)
-                  ? <span className="grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded border border-border bg-input" data-project-method-saved-preview="true">
-                    <img alt="" className="max-h-full max-w-full object-contain" src={latest.samplePreviewDataUrl} /></span> : null}
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-[12px] font-medium text-primary" id={titleId}>{method.name}</p>
-                  {method.sourceProjectName ? <p className="text-[11px] text-secondary">{COPY.fromProject(method.sourceProjectName)}</p> : null}
-                  {savedSettings ? <p className="text-[11px] text-secondary" data-project-method-saved-summary="true">{projectMethodSettingsSummary(savedSettings)}</p> : null}
-                  <p className="text-[11px] text-secondary">
-                    {COPY.version(latest.version.version)} · {COPY.provenOn(latest.proof.trials.length)}
-                    {typeof latest.savedAt === 'number' && Number.isFinite(latest.savedAt)
-                      ? ` · ${COPY.lookUpdatedRelative(formatRecentRelativeTime(latest.savedAt))}`
-                      : ''}
-                  </p>
-                  {progress ? <p className="text-[11px] text-secondary">{COPY.coverage(progress.kept, progress.total, progress.prepared, newPhotoIds?.length ?? 0, waitingCount)}</p> : null}
+                  ? <span className="grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-lg bg-input" data-project-method-saved-preview="true">
+                    <img alt="" className="max-h-full max-w-full object-contain" src={latest.samplePreviewDataUrl} /></span>
+                  : <span aria-hidden="true" className="h-12 w-12 shrink-0 rounded-lg bg-input" />}
+                <div className="min-w-[12rem] flex-1">
+                  <p className="truncate text-[13px] font-medium text-primary" id={titleId}>{method.name}</p>
+                  <p className="truncate text-[11px] tabular-nums text-secondary" data-project-method-saved-meta="true">
+                    {metaParts.map((part, index) => <span key={part}>{index > 0 ? ' · ' : ''}<span>{part}</span></span>)}</p>
+                  {/* The settings sentence appears on hover, on keyboard focus anywhere in the row, and when Versions is open. */}
+                  <div className={`${expanded === method.methodId ? 'grid' : 'hidden group-focus-within:grid group-hover:grid'} gap-0.5`} data-project-method-saved-details="true">
+                    {savedSettings ? <p className="text-[11px] text-secondary" data-project-method-saved-summary="true">{projectMethodSettingsSummary(savedSettings)}</p> : null}
+                    <p className="text-[11px] text-secondary">
+                      {COPY.provenOn(latest.proof.trials.length)}
+                      {typeof latest.savedAt === 'number' && Number.isFinite(latest.savedAt)
+                        ? ` · ${COPY.lookUpdatedRelative(formatRecentRelativeTime(latest.savedAt))}`
+                        : ''}
+                    </p>
+                  </div>
                 </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {latest.stale ? !fixedScope && <button aria-describedby={titleId} className={PRIMARY} onClick={() => void retryStale(method, latest)} type="button">{COPY.retryStaleLook}</button> : fixedScope ? (
-                    !newPhotoLimit && fixedScope.length > 0 ? <button aria-describedby={titleId} className={BUTTON} onClick={() => { pendingAutoNewScope.current = false; setRunScope('selection'); setRunTarget(latest); setView('run'); }} type="button">{COPY.applySelected}</button> : null
+                <div className="flex shrink-0 items-center gap-1">
+                  {latest.stale ? !fixedScope && <button aria-describedby={titleId} className={TINTED} onClick={() => void retryStale(method, latest)} type="button">{COPY.retryStaleLook}</button> : fixedScope ? (
+                    !newPhotoLimit && fixedScope.length > 0 ? <button aria-describedby={titleId} className={TINTED} onClick={() => { pendingAutoNewScope.current = false; setRunScope('selection'); setRunTarget(latest); setView('run'); }} type="button">{COPY.applySelected}</button> : null
                   ) : newPhotoLimit ? (
                     uncoveredInNotice?.length ? <button aria-describedby={titleId} className={PRIMARY} onClick={() => {
                       pendingAutoNewScope.current = false;
@@ -1901,20 +1916,20 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                       {uncoveredInNotice.length === newPhotoIds?.length ? COPY.applyNew(uncoveredInNotice.length) : COPY.applyWaiting(uncoveredInNotice.length)}
                     </button> : null
                   ) : <>
-                    {newPhotoIds?.length ? <button aria-describedby={titleId} className={BUTTON} onClick={() => openRun(method.methodId, latest, 'new')} type="button">
+                    {newPhotoIds?.length ? <button aria-describedby={titleId} className={TINTED} onClick={() => openRun(method.methodId, latest, 'new')} type="button">
                       {COPY.applyNew(newPhotoIds.length)}
                     </button> : null}
-                    <button aria-describedby={titleId} className={method === primaryApplyLook && !newPhotoIds?.length ? PRIMARY : BUTTON} onClick={() => openRun(method.methodId, latest)} type="button">{COPY.apply}</button>
+                    <button aria-describedby={titleId} className={newPhotoIds?.length ? BUTTON : TINTED} onClick={() => openRun(method.methodId, latest)} type="button">{COPY.apply}</button>
                     {savedSettings && latest.version.definition.schema === 'general-image-method-v6' ? (
-                      <button aria-describedby={titleId} className={BUTTON} onClick={() => editLookSettings(method, latest, true)}
+                      <button aria-describedby={titleId} className={GHOST} onClick={() => editLookSettings(method, latest, true)}
                         title={EDIT_COPY.editLookHelp} type="button">{EDIT_COPY.editLook}</button>
                     ) : null}
                     {__AGENTIC_PROVIDERS__ && projectPhotoIds.length >= 6 && latest.version.definition.schema === 'general-image-method-v6' ? (
-                      <button aria-describedby={titleId} className={BUTTON} disabled={Boolean(updatingStep || removingMarginMark)}
+                      <button aria-describedby={titleId} className={GHOST} disabled={Boolean(updatingStep || removingMarginMark)}
                         onClick={event => openTeachFromSaved(method, event.currentTarget)} type="button">{TEACH_COPY.teachStepAction}</button>
                     ) : null}
                   </>}
-                  <ProjectMethodReviewMenu ariaDescribedBy={titleId} items={rowMenuItems} side="bottom" triggerDataAttribute="data-project-method-saved-menu" />
+                  <ProjectMethodReviewMenu ariaDescribedBy={titleId} triggerClassName={GHOST} items={rowMenuItems} side="bottom" triggerDataAttribute="data-project-method-saved-menu" />
                 </div>
               </div>
               {latest.stale ? <p className="text-[12px] text-secondary">{COPY.staleLook}</p> : null}
@@ -2236,13 +2251,19 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         </> : <>
           {runScopeOptions.length === 1
             ? <p className="text-[12px] text-primary">{runScopeOptions[0]!.label}</p>
-            : runScopeOptions.length > 1 ? <fieldset className="grid gap-1 text-[12px] text-primary">
-              {runScopeOptions.map(({ scope, label }) => <label className="flex items-center gap-1.5" key={scope}>
-                <input checked={effectiveRunScope === scope} className="focus-ring accent-accent" name="project-method-scope"
-                  onChange={() => { pendingAutoNewScope.current = false; setRunScope(scope); }} type="radio" />
-                {label}
-              </label>)}
-            </fieldset> : null}
+            : runScopeOptions.length > 1 ? <div className="grid gap-1" data-project-method-scope="true">
+              <p className="text-[11px] text-secondary">{COPY.runScopeLabel}</p>
+              {runScopeOptions.length <= 3
+                ? <div><ToggleGroup items={runScopeOptions.map(({ scope, label }) => ({ value: scope, label }))} label={COPY.runScopeLabel}
+                  onValueChange={next => { pendingAutoNewScope.current = false; setRunScope(next as RunScope); }} value={effectiveRunScope} /></div>
+                : <fieldset className="grid gap-1 text-[12px] text-primary">
+                  {runScopeOptions.map(({ scope, label }) => <label className="flex items-center gap-1.5" key={scope}>
+                    <input checked={effectiveRunScope === scope} className="focus-ring accent-accent" name="project-method-scope"
+                      onChange={() => { pendingAutoNewScope.current = false; setRunScope(scope); }} type="radio" />
+                    {label}
+                  </label>)}
+                </fieldset>}
+            </div> : null}
           {scopedRunIds ? <p className="text-[12px] text-primary">{scopedRunIds.length
             ? runTarget?.retryPhotoId
               ? COPY.runAgainPhoto(documentById.get(runTarget.retryPhotoId)?.title ?? runTarget.retryPhotoId)
@@ -2255,7 +2276,6 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
           {runSizeMix && !runProgress ? <p className="text-[11px] text-secondary">{runSizeMix}</p> : null}
           {runOtherSizeCount > 0 && !runProgress ? <p className="text-[11px] text-secondary">{COPY.mixedSizesOthers(runOtherSizeCount)}</p> : null}
           {runTarget && !runProgress ? <MuchSmallerResultNotice onSelect={selectSmaller} photos={runShrunk} size={runSize} /> : null}
-          <p className="text-[11px] text-secondary">{COPY.runHelp}</p>
           {runProgress ? <div className="flex flex-wrap items-center gap-2">
             <p className="text-[12px] text-primary" role="status">
               {runProgress.controller.signal.aborted ? COPY.runStopping
@@ -2264,7 +2284,6 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
             {runProgress.done < runProgress.total ? <button className={BUTTON} disabled={runProgress.controller.signal.aborted}
               onClick={() => stopProjectMethodRunIntake(project.id)} type="button">{COPY.stopRun}</button> : null}
           </div> : null}
-          {runTarget && !runProgress ? <button className={`${PRIMARY} w-fit`} disabled={runIds.length === 0} onClick={() => void run()} type="button">{COPY.run}</button> : null}
         </>}
       </section> : null}
 

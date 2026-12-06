@@ -2,6 +2,10 @@ import type { CSSProperties } from 'react';
 
 export const BUTTON = 'focus-ring inline-flex min-h-8 items-center rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50';
 export const PRIMARY = 'focus-ring inline-flex min-h-8 items-center rounded border border-action-border bg-action px-3 text-[12px] font-medium text-white hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50';
+/** Repeated per-row forward action beside the one primary on a screen (Apply on a Saved Look row). */
+export const TINTED = 'focus-ring inline-flex h-7 items-center rounded-lg bg-accent-surface px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-accent-surface-strong disabled:cursor-not-allowed disabled:opacity-50';
+/** No fill until hover: toolbar and row-level quiet actions. */
+export const GHOST = 'focus-ring inline-flex h-7 items-center rounded-lg px-3 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-50';
 export const SECTION = 'grid gap-3 rounded border border-border bg-panel p-3';
 export const TOGGLE = `${BUTTON} aria-pressed:border-accent aria-pressed:bg-accent-surface`;
 

@@ -27,6 +27,9 @@ import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { PROJECT_METHOD_TEACH_STEP_COPY as TEACH } from './projectMethodTeachStepCopy';
 import type { ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
 
+/** A scope choice is a native radio for four or more options and a toggle-group item for fewer. */
+const on = (el: HTMLElement) => (el as HTMLInputElement).checked ?? el.getAttribute('aria-checked') === 'true';
+
 const ports = vi.hoisted(() => ({ saved: vi.fn(), saveLook: vi.fn(), coverage: vi.fn(), submit: vi.fn(), readSource: vi.fn(), repeatState: vi.fn(), unsavedEdit: vi.fn() }));
 vi.mock('./projectMethodFlow', async importOriginal => ({
   ...await importOriginal<typeof import('./projectMethodFlow')>(),
@@ -390,9 +393,9 @@ it('shows per-look coverage and both actions from the normal list, then uses onl
   expect(within(row).getByRole('button', { name: COPY.apply }).classList.contains('bg-action')).toBe(false);
   expect(within(row).getByRole('button', { name: COPY.applyNew(2) }).classList.contains('bg-action')).toBe(false);
   fireEvent.click(within(row).getByRole('button', { name: COPY.applyNew(2) }));
-  expect(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runNew(2) }).checked).toBe(true);
-  expect(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runSelection(3) }).checked).toBe(false);
-  expect(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runProject(5) }).checked).toBe(false);
+  expect(on(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runNew(2) }))).toBe(true);
+  expect(on(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runSelection(3) }))).toBe(false);
+  expect(on(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runProject(5) }))).toBe(false);
   fireEvent.click(screen.getByRole('button', { name: COPY.run }));
   await waitFor(() => expect(ports.submit).toHaveBeenCalledTimes(1));
   const normalNewSubmission: AutomationJobSubmission = ports.submit.mock.calls[0]![0];
@@ -428,7 +431,7 @@ it('keeps the selected-photos entry scoped by default when no higher-priority sc
   expect(within(row).getAllByRole('button').map(button => button.textContent?.trim())).toEqual([COPY.apply, EDIT_COPY.editLook, COPY.reviewMore]);
   fireEvent.click(within(row).getByRole('button', { name: COPY.apply }));
   const selection = screen.getByRole<HTMLInputElement>('radio', { name: COPY.runSelection(3) });
-  expect(selection.checked).toBe(true);
+  expect(on(selection)).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: COPY.run }));
   await waitFor(() => expect(ports.submit).toHaveBeenCalledTimes(1));
   expect((ports.submit.mock.calls[0]![0] as AutomationJobSubmission).plan.projectMethod?.targets.map(t => t.documentRefId)).toEqual(ids.slice(0, 3));
@@ -473,18 +476,18 @@ it('keeps the selected-photos entry scoped by default when no higher-priority sc
     COPY.runSelection(2),
     COPY.runProject(8),
   ]);
-  expect(radios.map(radio => radio.checked)).toEqual([true, false, false, false]);
+  expect(radios.map(on)).toEqual([true, false, false, false]);
   fireEvent.click(screen.getByRole('radio', { name: COPY.runProject(8) }));
   fireEvent.click(screen.getByRole('button', { name: COPY.back }));
   fireEvent.click(await screen.findByRole('button', { name: COPY.applyNew(2) }));
-  expect(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runNew(2) }).checked).toBe(true);
+  expect(on(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runNew(2) }))).toBe(true);
   allFour.unmount();
 
   // 2) Without new photos, matching size group beats selection and project, and submits the exact group ids.
   ports.coverage.mockReturnValue(new Map([[method.methodId, { kept: 4, prepared: 0, total: 8, newPhotoIds: [] }]]));
   const groupDefault = mount({ project: mixedProject, selectedIds: ['m-0', 'm-1'] });
   fireEvent.click(await screen.findByRole('button', { name: COPY.apply }));
-  expect(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runSizeGroup(4, 32, 32) }).checked).toBe(true);
+  expect(on(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runSizeGroup(4, 32, 32) }))).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: COPY.run }));
   await waitFor(() => expect(ports.submit).toHaveBeenCalledTimes(1));
   expect((ports.submit.mock.calls[0]![0] as AutomationJobSubmission).plan.projectMethod?.targets.map(t => t.documentRefId))
@@ -604,8 +607,8 @@ it('pre-fills the smaller size group with the donor margin, background, shadow a
   const savedRow = document.querySelector(`[data-project-method-saved="${method.methodId}"]`) as HTMLElement;
   expect(within(savedRow).getAllByRole('button').map(button => button.textContent?.trim())).toEqual([COPY.apply, EDIT_COPY.editLook, TEACH.teachStepAction, COPY.reviewMore]);
   fireEvent.click(within(savedRow).getByRole('button', { name: COPY.apply }));
-  expect(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runSizeGroup(43, 1000, 1000) }).checked).toBe(true);
-  expect(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runProject(118) }).checked).toBe(false);
+  expect(on(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runSizeGroup(43, 1000, 1000) }))).toBe(true);
+  expect(on(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runProject(118) }))).toBe(false);
   fireEvent.click(screen.getByRole('button', { name: COPY.back }));
   fireEvent.click(await screen.findByRole('button', { name: 'Apply a look to the 75 smaller photos…' }));
   await waitFor(() => expect(screen.getByRole('button', { name: COPY.continue })).toHaveProperty('disabled', false));
@@ -962,10 +965,10 @@ it('offers arrivals and replacements as new while an older edited original waits
 
   fireEvent.click(screen.getByRole('button', { name: COPY.apply }));
   const newRadio = await screen.findByRole<HTMLInputElement>('radio', { name: COPY.runNew(2) });
-  expect(newRadio.checked).toBe(true);
-  expect(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runWaiting(1) }).checked).toBe(false);
-  expect(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runSelection(2) }).checked).toBe(false);
-  expect(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runProject(5) }).checked).toBe(false);
+  expect(on(newRadio)).toBe(true);
+  expect(on(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runWaiting(1) }))).toBe(false);
+  expect(on(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runSelection(2) }))).toBe(false);
+  expect(on(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runProject(5) }))).toBe(false);
 
   fireEvent.click(screen.getByRole('button', { name: COPY.run }));
   await waitFor(() => expect(ports.submit).toHaveBeenCalledTimes(1));
@@ -983,7 +986,7 @@ it('labels existing photos as waiting on the first run and preserves their scope
   await screen.findByText(COPY.coverage(0, 5, 0, 0, 5));
   expect(screen.queryByRole('button', { name: COPY.applyNew(5) })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: COPY.apply }));
-  expect(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runWaiting(5) }).checked).toBe(true);
+  expect(on(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runWaiting(5) }))).toBe(true);
   expect(screen.queryByRole('radio', { name: COPY.runNew(5) })).toBeNull();
   first.unmount();
 
@@ -1306,7 +1309,7 @@ it('defaults the next run to the photos a saved Teach step was for, with the wid
   await user.click(await screen.findByRole('button', { name: COPY.back }));
   await user.click(await screen.findByRole('button', { name: COPY.apply }));
   const radios = screen.getAllByRole<HTMLInputElement>('radio');
-  expect(radios[0]!.labels?.[0]?.textContent).toBe('The 2 photos this change was for');
-  expect(radios[0]!.checked).toBe(true);
-  expect(radios.map(radio => radio.labels?.[0]?.textContent)).toContain(COPY.runProject(5));
+  expect(radios[0]!.textContent).toBe('The 2 photos this change was for');
+  expect(on(radios[0]!)).toBe(true);
+  expect(radios.map(radio => radio.textContent)).toContain(COPY.runProject(5));
 });
