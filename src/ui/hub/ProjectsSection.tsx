@@ -2,6 +2,7 @@ import { ProjectDeletionNotice, ProjectLifecycleNavigation, ProjectLifecycleList
 import { projectsInView, type ProjectLifecycleView } from '@/lib/library/projectLifecycle';
 import { takeProjectCreationRequest } from '@/ui/projects/projectCreationRequest';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
+import { BrandKitsButton } from './BrandKitsButton';
 import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent } from 'react';
 
 import { Cloud, FolderInput, FolderKanban, FolderPlus } from 'lucide-react';
@@ -1213,6 +1214,7 @@ export function ProjectsSection() {
               ) : null}
               <div className="ml-auto flex flex-wrap items-center gap-2">
                 {importFolderButton}
+                <BrandKitsButton />
                 <div data-project-sort={sortOrder}>
                   <Select
                     className="w-36"

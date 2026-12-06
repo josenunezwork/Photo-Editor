@@ -1,0 +1,277 @@
+/**
+ * Brand kits: named, device-local bundles of a saved Look plus a few brand swatches, kept outside
+ * any one project so the same Look can start a new catalogue in one click.
+ *
+ * - The Look travels as the portable `general-image-method-v6` text that "Save Look to File…" writes
+ *   (no thumbnails, filenames, paths, sample witnesses or project names), so applying a kit goes
+ *   through the same import path as opening a look file and still has to be proved on the new
+ *   project's samples before it can run.
+ * - Stored only in this browser's localStorage. Nothing here is sent anywhere; hosted project sync
+ *   never reads this key.
+ * - Bounded (kit count, name, swatches, Look bytes, whole-store bytes) and validated strictly on
+ *   read and write. Entries this version cannot read are kept as they are, never dropped, so a
+ *   newer or damaged entry is not lost by an older tab saving over it.
+ */
+import { hasNoDuplicateJsonKeys } from '@/lib/automation/core/canonicalJson';
+import {
+  GENERAL_IMAGE_METHOD_DEFINITION_JSON_BUDGET,
+  GENERAL_IMAGE_METHOD_PORTABLE_FILE_MAX_BYTES,
+} from '@/lib/automation/generalImage/methodJsonBudgets';
+import { parseStoredGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
+import { isRecord } from '@/lib/guards';
+
+export const BRAND_KITS_STORAGE_KEY = 'gimpshop.brandKits.v1';
+export const BRAND_KIT_SCHEMA = 'gimpshop-brand-kit-v1';
+const STORE_SCHEMA = 'gimpshop-brand-kits-v1';
+
+export const BRAND_KIT_LIMITS = Object.freeze({
+  maxKits: 24,
+  maxNameChars: 60,
+  maxSwatches: 8,
+  maxLookBytes: GENERAL_IMAGE_METHOD_PORTABLE_FILE_MAX_BYTES,
+  maxStoreBytes: 1_500_000,
+});
+
+export interface BrandKitV1 {
+  readonly schema: typeof BRAND_KIT_SCHEMA;
+  readonly id: string;
+  readonly name: string;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  /** Lowercase `#rrggbb`, unique, in the order the person typed them. */
+  readonly swatches: readonly string[];
+  /** The Look's name, shown beside the kit. */
+  readonly lookName: string;
+  /** Portable `general-image-method-v6` JSON text, exactly as a saved look file holds it. */
+  readonly lookText: string;
+}
+
+export interface BrandKitInput {
+  readonly id?: string;
+  readonly name: string;
+  readonly swatches: readonly string[];
+  readonly lookName: string;
+  readonly lookText: string;
+}
+
+interface StoredBrandKits {
+  readonly schema: typeof STORE_SCHEMA;
+  /** Increases by one on every write. */
+  readonly revision: number;
+  readonly kits: readonly unknown[];
+}
+
+export type BrandKitsRead =
+  | { readonly status: 'ok'; readonly kits: readonly BrandKitV1[]; readonly revision: number; readonly unreadableCount: number }
+  | { readonly status: 'unreadable' };
+
+export type BrandKitWriteResult =
+  | { readonly status: 'saved'; readonly kit: BrandKitV1 }
+  | { readonly status: 'deleted' }
+  | { readonly status: 'invalid' | 'too-many' | 'full' | 'unreadable' | 'missing' | 'write-failed' | 'unavailable' };
+
+const KIT_KEYS = ['createdAt', 'id', 'lookName', 'lookText', 'name', 'schema', 'swatches', 'updatedAt'] as const;
+const ID_PATTERN = /^bk-[a-z0-9]{8,32}$/;
+const SWATCH_PATTERN = /^#[0-9a-f]{6}$/;
+// eslint-disable-next-line no-control-regex -- names are single-line display text; control characters are refused.
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+
+const utf8Bytes = (text: string) => new TextEncoder().encode(text).byteLength;
+
+function hasExactKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {
+  const own = Object.keys(value).sort();
+  return own.length === keys.length && own.every((key, index) => key === keys[index]);
+}
+
+function validName(value: unknown): value is string {
+  return typeof value === 'string' && value === value.trim() && value.length > 0
+    && value.length <= BRAND_KIT_LIMITS.maxNameChars && !CONTROL_CHARS.test(value);
+}
+
+function validTime(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
+/** Normalizes typed swatches (`F4F3EF`, `#f4f3ef`, spaces) to lowercase `#rrggbb`, or null when any is not a colour. */
+export function normalizeBrandKitSwatches(values: readonly string[]): string[] | null {
+  const out: string[] = [];
+  for (const raw of values) {
+    const trimmed = raw.trim().toLowerCase();
+    if (!trimmed) continue;
+    const hex = trimmed.startsWith('#') ? trimmed : `#${trimmed}`;
+    if (!SWATCH_PATTERN.test(hex)) return null;
+    if (!out.includes(hex)) out.push(hex);
+  }
+  return out.length <= BRAND_KIT_LIMITS.maxSwatches ? out : null;
+}
+
+/** True when the text is a portable v6 look the import path can read, within the look-file budget. */
+export function validBrandKitLookText(text: unknown): text is string {
+  if (typeof text !== 'string' || utf8Bytes(text) > BRAND_KIT_LIMITS.maxLookBytes) return false;
+  if (!hasNoDuplicateJsonKeys(text, GENERAL_IMAGE_METHOD_DEFINITION_JSON_BUDGET.maxDepth)) return false;
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return false;
+  }
+  return parseStoredGeneralImageMethodDefinition(raw)?.schema === 'general-image-method-v6';
+}
+
+/** Strict validator: exact fields, bounded values, a readable v6 Look. Refuses rather than repairs. */
+export function validateBrandKit(value: unknown): BrandKitV1 | null {
+  if (!isRecord(value) || !hasExactKeys(value, KIT_KEYS)) return null;
+  if (value.schema !== BRAND_KIT_SCHEMA) return null;
+  if (typeof value.id !== 'string' || !ID_PATTERN.test(value.id)) return null;
+  if (!validName(value.name) || !validName(value.lookName)) return null;
+  if (!validTime(value.createdAt) || !validTime(value.updatedAt) || value.updatedAt < value.createdAt) return null;
+  const swatches = value.swatches;
+  if (!Array.isArray(swatches) || swatches.length > BRAND_KIT_LIMITS.maxSwatches) return null;
+  if (!swatches.every(swatch => typeof swatch === 'string' && SWATCH_PATTERN.test(swatch))) return null;
+  if (new Set(swatches).size !== swatches.length) return null;
+  if (!validBrandKitLookText(value.lookText)) return null;
+  return {
+    schema: BRAND_KIT_SCHEMA,
+    id: value.id,
+    name: value.name,
+    createdAt: value.createdAt,
+    updatedAt: value.updatedAt,
+    swatches: [...swatches] as string[],
+    lookName: value.lookName,
+    lookText: value.lookText,
+  };
+}
+
+function defaultStorage(): Storage | null {
+  try {
+    return typeof window !== 'undefined' ? window.localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+function readStored(storage: Storage): StoredBrandKits | 'unreadable' {
+  let text: string | null;
+  try {
+    text = storage.getItem(BRAND_KITS_STORAGE_KEY);
+  } catch {
+    return 'unreadable';
+  }
+  if (text === null) return { schema: STORE_SCHEMA, revision: 0, kits: [] };
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return 'unreadable';
+  }
+  if (!isRecord(raw) || raw.schema !== STORE_SCHEMA || !validTime(raw.revision) || !Array.isArray(raw.kits)) return 'unreadable';
+  return { schema: STORE_SCHEMA, revision: raw.revision, kits: raw.kits };
+}
+
+export function readBrandKits(storage: Storage | null = defaultStorage()): BrandKitsRead {
+  if (!storage) return { status: 'ok', kits: [], revision: 0, unreadableCount: 0 };
+  const stored = readStored(storage);
+  if (stored === 'unreadable') return { status: 'unreadable' };
+  const kits: BrandKitV1[] = [];
+  let unreadableCount = 0;
+  for (const entry of stored.kits) {
+    const kit = validateBrandKit(entry);
+    if (kit) kits.push(kit);
+    else unreadableCount += 1;
+  }
+  kits.sort((a, b) => b.updatedAt - a.updatedAt || a.name.localeCompare(b.name));
+  return { status: 'ok', kits, revision: stored.revision, unreadableCount };
+}
+
+function writeStored(storage: Storage, previous: StoredBrandKits, kits: readonly unknown[]): 'ok' | 'full' | 'write-failed' {
+  const text = JSON.stringify({ schema: STORE_SCHEMA, revision: previous.revision + 1, kits } satisfies StoredBrandKits);
+  if (utf8Bytes(text) > BRAND_KIT_LIMITS.maxStoreBytes) return 'full';
+  try {
+    storage.setItem(BRAND_KITS_STORAGE_KEY, text);
+    return 'ok';
+  } catch {
+    return 'write-failed';
+  }
+}
+
+function newBrandKitId(): string {
+  const bytes = new Uint8Array(8);
+  globalThis.crypto.getRandomValues(bytes);
+  return `bk-${Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')}`;
+}
+
+/** Creates a kit (no `id`) or replaces the kit with that `id`. Never touches other entries. */
+export function saveBrandKit(
+  input: BrandKitInput,
+  storage: Storage | null = defaultStorage(),
+  now: number = Date.now(),
+): BrandKitWriteResult {
+  if (!storage) return { status: 'unavailable' };
+  const stored = readStored(storage);
+  if (stored === 'unreadable') return { status: 'unreadable' };
+  const existingIndex = input.id === undefined ? -1 : stored.kits.findIndex(entry => isRecord(entry) && entry.id === input.id);
+  if (input.id !== undefined && existingIndex < 0) return { status: 'missing' };
+  const previous = existingIndex >= 0 ? validateBrandKit(stored.kits[existingIndex]) : null;
+  if (existingIndex >= 0 && !previous) return { status: 'invalid' };
+  const swatches = normalizeBrandKitSwatches(input.swatches);
+  const time = Math.max(0, Math.floor(now));
+  const kit = validateBrandKit({
+    schema: BRAND_KIT_SCHEMA,
+    id: previous?.id ?? newBrandKitId(),
+    name: input.name.replace(/\s+/g, ' ').trim(),
+    createdAt: previous?.createdAt ?? time,
+    updatedAt: Math.max(time, previous?.createdAt ?? 0),
+    swatches,
+    lookName: input.lookName.replace(/\s+/g, ' ').trim().slice(0, BRAND_KIT_LIMITS.maxNameChars).trim(),
+    lookText: input.lookText,
+  });
+  if (!kit) return { status: 'invalid' };
+  if (existingIndex < 0 && stored.kits.length >= BRAND_KIT_LIMITS.maxKits) return { status: 'too-many' };
+  const kits = existingIndex >= 0
+    ? stored.kits.map((entry, index) => index === existingIndex ? kit : entry)
+    : [...stored.kits, kit];
+  const written = writeStored(storage, stored, kits);
+  return written === 'ok' ? { status: 'saved', kit } : { status: written };
+}
+
+/** Removes one kit by id. The caller asks the person to confirm first. */
+export function deleteBrandKit(id: string, storage: Storage | null = defaultStorage()): BrandKitWriteResult {
+  if (!storage) return { status: 'unavailable' };
+  const stored = readStored(storage);
+  if (stored === 'unreadable') return { status: 'unreadable' };
+  const kits = stored.kits.filter(entry => !(isRecord(entry) && entry.id === id));
+  if (kits.length === stored.kits.length) return { status: 'missing' };
+  const written = writeStored(storage, stored, kits);
+  return written === 'ok' ? { status: 'deleted' } : { status: written };
+}
+
+export function brandKitFileName(name: string): string {
+  const stem = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+  return `${stem || 'brand-kit'}.brand-kit.json`;
+}
+
+/** Portable `.brand-kit.json`: the kit's own fields only (no ids or times, which belong to this device). */
+export function serializeBrandKitFile(kit: BrandKitV1): string {
+  return `${JSON.stringify({ schema: BRAND_KIT_SCHEMA, name: kit.name, swatches: kit.swatches, lookName: kit.lookName, lookText: kit.lookText }, null, 2)}\n`;
+}
+
+const FILE_KEYS = ['lookName', 'lookText', 'name', 'schema', 'swatches'] as const;
+export const MAX_BRAND_KIT_FILE_BYTES = BRAND_KIT_LIMITS.maxLookBytes + 4_096;
+
+/** Reads a `.brand-kit.json`; returns save input for a new kit, or null when the file is not one. */
+export function parseBrandKitFile(text: string): BrandKitInput | null {
+  if (utf8Bytes(text) > MAX_BRAND_KIT_FILE_BYTES) return null;
+  if (!hasNoDuplicateJsonKeys(text, 8)) return null;
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!isRecord(raw) || !hasExactKeys(raw, FILE_KEYS) || raw.schema !== BRAND_KIT_SCHEMA) return null;
+  if (!validName(raw.name) || !validName(raw.lookName) || !Array.isArray(raw.swatches)) return null;
+  if (!raw.swatches.every(swatch => typeof swatch === 'string')) return null;
+  const swatches = normalizeBrandKitSwatches(raw.swatches as string[]);
+  if (!swatches || !validBrandKitLookText(raw.lookText)) return null;
+  return { name: raw.name, swatches, lookName: raw.lookName, lookText: raw.lookText };
+}
