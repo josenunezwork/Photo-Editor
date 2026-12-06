@@ -60,7 +60,6 @@ import {
   loadAutomationPanelCollapsed,
   loadProPanelDockSplitPercent,
   panelDockBadgeMeta,
-  panelDockBadgeShowsLabel,
   persistAutomationPanelCollapsed,
   persistProPanelDockSplitPercent,
   visiblePanelDockPanelIds,
@@ -933,7 +932,7 @@ function EssentialsFocusDock({
         orientation="horizontal"
         value={activePanel}
       >
-        <div className="graphite-dock-divider border-b border-strong bg-panel-raised px-2 pb-2 pt-1.5">
+        <div className="graphite-dock-divider border-b border-strong bg-panel px-2 pt-1">
           {/*
             The tab strip already says "Focus dock" by being one, and the
             keyboard affordance is the only part of that row worth keeping. It
@@ -945,7 +944,7 @@ function EssentialsFocusDock({
           <Tabs.List
             aria-describedby={panelHintId}
             aria-label="Essentials panels"
-            className="grid grid-cols-4 gap-1 rounded border border-border bg-input p-1"
+            className="grid grid-cols-4 gap-1"
           >
             {ESSENTIAL_PANEL_DOCK_PANEL_IDS.map((panel) => (
               <EssentialPanelTab
@@ -969,7 +968,8 @@ function EssentialsFocusDock({
             >
               <ScrollArea.Root className="h-full" type="auto">
                 <ScrollArea.Viewport
-                  className="h-full min-w-0 w-full [&>div]:!block [&>div]:min-w-0 [&>div]:w-full"
+                  // Layers fills the dock so its action row sits at the panel foot; its list scrolls itself.
+                  className={clsx('h-full min-w-0 w-full [&>div]:!block [&>div]:min-w-0 [&>div]:w-full', panel === 'layers' && '[&>div]:!h-full')}
                   data-essential-panel-scroll={panel}
                 >
                   <EssentialPanelContent
@@ -1009,12 +1009,12 @@ function EssentialPanelTab({
       <Tabs.Trigger
         aria-label={label + ' panel. ' + badge.ariaLabel}
         className={clsx(
-          'focus-ring group relative flex h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded border border-transparent px-1 text-[10px] font-medium text-secondary transition-colors duration-150 ease-pro',
-          'hover:border-border hover:bg-hover hover:text-primary',
-          // Tinted rather than the full `bg-accent-muted` the rest of the app
-          // uses for an active chip: the count badge below is itself
-          // `bg-accent-muted` when active, and the two must not merge.
-          'data-[state=active]:border-accent-muted data-[state=active]:bg-accent-surface-strong data-[state=active]:text-primary',
+          // Icon + label; the active tab is primary text over a 2px accent underline. The count lives in the
+          // tooltip and the accessible name (no badge), so nothing here is smaller than 11px.
+          'focus-ring group relative flex h-10 min-w-0 flex-col items-center justify-center gap-0.5 rounded px-1 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-11',
+          'hover:bg-hover hover:text-primary',
+          // `aria-selected`, not `data-state`: the Tooltip wrapping this trigger owns data-state while it is open.
+          'aria-selected:text-primary',
         )}
         data-essential-panel-tab={panel}
         ref={panelTabRef}
@@ -1022,14 +1022,7 @@ function EssentialPanelTab({
       >
         <Icon aria-hidden="true" className="h-4 w-4" />
         <span className="max-w-full truncate">{label}</span>
-        {panelDockBadgeShowsLabel(badge) ? (
-          <span
-            aria-hidden="true"
-            className="numeric absolute right-0.5 top-0.5 max-w-[30px] truncate rounded bg-panel px-1 text-[8px] leading-3 text-muted group-data-[state=active]:bg-accent-muted group-data-[state=active]:text-primary"
-          >
-            {badge.label}
-          </span>
-        ) : null}
+        <span aria-hidden="true" className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-transparent transition-colors duration-150 ease-pro group-aria-selected:bg-accent" />
       </Tabs.Trigger>
     </Tooltip>
   );
