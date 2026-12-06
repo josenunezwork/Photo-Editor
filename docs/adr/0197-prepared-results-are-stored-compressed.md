@@ -1,4 +1,4 @@
-# ADR draft — Prepared results are stored compressed
+# ADR 0197 — Prepared results are stored compressed
 
 Status: draft (pn2-compact-candidates lane; decided by the lane under delegated product decisions).
 

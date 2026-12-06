@@ -1,7 +1,7 @@
 import type { ProjectMethodCandidateRecord } from './projectMethodTypes';
 
 /**
- * Stored shape of a detached method candidate (docs/adr/draft-pn2-compact-candidates.md). Every pixel plane is
+ * Stored shape of a detached method candidate (docs/adr/0197-prepared-results-are-stored-compressed.md). Every pixel plane is
  * lossless raw-deflate bytes plus its raw byte length; every other field stays where the record keeps it, so the
  * key, receipt and payload digest are read without decompressing. A row without `encoding` is the original raw
  * shape and decodes as itself; never rewrite or recompute such a row.

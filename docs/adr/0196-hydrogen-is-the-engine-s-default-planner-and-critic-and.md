@@ -1,4 +1,4 @@
-# ADR draft — Hydrogen is the engine's default planner and critic, and image generation is on by default
+# ADR 0196 — Hydrogen is the engine's default planner and critic, and image generation is on by default
 
 - Status: Draft (hydrodefault lane; the lander numbers it)
 - Date: 2026-12-05

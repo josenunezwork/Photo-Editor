@@ -202,3 +202,5 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0193 | [A held photo is reported as held, not as ready to keep](0193-a-held-photo-is-reported-as-held.md) |
 | 0194 | [Session-only continuity for the Projects list](0194-session-only-continuity-for-the-projects-list.md) |
 | 0195 | [A detected recurring logo is removed by default on a new Look](0195-detected-recurring-logo-removed-by-default.md) |
+| 0196 | [Hydrogen is the engine's default planner and critic, and image generation is on by default](0196-hydrogen-is-the-engine-s-default-planner-and-critic-and.md) |
+| 0197 | [Prepared results are stored compressed](0197-prepared-results-are-stored-compressed.md) |
