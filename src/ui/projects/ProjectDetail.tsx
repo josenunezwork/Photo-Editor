@@ -97,6 +97,7 @@ import {
   type DocumentSortOrder,
 } from './browserModel';
 import { useProjectPhotoQuery } from './useProjectPhotoQuery';
+import { loadFixes } from './projectMethodFixes';
 import { useProjectFixKinds, useProjectFixedPhotoIds, useProjectPhotoLookSnapshot } from './useProjectPhotoLookStates';
 import { ProjectPhotoFilterBar } from './ProjectPhotoFilterBar';
 import { ProjectGridViewControls } from './ProjectGridViewControls';
@@ -1553,7 +1554,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             || job.lease || (job.status !== 'succeeded' && job.status !== 'failed' && job.status !== 'cancelled')
             || !freshProject || freshProject.createdAt !== project.createdAt
             || methodsFlowRevision.current !== expectedFlow || !selection.isCurrentView()) return null;
-          const photos = decisionModel.captureReviewedDelivery(freshProject, scope, items, rows, store.load(jobId), kept, originals);
+          // The Fix ledger may add Use the Original photos and omit Leave It Out ones; unreadable reads as no fixes.
+          const savedFixes = loadFixes(freshProject);
+          const photos = decisionModel.captureReviewedDelivery(freshProject, scope, items, rows, store.load(jobId), kept, originals,
+            { jobId, fixes: savedFixes.ok ? savedFixes.fixes : [] });
           return photos ? { photos, freshProject } : null;
         };
       };
@@ -1580,7 +1584,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           }
         },
       };
-      const label = PROJECT_METHOD_GROUP_DECISION_COPY.exportScope(lookName, new Set(originals).size);
+      const label = PROJECT_METHOD_GROUP_DECISION_COPY.exportScope(lookName, captured.photos.filter(photo => 'originalDecision' in photo.disposition).length);
       exportReturnRef.current = returnToReview;
       if (!reviewSelectedExport(captured.photos.map(photo => photo.ref), lookBatchExportSettings(hasTransparency), lookName, label, guard)) {
         exportReturnRef.current = null;

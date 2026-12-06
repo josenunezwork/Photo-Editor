@@ -12,6 +12,7 @@ import { projectMethodTargetCurrent, sameProjectMethodSourceHead, projectMethodT
 import type { ProjectMethodScope, ProjectMethodSourceHead } from '@/lib/automation/project/jobs/projectMethodTypes';
 import type { AutomationJobItem } from '@/lib/automation/project/jobs/types';
 import { matchesProjectPhotoHead } from '@/lib/library/projectPhotoHead';
+import { projectMethodFixHead, type ProjectMethodFix } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import { groupDecisionRowKey, type GroupDecisionRead, type GroupDecisionRecord } from './projectMethodGroupDecisions';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { PROJECT_METHOD_REVIEW_COPY } from './projectMethodReviewCopy';
@@ -692,6 +693,60 @@ interface ReviewedDeliveryPhoto {
   readonly disposition: { readonly keptOperation: string } | { readonly originalDecision: number };
 }
 
+/** The person's Fix ledger records for one job, read as they were when the export was captured. */
+export interface ReviewedDeliveryFixes {
+  readonly jobId: string;
+  readonly fixes: readonly ProjectMethodFix[];
+}
+
+interface DeliveryChoice {
+  readonly kind: 'original' | 'omit';
+  readonly decidedAt: number;
+  readonly head: ProjectMethodSourceHead;
+  /** True when a Fix ledger record, not a group decision, made this choice. */
+  readonly fromLedger: boolean;
+}
+
+/**
+ * Ledger `original` and `left-out` records that still describe the photo: the record is for this job, its ordinal's
+ * target is this photo, the photo still has the head the fix finished on, and the run's recorded head is the
+ * target's head and still current. Anything else is ignored, as the ledger's own head rule requires.
+ */
+function currentLedgerChoices(
+  project: LibraryProject,
+  scope: ProjectMethodScope,
+  refById: ReadonlyMap<string, LibraryDocumentRef | null>,
+  { jobId, fixes }: ReviewedDeliveryFixes,
+): Map<string, DeliveryChoice> {
+  const choices = new Map<string, DeliveryChoice>();
+  for (const fix of fixes) {
+    if (fix.jobId !== jobId || (fix.kind !== 'original' && fix.kind !== 'left-out')) continue;
+    const target = scope.targets[fix.ordinal];
+    const ref = refById.get(fix.documentRefId);
+    const head = ref && projectMethodFixHead(ref);
+    if (!target || !ref || !head || target.documentRefId !== fix.documentRefId
+      || head.tileDocumentId !== fix.fixedHead.tileDocumentId || head.revisionAtAdd !== fix.fixedHead.revisionAtAdd
+      || head.versionCount !== fix.fixedHead.versionCount) continue;
+    const targetHead = projectMethodTargetHead(target);
+    if (fix.recordedHead.tileDocumentId !== targetHead.headTileDocumentId
+      || fix.recordedHead.revisionAtAdd !== targetHead.revisionAtAdd || fix.recordedHead.versionCount !== targetHead.versionCount
+      || !projectMethodTargetCurrent({ ...project, documents: [ref] }, scope, target)) continue;
+    const previous = choices.get(fix.documentRefId);
+    if (previous && previous.decidedAt >= fix.decidedAt) continue;
+    choices.set(fix.documentRefId, {
+      kind: fix.kind === 'original' ? 'original' : 'omit', decidedAt: fix.decidedAt, head: targetHead, fromLedger: true,
+    });
+  }
+  return choices;
+}
+
+/**
+ * Captures what a reviewed export delivers: kept results plus unedited originals. Originals come from the group
+ * decisions (`originalIds`) and, for photos with no newer group decision, from Fix ledger `original` records; a
+ * ledger `left-out` omits its photo. When a photo has both a group decision and a ledger record, the one with the
+ * later `decidedAt` (both are stamped from the clock when the person chose) wins; a tie keeps the group decision.
+ * Without ledger records this is exactly the group-decision delivery.
+ */
 export function captureReviewedDelivery(
   project: LibraryProject,
   scope: ProjectMethodScope,
@@ -700,6 +755,7 @@ export function captureReviewedDelivery(
   decisions: GroupDecisionRead,
   keptIds: readonly string[],
   originalIds: readonly string[],
+  ledger?: ReviewedDeliveryFixes,
 ): readonly ReviewedDeliveryPhoto[] | null {
   if (project.createdAt !== scope.projectCreatedAt || !decisions.ok) return null;
   const partition = splitNeedCheckDecisions(rows, decisions, { project, scope, terminal: true });
@@ -709,6 +765,7 @@ export function captureReviewedDelivery(
   const itemsByOrdinal = new Map(items.map(item => [item.ordinal, item]));
   if (itemsByOrdinal.size !== items.length || targetOrdinals.size !== scope.targets.length) return null;
   const photos = new Map<string, ReviewedDeliveryPhoto>();
+  const ledgerChoices = ledger?.fixes.length ? currentLedgerChoices(project, scope, refById, ledger) : new Map<string, DeliveryChoice>();
 
   for (const id of new Set(keptIds)) {
     const ordinal = targetOrdinals.get(id);
@@ -728,11 +785,30 @@ export function captureReviewedDelivery(
       disposition: { keptOperation: receipt.operationId },
     });
   }
+  /** The ledger's choice for this photo when it is newer than the group decision (if any). */
+  const ledgerWins = (id: string) => {
+    const choice = ledgerChoices.get(id);
+    const group = resolved.get(id)?.record;
+    return choice && (!group || choice.decidedAt > group.decidedAt) ? choice : undefined;
+  };
   for (const id of new Set(originalIds)) {
+    const newer = ledgerWins(id);
+    if (newer) {
+      if (newer.kind === 'original' && !photos.has(id) && refById.get(id)) {
+        photos.set(id, { ref: refById.get(id)!, head: newer.head, disposition: { originalDecision: newer.decidedAt } });
+      }
+      continue;
+    }
     const entry = resolved.get(id);
     const ref = refById.get(id);
     if (!entry || entry.record.kind === 'omit' || !ref || photos.has(id)) return null;
     photos.set(id, { ref, head: entry.record.recordedHead, disposition: { originalDecision: entry.record.decidedAt } });
+  }
+  for (const id of ledgerChoices.keys()) {
+    const choice = ledgerWins(id);
+    const ref = refById.get(id);
+    if (!choice || choice.kind !== 'original' || !ref || photos.has(id) || originalIds.includes(id)) continue;
+    photos.set(id, { ref, head: choice.head, disposition: { originalDecision: choice.decidedAt } });
   }
   return photos.size > 0 ? [...photos.values()] : null;
 }
