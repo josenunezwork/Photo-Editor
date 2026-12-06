@@ -2077,7 +2077,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         {version && previousTrials.length && trialProgress === null ? <button className={`${PRIMARY} w-fit`} disabled={proofBusy}
           onClick={() => void tryVersion(version, samples, readSource, engineSpend, trials.filter(t => !previousTrials.includes(t.refId)), [])}
           type="button">{COPY.tryOtherSamples}</button> : null}
-        <ul className="grid min-w-0 items-start gap-3 md:grid-cols-2 min-[1360px]:grid-cols-3">
+        <ul className="grid min-w-0 items-start gap-3 grid-cols-[repeat(auto-fill,minmax(min(100%,520px),1fr))]">
           {trials.map(trial => {
             let maskInspector: ProjectMethodSampleMaskInspector | undefined;
             const trialResult = trial.trial?.result;

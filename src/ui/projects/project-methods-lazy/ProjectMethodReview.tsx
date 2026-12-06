@@ -1451,7 +1451,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         </div> : null}
       </div>
       {section.state === 'changed' ? <p className="text-[11px] text-secondary" id="method-review-ready-keys">{KEYS_COPY.readyKeys}</p> : null}
-      <ul className={storefront ? 'grid items-start gap-2 grid-cols-3 md:grid-cols-4 lg:grid-cols-6' : 'grid items-start gap-3 md:grid-cols-2 lg:grid-cols-3'} onFocus={trackActiveCard}
+      <ul className={storefront ? 'grid items-start gap-2 grid-cols-3 md:grid-cols-4 lg:grid-cols-6' : 'grid items-start gap-3 grid-cols-[repeat(auto-fill,minmax(min(100%,520px),1fr))]'} onFocus={trackActiveCard}
         onKeyDown={activeInspectorOrdinal === null ? event => stepReadyCard(
           event,
           section.state === 'changed' ? holdReadyCard : undefined,
