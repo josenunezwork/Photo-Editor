@@ -31,6 +31,7 @@ export const PROJECT_DETAIL_COPY = {
   recipeNeedsPhotos: 'Add photos before applying a recipe',
   recipeIngestBusy: 'Finish adding files before applying a recipe',
   methodsNeedsPhotos: 'Add at least 3 photos to make them consistent',
+  methodsReviewOpen: (ready: number, kept: number): string => `Review open: ${ready} ready, ${kept} kept`,
   methodsIngestBusy: 'Finish adding files before making them consistent',
   colorSaveFailed: (projectName: string): string => `Could not save the color for “${projectName}”.`,
   emptyDrop: 'No files were added from this drop. Try dropping supported files directly or placing them near the top of the folder.',
