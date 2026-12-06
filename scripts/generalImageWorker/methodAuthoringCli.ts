@@ -5,7 +5,8 @@ import { createMethodAuthoringRun, installedMethodAuthoringCatalog, type MethodA
 import { createOpenAIMethodAuthor } from './methodAuthoringProvider';
 
 /** Run with vite-node --script; --admission, --out, --share-samples and --cap-micros name the reviewed grant.
- * CLI callers present the exact sample-only sharing file; whole-set folders and original paths are never accepted. */
+ * CLI callers present the exact sample-only sharing file; whole-set folders and original paths are never accepted.
+ * The default transport is OpenAI. Another recipient needs an injected transport for exactly that recipient. */
 export async function runMethodAuthoringCli(args: readonly string[], environment: { OPENAI_API_KEY?: string }, author?: MethodAuthorTransport): Promise<void> {
   const value = (flag: string) => { const at = args.indexOf(flag); if (at < 0 || !args[at + 1]) throw new Error(`Required: ${flag}`); return args[at + 1]!; };
   const allowed = new Set(['--admission', '--out', '--cap-micros', '--share-samples', '--resume']);
@@ -20,7 +21,10 @@ export async function runMethodAuthoringCli(args: readonly string[], environment
   const supplied = JSON.parse(bytes.toString('utf8')) as MethodAuthoringAdmission;
   const installed = await installedMethodAuthoringCatalog(supplied.catalog?.referenceProfile);
   const admission: MethodAuthoringAdmission = { ...supplied, catalog: { ...installed, limits: supplied.catalog?.limits ?? installed.limits } };
-  if (admission.recipient !== 'openai') throw new Error('This CLI supports only the OpenAI authoring transport. Other authoring recipients are unavailable.');
+  if (author ? author.recipient !== admission.recipient : admission.recipient !== 'openai') {
+    throw new Error(author ? 'The admission names a different recipient than the authoring transport.'
+      : 'This CLI supports only the OpenAI authoring transport. Other authoring recipients are unavailable.');
+  }
   if (Number(value('--cap-micros')) !== admission.capMicros) throw new Error('The displayed cap differs from the admission.');
   if (!author && !environment.OPENAI_API_KEY) throw new Error('Method author provider unavailable.');
   const transport = author ?? createOpenAIMethodAuthor({ key: environment.OPENAI_API_KEY! });

@@ -1,3 +1,4 @@
+import { PROJECT_METHOD_AUTHORING_RECIPIENT_NAMES, PROJECT_METHOD_AUTHORING_RECIPIENTS } from '@/lib/automation/generalImage/methodAuthoringLimits';
 import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/security/imageWorkerOrigin';
 import type { EngineConnection } from './generalImageConnection';
 import { generalImageMoney } from './generalImageMoney';
@@ -13,6 +14,12 @@ export function engineSetupCommand(folder: string | null, script: 'engine' | 'en
 }
 
 const connected = 'The image engine is ready.';
+
+/** Names every planner the engine can set up a look with, in the words the sharing sentence uses for each. */
+export function engineMethodUnavailable(): string {
+  const names = PROJECT_METHOD_AUTHORING_RECIPIENTS.map(recipient => PROJECT_METHOD_AUTHORING_RECIPIENT_NAMES[recipient]);
+  return `Setting up your look needs an image engine whose planner is ${names.slice(0, -1).join(', ')} or ${names.at(-1)}.`;
+}
 
 export const ENGINE_CONNECTION_COPY = Object.freeze({
   idle: 'Image Engine',
@@ -51,7 +58,8 @@ export const ENGINE_CONNECTION_COPY = Object.freeze({
   found: 'The image engine was found on this computer.',
   checking: 'Checking…',
   methodChecking: 'Checking whether the image engine can set up your look…',
-  methodUnavailable: 'Setting up your look with the image engine requires OpenAI.',
+  // The recipient list may live in a chunk that initializes later; read it when the sentence is shown.
+  get methodUnavailable() { return engineMethodUnavailable(); },
   useOnDevice: 'Use On-Device Steps',
   estimate: (minutes: number | null, cost: number | null) => minutes === null && cost === null ? connected : `${minutes === null ? 'Image engine connected' : `Image engine · about ${minutes <= 1 ? 'a minute' : `${minutes} minutes`}`}${cost === null ? '' : ` · about ${generalImageMoney(cost)}`}`,
   exceeds: 'This request’s estimated cost exceeds your spending limit. Change the limit in Engine Options before sending.',
