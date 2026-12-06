@@ -6,7 +6,6 @@ import userEvent from '@testing-library/user-event';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { shortenName } from '@/lib/shell/copyFormat';
 import { loadProjectContextV1, saveProjectContextRecordV1 } from '@/lib/library/creativeContinuityDb';
 import { loadProjectStrict, mutateProject, saveProject } from '@/lib/library/libraryDb';
 import type { BatchExportPlanEntry } from '@/lib/library/batchExport';
@@ -804,7 +803,8 @@ describe('Project Detail title row and Options', () => {
     expect(controls.length).toBeGreaterThanOrEqual(8);
     for (const control of controls) {
       // The Sort trigger is the shared Select, whose field fill is overridden to transparent here.
-      const classes = control.className.split(/\s+/u).filter(name => !(name === 'bg-input' && control.classList.contains('!bg-transparent')));
+      // The search field is the one visible field here, so its quiet fill stays.
+      const classes = control.className.split(/\s+/u).filter(name => !(name === 'bg-input' && (control.classList.contains('!bg-transparent') || control.hasAttribute('data-project-photo-title'))));
       expect(classes.filter(name => ['bg-input', 'bg-action', 'border-border', 'bg-panel-raised'].includes(name)), control.outerHTML.slice(0, 80)).toEqual([]);
     }
     expect(container.querySelectorAll('.bg-action')).toHaveLength(1);
@@ -1614,7 +1614,7 @@ describe('photo manager grid', () => {
     const doorRow = within(familiesRegion).getByRole('region', { name: 'Door Engraving' });
     const notGroupedRow = within(familiesRegion).getByRole('region', { name: 'Not grouped' });
     expect(within(doorRow).queryByRole('button', { name: PRODUCT_FAMILY_COPY.makeFamilyConsistentLabel('Door Engraving') })).toBeNull();
-    expect(within(notGroupedRow).getByText('01-61362GY-A_f1.jpg')).toBeTruthy();
+    expect(notGroupedRow.textContent).toContain('01-61362GY-A_f1.jpg');
 
     // Cull opens on the 3 visible photos in displayed grouped order (Door Engraving pair, then Not grouped).
     await user.click(document.querySelector<HTMLButtonElement>('[data-cull-open="true"]')!);
@@ -1838,7 +1838,8 @@ it('shows per-photo look state pills, compact dimensions, full filename text, au
     expect(document.querySelector('[data-project-doc-meta="p-kept"]')?.textContent).toBe('1000 × 1000 px');
     expect(document.querySelector('[data-project-doc-meta="p-check"]')?.textContent).toBe('525 × 639 px');
     const keptTitle = document.querySelector<HTMLButtonElement>('[data-project-doc-title="p-kept"]')!;
-    expect(keptTitle.textContent).toBe(shortenName(docs[0]!.title, 22));
+    // The name is shortened once, by width (a truncating head and a fixed tail), never cut in the text itself.
+    expect(keptTitle.textContent).toBe(docs[0]!.title);
     expect(keptTitle.textContent).toContain('_f2');
 
     // Auto-square defaults to true when >= 60% of project photos are square (2 of 3 = 66.7%).

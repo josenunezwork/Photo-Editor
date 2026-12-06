@@ -347,6 +347,12 @@ interface DetailIngestOwner {
   scanLimitReached: boolean;
 }
 
+/** A tooltip opened by focus the screen set itself (not a hover, not keyboard focus) is not wanted. */
+function backTipWanted(button: HTMLElement | null): boolean {
+  if (!button) return false;
+  try { return button.matches(':hover') || button.matches(':focus-visible'); } catch { return true; }
+}
+
 /**
  * `ProjectDetail` — the interior of the Projects hub section shown when a project
  * is selected (`hubProjectId`). Free in both editions. It renders the project
@@ -525,6 +531,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const filePickerProjectEpochRef = useRef(0);
   const filePickerIntentRef = useRef<{ projectEpoch: number; projectId: string } | null>(null);
   const detailBackRef = useRef<HTMLButtonElement>(null);
+  // The screen focuses Back itself on entry; that focus must not open its tooltip (only hover or keyboard focus does).
+  const [backTipOpen, setBackTipOpen] = useState(false);
   const [restoreTarget, setRestoreTarget] = useState<ProjectVersionRestoreTarget | null>(null);
   const [photoDetailsRefId, setPhotoDetailsRefId] = useState<string | null>(null);
   const mountedDetailsRef = useRef<string | null>(null);
@@ -2218,10 +2226,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       ) : null}
       <div className="sticky -top-4 z-20 -mx-4 -mt-4 max-h-[55%] overflow-y-auto bg-app px-4 pb-4 pt-4" data-project-sticky-top="true">
         <div className={`flex items-center gap-1.5 ${titleRow.layout === 'stacked' ? 'flex-wrap' : 'flex-nowrap'}`} ref={titleRow.row}>
-          <Tooltip content={PROJECT_DETAIL_COPY.allProjects} side="bottom">
+          <Tooltip content={PROJECT_DETAIL_COPY.allProjects} side="bottom" open={backTipOpen}
+            onOpenChange={next => setBackTipOpen(next && backTipWanted(detailBackRef.current))}>
             <button
               aria-label="Back to all projects"
-              className={`${HEADER_GHOST_ICON} -ml-1.5`}
+              className={`${HEADER_GHOST_ICON} -ml-3`}
               data-project-detail-back="true"
               onClick={() => guardExportDeparture(onBack)}
               ref={detailBackRef}
