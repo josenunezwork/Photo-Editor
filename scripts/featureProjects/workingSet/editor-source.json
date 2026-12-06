@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "b1532ab3e488f617912000f85c6be3b32f4c1e07",
-  "editorRevision": "b1532ab3e488f617912000f85c6be3b32f4c1e07",
+  "qualifiedBase": "0a216b38323faad856f4d7d5a0ad921890f47433",
+  "editorRevision": "0a216b38323faad856f4d7d5a0ad921890f47433",
   "files": [
     {
       "path": "index.html",
@@ -6766,13 +6766,13 @@
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodApplyParallel.ts",
-      "sha256": "24e13966839a1e812e7476c2b36bc08eb63cd8e6dcd29f5823940fbf7f5dbc23",
-      "bytes": 14891
+      "sha256": "efab64009f9fdebc607ec203e26174f84a826b0e39eb24a6b848aab7b5862d23",
+      "bytes": 15152
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodBatch.worker.ts",
-      "sha256": "a3d7c533ed798474020e5bcc6edbdcf9c0bb3da5fee647f20ec6d9bd0d05adb7",
-      "bytes": 10332
+      "sha256": "d588b78a2c60c43e65e08d97d115e9ebde405d7a9afb1973913ddb98d24d7d7c",
+      "bytes": 10801
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodBatchPool.ts",
@@ -6781,8 +6781,8 @@
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodBatchProtocol.ts",
-      "sha256": "34258168d43235c4e0d495407d2115abdaa038e498e60a02bb47a9eafb43cb2f",
-      "bytes": 4356
+      "sha256": "879986d09738db4fc6d9784db7b915762a5b825df609ef9bb96166fc4ff654a5",
+      "bytes": 4588
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodCandidate.ts",
@@ -6791,8 +6791,8 @@
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodCandidateCodec.ts",
-      "sha256": "8f9bdea773f6de47a1445e1203251fb5e034bbfffb1ec6581295e590c99b8eee",
-      "bytes": 10754
+      "sha256": "fafee8838d03160883c85ee287f7737a7c2899930b56ee6dc46868c4d4f3b0d2",
+      "bytes": 14244
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodCopy.ts",
@@ -6861,8 +6861,8 @@
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodStorage.ts",
-      "sha256": "494ccbc7e9cb2737a62a0fc1159ef913f83831c88ae06208bb7c6273a28ffcf3",
-      "bytes": 48664
+      "sha256": "5aa49c95439baff210dd2c54cc1eb9a4974680706f725be137c40dbdb35a81bd",
+      "bytes": 49274
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodStorageReclaim.ts",

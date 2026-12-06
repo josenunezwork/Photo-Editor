@@ -190,7 +190,7 @@
     {
       "file": "src/lib/automation/project/jobs/projectMethodApplyParallel.ts",
       "row": "b1dda478ca25c042f24287625006ca69e3555a7b1c7630cf06b44c9813a5981a",
-      "accepted": "24e13966839a1e812e7476c2b36bc08eb63cd8e6dcd29f5823940fbf7f5dbc23"
+      "accepted": "efab64009f9fdebc607ec203e26174f84a826b0e39eb24a6b848aab7b5862d23"
     },
     {
       "file": "src/lib/automation/project/jobs/projectMethodBatchPool.ts",
@@ -200,12 +200,12 @@
     {
       "file": "src/lib/automation/project/jobs/projectMethodBatchProtocol.ts",
       "row": "34258168d43235c4e0d495407d2115abdaa038e498e60a02bb47a9eafb43cb2f",
-      "accepted": "34258168d43235c4e0d495407d2115abdaa038e498e60a02bb47a9eafb43cb2f"
+      "accepted": "879986d09738db4fc6d9784db7b915762a5b825df609ef9bb96166fc4ff654a5"
     },
     {
       "file": "src/lib/automation/project/jobs/projectMethodBatch.worker.ts",
       "row": "a3d7c533ed798474020e5bcc6edbdcf9c0bb3da5fee647f20ec6d9bd0d05adb7",
-      "accepted": "a3d7c533ed798474020e5bcc6edbdcf9c0bb3da5fee647f20ec6d9bd0d05adb7"
+      "accepted": "d588b78a2c60c43e65e08d97d115e9ebde405d7a9afb1973913ddb98d24d7d7c"
     },
     {
       "file": "src/lib/automation/project/jobs/projectMethodCandidate.ts",
@@ -265,7 +265,7 @@
     {
       "file": "src/lib/automation/project/jobs/projectMethodStorage.ts",
       "row": "4a7f220ebe8a9716b3db294843aa2883198dc042cb14bcf5618037d352d9bb9d",
-      "accepted": "494ccbc7e9cb2737a62a0fc1159ef913f83831c88ae06208bb7c6273a28ffcf3"
+      "accepted": "5aa49c95439baff210dd2c54cc1eb9a4974680706f725be137c40dbdb35a81bd"
     },
     {
       "file": "src/lib/automation/project/jobs/projectMethodTypes.ts",
