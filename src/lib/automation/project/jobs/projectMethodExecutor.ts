@@ -52,8 +52,9 @@ function holdBytes(value: number | null): number | null {
 }
 
 /** Puts the reason for a storage pause on the job record. A refusal means the pause it described is over. */
-async function recordStorageHold(database: AutomationJobsDatabase, jobId: string, hold: ProjectMethodStorageHold): Promise<void> {
-  await database.recordProjectMethodHold(jobId, { kind: hold.kind, ordinal: hold.ordinal,
+async function recordStorageHold(database: AutomationJobsDatabase, jobId: string, fence: AutomationJobFence,
+  hold: ProjectMethodStorageHold): Promise<void> {
+  await database.recordProjectMethodHold(jobId, fence, { kind: hold.kind, ordinal: hold.ordinal,
     heldByOtherJobs: holdBytes(hold.heldByOtherJobs), neededBytes: holdBytes(hold.neededBytes) }).catch(() => undefined);
 }
 
@@ -80,7 +81,7 @@ async function holdSerialRunForStorage(database: AutomationJobsDatabase, jobId: 
     requireWrite(await database.finalizeProjectBatchCancellation(jobId, fence, COPY.cancelled));
     return;
   }
-  await recordStorageHold(database, jobId, hold);
+  await recordStorageHold(database, jobId, fence, hold);
 }
 
 function rememberLearnedMarkSet(key: string, value: BrandMarkSet | null): void {
@@ -486,7 +487,7 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
       const { applyProjectMethodItems } = await import('./projectMethodApplyParallel');
       const outcome = await applyProjectMethodItems({ parsed, job: fresh, fence, database, readProject: getProject, browserWorker,
         capabilitySessions, effectiveMarkSet, photoSetDigest, markCheckError, guard, workerSignal: progress?.signal, onProgress: progress?.onProgress });
-      if (outcome.hold) await recordStorageHold(database, job.id, outcome.hold);
+      if (outcome.hold) await recordStorageHold(database, job.id, fence, outcome.hold);
       if (outcome.stopped) return;
       markCheckError = outcome.markCheckError;
     } else {

@@ -1,6 +1,6 @@
 {
   "file": "src/lib/automation/project/jobs/projectMethodExecutor.ts",
   "qualified": "96b99e9da39333da3c22e77255d4ac31da861519f4cbd565efc160ec76ad7382",
-  "equivalent": "819de2a0230b1395a3a40440be7915760aab33376cd539ab638b3f8064b1d218",
+  "equivalent": "670ee518bd9311366b862c1bde937a2b47f9041185acc8c247fe78c75ce21f71",
   "reason": "A photo refused at the prepared-results storage limit pauses the no-Worker run when other runs' results could make room, as the worker path does, and the pause reason is noted on the job record; otherwise it is skipped with a storageLimit reason. Output bytes and hold decisions under the limit are unchanged."
 }

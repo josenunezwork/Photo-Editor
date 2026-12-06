@@ -2111,26 +2111,43 @@ describe('the storage hold on a Look job record', () => {
     if (claim.status !== 'claimed') throw new Error('expected claim');
     await s.database.requestControl('method-job', 'pause', 'prepared-results-storage');
     expect(await s.database.transition('method-job', claim.fence, { status: 'paused' })).toMatchObject({ status: 'updated' });
-    return s;
+    return { s, fence: claim.fence };
   }
 
   it('records a hold only on the pause it describes', async () => {
     const s = await methodJobTestSetup(() => 5_000);
     // Queued, then running: no pause to describe.
-    expect(await s.database.recordProjectMethodHold('method-job', hold)).toEqual({ status: 'invalid-transition' });
+    expect(await s.database.recordProjectMethodHold('method-job', { ownerId: 'tab', fencingEpoch: 1 }, hold)).toEqual({ status: 'invalid-transition' });
     const claim = await s.database.claim('method-job', 'tab', 100_000);
     if (claim.status !== 'claimed') throw new Error('expected claim');
-    expect(await s.database.recordProjectMethodHold('method-job', hold)).toEqual({ status: 'invalid-transition' });
+    expect(await s.database.recordProjectMethodHold('method-job', claim.fence, hold)).toEqual({ status: 'invalid-transition' });
     expect('methodHold' in (await s.database.load('method-job')).job!).toBe(false);
     await s.database.requestControl('method-job', 'pause', 'prepared-results-storage');
     expect(await s.database.transition('method-job', claim.fence, { status: 'paused' })).toMatchObject({ status: 'updated' });
     // Paused, but the run is waiting at another photo.
-    expect(await s.database.recordProjectMethodHold('method-job', { ...hold, ordinal: 1 })).toEqual({ status: 'invalid-transition' });
-    expect(await s.database.recordProjectMethodHold('missing', hold)).toEqual({ status: 'missing' });
+    expect(await s.database.recordProjectMethodHold('method-job', claim.fence, { ...hold, ordinal: 1 })).toEqual({ status: 'invalid-transition' });
+    expect(await s.database.recordProjectMethodHold('missing', claim.fence, hold)).toEqual({ status: 'missing' });
 
-    const recorded = await s.database.recordProjectMethodHold('method-job', hold);
+    // Paused at that photo, but by another attempt or another owner.
+    expect(await s.database.recordProjectMethodHold('method-job', { ...claim.fence, fencingEpoch: claim.fence.fencingEpoch - 1 }, hold)).toEqual({ status: 'invalid-transition' });
+    expect(await s.database.recordProjectMethodHold('method-job', { ...claim.fence, ownerId: 'other-tab' }, hold)).toEqual({ status: 'invalid-transition' });
+
+    const recorded = await s.database.recordProjectMethodHold('method-job', claim.fence, hold);
     expect(recorded).toMatchObject({ status: 'updated', job: { status: 'paused', methodHold: { ...hold, at: 5_000 } } });
     expect((await s.database.load('method-job')).job!.methodHold).toEqual({ ...hold, at: 5_000 });
+  });
+
+  it('never relabels a pause the person made after resuming a storage pause', async () => {
+    const { s, fence } = await pausedAtZero();
+    expect(await s.database.requestControl('method-job', 'resume', 'person')).toMatchObject({ status: 'updated' });
+    const again = await s.database.claim('method-job', 'tab', 100_000);
+    if (again.status !== 'claimed') throw new Error('expected claim');
+    expect(again.fence.fencingEpoch).toBeGreaterThan(fence.fencingEpoch);
+    await s.database.requestControl('method-job', 'pause', 'person');
+    expect(await s.database.transition('method-job', again.fence, { status: 'paused' })).toMatchObject({ status: 'updated' });
+    // The first attempt's note arrives late: same photo, paused again, but not the pause it describes.
+    expect(await s.database.recordProjectMethodHold('method-job', fence, hold)).toEqual({ status: 'invalid-transition' });
+    expect('methodHold' in (await rawJob(s))).toBe(false);
   });
 
   it('refuses a hold on a job that is not a Look run', async () => {
@@ -2139,13 +2156,13 @@ describe('the storage hold on a Look job record', () => {
     await database.submit({ id: 'other', dedupeKey: 'other', plan: plan() });
     await database.requestControl('other', 'pause', 'person');
     expect((await database.load('other')).job?.status).toBe('paused');
-    expect(await database.recordProjectMethodHold('other', hold)).toEqual({ status: 'invalid-transition' });
+    expect(await database.recordProjectMethodHold('other', { ownerId: 'tab', fencingEpoch: 0 }, hold)).toEqual({ status: 'invalid-transition' });
   });
 
   it('drops the hold on Resume and on Cancel', async () => {
     for (const action of ['resume', 'cancel'] as const) {
-      const s = await pausedAtZero();
-      expect(await s.database.recordProjectMethodHold('method-job', hold)).toMatchObject({ status: 'updated' });
+      const { s, fence } = await pausedAtZero();
+      expect(await s.database.recordProjectMethodHold('method-job', fence, hold)).toMatchObject({ status: 'updated' });
       const moved = await s.database.requestControl('method-job', action, 'person');
       expect(moved).toMatchObject({ status: 'updated', job: { status: action === 'resume' ? 'queued' : 'cancelled' } });
       expect('methodHold' in (await rawJob(s))).toBe(false);
@@ -2154,7 +2171,7 @@ describe('the storage hold on a Look job record', () => {
   });
 
   it('reads a record written without a hold byte for byte, and rejects a malformed or misplaced hold', async () => {
-    const s = await pausedAtZero();
+    const { s } = await pausedAtZero();
     const stored = await rawJob(s);
     expect('methodHold' in stored).toBe(false);
     expect(JSON.stringify(decodeAutomationJobRecord(stored))).toBe(JSON.stringify(stored));

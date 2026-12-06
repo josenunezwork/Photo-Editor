@@ -1634,11 +1634,14 @@ export class AutomationJobsDatabase {
   }
 
   /**
-   * Notes why a Look run paused itself. Unfenced, because the pause has already released the lease; it applies
-   * only to the pause it describes: still paused, nothing requested, and still waiting at that photo.
+   * Notes why a Look run paused itself. The pause has already released the lease, so the fence is not checked
+   * as a live lease: it names the attempt that paused. The note applies only to that attempt's pause: still
+   * paused, nothing requested, still waiting at that photo, and not claimed again since. A pause the person
+   * makes after a Resume is a later attempt and is never relabelled.
    */
   async recordProjectMethodHold(
     jobId: string,
+    fence: AutomationJobFence,
     hold: Readonly<Omit<AutomationJobMethodHold, 'at'>>,
   ): Promise<AutomationJobMutationResult> {
     return this.transact(AUTOMATION_JOBS_STORE, 'readwrite', async ({ store }) => {
@@ -1647,8 +1650,11 @@ export class AutomationJobsDatabase {
       if (raw === undefined) return { status: 'missing' };
       const record = decodeAutomationJobRecord(raw);
       if (!record) return { status: 'corrupt' };
+      const lastAttempt = record.attempts[record.attempts.length - 1];
       if (record.plan.kind !== PROJECT_METHOD_JOB_KIND || record.status !== 'paused' || record.control.kind !== 'none'
-        || record.batchSummary?.nextOrdinal !== hold.ordinal || record.batchSummary.resumeSafety !== 'safe') {
+        || record.batchSummary?.nextOrdinal !== hold.ordinal || record.batchSummary.resumeSafety !== 'safe'
+        || record.fencingEpoch !== fence.fencingEpoch || lastAttempt?.fencingEpoch !== fence.fencingEpoch
+        || lastAttempt.ownerId !== fence.ownerId) {
         return { status: 'invalid-transition' };
       }
       const now = this.now;
