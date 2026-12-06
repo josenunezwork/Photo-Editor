@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { RgbaView, type RgbaPixels } from './RgbaView';
-import { clampInspectorPan, type InspectorPoint, type InspectorTransform } from './projectMethodInspectorPixels';
+import { clampInspectorPan, initialInspectorPan, type InspectorPoint, type InspectorTransform } from './projectMethodInspectorPixels';
 import { PROJECT_METHOD_INSPECTOR_COPY as COPY } from './projectMethodInspectorCopy';
 import { TOGGLE } from './projectMethodsStyles';
 
@@ -20,16 +20,19 @@ export interface InspectorViewportCandidate {
  * Presentation only: Fit/100%, pan and the aligned Before/After plane for pixels a wrapper already holds.
  * It never loads, copies or resamples the buffers; 100% shows one result pixel per CSS pixel.
  */
-export function ProjectMethodInspectorViewport({ candidate, mode, side, onMode, onSide }: {
+export function ProjectMethodInspectorViewport({ candidate, mode, side, onMode, onSide, centerOnProduct = false }: {
   readonly candidate: InspectorViewportCandidate;
   readonly mode: InspectorMode;
   readonly side: InspectorSide;
   readonly onMode: (mode: InspectorMode) => void;
   readonly onSide: (side: InspectorSide) => void;
+  readonly centerOnProduct?: boolean;
 }) {
   // The mode this photo's pan was last computed for. A new photo starts in the inspector's current mode.
   const [shownMode, setShownMode] = useState(mode);
-  const [pan, setPan] = useState<InspectorPoint>({ x: 0, y: 0 });
+  const [panState, setPanState] = useState<{ readonly candidate: InspectorViewportCandidate; readonly pan: InspectorPoint | null }>(
+    () => ({ candidate, pan: centerOnProduct ? null : { x: 0, y: 0 } }),
+  );
   const [size, setSize] = useState({ width: 0, height: 0 });
   const viewport = useRef<HTMLDivElement>(null);
   const drag = useRef<{ pointer: number; x: number; y: number; pan: InspectorPoint } | null>(null);
@@ -42,18 +45,28 @@ export function ProjectMethodInspectorViewport({ candidate, mode, side, onMode, 
     observer.observe(element);
     return () => observer.disconnect();
   }, [candidate]);
+  let pan = panState.candidate === candidate ? panState.pan : centerOnProduct ? null : { x: 0, y: 0 };
+  if (panState.candidate !== candidate) {
+    setPanState({ candidate, pan });
+  }
   if (shownMode !== mode) {
-    // The mode changed by button or by F: keep the point at the centre of the view where it is.
     setShownMode(mode);
-    if (size.width && size.height) {
+    if (centerOnProduct && mode === 'actual') {
+      // Leaving Fit recentres on the product so 100% lands on the subject rather than margin.
+      pan = null;
+      setPanState({ candidate, pan: null });
+    } else if (size.width && size.height) {
+      // The mode changed by button or by F: keep the point at the centre of the view where it is.
       const fit = Math.min(1, size.width / candidate.width, size.height / candidate.height);
       const from = shownMode === 'actual' ? 1 : fit, to = mode === 'actual' ? 1 : fit;
-      const at = clampInspectorPan(pan, candidate, size, from);
-      setPan({ x: size.width / 2 - (size.width / 2 - at.x) / from * to, y: size.height / 2 - (size.height / 2 - at.y) / from * to });
+      const at = pan === null ? initialInspectorPan(candidate, size, from) : clampInspectorPan(pan, candidate, size, from);
+      const nextPan = { x: size.width / 2 - (size.width / 2 - at.x) / from * to, y: size.height / 2 - (size.height / 2 - at.y) / from * to };
+      pan = nextPan;
+      setPanState({ candidate, pan: nextPan });
     }
   }
   const zoom = mode === 'actual' || !size.width || !size.height ? 1 : Math.min(1, size.width / candidate.width, size.height / candidate.height);
-  const position = clampInspectorPan(pan, candidate, size, zoom);
+  const position = pan === null ? initialInspectorPan(candidate, size, zoom) : clampInspectorPan(pan, candidate, size, zoom);
   const transform = candidate.transform;
   return <>
     <div className="flex flex-wrap gap-2">
@@ -68,7 +81,7 @@ export function ProjectMethodInspectorViewport({ candidate, mode, side, onMode, 
         const delta = { ArrowLeft: [step, 0], ArrowRight: [-step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] }[event.key];
         if (!delta) return;
         event.preventDefault(); event.stopPropagation();
-        setPan(clampInspectorPan({ x: position.x + delta[0]!, y: position.y + delta[1]! }, candidate, size, zoom));
+        setPanState({ candidate, pan: clampInspectorPan({ x: position.x + delta[0]!, y: position.y + delta[1]! }, candidate, size, zoom) });
       }}
       onPointerDown={event => {
         if (event.button !== 0) return;
@@ -78,7 +91,7 @@ export function ProjectMethodInspectorViewport({ candidate, mode, side, onMode, 
       onPointerMove={event => {
         const start = drag.current;
         if (!start || start.pointer !== event.pointerId) return;
-        setPan(clampInspectorPan({ x: start.pan.x + event.clientX - start.x, y: start.pan.y + event.clientY - start.y }, candidate, size, zoom));
+        setPanState({ candidate, pan: clampInspectorPan({ x: start.pan.x + event.clientX - start.x, y: start.pan.y + event.clientY - start.y }, candidate, size, zoom) });
       }}
       onLostPointerCapture={() => { drag.current = null; }} onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }}>
       <div data-inspector-plane style={{ width: candidate.width, height: candidate.height, transformOrigin: '0 0',

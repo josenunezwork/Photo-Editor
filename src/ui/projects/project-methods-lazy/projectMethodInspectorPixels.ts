@@ -3,6 +3,10 @@ import type { RgbaCrop, RgbaPixels } from './RgbaView';
 export interface InspectorPoint { readonly x: number; readonly y: number }
 export interface InspectorSize { readonly width: number; readonly height: number }
 export interface InspectorTransform { readonly scale: number; readonly translateX: number; readonly translateY: number }
+export interface InspectorPanCandidate extends InspectorSize {
+  readonly source?: InspectorSize | null;
+  readonly transform?: InspectorTransform | null;
+}
 const validSize = (size: InspectorSize) => Number.isFinite(size.width) && Number.isFinite(size.height) && size.width > 0 && size.height > 0;
 
 export function outputToSourcePoint(point: InspectorPoint, transform: InspectorTransform): InspectorPoint | null {
@@ -54,6 +58,32 @@ export function sampleBeforeWindow(source: RgbaPixels, window: RgbaCrop, display
 export function clampInspectorPan(pan: InspectorPoint, output: InspectorSize, viewport: InspectorSize, zoom: number): InspectorPoint {
   const axis = (p: number, d: number, v: number) => d * zoom <= v ? (v - d * zoom) / 2 : Math.min(0, Math.max(v - d * zoom, p));
   return { x: axis(pan.x, output.width, viewport.width), y: axis(pan.y, output.height, viewport.height) };
+}
+
+/** Centres the viewport on the transformed source box clipped to the output, falling back to the output centre. */
+export function initialInspectorPan(candidate: InspectorPanCandidate, viewport: InspectorSize, zoom: number): InspectorPoint {
+  if (!validSize(candidate) || !validSize(viewport) || !Number.isFinite(zoom) || zoom <= 0) return { x: 0, y: 0 };
+  let centerX = candidate.width / 2;
+  let centerY = candidate.height / 2;
+  const { source, transform } = candidate;
+  if (source && validSize(source) && transform
+    && [transform.scale, transform.translateX, transform.translateY].every(Number.isFinite)
+    && transform.scale > 0) {
+    const left = Math.max(0, Math.min(candidate.width, transform.translateX));
+    const right = Math.max(0, Math.min(candidate.width, transform.translateX + source.width * transform.scale));
+    const top = Math.max(0, Math.min(candidate.height, transform.translateY));
+    const bottom = Math.max(0, Math.min(candidate.height, transform.translateY + source.height * transform.scale));
+    if (right > left && bottom > top) {
+      centerX = (left + right) / 2;
+      centerY = (top + bottom) / 2;
+    }
+  }
+  return clampInspectorPan(
+    { x: viewport.width / 2 - centerX * zoom, y: viewport.height / 2 - centerY * zoom },
+    candidate,
+    viewport,
+    zoom,
+  );
 }
 
 export function visibleOutputWindow(pan: InspectorPoint, output: InspectorSize, viewport: InspectorSize, zoom: number): RgbaCrop {
