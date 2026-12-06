@@ -1,6 +1,6 @@
 {
   "file": "src/lib/automation/project/jobs/database.ts",
   "qualified": "5b3b1d59bae4409d38f90cf111d5af47d535b993f09542bb8816d5504d2df4cf",
-  "equivalent": "0c561c0c45804ea87ad7fcea5fdf2a4a7ac8d22bb3a5ba335e46a5214bf98ddc",
-  "reason": "recoverStaleRunning gains an optional exclusiveOwnerId for the execution-lock holder, and a storage pause is noted on the job record (recordProjectMethodHold, releaseItem; Resume and Cancel drop the note); job bookkeeping only, no saved-Look pixel path reads it"
+  "equivalent": "ac5ebf3a94d36567fea3641cb5c56d44bd17625e5a37feccf239f50b2932653b",
+  "reason": "recoverStaleRunning gains an optional exclusiveOwnerId for the execution-lock holder, and a storage pause is noted on the job record (recordProjectMethodHold, releaseItem; Resume and Cancel drop the note); job bookkeeping only, no saved-Look pixel path reads it; recovery can report the control it cleared, an orphaned run resumes only as the exact record recovery wrote, and an info note can be left on an interrupted run (pn2-auto-resume)"
 }

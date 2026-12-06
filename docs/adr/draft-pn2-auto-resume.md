@@ -25,18 +25,18 @@ run itself (actor `automatic-recovery`) only if all hold:
 6. the host says every remaining photo exists and is readable with `queryPermission` alone; a permission prompt
    is never shown without a click.
 
-Otherwise the run stays interrupted for a person and the refusal (`uncertain-ledger`, `attempt-limit`,
-`no-progress`, `sources-need-access`, `control-pending`) is kept by the coordinator. A resumed run records the info
-event "Continued after the tab closed." once this tab claims it. Expired-lease recovery without the lock is
-unchanged.
+Otherwise the run stays interrupted for a person, with an info event `Not continued after the tab closed: <code>`
+(`uncertain-ledger`, `attempt-limit`, `no-progress`, `sources-need-access`, `control-pending`; read back with
+`autoResumeRefusalFromMessage`). A resumed run records "Continued after the tab closed." once this tab claims it.
+Expired-lease recovery without the lock is unchanged.
+
+The control a run carried is read inside its recovery transaction (`recoverStaleRunningReporting`), and the resume
+happens only while the run is the exact record recovery wrote (`resumeOrphanedRun`), so a Stop pressed just before
+or just after recovery is kept.
 
 ## Consequences
 
 - Work continues without a click only for a local Look run the person started; a Look job has no provider,
   export or publication port, so no paid call is reachable.
-- The refusal is held in memory: the job database has no way to append an event to an unleased record. A durable
-  refusal event needs a database API (owner of `database.ts`).
-- A Stop pressed on the interrupted run after recovery is honoured: the coordinator re-reads the record and
-  resumes only if it is unchanged. A Stop that lands in the moment between the coordinator reading the running
-  record and the recovery transaction is still erased by recovery; closing it needs recovery to report the
-  control it cleared (a small `database.ts` addition, pending that file's owner).
+- The job database gains three small methods (`recoverStaleRunningReporting`, `resumeOrphanedRun`,
+  `appendInterruptedRunNote`); no stored format changes.

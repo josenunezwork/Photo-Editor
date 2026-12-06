@@ -20,6 +20,7 @@ import { buildProjectLookRolloutSubmissionV1 } from './projectLookRolloutPlan';
 import { createProjectLookExecutableRecipeV1 } from '@/lib/automation/recipe/libraryVersionOutput';
 import {
   AutomationJobCoordinator,
+  autoResumeRefusalFromMessage,
   projectBatchCancellationReportSummary,
   projectBatchPartialReportSummary,
   projectBatchReportSummary,
@@ -2981,10 +2982,10 @@ describe('pn2-auto-resume — a Look run whose tab closed continues in the next 
   it('resumes a safe orphan, claims it for this tab and records why, with no person action', async () => {
     const s = await orphanedLookRun();
     await closeTab(s.database);
-    const control = vi.spyOn(s.database, 'requestControl');
+    const control = vi.spyOn(s.database, 'resumeOrphanedRun');
     const claim = vi.spyOn(s.database, 'claim');
     expect(await s.next.runNext(AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE)).toMatchObject({ status: 'ran', jobId: 'method-job' });
-    expect(control).toHaveBeenCalledWith('method-job', 'resume', 'automatic-recovery');
+    expect(control).toHaveBeenCalledWith('method-job', expect.any(Number), 'automatic-recovery');
     expect(claim).toHaveBeenCalledWith('method-job', 'next-tab', expect.any(Number));
     expect((await s.database.load('method-job')).job?.status).toBe('succeeded');
     const events = await s.database.listEvents('method-job');
@@ -3000,6 +3001,9 @@ describe('pn2-auto-resume — a Look run whose tab closed continues in the next 
     expect((await s.database.load('method-job')).job?.status).toBe('interrupted');
     expect(s.next.autoResumeRefusal('method-job')).toBe('uncertain-ledger');
     expect(s.canAutoResume).not.toHaveBeenCalled();
+    const notes = (await s.database.listEvents('method-job')).events
+      .flatMap(event => event.payload.type === 'info' ? [autoResumeRefusalFromMessage(event.payload.message)] : []);
+    expect(notes).toEqual(['uncertain-ledger']);
   });
 
   it('honours a Stop asked for before the tab closed', async () => {
@@ -3015,7 +3019,7 @@ describe('pn2-auto-resume — a Look run whose tab closed continues in the next 
     const s = await orphanedLookRun();
     await closeTab(s.database);
     expect(await s.database.requestControl('method-job', 'cancel', 'person')).toMatchObject({ status: 'updated' });
-    const control = vi.spyOn(s.database, 'requestControl');
+    const control = vi.spyOn(s.database, 'resumeOrphanedRun');
     expect(await s.next.runNext(AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE)).toEqual({ status: 'idle' });
     expect((await s.database.load('method-job')).job?.status).toBe('cancelled');
     expect(control).not.toHaveBeenCalled();
@@ -3082,6 +3086,35 @@ describe('pn2-auto-resume — a Look run whose tab closed continues in the next 
     expect(s.next.autoResumeRefusal('method-job')).toBe('control-pending');
   });
 
+  it('honours a Stop that lands just before the recovery transaction', async () => {
+    const s = await orphanedLookRun();
+    await closeTab(s.database);
+    const recover = s.database.recoverStaleRunningReporting.bind(s.database);
+    vi.spyOn(s.database, 'recoverStaleRunningReporting').mockImplementation(async (options) => {
+      // Another live tab's Stop on the still-running record; pause needs no execution lock.
+      expect(await s.database.requestControl('method-job', 'pause', 'person')).toMatchObject({ status: 'updated' });
+      return recover(options);
+    });
+    expect(await s.next.runNext(AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE)).toEqual({ status: 'idle' });
+    expect((await s.database.load('method-job')).job?.status).toBe('interrupted');
+    expect(s.next.autoResumeRefusal('method-job')).toBe('control-pending');
+  });
+
+  it('resumes or notes an unleased run only while it is the exact record recovery wrote', async () => {
+    const s = await orphanedLookRun();
+    await closeTab(s.database);
+    await expect(s.database.appendInterruptedRunNote('method-job', 0, 'note')).rejects.toThrow();
+    const { runs } = await s.database.recoverStaleRunningReporting({ exclusiveOwnerId: 'next-tab' });
+    expect(runs).toEqual([expect.objectContaining({ jobId: 'method-job', ownerId: 'closed-tab', controlBeforeRecovery: 'none', status: 'interrupted' })]);
+    const written = runs[0]!.updatedAt;
+    expect(await s.database.resumeOrphanedRun('method-job', written - 1, 'automatic-recovery')).toEqual({ status: 'invalid-transition' });
+    await s.database.appendInterruptedRunNote('method-job', written, 'note');
+    // The note itself changes the record, so the resume it would race is refused.
+    expect(await s.database.resumeOrphanedRun('method-job', written, 'automatic-recovery')).toEqual({ status: 'invalid-transition' });
+    const current = (await s.database.load('method-job')).job!;
+    expect(await s.database.resumeOrphanedRun('method-job', current.updatedAt, 'automatic-recovery')).toMatchObject({ status: 'updated', job: { status: 'queued' } });
+  });
+
   it('keeps today\'s rule in the same tab: an expired lease without the execution lock is not resumed', async () => {
     let clock = 1_000;
     const { methodJobTestSetup } = await import('./projectMethodTestFixtures');
@@ -3102,7 +3135,7 @@ describe('pn2-auto-resume — a Look run whose tab closed continues in the next 
     const orphan = (await database.list()).jobs[0]!;
     expect(await database.claim(orphan.id, 'closed-tab', 12_000)).toMatchObject({ status: 'claimed' });
     const canAutoResume = vi.fn(async () => true);
-    const control = vi.spyOn(database, 'requestControl');
+    const control = vi.spyOn(database, 'resumeOrphanedRun');
     const coordinator = new AutomationJobCoordinator({ database, ownerId: 'next-tab', now: () => 1_000, getRuntime: () => runtime([]),
       getProject: async () => project('batch-project'), projectMethod: { readSource: vi.fn() }, canAutoResume });
     expect(await coordinator.runNext(AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE)).toEqual({ status: 'idle' });

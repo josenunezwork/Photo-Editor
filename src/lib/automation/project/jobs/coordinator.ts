@@ -15,6 +15,7 @@ import {
 import {
   AutomationJobsDatabase,
   type AutomationJobMutationResult,
+  type AutomationJobRecoveredRun,
 } from './database';
 import {
   executeProjectBatchPlan,
@@ -100,6 +101,20 @@ export type AutoResumeRefusal = 'uncertain-ledger' | 'attempt-limit' | 'no-progr
 
 export const AUTO_RESUME_ACTOR = 'automatic-recovery';
 export const AUTO_RESUME_CONTINUED_MESSAGE = 'Continued after the tab closed.';
+const AUTO_RESUME_REFUSALS: readonly AutoResumeRefusal[] = ['uncertain-ledger', 'attempt-limit', 'no-progress', 'sources-need-access', 'control-pending'];
+const AUTO_RESUME_REFUSAL_PREFIX = 'Not continued after the tab closed: ';
+
+/** The info event left on a run that stays Stopped; the refusal code ends it so a screen can read it back. */
+export function autoResumeRefusalMessage(refusal: AutoResumeRefusal): string {
+  return `${AUTO_RESUME_REFUSAL_PREFIX}${refusal}`;
+}
+
+/** The refusal recorded by `autoResumeRefusalMessage`, or `null` for any other event text. */
+export function autoResumeRefusalFromMessage(message: string): AutoResumeRefusal | null {
+  if (!message.startsWith(AUTO_RESUME_REFUSAL_PREFIX)) return null;
+  const code = message.slice(AUTO_RESUME_REFUSAL_PREFIX.length);
+  return AUTO_RESUME_REFUSALS.find((refusal) => refusal === code) ?? null;
+}
 /** A crash loop stops here: at most this many automatic resumes in a row that settle no photo. */
 const MAX_AUTO_RESUMES_WITHOUT_PROGRESS = 2;
 
@@ -357,10 +372,15 @@ export class AutomationJobCoordinator {
     if (this.running) return { status: 'blocked' };
     this.running = true;
     try {
-      let foreignLookRuns = null as Map<string, AutomationJobRecord['control']['kind']> | null;
+      let orphanedLookRuns = null as AutomationJobRecoveredRun[] | null;
       if (exclusive === AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE) {
-        foreignLookRuns = await this.noteForeignLookRuns();
-        await this.options.database.recoverStaleRunning({ exclusiveOwnerId: this.options.ownerId });
+        const exclusiveOwnerId = this.options.ownerId;
+        if (this.options.canAutoResume && this.options.projectMethod) {
+          // The control each run carried is read inside its recovery
+          // transaction, so a Stop that lands just before recovery is kept.
+          orphanedLookRuns = (await this.options.database.recoverStaleRunningReporting({ exclusiveOwnerId })).runs
+            .filter((run) => run.kind === PROJECT_METHOD_JOB_KIND && run.ownerId !== exclusiveOwnerId && run.status === 'interrupted');
+        } else await this.options.database.recoverStaleRunning({ exclusiveOwnerId });
       } else await this.options.database.recoverStaleRunning();
       // The provider holds automationExecutionGate.runExclusive around the
       // entire runNext call. Keep cleanup in that same lock window: otherwise
@@ -381,8 +401,8 @@ export class AutomationJobCoordinator {
       // pn2-auto-resume): a Look run this call just took over from a closed
       // tab, at a safe ledger boundary, is resumed here before candidates are
       // chosen, so the same claim path below picks it up.
-      const jobs = foreignLookRuns && foreignLookRuns.size > 0
-        ? await this.autoResumeOrphans(foreignLookRuns, listing.jobs)
+      const jobs = orphanedLookRuns && orphanedLookRuns.length > 0
+        ? await this.autoResumeOrphans(orphanedLookRuns, listing.jobs)
         : listing.jobs;
       const queuedProjectJobs = jobs
         .filter(
@@ -446,54 +466,36 @@ export class AutomationJobCoordinator {
     return this.autoResumeRefusals.get(jobId) ?? null;
   }
 
-  /** Look runs leased to another owner, with the control each carried before recovery cleared it. */
-  private async noteForeignLookRuns(): Promise<Map<string, AutomationJobRecord['control']['kind']> | null> {
-    if (!this.options.canAutoResume || !this.options.projectMethod) return null;
-    const noted = new Map<string, AutomationJobRecord['control']['kind']>();
-    for (const job of (await this.options.database.list()).jobs) {
-      if (job.status === 'running' && job.plan.kind === PROJECT_METHOD_JOB_KIND && job.lease.ownerId !== this.options.ownerId)
-        noted.set(job.id, job.control.kind);
-    }
-    return noted;
-  }
-
   /**
    * Continues the Look runs whose tab died, only where a person's Resume would
    * be safe and no photo needs a permission prompt. Every other orphan stays
    * interrupted for a person, with the refusal kept for the screen.
    */
   private async autoResumeOrphans(
-    noted: ReadonlyMap<string, AutomationJobRecord['control']['kind']>,
+    orphans: readonly AutomationJobRecoveredRun[],
     jobs: readonly AutomationJobRecord[],
   ): Promise<AutomationJobRecord[]> {
     const next = [...jobs];
-    for (let index = 0; index < next.length; index += 1) {
-      const job = next[index]!;
-      const controlAtDeath = noted.get(job.id);
-      if (controlAtDeath === undefined || job.status !== 'interrupted' || job.plan.kind !== PROJECT_METHOD_JOB_KIND) continue;
-      const refusal = await this.autoResumeRefusalFor(job, controlAtDeath);
+    for (const orphan of orphans) {
+      const index = next.findIndex((job) => job.id === orphan.jobId);
+      const job = next[index];
+      if (!job || job.plan.kind !== PROJECT_METHOD_JOB_KIND) continue;
+      // Anything since recovery (a Stop pressed on the interrupted run) is the person's.
+      const refusal = job.status !== 'interrupted' || job.updatedAt !== orphan.updatedAt
+        ? 'control-pending'
+        : await this.autoResumeRefusalFor(job, orphan.controlBeforeRecovery);
       if (refusal) {
-        this.autoResumeRefusals.set(job.id, refusal);
-        this.changed(job.id);
+        await this.refuseAutoResume(job.id, refusal, job.status === 'interrupted' ? job.updatedAt : null);
         continue;
       }
       let result: AutomationJobMutationResult;
       try {
-        // A Stop pressed on the interrupted run after recovery bumps the
-        // record: re-read it and resume only the exact record judged above.
-        const current = (await this.options.database.load(job.id)).job;
-        if (!current || current.status !== 'interrupted' || current.updatedAt !== job.updatedAt) {
-          this.autoResumeRefusals.set(job.id, 'control-pending');
-          this.changed(job.id);
-          continue;
-        }
-        result = await this.options.database.requestControl(job.id, 'resume', AUTO_RESUME_ACTOR);
+        result = await this.options.database.resumeOrphanedRun(job.id, orphan.updatedAt, AUTO_RESUME_ACTOR);
       } catch {
         continue;
       }
       if (result.status !== 'updated') {
-        this.autoResumeRefusals.set(job.id, 'control-pending');
-        this.changed(job.id);
+        await this.refuseAutoResume(job.id, 'control-pending', null);
         continue;
       }
       this.autoResumeRefusals.delete(job.id);
@@ -502,6 +504,18 @@ export class AutomationJobCoordinator {
       this.changed(job.id);
     }
     return next;
+  }
+
+  private async refuseAutoResume(jobId: string, refusal: AutoResumeRefusal, interruptedAt: number | null): Promise<void> {
+    this.autoResumeRefusals.set(jobId, refusal);
+    if (interruptedAt !== null) {
+      try {
+        await this.options.database.appendInterruptedRunNote(jobId, interruptedAt, autoResumeRefusalMessage(refusal));
+      } catch {
+        // The note is a record for the person; the run stays Stopped either way.
+      }
+    }
+    this.changed(jobId);
   }
 
   /**
