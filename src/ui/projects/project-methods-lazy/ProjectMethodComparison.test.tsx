@@ -96,8 +96,9 @@ it('gives a long name its own row, ellipsised in the middle, and fills square fr
   expect(heading.textContent).toContain('…');
   expect(heading.textContent!.endsWith('bronze.jpg')).toBe(true);
   expect(heading.textContent!.startsWith('43-pedestal')).toBe(true);
-  // The name row holds nothing else.
-  expect(heading.parentElement?.children).toHaveLength(1);
+  // The name row holds the name, then at most the view switch.
+  expect(heading.parentElement?.firstElementChild).toBe(heading);
+  expect(heading.parentElement!.children.length).toBeLessThanOrEqual(2);
   for (const side of [COPY.before, COPY.after]) {
     const image = screen.getByRole('img', { name: `${title} ${side}` });
     const frame = image.closest('figure')!;
@@ -119,6 +120,10 @@ it('switches views with one radio group of the same names and hands Inspect its 
   const onInspect = vi.fn();
   render(<ProjectMethodComparison comparison={prepareMethodComparison(candidate, 512)} onInspect={onInspect} title="Locker" />);
   const group = screen.getByRole('radiogroup', { name: COPY.viewLabel('Locker') });
+  // The view switch shares the name's row, at its right.
+  const nameRow = screen.getByRole('heading', { name: 'Locker' }).parentElement!;
+  expect(nameRow.contains(group)).toBe(true);
+  expect(nameRow.children).toHaveLength(2);
   const whole = within(group).getByRole('radio', { name: COPY.whole });
   const detail = within(group).getByRole('radio', { name: COPY.draftDetail });
   expect(whole.getAttribute('aria-checked')).toBe('true');
