@@ -46,6 +46,7 @@ import { ProjectImportResultNotice } from '@/ui/projects/ProjectImportResultNoti
 import { PROJECT_IMPORT_RESULT_COPY } from '@/ui/projects/projectImportResultCopy';
 import { HubPhotoEntry } from './HubPhotoEntry';
 import { useProjectWaitingInputs } from '@/ui/projects/useProjectWaiting';
+import { ProjectStatusProbes } from './hubProjectStatus';
 import { projectWaitingCullQuery, projectWaitingMethodsFlow, type ProjectWaitingDestination } from '@/ui/projects/projectWaitingModel';
 import { rememberProjectMethodsFlow } from '@/ui/projects/projectMethodsRequest';
 import type { ProjectPhotoQuery } from '@/ui/projects/projectPhotoQueryModel';
@@ -971,6 +972,7 @@ export function ProjectsSection() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col" ref={sectionRootRef} tabIndex={-1}>
+      <ProjectStatusProbes jobsByProject={jobsByProject} lookLabels={lookLabels} projects={projects} />
       <ProjectDeletionNotice />
       {!selectedProject ? <ProjectLifecycleNavigation view={lifecycleView} onChange={view => {
         if (archivedSearchId) selectHubProject(null);
@@ -1208,6 +1210,7 @@ export function ProjectsSection() {
                           ? () => stopIngest(project.id)
                           : undefined
                       }
+                      hubStatus
                       project={project}
                       waitingInputs={{ jobs: jobsByProject.get(project.id), looks: lookLabels?.get(project.id) }}
                     />

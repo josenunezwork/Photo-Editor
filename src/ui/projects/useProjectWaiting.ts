@@ -20,6 +20,7 @@ import {
   selectProjectWaitingReview,
   type ProjectWaiting,
   type ProjectWaitingHolds,
+  type ProjectWaitingPair,
 } from './projectWaitingModel';
 
 export interface ProjectWaitingInputs {
@@ -69,7 +70,12 @@ export function useProjectWaitingInputs(projects: readonly LibraryProject[]) {
 
 const NO_JOBS: readonly AutomationJobRecord[] = [];
 
-export function useProjectWaiting(project: LibraryProject, { jobs = NO_JOBS, looks }: ProjectWaitingInputs = {}, allowNewPhotos = true) {
+/** What a project's strip shows, and how to hide the new-photos offer it currently makes. */
+export interface ProjectWaitingResult extends ProjectWaitingPair {
+  readonly dismissNewPhotos: () => void;
+}
+
+export function useProjectWaiting(project: LibraryProject, { jobs = NO_JOBS, looks }: ProjectWaitingInputs = {}, allowNewPhotos = true): ProjectWaitingResult {
   const jobsKey = jobs.map(job => `${job.id}:${job.status}:${job.updatedAt}:${job.batchSummary?.processed ?? ''}:${job.batchSummary?.needsCheck ?? ''}`).join('|');
   const [review, setReview] = useState<{
     jobsKey: string;
