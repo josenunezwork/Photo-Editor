@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentPropsWithoutRef, type KeyboardEvent, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentPropsWithoutRef, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { LibraryThumbnailImage, useLibraryThumbnailVisibility } from '@/ui/projects/LibraryThumbnailImage';
 import { automationJobsDatabase, type AutomationJobControlAction } from '@/lib/automation/project/jobs/database';
@@ -194,14 +194,28 @@ const ResultCardComparison = memo(function ResultCardComparison({ ordinal, inspe
   return <ProjectMethodComparison {...props} onInspect={inspect ? opener => inspect(ordinal, opener) : undefined} />;
 });
 
-function stepReadyCard(event: KeyboardEvent<HTMLUListElement>, onHold?: (card: HTMLElement) => void) {
+function stepReadyCard(
+  event: KeyboardEvent<HTMLUListElement>,
+  onHold?: (card: HTMLElement) => void,
+  onInspect?: (card: HTMLElement) => void,
+) {
   if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey
     || event.nativeEvent.isComposing || !(event.target instanceof Element)
     || event.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]')) return;
   const key = event.key.toLowerCase();
-  if (key !== 'j' && key !== 'k' && key !== 'home' && key !== 'end' && !(key === 'h' && onHold)) return;
+  if (key !== 'j' && key !== 'k' && key !== 'home' && key !== 'end'
+    && !(key === 'h' && onHold)
+    && !(key === 'enter' && onInspect)) return;
   const card = event.target.closest<HTMLElement>('[data-project-method-result]');
   if (card?.parentElement !== event.currentTarget) return;
+  if (key === 'enter') {
+    // Only Enter on the card itself opens the inspector; controls inside keep their own Enter.
+    if (event.target !== card) return;
+    event.preventDefault();
+    event.stopPropagation();
+    onInspect?.(card);
+    return;
+  }
   if (key === 'h') {
     event.preventDefault();
     event.stopPropagation();
@@ -225,8 +239,10 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const groupDecisions = useProjectMethodGroupDecisions(project, jobId);
   const [activeInspectorOrdinal, setActiveInspectorOrdinal] = useState<number | null>(null);
   const inspectorOpener = useRef<HTMLElement | null>(null);
-  const inspect = useCallback((ordinal: number, opener: HTMLButtonElement) => {
+  const lastInspectorRefId = useRef<string | null>(null);
+  const inspect = useCallback((ordinal: number, opener: HTMLElement) => {
     inspectorOpener.current = opener.closest<HTMLElement>('[data-project-method-result]');
+    lastInspectorRefId.current = inspectorOpener.current?.dataset.projectMethodResult ?? null;
     setActiveInspectorOrdinal(ordinal);
   }, []);
   const [rawRows, setRows] = useState<readonly ProjectMethodResultRow[]>([]);
@@ -292,6 +308,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const keepAbort = useRef<AbortController | null>(null);
   const reviewMutationInProgress = useRef(false);
   const reviewRasters = useRef<ProjectMethodReviewRasters | null>(null);
+  const [inspectorRasters, setInspectorRasters] = useState<ProjectMethodReviewRasters | null>(null);
   const stopUndoAll = useRef(false);
   const [keepSummary, setKeepSummary] = useState<KeepSummary | null>(null);
   // The photos of the last Undo All, and those it left kept; counts are read from the rows so they stay true afterwards.
@@ -765,11 +782,16 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     reviewKeepStatus.current.focus();
     return true;
   };
-  const keep = async (ordinals: readonly number[], mode: ProjectMethodKeepSelection, owner: HTMLButtonElement) => {
+  const keep = async (
+    ordinals: readonly number[],
+    mode: ProjectMethodKeepSelection,
+    owner?: HTMLButtonElement,
+    onSettled?: (keptSingle: boolean) => void,
+  ) => {
     if (!actions || busy || reviewMutationInProgress.current || !ordinals.length) return;
     setOperationPins(new Set(ordinals));
-    const ownerCard = owner.closest<HTMLElement>('[data-project-method-result][data-project-method-result-state="changed"]');
-    const ownedFocus = focusReviewStatus(owner);
+    const ownerCard = owner?.closest<HTMLElement>('[data-project-method-result][data-project-method-result-state="changed"]') ?? null;
+    const ownedFocus = owner ? focusReviewStatus(owner) : false;
     focusKeepStop.current = ownedFocus && ordinals.length > 1;
     keepFocus.current = ownedFocus && ordinals.length === 1 && mode === 'card' && ownerCard?.dataset.projectMethodResult ? {
       refId: ownerCard.dataset.projectMethodResult, kept: false,
@@ -782,6 +804,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       ? new ProjectMethodReviewRasters(reviewPlan, jobId, automationJobsDatabase, profile.width * profile.height) : undefined);
     // A Keep owns its selected work until the loop stops, even as completed cards leave the Ready section.
     reviewRasters.current = null;
+    setInspectorRasters(null);
     refreshVersion.current += 1;
     setActivity({ kind: 'keep', done: 0, total: ordinals.length, stopping: false });
     setKeepSummary(null);
@@ -789,6 +812,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     setUndoAllSummary(null);
     setShowOnly(current => mode === 'card' && current?.kind === 'smaller-results' ? current : null);
     let summary: KeepSummary | null = null;
+    let keptSingle = false;
     try {
       const onProgress = (done: number) => setActivity(current => current?.kind === 'keep' ? { ...current, done } : current);
       const onResult = async (ordinal: number, outcome: ProjectMethodKeepOutcome) => {
@@ -808,7 +832,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         ? await measureProjectMethodTiming('review.bulk-keep', () => withBulkProjectMethodKeepPorts(actions,
           ports => keepProjectMethodResults(jobId, ordinals, { ...ports, reviewRasters: rasters, onStorageRefusal }, onResult, mode, controller.signal, onProgress), () => warmKeep.current?.take()))
         : await keepProjectMethodResults(jobId, ordinals, { ...projectMethodKeepPorts(actions), reviewRasters: rasters, onStorageRefusal }, onResult, mode, controller.signal, onProgress);
-      if (keepFocus.current) keepFocus.current.kept = outcomes[0] === 'kept' || outcomes[0] === 'already-kept';
+      keptSingle = outcomes[0] === 'kept' || outcomes[0] === 'already-kept';
+      if (keepFocus.current) keepFocus.current.kept = keptSingle;
       const singleFullSizeFailure = ordinals.length === 1 && outcomes[0] === 'full-size-check-failed';
       if (ordinals.length > 1 || singleFullSizeFailure) {
         summary = {
@@ -846,6 +871,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       if (summary?.requested === 1) setShowOnly(null);
       setKeepSummary(summary);
       setOperationPins(null);
+      onSettled?.(keptSingle);
       setActivity(null);
       keepAbort.current = null;
       markProjectMethodTiming('review.keep-complete');
@@ -1122,10 +1148,11 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const staleBecauseStepsChanged = supersededCapabilityProof && !staleJobVersion && !blockedByStaleLook;
   const staleLook = blockedByStaleLook || staleJobVersion || supersededCapabilityProof || rows.some(row => row.staleLook);
   const rasterOrdinals = (terminal ? changed : passingOrdinals(rows)).filter(ordinal => !activeShowOnly || activeShowOnly.has(ordinal)).join(',');
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!reviewPlan || !actions || !profile || !rasterOrdinals || busy || staleLook || reviewMutationInProgress.current) {
       reviewRasters.current?.dispose();
       reviewRasters.current = null;
+      setInspectorRasters(null);
       return;
     }
     if (!reviewRasters.current?.matches(reviewPlan, jobId)) {
@@ -1133,7 +1160,13 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       reviewRasters.current = new ProjectMethodReviewRasters(reviewPlan, jobId, automationJobsDatabase, profile.width * profile.height);
     }
     reviewRasters.current.updateReview(rasterOrdinals.split(',').map(Number), terminal);
+    setInspectorRasters(current => current === reviewRasters.current ? current : reviewRasters.current);
   }, [actions, busy, jobId, profile, rasterOrdinals, reviewPlan, staleLook, terminal]);
+  useEffect(() => {
+    if (activeInspectorOrdinal === null) return;
+    const row = rows.find(candidate => candidate.ordinal === activeInspectorOrdinal);
+    if (row) lastInspectorRefId.current = row.documentRefId;
+  }, [activeInspectorOrdinal, rows]);
   const enabledLatestCapabilityIds = useMemo(() => {
     if (!latestSavedArtifact) return undefined;
     const caps = latestSavedArtifact.capabilities ?? [];
@@ -1315,6 +1348,10 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     const row = rows.find(candidate => candidate.documentRefId === card.dataset.projectMethodResult);
     if (row?.state === 'changed' && terminal && !busy) toggleHold(row.ordinal);
   };
+  const inspectReadyCard = (card: HTMLElement) => {
+    const row = rows.find(candidate => candidate.documentRefId === card.dataset.projectMethodResult);
+    if (row?.state === 'changed') inspect(row.ordinal, card);
+  };
   const sectionRefIds = (state: ProjectMethodResultRow['state']) => shownPrepared.flatMap(row => row.state === state ? [row.documentRefId] : []);
   // One tab stop per results section, so the footer stays a few Tabs away however many photos there are.
   const roving = {
@@ -1342,7 +1379,11 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       </div>
       {section.state === 'changed' ? <p className="text-[11px] text-secondary" id="method-review-ready-keys">{KEYS_COPY.readyKeys}</p> : null}
       <ul className="grid items-start gap-3 md:grid-cols-2 lg:grid-cols-3" onFocus={trackActiveCard}
-        onKeyDown={activeInspectorOrdinal === null ? event => stepReadyCard(event, section.state === 'changed' ? holdReadyCard : undefined) : undefined}>
+        onKeyDown={activeInspectorOrdinal === null ? event => stepReadyCard(
+          event,
+          section.state === 'changed' ? holdReadyCard : undefined,
+          section.state === 'changed' ? inspectReadyCard : undefined,
+        ) : undefined}>
         {sectionRows.map(row => {
           const title = refs.get(row.documentRefId)?.title ?? row.documentRefId;
           const refusal = refusals.get(row.ordinal);
@@ -1661,14 +1702,49 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       const readyRows = shownPrepared.filter(row => row.state === 'changed');
       const index = readyRows.findIndex(row => row.ordinal === activeInspectorOrdinal);
       const active = readyRows[index];
+      const keeping = activity?.kind === 'keep';
+      const activeRow = active ?? (keeping ? rows.find(row => row.ordinal === activeInspectorOrdinal) : undefined);
       const previous = readyRows[index - 1], next = readyRows[index + 1];
+      const pageInspector = (row: ProjectMethodResultRow) => {
+        lastInspectorRefId.current = row.documentRefId;
+        setActiveInspectorOrdinal(row.ordinal);
+      };
+      const keepFromInspector = (ordinal: number) => {
+        const nextRow = readyRows[index + 1] ?? readyRows[index - 1] ?? null;
+        void keep([ordinal], 'card', undefined, keptPhoto => {
+          if (!keptPhoto) return;
+          setActiveInspectorOrdinal(current => {
+            if (current !== ordinal) return current;
+            if (nextRow) {
+              lastInspectorRefId.current = nextRow.documentRefId;
+              return nextRow.ordinal;
+            }
+            return null;
+          });
+        });
+      };
+      const returnInspectorFocus = () => {
+        const refId = lastInspectorRefId.current;
+        if (refId) {
+          const card = Array.from(reviewBody.current?.querySelectorAll<HTMLElement>('[data-project-method-result]') ?? [])
+            .find(element => element.dataset.projectMethodResult === refId);
+          if (card?.isConnected) return card;
+        }
+        return inspectorOpener.current?.isConnected ? inspectorOpener.current : document.getElementById('method-review-prepared');
+      };
       return <ProjectMethodInspector jobId={jobId} plan={reviewPlan} ordinal={activeInspectorOrdinal}
-        title={active ? refs.get(active.documentRefId)?.title ?? active.documentRefId : ''}
-        rasters={busy || staleLook ? null : reviewRasters.current} refresh={rawRows} ready={!!active}
-        previous={previous ? () => setActiveInspectorOrdinal(previous.ordinal) : undefined}
-        next={active && next ? () => setActiveInspectorOrdinal(next.ordinal) : undefined}
+        title={activeRow ? refs.get(activeRow.documentRefId)?.title ?? activeRow.documentRefId : ''}
+        rasters={busy || staleLook ? null : inspectorRasters} refresh={rawRows} ready={Boolean(active) || Boolean(keeping && activeRow)}
+        previous={!busy && previous ? () => pageInspector(previous) : undefined}
+        next={!busy && active && next ? () => pageInspector(next) : undefined}
+        held={activeRow ? held.has(activeRow.ordinal) : false}
+        holdDisabled={busy}
+        onHold={activeRow && terminal ? toggleHold : undefined}
+        keepDisabled={busy || (active ? awaitingCapacity(active.ordinal) : false) || checkingLookVersion}
+        keeping={keeping}
+        onKeep={activeRow && terminal && actions && !refusals.has(activeRow.ordinal) && !staleLook ? keepFromInspector : undefined}
         onClose={() => setActiveInspectorOrdinal(null)}
-        returnFocus={() => inspectorOpener.current?.isConnected ? inspectorOpener.current : document.getElementById('method-review-prepared')} />;
+        returnFocus={returnInspectorFocus} />;
     })() : null}
     {proofSheetOpen ? (
       <ProjectMethodProofSheetDialog
