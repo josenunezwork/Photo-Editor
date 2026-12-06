@@ -14,7 +14,7 @@ export function BrandKitsButton() {
   const [mounted, setMounted] = useState(false);
   return <>
     <button
-      className="focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded bg-[var(--control-fill)] px-2.5 text-[12px] text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11"
+      className="focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded bg-[var(--control-fill)] px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-[var(--control-hover)] [@media(pointer:coarse)]:h-11"
       data-brand-kits-open="true"
       onClick={() => { setMounted(true); setOpen(true); }}
       title={BRAND_KITS_COPY.openHint}
