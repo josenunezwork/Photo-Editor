@@ -55,6 +55,7 @@ import { undoProjectMethodResults } from '@/lib/automation/project/jobs/projectM
 import { focusProjectMethodResultCard, ProjectMethodNeedCheckGroups } from './ProjectMethodNeedCheckGroups';
 import { captureGroupDecision, useProjectMethodGroupDecisions, type ExportReviewedSelection } from './projectMethodGroupDecisions';
 import { openProjectMethodFixMenu, ProjectMethodRowFixMenu, useProjectMethodFixes } from './ProjectMethodFixMenu';
+import { ProjectMethodFixLearn } from './ProjectMethodFixLearn';
 import { PROJECT_METHOD_GROUP_DECISION_COPY as GROUP_DECISION_COPY } from './projectMethodGroupDecisionCopy';
 import { splitNeedCheckDecisions, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -1610,6 +1611,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
             ? <button className={BUTTON} onClick={() => setShowOnly({ kind: 'undo-left-kept', ordinals: undoAllSummary.leftKept })} type="button">{COPY.undoAllShowThose}</button> : null}
       </div> : null}
     {renderPreparedSection(readySection)}
+    {__AGENTIC_PROVIDERS__ && onTeachStep && terminal && !activeShowOnly ? <ProjectMethodFixLearn busy={busy} jobId={jobId} project={project}
+      readyPhotoIds={prepared.map(row => row.documentRefId)} rows={rows} onTeach={(group, readyPhotoIds, opener) => onTeachStep({ group, opener, readyPhotoIds })} /> : null}
     {allChecks.length && !activeShowOnly ? <section aria-labelledby="method-review-checks" className="grid gap-2">
       <h4 className="scroll-mt-16 text-[13px] font-semibold text-primary" id="method-review-checks" ref={initialSection === 'checks' ? setSectionTarget : undefined} tabIndex={-1}>
         {checks.length > 0 ? COPY.checksSection(checks.length) : GROUP_DECISION_COPY.decisionsSection}
