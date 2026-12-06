@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
 import { digestCanonicalJson } from '@/lib/automation/core/digest';
 import {
-  computeImplementationDigest, readDeclarations, readEquivalentEntries, readIdentityDeclarations, readRequalifyEntries, settleImplementationDigest,
+  computeImplementationDigest, readBaseAcceptedTexts, readDeclarations, readEquivalentEntries, readIdentityDeclarations, readRequalifyEntries,
+  settleImplementationDigest,
 } from '@/../scripts/methodLocalDigest/methodLocalDigest';
 import { localMethodCatalog, localMethodIdentity, LOCAL_METHOD_HELPER_DESCRIPTIONS, LOCAL_METHOD_IMPLEMENTATION_DIGEST, LOCAL_METHOD_IMPLEMENTATION_FILES, type LocalHelperOp } from './methodLocalCatalog';
 import { localMethodCatalogForArtifact } from './methodLocalCompatibility';
@@ -15,8 +16,9 @@ const requalify = await readRequalifyEntries(root);
 describe('installed local helper and check identities', () => {
   it('binds capability digests to the actual source algorithms, so stale proofs cannot survive helper changes', async () => {
     expect(LOCAL_METHOD_IMPLEMENTATION_FILES).toContain('src/lib/selection/groundedContactShadow.ts');
-    // The landing settle step refuses a covered or pinned file that changed without a declaration; run it read-only here.
-    const settle = await settleImplementationDigest(root, LOCAL_METHOD_IMPLEMENTATION_FILES, { write: false });
+    // The landing settle step refuses a covered or pinned file that changed without a declaration, and an accepted.json that
+    // --settle did not write (compared with the merge base); run it read-only here.
+    const settle = await settleImplementationDigest(root, LOCAL_METHOD_IMPLEMENTATION_FILES, { write: false, bases: readBaseAcceptedTexts(root) });
     expect(settle.status, settle.status === 'refused' ? settle.reason : '').not.toBe('refused');
     const computed = await computeImplementationDigest(root, LOCAL_METHOD_IMPLEMENTATION_FILES, await readEquivalentEntries(root));
     // A lane that declares an identity change leaves the constant to the landing settle step; every other tree must match exactly.
@@ -66,6 +68,7 @@ describe('installed local helper and check identities', () => {
       'src/lib/automation/generalImage/methodRecipeTypes.ts',
       'src/lib/automation/generalImage/methodInvocation.ts',
       'src/lib/automation/generalImage/methodJsonBudgets.ts',
+      'src/lib/automation/generalImage/methodLearning.ts',
       'src/lib/automation/generalImage/methodLibrary.ts',
       'src/lib/automation/generalImage/methodLibrarySidecar.ts',
       'src/lib/automation/generalImage/methodLocalCompatibility.ts',

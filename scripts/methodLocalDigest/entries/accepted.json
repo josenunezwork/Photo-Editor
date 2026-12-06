@@ -1,5 +1,6 @@
 {
   "note": "Written by `vite-node scripts/methodLocalDigest/cli.ts --settle` at landing. Do not edit by hand; declare in entries/declare/.",
+  "epoch": 0,
   "rows": [
     {
       "file": "src/lib/automation/generalImage/methodLocalRunner.ts",
@@ -84,7 +85,7 @@
     {
       "file": "src/lib/automation/generalImage/methodLearning.ts",
       "row": "f7bf0a0da29fa3c5a2f7af70664ca616cb67f85bcc0d3b584a6c9e64d66aa466",
-      "retired": true
+      "accepted": "f7bf0a0da29fa3c5a2f7af70664ca616cb67f85bcc0d3b584a6c9e64d66aa466"
     },
     {
       "file": "src/lib/automation/generalImage/methodLibrary.ts",

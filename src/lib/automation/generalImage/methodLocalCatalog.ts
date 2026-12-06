@@ -30,6 +30,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/automation/generalImage/methodRecipeTypes.ts',
   'src/lib/automation/generalImage/methodInvocation.ts',
   'src/lib/automation/generalImage/methodJsonBudgets.ts',
+  'src/lib/automation/generalImage/methodLearning.ts',
   'src/lib/automation/generalImage/methodLibrary.ts',
   'src/lib/automation/generalImage/methodLibrarySidecar.ts',
   'src/lib/automation/generalImage/methodLocalCompatibility.ts',

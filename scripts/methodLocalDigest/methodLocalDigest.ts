@@ -6,11 +6,13 @@
 //   entries/declare/<lane>.json         { lane, files, kind: "equivalent" | "identity-change", reason }
 // and the landing settle step, on the merged tree, turns the declarations into hashes of the merged bytes:
 //   entries/accepted.json               written only by --settle: per covered file, its digest row and accepted bytes
+//   entries/settle-receipt.json         written only by --settle: the declarations that turned the base manifest into this one
 //   entries/pinned/<path>.json          an extra source pinned to exact bytes outside the digest
 //   entries/requalify/<digest>.json     an earlier digest whose Looks must be qualified again
 // Read for in-flight lanes, never written any more:
 //   entries/equivalent/<path>.json      a whole-file hash judged equivalent to an earlier qualified revision
 //   entries/identity-change/<lane>.json a lane-wide identity-change declaration without a file list
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -19,6 +21,7 @@ import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 
 export const ENTRIES_DIR = 'scripts/methodLocalDigest/entries';
 export const ACCEPTED_FILE = `${ENTRIES_DIR}/accepted.json`;
+export const RECEIPT_FILE = `${ENTRIES_DIR}/settle-receipt.json`;
 export const CATALOG_SOURCE = 'src/lib/automation/generalImage/methodLocalCatalog.ts';
 const DIGEST_BUDGET = { maxDepth: 4, maxNodes: 1000, maxStringCodeUnits: 30000, maxUtf8Bytes: 40000 } as const;
 const HEX64 = /^[0-9a-f]{64}$/;
@@ -45,7 +48,8 @@ export interface Declaration {
 export type AcceptedRow =
   | { readonly file: string; readonly row?: string; readonly accepted: string }
   | { readonly file: string; readonly row: string; readonly retired: true };
-export interface AcceptedManifest { readonly rows: readonly AcceptedRow[] }
+/** `epoch` counts identity changes since declarations began; every identity change bumps it, so the digest always moves. */
+export interface AcceptedManifest { readonly epoch?: number; readonly rows: readonly AcceptedRow[] }
 
 /** One judgement per file, named after the source path, so two lanes can only collide on the same source. */
 export const entryFileName = (sourcePath: string) => `${sourcePath.replaceAll('/', '__')}.json`;
@@ -132,38 +136,47 @@ export async function readIdentityDeclarations(root: string): Promise<IdentityDe
   return [...await readLegacyIdentityDeclarations(root), ...declared].sort((a, b) => a.lane.localeCompare(b.lane));
 }
 
+export function parseAcceptedManifest(text: string, where = ACCEPTED_FILE): AcceptedManifest {
+  const value = JSON.parse(text) as { rows?: unknown; epoch?: unknown } | null;
+  const rows = value?.rows;
+  if (!Array.isArray(rows)) throw new Error(`${where}: expected { epoch, rows: [...] }.`);
+  const epoch = value?.epoch ?? 0;
+  if (typeof epoch !== 'number' || !Number.isSafeInteger(epoch) || epoch < 0) throw new Error(`${where}: "epoch" must be a non-negative integer.`);
+  const seen = new Set<string>();
+  return { epoch, rows: rows.map((raw: Record<string, unknown>, index): AcceptedRow => {
+    const at = `${where} rows[${index}]`;
+    const file = string(raw?.file, at, 'file');
+    if (seen.has(file)) throw new Error(`${at}: duplicate file ${file}.`);
+    seen.add(file);
+    if (raw.retired === true) return { file, row: hex(raw.row, at, 'row', QUALIFIED), retired: true };
+    return { file, ...(raw.row === undefined ? {} : { row: hex(raw.row, at, 'row', QUALIFIED) }), accepted: hex(raw.accepted, at, 'accepted') };
+  }) };
+}
+
 export async function readAcceptedManifest(root: string): Promise<AcceptedManifest | null> {
   const path = join(root, ACCEPTED_FILE);
-  if (!existsSync(path)) return null;
-  const value: unknown = JSON.parse(await readFile(path, 'utf8'));
-  const rows = (value as { rows?: unknown } | null)?.rows;
-  if (!Array.isArray(rows)) throw new Error(`${ACCEPTED_FILE}: expected { rows: [...] }.`);
-  const seen = new Set<string>();
-  return { rows: rows.map((raw: Record<string, unknown>, index): AcceptedRow => {
-    const where = `${ACCEPTED_FILE} rows[${index}]`;
-    const file = string(raw?.file, where, 'file');
-    if (seen.has(file)) throw new Error(`${where}: duplicate file ${file}.`);
-    seen.add(file);
-    if (raw.retired === true) return { file, row: hex(raw.row, where, 'row', QUALIFIED), retired: true };
-    return { file, ...(raw.row === undefined ? {} : { row: hex(raw.row, where, 'row', QUALIFIED) }), accepted: hex(raw.accepted, where, 'accepted') };
-  }) };
+  return existsSync(path) ? parseAcceptedManifest(await readFile(path, 'utf8')) : null;
 }
 
 export const manifestText = (manifest: AcceptedManifest) => JSON.stringify({
   note: 'Written by `vite-node scripts/methodLocalDigest/cli.ts --settle` at landing. Do not edit by hand; declare in entries/declare/.',
+  epoch: manifest.epoch ?? 0,
   rows: manifest.rows,
 }, null, 2) + '\n';
 
 export const sha256File = async (root: string, file: string) => createHash('sha256').update(await readFile(join(root, file))).digest('hex');
-const digestOfRows = (rows: readonly (readonly [string, string])[]) => createHash('sha256').update(canonicalStableJson(rows, DIGEST_BUDGET)).digest('hex');
-/** The digest a manifest commits to: its rows in order, skipping rows not yet in the digest. */
+const sha256Text = (text: string) => createHash('sha256').update(text).digest('hex');
+// Epoch 0 adds no row, so the digest of every manifest written before epochs existed is unchanged.
+const digestOfRows = (rows: readonly (readonly [string, string])[], epoch = 0) => createHash('sha256')
+  .update(canonicalStableJson(epoch ? [...rows, ['#epoch', String(epoch)]] : rows, DIGEST_BUDGET)).digest('hex');
+/** The digest a manifest commits to: its rows in order, skipping rows not yet in the digest, then its epoch. */
 export const manifestDigest = (manifest: AcceptedManifest) =>
-  digestOfRows(manifest.rows.flatMap(row => row.row === undefined ? [] : [[row.file, row.row] as const]));
+  digestOfRows(manifest.rows.flatMap(row => row.row === undefined ? [] : [[row.file, row.row] as const]), manifest.epoch);
 
 /** A manifest that accepts today's bytes for `files`, keeping each legacy-equivalent file's qualified row. */
 export async function buildAcceptedManifest(root: string, files: readonly string[], equivalents: readonly EquivalentEntry[]): Promise<AcceptedManifest> {
   const byFile = new Map(equivalents.map(entry => [entry.file, entry]));
-  return { rows: await Promise.all(files.map(async file => {
+  return { epoch: 0, rows: await Promise.all(files.map(async file => {
     const accepted = await sha256File(root, file);
     const legacy = byFile.get(file);
     return { file, row: legacy?.equivalent === accepted ? legacy.qualified : accepted, accepted };
@@ -203,7 +216,8 @@ async function coveredChanges(root: string, files: readonly string[], manifest: 
 export async function computeImplementationDigest(root: string, files: readonly string[], equivalents: readonly EquivalentEntry[]): Promise<string> {
   const manifest = await readAcceptedManifest(root);
   if (!manifest) return manifestDigest(await buildAcceptedManifest(root, files, equivalents));
-  const declared = new Set((await readDeclarations(root)).filter(d => d.kind === 'equivalent').flatMap(d => d.files));
+  const declarations = await readDeclarations(root);
+  const declared = new Set(declarations.filter(d => d.kind === 'equivalent').flatMap(d => d.files));
   const changes = new Map((await coveredChanges(root, files, manifest, equivalents, [])).map(change => [change.file, change]));
   const rows: (readonly [string, string])[] = [];
   for (const row of manifest.rows) {
@@ -217,7 +231,8 @@ export async function computeImplementationDigest(root: string, files: readonly 
   for (const change of changes.values()) {
     if (change.change === 'added' && !tracked.has(change.file) && !declared.has(change.file)) rows.push([change.file, change.actual!]);
   }
-  return digestOfRows(rows);
+  const identity = declarations.some(d => d.kind === 'identity-change') || (await readLegacyIdentityDeclarations(root)).length > 0;
+  return digestOfRows(rows, (manifest.epoch ?? 0) + (identity ? 1 : 0));
 }
 
 /** Pinned sources whose bytes differ from their judgement file. */
@@ -238,72 +253,144 @@ export type SettleResult =
   | { readonly status: 'settled'; readonly previous: string; readonly digest: string; readonly lanes: readonly string[] }
   | { readonly status: 'refused'; readonly reason: string };
 
+interface SettleInput {
+  readonly files: readonly string[]; readonly manifest: AcceptedManifest; readonly equivalents: readonly EquivalentEntry[];
+  readonly pins: readonly PinnedEntry[]; readonly declarations: readonly Declaration[]; readonly legacyIdentity: readonly IdentityDeclaration[];
+}
+type SettlePlan = { readonly refused: string } | {
+  readonly refused?: undefined; readonly changes: readonly CoveredChange[]; readonly next: AcceptedManifest; readonly isIdentity: boolean;
+};
+
+/** What settling `input` on this tree's bytes yields, or why it must be refused. `replay` (receipt check) skips the idle-declaration refusals. */
+async function planSettle(root: string, input: SettleInput, replay = false): Promise<SettlePlan> {
+  const { files, manifest, equivalents, pins, declarations, legacyIdentity } = input;
+  const coverable = new Set([...files, ...manifest.rows.map(row => row.file), ...pins.map(pin => pin.file)]);
+  for (const d of declarations) {
+    const unknown = d.files.filter(file => !coverable.has(file));
+    if (unknown.length) return { refused: `declaration ${d.lane} names files the saved-Look digest does not cover: ${unknown.join(', ')}` };
+  }
+  const changes = await coveredChanges(root, files, manifest, equivalents, pins);
+  const changed = new Set(changes.map(change => change.file));
+  const named = (file: string) => declarations.some(d => d.files.includes(file));
+  // A legacy lane-wide identity-change file names no files, so it covers every listed change (it fails safe: the digest moves).
+  const undeclared = changes.filter(change => !change.legacy && !named(change.file) && !(legacyIdentity.length && change.change !== 'pinned'));
+  if (undeclared.length) {
+    return { refused: `covered files changed without a declaration in ${ENTRIES_DIR}/declare/: ${undeclared.map(c => `${c.file} (${c.change})`).join(', ')}` };
+  }
+  const identity = declarations.filter(d => d.kind === 'identity-change');
+  const idle = identity.filter(d => !d.files.some(file => changed.has(file)));
+  if (idle.length && !replay) return { refused: `identity change declared by ${idle.map(d => d.lane).join(', ')} but none of its files changed; declare equivalent or remove the declaration` };
+  if (legacyIdentity.length && !replay && !changes.some(change => change.change !== 'pinned')) {
+    return { refused: `identity change declared by ${legacyIdentity.map(d => d.lane).join(', ')} but the digest is unchanged; remove the declaration` };
+  }
+  const isIdentity = identity.length > 0 || legacyIdentity.length > 0;
+  const actualOf = new Map(changes.map(change => [change.file, change.actual]));
+  if (isIdentity) {
+    return { changes, isIdentity, next: { epoch: (manifest.epoch ?? 0) + 1, rows: await Promise.all(files.map(async file => {
+      const accepted = actualOf.get(file) ?? await sha256File(root, file);
+      return { file, row: accepted, accepted };
+    })) } };
+  }
+  const kept = manifest.rows.flatMap((row): AcceptedRow[] => {
+    const change = changes.find(c => c.file === row.file);
+    if (!change) return [row];
+    if (change.change === 'added') return [{ file: row.file, row: row.row!, accepted: change.actual! }]; // a retired file listed again
+    if (change.change === 'removed') return row.row === undefined ? [] : [{ file: row.file, row: row.row, retired: true }];
+    return [{ file: row.file, ...(row.row === undefined ? {} : { row: row.row }), accepted: change.actual! }];
+  });
+  const tracked = new Set(manifest.rows.map(row => row.file));
+  const added = changes.filter(c => c.change === 'added' && !tracked.has(c.file)).map((c): AcceptedRow => ({ file: c.file, accepted: c.actual! }));
+  return { changes, isIdentity, next: { epoch: manifest.epoch ?? 0, rows: [...kept, ...added] } };
+}
+
+interface SettleReceipt {
+  readonly base: string; readonly accepted: string;
+  readonly declarations: readonly Declaration[]; readonly legacyIdentity: readonly IdentityDeclaration[];
+}
+
+/**
+ * accepted.json may differ from its merge-base copy only as --settle left it: the receipt names the base text and the result,
+ * and replaying its declarations from the base manifest on this tree's bytes must reproduce accepted.json byte for byte. A lane
+ * that edits accepted.json (or runs --settle itself) is refused here unless the replay holds, which needs a recorded declaration.
+ */
+async function verifyAgainstBases(root: string, files: readonly string[], bases: readonly (string | null)[]): Promise<string | null> {
+  const known = bases.filter((text): text is string => text !== null);
+  if (!known.length) return null; // no base carries accepted.json yet: the change that introduces it
+  const current = await readFile(join(root, ACCEPTED_FILE), 'utf8');
+  if (known.includes(current)) return null;
+  const refuse = `${ACCEPTED_FILE} differs from its merge-base copy without a matching ${RECEIPT_FILE}; it is written only by --settle at landing, declare in ${ENTRIES_DIR}/declare/ instead`;
+  if (!existsSync(join(root, RECEIPT_FILE))) return refuse;
+  const receipt = JSON.parse(await readFile(join(root, RECEIPT_FILE), 'utf8')) as SettleReceipt;
+  const base = known.find(text => sha256Text(text) === receipt?.base);
+  if (base === undefined || receipt.accepted !== sha256Text(current) || !Array.isArray(receipt.declarations) || !Array.isArray(receipt.legacyIdentity)) return refuse;
+  const plan = await planSettle(root, { files, manifest: parseAcceptedManifest(base, `${ACCEPTED_FILE} (merge base)`),
+    equivalents: await readEquivalentEntries(root), pins: await readPinnedEntries(root),
+    declarations: receipt.declarations, legacyIdentity: receipt.legacyIdentity }, true);
+  return plan.refused !== undefined || manifestText(plan.next) !== current ? refuse : null;
+}
+
+/**
+ * accepted.json at the merge base of HEAD with each candidate base (GATE_BASE or origin/main, then main): its text, or null
+ * where that base has none. Throws when no candidate resolves, so a check without a base fails closed.
+ */
+export function readBaseAcceptedTexts(root: string): (string | null)[] {
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  const refs = [...new Set([process.env.GATE_BASE || 'origin/main', 'main'])];
+  const texts: (string | null)[] = [];
+  for (const ref of refs) {
+    let mergeBase: string;
+    try { mergeBase = git('merge-base', 'HEAD', ref).trim(); } catch { continue; }
+    try { texts.push(git('show', `${mergeBase}:${ACCEPTED_FILE}`)); } catch { texts.push(null); }
+  }
+  if (!texts.length) throw new Error(`no merge base found for ${refs.join(' or ')}; cannot check ${ACCEPTED_FILE}`);
+  return texts;
+}
+
 /**
  * Landing step on the merged tree. Every covered file whose bytes differ from the manifest (or its pinned entry) must be named
  * by a pending declaration, a matching legacy equivalent entry, or (for listed files) a legacy identity-change declaration;
  * otherwise the landing is refused. All equivalent: the manifest accepts the merged bytes and the digest stays. Any identity
- * change: the digest is recomputed from the merged bytes and the previous one is requalified. Declarations are then deleted.
+ * change: the epoch is bumped, the digest is recomputed from the merged bytes and the previous one is requalified. Declarations
+ * are then deleted and a receipt records them. `bases` (accepted.json at the merge bases; see readBaseAcceptedTexts) makes
+ * the step refuse an accepted.json that --settle did not produce; leave it out only in fixtures without git.
  */
-export async function settleImplementationDigest(root: string, files: readonly string[], options: { write: boolean }): Promise<SettleResult> {
+export async function settleImplementationDigest(root: string, files: readonly string[],
+  options: { write: boolean; bases?: readonly (string | null)[] }): Promise<SettleResult> {
   const catalogPath = join(root, CATALOG_SOURCE);
   const source = await readFile(catalogPath, 'utf8');
   const pinned = readPinnedConstant(source);
   const manifest = await readAcceptedManifest(root);
   if (!manifest) return { status: 'refused', reason: `${ACCEPTED_FILE} is missing` };
+  if (options.bases) {
+    const forged = await verifyAgainstBases(root, files, options.bases);
+    if (forged) return { status: 'refused', reason: forged };
+  }
   if (manifestDigest(manifest) !== pinned) return { status: 'refused', reason: `${ACCEPTED_FILE} does not commit to the pinned digest ${pinned}; it is written only by --settle` };
   const equivalents = await readEquivalentEntries(root);
   const pins = await readPinnedEntries(root);
   const declarations = await readDeclarations(root);
   const legacyIdentity = await readLegacyIdentityDeclarations(root);
-  const coverable = new Set([...files, ...manifest.rows.map(row => row.file), ...pins.map(pin => pin.file)]);
-  for (const d of declarations) {
-    const unknown = d.files.filter(file => !coverable.has(file));
-    if (unknown.length) return { status: 'refused', reason: `declaration ${d.lane} names files the saved-Look digest does not cover: ${unknown.join(', ')}` };
-  }
-  const changes = await coveredChanges(root, files, manifest, equivalents, pins);
-  const changed = new Set(changes.map(change => change.file));
-  const naming = (file: string) => declarations.filter(d => d.files.includes(file));
-  const undeclared = changes.filter(change => !change.legacy && !naming(change.file).length && !(legacyIdentity.length && change.change !== 'pinned'));
-  if (undeclared.length) {
-    return { status: 'refused', reason: `covered files changed without a declaration in ${ENTRIES_DIR}/declare/: ${undeclared.map(c => `${c.file} (${c.change})`).join(', ')}` };
-  }
-  const identity = declarations.filter(d => d.kind === 'identity-change');
-  const idle = identity.filter(d => !d.files.some(file => changed.has(file)));
-  if (idle.length) return { status: 'refused', reason: `identity change declared by ${idle.map(d => d.lane).join(', ')} but none of its files changed; declare equivalent or remove the declaration` };
-  if (legacyIdentity.length && !changes.some(change => change.change !== 'pinned')) {
-    return { status: 'refused', reason: `identity change declared by ${legacyIdentity.map(d => d.lane).join(', ')} but the digest is unchanged; remove the declaration` };
-  }
-  const isIdentity = identity.length > 0 || legacyIdentity.length > 0;
-  const actualOf = new Map(changes.map(change => [change.file, change.actual]));
-  let next: AcceptedManifest;
-  if (isIdentity) {
-    next = { rows: await Promise.all(files.map(async file => {
-      const accepted = actualOf.get(file) ?? await sha256File(root, file);
-      return { file, row: accepted, accepted };
-    })) };
-  } else {
-    const kept = manifest.rows.flatMap((row): AcceptedRow[] => {
-      const change = changes.find(c => c.file === row.file);
-      if (!change) return [row];
-      if (change.change === 'added') return [{ file: row.file, row: row.row!, accepted: change.actual! }]; // a retired file listed again
-      if (change.change === 'removed') return row.row === undefined ? [] : [{ file: row.file, row: row.row, retired: true }];
-      return [{ file: row.file, ...(row.row === undefined ? {} : { row: row.row }), accepted: change.actual! }];
-    });
-    const tracked = new Set(manifest.rows.map(row => row.file));
-    const added = changes.filter(c => c.change === 'added' && !tracked.has(c.file)).map((c): AcceptedRow => ({ file: c.file, accepted: c.actual! }));
-    next = { rows: [...kept, ...added] };
-  }
+  const plan = await planSettle(root, { files, manifest, equivalents, pins, declarations, legacyIdentity });
+  if (plan.refused !== undefined) return { status: 'refused', reason: plan.refused };
+  const { changes, next, isIdentity } = plan;
   const digest = manifestDigest(next);
   const lanes = [...legacyIdentity.map(d => d.lane), ...declarations.map(d => d.lane)].sort();
   if (options.write) {
-    await writeFile(join(root, ACCEPTED_FILE), manifestText(next));
+    const before = await readFile(join(root, ACCEPTED_FILE), 'utf8');
+    const after = manifestText(next);
+    await writeFile(join(root, ACCEPTED_FILE), after);
+    if (after !== before) {
+      const receipt: SettleReceipt = { base: sha256Text(before), accepted: sha256Text(after), declarations, legacyIdentity };
+      await writeFile(join(root, RECEIPT_FILE), JSON.stringify(receipt, null, 2) + '\n');
+    }
     for (const change of changes.filter(c => c.change === 'pinned')) {
       const pin = pins.find(p => p.file === change.file)!;
-      const reason = naming(change.file).map(d => `${d.lane}: ${d.reason}`).join('; ') || pin.reason;
+      const reason = declarations.filter(d => d.files.includes(change.file)).map(d => `${d.lane}: ${d.reason}`).join('; ') || pin.reason;
       await writeFile(join(root, ENTRIES_DIR, 'pinned', entryFileName(pin.file)),
         JSON.stringify({ file: pin.file, sha256: change.actual, ...(reason ? { reason } : {}) }, null, 2) + '\n');
     }
     if (isIdentity) {
+      const identity = declarations.filter(d => d.kind === 'identity-change');
       await writeFile(catalogPath, source.replace(CONSTANT, `export const LOCAL_METHOD_IMPLEMENTATION_DIGEST = '${digest}';`));
       const runners = [...legacyIdentity.map(d => d.runner), ...identity.map(declarationRunner)];
       const op = legacyIdentity[0]?.op ?? identity.find(d => d.op)?.op ?? DEFAULT_OP;

@@ -6,9 +6,9 @@ import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { LOCAL_METHOD_IMPLEMENTATION_DIGEST, LOCAL_METHOD_IMPLEMENTATION_FILES } from '@/lib/automation/generalImage/methodLocalCatalog';
 import {
-  ACCEPTED_FILE, CATALOG_SOURCE, ENTRIES_DIR, buildAcceptedManifest, computeImplementationDigest, entryFileName, manifestDigest,
+  ACCEPTED_FILE, RECEIPT_FILE, CATALOG_SOURCE, ENTRIES_DIR, buildAcceptedManifest, computeImplementationDigest, entryFileName, manifestDigest,
   manifestText, readAcceptedManifest, readDeclarations, readEquivalentEntries, readIdentityDeclarations, readPinnedEntries,
-  readRequalifyEntries, settleImplementationDigest,
+  readBaseAcceptedTexts, readRequalifyEntries, settleImplementationDigest,
 } from './methodLocalDigest';
 
 const sha = (text: string) => createHash('sha256').update(text).digest('hex');
@@ -202,6 +202,81 @@ describe('landing settle step', () => {
   });
 });
 
+describe('accepted.json is written only by --settle', () => {
+  const acceptedText = (root: string) => readFile(join(root, ACCEPTED_FILE), 'utf8');
+
+  it('refuses a lane that forges accepted bytes for its own edit', async () => {
+    const { root } = await fixture();
+    const base = await acceptedText(root);
+    await put(root, 'src/b.ts', 'b-v2');
+    const forged = JSON.parse(base) as { rows: { file: string; accepted: string }[] };
+    forged.rows.find(row => row.file === 'src/b.ts')!.accepted = sha('b-v2');
+    await put(root, ACCEPTED_FILE, JSON.stringify(forged, null, 2) + '\n');
+    // Without the merge-base comparison the forgery passes, which is the hole this guard closes.
+    await expect(settleImplementationDigest(root, FILES, { write: false })).resolves.toMatchObject({ status: 'unchanged' });
+    await expect(settleImplementationDigest(root, FILES, { write: false, bases: [base] }))
+      .resolves.toMatchObject({ status: 'refused', reason: expect.stringMatching(/differs from its merge-base copy/) });
+    await expect(settleImplementationDigest(root, FILES, { write: false, bases: [null, base] })).resolves.toMatchObject({ status: 'refused' });
+  });
+
+  it('accepts what --settle wrote from a recorded declaration, and nothing edited after it', async () => {
+    const { root, digest } = await fixture();
+    const base = await acceptedText(root);
+    await put(root, 'src/b.ts', 'b-v2');
+    await declare(root, 'lanex', ['src/b.ts'], 'equivalent');
+    await expect(settleImplementationDigest(root, FILES, { write: true, bases: [base] })).resolves.toMatchObject({ status: 'accepted', digest });
+    expect(existsSync(join(root, RECEIPT_FILE))).toBe(true);
+    await expect(settleImplementationDigest(root, FILES, { write: false, bases: [base] })).resolves.toEqual({ status: 'unchanged', digest });
+    const settled = await acceptedText(root);
+    // A further edit hidden in accepted.json after the settle no longer matches the receipt.
+    await put(root, 'src/a.ts', 'a-v3');
+    const tampered = JSON.parse(settled) as { rows: { file: string; accepted: string }[] };
+    tampered.rows.find(row => row.file === 'src/a.ts')!.accepted = sha('a-v3');
+    await put(root, ACCEPTED_FILE, JSON.stringify(tampered, null, 2) + '\n');
+    await expect(settleImplementationDigest(root, FILES, { write: false, bases: [base] })).resolves.toMatchObject({ status: 'refused' });
+    // A receipt whose declarations were dropped cannot replay the settled bytes either.
+    await put(root, 'src/a.ts', 'a-v2');
+    await put(root, ACCEPTED_FILE, settled);
+    const receipt = JSON.parse(await readFile(join(root, RECEIPT_FILE), 'utf8')) as { declarations: unknown[] };
+    await put(root, RECEIPT_FILE, JSON.stringify({ ...receipt, declarations: [] }));
+    await expect(settleImplementationDigest(root, FILES, { write: false, bases: [base] })).resolves.toMatchObject({ status: 'refused' });
+  });
+
+  it('skips the comparison only when no merge base carries accepted.json yet', async () => {
+    const { root } = await fixture();
+    await put(root, ACCEPTED_FILE, (await acceptedText(root)).replace('"epoch": 0', '"epoch": 0 '));
+    await expect(settleImplementationDigest(root, FILES, { write: false, bases: [null] })).resolves.toMatchObject({ status: 'unchanged' });
+  });
+
+  it('reads the merge-base copy through git and fails closed without a base', async () => {
+    const { root } = await fixture();
+    expect(() => readBaseAcceptedTexts(root)).toThrow(/no merge base/);
+    expect(readBaseAcceptedTexts(process.cwd()).length).toBeGreaterThan(0);
+  });
+});
+
+describe('identity changes always move the digest', () => {
+  it('bumps the epoch for an identity change confined to a pinned source, with no legacy or retired rows', async () => {
+    const { root, digest } = await fixture();
+    await rm(join(root, ENTRIES_DIR, 'equivalent', entryFileName('src/a.ts')));
+    await put(root, 'src/a.ts', 'a-v2');
+    const manifest = await buildAcceptedManifest(root, FILES, []);
+    await put(root, ACCEPTED_FILE, manifestText(manifest));
+    const plain = manifestDigest(manifest);
+    expect(plain).not.toBe(digest);
+    await put(root, CATALOG_SOURCE, catalogText(plain));
+    await put(root, 'src/pinned.ts', 'p-v2');
+    await declare(root, 'lanex', ['src/pinned.ts'], 'identity-change');
+    expect(await computeImplementationDigest(root, FILES, [])).not.toBe(plain);
+    const result = await settleImplementationDigest(root, FILES, { write: true });
+    expect(result).toMatchObject({ status: 'settled', previous: plain });
+    expect((result as { digest: string }).digest).not.toBe(plain);
+    expect((await readAcceptedManifest(root))!.epoch).toBe(1);
+    expect(await readRequalifyEntries(root)).toEqual([{ runner: 'Looks qualified before lanex', implementationDigest: plain, op: 'frame-subject' }]);
+    await expect(settleImplementationDigest(root, FILES, { write: true })).resolves.toEqual({ status: 'unchanged', digest: (result as { digest: string }).digest });
+  });
+});
+
 describe('repository entries', () => {
   it('commit to today\'s pinned digest, and the merged tree settles', async () => {
     const root = process.cwd();
@@ -209,7 +284,7 @@ describe('repository entries', () => {
     expect((await readPinnedEntries(root)).length).toBeGreaterThanOrEqual(14);
     expect((await readRequalifyEntries(root)).length).toBeGreaterThanOrEqual(13);
     expect(manifestDigest((await readAcceptedManifest(root))!)).toBe(LOCAL_METHOD_IMPLEMENTATION_DIGEST);
-    const result = await settleImplementationDigest(root, LOCAL_METHOD_IMPLEMENTATION_FILES, { write: false });
+    const result = await settleImplementationDigest(root, LOCAL_METHOD_IMPLEMENTATION_FILES, { write: false, bases: readBaseAcceptedTexts(root) });
     expect(result.status, result.status === 'refused' ? result.reason : '').not.toBe('refused');
   });
 });

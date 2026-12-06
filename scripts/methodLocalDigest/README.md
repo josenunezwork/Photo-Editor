@@ -20,7 +20,8 @@ list or removing one counts as a change):
 - `identity-change`: saved Looks must be qualified again. Say which saved-Look behaviour changed. Optional `runner` (a
   label for Looks bound to the old digest) and `op` (a helper op, default `frame-subject`).
 
-Do not edit the digest constant, `entries/accepted.json`, or the pinned and requalify entries. Before READY, run
+Do not edit the digest constant, `entries/accepted.json`, `entries/settle-receipt.json`, or the pinned and requalify entries,
+and do not run `--settle` in a lane. Before READY, run
 `npx vitest run src/lib/automation/generalImage/methodLocalCatalog.test.ts`; it runs the settle step read-only and
 fails on an undeclared change. `vite-node scripts/methodLocalDigest/cli.ts --check` prints what landing would do.
 
@@ -35,7 +36,15 @@ covered file in digest order, the value the digest commits to (`row`) and the sh
   is retired (its row stays frozen in the digest); an added file is tracked but joins the digest only at the next bump.
 - Any identity change: the digest is recomputed from the merged bytes of the listed files, retired rows are dropped,
   the constant is rewritten, and `entries/requalify/<previous digest>.json` is added.
-- Declarations are then deleted. An identity-change declaration whose files did not change is refused.
+- Any identity change also bumps the manifest's `epoch`, which is mixed into the digest, so the digest always moves
+  (even when only a pinned source changed).
+- Declarations are then deleted and `entries/settle-receipt.json` records them with the hashes of the base and the new
+  `accepted.json`. An identity-change declaration whose files did not change is refused.
+- `--check`, `--settle` and the catalog test compare `accepted.json` with its copy at the merge base (`GATE_BASE` or
+  `origin/main`, then `main`). A difference is accepted only when replaying the receipt's declarations from the base copy
+  on the tree's bytes reproduces `accepted.json` exactly, so a hand-edited or lane-settled `accepted.json` is refused.
 
 Still read, for lanes started before declarations: `entries/equivalent/<path>.json` (`qualified` must equal the file's
 current `row`, `equivalent` the merged bytes) and lane-wide `entries/identity-change/<lane>.json`.
+A pending legacy `identity-change/<lane>.json` names no files, so it covers every undeclared change to a listed file
+(not pinned sources). That fails safe: the digest moves and saved Looks are qualified again.
