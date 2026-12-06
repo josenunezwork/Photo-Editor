@@ -170,34 +170,58 @@ export async function runOrderedProjectMethodWindow<T>(input: {
   }
 }
 
-/** Capability, SAM, and the first mixed-backend model inference observe the serial photo order. */
+/**
+ * Hands the shared model, SAM and capability services to one photo at a time. A photo's calls never start
+ * before every earlier photo has finished its own: its worker says so when the preparation returns, before
+ * the result is packed or stored, and a preparation that ends any other way gives its turn up as it ends.
+ * A second attempt at a photo whose turn has passed waits until the services are free and takes them ahead
+ * of the photos that have not started.
+ */
 class ProjectMethodPortTurns {
   private readonly finished = new Set<number>();
-  private readonly waiting = new Map<number, { promise: Promise<void>; release: () => void }>();
+  private readonly waiting = new Map<number, { promise: Promise<boolean>; release: (held: boolean) => void }>();
+  private holder = null as number | null;
 
   constructor(private next: number) {}
 
-  wait(ordinal: number): Promise<void> {
-    if (ordinal <= this.next) return Promise.resolve();
+  /** Resolves true once `ordinal` holds the services, or false when it finished or the job ended first. */
+  wait(ordinal: number): Promise<boolean> {
+    if (this.holder === ordinal) return Promise.resolve(true);
+    if (this.holder === null && ordinal <= this.next) {
+      this.holder = ordinal;
+      return Promise.resolve(true);
+    }
     const waiting = this.waiting.get(ordinal);
     if (waiting) return waiting.promise;
-    let release!: () => void;
-    const promise = new Promise<void>(resolve => { release = resolve; });
+    let release!: (held: boolean) => void;
+    const promise = new Promise<boolean>(resolve => { release = resolve; });
     this.waiting.set(ordinal, { promise, release });
     return promise;
   }
 
+  /** Safe to repeat: the worker's own notice, the end of its task and the commit may each report an ordinal. */
   finish(ordinal: number): void {
-    if (ordinal < this.next) return;
-    this.finished.add(ordinal);
-    while (this.finished.delete(this.next)) this.next++;
-    this.waiting.get(this.next)?.release();
-    this.waiting.delete(this.next);
+    if (this.holder === ordinal) this.holder = null;
+    this.settle(ordinal, false);
+    if (ordinal >= this.next) {
+      this.finished.add(ordinal);
+      while (this.finished.delete(this.next)) this.next++;
+    }
+    if (this.holder !== null) return;
+    let first = this.next + 1;
+    for (const waiter of this.waiting.keys()) first = Math.min(first, waiter);
+    if (first > this.next) return;
+    this.holder = first;
+    this.settle(first, true);
   }
 
   dispose(): void {
-    for (const { release } of this.waiting.values()) release();
-    this.waiting.clear();
+    for (const ordinal of [...this.waiting.keys()]) this.settle(ordinal, false);
+  }
+
+  private settle(ordinal: number, held: boolean): void {
+    this.waiting.get(ordinal)?.release(held);
+    this.waiting.delete(ordinal);
   }
 }
 
@@ -344,14 +368,17 @@ export class ProjectMethodBatchPool {
     });
   }
 
-  async witness(source: ProjectMethodSourceInput): Promise<MethodSampleWitness | null> {
-    const result = await this.send({ kind: 'witness', source, cacheBytes: Math.floor(WITNESS_CACHE_BYTES / this.width) });
+  /** `pixels` sizes the worker's allowance; without it the request gets the allowance of the smallest photo. */
+  async witness(source: ProjectMethodSourceInput, pixels = 0): Promise<MethodSampleWitness | null> {
+    const result = await this.send({ kind: 'witness', source, cacheBytes: Math.floor(WITNESS_CACHE_BYTES / this.width) },
+      { deadlineMs: projectMethodWorkerDeadlineMs(pixels) });
     if (result.kind !== 'witness') throw new Error('The method worker returned the wrong response.');
     return result.witness;
   }
 
-  async brandSummary(source: Extract<ProjectMethodSourceInput, { kind: 'snapshot' }>): Promise<BrandMarkPhotoSummary | null> {
-    const result = await this.send({ kind: 'brand-summary', source, cacheBytes: Math.floor(WITNESS_CACHE_BYTES / this.width) });
+  async brandSummary(source: Extract<ProjectMethodSourceInput, { kind: 'snapshot' }>, pixels = 0): Promise<BrandMarkPhotoSummary | null> {
+    const result = await this.send({ kind: 'brand-summary', source, cacheBytes: Math.floor(WITNESS_CACHE_BYTES / this.width) },
+      { deadlineMs: projectMethodWorkerDeadlineMs(pixels) });
     if (result.kind !== 'brand-summary') throw new Error('The method worker returned the wrong response.');
     return result.summary;
   }
@@ -366,8 +393,9 @@ export class ProjectMethodBatchPool {
     const result = await this.send({ kind: 'prepare', source, ordinal, usePairedSam: sam !== undefined, preparedPhoto }, {
       async service(call, post, id, callerSignal) {
         const signal = AbortSignal.any([lifetime, callerSignal]);
-        await turns.wait(ordinal);
+        const held = await turns.wait(ordinal);
         signal.throwIfAborted();
+        if (!held) throw new Error('This photo has finished with the shared services.');
         if (call.service === 'model') {
           if (!openModel) throw new Error('Local object segmentation is unavailable.');
           const opened = await openModel(() => post({ kind: 'model-failed', id }), signal);
@@ -386,9 +414,11 @@ export class ProjectMethodBatchPool {
         if (!handle) throw new Error('The proven capability session is unavailable.');
         return { value: await handle.session.executePhoto(call.photo, handle.setSummary) };
       },
+      // Runs on the worker's notice and again when its task ends, however it ends.
       portsDone() {
         connection?.disconnect();
         connection = undefined;
+        turns.finish(ordinal);
       },
       deadlineMs,
     });
@@ -397,7 +427,9 @@ export class ProjectMethodBatchPool {
   }
 
   async materialize(plan: AutomationJobPlan, record: ProjectMethodCandidateRecord, signal?: AbortSignal) {
-    const result = await this.send({ kind: 'materialize', plan, record }, { signal });
+    const { candidate } = record;
+    const pixels = Math.max(candidate.source.width * candidate.source.height, candidate.width * candidate.height);
+    const result = await this.send({ kind: 'materialize', plan, record }, { signal, deadlineMs: projectMethodWorkerDeadlineMs(pixels) });
     if (result.kind !== 'materialized') throw new Error('The method worker returned the wrong response.');
     return result.result;
   }
@@ -456,7 +488,7 @@ export async function computeSnapshotBrandSummaries(
       },
       prepare(ordinal) {
         const { doc, source } = snapshots[ordinal]!;
-        return pool.brandSummary({ kind: 'snapshot', id: doc.id, tileDocumentId: source.tileDocumentId });
+        return pool.brandSummary({ kind: 'snapshot', id: doc.id, tileDocumentId: source.tileDocumentId }, doc.width * doc.height);
       },
       commit(ordinal, summary) {
         summaries.set(snapshots[ordinal]!.doc, summary);
@@ -489,7 +521,8 @@ export async function computeTargetWitnessesParallel(project: LibraryProject, re
       estimateBytes: () => maxPixels * 4,
       async prepare(ordinal) {
         const input = await projectMethodSourceInput(project, refIds[ordinal]!, ensureReadPermission).catch(() => null);
-        return input ? pool.witness(input) : null;
+        // A linked file can have grown since it was listed, so every photo gets the allowance of the largest.
+        return input ? pool.witness(input, maxPixels) : null;
       },
       commit(_ordinal, witness) {
         witnesses.push(witness);
