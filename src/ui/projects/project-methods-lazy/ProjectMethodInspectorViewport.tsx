@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { RgbaView, type RgbaPixels } from './RgbaView';
 import { clampInspectorPan, initialInspectorPan, type InspectorPoint, type InspectorTransform } from './projectMethodInspectorPixels';
 import { PROJECT_METHOD_INSPECTOR_COPY as COPY } from './projectMethodInspectorCopy';
-import { TOGGLE } from './projectMethodsStyles';
+import { ToggleGroup, TooltipProvider } from '@/ui/primitives';
 import { ProjectMethodGuideLines, type ProjectMethodGuides } from './projectMethodGuides';
 
 export type InspectorMode = 'actual' | 'fit';
@@ -22,17 +22,13 @@ export interface InspectorViewportCandidate {
  * Presentation only: Fit/100%, pan and the aligned Before/After plane for pixels a wrapper already holds.
  * It never loads, copies or resamples the buffers; 100% shows one result pixel per CSS pixel.
  */
-export function ProjectMethodInspectorViewport({ candidate, mode, side, onMode, onSide, centerOnProduct = false, guides = null, allowSplit = false }: {
+export function ProjectMethodInspectorViewport({ candidate, mode, side, centerOnProduct = false, guides = null }: {
   readonly candidate: InspectorViewportCandidate;
   readonly mode: InspectorMode;
   readonly side: InspectorSide;
-  readonly onMode: (mode: InspectorMode) => void;
-  readonly onSide: (side: InspectorSide) => void;
   readonly centerOnProduct?: boolean;
   /** Drawn on the output plane, so they line up with the result at every zoom and on Before too. */
   readonly guides?: ProjectMethodGuides | null;
-  /** Offers the Split button; only callers with an S shortcut pass it. */
-  readonly allowSplit?: boolean;
 }) {
   // The mode this photo's pan was last computed for. A new photo starts in the inspector's current mode.
   const [shownMode, setShownMode] = useState(mode);
@@ -78,15 +74,7 @@ export function ProjectMethodInspectorViewport({ candidate, mode, side, onMode, 
   // The view's centre in plane pixels; Before covers everything left of it.
   const splitAt = Math.min(candidate.width, Math.max(0, zoom ? (size.width / 2 - position.x) / zoom : candidate.width / 2));
   const splitRight = Math.round(candidate.width - splitAt);
-  return <>
-    <div className="flex flex-wrap gap-2">
-      <button aria-pressed={mode === 'fit'} className={TOGGLE} onClick={() => onMode('fit')} type="button">{COPY.fit}</button>
-      <button aria-pressed={mode === 'actual'} className={TOGGLE} onClick={() => onMode('actual')} type="button">{COPY.actual}</button>
-      <button aria-pressed={side === 'before'} className={TOGGLE} onClick={() => onSide('before')} type="button">{COPY.before}</button>
-      <button aria-pressed={side === 'after'} className={TOGGLE} onClick={() => onSide('after')} type="button">{COPY.after}</button>
-      {allowSplit ? <button aria-pressed={side === 'split'} className={TOGGLE} onClick={() => onSide('split')} type="button">{COPY.split}</button> : null}
-    </div>
-    <div aria-label={COPY.viewport} className="focus-ring relative min-h-0 flex-1 touch-none overflow-hidden rounded border border-border bg-input" ref={viewport} role="region" tabIndex={0}
+  return <div aria-label={COPY.viewport} className="focus-ring relative min-h-0 flex-1 touch-none overflow-hidden bg-canvas" ref={viewport} role="region" tabIndex={0}
       onKeyDown={event => {
         const step = event.shiftKey ? Math.max(size.width, size.height) : 80;
         const delta = { ArrowLeft: [step, 0], ArrowRight: [-step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] }[event.key];
@@ -122,6 +110,32 @@ export function ProjectMethodInspectorViewport({ candidate, mode, side, onMode, 
         </div>}
         {guides ? <ProjectMethodGuideLines guides={guides} /> : null}
       </div>
+  </div>;
+}
+
+/**
+ * The two either/or choices of an inspector's top bar: Fit | 100% and Before | After (| Split when the caller has an
+ * S shortcut). The shortcut letters live in the tooltips, not in a line of text above the photo.
+ */
+export function ProjectMethodInspectorViewControls({ mode, side, onMode, onSide, allowSplit = false }: {
+  readonly mode: InspectorMode;
+  readonly side: InspectorSide;
+  readonly onMode: (mode: InspectorMode) => void;
+  readonly onSide: (side: InspectorSide) => void;
+  /** Offers the Split item; only callers with an S shortcut pass it. */
+  readonly allowSplit?: boolean;
+}) {
+  return <TooltipProvider>
+    <div className="flex items-center gap-2">
+      <ToggleGroup label={COPY.zoomGroup} value={mode} onValueChange={value => onMode(value as InspectorMode)} items={[
+        { value: 'fit', label: COPY.fit, tooltip: 'Fit the photo in the window (F)' },
+        { value: 'actual', label: COPY.actual, tooltip: 'One result pixel per screen pixel (F)' },
+      ]} />
+      <ToggleGroup label={COPY.sideGroup} value={side} onValueChange={value => onSide(value as InspectorSide)} items={[
+        { value: 'before', label: COPY.before, tooltip: 'Show the original (B)' },
+        { value: 'after', label: COPY.after, tooltip: 'Show the result (B)' },
+        ...(allowSplit ? [{ value: 'split', label: COPY.split, tooltip: 'Original left of centre, result right of it (S)' }] : []),
+      ]} />
     </div>
-  </>;
+  </TooltipProvider>;
 }

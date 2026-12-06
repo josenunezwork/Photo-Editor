@@ -60,7 +60,7 @@ function display(inspect = vi.fn(async () => full)) {
   const put = vi.fn();
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ putImageData: put } as unknown as CanvasRenderingContext2D);
   vi.stubGlobal('ImageData', class { constructor(public data: Uint8ClampedArray, public width: number, public height: number) {} });
-  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   const props = { jobId: full.jobId, ordinal: 0, plan: fixture.plan, title: 'A', rasters, refresh: 0, ready: true,
     onClose: vi.fn(), returnFocus: () => null };
   return { props, put, rasters };
@@ -78,10 +78,10 @@ it('displays exact native bytes, pans and toggles without changing borrowed arra
   expect(after.style.width).toBe('720px');
   const before = hash(full.result.record.candidate.source.rgba);
   fireEvent.keyDown(screen.getByRole('region', { name: COPY.viewport }), { key: 'ArrowRight' });
-  fireEvent.click(screen.getByRole('button', { name: COPY.before }));
-  fireEvent.click(screen.getByRole('button', { name: COPY.fit }));
-  fireEvent.click(screen.getByRole('button', { name: COPY.actual }));
-  fireEvent.click(screen.getByRole('button', { name: COPY.after }));
+  fireEvent.click(screen.getByRole('radio', { name: COPY.before }));
+  fireEvent.click(screen.getByRole('radio', { name: COPY.fit }));
+  fireEvent.click(screen.getByRole('radio', { name: COPY.actual }));
+  fireEvent.click(screen.getByRole('radio', { name: COPY.after }));
   expect(hash(full.result.record.candidate.source.rgba)).toBe(before);
   expect(hash(put.mock.calls.at(-1)![0].data)).toBe(hash(pixels.rgba));
   expect(fetch).not.toHaveBeenCalled();
@@ -129,7 +129,7 @@ it('invalidates same-row loads on refresh and disposes without throwing or nativ
   expect(screen.queryByRole('img')).toBeNull();
   act(() => rasters.dispose());
   expect(screen.getByText(`${COPY.unavailable} · ${COPY.draft}`)).toBeTruthy();
-  expect(screen.queryByRole('button', { name: COPY.actual })).toBeNull();
+  expect(screen.queryByRole('radio', { name: COPY.actual })).toBeNull();
 });
 
 it('never calls a failed full-size check 100 percent and exposes no After pixels', async () => {
@@ -138,7 +138,7 @@ it('never calls a failed full-size check 100 percent and exposes no After pixels
   render(<ProjectMethodInspector {...props} />);
   await screen.findByText(COPY.failed(['execution-time-limit']));
   expect(screen.queryByRole('img')).toBeNull();
-  expect(screen.queryByRole('button', { name: COPY.actual })).toBeNull();
+  expect(screen.queryByRole('radio', { name: COPY.actual })).toBeNull();
 });
 
 describe('ReviewRasters inspection', () => {
@@ -261,7 +261,10 @@ it('drops a late completion after the inspector closes', async () => {
 });
 
 describe('inspector keys', () => {
-  const pressed = (name: string) => screen.getByRole('button', { name }).getAttribute('aria-pressed');
+  const pressed = (name: string) => {
+    const radio = screen.queryByRole('radio', { name });
+    return radio ? radio.getAttribute('aria-checked') : screen.getByRole('button', { name }).getAttribute('aria-pressed');
+  };
   const anyOrdinal = () => vi.fn(async (ordinal: number) => ({ ...full, ordinal }));
 
   it('pages with J and K once each, and leaves modifiers, text fields and arrows alone', async () => {
@@ -300,8 +303,8 @@ describe('inspector keys', () => {
   it('keeps Fit and Before pressed when the photo changes', async () => {
     const { props } = display(anyOrdinal() as never);
     const view = render(<ProjectMethodInspector {...props} />);
-    fireEvent.click(await screen.findByRole('button', { name: COPY.fit }));
-    fireEvent.click(screen.getByRole('button', { name: COPY.before }));
+    fireEvent.click(await screen.findByRole('radio', { name: COPY.fit }));
+    fireEvent.click(screen.getByRole('radio', { name: COPY.before }));
     expect([pressed(COPY.fit), pressed(COPY.before)]).toEqual(['true', 'true']);
     view.rerender(<ProjectMethodInspector {...props} ordinal={1} title="B" />);
     await screen.findByRole('img', { name: COPY.before });
@@ -350,14 +353,17 @@ it('loads a ready row exactly once through the extracted viewport, however it is
   await screen.findByRole('img', { name: COPY.after });
   const viewport = screen.getByRole('region', { name: COPY.viewport });
   for (const key of ['ArrowRight', 'ArrowDown', 'f', 'b', 'f', 'b']) fireEvent.keyDown(viewport, { key });
-  for (const name of [COPY.fit, COPY.before, COPY.actual, COPY.after]) fireEvent.click(screen.getByRole('button', { name }));
+  for (const name of [COPY.fit, COPY.before, COPY.actual, COPY.after]) fireEvent.click(screen.getByRole('radio', { name }));
   expect(inspect).toHaveBeenCalledTimes(1);
   expect(inspect).toHaveBeenCalledWith(0);
   expect(screen.getByRole('img', { name: COPY.after })).toBeTruthy();
 });
 
 describe('triage loupe', () => {
-  const pressed = (name: string) => screen.getByRole('button', { name }).getAttribute('aria-pressed');
+  const pressed = (name: string) => {
+    const radio = screen.queryByRole('radio', { name });
+    return radio ? radio.getAttribute('aria-checked') : screen.getByRole('button', { name }).getAttribute('aria-pressed');
+  };
 
   it('toggles the Look guides with G over the output plane, at the Look margin', async () => {
     const { props } = display();
@@ -438,10 +444,10 @@ describe('triage loupe', () => {
     render(<ProjectMethodInspector {...props} />);
     await screen.findByRole('img', { name: COPY.after });
     const viewport = screen.getByRole('region', { name: COPY.viewport });
-    const split = screen.getByRole('button', { name: COPY.split });
-    expect(split.getAttribute('aria-pressed')).toBe('false');
+    const split = screen.getByRole('radio', { name: COPY.split });
+    expect(split.getAttribute('aria-checked')).toBe('false');
     fireEvent.keyDown(viewport, { key: 's' });
-    expect(split.getAttribute('aria-pressed')).toBe('true');
+    expect(split.getAttribute('aria-checked')).toBe('true');
     expect(screen.getByRole('img', { name: COPY.before })).toBeTruthy();
     expect(screen.getByRole('img', { name: COPY.after })).toBeTruthy();
     // Before covers the plane left of the viewport's centre line, in plane pixels.
@@ -450,11 +456,11 @@ describe('triage loupe', () => {
     const clip = document.querySelector<HTMLElement>('[data-inspector-split]')!.style.clipPath;
     expect(clip).toBe(`inset(0 ${Math.round(720 - Math.min(720, Math.max(0, 200 - x!)))}px 0 0)`);
     fireEvent.keyDown(viewport, { key: 's' });
-    expect(split.getAttribute('aria-pressed')).toBe('false');
+    expect(split.getAttribute('aria-checked')).toBe('false');
     expect(screen.queryByRole('img', { name: COPY.before })).toBeNull();
     fireEvent.click(split);
     fireEvent.keyDown(viewport, { key: 'b' });
-    expect(screen.getByRole('button', { name: COPY.before }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('radio', { name: COPY.before }).getAttribute('aria-checked')).toBe('true');
     expect(document.querySelector('[data-inspector-split]')).toBeNull();
   });
 
