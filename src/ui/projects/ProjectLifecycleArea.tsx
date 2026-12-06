@@ -39,10 +39,13 @@ export function ProjectDeletionNotice() {
   </div>;
 }
 
+const SEGMENT = 'focus-ring inline-flex h-6 items-center rounded px-3 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:text-primary aria-[current=page]:bg-[var(--control-fill)] aria-[current=page]:text-primary [@media(pointer:coarse)]:h-9';
+
+/** The scope switch: one segmented control, the current view marked with `aria-current`. */
 export function ProjectLifecycleNavigation({ view, onChange }: { view: ProjectLifecycleView; onChange: (view: ProjectLifecycleView) => void }) {
-  return <nav aria-label={COPY.views} className="flex flex-wrap gap-2 border-b border-border px-4 py-2">
+  return <nav aria-label={COPY.views} className="inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-border bg-input p-0.5" data-project-scope>
     {(['active', 'archived', 'deleted'] as const).map(value => <button aria-current={value === view ? 'page' : undefined}
-      className={BUTTON + ' aria-[current=page]:border-action-border aria-[current=page]:font-semibold'} key={value}
+      className={SEGMENT} key={value}
       onClick={() => onChange(value)} type="button">{COPY[value]}</button>)}
   </nav>;
 }
@@ -67,9 +70,8 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
     } catch { setError(true); }
     finally { setBusy(false); }
   };
-  return <section className="min-h-0 flex-1 overflow-y-auto p-6" aria-label={COPY[view]}>
-    <h2 className="text-[18px] font-semibold text-primary">{COPY[view]}</h2>
-    <p className="mt-2 max-w-2xl text-[12px] text-secondary">{view === 'deleted' ? COPY.retained : COPY.archivedDescription}</p>
+  return <section className="min-h-0 flex-1 overflow-y-auto px-4 pb-6 pt-2" aria-label={COPY[view]}>
+    <p className="max-w-2xl text-[12px] text-secondary">{view === 'deleted' ? COPY.retained : COPY.archivedDescription}</p>
     {error ? <p role="alert" className="mt-3 text-[12px] text-primary">{COPY.failure}</p> : null}
     {shown.length === 0 ? <p className="mt-6 text-[13px] text-secondary">{view === 'deleted' ? COPY.emptyDeleted : COPY.emptyArchived}</p> :
       <ul className="mt-5 max-w-3xl space-y-3">{shown.map(project => <li className="focus-ring flex flex-wrap items-center gap-3 rounded border border-border bg-panel-raised p-3"

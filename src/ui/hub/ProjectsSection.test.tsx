@@ -270,6 +270,17 @@ describe('what the Library says about its own storage', () => {
     expect(container.textContent).not.toMatch(/durable/iu);
   });
 
+  it('puts the title, count, scope and one primary action in a single header row', async () => {
+    seed([project({ id: 'p1', name: 'Yosemite' })]);
+    const { container } = renderSection();
+    await waitFor(() => expect(container.querySelector('[data-project-count]')).not.toBeNull());
+    const header = container.querySelector('[data-projects-header]')!;
+    expect(header.querySelector('h2')?.textContent).toBe(PROJECTS_SECTION_COPY.title);
+    expect(header.querySelectorAll('nav[data-project-scope] button')).toHaveLength(3);
+    expect(header.querySelectorAll('button.bg-action')).toHaveLength(1);
+    expect(header.querySelector('button.bg-action')?.textContent).toBe(PROJECTS_SECTION_COPY.importFolder);
+  });
+
   it('offers Keep on This Device only when the browser has not been asked, and only on a click', async () => {
     seed([project({ id: 'p1', name: 'Yosemite' })]);
     persistedMock.mockResolvedValue(true);
@@ -290,7 +301,8 @@ describe('what the Library says about its own storage', () => {
 
     persistedMock.mockResolvedValue(false);
     renderSection();
-    const keep = await screen.findByRole('button', { name: LIBRARY_STORAGE_COPY.keepLabel });
+    await userEvent.click(await screen.findByRole('button', { name: PROJECTS_SECTION_COPY.moreActions }));
+    const keep = await screen.findByRole('menuitem', { name: LIBRARY_STORAGE_COPY.keepLabel });
     // Reading the gate must never raise the browser's permission prompt.
     expect(requestMock).not.toHaveBeenCalled();
 
@@ -308,7 +320,8 @@ describe('what the Library says about its own storage', () => {
     expect(region).not.toBeNull();
     expect(region?.textContent).toBe('');
 
-    await userEvent.click(await screen.findByRole('button', { name: LIBRARY_STORAGE_COPY.keepLabel }));
+    await userEvent.click(await screen.findByRole('button', { name: PROJECTS_SECTION_COPY.moreActions }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: LIBRARY_STORAGE_COPY.keepLabel }));
 
     await waitFor(() => {
       expect(
