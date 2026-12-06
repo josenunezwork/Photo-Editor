@@ -46,13 +46,16 @@ describe('grid tile caption', () => {
     expect(container.querySelector('[data-project-photo-target]')?.parentElement?.contains(state)).toBe(false);
   });
 
-  it('shortens a long name in the middle so names that differ at the end stay distinct', () => {
+  it('shortens a long name once, by width, with a fixed tail so names that differ at the end stay distinct', () => {
     const a = { ...photo, id: 'a', title: 'Locker bank front view - walnut finish - 2400px.png' };
     const b = { ...photo, id: 'b', title: 'Locker bank front view - walnut finish - 1200px.png' };
-    const first = renderTile('none', a).container.querySelector('[data-project-doc-title]')!.textContent;
+    const tailOf = (container: HTMLElement) => container.querySelector('[data-project-doc-title] span > span:last-child')!;
+    const first = renderTile('none', a).container;
+    expect(first.querySelector('[data-project-doc-title]')!.textContent).toBe(a.title);
+    const firstTail = tailOf(first).textContent;
+    expect(tailOf(first).className).toContain('shrink-0');
     cleanup();
-    const second = renderTile('none', b).container.querySelector('[data-project-doc-title]')!.textContent;
-    expect(first).toContain('…');
-    expect(first).not.toBe(second);
+    const second = renderTile('none', b).container;
+    expect(tailOf(second).textContent).not.toBe(firstTail);
   });
 });
