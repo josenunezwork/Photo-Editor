@@ -401,15 +401,16 @@ export function ProjectHub(props: ProjectHubProps) {
     guardExportDeparture(() => {
       setHubSection('projects');
       selectHubProject(result.projectId);
+      // The highlight belongs to the open the person confirmed, never to a question still pending.
+      if (result.kind === 'document' && result.refId) {
+        setHubSearchHit(result.refId);
+        window.clearTimeout(searchHitTimerRef.current ?? undefined);
+        searchHitTimerRef.current = window.setTimeout(() => {
+          useLibraryStore.getState().setHubSearchHit(null);
+          searchHitTimerRef.current = null;
+        }, 1_600);
+      }
     });
-    if (result.kind === 'document' && result.refId) {
-      setHubSearchHit(result.refId);
-      window.clearTimeout(searchHitTimerRef.current ?? undefined);
-      searchHitTimerRef.current = window.setTimeout(() => {
-        useLibraryStore.getState().setHubSearchHit(null);
-        searchHitTimerRef.current = null;
-      }, 1_600);
-    }
     setQuery('');
     setMobileSearchOpen(false);
     searchInputRef.current?.blur();

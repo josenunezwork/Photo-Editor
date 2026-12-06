@@ -1,21 +1,2 @@
-/**
- * In-app departure guard for a running project export. The Project Detail page registers it
- * only while an export is running; every in-app way out of the page asks it first. With no
- * guard registered (idle, finished, another page) departure proceeds at once. Closing the tab
- * is a separate concern owned by the job coordinator, not by this guard.
- */
-type DepartureGuard = (proceed: () => void) => void;
-
-let active: DepartureGuard | null = null;
-
-/** Registers the page's guard; the returned function removes it only if it is still the active one. */
-export function registerExportDepartureGuard(guard: DepartureGuard): () => void {
-  active = guard;
-  return () => { if (active === guard) active = null; };
-}
-
-/** Runs `proceed` now, or after the person confirms when an export is running. */
-export function guardExportDeparture(proceed: () => void): void {
-  if (active) active(proceed);
-  else proceed();
-}
+// The registry lives in `lib/shell` so the `openProjectHub` facade can ask it; UI keeps its old import path.
+export { registerExportDepartureGuard, guardExportDeparture } from '@/lib/shell/exportDepartureGuard';
