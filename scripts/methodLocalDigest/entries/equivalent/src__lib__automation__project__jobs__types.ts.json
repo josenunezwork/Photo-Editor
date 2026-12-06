@@ -1,6 +1,0 @@
-{
-  "file": "src/lib/automation/project/jobs/types.ts",
-  "qualified": "99251318dad312de056766066139df8a3d947eab888aef46843aac7db6e10a69",
-  "equivalent": "bfdc912c07f6b1d930f1b8bdaab9489fbaf954783296606f06819efecc2eaf9b",
-  "reason": "Metadata screening cache sizing only (2048 to 16384 strings); no behaviour change, same accept/reject results."
-}
