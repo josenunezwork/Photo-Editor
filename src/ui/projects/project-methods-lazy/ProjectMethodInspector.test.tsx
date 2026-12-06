@@ -342,3 +342,16 @@ describe('inspector keys', () => {
     opener.remove();
   });
 });
+
+it('loads a ready row exactly once through the extracted viewport, however it is panned, fitted or toggled', async () => {
+  const inspect = vi.fn(async () => full);
+  const { props } = display(inspect);
+  render(<ProjectMethodInspector {...props} />);
+  await screen.findByRole('img', { name: COPY.after });
+  const viewport = screen.getByRole('region', { name: COPY.viewport });
+  for (const key of ['ArrowRight', 'ArrowDown', 'f', 'b', 'f', 'b']) fireEvent.keyDown(viewport, { key });
+  for (const name of [COPY.fit, COPY.before, COPY.actual, COPY.after]) fireEvent.click(screen.getByRole('button', { name }));
+  expect(inspect).toHaveBeenCalledTimes(1);
+  expect(inspect).toHaveBeenCalledWith(0);
+  expect(screen.getByRole('img', { name: COPY.after })).toBeTruthy();
+});

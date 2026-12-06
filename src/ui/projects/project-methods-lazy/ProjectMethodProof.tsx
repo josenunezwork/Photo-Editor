@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import { describeMethodResultNotes } from '@/lib/automation/generalImage/methodBrandMarks';
 import { methodSampleTrialView } from '@/lib/automation/generalImage/methodSampleProof';
 import type { LibraryDocumentRef } from '@/lib/library/types';
@@ -11,6 +11,7 @@ import { prepareMethodComparison, ProjectMethodComparison } from './ProjectMetho
 import { ProjectMethodMaskLegend } from './ProjectMethodMaskLegend';
 import { BUTTON, PRIMARY, TOGGLE } from './projectMethodsStyles';
 import { RgbaView } from './RgbaView';
+import { hasNativeSamplePixels, ProjectMethodSampleInspector } from './ProjectMethodSampleInspector';
 
 export interface ProjectMethodSampleMaskInspector {
   readonly toggleLabel: string;
@@ -62,6 +63,13 @@ export function ProjectMethodSampleCard({ trial, photo: ref, targetSize, accepte
   const original = trial.witness ?? ref;
   const larger = original && targetSize && (targetSize.width > original.width || targetSize.height > original.height);
   const smaller = original && targetSize && !larger && isMuchSmallerProjectMethodResult(original, targetSize);
+  // Inspect is offered only for a passing sample whose full-size result is already in memory. The open view is
+  // tied to that exact candidate, so a retry or replacement closes it before paint.
+  const inspectable = passed && hasNativeSamplePixels(candidate) ? candidate : null;
+  const [inspecting, setInspecting] = useState<typeof candidate | null>(null);
+  if (inspecting && inspecting !== inspectable) setInspecting(null);
+  const inspectOpener = useRef<HTMLButtonElement | null>(null);
+  const openInspector = inspectable ? (opener: HTMLButtonElement) => { inspectOpener.current = opener; setInspecting(inspectable); } : undefined;
   const replaceButton = onReplace ? <button className={BUTTON} disabled={busy} onClick={onReplace} type="button">{replaceLabel}</button> : null;
 
   const openMaskView = () => {
@@ -117,8 +125,10 @@ export function ProjectMethodSampleCard({ trial, photo: ref, targetSize, accepte
         ) : null}
       </figure>
     ) : (
-      <ProjectMethodComparison afterFallback={COPY.noSampleResult} comparison={comparison} thumbnail={ref?.thumbnail} title={title} />
+      <ProjectMethodComparison afterFallback={COPY.noSampleResult} comparison={comparison} onInspect={openInspector} thumbnail={ref?.thumbnail} title={title} />
     )}
+    {inspecting && inspecting === inspectable ? <ProjectMethodSampleInspector candidate={inspecting} onClose={() => setInspecting(null)}
+      returnFocus={() => inspectOpener.current?.isConnected ? inspectOpener.current : null} title={title} /> : null}
     {cardNotes ? <p className="text-[11px] text-secondary" data-project-method-card-notes="true">{cardNotes}</p> : null}
     {larger ? <p className="text-[11px] text-secondary">{COPY.largerThanOriginal(original.width, original.height)}
       {candidate ? ` ${COPY.largerCanvasPadding}` : ''}</p> : null}
