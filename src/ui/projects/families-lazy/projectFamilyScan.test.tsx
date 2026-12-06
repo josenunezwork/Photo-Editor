@@ -135,10 +135,10 @@ it('caches thumbnail decode failures by revision, places failed photos in Not gr
   // `d1` and `d2` group into Door Engraving, while `d3` (failed decode) goes to Not grouped despite sharing the name stem.
   const doorRow = screen.getByRole('region', { name: 'Door Engraving' });
   const notGroupedRow = screen.getByRole('region', { name: COPY.looseTitle });
-  expect(within(doorRow).getByText('01-custom-door-engraving-silver.jpg')).toBeTruthy();
-  expect(within(doorRow).getByText('28-custom-door-engraving-green.jpg')).toBeTruthy();
-  expect(within(doorRow).queryByText('31-custom-door-engraving-black.jpg')).toBeNull();
-  expect(within(notGroupedRow).getByText('31-custom-door-engraving-black.jpg')).toBeTruthy();
+  expect(within(doorRow).getByTitle((title: string) => title.includes('01-custom-door-engraving-silver.jpg'))).toBeTruthy();
+  expect(within(doorRow).getByTitle((title: string) => title.includes('28-custom-door-engraving-green.jpg'))).toBeTruthy();
+  expect(within(doorRow).queryByTitle((title: string) => title.includes('31-custom-door-engraving-black.jpg'))).toBeNull();
+  expect(within(notGroupedRow).getByTitle((title: string) => title.includes('31-custom-door-engraving-black.jpg'))).toBeTruthy();
   expect(document.querySelector('[data-project-families-scanning]')).toBeNull();
 
   // Rating a photo updates `photos` without changing thumbnail revisions: no rescan starts and no scanning indicator flashes.
@@ -197,5 +197,5 @@ it('caches thumbnail decode failures by revision, places failed photos in Not gr
       working={false}
     />,
   );
-  expect(within(screen.getByRole('region', { name: 'Door Engraving' })).getByText('31-custom-door-engraving-black.jpg')).toBeTruthy();
+  expect(within(screen.getByRole('region', { name: 'Door Engraving' })).getByTitle((title: string) => title.includes('31-custom-door-engraving-black.jpg'))).toBeTruthy();
 });
