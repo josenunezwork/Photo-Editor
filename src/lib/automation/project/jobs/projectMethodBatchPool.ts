@@ -26,8 +26,40 @@ export interface BatchPoolSizingInput {
   readonly targetCount: number;
 }
 
+/** Peak renderer memory of one worker preparing a photo of this many pixels. */
+export function projectBatchWorkerPeakBytes(pixels: number): number {
+  return 64 * MIB + 64 * pixels;
+}
+
+/**
+ * The photo size the pool is sized for. The upper median keeps one camera file among shop photos from
+ * narrowing the whole run to a single worker; the window's running-memory admission makes that file wait
+ * until it can run alone.
+ */
+export function typicalProjectBatchPixels(pixels: readonly number[]): number {
+  if (!pixels.length) return 0;
+  const sorted = [...pixels].sort((a, b) => a - b);
+  return sorted[Math.floor(sorted.length / 2)]!;
+}
+
+/**
+ * How long a worker may stay silent on one photo. The clock runs only while the worker owes the page a
+ * message, so time spent waiting for the page (a photo's turn at the shared services, a SAM reply) does
+ * not count. Ordinary photos finish in seconds; the allowance covers a cold first model inference and a
+ * busy page, because expiry costs the photo a retry and a lower value would retry healthy work.
+ */
+export function projectMethodWorkerDeadlineMs(pixels: number): number {
+  return 120_000 + 20_000 * Math.ceil(pixels / 1_000_000);
+}
+
+export class ProjectMethodWorkerTimeoutError extends Error {
+  override readonly name = 'ProjectMethodWorkerTimeoutError';
+
+  constructor() { super('A local method worker took too long on one photo.'); }
+}
+
 export function computeProjectBatchPoolLimits(input: BatchPoolSizingInput) {
-  const perWorkerPeakBytes = 64 * MIB + 64 * input.maxTargetPixels;
+  const perWorkerPeakBytes = projectBatchWorkerPeakBytes(input.maxTargetPixels);
   const deviceBudget = input.deviceMemoryGiB !== null ? input.deviceMemoryGiB * GIB * 0.25
     : input.jsHeapLimitBytes !== null ? input.jsHeapLimitBytes * 0.45 : 768 * MIB;
   // Workers share renderer memory with the editor. Bitmap and canvas backing stores
@@ -36,7 +68,7 @@ export function computeProjectBatchPoolLimits(input: BatchPoolSizingInput) {
   const cpuCap = Math.min(9, Math.max(1, Math.floor(input.hardwareConcurrency / 2)));
   const memCap = Math.max(1, Math.floor(poolBudgetBytes / perWorkerPeakBytes));
   const applyWorkers = Math.min(input.targetCount, cpuCap, memCap);
-  return { applyWorkers, keepWorkers: Math.min(4, applyWorkers), perWorkerPeakBytes,
+  return { applyWorkers, keepWorkers: Math.min(4, applyWorkers), perWorkerPeakBytes, poolBudgetBytes,
     maxInFlightCandidateBytes: Math.floor(poolBudgetBytes * 0.5) };
 }
 
@@ -51,7 +83,16 @@ export function browserProjectBatchPoolLimits(maxTargetPixels: number, targetCou
 
 type Settled<T> = { readonly value: T } | { readonly error: unknown };
 
-/** One consumer owns the commit boundary. Reserved bytes cover running and completed work alike. */
+function isAbortError(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError';
+}
+
+/**
+ * One consumer owns the commit boundary. Reserved bytes cover running and completed work alike; running
+ * bytes cover only work still in a worker, and an ordinal that exceeds either allowance runs alone.
+ * With `isolate`, a preparation that rejects for a reason other than an abort runs once more, and a second
+ * rejection becomes that ordinal's own outcome instead of ending the window.
+ */
 export async function runOrderedProjectMethodWindow<T>(input: {
   readonly from: number;
   readonly end: number;
@@ -60,13 +101,18 @@ export async function runOrderedProjectMethodWindow<T>(input: {
   readonly estimateBytes: (ordinal: number) => number;
   readonly prepare: (ordinal: number) => Promise<T>;
   readonly commit: (ordinal: number, result: T) => boolean | Promise<boolean>;
+  readonly runningByteLimit?: number;
+  readonly estimateRunningBytes?: (ordinal: number) => number;
+  readonly isolate?: (ordinal: number, error: unknown) => T;
   readonly signal?: AbortSignal;
 }): Promise<void> {
-  const { from, end, workers, byteLimit, estimateBytes, prepare, commit, signal } = input;
+  const { from, end, workers, byteLimit, estimateBytes, prepare, commit, signal,
+    runningByteLimit = Infinity, estimateRunningBytes, isolate } = input;
   const window = new Map<number, { bytes: number; result?: Settled<T> }>();
   let next = from;
   let active = 0;
   let reserved = 0;
+  let running = 0;
   let wake: (() => void) | undefined;
   let stopped = false;
   const changed = () => { wake?.(); wake = undefined; };
@@ -75,21 +121,29 @@ export async function runOrderedProjectMethodWindow<T>(input: {
       const bytes = estimateBytes(next);
       // A single ordinary full-size target must be able to run even when it exceeds the queue allowance.
       if (window.size && reserved + bytes > byteLimit) return;
+      const runningBytes = estimateRunningBytes?.(next) ?? 0;
+      if (active && running + runningBytes > runningByteLimit) return;
       const ordinal = next++;
       const slot: { bytes: number; result?: Settled<T> } = { bytes };
       window.set(ordinal, slot);
       reserved += bytes;
+      running += runningBytes;
       active++;
       const settle = (result: Settled<T>) => {
         active--;
+        running -= runningBytes;
         if (stopped) return;
         slot.result = result;
         changed();
         fill();
       };
-      void Promise.resolve().then(() => prepare(ordinal)).then(
-        value => settle({ value }), error => settle({ error }),
-      );
+      const attempt = () => Promise.resolve().then(() => prepare(ordinal));
+      const isolated = (last: boolean) => (error: unknown): T | Promise<T> => {
+        // A stop is not a fault of this photo: it ends the window exactly as it does without isolation.
+        if (!isolate || stopped || signal?.aborted || isAbortError(error)) throw error;
+        return last ? isolate(ordinal, error) : attempt().catch(isolated(true));
+      };
+      void attempt().catch(isolated(false)).then(value => settle({ value }), error => settle({ error }));
     }
   };
   signal?.addEventListener('abort', changed);
@@ -193,6 +247,7 @@ export class ProjectMethodBatchPool {
     readonly service?: Service;
     readonly portsDone?: () => void;
     readonly signal?: AbortSignal;
+    readonly deadlineMs?: number;
   } = {}): Promise<ProjectMethodWorkerResult> {
     if (this.closed) return Promise.reject(this.aborter.signal.reason);
     options.signal?.throwIfAborted();
@@ -205,7 +260,24 @@ export class ProjectMethodBatchPool {
     };
     return new Promise((resolve, reject) => {
       const calls = new Map<number, AbortController>();
+      let watchdog = undefined as ReturnType<typeof setTimeout> | undefined;
+      const disarm = () => {
+        if (watchdog !== undefined) clearTimeout(watchdog);
+        watchdog = undefined;
+      };
+      // The worker is on the clock only while no service call of its own is waiting on the page.
+      const arm = () => {
+        disarm();
+        if (options.deadlineMs === undefined || calls.size || slot.pending?.id !== id) return;
+        watchdog = setTimeout(() => {
+          watchdog = undefined;
+          worker.terminate();
+          slot.failed = true;
+          fail(new ProjectMethodWorkerTimeoutError());
+        }, options.deadlineMs);
+      };
       const finish = () => {
+        disarm();
         options.signal?.removeEventListener('abort', cancel);
         for (const controller of calls.values()) controller.abort();
         calls.clear();
@@ -232,11 +304,20 @@ export class ProjectMethodBatchPool {
         if (data.id !== id) return;
         if (data.kind === 'ports-done') { options.portsDone?.(); return; }
         if (data.kind === 'result') { finish(); resolve(data.result); return; }
-        if (data.kind === 'failed') { fail(new Error(data.error)); return; }
+        if (data.kind === 'failed') {
+          // A photo that failed in a worker gets its second attempt in a new one, with no state left by the first.
+          if (task.kind === 'prepare') {
+            worker.terminate();
+            slot.failed = true;
+          }
+          fail(new Error(data.error));
+          return;
+        }
         if (data.kind === 'call-abort') { calls.get(data.callId)?.abort(); return; }
         const { call, callId } = data;
         const controller = new AbortController();
         calls.set(callId, controller);
+        disarm();
         void Promise.resolve().then(() => {
           if (!options.service) throw new Error('This method worker task does not have a service port.');
           return options.service(call, post, id, controller.signal);
@@ -246,12 +327,20 @@ export class ProjectMethodBatchPool {
             message: error instanceof Error ? error.message : 'The local method service failed.',
             code: typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string' ? error.code : undefined,
           } }),
-        ).catch(fail).finally(() => calls.delete(callId));
+        ).catch(fail).finally(() => {
+          if (calls.delete(callId)) arm();
+        });
       };
       try {
         post({ kind: 'task', id, task }, task.kind === 'materialize' ? projectMethodCandidateTransfers(task.record) : undefined);
+        arm();
       }
-      catch (error) { fail(error); }
+      catch (error) {
+        // The worker never received the task, so nothing will answer on it; a caller's retry needs another worker.
+        worker.terminate();
+        slot.failed = true;
+        fail(error);
+      }
     });
   }
 
@@ -269,7 +358,7 @@ export class ProjectMethodBatchPool {
 
   async prepare(ordinal: number, source: ProjectMethodSourceInput, sam: MethodSamPort | undefined,
     sessions: ReadonlyMap<string, LocalMethodCapabilitySessionHandle>, preparedPhoto?: ProjectPhotoPrepLocator,
-    openModel?: OpenObjectSegmentation): Promise<ProjectMethodWorkerOutcome> {
+    openModel?: OpenObjectSegmentation, deadlineMs?: number): Promise<ProjectMethodWorkerOutcome> {
     if (!this.turns) throw new Error('The method pool has no active job.');
     const turns = this.turns;
     const lifetime = this.aborter.signal;
@@ -301,6 +390,7 @@ export class ProjectMethodBatchPool {
         connection?.disconnect();
         connection = undefined;
       },
+      deadlineMs,
     });
     if (result.kind === 'witness' || result.kind === 'brand-summary' || result.kind === 'materialized') throw new Error('The method worker returned the wrong response.');
     return result;
