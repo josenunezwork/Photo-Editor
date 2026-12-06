@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, chmodSync, r
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import ts from 'typescript';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import qualification from '../tests/runner/dependency-qualification.json';
 import {
   unitGroups, TEST_GROUPS, assertClassified, changedFiles,
@@ -21,7 +21,15 @@ vi.mock('node:fs', async (importOriginal) => {
 });
 
 // A landing gate started with a named base or re-exec exports those vars; fixtures test defaults.
-beforeEach(() => { delete process.env.GATE_BASE; delete process.env.GATE_UNIT_FILES; delete process.env.GATE_NODE_REEXECED; });
+// The lander runs this file with GIMPSHOP_LANDER=1, GATE_SCOPE=scoped and GATE_PINS_ONLY=generated; no case may inherit
+// those switches, so every child process starts from `gateFreeEnv()` and sets only what the case wants.
+const GATE_CONTROL = /^(?:GATE_\w+|GIMPSHOP_LANDER|GIMPSHOP_BUILD_OUT_DIR|UPDATE_\w+_PIN|UPDATE_EDITOR_STORE_SURFACE|VITE_NODE_DEBUG_DUMP)$/;
+function gateFreeEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
+  return { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !GATE_CONTROL.test(key))), ...extra };
+}
+const inheritedControl = Object.fromEntries(Object.entries(process.env).filter(([key]) => GATE_CONTROL.test(key)));
+beforeEach(() => { for (const key of Object.keys(process.env)) if (GATE_CONTROL.test(key)) delete process.env[key]; });
+afterAll(() => { Object.assign(process.env, inheritedControl); });
 
 const selected = (paths: string[] | null, options = {}) => planGroups(options, paths).filter(group => group.selected).map(group => group.id);
 const unitIds = TEST_GROUPS.map(group => group.id);
@@ -268,7 +276,7 @@ function gateCli(args: string[], psBody = 'exit 0', npmBody = 'echo unit-groups=
   return spawnSync(options.nodePath ?? process.execPath, [resolve(root, 'scripts/gate.mjs'), ...args], {
     cwd: root, encoding: 'utf8',
     env: {
-      ...process.env,
+      ...gateFreeEnv(),
       GATE_NODE_REEXECED: '',
       ...options.env,
       ...(options.changedPath ? { GATE_BASE: 'HEAD' } : {}),
@@ -362,7 +370,7 @@ it.each(['', 'editor-unit', 'engine-worker', 'offline-pipelines'])('the actual p
   const discover = () => execFileSync(process.execPath, [
     'node_modules/vitest/vitest.mjs', 'list', '--config', 'vitest.parallel.config.ts',
     '--file-parallelism', '--filesOnly', '--json',
-  ], { cwd: process.cwd(), encoding: 'utf8', maxBuffer: 2 * 1024 * 1024, env: { ...process.env, GATE_UNIT_GROUPS: value } });
+  ], { cwd: process.cwd(), encoding: 'utf8', maxBuffer: 2 * 1024 * 1024, env: gateFreeEnv({ GATE_UNIT_GROUPS: value }) });
   // Unsupported platforms retain the runner's refusal instead of widening its admission.
   if (!qualification.candidatePlatforms.includes(process.platform)
     || !qualification.candidateNodeMajors.includes(Number(process.versions.node.split('.')[0]))) {
@@ -489,7 +497,7 @@ it('the actual parallel config preserves exact file selection across source and 
   const discover = () => execFileSync(process.execPath, [
     'node_modules/vitest/vitest.mjs', 'list', '--config', 'vitest.parallel.config.ts',
     '--file-parallelism', '--filesOnly', '--json',
-  ], { encoding: 'utf8', env: { ...process.env, GATE_UNIT_FILES: JSON.stringify(exact) } });
+  ], { encoding: 'utf8', env: gateFreeEnv({ GATE_UNIT_FILES: JSON.stringify(exact) }) });
   if (!qualification.candidatePlatforms.includes(process.platform)
     || !qualification.candidateNodeMajors.includes(Number(process.versions.node.split('.')[0]))) {
     expect(discover).toThrow('requires a qualified runtime');
@@ -533,7 +541,7 @@ it('uses the installed Vitest changed-file CLI through the qualified config', ()
   const output = execFileSync(process.execPath, [
     'node_modules/vitest/vitest.mjs', 'list', '--config', 'vitest.parallel.config.ts',
     '--file-parallelism', '--filesOnly', '--json', '--changed', 'HEAD',
-  ], { encoding: 'utf8', env: { ...process.env, GATE_UNIT_GROUPS: 'editor-unit', GATE_UNIT_FILES: JSON.stringify([selectedFile]) } });
+  ], { encoding: 'utf8', env: gateFreeEnv({ GATE_UNIT_GROUPS: 'editor-unit', GATE_UNIT_FILES: JSON.stringify([selectedFile]) }) });
   const files = (JSON.parse(output) as { file: string }[]).map(row => row.file.replace(`${process.cwd()}/`, ''));
   expect(files.every(file => file === selectedFile && classifyUnitTest(file) === 'editor-unit')).toBe(true);
 });
