@@ -37,11 +37,51 @@ import { formatMarkCheckError, prepareProjectMethodItem, type PreparedProjectMet
 import type { OpenObjectSegmentation } from '@/lib/segmentation/objectSegmentationPort';
 import type { MethodSamPort } from '@/lib/automation/generalImage/methodLocalSam';
 import type { ProjectMethodReadPermission } from './projectMethodSourceReader';
+import type { ProjectMethodStorageHold } from './projectMethodApplyParallel';
 
 const MARK_SET_CACHE_LIMIT = 8;
 const NONE_MARK_SET_DIGEST = '0'.repeat(64);
 const MARK_CHECK_FAILED_JSON = methodJobJson({ failures: ['mark-check-failed'] });
 const learnedMarkSetCache = new Map<string, BrandMarkSet | null>();
+/** The actor and limit the worker path (projectMethodApplyParallel) uses for the same pause. */
+const STORAGE_HOLD_ACTOR = 'prepared-results-storage';
+const PREPARED_RESULTS_LIMIT_BYTES = 4 * 1024 ** 3;
+
+function holdBytes(value: number | null): number | null {
+  return value !== null && Number.isInteger(value) && value >= 0 ? value : null;
+}
+
+/** Puts the reason for a storage pause on the job record. A refusal means the pause it described is over. */
+async function recordStorageHold(database: AutomationJobsDatabase, jobId: string, hold: ProjectMethodStorageHold): Promise<void> {
+  await database.recordProjectMethodHold(jobId, { kind: hold.kind, ordinal: hold.ordinal,
+    heldByOtherJobs: holdBytes(hold.heldByOtherJobs), neededBytes: holdBytes(hold.neededBytes) }).catch(() => undefined);
+}
+
+/**
+ * The no-Worker path's storage pause. The claimed photo goes back to pending first, so it and every later photo
+ * wait for Resume; then the same warning, pause request and pause the worker path writes. Throws if the pause
+ * cannot be written.
+ */
+async function holdSerialRunForStorage(database: AutomationJobsDatabase, jobId: string, fence: AutomationJobFence,
+  hold: ProjectMethodStorageHold): Promise<void> {
+  requireWrite(await database.releaseItem(jobId, fence, hold.ordinal));
+  const live = (await database.load(jobId)).job;
+  // A cancel that is already waiting wins: the run ends cancelled, with no storage warning and no hold.
+  if (live?.control.kind === 'cancel') {
+    requireWrite(await database.finalizeProjectBatchCancellation(jobId, fence, COPY.cancelled));
+    return;
+  }
+  await database.appendEvent(jobId, fence, { type: 'warning', message: hold.reason }).catch(() => undefined);
+  const requested = await database.requestControl(jobId, 'pause', STORAGE_HOLD_ACTOR);
+  if (requested.status !== 'updated') throw new Error(COPY.checkpointRefused);
+  const paused = await database.transition(jobId, fence, { status: 'paused' });
+  if (paused.status !== 'updated') {
+    // A cancel that arrived between the two writes: `transition` refuses to pause a job that carries one.
+    requireWrite(await database.finalizeProjectBatchCancellation(jobId, fence, COPY.cancelled));
+    return;
+  }
+  await recordStorageHold(database, jobId, hold);
+}
 
 function rememberLearnedMarkSet(key: string, value: BrandMarkSet | null): void {
   if (learnedMarkSetCache.has(key)) learnedMarkSetCache.delete(key);
@@ -446,6 +486,7 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
       const { applyProjectMethodItems } = await import('./projectMethodApplyParallel');
       const outcome = await applyProjectMethodItems({ parsed, job: fresh, fence, database, readProject: getProject, browserWorker,
         capabilitySessions, effectiveMarkSet, photoSetDigest, markCheckError, guard, workerSignal: progress?.signal, onProgress: progress?.onProgress });
+      if (outcome.hold) await recordStorageHold(database, job.id, outcome.hold);
       if (outcome.stopped) return;
       markCheckError = outcome.markCheckError;
     } else {
@@ -501,7 +542,17 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
         catch { requireWrite(await database.skipItem(job.id, fence, ordinal, COPY.storageRefused, true)); continue; }
         try {
           const stored = await measureProjectMethodTiming('prepare.stage', () => database.stageMethodCandidate(job.id, fence, record));
-          if (stored.status === 'storage-full') requireWrite(await database.skipItem(job.id, fence, ordinal, COPY.storageLimit(stored.heldByOtherJobs), true));
+          if (stored.status === 'storage-full') {
+            const ownBytes = (await database.load(job.id)).job?.batchSummary?.candidateStorageBytes;
+            // As on the worker path: a pause helps only when removing other runs' results would make room.
+            if (stored.heldByOtherJobs > 0 && ownBytes !== undefined
+              && ownBytes + stored.neededBytes <= PREPARED_RESULTS_LIMIT_BYTES) {
+              await holdSerialRunForStorage(database, job.id, fence, { kind: 'storage-full', ordinal,
+                reason: COPY.storageLimit(stored.heldByOtherJobs), heldByOtherJobs: stored.heldByOtherJobs, neededBytes: stored.neededBytes });
+              return;
+            }
+            requireWrite(await database.skipItem(job.id, fence, ordinal, COPY.storageLimit(stored.heldByOtherJobs), true));
+          }
           else if (stored.status === 'invalid-transition') requireWrite(await database.skipItem(job.id, fence, ordinal, COPY.storageRefused, true));
           else {
             requireWrite(stored);
@@ -512,8 +563,12 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
           }
         } catch (error) {
           if (error instanceof StorageFullError) {
-            await database.skipItem(job.id, fence, ordinal, error.message, true).catch(() => undefined);
-            throw error;
+            // The device itself is full. If even the pause cannot be written, the run fails with the storage error.
+            try {
+              await holdSerialRunForStorage(database, job.id, fence, { kind: 'storage-full', ordinal, reason: error.message,
+                heldByOtherJobs: null, neededBytes: error.requiredBytes ?? null });
+            } catch { throw error; }
+            return;
           }
           // A rejected storage promise can have committed. Preserve uncertainty; never recompute it on resume.
           await database.markItemUncertain(job.id, fence, ordinal, COPY.uncertainStorage);

@@ -42,21 +42,26 @@ async function runSerial(s: Setup) {
   return (await s.database.listItems('method-job')).items;
 }
 
-it('skips a photo with the storage-limit reason when other runs already fill the prepared-results limit', async () => {
+it('pauses the no-Worker path at the first photo when other runs already fill the prepared-results limit', async () => {
   const s = await methodJobTestSetup();
   const held = LIMIT - 1;
   await holdElsewhere(s, held);
   const items = await runSerial(s);
   expect(items).toHaveLength(3);
+  // Removing the other runs' results would make room, so nothing is skipped: every photo waits for Resume.
   for (const item of items) {
-    expect(item).toMatchObject({ status: 'skipped', needsCheck: true, skipReason: COPY.storageLimit(held) });
-    expect(item.skipReason).not.toBe(COPY.storageRefused);
-    expect(isProjectMethodStorageLimitReason(item.skipReason)).toBe(true);
+    expect(item).toMatchObject({ status: 'pending', skipReason: null });
     expect(item.methodResult).toBeUndefined();
   }
-  expect(COPY.storageLimit(held)).toBe('Not enough room for prepared results on this device. Results from other runs are using 4.0 GB.');
+  const reason = COPY.storageLimit(held);
+  expect(reason).toBe('Not enough room for prepared results on this device. Results from other runs are using 4.0 GB.');
+  expect(reason).not.toBe(COPY.storageRefused);
+  expect(isProjectMethodStorageLimitReason(reason)).toBe(true);
+  expect((await s.database.listEvents('method-job')).events.map(event => event.payload)).toContainEqual({ type: 'warning', message: reason });
   expect(await storedTotal(s)).toBe(held);
-  expect((await s.database.load('method-job')).job?.batchSummary).toMatchObject({ candidateStorageBytes: 0, skipped: 3, processed: 0 });
+  expect((await s.database.load('method-job')).job).toMatchObject({ status: 'paused',
+    batchSummary: { candidateStorageBytes: 0, skipped: 0, processed: 0, nextOrdinal: 0 },
+    methodHold: { kind: 'storage-full', ordinal: 0, heldByOtherJobs: held } });
 });
 
 it('reports the needed bytes and the bytes held by other runs, and keeps a duplicate candidate an invalid transition', async () => {

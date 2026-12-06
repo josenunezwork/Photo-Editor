@@ -28,6 +28,7 @@ import { digestSeriesPutBackReviewV1, type SeriesPutBackJournalV1 } from '@/lib/
 import type { SeriesDraftCleanupV1 } from '@/lib/automation/agent/creativePartner/series/seriesPersistence';
 import { reduceSeriesPreparationV1 } from '@/lib/automation/agent/creativePartner/series/seriesPreparation';
 import { fingerprintAdaptiveGoalEnvelopeV1 } from './goalEnvelope';
+import { methodJobTestSetup } from './projectMethodTestFixtures';
 import { resolveAdaptiveGoalEnvelope, verifyAdaptiveGoalEnvelope } from './adaptiveResolver';
 
 function plan(overrides: Partial<AutomationJobPlan> = {}): AutomationJobPlan {
@@ -2089,5 +2090,104 @@ describe('AutomationJobsDatabase', () => {
     expect(items.map((item) => item.ordinal)).toEqual([0, 1, 2]);
     expect(items.map((item) => item.criticReceipt?.deltas.length)).toEqual([0, 2, 1]);
     expect(items.map((item) => item.documentRefId)).toEqual(['a', 'b', 'c']);
+  });
+});
+
+describe('the storage hold on a Look job record', () => {
+  const hold = { kind: 'storage-full', ordinal: 0, heldByOtherJobs: 2_048, neededBytes: 512 } as const;
+  const rawJob = (s: Awaited<ReturnType<typeof methodJobTestSetup>>) => new Promise<Record<string, unknown>>((resolve, reject) => {
+    const open = s.indexedDb.open(s.databaseName);
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const read = db.transaction(AUTOMATION_JOBS_STORE, 'readonly').objectStore(AUTOMATION_JOBS_STORE).get('method-job');
+      read.onsuccess = () => { db.close(); resolve(read.result as Record<string, unknown>); };
+      read.onerror = () => { db.close(); reject(read.error); };
+    };
+  });
+  async function pausedAtZero(now: () => number = () => 5_000) {
+    const s = await methodJobTestSetup(now);
+    const claim = await s.database.claim('method-job', 'tab', 100_000);
+    if (claim.status !== 'claimed') throw new Error('expected claim');
+    await s.database.requestControl('method-job', 'pause', 'prepared-results-storage');
+    expect(await s.database.transition('method-job', claim.fence, { status: 'paused' })).toMatchObject({ status: 'updated' });
+    return s;
+  }
+
+  it('records a hold only on the pause it describes', async () => {
+    const s = await methodJobTestSetup(() => 5_000);
+    // Queued, then running: no pause to describe.
+    expect(await s.database.recordProjectMethodHold('method-job', hold)).toEqual({ status: 'invalid-transition' });
+    const claim = await s.database.claim('method-job', 'tab', 100_000);
+    if (claim.status !== 'claimed') throw new Error('expected claim');
+    expect(await s.database.recordProjectMethodHold('method-job', hold)).toEqual({ status: 'invalid-transition' });
+    expect('methodHold' in (await s.database.load('method-job')).job!).toBe(false);
+    await s.database.requestControl('method-job', 'pause', 'prepared-results-storage');
+    expect(await s.database.transition('method-job', claim.fence, { status: 'paused' })).toMatchObject({ status: 'updated' });
+    // Paused, but the run is waiting at another photo.
+    expect(await s.database.recordProjectMethodHold('method-job', { ...hold, ordinal: 1 })).toEqual({ status: 'invalid-transition' });
+    expect(await s.database.recordProjectMethodHold('missing', hold)).toEqual({ status: 'missing' });
+
+    const recorded = await s.database.recordProjectMethodHold('method-job', hold);
+    expect(recorded).toMatchObject({ status: 'updated', job: { status: 'paused', methodHold: { ...hold, at: 5_000 } } });
+    expect((await s.database.load('method-job')).job!.methodHold).toEqual({ ...hold, at: 5_000 });
+  });
+
+  it('refuses a hold on a job that is not a Look run', async () => {
+    const factory = new IDBFactory();
+    const database = new AutomationJobsDatabase({ databaseName: `automation-jobs-${Math.random()}`, indexedDb: factory, now: () => 1_000 });
+    await database.submit({ id: 'other', dedupeKey: 'other', plan: plan() });
+    await database.requestControl('other', 'pause', 'person');
+    expect((await database.load('other')).job?.status).toBe('paused');
+    expect(await database.recordProjectMethodHold('other', hold)).toEqual({ status: 'invalid-transition' });
+  });
+
+  it('drops the hold on Resume and on Cancel', async () => {
+    for (const action of ['resume', 'cancel'] as const) {
+      const s = await pausedAtZero();
+      expect(await s.database.recordProjectMethodHold('method-job', hold)).toMatchObject({ status: 'updated' });
+      const moved = await s.database.requestControl('method-job', action, 'person');
+      expect(moved).toMatchObject({ status: 'updated', job: { status: action === 'resume' ? 'queued' : 'cancelled' } });
+      expect('methodHold' in (await rawJob(s))).toBe(false);
+      expect(decodeAutomationJobRecord(await rawJob(s))).not.toBeNull();
+    }
+  });
+
+  it('reads a record written without a hold byte for byte, and rejects a malformed or misplaced hold', async () => {
+    const s = await pausedAtZero();
+    const stored = await rawJob(s);
+    expect('methodHold' in stored).toBe(false);
+    expect(JSON.stringify(decodeAutomationJobRecord(stored))).toBe(JSON.stringify(stored));
+
+    const held = { ...stored, methodHold: { ...hold, at: 5_000 } };
+    expect(decodeAutomationJobRecord(held)?.methodHold).toEqual({ ...hold, at: 5_000 });
+    expect(decodeAutomationJobRecord({ ...stored, methodHold: { ...hold, at: 5_000, heldByOtherJobs: null, neededBytes: null } })).not.toBeNull();
+    for (const malformed of [
+      null, 'storage-full', { ...hold }, { ...hold, at: 5_000, kind: 'other' }, { ...hold, at: 5_000, ordinal: -1 },
+      { ...hold, at: 5_000, ordinal: 3 }, { ...hold, at: 5_000, neededBytes: 1.5 }, { ...hold, at: 5_000, heldByOtherJobs: '1' },
+      { ...hold, at: 5_000, reason: 'text' }, { ...hold, at: Number.NaN },
+    ]) expect(decodeAutomationJobRecord({ ...stored, methodHold: malformed })).toBeNull();
+    // Valid in shape, but a queued job is not waiting on anything.
+    expect(decodeAutomationJobRecord({ ...held, status: 'queued' })).toBeNull();
+    expect(decodeAutomationJobRecord({ ...stored, status: 'queued' })).not.toBeNull();
+  });
+
+  it('returns a claimed photo to pending only while nothing has been recorded on it', async () => {
+    const s = await methodJobTestSetup(() => 5_000);
+    const claim = await s.database.claim('method-job', 'tab', 100_000);
+    if (claim.status !== 'claimed') throw new Error('expected claim');
+    const before = (await s.database.listItems('method-job')).items;
+    expect(await s.database.releaseItem('method-job', claim.fence, 0)).toEqual({ status: 'invalid-transition' });
+    expect(await s.database.beginItem('method-job', claim.fence, 0)).toMatchObject({ status: 'updated' });
+    expect(await s.database.releaseItem('method-job', claim.fence, 1)).toEqual({ status: 'invalid-transition' });
+    expect(await s.database.releaseItem('method-job', { ...claim.fence, fencingEpoch: claim.fence.fencingEpoch + 1 }, 0)).toEqual({ status: 'fenced' });
+
+    expect(await s.database.releaseItem('method-job', claim.fence, 0)).toMatchObject({ status: 'updated',
+      job: { batchSummary: { nextOrdinal: 0, completed: 0, activeOrdinal: null, activeTimeMs: null, resumeSafety: 'safe' } } });
+    expect((await s.database.listItems('method-job')).items).toEqual(before);
+    // The photo can be claimed again, and a settled one cannot be released.
+    expect(await s.database.beginItem('method-job', claim.fence, 0)).toMatchObject({ status: 'updated' });
+    expect(await s.database.skipItem('method-job', claim.fence, 0, 'Skipped.', true)).toMatchObject({ status: 'updated' });
+    expect(await s.database.releaseItem('method-job', claim.fence, 0)).toEqual({ status: 'invalid-transition' });
   });
 });
