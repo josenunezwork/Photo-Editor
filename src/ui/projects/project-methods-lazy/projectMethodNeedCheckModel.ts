@@ -11,6 +11,7 @@ import type { CapabilityOutputKind } from '@/lib/automation/generalImage/capabil
 import { projectMethodTargetCurrent, sameProjectMethodSourceHead, projectMethodTargetHead } from '@/lib/automation/project/jobs/projectMethodPlan';
 import type { ProjectMethodScope, ProjectMethodSourceHead } from '@/lib/automation/project/jobs/projectMethodTypes';
 import type { AutomationJobItem } from '@/lib/automation/project/jobs/types';
+import { PROJECT_METHOD_EXPORTED_FIX_KINDS, validFixedPhotoIds, type ProjectMethodFix } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import { matchesProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import { groupDecisionRowKey, type GroupDecisionRead, type GroupDecisionRecord } from './projectMethodGroupDecisions';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
@@ -748,4 +749,29 @@ export function sameReviewedDelivery(
       ? 'keptOperation' in fresh.disposition && fresh.disposition.keptOperation === photo.disposition.keptOperation
       : 'originalDecision' in fresh.disposition && fresh.disposition.originalDecision === photo.disposition.originalDecision;
   });
+}
+
+/**
+ * Splits out the photos the person edited after the run and chose to keep that edit for. Only photos the run
+ * reported as changed since (`source-changed`) with a valid hand or Ask fix leave the checks; every other row,
+ * group and order is returned as it was. A fix stays valid only while the photo still has the head it had when
+ * the person kept the edit, so a later change brings the photo back.
+ */
+export function splitFixedByYou(
+  rows: readonly ProjectMethodResultRow[],
+  fixes: readonly ProjectMethodFix[],
+  project: Pick<LibraryProject, 'documents'>,
+  jobId: string,
+): { readonly rest: readonly ProjectMethodResultRow[]; readonly fixed: readonly ProjectMethodResultRow[] } {
+  if (!fixes.length) return { rest: rows, fixed: [] };
+  const changed = new Map(rows.filter(row => classifyNeedCheckRow(row) === 'source-changed')
+    .map(row => [`${row.ordinal}:${row.documentRefId}`, row]));
+  const mine = fixes.filter(fix => fix.jobId === jobId && changed.has(`${fix.ordinal}:${fix.documentRefId}`));
+  const valid = validFixedPhotoIds(project.documents as readonly LibraryDocumentRef[], mine, PROJECT_METHOD_EXPORTED_FIX_KINDS);
+  const fixedKeys = new Set(mine.filter(fix => valid.has(fix.documentRefId)).map(fix => `${fix.ordinal}:${fix.documentRefId}`));
+  if (!fixedKeys.size) return { rest: rows, fixed: [] };
+  return {
+    rest: rows.filter(row => !fixedKeys.has(`${row.ordinal}:${row.documentRefId}`)),
+    fixed: rows.filter(row => fixedKeys.has(`${row.ordinal}:${row.documentRefId}`)),
+  };
 }

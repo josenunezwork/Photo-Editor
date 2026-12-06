@@ -960,8 +960,8 @@ export const PROJECT_METHOD_NEED_CHECK_GROUPS = Object.freeze({
     fix: 'Change the corner logo or background setting, or open the photo in the editor.',
   },
   'source-changed': {
-    title: 'Photo changed during the run',
-    fix: 'Apply the look again to prepare a draft from the current saved photo.',
+    title: 'Edited since the run',
+    fix: 'Keep your edit, or apply the look again to prepare a draft from the current saved photo.',
   },
   'not-processed': {
     title: 'Not reached before the run stopped',
