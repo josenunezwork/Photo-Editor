@@ -128,8 +128,36 @@ it('invalidates same-row loads on refresh and disposes without throwing or nativ
   view.rerender(<ProjectMethodInspector {...props} refresh={1} />);
   expect(screen.queryByRole('img')).toBeNull();
   act(() => rasters.dispose());
-  expect(screen.getByText(`${COPY.unavailable} · ${COPY.draft}`)).toBeTruthy();
+  expect(screen.getByText(COPY.noPreview)).toBeTruthy();
   expect(screen.queryByRole('radio', { name: COPY.actual })).toBeNull();
+});
+
+describe('without a full-size raster', () => {
+  const none = () => vi.fn(async () => undefined as unknown as ProjectMethodInspection);
+  it('shows a result that was never a draft at its own size, with a true Meta line and 100% available', async () => {
+    const { props } = display(none());
+    const { deferredRaster: _drop, ...whole } = fixture.draft.candidate;
+    const readDraft = vi.fn(async () => whole);
+    render(<ProjectMethodInspector {...props} readDraft={readDraft} />);
+    const after = await screen.findByRole('img', { name: COPY.after });
+    expect(after.style.width).toBe('640px');
+    expect(screen.getByText(COPY.shownAtFullSize(640, 640))).toBeTruthy();
+    expect(screen.getByRole('radio', { name: COPY.actual }).getAttribute('aria-disabled')).toBeNull();
+    fireEvent.keyDown(screen.getByRole('region', { name: COPY.viewport }), { key: 'b' });
+    expect(await screen.findByRole('img', { name: COPY.before })).toBeTruthy();
+  });
+  it('shows a true draft as a draft, and gives the disabled 100% its reason', async () => {
+    const { props } = display(none());
+    render(<ProjectMethodInspector {...props} readDraft={async () => fixture.draft.candidate} />);
+    await screen.findByRole('img', { name: COPY.after });
+    expect(screen.getByText(COPY.draftOnly, { selector: '[data-inspector-meta]' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: `${COPY.actual}. Unavailable: ${COPY.draftOnly}` }).getAttribute('aria-disabled')).toBe('true');
+  });
+  it('says so, rather than opening an empty sheet, when the draft is gone too', async () => {
+    const { props } = display(none());
+    render(<ProjectMethodInspector {...props} readDraft={async () => null} />);
+    expect(await screen.findByText(COPY.noPreview)).toBeTruthy();
+  });
 });
 
 it('never calls a failed full-size check 100 percent and exposes no After pixels', async () => {
