@@ -7,7 +7,7 @@
  *
  * Pointer: grouping and near-miss ordering live in `./projectMethodNeedCheckModel`.
  */
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { queryOnlyReadPermission } from '@/automationRuntime/AutomationJobCoordinatorProvider';
 import type { CapabilitySandboxFactory } from '@/lib/automation/generalImage/capability/capabilityProof';
@@ -234,6 +234,8 @@ export interface ProjectMethodNeedCheckGroupsProps {
   readonly openCapabilitySandbox?: CapabilitySandboxFactory;
   readonly onOpenInEditor?: (documentRefId: string, opener: HTMLButtonElement) => void;
   readonly onOpenInAsk?: (documentRefId: string) => void;
+  /** The card's `Fix this photo…` menu, owned by Review; it shares the card's tab stop. */
+  readonly renderFixMenu?: (row: ProjectMethodResultRow, tabIndex: number) => ReactNode;
   readonly onTryGroupAgain?: (photoIds: readonly string[]) => void;
   readonly onRetryChangedPhoto?: (photoId: string) => void;
   readonly onSelectInProject?: (photoIds: readonly string[]) => void;
@@ -301,6 +303,7 @@ export function ProjectMethodNeedCheckGroups({
   openCapabilitySandbox,
   onOpenInEditor,
   onOpenInAsk,
+  renderFixMenu,
   onTryGroupAgain,
   onRetryChangedPhoto,
   onSelectInProject,
@@ -881,6 +884,7 @@ export function ProjectMethodNeedCheckGroups({
                 {COPY.openInAsk}
               </button>
             ) : null}
+            {renderFixMenu?.(row, tab)}
           </div>
         ) : null}
       </li>

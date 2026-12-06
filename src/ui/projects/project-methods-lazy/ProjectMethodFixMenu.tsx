@@ -1,0 +1,207 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
+import { projectMethodFixHead, type ProjectMethodFixHead, type ProjectMethodFixKind } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
+import type { ProjectMethodSourceHead } from '@/lib/automation/project/jobs/projectMethodTypes';
+import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import { clearFix, loadFixes, recordFix, subscribeFixes } from '@/ui/projects/projectMethodFixes';
+import type { ProjectMethodResultRow } from './projectMethodFlow';
+import { PROJECT_METHOD_FIX_COPY as FIX_COPY } from './projectMethodFixCopy';
+import { BUTTON } from './projectMethodsStyles';
+
+/**
+ * `Fix this photo…` on a Review card: the person's own way out when a result is wrong, recorded in the Fix ledger.
+ * Use the original and Leave it out are recorded at once. Edit by hand and Ask are recorded only once the photo has
+ * a new saved head, which Review checks each time it sees the project; until then they wait in this tab's memory.
+ * Nothing here writes a photo, History or a version, and nothing here talks to a provider: Ask opens only on the
+ * person's click and shows its own sharing choice as it does today.
+ */
+
+type PhotoProject = Pick<LibraryProject, 'id' | 'createdAt' | 'documents'>;
+
+interface PendingFix {
+  readonly projectId: string;
+  readonly createdAt: number;
+  readonly jobId: string;
+  readonly ordinal: number;
+  readonly documentRefId: string;
+  readonly kind: 'by-hand' | 'ask';
+  readonly recordedHead: ProjectMethodFixHead;
+  readonly openedHead: ProjectMethodFixHead;
+}
+
+const MAX_PENDING = 200;
+const pending = new Map<string, PendingFix>();
+const pendingKey = (projectId: string, createdAt: number, jobId: string, ordinal: number) =>
+  JSON.stringify([projectId, createdAt, jobId, ordinal]);
+
+const sameHead = (a: ProjectMethodFixHead, b: ProjectMethodFixHead) =>
+  a.tileDocumentId === b.tileDocumentId && a.revisionAtAdd === b.revisionAtAdd && a.versionCount === b.versionCount;
+
+function fixHeadOf(head: ProjectMethodSourceHead | undefined): ProjectMethodFixHead | undefined {
+  return head ? { tileDocumentId: head.headTileDocumentId, revisionAtAdd: head.revisionAtAdd, versionCount: head.versionCount } : undefined;
+}
+
+const photoOf = (project: PhotoProject, id: string) => project.documents.find(ref => ref.id === id);
+
+/** Records each waiting hand or Ask fix whose photo now has a new saved head. Returns how many were recorded. */
+export function settleProjectMethodFixes(project: PhotoProject, jobId: string, storage?: Pick<Storage, 'getItem' | 'setItem'>): number {
+  let recorded = 0;
+  for (const [key, entry] of [...pending]) {
+    if (entry.projectId !== project.id || entry.createdAt !== project.createdAt || entry.jobId !== jobId) continue;
+    const photo = photoOf(project, entry.documentRefId);
+    if (!photo) { pending.delete(key); continue; }
+    const head = projectMethodFixHead(photo);
+    if (!head || sameHead(head, entry.openedHead)) continue;
+    pending.delete(key);
+    if (recordFix(project, { jobId, ordinal: entry.ordinal, kind: entry.kind, recordedHead: entry.recordedHead }, photo, storage)) recorded += 1;
+  }
+  return recorded;
+}
+
+/** Test seam: forgets every waiting fix. */
+export function resetPendingProjectMethodFixes(): void {
+  pending.clear();
+}
+
+export function useProjectMethodFixes(project: PhotoProject, jobId: string) {
+  const { id, createdAt } = project;
+  const [read, setRead] = useState(() => loadFixes({ id, createdAt }));
+  const [failedOrdinal, setFailedOrdinal] = useState<number | null>(null);
+  useEffect(() => {
+    setRead(loadFixes({ id, createdAt }));
+    return subscribeFixes(() => setRead(loadFixes({ id, createdAt })));
+  }, [id, createdAt]);
+  useEffect(() => { settleProjectMethodFixes(project, jobId); }, [project, jobId]);
+
+  const recorded = (row: ProjectMethodResultRow): ProjectMethodFixKind | undefined => {
+    if (!read.ok) return undefined;
+    const fix = read.fixes.find(entry => entry.jobId === jobId && entry.ordinal === row.ordinal && entry.documentRefId === row.documentRefId);
+    const photo = fix && photoOf(project, fix.documentRefId);
+    const head = photo && projectMethodFixHead(photo);
+    return fix && head && sameHead(head, fix.fixedHead) ? fix.kind : undefined;
+  };
+  /** Whether this row can carry a ledger record: the run recorded its head and the photo is a real saved photo. */
+  const recordable = (row: ProjectMethodResultRow): boolean => {
+    const photo = photoOf(project, row.documentRefId);
+    return Boolean(read.ok && row.recordedHead && photo && projectMethodFixHead(photo));
+  };
+  const begin = (row: ProjectMethodResultRow, kind: 'by-hand' | 'ask') => {
+    const photo = photoOf(project, row.documentRefId);
+    const openedHead = photo && projectMethodFixHead(photo);
+    const recordedHead = fixHeadOf(row.recordedHead);
+    if (!openedHead || !recordedHead) return;
+    const key = pendingKey(id, createdAt, jobId, row.ordinal);
+    pending.delete(key);
+    pending.set(key, { projectId: id, createdAt, jobId, ordinal: row.ordinal, documentRefId: row.documentRefId, kind, recordedHead, openedHead });
+    while (pending.size > MAX_PENDING) pending.delete(pending.keys().next().value!);
+  };
+  const record = (row: ProjectMethodResultRow, kind: 'original' | 'left-out'): boolean => {
+    const photo = photoOf(project, row.documentRefId);
+    const recordedHead = fixHeadOf(row.recordedHead);
+    pending.delete(pendingKey(id, createdAt, jobId, row.ordinal));
+    const ok = Boolean(photo && recordedHead && recordFix({ id, createdAt }, { jobId, ordinal: row.ordinal, kind, recordedHead }, photo));
+    setFailedOrdinal(ok ? null : row.ordinal);
+    return ok;
+  };
+  const clear = (row: ProjectMethodResultRow) => {
+    pending.delete(pendingKey(id, createdAt, jobId, row.ordinal));
+    setFailedOrdinal(clearFix({ id, createdAt }, jobId, row.ordinal) ? null : row.ordinal);
+  };
+  const failed = (row: ProjectMethodResultRow) => failedOrdinal === row.ordinal;
+  return { unreadable: !read.ok, failed, recorded, recordable, begin, record, clear };
+}
+
+export type ProjectMethodFixes = ReturnType<typeof useProjectMethodFixes>;
+
+const openers = new WeakMap<HTMLElement, () => void>();
+
+/** Opens the Fix menu inside a Review card, for the X key. Returns false when the card has none or it is disabled. */
+export function openProjectMethodFixMenu(card: HTMLElement): boolean {
+  const trigger = card.querySelector<HTMLButtonElement>('[data-project-method-fix-menu]');
+  const open = trigger && !trigger.disabled ? openers.get(trigger) : undefined;
+  if (!trigger || !open) return false;
+  trigger.focus({ preventScroll: true });
+  open();
+  return true;
+}
+
+const ITEM = 'focus-ring flex min-h-8 cursor-default select-none flex-col items-start justify-center rounded px-2 py-1.5 text-primary outline-none data-[disabled]:opacity-50 data-[highlighted]:bg-hover';
+
+export interface ProjectMethodFixMenuProps {
+  readonly tabIndex?: number;
+  readonly disabled?: boolean;
+  readonly recorded?: ProjectMethodFixKind;
+  readonly notSaved?: boolean;
+  readonly onEditByHand?: (opener: HTMLButtonElement) => void;
+  readonly onAsk?: () => void;
+  readonly onOriginal?: () => void;
+  readonly onLeftOut?: () => void;
+  readonly onClear?: () => void;
+}
+
+export function ProjectMethodFixMenu({ tabIndex, disabled, recorded, notSaved, onEditByHand, onAsk, onOriginal, onLeftOut, onClear }: ProjectMethodFixMenuProps) {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement | null>(null);
+  const openMenu = useCallback(() => setOpen(true), []);
+  const bindTrigger = useCallback((element: HTMLButtonElement | null) => {
+    if (trigger.current) openers.delete(trigger.current);
+    trigger.current = element;
+    if (element) openers.set(element, openMenu);
+  }, [openMenu]);
+  // Leaving for the editor or Ask moves focus on purpose; the menu does not pull it back to the trigger.
+  const leaving = useRef(false);
+  if (!onEditByHand && !onAsk && !onOriginal && !onLeftOut) return null;
+  return <>
+    {notSaved ? <span className="text-[12px] text-primary" role="status">{FIX_COPY.notSaved}</span> : null}
+    {recorded ? <span className="text-[12px] font-medium text-primary" data-project-method-fix-recorded={recorded}>{FIX_COPY.recorded[recorded]}</span> : null}
+    <DropdownMenu.Root modal={false} open={open} onOpenChange={setOpen}>
+      <DropdownMenu.Trigger asChild>
+        <button className={BUTTON} data-project-method-fix-menu="true" disabled={disabled} ref={bindTrigger} tabIndex={tabIndex} type="button">
+          {FIX_COPY.trigger}
+        </button>
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content align="start" className="z-50 min-w-[220px] max-w-[300px] rounded border border-border bg-panel-raised p-1 text-[12px] shadow-xl shadow-black/30"
+          onCloseAutoFocus={event => { if (leaving.current) { leaving.current = false; event.preventDefault(); } }} side="bottom" sideOffset={4}>
+          {onEditByHand ? <DropdownMenu.Item className={ITEM} data-project-method-fix-choice="by-hand"
+            onSelect={() => { leaving.current = true; if (trigger.current) onEditByHand(trigger.current); }}>{FIX_COPY.byHand}</DropdownMenu.Item> : null}
+          {onAsk ? <DropdownMenu.Item className={ITEM} data-project-method-fix-choice="ask" onSelect={() => { leaving.current = true; onAsk(); }}>
+            <span>{FIX_COPY.ask}</span>
+            <span className="text-[11px] text-secondary">{FIX_COPY.askNote}</span>
+          </DropdownMenu.Item> : null}
+          {onOriginal ? <DropdownMenu.Item className={ITEM} data-project-method-fix-choice="original" onSelect={onOriginal}>{FIX_COPY.original}</DropdownMenu.Item> : null}
+          {onLeftOut ? <DropdownMenu.Item className={ITEM} data-project-method-fix-choice="left-out" onSelect={onLeftOut}>{FIX_COPY.leftOut}</DropdownMenu.Item> : null}
+          {recorded && onClear ? <>
+            <DropdownMenu.Separator className="my-1 h-px bg-border" />
+            <DropdownMenu.Item className={ITEM} data-project-method-fix-choice="clear" onSelect={onClear}>{FIX_COPY.clear}</DropdownMenu.Item>
+          </> : null}
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  </>;
+}
+
+/** The menu for one Review row, wired to the ledger and the existing editor and Ask openers. */
+export function ProjectMethodRowFixMenu({ row, photo, fixes, tabIndex, disabled, connected, onOpenInEditor, onOpenInAsk, onSetAside }: {
+  readonly row: ProjectMethodResultRow;
+  readonly photo: LibraryDocumentRef | undefined;
+  readonly fixes: ProjectMethodFixes;
+  readonly tabIndex?: number;
+  readonly disabled?: boolean;
+  /** The engine is connected; Ask keeps the gate the Need-a-check button has today. */
+  readonly connected: boolean;
+  readonly onOpenInEditor?: (documentRefId: string, opener: HTMLButtonElement) => void;
+  readonly onOpenInAsk?: (documentRefId: string) => void;
+  /** Called after Use the original or Leave it out is recorded, so the card can leave Keep All Ready. */
+  readonly onSetAside?: (row: ProjectMethodResultRow, kind: 'original' | 'left-out') => void;
+}) {
+  if (!photo || photo.source.kind === 'placeholder') return null;
+  const recordable = fixes.recordable(row);
+  const setAside = (kind: 'original' | 'left-out') => () => { if (fixes.record(row, kind)) onSetAside?.(row, kind); };
+  return <ProjectMethodFixMenu disabled={disabled} notSaved={fixes.failed(row)} recorded={fixes.recorded(row)} tabIndex={tabIndex}
+    onEditByHand={onOpenInEditor ? opener => { fixes.begin(row, 'by-hand'); onOpenInEditor(row.documentRefId, opener); } : undefined}
+    onAsk={connected && onOpenInAsk ? () => { fixes.begin(row, 'ask'); onOpenInAsk(row.documentRefId); } : undefined}
+    onOriginal={recordable ? setAside('original') : undefined}
+    onLeftOut={recordable ? setAside('left-out') : undefined}
+    onClear={() => fixes.clear(row)} />;
+}

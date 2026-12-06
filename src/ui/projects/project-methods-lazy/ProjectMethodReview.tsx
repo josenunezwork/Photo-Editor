@@ -53,7 +53,8 @@ import { PROJECT_METHOD_PROOF_SHEET_COPY as PROOF_SHEET_COPY } from './projectMe
 import { BUTTON, PRIMARY, TOGGLE } from './projectMethodsStyles';
 import { undoProjectMethodResults } from '@/lib/automation/project/jobs/projectMethodUndoAll';
 import { focusProjectMethodResultCard, ProjectMethodNeedCheckGroups } from './ProjectMethodNeedCheckGroups';
-import { useProjectMethodGroupDecisions, type ExportReviewedSelection } from './projectMethodGroupDecisions';
+import { captureGroupDecision, useProjectMethodGroupDecisions, type ExportReviewedSelection } from './projectMethodGroupDecisions';
+import { openProjectMethodFixMenu, ProjectMethodRowFixMenu, useProjectMethodFixes } from './ProjectMethodFixMenu';
 import { PROJECT_METHOD_GROUP_DECISION_COPY as GROUP_DECISION_COPY } from './projectMethodGroupDecisionCopy';
 import { splitNeedCheckDecisions, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -198,6 +199,7 @@ function stepReadyCard(
   event: KeyboardEvent<HTMLUListElement>,
   onHold?: (card: HTMLElement) => void,
   onInspect?: (card: HTMLElement) => void,
+  onFix?: (card: HTMLElement) => boolean,
 ) {
   if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey
     || event.nativeEvent.isComposing || !(event.target instanceof Element)
@@ -205,7 +207,7 @@ function stepReadyCard(
   const key = event.key.toLowerCase();
   if (key !== 'j' && key !== 'k' && key !== 'home' && key !== 'end'
     && !(key === 'h' && onHold)
-    && !(key === 'enter' && onInspect)) return;
+    && !(key === 'enter' && onInspect) && !(key === 'x' && onFix)) return;
   const card = event.target.closest<HTMLElement>('[data-project-method-result]');
   if (card?.parentElement !== event.currentTarget) return;
   if (key === 'enter') {
@@ -220,6 +222,13 @@ function stepReadyCard(
     event.preventDefault();
     event.stopPropagation();
     onHold?.(card);
+    return;
+  }
+  if (key === 'x') {
+    if (onFix?.(card)) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
     return;
   }
   const next = key === 'j' ? card.nextElementSibling : key === 'k' ? card.previousElementSibling
@@ -237,6 +246,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const scope = job?.plan.projectMethod;
   const targets = scope?.targets;
   const groupDecisions = useProjectMethodGroupDecisions(project, jobId);
+  const fixes = useProjectMethodFixes(project, jobId);
   const [activeInspectorOrdinal, setActiveInspectorOrdinal] = useState<number | null>(null);
   const inspectorOpener = useRef<HTMLElement | null>(null);
   const lastInspectorRefId = useRef<string | null>(null);
@@ -1264,6 +1274,14 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const openEditor = (row: ProjectMethodResultRow, tabIndex?: number) => <button className={BUTTON} tabIndex={tabIndex}
     disabled={busy || !onOpenInEditor || !refs.has(row.documentRefId) || refs.get(row.documentRefId)?.source.kind === 'placeholder'}
     onClick={event => onOpenInEditor?.(row.documentRefId, event.currentTarget)} type="button">{COPY.openInEditor}</button>;
+  const fixMenu = (row: ProjectMethodResultRow, tabIndex?: number) => <ProjectMethodRowFixMenu connected={connected} disabled={busy} fixes={fixes}
+    onOpenInAsk={onOpenInAsk} onOpenInEditor={onOpenInEditor} photo={refs.get(row.documentRefId)} row={row} tabIndex={tabIndex}
+    onSetAside={(fixed, kind) => {
+      // A Ready card leaves Keep All Ready; an eligible check also gets the one-photo delivery decision it stands for.
+      if (fixed.state === 'changed') { if (!held.has(fixed.ordinal)) toggleHold(fixed.ordinal); return; }
+      if (scope && fixed.recordedHead && partition.eligible.has(fixed)) groupDecisions.store.setGroupDecision(captureGroupDecision(jobId,
+        'fix-this-photo', kind === 'original' ? 'original' : 'omit', [{ ordinal: fixed.ordinal, documentRefId: fixed.documentRefId, recordedHead: fixed.recordedHead }]));
+    }} />;
 
   const pendingCard = (row: ProjectMethodResultRow) => {
     const ref = refs.get(row.documentRefId);
@@ -1383,6 +1401,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
           event,
           section.state === 'changed' ? holdReadyCard : undefined,
           section.state === 'changed' ? inspectReadyCard : undefined,
+          section.state === 'changed' && terminal ? openProjectMethodFixMenu : undefined,
         ) : undefined}>
         {sectionRows.map(row => {
           const title = refs.get(row.documentRefId)?.title ?? row.documentRefId;
@@ -1432,6 +1451,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
                   {row.state === 'changed' && terminal
                     ? <button tabIndex={tab} aria-pressed={held.has(row.ordinal)} className={TOGGLE} disabled={busy}
                       onClick={() => toggleHold(row.ordinal)} type="button">{held.has(row.ordinal) ? REVIEW_COPY.held : REVIEW_COPY.hold}</button> : null}
+                  {row.state === 'changed' && terminal ? fixMenu(row, tab) : null}
                   {(refusal === 'keep-storage' || refusal === 'keep-check-unavailable') && actions
                     ? <button tabIndex={tab} className={BUTTON} disabled={busy} onClick={() => {
                       refreshHeadroom();
@@ -1570,6 +1590,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         onLeaveOutMarginText={(ordinals, marks) => void resolveMarginText(ordinals, marks)}
         onOpenInAsk={onOpenInAsk ? documentRefId => { if (engineConnected()) onOpenInAsk(documentRefId); } : undefined}
         onOpenInEditor={onOpenInEditor}
+        renderFixMenu={fixMenu}
         onRetryChangedPhoto={allowRerun && jobVersion && !staleLook && !checkingLookVersion ? onRetryChangedPhoto : undefined}
         onSelectInProject={onSelectInProject}
         onTeachStep={__AGENTIC_PROVIDERS__ && onTeachStep ? (group, opener) => onTeachStep({ group, opener, readyPhotoIds: prepared.map(row => row.documentRefId) }) : undefined}
